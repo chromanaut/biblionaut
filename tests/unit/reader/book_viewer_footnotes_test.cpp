@@ -156,6 +156,61 @@ TEST(BookViewer, StopsAtTheNextMarkedFootnoteOrTheEndOfItsContainer) {
   EXPECT_EQ(fixture.viewer->Glyphs().size(), 7U);
 }
 
+TEST(BookViewer, KeepsParagraphIdsInsideANoteAndStopsAtTheNextNoteWithoutAnId) {
+  Fixture fixture;
+  Open(fixture, "<p>xx<sup><a href='c1.xhtml#outer'>1</a></sup></p>",
+       "<aside role='doc-footnote' id='outer'><p>xx</p><p id='paragraph'>xxx</p></aside>"
+       "<aside role='doc-footnote'><p>xxxx</p></aside>");
+  ASSERT_TRUE(fixture.Choose({"Footnote 1"}));
+  EXPECT_EQ(fixture.viewer->Glyphs().size(), 5U);
+}
+
+TEST(BookViewer, OffersExplicitLetterReferencesEvenOnTheirOwnLineAndAtTheStartOfANote) {
+  Fixture fixture;
+  Open(fixture, "<p><a role='doc-noteref' href='c1.xhtml#outer'>a</a></p>",
+       "<aside role='doc-footnote' id='outer'><p><a epub:type='noteref' href='#first'>b</a> xx</p>"
+       "<p><sup><a role='doc-noteref' href='#second'>c</a></sup> xxx</p></aside>"
+       "<aside role='doc-footnote' id='first'>xx</aside><aside role='doc-endnote' id='second'>xxx</aside>");
+  ASSERT_TRUE(fixture.Choose({"Footnote a"}));
+  ASSERT_TRUE(fixture.Choose({"Footnote b"}));
+  EXPECT_EQ(fixture.viewer->Glyphs().size(), 2U);
+  fixture.Go(Button::kBack);
+  ASSERT_TRUE(fixture.Choose({"Footnote c"}));
+  EXPECT_EQ(fixture.viewer->Glyphs().size(), 3U);
+}
+
+TEST(BookViewer, OffersAnInferredChildAtTheStartOfALaterParagraph) {
+  Fixture fixture;
+  Open(fixture, "<p>xx<sup><a href='c1.xhtml#outer'>1</a></sup></p>",
+       "<aside role='doc-footnote' id='outer'><p><sup><a href='c0.xhtml'>1</a></sup> xx</p>"
+       "<p><sup><a href='#child'>2</a></sup> xxx</p></aside><p id='child'>xx</p>");
+  ASSERT_TRUE(fixture.Choose({"Footnote 1"}));
+  ASSERT_TRUE(fixture.Choose({"Footnote 2"}));
+  EXPECT_EQ(fixture.viewer->Glyphs().size(), 2U);
+}
+
+TEST(BookViewer, OmitsARaisedDaggerBacklinkEvenInAnUnmarkedParagraph) {
+  Fixture fixture;
+  Open(fixture,
+       "<p>xx<span id='a355'/><a href='#a406' role='doc-noteref'><sup>†</sup></a></p>"
+       "<p id='a406'><sup><a href='#a355' role='doc-backlink'>†</a></sup> xx</p>",
+       "");
+  ASSERT_TRUE(fixture.Choose({"Footnote †"}));
+  fixture.Go(Button::kConfirm);
+  EXPECT_FALSE(fixture.viewer->MenuOpen());
+  EXPECT_EQ(fixture.Where(), "chapter 1 at 0+0");
+}
+
+TEST(BookViewer, RecognizesTheMatchingReturnMarkerWhenBothDirectionsAreMarkedAsReferences) {
+  Fixture fixture;
+  Open(fixture, "<p>xx<a epub:type='noteref' href='c1.xhtml#outer' id='source'>1</a></p>",
+       "<aside epub:type='footnote' id='outer'><p><a epub:type='noteref' href='c0.xhtml#source'>"
+       "&#160;&#160;1</a> xx</p></aside>");
+  ASSERT_TRUE(fixture.Choose({"Footnote 1"}));
+  fixture.Go(Button::kConfirm);
+  EXPECT_FALSE(fixture.viewer->MenuOpen());
+}
+
 TEST(BookViewer, ReturnsFromAMissingNestedFootnoteToTheLaterPageThatLinkedIt) {
   Fixture fixture;
   std::string notes = "<aside role='doc-endnote' id='n'>";
@@ -296,6 +351,7 @@ TEST(BookViewer, OmitsChapterTitleLinksAndBacklinksFromTheFootnotes) {
   Fixture fixture;
   Open(fixture,
        "<p><a href='c1.xhtml#toc'>Title</a></p>"
+       "<p><a href='c1.xhtml#toc'>Chapter<br/>Title</a></p>"
        "<p role='doc-footnote'><sup><a href='#ref'>1</a></sup> xx</p>"
        "<p><a href='#n-backlink'><sup>*</sup></a> xx</p>"
        "<p><a href='#ref'>xx</a></p>",

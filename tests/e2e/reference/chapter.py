@@ -261,7 +261,8 @@ class Chapter:
                 links = [thing for thing in block["things"] if thing[0] in ("a", "/a")]
                 merged = dict(after, source=block["source"], ids=block["ids"] + inside + after["ids"],
                               things=links + after["things"], tags=[0] * len(links) + after["tags"],
-                              carried=picture, picture_kept=block["fact"]["keep_before"])
+                              carried=picture, picture_kept=block["fact"]["keep_before"],
+                              picture_note_start=block["fact"]["note_start"])
                 self.pictures_carried += 1
                 at += 1
                 put(merged)
@@ -408,9 +409,8 @@ class Chapter:
         return number, width, height
 
     def link_of(self, attributes: dict) -> tuple | None:
-        """Returns what an `a` leads to, if it is a link: (whether it leads out of the book, the chapter, the place's
-        name, whether it is a note's reference whatever its text, whether the name is too long to keep). Returns None
-        if it is not a link."""
+        """Returns the chapter, fragment, kind before checking raised text and whether the fragment was too long.
+        Returns None for an anchor without a link."""
         href = attributes.get("href")
         if href is None:
             href = next((value for name, value in attributes.items() if name.rpartition(":")[2] == "href"), None)
@@ -423,12 +423,14 @@ class Chapter:
 
         note = any(":" in name and name.rpartition(":")[2] == "type" and "noteref" in words(value)
                    for name, value in attributes.items()) or "doc-noteref" in words(attributes.get("role", ""))
+        backlink = any(":" in name and name.rpartition(":")[2] == "type" and "backlink" in words(value)
+                       for name, value in attributes.items()) or "doc-backlink" in words(attributes.get("role", ""))
         path = self.path if href[0] in "#?" else resolved(self.base, href)
         if path is not None and path.startswith(b"/"):
             path = None  # A name in the ZIP file that no reference resolves to.
         chapter = self.chapters.get(path) if path else None
         if chapter is None:
-            return (True, 0, b"", False, False)
+            return (0, b"", "outside", False)
         number, linear = chapter
         # The place: what follows the first '#', with each %XX of two hex digits decoded to the byte it stands for.
         raw = href.partition("#")[2].encode("utf-8")
@@ -443,7 +445,8 @@ class Chapter:
                 place.append(raw[at])
                 at += 1
         too_long = len(place) > MOST_NAME
-        return (False, number, b"" if too_long else bytes(place), note or not linear, too_long)
+        kind = "backlink" if backlink else "note" if note else "inside" if linear else "inferred-note"
+        return (number, b"" if too_long else bytes(place), kind, too_long)
 
     def follow_link(self, event: tuple) -> bool:
         """Updates the open link for an `a` that opens or closes: an `a` that is a link opens a link if none is open,
@@ -451,7 +454,7 @@ class Chapter:
         if event[0] == "a":
             if self.link is None and event[2] is not None:
                 self.link = {"element": event[1], "to": event[2], "begun": False}
-                self.places_left_out += 1 if event[2][4] else 0
+                self.places_left_out += 1 if event[2][3] else 0
             return False
         if self.link is not None and self.link["element"] == event[1]:
             begun = self.link["begun"]
@@ -461,12 +464,13 @@ class Chapter:
 
     def link_item(self, raised: bool) -> tuple:
         """Begins the open link before text that is raised or not, and returns the item that begins it."""
-        outside, chapter, place, note, _ = self.link["to"]
-        kind = "outside" if outside else "note" if note or raised else "inside"
+        chapter, place, kind, _ = self.link["to"]
+        if raised and kind == "inside":
+            kind = "inferred-note"
         self.link["begun"] = True
         self.links += 1
-        self.links_to_notes += 1 if kind == "note" else 0
-        self.links_outside += 1 if outside else 0
+        self.links_to_notes += 1 if kind in ("note", "inferred-note") else 0
+        self.links_outside += 1 if kind == "outside" else 0
         return ("link", kind, chapter, place)
 
     def gather(self) -> None:
@@ -924,6 +928,8 @@ class Chapter:
         fields = []
         breaking = (1 if fact["breaks"] else 0) | (16 if fact["floated"] else 0) | (32 if fact["note"] else 0) | \
             (64 if fact["centred"] else 0) | (min(dropped, 3) << 8)
+        if not rest and fact["note"] and (fact["note_start"] or block.get("picture_note_start")):
+            breaking |= 4096
         with_previous, previous_from_book = block.get("picture_kept", fact["keep_before"])
         if rest:
             with_previous = fact["together"]

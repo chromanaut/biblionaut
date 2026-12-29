@@ -207,7 +207,7 @@ def make_chapter(seed: int, blocks: int, languages: list[bytes], long_text: bool
                                    spacings.choice((0, spacings.randrange(-32768, 32768)))))
                 link = rng.random() < 0.2
                 if link:
-                    things.append(("link", rng.randrange(3), rng.randrange(60),
+                    things.append(("link", rng.randrange(5), rng.randrange(60),
                                    b"" if rng.random() < 0.3 else b"to-%d" % rng.randrange(900)))
                 size = rng.randrange(30) if long_text else 9
                 size = 9000 + rng.randrange(9000) if size == 0 else 1500 + rng.randrange(3000) if size < 3 else \

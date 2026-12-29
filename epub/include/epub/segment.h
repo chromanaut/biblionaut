@@ -220,14 +220,14 @@ inline constexpr std::uint16_t kBlockTableStart = 1U << 15U;
 inline constexpr std::uint16_t kBlockFields = 0xFFFFU;
 
 // The bits of "breaking and the rest". A block's record in the index holds
-// the low byte, so that code can choose a page without reading the block.
+// these bits so that code can choose a page without reading the block.
 inline constexpr std::uint16_t kBreakPageBefore = 1U << 0U;
 inline constexpr std::uint16_t kBreakKeepWithNext = 1U << 1U;
 inline constexpr std::uint16_t kBreakKeepTogether = 1U << 2U;
 inline constexpr std::uint16_t kBreakSpaceAsWritten = 1U << 3U;  // `pre`.
 inline constexpr std::uint16_t kBreakFloated = 1U << 4U;
 // It is a note's text: it began inside an element that the book marks as a
-// note (document_blocks.h). Nothing that lays out a page reads it yet.
+// note (document_blocks.h).
 inline constexpr std::uint16_t kBreakNote = 1U << 5U;
 inline constexpr std::uint16_t kBreakCentred = 1U << 6U;  // By margins that are `auto`.
 // The block carries on the block before it: the two are one paragraph,
@@ -249,6 +249,9 @@ inline constexpr std::uint16_t kBreakRuleLine = 1U << 10U;
 // No page ends between the block and the block before it. The block before
 // can say the same by kBreakKeepWithNext.
 inline constexpr std::uint16_t kBreakKeepWithPrevious = 1U << 11U;
+// The first block in a marked note, even when the previous block was
+// also note text. A paragraph split across blocks sets this only once.
+inline constexpr std::uint16_t kBreakNoteStart = 1U << 12U;
 
 // The marker of an item around the item whose marker a block carries, where
 // the block is the first block of both (BlockStyle::outer).
@@ -368,10 +371,14 @@ struct RunStyle {
 
 // What a link leads to.
 enum class LinkKind : std::uint8_t {
-  kInside = 0,  // A place in the book.
-  kNote,        // A note in the book: the link is its reference.
-  kOutside,     // A place outside the book. The segment does not record where.
+  kInside = 0,    // A place in the book.
+  kNote,          // A reference that the book marks as such.
+  kOutside,       // A place outside the book. The segment does not record where.
+  kInferredNote,  // Raised text or a link to a non-linear chapter.
+  kBacklink,      // An explicit return link, even if its text is raised.
 };
+
+constexpr bool IsNoteLink(LinkKind kind) noexcept { return kind == LinkKind::kNote || kind == LinkKind::kInferredNote; }
 
 // A picture's bits: the picture stands in a line of text, not as a block.
 inline constexpr std::uint16_t kPictureInLine = 1U << 0U;
@@ -620,7 +627,7 @@ class SegmentWriter {
   bool inBlock_ = false;
   bool linkOpen_ = false;
   std::uint8_t blockKind_ = 0;
-  std::uint8_t blockBreaking_ = 0;
+  std::uint16_t blockBreaking_ = 0;
   std::uint8_t runClass_ = 0;
   std::uint32_t blockStart_ = 0;
   std::uint32_t blockSource_ = 0;
@@ -727,7 +734,7 @@ struct SegmentPlace {
   std::uint32_t charactersBefore = 0;  // the chapter's characters before it,
   std::uint32_t source = 0;            // and where in the document it began.
   std::uint8_t kind = 0;               // What the index records of it: its kind,
-  std::uint8_t breaking = 0;           // and the low byte of its breaking bits.
+  std::uint16_t breaking = 0;          // and its breaking bits.
   // How many characters into the block the place is: for an id, and for a
   // count of characters. It may be past the block's end, where the place is
   // in a block after the last indexed block.

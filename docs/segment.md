@@ -15,7 +15,7 @@ A block holds its kind, a heading's level, a **style record**, and then **items*
 |---|---|
 | Text | UTF-8 that never ends partway through a character |
 | Style | How the text after it is laid out, until the next style item or the end of the block (below) |
-| Link start, link end | The text between them is a link: to a place inside the book, a note's reference, or to a place out of the book. The link holds the chapter it leads to and the name of the place there. The segment does not record where a link out of the book leads |
+| Link start, link end | The text between them is a link: to a place inside the book, a marked or inferred note reference, a backlink, or a place outside the book. The link holds the chapter it leads to and the name of the place there. The segment does not record where a link out of the book leads |
 | Picture | Its number among the book's pictures, whether it stands in a line of text, its width and height as the document declares them, and the text that stands for it |
 | End | The block's length in characters, whether the next block carries it on, and the block's checksum |
 
@@ -38,7 +38,7 @@ The fields are:
 - the indent of the first line;
 - the left and right margins;
 - the space before and after;
-- bits for breaking: a page break before, keep with the next, keep together, white space as written, floated, a note's text, centered, carries on the block before, two bits for how many of the block's first characters are a drop cap, for a rule, whether the book shows it as a line rather than as a space, and keep with the previous;
+- bits for breaking: a page break before, keep with the next, keep together, white space as written, floated, a note's text, centered, carries on the block before, two bits for how many of the block's first characters are a drop cap, for a rule, whether the book shows it as a line rather than as a space, keep with the previous, and the start of a marked note;
 - how deep the block is in quotations and in lists;
 - the marker that stands before an item of a list, with its number, and the markers of the items around that item whose first block the block also is, each with its number and how far the block's start side is in from that item's ([A document's blocks](document-blocks.md));
 - where a cell is in its table;
@@ -80,7 +80,7 @@ A block's head, an item and a page all begin this way.
 A page lies between two blocks, or, if it is an anchor page, between two items of one block, and is not part of the block or of its checksum.
 A reader that moves from block to block skips a page by its length, and needs no index to do so.
 
-- **An index page** holds 16 bytes for each of up to 256 blocks: where the block begins, how many characters the chapter has before it, the offset in the source document of whatever began the block, its kind, and the low byte of its breaking bits.
+- **An index page** holds 16 bytes for each of up to 256 blocks: where the block begins, how many characters the chapter has before it, the offset in the source document of whatever began the block, its kind, and both bytes of its breaking bits.
   These fields let the pager choose a page without reading the block.
   The writer indexes the first 65,536 blocks, in 256 pages.
   The writer still writes the blocks after those, and `SegmentReader` reaches them by reading on from the last indexed block.

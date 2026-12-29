@@ -53,6 +53,7 @@ BlockStyle BlockStyleOf(const BlockRecord& record, unsigned dropped) noexcept {
   breaking |= record.spacesAsWritten ? kBreakSpaceAsWritten : 0U;
   breaking |= record.floated ? kBreakFloated : 0U;
   breaking |= record.note ? kBreakNote : 0U;
+  breaking |= record.noteStart ? kBreakNoteStart : 0U;
   breaking |= record.centred ? kBreakCentred : 0U;
   breaking |= std::min(dropped, 3U) << kBreakDroppedShift;
   breaking |= record.kind == BlockKind::kRule && record.ruleLine ? kBreakRuleLine : 0U;
@@ -107,8 +108,8 @@ BlockStyle RestOf(BlockStyle first, bool carriesOn) noexcept {
   style.markerNumber = 0;
   style.outerMarkers = 0;
   style.outer = {};
-  std::uint32_t breaking =
-      std::uint32_t{style.breaking} & ~(std::uint32_t{kBreakPageBefore} | kBreakDropped | kBreakKeepWithPrevious);
+  std::uint32_t breaking = std::uint32_t{style.breaking} & ~(std::uint32_t{kBreakPageBefore} | kBreakDropped |
+                                                             kBreakKeepWithPrevious | kBreakNoteStart);
   if (carriesOn) {
     breaking |= kBreakCarriesOn;
   } else if ((breaking & kBreakKeepTogether) != 0) {

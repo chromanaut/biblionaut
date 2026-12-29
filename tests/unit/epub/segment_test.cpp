@@ -579,7 +579,7 @@ std::vector<Op> MakeChapter(std::uint32_t seed, std::size_t blocks, std::uint8_t
         }
         const bool link = random.OneIn(5);
         if (link) {
-          const auto linkKind = static_cast<LinkKind>(random.Below(3));
+          const auto linkKind = static_cast<LinkKind>(random.Below(5));
           const auto chapter = static_cast<std::uint16_t>(random.Below(60));
           const bool named = !random.OneIn(3);
           ops.push_back(LinkOp(linkKind, chapter, named ? "to-" + std::to_string(random.Below(900)) : std::string()));
@@ -714,9 +714,9 @@ Walked Walk(const Bytes& file, const BundleChapter& record) {
     for (std::size_t i = 0; i < records; ++i) {
       const std::size_t entry = where + (i * 16);
       walked.index.push_back({U32(bytes, entry), U32(bytes, entry + 4), U32(bytes, entry + 8), bytes.at(entry + 12),
-                              bytes.at(entry + 13)});
-      if (U16(bytes, entry + 14) != 0) {
-        wrong("an index record's spare bytes");
+                              U16(bytes, entry + 13)});
+      if (bytes.at(entry + 15) != 0) {
+        wrong("an index record's spare byte");
       }
     }
     if (U32(bytes, at + 4) != walked.index.at(page * 256).at(1)) {
@@ -1591,7 +1591,7 @@ TEST(Segment, IsLaidOutAsTheFormatDefines) {
   EXPECT_EQ(Bytes(bytes.begin() + static_cast<std::ptrdiff_t>(at), bytes.begin() + static_cast<std::ptrdiff_t>(at + 4)),
             (Bytes{0xF0, 0, 48, 0}));
   const std::size_t index = at + 4;
-  const std::array<std::array<std::uint32_t, 5>, 3> records = {{{0, 0, 100, 2, 2},
+  const std::array<std::array<std::uint32_t, 5>, 3> records = {{{0, 0, 100, 2, 258},
                                                                 {static_cast<std::uint32_t>(second), 3, 180, 1, 0},
                                                                 {static_cast<std::uint32_t>(third), 7, 260, 5, 0}}};
   for (std::size_t i = 0; i < 3; ++i) {
@@ -1600,8 +1600,8 @@ TEST(Segment, IsLaidOutAsTheFormatDefines) {
     EXPECT_EQ(U32(bytes, entry + 4), records.at(i).at(1)) << i;
     EXPECT_EQ(U32(bytes, entry + 8), records.at(i).at(2)) << i;
     EXPECT_EQ(bytes.at(entry + 12), records.at(i).at(3)) << i;
-    EXPECT_EQ(bytes.at(entry + 13), records.at(i).at(4)) << "the low byte of its breaking bits";
-    EXPECT_EQ(U16(bytes, entry + 14), 0U);
+    EXPECT_EQ(U16(bytes, entry + 13), records.at(i).at(4)) << "the breaking bits";
+    EXPECT_EQ(bytes.at(entry + 15), 0U);
   }
   at = index + 48;
   // The one anchor page: an id before the first block, and one three
@@ -1820,7 +1820,7 @@ TEST(Segment, ContainsWhatWasWrittenForAnyChapter) {
       ExpectSameBlock(walked.blocks[i], want.blocks[i], i);
       EXPECT_EQ(walked.blocks[i].source, want.blocks[i].source) << i;
       EXPECT_EQ(walked.index.at(i).at(4),
-                (want.blocks[i].style.has & bn::epub::kBlockBreaking) != 0 ? want.blocks[i].style.breaking & 0xFFU : 0U)
+                (want.blocks[i].style.has & bn::epub::kBlockBreaking) != 0 ? want.blocks[i].style.breaking : 0U)
           << i;
     }
     EXPECT_TRUE(walked.anchors == want.anchors) << seed;
@@ -3188,7 +3188,7 @@ TEST(SegmentReader, ReportsABlockWithInvalidValuesAsDamaged) {
        1,
        0,
        SegmentStatus::kDamaged},
-      {"a link of no kind", {1, 0, 0, 0, 3, 3, 3, 0, 7, 0, 0, 4, 0, 0, 0}, 1, 0, SegmentStatus::kDamaged},
+      {"a link of no kind", {1, 0, 0, 0, 3, 5, 3, 0, 7, 0, 0, 4, 0, 0, 0}, 1, 0, SegmentStatus::kDamaged},
       {"a link whose name is not as long as it says",
        {1, 0, 0, 0, 3, 0, 5, 0, 7, 0, 4, 'a', 'b'},
        1,

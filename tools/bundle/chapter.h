@@ -15,7 +15,7 @@
 //                                         picture, rule or table-cell, or a number
 //   text TEXT
 //   style BITS BOOK-BITS FAMILY LANGUAGE SIZE
-//   link KIND CHAPTER [FRAGMENT]          KIND is inside, note or outside
+//   link KIND CHAPTER [FRAGMENT]          KIND is inside, note, outside, inferred-note or backlink
 //   endlink
 //   picture NUMBER BITS W W W H H H [ALT] the three amounts of its width, and of its height
 //   id NAME                               in a block, or between two

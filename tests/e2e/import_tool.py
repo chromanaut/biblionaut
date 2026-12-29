@@ -292,6 +292,8 @@ book has not got</a>, <a href="%2E/blocks.xhtml#%62%3">escapes</a>, <a href=" #o
 <a xlink:href="#one">a prefix</a>, <A HREF="#one">capitals</A>.</p>
 <p>Out: <a href="https://example.com/#x">the web</a>, <a href="mailto:a@example.com">mail</a>, <a href="a.png">a
 picture</a>, <a href="gone.xhtml#x">nothing</a>, <a href="//host/a">another host</a>.</p>
+<aside role="doc-footnote"><p><sup><a role="doc-backlink" href="#one">1</a></sup> Text.</p>
+<p id="more">More.</p></aside><aside epub:type="footnote"><p><a epub:type="backlink" href="#one">2</a></p></aside>
 <p>Notes<a epub:type="noteref" href="#n1">1</a>, <sup><a href="#n2">2</a></sup>, <a href="#n3"><sup>3</sup></a>,
 <a role="doc-noteref" href="#n4">4</a>, <a href="empty.xhtml#n5">5</a>, <a class="up" href="#n6">6</a>,
 <a ops:type="biblioref noteref" href="#n7">7</a>; not: <a type="noteref" href="#x">no prefix</a>, <a href="#x">raised

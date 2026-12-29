@@ -232,7 +232,8 @@ struct GotBlock {
   // the family if the book named it. A picture appears as [the text that stands
   // for it], with = before the text for a picture that stands by itself, and #N
   // for its number where the book has it. A link appears as <, a letter for its
-  // kind (i for a link inside the book, n for a note's reference, o for a link
+  // kind (i for a link inside the book, n for a marked note reference, r for an inferred one,
+  // b for a backlink, o for a link
   // out of the book), the chapter, # and the place if it names one, a colon,
   // its text, and >.
   std::string items;
@@ -411,9 +412,11 @@ struct ImportFixture {
             break;
           case ItemKind::kLinkStart:
             read.items += std::string("<") +
-                          (item.link == bn::epub::LinkKind::kNote      ? "n"
-                           : item.link == bn::epub::LinkKind::kOutside ? "o"
-                                                                       : "i") +
+                          (item.link == bn::epub::LinkKind::kNote           ? "n"
+                           : item.link == bn::epub::LinkKind::kInferredNote ? "r"
+                           : item.link == bn::epub::LinkKind::kBacklink     ? "b"
+                           : item.link == bn::epub::LinkKind::kOutside      ? "o"
+                                                                            : "i") +
                           std::to_string(item.chapter) + (item.text.empty() ? "" : "#") + std::string(item.text) + ":";
             break;
           case ItemKind::kLinkEnd:
@@ -1795,12 +1798,23 @@ TEST(ChapterImport, MarksALinkAsANoteReferenceByItsTypeRoleRaisedTextOrNonLinear
                           " href='#x'>another word</a>, <a href='#x'>raised <sup>later</sup></a>.</p>"),
                      ".r { vertical-align: super }"),
             ImportStatus::kOk);
-  EXPECT_EQ(f.Texts(), Strings({"a<n0#n1:1> b<n0#n2:2> c<n0#n3:{32/0/0/0/833}3>{0/0/0/0/1000} d<n0#n4:{32/0/0/0/833}4>"
-                                "{0/0/0/0/1000} e<n0#n5:{32/32/0/0/1000}5>{0/0/0/0/1000} f<n4#n6:6> g<n0#n7:7>",
+  EXPECT_EQ(f.Texts(), Strings({"a<n0#n1:1> b<n0#n2:2> c<r0#n3:{32/0/0/0/833}3>{0/0/0/0/1000} d<r0#n4:{32/0/0/0/833}4>"
+                                "{0/0/0/0/1000} e<r0#n5:{32/32/0/0/1000}5>{0/0/0/0/1000} f<r4#n6:6> g<n0#n7:7>",
                                 "Not: <i0#x:a type with no prefix>, <i0#x:another word>, <i0#x:raised "
                                 "{32/0/0/0/833}later>{0/0/0/0/1000}."}));
   EXPECT_EQ(f.importer.LinksWritten(), 10U);
   EXPECT_EQ(f.importer.LinksToNotes(), 7U);
+}
+
+TEST(ChapterImport, ExplicitBacklinksTakePrecedenceOverRaisedTextAndNonLinearDestinations) {
+  ImportFixture f;
+  const FakeChapters chapters = BookOfChapters(true);
+  f.chapters = &chapters;
+  ASSERT_EQ(f.Import(Page("<p><a epub:type='noteref' role='doc-backlink' href='notes.xhtml#first'>1</a>"
+                          "<a epub:type='backlink' href='#second'><sup>2</sup></a></p>")),
+            ImportStatus::kOk);
+  EXPECT_EQ(f.Texts(), Strings({"<b4#first:1><b0#second:{32/0/0/0/833}2>"}));
+  EXPECT_EQ(f.importer.LinksToNotes(), 0U);
 }
 
 TEST(ChapterImport, EndsALinkWithTheBlockItBeganIn) {
@@ -2072,7 +2086,7 @@ TEST(ChapterImport, RecordsThatABlockIsANotesTextAndKeepsItWhereTheBookPutsIt) {
             ImportStatus::kOk);
   ASSERT_EQ(f.blocks.size(), 3U);
   EXPECT_FALSE(Has(f.blocks[0].style.breaking, bn::epub::kBreakNote));
-  EXPECT_EQ(f.blocks[1].style.breaking, bn::epub::kBreakNote);
+  EXPECT_EQ(f.blocks[1].style.breaking, bn::epub::kBreakNote | bn::epub::kBreakNoteStart);
   EXPECT_EQ(f.blocks[1].items, "The note.");
   EXPECT_FALSE(Has(f.blocks[2].style.breaking, bn::epub::kBreakNote));
 }
@@ -3409,6 +3423,22 @@ std::string Joined(const Strings& texts, std::string_view between) {
     joined += (i == 0 ? "" : std::string(between)) + texts[i];
   }
   return joined;
+}
+
+TEST(ChapterImport, MarksOnlyTheFirstBlockOfEachNoteEvenWhenAParagraphIsSplit) {
+  ImportFixture f;
+  const std::string text = Repeated("One sentence. ", std::size_t{2} * kMost);
+  ASSERT_EQ(f.Import(Page("<aside role='doc-footnote'><p>" + text +
+                          "</p><p id='continued'>More.</p></aside>"
+                          "<aside role='doc-footnote'><p>Another.</p></aside>")),
+            ImportStatus::kOk);
+  ASSERT_GT(f.blocks.size(), 3U);
+  const std::size_t parts = f.blocks.size() - 2;
+  CarriedOn(f, 0, parts);
+  for (std::size_t i = 0; i < f.blocks.size(); ++i) {
+    EXPECT_TRUE(Has(f.blocks[i].style.breaking, bn::epub::kBreakNote)) << i;
+    EXPECT_EQ(Has(f.blocks[i].style.breaking, bn::epub::kBreakNoteStart), i == 0 || i == parts + 1) << i;
+  }
 }
 
 TEST(ChapterImport, CutsALongParagraphAfterASentenceEndNearTheLimit) {

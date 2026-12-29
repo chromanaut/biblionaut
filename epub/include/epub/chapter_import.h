@@ -150,12 +150,12 @@
 //     document itself. A link to anything that is not a chapter of the book
 //     leads out of the book. So does a link to the document itself where the
 //     ZIP file names the document in a form that no reference resolves to (with
-//     a leading '/'). A link is a note reference if its prefixed `type`
-//     (`epub:type`) contains the word `noteref` or its `role` contains the word
-//     `doc-noteref`, if the first of its text is raised, or if the chapter it
-//     leads to is one that the spine marks as not linear.
-//   - A block that is a note's text (document_blocks.h) records so
-//     (kBreakNote), and stays where the book puts it.
+//     a leading '/'). The importer distinguishes explicit note references
+//     (`epub:type="noteref"`, `role="doc-noteref"`) from those inferred from
+//     raised text or a non-linear target. An explicit backlink (`epub:type`
+//     with `backlink` or `role` with `doc-backlink`) takes precedence.
+//   - A block inside a note records kBreakNote. The first block of each
+//     marked container also records kBreakNoteStart (document_blocks.h).
 //   - Drop caps. In a block whose first letter has its own style
 //     (document_blocks.h), the importer writes that letter as a run in that
 //     style, together with the one or two quotation marks before the letter if
@@ -244,13 +244,15 @@ inline constexpr std::size_t kImportLeftOutKinds = 2;
 // note's text recorded so (kBreakNote); 14 when a style item recorded the space
 // that CSS `letter-spacing` adds after each character
 // (RunStyle::letterSpacing); 15 when the ornaments that a block begins with,
-// such as a row of asterisks, had none of that space; and it is 16 since a
+// such as a row of asterisks, had none of that space; 16 when a
 // block records that it is kept with the block before it
 // (kBreakKeepWithPrevious), and since the style stack and DocumentBlocks
 // compute as CSS does the baseline of text inside a raised or lowered element,
 // the lines of a header cell, the indent of what is in a table, the height of
 // an empty element that has it in percent, and the sides of the blocks inside a
-// centered element. The first was 2 when a paragraph longer than a block may be
+// centered element. It is 17 since the importer records note boundaries
+// and distinguishes explicit note references and backlinks from inferred notes.
+// The first was 2 when a paragraph longer than a block may be
 // was continued in blocks after it; 3 when a letter and the marks after it were
 // composed (epub/mark_composer.h); 4 when a quotation (`q`) had the quotation
 // marks that CSS generates for it (epub/quote_marks.h); 5 when the text, line
@@ -276,7 +278,7 @@ inline constexpr std::size_t kImportLeftOutKinds = 2;
 // comment in a `style` attribute (epub/css.h), either of which can hide
 // paragraphs and change their text.
 inline constexpr std::uint16_t kImportTextRules = 16;
-inline constexpr std::uint16_t kImportVersion = 16;
+inline constexpr std::uint16_t kImportVersion = 17;
 
 // The record of a document of the spine that the importer does not import at
 // all, from its entry in the bundle's table. A document whose file the book
@@ -682,8 +684,7 @@ class ChapterImporter final : private XmlHandler {
     std::uint32_t linksOutside = 0;  // and links out of the book.
     std::uint16_t linkChapter = 0;   // The chapter it leads to.
     bool linkOpen = false;
-    bool linkOutside = false;                        // It leads out of the book;
-    bool linkNote = false;                           // or to a note, whatever its text.
+    LinkKind linkKind = LinkKind::kInside;
     bool linkWritten = false;                        // The writer has begun it, in the current block.
     bool linkRaised = false;                         // Its first text, which is held, is raised.
     std::array<char, kSegmentMostName> linkPlace{};  // The name of the place it leads to.

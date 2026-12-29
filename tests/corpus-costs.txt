@@ -40,7 +40,7 @@ gutenberg/pg11-images-3.epub: import: bundle: 15 documents, 1 picture, 16 entrie
 gutenberg/pg11-images-3.epub: import: opened: 7 reads of 18 KB.
 gutenberg/pg11-images-3.epub: import: made: 7 reads of 18 KB, 5 writes of 20 KB, 1 sync; 1 of its pictures in the book, found in 1 pass.
 gutenberg/pg11-images-3.epub: import: chapter 0: whole, 1 block, 1 character, 131 bytes, 0 left out, directory 34ae8edd; 0 dropped, 41 steps.
-gutenberg/pg11-images-3.epub: import: chapter 1: whole, 39 blocks, 1327 characters, 4815 bytes, 0 left out, directory e787b2c2; 0 dropped, 58 steps.
+gutenberg/pg11-images-3.epub: import: chapter 1: whole, 39 blocks, 1327 characters, 4815 bytes, 0 left out, directory d6fffced; 0 dropped, 58 steps.
 gutenberg/pg11-images-3.epub: import: chapter 2: whole, 27 blocks, 11909 characters, 14372 bytes, 0 left out, directory 79d2f708; 0 dropped, 50 steps.
 gutenberg/pg11-images-3.epub: import: chapter 3: whole, 26 blocks, 11291 characters, 13755 bytes, 0 left out, directory 81c4837f; 0 dropped, 49 steps.
 gutenberg/pg11-images-3.epub: import: chapter 4: whole, 49 blocks, 9852 characters, 13719 bytes, 0 left out, directory 8d5a588f; 0 dropped, 50 steps.
@@ -52,13 +52,13 @@ gutenberg/pg11-images-3.epub: import: chapter 9: whole, 72 blocks, 14017 charact
 gutenberg/pg11-images-3.epub: import: chapter 10: whole, 93 blocks, 13180 characters, 20077 bytes, 0 left out, directory e3c82ef6; 0 dropped, 55 steps.
 gutenberg/pg11-images-3.epub: import: chapter 11: whole, 77 blocks, 11950 characters, 17857 bytes, 0 left out, directory f518eec5; 0 dropped, 60 steps.
 gutenberg/pg11-images-3.epub: import: chapter 12: whole, 75 blocks, 10732 characters, 16317 bytes, 0 left out, directory 1e3408e2; 0 dropped, 56 steps.
-gutenberg/pg11-images-3.epub: import: chapter 13: whole, 69 blocks, 12038 characters, 17590 bytes, 0 left out, directory 60634362; 0 dropped, 60 steps.
+gutenberg/pg11-images-3.epub: import: chapter 13: whole, 69 blocks, 12038 characters, 17590 bytes, 0 left out, directory 58bea859; 0 dropped, 60 steps.
 gutenberg/pg11-images-3.epub: import: chapter 14: whole, 51 blocks, 18226 characters, 21784 bytes, 0 left out, directory 85d12c68; 0 dropped, 55 steps.
 gutenberg/pg11-images-3.epub: import: chapters: 15 whole, 0 cut short, 0 refused, 0 no document; 879 blocks, 168838 characters, 0 left out; segments of 237639 bytes.
 gutenberg/pg11-images-3.epub: import: 0 blocks begin with a drop cap; the importer took 825 steps; 1 picture, 0 of them none of the book's, 1 standing by themselves; 1 size read.
 gutenberg/pg11-images-3.epub: import: imported: 80 reads of 320 KB, 96 writes of 295 KB, 30 syncs.
 gutenberg/pg11-images-3.epub: import: memory: the table of rules 2230 (0 rules left out), the names of its sheets 38.
-gutenberg/pg11-images-3.epub: import: read back: 257536 bytes; records 4e093a63, bundle 63a5a33d.
+gutenberg/pg11-images-3.epub: import: read back: 257536 bytes; records 39c74782, bundle e10082fe.
 gutenberg/pg11-images-3.epub: import: read back: 97 reads of 387 KB.
 gutenberg/pg11-images-3.epub: import: characters: 91 in 3 rows.
 gutenberg/pg11-images-3.epub: pages: 15 chapters of 15 documents, 879 blocks, 168838 characters.
@@ -83,7 +83,7 @@ gutenberg/pg11-images.epub: import: bundle: 14 documents, 1 picture, 16 entries 
 gutenberg/pg11-images.epub: import: opened: 3 reads of 11 KB.
 gutenberg/pg11-images.epub: import: made: 2 reads of 7 KB, 5 writes of 20 KB, 1 sync; 1 of its pictures in the book, found in 1 pass.
 gutenberg/pg11-images.epub: import: chapter 0: whole, 1 block, 1 character, 117 bytes, 0 left out, directory 65a802cf; 0 dropped, 40 steps.
-gutenberg/pg11-images.epub: import: chapter 1: whole, 39 blocks, 1327 characters, 4981 bytes, 0 left out, directory 4d5728ff; 0 dropped, 51 steps.
+gutenberg/pg11-images.epub: import: chapter 1: whole, 39 blocks, 1327 characters, 4981 bytes, 0 left out, directory 7c2f66d0; 0 dropped, 51 steps.
 gutenberg/pg11-images.epub: import: chapter 2: whole, 27 blocks, 11909 characters, 14372 bytes, 0 left out, directory 641adfd9; 0 dropped, 47 steps.
 gutenberg/pg11-images.epub: import: chapter 3: whole, 26 blocks, 11318 characters, 13800 bytes, 0 left out, directory 44ca3ae9; 0 dropped, 47 steps.
 gutenberg/pg11-images.epub: import: chapter 4: whole, 49 blocks, 10184 characters, 14051 bytes, 0 left out, directory 9bf92fc4; 0 dropped, 51 steps.
@@ -95,12 +95,12 @@ gutenberg/pg11-images.epub: import: chapter 9: whole, 72 blocks, 14017 character
 gutenberg/pg11-images.epub: import: chapter 10: whole, 93 blocks, 13180 characters, 20077 bytes, 0 left out, directory f2d42fc7; 0 dropped, 55 steps.
 gutenberg/pg11-images.epub: import: chapter 11: whole, 77 blocks, 11950 characters, 17857 bytes, 0 left out, directory 34b0d770; 0 dropped, 58 steps.
 gutenberg/pg11-images.epub: import: chapter 12: whole, 75 blocks, 10732 characters, 16317 bytes, 0 left out, directory 7f027b63; 0 dropped, 53 steps.
-gutenberg/pg11-images.epub: import: chapter 13: whole, 120 blocks, 30264 characters, 38883 bytes, 0 left out, directory c23190af; 0 dropped, 77 steps.
+gutenberg/pg11-images.epub: import: chapter 13: whole, 120 blocks, 30264 characters, 38883 bytes, 0 left out, directory a41e0bf5; 0 dropped, 77 steps.
 gutenberg/pg11-images.epub: import: chapters: 14 whole, 0 cut short, 0 refused, 0 no document; 879 blocks, 169197 characters, 0 left out; segments of 237677 bytes.
 gutenberg/pg11-images.epub: import: 0 blocks begin with a drop cap; the importer took 752 steps; 1 picture, 0 of them none of the book's, 1 standing by themselves; 1 size read.
 gutenberg/pg11-images.epub: import: imported: 79 reads of 315 KB, 93 writes of 291 KB, 28 syncs.
 gutenberg/pg11-images.epub: import: memory: the table of rules 1244 (0 rules left out), the names of its sheets 27.
-gutenberg/pg11-images.epub: import: read back: 257024 bytes; records 22cda8e0, bundle eacb9967.
+gutenberg/pg11-images.epub: import: read back: 257024 bytes; records 06ec09da, bundle 8b7fca82.
 gutenberg/pg11-images.epub: import: read back: 95 reads of 378 KB.
 gutenberg/pg11-images.epub: import: characters: 91 in 3 rows.
 gutenberg/pg11-images.epub: pages: 14 chapters of 14 documents, 879 blocks, 169197 characters.
@@ -157,17 +157,17 @@ gutenberg/pg17489-images-3.epub: import: bundle: 7 documents, 1 picture, 153 ent
 gutenberg/pg17489-images-3.epub: import: opened: 3 reads of 11 KB.
 gutenberg/pg17489-images-3.epub: import: made: 2 reads of 8 KB, 6 writes of 24 KB, 1 sync; 1 of its pictures in the book, found in 1 pass.
 gutenberg/pg17489-images-3.epub: import: chapter 0: whole, 1 block, 1 character, 131 bytes, 0 left out, directory ae4fc027; 0 dropped, 33 steps.
-gutenberg/pg17489-images-3.epub: import: chapter 1: whole, 673 blocks, 160719 characters, 212002 bytes, 0 left out, directory 5a642b70; 0 dropped, 292 steps.
-gutenberg/pg17489-images-3.epub: import: chapter 2: whole, 597 blocks, 163695 characters, 207552 bytes, 0 left out, directory 4ecf9e5b; 0 dropped, 248 steps.
-gutenberg/pg17489-images-3.epub: import: chapter 3: whole, 720 blocks, 151570 characters, 201579 bytes, 0 left out, directory 283b5116; 0 dropped, 237 steps.
-gutenberg/pg17489-images-3.epub: import: chapter 4: whole, 762 blocks, 155661 characters, 207345 bytes, 0 left out, directory 56abbf39; 0 dropped, 251 steps.
-gutenberg/pg17489-images-3.epub: import: chapter 5: whole, 238 blocks, 40049 characters, 56471 bytes, 0 left out, directory a1b50e9f; 0 dropped, 92 steps.
+gutenberg/pg17489-images-3.epub: import: chapter 1: whole, 673 blocks, 160719 characters, 212002 bytes, 0 left out, directory 1572ce38; 0 dropped, 292 steps.
+gutenberg/pg17489-images-3.epub: import: chapter 2: whole, 597 blocks, 163695 characters, 207552 bytes, 0 left out, directory 1341245b; 0 dropped, 248 steps.
+gutenberg/pg17489-images-3.epub: import: chapter 3: whole, 720 blocks, 151570 characters, 201579 bytes, 0 left out, directory 84072d6f; 0 dropped, 237 steps.
+gutenberg/pg17489-images-3.epub: import: chapter 4: whole, 762 blocks, 155661 characters, 207345 bytes, 0 left out, directory e797419b; 0 dropped, 251 steps.
+gutenberg/pg17489-images-3.epub: import: chapter 5: whole, 238 blocks, 40049 characters, 56471 bytes, 0 left out, directory f7844330; 0 dropped, 92 steps.
 gutenberg/pg17489-images-3.epub: import: chapter 6: whole, 51 blocks, 18225 characters, 22346 bytes, 0 left out, directory 40d50275; 0 dropped, 56 steps.
 gutenberg/pg17489-images-3.epub: import: chapters: 7 whole, 0 cut short, 0 refused, 0 no document; 3042 blocks, 689920 characters, 0 left out; segments of 907426 bytes.
 gutenberg/pg17489-images-3.epub: import: 0 blocks begin with a drop cap; the importer took 1209 steps; 1 picture, 0 of them none of the book's, 1 standing by themselves; 1 size read.
 gutenberg/pg17489-images-3.epub: import: imported: 108 reads of 431 KB, 239 writes of 916 KB, 14 syncs.
 gutenberg/pg17489-images-3.epub: import: memory: the table of rules 1903 (0 rules left out), the names of its sheets 38.
-gutenberg/pg17489-images-3.epub: import: read back: 929792 bytes; records fc2543e9, bundle 1829838d.
+gutenberg/pg17489-images-3.epub: import: read back: 929792 bytes; records 657e2dd8, bundle cc3e8e38.
 gutenberg/pg17489-images-3.epub: import: read back: 245 reads of 980 KB.
 gutenberg/pg17489-images-3.epub: import: characters: 116 in 4 rows.
 gutenberg/pg17489-images-3.epub: pages: 7 chapters of 7 documents, 3042 blocks, 689920 characters.
@@ -192,7 +192,7 @@ gutenberg/pg2229-images-3.epub: import: bundle: 31 documents, 1 picture, 32 entr
 gutenberg/pg2229-images-3.epub: import: opened: 4 reads of 15 KB.
 gutenberg/pg2229-images-3.epub: import: made: 1 read of 4 KB, 5 writes of 20 KB, 1 sync; 1 of its pictures in the book, found in 1 pass.
 gutenberg/pg2229-images-3.epub: import: chapter 0: whole, 1 block, 1 character, 131 bytes, 0 left out, directory affa3d3a; 0 dropped, 33 steps.
-gutenberg/pg2229-images-3.epub: import: chapter 1: whole, 43 blocks, 1289 characters, 5212 bytes, 0 left out, directory f3d15480; 0 dropped, 62 steps.
+gutenberg/pg2229-images-3.epub: import: chapter 1: whole, 43 blocks, 1289 characters, 5212 bytes, 0 left out, directory 4d74407a; 0 dropped, 62 steps.
 gutenberg/pg2229-images-3.epub: import: chapter 2: whole, 5 blocks, 1418 characters, 1884 bytes, 0 left out, directory c6acd5e3; 0 dropped, 41 steps.
 gutenberg/pg2229-images-3.epub: import: chapter 3: whole, 15 blocks, 8633 characters, 9795 bytes, 0 left out, directory fc025d28; 0 dropped, 68 steps.
 gutenberg/pg2229-images-3.epub: import: chapter 4: whole, 21 blocks, 4773 characters, 6313 bytes, 0 left out, directory 60b3043a; 0 dropped, 56 steps.
@@ -226,7 +226,7 @@ gutenberg/pg2229-images-3.epub: import: chapters: 31 whole, 0 cut short, 0 refus
 gutenberg/pg2229-images-3.epub: import: 0 blocks begin with a drop cap; the importer took 2025 steps; 1 picture, 0 of them none of the book's, 1 standing by themselves; 1 size read.
 gutenberg/pg2229-images-3.epub: import: imported: 133 reads of 532 KB, 149 writes of 416 KB, 62 syncs.
 gutenberg/pg2229-images-3.epub: import: memory: the table of rules 2084 (0 rules left out), the names of its sheets 38.
-gutenberg/pg2229-images-3.epub: import: read back: 315904 bytes; records d3c54a36, bundle daaa2992.
+gutenberg/pg2229-images-3.epub: import: read back: 315904 bytes; records 7c5c1672, bundle eaa29d9f.
 gutenberg/pg2229-images-3.epub: import: read back: 148 reads of 585 KB.
 gutenberg/pg2229-images-3.epub: import: characters: 95 in 3 rows.
 gutenberg/pg2229-images-3.epub: pages: 31 chapters of 31 documents, 1174 blocks, 208168 characters.
@@ -251,13 +251,13 @@ gutenberg/pg22367-images-3.epub: import: bundle: 3 documents, 1 picture, 5 entri
 gutenberg/pg22367-images-3.epub: import: opened: 4 reads of 10 KB.
 gutenberg/pg22367-images-3.epub: import: made: 1 read of 4 KB, 5 writes of 20 KB, 1 sync; 1 of its pictures in the book, found in 1 pass.
 gutenberg/pg22367-images-3.epub: import: chapter 0: whole, 1 block, 1 character, 131 bytes, 0 left out, directory abb81705; 0 dropped, 38 steps.
-gutenberg/pg22367-images-3.epub: import: chapter 1: whole, 116 blocks, 124558 characters, 134074 bytes, 0 left out, directory d2ee7767; 1 dropped, 178 steps.
+gutenberg/pg22367-images-3.epub: import: chapter 1: whole, 116 blocks, 124558 characters, 134074 bytes, 0 left out, directory 7a1887ae; 1 dropped, 178 steps.
 gutenberg/pg22367-images-3.epub: import: chapter 2: whole, 51 blocks, 18209 characters, 22359 bytes, 0 left out, directory 5f0247fd; 0 dropped, 56 steps.
 gutenberg/pg22367-images-3.epub: import: chapters: 3 whole, 0 cut short, 0 refused, 0 no document; 168 blocks, 142768 characters, 0 left out; segments of 156564 bytes.
 gutenberg/pg22367-images-3.epub: import: 1 block begins with a drop cap; the importer took 272 steps; 1 picture, 0 of them none of the book's, 1 standing by themselves; 1 size read.
 gutenberg/pg22367-images-3.epub: import: imported: 32 reads of 128 KB, 46 writes of 165 KB, 6 syncs.
 gutenberg/pg22367-images-3.epub: import: memory: the table of rules 2064 (0 rules left out), the names of its sheets 38.
-gutenberg/pg22367-images-3.epub: import: read back: 173568 bytes; records ae849ec2, bundle 4a92e2ba.
+gutenberg/pg22367-images-3.epub: import: read back: 173568 bytes; records dd367eb5, bundle 7339b2d8.
 gutenberg/pg22367-images-3.epub: import: read back: 53 reads of 207 KB.
 gutenberg/pg22367-images-3.epub: import: characters: 101 in 3 rows.
 gutenberg/pg22367-images-3.epub: pages: 3 chapters of 3 documents, 168 blocks, 142768 characters.
@@ -389,7 +389,7 @@ gutenberg/pg2701-images-3.epub: import: bundle: 13 documents, 1 picture, 145 ent
 gutenberg/pg2701-images-3.epub: import: opened: 3 reads of 10 KB.
 gutenberg/pg2701-images-3.epub: import: made: 1 read of 4 KB, 6 writes of 24 KB, 1 sync; 1 of its pictures in the book, found in 1 pass.
 gutenberg/pg2701-images-3.epub: import: chapter 0: whole, 1 block, 1 character, 131 bytes, 0 left out, directory 6ba527be; 0 dropped, 41 steps.
-gutenberg/pg2701-images-3.epub: import: chapter 1: whole, 441 blocks, 103822 characters, 144300 bytes, 0 left out, directory 1e2a30b9; 0 dropped, 242 steps.
+gutenberg/pg2701-images-3.epub: import: chapter 1: whole, 441 blocks, 103822 characters, 144300 bytes, 0 left out, directory 27cb15e9; 0 dropped, 242 steps.
 gutenberg/pg2701-images-3.epub: import: chapter 2: whole, 286 blocks, 122373 characters, 143226 bytes, 0 left out, directory c0aa807f; 0 dropped, 188 steps.
 gutenberg/pg2701-images-3.epub: import: chapter 3: whole, 237 blocks, 120430 characters, 139259 bytes, 0 left out, directory 5b1a1753; 0 dropped, 191 steps.
 gutenberg/pg2701-images-3.epub: import: chapter 4: whole, 256 blocks, 123579 characters, 142899 bytes, 0 left out, directory c84c991f; 0 dropped, 190 steps.
@@ -405,7 +405,7 @@ gutenberg/pg2701-images-3.epub: import: chapters: 13 whole, 0 cut short, 0 refus
 gutenberg/pg2701-images-3.epub: import: 0 blocks begin with a drop cap; the importer took 2114 steps; 1 picture, 0 of them none of the book's, 1 standing by themselves; 1 size read.
 gutenberg/pg2701-images-3.epub: import: imported: 188 reads of 750 KB, 393 writes of 1495 KB, 26 syncs.
 gutenberg/pg2701-images-3.epub: import: memory: the table of rules 2049 (0 rules left out), the names of its sheets 38.
-gutenberg/pg2701-images-3.epub: import: read back: 1498624 bytes; records fa20512d, bundle 0a4558eb.
+gutenberg/pg2701-images-3.epub: import: read back: 1498624 bytes; records 5c24ccf3, bundle 3b87ec0f.
 gutenberg/pg2701-images-3.epub: import: read back: 399 reads of 1595 KB.
 gutenberg/pg2701-images-3.epub: import: characters: 103 in 6 rows.
 gutenberg/pg2701-images-3.epub: pages: 13 chapters of 13 documents, 3038 blocks, 1247264 characters.
@@ -430,25 +430,25 @@ gutenberg/pg28885-images-3.epub: import: bundle: 15 documents, 38 pictures, 6 en
 gutenberg/pg28885-images-3.epub: import: opened: 9 reads of 26 KB.
 gutenberg/pg28885-images-3.epub: import: made: 9 reads of 26 KB, 5 writes of 20 KB, 1 sync; 38 of its pictures in the book, found in 1 pass.
 gutenberg/pg28885-images-3.epub: import: chapter 0: whole, 1 block, 1 character, 131 bytes, 0 left out, directory 11223c57; 0 dropped, 43 steps.
-gutenberg/pg28885-images-3.epub: import: chapter 1: whole, 102 blocks, 4452 characters, 14052 bytes, 0 left out, directory 39328ce1; 0 dropped, 146 steps.
-gutenberg/pg28885-images-3.epub: import: chapter 2: whole, 29 blocks, 11240 characters, 14254 bytes, 0 left out, directory 5e6dd937; 1 dropped, 60 steps.
-gutenberg/pg28885-images-3.epub: import: chapter 3: whole, 32 blocks, 10954 characters, 14406 bytes, 0 left out, directory 0855be36; 1 dropped, 79 steps.
-gutenberg/pg28885-images-3.epub: import: chapter 4: whole, 56 blocks, 9144 characters, 14948 bytes, 0 left out, directory 714d0ab6; 1 dropped, 96 steps.
-gutenberg/pg28885-images-3.epub: import: chapter 5: whole, 47 blocks, 13934 characters, 18640 bytes, 0 left out, directory 09889f42; 1 dropped, 76 steps.
-gutenberg/pg28885-images-3.epub: import: chapter 6: whole, 76 blocks, 11695 characters, 18559 bytes, 0 left out, directory 0d8ca915; 1 dropped, 96 steps.
-gutenberg/pg28885-images-3.epub: import: chapter 7: whole, 88 blocks, 13840 characters, 21619 bytes, 0 left out, directory ee29c2e2; 1 dropped, 110 steps.
-gutenberg/pg28885-images-3.epub: import: chapter 8: whole, 111 blocks, 12502 characters, 21266 bytes, 0 left out, directory b9b549e8; 1 dropped, 84 steps.
-gutenberg/pg28885-images-3.epub: import: chapter 9: whole, 79 blocks, 13645 characters, 20367 bytes, 0 left out, directory 7a530af1; 1 dropped, 89 steps.
-gutenberg/pg28885-images-3.epub: import: chapter 10: whole, 97 blocks, 12576 characters, 20466 bytes, 0 left out, directory 5a8f6a62; 1 dropped, 88 steps.
-gutenberg/pg28885-images-3.epub: import: chapter 11: whole, 82 blocks, 11248 characters, 18176 bytes, 0 left out, directory f84b4642; 1 dropped, 93 steps.
-gutenberg/pg28885-images-3.epub: import: chapter 12: whole, 80 blocks, 10177 characters, 16692 bytes, 0 left out, directory 8176bf85; 1 dropped, 90 steps.
-gutenberg/pg28885-images-3.epub: import: chapter 13: whole, 76 blocks, 12027 characters, 18838 bytes, 0 left out, directory 6c3621ce; 1 dropped, 86 steps.
+gutenberg/pg28885-images-3.epub: import: chapter 1: whole, 102 blocks, 4452 characters, 14052 bytes, 0 left out, directory 2130cb7f; 0 dropped, 146 steps.
+gutenberg/pg28885-images-3.epub: import: chapter 2: whole, 29 blocks, 11240 characters, 14254 bytes, 0 left out, directory bd1eef6a; 1 dropped, 60 steps.
+gutenberg/pg28885-images-3.epub: import: chapter 3: whole, 32 blocks, 10954 characters, 14406 bytes, 0 left out, directory 6b3a25be; 1 dropped, 79 steps.
+gutenberg/pg28885-images-3.epub: import: chapter 4: whole, 56 blocks, 9144 characters, 14948 bytes, 0 left out, directory 1ab8d030; 1 dropped, 96 steps.
+gutenberg/pg28885-images-3.epub: import: chapter 5: whole, 47 blocks, 13934 characters, 18640 bytes, 0 left out, directory 77ccde7f; 1 dropped, 76 steps.
+gutenberg/pg28885-images-3.epub: import: chapter 6: whole, 76 blocks, 11695 characters, 18559 bytes, 0 left out, directory c1cfe264; 1 dropped, 96 steps.
+gutenberg/pg28885-images-3.epub: import: chapter 7: whole, 88 blocks, 13840 characters, 21619 bytes, 0 left out, directory b5f0de33; 1 dropped, 110 steps.
+gutenberg/pg28885-images-3.epub: import: chapter 8: whole, 111 blocks, 12502 characters, 21266 bytes, 0 left out, directory 585bd970; 1 dropped, 84 steps.
+gutenberg/pg28885-images-3.epub: import: chapter 9: whole, 79 blocks, 13645 characters, 20367 bytes, 0 left out, directory e5ec6220; 1 dropped, 89 steps.
+gutenberg/pg28885-images-3.epub: import: chapter 10: whole, 97 blocks, 12576 characters, 20466 bytes, 0 left out, directory 0649e32b; 1 dropped, 88 steps.
+gutenberg/pg28885-images-3.epub: import: chapter 11: whole, 82 blocks, 11248 characters, 18176 bytes, 0 left out, directory ebb1a037; 1 dropped, 93 steps.
+gutenberg/pg28885-images-3.epub: import: chapter 12: whole, 80 blocks, 10177 characters, 16692 bytes, 0 left out, directory eb5b0841; 1 dropped, 90 steps.
+gutenberg/pg28885-images-3.epub: import: chapter 13: whole, 76 blocks, 12027 characters, 18838 bytes, 0 left out, directory 6c217a85; 1 dropped, 86 steps.
 gutenberg/pg28885-images-3.epub: import: chapter 14: whole, 51 blocks, 18226 characters, 21729 bytes, 0 left out, directory 1c8f75b7; 0 dropped, 55 steps.
 gutenberg/pg28885-images-3.epub: import: chapters: 15 whole, 0 cut short, 0 refused, 0 no document; 1007 blocks, 165661 characters, 0 left out; segments of 254143 bytes.
 gutenberg/pg28885-images-3.epub: import: 12 blocks begin with a drop cap; the importer took 1291 steps; 42 pictures, 0 of them none of the book's, 16 standing by themselves; 42 sizes read.
 gutenberg/pg28885-images-3.epub: import: imported: 148 reads of 592 KB, 100 writes of 312 KB, 30 syncs.
 gutenberg/pg28885-images-3.epub: import: memory: the table of rules 4516 (0 rules left out), the names of its sheets 38.
-gutenberg/pg28885-images-3.epub: import: read back: 274432 bytes; records 9a982be7, bundle 1fee0c3d.
+gutenberg/pg28885-images-3.epub: import: read back: 274432 bytes; records 0fc05cb8, bundle 0e414e9f.
 gutenberg/pg28885-images-3.epub: import: read back: 102 reads of 408 KB.
 gutenberg/pg28885-images-3.epub: import: characters: 93 in 3 rows.
 gutenberg/pg28885-images-3.epub: pages: 15 chapters of 15 documents, 1007 blocks, 165661 characters.
@@ -473,7 +473,7 @@ gutenberg/pg4300-images-3.epub: import: bundle: 21 documents, 4 pictures, 87 ent
 gutenberg/pg4300-images-3.epub: import: opened: 4 reads of 14 KB.
 gutenberg/pg4300-images-3.epub: import: made: 2 reads of 8 KB, 6 writes of 24 KB, 1 sync; 4 of its pictures in the book, found in 1 pass.
 gutenberg/pg4300-images-3.epub: import: chapter 0: whole, 1 block, 1 character, 131 bytes, 0 left out, directory 5e3e8b3f; 0 dropped, 41 steps.
-gutenberg/pg4300-images-3.epub: import: chapter 1: whole, 35 blocks, 930 characters, 4398 bytes, 0 left out, directory 10bae1b8; 0 dropped, 60 steps.
+gutenberg/pg4300-images-3.epub: import: chapter 1: whole, 35 blocks, 930 characters, 4398 bytes, 0 left out, directory e6d88685; 0 dropped, 60 steps.
 gutenberg/pg4300-images-3.epub: import: chapter 2: whole, 367 blocks, 40326 characters, 64934 bytes, 0 left out, directory 881b4c49; 0 dropped, 117 steps.
 gutenberg/pg4300-images-3.epub: import: chapter 3: whole, 207 blocks, 24784 characters, 39045 bytes, 0 left out, directory 9be2758b; 0 dropped, 83 steps.
 gutenberg/pg4300-images-3.epub: import: chapter 4: whole, 101 blocks, 32638 characters, 41983 bytes, 0 left out, directory 849f2e88; 0 dropped, 80 steps.
@@ -497,7 +497,7 @@ gutenberg/pg4300-images-3.epub: import: chapters: 21 whole, 0 cut short, 0 refus
 gutenberg/pg4300-images-3.epub: import: 0 blocks begin with a drop cap; the importer took 3099 steps; 4 pictures, 0 of them none of the book's, 4 standing by themselves; 4 sizes read.
 gutenberg/pg4300-images-3.epub: import: imported: 256 reads of 1024 KB, 563 writes of 2125 KB, 42 syncs.
 gutenberg/pg4300-images-3.epub: import: memory: the table of rules 2360 (0 rules left out), the names of its sheets 38.
-gutenberg/pg4300-images-3.epub: import: read back: 2110976 bytes; records 6034064c, bundle d29c619c.
+gutenberg/pg4300-images-3.epub: import: read back: 2110976 bytes; records 4b8b65ed, bundle 2b1be448.
 gutenberg/pg4300-images-3.epub: import: read back: 565 reads of 2255 KB.
 gutenberg/pg4300-images-3.epub: import: characters: 124 in 6 rows.
 gutenberg/pg4300-images-3.epub: pages: 21 chapters of 21 documents, 7257 blocks, 1531997 characters.
@@ -522,7 +522,7 @@ gutenberg/pg4650-images-3.epub: import: bundle: 36 documents, 1 picture, 37 entr
 gutenberg/pg4650-images-3.epub: import: opened: 7 reads of 23 KB.
 gutenberg/pg4650-images-3.epub: import: made: 6 reads of 19 KB, 6 writes of 24 KB, 1 sync; 1 of its pictures in the book, found in 1 pass.
 gutenberg/pg4650-images-3.epub: import: chapter 0: whole, 1 block, 1 character, 131 bytes, 0 left out, directory affa3d3a; 0 dropped, 33 steps.
-gutenberg/pg4650-images-3.epub: import: chapter 1: whole, 31 blocks, 1117 characters, 3793 bytes, 0 left out, directory d4eff37a; 0 dropped, 52 steps.
+gutenberg/pg4650-images-3.epub: import: chapter 1: whole, 31 blocks, 1117 characters, 3793 bytes, 0 left out, directory 838191ab; 0 dropped, 52 steps.
 gutenberg/pg4650-images-3.epub: import: chapter 2: whole, 31 blocks, 2403 characters, 5600 bytes, 0 left out, directory 639653cf; 0 dropped, 49 steps.
 gutenberg/pg4650-images-3.epub: import: chapter 3: whole, 22 blocks, 3823 characters, 6254 bytes, 0 left out, directory 5cee7afa; 0 dropped, 44 steps.
 gutenberg/pg4650-images-3.epub: import: chapter 4: whole, 9 blocks, 188 characters, 971 bytes, 0 left out, directory 16ecbbf0; 0 dropped, 37 steps.
@@ -561,7 +561,7 @@ gutenberg/pg4650-images-3.epub: import: chapters: 36 whole, 0 cut short, 0 refus
 gutenberg/pg4650-images-3.epub: import: 0 blocks begin with a drop cap; the importer took 1561 steps; 1 picture, 0 of them none of the book's, 1 standing by themselves; 1 size read.
 gutenberg/pg4650-images-3.epub: import: imported: 176 reads of 704 KB, 159 writes of 418 KB, 72 syncs.
 gutenberg/pg4650-images-3.epub: import: memory: the table of rules 2191 (0 rules left out), the names of its sheets 38.
-gutenberg/pg4650-images-3.epub: import: read back: 301568 bytes; records c1f49365, bundle 3ab126b6.
+gutenberg/pg4650-images-3.epub: import: read back: 301568 bytes; records e9bbf0bf, bundle 42eb0e45.
 gutenberg/pg4650-images-3.epub: import: read back: 155 reads of 617 KB.
 gutenberg/pg4650-images-3.epub: import: characters: 109 in 3 rows.
 gutenberg/pg4650-images-3.epub: pages: 36 chapters of 36 documents, 478 blocks, 228450 characters.
@@ -816,9 +816,9 @@ idpf-epub3-samples/moby-dick.epub: import: made: 11 reads of 40 KB, 13 writes of
 idpf-epub3-samples/moby-dick.epub: import: chapter 0: whole, 1 block, 1 character, 125 bytes, 0 left out, directory 43bd84f6; 0 dropped, 81 steps.
 idpf-epub3-samples/moby-dick.epub: import: chapter 1: whole, 1 block, 1 character, 125 bytes, 0 left out, directory 99c46507; 0 dropped, 54 steps.
 idpf-epub3-samples/moby-dick.epub: import: chapter 2: whole, 8 blocks, 164 characters, 1222 bytes, 0 left out, directory 459680c7; 0 dropped, 32 steps.
-idpf-epub3-samples/moby-dick.epub: import: chapter 3: whole, 4 blocks, 540 characters, 1044 bytes, 0 left out, directory 1a1a6681; 0 dropped, 31 steps.
-idpf-epub3-samples/moby-dick.epub: import: chapter 4: whole, 21 blocks, 1139 characters, 3106 bytes, 0 left out, directory 70e75b30; 0 dropped, 31 steps.
-idpf-epub3-samples/moby-dick.epub: import: chapter 5: whole, 227 blocks, 20337 characters, 40392 bytes, 0 left out, directory d2e6b2ac; 0 dropped, 85 steps.
+idpf-epub3-samples/moby-dick.epub: import: chapter 3: whole, 4 blocks, 540 characters, 1044 bytes, 0 left out, directory b0483df9; 0 dropped, 31 steps.
+idpf-epub3-samples/moby-dick.epub: import: chapter 4: whole, 21 blocks, 1139 characters, 3106 bytes, 0 left out, directory cfd784bb; 0 dropped, 31 steps.
+idpf-epub3-samples/moby-dick.epub: import: chapter 5: whole, 227 blocks, 20337 characters, 40392 bytes, 0 left out, directory 31511d17; 0 dropped, 85 steps.
 idpf-epub3-samples/moby-dick.epub: import: chapter 6: whole, 18 blocks, 12251 characters, 14389 bytes, 0 left out, directory 5a802487; 0 dropped, 44 steps.
 idpf-epub3-samples/moby-dick.epub: import: chapter 7: whole, 13 blocks, 7993 characters, 9492 bytes, 0 left out, directory b467a2bd; 0 dropped, 38 steps.
 idpf-epub3-samples/moby-dick.epub: import: chapter 8: whole, 75 blocks, 32439 characters, 39260 bytes, 0 left out, directory a28a1537; 0 dropped, 61 steps.
@@ -954,14 +954,14 @@ idpf-epub3-samples/moby-dick.epub: import: chapter 137: whole, 20 blocks, 8876 c
 idpf-epub3-samples/moby-dick.epub: import: chapter 138: whole, 52 blocks, 20582 characters, 25340 bytes, 0 left out, directory 1fbe0856; 0 dropped, 49 steps.
 idpf-epub3-samples/moby-dick.epub: import: chapter 139: whole, 49 blocks, 18950 characters, 23441 bytes, 0 left out, directory 8339f912; 0 dropped, 47 steps.
 idpf-epub3-samples/moby-dick.epub: import: chapter 140: whole, 64 blocks, 25419 characters, 31253 bytes, 0 left out, directory 5e484058; 0 dropped, 54 steps.
-idpf-epub3-samples/moby-dick.epub: import: chapter 141: whole, 5 blocks, 1515 characters, 2070 bytes, 0 left out, directory 12699b9b; 0 dropped, 29 steps.
+idpf-epub3-samples/moby-dick.epub: import: chapter 141: whole, 5 blocks, 1515 characters, 2070 bytes, 0 left out, directory 5ac74b81; 0 dropped, 29 steps.
 idpf-epub3-samples/moby-dick.epub: import: chapter 142: whole, 9 blocks, 527 characters, 1429 bytes, 0 left out, directory 501fa8c4; 0 dropped, 29 steps.
 idpf-epub3-samples/moby-dick.epub: import: chapter 143: whole, 142 blocks, 4166 characters, 21593 bytes, 0 left out, directory c5637cb1; 0 dropped, 80 steps.
 idpf-epub3-samples/moby-dick.epub: import: chapters: 144 whole, 0 cut short, 0 refused, 0 no document; 2979 blocks, 1226941 characters, 0 left out; segments of 1514463 bytes.
 idpf-epub3-samples/moby-dick.epub: import: 0 blocks begin with a drop cap; the importer took 5444 steps; 2 pictures, 0 of them none of the book's, 2 standing by themselves; 2 sizes read.
 idpf-epub3-samples/moby-dick.epub: import: imported: 919 reads of 3674 KB, 971 writes of 3065 KB, 288 syncs.
 idpf-epub3-samples/moby-dick.epub: import: memory: the table of rules 2151 (0 rules left out), the names of its sheets 22.
-idpf-epub3-samples/moby-dick.epub: import: read back: 1603072 bytes; records c9b93d1e, bundle f53d9610.
+idpf-epub3-samples/moby-dick.epub: import: read back: 1603072 bytes; records f37ef5c6, bundle 886c4b2b.
 idpf-epub3-samples/moby-dick.epub: import: read back: 699 reads of 2791 KB.
 idpf-epub3-samples/moby-dick.epub: import: characters: 86 in 2 rows.
 idpf-epub3-samples/moby-dick.epub: pages: 144 chapters of 144 documents, 2979 blocks, 1226941 characters.
@@ -987,12 +987,12 @@ idpf-epub3-samples/regime-anticancer-arabic.epub: import: opened: 5 reads of 12 
 idpf-epub3-samples/regime-anticancer-arabic.epub: import: made: 3 reads of 4 KB, 5 writes of 20 KB, 1 sync; 2 of its pictures in the book, found in 1 pass.
 idpf-epub3-samples/regime-anticancer-arabic.epub: import: chapter 0: whole, 1 block, 1 character, 156 bytes, 0 left out, directory 49537e5f; 0 dropped, 50 steps.
 idpf-epub3-samples/regime-anticancer-arabic.epub: import: chapter 1: whole, 1 block, 1 character, 164 bytes, 0 left out, directory c0b13e69; 0 dropped, 47 steps.
-idpf-epub3-samples/regime-anticancer-arabic.epub: import: chapter 2: whole, 147 blocks, 52606 characters, 60331 bytes, 0 left out, directory 81f30ff9; 0 dropped, 84 steps.
+idpf-epub3-samples/regime-anticancer-arabic.epub: import: chapter 2: whole, 147 blocks, 52606 characters, 60331 bytes, 0 left out, directory 68861682; 0 dropped, 84 steps.
 idpf-epub3-samples/regime-anticancer-arabic.epub: import: chapters: 3 whole, 0 cut short, 0 refused, 0 no document; 149 blocks, 52608 characters, 0 left out; segments of 60651 bytes.
 idpf-epub3-samples/regime-anticancer-arabic.epub: import: 0 blocks begin with a drop cap; the importer took 181 steps; 2 pictures, 0 of them none of the book's, 2 standing by themselves; 2 sizes read.
 idpf-epub3-samples/regime-anticancer-arabic.epub: import: imported: 27 reads of 104 KB, 23 writes of 72 KB, 6 syncs.
 idpf-epub3-samples/regime-anticancer-arabic.epub: import: memory: the table of rules 375 (0 rules left out), the names of its sheets 20.
-idpf-epub3-samples/regime-anticancer-arabic.epub: import: read back: 77824 bytes; records 888b54b9, bundle 884291a4.
+idpf-epub3-samples/regime-anticancer-arabic.epub: import: read back: 77824 bytes; records 38f8df52, bundle f149d857.
 idpf-epub3-samples/regime-anticancer-arabic.epub: import: read back: 28 reads of 112 KB.
 idpf-epub3-samples/regime-anticancer-arabic.epub: import: characters: 90 in 3 rows.
 idpf-epub3-samples/regime-anticancer-arabic.epub: pages: 3 chapters of 3 documents, 149 blocks, 52608 characters.
@@ -1056,56 +1056,56 @@ standard-ebooks/adam-smith_the-wealth-of-nations.epub: import: chapter 2: whole,
 standard-ebooks/adam-smith_the-wealth-of-nations.epub: import: chapter 3: whole, 10 blocks, 6331 characters, 8318 bytes, 0 left out, directory 71e4ae56; 0 dropped, 41 steps.
 standard-ebooks/adam-smith_the-wealth-of-nations.epub: import: chapter 4: whole, 1 block, 21 characters, 220 bytes, 0 left out, directory de613633; 0 dropped, 33 steps.
 standard-ebooks/adam-smith_the-wealth-of-nations.epub: import: chapter 5: whole, 2 blocks, 184 characters, 457 bytes, 0 left out, directory 55e88e1b; 0 dropped, 33 steps.
-standard-ebooks/adam-smith_the-wealth-of-nations.epub: import: chapter 6: whole, 13 blocks, 20130 characters, 23097 bytes, 0 left out, directory e75ae483; 0 dropped, 56 steps.
-standard-ebooks/adam-smith_the-wealth-of-nations.epub: import: chapter 7: whole, 7 blocks, 8926 characters, 10200 bytes, 0 left out, directory 0159b6b9; 0 dropped, 43 steps.
-standard-ebooks/adam-smith_the-wealth-of-nations.epub: import: chapter 8: whole, 10 blocks, 10586 characters, 12363 bytes, 0 left out, directory 3def389c; 0 dropped, 46 steps.
-standard-ebooks/adam-smith_the-wealth-of-nations.epub: import: chapter 9: whole, 20 blocks, 15198 characters, 18922 bytes, 0 left out, directory 607c31f0; 0 dropped, 52 steps.
-standard-ebooks/adam-smith_the-wealth-of-nations.epub: import: chapter 10: whole, 44 blocks, 40411 characters, 47441 bytes, 0 left out, directory ad2d5d38; 0 dropped, 81 steps.
-standard-ebooks/adam-smith_the-wealth-of-nations.epub: import: chapter 11: whole, 26 blocks, 16966 characters, 20695 bytes, 0 left out, directory 9eb05579; 0 dropped, 54 steps.
-standard-ebooks/adam-smith_the-wealth-of-nations.epub: import: chapter 12: whole, 39 blocks, 21240 characters, 25678 bytes, 0 left out, directory 62ef4634; 0 dropped, 58 steps.
-standard-ebooks/adam-smith_the-wealth-of-nations.epub: import: chapter 13: whole, 59 blocks, 54929 characters, 63474 bytes, 0 left out, directory 3951225c; 0 dropped, 95 steps.
-standard-ebooks/adam-smith_the-wealth-of-nations.epub: import: chapter 14: whole, 26 blocks, 25519 characters, 30074 bytes, 0 left out, directory 74774501; 0 dropped, 63 steps.
-standard-ebooks/adam-smith_the-wealth-of-nations.epub: import: chapter 15: whole, 124 blocks, 107319 characters, 124298 bytes, 0 left out, directory cb2cd5ef; 0 dropped, 154 steps.
-standard-ebooks/adam-smith_the-wealth-of-nations.epub: import: chapter 16: whole, 2108 blocks, 265496 characters, 446314 bytes, 0 left out, directory 789fb186; 0 dropped, 638 steps.
+standard-ebooks/adam-smith_the-wealth-of-nations.epub: import: chapter 6: whole, 13 blocks, 20130 characters, 23097 bytes, 0 left out, directory f0df404c; 0 dropped, 56 steps.
+standard-ebooks/adam-smith_the-wealth-of-nations.epub: import: chapter 7: whole, 7 blocks, 8926 characters, 10200 bytes, 0 left out, directory 74a41445; 0 dropped, 43 steps.
+standard-ebooks/adam-smith_the-wealth-of-nations.epub: import: chapter 8: whole, 10 blocks, 10586 characters, 12363 bytes, 0 left out, directory 530317a0; 0 dropped, 46 steps.
+standard-ebooks/adam-smith_the-wealth-of-nations.epub: import: chapter 9: whole, 20 blocks, 15198 characters, 18922 bytes, 0 left out, directory 9d0484e3; 0 dropped, 52 steps.
+standard-ebooks/adam-smith_the-wealth-of-nations.epub: import: chapter 10: whole, 44 blocks, 40411 characters, 47441 bytes, 0 left out, directory 295306c8; 0 dropped, 81 steps.
+standard-ebooks/adam-smith_the-wealth-of-nations.epub: import: chapter 11: whole, 26 blocks, 16966 characters, 20695 bytes, 0 left out, directory a88a522a; 0 dropped, 54 steps.
+standard-ebooks/adam-smith_the-wealth-of-nations.epub: import: chapter 12: whole, 39 blocks, 21240 characters, 25678 bytes, 0 left out, directory b9e642f1; 0 dropped, 58 steps.
+standard-ebooks/adam-smith_the-wealth-of-nations.epub: import: chapter 13: whole, 59 blocks, 54929 characters, 63474 bytes, 0 left out, directory 83967576; 0 dropped, 95 steps.
+standard-ebooks/adam-smith_the-wealth-of-nations.epub: import: chapter 14: whole, 26 blocks, 25519 characters, 30074 bytes, 0 left out, directory 424d4252; 0 dropped, 63 steps.
+standard-ebooks/adam-smith_the-wealth-of-nations.epub: import: chapter 15: whole, 124 blocks, 107319 characters, 124298 bytes, 0 left out, directory fe22ae5c; 0 dropped, 154 steps.
+standard-ebooks/adam-smith_the-wealth-of-nations.epub: import: chapter 16: whole, 2108 blocks, 265496 characters, 446314 bytes, 0 left out, directory 2124d1ec; 0 dropped, 638 steps.
 standard-ebooks/adam-smith_the-wealth-of-nations.epub: import: chapter 17: whole, 2 blocks, 60 characters, 333 bytes, 0 left out, directory ce495b42; 0 dropped, 33 steps.
 standard-ebooks/adam-smith_the-wealth-of-nations.epub: import: chapter 18: whole, 7 blocks, 4948 characters, 5791 bytes, 0 left out, directory 8d6bef8d; 0 dropped, 37 steps.
-standard-ebooks/adam-smith_the-wealth-of-nations.epub: import: chapter 19: whole, 33 blocks, 18131 characters, 21137 bytes, 0 left out, directory 16dff788; 0 dropped, 53 steps.
-standard-ebooks/adam-smith_the-wealth-of-nations.epub: import: chapter 20: whole, 108 blocks, 111782 characters, 123505 bytes, 0 left out, directory ad3f955c; 0 dropped, 153 steps.
-standard-ebooks/adam-smith_the-wealth-of-nations.epub: import: chapter 21: whole, 44 blocks, 46987 characters, 52240 bytes, 0 left out, directory 757ac702; 0 dropped, 82 steps.
-standard-ebooks/adam-smith_the-wealth-of-nations.epub: import: chapter 22: whole, 19 blocks, 20340 characters, 22423 bytes, 0 left out, directory 3079787d; 0 dropped, 54 steps.
-standard-ebooks/adam-smith_the-wealth-of-nations.epub: import: chapter 23: whole, 39 blocks, 38803 characters, 42985 bytes, 0 left out, directory d83404fe; 0 dropped, 73 steps.
+standard-ebooks/adam-smith_the-wealth-of-nations.epub: import: chapter 19: whole, 33 blocks, 18131 characters, 21137 bytes, 0 left out, directory 5875c431; 0 dropped, 53 steps.
+standard-ebooks/adam-smith_the-wealth-of-nations.epub: import: chapter 20: whole, 108 blocks, 111782 characters, 123505 bytes, 0 left out, directory c9281abc; 0 dropped, 153 steps.
+standard-ebooks/adam-smith_the-wealth-of-nations.epub: import: chapter 21: whole, 44 blocks, 46987 characters, 52240 bytes, 0 left out, directory 3d26c0e2; 0 dropped, 82 steps.
+standard-ebooks/adam-smith_the-wealth-of-nations.epub: import: chapter 22: whole, 19 blocks, 20340 characters, 22423 bytes, 0 left out, directory b63c9b49; 0 dropped, 54 steps.
+standard-ebooks/adam-smith_the-wealth-of-nations.epub: import: chapter 23: whole, 39 blocks, 38803 characters, 42985 bytes, 0 left out, directory 033d003b; 0 dropped, 73 steps.
 standard-ebooks/adam-smith_the-wealth-of-nations.epub: import: chapter 24: whole, 2 blocks, 67 characters, 340 bytes, 0 left out, directory e031f855; 0 dropped, 33 steps.
-standard-ebooks/adam-smith_the-wealth-of-nations.epub: import: chapter 25: whole, 11 blocks, 11816 characters, 13108 bytes, 0 left out, directory 05b4064f; 0 dropped, 45 steps.
-standard-ebooks/adam-smith_the-wealth-of-nations.epub: import: chapter 26: whole, 23 blocks, 27672 characters, 31991 bytes, 0 left out, directory a8197976; 0 dropped, 66 steps.
-standard-ebooks/adam-smith_the-wealth-of-nations.epub: import: chapter 27: whole, 22 blocks, 25890 characters, 29246 bytes, 0 left out, directory 9b83d95b; 0 dropped, 62 steps.
-standard-ebooks/adam-smith_the-wealth-of-nations.epub: import: chapter 28: whole, 26 blocks, 30973 characters, 34983 bytes, 0 left out, directory 71012870; 0 dropped, 67 steps.
+standard-ebooks/adam-smith_the-wealth-of-nations.epub: import: chapter 25: whole, 11 blocks, 11816 characters, 13108 bytes, 0 left out, directory 5e8d4a6f; 0 dropped, 45 steps.
+standard-ebooks/adam-smith_the-wealth-of-nations.epub: import: chapter 26: whole, 23 blocks, 27672 characters, 31991 bytes, 0 left out, directory 3be9513e; 0 dropped, 66 steps.
+standard-ebooks/adam-smith_the-wealth-of-nations.epub: import: chapter 27: whole, 22 blocks, 25890 characters, 29246 bytes, 0 left out, directory 6db21443; 0 dropped, 62 steps.
+standard-ebooks/adam-smith_the-wealth-of-nations.epub: import: chapter 28: whole, 26 blocks, 30973 characters, 34983 bytes, 0 left out, directory 473b2f23; 0 dropped, 67 steps.
 standard-ebooks/adam-smith_the-wealth-of-nations.epub: import: chapter 29: whole, 2 blocks, 40 characters, 347 bytes, 0 left out, directory b212d74d; 0 dropped, 33 steps.
 standard-ebooks/adam-smith_the-wealth-of-nations.epub: import: chapter 30: whole, 3 blocks, 897 characters, 1347 bytes, 0 left out, directory cd6ee478; 0 dropped, 33 steps.
-standard-ebooks/adam-smith_the-wealth-of-nations.epub: import: chapter 31: whole, 47 blocks, 55089 characters, 61415 bytes, 0 left out, directory 80733c7a; 0 dropped, 92 steps.
-standard-ebooks/adam-smith_the-wealth-of-nations.epub: import: chapter 32: whole, 47 blocks, 48981 characters, 55525 bytes, 0 left out, directory 0f8c7bd8; 0 dropped, 87 steps.
-standard-ebooks/adam-smith_the-wealth-of-nations.epub: import: chapter 33: whole, 52 blocks, 63340 characters, 70690 bytes, 0 left out, directory a32eb8e2; 0 dropped, 104 steps.
-standard-ebooks/adam-smith_the-wealth-of-nations.epub: import: chapter 34: whole, 18 blocks, 12661 characters, 15987 bytes, 0 left out, directory 31b0da3b; 0 dropped, 49 steps.
-standard-ebooks/adam-smith_the-wealth-of-nations.epub: import: chapter 35: whole, 96 blocks, 93896 characters, 108072 bytes, 0 left out, directory 094ae06b; 0 dropped, 142 steps.
-standard-ebooks/adam-smith_the-wealth-of-nations.epub: import: chapter 36: whole, 37 blocks, 28231 characters, 32585 bytes, 0 left out, directory 3214d9da; 0 dropped, 65 steps.
-standard-ebooks/adam-smith_the-wealth-of-nations.epub: import: chapter 37: whole, 202 blocks, 214466 characters, 240886 bytes, 0 left out, directory ebde8ddf; 0 dropped, 267 steps.
-standard-ebooks/adam-smith_the-wealth-of-nations.epub: import: chapter 38: whole, 56 blocks, 49186 characters, 58396 bytes, 0 left out, directory 3de6440c; 0 dropped, 95 steps.
-standard-ebooks/adam-smith_the-wealth-of-nations.epub: import: chapter 39: whole, 54 blocks, 64566 characters, 72037 bytes, 0 left out, directory 072cedf8; 0 dropped, 102 steps.
+standard-ebooks/adam-smith_the-wealth-of-nations.epub: import: chapter 31: whole, 47 blocks, 55089 characters, 61415 bytes, 0 left out, directory 0587c3f0; 0 dropped, 92 steps.
+standard-ebooks/adam-smith_the-wealth-of-nations.epub: import: chapter 32: whole, 47 blocks, 48981 characters, 55525 bytes, 0 left out, directory cada2e7c; 0 dropped, 87 steps.
+standard-ebooks/adam-smith_the-wealth-of-nations.epub: import: chapter 33: whole, 52 blocks, 63340 characters, 70690 bytes, 0 left out, directory ded928fa; 0 dropped, 104 steps.
+standard-ebooks/adam-smith_the-wealth-of-nations.epub: import: chapter 34: whole, 18 blocks, 12661 characters, 15987 bytes, 0 left out, directory db48577f; 0 dropped, 49 steps.
+standard-ebooks/adam-smith_the-wealth-of-nations.epub: import: chapter 35: whole, 96 blocks, 93896 characters, 108072 bytes, 0 left out, directory 341cc52c; 0 dropped, 142 steps.
+standard-ebooks/adam-smith_the-wealth-of-nations.epub: import: chapter 36: whole, 37 blocks, 28231 characters, 32585 bytes, 0 left out, directory 77387aef; 0 dropped, 65 steps.
+standard-ebooks/adam-smith_the-wealth-of-nations.epub: import: chapter 37: whole, 202 blocks, 214466 characters, 240886 bytes, 0 left out, directory 15a76e74; 0 dropped, 267 steps.
+standard-ebooks/adam-smith_the-wealth-of-nations.epub: import: chapter 38: whole, 56 blocks, 49186 characters, 58396 bytes, 0 left out, directory 298ea8ec; 0 dropped, 95 steps.
+standard-ebooks/adam-smith_the-wealth-of-nations.epub: import: chapter 39: whole, 54 blocks, 64566 characters, 72037 bytes, 0 left out, directory 4087afb7; 0 dropped, 102 steps.
 standard-ebooks/adam-smith_the-wealth-of-nations.epub: import: chapter 40: whole, 2 blocks, 54 characters, 327 bytes, 0 left out, directory eee7bcab; 0 dropped, 33 steps.
-standard-ebooks/adam-smith_the-wealth-of-nations.epub: import: chapter 41: whole, 263 blocks, 301164 characters, 334673 bytes, 0 left out, directory f155b21e; 0 dropped, 358 steps.
-standard-ebooks/adam-smith_the-wealth-of-nations.epub: import: chapter 42: whole, 344 blocks, 227948 characters, 264970 bytes, 0 left out, directory e2776568; 0 dropped, 301 steps.
-standard-ebooks/adam-smith_the-wealth-of-nations.epub: import: chapter 43: whole, 114 blocks, 106358 characters, 122169 bytes, 0 left out, directory 98d3df82; 0 dropped, 168 steps.
+standard-ebooks/adam-smith_the-wealth-of-nations.epub: import: chapter 41: whole, 263 blocks, 301164 characters, 334673 bytes, 0 left out, directory f57c78bc; 0 dropped, 358 steps.
+standard-ebooks/adam-smith_the-wealth-of-nations.epub: import: chapter 42: whole, 344 blocks, 227948 characters, 264970 bytes, 0 left out, directory 9ca99581; 0 dropped, 301 steps.
+standard-ebooks/adam-smith_the-wealth-of-nations.epub: import: chapter 43: whole, 114 blocks, 106358 characters, 122169 bytes, 0 left out, directory 3809dbd5; 0 dropped, 168 steps.
 standard-ebooks/adam-smith_the-wealth-of-nations.epub: import: chapter 44: whole, 190 blocks, 3535 characters, 18205 bytes, 0 left out, directory 2865d142; 0 dropped, 77 steps.
-standard-ebooks/adam-smith_the-wealth-of-nations.epub: import: chapter 45: whole, 515 blocks, 87766 characters, 168642 bytes, 0 left out, directory 5983aa6b; 0 dropped, 522 steps.
-standard-ebooks/adam-smith_the-wealth-of-nations.epub: import: chapter 46: whole, 577 blocks, 74108 characters, 159334 bytes, 0 left out, directory f693432f; 0 dropped, 534 steps.
-standard-ebooks/adam-smith_the-wealth-of-nations.epub: import: chapter 47: whole, 600 blocks, 59378 characters, 145589 bytes, 0 left out, directory 917acfa0; 0 dropped, 542 steps.
-standard-ebooks/adam-smith_the-wealth-of-nations.epub: import: chapter 48: whole, 156 blocks, 16719 characters, 41071 bytes, 0 left out, directory 0c0a861f; 0 dropped, 178 steps.
+standard-ebooks/adam-smith_the-wealth-of-nations.epub: import: chapter 45: whole, 515 blocks, 87766 characters, 168642 bytes, 0 left out, directory a7223586; 0 dropped, 522 steps.
+standard-ebooks/adam-smith_the-wealth-of-nations.epub: import: chapter 46: whole, 577 blocks, 74108 characters, 159334 bytes, 0 left out, directory 3c3e950d; 0 dropped, 534 steps.
+standard-ebooks/adam-smith_the-wealth-of-nations.epub: import: chapter 47: whole, 600 blocks, 59378 characters, 145589 bytes, 0 left out, directory 455b2bda; 0 dropped, 542 steps.
+standard-ebooks/adam-smith_the-wealth-of-nations.epub: import: chapter 48: whole, 156 blocks, 16719 characters, 41071 bytes, 0 left out, directory a8ae5332; 0 dropped, 178 steps.
 standard-ebooks/adam-smith_the-wealth-of-nations.epub: import: chapter 49: whole, 6 blocks, 1054 characters, 2356 bytes, 0 left out, directory 0ac541b6; 0 dropped, 48 steps.
 standard-ebooks/adam-smith_the-wealth-of-nations.epub: import: chapter 50: whole, 7 blocks, 2075 characters, 2866 bytes, 0 left out, directory 2fd11b6e; 0 dropped, 36 steps.
 standard-ebooks/adam-smith_the-wealth-of-nations.epub: import: chapters: 51 whole, 0 cut short, 0 refused, 0 no document; 6381 blocks, 2522477 characters, 0 left out; segments of 3289077 bytes.
 standard-ebooks/adam-smith_the-wealth-of-nations.epub: import: 0 blocks begin with a drop cap; the importer took 6332 steps; 3 pictures, 0 of them none of the book's, 3 standing by themselves; 3 sizes read.
 standard-ebooks/adam-smith_the-wealth-of-nations.epub: import: imported: 480 reads of 1918 KB, 985 writes of 3633 KB, 102 syncs.
 standard-ebooks/adam-smith_the-wealth-of-nations.epub: import: memory: the table of rules 4582 (0 rules left out), the names of its sheets 50.
-standard-ebooks/adam-smith_the-wealth-of-nations.epub: import: read back: 3331072 bytes; records 09db45c4, bundle d6fd06b1.
+standard-ebooks/adam-smith_the-wealth-of-nations.epub: import: read back: 3331072 bytes; records 87398682, bundle dc8fde17.
 standard-ebooks/adam-smith_the-wealth-of-nations.epub: import: read back: 930 reads of 3714 KB.
 standard-ebooks/adam-smith_the-wealth-of-nations.epub: import: characters: 160 in 7 rows.
 standard-ebooks/adam-smith_the-wealth-of-nations.epub: pages: 51 chapters of 51 documents, 6381 blocks, 2522477 characters.
@@ -1137,14 +1137,14 @@ standard-ebooks/anton-chekhov_three-sisters_julius-west.epub: import: chapter 4:
 standard-ebooks/anton-chekhov_three-sisters_julius-west.epub: import: chapter 5: whole, 474 blocks, 31282 characters, 78968 bytes, 0 left out, directory 4655dd1c; 0 dropped, 211 steps.
 standard-ebooks/anton-chekhov_three-sisters_julius-west.epub: import: chapter 6: whole, 280 blocks, 26535 characters, 56216 bytes, 0 left out, directory ea4ea7ff; 0 dropped, 149 steps.
 standard-ebooks/anton-chekhov_three-sisters_julius-west.epub: import: chapter 7: whole, 388 blocks, 30280 characters, 71148 bytes, 0 left out, directory f42503c1; 0 dropped, 190 steps.
-standard-ebooks/anton-chekhov_three-sisters_julius-west.epub: import: chapter 8: whole, 7 blocks, 509 characters, 1632 bytes, 0 left out, directory 9482c46d; 0 dropped, 37 steps.
+standard-ebooks/anton-chekhov_three-sisters_julius-west.epub: import: chapter 8: whole, 7 blocks, 509 characters, 1632 bytes, 0 left out, directory 9ffa9f6d; 0 dropped, 37 steps.
 standard-ebooks/anton-chekhov_three-sisters_julius-west.epub: import: chapter 9: whole, 6 blocks, 1101 characters, 2527 bytes, 0 left out, directory 17afa11e; 0 dropped, 48 steps.
 standard-ebooks/anton-chekhov_three-sisters_julius-west.epub: import: chapter 10: whole, 7 blocks, 2075 characters, 2866 bytes, 0 left out, directory e43cc3bc; 0 dropped, 37 steps.
 standard-ebooks/anton-chekhov_three-sisters_julius-west.epub: import: chapters: 11 whole, 0 cut short, 0 refused, 0 no document; 1656 blocks, 127202 characters, 0 left out; segments of 298208 bytes.
 standard-ebooks/anton-chekhov_three-sisters_julius-west.epub: import: 0 blocks begin with a drop cap; the importer took 1046 steps; 3 pictures, 0 of them none of the book's, 3 standing by themselves; 3 sizes read.
 standard-ebooks/anton-chekhov_three-sisters_julius-west.epub: import: imported: 72 reads of 288 KB, 101 writes of 338 KB, 22 syncs.
 standard-ebooks/anton-chekhov_three-sisters_julius-west.epub: import: memory: the table of rules 3958 (0 rules left out), the names of its sheets 50.
-standard-ebooks/anton-chekhov_three-sisters_julius-west.epub: import: read back: 317440 bytes; records 8ee980b6, bundle 0e457186.
+standard-ebooks/anton-chekhov_three-sisters_julius-west.epub: import: read back: 317440 bytes; records 16edc0b5, bundle 4ba24177.
 standard-ebooks/anton-chekhov_three-sisters_julius-west.epub: import: read back: 108 reads of 428 KB.
 standard-ebooks/anton-chekhov_three-sisters_julius-west.epub: import: characters: 88 in 4 rows.
 standard-ebooks/anton-chekhov_three-sisters_julius-west.epub: pages: 11 chapters of 11 documents, 1656 blocks, 127202 characters.
@@ -1171,33 +1171,33 @@ standard-ebooks/edwin-a-abbott_flatland.epub: import: made: 5 reads of 17 KB, 5 
 standard-ebooks/edwin-a-abbott_flatland.epub: import: chapter 0: whole, 1 block, 1 character, 190 bytes, 0 left out, directory 75a80cf4; 0 dropped, 50 steps.
 standard-ebooks/edwin-a-abbott_flatland.epub: import: chapter 1: whole, 5 blocks, 1181 characters, 1878 bytes, 0 left out, directory 87b812e7; 0 dropped, 41 steps.
 standard-ebooks/edwin-a-abbott_flatland.epub: import: chapter 2: whole, 1 block, 549 characters, 1017 bytes, 0 left out, directory 5f5de614; 0 dropped, 44 steps.
-standard-ebooks/edwin-a-abbott_flatland.epub: import: chapter 3: whole, 10 blocks, 7755 characters, 9180 bytes, 0 left out, directory 67f3f314; 0 dropped, 41 steps.
+standard-ebooks/edwin-a-abbott_flatland.epub: import: chapter 3: whole, 10 blocks, 7755 characters, 9180 bytes, 0 left out, directory 091fdc28; 0 dropped, 41 steps.
 standard-ebooks/edwin-a-abbott_flatland.epub: import: chapter 4: whole, 2 blocks, 36 characters, 318 bytes, 0 left out, directory 7eabdcfd; 0 dropped, 33 steps.
-standard-ebooks/edwin-a-abbott_flatland.epub: import: chapter 5: whole, 3 blocks, 66 characters, 458 bytes, 0 left out, directory 9dc03372; 0 dropped, 33 steps.
-standard-ebooks/edwin-a-abbott_flatland.epub: import: chapter 6: whole, 12 blocks, 3954 characters, 5279 bytes, 0 left out, directory 804c18e7; 0 dropped, 43 steps.
-standard-ebooks/edwin-a-abbott_flatland.epub: import: chapter 7: whole, 10 blocks, 4703 characters, 5952 bytes, 0 left out, directory 8c8b32c0; 0 dropped, 43 steps.
-standard-ebooks/edwin-a-abbott_flatland.epub: import: chapter 8: whole, 16 blocks, 6869 characters, 8378 bytes, 0 left out, directory 31135331; 0 dropped, 41 steps.
-standard-ebooks/edwin-a-abbott_flatland.epub: import: chapter 9: whole, 20 blocks, 10726 characters, 12666 bytes, 0 left out, directory 191fae70; 0 dropped, 46 steps.
-standard-ebooks/edwin-a-abbott_flatland.epub: import: chapter 10: whole, 14 blocks, 10553 characters, 12059 bytes, 0 left out, directory 0abdaf42; 0 dropped, 44 steps.
-standard-ebooks/edwin-a-abbott_flatland.epub: import: chapter 11: whole, 24 blocks, 10225 characters, 13895 bytes, 0 left out, directory 9530d7d4; 0 dropped, 57 steps.
-standard-ebooks/edwin-a-abbott_flatland.epub: import: chapter 12: whole, 10 blocks, 7250 characters, 8305 bytes, 0 left out, directory 49bb0b50; 0 dropped, 42 steps.
-standard-ebooks/edwin-a-abbott_flatland.epub: import: chapter 13: whole, 9 blocks, 6034 characters, 6972 bytes, 0 left out, directory 534dfa87; 0 dropped, 39 steps.
-standard-ebooks/edwin-a-abbott_flatland.epub: import: chapter 14: whole, 15 blocks, 7768 characters, 9843 bytes, 0 left out, directory c0beafda; 0 dropped, 48 steps.
-standard-ebooks/edwin-a-abbott_flatland.epub: import: chapter 15: whole, 16 blocks, 8887 characters, 10328 bytes, 0 left out, directory abdcd253; 0 dropped, 42 steps.
-standard-ebooks/edwin-a-abbott_flatland.epub: import: chapter 16: whole, 11 blocks, 5724 characters, 6887 bytes, 0 left out, directory dbd257dd; 0 dropped, 39 steps.
-standard-ebooks/edwin-a-abbott_flatland.epub: import: chapter 17: whole, 18 blocks, 10260 characters, 11861 bytes, 0 left out, directory 669d9585; 0 dropped, 43 steps.
-standard-ebooks/edwin-a-abbott_flatland.epub: import: chapter 18: whole, 3 blocks, 75 characters, 467 bytes, 0 left out, directory 1bf30f8e; 0 dropped, 34 steps.
-standard-ebooks/edwin-a-abbott_flatland.epub: import: chapter 19: whole, 23 blocks, 9215 characters, 11559 bytes, 0 left out, directory 5dfba884; 0 dropped, 48 steps.
-standard-ebooks/edwin-a-abbott_flatland.epub: import: chapter 20: whole, 34 blocks, 10586 characters, 14063 bytes, 0 left out, directory c3577f83; 0 dropped, 52 steps.
-standard-ebooks/edwin-a-abbott_flatland.epub: import: chapter 21: whole, 20 blocks, 6565 characters, 8693 bytes, 0 left out, directory 6c73b9e4; 0 dropped, 41 steps.
-standard-ebooks/edwin-a-abbott_flatland.epub: import: chapter 22: whole, 76 blocks, 15122 characters, 22914 bytes, 0 left out, directory f5866868; 0 dropped, 68 steps.
-standard-ebooks/edwin-a-abbott_flatland.epub: import: chapter 23: whole, 14 blocks, 5033 characters, 6336 bytes, 0 left out, directory f7330ae1; 0 dropped, 38 steps.
-standard-ebooks/edwin-a-abbott_flatland.epub: import: chapter 24: whole, 27 blocks, 9606 characters, 12225 bytes, 0 left out, directory d3771056; 0 dropped, 50 steps.
-standard-ebooks/edwin-a-abbott_flatland.epub: import: chapter 25: whole, 42 blocks, 13727 characters, 18104 bytes, 0 left out, directory f2986b68; 0 dropped, 57 steps.
-standard-ebooks/edwin-a-abbott_flatland.epub: import: chapter 26: whole, 19 blocks, 6443 characters, 8122 bytes, 0 left out, directory 4bf8bace; 0 dropped, 40 steps.
-standard-ebooks/edwin-a-abbott_flatland.epub: import: chapter 27: whole, 10 blocks, 5596 characters, 6605 bytes, 0 left out, directory 131bffff; 0 dropped, 39 steps.
-standard-ebooks/edwin-a-abbott_flatland.epub: import: chapter 28: whole, 17 blocks, 8775 characters, 10377 bytes, 0 left out, directory c0433b2c; 0 dropped, 43 steps.
-standard-ebooks/edwin-a-abbott_flatland.epub: import: chapter 29: whole, 7 blocks, 1681 characters, 2673 bytes, 0 left out, directory 6407f538; 0 dropped, 37 steps.
+standard-ebooks/edwin-a-abbott_flatland.epub: import: chapter 5: whole, 3 blocks, 66 characters, 458 bytes, 0 left out, directory c8e91ece; 0 dropped, 33 steps.
+standard-ebooks/edwin-a-abbott_flatland.epub: import: chapter 6: whole, 12 blocks, 3954 characters, 5279 bytes, 0 left out, directory 155f53d2; 0 dropped, 43 steps.
+standard-ebooks/edwin-a-abbott_flatland.epub: import: chapter 7: whole, 10 blocks, 4703 characters, 5952 bytes, 0 left out, directory 20982f52; 0 dropped, 43 steps.
+standard-ebooks/edwin-a-abbott_flatland.epub: import: chapter 8: whole, 16 blocks, 6869 characters, 8378 bytes, 0 left out, directory 036516d9; 0 dropped, 41 steps.
+standard-ebooks/edwin-a-abbott_flatland.epub: import: chapter 9: whole, 20 blocks, 10726 characters, 12666 bytes, 0 left out, directory e4671b63; 0 dropped, 46 steps.
+standard-ebooks/edwin-a-abbott_flatland.epub: import: chapter 10: whole, 14 blocks, 10553 characters, 12059 bytes, 0 left out, directory 744e593d; 0 dropped, 44 steps.
+standard-ebooks/edwin-a-abbott_flatland.epub: import: chapter 11: whole, 24 blocks, 10225 characters, 13895 bytes, 0 left out, directory a2851fef; 0 dropped, 57 steps.
+standard-ebooks/edwin-a-abbott_flatland.epub: import: chapter 12: whole, 10 blocks, 7250 characters, 8305 bytes, 0 left out, directory df6a81f4; 0 dropped, 42 steps.
+standard-ebooks/edwin-a-abbott_flatland.epub: import: chapter 13: whole, 9 blocks, 6034 characters, 6972 bytes, 0 left out, directory 22f62cf1; 0 dropped, 39 steps.
+standard-ebooks/edwin-a-abbott_flatland.epub: import: chapter 14: whole, 15 blocks, 7768 characters, 9843 bytes, 0 left out, directory 02786da0; 0 dropped, 48 steps.
+standard-ebooks/edwin-a-abbott_flatland.epub: import: chapter 15: whole, 16 blocks, 8887 characters, 10328 bytes, 0 left out, directory 99aa97bb; 0 dropped, 42 steps.
+standard-ebooks/edwin-a-abbott_flatland.epub: import: chapter 16: whole, 11 blocks, 5724 characters, 6887 bytes, 0 left out, directory 80eb1bfd; 0 dropped, 39 steps.
+standard-ebooks/edwin-a-abbott_flatland.epub: import: chapter 17: whole, 18 blocks, 10260 characters, 11861 bytes, 0 left out, directory 8c6518c1; 0 dropped, 43 steps.
+standard-ebooks/edwin-a-abbott_flatland.epub: import: chapter 18: whole, 3 blocks, 75 characters, 467 bytes, 0 left out, directory 4eda2232; 0 dropped, 34 steps.
+standard-ebooks/edwin-a-abbott_flatland.epub: import: chapter 19: whole, 23 blocks, 9215 characters, 11559 bytes, 0 left out, directory bf5696d4; 0 dropped, 48 steps.
+standard-ebooks/edwin-a-abbott_flatland.epub: import: chapter 20: whole, 34 blocks, 10586 characters, 14063 bytes, 0 left out, directory 5e469c13; 0 dropped, 52 steps.
+standard-ebooks/edwin-a-abbott_flatland.epub: import: chapter 21: whole, 20 blocks, 6565 characters, 8693 bytes, 0 left out, directory 910b0cf7; 0 dropped, 41 steps.
+standard-ebooks/edwin-a-abbott_flatland.epub: import: chapter 22: whole, 76 blocks, 15122 characters, 22914 bytes, 0 left out, directory 0c52438e; 0 dropped, 68 steps.
+standard-ebooks/edwin-a-abbott_flatland.epub: import: chapter 23: whole, 14 blocks, 5033 characters, 6336 bytes, 0 left out, directory 89c0fc9e; 0 dropped, 38 steps.
+standard-ebooks/edwin-a-abbott_flatland.epub: import: chapter 24: whole, 27 blocks, 9606 characters, 12225 bytes, 0 left out, directory 212349bc; 0 dropped, 50 steps.
+standard-ebooks/edwin-a-abbott_flatland.epub: import: chapter 25: whole, 42 blocks, 13727 characters, 18104 bytes, 0 left out, directory f2aeea01; 0 dropped, 57 steps.
+standard-ebooks/edwin-a-abbott_flatland.epub: import: chapter 26: whole, 19 blocks, 6443 characters, 8122 bytes, 0 left out, directory cdbd59fa; 0 dropped, 40 steps.
+standard-ebooks/edwin-a-abbott_flatland.epub: import: chapter 27: whole, 10 blocks, 5596 characters, 6605 bytes, 0 left out, directory 7df7d0c3; 0 dropped, 39 steps.
+standard-ebooks/edwin-a-abbott_flatland.epub: import: chapter 28: whole, 17 blocks, 8775 characters, 10377 bytes, 0 left out, directory d3306cb9; 0 dropped, 43 steps.
+standard-ebooks/edwin-a-abbott_flatland.epub: import: chapter 29: whole, 7 blocks, 1681 characters, 2673 bytes, 0 left out, directory 315c583a; 0 dropped, 37 steps.
 standard-ebooks/edwin-a-abbott_flatland.epub: import: chapter 30: whole, 11 blocks, 2358 characters, 4618 bytes, 0 left out, directory 525b4c2f; 0 dropped, 41 steps.
 standard-ebooks/edwin-a-abbott_flatland.epub: import: chapter 31: whole, 6 blocks, 973 characters, 2261 bytes, 0 left out, directory 29b018a3; 0 dropped, 47 steps.
 standard-ebooks/edwin-a-abbott_flatland.epub: import: chapter 32: whole, 7 blocks, 2075 characters, 2866 bytes, 0 left out, directory 2c2702fd; 0 dropped, 36 steps.
@@ -1205,7 +1205,7 @@ standard-ebooks/edwin-a-abbott_flatland.epub: import: chapters: 33 whole, 0 cut 
 standard-ebooks/edwin-a-abbott_flatland.epub: import: 0 blocks begin with a drop cap; the importer took 1440 steps; 13 pictures, 0 of them none of the book's, 13 standing by themselves; 13 sizes read.
 standard-ebooks/edwin-a-abbott_flatland.epub: import: imported: 203 reads of 810 KB, 147 writes of 391 KB, 66 syncs.
 standard-ebooks/edwin-a-abbott_flatland.epub: import: memory: the table of rules 3382 (0 rules left out), the names of its sheets 50.
-standard-ebooks/edwin-a-abbott_flatland.epub: import: read back: 281600 bytes; records 9facf5ad, bundle 6ede8e1a.
+standard-ebooks/edwin-a-abbott_flatland.epub: import: read back: 281600 bytes; records c81ac9c9, bundle e20d8542.
 standard-ebooks/edwin-a-abbott_flatland.epub: import: read back: 143 reads of 570 KB.
 standard-ebooks/edwin-a-abbott_flatland.epub: import: characters: 84 in 4 rows.
 standard-ebooks/edwin-a-abbott_flatland.epub: pages: 33 chapters of 33 documents, 513 blocks, 200371 characters.
@@ -1232,153 +1232,153 @@ standard-ebooks/herman-melville_moby-dick.epub: import: made: 16 reads of 58 KB,
 standard-ebooks/herman-melville_moby-dick.epub: import: chapter 0: whole, 1 block, 1 character, 191 bytes, 0 left out, directory 70cf9609; 0 dropped, 50 steps.
 standard-ebooks/herman-melville_moby-dick.epub: import: chapter 1: whole, 5 blocks, 1181 characters, 1872 bytes, 0 left out, directory fb43ffda; 0 dropped, 40 steps.
 standard-ebooks/herman-melville_moby-dick.epub: import: chapter 2: whole, 1 block, 87 characters, 357 bytes, 0 left out, directory 8b00db18; 0 dropped, 50 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 3: whole, 35 blocks, 1148 characters, 4590 bytes, 0 left out, directory 94a4a4b0; 0 dropped, 46 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 4: whole, 232 blocks, 20214 characters, 40505 bytes, 0 left out, directory 2f2a563d; 0 dropped, 115 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 3: whole, 35 blocks, 1148 characters, 4590 bytes, 0 left out, directory 4d69efb4; 0 dropped, 46 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 4: whole, 232 blocks, 20214 characters, 40505 bytes, 0 left out, directory a7702694; 0 dropped, 115 steps.
 standard-ebooks/herman-melville_moby-dick.epub: import: chapter 5: whole, 2 blocks, 22 characters, 304 bytes, 0 left out, directory 29294a1c; 0 dropped, 33 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 6: whole, 19 blocks, 12305 characters, 14040 bytes, 0 left out, directory b7c3d6d4; 0 dropped, 46 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 7: whole, 14 blocks, 8041 characters, 9333 bytes, 0 left out, directory d7aadc76; 0 dropped, 41 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 8: whole, 76 blocks, 32626 characters, 39098 bytes, 0 left out, directory 962bb2a0; 0 dropped, 67 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 9: whole, 9 blocks, 9215 characters, 10129 bytes, 0 left out, directory 31451ab4; 0 dropped, 42 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 10: whole, 11 blocks, 4212 characters, 5334 bytes, 0 left out, directory b9d96169; 0 dropped, 37 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 11: whole, 11 blocks, 4802 characters, 5852 bytes, 0 left out, directory 65cee995; 0 dropped, 38 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 12: whole, 12 blocks, 5369 characters, 7050 bytes, 0 left out, directory 59f1a378; 0 dropped, 47 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 13: whole, 9 blocks, 5438 characters, 6336 bytes, 0 left out, directory 8a992ec7; 0 dropped, 39 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 14: whole, 44 blocks, 20011 characters, 23817 bytes, 0 left out, directory 63e65083; 0 dropped, 58 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 15: whole, 12 blocks, 8755 characters, 9968 bytes, 0 left out, directory 3f2d06f2; 0 dropped, 42 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 16: whole, 6 blocks, 3931 characters, 4566 bytes, 0 left out, directory c4920b30; 0 dropped, 37 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 17: whole, 10 blocks, 4901 characters, 5914 bytes, 0 left out, directory a13b1090; 0 dropped, 38 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 18: whole, 17 blocks, 9856 characters, 11571 bytes, 0 left out, directory edb58f94; 0 dropped, 43 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 19: whole, 7 blocks, 4337 characters, 5156 bytes, 0 left out, directory 596d776a; 0 dropped, 38 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 20: whole, 18 blocks, 6708 characters, 8457 bytes, 0 left out, directory 9e444aac; 0 dropped, 43 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 21: whole, 84 blocks, 31059 characters, 38962 bytes, 0 left out, directory 793192bf; 0 dropped, 68 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 22: whole, 32 blocks, 12900 characters, 15669 bytes, 0 left out, directory 442e0380; 0 dropped, 46 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 23: whole, 29 blocks, 7883 characters, 10535 bytes, 0 left out, directory 79a8c8a8; 0 dropped, 47 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 24: whole, 37 blocks, 6792 characters, 10303 bytes, 0 left out, directory 2ec61e7e; 0 dropped, 43 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 25: whole, 10 blocks, 5152 characters, 6305 bytes, 0 left out, directory f457b98f; 0 dropped, 39 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 26: whole, 40 blocks, 6321 characters, 9670 bytes, 0 left out, directory dc2f6e27; 0 dropped, 43 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 27: whole, 27 blocks, 9336 characters, 11745 bytes, 0 left out, directory 73559363; 0 dropped, 44 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 28: whole, 6 blocks, 2183 characters, 2884 bytes, 0 left out, directory 9cc54f68; 0 dropped, 35 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 29: whole, 24 blocks, 9617 characters, 11831 bytes, 0 left out, directory ba727d11; 0 dropped, 43 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 30: whole, 6 blocks, 1620 characters, 2281 bytes, 0 left out, directory 40b8c86e; 0 dropped, 35 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 31: whole, 8 blocks, 7033 characters, 7868 bytes, 0 left out, directory ac132300; 0 dropped, 40 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 32: whole, 11 blocks, 9539 characters, 10973 bytes, 0 left out, directory 4ee37676; 0 dropped, 44 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 33: whole, 9 blocks, 8109 characters, 9092 bytes, 0 left out, directory 8214e9fb; 0 dropped, 41 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 34: whole, 12 blocks, 6711 characters, 7992 bytes, 0 left out, directory 46e9fc2b; 0 dropped, 40 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 35: whole, 6 blocks, 1602 characters, 2263 bytes, 0 left out, directory eaae43cc; 0 dropped, 35 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 36: whole, 8 blocks, 4672 characters, 5673 bytes, 0 left out, directory 4d4e9753; 0 dropped, 38 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 37: whole, 47 blocks, 29454 characters, 35190 bytes, 0 left out, directory 59789b7b; 0 dropped, 74 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 38: whole, 9 blocks, 5815 characters, 6793 bytes, 0 left out, directory b42c3dc3; 0 dropped, 40 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 39: whole, 13 blocks, 12731 characters, 14070 bytes, 0 left out, directory d811e0be; 0 dropped, 46 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 40: whole, 16 blocks, 14785 characters, 16470 bytes, 0 left out, directory 63db2ac6; 0 dropped, 49 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 41: whole, 53 blocks, 16170 characters, 20686 bytes, 0 left out, directory 42959152; 0 dropped, 52 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 42: whole, 7 blocks, 2832 characters, 3662 bytes, 0 left out, directory 5c451850; 0 dropped, 36 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 43: whole, 6 blocks, 2105 characters, 2768 bytes, 0 left out, directory 76094acb; 0 dropped, 36 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 44: whole, 10 blocks, 1504 characters, 2545 bytes, 0 left out, directory f0c0c892; 0 dropped, 36 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 45: whole, 110 blocks, 8933 characters, 19025 bytes, 0 left out, directory f7204f9f; 0 dropped, 67 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 46: whole, 26 blocks, 22018 characters, 24386 bytes, 0 left out, directory c9e43476; 0 dropped, 56 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 47: whole, 28 blocks, 17578 characters, 20077 bytes, 0 left out, directory dbe11c77; 0 dropped, 51 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 48: whole, 15 blocks, 1787 characters, 3150 bytes, 0 left out, directory 548e0afa; 0 dropped, 35 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 49: whole, 13 blocks, 11218 characters, 12708 bytes, 0 left out, directory 2b5ca67f; 0 dropped, 45 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 50: whole, 24 blocks, 18506 characters, 20910 bytes, 0 left out, directory 551f285e; 0 dropped, 53 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 51: whole, 8 blocks, 6007 characters, 6912 bytes, 0 left out, directory 63c04308; 0 dropped, 39 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 52: whole, 17 blocks, 5393 characters, 6903 bytes, 0 left out, directory 677a7cb3; 0 dropped, 40 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 53: whole, 52 blocks, 22797 characters, 27210 bytes, 0 left out, directory 15d6aa03; 0 dropped, 56 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 54: whole, 11 blocks, 4732 characters, 5827 bytes, 0 left out, directory 28580e05; 0 dropped, 38 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 55: whole, 11 blocks, 5767 characters, 6881 bytes, 0 left out, directory 1b81fb72; 0 dropped, 39 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 56: whole, 13 blocks, 8497 characters, 9879 bytes, 0 left out, directory b745b1f2; 0 dropped, 42 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 57: whole, 10 blocks, 4064 characters, 5163 bytes, 0 left out, directory fc4ab9e9; 0 dropped, 37 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 58: whole, 11 blocks, 9427 characters, 10646 bytes, 0 left out, directory 62fba20a; 0 dropped, 43 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 59: whole, 113 blocks, 45734 characters, 55453 bytes, 0 left out, directory cd9fbac5; 0 dropped, 81 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 60: whole, 16 blocks, 10943 characters, 12723 bytes, 0 left out, directory 1b9e458d; 0 dropped, 47 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 61: whole, 10 blocks, 7573 characters, 8528 bytes, 0 left out, directory 3868ffdb; 0 dropped, 41 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 62: whole, 13 blocks, 5546 characters, 6791 bytes, 0 left out, directory 38528162; 0 dropped, 39 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 63: whole, 13 blocks, 5390 characters, 6652 bytes, 0 left out, directory 311e2be7; 0 dropped, 39 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 64: whole, 15 blocks, 5335 characters, 6738 bytes, 0 left out, directory 6f99082e; 0 dropped, 39 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 65: whole, 12 blocks, 8232 characters, 9373 bytes, 0 left out, directory 764019f4; 0 dropped, 41 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 66: whole, 24 blocks, 10348 characters, 12577 bytes, 0 left out, directory 05cd0b21; 0 dropped, 45 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 67: whole, 7 blocks, 3142 characters, 3885 bytes, 0 left out, directory f746c9b6; 0 dropped, 36 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 68: whole, 7 blocks, 2814 characters, 3489 bytes, 0 left out, directory 54f04f65; 0 dropped, 36 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 69: whole, 60 blocks, 15972 characters, 21014 bytes, 0 left out, directory b7971f7d; 0 dropped, 53 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 70: whole, 9 blocks, 5489 characters, 6470 bytes, 0 left out, directory 1db9f19b; 0 dropped, 40 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 71: whole, 6 blocks, 3131 characters, 3865 bytes, 0 left out, directory 931a5258; 0 dropped, 37 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 72: whole, 5 blocks, 4193 characters, 4863 bytes, 0 left out, directory d04aa6b6; 0 dropped, 38 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 73: whole, 10 blocks, 6781 characters, 7766 bytes, 0 left out, directory f19741a7; 0 dropped, 40 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 74: whole, 8 blocks, 2516 characters, 3369 bytes, 0 left out, directory 69338049; 0 dropped, 36 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 75: whole, 13 blocks, 5093 characters, 6376 bytes, 0 left out, directory fedd134a; 0 dropped, 38 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 76: whole, 31 blocks, 13359 characters, 16774 bytes, 0 left out, directory f908fd39; 0 dropped, 49 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 77: whole, 21 blocks, 9099 characters, 10995 bytes, 0 left out, directory 41a29949; 0 dropped, 43 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 78: whole, 44 blocks, 11892 characters, 15773 bytes, 0 left out, directory 38a21242; 0 dropped, 47 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 79: whole, 16 blocks, 9156 characters, 10641 bytes, 0 left out, directory 6e01928a; 0 dropped, 42 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 80: whole, 12 blocks, 6601 characters, 7845 bytes, 0 left out, directory 46e3810b; 0 dropped, 40 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 81: whole, 6 blocks, 5070 characters, 5743 bytes, 0 left out, directory a93461c9; 0 dropped, 38 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 82: whole, 9 blocks, 3535 characters, 4505 bytes, 0 left out, directory 445dcc79; 0 dropped, 37 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 83: whole, 17 blocks, 9381 characters, 10979 bytes, 0 left out, directory 162a3e0f; 0 dropped, 44 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 84: whole, 8 blocks, 5393 characters, 6218 bytes, 0 left out, directory 88cc3b29; 0 dropped, 39 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 85: whole, 9 blocks, 5186 characters, 6093 bytes, 0 left out, directory 33de2e19; 0 dropped, 38 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 86: whole, 50 blocks, 24822 characters, 29812 bytes, 0 left out, directory bac21573; 0 dropped, 60 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 87: whole, 11 blocks, 6515 characters, 7578 bytes, 0 left out, directory d03ccef0; 0 dropped, 40 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 88: whole, 7 blocks, 4565 characters, 5520 bytes, 0 left out, directory 12199ed5; 0 dropped, 38 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 89: whole, 10 blocks, 4700 characters, 5716 bytes, 0 left out, directory 6bb22c81; 0 dropped, 39 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 90: whole, 14 blocks, 11506 characters, 12879 bytes, 0 left out, directory 8c2a0871; 0 dropped, 45 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 91: whole, 16 blocks, 9986 characters, 11524 bytes, 0 left out, directory 91c288c7; 0 dropped, 43 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 92: whole, 36 blocks, 27022 characters, 30468 bytes, 0 left out, directory 68737730; 0 dropped, 60 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 93: whole, 13 blocks, 7108 characters, 8362 bytes, 0 left out, directory 8fa6a66f; 0 dropped, 42 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 94: whole, 19 blocks, 8179 characters, 9908 bytes, 0 left out, directory 03b86955; 0 dropped, 42 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 95: whole, 24 blocks, 5953 characters, 8140 bytes, 0 left out, directory c36bb54b; 0 dropped, 42 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 96: whole, 53 blocks, 14294 characters, 19370 bytes, 0 left out, directory 133cb184; 0 dropped, 53 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 97: whole, 9 blocks, 5510 characters, 6379 bytes, 0 left out, directory 3249771c; 0 dropped, 39 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 98: whole, 16 blocks, 9286 characters, 10879 bytes, 0 left out, directory 883d4328; 0 dropped, 43 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 99: whole, 16 blocks, 7320 characters, 8784 bytes, 0 left out, directory 889c7c5a; 0 dropped, 41 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 100: whole, 5 blocks, 2485 characters, 3196 bytes, 0 left out, directory c8aca1ac; 0 dropped, 37 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 101: whole, 14 blocks, 10281 characters, 11726 bytes, 0 left out, directory e9f8538d; 0 dropped, 44 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 102: whole, 5 blocks, 1356 characters, 2011 bytes, 0 left out, directory 9a7eb533; 0 dropped, 35 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 103: whole, 10 blocks, 5839 characters, 6895 bytes, 0 left out, directory d624374f; 0 dropped, 40 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 104: whole, 24 blocks, 13659 characters, 15851 bytes, 0 left out, directory 41820ef1; 0 dropped, 49 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 105: whole, 45 blocks, 15447 characters, 19499 bytes, 0 left out, directory fa43cb51; 0 dropped, 50 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 106: whole, 34 blocks, 9965 characters, 13291 bytes, 0 left out, directory 3535ae8f; 0 dropped, 51 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 107: whole, 16 blocks, 9157 characters, 10639 bytes, 0 left out, directory 3385f13a; 0 dropped, 42 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 108: whole, 13 blocks, 5190 characters, 6364 bytes, 0 left out, directory 5f37e283; 0 dropped, 38 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 109: whole, 13 blocks, 8386 characters, 9602 bytes, 0 left out, directory 1fd50378; 0 dropped, 42 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 110: whole, 17 blocks, 9072 characters, 10676 bytes, 0 left out, directory 083f689b; 0 dropped, 43 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 111: whole, 8 blocks, 5461 characters, 6431 bytes, 0 left out, directory 9c52811a; 0 dropped, 39 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 112: whole, 8 blocks, 6229 characters, 7170 bytes, 0 left out, directory 16722e33; 0 dropped, 40 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 113: whole, 40 blocks, 8682 characters, 12455 bytes, 0 left out, directory d1f9bb84; 0 dropped, 47 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 114: whole, 21 blocks, 4781 characters, 6774 bytes, 0 left out, directory 2f885aca; 0 dropped, 39 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 115: whole, 21 blocks, 12642 characters, 14530 bytes, 0 left out, directory f00e2c4c; 0 dropped, 47 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 116: whole, 6 blocks, 2505 characters, 3133 bytes, 0 left out, directory 31265b75; 0 dropped, 36 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 117: whole, 10 blocks, 5563 characters, 6581 bytes, 0 left out, directory 401e12e4; 0 dropped, 39 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 118: whole, 30 blocks, 7010 characters, 9655 bytes, 0 left out, directory ad95f675; 0 dropped, 42 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 119: whole, 12 blocks, 3792 characters, 4962 bytes, 0 left out, directory fcbe8488; 0 dropped, 37 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 120: whole, 16 blocks, 5195 characters, 6983 bytes, 0 left out, directory 8d1e0599; 0 dropped, 39 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 121: whole, 9 blocks, 3009 characters, 3977 bytes, 0 left out, directory c8700927; 0 dropped, 36 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 122: whole, 17 blocks, 2601 characters, 4121 bytes, 0 left out, directory 38a24c43; 0 dropped, 37 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 123: whole, 10 blocks, 5123 characters, 6249 bytes, 0 left out, directory 306a4710; 0 dropped, 38 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 124: whole, 51 blocks, 14208 characters, 18523 bytes, 0 left out, directory e6c3d34d; 0 dropped, 52 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 125: whole, 9 blocks, 1052 characters, 1949 bytes, 0 left out, directory 657b8400; 0 dropped, 34 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 126: whole, 7 blocks, 3493 characters, 4278 bytes, 0 left out, directory d839120c; 0 dropped, 37 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 127: whole, 4 blocks, 300 characters, 807 bytes, 0 left out, directory 1119f009; 0 dropped, 34 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 128: whole, 15 blocks, 7025 characters, 8577 bytes, 0 left out, directory 74ad6986; 0 dropped, 41 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 129: whole, 23 blocks, 7016 characters, 9116 bytes, 0 left out, directory 8db5ee34; 0 dropped, 41 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 130: whole, 31 blocks, 6308 characters, 8992 bytes, 0 left out, directory cf27a965; 0 dropped, 40 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 131: whole, 21 blocks, 7661 characters, 9573 bytes, 0 left out, directory f4ef45b0; 0 dropped, 42 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 132: whole, 25 blocks, 4047 characters, 6197 bytes, 0 left out, directory dad6e087; 0 dropped, 39 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 133: whole, 21 blocks, 8077 characters, 10331 bytes, 0 left out, directory 4339ed94; 0 dropped, 42 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 134: whole, 12 blocks, 3108 characters, 4244 bytes, 0 left out, directory 18f20ac3; 0 dropped, 38 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 135: whole, 17 blocks, 9735 characters, 11311 bytes, 0 left out, directory 0f9770b4; 0 dropped, 43 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 136: whole, 14 blocks, 2552 characters, 4108 bytes, 0 left out, directory 3b1eff2a; 0 dropped, 37 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 137: whole, 21 blocks, 8960 characters, 10804 bytes, 0 left out, directory a9df7b71; 0 dropped, 42 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 138: whole, 52 blocks, 20390 characters, 24839 bytes, 0 left out, directory b5370f09; 0 dropped, 55 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 139: whole, 49 blocks, 19200 characters, 23416 bytes, 0 left out, directory d2366e60; 0 dropped, 54 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 140: whole, 64 blocks, 25610 characters, 31144 bytes, 0 left out, directory 049b12c0; 0 dropped, 60 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 141: whole, 5 blocks, 1514 characters, 2134 bytes, 0 left out, directory c2c838ae; 0 dropped, 35 steps.
-standard-ebooks/herman-melville_moby-dick.epub: import: chapter 142: whole, 28 blocks, 13250 characters, 16940 bytes, 0 left out, directory f8dfba58; 0 dropped, 53 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 6: whole, 19 blocks, 12305 characters, 14040 bytes, 0 left out, directory 318635e0; 0 dropped, 46 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 7: whole, 14 blocks, 8041 characters, 9333 bytes, 0 left out, directory a9592a09; 0 dropped, 41 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 8: whole, 76 blocks, 32626 characters, 39098 bytes, 0 left out, directory f2cbc6ad; 0 dropped, 67 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 9: whole, 9 blocks, 9215 characters, 10129 bytes, 0 left out, directory 40feccc2; 0 dropped, 42 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 10: whole, 11 blocks, 4212 characters, 5334 bytes, 0 left out, directory e2e02d49; 0 dropped, 37 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 11: whole, 11 blocks, 4802 characters, 5852 bytes, 0 left out, directory 3ef7a5b5; 0 dropped, 38 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 12: whole, 12 blocks, 5369 characters, 7050 bytes, 0 left out, directory 2a0339ba; 0 dropped, 47 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 13: whole, 9 blocks, 5438 characters, 6336 bytes, 0 left out, directory fb22f8b1; 0 dropped, 39 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 14: whole, 44 blocks, 20011 characters, 23817 bytes, 0 left out, directory 2bba5763; 0 dropped, 58 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 15: whole, 12 blocks, 8755 characters, 9968 bytes, 0 left out, directory 4cdf9c30; 0 dropped, 42 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 16: whole, 6 blocks, 3931 characters, 4566 bytes, 0 left out, directory 932918ec; 0 dropped, 37 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 17: whole, 10 blocks, 4901 characters, 5914 bytes, 0 left out, directory cfd73fac; 0 dropped, 38 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 18: whole, 17 blocks, 9856 characters, 11571 bytes, 0 left out, directory 77ee15c9; 0 dropped, 43 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 19: whole, 7 blocks, 4337 characters, 5156 bytes, 0 left out, directory 2c90d596; 0 dropped, 38 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 20: whole, 18 blocks, 6708 characters, 8457 bytes, 0 left out, directory 74bcc7e8; 0 dropped, 43 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 21: whole, 84 blocks, 31059 characters, 38962 bytes, 0 left out, directory 8c79d5a1; 0 dropped, 68 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 22: whole, 32 blocks, 12900 characters, 15669 bytes, 0 left out, directory 139e1925; 0 dropped, 46 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 23: whole, 29 blocks, 7883 characters, 10535 bytes, 0 left out, directory 1d360792; 0 dropped, 47 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 24: whole, 37 blocks, 6792 characters, 10303 bytes, 0 left out, directory e336cc8c; 0 dropped, 43 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 25: whole, 10 blocks, 5152 characters, 6305 bytes, 0 left out, directory 9abb96b3; 0 dropped, 39 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 26: whole, 40 blocks, 6321 characters, 9670 bytes, 0 left out, directory bef69fd9; 0 dropped, 43 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 27: whole, 27 blocks, 9336 characters, 11745 bytes, 0 left out, directory d7b84c32; 0 dropped, 44 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 28: whole, 6 blocks, 2183 characters, 2884 bytes, 0 left out, directory cb7e5cb4; 0 dropped, 35 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 29: whole, 24 blocks, 9617 characters, 11831 bytes, 0 left out, directory e09ec657; 0 dropped, 43 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 30: whole, 6 blocks, 1620 characters, 2281 bytes, 0 left out, directory 1703dbb2; 0 dropped, 35 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 31: whole, 8 blocks, 7033 characters, 7868 bytes, 0 left out, directory 9f5332fa; 0 dropped, 40 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 32: whole, 11 blocks, 9539 characters, 10973 bytes, 0 left out, directory 7567b8cc; 0 dropped, 44 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 33: whole, 9 blocks, 8109 characters, 9092 bytes, 0 left out, directory f3af3f8d; 0 dropped, 41 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 34: whole, 12 blocks, 6711 characters, 7992 bytes, 0 left out, directory 351b66e9; 0 dropped, 40 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 35: whole, 6 blocks, 1602 characters, 2263 bytes, 0 left out, directory bd155010; 0 dropped, 35 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 36: whole, 8 blocks, 4672 characters, 5673 bytes, 0 left out, directory 7e0e86a9; 0 dropped, 38 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 37: whole, 47 blocks, 29454 characters, 35190 bytes, 0 left out, directory 938a8f45; 0 dropped, 74 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 38: whole, 9 blocks, 5815 characters, 6793 bytes, 0 left out, directory 6f8121cd; 0 dropped, 40 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 39: whole, 13 blocks, 12731 characters, 14070 bytes, 0 left out, directory cf944471; 0 dropped, 46 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 40: whole, 16 blocks, 14785 characters, 16470 bytes, 0 left out, directory 51ad6f2e; 0 dropped, 49 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 41: whole, 53 blocks, 16170 characters, 20686 bytes, 0 left out, directory 5b8f7c3f; 0 dropped, 52 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 42: whole, 7 blocks, 2832 characters, 3662 bytes, 0 left out, directory 29b8baac; 0 dropped, 36 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 43: whole, 6 blocks, 2105 characters, 2768 bytes, 0 left out, directory 21b25917; 0 dropped, 36 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 44: whole, 10 blocks, 1504 characters, 2545 bytes, 0 left out, directory 9e2ce7ae; 0 dropped, 36 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 45: whole, 110 blocks, 8933 characters, 19025 bytes, 0 left out, directory 217526ed; 0 dropped, 67 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 46: whole, 26 blocks, 22018 characters, 24386 bytes, 0 left out, directory 2e53ebdc; 0 dropped, 56 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 47: whole, 28 blocks, 17578 characters, 20077 bytes, 0 left out, directory 42bf8672; 0 dropped, 51 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 48: whole, 15 blocks, 1787 characters, 3150 bytes, 0 left out, directory 3a4c2974; 0 dropped, 35 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 49: whole, 13 blocks, 11218 characters, 12708 bytes, 0 left out, directory 3cd902b0; 0 dropped, 45 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 50: whole, 24 blocks, 18506 characters, 20910 bytes, 0 left out, directory 0ff39318; 0 dropped, 53 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 51: whole, 8 blocks, 6007 characters, 6912 bytes, 0 left out, directory 508052f2; 0 dropped, 39 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 52: whole, 17 blocks, 5393 characters, 6903 bytes, 0 left out, directory ca40f729; 0 dropped, 40 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 53: whole, 52 blocks, 22797 characters, 27210 bytes, 0 left out, directory 17ca995d; 0 dropped, 56 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 54: whole, 11 blocks, 4732 characters, 5827 bytes, 0 left out, directory 73614225; 0 dropped, 38 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 55: whole, 11 blocks, 5767 characters, 6881 bytes, 0 left out, directory 5918bfaf; 0 dropped, 39 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 56: whole, 13 blocks, 8497 characters, 9879 bytes, 0 left out, directory a0c0153d; 0 dropped, 42 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 57: whole, 10 blocks, 4064 characters, 5163 bytes, 0 left out, directory 92a696d5; 0 dropped, 37 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 58: whole, 11 blocks, 9427 characters, 10646 bytes, 0 left out, directory 39c2ee2a; 0 dropped, 43 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 59: whole, 113 blocks, 45734 characters, 55453 bytes, 0 left out, directory ddd2d01f; 0 dropped, 81 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 60: whole, 16 blocks, 10943 characters, 12723 bytes, 0 left out, directory 8807abee; 0 dropped, 47 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 61: whole, 10 blocks, 7573 characters, 8528 bytes, 0 left out, directory 5684d0e7; 0 dropped, 41 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 62: whole, 13 blocks, 5546 characters, 6791 bytes, 0 left out, directory 2fd725ad; 0 dropped, 39 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 63: whole, 13 blocks, 5390 characters, 6652 bytes, 0 left out, directory 269b8f28; 0 dropped, 39 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 64: whole, 15 blocks, 5335 characters, 6738 bytes, 0 left out, directory 015b2ba0; 0 dropped, 39 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 65: whole, 12 blocks, 8232 characters, 9373 bytes, 0 left out, directory 05b28336; 0 dropped, 41 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 66: whole, 24 blocks, 10348 characters, 12577 bytes, 0 left out, directory 5f21b067; 0 dropped, 45 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 67: whole, 7 blocks, 3142 characters, 3885 bytes, 0 left out, directory 82bb6b4a; 0 dropped, 36 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 68: whole, 7 blocks, 2814 characters, 3489 bytes, 0 left out, directory 210ded99; 0 dropped, 36 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 69: whole, 60 blocks, 15972 characters, 21014 bytes, 0 left out, directory 7bc829c9; 0 dropped, 53 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 70: whole, 9 blocks, 5489 characters, 6470 bytes, 0 left out, directory 59375e42; 0 dropped, 40 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 71: whole, 6 blocks, 3131 characters, 3865 bytes, 0 left out, directory c4a14184; 0 dropped, 37 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 72: whole, 5 blocks, 4193 characters, 4863 bytes, 0 left out, directory 88c2c3cc; 0 dropped, 38 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 73: whole, 10 blocks, 6781 characters, 7766 bytes, 0 left out, directory 9f7b6e9b; 0 dropped, 40 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 74: whole, 8 blocks, 2516 characters, 3369 bytes, 0 left out, directory 5a7391b3; 0 dropped, 36 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 75: whole, 13 blocks, 5093 characters, 6376 bytes, 0 left out, directory e958b785; 0 dropped, 38 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 76: whole, 31 blocks, 13359 characters, 16774 bytes, 0 left out, directory 57a5678b; 0 dropped, 49 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 77: whole, 21 blocks, 9099 characters, 10995 bytes, 0 left out, directory bb6e685a; 0 dropped, 43 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 78: whole, 44 blocks, 11892 characters, 15773 bytes, 0 left out, directory 70fe15a2; 0 dropped, 47 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 79: whole, 16 blocks, 9156 characters, 10641 bytes, 0 left out, directory 5c77d762; 0 dropped, 42 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 80: whole, 12 blocks, 6601 characters, 7845 bytes, 0 left out, directory 35111bc9; 0 dropped, 40 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 81: whole, 6 blocks, 5070 characters, 5743 bytes, 0 left out, directory fe8f7215; 0 dropped, 38 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 82: whole, 9 blocks, 3535 characters, 4505 bytes, 0 left out, directory 35e61a0f; 0 dropped, 37 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 83: whole, 17 blocks, 9381 characters, 10979 bytes, 0 left out, directory 0559699a; 0 dropped, 44 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 84: whole, 8 blocks, 5393 characters, 6218 bytes, 0 left out, directory bb8c2ad3; 0 dropped, 39 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 85: whole, 9 blocks, 5186 characters, 6093 bytes, 0 left out, directory 4265f86f; 0 dropped, 38 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 86: whole, 50 blocks, 24822 characters, 29812 bytes, 0 left out, directory 2ca0685e; 0 dropped, 60 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 87: whole, 11 blocks, 6515 characters, 7578 bytes, 0 left out, directory 8b0582d0; 0 dropped, 40 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 88: whole, 7 blocks, 4565 characters, 5520 bytes, 0 left out, directory 67e43c29; 0 dropped, 38 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 89: whole, 10 blocks, 4700 characters, 5716 bytes, 0 left out, directory fd63a625; 0 dropped, 39 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 90: whole, 14 blocks, 11506 characters, 12879 bytes, 0 left out, directory f2d9fe0e; 0 dropped, 45 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 91: whole, 16 blocks, 9986 characters, 11524 bytes, 0 left out, directory a3b4cd2f; 0 dropped, 43 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 92: whole, 36 blocks, 27022 characters, 30468 bytes, 0 left out, directory 4fa6cc0f; 0 dropped, 60 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 93: whole, 13 blocks, 7108 characters, 8362 bytes, 0 left out, directory 42ec7947; 0 dropped, 42 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 94: whole, 19 blocks, 8179 characters, 9908 bytes, 0 left out, directory 85fd8a61; 0 dropped, 42 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 95: whole, 24 blocks, 5953 characters, 8140 bytes, 0 left out, directory 19488cbe; 0 dropped, 42 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 96: whole, 53 blocks, 14294 characters, 19370 bytes, 0 left out, directory fed521e2; 0 dropped, 53 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 97: whole, 9 blocks, 5510 characters, 6379 bytes, 0 left out, directory 43f2a16a; 0 dropped, 39 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 98: whole, 16 blocks, 9286 characters, 10879 bytes, 0 left out, directory ba4b06c0; 0 dropped, 43 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 99: whole, 16 blocks, 7320 characters, 8784 bytes, 0 left out, directory 8d9c2e2c; 0 dropped, 41 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 100: whole, 5 blocks, 2485 characters, 3196 bytes, 0 left out, directory 9024c4d6; 0 dropped, 37 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 101: whole, 14 blocks, 10281 characters, 11726 bytes, 0 left out, directory 970ba5f2; 0 dropped, 44 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 102: whole, 5 blocks, 1356 characters, 2011 bytes, 0 left out, directory a1d5c368; 0 dropped, 35 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 103: whole, 10 blocks, 5839 characters, 6895 bytes, 0 left out, directory 40f5bdeb; 0 dropped, 40 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 104: whole, 24 blocks, 13659 characters, 15851 bytes, 0 left out, directory 9b1826f9; 0 dropped, 49 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 105: whole, 45 blocks, 15447 characters, 19499 bytes, 0 left out, directory 68927e34; 0 dropped, 50 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 106: whole, 34 blocks, 9965 characters, 13291 bytes, 0 left out, directory feb6ed3b; 0 dropped, 51 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 107: whole, 16 blocks, 9157 characters, 10639 bytes, 0 left out, directory 01f3b4d2; 0 dropped, 42 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 108: whole, 13 blocks, 5190 characters, 6364 bytes, 0 left out, directory 48b2464c; 0 dropped, 38 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 109: whole, 13 blocks, 8386 characters, 9602 bytes, 0 left out, directory 0850a7b7; 0 dropped, 42 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 110: whole, 17 blocks, 9072 characters, 10676 bytes, 0 left out, directory 88497c07; 0 dropped, 43 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 111: whole, 8 blocks, 5461 characters, 6431 bytes, 0 left out, directory af1290e0; 0 dropped, 39 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 112: whole, 8 blocks, 6229 characters, 7170 bytes, 0 left out, directory 8b24ba86; 0 dropped, 40 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 113: whole, 40 blocks, 8682 characters, 12455 bytes, 0 left out, directory b3204a7a; 0 dropped, 47 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 114: whole, 21 blocks, 4781 characters, 6774 bytes, 0 left out, directory d544abd9; 0 dropped, 39 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 115: whole, 21 blocks, 12642 characters, 14530 bytes, 0 left out, directory 3c834e9a; 0 dropped, 47 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 116: whole, 6 blocks, 2505 characters, 3133 bytes, 0 left out, directory 669d48a9; 0 dropped, 36 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 117: whole, 10 blocks, 5563 characters, 6581 bytes, 0 left out, directory 2ef23dd8; 0 dropped, 39 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 118: whole, 30 blocks, 7010 characters, 9655 bytes, 0 left out, directory b812872c; 0 dropped, 42 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 119: whole, 12 blocks, 3792 characters, 4962 bytes, 0 left out, directory 8f4c1e4a; 0 dropped, 37 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 120: whole, 16 blocks, 5195 characters, 6983 bytes, 0 left out, directory bf684071; 0 dropped, 39 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 121: whole, 9 blocks, 3009 characters, 3977 bytes, 0 left out, directory b9cbdf51; 0 dropped, 36 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 122: whole, 17 blocks, 2601 characters, 4121 bytes, 0 left out, directory a2f9d61e; 0 dropped, 37 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 123: whole, 10 blocks, 5123 characters, 6249 bytes, 0 left out, directory 5e86682c; 0 dropped, 38 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 124: whole, 51 blocks, 14208 characters, 18523 bytes, 0 left out, directory 31c5bf82; 0 dropped, 52 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 125: whole, 9 blocks, 1052 characters, 1949 bytes, 0 left out, directory 14c05276; 0 dropped, 34 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 126: whole, 7 blocks, 3493 characters, 4278 bytes, 0 left out, directory adc4b0f0; 0 dropped, 37 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 127: whole, 4 blocks, 300 characters, 807 bytes, 0 left out, directory 1882c4be; 0 dropped, 34 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 128: whole, 15 blocks, 7025 characters, 8577 bytes, 0 left out, directory 1a6f4a08; 0 dropped, 41 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 129: whole, 23 blocks, 7016 characters, 9116 bytes, 0 left out, directory ec5195a3; 0 dropped, 41 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 130: whole, 31 blocks, 6308 characters, 8992 bytes, 0 left out, directory 618a33d7; 0 dropped, 40 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 131: whole, 21 blocks, 7661 characters, 9573 bytes, 0 left out, directory 0e23b4a3; 0 dropped, 42 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 132: whole, 25 blocks, 4047 characters, 6197 bytes, 0 left out, directory ed6328bc; 0 dropped, 39 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 133: whole, 21 blocks, 8077 characters, 10331 bytes, 0 left out, directory b9f51c87; 0 dropped, 42 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 134: whole, 12 blocks, 3108 characters, 4244 bytes, 0 left out, directory 6b009001; 0 dropped, 38 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 135: whole, 17 blocks, 9735 characters, 11311 bytes, 0 left out, directory 95cceae9; 0 dropped, 43 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 136: whole, 14 blocks, 2552 characters, 4108 bytes, 0 left out, directory 45ed0955; 0 dropped, 37 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 137: whole, 21 blocks, 8960 characters, 10804 bytes, 0 left out, directory 53138a62; 0 dropped, 42 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 138: whole, 52 blocks, 20390 characters, 24839 bytes, 0 left out, directory b72b3c57; 0 dropped, 55 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 139: whole, 49 blocks, 19200 characters, 23416 bytes, 0 left out, directory d4803047; 0 dropped, 54 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 140: whole, 64 blocks, 25610 characters, 31144 bytes, 0 left out, directory 4eae83c9; 0 dropped, 60 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 141: whole, 5 blocks, 1514 characters, 2134 bytes, 0 left out, directory f0f87a42; 0 dropped, 35 steps.
+standard-ebooks/herman-melville_moby-dick.epub: import: chapter 142: whole, 28 blocks, 13250 characters, 16940 bytes, 0 left out, directory ccd6cb2d; 0 dropped, 53 steps.
 standard-ebooks/herman-melville_moby-dick.epub: import: chapter 143: whole, 6 blocks, 1033 characters, 2423 bytes, 0 left out, directory 9af81637; 0 dropped, 47 steps.
 standard-ebooks/herman-melville_moby-dick.epub: import: chapter 144: whole, 7 blocks, 2075 characters, 2860 bytes, 0 left out, directory 099b4fdf; 0 dropped, 35 steps.
 standard-ebooks/herman-melville_moby-dick.epub: import: chapters: 145 whole, 0 cut short, 0 refused, 0 no document; 3104 blocks, 1229523 characters, 0 left out; segments of 1526501 bytes.
 standard-ebooks/herman-melville_moby-dick.epub: import: 0 blocks begin with a drop cap; the importer took 6339 steps; 4 pictures, 0 of them none of the book's, 3 standing by themselves; 4 sizes read.
 standard-ebooks/herman-melville_moby-dick.epub: import: imported: 975 reads of 3898 KB, 979 writes of 3084 KB, 290 syncs.
 standard-ebooks/herman-melville_moby-dick.epub: import: memory: the table of rules 4939 (0 rules left out), the names of its sheets 50.
-standard-ebooks/herman-melville_moby-dick.epub: import: read back: 1613824 bytes; records a4d20c7f, bundle 8c52aaa6.
+standard-ebooks/herman-melville_moby-dick.epub: import: read back: 1613824 bytes; records 11e4a138, bundle 2ad0e758.
 standard-ebooks/herman-melville_moby-dick.epub: import: read back: 707 reads of 2828 KB.
 standard-ebooks/herman-melville_moby-dick.epub: import: characters: 101 in 7 rows.
 standard-ebooks/herman-melville_moby-dick.epub: pages: 145 chapters of 145 documents, 3104 blocks, 1229523 characters.
@@ -1416,7 +1416,7 @@ standard-ebooks/jane-austen_pride-and-prejudice.epub: import: chapter 10: whole,
 standard-ebooks/jane-austen_pride-and-prejudice.epub: import: chapter 11: whole, 67 blocks, 12699 characters, 18219 bytes, 0 left out, directory 7446c5e2; 0 dropped, 52 steps.
 standard-ebooks/jane-austen_pride-and-prejudice.epub: import: chapter 12: whole, 35 blocks, 9122 characters, 12398 bytes, 0 left out, directory bbbd2cf9; 0 dropped, 46 steps.
 standard-ebooks/jane-austen_pride-and-prejudice.epub: import: chapter 13: whole, 8 blocks, 3949 characters, 4835 bytes, 0 left out, directory 1ccc99dd; 0 dropped, 37 steps.
-standard-ebooks/jane-austen_pride-and-prejudice.epub: import: chapter 14: whole, 31 blocks, 9382 characters, 12121 bytes, 0 left out, directory fc569855; 0 dropped, 46 steps.
+standard-ebooks/jane-austen_pride-and-prejudice.epub: import: chapter 14: whole, 31 blocks, 9382 characters, 12121 bytes, 0 left out, directory 876bce72; 0 dropped, 46 steps.
 standard-ebooks/jane-austen_pride-and-prejudice.epub: import: chapter 15: whole, 18 blocks, 6513 characters, 8179 bytes, 0 left out, directory d3fe672f; 0 dropped, 41 steps.
 standard-ebooks/jane-austen_pride-and-prejudice.epub: import: chapter 16: whole, 14 blocks, 9870 characters, 11348 bytes, 0 left out, directory 9c7658fc; 0 dropped, 45 steps.
 standard-ebooks/jane-austen_pride-and-prejudice.epub: import: chapter 17: whole, 60 blocks, 19395 characters, 25277 bytes, 0 left out, directory afceb3fe; 0 dropped, 62 steps.
@@ -1450,19 +1450,19 @@ standard-ebooks/jane-austen_pride-and-prejudice.epub: import: chapter 44: whole,
 standard-ebooks/jane-austen_pride-and-prejudice.epub: import: chapter 45: whole, 19 blocks, 13393 characters, 15189 bytes, 0 left out, directory a80d7d06; 0 dropped, 47 steps.
 standard-ebooks/jane-austen_pride-and-prejudice.epub: import: chapter 46: whole, 21 blocks, 10171 characters, 12111 bytes, 0 left out, directory f4873fc2; 0 dropped, 44 steps.
 standard-ebooks/jane-austen_pride-and-prejudice.epub: import: chapter 47: whole, 30 blocks, 17094 characters, 19896 bytes, 0 left out, directory 1adad501; 0 dropped, 52 steps.
-standard-ebooks/jane-austen_pride-and-prejudice.epub: import: chapter 48: whole, 74 blocks, 22601 characters, 29024 bytes, 0 left out, directory 8d37a5e8; 0 dropped, 58 steps.
+standard-ebooks/jane-austen_pride-and-prejudice.epub: import: chapter 48: whole, 74 blocks, 22601 characters, 29024 bytes, 0 left out, directory fed2b526; 0 dropped, 58 steps.
 standard-ebooks/jane-austen_pride-and-prejudice.epub: import: chapter 49: whole, 35 blocks, 12662 characters, 15739 bytes, 0 left out, directory 9ae23d91; 0 dropped, 48 steps.
-standard-ebooks/jane-austen_pride-and-prejudice.epub: import: chapter 50: whole, 58 blocks, 12491 characters, 17329 bytes, 0 left out, directory 5906b395; 0 dropped, 51 steps.
-standard-ebooks/jane-austen_pride-and-prejudice.epub: import: chapter 51: whole, 25 blocks, 12584 characters, 14756 bytes, 0 left out, directory 0ebc1398; 0 dropped, 48 steps.
+standard-ebooks/jane-austen_pride-and-prejudice.epub: import: chapter 50: whole, 58 blocks, 12491 characters, 17329 bytes, 0 left out, directory 4dcbc48a; 0 dropped, 51 steps.
+standard-ebooks/jane-austen_pride-and-prejudice.epub: import: chapter 51: whole, 25 blocks, 12584 characters, 14756 bytes, 0 left out, directory 3661f8a3; 0 dropped, 48 steps.
 standard-ebooks/jane-austen_pride-and-prejudice.epub: import: chapter 52: whole, 36 blocks, 11335 characters, 14509 bytes, 0 left out, directory b58eb2cc; 0 dropped, 46 steps.
-standard-ebooks/jane-austen_pride-and-prejudice.epub: import: chapter 53: whole, 41 blocks, 16696 characters, 21012 bytes, 0 left out, directory f46ea865; 0 dropped, 55 steps.
+standard-ebooks/jane-austen_pride-and-prejudice.epub: import: chapter 53: whole, 41 blocks, 16696 characters, 21012 bytes, 0 left out, directory 96b7599b; 0 dropped, 55 steps.
 standard-ebooks/jane-austen_pride-and-prejudice.epub: import: chapter 54: whole, 60 blocks, 16293 characters, 21631 bytes, 0 left out, directory 40c05042; 0 dropped, 53 steps.
-standard-ebooks/jane-austen_pride-and-prejudice.epub: import: chapter 55: whole, 38 blocks, 8939 characters, 12148 bytes, 0 left out, directory 2f4b605b; 0 dropped, 43 steps.
+standard-ebooks/jane-austen_pride-and-prejudice.epub: import: chapter 55: whole, 38 blocks, 8939 characters, 12148 bytes, 0 left out, directory f030e04f; 0 dropped, 43 steps.
 standard-ebooks/jane-austen_pride-and-prejudice.epub: import: chapter 56: whole, 56 blocks, 13096 characters, 17938 bytes, 0 left out, directory fa56d3c0; 0 dropped, 50 steps.
 standard-ebooks/jane-austen_pride-and-prejudice.epub: import: chapter 57: whole, 78 blocks, 15510 characters, 22680 bytes, 0 left out, directory 63ddc707; 0 dropped, 55 steps.
-standard-ebooks/jane-austen_pride-and-prejudice.epub: import: chapter 58: whole, 27 blocks, 9478 characters, 12477 bytes, 0 left out, directory 4949d23d; 0 dropped, 46 steps.
+standard-ebooks/jane-austen_pride-and-prejudice.epub: import: chapter 58: whole, 27 blocks, 9478 characters, 12477 bytes, 0 left out, directory 643f8f9e; 0 dropped, 46 steps.
 standard-ebooks/jane-austen_pride-and-prejudice.epub: import: chapter 59: whole, 47 blocks, 13773 characters, 18309 bytes, 0 left out, directory af9d5215; 0 dropped, 50 steps.
-standard-ebooks/jane-austen_pride-and-prejudice.epub: import: chapter 60: whole, 51 blocks, 13727 characters, 18217 bytes, 0 left out, directory 782a5b23; 0 dropped, 50 steps.
+standard-ebooks/jane-austen_pride-and-prejudice.epub: import: chapter 60: whole, 51 blocks, 13727 characters, 18217 bytes, 0 left out, directory 9fb19c7c; 0 dropped, 50 steps.
 standard-ebooks/jane-austen_pride-and-prejudice.epub: import: chapter 61: whole, 31 blocks, 8772 characters, 11824 bytes, 0 left out, directory 5df4f166; 0 dropped, 45 steps.
 standard-ebooks/jane-austen_pride-and-prejudice.epub: import: chapter 62: whole, 16 blocks, 7081 characters, 8672 bytes, 0 left out, directory 8844f79a; 0 dropped, 42 steps.
 standard-ebooks/jane-austen_pride-and-prejudice.epub: import: chapter 63: whole, 6 blocks, 1092 characters, 2575 bytes, 0 left out, directory ecea1a4a; 0 dropped, 48 steps.
@@ -1471,7 +1471,7 @@ standard-ebooks/jane-austen_pride-and-prejudice.epub: import: chapters: 65 whole
 standard-ebooks/jane-austen_pride-and-prejudice.epub: import: 0 blocks begin with a drop cap; the importer took 3066 steps; 3 pictures, 0 of them none of the book's, 3 standing by themselves; 3 sizes read.
 standard-ebooks/jane-austen_pride-and-prejudice.epub: import: imported: 396 reads of 1580 KB, 443 writes of 1408 KB, 130 syncs.
 standard-ebooks/jane-austen_pride-and-prejudice.epub: import: memory: the table of rules 3355 (0 rules left out), the names of its sheets 50.
-standard-ebooks/jane-austen_pride-and-prejudice.epub: import: read back: 933888 bytes; records 5e8d2531, bundle c8a067a7.
+standard-ebooks/jane-austen_pride-and-prejudice.epub: import: read back: 933888 bytes; records 99599d93, bundle b1d97d14.
 standard-ebooks/jane-austen_pride-and-prejudice.epub: import: read back: 369 reads of 1476 KB.
 standard-ebooks/jane-austen_pride-and-prejudice.epub: import: characters: 83 in 3 rows.
 standard-ebooks/jane-austen_pride-and-prejudice.epub: pages: 65 chapters of 65 documents, 2131 blocks, 696070 characters.
@@ -1509,7 +1509,7 @@ standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: import: chapter 1
 standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: import: chapter 11: whole, 67 blocks, 12699 characters, 18185 bytes, 0 left out, directory 8f5664a3; 0 dropped, 52 steps.
 standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: import: chapter 12: whole, 35 blocks, 9122 characters, 12364 bytes, 0 left out, directory 01a4c797; 0 dropped, 46 steps.
 standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: import: chapter 13: whole, 8 blocks, 3949 characters, 4801 bytes, 0 left out, directory 05d4701c; 0 dropped, 37 steps.
-standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: import: chapter 14: whole, 31 blocks, 9382 characters, 12087 bytes, 0 left out, directory 4f95f29c; 0 dropped, 46 steps.
+standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: import: chapter 14: whole, 31 blocks, 9382 characters, 12087 bytes, 0 left out, directory 34a8a4bb; 0 dropped, 46 steps.
 standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: import: chapter 15: whole, 18 blocks, 6513 characters, 8145 bytes, 0 left out, directory 66fb73f3; 0 dropped, 41 steps.
 standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: import: chapter 16: whole, 14 blocks, 9864 characters, 11342 bytes, 0 left out, directory 2050de6d; 0 dropped, 45 steps.
 standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: import: chapter 17: whole, 60 blocks, 19377 characters, 25259 bytes, 0 left out, directory b720a4b3; 0 dropped, 61 steps.
@@ -1543,19 +1543,19 @@ standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: import: chapter 4
 standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: import: chapter 45: whole, 19 blocks, 13393 characters, 15155 bytes, 0 left out, directory f60ac441; 0 dropped, 47 steps.
 standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: import: chapter 46: whole, 21 blocks, 10165 characters, 12105 bytes, 0 left out, directory 68cd8533; 0 dropped, 44 steps.
 standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: import: chapter 47: whole, 30 blocks, 17094 characters, 19862 bytes, 0 left out, directory feb8f874; 0 dropped, 50 steps.
-standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: import: chapter 48: whole, 74 blocks, 22589 characters, 29012 bytes, 0 left out, directory 0cbcc167; 0 dropped, 60 steps.
+standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: import: chapter 48: whole, 74 blocks, 22589 characters, 29012 bytes, 0 left out, directory 7f59d1a9; 0 dropped, 60 steps.
 standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: import: chapter 49: whole, 35 blocks, 12656 characters, 15733 bytes, 0 left out, directory ec6ba547; 0 dropped, 48 steps.
-standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: import: chapter 50: whole, 58 blocks, 12491 characters, 17295 bytes, 0 left out, directory 0d88a19c; 0 dropped, 51 steps.
-standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: import: chapter 51: whole, 25 blocks, 12554 characters, 14726 bytes, 0 left out, directory 0a4429e3; 0 dropped, 48 steps.
+standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: import: chapter 50: whole, 58 blocks, 12491 characters, 17295 bytes, 0 left out, directory 1945d683; 0 dropped, 51 steps.
+standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: import: chapter 51: whole, 25 blocks, 12554 characters, 14726 bytes, 0 left out, directory 3299c2d8; 0 dropped, 48 steps.
 standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: import: chapter 52: whole, 36 blocks, 11323 characters, 14497 bytes, 0 left out, directory 3ae7dbbe; 0 dropped, 46 steps.
-standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: import: chapter 53: whole, 41 blocks, 16684 characters, 21000 bytes, 0 left out, directory 09c8b779; 0 dropped, 57 steps.
+standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: import: chapter 53: whole, 41 blocks, 16684 characters, 21000 bytes, 0 left out, directory 6b114687; 0 dropped, 57 steps.
 standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: import: chapter 54: whole, 60 blocks, 16287 characters, 21625 bytes, 0 left out, directory 54ab8a1d; 0 dropped, 53 steps.
-standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: import: chapter 55: whole, 38 blocks, 8939 characters, 12114 bytes, 0 left out, directory cb1d759c; 0 dropped, 43 steps.
+standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: import: chapter 55: whole, 38 blocks, 8939 characters, 12114 bytes, 0 left out, directory 1466f588; 0 dropped, 43 steps.
 standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: import: chapter 56: whole, 56 blocks, 13096 characters, 17904 bytes, 0 left out, directory a047447c; 0 dropped, 50 steps.
 standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: import: chapter 57: whole, 78 blocks, 15510 characters, 22646 bytes, 0 left out, directory b8dfe012; 0 dropped, 56 steps.
-standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: import: chapter 58: whole, 27 blocks, 9478 characters, 12443 bytes, 0 left out, directory 69803f0c; 0 dropped, 46 steps.
+standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: import: chapter 58: whole, 27 blocks, 9478 characters, 12443 bytes, 0 left out, directory 44f662af; 0 dropped, 46 steps.
 standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: import: chapter 59: whole, 47 blocks, 13773 characters, 18275 bytes, 0 left out, directory 5cbc6289; 0 dropped, 49 steps.
-standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: import: chapter 60: whole, 51 blocks, 13727 characters, 18183 bytes, 0 left out, directory 4282454c; 0 dropped, 50 steps.
+standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: import: chapter 60: whole, 51 blocks, 13727 characters, 18183 bytes, 0 left out, directory a5198213; 0 dropped, 50 steps.
 standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: import: chapter 61: whole, 31 blocks, 8772 characters, 11790 bytes, 0 left out, directory 6d91cc0d; 0 dropped, 45 steps.
 standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: import: chapter 62: whole, 16 blocks, 7081 characters, 8672 bytes, 0 left out, directory c8f1f5e3; 0 dropped, 41 steps.
 standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: import: chapter 63: whole, 6 blocks, 1092 characters, 2539 bytes, 0 left out, directory 64232c0b; 0 dropped, 48 steps.
@@ -1564,7 +1564,7 @@ standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: import: chapters:
 standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: import: 0 blocks begin with a drop cap; the importer took 3061 steps; 3 pictures, 0 of them none of the book's, 3 standing by themselves; 3 sizes read.
 standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: import: imported: 418 reads of 1672 KB, 444 writes of 1405 KB, 130 syncs.
 standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: import: memory: the table of rules 2457 (0 rules left out), the names of its sheets 50.
-standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: import: read back: 930816 bytes; records ce2c5c8b, bundle f72da498.
+standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: import: read back: 930816 bytes; records 09f8e429, bundle cd700d46.
 standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: import: read back: 365 reads of 1454 KB.
 standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: import: characters: 85 in 3 rows.
 standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: pages: 65 chapters of 65 documents, 2131 blocks, 695926 characters.
@@ -1592,19 +1592,19 @@ standard-ebooks/william-shakespeare_hamlet.epub: import: chapter 0: whole, 1 blo
 standard-ebooks/william-shakespeare_hamlet.epub: import: chapter 1: whole, 5 blocks, 1211 characters, 1908 bytes, 0 left out, directory 0b769fa4; 0 dropped, 41 steps.
 standard-ebooks/william-shakespeare_hamlet.epub: import: chapter 2: whole, 27 blocks, 663 characters, 3129 bytes, 0 left out, directory 4060e786; 0 dropped, 49 steps.
 standard-ebooks/william-shakespeare_hamlet.epub: import: chapter 3: whole, 1 block, 6 characters, 205 bytes, 0 left out, directory 62016a47; 0 dropped, 33 steps.
-standard-ebooks/william-shakespeare_hamlet.epub: import: chapter 4: whole, 1191 blocks, 37549 characters, 145028 bytes, 0 left out, directory 6c809114; 0 dropped, 413 steps.
-standard-ebooks/william-shakespeare_hamlet.epub: import: chapter 5: whole, 774 blocks, 32168 characters, 102636 bytes, 0 left out, directory b8982ea6; 0 dropped, 276 steps.
-standard-ebooks/william-shakespeare_hamlet.epub: import: chapter 6: whole, 1059 blocks, 40466 characters, 137511 bytes, 0 left out, directory b8bb591e; 0 dropped, 374 steps.
-standard-ebooks/william-shakespeare_hamlet.epub: import: chapter 7: whole, 845 blocks, 28973 characters, 106573 bytes, 0 left out, directory 6205c268; 0 dropped, 319 steps.
+standard-ebooks/william-shakespeare_hamlet.epub: import: chapter 4: whole, 1191 blocks, 37549 characters, 145028 bytes, 0 left out, directory 0ba30e05; 0 dropped, 413 steps.
+standard-ebooks/william-shakespeare_hamlet.epub: import: chapter 5: whole, 774 blocks, 32168 characters, 102636 bytes, 0 left out, directory 45e09bb5; 0 dropped, 276 steps.
+standard-ebooks/william-shakespeare_hamlet.epub: import: chapter 6: whole, 1059 blocks, 40466 characters, 137511 bytes, 0 left out, directory 098de904; 0 dropped, 374 steps.
+standard-ebooks/william-shakespeare_hamlet.epub: import: chapter 7: whole, 845 blocks, 28973 characters, 106573 bytes, 0 left out, directory 74a9a968; 0 dropped, 319 steps.
 standard-ebooks/william-shakespeare_hamlet.epub: import: chapter 8: whole, 815 blocks, 31605 characters, 105798 bytes, 0 left out, directory 3752df58; 0 dropped, 287 steps.
-standard-ebooks/william-shakespeare_hamlet.epub: import: chapter 9: whole, 3 blocks, 1135 characters, 1751 bytes, 0 left out, directory f88a0b38; 0 dropped, 35 steps.
+standard-ebooks/william-shakespeare_hamlet.epub: import: chapter 9: whole, 3 blocks, 1135 characters, 1751 bytes, 0 left out, directory 41ee392e; 0 dropped, 35 steps.
 standard-ebooks/william-shakespeare_hamlet.epub: import: chapter 10: whole, 7 blocks, 1093 characters, 2543 bytes, 0 left out, directory 8408e639; 0 dropped, 48 steps.
 standard-ebooks/william-shakespeare_hamlet.epub: import: chapter 11: whole, 7 blocks, 2075 characters, 2866 bytes, 0 left out, directory e43cc3bc; 0 dropped, 37 steps.
 standard-ebooks/william-shakespeare_hamlet.epub: import: chapters: 12 whole, 0 cut short, 0 refused, 0 no document; 4735 blocks, 176945 characters, 0 left out; segments of 610140 bytes.
 standard-ebooks/william-shakespeare_hamlet.epub: import: 0 blocks begin with a drop cap; the importer took 1962 steps; 3 pictures, 0 of them none of the book's, 3 standing by themselves; 3 sizes read.
 standard-ebooks/william-shakespeare_hamlet.epub: import: imported: 82 reads of 327 KB, 180 writes of 647 KB, 24 syncs.
 standard-ebooks/william-shakespeare_hamlet.epub: import: memory: the table of rules 4272 (0 rules left out), the names of its sheets 50.
-standard-ebooks/william-shakespeare_hamlet.epub: import: read back: 629760 bytes; records 5efb3443, bundle 6f9b82d5.
+standard-ebooks/william-shakespeare_hamlet.epub: import: read back: 629760 bytes; records 8461a2dc, bundle 85f8ff39.
 standard-ebooks/william-shakespeare_hamlet.epub: import: read back: 184 reads of 734 KB.
 standard-ebooks/william-shakespeare_hamlet.epub: import: characters: 79 in 4 rows.
 standard-ebooks/william-shakespeare_hamlet.epub: pages: 12 chapters of 12 documents, 4735 blocks, 176945 characters.

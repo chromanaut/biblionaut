@@ -424,7 +424,7 @@ Told ReadBack(BlockFile& file, const BundleChapter& chapter, std::size_t documen
     BN_FUZZ_CHECK(!carries || ((has & (std::uint32_t{bn::epub::kBlockSpaceBefore} | bn::epub::kBlockMarker)) == 0 &&
                                (has & bn::epub::kBlockIndent) != 0 && block.style.indent.IsZero() &&
                                (breaking & (std::uint32_t{bn::epub::kBreakPageBefore} | bn::epub::kBreakDropped |
-                                            bn::epub::kBreakKeepWithPrevious)) == 0),
+                                            bn::epub::kBreakKeepWithPrevious | bn::epub::kBreakNoteStart)) == 0),
                   "a block that carries on another with what only a paragraph's first block has");
     const auto kind = static_cast<SegmentBlockKind>(block.kind);
     BN_FUZZ_CHECK(kind == SegmentBlockKind::kParagraph || kind == SegmentBlockKind::kHeading ||
@@ -522,7 +522,8 @@ Told ReadBack(BlockFile& file, const BundleChapter& chapter, std::size_t documen
           if (item.link == bn::epub::LinkKind::kOutside) {
             BN_FUZZ_CHECK(item.chapter == 0 && item.text.empty(), "a link out of the book that says where it leads");
           } else {
-            BN_FUZZ_CHECK(item.link == bn::epub::LinkKind::kInside || item.link == bn::epub::LinkKind::kNote,
+            BN_FUZZ_CHECK(item.link == bn::epub::LinkKind::kInside || bn::epub::IsNoteLink(item.link) ||
+                              item.link == bn::epub::LinkKind::kBacklink,
                           "a link of a kind there is none of");
             BN_FUZZ_CHECK(std::find(chapters.given.begin(), chapters.given.end(), item.chapter) != chapters.given.end(),
                           "a link to a chapter the book's chapters did not give");

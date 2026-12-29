@@ -2303,7 +2303,11 @@ void BookViewer::CollectNestedNotes() noexcept {
     footnotes_.clear();
     return;
   }
-  std::erase_if(footnotes_, [this](const Footnote& target) {
+  const auto source = previews_.size() == 1 ? page_.Chapter() : previews_[previews_.size() - 2].note.chapter;
+  std::erase_if(footnotes_, [this, source](const Footnote& target) {
+    if (target.ReturnsTo(source, previews_.back().note)) {
+      return true;
+    }
     return std::ranges::any_of(previews_, [&target](const Preview& open) {
       return open.note.chapter == target.chapter && open.note.id == target.id;
     });

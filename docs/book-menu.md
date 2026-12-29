@@ -149,7 +149,7 @@ Contents lists the entries of the open book's table of contents in the book's or
 The menu draws a label too long for its line cut short with an ellipsis.
 
 - **The mark** starts on the entry that the page shown is in, which is in bold.
-  That is the entry that gives the page its title in the line below it ([The lines above and below a page](book-viewer.md#the-lines-above-and-below-a-page)).
+  That is the entry that gives the page its title in the line below it ([The title of a page's part](page-chrome.md#the-title-of-a-pages-part)).
   Where the page has no title, as when the viewer shows a note or draws no lines around its pages, it is the entry nearest to the start of the page's chapter ([The index of the contents](contents-index.md)).
 - **Choosing an entry** closes the menu and shows the page where the entry begins.
   An entry that points to an id shows the page about that id, and one that points to a whole document shows the document's first page.

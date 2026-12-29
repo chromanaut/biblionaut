@@ -84,6 +84,7 @@ add_library(bn_reader STATIC
   src/library_cover.cpp
   src/library_covers.cpp
   src/library_screen.cpp
+  src/page_chrome.cpp
   src/page_drawer.cpp
   src/page_memory.cpp
   src/workspace_sizes.cpp

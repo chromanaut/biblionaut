@@ -307,7 +307,7 @@ The page drawer places the page's glyphs, capitals, markers, rules, lines under 
 The glyph panel hands over the page in strips, and the tool keeps each strip where a device would send it to its panel.
 So `--image` needs `--fonts`.
 The page is the device's panel in the orientation for reading a book, less the margin around the text on every side, so the tool rejects `--width`, `--height` and `--most-lines` with `--image`.
-The tool draws neither the line above the page's text nor the line below it, and its page has the room that those lines would take ([The book viewer](book-viewer.md#the-lines-above-and-below-a-page)).
+The tool draws neither the line above the page's text nor the line below it, and its page has the room that those lines would take ([The lines above and below a page](page-chrome.md#the-room-for-the-lines)).
 So its pages are the ones that the viewer shows with the lines left out (`BN_BOOK_LINES=off` on the desktop), and they are taller than the pages that the viewer shows with them.
 Use `--device` to select a [simulated device](panel-and-buttons.md#desktop-simulation).
 The page measures 480 by 800 on `x4` (the default) and `metalio4`, 528 by 792 on `x3`, 540 by 960 on `t5` and 552 by 768 on `a4` and `a4lite`.

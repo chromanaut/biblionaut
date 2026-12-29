@@ -98,6 +98,11 @@ struct Ssd1677Panel {
   // alone and Start() fails.
   bool (*ready)() noexcept = nullptr;
 
+  // Called at the beginning of every refresh, before the driver sends any of
+  // it, for a board that has something to settle before the panel changes.
+  // It may wait. Null where the board has nothing.
+  void (*beforeRefresh)() noexcept = nullptr;
+
   core::DisplaySize size{};
   // How the panel is turned in the device (PlaneController::ReadingTurn()).
   core::PanelTurn turn = core::PanelTurn::kNone;

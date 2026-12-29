@@ -16,6 +16,7 @@
 #include "esp32/polled_input.h"
 #include "hw/platform.h"
 #include "xteink/adc.h"
+#include "xteink/power.h"
 
 // The Xteink X4's buttons, and the X3's, which are wired alike.
 //
@@ -120,6 +121,9 @@ class XteinkInput final : public PolledInput {
     }
 
     SampleButtons(reading, now);
+    if (Sampler().Settled()) {
+      X4SeePowerButton((Sampler().Down() & core::ButtonBit(core::Button::kPower)) != 0, now);
+    }
     // A button change is in progress or a button is down: keep the chip
     // awake for the readings that will resolve it.
     if (!Sampler().Settled() || Sampler().Down() != 0) {

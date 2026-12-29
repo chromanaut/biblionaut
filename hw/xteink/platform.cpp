@@ -30,7 +30,7 @@ void BringUpBoard() noexcept {
   InstallFlashMappingPool();
   if (FindBoard() == Board::kX4) {
     X4ReleaseHoldPin();
-    X4ConfirmPowerOn();
+    X4WatchPowerOn();
     return;
   }
   StartX3Clock();

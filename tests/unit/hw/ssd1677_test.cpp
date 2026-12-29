@@ -353,6 +353,44 @@ TEST_P(Ssd1677Test, AcceptsARefreshThatEndedBeforeTheDriverCouldLook) {
   EXPECT_EQ(picture.shown, 1);
 }
 
+// The board's work before each refresh, as the X4's: it waits a while. It notes
+// what the controller had been told to do by then.
+constexpr std::int64_t kBoardWaitsUs = 150'000;
+int boardAsked = 0;
+int refreshesWhenAsked = 0;
+void HoldRefreshUp() noexcept {
+  ++boardAsked;
+  refreshesWhenAsked = wired->refreshes;
+  EXPECT_FALSE(wired->Busy());
+  wired->Advance(kBoardWaitsUs);
+}
+
+TEST_P(Ssd1677Test, AsksTheBoardBeforeEachRefreshBegins) {
+  Ssd1677Panel described = GetParam() == Waveforms::kStored ? kStoredWaveforms : kSentWaveforms;
+  described.beforeRefresh = &HoldRefreshUp;
+  Ssd1677 asking(described);
+  boardAsked = 0;
+  EXPECT_FALSE(asking.StartRefresh(core::RefreshMode::kFull, AfterRefresh::kPowerOff));
+  EXPECT_EQ(boardAsked, 0) << "the panel is not started, so no refresh begins";
+  ASSERT_TRUE(asking.Start());
+  EXPECT_EQ(boardAsked, 0);
+  int refreshes = 0;
+  const auto began = [&](bool started) {
+    EXPECT_TRUE(started);
+    EXPECT_EQ(refreshesWhenAsked, refreshes);
+    ++refreshes;
+    EXPECT_EQ(boardAsked, refreshes);
+    EXPECT_EQ(controller.refreshes, refreshes);
+    while (asking.Busy()) {
+      controller.Advance(10'000);
+    }
+  };
+  for (const core::RefreshMode mode : {core::RefreshMode::kFull, core::RefreshMode::kHalf, core::RefreshMode::kFast}) {
+    began(asking.StartRefresh(mode, AfterRefresh::kStayPowered));
+  }
+  began(asking.StartGrayRefresh(AfterRefresh::kPowerOff));
+}
+
 TEST_P(Ssd1677Test, FailsThePanelAndResetsTheControllerWhenTheSleepCommandCannotBeSent) {
   constexpr int kDeepSleep = 0x10;
   ASSERT_TRUE(panel.Start());

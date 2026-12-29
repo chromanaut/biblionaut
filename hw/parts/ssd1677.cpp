@@ -315,6 +315,9 @@ bool Ssd1677::StartRefresh(core::RefreshMode mode, AfterRefresh after) noexcept 
   if (!started_ || Busy()) {
     return false;
   }
+  if (panel_.beforeRefresh != nullptr) {
+    panel_.beforeRefresh();
+  }
   if (mode == core::RefreshMode::kFast) {
     if (panel_.fast != nullptr) {
       return StartWaveformRefresh(*panel_.fast, true, kSpanRefreshFast, after);
@@ -369,6 +372,9 @@ bool Ssd1677::StartRefresh(core::RefreshMode mode, AfterRefresh after) noexcept 
 bool Ssd1677::StartGrayRefresh(AfterRefresh after) noexcept {
   if (!started_ || Busy()) {
     return false;
+  }
+  if (panel_.beforeRefresh != nullptr) {
+    panel_.beforeRefresh();
   }
   return StartWaveformRefresh(panel_.gray, true, kSpanRefreshGray, after);
 }

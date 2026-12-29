@@ -42,8 +42,21 @@ So at every start the firmware releases the hold (`X4ReleaseHoldPin()`, `hw/xtei
 
 The X4 sleeps by switching off: Power held puts it to sleep ([The panel and the buttons](panel-and-buttons.md#sleep)), and once the panel shows the screen for sleep, the port switches the device off, so that it draws nothing until Power starts it again.
 On USB power, which would keep the chip powered, the port instead keeps the chip awake, so that a computer can still reach it, and looks at the Power button every 20 ms; the button held for 0.6 s restarts the chip, and the port switches the device off if USB power goes meanwhile (`hw/esp32/usb_wait.h`).
-When the firmware starts from power-off on the battery, which only the Power button does, it waits for the button to have been held for 0.6 s from the chip's start (`core::kHoldUs`), and switches the device off again if the button is released before then (`X4ConfirmPowerOn()`, `hw/xteink/power.h`), so that a bump of the button does not start it.
-It reads the button at least once, even where the start took longer than 0.6 s, and only after a 20 ms wait, which gives the chip's pull-up time to raise the pin of a button that is up.
+When the firmware starts from power-off on the battery, which only the Power button does, the button must stay down until the chip has run for 0.6 s (`core::kHoldUs`), or the firmware switches the device off again, so that a bump of the button does not start it (`hw/power_on_hold.h`).
+The firmware does not wait for that before it works: meanwhile it starts the card and the panel, reads the settings and prepares the first page.
+Only the panel's first refresh waits, so a bump never changes what the panel shows.
+
+- At the start, `X4WatchPowerOn()` (`hw/xteink/power.h`) works out when the 0.6 s end.
+  It reads the RTC's counter, which starts with the chip, because ESP-IDF's timer starts only once the bootloader has loaded the firmware.
+- The timer that reads the buttons notes whether the button comes up before then, even if someone presses it again.
+- Before the first refresh, `X4ConfirmPowerOn()` waits out what is left of the 0.6 s, and switches the device off if the button came up too soon.
+  It reads the button itself too, so it does not depend on that timer.
+
+The panel's driver calls `X4ConfirmPowerOn()` in the application's task, so the power never goes in the middle of a write to the card.
+After a bump, the device therefore stays on, with its panel unchanged, until the first page is ready.
+A start that opens a book writes nothing to the card before that, unless it must first import the book or its chapter.
+An import that a bump cuts short loses no more than one that the battery cuts short ([The bundle](bundle.md)).
+A firmware that never refreshes the panel does not switch off after a bump.
 
 The X3 uses the same pins for I2C that the X4 uses to read its battery voltage and detect USB power.
 The firmware [detects the board](building.md#which-device) before it selects a power port or panel driver (`hw/xteink/platform.cpp`).

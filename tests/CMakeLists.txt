@@ -391,6 +391,7 @@ bn_add_unit_test(thread_tests
     unit/hw/handoff_test.cpp
     unit/hw/light_level_test.cpp
     unit/hw/motor_pulse_test.cpp
+    unit/hw/power_on_hold_test.cpp
     unit/hw/task_numbers_test.cpp
     unit/hw/touch_gate_test.cpp
   LIBS bn_hw

@@ -62,11 +62,16 @@ If the page has several references, choose **Footnotes** and then the marker you
 The menu lists them in reading order.
 
 Use **Down** and **Up** to turn pages within a long note, or tap the same parts of the screen as when reading.
-**Back** or **Confirm** returns to your passage.
-On a touch screen, tap to advance past the last page of the note or swipe down from the top edge to close it.
-Reading a note leaves your saved position and page count unchanged.
+If the current note page contains references, press **Confirm** or swipe down from the top edge to see just those references.
+Choose one to open it.
+For example, from note 5 you can open note a, press **Back** to return to the same page of note 5, then press **Back** again to return to the book.
 
-The viewer opens the [linked paragraph](limits.md#pages-and-the-menu) even when the book collects its notes in a separate chapter.
+**Back** closes one list or note at a time.
+Turning past either end of a note also closes it.
+On a note page without references, **Confirm** or a swipe down from the top edge closes the note.
+Reading notes leaves your saved position and page count unchanged.
+
+The viewer follows [multi-paragraph notes](limits.md#pages-and-the-menu) when it can identify their boundaries, even in a separate chapter.
 Preparing that chapter can take a moment the first time.
 
 ## Troubleshooting
@@ -935,7 +940,7 @@ They are in `tests/unit/reader/`, a file for each area, and share the viewer and
 - `book_viewer_pictures_test.cpp`: pictures and drop caps;
 - `book_viewer_presses_test.cpp`: presses, touches and the menu;
 - `book_viewer_contents_test.cpp`: the table of contents in the menu, and the pages that its entries lead to;
-- `book_viewer_footnotes_test.cpp` checks which references appear, opening a note, turning its pages and returning to the text;
+- `book_viewer_footnotes_test.cpp` checks which references appear, where notes end, and how the viewer returns from nested notes.
 - `book_viewer_places_test.cpp`: the place where a book was left, and the pages shown before;
 - `book_viewer_draw_ahead_test.cpp`: pages laid out, drawn and written ahead;
 - `book_viewer_import_test.cpp`: chapters imported at the press, and making bundles;

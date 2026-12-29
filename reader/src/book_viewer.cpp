@@ -385,7 +385,7 @@ std::string_view BookViewer::IdOf(Asked asked) const noexcept {
 
 void BookViewer::TakeWaiting() noexcept {
   // A footnote takes presses once the panel has shown it.
-  if (preview_) {
+  if (!previews_.empty()) {
     return;
   }
   // The menu handles its own presses (TakeMenuPresses()).
@@ -650,8 +650,8 @@ BookViewer::RestWork BookViewer::NextPageWork(Goal& before) const noexcept {
 bool BookViewer::AheadWanted() const noexcept {
   // After a note comes another chapter, which the finder does not look for
   // ahead.
-  if (preview_ || !finder_.CanSetAhead(page_.Chapter()) || !page_.HasText() || needsShow_ || sleep_.Requested() ||
-      (asked_ != Asked::kNothing && asked_ != Asked::kNextPage)) {
+  if (!previews_.empty() || !finder_.CanSetAhead(page_.Chapter()) || !page_.HasText() || needsShow_ ||
+      sleep_.Requested() || (asked_ != Asked::kNothing && asked_ != Asked::kNextPage)) {
     return false;
   }
   switch (phase_) {
@@ -665,6 +665,7 @@ bool BookViewer::AheadWanted() const noexcept {
     case Phase::kOpeningBook:
     case Phase::kSeeking:
     case Phase::kPaging:
+    case Phase::kNoteRange:
     case Phase::kDrawing:
     case Phase::kPicturing:
     case Phase::kFootnote:
@@ -834,6 +835,7 @@ bool BookViewer::WorkWaiting() const noexcept {
     case Phase::kOpeningBook:
     case Phase::kSeeking:
     case Phase::kPaging:
+    case Phase::kNoteRange:
     case Phase::kDrawing:
     case Phase::kPicturing:
     case Phase::kImporting:
@@ -1029,7 +1031,7 @@ void BookViewer::Tick() noexcept {
     }
 
     case Phase::kPaging: {
-      if (!preview_ && AlignStep(until)) {
+      if (previews_.empty() && AlignStep(until)) {
         times_.pagedUs += clock_.NowUs() - now;
         return;
       }
@@ -1045,8 +1047,28 @@ void BookViewer::Tick() noexcept {
       return;
     }
 
+    case Phase::kNoteRange: {
+      auto status = epub::SegmentStatus::kMore;
+      do {
+        status = noteRange_.Step(finder_.Reader());
+      } while (status == epub::SegmentStatus::kMore && clock_.NowUs() < until);
+      if (status == epub::SegmentStatus::kOk) {
+        auto& preview = previews_.back();
+        if (noteRange_.Unresolved() && finder_.HasStart(preview.note.chapter)) {
+          Looked(finder_.NeedsWhole());
+          return;
+        }
+        preview.end = noteRange_.End();
+        preview.blocks = finder_.Reader().Blocks();
+        DrawFootnote();
+      } else if (status != epub::SegmentStatus::kMore) {
+        Looked(finder_.DrawingFailed());
+      }
+      return;
+    }
+
     case Phase::kDrawing: {
-      if (!preview_ && LoadCountStep(page_.Chapter(), page_.Layout())) {
+      if (previews_.empty() && LoadCountStep(page_.Chapter(), page_.Layout())) {
         return;
       }
       BN_TRACE_PROFILE_SCOPE(kSpanViewerDraw);
@@ -1090,7 +1112,7 @@ void BookViewer::Tick() noexcept {
       switch (tickPanel(!turn && (asked_ != Asked::kNothing || sleep_.Requested()))) {
         case ui::GlyphPanel::Turn::kShown:
           input_.Shown(ui::ScreenInput::Destination::kPage, display_.LastShow().shownAtUs);
-          if (preview_) {
+          if (!previews_.empty()) {
             phase_ = Phase::kFootnote;
             press_ = {};
           } else {
@@ -1245,7 +1267,7 @@ void BookViewer::Sleep() noexcept {
 // ---- The screen that the device shows while it sleeps ----
 
 void BookViewer::BeginSleep() noexcept {
-  preview_.reset();
+  previews_.clear();
   // Sleep abandons an import ahead, and the viewer begins it again after
   // waking. Without PSRAM, the viewer takes back the memory it freed for it,
   // which the screen for sleep may need.
@@ -1334,9 +1356,9 @@ void BookViewer::Looked(PageFinder::Found found) noexcept {
     // viewer searching without end.
     cardRetried_ = false;
   }
-  if (preview_ && (found == PageFinder::Found::kNotAgain || found == PageFinder::Found::kNoChapter ||
-                   found == PageFinder::Found::kRefused || found == PageFinder::Found::kCutShort)) {
-    MissingFootnote(*preview_);
+  if (!previews_.empty() && (found == PageFinder::Found::kNotAgain || found == PageFinder::Found::kNoChapter ||
+                             found == PageFinder::Found::kRefused || found == PageFinder::Found::kCutShort)) {
+    MissingFootnote();
     return;
   }
   switch (found) {
@@ -1383,8 +1405,8 @@ void BookViewer::CardFailed() noexcept {
     return;
   }
   cardRetried_ = false;
-  if (preview_) {
-    MissingFootnote(*preview_);
+  if (!previews_.empty()) {
+    MissingFootnote();
     return;
   }
   if (!displayed_.CanReturn(shelf_.Book())) {
@@ -1453,7 +1475,7 @@ void BookViewer::Stay() noexcept {
 }
 
 void BookViewer::NotOpenedNote(NotOpened plain, std::string_view why) noexcept {
-  preview_.reset();
+  previews_.clear();
   core::LogLine line;
   line.Text("book: ").Text(shelf_.Name()).Text(": nothing to show (").Text(why).Text(")");
   stream_.SendText(line.View());
@@ -1640,7 +1662,7 @@ void BookViewer::AfterImport() noexcept {
   }
   importNoteOn_ = false;
   if (foreground_.Canceled()) {
-    preview_.reset();
+    previews_.clear();
     if (!displayed_.CanReturn(shelf_.Book())) {
       // No page of the book is on the panel to go back to.
       phase_ = Phase::kIdle;
@@ -1659,8 +1681,8 @@ void BookViewer::AfterImport() noexcept {
     return;
   }
   if (foreground_.Failed()) {
-    if (preview_) {
-      MissingFootnote(*preview_);
+    if (!previews_.empty()) {
+      MissingFootnote();
       return;
     }
     ShowNotImported();
@@ -1668,7 +1690,7 @@ void BookViewer::AfterImport() noexcept {
   }
   // The chapter's text can settle the book's body class, or change it: the
   // viewer lays the chapter out by the class as it now stands.
-  if (!preview_) {
+  if (previews_.empty()) {
     SetBodyClass(layout::BodyClassOf(shelf_.Bundle().Totals()));
   }
   // The finder looks for the page again, in the chapter that is now imported.
@@ -2049,8 +2071,8 @@ void BookViewer::ReseatStep(std::uint64_t until) noexcept {
 }
 
 void BookViewer::PageFound() noexcept {
-  if (preview_) {
-    DrawFootnote(*preview_);
+  if (!previews_.empty()) {
+    DrawFootnote();
     return;
   }
   if (setting_.Choices().body != choices_.body) {
@@ -2081,10 +2103,9 @@ void BookViewer::PageFound() noexcept {
 
 void BookViewer::BeginDrawing(std::size_t chapter, layout::ChapterPlace first) noexcept {
   auto lines = finder_.Lines();
-  if (preview_) {
-    // Many books collect unmarked paragraphs in a single notes chapter.
-    // Stop before the next paragraph, even if the page could hold it.
-    const auto end = std::ranges::find_if(lines, [first](const auto& line) { return line.block != first.block; });
+  if (!previews_.empty()) {
+    const auto limit = previews_.back().end;
+    const auto end = std::ranges::find_if(lines, [limit](const auto& line) { return line.block >= limit; });
     lines = {lines.begin(), end};
   } else {
     chrome_.Begin(chapter, finder_.OpenRecord(), first);
@@ -2096,7 +2117,7 @@ void BookViewer::BeginDrawing(std::size_t chapter, layout::ChapterPlace first) n
 
 PagePreparation::Drawing BookViewer::DrawStep(std::size_t chapter, const layout::ChapterPage& page) noexcept {
   using Drawing = PagePreparation::Drawing;
-  if (!preview_ &&
+  if (previews_.empty() &&
       (chrome_.Step() || (chrome_.Room() != 0 && preparation_.RestoreSectionStep(shelf_, chapter, chrome_.Titles(),
                                                                                  page, kSectionRestoreUs)))) {
     return Drawing::kMore;
@@ -2108,15 +2129,19 @@ PagePreparation::Drawing BookViewer::DrawStep(std::size_t chapter, const layout:
     chrome_.ForgetTitles();  // They come from the same file, which may have failed them too.
     return Drawing::kNotRead;
   }
-  if (!preview_) {
+  if (previews_.empty()) {
     PlaceChrome(chapter, page);
-  } else if (chrome_.Room() != 0) {
-    menuDrawer_.DrawPageLines({.head = footnotes_[preview_->index].Title(),
-                               .page = {},
-                               .chapter = preview_->more ? "Next for more" : "Back to book",
-                               .battery = {},
-                               .progress = {}},
-                              panel_, Margin());
+  } else {
+    CollectNestedNotes();
+    if (chrome_.Room() != 0) {
+      const auto& preview = previews_.back();
+      const char* back = previews_.size() > 1 ? "Back to note" : "Back to book";
+      const auto hint = footnotes_.empty()       ? (preview.more ? "Next for more" : back)
+                        : footnotes_.size() == 1 ? footnotes_.front().Title()
+                                                 : "Footnotes";
+      menuDrawer_.DrawPageLines(
+          {.head = preview.note.Title(), .page = {}, .chapter = hint, .battery = {}, .progress = {}}, panel_, Margin());
+    }
   }
   return Drawing::kDone;
 }
@@ -2151,7 +2176,7 @@ void BookViewer::Drawn() noexcept {
 }
 
 void BookViewer::ShowDrawn() noexcept {
-  if (preview_) {
+  if (!previews_.empty()) {
     panel_.Show(ui::GlyphPanel::Change::kTurn, press_);
     phase_ = Phase::kShowing;
     return;
@@ -2220,42 +2245,50 @@ void BookViewer::Finished() noexcept {
 // ---- Footnotes ----
 
 void BookViewer::BeginFootnote(std::size_t index) noexcept {
-  preview_.emplace();
-  preview_->index = index;
+  auto& preview = previews_.emplace_back();
+  preview.note = std::move(footnotes_[index]);
+  footnotes_.clear();
   press_ = std::exchange(pressAsked_, {});
   preparation_.AbandonList();
   BeginTimes();
-  const auto& note = footnotes_[index];
-  // Search only this chapter. The usual foreground import can supply a
-  // missing chapter or extend a partial one to reach the anchor.
-  Go({.chapter = note.chapter, .entry = Entry::kDown, .place = {}}, note.id);
+  Go({.chapter = preview.note.chapter, .entry = Entry::kDown, .place = {}}, preview.note.id);
 }
 
-void BookViewer::DrawFootnote(Preview& preview) noexcept {
-  const auto& note = footnotes_[preview.index];
+void BookViewer::DrawFootnote() noexcept {
+  auto& preview = previews_.back();
   const auto& page = finder_.Page();
   if (!preview.start) {
-    if ((!note.id.empty() && !finder_.FoundId()) || page.first.block != finder_.Wanted().place.block) {
-      MissingFootnote(preview);
+    if ((!preview.note.id.empty() && !finder_.FoundId()) || page.first.block != finder_.Wanted().place.block) {
+      MissingFootnote();
       return;
     }
     preview.start = page.first;
   }
-  const auto start = *preview.start;
   // A page filled upwards can reach into the preceding footnote.
-  if (page.first < start) {
-    Go({.chapter = note.chapter, .entry = Entry::kDown, .place = start});
+  if (page.first < *preview.start) {
+    Go({.chapter = preview.note.chapter, .entry = Entry::kDown, .place = *preview.start});
     return;
   }
-  if (page.first.block != start.block) {
-    MissingFootnote(preview);
+  // Extending a partially imported chapter can reveal more paragraphs.
+  if (preview.blocks != finder_.Reader().Blocks()) {
+    noteRange_.Begin(preview.start->block, preview.note.id, finder_.Reader());
+    phase_ = Phase::kNoteRange;
     return;
   }
-  preview.more = page.next.block == start.block && page.next > page.first;
-  BeginDrawing(note.chapter, page.first);
+  if (page.first.block >= preview.end) {
+    MissingFootnote();
+    return;
+  }
+  preview.more = page.next.block < preview.end && page.next > page.first;
+  // Preserve the direction too. Filling down from the first line of a
+  // page filled upwards need not reproduce its last line.
+  preview.resume = {.chapter = preview.note.chapter,
+                    .entry = page.filledDown ? Entry::kDown : Entry::kUp,
+                    .place = page.filledDown ? page.first : page.next};
+  BeginDrawing(preview.note.chapter, page.first);
   core::LogLine line;
   line.Text("book: footnote in chapter ")
-      .Number(note.chapter + 1)
+      .Number(preview.note.chapter + 1)
       .Text(" at ")
       .Number(page.first.block)
       .Text("+")
@@ -2264,12 +2297,35 @@ void BookViewer::DrawFootnote(Preview& preview) noexcept {
   phase_ = Phase::kDrawing;
 }
 
-void BookViewer::MissingFootnote(Preview& preview) noexcept {
+void BookViewer::CollectNestedNotes() noexcept {
+  footnotes_ = drawer_.TakeFootnotes();
+  if (previews_.size() >= kMostNoteLevels) {
+    footnotes_.clear();
+    return;
+  }
+  std::erase_if(footnotes_, [this](const Footnote& target) {
+    return std::ranges::any_of(previews_, [&target](const Preview& open) {
+      return open.note.chapter == target.chapter && open.note.id == target.id;
+    });
+  });
+}
+
+void BookViewer::ResumeFootnote() noexcept {
+  press_ = std::exchange(pressAsked_, {});
+  BeginTimes();
+  Go(previews_.back().resume);
+}
+
+void BookViewer::MissingFootnote() noexcept {
+  auto& preview = previews_.back();
   preview.start.reset();
   preview.more = false;
+  footnotes_.clear();
   memory_.Pictures().Clear();
   finder_.MakeRoomForScreen();
-  menuDrawer_.DrawNote("Footnote unavailable", "Press Back or tap to return to the book.", panel_, MenuMargin());
+  const auto back =
+      previews_.size() > 1 ? "Press Back or tap to return to the note." : "Press Back or tap to return to the book.";
+  menuDrawer_.DrawNote("Footnote unavailable", back, panel_, MenuMargin());
   stream_.SendText("book: footnote unavailable");
   ShowDrawn();
 }
@@ -2279,20 +2335,34 @@ void BookViewer::TakeFootnotePress() noexcept {
     return;
   }
   const auto key = input_.PopForPage(stream_, "footnote");
+  if (!footnotes_.empty() && (key.action == ui::Action::kSelect || key.action == ui::Action::kMenu)) {
+    if (key.swipe == ui::Swipe::kDown) {
+      input_.SwipedTo(ui::ScreenInput::Destination::kList);
+    }
+    press_ = key.press;
+    menu_.Open(footnotes_, true);
+    ShowMenu();
+    return;
+  }
   const bool next = key.action == ui::Action::kNext || key.action == ui::Action::kNextChapter;
   const bool previous = key.action == ui::Action::kPrevious || key.action == ui::Action::kPreviousChapter;
   const auto& page = finder_.Page();
-  if (preview_ && ((next && preview_->more) || (previous && preview_->start && page.first > *preview_->start))) {
-    const auto chapter = footnotes_[preview_->index].chapter;
+  const auto& preview = previews_.back();
+  if ((next && preview.more) || (previous && preview.start && page.first > *preview.start)) {
     press_ = key.press;
     BeginTimes();
-    Go({.chapter = chapter, .entry = next ? Entry::kDown : Entry::kUp, .place = next ? page.next : page.first});
+    Go({.chapter = preview.note.chapter,
+        .entry = next ? Entry::kDown : Entry::kUp,
+        .place = next ? page.next : page.first});
     return;
   }
-  // As when closing the menu, reflow if the reader changed the text.
-  preview_.reset();
-  phase_ = Phase::kIdle;
   pressAsked_ = key.press;
+  previews_.pop_back();
+  if (!previews_.empty()) {
+    ResumeFootnote();
+    return;
+  }
+  phase_ = Phase::kIdle;
   asked_ = menuChanged_ ? Asked::kAgain : Asked::kReturn;
 }
 
@@ -2384,6 +2454,10 @@ void BookViewer::CloseMenu() noexcept {
   stream_.SendText("book: the menu is closed");
   if (const auto index = menu_.ChosenFootnote()) {
     BeginFootnote(*index);
+    return;
+  }
+  if (!previews_.empty()) {
+    ResumeFootnote();
     return;
   }
   // The viewer opens a chosen book, or goes to a chosen entry of the contents.
@@ -2580,7 +2654,7 @@ void BookViewer::Fail() noexcept {
 }
 
 void BookViewer::PanelFailed() noexcept {
-  preview_.reset();
+  previews_.clear();
   stats_.Pause(clock_.NowUs());
   if (!recovery_.Down()) {
     stream_.SendText("book: the panel failed: the next press starts it again");

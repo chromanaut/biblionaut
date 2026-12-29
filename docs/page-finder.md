@@ -72,6 +72,7 @@ So the finder tells the viewer how much of a chapter to import for the page that
 The finder shows a page of a start only if the page ends before the start does.
 The pager reads no further than the first line that does not fit, so such a page has the same lines as in the whole chapter.
 Where the page reaches the end of the start, where the start does not have the id, or where the book was left after the start, the finder reports the chapter as not imported, and then asks for all of it.
+The viewer can also request the whole chapter when the start lacks enough anchors to determine where a [footnote](book-viewer.md#read-a-footnote) ends.
 The finder lays out pages ahead under the same rule, and lays out nothing ahead past the start.
 It does not count the pages of a start, and gives it no [pagination key](pagination-key.md).
 After an import, `Book()` closes a start that is open, so that the next search opens the whole chapter.

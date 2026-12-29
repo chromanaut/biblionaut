@@ -299,9 +299,12 @@ The cache spares the reader that the second time ([The picture cache](picture-ca
   Up and Down move one entry for each press, and Right and Left one page, so a long list costs presses.
 - **Footnotes** open from the [book menu](book-viewer.md#read-a-footnote).
   The viewer offers up to 32 [note references](chapter-import.md#links) on each page, with up to 32 bytes of each marker.
-  It shows the block containing the target, starting at the line with the anchor, so the next note in a list stays out of view.
-  If a note spans several blocks, only the first appears.
-  You cannot open another note from within a note.
+  You can open up to eight levels of notes.
+  The viewer omits links to notes already open and offers no more links at the eighth level.
+  It starts at the line with the target and follows consecutive blocks that the publisher marks as note text.
+  In an unmarked collection, it recognizes common target names such as `endnote_text_5` and `footnote_number_1` when another note target in the chapter confirms the pattern.
+  The next anchor at the start of a block can end the note, so an unrelated anchor may cut it short.
+  Without a clear grouping the viewer shows only the linked paragraph.
   The importer can miss an unmarked reference or mistake another raised link for a note.
   Ordinary links and web addresses remain part of the text.
 

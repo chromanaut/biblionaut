@@ -8,6 +8,11 @@ For each page, the viewer passes it the segment reader with the chapter open, th
 For [reading statistics](reading-stats.md), `PageCharacters()` sums each completed line's length in characters, excluding lines that stand for a picture.
 The drawer starts the count again with each drawing.
 
+The drawer collects note references as it places their markers on the page.
+It skips common return links, including raised links at the start of marked notes.
+The viewer keeps the references for the visible page only.
+When it returns from a [nested note](book-viewer.md#read-a-footnote), it draws the parent page again and collects its references again.
+
 ## What it does
 
 - **The drawer draws a page by reading the chapter again.**

@@ -182,9 +182,9 @@ class BookMenu final : private ui::ControlMenuSource {
   // Sets what the About list shows about the device.
   void DescribeDevice(const AboutDevice& device) noexcept { aboutDevice_ = device; }
 
-  // Opens the menu at its top list.
+  // Opens the top list, or just the references when reading a note.
   // The references on the displayed page outlast the menu.
-  void Open(std::span<const Footnote> footnotes = {}) noexcept;
+  void Open(std::span<const Footnote> footnotes = {}, bool notesOnly = false) noexcept;
   std::optional<std::size_t> ChosenFootnote() const noexcept { return chosenFootnote_; }
   // Closes the menu, and its page of controls.
   void Close() noexcept { menu_.Close(); }

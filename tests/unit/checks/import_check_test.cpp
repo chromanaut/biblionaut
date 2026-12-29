@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <expected>
 #include <memory>
 #include <span>
 #include <sstream>
@@ -88,8 +89,8 @@ class ForgetfulStorage final : public bn::core::Storage {
     return storage_.Open(path, mode, file);
   }
   void Close(bn::core::FileHandle file) noexcept override { storage_.Close(file); }
-  [[nodiscard]] StorageStatus Size(bn::core::FileHandle file, std::uint32_t& size) noexcept override {
-    return storage_.Size(file, size);
+  [[nodiscard]] std::expected<std::uint32_t, StorageStatus> Size(bn::core::FileHandle file) noexcept override {
+    return storage_.Size(file);
   }
   [[nodiscard]] StorageStatus ReadAt(bn::core::FileHandle file, std::uint32_t offset, std::span<std::uint8_t> dst,
                                      std::size_t& read) noexcept override {

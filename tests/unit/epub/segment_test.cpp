@@ -6,7 +6,9 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <map>
+#include <optional>
 #include <set>
 #include <span>
 #include <string>
@@ -1872,24 +1874,28 @@ TEST(Segment, ContainsWhatWasWrittenForAnyChapter) {
     // Each picture, by its number and by its place.
     place = 0;
     for (const std::uint16_t number : want.pictures) {
-      SegmentPicture picture;
-      bool found = false;
-      ASSERT_EQ(f.reader.ReadPicture(number, picture, found), SegmentStatus::kOk);
-      ASSERT_TRUE(found) << number;
-      EXPECT_EQ(picture.number, number);
-      EXPECT_EQ(picture.sized, number % 3 != 0);
-      EXPECT_EQ(picture.width, number % 3 != 0 ? 100 + number : 0);
-      EXPECT_EQ(picture.height, number % 3 != 0 ? 200 + number : 0);
-      SegmentPicture byPlace;
-      ASSERT_EQ(f.reader.ReadPictureAt(place, byPlace), SegmentStatus::kOk);
-      EXPECT_EQ(byPlace.number, number);
-      EXPECT_EQ(byPlace.width, picture.width);
+      const std::expected<std::optional<SegmentPicture>, SegmentStatus> read = f.reader.ReadPicture(number);
+      const std::optional<SegmentPicture> picture = read ? *read : std::nullopt;
+      if (!picture) {
+        FAIL() << number;
+      }
+      EXPECT_EQ(picture->number, number);
+      EXPECT_EQ(picture->sized, number % 3 != 0);
+      EXPECT_EQ(picture->width, number % 3 != 0 ? 100 + number : 0);
+      EXPECT_EQ(picture->height, number % 3 != 0 ? 200 + number : 0);
+      const std::expected<SegmentPicture, SegmentStatus> byPlace = f.reader.ReadPictureAt(place);
+      if (!byPlace) {
+        FAIL() << place;
+      }
+      EXPECT_EQ(byPlace->number, number);
+      EXPECT_EQ(byPlace->width, picture->width);
       ++place;
     }
-    SegmentPicture picture;
-    bool found = true;
-    ASSERT_EQ(f.reader.ReadPicture(50, picture, found), SegmentStatus::kOk);
-    EXPECT_FALSE(found) << "a picture the chapter does not show";
+    const std::expected<std::optional<SegmentPicture>, SegmentStatus> absent = f.reader.ReadPicture(50);
+    if (!absent) {
+      FAIL() << SegmentStatusName(absent.error());
+    }
+    EXPECT_FALSE(absent->has_value()) << "a picture the chapter does not show";
   }
 }
 
@@ -2840,8 +2846,7 @@ TEST(SegmentReader, ReportsDamageOrReadsAsWrittenWhicheverByteOfASegmentChanges)
       }
     }
     for (std::size_t i = 0; i < f.reader.Pictures(); ++i) {
-      SegmentPicture picture;
-      if (f.reader.ReadPictureAt(i, picture) != SegmentStatus::kOk) {
+      if (!f.reader.ReadPictureAt(i)) {
         return false;
       }
     }
@@ -3421,9 +3426,7 @@ TEST(SegmentReader, RejectsARecordThatDescribesNoSegmentAndRequestsOutOfOrder) {
   ASSERT_EQ(f.reader.BeginFindBlock(3), SegmentStatus::kOk);
   EXPECT_EQ(f.reader.BeginFindBlock(4), SegmentStatus::kMisused) << "while a search is in progress";
   EXPECT_EQ(f.reader.NextItem(item), SegmentStatus::kMisused);
-  SegmentPicture picture;
-  bool found = false;
-  EXPECT_EQ(f.reader.ReadPicture(1, picture, found), SegmentStatus::kMisused);
+  EXPECT_EQ(f.reader.ReadPicture(1), std::unexpected(SegmentStatus::kMisused));
   while (f.reader.Step()) {
   }
   EXPECT_EQ(f.reader.Place().block, 3U);

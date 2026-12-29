@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <span>
 #include <string_view>
 
@@ -133,7 +134,8 @@ class Storage {
   // has reported success. Closing does not replace Sync().
   virtual void Close(FileHandle file) noexcept = 0;
 
-  [[nodiscard]] virtual StorageStatus Size(FileHandle file, std::uint32_t& size) noexcept = 0;
+  // How many bytes an open file holds.
+  [[nodiscard]] virtual std::expected<std::uint32_t, StorageStatus> Size(FileHandle file) noexcept = 0;
 
   // Reads up to dst.size() bytes starting `offset` bytes into the file.
   // `read` receives how many were read: fewer than requested only where the

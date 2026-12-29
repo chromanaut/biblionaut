@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
+#include <expected>
 #include <map>
 #include <optional>
 #include <random>
@@ -339,9 +340,11 @@ struct ImportFixture {
   void ReadBack() {
     ASSERT_EQ(reader.Open(file, chapter), SegmentStatus::kOk);
     for (std::size_t index = 0; index < reader.Pictures(); ++index) {
-      bn::epub::SegmentPicture picture;
-      ASSERT_EQ(reader.ReadPictureAt(index, picture), SegmentStatus::kOk);
-      directory.push_back(picture);
+      const std::expected<bn::epub::SegmentPicture, SegmentStatus> picture = reader.ReadPictureAt(index);
+      if (!picture) {
+        FAIL() << SegmentStatusName(picture.error());
+      }
+      directory.push_back(*picture);
     }
     for (std::size_t number = 1; number <= reader.Languages(); ++number) {
       languages.emplace_back(reader.Language(number));

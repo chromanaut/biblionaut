@@ -4,6 +4,7 @@
 #include <cerrno>
 #include <cstdint>
 #include <cstring>
+#include <expected>
 #include <limits>
 #include <utility>
 
@@ -155,15 +156,14 @@ void FolderStorage::Close(core::FileHandle file) noexcept {
   }
 }
 
-StorageStatus FolderStorage::Size(core::FileHandle file, std::uint32_t& size) noexcept {
+std::expected<std::uint32_t, StorageStatus> FolderStorage::Size(core::FileHandle file) noexcept {
   const std::lock_guard lock(mutex_);
   const OpenFile* found = Find(file);
   host::Entry entry;
   if (found == nullptr || host::Describe(found->descriptor, entry) != 0) {
-    return StorageStatus::kFailed;
+    return std::unexpected(StorageStatus::kFailed);
   }
-  size = static_cast<std::uint32_t>(entry.size);
-  return StorageStatus::kOk;
+  return static_cast<std::uint32_t>(entry.size);
 }
 
 StorageStatus FolderStorage::ReadAt(core::FileHandle file, std::uint32_t offset, std::span<std::uint8_t> dst,

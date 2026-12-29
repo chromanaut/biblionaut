@@ -4,6 +4,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <new>
 #include <span>
 #include <string>
@@ -795,8 +796,11 @@ void DrawingViewer::Begin(std::size_t index) noexcept {
     return;
   }
   const std::string path = folder_ + "/" + names_[index];
-  if (storage_.Open(path, core::OpenMode::kRead, file_) != core::StorageStatus::kOk ||
-      storage_.Size(file_, fileSize_) != core::StorageStatus::kOk) {
+  std::expected<std::uint32_t, core::StorageStatus> size = std::unexpected(core::StorageStatus::kFailed);
+  if (storage_.Open(path, core::OpenMode::kRead, file_) == core::StorageStatus::kOk) {
+    size = storage_.Size(file_);
+  }
+  if (!size) {
     core::LogLine line;
     line.Text("drawing ").Number(index + 1).Text(": the viewer cannot read ").Text(names_[index]);
     stream_.SendText(line.View());
@@ -805,6 +809,7 @@ void DrawingViewer::Begin(std::size_t index) noexcept {
     TourOn(clock_.NowUs());
     return;
   }
+  fileSize_ = *size;
   fileFailed_ = false;
   tooManyLines_ = false;
   readingUs_ = 0;

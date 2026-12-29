@@ -1,6 +1,7 @@
 #include "reader/storage_meter.h"
 
 #include <algorithm>
+#include <expected>
 
 namespace bn::reader {
 
@@ -43,9 +44,9 @@ StorageStatus StorageMeter::Open(std::string_view path, core::OpenMode mode, cor
 
 void StorageMeter::Close(core::FileHandle file) noexcept { storage_.Close(file); }
 
-StorageStatus StorageMeter::Size(core::FileHandle file, std::uint32_t& size) noexcept {
+std::expected<std::uint32_t, StorageStatus> StorageMeter::Size(core::FileHandle file) noexcept {
   const Stopwatch timed(clock_, counts_.timeUs);
-  return storage_.Size(file, size);
+  return storage_.Size(file);
 }
 
 StorageStatus StorageMeter::ReadAt(core::FileHandle file, std::uint32_t offset, std::span<std::uint8_t> dst,

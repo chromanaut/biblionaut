@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <expected>
 #include <fstream>
 #include <map>
 #include <optional>
@@ -572,15 +573,15 @@ int PrintChapter(const std::string& path, std::size_t number) {
     std::printf("language %s\n", Printable(reader.Language(language)).c_str());
   }
   for (std::size_t i = 0; i < reader.Pictures(); ++i) {
-    SegmentPicture picture;
-    if (const SegmentStatus status = reader.ReadPictureAt(i, picture); status != SegmentStatus::kOk) {
-      return Failed("a picture's size", status);
+    const std::expected<SegmentPicture, SegmentStatus> picture = reader.ReadPictureAt(i);
+    if (!picture) {
+      return Failed("a picture's size", picture.error());
     }
-    if (picture.sized) {
-      std::printf("size %u %u %u\n", static_cast<unsigned>(picture.number), static_cast<unsigned>(picture.width),
-                  static_cast<unsigned>(picture.height));
+    if (picture->sized) {
+      std::printf("size %u %u %u\n", static_cast<unsigned>(picture->number), static_cast<unsigned>(picture->width),
+                  static_cast<unsigned>(picture->height));
     } else {
-      std::printf("# picture %u has no size\n", static_cast<unsigned>(picture.number));
+      std::printf("# picture %u has no size\n", static_cast<unsigned>(picture->number));
     }
   }
   // The measures of each table's columns, which the segment writer records:

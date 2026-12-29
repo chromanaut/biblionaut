@@ -1,6 +1,7 @@
 #include "checks/power_check.h"
 
 #include <algorithm>
+#include <expected>
 #include <new>
 #include <optional>
 #include <span>
@@ -289,10 +290,9 @@ void PowerCheck::KeepTailOf(std::uint32_t number) noexcept {
   if (storage_.Open(FilePath(number).View(), core::OpenMode::kRead, before) != core::StorageStatus::kOk) {
     return;
   }
-  std::uint32_t size = 0;
   std::size_t read = 0;
-  if (storage_.Size(before, size) == core::StorageStatus::kOk) {
-    const std::uint32_t from = size > kTailBytes ? size - static_cast<std::uint32_t>(kTailBytes) : 0;
+  if (const std::expected<std::uint32_t, core::StorageStatus> size = storage_.Size(before)) {
+    const std::uint32_t from = *size > kTailBytes ? *size - static_cast<std::uint32_t>(kTailBytes) : 0;
     if (storage_.ReadAt(before, from, tail_, read) == core::StorageStatus::kOk) {
       tailLength_ = std::min(read, tail_.size());
       if (from != 0) {

@@ -3,6 +3,8 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
+#include <optional>
 #include <span>
 #include <string_view>
 
@@ -820,11 +822,11 @@ class SegmentReader {
 
   // Reads what the directory records about the picture `number`. It uses
   // the page, so the text that the last item returned becomes invalid.
-  // `found` is false if the chapter's directory has no such picture.
-  [[nodiscard]] SegmentStatus ReadPicture(std::uint16_t number, SegmentPicture& picture, bool& found) noexcept;
+  // It returns no picture if the chapter's directory has none of that number.
+  [[nodiscard]] std::expected<std::optional<SegmentPicture>, SegmentStatus> ReadPicture(std::uint16_t number) noexcept;
   // The same for the picture at an index among the directory's pictures, in
   // their order, for code that walks them all.
-  [[nodiscard]] SegmentStatus ReadPictureAt(std::size_t index, SegmentPicture& picture) noexcept;
+  [[nodiscard]] std::expected<SegmentPicture, SegmentStatus> ReadPictureAt(std::size_t index) noexcept;
 
   // How many tables have a columns page.
   std::size_t Tables() const noexcept { return tables_; }

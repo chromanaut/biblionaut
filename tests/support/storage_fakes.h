@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <expected>
 #include <functional>
 #include <map>
 #include <optional>
@@ -211,13 +212,12 @@ class FakeStorage final : public core::Storage {
     }
   }
 
-  [[nodiscard]] core::StorageStatus Size(core::FileHandle file, std::uint32_t& size) noexcept override {
+  [[nodiscard]] std::expected<std::uint32_t, core::StorageStatus> Size(core::FileHandle file) noexcept override {
     const OpenFile* found = Find(file);
     if (found == nullptr || !powered || failSize || found->lost) {
-      return core::StorageStatus::kFailed;
+      return std::unexpected(core::StorageStatus::kFailed);
     }
-    size = static_cast<std::uint32_t>(entries.at(found->path).data.size());
-    return core::StorageStatus::kOk;
+    return static_cast<std::uint32_t>(entries.at(found->path).data.size());
   }
 
   [[nodiscard]] core::StorageStatus ReadAt(core::FileHandle file, std::uint32_t offset, std::span<std::uint8_t> dst,

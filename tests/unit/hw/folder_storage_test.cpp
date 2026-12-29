@@ -7,6 +7,7 @@
 #include <chrono>
 #include <cstdint>
 #include <cstdlib>
+#include <expected>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -136,15 +137,12 @@ TEST(FolderStorage, ReportsAbsentUntilItsFolderExists) {
 TEST(FolderStorage, CreatesWritesReadsAndSizesAFile) {
   FolderFixture fixture;
   const FileHandle file = fixture.MustOpen("/a.bin", OpenMode::kCreate);
-  std::uint32_t size = 99;
-  ASSERT_EQ(fixture.storage->Size(file, size), StorageStatus::kOk);
-  EXPECT_EQ(size, 0u);
+  EXPECT_EQ(fixture.storage->Size(file), 0U);
 
   ASSERT_EQ(fixture.storage->WriteAt(file, 0, BytesOf("hello")), StorageStatus::kOk);
   ASSERT_EQ(fixture.storage->WriteAt(file, 5, BytesOf(" world")), StorageStatus::kOk);
   ASSERT_EQ(fixture.storage->WriteAt(file, 0, BytesOf("J")), StorageStatus::kOk);
-  ASSERT_EQ(fixture.storage->Size(file, size), StorageStatus::kOk);
-  EXPECT_EQ(size, 11u);
+  EXPECT_EQ(fixture.storage->Size(file), 11U);
   EXPECT_EQ(fixture.storage->Sync(file), StorageStatus::kOk);
   EXPECT_EQ(fixture.OnDisk("a.bin"), "Jello world");
 
@@ -172,8 +170,7 @@ TEST(FolderStorage, CreatesWritesReadsAndSizesAFile) {
 
   // Creating it again empties it.
   const FileHandle emptied = fixture.MustOpen("/a.bin", OpenMode::kCreate);
-  ASSERT_EQ(fixture.storage->Size(emptied, size), StorageStatus::kOk);
-  EXPECT_EQ(size, 0u);
+  EXPECT_EQ(fixture.storage->Size(emptied), 0U);
   fixture.storage->Close(emptied);
 }
 
@@ -181,9 +178,7 @@ TEST(FolderStorage, OpensAnExistingFileForUpdateAndKeepsItsContents) {
   FolderFixture fixture;
   fixture.Put("a.bin", "Jello world");
   const FileHandle file = fixture.MustOpen("/a.bin", OpenMode::kUpdate);
-  std::uint32_t size = 0;
-  ASSERT_EQ(fixture.storage->Size(file, size), StorageStatus::kOk);
-  EXPECT_EQ(size, 11u);
+  EXPECT_EQ(fixture.storage->Size(file), 11U);
 
   // Writes over existing bytes and past the end, and reads them back through
   // the same handle.
@@ -191,8 +186,7 @@ TEST(FolderStorage, OpensAnExistingFileForUpdateAndKeepsItsContents) {
   ASSERT_EQ(fixture.storage->WriteAt(file, 11, BytesOf(", again")), StorageStatus::kOk);
   EXPECT_EQ(fixture.storage->WriteAt(file, 19, BytesOf("x")), StorageStatus::kFailed) << "no gaps";
   ASSERT_EQ(fixture.storage->Sync(file), StorageStatus::kOk);
-  ASSERT_EQ(fixture.storage->Size(file, size), StorageStatus::kOk);
-  EXPECT_EQ(size, 18u);
+  EXPECT_EQ(fixture.storage->Size(file), 18U);
   Bytes got(18);
   std::size_t read = 0;
   ASSERT_EQ(fixture.storage->ReadAt(file, 0, got, read), StorageStatus::kOk);
@@ -248,12 +242,11 @@ TEST(FolderStorage, RejectsWritesThatLeaveGapsAndHandlesThatAreNotOpen) {
 
   Bytes some(4);
   std::size_t read = 7;
-  std::uint32_t size = 0;
   for (const FileHandle bad : {file, kNoFile, FileHandle{100}}) {
     EXPECT_EQ(fixture.storage->ReadAt(bad, 0, some, read), StorageStatus::kFailed);
     EXPECT_EQ(read, 0u);
     EXPECT_EQ(fixture.storage->WriteAt(bad, 0, some), StorageStatus::kFailed);
-    EXPECT_EQ(fixture.storage->Size(bad, size), StorageStatus::kFailed);
+    EXPECT_EQ(fixture.storage->Size(bad), std::unexpected(StorageStatus::kFailed));
     EXPECT_EQ(fixture.storage->Sync(bad), StorageStatus::kFailed);
     fixture.storage->Close(bad);  // Harmless.
   }

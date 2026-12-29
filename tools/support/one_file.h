@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <span>
 #include <string>
 #include <string_view>
@@ -67,9 +68,8 @@ class OneFile final : public core::Storage {
   }
   void Close(core::FileHandle /*file*/) noexcept override {}
 
-  [[nodiscard]] core::StorageStatus Size(core::FileHandle /*file*/, std::uint32_t& size) noexcept override {
-    size = size_;
-    return core::StorageStatus::kOk;
+  [[nodiscard]] std::expected<std::uint32_t, core::StorageStatus> Size(core::FileHandle /*file*/) noexcept override {
+    return size_;
   }
 
   [[nodiscard]] core::StorageStatus ReadAt(core::FileHandle /*file*/, std::uint32_t offset, std::span<std::uint8_t> dst,
@@ -173,13 +173,12 @@ class OneNewFile final : public core::Storage {
     }
   }
 
-  [[nodiscard]] core::StorageStatus Size(core::FileHandle /*file*/, std::uint32_t& size) noexcept override {
+  [[nodiscard]] std::expected<std::uint32_t, core::StorageStatus> Size(core::FileHandle /*file*/) noexcept override {
     hw::host::Entry info;
     if (descriptor_ < 0 || hw::host::Describe(descriptor_, info) != 0) {
-      return core::StorageStatus::kFailed;
+      return std::unexpected(core::StorageStatus::kFailed);
     }
-    size = static_cast<std::uint32_t>(info.size);
-    return core::StorageStatus::kOk;
+    return static_cast<std::uint32_t>(info.size);
   }
 
   [[nodiscard]] core::StorageStatus ReadAt(core::FileHandle /*file*/, std::uint32_t offset, std::span<std::uint8_t> dst,

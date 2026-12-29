@@ -17,6 +17,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <expected>
 #include <memory>
 #include <new>
 #include <span>
@@ -513,14 +514,13 @@ class SdCardStorage final : public core::Storage {
     Release(place);
   }
 
-  [[nodiscard]] StorageStatus Size(core::FileHandle file, std::uint32_t& size) noexcept override {
+  [[nodiscard]] std::expected<std::uint32_t, StorageStatus> Size(core::FileHandle file) noexcept override {
     const Locked locked(lock_);
     OpenFile* found = Find(file);
     if (found == nullptr) {
-      return StorageStatus::kFailed;
+      return std::unexpected(StorageStatus::kFailed);
     }
-    size = f_size(&found->file);
-    return StorageStatus::kOk;
+    return f_size(&found->file);
   }
 
   [[nodiscard]] StorageStatus ReadAt(core::FileHandle file, std::uint32_t offset, std::span<std::uint8_t> dst,

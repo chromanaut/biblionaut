@@ -22,6 +22,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <expected>
 #include <map>
 #include <optional>
 #include <span>
@@ -309,11 +310,12 @@ StorageStatus Put(const char* path, const Bytes& bytes) {
 
 std::optional<Bytes> Get(const char* path) {
   FileHandle file = bn::core::kNoFile;
-  std::uint32_t size = 0;
   if (Files().Open(path, OpenMode::kRead, file) != StorageStatus::kOk) {
     return std::nullopt;
   }
-  CHECK(Files().Size(file, size) == StorageStatus::kOk);
+  const std::expected<std::uint32_t, StorageStatus> sized = Files().Size(file);
+  CHECK(sized.has_value());
+  const std::uint32_t size = *sized;
   Bytes bytes(size);
   std::size_t read = 0;
   const StorageStatus status = Files().ReadAt(file, 0, bytes, read);
@@ -461,8 +463,7 @@ void ReportsTheUnsyncedDataOfAnotherFileAsLost() {
   CHECK(Files().WriteAt(place, 10, Pattern(20, 6)) == StorageStatus::kOk);
   FailWrites(Fault::kRefuse, 0, 1);
   CHECK(Put("/d/other", Pattern(4096, 7)) == StorageStatus::kFailed);
-  std::uint32_t size = 0;
-  CHECK(Files().Size(place, size) == StorageStatus::kFailed);
+  CHECK(Files().Size(place) == std::unexpected(StorageStatus::kFailed));
   CHECK(Files().Sync(place) == StorageStatus::kFailed);
   CHECK(Get("/d/synced") == kSynced);
   CHECK(Files().Sync(place) == StorageStatus::kFailed);

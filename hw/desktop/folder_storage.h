@@ -3,6 +3,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <memory>
 #include <mutex>
 #include <span>
@@ -44,7 +45,7 @@ class FolderStorage final : public core::Storage {
   [[nodiscard]] core::StorageStatus Open(std::string_view path, core::OpenMode mode,
                                          core::FileHandle& file) noexcept override;
   void Close(core::FileHandle file) noexcept override;
-  [[nodiscard]] core::StorageStatus Size(core::FileHandle file, std::uint32_t& size) noexcept override;
+  [[nodiscard]] std::expected<std::uint32_t, core::StorageStatus> Size(core::FileHandle file) noexcept override;
   [[nodiscard]] core::StorageStatus ReadAt(core::FileHandle file, std::uint32_t offset, std::span<std::uint8_t> dst,
                                            std::size_t& read) noexcept override;
   [[nodiscard]] core::StorageStatus WriteAt(core::FileHandle file, std::uint32_t offset,

@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <expected>
 #include <optional>
 #include <span>
 #include <string_view>
@@ -161,8 +162,7 @@ void PictureCache::CloseFile() noexcept {
 }
 
 PictureCacheStatus PictureCache::OpenFile(bool writing) noexcept {
-  std::uint32_t bytes = 0;
-  if (file_ != core::kNoFile && (writable_ || !writing) && storage_.Size(file_, bytes) == core::StorageStatus::kOk) {
+  if (file_ != core::kNoFile && (writable_ || !writing) && storage_.Size(file_)) {
     return PictureCacheStatus::kOk;
   }
   CloseFile();
@@ -174,10 +174,12 @@ PictureCacheStatus PictureCache::OpenFile(bool writing) noexcept {
   }
   writable_ = writing;
   ++opened_;
-  if (storage_.Size(file_, bytes) != core::StorageStatus::kOk) {
+  const std::expected<std::uint32_t, core::StorageStatus> size = storage_.Size(file_);
+  if (!size) {
     CloseFile();
     return PictureCacheStatus::kStoreFailed;
   }
+  const std::uint32_t bytes = *size;
   // The cache writes whole sectors. A file that ends partway through one is cut
   // short, and the cache writes over that part.
   const std::uint32_t whole = bytes - (bytes % kSector);

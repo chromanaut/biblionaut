@@ -1,6 +1,8 @@
 #include "layout/chapter_pager.h"
 
 #include <algorithm>
+#include <expected>
+#include <optional>
 #include <utility>
 
 #include "core/flags.h"
@@ -394,9 +396,14 @@ bool ChapterPager::ReadPictureSize(epub::SegmentPicture& sized, bool& found) noe
     }
   }
   ++step_.readerCalls;
-  if (const SegmentStatus status = reader_.ReadPicture(pictureNumber_, sized, found); status != SegmentStatus::kOk) {
-    FailRead(status);
+  const std::expected<std::optional<epub::SegmentPicture>, SegmentStatus> read = reader_.ReadPicture(pictureNumber_);
+  if (!read) {
+    FailRead(read.error());
     return false;
+  }
+  if (const std::optional<epub::SegmentPicture>& picture = *read) {
+    sized = *picture;
+    found = true;
   }
   // Only the file's size is common to all uses of the same picture.
   PictureEntry& entry = pictures_[pictureNext_];

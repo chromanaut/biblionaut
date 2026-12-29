@@ -3,6 +3,7 @@
 #include <gtest/gtest.h>
 
 #include <cstdint>
+#include <expected>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -34,9 +35,9 @@ struct FolderFixture {
 };
 
 std::uint32_t SizeOf(OneFile& storage) {
-  std::uint32_t size = 0;
-  EXPECT_EQ(storage.Size(0, size), StorageStatus::kOk);
-  return size;
+  const std::expected<std::uint32_t, StorageStatus> size = storage.Size(0);
+  EXPECT_TRUE(size.has_value());
+  return size.value_or(0);
 }
 
 TEST(OneFile, ChangesNothingWhenStartedAgain) {

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <expected>
 #include <limits>
 
 #include "core/metrics.h"
@@ -26,20 +27,19 @@ StorageStatus BlockFile::Open(Storage& storage, std::string_view path, OpenMode 
   Close();
   failed_ = false;
   FileHandle file = kNoFile;
-  StorageStatus status = storage.Open(path, mode, file);
+  const StorageStatus status = storage.Open(path, mode, file);
   if (status != StorageStatus::kOk) {
     return status;
   }
-  std::uint32_t size = 0;
-  status = storage.Size(file, size);
-  if (status != StorageStatus::kOk) {
+  const std::expected<std::uint32_t, StorageStatus> size = storage.Size(file);
+  if (!size) {
     storage.Close(file);
-    return status;
+    return size.error();
   }
   storage_ = &storage;
   file_ = file;
   mode_ = mode;
-  size_ = size;
+  size_ = *size;
   position_ = 0;
   bufferStart_ = 0;
   bufferLength_ = 0;

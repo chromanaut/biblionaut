@@ -14,6 +14,10 @@ class Shell;
 
 namespace bn::firmware {
 
+#ifdef BN_BUILTIN_FONTS
+// Check the three original files against the installed 30 px pictures.
+bool CheckBuiltinFonts() noexcept;
+#endif
 // Selects the comparison at the tour prompt for this boot only.
 bool SelectGlyphTrial(std::string_view request) noexcept;
 std::string_view GlyphTrialCommand() noexcept;

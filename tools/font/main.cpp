@@ -80,7 +80,8 @@ void PrintUsage(const char* program) {
                "         A family line names the following serif or sans faces of that role\n"
                "         in this file. Each named family needs a regular face. The reader\n"
                "         offers them by name in the Typeface row.\n"
-               "         The roles are serif, sans, mono and fallback; the styles are\n"
+               "         An optional ui-sizes line sets separate sizes for screen text.\n"
+               "         The roles are serif, sans, mono, fallback and ui. Styles are\n"
                "         regular, italic, bold and bold-italic. The tool looks for a font\n"
                "         file whose path does not begin with / in the preset's folder, or in\n"
                "         FOLDER if --fonts names one. A preset may name the fallback more\n"
@@ -97,8 +98,8 @@ void PrintUsage(const char* program) {
                "         among the face's glyphs. A face has its font's underline and\n"
                "         strike-out: the top of each line in pixels above the baseline\n"
                "         (negative below it), and its thickness in pixels.\n"
-               "         `outlines capitals` makes the image also store, for every role and\n"
-               "         style, the outlines of the capitals that a paragraph may begin\n"
+               "         `outlines capitals` stores serif, sans and fallback outlines in\n"
+               "         every style for the capitals that a paragraph may begin\n"
                "         with, for letters far larger than text; `outlines U+0041-U+005A ...`\n"
                "         stores those of the characters named. `small-capitals` makes each\n"
                "         serif and sans face also draw its font's small capitals of a to z,\n"
@@ -392,7 +393,7 @@ void PrintOutlines(const bn::draw::OutlineFace& face, const std::vector<bn::font
 // name is unknown.
 bool ReadRoleAndStyle(const std::string& role, const std::string& style, bn::draw::FaceRole& which,
                       std::uint8_t& bits) {
-  for (std::uint8_t r = 0; r <= 3; ++r) {
+  for (std::uint8_t r = 0; r <= std::to_underlying(bn::draw::FaceRole::kUi); ++r) {
     for (std::uint8_t s = 0; s <= 3; ++s) {
       if (role == RoleName(static_cast<bn::draw::FaceRole>(r)) && style == StyleName(s)) {
         which = static_cast<bn::draw::FaceRole>(r);

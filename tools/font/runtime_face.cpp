@@ -28,8 +28,8 @@ auto Head(const T& glyph) noexcept {
 }
 }  // namespace
 
-bool RuntimeSelection::Select(const draw::FacePlan& plan, std::string_view sample) noexcept {
-  if (plan_ || !plan.IsBound()) {
+bool RuntimeSelection::Select(const draw::FacePlan& plan, std::string_view sample, draw::FaceRole role) noexcept {
+  if (plan_ || !plan.IsBound() || role > draw::FaceRole::kMono) {
     return false;
   }
   core::StaticArena<kCapacity * sizeof(std::uint32_t)> scratch;
@@ -39,7 +39,8 @@ bool RuntimeSelection::Select(const draw::FacePlan& plan, std::string_view sampl
   }
   std::ranges::copy(selected, indices_.begin());
   plan_ = &plan;
-  count_ = selected.size();
+  count_ = static_cast<std::uint8_t>(selected.size());
+  role_ = role;
   return true;
 }
 
@@ -70,7 +71,7 @@ bool RuntimeFace::Seed(const RuntimeSelection& selection, std::uint16_t pixels,
     return false;
   }
   const auto face = image_.FaceAt(0);
-  if (image_.Faces() != 1 || face.Role() != draw::FaceRole::kSerif || face.Style() != 0 || face.Size() != pixels ||
+  if (image_.Faces() != 1 || face.Role() != selection.Role() || face.Style() != 0 || face.Size() != pixels ||
       face.Glyphs() != selection.Indices().size()) {
     image_.Close();
     return false;
@@ -90,7 +91,7 @@ bool RuntimeFace::Measure(FT_Face font, const RuntimeSelection& selection, Work&
   Picture picture;
   work.buffers.Bind(glyph, picture);
   FaceFile file;
-  file.role = draw::FaceRole::kSerif;
+  file.role = selection.Role();
   font_tool::ParagraphFace face{selection.Indices(), {}, {}, storage};
   if (MeasureParagraph(font, file, selection.Plan(), pixels, scratch, glyph, face, times) !=
           SizeMetrics::Preparation::kReady ||

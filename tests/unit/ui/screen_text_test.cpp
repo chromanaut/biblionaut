@@ -112,6 +112,23 @@ struct Fixture {
   Style regular;  // A screen's own, at 20.
 };
 
+TEST(ScreenText, KeepsTheInterfaceOutOfTheBookAndTheReadingFamilies) {
+  using bn::draw::FaceRole;
+  for (const auto kind : {FaceRole::kSerif, FaceRole::kSans}) {
+    Fixture fixture(bn::layout::BodyClass::kUndetermined, kind, {kSerif, kSans, 4});
+    auto& text = fixture.text;
+    const auto face = [&](Style style) { return fixture.measure.FaceOf(style.number); };
+    EXPECT_EQ(face(text.StyleAt(29, Weight::kBold)).Role(), FaceRole::kUi);
+    EXPECT_EQ(face(text.StyleAt(29, Weight::kBold)).Style(), bn::draw::kBold);
+    EXPECT_EQ(face(text.StyleAt(29, Weight::kRegular)).Size(), 30);
+    EXPECT_EQ(face(text.PageLineStyle()).Role(), FaceRole::kUi);
+    EXPECT_EQ(face(text.PageLineStyle()).Size(), 20);
+    EXPECT_EQ(face(text.ReadingStyle()).Role(), kind);
+    EXPECT_EQ(fixture.setting.Catalog().Count(FaceRole::kSans), 1);
+    EXPECT_EQ(fixture.setting.Catalog().Count(FaceRole::kUi), 0);
+  }
+}
+
 TEST(ScreenText, InterfaceAndReadingTextCanUseDifferentSansFamilies) {
   auto screen = bn::test::EmptyFace(kSans, 0, 20);
   screen.glyphs['a'] = bn::test::Block(40, 10, 4);
@@ -288,7 +305,7 @@ TEST(ScreenText, IsInTheSansAndReadingTextInTheTypefaceTheReaderChoseWhateverThe
       const std::uint8_t reading = kind == FaceRole::kSans ? kSans : kSerif;
       EXPECT_EQ(heightIn(fixture.text.StyleAt(20, Weight::kRegular)), HeightIn(kSans, 0, 20));
       EXPECT_EQ(heightIn(fixture.text.ReadingStyle()), HeightIn(reading, 0, 20));
-      EXPECT_EQ(heightIn(fixture.text.SmallestReadingStyle()), HeightIn(reading, 0, 20));
+      EXPECT_EQ(heightIn(fixture.text.PageLineStyle()), HeightIn(reading, 0, 20));
     }
   }
 }

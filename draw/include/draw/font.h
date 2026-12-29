@@ -16,8 +16,8 @@
 // application reads into memory. `bn-font` (tools/font) makes it from font
 // files.
 //
-// A face is one role (serif, sans, monospace, or the fallback for characters
-// that the others lack), one style (regular, italic, bold, bold italic) and one
+// A face is one role (serif, sans, monospace, fallback or interface),
+// one style (regular, italic, bold, bold italic) and one
 // size in pixels. Each face has its metrics, a table that maps code points to
 // glyphs, a record for each glyph, and the glyphs' pictures. A face's glyph 0
 // is the glyph drawn for a character that the face has no glyph for.
@@ -93,7 +93,7 @@
 //     lines     (2)   how many faces have a record of their lines: all of
 //                     them, or none
 //   a record for each face, 48 bytes, in no particular order:
-//     role            0 serif, 1 sans, 2 monospace, 3 fallback
+//     role            0 serif, 1 sans, 2 monospace, 3 fallback, 4 interface
 //     style           bit 0: bold; bit 1: italic
 //     size      (2)   the size it was rasterized at, in pixels per em
 //     ascent    (2)   pixels from the baseline up to the top of the tallest
@@ -231,6 +231,7 @@ enum class FaceRole : std::uint8_t {
   kSans = 1,
   kMono = 2,
   kFallback = 3,
+  kUi = 4,  // Only for screen text. Never a reading family.
 };
 
 // A face's style, as bits.

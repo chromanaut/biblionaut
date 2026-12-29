@@ -26,16 +26,17 @@
 //
 // A family line names the following faces of that role in this file. Every
 // named family needs a regular face. The first family of a role supplies
-// the default, and the default sans also supplies screen text.
+// the default. The optional ui faces only supply screen text. They use
+// the sizes on ui-sizes lines when present, or the reading sizes otherwise.
 //
-// A face's line holds its role (serif, sans, mono or fallback), its style
+// A face's line holds its role (serif, sans, mono, fallback or ui), its style
 // (regular, italic, bold or bold-italic) and the file, which is the rest of
 // the line and may contain spaces. A file named without a leading `/` is
 // relative to the preset's folder. A preset names each face once, except the
 // fallback, which it may name more than once for a style. The fallback face
 // is then rasterized from the first of those files, and a character that
 // file lacks from the first later file that has it. `sizes` lists the steps
-// of the size ladder, in pixels per em: every face is rasterized at each.
+// of the size ladder, in pixels per em: every reading face uses each size.
 // `characters`, which may appear more than once, lists the code points to
 // draw, each a single code point or a range written as U+ and hexadecimal,
 // or `default` for the set drawn when a preset names none
@@ -44,7 +45,7 @@
 // file, for every style of the serif, the sans and the fallback that the
 // image has a face of. They are written as for `characters`, or as
 // `capitals` for the capitals a paragraph may begin with (DefaultOutlines()).
-// A monospace face has no outlines. Without an `outlines` line, an image has
+// Monospace and ui faces have no outlines. Without an `outlines` line, an image has
 // no outlines. `small-capitals`, alone on its line, makes each face of the
 // serif and the sans also draw its font's small capitals of the letters a to
 // z, those that the face draws and its font has, as the characters U+F761 to
@@ -82,6 +83,7 @@ struct Preset {
   bool ok = false;
   std::string error;  // If not: what is wrong, with the line it is on.
   std::vector<std::uint16_t> sizes;
+  std::vector<std::uint16_t> uiSizes;
   std::vector<NamedFamily> families;
   std::vector<FaceFile> faces;
   std::vector<CodePoints> characters;

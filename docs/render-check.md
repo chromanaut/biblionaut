@@ -318,7 +318,7 @@ The trial pack keeps the image in the first 12 MiB, a `BNGT` marker and the pinn
 Flashing the pack again clears the glyph store.
 Restarting preserves it, so the next tour can use the glyphs that the first one drew.
 The tour uses the card's ordinary reader files and can import chapters.
-To return to the reader, clear `BN_RUNTIME_BOOK`, `BN_READER_BOOK`, `BN_READER_PLAN` and `BN_READER_SEED`, turn off `BN_GLYPH_TRIAL` and `BN_BOOK_TOUR` and select the ordinary image again before flashing.
+To return to the reader, turn off `BN_BUILTIN_FONTS`, clear `BN_RUNTIME_BOOK`, `BN_READER_BOOK`, `BN_READER_PLAN` and `BN_READER_SEED`, turn off `BN_GLYPH_TRIAL` and `BN_BOOK_TOUR` and select the ordinary image again before flashing.
 
 ### Comparing runs
 
@@ -799,6 +799,40 @@ Time the first refresh start after `menu trial: change size` for the preview and
 Compare a tour starting with a cleared experimental glyph store with a second tour that keeps it.
 Likewise compare a cold and warm resume after the tour.
 Check for zero failures and `saved place matches` in each trace.
+
+### Built-in fonts on X4
+
+Use a fresh build directory for the [14 MiB partition](fonts.md#built-in-font-partition).
+This version of the size trial reads the plan from the partition, so leave `BN_READER_PLAN` empty.
+
+```sh
+cmake --preset host-release
+cmake --build --preset host-release --target builtin-fonts reader-book font_reader_tests
+tools/idf -B "$PWD/build/x4-builtin" -DSDKCONFIG="$PWD/build/x4-builtin/sdkconfig" \
+    -DBN_BOOK_VIEWER=ON -DBN_BOOK_TOUR=ON -DBN_GLYPH_TRIAL=ON -DBN_BUILTIN_FONTS=ON \
+    -DBN_RUNTIME_SIZES=ON -DBN_FREETYPE_RENDER_POOL=4096 \
+    -DBN_FONTS_IMAGE="$PWD/build/host-release/builtin/fonts.bin" \
+    -DBN_RUNTIME_BOOK="$PWD/build/host-release/menu.epub" build
+```
+
+The next command replaces the bootloader, firmware and entire fonts partition, including the previous glyph store.
+Use the name of the intended X4.
+
+```sh
+tools/idf --device x4 -B "$PWD/build/x4-builtin" flash fonts-flash
+```
+
+Send `BN-FACES` at the `BN-CACHE ready` prompt on each of two boots.
+This check needs neither the card nor the panel.
+For each regular face it measures and requests the eight distinct glyphs of `AVWoffice` at 30 px and compares their metrics and pictures with the installed face.
+Expect `hit 0 drew 8` per face on a fresh partition, `hit 8 drew 0` on the second boot and `BN-FACES ok` both times.
+The time for each role includes binding the plan, measuring the sample and comparing the results, even on a cache hit.
+
+With the card inserted, follow [Live size changes on X4](#live-size-changes-on-x4) for `BN-MENU` and `BN-MENU RESUME`.
+The trial uses `/.bn-sizes` and shares the flash store with `BN-FACES`.
+The menu labels and page lines use the installed Barlow faces.
+The book trial still measures a limited sample of Noto Serif with up to 40 glyphs and uses installed faces for unsupported runs.
+The card holds the trial book and its reading state, with no SD glyph cache yet.
 
 ### Measuring metric seed coverage across books
 

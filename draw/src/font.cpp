@@ -24,7 +24,7 @@ constexpr std::size_t kOutlineFaceBytes = 36;
 constexpr std::size_t kOutlineGlyphBytes = 8;
 constexpr std::size_t kLinesBytes = 8;
 constexpr std::uint8_t kVersion = 2;
-constexpr std::uint8_t kLastRole = 3;
+constexpr std::uint8_t kLastRole = std::to_underlying(FaceRole::kUi);
 constexpr std::uint8_t kLastStyle = kBold | kItalic;
 
 // Whether `count` things of `each` bytes from `at` lie inside `size` bytes.
@@ -157,7 +157,7 @@ bool RecordsGood(std::span<const std::uint8_t> head, std::size_t faces, std::siz
   for (std::size_t i = 0; i < outlines; ++i) {
     const std::span<const std::uint8_t> record =
         head.subspan(HeadBytes(faces, 0) + (i * kOutlineFaceBytes), kOutlineFaceBytes);
-    if (record[0] > kLastRole || record[1] > kLastStyle || LoadLe16(record, 2) == 0 ||
+    if (record[0] > std::to_underlying(FaceRole::kFallback) || record[1] > kLastStyle || LoadLe16(record, 2) == 0 ||
         !Inside(LoadLe32(record, 16), LoadLe32(record, 12), kRangeBytes, bytes) ||
         !Inside(LoadLe32(record, 24), LoadLe32(record, 20), kOutlineGlyphBytes, bytes) ||
         !Inside(LoadLe32(record, 28), LoadLe32(record, 32), 1, bytes)) {

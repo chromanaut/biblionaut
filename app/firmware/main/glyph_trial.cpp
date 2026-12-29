@@ -44,6 +44,9 @@
 #include "core/nor_flash.h"
 #include "core/region_heap.h"
 #include "core/trace_stream.h"
+#ifdef BN_BUILTIN_FONTS
+#include "draw/builtin_face.h"
+#endif
 #include "draw/font.h"
 #include "draw/glyph_store.h"
 #include "font/glyph.h"
@@ -62,9 +65,14 @@ namespace {
 
 using Placed = ui::GlyphPanel::Placed;
 constexpr std::size_t kMiB = 1024 * 1024;
+constexpr std::size_t kStoreAt = 13 * kMiB;
+#ifdef BN_BUILTIN_FONTS
+constexpr std::size_t kTrialAt = draw::BuiltinFace::kImageLimit;
+static_assert(kStoreAt == draw::BuiltinFace::kStoreAt);
+#else
 constexpr std::size_t kTrialAt = 12 * kMiB;
-constexpr std::size_t kStoreAt = kTrialAt + kMiB;
 constexpr std::size_t kFontBytes = 482540;
+#endif
 constexpr std::uint32_t kFont = 0xAEA5212AU;  // The pinned Noto Serif Regular file.
 constexpr std::uint32_t kFirst = 33;
 constexpr std::size_t kLetters = 94;
@@ -83,8 +91,10 @@ struct Comparison {
 
 #ifdef BN_READER_PLAN
 // NOLINTBEGIN(portability-no-assembler): labels of the embedded plan.
+#ifndef BN_BUILTIN_FONTS
 extern const std::uint8_t kPlan[] asm("serif_plan");
 extern const std::uint32_t kPlanBytes asm("serif_plan_length");
+#endif
 #ifdef BN_READER_SEED
 extern const std::uint8_t kMetricSeed[] asm("serif_seed");
 extern const std::uint32_t kMetricSeedBytes asm("serif_seed_length");
@@ -141,17 +151,40 @@ class Flash final : public core::NorFlash {
         core::LoadLe32(header, 8) > kTrialAt) {
       return false;
     }
+#ifndef BN_BUILTIN_FONTS
     std::array<std::uint8_t, 4> marker{};
-    const void* mapped = nullptr;
     if (esp_partition_read(partition_, kTrialAt, marker.data(), marker.size()) != ESP_OK ||
-        core::LoadLe32(marker, 0) != 0x54474E42U ||
-        esp_partition_mmap(partition_, kStoreAt, kMiB, ESP_PARTITION_MMAP_DATA, &mapped, &handle_) != ESP_OK) {
+        core::LoadLe32(marker, 0) != 0x54474E42U) {
+      return false;
+    }
+#endif
+    const void* mapped = nullptr;
+    if (esp_partition_mmap(partition_, kStoreAt, kMiB, ESP_PARTITION_MMAP_DATA, &mapped, &handle_) != ESP_OK) {
       return false;
     }
     store_ = {static_cast<const std::uint8_t*>(mapped), kMiB};
     return true;
   }
 
+#ifdef BN_BUILTIN_FONTS
+  // Bind before enabling writes. Each new request releases the previous
+  // mapping. The caller retires all dependent selections first.
+  bool BindPlan(draw::FacePlan& plan, draw::FaceRole role = draw::FaceRole::kSerif) noexcept {
+    constexpr std::array<std::uint32_t, 3> kChecksums{kFont, 0x6C120892U, 0x907FCBA0U};
+    verified_ = false;
+    plan = {};
+    if (!builtin_.Open(hw::SystemFonts(), role) || builtin_.Plan().Checksum() != kChecksums[std::to_underlying(role)]) {
+      builtin_.Close();
+      return false;
+    }
+    plan = builtin_.Plan();
+    verified_ = true;
+    return true;
+  }
+
+  std::span<const std::uint8_t> MapFont() const noexcept { return builtin_.Plan().Font(); }
+  static void UnmapFont() noexcept {}
+#else
   // Drawing alone maps the file only on misses. Paragraph measurement
   // keeps the mapping alive because the bound plan borrows the file.
   std::span<const std::uint8_t> MapFont() noexcept {
@@ -193,6 +226,7 @@ class Flash final : public core::NorFlash {
       esp_partition_munmap(fontHandle_);
     }
   }
+#endif
   std::span<const std::uint8_t> Bytes() const noexcept override { return store_; }
   bool Write(std::size_t at, std::span<const std::uint8_t> bytes) noexcept override {
     if (!verified_ || at > kMiB || bytes.size() > kMiB - at ||
@@ -206,6 +240,9 @@ class Flash final : public core::NorFlash {
   bool Erase(std::size_t) noexcept override { return false; }
 
  private:
+#ifdef BN_BUILTIN_FONTS
+  draw::BuiltinFace builtin_;
+#else
   std::span<const std::uint8_t> MapFile() noexcept {
     const void* mapped = nullptr;
     if (esp_partition_mmap(partition_, kTrialAt, 4 + kFontBytes, ESP_PARTITION_MMAP_DATA, &mapped, &fontHandle_) !=
@@ -216,9 +253,10 @@ class Flash final : public core::NorFlash {
   }
 
   std::span<const std::uint8_t> pinned_;
+  esp_partition_mmap_handle_t fontHandle_ = 0;
+#endif
   const esp_partition_t* partition_ = nullptr;
   esp_partition_mmap_handle_t handle_ = 0;
-  esp_partition_mmap_handle_t fontHandle_ = 0;
   std::span<const std::uint8_t> store_;
   std::size_t written_ = 0;
   bool verified_ = false;
@@ -662,13 +700,83 @@ class Trial final : public ui::GlyphPanel::GlyphSource {
 #endif
  public:
 #ifdef BN_RUNTIME_BOOK
+#ifdef BN_BUILTIN_FONTS
+  bool CheckFaces() noexcept {
+    draw::FontImage installed;
+    if (installed.Open(hw::SystemFonts()) != draw::FontStatus::kOk || !flash_.Open() ||
+        store_.Open(flash_) != draw::GlyphStoreStatus::kOk) {
+      return false;
+    }
+    constexpr std::size_t kTemporary = 108 * 1024;
+    const std::unique_ptr<std::byte[]> bytes(new (std::nothrow) std::byte[kTemporary]);
+    if (!bytes) {
+      return false;
+    }
+    reader::WorkspaceRegion region({bytes.get(), kTemporary});
+    for (const auto role : {draw::FaceRole::kSerif, draw::FaceRole::kSans, draw::FaceRole::kMono}) {
+      if (!CheckOne(installed, region, role)) {
+        esp_rom_printf("built-in failed role %u\n", static_cast<unsigned>(role));
+        return false;
+      }
+      selections.front().Reset();
+      sample = {};
+      installed.ReleaseFaces();
+    }
+    return true;
+  }
+
+  bool CheckOne(draw::FontImage& installed, reader::WorkspaceRegion& region, draw::FaceRole role) noexcept {
+    constexpr std::uint16_t kSize = 30;
+    constexpr std::string_view kLettersToCheck = "AVWoffice";
+    const auto start = Now();
+    auto control = installed.Find(role, 0, kSize);
+    if (!control.Valid() || !installed.Hold(control) || !flash_.BindPlan(plan_, role) ||
+        !sample.Select(plan_, font_tool::kRuntimeSample, role)) {
+      return false;
+    }
+    auto& face = selections.front();
+    const Measurement measure{{&face, 1}, {&kSize, 1}, tableStorage};
+    Counts counts;
+    RunWorker(&region, {}, counts, nullptr, &measure);
+    const auto measured = face.For(kLettersToCheck, kSize);
+    if (!measured.Valid() || measured.Role() != role) {
+      return false;
+    }
+    face.Begin();
+    for (const char letter : kLettersToCheck) {
+      draw::Glyph glyph;
+      if (!measured.Find(static_cast<unsigned char>(letter), glyph) || !face.Request(glyph.index, store_)) {
+        return false;
+      }
+    }
+    if (face.misses != 0) {
+      RunWorker(&region, {}, counts, nullptr);
+    }
+    for (const char letter : kLettersToCheck) {
+      draw::Glyph glyph;
+      draw::Glyph expected;
+      const auto code = static_cast<unsigned char>(letter);
+      if (!measured.Find(code, glyph) || !control.Find(code, expected) ||
+          Metrics(glyph).Head() != Metrics(expected).Head() ||
+          !std::ranges::equal(face.PictureAt(glyph.index), expected.picture)) {
+        return false;
+      }
+    }
+    esp_rom_printf("built-in role %u hit %u drew %u peak %u stack %u us %u\n", static_cast<unsigned>(role), face.hits,
+                   face.drawn, counts.peak, counts.stack, static_cast<unsigned>(Now() - start));
+    return counts.failed == 0 && face.misses == face.drawn;
+  }
+#endif
+
   core::ByteMap* MeasureRuntime() noexcept {
     const auto start = Now();
     if (!flash_.Open() || !flash_.BindPlan(plan_) || !sample.Select(plan_) ||
         store_.Open(flash_) != draw::GlyphStoreStatus::kOk) {
       return nullptr;
     }
+#ifndef BN_BUILTIN_FONTS
     flash_.PinFont(plan_);
+#endif
 #ifdef BN_RUNTIME_SIZES
     if (UsesDemandSizes()) {
 #ifdef BN_READER_SEED
@@ -1347,6 +1455,10 @@ Trial& CurrentTrial() noexcept {
 }
 
 }  // namespace
+
+#ifdef BN_BUILTIN_FONTS
+bool CheckBuiltinFonts() noexcept { return CurrentTrial().CheckFaces(); }
+#endif
 
 bool SelectGlyphTrial(std::string_view request) noexcept {
   constexpr std::string_view kResume = " RESUME";

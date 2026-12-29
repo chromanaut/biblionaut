@@ -573,9 +573,9 @@ def main() -> int:
         for path in presets:
             for line in path.read_text().splitlines():
                 words = line.split("#")[0].split()
-                if len(words) >= 3 and words[0] in ("serif", "sans", "mono", "fallback"):
+                if len(words) >= 3 and words[0] in ("serif", "sans", "mono", "fallback", "ui"):
                     named.add(" ".join(words[2:]))
-        expect(len(presets) == 11 and len(named) >= 31,
+        expect(len(presets) == 12 and len(named) >= 34,
                f"the repository has {len(presets)} presets naming {len(named)} font files")
         expect(named == pinned, f"named and not pinned: {sorted(named - pinned)}; pinned and not named: "
                                 f"{sorted(pinned - named)}")

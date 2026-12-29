@@ -232,10 +232,23 @@ libstdc++ and GCC's own headers, from [GCC](https://gcc.gnu.org) 15.2.0 as Espre
 - **License**: SIL Open Font License 1.1, read from `fonts/LICENSE` at that commit and from the font files themselves.
   Copyright 2022 The Noto Project Authors; Noto Sans Math's file says Copyright 2022 Google LLC.
   No reserved font name.
-- **How it is obtained**: CMake downloads the files from the typeface's repository on GitHub: all of them when the `fonts` target is built with any of the build's presets, and the two files that the tests use when a build with tests is built.
+- **How it is obtained**: CMake downloads the files from the typeface's repository on GitHub: all of them when the `fonts` target is built with any of the build's presets, and the four Noto files that the tests use when a build with tests is built.
   It checks each file against the SHA-256 in `third_party/fonts/CMakeLists.txt`.
   Not in this repository.
 - **Shipped in firmware**: In a fonts image made with that preset, or with another of the build's presets that falls back to it, as images of its glyphs and their metrics, and so in any firmware distributed with that image: see Fonts in a firmware, below.
+
+The optional `builtin-fonts` partition also includes the original Noto Serif, Noto Sans and Noto Sans Mono Regular files and their measurement plans.
+
+### Barlow
+
+[Barlow](https://github.com/google/fonts/tree/6d63f9ffb47704699f74fed2aa77f378bd908081/ofl/barlow) Regular, Bold and Italic at commit `6d63f9ff` of Google Fonts.
+
+- The optional `builtin-fonts` target rasterizes the three styles for the interface and includes the license in `builtin/fonts-notices.txt`.
+  The host partition test uses Regular.
+- **License** is the SIL Open Font License 1.1 from `ofl/barlow/OFL.txt` at that commit.
+  Copyright 2017 The Barlow Project Authors (https://github.com/jpt/barlow).
+- CMake fetches the files on demand and checks the hashes pinned in `third_party/fonts/CMakeLists.txt`.
+  The partition contains the glyph pictures and metrics only for this typeface.
 
 ### IBM Plex
 

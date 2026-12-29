@@ -16,7 +16,7 @@ The host tool `bn-font` rasterizes each face at every requested size before the 
 The firmware reads the resulting bytes directly, so it needs no font file parser.
 The [text viewer](text-viewer.md), [book viewer](book-viewer.md) and [controls viewer](controls.md#the-controls-viewer) use the image.
 
-A face is one role (serif, sans, monospace, or the fallback for characters the others lack), one style (regular, italic, bold, bold italic) and one size in pixels.
+A face is one role (serif, sans, monospace, fallback for missing characters or interface text), one style (regular, italic, bold, bold italic) and one size in pixels.
 It holds its metrics, a table that maps code points to glyphs, a record for each glyph, and the glyphs' bitmaps (which `bn-font` calls pictures).
 A glyph's bitmap has two bits per pixel: four levels of ink, from blank paper to full ink.
 A glyph's advance width, the distance it moves the pen, is in quarters of a pixel.
@@ -55,12 +55,38 @@ A face whose font has no small capitals, a monospace face, and the fallback have
 A serif or sans face may likewise include its font's old-style figures 0 to 9: figures drawn like lowercase letters, some sitting on the baseline and some descending below it, for text that a book styles with old-style figures.
 They are U+F730 to U+F739, where the Adobe Glyph List puts them (`zerooldstyle` to `nineoldstyle`), and the image stores them as it stores small capitals.
 
+## Built-in font partition
+
+The [X4 trial](render-check.md#built-in-fonts-on-x4) reads three regular faces directly from TrueType files.
+Build the optional partition with `cmake --build --preset host-release --target builtin-fonts`.
+The build writes `builtin/fonts.bin` and `builtin/fonts-notices.txt` under the build directory.
+The ordinary `fonts` target still builds a raster image alone.
+
+| Offset in the 14 MiB partition | Contents |
+| --- | --- |
+| 0 | A raster image up to 11 MiB with Barlow at 22 and 30 px for the interface and installed reading faces at 22, 30 and 38 px for comparison and fallback |
+| 11 MiB | Three 640 KiB slots in order for Noto Serif, Noto Sans and Noto Sans Mono, followed by 128 KiB of padding |
+| 13 MiB | A 1 MiB [glyph store](glyph-store.md), erased in the new image |
+
+Barlow lacks some letters that can appear in titles and author names.
+The fallback face takes letters such as Cyrillic Ж from Noto Sans and additional symbols from the Noto symbol fonts.
+
+`bn-builtin-pack` writes four little-endian 32-bit words at the start of each slot.
+They give the magic `0x01464E42`, the role number (0 through 2), the file length and the plan length.
+The unmodified font file and its plan follow immediately.
+The plan supplies character mappings, kerning and ligatures.
+FreeType reads the outlines from the file.
+`draw::BuiltinFace` maps ten 64 KiB pages for the active slot and releases them on close or before opening another slot.
+Keep that mapping alive while using the plan or any face that borrows it.
+Neither the files nor the plans take up space in the application image.
+
 ## Making the image
 
 `bn-font` (`tools/font`) makes the image from font files.
-It rasterizes each glyph with FreeType, which the host build downloads (`third_party/freetype`) and which is not part of the firmware.
-(The one firmware that contains FreeType is the render check, which draws glyphs from font files to measure what that costs on a device: [Drawing glyphs from font files on a device](render-check.md).)
-(A build configured with `-DBN_FONT_TOOL=OFF` has no `bn-font`, and downloads neither FreeType nor the fonts that the `bn-font` tests use (Courier Prime and three Noto files); the firmware build configures its own build of the host tools this way.)
+The host build downloads FreeType to rasterize the glyphs.
+Only the [render check and glyph trial](render-check.md) use FreeType on a device.
+Configuring with `-DBN_FONT_TOOL=OFF` skips the tool, FreeType and its test fonts (Courier Prime, four Noto files and Barlow Regular).
+The firmware configures its own build of the host tools this way.
 A preset, a text file, names the font files and the sizes (the build has some presets of its own: The presets, below):
 
 ```
@@ -69,7 +95,7 @@ mono regular  CourierPrime-Regular.ttf
 mono bold     CourierPrime-Bold.ttf
 ```
 
-A line names a face's role (`serif`, `sans`, `mono`, `fallback`), its style (`regular`, `italic`, `bold`, `bold-italic`) and its font file.
+A line names a face's role (`serif`, `sans`, `mono`, `fallback`, `ui`), its style (`regular`, `italic`, `bold`, `bold-italic`) and its font file.
 The font file is the rest of the line, and `bn-font` looks for it relative to the preset's folder unless the path begins with `/`.
 A line such as `family serif Noto Serif` names the family of the following serif faces in that preset until another `family serif` line.
 The same rule applies to `family sans`.
@@ -90,7 +116,11 @@ A preset without names still produces the original image format.
 
 A preset names each face once per family, except the fallback, which it may name more than once for a style.
 `bn-font` then draws the fallback face from the first of those files, and draws the characters that file lacks from the others (A fallback of several files, below).
-`sizes` lists the sizes that every face is rasterized at, in pixels per em.
+`sizes` lists the reading sizes in pixels per em.
+An optional `ui regular barlow/Barlow-Regular.ttf` supplies a dedicated face for [screen text](screen-text.md) and [page chrome](page-chrome.md).
+Add `ui-sizes 22 30` to rasterize only those two sizes for all interface styles.
+Without `ui-sizes` they use the reading sizes.
+The interface requires a regular face, has no family name or outlines and never appears in the Typeface row.
 `characters U+0020-U+007E U+00A0 ...` chooses the characters to draw.
 Without it, `bn-font` draws Latin with its extensions, the International Phonetic Alphabet, the combining diacritical marks, Greek, Cyrillic, punctuation, currency and letterlike symbols, number forms, arrows, mathematical operators, the Latin ligatures and the replacement character, U+FFFD.
 `default` in a `characters` line stands for that set, so `characters default U+2070-U+209F` draws the superscripts and subscripts as well.
@@ -913,7 +943,7 @@ Nothing else in the firmware requests a letter this way.
 - **Which outlines.**
   A preset's `outlines` line names the characters, in the same way a `characters` line does, or names `capitals`.
   `capitals` means the capital letters of the Latin, Greek and Cyrillic alphabets (U+0041 to U+024F and U+0370 to U+052F), the quotation marks and the Spanish opening marks that may stand before one, and the digits: 458 characters.
-  Every style of the serif, the sans and the fallback has them, from its own font file; a monospace face has none.
+  Every style of the serif, the sans and the fallback has them, from its own font file; monospace and interface faces have none.
   The repository's presets request `capitals`.
   The capitals in U+1E00 to U+1FFF (the Latin of Vietnamese and other languages, and polytonic Greek), which a chapter may also mark as drop caps, would occupy as many bytes again.
   `capitals` leaves them out, and a preset that needs them may name them.

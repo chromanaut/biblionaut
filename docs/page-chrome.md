@@ -13,7 +13,8 @@ Where the two lines would leave the text less than half the panel's height, the 
 On the desktop, setting `BN_BOOK_LINES` to `off` leaves both lines out, and the desktop rejects a value other than `on` or `off`.
 
 `TakeRoom()` works this out and returns the room for one line, or 0 where a page has neither.
-The viewer calls it each time it chooses the faces, once the face setting has the typeface that the reader chose, because the lines are in the smallest size of that typeface.
+The viewer calls it each time it chooses the faces.
+Both measurement and drawing use the smallest [interface size](screen-text.md) if present, otherwise the smallest size of the typeface that the reader chose.
 
 ## What the lines show
 

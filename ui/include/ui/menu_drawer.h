@@ -82,7 +82,8 @@ struct TextSample {
 // and a band across the foot of the page the panel holds. Each centers its lines.
 //
 // For a book's page, the drawer also places a line above the page's text and a
-// line below it, in the image's smallest size and the reader's typeface
+// line below it, in the smallest interface size or, where the image has no
+// interface face, the reader's typeface at its smallest size
 // (PageLines). It cuts a text too long for its room short, and ends it with an
 // ellipsis.
 //
@@ -220,7 +221,7 @@ class MenuDrawer final {
   void DrawBand(std::string_view text, GlyphPanel& panel, std::uint16_t margin) noexcept;
 
   // The room that a line above or below a book's page takes from the page's
-  // text: the height of a line in the image's smallest size, and a third of
+  // text: the height of a line in PageLineStyle(), and a third of
   // that between the line and the text. The setting must have chosen the
   // reader's faces.
   std::int32_t PageLineRoom() noexcept;

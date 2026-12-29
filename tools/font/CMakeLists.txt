@@ -130,3 +130,25 @@ add_custom_command(OUTPUT "${CMAKE_BINARY_DIR}/serif.plan" "${CMAKE_BINARY_DIR}/
   DEPENDS bn-paragraph-sample "${BN_FONTS_DIR}/noto/NotoSerif-Regular.ttf"
   VERBATIM)
 add_custom_target(reader-plan DEPENDS "${CMAKE_BINARY_DIR}/serif.plan" "${CMAKE_BINARY_DIR}/serif.seed" "${CMAKE_BINARY_DIR}/body.seed")
+
+# Optional 14 MiB partition for the runtime reader. Keep the ordinary
+# fonts target and its notices independent of the experiment.
+add_executable(bn-builtin-pack EXCLUDE_FROM_ALL builtin_pack.cpp)
+target_link_libraries(bn-builtin-pack PRIVATE bn_host_files bn_font_tool bn_options)
+set(bn_builtin_dir "${CMAKE_BINARY_DIR}/builtin")
+set(bn_builtin_presets "${bn_presets}/builtin.preset" "${bn_presets}/noto.preset" "${bn_presets}/mono-noto.preset"
+    "${bn_presets}/oldstyle-figures.preset" "${bn_presets}/small-capitals.preset" "${bn_presets}/symbols.preset")
+set(bn_builtin_licenses ${BN_FONT_LICENSES_noto} ${BN_FONT_LICENSES_barlow})
+add_custom_command(OUTPUT "${bn_builtin_dir}/fonts.bin" "${bn_builtin_dir}/fonts-notices.txt"
+  BYPRODUCTS "${bn_builtin_dir}/installed.bnfn"
+  COMMAND ${CMAKE_COMMAND} -E make_directory "${bn_builtin_dir}"
+  COMMAND bn-font build ${bn_builtin_presets} --fonts "${BN_FONTS_DIR}" --out "${bn_builtin_dir}/installed.bnfn"
+  COMMAND bn-builtin-pack "${bn_builtin_dir}/installed.bnfn" "${BN_FONTS_DIR}/noto/NotoSerif-Regular.ttf"
+          "${BN_FONTS_DIR}/noto/NotoSans-Regular.ttf" "${BN_FONTS_DIR}/noto/NotoSansMono-Regular.ttf"
+          "${bn_builtin_dir}/fonts.bin"
+  COMMAND ${CMAKE_COMMAND} "-DLICENSES=${bn_builtin_licenses}" "-DOUT=${bn_builtin_dir}/fonts-notices.txt"
+          -P "${CMAKE_CURRENT_SOURCE_DIR}/notices.cmake"
+  DEPENDS bn-font bn-builtin-pack ${bn_builtin_presets} ${BN_FONT_FILES_noto} ${BN_FONT_FILES_barlow}
+          ${bn_builtin_licenses} "${CMAKE_CURRENT_SOURCE_DIR}/notices.cmake"
+  VERBATIM)
+add_custom_target(builtin-fonts DEPENDS "${bn_builtin_dir}/fonts.bin" "${bn_builtin_dir}/fonts-notices.txt")

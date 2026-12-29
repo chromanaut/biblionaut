@@ -5,6 +5,7 @@
 # markers, the cache of drawn pictures, and the test pattern. It knows
 # nothing about books, and depends only on core.
 add_library(bn_draw STATIC
+  src/builtin_face.cpp
   src/dither.cpp
   src/drawing_maker.cpp
   src/face_plan.cpp

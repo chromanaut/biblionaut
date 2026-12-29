@@ -87,6 +87,55 @@ TEST(ReaderWorkspace, WaitsForEveryOwnerAndRewindsAfterDestruction) {
   EXPECT_TRUE(workspace.Reserve(WorkspaceSizesFor(528)));
 }
 
+TEST(ReaderWorkspace, BorrowsOnlyDecoderSurplusAndReturnsItForImport) {
+  ReaderWorkspace workspace;
+  const auto sizes = WorkspaceSizesFor(480);
+  ASSERT_TRUE(workspace.Reserve(sizes));
+  const auto spare = sizes.first - sizes.decoder;
+  ASSERT_GT(spare, 0U);
+  EXPECT_TRUE(workspace.PageCache(spare + 1, 0).empty());
+  EXPECT_TRUE(workspace.PageCache(spare, sizes.decoder + 1).empty());
+  auto borrower = ArrayIn<std::byte>(&workspace.Primary(), 4);
+  EXPECT_TRUE(workspace.PageCache(spare, 0).empty());
+  borrower.reset();
+  auto cache = workspace.PageCache(spare, sizes.decoder);
+  ASSERT_EQ(cache.size(), spare);
+  EXPECT_EQ(workspace.Primary().Available(), sizes.decoder);
+  cache.front() = 17;
+  cache.back() = 21;
+  ASSERT_TRUE(workspace.PrepareDecoder());
+  EXPECT_EQ(workspace.Primary().Available() + workspace.Scratch().Available(), sizes.decoder);
+  EXPECT_EQ(workspace.PageCache(spare, 0).data(), cache.data());
+  EXPECT_TRUE(workspace.PageCache(spare - 1, 0).empty());
+  ASSERT_TRUE(workspace.RejoinPrimary());
+  EXPECT_EQ(workspace.Primary().Available(), sizes.decoder);
+  EXPECT_EQ(cache.front(), 17);
+  EXPECT_EQ(cache.back(), 21);
+  ASSERT_TRUE(workspace.SwitchTo(Use::kImport));
+  EXPECT_TRUE(workspace.PageCache(spare, 0).empty());
+  EXPECT_EQ(workspace.Primary().Available() + workspace.Paths().Available(), sizes.first);
+  ASSERT_TRUE(workspace.SwitchTo(Use::kPages));
+  EXPECT_EQ(workspace.Primary().Available(), sizes.first);
+  cache = workspace.PageCache(spare, 0);
+  ASSERT_EQ(cache.size(), spare);
+  EXPECT_EQ(cache.front(), 0);
+  EXPECT_EQ(cache.back(), 0);
+  ASSERT_TRUE(workspace.Unreserve());
+  EXPECT_TRUE(workspace.PageCache(spare, 0).empty());
+}
+
+TEST(ReaderWorkspace, KeepsTheWholeImportBlockEvenWhenPathsNeedNoSpace) {
+  auto sizes = WorkspaceSizesFor(480);
+  sizes.importer = sizes.first;
+  ReaderWorkspace workspace;
+  ASSERT_TRUE(workspace.Reserve(sizes));
+  ASSERT_TRUE(workspace.SwitchTo(Use::kImport));
+  EXPECT_TRUE(workspace.PageCache(1, 0).empty());
+  EXPECT_FALSE(workspace.RejoinPrimary());
+  EXPECT_FALSE(workspace.PrepareDecoder());
+  EXPECT_EQ(workspace.Primary().Available(), sizes.first);
+}
+
 TEST(ReaderWorkspace, DividesItsBlocksAsTheSizesItIsGivenSay) {
   constexpr WorkspaceSizes kSizes = {
       .first = 1000, .second = 500, .small = 40, .scratch = 300, .importer = 700, .layout = 200, .check = 60};
@@ -124,6 +173,7 @@ TEST(ReaderWorkspace, ReservesNothingForSizesThatDoNotFitInTheirBlocks) {
   EXPECT_TRUE(refuses(&WorkspaceSizes::first, 0));
   EXPECT_TRUE(refuses(&WorkspaceSizes::second, 0));
   EXPECT_TRUE(refuses(&WorkspaceSizes::small, 0));
+  EXPECT_TRUE(refuses(&WorkspaceSizes::decoder, 101));
   EXPECT_TRUE(refuses(&WorkspaceSizes::scratch, 101));
   EXPECT_TRUE(refuses(&WorkspaceSizes::importer, 101));
   EXPECT_TRUE(refuses(&WorkspaceSizes::layout, 61));

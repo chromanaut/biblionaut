@@ -897,6 +897,7 @@ The clearing work runs in a separate boot and does not enter the measured trace.
   These buffers all fit in the reservation.
   Outside it, the X4 uses about 40 KB for the glyph list and a band, 16 KB for drop caps, markers and small pictures among the words, and about 2.2 KB for the page's picture records plus a row as wide as the page.
   The [mixed-family font trial](render-check.md#page-pictures-across-four-sizes-on-x4) reserves the last 12 KiB of that 16 KiB for runtime glyphs, leaving 4 KiB for drop caps, markers and small inline pictures.
+  [Large glyph pictures](render-check.md#large-glyph-pictures-on-x4) can also use spare bytes at the end of the panel’s placement list until the page clears.
   The panel releases the glyph references before the viewer returns this allocation.
   The [larger font budgets](render-check.md#font-memory-budgets) on devices with PSRAM give the trial its own cache and leave the viewer all 16 KiB.
   Each built-in hyphenation table also needs about 0.5 KB for its hyphenator.

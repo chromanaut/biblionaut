@@ -90,25 +90,31 @@ void GlyphCache::Evict() noexcept {
   Remove(index);
 }
 
-GlyphCache::Index GlyphCache::Pin(const Entry& key, Index handle) noexcept {
-  if (entries_.empty()) {
-    return kNone;
-  }
-  auto& first = buckets_[Bucket(key)];
-  for (auto i = first; i != kNone; i = entries_[i].chain) {
-    auto& entry = entries_[i];
-    if (entry.font == key.font && entry.glyph == key.glyph && entry.role == key.role && entry.pixels == key.pixels &&
-        entry.head == key.head) {
-      if (entry.handle == kNone) {
-        if (handle == kNone) {
-          return kNone;
-        }
-        Unlink(i);
-        entry.handle = handle;
-        entry.reused = true;
+GlyphCache::Index GlyphCache::Lookup(const Entry& key) const noexcept {
+  if (!entries_.empty()) {
+    for (auto i = buckets_[Bucket(key)]; i != kNone; i = entries_[i].chain) {
+      const auto& entry = entries_[i];
+      if (entry.font == key.font && entry.glyph == key.glyph && entry.role == key.role && entry.pixels == key.pixels &&
+          entry.head == key.head) {
+        return i;
       }
-      return i;
     }
+  }
+  return kNone;
+}
+
+GlyphCache::Index GlyphCache::Pin(const Entry& key, Index handle) noexcept {
+  if (const auto i = Lookup(key); i != kNone) {
+    auto& entry = entries_[i];
+    if (entry.handle == kNone) {
+      if (handle == kNone) {
+        return kNone;
+      }
+      Unlink(i);
+      entry.handle = handle;
+      entry.reused = true;
+    }
+    return i;
   }
   if (handle == kNone || (free_ == kNone && oldest_ == kNone)) {
     return kNone;
@@ -121,6 +127,7 @@ GlyphCache::Index GlyphCache::Pin(const Entry& key, Index handle) noexcept {
   free_ = entry.chain;
   entry = key;
   entry.handle = handle;
+  auto& first = buckets_[Bucket(key)];
   entry.chain = first;
   first = index;
   ++count_;
@@ -134,6 +141,7 @@ void GlyphCache::Release(Index index, bool retain) noexcept {
     return;
   }
   entry.handle = kNone;
+  entry.pending = false;
   entry.needed = false;
   entry.older = newest_;
   if (newest_ == kNone) {

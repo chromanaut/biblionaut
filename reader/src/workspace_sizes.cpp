@@ -72,8 +72,9 @@ WorkspaceSizes WorkspaceSizesFor(std::uint16_t pageWidth) noexcept {
     return {};
   }
   const std::size_t check = CheckBytes();
+  const auto decoder = DecoderBytes(pageWidth);
   return {
-      .first = std::max(DecoderBytes(pageWidth), kImportFirst + kPathSpace),
+      .first = std::max(decoder, kImportFirst + kPathSpace),
       .second = std::max(LayoutBytes() + Room<std::uint32_t>(draw::Scaler::SumsFor(pageWidth)) +
                              PagePictures::kGatherBytes + (alignof(std::uint32_t) - 1) + pageWidth + check,
                          kImportSecond),
@@ -82,6 +83,7 @@ WorkspaceSizes WorkspaceSizesFor(std::uint16_t pageWidth) noexcept {
       .importer = kImportFirst,
       .layout = LayoutBytes(),
       .check = check,
+      .decoder = decoder,
   };
 }
 

@@ -115,10 +115,14 @@ struct WorkspaceSizes {
   std::size_t layout = 0;
   std::size_t check = 0;
 
+  // Minimum first block for page decoding, including Scratch().
+  // Zero disables borrowing any surplus.
+  std::size_t decoder = 0;
+
   // Whether there are three blocks, and each part fits in its block.
   bool Fit() const noexcept {
-    return first > 0 && second > 0 && small > 0 && scratch <= first && importer <= first && layout <= second &&
-           check <= second - layout;
+    return first > 0 && second > 0 && small > 0 && scratch <= first && decoder <= first && importer <= first &&
+           layout <= second && check <= second - layout;
   }
 };
 
@@ -143,6 +147,11 @@ class ReaderWorkspace final {
   // Rejoin the decoder and scratch regions once both are idle. Layout
   // and the buffers that serve cached picture rows can stay live.
   [[nodiscard]] bool RejoinPrimary() noexcept;
+  // Optional page data in the part of the import block that decoding
+  // never needs. Request it while Primary is idle and joined. The bytes
+  // survive decoder splits, but SwitchTo and Unreserve invalidate them.
+  // Reacquire the span before each use. A new grant starts zeroed.
+  std::span<std::uint8_t> PageCache(std::size_t bytes, std::size_t minimumPrimary) noexcept;
   WorkspaceRegion& Primary() noexcept { return first_; }
   // Layout and the painter, or an import's buffers.
   WorkspaceRegion& Secondary() noexcept { return second_; }
@@ -167,6 +176,8 @@ class ReaderWorkspace final {
   std::unique_ptr<std::byte[]> secondary_;
   std::unique_ptr<std::byte[]> small_;
   WorkspaceSizes sizes_;
+  std::size_t cacheBytes_ = 0;
+  Use use_ = Use::kPages;
   bool split_ = false;
   WorkspaceRegion scratch_;
   WorkspaceRegion first_;

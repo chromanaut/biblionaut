@@ -24,12 +24,12 @@ A device with PSRAM keeps its separate page and import allocations.
 | Reading | Picture decoding | Layout, painter, picture buffers, scaling sums and a separate EPUB check | EPUB file block for pictures |
 | Importing | Importer, XML, chapter work, paths and picture sizes | Inflate window, package and rules | Character set |
 
-Until the first picture, the glyph source can borrow the entire first block when it is free.
+Until the first picture, the glyph source can borrow the first block when it is free.
 For the first picture, `PrepareDecoder` splits off the ZIP window, entry reader and picture or drawing maker as a scratch region.
 [Section numbering](section-pages.md) borrows this space between decodes.
 Neither the decoder nor the importer can take the space while a borrower is live.
 Switching back from an import restores the original unsplit region.
-The [mixed font trial](render-check.md#mixed-pages-on-x4) can also request the whole block after a picture finishes.
+The [mixed font trial](render-check.md#mixed-pages-on-x4) can also rejoin the first block after a picture finishes.
 `RejoinPrimary()` checks that both regions are free and that the workspace is in page use before it joins them.
 The panel can still read cached rows from the second block.
 The next decode splits the first block again.
@@ -41,6 +41,14 @@ The workspace itself includes none of its borrowers, so the importer, the shelf 
 A borrower must not include `workspace_sizes.h`, which includes all of them.
 While importing, the paths and the picture-size reader share 18,975 bytes of the first block, which hold the largest table of paths ([Importing a book](book-importer.md)).
 On the X4 and the X3 that makes the import layout of the first block about 8 KB larger than the picture decoder's, so the import layout sets the size of the block.
+The [measurement cache trial](render-check.md#reusing-measurements-on-x4) can borrow 2 KiB of this difference.
+`PageCache()` grants the request only while the first block is idle in page mode and the remaining space meets both the decoder and caller minimums.
+It clears the bytes on the first grant.
+The cache stays separate from the scratch and decoder regions even when `RejoinPrimary()` joins them again.
+Each operation reacquires the same bytes.
+Switching to import discards the grant and restores the full block to the importer.
+The reservation size stays the same.
+
 The panel, letters and small pictures already on the page stay outside the workspace.
 The workspace keeps the EPUB check separate so the shelf can repeat the check while the page buffers stay live.
 While the library shows, no book opens, so its [index](library-index.md) borrows that space for the rows of a page.

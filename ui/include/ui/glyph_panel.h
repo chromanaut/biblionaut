@@ -11,6 +11,7 @@
 #include "core/display.h"
 #include "core/input.h"
 #include "draw/font.h"
+#include "draw/page_ink.h"
 
 namespace bn::ui {
 
@@ -25,7 +26,8 @@ namespace bn::ui {
 // of the panel's rows at a time, rotated to the orientation in which the device
 // is held for reading (core::Display::ReadingTurn()), with the darker ink where
 // two glyphs overlap. On a page of more than kMostGlyphs glyphs, this class
-// leaves out the rest, and LeftOut() returns how many.
+// leaves out the rest, and LeftOut() returns how many. If a source borrows
+// spare slots during resolution, later additions must fit below those bytes.
 //
 // A glyph's pixel has one of four levels of ink, from 0 for paper to 3 for
 // black, and the panel shows it as that level of gray: the panel shows a page
@@ -188,7 +190,7 @@ class GlyphPanel {
     // handles as kStored and must make their pictures ready before drawing.
     virtual std::optional<std::uint32_t> Handle(const draw::Glyph&) noexcept { return std::nullopt; }
     virtual void Resolve(const draw::FontImage& fonts, std::span<Placed> page) noexcept = 0;
-    // The bytes beginning at this picture, or an empty span if unavailable.
+    // An unavailable or short picture draws a box at its measured position.
     virtual std::span<const std::uint8_t> Picture(std::uint32_t handle) const noexcept = 0;
 
     // The panel allows one step per turn while it waits for a refresh.
@@ -200,7 +202,14 @@ class GlyphPanel {
     virtual void GiveBackMemory() noexcept {}
 
    protected:
+    // During Resolve only. The panel protects these bytes through
+    // subsequent changes to the list and both passes, until Clear.
+    draw::PageInk& SpareInk() noexcept { return spare_; }
     ~GlyphSource() = default;
+
+   private:
+    friend class GlyphPanel;
+    draw::PageInk spare_;
   };
   // Set once before the first page. The source outlives the panel.
   void UseGlyphSource(GlyphSource& source) noexcept { source_ = &source; }

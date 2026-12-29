@@ -1,0 +1,63 @@
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <span>
+#include <string_view>
+
+#include "core/storage.h"
+
+namespace bn::font_tool {
+
+// Measurements in quarters of a pixel, pixels and 64ths of a pixel,
+// as in the picture header. Spaces can have metrics without ink.
+struct GlyphMetrics {
+  std::uint16_t advance;
+  std::uint8_t width;
+  std::uint8_t height;
+  std::int8_t left;
+  std::int8_t top;
+  std::int8_t leftMoved;
+  std::int8_t rightMoved;
+  bool operator==(const GlyphMetrics&) const = default;
+};
+
+// A short-lived view over cached upright glyph measurements. The
+// caller owns the bytes, including the cursor and pending write flag.
+// A fresh buffer must be zeroed. Never retain the view across import.
+class MetricCache {
+ public:
+  static constexpr std::size_t kBytes = 2048;
+  // Keep the former entry limit as a control for the same page tour.
+  enum class Policy : std::uint8_t { kOriginalLimit, kFifo, kSecondChance };
+  static constexpr std::size_t kCapacity = 166;
+  // A nonzero body size groups all measurements for that setting,
+  // including other families and CSS sizes. Zero shares one snapshot.
+  explicit MetricCache(std::span<std::uint8_t> bytes, Policy policy = Policy::kFifo,
+                       std::uint16_t bodySize = 0) noexcept
+      : bytes_(bytes), policy_(policy), bodySize_(bodySize) {}
+
+  std::uint16_t BodySize() const noexcept { return bodySize_; }
+
+  bool Available() const noexcept { return bytes_.size() == kBytes; }
+  bool Ready() const noexcept;
+  void Clear() noexcept;
+  bool Pending() const noexcept;
+  std::size_t Count() const noexcept;
+  bool Load(core::Storage& card, std::string_view path) noexcept;
+  bool Save(core::Storage& card, std::string_view path) noexcept;
+
+  bool Find(std::uint32_t font, std::uint32_t glyph, std::uint16_t size, GlyphMetrics& value) const noexcept;
+  // Insert only after a miss. Skip glyph IDs above 65535 and sizes above 255 px.
+  void Remember(std::uint32_t font, std::uint32_t glyph, std::uint16_t size, GlyphMetrics value) noexcept;
+
+ private:
+  std::size_t Limit() const noexcept { return policy_ == Policy::kOriginalLimit ? 127 : kCapacity; }
+  std::uint8_t FontSlot(std::uint32_t font) const noexcept;
+  std::size_t Victim() noexcept;
+
+  std::span<std::uint8_t> bytes_;
+  Policy policy_;
+  std::uint16_t bodySize_;
+};
+}  // namespace bn::font_tool

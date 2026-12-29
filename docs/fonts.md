@@ -87,6 +87,8 @@ Keep that mapping alive while using the plan or any face that borrows it.
 The [mixed-family trial](render-check.md#mixed-reading-families-on-x4) opens one slot per family on demand.
 It keeps up to 30 mapped pages for the three plans and opens only one FreeType face at a time.
 Its [memory budget](render-check.md#font-memory-budgets) sets separate limits for page handles, retained pictures and reusable measurements.
+The [SD cache trial](render-check.md#reusing-glyphs-from-the-sd-card) looks for pictures on the card only when both RAM and flash miss.
+Its [range indexes](render-check.md#sd-cache-layout) locate a picture directly and share group reads across glyphs on the page.
 Neither the files nor the plans take up space in the application image.
 
 ## Making the image

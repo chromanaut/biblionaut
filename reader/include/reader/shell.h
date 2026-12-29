@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <span>
 #include <string_view>
 
 #include "core/byte_map.h"
@@ -47,6 +48,10 @@ class Shell final : public ui::Screen {
 
   // Zero when the viewer uses individual heap allocations.
   std::size_t WorkspaceBytes() const noexcept { return workspace_.Bytes(); }
+  // Optional surplus while reading. Reacquire after every import.
+  std::span<std::uint8_t> PageCache(std::size_t bytes, std::size_t minimumPrimary) noexcept {
+    return workspace_.PageCache(bytes, minimumPrimary);
+  }
   // The book viewer, to set it up before Start().
   BookViewer& Book() noexcept { return book_; }
 

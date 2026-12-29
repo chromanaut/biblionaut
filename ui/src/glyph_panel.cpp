@@ -109,7 +109,12 @@ void GlyphPanel::LetGo() noexcept {
 
 void GlyphPanel::ResolveGlyphs() noexcept {
   if (source_ != nullptr && !resolved_) {
+    if (placed_) {
+      const auto tail = std::as_writable_bytes(std::span(placed_.get(), kMostGlyphs).subspan(placedCount_));
+      source_->spare_.Offer({reinterpret_cast<std::uint8_t*>(tail.data()), tail.size()});
+    }
     source_->Resolve(fonts_, {placed_.get(), placedCount_});
+    source_->spare_.Offer({});
     resolved_ = true;
   }
 }
@@ -129,6 +134,7 @@ void GlyphPanel::Clear() noexcept {
   Changing();
   if (source_ != nullptr) {
     source_->Clear();
+    source_->spare_ = {};
   }
   placedCount_ = 0;
   passingFrom_ = 0;
@@ -277,7 +283,8 @@ void GlyphPanel::Keep(Placed placed, std::int32_t left, std::int32_t top) noexce
       left > INT16_MAX || top > INT16_MAX || left < INT16_MIN || top < INT16_MIN) {
     return;  // None of it is on the page.
   }
-  if (placedCount_ == kMostGlyphs) {
+  const auto free = (kMostGlyphs - placedCount_) * sizeof(Placed);
+  if (free < sizeof(Placed) || (source_ && source_->spare_.Used() > free - sizeof(Placed))) {
     ++leftOut_;
     return;
   }
@@ -637,6 +644,16 @@ void GlyphPanel::MakeBand(const Band& band) noexcept {
       }
       const auto pictures = source_->Picture(placed.picture);
       if (pictures.size() < pictureBytes) {
+        // A missing picture must not turn a letter into a space.
+        for (auto y = above; y < below; ++y) {
+          const bool edge = y == placed.y || y == placed.y + placed.height - 1;
+          PutRow(
+              band, left, right, y,
+              [edge, &placed](std::int32_t x) {
+                return edge || x == placed.x || x == placed.x + placed.width - 1 ? kBlack : 0U;
+              },
+              kDarker);
+        }
         continue;
       }
       glyph.picture = pictures.first(pictureBytes);

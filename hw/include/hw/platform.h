@@ -210,8 +210,9 @@ std::size_t HeapPsramBytes() noexcept;
 // for first light also runs the first-light procedure (docs/t5.md), and the
 // E-Ink 4 Plus first starts its power port, which sets up its charger and
 // connects its USB socket only while USB power is present
-// (docs/metalio4plus.md). The X4 checks that the reader held Power long
-// enough to wake it. The X3 logs what its battery gauge and its
+// (docs/metalio4plus.md). The X4 begins to watch whether the reader holds
+// Power long enough to wake it (hw/power_on_hold.h), and settles that before
+// its panel's first refresh. The X3 logs what its battery gauge and its
 // clock report. Every board with a clock starts it here (SystemWallClock()).
 void BringUpBoard() noexcept;
 

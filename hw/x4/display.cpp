@@ -11,6 +11,7 @@
 #include "parts/ssd1677.h"
 #include "xteink/board.h"
 #include "xteink/panels.h"
+#include "xteink/power.h"
 #include "xteink/spi_bus.h"
 
 // The Xteink X4's panel: 800 x 480 pixels, black and white, with two grays
@@ -61,6 +62,8 @@ constexpr Ssd1677Panel kPanel = {
     .clockHz = 40'000'000,
     .mostTransferBytes = kSpiMaxTransferBytes,
     .ready = &Ready,
+    // A bump of Power must not change what the panel shows.
+    .beforeRefresh = &X4ConfirmPowerOn,
     .size = {.width = 800, .height = 480},
     // The panel's rows run across the device, turned a quarter-turn
     // counterclockwise from the way a book is read on it.

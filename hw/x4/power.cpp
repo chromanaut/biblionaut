@@ -6,11 +6,14 @@
 #include <esp_adc/adc_oneshot.h>
 #include <esp_err.h>
 #include <esp_pm.h>
+#include <esp_private/esp_clk.h>
 #include <esp_sleep.h>
+#include <esp_system.h>
 #include <esp_timer.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 #include <sdkconfig.h>
+#include <soc/rtc.h>
 
 #include <algorithm>
 #include <climits>
@@ -22,6 +25,7 @@
 #include "esp32/light_sleep.h"
 #include "esp32/loop.h"
 #include "esp32/usb_wait.h"
+#include "hw/power_on_hold.h"
 #include "xteink/adc.h"
 
 // The Xteink X4's power.
@@ -32,8 +36,8 @@
 // is high, and the port switches the device off by pulling the pin low.
 // Without USB power the chip then has no power at all, and the Power button
 // starts it again through its own wiring. That is also how the X4 sleeps
-// (Sleep()), and at a start from power-off the firmware switches the device
-// off again unless Power is still held (X4ConfirmPowerOn()).
+// (Sleep()), and after a start from power-off the firmware switches the device
+// off again unless Power stays down long enough (X4WatchPowerOn()).
 //
 // The battery's pin and its divider follow the OpenX4 community SDK, and
 // the other two pins, with the method of switching off, follow CrossPoint
@@ -76,8 +80,11 @@ constexpr core::BatteryModel kX4Battery = {
     .millivoltsAtTenths = {3400, 3645, 3720, 3755, 3775, 3805, 3855, 3920, 3985, 4025, 4110},
 };
 
-// How often X4ConfirmPowerOn() looks at the Power button.
-constexpr TickType_t kButtonLookTicks = pdMS_TO_TICKS(20);
+// How often X4ConfirmPowerOn() looks at the Power button while it waits.
+constexpr TickType_t kButtonLookTicks = pdMS_TO_TICKS(10);
+
+// The press that switched the device on (X4WatchPowerOn()).
+constinit PowerOnHold pressAtStart;
 
 class X4PowerPort final : public DevicePower {
  public:
@@ -200,7 +207,7 @@ class X4PowerPort final : public DevicePower {
   // On USB power the chip stays awake, so that a computer can still reach
   // it, and the Power button, held for core::kHoldUs, restarts the chip
   // (esp32/usb_wait.h), as it starts the device from off on its battery
-  // (X4ConfirmPowerOn()). If USB power goes meanwhile, the port switches the
+  // (X4WatchPowerOn()). If USB power goes meanwhile, the port switches the
   // device off. On its battery, the port switches it off at once.
   void Sleep() noexcept override {
     StayAwakeOnUsbPower(*this, kPinPowerButton, 0);
@@ -237,7 +244,7 @@ class X4PowerPort final : public DevicePower {
 
 void X4ReleaseHoldPin() noexcept { (void)gpio_hold_dis(kPinPowerHold); }
 
-void X4ConfirmPowerOn() noexcept {
+void X4WatchPowerOn() noexcept {
   if (esp_reset_reason() != ESP_RST_POWERON) {
     return;
   }
@@ -255,15 +262,31 @@ void X4ConfirmPowerOn() noexcept {
   button.mode = GPIO_MODE_INPUT;
   button.pull_up_en = GPIO_PULLUP_ENABLE;
   (void)gpio_config(&button);
-  // The port reads the button at least once, however long the start took,
-  // and each time only after a wait, which also gives the pull-up time to
-  // raise the pin of a button that is up.
-  do {
+  // ESP-IDF's timer starts with the firmware, after the bootloader has loaded
+  // it. The RTC's counter starts with the chip. esp_rtc_get_time_us() would not
+  // do: it leaves out the time before ESP-IDF measured the counter's rate.
+  const std::uint64_t chipRanUs = rtc_time_slowclk_to_us(rtc_time_get(), esp_clk_slowclk_cal_get());
+  pressAtStart.Begin(static_cast<std::uint64_t>(esp_timer_get_time()), chipRanUs);
+}
+
+void X4SeePowerButton(bool down, std::uint64_t nowUs) noexcept { (void)pressAtStart.Look(down, nowUs); }
+
+void X4ConfirmPowerOn() noexcept {
+  using Press = PowerOnHold::Press;
+  // The buttons' timer looks as well, every few milliseconds, and sees a
+  // button that comes up while the application prepares the first page. The
+  // looks here settle the press where that timer could not be started.
+  const auto look = [] {
+    return pressAtStart.Look(gpio_get_level(kPinPowerButton) == 0, static_cast<std::uint64_t>(esp_timer_get_time()));
+  };
+  Press press = look();
+  while (press == Press::kWaiting) {
     vTaskDelay(kButtonLookTicks);
-    if (gpio_get_level(kPinPowerButton) != 0) {
-      X4Power().SwitchOff();
-    }
-  } while (static_cast<std::uint64_t>(esp_timer_get_time()) < core::kHoldUs);
+    press = look();
+  }
+  if (press == Press::kReleased) {
+    X4Power().SwitchOff();
+  }
 }
 
 core::Power& X4Power() noexcept {

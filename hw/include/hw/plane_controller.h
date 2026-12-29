@@ -174,7 +174,9 @@ class PlaneController {
   // full or half refresh shows the new image whatever the old-image plane
   // holds. Returns false, starting nothing, if the panel is not started or is
   // busy, or if the driver finds that the controller did not begin the
-  // refresh.
+  // refresh. On an X4 that Power has just switched on, the first refresh waits
+  // until the button has been down for long enough, and if it came up too soon
+  // the device switches off instead (hw/power_on_hold.h).
   [[nodiscard]] virtual bool StartRefresh(core::RefreshMode mode, AfterRefresh after) noexcept = 0;
 
   // Starts the gray pass, on a panel that shows grays, and returns at once;

@@ -617,6 +617,9 @@ class BookViewer final : public ui::Screen, private BookMenu::Owner {
     return measure_;
   }
 
+  // Install with the corresponding panel glyph source before the first page.
+  void UseParagraphFace(const layout::ParagraphFace& face) noexcept { setting_.UseParagraphFace(face); }
+
   // The face setting, for its counts.
   const layout::FaceSetting& Setting() const noexcept { return setting_; }
   // The shell calls LeaveForLibrary after a turn. Once it succeeds, only

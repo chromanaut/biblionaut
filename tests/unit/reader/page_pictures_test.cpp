@@ -188,6 +188,44 @@ TEST(PagePictures, BorrowsTheWorkspacesSmallestBlockForTheEpubUntilItFreesItsMem
   EXPECT_TRUE(workspace.SwitchTo(bn::reader::ReaderWorkspace::Use::kImport));
 }
 
+TEST(PagePictures, ServesCachedRowsWhileAnotherWorkerUsesTheWholeDecoderBlock) {
+  Fixture fixture;
+  const std::vector<PictureFile> files = {{.name = "OEBPS/a.png", .bytes = LevelsPng(12, 6)},
+                                          {.name = "OEBPS/b.png", .bytes = LevelsPng(12, 7)}};
+  ASSERT_TRUE(bn::test::PutPictureBook(fixture.storage, "/pages/book.epub", "/pages/book.bundle", files, {}, true));
+  fixture.Open("/pages/book.bundle");
+  bn::reader::ReaderWorkspace workspace;
+  ASSERT_TRUE(workspace.Reserve(bn::reader::WorkspaceSizesFor(480)));
+  const auto bytes = workspace.Primary().Available();
+  PagePictures pictures(fixture.storage, fixture.clock, "/.picture-cache", 4, 480, &workspace);
+  pictures.Book(fixture.bundle, "/pages/book.epub");
+  for (std::uint16_t i = 0; i < 2; ++i) {
+    pictures.Clear();
+    const auto height = static_cast<std::uint16_t>(6 + i);
+    ASSERT_EQ(pictures.Add(i, 12, height), 0U);
+    pictures.BeginMaking();
+    EXPECT_FALSE(pictures.ReleaseDecoderMemory());
+    while (pictures.Step()) {
+    }
+    ASSERT_EQ(pictures.StateOf(0), State::kKept) << pictures.Note(0);
+    ASSERT_TRUE(pictures.Made(0));
+    ASSERT_TRUE(pictures.ReleaseDecoderMemory());
+    EXPECT_TRUE(workspace.Auxiliary().Empty());
+    const auto worker = bn::reader::ArrayIn<std::uint8_t>(&workspace.Primary(), bytes);
+    ASSERT_NE(worker, nullptr);
+    std::fill_n(worker.get(), bytes, 0xAA);
+    std::array<std::uint8_t, 12> row{};
+    for (std::uint32_t y = 0; y < height; ++y) {
+      ASSERT_TRUE(pictures.Row(0, y, row));
+      for (std::uint32_t x = 0; x < row.size(); ++x) {
+        EXPECT_EQ(row[x], 3 - LevelAt(x, y));
+      }
+    }
+  }
+  pictures.GiveBackMemory();
+  EXPECT_TRUE(workspace.SwitchTo(bn::reader::ReaderWorkspace::Use::kImport));
+}
+
 // A level of the four that varies from row to row with no short period, so
 // that a row read from the wrong place in the picture does not match by
 // chance; `seed` makes another picture.

@@ -279,8 +279,11 @@ LineAlign FaceSetting::AlignOf(const epub::SegmentBlock& block) const noexcept {
   return lines;
 }
 
-std::int16_t FaceSetting::Baseline(const epub::SegmentBlock& block, std::uint16_t lineHeight) const noexcept {
-  const draw::Face face = catalog_.Find({family_, 0}, StepFor(block.style.size, 1000));
+std::int16_t FaceSetting::Baseline(const epub::SegmentBlock& block, std::uint16_t lineHeight,
+                                   std::size_t style) const noexcept {
+  const draw::Face face = style < kMostFaces && numbers_[style].paragraph
+                              ? measure_.FaceOf(static_cast<std::uint16_t>(style))
+                              : catalog_.Find({family_, 0}, StepFor(block.style.size, 1000));
   if (!face.Valid()) {
     return 0;
   }
@@ -317,24 +320,65 @@ void FaceSetting::MeasureBlock(const epub::SegmentBlock& block, BlockMeasures& m
       static_cast<std::uint16_t>(HeldSpace(Pixels(said.spaceBefore), choices_.pageHeight, choices_.spacing));
   measures.spaceAfter =
       static_cast<std::uint16_t>(HeldSpace(Pixels(said.spaceAfter), choices_.pageHeight, choices_.spacing));
-  // What hyphens cost in lines aligned as the block's are, at the size of the
-  // block's text.
+  SetHyphenCosts(block, StepFor(said.size, 1000), measures);
+}
+
+void FaceSetting::SetHyphenCosts(const epub::SegmentBlock& block, std::uint16_t step,
+                                 BlockMeasures& measures) const noexcept {
   const HyphenGaps& gaps = AlignOf(block) == LineAlign::kJustified ? choices_.justifiedHyphens : choices_.raggedHyphens;
-  const std::uint16_t step = StepFor(said.size, 1000);
   measures.hyphenPenalty = GapCost(gaps.hyphen, step);
   measures.hyphenCosts = {.inARow = GapCost(gaps.inARow, step), .beforeLastLine = GapCost(gaps.beforeLastLine, step)};
 }
 
-std::size_t FaceSetting::NumberOf(const Which& which) const noexcept {
+std::uint16_t ParagraphFace::SizeFor(std::uint16_t body, std::uint16_t scale) const noexcept {
+  const auto pixels = (std::uint32_t{body} * scale + 500U) / 1000U;
+  return pixels <= std::numeric_limits<std::uint16_t>::max() ? static_cast<std::uint16_t>(pixels) : 0;
+}
+
+bool FaceSetting::WantsParagraph(const epub::SegmentBlock& block) const noexcept {
+  constexpr std::uint16_t kExcluded = epub::kBlockTable | epub::kBlockMarker;
+  constexpr std::uint16_t kSplit = epub::kBreakCarriesOn | epub::kBreakDropped;
+  return paragraph_ != nullptr && stepCount_ != 0 && family_.number == 0 &&
+         block.kind == std::to_underlying(epub::SegmentBlockKind::kParagraph) &&
+         paragraph_->SizeFor(size_, block.style.size) != 0 && !SaysLineHeight(block.style) &&
+         (block.style.has & kExcluded) == 0 && (block.style.breaking & kSplit) == 0;
+}
+
+bool FaceSetting::MeasureParagraph(const epub::SegmentBlock& block, std::string_view text, std::uint16_t& style,
+                                   BlockMeasures& measures) noexcept {
+  if (!WantsParagraph(block) || text.empty()) {
+    return false;
+  }
+  const auto pixels = paragraph_->SizeFor(size_, block.style.size);
+  const auto face = paragraph_->For(text, pixels);
+  if (!face.Held() || face.Style() != 0 || face.Role() != family_.kind || face.Size() != pixels) {
+    return false;
+  }
+  const Which which{.face = {family_, 0}, .size = face.Size()};
+  auto number = NumberOf(which, true);
+  if (number == kMostFaces) {
+    bool full = false;
+    number = Give(which, full, &face);
+    if (number == kMostFaces) {
+      return false;
+    }
+  }
+  style = Take(number);
+  measures.lineHeight = Held(face.LineHeight(), 1, 65535);
+  SetHyphenCosts(block, face.Size(), measures);
+  return true;
+}
+
+std::size_t FaceSetting::NumberOf(const Which& which, bool paragraph) const noexcept {
   for (std::size_t i = 0; i < kMostFaces; ++i) {
-    if (numbers_[i].has && numbers_[i].which == which) {
+    if (numbers_[i].has && numbers_[i].paragraph == paragraph && numbers_[i].which == which) {
       return i;
     }
   }
   return kMostFaces;
 }
 
-std::size_t FaceSetting::Give(const Which& which, bool& full) noexcept {
+std::size_t FaceSetting::Give(const Which& which, bool& full, const draw::Face* supplied) noexcept {
   // Prefers a number with no face yet to one whose face would be replaced;
   // among numbers with faces, picks the least recently used.
   std::size_t pick = kMostFaces;
@@ -351,13 +395,19 @@ std::size_t FaceSetting::Give(const Which& which, bool& full) noexcept {
     full = true;
     return kMostFaces;
   }
-  draw::Face face = catalog_.Find(which.face, which.size);
-  if (!face.Valid() || !image_.Hold(face)) {
-    return kMostFaces;
-  }
-  draw::Face fallback = catalog_.Find({{FaceRole::kFallback}, 0}, which.size);
-  if (fallback.Valid() && !image_.Hold(fallback)) {
-    fallback = draw::Face{};
+  draw::Face face;
+  draw::Face fallback;
+  if (supplied) {
+    face = *supplied;
+  } else {
+    face = catalog_.Find(which.face, which.size);
+    if (!face.Valid() || !image_.Hold(face)) {
+      return kMostFaces;
+    }
+    fallback = catalog_.Find({{FaceRole::kFallback}, 0}, which.size);
+    if (fallback.Valid() && !image_.Hold(fallback)) {
+      fallback = draw::Face{};
+    }
   }
   measure_.SetFace(static_cast<std::uint16_t>(pick), face);
   measure_.SetFallback(static_cast<std::uint16_t>(pick), fallback);
@@ -365,7 +415,7 @@ std::size_t FaceSetting::Give(const Which& which, bool& full) noexcept {
   measure_.SetSmallCapitals(static_cast<std::uint16_t>(pick), which.smallCapitals);
   measure_.SetOldstyleFigures(static_cast<std::uint16_t>(pick), which.oldstyleFigures);
   measure_.SetLetterSpacing(static_cast<std::uint16_t>(pick), which.letterSpacing);
-  numbers_[pick] = Number{.has = true, .which = which, .taken = false, .used = 0};
+  numbers_[pick] = Number{.has = true, .paragraph = supplied != nullptr, .which = which, .taken = false, .used = 0};
   ++facesSet_;
   return pick;
 }
@@ -427,7 +477,8 @@ std::uint16_t FaceSetting::OwnNumber(const epub::SegmentBlock& block) noexcept {
   }
   // The face used last, if any number has a face.
   for (std::size_t i = 0; i < kMostFaces; ++i) {
-    if (numbers_[i].has && (number == kMostFaces || numbers_[i].used > numbers_[number].used)) {
+    if (numbers_[i].has && !numbers_[i].paragraph &&
+        (number == kMostFaces || numbers_[i].used > numbers_[number].used)) {
       number = i;
     }
   }
@@ -753,7 +804,8 @@ draw::FaceLines FaceSetting::Lines(std::uint16_t style) const noexcept {
     return {};
   }
   const std::int32_t size = face.Size();
-  const draw::FaceLines given = image_.Lines(face);
+  const draw::FaceLines given =
+      style < kMostFaces && numbers_[style].paragraph ? draw::FaceLines{} : image_.Lines(face);
   // A CSS pixel: a sixteenth of the size, rounded to the nearest pixel, with
   // halves rounded up.
   const std::int32_t cssPixel = (size + 8) / 16;

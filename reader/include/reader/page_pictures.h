@@ -246,6 +246,9 @@ class PagePictures final : public ui::GlyphPanel::PictureRows {
   // page has only completed own pictures, whose records the viewer can still
   // report.
   void GiveBackMemory(bool keepOwn = false) noexcept;
+  // After making pictures, let another worker use the whole first
+  // block. The panel can still read every row from the cache.
+  [[nodiscard]] bool ReleaseDecoderMemory() noexcept;
   // Adds picture `number` of the book to the page, to be shown `width` by
   // `height`. Returns its index, which the glyph panel receives, or kNone if
   // the page has kMostPictures already, or the size is zero or wider than
@@ -348,7 +351,7 @@ class PagePictures final : public ui::GlyphPanel::PictureRows {
     kLooking,  // The EPUB is to be checked.
     kSumming,  // A file of the right length is open, and its directory's checksum is being computed.
     kFound,
-    kClosed,  // Found for the retained page, but closed for an import.
+    kClosed,  // Found for the retained page, but the decoder released the file.
     kAbsent,  // The file at the path is missing, or is not the EPUB.
   };
 
@@ -425,6 +428,7 @@ class PagePictures final : public ui::GlyphPanel::PictureRows {
   // Allocates the memory for reading from the cache, and for making a
   // picture: true if the memory is allocated.
   bool ReadingMemory() noexcept;
+  void FreeDecoder() noexcept;
   void ReleaseDecoder() noexcept;
   bool MakingMemory() noexcept;
   // The maker of PNGs, JPEGs and GIFs, and the maker of drawings: each takes

@@ -419,9 +419,11 @@ class ChapterPager final : private TextLineSink {
     kGoing,       // Going to a block (BlockCursor).
     kBeforeHead,  // The head of the block before, for what it passes to this block.
     kHead,        // This block's head.
+    kFirstItem,   // Only plain text can switch faces.
+    kFace,        // Check for the block end before choosing the face.
     kItems,       // Its items, one after another.
     kCapital,     // Passing a capital that is not dropped to the setter.
-    kParagraph,   // Checking for one complete text item before laying it out.
+    kParagraph,   // Gathering adjacent text before offering it to the source.
     kText,        // Passing the block's text to the setter.
     // Reading the size of a picture: one that is the block's drop cap, one
     // that its lines are as high as, or one among its words.

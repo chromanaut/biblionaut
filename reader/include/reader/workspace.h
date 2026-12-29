@@ -140,6 +140,9 @@ class ReaderWorkspace final {
   // Either ZIP / image decoding or a section lookup, never both.
   WorkspaceRegion& Scratch() noexcept { return split_ ? scratch_ : first_; }
   [[nodiscard]] bool PrepareDecoder() noexcept;
+  // Rejoin the decoder and scratch regions once both are idle. Layout
+  // and the buffers that serve cached picture rows can stay live.
+  [[nodiscard]] bool RejoinPrimary() noexcept;
   WorkspaceRegion& Primary() noexcept { return first_; }
   // Layout and the painter, or an import's buffers.
   WorkspaceRegion& Secondary() noexcept { return second_; }

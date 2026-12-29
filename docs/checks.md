@@ -304,7 +304,7 @@ So CI's run examines those parts in one build for each chip (the X4 and X3's, th
 With that option, the script fails if a portable file is compiled with a definition of the project's own that the other builds may not have, such as one for a board or a switch.
 Some files of `app/firmware/main` are only in a build with a switch that CI does not build ([Building](building.md)).
 The script examines six of them in every build, as if the build compiled them: the crash test, the partition, window and gray checks, the book tour's commands and the responsiveness measurements.
-When the script supplies a compile command for the responsiveness test, it removes the reader trials' card path overrides so that the test checks its own isolated paths.
+When the script supplies a compile command for the responsiveness test, it removes the illustrated, runtime and mixed reader trials' card path overrides so that the test checks its own isolated paths.
 It cannot do so for `font_stream.cpp`, `glyph_trial.cpp`, `paragraph_check.cpp` and `render_check.cpp`, which need FreeType's headers, because only the builds with their switches download FreeType.
 Its last lines name every file of that folder that it did not examine.
 No CI job compiles any of these ten files, and no CI job compiles or examines the lines that such a switch selects inside another file.

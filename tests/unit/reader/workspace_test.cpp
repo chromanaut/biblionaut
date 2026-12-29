@@ -162,6 +162,27 @@ TEST(ReaderWorkspace, CountsAndPicturesTakeTurnsWithoutGrowingTheReservation) {
   EXPECT_EQ(workspace.Bytes(), bytes);
 }
 
+TEST(ReaderWorkspace, RejoinsOnlyWhenBothDecoderRegionsAreFree) {
+  ReaderWorkspace workspace;
+  EXPECT_FALSE(workspace.RejoinPrimary());
+  ASSERT_TRUE(workspace.Reserve(WorkspaceSizesFor(480)));
+  const auto primary = workspace.Primary().Available();
+  ASSERT_TRUE(workspace.PrepareDecoder());
+  auto scratch = ArrayIn<std::byte>(&workspace.Scratch(), 1);
+  ASSERT_NE(scratch, nullptr);
+  EXPECT_FALSE(workspace.RejoinPrimary());
+  scratch.reset();
+  auto decoder = ArrayIn<std::byte>(&workspace.Primary(), 1);
+  ASSERT_NE(decoder, nullptr);
+  EXPECT_FALSE(workspace.RejoinPrimary());
+  decoder.reset();
+  ASSERT_TRUE(workspace.RejoinPrimary());
+  EXPECT_EQ(workspace.Primary().Available(), primary);
+  EXPECT_EQ(&workspace.Primary(), &workspace.Scratch());
+  ASSERT_TRUE(workspace.SwitchTo(Use::kImport));
+  EXPECT_FALSE(workspace.RejoinPrimary());
+}
+
 TEST(ReaderWorkspace, ReusesThePicturesBuffersWhileTheLayoutStays) {
   ReaderWorkspace workspace;
   ASSERT_TRUE(workspace.Reserve(WorkspaceSizesFor(480)));

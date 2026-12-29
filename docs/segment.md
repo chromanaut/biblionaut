@@ -217,6 +217,11 @@ to read: Seek(place) or SeekStart(); then, for each block,
   Between items, `PeekEnd()` checks whether the next header marks an end without a continuation.
   It reads at most four bytes without advancing or overwriting the current text.
   The caller still uses `NextItem()` to read and check the end.
+  After a text item, `GatherText()` can append the next text item to the same buffer without crossing a record of another kind.
+  Each call reads at most one header and one text payload, checks the block limit and includes each consumed record in the checksum.
+  It returns `kMore` after each append and stops at 4,088 bytes or before a record that would exceed that limit.
+  On `kOk` the caller has the gathered prefix and knows whether an end without a continuation follows it.
+  The next record still belongs to `NextItem()`, even when the rest of the text did not fit.
 - **Finding a place** takes a few steps, each of which reads one page:
 
   | Looked for | Steps |

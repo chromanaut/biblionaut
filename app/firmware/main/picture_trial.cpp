@@ -11,6 +11,9 @@
 #include "core/log_line.h"
 #include "core/storage.h"
 #include "epub/place_file.h"
+#ifdef BN_RUNTIME_MIXED
+#include "font/mixed_page.h"
+#endif
 #include "glyph_trial.h"
 #include "hw/platform.h"
 #include "reader/app.h"
@@ -24,7 +27,20 @@ namespace {
 
 using core::StorageStatus;
 #ifdef BN_RUNTIME_BOOK
+#ifdef BN_RUNTIME_MIXED
+#ifdef BN_RUNTIME_SIZES
+static_assert(reader::kBooksFolder == "/.bn-sizes/books" && reader::kReaderFolder == "/.bn-sizes/.biblionaut");
+constexpr const char* kCommand = "BN-SIZES";
+#else
+static_assert(reader::kBooksFolder == "/.bn-mixed/books" && reader::kReaderFolder == "/.bn-mixed/.biblionaut");
+constexpr const char* kCommand = "BN-MIXED";
+#endif
+constexpr std::size_t kBackAfter = 2;
+#else
+constexpr const char* kCommand = "BN-RUNTIME";
+constexpr std::size_t kBackAfter = 3;
 static_assert(reader::kBooksFolder == "/.bn-runtime/books" && reader::kReaderFolder == "/.bn-runtime/.biblionaut");
+#endif
 constexpr std::size_t kLastPage = 4;
 constexpr std::size_t kSavedChapter = 0;
 #else
@@ -77,8 +93,8 @@ bool StartBook(core::Storage& card) noexcept {
 
 bool PreparePictureTrial() noexcept {
 #ifdef BN_RUNTIME_BOOK
-  if (GlyphTrialCommand() != "BN-RUNTIME") {
-    esp_rom_printf("Runtime trial needs BN-RUNTIME, optionally followed by RESUME.\n");
+  if (GlyphTrialCommand() != kCommand) {
+    esp_rom_printf("Runtime trial needs %s, optionally followed by RESUME.\n", kCommand);
     return false;
   }
 #else
@@ -123,6 +139,14 @@ bool PictureTrialFinished(reader::App& app, reader::Shell& shell) noexcept {
       .Number(next.into)
       .Text(" imports ")
       .Number(book.ChaptersImported());
+#ifdef BN_RUNTIME_MIXED
+  const auto picture = font_tool::MixedPage::Illustration(shell.Book().Pictures());
+  if (!picture) {
+    app.Stream().SendText("picture trial: could not read the illustration");
+    return true;
+  }
+  line.Text(" illustration ").Hex8(*picture);
+#endif
   app.Stream().SendText(line.View());
 
   // The idle viewer has finished its delayed progress write. The next
@@ -138,7 +162,7 @@ bool PictureTrialFinished(reader::App& app, reader::Shell& shell) noexcept {
   const auto now = app.Device().clock.NowUs();
   auto button = core::Button::kDown;
 #ifdef BN_RUNTIME_BOOK
-  if (book.Shown() == 3) {
+  if (book.Shown() == kBackAfter) {
     button = core::Button::kUp;
   }
 #endif

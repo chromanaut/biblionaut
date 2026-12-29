@@ -11,7 +11,11 @@ namespace bn::reader {
 
 // Keep each trial's library, settings, places and generated
 // files together on a card that may also hold the owner's books.
-#ifdef BN_RUNTIME_BOOK
+#ifdef BN_RUNTIME_SIZES
+#define BN_CARD_ROOT "/.bn-sizes"
+#elif defined(BN_RUNTIME_MIXED)
+#define BN_CARD_ROOT "/.bn-mixed"
+#elif defined(BN_RUNTIME_BOOK)
 #define BN_CARD_ROOT "/.bn-runtime"
 #elif defined(BN_READER_PICTURES)
 #define BN_CARD_ROOT "/.bn-pictures"

@@ -524,6 +524,8 @@ A build option can make a firmware that checks one thing on a device, or that do
 | `-DBN_PARAGRAPH_CHECK=/path/to/paragraph.bin` | Times paragraph selection, layout and drawing in a standalone X4 application with an embedded test font | [X4 paragraph check](render-check.md#the-x4-paragraph-check) |
 | `-DBN_GLYPH_TRIAL=ON` with the book viewer and tour | Draws printable ASCII in Noto Serif Regular on the X4 and stores the pictures in the trial pack's last MiB | [X4 glyph trial](render-check.md#the-x4-viewer-through-the-glyph-store) |
 | `-DBN_RUNTIME_BOOK=path` with the X4 glyph trial and reader plan | Measures and draws the 31 px sample from the TrueType file in flash, using a private folder on the card | [31 px trial](render-check.md#reading-the-same-31-px-book-on-x4) |
+| `-DBN_RUNTIME_MIXED=ON` with `BN_RUNTIME_BOOK` set to `mixed.epub` | Uses the installed fonts and the runtime face together on an illustrated X4 page | [Mixed pages](render-check.md#mixed-pages-on-x4) |
+| `-DBN_RUNTIME_SIZES=ON` with `BN_RUNTIME_BOOK` set to `sizes.epub` | Measures three sizes and draws an illustrated X4 page with installed fallback | [Three sizes on X4](render-check.md#three-sizes-on-x4) |
 | `-DBN_CRASH_TEST=fault`, `abort`, `oom`, `stack` or `hang` | Crashes on purpose, to produce a crash report | [Diagnostics](diagnostics.md#crash-reports) |
 
 The book, storage, layout, pages and import checks are each a `reader::DeviceCheck` (`reader/device_check.h`), in a part of their own (`checks/`).

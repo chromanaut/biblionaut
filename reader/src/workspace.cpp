@@ -83,4 +83,14 @@ bool ReaderWorkspace::PrepareDecoder() noexcept {
   return true;
 }
 
+bool ReaderWorkspace::RejoinPrimary() noexcept {
+  if (!Reserved() || !paths_.memory_.empty() || !first_.Empty() || !scratch_.Empty()) {
+    return false;
+  }
+  split_ = false;
+  scratch_.memory_ = {};
+  first_.memory_ = {primary_.get(), sizes_.first};
+  return true;
+}
+
 }  // namespace bn::reader

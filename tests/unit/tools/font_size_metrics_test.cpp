@@ -587,6 +587,9 @@ TEST(SizeMetrics, ChecksReaderWidthsAndFallsBackBeforeBreakingLines) {
   Trial trial(plan);
   Trial::Work work;
   EXPECT_TRUE(Trial::Eligible(installed, 2, kText));
+  EXPECT_TRUE(Trial::Eligible(installed, 2, "AV\n\nA waffle."));
+  EXPECT_FALSE(Trial::Eligible(installed, 2, "AV\ncafé"));
+  EXPECT_FALSE(Trial::Eligible(installed, 2, "AV\tA"));
   EXPECT_FALSE(Trial::Eligible(installed, 2, "AV and Αθήνα"));
   EXPECT_FALSE(Trial::Eligible(installed, 2, "bad \xff"));
   installed.SetSmallCapitals(2, true);

@@ -2160,6 +2160,53 @@ TEST(SegmentReader, FindsTheFirstOfTwoIdsWithOneNameAndPlacesAnIdBetweenBlocksAt
   EXPECT_EQ(walked.anchors.size(), 4U);
 }
 
+TEST(SegmentReader, GathersOnlyAdjacentTextThatFitsAndLeavesTheNextItemForTheCaller) {
+  const std::string full(bn::epub::kSegmentMostText, 'a');
+  for (const bool overflow : {false, true}) {
+    SegmentFixture f;
+    f.MakeBundle(1);
+    std::vector<Op> ops{Begin(SegmentBlockKind::kParagraph, 0), TextOp(full)};
+    if (overflow) {
+      ops.push_back(TextOp("b"));
+    }
+    ops.push_back(Simple(Op::What::kEnd));
+    f.WriteAndCommit(0, ops);
+    ASSERT_EQ(f.OpenChapter(0), SegmentStatus::kOk);
+    ASSERT_EQ(f.reader.SeekStart(), SegmentStatus::kOk);
+    SegmentBlock head;
+    ASSERT_EQ(f.reader.ReadBlock(head), SegmentStatus::kOk);
+    SegmentItem item;
+    ASSERT_EQ(f.reader.NextItem(item), SegmentStatus::kOk);
+    ASSERT_EQ(item.kind, ItemKind::kText);
+    ASSERT_LT(item.text.size(), full.size());
+    bool ends = false;
+    for (;;) {
+      const auto length = item.text.size();
+      const auto before = f.storage.reads.size();
+      const auto status = f.reader.GatherText(item.text, ends);
+      f.CheckReads(before);
+      if (status == SegmentStatus::kOk) {
+        break;
+      }
+      ASSERT_EQ(status, SegmentStatus::kMore);
+      ASSERT_GT(item.text.size(), length);
+      ASSERT_LE(item.text.size(), full.size());
+      EXPECT_FALSE(ends);
+    }
+    EXPECT_EQ(ends, !overflow);
+    std::string text(item.text);
+    ASSERT_EQ(f.reader.NextItem(item), SegmentStatus::kOk);
+    if (overflow) {
+      ASSERT_EQ(item.kind, ItemKind::kText);
+      text.append(item.text);
+      ASSERT_EQ(f.reader.NextItem(item), SegmentStatus::kOk);
+    }
+    EXPECT_EQ(item.kind, ItemKind::kEnd);
+    EXPECT_EQ(text, overflow ? full + "b" : full);
+    EXPECT_EQ(item.characters, text.size());
+  }
+}
+
 TEST(SegmentWriter, SplitsLongTextIntoItemsBetweenCharactersAndRecordsTheRowsTheTextUses) {
   SegmentFixture f;
   f.MakeBundle(1);

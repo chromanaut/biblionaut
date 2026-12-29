@@ -93,7 +93,7 @@ layout::ChapterHyphenators PageFinder::TablesFor(const epub::SegmentReader& read
 
 std::optional<PaginationKey> PageFinder::CountKey(std::size_t chapter, const epub::BundleChapter& record,
                                                   const layout::ChapterHyphenators& tables) const noexcept {
-  const auto fonts = setting_.Catalog().LayoutChecksum();
+  const auto fonts = setting_.LayoutChecksum();
   if (!fonts || setting_.Size() == 0) {
     return std::nullopt;
   }

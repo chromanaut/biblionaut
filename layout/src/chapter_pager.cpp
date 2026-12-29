@@ -453,6 +453,7 @@ void ChapterPager::StepItems() noexcept {
         }
       }
       if (!text_.empty()) {
+        measure_.Prefetch(text_, style_);
         const bool candidate = source_ != nullptr && !somethingSeen_ && !inRow_ &&
                                head_.kind == std::to_underlying(epub::SegmentBlockKind::kParagraph) &&
                                !Has(head_.style.breaking, epub::kBreakCarriesOn);

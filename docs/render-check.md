@@ -834,6 +834,63 @@ The menu labels and page lines use the installed Barlow faces.
 The book trial still measures a limited sample of Noto Serif with up to 40 glyphs and uses installed faces for unsupported runs.
 The card holds the trial book and its reading state, with no SD glyph cache yet.
 
+### Mixed reading families on X4
+
+Use the [built-in fonts build](#built-in-fonts-on-x4) with `-DBN_RUNTIME_BOOK="$PWD/build/host-release/runs.epub"` in place of the menu book.
+If the matching pack is already installed, use `flash` alone to keep its files and glyph store.
+Generate the desktop reference with the same checkout.
+
+```sh
+build/host-release/tests/font_reader_tests \
+    --gtest_filter=FontReader.ResolvesBookRunsAcrossFamiliesAndReopensWithOnlyPictureHits \
+    --gtest_output=xml:build/runs.xml
+```
+
+With a card inserted, send each command on a separate boot at the tour prompt.
+
+| Command | Expected pages at 30 px |
+| --- | --- |
+| `BN-RUNS` | Reset the test files in `/.bn-sizes` and visit 1, 2, 1, 2 with a serif body |
+| `BN-RUNS RESUME` | Reopen inside the paragraph and visit 2, 1, 2 |
+| `BN-RUNS-SANS` | Reset the test files and visit 1, 2, 1, 2 with a sans body |
+| `BN-RUNS-SANS RESUME` | Reopen inside the paragraph and visit 2, 1, 2 |
+
+On page 1, “Gate B7” contrasts with the body and “ZX-204” stays monospace.
+Page 2 has only body text.
+Compare `first`, `next`, `runtime`, `placements` and `pictures` with XML properties prefixed `serif1_` through `serif7_` and `sans1_` through `sans7_`.
+The trace prints the two checksums in hexadecimal and the XML uses decimal.
+Expect zero installed book glyphs, zero failures and `saved place matches`.
+On resume, expect no new drawings or writes unless the glyph store was cleared.
+`run faces` lists three slots as family number, pixel size and measured entry count separated by slashes.
+The remaining fields report measurement opens and microseconds and drawing opens since the previous page.
+
+### Mixed CSS sizes on X4
+
+Use the same build with `-DBN_RUNTIME_BOOK="$PWD/build/host-release/scaled.epub"` and the [version 2 partition](fonts.md#built-in-font-partition).
+The older partition lacks the line measurements and needs replacement with `fonts-flash`.
+Generate the comparison with the installed control at the exact sizes.
+
+```sh
+build/host-release/tests/font_reader_tests \
+    --gtest_filter=FontReader.ScalesMixedFamiliesWithoutInstalledSizesAndResumes \
+    --gtest_output=xml:build/scaled.xml
+```
+
+Follow the same four boots, substituting `BN-SCALED` and `BN-SCALED-SANS` for the two commands.
+The body is 31 px, and the opening paragraph sets a block size of 110%.
+The contrasting label at 75% of that size uses 26 px and the monospace code at 108% uses 37 px.
+Compare the same five fields and the saved place with the XML.
+The desktop test also changes the Text menu size to 30 px and back to 31 px.
+For a warm comparison repeat the tour without replacing the partition.
+
+Both experiments divide 3,904 bytes of table space among three slots.
+Each slot can hold up to 40 entries including ligatures and helper glyphs for a family at one size.
+A placed glyph pins its slot until the panel clears the list.
+While pinned the slot can grow and keeps earlier glyph numbers unchanged.
+The trial reuses the least recently used unpinned slot for a different size, family or selection.
+The trial accepts printable ASCII and falls back to installed glyphs for other stretches or when it cannot supply a slot.
+Keep the comparison within three simultaneous selections, since the installed fallback can have different widths at other sizes.
+
 ### Measuring metric seed coverage across books
 
 The optional `bn-reader-coverage` test uses the default Noto and Courier Prime image.

@@ -134,6 +134,10 @@ namespace bn::layout {
 // How wide text is.
 class TextMeasure {
  public:
+  // Optional lookahead for batching measurements. The caller still
+  // submits every word to Measure and can end the page before this text.
+  virtual void Prefetch(std::string_view, std::uint16_t) noexcept {}
+
   // Measures a stretch of text in one style: a word, or the part of a word
   // that is in that style. `ends` holds where the stretch is cut into
   // pieces: for each piece, in order, how many bytes of the stretch come

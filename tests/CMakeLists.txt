@@ -591,14 +591,18 @@ if(BN_FONT_TOOL)
     DEPENDS bn-reader-book VERBATIM)
   set(bn_sizes_book "${CMAKE_BINARY_DIR}/sizes.epub")
   set(bn_range_book "${CMAKE_BINARY_DIR}/range.epub")
+  set(bn_scaled_book "${CMAKE_BINARY_DIR}/scaled.epub")
+  set(bn_runs_book "${CMAKE_BINARY_DIR}/runs.epub")
   set(bn_menu_book "${CMAKE_BINARY_DIR}/menu.epub")
-  add_custom_command(OUTPUT "${bn_sizes_book}" "${bn_range_book}" "${bn_menu_book}"
+  add_custom_command(OUTPUT "${bn_scaled_book}" "${bn_runs_book}" "${bn_sizes_book}" "${bn_range_book}" "${bn_menu_book}"
+    COMMAND bn-reader-book "${bn_scaled_book}" --scaled
+    COMMAND bn-reader-book "${bn_runs_book}" --runs
     COMMAND bn-reader-book "${bn_sizes_book}" --sizes
     COMMAND bn-reader-book "${bn_menu_book}" --menu
     COMMAND bn-reader-book "${bn_range_book}" --range
     DEPENDS bn-reader-book VERBATIM)
   add_custom_target(reader-book DEPENDS "${bn_reader_book}" "${bn_runtime_book}" "${bn_mixed_book}" "${bn_control_book}"
-    "${bn_sizes_book}" "${bn_range_book}" "${bn_menu_book}")
+    "${bn_sizes_book}" "${bn_range_book}" "${bn_menu_book}" "${bn_runs_book}" "${bn_scaled_book}")
   # Use the same builder as builtin-fonts with only a few installed letters.
   set(bn_test_pack "${CMAKE_BINARY_DIR}/builtin-test.bin")
   set(bn_test_preset "${CMAKE_CURRENT_SOURCE_DIR}/builtin.preset")
@@ -610,7 +614,12 @@ if(BN_FONT_TOOL)
     COMMAND bn-builtin-pack "${CMAKE_BINARY_DIR}/builtin-test.bnfn" ${bn_test_files} "${bn_test_pack}"
     DEPENDS bn-font bn-builtin-pack "${bn_test_preset}" ${bn_test_files} "${BN_FONTS_DIR}/barlow/Barlow-Regular.ttf"
     VERBATIM)
-  add_custom_target(test-font-pack DEPENDS "${bn_test_pack}")
+  set(bn_scaled_image "${CMAKE_BINARY_DIR}/scaled-control.bnfn")
+  add_custom_command(OUTPUT "${bn_scaled_image}"
+    COMMAND bn-font build "${CMAKE_CURRENT_SOURCE_DIR}/scaled.preset" --fonts "${BN_FONTS_DIR}" --out "${bn_scaled_image}"
+    DEPENDS bn-font "${CMAKE_CURRENT_SOURCE_DIR}/scaled.preset" ${bn_test_files} "${BN_FONTS_DIR}/barlow/Barlow-Regular.ttf"
+    VERBATIM)
+  add_custom_target(test-font-pack DEPENDS "${bn_test_pack}" "${bn_scaled_image}")
   # Exercise the real viewer with the runtime font tools only in this test.
   bn_add_unit_test(font_reader_tests
     SOURCES unit/tools/font_reader_test.cpp unit/tools/builtin_face_test.cpp
@@ -625,6 +634,9 @@ if(BN_FONT_TOOL)
     "BN_TEST_CONTROL_BOOK=\"${bn_control_book}\"")
   target_compile_definitions(font_reader_tests PRIVATE "BN_TEST_SIZES_BOOK=\"${bn_sizes_book}\"")
   target_compile_definitions(font_reader_tests PRIVATE "BN_TEST_RANGE_BOOK=\"${bn_range_book}\"")
+  target_compile_definitions(font_reader_tests PRIVATE "BN_TEST_SCALED_BOOK=\"${bn_scaled_book}\""
+    "BN_TEST_SCALED_IMAGE=\"${bn_scaled_image}\"")
+  target_compile_definitions(font_reader_tests PRIVATE "BN_TEST_RUNS_BOOK=\"${bn_runs_book}\"")
   target_compile_definitions(font_reader_tests PRIVATE "BN_TEST_MENU_BOOK=\"${bn_menu_book}\"")
   target_compile_definitions(font_reader_tests PRIVATE "BN_TEST_PACK=\"${bn_test_pack}\"")
   add_dependencies(font_reader_tests reader-plan reader-book test-font-pack)

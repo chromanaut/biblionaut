@@ -10,6 +10,7 @@
 #include <span>
 #include <string_view>
 
+#include "draw/builtin_face.h"
 #include "draw/face_plan.h"
 #include "draw/font.h"
 #include "draw/glyph_store.h"
@@ -20,14 +21,17 @@
 
 namespace bn::font_tool {
 
-// All sizes of the fixed sample use the same ordered plan indices,
-// including ligature outputs. Keep the bound plan alive and unchanged.
+// Local glyph numbers index this list, including ligature outputs.
+// Keep the bound plan alive and unchanged.
 class RuntimeSelection {
  public:
   static constexpr std::size_t kCapacity = 40;
   static_assert(kCapacity <= kTrialGlyphs);
+  // A growing selection requires full coverage and preserves the previous
+  // indices. Check it before opening the font or borrowing the decoder.
   [[nodiscard]] bool Select(const draw::FacePlan& plan, std::string_view sample = kRuntimeSample,
-                            draw::FaceRole role = draw::FaceRole::kSerif) noexcept;
+                            draw::FaceRole role = draw::FaceRole::kSerif,
+                            const RuntimeSelection* previous = nullptr) noexcept;
   draw::FaceRole Role() const noexcept { return role_; }
   bool Covers(std::string_view text) const noexcept;
   std::span<const std::uint32_t> Indices() const noexcept { return std::span(indices_).first(count_); }
@@ -46,7 +50,7 @@ class RuntimeSelection {
   draw::FaceRole role_ = draw::FaceRole::kSerif;
 };
 
-// One immutable selection at one size. The worker can close FreeType
+// One selection at one size. The worker can close FreeType
 // between measuring the face and drawing a page. Only the glyph store has
 // pictures. Never erase a group while the panel still uses the page.
 class RuntimeFace final : public layout::ParagraphFace {
@@ -56,6 +60,10 @@ class RuntimeFace final : public layout::ParagraphFace {
   [[nodiscard]] bool Measure(FT_Face font, const RuntimeSelection& selection, Work& work,
                              std::span<std::uint8_t> storage, std::uint16_t pixels = kRuntimeSize,
                              ParagraphTimes* times = nullptr) noexcept;
+  // Add a stretch without changing previous glyph handles. Reacquire
+  // the view after each extension. A limit leaves the old tables intact.
+  [[nodiscard]] bool Extend(FT_Face font, RuntimeSelection& selection, const RuntimeSelection& next,
+                            std::uint16_t pixels, Work& work, std::span<std::uint8_t> storage) noexcept;
   static constexpr std::size_t kMaxSeedBytes = ReaderMeasure::kTableBytes + 4;
   // A valid seed supplies its tables directly. Keep its bytes unchanged
   // for the lifetime of this face. A rejected seed leaves the slot free.
@@ -127,6 +135,40 @@ class RuntimeSizes final : public layout::ParagraphFace {
 
  private:
   std::span<RuntimeFace> faces_;
+};
+
+// Each slot belongs to a (family, size) pair. A placed glyph pins its
+// slot until the panel discards the list. Only append to a pinned slot.
+class RunFaces final : public layout::RunFaceSource {
+ public:
+  static constexpr std::size_t kSlots = 3;
+  class Worker {
+   public:
+    virtual const draw::BuiltinFace* FileFor(draw::FaceRole role) noexcept = 0;
+    virtual bool Extend(RuntimeFace& face, RuntimeSelection& selection, const RuntimeSelection& next,
+                        std::uint16_t pixels, std::span<std::uint8_t> storage) noexcept = 0;
+
+   protected:
+    ~Worker() = default;
+  };
+
+  RunFaces(Worker& worker, std::span<RuntimeFace, kSlots> faces, std::span<std::uint8_t> storage) noexcept
+      : worker_(worker), faces_(faces), storage_(storage) {}
+  layout::BodyRange BodySizes(draw::FamilyId family) const noexcept override;
+  draw::LineMetrics Metrics(draw::FaceRole role, std::uint16_t pixels) noexcept override;
+  draw::FaceRole RoleAt(std::size_t slot) const noexcept { return selections_[slot].Role(); }
+  std::optional<std::uint32_t> Handle(const draw::Glyph& glyph) noexcept;
+  void Clear() noexcept { pinned_.fill(false); }
+  draw::Face ForRun(draw::FaceRole role, std::uint16_t pixels, std::string_view text) noexcept override;
+
+ private:
+  std::array<bool, kSlots> pinned_{};
+  std::array<std::uint32_t, kSlots> used_{};
+  std::uint32_t clock_ = 0;
+  Worker& worker_;
+  std::span<RuntimeFace, kSlots> faces_;
+  std::span<std::uint8_t> storage_;
+  std::array<RuntimeSelection, kSlots> selections_{};
 };
 
 // The three-size comparison keeps the same handles as the eager control.

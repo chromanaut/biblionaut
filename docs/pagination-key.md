@@ -31,6 +31,7 @@ The chapter part includes the following inputs.
   Equivalent tags that select the same table have the same effect.
 
 The finder returns no key for a chapter it does not have open, a failed choice of faces, a font image without a layout checksum or a selected table with no known identifier.
+The mixed-family trial also omits the key because the installed image checksum excludes the run source's scalable metrics and fallback choices.
 An absent checksum differs from a checksum of zero.
 The key pairs the role with the selected family number, leaving the old value unchanged for family zero.
 The image checksum covers the built-in family table, including the names and the face assignments.

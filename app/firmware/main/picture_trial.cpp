@@ -87,7 +87,8 @@ bool PrepareSize(core::Storage& card) noexcept {
   reader::SettingsFile file(card);
   if (GlyphTrialResumes()) {
     const auto saved = file.Read(reader::kSettingsPath);
-    return saved && saved->bodySize == requested && saved->Book() == reader::BookPath(kName);
+    return saved && saved->bodySize == requested && saved->Book() == reader::BookPath(kName) &&
+           saved->kind == (GlyphTrialCommand().ends_with("-SANS") ? draw::FaceRole::kSans : draw::FaceRole::kSerif);
   }
   const auto made = core::MakeDirectories(card, reader::kReaderFolder);
   if (made != StorageStatus::kOk && made != StorageStatus::kExists) {
@@ -96,6 +97,9 @@ bool PrepareSize(core::Storage& card) noexcept {
   reader::ReaderSettings settings;
   if (UsesSizeMenu()) {
     settings.margin = 24;  // Match the desktop menu fixture.
+  }
+  if (GlyphTrialCommand().ends_with("-SANS")) {
+    settings.kind = draw::FaceRole::kSans;
   }
   settings.bodySize = requested;
   return file.Write(reader::kSettingsPath, settings) == core::SlotStatus::kOk;
@@ -202,7 +206,11 @@ bool PreparePictureTrial() noexcept {
 #ifdef BN_RUNTIME_SIZES
   if (GlyphTrialCommand() != kCommand && !UsesDemandSizes()) {
     esp_rom_printf(
-        "Use BN-MENU, BN-SIZES, BN-DEMAND, BN-DEMAND-22, BN-DEMAND-38 or (with a seed) BN-BODY, optionally followed by "
+        "Use BN-MENU, BN-SIZES, BN-DEMAND, BN-DEMAND-22, BN-DEMAND-38, "
+#ifdef BN_BUILTIN_FONTS
+        "BN-RUNS, BN-RUNS-SANS, BN-SCALED, BN-SCALED-SANS, "
+#endif
+        "or (with a seed) BN-BODY, optionally followed by "
         "RESUME.\n");
     return false;
   }

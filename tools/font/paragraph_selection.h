@@ -65,7 +65,8 @@ bool CollectParagraph(const auto& plan, std::string_view text, const auto& add, 
 // entire face. An empty result means the request exceeded a limit.
 inline std::span<const std::uint32_t> SelectParagraph(const draw::FacePlan& plan, core::Arena& scratch,
                                                       std::span<const std::uint32_t> selected, std::size_t limit,
-                                                      std::optional<std::string_view> text) {
+                                                      std::optional<std::string_view> text,
+                                                      bool requireCoverage = false) {
   auto next = scratch.AllocateArray<std::uint32_t>(std::min({limit, plan.Glyphs(), draw::KerningTable::kMostGlyphs}));
   const auto prefix = selected.size();
   if (next.empty() || prefix > next.size()) {
@@ -90,7 +91,7 @@ inline std::span<const std::uint32_t> SelectParagraph(const draw::FacePlan& plan
         return {};
       }
     }
-  } else if (!CollectParagraph(plan, *text, add)) {
+  } else if (!CollectParagraph(plan, *text, add, requireCoverage)) {
     return {};
   }
   next = next.first(count);

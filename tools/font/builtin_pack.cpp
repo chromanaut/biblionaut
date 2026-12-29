@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "core/byte_map.h"
+#include "core/checksum.h"
 #include "core/endian.h"
 #include "draw/builtin_face.h"
 #include "draw/font.h"
@@ -37,6 +38,29 @@ bool Add(std::span<std::uint8_t> pack, FaceRole role, const char* path) {
   bn::core::StoreLe32(slot, 4, index);
   bn::core::StoreLe32(slot, 8, static_cast<std::uint32_t>(file.size()));
   bn::core::StoreLe32(slot, 12, static_cast<std::uint32_t>(plan.size()));
+  // A block needs its line box before the first word reaches the setter.
+  const auto rows = slot.subspan(20, BuiltinFace::kMetricsBytes);
+  for (auto size = BuiltinFace::kFirstSize; size <= BuiltinFace::kLastSize; ++size) {
+    if (metrics.PrepareParagraph(size, "x ", 8) != bn::font_tool::SizeMetrics::Preparation::kReady) {
+      return false;
+    }
+    const auto face = metrics.Face();
+    const auto lines = metrics.Lines();
+    bn::draw::Glyph space;
+    if (!face.Find(' ', space) || face.LineHeight() == 0) {
+      return false;
+    }
+    const auto row = rows.subspan((size - BuiltinFace::kFirstSize) * BuiltinFace::kRowBytes, BuiltinFace::kRowBytes);
+    bn::core::StoreLe16(row, 0, static_cast<std::uint16_t>(face.Ascent()));
+    bn::core::StoreLe16(row, 2, static_cast<std::uint16_t>(face.Descent()));
+    bn::core::StoreLe16(row, 4, face.LineHeight());
+    bn::core::StoreLe16(row, 6, space.advance);
+    bn::core::StoreLe16(row, 8, static_cast<std::uint16_t>(lines.underline));
+    bn::core::StoreLe16(row, 10, lines.underlineThickness);
+    bn::core::StoreLe16(row, 12, static_cast<std::uint16_t>(lines.strikeout));
+    bn::core::StoreLe16(row, 14, lines.strikeoutThickness);
+  }
+  bn::core::StoreLe32(slot, 16, bn::core::Crc32(rows, bn::core::Crc32(file)));
   std::ranges::copy(file, data.begin());
   std::ranges::copy(plan, data.subspan(file.size()).begin());
   bn::core::MemoryByteMap map(pack);

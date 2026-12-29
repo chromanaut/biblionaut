@@ -49,6 +49,24 @@ auto MenuBook() {
   return test::Epub(files);
 }
 
+// The first paragraph switches family twice on a single line. Use
+// numbers and capitals outside the vocabulary of the size trial.
+auto RunsBook(bool scaled) {
+  auto files = test::BookOfChapters(1, 0);
+  auto& html = files.back().contents;
+  html = R"(<html xmlns="http://www.w3.org/1999/xhtml"><body>)";
+  // At 31 px this block has a 34 px line box and 26 and 37 px runs.
+  html += scaled ? R"(<p style="font-size:110%"><span style="font-family:sans-serif;font-size:75%">Gate B7</span> )"
+                   R"(<span style="font-family:monospace;font-size:108%">ZX-204</span></p><p>)"
+                 : R"(<p><span style="font-family:sans-serif">Gate B7</span> )"
+                   R"(<span style="font-family:monospace">ZX-204</span></p><p>)";
+  for (int i = 0; i < 14; ++i) {
+    html += "Quiet at the office. A soft wind ruffled the flags on the roof. The first flight was late. ";
+  }
+  html += "</p></body></html>";
+  return test::Epub(files);
+}
+
 // The control asks for the same sizes through CSS. The trial must
 // choose them from the text alone, including after a mid-paragraph start.
 enum class Page : std::uint8_t { kMixed, kControl, kSizes };
@@ -102,19 +120,22 @@ auto IllustratedBook() {
 }  // namespace
 
 int main(int argc, char** argv) {
+  const bool scaled = argc == 3 && std::string_view(argv[2]) == "--scaled";
+  const bool runs = scaled || (argc == 3 && std::string_view(argv[2]) == "--runs");
   const bool menu = argc == 3 && std::string_view(argv[2]) == "--menu";
   const bool prose = argc == 3 && std::string_view(argv[2]) == "--prose";
   const bool mixed = argc == 3 && std::string_view(argv[2]) == "--mixed";
   const bool control = argc == 3 && std::string_view(argv[2]) == "--control";
   const bool range = argc == 3 && std::string_view(argv[2]) == "--range";
   const bool sizes = range || (argc == 3 && std::string_view(argv[2]) == "--sizes");
-  if (argc != 2 && !menu && !prose && !mixed && !control && !sizes) {
+  if (argc != 2 && !runs && !menu && !prose && !mixed && !control && !sizes) {
     return 1;
   }
   std::ofstream out(argv[1], std::ios::binary);
   const auto page = sizes ? Page::kSizes : (control ? Page::kControl : Page::kMixed);
-  const auto book = mixed || control || sizes ? MixedBook(page, range)
-                                              : (menu ? MenuBook() : (prose ? ProseBook() : IllustratedBook()));
+  const auto book = runs                        ? RunsBook(scaled)
+                    : mixed || control || sizes ? MixedBook(page, range)
+                                                : (menu ? MenuBook() : (prose ? ProseBook() : IllustratedBook()));
   for (const auto byte : book) {
     out.put(static_cast<char>(byte));
   }

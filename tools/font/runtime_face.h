@@ -26,7 +26,9 @@ class RuntimeSelection {
  public:
   static constexpr std::size_t kCapacity = 40;
   static_assert(kCapacity <= kTrialGlyphs);
-  [[nodiscard]] bool Select(const draw::FacePlan& plan, std::string_view sample = kRuntimeSample) noexcept;
+  [[nodiscard]] bool Select(const draw::FacePlan& plan, std::string_view sample = kRuntimeSample,
+                            draw::FaceRole role = draw::FaceRole::kSerif) noexcept;
+  draw::FaceRole Role() const noexcept { return role_; }
   bool Covers(std::string_view text) const noexcept;
   std::span<const std::uint32_t> Indices() const noexcept { return std::span(indices_).first(count_); }
   // Bind the read-only metrics to the plan, local glyph numbering and
@@ -39,7 +41,9 @@ class RuntimeSelection {
  private:
   std::array<std::uint32_t, kCapacity> indices_{};
   const draw::FacePlan* plan_ = nullptr;
-  std::size_t count_ = 0;
+  static_assert(kCapacity <= UINT8_MAX);
+  std::uint8_t count_ = 0;
+  draw::FaceRole role_ = draw::FaceRole::kSerif;
 };
 
 // One immutable selection at one size. The worker can close FreeType

@@ -21,11 +21,9 @@ namespace bn::ui {
 // setting and the line placer that lay out a book's, with none of a book's
 // styles.
 //
-// The text is in the image's sans (kTypeface), whatever the reader reads in, so
-// that it does not look like a book's, and in the reader's typeface where the
-// image has no sans. It is regular or bold, upright or italic, at any of the
-// sizes that the fonts image has. A sample of a book's text and the lines around a book's page are
-// in the reader's typeface instead (ReadingStyle(), SmallestReadingStyle()).
+// The image can supply a separate interface face for menus and page
+// chrome. Without one, labels use the default sans when available and
+// the page lines follow the reading face. A sample always follows the book.
 //
 // A line of text goes in a room, from the room's left edge, from its right
 // edge, or centered in it. A line too long for its room begins at the room's
@@ -89,8 +87,7 @@ class ScreenText final : private layout::GlyphSink, private layout::TextLineSink
     layout::Hyphenator* hyphenator = nullptr;
   };
 
-  // The typeface of a screen's own text.
-  static constexpr draw::FamilyId kTypeface{draw::FaceRole::kSans};
+  static constexpr draw::FamilyId kInterface{draw::FaceRole::kUi};
   // The most bytes of a text that PlaceShortened() reads; it shortens a
   // longer text whether or not it fits.
   static constexpr std::size_t kMostShortenedBytes = 160;
@@ -103,10 +100,10 @@ class ScreenText final : private layout::GlyphSink, private layout::TextLineSink
   // fonts image has. It is upright where the image has no italic.
   Style StyleAt(std::uint16_t size, Weight weight, Slant slant = Slant::kUpright) noexcept;
   // The style of text in the serif or the sans as the reader chose, whatever
-  // typeface the open book's body is in, at the size that the reader chose and
-  // in the image's smallest size.
+  // typeface the open book's body is in, at the chosen size.
   Style ReadingStyle() noexcept { return ReadingStyleAt(setting_.Size()); }
-  Style SmallestReadingStyle() noexcept;
+  // Both page lines use the smallest interface size or the smallest reading step.
+  Style PageLineStyle() noexcept;
 
   // How wide `text` is in `style`, in pixels.
   std::int32_t Width(std::string_view text, const Style& style) noexcept;

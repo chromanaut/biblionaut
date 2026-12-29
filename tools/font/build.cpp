@@ -1162,9 +1162,8 @@ Built BuildImage(const Preset& preset) {
       }
       lenders.push_back({.face = lenderFonts.back()->Get(), .file = &files[after]});
     }
-    // A monospace face has no outlines, because a drop cap is never drawn in
-    // one.
-    if (!outlineCharacters.empty() && file.role != draw::FaceRole::kMono) {
+    // Drop caps never use monospace or interface faces.
+    if (!outlineCharacters.empty() && file.role != draw::FaceRole::kMono && file.role != draw::FaceRole::kUi) {
       OutlinedFace outlined;
       outlined.family = file.family;
       if (OutlinesOf(font.Get(), file, outlineCharacters, outlined)) {
@@ -1210,7 +1209,8 @@ Built BuildImage(const Preset& preset) {
                                ": its tables of kerning are truncated, or point outside themselves: the tool uses "
                                "the parts it can read");
     }
-    for (const std::uint16_t size : preset.sizes) {
+    const auto& sizes = file.role == draw::FaceRole::kUi && !preset.uiSizes.empty() ? preset.uiSizes : preset.sizes;
+    for (const std::uint16_t size : sizes) {
       DrawnFace drawn;
       drawn.family = file.family;
       if (!DrawFace(font.Get(), file, lenders, size, characters, forms, plan.extra, drawn, built.error)) {

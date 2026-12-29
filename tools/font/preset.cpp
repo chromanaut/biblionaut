@@ -16,7 +16,7 @@ namespace {
 // root, such as "/", or on Windows "C:\" and the like.
 bool IsAbsolute(std::string_view path) { return std::filesystem::path(path).has_root_directory(); }
 
-constexpr std::array<std::string_view, 4> kRoleNames = {"serif", "sans", "mono", "fallback"};
+constexpr std::array<std::string_view, 5> kRoleNames = {"serif", "sans", "mono", "fallback", "ui"};
 constexpr std::array<std::string_view, 4> kStyleNames = {"regular", "bold", "italic", "bold-italic"};
 
 std::string_view Trimmed(std::string_view text) {
@@ -138,7 +138,7 @@ namespace {
 // Adds the settings in one preset's text to `preset`. Returns false, and
 // sets the preset's error, at the first line that is wrong.
 bool AddPreset(Preset& preset, std::string_view text, std::string_view folder) {
-  std::array<std::optional<std::uint8_t>, 4> active{};
+  std::array<std::optional<std::uint8_t>, kRoleNames.size()> active{};
   std::size_t lineNumber = 0;
   while (!text.empty()) {
     ++lineNumber;
@@ -180,7 +180,12 @@ bool AddPreset(Preset& preset, std::string_view text, std::string_view folder) {
       preset.families.push_back({{kind, number}, std::string(line)});
       continue;
     }
-    if (word == "sizes") {
+    if (word == "sizes" || word == "ui-sizes") {
+      auto& sizes = word == "sizes" ? preset.sizes : preset.uiSizes;
+      if (line.empty()) {
+        preset.error = At(lineNumber, "no sizes are given");
+        return false;
+      }
       while (!line.empty()) {
         const std::string_view number = FirstWord(line);
         unsigned size = 0;
@@ -191,7 +196,7 @@ bool AddPreset(Preset& preset, std::string_view text, std::string_view folder) {
                                             std::to_string(kLargestSize) + ", not '" + std::string(number) + "'");
           return false;
         }
-        preset.sizes.push_back(static_cast<std::uint16_t>(size));
+        sizes.push_back(static_cast<std::uint16_t>(size));
       }
       continue;
     }
@@ -247,8 +252,8 @@ bool AddPreset(Preset& preset, std::string_view text, std::string_view folder) {
     if (role == kRoleNames.end()) {
       preset.error =
           At(lineNumber,
-             "a line begins with sizes, characters, family, outlines, small-capitals, oldstyle-figures, or a "
-             "role (serif, sans, mono, fallback), not '" +
+             "a line begins with sizes, ui-sizes, characters, family, outlines, small-capitals, oldstyle-figures, or a "
+             "role (serif, sans, mono, fallback, ui), not '" +
                  std::string(word) + "'");
       return false;
     }
@@ -308,8 +313,17 @@ void FinishPreset(Preset& preset) {
       return;
     }
   }
-  std::sort(preset.sizes.begin(), preset.sizes.end());
-  preset.sizes.erase(std::unique(preset.sizes.begin(), preset.sizes.end()), preset.sizes.end());
+  const auto isUi = [](const FaceFile& file) { return file.role == draw::FaceRole::kUi; };
+  if (!preset.uiSizes.empty() || std::ranges::any_of(preset.faces, isUi)) {
+    if (std::ranges::none_of(preset.faces, [&](const FaceFile& file) { return isUi(file) && file.style == 0; })) {
+      preset.error = "the interface needs a regular face";
+      return;
+    }
+  }
+  for (auto* sizes : {&preset.sizes, &preset.uiSizes}) {
+    std::sort(sizes->begin(), sizes->end());
+    sizes->erase(std::unique(sizes->begin(), sizes->end()), sizes->end());
+  }
   preset.ok = true;
 }
 

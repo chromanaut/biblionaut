@@ -135,8 +135,10 @@ The drawer then omits both the Back button hint and the touch target in the titl
 
 `ui::MenuDrawer` (`ui/menu_drawer.h`) draws the list that a menu shows as a separate page, in a [glyph panel](text-viewer.md), for any screen with a menu; [The book viewer's menu](book-menu.md) describes the book viewer's.
 The drawer stacks the parts of a page, such as its title bar and its rows, whose sizes and gaps are stated in one place ([The parts of a page](page-parts.md)).
-The text is in the fonts image's sans, whatever the reader reads in, so that a menu does not look like a page of a book, and in the reader's typeface where the image has no sans.
-Its size follows from the page's width: 22 pixels on an X4, with the title at 26, and 26 and 30 on a T5.
+The labels use the [interface face](screen-text.md) if installed, then the default sans or the reader's typeface.
+The page width determines the requested sizes.
+On an X4 the drawer asks for 22 px labels and a 26 px title, and on a T5 for 26 and 30 px.
+The closest available size wins, with ties going to the smaller size.
 So a menu looks the same at every size that the reader chooses to read in, and choosing one moves none of its rows.
 
 On a panel with rounded corners, the drawer checks how much room each band has between the corners ([The glyph panel](text-viewer.md)).
@@ -205,7 +207,7 @@ For a screen that the device shows while it sleeps ([The sleep drawer](sleep-dra
 `DrawCaption()` clears the page first and returns the top of the text, under which the screen places a picture.
 `DrawBand()` keeps the page that the panel holds, leaves out of it the battery's charge and whatever reaches the band, which begins half a line above the text, and places the text in bold.
 
-For a book's page, the drawer also places a line above the page's text and a line below it, in the image's smallest size and the typeface that the reader chose ([The lines above and below a page](page-chrome.md)).
+For a book's page, the drawer also places a line above the page's text and a line below it, in the smallest interface size or, without an interface face, the smallest size of the reader's typeface ([The lines above and below a page](page-chrome.md)).
 `DrawPageLines()` keeps the text on the panel and places the battery level at the top right, the chapter page number at the bottom left and the book percentage at the bottom right.
 It centers both titles on the page and reserves a gap of one line height beside each corner label.
 It cuts a part too long for its room short at a character, leaves out the spaces before the cut, and ends the part with an ellipsis; the longest part it reads is 160 bytes.

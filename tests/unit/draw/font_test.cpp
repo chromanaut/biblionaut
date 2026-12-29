@@ -997,7 +997,7 @@ TEST(FontImage, RejectsAFaceWhoseTablesLieOutsideIt) {
   }
   // A role or a style that does not exist.
   std::vector<std::uint8_t> image = good;
-  image[record] = 4;
+  image[record] = 5;
   EXPECT_EQ(fonts.Open(image), FontStatus::kBadImage);
   image = good;
   image[record + 1] = 4;

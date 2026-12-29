@@ -39,7 +39,7 @@ class SizeMetrics {
 
   // Keep the font and optional image readable and unchanged and the
   // separate workspace writable. Ranges increase without overlap.
-  // The role must be serif or sans. A mapped face skips the font's
+  // The role must be serif, sans or mono. A mapped face skips the font's
   // kerning lookups. The workspace bounds
   // both PrepareParagraph and Choose (draw::KerningTable::WorkBytes).
   [[nodiscard]] bool Open(std::span<const std::uint8_t> font, draw::FaceRole role, std::span<const CodePoints> ranges,

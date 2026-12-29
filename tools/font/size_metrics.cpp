@@ -44,7 +44,8 @@ struct SizeMetrics::Source {
 
   bool OpenFont(std::span<const std::uint8_t> bytes, draw::FaceRole role) {
     if (bytes.empty() || bytes.size() > static_cast<std::size_t>(std::numeric_limits<FT_Long>::max()) ||
-        (role != draw::FaceRole::kSerif && role != draw::FaceRole::kSans) || FT_Init_FreeType(&library) != 0 ||
+        (role != draw::FaceRole::kSerif && role != draw::FaceRole::kSans && role != draw::FaceRole::kMono) ||
+        FT_Init_FreeType(&library) != 0 ||
         FT_New_Memory_Face(library, bytes.data(), static_cast<FT_Long>(bytes.size()), 0, &font) != 0 ||
         !FT_IS_SCALABLE(font)) {
       return false;

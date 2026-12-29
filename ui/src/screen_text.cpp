@@ -49,11 +49,16 @@ ScreenText::Style ScreenText::StyleAt(std::uint16_t size, Weight weight, Slant s
   if (slant == Slant::kItalic) {
     style |= draw::kItalic;
   }
-  const layout::FaceSetting::FaceLine line = setting_.LineIn(kTypeface, style, size);
+  const auto family =
+      setting_.Catalog().NearestSize({kInterface, 0}, 1) != 0 ? kInterface : draw::FamilyId{draw::FaceRole::kSans};
+  const layout::FaceSetting::FaceLine line = setting_.LineIn(family, style, size);
   return {.number = line.style, .lineHeight = line.lineHeight, .baseline = line.baseline};
 }
 
-ScreenText::Style ScreenText::SmallestReadingStyle() noexcept {
+ScreenText::Style ScreenText::PageLineStyle() noexcept {
+  if (const auto size = setting_.Catalog().NearestSize({kInterface, 0}, 1); size != 0) {
+    return StyleAt(size, Weight::kRegular);
+  }
   const std::span<const std::uint16_t> sizes = setting_.Steps();
   return ReadingStyleAt(sizes.empty() ? setting_.Size() : sizes.front());
 }

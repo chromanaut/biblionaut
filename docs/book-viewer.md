@@ -137,7 +137,7 @@ So a second swipe made before the panel shows the menu does not land on Back and
 ## The menu
 
 The menu is a separate page, shown with a fast refresh ([Drawing a menu](menus.md#drawing-a-menu)).
-It is in the fonts image's sans at a size of its own, whatever size and typeface the reader chose for books.
+It uses the [screen text](screen-text.md) face and sizes independently of the book.
 It shows the list's title in bold with a line under it, and below that a row for each item, with an outline around the marked row and the option in force in bold.
 When a list is too long for the page, the menu shows one page of items at a time: the page that holds the mark.
 On the X4 and the X3, a strip at the page's foot says what each of the four buttons below it does.
@@ -174,7 +174,7 @@ The desktop rejects a value that is not a number.
 
 ## The lines above and below a page
 
-Each page of a book has a line above its text and a line below it, drawn in the fonts image's smallest size in the typeface that the reader chose ([Drawing a menu](menus.md#drawing-a-menu)).
+Each page of a book has a line above its text and a line below it, drawn in the smallest interface size or, without an interface face, the smallest size of the reader's typeface ([Drawing a menu](menus.md#drawing-a-menu)).
 The header centers the book's title and shows the battery charge at the right, such as "55%".
 The footer shows the [section's page number and count](section-pages.md) at the left, such as "12/34", centers the section title and shows the [book percentage](book-progress.md) at the right.
 A tilde marks an estimate such as "~37%" until the viewer finishes importing the book.

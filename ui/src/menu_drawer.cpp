@@ -293,12 +293,12 @@ void MenuDrawer::DrawBand(std::string_view text, GlyphPanel& panel, std::uint16_
 }
 
 std::int32_t MenuDrawer::PageLineRoom() noexcept {
-  const std::int32_t lineHeight = text_.SmallestReadingStyle().lineHeight;
+  const std::int32_t lineHeight = text_.PageLineStyle().lineHeight;
   return lineHeight + (lineHeight / 3);
 }
 
 void MenuDrawer::DrawPageLines(const PageLines& lines, GlyphPanel& panel, std::uint16_t margin) noexcept {
-  const ScreenText::Style style = text_.SmallestReadingStyle();
+  const ScreenText::Style style = text_.PageLineStyle();
   const std::int32_t width = panel.PageWidth();
   const Room page{.left = margin, .right = width - margin};
 

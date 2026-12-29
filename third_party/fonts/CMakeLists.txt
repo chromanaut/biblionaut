@@ -151,10 +151,21 @@ bn_font_file(courier-prime "${bn_courier_url}/fonts/ttf/CourierPrime-Bold.ttf"
 bn_font_license(courier-prime courier-prime-license.txt "${bn_courier_url}/OFL.txt"
                 9a755af092b494944c99f471be6fddd19b006a448fefdc4717e4ee0aa09a97b0)
 
+# Barlow supplies only the interface of the optional built-in font pack.
+set(bn_barlow_url "https://raw.githubusercontent.com/google/fonts/6d63f9ffb47704699f74fed2aa77f378bd908081/ofl/barlow")
+bn_font_file(barlow "${bn_barlow_url}/Barlow-Regular.ttf"
+             95aa02c7c43096e0dd44d787ba6216864a67157e402adab59b35572e0c1577ea)
+bn_font_file(barlow "${bn_barlow_url}/Barlow-Bold.ttf"
+             84e6a4d61e7c3e21f3c50ea6a4f7e5303a3467864c038be6ea3759bab8d547f9)
+bn_font_file(barlow "${bn_barlow_url}/Barlow-Italic.ttf"
+             70cf45c354af39e55082fd506e748cc6a0a1812949875f99ded3f76bf691e4ca)
+bn_font_license(barlow barlow-license.txt "${bn_barlow_url}/OFL.txt"
+                186d750eb496a4c17a76385f82be6aea2ac1cf2de074a811d63786cf374ea73f)
+
 # Defines a target for each family (bn_font_files_noto and so on), so that
 # the downloads above are part of the build, and passes the lists to
 # whoever added this directory.
-foreach(family noto plex source courier-prime)
+foreach(family noto plex source courier-prime barlow)
   add_custom_target(bn_font_files_${family} DEPENDS ${BN_FONT_FILES_${family}} ${BN_FONT_LICENSES_${family}})
   set(BN_FONT_FILES_${family} "${BN_FONT_FILES_${family}}" PARENT_SCOPE)
   set(BN_FONT_LICENSES_${family} "${BN_FONT_LICENSES_${family}}" PARENT_SCOPE)

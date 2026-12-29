@@ -599,9 +599,21 @@ if(BN_FONT_TOOL)
     DEPENDS bn-reader-book VERBATIM)
   add_custom_target(reader-book DEPENDS "${bn_reader_book}" "${bn_runtime_book}" "${bn_mixed_book}" "${bn_control_book}"
     "${bn_sizes_book}" "${bn_range_book}" "${bn_menu_book}")
+  # Use the same builder as builtin-fonts with only a few installed letters.
+  set(bn_test_pack "${CMAKE_BINARY_DIR}/builtin-test.bin")
+  set(bn_test_preset "${CMAKE_CURRENT_SOURCE_DIR}/builtin.preset")
+  set(bn_test_files "${BN_FONTS_DIR}/noto/NotoSerif-Regular.ttf" "${BN_FONTS_DIR}/noto/NotoSans-Regular.ttf"
+                    "${BN_FONTS_DIR}/noto/NotoSansMono-Regular.ttf")
+  add_custom_command(OUTPUT "${bn_test_pack}"
+    BYPRODUCTS "${CMAKE_BINARY_DIR}/builtin-test.bnfn"
+    COMMAND bn-font build "${bn_test_preset}" --fonts "${BN_FONTS_DIR}" --out "${CMAKE_BINARY_DIR}/builtin-test.bnfn"
+    COMMAND bn-builtin-pack "${CMAKE_BINARY_DIR}/builtin-test.bnfn" ${bn_test_files} "${bn_test_pack}"
+    DEPENDS bn-font bn-builtin-pack "${bn_test_preset}" ${bn_test_files} "${BN_FONTS_DIR}/barlow/Barlow-Regular.ttf"
+    VERBATIM)
+  add_custom_target(test-font-pack DEPENDS "${bn_test_pack}")
   # Exercise the real viewer with the runtime font tools only in this test.
   bn_add_unit_test(font_reader_tests
-    SOURCES unit/tools/font_reader_test.cpp
+    SOURCES unit/tools/font_reader_test.cpp unit/tools/builtin_face_test.cpp
     LIBS bn_reader bn_hw bn_font_tool freetype ZLIB::ZLIB bn_hyph_en_us)
   target_compile_definitions(font_reader_tests PRIVATE "BN_TEST_NOTO_DIR=\"${BN_FONTS_DIR}/noto\"")
   target_compile_definitions(font_reader_tests PRIVATE "BN_TEST_READER_PLAN=\"${CMAKE_BINARY_DIR}/serif.plan\"")
@@ -614,7 +626,8 @@ if(BN_FONT_TOOL)
   target_compile_definitions(font_reader_tests PRIVATE "BN_TEST_SIZES_BOOK=\"${bn_sizes_book}\"")
   target_compile_definitions(font_reader_tests PRIVATE "BN_TEST_RANGE_BOOK=\"${bn_range_book}\"")
   target_compile_definitions(font_reader_tests PRIVATE "BN_TEST_MENU_BOOK=\"${bn_menu_book}\"")
-  add_dependencies(font_reader_tests reader-plan reader-book)
+  target_compile_definitions(font_reader_tests PRIVATE "BN_TEST_PACK=\"${bn_test_pack}\"")
+  add_dependencies(font_reader_tests reader-plan reader-book test-font-pack)
   # The corpus comparison needs the complete default image. Keep it
   # separate from the unit tests, which build just the faces they use.
   # Every build compiles it, so that a change to the viewer cannot break

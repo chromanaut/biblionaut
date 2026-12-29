@@ -423,6 +423,26 @@ TEST(ShelfImporter, ImportsTheStartOfALongChapterAndThenAllOfIt) {
   EXPECT_EQ(fixture.importer.ChaptersImported(), 2U);
 }
 
+TEST(ShelfImporter, SavesNoPlacesOfContentsEntriesForAChaptersStart) {
+  Fixture fixture;
+  std::vector<bn::test::BookFile> files = bn::test::BookOfChapters(1, kLongChapter);
+  bn::test::AddContents(files, {{.label = "a part", .target = "text/c0.xhtml#part"}});
+  for (bn::test::BookFile& file : files) {
+    if (file.name == "OPS/text/c0.xhtml") {
+      file.contents.replace(file.contents.find("<p>"), 3, "<p id=\"part\">");
+    }
+  }
+  fixture.storage.Put(std::string(kEpub), bn::test::Epub(files));
+  fixture.MakeBundle();
+  ASSERT_TRUE(fixture.Open());
+  const std::string places = fixture.shelf.BundlePath() + ".toc";
+  ASSERT_TRUE(fixture.Import(0, {.characters = 100, .id = {}}));
+  ASSERT_EQ(fixture.StateOf(0), ChapterState::kStarted);
+  EXPECT_FALSE(fixture.storage.entries.contains(places));
+  ASSERT_TRUE(fixture.Import(0));
+  EXPECT_TRUE(fixture.storage.entries.contains(places));
+}
+
 TEST(ShelfImporter, StopsAnImportOfAWholeChapterAfterItsStartWhereThatIsEnoughNow) {
   Fixture fixture(2, kLongChapter);
   fixture.MakeBundle();

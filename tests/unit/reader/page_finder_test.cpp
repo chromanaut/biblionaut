@@ -26,6 +26,7 @@
 #include "layout/chapter_lines.h"
 #include "layout/face_measure.h"
 #include "layout/face_setting.h"
+#include "reader/book_shelf.h"
 #include "reader/page_count.h"
 #include "reader/page_pictures.h"
 #include "reader/page_preparation.h"
@@ -313,6 +314,56 @@ TEST(PageFinder, LaysOutAheadThePagesThatEndBeforeAChaptersStartDoes) {
   EXPECT_TRUE(fixture.finder.AheadSet(0, second));
 }
 
+TEST(PageFinder, CountsNoPagesOfAChaptersStart) {
+  for (const bool started : {false, true}) {
+    Fixture fixture;
+    fixture.fonts.Close();
+    fixture.image = bn::test::WithLines(fixture.image, {}, 0);
+    ASSERT_EQ(fixture.fonts.Open(fixture.image), bn::draw::FontStatus::kOk);
+    ASSERT_TRUE(fixture.setting.Choose(fixture.choices));
+    fixture.Open({started ? Started(11) : Paragraphs(11)});
+    fixture.finder.Go({.chapter = 0, .entry = Entry::kStart, .place = {}, .direction = 1});
+    ASSERT_EQ(fixture.Look(), Found::kPage);
+    fixture.finder.AheadStep(0, fixture.finder.Page().next, UINT64_MAX);
+    fixture.finder.CopyAhead();
+    EXPECT_EQ(fixture.finder.CanCount(0), !started);
+    EXPECT_EQ(fixture.finder.CountKey(0).has_value(), !started);
+  }
+}
+
+TEST(PageFinder, NeedsAllOfAChapterForAPlaceWhereItsStartEnds) {
+  Fixture fixture;
+  fixture.Open({Started(20), Paragraphs(3)});
+  fixture.finder.Go({.chapter = 0, .entry = Entry::kDown, .place = {.block = 20, .into = 0}, .direction = 1});
+  ASSERT_EQ(fixture.Look(), Found::kNotImported);
+  EXPECT_EQ(fixture.finder.Wanted().chapter, 0U);
+  EXPECT_EQ(fixture.finder.StartWanted().characters, 0U);
+}
+
+TEST(PageFinder, AsksForTheStartOfAnotherChapterAfterItNeededAllOfOne) {
+  Fixture fixture;
+  fixture.Open({Started(7), NotImported()});
+  const PageFinder::Goal pastStart{
+      .chapter = 0, .entry = Entry::kDown, .place = {.block = 7, .into = 0}, .direction = 1};
+  fixture.finder.Go(pastStart);
+  ASSERT_EQ(fixture.Look(), Found::kNotImported);
+  ASSERT_EQ(fixture.finder.StartWanted().characters, 0U);
+  // The caller looks for another page.
+  fixture.finder.Go({.chapter = 1, .entry = Entry::kStart, .place = {}, .direction = 1});
+  ASSERT_EQ(fixture.Look(), Found::kNotImported);
+  EXPECT_GE(fixture.finder.StartWanted().characters, PageFinder::kStartCharacters);
+  // The finder itself goes on to the next chapter: once all of the first is
+  // imported, it turns out to have no more than its start had.
+  fixture.finder.Go(pastStart);
+  ASSERT_EQ(fixture.Look(), Found::kNotImported);
+  fixture.file.Close();
+  fixture.Open({Paragraphs(7), NotImported()});
+  fixture.finder.Again();
+  ASSERT_EQ(fixture.Look(), Found::kNotImported);
+  EXPECT_EQ(fixture.finder.Wanted().chapter, 1U);
+  EXPECT_GE(fixture.finder.StartWanted().characters, PageFinder::kStartCharacters);
+}
+
 TEST(PageFinder, NeedsAllOfAChapterThatItEntersAtItsEnd) {
   Fixture fixture;
   fixture.Open({Started(20), Paragraphs(3)});
@@ -323,6 +374,12 @@ TEST(PageFinder, NeedsAllOfAChapterThatItEntersAtItsEnd) {
   fixture.finder.Go({.chapter = 1, .entry = Entry::kUp, .place = {}, .direction = -1});
   ASSERT_EQ(fixture.Look(), Found::kNotImported);
   EXPECT_EQ(fixture.finder.Wanted().chapter, 0U);
+  EXPECT_EQ(fixture.finder.StartWanted().characters, 0U);
+  // One of which nothing is imported.
+  fixture.file.Close();
+  fixture.Open({NotImported(), Paragraphs(3)});
+  fixture.finder.Go({.chapter = 0, .entry = Entry::kEnd, .place = {}, .direction = -1});
+  ASSERT_EQ(fixture.Look(), Found::kNotImported);
   EXPECT_EQ(fixture.finder.StartWanted().characters, 0U);
 }
 
@@ -411,6 +468,27 @@ TEST(PageFinder, OpensABookInTheStartOfAChapterOnlyWhereItWasLeftInIt) {
     ASSERT_EQ(fixture.Look(), Found::kPage);
     EXPECT_EQ(fixture.finder.Page().first, (ChapterPlace{.block = block, .into = 0}));
   }
+}
+
+TEST(PageFinder, NeedsAllOfAChapterForAPlaceThatWasLeftUnderOtherTextRules) {
+  // The finder finds such a place by where its block began in the document,
+  // which may be after the start. Paragraph 0 begins at byte 100, and each other
+  // 100 bytes after the one before it.
+  Fixture fixture;
+  fixture.Open({Started(20)});
+  bn::epub::SavedPlace place;
+  bn::epub::PlaceTheBook(fixture.bundle.Book(), place);
+  place.textRules = static_cast<std::uint16_t>(place.textRules + 1);
+  place.block = 12;
+  place.source = 2500;
+  fixture.finder.GoWhereLeft(place);
+  ASSERT_EQ(fixture.Look(), Found::kNotImported);
+  EXPECT_EQ(fixture.finder.StartWanted().characters, 0U);
+  fixture.file.Close();
+  fixture.Open({Paragraphs(40)});
+  fixture.finder.Again();
+  ASSERT_EQ(fixture.Look(), Found::kPage);
+  EXPECT_EQ(fixture.finder.Page().first.block, 24U);
 }
 
 TEST(PageFinder, FindsThePageWhereABookWasLeftOnceItsChapterIsImported) {
@@ -583,6 +661,23 @@ TEST(PagePreparation, PausesCountingAtTheBudgetAndKeepsThePreparedLayout) {
   EXPECT_TRUE(fixture.finder.CanTakeAhead({.chapter = 0, .entry = Entry::kDown, .place = page.next, .direction = 1}));
   preparation.ResetCount();
   EXPECT_FALSE(preparation.NumberOf(0, fixture.finder.AheadPage()));
+}
+
+TEST(PagePreparation, WaitsForNoCountToAlignAPageOfAChaptersStart) {
+  for (const bool started : {false, true}) {
+    Fixture fixture;
+    fixture.Open({started ? Started(40) : Paragraphs(40)});
+    fixture.finder.Go({.chapter = 0, .entry = Entry::kStart, .place = {}, .direction = 1});
+    ASSERT_EQ(fixture.Look(), Found::kPage);
+    bn::reader::PagePreparation preparation(fixture.finder, fixture.setting, fixture.clock, fixture.stream,
+                                            fixture.storage);
+    const bn::reader::BookShelf shelf(fixture.storage, fixture.clock, fixture.stream);
+    preparation.BeginAligning();
+    // The page shown, in another size.
+    const auto aligning = preparation.AlignStep(
+        shelf, {.chapter = 0, .entry = Entry::kAbout, .place = {.block = 7, .into = 0}, .direction = 0}, false, 0);
+    EXPECT_EQ(aligning == bn::reader::PagePreparation::Aligning::kDone, started);
+  }
 }
 
 TEST(PagePreparation, ReturnsACountedPageOnlyForARequestThatCouldBeginBetweenTwo) {

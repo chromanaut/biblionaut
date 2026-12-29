@@ -554,16 +554,28 @@ void ExpectStartOf(const ImportFixture& whole, const ImportFixture& start) {
 TEST(ChapterImport, StopsAtTheFirstBlockEndByWhichItHasTheCharactersAskedFor) {
   ImportFixture f;
   f.start = {.characters = 95, .documentBytes = kLongDocument, .id = {}};
-  ASSERT_EQ(f.Import(Page(TenLetters(300))), ImportStatus::kOk);
+  const std::string document = Page(TenLetters(300));
+  ASSERT_EQ(f.Import(document), ImportStatus::kOk);
   EXPECT_EQ(f.chapter.state, ChapterState::kStarted);
   EXPECT_EQ(f.chapter.reason, 0);
   EXPECT_EQ(f.blocks.size(), 10U);
   EXPECT_EQ(f.chapter.characters, 100U);
+  // The segment records the part of the document that it was made from, up to
+  // the end tag of the tenth paragraph.
+  EXPECT_EQ(f.reader.SourceBytes(), document.find("<p>") + (std::size_t{17} * 10) - 4);
   // The importer imports all of the next chapter, unless it is asked again.
   f.start.reset();
-  ASSERT_EQ(f.Import(Page(TenLetters(300))), ImportStatus::kOk);
+  ASSERT_EQ(f.Import(document), ImportStatus::kOk);
   EXPECT_EQ(f.chapter.state, ChapterState::kWhole);
   EXPECT_EQ(f.blocks.size(), 300U);
+}
+
+TEST(ChapterImport, StopsWhereABlockElementOpensInsideTheBlockThatHasTheCharacters) {
+  ImportFixture f;
+  f.start = {.characters = 10, .documentBytes = kLongDocument, .id = {}};
+  ASSERT_EQ(f.Import(Page("<div>ten letter<p>ten letter</p></div>" + TenLetters(10))), ImportStatus::kOk);
+  EXPECT_EQ(f.chapter.state, ChapterState::kStarted);
+  EXPECT_EQ(f.blocks.size(), 1U);
 }
 
 TEST(ChapterImport, ImportsAStartAsTheFirstBlocksOfTheWholeChapterWhereverItStops) {
@@ -573,7 +585,8 @@ TEST(ChapterImport, ImportsAStartAsTheFirstBlocksOfTheWholeChapterWhereverItStop
   std::string body = "<h1 id='top'>One</h1><p class='first'><span class='cap'>A</span> paragraph.</p>";
   for (int i = 0; i < 12; ++i) {
     const std::string n = std::to_string(i);
-    body += "<p id='p" + n + "'>Text <i>of a <a href='#top'>link " + n + "</a></i>, <b>bold</b>.</p>";
+    body += "<p id='p" + n + "'>Text <i>of a <a href='#top'>link ";
+    body += n + "</a></i>, <b>bold</b>.</p>";
     body += "<p><img src='p" + n + ".png' alt='a'/></p><p>Two<br/><img src='q.png' alt='b'/><br/>lines.</p>";
     body += "<ol start='3'><li>one<ul><li>inner</li></ul></li><li id='l" + n + "'></li><li>three</li></ol>";
     body += "<div style='float:left'><img src='c.png' alt='T'/></div><p>he rest of it.</p>";
@@ -651,6 +664,10 @@ TEST(ChapterImport, StopsAfterTheTextThatFollowsTheIdAskedFor) {
   // The id is 6 characters into block 50, and the 9 after it count.
   EXPECT_EQ(f.blocks.size(), 55U);
   EXPECT_EQ(f.anchors, (Strings{"page 0 0", "here 50 6"}));
+  // The next chapter has the id too, but nothing asked for its start.
+  f.start.reset();
+  ASSERT_EQ(f.Import(document), ImportStatus::kOk);
+  EXPECT_EQ(f.chapter.state, ChapterState::kWhole);
   // The document does not have the id.
   f.start = {.characters = 40, .documentBytes = kLongDocument, .id = "elsewhere"};
   ASSERT_EQ(f.Import(document), ImportStatus::kOk);
@@ -804,6 +821,26 @@ TEST(ChapterImport, RefusesToUseIncompleteNamesForTheRestOfADocument) {
     EXPECT_EQ(f.importer.Reason(), ImportReason::kUnreadable);
     EXPECT_EQ(f.importer.Chapter().segmentBytes, 0U);
   }
+}
+
+TEST(ChapterImport, StopsNowhereInADocumentWhoseNamesAreIncomplete) {
+  // The pass for names fails before the hidden paragraph, and the pass for text
+  // does not. A start that went on past that place would show the paragraph.
+  const std::string page = Page("<p>Visible.</p><p class='gone'>Hidden.</p>" + TenLetters(50));
+  ImportFixture f(24576, 2048);
+  f.book.Put(kChapter, page);
+  f.book.Put("text/book.css", SheetOfManyRules(400));
+  FakeDocument document(f.book, kChapter);
+  ASSERT_EQ(f.importer.Begin(document, f.sheets, f.xml, f.file, f.bundle.DataEnd(), "en", nullptr, nullptr, nullptr),
+            ImportStatus::kOk);
+  f.importer.StopAfter({.characters = 100, .documentBytes = kLongDocument, .id = {}});
+  while (f.importer.Step()) {
+    f.book.FailAfter(kChapter, document.opens == 1 ? page.find("<p class=") : FakeBook::kNever);
+  }
+  EXPECT_EQ(f.importer.Status(), ImportStatus::kOk);
+  EXPECT_TRUE(f.importer.ChoseRules());
+  EXPECT_EQ(f.importer.Chapter().state, ChapterState::kRefused);
+  EXPECT_EQ(f.importer.Reason(), ImportReason::kUnreadable);
 }
 
 TEST(ChapterImport, KeepsTheReadablePartWhenBothPassesFailAtTheSamePlace) {

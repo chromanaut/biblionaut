@@ -403,6 +403,24 @@ TEST(BookViewer, OpensABookAgainWhereOnlyTheStartOfItsChapterWasImported) {
   EXPECT_FALSE(fixture.Said("could not")) << fixture.AllLines();
 }
 
+TEST(BookViewer, EstimatesTheTimeLeftInAChapterOnlyOnceItHasImportedAllOfIt) {
+  for (const auto reach : {ImportReach::kNothing, ImportReach::kNextChapter}) {
+    Fixture fixture;
+    fixture.importAhead = reach;
+    LongChapters(fixture, 2);
+    fixture.Start();
+    fixture.Settle();
+    // The page is drawn again, now that the rest of the chapter may be imported.
+    fixture.Go(Button::kDown);
+    const bool started = reach == ImportReach::kNothing;
+    ASSERT_EQ(fixture.StateOf("book", 0), started ? ChapterState::kStarted : ChapterState::kWhole);
+    ASSERT_TRUE(fixture.Choose({"Reading statistics"}, true)) << fixture.AllLines();
+    ASSERT_EQ(fixture.viewer->ShownMenuLabel(6), "Chapter");
+    EXPECT_EQ(fixture.viewer->ShownMenuText(6).value == "Unavailable", started)
+        << fixture.viewer->ShownMenuText(6).value;
+  }
+}
+
 TEST(BookViewer, FreesTheImporterBeforeTheNextChapterOnceDownHasShownThePageWrittenAhead) {
   Fixture fixture;
   fixture.importAhead = ImportReach::kRestOfBook;

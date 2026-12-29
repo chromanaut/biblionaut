@@ -700,6 +700,36 @@ TEST(BookViewer, WaitsForAnUnimportedContinuationBeforeShowingASectionTotal) {
   }
 }
 
+TEST(BookViewer, ShowsNoSectionTotalWhereOnlyTheStartOfTheNextDocumentIsImported) {
+  const NumberReader reader(true);
+  Fixture fixture;
+  EnablePageIndex(fixture);
+  // The section has a document of 600 paragraphs, which settles the body class,
+  // and a long one.
+  auto files = bn::test::BookOfChapters(2, 600, "xx xx xx xx");
+  bn::test::AddContents(files, {{.label = "one", .target = "text/c0.xhtml"}});
+  for (auto& file : files) {
+    if (file.name == "OPS/text/c1.xhtml") {
+      std::string more;
+      for (int i = 0; i < 4000; ++i) {
+        more += "<p>xx xx xx xx</p>\n";
+      }
+      file.contents.insert(file.contents.find("<p>"), more);
+    }
+  }
+  fixture.storage.Put("/books/book.epub", bn::test::Epub(files));
+  fixture.EpubBook("book", "/books/book.epub", 2, 600, {0});
+  fixture.Start();
+  fixture.Settle();
+  fixture.Go(Button::kRight);
+  ASSERT_EQ(fixture.StateOf("book", 1), bn::epub::ChapterState::kStarted) << fixture.AllLines();
+  fixture.Go(Button::kLeft);
+  ASSERT_EQ(fixture.viewer->Chapter(), 0U);
+  fixture.Press(Button::kDown);
+  fixture.TickUntilShown();
+  EXPECT_EQ(reader.Read(fixture), "") << fixture.AllLines();
+}
+
 TEST(BookViewer, ALongSectionReleasesTheWorkspaceForAnIllustratedPage) {
   const NumberReader reader(true);
   Fixture fixture;

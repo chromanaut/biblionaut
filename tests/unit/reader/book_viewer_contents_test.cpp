@@ -411,6 +411,34 @@ TEST(BookViewer, ShowsTheEntryChosenInALongChapterBeforeItHasImportedAllOfIt) {
   }
 }
 
+TEST(BookViewer, TitlesThePagesAfterAChaptersStartOnceItHasImportedTheRest) {
+  // Neither id is in the start, so no page of the start has a title. Each title
+  // has its own length, so the number of glyphs below a page tells which it is.
+  constexpr int kFootTop = 400 - bn::test::viewer::kMargin - 24 + 17 - 10;
+  std::vector<BookFile> files = bn::test::BookOfChapters(1, 4000, "xx xx xx xx");
+  bn::test::AddContents(
+      files, {{.label = "ab", .target = "text/c0.xhtml#part"}, {.label = "abcd", .target = "text/c0.xhtml#later"}});
+  const auto chapter = std::ranges::find(files, "OPS/text/c0.xhtml", &BookFile::name);
+  ASSERT_NE(chapter, files.end());
+  AddId(*chapter, 3800, "later");
+  AddId(*chapter, 1000, "part");
+  Fixture fixture;
+  fixture.pageLines = true;
+  fixture.image = bn::test::viewer::ImageWithDigits();
+  fixture.importAhead = bn::reader::BookViewer::ImportReach::kRestOfBook;
+  fixture.storage.Put("/books/book.epub", bn::test::Epub(files));
+  fixture.EpubBook("book", "/books/book.epub", 1, 4000, {});
+  fixture.Start();
+  fixture.TickUntilShown();
+  ASSERT_EQ(fixture.StateOf("book", 0), ChapterState::kStarted);
+  EXPECT_EQ(fixture.LeftsAt(kFootTop, 160).size(), 0U);
+  fixture.Settle();
+  ASSERT_EQ(fixture.StateOf("book", 0), ChapterState::kWhole);
+  ASSERT_TRUE(fixture.Choose({"Contents", "ab"})) << fixture.AllLines();
+  EXPECT_EQ(fixture.Where(), "chapter 1 at 1000+0") << fixture.AllLines();
+  EXPECT_EQ(fixture.LeftsAt(kFootTop, 160).size(), 2U);
+}
+
 TEST(BookViewer, GoesToThePlaceSavedForTheEntryChosenAndNotForTheOneBesideIt) {
   // Two entries point to ids in the second chapter. The import of the chapter
   // saves where both begin, in the same sector.

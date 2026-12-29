@@ -50,7 +50,7 @@ A push to `main` does not cancel `main`'s run in progress, so every run that sta
 GitHub keeps at most one run waiting, and cancels it before it starts when a newer push arrives, so the run that waits is always for `main`'s newest commit.
 When a push to `main` makes an open pull request conflict, `.github/workflows/conflicts.yml` cancels that pull request's runs that have not finished ([Pull requests that conflict with main](#pull-requests-that-conflict-with-main)).
 
-CI builds the firmware in seven parallel jobs.
+CI builds the firmware in twelve parallel jobs: each board's firmware with no build switch, and the one for reading books on that device.
 
 - `X4 and X3`: the firmware for the X4 and the X3, with no build switch.
 - `X4 and X3, book viewer`: the same with the book viewer (`tools/idf -DBN_BOOK_VIEWER=ON build`).
@@ -60,11 +60,12 @@ CI builds the firmware in seven parallel jobs.
 - `Metalio E-Ink 4 Plus`: the firmware for the Metalio E-Ink 4 Plus (`tools/idf --board metalio4plus build`).
 - `Eegoread A4`: the firmware for the Eegoread A4 and A4 Lite (`tools/idf --board eegoreada4 build`).
 - `Metalio E-Ink 4`: the firmware for the Metalio E-Ink 4 (`tools/idf --board metalio4 build`).
+- `T5, book viewer`, `PaperS3, book viewer`, `Metalio E-Ink 4 Plus, book viewer`, `Eegoread A4, book viewer` and `Metalio E-Ink 4, book viewer`: the same five boards with `-DBN_BOOK_VIEWER=ON`.
+  The T5's, the PaperS3's and the Metalio E-Ink 4 Plus's also have the switch that makes the firmware drive the panel (`-DBN_T5_PANEL=ON`, `-DBN_PAPERS3_PANEL=ON` and `-DBN_METALIO4PLUS_PANEL=ON`), so CI compiles and links those display drivers too.
 
 Each job tests the patched FatFS and the card's driver on the host, checks the symbols, code and size of the build listed above and reports the size in its summary.
-The Eegoread job also builds the book viewer.
-Both Eegoread builds assemble the [touch controller program](eegoreada4.md#touch) from source and verify its hash before linking it into the firmware.
-The firmware job is a matrix of these seven builds, so an entry added to the matrix makes CI build a firmware with another build switch ([Building](building.md)), or for another board, as well.
+Both Eegoread jobs assemble the [touch controller program](eegoreada4.md#touch) from source and verify its hash before linking it into the firmware.
+The firmware job is a matrix of these twelve builds, so an entry added to the matrix makes CI build a firmware with another build switch ([Building](building.md)), or for another board, as well.
 Each entry needs [limits for its size](#the-firmwares-size).
 
 The formatting check and both clang-tidy runs need the LLVM major version named in `tools/llvm-version`.

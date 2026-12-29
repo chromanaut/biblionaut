@@ -392,11 +392,13 @@ jobs:
       - name: Test
         run: ctest --preset threads
 
-  # The X4's and X3's firmware with no build switch, and with the book
-  # viewer, the firmware for reading books on a device. Each entry is named
-  # for what it builds. The book viewer is a build switch, and nothing else
-  # would compile or link its part of the firmware. Each build gets the
-  # checks and the report of its size. Another switch needs another entry.
+  # Each board's firmware with no build switch, and with the book viewer, the
+  # firmware for reading books on that device. Each entry is named for what it
+  # builds. The book viewer is a build switch, and so are the display drivers
+  # of the T5, the PaperS3 and the Metalio E-Ink 4 Plus: without the driver's
+  # switch, the firmware leaves the panel off. Only a build with a switch
+  # compiles and links what the switch adds. Each build gets the checks and
+  # the report of its size. Another switch needs another entry.
   # The firmwares of the T5, the PaperS3, the Metalio E-Ink 4 Plus, the
   # Eegoread A4 and the Metalio E-Ink 4 are built for their own chips, each
   # in its own directory (tools/idf --board t5, --board papers3, --board
@@ -426,20 +428,40 @@ jobs:
             options: ""
             board: t5
             tidy: ""
+          - name: T5, book viewer
+            options: -DBN_T5_PANEL=ON -DBN_BOOK_VIEWER=ON
+            board: t5
+            tidy: --device-only
           - name: PaperS3
             options: ""
+            board: papers3
+            tidy: --device-only
+          - name: PaperS3, book viewer
+            options: -DBN_PAPERS3_PANEL=ON -DBN_BOOK_VIEWER=ON
             board: papers3
             tidy: --device-only
           - name: Metalio E-Ink 4 Plus
             options: ""
             board: metalio4plus
             tidy: ""
+          - name: Metalio E-Ink 4 Plus, book viewer
+            options: -DBN_METALIO4PLUS_PANEL=ON -DBN_BOOK_VIEWER=ON
+            board: metalio4plus
+            tidy: --device-only
           - name: Eegoread A4
             options: ""
             board: eegoreada4
             tidy: --device-only
+          - name: Eegoread A4, book viewer
+            options: -DBN_BOOK_VIEWER=ON
+            board: eegoreada4
+            tidy: --device-only
           - name: Metalio E-Ink 4
             options: ""
+            board: metalio4
+            tidy: --device-only
+          - name: Metalio E-Ink 4, book viewer
+            options: -DBN_BOOK_VIEWER=ON
             board: metalio4
             tidy: --device-only
     runs-on: ubuntu-24.04
@@ -544,10 +566,6 @@ jobs:
       # with the real one, for each board's processor.
       - name: Sizes measured with this compiler
         run: tools/measure-size.py --build "$BUILD" layout::ChapterPager layout/src/chapter_pager.cpp
-
-      - name: Build the Eegoread book viewer
-        if: matrix.board == 'eegoreada4'
-        run: tools/idf --board eegoreada4 -DBN_BOOK_VIEWER=ON build
 
       # Saved for later runs if this one downloaded anything (the key is the
       # files' own hash), whether or not the job passed.

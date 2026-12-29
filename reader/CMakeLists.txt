@@ -21,6 +21,7 @@ add_library(bn_reader_base STATIC
   src/tour_cache.cpp
   src/book_importer.cpp
   src/book_notes.cpp
+  src/book_page.cpp
   src/book_progress.cpp
   src/book_shelf.cpp
   src/book_tour.cpp

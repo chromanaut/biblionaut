@@ -440,6 +440,7 @@ bn_add_unit_test(reader_tests
     unit/reader/workspace_test.cpp
     unit/reader/book_menu_test.cpp
     unit/reader/book_notes_test.cpp
+    unit/reader/book_page_test.cpp
     unit/reader/book_progress_test.cpp
     unit/reader/book_shelf_test.cpp
     unit/reader/book_tour_test.cpp

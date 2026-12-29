@@ -27,6 +27,7 @@
 #include "reader/book_menu.h"
 #include "reader/book_note.h"
 #include "reader/book_notes.h"
+#include "reader/book_page.h"
 #include "reader/book_progress.h"
 #include "reader/book_shelf.h"
 #include "reader/book_tour.h"
@@ -553,13 +554,13 @@ class BookViewer final : public ui::Screen, private BookMenu::Owner {
   const std::string& BookName() const noexcept { return shelf_.Name(); }
   // Whether a page of the book is shown or pending; and then its chapter, the
   // place of its first line, and the place of the line after its last.
-  bool HasPage() const noexcept { return hasPage_; }
-  std::size_t Chapter() const noexcept { return chapter_; }
-  layout::ChapterPlace First() const noexcept { return page_.first; }
-  layout::ChapterPlace Next() const noexcept { return page_.next; }
+  bool HasPage() const noexcept { return page_.Exists(); }
+  std::size_t Chapter() const noexcept { return page_.Chapter(); }
+  layout::ChapterPlace First() const noexcept { return page_.First(); }
+  layout::ChapterPlace Next() const noexcept { return page_.Next(); }
   // Whether that page is a note, and the title and text of the last note
   // drawn.
-  Note PageNote() const noexcept { return note_; }
+  Note PageNote() const noexcept { return page_.Note(); }
   const std::string& NoteTitle() const noexcept { return noteWords_.title; }
   std::string_view NoteText() const noexcept { return noteWords_.text; }
   // Whether the viewer is importing a chapter or a book's bundle; how many
@@ -588,7 +589,7 @@ class BookViewer final : public ui::Screen, private BookMenu::Owner {
   }
   // Why the viewer cannot open the book, or show its page, where that page is
   // the note that states it (Note::kBookNotOpened).
-  NotOpened WhyNotOpened() const noexcept { return noteReason_.notOpened; }
+  NotOpened WhyNotOpened() const noexcept { return page_.Reason().notOpened; }
   // How many pages the panel has fully shown, and how many places the shelf has
   // saved.
   std::size_t Shown() const noexcept { return shown_; }
@@ -705,12 +706,12 @@ class BookViewer final : public ui::Screen, private BookMenu::Owner {
   using Entry = PageFinder::Entry;
 
   PageRoute::Page CurrentPage() const noexcept {
-    return {.chapter = chapter_,
-            .first = page_.first,
-            .next = page_.next,
-            .note = note_ != Note::kNone,
+    return {.chapter = page_.Chapter(),
+            .first = page_.First(),
+            .next = page_.Next(),
+            .note = page_.Note() != Note::kNone,
             .sameLayout = setting_.Choices().body == choices_.body,
-            .line = preparation_.LineToKeep(chapter_, page_)};
+            .line = preparation_.LineToKeep(page_.Chapter(), page_.Layout())};
   }
 
   void ReclaimDesk() noexcept;
@@ -1019,16 +1020,11 @@ class BookViewer final : public ui::Screen, private BookMenu::Owner {
   ReadingProgress progress_{shelf_, settings_, clock_};
   PanelRecovery recovery_;
 
-  // The page that is shown or pending.
-  bool hasPage_ = false;
-  bool needsShow_ = false;  // The viewer abandoned it, or skipped it, before the panel showed it.
-  std::size_t chapter_ = 0;
-  Note note_ = Note::kNone;      // It is a note,
-  NoteReason noteReason_;        // for this reason.
-  NoteWords noteWords_;          // The words of the last note drawn.
+  BookPage page_;                // The page that is shown or pending.
+  bool needsShow_ = false;       // The viewer abandoned it, or skipped it, before the panel showed it.
   ui::GlyphPanel::Press press_;  // The press that requested it, if any.
+  NoteWords noteWords_;          // The words of the last note drawn.
   DisplayedPage displayed_;
-  layout::ChapterPage page_;
   std::size_t shown_ = 0;
 
   // Whether the pending page was requested as it was shown.
@@ -1076,8 +1072,7 @@ class BookViewer final : public ui::Screen, private BookMenu::Owner {
   // While the importer uses the finder's memory, the viewer can still show
   // one page without picture boxes and recognize the end of a whole chapter.
   KeptPage keptAhead_ = KeptPage::kNone;
-  layout::ChapterPage keptPage_;
-  std::size_t keptChapter_ = 0;  // The chapter that it is in.
+  BookPage keptPage_;
   std::optional<layout::ChapterPlace> aheadEnd_;
   // Do not attempt to remake a bundle twice on the same open.
   bool madeBook_ = false;

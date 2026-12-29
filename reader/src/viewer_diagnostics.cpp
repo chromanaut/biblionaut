@@ -5,6 +5,9 @@
 #include "core/log_line.h"
 #include "core/trace_stream.h"
 #include "draw/svg_render.h"
+#include "epub/import_reason.h"
+#include "reader/book_note.h"
+#include "reader/shelf_importer.h"
 
 #if BN_TRACE_LEVEL >= 3
 #include "reader/trace_ids.h"
@@ -186,54 +189,59 @@ void ViewerDiagnostics::Pictures(const PagePictures& pictures, std::uint32_t tot
   stream_.SendText(line.View());
 }
 
-void ViewerDiagnostics::Shown(const Page& page, const PageTimes& elapsed, const PageFinder& finder,
+void ViewerDiagnostics::Shown(const Page& shown, const PageTimes& elapsed, const PageFinder& finder,
                               const PageDrawer& drawer, const ui::GlyphPanel& panel) const noexcept {
+  const BookPage& page = shown.page;
   core::LogLine line;
-  if (page.note == BookNote::kBookNotImported || page.note == BookNote::kBookNotOpened) {
-    if (page.note == BookNote::kBookNotOpened) {
-      line.Text("book: ").Text(page.book).Text(": the note that it cannot be opened (").Text(page.notOpened).Text(")");
+  if (page.Note() == BookNote::kBookNotImported || page.Note() == BookNote::kBookNotOpened) {
+    if (page.Note() == BookNote::kBookNotOpened) {
+      line.Text("book: ")
+          .Text(shown.book)
+          .Text(": the note that it cannot be opened (")
+          .Text(shown.notOpened)
+          .Text(")");
     } else {
       line.Text("book: ")
-          .Text(page.book)
+          .Text(shown.book)
           .Text(": the note that it could not be imported (")
-          .Text(ShelfImporter::NotImportedName(page.notImported))
+          .Text(ShelfImporter::NotImportedName(page.Reason().notImported))
           .Text(")");
     }
     stream_.SendText(line.View());
     line.Clear();
     line.Text("book: the panel: planes ");
-  } else if (page.note != BookNote::kNone) {
+  } else if (page.Note() != BookNote::kNone) {
     line.Text("book: chapter ")
-        .Number(page.chapter + 1)
+        .Number(page.Chapter() + 1)
         .Text(": the note that it is ")
-        .Text(page.note == BookNote::kRefused    ? "refused"
-              : page.note == BookNote::kCutShort ? "cut short"
-                                                 : "not imported")
+        .Text(page.Note() == BookNote::kRefused    ? "refused"
+              : page.Note() == BookNote::kCutShort ? "cut short"
+                                                   : "not imported")
         .Text(" (")
-        .Text(page.note == BookNote::kNotImported ? ShelfImporter::NotImportedName(page.notImported)
-                                                  : epub::ImportReasonName(page.reason))
+        .Text(page.Note() == BookNote::kNotImported ? ShelfImporter::NotImportedName(page.Reason().notImported)
+                                                    : epub::ImportReasonName(page.Reason().chapter))
         .Text("), made in ")
         .Number(elapsed.openUs / 1000)
         .Text(" ms");
     stream_.SendText(line.View());
     line.Clear();
     line.Text("book: the panel: planes ");
-  } else if (page.text != nullptr) {
+  } else if (page.Exists()) {
     line.Text("book: chapter ")
-        .Number(page.chapter + 1)
+        .Number(page.Chapter() + 1)
         .Text(" at ")
-        .Number(page.text->first.block)
+        .Number(page.First().block)
         .Text("+")
-        .Number(page.text->first.into)
+        .Number(page.First().into)
         .Text(", ")
-        .Count(page.text->lines, " line, ", " lines, ")
+        .Count(page.Layout().lines, " line, ", " lines, ")
         .Count(panel.Glyphs().size(), " glyph", " glyphs")
         .Text(": opened ")
         .Number(elapsed.openUs / 1000)
         .Text(" ms, paged ")
         .Number(elapsed.pagedUs / 1000)
         .Text(" ms");
-    if (page.asShown) {
+    if (shown.asShown) {
       line.Text(" (as it was shown)");
     }
     if (finder.CameAhead()) {
@@ -273,7 +281,7 @@ void ViewerDiagnostics::Shown(const Page& page, const PageTimes& elapsed, const 
   // What did not fit goes on a separate line, which the figures above leave no
   // room for. The page drawer did not draw a note, so its counts belong to
   // another page.
-  const PageDrawer::LeftOut left = page.note == BookNote::kNone ? drawer.Left() : PageDrawer::LeftOut{};
+  const PageDrawer::LeftOut left = page.Note() == BookNote::kNone ? drawer.Left() : PageDrawer::LeftOut{};
   if (panel.LeftOut() > 0 || left.letters > 0 || left.markers > 0 || left.pictures > 0) {
     core::LogLine notes;
     notes.Text("book: of that page, ");
@@ -290,9 +298,9 @@ void ViewerDiagnostics::Shown(const Page& page, const PageTimes& elapsed, const 
     note(left.pictures, " picture", " pictures", " not placed");
     stream_.SendText(notes.View());
   }
-  if (page.press.atUs != 0) {
+  if (shown.press.atUs != 0) {
     core::LogLine pressed;
-    pressed.Text(page.press.asked ? "book: from the tour's request, " : "book: from the press, ")
+    pressed.Text(shown.press.asked ? "book: from the tour's request, " : "book: from the press, ")
         .Number(panel.PressToRefreshUs() / 1000)
         .Text(" ms to the refresh and ")
         .Number(panel.PressToShownUs() / 1000)

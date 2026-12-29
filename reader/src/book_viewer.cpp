@@ -133,7 +133,7 @@ void BookViewer::RetryCard() noexcept {
   asked_ = Asked::kNothing;
   pressAsked_ = {};
   displayed_.ForgetCard();
-  hasPage_ = false;
+  page_ = BookPage::None(page_.Chapter());
   progress_.ForgetCard();
   stats_ = {};
   finder_.Close();
@@ -234,8 +234,7 @@ void BookViewer::OpenBook(std::string_view name, bool fastSelection) noexcept {
   diagnostics_.SampleMemory("open_book");
   diagnostics_.NewBook();
   finder_.Close();
-  hasPage_ = false;
-  note_ = Note::kNone;
+  page_ = BookPage::None(page_.Chapter());
   needsShow_ = false;
   BeginTimes();
   madeBook_ = false;
@@ -450,7 +449,7 @@ bool BookViewer::TakeAsked() noexcept {
     tour_.AskForBook();
     return true;
   }
-  if (!hasPage_ && (asked == Asked::kAgain || asked == Asked::kReturn)) {
+  if (!page_.Exists() && (asked == Asked::kAgain || asked == Asked::kReturn)) {
     // The selected book failed to open. A new card can name another book.
     LookForCard();
     const std::optional<std::string_view> saved =
@@ -465,7 +464,7 @@ bool BookViewer::TakeAsked() noexcept {
     }
   }
   const Leg* leg =
-      hasPage_ ? route_.Append(asked, CurrentPage(), entryAsked_.chapter, !entryAsked_.id.empty()) : nullptr;
+      page_.Exists() ? route_.Append(asked, CurrentPage(), entryAsked_.chapter, !entryAsked_.id.empty()) : nullptr;
   if (leg == nullptr) {
     tour_.MoveOn();
     return false;
@@ -572,10 +571,6 @@ void BookViewer::BackToShown() noexcept {
   SetBodyClass(displayedBody_);
   AcceptBodyClass();
   page_ = displayed_.Page();
-  chapter_ = displayed_.Chapter();
-  note_ = displayed_.Note();
-  noteReason_ = displayed_.Reason();
-  hasPage_ = true;
   needsShow_ = false;
   finder_.ForgetPage();
   press_ = {};
@@ -590,17 +585,18 @@ void BookViewer::BackToShown() noexcept {
 
 void BookViewer::RememberShown() noexcept {
   // A note is not a page of its chapter.
-  if (!hasPage_ || note_ != Note::kNone) {
+  if (!page_.HasText()) {
     return;
   }
   // The finder knows the chapter's end while the chapter is open, which it is
   // when its page has just been shown. Without PSRAM, the finder closes the
   // chapter while the viewer imports ahead, and the viewer keeps that end.
-  const bool endsChapter = finder_.HasOpen(chapter_)
-                               ? page_.next == finder_.End() && finder_.OpenRecord().state == epub::ChapterState::kWhole
-                               : ImportingAhead() && background_.From(chapter_) && page_.next == aheadEnd_;
-  route_.Remember(chapter_, page_, endsChapter);
-  preparation_.Remember(chapter_, page_);
+  const bool endsChapter =
+      finder_.HasOpen(page_.Chapter())
+          ? page_.Next() == finder_.End() && finder_.OpenRecord().state == epub::ChapterState::kWhole
+          : ImportingAhead() && background_.From(page_.Chapter()) && page_.Next() == aheadEnd_;
+  route_.Remember(page_.Chapter(), page_.Layout(), endsChapter);
+  preparation_.Remember(page_.Chapter(), page_.Layout());
 }
 
 void BookViewer::ShowShownAgain() noexcept {
@@ -608,7 +604,7 @@ void BookViewer::ShowShownAgain() noexcept {
   // the viewer draws and shows the current page again.
   BeginTimes();
   asShown_ = false;
-  if (displayed_.Note() != Note::kNone) {
+  if (displayed_.Page().Note() != Note::kNone) {
     DrawAndShowNote();
     return;
   }
@@ -657,7 +653,7 @@ BookViewer::RestWork BookViewer::NextPageWork(Goal& before) const noexcept {
 bool BookViewer::AheadWanted() const noexcept {
   // After a note comes another chapter, which the finder does not look for
   // ahead.
-  if (!finder_.CanSetAhead(chapter_) || !hasPage_ || note_ != Note::kNone || needsShow_ || sleep_.Requested() ||
+  if (!finder_.CanSetAhead(page_.Chapter()) || !page_.HasText() || needsShow_ || sleep_.Requested() ||
       (asked_ != Asked::kNothing && asked_ != Asked::kNextPage)) {
     return false;
   }
@@ -687,8 +683,8 @@ bool BookViewer::AheadWanted() const noexcept {
 bool BookViewer::DrawAheadWanted() const noexcept {
   // After a note comes another chapter, which the finder does not lay out
   // ahead.
-  return drawAhead_ && phase_ == Phase::kIdle && asked_ == Asked::kNothing && hasPage_ && note_ == Note::kNone &&
-         !needsShow_ && !sleep_.Requested() && preparation_.NeedsDrawing(chapter_, page_.next);
+  return drawAhead_ && phase_ == Phase::kIdle && asked_ == Asked::kNothing && page_.HasText() && !needsShow_ &&
+         !sleep_.Requested() && preparation_.NeedsDrawing(page_.Chapter(), page_.Next());
 }
 
 // ---- Laying out the page before the one shown ahead ----
@@ -699,8 +695,8 @@ bool BookViewer::BeforeWanted(Goal& goal) const noexcept {
   // The finder releases no face that the page after was drawn in: where more
   // faces are held than it keeps, the finder lays out the page before at the
   // press.
-  if (!drawAhead_ || phase_ != Phase::kIdle || asked_ != Asked::kNothing || !input_.Empty() || !hasPage_ ||
-      note_ != Note::kNone || needsShow_ || sleep_.Requested() || fonts_.Held() > kKeptFaces) {
+  if (!drawAhead_ || phase_ != Phase::kIdle || asked_ != Asked::kNothing || !input_.Empty() || !page_.HasText() ||
+      needsShow_ || sleep_.Requested() || fonts_.Held() > kKeptFaces) {
     return false;
   }
   // The finder lays it out only in the open chapter: not the last page of the
@@ -716,8 +712,8 @@ bool BookViewer::NextChapterWanted() const noexcept {
   // Only where the viewer draws the page after ahead, as for the page before.
   // The finder closes the chapter shown for it, so NextPageWork() asks for it
   // only once the chapter's pages are counted.
-  return drawAhead_ && phase_ == Phase::kIdle && asked_ == Asked::kNothing && input_.Empty() && hasPage_ &&
-         note_ == Note::kNone && !needsShow_ && !sleep_.Requested() && finder_.CanFindNext(chapter_);
+  return drawAhead_ && phase_ == Phase::kIdle && asked_ == Asked::kNothing && input_.Empty() && page_.HasText() &&
+         !needsShow_ && !sleep_.Requested() && finder_.CanFindNext(page_.Chapter());
 }
 
 // ---- Counting the chapter's pages ----
@@ -767,10 +763,10 @@ bool BookViewer::CountWanted() const noexcept {
   // ahead: NextPageWork() asks for the count once that page is laid out,
   // drawn and written, as for the page before.
   if (chrome_.Room() == 0 || !drawAhead_ || phase_ != Phase::kIdle || asked_ != Asked::kNothing || !input_.Empty() ||
-      !hasPage_ || note_ != Note::kNone || needsShow_ || sleep_.Requested()) {
+      !page_.HasText() || needsShow_ || sleep_.Requested()) {
     return false;
   }
-  return preparation_.CanCount(chapter_, page_.next, kCountPerPageUs);
+  return preparation_.CanCount(page_.Chapter(), page_.Next(), kCountPerPageUs);
 }
 
 void BookViewer::DrawAheadStep(std::uint64_t until) noexcept {
@@ -779,7 +775,7 @@ void BookViewer::DrawAheadStep(std::uint64_t until) noexcept {
   // that count can be on the card. Loading it drops the count of the chapter
   // shown, which the viewer then loads again for a press the other way. Without
   // a key there is no count on the card, of either chapter.
-  if (chapter != chapter_ && preparation_.NeedsLoad(chapter) && finder_.CountKey(chapter) &&
+  if (chapter != page_.Chapter() && preparation_.NeedsLoad(chapter) && finder_.CountKey(chapter) &&
       LoadCountStep(chapter, finder_.AheadPage())) {
     return;
   }
@@ -797,10 +793,7 @@ void BookViewer::DrawAheadStep(std::uint64_t until) noexcept {
 }
 
 void BookViewer::TakeDrawnAhead(DrawnAhead drawn) noexcept {
-  page_ = finder_.Page();
-  chapter_ = finder_.Chapter();
-  note_ = Note::kNone;
-  hasPage_ = true;
+  page_ = BookPage::OfText(finder_.Chapter(), finder_.Page());
   times_.ahead = preparation_.Work();
   switch (drawn) {
     case DrawnAhead::kDrawing:
@@ -972,7 +965,7 @@ void BookViewer::Tick() noexcept {
       switch (NextRestWork(before, busy)) {
         case RestWork::kLayOutAfter: {
           BN_TRACE_PROFILE_SCOPE(kSpanViewerLayoutAhead);
-          finder_.AheadStep(chapter_, page_.next, clock_.NowUs() + kAheadSliceUs);
+          finder_.AheadStep(page_.Chapter(), page_.Next(), clock_.NowUs() + kAheadSliceUs);
           return;
         }
         case RestWork::kDrawAfter:
@@ -982,11 +975,11 @@ void BookViewer::Tick() noexcept {
           SaveCountStep();
           return;
         case RestWork::kCount: {
-          if (LoadCountStep(chapter_, page_)) {
+          if (LoadCountStep(page_.Chapter(), page_.Layout())) {
             return;
           }
           BN_TRACE_PROFILE_SCOPE(kSpanViewerCount);
-          preparation_.CountStep(chapter_, page_, clock_.NowUs() + kAheadSliceUs);
+          preparation_.CountStep(page_.Chapter(), page_.Layout(), clock_.NowUs() + kAheadSliceUs);
           return;
         }
         case RestWork::kFindNextChapter: {
@@ -1053,14 +1046,14 @@ void BookViewer::Tick() noexcept {
     }
 
     case Phase::kDrawing: {
-      if (LoadCountStep(chapter_, page_)) {
+      if (LoadCountStep(page_.Chapter(), page_.Layout())) {
         return;
       }
       BN_TRACE_PROFILE_SCOPE(kSpanViewerDraw);
       using Drawing = PagePreparation::Drawing;
       Drawing drawing = Drawing::kMore;
       do {
-        drawing = DrawStep(chapter_, page_);
+        drawing = DrawStep(page_.Chapter(), page_.Layout());
       } while (drawing == Drawing::kMore && clock_.NowUs() < until);
       const std::uint64_t after = clock_.NowUs();
       times_.drawnUs += after - now;
@@ -1107,7 +1100,7 @@ void BookViewer::Tick() noexcept {
           // finder lays out the page after ahead.
           if (AheadWanted()) {
             BN_TRACE_PROFILE_SCOPE(kSpanViewerLayoutAhead);
-            finder_.AheadStep(chapter_, page_.next, std::min(until, clock_.NowUs() + kAheadSliceUs));
+            finder_.AheadStep(page_.Chapter(), page_.Next(), std::min(until, clock_.NowUs() + kAheadSliceUs));
           }
           return;
         case ui::GlyphPanel::Turn::kIdle:
@@ -1252,7 +1245,7 @@ void BookViewer::BeginSleep() noexcept {
   pressAsked_ = {};
   using Page = ViewerSleep::Page;
   const bool current = displayed_.Visible() && preparation_.ListMatchesPage();
-  const Page page = !hasPage_ || note_ != Note::kNone ? Page::kMissing : current ? Page::kCurrent : Page::kStale;
+  const Page page = !page_.HasText() ? Page::kMissing : current ? Page::kCurrent : Page::kStale;
   sleep_.Begin(SleepScreenChosen(), SleepPage(), page);
   if (sleep_.Redrawing()) {
     BeginTimes();
@@ -1282,7 +1275,7 @@ void BookViewer::SleepStep(std::uint64_t until) noexcept {
 
 SleepDrawer::Page BookViewer::SleepPage() noexcept {
   return {.bundle = shelf_.Bundle(),
-          .chapter = hasPage_ ? std::optional(chapter_) : std::nullopt,
+          .chapter = page_.Exists() ? std::optional(page_.Chapter()) : std::nullopt,
           .pictures = memory_.Pictures(),
           .margin = MenuMargin(),
           .wake = desk_.wake};
@@ -1381,7 +1374,7 @@ void BookViewer::CardFailed() noexcept {
 
 void BookViewer::Stay() noexcept {
   SetBodyClass(choices_.body);
-  if (!hasPage_ && fromWhereLeft_) {
+  if (!page_.Exists() && fromWhereLeft_) {
     // The search began where the book was left, and goes forward only. The
     // chapter it was left in and every chapter after it may have nothing to
     // show now, in a book that has been made again, while the chapters
@@ -1390,7 +1383,7 @@ void BookViewer::Stay() noexcept {
     Go({.chapter = 0, .entry = Entry::kStart, .place = {}, .direction = 1});
     return;
   }
-  if (!hasPage_) {
+  if (!page_.Exists()) {
     NotOpenedNote(NotOpened::kNothingToShow, "no chapter of it has anything to show");
     return;
   }
@@ -1398,7 +1391,7 @@ void BookViewer::Stay() noexcept {
   line.Text("book: nothing ")
       .Text(finder_.Wanted().direction < 0 ? "before" : "after")
       .Text(" chapter ")
-      .Number(chapter_ + 1)
+      .Number(page_.Chapter() + 1)
       .Text(" to show");
   stream_.SendText(line.View());
   if (needsShow_ || displayed_.Covered()) {
@@ -1432,10 +1425,7 @@ void BookViewer::NotOpenedNote(NotOpened plain, std::string_view why) noexcept {
   notOpenedWhy_ = why;
   // There is no page of the book: the buttons that move through a book do
   // nothing, and closing the menu on the note tries again.
-  note_ = Note::kBookNotOpened;
-  noteReason_ = {.notOpened = plain};
-  page_ = layout::ChapterPage{};
-  hasPage_ = false;
+  page_ = BookPage::None(page_.Chapter(), Note::kBookNotOpened, {.notOpened = plain});
   needsShow_ = false;
   finder_.ForgetPage();
   DrawAndShowNote();
@@ -1453,17 +1443,11 @@ void BookViewer::LookForCard() noexcept {
 }
 
 void BookViewer::ShowNote(Note note, const epub::BundleChapter& record) noexcept {
-  note_ = note;
-  noteReason_ = {.chapter = ReasonOf(record.reason)};
-  chapter_ = finder_.Chapter();
   // A refused chapter has no lines, and its note is all of it. The note after a
   // chapter that was cut short stands at its end, after its last line. The
   // finder has no lines of the note, and nothing laid out ahead.
-  page_ = layout::ChapterPage{};
-  page_.found = true;
-  page_.first = note == Note::kCutShort ? finder_.End() : ChapterPlace{};
-  page_.next = page_.first;
-  hasPage_ = true;
+  page_ = BookPage::OfNote(finder_.Chapter(), note, {.chapter = ReasonOf(record.reason)},
+                           note == Note::kCutShort ? finder_.End() : ChapterPlace{});
   DrawAndShowNote();
 }
 
@@ -1474,7 +1458,7 @@ void BookViewer::DrawAndShowNote() noexcept {
   finder_.MakeRoomForScreen();
   // The words follow from the note, which can be one that a press the other way
   // returned to, and not the last note drawn.
-  noteWords_ = WordsOf(note_, noteReason_, chapter_, shelf_.Chapters(), shelf_.Name());
+  noteWords_ = WordsOf(page_.Note(), page_.Reason(), page_.Chapter(), shelf_.Chapters(), shelf_.Name());
   menuDrawer_.DrawNote(noteWords_.title, noteWords_.text, panel_, Margin());
   ShowDrawn();
 }
@@ -1682,12 +1666,9 @@ void BookViewer::AfterMaking() noexcept {
 }
 
 void BookViewer::ShowBookNotImported() noexcept {
-  note_ = Note::kBookNotImported;
-  noteReason_ = {.notImported = importer_.Why()};
   // There is no page of the book: the buttons that move through a book do
   // nothing, and closing the menu on the note tries again.
-  page_ = layout::ChapterPage{};
-  hasPage_ = false;
+  page_ = BookPage::None(page_.Chapter(), Note::kBookNotImported, {.notImported = importer_.Why()});
   needsShow_ = false;
   finder_.ForgetPage();
   DrawAndShowNote();
@@ -1727,13 +1708,8 @@ void BookViewer::ShowImportNote(bool atOnce) noexcept {
 }
 
 void BookViewer::ShowNotImported() noexcept {
-  note_ = Note::kNotImported;
-  noteReason_ = {.notImported = importer_.Why()};
-  chapter_ = importer_.Chapter();
   // Like a refused chapter, it is the note and nothing else.
-  page_ = layout::ChapterPage{};
-  page_.found = true;
-  hasPage_ = true;
+  page_ = BookPage::OfNote(importer_.Chapter(), Note::kNotImported, {.notImported = importer_.Why()});
   DrawAndShowNote();
 }
 
@@ -1741,16 +1717,16 @@ void BookViewer::ShowNotImported() noexcept {
 
 bool BookViewer::CanChangeBody(Asked asked) const noexcept {
   // Keep a single layout while retracing pages skipped by rapid presses.
-  if (phase_ != Phase::kIdle || !hasPage_ || memory_.Out() || !shelf_.Bundle().IsOpen()) {
+  if (phase_ != Phase::kIdle || !page_.Exists() || memory_.Out() || !shelf_.Bundle().IsOpen()) {
     return false;
   }
   // Inside a block the new line containing this place may start earlier.
   // Chapter jumps and explicit reflows have no adjoining page to match.
   if (asked == Asked::kNextPage) {
-    return page_.next.into == 0;
+    return page_.Next().into == 0;
   }
   if (asked == Asked::kPreviousPage) {
-    return page_.first.into == 0;
+    return page_.First().into == 0;
   }
   return true;
 }
@@ -1796,8 +1772,9 @@ bool BookViewer::ImportAheadWanted(std::uint64_t now, bool busy) const noexcept 
   }
   // From a page of the book, or from a chapter's note, while a chapter that
   // the viewer may import ahead has not been imported.
-  if (!hasPage_ || needsShow_ || foreground_.Making() ||
-      (note_ != Note::kNone && note_ != Note::kRefused && note_ != Note::kCutShort) || !background_.MayRun(chapter_)) {
+  if (!page_.Exists() || needsShow_ || foreground_.Making() ||
+      (page_.Note() != Note::kNone && page_.Note() != Note::kRefused && page_.Note() != Note::kCutShort) ||
+      !background_.MayRun(page_.Chapter())) {
     return false;
   }
   return now >= restSinceUs_ + (tour_.Running() ? 0 : kImportAheadAfterUs);
@@ -1806,7 +1783,7 @@ bool BookViewer::ImportAheadWanted(std::uint64_t now, bool busy) const noexcept 
 void BookViewer::ImportAheadStep(std::uint64_t until) noexcept {
   BN_TRACE_PROFILE_SCOPE(kSpanViewerImportAhead);
   using Work = reader::ImportAhead::Work;
-  const Work work = background_.Step(chapter_, keptAhead_ == KeptPage::kShown, until);
+  const Work work = background_.Step(page_.Chapter(), keptAhead_ == KeptPage::kShown, until);
   // The final commit can finish before a press ends this run. Neither a
   // drawing nor a spare plane with a tilde can serve that press.
   if (estimatedAhead_ && !background_.HoldsBundle() && shelf_.Bundle().IsOpen() &&
@@ -1843,16 +1820,16 @@ void BookViewer::BeginImportAhead() noexcept {
   // A cut-short chapter still has a note after its last page. Only the end
   // of a whole chapter lets Down go straight to the next chapter.
   aheadEnd_.reset();
-  if (note_ == Note::kNone && finder_.HasOpen(chapter_) && finder_.OpenRecord().state == epub::ChapterState::kWhole) {
+  if (page_.Note() == Note::kNone && finder_.HasOpen(page_.Chapter()) &&
+      finder_.OpenRecord().state == epub::ChapterState::kWhole) {
     aheadEnd_ = finder_.End();
   }
   // The panel can show a page from its spare plane without the finder.
   // Pictures placed as boxes still need the memory the viewer releases for
   // the importer; the page's own pictures are in the letters, which it keeps.
   if (memory_.GivesUp() && preparation_.Written() && memory_.Pictures().Count() == 0 &&
-      finder_.AheadSet(chapter_, page_.next)) {
-    keptPage_ = finder_.AheadPage();
-    keptChapter_ = finder_.AheadChapter();
+      finder_.AheadSet(page_.Chapter(), page_.Next())) {
+    keptPage_ = BookPage::OfText(finder_.AheadChapter(), finder_.AheadPage());
     keptAhead_ = KeptPage::kReady;
   }
   const bool beside = ImportBuffers().AllocateBeside(clock_, false);
@@ -1876,13 +1853,13 @@ bool BookViewer::TakeAskedAhead() noexcept {
   using Destination = reader::ImportAhead::Destination;
   using Response = reader::ImportAhead::Response;
   Destination destination = Destination::kOther;
-  if (asked_ == Asked::kNextPage && keptAhead_ == KeptPage::kReady && note_ == Note::kNone) {
+  if (asked_ == Asked::kNextPage && keptAhead_ == KeptPage::kReady && page_.Note() == Note::kNone) {
     destination = Destination::kKeptPage;
   } else if (asked_ == Asked::kNextChapter ||
-             (asked_ == Asked::kNextPage && (note_ != Note::kNone || page_.next == aheadEnd_))) {
+             (asked_ == Asked::kNextPage && (page_.Note() != Note::kNone || page_.Next() == aheadEnd_))) {
     destination = Destination::kNextChapter;
   }
-  switch (background_.Press(chapter_, destination, memory_.Out())) {
+  switch (background_.Press(page_.Chapter(), destination, memory_.Out())) {
     case Response::kPass:
       return false;
     case Response::kWait:
@@ -1904,15 +1881,12 @@ void BookViewer::ShowKeptAhead() noexcept {
   asked_ = Asked::kNothing;
   press_ = pressAsked_;
   pressAsked_ = {};
-  route_.Start({.goal = {.chapter = chapter_, .entry = Entry::kDown, .place = page_.next, .direction = 1},
+  route_.Start({.goal = {.chapter = page_.Chapter(), .entry = Entry::kDown, .place = page_.Next(), .direction = 1},
                 .asked = Asked::kNextPage});
   asShown_ = false;
   BeginTimes();
   times_.ahead = preparation_.Work();
   page_ = keptPage_;
-  chapter_ = keptChapter_;
-  note_ = Note::kNone;
-  hasPage_ = true;
   keptAhead_ = KeptPage::kShown;
   stream_.SendText("book: Down shows the page written ahead, and the import ahead waits");
   if (memory_.Pictures().Any()) {
@@ -1989,10 +1963,10 @@ void BookViewer::AfterImportAhead() noexcept {
   // shown ahead. A press does this with its own search, and neither sleep nor
   // another book needs it. With PSRAM, the finder may still have the next
   // chapter open, with its first page laid out ahead.
-  if (hasPage_ && note_ == Note::kNone && !finder_.HasOpen(chapter_) && !finder_.AheadSet(chapter_, page_.next) &&
+  if (page_.HasText() && !finder_.HasOpen(page_.Chapter()) && !finder_.AheadSet(page_.Chapter(), page_.Next()) &&
       phase_ == Phase::kIdle && asked_ == Asked::kNothing && !sleep_.Requested() && !recovery_.Down()) {
     preparation_.Discard();
-    finder_.Go({.chapter = chapter_, .entry = Entry::kDown, .place = page_.first, .direction = 0});
+    finder_.Go({.chapter = page_.Chapter(), .entry = Entry::kDown, .place = page_.First(), .direction = 0});
     background_.Reseat();
   }
 }
@@ -2003,7 +1977,7 @@ void BookViewer::ReseatStep(std::uint64_t until) noexcept {
   // pages around it.
   do {
     const PageFinder::Found found = finder_.SeekStep();
-    if (finder_.HasOpen(chapter_)) {
+    if (finder_.HasOpen(page_.Chapter())) {
       background_.CancelSearch();
       return;
     }
@@ -2013,7 +1987,7 @@ void BookViewer::ReseatStep(std::uint64_t until) noexcept {
       background_.CancelSearch();
       core::LogLine line;
       line.Text("book: chapter ")
-          .Number(chapter_ + 1)
+          .Number(page_.Chapter() + 1)
           .Text(": the finder could not open it again after the import ahead");
       stream_.SendText(line.View());
       return;
@@ -2029,7 +2003,7 @@ void BookViewer::PageFound() noexcept {
     // overlaps the old one or leaves a gap, retry in the original faces.
     const bool down = goal.entry == Entry::kDown && goal.direction > 0 && page.first != goal.place;
     const bool up = goal.entry == Entry::kUp && page.next != goal.place;
-    if (goal.chapter == chapter_ && (down || up)) {
+    if (goal.chapter == page_.Chapter() && (down || up)) {
       SetBodyClass(choices_.body);
       finder_.Again();
       phase_ = Phase::kSeeking;
@@ -2037,15 +2011,12 @@ void BookViewer::PageFound() noexcept {
     }
     AcceptBodyClass();
   }
-  page_ = finder_.Page();
-  chapter_ = finder_.Chapter();
-  note_ = Note::kNone;
-  hasPage_ = true;
+  page_ = BookPage::OfText(finder_.Chapter(), finder_.Page());
   // A press that waits for the pager to lay out this page skips it before the
   // viewer draws any of it: the next turn begins with that press (TakeOver()).
   times_.picturedUs = 0;
-  preparation_.CheckPage(chapter_, page_);
-  BeginDrawing(chapter_, page_.first);
+  preparation_.CheckPage(page_.Chapter(), page_.Layout());
+  BeginDrawing(page_.Chapter(), page_.First());
   phase_ = Phase::kDrawing;
 }
 
@@ -2101,7 +2072,7 @@ void BookViewer::Drawn() noexcept {
 
 void BookViewer::ShowDrawn() noexcept {
   if (sleep_.Redrawing()) {
-    sleep_.Redrawn(SleepPage(), note_ == Note::kNone);
+    sleep_.Redrawn(SleepPage(), page_.Note() == Note::kNone);
     phase_ = Phase::kSleepScreen;
     return;
   }
@@ -2109,8 +2080,8 @@ void BookViewer::ShowDrawn() noexcept {
   // Leaving the library can use the same fast refresh as leaving a menu.
   // An intervening import notice consumes that opportunity. So can going from a
   // page of one chapter to a page of another, with no notice or menu between.
-  const bool text = hasPage_ && note_ == Note::kNone;
-  const bool turned = displayed_.SameChapter(shelf_.Book(), chapter_) ||
+  const bool text = page_.HasText();
+  const bool turned = displayed_.SameChapter(shelf_.Book(), page_.Chapter()) ||
                       (text && (fastSelectionPending_ || (fastChapters_ && displayed_.ShowsText(shelf_.Book()))));
   fastSelectionPending_ = false;
   panel_.Show(turned ? ui::GlyphPanel::Change::kTurn : ui::GlyphPanel::Change::kAnew, press_);
@@ -2124,22 +2095,13 @@ void BookViewer::SayPictures() noexcept {
 void BookViewer::Finished() noexcept {
   ++shown_;
   needsShow_ = false;
-  diagnostics_.Shown({.book = shelf_.Name(),
-                      .chapter = chapter_,
-                      .text = hasPage_ ? &page_ : nullptr,
-                      .note = note_,
-                      .reason = noteReason_.chapter,
-                      .notImported = noteReason_.notImported,
-                      .notOpened = notOpenedWhy_,
-                      .asShown = asShown_,
-                      .press = press_},
-                     times_, finder_, drawer_, panel_);
+  diagnostics_.Shown(
+      {.book = shelf_.Name(), .page = page_, .notOpened = notOpenedWhy_, .asShown = asShown_, .press = press_}, times_,
+      finder_, drawer_, panel_);
   restSinceUs_ = clock_.NowUs();
   if (!tour_.On() && !sleep_.Requested()) {
-    const bool text = hasPage_ && note_ == Note::kNone;
-    const bool same = text && displayed_.HasText() && displayed_.Chapter() == chapter_ &&
-                      displayed_.Page().first == page_.first && displayed_.Page().next == page_.next;
-    if (same) {
+    const bool text = page_.HasText();
+    if (displayed_.HasText() && page_.SameText(displayed_.Page())) {
       stats_.Resume(restSinceUs_);
     } else {
       stats_.EndPage(restSinceUs_, text && route_.SinglePageForward());
@@ -2152,8 +2114,7 @@ void BookViewer::Finished() noexcept {
     }
   }
   displayedBody_ = choices_.body;
-  displayed_.Record(shelf_.Book(), chapter_, hasPage_ ? &page_ : nullptr, note_, noteReason_, chrome_.DrawnEntry(),
-                    chrome_.DrawnProgress());
+  displayed_.Record(shelf_.Book(), page_, chrome_.DrawnEntry(), chrome_.DrawnProgress());
   menuChanged_ = false;
   preparation_.PageShown();
   RememberShown();
@@ -2175,8 +2136,8 @@ void BookViewer::Finished() noexcept {
 void BookViewer::OpenMenu() noexcept {
   // An entry of the contents goes from a page of the book to another, so a
   // book with no page to show has none to choose.
-  if (hasPage_ && shelf_.Bundle().IsOpen()) {
-    contents_.Begin(shelf_.Bundle(), chapter_);
+  if (page_.Exists() && shelf_.Bundle().IsOpen()) {
+    contents_.Begin(shelf_.Bundle(), page_.Chapter());
   } else {
     contents_.Forget();
   }

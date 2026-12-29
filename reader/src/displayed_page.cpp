@@ -10,18 +10,12 @@ void DisplayedPage::OpeningBook() noexcept {
   }
 }
 
-void DisplayedPage::Record(std::size_t book, std::size_t chapter, const layout::ChapterPage* page, BookNote note,
-                           const NoteReason& reason, std::optional<std::size_t> entry,
-                           BookProgress::Page progress) noexcept {
-  state_ = page != nullptr ? State::kCurrent : State::kNone;
+void DisplayedPage::Record(std::size_t book, const BookPage& page, std::optional<std::size_t> entry,
+                           const BookProgress::Page& progress) noexcept {
+  state_ = page.Exists() ? State::kCurrent : State::kNone;
   covered_ = false;
   book_ = book;
-  chapter_ = chapter;
-  if (page != nullptr) {
-    page_ = *page;
-  }
-  note_ = note;
-  reason_ = reason;
+  page_ = page;
   entry_ = HasText() ? entry : std::nullopt;
   progress_ = HasText() ? progress : BookProgress::Page{};
 }

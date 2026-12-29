@@ -48,6 +48,7 @@ using bn::test::viewer::kMostSpace;
 using bn::test::viewer::kRegular;
 using bn::test::viewer::kSans;
 using bn::test::viewer::kSerif;
+using bn::test::viewer::LongChapter;
 using bn::test::viewer::Refused;
 using bn::test::viewer::RunOf;
 using bn::test::viewer::Short;
@@ -309,6 +310,48 @@ TEST(BookViewer, FastBookSelectionStillClearsTheLibraryForARefusalNote) {
   ASSERT_TRUE(fixture.Choose({"Books", "b"}));
   ASSERT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kRefused);
   EXPECT_EQ(fixture.Refreshes().back(), RefreshMode::kHalf);
+}
+
+TEST(BookViewer, ShowsANoteAboutTheBookAsAPageTurnedWhereItsChapterWasOnThePanel) {
+  const auto showSecondChapter = [](Fixture& fixture) {
+    fixture.Start();
+    fixture.Settle();
+    fixture.Go(Button::kRight);
+    ASSERT_EQ(fixture.Where(), "chapter 2 at 0+0");
+    ASSERT_EQ(fixture.Refreshes().back(), RefreshMode::kHalf);
+    fixture.Wait(BookViewer::kSaveAfterUs + 20'000);
+  };
+  {
+    SCOPED_TRACE("the card fails as the viewer lays out the page again");
+    Fixture fixture;
+    fixture.Book("book", {LongChapter(), LongChapter()});
+    showSecondChapter(fixture);
+    fixture.storage.failReads = true;
+    ASSERT_TRUE(fixture.ChooseText("Size", "Small"));
+    ASSERT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kBookNotOpened) << fixture.AllLines();
+    EXPECT_EQ(fixture.Refreshes().back(), RefreshMode::kFast);
+  }
+  {
+    SCOPED_TRACE("the reader chooses the book again, and the card fails");
+    Fixture fixture;
+    fixture.Book("book", {LongChapter(), LongChapter()});
+    showSecondChapter(fixture);
+    fixture.storage.failReads = true;
+    ASSERT_TRUE(fixture.Choose({"Books", "book"}));
+    ASSERT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kBookNotOpened) << fixture.AllLines();
+    EXPECT_EQ(fixture.Refreshes().back(), RefreshMode::kFast);
+  }
+  {
+    SCOPED_TRACE("the reader chooses the book again, and the viewer cannot import it");
+    Fixture fixture;
+    fixture.EpubBook("book", "/books/book.epub", 2, 5, {0, 1});
+    showSecondChapter(fixture);
+    // Someone replaces the EPUB with a ZIP file that has no package in it.
+    fixture.storage.Put("/books/book.epub", bn::test::Epub({{.name = "a.txt", .contents = "xx"}}));
+    ASSERT_TRUE(fixture.Choose({"Books", "book"}));
+    ASSERT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kBookNotImported) << fixture.AllLines();
+    EXPECT_EQ(fixture.Refreshes().back(), RefreshMode::kFast);
+  }
 }
 
 TEST(BookViewer, ShowsAnotherChapterAsAPageTurnedWhereItsRefreshPolicySaysSo) {
@@ -605,6 +648,11 @@ TEST(BookViewer, ReportsThatANonBookFileAndABookWithNothingInItCannotBeOpened) {
   EXPECT_TRUE(fixture.viewer->HasPage());
   EXPECT_EQ(fixture.viewer->Glyphs().size(), 2U);
   EXPECT_EQ(fixture.viewer->Shown(), 3U);
+  // The viewer shows the same note in place of a page of another book.
+  ASSERT_TRUE(fixture.Choose({"Books", "b-nothing"}));
+  EXPECT_FALSE(fixture.viewer->HasPage()) << fixture.AllLines();
+  EXPECT_EQ(fixture.viewer->WhyNotOpened(), BookViewer::NotOpened::kNothingToShow);
+  EXPECT_EQ(fixture.viewer->Shown(), 4U);
 }
 
 TEST(BookViewer, ReportsWhenTheCardHasNoBooks) {

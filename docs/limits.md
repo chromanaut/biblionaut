@@ -297,8 +297,13 @@ The cache spares the reader that the second time ([The picture cache](picture-ca
 - **The glyphs** are not a limit for prose: a page of it at the Smallest size has about 840 characters on an X4, and 1,140 on a T5.
 - **The contents** have no limit of their own: the menu reads only the entries that it shows ([The index of the contents](contents-index.md)).
   Up and Down move one entry for each press, and Right and Left one page, so a long list costs presses.
-- **A link in a page leads nowhere.**
-  A chapter's segment records each link and each note's reference, but the viewer has no way to follow one.
+- **Footnotes** open from the [book menu](book-viewer.md#read-a-footnote).
+  The viewer offers up to 32 [note references](chapter-import.md#links) on each page, with up to 32 bytes of each marker.
+  It shows the block containing the target, starting at the line with the anchor, so the next note in a list stays out of view.
+  If a note spans several blocks, only the first appears.
+  You cannot open another note from within a note.
+  The importer can miss an unmarked reference or mistake another raised link for a note.
+  Ordinary links and web addresses remain part of the text.
 
 ## Raising a limit
 

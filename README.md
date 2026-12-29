@@ -16,6 +16,7 @@ You can also run the same C++ reader on your desktop with a simulated e-ink disp
 ## What works today
 
 - **Reading** — Open an EPUB from the library, jump to a chapter from the contents, and resume at the same passage after changing the typeface or size.
+- **Footnotes** — [Read a note](docs/book-viewer.md#read-a-footnote) from the page menu and return to the same passage.
 - **Typography** — The reader chooses line breaks across a paragraph, hyphenates American English and draws text and illustrations in four shades of gray.
 - **On-device import** — Open a book without converting it first.
   The reader prepares chapters as you need them and works ahead while you read.

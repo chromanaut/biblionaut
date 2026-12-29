@@ -6,7 +6,9 @@
 #include <utility>
 
 #include "core/log_line.h"
+#include "core/text.h"
 #include "draw/marker.h"
+#include "epub/style_values.h"
 #include "layout/chapter_pager.h"
 #include "layout/picture_shape.h"
 
@@ -61,6 +63,7 @@ void PageDrawer::Begin(epub::SegmentReader& reader, std::size_t chapter, std::sp
   height_ = height;
   panel_->Clear();
   pictures_->Clear();
+  footnotes_.clear();
   left_ = {};
   sourceKnown_ = false;
   through_ = 0;
@@ -237,6 +240,7 @@ bool PageDrawer::Step() noexcept {
           layout::RunMeasures run;
           setting_.MeasureRun(head_, item.style, run);
           style_ = run.style;
+          raised_ = (item.style.bits & epub::kTextRaised) != 0;
           marks_ = static_cast<std::uint8_t>(((item.style.bits & epub::kTextUnderline) != 0 ? kUnderlined : 0U) |
                                              ((item.style.bits & epub::kTextLineThrough) != 0 ? kStruck : 0U));
           if (capital_.Gathering()) {
@@ -278,8 +282,23 @@ bool PageDrawer::Step() noexcept {
           readerAt_ = block_ + 1;
           GoOn(Draw::kGo);
           break;
-        case ItemKind::kLinkStart:
+        case ItemKind::kLinkStart: {
+          // Bound the memory even on a page made entirely of links.
+          constexpr std::size_t kMostFootnotes = 32;
+          // A raised number at the start of a note usually links back
+          // to the text. Some publishers also name that target explicitly.
+          const bool backlink =
+              characters_ == 0 && ((head_.style.breaking & epub::kBreakNote) != 0 || item.text.ends_with("-backlink"));
+          if (item.link == epub::LinkKind::kNote && !backlink && footnotes_.size() < kMostFootnotes) {
+            reference_.emplace();
+            reference_->chapter = item.chapter;
+            reference_->id = item.text;
+          }
+          break;
+        }
         case ItemKind::kLinkEnd:
+          reference_.reset();
+          marking_ = false;
           break;
       }
       return false;
@@ -315,6 +334,9 @@ void PageDrawer::BlockBegun() noexcept {
   style_ = run.style;
   ownStyle_ = run.style;
   marks_ = 0;
+  reference_.reset();
+  marking_ = false;
+  raised_ = false;
   characters_ = 0;
   lineOpen_ = false;
   blockSeen_ = false;
@@ -430,6 +452,27 @@ void PageDrawer::FillStep() noexcept {
   fillUs_ += clock_.NowUs() - began;
 }
 
+// A block is read from its start even on a later page. Only collect a
+// reference when some of its text is actually placed on this page.
+void PageDrawer::MarkFootnote(std::string_view text) noexcept {
+  if (reference_) {
+    // A link to a non-linear chapter is also tagged as a note. Exclude
+    // chapter titles that link the entire line back to the contents.
+    const auto& line = lines_[lineAt_];
+    if (!raised_ && characters_ == 0 && text.size() == line.end && line.Is(layout::kLineLast) &&
+        std::ranges::any_of(text, core::IsAsciiLetter)) {
+      reference_.reset();
+      return;
+    }
+    footnotes_.push_back(std::move(*reference_));
+    reference_.reset();
+    marking_ = true;
+  }
+  if (marking_ && text != std::string_view(&kPictureByte, 1)) {
+    footnotes_.back().marker.AppendCollapsed(text);
+  }
+}
+
 void PageDrawer::Feed(std::string_view text) noexcept {
   while (!text.empty() && lineAt_ < lines_.size() && lines_[lineAt_].block == block_) {
     const ChapterLine& line = lines_[lineAt_];
@@ -464,6 +507,9 @@ void PageDrawer::Feed(std::string_view text) noexcept {
       OpenLine(line);
     }
     const std::size_t take = line.end > characters_ ? std::min<std::size_t>(text.size(), line.end - characters_) : 0;
+    if (take != 0 && (reference_ || marking_)) {
+      MarkFootnote(text.substr(0, take));
+    }
     placer_.Add(text.substr(0, take), textStyle_, marks_);
     text.remove_prefix(take);
     characters_ += static_cast<std::uint32_t>(take);
@@ -683,6 +729,9 @@ void PageDrawer::PlacePicture(const epub::SegmentItem& item) noexcept {
     return;  // Its line is above the page.
   }
   const ChapterLine& line = lines_[lineAt_];
+  if (reference_) {
+    MarkFootnote(item.text);
+  }
   if (!lineOpen_) {
     OpenLine(line);
   }

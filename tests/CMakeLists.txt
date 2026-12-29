@@ -452,6 +452,7 @@ bn_add_unit_test(reader_tests
     unit/reader/book_viewer_contents_test.cpp
     unit/reader/book_viewer_draw_ahead_test.cpp
     unit/reader/book_viewer_failures_test.cpp
+    unit/reader/book_viewer_footnotes_test.cpp
     unit/reader/book_viewer_import_ahead_test.cpp
     unit/reader/book_viewer_import_test.cpp
     unit/reader/book_viewer_page_lines_test.cpp

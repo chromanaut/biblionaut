@@ -6,6 +6,8 @@
 #include <optional>
 #include <span>
 #include <string_view>
+#include <utility>
+#include <vector>
 
 #include "core/clock.h"
 #include "core/trace_stream.h"
@@ -17,6 +19,7 @@
 #include "layout/face_measure.h"
 #include "layout/face_setting.h"
 #include "layout/line_placer.h"
+#include "reader/footnote.h"
 #include "reader/page_pictures.h"
 #include "reader/workspace.h"
 #include "ui/glyph_panel.h"
@@ -190,6 +193,9 @@ class PageDrawer final : private layout::GlyphSink {
   std::optional<std::uint32_t> Through() const noexcept {
     return readStatus_ != epub::SegmentStatus::kOk || lineAt_ != lines_.size() ? std::nullopt : std::optional{through_};
   }
+  // Take these only once the panel has shown the page. Drawing ahead
+  // collects a different set of references.
+  std::vector<Footnote> TakeFootnotes() noexcept { return std::move(footnotes_); }
   const LeftOut& Left() const noexcept { return left_; }
 
  private:
@@ -319,6 +325,12 @@ class PageDrawer final : private layout::GlyphSink {
   std::uint32_t through_ = 0;
   std::uint32_t pageCharacters_ = 0;
   LeftOut left_;
+
+  void MarkFootnote(std::string_view text) noexcept;
+  std::vector<Footnote> footnotes_;
+  std::optional<Footnote> reference_;
+  bool marking_ = false;
+  bool raised_ = false;
 
   // The capital that the current block begins with, if it is a drop cap.
   layout::CapitalGatherer capital_;

@@ -3,6 +3,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -16,6 +17,7 @@
 #include "reader/book_progress.h"
 #include "reader/device_menu.h"
 #include "reader/device_settings.h"
+#include "reader/footnote.h"
 #include "reader/reading_stats.h"
 #include "ui/actions.h"
 #include "ui/control_menu.h"
@@ -31,6 +33,7 @@
 // The book viewer's menu (reader/book_viewer.h): what its lists hold, what
 // choosing an item does, its pages of controls, and how the viewer draws them.
 //
+//   Footnotes           references on this page, opening a single one directly
 //   Contents            for a book that has a table of contents: its entries
 //   Text                a page of controls:
 //     Typeface          reading families, serifs first
@@ -92,6 +95,7 @@ class BookMenu final : private ui::ControlMenuSource {
     kDaily,
     kGoal,
     kAbout,
+    kFootnotes,
   };
 
   struct Statistics {
@@ -176,7 +180,9 @@ class BookMenu final : private ui::ControlMenuSource {
   void DescribeDevice(const AboutDevice& device) noexcept { aboutDevice_ = device; }
 
   // Opens the menu at its top list.
-  void Open() noexcept;
+  // The references on the displayed page outlast the menu.
+  void Open(std::span<const Footnote> footnotes = {}) noexcept;
+  std::optional<std::size_t> ChosenFootnote() const noexcept { return chosenFootnote_; }
   // Closes the menu, and its page of controls.
   void Close() noexcept { menu_.Close(); }
   bool IsOpen() const noexcept { return menu_.IsOpen(); }
@@ -282,7 +288,17 @@ class BookMenu final : private ui::ControlMenuSource {
   void PageDid(std::uint16_t page, const ui::ControlSession::Done& done) override;
   // What each row of the top list is. The device's settings are among them, and
   // `setting` says which one (DeviceMenu::kSettings).
-  enum class TopItem : std::uint8_t { kContents, kText, kSetting, kStatistics, kDaily, kAbout, kBooks, kSleepNow };
+  enum class TopItem : std::uint8_t {
+    kFootnotes,
+    kContents,
+    kText,
+    kSetting,
+    kStatistics,
+    kDaily,
+    kAbout,
+    kBooks,
+    kSleepNow
+  };
   struct TopRow {
     TopItem item = TopItem::kBooks;
     std::size_t setting = 0;
@@ -312,8 +328,9 @@ class BookMenu final : private ui::ControlMenuSource {
   // some of each.
   ui::ControlMenu menu_{*this};
   DeviceMenu deviceMenu_;
-  // Whether the top list has Contents, which Open() decides, so that the top
-  // list keeps its items while the menu is open.
+  // The references and optional rows stay the same while the menu is open.
+  std::span<const Footnote> footnotes_;
+  std::optional<std::size_t> chosenFootnote_;
   bool hasContents_ = false;
   bool hasDaily_ = false;
   enum class ResetResult : std::uint8_t { kNone, kFailed, kBook, kAll };

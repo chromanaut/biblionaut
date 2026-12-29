@@ -7,6 +7,9 @@ The device's settings are not the menu's own: it shows them as `DeviceMenu` stat
 
 ## Its lists
 
+- **Footnotes** lists the references on the page in reading order.
+  A single reference opens [the footnote](book-viewer.md#read-a-footnote) directly.
+  Pages without references omit this item.
 - **Contents**, for a book that has a table of contents: its entries ([The contents](#the-contents)).
 - **Text**: a page where the reader chooses the typeface, size, alignment and margins of a book ([The Text page](#the-text-page)).
 - **Sleep screen**: the book's cover, a band over the page, or a plain page ([Going to sleep](book-viewer.md#going-to-sleep)).

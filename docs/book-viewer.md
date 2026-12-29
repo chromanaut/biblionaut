@@ -53,6 +53,22 @@ In a long list such as Contents or Books, swipe up for the next page or down for
 | The left third | Shows the page before |
 | Anywhere else, including the middle | Shows the next page |
 
+### Read a footnote
+
+When you see a reference such as a raised number or an asterisk, open the menu with **Confirm** or swipe down from the top edge.
+The first item shows the marker, for example **Footnote 7**.
+Select it to read the note.
+If the page has several references, choose **Footnotes** and then the marker you want.
+The menu lists them in reading order.
+
+Use **Down** and **Up** to turn pages within a long note, or tap the same parts of the screen as when reading.
+**Back** or **Confirm** returns to your passage.
+On a touch screen, tap to advance past the last page of the note or swipe down from the top edge to close it.
+Reading a note leaves your saved position and page count unchanged.
+
+The viewer opens the [linked paragraph](limits.md#pages-and-the-menu) even when the book collects its notes in a separate chapter.
+Preparing that chapter can take a moment the first time.
+
 ## Troubleshooting
 
 | Symptom | What to check |
@@ -918,6 +934,7 @@ They are in `tests/unit/reader/`, a file for each area, and share the viewer and
 - `book_viewer_pictures_test.cpp`: pictures and drop caps;
 - `book_viewer_presses_test.cpp`: presses, touches and the menu;
 - `book_viewer_contents_test.cpp`: the table of contents in the menu, and the pages that its entries lead to;
+- `book_viewer_footnotes_test.cpp` checks which references appear, opening a note, turning its pages and returning to the text;
 - `book_viewer_places_test.cpp`: the place where a book was left, and the pages shown before;
 - `book_viewer_draw_ahead_test.cpp`: pages laid out, drawn and written ahead;
 - `book_viewer_import_test.cpp`: chapters imported at the press, and making bundles;

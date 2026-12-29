@@ -350,6 +350,28 @@ The parser reports the end of an empty-element tag (`<li/>`) where the tag ends,
 For a block that a generated quotation mark begins, it is the tag that generated the mark: the element's start tag for the mark before its content, and its end tag for the mark after it.
 The place is the same whatever size of pieces the parser reads the document in, and whatever encoding the document uses.
 
+## The start of a chapter
+
+A long chapter takes an X4 several seconds to import, and a reader who opens it needs only its first page.
+So the caller can ask for the start of a chapter with `StopAfter()`, after `Begin()` or between two steps of an import.
+It states a number of characters, and an id if the page that the reader wants begins at one.
+The importer then stops at the end of the first block by which it has written that many characters after the chapter's beginning, or after the id.
+The segment holds the first blocks of the chapter, with the same contents and the same places in the document as in the whole chapter, and the ids among them.
+The chapter's record has the state `kStarted`.
+The caller imports the whole chapter later, from its beginning.
+
+The importer goes on to the end of the document, as if nobody had asked for a start, in these cases:
+
+- The document has too little text after the place, or does not have the id.
+- The rest of the document is shorter than 16 KB (`kStartLeavesBytes`), which an X4 imports in about a quarter of a second (calculated), or shorter than what the importer has read, which it would have to read again.
+- The document has a reversed list with no `start` before the place to stop: the importer reads such a document twice.
+- The importer could not read the whole document for its names ([More rules than the table has room for](#more-rules-than-the-table-has-room-for)).
+
+Where the place to stop is in a table, the importer stops after the table, because the pager needs all of a table to lay out any of it.
+
+Of the 834 documents in `corpus/` that have text, 200 are long enough for a start of 2,000 characters.
+The importer takes 181 steps for the median one of these, and 44 for its start (counted on the desktop).
+
 ## What goes wrong
 
 If a document fails partway through, the chapter is **cut short**: the importer keeps what came before the failure, and ends the open block there.
@@ -607,6 +629,7 @@ Every run uses a serif face, which the book's sheet names for the whole body.
   The fixture holds every step of every import to the most a step may read and write, and to the budget of the cascade's work, and the tests build one document so that a step writes as much as importing can.
   A document that the parser reads a byte at a time produces the same chapter as when the parser reads it whole.
   The tests check this for long paragraphs generated from a seed too, because the importer writes no two words together when the parser reports them a byte at a time.
+  For the start of a chapter, it covers a stop at each number of characters in turn, whose blocks, ids and languages must be the first of the whole chapter's, a stop after an id, a request made during an import, and each case in which the importer goes on to the end.
 - `tests/unit/epub/import_characters_test.cpp` checks each kind of character in `epub/import_characters.h` against characters of that kind and characters just outside it, and checks that bytes that are no character read as the replacement character.
 - `tests/unit/epub/import_reason_test.cpp` checks each reason's name.
 - `tests/unit/epub/package_test.cpp` checks that `BookPaths` returns the numbers that the package returns, from a table written in parts of any size, and `tests/unit/reader/import_check_test.cpp` checks that `BundlePictures` opens each picture by the number that the bundle records.
@@ -632,6 +655,7 @@ Every run uses a serif face, which the book's sheet names for the whole body.
 - The fuzz target `chapter_import` imports whatever document and sheets it is given, with storage and the book failing where the input specifies, and reads the chapter back ([Fuzzing](fuzzing.md)).
   It checks that a block that continues another follows a block whose end records that the next block continues it, and has none of what only a paragraph's first block has.
   It has the importer read the sizes of made-up pictures, and imports some documents a second time after another chapter, which must change nothing.
+  It also imports the start of each document, up to a place that the document decides, and compares it with the whole chapter.
 - `tools/check-books.py` imports every document of the spine of each real book it is given, and compares how each import ended (whole, cut short, refused, no document) with what Python's reading of the book predicts ([Real books](real-books.md)).
   It also reads each chapter's pictures from its segment a second way.
   The pictures must appear in order among the pictures that Python finds in the document.

@@ -14,6 +14,7 @@
 #include "reader/book_importer.h"
 #include "reader/book_shelf.h"
 #include "reader/chapter_titles.h"
+#include "reader/wanted_start.h"
 #include "reader/workspace.h"
 
 namespace bn::reader {
@@ -44,6 +45,14 @@ class BookProgress;
 // file lent, so that a run of chapters opens the EPUB once. The importer does
 // not read the EPUB's package: what a chapter needs of it is in the bundle
 // (BookImporter::OpenBookOf()).
+//
+// The start of a chapter: where the reader waits for a page near the beginning
+// of a long chapter, or at an id, the caller asks for only as much of the
+// chapter as the page needs (WantedStart). The importer commits that much, and the
+// bundle records the chapter as started (epub::ChapterState::kStarted). The
+// caller then has the whole chapter imported in the same way as a chapter of
+// which nothing is imported. What is derived from a whole chapter, its share
+// of the book and the places of its entries of the contents, waits until then.
 //
 // A bundle: the importer opens the EPUB that the shelf listed, reads its
 // package, and makes the bundle at the shelf's path for it, in the reader's
@@ -111,9 +120,13 @@ class ShelfImporter final {
   // which began at `nowUs`, or making the bundle of the book that the shelf
   // could not open, which records `madeBy` as its maker. The importer keeps
   // `madeBy` as a view, so it must stay valid until End(). Call End() first
-  // if something else was begun.
-  void BeginChapter(std::size_t chapter, std::uint64_t nowUs) noexcept;
+  // if something else was begun. With `start`, only the start of the chapter is
+  // imported, where that is worthwhile (epub::ChapterImporter::StopAfter()).
+  void BeginChapter(std::size_t chapter, std::uint64_t nowUs, WantedStart start = {}) noexcept;
   void BeginBundle(std::string_view madeBy, std::uint64_t nowUs) noexcept;
+  // The start of the chapter being imported is enough now: the reader waits for
+  // it. Does nothing for an id, which the importer may have passed.
+  void StopAfter(const WantedStart& start) noexcept;
   // Allocates the importer, about 150 KB plus picture sizes, and more with
   // PSRAM (docs/book-importer.md). False if there is not enough memory, and
   // then nothing stays allocated.
@@ -169,8 +182,10 @@ class ShelfImporter final {
   // because the EPUB of a book whose bundle was being made is not a ZIP file.
   NotImported Why() const noexcept { return why_; }
   bool NotZip() const noexcept { return notZip_; }
-  // How many chapters it has imported, and how many bundles it has made.
+  // How many chapters it has imported, and of how many chapters it has imported
+  // only the start; and how many bundles it has made.
   std::size_t ChaptersImported() const noexcept { return imported_; }
+  std::size_t ChaptersStarted() const noexcept { return started_; }
   std::size_t BooksMade() const noexcept { return made_; }
 
  private:
@@ -224,6 +239,7 @@ class ShelfImporter final {
   bool making_ = false;
   State state_ = State::kIdle;
   std::size_t chapter_ = 0;
+  WantedStart start_;  // How much of the chapter to import.
   epub::BundleBook book_;
   std::string epubPath_;
   std::string bundlePath_;  // The importer's, while the bundle's file is lent.
@@ -240,6 +256,7 @@ class ShelfImporter final {
   NotImported why_ = NotImported::kNoEpub;
   bool notZip_ = false;
   std::size_t imported_ = 0;
+  std::size_t started_ = 0;
   std::size_t made_ = 0;
 };
 

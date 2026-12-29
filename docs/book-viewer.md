@@ -277,6 +277,7 @@ The [page drawer](page-drawer.md) combines text and pictures in the panel’s gr
   The page before the note after a chapter that was cut short is that chapter's last page.
   Closing the menu on a note, or choosing a size there, shows the note again.
 - **The viewer imports a chapter that has not been imported yet when the reader reaches it** ([The shelf importer](shelf-importer.md), [Importing a book](book-importer.md)), starting with the chapter that holds the place where the book was left, and the finder then looks for the page again.
+  For the first page of a long chapter, or a page at an id, the viewer imports only the start of the chapter, shows the page, and then imports the whole chapter ahead ([The page finder](page-finder.md#the-start-of-a-chapter)).
   The importer reads the chapter from the book's EPUB, if the EPUB has the length the bundle records and its ZIP directory has the checksum the bundle records.
   The [book shelf](book-shelf.md) computes that checksum when it opens the book, and where it could, the importer compares only the length, and does not compute the checksum again for each chapter.
   The importer adds the chapter to the bundle that the shelf has open, whose file the shelf opens for update meanwhile, so that neither of them reads the bundle's header and its chapters' records again.
@@ -440,8 +441,9 @@ So the viewer imports chapters while the reader reads:
 - **When**: once the page shown has rested.
   The panel is at rest, the menu is closed, nothing else is left to do ahead for the page (the page after is laid out, drawn and written, and the page before laid out), and no press has come for two seconds since the last press or the last page shown (`kImportAheadAfterUs`).
   The wait keeps a reader who turns pages quickly from setting off imports that the next press would abandon.
+  The rest of a chapter of which only the start is imported does not wait for the two seconds, because the reader needs it a page or two later.
   A tour does not wait: it presses nothing until the import is over, and requests its next page only then.
-- **Which chapters**: every chapter that has not been imported, outward from the chapter shown: those after it, nearest first, and then those before it (`kImportAheadReach`).
+- **Which chapters**: first the chapter shown, where only its start is imported, and then every chapter that has not been imported, outward from it: those after it, nearest first, and then those before it (`kImportAheadReach`).
   `reader::ImportAheadChooser` chooses each chapter from the chapters' records, which the [import coordinator](import-ahead.md) reads for it, and `ImportAhead()` can set a shorter reach ([The chooser of chapters to import ahead](import-ahead-chooser.md)).
   Once every chapter is imported, or the viewer could not import the rest, it does nothing more ahead.
 - **How**: as an import at the press does (above), a step at a time between the viewer's other work, and with no note.
@@ -468,7 +470,8 @@ So the viewer imports chapters while the reader reads:
     The viewer keeps the page's own pictures with the letters and reports them and their preparation time when Down shows the page.
     A picture box still needs the buffers the viewer freed, so Down onto a page with a box abandons the import.
   - Down from the chapter's last page or its note, or Right, where it reaches the chapter being imported, continues the import at the press, as an import at the press.
-    The reader waits only for what is left of it, and sees the note that the chapter is being prepared once the wait has lasted a second.
+    So does Down past the prepared page, where the viewer is importing the rest of the chapter shown.
+    The reader waits only for what is left of the chapter, or of its start if that is enough for the page, and sees the note that the chapter is being prepared once the wait has lasted a second.
   - The panel can show the prepared page only once.
     If a second Down arrives before the import resumes, it continues the import when the prepared page ended the chapter and the importer is working on the next chapter.
     If the current chapter has another page, the viewer releases the importer so the finder can lay out that page.
@@ -635,7 +638,7 @@ When a page has no picture boxes, the glyph panel makes bands of the panel's row
 If the panel requests the page again, the glyph panel reads the boxes from the cache again.
 
 For each note shown, the viewer logs a line that states the chapter, the note, the reason that the chapter's record holds, as `bn-bundle` names it, and how long finding the chapter took: `book: chapter 2: the note that it is refused (no memory), made in`, followed by the milliseconds.
-For each chapter it imports, the viewer logs that the chapter is not imported, which EPUB it imports the chapter from, and how long importing took and the result (`book: chapter 2 imported in`, the milliseconds, `whole` and its blocks), or why it could not import the chapter.
+For each chapter it imports, the viewer logs that the chapter is not imported, which EPUB it imports the chapter from, and how long importing took and the result (`book: chapter 2 imported in`, the milliseconds, `whole` and its blocks, or `book: chapter 2: its start imported in`, the milliseconds, `started` and its blocks), or why it could not import the chapter.
 It logs that the importer began a chapter again after the card failed a read (`book: chapter 2: the card failed a read, and the importer began the chapter again`).
 It logs that the panel failed (`book: the panel failed: the next press starts it again`), whether a press then started it again (`book: the panel started again`) or it did not start, and that the device went to sleep while the panel was down.
 It also logs whether it freed all the memory it could for the import, and whether a press or sleep canceled the import.

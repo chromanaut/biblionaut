@@ -285,7 +285,7 @@ PagePreparation::Aligning PagePreparation::AlignStep(const BookShelf& shelf, con
   using Entry = PageFinder::Entry;
   const bool again = goal.entry == Entry::kAbout && goal.direction == 0;
   const bool where = again || (goal.entry == Entry::kDown && left);
-  if (aligned_ || (!where && goal.entry != Entry::kEnd && goal.entry != Entry::kUp)) {
+  if (aligned_ || finder_.HasStart(goal.chapter) || (!where && goal.entry != Entry::kEnd && goal.entry != Entry::kUp)) {
     return Aligning::kDone;
   }
   if (again && alignBy_ == 0) {

@@ -126,6 +126,7 @@ Its length in itself has no limit short of a bundle's 4 GB.
   The repairs take 1,696 bytes of the parser's memory.
 - **A long chapter is slow before it is wrong.**
   Any press but Down abandons the import ahead of a chapter on a device without PSRAM, so the reader may have to wait for a long one ([The book viewer](book-viewer.md#its-limits)).
+  For the first page of a chapter, or a page at an id, the reader waits only for the start of the chapter, and for its last page or a page in the middle, for all of it ([The page finder](page-finder.md#the-start-of-a-chapter)).
 
 ## Style sheets
 

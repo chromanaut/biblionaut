@@ -17,7 +17,7 @@ The difference never falls below zero.
 The viewer omits the percentage if the book has no characters or a read fails.
 
 While chapters remain to import, the viewer prefixes the percentage with a tilde, such as "~25%".
-Each missing chapter contributes the uncompressed byte length of its XHTML document from the [bundle](bundle.md) spine, converted to characters at the aggregate rate of the imported documents.
+Each missing chapter, including one of which only [the start](chapter-import.md#the-start-of-a-chapter) is imported, contributes the uncompressed byte length of its XHTML document from the [bundle](bundle.md) spine, converted to characters at the aggregate rate of the imported documents.
 If those documents have no recorded bytes, each byte counts as one character.
 Earlier missing chapters contribute to both the position and the total.
 The estimate can move in either direction as the importer learns the actual lengths.
@@ -44,5 +44,5 @@ Progress uses no extra files on the card.
 ## Tests
 
 Run `build/host/tests/reader_tests --gtest_filter='BookProgress.*:BookViewer.*Progress*:BookViewer.*Percentage*'` after a host build.
-The tests check exact and estimated shares, forward and backward moves, read failures, work per step and updates during import.
+The tests check exact and estimated shares, a chapter of which only the start is imported, forward and backward moves, read failures, work per step and updates during import.
 The viewer tests read the glyphs at the right margin and check the change from an estimate to an exact percentage with and without memory on loan to the importer.

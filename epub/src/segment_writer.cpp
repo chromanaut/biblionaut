@@ -675,7 +675,7 @@ SegmentStatus SegmentWriter::BeginFinish(ChapterState state, std::uint8_t reason
   if (status_ != SegmentStatus::kOk) {
     return status_;
   }
-  if (stage_ != Stage::kPictures || (state != ChapterState::kWhole && state != ChapterState::kCutShort)) {
+  if (stage_ != Stage::kPictures || !HoldsText(state)) {
     return Fail(SegmentStatus::kMisused);
   }
   chapter_.state = state;

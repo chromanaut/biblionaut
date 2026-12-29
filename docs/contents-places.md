@@ -7,7 +7,7 @@ The reader can still use either without this file.
 
 ## Writing and reading
 
-After a chapter with anchors commits, the [shelf importer](shelf-importer.md) lends its idle ZIP window to `ChapterTitles`.
+After a whole chapter with anchors commits, the [shelf importer](shelf-importer.md) lends its idle ZIP window to `ChapterTitles`.
 It walks the contents for that document, finds the ids of up to 48 entries in one reading of the document's anchor pages, and saves the locations it finds.
 An entry pointing to the start of a document needs no search.
 A missing id and an id beyond the text use the usual lookup rules.

@@ -58,10 +58,13 @@ ImportAhead::Work ImportAhead::Search(std::size_t chapter, bool showedKeptPage, 
     }
     const auto finding = chooser_.Add(PageFinder::HoldsOf(record));
     if (finding == ImportAheadChooser::Finding::kImport) {
-      // Give the pages their memory back after the spare plane was used.
-      if (showedKeptPage) {
+      // Give the pages their memory back after the spare plane was used, and
+      // after the rest of the chapter shown was imported: the viewer could
+      // prepare no page past the chapter's start.
+      if (showedKeptPage || ForRestOf(chapter)) {
         return Work::kEnd;
       }
+      restOfShown_ = *next == chapter;
       core::LogLine line;
       line.Text("book: chapter ").Number(*next + 1).Text(" has not been imported: the viewer imports it ahead");
       stream_.SendText(line.View());
@@ -141,8 +144,9 @@ ImportAhead::Response ImportAhead::Press(std::size_t chapter, Destination destin
     }
     return Response::kShowKept;
   }
-  if (destination == Destination::kNextChapter && InChapter() && From(chapter) &&
-      chooser_.DownTo() == importer_.Chapter()) {
+  const bool next = destination == Destination::kNextChapter && InChapter() && From(chapter) &&
+                    chooser_.DownTo() == importer_.Chapter();
+  if (next || (destination == Destination::kNextPage && InChapter() && ForRestOf(chapter))) {
     return Response::kContinue;
   }
   if (InChapter()) {

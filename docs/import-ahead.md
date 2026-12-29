@@ -15,6 +15,8 @@ The viewer remembers any page that the panel can show without that memory.
 Later turns advance the importer until the deadline, a failure or a completed chapter.
 Between chapters the run keeps the EPUB and the bundle file open.
 If the reader has used the spare page, the run ends before another chapter so the viewer can prepare pages again.
+The run also ends once it has imported the rest of the chapter shown, of which only [the start](chapter-import.md#the-start-of-a-chapter) was imported (`ForRestOf()`).
+The viewer needs its page memory back at that point, because it could prepare no page past the start before.
 
 ## A press
 
@@ -27,6 +29,7 @@ The viewer decides whether the press needs the spare page, advances a chapter or
   A search that reaches the same chapter takes over the importer.
 - With its memory on loan the viewer can still show a page that it has written ahead.
   It can also take over the chapter being imported when the chooser identifies it as the next chapter from the one shown.
+  While the run imports the rest of the chapter shown, Down past the page written ahead takes over that import too, because the page that it shows needs the whole chapter.
   Other requests need the page memory back.
 
 `HandOver()` leaves the importer with the viewer.
@@ -45,5 +48,5 @@ The finder lays out no page while it opens the chapter, so its pager is free for
 ## Tests
 
 `tests/unit/reader/shelf_importer_test.cpp` runs the `ImportAhead` suite against a simulated card and the real shelf importer.
-It covers a paused chapter, takeover, stopping between chapters, a failed commit, reopening and a failed memory restoration.
+It covers a paused chapter, the rest of the chapter shown, takeover, stopping between chapters, a failed commit, reopening and a failed memory restoration.
 `tests/unit/reader/book_viewer_import_ahead_test.cpp` checks the pages shown, the records on the card and the counts when a press, sleep or the library interrupts the work.

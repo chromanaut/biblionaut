@@ -70,13 +70,18 @@ void PageFinder::Book(epub::Bundle& bundle, core::BlockFile& file, std::string_v
   file_ = &file;
   bookLanguage_ = language;
   chapters_ = bundle.Book().documents;
+  if (chapterOpen_ && OpenIsStart()) {
+    GiveUpWork();
+    reader_.Close();
+    chapterOpen_ = false;
+  }
   if (ahead_ == Ahead::kWaiting) {
     ahead_ = Ahead::kInNext;
   }
 }
 
 std::optional<PaginationKey> PageFinder::CountKey(std::size_t chapter) const noexcept {
-  if (!HasOpen(chapter)) {
+  if (!HasOpen(chapter) || OpenIsStart()) {
     return std::nullopt;
   }
   return CountKey(chapter, openRecord_, setting_.Hyphenators());
@@ -141,6 +146,7 @@ void PageFinder::Go(const Goal& goal, std::string_view id) noexcept {
   goal_ = goal;
   id_ = id;
   toFind_ = id.empty() ? InChapter::kNothing : InChapter::kId;
+  needsWhole_ = false;
   seek_ = Seek::kRecord;
 }
 
@@ -160,12 +166,35 @@ void PageFinder::Again() noexcept {
   seek_ = Seek::kRecord;
 }
 
+WantedStart PageFinder::StartWanted() const noexcept {
+  const bool atPlace = toFind_ == InChapter::kId || (toFind_ == InChapter::kNothing && goal_.place == ChapterPlace{});
+  if (needsWhole_ || !atPlace || goal_.entry == Entry::kEnd || goal_.entry == Entry::kUp) {
+    return {};
+  }
+  const bool settled = layout::BodyClassOf(bundle_->Totals()) != layout::BodyClass::kUndetermined;
+  return {.characters = kStartCharacters + (settled ? 0U : std::uint32_t{layout::kBodyClassCharacters}),
+          .id = toFind_ == InChapter::kId ? id_ : std::string()};
+}
+
+PageFinder::Found PageFinder::NeedsWhole() noexcept {
+  needsWhole_ = true;
+  chapterOpen_ = false;
+  cameAhead_ = false;
+  lineCount_ = 0;
+  DropAhead();
+  // The viewer may have imported the whole chapter since the finder opened its
+  // start, so the finder reads the chapter's record again.
+  seek_ = Seek::kRecord;
+  return Found::kSeeking;
+}
+
 PageFinder::Holds PageFinder::HoldsOf(const epub::BundleChapter& record) noexcept {
   switch (record.state) {
     case ChapterState::kRefused:
       // Its note.
       return Holds::kSomething;
     case ChapterState::kNotImported:
+    case ChapterState::kStarted:
       return Holds::kNotImported;
     case ChapterState::kWhole:
     case ChapterState::kCutShort:
@@ -205,6 +234,9 @@ PageFinder::Found PageFinder::SeekStep() noexcept {
         case Holds::kSomething:
           break;
         case Holds::kNotImported:
+          if (record_.state == ChapterState::kStarted && !needsWhole_) {
+            break;  // The page may be in the chapter's start.
+          }
           // The viewer imports the chapter, and searches for it again.
           return Found::kNotImported;
         case Holds::kNothing:
@@ -278,6 +310,12 @@ PageFinder::Found PageFinder::SeekStep() noexcept {
         toFind_ = InChapter::kId;
         return CardFailed();
       }
+      if (OpenIsStart() &&
+          (reader_.Status() != SegmentStatus::kOk || !reader_.Place().found || reader_.Place().atEnd)) {
+        // The id may be after the chapter's start, and is still to be found.
+        toFind_ = InChapter::kId;
+        return NeedsWhole();
+      }
       if (reader_.Status() != SegmentStatus::kOk) {
         NoId(epub::SegmentStatusName(reader_.Status()));
       } else if (const epub::SegmentPlace& place = reader_.Place(); !place.found) {
@@ -293,6 +331,9 @@ PageFinder::Found PageFinder::SeekStep() noexcept {
     case Seek::kBegin:
       switch (toFind_) {
         case InChapter::kLeft:
+          if (OpenIsStart() && (left_.textRules != bundle_->Book().textRules || left_.block >= reader_.Blocks())) {
+            return NeedsWhole();  // The book was left after the chapter's start.
+          }
           FindLeft();
           return Found::kSeeking;
         case InChapter::kId:
@@ -353,6 +394,7 @@ PageFinder::Found PageFinder::Advance() noexcept {
   goal_.chapter = goal_.direction > 0 ? goal_.chapter + 1 : goal_.chapter - 1;
   goal_.place = {};
   toFind_ = InChapter::kNothing;
+  needsWhole_ = false;
   // A page laid out ahead that led to nothing: the page that the finder looks
   // for now was not laid out ahead.
   cameAhead_ = false;
@@ -381,6 +423,9 @@ PageFinder::Found PageFinder::BeginPaging() noexcept {
       (goal_.entry == Entry::kEnd ||
        ((goal_.entry == Entry::kDown || goal_.entry == Entry::kAbout) && goal_.place == pager_->End()))) {
     return NoteFound(Found::kCutShort);
+  }
+  if (OpenIsStart() && (goal_.entry == Entry::kEnd || goal_.place.block >= pager_->End().block)) {
+    return NeedsWhole();
   }
   const std::uint16_t height = choices_.pageHeight;
   PagerStatus begun = PagerStatus::kOk;
@@ -440,6 +485,9 @@ PageFinder::Found PageFinder::PagingDone() noexcept {
     return Advance();
   }
   const layout::ChapterPage& page = pager_->Page();
+  if (OpenIsStart() && page.next == pager_->End()) {
+    return NeedsWhole();  // More of the chapter may belong on the page.
+  }
   if (!page.found || page.lines == 0) {
     // There is no page above a chapter's first line, and none from its end on.
     return Advance();
@@ -487,7 +535,7 @@ void PageFinder::AheadStep(std::size_t chapter, ChapterPlace from, std::uint64_t
     // The page after a chapter's last page is the first page of another
     // chapter, or the note of a chapter that was cut short.
     if (from == pager_->End()) {
-      ahead_ = openRecord_.state == ChapterState::kCutShort ? Ahead::kDone : Ahead::kInNext;
+      ahead_ = openRecord_.state == ChapterState::kWhole ? Ahead::kInNext : Ahead::kDone;
       return;
     }
     // As BeginPaging() does, so that the finder lays out the page as it would
@@ -512,8 +560,10 @@ void PageFinder::AheadStep(std::size_t chapter, ChapterPlace from, std::uint64_t
   aheadUs_ += clock_.NowUs() - began;
   if (!more) {
     // When the viewer requests a page that the finder could not lay out ahead,
-    // the finder lays it out again and reports the result then.
-    ahead_ = pager_->Status() == PagerStatus::kOk ? Ahead::kSet : Ahead::kDone;
+    // the finder lays it out again and reports the result then. So it does for
+    // a page that may go on after the chapter's start.
+    const bool past = OpenIsStart() && pager_->Page().next == pager_->End();
+    ahead_ = pager_->Status() == PagerStatus::kOk && !past ? Ahead::kSet : Ahead::kDone;
   }
 }
 
@@ -685,7 +735,7 @@ void PageFinder::BeforeStep(const Goal& goal, std::uint64_t until) noexcept {
 // ---- Laying out a page to count ----
 
 bool PageFinder::CanCount(std::size_t chapter) const noexcept {
-  return HasOpen(chapter) && before_ != Before::kSetting && PagerFree();
+  return HasOpen(chapter) && !OpenIsStart() && before_ != Before::kSetting && PagerFree();
 }
 
 PageFinder::Counted PageFinder::CountStep(ChapterPlace from, std::uint64_t until) noexcept {

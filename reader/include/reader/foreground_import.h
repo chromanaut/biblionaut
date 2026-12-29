@@ -6,6 +6,7 @@
 
 #include "reader/book_shelf.h"
 #include "reader/shelf_importer.h"
+#include "reader/wanted_start.h"
 
 namespace bn::reader {
 
@@ -15,9 +16,11 @@ namespace bn::reader {
 class ForegroundImport final {
  public:
   ForegroundImport(BookShelf& shelf, ShelfImporter& importer) noexcept : shelf_(shelf), importer_(importer) {}
-  void BeginChapter(std::size_t chapter, std::uint64_t now) noexcept;
+  // With `start`, the reader waits only for the start of the chapter, where
+  // that is worthwhile (WantedStart).
+  void BeginChapter(std::size_t chapter, std::uint64_t now, WantedStart start = {}) noexcept;
   void BeginBundle(std::string_view madeBy, std::uint64_t now) noexcept;
-  void TakeOver(std::uint64_t now) noexcept;
+  void TakeOver(std::uint64_t now, const WantedStart& start = {}) noexcept;
 
   bool Making() const noexcept { return making_; }
   bool Canceled() const noexcept { return outcome_ == Outcome::kCanceled; }
@@ -57,6 +60,7 @@ class ForegroundImport final {
   std::string_view WhyUnreadable() const noexcept { return why_; }
 
  private:
+  void Reset(std::uint64_t now) noexcept;
   enum class Stage : std::uint8_t { kImporting, kRoom, kReopening };
   enum class Outcome : std::uint8_t { kNormal, kFailed, kCanceled };
   Work BeginReopen() noexcept;

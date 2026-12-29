@@ -67,7 +67,6 @@ using bn::epub::Bundle;
 using bn::epub::BundleChapter;
 using bn::epub::BundleStatus;
 using bn::epub::BundleTable;
-using bn::epub::ChapterState;
 using bn::epub::SegmentPlace;
 using bn::epub::SegmentReader;
 using bn::epub::SegmentStatus;
@@ -546,7 +545,7 @@ class OpenChapter {
       std::fprintf(stderr, "error: the bundle has no chapter %zu\n", number);
       return;
     }
-    if (record.state != ChapterState::kWhole && record.state != ChapterState::kCutShort) {
+    if (!bn::epub::HoldsText(record.state) || !bn::epub::IsImported(record.state)) {
       std::fprintf(stderr, "error: chapter %zu is not imported\n", number);
       return;
     }
@@ -569,11 +568,11 @@ class OpenChapter {
 };
 
 // Whether a chapter has a segment to lay out, which means that it was
-// imported.
+// imported. A chapter of which only the start was imported has no last page.
 bool IsImported(Bundle& bundle, std::size_t number) {
   BundleChapter record;
-  return bundle.ReadChapter(number, record) == BundleStatus::kOk &&
-         (record.state == ChapterState::kWhole || record.state == ChapterState::kCutShort);
+  return bundle.ReadChapter(number, record) == BundleStatus::kOk && bn::epub::HoldsText(record.state) &&
+         bn::epub::IsImported(record.state);
 }
 
 std::string Where(const Pager& pager, LineRef line, const std::optional<ChapterLine>& at) {

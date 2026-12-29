@@ -21,7 +21,7 @@ from .package import entry_name, first_entries, folded, kind_of_file, local, pac
 
 PAGE = 4096
 # The version of the format this reads.
-FORMAT = 10
+FORMAT = 11
 # A file's kind, as a bundle stores it: the number that the package reader assigns it.
 KIND_NUMBERS = {"other": 0, "xhtml": 1, "css": 2, "ncx": 3, "jpeg": 4, "png": 5, "gif": 6, "svg": 7, "font": 8}
 KIND_NAMES = {number: name for name, number in KIND_NUMBERS.items()}
@@ -253,6 +253,7 @@ def info_lines(bundle: dict) -> list[str]:
               for depth, chapter, fragment, label in bundle["contents"]]
     lines += [f"slot: sequence 2, {bundle['slot_bytes']} bytes, segments from {bundle['data_begin']} to "
               f"{bundle['data_begin']}",
-              f"chapters: {len(bundle['spine'])} not imported, 0 whole, 0 cut short, 0 no document, 0 refused",
+              f"chapters: {len(bundle['spine'])} not imported, 0 whole, 0 cut short, 0 no document, 0 refused, "
+              "0 started",
               "tables: ok ok ok ok ok"]
     return lines

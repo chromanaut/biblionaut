@@ -46,7 +46,7 @@ The viewer does this on a temporary copy of the count to keep the starts near th
 For other documents, the viewer tries each document's own [saved count](page-index.md) and [layout key](pagination-key.md).
 It reads one additional segment directory at a time to verify the languages that choose the hyphenation tables.
 It counts missing pages in idle turns.
-It waits for normal import if the document is unavailable.
+Where the document, or all but its start, has not been imported yet, the viewer waits until the importer has imported it.
 It keeps up to 16 contributions in memory, distinguishing a whole document from its beginning or end.
 Longer sections can use the same space by replacing earlier contributions.
 Changing the book or layout clears these values.

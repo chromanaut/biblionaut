@@ -52,7 +52,8 @@ class BookProgress final {
   // the same bundle opened again.
   void Forget() noexcept;
   // Replace one unimported document in a completed estimate. The importer
-  // already has both inputs when the commit succeeds.
+  // already has both inputs when the commit succeeds. The start of a chapter
+  // (epub::ChapterState::kStarted) leaves the estimate as it is.
   void Imported(const epub::Bundle& bundle, std::size_t chapter, const epub::BundleChapter& record,
                 std::uint32_t bytes) noexcept;
 

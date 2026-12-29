@@ -32,6 +32,7 @@ It draws both lines into the page with its text, so they need no refresh of thei
 `Draw()` also records which entry of the contents titles the page, and how much of the chapter and of the book comes after it (`DrawnEntry()`, `DrawnProgress()`).
 The page can be one that the viewer draws ahead, so the viewer copies these into the [displayed page](displayed-page.md) only when the panel shows the page.
 `Draw()` records them for a page without lines too: the entry if the titles are known, and the rest of the chapter, but not the share of the book.
+While only the start of a chapter is imported, the viewer does not know how much of the chapter comes after the page, and passes nothing for it.
 
 ## The title of a page's part
 
@@ -49,6 +50,7 @@ For these it gathers the ids of up to 48 entries from the contents, and then rea
 So the reads depend on how many pages hold the ids, and hardly on how many entries the document has or in which order they are.
 An entry that it cannot place goes at the chapter's start: one whose id the chapter does not have, or, where the memory for the searches is not free, every entry with an id.
 There, an entry that it did place, such as one with no id, titles the page before those it could not place, and among those, the first in the contents' order titles it.
+Where only [the start](page-finder.md#the-start-of-a-chapter) of the chapter is imported, an entry whose id the start does not have titles no page, and `OfStart()` returns true.
 
 A document can have any number of entries, so `ChapterTitles` keeps a window of them: of the entries placed at or before the page, the 8 placed latest, and of those placed after it, the 24 placed earliest.
 The window serves every page whose title it decides.
@@ -64,6 +66,7 @@ Where a page has no lines, `Begin()` starts nothing.
 
 `ForgetTitles()` drops the titles and closes the file of saved locations.
 The viewer calls it when an import has changed the bundle, before it opens the bundle again, and when the card fails a read of the page's text.
+It also calls it after an import ahead where the titles are those of a chapter's start, because the whole chapter may have more of the ids.
 The progress needs no such call, because it checks each time that the bundle is the one it read.
 `BookOpened()` drops everything about the book before.
 

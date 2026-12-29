@@ -78,7 +78,7 @@ bool AddBookCharacters(epub::Bundle& bundle, core::BlockFile& file, epub::Charac
       error = "cannot read a chapter's record";
       return false;
     }
-    if (chapter.state != epub::ChapterState::kWhole && chapter.state != epub::ChapterState::kCutShort) {
+    if (!epub::HoldsText(chapter.state)) {
       continue;
     }
     epub::SegmentStatus status = reader.Open(file, chapter);

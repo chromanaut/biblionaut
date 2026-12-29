@@ -157,7 +157,10 @@ class PagePreparation final {
 
   // Load before drawing the first footer. A save holds the same buffer,
   // so a press during a save can defer the lookup until the next idle turn.
-  bool NeedsLoad(std::size_t chapter) const noexcept { return !Saving() && count_.Chapter() != chapter; }
+  // A chapter of which only the start is imported has no count.
+  bool NeedsLoad(std::size_t chapter) const noexcept {
+    return !Saving() && count_.Chapter() != chapter && !finder_.HasStart(chapter);
+  }
   void LoadStep(const BookShelf& shelf, std::size_t chapter, const layout::ChapterPage& page) noexcept;
   void CancelLoad(bool turning = false) noexcept;
   bool Saving() const noexcept { return indexState_ == IndexState::kPending || indexState_ == IndexState::kSaving; }

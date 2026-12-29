@@ -6,7 +6,9 @@ The [viewer](book-viewer.md) keeps control of the display and the page to visit 
 
 ## Starting and making room
 
+The viewer passes on how much of the chapter the page needs, as the [page finder](page-finder.md#the-start-of-a-chapter) works it out, so for the first page of a long chapter the reader waits only for [its start](chapter-import.md#the-start-of-a-chapter).
 Taking over a chapter in progress starts the wait timer at the press and keeps the work already done.
+The importer then stops as soon as it has enough of the chapter for the page.
 A new chapter needs the importer straight away.
 A bundle needs it only after the shelf importer finds the EPUB.
 Before the shelf lends the bundle for update, the viewer closes the finder.

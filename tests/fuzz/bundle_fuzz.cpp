@@ -174,7 +174,7 @@ bool SlotIsValid(const Bytes& file, std::uint64_t slot) {
     const std::uint64_t bytes = Get32(file, at + 8);
     const bool placed = segment >= dataBegin && segment % 512 == 0 && segment + bytes <= dataEnd &&
                         std::uint64_t{Get32(file, at + 12)} + Get32(file, at + 16) <= bytes;
-    if (file[at] > 4 || (bytes != 0 && !placed)) {
+    if (file[at] > 5 || (bytes != 0 && !placed)) {
       return false;
     }
   }
@@ -187,8 +187,10 @@ BundleTotals TotalsIn(const Bytes& file, std::uint64_t slot) {
   const std::size_t documents = Get16(file, 28);
   for (std::size_t chapter = 0; chapter < documents; ++chapter) {
     const std::size_t at = SlotBegins(file, slot) + 20 + (chapter * 88);
-    totals.notImported += file[at] == 0 ? 1 : 0;
-    totals.characters += Get32(file, at + 28);
+    // Not imported, or only its start.
+    const bool toImport = file[at] == 0 || file[at] == 5;
+    totals.notImported += toImport ? 1 : 0;
+    totals.characters += toImport ? 0 : Get32(file, at + 28);
     for (std::size_t i = 0; i < totals.classCharacters.size(); ++i) {
       totals.classCharacters[i] += Get32(file, at + 32 + (4 * i));
     }
@@ -218,7 +220,7 @@ std::size_t Stepped(FakeStorage& storage, const Step& step, bool mayWrite) {
 
 // Checks what a chapter's record must satisfy in a bundle that opened.
 void CheckRecord(const Bundle& bundle, const BundleChapter& record) {
-  BN_FUZZ_CHECK(record.state <= ChapterState::kRefused, "a chapter in a state there is none of");
+  BN_FUZZ_CHECK(record.state <= ChapterState::kStarted, "a chapter in a state there is none of");
   if (record.segmentBytes != 0) {
     BN_FUZZ_CHECK(record.segmentOffset >= bundle.DataBegin(), "a segment before the segments begin");
     BN_FUZZ_CHECK(record.segmentOffset % 512 == 0, "a segment that begins part way through a sector");
@@ -491,7 +493,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   const std::uint32_t segmentBytes = kSegmentBytes[(choices >> 2U) & 3U];
   const std::size_t chapter = ((choices >> 4U) & 15U) % std::min(documents, kLookedAt);
   BundleChapter added;
-  added.state = segmentBytes == 0 ? ChapterState::kRefused : ChapterState::kWhole;
+  added.state = segmentBytes == 0 ? ChapterState::kRefused : ChapterState::kStarted;
   added.reason = 9;
   added.characters = 4321;
   added.classCharacters = {1, 2, 3, 4, 5, 6};

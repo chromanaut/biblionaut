@@ -24,6 +24,7 @@
 #include "layout/page_chooser.h"
 #include "layout/paragraph_setter.h"
 #include "reader/pagination_key.h"
+#include "reader/wanted_start.h"
 #include "reader/workspace.h"
 
 namespace bn::reader {
@@ -47,6 +48,14 @@ namespace bn::reader {
 // after its last page. The finder returns that note when the goal enters the
 // chapter at its end, or requests the page down from its last line or about its
 // end. A note has no lines, and the finder lays out nothing ahead from a note.
+//
+// Where the importer has imported only the start of a chapter
+// (epub::ChapterState::kStarted), the finder shows a page of the start as long
+// as the page ends before the start does. Such a page is the one that the whole
+// chapter gives, because the pager reads no further than the line that no
+// longer fits. For any other page of the chapter, the chapter counts as not
+// imported, and the viewer has all of it imported. The finder neither counts
+// the pages of a start nor lays out the page after it ahead.
 //
 // The finder logs and skips a chapter whose bytes are damaged, so that one
 // damaged chapter does not keep the rest of the book from being read. It does
@@ -107,6 +116,10 @@ class PageFinder final {
   // When a page begins with more faces than this held, the finder releases them
   // all.
   static constexpr std::size_t kKeptFaces = 8;
+  // How many characters the viewer has imported for the page that the reader
+  // waits for (StartWanted()): more than a page of the smallest text holds. A
+  // page of an X4 holds about 700 in the usual size.
+  static constexpr std::uint32_t kStartCharacters = 2000;
 
   // How a goal enters a chapter.
   enum class Entry : std::uint8_t {
@@ -134,7 +147,8 @@ class PageFinder final {
     kPage,         // The page is laid out: Chapter(), Page() and Lines() return it.
     kRefused,      // The importer refused the chapter: its note is the page (Record()).
     kCutShort,     // The end of a chapter that was cut short: its note is the page (OpenRecord()).
-    kNotImported,  // The chapter has not been imported yet (Wanted() names it): call Again() once it is.
+    kNotImported,  // The chapter has not been imported yet, or not as far as the page (Wanted() names it, and
+                   // StartWanted() says how much to import): call Again() once it is.
     kNoChapter,    // There is no further chapter to show in the direction of the search.
     kNotAgain,     // The finder could not lay out the page of a goal with no direction.
     kCardFailed,   // Storage failed to read the bundle: the goal is unchanged, and Again() tries again.
@@ -143,7 +157,7 @@ class PageFinder final {
   // What a chapter's record gives a search that reaches the chapter.
   enum class Holds : std::uint8_t {
     kSomething,    // A page to show, or a note: the search stops there.
-    kNotImported,  // The chapter has not been imported yet: the search stops there too.
+    kNotImported,  // The chapter has not been imported yet, or only its start: the search stops there too.
     kNothing,      // A document that is not a chapter, or an empty one: the search skips it.
   };
   static Holds HoldsOf(const epub::BundleChapter& record) noexcept;
@@ -180,7 +194,9 @@ class PageFinder final {
   // read through `file`, in `language` as its bundle names it (empty if it
   // names none). All three must stay unchanged until Close(). Call it again once
   // the viewer has imported chapters of the same book: the finder then looks
-  // again for the first page of a next chapter that had not been imported.
+  // again for the first page of a next chapter that had not been imported, and
+  // closes a chapter of which only the start was imported, since all of it may
+  // be now.
   void Book(epub::Bundle& bundle, core::BlockFile& file, std::string_view language) noexcept;
   // Leaves the finder with no book: no chapter open, nothing laid out ahead,
   // and no page found.
@@ -222,6 +238,12 @@ class PageFinder final {
   // The goal of the search, as it stands now: the finder moves it on as it
   // skips chapters that have nothing to show.
   const Goal& Wanted() const noexcept { return goal_; }
+  // How much of the goal's chapter the page needs, while the chapter is not
+  // imported: the chapter's start, where the goal is its first page or an id in
+  // it, or nothing where the page needs the whole chapter. A book whose body
+  // class is not settled yet has more of the chapter imported, so that the
+  // chapter's own text can settle it before its first page is laid out.
+  WantedStart StartWanted() const noexcept;
   // One step of finding the chapter, while the search returns kSeeking.
   Found SeekStep() noexcept;
   // One step of the pager, while the search returns kPaging. Returns false once
@@ -255,9 +277,11 @@ class PageFinder final {
   // page of the next one ahead. Never true between Stop() and the next Start(),
   // when the finder has no pager.
   bool HasOpen(std::size_t chapter) const noexcept { return chapterOpen_ && openChapter_ == chapter && pager_; }
+  // Whether it is the open chapter, and only its start is imported.
+  bool HasStart(std::size_t chapter) const noexcept { return HasOpen(chapter) && OpenIsStart(); }
 
-  // The identity of this chapter's pagination, if it is open and the reader
-  // knows the layout of the fonts and the tables in use. Reads no files.
+  // The identity of this chapter's pagination, if all of it is open and the
+  // reader knows the layout of the fonts and the tables in use. Reads no files.
   std::optional<PaginationKey> CountKey(std::size_t chapter) const noexcept;
 
   // Whether the finder can lay out ahead now the page after the one shown, in
@@ -395,6 +419,12 @@ class PageFinder final {
     kId,       // The id (id_).
   };
 
+  // Whether only the start of the open chapter is imported.
+  bool OpenIsStart() const noexcept { return openRecord_.state == epub::ChapterState::kStarted; }
+  // The start of the chapter does not have the goal's page: the search goes on
+  // in the whole chapter, with its goal unchanged, or ends with kNotImported
+  // where the viewer has still to import that.
+  Found NeedsWhole() noexcept;
   // Finds where in the open chapter the book was left, or where the id is.
   void FindLeft() noexcept;
   void FindId() noexcept;
@@ -456,6 +486,8 @@ class PageFinder final {
   InChapter toFind_ = InChapter::kNothing;
   epub::SavedPlace left_;
   std::string id_;
+  // The start of the goal's chapter does not have the page.
+  bool needsWhole_ = false;
   Seek seek_ = Seek::kRecord;
   epub::BundleChapter record_;
 

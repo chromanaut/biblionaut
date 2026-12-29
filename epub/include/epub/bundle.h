@@ -105,7 +105,7 @@ const char* BundleStatusName(BundleStatus status) noexcept;
 inline constexpr std::size_t kBundlePageBytes = 4096;
 inline constexpr std::size_t kBundleSectorBytes = 512;
 // The version of the format that this code reads and writes.
-inline constexpr std::uint16_t kBundleFormat = 10;
+inline constexpr std::uint16_t kBundleFormat = 11;
 // The sizes of a file's record in the spine and pictures tables, of a
 // chapter's record in a slot, and of what a slot holds besides its records.
 inline constexpr std::size_t kBundleFileBytes = 24;
@@ -197,11 +197,25 @@ enum class ChapterState : std::uint8_t {
   kCutShort,     // Imported as far as it could be read; the bundle keeps what came before.
   kNotDocument,  // Not a document: nothing was imported from it, and nothing will be.
   kRefused,      // It could not be read at all.
+  kStarted,      // Its first blocks are imported, for its first page: the whole chapter is still to be imported.
 };
+inline constexpr std::size_t kChapterStates = 6;
+
+// Whether a document is dealt with, so that nothing is left to import of it.
+// False for a chapter of which only the start is imported.
+constexpr bool IsImported(ChapterState state) noexcept {
+  return state != ChapterState::kNotImported && state != ChapterState::kStarted;
+}
+
+// Whether a chapter in this state has a segment that can be read: all of its
+// text, or the text up to where the importer stopped.
+constexpr bool HoldsText(ChapterState state) noexcept {
+  return state == ChapterState::kWhole || state == ChapterState::kCutShort || state == ChapterState::kStarted;
+}
 
 // The import state of a document, in words, for diagnostics: "not
-// imported", "whole", "cut short", "no document", "refused". The import
-// check and the tools print these words, and a tool that needs a single
+// imported", "whole", "cut short", "no document", "refused", "started". The
+// import check and the tools print these words, and a tool that needs a single
 // word joins them with hyphens.
 const char* ChapterStateName(ChapterState state) noexcept;
 
@@ -246,10 +260,12 @@ void StoreBundleChapter(const BundleChapter& chapter, std::span<std::uint8_t, kB
 // and the rest of the slot, padded to whole pages.
 std::uint32_t BundleSlotBytes(std::size_t documents) noexcept;
 
-// The totals of a slot's records.
+// The totals of a slot's records. The text of a chapter that is only started
+// counts by class of font family, which decides how the book's body is set, but
+// not among the characters, which measure how far the reader is in the book.
 struct BundleTotals {
-  std::uint32_t notImported = 0;  // Chapters in that state.
-  std::uint64_t characters = 0;
+  std::uint32_t notImported = 0;  // Chapters of which something is left to import (IsImported()).
+  std::uint64_t characters = 0;   // Of the chapters that are imported.
   std::array<std::uint64_t, kBundleClasses> classCharacters{};
 
   bool operator==(const BundleTotals& other) const noexcept = default;
@@ -457,7 +473,9 @@ class Bundle {
   // segments unchanged.
   //
   // A chapter may be committed again: the commit replaces its record, and
-  // leaves its old segment in place, unused.
+  // leaves its old segment in place, unused. So the whole chapter replaces its
+  // start (ChapterState::kStarted), and a reader that has the start open can
+  // read it until it closes it.
   //
   // The first commit after opening writes every page of a slot. Each later
   // one writes at most six: the slot's first and last pages, and the page

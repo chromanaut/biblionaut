@@ -176,7 +176,7 @@ For each target, the list below names the code that reads its input, and then wh
   A step does at most one step of opening a file or reads at most `kMostBytesPerStep` bytes of the book, never both, and writes at most `kMostPagesPerStep` pages.
   The cascade's work in a step is less than `kCascadeWorkPerStep` and the work of the costliest element.
   Once the import has ended, a step does nothing.
-  Unless storage failed, the import ends successfully, with a chapter that is whole, cut short or refused.
+  Unless storage failed, the import ends successfully, with a chapter that is whole, cut short or refused, or started where the target asked for the chapter's start.
   A chapter is whole only if the importer read the document to its end.
   A refused chapter has no segment, and a chapter that is cut short or refused has a valid reason.
 
@@ -208,6 +208,10 @@ For each target, the list below names the code that reads its input, and then wh
   The block that it continues falls short of the limit on a block's characters by no more than the margin within which the importer splits a paragraph.
 
   Where the parser has enough memory both times, a document that is well-formed XML to its end is well-formed whatever size of pieces the target reads it in, and produces the same chapter.
+  Where storage does not fail and the chapter has text, the target also imports the start of the chapter: so many characters from its beginning or from one of its ids, both decided by the document's bytes.
+  It states that the document is far longer than it is, so that the importer may stop at the end of any block.
+  The start's languages, blocks and ids are the first of the whole chapter's, and it has at least the characters requested after the place; or the importer went on to the end, and the chapter is the whole one.
+
   Where the input has a second document, the target also imports the first one after it, with the same importer, sheets and parser, and the first produces the same chapter as by itself.
   It compares the two only if storage does not fail, the parser has the most memory it can have, and neither the rule table nor the cascade ran out of room.
 

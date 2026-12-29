@@ -151,7 +151,7 @@ class ImportCheck final : public reader::DeviceCheck {
     std::uint32_t directoryChecksum = 0;
     // The chapters, counted by state (epub::ChapterState is the index into
     // this), and what the imported ones hold.
-    std::array<std::uint32_t, 5> states{};
+    std::array<std::uint32_t, epub::kChapterStates> states{};
     std::uint64_t blocks = 0;
     std::uint64_t characters = 0;
     std::uint64_t leftOut = 0;

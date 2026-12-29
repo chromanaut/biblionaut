@@ -517,6 +517,39 @@ TEST(ChapterTitles, SavesThePlaceOfEveryIdItFindsForTheImporter) {
   EXPECT_FALSE(book.Saved(0, ManyEntries::kAtEnd));
 }
 
+TEST(ChapterTitles, TitlesNoPageOfAChaptersStartByAnEntryWhoseIdTheStartDoesNotHave) {
+  BookChapter chapter;
+  for (int i = 0; i < 6; ++i) {
+    chapter.blocks.push_back(BookParagraph("text"));
+  }
+  chapter.blocks[3].pieces.insert(chapter.blocks[3].pieces.begin(), BookAnchor("in"));
+  const std::vector<BookContentsEntry> contents = {{.document = 0, .id = "", .label = "The chapter"},
+                                                   {.document = 0, .id = "in", .label = "In the start"},
+                                                   {.document = 0, .id = "after", .label = "After it"}};
+  for (const auto state : {bn::epub::ChapterState::kWhole, bn::epub::ChapterState::kStarted}) {
+    chapter.state = state;
+    Book book({chapter}, contents);
+    ChapterTitles titles;
+    book.Find(titles, 0, {});
+    const bool started = state == bn::epub::ChapterState::kStarted;
+    EXPECT_EQ(titles.OfStart(), started);
+    // Page 1, and a page after the id. In a whole chapter that lacks an id, the
+    // entry is placed at the chapter's beginning, after the others there.
+    ASSERT_TRUE(titles.Serves(0, {}));
+    EXPECT_EQ(titles.EntryAt({}), std::optional<std::size_t>{0});
+    book.Find(titles, 0, {.block = 4, .into = 0});
+    EXPECT_EQ(titles.EntryAt({.block = 4, .into = 0}), std::optional<std::size_t>{1});
+    titles.Forget();
+    EXPECT_FALSE(titles.OfStart());
+  }
+  // Only entries that the start does not have: none of them titles it.
+  chapter.state = bn::epub::ChapterState::kStarted;
+  Book book({chapter}, {{.document = 0, .id = "after", .label = "After it"}});
+  ChapterTitles titles;
+  book.Find(titles, 0, {});
+  EXPECT_EQ(titles.EntryAt({}), std::nullopt);
+}
+
 TEST(ChapterTitles, WritesNothingForTheImporterWhereNoPlaceCanBeSaved) {
   BookChapter chapter = WithIds(3);
   chapter.idsAtEnd.emplace_back("end");

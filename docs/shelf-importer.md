@@ -16,6 +16,10 @@ The viewer decides when to import, frees and allocates its own memory around the
 - **Reading the bundle meanwhile**: the importer changes the bundle's records only while it commits a chapter (`Committing()`), and nothing else may read the bundle then.
   Before the commit, it writes the chapter's segment after everything committed, which the bundle does not count until the commit, so whatever else reads the bundle through the shelf's file between the importer's steps reads nothing that the importer writes.
   The viewer's finder does this while the viewer imports chapters ahead ([Importing ahead](book-viewer.md#importing-ahead)).
+- **The start of a chapter**: at the press, the viewer asks for only as much of the chapter as the page needs (`WantedStart`), and the importer commits [the chapter's start](chapter-import.md#the-start-of-a-chapter) where the chapter is long enough.
+  The viewer then has the whole chapter imported ahead, as any other chapter that has not been imported.
+  `StopAfter()` does the same for a chapter that is being imported ahead when the press reaches it.
+  It ignores a request for an id, because the importer may already have passed the id.
 - After a successful commit the shelf importer passes the chapter index, record and document size to the viewer's [book progress](book-progress.md) calculation.
   This updates the estimate without reading the spine again.
 - **A run of chapters**: once a chapter is imported, `ImportNext()` imports another with the same EPUB open and the same file lent, so that a run of chapters opens the EPUB once.
@@ -25,7 +29,7 @@ The viewer decides when to import, frees and allocates its own memory around the
 - **The importer's memory**: the viewer allocates the importer (`Allocate()`), because it may have to free memory of its own first ([The book viewer](book-viewer.md#its-limits)).
   A chapter's import needs the importer from its first step.
   Making a bundle needs it once the EPUB has been found, and a step returns `kNeedsImporter` until the viewer has allocated it.
-- **After a chapter commits**, the importer can [save the locations of contents entries](contents-places.md) in a separate file.
+- **After a whole chapter commits**, the importer can [save the locations of contents entries](contents-places.md) in a separate file.
   An interruption or failure at this point leaves the commit intact.
 - **The end of the work** (`End()`): it frees the importer and gives the shelf its file back.
   The bundle is as the shelf read it unless a commit is under way or failed, since the bundle does not count a segment until the commit.
@@ -38,17 +42,17 @@ The viewer decides when to import, frees and allocates its own memory around the
   The importer keeps the two apart because the viewer imports nothing more ahead from a book whose EPUB is missing ([The chooser of chapters to import ahead](import-ahead-chooser.md)), while a read that failed may succeed the next time.
   The importer finds a full card and a book too large for its memory from what the book importer reports where the import failed.
   The viewer passes its own reason, no memory for the importer, to `Fail()`.
-- **What it logs**, in the viewer's voice: the EPUB that it imports a chapter or makes a bundle from, each chapter imported and how long it took, the bundle made, an unfinished bundle removed, and why it failed.
+- **What it logs**, in the viewer's voice: the EPUB that it imports a chapter or makes a bundle from, each chapter or chapter's start imported and how long it took, the bundle made, an unfinished bundle removed, and why it failed.
   The viewer logs why it imports, and what it does once the import is over.
 
 ## Its limits
 
 - **A step** does one step of the book importer, or looks for the EPUB on the card, and makes the calls that begin the book importer's work, which the book importer bounds itself ([Importing a book](book-importer.md)).
   A step that returns `kLending` or `kNeedsImporter` does no more, so that the viewer can act before the next step, which it makes in the same turn of the loop.
-- **Memory**: the shelf importer occupies 192 bytes on the device, as part of the viewer.
+- **Memory**: the shelf importer occupies 256 bytes on the device, as part of the viewer.
   Without PSRAM the [book importer](book-importer.md) needs about 150 KB plus the paths and picture-size reader.
   It uses the [reader workspace](import-memory.md) when the shell has reserved it and individual heap allocations otherwise.
-- **Flash**: about 6 KB, as compiled for the device.
+- **Flash**: about 7.5 KB, as compiled for the device.
 - **What a book can do to it**: make an import fail, and nothing worse; the shelf's bundle keeps every chapter that the importer committed ([The bundle](bundle.md)).
 
 ## Tests
@@ -58,6 +62,8 @@ They check that:
 
 - it imports a chapter into the shelf's bundle, which the shelf then reads through its own file, as before;
 - it imports a run of chapters with the EPUB opened once, and the shelf reads the bundle through the file it lent between the chapters;
+- it imports the start of a long chapter, also where the card fails a read of the EPUB, and then the whole chapter;
+- it stops the import of a whole chapter after its start when the viewer asks for that, before or after it has opened the EPUB;
 - the shelf reads the bundle as before where an import is abandoned after the importer wrote part of the chapter and before its commit, and the chapter can then be imported again;
 - nothing can read the bundle while the importer commits a chapter, and the shelf closes the bundle, and opens it again, where a commit is abandoned partway;
 - it fails for an EPUB that is no longer on the card or whose place another file of the same length has taken, and for the viewer's own reason, and logs why;

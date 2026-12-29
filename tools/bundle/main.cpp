@@ -142,9 +142,10 @@ void PrintUsage(const char* program) {
                "                      book, Amiss: and the bits that record what\n"
                "  chapter N           for each document of the spine: how its import ended\n"
                "                      (whole, cut short or refused and why, no document, not\n"
-               "                      imported), and for an imported one, its blocks and\n"
-               "                      characters, the bytes of its segment, how many things were\n"
-               "                      left out of it, and the checksum of its directory\n"
+               "                      imported, or started, where only its first page is\n"
+               "                      imported), and for an imported or started one, its blocks\n"
+               "                      and characters, the bytes of its segment, how many things\n"
+               "                      were left out of it, and the checksum of its directory\n"
                "  chapters            how many chapters are in each state, and what they hold\n"
                "                      together\n"
                "  read back           the bundle's size in bytes, the checksum of its chapters'\n"
@@ -374,7 +375,7 @@ int Info(const std::string& path) {
   std::printf("slot: sequence %u, %u bytes, segments from %u to %u\n", static_cast<unsigned>(bundle.Sequence()),
               static_cast<unsigned>(bn::epub::BundleSlotBytes(book.documents)),
               static_cast<unsigned>(bundle.DataBegin()), static_cast<unsigned>(bundle.DataEnd()));
-  std::array<unsigned, 5> states{};
+  std::array<unsigned, bn::epub::kChapterStates> states{};
   for (std::size_t i = 0; i < book.documents; ++i) {
     BundleChapter chapter;
     if (bundle.ReadChapter(i, chapter) != BundleStatus::kOk) {
@@ -467,7 +468,7 @@ int Figures(const std::string& path, const std::string& fontsPath) {
   }
   std::printf("\n");
 
-  std::array<unsigned, 5> states{};
+  std::array<unsigned, bn::epub::kChapterStates> states{};
   std::uint64_t blocks = 0;
   std::uint64_t characters = 0;
   std::uint64_t leftOut = 0;
@@ -488,7 +489,7 @@ int Figures(const std::string& path, const std::string& fontsPath) {
     bn::epub::StoreBundleChapter(chapter, stored);
     records = bn::core::Crc32(stored, records);
     std::printf("chapter %zu: %s", i, Became(chapter).c_str());
-    if (chapter.state == bn::epub::ChapterState::kWhole || chapter.state == bn::epub::ChapterState::kCutShort) {
+    if (bn::epub::HoldsText(chapter.state)) {
       std::printf(", %s%s%u bytes, %u left out, directory %08x",
                   Counted(chapter.blocks, " block, ", " blocks, ").c_str(),
                   Counted(chapter.characters, " character, ", " characters, ").c_str(),
@@ -498,14 +499,14 @@ int Figures(const std::string& path, const std::string& fontsPath) {
     std::printf("\n");
   }
   // The states in the order the import check prints them, with the chapters
-  // not imported last, and only if there are any.
+  // started and those not imported last, and only if there are any.
   std::printf("chapters:");
   const char* between = " ";
   for (const bn::epub::ChapterState state :
        {bn::epub::ChapterState::kWhole, bn::epub::ChapterState::kCutShort, bn::epub::ChapterState::kRefused,
-        bn::epub::ChapterState::kNotDocument, bn::epub::ChapterState::kNotImported}) {
+        bn::epub::ChapterState::kNotDocument, bn::epub::ChapterState::kStarted, bn::epub::ChapterState::kNotImported}) {
     const unsigned count = states.at(std::size_t{std::to_underlying(state)});
-    if (state != bn::epub::ChapterState::kNotImported || count != 0) {
+    if (bn::epub::IsImported(state) || count != 0) {
       std::printf("%s%u %s", between, count, bn::epub::ChapterStateName(state));
       between = ", ";
     }

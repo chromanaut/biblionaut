@@ -19,7 +19,8 @@ using NotImported = ShelfImporter::NotImported;
 using Reach = ImportAheadChooser::Reach;
 
 // A book whose chapters hold what a test says, read for the chooser as the
-// viewer reads a bundle's records.
+// viewer reads a bundle's records. The chapter shown holds kNotImported where
+// only its start is imported.
 struct Book {
   explicit Book(std::vector<Holds> chapters) : holds(std::move(chapters)) {}
 
@@ -72,6 +73,16 @@ TEST(ImportAheadChooser, ChoosesTheChaptersAfterTheOneShownAndThenThoseBeforeItN
   EXPECT_TRUE(chooser.FinishedFrom(2));
 }
 
+TEST(ImportAheadChooser, ChoosesTheChapterShownFirstWhereOnlyItsStartIsImported) {
+  for (const Reach reach : {Reach::kNextChapter, Reach::kRestOfBook}) {
+    ImportAheadChooser chooser(reach);
+    Book book({Holds::kNotImported, Holds::kNotImported, Holds::kNotImported});
+    EXPECT_EQ(book.ImportFrom(chooser, 1), reach == Reach::kNextChapter ? (Chapters{1, 2}) : (Chapters{1, 2, 0}));
+    // Down reaches the chapter after it, whatever the chapter shown holds.
+    EXPECT_EQ(chooser.DownTo(), std::optional<std::size_t>{2});
+  }
+}
+
 TEST(ImportAheadChooser, ChoosesEveryChapterNotImportedOnceFromAnyChapterOfABook) {
   // Every book of one to five chapters, each of which holds a page, has not
   // been imported, or has nothing to show, from each of its chapters.
@@ -86,6 +97,9 @@ TEST(ImportAheadChooser, ChoosesEveryChapterNotImportedOnceFromAnyChapterOfABook
       }
       for (std::size_t from = 0; from < chapters; ++from) {
         Chapters expected;
+        if (holds[from] == Holds::kNotImported) {
+          expected.push_back(from);
+        }
         std::optional<std::size_t> down;
         for (std::size_t chapter = from + 1; chapter < chapters; ++chapter) {
           if (holds[chapter] == Holds::kNotImported) {
@@ -121,7 +135,7 @@ TEST(ImportAheadChooser, GoesOnWhereItStoppedOnceAChapterIsImported) {
   book.holds[3] = Holds::kSomething;
   EXPECT_EQ(book.Choose(chooser), std::optional<std::size_t>{0});
   // It reads the imported chapter's record again, and none before that one.
-  EXPECT_EQ(book.read, (Chapters{2, 3, 3, 0}));
+  EXPECT_EQ(book.read, (Chapters{1, 2, 3, 3, 0}));
   EXPECT_EQ(chooser.From(), 1U);
   EXPECT_FALSE(chooser.FinishedFrom(1));
 }
@@ -131,7 +145,8 @@ TEST(ImportAheadChooser, GoesOnlyAsFarAsTheChapterThatDownReaches) {
   Book book({Holds::kNotImported, Holds::kSomething, Holds::kNothing, Holds::kNotImported, Holds::kNotImported});
   EXPECT_EQ(book.ImportFrom(chooser, 1), (Chapters{3}));
   EXPECT_EQ(chooser.DownTo(), std::optional<std::size_t>{3});
-  EXPECT_EQ(book.read, (Chapters{2, 3, 3}));
+  EXPECT_EQ(book.read, (Chapters{1, 2, 3, 3}));
+  book.holds[4] = Holds::kSomething;
   // From the last chapter, Down reaches none.
   EXPECT_EQ(book.ImportFrom(chooser, 4), Chapters{});
   EXPECT_FALSE(chooser.DownTo().has_value());
@@ -148,7 +163,7 @@ TEST(ImportAheadChooser, DoesNotGoPastAChapterThatFailedWhereItGoesOnlyToTheNext
 TEST(ImportAheadChooser, PassesOverAChapterThatFailedUntilABookIsOpened) {
   ImportAheadChooser chooser(Reach::kRestOfBook);
   for (const NotImported why : {NotImported::kFailed, NotImported::kCardFailed}) {
-    const std::vector<Holds> holds(3, Holds::kNotImported);
+    const std::vector<Holds> holds{Holds::kSomething, Holds::kNotImported, Holds::kNotImported};
     chooser.Failed(1, why);
     EXPECT_TRUE(chooser.MayImport());
     Book book(holds);
@@ -171,7 +186,7 @@ TEST(ImportAheadChooser, StopsInTheBookForAReasonThatHoldsForEveryChapter) {
     EXPECT_TRUE(chooser.MayImport());
     chooser.Failed(1, why);
     EXPECT_FALSE(chooser.MayImport()) << ShelfImporter::NotImportedName(why);
-    Book book(std::vector<Holds>(3, Holds::kNotImported));
+    Book book({Holds::kSomething, Holds::kNotImported, Holds::kNotImported});
     EXPECT_EQ(book.ImportFrom(chooser, 0), Chapters{}) << ShelfImporter::NotImportedName(why);
     chooser.BookOpened();
     EXPECT_TRUE(chooser.MayImport());
@@ -194,7 +209,7 @@ TEST(ImportAheadChooser, StopsInTheBookOnceMoreChaptersFailThanItRecords) {
 TEST(ImportAheadChooser, ImportsNothingWhereItsReachIsNothing) {
   ImportAheadChooser chooser(Reach::kNothing);
   EXPECT_FALSE(chooser.MayImport());
-  Book book(std::vector<Holds>(3, Holds::kNotImported));
+  Book book({Holds::kSomething, Holds::kNotImported, Holds::kNotImported});
   EXPECT_EQ(book.ImportFrom(chooser, 0), Chapters{});
   chooser.SetReach(Reach::kNextChapter);
   EXPECT_TRUE(chooser.MayImport());

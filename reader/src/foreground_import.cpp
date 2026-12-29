@@ -3,12 +3,19 @@
 #include <cstddef>
 #include <cstdint>
 #include <string_view>
+#include <utility>
 
 #include "epub/bundle.h"
+#include "reader/wanted_start.h"
 
 namespace bn::reader {
 
-void ForegroundImport::TakeOver(std::uint64_t now) noexcept {
+void ForegroundImport::TakeOver(std::uint64_t now, const WantedStart& start) noexcept {
+  Reset(now);
+  importer_.StopAfter(start);
+}
+
+void ForegroundImport::Reset(std::uint64_t now) noexcept {
   beganUs_ = now;
   stage_ = Stage::kImporting;
   outcome_ = Outcome::kNormal;
@@ -17,13 +24,13 @@ void ForegroundImport::TakeOver(std::uint64_t now) noexcept {
   why_ = {};
 }
 
-void ForegroundImport::BeginChapter(std::size_t chapter, std::uint64_t now) noexcept {
-  TakeOver(now);
-  importer_.BeginChapter(chapter, now);
+void ForegroundImport::BeginChapter(std::size_t chapter, std::uint64_t now, WantedStart start) noexcept {
+  Reset(now);
+  importer_.BeginChapter(chapter, now, std::move(start));
 }
 
 void ForegroundImport::BeginBundle(std::string_view madeBy, std::uint64_t now) noexcept {
-  TakeOver(now);
+  Reset(now);
   making_ = true;
   importer_.BeginBundle(madeBy, now);
 }

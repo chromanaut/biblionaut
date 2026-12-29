@@ -110,7 +110,7 @@ void AddState(core::LogLine& line, const BundleChapter& record) noexcept {
 
 // How many chapters are in each state, as `bn-bundle figures` prints it:
 // "15 whole, 0 cut short, 0 refused, 0 no document".
-void AddStates(core::LogLine& line, std::span<const std::uint32_t, 5> states) noexcept {
+void AddStates(core::LogLine& line, std::span<const std::uint32_t, epub::kChapterStates> states) noexcept {
   const char* between = "";
   for (const std::size_t state : {kWhole, kCutShort, kRefused, kNotDocument}) {
     line.Text(between).Number(states[state]).Text(" ").Text(epub::ChapterStateName(static_cast<ChapterState>(state)));

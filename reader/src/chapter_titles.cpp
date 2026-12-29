@@ -85,6 +85,7 @@ void ChapterTitles::Begin(epub::Bundle& bundle, core::BlockFile& file, std::size
   previousHasIds_ = false;
   previousHasSeveral_ = false;
   inherit_ = inherit;
+  ofStart_ = record.state == epub::ChapterState::kStarted;
   readingPrevious_ = false;
   hasStart_ = false;
   complete_ = true;
@@ -103,6 +104,7 @@ void ChapterTitles::Forget() noexcept {
   places_.reset();
   placer_.reset();
   state_ = State::kNone;
+  ofStart_ = false;
   entry_ = 0;
   at_ = 0;
   hasPrevious_ = false;
@@ -283,9 +285,9 @@ void ChapterTitles::BeginPlacing() noexcept {
 }
 
 void ChapterTitles::CannotPlace() noexcept {
+  cannotPlace_ = true;
   KeepGathered();
   placer_.reset();
-  cannotPlace_ = true;
 }
 
 void ChapterTitles::OpenStep() noexcept {
@@ -391,7 +393,13 @@ void ChapterTitles::SaveStep() noexcept {
 }
 
 void ChapterTitles::KeepGathered() noexcept {
-  for (const Entry& entry : std::span(placer_->entries).first(placer_->count)) {
+  const bool started = record_.state == epub::ChapterState::kStarted && complete_ && !cannotPlace_;
+  for (Entry& entry : std::span(placer_->entries).first(placer_->count)) {
+    if (started && !entry.placed) {
+      // Only the chapter's start is imported, and the id is not in it.
+      entry.place = {.block = record_.blocks, .into = 0};
+      entry.placed = true;
+    }
     Keep(entry);
   }
   placer_->Clear();

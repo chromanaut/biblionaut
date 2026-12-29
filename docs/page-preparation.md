@@ -35,6 +35,7 @@ A disagreement starts a new count with the same key so a successful recount can 
 A miss or a read error falls back to counting.
 Without a key the viewer counts in memory only.
 
+The viewer neither loads nor makes a count for a chapter of which only [the start](page-finder.md#the-start-of-a-chapter) is imported.
 Reaching the end of an initial count schedules one save.
 A restored count and the temporary starts found while filling gaps need no save.
 The viewer gives input, due reading-position saves and preparation of the next page priority over index writes.

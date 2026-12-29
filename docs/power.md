@@ -288,6 +288,23 @@ The application logs that it puts the device to sleep: `power: no press or touch
 On the desktop, `BN_BOOK_SLEEP_MS` sets the time in milliseconds, and 0 means never.
 The desktop assumes USB power unless `BN_ON_BATTERY` is set, so only a run with `BN_ON_BATTERY` goes to sleep by itself.
 
+### How a start is kept short
+
+A device that sleeps by switching off starts from nothing each time it wakes on battery, so every wake lasts as long as a start.
+ESP-IDF makes two checks before the application's first code runs, and the firmware's settings leave both out:
+
+- **The bootloader does not verify the firmware after a power-on** (`CONFIG_BOOTLOADER_SKIP_VALIDATE_ON_POWER_ON` in `app/firmware/sdkconfig.defaults`).
+  By default, the bootloader reads the whole firmware from flash at every start, to compare its checksum and its hash.
+  In the book viewer's firmware, loading and verifying took 0.19 s on an X4 and 0.18 s on an Eegoread A4, as their console logs show.
+  With the setting, the bootloader reads only the parts that it copies into RAM.
+  The partition table has one application, so a failed check would leave the bootloader nothing else to start.
+  After any other kind of reset, such as a crash or a restart, the bootloader still verifies the firmware.
+  The Metalio E-Ink 4 Plus restarts to wake, so it makes this check at every wake.
+- **ESP-IDF does not test the PSRAM** (`CONFIG_SPIRAM_MEMTEST` in the settings of the ESP32-S3 and the ESP32-S31).
+  By default, ESP-IDF writes and reads back every eighth word of the PSRAM at every start, and stops the firmware if one is wrong.
+  The test took 0.41 s for the 8 MB of an Eegoread A4 and 0.32 s for the 16 MB of a Metalio E-Ink 4 Plus, as their console logs show.
+  The report that each of these boards prints as it starts still writes and reads back a quarter of a megabyte (`SayPsram()`, `hw/esp32/bring_up.h`).
+
 ## Switching off when the battery is low
 
 On a device whose port names a voltage for it (`core::Power::SwitchOffUnderMv()`), the application switches the device off by itself when the battery is low (`App::SwitchOffIfLow()`).

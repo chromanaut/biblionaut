@@ -355,6 +355,8 @@ A fourth setting, which moves the heap's own functions to flash, would free anot
 But ESP-IDF then moves the SPI driver's interrupt handler out of RAM with them, and the card's driver uses that handler for every block of data.
 With that setting, the card read 6% slower and reading the books took 4% longer, so the firmware leaves it at its default.
 
+Two settings leave out checks that ESP-IDF makes at every start, so that a device wakes sooner ([How a start is kept short](power.md#how-a-start-is-kept-short)).
+
 `app/firmware/sdkconfig.defaults` holds the settings that every chip has.
 A file beside it, `sdkconfig.defaults.esp32c3` or `sdkconfig.defaults.esp32s3`, holds one chip's own settings, and ESP-IDF reads that file after the shared one.
 ESP-IDF writes `app/firmware/sdkconfig` itself, with the settings a build was first made with, and keeps them.

@@ -85,7 +85,9 @@ The current streak ends on today or yesterday.
 A full missed day breaks it.
 The viewer keeps the last date read, the run ending on that date and the longest run.
 On older cards the seven saved dates seed these figures.
-If a clock correction puts the last date in the future, the current streak uses the available dates up to today.
+Moving the clock back within a run keeps the part through today, even when it spans more than a week.
+Moving it back before that run starts a new count from the available dates through today.
+Future dates do not extend the count until they arrive, and the longest run stays on record.
 
 ## Lifetime
 

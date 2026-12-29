@@ -158,15 +158,17 @@ class ReadingStats final {
   };
   std::uint64_t LocalTime(std::uint64_t now) const noexcept;
   void AddInterval(std::uint64_t since, std::uint64_t elapsed, std::uint64_t previous) noexcept;
-  void FinishIntervals(bool credit) noexcept;
+  // Credit pending time through the final date of the interval, or discard it at zero.
+  void FinishIntervals(std::uint16_t through) noexcept;
 
   struct Streak {
     std::uint16_t last = 0;
     std::uint16_t length = 0;
     std::uint16_t longest = 0;
+    Streak Through(std::uint16_t today) const noexcept;
     void Include(std::uint16_t number) noexcept;
   };
-  void UpdateStreak() noexcept;
+  void UpdateStreak(std::uint16_t through) noexcept;
   Streak streak_;
   std::array<Record, kDays> days_{};
   std::uint64_t localUs_ = 0;

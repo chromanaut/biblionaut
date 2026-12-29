@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 
+#include <cstddef>
 #include <string>
 
 #include "core/input.h"
@@ -81,6 +82,31 @@ TEST(BookViewer, OffersTheReferencesOnTheDisplayedPageEvenAfterDrawingAhead) {
   fixture.Go(Button::kDown);
   fixture.Go(Button::kConfirm);
   EXPECT_FALSE(fixture.viewer->ShownMenuLabel(0).starts_with("Footnote"));
+}
+
+TEST(BookViewer, GroupsFiveReferencesUnderOneMenuItemInReadingOrder) {
+  Fixture fixture;
+  std::string text = "<p>";
+  std::string notes;
+  for (int number = 8; number <= 12; ++number) {
+    const auto marker = std::to_string(number);
+    text += "xx<sup><a href='c1.xhtml#n" + marker + "'>" + marker + "</a></sup> ";
+    notes += "<p id='n" + marker + "'>xx</p>";
+  }
+  Open(fixture, text + "</p>", notes);
+  fixture.Go(Button::kConfirm);
+  ASSERT_EQ(fixture.viewer->ShownMenuLabel(0), "Footnotes");
+  EXPECT_FALSE(fixture.viewer->ShownMenuLabel(1).starts_with("Footnote"));
+  fixture.Go(Button::kConfirm);
+  ASSERT_EQ(fixture.viewer->ShownMenuCount(), 5U);
+  for (std::size_t i = 0; i < 5; ++i) {
+    EXPECT_EQ(fixture.viewer->ShownMenuLabel(i), "Footnote " + std::to_string(8 + i));
+  }
+  fixture.Go(Button::kUp);
+  fixture.Go(Button::kConfirm);
+  EXPECT_TRUE(fixture.Said("book: footnote in chapter 2 at 4+0")) << fixture.AllLines();
+  fixture.Go(Button::kBack);
+  EXPECT_EQ(fixture.Where(), "chapter 1 at 0+0");
 }
 
 TEST(BookViewer, TurnsWithinALongFootnoteAndReturnsToTheSamePage) {

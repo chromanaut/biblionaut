@@ -301,6 +301,7 @@ The cache spares the reader that the second time ([The picture cache](picture-ca
   The viewer offers up to 32 [note references](chapter-import.md#links) on each page, with up to 32 bytes of each marker.
   It shows the block containing the target, starting at the line with the anchor, so the next note in a list stays out of view.
   If a note spans several blocks, only the first appears.
+  You cannot open another note from within a note.
   The importer can miss an unmarked reference or mistake another raised link for a note.
   Ordinary links and web addresses remain part of the text.
 

@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <optional>
 
+#include "core/date_time.h"
 #include "core/haptics.h"
 #include "core/light.h"
 #include "core/trace_stream.h"
@@ -16,9 +17,24 @@ namespace bn::reader {
 // controls also keep choices for hardware this device lacks.
 class DeviceSettings {
  public:
+  // Both menus report the time the clock accepted, without reading it again.
+  class ClockListener {
+   public:
+    virtual void ClockSet(const core::DateTime& local) noexcept = 0;
+
+   protected:
+    ~ClockListener() = default;
+  };
+
   explicit DeviceSettings(core::TraceStream& stream) noexcept : stream_(stream) {}
   void UseWallClock(core::WallClock* clock) noexcept { wallClock_ = clock; }
   core::WallClock* Clock() const noexcept { return wallClock_; }
+  void ListenForClockChanges(ClockListener* listener) noexcept { clockListener_ = listener; }
+  void ClockSet(const core::DateTime& local) noexcept {
+    if (clockListener_ != nullptr) {
+      clockListener_->ClockSet(local);
+    }
+  }
   void UseLight(core::Light* light) noexcept { frontLight_ = light; }
   void UseHaptics(core::Haptics* haptics) noexcept { haptics_ = haptics; }
 
@@ -51,6 +67,7 @@ class DeviceSettings {
 
   core::TraceStream& stream_;
   core::WallClock* wallClock_ = nullptr;
+  ClockListener* clockListener_ = nullptr;
   core::Light* frontLight_ = nullptr;
   core::Haptics* haptics_ = nullptr;
   SleepScreen sleepScreen_ = SleepScreen::kCover;

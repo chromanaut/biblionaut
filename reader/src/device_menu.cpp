@@ -194,6 +194,9 @@ ui::MenuAfter DeviceMenu::Choose(std::uint16_t list, std::size_t index) noexcept
     const auto after = clock_.Choose(*settings_.Clock(), list, index);
     if (list == ClockMenu::kSetup) {
       clockSet_ = after == ui::MenuAfter::kUp;
+      if (clockSet_) {
+        settings_.ClockSet(clock_.Draft());
+      }
       stream_.SendText(clockSet_ ? "book: clock set" : "book: could not set the clock");
     }
     return after;

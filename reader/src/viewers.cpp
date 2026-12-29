@@ -98,7 +98,6 @@ Shell* ViewBookShell(App& app, bool tour, std::string_view justify, std::optiona
     shell->StartWithHalfRefresh();
   }
   viewer->ShowBattery(&app.Battery());
-  viewer->UseWallClock(device.wallClock);
   shell->Device().UseWallClock(device.wallClock);
   shell->Device().UseLight(device.light);
   shell->Device().UseHaptics(device.haptics);

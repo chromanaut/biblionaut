@@ -64,7 +64,8 @@ The viewer does not assign past book totals to dates.
 
 At startup and on a card retry the viewer reads the local date and time once.
 It advances that time with the monotonic clock, so a page turn makes no additional request to the clock chip.
-Setting the clock in the book menu updates the date immediately and loads any saved history.
+Setting the clock from library settings or the book menu updates the date immediately.
+If no book is open, the viewer waits until one opens to load the card's daily history.
 Previously credited time stays on its original date.
 Without a clock or a valid reading, the viewer leaves daily history alone and keeps measuring sessions and books.
 A tour skips the clock and daily file entirely.

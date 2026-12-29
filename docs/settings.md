@@ -37,6 +37,7 @@ A screen uses it with a [menu with pages of controls](controls.md#a-menu-with-pa
   Entering `ClockMenu::kSetup` reads the clock into a draft.
   Choosing a number changes only that draft.
   Setting the clock writes directly to the chip and leaves the card settings alone.
+  On success, `DeviceSettings` passes the saved time to the book viewer from either menu so [daily reading](reading-stats.md) uses it immediately.
 - **The light's page.**
   Choosing Light opens it in the screen's [page of controls](controls.md#a-page-of-controls-on-a-screen).
   The screen passes `SetLight()` what each press or event did there (`ControlMenuSource::PageDid()`).

@@ -65,9 +65,10 @@ BookViewer::BookViewer(ui::Desk& desk, BookShelf& shelf, SettingsSession& settin
       importer_(storage, clock, stream, shelf_, budget, &chrome_.Progress()) {
   choices_.justification = layout::Justification::kRagged;
   choices_.pageMargin = margin;
+  settings_.Device().ListenForClockChanges(this);
 }
 
-BookViewer::~BookViewer() = default;
+BookViewer::~BookViewer() { settings_.Device().ListenForClockChanges(nullptr); }
 
 void BookViewer::Start() noexcept {
   if (state_ != State::kNotStarted) {
@@ -113,8 +114,8 @@ void BookViewer::StartCard() noexcept {
   choices_.pageMargin = defaultMargin_;
   if (!tour_.On()) {
     settings_.Read();
-    if (wallClock_ != nullptr) {
-      if (const auto local = wallClock_->Read()) {
+    if (auto* clock = settings_.Device().Clock()) {
+      if (const auto local = clock->Read()) {
         stats_.StartCalendar(*local, clock_.NowUs());
       }
     }
@@ -2260,11 +2261,13 @@ std::string_view BookViewer::MenuFamilyName(draw::FamilyId family) const noexcep
   return setting_.Catalog().Name(family);
 }
 
-void BookViewer::MenuClockSet(const core::DateTime& local) noexcept {
+void BookViewer::ClockSet(const core::DateTime& local) noexcept {
   if (!tour_.On()) {
-    // The visit is paused. Its next visible interval uses the new date.
+    // Library settings can also set the clock before the first book opens.
     stats_.StartCalendar(local, clock_.NowUs());
-    shelf_.ReadStats(stats_);
+    if (shelf_.Bundle().IsOpen()) {
+      shelf_.ReadStats(stats_);
+    }
   }
 }
 

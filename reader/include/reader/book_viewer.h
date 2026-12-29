@@ -9,13 +9,13 @@
 #include <string_view>
 
 #include "core/clock.h"
+#include "core/date_time.h"
 #include "core/display.h"
 #include "core/input.h"
 #include "core/memory_probe.h"
 #include "core/power.h"
 #include "core/storage.h"
 #include "core/trace_stream.h"
-#include "core/wall_clock.h"
 #include "draw/font.h"
 #include "epub/bundle.h"
 #include "epub/memory_budget.h"
@@ -32,6 +32,7 @@
 #include "reader/book_shelf.h"
 #include "reader/book_tour.h"
 #include "reader/card_paths.h"
+#include "reader/device_settings.h"
 #include "reader/displayed_page.h"
 #include "reader/foreground_import.h"
 #include "reader/import_ahead.h"
@@ -345,7 +346,7 @@ namespace bn::reader {
 // same blocks between pages. The glyph list, band and page's own pictures
 // stay separate. If the reservation fails or leaves too little room to
 // start, the viewer uses individual heap allocations (docs/import-memory.md).
-class BookViewer final : public ui::Screen, private BookMenu::Owner {
+class BookViewer final : public ui::Screen, private BookMenu::Owner, private DeviceSettings::ClockListener {
  public:
   static constexpr std::string_view kFolder = BookShelf::kFolder;
   // The folder where the viewer saves the books' places, a file for each book,
@@ -498,7 +499,6 @@ class BookViewer final : public ui::Screen, private BookMenu::Owner {
   // this, or while the level has no percentage. `level` must outlive the
   // viewer.
   void ShowBattery(const BatteryLevel* level) noexcept { chrome_.UseBattery(level); }
-  void UseWallClock(core::WallClock* clock) noexcept { wallClock_ = clock; }
   // Whether a direct book switch can use the menu refresh policy.
   void UseFastBookSelection(bool allow) noexcept { fastBookSelection_ = allow; }
   // Whether a turn from a page of one chapter to a page of another is shown as
@@ -955,7 +955,7 @@ class BookViewer final : public ui::Screen, private BookMenu::Owner {
   bool MenuResetStats(ReadingStats::Scope scope) noexcept override {
     return !tour_.On() && !importer_.Committing() && shelf_.ResetStats(stats_, scope);
   }
-  void MenuClockSet(const core::DateTime& local) noexcept override;
+  void ClockSet(const core::DateTime& local) noexcept override;
   ReadingStats::Week MenuWeek() const noexcept override { return stats_.LastWeek(clock_.NowUs()); }
   void MenuChooseGoal(std::uint8_t minutes) noexcept override { stats_.ChooseGoal(minutes); }
   BookMenu::Chosen MenuChosen() const noexcept override;
@@ -1020,7 +1020,6 @@ class BookViewer final : public ui::Screen, private BookMenu::Owner {
   layout::BodyClass displayedBody_ = layout::BodyClass::kUndetermined;
 
   BookShelf& shelf_;
-  core::WallClock* wallClock_ = nullptr;
   ReadingStats stats_;
   ReadingProgress progress_{shelf_, settings_, clock_};
   PanelRecovery recovery_;

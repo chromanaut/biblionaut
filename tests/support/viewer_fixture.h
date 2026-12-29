@@ -374,7 +374,6 @@ struct Fixture {
     shell = std::make_unique<bn::reader::Shell>(planes, clock, storage, stream, *map, defaultLanguage, margin,
                                                 budget ? *budget : bn::epub::kBudgetWithoutPsram);
     viewer = &shell->Book();
-    viewer->UseWallClock(wallClock);
     shell->Device().UseWallClock(wallClock);
     if (tour) {
       viewer->Tour();

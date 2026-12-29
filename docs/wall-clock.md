@@ -4,7 +4,7 @@ Every device but the X4 has a real-time clock: a small chip with a crystal of it
 `core::WallClock` (`core/wall_clock.h`) is the interface through which the rest of the firmware reads and sets it.
 The application receives it in its services (`reader::Services::wallClock`), as a null pointer on a device without one.
 The [book viewer](reading-stats.md#daily-reading) uses the local date for daily reading goals and history.
-In a book, open [Date and time](book-menu.md#date-and-time) to read and set the clock.
+Open [Date and time](book-menu.md#date-and-time) in library settings or the book menu to read and set the clock.
 The editor reads it once on entry and only writes it when the reader chooses **Set clock**.
 Drawing the menu and turning pages need no clock transfers.
 The time lives on the device and stays separate from the settings saved on the card.

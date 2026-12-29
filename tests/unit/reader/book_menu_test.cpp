@@ -59,7 +59,6 @@ class KeepingOwner final : public BookMenu::Owner {
  public:
   bn::reader::ReadingStats::Day today;
   bool MenuResetStats(bn::reader::ReadingStats::Scope /*scope*/) noexcept override { return false; }
-  void MenuClockSet(const bn::core::DateTime& /*local*/) noexcept override {}
   bn::reader::ReadingStats::Day MenuDay(std::size_t daysAgo) const noexcept override {
     return daysAgo == 0 ? today : bn::reader::ReadingStats::Day{};
   }

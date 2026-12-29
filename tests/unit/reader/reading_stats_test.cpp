@@ -15,6 +15,7 @@
 #include "epub/import_reason.h"
 #include "reader/book_viewer.h"
 #include "reader/card_paths.h"
+#include "reader/settings_screen.h"
 #include "storage_fakes.h"
 #include "viewer_fixture.h"
 
@@ -40,11 +41,15 @@ class LocalClock final : public bn::core::WallClock {
     return time;
   }
   WallClockStatus Set(const DateTime& local) noexcept override {
+    if (failSet) {
+      return WallClockStatus::kNoAnswer;
+    }
     time = local;
     return WallClockStatus::kOk;
   }
   DateTime Earliest() noexcept override { return kNewYear; }
   std::expected<DateTime, WallClockStatus> time = kNewYear;
+  bool failSet = false;
   int reads = 0;
 };
 
@@ -269,6 +274,69 @@ TEST(BookViewer, ReadingStatsApplyClockSetupAndCorrectionsWhileTheBookIsOpen) {
   EXPECT_TRUE(fixture.viewer->ShownMenuText(0).value.starts_with("30 min"));
   EXPECT_EQ(fixture.viewer->ShownMenuText(2).value, "45 sec");
   EXPECT_EQ(fixture.viewer->Statistics().session.pages, 1U);
+  EXPECT_EQ(clock.reads, 4);
+}
+
+void SetClockFromLibrary(Fixture& fixture) {
+  ASSERT_NE(fixture.shell->Library(), nullptr);
+  fixture.Go(Button::kRight);
+  ASSERT_NE(fixture.shell->Settings(), nullptr);
+  fixture.Go(Button::kDown);
+  fixture.Go(Button::kConfirm);
+  ASSERT_EQ(fixture.shell->Settings()->Menu().Title(), "Date and time");
+  for (int i = 0; i < 5; ++i) {
+    fixture.Go(Button::kDown);
+  }
+  fixture.Go(Button::kConfirm);
+}
+
+TEST(BookViewer, ReadingStatsUseTheTimeSavedBeforeTheFirstBookOpens) {
+  LocalClock clock;
+  Fixture fixture;
+  fixture.openFirst = false;
+  fixture.wallClock = &clock;
+  fixture.Book("book", {Short(30)});
+  fixture.StartAgain();
+  clock.time = DateTime{.year = 2028, .month = 2, .day = 28, .hour = 23, .minute = 59};
+  ASSERT_NO_FATAL_FAILURE(SetClockFromLibrary(fixture));
+  fixture.Wait(70'000'000);
+  fixture.Go(Button::kBack);
+  fixture.Go(Button::kConfirm);
+  ASSERT_TRUE(fixture.viewer->HasPage());
+  fixture.Wait(5'000'000);
+  ASSERT_TRUE(fixture.Choose({"Daily reading"}, true));
+  EXPECT_EQ(fixture.viewer->ShownMenuLabel(3), "2028-02-27");
+  EXPECT_EQ(fixture.viewer->ShownMenuText(1).value, "5 sec");
+  EXPECT_EQ(clock.reads, 2);
+}
+
+TEST(BookViewer, ReadingStatsUseOnlySuccessfulClockChangesFromLibrarySettings) {
+  LocalClock clock;
+  Fixture fixture;
+  fixture.wallClock = &clock;
+  fixture.Book("book", {Short(30)});
+  fixture.StartAgain();
+  ASSERT_TRUE(fixture.Choose({"Daily reading", "Daily goal", "30 min"}));
+  fixture.viewer->Sleep();
+  fixture.Settle();
+
+  clock.time = std::unexpected(WallClockStatus::kNotSet);
+  fixture.StartAgain();
+  for (const bool fail : {true, false}) {
+    clock.failSet = fail;
+    ASSERT_TRUE(fixture.Choose({"Books"}, true));
+    ASSERT_NO_FATAL_FAILURE(SetClockFromLibrary(fixture));
+    if (fail) {
+      fixture.Go(Button::kBack);
+    }
+    fixture.Go(Button::kBack);
+    fixture.Go(Button::kBack);
+    ASSERT_EQ(fixture.shell->Library(), nullptr);
+    fixture.Wait(5'000'000);
+  }
+  ASSERT_TRUE(fixture.Choose({"Daily reading"}, true));
+  EXPECT_TRUE(fixture.viewer->ShownMenuText(0).value.starts_with("30 min"));
+  EXPECT_EQ(fixture.viewer->ShownMenuText(1).value, "5 sec");
   EXPECT_EQ(clock.reads, 4);
 }
 

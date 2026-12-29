@@ -618,7 +618,6 @@ ui::MenuAfter BookMenu::MenuChoose(std::uint16_t list, std::size_t index) {
   if (DeviceMenu::Has(list)) {
     const auto after = deviceMenu_.Choose(list, index);
     if (list == ClockMenu::kSetup && after == ui::MenuAfter::kUp) {
-      owner_.MenuClockSet(deviceMenu_.ClockDraft());
       hasDaily_ = owner_.MenuDay(0).number != 0;
     }
     return after;

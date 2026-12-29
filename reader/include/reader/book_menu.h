@@ -127,7 +127,6 @@ class BookMenu final : private ui::ControlMenuSource {
    public:
     virtual ReadingStats::Day MenuDay(std::size_t daysAgo) const noexcept = 0;
     virtual bool MenuResetStats(ReadingStats::Scope scope) noexcept = 0;
-    virtual void MenuClockSet(const core::DateTime& local) noexcept = 0;
     virtual ReadingStats::Week MenuWeek() const noexcept = 0;
     virtual void MenuChooseGoal(std::uint8_t minutes) noexcept = 0;
     virtual Statistics MenuStatistics() const noexcept = 0;

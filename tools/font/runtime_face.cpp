@@ -3,6 +3,8 @@
 #include <algorithm>
 
 #include "core/arena.h"
+#include "core/checksum.h"
+#include "core/endian.h"
 #include "font/face_plan.h"
 #include "font/glyph.h"
 #include "font/paragraph_selection.h"
@@ -25,37 +27,83 @@ auto Head(const T& glyph) noexcept {
 }
 }  // namespace
 
-bool RuntimeFace::Measure(FT_Face font, const draw::FacePlan& plan, Work& work, std::span<std::uint8_t> storage,
-                          std::uint16_t pixels) noexcept {
-  if (!font || pixels == 0 || !plan.IsBound() || count_ != 0) {
+bool RuntimeSelection::Select(const draw::FacePlan& plan) noexcept {
+  if (plan_ || !plan.IsBound()) {
     return false;
   }
-  core::Arena scratch(work.scratch.data(), work.scratch.size());
-  const auto selected = SelectParagraph(plan, scratch, {}, indices_.size(), kRuntimeSample);
+  core::StaticArena<kCapacity * sizeof(std::uint32_t)> scratch;
+  const auto selected = SelectParagraph(plan, scratch, {}, kCapacity, kRuntimeSample);
   if (selected.empty()) {
-    return false;
-  }
-  GlyphWork glyph;
-  Picture picture;
-  work.buffers.Bind(glyph, picture);
-  FaceFile file;
-  file.role = draw::FaceRole::kSerif;
-  font_tool::ParagraphFace face{selected, {}, {}, storage};
-  if (MeasureParagraph(font, file, plan, pixels, scratch, glyph, face) != SizeMetrics::Preparation::kReady ||
-      image_.Open(face.tables) != draw::FontStatus::kOk) {
     return false;
   }
   std::ranges::copy(selected, indices_.begin());
   plan_ = &plan;
   count_ = selected.size();
+  return true;
+}
+
+bool RuntimeSelection::Covers(std::string_view text) const noexcept {
+  const auto selected = [this](std::uint32_t index) { return std::ranges::binary_search(Indices(), index); };
+  return plan_ != nullptr && !text.empty() && CollectParagraph(*plan_, text, selected, true);
+}
+
+std::uint32_t RuntimeSelection::SeedChecksum(std::span<const std::uint8_t> tables) const noexcept {
+  std::array<std::uint8_t, 4> bytes{};
+  core::StoreLe32(bytes, 0, SizeMetrics::kRules);
+  auto sum = core::Crc32(bytes, Plan().ImageChecksum());
+  for (const auto index : Indices()) {
+    core::StoreLe32(bytes, 0, index);
+    sum = core::Crc32(bytes, sum);
+  }
+  return core::Crc32(tables, sum);
+}
+
+bool RuntimeFace::Seed(const RuntimeSelection& selection, std::uint16_t pixels,
+                       std::span<const std::uint8_t> seed) noexcept {
+  if (selection_ || selection.Indices().empty() || pixels == 0 || seed.size() <= 4 ||
+      seed.size() > ReaderMeasure::kTableBytes + 4) {
+    return false;
+  }
+  const auto tables = seed.first(seed.size() - 4);
+  if (core::LoadLe32(seed, tables.size()) != selection.SeedChecksum(tables) ||
+      image_.Open(tables) != draw::FontStatus::kOk) {
+    return false;
+  }
+  const auto face = image_.FaceAt(0);
+  if (image_.Faces() != 1 || face.Role() != draw::FaceRole::kSerif || face.Style() != 0 || face.Size() != pixels ||
+      face.Glyphs() != selection.Indices().size()) {
+    image_.Close();
+    return false;
+  }
+  selection_ = &selection;
+  tables_ = tables;
+  return true;
+}
+
+bool RuntimeFace::Measure(FT_Face font, const RuntimeSelection& selection, Work& work, std::span<std::uint8_t> storage,
+                          std::uint16_t pixels, ParagraphTimes* times) noexcept {
+  if (!font || pixels == 0 || selection.Indices().empty() || selection_) {
+    return false;
+  }
+  core::Arena scratch(work.scratch.data(), work.scratch.size());
+  GlyphWork glyph;
+  Picture picture;
+  work.buffers.Bind(glyph, picture);
+  FaceFile file;
+  file.role = draw::FaceRole::kSerif;
+  font_tool::ParagraphFace face{selection.Indices(), {}, {}, storage};
+  if (MeasureParagraph(font, file, selection.Plan(), pixels, scratch, glyph, face, times) !=
+          SizeMetrics::Preparation::kReady ||
+      image_.Open(face.tables) != draw::FontStatus::kOk) {
+    return false;
+  }
+  selection_ = &selection;
   tables_ = face.tables;
   return true;
 }
 
 draw::Face RuntimeFace::For(std::string_view text, std::uint16_t pixels) const noexcept {
-  const auto indices = std::span(indices_).first(count_);
-  const auto selected = [indices](std::uint32_t index) { return std::ranges::binary_search(indices, index); };
-  if (!plan_ || pixels != Size() || text.empty() || !CollectParagraph(*plan_, text, selected, true)) {
+  if (!selection_ || pixels != Size() || !selection_->Covers(text)) {
     return {};
   }
   return image_.FaceAt(0);
@@ -65,7 +113,7 @@ std::optional<std::uint32_t> RuntimeFace::Handle(const draw::Glyph& glyph) const
   // The runtime tables and their shared blank picture stay in memory
   // while the viewer runs. Only this image owns that picture.
   draw::Glyph local;
-  if (glyph.picture.empty() || glyph.index >= count_ || !image_.FaceAt(0).GlyphAt(glyph.index, local) ||
+  if (glyph.picture.empty() || glyph.index >= Count() || !image_.FaceAt(0).GlyphAt(glyph.index, local) ||
       local.picture.data() != glyph.picture.data()) {
     return std::nullopt;
   }
@@ -73,8 +121,8 @@ std::optional<std::uint32_t> RuntimeFace::Handle(const draw::Glyph& glyph) const
 }
 
 draw::GlyphKey RuntimeFace::Key(std::size_t index) const noexcept {
-  return {.font = plan_->Checksum(),
-          .glyph = plan_->FontGlyph(indices_[index]),
+  return {.font = selection_->Plan().Checksum(),
+          .glyph = selection_->FontGlyph(index),
           .size = Size(),
           .rules = SizeMetrics::kRules};
 }
@@ -98,7 +146,7 @@ bool RuntimeFace::Find(std::size_t index, draw::GlyphStore& store) noexcept {
 }
 
 bool RuntimeFace::Request(std::uint32_t index, draw::GlyphStore& store) noexcept {
-  if (index == 0 || index >= count_ || plan_->FontGlyph(indices_[index]) == 0) {
+  if (index == 0 || index >= Count() || selection_->FontGlyph(index) == 0) {
     return false;
   }
   if (!needed_[index]) {
@@ -113,18 +161,18 @@ bool RuntimeFace::Request(std::uint32_t index, draw::GlyphStore& store) noexcept
 }
 
 bool RuntimeFace::Draw(FT_Face font, draw::GlyphStore& store, Work& work) noexcept {
-  if (!font || !plan_ || FT_Set_Pixel_Sizes(font, 0, Size()) != 0) {
+  if (!font || !selection_ || FT_Set_Pixel_Sizes(font, 0, Size()) != 0) {
     return false;
   }
   GlyphWork glyph;
   Picture picture;
   work.buffers.Bind(glyph, picture);
-  for (std::uint32_t i = 0; i < count_; ++i) {
+  for (std::uint32_t i = 0; i < Count(); ++i) {
     if (!needed_[i] || !pictures_[i].empty()) {
       continue;
     }
     draw::Glyph expected;
-    if (DrawGlyph(font, plan_->FontGlyph(indices_[i]), true, picture, glyph) != DrawStatus::kDrawn ||
+    if (DrawGlyph(font, selection_->FontGlyph(i), true, picture, glyph) != DrawStatus::kDrawn ||
         !image_.FaceAt(0).GlyphAt(i, expected) || Head(expected) != Head(picture)) {
       return false;
     }
@@ -137,13 +185,14 @@ bool RuntimeFace::Draw(FT_Face font, draw::GlyphStore& store, Work& work) noexce
   return true;
 }
 
-bool RuntimeSizes::Measure(FT_Face font, const draw::FacePlan& plan, RuntimeFace::Work& work,
-                           std::span<std::uint8_t> storage, std::span<const std::uint16_t> pixels) noexcept {
+bool RuntimeSizes::Measure(FT_Face font, const RuntimeSelection& selection, RuntimeFace::Work& work,
+                           std::span<std::uint8_t> storage, std::span<const std::uint16_t> pixels,
+                           ParagraphTimes* times) noexcept {
   if (faces_.empty() || pixels.size() != faces_.size()) {
     return false;
   }
   for (std::size_t i = 0; i < faces_.size(); ++i) {
-    if (!faces_[i].Measure(font, plan, work, storage, pixels[i])) {
+    if (!faces_[i].Measure(font, selection, work, storage, pixels[i], times)) {
       return false;
     }
     storage = storage.subspan(faces_[i].Tables().size());
@@ -202,6 +251,37 @@ bool RuntimeSizes::Request(std::uint32_t handle, draw::GlyphStore& store) noexce
 std::span<const std::uint8_t> RuntimeSizes::PictureAt(std::uint32_t handle) const noexcept {
   const auto slot = handle / kTrialGlyphs;
   return slot < faces_.size() ? faces_[slot].PictureAt(handle % kTrialGlyphs) : std::span<const std::uint8_t>{};
+}
+
+bool DemandSizes::Seed(std::uint16_t pixels, std::span<const std::uint8_t> seed) noexcept {
+  for (std::size_t i = 0; i < pixels_.size(); ++i) {
+    if (pixels_[i] == pixels && !attempted_[i] && faces_[i].Seed(selection_, pixels, seed)) {
+      attempted_[i] = true;
+      return true;
+    }
+  }
+  return false;
+}
+
+draw::Face DemandSizes::For(std::string_view text, std::uint16_t pixels) const noexcept {
+  for (std::size_t i = 0; i < pixels_.size(); ++i) {
+    if (pixels_[i] != pixels) {
+      continue;
+    }
+    auto& face = faces_[i];
+    if (!attempted_[i]) {
+      if (!selection_.Covers(text)) {
+        return {};
+      }
+      // The drawer must see the same fallback as the pager, even if
+      // the decoder becomes available between the two calls.
+      attempted_[i] = true;
+      worker_.MeasureSize(face, pixels, remaining_);
+      remaining_ = remaining_.subspan(face.Tables().size());
+    }
+    return face.For(text, pixels);
+  }
+  return {};
 }
 
 }  // namespace bn::font_tool

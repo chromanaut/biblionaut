@@ -97,13 +97,20 @@ constexpr Comparison kComparisons[] = {kDefault,
 #ifdef BN_READER_PLAN
 #ifdef BN_RUNTIME_SIZES
                                        {"BN-SIZES", "sizes", Mode::kRegion},
+                                       {"BN-DEMAND-22", "demand-22", Mode::kRegion},
+                                       {"BN-DEMAND-38", "demand-38", Mode::kRegion},
+                                       {"BN-DEMAND", "demand", Mode::kRegion},
 #elif defined(BN_RUNTIME_MIXED)
                                        {"BN-MIXED", "mixed", Mode::kRegion},
 #elif defined(BN_RUNTIME_BOOK)
                                        {"BN-RUNTIME", "runtime", Mode::kRegion},
 #endif
 #ifdef BN_READER_SEED
+#ifdef BN_RUNTIME_SIZES
+                                       {"BN-BODY", "body", Mode::kRegion},
+#else
                                        {"BN-METRICS", "metrics", Mode::kRegion},
+#endif
 #endif
                                        {"BN-REUSE", "reuse", Mode::kRegion},
                                        {"BN-PARAGRAPH", "paragraph", Mode::kRegion},
@@ -419,15 +426,27 @@ struct ParagraphJob {
 // Keep the selections out of the two contiguous blocks the viewer needs.
 // Use ascending sizes so page handles match the desktop control.
 #ifdef BN_RUNTIME_SIZES
-constexpr std::array<std::uint16_t, 3> kPixels{25, 30, 37};
+constexpr auto kFaceCount = font_tool::DemandSizes::kSizes;
+constexpr auto kStorageBytes = font_tool::RuntimeSizes::kThreeSizeBytes;
 #else
-constexpr std::array<std::uint16_t, 1> kPixels{font_tool::kRuntimeSize};
+constexpr std::size_t kFaceCount = 1;
+constexpr auto kStorageBytes = font_tool::ReaderMeasure::kTableBytes;
 #endif
-constexpr std::size_t kStorageBytes =
-    kPixels.size() == 1 ? font_tool::ReaderMeasure::kTableBytes : font_tool::RuntimeSizes::kThreeSizeBytes;
+RTC_DATA_ATTR font_tool::RuntimeSelection sample;
 RTC_DATA_ATTR std::array<std::uint8_t, kStorageBytes> tableStorage;
-RTC_DATA_ATTR std::array<font_tool::RuntimeFace, kPixels.size()> selections;
+RTC_DATA_ATTR std::array<font_tool::RuntimeFace, kFaceCount> selections;
+constexpr auto kResidentBytes = sizeof(sample) + sizeof(selections) + sizeof(tableStorage);
+static_assert(kResidentBytes <= 6116);
 font_tool::RuntimeSizes runtime(selections);
+
+struct Measurement {
+  std::span<font_tool::RuntimeFace> faces;
+  std::span<const std::uint16_t> pixels;
+  std::span<std::uint8_t> storage;
+  font_tool::ParagraphTimes* times = nullptr;
+};
+#else
+struct Measurement;
 #endif
 
 // One temporary task on the C3. Its stack and FreeType's region come from
@@ -446,7 +465,7 @@ struct Misses {
 #endif
 #ifdef BN_RUNTIME_BOOK
   font_tool::RuntimeFace::Work* runtimeWork = nullptr;
-  const draw::FacePlan* runtimePlan = nullptr;
+  const Measurement* measure = nullptr;
 #endif
 
   void Write(const draw::Face& face, std::uint8_t character, const font_tool::Picture& picture) noexcept {
@@ -584,8 +603,9 @@ struct Misses {
     if (FT_New_Memory_Face(library, file.data(), static_cast<FT_Long>(file.size()), 0, &font) == 0) {
       ++counts.opens;
 #ifdef BN_RUNTIME_BOOK
-      const bool ok = selections.front().Count() == 0
-                          ? runtime.Measure(font, *runtimePlan, *runtimeWork, tableStorage, kPixels)
+      const bool ok = measure
+                          ? font_tool::RuntimeSizes(measure->faces)
+                                .Measure(font, sample, *runtimeWork, measure->storage, measure->pixels, measure->times)
                           : runtime.Draw(font, store, *runtimeWork);
       if (!ok) {
         ++counts.failed;
@@ -630,7 +650,11 @@ struct Misses {
   }
 };
 
-#ifdef BN_READER_PLAN
+#ifdef BN_RUNTIME_SIZES
+class Trial final : public ui::GlyphPanel::GlyphSource,
+                    public layout::ParagraphSource,
+                    public font_tool::DemandSizes::Worker {
+#elif defined(BN_READER_PLAN)
 class Trial final : public ui::GlyphPanel::GlyphSource, public layout::ParagraphSource {
 #else
 class Trial final : public ui::GlyphPanel::GlyphSource {
@@ -639,10 +663,27 @@ class Trial final : public ui::GlyphPanel::GlyphSource {
 #ifdef BN_RUNTIME_BOOK
   core::ByteMap* MeasureRuntime() noexcept {
     const auto start = Now();
-    if (!flash_.Open() || !flash_.BindPlan(plan_) || store_.Open(flash_) != draw::GlyphStoreStatus::kOk) {
+    if (!flash_.Open() || !flash_.BindPlan(plan_) || !sample.Select(plan_) ||
+        store_.Open(flash_) != draw::GlyphStoreStatus::kOk) {
       return nullptr;
     }
     flash_.PinFont(plan_);
+#ifdef BN_RUNTIME_SIZES
+    if (UsesDemandSizes()) {
+#ifdef BN_READER_SEED
+      if (selected->command == "BN-BODY") {
+        const auto begin = Now();
+        const bool loaded = demand_.Seed(pixels_[1], {kMetricSeed, kMetricSeedBytes});
+        esp_rom_printf("runtime seed: px %u bytes %u loaded %u us %u\n", static_cast<unsigned>(pixels_[1]),
+                       static_cast<unsigned>(kMetricSeedBytes), static_cast<unsigned>(loaded),
+                       static_cast<unsigned>(Now() - begin));
+      }
+#endif
+      esp_rom_printf("runtime face: demand startup-us %u rtc %u\n", static_cast<unsigned>(Now() - start),
+                     static_cast<unsigned>(kResidentBytes));
+      return &hw::SystemFonts();
+    }
+#endif
     // The viewer has not allocated its decoder workspace yet. Release
     // this temporary block before creating the shell.
     constexpr std::size_t kTemporary = 108 * 1024;
@@ -652,7 +693,8 @@ class Trial final : public ui::GlyphPanel::GlyphSource {
     }
     Counts counts;
     reader::WorkspaceRegion region({bytes.get(), kTemporary});
-    RunWorker(&region, {}, counts, nullptr);
+    const Measurement measure{selections, pixels_, tableStorage};
+    RunWorker(&region, {}, counts, nullptr, &measure);
     unsigned glyphs = 0;
     unsigned tables = 0;
     for (const auto& face : selections) {
@@ -661,7 +703,7 @@ class Trial final : public ui::GlyphPanel::GlyphSource {
     }
     esp_rom_printf("runtime face: glyphs %u tables %u startup-us %u peak %u stack %u failed %u rtc %u\n", glyphs,
                    tables, static_cast<unsigned>(Now() - start), counts.peak, counts.stack, counts.failed,
-                   static_cast<unsigned>(sizeof(selections) + sizeof(tableStorage)));
+                   static_cast<unsigned>(kResidentBytes));
     if (counts.failed != 0 || selections.back().Count() == 0) {
       return nullptr;
     }
@@ -673,6 +715,34 @@ class Trial final : public ui::GlyphPanel::GlyphSource {
 #endif
   }
 
+#ifdef BN_RUNTIME_SIZES
+  void MeasureSize(font_tool::RuntimeFace& face, std::uint16_t pixels,
+                   std::span<std::uint8_t> storage) noexcept override {
+    const auto start = Now();
+    Counts counts;
+    font_tool::ParagraphTimes times{.now = Now};
+    const bool ready = book_->Pictures().ReleaseDecoderMemory();
+    const auto available = workspace_->Available();
+    if (ready) {
+      const Measurement measure{{&face, 1}, {&pixels, 1}, storage, &times};
+      RunWorker(workspace_, {}, counts, nullptr, &measure);
+    }
+    if (face.Count() == 0 && counts.failed == 0) {
+      ++counts.failed;
+    }
+    std::array<char, core::kMaxTextLength> line{};
+    std::snprintf(line.data(), line.size(),
+                  "runtime size: px %u shown %u tables %u us %u decoder %u primary %u opens %u peak %u stack %u failed "
+                  "%u loads %u first %u later %u",
+                  static_cast<unsigned>(pixels), static_cast<unsigned>(book_->Shown()),
+                  static_cast<unsigned>(face.Tables().size()), static_cast<unsigned>(Now() - start),
+                  static_cast<unsigned>(ready), static_cast<unsigned>(available), counts.opens, counts.peak,
+                  counts.stack, counts.failed, static_cast<unsigned>(times.loads),
+                  static_cast<unsigned>(times.firstHint), static_cast<unsigned>(times.laterHints));
+    stream_->SendText(line.data());
+  }
+#endif
+
   std::optional<std::uint32_t> Handle(const draw::Glyph& glyph) noexcept override {
 #ifdef BN_RUNTIME_MIXED
     return runtime.Handle(glyph);
@@ -683,6 +753,8 @@ class Trial final : public ui::GlyphPanel::GlyphSource {
 
   void ResolveRuntime(std::span<const Placed> page) noexcept {
     const auto start = Now();
+    const auto written = flash_.Written();
+    std::size_t largest = 0;
     runtime.Begin();
     Counts counts;
     for (const auto& placed : page) {
@@ -712,6 +784,7 @@ class Trial final : public ui::GlyphPanel::GlyphSource {
     for (const auto& placed : page) {
       if (placed.kind == Placed::Kind::kStored) {
         const auto picture = runtime.PictureAt(placed.picture);
+        largest = std::max(largest, picture.size());
         if (picture.size() != draw::PictureBytes(placed.width, placed.height)) {
           ++counts.failed;
         }
@@ -720,10 +793,11 @@ class Trial final : public ui::GlyphPanel::GlyphSource {
     }
     const auto totals = runtime.Totals();
     std::array<char, 180> line{};
-    std::snprintf(line.data(), line.size(),
-                  "runtime page: hits %u misses %u drawn %u crc %08x us %u peak %u stack %u failed %u", totals.hits,
-                  totals.misses, totals.drawn, static_cast<unsigned>(sum), us, counts.peak, counts.stack,
-                  counts.failed);
+    std::snprintf(
+        line.data(), line.size(),
+        "runtime page: hits %u misses %u drawn %u crc %08x us %u peak %u stack %u failed %u written %u largest %u",
+        totals.hits, totals.misses, totals.drawn, static_cast<unsigned>(sum), us, counts.peak, counts.stack,
+        counts.failed, static_cast<unsigned>(flash_.Written() - written), static_cast<unsigned>(largest));
     stream_->SendText(line.data());
   }
 #endif
@@ -774,7 +848,11 @@ class Trial final : public ui::GlyphPanel::GlyphSource {
 #elif defined(BN_RUNTIME_MIXED)
     book_ = &shell.Book();
 #ifdef BN_RUNTIME_SIZES
-    book_->UseParagraphFace(runtime);
+    if (UsesDemandSizes()) {
+      book_->UseParagraphFace(demand_);
+    } else {
+      book_->UseParagraphFace(runtime);
+    }
 #else
     book_->UseParagraphFace(selections.front());
 #endif
@@ -1056,7 +1134,8 @@ class Trial final : public ui::GlyphPanel::GlyphSource {
   }
 
   void RunWorker(reader::WorkspaceRegion* region, std::span<const Request> requests, Counts& counts,
-                 [[maybe_unused]] ParagraphJob* paragraph) noexcept {
+                 [[maybe_unused]] ParagraphJob* paragraph,
+                 [[maybe_unused]] const Measurement* measure = nullptr) noexcept {
     if (!region->Empty() || region->Available() < kStack + 72 * 1024) {
       counts.skipped += static_cast<unsigned>(requests.size());
       return;
@@ -1098,7 +1177,7 @@ class Trial final : public ui::GlyphPanel::GlyphSource {
 #ifdef BN_READER_PLAN
 #ifdef BN_RUNTIME_BOOK
     job.runtimeWork = work.get();
-    job.runtimePlan = &plan_;
+    job.measure = measure;
 #endif
     job.paragraph = paragraph;
 #endif
@@ -1240,6 +1319,15 @@ class Trial final : public ui::GlyphPanel::GlyphSource {
 #ifdef BN_RUNTIME_MIXED
   reader::BookViewer* book_ = nullptr;
 #endif
+#ifdef BN_RUNTIME_SIZES
+  // The prompt selects the size before the first call to CurrentTrial.
+  const std::array<std::uint16_t, kFaceCount> pixels_{runtime.SizeFor(GlyphTrialSize().pixels, 830),
+                                                      GlyphTrialSize().pixels,
+                                                      runtime.SizeFor(GlyphTrialSize().pixels, 1230)};
+  font_tool::DemandSizes demand_{*this, sample, selections, pixels_, tableStorage};
+#elif defined(BN_RUNTIME_BOOK)
+  static constexpr std::array<std::uint16_t, 1> pixels_{font_tool::kRuntimeSize};
+#endif
   reader::WorkspaceRegion* workspace_ = nullptr;
   core::TraceStream* stream_ = nullptr;
 };
@@ -1268,6 +1356,20 @@ bool SelectGlyphTrial(std::string_view request) noexcept {
 }
 
 std::string_view GlyphTrialCommand() noexcept { return selected->command; }
+
+#ifdef BN_RUNTIME_SIZES
+TrialSize GlyphTrialSize() noexcept {
+  if (selected->command == "BN-DEMAND-22") {
+    return {22, 0};
+  }
+  if (selected->command == "BN-DEMAND-38") {
+    return {38, 4};
+  }
+  return {30, 2};
+}
+
+bool UsesDemandSizes() noexcept { return selected->command.starts_with("BN-DEMAND") || selected->command == "BN-BODY"; }
+#endif
 
 bool GlyphTrialResumes() noexcept { return resume; }
 

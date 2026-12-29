@@ -124,8 +124,9 @@ add_custom_command(OUTPUT "${CMAKE_BINARY_DIR}/paragraph.bin"
 add_custom_target(paragraph-sample DEPENDS "${CMAKE_BINARY_DIR}/paragraph.bin")
 
 # The trial pack supplies the font. The viewer can also embed initial metrics.
-add_custom_command(OUTPUT "${CMAKE_BINARY_DIR}/serif.plan" "${CMAKE_BINARY_DIR}/serif.seed"
-  COMMAND bn-paragraph-sample "${BN_FONTS_DIR}/noto/NotoSerif-Regular.ttf" "${CMAKE_BINARY_DIR}/serif.plan" --reader "${CMAKE_BINARY_DIR}/serif.seed"
+add_custom_command(OUTPUT "${CMAKE_BINARY_DIR}/serif.plan" "${CMAKE_BINARY_DIR}/serif.seed" "${CMAKE_BINARY_DIR}/body.seed"
+  COMMAND bn-paragraph-sample "${BN_FONTS_DIR}/noto/NotoSerif-Regular.ttf" "${CMAKE_BINARY_DIR}/serif.plan"
+          --reader "${CMAKE_BINARY_DIR}/serif.seed" "${CMAKE_BINARY_DIR}/body.seed"
   DEPENDS bn-paragraph-sample "${BN_FONTS_DIR}/noto/NotoSerif-Regular.ttf"
   VERBATIM)
-add_custom_target(reader-plan DEPENDS "${CMAKE_BINARY_DIR}/serif.plan" "${CMAKE_BINARY_DIR}/serif.seed")
+add_custom_target(reader-plan DEPENDS "${CMAKE_BINARY_DIR}/serif.plan" "${CMAKE_BINARY_DIR}/serif.seed" "${CMAKE_BINARY_DIR}/body.seed")

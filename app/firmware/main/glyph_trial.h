@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 #include <string_view>
 
 namespace bn::core {
@@ -18,6 +19,15 @@ bool SelectGlyphTrial(std::string_view request) noexcept;
 std::string_view GlyphTrialCommand() noexcept;
 // A resume comparison uses the ordinary reader and its saved place.
 bool GlyphTrialResumes() noexcept;
+#ifdef BN_RUNTIME_SIZES
+// Body size and its position in the trial pack's installed ladder.
+struct TrialSize {
+  std::uint16_t pixels;
+  std::uint8_t step;
+};
+TrialSize GlyphTrialSize() noexcept;
+bool UsesDemandSizes() noexcept;
+#endif
 #ifdef BN_RUNTIME_BOOK
 // Measure the runtime face and return the fonts map the shell should open.
 core::ByteMap* PrepareRuntimeFonts() noexcept;

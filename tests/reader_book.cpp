@@ -39,14 +39,17 @@ auto ProseBook() {
 // choose them from the text alone, including after a mid-paragraph start.
 enum class Page : std::uint8_t { kMixed, kControl, kSizes };
 
-auto MixedBook(Page page) {
+auto MixedBook(Page page, bool range) {
   auto files = test::BookOfManyFiles(1, 1);
   // Use CSS pixels for vertical margins in both books. The default
   // one-em margins would also scale with the control's font size.
   const std::string start =
       page == Page::kControl ? R"(<p style="margin:8px 0;font-size:103.33%">)" : R"(<p style="margin:8px 0">)";
   std::string text;
-  for (int i = 0; i < 8; ++i) {
+  // The small paragraph must continue on a second full X4 screen
+  // even at 18 px. Keep the original three-size control unchanged.
+  const int repeats = range ? 16 : 8;
+  for (int i = 0; i < repeats; ++i) {
     text += "The office was still dark when the first flight came in. A soft wind ruffled the flags on the roof. ";
   }
   const std::string opening =
@@ -88,13 +91,14 @@ int main(int argc, char** argv) {
   const bool prose = argc == 3 && std::string_view(argv[2]) == "--prose";
   const bool mixed = argc == 3 && std::string_view(argv[2]) == "--mixed";
   const bool control = argc == 3 && std::string_view(argv[2]) == "--control";
-  const bool sizes = argc == 3 && std::string_view(argv[2]) == "--sizes";
+  const bool range = argc == 3 && std::string_view(argv[2]) == "--range";
+  const bool sizes = range || (argc == 3 && std::string_view(argv[2]) == "--sizes");
   if (argc != 2 && !prose && !mixed && !control && !sizes) {
     return 1;
   }
   std::ofstream out(argv[1], std::ios::binary);
   const auto page = sizes ? Page::kSizes : (control ? Page::kControl : Page::kMixed);
-  const auto book = mixed || control || sizes ? MixedBook(page) : (prose ? ProseBook() : IllustratedBook());
+  const auto book = mixed || control || sizes ? MixedBook(page, range) : (prose ? ProseBook() : IllustratedBook());
   for (const auto byte : book) {
     out.put(static_cast<char>(byte));
   }

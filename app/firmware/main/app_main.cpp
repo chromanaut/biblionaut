@@ -151,6 +151,13 @@ extern "C" void app_main() {
     return;
   }
   static bn::reader::App app(bn::app::DefaultServices(workload.Input(), bn::hw::WhyStarted()));
+#elif defined(BN_RUNTIME_BOOK)
+  auto* fonts = bn::firmware::PrepareRuntimeFonts();
+  if (!fonts) {
+    esp_rom_printf("Runtime trial could not measure the face.\n");
+    return;
+  }
+  static bn::reader::App app(bn::app::DefaultServices(bn::hw::SystemInput(), bn::hw::WhyStarted(), *fonts));
 #else
   static bn::reader::App app(bn::app::DefaultServices());
 #endif
@@ -285,9 +292,12 @@ extern "C" void app_main() {
   }
 #ifdef BN_READER_PICTURES
   // Leave the next page and import for the next scripted press.
+#ifdef BN_RUNTIME_BOOK
+  shell->Book().PageLines(false);
+#endif
   shell->OpenFirstIfMissing();
   shell->Book().DrawAhead(false);
-  shell->Book().LayoutDuringRefresh(false);
+  shell->Book().LayoutDuringRefresh([]() noexcept { return false; });
   shell->Book().ImportAhead(bn::reader::BookViewer::ImportReach::kNothing);
 #endif
 #else
@@ -316,6 +326,13 @@ extern "C" void app_main() {
   app.Start();
 #ifdef BN_GLYPH_TRIAL
   // Give the reader first choice of the heap's large blocks.
+#ifdef BN_RUNTIME_BOOK
+  if (shell->WorkspaceBytes() == 0) {
+    app.Stream().SendText("runtime trial: no workspace");
+    app.Flush();
+    return;
+  }
+#endif
   bn::firmware::StartGlyphTrial(*shell, app.Stream(), app.Device().heapPsramBytes);
 #endif
 #ifdef BN_BOOK_RESPONSIVENESS

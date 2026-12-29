@@ -523,6 +523,7 @@ A build option can make a firmware that checks one thing on a device, or that do
 | `-DBN_BOOK_VIEWER=ON`, plus `-DBN_BOOK_TOUR=ON` to step through them automatically | Opens EPUBs from `/books`, imports chapters and draws pages with the fonts in flash | [The book viewer](book-viewer.md) |
 | `-DBN_PARAGRAPH_CHECK=/path/to/paragraph.bin` | Times paragraph selection, layout and drawing in a standalone X4 application with an embedded test font | [X4 paragraph check](render-check.md#the-x4-paragraph-check) |
 | `-DBN_GLYPH_TRIAL=ON` with the book viewer and tour | Draws printable ASCII in Noto Serif Regular on the X4 and stores the pictures in the trial pack's last MiB | [X4 glyph trial](render-check.md#the-x4-viewer-through-the-glyph-store) |
+| `-DBN_RUNTIME_BOOK=path` with the X4 glyph trial and reader plan | Measures and draws the 31 px sample from the TrueType file in flash, using a private folder on the card | [31 px trial](render-check.md#reading-the-same-31-px-book-on-x4) |
 | `-DBN_CRASH_TEST=fault`, `abort`, `oom`, `stack` or `hang` | Crashes on purpose, to produce a crash report | [Diagnostics](diagnostics.md#crash-reports) |
 
 The book, storage, layout, pages and import checks are each a `reader::DeviceCheck` (`reader/device_check.h`), in a part of their own (`checks/`).

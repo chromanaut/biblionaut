@@ -76,6 +76,7 @@ The drawing code sends images to the panel one strip at a time (`core/display.h`
 `core` holds the interfaces through which everything else reaches the outside world: the clock, storage, the display, the buttons, power, the front light, the vibration motor, the clock that keeps the date, a source and a sink of bytes, bytes that are read at any offset, bytes that a caller reads in place, the store that keeps a crash report, and how much memory the system has left.
 `reader::App` receives them all in one `Services` struct.
 The entry points link both the reader and a hardware layer, and pass the application that layer's implementations (`app::DefaultServices()`, `app/include/app/default_services.h`); the tests pass their own (`tests/support/`).
+The X4 runtime font trial supplies a memory map of the tables it measured at startup in place of the installed fonts image.
 The reader links no hardware layer, so its code reaches the hardware only through the interfaces it was given.
 The device checks are a part of their own (`checks/`), which uses the reader: the application runs a check only through `reader::DeviceCheck`, and an entry point gives it the checks that a build switch or the environment requests (`checks/setup.h`).
 So the reader names no check.

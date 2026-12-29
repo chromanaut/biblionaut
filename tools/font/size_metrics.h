@@ -23,6 +23,10 @@ namespace bn::font_tool {
 // that returns false and a PrepareParagraph that returns kFailed leave no size.
 class SizeMetrics {
  public:
+  // Glyph store keys use the font glyph number. Raise the version when
+  // DrawGlyph changes its measurements or pixels. Version 1 used ASCII.
+  static constexpr std::uint16_t kRules = 2;
+
   SizeMetrics();
   ~SizeMetrics();
   SizeMetrics(const SizeMetrics&) = delete;

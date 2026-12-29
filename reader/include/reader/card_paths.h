@@ -9,9 +9,11 @@
 
 namespace bn::reader {
 
-// Keep the illustrated trial's library, settings, places and generated
+// Keep each trial's library, settings, places and generated
 // files together on a card that may also hold the owner's books.
-#ifdef BN_READER_PICTURES
+#ifdef BN_RUNTIME_BOOK
+#define BN_CARD_ROOT "/.bn-runtime"
+#elif defined(BN_READER_PICTURES)
 #define BN_CARD_ROOT "/.bn-pictures"
 #else
 #define BN_CARD_ROOT ""

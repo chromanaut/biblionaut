@@ -25,6 +25,7 @@
 #include "font/paragraph_trial.h"
 #include "font/preset.h"
 #include "font/reader_measure.h"
+#include "font/runtime_face.h"
 #include "font/size_metrics.h"
 #include "font_image.h"
 #include "layout/chapter_pager.h"
@@ -253,10 +254,69 @@ void ErasePictures(draw::GlyphStore& store) {
   ASSERT_EQ(status, draw::GlyphStoreStatus::kOk);
 }
 
+TEST(FontReader, SharesTheRuntimeGlyphKeysWithTheDeviceWorker) {
+  const auto bytes = ReadBytes(std::string(BN_TEST_NOTO_DIR) + "/NotoSerif-Regular.ttf");
+  const auto data = ReadBytes(BN_TEST_READER_PLAN);
+  draw::FacePlan plan;
+  ASSERT_TRUE(plan.Bind(bytes, data));
+  FT_Library library = nullptr;
+  ASSERT_EQ(FT_Init_FreeType(&library), 0);
+  const std::unique_ptr<FT_LibraryRec_, decltype(&FT_Done_FreeType)> closeLibrary(library, FT_Done_FreeType);
+  FT_Face face = nullptr;
+  ASSERT_EQ(FT_New_Memory_Face(library, bytes.data(), static_cast<FT_Long>(bytes.size()), 0, &face), 0);
+  const std::unique_ptr<FT_FaceRec_, decltype(&FT_Done_Face)> closeFace(face, FT_Done_Face);
+  std::vector<std::uint8_t> memory(8 * core::NorFlash::kSectorBytes, 0xff);
+  core::MemoryNorFlash flash(memory);
+  draw::GlyphStore store;
+  ASSERT_EQ(store.Open(flash), draw::GlyphStoreStatus::kOk);
+
+  font_tool::RuntimeFace runtime;
+  font_tool::RuntimeFace::Work work;
+  ASSERT_TRUE(runtime.Measure(face, plan, work));
+  ASSERT_FALSE(runtime.Measure(face, plan, work));
+  SizeMetrics host;
+  std::array<std::uint8_t, ReaderMeasure::kTableBytes> tables{};
+  ASSERT_TRUE(host.OpenMapped(plan, draw::FaceRole::kSerif, {work.scratch, tables}));
+  ASSERT_EQ(host.PrepareParagraph(font_tool::kRuntimeSize, font_tool::kRuntimeSample, font_tool::kTrialGlyphs),
+            SizeMetrics::Preparation::kReady);
+  ASSERT_TRUE(std::ranges::equal(runtime.Tables(), std::span(tables).first(runtime.Tables().size())));
+  ASSERT_EQ(runtime.Count(), host.Face().Glyphs());
+
+  runtime.Begin();
+  EXPECT_FALSE(runtime.Request(0, store));
+  EXPECT_FALSE(runtime.Request(static_cast<std::uint32_t>(runtime.Count()), store));
+  for (std::uint32_t i = 1; i < runtime.Count(); ++i) {
+    draw::Glyph glyph;
+    ASSERT_TRUE(host.Face().GlyphAt(i, glyph));
+    if (!glyph.picture.empty()) {
+      ASSERT_TRUE(runtime.Request(i, store));
+      ASSERT_TRUE(runtime.Request(i, store));
+    }
+  }
+  EXPECT_EQ(runtime.hits, 0U);
+  ASSERT_TRUE(runtime.Draw(face, store, work));
+  ASSERT_GT(runtime.drawn, 0U);
+  EXPECT_EQ(runtime.drawn, runtime.misses);
+  const auto drawn = runtime.drawn;
+  runtime.Begin();
+  for (std::uint32_t i = 1; i < runtime.Count(); ++i) {
+    draw::Glyph glyph;
+    ASSERT_TRUE(host.Face().GlyphAt(i, glyph));
+    if (!glyph.picture.empty()) {
+      EXPECT_TRUE(runtime.PictureAt(i).empty());
+      ASSERT_TRUE(runtime.Request(i, store));
+      draw::StoredGlyph stored;
+      ASSERT_EQ(host.PictureFor(i, store, stored), SizeMetrics::Result::kHit);
+      EXPECT_TRUE(std::ranges::equal(runtime.PictureAt(i), stored.picture));
+    }
+  }
+  EXPECT_EQ(runtime.hits, drawn);
+  EXPECT_EQ(runtime.misses, 0U);
+}
+
 TEST(FontReader, ReadsAt31PixelsWithoutInstalledGlyphs) {
   // One bounded alphabet for the whole book. No chapter scan or reference
   // pixels are needed to prepare the reader's layout image.
-  constexpr std::string_view kSample = "abcdefghijklmnopqrstuvwxyz ATVW,. office flight waffle";
   const auto book = ReadBytes(BN_TEST_RUNTIME_BOOK);
   ASSERT_FALSE(book.empty());
   const auto bytes = ReadBytes(std::string(BN_TEST_NOTO_DIR) + "/NotoSerif-Regular.ttf");
@@ -289,7 +349,8 @@ TEST(FontReader, ReadsAt31PixelsWithoutInstalledGlyphs) {
     store.Close();
     ASSERT_EQ(store.Open(flash), draw::GlyphStoreStatus::kOk);
     ASSERT_TRUE(metrics.OpenMapped(plan, draw::FaceRole::kSerif, {scratch, tables}));
-    ASSERT_EQ(metrics.PrepareParagraph(31, kSample, font_tool::kTrialGlyphs), SizeMetrics::Preparation::kReady);
+    ASSERT_EQ(metrics.PrepareParagraph(font_tool::kRuntimeSize, font_tool::kRuntimeSample, font_tool::kTrialGlyphs),
+              SizeMetrics::Preparation::kReady);
     ASSERT_EQ(metrics.Face().Size(), 31U);
     ASSERT_GT(metrics.LastMeasured(), 0U);
     trial.image.assign(tables.begin(), tables.end());
@@ -320,9 +381,14 @@ TEST(FontReader, ReadsAt31PixelsWithoutInstalledGlyphs) {
   const auto record = [&](const char* name) {
     const auto page = trial.viewer->Glyphs();
     std::uint32_t sum = 0;
+    std::uint32_t pictures = 0;
     for (const auto& placed : page) {
       sum = core::Crc32(std::bit_cast<std::array<std::uint8_t, sizeof(Placed)>>(placed), sum);
+      if (placed.kind == Placed::Kind::kStored) {
+        pictures = core::Crc32(source.Picture(placed.picture), pictures);
+      }
     }
+    RecordProperty(std::string(name) + "_pictures", std::to_string(pictures));
     RecordProperty(name, trial.Where() + " placements " + std::to_string(page.size()) + " crc " + std::to_string(sum));
   };
   record("first_page");

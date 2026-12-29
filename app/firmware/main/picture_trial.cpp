@@ -23,7 +23,15 @@ namespace bn::firmware {
 namespace {
 
 using core::StorageStatus;
+#ifdef BN_RUNTIME_BOOK
+static_assert(reader::kBooksFolder == "/.bn-runtime/books" && reader::kReaderFolder == "/.bn-runtime/.biblionaut");
+constexpr std::size_t kLastPage = 4;
+constexpr std::size_t kSavedChapter = 0;
+#else
+constexpr std::size_t kLastPage = 5;
+constexpr std::size_t kSavedChapter = 1;
 static_assert(reader::kBooksFolder == "/.bn-pictures/books" && reader::kReaderFolder == "/.bn-pictures/.biblionaut");
+#endif
 constexpr std::string_view kName = "reader.epub";
 // NOLINTBEGIN(portability-no-assembler): labels of the embedded EPUB.
 extern const std::uint8_t kBook[] asm("reader_epub");
@@ -68,10 +76,17 @@ bool StartBook(core::Storage& card) noexcept {
 }  // namespace
 
 bool PreparePictureTrial() noexcept {
+#ifdef BN_RUNTIME_BOOK
+  if (GlyphTrialCommand() != "BN-RUNTIME") {
+    esp_rom_printf("Runtime trial needs BN-RUNTIME, optionally followed by RESUME.\n");
+    return false;
+  }
+#else
   if (GlyphTrialCommand() != "BN-IMAGE" && GlyphTrialCommand() != "BN-METRICS") {
     esp_rom_printf("Picture trial needs BN-IMAGE or BN-METRICS, optionally followed by RESUME.\n");
     return false;
   }
+#endif
   if (!StartBook(hw::SystemStorage())) {
     esp_rom_printf("Picture trial could not prepare the test book.\n");
     return false;
@@ -111,18 +126,24 @@ bool PictureTrialFinished(reader::App& app, reader::Shell& shell) noexcept {
   app.Stream().SendText(line.View());
 
   // The idle viewer has finished its delayed progress write. The next
-  // boot must open directly on this same line in the second chapter.
-  if (GlyphTrialResumes() || book.Shown() >= 5) {
+  // boot must open directly on this same line.
+  if (GlyphTrialResumes() || book.Shown() >= kLastPage) {
     epub::PlaceFile file(app.Device().storage);
     const auto saved = file.Read(PlacePath());
-    const bool match = saved && book.Chapter() == 1 && first.into != 0 && saved->chapter == book.Chapter() &&
-                       saved->block == first.block && saved->into == first.into;
+    const bool match = saved && book.Chapter() == kSavedChapter && first.into != 0 &&
+                       saved->chapter == book.Chapter() && saved->block == first.block && saved->into == first.into;
     app.Stream().SendText(match ? "picture trial: saved place matches" : "picture trial: wrong place");
     return true;
   }
   const auto now = app.Device().clock.NowUs();
-  shell.OnInput({.timeUs = now, .button = core::Button::kDown, .kind = core::InputEventKind::kPress});
-  shell.OnInput({.timeUs = now, .button = core::Button::kDown, .kind = core::InputEventKind::kRelease});
+  auto button = core::Button::kDown;
+#ifdef BN_RUNTIME_BOOK
+  if (book.Shown() == 3) {
+    button = core::Button::kUp;
+  }
+#endif
+  shell.OnInput({.timeUs = now, .button = button, .kind = core::InputEventKind::kPress});
+  shell.OnInput({.timeUs = now, .button = button, .kind = core::InputEventKind::kRelease});
   return false;
 }
 

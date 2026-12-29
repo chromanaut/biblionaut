@@ -23,6 +23,7 @@ add_library(bn_font_tool STATIC
   reader_measure.cpp
   render_check.cpp
   resident_face.cpp
+  runtime_face.cpp
   size_metrics.cpp
   sizes.cpp
   small_capitals.cpp

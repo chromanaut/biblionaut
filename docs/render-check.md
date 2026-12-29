@@ -318,7 +318,7 @@ The trial pack keeps the image in the first 12 MiB, a `BNGT` marker and the pinn
 Flashing the pack again clears the glyph store.
 Restarting preserves it, so the next tour can use the glyphs that the first one drew.
 The tour uses the card's ordinary reader files and can import chapters.
-To return to the reader, clear `BN_READER_BOOK`, `BN_READER_PLAN` and `BN_READER_SEED`, turn off `BN_GLYPH_TRIAL` and `BN_BOOK_TOUR` and select the ordinary image again before flashing.
+To return to the reader, clear `BN_RUNTIME_BOOK`, `BN_READER_BOOK`, `BN_READER_PLAN` and `BN_READER_SEED`, turn off `BN_GLYPH_TRIAL` and `BN_BOOK_TOUR` and select the ordinary image again before flashing.
 
 ### Comparing runs
 
@@ -485,6 +485,47 @@ The CRCs include the local handles, so compare them only with an identical selec
 It also reports new pictures before restart, warm hits, table bytes including indices and the largest sum of distinct picture lengths on one page.
 These byte counts exclude host container overhead, scratch space, the font and FreeType.
 This trial keeps the face open on the host and does not exercise mixed sizes, missing characters or the device memory limit.
+
+### Reading the same 31 px book on X4
+
+Use the X4 trial pack described above with its pinned Noto Serif Regular TrueType file and writable last MiB.
+Give this build its own directory and leave the installed pack in place.
+
+```sh
+cmake --build --preset host-release --target reader-plan reader-book font_reader_tests
+build/host-release/tests/font_reader_tests --gtest_output=xml:build/runtime.xml
+tools/idf -B "$PWD/build/x4" -DSDKCONFIG="$PWD/build/x4/sdkconfig" \
+    -DBN_BOOK_VIEWER=ON -DBN_BOOK_TOUR=ON -DBN_GLYPH_TRIAL=ON \
+    -DBN_READER_PLAN="$PWD/build/host-release/serif.plan" -DBN_FREETYPE_RENDER_POOL=4096 \
+    -DBN_RUNTIME_BOOK="$PWD/build/host-release/runtime.epub" build
+```
+
+Do not set `BN_READER_BOOK` or `BN_READER_SEED` in this build.
+Send `BN-RUNTIME` at the tour prompt to install the test book under `/.bn-runtime` on the card, clear its settings, place and generated files and turn forward twice and back once.
+On a separate boot, send `BN-RUNTIME RESUME` to open that saved passage.
+The trial stops after checking the saved place.
+Without a selection it stops before starting the viewer.
+Both runs use the same flash glyph store as the other trials.
+For a cold comparison start with that store empty.
+
+FreeType reads the outlines from the original font file in the fonts partition.
+The size-independent plan in the application supplies character and glyph indices, ligatures and kerning.
+At each start the worker verifies the file and plan and measures a fixed selection of 40 glyphs at 31 px.
+The application supplies those newly measured tables to the reader as its only face.
+The selection lives in RTC RAM so the two large viewer allocations remain contiguous.
+The worker releases its temporary 108 KiB before the viewer starts.
+On a picture miss it borrows the viewer's primary workspace, opens the file once for the page and draws the missing glyphs.
+The glyph handles select pictures in mapped flash for both panel passes.
+This check requires space to write every missing picture and does not reclaim groups.
+It exercises one alphabet without header or footer and cannot display arbitrary books or the regular interface.
+
+Check `runtime face` for startup time, table bytes and worker memory use.
+`runtime page` reports the number of distinct hits, misses and new pictures, the picture CRC, resolution time in microseconds without the checksum, peak region and stack bytes and failures.
+Require zero failures, a nonzero workspace and `saved place matches`.
+Compare each `glyph placements` CRC and `runtime page` CRC in hex with the corresponding decimal XML properties and the ones ending in `_pictures`.
+The picture checksum covers the ordered raster bytes of every placed glyph, including repeats.
+Neither checksum measures panel output.
+Time the start of the full refresh and the end of its gray pass separately.
 
 ### Measuring metric seed coverage across books
 

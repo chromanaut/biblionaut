@@ -4,8 +4,9 @@
 #include <string_view>
 
 namespace bn::core {
+class ByteMap;
 class TraceStream;
-}
+}  // namespace bn::core
 namespace bn::reader {
 class Shell;
 }
@@ -17,6 +18,10 @@ bool SelectGlyphTrial(std::string_view request) noexcept;
 std::string_view GlyphTrialCommand() noexcept;
 // A resume comparison uses the ordinary reader and its saved place.
 bool GlyphTrialResumes() noexcept;
+#ifdef BN_RUNTIME_BOOK
+// Measure the only face before the shell opens its fonts map.
+core::ByteMap* PrepareRuntimeFonts() noexcept;
+#endif
 void StartGlyphTrial(reader::Shell& shell, core::TraceStream& stream, std::size_t heapPsramBytes) noexcept;
 
 }  // namespace bn::firmware

@@ -25,16 +25,6 @@
 
 namespace bn::font_tool {
 
-namespace {
-
-// The version of the rules that draw a glyph, in the key of a stored glyph.
-// Raise it with any change to what DrawGlyph() draws or measures, so that the
-// store finds none of the glyphs drawn before. The X4 trial has version 1, and
-// its keys name characters, not the font's glyphs.
-constexpr std::uint16_t kRules = 2;
-
-}  // namespace
-
 struct SizeMetrics::Source {
   FT_Library library = nullptr;
   FT_Face font = nullptr;

@@ -78,7 +78,11 @@ OPTIONAL_SOURCES = {
     FIRMWARE_MAIN / "crash_test.cpp": ["-DBN_CRASH_TEST=0", '-DBN_CRASH_TEST_NAME="fault"'],
     FIRMWARE_MAIN / "gray_check.cpp": ["-DBN_GRAY_CHECK=1"],
     FIRMWARE_MAIN / "partition_check.cpp": ["-DBN_PARTITION_CHECK=1"],
-    FIRMWARE_MAIN / "responsiveness.cpp": ["-DBN_BOOK_VIEWER=1", "-DBN_BOOK_RESPONSIVENESS=1"],
+    # A synthetic responsiveness build uses its own test paths even if
+    # the neighbouring file came from one of the isolated reader trials.
+    FIRMWARE_MAIN / "responsiveness.cpp": [
+        "-DBN_BOOK_VIEWER=1", "-DBN_BOOK_RESPONSIVENESS=1", "-UBN_READER_PICTURES", "-UBN_RUNTIME_BOOK"
+    ],
     FIRMWARE_MAIN / "tour_command.cpp": ["-DBN_BOOK_VIEWER=1", "-DBN_BOOK_TOUR=1"],
     FIRMWARE_MAIN / "window_check.cpp": ["-DBN_WINDOW_CHECK=1"],
 }

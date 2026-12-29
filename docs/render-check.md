@@ -883,13 +883,118 @@ Compare the same five fields and the saved place with the XML.
 The desktop test also changes the Text menu size to 30 px and back to 31 px.
 For a warm comparison repeat the tour without replacing the partition.
 
-Both experiments divide 3,904 bytes of table space among three slots.
-Each slot can hold up to 40 entries including ligatures and helper glyphs for a family at one size.
-A placed glyph pins its slot until the panel clears the list.
-While pinned the slot can grow and keeps earlier glyph numbers unchanged.
-The trial reuses the least recently used unpinned slot for a different size, family or selection.
-The trial accepts printable ASCII and falls back to installed glyphs for other stretches or when it cannot supply a slot.
-Keep the comparison within three simultaneous selections, since the installed fallback can have different widths at other sizes.
+### Page pictures across four sizes on X4
+
+Build the mixed CSS trial with `-DBN_RUNTIME_BOOK="$PWD/build/host-release/pictures.epub"`.
+The book adds a PNG, a 25 px paragraph and enough capitals to exceed 40 body glyphs.
+Keep the version 2 font partition and its cache in place.
+Generate the desktop comparisons with the same control image as the mixed CSS trial.
+
+```sh
+build/host-release/tests/font_reader_tests \
+    --gtest_filter='FontReader.KeepsFourSizes*' \
+    --gtest_output=xml:build/pictures.xml
+```
+
+Use a fresh boot for each command, followed by another boot with the same command and ` RESUME`.
+The first boot resets the test files under `/.bn-sizes` and visits pages 1, 2, 1, 2.
+The second visits 2, 1, 2 from the saved place.
+
+| Glyph storage | Serif body | Sans body |
+| --- | --- | --- |
+| Flash with RAM fallback | `BN-GLYPHS` | `BN-GLYPHS-SANS` |
+| RAM only | `BN-GLYPHS-RAM` | `BN-GLYPHS-RAM-SANS` |
+
+Compare the same five XML fields as above and `illustration`, also hexadecimal in the trace.
+Expect 64 distinct pictures on the opening page, zero installed book glyphs, zero failures and `saved place matches`.
+The RAM commands leave the store closed, so `page pictures` should report every unique picture in RAM and `runtime page` should report zero writes.
+When the flash store has room, a second visit should need no drawing or writing.
+
+On X4 the mixed-family trials divide 3,904 bytes of table space among three slots.
+Each slot holds up to 40 entries including ligatures and helper glyphs for a family at one size.
+A full selection can be replaced and a new size can reuse the least recently used slot.
+Both layout and placement look ahead up to 128 bytes to avoid opening a font for each word.
+A stretch outside printable ASCII or too large for one selection can still fall back to installed glyphs at a different size.
+
+The panel keeps a separate list of up to 128 distinct pictures identified by family, font checksum, pixel size and file glyph.
+Each entry carries the expected metrics through the gray pass.
+The trial opens each family with misses once per resolution, borrows matching pictures from flash and copies fresh ink into page memory if the store cannot take it.
+It never erases a flash group while the panel may still read it.
+The table and ink share 12 KiB of the existing 16 KiB allocation for the page's own pictures.
+The trial reports a failure if either bound is exceeded.
+These limits apply to the test books.
+General books still need a fallback for pages beyond those bounds.
+
+### Keeping glyph pictures between pages on X4
+
+Use the [four-size book and firmware](#page-pictures-across-four-sizes-on-x4) and repeat the same opening and resume for each body family.
+Run both commands in each row, each followed by its own ` RESUME` boot.
+
+| Glyph store | Body | Page only | Reuse across pages |
+| --- | --- | --- | --- |
+| Open | Serif | `BN-GLYPHS` | `BN-GLYPHS-HOT` |
+| Open | Sans | `BN-GLYPHS-SANS` | `BN-GLYPHS-HOT-SANS` |
+| Closed | Serif | `BN-GLYPHS-RAM` | `BN-GLYPHS-RAM-HOT` |
+| Closed | Sans | `BN-GLYPHS-RAM-SANS` | `BN-GLYPHS-RAM-HOT-SANS` |
+
+For the desktop comparison use `FontReader.ReusesFourSizesAcrossTurnsAndReloadsFlashOnResume` and `FontReader.ReusesFourSizesAcrossTurnsWithoutFlash`.
+Check the same placements, text and illustration checksums, page boundaries and saved place.
+Start the flash comparison with a warm store to isolate the cost of reading it.
+
+The `page pictures` trace counts `unique` handles and `ram` pictures on the current page.
+The `reused` field counts requests served from RAM that a previous page populated.
+The `resident` field includes current handles and any retired pictures still available.
+The `bytes` field counts ink in RAM across both groups.
+The `hits` field on `runtime page` includes RAM and flash hits.
+On a freshly resolved page, subtract `reused` from `hits` to find the flash hits.
+
+In each boot the first page should report zero reuse.
+The illustrated page has 64 pictures and contains all 24 serif or 25 sans pictures of the following page.
+After the illustrated page, expect every picture on later pages of this tour to come from RAM in the reuse modes.
+On resume the reader starts with body text, so the turn back can reuse only that body's pictures.
+
+On X4 the reuse modes keep resolved pictures in the same 12 KiB allocation.
+The reader checks the measured metrics and the font identity before reusing a picture.
+It resolves misses before copying mapped pictures into the remaining space.
+When the table or ink buffer fills, it evicts pictures from the least recently used pages first.
+The current page keeps its handles through the last panel pass.
+An image that cannot fit in RAM can still use its mapped record until the panel clears the list.
+Returning the page allocation for import or restarting the reader discards all retained ink.
+
+### Font memory budgets
+
+The built-in mixed-family trial selects a profile from the amount of PSRAM available to ordinary heap allocations.
+Read `font budget` in the trace for the profile actually allocated.
+The picture budget includes handles, resident entries, a hash index, an allocation bitmap and the ink itself.
+A page can run out of ink before it reaches the handle limit.
+
+| Heap PSRAM | Picture budget | Page handles | Resident slots | Family and size pairs | Glyphs per pair |
+| --- | --- | --- | --- | --- | --- |
+| Under 2 MiB | 12 KiB | 128 | 128 | 3 | 40 |
+| 2 to under 4 MiB | 256 KiB | 512 | 1,024 | 8 | 64 |
+| 4 to under 8 MiB | 512 KiB | 1,024 | 2,048 | 16 | 64 |
+| 8 to under 16 MiB | 1 MiB | 2,048 | 4,096 | 24 | 64 |
+| 16 MiB or more | 2 MiB | 3,072 | 8,192 | 32 | 64 |
+
+The larger profiles own their picture memory and leave all 16 KiB of the viewer's inline picture space available.
+They allocate measurement tables of 4 KiB per pair plus the faces and selections.
+If an allocation fails, the trial releases the partial profile and tries the next smaller one, down to the X4 profile.
+On boards with PSRAM the trial also reserves 80 KiB for the worker's scratch space and keeps its 28 KiB stack in internal RAM.
+X4 continues to borrow the decoder workspace.
+
+Page handles are assigned in placement order and pin slots in the resident cache.
+Looking up a picture follows one hash chain.
+Resolving a page walks only its handles.
+Clearing the page discards flash references and puts retained RAM pictures at the back of the eviction list.
+Ink uses contiguous runs of eight-byte blocks.
+Eviction frees blocks without moving any other glyph.
+If pinned pictures leave only small gaps, a large picture may still need a flash view.
+
+Run `FontReader.ReusesFourSizesWithIndependentPsramStorage` to repeat the X4 page comparison with the 8 MiB profile on the host.
+`FontReader.KeepsTwentyFourFamilySizePairsInEightMiB` checks measurement reuse and replacement.
+`FontReader.PinsOnePageWhileEvictingFromThousandsOfResidents` fills the resident index and checks pinning at capacity.
+For a PSRAM build use the built-in trial switches above with `tools/idf --board t5` and a separate build directory.
+Compare page checksums only between runs with the same panel geometry.
 
 ### Measuring metric seed coverage across books
 

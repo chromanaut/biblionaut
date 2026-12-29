@@ -123,7 +123,7 @@ bool PageMemory::TakeBack(ui::GlyphPanel& panel, PageFinder& finder, PageDrawer&
 
 void PageMemory::UseLetters(ui::GlyphPanel& panel) noexcept {
   if (letters_) {
-    panel.UseOwnPictures({letters_.get(), kLetterBytes});
+    panel.UseOwnPictures(Letters());
   }
 }
 

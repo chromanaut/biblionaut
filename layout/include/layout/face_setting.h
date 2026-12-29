@@ -568,6 +568,8 @@ class FaceSetting final : public BlockSetting {
   bool MeasureParagraph(const epub::SegmentBlock& block, std::string_view text, std::uint16_t& style,
                         BlockMeasures& measures) noexcept override;
   void MeasureBlock(const epub::SegmentBlock& block, BlockMeasures& measures) noexcept override;
+  // The tables used for line breaking may have been evicted before placement.
+  void Prefetch(std::string_view text, std::uint16_t style) noexcept { measure_.Prefetch(text, style); }
   void MeasureRun(const epub::SegmentBlock& block, const epub::RunStyle& run, RunMeasures& measures) noexcept override;
   void MeasureDropped(const epub::SegmentBlock& block, const Capital& capital,
                       DroppedMeasures& measures) noexcept override;

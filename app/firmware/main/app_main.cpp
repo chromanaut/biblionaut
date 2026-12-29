@@ -294,7 +294,7 @@ extern "C" void app_main() {
   // Leave the next page and import for the next scripted press.
 #ifdef BN_RUNTIME_BOOK
 #ifdef BN_RUNTIME_SIZES
-  bn::firmware::AttachSizeMenu(*shell);
+  bn::firmware::AttachSizeMenu(*shell, app.Device().heapPsramBytes);
 #endif
   shell->Book().PageLines(false);
 #endif
@@ -329,7 +329,7 @@ extern "C" void app_main() {
   app.Start();
 #ifdef BN_GLYPH_TRIAL
   // Give the reader first choice of the heap's large blocks.
-#ifdef BN_RUNTIME_BOOK
+#if defined(BN_RUNTIME_BOOK) && !defined(CONFIG_SPIRAM)
   if (shell->WorkspaceBytes() == 0) {
     app.Stream().SendText("runtime trial: no workspace");
     app.Flush();

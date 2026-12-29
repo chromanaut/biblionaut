@@ -149,7 +149,11 @@ PARTS = (
     Part(
         entry="Xtensa support code",
         license="MIT License",
-        files=("idf:components/xtensa/*", "idf:components/freertos/*/xtensa/*"),
+        files=(
+            "idf:components/xtensa/*",
+            "idf:components/freertos/*/xtensa/*",
+            "idf:components/esp_rom/patches/esp_rom_longjmp.S",
+        ),
         texts=(
             Comment("idf:components/xtensa/xtensa_context.S", "Permission is hereby granted"),
             Comment("idf:components/xtensa/esp32s3/include/xtensa/config/core-isa.h", "Permission is hereby granted"),

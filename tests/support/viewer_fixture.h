@@ -407,7 +407,7 @@ struct Fixture {
     }
     viewer->UseSizeDensity(pixelsPerInch);
     if (runFaces != nullptr) {
-      viewer->UseRunFaces(*runFaces);
+      viewer->UseRunFaces(*runFaces, runPictureBytes);
     }
     if (paragraphFace != nullptr) {
       viewer->UseParagraphFace(*paragraphFace);
@@ -683,6 +683,7 @@ struct Fixture {
   // The application's default language, as the application passes it.
   std::string_view defaultLanguage = "en";
   std::uint16_t pixelsPerInch = 217;
+  std::size_t runPictureBytes = 0;
   bn::layout::RunFaceSource* runFaces = nullptr;
   bn::layout::ParagraphFace* paragraphFace = nullptr;
   // The space left around the page's text.

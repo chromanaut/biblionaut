@@ -107,6 +107,14 @@ constexpr Comparison kComparisons[] = {kDefault,
 #ifdef BN_READER_PLAN
 #ifdef BN_RUNTIME_SIZES
 #ifdef BN_BUILTIN_FONTS
+                                       {"BN-GLYPHS-HOT", "hot", Mode::kRegion},
+                                       {"BN-GLYPHS-HOT-SANS", "hot-sans", Mode::kRegion},
+                                       {"BN-GLYPHS-RAM-HOT", "ram-hot", Mode::kRegion},
+                                       {"BN-GLYPHS-RAM-HOT-SANS", "ram-hot-sans", Mode::kRegion},
+                                       {"BN-GLYPHS", "glyphs", Mode::kRegion},
+                                       {"BN-GLYPHS-SANS", "glyphs-sans", Mode::kRegion},
+                                       {"BN-GLYPHS-RAM", "glyphs-ram", Mode::kRegion},
+                                       {"BN-GLYPHS-RAM-SANS", "glyphs-ram-sans", Mode::kRegion},
                                        {"BN-SCALED", "scaled", Mode::kRegion},
                                        {"BN-SCALED-SANS", "scaled-sans", Mode::kRegion},
                                        {"BN-RUNS", "runs", Mode::kRegion},
@@ -515,18 +523,21 @@ struct Measurement;
 
 #ifdef BN_RUNTIME_SIZES
 bool UsesRuns() noexcept {
-  return selected->command.starts_with("BN-RUNS") || selected->command.starts_with("BN-SCALED");
+  return selected->command.starts_with("BN-RUNS") || selected->command.starts_with("BN-SCALED") ||
+         selected->command.starts_with("BN-GLYPHS");
 }
 #endif
 
 #ifdef BN_BUILTIN_FONTS
 struct RunJob {
   const draw::FacePlan& plan;
-  font_tool::RuntimeFace& face;
+  font_tool::RuntimeFace* face = nullptr;
   font_tool::RuntimeSelection* selection = nullptr;
   const font_tool::RuntimeSelection* next = nullptr;
   std::uint16_t pixels = 0;
   std::span<std::uint8_t> tables;
+  font_tool::PageGlyphs* pictures = nullptr;
+  draw::FaceRole role = draw::FaceRole::kSerif;
 };
 #else
 struct RunJob;
@@ -703,8 +714,8 @@ struct Misses {
                  .Measure(font, sample, *runtimeWork, measure->storage, measure->pixels, measure->times);
 #ifdef BN_BUILTIN_FONTS
       } else if (run) {
-        ok = run->next ? run->face.Extend(font, *run->selection, *run->next, run->pixels, *runtimeWork, run->tables)
-                       : run->face.Draw(font, store, *runtimeWork);
+        ok = run->next ? run->face->Extend(font, *run->selection, *run->next, run->pixels, *runtimeWork, run->tables)
+                       : run->pictures->Draw(font, run->role, run->plan, store, *runtimeWork);
 #endif
       } else {
         ok = runtime.Draw(font, store, *runtimeWork);
@@ -772,10 +783,10 @@ class Trial final : public ui::GlyphPanel::GlyphSource {
   bool Extend(font_tool::RuntimeFace& face, font_tool::RuntimeSelection& selection,
               const font_tool::RuntimeSelection& next, std::uint16_t pixels,
               std::span<std::uint8_t> tables) noexcept override {
-    if (!book_->Pictures().ReleaseDecoderMemory()) {
+    if (!PrepareWorker()) {
       return false;
     }
-    const RunJob job{next.Plan(), face, &selection, &next, pixels, tables};
+    const RunJob job{next.Plan(), &face, &selection, &next, pixels, tables};
     Counts counts;
     RunWorker(workspace_, {}, counts, nullptr, nullptr, &job);
     runOpens_ += counts.opens;
@@ -783,20 +794,14 @@ class Trial final : public ui::GlyphPanel::GlyphSource {
     return counts.failed == 0 && counts.opens != 0;
   }
 
-  void DrawRuns(Counts& counts) noexcept {
-    for (std::size_t i = 0; i < selections.size(); ++i) {
-      auto& face = selections[i];
-      if (face.misses == 0) {
-        continue;
-      }
-      const auto* file = FileFor(runs_.RoleAt(i));
-      if (!file) {
-        ++counts.failed;
-        continue;
-      }
-      const RunJob job{.plan = file->Plan(), .face = face, .tables = {}};
-      RunWorker(workspace_, {}, counts, nullptr, nullptr, &job);
+  bool Draw(font_tool::PageGlyphs& page, draw::FaceRole role, const draw::FacePlan& plan) noexcept override {
+    if (!PrepareWorker()) {
+      return false;
     }
+    const RunJob job{.plan = plan, .tables = {}, .pictures = &page, .role = role};
+    const auto before = runCounts_->opens;
+    RunWorker(workspace_, {}, *runCounts_, nullptr, nullptr, &job);
+    return runCounts_->failed == 0 && runCounts_->opens > before;
   }
 
   bool CheckFaces() noexcept {
@@ -867,10 +872,20 @@ class Trial final : public ui::GlyphPanel::GlyphSource {
 #endif
 
   core::ByteMap* MeasureRuntime() noexcept {
+#ifdef CONFIG_SPIRAM
+    scratch_.reset(new (std::nothrow) Scratch);
+    if (!scratch_) {
+      return nullptr;
+    }
+#endif
     const auto start = Now();
 #ifdef BN_BUILTIN_FONTS
     if (UsesRuns()) {
-      return flash_.Open() && store_.Open(flash_) == draw::GlyphStoreStatus::kOk ? &hw::SystemFonts() : nullptr;
+      // The font files are independent of the optional glyph store.
+      if (!selected->command.starts_with("BN-GLYPHS-RAM") && flash_.Open()) {
+        (void)store_.Open(flash_);
+      }
+      return &hw::SystemFonts();
     }
 #endif
     if (!flash_.Open() || !flash_.BindPlan(plan_) || !sample.Select(plan_) ||
@@ -928,10 +943,11 @@ class Trial final : public ui::GlyphPanel::GlyphSource {
   }
 
 #ifdef BN_RUNTIME_SIZES
-  void AttachSizeMenu(reader::Shell& shell) noexcept {
+  void AttachSizeMenu(reader::Shell& shell, [[maybe_unused]] std::size_t heapPsramBytes) noexcept {
 #ifdef BN_BUILTIN_FONTS
     if (UsesRuns()) {
-      shell.Book().UseRunFaces(runs_);
+      runs_.Configure(heapPsramBytes);
+      shell.Book().UseRunFaces(runs_, runs_.PageBytes());
       return;
     }
 #endif
@@ -943,7 +959,7 @@ class Trial final : public ui::GlyphPanel::GlyphSource {
     const auto start = Now();
     Counts counts;
     font_tool::ParagraphTimes times{.now = Now};
-    const bool ready = book_->Pictures().ReleaseDecoderMemory();
+    const bool ready = PrepareWorker();
     const auto available = workspace_->Available();
     if (ready) {
       const Measurement measure{{&face, 1}, {&pixels, 1}, storage, &times};
@@ -969,7 +985,12 @@ class Trial final : public ui::GlyphPanel::GlyphSource {
 #ifdef BN_RUNTIME_MIXED
 #ifdef BN_BUILTIN_FONTS
     if (UsesRuns()) {
-      return runs_.Handle(glyph);
+      if (!pictures_.Bound()) {
+        using Retention = font_tool::PageGlyphs::Retention;
+        runs_.BindPage(pictures_, book_->GlyphBytes(),
+                       selected->command.contains("-HOT") ? Retention::kAcrossPages : Retention::kPage);
+      }
+      return runs_.Handle(glyph, pictures_);
     }
 #endif
     return runtime.Handle(glyph);
@@ -978,12 +999,8 @@ class Trial final : public ui::GlyphPanel::GlyphSource {
 #endif
   }
 
-  void ResolveRuntime(std::span<const Placed> page) noexcept {
-    const auto start = Now();
-    const auto written = flash_.Written();
-    std::size_t largest = 0;
+  void DrawSizes(std::span<const Placed> page, Counts& counts) noexcept {
     runtime.Begin();
-    Counts counts;
     for (const auto& placed : page) {
 #ifndef BN_RUNTIME_MIXED
       if (placed.kind == Placed::Kind::kGlyph) {
@@ -996,15 +1013,8 @@ class Trial final : public ui::GlyphPanel::GlyphSource {
     }
     if (runtime.Totals().misses != 0) {
 #ifdef BN_RUNTIME_MIXED
-      if (book_->Pictures().ReleaseDecoderMemory()) {
-#ifdef BN_BUILTIN_FONTS
-        if (UsesRuns()) {
-          DrawRuns(counts);
-        } else
-#endif
-        {
-          RunWorker(workspace_, {}, counts, nullptr);
-        }
+      if (PrepareWorker()) {
+        RunWorker(workspace_, {}, counts, nullptr);
       } else {
         ++counts.failed;
       }
@@ -1012,12 +1022,40 @@ class Trial final : public ui::GlyphPanel::GlyphSource {
       RunWorker(workspace_, {}, counts, nullptr);
 #endif
     }
+  }
+
+  void ResolveRuntime(std::span<const Placed> page) noexcept {
+    const auto start = Now();
+    const auto written = flash_.Written();
+    std::size_t largest = 0;
+    Counts counts;
+    font_tool::RuntimeSizes::Counts totals;
+#ifdef BN_BUILTIN_FONTS
+    if (UsesRuns()) {
+      pictures_.Begin();
+      for (const auto& placed : page) {
+        if (placed.kind == Placed::Kind::kStored && !pictures_.Request(placed.picture)) {
+          ++counts.failed;
+        }
+      }
+      runCounts_ = &counts;
+      if (!runs_.Resolve(pictures_, store_) && counts.failed == 0) {
+        ++counts.failed;
+      }
+      runCounts_ = nullptr;
+      totals = pictures_.Totals();
+    } else
+#endif
+    {
+      DrawSizes(page, counts);
+      totals = runtime.Totals();
+    }
     // Only the trial checks the pictures, so the time stops before the check.
     const auto us = static_cast<unsigned>(Now() - start);
     std::uint32_t sum = 0;
     for (const auto& placed : page) {
       if (placed.kind == Placed::Kind::kStored) {
-        const auto picture = runtime.PictureAt(placed.picture);
+        const auto picture = Picture(placed.picture);
         largest = std::max(largest, picture.size());
         if (picture.size() != draw::PictureBytes(placed.width, placed.height)) {
           ++counts.failed;
@@ -1031,15 +1069,19 @@ class Trial final : public ui::GlyphPanel::GlyphSource {
       const auto slot = [&](std::size_t i) { return static_cast<unsigned>(std::to_underlying(runs_.RoleAt(i))); };
       std::snprintf(info.data(), info.size(),
                     "run faces: %u/%u/%u %u/%u/%u %u/%u/%u measure opens %u us %u draw opens %u", slot(0),
-                    unsigned{selections[0].Size()}, static_cast<unsigned>(selections[0].Count()), slot(1),
-                    unsigned{selections[1].Size()}, static_cast<unsigned>(selections[1].Count()), slot(2),
-                    unsigned{selections[2].Size()}, static_cast<unsigned>(selections[2].Count()), runOpens_, runUs_,
+                    unsigned{runs_.FaceAt(0).Size()}, static_cast<unsigned>(runs_.FaceAt(0).Count()), slot(1),
+                    unsigned{runs_.FaceAt(1).Size()}, static_cast<unsigned>(runs_.FaceAt(1).Count()), slot(2),
+                    unsigned{runs_.FaceAt(2).Size()}, static_cast<unsigned>(runs_.FaceAt(2).Count()), runOpens_, runUs_,
                     counts.opens);
+      stream_->SendText(info.data());
+      std::snprintf(info.data(), info.size(), "page pictures: unique %u ram %u bytes %u reused %u resident %u",
+                    static_cast<unsigned>(pictures_.Count()), pictures_.RamCount(),
+                    static_cast<unsigned>(pictures_.RamBytes()), pictures_.Reused(),
+                    static_cast<unsigned>(pictures_.Resident()));
       stream_->SendText(info.data());
       runOpens_ = runUs_ = 0;
     }
 #endif
-    const auto totals = runtime.Totals();
     std::array<char, 180> line{};
     std::snprintf(
         line.data(), line.size(),
@@ -1106,7 +1148,20 @@ class Trial final : public ui::GlyphPanel::GlyphSource {
 #endif
 #endif  // BN_RUNTIME_BOOK
     stream_ = &stream;
+#ifdef BN_BUILTIN_FONTS
+    if (UsesRuns()) {
+      const auto budget = runs_.Budget();
+      std::array<char, 112> line{};
+      std::snprintf(line.data(), line.size(), "font budget: bytes %u handles %u residents %u metrics %u selection %u",
+                    static_cast<unsigned>(budget.pictureBytes), unsigned{budget.pageHandles},
+                    unsigned{budget.residents}, unsigned{budget.metricSlots}, unsigned{budget.selection});
+      stream.SendText(line.data());
+    }
+#endif
     workspace_ = &shell.UseGlyphSource(*this);
+#ifdef CONFIG_SPIRAM
+    workspace_ = &scratch_->region;
+#endif
     return true;
   }
 
@@ -1308,6 +1363,11 @@ class Trial final : public ui::GlyphPanel::GlyphSource {
 
   std::span<const std::uint8_t> Picture(std::uint32_t handle) const noexcept override {
 #ifdef BN_RUNTIME_BOOK
+#ifdef BN_BUILTIN_FONTS
+    if (UsesRuns()) {
+      return pictures_.PictureAt(handle);
+    }
+#endif
     return runtime.PictureAt(handle);
 #else
     const bool staged = handle >= kMiB;
@@ -1323,7 +1383,7 @@ class Trial final : public ui::GlyphPanel::GlyphSource {
   void Clear() noexcept override {
 #ifdef BN_BUILTIN_FONTS
     if (UsesRuns()) {
-      runs_.Clear();
+      pictures_.Clear();
     }
 #endif
     if (carry_) {
@@ -1340,6 +1400,9 @@ class Trial final : public ui::GlyphPanel::GlyphSource {
   }
 
   void GiveBackMemory() noexcept override {
+#ifdef BN_BUILTIN_FONTS
+    pictures_ = {};
+#endif
     carry_ = false;
     deferred_ = {};
   }
@@ -1391,15 +1454,34 @@ class Trial final : public ui::GlyphPanel::GlyphSource {
     RunWorker(workspace_, requests, counts, paragraph);
   }
 
+#ifdef BN_RUNTIME_MIXED
+  bool PrepareWorker() noexcept {
+#ifdef CONFIG_SPIRAM
+    return true;
+#else
+    return book_->Pictures().ReleaseDecoderMemory();
+#endif
+  }
+#endif
+
   void RunWorker(reader::WorkspaceRegion* region, std::span<const Request> requests, Counts& counts,
                  [[maybe_unused]] ParagraphJob* paragraph, [[maybe_unused]] const Measurement* measure = nullptr,
                  [[maybe_unused]] const RunJob* run = nullptr) noexcept {
-    if (!region->Empty() || region->Available() < kStack + 72 * 1024) {
+#ifdef CONFIG_SPIRAM
+    // The worker runs synchronously. ESP-IDF requires its stack and
+    // task control block in internal RAM even when scratch is external.
+    alignas(16) static std::array<std::byte, kStack + sizeof(StaticTask_t) + 32> internal;
+    reader::WorkspaceRegion local(internal);
+    auto* taskRegion = &local;
+#else
+    auto* taskRegion = region;
+#endif
+    if (!region->Empty() || region->Available() < (region == taskRegion ? kStack : 0) + 72 * 1024) {
       counts.skipped += static_cast<unsigned>(requests.size());
       return;
     }
-    const auto stack = reader::ArrayIn<StackType_t, 16>(region, kStack);
-    const auto task = reader::MakeIn<StaticTask_t>(region);
+    const auto stack = reader::ArrayIn<StackType_t, 16>(taskRegion, kStack);
+    const auto task = reader::MakeIn<StaticTask_t>(taskRegion);
 #ifdef BN_READER_PLAN
     reader::WorkspacePtr<font_tool::ReaderMeasure::Work> work;
 #ifndef BN_RUNTIME_BOOK
@@ -1443,8 +1525,8 @@ class Trial final : public ui::GlyphPanel::GlyphSource {
     job.paragraph = paragraph;
 #endif
     const auto put = counts.putUs;
-    TaskHandle_t worker =
-        xTaskCreateStatic(Misses::Task, "glyphs", kStack, &job, tskIDLE_PRIORITY + 1, stack.get(), task.get());
+    TaskHandle_t worker = xTaskCreateStaticPinnedToCore(Misses::Task, "glyphs", kStack, &job, tskIDLE_PRIORITY + 1,
+                                                        stack.get(), task.get(), xPortGetCoreID());
     if (worker == nullptr) {
       ++counts.failed;
       return;
@@ -1582,6 +1664,8 @@ class Trial final : public ui::GlyphPanel::GlyphSource {
 #endif
 #ifdef BN_RUNTIME_SIZES
 #ifdef BN_BUILTIN_FONTS
+  font_tool::PageGlyphs pictures_;
+  Counts* runCounts_ = nullptr;
   font_tool::RunFaces runs_{*this, selections, tableStorage};
   unsigned runOpens_ = 0;
   unsigned runUs_ = 0;
@@ -1594,6 +1678,15 @@ class Trial final : public ui::GlyphPanel::GlyphSource {
                                        : font_tool::DemandSizes(*this, sample, selections, pixels_, tableStorage);
 #elif defined(BN_RUNTIME_BOOK)
   static constexpr std::array<std::uint16_t, 1> pixels_{font_tool::kRuntimeSize};
+#endif
+#ifdef CONFIG_SPIRAM
+  // These readers have no shared decoder workspace. Reserve scratch
+  // before choosing the cache profile, keeping the task stack internal.
+  struct Scratch {
+    std::array<std::byte, 80 * 1024> memory{};
+    reader::WorkspaceRegion region{memory};
+  };
+  std::unique_ptr<Scratch> scratch_;
 #endif
   reader::WorkspaceRegion* workspace_ = nullptr;
   core::TraceStream* stream_ = nullptr;
@@ -1631,14 +1724,15 @@ std::string_view GlyphTrialCommand() noexcept { return selected->command; }
 #ifdef BN_RUNTIME_SIZES
 bool UsesSizeMenu() noexcept { return selected->command == "BN-MENU"; }
 
-void AttachSizeMenu(reader::Shell& shell) noexcept {
+void AttachSizeMenu(reader::Shell& shell, [[maybe_unused]] std::size_t heapPsramBytes) noexcept {
   if (UsesSizeMenu() || UsesRuns()) {
-    CurrentTrial().AttachSizeMenu(shell);
+    CurrentTrial().AttachSizeMenu(shell, heapPsramBytes);
   }
 }
 
 std::uint16_t GlyphTrialSize() noexcept {
-  if ((UsesSizeMenu() && resume) || selected->command.starts_with("BN-SCALED")) {
+  if ((UsesSizeMenu() && resume) || selected->command.starts_with("BN-SCALED") ||
+      selected->command.starts_with("BN-GLYPHS")) {
     return 31;
   }
   if (selected->command == "BN-DEMAND-22") {

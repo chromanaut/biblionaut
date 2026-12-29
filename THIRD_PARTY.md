@@ -87,12 +87,12 @@ The University of California's headers for RISC-V processors (`riscv/csr.h` and 
 
 ### Xtensa support code
 
-Tensilica's and Cadence's code for Xtensa processors, as ESP-IDF carries it: the processor's hardware layer (`libxt_hal.a`), its headers, and the code that enters an interrupt and switches tasks.
+Tensilica's and Cadence's code for Xtensa processors, as ESP-IDF carries it: the processor's hardware layer (`libxt_hal.a`), its headers, the code that enters an interrupt and switches tasks, and the `longjmp` patch used by the font trial.
 
 - **Used for**: Running ESP-IDF on the ESP32-S3 of the T5, the PaperS3, the Eegoread A4 and the Metalio E-Ink 4.
 - **License**: MIT, as the sources' headers state it.
   Copyright (c) 1998-2021 Tensilica Inc.; Copyright (c) 1999-2021 Cadence Design Systems, Inc.
-- **How it is obtained**: With ESP-IDF, in its `xtensa` and `freertos` components; not in this repository.
+- **How it is obtained**: With ESP-IDF, in its `xtensa`, `freertos` and `esp_rom` components.
 - **Shipped in firmware**: Yes (linked), in the firmwares of those devices.
 
 ### GCC's runtime libraries

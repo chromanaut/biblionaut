@@ -725,6 +725,7 @@ For each target, the list below names the code that reads its input, and then wh
   The target abandons a picture once the renderer has drawn 100,000 lines of it.
 
 - `font` feeds its input to `draw::FontImage` and `draw::Face`.
+  A raster face may use the dedicated interface role, while outline faces retain the four book and fallback roles.
   The target opens an image twice and examines its first twelve faces and its last.
   It looks up in each face the code points at the edges of its ranges and four code points that the input names.
 

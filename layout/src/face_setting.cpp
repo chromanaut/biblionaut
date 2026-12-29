@@ -79,7 +79,9 @@ bool FaceSetting::Choose(const ReadingChoices& choices, draw::FamilyId family) n
   const auto range = BodySizes();
   if (range.Valid()) {
     size_ = std::clamp(choices.size, range.first, range.last);
-    paragraph_->ChooseBody(size_);
+    if (paragraph_) {
+      paragraph_->ChooseBody(size_);
+    }
   } else {
     size_ = NearestStep(std::uint64_t{choices.size} * 1000U);
   }
@@ -117,6 +119,24 @@ std::uint16_t FaceSetting::NearestStep(std::uint64_t wanted) const noexcept {
   return nearest;
 }
 
+std::uint16_t FaceSetting::RunSize(draw::FamilyId family, std::uint16_t block, std::uint16_t run) const noexcept {
+  auto* runs = measure_.RunFaces();
+  if (!runs || family.number != 0 || !runs->BodySizes(family_).Valid()) {
+    return 0;
+  }
+  const auto pixels = (std::uint64_t{size_} * block * run + 500000U) / 1000000U;
+  if (pixels == 0 || pixels > UINT16_MAX) {
+    return 0;
+  }
+  const auto size = static_cast<std::uint16_t>(pixels);
+  return runs->Metrics(family.kind, size).height != 0 ? size : 0;
+}
+
+std::uint16_t FaceSetting::BlockSize(std::uint16_t scale) const noexcept {
+  const auto size = RunSize(family_, scale, 1000);
+  return size != 0 ? size : StepFor(scale, 1000);
+}
+
 FaceSetting::Which FaceSetting::FaceFor(const epub::SegmentBlock& block, const epub::RunStyle& run) const noexcept {
   if (stepCount_ == 0) {
     return Which{};
@@ -126,12 +146,17 @@ FaceSetting::Which FaceSetting::FaceFor(const epub::SegmentBlock& block, const e
   if (!face) {
     return {};
   }
+  const bool smallCaps = (run.bits & epub::kTextSmallCaps) != 0;
+  const bool oldstyle = (run.bits & epub::kTextOldstyleFigures) != 0;
+  const bool regular = face->style == 0 && !smallCaps && !oldstyle;
+  const std::uint16_t pixels = regular ? RunSize(face->family, block.style.size, run.size) : 0;
   return {.face = *face,
           .size = size,
           .rise = RiseOf(block, run),
-          .smallCapitals = (run.bits & epub::kTextSmallCaps) != 0,
-          .oldstyleFigures = (run.bits & epub::kTextOldstyleFigures) != 0,
-          .letterSpacing = LetterSpacingOf(block, run, size)};
+          .smallCapitals = smallCaps,
+          .oldstyleFigures = oldstyle,
+          .letterSpacing = LetterSpacingOf(block, run, pixels != 0 ? pixels : size),
+          .runSize = pixels};
 }
 
 std::int16_t FaceSetting::LetterSpacingOf(const epub::SegmentBlock& block, const epub::RunStyle& run,
@@ -160,7 +185,7 @@ std::int16_t FaceSetting::RiseOf(const epub::SegmentBlock& block, const epub::Ru
   // inline_box_state.cc, InlineLayoutStateStack::ApplyBaselineShift()): a
   // third of the size and a pixel up for `vertical-align: super`, a fifth
   // and a pixel down for `sub`.
-  const std::int32_t step = StepFor(block.style.size, 1000);
+  const std::int32_t step = BlockSize(block.style.size);
   std::int32_t rise = 0;
   if ((run.bits & epub::kTextRaised) != 0) {
     rise += ((step + 1) / 3) + 1;
@@ -287,14 +312,24 @@ LineAlign FaceSetting::AlignOf(const epub::SegmentBlock& block) const noexcept {
 
 std::int16_t FaceSetting::Baseline(const epub::SegmentBlock& block, std::uint16_t lineHeight,
                                    std::size_t style) const noexcept {
-  const draw::Face face = style < kMostFaces && numbers_[style].paragraph
-                              ? measure_.FaceOf(static_cast<std::uint16_t>(style))
-                              : catalog_.Find({family_, 0}, StepFor(block.style.size, 1000));
-  if (!face.Valid()) {
-    return 0;
+  const auto pixels = RunSize(family_, block.style.size, 1000);
+  std::int32_t ascent = 0;
+  std::int32_t descent = 0;
+  if (pixels != 0) {
+    const auto metrics = measure_.RunFaces()->Metrics(family_.kind, pixels);
+    ascent = metrics.ascent;
+    descent = metrics.descent;
+  } else {
+    const draw::Face face = style < kMostFaces && numbers_[style].paragraph
+                                ? measure_.FaceOf(static_cast<std::uint16_t>(style))
+                                : catalog_.Find({family_, 0}, StepFor(block.style.size, 1000));
+    if (!face.Valid()) {
+      return 0;
+    }
+    ascent = face.Ascent();
+    descent = face.Descent();
   }
-  const std::int32_t ascent = face.Ascent();
-  const std::int32_t over = std::int32_t{lineHeight} - (ascent + face.Descent());
+  const std::int32_t over = std::int32_t{lineHeight} - (ascent + descent);
   // Half of the excess, rounded down (toward negative) where it is negative.
   const std::int32_t half = over >= 0 ? over / 2 : -((1 - over) / 2);
   return static_cast<std::int16_t>(std::clamp<std::int32_t>(ascent + half, INT16_MIN, INT16_MAX));
@@ -326,7 +361,7 @@ void FaceSetting::MeasureBlock(const epub::SegmentBlock& block, BlockMeasures& m
       static_cast<std::uint16_t>(HeldSpace(Pixels(said.spaceBefore), choices_.pageHeight, choices_.spacing));
   measures.spaceAfter =
       static_cast<std::uint16_t>(HeldSpace(Pixels(said.spaceAfter), choices_.pageHeight, choices_.spacing));
-  SetHyphenCosts(block, StepFor(said.size, 1000), measures);
+  SetHyphenCosts(block, BlockSize(said.size), measures);
 }
 
 void FaceSetting::SetHyphenCosts(const epub::SegmentBlock& block, std::uint16_t step,
@@ -459,6 +494,7 @@ FaceSetting::FaceLine FaceSetting::LineIn(draw::FamilyId family, std::uint8_t st
     return {};
   }
   const std::int32_t over = std::int32_t{face.LineHeight()} - (std::int32_t{face.Ascent()} + face.Descent());
+  measure_.SetRunSize(static_cast<std::uint16_t>(number), 0);
   return {.style = Take(number),
           .lineHeight = std::max<std::uint16_t>(face.LineHeight(), 1),
           .baseline = static_cast<std::int16_t>(face.Ascent() + std::max<std::int32_t>(over, 0) / 2)};
@@ -517,6 +553,7 @@ void FaceSetting::MeasureRun(const epub::SegmentBlock& block, const epub::RunSty
     }
   }
   measures.style = Take(number);
+  measure_.SetRunSize(measures.style, which.runSize);
 }
 
 std::uint16_t FaceSetting::CharacterWidth() noexcept {
@@ -545,8 +582,12 @@ std::uint16_t FaceSetting::CharacterWidth() noexcept {
 }
 
 std::uint16_t FaceSetting::LineHeightOf(const epub::BlockStyle& said) const noexcept {
-  const std::uint16_t step = StepFor(said.size, 1000);
+  const auto pixels = RunSize(family_, said.size, 1000);
+  const auto step = pixels != 0 ? pixels : StepFor(said.size, 1000);
   if (!SaysLineHeight(said)) {
+    if (pixels != 0) {
+      return measure_.RunFaces()->Metrics(family_.kind, pixels).height;
+    }
     return Held(catalog_.Find({family_, 0}, step).LineHeight(), 1, 65535);
   }
   // A number of thousandths of the step, rounded to the nearest pixel.
@@ -809,9 +850,14 @@ draw::FaceLines FaceSetting::Lines(std::uint16_t style) const noexcept {
   if (!face.Valid()) {
     return {};
   }
-  const std::int32_t size = face.Size();
-  const draw::FaceLines given =
-      style < kMostFaces && numbers_[style].paragraph ? draw::FaceLines{} : image_.Lines(face);
+  const auto pixels = style < kMostFaces ? numbers_[style].which.runSize : 0;
+  const std::int32_t size = pixels != 0 ? pixels : face.Size();
+  draw::FaceLines given;
+  if (pixels != 0) {
+    given = measure_.RunFaces()->Metrics(face.Role(), static_cast<std::uint16_t>(pixels)).lines;
+  } else if (style >= kMostFaces || !numbers_[style].paragraph) {
+    given = image_.Lines(face);
+  }
   // A CSS pixel: a sixteenth of the size, rounded to the nearest pixel, with
   // halves rounded up.
   const std::int32_t cssPixel = (size + 8) / 16;
@@ -907,7 +953,7 @@ InlinePicture FaceSetting::MeasureInline(const epub::SegmentBlock& block, const 
   }
   // As large beside the text around it as the book shows it beside a text of
   // a book's usual 16 pixels: a CSS pixel is a sixteenth of that text's size.
-  const std::int64_t size = style < kMostFaces && numbers_[style].has ? numbers_[style].which.size : size_;
+  const std::int64_t size = style < kMostFaces && numbers_[style].has ? numbers_[style].which.Pixels() : size_;
   const std::int64_t height = ((std::int64_t{shown.height} * size) + (kBookTextPixels / 2)) / kBookTextPixels;
   // The setter measures the picture before choosing its line. It must fit
   // even on the narrowest line, where a drop cap replaces the indent.

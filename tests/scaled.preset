@@ -1,0 +1,7 @@
+sizes 25 26 30 31 33 34 36 37
+ui-sizes 22 30
+characters U+0020-U+007E
+serif regular noto/NotoSerif-Regular.ttf
+sans regular noto/NotoSans-Regular.ttf
+mono regular noto/NotoSansMono-Regular.ttf
+ui regular barlow/Barlow-Regular.ttf

@@ -627,6 +627,10 @@ class BookViewer final : public ui::Screen, private BookMenu::Owner, private Dev
 
   void UseSizeDensity(std::uint16_t density) noexcept { settings_.UseSizeDensity(density); }
 
+  // Attach before Start() so saved body sizes use the source range. Keep
+  // both sources alive until the panel has discarded the last page.
+  void UseRunFaces(layout::RunFaceSource& source) noexcept { measure_.UseRunFaces(source); }
+
   // Attach a scalable source before Start() so saved sizes use its range.
   // The corresponding panel glyph source must be in place before drawing.
   void UseParagraphFace(layout::ParagraphFace& face) noexcept { setting_.UseParagraphFace(face); }

@@ -51,10 +51,8 @@ void LinePlacer::Add(std::string_view text, std::uint16_t style, std::uint8_t ma
       }
       // A space in a style that stands for a picture is as wide as in style 0.
       const std::uint16_t spaced = IsPictureStyle(style) ? std::uint16_t{0} : style;
-      draw::Glyph space;
-      if (ch != '\n' && measure_->GlyphFor(spaced, ' ', space)) {
-        // As wide as the measure reports a space (FaceMeasure::SpaceWidth()).
-        by += measure_->PenStep(spaced, space);
+      if (ch != '\n') {
+        by += measure_->SpaceStep(spaced);
       }
       if (by != 0) {
         Move(by, spaced, marks, true);
@@ -102,32 +100,34 @@ std::int32_t LinePlacer::End(bool hyphen) noexcept {
   if (sink_ == nullptr) {
     return pen_;
   }
-  Flush(false);
+  const auto& measure = Flush(false);
   // The last glyph of a line that ends inside a word, where a hyphen is
   // shown, has the hyphen after it, and is kerned with the hyphen.
   draw::Glyph mark;
-  const bool shown = hyphen && !afterPicture_ && measure_->HyphenGlyph(style_, mark);
-  PlaceKept(shown ? &mark : nullptr);
+  const bool shown = hyphen && !afterPicture_ && measure.HyphenGlyph(style_, mark);
+  PlaceKept(measure, shown ? &mark : nullptr);
   if (shown) {
     // In the style and with the marks of the text before it.
     sink_->OnGlyph(mark, pen_, measure_->RiseOf(style_));
-    Move(measure_->PenStep(style_, mark), style_, lastMarks_, false);
+    Move(measure.PenStep(style_, mark), style_, lastMarks_, false);
   }
   sink_ = nullptr;
   return pen_;
 }
 
-void LinePlacer::Flush(bool more) noexcept {
+const FaceMeasure& LinePlacer::Flush(bool more) noexcept {
   if (stretchSize_ == 0) {
-    return;  // Nothing has come since the previous stretch, whose last glyph has been reported.
+    return *measure_;  // Nothing has come since the previous stretch, whose last glyph has been reported.
   }
-  GlyphRun run(*measure_, std::string_view(stretch_.data(), stretchSize_), style_);
+  const std::string_view text(stretch_.data(), stretchSize_);
+  const auto& measure = measure_->ForText(style_, text);
+  GlyphRun run(measure, text, style_);
   draw::Glyph glyph;
   bool drawn = false;
   std::size_t at = run.At();
   while (run.Next(glyph, drawn)) {
     // A character that is not drawn separates two glyphs as a space does.
-    PlaceKept(drawn ? &glyph : nullptr);
+    PlaceKept(measure, drawn ? &glyph : nullptr);
     if (drawn) {
       kept_ = glyph;
       keeping_ = true;
@@ -138,16 +138,17 @@ void LinePlacer::Flush(bool more) noexcept {
   }
   stretchSize_ = 0;
   if (more) {
-    PlaceKept(nullptr);
+    PlaceKept(measure, nullptr);
   }
+  return measure;
 }
 
-void LinePlacer::PlaceKept(const draw::Glyph* next) noexcept {
+void LinePlacer::PlaceKept(const FaceMeasure& measure, const draw::Glyph* next) noexcept {
   if (!keeping_) {
     return;
   }
   sink_->OnGlyph(kept_, pen_, measure_->RiseOf(keptStyle_));
-  Move(next != nullptr ? measure_->PenStep(keptStyle_, kept_, *next) : measure_->PenStep(keptStyle_, kept_), keptStyle_,
+  Move(next != nullptr ? measure.PenStep(keptStyle_, kept_, *next) : measure.PenStep(keptStyle_, kept_), keptStyle_,
        keptMarks_, false);
   keeping_ = false;
 }

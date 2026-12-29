@@ -54,9 +54,41 @@ void FaceMeasure::SetFace(std::uint16_t style, draw::Face face) noexcept {
     // The measure keeps a style's values under the style's own number if it has
     // a face, and under 0 otherwise, so this entry is the only one that goes
     // stale.
+    SetRunSize(style, 0);
     faces_[style] = face;
     kept_[style].known = false;
     smallCapitals_[style] = Known::kUnknown;
+  }
+}
+
+void FaceMeasure::SetRunSize(std::uint16_t style, std::uint16_t pixels) noexcept {
+  if (source_ && style < kMostStyles) {
+    source_->pixels_[style] = pixels;
+  }
+}
+
+const FaceMeasure& FaceMeasure::ForText(std::uint16_t style, std::string_view text) const noexcept {
+  if (!source_ || style >= kMostStyles || source_->pixels_[style] == 0 || text.empty()) {
+    return *this;
+  }
+  const auto& installed = faces_[style];
+  const auto pixels = source_->pixels_[style];
+  const auto face = source_->ForRun(installed.Role(), pixels, text);
+  if (!face.Held() || face.Role() != installed.Role() || face.Size() != pixels || face.Style() != 0) {
+    return *this;
+  }
+  source_->scratch_.SetFace(style, face);
+  source_->scratch_.SetRise(style, RiseOf(style));
+  source_->scratch_.SetLetterSpacing(style, LetterSpacingOf(style));
+  return source_->scratch_;
+}
+
+void FaceMeasure::Prefetch(std::string_view text, std::uint16_t style) noexcept {
+  // Limit speculative work on long paragraphs. The source may decline
+  // this prefix and still measure smaller stretches on demand.
+  if (source_) {
+    constexpr std::size_t kLookahead = 128;
+    ForText(style, core::Part(text, 0, std::min<std::size_t>(text.size(), kLookahead)));
   }
 }
 
@@ -299,6 +331,14 @@ void FaceMeasure::Measure(std::string_view text, std::uint16_t style, std::span<
   }
   const std::string_view stretch = core::Part(text, 0, furthest);
 
+  ForText(style, stretch).MeasureStretch(stretch, style, ends.first(pieces), widths, hyphens, lineEnds);
+}
+
+void FaceMeasure::MeasureStretch(std::string_view stretch, std::uint16_t style, std::span<const std::uint8_t> ends,
+                                 std::span<std::uint16_t> widths, std::span<std::uint16_t> hyphens,
+                                 std::span<std::uint16_t> lineEnds) const noexcept {
+  const auto pieces = ends.size();
+  const auto cutOf = [&](std::size_t piece) { return std::min<std::size_t>(ends[piece], stretch.size()); };
   const Kept& kept = KeptFor(style);
   const draw::Glyph* hyphen = kept.hasHyphen ? &kept.hyphen : nullptr;
   const std::uint32_t hyphenStep = hyphen != nullptr ? PenStep(style, *hyphen) : 0;
@@ -380,8 +420,19 @@ std::uint16_t FaceMeasure::SpaceWidth(std::uint16_t style) noexcept {
   if (IsPictureStyle(style)) {
     style = 0;
   }
+  return Width(SpaceStep(style));
+}
+
+std::uint16_t FaceMeasure::SpaceStep(std::uint16_t style) const noexcept {
   draw::Glyph glyph;
-  return GlyphFor(style, kSpace, glyph) ? Width(PenStep(style, glyph)) : 0;
+  if (source_ && style < kMostStyles && source_->pixels_[style] != 0) {
+    const auto metrics = source_->Metrics(faces_[style].Role(), source_->pixels_[style]);
+    if (metrics.height != 0) {
+      glyph.advance = metrics.spaceAdvance;
+      return PenStep(style, glyph);
+    }
+  }
+  return GlyphFor(style, kSpace, glyph) ? PenStep(style, glyph) : 0;
 }
 
 GlyphRun::GlyphRun(const FaceMeasure& measure, std::string_view text, std::uint16_t style) noexcept

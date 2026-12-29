@@ -303,6 +303,16 @@ struct FaceLines {
   std::uint16_t strikeoutThickness = 0;
 };
 
+// The metrics available before a page selects its individual glyphs.
+// A zero height means this size is unavailable.
+struct LineMetrics {
+  std::int16_t ascent = 0;
+  std::int16_t descent = 0;
+  std::uint16_t height = 0;
+  std::uint16_t spaceAdvance = 0;
+  FaceLines lines{};
+};
+
 // One glyph of a face of outlines.
 struct OutlineGlyph {
   std::uint32_t index = 0;    // Which of the face's glyphs.

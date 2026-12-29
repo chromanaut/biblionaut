@@ -71,13 +71,21 @@ The ordinary `fonts` target still builds a raster image alone.
 Barlow lacks some letters that can appear in titles and author names.
 The fallback face takes letters such as Cyrillic Ж from Noto Sans and additional symbols from the Noto symbol fonts.
 
-`bn-builtin-pack` writes four little-endian 32-bit words at the start of each slot.
-They give the magic `0x01464E42`, the role number (0 through 2), the file length and the plan length.
-The unmodified font file and its plan follow immediately.
+`bn-builtin-pack` writes five little-endian 32-bit words at the start of each slot.
+They give the magic `0x02464E42`, the role number (0 through 2), the file length, the plan length and the CRC-32 of the line metrics seeded with the font file checksum.
+The next 480 bytes hold 30 rows for whole sizes from 18 through 47 px.
+Each row contains eight little-endian 16-bit values in order.
+They give the ascent, descent, line height, space advance in quarter pixels, underline position and thickness, and strike-out position and thickness.
+All values except the advance are in pixels.
+The ascent, descent and both positions are signed.
+The unmodified TrueType file and its plan follow the rows.
+Rebuild and install the partition when updating from version 1.
 The plan supplies character mappings, kerning and ligatures.
 FreeType reads the outlines from the file.
 `draw::BuiltinFace` maps ten 64 KiB pages for the active slot and releases them on close or before opening another slot.
 Keep that mapping alive while using the plan or any face that borrows it.
+The [mixed-family trial](render-check.md#mixed-reading-families-on-x4) opens one slot per family on demand.
+It keeps up to 30 mapped pages for the three plans and opens only one FreeType face at a time.
 Neither the files nor the plans take up space in the application image.
 
 ## Making the image

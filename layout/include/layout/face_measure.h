@@ -9,6 +9,7 @@
 
 #include "draw/font.h"
 #include "layout/paragraph_setter.h"
+#include "layout/reading_choices.h"
 
 // Measures text in the faces of a fonts image (draw/font.h) for the paragraph
 // setter, and supplies the glyphs that the text is then drawn with.
@@ -154,6 +155,8 @@ namespace bn::layout {
 
 class GlyphRun;
 
+class RunFaceSource;
+
 class FaceMeasure final : public TextMeasure {
  public:
   // The most styles: as many as one word may be in.
@@ -162,6 +165,14 @@ class FaceMeasure final : public TextMeasure {
   // ligature, in the text from the cut onward and in the whole stretch
   // together, to find where the two match again.
   static constexpr std::size_t kMostGlyphsApart = 8;
+
+  // The source outlives this measure. A returned view lasts until the
+  // next request. Keep the original styles and installed fallback intact.
+  void UseRunFaces(RunFaceSource& source) noexcept { source_ = &source; }
+  RunFaceSource* RunFaces() const noexcept { return source_; }
+  void SetRunSize(std::uint16_t style, std::uint16_t pixels) noexcept;
+  std::uint16_t SpaceStep(std::uint16_t style) const noexcept;
+  const FaceMeasure& ForText(std::uint16_t style, std::string_view text) const noexcept;
 
   // Sets the face that text in `style` is drawn in. A style with no face uses
   // style 0's face, and style 0's fallback with it.
@@ -248,6 +259,7 @@ class FaceMeasure final : public TextMeasure {
   // gap's last glyph widens it once.
   std::uint16_t PenStep(std::uint16_t style, const draw::Glyph& glyph, const draw::Glyph& next) const noexcept;
 
+  void Prefetch(std::string_view text, std::uint16_t style) noexcept override;
   using TextMeasure::Measure;
   void Measure(std::string_view text, std::uint16_t style, std::span<const std::uint8_t> ends,
                std::span<std::uint16_t> widths, std::span<std::uint16_t> hyphens,
@@ -317,12 +329,15 @@ class FaceMeasure final : public TextMeasure {
   bool HasSmallCapitals(std::size_t own) const noexcept;
   enum class Known : std::uint8_t { kUnknown, kNo, kYes };
 
+  RunFaceSource* source_ = nullptr;
+  void MeasureStretch(std::string_view stretch, std::uint16_t style, std::span<const std::uint8_t> ends,
+                      std::span<std::uint16_t> widths, std::span<std::uint16_t> hyphens,
+                      std::span<std::uint16_t> lineEnds) const noexcept;
   std::array<draw::Face, kMostStyles> faces_{};
   std::array<draw::Face, kMostStyles> fallbacks_{};
   std::array<std::int16_t, kMostStyles> rises_{};
   std::array<std::int16_t, kMostStyles> letterSpacings_{};
-  // Each style's kSmallCapitals and kOldstyleFigures bits; and the functions
-  // that set and test one of them.
+  // Each style's small capital and old-style figure flags.
   static constexpr std::uint8_t kSmallCapitals = 1;
   static constexpr std::uint8_t kOldstyleFigures = 2;
   void SetForm(std::uint16_t style, std::uint8_t form, bool on) noexcept;
@@ -331,6 +346,24 @@ class FaceMeasure final : public TextMeasure {
   mutable std::array<Kept, kMostStyles> kept_{};
   mutable std::array<Known, kMostStyles> smallCapitals_{};
   std::uint64_t bytesMeasured_ = 0;
+};
+
+// Supply an equivalent face for one whole stretch of regular book text.
+// The source owns a temporary measure so rendering never consumes an
+// additional style slot. Only a reader that opts in pays for it.
+class RunFaceSource {
+ public:
+  virtual BodyRange BodySizes(draw::FamilyId family) const noexcept = 0;
+  virtual draw::LineMetrics Metrics(draw::FaceRole role, std::uint16_t pixels) noexcept = 0;
+  virtual draw::Face ForRun(draw::FaceRole role, std::uint16_t pixels, std::string_view text) noexcept = 0;
+
+ protected:
+  ~RunFaceSource() = default;
+
+ private:
+  friend class FaceMeasure;
+  std::array<std::uint16_t, FaceMeasure::kMostStyles> pixels_{};
+  FaceMeasure scratch_;
 };
 
 // Walks a stretch of text in one style one glyph at a time, as the

@@ -147,10 +147,10 @@ class LinePlacer {
   // Draws the stretch collected so far. `more` is true if more of the line's
   // text follows it, so that the placer does not keep its last glyph for a
   // hyphen.
-  void Flush(bool more) noexcept;
+  const FaceMeasure& Flush(bool more) noexcept;
   // Reports the kept glyph to the sink and moves the pen past it: by its
   // step before `next`, if `next` follows it, and by its own step otherwise.
-  void PlaceKept(const draw::Glyph* next) noexcept;
+  void PlaceKept(const FaceMeasure& measure, const draw::Glyph* next) noexcept;
   // Moves the pen `by`, over text in `style` with `marks`, and reports the
   // movement to the sink.
   void Move(std::int32_t by, std::uint16_t style, std::uint8_t marks, bool space) noexcept;

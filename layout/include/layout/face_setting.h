@@ -3,6 +3,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string_view>
 
@@ -428,6 +429,9 @@ class FaceSetting final : public BlockSetting {
     // The space after each of its characters, in pixels, besides its advance.
     std::int16_t letterSpacing = 0;
 
+    // The installed step stays available if a stretch needs fallback.
+    std::uint16_t runSize = 0;
+    std::uint16_t Pixels() const noexcept { return runSize != 0 ? runSize : size; }
     bool operator==(const Which&) const noexcept = default;
   };
 
@@ -445,9 +449,19 @@ class FaceSetting final : public BlockSetting {
   // Choices() reports the applied class and family number.
   [[nodiscard]] bool Choose(const ReadingChoices& choices, draw::FamilyId family) noexcept;
   draw::FamilyId Family() const noexcept { return family_; }
+  // A run source can change widths outside the catalog. Its selections
+  // and fallback decisions have no persistent layout identity yet.
+  std::optional<std::uint32_t> LayoutChecksum() const noexcept {
+    return measure_.RunFaces() ? std::nullopt : catalog_.LayoutChecksum();
+  }
   const draw::FontCatalog& Catalog() const noexcept { return catalog_; }
 
-  BodyRange BodySizes() const noexcept { return paragraph_ != nullptr ? paragraph_->BodySizes(family_) : BodyRange{}; }
+  BodyRange BodySizes() const noexcept {
+    if (auto* runs = measure_.RunFaces()) {
+      return runs->BodySizes(family_);
+    }
+    return paragraph_ ? paragraph_->BodySizes(family_) : BodyRange{};
+  }
 
   // Installed sizes, smallest first, and the effective body size.
   std::span<const std::uint16_t> Steps() const noexcept { return std::span(steps_).first(stepCount_); }
@@ -578,6 +592,9 @@ class FaceSetting final : public BlockSetting {
     std::uint32_t used = 0;  // and when it was last taken.
   };
 
+  // Round the product once. A zero result delegates to the installed step.
+  std::uint16_t RunSize(draw::FamilyId family, std::uint16_t block, std::uint16_t run) const noexcept;
+  std::uint16_t BlockSize(std::uint16_t scale) const noexcept;
   // How a block's lines are aligned, as PlaceOf() reports it.
   LineAlign AlignOf(const epub::SegmentBlock& block) const noexcept;
 

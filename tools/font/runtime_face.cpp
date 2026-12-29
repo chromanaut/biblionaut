@@ -28,12 +28,17 @@ auto Head(const T& glyph) noexcept {
 }
 }  // namespace
 
-bool RuntimeSelection::Select(const draw::FacePlan& plan, std::string_view sample, draw::FaceRole role) noexcept {
+bool RuntimeSelection::Select(const draw::FacePlan& plan, std::string_view sample, draw::FaceRole role,
+                              const RuntimeSelection* previous) noexcept {
   if (plan_ || !plan.IsBound() || role > draw::FaceRole::kMono) {
     return false;
   }
   core::StaticArena<kCapacity * sizeof(std::uint32_t)> scratch;
-  const auto selected = SelectParagraph(plan, scratch, {}, kCapacity, sample);
+  if (previous && previous->plan_ && (previous->plan_ != &plan || previous->role_ != role)) {
+    return false;
+  }
+  const auto prefix = previous ? previous->Indices() : std::span<const std::uint32_t>{};
+  const auto selected = SelectParagraph(plan, scratch, prefix, kCapacity, sample, previous != nullptr);
   if (selected.empty()) {
     return false;
   }
@@ -45,7 +50,7 @@ bool RuntimeSelection::Select(const draw::FacePlan& plan, std::string_view sampl
 }
 
 bool RuntimeSelection::Covers(std::string_view text) const noexcept {
-  const auto selected = [this](std::uint32_t index) { return std::ranges::binary_search(Indices(), index); };
+  const auto selected = [this](std::uint32_t index) { return std::ranges::contains(Indices(), index); };
   return plan_ != nullptr && !text.empty() && CollectParagraph(*plan_, text, selected, true);
 }
 
@@ -259,6 +264,109 @@ bool RuntimeSizes::Request(std::uint32_t handle, draw::GlyphStore& store) noexce
 std::span<const std::uint8_t> RuntimeSizes::PictureAt(std::uint32_t handle) const noexcept {
   const auto slot = handle / kTrialGlyphs;
   return slot < faces_.size() ? faces_[slot].PictureAt(handle % kTrialGlyphs) : std::span<const std::uint8_t>{};
+}
+
+bool RuntimeFace::Extend(FT_Face font, RuntimeSelection& selection, const RuntimeSelection& next, std::uint16_t pixels,
+                         Work& work, std::span<std::uint8_t> storage) noexcept {
+  if (!font || pixels == 0 || next.Indices().size() <= selection.Indices().size() ||
+      !std::ranges::equal(next.Indices().first(selection.Indices().size()), selection.Indices()) ||
+      (selection_ && (selection_ != &selection || &selection.Plan() != &next.Plan() ||
+                      selection.Role() != next.Role() || Size() != pixels || storage.data() != tables_.data())) ||
+      (!selection_ && !selection.Indices().empty())) {
+    return false;
+  }
+  // MeasureParagraph assumes an unchanged size means the same open file.
+  if (selection_ && FT_Set_Pixel_Sizes(font, 0, pixels) != 0) {
+    return false;
+  }
+  core::Arena scratch(work.scratch.data(), work.scratch.size());
+  GlyphWork glyph;
+  Picture picture;
+  work.buffers.Bind(glyph, picture);
+  FaceFile file;
+  file.role = next.Role();
+  font_tool::ParagraphFace face{next.Indices(), image_.FaceAt(0), selection.Indices(), storage};
+  if (MeasureParagraph(font, file, next.Plan(), pixels, scratch, glyph, face) != SizeMetrics::Preparation::kReady ||
+      image_.Open(face.tables) != draw::FontStatus::kOk) {
+    return false;
+  }
+  selection = next;
+  selection_ = &selection;
+  tables_ = face.tables;
+  return true;
+}
+
+layout::BodyRange RunFaces::BodySizes(draw::FamilyId family) const noexcept {
+  if (family.number == 0 && (family.kind == draw::FaceRole::kSerif || family.kind == draw::FaceRole::kSans)) {
+    return {22, 38};
+  }
+  return {};
+}
+
+draw::LineMetrics RunFaces::Metrics(draw::FaceRole role, std::uint16_t pixels) noexcept {
+  if (role > draw::FaceRole::kMono || pixels < draw::BuiltinFace::kFirstSize || pixels > draw::BuiltinFace::kLastSize) {
+    return {};
+  }
+  const auto* file = worker_.FileFor(role);
+  return file ? file->Metrics(pixels) : draw::LineMetrics{};
+}
+
+std::optional<std::uint32_t> RunFaces::Handle(const draw::Glyph& glyph) noexcept {
+  const auto handle = RuntimeSizes(faces_).Handle(glyph);
+  if (handle) {
+    pinned_[*handle / kTrialGlyphs] = true;
+  }
+  return handle;
+}
+
+draw::Face RunFaces::ForRun(draw::FaceRole role, std::uint16_t pixels, std::string_view text) noexcept {
+  if (role > draw::FaceRole::kMono || pixels < draw::BuiltinFace::kFirstSize || pixels > draw::BuiltinFace::kLastSize ||
+      text.find_first_not_of(' ') == std::string_view::npos || std::ranges::any_of(text, [](char c) {
+        return static_cast<unsigned char>(c) < 32U || static_cast<unsigned char>(c) > 126U;
+      })) {
+    return {};
+  }
+  std::size_t match = kSlots;
+  std::size_t spare = kSlots;
+  for (std::size_t i = 0; i < kSlots; ++i) {
+    if (faces_[i].Size() == pixels && RoleAt(i) == role) {
+      if (const auto ready = faces_[i].For(text, pixels); ready.Valid()) {
+        used_[i] = ++clock_;
+        return ready;
+      }
+      match = i;
+    }
+    if (!pinned_[i] && (spare == kSlots || used_[i] < used_[spare])) {
+      spare = i;
+    }
+  }
+  const auto* file = worker_.FileFor(role);
+  if (!file) {
+    return {};
+  }
+  RuntimeSelection next;
+  const bool extend = match != kSlots && next.Select(file->Plan(), text, role, &selections_[match]);
+  const auto slot = extend ? match : spare;
+  if (slot == kSlots) {
+    return {};
+  }
+  auto& face = faces_[slot];
+  if (!extend) {
+    // A later page can replace a full selection even at the same size.
+    const RuntimeSelection empty;
+    if (!next.Select(file->Plan(), text, role, &empty)) {
+      return {};
+    }
+    face.Reset();
+    selections_[slot] = {};
+    used_[slot] = 0;
+  }
+  const auto bytes = storage_.size() / kSlots;
+  if (!worker_.Extend(face, selections_[slot], next, pixels, storage_.subspan(slot * bytes, bytes))) {
+    return {};
+  }
+  used_[slot] = ++clock_;
+  return face.For(text, pixels);
 }
 
 layout::BodyRange DemandSizes::BodySizes(draw::FamilyId family) const noexcept {

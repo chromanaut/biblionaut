@@ -21,11 +21,11 @@ So code that only records a choice, such as the reader's settings ([Settings](se
   The setting assigns no hyphenator to a run in a language that no hyphenator serves ([Choosing a table by language](hyphenation.md#choosing-a-table-by-language)).
   A setting has no hyphenator for any language until that code passes it a chapter's hyphenators, and the setting keeps them when the reader makes new choices.
   `Hyphenators()` exposes this selection to the [pagination key](pagination-key.md).
-- **Sizes come from the image.**
+- **Installed sizes come from the image.**
   The setting uses the 16 smallest sizes at which the chosen family has a regular face, or all of them if it has fewer.
   By default the reader's size is the step nearest to the size the reader chose.
-  A runtime paragraph source attached before `Choose()` can return an inclusive pixel range from `BodySizes()` for the chosen family.
-  After forgetting its old styles the setting calls `ChooseBody()` with the effective size.
+  A runtime paragraph or [run source](#measuring-and-placing-a-run-with-a-runtime-face) attached before `Choose()` can return an inclusive pixel range from `BodySizes()` for the chosen family.
+  For a paragraph source, after forgetting its old styles the setting calls `ChooseBody()` with the effective size.
   A repeated choice of the same size keeps the same measured faces and fallback decisions.
   The setting limits the requested body size to that range without expanding the list of installed sizes.
   It uses the resulting body size for CSS scaling and lengths, and still selects the nearest installed step for ordinary runs and fallback.
@@ -164,6 +164,29 @@ So code that only records a choice, such as the reader's settings ([Settings](se
 The setting does not make up small capitals that the fonts image does not have from a smaller size's capitals, as a browser does: it draws full-size capitals instead.
 It does not center a block that is narrower than the space it is placed in, and it does not reorder text that is read from right to left.
 The setting assigns a heading's runs no hyphenator: a line of a heading ends only where a word ends, except for a word wider than the line, which is broken as any such word is.
+
+## Measuring and placing a run with a runtime face
+
+The [mixed-family X4 trial](render-check.md#mixed-reading-families-on-x4) attaches a `RunFaceSource` to the book viewer.
+`FaceSetting` resolves the reader's preference and the book's CSS and keeps the installed step for fallback.
+It multiplies the body size by both the block and run scales before rounding once to a whole pixel.
+The body can be 22 through 38 px for either serif or sans.
+The [built-in files](fonts.md#built-in-font-partition) supply line metrics at 18 through 47 px, including sizes with no installed rasters.
+The block uses the reader's family at the block scale for its baseline, line height, hyphen costs and vertical shifts.
+The run uses its own family and size for space width, letter spacing and decoration metrics.
+A missing row leaves the installed step in use.
+It permits substitution for regular book text in the first family of each kind, excluding small capitals and old-style figures.
+Interface labels stay on the installed path.
+
+Both width measurement and line placement call `FaceMeasure::ForText` for a stretch in one style.
+The source must supply an equivalent face covering the whole stretch, including its ligatures, or decline and leave the installed measure and its fallback in use.
+When the source succeeds, its temporary measure borrows the face and copies the rise and letter spacing without taking a second style number.
+The line placer uses that measure through the last kerning pair and any final hyphen.
+The next request can replace the temporary view, so placed glyphs use stable picture handles.
+
+The pager offers the measure a preview of each text item.
+The trial can gather up to 128 bytes in advance to amortize a font open across several words.
+A declined preview still allows shorter stretches to use the source.
 
 ## Letter spacing
 

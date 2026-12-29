@@ -55,6 +55,14 @@ TEST_F(BuiltinPack, MapsOnlyTheActiveFontAlongsideTheInstalledInterface) {
   for (const auto role : {FaceRole::kSerif, FaceRole::kSans, FaceRole::kMono}) {
     ASSERT_TRUE(face.Open(map, role));
     EXPECT_EQ(map.MappedBytes(), rasterBytes + BuiltinFace::kSlotBytes);
+    EXPECT_EQ(face.Metrics(17).height, 0U);
+    EXPECT_EQ(face.Metrics(48).height, 0U);
+    EXPECT_GT(face.Metrics(18).height, 0U);
+    EXPECT_GT(face.Metrics(47).height, face.Metrics(18).height);
+    const auto installed = image.Find(role, 0, 30);
+    EXPECT_EQ(face.Metrics(30).height, installed.LineHeight());
+    EXPECT_EQ(face.Metrics(30).ascent, installed.Ascent());
+    EXPECT_EQ(face.Metrics(30).descent, installed.Descent());
     EXPECT_NE(face.Plan().Index('A'), 0U);
     draw::Glyph letter;
     EXPECT_TRUE(screen.Find('A', letter));
@@ -78,7 +86,8 @@ TEST_F(BuiltinPack, RejectsOverlapCorruptionAndInsufficientRoomWithoutLeakingMap
   const auto file = kSlot + BuiltinFace::kHeaderBytes;
   const auto plan = file + core::LoadLe32(bytes_, kSlot + 8);
   ASSERT_LT(plan, bytes_.size());
-  for (const std::size_t at : std::array<std::size_t, 7>{0, kSlot, kSlot + 4, kSlot + 11, kSlot + 15, file, plan}) {
+  for (const std::size_t at :
+       std::array<std::size_t, 9>{0, kSlot, kSlot + 4, kSlot + 11, kSlot + 15, kSlot + 16, file - 1, file, plan}) {
     bytes_[at] ^= 0xFFU;
     EXPECT_FALSE(face.Open(map, FaceRole::kSerif)) << at;
     EXPECT_FALSE(face.Plan().IsBound());

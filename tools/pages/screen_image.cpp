@@ -122,11 +122,10 @@ class MenuOwner final : public reader::BookMenu::Owner {
   }
   void MenuChooseGoal(std::uint8_t /*minutes*/) noexcept override {}
   reader::BookMenu::Statistics MenuStatistics() const noexcept override {
-    return {.totals = {.session = {.timeUs = 1'320'000'000, .pages = 32},
-                       .book = {.timeUs = 5'520'000'000,
-                                .pages = 124,
-                                .paceTimeUs = 4'500'000'000,
-                                .paceCharacters = 75'000}},
+    return {.totals =
+                {.session = {.timeUs = 1'320'000'000, .pages = 32},
+                 .book = {.timeUs = 5'520'000'000, .pages = 124, .paceTimeUs = 4'500'000'000, .paceCharacters = 75'000},
+                 .lifetime = {.timeUs = 91'500'000'000, .pages = 1'320, .finished = 5}},
             .progress = {.bookLeft = 122'000,
                          .chapterLeft = 7'000,
                          .share = reader::BookProgress::Share{.percent = 43, .exact = false}}};

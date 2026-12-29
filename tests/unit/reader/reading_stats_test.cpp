@@ -531,6 +531,8 @@ TEST(BookViewer, ReadingStatsCheckpointOnlyCompletedVisitsWithADuePlace) {
   fixture.StartAgain();
   const auto restored = fixture.viewer->Statistics();
   EXPECT_EQ(restored.session.pages, 0U);
+  EXPECT_EQ(restored.lifetime.pages, saved.pages);
+  EXPECT_EQ(restored.lifetime.timeUs, saved.timeUs);
   EXPECT_EQ(restored.book.pages, saved.pages);
   EXPECT_EQ(restored.book.timeUs, saved.timeUs);
   EXPECT_EQ(restored.book.paceCharacters, saved.paceCharacters);
@@ -539,6 +541,34 @@ TEST(BookViewer, ReadingStatsCheckpointOnlyCompletedVisitsWithADuePlace) {
   EXPECT_EQ(fixture.viewer->ShownMenuText(1).value, "0");
   EXPECT_EQ(fixture.viewer->ShownMenuText(3).value, "3");
   EXPECT_EQ(fixture.viewer->ShownMenuText(5).value, "18 chars/min");
+}
+
+TEST(BookViewer, ReadingStatsCountFinishedBooksOnceWithoutAClockOrFooter) {
+  Fixture fixture;
+  fixture.Book("a", {Short(1), Short(1)});
+  fixture.Book("b", {Short(1)});
+  fixture.StartAgain();
+  fixture.Wait(4'000'000);
+  EXPECT_EQ(fixture.viewer->Statistics().lifetime.finished, 0U);
+  fixture.Go(Button::kDown);
+  fixture.Wait(1'000'000);
+  EXPECT_EQ(fixture.viewer->Statistics().lifetime.finished, 0U);
+  fixture.Wait(3'000'000);
+  EXPECT_EQ(fixture.viewer->Statistics().lifetime.finished, 1U);
+  ASSERT_TRUE(fixture.Choose({"Books", "b"}));
+  fixture.Wait(5'000'000);
+  const auto before = fixture.viewer->Statistics();
+  EXPECT_EQ(before.lifetime.finished, 2U);
+  EXPECT_EQ(before.lifetime.pages, 3U);
+  EXPECT_EQ(before.lifetime.timeUs, before.session.timeUs);
+  fixture.viewer->Sleep();
+  fixture.Settle();
+  fixture.StartAgain();
+  EXPECT_EQ(fixture.viewer->Statistics().lifetime.pages, 3U);
+  fixture.Wait(3'000'000);
+  ASSERT_TRUE(fixture.Choose({"Reading statistics"}, true));
+  EXPECT_EQ(fixture.viewer->ShownMenuText(9).value, "4");
+  EXPECT_EQ(fixture.viewer->ShownMenuText(10).value, "2");
 }
 
 TEST(BookViewer, ReadingStatsSaveOnSleepEvenWhenThePlaceIsUnchanged) {
@@ -584,6 +614,7 @@ TEST(BookViewer, ReadingStatsReturningFromLibraryDoesNotCountTheSavedPageTwice) 
   fixture.Wait(BookViewer::kSaveAfterUs);
   fixture.StartAgain();
   const auto restored = fixture.viewer->Statistics().book;
+  EXPECT_EQ(fixture.viewer->Statistics().lifetime.pages, 2U);
   EXPECT_EQ(restored.pages, 1U);
   EXPECT_EQ(restored.paceCharacters, 18U);
   EXPECT_GE(restored.timeUs, 7'000'000U);
@@ -636,6 +667,35 @@ TEST(ReadingStats, RestoresLargeTotalsAfterEvictionAndRejectsAReplacedEpub) {
   stats.OpenBook("a.epub", book);
   ASSERT_TRUE(file.Load(stats, "a.epub"));
   EXPECT_EQ(stats.Read(0).book.pages, 0U);
+}
+
+TEST(ReadingStats, RetriesLifetimeAndBookReadsWithoutCountingTheSameFinishTwice) {
+  bn::test::FakeStorage storage;
+  ASSERT_EQ(storage.Start(), bn::core::StorageStatus::kOk);
+  ReadingStats::File book(storage);
+  ReadingStats::LifetimeFile lifetime(storage);
+  for (int attempt = 0; attempt < 2; ++attempt) {
+    ReadingStats stats;
+    stats.OpenBook("a.epub", {});
+    storage.failReads = attempt != 0;
+    EXPECT_EQ(lifetime.Load(stats), attempt == 0);
+    EXPECT_EQ(book.Load(stats, "a.epub"), attempt == 0);
+    stats.BeginPage(0, 10, true);
+    stats.EndPage(4'000'000);
+    if (attempt != 0) {
+      EXPECT_FALSE(lifetime.Save(stats, true, 0));
+      storage.failReads = false;
+    }
+    ASSERT_TRUE(book.Save(stats, "a.epub", true, 0));
+    ASSERT_TRUE(lifetime.Save(stats, true, 0));
+    const auto writes = storage.writes;
+    ASSERT_TRUE(lifetime.Save(stats, true, 0));
+    EXPECT_EQ(storage.writes, writes);
+  }
+  ReadingStats restored;
+  ASSERT_TRUE(lifetime.Load(restored));
+  EXPECT_EQ(restored.Read(0).lifetime.finished, 1U);
+  EXPECT_EQ(restored.Read(0).lifetime.pages, 2U);
 }
 
 TEST(ReadingStats, ProtectsUnreadTotalsAndRetriesWithoutAddingThemTwice) {

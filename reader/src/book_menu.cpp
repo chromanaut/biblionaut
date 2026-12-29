@@ -102,6 +102,9 @@ enum Statistic : std::uint8_t {
   kSpeed,
   kChapterLeft,
   kBookLeft,
+  kLifetimeTime,
+  kLifetimePages,
+  kLifetimeFinished,
   kStatisticCount
 };
 constexpr std::uint64_t kMinuteUs = 60'000'000;
@@ -159,6 +162,12 @@ ui::MenuText StatisticAt(const BookMenu::Statistics& stats, std::size_t index) {
   const auto& book = stats.totals.book;
   const auto& page = stats.progress;
   switch (index) {
+    case kLifetimeTime:
+      return {.label = "Time", .value = Duration(stats.totals.lifetime.timeUs)};
+    case kLifetimePages:
+      return {.label = "Pages", .value = std::to_string(stats.totals.lifetime.pages)};
+    case kLifetimeFinished:
+      return {.label = "Books finished", .value = std::to_string(stats.totals.lifetime.finished)};
     case kSessionTime:
       return {.label = "Time", .value = Duration(session.timeUs)};
     case kSessionPages:
@@ -468,6 +477,8 @@ ui::MenuHeading BookMenu::MenuHeadingAt(std::uint16_t list, std::size_t index) c
         return {.text = "This session"};
       case kBookTime:
         return {.text = "This book"};
+      case kLifetimeTime:
+        return {.text = "Lifetime"};
       case kChapterLeft:
         return {.text = "Time left"};
       default:
@@ -512,8 +523,9 @@ ui::MenuItem BookMenu::MenuItemAt(std::uint16_t list, std::size_t index) const {
       return {.kind = ui::MenuItem::Kind::kOption,
               .current = ReadingStats::kGoals[index] == owner_.MenuDay(0).goalMinutes};
     case kStatistics:
-      return {.bar = index == kProgress,
-              .heading = index == kSessionTime || index == kBookTime || index == kChapterLeft};
+      return {
+          .bar = index == kProgress,
+          .heading = index == kSessionTime || index == kBookTime || index == kChapterLeft || index == kLifetimeTime};
     case kContents:
       return {.kind = ui::MenuItem::Kind::kOption, .current = index == owner_.MenuChosen().entry};
     case kAbout:

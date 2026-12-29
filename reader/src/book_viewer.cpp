@@ -2087,6 +2087,8 @@ PagePreparation::Drawing BookViewer::DrawStep(std::size_t chapter, const layout:
 
 void BookViewer::PlaceChrome(std::size_t chapter, const layout::ChapterPage& page) noexcept {
   PageChrome::Page about{.first = page.first};
+  lastDrawn_ = chapter + 1 == shelf_.Chapters() && finder_.HasOpen(chapter) &&
+               finder_.OpenRecord().state == epub::ChapterState::kWhole && page.next == finder_.End();
   if (const auto end = drawer_.Through(); end && finder_.HasOpen(chapter)) {
     // Even if the last line ends early, the last page covers the whole chapter.
     const auto characters = finder_.OpenRecord().characters;
@@ -2157,7 +2159,7 @@ void BookViewer::Finished() noexcept {
     } else {
       stats_.EndPage(restSinceUs_, text && route_.SinglePageForward());
       if (text) {
-        stats_.BeginPage(restSinceUs_, drawer_.PageCharacters());
+        stats_.BeginPage(restSinceUs_, drawer_.PageCharacters(), lastDrawn_);
       }
     }
     if (asked_ != Asked::kNothing) {

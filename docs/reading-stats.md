@@ -79,8 +79,16 @@ A long gap therefore needs no work to fill in missed dates.
 
 ## Lifetime
 
-On the X3 and X4, `ReadingStats` takes 576 bytes in the viewer, including the seven days and the four books.
-The [shelf](book-shelf.md) uses the same space for the daily file, a book's statistics and its reading position.
+Both devices count time and pages across books and sessions, starting with the first use of lifetime tracking.
+The viewer does not scan older book files or add their past totals.
+A qualifying visit to the final page of the last complete chapter in the book counts one finish.
+A flag in the book record prevents counting the same book again on a reread.
+The same book identity rules apply to finishes and book totals.
+
+## Memory
+
+The viewer reserves fixed space for the lifetime totals, seven days and four books.
+The [shelf](book-shelf.md) uses the same space for the daily file, the lifetime file, a book's statistics and its reading position.
 The session covers all books since startup or the last card retry.
 Past sessions can contribute to book totals and daily history.
 The viewer keeps totals for the four most recently opened books in memory and reads the others from the card when they open.
@@ -121,7 +129,8 @@ The table gives the byte offsets of the little-endian fields in each slot.
 |---|---|---|
 | 0 | 4 | `BNRS` |
 | 4 | 2 | Format version 1 |
-| 6 | 2 | Zeros |
+| 6 | 1 | Finished flag, one when finished |
+| 7 | 1 | Zero |
 | 8 | 4 | Sequence number |
 | 12 | 4 | EPUB size in bytes |
 | 16 | 4 | EPUB ZIP directory checksum |
@@ -132,6 +141,14 @@ The table gives the byte offsets of the little-endian fields in each slot.
 | 52 | 8 | Characters used for pace |
 | 60 | 448 | Zeros |
 | 508 | 4 | CRC-32 of the preceding 508 bytes |
+
+### The lifetime file
+
+The file `lifetime` uses the same two slots with magic `BNRL` and version 1.
+Offsets 12, 20 and 28 hold eight bytes each for credited microseconds, pages and books finished.
+Other unused bytes are zero.
+The viewer adds this session to the time and pages it read at startup, so a repeated save includes each visit once.
+The files save independently, so a power loss can leave the totals out of step.
 
 ### The daily file
 

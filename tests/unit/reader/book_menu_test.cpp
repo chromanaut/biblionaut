@@ -901,6 +901,7 @@ TEST(BookMenu, OffersDailyReadingWhenTheClockKnowsTheDate) {
 TEST(BookMenu, GroupsReadingStatisticsAndReturnsToTheSameItem) {
   Fixture fixture;
   auto& stats = fixture.owner.stats;
+  stats.totals.lifetime = {.timeUs = 90'000'000'000, .pages = 900, .finished = 3};
   stats.totals.session = {.timeUs = 13'000'000, .pages = 1};
   stats.totals.book = {.timeUs = 5'400'000'000, .pages = 72, .paceTimeUs = 600'000'000, .paceCharacters = 10000};
   stats.progress = {
@@ -911,10 +912,12 @@ TEST(BookMenu, GroupsReadingStatisticsAndReturnsToTheSameItem) {
   const auto& lists = fixture.menu.TheMenu().Source();
   EXPECT_EQ(lists.MenuHeadingAt(BookMenu::kStatistics, 0).text, "This session");
   EXPECT_EQ(lists.MenuHeadingAt(BookMenu::kStatistics, 2).text, "This book");
+  EXPECT_EQ(lists.MenuHeadingAt(BookMenu::kStatistics, 8).text, "Lifetime");
   EXPECT_EQ(lists.MenuHeadingAt(BookMenu::kStatistics, 6).text, "Time left");
   EXPECT_EQ(fixture.Rows(),
             (std::vector<std::string>{"Time / 13 sec", "Pages / 1", "Time / 1h 30m", "Pages / 72", "Progress / ~42%",
-                                      "Speed / 1000 chars/min", "Chapter / <1 min", "Book / ~1h 10m"}));
+                                      "Speed / 1000 chars/min", "Chapter / <1 min", "Book / ~1h 10m", "Time / 25h 0m",
+                                      "Pages / 900", "Books finished / 3"}));
   EXPECT_EQ(fixture.menu.ShownText(4).percent, 42);
   EXPECT_EQ(fixture.Press(Action::kSelect), Took::kChanged);
   EXPECT_EQ(fixture.menu.ShownTitle(), "Menu");

@@ -18,6 +18,7 @@
 #include "epub/css.h"
 #include "epub/document_names.h"
 #include "epub/xml.h"
+#include "style_text.h"
 
 namespace {
 
@@ -28,23 +29,11 @@ using bn::epub::CssRules;
 using bn::epub::CssStatus;
 using bn::epub::CssStyle;
 using bn::epub::CssValue;
+using bn::test::NumberText;
 
 std::span<const std::uint8_t> Bytes(std::string_view text) {
   // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): characters, as the bytes they are.
   return {reinterpret_cast<const std::uint8_t*>(text.data()), text.size()};
-}
-
-std::string Number(std::int32_t thousandths) {
-  const std::int64_t size = thousandths < 0 ? -std::int64_t{thousandths} : thousandths;
-  std::string out = (thousandths < 0 ? "-" : "") + std::to_string(size / 1000);
-  if (size % 1000 != 0) {
-    std::string fraction = std::to_string(1000 + (size % 1000)).substr(1);
-    while (fraction.back() == '0') {
-      fraction.pop_back();
-    }
-    out += "." + fraction;
-  }
-  return out;
 }
 
 // What a style sets, as "property: value; property: value", in the order
@@ -61,7 +50,7 @@ std::string StyleText(const CssStyle& style) {
     if (value.kind == CssValue::Kind::kKeyword) {
       text = bn::epub::CssKeywordName(value.keyword);
     } else if (value.kind == CssValue::Kind::kLength) {
-      text = Number(value.number) + bn::epub::CssUnitName(value.unit);
+      text = NumberText(value.number) + bn::epub::CssUnitName(value.unit);
     } else {
       // The kind of face, followed by any names, which a cascade never returns.
       text = "{" + std::string(bn::epub::CssFamilyClassName(value.familyClass)) + "}" + std::string(value.families);

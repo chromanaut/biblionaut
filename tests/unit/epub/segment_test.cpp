@@ -18,6 +18,7 @@
 #include "core/block_file.h"
 #include "core/checksum.h"
 #include "core/storage.h"
+#include "dice.h"
 #include "epub/bundle.h"
 #include "storage_fakes.h"
 
@@ -50,6 +51,7 @@ using bn::epub::SegmentWriter;
 using bn::epub::StyleLength;
 using bn::test::FakeStorage;
 using Bytes = FakeStorage::Bytes;
+using Random = bn::test::Dice;
 
 const char* const kPath = "/book.bundle";
 
@@ -63,21 +65,6 @@ std::uint32_t Crc(const Bytes& bytes, std::size_t from, std::size_t to) {
 std::string Text(const Bytes& bytes, std::size_t from, std::size_t count) {
   return {bytes.begin() + static_cast<std::ptrdiff_t>(from), bytes.begin() + static_cast<std::ptrdiff_t>(from + count)};
 }
-
-// A generator that returns the same numbers on every run.
-class Random {
- public:
-  explicit Random(std::uint32_t seed) : state_(seed) {}
-  std::uint32_t Next() {
-    state_ = (state_ * 1664525U) + 1013904223U;
-    return state_ >> 8U;
-  }
-  std::uint32_t Below(std::uint32_t limit) { return Next() % limit; }
-  bool OneIn(std::uint32_t n) { return Below(n) == 0; }
-
- private:
-  std::uint32_t state_;
-};
 
 // Text of about `bytes` bytes, in whole characters of one to four bytes.
 std::string Words(Random& random, std::size_t bytes) {

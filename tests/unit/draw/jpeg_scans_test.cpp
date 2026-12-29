@@ -12,8 +12,8 @@
 #include "core/byte_source.h"
 #include "core/byte_store.h"
 #include "draw/jpeg.h"
-#include "draw/row_sink.h"
 #include "jpeg_builder.h"
+#include "row_fakes.h"
 
 // These tests pass `JpegReader` progressive pictures in a file that it can
 // read at any place, and so reads by every scan. The test makes each picture
@@ -38,6 +38,7 @@ using bn::test::JpegScan;
 using bn::test::JpegUsualScans;
 
 using Bytes = std::vector<std::uint8_t>;
+using Rows = bn::test::OrderedRows;
 
 constexpr JpegReduction kEveryReduction[] = {JpegReduction::kNone, JpegReduction::kHalf, JpegReduction::kQuarter,
                                              JpegReduction::kEighth};
@@ -71,22 +72,6 @@ class CountedStore final : public bn::core::ByteStore {
   std::size_t taken_ = 0;
   std::size_t reads_ = 0;
   std::size_t failAtRead_ = SIZE_MAX;
-};
-
-// Keeps every row it receives, and checks that the rows arrive in order and
-// whole.
-class Rows final : public bn::draw::RowSink {
- public:
-  void Row(std::uint32_t y, std::span<const std::uint8_t> gray) noexcept override {
-    EXPECT_EQ(y, count);
-    EXPECT_EQ(gray.size(), width);
-    pixels.insert(pixels.end(), gray.begin(), gray.end());
-    ++count;
-  }
-
-  std::uint32_t width = 0;
-  std::uint32_t count = 0;
-  Bytes pixels;
 };
 
 struct Reading {

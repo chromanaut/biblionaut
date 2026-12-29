@@ -5,12 +5,11 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <cstdlib>
 #include <memory>
 #include <string>
 #include <vector>
 
-#include "core/metrics.h"
+#include "counters.h"
 #include "storage_fakes.h"
 
 namespace {
@@ -18,6 +17,7 @@ namespace {
 using bn::core::BlockFile;
 using bn::core::OpenMode;
 using bn::core::StorageStatus;
+using bn::test::CounterNow;
 using bn::test::FakeStorage;
 using Bytes = FakeStorage::Bytes;
 
@@ -30,18 +30,6 @@ Bytes Numbered(std::size_t count, std::size_t from = 0) {
     bytes[i] = static_cast<std::uint8_t>((at * 31) ^ (at >> 8U));
   }
   return bytes;
-}
-
-// The current value of one of the counters kept for every BlockFile.
-std::uint32_t CounterNow(const std::string& name) {
-  std::array<char, 2048> line{};
-  bn::core::DefaultMetrics().FormatLine(line);
-  const std::string text(line.data());
-  const std::size_t at = text.find(name + "=");
-  EXPECT_NE(at, std::string::npos) << text;
-  return at == std::string::npos
-             ? 0
-             : static_cast<std::uint32_t>(std::strtoul(text.c_str() + at + name.size() + 1, nullptr, 10));
 }
 
 // A started storage holding one file of 10,000 numbered bytes, and a file

@@ -146,7 +146,7 @@ bool Black(std::uint16_t row, std::uint16_t column, bool moved) noexcept {
 }
 
 void PictureRow(std::uint16_t row, bool moved, std::span<std::uint8_t> out) noexcept {
-  std::fill(out.begin(), out.end(), 0xFF);
+  std::ranges::fill(out, std::uint8_t{0xFF});
   for (std::uint16_t column = 0; column < kColumns; ++column) {
     if (Black(row, column, moved)) {
       out[column / 8] = static_cast<std::uint8_t>(static_cast<unsigned>(out[column / 8]) & ~(0x80U >> (column % 8U)));
@@ -458,7 +458,7 @@ class FirstLight {
     std::array<std::uint16_t, kSettledReadings> last{};
     std::copy_n(readings.mv.begin() + static_cast<std::ptrdiff_t>(got - kSettledReadings), kSettledReadings,
                 last.begin());
-    std::sort(last.begin(), last.end());
+    std::ranges::sort(last);
     const std::uint16_t middle = last[kSettledReadings / 2];
     if (last.back() - last.front() > kVcomSettledMv || middle < kVcomLeastMv || middle > kVcomMostMv) {
       esp_rom_printf(

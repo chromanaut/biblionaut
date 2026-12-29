@@ -110,7 +110,7 @@ bool WritePlane(hw::PlaneController& display, hw::DisplayPlane plane, Marks mark
   for (std::size_t first = 0; first < height; first += kBandRows) {
     const std::size_t rows = std::min(kBandRows, height - first);
     const std::span<std::uint8_t> rowsOut = std::span(band).first(rows * rowBytes);
-    std::fill(rowsOut.begin(), rowsOut.end(), std::uint8_t{0});
+    std::ranges::fill(rowsOut, std::uint8_t{0});
     for (std::size_t r = 0; r < rows; ++r) {
       const std::size_t y = first + r;
       LevelsOf(y);

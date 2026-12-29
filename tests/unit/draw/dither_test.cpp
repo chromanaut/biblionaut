@@ -150,7 +150,7 @@ std::vector<std::uint8_t> DitheredThePlainWay(std::vector<std::uint8_t> picture,
       below[x + 2] = static_cast<std::int16_t>(below[x + 2] + (left - right - belowLeft - straightBelow));
     }
     here = below;
-    std::fill(below.begin(), below.end(), 0);
+    std::ranges::fill(below, 0);
   }
   return picture;
 }

@@ -380,11 +380,10 @@ StemsLinedUp LineUpStems(std::span<OutlinePoint> points, std::span<const std::ui
         return {.overflowed = true};
       }
       const auto crossings = work.crossings.Items();
-      std::sort(crossings.begin(), crossings.end());
+      std::ranges::sort(crossings);
       // The edge's own crossing, and the next one on the side of its ink.
-      const auto own = std::min_element(crossings.begin(), crossings.end(), [&](std::int32_t a, std::int32_t b) {
-        return std::abs(a - edge.x) < std::abs(b - edge.x);
-      });
+      const auto own = std::ranges::min_element(
+          crossings, [&](std::int32_t a, std::int32_t b) { return std::abs(a - edge.x) < std::abs(b - edge.x); });
       if (own == crossings.end() || std::abs(*own - edge.x) > kAcross + 1) {
         continue;
       }
@@ -407,8 +406,7 @@ StemsLinedUp LineUpStems(std::span<OutlinePoint> points, std::span<const std::ui
   if (stems.empty()) {
     return lined;
   }
-  std::sort(stems.begin(), stems.end(),
-            [](const StemWork::Stem& a, const StemWork::Stem& b) { return a.left < b.left; });
+  std::ranges::sort(stems, [](const StemWork::Stem& a, const StemWork::Stem& b) { return a.left < b.left; });
   work.merged.Clear();
   for (const StemWork::Stem& stem : stems) {
     const auto merged = work.merged.Items();

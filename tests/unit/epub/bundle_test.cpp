@@ -106,7 +106,7 @@ BundleBook BookOf(std::uint16_t documents, std::uint16_t pictures) {
   book.contents = 11;
   book.amiss = 2;
   const std::string madeBy = "tests 1.0";
-  std::copy(madeBy.begin(), madeBy.end(), book.madeBy.begin());
+  std::ranges::copy(madeBy, book.madeBy.begin());
   return book;
 }
 
@@ -704,7 +704,7 @@ TEST(Bundle, CountsOnlyTheLastCommitOfAChapterInTheTotals) {
     ASSERT_TRUE(record.has_value());
     EXPECT_EQ(*record, second);
     BundleTotals expected{.notImported = 2, .characters = second.characters, .classCharacters = {}};
-    std::copy(second.classCharacters.begin(), second.classCharacters.end(), expected.classCharacters.begin());
+    std::ranges::copy(second.classCharacters, expected.classCharacters.begin());
     EXPECT_EQ(fixture.bundle.Totals(), expected) << "as counted when opened, and as kept while open";
     ASSERT_EQ(fixture.Open(), BundleStatus::kOk);
   }
@@ -723,7 +723,7 @@ TEST(Bundle, CountsAStartedChapterAsNotImportedAndItsTextOnlyByClass) {
     ASSERT_TRUE(record.has_value());
     EXPECT_EQ(*record, started);
     BundleTotals expected{.notImported = 3, .characters = 0, .classCharacters = {}};
-    std::copy(started.classCharacters.begin(), started.classCharacters.end(), expected.classCharacters.begin());
+    std::ranges::copy(started.classCharacters, expected.classCharacters.begin());
     EXPECT_EQ(fixture.bundle.Totals(), expected) << "as kept while open, and as counted when opened";
     ASSERT_EQ(fixture.Open(), BundleStatus::kOk);
   }
@@ -734,7 +734,7 @@ TEST(Bundle, CountsAStartedChapterAsNotImportedAndItsTextOnlyByClass) {
   ASSERT_EQ(fixture.bundle.Commit(1, whole), BundleStatus::kOk);
   for (int opened = 0; opened < 2; ++opened) {
     BundleTotals expected{.notImported = 2, .characters = whole.characters, .classCharacters = {}};
-    std::copy(whole.classCharacters.begin(), whole.classCharacters.end(), expected.classCharacters.begin());
+    std::ranges::copy(whole.classCharacters, expected.classCharacters.begin());
     EXPECT_EQ(fixture.bundle.Totals(), expected) << "as kept while open, and as counted when opened";
     ASSERT_EQ(fixture.Open(), BundleStatus::kOk);
   }

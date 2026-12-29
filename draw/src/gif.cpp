@@ -190,7 +190,7 @@ bool GifReader::ReadScreen() noexcept {
     return Fail(GifStatus::kNoRoom);
   }
   row_ = rowMemory_.first(header_.width);
-  std::fill(row_.begin(), row_.end(), kWhite);
+  std::ranges::fill(row_, kWhite);
   stage_ = header_.colours != 0 ? Stage::kGlobalTable : Stage::kBlock;
   return true;
 }
@@ -462,7 +462,7 @@ bool GifReader::ReadImage() noexcept {
 bool GifReader::GiveRow() noexcept {
   sink_->Row(rowsGiven_, row_);
   ++rowsGiven_;
-  std::fill(row_.begin(), row_.end(), kWhite);
+  std::ranges::fill(row_, kWhite);
   if (rowsGiven_ == header_.height) {
     return Finish();
   }

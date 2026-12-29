@@ -179,9 +179,8 @@ constexpr std::uint8_t ClassOf(std::uint32_t c) {
   if (c < 0x300 || c >= kPackedCharacters) {
     return 0;
   }
-  const auto at =
-      std::upper_bound(kClassRuns.begin(), kClassRuns.end(), c,
-                       [](std::uint32_t character, std::uint32_t packed) { return character < (packed >> kRunShift); });
+  const auto at = std::ranges::upper_bound(
+      kClassRuns, c, [](std::uint32_t character, std::uint32_t packed) { return character < (packed >> kRunShift); });
   if (at == kClassRuns.begin()) {
     return 0;
   }

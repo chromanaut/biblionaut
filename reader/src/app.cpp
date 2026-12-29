@@ -143,8 +143,7 @@ bool App::Idle() const noexcept {
   } else if (!viewer_.Idle()) {
     return false;
   }
-  return std::none_of(checks_.begin(), checks_.end(),
-                      [](const DeviceCheck* check) { return check != nullptr && check->Working(); });
+  return std::ranges::none_of(checks_, [](const DeviceCheck* check) { return check != nullptr && check->Working(); });
 }
 
 void App::StartStorage() noexcept {
@@ -222,8 +221,8 @@ bool App::WorkWaiting() const noexcept {
   if (screen_ != nullptr && screen_->WorkWaiting()) {
     return true;
   }
-  return std::any_of(checks_.begin(), checks_.end(),
-                     [](const DeviceCheck* check) { return check != nullptr && check->WorkWaiting(); });
+  return std::ranges::any_of(checks_,
+                             [](const DeviceCheck* check) { return check != nullptr && check->WorkWaiting(); });
 }
 
 std::uint64_t App::PauseUs() noexcept {
@@ -350,7 +349,7 @@ void App::Tick() noexcept {
 }
 
 bool App::HasChecks() const noexcept {
-  return std::any_of(checks_.begin(), checks_.end(), [](const DeviceCheck* check) { return check != nullptr; });
+  return std::ranges::any_of(checks_, [](const DeviceCheck* check) { return check != nullptr; });
 }
 
 bool App::StartPower(bool retry) noexcept {

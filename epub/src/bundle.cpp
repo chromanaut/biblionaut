@@ -85,7 +85,7 @@ void PutIn(std::span<std::uint8_t> page, std::uint32_t start, std::uint32_t at,
   if (from < to) {
     const std::span<const std::uint8_t> part =
         bytes.subspan(static_cast<std::size_t>(from - at), static_cast<std::size_t>(to - from));
-    std::copy(part.begin(), part.end(), page.begin() + static_cast<std::ptrdiff_t>(from - start));
+    std::ranges::copy(part, page.begin() + static_cast<std::ptrdiff_t>(from - start));
   }
 }
 
@@ -238,7 +238,7 @@ void StoreBundleChapter(const BundleChapter& chapter, std::span<std::uint8_t, kB
   for (std::size_t i = 0; i < kBundleClasses; ++i) {
     StoreLe32(bytes, 32 + (i * 4), chapter.classCharacters[i]);
   }
-  std::copy(chapter.characterRows.begin(), chapter.characterRows.end(), bytes.begin() + 56);
+  std::ranges::copy(chapter.characterRows, bytes.begin() + 56);
 }
 
 bool LoadBundleChapter(std::span<const std::uint8_t, kBundleChapterBytes> in, BundleChapter& chapter) noexcept {
@@ -260,7 +260,7 @@ bool LoadBundleChapter(std::span<const std::uint8_t, kBundleChapterBytes> in, Bu
     chapter.classCharacters[i] = LoadLe32(bytes, 32 + (i * 4));
   }
   const std::span<const std::uint8_t> rows = bytes.subspan(56, chapter.characterRows.size());
-  std::copy(rows.begin(), rows.end(), chapter.characterRows.begin());
+  std::ranges::copy(rows, chapter.characterRows.begin());
   return true;
 }
 
@@ -302,7 +302,7 @@ BundleStatus BundleMaker::Begin(core::BlockFile& file) noexcept {
   // For now, zeros fill the header page's place. BundleMaker writes the
   // header page last, over them, so that the file is not a bundle until
   // everything else is in it.
-  std::fill(page_.begin(), page_.end(), std::uint8_t{0});
+  std::ranges::fill(page_, std::uint8_t{0});
   status_ = BundleStatus::kOk;
   if (!WritePage(0)) {
     return status_;
@@ -387,10 +387,10 @@ BundleStatus BundleMaker::Finish(const BundleBook& book) noexcept {
 void BundleMaker::FillSlotPage() noexcept {
   // A slot of a new bundle holds nothing but its first twenty bytes and its
   // checksum: a record of zeros is a chapter not imported.
-  std::fill(page_.begin(), page_.end(), std::uint8_t{0});
+  std::ranges::fill(page_, std::uint8_t{0});
   std::array<std::uint8_t, kSlotAtFirstRecord> first{};
   const std::span<std::uint8_t> bytes = first;
-  std::copy(kSlotMagic.begin(), kSlotMagic.end(), first.begin());
+  std::ranges::copy(kSlotMagic, first.begin());
   StoreLe32(bytes, kSlotAtSequence, kFirstSequences[slot_]);
   StoreLe32(bytes, kSlotAtUsed, slotUsed_);
   StoreLe32(bytes, kSlotAtDataEnd, slotOffset_ + (slotBytes_ * 2));
@@ -401,8 +401,8 @@ void BundleMaker::FillSlotPage() noexcept {
 }
 
 void BundleMaker::FillHeaderPage() noexcept {
-  std::fill(page_.begin(), page_.end(), std::uint8_t{0});
-  std::copy(kMagic.begin(), kMagic.end(), page_.begin());
+  std::ranges::fill(page_, std::uint8_t{0});
+  std::ranges::copy(kMagic, page_.begin());
   StoreLe16(page_, kAtFormat, kBundleFormat);
   StoreLe16(page_, kAtTextRules, book_.textRules);
   StoreLe16(page_, kAtImporter, book_.importer);
@@ -422,7 +422,7 @@ void BundleMaker::FillHeaderPage() noexcept {
     StoreLe32(page_, kAtTables + (table * 12) + 4, tableBytes_[table]);
     StoreLe32(page_, kAtTables + (table * 12) + 8, tableChecksum_[table]);
   }
-  std::copy(book_.madeBy.begin(), book_.madeBy.end(), page_.begin() + kAtMadeBy);
+  std::ranges::copy(book_.madeBy, page_.begin() + kAtMadeBy);
   StoreLe32(page_, kAtHeaderChecksum, core::Crc32(page_.first(kAtHeaderChecksum)));
 }
 
@@ -637,7 +637,7 @@ void Bundle::OpenHeader() noexcept {
   book_.contents = LoadLe16(page, kAtContents);
   book_.amiss = LoadLe16(page, kAtAmiss);
   const std::span<const std::uint8_t> madeBy = page.subspan(kAtMadeBy, book_.madeBy.size());
-  std::copy(madeBy.begin(), madeBy.end(), book_.madeBy.begin());
+  std::ranges::copy(madeBy, book_.madeBy.begin());
   slotOffset_ = LoadLe32(page, kAtSlotOffset);
   slotBytes_ = LoadLe32(page, kAtSlotBytes);
   dataBegin_ = LoadLe32(page, kAtDataBegin);
@@ -755,7 +755,7 @@ void Bundle::OpenSlot() noexcept {
   const std::span<const std::uint8_t> carried = PartOf(page, done_, slotUsed_ - 4, slotUsed_);
   if (!carried.empty()) {
     const std::size_t at = std::max(done_, slotUsed_ - 4) - (slotUsed_ - 4);
-    std::copy(carried.begin(), carried.end(), stored_.begin() + static_cast<std::ptrdiff_t>(at));
+    std::ranges::copy(carried, stored_.begin() + static_cast<std::ptrdiff_t>(at));
   }
   bool whole = Count(PartOf(page, done_, kSlotAtFirstRecord, slotUsed_ - 4));
   done_ += kPage;
@@ -984,7 +984,7 @@ void Bundle::Fill() noexcept {
   const std::uint32_t end = after_.segmentOffset + after_.segmentBytes;
   if (end < newDataEnd_) {
     const std::span<std::uint8_t> zeros = page_.first(newDataEnd_ - end);
-    std::fill(zeros.begin(), zeros.end(), std::uint8_t{0});
+    std::ranges::fill(zeros, std::uint8_t{0});
     if (!file_->Seek(end) || !file_->Write(zeros)) {
       open_ = false;
       End(BundleStatus::kStoreFailed);

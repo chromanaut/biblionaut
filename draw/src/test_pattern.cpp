@@ -117,7 +117,7 @@ constexpr int kStripPeriod = 80;
 void TestPattern::RenderRows(std::uint16_t firstRow, std::span<std::uint8_t> out) const noexcept {
   // Not memset: `out` may be empty, and memset must not be handed the null
   // pointer an empty span can have, even to write nothing.
-  std::fill(out.begin(), out.end(), std::uint8_t{0xFF});
+  std::ranges::fill(out, std::uint8_t{0xFF});
   const int width = width_;
   const int height = height_;
   if (width <= 0 || height <= 0) {

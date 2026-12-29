@@ -164,7 +164,7 @@ inline std::vector<std::int64_t> Crossings(const std::vector<std::vector<Point64
       crossings.push_back(a.x + Nearest((y - ay) * (b.x - a.x), by - ay));
     }
   }
-  std::sort(crossings.begin(), crossings.end());
+  std::ranges::sort(crossings);
   return crossings;
 }
 
@@ -320,9 +320,8 @@ inline StemsLinedUp LineUpStemsReference(std::span<OutlinePoint> points, std::sp
       const std::int64_t y = (2 * edge.bottom) + Nearest(2 * (edge.top - edge.bottom) * eighths, 8);
       const std::vector<std::int64_t> crossings = Crossings(lines, y % 2 == 0 ? y + 1 : y);
       // The edge's own crossing, and the next one on the side of its ink.
-      const auto own = std::min_element(crossings.begin(), crossings.end(), [&](std::int64_t a, std::int64_t b) {
-        return std::llabs(a - edge.x) < std::llabs(b - edge.x);
-      });
+      const auto own = std::ranges::min_element(
+          crossings, [&](std::int64_t a, std::int64_t b) { return std::llabs(a - edge.x) < std::llabs(b - edge.x); });
       if (own == crossings.end() || std::llabs(*own - edge.x) > kAcross + 1) {
         continue;
       }
@@ -341,7 +340,7 @@ inline StemsLinedUp LineUpStemsReference(std::span<OutlinePoint> points, std::sp
   if (stems.empty()) {
     return lined;
   }
-  std::sort(stems.begin(), stems.end(), [](const Stem& a, const Stem& b) { return a.left < b.left; });
+  std::ranges::sort(stems, [](const Stem& a, const Stem& b) { return a.left < b.left; });
   std::vector<Stem> merged;
   for (const Stem& stem : stems) {
     if (!merged.empty() && stem.left <= merged.back().right) {

@@ -197,7 +197,7 @@ JpegOptions Progressive(std::vector<JpegScan> scans) {
 std::uint32_t WithGray(const std::vector<JpegScan>& scans, bool averagesOnly = false) {
   std::uint32_t count = 0;
   for (const JpegScan& scan : scans) {
-    const bool gray = std::find(scan.components.begin(), scan.components.end(), 0U) != scan.components.end();
+    const bool gray = std::ranges::find(scan.components, 0U) != scan.components.end();
     count += gray && (!averagesOnly || scan.first == 0) ? 1U : 0U;
   }
   return count;
@@ -483,7 +483,7 @@ TEST(JpegScans, LeavesOutTheScansThatItHasNoRoomFor) {
     std::vector<JpegScan> kept;
     std::uint32_t gray = 0;
     for (const JpegScan& scan : scans) {
-      const bool hasGray = std::find(scan.components.begin(), scan.components.end(), 0U) != scan.components.end();
+      const bool hasGray = std::ranges::find(scan.components, 0U) != scan.components.end();
       gray += hasGray ? 1U : 0U;
       if (!hasGray || gray <= most) {
         kept.push_back(scan);

@@ -1147,7 +1147,7 @@ TEST(SizeMetrics, MatchesTheFullKerningTablesForTheDefaultCharacterSet) {
     glyphs.push_back(static_cast<std::uint16_t>(glyph));
   }
   std::ranges::sort(glyphs);
-  glyphs.erase(std::unique(glyphs.begin(), glyphs.end()), glyphs.end());
+  glyphs.erase(std::ranges::unique(glyphs).begin(), glyphs.end());
   const auto full =
       font_tool::ReadKerning(table(FT_MAKE_TAG('G', 'P', 'O', 'S')), table(FT_MAKE_TAG('G', 'D', 'E', 'F')), glyphs);
   const auto units = face->units_per_EM;

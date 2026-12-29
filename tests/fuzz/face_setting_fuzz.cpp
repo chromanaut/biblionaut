@@ -328,7 +328,7 @@ std::vector<std::uint8_t> ImageOf(const Faces& faces, bool outlines, bool lines 
   return bn::test::WithOutlines(bn::test::FontImageBytes(made), faces2);
 }
 
-bool Has(const Faces& faces, const Made& face) { return std::find(faces.begin(), faces.end(), face) != faces.end(); }
+bool Has(const Faces& faces, const Made& face) { return std::ranges::find(faces, face) != faces.end(); }
 
 // How many characters a drop cap has, where each has an outline in the
 // first image; 0 if any does not.
@@ -362,8 +362,8 @@ struct Plain {
         steps.push_back(face.size);
       }
     }
-    std::sort(steps.begin(), steps.end());
-    steps.erase(std::unique(steps.begin(), steps.end()), steps.end());
+    std::ranges::sort(steps);
+    steps.erase(std::ranges::unique(steps).begin(), steps.end());
     steps.resize(std::min(steps.size(), FaceSetting::kMostSteps));
     size = steps.empty() ? 0 : Nearest(static_cast<double>(asked));
   }
@@ -747,7 +747,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
                .smallCapitals = (run.bits & bn::epub::kTextSmallCaps) != 0,
                .oldstyleFigures = (run.bits & bn::epub::kTextOldstyleFigures) != 0,
                .letterSpacing = letterSpacing};
-    if (std::find(taken.begin(), taken.end(), want) == taken.end()) {
+    if (std::ranges::find(taken, want) == taken.end()) {
       if (taken.size() < FaceSetting::kMostFaces) {
         taken.push_back(want);
       } else {

@@ -1617,8 +1617,8 @@ TEST(DrawingViewer, ShowsAPictureInFourLevelsAgainFromTheCacheJustAsItWas) {
     fixture.Settle();
     ASSERT_EQ(fixture.viewer->Shown(), 1U);
     const std::vector<std::uint8_t> levels = fixture.display.shownLevels;
-    EXPECT_TRUE(std::any_of(levels.begin(), levels.end(), [](std::uint8_t level) { return level == 1; }));
-    EXPECT_TRUE(std::any_of(levels.begin(), levels.end(), [](std::uint8_t level) { return level == 2; }));
+    EXPECT_TRUE(std::ranges::any_of(levels, [](std::uint8_t level) { return level == 1; }));
+    EXPECT_TRUE(std::ranges::any_of(levels, [](std::uint8_t level) { return level == 2; }));
     fixture.Press(bn::core::Button::kConfirm);
     fixture.Settle();
     ASSERT_EQ(fixture.viewer->Shown(), 2U);
@@ -1785,8 +1785,8 @@ TEST(DrawingViewer, ShowsADrawingInFourLevelsAgainFromTheCacheJustAsItWas) {
     fixture.Settle();
     ASSERT_EQ(fixture.viewer->Shown(), 1U);
     const std::vector<std::uint8_t> levels = fixture.display.shownLevels;
-    EXPECT_TRUE(std::any_of(levels.begin(), levels.end(), [](std::uint8_t level) { return level == 1; }));
-    EXPECT_TRUE(std::any_of(levels.begin(), levels.end(), [](std::uint8_t level) { return level == 2; }));
+    EXPECT_TRUE(std::ranges::any_of(levels, [](std::uint8_t level) { return level == 1; }));
+    EXPECT_TRUE(std::ranges::any_of(levels, [](std::uint8_t level) { return level == 2; }));
     fixture.Press(bn::core::Button::kConfirm);
     fixture.Settle();
     ASSERT_EQ(fixture.viewer->Shown(), 2U);

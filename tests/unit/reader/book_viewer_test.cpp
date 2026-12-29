@@ -257,7 +257,7 @@ TEST(BookViewer, BreaksANotesWordsIntoLinesBetweenTheMargins) {
     EXPECT_GE(glyph.x, kMargin);
     EXPECT_LE(glyph.x + glyph.width, 240 - kMargin);
     // A line's top, from its letters other than the taller y.
-    if (glyph.height == HeightIn(kSans, 20) && std::find(tops.begin(), tops.end(), glyph.y) == tops.end()) {
+    if (glyph.height == HeightIn(kSans, 20) && std::ranges::find(tops, glyph.y) == tops.end()) {
       tops.push_back(glyph.y);
     }
   }
@@ -265,7 +265,7 @@ TEST(BookViewer, BreaksANotesWordsIntoLinesBetweenTheMargins) {
   // line below the one before. The viewer cuts nothing at the margin except a
   // word too long for a line.
   EXPECT_GE(tops.size(), 5U);
-  EXPECT_TRUE(std::is_sorted(tops.begin(), tops.end()));
+  EXPECT_TRUE(std::ranges::is_sorted(tops));
 }
 
 TEST(BookViewer, FastBookSelectionAppliesOnlyToTheFirstPageAfterTheLibrary) {
@@ -1106,7 +1106,7 @@ TEST(BookViewer, TurnsPagesInTheOpenChapterWithoutOpeningItAgain) {
   const auto reachesIt = [lastPage](const bn::test::FakeStorage::ReadCall& read) {
     return read.offset + read.size > lastPage;
   };
-  ASSERT_TRUE(std::any_of(reads.begin(), reads.end(), reachesIt));
+  ASSERT_TRUE(std::ranges::any_of(reads, reachesIt));
   const auto before = static_cast<std::ptrdiff_t>(reads.size());
   fixture.Go(Button::kDown);
   ASSERT_EQ(fixture.Where(), "chapter 1 at 18+0");

@@ -67,7 +67,7 @@ void SvgSizeReader::Take(const SvgTagToken& token) noexcept {
       if (token.text.size() > value_.size() - valueSize_) {
         tooLong_ = true;
       } else {
-        std::copy(token.text.begin(), token.text.end(), value_.begin() + valueSize_);
+        std::ranges::copy(token.text, value_.begin() + valueSize_);
         valueSize_ = static_cast<std::uint8_t>(valueSize_ + token.text.size());
       }
       break;

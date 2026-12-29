@@ -130,7 +130,7 @@ bool ReadPattern(const Token& token, Pattern& pattern, std::string& error) {
     pattern.numbers.push_back(0);
     numbered = false;
   }
-  if (std::none_of(pattern.letters.begin(), pattern.letters.end(), [](std::uint32_t letter) { return letter != 0; })) {
+  if (std::ranges::none_of(pattern.letters, [](std::uint32_t letter) { return letter != 0; })) {
     error = OnLine(token.line, "a pattern has no letters");
     return false;
   }

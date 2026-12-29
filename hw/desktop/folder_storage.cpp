@@ -92,8 +92,8 @@ bool FolderStorage::IsOpen(std::string_view path) const {
 }
 
 bool FolderStorage::IsOpenForWriting(std::string_view path) const {
-  return std::any_of(open_.begin(), open_.end(),
-                     [&](const OpenFile& file) { return file.descriptor >= 0 && file.writable && file.path == path; });
+  return std::ranges::any_of(
+      open_, [&](const OpenFile& file) { return file.descriptor >= 0 && file.writable && file.path == path; });
 }
 
 std::size_t FolderStorage::OpenCount() const noexcept {

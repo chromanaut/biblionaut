@@ -330,7 +330,7 @@ void PictureMaker::Dithered::Row(std::uint32_t y, std::span<const std::uint8_t> 
   const std::uint64_t started = maker_.Now();
   // The ditherer works in place.
   const std::span<std::uint8_t> row = maker_.memory_.row.first(gray.size());
-  std::copy(gray.begin(), gray.end(), row.begin());
+  std::ranges::copy(gray, row.begin());
   if (!maker_.ditherer_.Row(row)) {
     return;
   }

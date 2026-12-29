@@ -128,8 +128,8 @@ TEST(StartCause, HasANameForEachCauseAndUnknownForAnyOther) {
     names.emplace_back(bn::core::StartCauseName(static_cast<bn::core::StartCause>(cause)));
     EXPECT_FALSE(names.back().empty());
   }
-  std::sort(names.begin(), names.end());
-  EXPECT_EQ(std::adjacent_find(names.begin(), names.end()), names.end());
+  std::ranges::sort(names);
+  EXPECT_EQ(std::ranges::adjacent_find(names), names.end());
   EXPECT_STREQ(bn::core::StartCauseName(static_cast<bn::core::StartCause>(200)), "unknown");
 }
 

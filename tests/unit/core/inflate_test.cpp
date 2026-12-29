@@ -1119,7 +1119,7 @@ void FillWith(std::string_view kind, std::span<std::uint8_t> data, std::mt19937&
       byte = static_cast<std::uint8_t>(random());
     }
   } else if (kind == "zeros") {
-    std::fill(data.begin(), data.end(), std::uint8_t{0});
+    std::ranges::fill(data, std::uint8_t{0});
   } else if (kind == "text") {
     static constexpr std::array<std::string_view, 12> kWords = {"the ",   "reader ", "turned ",  "a ",
                                                                 "page, ", "and ",    "then ",    "another; ",

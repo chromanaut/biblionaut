@@ -142,11 +142,11 @@ bool SimDisplay::Start() noexcept {
   // Setting up a panel clears both planes and puts them back in their
   // original places. What the panel shows does not change.
   for (std::vector<std::uint8_t>& memory : memory_) {
-    std::fill(memory.begin(), memory.end(), std::uint8_t{0xFF});
+    std::ranges::fill(memory, std::uint8_t{0xFF});
   }
   // Every pixel white, level 3, in both images of a panel of levels.
-  std::fill(shownImage_.begin(), shownImage_.end(), std::uint8_t{0xFF});
-  std::fill(next_.begin(), next_.end(), std::uint8_t{0xFF});
+  std::ranges::fill(shownImage_, std::uint8_t{0xFF});
+  std::ranges::fill(next_, std::uint8_t{0xFF});
   newIs_ = 0;
   started_ = true;
   powered_ = false;

@@ -1185,8 +1185,8 @@ TEST(DocumentSheets, NamesEveryKindOfThingItLeavesOut) {
     names.emplace_back(bn::epub::SheetLeftOutName(static_cast<SheetLeftOut>(kind)));
     EXPECT_NE(names.back(), "?");
   }
-  std::sort(names.begin(), names.end());
-  EXPECT_EQ(std::adjacent_find(names.begin(), names.end()), names.end());
+  std::ranges::sort(names);
+  EXPECT_EQ(std::ranges::adjacent_find(names), names.end());
 }
 
 // ---- Books made at random, compared with a plain reference ----

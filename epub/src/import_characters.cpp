@@ -61,7 +61,7 @@ std::size_t OrnamentBytes(std::string_view text) noexcept {
 bool IsCloser(std::uint32_t character) noexcept {
   constexpr std::array<std::uint32_t, 14> kClosers = {0x22,   0x27,   0x29,   0x5D,   0xBB,   0x2019, 0x201D,
                                                       0x203A, 0x3009, 0x300B, 0x300D, 0x300F, 0xFF09, 0xFF63};
-  return std::find(kClosers.begin(), kClosers.end(), character) != kClosers.end();
+  return std::ranges::find(kClosers, character) != kClosers.end();
 }
 
 bool IsStop(std::uint32_t character) noexcept {

@@ -1027,8 +1027,8 @@ bool ReadsAsWritten(Card& card, const BundleChapter& record, const Chapter& chap
       return false;
     }
     // The first of that name.
-    const auto first = std::find_if(chapter.anchors.begin(), chapter.anchors.end(),
-                                    [&name](const Anchor& anchor) { return anchor.name == name; });
+    const auto first =
+        std::ranges::find_if(chapter.anchors, [&name](const Anchor& anchor) { return anchor.name == name; });
     const SegmentPlace& place = reader.Place();
     BN_FUZZ_CHECK(place.found && place.block == first->block && (place.atEnd || place.into == first->into) &&
                       place.atEnd == (first->block == blocks),

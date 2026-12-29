@@ -416,7 +416,7 @@ void SpoolWriter::Filling(std::span<const std::uint8_t> record) noexcept {
   CloseOutline();
   if (batch_ != nullptr) {
     static_assert(kMostRecord <= std::tuple_size_v<decltype(Batch::fill_)>);
-    std::copy(record.begin(), record.end(), batch_->fill_.begin());
+    std::ranges::copy(record, batch_->fill_.begin());
     batch_->fillSize_ = record.size();
     return;
   }
@@ -481,7 +481,7 @@ void SpoolWriter::Record(std::size_t band, std::span<const std::uint8_t> record)
     }
   }
   Band& kept = band_[band];
-  std::copy(record.begin(), record.end(), buffers_.subspan((band * kChunkBytes) + kept.used, record.size()).begin());
+  std::ranges::copy(record, buffers_.subspan((band * kChunkBytes) + kept.used, record.size()).begin());
   kept.used = static_cast<std::uint16_t>(kept.used + record.size());
 }
 
@@ -539,7 +539,7 @@ bool SpoolWriter::ReplayStep(Filler& filler) noexcept {
     // the band.
     const std::size_t from = std::size_t{next_} + 1;
     const std::span<const std::uint8_t> after = chunkBands_.first(chunks_).subspan(from);
-    const auto found = std::find(after.begin(), after.end(), replayBand_);
+    const auto found = std::ranges::find(after, replayBand_);
     next_ = found == after.end() ? kNone
                                  : static_cast<std::uint16_t>(from + static_cast<std::size_t>(found - after.begin()));
     at_ = 0;

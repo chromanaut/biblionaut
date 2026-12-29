@@ -184,7 +184,7 @@ inline GifReference ReadGifPlainly(std::span<const std::uint8_t> file, std::uint
       return false;
     }
     out.gray.insert(out.gray.end(), row.begin(), row.end());
-    std::fill(row.begin(), row.end(), 255);
+    std::ranges::fill(row, std::uint8_t{255});
     return out.gray.size() / width < height;
   };
   const auto finished = [&]() {

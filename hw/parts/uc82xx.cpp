@@ -228,10 +228,9 @@ void Uc82xx::NoteSpellOver() noexcept {
 
 bool Uc82xx::FillWhite(DisplayPlane plane, std::uint16_t rows) noexcept {
   return SendCommand(plane == DisplayPlane::kOld ? kWriteOldPlane : kWriteNewPlane) &&
-         SendRun(panel_.size.RowBytes() * rows, kBufferBytes,
-                 [](std::size_t /*at*/, std::span<std::uint8_t> piece) noexcept {
-                   std::fill(piece.begin(), piece.end(), kAllWhite);
-                 });
+         SendRun(
+             panel_.size.RowBytes() * rows, kBufferBytes,
+             [](std::size_t /*at*/, std::span<std::uint8_t> piece) noexcept { std::ranges::fill(piece, kAllWhite); });
 }
 
 // Adds the driver to the bus and sets up the panel's pins, once.

@@ -81,7 +81,7 @@ TEST(Frame, PiecesAndIntegersEncodeTheSameAsOneBlock) {
 
   const std::array<std::uint8_t, 7> whole{1, 2, 3, 4, 5, 6, 7};
   const std::vector<std::uint8_t> fromWhole = Encode(FrameType::kTrace, whole);
-  EXPECT_TRUE(std::equal(fromPieces.begin(), fromPieces.end(), fromWhole.begin(), fromWhole.end()));
+  EXPECT_TRUE(std::ranges::equal(fromPieces, fromWhole));
 }
 
 TEST(Frame, WritesNoFrameIntoABufferThatIsTooSmall) {

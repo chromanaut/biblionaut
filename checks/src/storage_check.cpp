@@ -42,7 +42,7 @@ constexpr std::array<std::string_view, 3> kRemovedLast = {kDataFile, kReplacedFi
 using OneOfManyPath = std::array<char, kOneOfMany.size()>;
 
 std::string_view OneOfMany(std::size_t number, OneOfManyPath& path) noexcept {
-  std::copy(kOneOfMany.begin(), kOneOfMany.end(), path.begin());
+  std::ranges::copy(kOneOfMany, path.begin());
   path.back() = static_cast<char>('0' + number);
   return {path.data(), path.size()};
 }
@@ -226,7 +226,7 @@ void StorageCheck::ReadBlock() noexcept {
 void StorageCheck::ReadScattered() noexcept {
   const std::size_t offset = ScatteredOffset(count_);
   const std::span<std::uint8_t> piece = std::span(data_).first(kScatteredBytes);
-  std::fill(piece.begin(), piece.end(), std::uint8_t{0});
+  std::ranges::fill(piece, std::uint8_t{0});
   if (!file_.ReadAt(static_cast<std::uint32_t>(offset), piece)) {
     Fail(file_.LastStatus());
     return;
@@ -359,7 +359,7 @@ void StorageCheck::CloseMany() noexcept {
 
 void StorageCheck::Replace(std::uint8_t fill, std::size_t length) noexcept {
   const std::span<std::uint8_t> contents = std::span(data_).first(length);
-  std::fill(contents.begin(), contents.end(), fill);
+  std::ranges::fill(contents, fill);
   StorageStatus status = replacement_.Begin(kReplacedFile);
   if (status == StorageStatus::kOk && !replacement_.File().Write(contents)) {
     status = replacement_.File().LastStatus();
@@ -387,7 +387,7 @@ void StorageCheck::ReadReplaced() noexcept {
     return;
   }
   const std::span<std::uint8_t> contents = std::span(data_).first(kSecondLength);
-  std::fill(contents.begin(), contents.end(), std::uint8_t{0});
+  std::ranges::fill(contents, std::uint8_t{0});
   const bool read = file_.Size() == kSecondLength && file_.ReadExactly(contents);
   const StorageStatus readStatus = file_.LastStatus();
   file_.Close();
@@ -395,7 +395,7 @@ void StorageCheck::ReadReplaced() noexcept {
     Fail(readStatus);
     return;
   }
-  if (!std::all_of(contents.begin(), contents.end(), [](std::uint8_t byte) { return byte == kSecondFill; })) {
+  if (!std::ranges::all_of(contents, [](std::uint8_t byte) { return byte == kSecondFill; })) {
     Fail(StorageStatus::kOk);
     return;
   }

@@ -171,8 +171,8 @@ std::vector<Step> StepsOf(std::string_view document) {
       step.name = fields.front();
       for (std::size_t i = 1; i + 1 < fields.size() && step.attributes.size() < kMostAttributes; i += 2) {
         // A parser reports each attribute name only once.
-        const bool again = std::any_of(step.attributes.begin(), step.attributes.end(),
-                                       [&](const auto& has) { return has.first == fields[i]; });
+        const bool again =
+            std::ranges::any_of(step.attributes, [&](const auto& has) { return has.first == fields[i]; });
         if (!again) {
           step.attributes.emplace_back(fields[i], fields[i + 1]);
         }
@@ -821,7 +821,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   std::vector<std::uint8_t> given = numbers;
   switch ((choices >> 4U) & 3U) {
     case 1:
-      std::reverse(given.begin(), given.end());
+      std::ranges::reverse(given);
       break;
     case 2:
       if (!given.empty()) {

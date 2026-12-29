@@ -193,7 +193,7 @@ void ViewerMenu::Label(std::string_view text, int centerX, int centerY, int scal
 std::span<const std::uint8_t> ViewerMenu::Strip(std::size_t index) noexcept {
   strip_ = StripRect(index);
   const std::span band(band_.get(), size_.RowBytes() * strip_.rows);
-  std::fill(band.begin(), band.end(), std::uint8_t{255});
+  std::ranges::fill(band, std::uint8_t{255});
   const int width = core::IsQuarterTurn(turn_) ? size_.height : size_.width;
   const int height = core::IsQuarterTurn(turn_) ? size_.width : size_.height;
   const int scale = std::max(1, std::min(width / 110, height / 140));

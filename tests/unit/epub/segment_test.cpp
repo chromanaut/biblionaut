@@ -1424,7 +1424,7 @@ TEST(BlockStyle, StoresOnlyItsPresentFieldsAndLoadsBackUnchanged) {
   ASSERT_EQ(bn::epub::StoreBlockStyle(all, bytes), bn::epub::kBlockStyleMostBytes);
   const auto spoiled = [&bytes, &read](std::size_t at, std::uint8_t value, std::size_t length) {
     std::array<std::uint8_t, bn::epub::kBlockStyleMostBytes + 4> copy{};
-    std::copy(bytes.begin(), bytes.end(), copy.begin());
+    std::ranges::copy(bytes, copy.begin());
     copy.at(at) = value;
     return !bn::epub::LoadBlockStyle(std::span(copy).first(length), read);
   };

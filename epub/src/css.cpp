@@ -619,8 +619,8 @@ class Declaring {
         }
         type = value;
         typed = true;
-      } else if (std::none_of(kListStylePositions.begin(), kListStylePositions.end(),
-                              [piece](std::string_view position) { return SameButForCase(piece, position); }) &&
+      } else if (std::ranges::none_of(kListStylePositions,
+                                      [piece](std::string_view position) { return SameButForCase(piece, position); }) &&
                  !IsUrl(piece)) {
         return false;
       }
@@ -750,7 +750,7 @@ class Declaring {
   static bool IsColour(std::string_view piece) noexcept {
     if (!piece.empty() && piece.front() == '#') {
       const std::string_view digits = After(piece, 1);
-      const bool hex = std::all_of(digits.begin(), digits.end(), core::IsAsciiHexDigit);
+      const bool hex = std::ranges::all_of(digits, core::IsAsciiHexDigit);
       return hex && (digits.size() == 3 || digits.size() == 4 || digits.size() == 6 || digits.size() == 8);
     }
     for (const std::string_view open : kColourFunctions) {
@@ -758,7 +758,7 @@ class Declaring {
         return true;
       }
     }
-    return !piece.empty() && std::all_of(piece.begin(), piece.end(), core::IsAsciiLetter);
+    return !piece.empty() && std::ranges::all_of(piece, core::IsAsciiLetter);
   }
 
   // Whether a piece of a value is `url(...)`, closed.
@@ -796,7 +796,7 @@ void Declare(const Sink& sink, std::string_view text) noexcept {
   }
   const std::size_t colon = text.find(':');
   const std::string_view name = Trimmed(First(text, colon));
-  if (colon == std::string_view::npos || name.empty() || !std::all_of(name.begin(), name.end(), IsNameByte)) {
+  if (colon == std::string_view::npos || name.empty() || !std::ranges::all_of(name, IsNameByte)) {
     sink.Drop(CssDropped::kDeclaration, text);
     return;
   }
@@ -1127,7 +1127,7 @@ bool TakeAttributeValue(std::span<char> text, std::size_t& at, CssAttribute& att
     attribute.test = CssAttributeTest::kEquals;
     ++at;
   } else {
-    const auto asking = std::find_if(kAskings.begin(), kAskings.end(), [&text, at](const Asking& one) {
+    const auto asking = std::ranges::find_if(kAskings, [&text, at](const Asking& one) {
       return at + 1 < text.size() && text[at] == one.mark && text[at + 1] == '=';
     });
     if (asking == kAskings.end()) {

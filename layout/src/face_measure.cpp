@@ -318,8 +318,8 @@ void FaceMeasure::Measure(std::string_view text, std::uint16_t style, std::span<
       widths[piece] = static_cast<std::uint16_t>(
           std::min<std::uint32_t>(count * PictureWidth(style), std::uint32_t{kMostPixels} * kUnitsToAPixel));
     }
-    std::fill(hyphens.begin(), hyphens.end(), std::uint16_t{0});
-    std::fill(lineEnds.begin(), lineEnds.end(), std::uint16_t{0});
+    std::ranges::fill(hyphens, std::uint16_t{0});
+    std::ranges::fill(lineEnds, std::uint16_t{0});
     return;
   }
   // Where piece `piece` ends, and the furthest end of any piece: the measure

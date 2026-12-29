@@ -77,8 +77,8 @@ FontLigatures ReadLigatures(std::span<const std::uint8_t> gsubBytes, std::span<c
             all = all && asked[glyph];
             one.letters.push_back(glyph);
           }
-          const bool already = std::any_of(found.ligatures.begin(), found.ligatures.end(),
-                                           [&](const FontLigature& other) { return other.letters == one.letters; });
+          const bool already = std::ranges::any_of(
+              found.ligatures, [&](const FontLigature& other) { return other.letters == one.letters; });
           if (!all || already || gsub.Damaged()) {
             continue;
           }
@@ -94,8 +94,7 @@ FontLigatures ReadLigatures(std::span<const std::uint8_t> gsubBytes, std::span<c
           }
           for (std::size_t earlier = 0; earlier < before && !atOdds; ++earlier) {
             const std::vector<std::uint16_t>& within = found.ligatures[earlier].letters;
-            atOdds =
-                std::search(one.letters.begin(), one.letters.end(), within.begin(), within.end()) != one.letters.end();
+            atOdds = std::ranges::search(one.letters, within).begin() != one.letters.end();
           }
           if (atOdds) {
             ++found.ligaturesLeftOut;
@@ -125,7 +124,7 @@ std::vector<std::uint16_t> LigatureGlyphs(const FontLigatures& font) {
   std::vector<std::uint16_t> glyphs;
   for (const FontLigature& ligature : font.ligatures) {
     if (ligature.letters.size() >= 2 && ligature.letters.size() <= kMostLetters &&
-        std::find(glyphs.begin(), glyphs.end(), ligature.glyph) == glyphs.end()) {
+        std::ranges::find(glyphs, ligature.glyph) == glyphs.end()) {
       glyphs.push_back(ligature.glyph);
     }
   }

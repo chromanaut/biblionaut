@@ -915,9 +915,9 @@ TEST(XmlParser, ReportsTheSameCallsInBatchesAsWithoutThem) {
         EXPECT_EQ(std::accumulate(batched.reads.begin(), batched.reads.end(), 0),
                   std::accumulate(plain.reads.begin(), plain.reads.end(), 0))
             << where;
-        EXPECT_LE(*std::max_element(batched.reads.begin(), batched.reads.end()), 1) << where;
+        EXPECT_LE(*std::ranges::max_element(batched.reads), 1) << where;
         if (limit != XmlParser::kAllTags) {
-          EXPECT_LE(*std::max_element(batched.tags.begin(), batched.tags.end()), limit + 1) << where;
+          EXPECT_LE(*std::ranges::max_element(batched.tags), limit + 1) << where;
         }
       }
     }
@@ -945,7 +945,7 @@ TEST(XmlParser, EndsAStepInTheMiddleOfABatchAtEachTagWhereItsHandlerAsksForAPaus
         // tag after the one where it asks. The exceptions are tags that no batch
         // holds, which expat reports with the end of an empty element.
         const bool kept = each.name != "a declared attribute" && each.name != "a tag longer than the batch";
-        EXPECT_LE(*std::max_element(batched.tags.begin(), batched.tags.end()), kept ? 1U : 2U) << where;
+        EXPECT_LE(*std::ranges::max_element(batched.tags), kept ? 1U : 2U) << where;
       }
     }
   }
@@ -1245,7 +1245,7 @@ TEST(XmlParser, ReportsASourceThatFails) {
 class OverclaimingSource final : public bn::core::ByteSource {
  public:
   [[nodiscard]] std::ptrdiff_t Read(std::span<std::uint8_t> dst) noexcept override {
-    std::fill(dst.begin(), dst.end(), std::uint8_t{'x'});
+    std::ranges::fill(dst, std::uint8_t{'x'});
     return static_cast<std::ptrdiff_t>(dst.size()) + 1;
   }
 };
@@ -1377,7 +1377,7 @@ TEST(XmlParser, ReleasesItsMemoryWhenItIsDestroyed) {
   }
   // In a build with AddressSanitizer, this would fail if any of the memory
   // were still poisoned.
-  std::fill(memory.begin(), memory.end(), std::uint8_t{0x5A});
+  std::ranges::fill(memory, std::uint8_t{0x5A});
   EXPECT_EQ(memory[8'000], 0x5A);
 }
 

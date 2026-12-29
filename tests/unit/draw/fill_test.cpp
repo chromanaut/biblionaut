@@ -206,7 +206,7 @@ Outline NoDents(std::mt19937& random, double width, double height) {
   for (double& angle : angles) {
     angle = part(random) * 2 * std::numbers::pi;
   }
-  std::sort(angles.begin(), angles.end());
+  std::ranges::sort(angles);
   const Real middle = {width * (0.2 + (0.6 * part(random))), height * (0.2 + (0.6 * part(random)))};
   const double across = width * (0.1 + (0.7 * part(random)));
   const double down = height * (0.1 + (0.7 * part(random)));
@@ -268,7 +268,7 @@ TEST(Fill, CoversEachPixelByThePartOfAConvexShapeInsideIt) {
     const std::size_t height = 8 + (random() % 30);
     Outline outline = NoDents(random, static_cast<double>(width), static_cast<double>(height));
     if (i % 2 == 0) {
-      std::reverse(outline.begin(), outline.end());
+      std::ranges::reverse(outline);
     }
     const FillRule rule = (i % 3 == 0) ? FillRule::kEvenOdd : FillRule::kNonZero;
     const Picture picture = Drawn(width, height, {outline}, rule);
@@ -961,7 +961,7 @@ GrayRamp AcrossFromBlackToWhite(double from, double to, GrayRamp::Spread spread 
 Picture DrawnWithRamp(std::size_t width, std::size_t height, const Shape& shape, const GrayRamp& ramp,
                       std::size_t stripRows, std::uint8_t opacity = 255, std::uint8_t under = kWhite) {
   Picture picture(width, height);
-  std::fill(picture.gray.begin(), picture.gray.end(), under);
+  std::ranges::fill(picture.gray, under);
   std::vector<std::int16_t> cells(Filler::CellsFor(width, stripRows));
   for (std::size_t top = 0; top < height; top += stripRows) {
     const std::size_t rows = std::min(stripRows, height - top);

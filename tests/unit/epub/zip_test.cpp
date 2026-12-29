@@ -1177,7 +1177,7 @@ TEST(ZipEntryReader, RejectsAnEntryOfEmptyBlocksAfterReadingLittleOfIt) {
   ASSERT_GT(placed.dataSize, 1'000'000u);
   for (std::size_t at = 0; at + 5 <= placed.dataSize; at += 5) {
     const std::array<std::uint8_t, 5> empty = {0x00, 0x00, 0x00, 0xFF, 0xFF};
-    std::copy(empty.begin(), empty.end(), zip.begin() + static_cast<std::ptrdiff_t>(placed.data + at));
+    std::ranges::copy(empty, zip.begin() + static_cast<std::ptrdiff_t>(placed.data + at));
   }
   ZipFixture f(zip);
   ASSERT_EQ(f.archive.Open(f.file), ZipStatus::kOk);

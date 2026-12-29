@@ -178,7 +178,7 @@ class Document final : public bn::epub::ChapterDocument {
     if (name_.size() > path.size()) {
       return nullptr;
     }
-    std::copy(name_.begin(), name_.end(), path.begin());
+    std::ranges::copy(name_, path.begin());
     length = name_.size();
     return book_.Open(name_);
   }
@@ -501,10 +501,9 @@ Told ReadBack(BlockFile& file, const BundleChapter& chapter, std::size_t documen
                   std::to_string(run.letterSpacing) + "\n";
           break;
         case ItemKind::kPicture:
-          BN_FUZZ_CHECK(
-              item.picture == bn::epub::kSegmentNoPicture ||
-                  std::find(pictures.given.begin(), pictures.given.end(), item.picture) != pictures.given.end(),
-              "a picture's number that the book's pictures did not give");
+          BN_FUZZ_CHECK(item.picture == bn::epub::kSegmentNoPicture ||
+                            std::ranges::find(pictures.given, item.picture) != pictures.given.end(),
+                        "a picture's number that the book's pictures did not give");
           BN_FUZZ_CHECK(item.pictureBits == (kind == SegmentBlockKind::kPicture ? 0 : bn::epub::kPictureInLine),
                         "a picture in a line that stands by itself, or by itself in a line");
           BN_FUZZ_CHECK(item.text.size() <= bn::epub::kSegmentMostName, "too much text standing for a picture");
@@ -527,7 +526,7 @@ Told ReadBack(BlockFile& file, const BundleChapter& chapter, std::size_t documen
             BN_FUZZ_CHECK(item.link == bn::epub::LinkKind::kInside || bn::epub::IsNoteLink(item.link) ||
                               item.link == bn::epub::LinkKind::kBacklink,
                           "a link of a kind there is none of");
-            BN_FUZZ_CHECK(std::find(chapters.given.begin(), chapters.given.end(), item.chapter) != chapters.given.end(),
+            BN_FUZZ_CHECK(std::ranges::find(chapters.given, item.chapter) != chapters.given.end(),
                           "a link to a chapter the book's chapters did not give");
           }
           inLink = true;
@@ -661,11 +660,11 @@ Outcome Import(FakeBook& book, std::string_view name, std::size_t parserBytes, s
   sheets.BeginBook();
   // The importer's memory starts full of bytes that it did not write.
   alignas(4) static std::array<std::uint8_t, ChapterImporter::kWorkBytes> work{};
-  std::fill(work.begin(), work.end(), std::uint8_t{0xEE});
+  std::ranges::fill(work, std::uint8_t{0xEE});
   // The importer also records the characters that the text uses, which
   // gives it more work to do.
   alignas(4) static std::array<std::uint8_t, bn::epub::kCharacterSetBytes> characters{};
-  std::fill(characters.begin(), characters.end(), std::uint8_t{0xEE});
+  std::ranges::fill(characters, std::uint8_t{0xEE});
   ChapterImporter importer(rules, work, characters);
   Document document(book, name);
   Pictures pictures;

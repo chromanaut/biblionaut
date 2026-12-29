@@ -15,7 +15,7 @@ bool Ditherer::Begin(std::size_t width, std::uint32_t levels, std::span<std::int
   width_ = width;
   levels_ = levels;
   errors_ = errors.first(ErrorsFor(width));
-  std::fill(errors_.begin(), errors_.end(), std::int16_t{0});
+  std::ranges::fill(errors_, std::int16_t{0});
   // The levels' grays, evenly spaced from 0 to 255. Row() looks them up for
   // each pixel, because computing one takes a division.
   const std::uint32_t steps = levels - 1;
@@ -64,8 +64,8 @@ bool Ditherer::Row(std::span<std::uint8_t> row) noexcept {
     below[x + 2] = static_cast<std::int16_t>(below[x + 2] + (left - right - belowLeft - straightBelow));
   }
   // The errors for the row below become the errors for the next row.
-  std::copy(below.begin(), below.end(), here.begin());
-  std::fill(below.begin(), below.end(), std::int16_t{0});
+  std::ranges::copy(below, here.begin());
+  std::ranges::fill(below, std::int16_t{0});
   return true;
 }
 

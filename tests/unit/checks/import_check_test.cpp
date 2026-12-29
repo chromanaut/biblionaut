@@ -204,7 +204,7 @@ ByHand ImportByHand(FakeStorage& storage, const std::string& book, const std::st
   about.textRules = bn::epub::kImportTextRules;
   about.importer = bn::epub::kImportVersion;
   about.epubModified = storage.entries.at(book).modified;
-  std::copy(ImportCheck::kMadeBy.begin(), ImportCheck::kMadeBy.end(), about.madeBy.begin());
+  std::ranges::copy(ImportCheck::kMadeBy, about.madeBy.begin());
   bn::epub::BookBundler bundler(page, records);
   EXPECT_EQ(bundler.Make(package, archive, entries, reader, packageXml, bundleFile, about),
             bn::epub::BookBundleStatus::kOk);

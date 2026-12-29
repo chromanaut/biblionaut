@@ -1054,8 +1054,8 @@ TEST(CssReader, CountsWhatItReportedAndWhatItDropped) {
     names.emplace_back(bn::epub::CssDroppedName(static_cast<CssDropped>(kind)));
     EXPECT_NE(names.back(), "unknown");
   }
-  std::sort(names.begin(), names.end());
-  EXPECT_EQ(std::adjacent_find(names.begin(), names.end()), names.end());
+  std::ranges::sort(names);
+  EXPECT_EQ(std::ranges::adjacent_find(names), names.end());
 }
 
 TEST(CssReader, DoesNothingBeforeBeginAndCanReadOneSheetAfterAnother) {

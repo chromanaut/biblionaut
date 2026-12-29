@@ -50,7 +50,7 @@ std::span<const std::uint8_t> PatternViewer::TestPicture::Strip(std::size_t inde
   const std::span<std::uint8_t> band =
       std::span(viewer->band_.get(), kBandBytes).first(std::size_t{rect.rows} * size.RowBytes());
   if (number == kClosingPicture) {
-    std::fill(band.begin(), band.end(), std::uint8_t{0});  // A clear bit is black.
+    std::ranges::fill(band, std::uint8_t{0});  // A clear bit is black.
     return band;
   }
   const draw::TestPattern pattern(size.width, size.height, number);

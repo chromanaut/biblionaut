@@ -225,8 +225,8 @@ PictureCacheStatus PictureCache::MakeFile() noexcept {
   // The header, and lists with no picture in them. A file cut short here has
   // fewer lists than its header says, and the cache starts it over.
   const std::uint32_t first = FirstPicture(lists_);
-  std::fill(buffer_.begin(), buffer_.end(), std::uint8_t{0});
-  std::copy(kFileMagic.begin(), kFileMagic.end(), buffer_.begin());
+  std::ranges::fill(buffer_, std::uint8_t{0});
+  std::ranges::copy(kFileMagic, buffer_.begin());
   core::StoreLe16(buffer_, 4, kVersion);
   core::StoreLe32(buffer_, kFileLists, lists_);
   core::StoreLe64(buffer_, kFileOwner, owner_);
@@ -350,7 +350,7 @@ PictureCache::Found PictureCache::Search(const PictureKey& key, Wanted wanted, b
     }
     found.newest = look == 0 ? at : found.newest;
     if (Is(held, key, wanted)) {
-      if (found.copyAt == 0 && std::find(keep.begin(), keep.end(), at) == keep.end()) {
+      if (found.copyAt == 0 && std::ranges::find(keep, at) == keep.end()) {
         found.copyAt = at;
         found.copyBefore = held.before;
       }
@@ -415,8 +415,8 @@ PictureCacheStatus PictureCache::BeginWrite(const PictureKey& key, std::span<con
 //  14  list
 void PictureCache::FillHeader(std::uint32_t crc, bool unlisted) noexcept {
   const std::span<std::uint8_t> sector = buffer_.first(kSectorBytes);
-  std::fill(sector.begin(), sector.end(), std::uint8_t{0});
-  std::copy(kPictureMagic.begin(), kPictureMagic.end(), sector.begin());
+  std::ranges::fill(sector, std::uint8_t{0});
+  std::ranges::copy(kPictureMagic, sector.begin());
   core::StoreLe16(sector, 4, kVersion);
   core::StoreLe16(sector, 6, key_.levels);
   core::StoreLe16(sector, 8, key_.width);
@@ -483,7 +483,7 @@ PictureCacheStatus PictureCache::FinishWrite(bool listed) noexcept {
   // The rest of the rows, and zeros to the end of their last sector.
   const std::size_t whole = ((gathered_ + kSectorBytes - 1) / kSectorBytes) * kSectorBytes;
   const std::span<std::uint8_t> rest = buffer_.first(whole).subspan(gathered_);
-  std::fill(rest.begin(), rest.end(), std::uint8_t{0});
+  std::ranges::fill(rest, std::uint8_t{0});
   gathered_ = whole;
   // A new picture that the memory holds whole, header and all, takes one write:
   // no list leads to it yet. A copy's header must not be right before all of its

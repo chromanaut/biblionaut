@@ -93,8 +93,7 @@ std::string Expected(std::uint8_t marker, std::uint32_t number) {
       std::string numerals = std::string(kDigits[0][number / 1000]) + kDigits[1][(number / 100) % 10] +
                              kDigits[2][(number / 10) % 10] + kDigits[3][number % 10];
       if (marker == 9) {
-        std::transform(numerals.begin(), numerals.end(), numerals.begin(),
-                       [](char ch) { return static_cast<char>(ch - 'a' + 'A'); });
+        std::ranges::transform(numerals, numerals.begin(), [](char ch) { return static_cast<char>(ch - 'a' + 'A'); });
       }
       return numerals + ".";
     }
@@ -133,7 +132,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   const bool drawn = PaintMarker(shape, width, height, std::span(picture).first(given));
   BN_FUZZ_CHECK(drawn == (width != 0 && height != 0 && given >= bytes), "a shape is drawn, or not, otherwise");
   if (!drawn) {
-    BN_FUZZ_CHECK(std::all_of(picture.begin(), picture.end(), [](std::uint8_t byte) { return byte == 0xA5; }),
+    BN_FUZZ_CHECK(std::ranges::all_of(picture, [](std::uint8_t byte) { return byte == 0xA5; }),
                   "a shape not drawn wrote something");
     return 0;
   }

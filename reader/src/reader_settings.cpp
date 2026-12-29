@@ -36,7 +36,7 @@ bool ReaderSettings::SetFamily(std::string_view name) noexcept {
   if (!name.empty() && !draw::ValidFamilyName(name)) {
     return false;
   }
-  std::copy(name.begin(), name.end(), familyBytes.begin());
+  std::ranges::copy(name, familyBytes.begin());
   familyLength = static_cast<std::uint8_t>(name.size());
   return true;
 }
@@ -46,7 +46,7 @@ bool ReaderSettings::SetBook(std::string_view path) noexcept {
     bookLength = 0;
     return false;
   }
-  std::copy(path.begin(), path.end(), bookBytes.begin());
+  std::ranges::copy(path, bookBytes.begin());
   std::fill(bookBytes.begin() + static_cast<std::ptrdiff_t>(path.size()), bookBytes.end(), '\0');
   bookLength = static_cast<std::uint16_t>(path.size());
   return true;

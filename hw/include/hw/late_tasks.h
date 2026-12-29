@@ -56,7 +56,7 @@ class LateTasks {
 
   // Writes `piece` at `at`, and returns where it ends.
   std::size_t Put(std::string_view piece, std::size_t at) noexcept {
-    std::copy(piece.begin(), piece.end(), text_.begin() + static_cast<std::ptrdiff_t>(at));
+    std::ranges::copy(piece, text_.begin() + static_cast<std::ptrdiff_t>(at));
     return at + piece.size();
   }
 

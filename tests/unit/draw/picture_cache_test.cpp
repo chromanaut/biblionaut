@@ -988,7 +988,7 @@ TEST(PictureCache, FillsTheRestOfEachSectorWithZeros) {
     FakeStorage storage;
     ASSERT_EQ(storage.Start(), bn::core::StorageStatus::kOk);
     Gathering made(storage, memory);
-    std::fill(made.buffer.begin(), made.buffer.end(), std::uint8_t{0xEE});
+    std::ranges::fill(made.buffer, std::uint8_t{0xEE});
     Keep(made.cache, key, RowsFor(key, 1));
     files.push_back(File(storage));
   }

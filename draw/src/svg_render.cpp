@@ -588,7 +588,7 @@ bool SvgRenderer::AddRecord(Record kind, std::uint32_t number, std::uint32_t oth
     return false;
   }
   const std::size_t top = block_.size() - recordBytes_;
-  std::copy(said.begin(), said.end(), block_.subspan(top - size, said.size()).begin());
+  std::ranges::copy(said, block_.subspan(top - size, said.size()).begin());
   const std::span<std::uint8_t> head = block_.subspan(top - kBytesPerDefinition, kBytesPerDefinition);
   core::StoreLe32(head.first<4>(), (std::uint32_t{std::to_underlying(kind)} << 24U) | (number & 0xFFFFFFU));
   core::StoreLe32(head.last<4>(), other);
@@ -686,7 +686,7 @@ void SvgRenderer::ReadSheet(std::string_view piece) noexcept {
         }
         rule_[ruleSize_] = token.selector.kind == SvgSelector::Kind::kClass ? 0 : 1;
         rule_[ruleSize_ + 1] = static_cast<std::uint8_t>(name.size());
-        std::copy(name.begin(), name.end(), rule_.begin() + ruleSize_ + 2);
+        std::ranges::copy(name, rule_.begin() + ruleSize_ + 2);
         ruleSize_ += static_cast<std::uint32_t>(2 + name.size());
         ++rule_[0];
         break;
@@ -734,7 +734,7 @@ void SvgRenderer::ReadSheet(std::string_view piece) noexcept {
         }
         rule_[ruleSize_] = static_cast<std::uint8_t>(std::to_underlying(property) | (important ? kImportant : 0U));
         rule_[ruleSize_ + 1] = static_cast<std::uint8_t>(value.size());
-        std::copy(value.begin(), value.end(), rule_.begin() + ruleSize_ + 2);
+        std::ranges::copy(value, rule_.begin() + ruleSize_ + 2);
         ruleSize_ += static_cast<std::uint32_t>(2 + value.size());
         ++rule_[settingsAt_];
         break;
@@ -916,7 +916,7 @@ void SvgRenderer::SetPaint(std::string_view value) noexcept {
   bool clamped = false;
   const auto name = [&value](std::array<char, kLongestId>& to, std::uint8_t& size) noexcept {
     if (value.size() <= to.size()) {
-      std::copy(value.begin(), value.end(), to.begin());
+      std::ranges::copy(value, to.begin());
       size = static_cast<std::uint8_t>(value.size());
     }
   };
@@ -1704,7 +1704,7 @@ std::size_t SvgRenderer::TakeValue(std::string_view piece, bool ofInput) noexcep
       if (piece.size() > value_.size() - valueSize_) {
         valueTooLong_ = true;
       } else {
-        std::copy(piece.begin(), piece.end(), value_.begin() + valueSize_);
+        std::ranges::copy(piece, value_.begin() + valueSize_);
         valueSize_ = static_cast<std::uint16_t>(valueSize_ + piece.size());
       }
       break;

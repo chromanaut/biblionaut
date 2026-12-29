@@ -248,7 +248,7 @@ bool AddPreset(Preset& preset, std::string_view text, std::string_view folder) {
       preset.oldstyleFigures = true;
       continue;
     }
-    const auto role = std::find(kRoleNames.begin(), kRoleNames.end(), word);
+    const auto role = std::ranges::find(kRoleNames, word);
     if (role == kRoleNames.end()) {
       preset.error =
           At(lineNumber,
@@ -258,7 +258,7 @@ bool AddPreset(Preset& preset, std::string_view text, std::string_view folder) {
       return false;
     }
     const std::string_view styleWord = FirstWord(line);
-    const auto style = std::find(kStyleNames.begin(), kStyleNames.end(), styleWord);
+    const auto style = std::ranges::find(kStyleNames, styleWord);
     if (style == kStyleNames.end()) {
       preset.error =
           At(lineNumber, "a style is regular, italic, bold or bold-italic, not '" + std::string(styleWord) + "'");
@@ -321,8 +321,8 @@ void FinishPreset(Preset& preset) {
     }
   }
   for (auto* sizes : {&preset.sizes, &preset.uiSizes}) {
-    std::sort(sizes->begin(), sizes->end());
-    sizes->erase(std::unique(sizes->begin(), sizes->end()), sizes->end());
+    std::ranges::sort(*sizes);
+    sizes->erase(std::ranges::unique(*sizes).begin(), sizes->end());
   }
   preset.ok = true;
 }

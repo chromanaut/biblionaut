@@ -187,7 +187,7 @@ class FakeStorage final : public core::Storage {
     if (!sharesWriters && ((writing && IsOpen(name)) || IsOpenForWriting(name))) {
       return std::unexpected(core::StorageStatus::kFailed);  // One writer or any number of readers, as on a card.
     }
-    const auto place = std::find_if(open_.begin(), open_.end(), [](const OpenFile& f) { return !f.inUse; });
+    const auto place = std::ranges::find_if(open_, [](const OpenFile& f) { return !f.inUse; });
     if (place == open_.end() || OpenCount() + ListedCount() >= static_cast<int>(kMaxOpen) + moreOpen) {
       return std::unexpected(core::StorageStatus::kTooManyOpen);
     }
@@ -408,7 +408,7 @@ class FakeStorage final : public core::Storage {
     if (found == entries.end() || !found->second.isDirectory) {
       return std::unexpected(core::StorageStatus::kNotFound);
     }
-    const auto place = std::find_if(listed_.begin(), listed_.end(), [](const Listing& l) { return !l.inUse; });
+    const auto place = std::ranges::find_if(listed_, [](const Listing& l) { return !l.inUse; });
     if (place == listed_.end() || OpenCount() + ListedCount() >= static_cast<int>(kMaxOpen)) {
       return std::unexpected(core::StorageStatus::kTooManyOpen);
     }
@@ -586,7 +586,7 @@ class FakeStorage final : public core::Storage {
   static void Grow(Bytes& data, std::size_t size) {
     if (data.size() < size) {
       Bytes grown(size);
-      std::copy(data.begin(), data.end(), grown.begin());
+      std::ranges::copy(data, grown.begin());
       data = std::move(grown);
     }
   }
@@ -652,11 +652,10 @@ class FakeStorage final : public core::Storage {
     return &open_[static_cast<std::size_t>(file)];
   }
   bool IsOpen(const std::string& path) const {
-    return std::any_of(open_.begin(), open_.end(), [&](const OpenFile& f) { return f.inUse && f.path == path; });
+    return std::ranges::any_of(open_, [&](const OpenFile& f) { return f.inUse && f.path == path; });
   }
   bool IsOpenForWriting(const std::string& path) const {
-    return std::any_of(open_.begin(), open_.end(),
-                       [&](const OpenFile& f) { return f.inUse && f.writable && f.path == path; });
+    return std::ranges::any_of(open_, [&](const OpenFile& f) { return f.inUse && f.writable && f.path == path; });
   }
   bool HasParent(const std::string& path) const {
     const std::size_t slash = path.rfind('/');
@@ -666,8 +665,7 @@ class FakeStorage final : public core::Storage {
   }
   bool HasChildren(const std::string& path) const {
     const std::string prefix = path + "/";
-    return std::any_of(entries.begin(), entries.end(),
-                       [&](const auto& item) { return item.first.starts_with(prefix); });
+    return std::ranges::any_of(entries, [&](const auto& item) { return item.first.starts_with(prefix); });
   }
 
   // As many as a device allows, plus the two more that `moreOpen` can allow.

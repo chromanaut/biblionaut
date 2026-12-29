@@ -607,8 +607,8 @@ struct Fixture {
   }
   bool Said(const std::string& part) const {
     const std::vector<std::string> lines = Lines();
-    return std::any_of(lines.begin(), lines.end(),
-                       [&part](const std::string& line) { return line.find(part) != std::string::npos; });
+    return std::ranges::any_of(lines,
+                               [&part](const std::string& line) { return line.find(part) != std::string::npos; });
   }
   // The pages shown, each as "chapter 1 at 0+0".
   std::vector<std::string> PagesSaid() const {
@@ -755,8 +755,7 @@ inline const BookViewer::Placed* OwnPicture(const BookViewer& viewer) {
 inline std::size_t SaidAt(const Fixture& fixture, const std::string& begins) {
   const std::vector<std::string> lines = fixture.Lines();
   return static_cast<std::size_t>(
-      std::find_if(lines.begin(), lines.end(),
-                   [&begins](const std::string& line) { return line.starts_with(begins); }) -
+      std::ranges::find_if(lines, [&begins](const std::string& line) { return line.starts_with(begins); }) -
       lines.begin());
 }
 

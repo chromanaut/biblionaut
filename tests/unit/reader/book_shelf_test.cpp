@@ -871,10 +871,9 @@ TEST(BookShelf, ChecksEveryTableOfABookChosenWhileItChecksTheTablesOfAnother) {
   // the first read of its tables, which begin after the header page.
   const std::string first = BundleOf("a.epub");
   const auto tablesRead = [&] {
-    return std::any_of(fixture.storage.reads.begin(), fixture.storage.reads.end(),
-                       [&](const bn::test::FakeStorage::ReadCall& call) {
-                         return call.path == first && call.offset == bn::epub::kBundlePageBytes;
-                       });
+    return std::ranges::any_of(fixture.storage.reads, [&](const bn::test::FakeStorage::ReadCall& call) {
+      return call.path == first && call.offset == bn::epub::kBundlePageBytes;
+    });
   };
   ASSERT_TRUE(fixture.shelf->BeginOpen(fixture.names[0]).empty());
   while (!tablesRead() && fixture.shelf->OpenStep()) {

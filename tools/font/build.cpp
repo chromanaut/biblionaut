@@ -516,9 +516,8 @@ std::vector<GlyphOf> FormsOf(FT_Face face, const FaceFile& file, const std::vect
   std::vector<std::uint32_t> letters;
   std::vector<std::uint16_t> glyphs;
   for (std::uint32_t letter = from; letter <= to; ++letter) {
-    const bool drawn = std::any_of(characters.begin(), characters.end(), [letter](const CodePoints& range) {
-      return range.first <= letter && letter <= range.second;
-    });
+    const bool drawn = std::ranges::any_of(
+        characters, [letter](const CodePoints& range) { return range.first <= letter && letter <= range.second; });
     const FT_UInt index = drawn ? FT_Get_Char_Index(face, letter) : 0;
     if (index != 0 && index <= 0xFFFFU) {
       letters.push_back(letter);
@@ -542,7 +541,7 @@ std::vector<GlyphOf> FormsOf(FT_Face face, const FaceFile& file, const std::vect
 // The ranges of `characters`, sorted and merged so that each code point
 // appears once.
 std::vector<CodePoints> InOrder(std::vector<CodePoints> characters) {
-  std::sort(characters.begin(), characters.end());
+  std::ranges::sort(characters);
   std::vector<CodePoints> merged;
   for (const CodePoints& range : characters) {
     if (!merged.empty() && range.first <= merged.back().second + 1) {
@@ -848,17 +847,17 @@ bool Write(std::span<const NamedFamily> families, const std::vector<DrawnFace>& 
 // `glyphs` may be in any order and contain duplicates. The builder adds its
 // small capitals and old-style figures to them first.
 FacePlan PlanFor(FT_Face face, std::vector<std::uint16_t> glyphs) {
-  std::sort(glyphs.begin(), glyphs.end());
-  glyphs.erase(std::unique(glyphs.begin(), glyphs.end()), glyphs.end());
+  std::ranges::sort(glyphs);
+  glyphs.erase(std::ranges::unique(glyphs).begin(), glyphs.end());
   FacePlan plan;
   plan.ligatures = ReadLigatures(FontTable(face, 'G', 'S', 'U', 'B'), glyphs);
   for (const auto glyph : LigatureGlyphs(plan.ligatures)) {
-    if (!std::binary_search(glyphs.begin(), glyphs.end(), glyph)) {
+    if (!std::ranges::binary_search(glyphs, glyph)) {
       plan.extra.push_back(glyph);
     }
   }
   glyphs.insert(glyphs.end(), plan.extra.begin(), plan.extra.end());
-  std::sort(glyphs.begin(), glyphs.end());
+  std::ranges::sort(glyphs);
   plan.glyphs = std::move(glyphs);
   return plan;
 }
@@ -1116,7 +1115,7 @@ Built BuildImage(const Preset& preset) {
       continue;
     }
     for (std::uint8_t style = 1; style <= (draw::kBold | draw::kItalic); ++style) {
-      const bool given = std::any_of(preset.faces.begin(), preset.faces.end(), [&](const FaceFile& face) {
+      const bool given = std::ranges::any_of(preset.faces, [&](const FaceFile& face) {
         return face.role == named.role && face.family == named.family && face.style == style;
       });
       if (!given) {
@@ -1125,7 +1124,7 @@ Built BuildImage(const Preset& preset) {
       }
     }
   }
-  if (std::none_of(preset.faces.begin(), preset.faces.end(), [](const FaceFile& face) { return face.style == 0; })) {
+  if (std::ranges::none_of(preset.faces, [](const FaceFile& face) { return face.style == 0; })) {
     built.warnings.push_back("no role has a regular face");
   }
 
@@ -1133,7 +1132,7 @@ Built BuildImage(const Preset& preset) {
   // the preset names them. The first is the face's font, and the files after
   // it supply the glyphs it lacks.
   std::vector<FaceFile> files = preset.faces;
-  std::stable_sort(files.begin(), files.end(), [](const FaceFile& a, const FaceFile& b) {
+  std::ranges::stable_sort(files, [](const FaceFile& a, const FaceFile& b) {
     return std::tie(a.role, a.family, a.style) < std::tie(b.role, b.family, b.style);
   });
   const auto sameFace = [](const FaceFile& a, const FaceFile& b) {

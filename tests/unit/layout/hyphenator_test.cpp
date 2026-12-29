@@ -578,7 +578,7 @@ TEST(Hyphenator, StaysWithinItsBoundsOnACorruptedTable) {
       for (const std::string& word : words) {
         const std::vector<std::size_t> places = PlacesByTable(hyphenator, word);
         ASSERT_LE(hyphenator.LastWork(), hyphenator.MostWorkFor(word.size())) << "byte " << at;
-        ASSERT_TRUE(std::is_sorted(places.begin(), places.end())) << "byte " << at;
+        ASSERT_TRUE(std::ranges::is_sorted(places)) << "byte " << at;
         for (const std::size_t place : places) {
           ASSERT_GT(place, 0U) << "byte " << at;
           ASSERT_LT(place, word.size()) << "byte " << at;

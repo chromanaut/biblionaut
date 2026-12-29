@@ -523,8 +523,7 @@ TEST_F(PlanePanelTest, MakesNoGrayPassForAPictureWithNoGrays) {
   EXPECT_EQ(fake.Count(Op::kGrayRefresh), 0U);
   // Its refresh switched the voltages off itself.
   ASSERT_EQ(fake.Count(Op::kRefresh), 1U);
-  const auto refresh =
-      std::find_if(fake.calls.begin(), fake.calls.end(), [](const auto& call) { return call.op == Op::kRefresh; });
+  const auto refresh = std::ranges::find_if(fake.calls, [](const auto& call) { return call.op == Op::kRefresh; });
   EXPECT_EQ(refresh->after, AfterRefresh::kPowerOff);
 }
 
@@ -589,8 +588,8 @@ TEST_F(PlanePanelTest, AcceptsStripsThatAreColumnsOfThePanel) {
   RunOut();
 
   EXPECT_TRUE(Shows(Bands, 4));
-  const bool windows = std::any_of(fake.calls.begin(), fake.calls.end(),
-                                   [](const auto& call) { return call.op == Op::kWrite && call.window.bytes == 2; });
+  const bool windows =
+      std::ranges::any_of(fake.calls, [](const auto& call) { return call.op == Op::kWrite && call.window.bytes == 2; });
   EXPECT_TRUE(windows);
 }
 

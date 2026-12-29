@@ -131,7 +131,7 @@ LetterStatus LetterPainter::Begin(const OutlineGlyph& glyph, std::uint16_t units
     return status_;
   }
   picture_ = picture.first(bytes);
-  std::fill(picture_.begin(), picture_.end(), std::uint8_t{0});
+  std::ranges::fill(picture_, std::uint8_t{0});
   if (width == 0) {
     return status_;  // Nothing to draw: the picture is done.
   }
@@ -159,7 +159,7 @@ bool LetterPainter::Step() noexcept {
   const std::size_t width = measures_.width;
   const std::size_t rows = std::min<std::size_t>(stripRows_, measures_.height - row_);
   const std::span<std::uint8_t> strip = gray_.first(rows * width);
-  std::fill(strip.begin(), strip.end(), std::uint8_t{255});
+  std::ranges::fill(strip, std::uint8_t{255});
   const auto top = static_cast<std::int32_t>(row_);
   Filler filler;
   if (!filler.Begin(strip, width, top, cells_)) {

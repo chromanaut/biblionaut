@@ -229,7 +229,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     LetterPainter cramped(cells, gray);
     BN_FUZZ_CHECK(cramped.Begin(glyph, units, letterSize, small) == LetterStatus::kNoMemory && !cramped.Step(),
                   "a letter was begun in a picture too small for it");
-    BN_FUZZ_CHECK(std::all_of(small.begin(), small.end(), [](std::uint8_t byte) { return byte == kUntouched; }),
+    BN_FUZZ_CHECK(std::ranges::all_of(small, [](std::uint8_t byte) { return byte == kUntouched; }),
                   "a picture too small was written in");
     Bytes picture(bn::draw::PictureBytes(measures.width, measures.height));
     LetterPainter noCells(std::span<std::int16_t>(cells).first(cells.size() - 1), gray);

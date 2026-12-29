@@ -172,7 +172,7 @@ TEST(Scaler, KeepsAPictureOfOneGrayThatGrayAtAnySize) {
     for (const auto& [width, height] : std::vector<std::pair<std::uint32_t, std::uint32_t>>{
              {1, 1}, {5, 3}, {13, 7}, {14, 8}, {100, 2}, {2, 100}, {480, 800}}) {
       const Picture scaled = Scale(picture, width, height);
-      EXPECT_TRUE(std::all_of(scaled.gray.begin(), scaled.gray.end(), [&](std::uint8_t v) { return v == gray; }))
+      EXPECT_TRUE(std::ranges::all_of(scaled.gray, [&](std::uint8_t v) { return v == gray; }))
           << int{gray} << " at " << width << "x" << height;
     }
   }
@@ -374,7 +374,7 @@ TEST(Scaler, KeepsItsSumsWithinThirtyTwoBitsAtTheLargestSides) {
   // And the other way: one pixel scaled to the largest width.
   const Picture one{1, 1, {200}};
   const Picture large = Scale(one, Scaler::kMaxSide, 2);
-  EXPECT_TRUE(std::all_of(large.gray.begin(), large.gray.end(), [](std::uint8_t v) { return v == 200; }));
+  EXPECT_TRUE(std::ranges::all_of(large.gray, [](std::uint8_t v) { return v == 200; }));
 }
 
 TEST(Scaler, RejectsASideOfZeroOrTooLong) {

@@ -112,7 +112,7 @@ std::uint32_t Checksum(const std::uint8_t* slot) { return static_cast<std::uint3
 
 void Repair(std::uint8_t* slot) {
   const std::string magic = "BNLB";
-  std::copy(magic.begin(), magic.end(), slot);
+  std::ranges::copy(magic, slot);
   slot[4] = kVersion;
   slot[5] = 0;
   const std::uint32_t checksum = Checksum(slot);

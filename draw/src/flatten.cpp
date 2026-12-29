@@ -357,7 +357,7 @@ bool PathFlattener::Steps::Step(PathFlattener& out) noexcept {
   // Consume commands off the back so an arc can put its cubics there.
   const auto commands = std::span(commands_).first(count_);
   if (!reversed_) {
-    std::reverse(commands.begin(), commands.end());
+    std::ranges::reverse(commands);
     reversed_ = true;
   }
   const Command command = commands.back();
@@ -382,7 +382,7 @@ bool PathFlattener::Steps::Step(PathFlattener& out) noexcept {
       const auto before = count_;
       out.Arc(*this, command.a.x, command.a.y, command.turn, command.large, command.sweep, command.to);
       const auto added = std::span(commands_).subspan(before, count_ - before);
-      std::reverse(added.begin(), added.end());
+      std::ranges::reverse(added);
       break;
     }
   }

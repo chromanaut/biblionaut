@@ -753,7 +753,7 @@ bool SegmentWriter::Step() noexcept {
       // one.
       for (std::size_t i = 0; i < pictureCount_; ++i) {
         const std::span<std::uint8_t> entry = index_.subspan(i * kPictureEntry, kPictureEntry);
-        std::fill(entry.begin(), entry.end(), std::uint8_t{0});
+        std::ranges::fill(entry, std::uint8_t{0});
         StoreLe16(entry, 0, LoadLe16(pictures_, i * 2));
       }
       stage_ = Stage::kPictures;

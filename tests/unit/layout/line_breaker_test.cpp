@@ -456,7 +456,7 @@ std::uint64_t CheapestWorkedForwards(const Items& items, const Widths& first, st
       }
     }
   }
-  return *std::min_element(atEnd.begin(), atEnd.end());
+  return *std::ranges::min_element(atEnd);
 }
 
 // ---- Tests ----

@@ -1155,9 +1155,9 @@ TEST(BookViewer, OpensTheMenuRequestedWhileABooksFirstPageIsPendingOnceThatPageI
   EXPECT_TRUE(fixture.viewer->MenuOpen());
   EXPECT_EQ(fixture.viewer->Shown(), 1U);
   const std::vector<std::string> lines = fixture.Lines();
-  const auto page = std::find_if(lines.begin(), lines.end(),
-                                 [](const std::string& line) { return line.starts_with("book: chapter 1 at 0+0"); });
-  const auto menu = std::find(lines.begin(), lines.end(), "book: menu: Menu, 5 items, the mark on 1");
+  const auto page =
+      std::ranges::find_if(lines, [](const std::string& line) { return line.starts_with("book: chapter 1 at 0+0"); });
+  const auto menu = std::ranges::find(lines, "book: menu: Menu, 5 items, the mark on 1");
   ASSERT_NE(page, lines.end()) << fixture.AllLines();
   ASSERT_NE(menu, lines.end()) << fixture.AllLines();
   EXPECT_LT(page, menu);
@@ -1205,8 +1205,8 @@ TEST(BookViewer, ShowsTheMenuAsASeparatePageAndThePageAgainWhenTheMenuCloses) {
       tops.push_back(glyph.y);
     }
   }
-  std::sort(tops.begin(), tops.end());
-  tops.erase(std::unique(tops.begin(), tops.end()), tops.end());
+  std::ranges::sort(tops);
+  tops.erase(std::ranges::unique(tops).begin(), tops.end());
   EXPECT_EQ(tops.size(), 8U);
 
   // Down moves the mark, and the viewer shows the menu again with the mark

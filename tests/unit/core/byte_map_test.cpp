@@ -14,7 +14,7 @@ using bn::core::MemoryByteMap;
 
 std::vector<std::uint8_t> Counting(std::size_t size) {
   std::vector<std::uint8_t> bytes(size);
-  std::iota(bytes.begin(), bytes.end(), std::uint8_t{0});
+  std::ranges::iota(bytes, std::uint8_t{0});
   return bytes;
 }
 

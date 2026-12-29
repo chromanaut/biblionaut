@@ -106,13 +106,13 @@ SleepScreen SleepScreenOf(std::uint8_t byte) noexcept {
 }  // namespace
 
 void StoreSettingsSlot(const ReaderSettings& settings, std::uint32_t sequence, core::Slot out) noexcept {
-  std::fill(out.begin(), out.end(), std::uint8_t{0});
+  std::ranges::fill(out, std::uint8_t{0});
   out[kAtKind] = KindByte(settings.kind);
   out[kAtJustification] = JustificationByte(settings.justification);
   out[kAtSleepScreen] = SleepScreenByte(settings.sleepScreen);
   const std::string_view book = settings.Book();
   core::StoreLe16(out.subspan<kAtBookLength, 2>(), static_cast<std::uint16_t>(book.size()));
-  std::transform(book.begin(), book.end(), out.begin() + kAtBook, [](char c) { return static_cast<std::uint8_t>(c); });
+  std::ranges::transform(book, out.begin() + kAtBook, [](char c) { return static_cast<std::uint8_t>(c); });
   // The position plus one, so that 0 keeps none.
   out[kAtLight] =
       settings.light ? static_cast<std::uint8_t>(std::min(*settings.light, core::kLightMost) + 1) : kNoLight;
@@ -126,7 +126,7 @@ void StoreSettingsSlot(const ReaderSettings& settings, std::uint32_t sequence, c
   out[kAtLightSwitch] = !settings.lightOn ? kNoLightSwitch : *settings.lightOn ? kLightSwitchedOn : kLightSwitchedOff;
   const auto family = core::BytesOf(settings.Family());
   out[kAtFamilyLength] = static_cast<std::uint8_t>(family.size());
-  std::copy(family.begin(), family.end(), out.begin() + kAtFamily);
+  std::ranges::copy(family, out.begin() + kAtFamily);
   if (settings.bodySize.Valid()) {
     core::StoreLe16(out.subspan<kAtPixels, 2>(), settings.bodySize.pixels);
     core::StoreLe16(out.subspan<kAtDensity, 2>(), settings.bodySize.pixelsPerInch);
@@ -152,8 +152,7 @@ bool LoadSettingsSlot(core::ConstSlot in, ReaderSettings& settings, std::uint32_
   const std::uint16_t length = core::LoadLe16(in.subspan<kAtBookLength, 2>());
   if (length <= ReaderSettings::kMostPathBytes) {
     const auto book = in.subspan(kAtBook, length);
-    std::transform(book.begin(), book.end(), settings.bookBytes.begin(),
-                   [](std::uint8_t byte) { return static_cast<char>(byte); });
+    std::ranges::transform(book, settings.bookBytes.begin(), [](std::uint8_t byte) { return static_cast<char>(byte); });
     settings.bookLength = length;
   }
   if (in[kAtLight] != kNoLight && in[kAtLight] <= core::kLightMost + 1) {

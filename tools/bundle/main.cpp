@@ -227,7 +227,7 @@ int Make(const std::string& bookPath, const std::string& bundlePath, bool hasWri
   about.importer = kImporter;
   about.epubModified = hasWritten ? written : book.storage.Modified();
   const std::string_view madeBy = "bn-bundle";
-  std::copy(madeBy.begin(), madeBy.end(), about.madeBy.begin());
+  std::ranges::copy(madeBy, about.madeBy.begin());
   alignas(4) static std::array<std::uint8_t, 4096> page{};
   alignas(4) static std::array<std::uint8_t, 4096> records{};
   bn::epub::BookBundler bundler(page, records);
@@ -282,8 +282,7 @@ int Info(const std::string& path) {
   std::printf("format: %u\n", static_cast<unsigned>(bn::epub::kBundleFormat));
   std::printf("text rules: %u\n", static_cast<unsigned>(book.textRules));
   std::printf("importer: %u\n", static_cast<unsigned>(book.importer));
-  const std::size_t madeByLength =
-      static_cast<std::size_t>(std::find(book.madeBy.begin(), book.madeBy.end(), '\0') - book.madeBy.begin());
+  const std::size_t madeByLength = static_cast<std::size_t>(std::ranges::find(book.madeBy, '\0') - book.madeBy.begin());
   std::printf("made by: %s\n", Said(std::string_view(book.madeBy.data(), madeByLength)).c_str());
   std::printf("epub: %u bytes, written %u, directory %08x\n", static_cast<unsigned>(book.epubBytes),
               static_cast<unsigned>(book.epubModified), static_cast<unsigned>(book.epubDirectoryChecksum));

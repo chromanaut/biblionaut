@@ -334,7 +334,7 @@ std::vector<std::string> Listed(FolderStorage& storage, const std::string& path,
     found.push_back(info.isDirectory ? text : text + "=" + std::to_string(info.size));
   }
   storage.CloseDirectory(directory);
-  std::sort(found.begin(), found.end());
+  std::ranges::sort(found);
   return found;
 }
 

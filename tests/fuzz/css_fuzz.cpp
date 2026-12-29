@@ -105,7 +105,7 @@ class Listener final : public bn::epub::CssHandler {
     std::uint32_t elements = 0;
     std::uint32_t firstChildren = 0;
     const auto hasCapital = [](std::string_view name) {
-      return std::any_of(name.begin(), name.end(), [](char ch) { return ch >= 'A' && ch <= 'Z'; });
+      return std::ranges::any_of(name, [](char ch) { return ch >= 'A' && ch <= 'Z'; });
     };
     for (std::size_t i = 0; i < selector.compounds.size(); ++i) {
       const bn::epub::CssCompound& part = selector.compounds[i];

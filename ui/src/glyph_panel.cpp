@@ -16,13 +16,18 @@ namespace {
 // levels of ink.
 constexpr std::uint32_t kLevels = 4;
 
-// How ink goes over the ink that is there. Where glyphs, rectangles of ink or
-// pictures overlap, the darker ink shows; and an inverted rectangle turns the
-// ink that is there into its opposite.
-constexpr auto kDarker = [](std::uint32_t there, std::uint32_t put) noexcept {
-  return std::max<std::uint32_t>(there, put);
+// A pixel's level is this much less its ink: black ink is level 0.
+constexpr std::uint32_t kPaper = kLevels - 1;
+// A band's bytes before anything is put in it: paper in every pixel.
+constexpr std::uint8_t kPaperByte = 0xFF;
+
+// How ink goes over the level that a pixel has. Where glyphs, rectangles of
+// ink or pictures overlap, the darker one shows; and an inverted rectangle
+// turns the level that is there into its opposite.
+constexpr auto kDarker = [](std::uint32_t there, std::uint32_t ink) noexcept {
+  return std::min<std::uint32_t>(there, kPaper - ink);
 };
-constexpr auto kInverted = [](std::uint32_t there, std::uint32_t put) noexcept { return put - there; };
+constexpr auto kInverted = [](std::uint32_t there, std::uint32_t) noexcept { return kPaper - there; };
 
 }  // namespace
 
@@ -43,14 +48,14 @@ bool GlyphPanel::Start() noexcept {
   pageWidth_ = quarter ? size.height : size.width;
   pageHeight_ = quarter ? size.width : size.height;
   // A band of the panel's rows, or, turned a quarter, of its columns.
-  inkBytes_ = kBandRows * core::PixelRowBytes(size.width, kLevels);
+  bandBytes_ = kBandRows * core::PixelRowBytes(size.width, kLevels);
   if (quarter) {
-    inkBytes_ = std::max<std::size_t>(inkBytes_, std::size_t{size.height} * core::PixelRowBytes(kBandRows, kLevels));
+    bandBytes_ = std::max<std::size_t>(bandBytes_, std::size_t{size.height} * core::PixelRowBytes(kBandRows, kLevels));
   }
   placed_.reset(new (std::nothrow) Placed[kMostGlyphs]);
-  ink_.reset(new (std::nothrow) std::uint8_t[inkBytes_]);
+  band_.reset(new (std::nothrow) std::uint8_t[bandBytes_]);
   pictureRow_.reset(new (std::nothrow) std::uint8_t[pageWidth_]);
-  if (!placed_ || !ink_ || !pictureRow_) {
+  if (!placed_ || !band_ || !pictureRow_) {
     phase_ = Phase::kFailed;
     return false;
   }
@@ -139,7 +144,7 @@ void GlyphPanel::GiveBackMemory() noexcept {
   }
   own_ = {};
   placed_.reset();
-  ink_.reset();
+  band_.reset();
   pictureRow_.reset();
 }
 
@@ -147,13 +152,13 @@ bool GlyphPanel::TakeMemoryBack() noexcept {
   if (!placed_) {
     placed_.reset(new (std::nothrow) Placed[kMostGlyphs]);
   }
-  if (!ink_) {
-    ink_.reset(new (std::nothrow) std::uint8_t[inkBytes_]);
+  if (!band_) {
+    band_.reset(new (std::nothrow) std::uint8_t[bandBytes_]);
   }
   if (!pictureRow_) {
     pictureRow_.reset(new (std::nothrow) std::uint8_t[pageWidth_]);
   }
-  return placed_ && ink_ && pictureRow_;
+  return placed_ && band_ && pictureRow_;
 }
 
 void GlyphPanel::GiveUp() noexcept {
@@ -459,12 +464,12 @@ void GlyphPanel::Page::OnThePanel() noexcept {
 
 std::span<const std::uint8_t> GlyphPanel::Page::Strip(std::size_t index) noexcept {
   GlyphPanel& panel = owner_;
-  if (!panel.ink_ || index >= panel.BandCount()) {
+  if (!panel.band_ || index >= panel.BandCount()) {
     return {};
   }
   const Band band = panel.BandAt(index);
   panel.MakeBand(band);
-  return {panel.ink_.get(), std::size_t{band.rect.rows} * panel.inkRowBytes_};
+  return {panel.band_.get(), std::size_t{band.rect.rows} * panel.bandRowBytes_};
 }
 
 const char* GlyphPanel::RefreshName() const noexcept {
@@ -574,29 +579,37 @@ void GlyphPanel::PutRow(const Band& band, std::int32_t x0, std::int32_t x1, std:
       stepY = 1;
       break;
   }
+  // The loop stores bytes, after which the compiler would read a member
+  // again, so it works from copies. The row's first byte moves by a whole row
+  // at each step down, or up: a step up adds the two's complement of a row.
+  std::uint8_t* const levels = band_.get();
+  const std::size_t rowBytes = bandRowBytes_;
+  const std::size_t rowStep = static_cast<std::size_t>(stepY) * rowBytes;
+  std::size_t rowAt = static_cast<std::size_t>(panelY - band.rect.firstRow) * rowBytes;
   std::int32_t across = panelX - band.rect.firstColumn;
-  std::int32_t down = panelY - band.rect.firstRow;
-  for (std::int32_t x = x0; x < x1; ++x, across += stepX, down += stepY) {
+  for (std::int32_t x = x0; x < x1; ++x, across += stepX, rowAt += rowStep) {
     const std::uint32_t ink = inkAt(x);
     if (ink == 0) {
       continue;
     }
-    const std::size_t at = (static_cast<std::size_t>(down) * inkRowBytes_) + (static_cast<std::size_t>(across) / 4);
+    const std::size_t at = rowAt + (static_cast<std::size_t>(across) / 4);
     const unsigned shift = 6U - ((static_cast<unsigned>(across) % 4) * 2);
-    const std::uint32_t there = (std::uint32_t{ink_[at]} >> shift) & 3U;
+    const std::uint32_t byte = levels[at];
+    const std::uint32_t there = (byte >> shift) & 3U;
     const std::uint32_t becomes = over(there, ink);
     if (becomes != there) {
-      ink_[at] = static_cast<std::uint8_t>((ink_[at] & ~(3U << shift)) | (becomes << shift));
+      levels[at] = static_cast<std::uint8_t>((byte & ~(3U << shift)) | (becomes << shift));
     }
   }
 }
 
 void GlyphPanel::MakeBand(const Band& band) noexcept {
-  inkRowBytes_ = core::PixelRowBytes(band.rect.columns, kLevels);
-  const std::size_t bytes = std::size_t{band.rect.rows} * inkRowBytes_;
-  std::fill(ink_.get(), ink_.get() + bytes, std::uint8_t{0});
+  bandRowBytes_ = core::PixelRowBytes(band.rect.columns, kLevels);
+  const std::size_t bytes = std::size_t{band.rect.rows} * bandRowBytes_;
+  std::fill(band_.get(), band_.get() + bytes, kPaperByte);
   for (std::size_t i = 0; i < placedCount_; ++i) {
-    const Placed& placed = placed_[i];
+    // A copy, which the compiler need not read again after each byte stored.
+    const Placed placed = placed_[i];
     const std::int32_t left = std::max<std::int32_t>(placed.x, band.x0);
     const std::int32_t right = std::min<std::int32_t>(placed.x + placed.width, band.x1);
     const std::int32_t above = std::max<std::int32_t>(placed.y, band.y0);
@@ -607,7 +620,7 @@ void GlyphPanel::MakeBand(const Band& band) noexcept {
     if (placed.kind == Placed::Kind::kInk || placed.kind == Placed::Kind::kInvert) {
       for (std::int32_t y = above; y < below; ++y) {
         if (placed.kind == Placed::Kind::kInk) {
-          PutRow(band, left, right, y, [&placed](std::int32_t) { return std::uint32_t{placed.ink}; }, kDarker);
+          PutRow(band, left, right, y, [ink = std::uint32_t{placed.ink}](std::int32_t) { return ink; }, kDarker);
         } else {
           PutRow(band, left, right, y, [](std::int32_t) { return std::uint32_t{kBlack}; }, kInverted);
         }
@@ -638,12 +651,13 @@ void GlyphPanel::MakeBand(const Band& band) noexcept {
     if (glyph.picture.empty()) {
       continue;  // Its face is no longer held: none of it can be read.
     }
+    const std::int32_t glyphLeft = placed.x;
     for (std::int32_t y = above; y < below; ++y) {
       const auto glyphY = static_cast<std::uint32_t>(y - placed.y);
       PutRow(
           band, left, right, y,
-          [&glyph, &placed, glyphY](std::int32_t x) {
-            return glyph.Ink(static_cast<std::uint32_t>(x - placed.x), glyphY);
+          [&glyph, glyphLeft, glyphY](std::int32_t x) {
+            return glyph.Ink(static_cast<std::uint32_t>(x - glyphLeft), glyphY);
           },
           kDarker);
     }
@@ -651,7 +665,7 @@ void GlyphPanel::MakeBand(const Band& band) noexcept {
   // The pictures' rows that fall in the band, each requested once, in the order
   // of the page's rows, since the bands come in that order.
   for (std::size_t i = 0; i < pictureCount_; ++i) {
-    const Box& box = boxes_[i];
+    const Box box = boxes_[i];
     const std::int32_t left = std::max<std::int32_t>(box.left, band.x0);
     const std::int32_t right = std::min<std::int32_t>(box.left + box.width, band.x1);
     const std::int32_t above = std::max<std::int32_t>(box.top, band.y0);
@@ -666,12 +680,9 @@ void GlyphPanel::MakeBand(const Band& band) noexcept {
       }
       PutRow(
           band, left, right, y,
-          [row, &box](std::int32_t x) { return row[static_cast<std::size_t>(x - box.left)] & 3U; }, kDarker);
+          [row, boxLeft = box.left](std::int32_t x) { return row[static_cast<std::size_t>(x - boxLeft)] & 3U; },
+          kDarker);
     }
-  }
-  // A pixel's level is 3 minus its ink: each pair of bits inverted.
-  for (std::size_t at = 0; at < bytes; ++at) {
-    ink_[at] = static_cast<std::uint8_t>(~std::uint32_t{ink_[at]});
   }
 }
 

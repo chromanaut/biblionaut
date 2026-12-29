@@ -57,23 +57,35 @@ constexpr auto kFromFour = MakeTables(4);
 constexpr auto kFromSixteen = MakeTables(16);
 
 // Converts a row of a picture's pixels into a plane's bits through the
-// table for that plane and the number of levels in the picture.
+// table for that plane and the number of levels in the picture. The table
+// gives `perByte` bits for each byte of pixels, 4 or 2, so 2 or 4 bytes of
+// pixels make each byte of bits. A whole page goes through this loop for
+// every plane written, so it takes the bytes of pixels that make one byte of
+// bits together, and decides nothing between them.
 void TurnRow(std::span<const std::uint8_t> pixels, const PlaneBits& table, std::uint32_t perByte,
              std::span<std::uint8_t> bits) noexcept {
-  std::uint32_t gathered = 0;
-  std::uint32_t count = 0;
-  std::size_t out = 0;
-  for (const std::uint8_t pixel : pixels) {
-    gathered = (gathered << perByte) | table.at(pixel);
-    count += perByte;
-    if (count == 8 && out < bits.size()) {
-      bits[out++] = static_cast<std::uint8_t>(gathered);
-      gathered = 0;
-      count = 0;
+  const std::size_t whole = std::min<std::size_t>(pixels.size() * perByte / 8, bits.size());
+  std::size_t in = 0;
+  if (perByte == 4) {
+    for (std::size_t out = 0; out < whole; ++out, in += 2) {
+      bits[out] = static_cast<std::uint8_t>((std::uint32_t{table.at(pixels[in])} << 4U) | table.at(pixels[in + 1]));
+    }
+  } else {
+    for (std::size_t out = 0; out < whole; ++out, in += 4) {
+      bits[out] = static_cast<std::uint8_t>((std::uint32_t{table.at(pixels[in])} << 6U) |
+                                            (std::uint32_t{table.at(pixels[in + 1])} << 4U) |
+                                            (std::uint32_t{table.at(pixels[in + 2])} << 2U) | table.at(pixels[in + 3]));
     }
   }
-  if (count > 0 && out < bits.size()) {
-    bits[out] = static_cast<std::uint8_t>(gathered << (8 - count));
+  // The pixels left over, which do not fill a byte of bits.
+  if (whole < bits.size() && in < pixels.size()) {
+    std::uint32_t gathered = 0;
+    std::uint32_t count = 0;
+    for (; in < pixels.size(); ++in) {
+      gathered = (gathered << perByte) | table.at(pixels[in]);
+      count += perByte;
+    }
+    bits[whole] = static_cast<std::uint8_t>(gathered << (8 - count));
   }
 }
 

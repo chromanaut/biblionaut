@@ -420,15 +420,15 @@ class GlyphPanel {
   // How many bands the panel receives the page in, and band `index` of them.
   std::size_t BandCount() const noexcept;
   Band BandAt(std::size_t index) const noexcept;
-  // Makes `band`: the ink of each of its pixels, from the page's glyphs and
-  // pictures, one row of the band after another, and then each pixel's level,
-  // which is 3 minus its ink.
+  // Makes `band`: the level of each of its pixels, one row of the band after
+  // another. The band starts as paper, and the page's glyphs, rectangles and
+  // pictures then put their ink in it. A pixel's level is 3 minus its ink.
   void MakeBand(const Band& band) noexcept;
   // Puts the ink inkAt(x) of each of the page's pixels in row `y`, from `x0` up
-  // to but not including `x1`, all of which lie in `band`, over the ink that is
-  // there: the pixel's ink becomes over(there, put). Where inkAt() returns 0, it
-  // leaves the pixel as it is. It finds where the first pixel lies in the band
-  // once, and each pixel after it is one step on from the one before.
+  // to but not including `x1`, all of which lie in `band`, over the level that
+  // is there: the pixel's level becomes over(there, ink). Where inkAt() returns
+  // 0, it leaves the pixel as it is. It finds where the first pixel lies in the
+  // band once, and each pixel after it is one step on from the one before.
   template <typename InkAt, typename Over>
   void PutRow(const Band& band, std::int32_t x0, std::int32_t x1, std::int32_t y, InkAt inkAt, Over over) noexcept;
   // Passes the page to the panel, if the panel is free, or if `ahead`, the page
@@ -475,15 +475,15 @@ class GlyphPanel {
   std::size_t pictureCount_ = 0;
   std::unique_ptr<std::uint8_t[]> pictureRow_;  // A row of a picture's ink, as wide as the page.
 
-  // A band's ink, then its levels, two bits per pixel, one row after another.
+  // A band's levels, two bits per pixel, one row after another.
   // The panel's size and turn, as Start() found them.
   core::DisplaySize size_{};
   core::PanelTurn turn_ = core::PanelTurn::kNone;
   std::uint16_t pageWidth_ = 0;
   std::uint16_t pageHeight_ = 0;
-  std::size_t inkRowBytes_ = 0;  // Of the band being made.
-  std::size_t inkBytes_ = 0;
-  std::unique_ptr<std::uint8_t[]> ink_;
+  std::size_t bandRowBytes_ = 0;  // Of the band being made.
+  std::size_t bandBytes_ = 0;
+  std::unique_ptr<std::uint8_t[]> band_;
 
   std::uint64_t pressToRefreshUs_ = 0;
   std::uint64_t pressToShownUs_ = 0;

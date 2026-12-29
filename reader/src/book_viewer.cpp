@@ -1779,7 +1779,7 @@ bool BookViewer::ImportAheadWanted(std::uint64_t now, bool busy) const noexcept 
   }
   // The rest of the chapter shown does not wait: the reader needs it a page or
   // two from here.
-  const bool atOnce = tour_.Running() || finder_.HasStart(chapter_) || background_.ForRestOf(chapter_);
+  const bool atOnce = tour_.Running() || finder_.HasStart(page_.Chapter()) || background_.ForRestOf(page_.Chapter());
   return now >= restSinceUs_ + (atOnce ? 0 : kImportAheadAfterUs);
 }
 
@@ -1909,8 +1909,8 @@ void BookViewer::ContinueAheadAtPress() noexcept {
   // imported, or the page after the one shown where that chapter is the chapter
   // shown. The finder, stopped now, looks for it once the import is over
   // (AfterImport()).
-  const Goal goal = importer_.Chapter() == chapter_
-                        ? Goal{.chapter = chapter_, .entry = Entry::kDown, .place = page_.next, .direction = 1}
+  const Goal goal = importer_.Chapter() == page_.Chapter()
+                        ? Goal{.chapter = page_.Chapter(), .entry = Entry::kDown, .place = page_.Next(), .direction = 1}
                         : Goal{.chapter = importer_.Chapter(), .entry = Entry::kStart, .place = {}, .direction = 1};
   route_.Start({.goal = goal, .asked = asked});
   asShown_ = false;

@@ -166,12 +166,13 @@ PictureCacheStatus PictureCache::OpenFile(bool writing) noexcept {
     return PictureCacheStatus::kOk;
   }
   CloseFile();
-  const core::StorageStatus opened =
-      storage_.Open({path_.data(), pathBytes_}, writing ? core::OpenMode::kUpdate : core::OpenMode::kRead, file_);
-  if (opened != core::StorageStatus::kOk) {
-    file_ = core::kNoFile;
-    return opened == core::StorageStatus::kNotFound ? PictureCacheStatus::kMissing : PictureCacheStatus::kStoreFailed;
+  const std::expected<core::FileHandle, core::StorageStatus> opened =
+      storage_.Open({path_.data(), pathBytes_}, writing ? core::OpenMode::kUpdate : core::OpenMode::kRead);
+  if (!opened) {
+    return opened.error() == core::StorageStatus::kNotFound ? PictureCacheStatus::kMissing
+                                                            : PictureCacheStatus::kStoreFailed;
   }
+  file_ = *opened;
   writable_ = writing;
   ++opened_;
   const std::expected<std::uint32_t, core::StorageStatus> size = storage_.Size(file_);
@@ -213,10 +214,11 @@ PictureCacheStatus PictureCache::MakeFile() noexcept {
       return PictureCacheStatus::kStoreFailed;
     }
   }
-  if (storage_.Open(path, core::OpenMode::kCreate, file_) != core::StorageStatus::kOk) {
-    file_ = core::kNoFile;
+  const std::expected<core::FileHandle, core::StorageStatus> created = storage_.Open(path, core::OpenMode::kCreate);
+  if (!created) {
     return PictureCacheStatus::kStoreFailed;
   }
+  file_ = *created;
   writable_ = true;
   ++opened_;
   size_ = 0;
@@ -242,8 +244,7 @@ PictureCacheStatus PictureCache::MakeFile() noexcept {
 }
 
 bool PictureCache::ReadSector(std::uint32_t at, std::span<std::uint8_t> sector) noexcept {
-  std::size_t read = 0;
-  if (storage_.ReadAt(file_, at, sector, read) != core::StorageStatus::kOk || read != sector.size()) {
+  if (storage_.ReadAt(file_, at, sector) != sector.size()) {
     CloseFile();
     return false;
   }
@@ -580,12 +581,13 @@ PictureCacheStatus PictureCache::ReadRows(std::span<std::uint8_t> rows) noexcept
         wanted = std::min(wanted, ahead_);
         ahead_ = 0;
       }
-      std::size_t read = 0;
-      if (storage_.ReadAt(file_, position_, buffer_.first(wanted), read) != core::StorageStatus::kOk) {
+      const std::expected<std::size_t, core::StorageStatus> read =
+          storage_.ReadAt(file_, position_, buffer_.first(wanted));
+      if (!read) {
         CloseFile();
         return PictureCacheStatus::kStoreFailed;
       }
-      if (wanted == 0 || read != wanted) {
+      if (wanted == 0 || *read != wanted) {
         CloseFile();
         return PictureCacheStatus::kDamaged;
       }

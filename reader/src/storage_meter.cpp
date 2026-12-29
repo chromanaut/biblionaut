@@ -31,15 +31,15 @@ StorageStatus StorageMeter::Start() noexcept {
   return storage_.Start();
 }
 
-StorageStatus StorageMeter::Open(std::string_view path, core::OpenMode mode, core::FileHandle& file) noexcept {
+std::expected<core::FileHandle, StorageStatus> StorageMeter::Open(std::string_view path, core::OpenMode mode) noexcept {
   const std::uint64_t began = clock_.NowUs();
-  const StorageStatus status = storage_.Open(path, mode, file);
+  const std::expected<core::FileHandle, StorageStatus> file = storage_.Open(path, mode);
   const std::uint64_t took = clock_.NowUs() - began;
   counts_.timeUs += took;
   ++counts_.opens;
   counts_.openUs += took;
   longestOpenUs_ = std::max(longestOpenUs_, took);
-  return status;
+  return file;
 }
 
 void StorageMeter::Close(core::FileHandle file) noexcept { storage_.Close(file); }
@@ -49,13 +49,13 @@ std::expected<std::uint32_t, StorageStatus> StorageMeter::Size(core::FileHandle 
   return storage_.Size(file);
 }
 
-StorageStatus StorageMeter::ReadAt(core::FileHandle file, std::uint32_t offset, std::span<std::uint8_t> dst,
-                                   std::size_t& read) noexcept {
+std::expected<std::size_t, StorageStatus> StorageMeter::ReadAt(core::FileHandle file, std::uint32_t offset,
+                                                               std::span<std::uint8_t> dst) noexcept {
   const Stopwatch timed(clock_, counts_.timeUs);
-  const StorageStatus status = storage_.ReadAt(file, offset, dst, read);
+  const std::expected<std::size_t, StorageStatus> read = storage_.ReadAt(file, offset, dst);
   ++counts_.reads;
-  counts_.readBytes += read;
-  return status;
+  counts_.readBytes += read.value_or(0);
+  return read;
 }
 
 StorageStatus StorageMeter::WriteAt(core::FileHandle file, std::uint32_t offset,
@@ -72,9 +72,9 @@ StorageStatus StorageMeter::Sync(core::FileHandle file) noexcept {
   return storage_.Sync(file);
 }
 
-StorageStatus StorageMeter::Stat(std::string_view path, core::FileInfo& info) noexcept {
+std::expected<core::FileInfo, StorageStatus> StorageMeter::Stat(std::string_view path) noexcept {
   const Stopwatch timed(clock_, counts_.timeUs);
-  return storage_.Stat(path, info);
+  return storage_.Stat(path);
 }
 
 StorageStatus StorageMeter::Remove(std::string_view path) noexcept { return storage_.Remove(path); }
@@ -85,9 +85,9 @@ StorageStatus StorageMeter::Rename(std::string_view from, std::string_view to) n
 
 StorageStatus StorageMeter::MakeDirectory(std::string_view path) noexcept { return storage_.MakeDirectory(path); }
 
-StorageStatus StorageMeter::OpenDirectory(std::string_view path, core::DirectoryHandle& directory) noexcept {
+std::expected<core::DirectoryHandle, StorageStatus> StorageMeter::OpenDirectory(std::string_view path) noexcept {
   const Stopwatch timed(clock_, counts_.timeUs);
-  return storage_.OpenDirectory(path, directory);
+  return storage_.OpenDirectory(path);
 }
 
 StorageStatus StorageMeter::NextInDirectory(core::DirectoryHandle directory, std::span<char> name, std::size_t& length,

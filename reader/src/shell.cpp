@@ -3,6 +3,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <new>
 #include <optional>
 #include <span>
@@ -139,16 +140,20 @@ void Shell::TellLibraryOpenBook() noexcept {
   // longer text and not this room.
   std::array<std::uint8_t, kLibraryTitleBytes + core::kMostCharacterBytes> titleRoom{};
   std::array<std::uint8_t, kLibraryAuthorBytes + core::kMostCharacterBytes> authorRoom{};
-  std::string_view title;
-  std::string_view author;
-  if (bundle.ReadString(epub::BundleString::kTitle, titleRoom, title) != epub::BundleStatus::kOk ||
-      bundle.ReadString(epub::BundleString::kAuthor, authorRoom, author) != epub::BundleStatus::kOk) {
+  const std::expected<std::string_view, epub::BundleStatus> title =
+      bundle.ReadString(epub::BundleString::kTitle, titleRoom);
+  if (!title) {
+    return;
+  }
+  const std::expected<std::string_view, epub::BundleStatus> author =
+      bundle.ReadString(epub::BundleString::kAuthor, authorRoom);
+  if (!author) {
     return;
   }
   const epub::BundleBook& book = bundle.Book();
   index.SetOpen({.name = shelf_.Name(),
                  .epub = {.bytes = book.epubBytes, .modified = book.epubModified},
-                 .row = {.known = true, .title = title, .author = author, .share = book_.ShownShare()}},
+                 .row = {.known = true, .title = *title, .author = *author, .share = book_.ShownShare()}},
                 book_.ShownPart());
   library_.Covers().UseOpen(bundle, shelf_.EpubPath());
 }

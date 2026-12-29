@@ -26,18 +26,17 @@ Counter sdSeeks{"sd_seeks"};
 StorageStatus BlockFile::Open(Storage& storage, std::string_view path, OpenMode mode) noexcept {
   Close();
   failed_ = false;
-  FileHandle file = kNoFile;
-  const StorageStatus status = storage.Open(path, mode, file);
-  if (status != StorageStatus::kOk) {
-    return status;
+  const std::expected<FileHandle, StorageStatus> file = storage.Open(path, mode);
+  if (!file) {
+    return file.error();
   }
-  const std::expected<std::uint32_t, StorageStatus> size = storage.Size(file);
+  const std::expected<std::uint32_t, StorageStatus> size = storage.Size(*file);
   if (!size) {
-    storage.Close(file);
+    storage.Close(*file);
     return size.error();
   }
   storage_ = &storage;
-  file_ = file;
+  file_ = *file;
   mode_ = mode;
   size_ = *size;
   position_ = 0;
@@ -196,14 +195,15 @@ bool BlockFile::Load(std::uint32_t offset, std::span<std::uint8_t> dst, std::siz
     sdSeeks.Add();
   }
   read = 0;
-  const StorageStatus status = storage_->ReadAt(file_, offset, dst, read);
+  const std::expected<std::size_t, StorageStatus> got = storage_->ReadAt(file_, offset, dst);
   sdReads.Add();
-  if (status != StorageStatus::kOk) {
+  if (!got) {
     storageEnd_ = offset;
     failed_ = true;
     ++failedReads_;
-    return Fail(status);
+    return Fail(got.error());
   }
+  read = *got;
   sdReadBytes.Add(static_cast<std::uint32_t>(read));
   storageEnd_ = offset + static_cast<std::uint32_t>(read);
   return true;

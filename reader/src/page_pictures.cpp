@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <expected>
 #include <type_traits>
 
 #include "core/inflate.h"
@@ -89,8 +90,15 @@ bool PagePictures::FindFile(std::uint16_t number, epub::BundleFile& file) noexce
     file = cover_->file;
     return number == cover_->number && cover_->Shown();
   }
-  return number < bundle_->Book().pictures && bundle_->ReadPicture(number, file) == epub::BundleStatus::kOk &&
-         (file.flags & epub::kBundleFilePresent) != 0;
+  if (number >= bundle_->Book().pictures) {
+    return false;
+  }
+  const std::expected<epub::BundleFile, epub::BundleStatus> read = bundle_->ReadPicture(number);
+  if (!read) {
+    return false;
+  }
+  file = *read;
+  return (file.flags & epub::kBundleFilePresent) != 0;
 }
 
 void PagePictures::Clear() noexcept {
@@ -730,15 +738,16 @@ bool PagePictures::Recording::Flush() noexcept {
 }
 
 bool PagePictures::Recording::ReadAt(std::uint32_t offset, std::span<std::uint8_t> bytes) noexcept {
-  std::size_t read = 0;
-  return Flush() && owner_.storage_.ReadAt(owner_.scansFile_, offset, bytes, read) == core::StorageStatus::kOk &&
-         read == bytes.size();
+  return Flush() && owner_.storage_.ReadAt(owner_.scansFile_, offset, bytes) == bytes.size();
 }
 
 bool PagePictures::OpenScans() noexcept {
-  if (scansPath_.empty() ||
-      storage_.Open(scansPath_, core::OpenMode::kCreate, scansFile_) != core::StorageStatus::kOk) {
+  if (scansPath_.empty()) {
     scansFile_ = core::kNoFile;
+    return false;
+  }
+  scansFile_ = storage_.Open(scansPath_, core::OpenMode::kCreate).value_or(core::kNoFile);
+  if (scansFile_ == core::kNoFile) {
     return false;
   }
   copied_ = 0;
@@ -871,9 +880,11 @@ void PagePictures::LookStep() noexcept {
     return;
   }
   // The EPUB is checked once: a second look means that the file was not it.
-  core::FileInfo info;
-  if (!epubPath_.empty() || bookEpub_.empty() || storage_.Stat(bookEpub_, info) != core::StorageStatus::kOk ||
-      info.isDirectory || info.size != source.bytes ||
+  const auto isTheEpub = [this, &source]() noexcept {
+    const std::expected<core::FileInfo, core::StorageStatus> info = storage_.Stat(bookEpub_);
+    return info && !info->isDirectory && info->size == source.bytes;
+  };
+  if (!epubPath_.empty() || bookEpub_.empty() || !isTheEpub() ||
       epubFile_->Open(storage_, bookEpub_, core::OpenMode::kRead) != core::StorageStatus::kOk) {
     epub_ = Epub::kAbsent;
     epubNote_ = "the viewer did not find its EPUB";

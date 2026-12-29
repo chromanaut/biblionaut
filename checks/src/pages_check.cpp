@@ -1,6 +1,7 @@
 #include "checks/pages_check.h"
 
 #include <algorithm>
+#include <expected>
 #include <new>
 #include <utility>
 
@@ -310,12 +311,12 @@ void PagesCheck::OpenTable() noexcept {
 }
 
 void PagesCheck::OpenFolder() noexcept {
-  const StorageStatus status = meter_.OpenDirectory(kFolder, listing_);
-  if (status != StorageStatus::kOk) {
-    listing_ = core::kNoDirectory;
+  const std::expected<core::DirectoryHandle, StorageStatus> opened = meter_.OpenDirectory(kFolder);
+  listing_ = opened.value_or(core::kNoDirectory);
+  if (!opened) {
     core::LogLine why;
     why.Text("The check cannot list ").Text(kFolder);
-    Fail(why.View(), core::StorageStatusName(status));
+    Fail(why.View(), core::StorageStatusName(opened.error()));
     return;
   }
   // The path of anything the check finds there starts with the folder's
@@ -411,7 +412,7 @@ void PagesCheck::OpenBundle() noexcept {
   }
   bundle_.documents = book_.Book().documents;
   // The check treats a language that it cannot read as no language named.
-  static_cast<void>(book_.ReadString(epub::BundleString::kLanguage, bookLanguageRoom_, bookLanguage_));
+  bookLanguage_ = book_.ReadString(epub::BundleString::kLanguage, bookLanguageRoom_).value_or(std::string_view{});
   chapter_ = 0;
   MoveTo(Step::kNextChapter);
 }
@@ -434,11 +435,13 @@ void PagesCheck::NextChapter() noexcept {
   openingUs_ = 0;
   opened_ = Opened::kChapter;
   core::LogLine what;
-  if (const BundleStatus status = book_.ReadChapter(chapter_, record_); status != BundleStatus::kOk) {
+  const std::expected<epub::BundleChapter, BundleStatus> record = book_.ReadChapter(chapter_);
+  if (!record) {
     what.Text("The check cannot read the record of chapter ").Number(chapter_);
-    FailBundle(what.View(), epub::BundleStatusName(status));
+    FailBundle(what.View(), epub::BundleStatusName(record.error()));
     return;
   }
+  record_ = *record;
   if (record_.state != ChapterState::kWhole && record_.state != ChapterState::kCutShort) {
     ++chapter_;  // Not imported: there is nothing in it to lay out.
     return;

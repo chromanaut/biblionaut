@@ -69,6 +69,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <span>
 #include <string>
 #include <string_view>
@@ -89,7 +90,6 @@ using bn::core::OpenMode;
 using bn::core::StorageStatus;
 using bn::epub::Bundle;
 using bn::epub::BundleChapter;
-using bn::epub::BundleFile;
 using bn::epub::BundleStatus;
 using bn::epub::BundleString;
 using bn::epub::BundleTable;
@@ -294,10 +294,8 @@ void CheckOtherSlotStands(FakeStorage& storage, const Slots& slots, std::size_t 
   Bundle was(otherPage);
   BN_FUZZ_CHECK(was.Open(other) == BundleStatus::kOk, "a commit wrote over the slot in force");
   BN_FUZZ_CHECK(was.Sequence() == sequence && was.DataEnd() == end, "the slot left standing is not the one in force");
-  BundleChapter record;
   for (std::size_t each = 0; each < records.size(); ++each) {
-    BN_FUZZ_CHECK(was.ReadChapter(each, record) == BundleStatus::kOk && record == records[each],
-                  "the slot left standing has a chapter otherwise than it was");
+    BN_FUZZ_CHECK(was.ReadChapter(each) == records[each], "the slot left standing has a chapter otherwise than it was");
   }
 }
 
@@ -363,7 +361,8 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   }
   BundleChapter record;
   if (opened != BundleStatus::kOk) {
-    BN_FUZZ_CHECK(bundle.ReadChapter(0, record) == BundleStatus::kMisused, "a record was had of a file not open");
+    BN_FUZZ_CHECK(bundle.ReadChapter(0) == std::unexpected(BundleStatus::kMisused),
+                  "a record was had of a file not open");
     BN_FUZZ_CHECK(bundle.BeginCommit(0, record) == BundleStatus::kMisused, "a file not open took a chapter");
     return 0;
   }
@@ -427,18 +426,19 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
       past = stringAt + length > strings.bytes;
     }
     std::array<std::uint8_t, 23> room{};
-    std::string_view text = "not read";
     const std::size_t reads = storage.reads.size();
-    const BundleStatus read = bundle.ReadString(static_cast<BundleString>(which), room, text);
+    const std::expected<std::string_view, BundleStatus> read =
+        bundle.ReadString(static_cast<BundleString>(which), room);
     BN_FUZZ_CHECK(storage.reads.size() <= reads + 10, "a string took more than ten reads of storage");
     if (past) {
-      BN_FUZZ_CHECK(read == BundleStatus::kDamaged && text.empty(), "a string past the table's end was read");
+      BN_FUZZ_CHECK(read == std::unexpected(BundleStatus::kDamaged), "a string past the table's end was read");
       continue;
     }
     const std::size_t kept = std::min<std::size_t>(length, room.size());
-    BN_FUZZ_CHECK(read == BundleStatus::kOk && text.size() == kept &&
-                      static_cast<const void*>(text.data()) == static_cast<const void*>(room.data()),
-                  "a string was not read, or not as much of it as there is room for");
+    BN_FUZZ_CHECK(
+        read && read->size() == kept && static_cast<const void*>(read->data()) == static_cast<const void*>(room.data()),
+        "a string was not read, or not as much of it as there is room for");
+    const std::string_view text = *read;
     BN_FUZZ_CHECK(
         std::equal(text.begin(), text.end(), given.begin() + static_cast<std::ptrdiff_t>(strings.offset + stringAt),
                    [](char got, std::uint8_t held) { return static_cast<std::uint8_t>(got) == held; }),
@@ -450,7 +450,9 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   // The records.
   std::vector<BundleChapter> before;
   for (std::size_t chapter = 0; chapter < std::min(documents, kLookedAt); ++chapter) {
-    BN_FUZZ_CHECK(bundle.ReadChapter(chapter, record) == BundleStatus::kOk, "a chapter's record could not be read");
+    const std::expected<BundleChapter, BundleStatus> read = bundle.ReadChapter(chapter);
+    BN_FUZZ_CHECK(read.has_value(), "a chapter's record could not be read");
+    record = *read;
     CheckRecord(bundle, record);
     std::array<std::uint8_t, bn::epub::kBundleChapterBytes> stored{};
     bn::epub::StoreBundleChapter(record, stored);
@@ -459,19 +461,20 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
                   "a chapter's record is not the one in the slot in force");
     before.push_back(record);
   }
-  BN_FUZZ_CHECK(bundle.ReadChapter(documents, record) == BundleStatus::kMisused, "a record past the last was read");
-  BundleFile entry;
+  BN_FUZZ_CHECK(bundle.ReadChapter(documents) == std::unexpected(BundleStatus::kMisused),
+                "a record past the last was read");
   if (documents != 0) {
-    BN_FUZZ_CHECK(bundle.ReadSpine(0, entry) == BundleStatus::kOk, "the first document's record could not be read");
-    BN_FUZZ_CHECK(bundle.ReadSpine(documents - 1, entry) == BundleStatus::kOk, "nor the last's");
+    BN_FUZZ_CHECK(bundle.ReadSpine(0).has_value(), "the first document's record could not be read");
+    BN_FUZZ_CHECK(bundle.ReadSpine(documents - 1).has_value(), "nor the last's");
   }
-  BN_FUZZ_CHECK(bundle.ReadSpine(documents, entry) == BundleStatus::kMisused, "a document past the last was read");
+  BN_FUZZ_CHECK(bundle.ReadSpine(documents) == std::unexpected(BundleStatus::kMisused),
+                "a document past the last was read");
   const std::size_t pictures = bundle.Book().pictures;
   if (pictures != 0) {
-    BN_FUZZ_CHECK(bundle.ReadPicture(pictures - 1, entry) == BundleStatus::kOk,
-                  "the last picture's record could not be read");
+    BN_FUZZ_CHECK(bundle.ReadPicture(pictures - 1).has_value(), "the last picture's record could not be read");
   }
-  BN_FUZZ_CHECK(bundle.ReadPicture(pictures, entry) == BundleStatus::kMisused, "a picture past the last was read");
+  BN_FUZZ_CHECK(bundle.ReadPicture(pictures) == std::unexpected(BundleStatus::kMisused),
+                "a picture past the last was read");
 
   // Checks the tables against their checksums.
   for (std::size_t table = 0; table < bn::epub::kBundleTables; ++table) {
@@ -583,8 +586,9 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   BN_FUZZ_CHECK(bundle.DataEnd() == lastEnd, "the segments end elsewhere once opened again");
   BN_FUZZ_CHECK(bundle.Totals() == said, "the chapters come to something else once opened again");
   for (std::size_t other = 0; other < after.size(); ++other) {
-    BN_FUZZ_CHECK(bundle.ReadChapter(other, record) == BundleStatus::kOk, "a record could not be read after a commit");
-    BN_FUZZ_CHECK(record == after[other], "a record is not as it was, or as committed");
+    const std::expected<BundleChapter, BundleStatus> read = bundle.ReadChapter(other);
+    BN_FUZZ_CHECK(read.has_value(), "a record could not be read after a commit");
+    BN_FUZZ_CHECK(*read == after[other], "a record is not as it was, or as committed");
   }
   const Bytes& now = storage.Contents(kPath);
   if (segmentBytes != 0) {

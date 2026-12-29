@@ -5,6 +5,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <string>
 #include <string_view>
 
@@ -116,19 +117,19 @@ bool StartBook(core::Storage& card) noexcept {
   }
   const auto path = reader::BookPath(kName);
   if (GlyphTrialResumes()) {
-    core::FileInfo info;
-    return card.Stat(path, info) == StorageStatus::kOk && info.size == kBookBytes &&
-           card.Stat(reader::kSettingsPath, info) == StorageStatus::kOk &&
-           card.Stat(PlacePath(), info) == StorageStatus::kOk;
+    const std::expected<core::FileInfo, StorageStatus> book = card.Stat(path);
+    return book && book->size == kBookBytes && card.Stat(reader::kSettingsPath).has_value() &&
+           card.Stat(PlacePath()).has_value();
   }
   const auto made = core::MakeDirectories(card, reader::kBooksFolder);
   if (made != StorageStatus::kOk && made != StorageStatus::kExists) {
     return false;
   }
-  core::FileHandle file = core::kNoFile;
-  if (card.Open(path, core::OpenMode::kCreate, file) != StorageStatus::kOk) {
+  const std::expected<core::FileHandle, StorageStatus> opened = card.Open(path, core::OpenMode::kCreate);
+  if (!opened) {
     return false;
   }
+  const core::FileHandle file = *opened;
   const bool wrote =
       card.WriteAt(file, 0, {kBook, kBookBytes}) == StorageStatus::kOk && card.Sync(file) == StorageStatus::kOk;
   card.Close(file);

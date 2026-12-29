@@ -1,6 +1,7 @@
 #include "draw/letter.h"
 
 #include <algorithm>
+#include <expected>
 
 #include "draw/flatten.h"
 #include "draw/outline.h"
@@ -51,23 +52,23 @@ const char* LetterStatusName(LetterStatus status) noexcept {
   return "unknown";
 }
 
-LetterStatus LetterPainter::Measure(const OutlineGlyph& glyph, std::uint16_t units, Fixed size,
-                                    LetterMeasures& measures) noexcept {
-  measures = LetterMeasures{};
+std::expected<LetterMeasures, LetterStatus> LetterPainter::Measure(const OutlineGlyph& glyph, std::uint16_t units,
+                                                                   Fixed size) noexcept {
   if (units == 0 || size <= 0 || size > kMostSize) {
-    return LetterStatus::kBadSize;
+    return std::unexpected(LetterStatus::kBadSize);
   }
   OutlineBox box;
   std::uint32_t points = 0;
   if (!OutlineReader::Measure(glyph.outline, box, points)) {
-    return LetterStatus::kDamaged;
+    return std::unexpected(LetterStatus::kDamaged);
   }
+  LetterMeasures measures;
   // To the nearest quarter of a pixel.
   const std::int64_t quarters =
       ShiftDown(((std::int64_t{glyph.advance} * size * 4) / units) + (kFixedOne / 2), kFixedBits);
   measures.advance = static_cast<std::uint16_t>(std::min<std::int64_t>(quarters, 65535));
   if (!box.any) {
-    return LetterStatus::kOk;
+    return measures;
   }
   const Coefficient scale = ScaleOf(size, units);
   const std::int64_t left = WholeBelow(InPixels(box.left, scale));
@@ -76,17 +77,16 @@ LetterStatus LetterPainter::Measure(const OutlineGlyph& glyph, std::uint16_t uni
   const std::int64_t top = WholeAbove(InPixels(box.top, scale));
   if (right - left > kMostPixels || top - bottom > kMostPixels || left < -kFurthest || left > kFurthest ||
       top < -kFurthest || top > kFurthest) {
-    measures = LetterMeasures{};
-    return LetterStatus::kTooLarge;
+    return std::unexpected(LetterStatus::kTooLarge);
   }
   if (right == left || top == bottom) {
-    return LetterStatus::kOk;  // No part of it covers a pixel.
+    return measures;  // No part of it covers a pixel.
   }
   measures.width = static_cast<std::uint8_t>(right - left);
   measures.height = static_cast<std::uint8_t>(top - bottom);
   measures.left = static_cast<std::int16_t>(left);
   measures.top = static_cast<std::int16_t>(top);
-  return LetterStatus::kOk;
+  return measures;
 }
 
 std::uint32_t LetterPainter::CapitalsAt(const OutlineFace& face, Fixed size) noexcept {
@@ -117,9 +117,10 @@ LetterStatus LetterPainter::Begin(const OutlineGlyph& glyph, std::uint16_t units
   lines_ = 0;
   cellsTouched_ = 0;
   pixelsVisited_ = 0;
-  status_ = Measure(glyph, units, size, measures_);
+  const std::expected<LetterMeasures, LetterStatus> measures = Measure(glyph, units, size);
+  measures_ = measures.value_or(LetterMeasures{});
+  status_ = measures ? LetterStatus::kOk : measures.error();
   if (status_ != LetterStatus::kOk) {
-    measures_ = LetterMeasures{};
     return status_;
   }
   const std::size_t width = measures_.width;

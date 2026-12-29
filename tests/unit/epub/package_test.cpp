@@ -140,9 +140,9 @@ struct PackageFixture {
 
   // The entry of a document of the spine, read again from the directory.
   bn::epub::ZipEntry EntryOf(const bn::epub::SpineItem& item) {
-    bn::epub::ZipEntry entry;
-    EXPECT_EQ(archive.ReadEntry(item.record, entry), bn::epub::ZipStatus::kOk);
-    return entry;
+    const std::expected<bn::epub::ZipEntry, bn::epub::ZipStatus> entry = archive.ReadEntry(item.record);
+    EXPECT_TRUE(entry.has_value());
+    return entry.value_or(bn::epub::ZipEntry{});
   }
 
   // The package's checksum, or 0 if an entry could not be read for it.
@@ -159,9 +159,9 @@ struct PackageFixture {
       return "-";
     }
     std::array<char, 600> name{};
-    std::size_t length = 0;
-    EXPECT_EQ(bn::epub::ReadZipEntryName(entries, *entry, name, length), bn::epub::ZipStatus::kOk);
-    return {name.data(), std::min(length, name.size())};
+    const std::expected<std::size_t, bn::epub::ZipStatus> length = bn::epub::ReadZipEntryName(entries, *entry, name);
+    EXPECT_TRUE(length.has_value());
+    return {name.data(), std::min<std::size_t>(length.value_or(0), name.size())};
   }
 
   // The spine as bn-epub prints it: "+ xhtml path" for each document, '-'
@@ -1902,8 +1902,9 @@ TEST(Package, ReturnsTheSpineIndexOfAPath) {
 // Returns an entry as the checksum's lines show it, from what the ZIP
 // file's directory records for the file of that name.
 std::string EntryLine(PackageFixture& f, const std::string& name) {
-  bn::epub::ZipEntry found;
-  EXPECT_EQ(f.archive.Find(name, found), bn::epub::ZipStatus::kOk) << name;
+  const std::expected<bn::epub::ZipEntry, bn::epub::ZipStatus> read = f.archive.Find(name);
+  EXPECT_TRUE(read.has_value()) << name;
+  const bn::epub::ZipEntry found = read.value_or(bn::epub::ZipEntry{});
   std::array<char, 16> crc{};
   std::snprintf(crc.data(), crc.size(), "%08x", static_cast<unsigned>(found.crc32));
   return std::to_string(found.headerOffset) + " " + std::to_string(found.size) + " " + crc.data();

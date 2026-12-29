@@ -1209,11 +1209,11 @@ struct SegmentFixture {
 
   // Opens the chapter of that number to be read.
   SegmentStatus OpenChapter(std::size_t chapter) {
-    BundleChapter record;
-    if (bundle.ReadChapter(chapter, record) != BundleStatus::kOk) {
+    const std::expected<BundleChapter, BundleStatus> record = bundle.ReadChapter(chapter);
+    if (!record) {
       return SegmentStatus::kStoreFailed;
     }
-    return reader.Open(file, record);
+    return reader.Open(file, *record);
   }
 
   // Reads the next block to its end with the segment reader, and fills in
@@ -1704,9 +1704,9 @@ TEST(Segment, KeepsTheCharactersItsTextUsesAndReportsWhenSomeHadNoRoom) {
     text += static_cast<char>(0x80U | (character & 0x3FU));
   }
   f.WriteAndCommit(1, {Begin(SegmentBlockKind::kParagraph, 0), TextOp(text), Simple(Op::What::kEnd)});
-  BundleChapter record;
-  ASSERT_EQ(f.bundle.ReadChapter(1, record), BundleStatus::kOk);
-  EXPECT_EQ(record.leftOut, 1U);
+  const std::expected<BundleChapter, BundleStatus> record = f.bundle.ReadChapter(1);
+  ASSERT_TRUE(record.has_value());
+  EXPECT_EQ(record->leftOut, 1U);
   ASSERT_EQ(f.OpenChapter(1), SegmentStatus::kOk);
   EXPECT_EQ(f.reader.CharacterRows(), bn::epub::kCharacterSetRows);
   EXPECT_FALSE(f.reader.CharactersWhole());
@@ -1737,9 +1737,9 @@ TEST(Segment, KeepsNoCharactersWhenTheWriterHasNoMemoryForThem) {
   // them.
   f.WriteAndCommit(0,
                    {Begin(SegmentBlockKind::kParagraph, 0), TextOp("ba\xC3\xA9\xE4\xB8\xAD"), Simple(Op::What::kEnd)});
-  BundleChapter record;
-  ASSERT_EQ(f.bundle.ReadChapter(0, record), BundleStatus::kOk);
-  EXPECT_EQ(record.leftOut, 0U);
+  const std::expected<BundleChapter, BundleStatus> record = f.bundle.ReadChapter(0);
+  ASSERT_TRUE(record.has_value());
+  EXPECT_EQ(record->leftOut, 0U);
   ASSERT_EQ(f.OpenChapter(0), SegmentStatus::kOk);
   EXPECT_EQ(f.reader.CharacterRows(), 0U);
   EXPECT_FALSE(f.reader.CharactersWhole());
@@ -2036,9 +2036,9 @@ TEST(SegmentReader, BeginsAnotherSearchOnceItHasGivenOneUpBetweenAnyTwoSteps) {
     EXPECT_EQ(f.ReadWholeBlock(got), SegmentStatus::kOk);
   }
   // An opening that is given up leaves the segment closed.
-  BundleChapter record;
-  ASSERT_EQ(f.bundle.ReadChapter(1, record), BundleStatus::kOk);
-  ASSERT_EQ(f.reader.BeginOpen(f.file, record), SegmentStatus::kOk);
+  const std::expected<BundleChapter, BundleStatus> record = f.bundle.ReadChapter(1);
+  ASSERT_TRUE(record.has_value());
+  ASSERT_EQ(f.reader.BeginOpen(f.file, *record), SegmentStatus::kOk);
   f.reader.GiveUp();
   EXPECT_FALSE(f.reader.Step());
   EXPECT_FALSE(f.reader.IsOpen());
@@ -2355,16 +2355,13 @@ TEST(SegmentWriter, MeasuresEachTablesColumnsSoThatTheSegmentReaderReturnsThem) 
   ASSERT_EQ(f.OpenChapter(0), SegmentStatus::kOk);
   EXPECT_EQ(f.reader.Tables(), 2U);
   std::array<SegmentColumn, 16> columns{};
-  std::size_t count = 99;
   for (const WantTable& table : want.tables) {
-    ASSERT_EQ(f.reader.ReadColumns(table.first, columns, count), SegmentStatus::kOk);
-    ASSERT_EQ(count, table.columns.size());
+    ASSERT_EQ(f.reader.ReadColumns(table.first, columns), table.columns.size());
     EXPECT_TRUE(std::equal(table.columns.begin(), table.columns.end(), columns.begin()));
     EXPECT_TRUE(f.reader.MayHaveColumns(table.first)) << table.first;
   }
   for (const std::uint32_t none : {0U, 2U, 8U, 11U, 400U}) {
-    ASSERT_EQ(f.reader.ReadColumns(none, columns, count), SegmentStatus::kOk);
-    EXPECT_EQ(count, 0U) << none;
+    EXPECT_EQ(f.reader.ReadColumns(none, columns), 0U) << none;
     EXPECT_FALSE(f.reader.MayHaveColumns(none)) << none;
   }
   ASSERT_EQ(f.reader.SeekStart(), SegmentStatus::kOk);
@@ -2390,10 +2387,8 @@ TEST(SegmentWriter, MeasuresEachTablesColumnsSoThatTheSegmentReaderReturnsThem) 
   EXPECT_TRUE(walkedMany.wrong.empty()) << (walkedMany.wrong.empty() ? "" : walkedMany.wrong.front());
   EXPECT_TRUE(walkedMany.tables == wantMany.tables);
   ASSERT_EQ(f.OpenChapter(1), SegmentStatus::kOk);
-  ASSERT_EQ(f.reader.ReadColumns(126, columns, count), SegmentStatus::kOk);
-  EXPECT_EQ(count, 2U);
-  ASSERT_EQ(f.reader.ReadColumns(128, columns, count), SegmentStatus::kOk);
-  EXPECT_EQ(count, 0U) << "the sixty-fifth table";
+  EXPECT_EQ(f.reader.ReadColumns(126, columns), 2U);
+  EXPECT_EQ(f.reader.ReadColumns(128, columns), 0U) << "the sixty-fifth table";
   EXPECT_TRUE(f.reader.MayHaveColumns(128)) << "its page is among those left out";
 }
 
@@ -2926,8 +2921,8 @@ TEST(SegmentReader, ReportsDamageOrReadsAsWrittenWhicheverBitOfTheFourBytesBefor
   const std::vector<Op> ops = ChapterOfPages();
   const Want want = Expected(ops);
   f.WriteAndCommit(0, ops);
-  BundleChapter record;
-  ASSERT_EQ(f.bundle.ReadChapter(0, record), BundleStatus::kOk);
+  const std::expected<BundleChapter, BundleStatus> record = f.bundle.ReadChapter(0);
+  ASSERT_TRUE(record.has_value());
   const Bytes sound = f.OnCard();
 
   // Where each page begins that has a block or an item after it, which code that
@@ -2935,7 +2930,7 @@ TEST(SegmentReader, ReportsDamageOrReadsAsWrittenWhicheverBitOfTheFourBytesBefor
   std::vector<std::size_t> passed;
   std::vector<std::size_t> last;  // The pages since the last block.
   Bytes kinds;
-  for (std::size_t at = record.segmentOffset; at < std::size_t{record.segmentOffset} + record.directoryOffset;
+  for (std::size_t at = record->segmentOffset; at < std::size_t{record->segmentOffset} + record->directoryOffset;
        at += 4 + U16(sound, at + 2)) {
     if (sound[at] >= 0xF0) {
       last.push_back(at);
@@ -3374,8 +3369,8 @@ TEST(SegmentReader, RejectsARecordThatDescribesNoSegmentAndRequestsOutOfOrder) {
   SegmentFixture f;
   f.MakeBundle(2);
   f.WriteAndCommit(0, MakeChapter(41, 20));
-  BundleChapter record;
-  ASSERT_EQ(f.bundle.ReadChapter(0, record), BundleStatus::kOk);
+  const std::expected<BundleChapter, BundleStatus> record = f.bundle.ReadChapter(0);
+  ASSERT_TRUE(record.has_value());
   // Nothing from a segment that is not open.
   SegmentBlock block;
   SegmentItem item;
@@ -3386,34 +3381,34 @@ TEST(SegmentReader, RejectsARecordThatDescribesNoSegmentAndRequestsOutOfOrder) {
   EXPECT_EQ(f.reader.Language(1), "");
 
   // A chapter that was not imported has no segment to open.
-  BundleChapter other;
-  ASSERT_EQ(f.bundle.ReadChapter(1, other), BundleStatus::kOk);
-  EXPECT_EQ(f.reader.Open(f.file, other), SegmentStatus::kMisused);
+  const std::expected<BundleChapter, BundleStatus> other = f.bundle.ReadChapter(1);
+  ASSERT_TRUE(other.has_value());
+  EXPECT_EQ(f.reader.Open(f.file, *other), SegmentStatus::kMisused);
   // A record with values that cannot be right.
   const auto opens = [&f](BundleChapter changed) { return f.reader.Open(f.file, changed); };
-  BundleChapter changed = record;
+  BundleChapter changed = *record;
   changed.segmentOffset = static_cast<std::uint32_t>(f.OnCard().size());
   EXPECT_EQ(opens(changed), SegmentStatus::kDamaged) << "a segment past the file's end";
-  changed = record;
-  changed.directoryOffset = record.segmentBytes - 10;
+  changed = *record;
+  changed.directoryOffset = record->segmentBytes - 10;
   EXPECT_EQ(opens(changed), SegmentStatus::kDamaged) << "a directory that runs past the end of its segment";
-  changed = record;
+  changed = *record;
   changed.directoryBytes = 19;
   EXPECT_EQ(opens(changed), SegmentStatus::kDamaged) << "a directory too short to be one";
-  changed = record;
+  changed = *record;
   changed.directoryChecksum ^= 1U;
   EXPECT_EQ(opens(changed), SegmentStatus::kDamaged);
-  changed = record;
+  changed = *record;
   ++changed.blocks;
   EXPECT_EQ(opens(changed), SegmentStatus::kDamaged) << "a record and a directory that do not agree";
-  changed = record;
+  changed = *record;
   ++changed.characters;
   EXPECT_EQ(opens(changed), SegmentStatus::kDamaged);
   EXPECT_FALSE(f.reader.IsOpen());
 
   // Open: one request at a time, and an item only from a block whose head was
   // read.
-  ASSERT_EQ(f.reader.BeginOpen(f.file, record), SegmentStatus::kOk);
+  ASSERT_EQ(f.reader.BeginOpen(f.file, *record), SegmentStatus::kOk);
   EXPECT_EQ(f.reader.SeekStart(), SegmentStatus::kMisused) << "while it is being opened";
   while (f.reader.Step()) {
   }
@@ -3442,8 +3437,8 @@ TEST(SegmentReader, EndsInAStatusWhenStorageFails) {
   const std::vector<Op> ops = MakeChapter(51, 400);
   const Want want = Expected(ops);
   f.WriteAndCommit(0, ops);
-  BundleChapter record;
-  ASSERT_EQ(f.bundle.ReadChapter(0, record), BundleStatus::kOk);
+  const std::expected<BundleChapter, BundleStatus> record = f.bundle.ReadChapter(0);
+  ASSERT_TRUE(record.has_value());
   f.storage.failReads = true;
   // The file's own buffer may already hold the bytes requested, so each request
   // goes to a newly opened file.
@@ -3453,10 +3448,10 @@ TEST(SegmentReader, EndsInAStatusWhenStorageFails) {
   };
   fresh();
   f.storage.failReads = true;
-  EXPECT_EQ(f.reader.Open(f.file, record), SegmentStatus::kStoreFailed);
+  EXPECT_EQ(f.reader.Open(f.file, *record), SegmentStatus::kStoreFailed);
   EXPECT_FALSE(f.reader.IsOpen());
   fresh();
-  ASSERT_EQ(f.reader.Open(f.file, record), SegmentStatus::kOk);
+  ASSERT_EQ(f.reader.Open(f.file, *record), SegmentStatus::kOk);
   ASSERT_EQ(f.reader.FindBlock(399), SegmentStatus::kOk);
   const SegmentPlace last = f.reader.Place();
   f.storage.failReads = true;
@@ -3530,9 +3525,9 @@ TEST(Segment, LeavesAChapterWholeOrAbsentWheneverThePowerFails) {
         return true;
       };
       EXPECT_TRUE(readsAs(0, wantFirst)) << "the chapter committed before was lost at cut " << cut;
-      BundleChapter record;
-      ASSERT_EQ(f.bundle.ReadChapter(2, record), BundleStatus::kOk);
-      if (record.state == ChapterState::kNotImported) {
+      const std::expected<BundleChapter, BundleStatus> record = f.bundle.ReadChapter(2);
+      ASSERT_TRUE(record.has_value());
+      if (record->state == ChapterState::kNotImported) {
         continue;
       }
       ++imported;

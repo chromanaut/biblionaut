@@ -184,6 +184,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <span>
 #include <string>
 #include <string_view>
@@ -1066,10 +1067,10 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
                   "a capital has no size, or no face");
     std::int64_t tail = 0;  // How far the capital's ink reaches below its baseline.
     for (std::size_t i = 0; i < letter.glyphs; ++i) {
-      bn::draw::LetterMeasures glyph;
-      BN_FUZZ_CHECK(bn::draw::LetterPainter::Measure(letter.glyph.at(i), letter.face.Units(), letter.size, glyph) ==
-                        bn::draw::LetterStatus::kOk,
-                    "a capital's glyph cannot be drawn at its size");
+      const std::expected<bn::draw::LetterMeasures, bn::draw::LetterStatus> measured =
+          bn::draw::LetterPainter::Measure(letter.glyph.at(i), letter.face.Units(), letter.size);
+      BN_FUZZ_CHECK(measured.has_value(), "a capital's glyph cannot be drawn at its size");
+      const bn::draw::LetterMeasures& glyph = *measured;
       BN_FUZZ_CHECK(i != 0 || glyph.width == 0 || letter.pen[0] + glyph.left == 0,
                     "a capital's ink does not begin where it stands");
       BN_FUZZ_CHECK(letter.pen.at(i) + glyph.left + glyph.width <= letter.across,

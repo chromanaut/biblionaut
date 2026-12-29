@@ -74,10 +74,12 @@ class OpenBundle {
   // Reads the record of an imported chapter. Returns false, and prints why,
   // if the chapter was not imported or does not exist.
   bool Imported(std::size_t number, BundleChapter& record) {
-    if (number >= bundle.Book().documents || bundle.ReadChapter(number, record) != BundleStatus::kOk) {
+    const std::expected<BundleChapter, BundleStatus> read = bundle.ReadChapter(number);
+    if (!read) {
       std::fprintf(stderr, "error: the bundle has no chapter %zu\n", number);
       return false;
     }
+    record = *read;
     if (!epub::HoldsText(record.state)) {
       std::fprintf(stderr, "error: chapter %zu is not imported\n", number);
       return false;

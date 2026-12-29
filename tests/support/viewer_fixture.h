@@ -304,13 +304,14 @@ struct Fixture {
     alignas(4) std::array<std::uint8_t, 4096> page{};
     bn::core::BlockFile file{fileBuffer};
     bn::epub::Bundle bundle{page};
-    bn::epub::BundleChapter record;
-    if (file.Open(storage, BundleOf(name), bn::core::OpenMode::kRead) != bn::core::StorageStatus::kOk ||
-        bundle.Open(file) != bn::epub::BundleStatus::kOk ||
-        bundle.ReadChapter(chapter, record) != bn::epub::BundleStatus::kOk) {
-      ADD_FAILURE() << "the bundle could not be read";
+    if (file.Open(storage, BundleOf(name), bn::core::OpenMode::kRead) == bn::core::StorageStatus::kOk &&
+        bundle.Open(file) == bn::epub::BundleStatus::kOk) {
+      if (const std::expected<bn::epub::BundleChapter, bn::epub::BundleStatus> record = bundle.ReadChapter(chapter)) {
+        return record->state;
+      }
     }
-    return record.state;
+    ADD_FAILURE() << "the bundle could not be read";
+    return bn::epub::ChapterState::kNotImported;
   }
   // Advances the clock by `us`, then runs the loop until it settles (Settle()).
   void Wait(std::uint64_t us) {
@@ -334,8 +335,9 @@ struct Fixture {
   // them: none where the card cannot be read.
   std::vector<std::string> CardBooks() {
     std::vector<std::string> books;
-    bn::core::DirectoryHandle directory = bn::core::kNoDirectory;
-    if (storage.OpenDirectory(bn::reader::kBooksFolder, directory) != bn::core::StorageStatus::kOk) {
+    const bn::core::DirectoryHandle directory =
+        storage.OpenDirectory(bn::reader::kBooksFolder).value_or(bn::core::kNoDirectory);
+    if (directory == bn::core::kNoDirectory) {
       return books;
     }
     std::array<char, bn::core::Storage::kMaxPath> name{};

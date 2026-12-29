@@ -46,8 +46,8 @@ TEST(FileByteStore, ReadsAFileAtAnyPlaceWithOneReadOfTheStorageEach) {
   FakeStorage storage;
   ASSERT_EQ(storage.Start(), bn::core::StorageStatus::kOk);
   storage.Put("/a", {10, 11, 12, 13, 14, 15, 16});
-  bn::core::FileHandle file = bn::core::kNoFile;
-  ASSERT_EQ(storage.Open("/a", bn::core::OpenMode::kRead, file), bn::core::StorageStatus::kOk);
+  const bn::core::FileHandle file = storage.Open("/a", bn::core::OpenMode::kRead).value_or(bn::core::kNoFile);
+  ASSERT_NE(file, bn::core::kNoFile);
   FileByteStore store(storage, file);
   std::array<std::uint8_t, 3> buffer{};
 
@@ -69,8 +69,8 @@ TEST(FileByteStore, ReportsAReadThatTheStorageFails) {
   FakeStorage storage;
   ASSERT_EQ(storage.Start(), bn::core::StorageStatus::kOk);
   storage.Put("/a", {1, 2, 3});
-  bn::core::FileHandle file = bn::core::kNoFile;
-  ASSERT_EQ(storage.Open("/a", bn::core::OpenMode::kRead, file), bn::core::StorageStatus::kOk);
+  const bn::core::FileHandle file = storage.Open("/a", bn::core::OpenMode::kRead).value_or(bn::core::kNoFile);
+  ASSERT_NE(file, bn::core::kNoFile);
   storage.Close(file);
   FileByteStore store(storage, file);
   std::array<std::uint8_t, 3> buffer{};

@@ -1,6 +1,7 @@
 #include "core/file_replacement.h"
 
 #include <cstring>
+#include <expected>
 
 namespace bn::core {
 
@@ -107,13 +108,8 @@ StorageStatus RecoverReplacement(Storage& storage, std::string_view path) noexce
   // Contents that were complete become the file, whether or not the old
   // file had been removed yet.
   const std::string_view next = WithSuffix(path, kComplete, buffer);
-  FileInfo info;
-  status = storage.Stat(next, info);
-  if (status == StorageStatus::kNotFound) {
-    return StorageStatus::kOk;
-  }
-  if (status != StorageStatus::kOk) {
-    return status;
+  if (const std::expected<FileInfo, StorageStatus> found = storage.Stat(next); !found) {
+    return found.error() == StorageStatus::kNotFound ? StorageStatus::kOk : found.error();
   }
   status = RemoveIfThere(storage, path);
   if (status != StorageStatus::kOk) {

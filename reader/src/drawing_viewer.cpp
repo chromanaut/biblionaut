@@ -172,10 +172,11 @@ void DrawingViewer::Start() noexcept {
   state_ = State::kReady;
 
   const std::uint64_t until = clock_.NowUs() + kSliceUs;
-  const core::StorageStatus opened = storage_.OpenDirectory(folder_, directory_);
-  if (opened != core::StorageStatus::kOk) {
+  const std::expected<core::DirectoryHandle, core::StorageStatus> opened = storage_.OpenDirectory(folder_);
+  directory_ = opened.value_or(core::kNoDirectory);
+  if (!opened) {
     // A card with no drawings folder has nothing to show.
-    FinishListing(opened == core::StorageStatus::kNotFound ? core::StorageStatus::kOk : opened);
+    FinishListing(opened.error() == core::StorageStatus::kNotFound ? core::StorageStatus::kOk : opened.error());
     return;
   }
   phase_ = Phase::kListing;
@@ -762,8 +763,9 @@ void DrawingViewer::Begin(std::size_t index) noexcept {
   // The key the cache would store it under, so far: its file.
   {
     const std::string path = folder_ + "/" + names_[index];
-    core::FileInfo info;
-    known_ = storage_.Stat(path, info) == core::StorageStatus::kOk;
+    const std::expected<core::FileInfo, core::StorageStatus> found = storage_.Stat(path);
+    known_ = found.has_value();
+    const core::FileInfo info = found.value_or(core::FileInfo{});
     const std::uint64_t source = draw::PictureKey::PathHash(path);
     key_ = {.source = source,
             .sourceSize = info.size,
@@ -797,7 +799,8 @@ void DrawingViewer::Begin(std::size_t index) noexcept {
   }
   const std::string path = folder_ + "/" + names_[index];
   std::expected<std::uint32_t, core::StorageStatus> size = std::unexpected(core::StorageStatus::kFailed);
-  if (storage_.Open(path, core::OpenMode::kRead, file_) == core::StorageStatus::kOk) {
+  file_ = storage_.Open(path, core::OpenMode::kRead).value_or(core::kNoFile);
+  if (file_ != core::kNoFile) {
     size = storage_.Size(file_);
   }
   if (!size) {
@@ -907,12 +910,10 @@ bool DrawingViewer::FeedSome(std::uint64_t until) noexcept {
       if (fileFailed_ || offset_ >= fileSize_) {
         return true;
       }
-      std::size_t read = 0;
       const std::uint64_t reading = clock_.NowUs();
-      const bool readOk =
-          storage_.ReadAt(file_, offset_, {chunk_.get(), kReadBytes}, read) == core::StorageStatus::kOk && read != 0;
+      const std::size_t read = storage_.ReadAt(file_, offset_, {chunk_.get(), kReadBytes}).value_or(0);
       readingUs_ += clock_.NowUs() - reading;
-      if (!readOk) {
+      if (read == 0) {
         fileFailed_ = true;
         return true;
       }
@@ -1014,18 +1015,19 @@ bool DrawingViewer::Replay(std::uint64_t until) noexcept {
 bool DrawingViewer::CardSpool::Open(std::string_view path) noexcept {
   Close();
   size_ = 0;
-  core::StorageStatus opened = storage_.Open(path, core::OpenMode::kCreate, file_);
+  std::expected<core::FileHandle, core::StorageStatus> opened = storage_.Open(path, core::OpenMode::kCreate);
   const std::size_t slash = path.rfind('/');
-  if (opened == core::StorageStatus::kNotFound && slash != std::string_view::npos && slash > 0) {
+  if (!opened && opened.error() == core::StorageStatus::kNotFound && slash != std::string_view::npos && slash > 0) {
     // The folder that holds the file is missing: create it, and try again.
     std::string_view folder = path;
     folder.remove_suffix(path.size() - slash);
     const core::StorageStatus made = core::MakeDirectories(storage_, folder);
     if (made == core::StorageStatus::kOk || made == core::StorageStatus::kExists) {
-      opened = storage_.Open(path, core::OpenMode::kCreate, file_);
+      opened = storage_.Open(path, core::OpenMode::kCreate);
     }
   }
-  return opened == core::StorageStatus::kOk;
+  file_ = opened.value_or(core::kNoFile);
+  return opened.has_value();
 }
 
 void DrawingViewer::CardSpool::Close() noexcept {
@@ -1080,12 +1082,13 @@ bool DrawingViewer::CardSpool::ReadAt(std::uint32_t offset, std::span<std::uint8
     return false;
   }
   const std::uint64_t started = clock_.NowUs();
-  std::size_t read = 0;
-  const bool ok = file_ != core::kNoFile && storage_.ReadAt(file_, offset, bytes, read) == core::StorageStatus::kOk &&
-                  read == bytes.size();
+  std::expected<std::size_t, core::StorageStatus> read = std::unexpected(core::StorageStatus::kFailed);
+  if (file_ != core::kNoFile) {
+    read = storage_.ReadAt(file_, offset, bytes);
+  }
   readingUs += clock_.NowUs() - started;
-  bytesRead += read;
-  return ok;
+  bytesRead += read.value_or(0);
+  return read == bytes.size();
 }
 
 void DrawingViewer::Place() noexcept {
@@ -1342,10 +1345,9 @@ bool DrawingViewer::BeginPicture(std::size_t index) noexcept {
   // first scan alone.
   ClosePictureStore();
   if (maker_->WantsFile()) {
-    if (storage_.Open(path, core::OpenMode::kRead, pictureStoreFile_) == core::StorageStatus::kOk) {
+    pictureStoreFile_ = storage_.Open(path, core::OpenMode::kRead).value_or(core::kNoFile);
+    if (pictureStoreFile_ != core::kNoFile) {
       pictureStore_.emplace(storage_, pictureStoreFile_);
-    } else {
-      pictureStoreFile_ = core::kNoFile;
     }
   }
   // As large as fits on the page in the orientation in which the device is

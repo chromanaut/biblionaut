@@ -103,11 +103,11 @@ struct PackageMemory {
 // The path of an entry, read back from the file.
 std::string PathOf(bn::core::BlockFile& file, const bn::epub::ZipEntry& entry) {
   std::vector<char> name(65536);
-  std::size_t length = 0;
-  if (bn::epub::ReadZipEntryName(file, entry, name, length) != ZipStatus::kOk || length > name.size()) {
+  const std::expected<std::size_t, ZipStatus> length = bn::epub::ReadZipEntryName(file, entry, name);
+  if (!length || *length > name.size()) {
     return "(unreadable)";
   }
-  return Printable(std::string_view(name.data(), length));
+  return Printable(std::string_view(name.data(), *length));
 }
 
 // The line that says which file the book's cover is.
@@ -190,11 +190,15 @@ int Info(const std::string& path, const PackageMemory& bytes) {
   // The entries of its documents, which the package leaves in the directory.
   std::vector<bn::epub::ZipEntry> documents(package.Spine().size());
   for (std::size_t i = 0; i < documents.size(); ++i) {
-    if (package.Spine()[i].present &&
-        book.zip.archive.ReadEntry(package.Spine()[i].record, documents[i]) != ZipStatus::kOk) {
+    if (!package.Spine()[i].present) {
+      continue;
+    }
+    const std::expected<bn::epub::ZipEntry, ZipStatus> entry = book.zip.archive.ReadEntry(package.Spine()[i].record);
+    if (!entry) {
       std::fprintf(stderr, "error: cannot read %s\n", path.c_str());
       return 1;
     }
+    documents[i] = *entry;
   }
   const std::expected<std::uint32_t, ZipStatus> checksum = bn::epub::PackageChecksum(package, book.zip.archive);
   if (!checksum) {

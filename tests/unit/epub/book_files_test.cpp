@@ -6,6 +6,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -46,9 +47,9 @@ struct BookFixture {
 
   // Returns the entry of that name, as the directory records it.
   bn::epub::ZipEntry EntryOf(std::string_view name) {
-    bn::epub::ZipEntry entry;
-    EXPECT_EQ(archive.Find(name, entry), ZipStatus::kOk) << name;
-    return entry;
+    const std::expected<bn::epub::ZipEntry, ZipStatus> entry = archive.Find(name);
+    EXPECT_TRUE(entry.has_value()) << name;
+    return entry.value_or(bn::epub::ZipEntry{});
   }
 
   static std::string ReadFrom(bn::core::ByteSource* source) {
@@ -163,17 +164,16 @@ TEST(ZipBookFiles, OpensAFileFromItsPlaceWithoutReadingTheDirectory) {
   const bn::epub::ZipEntry entry = book.EntryOf(last);
   // A search for a name that is not there goes all the way around the
   // directory, and leaves the search back at the start.
-  bn::epub::ZipEntry none;
-  EXPECT_EQ(book.archive.Find("no such file", none), ZipStatus::kNotFound);
+  EXPECT_EQ(book.archive.Find("no such file"), std::unexpected(ZipStatus::kNotFound));
 
   const std::size_t before = book.storage.reads.size();
   EXPECT_EQ(book.Read(last), "<html/>");
   const std::size_t byName = book.storage.reads.size() - before;
-  EXPECT_EQ(book.archive.Find("no such file", none), ZipStatus::kNotFound);
+  EXPECT_EQ(book.archive.Find("no such file"), std::unexpected(ZipStatus::kNotFound));
   // Reading another entry evicts what reading the entry itself left in the
   // entries' buffer, so that opening it again has to read it again.
   EXPECT_EQ(book.Read("OEBPS/text/a-chapter-with-quite-a-long-name-0.xhtml"), "<html/>");
-  EXPECT_EQ(book.archive.Find("no such file", none), ZipStatus::kNotFound);
+  EXPECT_EQ(book.archive.Find("no such file"), std::unexpected(ZipStatus::kNotFound));
   // With the directory's file closed, any read of the directory fails, and
   // opening the entry from its place still succeeds.
   book.directory.Close();

@@ -4,6 +4,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <optional>
 #include <span>
 #include <string_view>
@@ -464,9 +465,10 @@ void ChapterTitles::Finish() noexcept {
   // heading. Resolve that tie only when this window can inherit it.
   if (inherit_ && !readingPrevious_ && !hasStart_ && !leftOutBefore_ && previousHasSeveral_ && previousHasIds_ &&
       complete_ && !cannotPlace_) {
-    if (bundle_->ReadChapter(previousDocument_, record_) != epub::BundleStatus::kOk) {
+    const std::expected<epub::BundleChapter, epub::BundleStatus> record = bundle_->ReadChapter(previousDocument_);
+    if (!record) {
       complete_ = false;
-    } else if (record_.blocks != 0 && record_.segmentBytes != 0) {
+    } else if (record_ = *record; record_.blocks != 0 && record_.segmentBytes != 0) {
       readingPrevious_ = true;
       hasPrevious_ = false;
       entry_ = 0;

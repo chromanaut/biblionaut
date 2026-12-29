@@ -6,6 +6,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <limits>
 #include <string_view>
 #include <tuple>
@@ -1874,9 +1875,10 @@ class DroppedCapitalTest : public testing::Test {
     const bn::draw::OutlineFace face = fonts_.FindOutlines(static_cast<FaceRole>(role), style);
     bn::draw::OutlineGlyph glyph;
     EXPECT_TRUE(face.Find(codePoint, glyph));
-    LetterMeasures measures;
-    EXPECT_EQ(LetterPainter::Measure(glyph, face.Units(), letter.size, measures), LetterStatus::kOk);
-    return measures;
+    const std::expected<LetterMeasures, LetterStatus> measures =
+        LetterPainter::Measure(glyph, face.Units(), letter.size);
+    EXPECT_TRUE(measures.has_value());
+    return measures.value_or(LetterMeasures{});
   }
 
   std::vector<std::uint8_t> image_ = ImageWithOutlines();

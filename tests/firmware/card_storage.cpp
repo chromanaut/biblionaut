@@ -294,9 +294,17 @@ Bytes Pattern(std::size_t size, unsigned seed) {
   return bytes;
 }
 
+// Opens a file and returns the status of that: `file` receives the handle, or
+// kNoFile. The checks below compare statuses, kOk among them.
+StorageStatus OpenFile(std::string_view path, OpenMode mode, FileHandle& file) {
+  const std::expected<FileHandle, StorageStatus> opened = Files().Open(path, mode);
+  file = opened.value_or(bn::core::kNoFile);
+  return opened ? StorageStatus::kOk : opened.error();
+}
+
 StorageStatus Put(const char* path, const Bytes& bytes) {
   FileHandle file = bn::core::kNoFile;
-  StorageStatus status = Files().Open(path, OpenMode::kCreate, file);
+  StorageStatus status = OpenFile(path, OpenMode::kCreate, file);
   if (status != StorageStatus::kOk) {
     return status;
   }
@@ -310,17 +318,16 @@ StorageStatus Put(const char* path, const Bytes& bytes) {
 
 std::optional<Bytes> Get(const char* path) {
   FileHandle file = bn::core::kNoFile;
-  if (Files().Open(path, OpenMode::kRead, file) != StorageStatus::kOk) {
+  if (OpenFile(path, OpenMode::kRead, file) != StorageStatus::kOk) {
     return std::nullopt;
   }
   const std::expected<std::uint32_t, StorageStatus> sized = Files().Size(file);
   CHECK(sized.has_value());
   const std::uint32_t size = *sized;
   Bytes bytes(size);
-  std::size_t read = 0;
-  const StorageStatus status = Files().ReadAt(file, 0, bytes, read);
+  const std::expected<std::size_t, StorageStatus> read = Files().ReadAt(file, 0, bytes);
   Files().Close(file);
-  return status == StorageStatus::kOk && read == size ? std::optional(bytes) : std::nullopt;
+  return read == size ? std::optional(bytes) : std::nullopt;
 }
 
 // Whether `path` holds at least the bytes that a sync reported as written.
@@ -379,7 +386,7 @@ void Begin() {
 void EndsAStalledWriteWellInsideTheWatchdogsTime(std::size_t size) {
   Begin();
   FileHandle file = bn::core::kNoFile;
-  CHECK(Files().Open("/d/new", OpenMode::kCreate, file) == StorageStatus::kOk);
+  CHECK(OpenFile("/d/new", OpenMode::kCreate, file) == StorageStatus::kOk);
   CHECK(Files().Sync(file) == StorageStatus::kOk);
   FailWrites(Fault::kStall, 0, 1);
   const std::int64_t began = now;
@@ -415,7 +422,7 @@ void WaitsForTheSlowestWriteThatACardMayTake() {
 void ReadsACardThatRefusesEveryWrite(Fault fault, std::size_t size) {
   Begin();
   FileHandle book = bn::core::kNoFile;
-  CHECK(Files().Open("/d/synced", OpenMode::kUpdate, book) == StorageStatus::kOk);
+  CHECK(OpenFile("/d/synced", OpenMode::kUpdate, book) == StorageStatus::kOk);
   CHECK(Files().WriteAt(book, kSyncedBytes, Pattern(100, 3)) == StorageStatus::kOk);
   FailWrites(fault, 0, kForever);
   const Bytes more = Pattern(size, 4);
@@ -429,7 +436,7 @@ void ReadsACardThatRefusesEveryWrite(Fault fault, std::size_t size) {
   // More often than FatFS has places for open files.
   for (int tries = 0; tries < 10; ++tries) {
     CHECK(Holds("/d/synced", kSynced));
-    CHECK(Files().Open("/d/synced", OpenMode::kUpdate, book) == StorageStatus::kOk);
+    CHECK(OpenFile("/d/synced", OpenMode::kUpdate, book) == StorageStatus::kOk);
     CHECK(Files().WriteAt(book, 0, more) == StorageStatus::kFailed || Files().Sync(book) == StorageStatus::kFailed);
     Files().Close(book);
   }
@@ -442,7 +449,7 @@ void OpensAFileAgainThatCloseCouldNotWrite(std::optional<Fault> fault) {
   // More often than FatFS has places for open files.
   for (int tries = 0; tries < 10; ++tries) {
     FileHandle file = bn::core::kNoFile;
-    CHECK(Files().Open("/d/synced", OpenMode::kUpdate, file) == StorageStatus::kOk);
+    CHECK(OpenFile("/d/synced", OpenMode::kUpdate, file) == StorageStatus::kOk);
     CHECK(Files().WriteAt(file, kSyncedBytes, Pattern(100, 3)) == StorageStatus::kOk);
     if (fault) {
       FailWrites(*fault, 0, 1);
@@ -459,7 +466,7 @@ void ReportsTheUnsyncedDataOfAnotherFileAsLost() {
   Begin();
   CHECK(Put("/d/place", Pattern(kSector, 5)) == StorageStatus::kOk);
   FileHandle place = bn::core::kNoFile;
-  CHECK(Files().Open("/d/place", OpenMode::kUpdate, place) == StorageStatus::kOk);
+  CHECK(OpenFile("/d/place", OpenMode::kUpdate, place) == StorageStatus::kOk);
   CHECK(Files().WriteAt(place, 10, Pattern(20, 6)) == StorageStatus::kOk);
   FailWrites(Fault::kRefuse, 0, 1);
   CHECK(Put("/d/other", Pattern(4096, 7)) == StorageStatus::kFailed);
@@ -473,14 +480,12 @@ void ReportsTheUnsyncedDataOfAnotherFileAsLost() {
 
 bool Reads(FileHandle file, std::uint32_t offset, std::size_t size, const Bytes& whole) {
   Bytes bytes(size);
-  std::size_t read = 0;
-  return Files().ReadAt(file, offset, bytes, read) == StorageStatus::kOk && read == size &&
-         std::equal(bytes.begin(), bytes.end(), whole.begin() + offset);
+  return Files().ReadAt(file, offset, bytes) == size && std::equal(bytes.begin(), bytes.end(), whole.begin() + offset);
 }
 
 FileHandle Opened(const char* path, OpenMode mode) {
   FileHandle file = bn::core::kNoFile;
-  CHECK(Files().Open(path, mode, file) == StorageStatus::kOk);
+  CHECK(OpenFile(path, mode, file) == StorageStatus::kOk);
   return file;
 }
 
@@ -541,11 +546,11 @@ void GoesOnWithEveryFileThatHasNothingUnsynced(Fault fault, unsigned times) {
     }
     // A file that went on is still open to FatFS too.
     FileHandle writer = bn::core::kNoFile;
-    CHECK(Files().Open("/d/book", OpenMode::kUpdate, writer) == StorageStatus::kFailed);
-    CHECK(Files().Open("/d/clean", OpenMode::kRead, writer) == StorageStatus::kFailed);
+    CHECK(OpenFile("/d/book", OpenMode::kUpdate, writer) == StorageStatus::kFailed);
+    CHECK(OpenFile("/d/clean", OpenMode::kRead, writer) == StorageStatus::kFailed);
     CHECK(Files().Remove("/d/clean") == StorageStatus::kFailed);
     Files().Close(one);
-    CHECK(Files().Open("/d/book", OpenMode::kUpdate, writer) == StorageStatus::kFailed);
+    CHECK(OpenFile("/d/book", OpenMode::kUpdate, writer) == StorageStatus::kFailed);
     Files().Close(two);
     Files().Close(Opened("/d/book", OpenMode::kUpdate));
     Files().Close(small);
@@ -608,11 +613,11 @@ void DoesNotGoOnWithAnotherCard() {
 void LooksForAnotherCardOnceTheCardIsGone() {
   Begin();
   FileHandle file = bn::core::kNoFile;
-  CHECK(Files().Open("/d/new", OpenMode::kCreate, file) == StorageStatus::kOk);
+  CHECK(OpenFile("/d/new", OpenMode::kCreate, file) == StorageStatus::kOk);
   card.present = false;
   CHECK(Files().WriteAt(file, 0, Pattern(4096, 2)) == StorageStatus::kFailed);
   Files().Close(file);
-  CHECK(Files().Open("/d/synced", OpenMode::kRead, file) == StorageStatus::kAbsent);
+  CHECK(OpenFile("/d/synced", OpenMode::kRead, file) == StorageStatus::kAbsent);
   CHECK(Files().Start() == StorageStatus::kAbsent);
   card.present = true;
   CHECK(Files().Start() == StorageStatus::kOk);
@@ -624,7 +629,7 @@ void ReportsAFullCardOnlyWhereItIsFull() {
   CHECK(Files().MakeDirectory("/e") == StorageStatus::kOk);
   CHECK(Put("/e/kept", kSynced) == StorageStatus::kOk);
   FileHandle file = bn::core::kNoFile;
-  CHECK(Files().Open("/d/all", OpenMode::kCreate, file) == StorageStatus::kOk);
+  CHECK(OpenFile("/d/all", OpenMode::kCreate, file) == StorageStatus::kOk);
   const Bytes block = Pattern(4096, 8);
   StorageStatus status = StorageStatus::kOk;
   for (std::uint32_t offset = 0; status == StorageStatus::kOk; offset += 4096) {
@@ -636,7 +641,7 @@ void ReportsAFullCardOnlyWhereItIsFull() {
   std::string name = "/d/n00";
   for (int i = 0; i < 16; ++i) {
     name.back() = static_cast<char>('A' + i);
-    status = Files().Open(name, OpenMode::kCreate, file);
+    status = OpenFile(name, OpenMode::kCreate, file);
     if (status != StorageStatus::kOk) {
       break;
     }
@@ -647,11 +652,11 @@ void ReportsAFullCardOnlyWhereItIsFull() {
   CHECK(Files().MakeDirectory("/f") == StorageStatus::kNoSpace);
   CHECK(Get("/e/kept") == kSynced);
   // FatFS answers these as it does a full card.
-  CHECK(Files().Open("/e", OpenMode::kCreate, file) == StorageStatus::kFailed);
+  CHECK(OpenFile("/e", OpenMode::kCreate, file) == StorageStatus::kFailed);
   CHECK(Files().Remove("/e") == StorageStatus::kFailed);
   CHECK(f_chmod("0:/e/kept", AM_RDO, AM_RDO) == FR_OK);
-  CHECK(Files().Open("/e/kept", OpenMode::kCreate, file) == StorageStatus::kFailed);
-  CHECK(Files().Open("/e/kept", OpenMode::kUpdate, file) == StorageStatus::kFailed);
+  CHECK(OpenFile("/e/kept", OpenMode::kCreate, file) == StorageStatus::kFailed);
+  CHECK(OpenFile("/e/kept", OpenMode::kUpdate, file) == StorageStatus::kFailed);
   // Room again.
   CHECK(Files().Remove("/d/all") == StorageStatus::kOk);
   CHECK(Files().Rename("/e/kept", "/d/moved") == StorageStatus::kOk);
@@ -665,7 +670,7 @@ StorageStatus Import(std::map<std::string, Bytes>& synced) {
   static const Bytes kBook = Pattern(20'000, 9);
   const std::string made = "/d/a long name.book";
   FileHandle file = bn::core::kNoFile;
-  StorageStatus status = Files().Open(made, OpenMode::kCreate, file);
+  StorageStatus status = OpenFile(made, OpenMode::kCreate, file);
   if (status != StorageStatus::kOk) {
     return status;
   }

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <expected>
 
 #include "core/checksum.h"
 #include "core/endian.h"
@@ -203,18 +204,19 @@ void ZipArchive::Close() noexcept {
   searchIndex_ = 0;
 }
 
-ZipStatus ZipArchive::ReadRecord(std::uint32_t offset, Record& record) noexcept {
+std::expected<ZipArchive::Record, ZipStatus> ZipArchive::ReadRecord(std::uint32_t offset) noexcept {
   if (offset < directoryOffset_ || std::uint64_t{offset} + kDirectoryRecordBytes > directoryEnd_) {
-    return ZipStatus::kDamaged;
+    return std::unexpected(ZipStatus::kDamaged);
   }
   std::array<std::uint8_t, kDirectoryRecordBytes> bytes{};
   if (!file_->ReadAt(offset, bytes)) {
-    return ZipStatus::kStorageFailed;
+    return std::unexpected(ZipStatus::kStorageFailed);
   }
   zipRecords.Add();
   if (LoadLe32(bytes, 0) != kDirectorySignature) {
-    return ZipStatus::kDamaged;
+    return std::unexpected(ZipStatus::kDamaged);
   }
+  Record record;
   ZipEntry& entry = record.entry;
   entry.flags = LoadLe16(bytes, 8);
   entry.method = LoadLe16(bytes, 10);
@@ -227,12 +229,12 @@ ZipStatus ZipArchive::ReadRecord(std::uint32_t offset, Record& record) noexcept 
   const std::uint64_t next =
       std::uint64_t{offset} + kDirectoryRecordBytes + entry.nameLength + LoadLe16(bytes, 30) + LoadLe16(bytes, 32);
   if (next > directoryEnd_) {
-    return ZipStatus::kDamaged;
+    return std::unexpected(ZipStatus::kDamaged);
   }
   record.next = static_cast<std::uint32_t>(next);
   record.needsZip64 =
       entry.compressedSize == kZip64Value || entry.size == kZip64Value || entry.headerOffset == kZip64Value;
-  return ZipStatus::kOk;
+  return record;
 }
 
 ZipStatus ZipArchive::NameIs(std::uint32_t offset, std::string_view name) noexcept {
@@ -256,11 +258,16 @@ ZipStatus ZipArchive::NameIs(std::uint32_t offset, std::string_view name) noexce
   return ZipStatus::kOk;
 }
 
-ZipStatus ZipArchive::Find(std::string_view name, ZipEntry& entry) noexcept {
+std::expected<ZipEntry, ZipStatus> ZipArchive::Find(std::string_view name) noexcept {
   Search search;
+  ZipEntry entry;
   for (;;) {
-    if (const ZipStatus status = FindStep(name, search, entry); status != ZipStatus::kMore) {
-      return status;
+    const ZipStatus status = FindStep(name, search, entry);
+    if (status == ZipStatus::kOk) {
+      return entry;
+    }
+    if (status != ZipStatus::kMore) {
+      return std::unexpected(status);
     }
   }
 }
@@ -289,28 +296,28 @@ ZipStatus ZipArchive::FindStep(std::string_view name, Search& search, ZipEntry& 
         return ZipStatus::kMore;
       }
     }
-    Record record;
-    if (const ZipStatus status = ReadRecord(search.offset, record); status != ZipStatus::kOk) {
-      return status;
+    const std::expected<Record, ZipStatus> record = ReadRecord(search.offset);
+    if (!record) {
+      return record.error();
     }
     ++search.examined;
-    if (record.entry.nameLength == name.size()) {
+    if (record->entry.nameLength == name.size()) {
       const ZipStatus same = NameIs(search.offset, name);
       if (same == ZipStatus::kOk) {
-        searchOffset_ = record.next;
+        searchOffset_ = record->next;
         searchIndex_ = search.index + 1;
-        if (record.needsZip64) {
+        if (record->needsZip64) {
           return ZipStatus::kUnsupported;
         }
-        entry = record.entry;
+        entry = record->entry;
         return ZipStatus::kOk;
       }
       if (same != ZipStatus::kNotFound) {
         return same;
       }
     }
-    gone += record.next - search.offset;
-    search.offset = record.next;
+    gone += record->next - search.offset;
+    search.offset = record->next;
     ++search.index;
   }
   return search.examined >= entryCount_ ? ZipStatus::kNotFound : ZipStatus::kMore;
@@ -324,11 +331,11 @@ ZipStatus ZipArchive::Next(Cursor& cursor, ZipEntry& entry, std::span<char> name
     return ZipStatus::kEnd;
   }
   const std::uint32_t offset = RecordOffset(cursor);
-  Record record;
-  if (const ZipStatus status = ReadRecord(offset, record); status != ZipStatus::kOk) {
-    return status;
+  const std::expected<Record, ZipStatus> record = ReadRecord(offset);
+  if (!record) {
+    return record.error();
   }
-  const std::size_t count = std::min<std::size_t>(name.size(), record.entry.nameLength);
+  const std::size_t count = std::min<std::size_t>(name.size(), record->entry.nameLength);
   if (count > 0) {
     // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): characters, read as the bytes they are.
     const std::span<std::uint8_t> bytes(reinterpret_cast<std::uint8_t*>(name.data()), count);
@@ -336,22 +343,24 @@ ZipStatus ZipArchive::Next(Cursor& cursor, ZipEntry& entry, std::span<char> name
       return ZipStatus::kStorageFailed;
     }
   }
-  cursor.offset = record.next;
+  cursor.offset = record->next;
   ++cursor.index;
-  entry = record.entry;
-  return record.needsZip64 ? ZipStatus::kUnsupported : ZipStatus::kOk;
+  entry = record->entry;
+  return record->needsZip64 ? ZipStatus::kUnsupported : ZipStatus::kOk;
 }
 
-ZipStatus ZipArchive::ReadEntry(std::uint32_t record, ZipEntry& entry) noexcept {
+std::expected<ZipEntry, ZipStatus> ZipArchive::ReadEntry(std::uint32_t record) noexcept {
   if (!IsOpen()) {
-    return ZipStatus::kNotOpen;
+    return std::unexpected(ZipStatus::kNotOpen);
   }
-  Record read;
-  if (const ZipStatus status = ReadRecord(record, read); status != ZipStatus::kOk) {
-    return status;
+  const std::expected<Record, ZipStatus> read = ReadRecord(record);
+  if (!read) {
+    return std::unexpected(read.error());
   }
-  entry = read.entry;
-  return read.needsZip64 ? ZipStatus::kUnsupported : ZipStatus::kOk;
+  if (read->needsZip64) {
+    return std::unexpected(ZipStatus::kUnsupported);
+  }
+  return read->entry;
 }
 
 // ---- One entry ----
@@ -414,35 +423,33 @@ bool ZipDirectorySum::Step() noexcept {
   return running_;
 }
 
-ZipStatus ReadZipEntryName(core::BlockFile& file, const ZipEntry& entry, std::span<char> name,
-                           std::size_t& length) noexcept {
-  length = 0;
+std::expected<std::size_t, ZipStatus> ReadZipEntryName(core::BlockFile& file, const ZipEntry& entry,
+                                                       std::span<char> name) noexcept {
   if (!file.IsOpen()) {
-    return ZipStatus::kNotOpen;
+    return std::unexpected(ZipStatus::kNotOpen);
   }
   const std::uint32_t fileSize = file.Size();
   if (std::uint64_t{entry.headerOffset} + kLocalHeaderBytes > fileSize) {
-    return ZipStatus::kDamaged;
+    return std::unexpected(ZipStatus::kDamaged);
   }
   std::array<std::uint8_t, kLocalHeaderBytes> header{};
   if (!file.ReadAt(entry.headerOffset, header)) {
-    return ZipStatus::kStorageFailed;
+    return std::unexpected(ZipStatus::kStorageFailed);
   }
   if (LoadLe32(header, 0) != kLocalSignature) {
-    return ZipStatus::kDamaged;
+    return std::unexpected(ZipStatus::kDamaged);
   }
   const std::size_t nameLength = LoadLe16(header, 26);
   if (std::uint64_t{entry.headerOffset} + kLocalHeaderBytes + nameLength > fileSize) {
-    return ZipStatus::kDamaged;
+    return std::unexpected(ZipStatus::kDamaged);
   }
   const std::size_t wanted = std::min(nameLength, name.size());
   // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): characters as the bytes they are.
   const std::span<std::uint8_t> bytes(reinterpret_cast<std::uint8_t*>(name.data()), wanted);
   if (wanted != 0 && !file.ReadAt(entry.headerOffset + static_cast<std::uint32_t>(kLocalHeaderBytes), bytes)) {
-    return ZipStatus::kStorageFailed;
+    return std::unexpected(ZipStatus::kStorageFailed);
   }
-  length = nameLength;
-  return ZipStatus::kOk;
+  return nameLength;
 }
 
 ZipStatus ZipEntryReader::Open(core::BlockFile& file, const ZipEntry& entry) noexcept {

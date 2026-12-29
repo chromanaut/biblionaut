@@ -278,7 +278,8 @@ The device checks are a part of their own (`checks/`, namespace `bn::checks`), w
 - The caller provides the memory: a span to work in (`Package`, `ZipEntryReader`'s window), an `Arena`, or a `RegionHeap` inside a block the caller owns (which is how expat gets its memory).
   An object that needs more memory than it was given reports that; it never allocates more.
 - Every failure is a return value, usually a status enum with a `...Name()` function for diagnostics.
-  A function that also returns a value should return `std::expected` of the value and the status (`PlaceFile::Read`); most existing ones fill in a reference parameter instead.
+  A function that returns a status and a value should return `std::expected` of the two (`Storage::Open`, `PlaceFile::Read`).
+  A function fills in a reference parameter instead where `std::expected` does not fit: a step whose ordinary results include statuses such as `kMore` and `kEnd`, a function that also reads the reference, or one whose later steps fill the reference in (`docs/architecture.md`).
   Never trust input from a book or a card: any sequence of bytes must end in a status.
 
 `ui`, `reader`, `checks`, `hw`, the tools and the tests may use the heap and the allocating standard types where that is simpler.
@@ -441,6 +442,7 @@ A preset that names fonts from someone's own computer stays out of the repositor
   An include that its file does not use is a finding too, in a header as well (`tools/check-header-includes.py`, which `tools/check-tidy.sh` runs): remove it, or, where the file needs it although it names nothing from it (`<new>` for placement new), mark the line `// IWYU pragma: keep` with the reason.
   GoogleTest's `ASSERT_TRUE` hides from clang-tidy that an `optional` has a value, so `*x` after `ASSERT_TRUE(x.has_value())` is a finding.
   Compare with the optional itself (`EXPECT_EQ(cost, x)`), or end the test with `if (!x) { FAIL() << ...; }`, which clang-tidy can see.
+  A cast to `void` does not discard a `std::expected`: clang-tidy reports the call all the same, so code that does not need the result reads `.has_value()`.
 - **Errors that only one build reports.**
   The code is C++23, and not every compiler that builds it supports all of C++23 (Apple's clang, for one, lacks `std::views::enumerate`).
   A feature one compiler lacks fails only that compiler's build, so use a feature newer than C++20 only after CI has built it on all of them, and use nothing from C++26 (`docs/architecture.md`).

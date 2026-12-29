@@ -3,6 +3,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <span>
 #include <string_view>
 
@@ -114,9 +115,9 @@ class SlotFile {
   };
 
   // Reads the slots of the open file: the first into `first`, the second
-  // into read_. Returns kOk and fills in `newer`, or returns kNone where
-  // neither is whole, or kStoreFailed.
-  SlotStatus ReadSlots(Newer& newer, Slot first) noexcept;
+  // into read_. Returns the newer whole slot, or kNone where neither is
+  // whole, or kStoreFailed.
+  std::expected<Newer, SlotStatus> ReadSlots(Slot first) noexcept;
   SlotStatus Failed(StorageStatus status) noexcept;
 
   Storage& storage_;

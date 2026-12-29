@@ -333,9 +333,9 @@ struct SourceFixture {
     EXPECT_TRUE(bn::test::WriteBundle(storage, "/book", {chapter}));
     EXPECT_EQ(file.Open(storage, "/book", bn::core::OpenMode::kRead), StorageStatus::kOk);
     EXPECT_EQ(bundle.Open(file), bn::epub::BundleStatus::kOk);
-    bn::epub::BundleChapter record;
-    EXPECT_EQ(bundle.ReadChapter(0, record), bn::epub::BundleStatus::kOk);
-    EXPECT_EQ(reader.Open(file, record), bn::epub::SegmentStatus::kOk);
+    const std::expected<bn::epub::BundleChapter, bn::epub::BundleStatus> record = bundle.ReadChapter(0);
+    EXPECT_TRUE(record.has_value());
+    EXPECT_EQ(reader.Open(file, record.value_or(bn::epub::BundleChapter{})), bn::epub::SegmentStatus::kOk);
   }
   PlaceInChapter Find(std::uint32_t source, std::uint32_t into) {
     EXPECT_EQ(reader.FindSource(source), bn::epub::SegmentStatus::kOk);

@@ -238,12 +238,11 @@ void PowerCheck::OpenFile() noexcept {
   // halving the range.
   core::StorageStatus failed = core::StorageStatus::kOk;
   const auto taken = [this, &failed](std::uint32_t number) {
-    core::FileInfo info{};
-    const core::StorageStatus status = storage_.Stat(FilePath(number).View(), info);
-    if (status != core::StorageStatus::kOk && status != core::StorageStatus::kNotFound) {
-      failed = status;
+    const std::expected<core::FileInfo, core::StorageStatus> found = storage_.Stat(FilePath(number).View());
+    if (!found && found.error() != core::StorageStatus::kNotFound) {
+      failed = found.error();
     }
-    return status == core::StorageStatus::kOk;
+    return found.has_value();
   };
   std::uint32_t used = 0;
   std::uint32_t free = 1;
@@ -272,10 +271,11 @@ void PowerCheck::OpenFile() noexcept {
   if (used != 0) {
     KeepTailOf(used);
   }
-  const core::StorageStatus opened = storage_.Open(FilePath(free).View(), core::OpenMode::kCreate, file_);
-  if (opened != core::StorageStatus::kOk) {
-    file_ = core::kNoFile;
-    complain("it cannot create the file", opened);
+  const std::expected<core::FileHandle, core::StorageStatus> opened =
+      storage_.Open(FilePath(free).View(), core::OpenMode::kCreate);
+  file_ = opened.value_or(core::kNoFile);
+  if (!opened) {
+    complain("it cannot create the file", opened.error());
     return;
   }
   number_ = free;
@@ -286,15 +286,16 @@ void PowerCheck::KeepTailOf(std::uint32_t number) noexcept {
   tailLength_ = 0;
   tailSent_ = 0;
   tailNumber_ = number;
-  core::FileHandle before = core::kNoFile;
-  if (storage_.Open(FilePath(number).View(), core::OpenMode::kRead, before) != core::StorageStatus::kOk) {
+  const std::expected<core::FileHandle, core::StorageStatus> opened =
+      storage_.Open(FilePath(number).View(), core::OpenMode::kRead);
+  if (!opened) {
     return;
   }
-  std::size_t read = 0;
+  const core::FileHandle before = *opened;
   if (const std::expected<std::uint32_t, core::StorageStatus> size = storage_.Size(before)) {
     const std::uint32_t from = *size > kTailBytes ? *size - static_cast<std::uint32_t>(kTailBytes) : 0;
-    if (storage_.ReadAt(before, from, tail_, read) == core::StorageStatus::kOk) {
-      tailLength_ = std::min(read, tail_.size());
+    if (const std::expected<std::size_t, core::StorageStatus> read = storage_.ReadAt(before, from, tail_)) {
+      tailLength_ = std::min(*read, tail_.size());
       if (from != 0) {
         // What the check kept begins partway through a line: it leaves
         // that line out.

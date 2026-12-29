@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <limits>
 #include <string_view>
 #include <utility>
@@ -662,10 +663,12 @@ std::int64_t FaceSetting::DropLetters(const epub::SegmentBlock& block, const Cap
   std::int64_t right = 0;
   std::int64_t deepest = 0;  // How far its ink reaches below its baseline.
   for (std::size_t i = 0; i < glyphs; ++i) {
-    draw::LetterMeasures measures;
-    if (draw::LetterPainter::Measure(dropped.glyph[i], face.Units(), size, measures) != draw::LetterStatus::kOk) {
+    const std::expected<draw::LetterMeasures, draw::LetterStatus> measured =
+        draw::LetterPainter::Measure(dropped.glyph[i], face.Units(), size);
+    if (!measured) {
       return 0;
     }
+    const draw::LetterMeasures& measures = *measured;
     if (i == 0) {
       pen = measures.width != 0 ? -std::int64_t{measures.left} : 0;
     }

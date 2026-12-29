@@ -10,6 +10,7 @@
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
+#include <expected>
 #include <string>
 #include <string_view>
 
@@ -121,11 +122,10 @@ int Check(OpenZip& zip) {
     // same entry, unless another entry has the same name in some case of its
     // ASCII letters (ZipArchive::Find()).
     if (status == ZipStatus::kOk) {
-      ZipEntry found;
-      const ZipStatus byName = zip.archive.Find(name, found);
-      if (byName != ZipStatus::kOk) {
-        status = byName;
-      } else if (found.headerOffset != entry.headerOffset) {
+      const std::expected<ZipEntry, ZipStatus> found = zip.archive.Find(name);
+      if (!found) {
+        status = found.error();
+      } else if (found->headerOffset != entry.headerOffset) {
         std::printf("note    another entry has the same name, in some case: %s\n", Printable(name).c_str());
       }
     }
@@ -146,11 +146,8 @@ int Check(OpenZip& zip) {
 }
 
 int Cat(OpenZip& zip, const std::string& name) {
-  ZipEntry entry;
-  ZipStatus status = zip.archive.Find(name, entry);
-  if (status == ZipStatus::kOk) {
-    status = zip.reader.Open(zip.entries, entry);
-  }
+  const std::expected<ZipEntry, ZipStatus> entry = zip.archive.Find(name);
+  ZipStatus status = entry ? zip.reader.Open(zip.entries, *entry) : entry.error();
   if (status == ZipStatus::kOk) {
     std::array<std::uint8_t, 4096> part{};
     for (;;) {

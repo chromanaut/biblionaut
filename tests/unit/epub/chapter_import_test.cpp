@@ -2725,14 +2725,16 @@ TEST(ChapterImport, ImportsOneChapterAfterAnotherWithTheBooksSheetsReadOnce) {
   EXPECT_GT(f.chapter.segmentOffset, first.segmentOffset);
 
   // Both are in the bundle.
-  BundleChapter read;
-  ASSERT_EQ(f.bundle.ReadChapter(0, read), BundleStatus::kOk);
-  EXPECT_EQ(read.state, ChapterState::kWhole);
-  EXPECT_EQ(read.segmentOffset, first.segmentOffset);
-  ASSERT_EQ(f.bundle.ReadChapter(1, read), BundleStatus::kOk);
-  EXPECT_EQ(read.blocks, 1U);
-  ASSERT_EQ(f.bundle.ReadChapter(2, read), BundleStatus::kOk);
-  EXPECT_EQ(read.state, ChapterState::kNotImported);
+  std::expected<BundleChapter, BundleStatus> read = f.bundle.ReadChapter(0);
+  ASSERT_TRUE(read.has_value());
+  EXPECT_EQ(read->state, ChapterState::kWhole);
+  EXPECT_EQ(read->segmentOffset, first.segmentOffset);
+  read = f.bundle.ReadChapter(1);
+  ASSERT_TRUE(read.has_value());
+  EXPECT_EQ(read->blocks, 1U);
+  read = f.bundle.ReadChapter(2);
+  ASSERT_TRUE(read.has_value());
+  EXPECT_EQ(read->state, ChapterState::kNotImported);
 }
 
 TEST(ChapterImport, ReadsADocumentAgainToNumberAReversedListDownFromHowManyItemsItHas) {
@@ -2842,9 +2844,9 @@ TEST(ChapterImport, RefusesADocumentThatFailsBeforeItsFirstBlock) {
     EXPECT_EQ(f.chapter.reason, std::to_underlying(ImportReason::kNotXml));
     EXPECT_EQ(f.chapter.blocks, 0U);
     EXPECT_EQ(f.chapter.segmentBytes, 0U);
-    BundleChapter read;
-    ASSERT_EQ(f.bundle.ReadChapter(0, read), BundleStatus::kOk);
-    EXPECT_EQ(read.state, ChapterState::kRefused);
+    const std::expected<BundleChapter, BundleStatus> read = f.bundle.ReadChapter(0);
+    ASSERT_TRUE(read.has_value());
+    EXPECT_EQ(read->state, ChapterState::kRefused);
   }
   {
     ImportFixture f;

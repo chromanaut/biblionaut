@@ -121,14 +121,15 @@ class Storage {
   // How many of those can be directories.
   static constexpr std::size_t kMaxListed = 2;
 
-  // Opens a file. On success `file` is its handle, to pass to Close().
+  // Opens a file and returns its handle, to pass to Close().
   // Only kMaxOpen files can be open at once (kTooManyOpen).
   //
   // A file has one writer or any number of readers, never both. A file that
   // is open cannot be opened for writing (kCreate, kUpdate), and a file that
   // is open for writing cannot be opened at all (kFailed). Code that reads a
   // file while writing it does both through the same handle.
-  [[nodiscard]] virtual StorageStatus Open(std::string_view path, OpenMode mode, FileHandle& file) noexcept = 0;
+  [[nodiscard]] virtual std::expected<FileHandle, StorageStatus> Open(std::string_view path,
+                                                                      OpenMode mode) noexcept = 0;
 
   // Closes a file. Data written to it is not safely on the card until Sync()
   // has reported success. Closing does not replace Sync().
@@ -138,10 +139,10 @@ class Storage {
   [[nodiscard]] virtual std::expected<std::uint32_t, StorageStatus> Size(FileHandle file) noexcept = 0;
 
   // Reads up to dst.size() bytes starting `offset` bytes into the file.
-  // `read` receives how many were read: fewer than requested only where the
-  // file ends, and 0 at or past its end.
-  [[nodiscard]] virtual StorageStatus ReadAt(FileHandle file, std::uint32_t offset, std::span<std::uint8_t> dst,
-                                             std::size_t& read) noexcept = 0;
+  // Returns how many it read: fewer than requested only where the file ends,
+  // and 0 at or past its end.
+  [[nodiscard]] virtual std::expected<std::size_t, StorageStatus> ReadAt(FileHandle file, std::uint32_t offset,
+                                                                         std::span<std::uint8_t> dst) noexcept = 0;
 
   // Writes all of `src` starting `offset` bytes into a file opened with
   // kCreate or kUpdate, overwriting existing bytes and extending past the
@@ -157,8 +158,8 @@ class Storage {
   // Returns once everything written to the file is safely on the card.
   [[nodiscard]] virtual StorageStatus Sync(FileHandle file) noexcept = 0;
 
-  // Reports in `info` what is at `path`. Returns kNotFound if nothing is.
-  [[nodiscard]] virtual StorageStatus Stat(std::string_view path, FileInfo& info) noexcept = 0;
+  // Returns what is at `path`, or kNotFound if nothing is.
+  [[nodiscard]] virtual std::expected<FileInfo, StorageStatus> Stat(std::string_view path) noexcept = 0;
 
   // Removes a file or an empty directory. Fails for a file that is open
   // (kFailed).
@@ -174,12 +175,12 @@ class Storage {
   // Creates a directory. Its parent directory must exist (kNotFound).
   [[nodiscard]] virtual StorageStatus MakeDirectory(std::string_view path) noexcept = 0;
 
-  // Starts listing the directory at `path`. On success `directory` is its
-  // handle, to pass to CloseDirectory(). Returns kNotFound if there is no
-  // such directory. Returns kTooManyOpen if kMaxListed directories are
-  // already being listed, or if one more listing, counted with the open
-  // files, would exceed kMaxOpen.
-  [[nodiscard]] virtual StorageStatus OpenDirectory(std::string_view path, DirectoryHandle& directory) noexcept = 0;
+  // Starts listing the directory at `path` and returns the listing's handle,
+  // to pass to CloseDirectory(). Returns kNotFound if there is no such
+  // directory. Returns kTooManyOpen if kMaxListed directories are already
+  // being listed, or if one more listing, counted with the open files, would
+  // exceed kMaxOpen.
+  [[nodiscard]] virtual std::expected<DirectoryHandle, StorageStatus> OpenDirectory(std::string_view path) noexcept = 0;
 
   // Gets the next entry in the directory: its name, without the path to it,
   // in the first `length` bytes of `name`, and its details in `info`.

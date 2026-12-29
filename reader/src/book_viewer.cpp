@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <new>
 #include <optional>
 #include <span>
@@ -499,12 +500,12 @@ void BookViewer::BeginPage(const Leg& leg, DrawnAhead drawn) noexcept {
     return;
   }
   if (asked == Asked::kEntry && !entryAsked_.id.empty()) {
-    epub::BundleChapter record;
     auto& bundle = shelf_.Bundle();
-    if (bundle.ReadChapter(goal.chapter, record) == epub::BundleStatus::kOk && record.blocks != 0) {
+    if (const std::expected<epub::BundleChapter, epub::BundleStatus> record = bundle.ReadChapter(goal.chapter);
+        record && record->blocks != 0) {
       ContentsPlaces hints(storage_, shelf_, false);
       if (!hints.More(entryAsked_.entry)) {
-        if (const auto place = hints.Place(ContentsPlaces::Key(bundle, goal.chapter, record), record.blocks)) {
+        if (const auto place = hints.Place(ContentsPlaces::Key(bundle, goal.chapter, *record), record->blocks)) {
           Goal resolved = goal;
           resolved.place = *place;
           Go(resolved, {});

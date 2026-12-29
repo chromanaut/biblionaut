@@ -6,6 +6,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <random>
 #include <set>
 #include <span>
@@ -111,14 +112,13 @@ struct ZipFixture {
 
   // Finds the entry called `name` and reads it.
   Result ReadNamed(std::string_view name, std::size_t piece = 1000) {
-    ZipEntry entry;
-    const ZipStatus status = archive.Find(name, entry);
-    if (status != ZipStatus::kOk) {
+    const std::expected<ZipEntry, ZipStatus> entry = archive.Find(name);
+    if (!entry) {
       Result result;
-      result.status = status;
+      result.status = entry.error();
       return result;
     }
-    return ReadAll(entry, piece);
+    return ReadAll(*entry, piece);
   }
 
   FakeStorage storage;
@@ -162,7 +162,7 @@ TEST(ZipArchive, FindsTheDirectoryAndCountsTheEntries) {
   EXPECT_FALSE(f.archive.IsOpen());
   EXPECT_EQ(f.archive.EntryCount(), 0u);
   ZipEntry entry;
-  EXPECT_EQ(f.archive.Find("mimetype", entry), ZipStatus::kNotOpen);
+  EXPECT_EQ(f.archive.Find("mimetype"), std::unexpected(ZipStatus::kNotOpen));
   ZipArchive::Cursor cursor;
   EXPECT_EQ(f.archive.Next(cursor, entry, {}), ZipStatus::kNotOpen);
 }
@@ -172,23 +172,23 @@ TEST(ZipArchive, ReturnsWhatTheDirectoryRecordsForAnEntry) {
   ZipFixture f(sample.zip);
   ASSERT_EQ(f.archive.Open(f.file), ZipStatus::kOk);
 
-  ZipEntry chapter;
-  ASSERT_EQ(f.archive.Find("OEBPS/chapter one.xhtml", chapter), ZipStatus::kOk);
-  EXPECT_EQ(chapter.method, bn::epub::kZipDeflated);
-  EXPECT_EQ(chapter.size, 5'000u);
-  EXPECT_EQ(chapter.compressedSize, sample.builder.At(2).dataSize);
-  EXPECT_LT(chapter.compressedSize, 2'500u);
-  EXPECT_EQ(chapter.headerOffset, sample.builder.At(2).header);
-  EXPECT_EQ(chapter.crc32, crc32(0, sample.chapter.data(), static_cast<uInt>(sample.chapter.size())));
-  EXPECT_EQ(chapter.nameLength, 23u);
-  EXPECT_EQ(chapter.flags, 0u);
+  const std::expected<ZipEntry, ZipStatus> chapter = f.archive.Find("OEBPS/chapter one.xhtml");
+  ASSERT_TRUE(chapter.has_value());
+  EXPECT_EQ(chapter->method, bn::epub::kZipDeflated);
+  EXPECT_EQ(chapter->size, 5'000u);
+  EXPECT_EQ(chapter->compressedSize, sample.builder.At(2).dataSize);
+  EXPECT_LT(chapter->compressedSize, 2'500u);
+  EXPECT_EQ(chapter->headerOffset, sample.builder.At(2).header);
+  EXPECT_EQ(chapter->crc32, crc32(0, sample.chapter.data(), static_cast<uInt>(sample.chapter.size())));
+  EXPECT_EQ(chapter->nameLength, 23u);
+  EXPECT_EQ(chapter->flags, 0u);
 
-  ZipEntry mimetype;
-  ASSERT_EQ(f.archive.Find("mimetype", mimetype), ZipStatus::kOk);
-  EXPECT_EQ(mimetype.method, bn::epub::kZipStored);
-  EXPECT_EQ(mimetype.size, 20u);
-  EXPECT_EQ(mimetype.compressedSize, 20u);
-  EXPECT_EQ(mimetype.headerOffset, 0u);
+  const std::expected<ZipEntry, ZipStatus> mimetype = f.archive.Find("mimetype");
+  ASSERT_TRUE(mimetype.has_value());
+  EXPECT_EQ(mimetype->method, bn::epub::kZipStored);
+  EXPECT_EQ(mimetype->size, 20u);
+  EXPECT_EQ(mimetype->compressedSize, 20u);
+  EXPECT_EQ(mimetype->headerOffset, 0u);
 }
 
 TEST(ZipArchive, MatchesNamesByteForByteButForTheCaseOfAsciiLetters) {
@@ -231,13 +231,12 @@ TEST(ZipArchive, MatchesNamesByteForByteButForTheCaseOfAsciiLetters) {
   // And nothing else finds anything: not a letter beyond ASCII in another
   // case, and not a character that is not a letter, though its code is 32
   // from another's as a capital's is from its small letter.
-  ZipEntry entry;
   for (const std::string& name :
        {std::string(), std::string("b"), std::string("chapter.xhtm"), std::string("chapter.xhtml "),
         std::string("/chapter.xhtml"), std::string("text\\chapter.xhtml"), std::string("caf\xC3\x89"),
         std::string("\xC3\xA9t\xC3\xA9"), std::string("x{1}"), std::string("X{1}"), std::string(300, 'x') + "3",
         std::string(300, 'x'), std::string(70'000, 'x')}) {
-    EXPECT_EQ(f.archive.Find(name, entry), ZipStatus::kNotFound) << name.substr(0, 40);
+    EXPECT_EQ(f.archive.Find(name), std::unexpected(ZipStatus::kNotFound)) << name.substr(0, 40);
   }
 }
 
@@ -275,10 +274,10 @@ TEST(ZipArchive, GoesThroughTheEntriesInOrder) {
   ZipArchive::Cursor again;
   ASSERT_EQ(f.archive.Next(again, entry, name), ZipStatus::kOk);
   ASSERT_EQ(f.archive.Next(again, entry, name), ZipStatus::kOk);
-  ZipEntry found;
-  ASSERT_EQ(f.archive.Find("META-INF/container.xml", found), ZipStatus::kOk);
-  EXPECT_EQ(found.headerOffset, entry.headerOffset);
-  EXPECT_EQ(found.crc32, entry.crc32);
+  const std::expected<ZipEntry, ZipStatus> found = f.archive.Find("META-INF/container.xml");
+  ASSERT_TRUE(found.has_value());
+  EXPECT_EQ(found->headerOffset, entry.headerOffset);
+  EXPECT_EQ(found->crc32, entry.crc32);
   EXPECT_EQ(f.ReadAll(entry).out, sample.container);
 
   // A name with less room than it needs: Next() writes as much as fits, and
@@ -317,23 +316,20 @@ TEST(ZipArchive, ReadsAnEntryAgainFromWhereItsRecordIs) {
   // In an order far from the directory's, each is the entry that Next() read.
   for (std::size_t i = 0; i < records.size(); ++i) {
     const std::size_t which = (i * 7) % records.size();
-    ZipEntry again;
-    ASSERT_EQ(f.archive.ReadEntry(records[which], again), ZipStatus::kOk) << which;
-    EXPECT_EQ(again.headerOffset, entries[which].headerOffset) << which;
-    EXPECT_EQ(again.crc32, entries[which].crc32) << which;
-    EXPECT_EQ(again.nameLength, entries[which].nameLength) << which;
-    EXPECT_EQ(f.ReadAll(again).out, BytesOf("contents " + std::to_string(which)));
+    const std::expected<ZipEntry, ZipStatus> again = f.archive.ReadEntry(records[which]);
+    ASSERT_TRUE(again.has_value()) << which;
+    EXPECT_EQ(again->headerOffset, entries[which].headerOffset) << which;
+    EXPECT_EQ(again->crc32, entries[which].crc32) << which;
+    EXPECT_EQ(again->nameLength, entries[which].nameLength) << which;
+    EXPECT_EQ(f.ReadAll(*again).out, BytesOf("contents " + std::to_string(which)));
   }
-  // Where no record begins, it reads none, and leaves the entry as it was.
+  // Where no record begins, it reads none.
   const std::uint32_t end = f.archive.DirectoryOffset() + f.archive.DirectoryBytes();
   for (const std::uint32_t wrong : {std::uint32_t{0}, records[0] - 1, records[0] + 1, end - 45, end, 0xFFFFFFFFU}) {
-    ZipEntry untouched;
-    untouched.size = 12345;
-    EXPECT_EQ(f.archive.ReadEntry(wrong, untouched), ZipStatus::kDamaged) << wrong;
-    EXPECT_EQ(untouched.size, 12345u);
+    EXPECT_EQ(f.archive.ReadEntry(wrong), std::unexpected(ZipStatus::kDamaged)) << wrong;
   }
   f.archive.Close();
-  EXPECT_EQ(f.archive.ReadEntry(records[0], entry), ZipStatus::kNotOpen);
+  EXPECT_EQ(f.archive.ReadEntry(records[0]), std::unexpected(ZipStatus::kNotOpen));
 }
 
 TEST(ZipArchive, StartsEachSearchWhereTheLastOneEnded) {
@@ -344,11 +340,11 @@ TEST(ZipArchive, StartsEachSearchWhereTheLastOneEnded) {
   }
   ZipFixture f(builder.Finish());
   ASSERT_EQ(f.archive.Open(f.file), ZipStatus::kOk);
-  ZipEntry entry;
   // How many directory records a search for `wanted` reads.
   const auto cost = [&](const std::string& wanted, ZipStatus expected) {
     const std::uint32_t before = CounterNow("zip_records");
-    EXPECT_EQ(f.archive.Find(wanted, entry), expected) << wanted;
+    const std::expected<ZipEntry, ZipStatus> found = f.archive.Find(wanted);
+    EXPECT_EQ(found ? ZipStatus::kOk : found.error(), expected) << wanted;
     return CounterNow("zip_records") - before;
   };
 
@@ -382,9 +378,9 @@ TEST(ZipArchive, ExaminesABoundedPartOfTheDirectoryInEachStepOfASearch) {
   }
   ZipFixture f(builder.Finish());
   ASSERT_EQ(f.archive.Open(f.file), ZipStatus::kOk);
-  ZipEntry entry;
   // Begin away from the first entry, so that the search wraps around.
-  ASSERT_EQ(f.archive.Find(name(3'000), entry), ZipStatus::kOk);
+  ASSERT_TRUE(f.archive.Find(name(3'000)).has_value());
+  ZipEntry entry;
 
   // Runs a search for `wanted` a step at a time, and checks every step
   // against its bound. Returns the steps it took.
@@ -426,9 +422,9 @@ TEST(ZipArchive, ExaminesABoundedPartOfTheDirectoryInEachStepOfASearch) {
   // it.
   EXPECT_GE(search(name(2'999), ZipStatus::kOk), 4'999 / ZipArchive::kRecordsPerFindStep);
   const std::uint32_t found = entry.headerOffset;
-  ZipEntry whole;
-  ASSERT_EQ(f.archive.Find(name(2'999), whole), ZipStatus::kOk);
-  EXPECT_EQ(found, whole.headerOffset);
+  const std::expected<ZipEntry, ZipStatus> whole = f.archive.Find(name(2'999));
+  ASSERT_TRUE(whole.has_value());
+  EXPECT_EQ(found, whole->headerOffset);
   EXPECT_EQ(search(name(3'000), ZipStatus::kOk), 1u);
 }
 
@@ -495,9 +491,8 @@ TEST(ZipArchive, ReadsTheDirectoryOnceToFindEveryEntryInOrder) {
   ASSERT_EQ(f.archive.Open(f.file), ZipStatus::kOk);
   EXPECT_LE(f.storage.reads.size(), 2u) << "to find the directory";
   const std::size_t before = f.storage.reads.size();
-  ZipEntry entry;
   for (int i = 0; i < 1'000; ++i) {
-    ASSERT_EQ(f.archive.Find(name(i), entry), ZipStatus::kOk) << i;
+    ASSERT_TRUE(f.archive.Find(name(i)).has_value()) << i;
   }
   EXPECT_LE(f.storage.reads.size() - before, (directoryBytes / 4096) + 2);
 }
@@ -581,7 +576,7 @@ TEST(ZipArchive, ReadsAFileWithNoEntries) {
   ASSERT_EQ(f.archive.Open(f.file), ZipStatus::kOk);
   EXPECT_EQ(f.archive.EntryCount(), 0u);
   ZipEntry entry;
-  EXPECT_EQ(f.archive.Find("mimetype", entry), ZipStatus::kNotFound);
+  EXPECT_EQ(f.archive.Find("mimetype"), std::unexpected(ZipStatus::kNotFound));
   ZipArchive::Cursor cursor;
   EXPECT_EQ(f.archive.Next(cursor, entry, {}), ZipStatus::kEnd);
 }
@@ -648,7 +643,7 @@ TEST(ZipArchive, ReportsAnEntryThatNeedsZip64AndReadsTheOthers) {
     ASSERT_EQ(f.archive.Open(f.file), ZipStatus::kOk);
 
     ZipEntry entry;
-    EXPECT_EQ(f.archive.Find("META-INF/container.xml", entry), ZipStatus::kUnsupported);
+    EXPECT_EQ(f.archive.Find("META-INF/container.xml"), std::unexpected(ZipStatus::kUnsupported));
     EXPECT_EQ(f.ReadNamed("OEBPS/chapter one.xhtml").out, sample.chapter);
     EXPECT_EQ(f.ReadNamed("mimetype").out, sample.mimetype);
 
@@ -668,7 +663,6 @@ TEST(ZipArchive, RejectsADirectoryThatContradictsItself) {
   const Sample sample;
   const std::size_t end = sample.builder.EndRecord();
   const auto directoryBytes = static_cast<std::uint32_t>(end - sample.builder.Directory());
-  ZipEntry entry;
   std::array<char, 64> name{};
 
   // A directory that runs into the end record.
@@ -700,10 +694,11 @@ TEST(ZipArchive, RejectsADirectoryThatContradictsItself) {
     zip[sample.builder.At(2).record] = 'Q';
     ZipFixture f(zip);
     ASSERT_EQ(f.archive.Open(f.file), ZipStatus::kOk);
-    EXPECT_EQ(f.archive.Find("META-INF/container.xml", entry), ZipStatus::kOk);
-    EXPECT_EQ(f.archive.Find("OEBPS/images/cover.jpg", entry), ZipStatus::kDamaged);
-    EXPECT_EQ(f.archive.Find("nothing", entry), ZipStatus::kDamaged);
+    EXPECT_TRUE(f.archive.Find("META-INF/container.xml").has_value());
+    EXPECT_EQ(f.archive.Find("OEBPS/images/cover.jpg"), std::unexpected(ZipStatus::kDamaged));
+    EXPECT_EQ(f.archive.Find("nothing"), std::unexpected(ZipStatus::kDamaged));
     ZipArchive::Cursor cursor;
+    ZipEntry entry;
     EXPECT_EQ(f.archive.Next(cursor, entry, name), ZipStatus::kOk);
     EXPECT_EQ(f.archive.Next(cursor, entry, name), ZipStatus::kOk);
     EXPECT_EQ(f.archive.Next(cursor, entry, name), ZipStatus::kDamaged);
@@ -715,8 +710,8 @@ TEST(ZipArchive, RejectsADirectoryThatContradictsItself) {
     Put16(zip, sample.builder.At(3).record + field::kRecordNameLength, 60'000);
     ZipFixture f(zip);
     ASSERT_EQ(f.archive.Open(f.file), ZipStatus::kOk);
-    EXPECT_EQ(f.archive.Find("OEBPS/chapter one.xhtml", entry), ZipStatus::kOk);
-    EXPECT_EQ(f.archive.Find("OEBPS/images/cover.jpg", entry), ZipStatus::kDamaged);
+    EXPECT_TRUE(f.archive.Find("OEBPS/chapter one.xhtml").has_value());
+    EXPECT_EQ(f.archive.Find("OEBPS/images/cover.jpg"), std::unexpected(ZipStatus::kDamaged));
   }
   // Likewise the two fields after its name.
   for (const std::size_t at : {field::kRecordExtraLength, field::kRecordCommentLength}) {
@@ -724,7 +719,7 @@ TEST(ZipArchive, RejectsADirectoryThatContradictsItself) {
     Put16(zip, sample.builder.At(3).record + at, 1);
     ZipFixture f(zip);
     ASSERT_EQ(f.archive.Open(f.file), ZipStatus::kOk);
-    EXPECT_EQ(f.archive.Find("OEBPS/images/cover.jpg", entry), ZipStatus::kDamaged) << at;
+    EXPECT_EQ(f.archive.Find("OEBPS/images/cover.jpg"), std::unexpected(ZipStatus::kDamaged)) << at;
   }
   // A directory whose recorded size makes it end before its last record
   // does. The record is there to be read, but it lies outside the directory.
@@ -734,8 +729,8 @@ TEST(ZipArchive, RejectsADirectoryThatContradictsItself) {
           static_cast<std::uint32_t>(sample.builder.At(3).record - sample.builder.Directory()));
     ZipFixture f(zip);
     ASSERT_EQ(f.archive.Open(f.file), ZipStatus::kOk);
-    EXPECT_EQ(f.archive.Find("OEBPS/chapter one.xhtml", entry), ZipStatus::kOk);
-    EXPECT_EQ(f.archive.Find("OEBPS/images/cover.jpg", entry), ZipStatus::kDamaged);
+    EXPECT_TRUE(f.archive.Find("OEBPS/chapter one.xhtml").has_value());
+    EXPECT_EQ(f.archive.Find("OEBPS/images/cover.jpg"), std::unexpected(ZipStatus::kDamaged));
   }
   // The end record promises one more entry than there are records.
   {
@@ -746,8 +741,9 @@ TEST(ZipArchive, RejectsADirectoryThatContradictsItself) {
     ASSERT_EQ(f.archive.Open(f.file), ZipStatus::kOk);
     EXPECT_EQ(f.archive.EntryCount(), 5u);
     EXPECT_EQ(f.ReadNamed("OEBPS/images/cover.jpg").out, sample.picture);
-    EXPECT_EQ(f.archive.Find("nothing", entry), ZipStatus::kDamaged);
+    EXPECT_EQ(f.archive.Find("nothing"), std::unexpected(ZipStatus::kDamaged));
     ZipArchive::Cursor cursor;
+    ZipEntry entry;
     for (int i = 0; i < 4; ++i) {
       EXPECT_EQ(f.archive.Next(cursor, entry, name), ZipStatus::kOk) << i;
     }
@@ -760,8 +756,8 @@ TEST(ZipArchive, RejectsADirectoryThatContradictsItself) {
     Put16(zip, end + field::kEndEntriesHere, 2);
     ZipFixture f(zip);
     ASSERT_EQ(f.archive.Open(f.file), ZipStatus::kOk);
-    EXPECT_EQ(f.archive.Find("META-INF/container.xml", entry), ZipStatus::kOk);
-    EXPECT_EQ(f.archive.Find("OEBPS/chapter one.xhtml", entry), ZipStatus::kNotFound);
+    EXPECT_TRUE(f.archive.Find("META-INF/container.xml").has_value());
+    EXPECT_EQ(f.archive.Find("OEBPS/chapter one.xhtml"), std::unexpected(ZipStatus::kNotFound));
   }
 }
 
@@ -777,23 +773,24 @@ TEST(ZipArchive, ReportsStorageThatFails) {
   {
     ZipFixture f(sample.zip, 64);
     ASSERT_EQ(f.archive.Open(f.file), ZipStatus::kOk);
-    ZipEntry entry;
-    ASSERT_EQ(f.archive.Find("OEBPS/chapter one.xhtml", entry), ZipStatus::kOk);
+    std::expected<ZipEntry, ZipStatus> entry = f.archive.Find("OEBPS/chapter one.xhtml");
+    ASSERT_TRUE(entry.has_value());
 
     f.storage.failReads = true;
     ZipEntry other;
-    EXPECT_EQ(f.archive.Find("mimetype", other), ZipStatus::kStorageFailed);
+    EXPECT_EQ(f.archive.Find("mimetype"), std::unexpected(ZipStatus::kStorageFailed));
     ZipArchive::Cursor cursor;
     EXPECT_EQ(f.archive.Next(cursor, other, {}), ZipStatus::kStorageFailed);
-    EXPECT_EQ(f.reader.Open(f.file, entry), ZipStatus::kStorageFailed);
+    EXPECT_EQ(f.reader.Open(f.file, *entry), ZipStatus::kStorageFailed);
     EXPECT_EQ(f.reader.Status(), ZipStatus::kStorageFailed);
 
     // And part of the way through an entry, whether compressed or stored.
     for (const std::string_view name : {"OEBPS/chapter one.xhtml", "OEBPS/images/cover.jpg"}) {
       f.storage.failReads = false;
       ASSERT_EQ(f.file.Reopen(f.storage, "/book.epub"), StorageStatus::kOk);
-      ASSERT_EQ(f.archive.Find(name, entry), ZipStatus::kOk);
-      ASSERT_EQ(f.reader.Open(f.file, entry), ZipStatus::kOk);
+      entry = f.archive.Find(name);
+      ASSERT_TRUE(entry.has_value());
+      ASSERT_EQ(f.reader.Open(f.file, *entry), ZipStatus::kOk);
       Bytes part(100);
       ASSERT_EQ(f.reader.Read(part), 100);
       f.storage.failReads = true;
@@ -864,8 +861,8 @@ TEST(ZipEntryReader, ReportsWhatRemainsAndWhenItHasFinished) {
   builder.Add("it", contents, {.deflate = true});
   ZipFixture f(builder.Finish());
   ASSERT_EQ(f.archive.Open(f.file), ZipStatus::kOk);
-  ZipEntry entry;
-  ASSERT_EQ(f.archive.Find("it", entry), ZipStatus::kOk);
+  const std::expected<ZipEntry, ZipStatus> entry = f.archive.Find("it");
+  ASSERT_TRUE(entry.has_value());
 
   // Before it has been opened on an entry.
   Bytes part(1'000);
@@ -873,7 +870,7 @@ TEST(ZipEntryReader, ReportsWhatRemainsAndWhenItHasFinished) {
   EXPECT_EQ(f.reader.Read(part), ByteSource::kError);
   EXPECT_FALSE(f.reader.Finished());
 
-  ASSERT_EQ(f.reader.Open(f.file, entry), ZipStatus::kOk);
+  ASSERT_EQ(f.reader.Open(f.file, *entry), ZipStatus::kOk);
   EXPECT_EQ(f.reader.Status(), ZipStatus::kOk);
   EXPECT_EQ(f.reader.Remaining(), 2'500u);
   EXPECT_FALSE(f.reader.Finished());
@@ -1069,21 +1066,21 @@ TEST(ZipEntryReader, NeedsAWindowOnlyForCompressedEntries) {
   const Sample sample;
   ZipFixture f(sample.zip);
   ASSERT_EQ(f.archive.Open(f.file), ZipStatus::kOk);
-  ZipEntry kept;
-  ZipEntry squeezed;
-  ASSERT_EQ(f.archive.Find("OEBPS/images/cover.jpg", kept), ZipStatus::kOk);
-  ASSERT_EQ(f.archive.Find("OEBPS/chapter one.xhtml", squeezed), ZipStatus::kOk);
+  const std::expected<ZipEntry, ZipStatus> kept = f.archive.Find("OEBPS/images/cover.jpg");
+  ASSERT_TRUE(kept.has_value());
+  const std::expected<ZipEntry, ZipStatus> squeezed = f.archive.Find("OEBPS/chapter one.xhtml");
+  ASSERT_TRUE(squeezed.has_value());
 
   Bytes shortWindow(bn::core::Inflater::kWindowBytes - 1);
   ZipEntryReader none({});
   ZipEntryReader tooSmall(shortWindow);
   for (ZipEntryReader* reader : {&none, &tooSmall}) {
-    EXPECT_EQ(reader->Open(f.file, squeezed), ZipStatus::kNoWindow);
+    EXPECT_EQ(reader->Open(f.file, *squeezed), ZipStatus::kNoWindow);
     EXPECT_EQ(reader->Status(), ZipStatus::kNoWindow);
     Bytes out(4'000);
     EXPECT_EQ(reader->Read(out), ByteSource::kError);
 
-    ASSERT_EQ(reader->Open(f.file, kept), ZipStatus::kOk);
+    ASSERT_EQ(reader->Open(f.file, *kept), ZipStatus::kOk);
     EXPECT_EQ(reader->Read(out), 3'000);
     EXPECT_TRUE(Bytes(out.begin(), out.begin() + 3'000) == sample.picture);
     EXPECT_TRUE(reader->Finished());
@@ -1216,9 +1213,9 @@ TEST(ZipEntryName, IsReadBackFromTheEntrysOwnHeader) {
     if (f.archive.Next(cursor, entry, listed) != ZipStatus::kOk) {
       break;
     }
-    std::size_t length = 99;
-    ASSERT_EQ(bn::epub::ReadZipEntryName(f.file, entry, name, length), ZipStatus::kOk);
-    EXPECT_EQ(std::string_view(name.data(), length), std::string_view(listed.data(), entry.nameLength));
+    const std::expected<std::size_t, ZipStatus> length = bn::epub::ReadZipEntryName(f.file, entry, name);
+    ASSERT_TRUE(length.has_value());
+    EXPECT_EQ(std::string_view(name.data(), *length), std::string_view(listed.data(), entry.nameLength));
     ++entries;
   }
   EXPECT_EQ(static_cast<std::uint32_t>(entries), f.archive.EntryCount());
@@ -1226,50 +1223,49 @@ TEST(ZipEntryName, IsReadBackFromTheEntrysOwnHeader) {
 
   // Into less room than it needs: ReadZipEntryName() writes the name's start,
   // and reports its whole length.
-  ZipEntry entry;
-  ASSERT_EQ(f.archive.Find("OEBPS/chapter one.xhtml", entry), ZipStatus::kOk);
+  const std::expected<ZipEntry, ZipStatus> entry = f.archive.Find("OEBPS/chapter one.xhtml");
+  ASSERT_TRUE(entry.has_value());
   std::array<char, 8> small{};
   small.fill('#');
-  std::size_t length = 0;
-  ASSERT_EQ(bn::epub::ReadZipEntryName(f.file, entry, std::span(small).first(5), length), ZipStatus::kOk);
-  EXPECT_EQ(length, 23u);
+  std::expected<std::size_t, ZipStatus> length = bn::epub::ReadZipEntryName(f.file, *entry, std::span(small).first(5));
+  ASSERT_TRUE(length.has_value());
+  EXPECT_EQ(*length, 23u);
   EXPECT_EQ(std::string_view(small.data(), 8), "OEBPS###");
-  ASSERT_EQ(bn::epub::ReadZipEntryName(f.file, entry, std::span<char>(), length), ZipStatus::kOk);
-  EXPECT_EQ(length, 23u);
+  length = bn::epub::ReadZipEntryName(f.file, *entry, std::span<char>());
+  ASSERT_TRUE(length.has_value());
+  EXPECT_EQ(*length, 23u);
 }
 
 TEST(ZipEntryName, IsNotReadFromWhatIsNotAnEntry) {
   const Sample sample;
   const auto size = static_cast<std::uint32_t>(sample.zip.size());
   std::array<char, 300> name{};
-  std::size_t length = 99;
   ZipFixture f(sample.zip);
   ASSERT_EQ(f.archive.Open(f.file), ZipStatus::kOk);
-  ZipEntry entry;
-  ASSERT_EQ(f.archive.Find("OEBPS/chapter one.xhtml", entry), ZipStatus::kOk);
+  const std::expected<ZipEntry, ZipStatus> entry = f.archive.Find("OEBPS/chapter one.xhtml");
+  ASSERT_TRUE(entry.has_value());
 
   // Where there is no room for a header, or no header.
   for (const std::uint32_t offset :
        {size - 29, size, 0xFFFFFFFEU, static_cast<std::uint32_t>(sample.builder.Directory())}) {
-    ZipEntry elsewhere = entry;
+    ZipEntry elsewhere = *entry;
     elsewhere.headerOffset = offset;
-    EXPECT_EQ(bn::epub::ReadZipEntryName(f.file, elsewhere, name, length), ZipStatus::kDamaged) << offset;
-    EXPECT_EQ(length, 0u);
+    EXPECT_EQ(bn::epub::ReadZipEntryName(f.file, elsewhere, name), std::unexpected(ZipStatus::kDamaged)) << offset;
   }
   // A header whose name would run past the end of the file.
   {
     Bytes zip = sample.zip;
     Put16(zip, sample.builder.At(2).header + field::kHeaderNameLength, 0xFFFF);
     ZipFixture damaged(zip);
-    EXPECT_EQ(bn::epub::ReadZipEntryName(damaged.file, entry, name, length), ZipStatus::kDamaged);
+    EXPECT_EQ(bn::epub::ReadZipEntryName(damaged.file, *entry, name), std::unexpected(ZipStatus::kDamaged));
   }
   // Storage that fails, and a file that is not open.
   f.storage.failReads = true;
   f.file.Close();
   ASSERT_EQ(f.file.Open(f.storage, "/book.epub", OpenMode::kRead), StorageStatus::kOk);
-  EXPECT_EQ(bn::epub::ReadZipEntryName(f.file, entry, name, length), ZipStatus::kStorageFailed);
+  EXPECT_EQ(bn::epub::ReadZipEntryName(f.file, *entry, name), std::unexpected(ZipStatus::kStorageFailed));
   f.file.Close();
-  EXPECT_EQ(bn::epub::ReadZipEntryName(f.file, entry, name, length), ZipStatus::kNotOpen);
+  EXPECT_EQ(bn::epub::ReadZipEntryName(f.file, *entry, name), std::unexpected(ZipStatus::kNotOpen));
 }
 
 TEST(ZipEntryReader, ReadsOneEntryAfterAnother) {
@@ -1291,9 +1287,9 @@ TEST(ZipEntryReader, ReadsOneEntryAfterAnother) {
   EXPECT_TRUE(f.ReadNamed("first").out == first);
 
   // An entry left part of the way through.
-  ZipEntry entry;
-  ASSERT_EQ(f.archive.Find("second", entry), ZipStatus::kOk);
-  ASSERT_EQ(f.reader.Open(f.file, entry), ZipStatus::kOk);
+  const std::expected<ZipEntry, ZipStatus> entry = f.archive.Find("second");
+  ASSERT_TRUE(entry.has_value());
+  ASSERT_EQ(f.reader.Open(f.file, *entry), ZipStatus::kOk);
   Bytes part(7'000);
   ASSERT_EQ(f.reader.Read(part), 7'000);
   EXPECT_FALSE(f.reader.Finished());
@@ -1326,9 +1322,9 @@ TEST(ZipEntryReader, SharesItsFileWithTheDirectory) {
   {
     ZipFixture f(zip, 512);
     ASSERT_EQ(f.archive.Open(f.file), ZipStatus::kOk);
-    ZipEntry entry;
-    ASSERT_EQ(f.archive.Find("chapter", entry), ZipStatus::kOk);
-    ASSERT_EQ(f.reader.Open(f.file, entry), ZipStatus::kOk);
+    const std::expected<ZipEntry, ZipStatus> entry = f.archive.Find("chapter");
+    ASSERT_TRUE(entry.has_value());
+    ASSERT_EQ(f.reader.Open(f.file, *entry), ZipStatus::kOk);
     Bytes out;
     Bytes part(700);
     ZipArchive::Cursor cursor;
@@ -1340,8 +1336,8 @@ TEST(ZipEntryReader, SharesItsFileWithTheDirectory) {
         break;
       }
       out.insert(out.end(), part.begin(), part.begin() + read);
+      ASSERT_TRUE(f.archive.Find("picture" + std::to_string(turn % 40)).has_value());
       ZipEntry other;
-      EXPECT_EQ(f.archive.Find("picture" + std::to_string(turn % 40), other), ZipStatus::kOk);
       std::array<char, 16> name{};
       (void)f.archive.Next(cursor, other, name);
       ++turn;
@@ -1357,9 +1353,9 @@ TEST(ZipEntryReader, SharesItsFileWithTheDirectory) {
     Bytes otherBuffer(4096);
     BlockFile other(otherBuffer);
     ASSERT_EQ(other.Open(f.storage, "/book.epub", OpenMode::kRead), StorageStatus::kOk);
-    ZipEntry entry;
-    ASSERT_EQ(f.archive.Find("chapter", entry), ZipStatus::kOk);
-    ASSERT_EQ(f.reader.Open(other, entry), ZipStatus::kOk);
+    const std::expected<ZipEntry, ZipStatus> entry = f.archive.Find("chapter");
+    ASSERT_TRUE(entry.has_value());
+    ASSERT_EQ(f.reader.Open(other, *entry), ZipStatus::kOk);
     Bytes out(40'000);
     EXPECT_EQ(f.reader.Read(out), 30'000);
     out.resize(30'000);
@@ -1390,12 +1386,12 @@ void Exercise(const Bytes& zip) {
     if (status == ZipStatus::kOk) {
       const ZipFixture::Result result = f.ReadAll(entry, 300);
       EXPECT_LE(result.out.size(), entry.size);
-      ZipEntry found;
-      (void)f.archive.Find(std::string_view(name.data(), std::min<std::size_t>(entry.nameLength, name.size())), found);
+      // A search may find the entry or fail at a damaged record: it need only end.
+      const std::string_view listed(name.data(), std::min<std::size_t>(entry.nameLength, name.size()));
+      (void)f.archive.Find(listed).has_value();
     }
   }
-  ZipEntry found;
-  (void)f.archive.Find("no such entry", found);
+  (void)f.archive.Find("no such entry").has_value();
 }
 
 // A small ZIP file with a little of everything in it.

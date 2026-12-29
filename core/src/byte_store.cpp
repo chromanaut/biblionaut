@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <expected>
 
 namespace bn::core {
 
@@ -20,13 +21,13 @@ std::ptrdiff_t FileByteStore::ReadAt(std::uint32_t offset, std::span<std::uint8_
   if (dst.empty()) {
     return 0;
   }
-  std::size_t read = 0;
-  if (storage_.ReadAt(file_, offset, dst, read) != StorageStatus::kOk) {
+  const std::expected<std::size_t, StorageStatus> read = storage_.ReadAt(file_, offset, dst);
+  if (!read) {
     return kError;
   }
   ++reads_;
-  bytesRead_ += read;
-  return static_cast<std::ptrdiff_t>(read);
+  bytesRead_ += *read;
+  return static_cast<std::ptrdiff_t>(*read);
 }
 
 std::ptrdiff_t ByteStoreSource::Read(std::span<std::uint8_t> dst) noexcept {

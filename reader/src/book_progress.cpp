@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <optional>
 
 #include "epub/bundle.h"
@@ -195,20 +196,20 @@ void BookProgress::ChaptersStep() noexcept {
   const std::size_t end = std::min(runAt_ + kRecordsPerStep, runCount_);
   for (std::size_t i = runAt_; i < end; ++i) {
     const std::size_t index = runFrom_ + i;
-    epub::BundleChapter record;
-    if (bundle_->ReadChapter(index, record) != epub::BundleStatus::kOk) {
+    const std::expected<epub::BundleChapter, epub::BundleStatus> record = bundle_->ReadChapter(index);
+    if (!record) {
       state_ = State::kFailed;
       return;
     }
     ++recordsRead_;
-    states_[i] = record.state;
+    states_[i] = record->state;
     // Moving from one chapter to another, every chapter read is before the
     // later of the two. A chapter that is only started counts by its bytes.
-    if ((!wholeBook_ || index < chapter_) && epub::IsImported(record.state)) {
-      Count(beforeCharacters_, record.characters);
+    if ((!wholeBook_ || index < chapter_) && epub::IsImported(record->state)) {
+      Count(beforeCharacters_, record->characters);
     }
-    if (wholeBook_ && HasText(record.state)) {
-      textCharacters_ += record.characters;
+    if (wholeBook_ && HasText(record->state)) {
+      textCharacters_ += record->characters;
     }
     bytesNeeded_ = bytesNeeded_ || NeedsBytes(i);
   }
@@ -233,13 +234,13 @@ void BookProgress::SpineStep() noexcept {
     }
     ++read;
     const std::size_t index = runFrom_ + i;
-    epub::BundleFile file;
-    if (bundle_->ReadSpine(index, file) != epub::BundleStatus::kOk) {
+    const std::expected<epub::BundleFile, epub::BundleStatus> file = bundle_->ReadSpine(index);
+    if (!file) {
       state_ = State::kFailed;
       return;
     }
     ++recordsRead_;
-    const std::uint64_t bytes = file.entry.size;
+    const std::uint64_t bytes = file->entry.size;
     if (epub::IsImported(states_[i])) {
       textBytes_ += bytes;
       continue;

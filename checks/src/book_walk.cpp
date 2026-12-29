@@ -1,6 +1,7 @@
 #include "checks/book_walk.h"
 
 #include <algorithm>
+#include <expected>
 #include <span>
 #include <string_view>
 
@@ -51,18 +52,18 @@ void BookWalk::Close() noexcept {
 }
 
 BookWalk::Found BookWalk::OpenDirectory() noexcept {
-  const StorageStatus status =
-      storage_.OpenDirectory(inTopDirectory_ ? kTopDirectory : reader::kBooksFolder, listings_[0]);
-  if (status != StorageStatus::kOk) {
-    listings_[0] = core::kNoDirectory;
-    if (status == StorageStatus::kNotFound && !inTopDirectory_) {
+  const std::expected<core::DirectoryHandle, StorageStatus> opened =
+      storage_.OpenDirectory(inTopDirectory_ ? kTopDirectory : reader::kBooksFolder);
+  listings_[0] = opened.value_or(core::kNoDirectory);
+  if (!opened) {
+    if (opened.error() == StorageStatus::kNotFound && !inTopDirectory_) {
       core::LogLine line;
       line.Text(check_).Text(": there is no /books. Looking in the top directory.");
       (void)stream_.SendText(line.View());
       inTopDirectory_ = true;
       return Found::kNothing;
     }
-    failure_ = status;
+    failure_ = opened.error();
     return Found::kFailed;
   }
   // The path of anything the walk finds there starts with the directory's
@@ -81,9 +82,10 @@ BookWalk::Found BookWalk::OpenDirectory() noexcept {
 BookWalk::Found BookWalk::OpenFolder() noexcept {
   // The folder's path is already in place, followed by its '/'.
   const std::string_view folder(path_.data(), prefixLengths_[1] - 1);
-  if (const StorageStatus status = storage_.OpenDirectory(folder, listings_[1]); status != StorageStatus::kOk) {
-    listings_[1] = core::kNoDirectory;
-    failure_ = status;
+  const std::expected<core::DirectoryHandle, StorageStatus> opened = storage_.OpenDirectory(folder);
+  listings_[1] = opened.value_or(core::kNoDirectory);
+  if (!opened) {
+    failure_ = opened.error();
     return Found::kFailed;
   }
   depth_ = 1;

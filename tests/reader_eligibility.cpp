@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdio>
+#include <expected>
 #include <utility>
 
 #include "core/block_file.h"
@@ -139,14 +140,15 @@ void EligibilityReport::Add(viewer::Fixture& viewer, const Restart& restart) {
   core::BlockFile file(buffer);
   ASSERT_EQ(file.Open(viewer.storage, viewer::Fixture::BundleOf("sample"), core::OpenMode::kRead),
             core::StorageStatus::kOk);
-  epub::BundleChapter chapter;
+  std::expected<epub::BundleChapter, epub::BundleStatus> chapter;
   {
     epub::Bundle bundle(scratch);
     ASSERT_EQ(bundle.Open(file), epub::BundleStatus::kOk);
-    ASSERT_EQ(bundle.ReadChapter(viewer.viewer->Chapter(), chapter), epub::BundleStatus::kOk);
+    chapter = bundle.ReadChapter(viewer.viewer->Chapter());
+    ASSERT_TRUE(chapter.has_value());
   }
   epub::SegmentReader reader(scratch);
-  ASSERT_EQ(reader.Open(file, chapter), SegmentStatus::kOk);
+  ASSERT_EQ(reader.Open(file, *chapter), SegmentStatus::kOk);
   if (!lines.empty()) {
     const auto [first, last] = std::ranges::minmax_element(lines, {}, &layout::ChapterLine::block);
     std::uint32_t index = 0;

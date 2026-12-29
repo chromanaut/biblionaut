@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <string_view>
 
 #include "core/log_line.h"
@@ -52,11 +53,11 @@ ImportAhead::Work ImportAhead::Search(std::size_t chapter, bool showedKeptPage, 
     chooser_.Begin(chapter, shelf_.Bundle().Book().documents);
   }
   while (const auto next = chooser_.Next()) {
-    epub::BundleChapter record;
-    if (shelf_.Bundle().ReadChapter(*next, record) != epub::BundleStatus::kOk) {
+    const std::expected<epub::BundleChapter, epub::BundleStatus> record = shelf_.Bundle().ReadChapter(*next);
+    if (!record) {
       break;
     }
-    const auto finding = chooser_.Add(PageFinder::HoldsOf(record));
+    const auto finding = chooser_.Add(PageFinder::HoldsOf(*record));
     if (finding == ImportAheadChooser::Finding::kImport) {
       // Give the pages their memory back after the spare plane was used, and
       // after the rest of the chapter shown was imported: the viewer could

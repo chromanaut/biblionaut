@@ -2,6 +2,7 @@
 
 #include <array>
 #include <cstddef>
+#include <expected>
 #include <string>
 #include <string_view>
 
@@ -30,11 +31,11 @@ StorageStatus RemoveIndexes(core::Storage& storage, std::string_view bundle) noe
   // Restart after each removal. Storage does not promise a stable listing
   // when its directory changes.
   for (;;) {
-    core::DirectoryHandle directory = core::kNoDirectory;
-    const StorageStatus opened = storage.OpenDirectory(kPageIndexFolder, directory);
-    if (opened != StorageStatus::kOk) {
-      return opened == StorageStatus::kNotFound ? StorageStatus::kOk : opened;
+    const std::expected<core::DirectoryHandle, StorageStatus> opened = storage.OpenDirectory(kPageIndexFolder);
+    if (!opened) {
+      return opened.error() == StorageStatus::kNotFound ? StorageStatus::kOk : opened.error();
     }
+    const core::DirectoryHandle directory = *opened;
     std::array<char, core::Storage::kMaxPath> name{};
     std::size_t length = 0;
     core::FileInfo info;
@@ -56,12 +57,11 @@ StorageStatus RemoveIndexes(core::Storage& storage, std::string_view bundle) noe
 
 // Removes the file at `path`, if there is one.
 StorageStatus RemoveFile(core::Storage& storage, const std::string& path) noexcept {
-  core::FileInfo info;
-  const StorageStatus found = storage.Stat(path, info);
-  if (found != StorageStatus::kOk) {
-    return found == StorageStatus::kNotFound ? StorageStatus::kOk : found;
+  const std::expected<core::FileInfo, StorageStatus> found = storage.Stat(path);
+  if (!found) {
+    return found.error() == StorageStatus::kNotFound ? StorageStatus::kOk : found.error();
   }
-  return info.isDirectory ? StorageStatus::kFailed : storage.Remove(path);
+  return found->isDirectory ? StorageStatus::kFailed : storage.Remove(path);
 }
 
 StorageStatus ClearOne(core::Storage& storage, const std::string& path) noexcept {
@@ -93,11 +93,12 @@ StorageStatus ClearTourCache(core::Storage& storage, std::string_view target) no
     }
   }
 
-  core::DirectoryHandle directory = core::kNoDirectory;
-  StorageStatus status = storage.OpenDirectory(kBooksFolder, directory);
-  if (status != StorageStatus::kOk) {
-    return status;
+  const std::expected<core::DirectoryHandle, StorageStatus> opened = storage.OpenDirectory(kBooksFolder);
+  if (!opened) {
+    return opened.error();
   }
+  const core::DirectoryHandle directory = *opened;
+  StorageStatus status = StorageStatus::kOk;
   bool matched = false;
   while (status == StorageStatus::kOk) {
     std::array<char, core::Storage::kMaxPath> name{};

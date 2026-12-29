@@ -44,8 +44,8 @@ std::uint16_t PageChrome::TakeRoom(std::int32_t height, std::int32_t panelHeight
 void PageChrome::BookOpened() noexcept {
   titles_.Forget();
   progress_.Forget();
-  // Where the title cannot be read, ReadString() leaves it empty.
-  static_cast<void>(shelf_.Bundle().ReadString(epub::BundleString::kTitle, titleRoom_, title_));
+  // A title that cannot be read is shown as no title.
+  title_ = shelf_.Bundle().ReadString(epub::BundleString::kTitle, titleRoom_).value_or(std::string_view{});
 }
 
 void PageChrome::Begin(std::size_t chapter, const epub::BundleChapter& record, layout::ChapterPlace first) noexcept {

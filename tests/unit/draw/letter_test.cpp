@@ -4,6 +4,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <span>
 #include <vector>
 
@@ -260,18 +261,13 @@ TEST(LetterPainter, RejectsWhatItCannotDraw) {
   LetterPainter littleGray(cells, std::span<std::uint8_t>(gray).first(gray.size() - 1));
   EXPECT_EQ(littleGray.Begin(glyph, 1000, Pixels(20), picture), LetterStatus::kNoMemory);
   // Measure() alone reports the same status for what it can detect.
-  LetterMeasures measures;
-  measures.advance = 7;
-  measures.width = 7;
-  EXPECT_EQ(LetterPainter::Measure({.index = 0, .advance = 600, .outline = box}, 1000, Pixels(512), measures),
-            LetterStatus::kTooLarge);
-  // Measure() sets the measures of a rejected glyph to zero.
-  EXPECT_EQ(measures.advance, 0);
-  EXPECT_EQ(measures.width, 0);
-  EXPECT_EQ(LetterPainter::Measure({.index = 0, .advance = 0, .outline = cut}, 1000, Pixels(20), measures),
-            LetterStatus::kDamaged);
-  EXPECT_EQ(LetterPainter::Measure(glyph, 1000, Pixels(20), measures), LetterStatus::kOk);
-  EXPECT_EQ(measures.width, 10);
+  EXPECT_EQ(LetterPainter::Measure({.index = 0, .advance = 600, .outline = box}, 1000, Pixels(512)),
+            std::unexpected(LetterStatus::kTooLarge));
+  EXPECT_EQ(LetterPainter::Measure({.index = 0, .advance = 0, .outline = cut}, 1000, Pixels(20)),
+            std::unexpected(LetterStatus::kDamaged));
+  const std::expected<LetterMeasures, LetterStatus> measures = LetterPainter::Measure(glyph, 1000, Pixels(20));
+  ASSERT_TRUE(measures.has_value());
+  EXPECT_EQ(measures->width, 10);
 }
 
 TEST(LetterPainter, ReportsAFacesCapitalHeightAndTheSizeThatProducesIt) {

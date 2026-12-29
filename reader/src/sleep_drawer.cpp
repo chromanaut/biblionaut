@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <expected>
 #include <string>
 #include <string_view>
 
@@ -83,9 +84,10 @@ void SleepDrawer::DrawPlain(const Page& page) noexcept {
   std::string text;
   if (page.bundle.IsOpen()) {
     std::array<std::uint8_t, 160> room{};
-    std::string_view title;
-    if (page.bundle.ReadString(epub::BundleString::kTitle, room, title) == epub::BundleStatus::kOk && !title.empty()) {
-      text += title;
+    if (const std::expected<std::string_view, epub::BundleStatus> title =
+            page.bundle.ReadString(epub::BundleString::kTitle, room);
+        title && !title->empty()) {
+      text += *title;
       text += ". ";
     }
     const std::size_t chapters = page.bundle.Book().documents;

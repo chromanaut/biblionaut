@@ -157,13 +157,12 @@ std::optional<core::StorageStatus> BookShelf::ListTurn() noexcept {
 
 std::optional<core::StorageStatus> BookShelf::ListStep() noexcept {
   if (directory_ == core::kNoDirectory) {
-    core::DirectoryHandle directory = core::kNoDirectory;
-    const core::StorageStatus opened = storage_.OpenDirectory(kFolder, directory);
-    if (opened != core::StorageStatus::kOk) {
+    const std::expected<core::DirectoryHandle, core::StorageStatus> opened = storage_.OpenDirectory(kFolder);
+    if (!opened) {
       CancelList();
-      return opened;
+      return opened.error();
     }
-    directory_ = directory;
+    directory_ = *opened;
   }
   std::array<char, kLongestName + 1> name{};
   std::size_t length = 0;
@@ -227,9 +226,10 @@ std::optional<std::string_view> BookShelf::FindBook(std::string_view path) noexc
     return std::nullopt;
   }
   name.remove_prefix(1);
-  core::FileInfo info;
-  if (name.find('/') != std::string_view::npos || !IsBookName(name) ||
-      storage_.Stat(path, info) != core::StorageStatus::kOk || info.isDirectory) {
+  if (name.find('/') != std::string_view::npos || !IsBookName(name)) {
+    return std::nullopt;
+  }
+  if (const std::expected<core::FileInfo, core::StorageStatus> info = storage_.Stat(path); !info || info->isDirectory) {
     return std::nullopt;
   }
   return name;
@@ -402,11 +402,11 @@ bool BookShelf::BeginCheck() noexcept {
   }
   const std::string path = EpubPath();
   // The shelf does not check an EPUB removed since it listed the books.
-  core::FileInfo info;
-  if (storage_.Stat(path, info) != core::StorageStatus::kOk || info.isDirectory) {
+  const std::expected<core::FileInfo, core::StorageStatus> info = storage_.Stat(path);
+  if (!info || info->isDirectory) {
     return false;
   }
-  if (info.size != bundle_.Book().epubBytes) {
+  if (info->size != bundle_.Book().epubBytes) {
     ToMakeAgain(Remake::kOtherEpub);
     return false;
   }
@@ -495,7 +495,7 @@ bool BookShelf::Opened() noexcept {
   }
   chapters_ = bundle_.Book().documents;
   // Treats a language that cannot be read as none named.
-  static_cast<void>(bundle_.ReadString(epub::BundleString::kLanguage, languageRoom_, language_));
+  language_ = bundle_.ReadString(epub::BundleString::kLanguage, languageRoom_).value_or(std::string_view{});
   MendFile();
   return true;
 }

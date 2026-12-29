@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <span>
 
 #include "draw/fill.h"
@@ -86,8 +87,8 @@ class LetterPainter {
   // Measures `glyph`, of a face with `units` units per em, at `size` pixels per
   // em, which need not be a whole number, without drawing it. It reads the
   // outline once.
-  [[nodiscard]] static LetterStatus Measure(const OutlineGlyph& glyph, std::uint16_t units, Fixed size,
-                                            LetterMeasures& measures) noexcept;
+  [[nodiscard]] static std::expected<LetterMeasures, LetterStatus> Measure(const OutlineGlyph& glyph,
+                                                                           std::uint16_t units, Fixed size) noexcept;
 
   // The height of a face's capitals at `size`, in 64ths of a pixel; and the
   // size at which its capitals are `height` 64ths of a pixel high, which is 0

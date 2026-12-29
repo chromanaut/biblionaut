@@ -97,6 +97,11 @@ bool& InMetalio4Plus();
 bool& InEegoreadA4();
 bool& InMetalio4();
 
+// How the chip started, as ESP-IDF reports it: from power-off, since when it has
+// run for `ranUs`, or by a restart, as at the start of every test program.
+void StartFromPowerOff(std::uint64_t ranUs);
+void StartByRestart();
+
 // Whether a computer is at the other end of the USB cable.
 bool& ComputerConnected();
 

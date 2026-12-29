@@ -165,6 +165,9 @@ bool Uc82xx::StartChain(std::span<const Refresh> refreshes, AfterRefresh after) 
   if (!started_ || Busy()) {
     return false;
   }
+  if (panel_.beforeRefresh != nullptr) {
+    panel_.beforeRefresh();
+  }
   const bool powerOff = after == AfterRefresh::kPowerOff;
   ClearChain();
   if (!voltagesOn_) {

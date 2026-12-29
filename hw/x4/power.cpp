@@ -6,26 +6,21 @@
 #include <esp_adc/adc_oneshot.h>
 #include <esp_err.h>
 #include <esp_pm.h>
-#include <esp_private/esp_clk.h>
 #include <esp_sleep.h>
-#include <esp_system.h>
-#include <esp_timer.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 #include <sdkconfig.h>
-#include <soc/rtc.h>
 
 #include <algorithm>
 #include <climits>
 #include <cstdint>
 #include <utility>
 
-#include "core/input.h"
 #include "device_power.h"
 #include "esp32/light_sleep.h"
 #include "esp32/loop.h"
+#include "esp32/start_press.h"
 #include "esp32/usb_wait.h"
-#include "hw/power_on_hold.h"
 #include "xteink/adc.h"
 
 // The Xteink X4's power.
@@ -80,11 +75,7 @@ constexpr core::BatteryModel kX4Battery = {
     .millivoltsAtTenths = {3400, 3645, 3720, 3755, 3775, 3805, 3855, 3920, 3985, 4025, 4110},
 };
 
-// How often X4ConfirmPowerOn() looks at the Power button while it waits.
-constexpr TickType_t kButtonLookTicks = pdMS_TO_TICKS(10);
-
-// The press that switched the device on (X4WatchPowerOn()).
-constinit PowerOnHold pressAtStart;
+constinit StartPress startPress{kPinPowerButton, 0};
 
 class X4PowerPort final : public DevicePower {
  public:
@@ -245,9 +236,6 @@ class X4PowerPort final : public DevicePower {
 void X4ReleaseHoldPin() noexcept { (void)gpio_hold_dis(kPinPowerHold); }
 
 void X4WatchPowerOn() noexcept {
-  if (esp_reset_reason() != ESP_RST_POWERON) {
-    return;
-  }
   // Read as the port reads them: USB power without the chip's pull-up, which
   // works against the board's pull-down, and the button with it.
   gpio_config_t usb = {};
@@ -262,32 +250,10 @@ void X4WatchPowerOn() noexcept {
   button.mode = GPIO_MODE_INPUT;
   button.pull_up_en = GPIO_PULLUP_ENABLE;
   (void)gpio_config(&button);
-  // ESP-IDF's timer starts with the firmware, after the bootloader has loaded
-  // it. The RTC's counter starts with the chip. esp_rtc_get_time_us() would not
-  // do: it leaves out the time before ESP-IDF measured the counter's rate.
-  const std::uint64_t chipRanUs = rtc_time_slowclk_to_us(rtc_time_get(), esp_clk_slowclk_cal_get());
-  pressAtStart.Begin(static_cast<std::uint64_t>(esp_timer_get_time()), chipRanUs);
+  startPress.Watch();
 }
 
-void X4SeePowerButton(bool down, std::uint64_t nowUs) noexcept { (void)pressAtStart.Look(down, nowUs); }
-
-void X4ConfirmPowerOn() noexcept {
-  using Press = PowerOnHold::Press;
-  // The buttons' timer looks as well, every few milliseconds, and sees a
-  // button that comes up while the application prepares the first page. The
-  // looks here settle the press where that timer could not be started.
-  const auto look = [] {
-    return pressAtStart.Look(gpio_get_level(kPinPowerButton) == 0, static_cast<std::uint64_t>(esp_timer_get_time()));
-  };
-  Press press = look();
-  while (press == Press::kWaiting) {
-    vTaskDelay(kButtonLookTicks);
-    press = look();
-  }
-  if (press == Press::kReleased) {
-    X4Power().SwitchOff();
-  }
-}
+StartPress& X4StartPress() noexcept { return startPress; }
 
 core::Power& X4Power() noexcept {
   static X4PowerPort instance;

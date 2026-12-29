@@ -7,9 +7,11 @@
 #include <cstdint>
 
 #include "eegoreada4/board.h"
+#include "eegoreada4/power.h"
 #include "eegoreada4/touch.h"
 #include "esp32/loop.h"
 #include "esp32/polled_input.h"
+#include "esp32/start_press.h"
 #include "hw/platform.h"
 
 // The input of the Eegoread A4 and A4 Lite: their three keys, Up, Down and
@@ -87,6 +89,9 @@ class EegoreadA4Input final : public PolledInput {
       reading |= core::ButtonBit(core::Button::kPower);
     }
     SampleButtons(reading, now);
+    if (Sampler().Settled()) {
+      EegoreadA4StartPress().See((Sampler().Down() & core::ButtonBit(core::Button::kPower)) != 0, now);
+    }
     if (!Sampler().Settled() || Sampler().Down() != 0) {
       watching_.Hold();
     } else {

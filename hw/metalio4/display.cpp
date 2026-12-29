@@ -9,8 +9,10 @@
 #include <cstdint>
 
 #include "esp32/loop.h"
+#include "esp32/start_press.h"
 #include "hw/plane_controller.h"
 #include "metalio4/board.h"
+#include "metalio4/power.h"
 #include "parts/ssd1677.h"
 
 // The Metalio E-Ink 4's panel, Good Display's GDEM0397T81: 800 x 480 pixels
@@ -488,6 +490,8 @@ constexpr Ssd1677Panel kPanel = {
     .clockHz = 20'000'000,
     .mostTransferBytes = kMostTransferBytes,
     .ready = &Ready,
+    // A bump of the power key must not change what the panel shows.
+    .beforeRefresh = []() noexcept { Metalio4StartPress().Confirm(Metalio4PowerPort()); },
     .size = {.width = 800, .height = 480},
     // The panel's rows run across the device, turned a quarter-turn
     // counterclockwise from the way a book is read on it, as the X4's do.

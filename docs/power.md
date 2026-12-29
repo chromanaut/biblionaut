@@ -42,21 +42,7 @@ So at every start the firmware releases the hold (`X4ReleaseHoldPin()`, `hw/xtei
 
 The X4 sleeps by switching off: Power held puts it to sleep ([The panel and the buttons](panel-and-buttons.md#sleep)), and once the panel shows the screen for sleep, the port switches the device off, so that it draws nothing until Power starts it again.
 On USB power, which would keep the chip powered, the port instead keeps the chip awake, so that a computer can still reach it, and looks at the Power button every 20 ms; the button held for 0.6 s restarts the chip, and the port switches the device off if USB power goes meanwhile (`hw/esp32/usb_wait.h`).
-When the firmware starts from power-off on the battery, which only the Power button does, the button must stay down until the chip has run for 0.6 s (`core::kHoldUs`), or the firmware switches the device off again, so that a bump of the button does not start it (`hw/power_on_hold.h`).
-The firmware does not wait for that before it works: meanwhile it starts the card and the panel, reads the settings and prepares the first page.
-Only the panel's first refresh waits, so a bump never changes what the panel shows.
-
-- At the start, `X4WatchPowerOn()` (`hw/xteink/power.h`) works out when the 0.6 s end.
-  It reads the RTC's counter, which starts with the chip, because ESP-IDF's timer starts only once the bootloader has loaded the firmware.
-- The timer that reads the buttons notes whether the button comes up before then, even if someone presses it again.
-- Before the first refresh, `X4ConfirmPowerOn()` waits out what is left of the 0.6 s, and switches the device off if the button came up too soon.
-  It reads the button itself too, so it does not depend on that timer.
-
-The panel's driver calls `X4ConfirmPowerOn()` in the application's task, so the power never goes in the middle of a write to the card.
-After a bump, the device therefore stays on, with its panel unchanged, until the first page is ready.
-A start that opens a book writes nothing to the card before that, unless it must first import the book or its chapter.
-An import that a bump cuts short loses no more than one that the battery cuts short ([The bundle](bundle.md)).
-A firmware that never refreshes the panel does not switch off after a bump.
+After a start from power-off, the button must also [stay down for 0.6 s](#holding-power-to-start), or the X4 switches off again.
 
 The X3 uses the same pins for I2C that the X4 uses to read its battery voltage and detect USB power.
 The firmware [detects the board](building.md#which-device) before it selects a power port or panel driver (`hw/xteink/platform.cpp`).
@@ -104,6 +90,35 @@ That gauge counts 1,000 mAh remaining of the 2,000 mAh it counts a full battery 
 The stand-in's battery has a made-up model: 2,000 mAh, and a voltage that rises evenly from 3,400 mV empty to 4,100 mV full.
 So on the battery, the application works out a level on the desktop (below): 84% at 3,987 mV, and 86% at 4,000 mV.
 With a gauge it counts from that level, and without one it follows the voltage.
+
+## Holding Power to start
+
+The X4, the Eegoread A4 and the Metalio E-Ink 4 sleep by switching off, and a press of Power gives them their power again, as can a bump of the key in a bag.
+So when one of them starts from power-off on its battery, Power must stay down until the chip has run for 0.6 s (`core::kHoldUs`), or the firmware switches the device off again (`hw/esp32/start_press.h`).
+The firmware does not wait for that before it works: meanwhile it starts the card and the panel, reads the settings and prepares the first page.
+Only the panel's first refresh waits, so a bump never changes what the panel shows.
+On the A4, the front light can come on before that, if the reader left it on.
+
+- At the start, `StartPress::Watch()` works out when the 0.6 s end.
+  It reads the RTC's counter, which starts with the chip, because ESP-IDF's timer starts only once the bootloader has loaded the firmware.
+- The timer that reads the keys notes whether Power comes up before then, even if someone presses it again (`StartPress::See()`).
+- Before the first refresh, `StartPress::Confirm()` waits out what is left of the 0.6 s, and switches the device off if Power came up too soon.
+  It reads the key itself too, so it does not depend on that timer.
+
+Plugging in a USB cable can start a device too, with no key down, so the firmware switches nothing off while its power port reports USB power.
+The X4 has a pin that shows USB power, and does not watch the key at all if the pin is high at the start.
+The A4 and the E-Ink 4 have none, and learn of a computer only once it talks to the chip, so they ask after the 0.6 s.
+They cannot tell a wall charger that does not charge the battery from no charger, so one that is plugged in with the battery full may start the device for a moment, after which it switches off again.
+
+The panel's driver calls `StartPress::Confirm()` in the application's task, so the power never goes in the middle of a write to the card.
+After a bump, the device therefore stays on, with its panel unchanged, until the first page is ready.
+A start that opens a book writes nothing to the card before that, unless it must first import the book or its chapter.
+An import that a bump cuts short loses no more than one that the battery cuts short ([The bundle](bundle.md)).
+A firmware that never refreshes the panel does not switch off after a bump.
+
+After a restart, or a start from the chip's deep sleep, the key need not stay down.
+A device that switches off while something else still powers its chip enters deep sleep instead, and any press of Power ends that.
+Nobody has tried a bump on any of the three devices yet.
 
 ## How much charge is left
 

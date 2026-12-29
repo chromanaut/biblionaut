@@ -6,13 +6,18 @@
 #include <cstdint>
 #include <cstdlib>
 #include <optional>
+#include <span>
 
+#include "core/display.h"
 #include "core/input.h"
 #include "core/power.h"
 #include "eegoreada4/board.h"
+#include "eegoreada4/display.h"
 #include "eegoreada4/gslx680.h"
 #include "eegoreada4/light.h"
 #include "eegoreada4/power.h"
+#include "esp32/start_press.h"
+#include "hw/plane_controller.h"
 #include "hw/platform.h"
 #include "idf_model.h"
 
@@ -36,6 +41,7 @@ namespace idf = test::idf;
 constexpr int kTouchReset = GPIO_NUM_3;
 constexpr int kTouchInterrupt = GPIO_NUM_9;
 constexpr int kLightEnable = GPIO_NUM_12;
+constexpr int kPanelBusy = GPIO_NUM_41;
 constexpr std::uint8_t kGauge = 0x62;
 
 // The touch controller with its program running: it scans the glass all the
@@ -81,6 +87,7 @@ class TouchController {
 struct Unit {
   TouchController touch;
   bool upKeyDown = false;
+  bool powerKeyDown = false;
   bool touchPulse = false;
 };
 Unit& TheUnit() {
@@ -91,6 +98,7 @@ Unit& TheUnit() {
 void SetUpUnit() {
   idf::InEegoreadA4() = true;
   TheUnit().upKeyDown = false;
+  TheUnit().powerKeyDown = false;
   TheUnit().touchPulse = false;
   idf::Hw().pinLevel = [](int pin) {
     switch (pin) {
@@ -98,10 +106,14 @@ void SetUpUnit() {
         return !TheUnit().upKeyDown;
       case kEegoreadA4Down:
         return true;
+      case kEegoreadA4Power:
+        return TheUnit().powerKeyDown;
       case kTouchInterrupt:
         return TheUnit().touchPulse;
+      case kPanelBusy:
+        return true;  // The panel's controller is at rest.
       default:
-        return false;  // Power is up, and the battery does not charge.
+        return false;  // The battery does not charge.
     }
   };
   idf::Hw().i2cWrite = [](std::uint8_t /*reg*/, std::uint8_t /*value*/) {
@@ -233,13 +245,6 @@ class EegoreadA4InputTest : public ::testing::Test {
     LeaveUnit();
   }
 
-  // The keys' timer fires, as it does once the chip has woken, and the tasks
-  // that it wakes run.
-  void ReadKeys() {
-    idf::RunTimer("keys");
-    idf::WaitUs(100);
-  }
-
   std::optional<core::InputEvent> Event() {
     core::InputEvent event{};
     return input.Next(event) ? std::optional(event) : std::nullopt;
@@ -250,6 +255,13 @@ class EegoreadA4InputTest : public ::testing::Test {
   }
 
  public:
+  // The keys' timer fires, as it does once the chip has woken, and the tasks
+  // that it wakes run.
+  static void ReadKeys() {
+    idf::RunTimer("keys");
+    idf::WaitUs(100);
+  }
+
   core::Input& input = SystemInput();
   TouchController& touch = TheUnit().touch;
 };
@@ -317,6 +329,46 @@ TEST_F(EegoreadA4InputTest, StaysAwakeWhileAKeyIsDownOrChanging) {
   ReadKeys();
   EXPECT_EQ(KindOf(Event()), core::InputEventKind::kRelease);
   EXPECT_EQ(idf::AwakeHolds(), 0);
+}
+
+// How the first refresh after a start from power-off ends the program below.
+constexpr int kRefreshed = 3;
+constexpr int kSwitchedOff = 4;
+
+// The Power key starts the device. While the application prepares its first page
+// the key comes up for a moment, if `bumped`, and the application then asks for
+// a refresh.
+void RefreshAfterAPressOfPower(bool bumped) {
+  PlaneController& panel = EegoreadA4Panel();
+  if (!panel.Start()) {
+    std::_Exit(EXIT_FAILURE);
+  }
+  const std::uint64_t startedUs = idf::NowUs();
+  idf::StartFromPowerOff(0);
+  EegoreadA4StartPress().Watch();
+  for (const bool down : {true, !bumped, true}) {
+    TheUnit().powerKeyDown = down;
+    EegoreadA4InputTest::ReadKeys();
+    EegoreadA4InputTest::ReadKeys();
+  }
+  gpio_set_level(kEegoreadA4PowerHold, 1);
+  idf::Hw().spiSent = [startedUs](std::span<const std::uint8_t> /*bytes*/) {
+    std::_Exit(idf::NowUs() - startedUs < core::kHoldUs ? EXIT_FAILURE : kRefreshed);
+  };
+  idf::Hw().deepSleep = [] { std::_Exit(idf::Driven(kEegoreadA4PowerHold) ? EXIT_FAILURE : kSwitchedOff); };
+  (void)panel.StartRefresh(core::RefreshMode::kFull, AfterRefresh::kPowerOff);
+}
+
+TEST_F(EegoreadA4InputTest, RefreshesThePanelOnlyOncePowerHasBeenHeld) {
+  // The press is one object for the whole program, so each of these runs in a
+  // process of its own.
+  GTEST_FLAG_SET(death_test_style, "threadsafe");
+  EXPECT_EXIT(RefreshAfterAPressOfPower(false), ::testing::ExitedWithCode(kRefreshed), "");
+}
+
+TEST_F(EegoreadA4InputTest, SwitchesOffInsteadOfRefreshingThePanelAfterABumpOfPower) {
+  GTEST_FLAG_SET(death_test_style, "threadsafe");
+  EXPECT_EXIT(RefreshAfterAPressOfPower(true), ::testing::ExitedWithCode(kSwitchedOff), "");
 }
 
 TEST_F(EegoreadA4InputTest, HoldsTheLinesOfTheTouchControllerAndTheLightThroughSleep) {

@@ -14,6 +14,7 @@
 
 #include "esp32/loop.h"
 #include "esp32/polled_input.h"
+#include "esp32/start_press.h"
 #include "hw/platform.h"
 #include "xteink/adc.h"
 #include "xteink/power.h"
@@ -122,7 +123,7 @@ class XteinkInput final : public PolledInput {
 
     SampleButtons(reading, now);
     if (Sampler().Settled()) {
-      X4SeePowerButton((Sampler().Down() & core::ButtonBit(core::Button::kPower)) != 0, now);
+      X4StartPress().See((Sampler().Down() & core::ButtonBit(core::Button::kPower)) != 0, now);
     }
     // A button change is in progress or a button is down: keep the chip
     // awake for the readings that will resolve it.

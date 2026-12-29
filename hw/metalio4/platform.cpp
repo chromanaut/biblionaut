@@ -3,6 +3,7 @@
 #include "core/power.h"
 #include "device_config.h"
 #include "devices.h"
+#include "esp32/start_press.h"
 #include "hw/plane_controller.h"
 #include "metalio4/board.h"
 #include "metalio4/power.h"
@@ -28,6 +29,9 @@ core::Light* SystemLight() noexcept { return nullptr; }
 
 const DeviceConfig& SystemDevice() noexcept { return kMetalio4Board.Found() ? kMetalio4Config : kUnknownConfig; }
 
-void BringUpBoard() noexcept { SayMetalio4Board(); }
+void BringUpBoard() noexcept {
+  Metalio4StartPress().Watch();
+  SayMetalio4Board();
+}
 
 }  // namespace bn::hw

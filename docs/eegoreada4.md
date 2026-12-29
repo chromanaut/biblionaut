@@ -157,6 +157,7 @@ The port switches the device off by pulling the pin low, as the maker's firmware
 The device also sleeps that way, as the X4 does ([Power](power.md#the-battery-and-switching-off)).
 On USB power, the port instead keeps the chip awake, so that a computer can still reach it, and looks at the Power key every 20 ms; the key held for 0.6 s restarts the chip (`hw/esp32/usb_wait.h`).
 If USB power goes meanwhile, the port switches the device off.
+After a start from power-off on the battery, the Power key must [stay down for 0.6 s](power.md#holding-power-to-start), or the firmware switches the device off again.
 
 On an A4 Lite, Power held on the battery switched the device off, and Power held again started it.
 It kept running when its cable was pulled out, and a computer found it again once the cable was back in.

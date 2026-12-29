@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/power.h"
+#include "esp32/start_press.h"
 
 namespace bn::hw {
 
@@ -9,5 +10,8 @@ namespace bn::hw {
 // It returns useful values only after kMetalio4Board.Found() (metalio4/board.h) has
 // detected the board.
 core::Power& Metalio4PowerPort() noexcept;
+
+// The press of the power key that started the device (esp32/start_press.h).
+StartPress& Metalio4StartPress() noexcept;
 
 }  // namespace bn::hw

@@ -124,6 +124,7 @@ class BookMenu final : private ui::ControlMenuSource {
    public:
     virtual ReadingStats::Day MenuDay(std::size_t daysAgo) const noexcept = 0;
     virtual void MenuClockSet(const core::DateTime& local) noexcept = 0;
+    virtual ReadingStats::Week MenuWeek() const noexcept = 0;
     virtual void MenuChooseGoal(std::uint8_t minutes) noexcept = 0;
     virtual Statistics MenuStatistics() const noexcept = 0;
     virtual Chosen MenuChosen() const noexcept = 0;
@@ -253,6 +254,7 @@ class BookMenu final : private ui::ControlMenuSource {
 
  private:
   // What the menu's lists hold (MenuSource).
+  std::size_t SummaryStart() const noexcept;
   std::string MenuTitle(std::uint16_t list) const override;
   std::size_t MenuCount(std::uint16_t list) const override;
   // The contents can have thousands of rows. The menu divides a list

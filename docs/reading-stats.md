@@ -77,6 +77,16 @@ The viewer splits time at local midnight without scheduling a wakeup.
 It keeps seven records indexed by day number modulo seven, and checks the full day number before counting a record.
 A long gap therefore needs no work to fill in missed dates.
 
+### Weekly totals and streaks
+
+The last seven days include today and the six dates before it.
+Any credited time on a date counts as a day read, independently of the goal.
+The current streak ends on today or yesterday.
+A full missed day breaks it.
+The viewer keeps the last date read, the run ending on that date and the longest run.
+On older cards the seven saved dates seed these figures.
+If a clock correction puts the last date in the future, the current streak uses the available dates up to today.
+
 ## Lifetime
 
 Both devices count time and pages across books and sessions, starting with the first use of lifetime tracking.
@@ -166,7 +176,10 @@ The two files save independently, so an interrupted save can leave one more rece
 | 7 | 1 | Zero |
 | 8 | 4 | Sequence number |
 | 12 | 70 | Seven records, each a two-byte day number and eight bytes of credited microseconds |
-| 82 | 426 | Zeros |
+| 82 | 2 | Last day read |
+| 84 | 2 | Consecutive days ending on that day |
+| 86 | 2 | Longest streak in days |
+| 88 | 420 | Zeros |
 | 508 | 4 | CRC-32 of the preceding 508 bytes |
 
 Day 1 is 1 January 2000 and day 0 marks an empty record.

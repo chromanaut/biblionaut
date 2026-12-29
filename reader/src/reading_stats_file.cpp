@@ -28,7 +28,10 @@ std::string StatsPath(std::string_view name) {
 constexpr std::size_t kAtGoal = 6;
 constexpr std::size_t kAtDays = 12;
 constexpr std::size_t kDayBytes = 10;
-static_assert(kAtDays + ReadingStats::kDays * kDayBytes <= core::kSlotAtChecksum);
+constexpr std::size_t kAtLast = kAtDays + ReadingStats::kDays * kDayBytes;
+constexpr std::size_t kAtLength = kAtLast + 2;
+constexpr std::size_t kAtLongest = kAtLength + 2;
+static_assert(kAtLongest + 2 <= core::kSlotAtChecksum);
 
 constexpr std::size_t kLifetimeTime = 12;
 constexpr std::size_t kLifetimePages = 20;
@@ -108,6 +111,14 @@ bool ReadingStats::DailyFile::Load(ReadingStats& stats) noexcept {
       day.timeUs = std::min(kDayUs, day.timeUs + timeUs);
     }
   }
+  const auto last = core::LoadLe16(slot_, kAtLast);
+  const auto length = core::LoadLe16(slot_, kAtLength);
+  const auto longest = core::LoadLe16(slot_, kAtLongest);
+  if (last <= kLastDay && length != 0 && length <= last && length <= longest && longest <= kLastDay) {
+    stats.streak_ = {.last = last, .length = length, .longest = std::max(longest, stats.streak_.longest)};
+  }
+  // Also seeds the streak from existing cards with only the seven days.
+  stats.UpdateStreak();
   return true;
 }
 
@@ -124,6 +135,9 @@ bool ReadingStats::DailyFile::Save(ReadingStats& stats) noexcept {
   }
   slot_.fill(0);
   slot_[kAtGoal] = stats.goalMinutes_;
+  core::StoreLe16(slot_, kAtLast, stats.streak_.last);
+  core::StoreLe16(slot_, kAtLength, stats.streak_.length);
+  core::StoreLe16(slot_, kAtLongest, stats.streak_.longest);
   for (std::size_t i = 0; i < kDays; ++i) {
     const auto at = kAtDays + i * kDayBytes;
     const auto& day = stats.days_[i];

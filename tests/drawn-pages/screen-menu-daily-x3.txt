@@ -1,5 +1,5 @@
 screen menu-daily --device x3 --margin 8 --size 30 --justify ragged
-image screen-menu-daily-x3.png: 528x792, x3, margin 8, 4 levels: glyphs 198, checksum 50500f06
+image screen-menu-daily-x3.png: 528x792, x3, margin 8, 4 levels: glyphs 219, checksum 38cb058b
 text 20 41 254 sans bold 30 |Daily reading
 area 0 64 528 67 ink 3
 area 0 65 528 68 ink 3
@@ -40,9 +40,13 @@ text 21 561 137 sans regular 22 |2026-12-20
 text 437 561 508 sans regular 22 |30 min
 area 20 573 422 578 ink 3
 area 0 590 528 592 ink 1
+area 0 703 528 705 ink 3
+text 22 735 136 sans regular 22 |Page 1 of 2
 area 0 747 528 750 ink 3
 area 132 747 134 792 ink 2
 area 264 747 266 792 ink 2
 area 396 747 398 792 ink 2
 text 43 780 90 sans regular 22 |Back
 text 171 780 225 sans regular 22 |Open
+text 298 780 362 sans regular 22 |‹ Page
+text 432 780 494 sans regular 22 |Page ›

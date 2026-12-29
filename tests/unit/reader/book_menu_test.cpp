@@ -62,6 +62,7 @@ class KeepingOwner final : public BookMenu::Owner {
   bn::reader::ReadingStats::Day MenuDay(std::size_t daysAgo) const noexcept override {
     return daysAgo == 0 ? today : bn::reader::ReadingStats::Day{};
   }
+  bn::reader::ReadingStats::Week MenuWeek() const noexcept override { return {}; }
   void MenuChooseGoal(std::uint8_t minutes) noexcept override { today.goalMinutes = minutes; }
   BookMenu::Statistics stats;
   BookMenu::Statistics MenuStatistics() const noexcept override { return stats; }

@@ -265,8 +265,18 @@ class BookMenu final : private ui::ControlMenuSource {
   std::uint8_t WarmthAt() const noexcept { return deviceMenu_.WarmthAt(); }
 
  private:
-  // What the menu's lists hold (MenuSource).
+  // Statistics lists and their rows (book_menu_stats.cpp).
+  static bool IsStatsList(std::uint16_t list) noexcept { return list >= kStatistics && list <= kGoal; }
   std::size_t SummaryStart() const noexcept;
+  static std::string StatsTitle(std::uint16_t list);
+  std::size_t StatsCount(std::uint16_t list) const;
+  ui::MenuText StatsTextAt(std::uint16_t list, std::size_t index) const;
+  std::string_view StatsVerb(std::uint16_t list) const;
+  ui::MenuItem StatsItemAt(std::uint16_t list, std::size_t index) const;
+  ui::MenuAfter StatsChoose(std::uint16_t list, std::size_t index);
+  ui::MenuHeading StatsHeadingAt(std::uint16_t list, std::size_t index) const;
+
+  // What the lists hold (MenuSource).
   std::string MenuTitle(std::uint16_t list) const override;
   std::size_t MenuCount(std::uint16_t list) const override;
   // The contents can have thousands of rows. The menu divides a list

@@ -12,6 +12,7 @@
 #include "epub/zip.h"
 #include "reader/card_paths.h"
 #include "reader/listed_book.h"
+#include "reader/stats_store.h"
 
 namespace bn::reader {
 
@@ -510,51 +511,21 @@ std::string BookShelf::PlacePath() const {
 }
 
 bool BookShelf::ResetStats(ReadingStats& stats, ReadingStats::Scope scope) noexcept {
-  if (!records_.emplace<ReadingStats::LifetimeFile>(storage_).Load(stats)) {
-    return false;
-  }
-  if (scope == ReadingStats::Scope::kBook) {
-    // Preserve any finish before zeroing the book counters.
-    return records_.emplace<ReadingStats::File>(storage_).Load(stats, name_) &&
-           records_.emplace<ReadingStats::LifetimeFile>(storage_).Save(stats, name_, true, clock_.NowUs()) &&
-           records_.emplace<ReadingStats::File>(storage_).Reset(stats, name_);
-  }
-  if (stats.GoalChanged() && !records_.emplace<ReadingStats::DailyFile>(storage_).Save(stats)) {
-    return false;
-  }
-  return records_.emplace<ReadingStats::LifetimeFile>(storage_).Reset(stats);
+  return records_.emplace<StatsStore>(storage_).Reset(stats, name_, scope, clock_.NowUs());
 }
 
 void BookShelf::ReadStats(ReadingStats& stats) noexcept {
-  if (!records_.emplace<ReadingStats::LifetimeFile>(storage_).Load(stats)) {
-    stream_.SendText("book: could not read lifetime statistics");
-    return;  // Only this file tells us which generation to use.
-  }
-  if (!records_.emplace<ReadingStats::File>(storage_).Load(stats, name_)) {
+  if (!records_.emplace<StatsStore>(storage_).Load(stats, name_)) {
     stream_.SendText("book: could not read the reading statistics");
-  }
-  if (stats.HasCalendar() && !records_.emplace<ReadingStats::DailyFile>(storage_).Load(stats)) {
-    stream_.SendText("book: could not read daily reading");
   }
 }
 
 void BookShelf::SaveStats(ReadingStats& stats, bool force) noexcept {
-  const bool due = force || stats.CheckpointDue();
-  if (!due && !stats.GoalChanged()) {
+  if (!force && !stats.CheckpointDue() && !stats.GoalChanged()) {
     return;
   }
-  if (!records_.emplace<ReadingStats::LifetimeFile>(storage_).Load(stats)) {
-    stream_.SendText("book: could not read lifetime statistics");
-    return;
-  }
-  const auto now = clock_.NowUs();
-  if (due && (!records_.emplace<ReadingStats::File>(storage_).Load(stats, name_) ||
-              !records_.emplace<ReadingStats::LifetimeFile>(storage_).Save(stats, name_, force, now) ||
-              !records_.emplace<ReadingStats::File>(storage_).Save(stats, name_, force, now))) {
+  if (!records_.emplace<StatsStore>(storage_).Save(stats, name_, force, clock_.NowUs())) {
     stream_.SendText("book: could not save the reading statistics");
-  }
-  if (stats.HasCalendar() && !records_.emplace<ReadingStats::DailyFile>(storage_).Save(stats)) {
-    stream_.SendText("book: could not save daily reading");
   }
 }
 

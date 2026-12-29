@@ -13,6 +13,8 @@
 #include <string_view>
 #include <vector>
 
+#include "dice.h"
+
 namespace {
 
 using bn::layout::BreakStatus;
@@ -22,6 +24,7 @@ using bn::layout::Line;
 using bn::layout::LineBreaker;
 using bn::layout::LineSink;
 using bn::layout::LineWidths;
+using bn::test::Dice;
 
 // ---- A paragraph, as the tests write one down ----
 
@@ -282,23 +285,6 @@ std::uint64_t CostOf(const Items& items, const std::vector<Line>& lines, const W
 // every space and every break, must end at every forced break, and holds just
 // the items between two of those. Every word is narrow enough for every line,
 // so there is always a way that fits.
-
-// A generator that produces the same numbers on every machine, which the
-// standard library's distributions do not promise.
-class Dice {
- public:
-  explicit Dice(std::uint32_t seed) : state_(seed) {}
-
-  // A number from 0 up to, and not including, `below`.
-  std::uint32_t Below(std::uint32_t below) {
-    state_ = (state_ * 1664525U) + 1013904223U;
-    return (state_ >> 8U) % below;
-  }
-  std::uint32_t Between(std::uint32_t low, std::uint32_t high) { return low + Below(high - low + 1); }
-
- private:
-  std::uint32_t state_;
-};
 
 Items MadeUp(Dice& dice, std::size_t words, std::uint32_t widestWord, bool withForcedBreaks) {
   Items items;

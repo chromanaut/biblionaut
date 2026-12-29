@@ -6,9 +6,11 @@
 #include <string_view>
 #include <vector>
 
+#include "dice.h"
 #include "hyphen/pack.h"
 #include "hyphen_patterns.h"
 #include "layout/hyphenator.h"
+#include "made_up_patterns.h"
 
 namespace {
 
@@ -18,6 +20,9 @@ using bn::hyphen_tool::PackOptions;
 using bn::layout::Hyphenator;
 using bn::layout::HyphenStatus;
 using bn::test::BrokenByTable;
+using bn::test::Dice;
+using bn::test::MadeUpPattern;
+using bn::test::MadeUpWord;
 using bn::test::PlacesByHand;
 using bn::test::PlacesByTable;
 using bn::test::PlainHyphenTable;
@@ -35,53 +40,6 @@ Packed PackOf(std::string_view patterns, std::string_view exceptions = {}, std::
               std::uint8_t leftMin = 2, std::uint8_t rightMin = 3) {
   return Pack(patterns, exceptions, letters,
               PackOptions{.leftMin = leftMin, .rightMin = rightMin, .language = "x-test"});
-}
-
-// Numbers that come out the same on every machine, which the standard
-// library's distributions do not promise.
-class Dice {
- public:
-  explicit Dice(std::uint32_t seed) : state_(seed) {}
-
-  // A number from 0 up to, and not including, `below`.
-  std::uint32_t Below(std::uint32_t below) {
-    state_ = (state_ * 1664525U) + 1013904223U;
-    return (state_ >> 8U) % below;
-  }
-  std::uint32_t Between(std::uint32_t low, std::uint32_t high) { return low + Below(high - low + 1); }
-
- private:
-  std::uint32_t state_;
-};
-
-std::string MadeUpWord(Dice& dice, std::size_t length, std::uint32_t letters) {
-  std::string word;
-  for (std::size_t i = 0; i < length; ++i) {
-    word += static_cast<char>('a' + dice.Below(letters));
-  }
-  return word;
-}
-
-// A pattern of up to six letters, with a number at some positions, and
-// sometimes a word boundary at either end.
-std::string MadeUpPattern(Dice& dice, std::uint32_t letters) {
-  std::string pattern;
-  if (dice.Below(6) == 0) {
-    pattern += '.';
-  }
-  const std::size_t length = dice.Between(1, 6);
-  for (std::size_t i = 0; i <= length; ++i) {
-    if (dice.Below(3) == 0) {
-      pattern += static_cast<char>('0' + dice.Below(10));
-    }
-    if (i < length) {
-      pattern += static_cast<char>('a' + dice.Below(letters));
-    }
-  }
-  if (dice.Below(6) == 0) {
-    pattern += '.';
-  }
-  return pattern;
 }
 
 TEST(HyphenPack, MakesATableThatBreaksWordsWhereThePatternsAllow) {

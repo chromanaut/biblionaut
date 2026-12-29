@@ -20,6 +20,7 @@
 #include "core/checksum.h"
 #include "core/metrics.h"
 #include "epub/xml_digest.h"
+#include "source_fakes.h"
 
 namespace {
 
@@ -27,6 +28,7 @@ using bn::epub::XmlAttributes;
 using bn::epub::XmlParser;
 using bn::epub::XmlRepairs;
 using bn::epub::XmlStatus;
+using bn::test::PieceSource;
 
 // expat's numbers for the errors that the tests cause (its XML_Error).
 constexpr int kSyntax = 2;
@@ -121,33 +123,6 @@ class Recorder final : public bn::epub::XmlHandler {
   std::string text_;
 };
 
-// A source that returns its bytes a few at a time.
-class PiecewiseSource final : public bn::core::ByteSource {
- public:
-  PiecewiseSource(std::string_view data, std::size_t pieceBytes) : data_(data), pieceBytes_(pieceBytes) {}
-
-  [[nodiscard]] std::ptrdiff_t Read(std::span<std::uint8_t> dst) noexcept override {
-    ++reads;
-    if (failAfterBytes >= 0 && position_ >= static_cast<std::size_t>(failAfterBytes)) {
-      return kError;
-    }
-    const std::size_t count = std::min({dst.size(), pieceBytes_, data_.size() - position_});
-    std::copy_n(data_.begin() + static_cast<std::ptrdiff_t>(position_), count, dst.begin());
-    position_ += count;
-    largestAsked = std::max(largestAsked, dst.size());
-    return static_cast<std::ptrdiff_t>(count);
-  }
-
-  int reads = 0;
-  std::size_t largestAsked = 0;
-  std::ptrdiff_t failAfterBytes = -1;  // Fails once it has returned this many bytes; -1 for never.
-
- private:
-  std::string_view data_;
-  std::size_t pieceBytes_;
-  std::size_t position_ = 0;
-};
-
 // A parser with its own memory.
 struct XmlFixture {
   explicit XmlFixture(std::size_t memoryBytes = 32'768) : memory(memoryBytes), parser(memory) {}
@@ -157,7 +132,7 @@ struct XmlFixture {
   std::string Parse(std::string_view document, std::size_t pieceBytes = 4096, XmlRepairs repairs = XmlRepairs::kNone) {
     recorder = Recorder();
     recorder.parser = &parser;
-    PiecewiseSource source(document, pieceBytes);
+    PieceSource source(document, pieceBytes);
     status = parser.Begin(source, recorder, XmlParser::kAllTags, repairs);
     while (parser.Step()) {
     }
@@ -176,7 +151,7 @@ struct XmlFixture {
 
 TEST(XmlParser, LendsMemoryOnlyAfterTheDocumentAndTakesItBackOnBegin) {
   XmlFixture f;
-  PiecewiseSource source("<p>text</p>", 3);
+  PieceSource source("<p>text</p>", 3);
   ASSERT_EQ(f.parser.Begin(source, f.recorder), XmlStatus::kOk);
   EXPECT_EQ(f.parser.ScratchAfterDocument(64), nullptr);
   while (f.parser.Step()) {
@@ -514,10 +489,10 @@ TEST(XmlParser, ReadsADocumentAPieceAtATime) {
   }
   document += "</body></html>";
   XmlFixture f;
-  PiecewiseSource source(document, 100'000);
+  PieceSource source(document, 100'000);
   Recorder recorder;
   ASSERT_EQ(f.parser.Begin(source, recorder), XmlStatus::kOk);
-  EXPECT_EQ(source.reads, 0) << "the parser reads nothing until the first step";
+  EXPECT_EQ(source.Calls(), 0) << "the parser reads nothing until the first step";
   EXPECT_EQ(f.parser.Status(), XmlStatus::kOk);
   EXPECT_FALSE(f.parser.Finished());
 
@@ -525,7 +500,7 @@ TEST(XmlParser, ReadsADocumentAPieceAtATime) {
   std::uint32_t lastLine = 1;
   while (f.parser.Step()) {
     ++steps;
-    EXPECT_EQ(source.reads, steps) << "one read of the source per step";
+    EXPECT_EQ(source.Calls(), steps) << "one read of the source per step";
     EXPECT_EQ(f.parser.Status(), XmlStatus::kOk);
     EXPECT_FALSE(f.parser.Finished());
     EXPECT_GE(f.parser.Line(), lastLine);
@@ -533,7 +508,7 @@ TEST(XmlParser, ReadsADocumentAPieceAtATime) {
   }
   EXPECT_EQ(f.parser.Status(), XmlStatus::kOk);
   EXPECT_TRUE(f.parser.Finished());
-  EXPECT_EQ(source.largestAsked, XmlParser::kChunkBytes);
+  EXPECT_EQ(source.LargestAsked(), XmlParser::kChunkBytes);
   EXPECT_EQ(static_cast<std::size_t>(steps), (document.size() + XmlParser::kChunkBytes - 1) / XmlParser::kChunkBytes);
   EXPECT_EQ(f.parser.Line(), 2'001u);
   EXPECT_EQ(f.parser.ByteOffset(), document.size());
@@ -543,7 +518,7 @@ TEST(XmlParser, ReadsADocumentAPieceAtATime) {
 
   // Once parsing is over, a step does nothing.
   EXPECT_FALSE(f.parser.Step());
-  EXPECT_EQ(source.reads, steps + 1);
+  EXPECT_EQ(source.Calls(), steps + 1);
   // A long document takes no more memory than a short one of the same shape.
   EXPECT_LT(f.parser.Memory().HighWater(), 12'288u);
 }
@@ -559,7 +534,7 @@ TEST(XmlParser, ReportsNoMoreInAStepThanItsPieceAndWhatThatPieceCompletes) {
   }
   document += "</body></html>";
   XmlFixture f(65'536);
-  PiecewiseSource source(document, XmlParser::kChunkBytes);
+  PieceSource source(document, XmlParser::kChunkBytes);
   Recorder recorder;
   ASSERT_EQ(f.parser.Begin(source, recorder), XmlStatus::kOk);
   std::size_t most = 0;
@@ -642,7 +617,7 @@ Stepped StepThrough(XmlParser& parser, std::string_view document, std::size_t pi
                     Recorder recorder = Recorder(), XmlRepairs repairs = XmlRepairs::kNone,
                     std::span<std::uint8_t> batch = {}, bool pauses = false) {
   Stepped out;
-  PiecewiseSource source(document, pieceBytes);
+  PieceSource source(document, pieceBytes);
   TagCounter counter;
   counter.recorder = std::move(recorder);
   counter.parser = &parser;
@@ -653,10 +628,10 @@ Stepped StepThrough(XmlParser& parser, std::string_view document, std::size_t pi
   }
   for (bool more = true; more;) {
     const std::size_t tags = counter.tags;
-    const int reads = source.reads;
+    const int reads = source.Calls();
     more = parser.Step();
     out.tags.push_back(counter.tags - tags);
-    out.reads.push_back(source.reads - reads);
+    out.reads.push_back(source.Calls() - reads);
   }
   out.events = counter.recorder.Events();
   out.pieces = counter.recorder.pieces;
@@ -778,7 +753,7 @@ TEST(XmlParser, EndsAStepAfterATagWhereItsHandlerAsksForAPause) {
       {.atStarts = "abd", .atEnds = "abd", .limit = 1, .tags = {1, 1, 1, 2, 1, 1, 1, 0, 0}},
   }};
   for (const Case& it : cases) {
-    PiecewiseSource source(document, XmlParser::kChunkBytes);
+    PieceSource source(document, XmlParser::kChunkBytes);
     Pauser pauser(f.parser, it.atStarts, it.atEnds);
     ASSERT_EQ(f.parser.Begin(source, pauser, it.limit), XmlStatus::kOk);
     std::vector<std::size_t> tags;
@@ -820,7 +795,7 @@ TEST(XmlParser, CanBeStoppedOrRestartedWhilePausedPartwayThroughAPiece) {
   XmlFixture f;
 
   // Stopped between steps.
-  PiecewiseSource source(document, XmlParser::kChunkBytes);
+  PieceSource source(document, XmlParser::kChunkBytes);
   Recorder recorder;
   ASSERT_EQ(f.parser.Begin(source, recorder, 1), XmlStatus::kOk);
   ASSERT_TRUE(f.parser.Step());
@@ -829,7 +804,7 @@ TEST(XmlParser, CanBeStoppedOrRestartedWhilePausedPartwayThroughAPiece) {
   EXPECT_EQ(f.parser.Status(), XmlStatus::kStopped);
   EXPECT_FALSE(f.parser.Step());
   EXPECT_EQ(recorder.Events(), "(a\n");
-  EXPECT_EQ(source.reads, 1);
+  EXPECT_EQ(source.Calls(), 1);
 
   // Stopped from inside a handler during a resumed step: the handler
   // receives nothing more, not even the end of the element where it
@@ -844,7 +819,7 @@ TEST(XmlParser, CanBeStoppedOrRestartedWhilePausedPartwayThroughAPiece) {
 
   // Restarted partway through a document: the parser reads the new
   // document correctly, with no limit.
-  PiecewiseSource again(document, XmlParser::kChunkBytes);
+  PieceSource again(document, XmlParser::kChunkBytes);
   Recorder before;
   ASSERT_EQ(f.parser.Begin(again, before, 1), XmlStatus::kOk);
   ASSERT_TRUE(f.parser.Step());
@@ -1010,7 +985,7 @@ TEST(XmlParser, HasReadTheWholePieceBeforeItReportsABatchUnlessTheDocumentDeclar
   XmlFixture f;
   std::vector<std::uint8_t> memory(4096);
   const auto lines = [&](std::string_view document, std::size_t batchBytes) {
-    PiecewiseSource source(document, XmlParser::kChunkBytes);
+    PieceSource source(document, XmlParser::kChunkBytes);
     Lines handler(f.parser);
     EXPECT_EQ(f.parser.Begin(source, handler, 16, XmlRepairs::kNone, std::span<std::uint8_t>(memory).first(batchBytes)),
               XmlStatus::kOk);
@@ -1047,7 +1022,7 @@ TEST(XmlParser, CanBeStoppedOrRestartedInTheMiddleOfABatch) {
   EXPECT_EQ(stopped.events, "(a\n(b\n)b\n(c\n");
 
   // Stopped between two steps, with the rest of the batch not yet reported.
-  PiecewiseSource source(document, XmlParser::kChunkBytes);
+  PieceSource source(document, XmlParser::kChunkBytes);
   TagCounter counter;
   counter.parser = &f.parser;
   counter.pauses = true;
@@ -1095,7 +1070,7 @@ TEST(XmlParser, CanBeStoppedFromInsideAHandlerOrBetweenSteps) {
     longDocument += "<b>some text</b>";
   }
   longDocument += "</a>";
-  PiecewiseSource pieces(longDocument, 4096);
+  PieceSource pieces(longDocument, 4096);
   Recorder recorder;
   ASSERT_EQ(f.parser.Begin(pieces, recorder), XmlStatus::kOk);
   ASSERT_TRUE(f.parser.Step());
@@ -1103,7 +1078,7 @@ TEST(XmlParser, CanBeStoppedFromInsideAHandlerOrBetweenSteps) {
   f.parser.Stop();
   EXPECT_EQ(f.parser.Status(), XmlStatus::kStopped);
   EXPECT_FALSE(f.parser.Step());
-  EXPECT_EQ(pieces.reads, 1);
+  EXPECT_EQ(pieces.Calls(), 1);
   EXPECT_EQ(recorder.Events().size(), eventsSoFar);
 
   // And the parser is ready for another document afterwards.
@@ -1250,18 +1225,18 @@ TEST(XmlParser, LeavesAnUnknownEntityOutOfAnAttributeValue) {
 TEST(XmlParser, ReportsASourceThatFails) {
   XmlFixture f;
   const std::string document = "<a>" + std::string(3'000, 'x') + "</a>";
-  PiecewiseSource source(document, 1'000);
-  source.failAfterBytes = 2'000;
+  PieceSource source(document, 1'000);
+  source.FailAt(2'000);
   Recorder recorder;
   EXPECT_EQ(f.parser.Parse(source, recorder), XmlStatus::kSourceFailed);
   EXPECT_FALSE(f.parser.Finished());
-  EXPECT_EQ(source.reads, 3);
+  EXPECT_EQ(source.Calls(), 3);
   EXPECT_EQ(f.parser.ByteOffset(), 2'000U);
   EXPECT_EQ(f.parser.ErrorCode(), 0);
 
   // From the very first read.
-  PiecewiseSource dead(document, 1'000);
-  dead.failAfterBytes = 0;
+  PieceSource dead(document, 1'000);
+  dead.FailAt(0);
   EXPECT_EQ(f.parser.Parse(dead, recorder), XmlStatus::kSourceFailed);
   EXPECT_EQ(f.parser.ByteOffset(), 0U);
 }
@@ -1493,7 +1468,7 @@ TEST(XmlEventDigest, IsTheCountAndTheChecksumOfTheEventsWrittenAsLines) {
   bn::epub::XmlEventDigest running;
   for (const std::string& document : documents) {
     Recorder recorder;
-    PiecewiseSource whole(document, 4096);
+    PieceSource whole(document, 4096);
     (void)parser.Parse(whole, recorder);
     const std::string lines = recorder.Events();
     const std::uint32_t checksum = bn::core::Crc32(BytesOf(lines));
@@ -1503,7 +1478,7 @@ TEST(XmlEventDigest, IsTheCountAndTheChecksumOfTheEventsWrittenAsLines) {
     // However the document, and so its text, is cut up.
     for (const std::size_t pieceBytes : {1u, 3u, 7u, 4096u}) {
       bn::epub::XmlEventDigest digest;
-      PiecewiseSource source(document, pieceBytes);
+      PieceSource source(document, pieceBytes);
       (void)parser.Parse(source, digest);
       digest.EndDocument();
       EXPECT_EQ(digest.Checksum(), checksum) << document.substr(0, 40) << " " << pieceBytes;
@@ -1513,7 +1488,7 @@ TEST(XmlEventDigest, IsTheCountAndTheChecksumOfTheEventsWrittenAsLines) {
 
     // And one digest for several documents is the digest of them all, end to end.
     allLines += lines;
-    PiecewiseSource source(document, 100);
+    PieceSource source(document, 100);
     (void)parser.Parse(source, running);
     running.EndDocument();
     EXPECT_EQ(running.Checksum(), bn::core::Crc32(BytesOf(allLines)));
@@ -1633,7 +1608,7 @@ TEST(XmlParser, ReportsATokenAtItsLimitWhole) {
     expected.append("(a\n").append(one).append(one).append(")a\n");
     for (int tagsPerStep = 0; tagsPerStep < 2; ++tagsPerStep) {
       f.recorder = Recorder();
-      PiecewiseSource source(document, 1024);
+      PieceSource source(document, 1024);
       ASSERT_EQ(f.parser.Begin(source, f.recorder, tagsPerStep == 0 ? XmlParser::kAllTags : 1), XmlStatus::kOk);
       while (f.parser.Step()) {
       }

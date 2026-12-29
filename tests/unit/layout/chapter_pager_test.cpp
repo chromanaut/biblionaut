@@ -19,6 +19,7 @@
 #include "core/checksum.h"
 #include "core/endian.h"
 #include "core/storage.h"
+#include "dice.h"
 #include "epub/bundle.h"
 #include "epub/segment.h"
 #include "hyphenation/built_in.h"
@@ -70,6 +71,7 @@ using bn::layout::PagerStatus;
 using bn::layout::ParagraphSetter;
 using bn::layout::ParagraphStatus;
 using bn::layout::RunMeasures;
+using bn::test::Dice;
 using bn::test::DownByHand;
 using bn::test::FakeStorage;
 using bn::test::HandBlock;
@@ -397,20 +399,6 @@ ChapterPlace PlaceOf(const Lines& lines, std::size_t index, std::uint32_t blocks
 }
 
 // ---- Numbers that are the same on every run ----
-
-class Dice {
- public:
-  explicit Dice(std::uint32_t seed) : state_(seed) {}
-  std::uint32_t Next() {
-    state_ = (state_ * 1664525U) + 1013904223U;
-    return state_ >> 8U;
-  }
-  std::uint32_t Below(std::uint32_t limit) { return Next() % limit; }
-  bool OneIn(std::uint32_t n) { return Below(n) == 0; }
-
- private:
-  std::uint32_t state_;
-};
 
 std::string SomeWords(Dice& dice, std::size_t bytes) {
   static const std::array<std::string_view, 14> kWords = {

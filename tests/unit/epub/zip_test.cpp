@@ -6,7 +6,6 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <cstdlib>
 #include <random>
 #include <set>
 #include <span>
@@ -18,7 +17,7 @@
 #include "core/block_file.h"
 #include "core/checksum.h"
 #include "core/inflate.h"
-#include "core/metrics.h"
+#include "counters.h"
 #include "storage_fakes.h"
 #include "zip_builder.h"
 
@@ -32,6 +31,7 @@ using bn::epub::ZipArchive;
 using bn::epub::ZipEntry;
 using bn::epub::ZipEntryReader;
 using bn::epub::ZipStatus;
+using bn::test::CounterNow;
 using bn::test::FakeStorage;
 using bn::test::Put16;
 using bn::test::Put32;
@@ -64,18 +64,6 @@ Bytes Noise(std::size_t size, std::uint32_t seed) {
     byte = static_cast<std::uint8_t>(random());
   }
   return bytes;
-}
-
-// Returns the current value of one of the counters.
-std::uint32_t CounterNow(const std::string& name) {
-  std::array<char, 2048> line{};
-  bn::core::DefaultMetrics().FormatLine(line);
-  const std::string text(line.data());
-  const std::size_t at = text.find(name + "=");
-  EXPECT_NE(at, std::string::npos) << text;
-  return at == std::string::npos
-             ? 0
-             : static_cast<std::uint32_t>(std::strtoul(text.c_str() + at + name.size() + 1, nullptr, 10));
 }
 
 // One window shared by every ZipEntryReader that the tests create, left as

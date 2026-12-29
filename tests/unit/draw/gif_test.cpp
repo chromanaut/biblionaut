@@ -14,6 +14,7 @@
 
 #include "core/byte_source.h"
 #include "gif_builder.h"
+#include "row_fakes.h"
 #include "source_fakes.h"
 
 // These tests pass `GifReader` GIF files that the test's own LZW encoder makes,
@@ -27,7 +28,6 @@ namespace {
 using bn::draw::GifHeader;
 using bn::draw::GifReader;
 using bn::draw::GifStatus;
-using bn::draw::RowSink;
 using bn::test::GifColour;
 using bn::test::GifFile;
 using bn::test::GifImage;
@@ -35,27 +35,12 @@ using bn::test::LzwOptions;
 using bn::test::PieceSource;
 
 using Bytes = std::vector<std::uint8_t>;
+using Rows = bn::test::OrderedRows;
 
 std::mt19937 Repeatable(std::uint32_t seed) { return std::mt19937(seed); }
 
 // Returns a number from 0 to `below` minus one.
 std::size_t Draw(std::mt19937& random, std::size_t below) { return static_cast<std::size_t>(random()) % below; }
-
-// Keeps every row it receives, and checks that the rows arrive in order and
-// whole.
-class Rows final : public RowSink {
- public:
-  void Row(std::uint32_t y, std::span<const std::uint8_t> gray) noexcept override {
-    EXPECT_EQ(y, count);
-    EXPECT_EQ(gray.size(), width);
-    pixels.insert(pixels.end(), gray.begin(), gray.end());
-    ++count;
-  }
-
-  std::uint32_t width = 0;
-  std::uint32_t count = 0;
-  Bytes pixels;
-};
 
 // The result of reading a file.
 struct Reading {

@@ -9,6 +9,8 @@
 #include <string>
 #include <vector>
 
+#include "dice.h"
+
 namespace {
 
 using bn::layout::PageFromBottom;
@@ -17,6 +19,7 @@ using bn::layout::PageHolding;
 using bn::layout::PageLine;
 using bn::layout::PageStatus;
 using bn::layout::PageStatusName;
+using bn::test::Dice;
 
 // ---- A run of lines, as the tests write one down ----
 
@@ -265,23 +268,6 @@ std::size_t HoldingByHand(const Lines& lines, std::size_t asked, std::uint16_t p
     }
   }
 }
-
-// A generator that produces the same numbers on every machine, which the
-// standard library's distributions do not promise.
-class Dice {
- public:
-  explicit Dice(std::uint32_t seed) : state_(seed) {}
-
-  // A number from 0 up to, and not including, `below`.
-  std::uint32_t Below(std::uint32_t below) {
-    state_ = (state_ * 1664525U) + 1013904223U;
-    return (state_ >> 8U) % below;
-  }
-  std::uint32_t Between(std::uint32_t low, std::uint32_t high) { return low + Below(high - low + 1); }
-
- private:
-  std::uint32_t state_;
-};
 
 // A run of lines of all sorts. Most are the height of a line of text, a few
 // have no height, and a few are as tall as a picture. Some have a gap before

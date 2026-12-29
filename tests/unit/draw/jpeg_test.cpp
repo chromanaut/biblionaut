@@ -16,6 +16,7 @@
 
 #include "core/byte_source.h"
 #include "jpeg_builder.h"
+#include "row_fakes.h"
 #include "source_fakes.h"
 
 // These tests pass `JpegReader` JPEG files of every kind it reads, which the
@@ -30,7 +31,6 @@ using bn::draw::JpegHeader;
 using bn::draw::JpegReader;
 using bn::draw::JpegReduction;
 using bn::draw::JpegStatus;
-using bn::draw::RowSink;
 using bn::test::JpegComponent;
 using bn::test::JpegExpected;
 using bn::test::JpegFile;
@@ -40,24 +40,9 @@ using bn::test::JpegSegment;
 using bn::test::PieceSource;
 
 using Bytes = std::vector<std::uint8_t>;
+using Rows = bn::test::OrderedRows;
 
 std::mt19937 Repeatable(std::uint32_t seed) { return std::mt19937(seed); }
-
-// Keeps every row it receives, and checks that the rows arrive in order and
-// whole.
-class Rows final : public RowSink {
- public:
-  void Row(std::uint32_t y, std::span<const std::uint8_t> gray) noexcept override {
-    EXPECT_EQ(y, count);
-    EXPECT_EQ(gray.size(), width);
-    pixels.insert(pixels.end(), gray.begin(), gray.end());
-    ++count;
-  }
-
-  std::uint32_t width = 0;
-  std::uint32_t count = 0;
-  Bytes pixels;
-};
 
 // The result of reading a file.
 struct Reading {

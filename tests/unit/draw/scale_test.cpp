@@ -14,8 +14,8 @@
 
 #include "core/byte_source.h"
 #include "draw/png.h"
-#include "draw/row_sink.h"
 #include "png_builder.h"
+#include "row_fakes.h"
 
 // These tests compare what `Scaler` makes with a plain computation of the same
 // picture in floating point, one direction at a time. Each new pixel is either
@@ -26,11 +26,11 @@
 
 namespace {
 
-using bn::draw::RowSink;
 using bn::draw::Scaler;
 using bn::draw::ScaleStatus;
 
 using Bytes = std::vector<std::uint8_t>;
+using Rows = bn::test::OrderedRows;
 
 std::mt19937 Repeatable(std::uint32_t seed) { return std::mt19937(seed); }
 
@@ -51,22 +51,6 @@ Picture RandomPicture(std::mt19937& random, std::uint32_t width, std::uint32_t h
   }
   return picture;
 }
-
-// Keeps the rows it receives, and checks that the rows arrive in order and
-// whole.
-class Rows final : public RowSink {
- public:
-  void Row(std::uint32_t y, std::span<const std::uint8_t> gray) noexcept override {
-    EXPECT_EQ(y, count);
-    EXPECT_EQ(gray.size(), width);
-    pixels.insert(pixels.end(), gray.begin(), gray.end());
-    ++count;
-  }
-
-  std::uint32_t width = 0;
-  std::uint32_t count = 0;
-  Bytes pixels;
-};
 
 // Returns `picture` scaled to `width` by `height`. The test passes `Scaler` the
 // rows one at a time, and collects the new rows after each, as a picture

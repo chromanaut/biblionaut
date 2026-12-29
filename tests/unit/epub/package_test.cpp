@@ -7,7 +7,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
-#include <cstdlib>
 #include <expected>
 #include <functional>
 #include <memory>
@@ -22,7 +21,7 @@
 #include "core/block_file.h"
 #include "core/checksum.h"
 #include "core/inflate.h"
-#include "core/metrics.h"
+#include "counters.h"
 #include "epub/import_sources.h"
 #include "epub/package_digest.h"
 #include "epub/segment.h"
@@ -37,6 +36,7 @@ using bn::core::StorageStatus;
 using bn::epub::MediaType;
 using bn::epub::Package;
 using bn::epub::PackageStatus;
+using bn::test::CounterNow;
 using bn::test::FakeStorage;
 using bn::test::PathsOf;
 using bn::test::ZipBuilder;
@@ -68,17 +68,6 @@ std::string Opf(const std::string& metadata, const std::string& manifest, const 
 
 const std::string kMetadata =
     "<dc:title>The Book</dc:title><dc:creator>A. Writer</dc:creator><dc:language>en</dc:language>\n";
-
-std::uint32_t CounterNow(const std::string& name) {
-  std::array<char, 2048> line{};
-  bn::core::DefaultMetrics().FormatLine(line);
-  const std::string text(line.data());
-  const std::size_t at = text.find(name + "=");
-  EXPECT_NE(at, std::string::npos) << text;
-  return at == std::string::npos
-             ? 0
-             : static_cast<std::uint32_t>(std::strtoul(text.c_str() + at + name.size() + 1, nullptr, 10));
-}
 
 // Everything needed to read the package of a book built for the test.
 struct PackageFixture {

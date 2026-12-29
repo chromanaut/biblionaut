@@ -13,6 +13,8 @@
 #include <vector>
 
 #include "core/byte_source.h"
+#include "source_fakes.h"
+#include "style_text.h"
 
 namespace {
 
@@ -22,19 +24,8 @@ using bn::epub::CssDropped;
 using bn::epub::CssReader;
 using bn::epub::CssStatus;
 using bn::epub::CssValue;
-
-std::string Number(std::int32_t thousandths) {
-  const std::int64_t size = thousandths < 0 ? -std::int64_t{thousandths} : thousandths;
-  std::string out = (thousandths < 0 ? "-" : "") + std::to_string(size / 1000);
-  if (size % 1000 != 0) {
-    std::string fraction = std::to_string(1000 + (size % 1000)).substr(1);
-    while (fraction.back() == '0') {
-      fraction.pop_back();
-    }
-    out += "." + fraction;
-  }
-  return out;
-}
+using bn::test::NumberText;
+using bn::test::PieceSource;
 
 // Records everything that a CssReader reports, a line each:
 //
@@ -99,7 +90,7 @@ class Recorder final : public bn::epub::CssHandler {
     if (declaration.value.kind == CssValue::Kind::kKeyword) {
       value = bn::epub::CssKeywordName(declaration.value.keyword);
     } else if (declaration.value.kind == CssValue::Kind::kLength) {
-      value = Number(declaration.value.number) + bn::epub::CssUnitName(declaration.value.unit);
+      value = NumberText(declaration.value.number) + bn::epub::CssUnitName(declaration.value.unit);
     } else {
       std::array<char, 64> name{};
       std::string_view rest = declaration.value.families;
@@ -134,36 +125,9 @@ class Recorder final : public bn::epub::CssHandler {
   bool outOfOrder = false;  // Something was reported at a time when it cannot be.
 };
 
-// A source that returns its bytes a few at a time, and counts its reads.
-class PiecewiseSource final : public bn::core::ByteSource {
- public:
-  PiecewiseSource(std::string_view data, std::size_t pieceBytes) : data_(data), pieceBytes_(pieceBytes) {}
-
-  [[nodiscard]] std::ptrdiff_t Read(std::span<std::uint8_t> dst) noexcept override {
-    ++reads;
-    if (failAfterBytes >= 0 && position_ >= static_cast<std::size_t>(failAfterBytes)) {
-      return kError;
-    }
-    const std::size_t count = std::min({dst.size(), pieceBytes_, data_.size() - position_});
-    std::copy_n(data_.begin() + static_cast<std::ptrdiff_t>(position_), count, dst.begin());
-    position_ += count;
-    return static_cast<std::ptrdiff_t>(count);
-  }
-
-  std::size_t Taken() const { return position_; }
-
-  int reads = 0;
-  std::ptrdiff_t failAfterBytes = -1;  // Fails once it has returned this many bytes. -1: never.
-
- private:
-  std::string_view data_;
-  std::size_t pieceBytes_;
-  std::size_t position_ = 0;
-};
-
 // Returns what a CssReader reports for `sheet`, read `pieceBytes` at a time.
 std::string Read(std::string_view sheet, std::size_t pieceBytes = 4096) {
-  PiecewiseSource source(sheet, pieceBytes);
+  PieceSource source(sheet, pieceBytes);
   Recorder recorder;
   CssReader reader;
   EXPECT_EQ(reader.Read(source, recorder), CssStatus::kOk);
@@ -442,7 +406,7 @@ TEST(CssReader, DropsASelectorItDoesNotSupportAndKeepsTheRulesOtherSelectors) {
 }
 
 TEST(CssReader, DropsARuleThatHasNoSelectorsLeft) {
-  PiecewiseSource source("p ~ p, a:visited { margin: 0; color: red } b { font-style: italic }", 4096);
+  PieceSource source("p ~ p, a:visited { margin: 0; color: red } b { font-style: italic }", 4096);
   Recorder recorder;
   CssReader reader;
   EXPECT_EQ(reader.Read(source, recorder), CssStatus::kOk);
@@ -1038,26 +1002,26 @@ TEST(CssReader, ReportsTheSameHoweverTheSourceSplitsTheSheet) {
 
 TEST(CssReader, ReadsOneChunkAtEachStepAndNoMore) {
   const std::string sheet = EverySort();
-  PiecewiseSource source(sheet, 4096);
+  PieceSource source(sheet, 4096);
   Recorder recorder;
   CssReader reader;
   reader.Begin(source, recorder);
-  EXPECT_EQ(source.reads, 0) << "nothing is read until the first step";
+  EXPECT_EQ(source.Calls(), 0) << "nothing is read until the first step";
   std::size_t steps = 0;
   bool more = true;
   while (more) {
     const std::size_t takenBefore = source.Taken();
-    const int readsBefore = source.reads;
+    const int readsBefore = source.Calls();
     more = reader.Step();
     ++steps;
-    EXPECT_EQ(source.reads - readsBefore, 1);
+    EXPECT_EQ(source.Calls() - readsBefore, 1);
     EXPECT_LE(source.Taken() - takenBefore, CssReader::kChunkBytes);
     EXPECT_EQ(reader.Finished(), !more);
   }
   EXPECT_EQ(steps, ((sheet.size() + CssReader::kChunkBytes - 1) / CssReader::kChunkBytes) + 1);
   // Once the sheet has ended, a step does nothing.
   EXPECT_FALSE(reader.Step());
-  EXPECT_EQ(static_cast<std::size_t>(source.reads), steps);
+  EXPECT_EQ(static_cast<std::size_t>(source.Calls()), steps);
 }
 
 TEST(CssReader, CountsWhatItReportedAndWhatItDropped) {
@@ -1066,7 +1030,7 @@ TEST(CssReader, CountsWhatItReportedAndWhatItDropped) {
       "a:visited { }\n@font-face { }\n@media print { }\n"
       "em { font-family: " +
       std::string(600, 'x') + " }";
-  PiecewiseSource source(sheet, 4096);
+  PieceSource source(sheet, 4096);
   Recorder recorder;
   CssReader reader;
   EXPECT_EQ(reader.Read(source, recorder), CssStatus::kOk);
@@ -1103,11 +1067,11 @@ TEST(CssReader, DoesNothingBeforeBeginAndCanReadOneSheetAfterAnother) {
   Recorder recorder;
   // The first sheet stops in the middle of everything that it can stop in the
   // middle of.
-  PiecewiseSource first("@media screen { p { font-family: \"a /* b", 4096);
+  PieceSource first("@media screen { p { font-family: \"a /* b", 4096);
   EXPECT_EQ(reader.Read(first, recorder), CssStatus::kOk);
   EXPECT_EQ(reader.Rules(), 1U);
   recorder.lines.clear();
-  PiecewiseSource second("b { float: left }", 4096);
+  PieceSource second("b { float: left }", 4096);
   EXPECT_EQ(reader.Read(second, recorder), CssStatus::kOk);
   EXPECT_EQ(recorder.lines, "{\nS 0,0,1 b\nD float: left\n}\n");
   EXPECT_EQ(reader.Rules(), 1U);
@@ -1118,13 +1082,13 @@ TEST(CssReader, DoesNothingBeforeBeginAndCanReadOneSheetAfterAnother) {
 
 TEST(CssReader, ReportsASourceThatFails) {
   const std::string sheet = "p { margin-top: 1em }\n" + std::string(3000, ' ') + "b { float: left }";
-  PiecewiseSource source(sheet, 1000);
-  source.failAfterBytes = 2000;
+  PieceSource source(sheet, 1000);
+  source.FailAt(2000);
   Recorder recorder;
   CssReader reader;
   EXPECT_EQ(reader.Read(source, recorder), CssStatus::kSourceFailed);
   EXPECT_FALSE(reader.Finished());
-  EXPECT_EQ(source.reads, 3);
+  EXPECT_EQ(source.Calls(), 3);
   // CssReader reported what came before the failure.
   EXPECT_EQ(recorder.lines, "{\nS 0,0,1 p\nD margin-top: 1em\n}\n");
   EXPECT_FALSE(reader.Step());
@@ -1237,7 +1201,7 @@ TEST(CssReader, FinishesReadingAnySequenceOfBytes) {
         ch = static_cast<char>(below(256));
       }
     }
-    PiecewiseSource source(damaged, 1 + below(1500));
+    PieceSource source(damaged, 1 + below(1500));
     Recorder recorder;
     CssReader reader;
     reader.Begin(source, recorder);

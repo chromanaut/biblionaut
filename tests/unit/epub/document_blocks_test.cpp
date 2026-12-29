@@ -16,6 +16,7 @@
 #include "epub/css_rules.h"
 #include "epub/style_stack.h"
 #include "epub/xml.h"
+#include "style_text.h"
 
 // A document's blocks (epub/document_blocks.h).
 
@@ -29,39 +30,12 @@ using bn::epub::ElementStyle;
 using bn::epub::StyleLength;
 using bn::epub::StyleStack;
 using bn::epub::TextStyle;
+using bn::test::LengthText;
+using bn::test::StyleSetting;
 
 std::span<const std::uint8_t> Bytes(std::string_view text) {
   // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): characters, as the bytes they are.
   return {reinterpret_cast<const std::uint8_t*>(text.data()), text.size()};
-}
-
-// Writes `amount` in units of `over` as a decimal number: 96 over 64 is "1.5".
-std::string Part(std::int32_t amount, std::int32_t over) {
-  const std::int64_t size = amount < 0 ? -std::int64_t{amount} : amount;
-  std::string out = (amount < 0 ? "-" : "") + std::to_string(size / over);
-  if (size % over != 0) {
-    std::string fraction = std::to_string(1'000'000 + ((size % over) * 1'000'000 / over)).substr(1);
-    while (fraction.back() == '0') {
-      fraction.pop_back();
-    }
-    out += "." + fraction;
-  }
-  return out;
-}
-
-// Writes a length as those of its three amounts that are not zero, with a `+`
-// between them: "1.5em+40px"; "0" if all three are zero.
-std::string Length(const StyleLength& length) {
-  std::string out;
-  const auto add = [&out](std::int32_t amount, std::int32_t over, const char* unit) {
-    if (amount != 0) {
-      out += (out.empty() ? "" : "+") + Part(amount, over) + unit;
-    }
-  };
-  add(length.em, 64, "em");
-  add(length.px, 8, "px");
-  add(length.percent, 64, "%");
-  return out.empty() ? "0" : out;
 }
 
 // Appends `*` to what the book declared.
@@ -115,21 +89,21 @@ Parts Record(const BlockRecord& record, const StyleStack& stack) {
   if (record.lineHeight.kind == bn::epub::StyleLineHeight::Kind::kMultiple) {
     parts.emplace_back("lines", Mark("x" + std::to_string(record.lineHeight.multiple), record.lineHeightFromBook));
   } else if (record.lineHeight.kind == bn::epub::StyleLineHeight::Kind::kLength) {
-    parts.emplace_back("lines", Mark(Length(record.lineHeight.length), record.lineHeightFromBook));
+    parts.emplace_back("lines", Mark(LengthText(record.lineHeight.length), record.lineHeightFromBook));
   } else if (record.lineHeightFromBook) {
     parts.emplace_back("lines", "normal*");
   }
   if (record.hasIndent) {
-    parts.emplace_back("indent", Mark(Length(record.indent), record.indentFromBook));
+    parts.emplace_back("indent", Mark(LengthText(record.indent), record.indentFromBook));
   }
   if (!record.marginLeft.IsZero() || record.marginLeftFromBook) {
-    parts.emplace_back("left", Mark(Length(record.marginLeft), record.marginLeftFromBook));
+    parts.emplace_back("left", Mark(LengthText(record.marginLeft), record.marginLeftFromBook));
   }
   if (!record.marginRight.IsZero() || record.marginRightFromBook) {
-    parts.emplace_back("right", Mark(Length(record.marginRight), record.marginRightFromBook));
+    parts.emplace_back("right", Mark(LengthText(record.marginRight), record.marginRightFromBook));
   }
   if (!record.spaceBefore.IsZero() || record.spaceBeforeFromBook) {
-    parts.emplace_back("above", Mark(Length(record.spaceBefore), record.spaceBeforeFromBook));
+    parts.emplace_back("above", Mark(LengthText(record.spaceBefore), record.spaceBeforeFromBook));
   }
   std::string breaks;
   if (record.breakBefore) {
@@ -155,7 +129,7 @@ Parts Record(const BlockRecord& record, const StyleStack& stack) {
     parts.emplace_back("note", "yes");
   }
   if (record.centred) {
-    parts.emplace_back("centred", Length(record.width));
+    parts.emplace_back("centred", LengthText(record.width));
   }
   if (record.ruleLine || record.ruleLineFromBook) {
     parts.emplace_back("line", std::string(record.ruleLine ? "yes" : "no") + (record.ruleLineFromBook ? "*" : ""));
@@ -173,7 +147,7 @@ Parts Record(const BlockRecord& record, const StyleStack& stack) {
     for (std::size_t i = 0; i < record.outerMarkers; ++i) {
       const bn::epub::BlockOuterMarker& outer = record.outer.at(i);
       marker += std::string(", ") + bn::epub::StyleMarkerName(outer.marker) + " " + std::to_string(outer.number) +
-                " out " + Length(outer.offset);
+                " out " + LengthText(outer.offset);
     }
     parts.emplace_back("marker", marker);
   }
@@ -1346,27 +1320,6 @@ TEST(DocumentBlocks, WithNoMemoryStillBeginsAndEndsBlocksButRecordsOnlyTheSpaceA
             "paragraph: above 1.25em | [plain].\n");
 }
 
-// Returns a style that sets one property to a keyword.
-bn::epub::CssStyle Setting(bn::epub::CssProperty property, bn::epub::CssKeyword keyword) {
-  bn::epub::CssStyle style;
-  bn::epub::CssValue& value = style.values.at(std::size_t{std::to_underlying(property)});
-  value.kind = bn::epub::CssValue::Kind::kKeyword;
-  value.keyword = keyword;
-  style.set = std::uint64_t{1} << unsigned{std::to_underlying(property)};
-  return style;
-}
-
-// Returns a style that sets one property to a length.
-bn::epub::CssStyle Setting(bn::epub::CssProperty property, std::int32_t number, bn::epub::CssUnit unit) {
-  bn::epub::CssStyle style;
-  bn::epub::CssValue& value = style.values.at(std::size_t{std::to_underlying(property)});
-  value.kind = bn::epub::CssValue::Kind::kLength;
-  value.number = number;
-  value.unit = unit;
-  style.set = std::uint64_t{1} << unsigned{std::to_underlying(property)};
-  return style;
-}
-
 TEST(DocumentBlocks, TreatsASpaceTabLineFeedReturnOrFormFeedAsWhiteSpace) {
   std::vector<std::uint8_t> memory(StyleStack::kLanguagesBytes + (2 * DocumentBlocks::kLevelBytes));
   DocumentBlocks blocks(memory);
@@ -1387,7 +1340,7 @@ TEST(DocumentBlocks, ResetsEverythingWhenADocumentBegins) {
   DocumentBlocks blocks(memory);
   blocks.Begin();
   const bn::epub::CssStyle nothing;
-  const bn::epub::CssStyle bold = Setting(bn::epub::CssProperty::kFontWeight, bn::epub::CssKeyword::kBold);
+  const bn::epub::CssStyle bold = StyleSetting(bn::epub::CssProperty::kFontWeight, bn::epub::CssKeyword::kBold);
   ElementStyle said;
   const auto open = [&](std::string_view name) {
     return blocks.Open(name, bn::epub::XmlAttributes(nullptr), nothing, nothing, said);
@@ -1411,14 +1364,14 @@ TEST(DocumentBlocks, ResetsEverythingWhenADocumentBegins) {
     open(name);
   }
   blocks.Open("div", bn::epub::XmlAttributes(nullptr),
-              Setting(bn::epub::CssProperty::kPaddingTop, 10000, bn::epub::CssUnit::kPx), nothing, said);
+              StyleSetting(bn::epub::CssProperty::kPaddingTop, 10000, bn::epub::CssUnit::kPx), nothing, said);
   blocks.Open("p", bn::epub::XmlAttributes(nullptr),
-              Setting(bn::epub::CssProperty::kBreakBefore, bn::epub::CssKeyword::kAlways), bold, said);
+              StyleSetting(bn::epub::CssProperty::kBreakBefore, bn::epub::CssKeyword::kAlways), bold, said);
   EXPECT_TRUE(said.hasFirstLetter);
   blocks.Open("span", bn::epub::XmlAttributes(nullptr),
-              Setting(bn::epub::CssProperty::kFloat, bn::epub::CssKeyword::kLeft), nothing, said);
+              StyleSetting(bn::epub::CssProperty::kFloat, bn::epub::CssKeyword::kLeft), nothing, said);
   blocks.Open("b", bn::epub::XmlAttributes(nullptr),
-              Setting(bn::epub::CssProperty::kDisplay, bn::epub::CssKeyword::kNone), nothing, said);
+              StyleSetting(bn::epub::CssProperty::kDisplay, bn::epub::CssKeyword::kNone), nothing, said);
   EXPECT_FALSE(blocks.Text("x").shown);
 
   // And with what keeps the next block with the one before waiting: a block in
@@ -1432,7 +1385,7 @@ TEST(DocumentBlocks, ResetsEverythingWhenADocumentBegins) {
   blocks.Close();
   blocks.Close();
   blocks.Open("div", bn::epub::XmlAttributes(nullptr),
-              Setting(bn::epub::CssProperty::kBreakBefore, bn::epub::CssKeyword::kAvoid), nothing, said);
+              StyleSetting(bn::epub::CssProperty::kBreakBefore, bn::epub::CssKeyword::kAvoid), nothing, said);
 
   blocks.Begin();
   EXPECT_EQ(blocks.Depth(), 0U);

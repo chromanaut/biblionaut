@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "core/byte_source.h"
+#include "source_fakes.h"
 
 namespace bn::core {
 
@@ -29,39 +30,11 @@ namespace {
 
 using bn::core::ByteSource;
 using bn::core::Inflater;
+using bn::test::PieceSource;
 using Status = bn::core::Inflater::Status;
 using Bytes = std::vector<std::uint8_t>;
 
 Bytes BytesOf(std::string_view text) { return {text.begin(), text.end()}; }
-
-// A source that returns its bytes a few at a time, and can fail partway
-// through.
-class PiecewiseSource final : public ByteSource {
- public:
-  PiecewiseSource(Bytes bytes, std::size_t piece) : bytes_(std::move(bytes)), piece_(piece) {}
-
-  [[nodiscard]] std::ptrdiff_t Read(std::span<std::uint8_t> dst) noexcept override {
-    ++calls;
-    if (position_ >= failAt) {
-      return kError;
-    }
-    const std::size_t count = std::min({dst.size(), piece_, bytes_.size() - position_, failAt - position_});
-    std::copy_n(bytes_.begin() + static_cast<std::ptrdiff_t>(position_), count, dst.begin());
-    position_ += count;
-    return static_cast<std::ptrdiff_t>(count);
-  }
-
-  // How many bytes the source has returned so far.
-  std::size_t Taken() const noexcept { return position_; }
-
-  std::size_t failAt = SIZE_MAX;  // Fails once this many bytes have been read.
-  int calls = 0;
-
- private:
-  Bytes bytes_;
-  std::size_t piece_;
-  std::size_t position_ = 0;
-};
 
 struct Result {
   Bytes out;
@@ -79,7 +52,7 @@ struct Result {
 // read, whatever the stream is: valid, damaged, or not a stream at all.
 Result Inflate(const Bytes& compressed, std::size_t sourcePiece = SIZE_MAX, std::size_t outputPiece = 4096,
                std::size_t limit = 8U << 20U) {
-  PiecewiseSource source(compressed, sourcePiece);
+  PieceSource source(compressed, sourcePiece);
   // One window shared by every call, left as the last call filled it.
   // Allocating a new one each time costs more than inflating most of these
   // streams, and a window that is not blank is the harder test: nothing already
@@ -798,8 +771,8 @@ TEST(Inflater, ReportsAStreamThatEndsTooSoon) {
 
 TEST(Inflater, ReportsWhenTheSourceFails) {
   const Bytes stream = StreamWriter().BlockHeader(true, 0).StoredLength(600).Raw(std::string(600, 'x')).Done();
-  PiecewiseSource source(stream, 100);
-  source.failAt = 300;
+  PieceSource source(stream, 100);
+  source.FailAt(300);
   std::vector<std::uint8_t> window(Inflater::kWindowBytes);
   Inflater inflater(source, window);
   Bytes out(1000);
@@ -813,18 +786,18 @@ TEST(Inflater, ReportsWhenTheSourceFails) {
 
 TEST(Inflater, NeedsAWindowOfTheFullSize) {
   const Bytes stream = StreamWriter().BlockHeader(true, 1).FixedText("x").Fixed(256).Done();
-  PiecewiseSource source(stream, SIZE_MAX);
+  PieceSource source(stream, SIZE_MAX);
   std::vector<std::uint8_t> window(Inflater::kWindowBytes - 1);
   Inflater inflater(source, window);
   Bytes out(10);
   EXPECT_EQ(inflater.Read(out), ByteSource::kError);
   EXPECT_EQ(inflater.CurrentStatus(), Status::kNoWindow);
-  EXPECT_EQ(source.calls, 0);
+  EXPECT_EQ(source.Calls(), 0);
 }
 
 TEST(Inflater, ReturnsNothingForAnEmptyDestinationAndKeepsItsPlace) {
   const Bytes stream = StreamWriter().BlockHeader(true, 1).FixedText("abc").Fixed(256).Done();
-  PiecewiseSource source(stream, SIZE_MAX);
+  PieceSource source(stream, SIZE_MAX);
   std::vector<std::uint8_t> window(Inflater::kWindowBytes);
   Inflater inflater(source, window);
   EXPECT_EQ(inflater.Read({}), 0);
@@ -845,24 +818,24 @@ TEST(Inflater, CanBeResetToReadAnotherStream) {
   const Bytes reachesBack = StreamWriter().BlockHeader(true, 1).Fixed(257).FixedDistance(0).Fixed(256).Done();
   const Bytes last = StreamWriter().BlockHeader(true, 1).FixedText("last").Fixed(256).Done();
 
-  PiecewiseSource firstSource(first, SIZE_MAX);
+  PieceSource firstSource(first, SIZE_MAX);
   std::vector<std::uint8_t> window(Inflater::kWindowBytes);
   Inflater inflater(firstSource, window);
   Bytes out(100);
   EXPECT_EQ(inflater.Read(out), 5);
 
-  PiecewiseSource brokenSource(broken, SIZE_MAX);
+  PieceSource brokenSource(broken, SIZE_MAX);
   inflater.Reset(brokenSource);
   EXPECT_EQ(inflater.BytesOut(), 0u);
   EXPECT_EQ(inflater.Read(out), 3);
   EXPECT_EQ(inflater.Read(out), ByteSource::kError);
 
-  PiecewiseSource reachingSource(reachesBack, SIZE_MAX);
+  PieceSource reachingSource(reachesBack, SIZE_MAX);
   inflater.Reset(reachingSource);
   EXPECT_EQ(inflater.Read(out), ByteSource::kError);
   EXPECT_EQ(inflater.CurrentStatus(), Status::kBadData);
 
-  PiecewiseSource lastSource(last, SIZE_MAX);
+  PieceSource lastSource(last, SIZE_MAX);
   inflater.Reset(lastSource);
   ASSERT_EQ(inflater.Read(out), 4);
   EXPECT_EQ(Bytes(out.begin(), out.begin() + 4), BytesOf("last"));
@@ -1042,7 +1015,7 @@ TEST(Inflater, LimitsTheBlocksItStartsInOneCallHoweverSmallTheyAre) {
     writer.BlockHeader(true, 1).Fixed(256);
     const Bytes stream = writer.Done();
 
-    PiecewiseSource source(stream, SIZE_MAX);
+    PieceSource source(stream, SIZE_MAX);
     Bytes window(Inflater::kWindowBytes);
     Inflater inflater(source, window);
     Bytes out(kBlocks + 100);

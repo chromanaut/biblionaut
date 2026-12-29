@@ -16,6 +16,7 @@
 #include "epub/css.h"
 #include "epub/css_rules.h"
 #include "epub/xml.h"
+#include "style_text.h"
 
 // The computed style of each element of a document (epub/style_stack.h).
 
@@ -28,39 +29,12 @@ using bn::epub::StyleLength;
 using bn::epub::StyleQuote;
 using bn::epub::StyleStack;
 using bn::epub::TextStyle;
+using bn::test::LengthText;
+using bn::test::StyleSetting;
 
 std::span<const std::uint8_t> Bytes(std::string_view text) {
   // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): characters, as the bytes they are.
   return {reinterpret_cast<const std::uint8_t*>(text.data()), text.size()};
-}
-
-// Writes `amount` in units of `over` as a decimal number: 96 over 64 is "1.5".
-std::string Part(std::int32_t amount, std::int32_t over) {
-  const std::int64_t size = amount < 0 ? -std::int64_t{amount} : amount;
-  std::string out = (amount < 0 ? "-" : "") + std::to_string(size / over);
-  if (size % over != 0) {
-    std::string fraction = std::to_string(1'000'000 + ((size % over) * 1'000'000 / over)).substr(1);
-    while (fraction.back() == '0') {
-      fraction.pop_back();
-    }
-    out += "." + fraction;
-  }
-  return out;
-}
-
-// Writes a length as those of its three amounts that are not zero, with a `+`
-// between them: "1.5em+40px"; "0" if all three are zero.
-std::string Length(const StyleLength& length) {
-  std::string out;
-  const auto add = [&out](std::int32_t amount, std::int32_t over, const char* unit) {
-    if (amount != 0) {
-      out += (out.empty() ? "" : "+") + Part(amount, over) + unit;
-    }
-  };
-  add(length.em, 64, "em");
-  add(length.px, 8, "px");
-  add(length.percent, 64, "%");
-  return out.empty() ? "0" : out;
 }
 
 std::string Bits(std::uint16_t bits) {
@@ -115,7 +89,7 @@ std::string Sides(const std::array<StyleLength, 4>& sides, std::uint8_t fromBook
     const bool book = ((std::uint32_t{fromBook} >> side) & 1U) != 0;
     const bool isAuto = (side == bn::epub::kStyleLeft && leftAuto) || (side == bn::epub::kStyleRight && rightAuto);
     any = any || book || !sides.at(side).IsZero();
-    out += (side == 0 ? "" : " ") + (isAuto ? std::string("auto") : Length(sides.at(side))) + (book ? "*" : "");
+    out += (side == 0 ? "" : " ") + (isAuto ? std::string("auto") : LengthText(sides.at(side))) + (book ? "*" : "");
   }
   return any ? out : "";
 }
@@ -135,12 +109,12 @@ Parts ComesTo(const ElementStyle& said, const StyleStack& stack) {
     parts.emplace_back("align", std::string(bn::epub::StyleAlignName(said.align)) + Book(said.alignFromBook));
   }
   if (said.hasIndent) {
-    parts.emplace_back("indent", Length(said.indent) + Book(said.indentFromBook));
+    parts.emplace_back("indent", LengthText(said.indent) + Book(said.indentFromBook));
   }
   if (said.lineHeight.kind == bn::epub::StyleLineHeight::Kind::kMultiple) {
     parts.emplace_back("lines", "x" + std::to_string(said.lineHeight.multiple) + Book(said.lineHeightFromBook));
   } else if (said.lineHeight.kind == bn::epub::StyleLineHeight::Kind::kLength) {
-    parts.emplace_back("lines", Length(said.lineHeight.length) + Book(said.lineHeightFromBook));
+    parts.emplace_back("lines", LengthText(said.lineHeight.length) + Book(said.lineHeightFromBook));
   } else if (said.lineHeightFromBook) {
     parts.emplace_back("lines", "normal book");
   }
@@ -161,10 +135,10 @@ Parts ComesTo(const ElementStyle& said, const StyleStack& stack) {
     parts.emplace_back("padding", padding);
   }
   if (said.hasWidth) {
-    parts.emplace_back("width", Length(said.width));
+    parts.emplace_back("width", LengthText(said.width));
   }
   if (said.hasHeight) {
-    parts.emplace_back("height", Length(said.height));
+    parts.emplace_back("height", LengthText(said.height));
   }
   std::string borders;
   for (const auto& [side, name] :
@@ -321,27 +295,6 @@ Walked Walk(std::string_view only, std::string_view sheet, std::string_view docu
 
 std::string Styles(std::string_view only, std::string_view sheet, std::string_view document) {
   return Walk(only, sheet, document).lines;
-}
-
-// Returns what a cascade would report for an element that sets one property: to
-// a length, or to a keyword.
-bn::epub::CssStyle Setting(bn::epub::CssProperty property, std::int32_t number, bn::epub::CssUnit unit) {
-  bn::epub::CssStyle style;
-  bn::epub::CssValue& value = style.values.at(std::size_t{std::to_underlying(property)});
-  value.kind = bn::epub::CssValue::Kind::kLength;
-  value.number = number;
-  value.unit = unit;
-  style.set = std::uint64_t{1} << unsigned{std::to_underlying(property)};
-  return style;
-}
-
-bn::epub::CssStyle Setting(bn::epub::CssProperty property, bn::epub::CssKeyword keyword) {
-  bn::epub::CssStyle style;
-  bn::epub::CssValue& value = style.values.at(std::size_t{std::to_underlying(property)});
-  value.kind = bn::epub::CssValue::Kind::kKeyword;
-  value.keyword = keyword;
-  style.set = std::uint64_t{1} << unsigned{std::to_underlying(property)};
-  return style;
 }
 
 std::uint32_t LeftOut(const Walked& walked, StyleLeftOut kind) {
@@ -1553,8 +1506,8 @@ TEST(StyleStack, ResetsEverythingWhenADocumentBegins) {
   std::vector<std::uint8_t> memory(StyleStack::kLanguagesBytes + (4 * StyleStack::kLevelBytes));
   StyleStack stack(memory);
   stack.Begin();
-  const bn::epub::CssStyle sized = Setting(bn::epub::CssProperty::kFontSize, 2000, bn::epub::CssUnit::kEm);
-  const bn::epub::CssStyle inherits = Setting(bn::epub::CssProperty::kDisplay, bn::epub::CssKeyword::kInherit);
+  const bn::epub::CssStyle sized = StyleSetting(bn::epub::CssProperty::kFontSize, 2000, bn::epub::CssUnit::kEm);
+  const bn::epub::CssStyle inherits = StyleSetting(bn::epub::CssProperty::kDisplay, bn::epub::CssKeyword::kInherit);
   const bn::epub::CssStyle nothing;
   const std::array<const char*, 3> pairs = {"lang", "en", nullptr};
   ElementStyle said;
@@ -1564,7 +1517,7 @@ TEST(StyleStack, ResetsEverythingWhenADocumentBegins) {
   EXPECT_EQ(stack.Languages(), 1U);
   EXPECT_EQ(stack.LeftOut(StyleLeftOut::kInheritOfOwn), 1U);
   // And a hidden element deeper than the stack keeps.
-  const bn::epub::CssStyle gone = Setting(bn::epub::CssProperty::kDisplay, bn::epub::CssKeyword::kNone);
+  const bn::epub::CssStyle gone = StyleSetting(bn::epub::CssProperty::kDisplay, bn::epub::CssKeyword::kNone);
   stack.Open("i", bn::epub::XmlAttributes(nullptr), nothing, nothing, said);
   stack.Open("u", bn::epub::XmlAttributes(nullptr), nothing, nothing, said);
   stack.Open("s", bn::epub::XmlAttributes(nullptr), gone, nothing, said);
@@ -1578,7 +1531,7 @@ TEST(StyleStack, ResetsEverythingWhenADocumentBegins) {
   EXPECT_EQ(stack.Languages(), 0U);
   EXPECT_EQ(stack.LeftOut(StyleLeftOut::kInheritOfOwn), 0U);
   // A rem is relative to the reader's size again, not to the last document's.
-  const bn::epub::CssStyle rem = Setting(bn::epub::CssProperty::kFontSize, 1500, bn::epub::CssUnit::kRem);
+  const bn::epub::CssStyle rem = StyleSetting(bn::epub::CssProperty::kFontSize, 1500, bn::epub::CssUnit::kRem);
   stack.Open("p", bn::epub::XmlAttributes(nullptr), rem, nothing, said);
   EXPECT_EQ(said.display, StyleDisplay::kBlock);
   EXPECT_EQ(said.text.size, 1500);
@@ -1590,8 +1543,8 @@ TEST(StyleStack, ResolvesAnOutermostElementsRemAgainstTheReadersSize) {
   std::vector<std::uint8_t> memory(StyleStack::kLanguagesBytes + (4 * StyleStack::kLevelBytes));
   StyleStack stack(memory);
   stack.Begin();
-  const bn::epub::CssStyle twice = Setting(bn::epub::CssProperty::kFontSize, 2000, bn::epub::CssUnit::kEm);
-  const bn::epub::CssStyle rem = Setting(bn::epub::CssProperty::kFontSize, 1500, bn::epub::CssUnit::kRem);
+  const bn::epub::CssStyle twice = StyleSetting(bn::epub::CssProperty::kFontSize, 2000, bn::epub::CssUnit::kEm);
+  const bn::epub::CssStyle rem = StyleSetting(bn::epub::CssProperty::kFontSize, 1500, bn::epub::CssUnit::kRem);
   const bn::epub::CssStyle nothing;
   ElementStyle said;
   stack.Open("a", bn::epub::XmlAttributes(nullptr), twice, nothing, said);
@@ -1699,19 +1652,19 @@ TEST(StyleStack, ReportsWhatAnyOpenElementPassesToItsDescendants) {
   StyleStack stack(memory);
   stack.Begin();
   const bn::epub::CssStyle nothing;
-  const bn::epub::CssStyle twice = Setting(bn::epub::CssProperty::kFontSize, 2000, bn::epub::CssUnit::kEm);
+  const bn::epub::CssStyle twice = StyleSetting(bn::epub::CssProperty::kFontSize, 2000, bn::epub::CssUnit::kEm);
   // The pre is centered, and its letters are in uppercase and spaced.
-  bn::epub::CssStyle centred = Setting(bn::epub::CssProperty::kTextAlign, bn::epub::CssKeyword::kCenter);
+  bn::epub::CssStyle centred = StyleSetting(bn::epub::CssProperty::kTextAlign, bn::epub::CssKeyword::kCenter);
   const auto transform = std::size_t{std::to_underlying(bn::epub::CssProperty::kTextTransform)};
   centred.values.at(transform) =
-      Setting(bn::epub::CssProperty::kTextTransform, bn::epub::CssKeyword::kUppercase).values.at(transform);
+      StyleSetting(bn::epub::CssProperty::kTextTransform, bn::epub::CssKeyword::kUppercase).values.at(transform);
   centred.set |= std::uint64_t{1} << transform;
   const auto spacing = std::size_t{std::to_underlying(bn::epub::CssProperty::kLetterSpacing)};
   centred.values.at(spacing) =
-      Setting(bn::epub::CssProperty::kLetterSpacing, -50, bn::epub::CssUnit::kEm).values.at(spacing);
+      StyleSetting(bn::epub::CssProperty::kLetterSpacing, -50, bn::epub::CssUnit::kEm).values.at(spacing);
   centred.set |= std::uint64_t{1} << spacing;
-  const bn::epub::CssStyle indent = Setting(bn::epub::CssProperty::kTextIndent, 1500, bn::epub::CssUnit::kEm);
-  const bn::epub::CssStyle lines = Setting(bn::epub::CssProperty::kLineHeight, 20000, bn::epub::CssUnit::kPx);
+  const bn::epub::CssStyle indent = StyleSetting(bn::epub::CssProperty::kTextIndent, 1500, bn::epub::CssUnit::kEm);
+  const bn::epub::CssStyle lines = StyleSetting(bn::epub::CssProperty::kLineHeight, 20000, bn::epub::CssUnit::kPx);
   const std::array<const char*, 5> pairs = {"lang", "en", "dir", "rtl", nullptr};
   std::array<ElementStyle, 5> said;
   stack.Open("ol", bn::epub::XmlAttributes(pairs.data()), twice, nothing, said.at(0));

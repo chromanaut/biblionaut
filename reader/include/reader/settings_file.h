@@ -18,7 +18,7 @@
 //   4     2  the version of the format
 //   6     2  zeros
 //   8     4  a sequence number, one more with every save
-//   12    1  the size's position in the fonts image's list of sizes
+//   12    1  reserved
 //   13    1  the typeface: 0 the serif, 1 the sans
 //   14    1  the alignment: 0 left, 1 as in the book, 2 justified
 //   15    1  the sleep screen: 0 the book's cover, 1 a band over the page,
@@ -34,7 +34,9 @@
 //   278   1  the light's switch: 1 off, 2 on; 0 for none kept
 //   279   1  length of the family name, zero for the role's default
 //   280  46  UTF-8 family name, then zeros
-//   326      zeros
+//   326   2  preferred pixels per em
+//   328   2  pixels per inch on the panel where the size was chosen
+//   330      zeros
 //   508   4  a CRC-32 of the 508 bytes before (core/checksum.h)
 //
 // Numbers are little-endian. Whatever bytes a file holds, reading it ends
@@ -45,8 +47,7 @@
 // path reads as having no book, one whose light's byte or warmth's byte is
 // above 101 reads as keeping no light or no warmth, and one whose vibration's
 // byte or switch's byte is above 2 reads as keeping no vibration or no
-// switch. The code that uses the size's position must clamp it to the sizes
-// that the fonts image has.
+// switch. Either size value zero means no preference.
 //
 // Version 2 has fields for vibration, warmth, margin, the light's switch and a family name,
 // or zeros in their place: a firmware that does not know a byte writes a zero there, which

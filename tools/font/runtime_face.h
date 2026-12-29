@@ -16,6 +16,7 @@
 #include "font/paragraph_trial.h"
 #include "font/reader_measure.h"
 #include "layout/face_setting.h"
+#include "layout/reading_choices.h"
 
 namespace bn::font_tool {
 
@@ -25,7 +26,7 @@ class RuntimeSelection {
  public:
   static constexpr std::size_t kCapacity = 40;
   static_assert(kCapacity <= kTrialGlyphs);
-  [[nodiscard]] bool Select(const draw::FacePlan& plan) noexcept;
+  [[nodiscard]] bool Select(const draw::FacePlan& plan, std::string_view sample = kRuntimeSample) noexcept;
   bool Covers(std::string_view text) const noexcept;
   std::span<const std::uint32_t> Indices() const noexcept { return std::span(indices_).first(count_); }
   // Bind the read-only metrics to the plan, local glyph numbering and
@@ -51,10 +52,13 @@ class RuntimeFace final : public layout::ParagraphFace {
   [[nodiscard]] bool Measure(FT_Face font, const RuntimeSelection& selection, Work& work,
                              std::span<std::uint8_t> storage, std::uint16_t pixels = kRuntimeSize,
                              ParagraphTimes* times = nullptr) noexcept;
+  static constexpr std::size_t kMaxSeedBytes = ReaderMeasure::kTableBytes + 4;
   // A valid seed supplies its tables directly. Keep its bytes unchanged
   // for the lifetime of this face. A rejected seed leaves the slot free.
   [[nodiscard]] bool Seed(const RuntimeSelection& selection, std::uint16_t pixels,
                           std::span<const std::uint8_t> seed) noexcept;
+  // Only after the page and every style referring to this face retire.
+  void Reset() noexcept;
   std::span<const std::uint8_t> Tables() const noexcept { return tables_; }
   std::size_t Count() const noexcept { return selection_ != nullptr ? selection_->Indices().size() : 0; }
 
@@ -134,11 +138,30 @@ class DemandSizes final : public layout::ParagraphFace {
     ~Worker() = default;
   };
 
-  // Keep the pixel list and the matching slots alive for the session.
-  // The worker fills a slot synchronously or leaves it empty until restart.
+  // Fixed controls use an explicit list. The adjustable trial derives
+  // the same three CSS scales from each new body choice.
   DemandSizes(Worker& worker, const RuntimeSelection& selection, std::span<RuntimeFace, kSizes> faces,
               std::span<const std::uint16_t, kSizes> pixels, std::span<std::uint8_t> storage) noexcept
-      : worker_(worker), selection_(selection), faces_(faces), pixels_(pixels), remaining_(storage) {}
+      : worker_(worker),
+        selection_(selection),
+        faces_(faces),
+        pixels_{pixels[0], pixels[1], pixels[2]},
+        storage_(storage) {}
+  DemandSizes(Worker& worker, const RuntimeSelection& selection, std::span<RuntimeFace, kSizes> faces,
+              std::span<std::uint8_t> storage) noexcept
+      : worker_(worker), selection_(selection), faces_(faces), storage_(storage), adjustable_(true) {}
+  layout::BodyRange BodySizes(draw::FamilyId family) const noexcept override;
+  void ChooseBody(std::uint16_t pixels) noexcept override;
+
+  // After the saved book page is shown, before the next Begin(). Save
+  // only a single visible size, even if other tables are resident. Use
+  // a separate output buffer. Zero means there is no seed to keep.
+  [[nodiscard]] std::size_t SavePageSeed(std::span<std::uint8_t> out) const noexcept;
+  // After choosing the body, before layout. Keep the restored tables
+  // inside the existing table budget. The input may already be at the
+  // start of that buffer. A miss leaves all sizes available to measure.
+  [[nodiscard]] bool RestorePageSeed(std::span<const std::uint8_t> seed) noexcept;
+
   // Install before layout. Never change an earlier fallback decision.
   [[nodiscard]] bool Seed(std::uint16_t pixels, std::span<const std::uint8_t> seed) noexcept;
   draw::Face For(std::string_view text, std::uint16_t pixels) const noexcept override;
@@ -147,8 +170,10 @@ class DemandSizes final : public layout::ParagraphFace {
   Worker& worker_;
   const RuntimeSelection& selection_;
   std::span<RuntimeFace, kSizes> faces_;
-  std::span<const std::uint16_t, kSizes> pixels_;
-  mutable std::span<std::uint8_t> remaining_;
+  std::array<std::uint16_t, kSizes> pixels_{};
+  std::span<std::uint8_t> storage_;
+  mutable std::size_t used_ = 0;
+  bool adjustable_ = false;
   mutable std::array<bool, kSizes> attempted_{};
 };
 

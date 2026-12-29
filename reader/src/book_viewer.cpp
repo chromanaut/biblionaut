@@ -156,15 +156,6 @@ bool BookViewer::ChooseKept() noexcept {
       return false;
     }
   }
-  if (const auto size = settings_.SavedSize(setting_.Steps())) {
-    choices_.size = *size;
-    if (!Choose()) {
-      choices_.size = kFirstSize;
-      (void)Choose();
-    }
-  } else {
-    settings_.StartAt(setting_.Steps(), setting_.Size());
-  }
   return true;
 }
 
@@ -2247,6 +2238,7 @@ BookMenu::Chosen BookViewer::MenuChosen() const noexcept {
   return {.family = setting_.Family(),
           .size = setting_.Size(),
           .sizes = setting_.Steps(),
+          .bodySizes = setting_.BodySizes(),
           .justification = choices_.justification,
           .margin = Margin(),
           .mostMargin = MostMargin(panel_.PageWidth(), panel_.PageHeight()),
@@ -2269,11 +2261,11 @@ void BookViewer::MenuClockSet(const core::DateTime& local) noexcept {
 }
 
 void BookViewer::MenuChooseSize(std::uint16_t size) noexcept {
+  choices_.size = size;
   if (size != setting_.Size()) {
-    choices_.size = size;
     static_cast<void>(ChooseSetting());
   }
-  settings_.ChooseSize();
+  settings_.ChooseSize(size);
 }
 
 void BookViewer::MenuChooseMargin(std::uint16_t margin) noexcept {
@@ -2393,6 +2385,11 @@ bool BookViewer::MenuChooseEntry(std::size_t index) noexcept {
 bool BookViewer::ChooseSetting() noexcept {
   // Every face held is of the previous size or kind: the panel is at rest, so
   // the viewer releases them.
+  // A runtime sample may still have glyph handles into the previous
+  // size's tables. Retire that list before the source reuses its slots.
+  if (setting_.BodySizes().Valid()) {
+    panel_.Clear();
+  }
   fonts_.ReleaseFaces();
   if (!Choose()) {
     return false;

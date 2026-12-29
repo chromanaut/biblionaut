@@ -45,9 +45,11 @@ void Reseal(Bytes& bytes, std::size_t at) {
   }
 }
 
-ReaderSettings Settings(std::uint8_t step, FaceRole kind, Justification justification, const std::string& book) {
+ReaderSettings Settings(std::uint16_t pixels, FaceRole kind, Justification justification, const std::string& book) {
   ReaderSettings settings;
-  settings.sizeStep = step;
+  if (pixels != 0) {
+    settings.bodySize = {pixels, 217};
+  }
   settings.kind = kind;
   settings.justification = justification;
   EXPECT_TRUE(settings.SetBook(book));
@@ -64,7 +66,7 @@ struct SettingsFixture {
 
 TEST(SettingsFile, SavesEachSettingAtItsPlaceInTheSlot) {
   SettingsFixture fixture;
-  ReaderSettings settings = Settings(2, FaceRole::kSans, Justification::kJustified, "/books/Dune.epub");
+  ReaderSettings settings = Settings(31, FaceRole::kSans, Justification::kJustified, "/books/Dune.epub");
   settings.sleepScreen = SleepScreen::kBand;
   settings.light = 40;
   settings.lightOn = false;
@@ -78,7 +80,9 @@ TEST(SettingsFile, SavesEachSettingAtItsPlaceInTheSlot) {
   EXPECT_EQ(U16(bytes, 4), 2U);  // The version of the format.
   EXPECT_EQ(U16(bytes, 6), 0U);
   EXPECT_EQ(U32(bytes, 8), 1U);
-  EXPECT_EQ(bytes[12], 2);  // The size's position.
+  EXPECT_EQ(bytes[12], 0);
+  EXPECT_EQ(U16(bytes, 326), 31U);
+  EXPECT_EQ(U16(bytes, 328), 217U);
   EXPECT_EQ(bytes[13], 1);  // The sans.
   EXPECT_EQ(bytes[14], 2);  // Justified.
   EXPECT_EQ(bytes[15], 1);  // A band over the page.
@@ -90,12 +94,26 @@ TEST(SettingsFile, SavesEachSettingAtItsPlaceInTheSlot) {
   EXPECT_EQ(U16(bytes, 276), 301U);
   EXPECT_EQ(bytes[278], 1);  // The light switched off.
   for (std::size_t i = 34; i < 508; ++i) {
-    if (i < 273 || i > 278) {
+    if ((i < 273 || i > 278) && (i < 326 || i > 329)) {
       ASSERT_EQ(bytes[i], 0) << "byte " << i;
     }
   }
   EXPECT_EQ(U32(bytes, 508), Crc(bytes, 0, 508));
   EXPECT_EQ(fixture.file.Read(kPath), settings);
+}
+
+TEST(SettingsFile, IgnoresAnOldIndexOrIncompleteSizeWithoutLosingTheBook) {
+  SettingsFixture fixture;
+  const auto settings = Settings(0, FaceRole::kSerif, Justification::kAsTheBook, "/books/a.epub");
+  ASSERT_EQ(fixture.file.Write(kPath, settings), SlotStatus::kOk);
+  const Bytes bytes = fixture.OnCard();
+  for (const auto at : {12U, 326U, 328U}) {
+    auto changed = bytes;
+    changed[at] = 3;
+    Reseal(changed, 0);
+    fixture.storage.Put(kPath, changed);
+    EXPECT_EQ(fixture.file.Read(kPath), settings);
+  }
 }
 
 TEST(SettingsFile, KeepsTheFamilyByNameAndIgnoresInvalidNames) {
@@ -306,7 +324,7 @@ TEST(SettingsFile, ReadsAnUnknownTypefaceAlignmentOrSleepScreenAsTheDefaultAndAL
   if (!read) {
     FAIL() << "no settings read";
   }
-  EXPECT_EQ(read->sizeStep, 1);
+  EXPECT_EQ(read->bodySize, (bn::reader::BodySize{1, 217}));
   EXPECT_EQ(read->kind, FaceRole::kSerif);
   EXPECT_EQ(read->justification, Justification::kRagged);
   EXPECT_EQ(read->sleepScreen, SleepScreen::kCover);

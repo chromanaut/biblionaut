@@ -51,9 +51,11 @@ The menu generates each row as the drawer requests it, so even the list of years
 ## What the settings keep
 
 - **The open book**, as its EPUB's path on the card, such as `/books/Dune.epub`.
-- **The size**, as its position in the fonts image's list of sizes, not in pixels.
-  An image made for a denser panel can scale the same list of sizes, so the same position is about the same size on the page, and a card moved between two devices keeps it.
-  If the image has fewer sizes, the viewer uses the largest available size and keeps the saved position until the reader chooses a size.
+- **The size** in pixels per em and the density of the panel on which the reader chose it.
+  Their ratio gives the preferred physical size of an em in inches.
+  The session multiplies that ratio by the current panel density and rounds once to the nearest pixel, rounding halves up.
+  The viewer can limit that size or use a nearby installed face without changing the preference.
+  Only a new size choice replaces it.
 - **The typeface**, the serif or sans role and an optional family name.
 - **The margin** in pixels on all four sides of a book page, once the reader changes [Text → Margins](book-menu.md#the-text-page).
   When a card moves to a smaller screen, the viewer limits the margin to a quarter of the shorter side and keeps the saved value until the reader adjusts it.
@@ -84,7 +86,10 @@ If the family is absent, it tries the first family of that role, then the first 
 Saving a book or changing another setting on that device preserves the missing preference until the reader chooses another typeface.
 The viewer saves a family name only once the reader has chosen a typeface.
 Until then, as with an older card without a name, the viewer uses the first family of the saved role in whatever fonts image the device has.
-The session resolves the saved size against that face's available sizes.
+The [face setting](face-setting.md) chooses the nearest available size for installed fonts.
+The runtime trial can instead use a whole-pixel range for the body while keeping the installed faces for fallback.
+The platform supplies the nominal pixels per inch for each [panel](devices.md#the-devices-it-runs-on) in `hw/devices.h`.
+For example, a 30 px em at 217 ppi on an X4 asks for 41 px at 297 ppi on a Metalio E-Ink 4 Plus.
 An alignment supplied by the application (`BN_BOOK_JUSTIFY` on the desktop) takes precedence for this run until the reader chooses an alignment.
 
 `DeviceSettings` restores warmth first on a light with two colors.
@@ -94,7 +99,7 @@ It restores the vibration setting on devices with a motor.
 
 Where the card has no settings, or neither of the file's slots is whole, the shell opens the library.
 The viewer defaults to the serif, left alignment and the size nearest 30 pixels.
-It logs the settings it read: `book: its settings are read: size 1 of the image's, the sans, justified; asleep, the cover`, followed by `; margin 20 px` when a margin is set, `; the light at 50` where they keep the light, with `, switched off` after it where the reader left the light off, `; the light's warmth at 30` where they keep its warmth, and `; vibration off` or `; vibration on` where they keep the vibration.
+It logs the settings it read: `book: its settings are read: 22 px at 217 ppi, the sans, justified; asleep, the cover`, followed by `; margin 20 px` when a margin is set, `; the light at 50` where they keep the light, with `, switched off` after it where the reader left the light off, `; the light's warmth at 30` where they keep its warmth, and `; vibration off` or `; vibration on` where they keep the vibration.
 
 Where the viewer cannot read the settings as it starts, because the card is out or fails to read them, it starts in the same way and logs why: `book: the viewer could not read its settings (failed)`.
 It waits to save settings until it can read them, the reader chooses a book in the library, or the reader changes a setting in the menu.
@@ -132,7 +137,7 @@ A slot holds:
 | 4 | 2 | the version of the format, 2 |
 | 6 | 2 | zeros |
 | 8 | 4 | a sequence number, one more with every save |
-| 12 | 1 | the size's position in the fonts image's list of sizes, 0 for the first |
+| 12 | 1 | reserved |
 | 13 | 1 | the typeface: 0 the serif, 1 the sans |
 | 14 | 1 | the alignment: 0 left, 1 as in the book, 2 justified |
 | 15 | 1 | the sleep screen: 0 the book's cover, 1 a band over the page, 2 a plain page |
@@ -145,10 +150,16 @@ A slot holds:
 | 278 | 1 | the light's switch: 1 off, 2 on; 0 for none kept |
 | 279 | 1 | length of the family name in bytes, zero for no name |
 | 280 | 46 | UTF-8 family name padded with zeros |
-| 326 | 182 | zeros |
+| 326 | 2 | chosen pixels per em |
+| 328 | 2 | pixels per inch of the panel at the time of the choice |
+| 330 | 178 | zeros |
 | 508 | 4 | a CRC-32 of the 508 bytes before it |
 
 Numbers are little-endian.
+If either size field is zero, the viewer uses the default size and the log omits the size.
+The reader ignores the old font list index at byte 12.
+On the first run with an older card, choose the size again if necessary.
+The other settings and book path still apply.
 Version 2 uses reserved bytes for vibration, warmth, margins and the light's switch.
 Older firmware ignores unknown fields when reading and writes zeros in their place.
 A zero field means no preference, so a saved margin of zero pixels uses the value 1.

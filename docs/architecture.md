@@ -52,7 +52,7 @@ Only code under `hw/` and `app/firmware` may include ESP-IDF or FreeRTOS headers
   The X4, the Eegoread A4 and the Metalio E-Ink 4, which sleep by switching off, share the wait that keeps the chip awake instead while USB power is present (`hw/esp32/usb_wait.h`), and the check that Power was held to start the device (`hw/esp32/start_press.h`).
 
 Each hardware port and desktop profile selects a configuration from `hw/devices.h`.
-It holds the name that the menu shows for the device, and pairs the physical traits in `hw/device_traits.h` (panel kind, button row and power controls) with separate refresh defaults and settings for the responsiveness workload.
+It holds the name that the menu shows for the device, and pairs the physical traits in `hw/device_traits.h` (panel kind, density, button row and power controls) with separate refresh defaults and settings for the responsiveness workload.
 The X3 and X4 share those traits and use different defaults.
 The common power implementation reads the selected controls, while each port decides at run time whether it can sleep or switch off.
 The reader gets the settings it uses through its services and the interfaces in `core`.

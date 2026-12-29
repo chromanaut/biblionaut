@@ -7,6 +7,7 @@
 #include <bit>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <fstream>
 #include <iterator>
 #include <memory>
@@ -524,6 +525,106 @@ class MixedSource final : public ui::GlyphPanel::GlyphSource, public font_tool::
   draw::GlyphStore& store_;
 };
 
+// Restart at the same saved line with a fresh set of tables each time.
+// The picture store is independent of the one-size layout seed.
+void ComparePageSeed(Fixture& control, Fixture& trial, MixedSource& source, draw::GlyphStore& store,
+                     core::MemoryNorFlash& flash, std::uint16_t visible) {
+  using Demand = font_tool::DemandSizes;
+  const auto where = trial.Where();
+  const auto shown = trial.display.shownLevels;
+  const auto body = trial.viewer->Size();
+  std::array<std::uint8_t, font_tool::RuntimeFace::kMaxSeedBytes> saved{};
+  if (!source.demand) {
+    FAIL() << "The page seed comparison needs on-demand sizes";
+  }
+  const auto bytes = source.demand->SavePageSeed(saved);
+  ASSERT_GT(bytes, 4U);
+  const auto seed = std::span(saved).first(bytes);
+  EXPECT_EQ(source.demand->SavePageSeed(seed.first(bytes - 1)), 0U);
+  testing::Test::RecordProperty("page_seed_bytes", std::to_string(bytes));
+  testing::Test::RecordProperty("page_seed_px", visible);
+  const auto fixed = ReadBytes(BN_TEST_BODY_SEED);
+  ASSERT_FALSE(fixed.empty());
+
+  struct Run {
+    std::string name;
+    std::span<const std::uint8_t> page;
+    bool hit = false;
+    bool fixed = false;
+    bool cold = false;
+  };
+  const auto run = [&](const Run& policy) {
+    SCOPED_TRACE(policy.name);
+    trial.Stop();
+    if (policy.cold) {
+      ASSERT_NO_FATAL_FAILURE(ErasePictures(store));
+    }
+    store.Close();
+    ASSERT_EQ(store.Open(flash), draw::GlyphStoreStatus::kOk);
+    source.measured.clear();
+    source.drawn = 0;
+    for (auto& face : source.faces) {
+      face.Reset();
+    }
+    source.storage.fill(0);
+    auto& demand =
+        source.demand.emplace(source, source.sample, std::span(source.faces).first<Demand::kSizes>(), source.storage);
+    trial.paragraphFace = &demand;
+    trial.Start();
+    ASSERT_EQ(trial.viewer->Size(), body);
+    source.decoder = &trial.viewer->Pictures();
+    trial.shell->UseGlyphSource(source);
+    std::vector<std::uint16_t> missing{demand.SizeFor(body, 830), body, demand.SizeFor(body, 1230)};
+    ASSERT_EQ(demand.RestorePageSeed(policy.page), policy.hit);
+    if (policy.hit) {
+      std::erase(missing, visible);
+    }
+    if (policy.fixed) {
+      // The fixed size may also be one of the CSS sizes, or already restored.
+      ASSERT_EQ(demand.Seed(30, fixed), std::ranges::contains(missing, 30));
+      std::erase(missing, 30);
+    }
+    ASSERT_TRUE(source.measured.empty());
+    trial.Settle();
+    ASSERT_NO_FATAL_FAILURE(CompareRuntimePage(control, trial, source));
+    EXPECT_EQ(trial.Where(), where);
+    EXPECT_EQ(trial.display.shownLevels, shown);
+    EXPECT_EQ(source.drawn != 0, policy.cold);
+    std::vector<std::uint16_t> measured;
+    if (std::ranges::contains(missing, visible)) {
+      measured.push_back(visible);
+    }
+    EXPECT_EQ(source.measured, measured);
+    testing::Test::RecordProperty(policy.name + "_resume_measures", std::to_string(source.measured.size()));
+    const auto before = source.measured.size();
+    // Refuse to overwrite a live table, even with another valid seed.
+    EXPECT_FALSE(demand.RestorePageSeed(seed));
+    trial.Go(core::Button::kUp);
+    control.Go(core::Button::kUp);
+    ASSERT_NO_FATAL_FAILURE(CompareRuntimePage(control, trial, source));
+    EXPECT_EQ(trial.viewer->First().block, 0U);
+    EXPECT_EQ(demand.SavePageSeed(saved), 0U);
+    testing::Test::RecordProperty(policy.name + "_back_measures", std::to_string(source.measured.size() - before));
+    EXPECT_TRUE(std::ranges::is_permutation(source.measured, missing));
+    trial.Go(core::Button::kDown);
+    control.Go(core::Button::kDown);
+    ASSERT_NO_FATAL_FAILURE(CompareRuntimePage(control, trial, source));
+    EXPECT_EQ(trial.Where(), where);
+    EXPECT_EQ(source.measured.size(), missing.size());
+    std::array<std::uint8_t, font_tool::RuntimeFace::kMaxSeedBytes> again{};
+    ASSERT_EQ(demand.SavePageSeed(again), bytes);
+    EXPECT_TRUE(std::ranges::equal(std::span(again).first(bytes), seed));
+  };
+  ASSERT_NO_FATAL_FAILURE(run({.name = "empty", .page = {}}));
+  ASSERT_NO_FATAL_FAILURE(run({.name = "fixed", .page = {}, .fixed = true}));
+  ASSERT_NO_FATAL_FAILURE(run({.name = "saved", .page = seed, .hit = true}));
+  ASSERT_NO_FATAL_FAILURE(run({.name = "both", .page = seed, .hit = true, .fixed = true}));
+  ASSERT_NO_FATAL_FAILURE(run({.name = "cold", .page = seed, .hit = true, .cold = true}));
+  auto damaged = saved;
+  damaged[bytes - 1] ^= 1U;
+  ASSERT_NO_FATAL_FAILURE(run({.name = "damaged", .page = std::span(damaged).first(bytes)}));
+}
+
 void CheckMixedBook(std::uint16_t body, std::span<const std::uint16_t> pixels, bool onDemand = false,
                     std::span<const std::uint8_t> bodySeed = {}, const char* sizesBook = BN_TEST_SIZES_BOOK) {
   const bool scaled = pixels.size() > 1;
@@ -564,16 +665,16 @@ void CheckMixedBook(std::uint16_t body, std::span<const std::uint16_t> pixels, b
     const auto book = ReadBytes(scaled ? sizesBook : (fixture == &control ? BN_TEST_CONTROL_BOOK : BN_TEST_MIXED_BOOK));
     ASSERT_FALSE(book.empty());
     fixture->storage.Put(Fixture::EpubOf("book"), book);
-  }
-  if (scaled) {
-    // The default step nearest 30 px can pick a CSS size instead of the
-    // body. Select the middle step of the offline image explicitly.
-    const auto made = core::MakeDirectories(control.storage, reader::kReaderFolder);
-    ASSERT_TRUE(made == core::StorageStatus::kOk || made == core::StorageStatus::kExists);
-    reader::ReaderSettings settings;
-    settings.sizeStep = 1;
-    reader::SettingsFile file(control.storage);
-    ASSERT_EQ(file.Write(reader::kSettingsPath, settings), core::SlotStatus::kOk);
+    if (scaled) {
+      // Use the same explicit preference on both cards. An adjustable
+      // source can honor 30 px even with only one other size installed.
+      const auto made = core::MakeDirectories(fixture->storage, reader::kReaderFolder);
+      ASSERT_TRUE(made == core::StorageStatus::kOk || made == core::StorageStatus::kExists);
+      reader::ReaderSettings settings;
+      settings.bodySize = {body, fixture->pixelsPerInch};
+      reader::SettingsFile file(fixture->storage);
+      ASSERT_EQ(file.Write(reader::kSettingsPath, settings), core::SlotStatus::kOk);
+    }
   }
   const auto start = [&](bool reverse = false) {
     trial.Stop();
@@ -751,6 +852,9 @@ void CheckMixedBook(std::uint16_t body, std::span<const std::uint16_t> pixels, b
     EXPECT_EQ(trial.display.shownLevels, shown);
     EXPECT_TRUE(std::ranges::is_permutation(source->measured, toMeasure));
   }
+  if (onDemand && bodySeed.empty()) {
+    ComparePageSeed(control, trial, *source, store, flash, pixels.front());
+  }
   testing::Test::RecordProperty("resume", where);
   testing::Test::RecordProperty("resume_hits", std::to_string(hits));
 }
@@ -779,6 +883,216 @@ TEST_P(RuntimeBodySize, FitsAllThreeSizesAndResumesWithOne) {
 
 INSTANTIATE_TEST_SUITE_P(Reader, RuntimeBodySize, testing::Range<std::uint16_t>(22, 39));
 
+TEST(FontReader, ReflowsAtAdjacentPreferredSizesWithOnlyOneInstalledSize) {
+  const auto bytes = ReadBytes(std::string(BN_TEST_NOTO_DIR) + "/NotoSerif-Regular.ttf");
+  const auto data = ReadBytes(BN_TEST_READER_PLAN);
+  draw::FacePlan plan;
+  ASSERT_TRUE(plan.Bind(bytes, data));
+  FT_Library library = nullptr;
+  ASSERT_EQ(FT_Init_FreeType(&library), 0);
+  const std::unique_ptr<FT_LibraryRec_, decltype(&FT_Done_FreeType)> closeLibrary(library, FT_Done_FreeType);
+  FT_Face face = nullptr;
+  ASSERT_EQ(FT_New_Memory_Face(library, bytes.data(), static_cast<FT_Long>(bytes.size()), 0, &face), 0);
+  const std::unique_ptr<FT_FaceRec_, decltype(&FT_Done_Face)> closeFace(face, FT_Done_Face);
+
+  std::vector<std::uint8_t> memory(8 * core::NorFlash::kSectorBytes, 0xff);
+  core::MemoryNorFlash flash(memory);
+  draw::GlyphStore store;
+  ASSERT_EQ(store.Open(flash), draw::GlyphStoreStatus::kOk);
+  constexpr auto kCount = font_tool::DemandSizes::kSizes;
+  MixedSource source(face, store, kCount);
+  ASSERT_TRUE(source.sample.Select(plan));
+  const auto book = ReadBytes(BN_TEST_MENU_BOOK);
+  ASSERT_FALSE(book.empty());
+  Fixture control;
+  Fixture trial;
+  trial.giveUpMemory = true;
+  for (auto* fixture : {&control, &trial}) {
+    const std::string sizes = fixture == &control ? "24 25 26 29 30 31 36 37 38" : "30";
+    const auto built = font_tool::BuildImage(font_tool::ReadPreset(
+        "sizes " + sizes + "\ncharacters U+0020-U+007E U+2010\nserif regular NotoSerif-Regular.ttf\n",
+        BN_TEST_NOTO_DIR));
+    ASSERT_TRUE(built.ok) << built.error;
+    fixture->image = built.image;
+    fixture->display.Resize({.width = 480, .height = 800});
+    fixture->margin = 24;  // The X4 menu trial starts with the same inset.
+    fixture->storage.Put(Fixture::EpubOf("book"), book);
+  }
+  // The X4 reads this same EPUB with a different installed font pack.
+  // Compare only book pages, where every glyph comes from the runtime face.
+  draw::FontImage fonts;
+  ASSERT_EQ(fonts.Open(trial.image), draw::FontStatus::kOk);
+  unsigned visit = 0;
+  const auto record = [&] {
+    const auto name = "page" + std::to_string(++visit);
+    const auto first = trial.viewer->First();
+    const auto next = trial.viewer->Next();
+    const font_tool::MixedPage check(trial.viewer->Glyphs(), fonts, source);
+    EXPECT_EQ(check.failed, 0U);
+    EXPECT_EQ(check.installed, 0U);
+    EXPECT_GT(check.runtime, 0U);
+    RecordProperty(name + "_body", trial.viewer->Size());
+    RecordProperty(name + "_first", std::to_string(first.block) + "+" + std::to_string(first.into));
+    RecordProperty(name + "_next", std::to_string(next.block) + "+" + std::to_string(next.into));
+    RecordProperty(name + "_runtime", std::to_string(check.runtime));
+    RecordProperty(name + "_placements", std::to_string(check.placements));
+    RecordProperty(name + "_pictures", std::to_string(check.pictures));
+  };
+  const auto open = [&] {
+    control.StartAgain();
+    trial.paragraphFace =
+        &source.demand.emplace(source, source.sample, std::span(source.faces).first<kCount>(), source.storage);
+    trial.Start();
+    source.decoder = &trial.viewer->Pictures();
+    trial.shell->UseGlyphSource(source);
+    trial.Settle();
+    ASSERT_EQ(trial.viewer->Setting().Steps().size(), 1U);
+    EXPECT_EQ(trial.viewer->Setting().Steps().front(), 30);
+    ASSERT_NO_FATAL_FAILURE(CompareRuntimePage(control, trial, source));
+    record();
+  };
+  const auto choose = [&](std::uint16_t pixels, const char* installed) {
+    SCOPED_TRACE(pixels);
+    const auto anchor = trial.viewer->First();
+    ASSERT_TRUE(control.ChooseText("Size", installed)) << control.AllLines();
+    ASSERT_TRUE(trial.Choose({"Text"}, true));
+    const auto previous = trial.viewer->Size();
+    trial.Press(core::Button::kDown);
+    trial.TickUntilRefreshing();
+    ASSERT_TRUE(trial.display.busy);
+    for (int step = 0; step < std::abs(int{pixels} - int{previous}); ++step) {
+      trial.Press(pixels < previous ? core::Button::kLeft : core::Button::kRight);
+    }
+    trial.TickWhileBusy();
+    EXPECT_EQ(source.faces[1].Size(), previous);
+    trial.Settle();
+    EXPECT_EQ(trial.viewer->ShownMenuText(trial.viewer->ShownMenuMark()).value, std::to_string(pixels) + " px");
+    EXPECT_EQ(trial.viewer->Size(), pixels);
+    // The sample uses the new body. Its labels remain installed glyphs.
+    const auto sample = trial.viewer->Glyphs();
+    EXPECT_TRUE(std::ranges::any_of(sample, [](const Placed& g) { return g.kind == Placed::Kind::kStored; }));
+    EXPECT_TRUE(std::ranges::any_of(sample, [](const Placed& g) { return g.kind == Placed::Kind::kGlyph; }));
+    EXPECT_EQ(source.faces[1].Size(), pixels);
+    while (trial.viewer->MenuOpen()) {
+      trial.Go(core::Button::kBack);
+    }
+    ASSERT_NO_FATAL_FAILURE(CompareRuntimePage(control, trial, source));
+    // Reflow can move the line start back to keep the same word in view.
+    const auto& first = trial.viewer->Lines().front();
+    EXPECT_EQ(first.block, anchor.block);
+    EXPECT_LE(first.begin, anchor.into);
+    EXPECT_GT(first.end, anchor.into);
+    record();
+  };
+  ASSERT_NO_FATAL_FAILURE(open());
+  const auto middle = trial.viewer->Next();
+  ASSERT_NO_FATAL_FAILURE(choose(29, "4 of 9"));
+  EXPECT_NE(trial.viewer->Next(), middle);
+  EXPECT_EQ(source.faces[0].Size(), 24);
+  EXPECT_EQ(source.faces[2].Size(), 36);
+  ASSERT_NO_FATAL_FAILURE(choose(31, "6 of 9"));
+  EXPECT_NE(trial.viewer->Next(), middle);
+  EXPECT_EQ(source.faces[0].Size(), 26);
+  EXPECT_EQ(source.faces[2].Size(), 38);
+  const auto drawn = source.drawn;
+  ASSERT_NO_FATAL_FAILURE(choose(30, "5 of 9"));
+  EXPECT_EQ(trial.viewer->Next(), middle);
+  EXPECT_EQ(source.drawn, drawn);
+
+  // Reflow a continuation without revisiting the top of its paragraph.
+  for (auto* fixture : {&control, &trial}) {
+    fixture->Go(core::Button::kDown);
+  }
+  ASSERT_NO_FATAL_FAILURE(CompareRuntimePage(control, trial, source));
+  record();
+  ASSERT_GT(trial.viewer->First().into, 0U);
+  ASSERT_NO_FATAL_FAILURE(choose(31, "6 of 9"));
+  const auto where = trial.Where();
+  EXPECT_EQ(source.faces[0].Count(), 0U);
+  EXPECT_EQ(source.faces[2].Count(), 0U);
+  const auto shown = trial.display.shownLevels;
+  for (auto* fixture : {&control, &trial}) {
+    fixture->Wait(reader::BookViewer::kSaveAfterUs + 20000);
+    ASSERT_EQ(fixture->LeftAt("book"), where);
+    fixture->Stop();
+  }
+  store.Close();
+  ASSERT_EQ(store.Open(flash), draw::GlyphStoreStatus::kOk);
+  source.measured.clear();
+  const auto beforeResume = source.drawn;
+  ASSERT_NO_FATAL_FAILURE(open());
+  EXPECT_EQ(source.measured, (std::vector<std::uint16_t>{31}));
+  EXPECT_EQ(source.drawn, beforeResume);
+  EXPECT_EQ(trial.viewer->Size(), 31);
+  EXPECT_EQ(trial.Where(), where);
+  EXPECT_EQ(trial.display.shownLevels, shown);
+  ComparePageSeed(control, trial, source, store, flash, 31);
+}
+
+TEST(FontReader, RejectsStalePageMetricsBeforeMeasuring) {
+  const auto font = ReadBytes(std::string(BN_TEST_NOTO_DIR) + "/NotoSerif-Regular.ttf");
+  const auto data = ReadBytes(BN_TEST_READER_PLAN);
+  const auto seed = ReadBytes(BN_TEST_BODY_SEED);
+  ASSERT_GT(seed.size(), 4U);
+  draw::FacePlan plan;
+  ASSERT_TRUE(plan.Bind(font, data));
+  font_tool::RuntimeSelection sample;
+  ASSERT_TRUE(sample.Select(plan));
+  using Demand = font_tool::DemandSizes;
+  struct Quiet final : Demand::Worker {
+    void MeasureSize(font_tool::RuntimeFace&, std::uint16_t, std::span<std::uint8_t>) noexcept override {
+      ADD_FAILURE() << "Loading a seed must not call the worker";
+    }
+  } worker;
+  std::array<font_tool::RuntimeFace, Demand::kSizes> faces;
+  std::vector<std::uint8_t> storage(seed.size());
+  const auto reject = [&](const font_tool::RuntimeSelection& other) {
+    Demand demand(worker, other, faces, storage);
+    demand.ChooseBody(30);
+    EXPECT_FALSE(demand.RestorePageSeed(seed));
+    EXPECT_EQ(faces[1].Count(), 0U);
+  };
+
+  // A different local numbering can have exactly the same glyph count.
+  auto text = std::string(font_tool::kRuntimeSample);
+  std::ranges::replace(text, 'W', 'Y');
+  font_tool::RuntimeSelection other;
+  ASSERT_TRUE(other.Select(plan, text));
+  ASSERT_EQ(other.Indices().size(), sample.Indices().size());
+  ASSERT_FALSE(std::ranges::equal(other.Indices(), sample.Indices()));
+  reject(other);
+
+  // Change the font file without changing the selected glyph indices.
+  auto changed = font;
+  changed.push_back(0);
+  SizeMetrics metrics;
+  ASSERT_TRUE(metrics.Open(changed, draw::FaceRole::kSerif, font_tool::DefaultCharacters()));
+  const auto image = metrics.PlanImage();
+  draw::FacePlan replacement;
+  ASSERT_TRUE(replacement.Bind(changed, image));
+  ASSERT_NE(plan.Checksum(), replacement.Checksum());
+  font_tool::RuntimeSelection updated;
+  ASSERT_TRUE(updated.Select(replacement));
+  ASSERT_TRUE(std::ranges::equal(updated.Indices(), sample.Indices()));
+  reject(updated);
+
+  Demand small(worker, sample, faces, std::span(storage).first(seed.size() - 1));
+  small.ChooseBody(30);
+  EXPECT_FALSE(small.RestorePageSeed(seed));
+  Demand demand(worker, sample, faces, storage);
+  demand.ChooseBody(31);
+  EXPECT_FALSE(demand.RestorePageSeed(seed));
+  demand.ChooseBody(30);
+  EXPECT_FALSE(demand.RestorePageSeed(std::span(seed).first(seed.size() - 1)));
+  EXPECT_EQ(demand.SavePageSeed(storage), 0U);
+  std::ranges::copy(seed, storage.begin());
+  ASSERT_TRUE(demand.RestorePageSeed(storage));
+  EXPECT_EQ(faces[1].Tables().data(), storage.data());
+  ASSERT_TRUE(demand.For("office", 30).Valid());
+  demand.ChooseBody(31);
+  EXPECT_EQ(faces[1].Count(), 0U);
+}
+
 TEST(FontReader, KeepsTheSameFallbackIfTheWorkerCannotMeasureASize) {
   const auto bytes = ReadBytes(std::string(BN_TEST_NOTO_DIR) + "/NotoSerif-Regular.ttf");
   const auto data = ReadBytes(BN_TEST_READER_PLAN);
@@ -794,7 +1108,8 @@ TEST(FontReader, KeepsTheSameFallbackIfTheWorkerCannotMeasureASize) {
   ASSERT_TRUE(sample.Select(plan));
   std::array<font_tool::RuntimeFace, font_tool::DemandSizes::kSizes> faces;
   constexpr std::array<std::uint16_t, 3> kSizes{25, 30, 37};
-  font_tool::DemandSizes demand(worker, sample, faces, kSizes, {});
+  std::array<std::uint8_t, font_tool::RuntimeSizes::kThreeSizeBytes> storage{};
+  font_tool::DemandSizes demand(worker, sample, faces, kSizes, storage);
   auto seed = ReadBytes(BN_TEST_BODY_SEED);
   ASSERT_GT(seed.size(), 4U);
   EXPECT_FALSE(demand.Seed(30, {}));
@@ -809,6 +1124,7 @@ TEST(FontReader, KeepsTheSameFallbackIfTheWorkerCannotMeasureASize) {
   EXPECT_FALSE(demand.For("flight", 25).Valid());
   EXPECT_FALSE(demand.For("office", 30).Valid());
   EXPECT_FALSE(demand.Seed(30, seed));
+  EXPECT_FALSE(demand.RestorePageSeed(seed));
   EXPECT_FALSE(demand.For("office", 30).Valid());
   EXPECT_EQ(worker.requests, (std::vector<std::uint16_t>{37, 25, 30}));
 }

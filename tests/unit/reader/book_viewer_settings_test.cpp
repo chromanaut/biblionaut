@@ -14,6 +14,7 @@
 #include "draw/font.h"
 #include "font_image.h"
 #include "haptics_fakes.h"
+#include "layout/face_setting.h"
 #include "layout/reading_choices.h"
 #include "light_fakes.h"
 #include "reader/book_viewer.h"
@@ -56,8 +57,7 @@ TEST(BookViewer, StartsInTheBookSizeTypefaceAndAlignmentThatItKeptInItsSettings)
   }
   fixture.storage.listBackwards = true;
   fixture.StartAgain();
-  EXPECT_TRUE(fixture.Said("book: its settings are read: size 1 of the image's, the sans, justified"))
-      << fixture.AllLines();
+  EXPECT_TRUE(fixture.Said("book: its settings are read: 20 px at 217 ppi, the sans, justified")) << fixture.AllLines();
   EXPECT_EQ(fixture.BookPlace(), 1U);
   EXPECT_EQ(fixture.viewer->Size(), 20);
   EXPECT_EQ(fixture.viewer->Role(), bn::draw::FaceRole::kSans);
@@ -176,17 +176,56 @@ TEST(BookViewer, ChangingMarginsReflowsTheCurrentPageAndPersistsAcrossBooksAndRe
   EXPECT_EQ(fixture.Where(), "chapter 1 at 8+0");
 }
 
-TEST(BookViewer, KeepsASizeBeyondTheImagesStepsUntilTheReaderChoosesAnotherSize) {
+TEST(BookViewer, PreservesAnExactSizeAcrossDenserAndRasterOnlyReadersUntilAnExplicitChoice) {
+  Fixture fixture;
+  fixture.Book("book", {Short(20)});
+  bn::reader::SettingsFile file(fixture.storage);
+  bn::reader::ReaderSettings saved;
+  ASSERT_TRUE(saved.SetBook(Fixture::EpubOf("book")));
+  saved.bodySize = {31, 235};
+  ASSERT_EQ(file.Write(bn::reader::kSettingsPath, saved), bn::core::SlotStatus::kOk);
+  struct Scalable final : bn::layout::ParagraphFace {
+    bn::layout::BodyRange BodySizes(bn::draw::FamilyId) const noexcept override { return {22, 38}; }
+    bn::draw::Face For(std::string_view, std::uint16_t) const noexcept override { return {}; }
+  } scalable;
+  const auto restart = [&](std::uint16_t density, bool runtime, std::uint16_t expected) {
+    fixture.pixelsPerInch = density;
+    fixture.paragraphFace = runtime ? &scalable : nullptr;
+    fixture.Start();
+    fixture.Settle();
+    ASSERT_TRUE(fixture.viewer->HasPage()) << fixture.AllLines();
+    EXPECT_EQ(fixture.viewer->Size(), expected);
+  };
+  ASSERT_NO_FATAL_FAILURE(restart(217, true, 29));  // Round 31 pixels at 235 ppi to this panel.
+  ASSERT_NO_FATAL_FAILURE(restart(300, true, 38));  // 40 px, limited to 38.
+  ASSERT_TRUE(fixture.ChooseText("Alignment", "Justified"));
+  fixture.Wait(BookViewer::kSaveAfterUs + 1000);
+  saved.justification = bn::layout::Justification::kJustified;
+  EXPECT_EQ(file.Read(bn::reader::kSettingsPath), saved);
+  ASSERT_NO_FATAL_FAILURE(restart(217, false, 30));
+  ASSERT_TRUE(fixture.ChooseText("Alignment", "Left"));
+  fixture.Wait(BookViewer::kSaveAfterUs + 1000);
+  saved.justification = bn::layout::Justification::kRagged;
+  EXPECT_EQ(file.Read(bn::reader::kSettingsPath), saved);
+  ASSERT_NO_FATAL_FAILURE(restart(235, true, 31));
+  ASSERT_NO_FATAL_FAILURE(restart(217, false, 30));
+  ASSERT_TRUE(fixture.ChooseText("Size", "Small"));
+  fixture.Wait(BookViewer::kSaveAfterUs + 1000);
+  saved.bodySize = {20, 217};
+  EXPECT_EQ(file.Read(bn::reader::kSettingsPath), saved);
+}
+
+TEST(BookViewer, KeepsASizeAboveTheInstalledRangeUntilTheReaderChoosesAnotherSize) {
   Fixture fixture;
   fixture.Book("book", {Short(20)});
   bn::reader::SettingsFile file(fixture.storage);
   bn::reader::ReaderSettings settings;
   ASSERT_TRUE(settings.SetBook(Fixture::EpubOf("book")));
-  settings.sizeStep = 4;
+  settings.bodySize = {40, 217};
   ASSERT_EQ(file.Write(bn::reader::kSettingsPath, settings), bn::core::SlotStatus::kOk);
   fixture.Start();
   fixture.Settle();
-  // This image has only 20 and 30. Saving another choice keeps step 4.
+  // This image has only 20 and 30. Saving another choice keeps 40 px.
   EXPECT_EQ(fixture.viewer->Size(), 30);
   ASSERT_TRUE(fixture.ChooseText("Alignment", "Justified"));
   fixture.Wait(BookViewer::kSaveAfterUs + 1000);
@@ -195,7 +234,7 @@ TEST(BookViewer, KeepsASizeBeyondTheImagesStepsUntilTheReaderChoosesAnotherSize)
 
   ASSERT_TRUE(fixture.ChooseText("Size", "Small"));
   fixture.Wait(BookViewer::kSaveAfterUs + 1000);
-  settings.sizeStep = 0;
+  settings.bodySize = {20, 217};
   EXPECT_EQ(file.Read(bn::reader::kSettingsPath), settings);
 }
 
@@ -411,8 +450,7 @@ TEST(BookViewer, ReadsItsSettingsOnceTheCardIsPutBackAfterAStartWithoutIt) {
   ASSERT_NE(fixture.shell->Library(), nullptr);
   fixture.storage.PutBack();
   fixture.Go(Button::kConfirm);
-  EXPECT_TRUE(fixture.Said("book: its settings are read: size 1 of the image's, the sans, ragged"))
-      << fixture.AllLines();
+  EXPECT_TRUE(fixture.Said("book: its settings are read: 20 px at 217 ppi, the sans, ragged")) << fixture.AllLines();
   EXPECT_TRUE(fixture.viewer->HasPage()) << fixture.AllLines();
   EXPECT_EQ(fixture.BookPlace(), 1U);
   EXPECT_EQ(fixture.viewer->Size(), 20);

@@ -34,8 +34,8 @@
 //   Contents            for a book that has a table of contents: its entries
 //   Text                a page of controls:
 //     Typeface          reading families, serifs first
-//     Size              the sizes the fonts image has, by name: smallest,
-//                       small, medium, large, largest
+//     Size              installed sizes by name or whole pixels for a
+//                       scalable family
 //     Alignment         left, as in the book, justified
 //     Margins           a slider for the inset on all four sides, in pixels
 //   Sleep screen, Light, Vibration, Date and time
@@ -64,7 +64,8 @@
 // (ui/control_menu.h). Once the panel has shown such a page, the screen passes
 // it each event as it comes (TakeEvent()) and not with the presses that wait.
 //
-// The menu names a size by where it stands among the image's sizes, not by
+// Scalable families show whole pixel sizes. For installed sizes the menu
+// names a size by where it stands among the image's sizes, not by
 // its pixels, which make a smaller size on a denser panel: the five sizes of
 // an image are Smallest, Small, Medium, Large and Largest, and an image with
 // more than seven sizes has them numbered. Below the Text page's controls is a
@@ -109,6 +110,8 @@ class BookMenu final : private ui::ControlMenuSource {
     std::uint16_t size = 0;
     // The sizes that the fonts image has, in pixels, smallest first.
     std::span<const std::uint16_t> sizes;
+    // A scalable family offers this range instead of its installed steps.
+    layout::BodyRange bodySizes = {};
     layout::Justification justification = layout::Justification::kRagged;
     std::uint16_t margin = 0;
     std::uint16_t mostMargin = 0;

@@ -2,6 +2,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -230,6 +231,33 @@ TEST_F(FaceSettingTest, SetsTheReadersSizeToTheNearestStepOrTheSmallerOfTwoAsNea
     ASSERT_TRUE(setting_.Choose(Choices(FaceRole::kSerif, asked)));
     EXPECT_EQ(setting_.Size(), step) << "asked for " << asked;
   }
+}
+
+TEST_F(FaceSettingTest, SeparatesTheBodyRangeFromInstalledRunsAndScreenText) {
+  struct Scalable final : bn::layout::ParagraphFace {
+    bn::layout::BodyRange BodySizes(bn::draw::FamilyId family) const noexcept override {
+      return family.kind == FaceRole::kSerif ? bn::layout::BodyRange{22, 38} : bn::layout::BodyRange{};
+    }
+    bn::draw::Face For(std::string_view, std::uint16_t) const noexcept override { return {}; }
+  } scalable;
+  setting_.UseParagraphFace(scalable);
+  for (std::uint16_t requested = 21; requested <= 39; ++requested) {
+    ASSERT_TRUE(setting_.Choose(Choices(FaceRole::kSerif, requested)));
+    const auto expected = std::clamp<std::uint16_t>(requested, 22, 38);
+    EXPECT_EQ(setting_.Size(), expected);
+    EXPECT_EQ(setting_.Choices().size, expected);
+    EXPECT_EQ(setting_.Steps().size(), 3U);
+    const auto screen = setting_.LineIn({FaceRole::kSans}, kRegular, 20);
+    EXPECT_EQ(measure_.FaceOf(screen.style).Size(), 20);
+    const auto block = BlockOfSize(1000);
+    BlockOf(block);
+    const auto regular = NumberFor(block, {});
+    const auto larger = expected <= 27 ? 24 : 30;
+    EXPECT_EQ(measure_.FaceOf(regular).Size(), expected == 22 ? 20 : larger);
+  }
+  ASSERT_TRUE(setting_.Choose(Choices(FaceRole::kSans, 29)));
+  EXPECT_FALSE(setting_.BodySizes().Valid());
+  EXPECT_EQ(setting_.Size(), 30);
 }
 
 TEST_F(FaceSettingTest, KeepsNoMoreThanTheMostStepsAndKeepsTheSmallest) {

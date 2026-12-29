@@ -83,6 +83,7 @@ struct Services {
   // Whether a half refresh shows the first page of a book or of the library, in
   // place of a full one.
   bool halfAtStart = false;
+  std::uint16_t pixelsPerInch = 217;  // The default simulated panel.
 };
 
 // Trace records the application's ring holds: 4 KB.

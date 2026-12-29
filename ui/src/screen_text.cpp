@@ -129,7 +129,17 @@ std::int32_t ScreenText::PlaceLines(GlyphPanel& panel, std::string_view text, co
 
 void ScreenText::PlaceParagraph(GlyphPanel& panel, std::string_view text, const PageSetter& page, Room room,
                                 std::int32_t top, std::int32_t bottom) noexcept {
-  const Style style = ReadingStyle();
+  epub::SegmentBlock block;
+  block.kind = std::to_underlying(epub::SegmentBlockKind::kParagraph);
+  layout::BlockMeasures measures;
+  setting_.MeasureBlock(block, measures);
+  Style style;
+  if (setting_.BodySizes().Valid() && setting_.MeasureParagraph(block, text, style.number, measures)) {
+    style.lineHeight = measures.lineHeight;
+    style.baseline = setting_.Baseline(block, measures.lineHeight, style.number);
+  } else {
+    style = ReadingStyle();
+  }
   // The setter wraps and justifies to one width. Ignore any space below
   // the last complete line when finding the narrowest part of the preview.
   const std::int32_t lines = (bottom - top) / style.lineHeight;
@@ -137,10 +147,6 @@ void ScreenText::PlaceParagraph(GlyphPanel& panel, std::string_view text, const 
     return;
   }
   const Room preview = room.InBand(panel, top, lines * style.lineHeight);
-  // A block about which the book says nothing, as the pager would lay it out.
-  const epub::SegmentBlock block;
-  layout::BlockMeasures measures;
-  setting_.MeasureBlock(block, measures);
   const std::int32_t width =
       std::max<std::int32_t>(preview.right - preview.left, 0) * layout::FaceMeasure::kUnitsToAPixel;
   const layout::ParagraphSettings settings{

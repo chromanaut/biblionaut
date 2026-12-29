@@ -96,6 +96,7 @@ constexpr Comparison kDefault{"BN-STORE", "region", Mode::kRegion};
 constexpr Comparison kComparisons[] = {kDefault,
 #ifdef BN_READER_PLAN
 #ifdef BN_RUNTIME_SIZES
+                                       {"BN-MENU", "menu", Mode::kRegion},
                                        {"BN-SIZES", "sizes", Mode::kRegion},
                                        {"BN-DEMAND-22", "demand-22", Mode::kRegion},
                                        {"BN-DEMAND-38", "demand-38", Mode::kRegion},
@@ -716,6 +717,8 @@ class Trial final : public ui::GlyphPanel::GlyphSource {
   }
 
 #ifdef BN_RUNTIME_SIZES
+  void AttachSizeMenu(reader::Shell& shell) noexcept { shell.Book().UseParagraphFace(demand_); }
+
   void MeasureSize(font_tool::RuntimeFace& face, std::uint16_t pixels,
                    std::span<std::uint8_t> storage) noexcept override {
     const auto start = Now();
@@ -848,10 +851,10 @@ class Trial final : public ui::GlyphPanel::GlyphSource {
 #elif defined(BN_RUNTIME_MIXED)
     book_ = &shell.Book();
 #ifdef BN_RUNTIME_SIZES
-    if (UsesDemandSizes()) {
-      book_->UseParagraphFace(demand_);
-    } else {
+    if (!UsesDemandSizes()) {
       book_->UseParagraphFace(runtime);
+    } else if (!UsesSizeMenu()) {
+      book_->UseParagraphFace(demand_);
     }
 #else
     book_->UseParagraphFace(selections.front());
@@ -932,6 +935,11 @@ class Trial final : public ui::GlyphPanel::GlyphSource {
 #ifdef BN_READER_PLAN
 #ifdef BN_RUNTIME_MIXED
     ResolveRuntime(page);
+    // Menu rules and highlights are not glyphs. Check the preview and
+    // installed labels separately when the screen becomes idle.
+    if (book_->MenuOpen()) {
+      return;
+    }
     const font_tool::MixedPage check(page, fonts, *this);
     std::array<char, 144> report{};
     std::snprintf(report.data(), report.size(),
@@ -1321,10 +1329,11 @@ class Trial final : public ui::GlyphPanel::GlyphSource {
 #endif
 #ifdef BN_RUNTIME_SIZES
   // The prompt selects the size before the first call to CurrentTrial.
-  const std::array<std::uint16_t, kFaceCount> pixels_{runtime.SizeFor(GlyphTrialSize().pixels, 830),
-                                                      GlyphTrialSize().pixels,
-                                                      runtime.SizeFor(GlyphTrialSize().pixels, 1230)};
-  font_tool::DemandSizes demand_{*this, sample, selections, pixels_, tableStorage};
+  const std::array<std::uint16_t, kFaceCount> pixels_{runtime.SizeFor(GlyphTrialSize(), 830), GlyphTrialSize(),
+                                                      runtime.SizeFor(GlyphTrialSize(), 1230)};
+  font_tool::DemandSizes demand_ = UsesSizeMenu()
+                                       ? font_tool::DemandSizes(*this, sample, selections, tableStorage)
+                                       : font_tool::DemandSizes(*this, sample, selections, pixels_, tableStorage);
 #elif defined(BN_RUNTIME_BOOK)
   static constexpr std::array<std::uint16_t, 1> pixels_{font_tool::kRuntimeSize};
 #endif
@@ -1358,17 +1367,30 @@ bool SelectGlyphTrial(std::string_view request) noexcept {
 std::string_view GlyphTrialCommand() noexcept { return selected->command; }
 
 #ifdef BN_RUNTIME_SIZES
-TrialSize GlyphTrialSize() noexcept {
-  if (selected->command == "BN-DEMAND-22") {
-    return {22, 0};
+bool UsesSizeMenu() noexcept { return selected->command == "BN-MENU"; }
+
+void AttachSizeMenu(reader::Shell& shell) noexcept {
+  if (UsesSizeMenu()) {
+    CurrentTrial().AttachSizeMenu(shell);
   }
-  if (selected->command == "BN-DEMAND-38") {
-    return {38, 4};
-  }
-  return {30, 2};
 }
 
-bool UsesDemandSizes() noexcept { return selected->command.starts_with("BN-DEMAND") || selected->command == "BN-BODY"; }
+std::uint16_t GlyphTrialSize() noexcept {
+  if (UsesSizeMenu() && resume) {
+    return 31;
+  }
+  if (selected->command == "BN-DEMAND-22") {
+    return 22;
+  }
+  if (selected->command == "BN-DEMAND-38") {
+    return 38;
+  }
+  return 30;
+}
+
+bool UsesDemandSizes() noexcept {
+  return UsesSizeMenu() || selected->command.starts_with("BN-DEMAND") || selected->command == "BN-BODY";
+}
 #endif
 
 bool GlyphTrialResumes() noexcept { return resume; }

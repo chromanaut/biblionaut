@@ -27,6 +27,7 @@ TEST(DefaultServices, AreThoseOfTheLinkedHardwareLayer) {
   // And, unless asked to invent one, no crash to report.
   EXPECT_EQ(services.crash.Saved(), nullptr);
   // Its panel is a simulation of the X4's.
+  EXPECT_EQ(services.pixelsPerInch, 217);
   EXPECT_EQ(services.display.Size().width, 800u);
   // And it can sleep, in its way: the desktop application ends the run.
   EXPECT_TRUE(services.power.CanSleep());

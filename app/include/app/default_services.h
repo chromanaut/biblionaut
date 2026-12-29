@@ -47,7 +47,8 @@ inline reader::Services DefaultServices(core::Input& input, core::StartCause sta
                           .heapPsramBytes = hw::HeapPsramBytes(),
                           .fastBookSelection = hw::SystemRefreshPolicy().fastBookSelection,
                           .fastChapters = hw::SystemRefreshPolicy().fastChapters,
-                          .halfAtStart = hw::SystemRefreshPolicy().halfAtStart && core::EndedInOrder(startCause)};
+                          .halfAtStart = hw::SystemRefreshPolicy().halfAtStart && core::EndedInOrder(startCause),
+                          .pixelsPerInch = hw::PanelDensity()};
 }
 
 // The services of the hardware layer, with its own buttons and the cause

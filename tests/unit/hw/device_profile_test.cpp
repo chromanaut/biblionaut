@@ -37,11 +37,23 @@ TEST(DeviceProfile, DescribesHowToRequestSleepSeparatelyFromHowToWake) {
   EXPECT_EQ(X4().config.traits.power.wake, bn::core::WakeGesture::kHold);
 }
 
+TEST(DeviceProfile, SuppliesTheDensityOfEachPanel) {
+  EXPECT_EQ(X4().config.traits.pixelsPerInch, 217);
+  EXPECT_EQ(bn::hw::X3().config.traits.pixelsPerInch, 257);
+  EXPECT_EQ(T5().config.traits.pixelsPerInch, 234);
+  EXPECT_EQ(bn::hw::kPaperS3Config.traits.pixelsPerInch, 234);
+  EXPECT_EQ(bn::hw::kMetalio4PlusConfig.traits.pixelsPerInch, 297);
+  EXPECT_EQ(bn::hw::Metalio4().config.traits.pixelsPerInch, 235);
+  EXPECT_EQ(bn::hw::A4().config.traits.pixelsPerInch, 238);
+  EXPECT_EQ(bn::hw::A4Lite().config.traits.pixelsPerInch, 238);
+}
+
 TEST(DeviceProfile, PortsExposeTheSelectedConfiguration) {
   const auto& config = bn::hw::ChosenDevice().config;
   const auto controls = bn::hw::SystemPower().Controls();
   EXPECT_EQ(controls.key, config.traits.power.key);
   EXPECT_EQ(controls.wake, config.traits.power.wake);
+  EXPECT_EQ(bn::hw::PanelDensity(), config.traits.pixelsPerInch);
   EXPECT_EQ(bn::hw::HasButtonRow(), config.traits.buttonRow);
   EXPECT_STREQ(bn::hw::DeviceName(), config.name);
   EXPECT_STREQ(bn::hw::SystemRefreshTrials().profile, config.trials.profile);

@@ -18,7 +18,6 @@ namespace bn::reader {
 
 namespace {
 
-constexpr std::size_t kAtSizeStep = 12;
 constexpr std::size_t kAtKind = 13;
 constexpr std::size_t kAtJustification = 14;
 constexpr std::size_t kAtSleepScreen = 15;
@@ -31,7 +30,9 @@ constexpr std::size_t kAtMargin = kAtWarmth + 1;
 constexpr std::size_t kAtLightSwitch = kAtMargin + 2;
 constexpr std::size_t kAtFamilyLength = kAtLightSwitch + 1;
 constexpr std::size_t kAtFamily = kAtFamilyLength + 1;
-static_assert(kAtFamily + draw::kMostFamilyBytes <= core::kSlotAtChecksum);
+constexpr std::size_t kAtPixels = kAtFamily + draw::kMostFamilyBytes;
+constexpr std::size_t kAtDensity = kAtPixels + 2;
+static_assert(kAtDensity + 2 <= core::kSlotAtChecksum);
 
 constexpr std::uint8_t kSerif = 0;
 constexpr std::uint8_t kSans = 1;
@@ -106,7 +107,6 @@ SleepScreen SleepScreenOf(std::uint8_t byte) noexcept {
 
 void StoreSettingsSlot(const ReaderSettings& settings, std::uint32_t sequence, core::Slot out) noexcept {
   std::fill(out.begin(), out.end(), std::uint8_t{0});
-  out[kAtSizeStep] = settings.sizeStep;
   out[kAtKind] = KindByte(settings.kind);
   out[kAtJustification] = JustificationByte(settings.justification);
   out[kAtSleepScreen] = SleepScreenByte(settings.sleepScreen);
@@ -127,6 +127,10 @@ void StoreSettingsSlot(const ReaderSettings& settings, std::uint32_t sequence, c
   const auto family = core::BytesOf(settings.Family());
   out[kAtFamilyLength] = static_cast<std::uint8_t>(family.size());
   std::copy(family.begin(), family.end(), out.begin() + kAtFamily);
+  if (settings.bodySize.Valid()) {
+    core::StoreLe16(out.subspan<kAtPixels, 2>(), settings.bodySize.pixels);
+    core::StoreLe16(out.subspan<kAtDensity, 2>(), settings.bodySize.pixelsPerInch);
+  }
   core::SealSlot(kSettingsKind, sequence, out);
 }
 
@@ -135,7 +139,10 @@ bool LoadSettingsSlot(core::ConstSlot in, ReaderSettings& settings, std::uint32_
     return false;
   }
   settings = {};
-  settings.sizeStep = in[kAtSizeStep];
+  const BodySize size{core::LoadLe16(in.subspan<kAtPixels, 2>()), core::LoadLe16(in.subspan<kAtDensity, 2>())};
+  if (size.Valid()) {
+    settings.bodySize = size;
+  }
   settings.kind = KindOf(in[kAtKind]);
   if (in[kAtFamilyLength] <= draw::kMostFamilyBytes && in[kAtKind] <= kSans) {
     (void)settings.SetFamily(core::TextOf(in.subspan(kAtFamily, in[kAtFamilyLength])));

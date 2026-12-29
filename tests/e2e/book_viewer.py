@@ -762,7 +762,7 @@ def main() -> int:
             again = pages_said(again_lines)
             if again:
                 break
-        expect(any(line.startswith("book: its settings are read: size 1 of the image's, the serif")
+        expect(any(line.startswith(f"book: its settings are read: {SIZES[0]} px at 217 ppi, the serif")
                    for line in again_lines),
                f"the next run did not log the settings it read: {again_lines}")
         expect(len(again) == 1 and (again[0]["chapter"], again[0]["from"], again[0]["lines"]) ==

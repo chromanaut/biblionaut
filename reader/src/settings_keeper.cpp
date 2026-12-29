@@ -1,6 +1,5 @@
 #include "reader/settings_keeper.h"
 
-#include <cstddef>
 #include <cstdint>
 #include <expected>
 
@@ -38,9 +37,11 @@ const ReaderSettings* SettingsKeeper::Read() noexcept {
   known_ = true;
   latest_ = *read;
   retry_ = false;
-  line.Text("book: its settings are read: size ")
-      .Number(std::size_t{read->sizeStep} + 1)
-      .Text(" of the image's, the ")
+  line.Text("book: its settings are read: ");
+  if (read->bodySize.Valid()) {
+    line.Number(read->bodySize.pixels).Text(" px at ").Number(read->bodySize.pixelsPerInch).Text(" ppi, ");
+  }
+  line.Text("the ")
       .Text(FaceKindName(read->kind))
       .Text(", ")
       .Text(layout::JustificationName(read->justification))

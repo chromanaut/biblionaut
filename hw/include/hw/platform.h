@@ -189,6 +189,9 @@ const char* PortName() noexcept;
 // only after BringUpBoard(). On the desktop it names the simulated device.
 const char* DeviceName() noexcept;
 
+// The nominal pixels per inch of the panel, including on the simulated device.
+std::uint16_t PanelDensity() noexcept;
+
 // The number that tells this device from others of its model: the MAC address
 // that the chip's maker wrote into the chip, such as "00:00:5E:00:53:01". The
 // chip's USB serial unit reports the same number. It is empty on the desktop, and

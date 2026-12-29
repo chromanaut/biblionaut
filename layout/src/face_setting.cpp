@@ -76,7 +76,13 @@ bool FaceSetting::Choose(const ReadingChoices& choices, draw::FamilyId family) n
   if (stepCount_ == 0) {
     return false;
   }
-  size_ = NearestStep(std::uint64_t{choices.size} * 1000U);
+  const auto range = BodySizes();
+  if (range.Valid()) {
+    size_ = std::clamp(choices.size, range.first, range.last);
+    paragraph_->ChooseBody(size_);
+  } else {
+    size_ = NearestStep(std::uint64_t{choices.size} * 1000U);
+  }
   return true;
 }
 
@@ -521,7 +527,7 @@ std::uint16_t FaceSetting::CharacterWidth() noexcept {
   // book's unstyled text; half the reader's size where the face has none of
   // them, or where the image cannot hold it.
   constexpr std::string_view kLetters = "etaoinshrdlu";
-  draw::Face face = catalog_.Find({family_, 0}, size_);
+  draw::Face face = catalog_.Find({family_, 0}, StepFor(1000, 1000));
   const bool held = face.Valid() && image_.Hold(face);
   std::uint32_t advances = 0;
   std::uint32_t found = 0;

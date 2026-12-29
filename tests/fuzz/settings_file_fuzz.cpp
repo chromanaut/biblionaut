@@ -101,7 +101,11 @@ Slot SlotOf(const Bytes& bytes, std::size_t index) {
   slot.whole = bytes[at] == 'B' && bytes[at + 1] == 'N' && bytes[at + 2] == 'S' && bytes[at + 3] == 'T' &&
                U16(bytes, at + 4) == kVersion && U32(bytes, at + 508) == Crc(bytes, at, 508);
   slot.sequence = U32(bytes, at + 8);
-  slot.settings.sizeStep = bytes[at + 12];
+  const auto pixels = U16(bytes, at + 326);
+  const auto density = U16(bytes, at + 328);
+  if (pixels != 0 && density != 0) {
+    slot.settings.bodySize = {static_cast<std::uint16_t>(pixels), static_cast<std::uint16_t>(density)};
+  }
   slot.settings.kind = bytes[at + 13] == 1 ? bn::draw::FaceRole::kSans : bn::draw::FaceRole::kSerif;
   if (bytes[at + 13] <= 1 && bytes[at + 279] <= 46) {
     const auto start = bytes.begin() + static_cast<std::ptrdiff_t>(at + 280);
@@ -227,7 +231,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
 
   // Saves other settings over the file, and reads them again.
   ReaderSettings saved = read.value_or(ReaderSettings{});
-  saved.sizeStep = static_cast<std::uint8_t>(saved.sizeStep + 1);
+  saved.bodySize = {static_cast<std::uint16_t>(saved.bodySize.pixels % 38 + 1), 217};
   saved.margin = static_cast<std::uint16_t>((saved.margin.value_or(0) + 1) % (ReaderSettings::kMostMargin + 1));
   saved.kind = saved.kind == bn::draw::FaceRole::kSans ? bn::draw::FaceRole::kSerif : bn::draw::FaceRole::kSans;
   saved.sleepScreen = saved.sleepScreen == bn::reader::SleepScreen::kPlain ? bn::reader::SleepScreen::kCover

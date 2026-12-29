@@ -2,6 +2,7 @@
 
 #include <esp_rom_sys.h>
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -26,6 +27,9 @@
 #include "reader/card_paths.h"
 #include "reader/shell.h"
 #include "reader/tour_cache.h"
+#ifdef BN_RUNTIME_SIZES
+#include "ui/glyph_panel.h"
+#endif
 
 namespace bn::firmware {
 namespace {
@@ -79,19 +83,27 @@ bool Remove(core::Storage& card, std::string_view path) noexcept {
 // Only the disposable trial folder uses this setting. A resume must
 // pick up the previous tour's size and book without rewriting either.
 bool PrepareSize(core::Storage& card) noexcept {
+  const reader::BodySize requested{GlyphTrialSize(), hw::PanelDensity()};
   reader::SettingsFile file(card);
   if (GlyphTrialResumes()) {
     const auto saved = file.Read(reader::kSettingsPath);
-    return saved && saved->sizeStep == GlyphTrialSize().step && saved->Book() == reader::BookPath(kName);
+    return saved && saved->bodySize == requested && saved->Book() == reader::BookPath(kName);
   }
   const auto made = core::MakeDirectories(card, reader::kReaderFolder);
   if (made != StorageStatus::kOk && made != StorageStatus::kExists) {
     return false;
   }
   reader::ReaderSettings settings;
-  settings.sizeStep = GlyphTrialSize().step;
+  if (UsesSizeMenu()) {
+    settings.margin = 24;  // Match the desktop menu fixture.
+  }
+  settings.bodySize = requested;
   return file.Write(reader::kSettingsPath, settings) == core::SlotStatus::kOk;
 }
+
+// The desktop menu test records the same six pages, then reopens the last.
+// Equal consecutive sizes indicate a page turn rather than a menu change.
+constexpr std::array<std::uint16_t, 6> kBodies = {30, 29, 31, 30, 30, 31};
 #endif
 
 bool StartBook(core::Storage& card) noexcept {
@@ -120,13 +132,77 @@ bool StartBook(core::Storage& card) noexcept {
          reader::ClearTourCache(card, "BOOK reader.epub") == StorageStatus::kOk;
 }
 
+void Press(const reader::App& app, reader::Shell& shell, core::Button button) noexcept {
+  const auto now = app.Device().clock.NowUs();
+  shell.OnInput({.timeUs = now, .button = button, .kind = core::InputEventKind::kPress});
+  shell.OnInput({.timeUs = now, .button = button, .kind = core::InputEventKind::kRelease});
+}
+
+#ifdef BN_RUNTIME_SIZES
+// Drive one idle screen at a time. Send adjacent steps together to exercise
+// the same coalescing as a reader pressing twice during a refresh.
+bool MenuStep(reader::App& app, reader::Shell& shell) noexcept {
+  const auto& book = shell.Book();
+  if (book.Shown() == 0 || book.Shown() >= kBodies.size() || GlyphTrialResumes()) {
+    return false;
+  }
+  const auto from = kBodies[book.Shown() - 1];
+  const auto to = kBodies[book.Shown()];
+  if (from == to || (book.Size() != from && book.Size() != to)) {
+    return false;
+  }
+  if (!book.TextOpen()) {
+    if (book.ShownMenuLabel(book.ShownMenuMark()) != "Text") {
+      return false;
+    }
+    const bool leaving = book.Size() == to;
+    app.Stream().SendText(leaving ? "menu trial: return to book" : "menu trial: open Text");
+    Press(app, shell, leaving ? core::Button::kBack : core::Button::kConfirm);
+    return true;
+  }
+  if (book.ShownMenuMark() == 0) {
+    Press(app, shell, core::Button::kDown);
+    return true;
+  }
+  if (book.ShownMenuText(book.ShownMenuMark()).label != "Size") {
+    return false;
+  }
+  if (book.Size() == to) {
+    unsigned sample = 0;
+    unsigned labels = 0;
+    for (const auto& glyph : book.Glyphs()) {
+      using Kind = ui::GlyphPanel::Placed::Kind;
+      if (glyph.kind == Kind::kStored) {
+        ++sample;
+      } else if (glyph.kind == Kind::kGlyph) {
+        ++labels;
+      }
+    }
+    if (sample == 0 || labels == 0) {
+      return false;
+    }
+    core::LogLine line;
+    line.Text("menu trial: preview ").Number(to).Text(" runtime ").Number(sample).Text(" installed ").Number(labels);
+    app.Stream().SendText(line.View());
+    Press(app, shell, core::Button::kBack);
+    return true;
+  }
+  app.Stream().SendText("menu trial: change size");
+  for (auto size = from; size != to;) {
+    Press(app, shell, size < to ? core::Button::kRight : core::Button::kLeft);
+    size = size < to ? size + 1 : size - 1;
+  }
+  return true;
+}
+#endif
+
 }  // namespace
 
 bool PreparePictureTrial() noexcept {
 #ifdef BN_RUNTIME_SIZES
   if (GlyphTrialCommand() != kCommand && !UsesDemandSizes()) {
     esp_rom_printf(
-        "Use BN-SIZES, BN-DEMAND, BN-DEMAND-22, BN-DEMAND-38 or (with a seed) BN-BODY, optionally followed by "
+        "Use BN-MENU, BN-SIZES, BN-DEMAND, BN-DEMAND-22, BN-DEMAND-38 or (with a seed) BN-BODY, optionally followed by "
         "RESUME.\n");
     return false;
   }
@@ -159,6 +235,15 @@ bool PictureTrialFinished(reader::App& app, reader::Shell& shell) noexcept {
   if (!book.Idle()) {
     return false;
   }
+#ifdef BN_RUNTIME_SIZES
+  if (UsesSizeMenu() && book.MenuOpen()) {
+    if (MenuStep(app, shell)) {
+      return false;
+    }
+    app.Stream().SendText("picture trial: wrong menu or preview");
+    return true;
+  }
+#endif
   // Each press must show another page. Stop if the book ends too early.
   static std::size_t shown = 0;
   if (!book.HasPage() || book.BookName() != kName || book.Shown() == shown) {
@@ -192,7 +277,9 @@ bool PictureTrialFinished(reader::App& app, reader::Shell& shell) noexcept {
   line.Text(" illustration ").Hex8(*picture);
 #endif
 #ifdef BN_RUNTIME_SIZES
-  if (book.Size() != GlyphTrialSize().pixels) {
+  const bool changing = UsesSizeMenu() && !GlyphTrialResumes();
+  if (changing ? (book.Shown() == 0 || book.Shown() > kBodies.size() || book.Size() != kBodies[book.Shown() - 1])
+               : book.Size() != GlyphTrialSize()) {
     app.Stream().SendText("picture trial: wrong size");
     return true;
   }
@@ -203,7 +290,13 @@ bool PictureTrialFinished(reader::App& app, reader::Shell& shell) noexcept {
   // The idle viewer has finished its delayed progress write. The next
   // boot must open directly on this same line.
   const bool resumed = GlyphTrialResumes() && book.Shown() == 1;
-  const bool finished = book.Shown() >= (GlyphTrialResumes() ? kResumePages : kLastPage);
+  auto last = GlyphTrialResumes() ? kResumePages : kLastPage;
+#ifdef BN_RUNTIME_SIZES
+  if (UsesSizeMenu()) {
+    last = changing ? kBodies.size() : 1;
+  }
+#endif
+  const bool finished = book.Shown() >= last;
   if (resumed || finished) {
     epub::PlaceFile file(app.Device().storage);
     const auto saved = file.Read(PlacePath());
@@ -215,15 +308,19 @@ bool PictureTrialFinished(reader::App& app, reader::Shell& shell) noexcept {
     }
     app.Stream().SendText("picture trial: resumed place matches");
   }
-  const auto now = app.Device().clock.NowUs();
+#ifdef BN_RUNTIME_SIZES
+  if (changing) {
+    Press(app, shell, book.Size() == kBodies[book.Shown()] ? core::Button::kDown : core::Button::kConfirm);
+    return false;
+  }
+#endif
   auto button = core::Button::kDown;
 #ifdef BN_RUNTIME_BOOK
   if (book.Shown() == (GlyphTrialResumes() ? 1U : kBackAfter)) {
     button = core::Button::kUp;
   }
 #endif
-  shell.OnInput({.timeUs = now, .button = button, .kind = core::InputEventKind::kPress});
-  shell.OnInput({.timeUs = now, .button = button, .kind = core::InputEventKind::kRelease});
+  Press(app, shell, button);
   return false;
 }
 

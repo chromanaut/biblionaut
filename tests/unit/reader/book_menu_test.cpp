@@ -72,6 +72,7 @@ class KeepingOwner final : public BookMenu::Owner {
     return {.family = {kind},
             .size = size,
             .sizes = sizes,
+            .bodySizes = kind == FaceRole::kSerif ? range : bn::layout::BodyRange{},
             .justification = justification,
             .margin = margin,
             .mostMargin = 100,
@@ -118,6 +119,7 @@ class KeepingOwner final : public BookMenu::Owner {
   }
   FaceRole kind = FaceRole::kSerif;
   std::uint16_t size = 30;
+  bn::layout::BodyRange range;
   std::vector<std::uint16_t> sizes = {24, 30, 36};
   bool hasSans = true;
   std::vector<std::uint16_t> sansSizes;  // Where the sans comes in sizes of its own.
@@ -657,6 +659,28 @@ TEST(BookMenu, NamesAnImagesSizesByHowManyItHasAndNumbersMoreThanSeven) {
   EXPECT_EQ(fixture.Rows()[0], "Text / Serif, size 3 of 8, left");
 }
 
+TEST(BookMenu, StepsThroughEveryPixelOnlyForTheScalableFamily) {
+  Fixture fixture;
+  fixture.owner.range = {22, 38};
+  fixture.owner.size = 22;
+  fixture.menu.Open();
+  EXPECT_EQ(fixture.Rows()[0], "Text / Serif, 22 px, left");
+  ASSERT_EQ(fixture.Select(0), Took::kChanged);
+  ASSERT_EQ(fixture.Press(Action::kNext), Took::kChanged);
+  EXPECT_EQ(fixture.Press(Action::kPreviousChapter), Took::kNothing);
+  for (std::uint16_t size = 23; size <= 38; ++size) {
+    ASSERT_EQ(fixture.Press(Action::kNextChapter), Took::kChanged);
+    EXPECT_EQ(fixture.Rows()[1], "Size / " + std::to_string(size) + " px");
+    EXPECT_EQ(fixture.owner.size, size);
+  }
+  EXPECT_EQ(fixture.Press(Action::kNextChapter), Took::kNothing);
+  ASSERT_EQ(fixture.Press(Action::kPrevious), Took::kChanged);
+  ASSERT_EQ(fixture.Press(Action::kNextChapter), Took::kChanged);
+  EXPECT_EQ(fixture.Rows()[1], "Size / Large");
+  ASSERT_EQ(fixture.Press(Action::kNextChapter), Took::kChanged);
+  EXPECT_EQ(fixture.Rows()[1], "Size / 38 px");
+}
+
 TEST(BookMenu, NamesASizeThatTheImageLacksAsTheNearestItHas) {
   Fixture fixture;
   fixture.owner.size = 35;
@@ -756,6 +780,24 @@ void ShowTextPage(Fixture& fixture, Page& page) {
   page.Draw(fixture.menu);
   fixture.menu.PanelShowed();
   ASSERT_TRUE(fixture.menu.TakesEvents());
+}
+
+TEST(BookMenu, AppliesOnlyTheLastPixelOfADragWhenThePanelIsReady) {
+  Fixture fixture;
+  fixture.owner.range = {22, 38};
+  Page page;
+  ShowTextPage(fixture, page);
+  const auto row = fixture.menu.PageSpots().rows[1];
+  const auto down = Page::Down((row.top + row.bottom) / 2);
+  using enum bn::core::InputEventKind;
+  fixture.menu.TakeEvent({.kind = kTouch, .across = Page::Across((row.from + row.to) / 2), .down = down});
+  fixture.menu.TakeEvent({.kind = kTouchMove, .across = Page::Across(row.to), .down = down});
+  EXPECT_EQ(fixture.menu.ShownText(1).value, "38 px");
+  fixture.menu.TakeEvent({.kind = kTouchLift, .across = Page::Across(row.from), .down = down});
+  EXPECT_EQ(fixture.menu.ShownText(1).value, "22 px");
+  EXPECT_TRUE(fixture.owner.calls.empty());
+  page.Draw(fixture.menu);
+  EXPECT_EQ(fixture.owner.calls, std::vector<std::string>{"size 22"});
 }
 
 TEST(BookMenu, SizeButtonsChooseOneFontSizeWithoutDragging) {

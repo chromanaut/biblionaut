@@ -1,6 +1,7 @@
 #include "font/runtime_face.h"
 
 #include <algorithm>
+#include <cstring>
 
 #include "core/arena.h"
 #include "core/checksum.h"
@@ -27,12 +28,12 @@ auto Head(const T& glyph) noexcept {
 }
 }  // namespace
 
-bool RuntimeSelection::Select(const draw::FacePlan& plan) noexcept {
+bool RuntimeSelection::Select(const draw::FacePlan& plan, std::string_view sample) noexcept {
   if (plan_ || !plan.IsBound()) {
     return false;
   }
   core::StaticArena<kCapacity * sizeof(std::uint32_t)> scratch;
-  const auto selected = SelectParagraph(plan, scratch, {}, kCapacity, kRuntimeSample);
+  const auto selected = SelectParagraph(plan, scratch, {}, kCapacity, sample);
   if (selected.empty()) {
     return false;
   }
@@ -60,8 +61,7 @@ std::uint32_t RuntimeSelection::SeedChecksum(std::span<const std::uint8_t> table
 
 bool RuntimeFace::Seed(const RuntimeSelection& selection, std::uint16_t pixels,
                        std::span<const std::uint8_t> seed) noexcept {
-  if (selection_ || selection.Indices().empty() || pixels == 0 || seed.size() <= 4 ||
-      seed.size() > ReaderMeasure::kTableBytes + 4) {
+  if (selection_ || selection.Indices().empty() || pixels == 0 || seed.size() <= 4 || seed.size() > kMaxSeedBytes) {
     return false;
   }
   const auto tables = seed.first(seed.size() - 4);
@@ -125,6 +125,13 @@ draw::GlyphKey RuntimeFace::Key(std::size_t index) const noexcept {
           .glyph = selection_->FontGlyph(index),
           .size = Size(),
           .rules = SizeMetrics::kRules};
+}
+
+void RuntimeFace::Reset() noexcept {
+  Begin();
+  image_.Close();
+  selection_ = nullptr;
+  tables_ = {};
 }
 
 void RuntimeFace::Begin() noexcept {
@@ -253,6 +260,65 @@ std::span<const std::uint8_t> RuntimeSizes::PictureAt(std::uint32_t handle) cons
   return slot < faces_.size() ? faces_[slot].PictureAt(handle % kTrialGlyphs) : std::span<const std::uint8_t>{};
 }
 
+layout::BodyRange DemandSizes::BodySizes(draw::FamilyId family) const noexcept {
+  if (adjustable_ && family == draw::FamilyId{draw::FaceRole::kSerif, 0}) {
+    return {22, 38};
+  }
+  return {};
+}
+
+void DemandSizes::ChooseBody(std::uint16_t pixels) noexcept {
+  if (!adjustable_ || pixels_[1] == pixels) {
+    return;
+  }
+  for (auto& face : faces_) {
+    face.Reset();
+  }
+  attempted_.fill(false);
+  used_ = 0;
+  pixels_ = {SizeFor(pixels, 830), pixels, SizeFor(pixels, 1230)};
+}
+
+std::size_t DemandSizes::SavePageSeed(std::span<std::uint8_t> out) const noexcept {
+  // Requests describe the page just resolved. Layout may have measured
+  // other sizes for a previous page or for text beyond the page break.
+  std::span<const std::uint8_t> tables;
+  for (const auto& face : faces_) {
+    if (face.hits == 0 && face.misses == 0) {
+      continue;
+    }
+    if (!tables.empty() || face.drawn != face.misses) {
+      return 0;
+    }
+    tables = face.Tables();
+  }
+  if (tables.empty() || tables.size() > ReaderMeasure::kTableBytes || out.size() < tables.size() + 4) {
+    return 0;
+  }
+  std::ranges::copy(tables, out.begin());
+  core::StoreLe32(out, tables.size(), selection_.SeedChecksum(tables));
+  return tables.size() + 4;
+}
+
+bool DemandSizes::RestorePageSeed(std::span<const std::uint8_t> seed) noexcept {
+  if (seed.size() <= 4 || seed.size() > RuntimeFace::kMaxSeedBytes || seed.size() > storage_.size() ||
+      std::ranges::contains(attempted_, true)) {
+    return false;
+  }
+  const auto resident = storage_.first(seed.size());
+  if (resident.data() != seed.data()) {
+    std::memmove(resident.data(), seed.data(), seed.size());
+  }
+  for (const auto pixels : pixels_) {
+    if (Seed(pixels, resident)) {
+      // The checksum is no longer needed. The next size may overwrite it.
+      used_ = resident.size() - 4;
+      return true;
+    }
+  }
+  return false;
+}
+
 bool DemandSizes::Seed(std::uint16_t pixels, std::span<const std::uint8_t> seed) noexcept {
   for (std::size_t i = 0; i < pixels_.size(); ++i) {
     if (pixels_[i] == pixels && !attempted_[i] && faces_[i].Seed(selection_, pixels, seed)) {
@@ -276,8 +342,8 @@ draw::Face DemandSizes::For(std::string_view text, std::uint16_t pixels) const n
       // The drawer must see the same fallback as the pager, even if
       // the decoder becomes available between the two calls.
       attempted_[i] = true;
-      worker_.MeasureSize(face, pixels, remaining_);
-      remaining_ = remaining_.subspan(face.Tables().size());
+      worker_.MeasureSize(face, pixels, storage_.subspan(used_));
+      used_ += face.Tables().size();
     }
     return face.For(text, pixels);
   }

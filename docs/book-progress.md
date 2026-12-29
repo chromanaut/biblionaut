@@ -1,6 +1,6 @@
 # Book progress
 
-The [book viewer](book-viewer.md#the-lines-above-and-below-a-page) shows how far the current page takes the reader through the book.
+The [line below a page](page-chrome.md) shows how far the current page takes the reader through the book.
 The [page drawer](page-drawer.md) supplies the character position at the end of the page.
 The last page of a chapter includes all of its characters, even when the last line ends before the chapter does.
 This measure follows the text through changes of face, size and margins.

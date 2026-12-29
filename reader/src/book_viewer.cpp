@@ -1,10 +1,8 @@
 #include "reader/book_viewer.h"
 
 #include <algorithm>
-#include <array>
 #include <cstddef>
 #include <cstdint>
-#include <cstdio>
 #include <new>
 #include <optional>
 #include <span>
@@ -23,7 +21,6 @@
 #include "layout/reading_choices.h"
 #include "reader/book_notes.h"
 #include "reader/contents_places.h"
-#include "reader/page_count.h"
 #include "reader/reader_settings.h"
 #include "reader/trace_ids.h"
 
@@ -33,21 +30,10 @@ namespace {
 
 using layout::ChapterPlace;
 
-// The viewer passes the titles that ChapterTitles reads and the labels that
-// MenuContents reads to the menu's drawer, which ends a text that the room cut
-// short with an ellipsis.
-static_assert(ChapterTitles::kMostTitleBytes == ui::MenuDrawer::kLinePartRoom,
-              "ChapterTitles must read as much of a title as the drawer of the line below the page asks for");
+// The viewer passes the labels that MenuContents reads to the menu's drawer,
+// which ends a label that the room cut short with an ellipsis.
 static_assert(MenuContents::kMostLabelBytes == ui::MenuDrawer::kLinePartRoom,
               "MenuContents must read as much of a label as the menu's drawer asks for");
-
-// A tilde, up to three digits, a percent sign and the terminator.
-using PercentText = std::array<char, 6>;
-
-std::string_view FormatPercent(PercentText& text, std::uint8_t value, bool exact) noexcept {
-  std::snprintf(text.data(), text.size(), "%s%u%%", exact ? "" : "~", unsigned{value});
-  return text.data();
-}
 
 // The reason that a chapter's record states, as the importer defines it: kNone
 // for a number that names no reason.
@@ -76,7 +62,7 @@ BookViewer::BookViewer(ui::Desk& desk, BookShelf& shelf, SettingsSession& settin
       panel_(desk.panel),
       drawer_(clock, stream, setting_, measure_),
       menuDrawer_(desk.drawer),
-      importer_(storage, clock, stream, shelf_, budget, &bookProgress_) {
+      importer_(storage, clock, stream, shelf_, budget, &chrome_.Progress()) {
   choices_.justification = layout::Justification::kRagged;
   choices_.pageMargin = margin;
 }
@@ -206,12 +192,8 @@ bool BookViewer::Choose() noexcept {
   if (!setting_.Choose(choices_)) {
     return false;
   }
-  // The lines above and below the page take their room from the page's
-  // text, unless they would leave it less than half the panel.
-  const std::int32_t room = pageLines_ ? menuDrawer_.PageLineRoom() : 0;
-  const bool lines = room > 0 && full - (2 * room) >= panel_.PageHeight() / 2;
-  lineRoom_ = lines ? static_cast<std::uint16_t>(room) : 0;
-  choices_.pageHeight = static_cast<std::uint16_t>(std::max<std::int32_t>(full - (2 * lineRoom_), 1));
+  const std::int32_t room = chrome_.TakeRoom(full, panel_.PageHeight());
+  choices_.pageHeight = static_cast<std::uint16_t>(std::max<std::int32_t>(full - (2 * room), 1));
   return setting_.Choose(choices_);
 }
 
@@ -282,18 +264,16 @@ void BookViewer::BookOpened() noexcept {
     return;
   }
   memory_.Pictures().Book(shelf_.Bundle(), shelf_.EpubPath());
-  titles_.Forget();
+  // Closes the file of saved places, if it is open, before the statistics open
+  // theirs.
+  chrome_.ForgetTitles();
   if (!tour_.On()) {
     stats_.OpenBook(shelf_.Name(), shelf_.Bundle().Book());
     shelf_.ReadStats(stats_);
   }
   background_.BookOpened();
-  bookProgress_.Forget();
+  chrome_.BookOpened();
   estimatedAhead_ = false;
-  bookTitle_ = {};
-  if (shelf_.Bundle().ReadString(epub::BundleString::kTitle, bookTitleRoom_, bookTitle_) != epub::BundleStatus::kOk) {
-    bookTitle_ = {};
-  }
   BeginAttempts();
   // The kind of face that most of the book's text is in decides which of the
   // image's kinds a run is laid out in, so the viewer chooses the faces again.
@@ -743,7 +723,7 @@ bool BookViewer::NextChapterWanted() const noexcept {
 // ---- Counting the chapter's pages ----
 
 bool BookViewer::LoadCountStep(std::size_t chapter, const layout::ChapterPage& page) noexcept {
-  if (tour_.On() || !drawAhead_ || lineRoom_ == 0 || sleep_.Requested() || !preparation_.NeedsLoad(chapter)) {
+  if (tour_.On() || !drawAhead_ || chrome_.Room() == 0 || sleep_.Requested() || !preparation_.NeedsLoad(chapter)) {
     return false;
   }
   BN_TRACE_PROFILE_SCOPE(kSpanViewerLoadCount);
@@ -761,7 +741,7 @@ BookViewer::Goal BookViewer::CountedGoal(const Leg& leg) const noexcept {
 }
 
 bool BookViewer::AlignStep(std::uint64_t until) noexcept {
-  if (tour_.On() || !drawAhead_ || lineRoom_ == 0 || sleep_.Requested() || asShown_ ||
+  if (tour_.On() || !drawAhead_ || chrome_.Room() == 0 || sleep_.Requested() || asShown_ ||
       setting_.Choices().body != choices_.body) {
     return false;
   }
@@ -786,7 +766,7 @@ bool BookViewer::CountWanted() const noexcept {
   // Only for the line below a page, and where the viewer draws the page after
   // ahead: NextPageWork() asks for the count once that page is laid out,
   // drawn and written, as for the page before.
-  if (lineRoom_ == 0 || !drawAhead_ || phase_ != Phase::kIdle || asked_ != Asked::kNothing || !input_.Empty() ||
+  if (chrome_.Room() == 0 || !drawAhead_ || phase_ != Phase::kIdle || asked_ != Asked::kNothing || !input_.Empty() ||
       !hasPage_ || note_ != Note::kNone || needsShow_ || sleep_.Requested()) {
     return false;
   }
@@ -806,7 +786,7 @@ void BookViewer::DrawAheadStep(std::uint64_t until) noexcept {
   BN_TRACE_PROFILE_SCOPE(kSpanViewerDrawAhead);
   const auto draw = [this, chapter](bool begin) {
     if (begin) {
-      estimatedAhead_ = lineRoom_ != 0 && shelf_.Bundle().Totals().notImported != 0;
+      estimatedAhead_ = chrome_.Room() != 0 && shelf_.Bundle().Totals().notImported != 0;
       BeginDrawing(chapter, finder_.AheadPage().first);
     }
     return DrawStep(chapter, finder_.AheadPage());
@@ -1632,7 +1612,7 @@ void BookViewer::HandleImport(ForegroundImport::Work work) noexcept {
 
 void BookViewer::AfterImport() noexcept {
   preparation_.Imported();
-  titles_.Forget();
+  chrome_.ForgetTitles();
   finder_.Book(shelf_.Bundle(), shelf_.File(), shelf_.Language());
   // The panel abandons the note that the chapter was being imported, if it is
   // still writing the note, for what follows.
@@ -1991,7 +1971,7 @@ void BookViewer::EndImportAhead(bool abandon) noexcept {
     return;
   }
   if (result == Finish::kReopen) {
-    titles_.Forget();
+    chrome_.ForgetTitles();
     if (const std::string_view why = background_.Reopen(); !why.empty()) {
       NotOpenedNote(NotOpened::kUnreadable, why);
       return;
@@ -2074,73 +2054,39 @@ void BookViewer::PageFound() noexcept {
 void BookViewer::BeginDrawing(std::size_t chapter, layout::ChapterPlace first) noexcept {
   drawer_.Begin(finder_.Reader(), chapter, finder_.Lines(),
                 {.panel = panel_, .own = memory_.Letters(), .pictures = memory_.Pictures()}, Margin(),
-                static_cast<std::uint16_t>(Margin() + lineRoom_), choices_.pageHeight);
-  BeginTitles(chapter, first);
-  if (lineRoom_ != 0) {
-    bookProgress_.Begin(shelf_.Bundle(), chapter);
-  }
-}
-
-void BookViewer::BeginTitles(std::size_t chapter, layout::ChapterPlace first) noexcept {
-  if (lineRoom_ == 0 || titles_.Serves(chapter, first) || !shelf_.Bundle().IsOpen()) {
-    return;
-  }
-  titles_.Begin(shelf_.Bundle(), shelf_.File(), chapter, finder_.OpenRecord(), first);
-  titles_.UsePlaces(storage_, shelf_);
+                static_cast<std::uint16_t>(Margin() + chrome_.Room()), choices_.pageHeight);
+  chrome_.Begin(chapter, finder_.OpenRecord(), first);
 }
 
 PagePreparation::Drawing BookViewer::DrawStep(std::size_t chapter, const layout::ChapterPage& page) noexcept {
   using Drawing = PagePreparation::Drawing;
-  if (titles_.Step() ||
-      (lineRoom_ != 0 &&
-       (bookProgress_.Step() || preparation_.RestoreSectionStep(shelf_, chapter, titles_, page, kSectionRestoreUs))) ||
+  if (chrome_.Step() ||
+      (chrome_.Room() != 0 &&
+       preparation_.RestoreSectionStep(shelf_, chapter, chrome_.Titles(), page, kSectionRestoreUs)) ||
       !drawer_.Step()) {
     return Drawing::kMore;
   }
   if (drawer_.ReadStatus() != epub::SegmentStatus::kOk) {
-    titles_.Forget();  // They come from the same file, which may have failed them too.
+    chrome_.ForgetTitles();  // They come from the same file, which may have failed them too.
     return Drawing::kNotRead;
   }
-  PlacePageLines(chapter, page);
+  PlaceChrome(chapter, page);
   return Drawing::kDone;
 }
 
-void BookViewer::PlacePageLines(std::size_t chapter, const layout::ChapterPage& page) noexcept {
-  const auto first = page.first;
-  entryDrawn_ = titles_.EntryAt(first);
-  progressDrawn_ = {};
+void BookViewer::PlaceChrome(std::size_t chapter, const layout::ChapterPage& page) noexcept {
+  PageChrome::Page about{.first = page.first};
   if (const auto end = drawer_.Through(); end && finder_.HasOpen(chapter)) {
     // Even if the last line ends early, the last page covers the whole chapter.
     const auto characters = finder_.OpenRecord().characters;
     const auto through = page.next == finder_.End() ? characters : std::min(*end, characters);
-    progressDrawn_.chapterLeft = characters - through;
-    if (lineRoom_ != 0) {
-      progressDrawn_.share = bookProgress_.ShareAt(through, &progressDrawn_.bookLeft);
-    }
+    about.through = through;
+    about.left = characters - through;
   }
-  if (lineRoom_ == 0) {
-    return;
+  if (chrome_.Room() != 0) {
+    about.number = preparation_.SectionNumber(shelf_, chapter, chrome_.Titles(), page);
   }
-  PercentText battery{};
-  std::string_view level;
-  if (battery_ != nullptr) {
-    if (const auto percent = battery_->Percent()) {
-      level = FormatPercent(battery, *percent, true);
-    }
-  }
-  PercentText percentText{};
-  std::string_view progress;
-  if (const auto share = progressDrawn_.share) {
-    progress = FormatPercent(percentText, share->percent, share->exact);
-  }
-  std::array<char, 24> number{};
-  menuDrawer_.DrawPageLines(
-      {.head = bookTitle_,
-       .page = PageCount::Write(preparation_.SectionNumber(shelf_, chapter, titles_, page), number),
-       .chapter = titles_.TitleAt(first),
-       .battery = level,
-       .progress = progress},
-      panel_, Margin());
+  chrome_.Draw(about, panel_, Margin());
 }
 
 void BookViewer::Drawn() noexcept {
@@ -2206,8 +2152,8 @@ void BookViewer::Finished() noexcept {
     }
   }
   displayedBody_ = choices_.body;
-  displayed_.Record(shelf_.Book(), chapter_, hasPage_ ? &page_ : nullptr, note_, noteReason_, entryDrawn_,
-                    progressDrawn_);
+  displayed_.Record(shelf_.Book(), chapter_, hasPage_ ? &page_ : nullptr, note_, noteReason_, chrome_.DrawnEntry(),
+                    chrome_.DrawnProgress());
   menuChanged_ = false;
   preparation_.PageShown();
   RememberShown();

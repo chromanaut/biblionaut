@@ -205,7 +205,7 @@ For a screen that the device shows while it sleeps ([The sleep drawer](sleep-dra
 `DrawCaption()` clears the page first and returns the top of the text, under which the screen places a picture.
 `DrawBand()` keeps the page that the panel holds, leaves out of it the battery's charge and whatever reaches the band, which begins half a line above the text, and places the text in bold.
 
-For a book's page, the drawer also places a line above the page's text and a line below it, in the image's smallest size and the typeface that the reader chose ([The book viewer](book-viewer.md#the-lines-above-and-below-a-page)).
+For a book's page, the drawer also places a line above the page's text and a line below it, in the image's smallest size and the typeface that the reader chose ([The lines above and below a page](page-chrome.md)).
 `DrawPageLines()` keeps the text on the panel and places the battery level at the top right, the chapter page number at the bottom left and the book percentage at the bottom right.
 It centers both titles on the page and reserves a gap of one line height beside each corner label.
 It cuts a part too long for its room short at a character, leaves out the spaces before the cut, and ends the part with an ellipsis; the longest part it reads is 160 bytes.

@@ -1,6 +1,5 @@
 #pragma once
 
-#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -32,12 +31,12 @@
 #include "reader/book_shelf.h"
 #include "reader/book_tour.h"
 #include "reader/card_paths.h"
-#include "reader/chapter_titles.h"
 #include "reader/displayed_page.h"
 #include "reader/foreground_import.h"
 #include "reader/import_ahead.h"
 #include "reader/import_memory.h"
 #include "reader/menu_contents.h"
+#include "reader/page_chrome.h"
 #include "reader/page_drawer.h"
 #include "reader/page_finder.h"
 #include "reader/page_history.h"
@@ -493,11 +492,11 @@ class BookViewer final : public ui::Screen, private BookMenu::Owner {
   // book's title and battery level, and one below with the chapter's
   // title, page number and book percentage. Call before
   // Start(). This is for tests that place a page's text from the margin.
-  void PageLines(bool on) noexcept { pageLines_ = on; }
+  void PageLines(bool on) noexcept { chrome_.Show(on); }
   // The battery's level that the line above each page shows; none without
   // this, or while the level has no percentage. `level` must outlive the
   // viewer.
-  void ShowBattery(const BatteryLevel* level) noexcept { battery_ = level; }
+  void ShowBattery(const BatteryLevel* level) noexcept { chrome_.UseBattery(level); }
   void UseWallClock(core::WallClock* clock) noexcept { wallClock_ = clock; }
   // Whether a direct book switch can use the menu refresh policy.
   void UseFastBookSelection(bool allow) noexcept { fastBookSelection_ = allow; }
@@ -524,7 +523,7 @@ class BookViewer final : public ui::Screen, private BookMenu::Owner {
   // How far the line above a book's page and the line below it each take
   // from the page's text (MenuDrawer::PageLineRoom()); 0 where the page has
   // no such lines.
-  std::uint16_t LineRoom() const noexcept { return lineRoom_; }
+  std::uint16_t LineRoom() const noexcept { return chrome_.Room(); }
 
   void Start() noexcept override;
   void OnInput(const core::InputEvent& event) noexcept override;
@@ -914,15 +913,11 @@ class BookViewer final : public ui::Screen, private BookMenu::Owner {
   // the viewer freed the finder's memory.
   void ReseatStep(std::uint64_t until) noexcept;
   void BeginDrawing(std::size_t chapter, layout::ChapterPlace first) noexcept;
-  // Begins finding the titles around the page that begins at `first` in
-  // `chapter`, which is open, unless the titles found, or being found, serve
-  // that page.
-  void BeginTitles(std::size_t chapter, layout::ChapterPlace first) noexcept;
   // Find the titles and book position, then draw the text and place the
   // header and footer, which a page that is not whole does not get.
   PagePreparation::Drawing DrawStep(std::size_t chapter, const layout::ChapterPage& page) noexcept;
   // Places the lines above and below the page.
-  void PlacePageLines(std::size_t chapter, const layout::ChapterPage& page) noexcept;
+  void PlaceChrome(std::size_t chapter, const layout::ChapterPage& page) noexcept;
   // The viewer has made the page's pictures, or abandoned them: logs what
   // happened to each.
   void SayPictures() noexcept;
@@ -1053,21 +1048,10 @@ class BookViewer final : public ui::Screen, private BookMenu::Owner {
   PageDrawer drawer_;
   ui::MenuDrawer& menuDrawer_;
   ViewerSleep sleep_{desk_, finder_, clock_, stream_};
-  // The lines above and below a book's page: how much room each takes from
-  // the page's text, the book's title, the chapter's titles, and the
-  // battery's level.
-  bool pageLines_ = true;
-  std::uint16_t lineRoom_ = 0;
-  std::array<std::uint8_t, ui::MenuDrawer::kLinePartRoom> bookTitleRoom_{};
-  std::string_view bookTitle_;
-  // Progress for the last page drawn, which can be ahead of the display.
-  BookProgress::Page progressDrawn_;
-  ChapterTitles titles_;
-  BookProgress bookProgress_;
+  // The lines above and below the text of a book's page, and whether those of
+  // the page drawn ahead show an estimate of the book's share.
+  PageChrome chrome_{shelf_, storage_, menuDrawer_};
   bool estimatedAhead_ = false;
-  // The title entry of the last page drawn, which may be a page drawn ahead.
-  std::optional<std::size_t> entryDrawn_;
-  const BatteryLevel* battery_ = nullptr;
   PagePreparation preparation_{finder_, setting_, clock_, stream_, storage_};
 
   // How long each part of making the page that is shown or pending took; and,

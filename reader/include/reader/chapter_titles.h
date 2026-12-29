@@ -88,8 +88,8 @@ class ChapterTitles {
   static constexpr std::size_t kMostGatheredIdBytes = 640;
   // The most bytes of a title that it reads. The line below the page shows the
   // title, so this is the room that the line's drawer asks for, which cuts a
-  // longer title short at a whole character. The book viewer, which passes the
-  // title to the drawer, checks that the two are equal.
+  // longer title short at a whole character. PageChrome, which passes the title to
+  // the drawer, checks that the two are equal.
   static constexpr std::size_t kMostTitleBytes = 161;
 
   explicit ChapterTitles(WorkspaceRegion* scratch = nullptr) noexcept;

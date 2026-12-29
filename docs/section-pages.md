@@ -1,6 +1,6 @@
 # Numbering pages by section
 
-The [book viewer](book-viewer.md#the-lines-above-and-below-a-page) uses the same contents entry for the title and the page number in the footer.
+The [book viewer](book-viewer.md) uses the same contents entry for [the title](page-chrome.md#the-title-of-a-pages-part) and the page number in the footer.
 A section runs from that entry to the next distinct entry in reading order, or to the end of the book.
 The chapter buttons still move between spine documents.
 The [book percentage](book-progress.md) is independent of the section count.

@@ -88,9 +88,9 @@ It lists the EPUBs in the card's `/books` folder, opens the book that the viewer
 
 ## Its limits
 
-- The shelf occupies 10,448 bytes in the X4 firmware.
+- The shelf occupies 10,472 bytes in the X4 firmware.
   Most of that is the two pages through which it reads a bundle's file and its records.
-  The statistics file uses 1,160 bytes within the shelf, including the space it shares with the place file.
+  The statistics files use 1,164 bytes within the shelf, including the space it shares with the place file.
   The shelf allocates the names that a listing keeps on the heap, 48 at most of 255 bytes at most each, with 8 bytes for each book's file, and frees them when `ForgetListed()` is called.
   During a listing the shelf can also keep one other spelling of the open book's name, to find the book after its name has changed only in case.
   The library requests at most 47 names, leaving room for that spelling within 48 names.

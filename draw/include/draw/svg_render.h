@@ -13,6 +13,7 @@
 #include "draw/fixed.h"
 #include "draw/flatten.h"
 #include "draw/stroke.h"
+#include "draw/svg_declarations.h"
 #include "draw/svg_path.h"
 #include "draw/svg_sheet.h"
 #include "draw/svg_size.h"
@@ -240,12 +241,12 @@ struct SvgReport {
 // style sheet's text in the call that the piece arrives in.
 //
 // The renderer does not trust the file. Whatever its bytes, rendering ends in a
-// status and a report. Used by one task. The object is 8,640 bytes on the
+// status and a report. Used by one task. The object is 8,760 bytes on the
 // device. Half of it is the state that each open group passes on, 124 bytes per
-// group, of which the stroke style is 52. A thirteenth is the stroking, and a
-// fifteenth each is the path data it holds and the reading of a style sheet. A
-// seventeenth is the reading of a gradient and the ramp a shape is filled with
-// from it, and a twentieth is the tag readers for elements being used again.
+// group, of which the stroke style is 52. A thirteenth is the reading of a style
+// sheet. A seventeenth each is the stroking, the path data it holds, and the
+// reading of a gradient and the ramp a shape is filled with from it. A twentieth
+// is the tag readers for elements being used again.
 class SvgRenderer {
  public:
   // The most groups that can be open at once. The renderer skips one more,
@@ -645,12 +646,11 @@ class SvgRenderer {
   void TakeFillName(std::string_view value) noexcept;
 
   std::size_t TakePathData(std::string_view piece, bool ofInput) noexcept;
-  // `style`: its beginning, its text a piece at a time, and each byte of that
-  // text that is not part of a comment.
+  // `style`: its beginning, its text a piece at a time, and each declaration
+  // in that text.
   void BeginStyle() noexcept;
   void TakeStyle(std::string_view piece) noexcept;
-  void TakeStyleByte(char c) noexcept;
-  void EndDeclaration() noexcept;
+  void SetDeclaration(const SvgDeclaration& declaration) noexcept;
   // Sets a property to a value from an attribute, a rule or, with `fromStyle`,
   // from `style`, unless a declaration that overrides this one has set it.
   void SetProperty(Property property, std::string_view value, bool fromStyle, bool important) noexcept;
@@ -864,19 +864,8 @@ class SvgRenderer {
   Slot slot_ = kX;
   bool valueTooLong_ = false;
   std::uint16_t valueSize_ = 0;
-  std::array<char, 192> value_{};
-  // Within `style`: the name of the property being read, in lowercase, and
-  // whether its colon has passed. And where the text is in a comment: after a
-  // `/` that may begin one, inside one, or after a `*` that may end it.
-  enum class StyleComment : std::uint8_t { kNone, kSlash, kInside, kStar, kAfter };
-  std::array<char, 32> name_{};
-  std::uint8_t nameSize_ = 0;
-  std::uint8_t brackets_ = 0;
-  bool nameEnded_ = false;
-  bool invalidName_ = false;
-  bool inDeclarationValue_ = false;
-  StyleComment styleComment_ = StyleComment::kNone;
-  SvgCssString styleString_;
+  SvgDeclarationReader::Room value_{};  // Within `style`, the value of a declaration.
+  SvgDeclarationReader style_;          // The declarations of a `style` attribute.
 
   // The current outline. The renderer holds its data until its tag ends, if
   // it is short enough, and then reads it a few commands per call (draining).

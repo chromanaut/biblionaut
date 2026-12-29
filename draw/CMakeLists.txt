@@ -26,6 +26,7 @@ add_library(bn_draw STATIC
   src/scale.cpp
   src/spool.cpp
   src/stroke.cpp
+  src/svg_declarations.cpp
   src/svg_number.cpp
   src/svg_path.cpp
   src/svg_render.cpp

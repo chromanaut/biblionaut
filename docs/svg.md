@@ -222,8 +222,15 @@ It keeps none of the file from one strip to the next, and within a strip it keep
   For each rule it reports the selectors, then each declaration, then the end of the rule.
   The style sheets inside the drawings in books select by class (`.st0`) or by element name (`path`), so those are the selectors it supports.
   It skips a whole rule that has any other selector, as CSS skips a rule with a selector it does not understand, and it skips `@` rules too.
-  It handles comments, strings, brackets and the `<!--` that a sheet is written inside as CSS does.
-  It holds one rule's selectors and one declaration at a time, and is 288 bytes on the device.
+  It skips comments outside strings, and the `<!--` that a sheet is written inside.
+  It holds one rule's selectors and one declaration at a time, and is 400 bytes on the device.
+- **Declarations** (`draw/svg_declarations.h`): `SvgDeclarationReader` parses `name: value` declarations a byte at a time.
+  `SvgSheetReader` parses the declarations of a rule with it, and the renderer those of a `style` attribute, so a declaration means the same in both places.
+  A semicolon inside a string or parentheses does not end a declaration.
+  It skips a declaration that has a block (`{ ... }`) in it, and continues after the block, as CSS does.
+  A name has at most 32 bytes and a value at most 192, and each reader reports a longer one in its own way: the sheet reader as something it dropped, and the renderer as a bad value if it knows the property.
+  The caller provides the memory for the value, so that the renderer can use the memory that holds any other attribute's value.
+  The object is 48 bytes on the device.
 - **Size** (`draw/svg_size.h`): `SvgSizeReader` reads the `width`, the `height` and the `viewBox` of a file's first tag from the items that `SvgTagReader` reports, and is 256 bytes on the device.
   The renderer fits a drawing to the size that it reads, and the importer records that size for the drawing ([Pictures](pictures.md#a-pictures-size)).
   The importer reads the size without the renderer, so the memory that it reserves for reading pictures' sizes does not have to hold one.
@@ -331,16 +338,17 @@ It keeps none of the file from one strip to the next, and within a strip it keep
   A picture rotated by any multiple of a quarter turn matches the unrotated picture rotated, within 2/255, gradients and clipping included.
 - **Size**: a drawing's first tag specifies its size, and `Size()` returns it as soon as the renderer has read that tag, so the code that shows the drawing can choose the picture's size before the renderer draws any of it.
 - **Tolerance**: the renderer flattens curves to a tolerance of a sixteenth of a pixel, not the flattener's default of a quarter, because the edges are antialiased ("Precision", above).
-- **Memory**: the renderer is 8,640 bytes on the device.
+- **Memory**: the renderer is 8,760 bytes on the device.
   - Half of it is the state that each of up to 32 open groups passes on to its contents, 124 bytes per group, of which the stroke style is 52.
   - To undo a declaration in `style`, it keeps the values the element had when the attribute began.
-  - A twelfth is the stroking: the stroker and the flattener it draws through.
-  - A fifteenth each is the path data it can hold, and the reading of a style sheet and one of its rules.
+  - A thirteenth is the reading of a style sheet and one of its rules.
+  - A seventeenth is the stroking: the stroker and the flattener it draws through.
+  - A seventeenth is the path data it can hold.
   - A seventeenth is the reading of a gradient and the ramp a shape is filled with.
   - A twentieth is the four tag readers, 80 bytes each, that read elements used inside other used elements.
 
   The renderer allocates nothing, and nothing grows with the file except its definitions, its style sheet's rules and its gradients, which the renderer keeps in the memory that the caller provides for them.
-- **Flash**: as compiled for the device, the renderer is 44 KB, the stroker 10 KB, the attribute value parsers 11 KB and the style sheet reader 4 KB.
+- **Flash**: as compiled for the device, the renderer is 43 KB, the stroker 10 KB, the attribute value parsers 11 KB, and the readers of style sheets and declarations 4 KB together.
   The table of color keywords occupies 3 KB of the value parsers' flash.
   The code that lays out a gradient occupies 4.7 KB of the renderer's flash.
 - **Thinnest stroke**: `SetThinnestStroke()` sets the minimum stroke width, in pixels.

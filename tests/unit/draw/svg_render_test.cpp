@@ -318,6 +318,22 @@ TEST(SvgRender, LeavesOutTheCommentsInAStyle) {
   }
 }
 
+TEST(SvgRender, ReadsADeclarationTheSameInAStyleAndInASheet) {
+  // A value with a lot of space in it, and a block, which hides what is in it.
+  const std::string padded = "fill:" + std::string(150, ' ') + "#808080";
+  for (const std::string_view declarations :
+       {std::string_view(padded), std::string_view("fill:#808080;x:{a;fill:#fff;b:c}"),
+        std::string_view("x:{a}fill:#808080"), std::string_view("fi ll:#fff;fill:#808080")}) {
+    const std::string text(declarations);
+    const Drawing style = DrawBody("<rect width='4' height='4' style='" + text + "'/>");
+    const Drawing sheet = DrawBody("<style>rect{" + text + "}</style><rect width='4' height='4'/>");
+    EXPECT_EQ(style.At(1, 1), 128) << text;
+    EXPECT_EQ(sheet.At(1, 1), 128) << text;
+    EXPECT_EQ(style.report.leftOut, 0u) << text;
+    EXPECT_EQ(sheet.report.leftOut, 0u) << text;
+  }
+}
+
 TEST(SvgRender, KeepsCommentMarkersAndDelimitersInsideQuotedStyleValues) {
   for (const std::string_view style :
        {R"(style="font-family:'a/*';fill:#808080")", R"(style='font-family:"a/*";fill:#808080')",

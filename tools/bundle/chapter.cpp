@@ -101,7 +101,7 @@ class OpenBundle {
 constexpr std::array<std::string_view, 16> kFieldNames = {
     "align", "direction", "size",   "line",   "indent", "left",  "right",  "before",
     "after", "breaking",  "depths", "marker", "table",  "width", "height", "starts"};
-constexpr std::array<std::string_view, 3> kLinkNames = {"inside", "note", "outside"};
+constexpr std::array<std::string_view, 5> kLinkNames = {"inside", "note", "outside", "inferred-note", "backlink"};
 constexpr std::array<std::string_view, 6> kKindNames = {"paragraph", "heading", "list-item",
                                                         "picture",   "rule",    "table-cell"};
 

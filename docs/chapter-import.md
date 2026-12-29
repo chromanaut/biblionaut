@@ -27,7 +27,8 @@ The importer imports blocks, their text, the styles of the text, ids, languages,
 For each picture, it records which of the book's pictures it is, the size it declares, whether it stands alone, and the size its file records.
 For each link, it records where the link leads and whether it is a note reference.
 For a block in a table cell, it records where the cell is in its table, as [A document's blocks](document-blocks.md) describes.
-For a block of a note's text, it records that the block is one (`kBreakNote`), and keeps the block where the book puts it.
+The importer sets `kBreakNote` on each block of a marked note and `kBreakNoteStart` on its first block.
+The viewer can then separate adjacent notes even when they lack IDs and keep paragraphs with their own IDs together.
 The pager does not read that bit yet, so a note's text appears on the pages where the book puts it, whether among the chapter's paragraphs or in a chapter of notes.
 
 ## How the importer handles text
@@ -93,7 +94,7 @@ The limit exists because the pager lays out a page that begins partway down a bl
 The importer continues a longer paragraph in another block, and that block in another, for as long as the paragraph lasts.
 
 - **What a block that continues another holds.**
-  Its record has the `kBreakCarriesOn` bit set, in the low byte of its breaking bits, so that the index holds it too.
+  Its record has the `kBreakCarriesOn` bit set, in both the block and its index record.
   The end of the block before it records that the next block continues it.
   Its record is the paragraph's record, except for what only a paragraph's first block has.
   Its indent is zero, not the book's indent, and it has no space above it, no page break before it, no marker and no drop cap, and does not record that it is kept with the block before.
@@ -280,7 +281,8 @@ The importer writes a link's text between a link start and a link end ([Segments
   A link that points outside the book (`https:`, `mailto:`), a link to a file that is not a chapter of the book, and every link when the caller passes no `BookChapters` lead out of the book, and the importer does not keep their targets.
 - **Whether it is a note reference.**
   A link is a note reference if its prefixed `type` (`epub:type`) contains the word `noteref` or its `role` contains the word `doc-noteref`.
-  It is also one if the first of its text is raised, as in a `sup` or by a sheet's `vertical-align` or `position: relative`, or if the chapter it leads to is one that the spine marks as not linear (`linear="no"`).
+  The importer records an explicit backlink (`role="doc-backlink"` or `epub:type="backlink"`) as a return link even if the book also marks it as a reference.
+  For other links the importer infers a reference if the first of its text is raised, as in a `sup` or by a sheet's `vertical-align` or `position: relative`, or if the chapter it leads to is one that the spine marks as not linear (`linear="no"`).
   The rule for raised text exists for the many books that mark a note reference only by putting it in a `sup`.
 
 ## Where a path leads
@@ -415,7 +417,7 @@ The chapter's record holds one count, which stops at 65,535, of everything that 
 A bundle's header page records which import rules built it (`kImportTextRules`, `kImportVersion`).
 A change that can move text within a paragraph, or change which paragraphs there are, raises the first.
 A change that improves importing without moving any text raises the second.
-Both are 16.
+The text rules are at version 16 and the importer is at version 17.
 `epub/chapter_import.h` lists the change that raised each.
 The book viewer rebuilds a bundle that records another value of either, with none of its chapters imported, when the book is next chosen ([The book shelf](book-shelf.md)).
 So a change that raises either one has every book on every card imported again, each chapter as the reader reaches it, and the book opens where it was left ([Where a book was left](place-file.md)).

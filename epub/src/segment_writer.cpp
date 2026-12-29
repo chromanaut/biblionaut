@@ -221,7 +221,7 @@ SegmentStatus SegmentWriter::BeginBlock(SegmentBlockKind kind, std::uint8_t leve
   inBlock_ = true;
   linkOpen_ = false;
   blockKind_ = std::to_underlying(kind);
-  blockBreaking_ = (style.has & kBlockBreaking) != 0 ? static_cast<std::uint8_t>(style.breaking) : std::uint8_t{0};
+  blockBreaking_ = (style.has & kBlockBreaking) != 0 ? style.breaking : std::uint16_t{0};
   runClass_ = 0;
   blockStart_ = Bytes();
   blockSource_ = std::max(source, lastSource_);
@@ -340,7 +340,7 @@ SegmentStatus SegmentWriter::LinkStart(LinkKind kind, std::uint16_t chapter, std
     return status_;
   }
   if (stage_ != Stage::kBlocks || !inBlock_ || linkOpen_ || fragment.size() > kSegmentMostName ||
-      kind > LinkKind::kOutside) {
+      kind > LinkKind::kBacklink) {
     return Fail(SegmentStatus::kMisused);
   }
   linkOpen_ = true;
@@ -491,8 +491,7 @@ SegmentStatus SegmentWriter::EndBlock(bool carriedOn) noexcept {
     StoreLe32(record, segment_format::kIndexAtCharacters, characters_);
     StoreLe32(record, segment_format::kIndexAtSource, blockSource_);
     record[segment_format::kIndexAtKind] = blockKind_;
-    record[segment_format::kIndexAtBreaking] = blockBreaking_;
-    record[14] = 0;
+    StoreLe16(record, segment_format::kIndexAtBreaking, blockBreaking_);
     record[15] = 0;
     ++indexRecords_;
   } else {

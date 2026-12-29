@@ -681,7 +681,9 @@ void ChapterImporter::Began(bool text) noexcept {
   // block began, so it is kept with the block before if that block was.
   const bool keep = drops ? hand_.record.keepWithPrevious : next.keepWithPrevious;
   const bool keepFromBook = drops ? hand_.record.keepWithPreviousFromBook : next.keepWithPreviousFromBook;
+  const bool noteStart = next.noteStart || (drops && next.note && hand_.record.noteStart);
   hand_.record = next;
+  hand_.record.noteStart = noteStart;
   hand_.record.keepWithPrevious = keep;
   hand_.record.keepWithPreviousFromBook = keepFromBook;
   hand_.size = hand_.record.size;
@@ -1269,8 +1271,7 @@ void ChapterImporter::OpenLink(const XmlAttributes& attributes) noexcept {
   const LinkTarget target = ResolveLink(attributes, href, Path(), chapters_, resolvedPath_, hand_.linkPlace);
   hand_.linkOpen = true;
   hand_.linkDepth = 0;
-  hand_.linkOutside = target.outside;
-  hand_.linkNote = target.note;
+  hand_.linkKind = target.kind;
   hand_.linkChapter = target.chapter;
   hand_.linkPlaceFill = target.placeFill;
   hand_.linkFrom = kNotHeld;
@@ -1298,15 +1299,13 @@ void ChapterImporter::StartLink(bool raised) noexcept {
 }
 
 void ChapterImporter::WriteLinkStart(bool raised) noexcept {
-  const LinkKind kind = hand_.linkOutside          ? LinkKind::kOutside
-                        : hand_.linkNote || raised ? LinkKind::kNote
-                                                   : LinkKind::kInside;
+  const LinkKind kind = hand_.linkKind == LinkKind::kInside && raised ? LinkKind::kInferredNote : hand_.linkKind;
   if (!Wrote(writer_.LinkStart(kind, hand_.linkChapter, {hand_.linkPlace.data(), hand_.linkPlaceFill}))) {
     return;
   }
   hand_.linkWritten = true;
   ++hand_.links;
-  hand_.linksToNotes += kind == LinkKind::kNote ? 1 : 0;
+  hand_.linksToNotes += IsNoteLink(kind) ? 1 : 0;
   hand_.linksOutside += kind == LinkKind::kOutside ? 1 : 0;
 }
 

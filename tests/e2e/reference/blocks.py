@@ -544,7 +544,9 @@ class Blocks:
             out.append("R floated")
             counts["floated"] += 1
         # A note's text: a block that begins inside an element marked as a note, inline elements among them.
-        note = any(is_note(element) for element in around)
+        owner = next((element for element in reversed(around) if is_note(element)), None)
+        note = owner is not None
+        note_start = note and (not self.facts or self.facts[-1]["note_owner"] is not owner)
         if note:
             out.append("R note")
             counts["notes"] += 1
@@ -614,7 +616,8 @@ class Blocks:
             counts["in_cells"] += 1
         self.facts.append({"kind": kind, "level": level, "container": container, "sides": sides, "space": space,
                            "breaks": breaks, "keep_before": keep_before, "together": together, "floated": floated,
-                           "note": note, "centred": centred, "quotes": quotes,
+                           "note": note, "note_owner": owner, "note_start": note_start,
+                           "centred": centred, "quotes": quotes,
                            "lists": around[-1].came["lines"].lists if around else 0, "item": item,
                            "number": self.numbers[id(item)] if item is not None else 0,
                            "outer_markers": outer_markers, "letter": letter,

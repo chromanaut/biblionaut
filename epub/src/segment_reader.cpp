@@ -578,7 +578,7 @@ bool SegmentReader::RecordPlace(std::size_t number, std::size_t record, SegmentP
   place.charactersBefore = LoadLe32(bytes, segment_format::kIndexAtCharacters);
   place.source = LoadLe32(bytes, segment_format::kIndexAtSource);
   place.kind = bytes[segment_format::kIndexAtKind];
-  place.breaking = bytes[segment_format::kIndexAtBreaking];
+  place.breaking = LoadLe16(bytes, segment_format::kIndexAtBreaking);
   if (place.offset >= directoryOffset_) {
     place = SegmentPlace{};
     return false;
@@ -1151,7 +1151,7 @@ SegmentStatus SegmentReader::NextItem(SegmentItem& item) noexcept {
     case std::to_underlying(ItemKind::kLinkStart):
       item.kind = ItemKind::kLinkStart;
       sound = length >= segment_format::kLinkBytes && length == segment_format::kLinkBytes + bytes[2] &&
-              head[1] <= std::to_underlying(LinkKind::kOutside);
+              head[1] <= std::to_underlying(LinkKind::kBacklink);
       if (sound) {
         item.link = static_cast<LinkKind>(head[1]);
         item.chapter = LoadLe16(bytes, 0);

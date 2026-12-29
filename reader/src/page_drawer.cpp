@@ -285,12 +285,14 @@ bool PageDrawer::Step() noexcept {
         case ItemKind::kLinkStart: {
           // Bound the memory even on a page made entirely of links.
           constexpr std::size_t kMostFootnotes = 32;
-          // A raised number at the start of a note usually links back
-          // to the text. Some publishers also name that target explicitly.
-          const bool backlink =
-              Footnote::Backlink(item.text) || (characters_ == 0 && (head_.style.breaking & epub::kBreakNote) != 0);
-          if (item.link == epub::LinkKind::kNote && !backlink && footnotes_.size() < kMostFootnotes) {
+          // Only guess the direction of links the book left unmarked.
+          const bool inferred = item.link == epub::LinkKind::kInferredNote;
+          const bool startsNote = characters_ == 0 && (head_.style.breaking & epub::kBreakNoteStart) != 0;
+          if (epub::IsNoteLink(item.link) && footnotes_.size() < kMostFootnotes &&
+              !(inferred && (startsNote || Footnote::Backlink(item.text)))) {
             reference_.emplace();
+            reference_->inferred = inferred;
+            reference_->startsNote = startsNote;
             reference_->chapter = item.chapter;
             reference_->id = item.text;
           }
@@ -457,9 +459,9 @@ void PageDrawer::FillStep() noexcept {
 void PageDrawer::MarkFootnote(std::string_view text) noexcept {
   if (reference_) {
     // A link to a non-linear chapter is also tagged as a note. Exclude
-    // chapter titles that link the entire line back to the contents.
+    // chapter titles linking the entire first line, even if they wrap.
     const auto& line = lines_[lineAt_];
-    if (!raised_ && characters_ == 0 && text.size() == line.end && line.Is(layout::kLineLast) &&
+    if (reference_->inferred && !raised_ && characters_ == 0 && text.size() == line.end &&
         std::ranges::any_of(text, core::IsAsciiLetter)) {
       reference_.reset();
       return;

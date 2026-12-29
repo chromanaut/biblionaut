@@ -334,7 +334,7 @@ struct Card {
           break;
         }
         case ItemKind::kLinkStart: {
-          BN_FUZZ_CHECK(item.text.size() <= bn::epub::kSegmentMostName && item.link <= LinkKind::kOutside,
+          BN_FUZZ_CHECK(item.text.size() <= bn::epub::kSegmentMostName && item.link <= LinkKind::kBacklink,
                         "a link's name longer than a name, or a link of no kind");
           Item read = ItemOf(ItemKind::kLinkStart, std::string(item.text));
           read.link = item.link;
@@ -759,7 +759,7 @@ BundleChapter WriteChapter(bn::fuzz::Input& input, unsigned languages, Card& car
       }
       case 5: {
         const auto chapterNumber = static_cast<std::uint16_t>(input.Number16());
-        giver.LinkStart(static_cast<LinkKind>((what[0] >> 4U) % 3U), chapterNumber, TextOf(input.Take(input.Byte())));
+        giver.LinkStart(static_cast<LinkKind>((what[0] >> 4U) % 5U), chapterNumber, TextOf(input.Take(input.Byte())));
         break;
       }
       case 6:
@@ -932,11 +932,10 @@ bool ReadsAsWritten(Card& card, const BundleChapter& record, const Chapter& chap
     const auto expectPlace = [&](std::size_t wanted, const char* what) {
       const SegmentPlace& place = reader.Place();
       const Block& at = chapter.blocks[wanted];
-      BN_FUZZ_CHECK(
-          place.found && !place.atEnd && place.block == wanted && place.offset == offsets[wanted] &&
-              place.charactersBefore == at.before && place.source == at.source && place.kind == at.kind &&
-              place.breaking == ((at.style.has & bn::epub::kBlockBreaking) != 0 ? at.style.breaking & 0xFFU : 0U),
-          what);
+      BN_FUZZ_CHECK(place.found && !place.atEnd && place.block == wanted && place.offset == offsets[wanted] &&
+                        place.charactersBefore == at.before && place.source == at.source && place.kind == at.kind &&
+                        place.breaking == ((at.style.has & bn::epub::kBlockBreaking) != 0 ? at.style.breaking : 0U),
+                    what);
     };
     if (card.Steps(reader.BeginFindBlock(static_cast<std::uint32_t>(block)), kStepsToFindBlock) != SegmentStatus::kOk) {
       return false;

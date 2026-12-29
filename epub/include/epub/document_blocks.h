@@ -222,6 +222,7 @@ struct BlockRecord {
   bool keepTogether = false;  // No page ends inside it.
   bool floated = false;       // It is inside a floated block element.
   bool note = false;          // It is a note's text: it began inside a note.
+  bool noteStart = false;     // The previous block belonged to a different container.
   // Its element has a width and `auto` for both side margins, which is how a
   // book centers a block; and that width.
   bool centred = false;
@@ -453,6 +454,11 @@ class DocumentBlocks final {
   std::size_t levels_ = 0;
 
   bool open_ = false;
+  // Up to kMaxLevels marked containers can be open. Closing the one
+  // that held the previous block invalidates its depth, even if another
+  // note opens at that same depth before the next block begins.
+  std::uint8_t notes_ = 0;
+  std::uint8_t previousNote_ = 0;
   BlockRecord record_;
   // The space gathered since the last block began: what is settled, and, of the
   // margins that now meet, the largest positive one and the most negative one,

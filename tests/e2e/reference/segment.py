@@ -32,7 +32,7 @@ MOST_ITEM = 4088
 MOST_BLOCK = 8192  # The most characters a block has.
 CARRIED_ON = 1  # The byte of a block's end item when the next block carries the block on.
 KINDS = ["paragraph", "heading", "list-item", "picture", "rule", "table-cell"]
-LINKS = ["inside", "note", "outside"]
+LINKS = ["inside", "note", "outside", "inferred-note", "backlink"]
 TEXT, STYLE, LINK, ENDLINK, PICTURE, END = 1, 2, 3, 4, 5, 6
 INDEX_PAGE, ANCHOR_PAGE, COLUMNS_PAGE, CHARACTERS_PAGE = 0xF0, 0xF1, 0xF2, 0xF3
 # The most rows of 256 characters that a page of characters holds, and the
@@ -148,7 +148,7 @@ def facts_of(chapter: dict) -> dict:
             measured = None
             if table is not None and in_cell and style["table"][0][6] == 1 and style["table"][0][4] <= 1:
                 measured = [min(style["table"][0][2], MOST_COLUMNS - 1), 0, 0, 0]
-            breaking = style["breaking"][0][0] & 0xFF if "breaking" in style else 0
+            breaking = style["breaking"][0][0] if "breaking" in style else 0
             block = {"kind": thing[1], "source": thing[3], "breaking": breaking, "before": characters, "characters": 0}
             blocks.append(block)
             family = 0
@@ -340,7 +340,7 @@ def write_segment(chapter: dict, seed: int) -> tuple[bytes, dict]:
             out.extend(end + struct.pack("<I", block_crc))
             if not index:
                 index_first = said["before"]
-            index.extend(struct.pack("<IIIBBH", block_at, said["before"], said["source"], said["kind"],
+            index.extend(struct.pack("<IIIBHB", block_at, said["before"], said["source"], said["kind"],
                                      said["breaking"], 0))
             blocks += 1
             if len(index) == PAGE:
@@ -481,7 +481,7 @@ def read_segment(data: bytes, record: dict) -> dict:
         expect(segment[where - 4:where] == struct.pack("<BBH", INDEX_PAGE, 0, len(page)), "an index page's head is "
                "malformed")
         page_places.add(where)
-        records = [struct.unpack_from("<IIIBBH", page, 16 * i) for i in range(count)]
+        records = [struct.unpack_from("<IIIBHB", page, 16 * i) for i in range(count)]
         expect(records[0][1] == first and not any(entry[5] for entry in records), "an index page's first entry or its "
                "spare fields are wrong")
         index += records
@@ -615,7 +615,7 @@ def read_segment(data: bytes, record: dict) -> dict:
             block["items"].append(("style", bits, book, family & 7, bool(family & 8), language, run_size, spacing))
         elif kind == LINK:
             chapter, name_size = struct.unpack_from("<HB", body, 0)
-            expect(size == 3 + name_size and byte < 3, "a link item is malformed")
+            expect(size == 3 + name_size and byte < len(LINKS), "a link item is malformed")
             block["items"].append(("link", byte, chapter, body[3:]))
         elif kind == ENDLINK:
             expect(size == 0, "a link's end item is malformed")
@@ -636,7 +636,7 @@ def read_segment(data: bytes, record: dict) -> dict:
     expect(len(index) == min(blocks, 65536), "the index does not have a record for each block")
     for number, entry in enumerate(index):
         found = blocks_read[number]
-        breaking = found["style"]["breaking"][0][0] & 0xFF if "breaking" in found["style"] else 0
+        breaking = found["style"]["breaking"][0][0] if "breaking" in found["style"] else 0
         expect(entry[:2] == (found["offset"], found["before"]) and entry[3:5] == (found["kind"], breaking),
                f"the index's record of block {number} is {entry}")
         found["source"] = entry[2]

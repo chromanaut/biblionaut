@@ -1,7 +1,5 @@
 #include "reader/footnote_range.h"
 
-#include <algorithm>
-
 #include "core/text.h"
 #include "reader/footnote.h"
 
@@ -56,7 +54,8 @@ epub::SegmentStatus FootnoteRange::Step(epub::SegmentReader& reader) noexcept {
         const bool note = (block.breaking & epub::kBreakNote) != 0;
         if (end_ == first_) {
           marked_ = note;
-        } else if (note != marked_ || (!marked_ && (block.breaking & epub::kBreakCarriesOn) == 0)) {
+        } else if (note != marked_ || (marked_ && (block.breaking & epub::kBreakNoteStart) != 0) ||
+                   (!marked_ && (block.breaking & epub::kBreakCarriesOn) == 0)) {
           break;
         }
         ++end_;
@@ -68,7 +67,9 @@ epub::SegmentStatus FootnoteRange::Step(epub::SegmentReader& reader) noexcept {
           return SegmentStatus::kMore;
         }
       } while (true);
-      if ((!marked_ && !named_) || (marked_ && end_ == first_ + 1)) {
+      // IDs within a marked container are ordinary anchors. Only
+      // unmarked note collections need the anchor scan.
+      if (marked_ || !named_) {
         return SegmentStatus::kOk;
       }
       stage_ = Stage::kAnchors;
@@ -76,9 +77,9 @@ epub::SegmentStatus FootnoteRange::Step(epub::SegmentReader& reader) noexcept {
     }
     case Stage::kAnchors:
       if (page_ == reader.AnchorPages()) {
-        if (!marked_ && collection_) {
+        if (collection_) {
           end_ = reader.IndexedBlocks();
-        } else if (!marked_ && named_) {
+        } else if (named_) {
           unresolved_ = true;
         }
         return SegmentStatus::kOk;
@@ -104,11 +105,7 @@ epub::SegmentStatus FootnoteRange::Step(epub::SegmentReader& reader) noexcept {
           collection_ = collection_ || NamedNote(anchor.name);
           continue;
         }
-        // Adjacent marked notes share a flag. The next target also
-        // separates a parent note from its collected child notes.
-        if (marked_) {
-          end_ = std::min(end_, anchor.block);
-        } else if (collection_ || NamedNote(anchor.name)) {
+        if (collection_ || NamedNote(anchor.name)) {
           end_ = anchor.block;
         }
         return SegmentStatus::kOk;

@@ -301,9 +301,10 @@ The cache spares the reader that the second time ([The picture cache](picture-ca
   The viewer offers up to 32 [note references](chapter-import.md#links) on each page, with up to 32 bytes of each marker.
   You can open up to eight levels of notes.
   The viewer omits links to notes already open and offers no more links at the eighth level.
-  It starts at the line with the target and follows consecutive blocks that the publisher marks as note text.
+  It starts at the line with the target and follows the text of the marked note up to the end of its container or the start of another note.
+  The viewer skips explicit backlinks and recognizes a repeated marker that opens a note and links back to the source chapter.
   In an unmarked collection, it recognizes common target names such as `endnote_text_5` and `footnote_number_1` when another note target in the chapter confirms the pattern.
-  The next anchor at the start of a block can end the note, so an unrelated anchor may cut it short.
+  In these unmarked collections, an unrelated anchor at the start of a block can cut the note short.
   Without a clear grouping the viewer shows only the linked paragraph.
   The importer can miss an unmarked reference or mistake another raised link for a note.
   Ordinary links and web addresses remain part of the text.

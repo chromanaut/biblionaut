@@ -6,6 +6,7 @@
 #include <string_view>
 
 #include "epub/import_sources.h"
+#include "epub/segment.h"
 #include "epub/xml.h"
 
 // Where the chapter importer (epub/chapter_import.h) finds the reference that
@@ -29,8 +30,7 @@ bool LinkHref(const XmlAttributes& attributes, std::string_view& href) noexcept;
 // whether the place's name was too long to keep, so that the link leads to the
 // chapter's start instead.
 struct LinkTarget {
-  bool outside = true;
-  bool note = false;
+  LinkKind kind = LinkKind::kOutside;
   bool placeTooLong = false;
   std::uint16_t chapter = 0;
   std::size_t placeFill = 0;
@@ -47,7 +47,7 @@ struct LinkTarget {
 // no chapter that the importer can know, so a link to it leads out of the
 // book. An `a` that a book marks as a note reference (`epub:type="noteref"`
 // or `role="doc-noteref"`) is one, and so is a link to a chapter that is not
-// in the book's reading order.
+// in the book's reading order. An explicit backlink takes precedence over both.
 LinkTarget ResolveLink(const XmlAttributes& attributes, std::string_view href, std::string_view document,
                        const BookChapters* chapters, std::span<char> scratch, std::span<char> place) noexcept;
 

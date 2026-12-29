@@ -47,13 +47,6 @@ bool LinkHref(const XmlAttributes& attributes, std::string_view& href) noexcept 
 LinkTarget ResolveLink(const XmlAttributes& attributes, std::string_view href, std::string_view document,
                        const BookChapters* chapters, std::span<char> scratch, std::span<char> place) noexcept {
   LinkTarget target;
-  for (std::size_t i = 0; i < attributes.Count(); ++i) {
-    const std::string_view name = attributes.Name(i);
-    if ((IsPrefixedType(name) && HasWord(attributes.Value(i), "noteref")) ||
-        (name == "role" && HasWord(attributes.Value(i), "doc-noteref"))) {
-      target.note = true;
-    }
-  }
   // Which file: a reference that names no file leads to this document. The
   // document's path is the name of its entry in the book's ZIP file.
   std::string_view path = document;
@@ -69,9 +62,20 @@ LinkTarget ResolveLink(const XmlAttributes& attributes, std::string_view href, s
   if (chapter == kNoChapterNumber) {
     return target;  // Out of the book.
   }
-  target.outside = false;
   target.chapter = chapter;
-  target.note = target.note || !linear;
+  target.kind = linear ? LinkKind::kInside : LinkKind::kInferredNote;
+  for (std::size_t i = 0; i < attributes.Count(); ++i) {
+    const auto name = attributes.Name(i);
+    const auto value = attributes.Value(i);
+    const bool type = IsPrefixedType(name);
+    if ((type && HasWord(value, "backlink")) || (name == "role" && HasWord(value, "doc-backlink"))) {
+      target.kind = LinkKind::kBacklink;
+      break;
+    }
+    if ((type && HasWord(value, "noteref")) || (name == "role" && HasWord(value, "doc-noteref"))) {
+      target.kind = LinkKind::kNote;
+    }
+  }
   target.placeFill = ReferenceFragment(href, place);
   const std::size_t hash = href.find('#');
   target.placeTooLong = target.placeFill == 0 && hash != std::string_view::npos && hash + 1 < href.size();

@@ -30,9 +30,10 @@ constexpr std::uint16_t kBottomFromBook = 1U << 4U;     // Its bottom margin is 
 constexpr std::uint16_t kPadBottomFromBook = 1U << 5U;  // Its bottom padding is the book's.
 constexpr std::uint16_t kBreakAfter = 1U << 6U;         // A page ends after it.
 constexpr std::uint16_t kCountsDown = 1U << 14U;        // A list whose items count down.
+constexpr std::uint16_t kNote = 1U << 15U;              // The element itself marks a note.
 constexpr auto kAwaits = static_cast<std::uint16_t>(kAwaitsItem | kAwaitsCell);
 constexpr auto kOwn = static_cast<std::uint16_t>(std::uint32_t{kBlock} | kAwaits | kHasHeight | kBottomFromBook |
-                                                 kPadBottomFromBook | kBreakAfter | kCountsDown);
+                                                 kPadBottomFromBook | kBreakAfter | kCountsDown | kNote);
 
 constexpr std::uint16_t kCentred = 1U << 7U;  // A width, and `auto` for both side margins.
 constexpr std::uint16_t kKeepWithNext = 1U << 8U;
@@ -44,7 +45,6 @@ constexpr std::uint16_t kKeepTogether = 1U << 10U;   // It is, or is inside, an 
 constexpr std::uint16_t kLeftFromBook = 1U << 11U;   // Some part of what is to its left is the book's.
 constexpr std::uint16_t kRightFromBook = 1U << 12U;  // And to its right.
 constexpr std::uint16_t kFloated = 1U << 13U;        // It is, or is inside, a block that was floated.
-constexpr std::uint16_t kNote = 1U << 15U;           // It is, or is inside, a note.
 
 constexpr std::int16_t Sum(std::int32_t a, std::int32_t b) noexcept {
   return static_cast<std::int16_t>(std::clamp<std::int32_t>(a + b, -32768, 32767));
@@ -205,6 +205,8 @@ void DocumentBlocks::BeginWalk() noexcept {
   listsLeftOut_ = 0;
   stack_.Begin();
   open_ = false;
+  notes_ = 0;
+  previousNote_ = 0;
   record_ = {};
   space_ = {};
   spaceFromBook_ = false;
@@ -528,7 +530,9 @@ void DocumentBlocks::BeginBlock(bool rule) noexcept {
   record_.keepWithNextFromBook = (inner.flags & kKeepWithNextFromBook) != 0;
   record_.keepTogether = (inner.flags & kKeepTogether) != 0;
   record_.floated = (inner.flags & kFloated) != 0;
-  record_.note = (inner.flags & kNote) != 0;
+  record_.note = notes_ != 0;
+  record_.noteStart = record_.note && previousNote_ != notes_;
+  previousNote_ = notes_;
   record_.centred = (inner.flags & kCentred) != 0;
   record_.width = record_.centred ? inner.width : StyleLength{};
   record_.quoteDepth = inner.quotes;
@@ -657,7 +661,10 @@ BlockChange DocumentBlocks::Open(std::string_view name, const XmlAttributes& att
   for (std::size_t i = 0; i < attributes.Count(); ++i) {
     ++work_;
     if (MarksNote(attributes.Name(i), attributes.Value(i))) {
-      level.flags = static_cast<std::uint16_t>(level.flags | kNote);
+      if (kept) {
+        level.flags = static_cast<std::uint16_t>(level.flags | kNote);
+        ++notes_;
+      }
       break;
     }
   }
@@ -846,6 +853,12 @@ BlockChange DocumentBlocks::Close() noexcept {
         keepPending_ = true;
         keepPendingFromBook_ = keepPendingFromBook_ || (level.flags & kKeepWithNextFromBook) != 0;
       }
+    }
+    if ((level.flags & kNote) != 0) {
+      if (previousNote_ == notes_) {
+        previousNote_ = 0;
+      }
+      --notes_;
     }
   } else if (index - levels_ < 64 && ((deepBlocks_ >> (index - levels_)) & 1U) != 0) {
     deepBlocks_ &= ~(std::uint64_t{1} << (index - levels_));

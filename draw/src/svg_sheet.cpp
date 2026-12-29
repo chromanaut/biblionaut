@@ -7,6 +7,7 @@
 #include <utility>
 
 #include "core/text.h"
+#include "draw/svg_declarations.h"
 
 namespace bn::draw {
 
@@ -79,74 +80,41 @@ std::size_t SvgSheetReader::Next(std::string_view text, SvgSheetToken& token) no
 }
 
 bool SvgSheetReader::Take(char c, SvgSheetToken& token) noexcept {
-  // The sheet reader ignores a comment anywhere except inside a string.
-  if (inComment_) {
-    if (afterStar_ && c == '/') {
-      inComment_ = false;
-      afterStar_ = false;
-      afterComment_ = true;
-    } else {
-      afterStar_ = c == '*';
-    }
-    return false;
+  if (state_ == State::kDeclarations) {
+    return TakeInRule(c, token);
   }
-  // A comment between two words ends the first token. Leave a separator
-  // there without charging leading or trailing comments against the limit.
-  if (afterComment_) {
-    afterComment_ = false;
-    if (state_ == State::kSelectors) {
-      // A comment may separate the dot from a class name, as in `./**/a`.
-      // Keep it from joining parts of a name, `<!--` or `-->`. The two
-      // hyphens count as name characters unless they end a complete mark.
-      if (selectorsSize_ > 0) {
-        const char last = selectors_[selectorsSize_ - 1];
-        const bool joinsMark = (last == '<' && c == '!') || (last == '!' && c == '-') || (last == '-' && c == '>');
-        if (joinsMark || (InName(last) && InName(c) && !WithoutMarks({selectors_.data(), selectorsSize_}).empty())) {
-          static_cast<void>(Byte(' ', token));
-        }
-      }
-    } else if (!core::IsAsciiSpace(c) && c != ';' && c != '}' && c != '{' && c != ':') {
-      if ((state_ == State::kValue && valueSize_ > 0 && !core::IsAsciiSpace(value_[valueSize_ - 1])) ||
-          state_ == State::kProperty) {
-        static_cast<void>(Byte(' ', token));
-      }
+  const SvgCssComments::Found found = comments_.Take(c, string_.Open());
+  if (found.ended && state_ == State::kSelectors && selectorsSize_ > 0) {
+    // A comment may separate the dot from a class name, as in `./**/a`.
+    // Keep it from joining parts of a name, `<!--` or `-->`. The two
+    // hyphens count as name characters unless they end a complete mark.
+    const char last = selectors_[selectorsSize_ - 1];
+    const bool joinsMark = (last == '<' && c == '!') || (last == '!' && c == '-') || (last == '-' && c == '>');
+    if (joinsMark || (InName(last) && InName(c) && !WithoutMarks({selectors_.data(), selectorsSize_}).empty())) {
+      static_cast<void>(Byte(' ', token));
     }
   }
-  if (!string_.Open()) {
-    if (afterSlash_) {
-      afterSlash_ = false;
-      if (c == '*') {
-        inComment_ = true;
-        return false;
-      }
-      // The `/` held back did not begin a comment. On its own it ends
-      // nothing, so it produces no item to report.
-      static_cast<void>(Byte('/', token));
-    }
-    if (c == '/') {
-      afterSlash_ = true;
-      return false;
-    }
+  if (found.slash) {
+    // On its own a `/` ends nothing, so it produces no item to report.
+    static_cast<void>(Byte('/', token));
   }
-  return Byte(c, token);
+  return found.byte && Byte(c, token);
 }
 
-bool SvgCssString::Take(char c) noexcept {
-  if (quote_ != 0) {
-    if (escaped_) {
-      escaped_ = false;
-    } else if (c == '\\') {
-      escaped_ = true;
-    } else if (c == quote_) {
-      quote_ = 0;
-    }
-    return true;
+bool SvgSheetReader::TakeInRule(char c, SvgSheetToken& token) noexcept {
+  SvgDeclaration declaration;
+  if (c != '}' || !declarations_.AtTopLevel()) {
+    return declarations_.Take(c, value_, declaration) && Report(declaration, token);
   }
-  if (c == '"' || c == '\'') {
-    quote_ = c;
-    return true;
+  // The rule ends, and its last declaration with it.
+  state_ = State::kSelectors;
+  ClearSelectors();
+  if (declarations_.Finish(value_, declaration) && Report(declaration, token)) {
+    ruleEnded_ = true;
+  } else {
+    token.kind = SvgSheetToken::Kind::kRuleEnd;
   }
-  return false;
+  return true;
 }
 
 bool SvgSheetReader::Byte(char c, SvgSheetToken& token) noexcept {
@@ -159,13 +127,12 @@ bool SvgSheetReader::Byte(char c, SvgSheetToken& token) noexcept {
         const std::string_view written = WithoutMarks({selectors_.data(), selectorsSize_});
         if (!written.empty() && written.front() == '@') {
           dropped_ |= std::to_underlying(SvgSheetDropped::kAtRule);
-          Skip(1);
         } else if (ReadSelectors()) {
           state_ = State::kTelling;
           return NextSelector(token);
-        } else {
-          Skip(1);
         }
+        state_ = State::kSkipping;
+        blocks_ = 1;
         return false;
       } else if (c == ';') {
         // An `@` rule with no block, such as `@import`, ends here. After any
@@ -174,14 +141,12 @@ bool SvgSheetReader::Byte(char c, SvgSheetToken& token) noexcept {
         const std::string_view written = WithoutMarks({selectors_.data(), selectorsSize_});
         if (!written.empty() && written.front() == '@') {
           dropped_ |= std::to_underlying(SvgSheetDropped::kAtRule);
-          selectorsSize_ = 0;
-          selectorsTooLong_ = false;
+          ClearSelectors();
           return false;
         }
       } else if (c == '}') {
         // A `}` with no rule open: the text before it is not a rule.
-        selectorsSize_ = 0;
-        selectorsTooLong_ = false;
+        ClearSelectors();
         return false;
       }
       if (selectorsSize_ < selectors_.size()) {
@@ -192,103 +157,24 @@ bool SvgSheetReader::Byte(char c, SvgSheetToken& token) noexcept {
       }
       return false;
 
-    case State::kTelling:
-      // The sheet reader consumes nothing until it has reported every selector.
-      return false;
-
-    case State::kProperty:
-      if (propertySize_ == 0) {
-        propertyEnded_ = false;
-        splitProperty_ = false;
-      }
-      if (c == ':') {
-        if (splitProperty_) {
-          propertySize_ = 0;
-        }
-        state_ = State::kValue;
-        valueSize_ = 0;
-        brackets_ = 0;
-      } else if (c == ';') {
-        // A name with no value: no declaration.
-        propertySize_ = 0;
-        declarationTooLong_ = false;
-      } else if (c == '}') {
-        state_ = State::kSelectors;
-        selectorsSize_ = 0;
-        selectorsTooLong_ = false;
-        token.kind = SvgSheetToken::Kind::kRuleEnd;
-        return true;
-      } else if (c == '{') {
-        // A block where a declaration should be: the sheet reader skips it,
-        // and the rule continues after it.
-        Skip(1);
-        resume_ = State::kProperty;
-      } else if (core::IsAsciiSpace(c)) {
-        propertyEnded_ = propertySize_ != 0;
-      } else {
-        splitProperty_ = splitProperty_ || propertyEnded_;
-        if (propertySize_ < property_.size()) {
-          property_[propertySize_] = core::AsciiLower(c);
-          ++propertySize_;
-        } else {
-          declarationTooLong_ = true;
-        }
-      }
-      return false;
-
-    case State::kValue:
-      if (string_.Take(c)) {
-        // Kept as written.
-      } else if (c == '(') {
-        brackets_ = static_cast<std::uint8_t>(std::min(brackets_ + 1, 255));
-      } else if (c == ')') {
-        brackets_ = static_cast<std::uint8_t>(brackets_ > 0 ? brackets_ - 1 : 0);
-      } else if (c == ';' && brackets_ == 0) {
-        state_ = State::kProperty;
-        return EndDeclaration(token);
-      } else if (c == '}') {
-        // The rule ends, and its last declaration with it.
-        state_ = State::kSelectors;
-        selectorsSize_ = 0;
-        selectorsTooLong_ = false;
-        if (EndDeclaration(token)) {
-          ruleEnded_ = true;
-        } else {
-          token.kind = SvgSheetToken::Kind::kRuleEnd;
-        }
-        return true;
-      } else if (c == '{') {
-        // A block inside a value makes the declaration one that this reader
-        // does not support.
-        propertySize_ = 0;
-        declarationTooLong_ = false;
-        Skip(1);
-        resume_ = State::kProperty;
-        return false;
-      }
-      if (valueSize_ < value_.size()) {
-        value_[valueSize_] = c;
-        ++valueSize_;
-      } else {
-        declarationTooLong_ = true;
-      }
-      return false;
-
     case State::kSkipping:
       if (string_.Take(c)) {
         // A brace in a string does not open or close a block.
       } else if (c == '{') {
-        depth_ = std::min<std::uint32_t>(depth_ + 1, UINT32_MAX - 1);
+        blocks_ = std::min<std::uint32_t>(blocks_ + 1, UINT32_MAX - 1);
       } else if (c == '}') {
-        --depth_;
-        if (depth_ == 0) {
-          state_ = resume_;
-          selectorsSize_ = 0;
-          selectorsTooLong_ = false;
-          propertySize_ = 0;
-          declarationTooLong_ = false;
+        --blocks_;
+        if (blocks_ == 0) {
+          state_ = State::kSelectors;
+          ClearSelectors();
         }
       }
+      return false;
+
+    case State::kTelling:
+      // The sheet reader consumes nothing until it has reported every selector.
+    case State::kDeclarations:
+      // TakeInRule() handles these.
       return false;
   }
   return false;
@@ -327,9 +213,7 @@ bool SvgSheetReader::ReadSelectors() noexcept {
 
 bool SvgSheetReader::NextSelector(SvgSheetToken& token) noexcept {
   if (telling_ >= tellingEnd_) {
-    state_ = State::kProperty;
-    propertySize_ = 0;
-    declarationTooLong_ = false;
+    state_ = State::kDeclarations;
     return false;
   }
   const std::string_view rest(selectors_.data() + telling_, tellingEnd_ - telling_);
@@ -343,38 +227,26 @@ bool SvgSheetReader::NextSelector(SvgSheetToken& token) noexcept {
   return true;
 }
 
-bool SvgSheetReader::EndDeclaration(SvgSheetToken& token) noexcept {
-  const bool tooLong = declarationTooLong_;
-  const std::string_view property(property_.data(), propertySize_);
-  const std::string_view value = core::TrimAsciiSpace({value_.data(), valueSize_});
-  propertySize_ = 0;
-  declarationTooLong_ = false;
-  string_ = SvgCssString();
-  brackets_ = 0;
-  if (tooLong) {
+bool SvgSheetReader::Report(const SvgDeclaration& declaration, SvgSheetToken& token) noexcept {
+  if (declaration.tooLong) {
     dropped_ |= std::to_underlying(SvgSheetDropped::kTooLong);
     return false;
   }
-  if (property.empty()) {
-    return false;
-  }
   token.kind = SvgSheetToken::Kind::kDeclaration;
-  token.property = property;
-  token.value = value;
+  token.property = declaration.name;
+  token.value = declaration.value;
   return true;
 }
 
-void SvgSheetReader::Skip(std::uint32_t depth) noexcept {
-  state_ = State::kSkipping;
-  resume_ = State::kSelectors;
-  depth_ = depth;
-  string_ = SvgCssString();
+void SvgSheetReader::ClearSelectors() noexcept {
+  selectorsSize_ = 0;
+  selectorsTooLong_ = false;
 }
 
 void SvgSheetReader::Finish() noexcept {
   const bool inRule = state_ != State::kSelectors || ruleEnded_;
   const bool leftOver = !WithoutMarks({selectors_.data(), selectorsSize_}).empty() || selectorsTooLong_;
-  if (inRule || inComment_ || string_.Open() || leftOver) {
+  if (inRule || comments_.Open() || string_.Open() || leftOver) {
     dropped_ |= std::to_underlying(SvgSheetDropped::kUnended);
   }
   const std::uint8_t dropped = dropped_;

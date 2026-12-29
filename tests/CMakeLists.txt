@@ -132,6 +132,7 @@ bn_add_unit_test(draw_tests
     unit/draw/scale_test.cpp
     unit/draw/spool_test.cpp
     unit/draw/stroke_test.cpp
+    unit/draw/svg_declarations_test.cpp
     unit/draw/svg_number_test.cpp
     unit/draw/svg_path_test.cpp
     unit/draw/svg_render_test.cpp

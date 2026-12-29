@@ -1720,12 +1720,10 @@ void SvgRenderer::EndAttribute() noexcept {
     return;
   }
   if (attribute == Attribute::kStyle) {
-    if (styleComment_ == StyleComment::kSlash) {
-      // The value ended with a `/` that began no comment.
-      styleComment_ = StyleComment::kNone;
-      TakeStyleByte('/');
+    SvgDeclaration declaration;
+    if (style_.Finish(value_, declaration)) {
+      SetDeclaration(declaration);
     }
-    EndDeclaration();
     return;
   }
   if (attribute == Attribute::kHref) {
@@ -2251,132 +2249,31 @@ void SvgRenderer::BeginStyle() noexcept {
     beforeStyle_.effects = effects_;
   }
   attribute_ = Attribute::kStyle;
-  nameSize_ = 0;
-  invalidName_ = false;
-  inDeclarationValue_ = false;
-  brackets_ = 0;
-  styleComment_ = StyleComment::kNone;
-  styleString_ = SvgCssString();
+  style_ = SvgDeclarationReader();
 }
 
-// `style` is a list of "name: value" declarations separated by semicolons. The
-// renderer parses it as it arrives: the name of the current declaration is in
-// `name_`, and its value collects in `value_`. It leaves out a comment,
-// `/* ... */`, outside quoted strings.
 void SvgRenderer::TakeStyle(std::string_view piece) noexcept {
+  SvgDeclaration declaration;
   for (const char c : piece) {
-    switch (styleComment_) {
-      case StyleComment::kAfter:
-        // A comment can separate two tokens even without whitespace.
-        styleComment_ = StyleComment::kNone;
-        if (!inDeclarationValue_) {
-          nameEnded_ = nameSize_ != 0;
-        } else if (valueSize_ > 0 && !IsSvgSpace(value_[valueSize_ - 1]) && !IsSvgSpace(c) && c != ';') {
-          TakeStyleByte(' ');
-        }
-        [[fallthrough]];
-      case StyleComment::kNone:
-        if (c == '/' && !styleString_.Open()) {
-          // It may begin a comment: the next byte decides.
-          styleComment_ = StyleComment::kSlash;
-        } else {
-          TakeStyleByte(c);
-        }
-        break;
-      case StyleComment::kSlash:
-        if (c == '*') {
-          styleComment_ = StyleComment::kInside;
-        } else {
-          TakeStyleByte('/');
-          if (c != '/') {
-            styleComment_ = StyleComment::kNone;
-            TakeStyleByte(c);
-          }
-        }
-        break;
-      case StyleComment::kInside:
-        if (c == '*') {
-          styleComment_ = StyleComment::kStar;
-        }
-        break;
-      case StyleComment::kStar:
-        if (c == '/') {
-          styleComment_ = StyleComment::kAfter;
-        } else if (c != '*') {
-          styleComment_ = StyleComment::kInside;
-        }
-        break;
+    if (style_.Take(c, value_, declaration)) {
+      SetDeclaration(declaration);
     }
   }
 }
 
-void SvgRenderer::TakeStyleByte(char c) noexcept {
-  if (!inDeclarationValue_) {
-    if (c == ':') {
-      inDeclarationValue_ = true;
-      valueSize_ = 0;
-      valueTooLong_ = false;
-      brackets_ = 0;
-    } else if (c == ';') {
-      nameSize_ = 0;
-      invalidName_ = false;
-    } else if (IsSvgSpace(c)) {
-      nameEnded_ = nameSize_ != 0;
-    } else {
-      if (nameSize_ != 0 && nameEnded_) {
-        invalidName_ = true;
-      }
-      nameEnded_ = false;
-      if (nameSize_ < name_.size()) {
-        // In lowercase: CSS treats a property's name the same in any case.
-        name_[nameSize_] = core::AsciiLower(c);
-        ++nameSize_;
-      } else {
-        invalidName_ = true;
-      }
+void SvgRenderer::SetDeclaration(const SvgDeclaration& declaration) noexcept {
+  const Property property = PropertyOf(declaration.name);
+  if (property == Property::kNone) {
+    if (IsWordOf(GeometryProperties(), declaration.name)) {
+      Note(SvgLeftOut::kProperty);
     }
+  } else if (declaration.tooLong) {
+    Note(SvgLeftOut::kBadValue);
   } else {
-    if (styleString_.Take(c)) {
-      // Keep the string as written, including semicolons and parentheses.
-    } else if (c == ';' && brackets_ == 0) {
-      EndDeclaration();
-      return;
-    } else if (c == '(' && brackets_ < UINT8_MAX) {
-      ++brackets_;
-    } else if (c == ')' && brackets_ > 0) {
-      --brackets_;
-    }
-    if (valueSize_ < value_.size()) {
-      value_[valueSize_] = c;
-      ++valueSize_;
-    } else {
-      valueTooLong_ = true;
-    }
+    std::string_view value = declaration.value;
+    const bool important = TakeImportant(value);
+    SetProperty(property, value, true, important);
   }
-}
-
-void SvgRenderer::EndDeclaration() noexcept {
-  if (inDeclarationValue_ && !invalidName_) {
-    const std::string_view name(name_.data(), nameSize_);
-    const Property property = PropertyOf(name);
-    if (property == Property::kNone) {
-      if (IsWordOf(GeometryProperties(), name)) {
-        Note(SvgLeftOut::kProperty);
-      }
-    } else if (valueTooLong_) {
-      Note(SvgLeftOut::kBadValue);
-    } else {
-      std::string_view value(value_.data(), valueSize_);
-      const bool important = TakeImportant(value);
-      SetProperty(property, value, true, important);
-    }
-  }
-  nameSize_ = 0;
-  invalidName_ = false;
-  inDeclarationValue_ = false;
-  valueSize_ = 0;
-  valueTooLong_ = false;
-  brackets_ = 0;
 }
 
 void SvgRenderer::TakeFillName(std::string_view value) noexcept {

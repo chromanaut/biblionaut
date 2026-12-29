@@ -566,6 +566,8 @@ For each target, the list below names the code that reads its input, and then wh
   A property's name is lowercase with no spaces.
   No selector, property name or value is longer than its limit.
   Both readings report the same things, and report the same about what they dropped.
+  The target also passes the input to `draw::SvgDeclarationReader` as the text of a `style` attribute, and to `SvgSheetReader` after the `{` of a rule.
+  Both report the same declarations.
 
 - `svg_values` feeds its input to each parser of an attribute's value (`draw/svg_values.h`), and to `ParseSvgTransform`.
 

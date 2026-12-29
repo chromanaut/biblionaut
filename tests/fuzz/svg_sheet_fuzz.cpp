@@ -1,5 +1,7 @@
 // The fuzz target for the sheet reader, which reads an SVG file's own style
-// sheet (draw/svg_sheet.h).
+// sheet (draw/svg_sheet.h), and for the declaration reader, which reads the
+// declarations of a sheet's rules and of `style` attributes
+// (draw/svg_declarations.h).
 //
 // The input:
 //
@@ -20,10 +22,12 @@
 //     digits, `_`, `-` and bytes beyond ASCII that a name may contain, and
 //     does not begin with a digit;
 //   - a property's name is in lowercase, contains no whitespace, and is no
-//     longer than kLongestProperty; a value has no whitespace at either end
-//     and is no longer than kLongestValue;
+//     longer than kLongestName; a value has no whitespace at either end and
+//     is no longer than kLongestValue;
 //   - the sheet cut into pieces reads as it does whole: the same items, in
-//     the same order, and the same report of what was dropped.
+//     the same order, and the same report of what was dropped;
+//   - the same text has the same declarations in it as a `style` attribute, up
+//     to a `}` that would end a rule, and after the `{` of a rule.
 
 #include <cstddef>
 #include <cstdint>
@@ -31,11 +35,14 @@
 #include <string>
 #include <string_view>
 
+#include "draw/svg_declarations.h"
 #include "draw/svg_sheet.h"
 #include "fuzz_support.h"
 
 namespace {
 
+using bn::draw::SvgDeclaration;
+using bn::draw::SvgDeclarationReader;
 using bn::draw::SvgSelector;
 using bn::draw::SvgSheetReader;
 using bn::draw::SvgSheetToken;
@@ -48,6 +55,10 @@ bool IsCssSpace(char c) { return c == ' ' || c == '\t' || c == '\n' || c == '\r'
 bool InName(char c) {
   return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-' ||
          static_cast<unsigned char>(c) >= 0x80U;
+}
+
+void Tell(std::string& told, std::string_view name, std::string_view value) {
+  told.append("{").append(name).append("=").append(value).append("}");
 }
 
 struct Reading {
@@ -93,16 +104,16 @@ Reading Read(std::string_view sheet, std::size_t piece) {
           BN_FUZZ_CHECK(inRule, "a rule set something before any selector");
           setting = true;
           const std::string_view property = token.property;
-          BN_FUZZ_CHECK(!property.empty() && property.size() <= SvgSheetReader::kLongestProperty,
+          BN_FUZZ_CHECK(!property.empty() && property.size() <= SvgDeclarationReader::kLongestName,
                         "a property's name is empty or too long");
           for (const char c : property) {
             BN_FUZZ_CHECK((c < 'A' || c > 'Z') && !IsCssSpace(c), "a property's name has a capital or a space in it");
           }
           const std::string_view value = token.value;
-          BN_FUZZ_CHECK(value.size() <= SvgSheetReader::kLongestValue, "a value is too long");
+          BN_FUZZ_CHECK(value.size() <= SvgDeclarationReader::kLongestValue, "a value is too long");
           BN_FUZZ_CHECK(value.empty() || (!IsCssSpace(value.front()) && !IsCssSpace(value.back())),
                         "a value has space at an end");
-          reading.told.append("{").append(property).append("=").append(value).append("}");
+          Tell(reading.told, property, value);
           break;
         }
         case Kind::kRuleEnd:
@@ -123,6 +134,46 @@ Reading Read(std::string_view sheet, std::size_t piece) {
   return reading;
 }
 
+// The declarations that the reader reports as the text of a `style` attribute
+// arrives, up to the `}` that would end a rule. Without that `}`, the last
+// declaration is not finished.
+std::string ReadAttribute(std::string_view text) {
+  std::string told;
+  SvgDeclarationReader reader;
+  SvgDeclarationReader::Room room;
+  SvgDeclaration read;
+  for (const char c : text) {
+    const bool last = c == '}' && reader.AtTopLevel();
+    if (last ? reader.Finish(room, read) : reader.Take(c, room, read)) {
+      BN_FUZZ_CHECK(read.tooLong || !read.name.empty(), "a declaration has no name");
+      if (!read.tooLong) {
+        Tell(told, read.name, read.value);
+      }
+    }
+    if (last) {
+      break;
+    }
+  }
+  return told;
+}
+
+// The declarations of a rule that has `text` after its `{`.
+std::string ReadRule(std::string_view text) {
+  std::string told;
+  SvgSheetReader reader;
+  SvgSheetToken token;
+  for (std::string_view start = "a{"; !start.empty() || token.kind != Kind::kNone;) {
+    start.remove_prefix(reader.Next(start, token));
+  }
+  do {
+    text.remove_prefix(reader.Next(text, token));
+    if (token.kind == Kind::kDeclaration) {
+      Tell(told, token.property, token.value);
+    }
+  } while (token.kind == Kind::kDeclaration);
+  return told;
+}
+
 }  // namespace
 
 extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size) {
@@ -136,5 +187,6 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   const Reading cut = Read(sheet, kPieces[choices & 7U]);
   BN_FUZZ_CHECK(cut.told == whole.told, "a sheet cut up was read differently from the same sheet whole");
   BN_FUZZ_CHECK(cut.dropped == whole.dropped, "a sheet cut up was said to drop other things than the same sheet whole");
+  BN_FUZZ_CHECK(ReadAttribute(sheet) == ReadRule(sheet), "a style attribute and a rule read the same text differently");
   return 0;
 }

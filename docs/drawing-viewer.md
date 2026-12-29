@@ -83,7 +83,7 @@ The viewer allocates about 100 KB when it starts:
 - 24 KB for what a drawing defines;
 - 4 KB to record which band each chunk of the recording belongs to;
 - 13 KB for a band of grays, which also gathers the recording into writes of up to 8 KB while the file is read, because the card writes a few kilobytes at once faster than one chunk at a time;
-- 8 KB for the renderer, and 3 KB for what it needs to pause within an outline;
+- 9 KB for the renderer, and 3 KB for what it needs to pause within an outline;
 - a kilobyte for the recorder;
 - 6 KB for what the ditherer carries and for a strip in the panel's levels;
 - 8 KB for the file, which the viewer reads 8 KB at a time;

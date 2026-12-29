@@ -11,6 +11,7 @@
 
 namespace {
 
+using bn::draw::SvgDeclarationReader;
 using bn::draw::SvgSelector;
 using bn::draw::SvgSheetDropped;
 using bn::draw::SvgSheetReader;
@@ -170,11 +171,11 @@ TEST(SvgSheet, SkipsWhatIsTooLongToHoldAndReadsTheRest) {
   const std::string longest(SvgSheetReader::kLongestSelectors - 1, 'n');
   EXPECT_EQ(Read("." + longest + "{fill:red}").said, "." + longest + " {fill=red};");
 
-  const std::string value(SvgSheetReader::kLongestValue + 1, 'v');
+  const std::string value(SvgDeclarationReader::kLongestValue + 1, 'v');
   const Reading declaration = Read(".a{fill:" + value + ";stroke:red}");
   EXPECT_EQ(declaration.said, ".a {stroke=red};");
   EXPECT_EQ(declaration.dropped, Bits({SvgSheetDropped::kTooLong}));
-  const std::string property(SvgSheetReader::kLongestProperty + 1, 'p');
+  const std::string property(SvgDeclarationReader::kLongestName + 1, 'p');
   EXPECT_EQ(Read(".a{" + property + ":1;fill:red}").said, ".a {fill=red};");
 }
 

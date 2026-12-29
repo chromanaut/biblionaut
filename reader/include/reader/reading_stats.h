@@ -13,7 +13,7 @@
 
 namespace bn::reader {
 
-// Session, book and daily activity. The viewer supplies times only at page
+// Session, book, lifetime and daily activity. The viewer supplies times only at page
 // transitions and on request. See docs/reading-stats.md.
 class ReadingStats final {
  public:
@@ -22,6 +22,9 @@ class ReadingStats final {
   static constexpr std::size_t kRecentBooks = 4;
   static constexpr std::uint64_t kCheckpointUs = 180'000'000;
 
+  enum class Scope : std::uint8_t { kBook, kAll };
+  struct Totals;
+
   // The shelf shares this space with the place file. Neither keeps an open
   // handle between calls.
   class File final {
@@ -29,8 +32,10 @@ class ReadingStats final {
     explicit File(core::Storage& storage) noexcept : storage_(storage) {}
     [[nodiscard]] bool Load(ReadingStats& stats, std::string_view name) noexcept;
     [[nodiscard]] bool Save(ReadingStats& stats, std::string_view name, bool force, std::uint64_t now) noexcept;
+    [[nodiscard]] bool Reset(ReadingStats& stats, std::string_view name) noexcept;
 
    private:
+    bool Write(ReadingStats& stats, std::string_view name, const Totals& totals) noexcept;
     core::Storage& storage_;
     core::SlotFile file_{storage_, {.magic = {'B', 'N', 'R', 'S'}, .version = 1}};
     std::array<std::uint8_t, core::kSlotBytes> slot_{};
@@ -91,8 +96,10 @@ class ReadingStats final {
     explicit LifetimeFile(core::Storage& storage) noexcept : storage_(storage) {}
     [[nodiscard]] bool Load(ReadingStats& stats) noexcept;
     [[nodiscard]] bool Save(ReadingStats& stats, bool force, std::uint64_t now) noexcept;
+    [[nodiscard]] bool Reset(ReadingStats& stats) noexcept;
 
    private:
+    bool Write(const Lifetime& totals, std::uint32_t generation) noexcept;
     core::Storage& storage_;
     core::SlotFile file_{storage_, {.magic = {'B', 'N', 'R', 'L'}, .version = 1}};
     std::array<std::uint8_t, core::kSlotBytes> slot_{};
@@ -127,15 +134,18 @@ class ReadingStats final {
     std::uint64_t attemptedUs = 0;
     bool loaded = false;
     bool finished = false;
+    bool savedFinished = false;
   };
   struct Visit {
     bool last = false;
     std::uint32_t characters = 0;
     std::uint64_t elapsedUs = 0;
+    // Resetting this book leaves the session and the page limit intact.
+    std::uint64_t bookStartUs = 0;
     std::optional<std::uint64_t> since;
 
     std::uint64_t Elapsed(std::uint64_t now) const noexcept;
-    void AddTo(Totals& totals, std::uint64_t now, bool forward) const noexcept;
+    void AddTo(Totals& totals, std::uint64_t now, bool forward, std::uint64_t skipUs = 0) const noexcept;
   };
 
   static constexpr std::uint64_t kDayUs = std::uint64_t{kSecondsPerDay} * 1'000'000;
@@ -170,6 +180,7 @@ class ReadingStats final {
   // Saved time and pages predate this session. Finishes count immediately.
   Lifetime lifetime_;
   std::uint64_t savedLifetimeUs_ = 0;
+  std::uint32_t generation_ = 0;
   bool lifetimeLoaded_ = false;
   Totals session_;
   std::array<Book, kRecentBooks> books_{};

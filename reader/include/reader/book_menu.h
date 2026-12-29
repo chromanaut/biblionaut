@@ -86,6 +86,9 @@ class BookMenu final : private ui::ControlMenuSource {
     kTop,
     kContents,
     kStatistics,
+    kManage,
+    kResetBook,
+    kResetAll,
     kDaily,
     kGoal,
     kAbout,
@@ -123,6 +126,7 @@ class BookMenu final : private ui::ControlMenuSource {
   class Owner {
    public:
     virtual ReadingStats::Day MenuDay(std::size_t daysAgo) const noexcept = 0;
+    virtual bool MenuResetStats(ReadingStats::Scope scope) noexcept = 0;
     virtual void MenuClockSet(const core::DateTime& local) noexcept = 0;
     virtual ReadingStats::Week MenuWeek() const noexcept = 0;
     virtual void MenuChooseGoal(std::uint8_t minutes) noexcept = 0;
@@ -261,7 +265,8 @@ class BookMenu final : private ui::ControlMenuSource {
   // without headings, bars or second lines into pages without visiting each row.
   bool MenuSingleLine(std::uint16_t list) const override {
     return DeviceMenu::Has(list) ? DeviceMenu::SingleLine(list)
-                                 : list != kTop && list != kStatistics && list != kDaily && list != kAbout;
+                                 : list != kTop && list != kResetBook && list != kResetAll && list != kStatistics &&
+                                       list != kDaily && list != kAbout;
   }
   ui::MenuItem MenuItemAt(std::uint16_t list, std::size_t index) const override;
   ui::MenuText MenuTextAt(std::uint16_t list, std::size_t index) const override;
@@ -312,6 +317,8 @@ class BookMenu final : private ui::ControlMenuSource {
   // list keeps its items while the menu is open.
   bool hasContents_ = false;
   bool hasDaily_ = false;
+  enum class ResetResult : std::uint8_t { kNone, kFailed, kBook, kAll };
+  ResetResult resetResult_ = ResetResult::kNone;
   bool offerSleep_ = false;
   bool sleepRequested_ = false;
   AboutDevice aboutDevice_;

@@ -151,6 +151,9 @@ SCREENS = (
     Screen("menu-clock", "x3", 24, 30),
     Screen("menu-statistics", "x4", 8, 30, "ragged"),
     Screen("menu-daily", "x3", 8, 30, "ragged"),
+    Screen("menu-lifetime", "x4", 8, 30, "ragged"),
+    Screen("menu-streaks", "x3", 8, 30, "ragged"),
+    Screen("menu-reset", "x4", 8, 30, "ragged"),
     # The library, with the row of the open book, and with the mark on its tabs.
     *on_each("menu-books", 34),
     Screen("menu-books-tabs", "x4", 8, 34),

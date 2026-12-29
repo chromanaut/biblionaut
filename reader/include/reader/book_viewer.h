@@ -952,6 +952,9 @@ class BookViewer final : public ui::Screen, private BookMenu::Owner {
   ReadingStats::Day MenuDay(std::size_t daysAgo) const noexcept override {
     return stats_.DayAt(clock_.NowUs(), daysAgo);
   }
+  bool MenuResetStats(ReadingStats::Scope scope) noexcept override {
+    return !tour_.On() && !importer_.Committing() && shelf_.ResetStats(stats_, scope);
+  }
   void MenuClockSet(const core::DateTime& local) noexcept override;
   ReadingStats::Week MenuWeek() const noexcept override { return stats_.LastWeek(clock_.NowUs()); }
   void MenuChooseGoal(std::uint8_t minutes) noexcept override { stats_.ChooseGoal(minutes); }

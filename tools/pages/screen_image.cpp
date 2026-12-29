@@ -110,6 +110,7 @@ class MenuOwner final : public reader::BookMenu::Owner {
       : source_(source), mostMargin_(reader::BookViewer::MostMargin(panel.PageWidth(), panel.PageHeight())) {}
 
   bool daily = false;
+  bool MenuResetStats(reader::ReadingStats::Scope /*scope*/) noexcept override { return false; }
   void MenuClockSet(const core::DateTime& /*local*/) noexcept override {}
   reader::ReadingStats::Day MenuDay(std::size_t daysAgo) const noexcept override {
     constexpr std::array<std::uint8_t, 7> kMinutes = {37, 18, 0, 26, 13, 58, 30};
@@ -346,6 +347,25 @@ void DrawClock(const Drawing& drawing) {
 // Reading statistics, two items before Books, the last item here.
 void DrawStatistics(const Drawing& drawing) {
   constexpr std::array<Action, 4> kActions = {Action::kPrevious, Action::kPrevious, Action::kPrevious, Action::kSelect};
+  DrawMenu(drawing, kActions);
+}
+
+// Wrap to the last item to show the second page of each list.
+void DrawLifetime(const Drawing& drawing) {
+  constexpr std::array<Action, 5> kActions = {Action::kPrevious, Action::kPrevious, Action::kPrevious, Action::kSelect,
+                                              Action::kPrevious};
+  DrawMenu(drawing, kActions);
+}
+
+void DrawStreaks(const Drawing& drawing) {
+  constexpr std::array<Action, 5> kActions = {Action::kPrevious, Action::kPrevious, Action::kPrevious, Action::kSelect,
+                                              Action::kPrevious};
+  DrawMenu(drawing, kActions, true);
+}
+
+void DrawReset(const Drawing& drawing) {
+  constexpr std::array<Action, 8> kActions = {Action::kPrevious, Action::kPrevious, Action::kPrevious, Action::kSelect,
+                                              Action::kPrevious, Action::kSelect,   Action::kNext,     Action::kSelect};
   DrawMenu(drawing, kActions);
 }
 
@@ -774,12 +794,15 @@ struct Screen {
   bool needsClock = false;
 };
 
-constexpr std::array<Screen, 24> kScreens = {Screen{.name = "menu", .draw = DrawTop},
+constexpr std::array<Screen, 27> kScreens = {Screen{.name = "menu", .draw = DrawTop},
                                              Screen{.name = "menu-contents", .draw = DrawContents},
                                              Screen{.name = "menu-text", .draw = DrawText},
                                              Screen{.name = "menu-clock", .draw = DrawClock, .needsClock = true},
                                              Screen{.name = "menu-statistics", .draw = DrawStatistics},
                                              Screen{.name = "menu-daily", .draw = DrawDaily},
+                                             Screen{.name = "menu-lifetime", .draw = DrawLifetime},
+                                             Screen{.name = "menu-streaks", .draw = DrawStreaks},
+                                             Screen{.name = "menu-reset", .draw = DrawReset},
                                              Screen{.name = "menu-about", .draw = DrawAbout},
                                              Screen{.name = "menu-books", .draw = DrawBooks},
                                              Screen{.name = "menu-books-tabs", .draw = DrawBooksTabs},

@@ -59,7 +59,21 @@ Open **Reading statistics** in a book to see the reading time and number of page
 The book also has a progress bar and a speed in characters per minute.
 **Time left** estimates the time to finish this chapter and the book from the end of the displayed page.
 The [reading statistics](reading-stats.md#speed-and-time-left) use the pace of forward turns in this book.
-Back, Done or tapping a row returns to the same item in the top list.
+Back, Done or tapping a figure returns to the same item in the top list.
+
+### Manage statistics
+
+At the end of **Reading statistics**, choose **Manage statistics**.
+**This book** resets its time, pages and pace.
+The session, daily history and lifetime figures keep their counts.
+**All history** starts a new session and clears the figures for every book on the card, including lifetime totals, streaks and daily history.
+Both choices keep reading positions, the daily goal and the clock.
+Choose **Cancel** or Back to leave the figures alone.
+To confirm, choose **Reset this book** or **Clear all history**.
+The menu shows **Reset** or **Cleared** when the save succeeds.
+If the save fails, check the card and try again.
+Clearing history hides older records.
+Their bytes can remain on the card.
 
 ## Daily reading
 

@@ -92,6 +92,7 @@ std::size_t SizeIndex(std::span<const std::uint16_t> sizes, std::uint16_t size) 
 
 constexpr const char* kDailyTitle = "Daily reading";
 constexpr const char* kGoalTitle = "Daily goal";
+constexpr const char* kManageTitle = "Manage statistics";
 constexpr const char* kStatisticsTitle = "Reading statistics";
 enum Statistic : std::uint8_t {
   kSessionTime,
@@ -105,6 +106,7 @@ enum Statistic : std::uint8_t {
   kLifetimeTime,
   kLifetimePages,
   kLifetimeFinished,
+  kManageStats,
   kStatisticCount
 };
 constexpr std::uint64_t kMinuteUs = 60'000'000;
@@ -278,6 +280,7 @@ BookMenu::Took BookMenu::Take(const ui::ScreenPress& press) noexcept {
   }
   const auto result = menu_.Take(press);
   if (result == ui::Menu::Result::kEntered) {
+    resetResult_ = ResetResult::kNone;
     deviceMenu_.Entered(TheMenu().List());
   }
   return TookOf(result);
@@ -378,6 +381,12 @@ std::string BookMenu::MenuTitle(std::uint16_t list) const {
       return kDailyTitle;
     case kGoal:
       return kGoalTitle;
+    case kManage:
+      return kManageTitle;
+    case kResetBook:
+      return "Reset this book?";
+    case kResetAll:
+      return "Clear all history?";
     case kStatistics:
       return kStatisticsTitle;
     case kContents:
@@ -403,6 +412,10 @@ std::size_t BookMenu::MenuCount(std::uint16_t list) const {
       return SummaryStart() + kSummaryCount;
     case kGoal:
       return ReadingStats::kGoals.size();
+    case kManage:
+    case kResetBook:
+    case kResetAll:
+      return 2;
     case kStatistics:
       return kStatisticCount;
     case kContents:
@@ -461,7 +474,24 @@ ui::MenuText BookMenu::MenuTextAt(std::uint16_t list, std::size_t index) const {
       return DayText(owner_.MenuDay(index - 1), index - 1);
     case kGoal:
       return {.label = GoalLabel(ReadingStats::kGoals[index])};
+    case kManage:
+      if (index == 0) {
+        return {.label = "This book", .value = resetResult_ == ResetResult::kBook ? "Reset" : ui::MenuText::kOpens};
+      }
+      return {.label = "All history", .value = resetResult_ == ResetResult::kAll ? "Cleared" : ui::MenuText::kOpens};
+    case kResetBook:
+    case kResetAll:
+      if (index == 0) {
+        return {.label = "Cancel"};
+      }
+      return {
+          .label = list == kResetBook ? "Reset this book" : "Clear all history",
+          .second = list == kResetBook ? "Time, pages and speed" : "All books, days and streaks",
+          .third = resetResult_ == ResetResult::kFailed ? "Save failed. Try again." : "Keeps your reading position"};
     case kStatistics:
+      if (index == kManageStats) {
+        return {.label = kManageTitle, .value = ui::MenuText::kOpens};
+      }
       return StatisticAt(owner_.MenuStatistics(), index);
     case kContents:
       return {.label = owner_.MenuEntryLabel(index), .indent = owner_.MenuEntryDepth(index)};
@@ -482,8 +512,10 @@ std::string_view BookMenu::MenuVerb(std::uint16_t list) const {
       return "Open";
     case kDaily:
       return TheMenu().Mark() == 0 ? "Open" : "Done";
+    case kManage:
+      return "Open";
     case kStatistics:
-      return "Done";
+      return TheMenu().Mark() == kManageStats ? "Open" : "Done";
     case kContents:
       return "Go";
     case kAbout:
@@ -560,7 +592,15 @@ ui::MenuItem BookMenu::MenuItemAt(std::uint16_t list, std::size_t index) const {
     case kGoal:
       return {.kind = ui::MenuItem::Kind::kOption,
               .current = ReadingStats::kGoals[index] == owner_.MenuDay(0).goalMinutes};
+    case kManage:
+      return {.kind = ui::MenuItem::Kind::kList, .list = index == 0 ? kResetBook : kResetAll};
+    case kResetBook:
+    case kResetAll:
+      return {.second = index == 1, .third = index == 1};
     case kStatistics:
+      if (index == kManageStats) {
+        return {.kind = ui::MenuItem::Kind::kList, .list = kManage};
+      }
       return {
           .bar = index == kProgress,
           .heading = index == kSessionTime || index == kBookTime || index == kChapterLeft || index == kLifetimeTime};
@@ -608,6 +648,17 @@ ui::MenuAfter BookMenu::MenuChoose(std::uint16_t list, std::size_t index) {
     }
     case kGoal:
       owner_.MenuChooseGoal(ReadingStats::kGoals[index]);
+      return ui::MenuAfter::kUp;
+    case kResetBook:
+    case kResetAll:
+      if (index == 0) {
+        return ui::MenuAfter::kUp;
+      }
+      if (!owner_.MenuResetStats(list == kResetBook ? ReadingStats::Scope::kBook : ReadingStats::Scope::kAll)) {
+        resetResult_ = ResetResult::kFailed;
+        return ui::MenuAfter::kStay;
+      }
+      resetResult_ = list == kResetBook ? ResetResult::kBook : ResetResult::kAll;
       return ui::MenuAfter::kUp;
     case kDaily:
     case kStatistics:

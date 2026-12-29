@@ -58,6 +58,9 @@ The screens, whose names [Drawing a screen](pages.md#drawing-a-screen) explains:
 | `menu-clock` | X3, margin 24, size 30 | The local date and time, the proposed setting and the button hints |
 | `menu-statistics` | X4, size 30, ragged | Session and book totals, estimated progress, speed and time left |
 | `menu-daily` | X3, size 30, ragged | A daily goal and seven days of reading |
+| `menu-reset` | X4, size 30, ragged | Confirmation before clearing all reading history |
+| `menu-streaks` | X3, size 30, ragged | Weekly totals and reading streaks |
+| `menu-lifetime` | X4, size 30, ragged | Lifetime totals and the link to manage statistics |
 | `menu-books-tabs` | X4, size 34 | The library with the mark on its tabs, and what the buttons then do |
 | `menu-no-books` | Each device, size 34 | A note under tabs, and what the reader can do about it: a hint over a button, or a row to tap |
 | `menu-settings` | Each device, size 34 | The settings beside the library, with the rows that each device has and no title bar |

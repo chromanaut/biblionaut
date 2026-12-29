@@ -623,7 +623,7 @@ def main() -> int:
                                                                               "the mark on 2"]
                and all(line.startswith("book: menu: Text: Serif, ") for line in shown_menus[2:5])
                and shown_menus[3] != shown_menus[4]
-               and "book: menu: Reading statistics, 11 items, the mark on 1" in shown_menus,
+               and "book: menu: Reading statistics, 12 items, the mark on 1" in shown_menus,
                f"the viewer showed the menu's lists as {shown_menus}")
         expect(any(f"laid out in the serif at {SIZES[0]} px" in line for line in menu_lines),
                f"the viewer did not log the new size: {menu_lines}")

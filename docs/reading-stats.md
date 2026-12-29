@@ -3,7 +3,7 @@
 `BookViewer::Statistics()` reports estimated reading time in microseconds, pages and characters for the open book and the session.
 It includes the time so far on the current page.
 Asking twice leaves the counters unchanged.
-The viewer saves each book's totals on the card and keeps the session in memory.
+The viewer saves book and lifetime totals on the card and keeps the session in memory.
 The [book menu](book-menu.md#reading-statistics) shows reading time and pages for each, along with the open book's progress, speed and estimated time left.
 
 ## Timing a page
@@ -97,9 +97,9 @@ The same book identity rules apply to finishes and book totals.
 
 ## Memory
 
-The viewer reserves fixed space for the lifetime totals, seven days and four books.
+On the X3 and X4, `ReadingStats` takes 632 bytes in the viewer, including the lifetime totals, seven days and four books.
 The [shelf](book-shelf.md) uses the same space for the daily file, the lifetime file, a book's statistics and its reading position.
-The session covers all books since startup or the last card retry.
+The session covers all books since startup, the last card retry or the last reset of all history.
 Past sessions can contribute to book totals and daily history.
 The viewer keeps totals for the four most recently opened books in memory and reads the others from the card when they open.
 It matches a book in memory by the hash of its filename, its EPUB size and the checksum of its ZIP directory.
@@ -125,6 +125,22 @@ A failed write leaves the totals in memory for the next save attempt.
 A restart, a card retry or opening enough other books to evict the book discards any unsaved activity.
 The shelf logs errors and lets reading and sleep continue.
 
+## Resetting statistics
+
+The [menu](book-menu.md#manage-statistics) asks for confirmation with Cancel selected.
+Resetting one book writes an empty book record that keeps its lifetime finish flag.
+Only the part of the current visit after the reset can count for the book, within the original page limit.
+This partial page supplies no pace sample.
+The session and lifetime totals keep the whole visit.
+
+Clearing all history writes a new lifetime slot with zero totals and the next generation number.
+Only after a successful write does the viewer clear the cached books, session, current visit time, dates and streaks.
+It reads the generation before using any book or daily figures and ignores figures from older generations.
+The goal is independent of the generation.
+This takes the same number of writes for any library size.
+It does not erase old sectors.
+Older firmware that ignores the generation can still read old records.
+
 ## Files on the card
 
 Each book file in `/.biblionaut/stats` has the [bundle's name](book-shelf.md).
@@ -149,13 +165,16 @@ The table gives the byte offsets of the little-endian fields in each slot.
 | 36 | 8 | Characters |
 | 44 | 8 | Microseconds used for pace |
 | 52 | 8 | Characters used for pace |
-| 60 | 448 | Zeros |
+| 60 | 28 | Zeros |
+| 88 | 4 | Generation |
+| 92 | 416 | Zeros |
 | 508 | 4 | CRC-32 of the preceding 508 bytes |
 
 ### The lifetime file
 
 The file `lifetime` uses the same two slots with magic `BNRL` and version 1.
 Offsets 12, 20 and 28 hold eight bytes each for credited microseconds, pages and books finished.
+Offset 88 holds the four-byte generation, initially zero in all three formats.
 Other unused bytes are zero.
 The viewer adds this session to the time and pages it read at startup, so a repeated save includes each visit once.
 The files save independently, so a power loss can leave the totals out of step.
@@ -179,7 +198,8 @@ The two files save independently, so an interrupted save can leave one more rece
 | 82 | 2 | Last day read |
 | 84 | 2 | Consecutive days ending on that day |
 | 86 | 2 | Longest streak in days |
-| 88 | 420 | Zeros |
+| 88 | 4 | Generation |
+| 92 | 416 | Zeros |
 | 508 | 4 | CRC-32 of the preceding 508 bytes |
 
 Day 1 is 1 January 2000 and day 0 marks an empty record.

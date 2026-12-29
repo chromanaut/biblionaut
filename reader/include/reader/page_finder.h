@@ -224,6 +224,9 @@ class PageFinder final {
   // Where the chapter does not have the id, the place is the one that the goal
   // has. Wanted() then returns the goal with the place found.
   void Go(const Goal& goal, std::string_view id = {}) noexcept;
+  // False for a missing id or one past the chapter's text. A footnote
+  // must not fall back to the first or last page in either case.
+  bool FoundId() const noexcept { return foundId_; }
   void GoWhereLeft(const epub::SavedPlace& place) noexcept;
   // Begins the last search again, from its chapter's record. Call this when the
   // search returned kNotImported and the chapter has since been imported, when
@@ -486,6 +489,7 @@ class PageFinder final {
   InChapter toFind_ = InChapter::kNothing;
   epub::SavedPlace left_;
   std::string id_;
+  bool foundId_ = false;
   // The start of the goal's chapter does not have the page.
   bool needsWhole_ = false;
   Seek seek_ = Seek::kRecord;

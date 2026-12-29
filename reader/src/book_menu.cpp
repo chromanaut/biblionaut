@@ -240,7 +240,9 @@ constexpr std::string_view kTextSample =
 BookMenu::BookMenu(Owner& owner, DeviceSettings& device, core::TraceStream& stream) noexcept
     : owner_(owner), stream_(stream), deviceMenu_(device, menu_.Page(), stream) {}
 
-void BookMenu::Open() noexcept {
+void BookMenu::Open(std::span<const Footnote> footnotes) noexcept {
+  footnotes_ = footnotes;
+  chosenFootnote_.reset();
   hasContents_ = owner_.MenuChosen().entries > 0;
   hasDaily_ = owner_.MenuDay(0).number != 0;
   deviceMenu_.Open();
@@ -380,6 +382,8 @@ std::string BookMenu::MenuTitle(std::uint16_t list) const {
       return kGoalTitle;
     case kStatistics:
       return kStatisticsTitle;
+    case kFootnotes:
+      return "Footnotes";
     case kContents:
       return "Contents";
     case kAbout:
@@ -397,14 +401,16 @@ std::size_t BookMenu::MenuCount(std::uint16_t list) const {
   switch (list) {
     case kTop:
       // Text, Reading statistics, About and Books, plus the optional items.
-      return std::size_t{4} + (hasContents_ ? 1 : 0) + (hasDaily_ ? 1 : 0) + deviceMenu_.Count(DeviceMenu::kSettings) +
-             (offerSleep_ ? 1 : 0);
+      return std::size_t{4} + (footnotes_.empty() ? 0 : 1) + (hasContents_ ? 1 : 0) + (hasDaily_ ? 1 : 0) +
+             deviceMenu_.Count(DeviceMenu::kSettings) + (offerSleep_ ? 1 : 0);
     case kDaily:
       return SummaryStart() + kSummaryCount;
     case kGoal:
       return ReadingStats::kGoals.size();
     case kStatistics:
       return kStatisticCount;
+    case kFootnotes:
+      return footnotes_.size();
     case kContents:
       return owner_.MenuChosen().entries;
     case kAbout:
@@ -444,6 +450,9 @@ ui::MenuText BookMenu::MenuTextAt(std::uint16_t list, std::size_t index) const {
           return {.label = kStatisticsTitle, .value = ui::MenuText::kOpens};
         case TopItem::kBooks:
           return {.label = "Books", .value = ui::MenuText::kOpens};
+        case TopItem::kFootnotes:
+          return {.label = footnotes_.size() == 1 ? footnotes_.front().Title() : "Footnotes",
+                  .value = ui::MenuText::kOpens};
         case TopItem::kContents:
           return {.label = "Contents", .value = ui::MenuText::kOpens};
         case TopItem::kAbout:
@@ -463,6 +472,8 @@ ui::MenuText BookMenu::MenuTextAt(std::uint16_t list, std::size_t index) const {
       return {.label = GoalLabel(ReadingStats::kGoals[index])};
     case kStatistics:
       return StatisticAt(owner_.MenuStatistics(), index);
+    case kFootnotes:
+      return {.label = footnotes_[index].Title(), .value = ui::MenuText::kOpens};
     case kContents:
       return {.label = owner_.MenuEntryLabel(index), .indent = owner_.MenuEntryDepth(index)};
     case kAbout:
@@ -479,6 +490,7 @@ std::string_view BookMenu::MenuVerb(std::uint16_t list) const {
   }
   switch (list) {
     case kTop:
+    case kFootnotes:
       return "Open";
     case kDaily:
       return TheMenu().Mark() == 0 ? "Open" : "Done";
@@ -536,6 +548,11 @@ ui::MenuItem BookMenu::MenuItemAt(std::uint16_t list, std::size_t index) const {
           return {.kind = ui::MenuItem::Kind::kAction, .second = true};
         case TopItem::kSetting:
           return deviceMenu_.ItemAt(DeviceMenu::kSettings, row.setting);
+        case TopItem::kFootnotes:
+          if (footnotes_.size() > 1) {
+            return {.kind = ui::MenuItem::Kind::kList, .list = kFootnotes};
+          }
+          [[fallthrough]];
         case TopItem::kBooks:
           return {.kind = ui::MenuItem::Kind::kAction};
         case TopItem::kDaily:
@@ -564,6 +581,8 @@ ui::MenuItem BookMenu::MenuItemAt(std::uint16_t list, std::size_t index) const {
       return {
           .bar = index == kProgress,
           .heading = index == kSessionTime || index == kBookTime || index == kChapterLeft || index == kLifetimeTime};
+    case kFootnotes:
+      return {.kind = ui::MenuItem::Kind::kAction};
     case kContents:
       return {.kind = ui::MenuItem::Kind::kOption, .current = index == owner_.MenuChosen().entry};
     case kAbout:
@@ -595,6 +614,9 @@ ui::MenuAfter BookMenu::MenuChoose(std::uint16_t list, std::size_t index) {
         case TopItem::kSleepNow:
           sleepRequested_ = true;
           return ui::MenuAfter::kClose;
+        case TopItem::kFootnotes:
+          chosenFootnote_ = 0;
+          return ui::MenuAfter::kClose;
         case TopItem::kBooks:
           owner_.MenuBooks();
           return ui::MenuAfter::kClose;
@@ -612,6 +634,9 @@ ui::MenuAfter BookMenu::MenuChoose(std::uint16_t list, std::size_t index) {
     case kDaily:
     case kStatistics:
       return ui::MenuAfter::kUp;
+    case kFootnotes:
+      chosenFootnote_ = index;
+      return ui::MenuAfter::kClose;
     case kContents:
       return owner_.MenuChooseEntry(index) ? ui::MenuAfter::kClose : ui::MenuAfter::kStay;
     default:
@@ -621,6 +646,12 @@ ui::MenuAfter BookMenu::MenuChoose(std::uint16_t list, std::size_t index) {
 }
 
 BookMenu::TopRow BookMenu::TopRowAt(std::size_t index) const noexcept {
+  if (!footnotes_.empty()) {
+    if (index == 0) {
+      return {.item = TopItem::kFootnotes};
+    }
+    --index;
+  }
   if (hasContents_) {
     if (index == 0) {
       return {.item = TopItem::kContents};

@@ -7,6 +7,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "core/clock.h"
 #include "core/display.h"
@@ -33,6 +34,7 @@
 #include "reader/book_tour.h"
 #include "reader/card_paths.h"
 #include "reader/displayed_page.h"
+#include "reader/footnote.h"
 #include "reader/foreground_import.h"
 #include "reader/import_ahead.h"
 #include "reader/import_memory.h"
@@ -77,6 +79,10 @@ namespace bn::reader {
 //   next chapter        the next chapter, from its start
 //   previous chapter    the previous chapter, from its start
 //   select, menu        the menu, from the page shown
+//
+// The menu offers the footnotes referenced on the page shown. A footnote
+// covers that page like the menu. Next and previous turn within the note,
+// and Back, Select or turning past either end returns to the book.
 //
 // The menu (reader/book_menu.h) is a separate page, drawn as a page of text is
 // and shown with a fast refresh: a row for each item of the list shown, under
@@ -690,6 +696,7 @@ class BookViewer final : public ui::Screen, private BookMenu::Owner {
     kDrawing,      // The drawer is reading the page's blocks again and placing its glyphs.
     kPicturing,    // The viewer is making the page's pictures that the cache does not have.
     kShowing,      // The panel is showing the page.
+    kFootnote,     // A footnote covers the page until the next press.
     kMenu,         // The menu is on the panel, or on its way to it.
     kImporting,  // The importer is importing the chapter that the finder looked for (ForegroundImport records how far).
     kSleepScreen,  // ViewerSleep prepares the final screen and puts the panel to sleep.
@@ -758,6 +765,10 @@ class BookViewer final : public ui::Screen, private BookMenu::Owner {
   // Passes every press that waits to the menu, in order, and shows the menu
   // once after them, unless one of them closed it.
   void TakeMenuPresses() noexcept;
+  void BeginFootnote(std::size_t index) noexcept;
+  void DrawFootnote() noexcept;
+  void MissingFootnote() noexcept;
+  void TakeFootnotePress() noexcept;
   // Does what a button requested, if the viewer can do it from the page that is
   // shown or pending. Returns true if the finder is now looking for a page.
   bool TakeAsked() noexcept;
@@ -1004,6 +1015,16 @@ class BookViewer final : public ui::Screen, private BookMenu::Owner {
   bool menuChanged_ = false;
   // The open book's table of contents, which the menu lists.
   MenuContents contents_{clock_, stream_};
+
+  // Only a completed book refresh replaces these. While a footnote is
+  // open, page_ and displayed_ still describe the page underneath it.
+  std::vector<Footnote> footnotes_;
+  struct Preview {
+    std::size_t index = 0;
+    std::optional<layout::ChapterPlace> start;
+    bool more = false;
+  };
+  std::optional<Preview> preview_;
 
   // The faces, and the reading choices.
   draw::FontImage& fonts_;

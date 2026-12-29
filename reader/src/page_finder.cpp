@@ -145,6 +145,7 @@ void PageFinder::Go(const Goal& goal, std::string_view id) noexcept {
   reader_.GiveUp();
   goal_ = goal;
   id_ = id;
+  foundId_ = false;
   toFind_ = id.empty() ? InChapter::kNothing : InChapter::kId;
   needsWhole_ = false;
   seek_ = Seek::kRecord;
@@ -324,6 +325,7 @@ PageFinder::Found PageFinder::SeekStep() noexcept {
         // An id after all of the chapter's text is on its last page.
         goal_.entry = Entry::kEnd;
       } else {
+        foundId_ = true;
         goal_.place = ChapterPlace{.block = place.block, .into = place.into};
       }
       return Found::kSeeking;

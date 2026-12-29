@@ -31,6 +31,7 @@ add_library(bn_reader_base STATIC
   src/cover_search.cpp
   src/device_settings.cpp
   src/displayed_page.cpp
+  src/footnote_range.cpp
   src/foreground_import.cpp
   src/gray_rows.cpp
   src/import_ahead.cpp

@@ -109,6 +109,142 @@ TEST(BookViewer, GroupsFiveReferencesUnderOneMenuItemInReadingOrder) {
   EXPECT_EQ(fixture.Where(), "chapter 1 at 0+0");
 }
 
+TEST(BookViewer, FollowsNestedFootnotesAndRestoresEachPage) {
+  Fixture fixture;
+  fixture.giveUpMemory = true;
+  Open(fixture, "<p>xx<sup><a href='c1.xhtml#endnote_text_5'>5</a></sup></p>",
+       "<p id='endnote_text_5'>xx</p>"
+       "<p>xx<sup><a id='footnote_reference_1' href='#footnote_number_1'>a</a></sup>"
+       " xx<sup><a href='#footnote_number_2'>b</a></sup></p>"
+       "<p><sup><a id='footnote_number_1' href='#footnote_reference_1'>a</a></sup> xx</p>"
+       "<p id='footnote_number_2'>xxx<sup><a href='#endnote_text_5'>5</a></sup></p>"
+       "<p id='endnote_text_6'>xxxx</p>");
+  const auto book = fixture.display.shownLevels;
+  ASSERT_TRUE(fixture.Choose({"Footnote 5"}));
+  const auto parent = fixture.display.shownLevels;
+  fixture.SwipeDown();
+  fixture.Settle();
+  ASSERT_TRUE(fixture.viewer->MenuOpen());
+  ASSERT_EQ(fixture.viewer->ShownMenuCount(), 2U);
+  EXPECT_EQ(fixture.viewer->ShownMenuLabel(0), "Footnote a");
+  EXPECT_EQ(fixture.viewer->ShownMenuLabel(1), "Footnote b");
+  fixture.TouchBack();
+  fixture.Settle();
+  EXPECT_EQ(fixture.display.shownLevels, parent);
+  for (const auto* label : {"Footnote a", "Footnote b"}) {
+    ASSERT_TRUE(fixture.Choose({label}));
+    EXPECT_NE(fixture.display.shownLevels, parent);
+    // Neither the raised return link nor the cycle offers another menu.
+    fixture.Go(Button::kConfirm);
+    EXPECT_FALSE(fixture.viewer->MenuOpen());
+    EXPECT_EQ(fixture.display.shownLevels, parent);
+  }
+  fixture.Go(Button::kBack);
+  EXPECT_EQ(fixture.display.shownLevels, book);
+  EXPECT_EQ(fixture.viewer->Shown(), 2U);
+}
+
+TEST(BookViewer, StopsAtTheNextMarkedFootnoteOrTheEndOfItsContainer) {
+  Fixture fixture;
+  Open(fixture, "<p>xx<sup><a href='c1.xhtml#a'>1</a><a href='c1.xhtml#b'>2</a></sup></p>",
+       "<aside id='a' role='doc-footnote'><p>xx</p><p>xxx</p></aside>"
+       "<aside id='b' role='doc-footnote'><p>xxxx</p><p>xxx</p></aside><p>xx</p>");
+  ASSERT_TRUE(fixture.Choose({"Footnotes", "Footnote 1"}));
+  EXPECT_EQ(fixture.viewer->Glyphs().size(), 5U);
+  fixture.Go(Button::kBack);
+  ASSERT_TRUE(fixture.Choose({"Footnotes", "Footnote 2"}));
+  EXPECT_EQ(fixture.viewer->Glyphs().size(), 7U);
+}
+
+TEST(BookViewer, ReturnsFromAMissingNestedFootnoteToTheLaterPageThatLinkedIt) {
+  Fixture fixture;
+  std::string notes = "<aside role='doc-endnote' id='n'>";
+  for (int i = 0; i < 7; ++i) {
+    notes += "<p>xx</p>";
+  }
+  notes += "<p>xx<sup><a href='#missing'>a</a></sup></p></aside><p>xxx</p>";
+  Open(fixture, "<p>xx<sup><a href='c1.xhtml#n'>1</a></sup></p>", notes);
+  ASSERT_TRUE(fixture.Choose({"Footnote 1"}));
+  const auto first = fixture.viewer->Lines().front().Place();
+  fixture.Go(Button::kDown);
+  const auto second = fixture.viewer->Lines().front().Place();
+  ASSERT_GT(second, first);
+  ASSERT_TRUE(fixture.Choose({"Footnote a"})) << fixture.AllLines();
+  EXPECT_TRUE(fixture.Said("book: footnote unavailable"));
+  fixture.Go(Button::kBack);
+  EXPECT_EQ(fixture.viewer->Lines().front().Place(), second);
+  fixture.Go(Button::kUp);
+  EXPECT_EQ(fixture.viewer->Lines().front().Place(), first);
+  fixture.Go(Button::kBack);
+  EXPECT_EQ(fixture.Where(), "chapter 1 at 0+0");
+}
+
+TEST(BookViewer, LimitsTheDepthOfNestedFootnotesAndReturnsOneLevelAtATime) {
+  Fixture fixture;
+  std::string notes;
+  for (int level = 1; level <= 9; ++level) {
+    const auto next = std::to_string(level + 1);
+    notes.append("<p id='n").append(std::to_string(level)).append("'>xx<sup><a href='#n");
+    notes.append(next).append("'>").append(next).append("</a></sup></p>");
+  }
+  Open(fixture, "<p>xx<sup><a href='c1.xhtml#n1'>1</a></sup></p>", notes);
+  for (unsigned level = 1; level <= 8; ++level) {
+    ASSERT_TRUE(fixture.Choose({"Footnote " + std::to_string(level)}));
+    ASSERT_EQ(fixture.viewer->Lines().front().block, level - 1);
+  }
+  // At the limit Select returns, just as it does in a note without links.
+  fixture.Go(Button::kConfirm);
+  ASSERT_FALSE(fixture.viewer->MenuOpen());
+  for (unsigned level = 7; level > 0; --level) {
+    EXPECT_EQ(fixture.viewer->Lines().front().block, level - 1);
+    fixture.Go(Button::kBack);
+  }
+  EXPECT_EQ(fixture.viewer->Shown(), 2U);
+  EXPECT_EQ(fixture.Where(), "chapter 1 at 0+0");
+}
+
+TEST(BookViewer, StopsUnmarkedFootnotesAtTheNextTargetAndKeepsAmbiguousLinksShort) {
+  Fixture fixture;
+  Open(fixture, "<p>xx<sup><a href='c1.xhtml#endnote_text_1'>1</a><a href='c1.xhtml#other'>2</a></sup></p>",
+       "<p id='endnote_text_1'>xx</p><p>xxx</p><p id='endnote_text_2'>xxxx</p>"
+       "<p id='other'>xxx</p><p>xxxx</p>");
+  ASSERT_TRUE(fixture.Choose({"Footnotes", "Footnote 1"}));
+  EXPECT_EQ(fixture.viewer->Glyphs().size(), 5U);
+  fixture.Go(Button::kBack);
+  ASSERT_TRUE(fixture.Choose({"Footnotes", "Footnote 2"}));
+  EXPECT_EQ(fixture.viewer->Glyphs().size(), 3U);
+}
+
+TEST(BookViewer, FindsTheSecondFootnoteBeyondAPartialImport) {
+  Fixture fixture;
+  std::string notes = "<p id='endnote_text_1'>xx</p>";
+  for (int i = 0; i < 2400; ++i) {
+    notes += "<p>xx xx xx xx</p>";
+  }
+  notes += "<p id='endnote_text_2'>xxx</p>";
+  Open(fixture, "<p>xx<sup><a href='c1.xhtml#endnote_text_1'>1</a></sup></p>", notes);
+  ASSERT_TRUE(fixture.Choose({"Footnote 1"}));
+  fixture.Go(Button::kDown);
+  EXPECT_TRUE(fixture.Said("book: chapter 2: its start imported")) << fixture.AllLines();
+  EXPECT_EQ(fixture.StateOf("book", 1), bn::epub::ChapterState::kWhole);
+  EXPECT_EQ(fixture.viewer->Shown(), 1U) << fixture.AllLines();
+  EXPECT_GT(fixture.viewer->Lines().front().block, 0U);
+  fixture.Go(Button::kBack);
+  EXPECT_EQ(fixture.Where(), "chapter 1 at 0+0");
+}
+
+TEST(BookViewer, SleepingInANestedFootnoteKeepsTheBookPosition) {
+  Fixture fixture;
+  Open(fixture, "<p>xx<sup><a href='c1.xhtml#a'>1</a></sup></p>",
+       "<p id='a'>xx<sup><a href='#b'>2</a></sup></p><p id='b'>xxx</p>");
+  ASSERT_TRUE(fixture.Choose({"Footnote 1"}));
+  ASSERT_TRUE(fixture.Choose({"Footnote 2"}));
+  fixture.viewer->Sleep();
+  fixture.Settle();
+  EXPECT_EQ(fixture.viewer->CurrentState(), BookViewer::State::kAsleep);
+  EXPECT_EQ(fixture.LeftAt("book"), "chapter 1 at 0+0");
+}
+
 TEST(BookViewer, TurnsWithinALongFootnoteAndReturnsToTheSamePage) {
   Fixture fixture;
   std::string note;

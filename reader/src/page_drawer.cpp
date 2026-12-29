@@ -288,7 +288,7 @@ bool PageDrawer::Step() noexcept {
           // A raised number at the start of a note usually links back
           // to the text. Some publishers also name that target explicitly.
           const bool backlink =
-              characters_ == 0 && ((head_.style.breaking & epub::kBreakNote) != 0 || item.text.ends_with("-backlink"));
+              Footnote::Backlink(item.text) || (characters_ == 0 && (head_.style.breaking & epub::kBreakNote) != 0);
           if (item.link == epub::LinkKind::kNote && !backlink && footnotes_.size() < kMostFootnotes) {
             reference_.emplace();
             reference_->chapter = item.chapter;

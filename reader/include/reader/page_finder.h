@@ -253,6 +253,9 @@ class PageFinder final {
   // the pager has finished; then PagingDone() returns the result.
   bool PageStep() noexcept;
   Found PagingDone() noexcept;
+  // Resume the search in the whole chapter if the caller needs more than
+  // the imported start, for example to find the end of a footnote.
+  Found NeedsWhole() noexcept;
 
   // The page found: its chapter, where it begins and ends, and its lines. The
   // lines stay unchanged until another page begins, whether the finder lays it
@@ -424,10 +427,6 @@ class PageFinder final {
 
   // Whether only the start of the open chapter is imported.
   bool OpenIsStart() const noexcept { return openRecord_.state == epub::ChapterState::kStarted; }
-  // The start of the chapter does not have the goal's page: the search goes on
-  // in the whole chapter, with its goal unchanged, or ends with kNotImported
-  // where the viewer has still to import that.
-  Found NeedsWhole() noexcept;
   // Finds where in the open chapter the book was left, or where the id is.
   void FindLeft() noexcept;
   void FindId() noexcept;

@@ -242,14 +242,14 @@ constexpr std::string_view kTextSample =
 BookMenu::BookMenu(Owner& owner, DeviceSettings& device, core::TraceStream& stream) noexcept
     : owner_(owner), stream_(stream), deviceMenu_(device, menu_.Page(), stream) {}
 
-void BookMenu::Open(std::span<const Footnote> footnotes) noexcept {
+void BookMenu::Open(std::span<const Footnote> footnotes, bool notesOnly) noexcept {
   footnotes_ = footnotes;
   chosenFootnote_.reset();
   hasContents_ = owner_.MenuChosen().entries > 0;
   hasDaily_ = owner_.MenuDay(0).number != 0;
   deviceMenu_.Open();
   static_cast<void>(deviceMenu_.SyncLight());
-  menu_.Open(kTop);
+  menu_.Open(notesOnly ? kFootnotes : kTop);
 }
 
 BookMenu::Took BookMenu::Take(const ui::ScreenPress& press) noexcept {

@@ -525,6 +525,7 @@ A build option can make a firmware that checks one thing on a device, or that do
 | `-DBN_GLYPH_TRIAL=ON` with the book viewer and tour | Draws printable ASCII in Noto Serif Regular on the X4 and stores the pictures in the trial pack's last MiB | [X4 glyph trial](render-check.md#the-x4-viewer-through-the-glyph-store) |
 | `-DBN_RUNTIME_BOOK=path` with the X4 glyph trial and reader plan | Measures and draws the 31 px sample from the TrueType file in flash, using a private folder on the card | [31 px trial](render-check.md#reading-the-same-31-px-book-on-x4) |
 | `-DBN_RUNTIME_MIXED=ON` with `BN_RUNTIME_BOOK` set to `mixed.epub` | Uses the installed fonts and the runtime face together on an illustrated X4 page | [Mixed pages](render-check.md#mixed-pages-on-x4) |
+| `-DBN_RUNTIME_SIZES=ON` with `BN_RUNTIME_BOOK` set to `menu.epub` | Changes the size through the Text menu and resumes at the saved passage | [Live size changes on X4](render-check.md#live-size-changes-on-x4) |
 | `-DBN_RUNTIME_SIZES=ON` with `BN_RUNTIME_BOOK` set to `sizes.epub` or `range.epub` | Compares measuring three sizes at startup and on demand on an illustrated X4 page, optionally with `BN_READER_SEED` set to `body.seed` | [Three sizes on X4](render-check.md#three-sizes-on-x4) |
 | `-DBN_CRASH_TEST=fault`, `abort`, `oom`, `stack` or `hang` | Crashes on purpose, to produce a crash report | [Diagnostics](diagnostics.md#crash-reports) |
 

@@ -25,16 +25,26 @@ enum class SleepScreen : std::uint8_t {
 // "the cover", "a band over the page" or "a plain page".
 const char* SleepScreenName(SleepScreen screen) noexcept;
 
-// A complete record for one card. The size step travels between devices
-// even when their fonts use different pixel sizes for the same step.
+// The physical size of an em as an exact ratio. Keep the original pair
+// when another panel has to round the result or limit the size.
+struct BodySize {
+  std::uint16_t pixels = 0;
+  std::uint16_t pixelsPerInch = 0;
+
+  bool Valid() const noexcept { return pixels != 0 && pixelsPerInch != 0; }
+  // Round once to the nearest pixel. Zero means no usable size or density.
+  std::uint16_t AtDensity(std::uint16_t density) const noexcept;
+  bool operator==(const BodySize&) const noexcept = default;
+};
+
+// A complete record for one card.
 struct ReaderSettings {
   // The most bytes of the open book's path: the most a path on the card
   // holds.
   static constexpr std::size_t kMostPathBytes = 255;
 
-  // The size's position in the fonts image's list of sizes, 0 for the
-  // first.
-  std::uint8_t sizeStep = 0;
+  // No preference until the reader chooses a size.
+  BodySize bodySize;
   draw::FaceRole kind = draw::FaceRole::kSerif;
   layout::Justification justification = layout::Justification::kRagged;
   SleepScreen sleepScreen = SleepScreen::kCover;

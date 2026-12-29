@@ -157,7 +157,6 @@ TEST(SettingsScreen, ListsTheDevicesSettingsUnderTheTabs) {
 
 TEST(SettingsScreen, WritesAChoiceToTheCardWhileThePanelShowsIt) {
   Settings at;
-  at.session.StartAt(std::vector<std::uint16_t>{20, 30}, 30);
   at.Enter();
   at.Go(Button::kConfirm);
   EXPECT_EQ(at.screen.Menu().Title(), "Sleep screen");
@@ -173,7 +172,7 @@ TEST(SettingsScreen, WritesAChoiceToTheCardWhileThePanelShowsIt) {
   EXPECT_EQ(at.OnCard()->sleepScreen, SleepScreen::kBand);
   // The rest of the record is what a start without settings has.
   EXPECT_EQ(at.OnCard()->Book(), "");
-  EXPECT_EQ(at.OnCard()->sizeStep, 1);
+  EXPECT_FALSE(at.OnCard()->bodySize.Valid());
   EXPECT_FALSE(at.OnCard()->light);
   EXPECT_FALSE(at.screen.WorkWaiting());
   at.Settle();

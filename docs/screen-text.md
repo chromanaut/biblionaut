@@ -30,6 +30,9 @@ The [menu drawer](menus.md#drawing-a-menu) and the [parts of a page](page-parts.
 - **It lays out a paragraph as a page of a book has it** (`PlaceParagraph()`), for a sample of a book's text, such as the one on the menu's [Text page](book-menu.md#the-text-page).
   The paragraph setter that lays out the pages breaks its lines and its words ([The paragraph setter](paragraph-setter.md)), and the face setting answers what it answers for a paragraph about which the book says nothing: how its lines are aligned, as the reader chose, how high they are, and what a hyphen costs.
   Its caller lends the setter: the book viewer's page finder has one, which does nothing while the menu is open (`PageFinder::LendSetter()`).
+  For a family with a runtime range the sample asks the paragraph source for the chosen size, using its line height and baseline when available.
+  A sample outside the source's coverage falls back as a whole to the installed reading face.
+  The labels and controls still use the screen faces.
   With no setter, as while the viewer has given up the memory that it lays out pages in, the paragraph has plain lines, as `PlaceLines()` places them.
 
 A text's width counts its glyphs' pictures from its first glyph's pen to the end of its last picture, so a text placed from the right edge touches that edge.

@@ -1,3 +1,4 @@
+#include <cstdint>
 #include <string_view>
 
 #include "core/power.h"
@@ -13,6 +14,8 @@ namespace bn::hw {
 core::PowerControls DevicePower::Controls() const noexcept { return SystemDevice().traits.power; }
 
 const char* DeviceName() noexcept { return SystemDevice().name; }
+
+std::uint16_t PanelDensity() noexcept { return SystemDevice().traits.pixelsPerInch; }
 
 bool HasButtonRow() noexcept { return SystemDevice().traits.buttonRow; }
 

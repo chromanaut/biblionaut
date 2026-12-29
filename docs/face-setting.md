@@ -15,7 +15,7 @@ So code that only records a choice, such as the reader's settings ([Settings](se
   The caller passes the book's body class in with these choices.
   `Choose()` uses the family number in the reading choices, zero by default, within the chosen role in the [font catalog](fonts.md#reading-the-image).
   `Family()` reports the selected family.
-  `Choices()` reports its role, the size step and width the setting actually uses along with the other choices.
+  `Choices()` reports its role, the body size and width the setting actually uses along with the other choices.
 - **The hyphenator of a run's language breaks the run's words**, and no hyphenator ever breaks a heading's words.
   The code that opens a chapter (the book viewer, the pages check or `bn-pages`) works out which hyphenator, if any, serves each of the chapter's languages and the book's language, and passes that to the setting (`HyphenateIn()`).
   The setting assigns no hyphenator to a run in a language that no hyphenator serves ([Choosing a table by language](hyphenation.md#choosing-a-table-by-language)).
@@ -23,7 +23,12 @@ So code that only records a choice, such as the reader's settings ([Settings](se
   `Hyphenators()` exposes this selection to the [pagination key](pagination-key.md).
 - **Sizes come from the image.**
   The setting uses the 16 smallest sizes at which the chosen family has a regular face, or all of them if it has fewer.
-  The reader's size is the step nearest to the size the reader chose.
+  By default the reader's size is the step nearest to the size the reader chose.
+  A runtime paragraph source attached before `Choose()` can return an inclusive pixel range from `BodySizes()` for the chosen family.
+  After forgetting its old styles the setting calls `ChooseBody()` with the effective size.
+  A repeated choice of the same size keeps the same measured faces and fallback decisions.
+  The setting limits the requested body size to that range without expanding the list of installed sizes.
+  It uses the resulting body size for CSS scaling and lengths, and still selects the nearest installed step for ordinary runs and fallback.
   A run's target size is the reader's size, multiplied by the proportion of it that the block's record specifies as the block's size, multiplied by the proportion of the block's size that the run's style specifies as the run's size.
   The setting chooses for the run's text the step nearest to that target size, and the smaller of two equally near steps.
   So a footnote whose target size is below the lowest step is laid out at the lowest step, and a heading whose target size is above the top step is laid out at the top step.

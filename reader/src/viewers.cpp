@@ -92,6 +92,7 @@ Shell* ViewBookShell(App& app, bool tour, std::string_view justify, std::optiona
     viewer->UseGivenMargin();
   }
   viewer->PageLines(lines);
+  viewer->UseSizeDensity(device.pixelsPerInch);
   viewer->UseFastBookSelection(device.fastBookSelection);
   viewer->UseFastChapters(device.fastChapters);
   if (device.halfAtStart) {

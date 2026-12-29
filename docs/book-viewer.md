@@ -226,6 +226,7 @@ The [face setting](face-setting.md) selects fonts for each block and the [line p
 The [page drawer](page-drawer.md) combines text and pictures in the panel’s grays.
 
 The [mixed font check](render-check.md#mixing-a-runtime-face-with-installed-glyphs) calls `UseParagraphFace()` and supplies the matching panel glyph source before the viewer prepares its first page.
+Attach an adjustable paragraph source before `Start()` so the viewer applies the saved size within that family’s range.
 Both sources must outlive the viewer and keep the same glyph selection at each size throughout.
 The [CSS size check](render-check.md#several-sizes-on-one-page) keeps three such selections available on one page, including [on the X4](render-check.md#three-sizes-on-x4).
 The check uses separate book files because the saved settings and page count keys describe only the installed faces.
@@ -393,7 +394,7 @@ The viewer opens a book where it was left if the saved place belongs to the book
 It opens a book at its saved place by searching forward from that place for a page to show.
 If the chapter where the book was left and every chapter after it have nothing to show, as can happen once the book's bundle has been made again, the viewer opens the book at its start and logs this (`book: nothing to show from where it was left: the viewer opens it at its start`).
 Each run begins in the size and typeface that the settings keep, which are the same for every book, whatever size and typeface a book was left in ([The reader's settings](settings.md)).
-The viewer resolves the saved name in the current font image before applying the size step, so changing the order of families preserves the choice.
+The viewer resolves the saved name in the current font image before choosing the available size nearest the requested pixels, so changing the order of families preserves the choice.
 The page then begins with the line that holds the place, so for a book left in another size, the viewer saves the place again as that line's place.
 On a tour the viewer neither reads nor saves a place or its settings, so that every tour is the same.
 
@@ -726,7 +727,7 @@ The page after it came in the same way.
 The next run, with nothing pressed, reads the settings and opens the book that was open, the second, where it was left, in the size chosen in the menu ([The reader's settings](settings.md)):
 
 ```
-book: its settings are read: size 4 of the image's, the serif, ragged; asleep, the cover
+book: its settings are read: 34 px at 217 ppi, the serif, ragged; asleep, the cover
 book: 2-jane-austen_pride-and-prejudice.epub: 65 chapters, its body serif; laid out in the serif at 34 px
 book: where it was left: chapter 1 at 0+0
 book: chapter 1: restored 1 page

@@ -56,11 +56,23 @@ constexpr std::array<std::array<const char*, 7>, 7> kSizeNames = {{
     {"Smallest", "Smaller", "Small", "Medium", "Large", "Larger", "Largest"},
 }};
 
-// The name of the size at `index` of `count`, or its number from 1 and how many
-// there are.
-std::string SizeLabel(std::size_t index, std::size_t count) {
+std::size_t SizeCount(const BookMenu::Chosen& chosen) noexcept {
+  const auto range = chosen.bodySizes;
+  return range.Valid() ? std::size_t{range.last} - range.first + 1 : chosen.sizes.size();
+}
+
+// The caller checks the index against SizeCount first.
+std::uint16_t SizeAt(const BookMenu::Chosen& chosen, std::size_t index) noexcept {
+  return chosen.bodySizes.Valid() ? static_cast<std::uint16_t>(chosen.bodySizes.first + index) : chosen.sizes[index];
+}
+
+std::string SizeLabel(const BookMenu::Chosen& chosen, std::size_t index) {
+  const auto count = SizeCount(chosen);
   if (index >= count) {
     return {};
+  }
+  if (chosen.bodySizes.Valid()) {
+    return std::to_string(SizeAt(chosen, index)) + " px";
   }
   return count <= kSizeNames.size() ? std::string(kSizeNames[count - 1][index])
                                     : std::to_string(index + 1) + " of " + std::to_string(count);
@@ -79,8 +91,14 @@ std::string Lower(std::string text) {
   return text;
 }
 
-// The position among `sizes` of `size`, or of the size nearest it.
-std::size_t SizeIndex(std::span<const std::uint16_t> sizes, std::uint16_t size) noexcept {
+// Position of the effective body size in the slider.
+std::size_t SizeIndex(const BookMenu::Chosen& chosen) noexcept {
+  const auto range = chosen.bodySizes;
+  if (range.Valid()) {
+    return static_cast<std::size_t>(std::clamp(chosen.size, range.first, range.last) - range.first);
+  }
+  const auto sizes = chosen.sizes;
+  const auto size = chosen.size;
   std::size_t nearest = 0;
   for (std::size_t index = 1; index < sizes.size(); ++index) {
     if (std::abs(int{sizes[index]} - int{size}) < std::abs(int{sizes[nearest]} - int{size})) {
@@ -227,6 +245,10 @@ ui::MenuText StatisticAt(const BookMenu::Statistics& stats, std::size_t index) {
   }
 }
 
+// A paragraph covered by the runtime trial's small character set.
+constexpr std::string_view kRuntimeSample =
+    "The office was still dark when the first flight came in. A soft wind ruffled the flags on the roof.";
+
 // The sample that the Text page shows below its controls, in what they choose:
 // the start of Herman Melville's Moby-Dick (1851), which is in the public
 // domain. Its dashes are em dashes, U+2014.
@@ -309,7 +331,8 @@ void BookMenu::Draw(ui::MenuDrawer& drawer, ui::GlyphPanel& panel, std::uint16_t
   SyncLight();
   ui::TextSample sample;
   if (TextOpen()) {
-    sample = {.text = kTextSample, .page = page, .margin = menu_.Page().ValueAt(kMarginRow)};
+    const auto text = owner_.MenuChosen().bodySizes.Valid() ? kRuntimeSample : kTextSample;
+    sample = {.text = text, .page = page, .margin = menu_.Page().ValueAt(kMarginRow)};
   }
   menu_.Draw(drawer, panel, margin, sample);
 }
@@ -445,11 +468,11 @@ ui::MenuText BookMenu::MenuTextAt(std::uint16_t list, std::size_t index) const {
         case TopItem::kText: {
           const Chosen chosen = owner_.MenuChosen();
           // The typeface, the size and the alignment in force.
-          const std::size_t count = chosen.sizes.size();
-          const std::string size = Lower(SizeLabel(SizeIndex(chosen.sizes, chosen.size), count));
+          const bool numbered = !chosen.bodySizes.Valid() && chosen.sizes.size() > kSizeNames.size();
+          const std::string size = Lower(SizeLabel(chosen, SizeIndex(chosen)));
           const std::string kind = FamilyLabel(chosen.family);
           return {.label = "Text",
-                  .second = kind + (count <= kSizeNames.size() ? ", " : ", size ") + size + ", " +
+                  .second = kind + (numbered ? ", size " : ", ") + size + ", " +
                             Lower(kJustificationLabels[JustificationIndex(chosen.justification)]),
                   .value = ui::MenuText::kOpens};
         }
@@ -783,7 +806,7 @@ std::array<ui::Control, BookMenu::kTextRows> BookMenu::TextControls() const noex
   };
   std::array<ui::Control, kTextRows> controls;
   controls[kTypefaceRow] = choices(selected, families, ui::Control::Kind::kOption);
-  controls[kSizeRow] = choices(SizeIndex(chosen.sizes, chosen.size), chosen.sizes.size(), ui::Control::Kind::kSlider);
+  controls[kSizeRow] = choices(SizeIndex(chosen), SizeCount(chosen), ui::Control::Kind::kSlider);
   controls[kAlignmentRow] =
       choices(JustificationIndex(chosen.justification), kJustifications.size(), ui::Control::Kind::kOption);
   controls[kMarginRow] = {.value = chosen.margin, .most = chosen.mostMargin};
@@ -816,9 +839,7 @@ std::string BookMenu::FamilyLabel(draw::FamilyId family) const {
 
 std::string BookMenu::TypefaceName() const { return FamilyLabel(FamilyAt(menu_.Page().ValueAt(kTypefaceRow))); }
 
-std::string BookMenu::SizeName() const {
-  return SizeLabel(menu_.Page().ValueAt(kSizeRow), std::size_t{menu_.Page().Controls()[kSizeRow].most} + 1);
-}
+std::string BookMenu::SizeName() const { return SizeLabel(owner_.MenuChosen(), menu_.Page().ValueAt(kSizeRow)); }
 
 std::string BookMenu::AlignmentName() const { return kJustificationLabels[menu_.Page().ValueAt(kAlignmentRow)]; }
 
@@ -829,10 +850,10 @@ void BookMenu::Apply() noexcept {
   const std::array<bool, kTextRows> changed = textChosen_;
   textChosen_ = {};
   // The size before the typeface, which may come in other sizes.
-  const std::span<const std::uint16_t> sizes = owner_.MenuChosen().sizes;
+  const auto chosen = owner_.MenuChosen();
   const std::size_t size = menu_.Page().ValueAt(kSizeRow);
-  if (changed[kSizeRow] && size < sizes.size()) {
-    owner_.MenuChooseSize(sizes[size]);
+  if (changed[kSizeRow] && size < SizeCount(chosen)) {
+    owner_.MenuChooseSize(SizeAt(chosen, size));
   }
   if (changed[kTypefaceRow]) {
     static_cast<void>(owner_.MenuChooseFamily(FamilyAt(menu_.Page().ValueAt(kTypefaceRow))));

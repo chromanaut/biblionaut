@@ -543,9 +543,67 @@ Each case compares the opening, the saved continuation with cold and warm pictur
 The XML reports the combined table bytes for the opening and the next reading position after each page at each body size.
 The reader still offers the steps from the installed image.
 
+Run `build/host/tests/font_reader_tests --gtest_filter=FontReader.ReflowsAtAdjacentPreferredSizesWithOnlyOneInstalledSize` to change sizes through the [Text menu](book-menu.md#sizes) on a simulated X4.
+The trial image contains a single 30 px raster.
+The adjustable source offers 22 through 38 px for its regular serif and measures the 83%, 100% and 123% sizes on demand.
+Each new body size reuses the same three slots and 3,904 bytes of table space.
+The glyph store keeps pictures keyed by their actual size.
+The control has all nine sizes for the three body choices installed.
+The check compares page boundaries, lines, placements, glyph pictures and displayed pixels after changes between 29, 30 and 31 px.
+Returning to 30 px must reproduce its earlier page without drawing new glyphs.
+Changing size inside the long paragraph must keep the passage in place and save the same size and position for the next start.
+The [X4 menu check](#live-size-changes-on-x4) opens the same `menu.epub` and attaches the same adjustable source.
+The fixed X4 trials and ordinary reader builds keep their installed size controls.
+
 Run `build/host/tests/font_reader_tests --gtest_filter=FontReader.UsesTheBodySeedWithoutMeasuringOrCopyingTheMiddleSize` for the seeded 30 px case.
 The reader uses the 30 px tables directly from the seed and measures only 25 and 37 px over the whole tour.
 The check compares the same pages, cold and warm resumes and return turn against the offline image.
+
+#### Metrics for the saved page
+
+The desktop trial compares retaining one visible size with a fixed 30 px seed.
+It keeps the trial bytes in memory across viewer restarts.
+The reader does not write these tables to the card or flash.
+
+Run the following after building `font_reader_tests`.
+
+```sh
+build/host/tests/font_reader_tests --gtest_output=xml:build/resume.xml
+```
+
+`FontReader.MeasuresOnlyTheSavedSizeUntilTurningBack` uses the 25 px continuation of the illustrated book.
+`FontReader.ReflowsAtAdjacentPreferredSizesWithOnlyOneInstalledSize` uses the 31 px passage saved through the Text menu.
+The `Reader/RuntimeBodySize` cases repeat the comparison across all 17 body steps in `range.epub`.
+The control and the trial start with the same size and density on their simulated cards.
+
+After the book page reaches the panel, call `DemandSizes::SavePageSeed` before starting another glyph resolution.
+Only a single runtime size with all its requests satisfied qualifies.
+This excludes sizes that layout measured for other pages.
+The caller supplies a separate output buffer and gets the number of bytes to keep, or zero for a miss.
+The bytes have the same layout and checksum as `body.seed`.
+
+After the viewer chooses its body size and before it starts layout, call `RestorePageSeed`.
+The seed may already be at the start of the 3,904-byte table buffer.
+On a hit the other tables can use the space immediately after the restored table, including the four checksum bytes.
+An absent, damaged or stale seed leaves the slots free for measurement.
+The viewer can also offer the read-only 30 px seed after restoring the page seed.
+A slot already measured, seeded or declined keeps its earlier decision.
+
+The XML records `page_seed_px` and `page_seed_bytes` including the checksum.
+Compare the counts of new measurements on resume and the first turn back in `*_resume_measures` and `*_back_measures`.
+
+| Prefix | Metrics available on restart |
+| --- | --- |
+| `empty` | None |
+| `fixed` | Read-only 30 px seed |
+| `saved` | Saved page seed |
+| `both` | Saved page seed followed by the read-only seed |
+| `cold` | Saved page seed with an empty picture store |
+| `damaged` | Saved page seed with an invalid checksum |
+
+The other runs keep the pictures from the previous visits.
+Check the resumed page, the turn back and the return to the saved line against the offline reader.
+A valid saved seed should avoid measurement on resume even when the worker has to redraw every picture.
 
 ### Text across item boundaries
 
@@ -701,8 +759,8 @@ Compare these three commands on the same firmware with the corresponding `value_
 
 For each row start a fresh tour, then append ` RESUME` to the same command for separate cold and warm boots.
 Clear the experimental store before the fresh tour and the cold resume only.
-A fresh tour writes the corresponding size step under `/.bn-sizes`.
-A resume checks the saved book and step before opening the viewer.
+A fresh tour writes the requested body size and panel density under `/.bn-sizes`.
+A resume checks the saved book, size and density before opening the viewer.
 Check `body` on every page and compare both `at` and `next` against `first_next` and `second_next` as well as the glyph and illustration checks above.
 The first page starts at `0+0` and the second starts at `first_next`.
 Check the sum of the three `tables` lengths against `table_bytes`.
@@ -713,6 +771,34 @@ In `runtime size`, `loads` counts glyph loads during measurement.
 In `runtime page`, `written` counts bytes written to the glyph store during resolution, including record overhead.
 `largest` gives the largest runtime glyph picture on the page in bytes.
 A warm resume and both following turns should have zero misses and zero bytes written.
+
+#### Live size changes on X4
+
+Build [the three-size trial](#three-sizes-on-x4) in a fresh build directory with `menu.epub` in place of `sizes.epub`.
+Omit `BN_READER_SEED`.
+Use the same trial font pack.
+For the desktop reference run `build/host-release/tests/font_reader_tests --gtest_filter=FontReader.ReflowsAtAdjacentPreferredSizesWithOnlyOneInstalledSize --gtest_output=xml:build/menu.xml`.
+
+Send `BN-MENU` at the tour prompt.
+It resets the test book and settings under `/.bn-sizes`, starts at 30 px with 24 px margins and presses buttons through the ordinary Text menu.
+The opening page includes 83%, 123% and body text.
+The trial chooses 29, 31 and 30 px on this page, then turns forward and chooses 31 px on a continuation.
+A return to 30 px should reproduce the opening without rasterizing any more glyphs.
+Send `BN-MENU RESUME` on another boot to check the saved book, size, panel density and place.
+The continuation should need only 31 px metrics.
+
+Compare the six `picture trial` and `mixed page` pairs with `page1` through `page6` in the desktop XML.
+Compare the resume pair with `page7`.
+Check the body size, first and next positions, runtime count, placements and pictures.
+The trace prints the two checksums in hexadecimal and the XML uses decimal.
+Each book page should use only runtime glyphs.
+Each `menu trial: preview` should include both runtime text and installed labels.
+The menu has different installed faces on the two systems, so compare full glyph checksums only for the book.
+
+Time the first refresh start after `menu trial: change size` for the preview and after `menu trial: return to book` for the reflowed page.
+Compare a tour starting with a cleared experimental glyph store with a second tour that keeps it.
+Likewise compare a cold and warm resume after the tour.
+Check for zero failures and `saved place matches` in each trace.
 
 ### Measuring metric seed coverage across books
 

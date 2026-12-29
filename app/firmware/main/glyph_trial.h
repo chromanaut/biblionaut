@@ -20,12 +20,10 @@ std::string_view GlyphTrialCommand() noexcept;
 // A resume comparison uses the ordinary reader and its saved place.
 bool GlyphTrialResumes() noexcept;
 #ifdef BN_RUNTIME_SIZES
-// Body size and its position in the trial pack's installed ladder.
-struct TrialSize {
-  std::uint16_t pixels;
-  std::uint8_t step;
-};
-TrialSize GlyphTrialSize() noexcept;
+std::uint16_t GlyphTrialSize() noexcept;
+bool UsesSizeMenu() noexcept;
+// The adjustable source must supply the range before the shell reads settings.
+void AttachSizeMenu(reader::Shell& shell) noexcept;
 bool UsesDemandSizes() noexcept;
 #endif
 #ifdef BN_RUNTIME_BOOK

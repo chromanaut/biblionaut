@@ -33,10 +33,9 @@ using bn::reader::SettingsFile;
 using bn::reader::SettingsSession;
 using bn::reader::SleepScreen;
 
-// What a viewer has in force: the sans, at the third size, in a book.
+// What a viewer has in force: the sans in a book, with no size preference.
 ReaderSettings InForce(Justification justification = Justification::kRagged) {
   ReaderSettings settings;
-  settings.sizeStep = 2;
   settings.kind = bn::draw::FaceRole::kSans;
   settings.justification = justification;
   EXPECT_TRUE(settings.SetBook("/books/a.epub"));
@@ -45,12 +44,10 @@ ReaderSettings InForce(Justification justification = Justification::kRagged) {
 
 // The session gets the effective layout, just as it would from a book.
 void Save(SettingsSession& session, const ReaderSettings& now) {
-  constexpr std::array<std::uint16_t, 5> kSteps{20, 25, 30, 35, 40};
-  ASSERT_LT(now.sizeStep, kSteps.size());
   bn::layout::ReadingChoices choices;
   choices.kind = now.kind;
   choices.justification = now.justification;
-  session.SaveBook(now.Book(), choices, kSteps, kSteps[now.sizeStep]);
+  session.SaveBook(now.Book(), choices);
 }
 
 struct Fixture {
@@ -182,10 +179,12 @@ TEST(SettingsSession, KeepsItsOwnAlignmentWhereOneWasGivenForTheRunUntilTheReade
   f.session.GiveJustification(Justification::kJustified);
   ASSERT_TRUE(f.session.Read());
   ReaderSettings now = InForce(Justification::kJustified);
-  now.sizeStep = 4;
+  now.bodySize = {40, 217};
+  f.session.UseSizeDensity(217);
+  f.session.ChooseSize(40);
   Save(f.session, now);
   ReaderSettings want = InForce(Justification::kAsTheBook);
-  want.sizeStep = 4;
+  want.bodySize = now.bodySize;
   EXPECT_EQ(f.OnCard(), want);
   f.session.ChooseJustification();
   Save(f.session, now);
@@ -246,7 +245,7 @@ TEST(SettingsSession, LeavesTheLightOffWhereItWasSwitchedOffAndHasItComeOnAtTheP
   bn::test::FakeLight light;
   f.session.Device().UseLight(&light);
   ASSERT_TRUE(f.session.Read());
-  EXPECT_EQ(f.Logged("book: its settings are read: size 3 of the image's, the sans, ragged; asleep, the cover; "
+  EXPECT_EQ(f.Logged("book: its settings are read: the sans, ragged; asleep, the cover; "
                      "the light at 45, switched off"),
             1);
   EXPECT_TRUE(light.sets.empty());
@@ -269,7 +268,7 @@ TEST(SettingsSession, LeavesTheLightOffWhereItWasSwitchedOffAndHasItComeOnAtTheP
   bn::test::FakeLight unset;
   bare.session.Device().UseLight(&unset);
   ASSERT_TRUE(bare.session.Read());
-  EXPECT_EQ(bare.Logged("book: its settings are read: size 3 of the image's, the sans, ragged; asleep, the cover; "
+  EXPECT_EQ(bare.Logged("book: its settings are read: the sans, ragged; asleep, the cover; "
                         "the light switched off"),
             1);
   EXPECT_EQ(unset.Toggle(), bn::core::kFirstLightLevel);
@@ -386,11 +385,9 @@ TEST(SettingsSession, SavesASwitchOfTheLightOverWhatTheCardHasWhenAskedTo) {
   EXPECT_EQ(fresh.OnCard(), WithLight(bn::core::LightPosition(bn::core::kFirstLightLevel), true));
 }
 
-TEST(SettingsSession, SavesAChoiceMadeBeforeAnyBookIsOpenAtTheSizeThatTheStartHad) {
+TEST(SettingsSession, SavesAChoiceBeforeAnyBookIsOpenWithoutChoosingASize) {
   Fixture f;
-  constexpr std::array<std::uint16_t, 5> kSteps{20, 25, 30, 35, 40};
   EXPECT_FALSE(f.session.Read());
-  f.session.StartAt(kSteps, 30);
   // The light's key alone is no choice: the card keeps its settings, or none.
   f.session.Device().LightSwitched(0);
   f.session.SavePending();
@@ -398,7 +395,6 @@ TEST(SettingsSession, SavesAChoiceMadeBeforeAnyBookIsOpenAtTheSizeThatTheStartHa
   f.session.Device().ChooseSleepScreen(SleepScreen::kPlain);
   f.session.SavePending();
   ReaderSettings want;
-  want.sizeStep = 2;
   want.sleepScreen = SleepScreen::kPlain;
   want.lightOn = false;
   EXPECT_EQ(f.OnCard(), want);
@@ -443,11 +439,52 @@ TEST(SettingsSession, RetriesTheFirstSaveFromTheLibraryAndForgetsItWhenTheCardCh
   EXPECT_EQ(f.OnCard(), WithLight(45, false));
 }
 
+TEST(SettingsSession, SavesEveryPixelAndForgetsItOnCardChange) {
+  Fixture f;
+  f.session.UseSizeDensity(217);
+  ASSERT_FALSE(f.session.Read());
+  for (std::uint16_t size = 22; size <= 38; ++size) {
+    f.session.ChooseSize(size);
+    f.session.SaveBook("/books/a.epub", {});
+    const auto saved = f.OnCard();
+    if (!saved) {
+      FAIL() << "Missing size " << size;
+    }
+    EXPECT_EQ(saved->bodySize, (bn::reader::BodySize{size, 217}));
+    f.session.ForgetCard();
+    ASSERT_TRUE(f.session.Read());
+    bn::layout::ReadingChoices active;
+    f.session.ApplyText(active, 40);
+    EXPECT_EQ(active.size, size);
+  }
+  f.session.ForgetCard();
+  bn::test::FakeStorage empty;
+  f.storage.entries.swap(empty.entries);
+  EXPECT_FALSE(f.session.Read());
+  f.session.SaveBook("/books/new.epub", {});
+  const auto saved = f.OnCard();
+  if (!saved) {
+    FAIL() << "No settings on the new card";
+  }
+  EXPECT_FALSE(saved->bodySize.Valid());
+}
+
+TEST(SettingsSession, ConvertsTheOriginalDensityOnceAndBoundsExtremeRatios) {
+  using bn::reader::BodySize;
+  EXPECT_EQ((BodySize{31, 235}).AtDensity(300), 40);
+  EXPECT_EQ((BodySize{31, 200}).AtDensity(300), 47);
+  EXPECT_EQ((BodySize{1, 65535}).AtDensity(1), 1);
+  EXPECT_EQ((BodySize{65535, 1}).AtDensity(65535), 65535);
+  EXPECT_EQ((BodySize{31, 0}).AtDensity(235), 0);
+  EXPECT_EQ((BodySize{31, 235}).AtDensity(0), 0);
+}
+
 TEST(SettingsSession, KeepsTemporaryTextOptionsAcrossCardsWithoutSavingThem) {
   Fixture f;
   auto saved = InForce(Justification::kAsTheBook);
   saved.margin = 90;
-  saved.sizeStep = 4;
+  f.session.UseSizeDensity(217);
+  saved.bodySize = {40, 217};
   f.Leave(saved);
   f.session.UseGivenMargin();
   f.session.GiveJustification(Justification::kJustified);
@@ -457,10 +494,9 @@ TEST(SettingsSession, KeepsTemporaryTextOptionsAcrossCardsWithoutSavingThem) {
   f.session.ApplyText(active, 40);
   EXPECT_EQ(active.pageMargin, 8);
   EXPECT_EQ(active.justification, Justification::kJustified);
-  constexpr std::array<std::uint16_t, 2> kSteps{20, 30};
-  EXPECT_EQ(f.session.SavedSize(kSteps), 30);
+  EXPECT_EQ(active.size, 40);
   f.session.Device().ChooseSleepScreen(SleepScreen::kBand);
-  f.session.SaveBook(saved.Book(), active, kSteps, 30);
+  f.session.SaveBook(saved.Book(), active);
   saved.sleepScreen = SleepScreen::kBand;
   EXPECT_EQ(f.OnCard(), saved);
 
@@ -468,24 +504,23 @@ TEST(SettingsSession, KeepsTemporaryTextOptionsAcrossCardsWithoutSavingThem) {
   // Swap the fake card's contents without replacing the storage service.
   bn::test::FakeStorage second;
   f.storage.entries.swap(second.entries);
-  saved.sizeStep = 0;
+  saved.bodySize = {20, 217};
   saved.margin = 12;
   f.Leave(saved);
   ASSERT_TRUE(f.session.Read());
   f.session.ApplyText(active, 40);
   EXPECT_EQ(active.pageMargin, 8);
   EXPECT_EQ(active.justification, Justification::kJustified);
-  EXPECT_EQ(f.session.SavedSize(kSteps), 20);
-  f.session.SaveBook(saved.Book(), active, kSteps, 20);
+  EXPECT_EQ(active.size, 20);
+  f.session.SaveBook(saved.Book(), active);
   EXPECT_EQ(f.OnCard(), saved);
 }
 
 TEST(SettingsSession, SavesAFamilyNameOnlyOnceTheReaderHasChosenATypeface) {
   Fixture f;
-  constexpr std::array<std::uint16_t, 1> kSteps{20};
   EXPECT_FALSE(f.session.Read());
   bn::layout::ReadingChoices active;
-  const auto save = [&](std::string_view family) { f.session.SaveBook("/books/a.epub", active, kSteps, 20, family); };
+  const auto save = [&](std::string_view family) { f.session.SaveBook("/books/a.epub", active, family); };
   const auto kept = [&] {
     const auto settings = f.OnCard();
     return settings ? std::string(settings->Family()) : "nothing on the card";

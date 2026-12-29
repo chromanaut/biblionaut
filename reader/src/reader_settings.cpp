@@ -23,6 +23,14 @@ const char* SleepScreenName(SleepScreen screen) noexcept {
   return "?";
 }
 
+std::uint16_t BodySize::AtDensity(std::uint16_t density) const noexcept {
+  if (!Valid() || density == 0) {
+    return 0;
+  }
+  const auto rounded = (std::uint32_t{pixels} * density + pixelsPerInch / 2U) / pixelsPerInch;
+  return static_cast<std::uint16_t>(std::clamp<std::uint32_t>(rounded, 1, UINT16_MAX));
+}
+
 bool ReaderSettings::SetFamily(std::string_view name) noexcept {
   familyLength = 0;
   if (!name.empty() && !draw::ValidFamilyName(name)) {
@@ -45,7 +53,7 @@ bool ReaderSettings::SetBook(std::string_view path) noexcept {
 }
 
 bool ReaderSettings::operator==(const ReaderSettings& other) const noexcept {
-  return sizeStep == other.sizeStep && kind == other.kind && Family() == other.Family() &&
+  return bodySize == other.bodySize && kind == other.kind && Family() == other.Family() &&
          justification == other.justification && sleepScreen == other.sleepScreen && Book() == other.Book() &&
          light == other.light && lightOn == other.lightOn && vibration == other.vibration && warmth == other.warmth &&
          margin == other.margin;

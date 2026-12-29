@@ -15,7 +15,7 @@ from .registry import declared, write
 SETTINGS_FORMAT = declared("reader/include/reader/settings_file.h", "kSettingsFormat")
 
 
-def settings_slot(sequence: int, step: int, kind: int, justification: int, book: bytes,
+def settings_slot(sequence: int, pixels: int, kind: int, justification: int, book: bytes,
                   length: int | None = None, sleep: int = 0, light: int = 0, vibration: int = 0,
                   warmth: int = 0, switch: int = 0) -> bytes:
     """A slot of the reader's settings file, whole. `light` is the byte that
@@ -24,9 +24,10 @@ def settings_slot(sequence: int, step: int, kind: int, justification: int, book:
     byte that holds the light's warmth: the warmth plus one, or 0 for none.
     `switch` is the byte that holds the light's switch: 1 off, 2 on, or 0 for
     none."""
-    head = b"BNST" + struct.pack("<HHIBBBBH", SETTINGS_FORMAT, 0, sequence, step, kind, justification, sleep,
+    head = b"BNST" + struct.pack("<HHIBBBBH", SETTINGS_FORMAT, 0, sequence, 0, kind, justification, sleep,
                                  len(book) if length is None else length) + book
     head = head + bytes(273 - len(head)) + bytes([light, vibration, warmth, 0, 0, switch])
+    head = head.ljust(326, b"\0") + struct.pack("<HH", pixels, 217 if pixels else 0)
     body = head + bytes(508 - len(head))
     return body + struct.pack("<I", zlib.crc32(body))
 
@@ -37,8 +38,8 @@ def make() -> None:
     def seed(name: str, choices: int, file: bytes) -> None:
         write("settings_file", name, bytes([choices]) + file)
 
-    first = settings_slot(6, 1, 0, 0, b"/books/a.epub")
-    second = settings_slot(7, 2, 1, 2, b"/books/a-book-with-a-longer-name.epub")
+    first = settings_slot(6, 29, 0, 0, b"/books/a.epub")
+    second = settings_slot(7, 31, 1, 2, b"/books/a-book-with-a-longer-name.epub")
     seed("two-slots-the-second-newer", 0, first + second)
     seed("two-slots-the-first-newer", 0, settings_slot(8, 0, 1, 1, b"/books/b.epub") + second)
     seed("one-slot", 0, first)

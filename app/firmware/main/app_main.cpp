@@ -293,6 +293,9 @@ extern "C" void app_main() {
 #ifdef BN_READER_PICTURES
   // Leave the next page and import for the next scripted press.
 #ifdef BN_RUNTIME_BOOK
+#ifdef BN_RUNTIME_SIZES
+  bn::firmware::AttachSizeMenu(*shell);
+#endif
   shell->Book().PageLines(false);
 #endif
   shell->OpenFirstIfMissing();

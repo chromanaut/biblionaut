@@ -1,10 +1,8 @@
 #include "reader/settings_session.h"
 
 #include <algorithm>
-#include <cstddef>
 #include <cstdint>
 #include <optional>
-#include <span>
 #include <string_view>
 
 #include "layout/reading_choices.h"
@@ -16,7 +14,7 @@ void SettingsSession::ForgetCard() noexcept {
   familyChosen_ = false;
   keeper_.ForgetCard();
   device_.ForgetCard();
-  limitedSize_.reset();
+  preferred_ = {};
   margin_.reset();
   // The application supplied the margin and alignment for the whole run.
 }
@@ -24,7 +22,7 @@ void SettingsSession::ForgetCard() noexcept {
 bool SettingsSession::Read() noexcept {
   const ReaderSettings* kept = keeper_.Read();
   if (kept) {
-    limitedSize_.reset();
+    preferred_ = kept->bodySize;
     familyChosen_ = false;
     margin_ = kept->margin;
     device_.Restore(*kept);
@@ -38,33 +36,17 @@ void SettingsSession::ApplyText(layout::ReadingChoices& choices, std::uint16_t m
   if (kept) {
     choices.kind = kept->kind;
   }
+  if (const auto pixels = preferred_.AtDensity(density_); pixels != 0) {
+    choices.size = pixels;
+  }
   if (!marginGiven_ && margin_) {
     choices.pageMargin = std::min(*margin_, mostMargin);
   }
 }
 
-std::optional<std::uint16_t> SettingsSession::SavedSize(std::span<const std::uint16_t> steps) noexcept {
-  const auto& kept = keeper_.Latest();
-  if (!kept || steps.empty()) {
-    return std::nullopt;
-  }
-  if (kept->sizeStep >= steps.size()) {
-    limitedSize_ = kept->sizeStep;
-    return steps.back();
-  }
-  return steps[kept->sizeStep];
-}
-
-std::uint8_t SettingsSession::StepOf(std::span<const std::uint16_t> steps, std::uint16_t size) noexcept {
-  const auto step = static_cast<std::size_t>(std::find(steps.begin(), steps.end(), size) - steps.begin());
-  return static_cast<std::uint8_t>(std::min<std::size_t>(step < steps.size() ? step : 0, 255));
-}
-
 void SettingsSession::SaveBook(std::string_view path, const layout::ReadingChoices& choices,
-                               std::span<const std::uint16_t> steps, std::uint16_t size,
                                std::string_view family) noexcept {
   ReaderSettings now;
-  now.sizeStep = StepOf(steps, size);
   // Until the reader chooses a typeface, the settings keep the saved role and
   // name, or no name. Opening a book or changing another setting must neither
   // replace a missing family with this image's fallback nor save the image's
@@ -86,13 +68,11 @@ void SettingsSession::Save(ReaderSettings& now) noexcept {
   if (device_.Chosen()) {
     keeper_.Chosen();
   }
-  if (limitedSize_) {
-    now.sizeStep = *limitedSize_;
-  }
   if (alignment_) {
     const auto& latest = keeper_.Latest();
     now.justification = latest ? latest->justification : layout::Justification::kRagged;
   }
+  now.bodySize = preferred_;
   now.margin = margin_;
   device_.Collect(now);
   keeper_.Save(now);
@@ -104,7 +84,6 @@ void SettingsSession::SavePending() noexcept {
     Save(now);
   } else if (device_.Chosen()) {
     ReaderSettings now;
-    now.sizeStep = startStep_;
     Save(now);
   }
 }

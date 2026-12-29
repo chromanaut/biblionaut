@@ -28,7 +28,8 @@
 // Sizes. An image has faces at some sizes and no others. The steps that text is
 // laid out at are the sizes at which the image has a regular face in the family
 // the reader chose: at most kMostSteps of them, the smallest. The reader's size
-// is the step nearest to the size the reader chose. A run's target size is the
+// normally falls on the nearest step. With a scalable source it can be any
+// whole pixel in the given range. A run's target size is the
 // reader's size, multiplied by the proportion that the block's record states
 // as the block's size, multiplied by the proportion of that size that the run's
 // style states as the run's size. The setting lays out the run's text at the
@@ -395,6 +396,11 @@ struct DroppedCapital {
 // an invalid face. Keep one fixed selection per size through drawing.
 class ParagraphFace {
  public:
+  // Only advertise a range for a family the source can resize. ChooseBody
+  // runs after the old styles have been forgotten and may repeat at the
+  // same size. At a new size the source can reuse the old table storage.
+  virtual BodyRange BodySizes(draw::FamilyId /*family*/) const noexcept { return {}; }
+  virtual void ChooseBody(std::uint16_t /*pixels*/) noexcept {}
   virtual std::uint16_t SizeFor(std::uint16_t body, std::uint16_t scale) const noexcept;
   virtual draw::Face For(std::string_view text, std::uint16_t pixels) const noexcept = 0;
 
@@ -441,7 +447,9 @@ class FaceSetting final : public BlockSetting {
   draw::FamilyId Family() const noexcept { return family_; }
   const draw::FontCatalog& Catalog() const noexcept { return catalog_; }
 
-  // The sizes that text is laid out at, smallest first; and the reader's size.
+  BodyRange BodySizes() const noexcept { return paragraph_ != nullptr ? paragraph_->BodySizes(family_) : BodyRange{}; }
+
+  // Installed sizes, smallest first, and the effective body size.
   std::span<const std::uint16_t> Steps() const noexcept { return std::span(steps_).first(stepCount_); }
   std::uint16_t Size() const noexcept { return size_; }
 
@@ -536,8 +544,9 @@ class FaceSetting final : public BlockSetting {
   // then to unstyled book text if the image cannot hold the face.
   FaceLine LineIn(draw::FamilyId family, std::uint8_t style, std::uint16_t size) noexcept;
 
-  // Attach before layout. The source outlives this setting.
-  void UseParagraphFace(const ParagraphFace& face) noexcept {
+  // Attach before Choose() for a scalable source, otherwise before layout.
+  // The source outlives this setting.
+  void UseParagraphFace(ParagraphFace& face) noexcept {
     Forget();
     paragraph_ = &face;
   }
@@ -624,7 +633,7 @@ class FaceSetting final : public BlockSetting {
   std::uint16_t OwnNumber(const epub::SegmentBlock& block) noexcept;
 
   void SetHyphenCosts(const epub::SegmentBlock& block, std::uint16_t step, BlockMeasures& measures) const noexcept;
-  const ParagraphFace* paragraph_ = nullptr;
+  ParagraphFace* paragraph_ = nullptr;
   draw::FontImage& image_;
   draw::FontCatalog catalog_;
   draw::FamilyId family_;

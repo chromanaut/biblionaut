@@ -12,6 +12,7 @@ enum class PanelKind : std::uint8_t { kPlanes, kLevels };
 
 struct DeviceTraits {
   PanelKind kind = PanelKind::kPlanes;
+  std::uint16_t pixelsPerInch = 217;  // Use X4 sizing if the board is unknown.
   bool buttonRow = false;
   core::PowerControls power{};
 };

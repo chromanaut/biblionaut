@@ -102,7 +102,7 @@ Choosing Text opens four [controls](controls.md) with a sample paragraph below t
 | Row | What it chooses |
 |---|---|
 | Typeface | Named serif families followed by named sans families, with Serif or Sans for an unnamed family |
-| Size | A slider over the sizes that the fonts image has, by name ([Sizes](#sizes)) |
+| Size | A slider over installed sizes by name or the active runtime range in pixels ([Sizes](#sizes)) |
 | Alignment | Left, As in the book, or Justified |
 | Margins | A slider that sets the same margin on all four sides of a page, in pixels |
 
@@ -116,7 +116,8 @@ On the X4 and the X3, the strip at the page's foot says so: "Done", "Next", "−
 Back, or a touch on Back in the title bar, returns to the top list.
 Where the image has faces of one typeface only, Typeface shows that one with "The only one on this device" under it, and nothing changes it.
 
-The sample is the start of Herman Melville's *Moby-Dick*, which is in the public domain.
+The installed faces use the start of Herman Melville's *Moby-Dick*, which is in the public domain.
+The [runtime trial](render-check.md#several-sizes-on-one-page) uses a shorter paragraph covered by its limited glyph selection.
 It is in the typeface, the size and the alignment chosen, and laid out as a page is, with the same line breaks and hyphens ([The text of a screen](screen-text.md)), so it shows how a page will read.
 Where the alignment is the book's own, the sample is aligned left, as a paragraph is whose alignment its book does not state.
 
@@ -128,8 +129,13 @@ Where the alignment is the book's own, the sample is aligned left, as a paragrap
 
 ## Sizes
 
-The menu names each size by where it stands among the sizes that the fonts image has, not by its height in pixels.
-The same number of pixels makes a smaller letter on a denser panel, so a size in pixels says little about how large the text looks on a given device.
+When the active family offers a whole-pixel range, the menu shows the size in pixels in the Text row and on its slider.
+Each step changes the reading size by one pixel.
+The menu converts the slider position to a size within that range and passes the choice to the viewer when the panel is at rest.
+The viewer retires the previous glyph list before the source reuses any tables.
+The [settings session](settings.md) keeps the chosen size and the density of the panel on which it was chosen.
+
+Families with only installed sizes use the names below.
 The names depend on how many sizes the image has:
 
 | Sizes | Names, smallest first |

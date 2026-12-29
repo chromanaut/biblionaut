@@ -19,6 +19,15 @@ namespace bn::layout {
 // layout/face_setting.h, so code that only records a choice does not include
 // the setting.
 
+// An inclusive range of whole pixels per em. Empty for families that
+// offer only the sizes in the installed image.
+struct BodyRange {
+  std::uint16_t first = 0;
+  std::uint16_t last = 0;
+
+  bool Valid() const noexcept { return first != 0 && first <= last; }
+};
+
 // The family class that most of a book's text is in.
 enum class BodyClass : std::uint8_t {
   kUndetermined = 0,  // Too little of the book's text has been imported to tell.

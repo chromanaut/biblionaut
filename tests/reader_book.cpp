@@ -35,6 +35,20 @@ auto ProseBook() {
   return test::Epub(files);
 }
 
+// Same text and CSS for the desktop menu test and the X4. All three
+// sizes occur on the opening page, only body text on the continuation.
+auto MenuBook() {
+  auto files = test::BookOfChapters(1, 0);
+  auto& html = files.back().contents;
+  html = R"(<html xmlns="http://www.w3.org/1999/xhtml"><body>)"
+         R"(<p style="font-size:0.83em">The office</p><p style="font-size:1.23em">The first flight</p><p>)";
+  for (int i = 0; i < 12; ++i) {
+    html += "The office was still dark when the first flight came in. A soft wind ruffled the flags on the roof. ";
+  }
+  html += "</p></body></html>";
+  return test::Epub(files);
+}
+
 // The control asks for the same sizes through CSS. The trial must
 // choose them from the text alone, including after a mid-paragraph start.
 enum class Page : std::uint8_t { kMixed, kControl, kSizes };
@@ -88,17 +102,19 @@ auto IllustratedBook() {
 }  // namespace
 
 int main(int argc, char** argv) {
+  const bool menu = argc == 3 && std::string_view(argv[2]) == "--menu";
   const bool prose = argc == 3 && std::string_view(argv[2]) == "--prose";
   const bool mixed = argc == 3 && std::string_view(argv[2]) == "--mixed";
   const bool control = argc == 3 && std::string_view(argv[2]) == "--control";
   const bool range = argc == 3 && std::string_view(argv[2]) == "--range";
   const bool sizes = range || (argc == 3 && std::string_view(argv[2]) == "--sizes");
-  if (argc != 2 && !prose && !mixed && !control && !sizes) {
+  if (argc != 2 && !menu && !prose && !mixed && !control && !sizes) {
     return 1;
   }
   std::ofstream out(argv[1], std::ios::binary);
   const auto page = sizes ? Page::kSizes : (control ? Page::kControl : Page::kMixed);
-  const auto book = mixed || control || sizes ? MixedBook(page, range) : (prose ? ProseBook() : IllustratedBook());
+  const auto book = mixed || control || sizes ? MixedBook(page, range)
+                                              : (menu ? MenuBook() : (prose ? ProseBook() : IllustratedBook()));
   for (const auto byte : book) {
     out.put(static_cast<char>(byte));
   }

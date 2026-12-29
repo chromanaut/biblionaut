@@ -36,6 +36,7 @@
 #include "epub/style_values.h"
 #include "font_image.h"
 #include "hw/plane_panel.h"
+#include "layout/face_setting.h"
 #include "layout/reading_choices.h"
 #include "picture_books.h"
 #include "png_builder.h"
@@ -402,6 +403,10 @@ struct Fixture {
     if (openFirst) {
       shell->OpenFirstIfMissing();
     }
+    viewer->UseSizeDensity(pixelsPerInch);
+    if (paragraphFace != nullptr) {
+      viewer->UseParagraphFace(*paragraphFace);
+    }
     shell->Start();
   }
   // Runs turns of the loop until the viewer requests nothing more of the panel
@@ -672,6 +677,8 @@ struct Fixture {
   std::optional<bn::layout::Justification> justification;  // How the viewer justifies lines, if not as it starts.
   // The application's default language, as the application passes it.
   std::string_view defaultLanguage = "en";
+  std::uint16_t pixelsPerInch = 217;
+  bn::layout::ParagraphFace* paragraphFace = nullptr;
   // The space left around the page's text.
   std::uint16_t margin = kMargin;
   std::unique_ptr<bn::core::MemoryByteMap> map;
@@ -752,7 +759,6 @@ inline void ChooseSleepScreen(Fixture& fixture, reader::SleepScreen screen) {
   const core::StorageStatus made = core::MakeDirectories(fixture.storage, reader::kReaderFolder);
   ASSERT_TRUE(made == core::StorageStatus::kOk || made == core::StorageStatus::kExists);
   reader::ReaderSettings settings;
-  settings.sizeStep = 1;  // 30 px, as at a start with no settings.
   settings.sleepScreen = screen;
   reader::SettingsFile file(fixture.storage);
   ASSERT_EQ(file.Write(reader::kSettingsPath, settings), core::SlotStatus::kOk);

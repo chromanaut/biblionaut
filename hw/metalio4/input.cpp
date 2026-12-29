@@ -8,12 +8,14 @@
 #include "core/haptics.h"
 #include "esp32/loop.h"
 #include "esp32/polled_input.h"
+#include "esp32/start_press.h"
 #include "hw/debounced_menu_key.h"
 #include "hw/drawn_key_touch.h"
 #include "hw/motor_pulse.h"
 #include "hw/platform.h"
 #include "hw/touch_contact.h"
 #include "metalio4/board.h"
+#include "metalio4/power.h"
 #include "metalio4/touch.h"
 #include "parts/point_touch.h"
 
@@ -136,6 +138,9 @@ class Metalio4Input final : public PolledInput {
       reading |= core::ButtonBit(*key);
     }
     SampleButtons(reading, now);
+    if (Sampler().Settled()) {
+      Metalio4StartPress().See((Sampler().Down() & core::ButtonBit(core::Button::kPower)) != 0, now);
+    }
     // A buzz would otherwise run on until the chip next wakes.
     if (contact_.Following() || menuKey_.Following() || buzz_.Running() || !Sampler().Settled() ||
         Sampler().Down() != 0) {

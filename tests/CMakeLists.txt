@@ -296,6 +296,7 @@ if(NOT MSVC)
       unit/hw/panel_power_order_test.cpp
       unit/hw/panel_refresh_test.cpp
       unit/hw/papers3_power_test.cpp
+      unit/hw/start_press_test.cpp
       unit/hw/t5_power_test.cpp
       unit/hw/x3_display_test.cpp
       ${PROJECT_SOURCE_DIR}/hw/device.cpp
@@ -311,6 +312,7 @@ if(NOT MSVC)
       ${PROJECT_SOURCE_DIR}/hw/esp32/light_sleep.cpp
       ${PROJECT_SOURCE_DIR}/hw/esp32/polled_input.cpp
       ${PROJECT_SOURCE_DIR}/hw/esp32/say_line.cpp
+      ${PROJECT_SOURCE_DIR}/hw/esp32/start_press.cpp
       ${PROJECT_SOURCE_DIR}/hw/esp32/usb_wait.cpp
       ${PROJECT_SOURCE_DIR}/hw/metalio4/power.cpp
       ${PROJECT_SOURCE_DIR}/hw/metalio4plus/light.cpp

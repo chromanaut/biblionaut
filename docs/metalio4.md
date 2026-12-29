@@ -244,6 +244,7 @@ If the board is still on after 5 s, as it is while USB power keeps it on, the po
 The device also sleeps by switching off, as the X4 does ([Power](power.md#the-battery-and-switching-off)).
 On USB power, the port instead keeps the chip awake, so that a computer can still reach it, and looks at the power key every 20 ms; the key held for 0.6 s restarts the chip (`hw/esp32/usb_wait.h`).
 If USB power goes meanwhile, the port switches the device off.
+After a start from power-off on the battery, the power key must [stay down for 0.6 s](power.md#holding-power-to-start), or the firmware switches the device off again.
 
 Switching off and sleep have not been tried on a device.
 

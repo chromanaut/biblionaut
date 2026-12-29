@@ -13,7 +13,9 @@
 #include "core/start.h"
 #include "eegoreada4/board.h"
 #include "eegoreada4/busy.h"
+#include "eegoreada4/power.h"
 #include "eegoreada4/waveforms.h"
+#include "esp32/start_press.h"
 #include "hw/busy_watch.h"
 #include "hw/plane_controller.h"
 #include "hw/platform.h"
@@ -60,6 +62,8 @@ constexpr Uc82xxPanel kPanel = {
     .busy = GPIO_NUM_41,
     .clockHz = 20'000'000,
     .keptThroughSleep = kKeptThroughSleep,
+    // A bump of Power must not change what the panel shows.
+    .beforeRefresh = []() noexcept { EegoreadA4StartPress().Confirm(EegoreadA4PowerPort()); },
     // Both models have rounded corners. This estimate leaves 34 pixels clear
     // on each side of a line eight pixels from the top or bottom.
     .size = {.width = 768, .height = 552, .cornerRadius = 64},

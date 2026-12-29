@@ -24,6 +24,7 @@
 #include "eegoreada4/touch.h"
 #include "esp32/light_sleep.h"
 #include "esp32/loop.h"
+#include "esp32/start_press.h"
 #include "esp32/usb_wait.h"
 #include "hw/charge_end.h"
 
@@ -49,7 +50,9 @@
 // GPIO4 keeps the board's power on while it is high. The port switches the
 // device off by pulling the pin low, as the maker's firmware does when the
 // battery is empty, and the Power key starts it again through the board's own
-// wiring. That is also how the device sleeps (Sleep()), as the X4 does.
+// wiring. That is also how the device sleeps (Sleep()), as the X4 does. After a
+// start from power-off, the firmware switches the device off again unless the
+// key stays down long enough (EegoreadA4StartPress()).
 //
 // Between turns of the application's loop the chip can sleep lightly, once
 // the application asks for it (SetMode()), with the front light on or off:
@@ -311,9 +314,13 @@ EegoreadA4PowerPortImpl& Port() noexcept {
   return instance;
 }
 
+constinit StartPress startPress{kEegoreadA4Power, 1};
+
 }  // namespace
 
 core::Power& EegoreadA4PowerPort() noexcept { return Port(); }
+
+StartPress& EegoreadA4StartPress() noexcept { return startPress; }
 
 EegoreadA4Gauge EegoreadA4ReadGauge() noexcept { return Port().Gauge(); }
 

@@ -4,6 +4,7 @@
 #include <optional>
 
 #include "core/power.h"
+#include "esp32/start_press.h"
 
 namespace bn::hw {
 
@@ -13,6 +14,9 @@ namespace bn::hw {
 // off. It returns useful values only after kEegoreadA4Board.Found()
 // (eegoreada4/board.h) has detected the board.
 core::Power& EegoreadA4PowerPort() noexcept;
+
+// The press of Power that started the device (esp32/start_press.h).
+StartPress& EegoreadA4StartPress() noexcept;
 
 // Each register in the startup report can fail to read independently.
 struct EegoreadA4Gauge {

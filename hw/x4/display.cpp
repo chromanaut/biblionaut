@@ -6,6 +6,7 @@
 #include <utility>
 
 #include "core/trace.h"
+#include "esp32/start_press.h"
 #include "hw/plane_controller.h"
 #include "hw/trace_ids.h"
 #include "parts/ssd1677.h"
@@ -63,7 +64,7 @@ constexpr Ssd1677Panel kPanel = {
     .mostTransferBytes = kSpiMaxTransferBytes,
     .ready = &Ready,
     // A bump of Power must not change what the panel shows.
-    .beforeRefresh = &X4ConfirmPowerOn,
+    .beforeRefresh = []() noexcept { X4StartPress().Confirm(X4Power()); },
     .size = {.width = 800, .height = 480},
     // The panel's rows run across the device, turned a quarter-turn
     // counterclockwise from the way a book is read on it.

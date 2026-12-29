@@ -12,6 +12,7 @@
 #include "core/power.h"
 #include "device_power.h"
 #include "esp32/light_sleep.h"
+#include "esp32/start_press.h"
 #include "esp32/usb_wait.h"
 #include "hw/usb_supply.h"
 #include "metalio4/board.h"
@@ -34,7 +35,9 @@
 // expander's P13 makes the switch cut it (PulseMetalio4Off(),
 // metalio4/board.h). The power key then starts the board again through the
 // board's own wiring. That is how the port switches the device off, and also
-// how the device sleeps (Sleep()), as the X4 does.
+// how the device sleeps (Sleep()), as the X4 does. After a start from power-off,
+// the firmware switches the device off again unless the key stays down long
+// enough (Metalio4StartPress()).
 //
 // Between turns of the application's loop the chip can sleep lightly, once
 // the application asks for it (SetMode()). While it is awake, its clock stays
@@ -157,11 +160,15 @@ class Metalio4PowerPortImpl final : public DevicePower {
   SupplyPoll supply_;
 };
 
+constinit StartPress startPress{kMetalio4Power, 0};
+
 }  // namespace
 
 core::Power& Metalio4PowerPort() noexcept {
   static Metalio4PowerPortImpl instance;
   return instance;
 }
+
+StartPress& Metalio4StartPress() noexcept { return startPress; }
 
 }  // namespace bn::hw

@@ -73,6 +73,11 @@ struct Uc82xxPanel {
   // The pins that stay driven while the chip sleeps lightly.
   std::span<const gpio_num_t> keptThroughSleep;
 
+  // Called at the beginning of every refresh, before the driver sends any of
+  // it, for a board that has something to settle before the panel changes.
+  // It may wait. Null where the board has nothing.
+  void (*beforeRefresh)() noexcept = nullptr;
+
   core::DisplaySize size{};
 
   // How long the reset line stays low, and how long the driver then waits

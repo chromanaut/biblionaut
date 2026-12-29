@@ -39,6 +39,10 @@ class PowerOnHold {
     press_.store(Press::kWaiting, std::memory_order_release);
   }
 
+  // The time by which a press must have lasted long enough, on the same clock.
+  // Only for the task that called Begin().
+  [[nodiscard]] std::uint64_t UntilUs() const noexcept { return untilUs_; }
+
   // Takes one look at the button at `nowUs`, and returns what is known of the
   // press. A button that is up at the first look after the time has passed
   // counts as released, because nobody saw it down for long enough. Any task

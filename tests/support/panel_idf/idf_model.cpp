@@ -13,6 +13,7 @@
 #include <esp_lcd_io_i80.h>
 #include <esp_lcd_panel_io.h>
 #include <esp_pm.h>
+#include <esp_private/esp_clk.h>
 #include <esp_rom_sys.h>
 #include <esp_sleep.h>
 #include <esp_system.h>
@@ -22,6 +23,7 @@
 #include <freertos/queue.h>
 #include <freertos/semphr.h>
 #include <freertos/task.h>
+#include <soc/rtc.h>
 
 #include <algorithm>
 #include <array>
@@ -144,6 +146,8 @@ struct Model {
   bool inEegoreadA4 = false;
   bool inMetalio4 = false;
   bool computerConnected = false;
+  bool fromPowerOff = false;
+  std::uint64_t chipStartedUs = 0;
   std::uint8_t i2cAddress = 0;
   std::array<PwmChannel, kPwmChannels> pwm{};
   PwmTimer pwmTimer;
@@ -317,6 +321,11 @@ bool& InPaperS3() { return Get().inPaperS3; }
 bool& InMetalio4Plus() { return Get().inMetalio4Plus; }
 bool& InEegoreadA4() { return Get().inEegoreadA4; }
 bool& InMetalio4() { return Get().inMetalio4; }
+void StartFromPowerOff(std::uint64_t ranUs) {
+  Get().fromPowerOff = true;
+  Get().chipStartedUs = Get().nowUs - ranUs;
+}
+void StartByRestart() { Get().fromPowerOff = false; }
 bool& ComputerConnected() { return Get().computerConnected; }
 std::uint8_t I2cAddress() { return Get().i2cAddress; }
 std::uint32_t PwmDuty(int channel) { return Get().pwm.at(static_cast<std::size_t>(channel)).duty; }
@@ -596,7 +605,7 @@ esp_err_t adc_cali_raw_to_voltage(adc_cali_handle_t /*scheme*/, int reading, int
   return ESP_OK;
 }
 
-// Power management, and a restart.
+// Power management, a restart, and why and when the chip started.
 
 esp_err_t esp_pm_configure(const void* config) {
   const auto& given = *static_cast<const esp_pm_config_t*>(config);
@@ -610,6 +619,13 @@ esp_err_t esp_pm_light_sleep_register_cbs(esp_pm_sleep_cbs_register_config_t* ca
 }
 
 void esp_restart() { std::abort(); }
+esp_reset_reason_t esp_reset_reason() { return Get().fromPowerOff ? ESP_RST_POWERON : ESP_RST_SW; }
+
+// A cycle of the RTC's counter takes 8 microseconds.
+std::uint32_t esp_clk_slowclk_cal_get() { return 8; }
+std::uint64_t rtc_time_get() { return (Get().nowUs - Get().chipStartedUs) / esp_clk_slowclk_cal_get(); }
+std::uint64_t rtc_time_slowclk_to_us(std::uint64_t cycles, std::uint32_t period) { return cycles * period; }
+
 esp_err_t esp_task_wdt_delete(TaskHandle_t /*task*/) { return ESP_OK; }
 bool usb_serial_jtag_is_connected() { return Get().computerConnected; }
 

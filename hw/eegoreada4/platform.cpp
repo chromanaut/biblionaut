@@ -7,6 +7,7 @@
 #include "eegoreada4/display.h"
 #include "eegoreada4/light.h"
 #include "eegoreada4/power.h"
+#include "esp32/start_press.h"
 #include "hw/plane_controller.h"
 
 // The parts of the Eegoread A4 and A4 Lite, as the rest of the firmware asks
@@ -32,6 +33,7 @@ const DeviceConfig& SystemDevice() noexcept {
 }
 
 void BringUpBoard() noexcept {
+  EegoreadA4StartPress().Watch();
   StartEegoreadLight();
   SayEegoreadA4Board();
 }

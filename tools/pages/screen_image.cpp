@@ -110,6 +110,7 @@ class MenuOwner final : public reader::BookMenu::Owner {
       : source_(source), mostMargin_(reader::BookViewer::MostMargin(panel.PageWidth(), panel.PageHeight())) {}
 
   bool daily = false;
+  void MenuClockSet(const core::DateTime& /*local*/) noexcept override {}
   reader::ReadingStats::Day MenuDay(std::size_t daysAgo) const noexcept override {
     constexpr std::array<std::uint8_t, 7> kMinutes = {37, 18, 0, 26, 13, 58, 30};
     if (!daily || daysAgo >= kMinutes.size()) {

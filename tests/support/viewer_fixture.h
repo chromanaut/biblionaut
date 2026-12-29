@@ -375,6 +375,7 @@ struct Fixture {
                                                 budget ? *budget : bn::epub::kBudgetWithoutPsram);
     viewer = &shell->Book();
     viewer->UseWallClock(wallClock);
+    shell->Device().UseWallClock(wallClock);
     if (tour) {
       viewer->Tour();
     }

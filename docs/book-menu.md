@@ -42,7 +42,7 @@ Check the local date and time under **Set clock**.
 The values stay still while you edit them.
 Choose **Set clock** at the start of the minute to set the seconds to zero.
 The menu returns to **Date and time** and shows **Clock set**.
-[Daily reading](#daily-reading) uses the new date after a restart or card retry.
+[Daily reading](#daily-reading) uses the new date as soon as the clock is set.
 Back from the editor discards your changes.
 
 **Not set** means the clock has no reliable time.

@@ -23,14 +23,14 @@ Only the session combines those choices with a book path and text settings for a
 
 `reader::DeviceMenu` says what the rows, the lists and the page of the device's settings hold, and how to change the sleep screen, front light, vibration and local clock.
 Every screen that offers these settings through it names them alike and sets them in the same way.
-The book viewer's menu shows them among its own rows ([The book viewer's menu](book-menu.md#its-lists)).
+The book viewer's menu shows them among its own rows ([The book viewer's menu](book-menu.md#its-lists)), and the [settings beside the library](screens.md#the-settings-beside-the-library) show them alone.
 
 A screen uses it with a [menu with pages of controls](controls.md#a-menu-with-pages-of-controls) of its own:
 
 - **Lists.**
   `kSettings` has a row for each setting that the device has.
   Sleep screen, Vibration and Date and time open lists.
-  The screen passes on each question that its menu asks about one of these lists (`DeviceMenu::Has()`), whose numbers are larger than those of the screen's own.
+  The screen passes on each question that its menu asks about one of these lists (`DeviceMenu::Has()`), whose numbers are larger than those of the screen's own, including what the hint over select says (`Verb()`).
   It can show `kSettings` as a list, or put its rows among others.
 - **[Date and time](book-menu.md#date-and-time).**
   The screen calls `DeviceMenu::Open()` when the menu opens and `Entered()` on entering a list.
@@ -109,12 +109,15 @@ Once the settings keep a switch, moving the brightness slider to zero sets it to
 
 The viewer saves the settings when it saves the open book's place ([Where a book was left](book-viewer.md#where-a-book-was-left)), half a second after a page has been shown, before the panel goes to sleep, and before another book opens.
 Switching the light takes effect immediately and schedules no extra save.
-Before the library sleeps, the shell calls `SettingsSession::SavePending()` to save a switch made there or retry a failed write, including the first save of a book.
+The [settings beside the library](screens.md#the-settings-beside-the-library) call `SettingsSession::SavePending()` while the panel shows a choice made there.
+The shell calls it before the library or those settings sleep, to save a switch made there or retry a failed write, including the first save of a book.
 The session uses the book and text settings the keeper last read or tried to save on this card.
+On a card without settings it saves nothing until the reader makes a choice.
+It then saves a record that names no book and has the text settings that a start without a record has, so the next start opens the library with that choice in force.
 The keeper skips the write if nothing has changed since a successful read or save.
 It logs the time a successful save took or the reason a write failed.
 After a failure it retries at the next save.
-Until the session reads a record or gets a book to save, it leaves the card alone.
+Until the session reads a record, gets a book to save or has a choice of the reader's, it leaves the card alone.
 On a library retry the viewer discards the old book and cached settings before it reads the card again, preserving any alignment and margin the application supplied for this run.
 On a tour the viewer neither reads nor saves the settings, so that every tour is the same.
 

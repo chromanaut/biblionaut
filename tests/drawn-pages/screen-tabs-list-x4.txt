@@ -1,5 +1,5 @@
 screen tabs-list --device x4 --margin 8 --size 30
-image screen-tabs-list-x4.png: 480x800, x4, margin 8, 4 levels: glyphs 239, checksum 489e2622
+image screen-tabs-list-x4.png: 480x800, x4, margin 8, 4 levels: glyphs 241, checksum 51983319
 area 0 0 160 60 inverted
 text 34 39 125 sans bold 22 |Library
 text 215 39 265 sans regular 22 |Stats
@@ -46,5 +46,5 @@ area 120 755 122 800 ink 2
 area 240 755 242 800 ink 2
 area 360 755 362 800 ink 2
 text 142 788 218 sans regular 22 |Choose
-text 275 788 324 sans regular 22 |‹ Tab
-text 395 788 444 sans regular 22 |Tab ›
+text 268 788 332 sans regular 22 |‹ Page
+text 390 788 452 sans regular 22 |Page ›

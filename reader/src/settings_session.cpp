@@ -55,12 +55,16 @@ std::optional<std::uint16_t> SettingsSession::SavedSize(std::span<const std::uin
   return steps[kept->sizeStep];
 }
 
+std::uint8_t SettingsSession::StepOf(std::span<const std::uint16_t> steps, std::uint16_t size) noexcept {
+  const auto step = static_cast<std::size_t>(std::find(steps.begin(), steps.end(), size) - steps.begin());
+  return static_cast<std::uint8_t>(std::min<std::size_t>(step < steps.size() ? step : 0, 255));
+}
+
 void SettingsSession::SaveBook(std::string_view path, const layout::ReadingChoices& choices,
                                std::span<const std::uint16_t> steps, std::uint16_t size,
                                std::string_view family) noexcept {
   ReaderSettings now;
-  const auto step = static_cast<std::size_t>(std::find(steps.begin(), steps.end(), size) - steps.begin());
-  now.sizeStep = static_cast<std::uint8_t>(std::min<std::size_t>(step < steps.size() ? step : 0, 255));
+  now.sizeStep = StepOf(steps, size);
   // Until the reader chooses a typeface, the settings keep the saved role and
   // name, or no name. Opening a book or changing another setting must neither
   // replace a missing family with this image's fallback nor save the image's
@@ -97,6 +101,10 @@ void SettingsSession::Save(ReaderSettings& now) noexcept {
 void SettingsSession::SavePending() noexcept {
   if (const auto& latest = keeper_.Latest()) {
     ReaderSettings now = *latest;
+    Save(now);
+  } else if (device_.Chosen()) {
+    ReaderSettings now;
+    now.sizeStep = startStep_;
     Save(now);
   }
 }

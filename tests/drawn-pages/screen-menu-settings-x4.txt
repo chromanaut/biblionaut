@@ -1,0 +1,22 @@
+screen menu-settings --device x4 --margin 8 --size 34
+image screen-menu-settings-x4.png: 480x800, x4, margin 8, 4 levels: glyphs 76, checksum 490515cc
+area 240 0 480 60 inverted
+text 85 39 156 sans regular 22 |Library
+text 309 39 411 sans bold 22 |Settings
+area 0 60 480 63 ink 3
+area 0 61 480 64 ink 3
+area 0 61 3 149 ink 3
+area 477 61 480 149 ink 3
+text 21 99 150 sans regular 22 |Sleep screen
+text 454 114 460 sans regular 22 |›
+text 20 129 194 sans regular 22 |The book's cover
+area 0 146 480 149 ink 3
+area 0 147 480 149 ink 1
+area 0 755 480 758 ink 3
+area 120 755 122 800 ink 2
+area 240 755 242 800 ink 2
+area 360 755 362 800 ink 2
+text 25 788 96 sans regular 22 |Library
+text 153 788 207 sans regular 22 |Open
+text 275 788 324 sans regular 22 |‹ Tab
+text 395 788 444 sans regular 22 |Tab ›

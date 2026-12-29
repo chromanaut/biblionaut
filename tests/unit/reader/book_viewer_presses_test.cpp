@@ -1288,7 +1288,9 @@ TEST(BookViewer, ShowsAListLongerThanThePageAPageOfItsItemsAtATime) {
   fixture.Go(Button::kLeft);
   EXPECT_EQ(fixture.shell->Library()->List().Mark(), first);
   fixture.Go(Button::kLeft);
-  // Up, around to the last book, shows the last page of them.
+  // Up, past the tabs and around to the last book, shows the last page of them.
+  fixture.Go(Button::kUp);
+  EXPECT_TRUE(fixture.Said("library: 40 books, the mark on the tabs"));
   fixture.Go(Button::kUp);
   EXPECT_EQ(fixture.shell->Library()->List().Mark(), 39U);
   EXPECT_TRUE(fixture.Said("library: 40 books, the mark on 40"));

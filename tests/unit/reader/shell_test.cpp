@@ -4,18 +4,25 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
 #include "bundle_builder.h"
 #include "core/byte_map.h"
 #include "core/input.h"
+#include "core/light.h"
 #include "display_fakes.h"
 #include "epub/memory_budget.h"
+#include "light_fakes.h"
 #include "picture_books.h"
 #include "reader/book_viewer.h"
 #include "reader/card_paths.h"
 #include "reader/library_screen.h"
+#include "reader/reader_settings.h"
+#include "reader/settings_file.h"
+#include "reader/settings_screen.h"
 #include "test_books.h"
 #include "ui/screen.h"
 #include "viewer_fixture.h"
@@ -26,7 +33,10 @@ using bn::core::Button;
 using bn::core::InputEventKind;
 using bn::reader::BookViewer;
 using bn::reader::LibraryScreen;
+using bn::reader::ReaderSettings;
+using bn::reader::SettingsScreen;
 using bn::reader::Shell;
+using bn::reader::SleepScreen;
 using bn::test::viewer::Fixture;
 using bn::test::viewer::kMargin;
 using bn::test::viewer::LongChapter;
@@ -496,6 +506,8 @@ TEST(Shell, OpensTheSavedBookAndPutsItFirstInTheLibrary) {
   fixture.Start();
   fixture.Settle();
   ASSERT_NE(fixture.shell->Library(), nullptr);
+  // Past the tabs, to the last book.
+  fixture.Go(Button::kUp);
   fixture.Go(Button::kUp);
   fixture.Go(Button::kConfirm);
   ASSERT_TRUE(fixture.viewer->HasPage()) << fixture.AllLines();
@@ -606,6 +618,178 @@ TEST(Shell, ShowsTheBooksFoundOnRetryAndWaitsForAnExplicitChoice) {
   fixture.Go(Button::kConfirm);
   EXPECT_EQ(fixture.BookPlace(), 1U);
   EXPECT_TRUE(fixture.viewer->HasPage());
+}
+
+// The settings that the card has.
+ReaderSettings SettingsOnCard(Fixture& fixture) {
+  bn::reader::SettingsFile file(fixture.storage);
+  const auto read = file.Read(bn::reader::kSettingsPath);
+  if (!read) {
+    ADD_FAILURE() << "the card has no settings";
+    return {};
+  }
+  return *read;
+}
+
+TEST(Shell, GoesFromABookToTheLibraryItsSettingsAndBackToThePage) {
+  Fixture fixture;
+  fixture.Book("book", {LongChapter()});
+  fixture.Start();
+  fixture.Settle();
+  fixture.Go(Button::kDown);
+  fixture.Wait(BookViewer::kSaveAfterUs + 1000);
+  const auto place = fixture.Where();
+  const auto page = fixture.display.shownLevels;
+  ASSERT_TRUE(fixture.Choose({"Books"}, true));
+  ASSERT_NE(fixture.shell->Library(), nullptr);
+  EXPECT_EQ(fixture.shell->Settings(), nullptr);
+  const std::size_t rows = fixture.LinesThatBegin("library: the open book's row is saved").size();
+
+  fixture.Go(Button::kRight);
+  EXPECT_EQ(fixture.shell->Library(), nullptr);
+  const SettingsScreen* settings = fixture.shell->Settings();
+  ASSERT_NE(settings, nullptr);
+  EXPECT_TRUE(fixture.shell->Idle());
+  EXPECT_FALSE(fixture.shell->Resting());
+  EXPECT_FALSE(fixture.shell->WorkWaiting());
+  EXPECT_FALSE(settings->Touched());
+  EXPECT_EQ(fixture.shell->SleepAfterUs(), fixture.viewer->SleepAfterUs());
+  // A choice there is the book's too, and the card has it at once.
+  fixture.Go(Button::kConfirm);
+  fixture.Go(Button::kDown);
+  fixture.Go(Button::kConfirm);
+  EXPECT_EQ(SettingsOnCard(fixture).sleepScreen, SleepScreen::kBand);
+  EXPECT_EQ(SettingsOnCard(fixture).Book(), "/books/book.epub");
+
+  fixture.Go(Button::kBack);
+  EXPECT_EQ(fixture.shell->Settings(), nullptr);
+  ASSERT_NE(fixture.shell->Library(), nullptr);
+  EXPECT_EQ(fixture.shell->Library()->List().Mark(), 0U);
+  EXPECT_EQ(fixture.LinesThatBegin("library: the open book's row is saved").size(), rows)
+      << "nothing about the book has changed";
+  fixture.Go(Button::kBack);
+  EXPECT_EQ(fixture.shell->Library(), nullptr);
+  EXPECT_EQ(fixture.Where(), place);
+  EXPECT_EQ(fixture.display.shownLevels, page);
+  // It sleeps as chosen.
+  fixture.shell->Sleep();
+  fixture.Settle();
+  EXPECT_NE(fixture.display.shownLevels, page);
+  EXPECT_TRUE(fixture.Said("a band over the page")) << fixture.AllLines();
+}
+
+TEST(Shell, HandsPressesFromTheLibraryToTheSettingsAndBack) {
+  Fixture fixture;
+  fixture.Book("book", {LongChapter()});
+  fixture.Start();
+  fixture.Settle();
+  ASSERT_TRUE(fixture.Choose({"Books"}, true));
+  // Right, to the settings; Confirm, into the sleep screens; Down, to the second.
+  fixture.Press(Button::kRight);
+  fixture.Press(Button::kConfirm);
+  fixture.Press(Button::kDown);
+  fixture.Settle();
+  ASSERT_NE(fixture.shell->Settings(), nullptr);
+  EXPECT_EQ(fixture.shell->Settings()->Menu().Title(), "Sleep screen");
+  EXPECT_EQ(fixture.shell->Settings()->Menu().Mark(), 1U);
+  // Back twice, to the library, and once more, to the book.
+  fixture.Press(Button::kBack);
+  fixture.Press(Button::kBack);
+  fixture.Press(Button::kBack);
+  fixture.Settle();
+  EXPECT_EQ(fixture.shell->Settings(), nullptr);
+  EXPECT_EQ(fixture.shell->Library(), nullptr);
+  EXPECT_TRUE(fixture.viewer->HasPage());
+}
+
+TEST(Shell, RemembersThatTheReaderTouchedTheScreenFromTabToTab) {
+  Fixture fixture;
+  fixture.Book("book", {LongChapter()});
+  fixture.Start();
+  fixture.Settle();
+  ASSERT_TRUE(fixture.Choose({"Books"}, true));
+  const std::int32_t right = (fixture.viewer->PageWidth() * 3) / 4;
+  fixture.TouchAt(right, 1);
+  fixture.Settle();
+  ASSERT_NE(fixture.shell->Settings(), nullptr);
+  EXPECT_TRUE(fixture.shell->Settings()->Touched());
+  EXPECT_FALSE(fixture.shell->Settings()->Menu().Lists().Frame().mark);
+  fixture.TouchAt(fixture.viewer->PageWidth() / 4, 1);
+  fixture.Settle();
+  ASSERT_NE(fixture.shell->Library(), nullptr);
+  EXPECT_TRUE(fixture.shell->Library()->Touched());
+  EXPECT_TRUE(fixture.shell->Library()->Spots().back);
+}
+
+TEST(Shell, KeepsWhatTheReaderSetsBeforeAnyBookIsOpen) {
+  Fixture fixture;
+  fixture.openFirst = false;
+  fixture.Book("book", {LongChapter()});
+  fixture.Start();
+  fixture.Settle();
+  ASSERT_NE(fixture.shell->Library(), nullptr);
+  fixture.Go(Button::kLeft);
+  ASSERT_NE(fixture.shell->Settings(), nullptr);
+  fixture.Go(Button::kConfirm);
+  fixture.Go(Button::kDown);
+  fixture.Go(Button::kConfirm);
+  fixture.shell->Sleep();
+  fixture.Settle();
+  EXPECT_TRUE(fixture.shell->Resting());
+
+  fixture.StartAgain();
+  ASSERT_NE(fixture.shell->Library(), nullptr) << "the settings name no book";
+  EXPECT_EQ(fixture.shell->Device().SleepScreenChosen(), SleepScreen::kBand);
+  fixture.Go(Button::kConfirm);
+  ASSERT_TRUE(fixture.viewer->HasPage());
+  EXPECT_EQ(fixture.viewer->Size(), 30) << "text starts at the size it always does";
+}
+
+TEST(Shell, SavesASwitchOfTheLightWhenItSleepsInTheSettings) {
+  Fixture fixture;
+  bn::test::FakeLight light;
+  light.level = bn::core::LightAt(40);
+  fixture.light = &light;
+  fixture.Book("book", {LongChapter()});
+  fixture.Start();
+  fixture.Settle();
+  fixture.Wait(BookViewer::kSaveAfterUs + 1000);
+  ASSERT_TRUE(fixture.Choose({"Books"}, true));
+  fixture.Go(Button::kRight);
+  ASSERT_NE(fixture.shell->Settings(), nullptr);
+  Screen& screen = *fixture.shell;
+  screen.LightSwitched(light.Toggle());
+  fixture.Settle();
+  EXPECT_EQ(SettingsOnCard(fixture).lightOn, std::nullopt);
+  screen.Sleep();
+  EXPECT_FALSE(screen.Resting());
+  EXPECT_TRUE(screen.WorkWaiting());
+  fixture.Settle();
+  EXPECT_TRUE(screen.Resting());
+  EXPECT_EQ(SettingsOnCard(fixture).lightOn, false);
+  EXPECT_EQ(fixture.display.Count(Op::kSleep), 1U);
+}
+
+TEST(Shell, BlockedInTheSettingsShowsTheWarningAlsoWhenSleepIsPending) {
+  for (const bool sleeping : {false, true}) {
+    Fixture fixture;
+    fixture.Book("book", {LongChapter()});
+    fixture.Start();
+    fixture.Settle();
+    ASSERT_TRUE(fixture.Choose({"Books"}, true));
+    fixture.Go(Button::kRight);
+    ASSERT_NE(fixture.shell->Settings(), nullptr);
+    if (sleeping) {
+      fixture.shell->Sleep();
+    }
+    fixture.storage.blocked = true;
+    FinishWarning(fixture);
+    EXPECT_EQ(fixture.shell->Settings(), nullptr);
+    ASSERT_NE(fixture.shell->Library(), nullptr);
+    EXPECT_TRUE(fixture.shell->Library()->CardWarning());
+    EXPECT_TRUE(fixture.Said("library: Memory card incompatible"));
+    EXPECT_EQ(fixture.shell->Resting(), sleeping);
+  }
 }
 
 TEST(Shell, ATouchThatChoosesTheFirstBookAlsoEnablesBackInTheMenu) {

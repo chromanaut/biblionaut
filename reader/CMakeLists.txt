@@ -92,6 +92,8 @@ add_library(bn_reader STATIC
   src/panel_recovery.cpp
   src/pattern_viewer.cpp
   src/reading_progress.cpp
+  src/settings_menu.cpp
+  src/settings_screen.cpp
   src/shell.cpp
   src/sleep_drawer.cpp
   src/text_viewer.cpp

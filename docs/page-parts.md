@@ -45,6 +45,7 @@ So the three cannot disagree, and a part that grows takes its room and its touch
 **The tabs** name the screens that a page is one of, across the top of the page, each in an equal part of its width.
 The tab of the screen shown is white on black: its name is placed in bold, and the whole tab is then inverted (`GlyphPanel::Invert()`).
 All the names are on one baseline, and a name too long for its tab is cut short.
+While the reader's mark is on the tabs (`PageTabs::marked`), the tab shown has an outline as thick as a marked row's, twice that thickness in from each of its sides, which is white on the black.
 A page has at most 4 tabs (`PartSpots::kMostTabs`).
 
 **A title bar and a heading** are the same part in two sizes: a title in bold, a detail at its right, and a line under both across the page.

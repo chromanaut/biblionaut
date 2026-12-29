@@ -9,7 +9,7 @@
 #include "core/byte_map.h"
 #include "desk_fixture.h"
 #include "draw/font.h"
-#include "layout/reading_choices.h"
+#include "font_image.h"
 #include "stream_fakes.h"
 #include "ui/glyph_panel.h"
 
@@ -38,11 +38,7 @@ TEST(Desk, OpensTheFontsAndStartsThePanelSoThatAScreenCanDraw) {
   EXPECT_TRUE(Lines(fixture).empty());
   EXPECT_GT(desk.fonts.Faces(), 0u);
 
-  bn::layout::ReadingChoices choices;
-  choices.kind = bn::draw::FaceRole::kSerif;
-  choices.pageWidth = static_cast<std::uint16_t>(desk.panel.PageWidth());
-  choices.pageHeight = static_cast<std::uint16_t>(desk.panel.PageHeight());
-  ASSERT_TRUE(desk.setting.Choose(choices));
+  ASSERT_TRUE(desk.ChooseFaces(8));
   desk.drawer.DrawNote("a note", "some text", desk.panel, 8);
   EXPECT_FALSE(desk.panel.Glyphs().empty());
   desk.panel.Show(GlyphPanel::Change::kAnew);
@@ -52,6 +48,25 @@ TEST(Desk, OpensTheFontsAndStartsThePanelSoThatAScreenCanDraw) {
     shown = desk.panel.Tick(fixture.clock.NowUs() + 20'000, false) == GlyphPanel::Turn::kShown;
   }
   EXPECT_TRUE(shown);
+}
+
+TEST(Desk, ChoosesTheSansForAScreenWhereTheImageHasNoSerif) {
+  for (const std::uint8_t only : {bn::test::kSerif, bn::test::kSans, bn::test::kMono}) {
+    DeskFixture fixture;
+    std::vector<bn::test::ImageFace> faces = bn::test::TestFaces();
+    std::erase_if(faces, [only](const bn::test::ImageFace& face) {
+      return face.role != only && face.role != bn::test::kFallback;
+    });
+    fixture.image = bn::test::FontImageBytes(faces);
+    bn::core::MemoryByteMap map(fixture.image);
+    Desk desk(fixture.planes, fixture.clock, map);
+    ASSERT_TRUE(desk.Start(fixture.stream, "shelf"));
+    EXPECT_EQ(desk.ChooseFaces(8), only != bn::test::kMono);
+    if (only != bn::test::kMono) {
+      EXPECT_EQ(desk.setting.Family().kind,
+                only == bn::test::kSerif ? bn::draw::FaceRole::kSerif : bn::draw::FaceRole::kSans);
+    }
+  }
 }
 
 TEST(Desk, LogsWhyItDidNotStartInTheNameOfTheScreenThatStartedIt) {

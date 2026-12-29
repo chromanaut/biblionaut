@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "bundle_builder.h"
+#include "core/input.h"
 #include "core/trace_stream.h"
 #include "draw/font.h"
 #include "epub/bundle.h"
@@ -28,6 +29,7 @@
 namespace {
 
 using bn::core::Button;
+using bn::core::InputEventKind;
 using bn::core::RefreshMode;
 using bn::epub::BlockStyle;
 using bn::epub::ImportReason;
@@ -614,8 +616,14 @@ TEST(BookViewer, ReportsWhenTheCardHasNoBooks) {
   EXPECT_TRUE(fixture.Said("library: No books"));
   EXPECT_FALSE(fixture.viewer->Glyphs().empty());
   fixture.Go(Button::kDown);
-  fixture.Go(Button::kRight);
+  fixture.Go(Button::kBack);
   EXPECT_FALSE(fixture.viewer->HasPage());
+  ASSERT_NE(fixture.shell->Library(), nullptr);
+  // The settings can be reached all the same.
+  fixture.Go(Button::kRight);
+  ASSERT_NE(fixture.shell->Settings(), nullptr);
+  fixture.Go(Button::kLeft);
+  ASSERT_NE(fixture.shell->Library(), nullptr);
   fixture.Go(Button::kConfirm);
   ASSERT_NE(fixture.shell->Library(), nullptr);
   fixture.Book("book", {Short(1)});
@@ -713,6 +721,7 @@ TEST(BookViewer, ReportsWhenThereIsNoCardAndFindsOnePutInLater) {
   EXPECT_TRUE(fixture.Said("library: No memory card"));
   EXPECT_FALSE(fixture.viewer->Glyphs().empty());
   fixture.Touch(500, 500);
+  fixture.Touch(500, 500, InputEventKind::kTouchLift);
   fixture.Settle();
   ASSERT_NE(fixture.shell->Library(), nullptr);
   EXPECT_TRUE(fixture.Said("book: found no memory card (absent)"));

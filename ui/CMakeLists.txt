@@ -21,6 +21,7 @@ add_library(bn_ui STATIC
   src/menu_session.cpp
   src/page_look.cpp
   src/page_parts.cpp
+  src/panel_cycle.cpp
   src/part_spots.cpp
   src/screen_input.cpp
   src/screen_text.cpp

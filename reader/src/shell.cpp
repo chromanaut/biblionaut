@@ -1,13 +1,19 @@
 #include "reader/shell.h"
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
+#include <new>
 #include <optional>
+#include <span>
 #include <string_view>
 
+#include "core/input.h"
 #include "core/utf8.h"
 #include "epub/bundle.h"
 #include "reader/library_index.h"
+#include "reader/settings_screen.h"
+#include "ui/screen_input.h"
 
 namespace bn::reader {
 
@@ -25,7 +31,9 @@ bool FitsWorkspace(const epub::MemoryBudget& budget) noexcept {
 Shell::Shell(core::Display& display, core::Clock& clock, core::Storage& storage, core::TraceStream& stream,
              core::ByteMap& fonts, std::string_view defaultLanguage, std::uint16_t margin,
              const epub::MemoryBudget& budget)
-    : desk_(display, clock, fonts),
+    : clock_(clock),
+      stream_(stream),
+      desk_(display, clock, fonts),
       shelf_(storage, clock, stream, FitsWorkspace(budget) ? &workspace_ : nullptr),
       settings_(storage, clock, stream),
       book_(desk_, shelf_, settings_, clock, storage, stream, defaultLanguage, margin, budget),
@@ -58,7 +66,7 @@ void Shell::Begin() noexcept {
     return;
   }
   book_.ReleaseDesk();
-  EnterLibrary();
+  EnterLibrary(book_.Touched());
 }
 
 void Shell::BeginListing(bool next) noexcept {
@@ -89,16 +97,30 @@ void Shell::ListBooks() noexcept {
   }
   if (!listingNext_) {
     book_.ReleaseDesk();
-    EnterLibrary();
+    EnterLibrary(book_.Touched());
   }
 }
 
-void Shell::EnterLibrary() noexcept {
+void Shell::EnterLibrary(bool touch) noexcept {
   view_ = View::kLibrary;
   TellLibraryOpenBook();
-  library_.Enter(!shelf_.Name().empty(), book_.MenuMargin(), book_.Touched(), book_.ButtonRow());
+  library_.Enter(!shelf_.Name().empty(), book_.MenuMargin(), touch, book_.ButtonRow());
   while (const auto event = book_.NextInput()) {
     library_.OnInput(*event);
+  }
+}
+
+void Shell::EnterSettings() noexcept {
+  settingsScreen_.reset(new (std::nothrow) SettingsScreen(desk_, settings_, clock_, stream_));
+  if (!settingsScreen_) {
+    stream_.SendText("settings: cannot allocate memory for the screen");
+    EnterLibrary(library_.Touched());
+    return;
+  }
+  view_ = View::kSettings;
+  settingsScreen_->Enter(book_.MenuMargin(), library_.Touched(), book_.ButtonRow());
+  while (const auto event = library_.NextInput()) {
+    settingsScreen_->OnInput(*event);
   }
 }
 
@@ -134,9 +156,55 @@ void Shell::TellLibraryOpenBook() noexcept {
 void Shell::OnInput(const core::InputEvent& event) noexcept {
   if (view_ == View::kLibrary) {
     library_.OnInput(event);
+  } else if (view_ == View::kSettings) {
+    settingsScreen_->OnInput(event);
   } else {
     book_.OnInput(event);
   }
+}
+
+bool Shell::Resting() const noexcept {
+  if (view_ == View::kLibrary) {
+    return library_.Resting() && !book_.SavingCount();
+  }
+  if (view_ == View::kSettings) {
+    return settingsScreen_->Resting() && !book_.SavingCount();
+  }
+  return book_.Resting();
+}
+
+bool Shell::WorkWaiting() const noexcept {
+  if (WarningDue() || view_ == View::kListing) {
+    return true;
+  }
+  if (view_ == View::kLibrary) {
+    return library_.WorkWaiting() || CountSaveDue();
+  }
+  if (view_ == View::kSettings) {
+    return settingsScreen_->WorkWaiting() || CountSaveDue();
+  }
+  return book_.WorkWaiting();
+}
+
+bool Shell::Idle() const noexcept {
+  if (WarningDue() || view_ == View::kListing) {
+    return false;
+  }
+  if (view_ == View::kLibrary) {
+    return library_.Idle() && !book_.SavingCount();
+  }
+  if (view_ == View::kSettings) {
+    return settingsScreen_->Idle() && !book_.SavingCount();
+  }
+  return book_.Idle();
+}
+
+bool Shell::CountSaveDue() const noexcept {
+  if (!book_.SavingCount()) {
+    return false;
+  }
+  return view_ == View::kSettings ? settingsScreen_->Idle() || settingsScreen_->Sleeping()
+                                  : library_.Idle() || library_.Sleeping();
 }
 
 void Shell::Sleep() noexcept {
@@ -144,6 +212,9 @@ void Shell::Sleep() noexcept {
     // The viewer saves nothing while the library shows.
     settings_.SavePending();
     library_.Sleep();
+  } else if (view_ == View::kSettings) {
+    settings_.SavePending();
+    settingsScreen_->Sleep();
   } else {
     if (view_ == View::kListing) {
       shelf_.CancelList();
@@ -154,7 +225,10 @@ void Shell::Sleep() noexcept {
 }
 
 void Shell::ShowCardWarning() noexcept {
-  const bool sleeping = view_ == View::kLibrary ? library_.Sleeping() : book_.SleepPending();
+  const bool sleeping = view_ == View::kLibrary    ? library_.Sleeping()
+                        : view_ == View::kSettings ? settingsScreen_->Sleeping()
+                                                   : book_.SleepPending();
+  settingsScreen_.reset();
   shelf_.CancelList();
   book_.StopForCard();
   view_ = View::kLibrary;
@@ -172,29 +246,15 @@ void Shell::Tick() noexcept {
     ListBooks();
     return;
   }
-  if (view_ == View::kLibrary) {
-    // Give the library its presses and drawing first. Finish the old
-    // book's save before the library puts the panel to sleep.
-    if (LibrarySaveDue()) {
+  if (view_ == View::kLibrary || view_ == View::kSettings) {
+    // Give the screen its presses and drawing first. Finish the old book's
+    // save before the screen puts the panel to sleep.
+    if (CountSaveDue()) {
       book_.SaveCountStep();
-      return;
-    }
-    library_.Tick();
-    if (library_.Done()) {
-      view_ = View::kBook;
-      const bool again = library_.Empty();
-      if (again) {
-        book_.RetryCard();
-      } else {
-        book_.Resume(library_.Chosen(), library_.LastInput());
-      }
-      while (const auto event = library_.NextInput()) {
-        book_.OnInput(*event);
-      }
-      // The card may have been put back, with other settings.
-      if (again && book_.CurrentState() == BookViewer::State::kReady) {
-        Begin();
-      }
+    } else if (view_ == View::kLibrary) {
+      LibraryTurn();
+    } else {
+      SettingsTurn();
     }
     return;
   }
@@ -202,7 +262,52 @@ void Shell::Tick() noexcept {
   if (book_.NextBookAsked()) {
     BeginListing(true);
   } else if (book_.LeaveForLibrary()) {
-    EnterLibrary();
+    EnterLibrary(book_.Touched());
+  }
+}
+
+void Shell::LibraryTurn() noexcept {
+  library_.Tick();
+  if (!library_.Done()) {
+    return;
+  }
+  if (library_.SettingsAsked()) {
+    EnterSettings();
+    return;
+  }
+  view_ = View::kBook;
+  const bool again = library_.Empty();
+  if (again) {
+    book_.RetryCard();
+  } else {
+    book_.Resume(library_.Chosen(), library_.LastInput());
+  }
+  while (const auto event = library_.NextInput()) {
+    book_.OnInput(*event);
+  }
+  // The card may have been put back, with other settings.
+  if (again && book_.CurrentState() == BookViewer::State::kReady) {
+    Begin();
+  }
+}
+
+void Shell::SettingsTurn() noexcept {
+  settingsScreen_->Tick();
+  if (!settingsScreen_->Done()) {
+    return;
+  }
+  // The screen's block goes before the library allocates its own memory, so that
+  // it leaves no gap among that. The presses that wait outlive the screen.
+  const bool touch = settingsScreen_->Touched();
+  std::array<core::InputEvent, ui::ScreenInput::kCapacity> presses{};
+  std::size_t count = 0;
+  while (const auto event = count < presses.size() ? settingsScreen_->NextInput() : std::nullopt) {
+    presses[count++] = *event;
+  }
+  settingsScreen_.reset();
+  EnterLibrary(touch);
+  for (const core::InputEvent& event : std::span(presses).first(count)) {
+    library_.OnInput(event);
   }
 }
 

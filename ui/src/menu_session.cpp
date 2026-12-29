@@ -1,6 +1,8 @@
 #include "ui/menu_session.h"
 
+#include <cstddef>
 #include <cstdint>
+#include <optional>
 
 #include "ui/actions.h"
 #include "ui/glyph_panel.h"
@@ -19,11 +21,69 @@ MenuTap MenuSession::TapOf(const ScreenPress& touch) const noexcept {
   return spots_.At(pixel.x, pixel.y);
 }
 
+MenuDrawer::Frame MenuSession::ListFrame() const noexcept {
+  MenuDrawer::Frame frame = frame_;
+  if (HasTabs()) {
+    frame.tabs = tabs_;
+    frame.title = false;
+  }
+  return frame;
+}
+
+std::optional<Menu::Result> MenuSession::ActOnTabs(Action action) noexcept {
+  const bool forward = action == Action::kNext || action == Action::kNextChapter;
+  switch (action) {
+    case Action::kNextChapter:
+    case Action::kPreviousChapter: {
+      if (!tabs_.marked && menu_.ShownPage().pages > 1) {
+        return std::nullopt;
+      }
+      const std::size_t count = tabs_.names.size();
+      const std::size_t tab = (tabs_.shown + (forward ? 1 : count - 1)) % count;
+      if (tab != tabs_.shown) {
+        tab_ = tab;
+      }
+      return Menu::Result::kNothing;
+    }
+    case Action::kNext:
+    case Action::kPrevious: {
+      const std::size_t count = menu_.Source().MenuCount(menu_.List());
+      const std::size_t last = count == 0 ? 0 : count - 1;
+      if (!tabs_.marked && (menu_.Mark() != (forward ? last : 0) || menu_.ShownPage().pages < 2)) {
+        return std::nullopt;
+      }
+      // The tabs are between the last row and the first.
+      tabs_.marked = !tabs_.marked;
+      menu_.MarkAt(tabs_.marked || forward ? 0 : last);
+      return Menu::Result::kMoved;
+    }
+    case Action::kSelect:
+      // Nothing on the tabs is chosen: the tab marked is the one shown.
+      return tabs_.marked ? std::optional(Menu::Result::kNothing) : std::nullopt;
+    case Action::kNone:
+    case Action::kBack:
+    case Action::kMenu:
+      break;
+  }
+  return std::nullopt;
+}
+
 Menu::Result MenuSession::Take(const ScreenPress& press) noexcept {
   if (press.touch) {
-    return menu_.Tap(TapOf(press));
+    const MenuTap tap = TapOf(press);
+    // A tab counts only while the menu still shows the list under the tabs. A press
+    // may have opened another that the panel does not show yet.
+    if (tap.kind == MenuTap::Kind::kTab && HasTabs() && tap.index != tabs_.shown) {
+      tab_ = tap.index;
+    }
+    return menu_.Tap(tap);
   }
   const bool appeared = NotePress();
+  if (HasTabs()) {
+    if (const std::optional<Menu::Result> result = ActOnTabs(press.action)) {
+      return appeared && *result == Menu::Result::kNothing && !tab_ ? Menu::Result::kMoved : *result;
+    }
+  }
   const bool leaves = press.action == Action::kBack || press.action == Action::kMenu;
   const Menu::Result result = leaves && !frame_.back ? Menu::Result::kNothing : menu_.Act(press.action);
   return appeared && result == Menu::Result::kNothing ? Menu::Result::kMoved : result;
@@ -31,8 +91,18 @@ Menu::Result MenuSession::Take(const ScreenPress& press) noexcept {
 
 void MenuSession::Draw(MenuDrawer& drawer, GlyphPanel& panel, std::uint16_t margin) noexcept {
   UsePage(panel);
-  spots_ = drawer.Draw(menu_, panel, margin, frame_);
+  spots_ = drawer.Draw(menu_, panel, margin, ListFrame());
   menu_.UseRoom(spots_.room);
+}
+
+void MenuSession::DrawNote(MenuDrawer& drawer, const MenuDrawer::Note& note, GlyphPanel& panel,
+                           std::uint16_t margin) noexcept {
+  UsePage(panel);
+  spots_ = {.parts = drawer.DrawNote(note, panel, margin, ListFrame()),
+            .list = menu_.List(),
+            .depth = menu_.Depth(),
+            .room = {},
+            .back = frame_.touch && frame_.back};
 }
 
 }  // namespace bn::ui

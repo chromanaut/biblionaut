@@ -160,6 +160,8 @@ class MenuSource {
   // Whether the list's headings are white on black. Over rows with bold labels
   // (MenuText::labelBold), a plain heading looks like one more label.
   virtual bool MenuInvertsHeadings(std::uint16_t /*list*/) const { return false; }
+  // What Back does on the list, for the hint over its button.
+  virtual std::string_view MenuLeave(std::uint16_t /*list*/) const { return "Back"; }
   // What select does to the list's items, for the hint over its button.
   virtual std::string_view MenuVerb(std::uint16_t /*list*/) const { return "Choose"; }
   // Acts on a chosen option or action.

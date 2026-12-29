@@ -1148,33 +1148,43 @@ TEST(BookViewer, ShowsThePageBeforeAChapterWithoutWaitingForASave) {
   EXPECT_TRUE(fixture.Said("restored 10 pages")) << fixture.AllLines();
 }
 
-TEST(BookViewer, PageIndexFinishesInTheLibraryBeforeSleep) {
-  Fixture fixture;
-  EnablePageIndex(fixture);
-  fixture.Book("book", {OneLineAPage(10)});
-  StartWithPendingCount(fixture);
-  AskForBooks(fixture);
-  for (int turn = 0; turn < 2000 && !fixture.shell->Library(); ++turn) {
-    fixture.display.busy = false;
-    fixture.shell->Tick();
+TEST(BookViewer, PageIndexFinishesInTheLibraryAndItsSettingsBeforeSleep) {
+  for (const bool settings : {false, true}) {
+    SCOPED_TRACE(settings ? "in the settings" : "in the library");
+    Fixture fixture;
+    EnablePageIndex(fixture);
+    fixture.Book("book", {OneLineAPage(10)});
+    StartWithPendingCount(fixture);
+    AskForBooks(fixture);
+    if (settings) {
+      fixture.Press(Button::kRight);
+    }
+    const auto there = [&fixture, settings] {
+      return settings ? fixture.shell->Settings() != nullptr : fixture.shell->Library() != nullptr;
+    };
+    for (int turn = 0; turn < 2000 && !there(); ++turn) {
+      fixture.display.busy = false;
+      fixture.shell->Tick();
+    }
+    ASSERT_TRUE(there());
+    ASSERT_EQ(Transfers(fixture.storage.written), 0U);
+    for (int turn = 0; turn < 2000 && Transfers(fixture.storage.written) == 0; ++turn) {
+      fixture.display.busy = false;
+      fixture.shell->Tick();
+    }
+    ASSERT_EQ(Transfers(fixture.storage.written), 1U);
+    EXPECT_TRUE(there());
+    EXPECT_TRUE(fixture.shell->WorkWaiting());
+    EXPECT_FALSE(fixture.shell->Idle());
+    fixture.shell->Sleep();
+    fixture.Settle();
+    ASSERT_TRUE(fixture.shell->Resting());
+    fixture.Stop();
+    fixture.storage.PowerOff();
+    fixture.storage.PowerOn();
+    fixture.StartAgain();
+    EXPECT_TRUE(fixture.Said("restored 10 pages")) << fixture.AllLines();
   }
-  ASSERT_NE(fixture.shell->Library(), nullptr);
-  ASSERT_EQ(Transfers(fixture.storage.written), 0U);
-  for (int turn = 0; turn < 2000 && Transfers(fixture.storage.written) == 0; ++turn) {
-    fixture.display.busy = false;
-    fixture.shell->Tick();
-  }
-  ASSERT_EQ(Transfers(fixture.storage.written), 1U);
-  EXPECT_TRUE(fixture.shell->WorkWaiting());
-  EXPECT_FALSE(fixture.shell->Idle());
-  fixture.shell->Sleep();
-  fixture.Settle();
-  ASSERT_TRUE(fixture.shell->Resting());
-  fixture.Stop();
-  fixture.storage.PowerOff();
-  fixture.storage.PowerOn();
-  fixture.StartAgain();
-  EXPECT_TRUE(fixture.Said("restored 10 pages")) << fixture.AllLines();
 }
 
 TEST(BookViewer, PageIndexFinishesAPendingSaveBeforeSleepAfterSavingThePlace) {

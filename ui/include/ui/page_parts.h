@@ -36,6 +36,8 @@ namespace bn::ui {
 struct PageTabs {
   std::span<const std::string_view> names;
   std::size_t shown = 0;
+  // The reader's mark is on the tab shown, and not on a row.
+  bool marked = false;
 };
 
 // What a title bar or a heading has at its right, such as Back or how a list is
@@ -233,9 +235,9 @@ class PageParts final {
   // Places a heading, whose top is `top`, over the rows under it, white on black
   // if `inverted` is set. Returns where it ends.
   std::int32_t PlaceHeading(const PageTitle& title, bool inverted, std::int32_t top, PartSpots& spots) noexcept;
-  // Places a title of as many lines as it needs above `bottom`, with the line
-  // under it, at the top of the page. Returns where that line ends.
-  std::int32_t PlaceTitleLines(std::string_view title, std::int32_t bottom) noexcept;
+  // Places a title whose top is `top`, of as many lines as it needs above
+  // `bottom`, with the line under it. Returns where that line ends.
+  std::int32_t PlaceTitleLines(std::string_view title, std::int32_t top, std::int32_t bottom) noexcept;
   // Places a row whose top is `top`, with an outline if it is `marked`, and
   // with a minus and a plus beside its slider if `steps` is set. Returns where
   // it ends. The page has fewer than PartSpots::kMostRows rows so far.

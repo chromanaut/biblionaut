@@ -73,8 +73,12 @@ class ListSource final : public bn::ui::MenuSource {
   bool MenuRepeatsHeadings(std::uint16_t /*list*/) const override { return repeatsHeadings; }
   bool MenuInvertsHeadings(std::uint16_t /*list*/) const override { return invertsHeadings; }
   std::string_view MenuVerb(std::uint16_t /*list*/) const override { return "Pick"; }
+  std::string_view MenuLeave(std::uint16_t list) const override {
+    return leave.empty() ? MenuSource::MenuLeave(list) : leave;
+  }
   MenuAfter MenuChoose(std::uint16_t /*list*/, std::size_t /*index*/) override { return MenuAfter::kStay; }
 
+  std::string_view leave;  // What Back does, where it is not just "Back".
   std::size_t current = 0;
   std::optional<std::size_t> progress;  // The item with room for three lines and a bar.
   std::string detail;
@@ -956,15 +960,116 @@ TEST(MenuDrawer, HasNoMoreTabsThanAPageHasRoomFor) {
   EXPECT_EQ(spots.At(399, 0).index, PartSpots::kMostTabs - 1);
 }
 
-TEST(MenuDrawer, SaysThatTheLastTwoButtonsGoFromTabToTabEvenInALongList) {
+TEST(MenuDrawer, SaysWhetherTheLastTwoButtonsTurnPagesOrGoFromTabToTab) {
   Fixture fixture;
-  ListSource source("Menu", 30);
+  const auto hints = [&fixture](std::size_t rows, bool marked) {
+    ListSource source("Menu", rows);
+    Menu menu(source);
+    menu.Open(0);
+    static_cast<void>(fixture.Draw(menu, {.hints = true, .tabs = {.names = kTabs, .marked = marked}}));
+    return fixture.TextBetween(Fixture::kHeight - Fixture::kHints, Fixture::kHeight).size();
+  };
+  // "Back", "Pick", and "Tab" with an arrow twice.
+  EXPECT_EQ(hints(2, false), 4U + 4U + 4U + 4U);
+  // "Page" with an arrow twice, where there are pages to turn.
+  EXPECT_EQ(hints(30, false), 4U + 4U + 5U + 5U);
+  // While the tabs have the mark, there is nothing to pick.
+  EXPECT_EQ(hints(30, true), 4U + 4U + 4U);
+  EXPECT_EQ(hints(2, true), 4U + 4U + 4U);
+
+  // Back can say where it leads.
+  ListSource source("Menu", 2);
+  source.leave = "Library";
   Menu menu(source);
   menu.Open(0);
-  static_cast<void>(fixture.Draw(menu, {.hints = true, .tabs = {.names = kTabs}}));
-  // "Back", "Pick", and "Tab" with an arrow twice, where there are pages too.
-  const auto hints = fixture.TextBetween(Fixture::kHeight - Fixture::kHints, Fixture::kHeight);
-  EXPECT_EQ(hints.size(), 4U + 4U + 4U + 4U);
+  static_cast<void>(fixture.Draw(menu, {.hints = true}));
+  EXPECT_EQ(fixture.TextBetween(Fixture::kHeight - Fixture::kHints, Fixture::kHeight).size(), 7U + 4U);
+}
+
+TEST(MenuDrawer, OutlinesTheTabShownInPlaceOfARowWhileTheTabsHaveTheMark) {
+  Fixture fixture;
+  ListSource source("Menu", 2);
+  Menu menu(source);
+  menu.Open(0);
+  // The strips of black ink in the tabs, and how many below them are the sides of an outline.
+  const auto strips = [&fixture, &menu](bool marked) {
+    static_cast<void>(fixture.Draw(menu, {.tabs = {.names = kTabs, .shown = 1, .marked = marked}, .title = false}));
+    std::pair<std::vector<Placed>, std::size_t> found;
+    for (const Placed& piece : fixture.panel.Glyphs()) {
+      if (piece.kind != Placed::Kind::kInk || piece.ink != bn::ui::GlyphPanel::kBlack) {
+        continue;
+      }
+      if (piece.y + piece.height <= 48) {
+        found.first.push_back(piece);
+      } else if (piece.height > 10) {
+        ++found.second;
+      }
+    }
+    return found;
+  };
+  const auto [none, marks] = strips(false);
+  EXPECT_TRUE(none.empty());
+  const auto [outline, others] = strips(true);
+  EXPECT_EQ(marks, 2U);
+  EXPECT_EQ(others, 0U) << "no row has the mark now";
+  ASSERT_FALSE(outline.empty());
+  // Inside the tab on every side, so that the black around it shows.
+  EXPECT_GT(LeftmostOf(outline), 133);
+  EXPECT_LT(RightmostOf(outline), 266);
+  std::int32_t top = 48;
+  std::int32_t bottom = 0;
+  for (const Placed& piece : outline) {
+    top = std::min<std::int32_t>(top, piece.y);
+    bottom = std::max<std::int32_t>(bottom, piece.y + piece.height);
+  }
+  EXPECT_GT(top, 0);
+  EXPECT_LT(bottom, 48);
+}
+
+TEST(MenuDrawer, GoesBackAtASwipeFromTheEdgeAlsoWhereTheTabsReplaceTheTitleBar) {
+  Fixture fixture;
+  ListSource source("Menu", 2);
+  Menu menu(source);
+  menu.Open(0);
+  const auto right = [&fixture, &menu](bool touch, bool back) {
+    return fixture.Draw(menu, {.touch = touch, .back = back, .tabs = {.names = kTabs}, .title = false})
+        .ForSwipe(bn::ui::Swipe::kRight)
+        .kind;
+  };
+  EXPECT_EQ(right(true, true), MenuTap::Kind::kBack);
+  EXPECT_EQ(right(true, false), MenuTap::Kind::kNothing);
+  EXPECT_EQ(right(false, true), MenuTap::Kind::kNothing);
+}
+
+TEST(MenuDrawer, SaysWhatTheReaderCanDoAboutANoteUnderTabs) {
+  Fixture fixture;
+  const MenuDrawer::Note note{.title = "None", .text = "Copy some", .action = "Look again"};
+  // Over the button that does it, between the tabs' own.
+  const Frame frame{.hints = true, .tabs = {.names = kTabs}, .title = false};
+  PartSpots spots = fixture.drawer.DrawNote(note, fixture.panel, Fixture::kMargin, frame);
+  EXPECT_EQ(fixture.TextBetween(Fixture::kHeight - Fixture::kHints, Fixture::kHeight).size(), 9U + 4U + 4U);
+  EXPECT_EQ(fixture.TextBetween(0, kTabsBottom).size(), 3U + 3U + 5U);
+  EXPECT_EQ(fixture.TextBetween(kTabsBottom, Fixture::kHeight - Fixture::kHints).size(), 4U + 8U);
+  EXPECT_EQ(spots.count, 0U);
+  EXPECT_EQ(spots.At(399, 0).part, PartSpots::Part::kTab);
+  // For a finger, in a row under the text; and also without a row of buttons.
+  for (const Frame& tapped : {Frame{.touch = true, .hints = true, .tabs = {.names = kTabs}},
+                              Frame{.touch = true, .tabs = {.names = kTabs}}, Frame{.tabs = {.names = kTabs}}}) {
+    spots = fixture.drawer.DrawNote(note, fixture.panel, Fixture::kMargin, tapped);
+    ASSERT_EQ(spots.count, 1U);
+    EXPECT_EQ(fixture.TextBetween(spots.rows[0].top, spots.rows[0].bottom).size(), 9U);
+    EXPECT_GT(spots.rows[0].top, kTabsBottom + Fixture::kRowsTop);
+  }
+  // A long note leaves room for the row.
+  const std::string text = SampleOf(90);
+  spots = fixture.drawer.DrawNote({.title = "None", .text = text, .action = "Look again"}, fixture.panel,
+                                  Fixture::kMargin, {.touch = true, .tabs = {.names = kTabs}});
+  ASSERT_EQ(spots.count, 1U);
+  EXPECT_LE(spots.rows[0].bottom, Fixture::kHeight);
+  EXPECT_EQ(fixture.TextBetween(spots.rows[0].top, spots.rows[0].bottom).size(), 9U);
+  // A note alone has nothing to act on.
+  EXPECT_EQ(fixture.drawer.DrawNote({.title = "None", .text = text}, fixture.panel, Fixture::kMargin, {}).areaCount,
+            0U);
 }
 
 TEST(MenuDrawer, HasADetailAtTheRightOfATitleBarUnlessBackIsThere) {

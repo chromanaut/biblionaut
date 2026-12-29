@@ -1,0 +1,17 @@
+screen menu-no-books --device x3 --margin 24 --size 34
+image screen-menu-no-books-x3.png: 528x792, x3, margin 24, 4 levels: glyphs 97, checksum cdc4dab1
+area 0 0 264 60 inverted
+text 86 39 177 sans bold 22 |Library
+text 355 39 438 sans regular 22 |Settings
+area 0 60 528 63 ink 3
+text 24 104 166 sans bold 30 |No books
+area 0 127 528 130 ink 3
+text 25 184 464 sans regular 22 |Copy EPUB ﬁles to the books folder on the
+text 26 214 167 sans regular 22 |memory card.
+area 0 747 528 750 ink 3
+area 132 747 134 792 ink 2
+area 264 747 266 792 ink 2
+area 396 747 398 792 ink 2
+text 144 780 253 sans regular 22 |Look again
+text 305 780 354 sans regular 22 |‹ Tab
+text 437 780 486 sans regular 22 |Tab ›

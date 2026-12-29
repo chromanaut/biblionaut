@@ -5,7 +5,7 @@ A screen has the panel and the buttons: it draws what the device shows, and hand
 The test pattern is what the application shows when an entry point gives it no screen.
 
 This document describes the two pieces that let several screens share one panel: the shell, which is the screen that the application runs for reading books, and the desk, which holds what a screen draws with.
-It also describes the library, the screen that lists the books on the card.
+It also describes the library, the screen that lists the books on the card, and the settings beside it.
 
 ## The desk
 
@@ -18,6 +18,7 @@ It also describes the library, the screen that lists the books on the card.
 
 `Desk::Start()` opens the fonts image and then starts the panel, which allocates the panel's memory.
 If either fails, it logs why, in a line that begins with the name of the screen that called it, and returns false.
+`Desk::ChooseFaces()` chooses the faces for a screen's own pages: the serif's, or the sans's where the image has no serif.
 
 Screens can share a desk, and only one of them draws at a time, for two reasons.
 
@@ -50,13 +51,13 @@ A sleep request cancels the listing and closes the directory.
 The [book viewer](book-viewer.md) keeps the panel until the reader chooses Books in its menu.
 While the book has the panel, the shell passes each Sleep menu request to the application once (`Screen::TakeSleepRequest()`).
 It is ready for a touch once the panel has shown the first page, a note or the library, or has failed (`Screen::ReadyForTouch()`, [Touches as the device starts](panel-and-buttons.md#touches-as-the-device-starts)).
-When the reader chooses Books, the shell routes input, work and sleep to the library.
+When the reader chooses Books, the shell routes input, work and sleep to the library, and from there to the [settings](#the-settings-beside-the-library) while they show.
 It passes any presses queued after a screen change to the incoming screen.
-While the library waits for input, the shell gives any pending [page count save](page-preparation.md#saved-counts) one step per turn.
+While the library or the settings wait for input, the shell gives any pending [page count save](page-preparation.md#saved-counts) one step per turn.
 The save uses the book viewer’s memory and needs no access to the panel.
-The shell finishes the save before the library puts the panel to sleep.
+The shell finishes the save before either screen puts the panel to sleep.
 
-The shell and all that it owns are one block of the heap, which `app/firmware/main/app_main.cpp` limits to 128 KiB ([The largest block the heap can allocate](checks.md#the-largest-block-the-heap-can-allocate)).
+The shell and all that it owns, except the settings' screen, are one block of the heap, which `app/firmware/main/app_main.cpp` limits to 128 KiB ([The largest block the heap can allocate](checks.md#the-largest-block-the-heap-can-allocate)).
 Its screens allocate the rest of their memory when they start.
 On a device without PSRAM the viewer allocates its hyphenators first, starts the desk, allocates the letters and then tries to reserve the three blocks of the [reader workspace](import-memory.md).
 The shell keeps those blocks while either screen is active.
@@ -67,6 +68,7 @@ If the viewer cannot start with the reservation, it releases the letters and the
 `reader::LibraryScreen` (`reader/library_screen.h`) shows the books on the card a page at a time, however many there are.
 It uses the same [menu](menus.md) and drawer as the book viewer, the same step from a press or a touch to the menu ([A menu on a screen](menus.md#a-menu-on-a-screen)), and the same queue for what waits for the panel ([Screen input](screen-input.md)).
 The library uses the menu margin even when a book has wider reading margins.
+[Tabs](#the-tabs) across its top lead to the settings.
 
 The open book is the first row, under the heading "Continue", and has the mark as the library enters, so one press opens it again where it was left.
 The other books are under the heading "All books": first those that have been read, the one read last first, and then those that have not, in the [shelf's order](book-shelf.md#what-it-does) of names, which ignores the case of ASCII letters only.
@@ -126,18 +128,65 @@ The library lists the folder while the panel refreshes, in turns of at most 16 e
 It logs how long the order took to read, and each listing: which books it kept, of how many, and how long the listing took.
 Each listing reads the whole folder, so a page whose names the library has not kept takes longer to appear on a card of more books.
 When a listing finds no books, the library explains whether the folder is empty or missing, the card is absent or a read failed.
-Confirm or a tap closes the previous book and starts storage again.
+This note is under the tabs, so the reader can still open the settings.
+It has "Look again" over Confirm, and in a row to tap on a touch screen.
+Confirm, or a tap anywhere but on the tabs, closes the previous book and starts storage again.
+Back does nothing there, because the card does not have the open book either.
 The viewer reads the inserted card's settings, and the shell resumes its saved book or opens the library as at startup.
 
 In a library with multiple pages, swipe up for the next page or down for the previous page.
-To return to the open book, tap Back or swipe right from the left edge.
-When the library has no Back button, the same swipe does nothing.
+To return to the open book, tap its row, press Back or swipe right from the left edge.
+The tabs take the place of a title bar, so the library shows no Back to tap.
+With no book open, Back and that swipe do nothing.
 The library queues up to sixteen presses, taps or swipes while the panel refreshes.
 Each vertical swipe turns one page without opening a book or wrapping around the list.
 Once the panel stops, choosing a row returns its book's name and Back returns no name.
 The library frees the names it listed, returns the memory of the index and the title reader and releases the desk before it reports either result.
 A sleep request takes precedence over a waiting choice.
 The library waits for any refresh in progress, draws the book viewer's sleep message at the foot of the list and waits for that refresh to finish before putting the panel to sleep.
+
+## The tabs
+
+The library and the settings have the names of both in tabs across the top (`kLibraryTabs`, `reader/library_tabs.h`), with the one shown in white on black.
+A tap on the other tab shows that screen.
+With buttons, Left and Right turn the library's pages while the mark is on a book.
+Up from the first book, or Down from the last, moves the mark to the tabs, and Left or Right then shows the other screen.
+Where a list fits on one page, as the settings do, Left and Right show the other screen from any row.
+The hints over the buttons say which of the two they do ([Tabs over a list](menus.md#tabs-over-a-list)).
+
+## The settings beside the library
+
+`reader::SettingsScreen` (`reader/settings_screen.h`) shows the settings that are the same for every book: those of the [device](settings.md#the-devices-settings-in-a-menu).
+The book viewer's menu has the same settings among its own rows, so the reader can also change them without leaving the page.
+`reader::SettingsMenu` (`reader/settings_menu.h`) holds the menu, which the desktop tool draws too ([Drawing a screen](pages.md#drawing-a-screen)).
+
+A setting applies at once, and the screen stays open: switching the light, which closes the book's menu, here changes the row to say what the light does next.
+Back, the other tab, or a swipe right from the left edge returns to the library.
+The library then lists the books again and puts the mark on its first row.
+
+The screen writes a choice to the card while the panel refreshes to show it, so the reader does not wait for the write.
+On the light's page, where a slider can take many values, it waits until the reader has left the page.
+The shell saves anything left over before the device sleeps, such as a switch of the light by its key ([When the viewer reads and saves them](settings.md#when-the-viewer-reads-and-saves-them)).
+
+The shell allocates the screen when the reader opens the settings and frees it as they close, so reading a book costs no memory for it.
+If the allocation fails, the shell logs that and shows the library again.
+
+## Following the panel
+
+The library and the settings each show one page at a time and use the panel in the same way, whatever the page holds.
+`ui::PanelCycle` (`ui/panel_cycle.h`) is that common part:
+
+- **Showing a page.**
+  `Show()` passes the page to the panel and `Follow()` advances it a turn at a time.
+  A press that waits, or a request to sleep, cuts the refresh short where the panel allows that.
+- **A panel that fails.**
+  The cycle logs the failure and drops the presses that wait.
+  The next press starts the panel again and does nothing else, and the screen then draws its page once more.
+- **Sleep.**
+  The cycle drops the presses, draws the line that says how to wake the device in a band across the foot of the page, and puts the panel to sleep once that shows.
+
+The screen decides what to draw and when, and what to do while the panel refreshes.
+The book viewer does not use it: it draws a [sleep screen](sleep-drawer.md) of its own, and a failure can interrupt an import or a page prepared ahead ([Panel recovery](panel-recovery.md)).
 
 ## Passing the desk to another screen
 
@@ -177,9 +226,16 @@ It checks what the rows show of a book, and that the library records the open bo
 It checks that the first drawing has the titles of new books, that a page whose titles take long is drawn once more, before the library has read those of the other books, and no oftener, that the next page needs no EPUB, that a press and sleep come before more titles, and that a book that the card failed to read is read at the next visit.
 It checks that the library reads the titles of two replaced EPUBs once, before its first drawing.
 
-`tests/unit/ui/desk_test.cpp` starts a desk over a simulated panel, draws a note at it and shows the note, and checks what a desk logs when it has no valid fonts image or no panel.
+It checks that the library leaves for the settings at their tab, from a long list and from its note that there are no books, and that only that note looks for books again.
+
+`tests/unit/reader/settings_screen_test.cpp` checks what the settings list, that a choice reaches the card during the refresh that shows it, and that a slider follows presses and a finger while the panel refreshes and is saved once its page closes.
+It checks each way back to the library, sleep, and a panel that fails.
+`tests/unit/ui/panel_cycle_test.cpp` checks the cycle by itself.
+
+`tests/unit/ui/desk_test.cpp` starts a desk over a simulated panel, draws a note at it and shows the note, and checks what a desk logs when it has no valid fonts image or no panel, and which faces it chooses from images without a serif.
 `tests/unit/reader/shell_test.cpp` runs a shell over a book and compares each of its answers to the application with the book viewer's, from the first page to sleep.
 It also checks that the shell opens the saved book at startup when that book is the last of a hundred, and that the library then lists it first.
 It checks that the library shows the percentage of the page on the panel when the viewer has already prepared the next page.
+It goes from a book to the library, to the settings and back to the same page, with presses that come early and with touches, and checks that a choice made before any book is open lasts through a restart.
 The viewer fixture (`tests/support/viewer_fixture.h`) asks the shell to open the first book automatically for tests of page behavior.
 They destroy the shell to close the shelf's files before replacing a book on the simulated card.

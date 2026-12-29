@@ -419,6 +419,7 @@ bn_add_unit_test(ui_tests
     unit/ui/menu_drawer_test.cpp
     unit/ui/menu_session_test.cpp
     unit/ui/page_parts_test.cpp
+    unit/ui/panel_cycle_test.cpp
     unit/ui/screen_input_test.cpp
     unit/ui/screen_text_test.cpp
   LIBS bn_ui bn_hw)
@@ -485,6 +486,7 @@ bn_add_unit_test(reader_tests
     unit/reader/reading_order_test.cpp
     unit/reader/reading_stats_test.cpp
     unit/reader/settings_file_test.cpp
+    unit/reader/settings_screen_test.cpp
     unit/reader/settings_session_test.cpp
     unit/reader/shelf_importer_test.cpp
     unit/reader/shell_test.cpp

@@ -1,6 +1,8 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <utility>
 
 #include "ui/actions.h"
@@ -20,6 +22,19 @@ namespace bn::ui {
 // The screen decides when a press may act and when the list is drawn, and what
 // to do about each result. A tap acts on what Draw() last drew, so it lands on
 // nothing until the first Draw(), and after ForgetDrawn().
+//
+// A screen can be one of several that the reader changes between with tabs
+// (UseTabs()). The top list then has the tabs in place of its title bar. A tap on
+// a tab asks for that screen, and so does a button, in one of two ways:
+//
+//   - Where the list is one page long, the actions that turn pages have none to
+//     turn, and go to the tab before or after the one shown instead.
+//   - Where the list has several pages, they turn those. The mark goes from the
+//     first row up to the tabs, and from the last row down to them. While it is
+//     there, the same actions go from tab to tab.
+//
+// The tabs wrap around, as a list does. The screen asks which tab a press was for
+// (TakeTab()) and shows that screen.
 class MenuSession final {
  public:
   // `source` outlasts the session.
@@ -34,6 +49,20 @@ class MenuSession final {
   // do no more than show the mark.
   const MenuDrawer::Frame& Frame() const noexcept { return frame_; }
   void UseFrame(const MenuDrawer::Frame& frame) noexcept { frame_ = frame; }
+  // The tabs over the top list, whose names outlast the session. The mark is on a
+  // row. The frame of UseFrame() has no tabs.
+  void UseTabs(const PageTabs& tabs) noexcept {
+    tabs_ = tabs;
+    tabs_.marked = false;
+  }
+  // How the list that the menu shows is drawn: as Frame() says, and with the tabs
+  // if it is the top one.
+  MenuDrawer::Frame ListFrame() const noexcept;
+  // Whether the mark is on the tabs, and not on a row.
+  bool OnTabs() const noexcept { return tabs_.marked; }
+  // The tab that the last press or tap asked for, if any, which is not the one
+  // shown. Returns it once.
+  std::optional<std::size_t> TakeTab() noexcept { return std::exchange(tab_, std::nullopt); }
   // Whether the device has a row of buttons.
   void UseButtonRow(bool has) noexcept { frame_.hints = has; }
   // Records that a finger has touched the panel: from then on the page is drawn
@@ -42,6 +71,7 @@ class MenuSession final {
   // or when it acts on the touch: Take() does not.
   bool NoteTouch() noexcept {
     frame_.touch = true;
+    tabs_.marked = false;
     return std::exchange(frame_.mark, false);
   }
   // Records a button's press, from which on the mark shows. Returns whether the
@@ -54,13 +84,18 @@ class MenuSession final {
   MenuTap TapOf(const ScreenPress& touch) const noexcept;
   // Acts on `press`: a touch or a swipe on what it is on (TapOf()), and a
   // button's press as its action. Returns what the menu did, or kMoved where a
-  // press did nothing but show the mark.
+  // press did nothing but show the mark, or moved it to the tabs or from them. A
+  // press that asks for a tab (TakeTab()) does nothing to the menu.
   Menu::Result Take(const ScreenPress& press) noexcept;
 
   // Draws the page of the list that the menu shows (MenuDrawer::Draw()), and
   // keeps where its parts are and how much room its rows have. The menu must be
   // open.
   void Draw(MenuDrawer& drawer, GlyphPanel& panel, std::uint16_t margin) noexcept;
+  // Draws a note in place of the list (MenuDrawer::DrawNote()), which has no items
+  // then, and keeps where its parts are. A tap on what the reader can do about it
+  // is on the item 0 (TapOf()). The menu must be open.
+  void DrawNote(MenuDrawer& drawer, const MenuDrawer::Note& note, GlyphPanel& panel, std::uint16_t margin) noexcept;
   // The panel is to show something other than the list last drawn.
   void ForgetDrawn() noexcept { spots_ = {}; }
   const MenuDrawer::Spots& Spots() const noexcept { return spots_; }
@@ -78,8 +113,15 @@ class MenuSession final {
   }
 
  private:
+  // Whether the list that the menu shows has the tabs over it.
+  bool HasTabs() const noexcept { return menu_.Depth() == 1 && !tabs_.names.empty(); }
+  // What `action` does because of the tabs, or nothing where it is the menu's.
+  std::optional<Menu::Result> ActOnTabs(Action action) noexcept;
+
   Menu menu_;
   MenuDrawer::Frame frame_;
+  PageTabs tabs_;
+  std::optional<std::size_t> tab_;
   MenuDrawer::Spots spots_;
   std::uint16_t pageWidth_ = 0;
   std::uint16_t pageHeight_ = 0;

@@ -7,20 +7,21 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "core/input.h"
 #include "core/log_line.h"
 #include "core/storage.h"
-#include "draw/font.h"
-#include "layout/reading_choices.h"
 #include "reader/asleep_line.h"
 #include "reader/book_shelf.h"
 #include "reader/card_paths.h"
+#include "reader/library_tabs.h"
 #include "reader/reading_order.h"
 #include "ui/actions.h"
 #include "ui/glyph_panel.h"
 #include "ui/menu.h"
+#include "ui/menu_drawer.h"
 #include "ui/row_picture.h"
 #include "ui/screen_input.h"
 
@@ -42,7 +43,8 @@ LibraryScreen::LibraryScreen(ui::Desk& desk, BookShelf& shelf, core::Storage& st
       stream_(stream),
       index_(storage, shelf.Workspace()),
       title_(storage, shelf.Workspace()),
-      covers_(storage, clock, stream) {
+      covers_(storage, clock, stream),
+      cycle_(desk, clock, stream, "library") {
   name_.reserve(core::Storage::kMaxPath);
 }
 
@@ -52,7 +54,7 @@ void LibraryScreen::ShowCardWarning(std::uint16_t margin) noexcept {
 }
 
 void LibraryScreen::Enter(bool open, std::uint16_t margin, bool touch, bool hints) noexcept {
-  showing_ = false;
+  cycle_.Begin();
   orderDue_ = false;
   listing_ = false;
   entering_ = false;
@@ -60,6 +62,8 @@ void LibraryScreen::Enter(bool open, std::uint16_t margin, bool touch, bool hint
   order_.Begin({});
   menu_.ForgetDrawn();
   menu_.UseFrame({.touch = touch, .hints = hints, .mark = !touch, .back = open});
+  menu_.UseTabs(TabsOver(LibraryTab::kLibrary));
+  settingsAsked_ = false;
   input_.ClearQueue();
   rowsCount_ = 0;
   rowsDue_ = false;
@@ -76,26 +80,16 @@ void LibraryScreen::Enter(bool open, std::uint16_t margin, bool touch, bool hint
   drawDue_ = false;
   done_ = false;
   empty_ = false;
-  down_ = false;
-  sleep_ = SleepStage::kAwake;
   // A foreground import can have lent the panel's buffers to the importer.
   if (cardWarning_ && !desk_.panel.TakeMemoryBack()) {
     stream_.SendText("library: cannot allocate memory for the card warning");
-    sleep_ = SleepStage::kAsleep;
+    cycle_.GiveUp();
     return;
   }
-  layout::ReadingChoices choices;
-  choices.kind = draw::FaceRole::kSerif;
-  choices.pageWidth = static_cast<std::uint16_t>(std::max<std::int32_t>(desk_.panel.PageWidth() - 2 * margin, 1));
-  choices.pageHeight = static_cast<std::uint16_t>(std::max<std::int32_t>(desk_.panel.PageHeight() - 2 * margin, 1));
-  choices.pageMargin = margin;
-  if (!desk_.setting.Choose(choices)) {
-    choices.kind = draw::FaceRole::kSans;
-    if (!desk_.setting.Choose(choices)) {
-      stream_.SendText("library: no regular serif or sans face");
-      sleep_ = SleepStage::kAsleep;
-      return;
-    }
+  if (!desk_.ChooseFaces(margin)) {
+    stream_.SendText("library: no regular serif or sans face");
+    cycle_.GiveUp();
+    return;
   }
   if (cardWarning_) {
     drawDue_ = true;
@@ -140,7 +134,7 @@ void LibraryScreen::Listed(core::StorageStatus status) noexcept {
   entering_ = false;
   if (status != core::StorageStatus::kOk) {
     list_.Clear();
-    drawDue_ = true;
+    ShowNote();
     return;
   }
   const std::vector<ListedBook>& books = shelf_.Listed();
@@ -162,7 +156,7 @@ void LibraryScreen::Listed(core::StorageStatus status) noexcept {
   line.Text(" in ").Number((clock_.NowUs() - listingSince_) / 1000).Text(" ms");
   stream_.SendText(line.View());
   if (shelf_.Books() == 0) {
-    drawDue_ = true;
+    ShowNote();
     return;
   }
   if (entering) {
@@ -173,8 +167,18 @@ void LibraryScreen::Listed(core::StorageStatus status) noexcept {
   ShowMark();
 }
 
+void LibraryScreen::ShowNote() noexcept {
+  // The menu has no items, only the tabs. A book that is open cannot be read from
+  // this card either, so nothing goes back to it.
+  ui::MenuDrawer::Frame frame = menu_.Frame();
+  frame.back = false;
+  menu_.UseFrame(frame);
+  menu_.TheMenu().Open(0);
+  drawDue_ = true;
+}
+
 void LibraryScreen::ShowMark() noexcept {
-  const ui::Menu::Page page = menu_.TheMenu().PageIn(desk_.drawer.ListRoom(desk_.panel, margin_, menu_.Frame()));
+  const ui::Menu::Page page = menu_.TheMenu().PageIn(desk_.drawer.ListRoom(desk_.panel, margin_, menu_.ListFrame()));
   if (list_.Holds(page.first, page.count)) {
     if (page.first == rowsFirst_ && page.count == rowsCount_) {
       drawDue_ = true;
@@ -272,8 +276,7 @@ bool LibraryScreen::PageNeedsTitles() const noexcept {
 }
 
 bool LibraryScreen::WaitsForMore(std::uint64_t now) const noexcept {
-  return now < waitUntil_ && input_.Empty() && sleep_ == SleepStage::kAwake &&
-         (PageNeedsTitles() || covers_.Searching());
+  return now < waitUntil_ && input_.Empty() && cycle_.Awake() && (PageNeedsTitles() || covers_.Searching());
 }
 
 bool LibraryScreen::MoreToShow() const noexcept {
@@ -289,7 +292,8 @@ bool LibraryScreen::ShowsMore(std::uint64_t now) const noexcept {
   if (!MoreToShow() || PageNeedsTitles() || !input_.Empty()) {
     return false;
   }
-  return titlesToShow_ || (now - shownAt_ >= kCoverPauseUs && (!covers_.Working() || now - drawnAt_ >= kCoverShowUs));
+  return titlesToShow_ ||
+         (now - cycle_.ShownAt() >= kCoverPauseUs && (!covers_.Working() || now - drawnAt_ >= kCoverShowUs));
 }
 
 void LibraryScreen::TitleTurn(std::uint64_t now) noexcept {
@@ -448,7 +452,7 @@ void LibraryScreen::DrawEmpty() noexcept {
   const auto text = absent  ? "Insert a memory card with EPUB files in its books folder."
                     : empty ? "Copy EPUB files to the books folder on the memory card."
                             : "Check the memory card.";
-  desk_.drawer.DrawNote(title, std::string(text) + " Press Confirm or tap to try again.", desk_.panel, margin_);
+  menu_.DrawNote(desk_.drawer, {.title = title, .text = text, .action = "Look again"}, desk_.panel, margin_);
   core::LogLine line;
   line.Text("library: ").Text(title).Text(" (").Text(core::StorageStatusName(status_)).Text(")");
   stream_.SendText(line.View());
@@ -466,28 +470,27 @@ void LibraryScreen::Draw(ui::GlyphPanel::Change change) noexcept {
   }
   list_.UsePictures(rowsFirst_, shownCovers_);
   if (list_.MenuCount(0) == 0) {
-    menu_.ForgetDrawn();
     DrawEmpty();
-    desk_.panel.Show(ui::GlyphPanel::Change::kTurn);
-    showing_ = true;
+    cycle_.Show(ui::GlyphPanel::Change::kTurn);
     return;
   }
   menu_.Draw(desk_.drawer, desk_.panel, margin_);
-  desk_.panel.Show(change);
-  showing_ = true;
+  cycle_.Show(change);
   core::LogLine line;
-  line.Text("library: ")
-      .Count(list_.MenuCount(0), " book", " books")
-      .Text(", the mark on ")
-      .Number(menu_.TheMenu().Mark() + 1);
+  line.Text("library: ").Count(list_.MenuCount(0), " book", " books").Text(", the mark on ");
+  if (menu_.OnTabs()) {
+    line.Text("the tabs");
+  } else {
+    line.Number(menu_.TheMenu().Mark() + 1);
+  }
   stream_.SendText(line.View());
 }
 
 void LibraryScreen::OnInput(const core::InputEvent& event) noexcept {
-  if (sleep_ != SleepStage::kAwake || done_ || (cardWarning_ && !down_)) {
+  if (!cycle_.Awake() || done_ || (cardWarning_ && !cycle_.Down())) {
     return;
   }
-  const auto input = input_.FollowMenu(event, down_ ? ui::MenuGestures{} : menu_.Gestures());
+  const auto input = input_.FollowMenu(event, cycle_.Down() ? ui::MenuGestures{} : menu_.Gestures());
   if (!input) {
     return;
   }
@@ -498,14 +501,13 @@ void LibraryScreen::OnInput(const core::InputEvent& event) noexcept {
 }
 
 void LibraryScreen::Sleep() noexcept {
-  if (!done_ && sleep_ == SleepStage::kAwake) {
-    input_.ClearQueue();
-    sleep_ = SleepStage::kRequested;
+  if (!done_) {
+    cycle_.Sleep(input_);
   }
 }
 
 bool LibraryScreen::Idle() const noexcept {
-  return !showing_ && !WorkDue() && !MoreToShow() && sleep_ == SleepStage::kAwake && !done_ && !desk_.display.Busy();
+  return !cycle_.Showing() && !WorkDue() && !MoreToShow() && cycle_.Awake() && !done_ && !desk_.display.Busy();
 }
 
 bool LibraryScreen::WorkDue() const noexcept {
@@ -517,18 +519,18 @@ bool LibraryScreen::WorkWaiting() const noexcept {
   if (Resting() || done_) {
     return false;
   }
-  if (showing_) {
+  if (cycle_.Showing()) {
     return desk_.panel.WorkWaiting() || BackgroundDue();
   }
   // Nothing is to be done while covers that are ready wait for their time.
-  return WorkDue() || ShowsMore(clock_.NowUs()) || sleep_ != SleepStage::kAwake;
+  return WorkDue() || ShowsMore(clock_.NowUs()) || !cycle_.Awake();
 }
 
 bool LibraryScreen::BackgroundDue() const noexcept {
   // A press and a sleep request wait for the index and the open book's row:
   // without them the index would keep the book's older progress. Covers and
   // titles wait for both.
-  const bool awake = sleep_ == SleepStage::kAwake;
+  const bool awake = cycle_.Awake();
   return (index_.Reading() && (awake || index_.OpenUnsaved())) || (index_.SaveDue() && (!drawDue_ || !awake)) ||
          ((titlesDue_ || covers_.Working()) && awake && input_.Empty());
 }
@@ -536,7 +538,7 @@ bool LibraryScreen::BackgroundDue() const noexcept {
 void LibraryScreen::BackgroundTurn(std::uint64_t now) noexcept {
   if (index_.Reading()) {
     static_cast<void>(index_.ReadStep());
-  } else if (index_.SaveDue() && (!drawDue_ || sleep_ != SleepStage::kAwake)) {
+  } else if (index_.SaveDue() && (!drawDue_ || !cycle_.Awake())) {
     SaveOpenBook();
   } else if (CoversGoFirst()) {
     CoverTurn(now);
@@ -546,52 +548,36 @@ void LibraryScreen::BackgroundTurn(std::uint64_t now) noexcept {
 }
 
 void LibraryScreen::PanelFailed() noexcept {
-  stream_.SendText("library: the panel failed, press a button to try again");
-  down_ = true;
-  showing_ = false;
   EndExtras();
   titlesToShow_ = false;
   shownCovers_.fill(std::nullopt);
-  input_.ClearQueue();
 }
 
 void LibraryScreen::Tick() noexcept {
   if (done_ || Resting()) {
     return;
   }
-  if (down_) {
-    if (sleep_ != SleepStage::kAwake) {
-      sleep_ = SleepStage::kAsleep;
-    } else if (!input_.Empty()) {
-      input_.ClearQueue();
-      if (desk_.panel.StartAgain()) {
-        down_ = false;
-        drawDue_ = true;
-        if (rowsCount_ != 0 && !rowsDue_) {
-          // The failure ended the covers. The page waits, as it first did, to know
-          // whether the open book has one.
-          waitUntil_ = clock_.NowUs() + kTitleWaitUs;
-          BeginCovers();
-        }
+  if (cycle_.Down()) {
+    if (cycle_.TryAgain(input_)) {
+      drawDue_ = true;
+      if (rowsCount_ != 0 && !rowsDue_) {
+        // The failure ended the covers. The page waits, as it first did, to know
+        // whether the open book has one.
+        waitUntil_ = clock_.NowUs() + kTitleWaitUs;
+        BeginCovers();
       }
     }
     return;
   }
   const std::uint64_t now = clock_.NowUs();
-  const bool awake = sleep_ == SleepStage::kAwake;
+  const bool awake = cycle_.Awake();
   if (!awake) {
     EndExtras();
   }
-  if (showing_) {
-    const bool hurry = sleep_ == SleepStage::kRequested || !input_.Empty();
-    const ui::GlyphPanel::Turn turn = desk_.panel.Tick(now + 20'000, hurry);
+  if (cycle_.Showing()) {
+    const ui::GlyphPanel::Turn turn = cycle_.Follow(now, input_);
     if (turn == ui::GlyphPanel::Turn::kFailed) {
       PanelFailed();
-    } else if (turn == ui::GlyphPanel::Turn::kShown) {
-      showing_ = false;
-      shown_ = true;
-      shownAt_ = clock_.NowUs();
-      input_.Shown(ui::ScreenInput::Destination::kList, desk_.display.LastShow().shownAtUs);
     } else if (turn == ui::GlyphPanel::Turn::kWaiting && BackgroundDue()) {
       BackgroundTurn(now);
     }
@@ -649,30 +635,22 @@ void LibraryScreen::Tick() noexcept {
   }
   if (busy) {
     if (desk_.panel.Failed()) {
+      cycle_.Failed(input_);
       PanelFailed();
     }
     return;
   }
-  if (sleep_ == SleepStage::kRequested) {
-    if (cardWarning_) {
-      // Leave the warning visible through sleep, even if sleep was already pending.
-      if (drawDue_) {
-        drawDue_ = false;
-        Draw();
-      }
-      sleep_ = SleepStage::kBand;
-      return;
+  if (cycle_.SleepAsked() && cardWarning_) {
+    // Leave the warning visible through sleep, even if sleep was already pending.
+    if (drawDue_) {
+      drawDue_ = false;
+      Draw();
     }
-    desk_.drawer.DrawBand(AsleepLine(desk_.wake), desk_.panel, margin_);
-    desk_.panel.Show(ui::GlyphPanel::Change::kTurn);
-    showing_ = true;
-    sleep_ = SleepStage::kBand;
+    cycle_.SkipBand();
     return;
   }
-  if (sleep_ == SleepStage::kBand) {
-    if (desk_.display.Sleep() || desk_.display.Failed()) {
-      sleep_ = SleepStage::kAsleep;
-    }
+  if (!awake) {
+    cycle_.SleepStep(AsleepLine(desk_.wake), margin_);
     return;
   }
   if (!input_.Empty() && !input_.DiscardEarlyTap()) {
@@ -683,19 +661,17 @@ void LibraryScreen::Tick() noexcept {
 void LibraryScreen::Take(const ui::ScreenPress& press) noexcept {
   // A touch that does nothing else still has the list drawn without the mark.
   const bool markGone = press.touch && menu_.NoteTouch();
-  ui::Menu::Result result = ui::Menu::Result::kNothing;
-  if (list_.MenuCount(0) == 0 && press.swipe == ui::Swipe::kNone) {
-    // The note that there are no books, which Confirm or a tap ends.
-    if (!press.touch && press.action != ui::Action::kSelect) {
-      return;
-    }
-    result = ui::Menu::Result::kClosed;
-  } else {
-    result = menu_.Take(press);
-  }
-  if (result == ui::Menu::Result::kClosed) {
+  const ui::Menu::Result result = menu_.Take(press);
+  settingsAsked_ = menu_.TakeTab() == std::size_t{std::to_underlying(LibraryTab::kSettings)};
+  // On the note that there are no books, Confirm looks for them again, and so does
+  // a tap anywhere but on the tabs.
+  const bool noBooks = list_.MenuCount(0) == 0;
+  const bool again =
+      noBooks && press.swipe == ui::Swipe::kNone &&
+      (press.touch ? menu_.TapOf(press).kind != ui::MenuTap::Kind::kTab : press.action == ui::Action::kSelect);
+  if (result == ui::Menu::Result::kClosed || settingsAsked_ || again) {
     last_ = ui::EventOf(press);
-    empty_ = list_.MenuCount(0) == 0;
+    empty_ = again;
     // A row chosen is on the page drawn, whose books the list holds.
     if (const std::optional<std::size_t> index = list_.Chosen()) {
       name_ = list_.NameAt(*index);
@@ -713,7 +689,11 @@ void LibraryScreen::Take(const ui::ScreenPress& press) noexcept {
     if (press.swipe != ui::Swipe::kNone && result != ui::Menu::Result::kNothing) {
       input_.SwipedTo(ui::ScreenInput::Destination::kList);
     }
-    ShowMark();
+    if (noBooks) {
+      drawDue_ = true;
+    } else {
+      ShowMark();
+    }
     if (drawDue_) {
       drawDue_ = false;
       Draw();

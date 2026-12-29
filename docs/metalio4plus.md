@@ -258,7 +258,7 @@ One of the panel's pins, GPIO39 ([The panel](#the-panel)), is the UART input of 
 The maker's firmware likewise holds the panel's pins low while it sleeps.
 As the chip wakes, the port reads the keys at once, while the key that woke it is still down, and sleeps again unless the power button is down: a volume key, or a key released, does not wake the device.
 The power button must then stay down for 0.6 s, as long as any button takes to count as held, or the port sleeps again, so that a bump of the button, in a bag or as the device is held, does not wake the device; on USB power, the same hold restarts the chip.
-Light sleep, which wakes in milliseconds, makes that possible: after a deep sleep, the chip would take about 0.8 s to reach the firmware's first code, most of it in testing the PSRAM, by which time a short press is over.
+Light sleep, which wakes in milliseconds, makes that possible: after a deep sleep, the chip would take about half a second to reach the firmware's first code (calculated from a start's console log), by which time a short press is over.
 On USB power, the chip stays awake, so that a computer can still reach the console and flash it, and the port looks at the power button every 20 ms.
 A charger that does not answer says nothing about USB power, so the port then stays awake too, and asks again every 20 ms.
 Only once the charger has not answered for a second does the port let the chip sleep (`hw/metalio4plus/light_sleep_gate.h`), so that a charger that has stopped answering does not keep the device awake until its battery is empty.

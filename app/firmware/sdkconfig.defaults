@@ -10,6 +10,12 @@ CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
 CONFIG_PARTITION_TABLE_CUSTOM=y
 CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
 
+# After a power-on, which is how most devices wake on battery, the bootloader
+# starts the firmware without first reading all of it to verify its checksum
+# (docs/power.md, How a start is kept short). After a crash or a restart it
+# still verifies.
+CONFIG_BOOTLOADER_SKIP_VALIDATE_ON_POWER_ON=y
+
 # Console over the chip's built-in USB Serial/JTAG port.
 CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
 

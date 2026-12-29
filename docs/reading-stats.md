@@ -98,6 +98,13 @@ A qualifying visit to the final page of the last complete chapter in the book co
 A flag in the book record prevents counting the same book again on a reread.
 The same book identity rules apply to finishes and book totals.
 
+The lifetime slot commits the increment and the identity of the book together, before the book file records the flag.
+After a restart or an unsuccessful book write, the viewer checks that flag before accepting another lifetime save.
+If it is missing, the viewer sets it, keeping any previous totals for the same edition and generation.
+Repeating this recovery cannot increment the count.
+A failed lifetime write leaves a new finish pending with its cached book.
+Saving another book excludes that pending finish.
+
 ## Memory
 
 On the X3 and X4, `ReadingStats` takes 632 bytes in the viewer, including the lifetime totals, seven days and four books.
@@ -137,7 +144,9 @@ This partial page supplies no pace sample.
 The session and lifetime totals keep the whole visit.
 
 Clearing all history writes a new lifetime slot with zero totals and the next generation number.
-Only after a successful write does the viewer clear the cached books, session, current visit time, dates and streaks.
+The first successful write commits the reset and clears the cached books, session, current visit time, dates and streaks.
+The viewer then writes the same generation to the other slot so either sector can recover the reset.
+If the second write fails, the reset has already taken effect and the menu offers a retry before reporting success.
 It reads the generation before using any book or daily figures and ignores figures from older generations.
 The goal is independent of the generation.
 This takes the same number of writes for any library size.
@@ -177,6 +186,10 @@ The table gives the byte offsets of the little-endian fields in each slot.
 
 The file `lifetime` uses the same two slots with magic `BNRL` and version 1.
 Offsets 12, 20 and 28 hold eight bytes each for credited microseconds, pages and books finished.
+A slot that adds a finish stores the EPUB size and directory checksum as four bytes each at 36 and 40.
+Byte 44 gives the length of the EPUB filename at 92, up to 255 bytes.
+A zero length, including on older cards, means no finish to check.
+A later lifetime save can omit the filename once the book flag is durable.
 Offset 88 holds the four-byte generation, initially zero in all three formats.
 Other unused bytes are zero.
 The viewer adds this session to the time and pages it read at startup, so a repeated save includes each visit once.

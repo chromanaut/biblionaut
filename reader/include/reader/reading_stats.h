@@ -95,13 +95,15 @@ class ReadingStats final {
    public:
     explicit LifetimeFile(core::Storage& storage) noexcept : storage_(storage) {}
     [[nodiscard]] bool Load(ReadingStats& stats) noexcept;
-    [[nodiscard]] bool Save(ReadingStats& stats, bool force, std::uint64_t now) noexcept;
+    [[nodiscard]] bool Save(ReadingStats& stats, std::string_view name, bool force, std::uint64_t now) noexcept;
     [[nodiscard]] bool Reset(ReadingStats& stats) noexcept;
 
    private:
-    bool Write(const Lifetime& totals, std::uint32_t generation) noexcept;
+    bool Write(const Lifetime& totals, std::uint32_t generation, std::string_view finish = {}, std::uint32_t bytes = 0,
+               std::uint32_t directory = 0) noexcept;
+    bool RepairFinish(std::uint32_t generation) noexcept;
     core::Storage& storage_;
-    core::SlotFile file_{storage_, {.magic = {'B', 'N', 'R', 'L'}, .version = 1}};
+    std::optional<core::SlotFile> file_;
     std::array<std::uint8_t, core::kSlotBytes> slot_{};
   };
 
@@ -134,6 +136,7 @@ class ReadingStats final {
     std::uint64_t attemptedUs = 0;
     bool loaded = false;
     bool finished = false;
+    bool counted = false;
     bool savedFinished = false;
   };
   struct Visit {
@@ -179,11 +182,12 @@ class ReadingStats final {
   bool daysChanged_ = false;
 
   Lifetime AllBooks(const Totals& session) const noexcept;
-  // Saved time and pages predate this session. Finishes count immediately.
+  // Saved time and pages predate this session. Uncommitted finishes live with their books.
   Lifetime lifetime_;
   std::uint64_t savedLifetimeUs_ = 0;
   std::uint32_t generation_ = 0;
   bool lifetimeLoaded_ = false;
+  bool repairFinish_ = false;
   Totals session_;
   std::array<Book, kRecentBooks> books_{};
   bool open_ = false;

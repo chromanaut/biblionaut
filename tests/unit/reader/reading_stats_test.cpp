@@ -13,6 +13,7 @@
 #include "core/wall_clock.h"
 #include "epub/bundle.h"
 #include "epub/import_reason.h"
+#include "reader/book_shelf.h"
 #include "reader/book_viewer.h"
 #include "reader/card_paths.h"
 #include "reader/settings_screen.h"
@@ -929,6 +930,138 @@ TEST(ReadingStats, RestoresLargeTotalsAfterEvictionAndRejectsAReplacedEpub) {
   EXPECT_EQ(stats.Read(0).book.pages, 0U);
 }
 
+TEST(ReadingStats, CountsOneFinishAfterEitherWriteFailsAndAnotherBookOpensFirst) {
+  for (const int failed : {0, 1}) {
+    SCOPED_TRACE(failed);
+    Fixture fixture;
+    auto& storage = fixture.storage;
+    ASSERT_EQ(storage.Start(), bn::core::StorageStatus::kOk);
+    bn::reader::BookShelf shelf(storage, fixture.clock, fixture.stream);
+    shelf.BeginOpen("a.epub");
+    ReadingStats stats;
+    stats.OpenBook("a.epub", {});
+    shelf.ReadStats(stats);
+    stats.BeginPage(0, 20, true);
+    stats.EndPage(4'000'000);
+    storage.failWriteAfter = failed;
+    shelf.SaveStats(stats, true);
+    ASSERT_EQ(storage.writesFailed, 1);
+    storage.PowerOff();
+    storage.PowerOn();
+
+    ReadingStats other;
+    shelf.BeginOpen("b.epub");
+    other.OpenBook("b.epub", {});
+    shelf.ReadStats(other);
+    other.BeginPage(0, 20, true);
+    other.EndPage(4'000'000);
+    shelf.SaveStats(other, true);
+    storage.PowerOff();
+    storage.PowerOn();
+
+    ReadingStats restored;
+    shelf.BeginOpen("a.epub");
+    restored.OpenBook("a.epub", {});
+    shelf.ReadStats(restored);
+    restored.BeginPage(0, 20, true);
+    restored.EndPage(5'000'000);
+    EXPECT_EQ(restored.Read(5'000'000).lifetime.finished, 2U);
+    shelf.SaveStats(restored, true);
+    ReadingStats finalStats;
+    finalStats.OpenBook("a.epub", {});
+    shelf.ReadStats(finalStats);
+    EXPECT_EQ(finalStats.Read(0).lifetime.finished, 2U);
+  }
+}
+
+TEST(ReadingStats, RetriesAnInterruptedFinishRepairWithoutReplacingEarlierBookTotals) {
+  Fixture fixture;
+  auto& storage = fixture.storage;
+  ASSERT_EQ(storage.Start(), bn::core::StorageStatus::kOk);
+  bn::reader::BookShelf shelf(storage, fixture.clock, fixture.stream);
+  shelf.BeginOpen("a.epub");
+  ReadingStats stats;
+  stats.OpenBook("a.epub", {});
+  shelf.ReadStats(stats);
+  stats.BeginPage(0, 20);
+  stats.EndPage(5'000'000);
+  shelf.SaveStats(stats, true);
+  stats.BeginPage(0, 20, true);
+  stats.EndPage(4'000'000);
+  storage.failWriteAfter = 1;
+  shelf.SaveStats(stats, true);
+  ASSERT_EQ(storage.writesFailed, 1);
+  storage.PowerOff();
+  storage.PowerOn();
+
+  ReadingStats restored;
+  restored.OpenBook("a.epub", {});
+  storage.failWriteAfter = 0;
+  shelf.ReadStats(restored);
+  EXPECT_EQ(storage.writesFailed, 2);
+  restored.BeginPage(0, 20, true);
+  restored.EndPage(3'000'000);
+  shelf.SaveStats(restored, true);
+  EXPECT_EQ(restored.Read(0).lifetime.finished, 1U);
+  EXPECT_EQ(restored.Read(0).book.timeUs, 8'000'000U);
+  const int writes = storage.writes;
+  shelf.SaveStats(restored, true);
+  EXPECT_EQ(storage.writes, writes);
+}
+
+TEST(ReadingStats, RetriesTheSecondResetWriteWithoutRestoringTheOldGeneration) {
+  bn::test::FakeStorage storage;
+  ASSERT_EQ(storage.Start(), bn::core::StorageStatus::kOk);
+  ReadingStats::LifetimeFile lifetime(storage);
+  ReadingStats stats;
+  stats.OpenBook("a.epub", {});
+  stats.BeginPage(0, 10);
+  stats.EndPage(4'000'000);
+  ASSERT_TRUE(lifetime.Save(stats, "a.epub", true, 0));
+  storage.failWriteAfter = 1;
+  EXPECT_FALSE(lifetime.Reset(stats));
+  EXPECT_EQ(stats.Read(0).lifetime.pages, 0U);
+  storage.PowerOff();
+  storage.PowerOn();
+  ReadingStats restored;
+  ASSERT_TRUE(lifetime.Load(restored));
+  EXPECT_EQ(restored.Read(0).lifetime.pages, 0U);
+  ASSERT_TRUE(lifetime.Reset(restored));
+}
+
+TEST(ReadingStats, NeitherLifetimeSlotCanBringBackClearedHistory) {
+  Fixture fixture;
+  auto& storage = fixture.storage;
+  ASSERT_EQ(storage.Start(), bn::core::StorageStatus::kOk);
+  bn::reader::BookShelf shelf(storage, fixture.clock, fixture.stream);
+  shelf.BeginOpen("book.epub");
+  ReadingStats stats;
+  stats.StartCalendar(kNewYear, 0);
+  stats.OpenBook("book.epub", {});
+  shelf.ReadStats(stats);
+  stats.ChooseGoal(30);
+  stats.BeginPage(0, 20, true);
+  stats.EndPage(4'000'000);
+  shelf.SaveStats(stats, true);
+  ASSERT_TRUE(shelf.ResetStats(stats, ReadingStats::Scope::kAll));
+  const auto path = std::string(bn::reader::kStatsFolder) + "/lifetime";
+  const auto saved = storage.Contents(path);
+  ASSERT_EQ(saved.size(), 2 * bn::core::kSlotBytes);
+  for (std::size_t slot = 0; slot < 2; ++slot) {
+    auto damaged = saved;
+    damaged[slot * bn::core::kSlotBytes + 48] ^= 1U;
+    storage.Put(path, damaged);
+    ReadingStats restored;
+    restored.StartCalendar(kNewYear, 0);
+    restored.OpenBook("book.epub", {});
+    shelf.ReadStats(restored);
+    EXPECT_EQ(restored.Read(0).book.pages, 0U);
+    EXPECT_EQ(restored.Read(0).lifetime.finished, 0U);
+    EXPECT_EQ(restored.DayAt(0, 0).timeUs, 0U);
+    EXPECT_EQ(restored.DayAt(0, 0).goalMinutes, 30);
+  }
+}
+
 TEST(ReadingStats, RetriesLifetimeAndBookReadsWithoutCountingTheSameFinishTwice) {
   bn::test::FakeStorage storage;
   ASSERT_EQ(storage.Start(), bn::core::StorageStatus::kOk);
@@ -943,13 +1076,15 @@ TEST(ReadingStats, RetriesLifetimeAndBookReadsWithoutCountingTheSameFinishTwice)
     stats.BeginPage(0, 10, true);
     stats.EndPage(4'000'000);
     if (attempt != 0) {
-      EXPECT_FALSE(lifetime.Save(stats, true, 0));
+      EXPECT_FALSE(lifetime.Save(stats, "a.epub", true, 0));
       storage.failReads = false;
     }
+    ASSERT_TRUE(lifetime.Load(stats));
+    ASSERT_TRUE(book.Load(stats, "a.epub"));
+    ASSERT_TRUE(lifetime.Save(stats, "a.epub", true, 0));
     ASSERT_TRUE(book.Save(stats, "a.epub", true, 0));
-    ASSERT_TRUE(lifetime.Save(stats, true, 0));
     const auto writes = storage.writes;
-    ASSERT_TRUE(lifetime.Save(stats, true, 0));
+    ASSERT_TRUE(lifetime.Save(stats, "a.epub", true, 0));
     EXPECT_EQ(storage.writes, writes);
   }
   ReadingStats restored;
@@ -1009,7 +1144,7 @@ TEST(ReadingStats, InterruptedClearKeepsThePreviousGenerationAndRetryInvalidates
     stats.EndPage(5'000'000);
     ASSERT_TRUE(book.Save(stats, "a.epub", true, 0));
     ASSERT_TRUE(daily.Save(stats));
-    ASSERT_TRUE(lifetime.Save(stats, true, 0));
+    ASSERT_TRUE(lifetime.Save(stats, "a.epub", true, 0));
   }
   storage.unsynced = bn::test::FakeStorage::Unsynced::kInPlace;
   storage.changesUntilPowerOff = 1;
@@ -1029,7 +1164,7 @@ TEST(ReadingStats, InterruptedClearKeepsThePreviousGenerationAndRetryInvalidates
   // must still find the goal, with no reading from the previous generation.
   const int writes = storage.writes;
   ASSERT_TRUE(lifetime.Reset(recovered));
-  EXPECT_EQ(storage.writes, writes + 1);
+  EXPECT_EQ(storage.writes, writes + 2);
   ReadingStats next;
   next.StartCalendar(kNewYear, 0);
   next.OpenBook("a.epub", {});

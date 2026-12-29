@@ -8,7 +8,7 @@ void ReadingProgress::Keep(const DisplayedPage& displayed, const PageDrawer& dra
   if (!displayed.HasText() || !drawer.SourceKnown() || !shelf_.Bundle().IsOpen()) {
     return;
   }
-  shelf_.KeepPlace(displayed.Chapter(), displayed.Page().first, drawer.Source());
+  shelf_.KeepPlace(displayed.Page().Chapter(), displayed.Page().First(), drawer.Source());
   saveAtUs_ = clock_.NowUs() + kSaveAfterUs;
 }
 

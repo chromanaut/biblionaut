@@ -8,13 +8,11 @@
 #include "core/memory_probe.h"
 #include "core/trace.h"
 #include "core/trace_stream.h"
-#include "epub/import_reason.h"
-#include "reader/book_note.h"
+#include "reader/book_page.h"
 #include "reader/page_drawer.h"
 #include "reader/page_finder.h"
 #include "reader/page_pictures.h"
 #include "reader/page_preparation.h"
-#include "reader/shelf_importer.h"
 #include "ui/desk.h"
 
 namespace bn::reader {
@@ -34,11 +32,7 @@ class ViewerDiagnostics final {
 
   struct Page {
     std::string_view book;
-    std::size_t chapter = 0;
-    const layout::ChapterPage* text = nullptr;
-    BookNote note = BookNote::kNone;
-    epub::ImportReason reason = epub::ImportReason::kNone;
-    ShelfImporter::NotImported notImported = ShelfImporter::NotImported::kFailed;
+    const BookPage& page;
     std::string_view notOpened;
     bool asShown = false;
     ui::GlyphPanel::Press press{};

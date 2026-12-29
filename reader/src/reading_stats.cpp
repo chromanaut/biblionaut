@@ -52,6 +52,18 @@ ReadingStats::Day ReadingStats::DayAt(std::uint64_t now, std::size_t daysAgo) co
   return {.timeUs = std::min(timeUs, kDayUs), .number = number, .goalMinutes = goalMinutes_};
 }
 
+ReadingStats::Streak ReadingStats::Streak::Through(std::uint16_t today) const noexcept {
+  if (last <= today) {
+    return *this;
+  }
+  // A correction within the known run leaves a prefix that can exceed a week.
+  const auto future = last - today;
+  if (future >= length) {
+    return {.longest = longest};
+  }
+  return {.last = today, .length = static_cast<std::uint16_t>(length - future), .longest = longest};
+}
+
 void ReadingStats::Streak::Include(std::uint16_t number) noexcept {
   if (number > last) {
     length = number == last + 1 ? static_cast<std::uint16_t>(length + 1) : 1;
@@ -60,12 +72,13 @@ void ReadingStats::Streak::Include(std::uint16_t number) noexcept {
   }
 }
 
-void ReadingStats::UpdateStreak() noexcept {
+void ReadingStats::UpdateStreak(std::uint16_t through) noexcept {
+  streak_ = streak_.Through(through);
   // A visit can qualify on both sides of midnight, including at the
   // wrap of the seven slots. Credit the dates in calendar order.
   std::array<std::uint16_t, kDays> dates{};
   for (std::size_t i = 0; i < days_.size(); ++i) {
-    if (days_[i].timeUs != 0) {
+    if (days_[i].timeUs != 0 && days_[i].number <= through) {
       dates[i] = days_[i].number;
     }
   }
@@ -80,11 +93,7 @@ ReadingStats::Week ReadingStats::LastWeek(std::uint64_t now) const noexcept {
   if (today == 0) {
     return {};
   }
-  auto streak = streak_;
-  if (streak.last > today) {
-    // A clock correction can put a previously recorded date in the future.
-    streak = {.longest = streak.longest};
-  }
+  auto streak = streak_.Through(today);
   Week week;
   for (std::size_t i = kDays; i > 0; --i) {
     const auto day = DayAt(now, i - 1);
@@ -107,11 +116,12 @@ void ReadingStats::AddInterval(std::uint64_t since, std::uint64_t elapsed, std::
   }
   auto at = LocalTime(since);
   auto left = std::min(elapsed, kMaximumUs) - previous;
+  auto through = kLastDay;
   while (left != 0 && at / kDayUs <= kLastDay) {
-    const auto number = static_cast<std::uint16_t>(at / kDayUs);
-    auto& day = days_[number % kDays];
-    if (day.number != number) {
-      day = {.number = number};
+    through = static_cast<std::uint16_t>(at / kDayUs);
+    auto& day = days_[through % kDays];
+    if (day.number != through) {
+      day = {.number = through};
     }
     const auto part = std::min(left, kDayUs - at % kDayUs);
     day.pendingUs += static_cast<std::uint32_t>(part);
@@ -119,15 +129,15 @@ void ReadingStats::AddInterval(std::uint64_t since, std::uint64_t elapsed, std::
     at += part;
   }
   if (elapsed >= kMinimumUs) {
-    FinishIntervals(true);
+    FinishIntervals(through);
   }
 }
 
-void ReadingStats::FinishIntervals(bool credit) noexcept {
+void ReadingStats::FinishIntervals(std::uint16_t through) noexcept {
   bool newDate = false;
   for (auto& day : days_) {
-    if (credit && day.pendingUs != 0) {
-      newDate = newDate || day.timeUs == 0;
+    if (through != 0 && day.pendingUs != 0) {
+      newDate = newDate || day.number != streak_.last;
       // A clock correction can repeat part of a date across restarts.
       day.timeUs = std::min(kDayUs, day.timeUs + day.pendingUs);
       daysChanged_ = true;
@@ -135,7 +145,7 @@ void ReadingStats::FinishIntervals(bool credit) noexcept {
     day.pendingUs = 0;
   }
   if (newDate) {
-    UpdateStreak();
+    UpdateStreak(through);
   }
 }
 
@@ -216,7 +226,7 @@ void ReadingStats::EndPage(std::uint64_t now, bool forward) noexcept {
     visit_->AddTo(session_, now, forward);
     visit_->AddTo(books_.front().totals, now, forward, visit_->bookStartUs);
     if (HasCalendar() && visit_->elapsedUs < kMinimumUs) {
-      FinishIntervals(false);
+      FinishIntervals(0);
     }
     visit_.reset();
   }

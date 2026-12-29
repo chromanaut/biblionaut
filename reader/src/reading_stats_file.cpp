@@ -147,14 +147,23 @@ bool ReadingStats::DailyFile::Load(ReadingStats& stats) noexcept {
       day.timeUs = std::min(kDayUs, day.timeUs + timeUs);
     }
   }
+  const auto recent = stats.streak_;
   const auto last = core::LoadLe16(slot_, kAtLast);
   const auto length = core::LoadLe16(slot_, kAtLength);
   const auto longest = core::LoadLe16(slot_, kAtLongest);
   if (last <= kLastDay && length != 0 && length <= last && length <= longest && longest <= kLastDay) {
-    stats.streak_ = {.last = last, .length = length, .longest = std::max(longest, stats.streak_.longest)};
+    stats.streak_ = {.last = last, .length = length, .longest = std::max(longest, recent.longest)};
+    if (recent.last == 0) {
+      // Keep the complete run until the next credit. A clock change may
+      // temporarily hide its tail, and other slots may still be in the future.
+      return true;
+    }
   }
   // Also seeds the streak from existing cards with only the seven days.
-  stats.UpdateStreak();
+  stats.UpdateStreak(recent.last != 0 ? recent.last : stats.DayAt(stats.anchorUs_, 0).number);
+  if (recent.last == stats.streak_.last) {
+    stats.streak_.length = std::max(stats.streak_.length, recent.length);
+  }
   return true;
 }
 

@@ -126,6 +126,76 @@ TEST(ReadingStats, StreaksOutlastTheWeekAndAllowTodayToBeUnfinished) {
   EXPECT_EQ(restored.LastWeek(14 * kDayUs).current, 0);
 }
 
+TEST(ReadingStats, ExtendsACorrectedStreakPastAWeekEvenAfterRestart) {
+  bn::test::FakeStorage storage;
+  ASSERT_EQ(storage.Start(), bn::core::StorageStatus::kOk);
+  ReadingStats::DailyFile file(storage);
+  ReadingStats stats;
+  stats.StartCalendar({.year = 2028, .month = 2, .day = 1}, 0);
+  stats.OpenBook("book", {});
+  stats.BeginPage(0, 10);
+  stats.EndPage(4'000'000);
+  stats.StartCalendar(kNewYear, 5'000'000);
+  for (std::uint64_t day = 0; day < 10; ++day) {
+    stats.BeginPage(day * kDayUs + 6'000'000, 10);
+    stats.EndPage(day * kDayUs + 10'000'000);
+  }
+  const auto week = stats.LastWeek(9 * kDayUs + 10'000'000);
+  EXPECT_EQ(week.days, 7);
+  EXPECT_EQ(week.current, 10);
+  EXPECT_EQ(week.longest, 10);
+  ASSERT_TRUE(file.Save(stats));
+  ReadingStats restored;
+  restored.StartCalendar({.year = 2028, .month = 1, .day = 11}, 0);
+  ASSERT_TRUE(file.Load(restored));
+  restored.OpenBook("book", {});
+  restored.BeginPage(0, 10);
+  restored.EndPage(4'000'000);
+  EXPECT_EQ(restored.LastWeek(4'000'000).current, 11);
+}
+
+TEST(ReadingStats, CorrectsAFutureRunLoadedFromTheCardEvenAfterAReadFailure) {
+  bn::test::FakeStorage storage;
+  ASSERT_EQ(storage.Start(), bn::core::StorageStatus::kOk);
+  ReadingStats::DailyFile file(storage);
+  ReadingStats original;
+  original.StartCalendar({.year = 2028, .month = 2, .day = 1}, 0);
+  original.OpenBook("book", {});
+  original.BeginPage(0, 10);
+  original.EndPage(4'000'000);
+  ASSERT_TRUE(file.Save(original));
+
+  for (const bool failed : {false, true}) {
+    ReadingStats stats;
+    stats.StartCalendar(kNewYear, 0);
+    stats.OpenBook("book", {});
+    storage.failReads = failed;
+    EXPECT_EQ(file.Load(stats), !failed);
+    for (std::uint64_t day = 0; day < 10; ++day) {
+      stats.BeginPage(day * kDayUs, 10);
+      stats.EndPage(day * kDayUs + 4'000'000);
+    }
+    storage.failReads = false;
+    ASSERT_TRUE(file.Load(stats));
+    EXPECT_EQ(stats.LastWeek(10 * kDayUs).current, 10);
+    EXPECT_EQ(stats.LastWeek(10 * kDayUs).longest, 10);
+  }
+}
+
+TEST(ReadingStats, KeepsTheKnownPartOfALongRunWhenTheClockMovesBackOneDay) {
+  ReadingStats stats;
+  stats.StartCalendar(kNewYear, 0);
+  stats.OpenBook("book", {});
+  for (std::uint64_t day = 0; day < 12; ++day) {
+    stats.BeginPage(day * kDayUs, 10);
+    stats.EndPage(day * kDayUs + 4'000'000);
+  }
+  stats.StartCalendar({.year = 2028, .month = 1, .day = 11}, 12 * kDayUs);
+  EXPECT_EQ(stats.LastWeek(12 * kDayUs).current, 11);
+  EXPECT_EQ(stats.LastWeek(12 * kDayUs).longest, 12);
+  EXPECT_EQ(stats.LastWeek(13 * kDayUs).current, 12);
+}
+
 TEST(ReadingStats, PreservesDailyReadingAcrossFailedReadsAndWrites) {
   bn::test::FakeStorage storage;
   ASSERT_EQ(storage.Start(), bn::core::StorageStatus::kOk);

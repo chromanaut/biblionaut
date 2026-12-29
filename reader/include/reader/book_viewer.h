@@ -765,9 +765,10 @@ class BookViewer final : public ui::Screen, private BookMenu::Owner {
   // Passes every press that waits to the menu, in order, and shows the menu
   // once after them, unless one of them closed it.
   void TakeMenuPresses() noexcept;
+  struct Preview;
   void BeginFootnote(std::size_t index) noexcept;
-  void DrawFootnote() noexcept;
-  void MissingFootnote() noexcept;
+  void DrawFootnote(Preview& preview) noexcept;
+  void MissingFootnote(Preview& preview) noexcept;
   void TakeFootnotePress() noexcept;
   // Does what a button requested, if the viewer can do it from the page that is
   // shown or pending. Returns true if the finder is now looking for a page.

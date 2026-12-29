@@ -90,7 +90,7 @@ TEST(BookViewer, GroupsFiveReferencesUnderOneMenuItemInReadingOrder) {
   std::string notes;
   for (int number = 8; number <= 12; ++number) {
     const auto marker = std::to_string(number);
-    text += "xx<sup><a href='c1.xhtml#n" + marker + "'>" + marker + "</a></sup> ";
+    text.append("xx<sup><a href='c1.xhtml#n").append(marker).append("'>").append(marker).append("</a></sup> ");
     notes += "<p id='n" + marker + "'>xx</p>";
   }
   Open(fixture, text + "</p>", notes);

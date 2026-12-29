@@ -1344,7 +1344,7 @@ void BookViewer::Looked(PageFinder::Found found) noexcept {
   }
   if (preview_ && (found == PageFinder::Found::kNotAgain || found == PageFinder::Found::kNoChapter ||
                    found == PageFinder::Found::kRefused || found == PageFinder::Found::kCutShort)) {
-    MissingFootnote();
+    MissingFootnote(*preview_);
     return;
   }
   switch (found) {
@@ -1392,7 +1392,7 @@ void BookViewer::CardFailed() noexcept {
   }
   cardRetried_ = false;
   if (preview_) {
-    MissingFootnote();
+    MissingFootnote(*preview_);
     return;
   }
   if (!displayed_.CanReturn(shelf_.Book())) {
@@ -1668,7 +1668,7 @@ void BookViewer::AfterImport() noexcept {
   }
   if (foreground_.Failed()) {
     if (preview_) {
-      MissingFootnote();
+      MissingFootnote(*preview_);
       return;
     }
     ShowNotImported();
@@ -2058,7 +2058,7 @@ void BookViewer::ReseatStep(std::uint64_t until) noexcept {
 
 void BookViewer::PageFound() noexcept {
   if (preview_) {
-    DrawFootnote();
+    DrawFootnote(*preview_);
     return;
   }
   if (setting_.Choices().body != choices_.body) {
@@ -2239,27 +2239,27 @@ void BookViewer::BeginFootnote(std::size_t index) noexcept {
   Go({.chapter = note.chapter, .entry = Entry::kDown, .place = {}}, note.id);
 }
 
-void BookViewer::DrawFootnote() noexcept {
-  const auto& note = footnotes_[preview_->index];
+void BookViewer::DrawFootnote(Preview& preview) noexcept {
+  const auto& note = footnotes_[preview.index];
   const auto& page = finder_.Page();
-  if (!preview_->start) {
+  if (!preview.start) {
     if ((!note.id.empty() && !finder_.FoundId()) || page.first.block != finder_.Wanted().place.block) {
-      MissingFootnote();
+      MissingFootnote(preview);
       return;
     }
-    preview_->start = page.first;
+    preview.start = page.first;
   }
-  const auto start = *preview_->start;
+  const auto start = *preview.start;
   // A page filled upwards can reach into the preceding footnote.
   if (page.first < start) {
     Go({.chapter = note.chapter, .entry = Entry::kDown, .place = start});
     return;
   }
   if (page.first.block != start.block) {
-    MissingFootnote();
+    MissingFootnote(preview);
     return;
   }
-  preview_->more = page.next.block == start.block && page.next > page.first;
+  preview.more = page.next.block == start.block && page.next > page.first;
   BeginDrawing(note.chapter, page.first);
   core::LogLine line;
   line.Text("book: footnote in chapter ")
@@ -2272,9 +2272,9 @@ void BookViewer::DrawFootnote() noexcept {
   phase_ = Phase::kDrawing;
 }
 
-void BookViewer::MissingFootnote() noexcept {
-  preview_->start.reset();
-  preview_->more = false;
+void BookViewer::MissingFootnote(Preview& preview) noexcept {
+  preview.start.reset();
+  preview.more = false;
   memory_.Pictures().Clear();
   finder_.MakeRoomForScreen();
   menuDrawer_.DrawNote("Footnote unavailable", "Press Back or tap to return to the book.", panel_, MenuMargin());
@@ -2290,12 +2290,11 @@ void BookViewer::TakeFootnotePress() noexcept {
   const bool next = key.action == ui::Action::kNext || key.action == ui::Action::kNextChapter;
   const bool previous = key.action == ui::Action::kPrevious || key.action == ui::Action::kPreviousChapter;
   const auto& page = finder_.Page();
-  if ((next && preview_->more) || (previous && preview_->start && page.first > *preview_->start)) {
+  if (preview_ && ((next && preview_->more) || (previous && preview_->start && page.first > *preview_->start))) {
+    const auto chapter = footnotes_[preview_->index].chapter;
     press_ = key.press;
     BeginTimes();
-    Go({.chapter = footnotes_[preview_->index].chapter,
-        .entry = next ? Entry::kDown : Entry::kUp,
-        .place = next ? page.next : page.first});
+    Go({.chapter = chapter, .entry = next ? Entry::kDown : Entry::kUp, .place = next ? page.next : page.first});
     return;
   }
   // As when closing the menu, reflow if the reader changed the text.

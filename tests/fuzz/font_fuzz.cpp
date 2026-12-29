@@ -15,7 +15,7 @@
 //
 //   - opening the same bytes twice produces the same result, and an image that
 //     Open() rejects has no faces;
-//   - a face has one of the four roles and one of the four styles, and
+//   - a raster face has one of the five roles and one of the four styles, and
 //     Find() finds it by its own family, style and size;
 //   - an image has records of lines for none of its faces or for all of
 //     them; a face's lines are what its record's bytes encode, as this target
@@ -344,8 +344,8 @@ void CheckFace(const Bytes& image, const FontImage& fonts, std::size_t number, s
   const Face face = fonts.FaceAt(number);
   BN_FUZZ_CHECK(face.Valid(), "a face the image has is not one");
   const std::size_t record = kHeaderBytes + (number * kFaceBytes);
-  BN_FUZZ_CHECK(unsigned{std::to_underlying(face.Role())} <= 3 && face.Style() <= 3,
-                "a role or a style there is none of");
+  BN_FUZZ_CHECK(face.Role() <= bn::draw::FaceRole::kUi && face.Style() <= 3,
+                "a raster face has an unknown role or style");
   BN_FUZZ_CHECK(face.Size() == Get16(image, record + 2) && face.LineHeight() == Get16(image, record + 8) &&
                     face.XHeight() == Get16(image, record + 10) && face.Glyphs() == Get32(image, record + 20),
                 "a face's numbers are not the image's");
@@ -483,7 +483,7 @@ void CheckOutlines(const Bytes& image, const FontImage& fonts, std::size_t numbe
   const OutlineFace face = fonts.OutlinesAt(number);
   const std::size_t record = kHeaderBytes + (fonts.Faces() * kFaceBytes) + (number * kOutlineFaceBytes);
   BN_FUZZ_CHECK(face.Valid() && face.Held(), "a face of outlines of an image opened whole is not held");
-  BN_FUZZ_CHECK(std::uint32_t{std::to_underlying(face.Role())} <= 3 && face.Style() <= 3 && face.Units() != 0,
+  BN_FUZZ_CHECK(face.Role() <= bn::draw::FaceRole::kFallback && face.Style() <= 3 && face.Units() != 0,
                 "a face of outlines of no role, of no style, or with no units to the em");
   BN_FUZZ_CHECK(std::uint32_t{std::to_underlying(face.Role())} == image[record] && face.Style() == image[record + 1] &&
                     face.Units() == Get16(image, record + 2) && face.CapHeight() == Get16(image, record + 8) &&

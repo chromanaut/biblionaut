@@ -67,7 +67,7 @@ TEST_F(BuiltinPack, MapsOnlyTheActiveFontAlongsideTheInstalledInterface) {
 }
 
 TEST_F(BuiltinPack, RejectsOverlapCorruptionAndInsufficientRoomWithoutLeakingMappings) {
-  core::MemoryByteMap shortMap(std::span(bytes_).first(bytes_.size() - 1));
+  core::MemoryByteMap shortMap(std::span<const std::uint8_t>(bytes_).first(bytes_.size() - 1));
   core::MemoryByteMap tight(bytes_, kPage, 9);
   core::MemoryByteMap map(bytes_, kPage, 10);
   BuiltinFace face;

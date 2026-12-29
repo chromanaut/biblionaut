@@ -100,6 +100,7 @@ def make() -> None:
     letters[0xE9] = (38, 7, 12, -1, 12)
     one = [{"role": 0, "style": 0, "size": 20, "glyphs": letters}]
     seed("one-face", font_image(one))
+    seed("ui-face", font_image([{"role": 4, "style": 0, "size": 22, "glyphs": letters}]))
     seed("four-styles-and-a-fallback", font_image(
         [{"role": 0, "style": style, "size": 20, "glyphs": letters} for style in range(4)]
         + [{"role": 3, "style": 0, "size": 20, "glyphs": {0x3B1: (40, 8, 9, 0, 9), 0x2010: (24, 5, 2, 1, 5)}}]))

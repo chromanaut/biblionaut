@@ -503,17 +503,35 @@ class BookRuns final : public ui::GlyphPanel::GlyphSource, public font_tool::Run
     EXPECT_TRUE(WithFont(file, [&](FT_Face font) { return batch.Measure(font, work_, *metrics); }));
   }
 
-  bool Extend(font_tool::RuntimeFace& face, font_tool::RuntimeSelection& selection,
-              const font_tool::RuntimeSelection& next, std::uint16_t pixels,
-              std::span<std::uint8_t> tables) noexcept override {
-    const auto& file = files[std::to_underlying(next.Role())];
-    if (metrics && face.Extend(nullptr, selection, next, pixels, work_, tables, metrics, file.Metrics(pixels))) {
-      ++cached;
-      return true;
+  using Preparation = font_tool::SizeMetrics::Preparation;
+  using Fallback = font_tool::RunFaces::Fallback;
+  std::optional<Fallback> declined;
+  unsigned limits = 0;
+  unsigned attempts = 0;
+  bool busy = false;
+
+  void Declined(Fallback why) noexcept override { declined = why; }
+
+  Preparation Measure(const font_tool::RuntimeFace::Update& update) noexcept override {
+    ++attempts;
+    if (busy) {
+      return Preparation::kFailed;
     }
-    ++opens;
-    return WithFont(file,
-                    [&](FT_Face font) { return face.Extend(font, selection, next, pixels, work_, tables, metrics); });
+    const auto& file = files[std::to_underlying(update.next.Role())];
+    auto result = update.Apply(nullptr, work_, metrics, file.Metrics(update.pixels));
+    if (result == Preparation::kNeedFont) {
+      ++opens;
+      if (!WithFont(file, [&](FT_Face font) {
+            result = update.Apply(font, work_, metrics);
+            return true;
+          })) {
+        return Preparation::kFailed;
+      }
+    } else if (result == Preparation::kReady) {
+      ++cached;
+    }
+    limits += static_cast<unsigned>(result == Preparation::kLimit);
+    return result;
   }
 
   void Load(font_tool::PageGlyphs& page) noexcept override {
@@ -845,6 +863,104 @@ TEST(FontReader, RestoresKerningAndLigaturesWithoutOpeningFreeType) {
   EXPECT_EQ(source.opens, 5U);
   EXPECT_EQ(cache.Count(), before + 1);
   EXPECT_EQ(source.cached, 1U);
+}
+
+TEST(FontReader, KeepsBothTablesWhenTheirUnionExceedsTheByteLimit) {
+  FT_Library library = nullptr;
+  ASSERT_EQ(FT_Init_FreeType(&library), 0);
+  const std::unique_ptr<FT_LibraryRec_, decltype(&FT_Done_FreeType)> close(library, FT_Done_FreeType);
+  auto pack = ReadBytes(BN_TEST_PACK);
+  core::MemoryByteMap map(pack, 65536, 30);
+  draw::GlyphStore store;
+  BookRuns source(map, store, library);
+  constexpr auto kRole = draw::FaceRole::kSerif;
+  constexpr auto kFirst = "ABCDEFG";
+  constexpr auto kSecond = "HIJKLMN";
+  // Fit either word alone but not both, well below the 40-entry limit.
+  std::array<std::uint8_t, font_tool::MetricCache::kBytes> bytes{};
+  font_tool::MetricCache cache(bytes);
+  cache.Clear();
+  source.metrics = &cache;
+  ASSERT_TRUE(source.runs.ForRun(kRole, 32, kFirst).Valid());
+  const auto firstBytes = source.faces[0].Tables().size();
+  ASSERT_TRUE(source.runs.ForRun(kRole, 32, kSecond).Valid());
+  const auto combined = source.faces[0].Tables().size();
+  ASSERT_GT(combined, firstBytes);
+  constexpr auto kOversized = "ABCDEFGHIJKLMNOPQRST";
+  ASSERT_TRUE(source.runs.ForRun(kRole, 32, kOversized).Valid());
+  const auto room = combined - 1;
+  std::array<font_tool::RuntimeFace, 3> faces;
+  std::vector<std::uint8_t> storage(room * faces.size());
+  font_tool::RunFaces runs(source, faces, storage);
+  const auto opens = source.opens;
+  ASSERT_TRUE(runs.ForRun(kRole, 32, kFirst).Valid());
+  ASSERT_TRUE(runs.ForRun(kRole, 32, kSecond).Valid());
+  EXPECT_EQ(source.limits, 1U);
+  const auto built = source.attempts;
+  ASSERT_TRUE(runs.ForRun(kRole, 32, kFirst).Valid());
+  ASSERT_TRUE(runs.ForRun(kRole, 32, kSecond).Valid());
+  EXPECT_EQ(source.attempts, built);
+  // A cached slot limit must never open the file. A long preview or
+  // failed replacement must not evict the previous usable selection.
+  const auto original = core::Crc32(faces[0].Tables());
+  runs.Prefetch(kRole, 32, kOversized);
+  EXPECT_FALSE(source.declined);
+  EXPECT_FALSE(runs.ForRun(kRole, 32, kOversized).Valid());
+  EXPECT_EQ(source.declined, BookRuns::Fallback::kTables);
+  EXPECT_EQ(source.opens, opens);
+  EXPECT_EQ(core::Crc32(faces[0].Tables()), original);
+  source.busy = true;
+  const auto attempts = source.attempts;
+  EXPECT_FALSE(runs.ForRun(kRole, 32, "OP").Valid());
+  EXPECT_EQ(source.declined, BookRuns::Fallback::kWorker);
+  EXPECT_EQ(source.attempts, attempts + 1);
+  ASSERT_TRUE(runs.ForRun(kRole, 32, kFirst).Valid());
+  EXPECT_EQ(source.attempts, attempts + 1);
+  EXPECT_FALSE(runs.ForRun(kRole, 32, "café").Valid());
+  EXPECT_EQ(source.declined, BookRuns::Fallback::kCharacter);
+  EXPECT_FALSE(runs.ForRun(kRole, 48, "office").Valid());
+  EXPECT_EQ(source.declined, BookRuns::Fallback::kSize);
+  EXPECT_FALSE(runs.ForRun(kRole, 32, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz").Valid());
+  EXPECT_EQ(source.declined, BookRuns::Fallback::kSelection);
+}
+
+TEST(FontReader, ReusesDisjointTablesAndEvictsOnlyTheLeastRecentlyUsed) {
+  FT_Library library = nullptr;
+  ASSERT_EQ(FT_Init_FreeType(&library), 0);
+  const std::unique_ptr<FT_LibraryRec_, decltype(&FT_Done_FreeType)> close(library, FT_Done_FreeType);
+  auto pack = ReadBytes(BN_TEST_PACK);
+  core::MemoryByteMap map(pack, 65536, 30);
+  draw::GlyphStore store;
+  BookRuns source(map, store, library);
+  auto& runs = source.runs;
+  constexpr auto kRole = draw::FaceRole::kSerif;
+  constexpr auto kLower = "abcdefghijklmnopqrstuvwxyz";
+  constexpr auto kUpper = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+  const auto serif = [&](std::string_view text) { return runs.ForRun(kRole, 31, text); };
+  ASSERT_TRUE(serif(kLower).Valid());
+  ASSERT_TRUE(serif(kUpper).Valid());
+  ASSERT_TRUE(runs.ForRun(draw::FaceRole::kSans, 31, "AV").Valid());
+  const auto built = source.attempts;
+  for (int pass = 0; pass < 4; ++pass) {
+    // This preview fits in an empty slot, but cannot extend either
+    // serif table. The words already have separate complete tables.
+    runs.Prefetch(kRole, 31, "abcdefghijklm ABCDEFGHIJKLM");
+    ASSERT_TRUE(serif(kUpper).Valid());
+    ASSERT_TRUE(serif(kLower).Valid());
+  }
+  EXPECT_EQ(source.attempts, built);
+  ASSERT_TRUE(serif("AV office").Valid());
+  ASSERT_TRUE(serif(kUpper).Valid());
+  ASSERT_TRUE(serif(kLower).Valid());
+  EXPECT_EQ(source.attempts, built + 1);
+  // A new size displaces the stale sans table, not either serif table.
+  ASSERT_TRUE(runs.ForRun(kRole, 32, "AV").Valid());
+  ASSERT_TRUE(serif(kUpper).Valid());
+  ASSERT_TRUE(serif(kLower).Valid());
+  EXPECT_EQ(source.attempts, built + 2);
+  ASSERT_TRUE(runs.ForRun(draw::FaceRole::kSans, 31, "AV").Valid());
+  EXPECT_EQ(source.attempts, built + 3);
+  EXPECT_FALSE(source.declined);
 }
 
 TEST(FontReader, BatchesOnlyMissingMeasurementsWhenThePreviewOutgrowsASelection) {
@@ -2154,6 +2270,249 @@ void OpenRuntimeBook(Fixture& trial, BookRuns& source, const std::vector<std::ui
   trial.shell->UseGlyphSource(source);
   trial.Settle();
   ASSERT_EQ(trial.viewer->Size(), size);
+}
+
+std::vector<Placed> RuntimeInk(const Fixture& trial, const BookRuns& source) {
+  std::vector<Placed> result;
+  for (auto g : trial.viewer->Glyphs()) {
+    if (g.kind == Placed::Kind::kStored) {
+      const auto ink = source.Picture(g.picture);
+      EXPECT_EQ(ink.size(), draw::PictureBytes(g.width, g.height));
+      // A handle is local to one view. Compare its pixels instead.
+      g.picture = core::Crc32(ink);
+      result.push_back(g);
+    }
+  }
+  return result;
+}
+
+TEST(FontReader, PaginatesAlternatingAlphabetsLikeOneWideTable) {
+  FT_Library library = nullptr;
+  ASSERT_EQ(FT_Init_FreeType(&library), 0);
+  const std::unique_ptr<FT_LibraryRec_, decltype(&FT_Done_FreeType)> close(library, FT_Done_FreeType);
+  auto pack = ReadBytes(BN_TEST_PACK);
+  ASSERT_EQ(pack.size(), draw::BuiltinFace::kPartitionBytes);
+  core::MemoryByteMap map(pack, 65536, 30);
+  core::MemoryNorFlash flash(std::span<std::uint8_t>(pack).subspan(draw::BuiltinFace::kStoreAt));
+  draw::GlyphStore store;
+  ASSERT_EQ(store.Open(flash), draw::GlyphStoreStatus::kOk);
+  // The two alphabets fit together only on the larger profile.
+  // Exercise kerning and ligatures as well as individual letters.
+  test::BookChapter chapter;
+  for (int i = 0; i < 16; ++i) {
+    chapter.blocks.push_back(test::BookParagraph("the quick brown fox jumps over the lazy dog. office flight."));
+    chapter.blocks.push_back(test::BookParagraph("THE QUICK BROWN FOX JUMPS OVER THE LAZY DOG. AV TO WA."));
+  }
+  const auto read = [&](std::size_t psram, auto& pages) {
+    BookRuns source(map, store, library);
+    source.runs.Configure(psram);
+    std::array<std::uint8_t, font_tool::MetricCache::kWideBytes> bytes{};
+    font_tool::MetricCache cache(bytes);
+    cache.Clear();
+    source.metrics = &cache;
+    Fixture trial;
+    trial.image.assign(pack.begin(), pack.begin() + draw::BuiltinFace::kImageLimit);
+    trial.display.Resize({.width = 480, .height = 800});
+    trial.margin = reader::kBookMargin;
+    trial.pageChrome = true;
+    ASSERT_NO_FATAL_FAILURE(trial.Book("letters", {chapter}));
+    trial.runFaces = &source.runs;
+    trial.runPictureBytes = source.runs.PageBytes();
+    trial.Start();
+    source.viewer = trial.viewer;
+    trial.shell->UseGlyphSource(source);
+    trial.Settle();
+    const auto built = source.attempts;
+    ASSERT_GT(built, 0U);
+    for (;;) {
+      ASSERT_TRUE(trial.viewer->HasPage()) << trial.AllLines();
+      ASSERT_LT(pages.size(), chapter.blocks.size());
+      const auto next = trial.viewer->Next();
+      pages.emplace_back(next, RuntimeInk(trial, source));
+      ASSERT_FALSE(pages.back().second.empty());
+      if (next.block == chapter.blocks.size()) {
+        break;
+      }
+      trial.Go(core::Button::kDown);
+      ASSERT_EQ(trial.viewer->First(), next);
+    }
+    EXPECT_FALSE(source.declined);
+    EXPECT_EQ(source.attempts, built);
+    EXPECT_EQ(source.attempts, 2U);
+    EXPECT_EQ(source.opens, 2U);
+    RecordProperty(psram ? "wide_tables" : "small_tables", static_cast<int>(source.attempts));
+    RecordProperty(psram ? "wide_opens" : "small_opens", static_cast<int>(source.opens));
+  };
+  std::vector<std::pair<layout::ChapterPlace, std::vector<Placed>>> wide;
+  decltype(wide) small;
+  ASSERT_NO_FATAL_FAILURE(read(8388608, wide));
+  ASSERT_NO_FATAL_FAILURE(read(0, small));
+  RecordProperty("alphabet_pages", static_cast<int>(wide.size()));
+  ASSERT_GT(wide.size(), 2U);
+  EXPECT_EQ(small, wide);
+}
+
+TEST(FontReader, KeepsDensePagesAtTheSmallReaderLimitAcrossTurnsAndResume) {
+  FT_Library library = nullptr;
+  ASSERT_EQ(FT_Init_FreeType(&library), 0);
+  const std::unique_ptr<FT_LibraryRec_, decltype(&FT_Done_FreeType)> close(library, FT_Done_FreeType);
+  auto pack = ReadBytes(BN_TEST_PACK);
+  ASSERT_EQ(pack.size(), draw::BuiltinFace::kPartitionBytes);
+  core::MemoryByteMap map(pack, 65536, 30);
+  core::MemoryNorFlash flash(std::span<std::uint8_t>(pack).subspan(draw::BuiltinFace::kStoreAt));
+  draw::GlyphStore store;
+  ASSERT_EQ(store.Open(flash), draw::GlyphStoreStatus::kOk);
+
+  std::string text;
+  for (int i = 0; i < 24; ++i) {
+    text += "illiiiiilli illliiiill ";
+  }
+  std::unique_ptr<BookRuns> source;
+  Fixture trial;
+  trial.image.assign(pack.begin(), pack.begin() + draw::BuiltinFace::kImageLimit);
+  trial.display.Resize({.width = 480, .height = 800});
+  trial.margin = reader::kBookMargin;
+  trial.pageChrome = true;
+  test::BookChapter chapter;
+  chapter.blocks.assign(16, test::BookParagraph(text));
+  ASSERT_NO_FATAL_FAILURE(trial.Book("dense", {chapter}));
+  reader::ReaderSettings settings;
+  settings.kind = draw::FaceRole::kSans;
+  settings.bodySize = {22, trial.pixelsPerInch};
+  reader::SettingsFile file(trial.storage);
+  ASSERT_EQ(file.Write(reader::kSettingsPath, settings), core::SlotStatus::kOk);
+  const auto boot = [&] {
+    trial.Stop();
+    source = std::make_unique<BookRuns>(map, store, library);
+    source->retention = font_tool::PageGlyphs::Retention::kAcrossPages;
+    source->preferBody = true;
+    trial.runFaces = &source->runs;
+    trial.runPictureBytes = source->runs.PageBytes();
+    trial.Start();
+    source->viewer = trial.viewer;
+    trial.shell->UseGlyphSource(*source);
+    trial.Settle();
+    ASSERT_TRUE(trial.viewer->HasPage()) << trial.AllLines();
+    ASSERT_EQ(trial.viewer->Size(), 22);
+  };
+  ASSERT_NO_FATAL_FAILURE(boot());
+  trial.Go(core::Button::kDown);
+  const auto first = trial.viewer->First();
+  const auto next = trial.viewer->Next();
+  const auto reference = RuntimeInk(trial, *source);
+  RecordProperty("dense_glyphs", static_cast<int>(reference.size()));
+  ASSERT_GT(reference.size(), 1000U);
+  trial.Wait(reader::BookViewer::kSaveAfterUs + 20000);
+  trial.placementLimit = font_tool::FontBudget::kSmallReaderPlacements;
+  ASSERT_NO_FATAL_FAILURE(boot());
+  const auto check = [&] {
+    EXPECT_EQ(trial.viewer->First(), first);
+    EXPECT_EQ(trial.viewer->Next(), next);
+    EXPECT_EQ(RuntimeInk(trial, *source), reference);
+    EXPECT_EQ(trial.AllLines().find(" glyphs left out"), std::string::npos);
+  };
+  check();
+  trial.Go(core::Button::kUp);
+  ASSERT_NE(trial.viewer->First(), first);
+  trial.Go(core::Button::kDown);
+  check();
+  trial.Go(core::Button::kDown);
+  ASSERT_EQ(trial.viewer->First(), next);
+  trial.Go(core::Button::kUp);
+  check();
+}
+
+TEST(FontReader, OpensFromLibraryAndResumesWithRuntimeTextAndInstalledChrome) {
+  FT_Library library = nullptr;
+  ASSERT_EQ(FT_Init_FreeType(&library), 0);
+  const std::unique_ptr<FT_LibraryRec_, decltype(&FT_Done_FreeType)> close(library, FT_Done_FreeType);
+  auto pack = ReadBytes(BN_TEST_PACK);
+  ASSERT_EQ(pack.size(), draw::BuiltinFace::kPartitionBytes);
+  core::MemoryByteMap map(pack, 65536, 30);
+  core::MemoryNorFlash flash(std::span<std::uint8_t>(pack).subspan(draw::BuiltinFace::kStoreAt));
+  draw::GlyphStore store;
+  ASSERT_EQ(store.Open(flash), draw::GlyphStoreStatus::kOk);
+  std::unique_ptr<BookRuns> source;
+  Fixture trial;
+  trial.image.assign(pack.begin(), pack.begin() + draw::BuiltinFace::kImageLimit);
+  trial.display.Resize({.width = 480, .height = 800});
+  trial.margin = reader::kBookMargin;
+  trial.openFirst = false;
+  trial.pageChrome = true;
+  trial.storage.Put(Fixture::EpubOf("book"), ReadBytes(BN_TEST_MENU_BOOK));
+  trial.storage.Put(Fixture::EpubOf("mixed"), ReadBytes(BN_TEST_MIXED_BOOK));
+
+  const auto boot = [&] {
+    trial.Stop();
+    source = std::make_unique<BookRuns>(map, store, library);
+    source->preferBody = true;
+    source->retention = font_tool::PageGlyphs::Retention::kAcrossPages;
+    trial.runFaces = &source->runs;
+    trial.runPictureBytes = source->runs.PageBytes();
+    trial.Start();
+    source->viewer = trial.viewer;
+    trial.shell->UseGlyphSource(*source);
+    trial.Settle();
+  };
+  const auto check = [&] {
+    unsigned runtime = 0;
+    unsigned installed = 0;
+    for (const auto& g : trial.viewer->Glyphs()) {
+      if (g.kind == Placed::Kind::kStored) {
+        ++runtime;
+        EXPECT_EQ(source->Picture(g.picture).size(), draw::PictureBytes(g.width, g.height));
+      } else if (g.kind == Placed::Kind::kGlyph) {
+        ++installed;
+      }
+    }
+    EXPECT_GT(runtime, 0U);
+    EXPECT_GT(installed, 0U);
+  };
+  boot();
+  ASSERT_NE(trial.shell->Library(), nullptr);
+  EXPECT_EQ(source->opens, 0U);
+  trial.Go(core::Button::kConfirm);
+  ASSERT_TRUE(trial.viewer->HasPage()) << trial.AllLines();
+  check();
+  const auto size = trial.viewer->Size();
+  ASSERT_TRUE(trial.Choose({"Text"}, true));
+  trial.Go(core::Button::kDown);
+  trial.Go(core::Button::kRight);
+  EXPECT_EQ(trial.viewer->Size(), size + 1);
+  check();
+  trial.Go(core::Button::kBack);
+  trial.Go(core::Button::kBack);
+  ASSERT_FALSE(trial.viewer->MenuOpen());
+  trial.Go(core::Button::kDown);
+  check();
+  const auto first = trial.viewer->First();
+  const auto next = trial.viewer->Next();
+  trial.Wait(reader::BookViewer::kSaveAfterUs + 20000);
+  boot();
+  ASSERT_TRUE(trial.viewer->HasPage()) << trial.AllLines();
+  EXPECT_EQ(trial.viewer->Size(), size + 1);
+  EXPECT_EQ(trial.viewer->First(), first);
+  EXPECT_EQ(trial.viewer->Next(), next);
+  check();
+
+  ASSERT_TRUE(trial.Choose({"Books", "mixed"})) << trial.AllLines();
+  ASSERT_TRUE(trial.viewer->HasPage());
+  check();
+  // This book has an accented letter between two plain paragraphs.
+  // Check the fallback itself, independently of the installed page chrome.
+  draw::FontImage fonts;
+  ASSERT_EQ(fonts.Open(trial.image), draw::FontStatus::kOk);
+  draw::Glyph accent;
+  ASSERT_TRUE(fonts.Find(draw::FaceRole::kSerif, 0, 30).Find(U'é', accent));
+  EXPECT_TRUE(std::ranges::any_of(trial.viewer->Glyphs(), [&](const Placed& g) {
+    return g.kind == Placed::Kind::kGlyph && g.picture == accent.pictureAt;
+  }));
+  ASSERT_TRUE(trial.Choose({"Text"}, true));
+  trial.Go(core::Button::kRight);
+  trial.Go(core::Button::kBack);
+  trial.Go(core::Button::kBack);
+  EXPECT_EQ(trial.viewer->Role(), draw::FaceRole::kSans);
+  check();
 }
 
 TEST(FontReader, BorrowsUnusedPlacementBytesForLargePagesAndReloadsThemFromCard) {

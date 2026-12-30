@@ -14,6 +14,9 @@ namespace bn::font_tool {
 // One budget for the reader's runtime fonts. Picture bytes include
 // page handles, the resident index and the ink. Metrics are separate.
 struct FontBudget {
+  // The interactive reader without PSRAM leaves 12 KiB for the library.
+  static constexpr std::size_t kSmallReaderPlacements = 2048;
+
   std::size_t pictureBytes = 12288;
   std::uint16_t pageHandles = 128;
   std::uint16_t residents = 128;

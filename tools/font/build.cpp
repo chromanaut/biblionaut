@@ -982,7 +982,7 @@ SizeMetrics::Preparation MeasureParagraph(FT_Face face, const FaceFile& file, co
   // come from the same built-in file at this size, even on a cache hit.
   auto* cache = file.style == 0 ? result.cache : nullptr;
   if (face == nullptr && (!cache || result.lines.height == 0)) {
-    return Preparation::kFailed;
+    return Preparation::kNeedFont;
   }
   const auto start = ParagraphTimes::Read(times);
   const auto selected = result.selected;
@@ -1059,7 +1059,7 @@ SizeMetrics::Preparation MeasureParagraph(FT_Face face, const FaceFile& file, co
     } else if (!cache || !cache->Find(plan.Checksum(), numbers[i], size, glyph)) {
       // A probe without FreeType must leave the previous tables intact.
       if (!face) {
-        return Preparation::kFailed;
+        return Preparation::kNeedFont;
       }
       Picture measured;
       DrawTimes glyphTimes{.now = times ? times->now : nullptr};

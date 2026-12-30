@@ -83,7 +83,9 @@ set_source_files_properties(src/license_texts.cpp PROPERTIES INCLUDE_DIRECTORIES
 # passes it to bn_reader and to everything that uses the reader. Set on
 # bn_reader alone, it would leave the two libraries with different versions of
 # the same header.
-if(BN_RUNTIME_BOOK)
+if(BN_LIVE_FONTS)
+  target_compile_definitions(bn_reader_base PUBLIC BN_LIVE_FONTS=1)
+elseif(BN_RUNTIME_BOOK)
   target_compile_definitions(bn_reader_base PUBLIC BN_READER_PICTURES=1 BN_RUNTIME_BOOK=1)
   if(BN_RUNTIME_SIZES)
     target_compile_definitions(bn_reader_base PUBLIC BN_RUNTIME_SIZES=1)

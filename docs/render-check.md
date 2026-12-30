@@ -800,6 +800,57 @@ Compare a tour starting with a cleared experimental glyph store with a second to
 Likewise compare a cold and warm resume after the tour.
 Check for zero failures and `saved place matches` in each trace.
 
+### Interactive reader on X4
+
+Use a fresh build directory and the [version 2 built-in partition](fonts.md#built-in-font-partition).
+This is a book viewer with buttons, the library, page chrome and normal sleep and resume.
+Leave tour and fixture options off.
+There is no USB prompt.
+
+```sh
+cmake --preset host-release
+cmake --build --preset host-release --target builtin-fonts
+tools/idf -B "$PWD/build/x4-live" -DSDKCONFIG="$PWD/build/x4-live/sdkconfig" \
+    -DBN_BOOK_VIEWER=ON -DBN_LIVE_FONTS=ON \
+    -DBN_FONTS_IMAGE="$PWD/build/host-release/builtin/fonts.bin" build
+```
+
+With the matching pack already installed, `tools/idf --device x4 -B "$PWD/build/x4-live" flash` replaces the firmware and bootloader and preserves the pack.
+Only add `fonts-flash` to install a new pack, which also replaces the flash glyph cache.
+
+The reader lists the usual `/books` but puts its own bundles, settings, places and library index under `/.bn-live/.biblionaut`.
+The first visit starts in the library.
+Open a book, choose **Text** in the menu, change the family or size and turn a page.
+Wait for the place and settings to be saved before restarting.
+Check that the same passage reopens with the selected family and size.
+Use **Books** to switch books.
+
+Regular runs use the three built-in Noto files at reading time, with a body size from 22 to 38 px.
+The selection limits and printable ASCII restriction of the [mixed-family trial](#built-in-fonts-on-x4) still apply.
+Unsupported stretches can use the installed faces at a different size.
+The installed Barlow faces supply the interface and page chrome.
+The `live placements` trace counts runtime and installed glyphs separately, including screen text in the installed count and excluding rules, highlights and illustrations.
+On a device without PSRAM this trial allows 2,048 placements to leave heap for the library.
+
+The reader keeps body pictures across turns and looks up missing pictures in flash and then `/.bn-live/glyphs.bin` before drawing them.
+New pictures go to free flash space first.
+Pictures that could not be stored there can be saved to the card during refresh.
+The trial never erases flash groups.
+It saves measurements separately by body size in files such as `/.bn-live/m31.bin`.
+Compare `live fonts`, `card glyphs` and `metric cache` on the first visit, a turn back and a restart.
+A warm flash hit needs no card picture read.
+
+For a breakdown of layout time, add `-DBN_TRACE_LEVEL=3` to the firmware build and decode the trace with `bn-trace`.
+The `measure opens` count in `live fonts` includes work since the previous picture resolution.
+Use the enclosing reader spans to separate the current page from lookahead, backward layout and page counting.
+Each `font_measure` span covers one measurement job and reports the number of font opens.
+A `font_limit` span marks an attempt that exceeded the table or scratch space.
+A successful retry can still supply runtime text.
+
+`font_fallback` reports a declined run, excluding speculative font previews.
+Its `reason` field is 1 for an unsupported role, 2 for size, 3 for empty or space-only text, 4 for a character outside printable ASCII, 5 for an unavailable file, 6 for a selection that cannot cover the stretch, 7 for insufficient table or scratch space and 8 for a worker or measurement failure.
+These events count requests, not the number of installed glyphs on screen.
+
 ### Built-in fonts on X4
 
 Use a fresh build directory for the [14 MiB partition](fonts.md#built-in-font-partition).
@@ -912,7 +963,18 @@ When the flash store has room, a second visit should need no drawing or writing.
 
 On X4 the mixed-family trials divide 3,904 bytes of table space among three slots.
 Each slot holds up to 40 entries including ligatures and helper glyphs for a family at one size.
-A full selection can be replaced and a new size can reuse the least recently used slot.
+More than one slot can hold glyphs for the same family and size.
+Each stretch still uses one complete table so that kerning and ligatures work across its letters.
+The reader checks all matching slots for coverage before trying to extend the one with the fewest entries.
+The kerning and glyph tables can fill a slot before the selection reaches its entry limit.
+If the combined table will not fit, the reader builds the new stretch alone in a free slot or the least recently used one.
+The first two tables for a family and size can each be built from a whole preview.
+When that pair already has multiple tables and all slots are in use, a preview that cannot extend a table leaves the slots intact.
+It can still collect missing measurements for the words to come.
+A replacement can reuse measurements for the same file, role and size by glyph index in the plan.
+The old selection remains usable if the new one exceeds the budget.
+A table limit during a cache probe does not require reopening the font.
+Glyphs already placed keep their independent picture handles.
 Both layout and placement look ahead up to 128 bytes to avoid opening a font for each word.
 A stretch outside printable ASCII or too large for one selection can still fall back to installed glyphs at a different size.
 
@@ -1033,6 +1095,7 @@ Repeat the cold comparison with `pictures.epub` for an illustrated page with sho
 
 The pager and drawer can preview up to 128 bytes in one style.
 When even an empty selection cannot hold the preview, `-BATCH` collects the missing measurements before the next word needs them.
+It also does this when the preview cannot extend one of several tables for the same family and size and all slots are in use.
 It uses the same glyphs as the ordinary selection, including spaces, the hyphen, the x-height reference, glyph zero and ligatures.
 The trial keeps up to 128 distinct missing file glyph numbers on the caller’s stack.
 It skips an incomplete list or an unavailable cache.
@@ -1082,7 +1145,7 @@ The `indexes` field reports how many directory and range sectors the trial can c
 The picture budget includes handles, resident entries, a hash index, an allocation bitmap and the ink itself.
 A page can run out of ink before it reaches the handle limit.
 
-| Heap PSRAM | Picture budget | Resident page handles | Resident slots | Family and size pairs | Glyphs per pair |
+| Heap PSRAM | Picture budget | Resident page handles | Resident slots | Measurement slots | Glyphs per slot |
 | --- | --- | --- | --- | --- | --- |
 | Under 2 MiB | 12 KiB | 128 | 128 | 3 | 40 |
 | 2 to under 4 MiB | 256 KiB | 512 | 1,024 | 8 | 64 |
@@ -1091,7 +1154,7 @@ A page can run out of ink before it reaches the handle limit.
 | 16 MiB or more | 2 MiB | 3,072 | 8,192 | 32 | 64 |
 
 The larger profiles own their picture memory and leave all 16 KiB of the viewer's inline picture space available.
-They allocate measurement tables of 4 KiB per pair plus the faces and selections.
+They allocate measurement tables of 4 KiB per slot plus the faces and selections.
 If an allocation fails, the trial releases the partial profile and tries the next smaller one, down to the X4 profile.
 On boards with PSRAM the trial also reserves 80 KiB for the worker's scratch space and keeps its 28 KiB stack in internal RAM.
 X4 continues to borrow the decoder workspace.

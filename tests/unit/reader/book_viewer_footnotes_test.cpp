@@ -49,6 +49,25 @@ TEST(BookViewer, ImportsOnlyWhenAskedAndShowsJustTheReferencedFootnote) {
   EXPECT_EQ(fixture.Where(), "chapter 1 at 0+0");
 }
 
+TEST(BookViewer, RestoresEveryPixelAfterMenusAndFootnotes) {
+  Fixture fixture;
+  fixture.drawAhead = true;
+  Open(fixture, "<p>xx<sup><a href='c1.xhtml#n'>7</a></sup></p>", "<p id='n' role='doc-footnote'>xxxxxx</p>");
+  fixture.viewer->UseFastChapters(true);
+  const auto page = fixture.display.shownLevels;
+  for (int i = 0; i < 2; ++i) {
+    fixture.Go(Button::kConfirm);
+    ASSERT_TRUE(fixture.viewer->MenuOpen());
+    ASSERT_NE(fixture.display.shownLevels, page);
+    fixture.Go(Button::kBack);
+    EXPECT_EQ(fixture.display.shownLevels, page);
+    ASSERT_TRUE(fixture.Choose({"Footnote 7"}));
+    ASSERT_NE(fixture.display.shownLevels, page);
+    fixture.Go(Button::kBack);
+    EXPECT_EQ(fixture.display.shownLevels, page);
+  }
+}
+
 TEST(BookViewer, OffersTheReferencesOnTheDisplayedPageEvenAfterDrawingAhead) {
   Fixture fixture;
   fixture.drawAhead = true;

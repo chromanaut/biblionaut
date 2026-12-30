@@ -290,12 +290,12 @@ extern "C" void app_main() {
     esp_rom_printf("glyph trial: no room for the viewer.\n");
     return;
   }
-#ifdef BN_READER_PICTURES
-  // Leave the next page and import for the next scripted press.
-#ifdef BN_RUNTIME_BOOK
 #ifdef BN_RUNTIME_SIZES
   bn::firmware::AttachSizeMenu(*shell, app.Device().heapPsramBytes);
 #endif
+#ifdef BN_READER_PICTURES
+  // Leave the next page and import for the next scripted press.
+#ifdef BN_RUNTIME_BOOK
   shell->Book().ShowPageChrome(false);
 #endif
   shell->OpenFirstIfMissing();
@@ -329,7 +329,7 @@ extern "C" void app_main() {
   app.Start();
 #ifdef BN_GLYPH_TRIAL
   // Give the reader first choice of the heap's large blocks.
-#if defined(BN_RUNTIME_BOOK) && !defined(CONFIG_SPIRAM)
+#if defined(BN_RUNTIME_BOOK) && !defined(CONFIG_SPIRAM) && !defined(BN_LIVE_FONTS)
   if (shell->WorkspaceBytes() == 0) {
     app.Stream().SendText("runtime trial: no workspace");
     app.Flush();

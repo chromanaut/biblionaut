@@ -1,6 +1,6 @@
 sizes 30
 ui-sizes 22 30
-characters U+0020-U+007E
+characters U+0020-U+007E U+00E9
 serif regular noto/NotoSerif-Regular.ttf
 sans regular noto/NotoSans-Regular.ttf
 mono regular noto/NotoSansMono-Regular.ttf

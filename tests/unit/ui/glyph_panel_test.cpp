@@ -96,6 +96,25 @@ struct Fixture {
   GlyphPanel panel{planes, clock, fonts};
 };
 
+TEST(GlyphPanel, KeepsThePlacementBudgetAcrossAnImport) {
+  Fixture fixture;
+  GlyphPanel panel(fixture.planes, fixture.clock, fixture.fonts);
+  panel.LimitPlacements(5);
+  ASSERT_TRUE(panel.Start());
+  const auto fill = [&] {
+    for (unsigned i = 0; i < 6; ++i) {
+      panel.Place(fixture.letter, 5, 20);
+    }
+    EXPECT_EQ(panel.Glyphs().size(), 5U);
+    EXPECT_EQ(panel.LeftOut(), 1U);
+  };
+  fill();
+  panel.GiveBackMemory();
+  panel.LimitPlacements(3);
+  ASSERT_TRUE(panel.TakeMemoryBack());
+  fill();
+}
+
 TEST(GlyphPanel, KeepsAGlyphHandleBesideAnImageOffsetUntilResolution) {
   struct Source final : GlyphPanel::GlyphSource {
     std::span<const std::uint8_t> bytes;

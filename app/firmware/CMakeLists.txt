@@ -198,6 +198,7 @@ option(BN_CONTROLS_VIEWER "Show a page of sliders drawn in the fonts partition's
 # nobody at the buttons:
 #
 #   tools/idf -DBN_BOOK_VIEWER=ON -DBN_BOOK_TOUR=ON build flash
+option(BN_LIVE_FONTS "Read books on the card with the three built-in TrueType files and separate reader data" OFF)
 option(BN_BOOK_VIEWER "Show the books in the bundles on the SD card set in the fonts partition's faces, in place of the test pattern" OFF)
 set(BN_RUNTIME_BOOK "" CACHE FILEPATH "Run the isolated TrueType reader with a sample EPUB")
 option(BN_BUILTIN_FONTS "Read the size trial's font and plan from the fonts partition" OFF)
@@ -453,6 +454,18 @@ set(SDKCONFIG_DEFAULTS "${CMAKE_CURRENT_LIST_DIR}/sdkconfig.defaults" "${CMAKE_C
 set(COMPONENTS main)
 
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
+if(BN_LIVE_FONTS)
+  if(NOT BN_BOOK_VIEWER OR BN_BOOK_TOUR OR BN_BOOK_RESPONSIVENESS OR BN_GLYPH_TRIAL OR
+     BN_READER_BOOK OR BN_READER_PLAN OR BN_READER_SEED OR BN_RUNTIME_BOOK OR BN_RUNTIME_MIXED OR
+     BN_RUNTIME_SIZES OR BN_BUILTIN_FONTS OR BN_PARAGRAPH_CHECK OR BN_PARTITION_CHECK OR BN_RENDER_CHECK)
+    message(FATAL_ERROR "Use BN_LIVE_FONTS with BN_BOOK_VIEWER and without a scripted book or font check.")
+  endif()
+  if(BN_FREETYPE_RENDER_POOL AND NOT BN_FREETYPE_RENDER_POOL STREQUAL "4096")
+    message(FATAL_ERROR "BN_LIVE_FONTS needs a 4096-byte render pool.")
+  endif()
+  set(BN_FREETYPE_RENDER_POOL "4096")
+endif()
+
 project(biblionaut)
 include(fatfs.cmake)
 
@@ -559,7 +572,7 @@ if(BN_PARAGRAPH_CHECK)
     endif()
   endforeach()
 endif()
-if(BN_RENDER_CHECK OR BN_GLYPH_TRIAL OR BN_PARAGRAPH_CHECK)
+if(BN_RENDER_CHECK OR BN_GLYPH_TRIAL OR BN_LIVE_FONTS OR BN_PARAGRAPH_CHECK)
   include("${BN_ROOT}/third_party/freetype/device.cmake")
   target_sources(bn_freetype_device PRIVATE main/font_stream.cpp)
 endif()

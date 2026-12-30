@@ -269,19 +269,26 @@ std::span<const std::uint8_t> RuntimeSizes::PictureAt(std::uint32_t handle) cons
   return slot < faces_.size() ? faces_[slot].PictureAt(handle % kTrialGlyphs) : std::span<const std::uint8_t>{};
 }
 
-bool RuntimeFace::Extend(FT_Face font, RuntimeSelection& selection, const RuntimeSelection& next, std::uint16_t pixels,
-                         Work& work, std::span<std::uint8_t> storage, MetricCache* cache,
-                         draw::LineMetrics lines) noexcept {
-  if (pixels == 0 || next.Indices().size() <= selection.Indices().size() ||
-      !std::ranges::equal(next.Indices().first(selection.Indices().size()), selection.Indices()) ||
-      (selection_ && (selection_ != &selection || &selection.Plan() != &next.Plan() ||
-                      selection.Role() != next.Role() || Size() != pixels || storage.data() != tables_.data())) ||
-      (!selection_ && !selection.Indices().empty())) {
-    return false;
+SizeMetrics::Preparation RuntimeFace::Update::Apply(FT_Face font, Work& work, MetricCache* cache,
+                                                    draw::LineMetrics lines) const noexcept {
+  using Preparation = SizeMetrics::Preparation;
+  const bool extend = coverage == SizeMetrics::Coverage::kExtend;
+  if (pixels == 0 || next.Indices().empty()) {
+    return Preparation::kFailed;
+  }
+  // Even a replacement can borrow measurements by full plan index.
+  // Local indices need not match, but the file, style and size must.
+  const bool reuse = target.selection_ == &selection && &selection.Plan() == &next.Plan() &&
+                     selection.Role() == next.Role() && target.Size() == pixels &&
+                     tables.data() == target.tables_.data();
+  const auto previous = reuse ? selection.Indices() : std::span<const std::uint32_t>{};
+  if (extend && (!reuse || next.Indices().size() <= previous.size() ||
+                 !std::ranges::equal(next.Indices().first(previous.size()), previous))) {
+    return Preparation::kFailed;
   }
   // MeasureParagraph assumes an unchanged size means the same open file.
-  if (font && selection_ && FT_Set_Pixel_Sizes(font, 0, pixels) != 0) {
-    return false;
+  if (font && reuse && FT_Set_Pixel_Sizes(font, 0, pixels) != 0) {
+    return Preparation::kFailed;
   }
   core::Arena scratch(work.scratch.data(), work.scratch.size());
   GlyphWork glyph;
@@ -289,17 +296,22 @@ bool RuntimeFace::Extend(FT_Face font, RuntimeSelection& selection, const Runtim
   work.buffers.Bind(glyph, picture);
   FaceFile file;
   file.role = next.Role();
-  font_tool::ParagraphFace face{next.Indices(), image_.FaceAt(0), selection.Indices(), storage};
+  font_tool::ParagraphFace face{next.Indices(), reuse ? target.image_.FaceAt(0) : draw::Face{}, previous, tables};
   face.cache = cache;
   face.lines = lines;
-  if (MeasureParagraph(font, file, next.Plan(), pixels, scratch, glyph, face) != SizeMetrics::Preparation::kReady ||
-      image_.Open(face.tables) != draw::FontStatus::kOk) {
-    return false;
+  const auto result = MeasureParagraph(font, file, next.Plan(), pixels, scratch, glyph, face);
+  if (result != Preparation::kReady) {
+    return result;
+  }
+  if (target.image_.Open(face.tables) != draw::FontStatus::kOk) {
+    target.Reset();
+    selection = {};
+    return Preparation::kFailed;
   }
   selection = next;
-  selection_ = &selection;
-  tables_ = face.tables;
-  return true;
+  target.selection_ = &selection;
+  target.tables_ = face.tables;
+  return Preparation::kReady;
 }
 
 void RunFaces::Configure(std::size_t heapPsramBytes) noexcept {
@@ -650,13 +662,28 @@ draw::Face RunFaces::ForRun(draw::FaceRole role, std::uint16_t pixels, std::stri
 }
 
 draw::Face RunFaces::Prepare(draw::FaceRole role, std::uint16_t pixels, std::string_view text, bool preview) noexcept {
-  if (role > draw::FaceRole::kMono || pixels < draw::BuiltinFace::kFirstSize || pixels > draw::BuiltinFace::kLastSize ||
-      text.find_first_not_of(' ') == std::string_view::npos || std::ranges::any_of(text, [](char c) {
-        return static_cast<unsigned char>(c) < 32U || static_cast<unsigned char>(c) > 126U;
-      })) {
-    return {};
+  using Preparation = SizeMetrics::Preparation;
+  using Coverage = SizeMetrics::Coverage;
+  const auto decline = [&](Fallback why) {
+    if (!preview) {
+      worker_.Declined(why);
+    }
+    return draw::Face{};
+  };
+  if (role > draw::FaceRole::kMono) {
+    return decline(Fallback::kRole);
+  }
+  if (pixels < draw::BuiltinFace::kFirstSize || pixels > draw::BuiltinFace::kLastSize) {
+    return decline(Fallback::kSize);
+  }
+  if (text.find_first_not_of(' ') == std::string_view::npos) {
+    return decline(Fallback::kEmpty);
+  }
+  if (std::ranges::any_of(text, [](unsigned char c) { return c < 32U || c > 126U; })) {
+    return decline(Fallback::kCharacter);
   }
   std::size_t match = faces_.size();
+  std::size_t matches = 0;
   std::size_t spare = faces_.size();
   for (std::size_t i = 0; i < faces_.size(); ++i) {
     if (faces_[i].Size() == pixels && RoleAt(i) == role) {
@@ -664,7 +691,12 @@ draw::Face RunFaces::Prepare(draw::FaceRole role, std::uint16_t pixels, std::str
         Info(i).used = ++clock_;
         return ready;
       }
-      match = i;
+      ++matches;
+      // Several slots can hold different subsets at the same size.
+      // Look for a complete hit before growing the smallest subset.
+      if (match == faces_.size() || faces_[i].Count() < faces_[match].Count()) {
+        match = i;
+      }
     }
     if (spare == faces_.size() || Info(i).used < Info(spare).used) {
       spare = i;
@@ -672,34 +704,54 @@ draw::Face RunFaces::Prepare(draw::FaceRole role, std::uint16_t pixels, std::str
   }
   const auto* file = worker_.FileFor(role);
   if (!file) {
-    return {};
+    return decline(Fallback::kFile);
   }
   const auto limit = Budget().selection;
   RuntimeSelection next;
-  const bool extend = match != faces_.size() && next.Select(file->Plan(), text, role, &Info(match).selection, limit);
-  const auto slot = match != faces_.size() ? match : spare;
-  auto& face = faces_[slot];
-  if (!extend) {
-    // Start fresh when the next stretch would overfill this selection.
-    const RuntimeSelection empty;
-    if (!next.Select(file->Plan(), text, role, &empty, limit)) {
-      // A long preview can warm the measurements for shorter stretches
-      // without replacing a live selection or changing fallback.
-      if (preview) {
-        worker_.Prefetch(file->Plan(), role, pixels, text);
-      }
-      return {};
+  const auto measure = [&](std::size_t slot, Coverage coverage) {
+    const auto bytes = storage_.size() / faces_.size();
+    return worker_.Measure(
+        {faces_[slot], Info(slot).selection, next, pixels, storage_.subspan(slot * bytes, bytes), coverage});
+  };
+  const auto use = [&](std::size_t slot) {
+    Info(slot).used = ++clock_;
+    return faces_[slot].For(text, pixels);
+  };
+  if (match != faces_.size() && next.Select(file->Plan(), text, role, &Info(match).selection, limit)) {
+    const auto result = measure(match, Coverage::kExtend);
+    if (result == Preparation::kReady) {
+      return use(match);
     }
-    face.Reset();
-    Info(slot).selection = {};
-    Info(slot).used = 0;
+    if (result != Preparation::kLimit) {
+      return decline(Fallback::kWorker);
+    }
   }
-  const auto bytes = storage_.size() / faces_.size();
-  if (!worker_.Extend(face, Info(slot).selection, next, pixels, storage_.subspan(slot * bytes, bytes))) {
+
+  // Allow a second complete preview to avoid measuring a new alphabet
+  // word by word. With multiple tables, the words may already fit
+  // separately. If adding another table would evict one, batch the
+  // missing measurements and leave the decision to the actual run.
+  if (preview && matches > 1 && Info(spare).used != 0) {
+    worker_.Prefetch(file->Plan(), role, pixels, text);
     return {};
   }
-  Info(slot).used = ++clock_;
-  return face.For(text, pixels);
+
+  // Entry and table byte limits are independent. On either limit use
+  // a free or least recently used slot, even for the same family and
+  // size. Earlier placements already have independent picture handles.
+  const RuntimeSelection empty;
+  next = {};
+  if (!next.Select(file->Plan(), text, role, &empty, limit)) {
+    if (preview) {
+      worker_.Prefetch(file->Plan(), role, pixels, text);
+    }
+    return decline(Fallback::kSelection);
+  }
+  const auto result = measure(spare, Coverage::kReplace);
+  if (result != Preparation::kReady) {
+    return decline(result == Preparation::kLimit ? Fallback::kTables : Fallback::kWorker);
+  }
+  return use(spare);
 }
 
 layout::BodyRange DemandSizes::BodySizes(draw::FamilyId family) const noexcept {

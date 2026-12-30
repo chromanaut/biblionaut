@@ -59,7 +59,9 @@ class SizeMetrics {
   // Bytes used in scratch by the last mapped preparation.
   std::size_t ScratchBytes() const;
   [[nodiscard]] bool Choose(std::uint16_t size);
-  enum class Preparation : std::uint8_t { kReady, kLimit, kFailed };
+  // kNeedFont is specific to a probe without FreeType. A limit on
+  // table bytes cannot be cured by reopening the same font.
+  enum class Preparation : std::uint8_t { kReady, kLimit, kFailed, kNeedFont };
   // Replace only at a paragraph boundary after consuming all local
   // glyph indices. A successful replacement may renumber every glyph.
   enum class Coverage : std::uint8_t { kExtend, kReplace };

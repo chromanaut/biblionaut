@@ -288,16 +288,58 @@ TEST(BookViewer, FindsTheSecondFootnoteBeyondAPartialImport) {
   EXPECT_EQ(fixture.Where(), "chapter 1 at 0+0");
 }
 
+TEST(BookViewer, ReadingStatsPauseThroughNestedFootnotesAndResumeTheSameVisit) {
+  Fixture fixture;
+  Open(fixture, "<p>xx<sup><a href='c1.xhtml#a'>1</a></sup></p>",
+       "<p id='a'>xx<sup><a href='#b'>2</a></sup></p><p id='b'>xxx</p>");
+  fixture.Wait(5'000'000);
+  ASSERT_TRUE(fixture.Choose({"Footnote 1"}));
+  const auto paused = fixture.viewer->Statistics().book;
+  ASSERT_EQ(paused.pages, 1U);
+  fixture.Wait(80'000'000);
+  ASSERT_TRUE(fixture.Choose({"Footnote 2"}));
+  fixture.Wait(90'000'000);
+  fixture.Go(Button::kBack);
+  fixture.Wait(60'000'000);
+  const auto parent = fixture.viewer->Statistics();
+  EXPECT_EQ(parent.book.timeUs, paused.timeUs);
+  EXPECT_EQ(parent.session.pages, 1U);
+  EXPECT_EQ(parent.lifetime.finished, 0U);
+  fixture.Go(Button::kBack);
+  ASSERT_EQ(fixture.Where(), "chapter 1 at 0+0");
+  fixture.Wait(7'000'000);
+  fixture.Go(Button::kDown);
+  const auto after = fixture.viewer->Statistics();
+  EXPECT_EQ(after.book.pages, 1U);
+  EXPECT_EQ(after.book.characters, paused.characters);
+  EXPECT_GE(after.book.timeUs, paused.timeUs + 7'000'000);
+  EXPECT_LT(after.book.timeUs, paused.timeUs + 7'100'000);
+  EXPECT_EQ(after.book.paceTimeUs, after.book.timeUs);
+  EXPECT_EQ(after.book.paceCharacters, paused.characters);
+  EXPECT_EQ(after.lifetime.timeUs, after.book.timeUs);
+}
+
 TEST(BookViewer, SleepingInANestedFootnoteKeepsTheBookPosition) {
   Fixture fixture;
   Open(fixture, "<p>xx<sup><a href='c1.xhtml#a'>1</a></sup></p>",
        "<p id='a'>xx<sup><a href='#b'>2</a></sup></p><p id='b'>xxx</p>");
+  fixture.Wait(6'000'000);
   ASSERT_TRUE(fixture.Choose({"Footnote 1"}));
   ASSERT_TRUE(fixture.Choose({"Footnote 2"}));
+  const auto paused = fixture.viewer->Statistics().book;
+  ASSERT_EQ(paused.pages, 1U);
+  fixture.Wait(180'000'000);
   fixture.viewer->Sleep();
   fixture.Settle();
   EXPECT_EQ(fixture.viewer->CurrentState(), BookViewer::State::kAsleep);
   EXPECT_EQ(fixture.LeftAt("book"), "chapter 1 at 0+0");
+  fixture.StartAgain();
+  const auto restored = fixture.viewer->Statistics();
+  EXPECT_EQ(restored.session.pages, 0U);
+  EXPECT_EQ(restored.book.pages, 1U);
+  EXPECT_EQ(restored.book.timeUs, paused.timeUs);
+  EXPECT_EQ(restored.book.paceTimeUs, 0U);
+  EXPECT_EQ(restored.lifetime.finished, 0U);
 }
 
 TEST(BookViewer, TurnsWithinALongFootnoteAndReturnsToTheSamePage) {

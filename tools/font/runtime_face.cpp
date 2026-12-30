@@ -7,6 +7,8 @@
 #include "core/arena.h"
 #include "core/checksum.h"
 #include "core/endian.h"
+#include "core/text.h"
+#include "core/utf8.h"
 #include "font/face_plan.h"
 #include "font/glyph.h"
 #include "font/metric_cache.h"
@@ -16,6 +18,32 @@
 
 namespace bn::font_tool {
 namespace {
+// Stay within the built-in fonts' Latin hinter tables. A new script
+// can require more memory than the X4 worker has. The plan must still
+// cover each visible character, including any requested substitution.
+bool ProseText(std::string_view text) noexcept {
+  for (std::size_t at = 0; at < text.size();) {
+    const auto byte = static_cast<std::uint8_t>(text[at]);
+    if (byte >= 0x20 && byte <= 0x7E) {
+      ++at;
+      continue;
+    }
+    const auto ch = core::CharacterAt(text, at);
+    const auto c = ch.codePoint;
+    // Latin-1 through Extended-B and the additional precomposed letters.
+    // Omit the ordinals and superscripts that use other hinter tables.
+    const bool latin = (c >= 0xA0 && c <= 0xA9) || (c >= 0xAB && c <= 0xB1) || (c >= 0xB4 && c <= 0xB8) ||
+                       (c >= 0xBB && c <= 0x24F) || (c >= 0x1E00 && c <= 0x1EFF);
+    const bool punctuation =
+        (c >= 0x2000 && c <= 0x200A) || (c >= 0x2010 && c <= 0x2027) || (c >= 0x202F && c <= 0x203A) || c == 0x20AC;
+    if (!ch.good || (!latin && !punctuation && c != 0x2060 && c != 0xFEFF)) {
+      return false;
+    }
+    at += ch.bytes;
+  }
+  return true;
+}
+
 template <class T>
 auto Head(const T& glyph) noexcept {
   return draw::StoredGlyph{.advance = glyph.advance,
@@ -31,7 +59,7 @@ auto Head(const T& glyph) noexcept {
 }  // namespace
 
 bool RuntimeSelection::Select(const draw::FacePlan& plan, std::string_view sample, draw::FaceRole role,
-                              const RuntimeSelection* previous, std::size_t limit) noexcept {
+                              const RuntimeSelection* previous, std::size_t limit, draw::LetterForms forms) noexcept {
   if (plan_ || !plan.IsBound() || role > draw::FaceRole::kMono) {
     return false;
   }
@@ -41,7 +69,7 @@ bool RuntimeSelection::Select(const draw::FacePlan& plan, std::string_view sampl
   }
   const auto prefix = previous ? previous->Indices() : std::span<const std::uint32_t>{};
   const auto selected = SelectParagraph(plan, scratch, prefix, std::min(limit, previous ? kTrialGlyphs : kCapacity),
-                                        sample, previous != nullptr);
+                                        sample, previous != nullptr, forms);
   if (selected.empty()) {
     return false;
   }
@@ -52,9 +80,9 @@ bool RuntimeSelection::Select(const draw::FacePlan& plan, std::string_view sampl
   return true;
 }
 
-bool RuntimeSelection::Covers(std::string_view text) const noexcept {
+bool RuntimeSelection::Covers(std::string_view text, draw::LetterForms forms) const noexcept {
   const auto selected = [this](std::uint32_t index) { return std::ranges::contains(Indices(), index); };
-  return plan_ != nullptr && !text.empty() && CollectParagraph(*plan_, text, selected, true);
+  return plan_ != nullptr && !text.empty() && CollectParagraph(*plan_, text, selected, true, forms);
 }
 
 std::uint32_t RuntimeSelection::SeedChecksum(std::span<const std::uint8_t> tables) const noexcept {
@@ -112,7 +140,11 @@ bool RuntimeFace::Measure(FT_Face font, const RuntimeSelection& selection, Work&
 }
 
 draw::Face RuntimeFace::For(std::string_view text, std::uint16_t pixels) const noexcept {
-  if (!selection_ || pixels != Size() || !selection_->Covers(text)) {
+  return ForRun(text, pixels, {});
+}
+
+draw::Face RuntimeFace::ForRun(std::string_view text, std::uint16_t pixels, draw::LetterForms forms) const noexcept {
+  if (!selection_ || pixels != Size() || !selection_->Covers(text, forms)) {
     return {};
   }
   return image_.FaceAt(0);
@@ -608,7 +640,7 @@ bool RunFaces::Resolve(PageGlyphs& page, draw::GlyphStore& store) noexcept {
 }
 
 bool MetricBatch::Collect(const draw::FacePlan& plan, std::uint16_t pixels, std::string_view text,
-                          const MetricCache& cache) noexcept {
+                          const MetricCache& cache, draw::LetterForms forms) noexcept {
   count_ = 0;
   if (!cache.Ready() || !plan.IsBound() || pixels == 0 || pixels > UINT8_MAX || text.empty()) {
     return false;
@@ -628,9 +660,18 @@ bool MetricBatch::Collect(const draw::FacePlan& plan, std::uint16_t pixels, std:
     glyphs_[count_++] = static_cast<std::uint16_t>(glyph);
     return true;
   };
-  if (!CollectParagraph(plan, text, add, true)) {
-    count_ = 0;
-    return false;
+  // A preview may cross words that will use the installed face.
+  // Gather the remaining words in one batch. Roll back a partial word
+  // if its plan lacks a character or a requested form.
+  while (!text.empty()) {
+    const auto word = core::First(text, text.find(' '));
+    if (!word.empty() && ProseText(word)) {
+      const auto before = count_;
+      if (!CollectParagraph(plan, word, add, true, forms)) {
+        count_ = before;
+      }
+    }
+    text = core::After(text, word.size() + 1);
   }
   return count_ != 0;
 }
@@ -653,15 +694,18 @@ bool MetricBatch::Measure(FT_Face font, RuntimeFace::Work& work, MetricCache& ca
   return true;
 }
 
-void RunFaces::Prefetch(draw::FaceRole role, std::uint16_t pixels, std::string_view text) noexcept {
-  Prepare(role, pixels, text, true);
+void RunFaces::Prefetch(draw::FaceRole role, std::uint16_t pixels, std::string_view text,
+                        draw::LetterForms forms) noexcept {
+  Prepare(role, pixels, text, forms, true);
 }
 
-draw::Face RunFaces::ForRun(draw::FaceRole role, std::uint16_t pixels, std::string_view text) noexcept {
-  return Prepare(role, pixels, text, false);
+draw::Face RunFaces::ForRun(draw::FaceRole role, std::uint16_t pixels, std::string_view text,
+                            draw::LetterForms forms) noexcept {
+  return Prepare(role, pixels, text, forms, false);
 }
 
-draw::Face RunFaces::Prepare(draw::FaceRole role, std::uint16_t pixels, std::string_view text, bool preview) noexcept {
+draw::Face RunFaces::Prepare(draw::FaceRole role, std::uint16_t pixels, std::string_view text, draw::LetterForms forms,
+                             bool preview) noexcept {
   using Preparation = SizeMetrics::Preparation;
   using Coverage = SizeMetrics::Coverage;
   const auto decline = [&](Fallback why) {
@@ -679,7 +723,14 @@ draw::Face RunFaces::Prepare(draw::FaceRole role, std::uint16_t pixels, std::str
   if (text.find_first_not_of(' ') == std::string_view::npos) {
     return decline(Fallback::kEmpty);
   }
-  if (std::ranges::any_of(text, [](unsigned char c) { return c < 32U || c > 126U; })) {
+  if (!ProseText(text)) {
+    // Only a preview may skip words. A real stretch must use one face
+    // from start to finish for both line breaking and drawing.
+    if (preview && text.contains(' ')) {
+      if (const auto* file = worker_.FileFor(role)) {
+        worker_.Prefetch(file->Plan(), role, pixels, text, forms);
+      }
+    }
     return decline(Fallback::kCharacter);
   }
   std::size_t match = faces_.size();
@@ -687,7 +738,7 @@ draw::Face RunFaces::Prepare(draw::FaceRole role, std::uint16_t pixels, std::str
   std::size_t spare = faces_.size();
   for (std::size_t i = 0; i < faces_.size(); ++i) {
     if (faces_[i].Size() == pixels && RoleAt(i) == role) {
-      if (const auto ready = faces_[i].For(text, pixels); ready.Valid()) {
+      if (const auto ready = faces_[i].ForRun(text, pixels, forms); ready.Valid()) {
         Info(i).used = ++clock_;
         return ready;
       }
@@ -715,9 +766,9 @@ draw::Face RunFaces::Prepare(draw::FaceRole role, std::uint16_t pixels, std::str
   };
   const auto use = [&](std::size_t slot) {
     Info(slot).used = ++clock_;
-    return faces_[slot].For(text, pixels);
+    return faces_[slot].ForRun(text, pixels, forms);
   };
-  if (match != faces_.size() && next.Select(file->Plan(), text, role, &Info(match).selection, limit)) {
+  if (match != faces_.size() && next.Select(file->Plan(), text, role, &Info(match).selection, limit, forms)) {
     const auto result = measure(match, Coverage::kExtend);
     if (result == Preparation::kReady) {
       return use(match);
@@ -732,7 +783,7 @@ draw::Face RunFaces::Prepare(draw::FaceRole role, std::uint16_t pixels, std::str
   // separately. If adding another table would evict one, batch the
   // missing measurements and leave the decision to the actual run.
   if (preview && matches > 1 && Info(spare).used != 0) {
-    worker_.Prefetch(file->Plan(), role, pixels, text);
+    worker_.Prefetch(file->Plan(), role, pixels, text, forms);
     return {};
   }
 
@@ -741,9 +792,9 @@ draw::Face RunFaces::Prepare(draw::FaceRole role, std::uint16_t pixels, std::str
   // size. Earlier placements already have independent picture handles.
   const RuntimeSelection empty;
   next = {};
-  if (!next.Select(file->Plan(), text, role, &empty, limit)) {
+  if (!next.Select(file->Plan(), text, role, &empty, limit, forms)) {
     if (preview) {
-      worker_.Prefetch(file->Plan(), role, pixels, text);
+      worker_.Prefetch(file->Plan(), role, pixels, text, forms);
     }
     return decline(Fallback::kSelection);
   }

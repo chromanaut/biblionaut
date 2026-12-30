@@ -589,6 +589,24 @@ Face FontImage::FaceAt(std::size_t index) const noexcept {
   return face;
 }
 
+Face FontImage::FaceForPicture(std::size_t at, std::size_t length) const noexcept {
+  if (length == 0) {
+    return {};
+  }
+  std::size_t found = faces_;
+  for (std::size_t i = 0; i < faces_; ++i) {
+    const auto record = head_.subspan(kHeaderBytes + (i * kFaceBytes), kFaceBytes);
+    const auto base = LoadLe32(record, 28);
+    if (at >= base && Inside(at - base, length, 1, LoadLe32(record, 32))) {
+      if (found != faces_) {
+        return {};  // Shared pictures cannot identify a unique face.
+      }
+      found = i;
+    }
+  }
+  return FaceAt(found);
+}
+
 FaceLines FontImage::Lines(const Face& face) const noexcept {
   if (!lines_ || !Owns(face)) {
     return {};

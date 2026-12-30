@@ -1187,6 +1187,33 @@ TEST(FontImage, RejectsATruncatedLayoutChecksumEvenWithExtraPartitionBytes) {
   EXPECT_EQ(map.Stretches(), 0U);
 }
 
+TEST(FontImage, IdentifiesAnInstalledPictureWithoutMappingItsFace) {
+  std::vector<ImageFacePlaces> places;
+  auto image = FontImageBytes({SmallFace(), SmallFace(1, kItalic)}, &places);
+  const auto at = places[1].pictures;
+  const auto length = places[1].pictureBytes;
+  {
+    bn::core::MemoryByteMap map(image);
+    FontImage fonts;
+    ASSERT_EQ(fonts.Open(map), FontStatus::kOk);
+    const auto face = fonts.FaceForPicture(at, length);
+    ASSERT_TRUE(face.Valid());
+    EXPECT_EQ(face.Role(), FaceRole::kSans);
+    EXPECT_EQ(face.Style(), kItalic);
+    EXPECT_FALSE(face.Held());
+    EXPECT_TRUE(fonts.FaceForPicture(at + length - 1, 1).Valid());
+    EXPECT_FALSE(fonts.FaceForPicture(at, 0).Valid());
+    EXPECT_FALSE(fonts.FaceForPicture(at, length + 1).Valid());
+    EXPECT_FALSE(fonts.FaceForPicture(at, SIZE_MAX).Valid());
+    EXPECT_EQ(map.Stretches(), 1U);
+  }
+
+  PutLe32(image, places[0].record + 28, static_cast<std::uint32_t>(at));
+  FontImage shared;
+  ASSERT_EQ(shared.Open(image), FontStatus::kOk);
+  EXPECT_FALSE(shared.FaceForPicture(at, length).Valid());
+}
+
 TEST(FontImage, OpenedThroughAMapKeepsItsFacesLinesReadable) {
   const std::vector<std::uint8_t> image =
       bn::test::WithLines(FontImageBytes({SmallFace(), SmallFace(1, kBold, 30)}),

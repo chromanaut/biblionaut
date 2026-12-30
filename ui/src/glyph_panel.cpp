@@ -141,6 +141,7 @@ void GlyphPanel::Clear() noexcept {
   if (source_ != nullptr) {
     source_->Clear();
     source_->spare_ = {};
+    source_->textCount_ = 0;
   }
   placedCount_ = 0;
   passingFrom_ = 0;
@@ -240,12 +241,16 @@ bool GlyphPanel::PlacePicture(std::uint32_t index, std::int32_t left, std::int32
 
 void GlyphPanel::LeaveOutFrom(std::int32_t top) noexcept {
   Changing();  // It would be a page other than the one shown.
+  const auto textEnd = source_ ? source_->textCount_ : 0;
   std::size_t glyphs = 0;
   for (std::size_t i = 0; i < placedCount_; ++i) {
     Placed placed = placed_[i];
     if (std::int32_t{placed.y} + placed.height > top) {
       const bool piece = placed.kind == Placed::Kind::kInk || placed.kind == Placed::Kind::kInvert;
       if (!piece || placed.y >= top) {
+        if (source_ && i < textEnd) {
+          --source_->textCount_;
+        }
         continue;
       }
       placed.height = static_cast<std::uint8_t>(top - placed.y);
@@ -280,6 +285,10 @@ void GlyphPanel::LeaveOutPassing() noexcept {
   }
   Changing();  // It would be a page other than the one shown.
   std::copy(placed_.get() + passingTo_, placed_.get() + placedCount_, placed_.get() + passingFrom_);
+  if (source_) {
+    auto& end = source_->textCount_;
+    end -= std::min(end, passingTo_) - std::min(end, passingFrom_);
+  }
   placedCount_ -= passingTo_ - passingFrom_;
   passingFrom_ = 0;
   passingTo_ = 0;

@@ -363,16 +363,6 @@ struct FacePlan {
 // in the font, and that glyph.
 using GlyphOf = std::pair<std::uint32_t, std::uint16_t>;
 
-// The glyphs that the font `face` substitutes under `feature` for the
-// characters `from` to `to` (a to z for small capitals, 0 to 9 for old-style
-// figures), paired with the characters that the image draws them as, `first`
-// and those after it (font/small_capitals.h). Only the characters that are in
-// `characters` and that the font has are included. A table that is cut short
-// adds a warning to `warnings`, which names the table as one of `what`.
-std::vector<GlyphOf> FormsOf(FT_Face face, const FaceFile& file, const std::vector<CodePoints>& characters,
-                             std::uint32_t feature, std::uint32_t from, std::uint32_t to, std::uint32_t first,
-                             const std::string& what, std::vector<std::string>& warnings);
-
 BuiltFace FaceMetrics(FT_Face face, const FaceFile& file, std::uint16_t size) {
   const FT_Size_Metrics& metrics = face->size->metrics;
   BuiltFace built{.role = file.role,
@@ -511,7 +501,13 @@ bool DrawFace(FT_Face face, const FaceFile& file, std::span<const Lender> lender
   return true;
 }
 
-std::vector<GlyphOf> FormsOf(FT_Face face, const FaceFile& file, const std::vector<CodePoints>& characters,
+// The glyphs that the font `face` substitutes under `feature` for the
+// characters `from` to `to` (a to z for small capitals, 0 to 9 for old-style
+// figures), paired with the characters that the image draws them as, `first`
+// and those after it (font/small_capitals.h). Only the characters that are in
+// `characters` and that the font has are included. A table that is cut short
+// adds a warning to `warnings`, which names the table as one of `what`.
+std::vector<GlyphOf> FormsOf(FT_Face face, const FaceFile& file, std::span<const CodePoints> characters,
                              std::uint32_t feature, std::uint32_t from, std::uint32_t to, std::uint32_t first,
                              const std::string& what, std::vector<std::string>& warnings) {
   std::vector<std::uint32_t> letters;
@@ -537,6 +533,21 @@ std::vector<GlyphOf> FormsOf(FT_Face face, const FaceFile& file, const std::vect
     }
   }
   return forms;
+}
+
+std::vector<GlyphOf> AlternateGlyphs(FT_Face face, const FaceFile& file, std::span<const CodePoints> characters,
+                                     draw::LetterForms forms, std::vector<std::string>& warnings) {
+  std::vector<GlyphOf> result;
+  if (forms.oldstyleFigures) {
+    result = FormsOf(face, file, characters, kOldstyleFiguresFeature, '0', '9', kFirstOldstyleFigure,
+                     "old-style figures", warnings);
+  }
+  if (forms.smallCapitals) {
+    const auto small = FormsOf(face, file, characters, kSmallCapitalsFeature, 'a', 'z', kFirstSmallCapital,
+                               "small capitals", warnings);
+    result.insert(result.end(), small.begin(), small.end());
+  }
+  return result;
 }
 
 // The ranges of `characters`, sorted and merged so that each code point
@@ -865,9 +876,30 @@ FacePlan PlanFor(FT_Face face, std::vector<std::uint16_t> glyphs) {
 
 }  // namespace
 
-MeasurementPlan PlanMeasurements(FT_Face face, std::span<const CodePoints> ranges, KerningSource source) {
+MeasurementPlan PlanMeasurements(FT_Face face, std::span<const CodePoints> ranges, KerningSource source,
+                                 draw::LetterForms forms) {
   MeasurementPlan plan;
   auto glyphs = GlyphsFor(face, ranges, &plan.characters);
+  // Insert the substitutions before assigning plan indices or deriving
+  // ligatures and kerning. A real cmap entry at a reserved code point
+  // must not masquerade as a requested form.
+  if (forms.smallCapitals || forms.oldstyleFigures) {
+    std::vector<std::string> warnings;
+    const auto alternates = AlternateGlyphs(face, {}, ranges, forms, warnings);
+    if (!warnings.empty()) {
+      return {};
+    }
+    for (const auto& [code, glyph] : alternates) {
+      const auto at = std::ranges::lower_bound(plan.characters, code);
+      const auto position = glyphs.begin() + (at - plan.characters.begin());
+      if (at != plan.characters.end() && *at == code) {
+        *position = glyph;
+      } else {
+        glyphs.insert(position, glyph);
+        plan.characters.insert(at, code);
+      }
+    }
+  }
   plan.fontGlyphs.push_back(0);
   plan.fontGlyphs.insert(plan.fontGlyphs.end(), glyphs.begin(), glyphs.end());
   auto features = PlanFor(face, std::move(glyphs));
@@ -1197,15 +1229,9 @@ Built BuildImage(const Preset& preset) {
     // drawn as, are kerned as its other glyphs are.
     std::vector<GlyphOf> forms;
     if (file.role == draw::FaceRole::kSerif || file.role == draw::FaceRole::kSans) {
-      if (preset.oldstyleFigures) {
-        forms = FormsOf(font.Get(), file, characters, kOldstyleFiguresFeature, '0', '9', kFirstOldstyleFigure,
-                        "old-style figures", built.warnings);
-      }
-      if (preset.smallCapitals) {
-        const std::vector<GlyphOf> small = FormsOf(font.Get(), file, characters, kSmallCapitalsFeature, 'a', 'z',
-                                                   kFirstSmallCapital, "small capitals", built.warnings);
-        forms.insert(forms.end(), small.begin(), small.end());
-      }
+      forms = AlternateGlyphs(font.Get(), file, characters,
+                              {.smallCapitals = preset.smallCapitals, .oldstyleFigures = preset.oldstyleFigures},
+                              built.warnings);
     }
     auto glyphs = GlyphsFor(font.Get(), characters);
     for (const auto& form : forms) {

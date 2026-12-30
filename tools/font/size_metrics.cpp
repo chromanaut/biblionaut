@@ -134,7 +134,7 @@ SizeMetrics::SizeMetrics() = default;
 SizeMetrics::~SizeMetrics() = default;
 
 bool SizeMetrics::Open(std::span<const std::uint8_t> font, draw::FaceRole role, std::span<const CodePoints> ranges,
-                       std::optional<MappedKerning> mapped) {
+                       std::optional<MappedKerning> mapped, draw::LetterForms forms) {
   source_.reset();
   if (ranges.empty()) {
     return false;
@@ -151,7 +151,10 @@ bool SizeMetrics::Open(std::span<const std::uint8_t> font, draw::FaceRole role, 
     return false;
   }
   source->checksum = core::Crc32(font);
-  source->plan = PlanMeasurements(source->font, ranges, mapped ? KerningSource::kMapped : KerningSource::kFont);
+  source->plan = PlanMeasurements(source->font, ranges, mapped ? KerningSource::kMapped : KerningSource::kFont, forms);
+  if (source->plan.fontGlyphs.empty()) {
+    return false;
+  }
   if (mapped) {
     if (!source->plan.mapped.Open(mapped->image, source->checksum, source->plan.fontGlyphs)) {
       return false;

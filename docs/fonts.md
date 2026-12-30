@@ -81,6 +81,9 @@ The ascent, descent and both positions are signed.
 The unmodified TrueType file and its plan follow the rows.
 Rebuild and install the partition when updating from version 1.
 The plan supplies character mappings, kerning and ligatures.
+The serif and sans plans include the same small capitals and old-style figures as the installed faces.
+The pack builder reads the substitutions from the font once, before it computes kerning and ligatures.
+An earlier version 2 pack still opens, but it needs rebuilding to draw these forms at runtime.
 FreeType reads the outlines from the file.
 `draw::BuiltinFace` maps ten 64 KiB pages for the active slot and releases them on close or before opening another slot.
 Keep that mapping alive while using the plan or any face that borrows it.
@@ -788,6 +791,8 @@ The book viewer's page finder releases them when a page begins with more than ei
 `Hold()` fails for a face that there is no room to map, and that face has no glyphs.
 A glyph records where in the image its bitmap is, and `FontImage::Bytes()` returns the bitmap again from that position while the glyph's face is held.
 A page stores a glyph in four bytes this way.
+For the live reader trace, `FaceForPicture()` identifies a placed bitmap by its offset and length using only the face directory.
+An empty span, a span outside the picture data or a span shared by several faces returns an invalid face.
 `FontImage` does not choose a held face to release to make room for another.
 Code that needs to lay out a page in more faces than there is room for must make that choice itself.
 

@@ -2135,6 +2135,7 @@ PagePreparation::Drawing BookViewer::DrawStep(std::size_t chapter, const layout:
     chrome_.ForgetTitles();  // They come from the same file, which may have failed them too.
     return Drawing::kNotRead;
   }
+  panel_.EndPageText();
   if (previews_.empty()) {
     PlaceChrome(chapter, page);
   } else {

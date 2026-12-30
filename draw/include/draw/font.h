@@ -254,6 +254,24 @@ inline constexpr std::uint32_t kFirstSmallCapital = 0xF761;
 // figures (layout/face_measure.h).
 inline constexpr std::uint32_t kFirstOldstyleFigure = 0xF730;
 
+// Use the same internal code points for a run's requested forms when
+// selecting file glyphs and looking them up in a measured or installed
+// face. The text and the byte offsets of line breaks stay unchanged.
+struct LetterForms {
+  bool smallCapitals = false;
+  bool oldstyleFigures = false;
+
+  constexpr std::uint32_t Code(std::uint32_t character) const noexcept {
+    if (oldstyleFigures && character >= '0' && character <= '9') {
+      return kFirstOldstyleFigure + (character - '0');
+    }
+    if (smallCapitals && character >= 'a' && character <= 'z') {
+      return kFirstSmallCapital + (character - 'a');
+    }
+    return character;
+  }
+};
+
 // One glyph of a face.
 struct Glyph {
   std::uint32_t index = 0;    // Which of the face's glyphs.
@@ -516,6 +534,9 @@ class FontImage {
   std::size_t Faces() const noexcept { return faces_; }
   // Face `index`, in the image's order.
   Face FaceAt(std::size_t index) const noexcept;
+  // The single face whose picture data contains the whole nonempty
+  // span, or an invalid face. Reads only the directory, even on a map.
+  Face FaceForPicture(std::size_t at, std::size_t length) const noexcept;
   // The face of `role` and `style` at `size` pixels, if the image has it;
   // otherwise an invalid face.
   Face Find(FaceRole role, std::uint8_t style, std::uint16_t size) const noexcept;

@@ -65,7 +65,7 @@ struct MeasurementPlan {
 
 enum class KerningSource : std::uint8_t { kFont, kMapped };
 MeasurementPlan PlanMeasurements(FT_Face face, std::span<const CodePoints> ranges,
-                                 KerningSource source = KerningSource::kFont);
+                                 KerningSource source = KerningSource::kFont, draw::LetterForms forms = {});
 
 struct MeasuredFace {
   std::vector<std::uint8_t> tables;

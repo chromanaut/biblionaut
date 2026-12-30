@@ -43,7 +43,7 @@ class SizeMetrics {
   // kerning lookups. The workspace bounds
   // both PrepareParagraph and Choose (draw::KerningTable::WorkBytes).
   [[nodiscard]] bool Open(std::span<const std::uint8_t> font, draw::FaceRole role, std::span<const CodePoints> ranges,
-                          std::optional<MappedKerning> mapped = std::nullopt);
+                          std::optional<MappedKerning> mapped = std::nullopt, draw::LetterForms forms = {});
   // Build on the host after Open without a mapped image. Empty on failure.
   std::vector<std::uint8_t> KerningImage() const;
   // Build the complete read-only plan, including the kerning image.

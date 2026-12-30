@@ -38,9 +38,9 @@ class RuntimeSelection {
   // indices. Check it before opening the font or borrowing the decoder.
   [[nodiscard]] bool Select(const draw::FacePlan& plan, std::string_view sample = kRuntimeSample,
                             draw::FaceRole role = draw::FaceRole::kSerif, const RuntimeSelection* previous = nullptr,
-                            std::size_t limit = kCapacity) noexcept;
+                            std::size_t limit = kCapacity, draw::LetterForms forms = {}) noexcept;
   draw::FaceRole Role() const noexcept { return role_; }
-  bool Covers(std::string_view text) const noexcept;
+  bool Covers(std::string_view text, draw::LetterForms forms = {}) const noexcept;
   std::span<const std::uint32_t> Indices() const noexcept { return std::span(indices_).first(count_); }
   // Bind the read-only metrics to the plan, local glyph numbering and
   // drawing rules used to look up pictures in the store.
@@ -98,6 +98,7 @@ class RuntimeFace final : public layout::ParagraphFace {
   }
   std::uint16_t Size() const noexcept { return selection_ != nullptr ? image_.FaceAt(0).Size() : 0; }
   draw::Face For(std::string_view text, std::uint16_t pixels) const noexcept override;
+  draw::Face ForRun(std::string_view text, std::uint16_t pixels, draw::LetterForms forms) const noexcept;
   // Local glyph numbers and offsets can coincide with an installed face.
   std::optional<std::uint32_t> Handle(const draw::Glyph& glyph) const noexcept;
 
@@ -239,8 +240,8 @@ inline constexpr layout::BodyRange kRuntimeBodySizes{22, 38};
 // collection and measurement. A failed preview leaves demand layout intact.
 class MetricBatch {
  public:
-  bool Collect(const draw::FacePlan& plan, std::uint16_t pixels, std::string_view text,
-               const MetricCache& cache) noexcept;
+  bool Collect(const draw::FacePlan& plan, std::uint16_t pixels, std::string_view text, const MetricCache& cache,
+               draw::LetterForms forms = {}) noexcept;
   std::size_t Count() const noexcept { return count_; }
   [[nodiscard]] bool Measure(FT_Face font, RuntimeFace::Work& work, MetricCache& cache) const noexcept;
 
@@ -265,8 +266,8 @@ class RunFaces final : public layout::RunFaceSource {
     // Called once after RAM and flash lookups and before opening any font.
     virtual void Load(PageGlyphs& page) noexcept = 0;
     virtual bool Draw(PageGlyphs& page, draw::FaceRole role, const draw::FacePlan& plan) noexcept = 0;
-    virtual void Prefetch(const draw::FacePlan& plan, draw::FaceRole role, std::uint16_t pixels,
-                          std::string_view text) noexcept = 0;
+    virtual void Prefetch(const draw::FacePlan& plan, draw::FaceRole role, std::uint16_t pixels, std::string_view text,
+                          draw::LetterForms forms) noexcept = 0;
     virtual SizeMetrics::Preparation Measure(const RuntimeFace::Update& update) noexcept = 0;
     virtual void Declined(Fallback why) noexcept = 0;
 
@@ -290,11 +291,14 @@ class RunFaces final : public layout::RunFaceSource {
   std::optional<std::uint32_t> Handle(const draw::Glyph& glyph, PageGlyphs& page,
                                       draw::PageInk* spare = nullptr) const noexcept;
   [[nodiscard]] bool Resolve(PageGlyphs& page, draw::GlyphStore& store) noexcept;
-  void Prefetch(draw::FaceRole role, std::uint16_t pixels, std::string_view text) noexcept override;
-  draw::Face ForRun(draw::FaceRole role, std::uint16_t pixels, std::string_view text) noexcept override;
+  void Prefetch(draw::FaceRole role, std::uint16_t pixels, std::string_view text,
+                draw::LetterForms forms = {}) noexcept override;
+  draw::Face ForRun(draw::FaceRole role, std::uint16_t pixels, std::string_view text,
+                    draw::LetterForms forms = {}) noexcept override;
 
  private:
-  draw::Face Prepare(draw::FaceRole role, std::uint16_t pixels, std::string_view text, bool preview) noexcept;
+  draw::Face Prepare(draw::FaceRole role, std::uint16_t pixels, std::string_view text, draw::LetterForms forms,
+                     bool preview) noexcept;
   struct Slot {
     RuntimeSelection selection;
     std::uint32_t used = 0;

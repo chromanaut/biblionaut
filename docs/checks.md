@@ -587,6 +587,54 @@ Forks and merge groups restore snapshots only.
 4. Push a small change to one source file and check that the affected builds compile it while reusing unchanged objects.
    Check the tests and compare time waiting for a runner separately from time spent building.
 
+## Firmware image trial
+
+The firmware jobs in `ci.yml` still install their tools on Ubuntu and restore `.esp` from the Actions cache.
+The separate `firmware-image.yml` workflow measures whether a fresh runner can start faster by pulling an image with those tools already installed.
+The Dockerfile runs the same `tools/setup-idf.sh` as a developer and reads `tools/llvm-version`.
+It keeps the SDK under `/opt/biblionaut` so the Python environment stays at its installation path.
+The image contains the toolchain and no application sources.
+
+### Testing locally
+
+Use a clean clone because the check copies the checkout into a disposable container.
+From the repository root, after committing the changes, run these commands with Docker running.
+
+```sh
+docker build --platform linux/amd64 -f tools/firmware-ci.Dockerfile -t firmware-tools:trial tools
+trial="$(mktemp -d)"
+git clone --depth 1 "file://$PWD" "$trial/checkout"
+tools/queued docker run --rm --platform linux/amd64 -v "$trial/checkout:/checkout:ro" \
+  firmware-tools:trial /checkout/tools/check-firmware-image.sh eegoreada4
+```
+
+The script also accepts `x4` and `metalio4plus`.
+A mismatch between the checkout and the image's installer or LLVM pin stops the check before building.
+The checkout is mounted read-only and the container discards the build on exit.
+On an Apple silicon Mac, emulation affects the timings, so measure speed on GitHub’s x86-64 runners.
+
+### Measuring a cold pull
+
+A pull request changing the image inputs builds the image and checks the Eegoread A4, which exercises the SPARC assembler as well as the device compiler.
+It publishes nothing.
+After merging, run `gh workflow run firmware-image.yml --ref main` to build, check and publish a trial under `ghcr.io/OWNER/biblionaut-ci-firmware:trial`.
+The workflow needs permission to write GitHub Packages.
+To also refresh it when its inputs change on main and every Monday, set the repository variable `PUBLISH_FIRMWARE_IMAGE` to `true`.
+Leave it unset for manual publication only.
+
+Three fresh runners pull the published digest, one for the X4 and X3 pair, one for the Eegoread A4 and one for the Metalio E-Ink 4 Plus.
+Each runs the corresponding default build and its FatFS, exception, clang-tidy and size checks.
+The job summary gives pull time and total time including the build and checks, alongside the corresponding successful `ci.yml` job for the same commit on main when available.
+A missing or unfinished baseline leaves just the trial measurements.
+Rerun just the benchmark jobs to sample more runners with the same digest.
+The summary subtracts the cold pull time, including registry login, from the existing setup time.
+A negative saving means the runner took longer to fetch the image.
+The baseline adds the durations of the firmware prerequisite, SDK restore and installation, assembler and clang-tidy installation steps.
+Compare the totals from setup through the last size check as well, excluding queue time and the project downloads common to both.
+The trial starts with an empty compiler cache.
+If the existing job reuses compiled objects, compare the setup times separately and treat the totals as different workloads.
+Check the typical and slow runs and the reported image sizes before switching the twelve firmware jobs.
+
 ## CI's downloads
 
 Each job that builds, in `ci.yml` and in `fuzz.yml`, first restores the folder of downloads ([Building](building.md)) from GitHub's cache for the repository, as the newest run that saved it left it.

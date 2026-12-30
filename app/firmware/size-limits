@@ -56,7 +56,7 @@ image 393216 -DBN_BOARD=eegoreada4
 dram 100352 -DBN_BOARD=eegoreada4
 
 # The Eegoread A4's firmware with the book viewer.
-image 1179648 -DBN_BOARD=eegoreada4 -DBN_BOOK_VIEWER=ON
+image 1245184 -DBN_BOARD=eegoreada4 -DBN_BOOK_VIEWER=ON
 
 dram 100352 -DBN_BOARD=eegoreada4 -DBN_BOOK_VIEWER=ON
 

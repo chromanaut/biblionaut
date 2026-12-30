@@ -70,7 +70,7 @@ Each entry needs [limits for its size](#the-firmwares-size).
 
 The formatting check and both clang-tidy runs need the LLVM major version named in `tools/llvm-version`.
 On macOS, install it with `brew install llvm@<version>`; on Ubuntu 26.04, including in WSL, `tools/setup-ubuntu.sh` installs it.
-Whoever maintains the project's own Mac, where CI's lint job runs, installs it there by hand, and must install a new version there before `tools/llvm-version` changes ([CI's Macs](#cis-macs)).
+Whoever maintains the project's own Mac installs LLVM there by hand before `tools/llvm-version` changes ([CI's Macs](#cis-macs)).
 
 ## Hardware includes
 
@@ -391,7 +391,7 @@ That is a race, which is a fault on two cores whether or not a given run of the 
 A test in which ThreadSanitizer reports a race fails.
 ThreadSanitizer cannot share a build with AddressSanitizer, so the preset has its own build (`build/threads`), optimized as ThreadSanitizer's authors advise, and it builds nothing but `thread_tests`.
 MSVC has no ThreadSanitizer, so on Windows the preset runs in WSL.
-CI runs it in its own job on the project's Mac, `Threads, with ThreadSanitizer`.
+CI runs it in its own macOS job, `Threads, with ThreadSanitizer`.
 A test that starts threads goes in `thread_tests` (`tests/CMakeLists.txt`), whose tests carry the label `threads`; the preset selects tests by that label.
 
 ThreadSanitizer judges only the accesses a test lets it see, and a test can hide the very race it is meant to find.
@@ -507,23 +507,24 @@ The import check allocates its inflater's window and the working memory of its p
 
 ## CI's Macs
 
-The macOS jobs (lint, two of the host builds, and the threads job) run on a Mac kept for the project when the repository variable `MAC_RUNNER` names it by its label (`mini`), and on GitHub's own runners (`macos-latest`) when the variable is not set.
-GitHub's runners are sometimes unavailable for long enough that a job waiting for one is canceled, and the run fails with it.
-The project's Mac runs the jobs for a push to `main` and for a pull request from a branch of the repository; a pull request from a fork goes to GitHub's runners, whatever the variable holds.
-Merge groups use GitHub's runners because a group can include pull requests from forks.
-The job What changed decides this, and logs where the Mac jobs run.
+The job **What changed** selects and logs the runner for lint, both macOS host builds and the threads job.
+For pull requests from branches of this repository, the repository variable `MAC_RUNNER` names the project's Mac by its label (`mini`).
+If the variable is unset, those jobs run on GitHub's Macs (`macos-latest`).
+Pushes to `main` always use GitHub's Macs to leave the project's Mac free for the next pull request.
+Pull requests from forks and merge groups also use GitHub's Macs because they may include changes from forks.
 
 That keeps a fork off the project's Mac only while its pull request leaves `ci.yml` unchanged, since a pull request runs its own version of the workflow.
 The repository's setting that makes a workflow from any outside contributor wait for approval (Settings, Actions, General) keeps a fork off the project's Mac until someone approves the run.
 Approve such a run only after reading what the pull request changes under `.github/`.
 
-The project's Mac runs one job at a time, so its jobs take turns, where GitHub's runners run them at once.
+The project's Mac runs one job at a time, while GitHub can run the four jobs in parallel when runners are available.
 Each job starts from a clean checkout, as on GitHub's runners.
 Whoever maintains the Mac installs its tools (CMake, Ninja, Python 3 and the LLVM that `tools/llvm-version` names), and a job cannot install them, because it runs as an account that cannot change Homebrew.
 So a change to `tools/llvm-version` needs that LLVM installed there first, or the lint job fails and reports which one is missing.
 
+GitHub's runners are sometimes unavailable for long enough that a job waiting for one is canceled, and the run fails with it.
 When the project's Mac is off, its jobs wait for it for up to a day.
-`gh variable delete MAC_RUNNER` sends the Mac jobs to GitHub's runners, and `gh variable set MAC_RUNNER --body mini` sends them back.
+`gh variable delete MAC_RUNNER` sends same-repository pull requests to GitHub's Macs, and `gh variable set MAC_RUNNER --body mini` sends them back.
 Cancel a run that is already waiting and run all its jobs again: re-running only the failed jobs keeps the decision that What changed made the first time.
 
 ## Pull requests that conflict with main
@@ -676,7 +677,7 @@ For [Eegoread touch](eegoreada4.md#touch), check both the source archive and the
 
 The workflows pin each action they use to a commit, with its version in a comment after it, so that a tag moved by whoever controls it changes nothing that runs here, including on the project's own Mac.
 Dependabot (`.github/dependabot.yml`) checks every week, and when any action has a newer release, it opens a pull request that moves them all to their newest releases, commit and comment together.
-CI for that pull request runs on the project's own Mac, as it does for any pull request.
+The macOS jobs for that pull request follow the same [runner selection](#cis-macs) as other pull requests from branches of this repository.
 
 ## On Windows
 

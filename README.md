@@ -70,9 +70,9 @@ See [the book viewer](docs/book-viewer.md) for controls and troubleshooting.
 | [Xteink X3](docs/devices.md#the-x3) | Shares the X4 firmware. Supports the UC8253 panel controller, but lacks sleep support. |
 | [LilyGo T5 S3 Pro Lite](docs/t5.md) | Enable the panel with `-DBN_T5_PANEL=ON`. |
 | [M5Stack PaperS3](docs/papers3.md) | Enable the panel with `-DBN_PAPERS3_PANEL=ON`. |
-| [Metalio E-Ink 4 Plus](docs/metalio4plus.md) | Enable the panel with `-DBN_METALIO4PLUS_PANEL=ON`. The fonts partition is untested. |
+| [Metalio E-Ink 4 Plus](docs/metalio4plus.md) | Enable the panel with `-DBN_METALIO4PLUS_PANEL=ON`. |
 | [Eegoread A4 and A4 Lite](docs/eegoreada4.md) | Both support single-finger touch. The A4 also has brightness and warmth controls. |
-| [Metalio E-Ink 4](docs/metalio4.md) | The firmware drives the panel, card, keys, touch and battery. Reading books on it is untested. |
+| [Metalio E-Ink 4](docs/metalio4.md) | The firmware drives the panel, card, keys, touch and battery. |
 
 **The default firmware shows a test pattern.**
 Reading books requires a build with `-DBN_BOOK_VIEWER=ON`, a separate fonts image and EPUBs in `/books` on a FAT-formatted card.

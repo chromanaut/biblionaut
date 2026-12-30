@@ -39,7 +39,7 @@ The T5's two side buttons act as Right and Left.
 
 ### Touch controls
 
-The T5, PaperS3, Metalio E-Ink 4 Plus and both Eegoread A4 models support taps and swipes.
+The T5, PaperS3, Metalio E-Ink 4 Plus, Metalio E-Ink 4 and both Eegoread A4 models support taps and swipes.
 Swipe down from the top edge to open the menu.
 On the [A4 and A4 Lite](eegoreada4.md#touch), you can also tap the center of the bottom bezel.
 Tap the [T5 face button](t5.md#the-buttons-and-touch) or the [Metalio Menu button](metalio4plus.md#the-keys-and-the-touch-panel) to open the menu on release.
@@ -411,7 +411,7 @@ In each case, the viewer saves the reading position and settings and shows the p
 [`reader::ViewerSleep`](viewer-sleep.md) manages this final screen, waits for its refresh and puts the display to sleep.
 `reader::SleepDrawer` draws each screen, which says how to wake the device ([The sleep drawer](sleep-drawer.md)).
 The device sleeps on the page shown: the viewer drops any press that it has not acted on yet.
-The desktop's simulated devices, the X4, the T5, the PaperS3, the Eegoread A4 and the Metalio E-Ink 4 Plus can sleep and show these screens ([The Metalio E-Ink 4 Plus](metalio4plus.md#power)).
+The desktop's simulated devices, the X4, the T5, the PaperS3, the Metalio E-Ink 4 Plus, the Eegoread A4 and the Metalio E-Ink 4 can sleep and show these screens ([The Metalio E-Ink 4 Plus](metalio4plus.md#power), [The Metalio E-Ink 4](metalio4.md#power)).
 
 - **The book's cover**, which the viewer shows unless another screen is chosen, as large as fits above the line that says how to wake the device.
   For a book with no cover, a cover that it cannot show, or no book with pictures open, it shows the plain page instead, and logs why.

@@ -38,7 +38,7 @@ A finger that lands on an option's row marks the option and goes on to its next 
 A finger that lands on Back in the title bar leaves the page.
 A drag that starts on the track can reach either end by sliding over the adjacent button.
 
-The touch panels of the T5, PaperS3, Metalio E-Ink 4 Plus, Eegoread A4 and A4 Lite report a finger's landing, its moves and its lift ([The buttons and touch](t5.md#the-buttons-and-touch)).
+The touch panels of the T5, PaperS3, Metalio E-Ink 4 Plus, Metalio E-Ink 4, Eegoread A4 and A4 Lite report a finger's landing, its moves and its lift ([The buttons and touch](t5.md#the-buttons-and-touch)).
 The application passes these events to the active screen.
 
 ## How the page is drawn

@@ -376,6 +376,8 @@ STYLES_WORDS = [
     (b"bottom", b"auto 0 -0.25em -2px 10% initial inherit"),
     (b"text-transform", b"none uppercase lowercase capitalize full-width initial inherit"),
     (b"letter-spacing", b"normal 0 0.12em -0.05em 2px 0.1rem 99em initial inherit"),
+    (b"visibility", b"visible hidden collapse initial inherit"),
+    (b"opacity", b"0 1 0.5 0% -1 0e2 initial inherit"),
 ]
 
 
@@ -731,6 +733,18 @@ def make() -> None:
          b"<ul\n<li\n>\n<li\n\" \n<span\n>\n>\n<li\n<hr\n>\n>\n<hr|style|display: list-item\n>\n<li|class|n\n>\n"
          b"<li\n<ul\n<li\n>\n>\n>\n>\n"
          b"<p\n\"a long\n<wbr\n>\n\"word\n<select\n<option\n\"one\n>\n<optgroup\n<option\n\"two\n>\n>\n>\n>\n")
+    # Text, pictures, rules, items, cells and drawings that a book hides,
+    # what is shown inside them, and blocks of text of no size.
+    seed("what-is-hidden", 0,
+         b".h{visibility:hidden}.v{visibility:visible}.o{opacity:0}.z{font-size:0}.p{font-size:9px}.d{float:left}",
+         b"<p|class|h\n\"one\n<b|class|v\n\"two\n<br\n>\n>\n<br\n>\n<wbr\n>\n#\n>\n<br|class|h\n>\n"
+         b"<div|class|o\n<p|class|v\n\"three\n#\n>\n<hr\n>\n>\n<hr|class|h\n>\n<q|class|h\n<q|class|v\n\"four\n>\n>\n"
+         b"<ol\n<li|class|h\n\"five\n>\n<li|class|h\n>\n<li\n<i|class|o\n\"six\n>\n>\n"
+         b"<li|class|h\n<ul\n<li|class|v\n\"seven\n>\n>\n>\n>\n"
+         b"<table\n<tr\n<td|class|h\n\"eight\n>\n<td\n\"nine\n>\n>\n>\n"
+         b"<div|class|z\n\"ten\n#\n<p\n\"eleven\n<b|class|p\n\"twelve\n>\n>\n<p|class|p\n\"thirteen\n>\n>\n"
+         b"<svg|class|h\n\"fourteen\n>\n<svg\n#\n<text|class|o\n\"fifteen\n<br\n>\n<hr\n>\n>\n>\n"
+         b"<svg|class|h\n<text|class|v\n\"sixteen\n>\n>\n<p\n<b|class|d h\n\"S\n>\n<b|class|d\n\"eventeen\n>\n>\n")
     # A selector part of a higher kind outranks any number of a lower kind:
     # a class outranks eight element names, and an id outranks every class
     # that a selector can have.

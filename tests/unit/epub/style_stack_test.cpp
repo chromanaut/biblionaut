@@ -137,6 +137,14 @@ Parts ComesTo(const ElementStyle& said, const StyleStack& stack) {
   if (said.hasWidth) {
     parts.emplace_back("width", LengthText(said.width));
   }
+  if (said.invisible || said.transparent) {
+    parts.emplace_back("hidden", std::string(said.invisible ? "invisible" : "") +
+                                     (said.invisible && said.transparent ? " " : "") +
+                                     (said.transparent ? "transparent" : ""));
+  }
+  if (!said.ShowsText()) {
+    parts.emplace_back("shows", said.ShowsPictures() ? "pictures" : "nothing");
+  }
   if (said.hasHeight) {
     parts.emplace_back("height", LengthText(said.height));
   }
@@ -217,8 +225,8 @@ struct Walked {
 Walked Walk(std::string_view only, std::string_view sheet, std::string_view document, std::size_t levels = 32) {
   class Walker final : public bn::epub::XmlHandler {
    public:
-    Walker(bn::epub::CssCascade& cascade, StyleStack& stack, Walked& walked, std::string_view only)
-        : cascade_(cascade), stack_(stack), walked_(walked), only_(" " + std::string(only) + " ") {}
+    Walker(bn::epub::CssCascade& cascade, StyleStack& stack, Walked& walked, std::string_view only, std::size_t levels)
+        : cascade_(cascade), stack_(stack), walked_(walked), only_(" " + std::string(only) + " "), levels_(levels) {}
 
     void OnStartElement(std::string_view name, const bn::epub::XmlAttributes& attributes) noexcept override {
       const std::size_t depth = stack_.Depth();
@@ -228,6 +236,11 @@ Walked Walk(std::string_view only, std::string_view sheet, std::string_view docu
       ElementStyle said;
       stack_.Open(name, attributes, style, firstLetter, said);
       EXPECT_EQ(stack_.Depth(), depth + 1);
+      // The stack recalls what is shown, of an element that it keeps.
+      if (depth < levels_) {
+        EXPECT_EQ(stack_.ShowsText(depth), said.ShowsText());
+        EXPECT_EQ(stack_.ShowsPictures(depth), said.ShowsPictures());
+      }
       std::string told;
       for (const auto& [part, what] : ComesTo(said, stack_)) {
         if (only_ == "  " || only_.find(" " + part + " ") != std::string::npos) {
@@ -255,6 +268,7 @@ Walked Walk(std::string_view only, std::string_view sheet, std::string_view docu
     StyleStack& stack_;
     Walked& walked_;
     std::string only_;
+    std::size_t levels_;
     std::vector<StyleQuote> afters_;
   };
 
@@ -281,7 +295,7 @@ Walked Walk(std::string_view only, std::string_view sheet, std::string_view docu
   std::vector<std::uint8_t> parserMemory(65536);
   bn::epub::XmlParser parser(parserMemory);
   bn::core::MemoryByteSource source(Bytes(document));
-  Walker walker(cascade, stack, walked, only);
+  Walker walker(cascade, stack, walked, only, levels);
   EXPECT_EQ(parser.Parse(source, walker), bn::epub::XmlStatus::kOk) << document;
   EXPECT_EQ(stack.Depth(), 0U);
   for (std::size_t kind = 0; kind < walked.leftOut.size(); ++kind) {
@@ -1307,6 +1321,88 @@ TEST(StyleStack, ReportsALineAlongATopOrBottomWhoseBorderShows) {
   EXPECT_EQ(LeftOut(walked, StyleLeftOut::kInheritOfOwn), 4U);
 }
 
+TEST(StyleStack, HidesTextAndPicturesByVisibilityUntilAnElementInsideIsVisible) {
+  EXPECT_EQ(Styles("hidden shows",
+                   ".h { visibility: hidden } .c { visibility: collapse } .v { visibility: visible } "
+                   ".i { visibility: initial } .same { visibility: inherit }",
+                   "<d><a class='h'><b><i/><i class='v'><u/><u class='c'/></i></b><b class='i'/><b class='same'/></a>"
+                   "<a class='c'/><a class='v'/><a class='same'/></d>"),
+            "d\n"
+            " a: hidden invisible; shows nothing\n"
+            "  b: hidden invisible; shows nothing\n"
+            "   i: hidden invisible; shows nothing\n"
+            "   i\n"
+            "    u\n"
+            "    u: hidden invisible; shows nothing\n"
+            "  b\n"
+            "  b: hidden invisible; shows nothing\n"
+            " a: hidden invisible; shows nothing\n"
+            " a\n"
+            " a\n");
+}
+
+TEST(StyleStack, HidesEverythingInsideAnElementOfOpacityZero) {
+  const Walked walked = Walk("hidden shows",
+                             ".z { opacity: 0 } .o { opacity: 1; visibility: visible } .h { opacity: 0.5 } "
+                             ".same { opacity: inherit } .i { opacity: initial } .n { visibility: hidden }",
+                             "<d><a class='z'><b class='o'><i class='i'/><i class='n'/></b></a><a class='h'/>"
+                             "<a class='z'><b class='same'/></a><a class='same'/><a class='i'/></d>");
+  EXPECT_EQ(walked.lines,
+            "d\n"
+            " a: hidden transparent; shows nothing\n"
+            "  b: hidden transparent; shows nothing\n"
+            "   i: hidden transparent; shows nothing\n"
+            "   i: hidden invisible transparent; shows nothing\n"
+            " a\n"
+            " a: hidden transparent; shows nothing\n"
+            "  b: hidden transparent; shows nothing\n"
+            " a\n"
+            " a\n");
+  // An element does not inherit its opacity: the stack counts `inherit`, which
+  // changes nothing here.
+  EXPECT_EQ(LeftOut(walked, StyleLeftOut::kInheritOfOwn), 2U);
+}
+
+TEST(StyleStack, ShowsPicturesButNoTextWhereTheFontSizeIsZero) {
+  EXPECT_EQ(Styles("size shows",
+                   ".z { font-size: 0 } .e { font-size: 2em } .p { font-size: 50% } .px { font-size: 8px } "
+                   ".s { font-size: small } .tiny { font-size: 0.001px }",
+                   "<d><a class='z'><b/><b class='e'/><b class='p'/><b class='px'><i/></b><b class='s'/></a>"
+                   "<a class='tiny'/></d>"),
+            "d\n"
+            " a: size 0 book; shows pictures\n"
+            "  b: size 0 book; shows pictures\n"
+            "  b: size 0 book; shows pictures\n"
+            "  b: size 0 book; shows pictures\n"
+            "  b: size 500 book\n"
+            "   i: size 500 book\n"
+            "  b: size 813 book\n"
+            // Less than half a thousandth of the reader's size is a size of zero.
+            " a: size 0 book; shows pictures\n");
+}
+
+TEST(StyleStack, GeneratesNoMarkAndNoLineForAHiddenElement) {
+  // Each hidden quotation still counts toward how deeply quotations are nested.
+  EXPECT_EQ(
+      Styles("before after border",
+             ".h { visibility: hidden } .z { font-size: 0 } .v { visibility: visible } hr.b { border: 1px solid } "
+             "p.b { border-top: 1px solid } .n { border: none }",
+             "<d><q class='h'><q/><q class='v'/><hr/><hr class='v'/></q><q class='z'/>"
+             "<hr class='h b'/><p class='h b'/><hr class='h n'/><p class='h'/><hr class='z'/></d>"),
+      "d\n"
+      " q: before no-open-quote; after no-close-quote\n"
+      "  q: before no-open-quote; after no-close-quote\n"
+      "  q: before open-quote; after close-quote\n"
+      "  hr: border no-top* no-bottom*\n"
+      "  hr: border top bottom\n"
+      " q: before no-open-quote; after no-close-quote\n"
+      " hr: border no-top* no-bottom*\n"
+      " p: border no-top*\n"
+      " hr: border no-top* no-bottom*\n"
+      " p\n"
+      " hr: border top bottom\n");
+}
+
 TEST(StyleStack, ReportsPageBreaksAndKeepsAHeadingWithWhatFollows) {
   const Walked walked =
       Walk("breaks",
@@ -1663,7 +1759,16 @@ TEST(StyleStack, ReportsWhatAnyOpenElementPassesToItsDescendants) {
   centred.values.at(spacing) =
       StyleSetting(bn::epub::CssProperty::kLetterSpacing, -50, bn::epub::CssUnit::kEm).values.at(spacing);
   centred.set |= std::uint64_t{1} << spacing;
-  const bn::epub::CssStyle indent = StyleSetting(bn::epub::CssProperty::kTextIndent, 1500, bn::epub::CssUnit::kEm);
+  // It is also transparent, and the b is hidden too.
+  const auto opacity = std::size_t{std::to_underlying(bn::epub::CssProperty::kOpacity)};
+  centred.values.at(opacity) =
+      StyleSetting(bn::epub::CssProperty::kOpacity, 0, bn::epub::CssUnit::kNumber).values.at(opacity);
+  centred.set |= std::uint64_t{1} << opacity;
+  bn::epub::CssStyle indent = StyleSetting(bn::epub::CssProperty::kTextIndent, 1500, bn::epub::CssUnit::kEm);
+  const auto visibility = std::size_t{std::to_underlying(bn::epub::CssProperty::kVisibility)};
+  indent.values.at(visibility) =
+      StyleSetting(bn::epub::CssProperty::kVisibility, bn::epub::CssKeyword::kHidden).values.at(visibility);
+  indent.set |= std::uint64_t{1} << visibility;
   const bn::epub::CssStyle lines = StyleSetting(bn::epub::CssProperty::kLineHeight, 20000, bn::epub::CssUnit::kPx);
   const std::array<const char*, 5> pairs = {"lang", "en", "dir", "rtl", nullptr};
   std::array<ElementStyle, 5> said;
@@ -1695,6 +1800,10 @@ TEST(StyleStack, ReportsWhatAnyOpenElementPassesToItsDescendants) {
     EXPECT_EQ(passes.rightToLeft, was.rightToLeft) << index;
     EXPECT_EQ(passes.whiteSpace, was.whiteSpace) << index;
     EXPECT_EQ(passes.noQuotes, was.noQuotes) << index;
+    EXPECT_EQ(passes.invisible, was.invisible) << index;
+    EXPECT_EQ(passes.transparent, was.transparent) << index;
+    EXPECT_EQ(stack.ShowsText(index), was.ShowsText()) << index;
+    EXPECT_EQ(stack.ShowsPictures(index), was.ShowsPictures()) << index;
     // Passes() leaves the rest unchanged.
     EXPECT_EQ(passes.display, StyleDisplay::kNone);
     EXPECT_EQ(passes.margin.at(0).px, 7);
@@ -1708,8 +1817,12 @@ TEST(StyleStack, ReportsWhatAnyOpenElementPassesToItsDescendants) {
   EXPECT_EQ(said.at(1).whiteSpace, bn::epub::StyleWhiteSpace::kAsWritten);
   EXPECT_EQ(said.at(1).text.transform, bn::epub::StyleTransform::kUppercase);
   EXPECT_EQ(said.at(1).text.letterSpacing, -100);
+  EXPECT_FALSE(said.at(0).transparent);
+  EXPECT_TRUE(said.at(1).transparent);
+  EXPECT_FALSE(said.at(1).invisible);
   EXPECT_EQ(said.at(2).text.bits, bn::epub::kTextBold);
   EXPECT_TRUE(said.at(2).hasIndent);
+  EXPECT_TRUE(said.at(2).invisible);
   EXPECT_EQ(stack.Lists(0), 1);
   EXPECT_EQ(stack.Lists(2), 1);
   EXPECT_EQ(stack.Lists(3), 1) << "the stack does not count the list that is too deep to keep";
@@ -1722,6 +1835,10 @@ TEST(StyleStack, ReportsWhatAnyOpenElementPassesToItsDescendants) {
   EXPECT_EQ(passes.align, bn::epub::StyleAlign::kUnset);
   EXPECT_FALSE(passes.hasIndent);
   EXPECT_FALSE(passes.rightToLeft);
+  EXPECT_FALSE(passes.invisible);
+  EXPECT_FALSE(passes.transparent);
+  EXPECT_TRUE(stack.ShowsText(5));
+  EXPECT_TRUE(stack.ShowsPictures(5));
   EXPECT_EQ(passes.whiteSpace, bn::epub::StyleWhiteSpace::kCollapsed);
   EXPECT_EQ(passes.marker, bn::epub::StyleMarker::kDisc);
   EXPECT_EQ(stack.Lists(5), 0);

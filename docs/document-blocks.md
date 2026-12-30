@@ -18,6 +18,10 @@ It stores none of the text and writes nothing: the code that passes a chapter's 
   Text beside blocks in one element makes one block before them and another after them.
   A line of verse written as a `span` that the book makes a block element is a block.
   An empty element makes no block, except an item of a list (below).
+- **Hidden text begins no block and is part of none**, white space included, and neither is a hidden picture ([Computed element styles](element-styles.md)).
+  The element around it acts as an empty one: it ends blocks, and keeps its margins, its padding, a height that the book sets for it, and its page breaks.
+  An element inside it can be shown, and its text makes a block as any other text does.
+  An element of `display: none` does none of this, and neither does anything inside it.
 - **Its kind** comes from the nearest enclosing element that names one.
   A block inside `h1` to `h6` is a heading, with its level.
   The first block that begins inside an item of a list, however deeply nested, is a list item.
@@ -30,6 +34,7 @@ It stores none of the text and writes nothing: the code that passes a chapter's 
   An item's number is its own `value`, if it has one.
   Otherwise it is one more than the number of the item before it in its list, and the first item's number is the list's `start`, or 1.
   A rule has no marker.
+  The marker of an item whose own text is hidden is none, and the record counts that as the book's; the item still takes its number.
 - **The markers of outer items.**
   Where an item's first block is also the first block of the items around it, as in a list nested directly in an item (`<li><ul><li>`), the block's record also holds their markers and numbers, from the nearest outward.
   For each, the record holds how far the block's start side is in from that item's start side: the margins and paddings of the block elements between them, on the right in a block read from right to left.
@@ -37,7 +42,7 @@ It stores none of the text and writes nothing: the code that passes a chapter's 
   The record leaves out each outer marker that is none, and holds at most three (`kMostOuterMarkers`), the nearest.
   `MarkersLeftOut()` counts each marker that it leaves out beyond those three.
 - **An empty item** of a list, one in which no block began by the time it closes, is a block of one empty line, so that its marker shows, as it does in a browser.
-  An item whose marker is none makes no block, and neither does an item inside a drawing (below), whose line ends are not shown.
+  An item whose marker is none or whose text is hidden makes no block, and neither does an item inside a drawing (below), whose line ends are not shown.
   A rule in an item is not something in it, but an `hr` that a book makes a list item is a rule, and no empty line follows it.
 - **A reversed list** (`<ol reversed>`) counts down: each item's number is one less than the number of the item before it, or its own `value`.
   Its first item's number is its `start`, or else the number of items in the list, as HTML specifies.
@@ -45,17 +50,19 @@ It stores none of the text and writes nothing: the code that passes a chapter's 
   For a reversed list with no `start`, the caller therefore walks through the document a second time: `NeedsAgain()` returns true after the first walk, and the second walk begins with `BeginAgain()`, which keeps the counts.
   In the first walk, `DocumentBlocks` numbers such a list's items up from 1, as it numbers any other list's.
   The second walk numbers them down from the count, and reports the document's blocks.
-  A document with no such list needs one walk, and no book in `corpus/` has one.
-  `DocumentBlocks` counts the items of the first 16 such lists in a document (`kMostCountedLists`).
+  A document with no such list needs one walk.
+  `DocumentBlocks` counts the items of the first `kMostCountedLists` such lists in a document.
   It numbers the items of any list after those up from 1, and `ListsLeftOut()` counts each such list.
   `reversed` on a `ul` does nothing, as in HTML.
 - **`br`** ends a line of the open block.
   When no block is open, a `br` begins one, which produces the empty line that books mean by it.
-  A `br` does this whatever display the book sets for it, unless the book hides it (`display: none`).
+  A `br` does this whatever display the book sets for it, unless that is `display: none`, where it does nothing.
+  A `br` hidden in another way still ends a line of an open block, as in a browser, and begins no block.
 - **`wbr`** is a place where a line of the open block may end (`BlockChange::mayEnd`), whatever display the book sets for it.
-  It begins no block, and in a drawing it is nothing.
+  It begins no block, and in a drawing, or where it is hidden, it is nothing.
 - **Its lines** (their alignment, their size, the spacing between them, the first line's indent, their direction, and their white-space handling) follow the nearest enclosing block element.
   What an inline element sets for them does not apply to the block.
+  The exception is a block element whose text size is zero, which hides its own text: a block inside it has the size of the text or the picture that begins it, because the size of a block's text is recorded relative to the block's.
 - **Each side** of a block has the sum of the margins and the paddings of every block element that contains it, kept in their three units.
   `auto` counts as zero there.
 - **The space above** a block is the largest of the margins that meet there, which is CSS's own rule, not their sum.
@@ -134,10 +141,9 @@ It stores none of the text and writes nothing: the code that passes a chapter's 
   Its text, its line ends, and its rules are part of the drawing, and are not shown: a `<text>` label or a `<desc>` never becomes part of a paragraph.
   Neither are the quotation marks that a `q` inside a drawing generates, which are text.
   A book usually writes a drawing to make a cover fill the screen, as an `svg` around a single `image`, and that picture is shown as any other.
-  A drawing that is hidden is not shown at all, as any hidden element is.
   The elements inside a drawing still end and begin blocks as their display says, which matters only where a book makes one a block element around a picture.
   HTML that an SVG `foreignObject` holds is part of the drawing too, so of it only its pictures are shown.
-  `DrawingsLeftOut()` counts each drawing that has text that is more than white space, a line end, or a rule in it, or no picture, and the importer adds that count to what it left out of the chapter ([Importing a chapter](chapter-import.md)).
+  `DrawingsLeftOut()` counts each drawing that has text that is more than white space, a line end, or a rule in it, or no picture, apart from what the book hides, and the importer adds that count to what it left out of the chapter ([Importing a chapter](chapter-import.md)).
 
 **It does not report** anything about the text itself, links, which of the book's pictures a picture is and its size, the widths of a table's columns, or what a drawing draws.
 The code that writes a chapter handles all but the last.
@@ -146,17 +152,15 @@ The caller recognizes which elements are pictures, and calls `Picture()` for eac
 `IsDrawing()` does the same for an `svg`.
 
 **How much memory.**
-In memory that the caller provides, `DocumentBlocks` uses 360 bytes for the language tags and then 82 bytes for each open element, 34 of them for the `StyleStack`: 2,984 bytes for 32 open elements.
-Tracking tables and where each cell is uses 672 bytes in the object itself, whatever memory the caller provides.
-Counting the items of reversed lists uses 80 more, following drawings 8 more, the markers of outer items that a block's record holds 64 more, and what is kept with the block before 16 more, which makes a `DocumentBlocks` 1,088 bytes on the device.
+The caller provides the memory for the language tags and the open elements, about 3 KB for 32 open elements.
+The object itself is about 1 KB on the device, and more than half of that tracks tables and their cells.
 `DocumentBlocks` keeps as many open elements as its memory has room for, and never more than 255 (`kMaxLevels`).
 The `StyleStack` counts an element nested deeper than that, and the element inherits the values of the deepest kept element.
 Such an element, if it is a block element, still ends the open block when it opens.
 It also ends the open block when it closes, if it is no more than 64 levels deeper than the deepest kept element.
 What it sets when it opens still counts: its top margin and padding, a page break before it, that it is kept with what precedes it, and its first-letter style.
 What would have waited until it closed does not count, and neither do its sides or the kind it would assign to a block.
-One call does the work of the `StyleStack`'s call, reads an element's attributes at most twice more (for whether it is a note, and for a list's or an item's number), reads each byte of a text at most once, and, where a block begins, looks once at each kept open element and each open table, and once more at the innermost element that the block before is inside too.
-An element of a table looks at each of the 64 columns at most twice.
+The work of a call depends on the element's attributes or the length of the text, and, where a block begins, on how many elements and tables are open.
 `MostWorkFor()` returns the most work a call can do.
 
 `bn-css cascade --blocks` and `bn-css document --blocks` print a document's blocks:
@@ -251,10 +255,7 @@ The blocks of the 141 documents that the script compared: 6895 blocks:
 
 **How it is tested.**
 The unit tests have a test for each rule above.
-An end-to-end test (`tests/e2e/blocks_tool.py`) compares them with a second computation of the blocks in Python, by a different method (`tests/e2e/reference/blocks.py`).
-The firmware's code walks through a document once, or twice for a reversed list, and reports what it knows about each block when the block begins.
-The second computation instead keeps the whole document, flattens it into one list of positions, and answers every question from that list.
-The two must agree line for line on a document written to exercise every rule, and on 200 randomly generated documents with their style sheets.
+An end-to-end test (`tests/e2e/blocks_tool.py`) compares the tool's blocks with those that a second implementation in Python finds (`tests/e2e/reference/blocks.py`), on a document written to exercise every rule and on random documents.
+The second implementation uses a different method: it keeps the whole document as one list of positions.
 `tools/check-books.py` compares them on the first documents of real books.
-The fuzz target for the table and the cascade also finds a document's blocks, with text and pictures in the documents that it reads.
-It walks through a document a second time where a reversed list needs that, and works out for itself which drawings are left out ([Fuzzing](fuzzing.md)).
+The fuzz target for the table and the cascade also finds a document's blocks ([Fuzzing](fuzzing.md)).

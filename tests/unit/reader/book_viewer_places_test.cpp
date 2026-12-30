@@ -20,6 +20,7 @@
 #include "epub/chapter_import.h"
 #include "epub/import_reason.h"
 #include "epub/place_file.h"
+#include "layout/chapter_lines.h"
 #include "reader/book_viewer.h"
 #include "storage_fakes.h"
 #include "test_books.h"
@@ -441,6 +442,96 @@ TEST(BookViewer, FindsTheSavedPlaceByItsPositionInTheSourceUnderOtherTextRules) 
   ASSERT_EQ(file.Write(Fixture::PlaceOf("book"), place), bn::epub::PlaceStatus::kOk);
   fixture.StartAgain();
   EXPECT_EQ(fixture.Where(), "chapter 1 at 20+0");
+}
+
+// A word of four letters that no other number has.
+std::string WordFor(std::size_t number) {
+  std::string word;
+  for (int letter = 0; letter < 4; ++letter) {
+    word += static_cast<char>('a' + static_cast<int>(number % 4));
+    number /= 4;
+  }
+  return word;
+}
+
+// A book of one chapter: a paragraph of the class `note` before each of
+// `paragraphs` paragraphs of one word, and after them one of 200 words, with
+// another before it. Its style sheet declares the class's `visibility` as
+// `visibility`.
+std::vector<bn::test::BookFile> BookWithNotes(const std::string& visibility, std::size_t paragraphs) {
+  std::vector<bn::test::BookFile> files = bn::test::BookOfChapters(1, 0);
+  std::string body;
+  for (std::size_t paragraph = 0; paragraph < paragraphs; ++paragraph) {
+    body += "<p class=\"note\">xx</p>\n<p>" + WordFor(paragraph) + "</p>\n";
+  }
+  body += "<p class=\"note\">xx</p>\n<p>";
+  for (std::size_t word = 0; word < 200; ++word) {
+    body += WordFor(word) + " ";
+  }
+  body += "</p>\n";
+  std::string& document = files.back().contents;
+  document.insert(document.find("</head>"), "<style>.note { visibility: " + visibility + " }</style>");
+  document.insert(document.find("</body>"), body);
+  return files;
+}
+
+TEST(BookViewer, OpensABookAtTheSameWordsAfterTextThatItHidesGoesFromItsChapter) {
+  // Where the place is: at the start of a paragraph, and inside a long one.
+  for (const std::size_t paragraphs : {std::size_t{20}, std::size_t{0}}) {
+    Fixture fixture;
+    const std::string epub = Fixture::EpubOf("book");
+    // The first line of the page: which characters it has, from the left.
+    const auto firstLine = [&fixture] {
+      const std::span<const BookViewer::Placed> glyphs = fixture.viewer->Glyphs();
+      return glyphs.empty() ? std::vector<std::uint32_t>{}
+                            : fixture.PicturesAt(std::ranges::min_element(glyphs, {}, &BookViewer::Placed::y)->y);
+    };
+
+    // The importer drops a visibility that is no value of the property, so it
+    // imports the notes as it did under the rules that did not read it. The
+    // place is saved in that chapter.
+    fixture.storage.Put(epub, bn::test::Epub(BookWithNotes("normal", paragraphs)));
+    fixture.EpubBook("book", epub, 1, 0, {0});
+    fixture.Start();
+    fixture.Settle();
+    // To a page that begins with a paragraph that stays: every other one is
+    // a note, so a page or two further on.
+    fixture.Go(Button::kDown);
+    for (int page = 0; page < 3 && fixture.viewer->First().block % 2 == 0; ++page) {
+      fixture.Go(Button::kDown);
+    }
+    fixture.Wait(BookViewer::kSaveAfterUs + 1000);
+    const std::vector<std::uint32_t> words = firstLine();
+    const bn::layout::ChapterPlace shown = fixture.viewer->First();
+    std::expected<SavedPlace, bn::epub::PlaceStatus> place = fixture.Left("book");
+    if (!place) {
+      FAIL() << "no place was saved";
+    }
+    ASSERT_EQ(place->block, shown.block);
+    ASSERT_GE(words.size(), 4U);
+    // Each paragraph shown follows one that the book hides.
+    ASSERT_EQ(place->block % 2, 1U);
+    ASSERT_EQ(place->into != 0, paragraphs == 0);
+
+    // The same book, at every byte the same but for the word that hides the
+    // notes, with a bundle made under the rules before the importer's.
+    fixture.Stop();
+    fixture.storage.Put(epub, bn::test::Epub(BookWithNotes("hidden", paragraphs)));
+    bn::epub::BundleBook older = bn::test::MadeUnderTheImportersRules();
+    older.textRules = static_cast<std::uint16_t>(bn::epub::kImportTextRules - 1);
+    fixture.Book("book", {Short(2)}, 700, older);
+    bn::epub::PlaceTheBook(fixture.AboutOf("book"), *place);
+    place->textRules = older.textRules;
+    bn::epub::PlaceFile file(fixture.storage);
+    ASSERT_EQ(file.Write(Fixture::PlaceOf("book"), *place), bn::epub::PlaceStatus::kOk);
+    fixture.StartAgain();
+
+    EXPECT_EQ(fixture.viewer->ChaptersImported(), 1U) << fixture.AllLines();
+    EXPECT_EQ(firstLine(), words) << fixture.AllLines();
+    // Half of the blocks before the place are gone.
+    EXPECT_EQ(fixture.viewer->First().block, place->block / 2);
+    EXPECT_EQ(fixture.viewer->First().into, place->into);
+  }
 }
 
 TEST(BookViewer, OpensTheNextChapterWhenTheOneItWasLeftInNowHasNothing) {

@@ -1263,6 +1263,157 @@ TEST(DocumentBlocks, ShowsOnlyThePicturesOfADrawing) {
   EXPECT_EQ(deep.drawingsLeftOut, 1U);
 }
 
+// The rules by which these tests hide an element, each in one of the ways a
+// book can and still have the element take part in the document's blocks.
+constexpr std::array<std::string_view, 3> kHidingRules = {".gone { visibility: hidden } ", ".gone { opacity: 0 } ",
+                                                          ".gone { font-size: 0 } "};
+
+TEST(DocumentBlocks, BeginsNoBlockAtHiddenTextAndNothingOfItIsPartOfABlock) {
+  for (const std::string_view rule : kHidingRules) {
+    EXPECT_EQ(Blocks("style", rule,
+                     "<body><p class='gone'>one</p><p>two <i class='gone'>three <b>four</b></i> five</p>"
+                     "<p><i class='gone'>six</i></p><p><i class='gone'>seven</i><b>eight</b></p>"
+                     "<div class='gone'>nine<p>ten</p>eleven<br/>twelve</div></body>"),
+              "paragraph: | [plain].\n"
+              "paragraph: | [bold].\n")
+        << rule;
+  }
+}
+
+TEST(DocumentBlocks, EndsBlocksAndKeepsTheSpaceAndThePageBreaksOfAHiddenElement) {
+  for (const std::string_view rule : kHidingRules) {
+    const std::string sheet = std::string(rule) +
+                              ".space { margin: 20px 0; padding-top: 4px; height: 100px } .page { page-break-before: "
+                              "always } p { margin: 8px 0 }";
+    // An element with nothing in it does the same.
+    const std::string_view hidden =
+        "<body>one<p class='gone space'>two</p>three<p class='gone page'>four</p><p>five</p></body>";
+    const std::string_view empty =
+        "<body>one<p class='gone space'></p>three<p class='gone page'></p><p>five</p></body>";
+    EXPECT_EQ(Blocks("above breaks", sheet, hidden), Blocks("above breaks", sheet, empty)) << rule;
+    EXPECT_EQ(Blocks("above breaks", sheet, hidden),
+              "paragraph: |.\n"
+              "paragraph: above 144px* |.\n"
+              "paragraph: above 8px*; breaks page-before |.\n")
+        << rule;
+  }
+}
+
+TEST(DocumentBlocks, EndsNoLineAndBeginsNoBlockAtAHiddenLineEndOutsideAnOpenBlock) {
+  for (const std::string_view rule : kHidingRules) {
+    // A browser still ends the line at a hidden `br`, because the element takes
+    // the space that it would take if it were shown.
+    EXPECT_EQ(Blocks("none", rule,
+                     "<body><p>one<br class='gone'/>two<wbr class='gone'/>three</p>"
+                     "<p class='gone'>four<br/></p><p><br class='gone'/>five</p></body>"),
+              "paragraph: | /.\n"
+              "paragraph: |.\n")
+        << rule;
+  }
+}
+
+TEST(DocumentBlocks, ShowsNoPictureOfAHiddenElementButEachOneInTextOfSizeZero) {
+  constexpr std::string_view kDocument =
+      "<body><p>one<img class='gone'/></p><p class='gone'><img/></p>"
+      "<div><svg class='gone'><image/></svg></div><p>two</p></body>";
+  EXPECT_EQ(Blocks("none", kHidingRules[0], kDocument), "paragraph: |.\nparagraph: |.\n");
+  EXPECT_EQ(Blocks("none", kHidingRules[1], kDocument), "paragraph: |.\nparagraph: |.\n");
+  EXPECT_EQ(Blocks("none", kHidingRules[2], kDocument),
+            "paragraph: | #.\n"
+            "paragraph: | #.\n"
+            "paragraph: | #.\n"
+            "paragraph: |.\n");
+}
+
+TEST(DocumentBlocks, MakesAHiddenRuleARuleWithNoLine) {
+  // As `border: none` does. A browser draws the line of a rule whose text size
+  // is zero.
+  constexpr std::string_view kDocument = "<body>one<hr class='gone'/>two<div class='gone'><hr/></div>three</body>";
+  constexpr std::string_view kNoLine =
+      "paragraph: |.\n"
+      "rule: line no* |.\n"
+      "paragraph: |.\n"
+      "rule: line no* |.\n"
+      "paragraph: |.\n";
+  EXPECT_EQ(Blocks("line", kHidingRules[0], kDocument), kNoLine);
+  EXPECT_EQ(Blocks("line", kHidingRules[1], kDocument), kNoLine);
+  EXPECT_EQ(Blocks("line", kHidingRules[2], kDocument),
+            "paragraph: |.\n"
+            "rule: line yes |.\n"
+            "paragraph: |.\n"
+            "rule: line yes |.\n"
+            "paragraph: |.\n");
+}
+
+TEST(DocumentBlocks, CountsAHiddenItemInItsListAndShowsNoMarkerForIt) {
+  for (const std::string_view rule : kHidingRules) {
+    const std::string sheet = std::string(rule) + ".seen { visibility: visible; font-size: 16px }";
+    EXPECT_EQ(
+        Blocks("marker", sheet,
+               "<body><ol><li>one</li><li class='gone'>two</li><li class='gone'/><li><i class='gone'>four</i></li>"
+               "<li>five</li></ol></body>"),
+        "list-item: marker decimal 1 |.\n"
+        // An item that is shown and has only hidden text in it is an empty item.
+        "list-item: marker decimal 4 | /.\n"
+        "list-item: marker decimal 5 |.\n")
+        << rule;
+  }
+  // Visible text inside a hidden item is the item's first block, and neither
+  // the item nor the hidden item around it shows its marker.
+  EXPECT_EQ(Blocks("marker", ".gone { visibility: hidden } .seen { visibility: visible }",
+                   "<body><ol><li class='gone'>one <b class='seen'>two</b></li><li class='gone'><ul><li class='seen'>"
+                   "three</li></ul></li><li><ul><li class='gone'><b class='seen'>four</b></li></ul></li></ol></body>"),
+            "list-item: marker none* 1 |.\n"
+            "list-item: marker circle 1 |.\n"
+            "list-item: marker none* 1, decimal 3 out 40px |.\n");
+}
+
+TEST(DocumentBlocks, KeepsThePlaceOfAHiddenCellInItsTable) {
+  for (const std::string_view rule : kHidingRules) {
+    EXPECT_EQ(Blocks("cell", rule,
+                     "<body><table><tr><td>one</td><td class='gone' rowspan='2'>two</td><td>three</td></tr>"
+                     "<tr><td>four</td><td>five</td></tr><tr class='gone'><td>six</td></tr><tr><td>seven</td></tr>"
+                     "</table></body>"),
+              "table-cell: cell 0 0 0 1x1 d1 |.\n"
+              "table-cell: cell 0 0 2 1x1 d1 |.\n"
+              "table-cell: cell 0 1 0 1x1 d1 |.\n"
+              "table-cell: cell 0 1 2 1x1 d1 |.\n"
+              "table-cell: cell 0 3 0 1x1 d1 |.\n")
+        << rule;
+  }
+}
+
+TEST(DocumentBlocks, GivesADropCapToTheFirstTextShown) {
+  // A floated letter that is hidden is no drop cap, and a rule for the first
+  // letter is for the first letter shown.
+  EXPECT_EQ(Blocks("begins", ".gone { visibility: hidden } .cap { float: left }",
+                   "<body><p><span class='cap gone'>O</span>ne</p><p><span class='cap'>T</span>wo</p></body>"),
+            "paragraph: |.\n"
+            "paragraph: begins floated | <.\n");
+  EXPECT_EQ(Blocks("letter", ".gone { visibility: hidden } p::first-letter { float: left }",
+                   "<body><p><span class='gone'>1</span>One</p></body>"),
+            "paragraph: letter floated plain |.\n");
+}
+
+TEST(DocumentBlocks, TakesABlocksSizeFromItsFirstTextWhereItsContainersSizeIsZero) {
+  EXPECT_EQ(Blocks("size style", "div { font-size: 0 } .two { font-size: 20px } i { font-size: 1.5em }",
+                   "<body><div>one<span class='two'>two <i>three</i></span></div><div class='two'>four</div>"
+                   "<div><img/></div></body>"),
+            "paragraph: size 1250* | [1250*] [1875* italic].\n"
+            "paragraph: size 1250* | [1250*].\n"
+            "paragraph: size 0* | #.\n");
+}
+
+TEST(DocumentBlocks, CountsADrawingAsLeftOutOnlyWhereSomethingInItWouldBeShown) {
+  const Walked walked =
+      Walk("none", ".gone { visibility: hidden } .clear { opacity: 0 } .seen { visibility: visible }",
+           "<body><svg class='gone'><path/><text>Hidden</text><br/><hr/></svg><svg class='clear'><path/></svg>"
+           "<svg><image/><text class='gone'>Hidden</text></svg>"
+           "<svg class='gone'><path/><text class='seen'>Shown</text></svg></body>");
+  EXPECT_EQ(walked.lines, "paragraph: | #.\n");
+  EXPECT_EQ(walked.drawingsLeftOut, 1U);
+}
+
 TEST(DocumentBlocks, StillEndsBlocksAndAppliesTheTopMarginOfAnElementDeeperThanItKeeps) {
   const std::string_view sheet = "div { margin: 2em 0; padding: 0 1em } p { margin: 3em 0 }";
   // The `i` is as deep as the `p` that closed before it, and is part of a line.

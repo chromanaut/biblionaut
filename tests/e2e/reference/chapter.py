@@ -340,15 +340,17 @@ class Chapter:
             return
 
         at += 1
+        # What the book hides has no place, but for a `br`, which ends the line of a block that is open.
+        shows_text = element.came["shows_text"]
         if name_of(element) in ("br", "hr") and not drawing:
             if at in blocks.begins:
                 events.append(("begin", blocks.begins[at]))
             if name_of(element) == "br":
                 events.append(("br",))
             at += 1
-        if name_of(element) == "wbr" and not drawing:
+        if name_of(element) == "wbr" and not drawing and shows_text:
             events.append(("wbr", element))
-        if is_picture(element):
+        if is_picture(element) and element.came["shows_pictures"]:
             if at in blocks.begins:
                 events.append(("begin", blocks.begins[at]))
             events.append(("picture", cut(attributes.get("alt", "").encode("utf-8"), MOST_NAME), element,
@@ -361,7 +363,7 @@ class Chapter:
                 # end tag.
                 if isinstance(part, Generated) and part.after:
                     events.append(("tag", element.end_at))
-                if inside_drawing:
+                if inside_drawing or not shows_text:
                     continue
                 if at in blocks.begins:
                     events.append(("begin", blocks.begins[at]))
@@ -719,8 +721,7 @@ class Chapter:
         """Returns what the importer writes of a block: the line it begins with, its items, and its ids, each with how
         many characters into the block it is."""
         fact = block["fact"]
-        container = fact["container"]
-        size = container.came["text"].size if container is not None else 1000
+        size = fact["size"][0]
         things = block["things"]
 
         # Its lines: what lies between the line ends.
@@ -938,14 +939,15 @@ class Chapter:
         keep_from_book = False
         if container is not None:
             came = container.came
-            lines, size = came["lines"], came["text"]
+            lines = came["lines"]
+            size, size_from_book = fact["size"]
             if lines.align != "unset" or lines.align_from_book:
                 align = ALIGNS.index(lines.align) if lines.align != "unset" else 4
                 fields.append(f"align={align}{star(lines.align_from_book)}")
             if lines.right_to_left:
                 fields.append("direction=1")
-            if size.size != 1000 or size.size_from_book:
-                fields.append(f"size={size.size}{star(size.size_from_book)}")
+            if size != 1000 or size_from_book:
+                fields.append(f"size={size}{star(size_from_book)}")
             if lines.line_height is not None:
                 how, much = lines.line_height
                 fields.append("line=" + (f"{much},0,0,0" if how == "x" else "0," + numbers(much)) +
@@ -979,11 +981,11 @@ class Chapter:
         if fact["quotes"] or fact["lists"]:
             fields.append(f"depths={fact['quotes']},{fact['lists']}")
         if fact["item"] is not None and not rest:
-            lines = fact["item"].came["lines"]
+            marker, marker_from_book = fact["marker"]
             outer = "".join(f",{MARKERS.index(marker)},{number & 0xFFFFFFFF},{numbers(offset)}"
                             for marker, number, offset in fact["outer_markers"])
-            fields.append(f"marker={MARKERS.index(lines.marker)},{fact['number'] & 0xFFFFFFFF}{outer}"
-                          f"{star(lines.marker_from_book)}")
+            fields.append(f"marker={MARKERS.index(marker)},{fact['number'] & 0xFFFFFFFF}{outer}"
+                          f"{star(marker_from_book)}")
         if fact["cell"] is not None:
             table, row, column, rows, columns, header, depth = fact["cell"]
             fields.append(f"table={table},{row},{column},{rows},{columns},{1 if header else 0},{depth}")

@@ -72,6 +72,9 @@ q.no::before { content: no-open-quote } q.no::after { content: normal; content: 
 .lsr { letter-spacing: .25rem } .lsn { letter-spacing: normal } .lsi { letter-spacing: inherit; font-size: 50% }
 .lsx { letter-spacing: initial } .lsh { letter-spacing: 999999em } .lst { letter-spacing: -99999px }
 .ls::first-letter { letter-spacing: 3pt; font-size: 3em } .lsb::first-letter { font-size: 2em }
+.unseen { visibility: hidden } .fold { visibility: collapse } .seen { visibility: visible } .asis { visibility: inherit }
+.vis { visibility: initial } .clear { opacity: 0 } .solid { opacity: 1 } .half { opacity: 50% } .opi { opacity: inherit }
+hr.unseen { border: 1px solid } .unseen::before { content: open-quote } .none2 { font-size: 0; margin: 1em }
 .join { page-break-before: avoid } .indented { text-indent: 3em } .start { text-align: start } .r { text-align: right }
 """
 
@@ -108,6 +111,10 @@ x<sup class="n">2</sup> x<sub class="n">2</sub>
 <span class="nudge block">a block is not moved</span></p>
 <p style="position: absolute; left: -999em">title <i>and author</i></p>
 <p style="position: absolute; left: -2px">a small offset</p>
+<div class="unseen">hidden <i>inside <b class="seen">shown <u class="asis">too</u> <u class="fold">not</u></b></i>
+<p class="vis">shown</p><hr/><hr class="seen"/></div><p class="fold">folded</p><hr class="unseen"/>
+<div class="clear">clear <p class="solid seen">all of it <span class="unseen">and hidden</span></p><hr/></div>
+<p class="half">half</p><p class="opi">its own</p><p class="none2">nothing <b>of <i class="px">12 px</i></b></p><hr class="none2"/>
 <blockquote class="center"><p>Quoted.</p><p class="end same">End.</p><address>An address</address></blockquote>
 <ul><li>disc<ul><li>circle<ul><li>square<ul><li>square still</li></ul></li></ul></li></ul></li>
 <li type="CIRCLE">typed</li></ul>
@@ -136,7 +143,7 @@ x<sup class="n">2</sup> x<sub class="n">2</sub>
 <math><mi>x</mi></math><ruby>base<rt>note</rt><rp>(</rp></ruby><unknown>an element nothing knows</unknown>
 <DIV CLASS="center"><P>In capitals.</P></DIV><svg><title>t</title></svg>
 <p class="nq">She said <q>yes <q class="aq">and</q></q> <span class="say iq">this</span> <q class="plain">plain</q>
-<q class="inh no">x</q><Q>capital</Q><q class="gone">gone</q><q hidden="">hidden</q></p>
+<q class="unseen">hidden <q class="seen">not</q> <q class="none2">no size</q></q> <q class="inh no">x</q><Q>capital</Q><q class="gone">gone</q><q hidden="">hidden</q></p>
 </body>
 </html>
 """.encode()
@@ -179,6 +186,8 @@ def random_sheet(rng: random.Random) -> bytes:
         "top": ["-0.5em", "0.3em", "-2px", "0", "auto", "-10%", "inherit", "initial"],
         "bottom": ["-0.25em", "0.4em", "1px", "0", "auto", "50%", "inherit"],
         "left": ["-999em", "-100rem", "-2048px", "-2px", "0", "auto", "-100%", "inherit"],
+        "visibility": ["hidden", "collapse", "visible", "inherit", "initial", "none"],
+        "opacity": ["0", "1", "0.5", "0%", "-1", "0e2", "inherit", "initial", "0px"],
         "content": ["open-quote", "close-quote", "no-open-quote", "no-close-quote", "none", "''", "inherit", "normal"],
     }
     selectors = ["html", "body", "p", "div", "span", "h1", "h3", "li", "ul", "ol", "i", "b", "sup", "td", "pre", "u",
@@ -322,7 +331,7 @@ def main() -> int:
         expect("< small\nC size: 2292 book\nC text: bold\n" in text and
                "< dd\nC display: block\nC size: 1100 book\nC language: en-GB\nC line-height: x1400 book\n"
                "C margin-left: 40px\n>" in text, "the small or the dd does not have the expected styles")
-        expect(left_out == {"styles_too_deep": 0, "page_margins": 11, "inherits_of_own": 15, "languages_left_out": 1,
+        expect(left_out == {"styles_too_deep": 0, "page_margins": 11, "inherits_of_own": 16, "languages_left_out": 1,
                             "not_shown": 2, "nowraps_wrapped": 1} and languages == 3,
                f"the second computation leaves out {left_out} of the document written for it, "
                f"with {languages} languages")

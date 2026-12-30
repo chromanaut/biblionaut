@@ -121,6 +121,13 @@ enum class CssProperty : std::uint8_t {
   // below zero, or normal, which adds none. CssReader drops a percentage,
   // which few browsers accept.
   kLetterSpacing,
+  // Whether the element's own text and pictures are shown: visible, hidden
+  // or collapse.
+  kVisibility,
+  // How opaque the element is, with everything inside it: a plain number,
+  // which CssReader reports as 0 where the value is 0 or less, and as 1 for
+  // any other value, because only an element of opacity 0 shows nothing.
+  kOpacity,
   // What a `::before` or `::after` rule generates: none, normal,
   // open-quote, close-quote, no-open-quote or no-close-quote. CssReader
   // reports an empty string as none, which generates nothing either, and
@@ -224,10 +231,12 @@ enum class CssKeyword : std::uint8_t {
   kCapitalize,
   kUppercase,
   kLowercase,
+  kVisible,
+  kCollapse,
 };
 
 // How many keywords there are.
-inline constexpr std::size_t kCssKeywords = std::size_t{std::to_underlying(CssKeyword::kLowercase)} + 1;
+inline constexpr std::size_t kCssKeywords = std::size_t{std::to_underlying(CssKeyword::kCollapse)} + 1;
 
 // The keyword in CSS: "inherit", "small-caps", ... ("none" for kNone).
 const char* CssKeywordName(CssKeyword keyword) noexcept;

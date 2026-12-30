@@ -40,6 +40,18 @@
 //     annotations (`rt`) are `display: none`, because a page of text
 //     cannot show them, and the stack counts each one. It keeps the base
 //     text of a `ruby`.
+//   - A book can also hide an element's text and pictures and leave the
+//     element itself in the document, where it still starts and ends lines,
+//     is counted in its list and has its place in its table. `visibility:
+//     hidden` and `collapse` do so for the element and for what is inside
+//     it, up to an element that declares `visible`. `opacity: 0` does so for
+//     the element and everything inside it, and nothing inside can undo it.
+//     A font size of zero hides text but no picture, and only the text of
+//     that size: an element inside can declare a size that is not relative
+//     to it. ElementStyle::ShowsText() and ShowsPictures() return what is
+//     left. Such an element generates no quotation mark, though its quotes
+//     still count toward how deeply quotations are nested, and the stack
+//     reports no line along its borders.
 //   - A font size is a number of thousandths of the reader's text size. An
 //     em and a percentage are relative to the parent's font size; a pixel
 //     is a sixteenth of the reader's text size; `smaller` and `larger`
@@ -65,9 +77,9 @@
 //   - `inherit` takes the parent's value for the properties that are
 //     inherited. For a property that is not inherited (margins and
 //     padding, width and height, `display`, `float`, page breaks,
-//     `position`, `top` and `bottom`), the stack treats `inherit` as if
-//     nothing were declared, and counts it. `initial` is the property's
-//     initial value.
+//     `position`, `top`, `bottom` and `opacity`), the stack treats `inherit`
+//     as if nothing were declared, and counts it. `initial` is the
+//     property's initial value.
 //   - The stack ignores the margins and padding of `html` and `body`, and
 //     counts them: they are the book's page margins, and the reader sets a
 //     page's margins.
@@ -108,9 +120,11 @@
 //
 // Where this differs from a browser, each difference deliberate: `body`
 // has no default margin; the stack does not underline a link because it
-// is a link; it keeps a heading with the element that follows it; and a
-// line height given in em or as a percentage stays a multiple of the font
-// size for the elements inside, as a plain number does.
+// is a link; it keeps a heading with the element that follows it; a line
+// height given in em or as a percentage stays a multiple of the font size
+// for the elements inside, as a plain number does; and hidden text takes no
+// space on the page, where a browser leaves the space that `visibility` and
+// `opacity` hide it in.
 
 namespace bn::epub {
 
@@ -214,6 +228,16 @@ struct ElementStyle {
   bool markerFromBook = false;
   bool rightToLeft = false;
   StyleWhiteSpace whiteSpace = StyleWhiteSpace::kCollapsed;
+  // Whether something hides its text and its pictures: `visibility: hidden`
+  // or `collapse`, which an element inside it inherits unless it declares
+  // `visible`; and `opacity: 0`, on it or on an element around it.
+  bool invisible = false;
+  bool transparent = false;
+
+  // Whether a picture that is this element or is directly inside it is
+  // shown, and whether text directly inside it is: text of size zero is not.
+  bool ShowsPictures() const noexcept { return !invisible && !transparent; }
+  bool ShowsText() const noexcept { return ShowsPictures() && text.size != 0; }
 
   // What the elements inside it do not inherit: the space around it, in
   // CssProperty's order of sides; a margin that is `auto`; its width and
@@ -235,7 +259,8 @@ struct ElementStyle {
   // or `hidden`) and whose width is greater than zero. An `hr` has both,
   // because HTML specifies `1px inset`; the stack does not read the left and
   // right borders. bordersFromBook has a bit set for each side for which
-  // the book declared anything.
+  // the book declared anything, or whose line the book hides with the
+  // element.
   std::uint8_t borders = 0;
   std::uint8_t bordersFromBook = 0;
   StyleFloat floated = StyleFloat::kNone;
@@ -337,8 +362,8 @@ class StyleStack final {
   // Sets in `said` what the open element at `index` (0 is the outermost)
   // passes down to the elements inside it, as Open() computed it for that
   // element: its text style, the settings for a block's lines, the marker
-  // before the items of a list, the direction, the white space and whether
-  // quotes show marks. Leaves
+  // before the items of a list, the direction, the white space, what hides
+  // its text and pictures, and whether quotes show marks. Leaves
   // the rest of `said` unchanged. For an element deeper than the stack
   // stores, it sets what the deepest stored element passes down; for one
   // that is not open, or when the stack stores none, it sets what an
@@ -347,6 +372,12 @@ class StyleStack final {
   // How many lists that element is inside, counting itself if it is a
   // list; at most 255.
   std::uint8_t Lists(std::size_t index) const noexcept;
+  // Whether text and pictures directly inside that element are shown
+  // (ElementStyle::ShowsText() and ShowsPictures()). For an element deeper
+  // than the stack stores, whether those directly inside the deepest stored
+  // element are.
+  bool ShowsText(std::size_t index) const noexcept;
+  bool ShowsPictures(std::size_t index) const noexcept;
   // What that element generates after its content, as Open() computed it;
   // kNone for an element that the stack does not store. Ask before Close().
   StyleQuote After(std::size_t index) const noexcept;
@@ -404,6 +435,8 @@ class StyleStack final {
   static void SetMarker(const Opening& opening, ElementStyle& said) noexcept;
   static void SetDirection(const Opening& opening, ElementStyle& said) noexcept;
   void SetWhiteSpace(const Opening& opening, ElementStyle& said) noexcept;
+  // What hides its text and its pictures, besides a font size of zero.
+  void SetHiding(const Opening& opening, ElementStyle& said) noexcept;
   // The quotation marks that the element generates before and after its
   // content, which only an element that the stack stores generates, and
   // whether quotes show marks.
@@ -413,7 +446,8 @@ class StyleStack final {
   // The lines along the top and the bottom: a border whose style shows and
   // whose width is greater than zero. By default, an `hr` has a one-pixel
   // inset line along both, and every other element has a border of style
-  // none and medium width; `initial` means style none, or medium width.
+  // none and medium width; `initial` means style none, or medium width. An
+  // element that shows no picture shows no line either.
   void SetBorders(const Opening& opening, ElementStyle& said) noexcept;
   // The width, the height and the side it floats to.
   void SetBox(const Opening& opening, ElementStyle& said) noexcept;

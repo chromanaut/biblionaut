@@ -163,6 +163,11 @@ def make() -> None:
          b".n { letter-spacing: Normal } .i { letter-spacing: inherit } .x { letter-spacing: initial }\n"
          b".c { letter-spacing: 10% } .u { letter-spacing: 2 } .a { letter-spacing: auto } .e { letter-spacing: }\n"
          b".two { letter-spacing: 1px 2px } .far { letter-spacing: 99999999999em }\n")
+    seed("what-is-hidden", 0,
+         b".h { visibility: hidden } .c { visibility: Collapse } .v { visibility: visible } .i { visibility: inherit }\n"
+         b".x { visibility: initial; opacity: initial } .none { visibility: none } hr { border: hidden }\n"
+         b".z { opacity: 0 } .f { opacity: .0% } .b { opacity: -1.5 } .e { opacity: 0.0E+12 } .o { opacity: 0.001 }\n"
+         b".n { opacity: inherit } .p { opacity: 1. } .u { opacity: 0px } .w { opacity: 1e } .t { opacity: 0 0 }\n")
     seed("a-list-of-families", 0, b'"AGaramondPro-Italic-0855", Monotype Sorts, "Shift Light", Arial-R, sans-serif')
     seed("a-family-with-a-long-name", 0,
          b"x " * 70 + b"garamond, " + b"q" * 70 + b"courier, " + b"1 2 3 " * 30 + b"script")

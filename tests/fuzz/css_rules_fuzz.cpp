@@ -50,17 +50,22 @@
 //     amount of its own kind and none of the other kind. The stack reports
 //     a first letter exactly where a rule set something for one. What it
 //     reports that an open element passes on to the elements inside it is
-//     what it reported for that element as it opened. The second walk of
-//     the document produces the same results;
+//     what it reported for that element as it opened. The target works out
+//     for itself what `visibility` and `opacity` hide, and an element whose
+//     text is hidden generates no mark, and one whose pictures are hidden
+//     has no line along it. The second walk of the document produces the
+//     same results;
 //   - DocumentBlocks reports for each element what the style stack reports.
 //     A block ends only where one is open, and only as an element opens or
 //     closes. A block begins only where none is open. White space begins no
 //     block, and other text and a picture are always part of a block,
 //     unless they are inside an element whose display is `none`, where
-//     nothing happens at all. In a drawing (an `svg`), text, a line end and
-//     a rule begin nothing and are not shown, and a picture is as anywhere
-//     else; DrawingsLeftOut() counts the drawings that had text, a line end
-//     or a rule in them, or no picture. A block's record has a kind that exists. A
+//     nothing happens at all, or the book hides them in another way, where
+//     they are not shown; a hidden `br` begins no block. In a drawing (an
+//     `svg`), text, a line end and a rule begin nothing and are not shown,
+//     and a picture is as anywhere else; DrawingsLeftOut() counts the
+//     drawings that had text, a line end or a rule in them, or no picture,
+//     except for what is hidden. A block's record has a kind that exists. A
 //     heading, and only a heading, has a level, and a horizontal rule has
 //     no marker and no first letter. A block has outer markers only if it
 //     has a marker of its own, at most kMostOuterMarkers of them, and none
@@ -100,6 +105,7 @@
 namespace {
 
 using bn::epub::CssCascade;
+using bn::epub::CssProperty;
 using bn::epub::CssReader;
 using bn::epub::CssRules;
 using bn::epub::CssStyle;
@@ -304,7 +310,13 @@ void CheckElement(const bn::epub::ElementStyle& element, const CssStyle& firstLe
     return;
   }
   said.Add(std::uint32_t{std::to_underlying(element.before)} +
-           (std::uint32_t{std::to_underlying(element.after)} << 4U) + (element.noQuotes ? 256U : 0U));
+           (std::uint32_t{std::to_underlying(element.after)} << 4U) + (element.noQuotes ? 256U : 0U) +
+           (element.invisible ? 512U : 0U) + (element.transparent ? 1024U : 0U));
+  BN_FUZZ_CHECK(element.ShowsText() ||
+                    (element.before != bn::epub::StyleQuote::kOpen && element.before != bn::epub::StyleQuote::kClose &&
+                     element.after != bn::epub::StyleQuote::kOpen && element.after != bn::epub::StyleQuote::kClose),
+                "an element whose text is hidden generates a mark");
+  BN_FUZZ_CHECK(element.ShowsPictures() || element.borders == 0, "a hidden element has a line along it");
   CheckText(element.text, stack, said);
   constexpr auto kMoved = static_cast<std::uint16_t>(bn::epub::kTextRaised | bn::epub::kTextLowered);
   BN_FUZZ_CHECK(element.display == StyleDisplay::kInline || (element.text.bits & kMoved) == 0,
@@ -536,6 +548,22 @@ void Walk(const std::vector<Step>& steps, const CssRules& rules, CssCascade& cas
   bool drawingDropped = false;
   bool drawingPictured = false;
   std::uint32_t drawingsLeftOut = 0;
+  // For each open element, what hides what is directly inside it, where an
+  // element nested deeper than the levels kept has the values of the deepest
+  // kept element: `visibility`, `opacity`, and a font size of zero, which
+  // hides only text.
+  struct Hiding {
+    bool invisible = false;
+    bool transparent = false;
+    bool noSize = false;
+  };
+  std::vector<Hiding> hiding;
+  const auto hidesPicture = [&hiding] {
+    return !hiding.empty() && (hiding.back().invisible || hiding.back().transparent);
+  };
+  const auto hidesText = [&hiding, &hidesPicture] {
+    return hidesPicture() || (!hiding.empty() && hiding.back().noSize);
+  };
   // For each open element, whether a block that begins inside it is a note's
   // text: whether it or one it is inside is a note, where an element nested
   // deeper than the levels kept has the values of the deepest kept element.
@@ -549,7 +577,7 @@ void Walk(const std::vector<Step>& steps, const CssRules& rules, CssCascade& cas
   };
   for (const Step& step : steps) {
     if (step.text || step.picture) {
-      const bool hidden = !nothing.empty() && nothing.back();
+      const bool hidden = (!nothing.empty() && nothing.back()) || (step.picture ? hidesPicture() : hidesText());
       const bool inDrawing = !drawing.empty() && drawing.back();
       const bool blank = step.picture ? false : step.name.find_first_not_of(" \t\n\r\f") == std::string::npos;
       const bool was = blockOpen;
@@ -563,8 +591,9 @@ void Walk(const std::vector<Step>& steps, const CssRules& rules, CssCascade& cas
       BN_FUZZ_CHECK(!change.lineEnds && !change.floatEnds, "a line or floated text ends at text");
       if (hidden || (inDrawing && step.text)) {
         BN_FUZZ_CHECK(!change.begins && !change.shown,
-                      "what is inside something that is nothing, or a drawing's text, "
-                      "is shown");
+                      "what is hidden or inside something that is nothing, or a "
+                      "drawing's text, is shown");
+        BN_FUZZ_CHECK(!step.text || blocks.InNothing(), "text that is not shown is not said to be in nothing");
         drawingDropped = drawingDropped || (!hidden && !blank);
       } else if (blank) {
         BN_FUZZ_CHECK(!change.begins && change.shown == was, "white space begins a block, or is shown in none");
@@ -596,7 +625,8 @@ void Walk(const std::vector<Step>& steps, const CssRules& rules, CssCascade& cas
       add(change);
       BN_FUZZ_CHECK(!hidden || (!change.ends && !change.floatEnds), "what is nothing ends a block as it closes");
       BN_FUZZ_CHECK(!change.begins && !change.lineEnds && !change.shown, "a closing begins something");
-      if (drawingCloses && (drawingDropped || !drawingPictured)) {
+      BN_FUZZ_CHECK(!change.empty || !hidesText(), "an item whose text is hidden shows its marker");
+      if (drawingCloses && (drawingDropped || (!drawingPictured && !hidesPicture()))) {
         ++drawingsLeftOut;
       }
       BN_FUZZ_CHECK(blocks.DrawingsLeftOut() == drawingsLeftOut,
@@ -604,6 +634,7 @@ void Walk(const std::vector<Step>& steps, const CssRules& rules, CssCascade& cas
       if (!nothing.empty()) {
         nothing.pop_back();
         notes.pop_back();
+        hiding.pop_back();
       }
       if (!drawing.empty()) {
         drawing.pop_back();
@@ -670,6 +701,21 @@ void Walk(const std::vector<Step>& steps, const CssRules& rules, CssCascade& cas
       const bool insideNothing = !nothing.empty() && nothing.back();
       CheckElement(element, firstLetter, insideNothing, stack, said);
       nothing.push_back(insideNothing || element.display == bn::epub::StyleDisplay::kNone);
+      Hiding hides = hiding.empty() ? Hiding{} : hiding.back();
+      if (!nothing.back()) {
+        if (style.Has(CssProperty::kVisibility) &&
+            style[CssProperty::kVisibility].keyword != bn::epub::CssKeyword::kInherit) {
+          const bn::epub::CssKeyword word = style[CssProperty::kVisibility].keyword;
+          hides.invisible = word != bn::epub::CssKeyword::kVisible && word != bn::epub::CssKeyword::kInitial;
+        }
+        hides.transparent = hides.transparent || (style.Has(CssProperty::kOpacity) &&
+                                                  style[CssProperty::kOpacity].kind == CssValue::Kind::kLength &&
+                                                  style[CssProperty::kOpacity].number == 0);
+        hides.noSize = element.text.size == 0;
+        BN_FUZZ_CHECK(element.invisible == hides.invisible && element.transparent == hides.transparent,
+                      "an element is hidden where nothing hides it, or the reverse");
+      }
+      hiding.push_back(deep < styleLevels ? hides : hiding.empty() ? Hiding{} : hiding.back());
       // A drawing begins at an `svg` that is shown; a line end or a rule in
       // one is left out.
       const bool inDrawing = !drawing.empty() && drawing.back();
@@ -684,7 +730,9 @@ void Walk(const std::vector<Step>& steps, const CssRules& rules, CssCascade& cas
         drawingPictured = false;
       }
       drawing.push_back(shown && (inDrawing || svg));
-      drawingDropped = drawingDropped || (shown && inDrawing && (Named(step.name, "br") || Named(step.name, "hr")));
+      const bool br = Named(step.name, "br");
+      drawingDropped = drawingDropped || (shown && inDrawing && br && !hidesText()) ||
+                       (shown && inDrawing && Named(step.name, "hr") && !hidesPicture());
       notes.push_back(inNote() || (deep < styleLevels && MarksNote(given)));
 
       // Where the stack keeps the element, what it passes on is what it
@@ -699,7 +747,8 @@ void Walk(const std::vector<Step>& steps, const CssRules& rules, CssCascade& cas
                           passes.lineHeightFromBook == element.lineHeightFromBook && passes.marker == element.marker &&
                           passes.markerFromBook == element.markerFromBook &&
                           passes.rightToLeft == element.rightToLeft && passes.whiteSpace == element.whiteSpace &&
-                          passes.noQuotes == element.noQuotes,
+                          passes.noQuotes == element.noQuotes && passes.invisible == element.invisible &&
+                          passes.transparent == element.transparent,
                       "what an open element is said to pass on is not what was said of it as it opened");
         BN_FUZZ_CHECK(stack.After(deep) == element.after,
                       "what an open element generates after its content is not what was said of it as it opened");
@@ -715,6 +764,7 @@ void Walk(const std::vector<Step>& steps, const CssRules& rules, CssCascade& cas
       // DocumentBlocks reports the same for the element, and what its header
       // promises holds for the rest.
       bn::epub::ElementStyle again;
+      const bool was = blockOpen;
       const bn::epub::BlockChange change = blocks.Open(step.name, attributes, style, firstLetter, again);
       BN_FUZZ_CHECK(blocks.Depth() == stack.Depth(), "what finds the blocks counts other elements open than there are");
       BN_FUZZ_CHECK(blocks.Work() <= bn::epub::DocumentBlocks::MostWorkFor(attributes.Count(), 0, blocks.Levels()),
@@ -735,6 +785,10 @@ void Walk(const std::vector<Step>& steps, const CssRules& rules, CssCascade& cas
                     "what is nothing ends or begins a block as it opens");
       BN_FUZZ_CHECK(!inDrawing || (!change.begins && !change.lineEnds),
                     "a line end or a rule in a drawing begins a block or ends a line");
+      BN_FUZZ_CHECK(
+          !br || !shown || inDrawing || (change.begins == (!was && !hidesText()) && change.lineEnds == blockOpen),
+          "a line end begins a block though it is hidden, or ends no line of an open block");
+      BN_FUZZ_CHECK(!change.mayEnd || !hidesText(), "a line may end at something hidden");
       BN_FUZZ_CHECK(!change.floatEnds && !change.shown, "floated text ends, or text is shown, as an element opens");
     }
     if (reference != nullptr) {

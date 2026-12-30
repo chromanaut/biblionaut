@@ -167,6 +167,8 @@ class Listener final : public bn::epub::CssHandler {
                   "how an element is placed is not a word");
     BN_FUZZ_CHECK(declaration.property != CssProperty::kTextTransform || value.kind == CssValue::Kind::kKeyword,
                   "how letters are cased is not a word");
+    BN_FUZZ_CHECK(declaration.property != CssProperty::kVisibility || value.kind == CssValue::Kind::kKeyword,
+                  "whether an element is shown is not a word");
     switch (value.kind) {
       case CssValue::Kind::kKeyword: {
         BN_FUZZ_CHECK(std::size_t{std::to_underlying(value.keyword)} < bn::epub::kCssKeywords,
@@ -186,7 +188,20 @@ class Listener final : public bn::epub::CssHandler {
           BN_FUZZ_CHECK(line || value.keyword == CssKeyword::kNone || everywhere,
                         "a border's line that is not a word for one");
         } else {
-          BN_FUZZ_CHECK(!line, "a word for a border's line, for another property");
+          // `hidden` is also a word for whether an element is shown.
+          BN_FUZZ_CHECK(
+              !line || (declaration.property == CssProperty::kVisibility && value.keyword == CssKeyword::kHidden),
+              "a word for a border's line, for another property");
+        }
+        const bool seen = value.keyword == CssKeyword::kVisible || value.keyword == CssKeyword::kCollapse;
+        if (declaration.property == CssProperty::kVisibility) {
+          BN_FUZZ_CHECK(seen || value.keyword == CssKeyword::kHidden || everywhere,
+                        "whether an element is shown is not a word for that");
+        } else {
+          BN_FUZZ_CHECK(!seen, "a word for whether an element is shown, for another property");
+        }
+        if (declaration.property == CssProperty::kOpacity) {
+          BN_FUZZ_CHECK(everywhere, "an opacity that is a word, other than one every property takes");
         }
         if (declaration.property == CssProperty::kBorderTopWidth ||
             declaration.property == CssProperty::kBorderBottomWidth) {
@@ -254,6 +269,10 @@ class Listener final : public bn::epub::CssHandler {
         if (property == CssProperty::kLetterSpacing) {
           BN_FUZZ_CHECK(value.unit != CssUnit::kPercent && value.unit != CssUnit::kNumber,
                         "a space between letters that is a percentage or a plain number");
+        }
+        if (property == CssProperty::kOpacity) {
+          BN_FUZZ_CHECK(value.unit == CssUnit::kNumber && (value.number == 0 || value.number == 1000),
+                        "an opacity that is reported as neither 0 nor 1");
         }
         BN_FUZZ_CHECK(property != CssProperty::kBorderTopStyle && property != CssProperty::kBorderBottomStyle,
                       "a border's line that is a length");

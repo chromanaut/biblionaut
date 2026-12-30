@@ -27,7 +27,7 @@ PROPERTIES = ["font-style", "font-weight", "font-variant", "font-family", "font-
               "break-before", "break-after", "break-inside", "width", "height", "list-style-type",
               "border-top-style", "border-bottom-style", "border-top-width", "border-bottom-width",
               "font-variant-numeric", "quotes", "white-space", "position", "top", "bottom", "left",
-              "text-transform", "letter-spacing"]
+              "text-transform", "letter-spacing", "visibility", "opacity"]
 
 
 class Element:

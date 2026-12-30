@@ -43,6 +43,7 @@ td, th { padding: 2px 4px } hr { margin: 1em 25%; height: 1px } .big { font-size
 ol.nest { padding-left: 1em } .nest li { margin-left: 3px; padding-right: 2px }
 .rtl { text-align: right } pre { margin: 1em 0 1em 2em } .inl { display: inline } .pad { padding: 1em 0 }
 .with { page-break-after: avoid } .join { page-break-before: avoid } .line { display: block } .hollow { height: 40%; margin: 1em 0 }
+.unseen { visibility: hidden } .seen { visibility: visible } .clear { opacity: 0 } .small0 { font-size: 0 } .px { font-size: 16px }
 .middle { width: 70%; margin: 0 auto; padding: 0 1em } .ems { width: 20em; margin: 0 auto } li:first-child { font-weight: bold }
 """
 
@@ -116,6 +117,16 @@ second paragraph.</p><hr/></aside><section epub:type="endnotes"><h2>Notes</h2><o
 note in no block of its own.</span><div x:type=" endnote	">By another prefix.</div><div epub:type="note">A callout, no note.</div><div epub:type="Footnote noteref"
 role="note doc-endnotes">Not a note.</div><ol type="note"><li>Nor this.</li></ol><div role="doc-endnote"><p
 class="gone">Hidden.</p></div>
+<p class="unseen">Hidden</p><p>Before <i class="unseen">hidden<br/></i> after <b class="clear">clear<wbr/></b>.</p>
+<div class="unseen note">Not shown <p class="seen">but this</p> nor <br/> this <img src="h.png" alt=""/><hr/><p>or <i class="seen">this
+</i> is.</p></div><div class="clear"><p class="seen">Nothing of this.</p><hr class="seen"/><img src="h.png" alt=""/></div>
+<ol><li>One</li><li class="unseen">Two</li><li class="unseen"/><li class="small0">Four <b class="px">b</b></li><li><i class="unseen">Five</i></li>
+<li class="unseen"><ul><li class="seen">Six</li></ul></li><li><ul><li class="clear">x</li></ul></li><li><hr class="unseen"/></li></ol>
+<table><tr><td class="unseen">Hidden</td><td>Second</td></tr><tr class="clear"><td>Clear</td></tr><tr><td>Third</td></tr></table>
+<div class="small0">No size<p>nor this</p><p class="px">but this</p><img src="i.png" alt=""/><span class="px">and <i>this</i></span>
+<hr/></div><p class="unseen break">A page ends.</p><p class="first"><span class="unseen drop">H</span>idden first.</p>
+<div><svg class="unseen"><path d="M 0 0"/></svg><svg><image href="j.png"/><text class="clear">x</text><br class="unseen"/></svg></div>
+<div class="unseen"><svg><text class="seen">Shown in a drawing</text></svg></div><p class="unseen"><br/></p><p><br class="unseen"/>x</p>
 <h4>A <small>small</small> heading</h4><H5>Capitals</H5><h6 class="inl">In line</h6> beside it.
 </body></html>
 """
@@ -168,6 +179,8 @@ def random_document(rng: random.Random) -> bytes:
                                              "page-break-after: avoid", "page-break-before: avoid",
                                              "page-break-inside: avoid", "width: 60%; margin: 0 auto",
                                              "width: 50%; margin: 0 auto; padding: 2px 5%", "height: 40%",
+                                             "visibility: hidden", "visibility: visible", "opacity: 0",
+                                             "font-size: 0", "font-size: 12px; visibility: visible",
                                              "/* a; */ margin: 1em 0; page-break-/**/inside: avoid"]) + "'"
         text += ">" + rng.choice(words)
         for _ in range(rng.choice([0, 0, 1, 2, 3]) if depth < 7 else 0):
@@ -241,7 +254,7 @@ def main() -> int:
                f"the document written for the test has too few blocks that are kept with others: "
                f"{text.count('R keep-with-previous')} with the block before, {text.count('R keep-together')} together")
 
-        rng = random.Random(20261223)
+        rng = random.Random(20261230)
         rounds = 0
         seen = {key: 0 for key in counts}
         while rounds < 200:

@@ -28,6 +28,15 @@ It decides which elements' text goes into which paragraph, and the space between
   The stack keeps the base text of a `ruby`.
   The options of a `select` (`option`) and their groups (`optgroup`) are blocks, so each option is on a line of its own, as a list box shows them: a page cannot open the drop-down list that a browser shows by default.
   The stack treats a drawing embedded in a document (`svg`) as it treats any other element, because the pictures inside a drawing are shown; `DocumentBlocks` leaves out the rest of the drawing ([A document's blocks](document-blocks.md)).
+- **Text and pictures that a book hides in other ways.**
+  The element stays in the document, where it still ends lines, has its margins, takes its number in a list, and has its place in a table, and `DocumentBlocks` leaves out the text and the pictures in it ([A document's blocks](document-blocks.md)).
+  - `visibility: hidden` and `collapse` hide the text and the pictures of the element and of everything inside it, up to an element that declares `visible`, which shows its own again.
+  - `opacity: 0` hides those of the element and of everything inside it, and nothing inside can show them again.
+    Any larger opacity shows them, however faint a browser would draw them.
+  - A font size of zero hides text, and no picture.
+    An em, a percentage, `smaller`, and `larger` inside it are zero too, and an element with a size in other units, or a named one, shows its text.
+
+  A hidden element generates no quotation mark, though its quotes still count toward how deeply quotations are nested, and the stack reports no line along the top or the bottom of one that shows no picture.
 - **Font sizes.**
   An em and a percentage are relative to the parent's font size, a rem to the font size of the document's root element, and a pixel is a sixteenth of the reader's text size.
   `smaller` and `larger` scale by a factor of 1.2.
@@ -97,7 +106,7 @@ It decides which elements' text goes into which paragraph, and the space between
   A `::before` or an `::after` generates only quotation marks, never text, a counter, or a picture, because the CSS reader drops every other value of `content` ([Style sheets](css.md)).
   So a `q` for which a book declares its own marks as a string (`q::before { content: "\00AB" }`) shows the marks of its language instead.
 - **`inherit`** uses the parent's value for the properties that are inherited.
-  For a property that is not inherited (margins and padding, width and height, borders, `display`, `float`, page breaks, `position`, `top`, `bottom`, and `left`, what a `::before` or an `::after` generates), the stack treats `inherit` as if nothing were declared, and counts it.
+  For a property that is not inherited (margins and padding, width and height, borders, `display`, `float`, `opacity`, page breaks, `position`, `top`, `bottom`, and `left`, what a `::before` or an `::after` generates), the stack treats `inherit` as if nothing were declared, and counts it.
   `initial` is the property's initial value.
 
 **Where this differs from a browser.**
@@ -114,6 +123,15 @@ Besides the treatment of mathematics, ruby annotations, and `inherit` described 
 - Text is raised, lowered, or on the baseline, and nowhere in between, because its style records only whether it is raised or lowered.
   So only the direction of a `vertical-align` length or of a `position: relative` move counts.
   A move of a pixel raises text as far as `super` does, and a `sub` moved up half an em comes to the baseline, not above it.
+- Text and pictures that `visibility` and `opacity` hide take no space.
+  A browser leaves the space they would fill, both in a line and down the page.
+  A hidden space between two words that are shown is not shown either, so the two words meet.
+
+**What it does not hide.**
+A book can hide text in ways that the stack does not know, and that text is shown: text in the color of the page or in a transparent color, `clip` and `clip-path`, a box of no height or no width with `overflow: hidden`, `transform`, `text-indent` or an offset other than the ones above, `content-visibility`, and the content of a closed `details` or `dialog`.
+Text whose opacity is zero is hidden even where an animation or a script of the book would show it later, because Biblionaut runs neither.
+A size, a visibility, or an opacity that a `::first-letter` rule declares does not hide the letter, and does not show the first letter of an element whose text is hidden.
+`aria-hidden` hides nothing, as in a browser: it is for programs that read a page aloud.
 
 **The stack counts what it does not apply as written**, by kind:
 
@@ -187,6 +205,7 @@ The font family class is the book's at every level, inherited from the `body`.
 The stack ignores the `body`'s own side margins, 5% each.
 `F` lines describe a first letter: here, three times its paragraph's font size.
 `C break-before`, `C break-after`, `C keep-with-previous`, `C keep-with-next`, and `C keep-together` are where a page may break.
+`C invisible` marks an element whose text and pictures `visibility` hides, and `C transparent` one that an `opacity` of zero hides.
 `C before` and `C after` lines name what an element generates before and after its content, and `C quotes: none` marks an element whose quotes show no marks.
 `C spaces-as-written` marks an element whose white space is kept as written, and `C line-ends-as-written` one whose line ends are kept.
 `C transform: uppercase` names the case that an element's letters are written in, and so do `lowercase` and `capitalize`.

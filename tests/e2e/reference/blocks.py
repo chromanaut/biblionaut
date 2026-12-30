@@ -15,7 +15,7 @@ import bisect
 import re
 
 from . import css
-from .styles import BITS, BULLETED, NUMBERED, Styles, as_part, book, length_text
+from .styles import BITS, BULLETED, NUMBERED, Styles, Text, as_part, book, length_text
 
 BLANK = " \t\n\r\f"
 # The elements that end a line or mark where one may end: whatever display a book sets for them, they are neither
@@ -61,6 +61,12 @@ def blockish(element) -> bool:
     """Whether an element begins and ends blocks: a `br` or a `wbr` never does, and an `hr` always."""
     name = name_of(element)
     return name not in BREAKS and (element.came["display"] != "inline" or name == "hr")
+
+
+def marker_of(item) -> tuple[str, bool]:
+    """The marker of an item, and whether it is the book's: none where the book hides the item's text."""
+    lines = item.came["lines"]
+    return (lines.marker, lines.marker_from_book) if item.came["shows_text"] else ("none", True)
 
 
 def plus(a: tuple, b: tuple) -> tuple:
@@ -156,8 +162,10 @@ class Blocks:
         self.facts: list[dict] = []
         # Every position in the document, in order: (its kind, the element or None, the elements open there from the
         # outermost in, the text or None). An element whose display is none, and everything inside it, is left out,
-        # and so are the text, the line ends and the rules inside a drawing. An item with nothing in it has an
-        # `empty` place just before it closes, unless its marker is none or it is inside a drawing.
+        # and so are the text and the pictures that the book hides in another way, and the text, the line ends and
+        # the rules inside a drawing. A `br` that is hidden is a `hidden br`, which begins no block. An item with
+        # nothing in it has an `empty` place just before it closes, unless its marker is none or it is inside a
+        # drawing.
         self.places: list[tuple] = []
         self.opens_at: dict[int, int] = {}
         self.closes_at: dict[int, int] = {}
@@ -184,7 +192,8 @@ class Blocks:
         self.number_items()
         self.place_cells()
         self.counts = {"blocks": len(self.blocks), **{kind: 0 for kind in KINDS},
-                       "line_ends": sum(1 for place in places if place[0] in ("br", "empty")),
+                       "line_ends": sum(1 for at, place in enumerate(places) if place[0] in ("br", "empty") or
+                                        (place[0] == "hidden br" and self.block_open_at(at))),
                        "pictures": sum(1 for place in places if place[0] == "picture"), "markers": 0,
                        "first_letters": 0, "floated_letters": 0, "begin_floated": 0, "floated": 0, "notes": 0,
                        "centered": 0, "in_cells": 0, "tables_left_out": self.tables_left_out,
@@ -201,13 +210,14 @@ class Blocks:
         self.opens_at[id(element)] = len(self.places)
         self.places.append(("open", element, around, None))
         name = name_of(element)
+        shows_text, shows_pictures = element.came["shows_text"], element.came["shows_pictures"]
         if name in ("br", "hr") and drawing is not None:
-            drawing["left out"] = True
+            drawing["left out"] = drawing["left out"] or (shows_text if name == "br" else shows_pictures)
         elif name == "br":
-            self.places.append(("br", element, inside, None))
+            self.places.append(("br" if shows_text else "hidden br", element, inside, None))
         elif name == "hr":
             self.places.append(("rule", element, inside, None))
-        if is_picture(element):
+        if is_picture(element) and shows_pictures:
             self.places.append(("picture", element, inside, None))
             if drawing is not None:
                 drawing["pictured"] = True
@@ -216,6 +226,8 @@ class Blocks:
             own = {"left out": False, "pictured": False}
         for part in element.content:
             if isinstance(part, str):
+                if not shows_text:
+                    continue
                 if own is None:
                     self.places.append(("text", None, inside, part))
                 elif part.strip(BLANK):
@@ -225,11 +237,11 @@ class Blocks:
         # An item in which no block other than a rule began is a block of one empty line, to show its marker; but an
         # `hr` that is itself an item is a rule. A drawing that is itself an item has ended where it closes.
         if drawing is None and self.is_item(element) and name_of(element) != "hr" and \
-                element.came["lines"].marker != "none" and not self.text_begins_after(self.opens_at[id(element)]):
+                marker_of(element)[0] != "none" and not self.text_begins_after(self.opens_at[id(element)]):
             self.places.append(("empty", element, inside, None))
         self.closes_at[id(element)] = len(self.places)
         self.places.append(("close", element, around, None))
-        if drawing is None and own is not None and (own["left out"] or not own["pictured"]):
+        if drawing is None and own is not None and (own["left out"] or (shows_pictures and not own["pictured"])):
             self.drawings_left_out += 1
 
     def text_begins_after(self, opened: int) -> bool:
@@ -487,15 +499,19 @@ class Blocks:
                         kind, named = "list-item", True
                     if item is None:
                         item = element
-                    elif element.came["lines"].marker != "none":
+                    elif marker_of(element)[0] != "none":
                         outer_items.append(element)
                 if self.is_cell(element) and awaits and not named:
                     kind, named = "table-cell", True
         counts[KINDS[KIND_NAMES.index(kind)]] += 1
         out = [f"B {kind}" + (f" {level}" if level else "")]
 
+        # Its text's size is its container's, or where that is zero, which hides the container's own text, that of
+        # what begins the block.
+        size = Text()
         if container is not None:
-            lines, size = container.came["lines"], container.came["text"]
+            lines = container.came["lines"]
+            size = container.came["text"] if container.came["text"].size else around[-1].came["text"]
             if lines.align != "unset" or lines.align_from_book:
                 out.append(f"R align: {lines.align}{book(lines.align_from_book)}")
             if lines.right_to_left:
@@ -567,8 +583,8 @@ class Blocks:
             out.append(f"R list-depth: {around[-1].came['lines'].lists}")
         outer_markers = []
         if item is not None:
-            lines = item.came["lines"]
-            out.append(f"R marker: {lines.marker} {self.numbers[id(item)]}{book(lines.marker_from_book)}")
+            marker, marker_from_book = marker_of(item)
+            out.append(f"R marker: {marker} {self.numbers[id(item)]}{book(marker_from_book)}")
             counts["markers"] += 1
             # Each outer item's start side is as far out from the block's as the block elements inside that item
             # reach: the right side where the block's lines run from right to left.
@@ -616,6 +632,8 @@ class Blocks:
             counts["in_cells"] += 1
         self.facts.append({"kind": kind, "level": level, "container": container, "sides": sides, "space": space,
                            "breaks": breaks, "keep_before": keep_before, "together": together, "floated": floated,
+                           "size": (size.size, size.size_from_book),
+                           "marker": marker_of(item) if item is not None else None,
                            "note": note, "note_owner": owner, "note_start": note_start,
                            "centred": centred, "quotes": quotes,
                            "lists": around[-1].came["lines"].lists if around else 0, "item": item,
@@ -659,7 +677,7 @@ class Blocks:
                 if holder is not None and self.stretch(self.closes_at[id(holder)]) == self.stretch(at):
                     float_ends.add(self.closes_at[id(holder)])
                 style = None
-            if what in ("br", "empty"):
+            if what in ("br", "empty") or (what == "hidden br" and self.block_open_at(at)):
                 out.append("L")
             elif what == "picture":
                 out.append("P")

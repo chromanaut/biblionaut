@@ -278,11 +278,13 @@ inline constexpr std::size_t kImportLeftOutKinds = 2;
 // more than the table holds had the rules that it can use
 // (epub/document_names.h), which can do the same; 14 when the parser began
 // repairing the mistakes of a chapter's XHTML (epub/xml_repair.h); 15 when the
-// importer began leaving out text positioned far off the page. It is 16 since
-// the importer reads `:first-child` in a sheet and the declarations after a
-// comment in a `style` attribute (epub/css.h), either of which can hide
-// paragraphs and change their text.
-inline constexpr std::uint16_t kImportTextRules = 16;
+// importer began leaving out text positioned far off the page; 16 when the
+// importer read `:first-child` in a sheet and the declarations after a comment
+// in a `style` attribute (epub/css.h), either of which can hide paragraphs and
+// change their text. It is 17 since the importer leaves out the text and the
+// pictures that a book hides with `visibility`, `opacity`, or a font size of
+// zero (epub/style_stack.h).
+inline constexpr std::uint16_t kImportTextRules = 17;
 inline constexpr std::uint16_t kImportVersion = 18;
 
 // The record of a document of the spine that the importer does not import at

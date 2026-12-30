@@ -48,6 +48,8 @@ The pager does not read that bit yet, so a note's text appears on the pages wher
   The importer drops the line ends before a block's first text, as it drops the white space before the first text of a `pre`.
   So an `address` that a book sets to `pre-line` keeps the lines it is written in, and the line feed after `<address>` does not make an empty line.
   Which white space the importer keeps follows the element's computed `white-space` ([Computed element styles](element-styles.md)).
+- **Text and pictures that the book hides** are not in the chapter: those in an element of `display: none`, of `visibility: hidden` or `collapse` or of `opacity: 0`, and text of size zero ([Computed element styles](element-styles.md)).
+  The importer keeps the ids of the elements around them and inside them, each where it stands among the text that is shown, so a link or an entry of the contents that leads to hidden text opens at the text after it.
 - **`br`** becomes a line feed in the text.
   As in CSS, a line feed that ends a block's text ends the block's last line and does not add another.
   So a `br` alone in a block makes one empty line.
@@ -420,7 +422,7 @@ The chapter's record holds one count, which stops at 65,535, of everything that 
 A bundle's header page records which import rules built it (`kImportTextRules`, `kImportVersion`).
 A change that can move text within a paragraph, or change which paragraphs there are, raises the first.
 A change that improves importing without moving any text raises the second.
-The text rules are at version 16 and the importer is at version 18.
+The text rules are at version 17 and the importer is at version 18.
 `epub/chapter_import.h` lists the change that raised each.
 The book viewer rebuilds a bundle that records another value of either, with none of its chapters imported, when the book is next chosen ([The book shelf](book-shelf.md)).
 So a change that raises either one has every book on every card imported again, each chapter as the reader reaches it, and the book opens where it was left ([Where a book was left](place-file.md)).

@@ -614,10 +614,42 @@ TEST(CssReader, ReadsEachPropertyItSupports) {
       {"letter-spacing: 2", "X value: letter-spacing: 2\n"},
       {"letter-spacing: 0.3 em", "X value: letter-spacing: 0.3 em\n"},
       {"letter-spacing: auto", "X value: letter-spacing: auto\n"},
+      // Whether an element's text and pictures are shown.
+      {"visibility: visible", "D visibility: visible\n"},
+      {"visibility: Hidden", "D visibility: hidden\n"},
+      {"visibility: collapse", "D visibility: collapse\n"},
+      {"visibility: inherit", "D visibility: inherit\n"},
+      {"visibility: unset", "D visibility: inherit\n"},
+      {"visibility: initial", "D visibility: initial\n"},
+      {"visibility: none", "X value: visibility: none\n"},
+      {"visibility: hidden visible", "X value: visibility: hidden visible\n"},
+      {"opacity: inherit", "D opacity: inherit\n"},
+      {"opacity: initial", "D opacity: initial\n"},
+      {"opacity: unset", "D opacity: inherit\n"},
   };
   for (const auto& [declaration, lines] : cases) {
     EXPECT_EQ(Declared(declaration), lines) << declaration;
   }
+}
+
+TEST(CssReader, ReportsAnOpacityAsZeroOrOne) {
+  for (const char* zero : {"0", "0.0", ".0", "+0", "-0", "00", "000.000", "0%", "0.00%", "0e3", "0E-3", "0.0e+12",
+                           "-0.0e0%", "-1", "-0.5", "-20%", "-.001", "-1e-9", "0e99999999999999999999"}) {
+    EXPECT_EQ(Declared("opacity: " + std::string(zero)), "D opacity: 0\n") << zero;
+  }
+  // The smallest number above zero is still not zero.
+  for (const char* more : {"1", "1.0", "0.5", ".5", "+.5", "50%", "100%", "2", "1e2", "1E-2", "0.01", "0.0001", "00.10",
+                           "0.00000000000000000000000000000001", "1e-300", "0.1e-99999999999999999999", "0.004%",
+                           "99999999999999999999999999"}) {
+    EXPECT_EQ(Declared("opacity: " + std::string(more)), "D opacity: 1\n") << more;
+  }
+  for (const char* bad : {"0px",     "0em",         "1.",   "0.",    ".",           "+",   "-",        "-.",      "%",
+                          "e3",      ".e3",         "0e",   "0e+",   "0e-",         "0e%", "0 %",      "- 0",     "--0",
+                          "+-0",     "0.0.0",       "0..0", "0e1.5", "0%%",         "0 0", "0,5",      "0/1",     "0x0",
+                          "calc(0)", "calc(1 - 1)", "none", "auto",  "transparent", "NaN", "infinity", "var(--o)"}) {
+    EXPECT_EQ(Declared("opacity: " + std::string(bad)), "X value: opacity: " + std::string(bad) + "\n") << bad;
+  }
+  EXPECT_EQ(Declared("opacity: 0 !important"), "D opacity: 0 !important\n");
 }
 
 TEST(CssReader, ExpandsMarginAndPaddingIntoTheFourSides) {

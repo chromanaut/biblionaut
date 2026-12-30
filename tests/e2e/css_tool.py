@@ -110,7 +110,7 @@ p:last-child, p:first-of-type, p:first-childs, p:first-line:first-child, p::befo
                   "text-transform", "letter-spacing", "list-style-type", "list-style", "list-style-position", "border", "border-top",
                   "border-bottom", "border-style", "border-width", "border-top-style", "border-bottom-width",
                   "border-left", "border-color", "content", "quotes", "white-space", "position", "top", "bottom", "left",
-                  "right"]
+                  "right", "visibility", "opacity"]
     values = ["0", "1em", "-1.5em", "12pt", "2.54cm", "150%", "1.2", "auto", "inherit", "normal", "bold", "italic",
               "small-caps", "none", "left", "always", "avoid", "center", "underline", "700", "x-large", "1e3px",
               "3 em", "5vh", "calc(1px + 2px)", "Georgia, serif", "\"Gill Sans\"", "+.5in", "10mm", "1q", "2ex",
@@ -126,7 +126,8 @@ p:last-child, p:first-of-type, p:first-childs, p:first-line:first-child, p::befo
               "open-quote close-quote", "\"«\" \"»\"", "pre", "Pre-Wrap", "pre-line", "nowrap", "break-spaces",
               "-moz-pre-wrap", "pre nowrap", "relative", "Static", "absolute", "fixed", "sticky", "-webkit-sticky",
               "relative absolute", "-0.5em", "-25%", "uppercase", "Lowercase", "capitalize", "full-width",
-              "uppercase full-width", "full-size-kana"]
+              "uppercase full-width", "full-size-kana", "visible", "Collapse", "0.0", ".0%", "-0.5", "0e9", "1E-9",
+              "1.", "0px"]
     lines = []
     for _ in range(400):
         selector = rng.choice(["p", "div.a", ".b > i", "h1, h2", "a:link", "p::first-letter", "td[x]", "u + s", "*",

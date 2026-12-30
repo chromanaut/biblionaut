@@ -16,6 +16,7 @@ So do these other pieces:
 
 A fuzz target is one function that receives some bytes, passes them to the code under test, and ends the program if that code does anything it should not.
 The sanitizers catch any access outside that code's memory and any undefined behavior.
+[The standard library's checks](checks.md#the-standard-librarys-checks) catch an index past the end of an array or a span that stays inside an object, and a read of an empty optional.
 The target checks everything else itself: what the code's header promises, and that no single call does more work than the header allows a call to do.
 
 For each target, the list below names the code that reads its input, and then what the target checks, beyond that code staying inside its memory:

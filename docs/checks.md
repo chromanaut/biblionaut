@@ -9,7 +9,7 @@ Configure the matching preset once before using a build command below, for examp
 
 | Check | Command |
 |---|---|
-| Host tests with sanitizers ([Windows differences](building.md#on-windows)) | `cmake --build --preset host && ctest --preset host` |
+| Host tests with sanitizers and [the standard library's checks](#the-standard-librarys-checks) ([Windows differences](building.md#on-windows)) | `cmake --build --preset host && ctest --preset host` |
 | The same tests in the optimized build, without sanitizers | `cmake --build --preset host-release && ctest --preset host-release` |
 | Both builds as CI's Linux jobs build them: GCC 15 on Ubuntu, in Docker | `tools/linux-check.sh` (`--tests`, or arguments for `ctest`, also runs their tests) |
 | The fuzz targets, run over the inputs kept for them | Part of each of the three above; `ctest --preset host -R '^fuzz'` runs them alone |
@@ -119,6 +119,31 @@ epub/src/banned.cpp:7: std::string allocates from the general heap; use an arena
 ...
 epub/src/banned.cpp:42: using namespace std hides the names this check looks for; write std:: before each
 ```
+
+## The standard library's checks
+
+Every build that has a sanitizer or the fuzzing engine also turns on the standard library's own checks: the `host`, `window`, `threads`, `fuzz` and `fuzz-noasan` presets, with any compiler but MSVC (the root `CMakeLists.txt`).
+With them, the library stops the program when code:
+
+- indexes a `std::array`, a `std::span` or a `std::string_view` past its end;
+- makes a span longer than its memory, with `first`, `last` or `subspan`;
+- reads an empty `std::optional`, or the value of a `std::expected` that holds an error, with `*` or `->`.
+
+No sanitizer reports the second or the third.
+AddressSanitizer reports the first only when the access leaves the whole object, so it does not see a write past an array into the next member of the same class.
+The library prints the condition that failed and aborts, which fails the test.
+LLVM's library prints, for example, `libc++ Hardening assertion __n < _Size failed: out-of-bounds access in std::array<T, N>`, and GCC's `Assertion 'this->_M_is_engaged()' failed.`
+
+The build defines a setting for each library, and each library ignores the other's.
+LLVM's library reads `_LIBCPP_HARDENING_MODE`, which the build sets to the library's debug mode: the lighter modes stop the program without a message.
+GCC's library reads `_GLIBCXX_ASSERTIONS`.
+From GCC 15, that library makes these checks by itself in a build that is not optimized, as `host` is.
+With GCC's library, the definition therefore changes only the optimized builds: `threads` and the two fuzz builds.
+The optimized build (`host-release`), the clang-tidy build and the firmware have no such checks, so only the tests and the fuzz targets of the builds above find these mistakes.
+With Apple's clang, the test programs of the `host` preset use about 7% more processor time with the checks than without (measured on the desktop).
+
+`tests/unit/core/library_checks_test.cpp` makes each mistake and expects the library's report.
+It fails where a sanitizer stops the program instead, and in a build whose library ignores the setting; a build without the checks compiles nothing from it.
 
 ## The Linux check
 

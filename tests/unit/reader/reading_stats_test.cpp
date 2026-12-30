@@ -2,12 +2,14 @@
 
 #include <gtest/gtest.h>
 
+#include <array>
 #include <cstdint>
 #include <expected>
 #include <string>
 #include <string_view>
 
 #include "core/date_time.h"
+#include "core/endian.h"
 #include "core/slot_file.h"
 #include "core/storage.h"
 #include "core/wall_clock.h"
@@ -432,6 +434,108 @@ TEST(BookViewer, ReadingStatsLeaveDailyReadingAloneWithoutAValidDate) {
   }
 }
 
+TEST(ReadingStats, RecentPaceTracksChangesWithoutRewritingTotals) {
+  ReadingStats stats;
+  stats.OpenBook("book", {});
+  const auto read = [&](int pages, std::uint64_t duration) {
+    for (int i = 0; i < pages; ++i) {
+      stats.BeginPage(0, 100);
+      stats.EndPage(duration, true);
+    }
+    return stats.Read(0).PaceUsPerCharacter();
+  };
+  EXPECT_EQ(read(40, 10'000'000), 100'000U);
+  const auto faster = read(8, 4'000'000);
+  EXPECT_GT(faster, 55'000U);
+  EXPECT_LT(faster, 65'000U);
+  EXPECT_GT(read(8, 20'000'000), 140'000U);
+  const auto snapshot = stats.Read(0);
+  EXPECT_EQ(snapshot.book.pages, 56U);
+  EXPECT_EQ(snapshot.book.paceTimeUs, 592'000'000U);
+  EXPECT_EQ(snapshot.book.paceCharacters, 5600U);
+  EXPECT_EQ(snapshot.session.timeUs, 592'000'000U);
+}
+
+TEST(ReadingStats, WeightsByCharactersAndIgnoresIneligibleVisits) {
+  ReadingStats stats;
+  stats.OpenBook("book", {});
+  stats.BeginPage(0, 100);
+  stats.EndPage(10'000'000, true);
+  stats.BeginPage(0, 300);
+  stats.EndPage(10'000'000, true);
+  // 18.75 seconds for 387.5 weighted characters.
+  EXPECT_EQ(stats.Read(0).PaceUsPerCharacter(), 48'387U);
+  stats.BeginPage(0, 1);
+  stats.EndPage(10'000'000, false);
+  stats.BeginPage(0, 1);
+  stats.EndPage(1'999'999, true);
+  stats.BeginPage(0, 1);
+  stats.EndPage(120'000'001, true);
+  stats.BeginPage(0, 0);
+  stats.EndPage(10'000'000, true);
+  stats.BeginPage(0, 1);
+  EXPECT_EQ(stats.Read(10'000'000).PaceUsPerCharacter(), 48'387U);
+}
+
+TEST(ReadingStats, SavesPaceWhenAPausedVisitEndsWithoutMoreTime) {
+  bn::test::FakeStorage storage;
+  ASSERT_EQ(storage.Start(), bn::core::StorageStatus::kOk);
+  StatsStore store(storage);
+  ReadingStats stats;
+  stats.OpenBook("a.epub", {});
+  stats.BeginPage(0, 100);
+  stats.EndPage(10'000'000, true);
+  stats.BeginPage(0, 300);
+  stats.Pause(10'000'000);
+  ASSERT_TRUE(store.Save(stats, "a.epub", true, 0));
+  stats.EndPage(10'000'000, true);
+  ASSERT_TRUE(store.Save(stats, "a.epub", true, 0));
+
+  ReadingStats next;
+  next.OpenBook("a.epub", {});
+  ASSERT_TRUE(store.Load(next, "a.epub"));
+  EXPECT_EQ(next.Read(0).PaceUsPerCharacter(), 48'387U);
+  next.OpenBook("b.epub", {});
+  EXPECT_EQ(next.Read(0).PaceUsPerCharacter(), 0U);
+  next.OpenBook("a.epub", {});
+  EXPECT_EQ(next.Read(0).PaceUsPerCharacter(), 48'387U);
+  ASSERT_TRUE(store.Reset(next, "a.epub", ReadingStats::Scope::kBook, 0));
+  EXPECT_EQ(next.Read(0).PaceUsPerCharacter(), 0U);
+  next.BeginPage(0, 20);
+  next.EndPage(4'000'000, true);
+  EXPECT_EQ(next.Read(0).PaceUsPerCharacter(), 200'000U);
+  ASSERT_TRUE(store.Reset(next, "a.epub", ReadingStats::Scope::kAll, 0));
+  EXPECT_EQ(next.Read(0).PaceUsPerCharacter(), 0U);
+}
+
+TEST(ReadingStats, LoadingAfterAReadFailureAgesSavedPaceOnce) {
+  bn::test::FakeStorage storage;
+  ASSERT_EQ(storage.Start(), bn::core::StorageStatus::kOk);
+  StatsStore store(storage);
+  ReadingStats stats;
+  stats.OpenBook("a.epub", {});
+  stats.BeginPage(0, 100);
+  stats.EndPage(10'000'000, true);
+  stats.BeginPage(0, 300);
+  stats.EndPage(10'000'000, true);
+  ASSERT_TRUE(store.Save(stats, "a.epub", true, 0));
+
+  ReadingStats next;
+  next.OpenBook("a.epub", {});
+  storage.failReads = true;
+  EXPECT_FALSE(store.Load(next, "a.epub"));
+  for (auto* reader : {&stats, &next}) {
+    reader->BeginPage(0, 50);
+    reader->EndPage(20'000'000, true);
+    reader->BeginPage(0, 80);
+    reader->EndPage(3'000'000, true);
+  }
+  storage.failReads = false;
+  ASSERT_TRUE(store.Load(next, "a.epub"));
+  ASSERT_TRUE(store.Load(next, "a.epub"));
+  EXPECT_EQ(next.Read(0).PaceUsPerCharacter(), stats.Read(0).PaceUsPerCharacter());
+}
+
 TEST(ReadingStats, IncludesBothTimeLimitsButRejectsLongVisitsForPace) {
   ReadingStats stats;
   stats.OpenBook("book", {});
@@ -679,6 +783,28 @@ TEST(BookViewer, ReadingStatsExcludeFailedRefreshAndPanelDowntime) {
 
 std::string StatsPath(const std::string& name) {
   return std::string(bn::reader::kStatsFolder) + "/" + bn::reader::BundleName(Fixture::EpubOf(name));
+}
+
+TEST(ReadingStats, OlderBookRecordsSeedRecentPaceWithoutDominatingNewTurns) {
+  bn::test::FakeStorage storage;
+  ASSERT_EQ(storage.Start(), bn::core::StorageStatus::kOk);
+  StatsStore store(storage);
+  std::array<std::uint8_t, bn::core::kSlotBytes> slot{};
+  bn::core::StoreLe64(slot, 20, 4'800'000'000);
+  bn::core::StoreLe64(slot, 28, 400);
+  bn::core::StoreLe64(slot, 36, 4000);
+  bn::core::StoreLe64(slot, 44, 4'800'000'000);
+  bn::core::StoreLe64(slot, 52, 4000);
+  bn::core::SealSlot({.magic = {'B', 'N', 'R', 'S'}, .version = 1}, 1, slot);
+  storage.Put(StatsPath("a"), {slot.begin(), slot.end()});
+  ReadingStats stats;
+  stats.OpenBook("a.epub", {});
+  ASSERT_TRUE(store.Load(stats, "a.epub"));
+  EXPECT_EQ(stats.Read(0).PaceUsPerCharacter(), 1'200'000U);
+  stats.BeginPage(0, 100);
+  stats.EndPage(15'000'000, true);
+  EXPECT_EQ(stats.Read(0).PaceUsPerCharacter(), 640'000U);
+  EXPECT_EQ(stats.Read(0).book.paceCharacters, 4100U);
 }
 
 TEST(BookViewer, ReadingStatsCheckpointOnlyCompletedVisitsWithADuePlace) {

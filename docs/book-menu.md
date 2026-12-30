@@ -63,7 +63,7 @@ Open **Reading statistics** in a book to see the reading time and number of page
 **Lifetime** also counts books finished since lifetime tracking began.
 The book also has a progress bar and a speed in characters per minute.
 **Time left** estimates the time to finish this chapter and the book from the end of the displayed page.
-The [reading statistics](reading-stats.md#speed-and-time-left) use the pace of forward turns in this book.
+The [reading statistics](reading-stats.md#speed-and-time-left) give more weight to recent forward turns in this book.
 Back, Done or tapping a figure returns to the same item in the top list.
 
 ### Manage statistics

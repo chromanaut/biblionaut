@@ -20,6 +20,8 @@ constexpr std::size_t kAtPages = 28;
 constexpr std::size_t kAtCharacters = 36;
 constexpr std::size_t kAtPaceTime = 44;
 constexpr std::size_t kAtPaceCharacters = 52;
+constexpr std::size_t kAtRecentTime = 60;
+constexpr std::size_t kAtRecentCharacters = 64;
 
 std::string StatsPath(std::string_view name) {
   std::string path(kStatsFolder);
@@ -36,6 +38,7 @@ constexpr std::size_t kAtLength = kAtLast + 2;
 constexpr std::size_t kAtLongest = kAtLength + 2;
 // Shared by all three formats. Older files belong to generation zero.
 constexpr std::size_t kAtGeneration = 88;
+static_assert(kAtRecentCharacters + 8 <= kAtGeneration);
 static_assert(kAtLongest + 2 <= kAtGeneration && kAtGeneration + 4 <= core::kSlotAtChecksum);
 
 constexpr std::size_t kLifetimeTime = 12;
@@ -324,7 +327,7 @@ bool StatsStore::LoadBook(ReadingStats& stats, std::string_view name) noexcept {
   book.totals.paceTimeUs += saved.paceTimeUs;
   book.totals.paceCharacters += saved.paceCharacters;
   book.savedUs = saved.timeUs;
-  book.savedPaceUs = saved.paceTimeUs;
+  book.RestorePace(saved, core::LoadLe32(slot_, kAtRecentTime), core::LoadLe64(slot_, kAtRecentCharacters));
   book.attemptedUs += saved.timeUs;
   return true;
 }
@@ -337,8 +340,7 @@ bool StatsStore::SaveBook(ReadingStats& stats, std::string_view name, bool force
   // The library can return to the same visit. Save a snapshot without
   // adding the paused page to the running totals a second time.
   const ReadingStats::Totals totals = force ? stats.Read(now).book : book.totals;
-  if (totals.timeUs == book.savedUs && totals.paceTimeUs == book.savedPaceUs &&
-      book.finish != ReadingStats::Finish::kCounted) {
+  if (totals.timeUs == book.savedUs && book.unsavedSamples == 0 && book.finish != ReadingStats::Finish::kCounted) {
     return true;
   }
   book.attemptedUs = totals.timeUs;
@@ -364,6 +366,10 @@ bool StatsStore::WriteBook(ReadingStats& stats, std::string_view name, const Rea
   core::StoreLe64(slot_, kAtCharacters, totals.characters);
   core::StoreLe64(slot_, kAtPaceTime, totals.paceTimeUs);
   core::StoreLe64(slot_, kAtPaceCharacters, totals.paceCharacters);
+  if (totals.paceTimeUs != 0) {
+    core::StoreLe32(slot_, kAtRecentTime, book.recentTimeUs);
+    core::StoreLe64(slot_, kAtRecentCharacters, book.recentCharacters);
+  }
   if (!Commit(kBookKind, StatsPath(name))) {
     return false;
   }
@@ -372,7 +378,7 @@ bool StatsStore::WriteBook(ReadingStats& stats, std::string_view name, const Rea
   }
   stats.repairFinish_ = false;
   book.savedUs = totals.timeUs;
-  book.savedPaceUs = totals.paceTimeUs;
+  book.unsavedSamples = 0;
   return true;
 }
 

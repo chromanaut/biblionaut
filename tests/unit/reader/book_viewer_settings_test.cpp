@@ -11,6 +11,7 @@
 
 #include "core/light.h"
 #include "core/slot_file.h"
+#include "desk_fixture.h"
 #include "draw/font.h"
 #include "font_image.h"
 #include "haptics_fakes.h"
@@ -20,6 +21,7 @@
 #include "reader/book_viewer.h"
 #include "reader/card_paths.h"
 #include "reader/reader_settings.h"
+#include "reader/reading_stats.h"
 #include "reader/settings_file.h"
 #include "storage_fakes.h"
 #include "stream_fakes.h"
@@ -174,6 +176,72 @@ TEST(BookViewer, ChangingMarginsReflowsTheCurrentPageAndPersistsAcrossBooksAndRe
   EXPECT_EQ(fixture.viewer->Margin(), 40);
   fixture.Go(Button::kDown);
   EXPECT_EQ(fixture.Where(), "chapter 1 at 8+0");
+}
+
+// The installed sizes are 20 and 30. Supply a larger paragraph face through
+// the runtime size interface so a change also exercises real line layout.
+class ResizableText final : public bn::layout::ParagraphFace {
+ public:
+  bn::layout::BodyRange BodySizes(bn::draw::FamilyId) const noexcept override { return {30, 38}; }
+  bn::draw::Face For(std::string_view, std::uint16_t pixels) const noexcept override {
+    return pixels == 38 ? image.FaceAt(0) : bn::draw::Face{};
+  }
+
+  const std::vector<std::uint8_t> bytes =
+      bn::test::FontImageBytes({bn::test::TestFace(bn::test::kSerif, bn::test::kRegular, 38)});
+  bn::draw::FontImage image;
+};
+
+TEST(BookViewer, ReadingStatsKeepOnePageLimitWhenRuntimeResizingPreservesTheText) {
+  ResizableText text;
+  ASSERT_EQ(text.image.Open(text.bytes), bn::draw::FontStatus::kOk);
+  Fixture fixture;
+  fixture.paragraphFace = &text;
+  fixture.Book("book", {Short(3), Short(30)});
+  fixture.StartAgain();
+  ASSERT_EQ(fixture.viewer->Size(), 30);
+  fixture.Wait(70'000'000);
+  ASSERT_TRUE(fixture.ChooseText("Size", "38 px"));
+  ASSERT_EQ(fixture.viewer->Size(), 38);
+  ASSERT_EQ(fixture.viewer->Lines().size(), 3U);
+  fixture.Wait(60'000'000);
+  fixture.Go(Button::kDown);
+  const auto totals = fixture.viewer->Statistics();
+  EXPECT_EQ(totals.book.pages, 1U);
+  EXPECT_EQ(totals.book.characters, 6U);
+  EXPECT_EQ(totals.book.timeUs, bn::reader::ReadingStats::kMaximumUs);
+  EXPECT_EQ(totals.session.timeUs, totals.book.timeUs);
+  EXPECT_EQ(totals.book.paceTimeUs, 0U);
+}
+
+TEST(BookViewer, ReadingStatsDoNotTreatRuntimeReflowAsAForwardTurn) {
+  ResizableText text;
+  ASSERT_EQ(text.image.Open(text.bytes), bn::draw::FontStatus::kOk);
+  Fixture fixture;
+  fixture.paragraphFace = &text;
+  fixture.Book("book", {Short(60)});
+  fixture.StartAgain();
+  const auto original = fixture.viewer->Lines().size();
+  fixture.Wait(5'000'000);
+  ASSERT_TRUE(fixture.ChooseText("Size", "38 px", true));
+  const auto paused = fixture.viewer->Statistics().book;
+  ASSERT_EQ(paused.pages, 1U);
+  fixture.Wait(90'000'000);
+  fixture.Go(Button::kBack);
+  fixture.Go(Button::kBack);
+  ASSERT_EQ(fixture.viewer->Size(), 38);
+  ASSERT_EQ(fixture.Where(), "chapter 1 at 0+0");
+  const auto resized = fixture.viewer->Lines().size();
+  ASSERT_LT(resized, original);
+  fixture.Wait(7'000'000);
+  fixture.Go(Button::kDown);
+  const auto totals = fixture.viewer->Statistics().book;
+  EXPECT_EQ(totals.pages, 2U);
+  EXPECT_EQ(totals.characters, 2 * (original + resized));
+  EXPECT_EQ(totals.paceCharacters, 2 * resized);
+  EXPECT_GE(totals.paceTimeUs, 7'000'000U);
+  EXPECT_LT(totals.paceTimeUs, 7'100'000U);
+  EXPECT_EQ(totals.timeUs, paused.timeUs + totals.paceTimeUs);
 }
 
 TEST(BookViewer, PreservesAnExactSizeAcrossDenserAndRasterOnlyReadersUntilAnExplicitChoice) {

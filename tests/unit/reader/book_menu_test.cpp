@@ -968,6 +968,20 @@ TEST(BookMenu, GroupsReadingStatisticsAndReturnsToTheSameItem) {
   EXPECT_TRUE(fixture.owner.calls.empty());
 }
 
+TEST(BookMenu, UsesRecentPaceForSpeedAndBothTimeEstimates) {
+  Fixture fixture;
+  auto& stats = fixture.owner.stats;
+  stats.totals.book = {.paceTimeUs = 1'200'000'000, .paceCharacters = 10000};
+  stats.totals.recentUsPerCharacter = 60'000;
+  stats.progress = {
+      .bookLeft = 10000, .chapterLeft = 2000, .share = bn::reader::BookProgress::Share{.percent = 42, .exact = true}};
+  fixture.menu.Open();
+  ASSERT_EQ(fixture.Select(2), Took::kChanged);
+  EXPECT_EQ(fixture.menu.ShownText(5).value, "1000 chars/min");
+  EXPECT_EQ(fixture.menu.ShownText(6).value, "~2 min");
+  EXPECT_EQ(fixture.menu.ShownText(7).value, "~10 min");
+}
+
 TEST(BookMenu, DistinguishesMissingProgressFromLearningAndFinishing) {
   Fixture fixture;
   fixture.menu.Open();

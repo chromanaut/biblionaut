@@ -32,12 +32,21 @@ set(BN_ROOT "${CMAKE_CURRENT_SOURCE_DIR}")
 list(APPEND CMAKE_MODULE_PATH "${BN_ROOT}/cmake")
 
 # Keep compiler launchers supplied by a developer or a toolchain file.
-# In two worktrees the same preset has the same paths relative to its
-# build directory. Give ccache those paths and map the directory in the
-# debug information too, so a hit never points at the other worktree.
-if(BN_CCACHE AND UNIX AND NOT BN_CLANG_TIDY AND NOT BN_FUZZ)
+if(BN_CCACHE AND NOT BN_CLANG_TIDY AND NOT BN_FUZZ)
   find_program(bn_ccache ccache NO_CACHE)
-  if(bn_ccache)
+  if(bn_ccache AND CMAKE_CXX_COMPILER_ID STREQUAL "MSVC" AND CMAKE_GENERATOR MATCHES "^Ninja")
+    # /Zi writes debug information to a shared PDB. With /Z7 each object
+    # contains its own, so it can be restored independently of its peers.
+    if(NOT DEFINED CMAKE_MSVC_DEBUG_INFORMATION_FORMAT AND
+       NOT DEFINED CMAKE_C_COMPILER_LAUNCHER AND NOT DEFINED CMAKE_CXX_COMPILER_LAUNCHER)
+      set(CMAKE_MSVC_DEBUG_INFORMATION_FORMAT "$<$<CONFIG:Debug,RelWithDebInfo>:Embedded>")
+      set(CMAKE_C_COMPILER_LAUNCHER "${bn_ccache}")
+      set(CMAKE_CXX_COMPILER_LAUNCHER "${bn_ccache}")
+    endif()
+  elseif(bn_ccache AND UNIX)
+    # The same preset has the same relative paths in two worktrees.
+    # Map the build directory in debug information too, so a hit never
+    # points at the other worktree.
     foreach(language C CXX)
       if(NOT DEFINED CMAKE_${language}_COMPILER_LAUNCHER AND CMAKE_${language}_COMPILER_ID MATCHES "GNU|Clang")
         set(CMAKE_${language}_COMPILER_LAUNCHER env "CCACHE_BASEDIR=${BN_ROOT}" "${bn_ccache}")

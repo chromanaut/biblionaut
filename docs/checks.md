@@ -559,17 +559,33 @@ This is the output of one run:
 
 ## CI's compiler cache
 
-The host, window, threads and firmware builds in `ci.yml` use `ccache` on macOS and Linux.
-The job summary shows hits and misses, time spent building and time spent restoring and saving the cache.
-Compare a cold run with a later run of the same build, including both transfers in the total.
-The lint job still checks every source file.
-
+The host, window, threads and firmware builds in `ci.yml` use `ccache` (see [Building](building.md#reusing-compiled-files)).
+The lint job still checks every source file, and every build runs its usual tests and checks.
 On the project's Mac, the account that maintains Homebrew can install `ccache` once with `brew install ccache`.
-The runner keeps a cache per preset under `~/Library/Caches/biblionaut` across clean checkouts and builds normally if the tool is absent.
-GitHub's runners restore the newest cache for their system, architecture and preset or board and firmware configuration.
-Only pushes to `main` save caches, at most once per UTC day per configuration, so each pull request can reuse them without uploading a separate copy of every firmware build.
-Each cache has a size limit of 512 MB for a host preset or 192 MB for a firmware build.
-The compiler's contents, flags and inputs determine which files `ccache` can reuse from a snapshot.
+All presets on that runner share a 20 GB cache in `~/Library/Caches/biblionaut/ccache` across clean checkouts.
+If the program is missing, the build continues without caching.
+
+On GitHub's runners, each preset or board configuration saves under a distinct key so parallel jobs cannot overwrite one another.
+A job looks for today's snapshot, then the newest one for that configuration on the same system and processor architecture.
+If neither exists, `host` and `window` can start with one another's debug objects.
+Firmware jobs try the other configuration for the same board, then any board with the same chip.
+Each job restores at most one snapshot, and `ccache` checks the compiler, flags and inputs of each compilation before reusing it.
+The limits are 512 MB per host preset and 192 MB per firmware configuration.
+
+Pushes to `main` refresh the snapshots at most once per UTC day.
+When no snapshot for that exact configuration exists, a pull request from this repository can save one for its own reruns, even before the change reaches `main`.
+Forks and merge groups restore snapshots only.
+
+### Measuring the compiler cache
+
+1. Open a pull request from a branch in this repository and let CI finish.
+2. In Actions, rerun all jobs on that same commit, or run `gh run rerun RUN_ID`.
+3. Compare each build's `ccache` section in the two job summaries.
+   Check which snapshot it started with, how many compiler calls were cacheable and how many hit.
+   Compare the total time including restore and save with a similar uncached run.
+   A snapshot match alone does not show that any object was reused.
+4. Push a small change to one source file and check that the affected builds compile it while reusing unchanged objects.
+   Check the tests and compare time waiting for a runner separately from time spent building.
 
 ## CI's downloads
 
@@ -586,7 +602,7 @@ ESP-IDF, which `tools/setup-idf.sh` clones, is pinned by its release and by the 
 A tag can be moved to another commit, so the script checks the commit of what it cloned before it fetches the submodules or runs anything from the clone, and installs nothing from any other commit.
 CTest's `e2e.SetupIdf` runs the script against a repository that the test makes in place of ESP-IDF's.
 FreeType's pin is in `third_party/freetype/version.cmake`, which the host build and the render check's firmware build both read.
-No tool that watches for new releases reads a pin in a CMake file, so `tools/check-deps.py` compares each pin with the newest release of its project on GitHub: expat, FreeType, SDL, zlib, GoogleTest, ESP-IDF and the GSLX680 touch program.
+`tools/check-deps.py` compares the pins for expat, FreeType, SDL, zlib, GoogleTest, ESP-IDF, Windows ccache and the GSLX680 touch program with their newest releases on GitHub.
 The one that matters most is expat, since the firmware parses every book's XML with it, and its releases fix faults that a file can trigger.
 The newest release is the highest version among a project's releases that are neither drafts nor pre-releases.
 It is not the one GitHub calls latest, because a project such as ESP-IDF publishes releases of an older line after those of a newer one.

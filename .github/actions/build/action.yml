@@ -15,7 +15,6 @@ runs:
   steps:
     - name: Choose the compiler cache
       id: cache
-      if: runner.os != 'Windows'
       shell: bash
       env:
         VARIANT: ${{ inputs.preset || inputs.firmware }}
@@ -26,13 +25,26 @@ runs:
           exit 0
         fi
         if [[ $RUNNER_KIND == self-hosted ]]; then
-          echo "dir=$HOME/Library/Caches/biblionaut/$VARIANT" >> "$GITHUB_OUTPUT"
+          # The Mac runs one job at a time. All presets can use the same
+          # directory, outside the checkout that gets cleaned between jobs.
+          echo "dir=$HOME/Library/Caches/biblionaut/ccache" >> "$GITHUB_OUTPUT"
         else
-          # One snapshot per day and variant. Restore yesterday's until
-          # a push to main populates today's, even on a pull request.
-          prefix="ccache-v1-$RUNNER_OS-$RUNNER_ARCH-$VARIANT-"
+          # A distinct key lets parallel jobs save independently. Related
+          # builds must use the same path too, part of Actions' cache version.
+          case "$VARIANT" in
+            host|window) group=debug ;;
+            host-release|threads) group=$VARIANT ;;
+            x4-*) group=esp32c3 ;;
+            metalio4plus-*) group=esp32s31 ;;
+            t5-*|papers3-*|eegoreada4-*|metalio4-*) group=esp32s3 ;;
+            *) echo "::error::Unknown build $VARIANT"; exit 1 ;;
+          esac
+          family="ccache-v2-$RUNNER_OS-$RUNNER_ARCH-$group-"
+          prefix="$family$VARIANT-"
           {
-            echo "dir=$RUNNER_TEMP/ccache-$VARIANT"
+            echo "dir=$RUNNER_TEMP/ccache-$group"
+            echo "family=$family"
+            if [[ $group == esp* ]]; then echo "board=$family${VARIANT%-*}-"; fi
             echo "prefix=$prefix"
             echo "key=$prefix$(date -u +%F)"
           } >> "$GITHUB_OUTPUT"
@@ -46,7 +58,10 @@ runs:
       with:
         path: ${{ steps.cache.outputs.dir }}
         key: ${{ steps.cache.outputs.key }}
-        restore-keys: ${{ steps.cache.outputs.prefix }}
+        restore-keys: |
+          ${{ steps.cache.outputs.prefix }}
+          ${{ steps.cache.outputs.board }}
+          ${{ steps.cache.outputs.family }}
 
     - name: Compile and link
       id: build
@@ -55,11 +70,12 @@ runs:
         PRESET: ${{ inputs.preset }}
         FIRMWARE_OPTIONS: ${{ inputs.options }}
         CCACHE_DIR: ${{ steps.cache.outputs.dir }}
-        CCACHE_MAXSIZE: ${{ inputs.preset && '512M' || '192M' }}
+        CCACHE_MAXSIZE: ${{ runner.environment == 'self-hosted' && '20G' || inputs.preset && '512M' || '192M' }}
         CCACHE_COMPILERCHECK: content
       run: |
         if [[ -n $CCACHE_DIR ]]; then
           echo "start=$(date +%s)" >> "$GITHUB_OUTPUT"
+          ccache --version
           ccache --zero-stats
         fi
         if [[ -n $PRESET ]]; then
@@ -71,11 +87,23 @@ runs:
         if [[ -n $CCACHE_DIR ]]; then
           echo "end=$(date +%s)" >> "$GITHUB_OUTPUT"
           ccache --show-stats > "$RUNNER_TEMP/ccache-stats"
+          # A restored archive can still yield no usable compiler calls,
+          # for instance when a new toolchain introduces an unsupported flag.
+          if ! ccache --print-stats | awk '$1 ~ /^(direct_cache_hit|preprocessed_cache_hit|cache_miss)$/ { n += $2 } END { exit !n }'; then
+            echo "::warning::No cacheable compilations for this build"
+            ccache --show-stats --verbose
+          fi
         fi
 
     - name: Save compiler cache
       id: save
-      if: steps.cache.outputs.key && github.event_name == 'push' && steps.restore.outputs.cache-hit != 'true'
+      # Main refreshes each variant daily. Before a matching snapshot
+      # exists, a same-repository PR can seed its own reruns.
+      if: >-
+        steps.cache.outputs.key && steps.restore.outputs.cache-hit != 'true' &&
+        (github.event_name == 'push' ||
+         (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository &&
+          !startsWith(steps.restore.outputs.cache-matched-key, steps.cache.outputs.prefix)))
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ steps.cache.outputs.dir }}
@@ -86,19 +114,26 @@ runs:
       shell: bash
       env:
         VARIANT: ${{ inputs.preset || inputs.firmware }}
+        MATCH: ${{ steps.restore.outputs.cache-matched-key }}
         RESTORED: ${{ steps.restore.outcome }}
         SAVED: ${{ steps.save.outcome }}
         START: ${{ steps.cache.outputs.start }}
         BUILD_START: ${{ steps.build.outputs.start }}
         BUILD_END: ${{ steps.build.outputs.end }}
       run: |
+        source="the persistent local cache"
         restore=skipped
         save=skipped
-        if [[ $RESTORED == success ]]; then restore="$((BUILD_START - START)) s"; fi
+        if [[ $RESTORED == success ]]; then
+          source="${MATCH:-an empty cache}"
+          restore="$((BUILD_START - START)) s"
+        fi
         if [[ $SAVED == success ]]; then save="$(($(date +%s) - BUILD_END)) s"; fi
         {
           echo "### ccache ($VARIANT)"
-          echo "Restore $restore · Build $((BUILD_END - BUILD_START)) s · Save $save"
+          echo "Started with $source."
+          echo
+          echo "Restore $restore · Build $((BUILD_END - BUILD_START)) s · Save $save · Total $(($(date +%s) - START)) s"
           echo
           sed 's/^/    /' "$RUNNER_TEMP/ccache-stats"
         } >> "$GITHUB_STEP_SUMMARY"

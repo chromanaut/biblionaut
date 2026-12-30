@@ -301,6 +301,14 @@ The optional `builtin-fonts` partition also includes the original Noto Serif, No
   Not in this repository.
 - **Shipped in firmware**: No.
 
+### ccache
+
+[ccache](https://ccache.dev/) caches C and C++ compilations on the build computer.
+CI installs 4.14.4 on Windows and checks the archive against the SHA-256 in `.github/workflows/ci.yml`.
+Elsewhere the build uses the installed copy if available.
+The [license](https://github.com/ccache/ccache/blob/v4.14.4/LICENSE.adoc) is GPL-3.0-or-later.
+The tool runs during the build and ships in neither the desktop application nor the firmware.
+
 ### libFuzzer
 
 [libFuzzer](https://llvm.org/docs/LibFuzzer.html), part of LLVM.

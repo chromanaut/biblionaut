@@ -272,6 +272,19 @@ jobs:
             }
           }
 
+      - name: Install ccache (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ccacheVersion = '4.14.4'
+          $sha256 = 'e3084bd3660319dd27d561edb95e33a926b11ca1617985ea50ed8a2ec24fe80e'
+          $name = "ccache-$ccacheVersion-windows-x86_64"
+          $zip = Join-Path $env:RUNNER_TEMP "$name.zip"
+          Invoke-WebRequest "https://github.com/ccache/ccache/releases/download/v$ccacheVersion/$name.zip" -OutFile $zip -MaximumRetryCount 3
+          if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne $sha256) { throw "Unexpected ccache archive" }
+          Expand-Archive $zip -DestinationPath $env:RUNNER_TEMP
+          Join-Path $env:RUNNER_TEMP $name | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+
       # The packages SDL builds its X11 and Wayland drivers from: the list in
       # docs/panel-and-buttons.md, which this step checks.
       - name: Install what the window needs (Linux)

@@ -9,6 +9,8 @@
 #include "core/trace_stream.h"
 #include "reader/device_menu.h"
 #include "reader/device_settings.h"
+#include "reader/library_stats.h"
+#include "reader/library_tabs.h"
 #include "ui/control_menu.h"
 #include "ui/control_session.h"
 #include "ui/menu.h"
@@ -16,8 +18,8 @@
 
 namespace bn::reader {
 
-// The menu of the settings' tab beside the library: the device's settings
-// (reader/device_menu.h), with the tabs over the first list. The settings' screen
+// The Settings and Stats menus beside the library share one set of controls.
+// Only Settings accepts changes. The settings' screen
 // (reader/settings_screen.h) shows it, and so does the desktop's preview.
 //
 // A setting applies at once. The menu stays open whatever the reader chooses:
@@ -30,7 +32,7 @@ class SettingsMenu final : private ui::ControlMenuSource {
 
   // Opens the menu at its first row. `touch` is whether the reader last used the
   // screen, and not a button, and `hints` whether the device has a row of buttons.
-  void Open(bool touch, bool hints) noexcept;
+  void Open(bool touch, bool hints, LibraryTab tab = LibraryTab::kSettings, LibraryStats stats = {}) noexcept;
   // The menu, to draw it and to ask what it shows. Presses and events go to Take()
   // and TakeEvent() instead.
   ui::ControlMenu& Shown() noexcept { return menu_; }
@@ -50,15 +52,25 @@ class SettingsMenu final : private ui::ControlMenuSource {
   void ChoiceSaved() noexcept { choiceMade_ = false; }
 
  private:
-  // The lists and the page of controls, which are all the device's.
+  static constexpr std::uint16_t kStats = 1;
   std::string MenuTitle(std::uint16_t list) const override;
-  std::size_t MenuCount(std::uint16_t list) const override { return device_.Count(list); }
-  ui::MenuItem MenuItemAt(std::uint16_t list, std::size_t index) const override { return device_.ItemAt(list, index); }
-  ui::MenuText MenuTextAt(std::uint16_t list, std::size_t index) const override { return device_.TextAt(list, index); }
+  std::size_t MenuCount(std::uint16_t list) const override {
+    return list == kStats ? stats_.Count() : device_.Count(list);
+  }
+  ui::MenuItem MenuItemAt(std::uint16_t list, std::size_t index) const override {
+    return list == kStats ? stats_.ItemAt(index) : device_.ItemAt(list, index);
+  }
+  ui::MenuText MenuTextAt(std::uint16_t list, std::size_t index) const override {
+    return list == kStats ? stats_.TextAt(index) : device_.TextAt(list, index);
+  }
+  ui::MenuHeading MenuHeadingAt(std::uint16_t list, std::size_t index) const override {
+    return list == kStats ? stats_.HeadingAt(index) : ui::MenuHeading{};
+  }
+  bool MenuRepeatsHeadings(std::uint16_t list) const override { return list == kStats; }
   bool MenuSingleLine(std::uint16_t list) const override { return DeviceMenu::SingleLine(list); }
   std::string_view MenuLeave(std::uint16_t list) const override;
   std::string_view MenuVerb(std::uint16_t list) const override {
-    return device_.Verb(list, menu_.Lists().TheMenu().Mark());
+    return list == kStats ? "Done" : device_.Verb(list, menu_.Lists().TheMenu().Mark());
   }
   ui::MenuAfter MenuChoose(std::uint16_t list, std::size_t index) override;
   std::string PageTitle(std::uint16_t /*page*/) const override { return std::string(DeviceMenu::kLightTitle); }
@@ -67,6 +79,7 @@ class SettingsMenu final : private ui::ControlMenuSource {
 
   ui::ControlMenu menu_{*this};
   DeviceMenu device_;
+  LibraryStats stats_;
   bool choiceMade_ = false;
 };
 

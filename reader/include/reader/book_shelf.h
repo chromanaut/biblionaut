@@ -232,7 +232,7 @@ class BookShelf final {
   // the place it holds until the reader turns to another page.
   bool ReadPlace() noexcept;
   bool ResetStats(ReadingStats& stats, ReadingStats::Scope scope) noexcept;
-  void ReadStats(ReadingStats& stats) noexcept;
+  bool ReadStats(ReadingStats& stats) noexcept;
   void SaveStats(ReadingStats& stats, bool force) noexcept;
   const epub::SavedPlace& Left() const noexcept { return left_; }
   // KeepPlace() keeps the place of a page shown: in `chapter`, beginning at

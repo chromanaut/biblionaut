@@ -16,6 +16,7 @@
 #include "reader/book_viewer.h"
 #include "reader/device_settings.h"
 #include "reader/library_screen.h"
+#include "reader/library_tabs.h"
 #include "reader/settings_screen.h"
 #include "reader/settings_session.h"
 #include "reader/workspace.h"
@@ -72,7 +73,7 @@ class Shell final : public ui::Screen {
   bool Resting() const noexcept override;
   bool WorkWaiting() const noexcept override;
   bool Idle() const noexcept override;
-  // The library and the settings, each while it shows.
+  // The library and the screen shared by Settings and Stats.
   const LibraryScreen* Library() const noexcept { return view_ == View::kLibrary ? &library_ : nullptr; }
   const SettingsScreen* Settings() const noexcept { return settingsScreen_.get(); }
   bool WantsLightSleep() const noexcept override { return book_.WantsLightSleep(); }
@@ -93,7 +94,7 @@ class Shell final : public ui::Screen {
   // Shows the library, after the book or after the settings. `touch` is whether
   // the reader last used the screen, and not a button.
   void EnterLibrary(bool touch) noexcept;
-  void EnterSettings() noexcept;
+  void EnterTab(LibraryTab tab, bool touch) noexcept;
   // What a turn does while the library, or the settings, show.
   void LibraryTurn() noexcept;
   void SettingsTurn() noexcept;

@@ -1,8 +1,9 @@
 screen menu-books --device x3 --margin 24 --size 34
-image screen-menu-books-x3.png: 528x792, x3, margin 24, 4 levels: glyphs 280, checksum 8917a0eb
-area 0 0 264 60 inverted
-text 86 39 177 sans bold 22 |Library
-text 355 39 438 sans regular 22 |Settings
+image screen-menu-books-x3.png: 528x792, x3, margin 24, 4 levels: glyphs 284, checksum a7bad498
+area 0 0 176 60 inverted
+text 42 39 133 sans bold 22 |Library
+text 223 39 306 sans regular 22 |Settings
+text 415 39 465 sans regular 22 |Stats
 area 0 60 528 63 ink 3
 text 25 96 127 sans bold 22 |Continue
 text 410 96 504 sans regular 22 |48 books

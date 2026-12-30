@@ -19,6 +19,7 @@
 #include "reader/app.h"
 #include "reader/card_paths.h"
 #include "reader/device_menu.h"
+#include "reader/library_tabs.h"
 #include "reader/reader_settings.h"
 #include "reader/settings_file.h"
 #include "reader/settings_session.h"
@@ -140,7 +141,7 @@ TEST(SettingsScreen, ListsTheDevicesSettingsUnderTheTabs) {
   EXPECT_EQ(at.screen.Menu().Title(), "Settings");
   EXPECT_EQ(at.screen.Menu().Mark(), 0U);
   const bn::ui::MenuDrawer::Frame frame = at.Lists().ListFrame();
-  ASSERT_EQ(frame.tabs.names.size(), 2U);
+  ASSERT_EQ(frame.tabs.names.size(), 3U);
   EXPECT_EQ(frame.tabs.names[frame.tabs.shown], "Settings");
   EXPECT_FALSE(frame.title);
   const bn::ui::MenuSource& source = at.Lists().TheMenu().Source();
@@ -252,7 +253,7 @@ TEST(SettingsScreen, MovesASliderWhileThePanelRefreshesAndSavesItOnceItsPageClos
   EXPECT_EQ(at.device.LinesThatBegin("book: its settings are saved").size(), 1U);
 }
 
-TEST(SettingsScreen, LeavesForTheLibraryAtBackAndAtItsTab) {
+TEST(SettingsScreen, LeavesForTheRequestedTabOrBackToTheLibrary) {
   for (const Button button : {Button::kBack, Button::kLeft, Button::kRight}) {
     Settings at;
     at.Enter();
@@ -262,7 +263,9 @@ TEST(SettingsScreen, LeavesForTheLibraryAtBackAndAtItsTab) {
     EXPECT_TRUE(at.screen.Done());
     EXPECT_FALSE(at.screen.WorkWaiting());
     EXPECT_FALSE(at.screen.Touched());
-    // The desk is free, and the press after that one is the library's.
+    EXPECT_EQ(at.screen.TabAsked(),
+              button == Button::kRight ? bn::reader::LibraryTab::kStats : bn::reader::LibraryTab::kLibrary);
+    // The desk is free, and the press after that one belongs to the next tab.
     EXPECT_TRUE(at.desk.panel.Glyphs().empty());
     EXPECT_EQ(at.desk.fonts.Held(), 0U);
     const std::optional<bn::core::InputEvent> next = at.screen.NextInput();
@@ -278,7 +281,7 @@ TEST(SettingsScreen, LeavesForTheLibraryAtATapOnItsTabAndAtASwipeFromTheEdge) {
   Settings tapped;
   tapped.Enter(true, false);
   EXPECT_FALSE(tapped.Lists().ListFrame().mark);
-  tapped.Tap(750, 5);
+  tapped.Tap(500, 5);
   EXPECT_FALSE(tapped.screen.Done()) << "its own tab";
   tapped.Tap(250, 5);
   EXPECT_TRUE(tapped.screen.Done());
@@ -321,10 +324,10 @@ TEST(SettingsScreen, TakesTheMarkAwayAtATouchThatDoesNothingElse) {
   at.Enter();
   const std::size_t refreshes = at.device.display.Count(Op::kRefresh);
   EXPECT_TRUE(at.Lists().ListFrame().mark);
-  at.Tap(750, 5);
+  at.Tap(500, 5);
   EXPECT_FALSE(at.Lists().ListFrame().mark);
   EXPECT_EQ(at.device.display.Count(Op::kRefresh), refreshes + 1);
-  at.Tap(750, 5);
+  at.Tap(500, 5);
   EXPECT_EQ(at.device.display.Count(Op::kRefresh), refreshes + 1);
   EXPECT_FALSE(at.screen.Done());
 }

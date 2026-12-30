@@ -556,6 +556,11 @@ class BookViewer final : public ui::Screen, private BookMenu::Owner, private Dev
   // the tour is done.
   std::uint64_t SleepAfterUs() const noexcept override { return tour_.Running() ? 0 : sleepAfterUs_; }
 
+  // The library can ask for the shared totals before any book has opened.
+  // A failed read can be retried the next time the tab opens.
+  const ReadingStats* LibraryStatistics() noexcept {
+    return !tour_.On() && shelf_.ReadStats(stats_) ? &stats_ : nullptr;
+  }
   ReadingStats::Snapshot Statistics() const noexcept { return stats_.Read(clock_.NowUs()); }
   State CurrentState() const noexcept { return state_; }
   // The name of the book that is open, or was last chosen.

@@ -6,6 +6,8 @@
 #include "core/clock.h"
 #include "core/input.h"
 #include "core/trace_stream.h"
+#include "reader/library_tabs.h"
+#include "reader/reading_stats.h"
 #include "reader/settings_menu.h"
 #include "reader/settings_session.h"
 #include "ui/desk.h"
@@ -14,8 +16,7 @@
 
 namespace bn::reader {
 
-// The settings beside the library, which the reader comes to from the library's
-// tabs: the device's settings, which are the same for every book. It has the panel
+// The Settings and Stats tabs share a screen beside the library. It has the panel
 // while it shows, and draws at the shell's desk (docs/screens.md).
 //
 // It writes what the reader chose to the card while the panel refreshes to show the
@@ -39,7 +40,8 @@ class SettingsScreen final {
   ~SettingsScreen() = default;
 
   // Call once, when the desk is free. The mark begins on the first setting.
-  void Enter(std::uint16_t margin, bool touch, bool hints) noexcept;
+  void Enter(std::uint16_t margin, bool touch, bool hints, LibraryTab tab = LibraryTab::kSettings,
+             const ReadingStats* stats = nullptr) noexcept;
   void OnInput(const core::InputEvent& event) noexcept;
   void Tick() noexcept;
   void Sleep() noexcept;
@@ -48,9 +50,10 @@ class SettingsScreen final {
   bool Idle() const noexcept;
   bool WorkWaiting() const noexcept;
 
-  // Once Done(), the desk is free, and the library is to show again.
+  // Once Done(), the desk is free, and the shell switches tabs.
   bool Done() const noexcept { return done_; }
-  // Presses after the one that left belong to the library.
+  LibraryTab TabAsked() const noexcept { return tabAsked_; }
+  // Presses after the one that left belong to the next tab.
   std::optional<core::InputEvent> NextInput() noexcept { return input_.NextInput(); }
   // Whether the reader last used the screen, and not a button.
   bool Touched() const noexcept { return menu_.Shown().Lists().Frame().touch; }
@@ -74,6 +77,7 @@ class SettingsScreen final {
   std::uint16_t margin_ = 0;
   bool drawDue_ = false;
   bool done_ = false;
+  LibraryTab tabAsked_ = LibraryTab::kLibrary;
 };
 
 }  // namespace bn::reader

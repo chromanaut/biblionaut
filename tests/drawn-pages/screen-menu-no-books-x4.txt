@@ -1,8 +1,9 @@
 screen menu-no-books --device x4 --margin 8 --size 34
-image screen-menu-no-books-x4.png: 480x800, x4, margin 8, 4 levels: glyphs 93, checksum ef89088c
-area 0 0 240 60 inverted
-text 74 39 165 sans bold 22 |Library
-text 319 39 402 sans regular 22 |Settings
+image screen-menu-no-books-x4.png: 480x800, x4, margin 8, 4 levels: glyphs 98, checksum a9c8ff89
+area 0 0 160 60 inverted
+text 34 39 125 sans bold 22 |Library
+text 199 39 282 sans regular 22 |Settings
+text 375 39 425 sans regular 22 |Stats
 area 0 60 480 63 ink 3
 text 20 98 146 sans bold 26 |No books
 area 0 117 480 120 ink 3

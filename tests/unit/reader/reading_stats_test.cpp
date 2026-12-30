@@ -352,6 +352,113 @@ TEST(BookViewer, ReadingStatsApplyClockSetupAndCorrectionsWhileTheBookIsOpen) {
   EXPECT_EQ(clock.reads, 4);
 }
 
+TEST(Shell, LibraryStatsLoadHistoryWithoutAnOpenBookAndNeverCountBrowsing) {
+  Fixture fixture;
+  LocalClock clock;
+  fixture.wallClock = &clock;
+  fixture.openFirst = false;
+  ReadingStats saved;
+  StatsStore store(fixture.storage);
+  saved.StartCalendar(kNewYear, 0);
+  saved.ChooseGoal(5);
+  for (const auto* name : {"a.epub", "b.epub"}) {
+    saved.OpenBook(name, {});
+    saved.BeginPage(0, 100, true);
+    saved.EndPage(90'000'000);
+    ASSERT_TRUE(store.Save(saved, name, true, 90'000'000));
+    saved.CloseBook(90'000'000);
+  }
+  fixture.StartAgain();
+  ASSERT_NE(fixture.shell->Library(), nullptr);
+  const int writes = fixture.storage.writes;
+  fixture.Go(Button::kLeft);
+  ASSERT_NE(fixture.shell->Settings(), nullptr);
+  const auto& menu = fixture.shell->Settings()->Menu();
+  ASSERT_EQ(menu.Title(), "Reading statistics");
+  ASSERT_EQ(menu.Count(), 17U);
+  EXPECT_EQ(menu.TextAt(0).value, "3 min");
+  EXPECT_EQ(menu.TextAt(1).value, "2");
+  EXPECT_EQ(menu.TextAt(2).value, "2");
+  EXPECT_EQ(menu.TextAt(3).value, "0 sec");
+  EXPECT_EQ(menu.TextAt(4).value, "0");
+  EXPECT_EQ(menu.TextAt(5).value, "5 min");
+  EXPECT_EQ(menu.TextAt(6).label, "Today");
+  EXPECT_EQ(menu.TextAt(6).percent, 60);
+  EXPECT_EQ(menu.TextAt(7).label, "Yesterday");
+  EXPECT_EQ(menu.TextAt(13).value, "3 min");
+  EXPECT_EQ(menu.TextAt(14).value, "1");
+  EXPECT_EQ(menu.TextAt(15).value, "1 day");
+  EXPECT_EQ(menu.TextAt(16).value, "1 day");
+  const auto reads = fixture.storage.reads.size();
+  fixture.Wait(200'000'000);
+  fixture.Go(Button::kDown);
+  EXPECT_EQ(fixture.storage.reads.size(), reads);
+  EXPECT_EQ(fixture.storage.writes, writes);
+  EXPECT_EQ(fixture.viewer->Statistics().session.pages, 0U);
+  fixture.Go(Button::kConfirm);
+  ASSERT_NE(fixture.shell->Library(), nullptr);
+}
+
+TEST(Shell, StatsTabWithoutAClockShowsTotalsAndPreservesThePausedPage) {
+  Fixture fixture;
+  fixture.Book("book", {Short(30)});
+  fixture.StartAgain();
+  fixture.Wait(10'000'000);
+  ASSERT_TRUE(fixture.Choose({"Books"}, true));
+  const auto paused = fixture.viewer->Statistics().session;
+  fixture.TouchAt(fixture.viewer->PageWidth() * 5 / 6, 1);
+  fixture.Settle();
+  ASSERT_NE(fixture.shell->Settings(), nullptr);
+  const auto& menu = fixture.shell->Settings()->Menu();
+  ASSERT_EQ(menu.Title(), "Reading statistics");
+  ASSERT_EQ(menu.Count(), 5U);
+  EXPECT_EQ(menu.TextAt(1).value, "1");
+  EXPECT_EQ(menu.TextAt(3).value, menu.TextAt(0).value);
+  EXPECT_EQ(menu.TextAt(4).value, "1");
+  EXPECT_TRUE(fixture.shell->Settings()->Touched());
+  fixture.Wait(200'000'000);
+  fixture.TouchAt(fixture.viewer->PageWidth() / 2, 1);
+  fixture.Settle();
+  ASSERT_NE(fixture.shell->Settings(), nullptr);
+  EXPECT_EQ(fixture.shell->Settings()->Menu().Title(), "Settings");
+  fixture.Press(Button::kRight);
+  fixture.Press(Button::kDown);
+  fixture.Settle();
+  ASSERT_NE(fixture.shell->Settings(), nullptr);
+  EXPECT_EQ(fixture.shell->Settings()->Menu().Title(), "Reading statistics");
+  EXPECT_EQ(fixture.shell->Settings()->Menu().Mark(), 1U);
+  fixture.Go(Button::kBack);
+  ASSERT_NE(fixture.shell->Library(), nullptr);
+  EXPECT_EQ(fixture.viewer->Statistics().session.timeUs, paused.timeUs);
+  fixture.Go(Button::kBack);
+  EXPECT_EQ(fixture.viewer->Statistics().session.pages, 1U);
+  EXPECT_LT(fixture.viewer->Statistics().session.timeUs, paused.timeUs + 100'000);
+}
+
+TEST(Shell, LibraryStatsRetryUnreadHistoryAndCanSleepOnTheTab) {
+  Fixture fixture;
+  fixture.openFirst = false;
+  ReadingStats saved;
+  saved.OpenBook("old.epub", {});
+  saved.BeginPage(0, 100);
+  saved.EndPage(12'000'000);
+  StatsStore store(fixture.storage);
+  ASSERT_TRUE(store.Save(saved, "old.epub", true, 0));
+  fixture.StartAgain();
+  fixture.storage.failReads = true;
+  fixture.Go(Button::kLeft);
+  ASSERT_NE(fixture.shell->Settings(), nullptr);
+  EXPECT_EQ(fixture.shell->Settings()->Menu().TextAt(0).label, "Statistics unavailable");
+  fixture.storage.failReads = false;
+  fixture.Go(Button::kBack);
+  fixture.Go(Button::kLeft);
+  ASSERT_NE(fixture.shell->Settings(), nullptr);
+  EXPECT_EQ(fixture.shell->Settings()->Menu().TextAt(0).value, "12 sec");
+  fixture.shell->Sleep();
+  fixture.Settle();
+  EXPECT_TRUE(fixture.shell->Resting());
+}
+
 void SetClockFromLibrary(Fixture& fixture) {
   ASSERT_NE(fixture.shell->Library(), nullptr);
   fixture.Go(Button::kRight);

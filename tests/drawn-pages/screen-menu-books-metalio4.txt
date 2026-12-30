@@ -1,8 +1,9 @@
 screen menu-books --device metalio4 --margin 8 --size 34
-image screen-menu-books-metalio4.png: 480x800, metalio4, margin 8, 4 levels: glyphs 234, checksum fc21ec4c
-area 0 0 240 60 inverted
-text 74 39 165 sans bold 22 |Library
-text 319 39 402 sans regular 22 |Settings
+image screen-menu-books-metalio4.png: 480x800, metalio4, margin 8, 4 levels: glyphs 239, checksum ba601b49
+area 0 0 160 60 inverted
+text 34 39 125 sans bold 22 |Library
+text 199 39 282 sans regular 22 |Settings
+text 375 39 425 sans regular 22 |Stats
 area 0 60 480 63 ink 3
 text 21 96 123 sans bold 22 |Continue
 text 366 96 460 sans regular 22 |48 books
@@ -48,8 +49,9 @@ area 0 650 480 652 ink 1
 area 0 728 480 730 ink 3
 text 213 774 269 sans regular 22 |1 of 8
 text 401 774 460 sans regular 22 |Next ›
-tap 0 0 240 63 tab 0
-tap 240 0 480 63 tab 1
+tap 0 0 160 63 tab 0
+tap 160 0 320 63 tab 1
+tap 320 0 480 63 tab 2
 tap 0 122 480 249 item 0
 tap 0 308 480 394 item 1
 tap 0 394 480 480 item 2

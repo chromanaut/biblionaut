@@ -7,7 +7,6 @@
 #include <span>
 #include <string>
 #include <string_view>
-#include <utility>
 #include <vector>
 
 #include "core/input.h"
@@ -63,7 +62,7 @@ void LibraryScreen::Enter(bool open, std::uint16_t margin, bool touch, bool hint
   menu_.ForgetDrawn();
   menu_.UseFrame({.touch = touch, .hints = hints, .mark = !touch, .back = open});
   menu_.UseTabs(TabsOver(LibraryTab::kLibrary));
-  settingsAsked_ = false;
+  tabAsked_ = LibraryTab::kLibrary;
   input_.ClearQueue();
   rowsCount_ = 0;
   rowsDue_ = false;
@@ -662,14 +661,16 @@ void LibraryScreen::Take(const ui::ScreenPress& press) noexcept {
   // A touch that does nothing else still has the list drawn without the mark.
   const bool markGone = press.touch && menu_.NoteTouch();
   const ui::Menu::Result result = menu_.Take(press);
-  settingsAsked_ = menu_.TakeTab() == std::size_t{std::to_underlying(LibraryTab::kSettings)};
+  if (const auto tab = menu_.TakeTab()) {
+    tabAsked_ = static_cast<LibraryTab>(*tab);
+  }
   // On the note that there are no books, Confirm looks for them again, and so does
   // a tap anywhere but on the tabs.
   const bool noBooks = list_.MenuCount(0) == 0;
   const bool again =
       noBooks && press.swipe == ui::Swipe::kNone &&
       (press.touch ? menu_.TapOf(press).kind != ui::MenuTap::Kind::kTab : press.action == ui::Action::kSelect);
-  if (result == ui::Menu::Result::kClosed || settingsAsked_ || again) {
+  if (result == ui::Menu::Result::kClosed || tabAsked_ != LibraryTab::kLibrary || again) {
     last_ = ui::EventOf(press);
     empty_ = again;
     // A row chosen is on the page drawn, whose books the list holds.

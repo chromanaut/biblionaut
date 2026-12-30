@@ -28,6 +28,7 @@
 #include "reader/book_shelf.h"
 #include "reader/card_paths.h"
 #include "reader/library_index.h"
+#include "reader/library_tabs.h"
 #include "reader/listed_book.h"
 #include "reader/page_memory.h"
 #include "reader/page_pictures.h"
@@ -47,6 +48,7 @@ using bn::core::InputEventKind;
 using bn::reader::BookProgress;
 using bn::reader::BookShelf;
 using bn::reader::LibraryScreen;
+using bn::reader::LibraryTab;
 using bn::reader::ListedBook;
 using bn::ui::RowPicture;
 using bn::ui::RowPictureSize;
@@ -1471,8 +1473,8 @@ TEST(LibraryScreen, LeavesForTheSettingsAtTheirTabWithoutChoosingABook) {
     library.screen.Enter(true, 8, touch, !touch);
     library.Settle();
     if (touch) {
-      library.screen.OnInput({.kind = InputEventKind::kTouch, .across = 900, .down = 5});
-      library.screen.OnInput({.kind = InputEventKind::kTouchLift, .across = 900, .down = 5});
+      library.screen.OnInput({.kind = InputEventKind::kTouch, .across = 500, .down = 5});
+      library.screen.OnInput({.kind = InputEventKind::kTouchLift, .across = 500, .down = 5});
     } else {
       library.Press(Button::kUp);
       library.Settle();
@@ -1484,7 +1486,7 @@ TEST(LibraryScreen, LeavesForTheSettingsAtTheirTabWithoutChoosingABook) {
     }
     library.Settle();
     ASSERT_TRUE(library.screen.Done());
-    EXPECT_TRUE(library.screen.SettingsAsked());
+    EXPECT_EQ(library.screen.TabAsked(), LibraryTab::kSettings);
     EXPECT_FALSE(library.screen.Chosen());
     EXPECT_FALSE(library.screen.Empty());
     EXPECT_EQ(library.screen.Touched(), touch);
@@ -1496,7 +1498,7 @@ TEST(LibraryScreen, LeavesForTheSettingsAtTheirTabWithoutChoosingABook) {
     library.screen.Enter(true, 8, touch, !touch);
     library.Settle();
     EXPECT_FALSE(library.screen.Done());
-    EXPECT_FALSE(library.screen.SettingsAsked());
+    EXPECT_EQ(library.screen.TabAsked(), LibraryTab::kLibrary);
     EXPECT_EQ(library.screen.List().Mark(), 0U);
   }
 }
@@ -1528,7 +1530,7 @@ TEST(LibraryScreen, LooksForBooksAgainOnlyWhereItFoundNoneAndTheReaderAsks) {
   library.Settle();
   ASSERT_TRUE(library.screen.Done());
   EXPECT_TRUE(library.screen.Empty());
-  EXPECT_FALSE(library.screen.SettingsAsked());
+  EXPECT_EQ(library.screen.TabAsked(), LibraryTab::kLibrary);
 
   // A tap anywhere looks again, and there is a row that says so.
   for (const bool onRow : {true, false}) {
@@ -1545,14 +1547,14 @@ TEST(LibraryScreen, LooksForBooksAgainOnlyWhereItFoundNoneAndTheReaderAsks) {
 
   // The settings are there all the same.
   enter(true);
-  touch(900, 5, 900);
+  touch(500, 5, 500);
   ASSERT_TRUE(library.screen.Done());
-  EXPECT_TRUE(library.screen.SettingsAsked());
+  EXPECT_EQ(library.screen.TabAsked(), LibraryTab::kSettings);
   EXPECT_FALSE(library.screen.Empty());
   enter(false);
   library.Press(Button::kLeft);
   library.Settle();
-  EXPECT_TRUE(library.screen.SettingsAsked());
+  EXPECT_EQ(library.screen.TabAsked(), LibraryTab::kStats);
 }
 
 TEST(LibraryScreen, SwipingRightReturnsToTheOpenBookWithoutChoosingARow) {

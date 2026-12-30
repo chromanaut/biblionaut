@@ -1,12 +1,13 @@
 screen menu-books-tabs --device x4 --margin 8 --size 34
-image screen-menu-books-tabs-x4.png: 480x800, x4, margin 8, 4 levels: glyphs 254, checksum 6d05cd1b
-area 0 0 240 60 inverted
-area 6 6 234 9 ink 3
+image screen-menu-books-tabs-x4.png: 480x800, x4, margin 8, 4 levels: glyphs 259, checksum 3505fd21
+area 0 0 160 60 inverted
+area 6 6 154 9 ink 3
 area 6 6 9 54 ink 3
-area 231 6 234 54 ink 3
-text 74 39 165 sans bold 22 |Library
-text 319 39 402 sans regular 22 |Settings
-area 6 51 234 54 ink 3
+area 151 6 154 54 ink 3
+text 34 39 125 sans bold 22 |Library
+text 199 39 282 sans regular 22 |Settings
+text 375 39 425 sans regular 22 |Stats
+area 6 51 154 54 ink 3
 area 0 60 480 63 ink 3
 text 21 96 123 sans bold 22 |Continue
 text 366 96 460 sans regular 22 |48 books

@@ -1,8 +1,9 @@
 screen menu-books --device t5 --margin 8 --size 34
-image screen-menu-books-t5.png: 540x960, t5, margin 8, 4 levels: glyphs 270, checksum b7e1e16c
-area 0 0 270 69 inverted
-text 79 45 191 sans bold 26 |Library
-text 357 45 454 sans regular 26 |Settings
+image screen-menu-books-t5.png: 540x960, t5, margin 8, 4 levels: glyphs 274, checksum 81f15eb6
+area 0 0 180 69 inverted
+text 34 45 146 sans bold 26 |Library
+text 222 45 319 sans regular 26 |Settings
+text 421 45 480 sans regular 26 |Stats
 area 0 69 540 72 ink 3
 text 24 110 149 sans bold 26 |Continue
 text 407 110 517 sans regular 26 |48 books
@@ -51,8 +52,9 @@ area 0 853 540 855 ink 1
 area 0 877 540 879 ink 3
 text 238 930 304 sans regular 26 |1 of 7
 text 447 930 517 sans regular 26 |Next ›
-tap 0 0 270 72 tab 0
-tap 270 0 540 72 tab 1
+tap 0 0 180 72 tab 0
+tap 180 0 360 72 tab 1
+tap 360 0 540 72 tab 2
 tap 0 140 540 287 item 0
 tap 0 355 540 455 item 1
 tap 0 455 540 555 item 2

@@ -6,6 +6,12 @@ Asking twice leaves the counters unchanged.
 The viewer saves book and lifetime totals on the card and keeps the session in memory.
 The [book menu](book-menu.md#reading-statistics) shows reading time and pages for each, along with the open book's progress, speed and estimated time left.
 
+The [Stats tab](screens.md#library-statistics) beside the library shows the lifetime and session totals without requiring an open book.
+It also shows daily history, the goal and streaks when the device has a valid local date.
+Opening the tab loads any missing shared records through the shelf, including the usual recovery of an interrupted finish.
+It never scans the book files to add their totals.
+Browsing the rows uses the same paused counters as the book menu.
+
 ## Where the work happens
 
 - `ReadingStats` tracks page visits, book totals and the session.
@@ -13,7 +19,7 @@ The [book menu](book-menu.md#reading-statistics) shows reading time and pages fo
 - `ReadingCalendar` assigns intervals to local dates and tracks the daily goal and streaks.
 - `StatsStore` reads the generation, coordinates recovery and writes all three record types using one shared buffer.
   The shelf supplies the card and the current book name.
-- `reader/src/book_menu_stats.cpp` builds the statistics rows, formats values and handles goal and reset choices.
+- `reader/src/book_menu_stats.cpp` formats rows for both menus and handles the book menu’s goal and reset choices.
 
 ## Timing a page
 

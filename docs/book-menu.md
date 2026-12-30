@@ -253,7 +253,8 @@ It calls `ChooseLight()` or `ChooseWarmth()` to keep the completed adjustment fo
 
 On a device with a vibration motor, the top list has Vibration, which offers On and Off.
 The application connects the motor (`core/haptics.h`) to the settings session through the shell.
-Only the [Metalio E-Ink 4 Plus](metalio4plus.md#the-vibration-motor) drives a motor, and the desktop simulates none.
+The [Metalio E-Ink 4 Plus](metalio4plus.md#the-vibration-motor) and the [Metalio E-Ink 4](metalio4.md#the-vibration-motor) each drive a motor.
+The desktop's simulated E-Ink 4 keeps whether the buzz is on and buzzes nothing ([Try the desktop simulator](metalio4.md#try-the-desktop-simulator)).
 The device decides when to buzz as a finger lands on a control.
 `DeviceSettings` applies the choice immediately, logs it (`book: vibration chosen: off`) and restores it on startup.
 Until the reader chooses, the settings keep none, and the motor buzzes as the device starts it, which is on.

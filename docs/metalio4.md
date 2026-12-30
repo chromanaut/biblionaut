@@ -1,6 +1,6 @@
 # The Metalio E-Ink 4
 
-Metalio's E-Ink 4 is a reader with a 3.97 in panel of 800 by 480, an ESP32-S3 with 16 MB of flash and 8 MB of PSRAM, a battery, a card slot, a touch panel, two volume keys and a power key.
+Metalio's E-Ink 4 is a reader with a 3.97 in panel of 800 by 480, an ESP32-S3 with 16 MB of flash and 8 MB of PSRAM, a battery, a card slot, a touch panel and four side keys: BOOT, two volume keys and a power key.
 It is not the [E-Ink 4 Plus](metalio4plus.md), which has another chip and a panel of another kind.
 The firmware is built for it as a separate board, `tools/idf --board metalio4` ([Other boards](building.md#other-boards)), and its code is in `hw/metalio4`.
 

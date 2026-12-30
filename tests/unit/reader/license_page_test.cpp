@@ -19,12 +19,13 @@ constexpr std::uint16_t kFirst = 0x40;
 
 TEST(LicensePage, HasAListForEachCreditFromItsFirstNumber) {
   const LicensePage page(kFirst);
-  const auto count = static_cast<std::uint16_t>(Acknowledgements().size());
+  const auto end = static_cast<std::uint16_t>(kFirst + Acknowledgements().size());
+  const auto last = static_cast<std::uint16_t>(end - 1);
   EXPECT_FALSE(page.Has(0));
   EXPECT_FALSE(page.Has(kFirst - 1));
   EXPECT_TRUE(page.Has(kFirst));
-  EXPECT_TRUE(page.Has(kFirst + count - 1));
-  EXPECT_FALSE(page.Has(kFirst + count));
+  EXPECT_TRUE(page.Has(last));
+  EXPECT_FALSE(page.Has(end));
   EXPECT_FALSE(page.Has(UINT16_MAX));
 }
 
@@ -78,7 +79,7 @@ TEST(LicensePage, ShowsTheTextOfTheListThatAPressEnteredUntilTheMenuShowsAnother
   // No lines until a screen has it break the text for a page.
   EXPECT_EQ(page.Lines(), 0U);
   EXPECT_FALSE(page.Cut());
-  page.Follow(kFirst + 1, true);
+  page.Follow(std::uint16_t{kFirst + 1}, true);
   EXPECT_EQ(page.Title(), Acknowledgements()[1].name);
   // Any other list, or no menu, closes the text.
   page.Follow(std::uint16_t{3}, true);

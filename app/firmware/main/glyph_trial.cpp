@@ -1,5 +1,9 @@
 #include "glyph_trial.h"
 
+#ifdef BN_INTERACTIVE_FONTS
+#include "reader_fonts.h"
+#endif
+
 #include <esp_heap_caps.h>
 #include <esp_partition.h>
 #include <esp_timer.h>
@@ -7,6 +11,7 @@
 #include <freertos/semphr.h>
 #include <freertos/task.h>
 #include <ft2build.h>
+#include <multi_heap.h>
 #include FT_FREETYPE_H
 #include FT_MODULE_H
 #include FT_SYSTEM_H
@@ -43,7 +48,6 @@
 #include "core/checksum.h"
 #include "core/endian.h"
 #include "core/nor_flash.h"
-#include "core/region_heap.h"
 #include "core/trace_stream.h"
 #ifdef BN_BUILTIN_FONTS
 #include "books/card_paths.h"
@@ -109,7 +113,7 @@ extern const std::uint32_t kMetricSeedBytes asm("serif_seed_length");
 // NOLINTEND(portability-no-assembler)
 #endif
 
-#ifdef BN_LIVE_FONTS
+#ifdef BN_INTERACTIVE_FONTS
 constexpr bool kLive = true;
 constexpr Comparison kDefault{"", "live", Mode::kRegion};
 #else
@@ -262,12 +266,9 @@ class Flash final : public core::NorFlash {
   }
 
 #ifdef BN_BUILTIN_FONTS
-  font_tool::RunFaces::FileResult OpenFile(std::size_t slot, draw::FaceId id,
+  font_tool::RunFaces::FileResult OpenFile(draw::BuiltinFace& file, draw::FaceId id,
                                            font_tool::RunFaces::Access access) noexcept {
-    if (slot >= builtins_.size()) {
-      return std::unexpected(draw::FontStatus::kBadImage);
-    }
-    const auto result = font_tool::RunFaces::OpenBuiltin(builtins_[slot], hw::SystemFonts(), id, fileChecks_, access);
+    const auto result = font_tool::RunFaces::OpenBuiltin(file, hw::SystemFonts(), id, fileChecks_, access);
     if (result && access == font_tool::RunFaces::Access::kFile) {
       verified_ = true;
     }
@@ -288,10 +289,7 @@ class Flash final : public core::NorFlash {
     active_ = nullptr;
     verified_ = false;
     plan = {};
-    for (auto& file : builtins_) {
-      file.Close();
-    }
-    const auto bound = OpenFile(0, id, font_tool::RunFaces::Access::kFile);
+    const auto bound = OpenFile(control_, id, font_tool::RunFaces::Access::kFile);
     if (!bound) {
       return false;
     }
@@ -360,7 +358,7 @@ class Flash final : public core::NorFlash {
 #ifdef BN_BUILTIN_FONTS
   // Only the separate glyph store is writable during this boot.
   draw::BuiltinFace::FileChecks fileChecks_;
-  std::array<draw::BuiltinFace, font_tool::RunFaces::kMappings> builtins_;
+  draw::BuiltinFace control_;
   const draw::FacePlan* active_ = nullptr;
 #else
   std::span<const std::uint8_t> MapFile() noexcept {
@@ -448,8 +446,22 @@ draw::StoredGlyph Metrics(const T& g) noexcept {
 }
 
 struct Allocator {
-  core::RegionHeap region;
+  multi_heap_handle_t heap = nullptr;
+  unsigned& failed;
   bool closing = false;
+
+  void* Resize(void* p, long bytes) noexcept {
+    if (bytes == 0) {
+      multi_heap_free(heap, p);
+      return nullptr;
+    }
+    // Like realloc, a null pointer requests a new block.
+    void* block = multi_heap_realloc(heap, p, static_cast<std::size_t>(bytes));
+    if (!block) {
+      ++failed;
+    }
+    return block;
+  }
 };
 
 Allocator& Memory(FT_Memory memory) noexcept { return *static_cast<Allocator*>(memory->user); }
@@ -783,18 +795,24 @@ struct Misses {
   }
 
   void Render(std::span<const std::uint8_t> file, [[maybe_unused]] std::int64_t start) noexcept {
-    Allocator state{.region = core::RegionHeap(memory)};
-    FT_MemoryRec_ allocator{
-        .user = &state,
-        .alloc = [](FT_Memory m, long n) { return Memory(m).region.Allocate(static_cast<std::size_t>(n)); },
-        .free =
-            [](FT_Memory m, void* p) {
-              if (!Memory(m).closing) {
-                Memory(m).region.Free(p);
-              }
-            },
-        .realloc = [](FT_Memory m, long, long n,
-                      void* p) { return Memory(m).region.Resize(p, static_cast<std::size_t>(n)); }};
+    // A private heap for this job only. Its bookkeeping lives in the
+    // borrowed workspace too, and exhaustion never spills onto the system heap.
+    const auto reset = esp_timer_get_time();
+    Allocator state{.heap = multi_heap_register(memory.data(), memory.size()), .failed = counts.failed};
+    counts.resetUs += static_cast<unsigned>(esp_timer_get_time() - reset);
+    if (!state.heap) {
+      ++counts.failed;
+      return;
+    }
+    FT_MemoryRec_ allocator{.user = &state,
+                            .alloc = [](FT_Memory m, long n) { return Memory(m).Resize(nullptr, n); },
+                            .free =
+                                [](FT_Memory m, void* p) {
+                                  if (!Memory(m).closing) {
+                                    multi_heap_free(Memory(m).heap, p);
+                                  }
+                                },
+                            .realloc = [](FT_Memory m, long, long n, void* p) { return Memory(m).Resize(p, n); }};
     FT_Library library = nullptr;
     if (FT_New_Library(&allocator, &library) != 0) {
       ++counts.failed;
@@ -851,10 +869,8 @@ struct Misses {
     FT_Done_Library(library);
     const auto closed = esp_timer_get_time();
     counts.closeUs += static_cast<unsigned>(closed - closing);
-    state.region.Reset();
-    counts.resetUs += static_cast<unsigned>(esp_timer_get_time() - closed);
-    counts.peak = std::max(counts.peak, static_cast<unsigned>(state.region.HighWater()));
-    counts.failed += state.region.FailureCount() + state.region.MisuseCount();
+    const auto used = memory.size() - multi_heap_minimum_free_size(state.heap);
+    counts.peak = std::max(counts.peak, static_cast<unsigned>(used));
   }
 
 #ifdef BN_BUILTIN_FONTS
@@ -937,8 +953,8 @@ class Trial final : public ui::GlyphPanel::GlyphSource {
     stream_->SendText(message.data());
   }
 
-  font_tool::RunFaces::FileResult OpenFile(std::size_t slot, draw::FaceId id) noexcept override {
-    return flash_.OpenFile(slot, id, font_tool::RunFaces::Access::kPlan);
+  font_tool::RunFaces::FileResult OpenFile(draw::BuiltinFace& file, draw::FaceId id) noexcept override {
+    return flash_.OpenFile(file, id, font_tool::RunFaces::Access::kPlan);
   }
 
   font_tool::MetricCache BorrowMetrics() noexcept {
@@ -1073,9 +1089,7 @@ class Trial final : public ui::GlyphPanel::GlyphSource {
   }
 
   bool CheckFaces() noexcept {
-    draw::FontImage installed;
-    if (installed.Open(hw::SystemFonts()) != draw::FontStatus::kOk || !flash_.Open() ||
-        store_.Open(flash_) != draw::GlyphStoreStatus::kOk) {
+    if (!flash_.Open() || store_.Open(flash_) != draw::GlyphStoreStatus::kOk) {
       return false;
     }
     constexpr std::size_t kTemporary = 108 * 1024;
@@ -1084,26 +1098,29 @@ class Trial final : public ui::GlyphPanel::GlyphSource {
       return false;
     }
     reader::WorkspaceRegion region({bytes.get(), kTemporary});
-    for (const auto id : draw::BuiltinFace::kFaces) {
-      if (!CheckOne(installed, region, id)) {
+    // CRC of each StoredGlyph head followed by its picture, in sample
+    // order, from the desktop 28 px Noto raster control.
+    constexpr std::array<std::uint32_t, draw::BuiltinFace::kFaces.size()> kControl{
+        0x209ACCBAU, 0xE8C4A944U, 0x74D855F0U, 0x0D5345A1U, 0x7C862F92U,
+        0x8C8E59F3U, 0xF2FF86DCU, 0x70B279C0U, 0x2DE9B5FDU, 0x965496EDU};
+    for (std::size_t i = 0; i < kControl.size(); ++i) {
+      const auto id = draw::BuiltinFace::kFaces[i];
+      if (!CheckOne(region, id, kControl[i])) {
         esp_rom_printf("built-in failed role %u style %u\n", static_cast<unsigned>(id.family.kind), unsigned{id.style});
         return false;
       }
       selections.front().Reset();
       sample = {};
-      installed.ReleaseFaces();
     }
     return true;
   }
 
-  bool CheckOne(draw::FontImage& installed, reader::WorkspaceRegion& region, draw::FaceId id) noexcept {
+  bool CheckOne(reader::WorkspaceRegion& region, draw::FaceId id, std::uint32_t control) noexcept {
     constexpr std::uint16_t kSize = 28;
     const auto role = id.family.kind;
     constexpr std::string_view kLettersToCheck = "AVWoffice";
     const auto start = Now();
-    auto control = installed.Find(role, id.style, kSize);
-    if (!control.Valid() || !installed.Hold(control) || !flash_.BindPlan(plan_, id) ||
-        !sample.Select(plan_, font_tool::kRuntimeSample, id)) {
+    if (!flash_.BindPlan(plan_, id) || !sample.Select(plan_, font_tool::kRuntimeSample, id)) {
       return false;
     }
     auto& face = selections.front();
@@ -1124,15 +1141,18 @@ class Trial final : public ui::GlyphPanel::GlyphSource {
     if (face.misses != 0) {
       RunWorker(&region, {}, counts, nullptr);
     }
+    std::uint32_t actual = 0;
     for (const char letter : kLettersToCheck) {
       draw::Glyph glyph;
-      draw::Glyph expected;
-      const auto code = static_cast<unsigned char>(letter);
-      if (!measured.Find(code, glyph) || !control.Find(code, expected) ||
-          Metrics(glyph).Head() != Metrics(expected).Head() ||
-          !std::ranges::equal(face.PictureAt(glyph.index), expected.picture)) {
+      if (!measured.Find(static_cast<unsigned char>(letter), glyph)) {
         return false;
       }
+      actual = core::Crc32(face.PictureAt(glyph.index), core::Crc32(Metrics(glyph).Head(), actual));
+    }
+    if (actual != control) {
+      esp_rom_printf("built-in checksum %08x expected %08x\n", static_cast<unsigned>(actual),
+                     static_cast<unsigned>(control));
+      return false;
     }
     esp_rom_printf("built-in role %u style %u hit %u drew %u peak %u stack %u us %u\n", static_cast<unsigned>(role),
                    unsigned{id.style}, face.hits, face.drawn, counts.peak, counts.stack,
@@ -1240,11 +1260,25 @@ class Trial final : public ui::GlyphPanel::GlyphSource {
   }
 
 #ifdef BN_RUNTIME_SIZES
+#ifdef BN_INTERACTIVE_FONTS
+  core::ByteMap* OpenReader() noexcept {
+    auto* fonts = MeasureRuntime();
+    // Reject a plain raster image or an obsolete file directory before
+    // reading settings or importing anything. Other plans stay lazy.
+    draw::BuiltinFace probe;
+    return fonts && flash_.OpenFile(probe,
+                                    {{ draw::FaceRole::kSerif }}, font_tool::RunFaces::Access::kPlan)
+               ? fonts
+               : nullptr;
+  }
+#endif
+
   void AttachSizeMenu(reader::ScreenSwitcher& switcher, [[maybe_unused]] std::size_t heapPsramBytes) noexcept {
 #ifdef BN_BUILTIN_FONTS
     if (UsesRuns()) {
-      // Keep headroom for the library window and its titles on the X4.
-      if (kLive && heapPsramBytes == 0) {
+      // Reserve the same space for the shared workspace and library
+      // in scripted checks as in the interactive reader.
+      if (heapPsramBytes == 0) {
         switcher.LimitPlacements(font_tool::FontBudget::kSmallReaderPlacements);
       }
       runs_.Configure(heapPsramBytes);
@@ -1359,13 +1393,13 @@ class Trial final : public ui::GlyphPanel::GlyphSource {
     }
     // Only the trial checks the pictures, so the time stops before the check.
     const auto us = static_cast<unsigned>(Now() - start);
-#ifdef BN_LIVE_FONTS
+#ifdef BN_INTERACTIVE_FONTS
     std::array<char, 160> line{};
     std::snprintf(
         line.data(), line.size(),
         "live fonts: unique %u reused %u hits %u drawn %u measure opens %u draw opens %u failed %u us %u written %u",
         static_cast<unsigned>(pictures_.Count()), pictures_.Reused(), totals.hits, totals.drawn,
-        runOpens_[0] + runOpens_[1] + runOpens_[2], counts.opens, counts.failed, us,
+        runOpens_[0] + runOpens_[1] + runOpens_[2] + runOpens_[3], counts.opens, counts.failed, us,
         static_cast<unsigned>(flash_.Written() - written));
     stream_->SendText(line.data());
     runOpens_.fill(0);
@@ -1392,10 +1426,10 @@ class Trial final : public ui::GlyphPanel::GlyphSource {
                     unsigned{runs_.FaceAt(0).Size()}, static_cast<unsigned>(runs_.FaceAt(0).Count()), slot(1),
                     unsigned{runs_.FaceAt(1).Size()}, static_cast<unsigned>(runs_.FaceAt(1).Count()), slot(2),
                     unsigned{runs_.FaceAt(2).Size()}, static_cast<unsigned>(runs_.FaceAt(2).Count()),
-                    runOpens_[0] + runOpens_[1] + runOpens_[2], runUs_, counts.opens, cachedRuns_);
+                    runOpens_[0] + runOpens_[1] + runOpens_[2] + runOpens_[3], runUs_, counts.opens, cachedRuns_);
       stream_->SendText(info.data());
-      std::snprintf(info.data(), info.size(), "measure opens: serif %u sans %u mono %u batched %u", runOpens_[0],
-                    runOpens_[1], runOpens_[2], batched_);
+      std::snprintf(info.data(), info.size(), "measure opens: serif %u sans %u mono %u batched %u symbols %u",
+                    runOpens_[0], runOpens_[1], runOpens_[2], batched_, runOpens_[3]);
       stream_->SendText(info.data());
       std::snprintf(info.data(), info.size(), "page pictures: unique %u ram %u bytes %u reused %u resident %u",
                     static_cast<unsigned>(pictures_.Count()), pictures_.RamCount(),
@@ -1575,7 +1609,13 @@ class Trial final : public ui::GlyphPanel::GlyphSource {
   void Resolve(const draw::FontImage& fonts, std::span<Placed> page) noexcept override {
     [[maybe_unused]] const auto start = esp_timer_get_time();
 #ifdef BN_READER_PLAN
-#ifdef BN_LIVE_FONTS
+#ifdef BN_RUNTIME_FONTS
+    // Keep the ordinary reader's page path independent of diagnostics.
+    if (std::ranges::any_of(page, [](const Placed& item) { return item.kind == Placed::Kind::kStored; })) {
+      ResolveRuntime(page);
+    }
+    return;
+#elif defined(BN_LIVE_FONTS)
     // The library and menu labels use installed pictures. Leave the cover
     // decoder and the retained reader glyphs alone on installed-only screens.
     font_tool::PageCoverage placedCounts;
@@ -2072,7 +2112,7 @@ class Trial final : public ui::GlyphPanel::GlyphSource {
   font_tool::PageGlyphs pictures_;
   Counts* runCounts_ = nullptr;
   font_tool::RunFaces runs_{*this, selections, tableStorage};
-  std::array<unsigned, 3> runOpens_{};
+  std::array<unsigned, 4> runOpens_{};
   unsigned batched_ = 0;
   unsigned runUs_ = 0;
 #endif
@@ -2112,6 +2152,21 @@ Trial& CurrentTrial() noexcept {
 }
 
 }  // namespace
+
+#ifdef BN_INTERACTIVE_FONTS
+core::ByteMap* OpenReaderFonts() noexcept { return CurrentTrial().OpenReader(); }
+
+void ConfigureReaderFonts(reader::ScreenSwitcher& switcher, std::size_t heapPsramBytes) noexcept {
+  CurrentTrial().AttachSizeMenu(switcher, heapPsramBytes);
+}
+
+bool StartReaderFonts(reader::ScreenSwitcher& switcher, core::TraceStream& stream,
+                      std::size_t heapPsramBytes) noexcept {
+  // The viewer may have started with a blocked card. Its warning needs
+  // only the UI faces. PrepareWorker checks the workspace on each borrow.
+  return CurrentTrial().Start(switcher, stream, heapPsramBytes);
+}
+#endif
 
 #ifdef BN_BUILTIN_FONTS
 bool CheckBuiltinFonts() noexcept { return CurrentTrial().CheckFaces(); }

@@ -15,7 +15,7 @@ class ScreenSwitcher;
 namespace bn::firmware {
 
 #ifdef BN_BUILTIN_FONTS
-// Check the three original files against the installed 30 px pictures.
+// Check the built-in reading files against desktop checksums at 28 px.
 bool CheckBuiltinFonts() noexcept;
 #endif
 // Selects the comparison at the tour prompt for this boot only.

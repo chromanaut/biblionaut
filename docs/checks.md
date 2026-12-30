@@ -50,11 +50,13 @@ A push to `main` does not cancel `main`'s run in progress, so every run that sta
 GitHub keeps at most one run waiting, and cancels it before it starts when a newer push arrives, so the run that waits is always for `main`'s newest commit.
 When a push to `main` makes an open pull request conflict, `.github/workflows/conflicts.yml` cancels that pull request's runs that have not finished ([Pull requests that conflict with main](#pull-requests-that-conflict-with-main)).
 
-CI builds the firmware in twelve parallel jobs: each board's firmware with no build switch, and the one for reading books on that device.
+CI builds each board's firmware with no build switch and with the book viewer.
+It also builds the X4 and X3 viewer with runtime fonts.
 
 - `X4 and X3`: the firmware for the X4 and the X3, with no build switch.
 - `X4 and X3, book viewer`: the same with the book viewer (`tools/idf -DBN_BOOK_VIEWER=ON build`).
   This builds the firmware for reading books on those devices.
+- `X4 and X3, runtime fonts` builds the ordinary library with the [built-in files](fonts.md#built-in-font-partition) using `tools/idf -DBN_BOOK_VIEWER=ON -DBN_RUNTIME_FONTS=ON build`.
 - `T5`: the firmware for the T5 (`tools/idf --board t5 build`, [Other boards](building.md#other-boards)).
 - `PaperS3`: the firmware for the PaperS3 (`tools/idf --board papers3 build`).
 - `Metalio E-Ink 4 Plus`: the firmware for the Metalio E-Ink 4 Plus (`tools/idf --board metalio4plus build`).
@@ -65,7 +67,7 @@ CI builds the firmware in twelve parallel jobs: each board's firmware with no bu
 
 Each job tests the patched FatFS and the card's driver on the host, checks the symbols, code, and size of the build listed above, and reports the size in its summary.
 Both Eegoread jobs assemble the [touch controller program](eegoreada4.md#touch) from source and verify its hash before linking it into the firmware.
-The firmware job is a matrix of these twelve builds, so an entry added to the matrix makes CI build a firmware with another build switch ([Building](building.md)), or for another board, as well.
+The firmware job is a matrix of these thirteen builds, so an entry added to the matrix makes CI build a firmware with another build switch ([Building](building.md)), or for another board, as well.
 Each entry needs [limits for its size](#the-firmwares-size).
 
 The formatting check and both clang-tidy runs need the LLVM major version named in `tools/llvm-version`.
@@ -325,15 +327,16 @@ The host run covers the portable parts, the desktop port with its window, the to
 The firmware run covers the device code under `hw/` and `app/firmware`, which nothing else checks, by translating the firmware's GCC compile commands into ones clang can use.
 
 The firmware run examines what one build compiles: the code of that build's board, which is why CI runs the check on a build for each board.
-Builds for one chip compile the portable parts with the same options.
-So CI's run examines those parts in one build for each chip (the X4 and X3's, the T5's, and the Metalio E-Ink 4 Plus's), and passes `--device-only` for the other four, which examines the device code alone.
+CI examines the portable parts in one build per chip and in the runtime reader, which adds FreeType and changes the reader's compile definitions.
+Other builds for those chips share their portable options, so CI passes `--device-only` to examine just the device code.
 With that option, the script fails if a portable file is compiled with a definition of the project's own that the other builds may not have, such as one for a board or a switch.
 Some files of `app/firmware/main` are only in a build with a switch that CI does not build ([Building](building.md)).
-The script examines six of them in every build, as if the build compiled them: the crash test, the partition, window, and gray checks, the book tour's commands, and the responsiveness measurements.
+The script also examines the clock, crash, partition, window, and gray checks, the book tour's commands, and the responsiveness measurements in every build.
 When the script supplies a compile command for the responsiveness test, it removes the illustrated, runtime, and mixed reader trials' card path overrides so that the test checks its own isolated paths.
 It cannot do so for `font_stream.cpp`, `glyph_trial.cpp`, `paragraph_check.cpp`, and `render_check.cpp`, which need FreeType's headers, because only the builds with their switches download FreeType.
 Its last lines name every file of that folder that it did not examine.
-No CI job compiles any of these ten files, and no CI job compiles or examines the lines that such a switch selects inside another file.
+The runtime reader job compiles and checks `font_stream.cpp` and `glyph_trial.cpp` with the interactive reader options.
+The scripted trials still need their own builds.
 So after a change to that code, build the firmware with the switch, and run the script on that build.
 CTest's `e2e.CheckFirmwareTidy` checks which files the script examines and names, with stand-ins for the compiler and clang-tidy.
 
@@ -636,7 +639,7 @@ The baseline adds the durations of the firmware prerequisite, SDK restore and in
 Compare the totals from setup through the last size check as well, excluding queue time and the project downloads common to both.
 The trial starts with an empty compiler cache.
 If the existing job reuses compiled objects, compare the setup times separately and treat the totals as different workloads.
-Check the typical and slow runs and the reported image sizes before switching the twelve firmware jobs.
+Check the typical and slow runs and the reported image sizes before switching the firmware jobs.
 
 ## CI's downloads
 

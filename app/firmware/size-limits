@@ -26,6 +26,11 @@ image 1277952 -DBN_BOOK_VIEWER=ON
 
 dram 79872 -DBN_BOOK_VIEWER=ON
 
+# X4 and X3 with the reader using the built-in TrueType files.
+image 1572864 -DBN_BOOK_VIEWER=ON -DBN_RUNTIME_FONTS=ON
+
+dram 83968 -DBN_BOOK_VIEWER=ON -DBN_RUNTIME_FONTS=ON
+
 # The T5's firmware (tools/idf --board t5), for a different chip, the
 # ESP32-S3. That chip's instruction cache is 16384 bytes larger than
 # ESP-IDF's default (sdkconfig.defaults.esp32s3) and takes them from the

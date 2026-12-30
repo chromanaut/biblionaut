@@ -9,6 +9,15 @@ It also assigns each run of a block's text one of the measure's style numbers, a
 The choices themselves (`ReadingChoices`, and the types of its members) are declared in `layout/reading_choices.h`, which does not include `layout/face_setting.h`.
 So code that only records a choice, such as the reader's settings ([Settings](settings.md)), does not include the setting.
 
+## File-backed families
+
+With the [built-in partition](fonts.md#built-in-font-partition), a reading family can have no installed bitmap sizes.
+The setting uses the chosen body size in pixels, applies the document's relative sizes and asks the run source for the resolved family, style and size.
+The emergency face held by the measure supplies missing stretches.
+Its nominal size does not change the CSS calculation.
+The interface keeps its own installed faces.
+The [pagination key](pagination-key.md) identifies both sources.
+
 ## What it does
 
 - **The reader chooses** a serif or sans family, a text size in pixels, and the page: the width and height of the page's text, and how much room the panel has beside the text.
@@ -174,7 +183,12 @@ The body can be 22 through 38 px for either serif or sans.
 The [built-in files](fonts.md#built-in-font-partition) supply line metrics at 18 through 47 px, including sizes with no installed rasters.
 The block uses the reader's family at the block scale for its baseline, line height, hyphen costs, and vertical shifts.
 The run uses its own family, style, and size for space width, letter spacing, and decoration metrics.
-A missing row leaves the installed step in use.
+With bitmap controls a missing row leaves the installed step in use.
+Without reading bitmaps the setting takes its style and size range directly from the run source.
+It clamps CSS sizes to that range after rounding and uses the file metrics for spaces, decorations, estimated character width and the room below drop caps.
+For a picture on its own line the pager's marker needs only glyph zero's advance and right-side movement.
+The reader gets them from the file's packed base measurements without evicting a run table or opening the TrueType file.
+The emergency face supplies neither the requested identity nor the size of a supported run.
 The first family of each kind can supply runtime faces for book text.
 The file must match the resolved style and cover the requested forms, including small capitals and old-style figures where applicable.
 Interface labels stay on the installed path.
@@ -182,7 +196,7 @@ Interface labels stay on the installed path.
 Both width measurement and line placement call `FaceMeasure::ForText` for a stretch in one style.
 The source supplies the requested face and may lend a second face at the same pixel size for missing symbols.
 Together they must cover the whole stretch, including its ligatures and requested forms.
-Otherwise the measure uses the installed faces for that stretch.
+Otherwise the measure uses the installed control or the emergency fallback for that stretch.
 Both views last until the next request, which clears any previous fallback.
 When the source succeeds, its temporary measure borrows the face and copies the rise and letter spacing without taking a second style number.
 The line placer uses that measure through the last kerning pair and any final hyphen.

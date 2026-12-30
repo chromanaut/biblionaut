@@ -142,14 +142,15 @@ set(bn_builtin_dir "${CMAKE_BINARY_DIR}/builtin")
 set(bn_builtin_presets "${bn_presets}/builtin.preset" "${bn_presets}/noto.preset" "${bn_presets}/mono-noto.preset"
     "${bn_presets}/oldstyle-figures.preset" "${bn_presets}/small-capitals.preset" "${bn_presets}/symbols.preset")
 set(bn_builtin_licenses ${BN_FONT_LICENSES_noto} ${BN_FONT_LICENSES_barlow})
-add_custom_command(OUTPUT "${bn_builtin_dir}/fonts.bin" "${bn_builtin_dir}/fonts-notices.txt"
+add_custom_command(OUTPUT "${bn_builtin_dir}/fonts.bin" "${bn_builtin_dir}/fonts-update.bin" "${bn_builtin_dir}/fonts-notices.txt"
   BYPRODUCTS "${bn_builtin_dir}/installed.bnfn"
   COMMAND ${CMAKE_COMMAND} -E make_directory "${bn_builtin_dir}"
   COMMAND bn-font build ${bn_builtin_presets} --fonts "${BN_FONTS_DIR}" --out "${bn_builtin_dir}/installed.bnfn"
   COMMAND bn-builtin-pack "${bn_builtin_dir}/installed.bnfn" "${BN_FONTS_DIR}/noto" "${bn_builtin_dir}/fonts.bin"
+          "${bn_builtin_dir}/fonts-update.bin"
   COMMAND ${CMAKE_COMMAND} "-DLICENSES=${bn_builtin_licenses}" "-DOUT=${bn_builtin_dir}/fonts-notices.txt"
           -P "${CMAKE_CURRENT_SOURCE_DIR}/notices.cmake"
   DEPENDS bn-font bn-builtin-pack ${bn_builtin_presets} ${BN_FONT_FILES_noto} ${BN_FONT_FILES_barlow}
           ${bn_builtin_licenses} "${CMAKE_CURRENT_SOURCE_DIR}/notices.cmake"
   VERBATIM)
-add_custom_target(builtin-fonts DEPENDS "${bn_builtin_dir}/fonts.bin" "${bn_builtin_dir}/fonts-notices.txt")
+add_custom_target(builtin-fonts DEPENDS "${bn_builtin_dir}/fonts.bin" "${bn_builtin_dir}/fonts-update.bin" "${bn_builtin_dir}/fonts-notices.txt")

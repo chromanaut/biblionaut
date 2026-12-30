@@ -11,7 +11,11 @@ namespace bn::reader {
 
 // Keep each trial's library, settings, places and generated
 // files together on a card that may also hold the owner's books.
-#ifdef BN_LIVE_FONTS
+#ifdef BN_RUNTIME_FONTS
+// Even the renderer translation unit, which also enables the shared
+// run and size code, must see the normal reader paths.
+#define BN_CARD_ROOT ""
+#elif defined(BN_LIVE_FONTS)
 #define BN_CARD_ROOT "/.bn-live"
 #elif defined(BN_RUNTIME_SIZES)
 #define BN_CARD_ROOT "/.bn-sizes"
@@ -98,9 +102,14 @@ inline constexpr std::string_view kSettingsPath = BN_CARD_ROOT "/.biblionaut/tes
 inline constexpr std::string_view kSettingsPath = BN_CARD_ROOT "/.biblionaut/settings";
 #endif
 
-// The two trials with a card cache keep glyphs and per-size measurements
-// beside the private reader folder, never at the root of the SD card.
-#if defined(BN_RUNTIME_SIZES) || defined(BN_LIVE_FONTS)
+// Font caches belong to the reader. The isolated trials retain their
+// own cache locations alongside their private reader folders.
+#ifdef BN_RUNTIME_FONTS
+inline constexpr std::string_view kCardRoot = kReaderFolder;
+inline constexpr std::string_view kGlyphCachePath = "/.biblionaut/glyphs.bin";
+static_assert(kBooksFolder == "/books" && kReaderFolder == "/.biblionaut" &&
+              kGlyphCachePath.starts_with(kReaderFolder));
+#elif defined(BN_RUNTIME_SIZES) || defined(BN_LIVE_FONTS)
 inline constexpr std::string_view kCardRoot = BN_CARD_ROOT;
 inline constexpr std::string_view kGlyphCachePath = BN_CARD_ROOT "/glyphs.bin";
 static_assert(!kCardRoot.empty() && kReaderFolder.starts_with(kCardRoot));

@@ -33,7 +33,9 @@ bool CollectParagraph(const auto& plan, std::string_view text, const auto& add, 
     const auto code = ch.good ? ch.codePoint : core::kReplacementCharacter;
     // The setter consumes forced breaks. FaceMeasure omits soft hyphens
     // and word joiners. None can join letters into a ligature across it.
-    if (code == '\n' || code == 0xAD || code == 0x2060 || code == 0xFEFF) {
+    // This monochrome reader draws the ordinary symbol for either
+    // presentation selector, just as FaceMeasure does during placement.
+    if (code == '\n' || code == 0xAD || code == 0x2060 || code == 0xFEFF || code == 0xFE0E || code == 0xFE0F) {
       first = second = 0;
       continue;
     }

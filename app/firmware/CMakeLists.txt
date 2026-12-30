@@ -180,6 +180,7 @@ option(BN_CONTROLS_VIEWER "Show a page of sliders drawn in the fonts partition's
 # time them with nobody at the buttons:
 #
 #   tools/idf -DBN_BOOK_VIEWER=ON -DBN_BOOK_TOUR=ON build flash
+option(BN_RUNTIME_FONTS "Use built-in TrueType files in the ordinary book viewer" OFF)
 option(BN_LIVE_FONTS "Read books on the card with the built-in TrueType files and separate reader data" OFF)
 option(BN_BOOK_VIEWER "Show the books in the bundles on the SD card set in the fonts partition's faces, in place of the test pattern" OFF)
 set(BN_RUNTIME_BOOK "" CACHE FILEPATH "Run the isolated TrueType reader with a sample EPUB")
@@ -460,14 +461,18 @@ endif()
 set(COMPONENTS main)
 
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
-if(BN_LIVE_FONTS)
+if(BN_RUNTIME_FONTS AND BN_LIVE_FONTS)
+  message(FATAL_ERROR "Choose ordinary reader data (BN_RUNTIME_FONTS) or isolated data (BN_LIVE_FONTS).")
+endif()
+if(BN_RUNTIME_FONTS OR BN_LIVE_FONTS)
+  set(BN_INTERACTIVE_FONTS ON)
   if(NOT BN_BOOK_VIEWER OR BN_BOOK_TOUR OR BN_BOOK_RESPONSIVENESS OR BN_GLYPH_TRIAL OR
      BN_READER_BOOK OR BN_READER_PLAN OR BN_READER_SEED OR BN_RUNTIME_BOOK OR BN_RUNTIME_MIXED OR
      BN_RUNTIME_SIZES OR BN_BUILTIN_FONTS OR BN_PARAGRAPH_CHECK OR BN_PARTITION_CHECK OR BN_RENDER_CHECK)
-    message(FATAL_ERROR "Use BN_LIVE_FONTS with BN_BOOK_VIEWER and without a scripted book or font check.")
+    message(FATAL_ERROR "Use interactive fonts with BN_BOOK_VIEWER and without a scripted book or font check.")
   endif()
   if(BN_FREETYPE_RENDER_POOL AND NOT BN_FREETYPE_RENDER_POOL STREQUAL "4096")
-    message(FATAL_ERROR "BN_LIVE_FONTS needs a 4096-byte render pool.")
+    message(FATAL_ERROR "Interactive fonts need a 4096-byte render pool.")
   endif()
   set(BN_FREETYPE_RENDER_POOL "4096")
 endif()
@@ -578,7 +583,7 @@ if(BN_PARAGRAPH_CHECK)
     endif()
   endforeach()
 endif()
-if(BN_RENDER_CHECK OR BN_GLYPH_TRIAL OR BN_LIVE_FONTS OR BN_PARAGRAPH_CHECK)
+if(BN_RENDER_CHECK OR BN_GLYPH_TRIAL OR BN_INTERACTIVE_FONTS OR BN_PARAGRAPH_CHECK)
   include("${BN_ROOT}/third_party/freetype/device.cmake")
   target_sources(bn_freetype_device PRIVATE main/font_stream.cpp)
 endif()
@@ -668,11 +673,16 @@ if(BN_FONTS_IMAGE)
     message(FATAL_ERROR "BN_FONTS_IMAGE: there is no file ${BN_FONTS_IMAGE}")
   endif()
   partition_table_get_partition_info(bn_fonts_partition_size "--partition-name fonts" "size")
+  set(bn_require_builtins OFF)
+  if(BN_INTERACTIVE_FONTS OR BN_BUILTIN_FONTS)
+    set(bn_require_builtins ON)
+  endif()
   set(bn_fonts_image "${CMAKE_BINARY_DIR}/fonts.bnfn")
   add_custom_command(
     OUTPUT "${bn_fonts_image}"
     COMMAND ${CMAKE_COMMAND} "-DIMAGE=${BN_FONTS_IMAGE}" "-DOUT=${bn_fonts_image}"
-            "-DPARTITION_BYTES=${bn_fonts_partition_size}" -P "${CMAKE_CURRENT_LIST_DIR}/fonts_image.cmake"
+            "-DPARTITION_BYTES=${bn_fonts_partition_size}" "-DREQUIRE_BUILTINS=${bn_require_builtins}"
+            -P "${CMAKE_CURRENT_LIST_DIR}/fonts_image.cmake"
     DEPENDS "${BN_FONTS_IMAGE}" "${CMAKE_CURRENT_LIST_DIR}/fonts_image.cmake"
             "${CMAKE_CURRENT_LIST_DIR}/partitions.csv"
     COMMENT "Taking the fonts image for the fonts partition"

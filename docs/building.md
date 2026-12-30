@@ -323,6 +323,9 @@ Give all four files together:
 | `build/host-release/fonts/fonts.bnfn` | The fonts image |
 | `build/host-release/fonts/fonts-notices.txt` | The notices for the fonts image |
 
+For a [runtime reader](render-check.md#interactive-reader-on-x4), supply `build/host-release/builtin/fonts.bin` and `build/host-release/builtin/fonts-notices.txt` as the last two files.
+The smaller `fonts-update.bin` preserves a previously installed glyph store.
+
 Take each notices file from the build that made the file beside it: another board's firmware links other code, and another preset has other typefaces.
 Before you distribute an image made from the `plex` or `source` preset, rename its families ([Fonts in a firmware](../THIRD_PARTY.md#fonts-in-a-firmware)).
 
@@ -590,9 +593,10 @@ A build option can make a firmware that checks one thing on a device, or that do
 | `-DBN_BOOK_VIEWER=ON`, plus `-DBN_BOOK_TOUR=ON` to step through them automatically | Opens EPUBs from `/books`, imports chapters, and draws pages with the fonts in flash | [The book viewer](book-viewer.md) |
 | `-DBN_PARAGRAPH_CHECK=/path/to/paragraph.bin` | Times paragraph selection, layout, and drawing in a standalone X4 application with an embedded test font | [X4 paragraph check](render-check.md#the-x4-paragraph-check) |
 | `-DBN_GLYPH_TRIAL=ON` with the book viewer and tour | Draws printable ASCII in Noto Serif Regular on the X4 and stores the pictures in the trial pack's last MiB | [X4 glyph trial](render-check.md#the-x4-viewer-through-the-glyph-store) |
-| `-DBN_BUILTIN_FONTS=ON` with the X4 size trial | Reads nine TrueType files and their plans for [mixed book text](render-check.md#mixed-reading-families-on-x4) and uses Barlow for the interface | [Built-in fonts on X4](render-check.md#built-in-fonts-on-x4) |
+| `-DBN_BUILTIN_FONTS=ON` with the X4 size trial | Reads thirteen TrueType files and their plans for [mixed book text](render-check.md#mixed-reading-families-on-x4) and uses Barlow for the interface | [Built-in fonts on X4](render-check.md#built-in-fonts-on-x4) |
 | `-DBN_RUNTIME_BOOK=path` with the X4 glyph trial and reader plan | Measures and draws the 31 px sample from the TrueType file in flash, using a private folder on the card | [31 px trial](render-check.md#reading-the-same-31-px-book-on-x4) |
 | `-DBN_RUNTIME_MIXED=ON` with `BN_RUNTIME_BOOK` set to `mixed.epub` | Uses the installed fonts and the runtime face together on an illustrated X4 page | [Mixed pages](render-check.md#mixed-pages-on-x4) |
+| `-DBN_RUNTIME_FONTS=ON` with `-DBN_BOOK_VIEWER=ON` | Uses the [built-in partition](render-check.md#interactive-reader-on-x4) for book text with the ordinary library and data under `/.biblionaut`. |
 | `-DBN_LIVE_FONTS=ON` with `-DBN_BOOK_VIEWER=ON` | Reads `/books` with built-in TrueType files, real buttons, and separate reading data | [Interactive reader on X4](render-check.md#interactive-reader-on-x4) |
 | `-DBN_RUNTIME_SIZES=ON` with `BN_RUNTIME_BOOK` set to `menu.epub` | Changes the size through the Text menu and resumes at the saved passage | [Live size changes on X4](render-check.md#live-size-changes-on-x4) |
 | `-DBN_RUNTIME_SIZES=ON` with `BN_RUNTIME_BOOK` set to `sizes.epub` or `range.epub` | Compares measuring three sizes at startup and on demand on an illustrated X4 page, optionally with `BN_READER_SEED` set to `body.seed` | [Three sizes on X4](render-check.md#three-sizes-on-x4) |

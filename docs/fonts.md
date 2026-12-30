@@ -57,28 +57,42 @@ They are U+F730 to U+F739, where the Adobe Glyph List puts them (`zerooldstyle` 
 
 ## Built-in font partition
 
-The [X4 trial](render-check.md#built-in-fonts-on-x4) reads nine faces directly from TrueType files.
+The [X4 trial](render-check.md#built-in-fonts-on-x4) reads ten reading faces and three symbol faces directly from TrueType files.
 Noto Serif and Noto Sans each supply regular, bold, italic, and bold italic.
-Noto Sans Mono supplies regular.
+Noto Sans Mono supplies regular and bold.
 Build the optional partition with `cmake --build --preset host-release --target builtin-fonts`.
-The build writes `builtin/fonts.bin` and `builtin/fonts-notices.txt` under the build directory.
+Use `builtin/fonts.bin` on first installation to initialize all 14 MiB including the empty glyph store.
+For a device with an existing built-in pack, `builtin/fonts-update.bin` writes the same first 13 MiB and preserves the store.
+Stored pictures identify the source file, size, glyph and drawing rules, so changed files miss their old entries.
+Both images use `builtin/fonts-notices.txt` under the build directory.
 The ordinary `fonts` target still builds a raster image alone.
 
 | Offset in the 14 MiB partition | Contents |
 | --- | --- |
-| 0 | Up to 132 pages for the raster image with Barlow at 22 and 30 px and installed reading faces at 22, 28, and 34 px for comparison and fallback |
-| Page 132 | A directory of the nine file spans |
-| Page 133 | Consecutive spans of whole 64 KiB pages for each font file, plan, and line metrics |
+| 0 | Up to 80 pages for Barlow at 22 and 30 px, UI fallback at the same two sizes, and drop-cap outlines |
+| Page 80 | A directory of the thirteen file spans |
+| Page 81 | Consecutive spans of whole 64 KiB pages for each font file, plan, and line metrics |
 | 13 MiB | A 1 MiB [glyph store](glyph-store.md), erased in the new image |
 
+The `runtime-reading` preset directive omits the serif, sans and monospace bitmap faces.
+The family names refer to regular outline records, so the menu and saved choices still identify the two body families.
+The reader resolves the book's contrast, weight and slant before asking the file source for a size.
+It clamps scaled runs to 18–47 px and uses the nearest emergency fallback only when the source declines a stretch.
 Barlow lacks some letters that can appear in titles and author names.
-The fallback face takes letters such as Cyrillic Ж from Noto Sans and additional symbols from the Noto symbol fonts.
+Both UI sizes have matching fallback faces for letters such as Cyrillic Ж from Noto Sans and additional symbols from the Noto symbol fonts.
+These two faces also serve as a last resort when a reading run is unavailable.
+There is no separate ladder of emergency reading sizes.
 
-Run `bn-builtin-pack IMAGE NOTO_DIR OUT` with the installed raster image and the directory containing the pinned Noto files.
-The version 5 directory starts with the little-endian word `0x05464E42` and ends with the CRC-32 of the preceding 40 bytes.
-Between them are nine pairs of little-endian 16-bit numbers giving the first page and page count.
-The regular files come first in serif, sans, and mono order, then bold, italic, and bold italic for serif, then the same three for sans.
-Each span occupies one to ten pages.
+Run `bn-builtin-pack IMAGE NOTO_DIR OUT [UPDATE]` with the installed raster image and the directory containing the pinned Noto files.
+The version 7 directory starts with the little-endian word `0x07464E42` and ends with the CRC-32 of the preceding 56 bytes.
+Between them are thirteen pairs of little-endian 16-bit numbers giving the first page and page count.
+The regular files come first in serif, sans, and mono order, then bold, italic, and bold italic for serif, then the same three for sans and finally bold mono.
+The next three files are Noto Sans Math, Symbols and Symbols 2.
+A symbol missing from the reading face first tries regular mono, then these three files in order, at the size of the run.
+One borrowed face must cover all the missing characters in a stretch.
+The primary face supplies the line box.
+The extra files supply symbols, including mathematical alphanumerics and playing cards, without extending coverage to shaping scripts.
+Each span occupies one to twelve pages.
 The reader checks the whole directory for gaps, overlap, and encroachment on the glyph store before mapping a file.
 Each span starts with five little-endian 32-bit words giving the same magic, the zero-based directory index, the file length, the plan length, and the CRC-32 of the measurement index and rows seeded with the font file checksum.
 A 448-byte index holds up to 112 little-endian 32-bit file glyph numbers in ascending order, padded with `0xFFFFFFFF`.
@@ -89,8 +103,9 @@ They give the ascent, descent, line height, space advance in quarter pixels, und
 All values except the advance are in pixels.
 The ascent, descent, and both positions are signed.
 The remaining 896 bytes of each row hold the eight bytes that precede a [stored picture](glyph-store.md) for each indexed glyph, in index order.
-The pack builder includes printable ASCII, common punctuation, the ligatures selected for “ffi” and “ffl”, and the helper glyphs used by every selection.
+For reading faces the pack builder includes printable ASCII, common punctuation, the ligatures selected for “ffi” and “ffl”, and the helper glyphs used by every selection.
 The current serif and sans faces have 111 entries each and mono has 106.
+Symbol files have their own line and space measurements and the helper glyphs for their selections.
 The reader can lay out these glyphs without opening the font, reserving measurement slots, or writing pictures to flash.
 The unmodified TrueType file follows the rows.
 The plan ends at the end of the span, with any unused space between the file and the plan.
@@ -531,7 +546,7 @@ The `fonts` target runs this command.
 All of these typefaces are under the SIL Open Font License; `THIRD_PARTY.md` (Fonts in a firmware) describes what the license requires of a firmware distributed with an image made from them.
 The tests read each preset with either monospace face, and with `symbols.preset`.
 `e2e.FontTool` checks that every font file a preset names is one that the build pins with a commit and a hash.
-The reader tests use all nine built-in Noto files.
+The reader tests use all thirteen built-in Noto files.
 The kerning, ligature, small capitals, and outline tests use Noto Serif Italic and Noto Sans Regular.
 The fallback test uses Noto Sans Regular with Courier Prime.
 The [X4 reader comparison](render-check.md#measuring-paragraphs-in-the-viewer) checks Noto Serif Regular at 30 pixels per em.
@@ -796,7 +811,7 @@ Bits 2 through 7 give the number of named families.
 One byte per bitmap record followed by one per outline record gives each face's number within its role, zero for roles without names.
 Each name then occupies 48 bytes in declaration order, with one byte for the role, one for the length, and up to 46 UTF-8 bytes padded with zeros.
 The layout checksum includes these assignments and names.
-The reader checks the names, numbers, and presence of each family's regular bitmap face when it opens the image.
+The reader checks the names, numbers, and presence of each family's regular bitmap or outline face when it opens the image.
 
 The code that reads the image does not trust it, even though the firmware's own build made it: a partition can hold anything.
 

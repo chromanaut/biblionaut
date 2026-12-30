@@ -4,6 +4,7 @@
 
 #include "core/text.h"
 #include "core/utf8.h"
+#include "layout/chapter_pager.h"
 
 namespace bn::layout {
 
@@ -54,15 +55,16 @@ void FaceMeasure::SetFace(std::uint16_t style, draw::Face face) noexcept {
     // The measure keeps a style's values under the style's own number if it has
     // a face, and under 0 otherwise, so this entry is the only one that goes
     // stale.
-    SetRunSize(style, 0);
+    SetRunFace(style, {}, 0);
     faces_[style] = face;
     kept_[style].known = false;
     smallCapitals_[style] = Known::kUnknown;
   }
 }
 
-void FaceMeasure::SetRunSize(std::uint16_t style, std::uint16_t pixels) noexcept {
+void FaceMeasure::SetRunFace(std::uint16_t style, draw::FaceId id, std::uint16_t pixels) noexcept {
   if (source_ && style < kMostStyles) {
+    source_->ids_[style] = id;
     source_->pixels_[style] = pixels;
   }
 }
@@ -71,12 +73,12 @@ const FaceMeasure& FaceMeasure::ForText(std::uint16_t style, std::string_view te
   if (!source_ || style >= kMostStyles || source_->pixels_[style] == 0 || text.empty()) {
     return *this;
   }
-  const auto& installed = faces_[style];
+  const auto id = source_->ids_[style];
   const auto pixels = source_->pixels_[style];
   const auto forms = Forms(style);
   draw::Face fallback;
-  const auto face = source_->ForRun({{installed.Role()}, installed.Style()}, pixels, text, forms, &fallback);
-  if (!face.Held() || face.Role() != installed.Role() || face.Size() != pixels || face.Style() != installed.Style()) {
+  const auto face = source_->ForRun(id, pixels, text, forms, &fallback);
+  if (!face.Held() || face.Role() != id.family.kind || face.Size() != pixels || face.Style() != id.style) {
     return *this;
   }
   if (fallback.Valid() && (!fallback.Held() || fallback.Size() != pixels)) {
@@ -96,7 +98,7 @@ void FaceMeasure::Prefetch(std::string_view text, std::uint16_t style) noexcept 
   // this prefix and still measure smaller stretches on demand.
   if (source_ && style < kMostStyles && source_->pixels_[style] != 0 && !text.empty()) {
     constexpr std::size_t kLookahead = 128;
-    source_->Prefetch({{faces_[style].Role()}, faces_[style].Style()}, source_->pixels_[style],
+    source_->Prefetch(source_->ids_[style], source_->pixels_[style],
                       core::Part(text, 0, core::WholeCharacterBytes(text, kLookahead)), Forms(style));
   }
 }
@@ -311,6 +313,19 @@ void FaceMeasure::Measure(std::string_view text, std::uint16_t style, std::span<
                           std::span<std::uint16_t> lineEnds) noexcept {
   bytesMeasured_ += text.size();
   const std::size_t pieces = ends.size() < widths.size() ? ends.size() : widths.size();
+  // The pager gives a lone picture the text style. Its marker has no
+  // ink and cannot be hyphenated. Avoid opening a font or displacing a
+  // whole measurement table for this single missing-glyph advance.
+  if (source_ && style < kMostStyles && source_->pixels_[style] != 0 && pieces == 1 && ends.front() == 1 &&
+      !text.empty() && text.front() == ChapterPager::kPictureByte) {
+    draw::Glyph glyph;
+    if (source_->Placeholder(source_->ids_[style], source_->pixels_[style], glyph)) {
+      widths.front() = Width(PenStep(style, glyph));
+      std::ranges::fill(hyphens, std::uint16_t{0});
+      std::ranges::fill(lineEnds, std::uint16_t{0});
+      return;
+    }
+  }
   if (IsPictureStyle(style)) {
     // Pictures, each as wide as the style states, with nothing kerned or
     // shown beside them.
@@ -431,7 +446,7 @@ std::uint16_t FaceMeasure::SpaceWidth(std::uint16_t style) noexcept {
 std::uint16_t FaceMeasure::SpaceStep(std::uint16_t style) const noexcept {
   draw::Glyph glyph;
   if (source_ && style < kMostStyles && source_->pixels_[style] != 0) {
-    const auto metrics = source_->Metrics({{faces_[style].Role()}, faces_[style].Style()}, source_->pixels_[style]);
+    const auto metrics = source_->Metrics(source_->ids_[style], source_->pixels_[style]);
     if (metrics.height != 0) {
       glyph.advance = metrics.spaceAdvance;
       return PenStep(style, glyph);

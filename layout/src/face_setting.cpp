@@ -74,10 +74,20 @@ bool FaceSetting::Choose(const ReadingChoices& choices, draw::FamilyId family) n
 
   stepCount_ = family.kind == FaceRole::kSerif || family.kind == FaceRole::kSans ? catalog_.Sizes(family, steps_) : 0;
   size_ = 0;
+  const auto range = BodySizes();
+  auto* runs = measure_.RunFaces();
+  fileReading_ = stepCount_ == 0 && runs != nullptr && range.Valid() && runs->RunSizes().Valid();
+  if (fileReading_) {
+    // Only the emergency face follows installed steps. Every normal run
+    // gets its identity and its exact size from the file source.
+    stepCount_ = catalog_.Sizes({FaceRole::kFallback}, steps_);
+    if (runs->Metrics({family}, std::clamp(choices.size, range.first, range.last)).height == 0) {
+      stepCount_ = 0;
+    }
+  }
   if (stepCount_ == 0) {
     return false;
   }
-  const auto range = BodySizes();
   if (range.Valid()) {
     size_ = std::clamp(choices.size, range.first, range.last);
     if (paragraph_) {
@@ -126,6 +136,10 @@ std::uint16_t FaceSetting::RunSize(draw::FaceId id, std::uint16_t block, std::ui
     return 0;
   }
   const auto pixels = (std::uint64_t{size_} * block * run + 500000U) / 1000000U;
+  if (fileReading_) {
+    const auto range = runs->RunSizes();
+    return static_cast<std::uint16_t>(std::clamp<std::uint64_t>(pixels, range.first, range.last));
+  }
   if (pixels == 0 || pixels > UINT16_MAX) {
     return 0;
   }
@@ -143,7 +157,8 @@ FaceSetting::Which FaceSetting::FaceFor(const epub::SegmentBlock& block, const e
     return Which{};
   }
   const auto size = StepFor(block.style.size, run.size);
-  const auto face = ResolveRun(catalog_, family_, choices_.body, run, size);
+  const auto face = fileReading_ ? std::optional{measure_.RunFaces()->Resolve(RequestRun(family_, choices_.body, run))}
+                                 : ResolveRun(catalog_, family_, choices_.body, run, size);
   if (!face) {
     return {};
   }
@@ -319,8 +334,14 @@ std::int16_t FaceSetting::Baseline(const epub::SegmentBlock& block, std::uint16_
   std::int32_t descent = 0;
   if (pixels != 0) {
     const auto metrics = measure_.RunFaces()->Metrics({family_}, pixels);
-    ascent = metrics.ascent;
-    descent = metrics.descent;
+    if (metrics.height == 0 && fileReading_) {
+      const auto emergency = catalog_.Find({{FaceRole::kFallback}}, StepFor(block.style.size, 1000));
+      ascent = emergency.Ascent();
+      descent = emergency.Descent();
+    } else {
+      ascent = metrics.ascent;
+      descent = metrics.descent;
+    }
   } else {
     const draw::Face face = style < kMostFaces && numbers_[style].paragraph
                                 ? measure_.FaceOf(static_cast<std::uint16_t>(style))
@@ -443,17 +464,21 @@ std::size_t FaceSetting::Give(const Which& which, bool& full, const draw::Face* 
   if (supplied) {
     face = *supplied;
   } else {
-    face = catalog_.Find(which.face, which.size);
+    const bool emergency = fileReading_ && which.runSize != 0;
+    face = catalog_.Find(emergency ? draw::FaceId{{FaceRole::kFallback}} : which.face, which.size);
     if (!face.Valid() || !image_.Hold(face)) {
       return kMostFaces;
     }
-    fallback = catalog_.Find({{FaceRole::kFallback}, 0}, which.size);
+    if (!emergency) {
+      fallback = catalog_.Find({{FaceRole::kFallback}, 0}, which.size);
+    }
     if (fallback.Valid() && !image_.Hold(fallback)) {
       fallback = draw::Face{};
     }
   }
   measure_.SetFace(static_cast<std::uint16_t>(pick), face);
   measure_.SetFallback(static_cast<std::uint16_t>(pick), fallback);
+  measure_.SetRunFace(static_cast<std::uint16_t>(pick), which.face, which.runSize);
   measure_.SetRise(static_cast<std::uint16_t>(pick), which.rise);
   measure_.SetSmallCapitals(static_cast<std::uint16_t>(pick), which.smallCapitals);
   measure_.SetOldstyleFigures(static_cast<std::uint16_t>(pick), which.oldstyleFigures);
@@ -496,7 +521,7 @@ FaceSetting::FaceLine FaceSetting::LineIn(draw::FamilyId family, std::uint8_t st
     return {};
   }
   const std::int32_t over = std::int32_t{face.LineHeight()} - (std::int32_t{face.Ascent()} + face.Descent());
-  measure_.SetRunSize(static_cast<std::uint16_t>(number), 0);
+  measure_.SetRunFace(static_cast<std::uint16_t>(number), {}, 0);
   return {.style = Take(number),
           .lineHeight = std::max<std::uint16_t>(face.LineHeight(), 1),
           .baseline = static_cast<std::int16_t>(face.Ascent() + std::max<std::int32_t>(over, 0) / 2)};
@@ -555,7 +580,6 @@ void FaceSetting::MeasureRun(const epub::SegmentBlock& block, const epub::RunSty
     }
   }
   measures.style = Take(number);
-  measure_.SetRunSize(measures.style, which.runSize);
 }
 
 std::uint16_t FaceSetting::CharacterWidth() noexcept {
@@ -567,7 +591,10 @@ std::uint16_t FaceSetting::CharacterWidth() noexcept {
   // them, or where the image cannot hold it.
   constexpr std::string_view kLetters = "etaoinshrdlu";
   draw::Face face = catalog_.Find({family_, 0}, StepFor(1000, 1000));
-  const bool held = face.Valid() && image_.Hold(face);
+  if (fileReading_) {
+    face = measure_.RunFaces()->ForRun({family_}, size_, kLetters, {}, nullptr);
+  }
+  const bool held = fileReading_ ? face.Held() : face.Valid() && image_.Hold(face);
   std::uint32_t advances = 0;
   std::uint32_t found = 0;
   draw::Glyph glyph;
@@ -588,7 +615,11 @@ std::uint16_t FaceSetting::LineHeightOf(const epub::BlockStyle& said) const noex
   const auto step = pixels != 0 ? pixels : StepFor(said.size, 1000);
   if (!SaysLineHeight(said)) {
     if (pixels != 0) {
-      return measure_.RunFaces()->Metrics({family_}, pixels).height;
+      const auto height = measure_.RunFaces()->Metrics({family_}, pixels).height;
+      if (height != 0) {
+        return height;
+      }
+      return Held(catalog_.Find({{FaceRole::kFallback}}, StepFor(said.size, 1000)).LineHeight(), 1, UINT16_MAX);
     }
     return Held(catalog_.Find({family_, 0}, step).LineHeight(), 1, 65535);
   }
@@ -606,7 +637,7 @@ bool FaceSetting::Dropped(const epub::SegmentBlock& block, const Capital& capita
     return false;
   }
   const epub::BlockStyle& said = block.style;
-  const std::uint16_t step = StepFor(said.size, 1000);
+  const std::uint16_t step = BlockSize(said.size);
   const std::uint16_t lineHeight = LineHeightOf(said);
   dropped.lines = lines;
   dropped.below = (std::int32_t{lines} - 1) * lineHeight;
@@ -689,9 +720,11 @@ std::int64_t FaceSetting::DropLetters(const epub::SegmentBlock& block, const Cap
   // each line that the ink reaches into, so that no text is laid out over
   // the tail.
   const draw::Face ofText = catalog_.Find({family_, 0}, step);
+  const auto metrics = fileReading_ ? measure_.RunFaces()->Metrics({family_}, step) : draw::LineMetrics{};
   const std::int64_t room =
-      ofText.Valid() ? std::max<std::int64_t>({std::int64_t{lineHeight} - ofText.Ascent(), ofText.Descent(), 0})
-                     : std::int64_t{lineHeight};
+      metrics.height != 0 ? std::max<std::int64_t>({std::int64_t{lineHeight} - metrics.ascent, metrics.descent, 0})
+      : ofText.Valid()    ? std::max<std::int64_t>({std::int64_t{lineHeight} - ofText.Ascent(), ofText.Descent(), 0})
+                          : std::int64_t{lineHeight};
   const std::int64_t more = deepest > room ? (deepest - room + lineHeight - 1) / lineHeight : 0;
   dropped.lines = static_cast<std::uint8_t>(std::min<std::int64_t>(dropped.lines + more, UINT8_MAX));
   dropped.face = face;
@@ -707,7 +740,8 @@ std::int64_t FaceSetting::DropPicture(const DeclaredPicture& picture, std::uint1
   // 0 for any other.
   const PictureShape shape = PictureShape::Of(picture.file);
   const draw::Face ofText = catalog_.Find({family_, 0}, step);
-  if (!shape.Known() || !ofText.Valid()) {
+  const auto metrics = fileReading_ ? measure_.RunFaces()->Metrics({family_}, step) : draw::LineMetrics{};
+  if (!shape.Known() || (!ofText.Valid() && metrics.height == 0)) {
     return 0;
   }
   // As tall as all but one of the lines it stands beside, plus the text's
@@ -722,7 +756,7 @@ std::int64_t FaceSetting::DropPicture(const DeclaredPicture& picture, std::uint1
                 64
           : 0;
   if (capitals <= 0) {
-    capitals = std::max<std::int64_t>(ofText.Ascent(), 1);
+    capitals = std::max<std::int64_t>(metrics.height != 0 ? metrics.ascent : ofText.Ascent(), 1);
   }
   const std::int64_t down = dropped.below + capitals;
   if (down > UINT16_MAX) {
@@ -801,14 +835,11 @@ bool FaceSetting::Shape(std::uint8_t kind, std::uint32_t number, std::uint16_t s
   // in the box of the face's bullet, so the shape has the size that its text
   // calls for, where a fallback's glyph would have the size that another font
   // gave it.
-  const draw::Face face = measure_.FaceOf(style);
-  const auto has = [&face](std::uint32_t codePoint, draw::Glyph& glyph) {
+  const auto has = [](draw::Face face, std::uint32_t codePoint, draw::Glyph& glyph) {
     return face.Find(codePoint, glyph) && glyph.index != 0 && glyph.width != 0;
   };
-  draw::Glyph bullet;
   draw::Glyph own;
-  const bool hasBullet = has(0x2022, bullet);
-  if (symbol == 0 || has(symbol, own)) {
+  if (symbol == 0 || has(measure_.ForText(style, text).FaceOf(style), symbol, own)) {
     const std::array<std::uint8_t, 1> ends{marker.size};
     std::array<std::uint16_t, 1> widths{};
     std::array<std::uint16_t, 1> hyphens{};
@@ -819,14 +850,18 @@ bool FaceSetting::Shape(std::uint8_t kind, std::uint32_t number, std::uint16_t s
     marker.shape = which == epub::StyleMarker::kCircle   ? draw::MarkerShape::kCircle
                    : which == epub::StyleMarker::kSquare ? draw::MarkerShape::kSquare
                                                          : draw::MarkerShape::kDisc;
-    if (hasBullet) {
+    // A run selection borrows only its own glyphs. Request the bullet
+    // separately after the failed lookup, before using its dimensions.
+    const auto face = measure_.ForText(style, "•").FaceOf(style);
+    draw::Glyph bullet;
+    if (has(face, 0x2022, bullet)) {
       marker.width = bullet.width;
       marker.height = bullet.height;
       marker.left = bullet.left;
       marker.top = bullet.top;
       marker.advance = FaceMeasure::PenStep(bullet);
     } else {
-      const std::int32_t xHeight = measure_.FaceOf(style).XHeight();
+      const std::int32_t xHeight = face.XHeight();
       const std::int32_t across = std::clamp<std::int32_t>((xHeight / 2) + 1, 2, 255);
       const std::int32_t side = (across + 2) / 4;
       marker.width = static_cast<std::uint8_t>(across);
@@ -858,7 +893,7 @@ draw::FaceLines FaceSetting::Lines(std::uint16_t style) const noexcept {
   const std::int32_t size = pixels != 0 ? pixels : face.Size();
   draw::FaceLines given;
   if (pixels != 0) {
-    given = measure_.RunFaces()->Metrics({{face.Role()}, face.Style()}, static_cast<std::uint16_t>(pixels)).lines;
+    given = measure_.RunFaces()->Metrics(numbers_[style].which.face, static_cast<std::uint16_t>(pixels)).lines;
   } else if (style >= kMostFaces || !numbers_[style].paragraph) {
     given = image_.Lines(face);
   }

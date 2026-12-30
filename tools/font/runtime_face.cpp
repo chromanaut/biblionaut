@@ -20,8 +20,26 @@
 
 namespace bn::font_tool {
 namespace {
+// Pinned independently of the partition, in directory order.
+constexpr std::array<std::uint32_t, draw::BuiltinFace::kFiles.size()> kChecksums{
+    0xAEA5212AU, 0x6C120892U, 0x907FCBA0U, 0xCE296737U, 0x517608F7U, 0x12823D7AU, 0x68273EA8U,
+    0x19AF884CU, 0x6F104B2AU, 0x58F33DC5U, 0x754A8EC0U, 0xF754365EU, 0xFE3D4EA8U};
+
+bool MatchesFile(const auto& entry, draw::FaceId id) noexcept {
+  if (entry.role != id.family.kind || entry.style != id.style) {
+    return false;
+  }
+  // Symbol files share role and style. Their glyph numbers are local
+  // to the file, even when two happen to have the same dimensions.
+  if (entry.role != draw::FaceRole::kFallback) {
+    return true;
+  }
+  return id.family.number < draw::BuiltinFace::kSymbols.size() &&
+         entry.font == kChecksums[draw::BuiltinFace::kFaces.size() + id.family.number];
+}
+
 // The pinned fonts can draw these runs one character at a time. Leave
-// combining sequences, direction controls and variation selectors to
+// combining sequences, direction controls and non-presentation selectors to
 // fallback until the layout engine can position and reorder them.
 bool SimpleText(std::string_view text) noexcept {
   for (std::size_t at = 0; at < text.size();) {
@@ -35,7 +53,7 @@ bool SimpleText(std::string_view text) noexcept {
     const bool mark = (c >= 0x300 && c <= 0x36F) || (c >= 0x483 && c <= 0x489) || (c >= 0x1AB0 && c <= 0x1AFF) ||
                       (c >= 0x1DC0 && c <= 0x1DFF) || (c >= 0x20D0 && c <= 0x20FF) || (c >= 0x2DE0 && c <= 0x2DFF) ||
                       (c >= 0xA66F && c <= 0xA672) || (c >= 0xA674 && c <= 0xA67D) || c == 0xA69E || c == 0xA69F ||
-                      (c >= 0xFE00 && c <= 0xFE0F) || (c >= 0xFE20 && c <= 0xFE2F);
+                      (c >= 0xFE00 && c <= 0xFE0D) || (c >= 0xFE20 && c <= 0xFE2F);
     const bool control =
         c < 0xA0 || (c >= 0x200B && c <= 0x200F) || (c >= 0x2028 && c <= 0x202E) || (c >= 0x2061 && c <= 0x206F);
     // The plan reserves private codes for typographic substitutions.
@@ -63,7 +81,7 @@ auto Head(const T& glyph) noexcept {
 
 bool RuntimeSelection::Select(const draw::FacePlan& plan, std::string_view sample, draw::FaceId id,
                               const RuntimeSelection* previous, std::size_t limit, draw::LetterForms forms) noexcept {
-  if (plan_ || !plan.HasTables() || !std::ranges::contains(draw::BuiltinFace::kFaces, id)) {
+  if (plan_ || !plan.HasTables() || !std::ranges::contains(draw::BuiltinFace::kFiles, id)) {
     return false;
   }
   core::StaticArena<kTrialGlyphs * sizeof(std::uint32_t)> scratch;
@@ -389,11 +407,7 @@ void RunFaces::BindPage(PageGlyphs& page, std::span<std::uint8_t> fallback, Page
 
 RunFaces::FileResult RunFaces::OpenBuiltin(draw::BuiltinFace& file, core::ByteMap& pack, draw::FaceId id,
                                            draw::BuiltinFace::FileChecks& checks, Access access) noexcept {
-  // Pinned independently of the partition, in directory order.
-  constexpr std::array<std::uint32_t, draw::BuiltinFace::kFaces.size()> kChecksums{
-      0xAEA5212AU, 0x6C120892U, 0x907FCBA0U, 0xCE296737U, 0x517608F7U,
-      0x12823D7AU, 0x68273EA8U, 0x19AF884CU, 0x6F104B2AU};
-  const auto& ids = draw::BuiltinFace::kFaces;
+  const auto& ids = draw::BuiltinFace::kFiles;
   const auto found = std::ranges::find(ids, id);
   if (found == ids.end()) {
     file.Close();
@@ -412,6 +426,25 @@ RunFaces::FileResult RunFaces::OpenBuiltin(draw::BuiltinFace& file, core::ByteMa
   return &file;
 }
 
+std::uint32_t RunFaces::LayoutChecksum(std::uint32_t image) const noexcept {
+  // The file checksums are pinned by OpenBuiltin in directory order.
+  // Bump when changing plan generation, substitutions, sizing or fallback
+  // without changing the partition version or the measurement rules.
+  constexpr std::uint32_t kLayoutRules = 2;
+  const auto budget = Budget();
+  std::array<std::uint8_t, 16 + 4 * kChecksums.size()> bytes{};
+  core::StoreLe32(bytes, 0, draw::BuiltinFace::kMagic);
+  core::StoreLe32(bytes, 4, kLayoutRules);
+  core::StoreLe16(bytes, 8, SizeMetrics::kRules);
+  core::StoreLe16(bytes, 10, budget.selection);
+  core::StoreLe16(bytes, 12, budget.metricSlots);
+  core::StoreLe16(bytes, 14, static_cast<std::uint16_t>(storage_.size() / faces_.size()));
+  for (std::size_t i = 0; i < kChecksums.size(); ++i) {
+    core::StoreLe32(bytes, 16 + i * 4, kChecksums[i]);
+  }
+  return core::Crc32(bytes, image);
+}
+
 layout::BodyRange RunFaces::BodySizes(draw::FamilyId family) const noexcept {
   if (family.number == 0 && (family.kind == draw::FaceRole::kSerif || family.kind == draw::FaceRole::kSans)) {
     return kRuntimeBodySizes;
@@ -420,20 +453,24 @@ layout::BodyRange RunFaces::BodySizes(draw::FamilyId family) const noexcept {
 }
 
 const draw::BuiltinFace* RunFaces::FileFor(draw::FaceId id) noexcept {
-  if (!std::ranges::contains(draw::BuiltinFace::kFaces, id)) {
+  if (!std::ranges::contains(draw::BuiltinFace::kFiles, id)) {
     return nullptr;
   }
-  for (auto& mapping : mappings_) {
-    if (mapping.file && mapping.id == id) {
+  std::span<Mapping> mappings = mappings_;
+  if (extra_) {
+    mappings = std::span(extra_->mappings).first(extra_->budget.Plans());
+  }
+  for (auto& mapping : mappings) {
+    if (mapping.file.Plan().HasTables() && mapping.id == id) {
       mapping.used = ++clock_;
-      return mapping.file;
+      return &mapping.file;
     }
   }
-  auto victim = std::ranges::min_element(mappings_, {}, &Mapping::used);
+  auto victim = std::ranges::min_element(mappings, {}, &Mapping::used);
   for (;;) {
     // Retire all subsets of this plan before OpenFile reuses its address.
     // Placed handles carry the file checksum and glyph number.
-    if (victim->file) {
+    if (victim->file.Plan().HasTables()) {
       for (std::size_t i = 0; i < faces_.size(); ++i) {
         if (Info(i).selection.Id() == victim->id && faces_[i].Count() != 0) {
           faces_[i].Reset();
@@ -441,11 +478,11 @@ const draw::BuiltinFace* RunFaces::FileFor(draw::FaceId id) noexcept {
         }
       }
     }
-    const auto slot = static_cast<std::size_t>(victim - mappings_.begin());
-    *victim = {};
-    const auto opened = worker_.OpenFile(slot, id);
+    victim->used = 0;
+    const auto opened = worker_.OpenFile(victim->file, id);
     if (opened) {
-      *victim = {*opened, id, ++clock_};
+      victim->id = id;
+      victim->used = ++clock_;
       return *opened;
     }
     if (opened.error() != draw::FontStatus::kNoRoom) {
@@ -453,9 +490,9 @@ const draw::BuiltinFace* RunFaces::FileFor(draw::FaceId id) noexcept {
     }
     // The next plan may need more pages than the last one.
     // Release another mapping on each retry, never the same one.
-    victim = std::ranges::min_element(mappings_, {},
-                                      [](const Mapping& entry) { return entry.file ? entry.used : UINT32_MAX; });
-    if (!victim->file) {
+    victim = std::ranges::min_element(
+        mappings, {}, [](const Mapping& entry) { return entry.file.Plan().HasTables() ? entry.used : UINT32_MAX; });
+    if (!victim->file.Plan().HasTables()) {
       return nullptr;
     }
   }
@@ -466,7 +503,29 @@ draw::LineMetrics RunFaces::Metrics(draw::FaceId id, std::uint16_t pixels) noexc
     return {};
   }
   const auto* file = FileFor(id);
-  return file ? file->Metrics(pixels) : draw::LineMetrics{};
+  const auto row = file ? file->Metrics(pixels) : draw::LineMetrics{};
+  if (row.height == 0) {
+    ++unavailable_;
+  }
+  return row;
+}
+
+bool RunFaces::Placeholder(draw::FaceId id, std::uint16_t pixels, draw::Glyph& glyph) noexcept {
+  const auto* file = FileFor(id);
+  if (!file) {
+    ++unavailable_;
+    return false;
+  }
+  MetricCache cache({});
+  cache.UseBase(*file);
+  GlyphMetrics metrics{};
+  if (!cache.Find(file->Plan().Checksum(), 0, pixels, metrics)) {
+    ++unavailable_;
+    return false;
+  }
+  glyph.advance = metrics.advance;
+  glyph.rightMoved = metrics.rightMoved;
+  return true;
 }
 
 void PageGlyphs::Bind(std::span<std::uint8_t> storage, Retention retention, FontBudget budget) noexcept {
@@ -597,7 +656,7 @@ void PageGlyphs::Find(draw::GlyphStore& store) noexcept {
 bool PageGlyphs::NeedsDraw(draw::FaceId id) const noexcept {
   for (std::size_t i = 0; i < count_; ++i) {
     const auto& entry = At(i);
-    if (entry.needed && entry.role == id.family.kind && entry.style == id.style && entry.Picture().empty()) {
+    if (entry.needed && MatchesFile(entry, id) && entry.Picture().empty()) {
       return true;
     }
   }
@@ -649,7 +708,7 @@ bool PageGlyphs::Draw(FT_Face font, draw::FaceId id, const draw::FacePlan& plan,
   std::uint16_t pixels = 0;
   for (std::size_t i = 0; i < count_; ++i) {
     auto& entry = At(i);
-    if (!entry.needed || entry.role != id.family.kind || entry.style != id.style || !entry.Picture().empty()) {
+    if (!entry.needed || !MatchesFile(entry, id) || !entry.Picture().empty()) {
       continue;
     }
     if (entry.font != plan.Checksum()) {
@@ -702,7 +761,7 @@ bool RunFaces::Resolve(PageGlyphs& page, draw::GlyphStore& store) noexcept {
     worker_.Load(page);
   }
   bool complete = true;
-  for (const auto id : draw::BuiltinFace::kFaces) {
+  for (const auto id : draw::BuiltinFace::kFiles) {
     if (!page.NeedsDraw(id)) {
       continue;
     }
@@ -790,6 +849,11 @@ draw::Face RunFaces::ForRun(draw::FaceId id, std::uint16_t pixels, std::string_v
     ready = WithSymbols(id, pixels, text, forms, *fallback);
   }
   if (!ready) {
+    // Unsupported characters and selection limits are repeatable. A
+    // failed worker or a mapping/table shortage depends on this turn.
+    if (ready.error() == Fallback::kWorker || ready.error() == Fallback::kFile || ready.error() == Fallback::kTables) {
+      ++unavailable_;
+    }
     worker_.Declined(ready.error());
     return {};
   }
@@ -798,12 +862,12 @@ draw::Face RunFaces::ForRun(draw::FaceId id, std::uint16_t pixels, std::string_v
 
 RunFaces::Prepared RunFaces::WithSymbols(draw::FaceId id, std::uint16_t pixels, std::string_view text,
                                          draw::LetterForms forms, draw::Face& fallback) noexcept {
-  // The pinned mono file adds arrows, operators and other symbols.
-  // Offer only the missing characters to it. Spaces interrupt ligatures
+  // Try mono first for common arrows and operators. Offer only the
+  // missing characters to each candidate. Spaces interrupt ligatures
   // across the other face without changing the original text or offsets.
-  constexpr draw::FaceId kSymbols{{draw::FaceRole::kMono}};
+  constexpr draw::FaceId kMono{{draw::FaceRole::kMono}};
   constexpr auto kLimit = layout::ParagraphSetter::kMaxWordBytes;
-  if (id == kSymbols || text.size() > kLimit) {
+  if (id.family.kind == draw::FaceRole::kFallback || text.size() > kLimit) {
     return std::unexpected(Fallback::kSelection);
   }
   const auto* file = FileFor(id);
@@ -813,13 +877,21 @@ RunFaces::Prepared RunFaces::WithSymbols(draw::FaceId id, std::uint16_t pixels, 
   std::array<char, kLimit> body{};
   std::array<char, kLimit> symbols{};
   bool missing = false;
+  bool symbolRange = true;
+  std::uint32_t single = 0;
   for (std::size_t at = 0; at < text.size();) {
     const auto ch = core::CharacterAt(text, at);
     const auto code = forms.Code(ch.codePoint);
     const bool use = layout::FaceMeasure::Drawn(ch.codePoint) && file->Plan().Index(code) == 0;
     if (use && code != ch.codePoint) {
-      // A missing typographic variant cannot come from a different face.
       return std::unexpected(Fallback::kSelection);
+    }
+    // Preserve mono's coverage of individual letters, but never
+    // borrow a shaping script from a mathematical font.
+    if (use) {
+      single = !missing || single == code ? code : 0;
+      symbolRange &= (code >= 0x2000 && code <= 0x2BFF) || (code >= 0x1D400 && code <= 0x1D7FF) ||
+                     (code >= 0x1F000 && code <= 0x1FBFF);
     }
     missing |= use;
     std::memcpy((use ? symbols : body).data() + at, text.data() + at, ch.bytes);
@@ -830,8 +902,43 @@ RunFaces::Prepared RunFaces::WithSymbols(draw::FaceId id, std::uint16_t pixels, 
     return std::unexpected(Fallback::kSelection);
   }
   const std::string_view extra(symbols.data(), text.size());
-  if (const auto result = Prepare(kSymbols, pixels, extra, {}, false); !result) {
-    return std::unexpected(result.error());
+  // Only a single borrowed face can serve one stretch. Never mix
+  // partial coverage, or retain a pointer across a mapping change.
+  // For a single missing code point the first compatible file is
+  // independent of size and body family. Avoid evicting the primary
+  // plan just to rediscover the same preceding misses.
+  constexpr auto& kSources = draw::BuiltinFace::kSymbols;
+  constexpr std::uint32_t kChoices = 1 + kSources.size();
+  std::uint32_t first = 0;
+  if (single != 0) {
+    for (const auto entry : symbols_) {
+      if (entry / kChoices == single) {
+        first = entry % kChoices;
+        break;
+      }
+    }
+  }
+  auto borrowed = kMono;
+  Prepared result = std::unexpected(Fallback::kSelection);
+  const std::uint32_t end = symbolRange ? kChoices : 1;
+  for (auto index = first; index < end; ++index) {
+    borrowed = index == 0 ? kMono : kSources[index - 1];
+    if (borrowed == id) {
+      continue;
+    }
+    result = Prepare(borrowed, pixels, extra, {}, false);
+    if (result) {
+      if (single != 0 && index > first) {
+        symbols_[nextSymbol_++ % symbols_.size()] = single * kChoices + index;
+      }
+      break;
+    }
+    if (result.error() != Fallback::kSelection) {
+      return result;
+    }
+  }
+  if (!result) {
+    return result;
   }
   // Even an all-symbol run uses the requested face for its line metrics
   // and hyphen. Every selection already includes the x-height glyph.
@@ -844,7 +951,7 @@ RunFaces::Prepared RunFaces::WithSymbols(draw::FaceId id, std::uint16_t pixels, 
   // Preparing the primary can evict a mapping or a measurement table.
   // Reacquire the borrowed fallback without opening or replacing anything.
   for (std::size_t i = 0; i < faces_.size(); ++i) {
-    if (Info(i).selection.Id() == kSymbols) {
+    if (Info(i).selection.Id() == borrowed) {
       if (const auto face = faces_[i].ForRun(extra, pixels, {}); face.Valid()) {
         fallback = face;
         return primary;
@@ -859,7 +966,7 @@ RunFaces::Prepared RunFaces::Prepare(draw::FaceId id, std::uint16_t pixels, std:
   using Preparation = SizeMetrics::Preparation;
   using Coverage = SizeMetrics::Coverage;
   const auto role = id.family.kind;
-  if (!std::ranges::contains(draw::BuiltinFace::kFaces, id)) {
+  if (!std::ranges::contains(draw::BuiltinFace::kFiles, id)) {
     return std::unexpected(Fallback::kRole);
   }
   if (pixels < draw::BuiltinFace::kFirstSize || pixels > draw::BuiltinFace::kLastSize) {

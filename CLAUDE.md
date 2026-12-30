@@ -391,10 +391,11 @@ The repository contains no fonts.
 The build downloads the presets' fonts, each pinned by commit and hash, and `THIRD_PARTY.md` lists what their licenses require of a firmware distributed with them.
 The build downloads Courier Prime for the `bn-font` tests (`third_party/courier-prime`), two Noto files for kerning and ligatures, and Noto Serif Regular for the viewer comparison.
 The X4 glyph trial can also compare paragraph widths with the installed image at 30 px (`BN_READER_PLAN` in `docs/render-check.md`).
-The optional `builtin-fonts` target packs nine Noto files, their plans, and a rasterized Barlow interface into the fonts partition for the X4 size trial (`BN_BUILTIN_FONTS` in `docs/render-check.md`).
+The optional `builtin-fonts` target packs thirteen Noto files, their plans, and a rasterized Barlow interface into the fonts partition for the X4 size trial (`BN_BUILTIN_FONTS` in `docs/render-check.md`).
+The interactive reader uses the same partition with `BN_BOOK_VIEWER` and either `BN_RUNTIME_FONTS` (ordinary card paths) or `BN_LIVE_FONTS` (isolated data, same books).
 With `runs.epub`, `BN-RUNS` and `BN-RUNS-SANS` exercise all three reading families on the same page and compare turns and resume against the installed faces.
 With `styles.epub`, the same commands exercise all nine faces.
-With `scaled.epub` use `BN-SCALED` and `BN-SCALED-SANS` to compare mixed CSS sizes with a 31 px body and the version 4 partition.
+With `scaled.epub` use `BN-SCALED` and `BN-SCALED-SANS` to compare mixed CSS sizes with a 31 px body and the version 7 partition.
 Its partition test also downloads Noto Sans Mono Regular and Barlow Regular.
 A preset that names fonts from someone's own computer stays out of the repository, as those fonts do.
 

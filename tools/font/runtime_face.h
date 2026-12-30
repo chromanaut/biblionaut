@@ -271,11 +271,11 @@ class RunFaces final : public layout::RunFaceSource {
   // single-face controls borrow the complete file for their lifetime.
   static FileResult OpenBuiltin(draw::BuiltinFace& file, core::ByteMap& pack, draw::FaceId id,
                                 draw::BuiltinFace::FileChecks& checks, Access access) noexcept;
-  static constexpr std::size_t kMappings = 3;
+  static constexpr std::size_t kMappings = kSlots;
   class Worker {
    public:
-    // Release only this slot. Its borrowers have already retired.
-    virtual FileResult OpenFile(std::size_t slot, draw::FaceId id) noexcept = 0;
+    // Rebind only this file. Its borrowers have already retired.
+    virtual FileResult OpenFile(draw::BuiltinFace& file, draw::FaceId id) noexcept = 0;
     // Called once after RAM and flash lookups and before opening any font.
     virtual void Load(PageGlyphs& page) noexcept = 0;
     virtual bool Draw(PageGlyphs& page, draw::FaceId id, const draw::BuiltinFace& file) noexcept = 0;
@@ -292,9 +292,21 @@ class RunFaces final : public layout::RunFaceSource {
   RunFaces(Worker& worker, std::span<RuntimeFace, kSlots> faces, std::span<std::uint8_t> storage) noexcept
       : worker_(worker), faces_(faces), storage_(storage) {}
   layout::BodyRange BodySizes(draw::FamilyId family) const noexcept override;
+  std::uint32_t LayoutChecksum(std::uint32_t image) const noexcept override;
+  std::uint32_t Unavailable() const noexcept override { return unavailable_; }
+  layout::BodyRange RunSizes() const noexcept override {
+    return {draw::BuiltinFace::kFirstSize, draw::BuiltinFace::kLastSize};
+  }
+  draw::FaceId Resolve(draw::FaceId id) const noexcept override {
+    if (id.family.kind == draw::FaceRole::kMono) {
+      id.style &= draw::kBold;
+    }
+    return id;
+  }
   // The returned file is borrowed until the next file request.
   const draw::BuiltinFace* FileFor(draw::FaceId id) noexcept;
   draw::LineMetrics Metrics(draw::FaceId id, std::uint16_t pixels) noexcept override;
+  bool Placeholder(draw::FaceId id, std::uint16_t pixels, draw::Glyph& glyph) noexcept override;
   // Before measuring any runs. The default borrows the three small
   // control slots and the viewer's page allocation. Larger profiles
   // own their storage and leave the viewer's own pictures intact.
@@ -322,7 +334,15 @@ class RunFaces final : public layout::RunFaceSource {
     RuntimeSelection selection;
     std::uint32_t used = 0;
   };
+  // Own the mapping alongside its LRU stamp. A larger measurement
+  // cache should not lose its tables when the fourth style is used.
+  struct Mapping {
+    draw::BuiltinFace file;
+    draw::FaceId id{};
+    std::uint32_t used = 0;
+  };
   struct Expanded {
+    std::array<Mapping, FontBudget::kMostPlans> mappings;
     FontBudget budget;
     std::unique_ptr<Slot[]> slots;
     std::unique_ptr<RuntimeFace[]> faces;
@@ -331,13 +351,12 @@ class RunFaces final : public layout::RunFaceSource {
   };
   const Slot& Info(std::size_t i) const noexcept { return extra_ ? extra_->slots[i] : small_[i]; }
   Slot& Info(std::size_t i) noexcept { return extra_ ? extra_->slots[i] : small_[i]; }
-  struct Mapping {
-    const draw::BuiltinFace* file = nullptr;
-    draw::FaceId id{};
-    std::uint32_t used = 0;
-  };
   std::array<Mapping, kMappings> mappings_{};
+  // Code point and source number only. No pointers into borrowed maps.
+  std::array<std::uint32_t, 16> symbols_{};
+  std::uint8_t nextSymbol_ = 0;
   std::uint32_t clock_ = 0;
+  std::uint32_t unavailable_ = 0;
   Worker& worker_;
   std::span<RuntimeFace> faces_;
   std::span<std::uint8_t> storage_;

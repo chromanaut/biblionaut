@@ -434,15 +434,30 @@ TEST(BookViewer, ShowsThePageWithoutAPictureWhoseEpubItCannotFind) {
 TEST(BookViewer, AbandonsMakingAPagesPicturesForAPressAndMakesThemWhenThePageReturns) {
   Fixture fixture;
   const std::vector<PictureFile> files = {{.name = "a.png", .bytes = LevelsPng(40, 30)}};
-  const std::vector<BookChapter> chapters = {{.imported = true, .blocks = {BookPictureBlock(0, 40, 30)}}, Short(1)};
+  const std::vector<BookChapter> chapters = {
+      Short(1), {.imported = true, .blocks = {BookPictureBlock(0, 40, 30)}}, Short(1)};
   ASSERT_TRUE(
       bn::test::PutPictureBook(fixture.storage, "/books/book.epub", Fixture::BundleOf("book"), files, chapters));
   fixture.Start();
-  // Down comes before the viewer has shown the first page, so the viewer
-  // abandons that page.
-  fixture.Press(Button::kDown);
   fixture.Settle();
-  EXPECT_EQ(fixture.PagesSaid(), std::vector<std::string>{"chapter 2 at 0+0"}) << fixture.AllLines();
+  // Press Down for the page with the picture, and press it again once the viewer
+  // has begun to make the picture. The viewer then abandons that page for the
+  // next one.
+  fixture.clock.step = 30000;
+  fixture.Press(Button::kDown);
+  const auto begun = [&fixture] {
+    return std::ranges::any_of(fixture.storage.reads, [](const auto& read) { return read.path == "/books/book.epub"; });
+  };
+  fixture.storage.reads.clear();
+  for (int turn = 0; turn < 1000 && !begun(); ++turn) {
+    fixture.switcher->Tick();
+  }
+  ASSERT_TRUE(begun()) << fixture.AllLines();
+  fixture.Press(Button::kDown);
+  fixture.clock.step = 10;
+  fixture.Settle();
+  EXPECT_EQ(fixture.PagesSaid(), (std::vector<std::string>{"chapter 1 at 0+0", "chapter 3 at 0+0"}))
+      << fixture.AllLines();
   EXPECT_TRUE(fixture.LinesThatBegin("book: picture ").empty()) << fixture.AllLines();
   // The viewer kept nothing of the picture, and makes it when Up shows its
   // page.

@@ -332,7 +332,7 @@ void DrawOpened(const Drawing& drawing, bool daily, Open open) {
   menu.UseButtonRow(drawing.source.buttonRow);
   open(menu);
   SampleSetter setter(drawing.source.hyphenator);
-  menu.Draw(drawing.drawer, drawing.desk.Glyphs(), drawing.source.margin, setter.Page());
+  static_cast<void>(menu.Draw(drawing.drawer, drawing.desk.Glyphs(), drawing.source.margin, setter.Page()));
 }
 
 // Opens the book viewer's menu, passes it `actions` in order, and draws it. Only
@@ -360,7 +360,9 @@ void DrawSettingsList(const Drawing& drawing, std::string_view label, std::size_
   // The actions move the mark only on a device with a row of buttons.
   menu.Open(true);
   const auto press = [&menu](Action action) { static_cast<void>(menu.Take({.action = action})); };
-  const auto draw = [&drawing, &menu] { menu.Draw(drawing.drawer, drawing.desk.Glyphs(), drawing.source.margin); };
+  const auto draw = [&drawing, &menu] {
+    static_cast<void>(menu.Draw(drawing.drawer, drawing.desk.Glyphs(), drawing.source.margin));
+  };
   for (std::size_t row = 0; row < menu.Shown().Count() && menu.Shown().TextAt(menu.Shown().Mark()).label != label;
        ++row) {
     press(Action::kNext);
@@ -530,7 +532,7 @@ void DrawTab(const Drawing& drawing, reader::LibraryTab tab, reader::LibraryStat
   SampleDevice device(drawing);
   reader::SettingsMenu menu(device.settings, AboutDeviceOf(drawing), drawing.desk.Stream());
   menu.Open(drawing.source.buttonRow, tab, stats);
-  menu.Draw(drawing.drawer, drawing.desk.Glyphs(), drawing.source.margin);
+  static_cast<void>(menu.Draw(drawing.drawer, drawing.desk.Glyphs(), drawing.source.margin));
   const MenuDrawer::Spots& spots = menu.Shown().Lists().Spots();
   FindMenuTaps(drawing, [&spots](std::int32_t x, std::int32_t y) { return spots.At(x, y); });
 }

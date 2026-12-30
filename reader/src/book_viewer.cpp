@@ -130,6 +130,9 @@ void BookViewer::StartCard() noexcept {
     return;
   }
   state_ = State::kReady;
+  // The switcher may take several turns to find the first book (OpenBook()), so
+  // drop early presses from now on.
+  input_.DropTapsAndTurnsUntilShown();
 }
 
 void BookViewer::RetryCard() noexcept {
@@ -193,6 +196,7 @@ void BookViewer::OpenBook(std::string_view name, bool fastSelection) noexcept {
   if (state_ != State::kReady) {
     return;
   }
+  input_.DropTapsAndTurnsUntilShown();
   // After a run, ImportAhead may still have to open the current bundle again.
   // Cancel that, because the shelf opens another bundle.
   background_.HandOver();
@@ -382,25 +386,13 @@ void BookViewer::TakeWaiting() noexcept {
     return;
   }
   // TakeMenuPresses() handles presses for the menu.
-  while (asked_ == Asked::kNothing && !input_.Empty() && !menu_.IsOpen()) {
-    // A swipe for Back can arrive as two contacts. Keep a tap after it until
-    // the viewer knows when the page appeared, because the reader did not mean
-    // an earlier tap for the page.
-    if (input_.WaitingForPage() && input_.TouchNext()) {
-      return;
-    }
-    if (input_.DiscardEarlyTap()) {
-      continue;
-    }
+  while (asked_ == Asked::kNothing && !menu_.IsOpen() && input_.Ready()) {
     const ui::ScreenPress oldest = input_.PopForPage(stream_, "book");
     asked_ = AskedOf(oldest.action);
     if (asked_ == Asked::kLibrary && displayed_.Covered() && phase_ != Phase::kIdle) {
       // The panel still shows the menu that an earlier press closed, so this
       // Back was for the menu and not for the page.
       asked_ = Asked::kNothing;
-    }
-    if (asked_ == Asked::kMenu && oldest.swipe == ui::Swipe::kDown) {
-      input_.SwipedTo(ui::ScreenInput::Destination::kList);
     }
     if (asked_ != Asked::kNothing) {
       pressAsked_ = oldest.press;
@@ -471,6 +463,13 @@ bool BookViewer::TakeAsked() noexcept {
   if (leg == nullptr) {
     tour_.MoveOn();
     return false;
+  }
+  // Drop the presses that come too early for this page (docs/screen-input.md).
+  // After a page turn, every press counts.
+  if (asked == Asked::kEntry) {
+    input_.DropTapsAndTurnsUntilShown();
+  } else if (asked == Asked::kReturn || asked == Asked::kAgain) {
+    input_.DropTapsUntilShown();
   }
   BeginPage(*leg, drawn);
   return true;
@@ -1102,9 +1101,10 @@ void BookViewer::Tick() noexcept {
       if (turn) {
         display_.HurryForTurn();
       }
-      switch (tickPanel(!turn && (asked_ != Asked::kNothing || sleep_.Requested()))) {
+      const ui::GlyphPanel::Turn showing = tickPanel(!turn && (asked_ != Asked::kNothing || sleep_.Requested()));
+      input_.Shown(panel_.ShownAtUs());
+      switch (showing) {
         case ui::GlyphPanel::Turn::kShown:
-          input_.Shown(ui::ScreenInput::Destination::kPage, display_.LastShow().shownAtUs);
           if (footnotes_.IsOpen()) {
             phase_ = Phase::kFootnote;
             press_ = {};
@@ -1153,10 +1153,11 @@ void BookViewer::Tick() noexcept {
     case Phase::kMenu: {
       menu_.SyncLight();
       if (!menuShown_) {
-        switch (tickPanel(!input_.Empty() || sleep_.Requested() || menu_.Dirty())) {
+        const ui::GlyphPanel::Turn showing = tickPanel(input_.Ready() || sleep_.Requested() || menu_.Dirty());
+        input_.Shown(panel_.ShownAtUs());
+        switch (showing) {
           case ui::GlyphPanel::Turn::kShown:
             menuShown_ = true;
-            input_.Shown(ui::ScreenInput::Destination::kList, display_.LastShow().shownAtUs);
             menu_.PanelShowed();
             return;
           case ui::GlyphPanel::Turn::kFailed:
@@ -2214,6 +2215,7 @@ void BookViewer::Finished() noexcept {
 // ---- Footnotes ----
 
 void BookViewer::BeginFootnote(std::size_t index) noexcept {
+  input_.DropTapsAndTurnsUntilShown();
   press_ = std::exchange(pressAsked_, {});
   preparation_.AbandonList();
   BeginTimes();
@@ -2249,6 +2251,7 @@ void BookViewer::FootnoteFound() noexcept {
 }
 
 void BookViewer::ResumeFootnote() noexcept {
+  input_.DropTapsUntilShown();
   press_ = std::exchange(pressAsked_, {});
   BeginTimes();
   Go(footnotes_.Shown());
@@ -2264,14 +2267,11 @@ void BookViewer::MissingFootnote() noexcept {
 }
 
 void BookViewer::TakeFootnotePress() noexcept {
-  if (input_.DiscardEarlyTap()) {
+  if (!input_.Ready()) {
     return;
   }
   const auto key = input_.PopForPage(stream_, "footnote");
   if (!footnotes_.References().empty() && (key.action == ui::Action::kSelect || key.action == ui::Action::kMenu)) {
-    if (key.swipe == ui::Swipe::kDown) {
-      input_.SwipedTo(ui::ScreenInput::Destination::kList);
-    }
     press_ = key.press;
     menu_.Open(footnotes_.References(), true);
     ShowMenu();
@@ -2328,9 +2328,6 @@ void BookViewer::ShowEnd() noexcept {
   asked_ = Asked::kNothing;
   pressAsked_ = {};
   stats_.PassEnd();
-  // Drops taps until the panel shows the list. The reader means them for the
-  // next page, not for a row.
-  input_.SwipedTo(ui::ScreenInput::Destination::kList);
   ShowMenu();
 }
 
@@ -2349,7 +2346,9 @@ void BookViewer::ShowMenu() noexcept {
                                                      std::span<const std::string_view>())
                               .For(0)};
   }
-  menu_.Draw(menuDrawer_, panel_, MenuMargin(), page);
+  if (menu_.Draw(menuDrawer_, panel_, MenuMargin(), page)) {
+    input_.DropTapsUntilShown();
+  }
   panel_.Show(ui::GlyphPanel::Change::kTurn, press_);
   press_ = {};
   menuShown_ = false;
@@ -2362,20 +2361,15 @@ void BookViewer::TakeMenuPresses() noexcept {
   bool changed = false;
   ui::GlyphPanel::Press last;
   shelf_.MendFile();  // Choosing a contents entry reads the bundle.
-  while (!input_.Empty()) {
+  while (input_.Ready()) {
     // If earlier presses have changed the menu, a touch waits until the panel
     // shows the change. The reader touched the menu that the panel shows now.
+    // If the menu shows another list by then, Ready() drops the touch.
     if (changed && input_.TouchNext()) {
       break;
     }
-    if (input_.DiscardEarlyTap()) {
-      continue;
-    }
     const ui::ScreenPress oldest = input_.Pop();
     if (menu_.AtEnd() && oldest.action == ui::Action::kMenu) {
-      if (oldest.swipe == ui::Swipe::kDown) {
-        input_.SwipedTo(ui::ScreenInput::Destination::kList);
-      }
       press_ = oldest.press;
       OpenMenu();
       return;
@@ -2386,15 +2380,9 @@ void BookViewer::TakeMenuPresses() noexcept {
       case BookMenu::Took::kChanged:
         changed = true;
         last = oldest.press;
-        if (oldest.swipe != ui::Swipe::kNone) {
-          input_.SwipedTo(ui::ScreenInput::Destination::kList);
-        }
         break;
       case BookMenu::Took::kClosed:
-        // This press requests the page, and later presses wait for it.
-        if (oldest.swipe == ui::Swipe::kRight) {
-          input_.SwipedTo(ui::ScreenInput::Destination::kPage);
-        }
+        // This press requests the page, and later button presses wait for it.
         pressAsked_ = oldest.press;
         CloseMenu();
         return;

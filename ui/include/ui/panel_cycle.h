@@ -49,10 +49,11 @@ class PanelCycle final {
   void Show(GlyphPanel::Change change) noexcept;
   // Returns whether the panel is still showing the page.
   bool Showing() const noexcept { return showing_; }
-  // Advances the page that the panel is showing. Skips its grays if `input` has
-  // a press, a request to sleep is waiting, or `hurry` is set. Returns kShown
-  // once the panel has shown the page, and kWaiting if the screen can do other
-  // work meanwhile. Before it returns kFailed, it calls Failed().
+  // Advances the page that the panel is showing, and tells `input` when the
+  // panel has shown it (ScreenInput::Shown()). Skips the page's grays if a press
+  // is ready in `input`, a request to sleep is waiting, or `hurry` is set.
+  // Returns kShown once the panel has shown the page, and kWaiting if the screen
+  // can do other work meanwhile. Before it returns kFailed, it calls Failed().
   GlyphPanel::Turn Follow(std::uint64_t now, ScreenInput& input, bool hurry = false) noexcept;
   // Returns the time at which the panel finished showing the last page.
   std::uint64_t ShownAt() const noexcept { return shownAt_; }
@@ -66,8 +67,9 @@ class PanelCycle final {
   void Failed(ScreenInput& input) noexcept;
   bool Down() const noexcept { return down_; }
   // Starts the panel again if `input` has a press, and discards the press.
-  // Returns whether the panel started. If a request to sleep is waiting, leaves
-  // the panel as it is, and Resting() becomes true.
+  // Returns whether the panel started. The screen must then draw its page, and
+  // `input` drops taps until the panel shows it. If a request to sleep is
+  // waiting, leaves the panel as it is, and Resting() becomes true.
   [[nodiscard]] bool TryAgain(ScreenInput& input) noexcept;
 
   // Requests sleep, and discards the presses.

@@ -36,7 +36,12 @@ ui::MenuItem GoalItem(ReadingStats::Day today, std::size_t index);
 // Return the row that opens the question whether to clear all history, and the
 // answers to such a question: row 0 cancels, and row 1 clears one book or all
 // of them. `failed` is whether the last attempt to save failed.
+//
+// On a touch screen, row 0 covers the places of the first two rows of the
+// previous list. "All history" is the second row in the book's menu, so another
+// tap in the same place cancels.
 ui::MenuText ResetLink(bool cleared);
+ui::MenuItem ResetItem(std::size_t index) noexcept;
 ui::MenuText ResetText(std::size_t index, bool book, bool failed);
 
 // A total of the session, or of all books.

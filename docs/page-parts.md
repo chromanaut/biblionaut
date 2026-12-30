@@ -65,7 +65,7 @@ An underlined detail therefore always responds to a tap.
 
 **A row** (`PageRow`) has a label, up to two more lines below it, and a value at the right.
 If the row opens a list or a page (`opens`), the mark `›` follows the value.
-A row that a finger chooses (`touch`) is at least as high as `PageLook::touchRow`.
+A row that a finger chooses (`touch`) is at least as high as `PageLook::touchRow`, or twice as high if it is `tall`.
 A row can also have the height of more lines than it has (`lines`), so that all rows of a list are equally high.
 In both cases, the content is in the middle of the row.
 

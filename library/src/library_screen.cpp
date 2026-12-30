@@ -74,6 +74,7 @@ void LibraryScreen::Enter(bool open, std::uint16_t margin, bool hints, const Las
   menu_.UseTabs(TabsOver(LibraryTab::kLibrary));
   tabAsked_ = LibraryTab::kLibrary;
   input_.ClearQueue();
+  input_.DropTapsUntilShown();
   rowsCount_ = 0;
   rowsDue_ = false;
   EndExtras();
@@ -458,7 +459,9 @@ void LibraryScreen::DrawEmpty() noexcept {
   const auto text = absent  ? "Insert a memory card with EPUB files in its books folder."
                     : empty ? "Copy EPUB files to the books folder on the memory card."
                             : "Check the memory card.";
-  menu_.DrawNote(desk_.drawer, {.title = title, .text = text, .action = "Look again"}, desk_.panel, margin_);
+  if (menu_.DrawNote(desk_.drawer, {.title = title, .text = text, .action = "Look again"}, desk_.panel, margin_)) {
+    input_.DropTapsUntilShown();
+  }
   core::LogLine line;
   line.Text("library: ").Text(title).Text(" (").Text(core::StorageStatusName(status_)).Text(")");
   stream_.SendText(line.View());
@@ -482,7 +485,9 @@ void LibraryScreen::Draw(ui::GlyphPanel::Change change) noexcept {
     cycle_.Show(ui::GlyphPanel::Change::kTurn);
     return;
   }
-  menu_.Draw(desk_.drawer, desk_.panel, margin_);
+  if (menu_.Draw(desk_.drawer, desk_.panel, margin_)) {
+    input_.DropTapsUntilShown();
+  }
   cycle_.Show(change);
   core::LogLine line;
   line.Text("library: ").Count(list_.MenuCount(0), " book", " books").Text(", the mark on ");
@@ -505,6 +510,9 @@ void LibraryScreen::OnInput(const core::InputEvent& event) noexcept {
   if (const auto press = input_.Read(input->event, false, input->swipe)) {
     // If the queue is full, drop this press.
     static_cast<void>(input_.Push(*press));
+    // Drop an early tap now. While a press waits, the library draws a due page
+    // at once, without its titles and its first cover (WaitsForMore()).
+    static_cast<void>(input_.Ready());
   }
 }
 
@@ -722,7 +730,7 @@ void LibraryScreen::Tick() noexcept {
     cycle_.SleepStep(AsleepLine(desk_.wake, desk_.batteryEmpty), margin_);
     return;
   }
-  if (!input_.Empty() && !input_.DiscardEarlyTap()) {
+  if (input_.Ready()) {
     Take(input_.Pop());
   }
 }
@@ -755,13 +763,15 @@ void LibraryScreen::Take(const ui::ScreenPress& press) noexcept {
     shelf_.ForgetListed();
     done_ = true;
   } else if (result != ui::Menu::Result::kNothing) {
-    if (press.swipe != ui::Swipe::kNone) {
-      input_.SwipedTo(ui::ScreenInput::Destination::kList);
-    }
     if (noBooks) {
       drawDue_ = true;
     } else {
       ShowMark();
+      if (List().ShownPage().first != Spots().first) {
+        // The list moved to another page. The library may have to read the card
+        // before it draws that page, so drop taps from now on.
+        input_.DropTapsUntilShown();
+      }
     }
     if (drawDue_) {
       drawDue_ = false;

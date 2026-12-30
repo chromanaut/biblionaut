@@ -207,6 +207,7 @@ MenuDrawer::Spots MenuDrawer::Draw(const Menu& menu, GlyphPanel& panel, std::uin
     row.percent = text.percent;
     row.picture = text.picture;
     row.touch = frame.ForFinger() && !item.figure;
+    row.tall = item.tall;
     top = parts.PlaceRow(row, top, frame.mark && !tabsMarked && index == menu.Mark(), false, spots.parts);
   }
   return spots;

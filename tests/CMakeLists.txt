@@ -510,6 +510,7 @@ bn_add_unit_test(reader_tests
     unit/reader/device_menu_test.cpp
     unit/reader/displayed_page_test.cpp
     unit/reader/drawing_viewer_test.cpp
+    unit/reader/early_presses_test.cpp
     unit/reader/empty_battery_test.cpp
     unit/reader/footnote_stack_test.cpp
     unit/reader/gray_rows_test.cpp
@@ -562,7 +563,9 @@ set_source_files_properties(unit/reader/license_texts_test.cpp PROPERTIES
 # chapter's segment. The settings file's tests, and the tests that make a ZIP
 # file or a PNG, use zlib. The tests of a screen's text break words with the
 # built-in hyphenation table.
-target_include_directories(reader_tests PRIVATE ${PROJECT_SOURCE_DIR}/app/include)
+# The menu's tests lay out a list on the panel of each device that the desktop
+# simulates (hw/desktop/device_profile.h).
+target_include_directories(reader_tests PRIVATE ${PROJECT_SOURCE_DIR}/app/include ${PROJECT_SOURCE_DIR}/hw)
 
 target_link_libraries(reader_tests PRIVATE ZLIB::ZLIB bn_hyph_en_us)
 

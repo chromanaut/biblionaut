@@ -78,7 +78,8 @@ Lists nest at most `Menu::kMostDepth` deep, and an item that would open a deeper
 | A tab, or the detail of a heading | Nothing in the menu. The screen acts on it |
 
 Each tap names the list that the drawer drew.
-If a press has opened another list that the panel does not show yet, `Menu` ignores the tap.
+If a press has opened another list that the screen has not drawn yet, `Menu` ignores the tap.
+After the screen has drawn that list, [`ScreenInput` drops the taps](screen-input.md#early-presses) that land before the panel shows it.
 
 ### Gestures in a menu
 
@@ -118,6 +119,8 @@ Such a list must not have headings, bars, or rows that only show a figure, becau
 It converts a press from the screen's queue ([Screen input](screen-input.md)) into an action or a tap on one of those parts.
 Before the first `Draw()`, and after `ForgetDrawn()`, a tap has no effect.
 The screen decides when to pass a press to the session and when to draw, and acts on each result.
+`Draw()` returns whether it drew another list, or another page of it, than before.
+If so, the screen calls `ScreenInput::DropTapsUntilShown()` ([Early presses](screen-input.md#early-presses)).
 
 A screen without a previous screen, such as the library when it has no book to return to, turns off `MenuDrawer::Frame::back`.
 Back and menu then have no effect.
@@ -190,6 +193,7 @@ On such a device, the drawer changes the page for a finger (`MenuDrawer::Frame::
 - A row that the reader can choose is at least `PageLook::touchRow` high.
   A row that only shows a figure, such as a reading statistic (`MenuItem::figure`), stays lower, so that more rows fit on a page.
   A tap has the same effect on every such row, so the reader does not need to hit one exactly.
+  A row can also be as high as two rows (`MenuItem::tall`), so that a second tap in the same place cannot reach the row below it.
 - The title bar has Back at its left, and the title in the middle of the page.
   If the title does not fit there, it starts after Back, and the drawer shortens it to end before the detail.
 - The detail can react to a tap (`MenuDetailActs()`), as Library does in the [book's menu](book-menu.md#its-lists).

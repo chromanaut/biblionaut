@@ -63,7 +63,7 @@ Tap a menu entry to select it.
 To return, tap **Back** or swipe right from the left edge of the screen.
 In a long list such as Contents or the library, swipe up for the next page or down for the previous one.
 
-[Screen input](screen-input.md) explains how the viewer tells a tap from a swipe.
+[Screen input](screen-input.md) explains how the viewer tells a tap from a swipe, and why it ignores a tap on a list that is not visible yet.
 
 ### The end of the book
 
@@ -278,7 +278,7 @@ The device can then [sleep lightly](power.md#light-sleep-while-reading), if no s
 
 ### Presses while a page is pending
 
-The viewer handles every press in order, and keeps up to `kMostWaiting` of them while it cannot handle them.
+The viewer handles presses in order, and keeps up to `kMostWaiting` of them while it cannot handle them.
 A page is *pending* from the press until the panel begins its refresh.
 A press during that time has one of these effects ([The page route](page-route.md)):
 
@@ -290,7 +290,11 @@ A press during that time has one of these effects ([The page route](page-route.m
 | The menu | The menu opens when the panel shows the page |
 
 So Down, Down, and Up show one new page, and Down and Up show none.
-While a book's first page is pending, the viewer has no page to return to, so every press waits until the viewer has drawn that page.
+
+A page that the reader chose, such as an entry of the contents, a footnote, or the first page of a book, is an exception.
+A page turn would leave it before the reader has seen it.
+Until the panel shows the page, the viewer therefore ignores taps and the buttons that turn pages ([Early presses](screen-input.md#early-presses)).
+It does the same when the device starts or wakes, so a book always opens where the reader left it.
 
 A refresh that has begun always finishes.
 On the X4, the X3, and the other panels whose controller keeps two image planes, a separate *gray pass* then adds the grays to the page.
@@ -419,7 +423,8 @@ The viewer then opens the book as usual, at its saved place if the EPUB is the s
 If the importer cannot finish the bundle, it removes the file.
 
 If this takes longer than `kImportNoteAfterUs`, or if the viewer cannot allocate the importer beside the panel's memory, the viewer shows a note that it is preparing the book.
-Sleep cancels the work, and other presses wait for the book's first page.
+Sleep cancels the work.
+If the reader presses Confirm, the menu opens once the panel shows the book's first page.
 If the viewer cannot make the bundle, a note gives the reason, such as a full card.
 The viewer tries again when the reader opens and closes the menu on that note.
 If the EPUB is missing, the viewer leaves the old bundle unchanged.

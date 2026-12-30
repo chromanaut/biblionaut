@@ -171,11 +171,12 @@ class BookMenu final : private ui::ControlMenuSource {
   Took Take(const ui::ScreenPress& press) noexcept;
 
   // Calls Apply(), and draws the open list or page of controls into `panel`,
-  // with `margin` pixels at each edge. `page` lays out the sample on the Text
-  // page, and its hyphenator must be for kSampleLanguage. The menu must be
-  // open.
-  void Draw(ui::MenuDrawer& drawer, ui::GlyphPanel& panel, std::uint16_t margin,
-            const ui::ScreenText::PageSetter& page = {}) noexcept;
+  // with `margin` pixels at each edge. Returns whether it is another list or
+  // page than before (ui::ControlMenu::Draw()). `page` lays out the sample on
+  // the Text page, and its hyphenator must be for kSampleLanguage. The menu
+  // must be open.
+  [[nodiscard]] bool Draw(ui::MenuDrawer& drawer, ui::GlyphPanel& panel, std::uint16_t margin,
+                          const ui::ScreenText::PageSetter& page = {}) noexcept;
   // Logs the open list or page of controls. Call it after Draw().
   void LogShown() noexcept;
   // Call this when the panel has shown the last drawing.

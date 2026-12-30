@@ -79,7 +79,9 @@ void SettingsScreen::Save() noexcept {
 
 void SettingsScreen::Draw() noexcept {
   drawDue_ = false;
-  menu_.Draw(desk_.drawer, desk_.panel, margin_);
+  if (menu_.Draw(desk_.drawer, desk_.panel, margin_)) {
+    input_.DropTapsUntilShown();
+  }
   cycle_.Show(ui::GlyphPanel::Change::kTurn);
   core::LogLine line;
   line.Text("settings: ");
@@ -125,14 +127,12 @@ void SettingsScreen::Tick() noexcept {
 
 void SettingsScreen::TakePresses() noexcept {
   bool changed = false;
-  while (!input_.Empty()) {
+  while (input_.Ready()) {
     // A touch refers to what the panel shows. If a press before it has changed
-    // the menu, the touch must wait for the next drawing.
+    // the menu, the touch must wait for the next drawing. Ready() then drops the
+    // touch if that drawing is of another list.
     if (changed && input_.TouchNext()) {
       break;
-    }
-    if (input_.DiscardEarlyTap()) {
-      continue;
     }
     const ui::ScreenPress press = input_.Pop();
     const ui::Menu::Result result = menu_.Take(press);
@@ -148,9 +148,6 @@ void SettingsScreen::TakePresses() noexcept {
     }
     if (result != ui::Menu::Result::kNothing) {
       changed = true;
-      if (press.swipe != ui::Swipe::kNone) {
-        input_.SwipedTo(ui::ScreenInput::Destination::kList);
-      }
     }
   }
   if (changed && settings_.Device().SleepRequested()) {

@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <span>
 #include <string>
+#include <utility>
 
 #include "core/input.h"
 #include "ui/actions.h"
@@ -21,6 +22,7 @@ void ControlMenu::Open(std::uint16_t top) noexcept {
   page_.Close();
   session_.TheMenu().Open(top);
   session_.ForgetDrawn();
+  drawnPage_ = 0;
 }
 
 void ControlMenu::Close() noexcept {
@@ -58,11 +60,11 @@ MenuGestures ControlMenu::Gestures() const noexcept {
   return PageOpen() ? page_.Gestures() : session_.Gestures();
 }
 
-void ControlMenu::Draw(MenuDrawer& drawer, GlyphPanel& panel, std::uint16_t margin, const TextSample& sample) noexcept {
+bool ControlMenu::Draw(MenuDrawer& drawer, GlyphPanel& panel, std::uint16_t margin, const TextSample& sample) noexcept {
   changed_ = false;
+  const std::uint16_t before = std::exchange(drawnPage_, PageOpen() ? page_.Number() : std::uint16_t{0});
   if (!PageOpen()) {
-    session_.Draw(drawer, panel, margin);
-    return;
+    return session_.Draw(drawer, panel, margin) || before != 0;
   }
   const std::string title = Title();
   const std::size_t count = Count();
@@ -76,6 +78,7 @@ void ControlMenu::Draw(MenuDrawer& drawer, GlyphPanel& panel, std::uint16_t marg
               .rows = std::span(rows).first(count),
               .leave = source_.PageLeave(page_.Number()),
               .sample = sample});
+  return drawnPage_ != before;
 }
 
 std::string ControlMenu::Title() const {

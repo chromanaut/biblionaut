@@ -68,7 +68,8 @@ class ListSource final : public bn::ui::MenuSource {
             .third = index == progress,
             .bar = index == progress,
             .heading = headings.contains(index),
-            .figure = index == figure};
+            .figure = index == figure,
+            .tall = index == tall};
   }
   MenuText MenuTextAt(std::uint16_t /*list*/, std::size_t index) const override { return texts_[index]; }
   std::string MenuDetail(std::uint16_t /*list*/) const override { return detail; }
@@ -87,6 +88,7 @@ class ListSource final : public bn::ui::MenuSource {
   std::size_t current = 0;
   std::optional<std::size_t> progress;  // The item with room for three lines and a bar.
   std::optional<std::size_t> figure;    // The item that shows a figure.
+  std::optional<std::size_t> tall;      // The item whose row is as high as two.
   std::string detail;
   bool detailActs = false;
   std::map<std::size_t, MenuHeading> headings;  // The key is the item under the heading.
@@ -551,6 +553,23 @@ TEST(MenuDrawer, MakesRowsHighEnoughForAFingerOnEveryPageWithoutARowOfButtons) {
       << "the label, 16 pixels down the row and 5 down its line";
   EXPECT_EQ(heights({.hints = true}),
             (std::vector<std::int32_t>{Fixture::kLowRow, Fixture::kLowRow, Fixture::kTallRow}));
+}
+
+TEST(MenuDrawer, CoversThePlacesOfTwoRowsWithATallOneOnlyForAFinger) {
+  Fixture fixture;
+  ListSource source("Menu", 3);
+  Menu menu(source);
+  menu.Open(0);
+  const auto rows = [&fixture, &menu](const Frame& frame) { return fixture.Draw(menu, frame).parts.rows; };
+  const auto before = rows({});
+  source.tall = 0;
+  const auto after = rows({});
+  EXPECT_EQ(after[0].top, before[0].top);
+  EXPECT_EQ(after[0].bottom, before[1].bottom);
+  EXPECT_EQ(after[1].bottom - after[1].top, before[1].bottom - before[1].top);
+  // A device with buttons below the page does not need the height.
+  const auto low = rows({.hints = true})[0];
+  EXPECT_EQ(low.bottom - low.top, Fixture::kLowRow);
 }
 
 TEST(MenuDrawer, MarksARowThatOpensSomethingAfterItsValue) {

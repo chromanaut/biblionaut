@@ -11,7 +11,7 @@ namespace bn::ui {
 
 std::int32_t MenuRoom::RowHeight(const MenuItem& item) const noexcept {
   const std::int32_t height = row + (item.second ? second : 0) + (item.third ? second : 0) + (item.bar ? bar : 0);
-  return item.figure ? height : std::max(height, least);
+  return item.figure ? height : std::max(height, item.tall ? 2 * least : least);
 }
 
 void Menu::Open(std::uint16_t top) noexcept {

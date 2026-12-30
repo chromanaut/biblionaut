@@ -102,6 +102,9 @@ This interface adds to [`MenuSource`](menus.md#a-menu) the texts of each page, a
 To open a page, the screen calls `Page().Open()` when the reader chooses an item.
 Back on the page returns to the list.
 
+`Draw()` draws the open list or page, and returns whether it is another one than before, so that the screen can ignore [taps that come too early](screen-input.md#early-presses).
+A page of controls with new values is still the same page, so each of several quick taps on **+** counts.
+
 `TakeEvent()` can change the menu while the panel still shows its previous state.
 The menu therefore records the change (`Changed()`).
 Once no finger holds a slider, it reports that the screen should draw the change (`RedrawDue()`).

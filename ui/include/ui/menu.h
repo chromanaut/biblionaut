@@ -46,6 +46,10 @@ struct MenuItem {
   // has the same effect on every such row, so the reader need not hit one
   // exactly.
   bool figure = false;
+  // On a touch screen, the row is at least as high as two rows that the reader
+  // can choose. At the top of a list, it covers the places of the first two rows
+  // of the previous list, so a second tap there cannot reach the row below it.
+  bool tall = false;
 };
 
 // The text of an item's row.

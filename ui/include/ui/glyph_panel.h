@@ -308,6 +308,10 @@ class GlyphPanel {
   // Returns whether the panel is still busy. Check Failed() too.
   bool Busy(std::uint64_t until) noexcept;
   bool Failed() const noexcept { return phase_ == Phase::kFailed; }
+  // Returns the time at which the panel showed the last page from Show() in
+  // black and white, by the display's clock, or 0 if it has not shown that page
+  // yet. The grays come later.
+  std::uint64_t ShownAtUs() const noexcept { return refreshStarted_ ? display_.LastShow().shownAtUs : 0; }
 
   // These describe the last page shown. First the refresh that showed it in
   // black and white, and the name of that refresh ("fast refresh"). Then

@@ -113,23 +113,41 @@ ScreenPress ScreenInput::Pop() noexcept {
   return oldest;
 }
 
-void ScreenInput::Shown(Destination where, std::uint64_t shownAtUs) noexcept {
-  // While the screen waits for a list, the panel may first show a page from a
-  // page turn that was already in progress. That page does not end the wait.
-  // While the screen waits for a page, a button may open a list instead, which
-  // does end the wait.
-  if (pending_ && (*pending_ == where || where == Destination::kList)) {
-    tapsFromUs_ = shownAtUs;
-    pending_.reset();
+void ScreenInput::Shown(std::uint64_t shownAtUs) noexcept {
+  if (shownAtUs == 0) {
+    return;
+  }
+  for (std::uint64_t* from : {&tapsFromUs_, &turnsFromUs_}) {
+    if (*from == kNever) {
+      *from = shownAtUs;
+    }
   }
 }
 
-bool ScreenInput::DiscardEarlyTap() noexcept {
-  if (!TouchNext() || waiting_[at_].swipe != Swipe::kNone || waiting_[at_].press.atUs >= tapsFromUs_) {
-    return false;
+bool ScreenInput::Early(const ScreenPress& press) const noexcept {
+  if (press.touch) {
+    return press.swipe == Swipe::kNone && press.press.atUs < tapsFromUs_;
   }
-  Pop();
-  return true;
+  switch (press.action) {
+    case Action::kNext:
+    case Action::kPrevious:
+    case Action::kNextChapter:
+    case Action::kPreviousChapter:
+      return press.press.atUs < turnsFromUs_;
+    case Action::kNone:
+    case Action::kSelect:
+    case Action::kBack:
+    case Action::kMenu:
+      break;
+  }
+  return false;
+}
+
+bool ScreenInput::Ready() noexcept {
+  while (!Empty() && Early(waiting_[at_])) {
+    Pop();
+  }
+  return !Empty();
 }
 
 ScreenPress ScreenInput::PopForPage(core::TraceStream& stream, std::string_view who) noexcept {
@@ -144,9 +162,7 @@ ScreenPress ScreenInput::PopForPage(core::TraceStream& stream, std::string_view 
 }
 
 std::optional<core::InputEvent> ScreenInput::NextInput() noexcept {
-  // The reader made a swipe for the previous screen. As an event, it would
-  // become a tap, which could open a book in the library.
-  while (!Empty() && waiting_[at_].swipe != Swipe::kNone) {
+  while (TouchNext()) {
     Pop();
   }
   if (Empty()) {

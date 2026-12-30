@@ -115,8 +115,10 @@ TEST(BookViewer, ShowsAPageWhenTheOpenBookIsChosenAgainAndAPressGoesBackBeforeIt
     fixture.Press(Button::kUp);
     fixture.clock.step = 10;
     fixture.Settle();
+    // The panel shows the page where the reader left the book, and not the list.
     EXPECT_FALSE(fixture.viewer->MenuOpen()) << ticks;
     EXPECT_GT(fixture.viewer->Shown(), shown) << ticks << "\n" << fixture.AllLines();
+    EXPECT_EQ(fixture.Where(), "chapter 1 at 9+0") << ticks;
   }
 }
 
@@ -346,18 +348,18 @@ TEST(BookViewer, KeepsSixteenPressesWaitingAndSkipsFifteenPagesBeforeShowingOne)
                                                            "chapter 1 at 162+0"}));
 }
 
-TEST(BookViewer, WaitsForAFullRouteBeforeGoingPastTheEndOfABookBeingOpened) {
+TEST(BookViewer, WaitsForAFullRouteBeforeGoingPastTheEndOfABook) {
   Fixture fixture;
   fixture.Book("book", {Short(150)});
   fixture.Start();
-  fixture.viewer->Tick();
+  fixture.Settle();
   // The sixteenth Down reaches the last page. The next Down must wait until the
-  // panel shows that page, even though the viewer has not shown any page yet.
+  // panel shows that page.
   for (std::size_t press = 0; press <= BookViewer::kMostLegs; ++press) {
     fixture.Press(Button::kDown);
   }
   fixture.Settle();
-  EXPECT_EQ(fixture.PagesSaid(), (std::vector<std::string>{"chapter 1 at 144+0"}));
+  EXPECT_EQ(fixture.PagesSaid(), (std::vector<std::string>{"chapter 1 at 0+0", "chapter 1 at 144+0"}));
   EXPECT_TRUE(fixture.viewer->MenuOpen());
   fixture.Go(Button::kUp);
   EXPECT_EQ(fixture.Where(), "chapter 1 at 144+0");
@@ -721,22 +723,26 @@ TEST(BookViewer, ChoosesWhatATouchLandsOnInTheMenuThePanelShows) {
   fixture.SwipeDown();
   fixture.Settle();
   ASSERT_TRUE(fixture.viewer->MenuOpen());
-  // A touch on the second item opens the list of sleep screens. The next touch,
-  // at the same place, comes at once and waits until the panel shows that list.
-  // It then chooses the list's second item, whose row is at that place, and the
-  // viewer returns to the menu.
-  fixture.TouchItem(1);
-  fixture.TouchItem(1);
+  // A touch on the second item opens the list of sleep screens. Its rows have no
+  // second line, so a touch at the same place is then on its second row. That
+  // touch chooses the sleep screen, and the viewer returns to the menu.
+  const auto& second = fixture.viewer->ShownMenuSpots().parts.rows.at(1);
+  const auto y = (second.top + second.bottom) / 2;
+  fixture.TouchAt(200, y);
+  fixture.Settle();
+  ASSERT_EQ(fixture.viewer->ShownMenuTitle(), "Sleep screen") << fixture.AllLines();
+  fixture.TouchAt(200, y);
   fixture.Settle();
   EXPECT_EQ(fixture.viewer->SleepScreenChosen(), bn::reader::SleepScreen::kBand) << fixture.AllLines();
   EXPECT_EQ(fixture.viewer->ShownMenuTitle(), "Menu");
-  // Touch Back twice before the panel shows the result of the first touch. The
-  // first leaves the list, and the second closes the menu and shows the page
-  // again.
+  // Touch Back in the title bar twice. The first touch leaves the list, and the
+  // second closes the menu and shows the page again.
   fixture.TouchItem(1);
   fixture.Settle();
   EXPECT_EQ(fixture.viewer->ShownMenuTitle(), "Sleep screen");
   fixture.TouchBack();
+  fixture.Settle();
+  EXPECT_EQ(fixture.viewer->ShownMenuTitle(), "Menu");
   fixture.TouchBack();
   fixture.Settle();
   EXPECT_FALSE(fixture.viewer->MenuOpen());

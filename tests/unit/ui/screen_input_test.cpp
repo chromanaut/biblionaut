@@ -2,7 +2,9 @@
 
 #include <gtest/gtest.h>
 
+#include <array>
 #include <cstddef>
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -35,39 +37,101 @@ TEST(ScreenInput, KeepsTheOldestPressWhenFullAndReusesTheFreedSlot) {
     EXPECT_EQ(input.Pop().press.atUs, i);
   }
   EXPECT_TRUE(input.TouchNext());
-  const auto touch = input.NextInput().value_or(InputEvent{});
-  EXPECT_EQ(touch.kind, InputEventKind::kTouch);
-  EXPECT_EQ(touch.timeUs, 99U);
+  const ScreenPress touch = input.Pop();
+  EXPECT_EQ(touch.press.atUs, 99U);
   EXPECT_EQ(touch.across, 321U);
   EXPECT_EQ(touch.down, 456U);
-  EXPECT_FALSE(input.NextInput());
+  EXPECT_TRUE(input.Empty());
 }
 
-TEST(ScreenInput, OnlyDiscardsTapsThatLandedBeforeTheSwipeDestinationAppeared) {
-  using enum ScreenInput::Destination;
+TEST(ScreenInput, DropsTheTapsThatLandedBeforeThePictureAppearedAndNoOtherPress) {
   ScreenInput input;
-  input.SwipedTo(kList);
-  input.Shown(kPage, 10);  // A page turn that was in progress before the swipe.
-  ASSERT_TRUE(input.Push({.press = {.atUs = 11}, .touch = true}));
-  ASSERT_TRUE(input.Push({.press = {.atUs = 12}, .touch = true, .swipe = Swipe::kUp}));
-  ASSERT_TRUE(input.Push({.action = Action::kNext, .press = {.atUs = 13}}));
-  ASSERT_TRUE(input.Push({.press = {.atUs = 14}, .touch = true}));
-  input.Shown(kList, 14);
-  input.Shown(kList, 20);  // A later drawing of the list does not extend the cutoff.
-  EXPECT_TRUE(input.DiscardEarlyTap());
-  EXPECT_FALSE(input.DiscardEarlyTap());
+  input.DropTapsUntilShown();
+  const auto push = [&input](const ScreenPress& press) { ASSERT_TRUE(input.Push(press)); };
+  push({.press = {.atUs = 11}, .touch = true});
+  push({.press = {.atUs = 12}, .touch = true, .swipe = Swipe::kUp});
+  push({.action = Action::kNext, .press = {.atUs = 13}});
+  push({.press = {.atUs = 13}, .touch = true});
+  push({.press = {.atUs = 14}, .touch = true});
+  input.Shown(0);  // The panel has not shown the picture yet.
+  ASSERT_TRUE(input.Ready());
   EXPECT_EQ(input.Pop().swipe, Swipe::kUp);
-  EXPECT_FALSE(input.DiscardEarlyTap());
+  input.Shown(14);
+  input.Shown(20);  // The screen draws the same picture again. The first time stays.
+  ASSERT_TRUE(input.Ready());
   EXPECT_EQ(input.Pop().action, Action::kNext);
-  EXPECT_FALSE(input.DiscardEarlyTap());
+  ASSERT_TRUE(input.Ready());
   EXPECT_EQ(input.Pop().press.atUs, 14U);
+  EXPECT_FALSE(input.Ready());
+}
 
-  input.SwipedTo(kPage);
-  EXPECT_TRUE(input.WaitingForPage());
+TEST(ScreenInput, DropsTheButtonsThatTurnPagesBeforeAChosenPageAndNoOtherButton) {
+  constexpr std::array kTurns = {Action::kNext, Action::kPrevious, Action::kNextChapter, Action::kPreviousChapter};
+  constexpr std::array kOthers = {Action::kSelect, Action::kBack, Action::kMenu};
+  ScreenInput input;
+  const auto left = [&input](Action action, std::uint64_t atUs) {
+    EXPECT_TRUE(input.Push({.action = action, .press = {.atUs = atUs}}));
+    const bool ready = input.Ready();
+    if (ready) {
+      input.Pop();
+    }
+    return ready;
+  };
+  input.DropTapsAndTurnsUntilShown();
+  for (const Action action : kTurns) {
+    EXPECT_FALSE(left(action, 5));
+  }
+  for (const Action action : kOthers) {
+    EXPECT_TRUE(left(action, 5));
+  }
+  input.Shown(30);
+  for (const Action action : kTurns) {
+    EXPECT_FALSE(left(action, 29));
+    EXPECT_TRUE(left(action, 30));
+  }
+  // The menu opens before the panel shows the page, so the buttons move its mark.
+  input.DropTapsAndTurnsUntilShown();
+  input.DropTapsUntilShown();
+  EXPECT_TRUE(left(Action::kNext, 31));
+}
+
+TEST(ScreenInput, KeepsAnEarlyPressBehindOneToActOn) {
+  // The first press opens the menu, and the second press then moves the mark.
+  ScreenInput input;
+  input.DropTapsAndTurnsUntilShown();
+  ASSERT_TRUE(input.Push({.action = Action::kSelect, .press = {.atUs = 1}}));
+  ASSERT_TRUE(input.Push({.action = Action::kNext, .press = {.atUs = 2}}));
+  ASSERT_TRUE(input.Ready());
+  EXPECT_EQ(input.Pop().action, Action::kSelect);
+  input.DropTapsUntilShown();
+  ASSERT_TRUE(input.Ready());
+  EXPECT_EQ(input.Pop().action, Action::kNext);
+}
+
+TEST(ScreenInput, WaitsForNoPictureOnceTheQueueIsCleared) {
+  ScreenInput input;
+  input.DropTapsAndTurnsUntilShown();
   input.ClearQueue();
-  EXPECT_FALSE(input.WaitingForPage());
   ASSERT_TRUE(input.Push({.press = {.atUs = 1}, .touch = true}));
-  EXPECT_FALSE(input.DiscardEarlyTap());
+  ASSERT_TRUE(input.Push({.action = Action::kNext, .press = {.atUs = 1}}));
+  ASSERT_TRUE(input.Ready());
+  EXPECT_TRUE(input.Pop().touch);
+  ASSERT_TRUE(input.Ready());
+  EXPECT_EQ(input.Pop().action, Action::kNext);
+}
+
+TEST(ScreenInput, HandsTheNextScreenTheButtonsPressedAndNoTouch) {
+  ScreenInput input;
+  ASSERT_TRUE(input.Push({.press = {.atUs = 1}, .touch = true, .across = 500, .down = 500}));
+  ASSERT_TRUE(input.Push({.press = {.atUs = 2}, .touch = true, .swipe = Swipe::kDown}));
+  ASSERT_TRUE(input.Push({.action = Action::kNext, .press = {.atUs = 3, .button = bn::core::Button::kDown}}));
+  ASSERT_TRUE(input.Push({.press = {.atUs = 4}, .touch = true}));
+  const InputEvent next = input.NextInput().value_or(InputEvent{});
+  EXPECT_EQ(next.kind, InputEventKind::kPress);
+  EXPECT_EQ(next.button, bn::core::Button::kDown);
+  EXPECT_EQ(next.timeUs, 3U);
+  EXPECT_FALSE(input.NextInput());
+  EXPECT_TRUE(input.Empty());
 }
 
 TEST(ScreenInput, ReportsOneSwipeAtTheOriginalLandingEvenIfTheMenuOpensBeforeLift) {

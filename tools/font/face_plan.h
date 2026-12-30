@@ -16,6 +16,7 @@
 #include "font/glyph.h"
 #include "font/kerning.h"
 #include "font/ligatures.h"
+#include "font/metric_cache.h"
 #include "font/preset.h"
 #include "font/size_metrics.h"
 
@@ -119,6 +120,8 @@ struct ParagraphFace {
   std::span<const std::uint32_t> previousIndices;
   std::span<std::uint8_t> tables;
   std::size_t measured = 0;
+  MetricCache* cache = nullptr;
+  draw::LineMetrics lines{};
 };
 SizeMetrics::Preparation MeasureParagraph(FT_Face face, const FaceFile& file, const draw::FacePlan& plan,
                                           std::uint16_t size, core::Arena& scratch, GlyphWork& work,

@@ -27,6 +27,7 @@
 #include "font/glyph.h"
 #include "font/kerning.h"
 #include "font/ligatures.h"
+#include "font/metric_cache.h"
 #include "font/size_metrics.h"
 #include "font/small_capitals.h"
 
@@ -977,21 +978,18 @@ SizeMetrics::Preparation MeasureParagraph(FT_Face face, const FaceFile& file, co
                                           std::uint16_t size, core::Arena& scratch, GlyphWork& work,
                                           ParagraphFace& result, ParagraphTimes* times) {
   using Preparation = SizeMetrics::Preparation;
-  struct Metrics {
-    std::uint16_t advance;
-    std::uint8_t width;
-    std::uint8_t height;
-    std::int8_t left;
-    std::int8_t top;
-    std::int8_t leftMoved;
-    std::int8_t rightMoved;
-  };
+  // Only the upright runtime path caches measurements. Its line metrics
+  // come from the same built-in file at this size, even on a cache hit.
+  auto* cache = file.style == 0 ? result.cache : nullptr;
+  if (face == nullptr && (!cache || result.lines.height == 0)) {
+    return Preparation::kFailed;
+  }
   const auto start = ParagraphTimes::Read(times);
   const auto selected = result.selected;
   const auto count = selected.size();
   const auto numbers = scratch.AllocateArray<std::uint32_t>(count);
   const auto ranges = scratch.AllocateArray<Range>(count);
-  const auto glyphs = scratch.AllocateArray<Metrics>(count);
+  const auto glyphs = scratch.AllocateArray<GlyphMetrics>(count);
   const auto joins = scratch.AllocateArray<FaceLigature>(plan.Ligatures());
   const auto buffer = scratch.AllocateArray<std::uint8_t>(draw::KerningTable::WorkBytes(count));
   if (scratch.FailureCount() != 0 || buffer.empty()) {
@@ -1025,7 +1023,7 @@ SizeMetrics::Preparation MeasureParagraph(FT_Face face, const FaceFile& file, co
   if (times) {
     times->tables += prepared - start;
   }
-  if (oldSize != size) {
+  if (face && oldSize != size) {
     if (FT_Set_Pixel_Sizes(face, 0, size) != 0) {
       return Preparation::kFailed;
     }
@@ -1033,7 +1031,18 @@ SizeMetrics::Preparation MeasureParagraph(FT_Face face, const FaceFile& file, co
       times->size += ParagraphTimes::Read(times) - prepared;
     }
   }
-  auto built = FaceMetrics(face, file, size);
+  const auto& lines = result.lines;
+  auto built = face ? FaceMetrics(face, file, size)
+                    : BuiltFace{.role = file.role,
+                                .style = file.style,
+                                .size = size,
+                                .ascent = lines.ascent,
+                                .descent = lines.descent,
+                                .lineHeight = lines.height,
+                                .underline = lines.lines.underline,
+                                .underlineThickness = lines.lines.underlineThickness,
+                                .strikeout = lines.lines.strikeout,
+                                .strikeoutThickness = lines.lines.strikeoutThickness};
   built.kerned = !kern.table.empty();
   std::size_t blank = 0;
   for (std::size_t i = 0; i < count; ++i) {
@@ -1047,7 +1056,11 @@ SizeMetrics::Preparation MeasureParagraph(FT_Face face, const FaceFile& file, co
       }
       glyph = {previous.advance, previous.width,     previous.height,    previous.left,
                previous.top,     previous.leftMoved, previous.rightMoved};
-    } else {
+    } else if (!cache || !cache->Find(plan.Checksum(), numbers[i], size, glyph)) {
+      // A probe without FreeType must leave the previous tables intact.
+      if (!face) {
+        return Preparation::kFailed;
+      }
       Picture measured;
       DrawTimes glyphTimes{.now = times ? times->now : nullptr};
       if (MeasureGlyph(face, numbers[i], (file.style & draw::kItalic) == 0, measured, work,
@@ -1060,6 +1073,9 @@ SizeMetrics::Preparation MeasureParagraph(FT_Face face, const FaceFile& file, co
       ++result.measured;
       glyph = {measured.advance, measured.width,     measured.height,    measured.left,
                measured.top,     measured.leftMoved, measured.rightMoved};
+      if (cache) {
+        cache->Remember(plan.Checksum(), numbers[i], size, glyph);
+      }
     }
     if (plan.Character(selected[i]) == 'x') {
       built.xHeight = static_cast<std::uint16_t>(std::max(0, static_cast<int>(glyph.top)));
@@ -1079,7 +1095,7 @@ SizeMetrics::Preparation MeasureParagraph(FT_Face face, const FaceFile& file, co
       times->tables += ParagraphTimes::Read(times) - writing;
     }
     // The old image is intact. A cache miss must still draw at its size.
-    if (oldSize != 0 && oldSize != size && FT_Set_Pixel_Sizes(face, 0, oldSize) != 0) {
+    if (face && oldSize != 0 && oldSize != size && FT_Set_Pixel_Sizes(face, 0, oldSize) != 0) {
       return Preparation::kFailed;
     }
     return Preparation::kLimit;

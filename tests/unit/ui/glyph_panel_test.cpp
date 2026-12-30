@@ -166,7 +166,51 @@ TEST(GlyphPanel, ResolvesStoredPicturesOnceAcrossPreparationAndBothPasses) {
   fixture.ShowAt(5, fixture.letter, Change::kTurn);
   ASSERT_EQ(fixture.Finish(), Turn::kShown);
   EXPECT_EQ(source.calls, 3U);
-  EXPECT_EQ(fixture.display.LevelAt(5, 12), 3);
+  EXPECT_EQ(fixture.display.LevelAt(5, 12), 0);
+  EXPECT_EQ(fixture.display.LevelAt(6, 12), 3);
+  EXPECT_EQ(fixture.display.LevelAt(12, 12), 0);
+}
+
+TEST(GlyphPanel, ProtectsBorrowedInkAcrossListChangesAndReclaimsItOnClear) {
+  struct Source final : GlyphPanel::GlyphSource {
+    std::span<std::uint8_t> ink;
+    void Resolve(const bn::draw::FontImage&, std::span<GlyphPanel::Placed> page) noexcept override {
+      if (ink.empty()) {
+        ink = SpareInk().Take(20);
+        ASSERT_EQ(ink.size(), 20U);
+        for (auto& byte : ink) {
+          byte = 0x55;
+        }
+        page.front().kind = GlyphPanel::Placed::Kind::kStored;
+      }
+      EXPECT_EQ(SpareInk().Used(), 20U);
+    }
+    void Clear() noexcept override { ink = {}; }
+    std::span<const std::uint8_t> Picture(std::uint32_t) const noexcept override { return ink; }
+  } source;
+  Fixture fixture;
+  auto& panel = fixture.panel;
+  panel.UseGlyphSource(source);
+  fixture.ShowAt(5, fixture.letter, Change::kAnew);
+  ASSERT_EQ(fixture.Finish(), Turn::kShown);
+  EXPECT_EQ(fixture.display.LevelAt(5, 12), 2);
+  // Twenty bytes span two 12-byte slots. Adding more text must never
+  // overwrite a picture the existing placements still need.
+  for (std::size_t i = 1; i < GlyphPanel::kMostGlyphs; ++i) {
+    panel.Place(fixture.letter, 25, 20);
+  }
+  EXPECT_EQ(panel.LeftOut(), 2U);
+  ASSERT_TRUE(panel.Prepare());
+  panel.Show(Change::kTurn);
+  ASSERT_EQ(fixture.Finish(), Turn::kShown);
+  EXPECT_EQ(fixture.display.LevelAt(5, 12), 2);
+  panel.GiveBackMemory();
+  EXPECT_TRUE(source.ink.empty());
+  ASSERT_TRUE(panel.TakeMemoryBack());
+  for (std::size_t i = 0; i < GlyphPanel::kMostGlyphs; ++i) {
+    panel.Place(fixture.letter, 25, 20);
+  }
+  EXPECT_EQ(panel.LeftOut(), 0U);
 }
 
 TEST(GlyphPanel, SpendsIdleRefreshTurnsOnGlyphsAndDropsAbandonedWork) {

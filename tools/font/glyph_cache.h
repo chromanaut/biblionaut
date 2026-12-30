@@ -19,6 +19,10 @@ struct FontBudget {
   std::uint16_t metricSlots = 3;
   std::uint16_t selection = 40;
 
+  // Leave internal RAM alone on the small profile. The remaining
+  // profiles keep 8, 16, 24 or 32 KiB of SD indexes plus sector tags.
+  std::size_t CardIndexPages() const noexcept { return metricSlots == 3 ? 0 : 2U * metricSlots; }
+
   static constexpr std::size_t kLargestProfile = 16777216;
   static constexpr FontBudget ForPsram(std::size_t bytes) noexcept {
     constexpr std::size_t kMiB = 1048576;
@@ -53,7 +57,10 @@ class GlyphCache {
     std::uint16_t pixels = 0;
     draw::FaceRole role = draw::FaceRole::kSerif;
     bool needed : 1 = false;
-    bool ram : 1 = false;
+    bool ram : 1 = false;       // Only blocks allocated by this cache.
+    bool borrowed : 1 = false;  // The panel owns these bytes until Clear.
+    bool checked : 1 = false;
+    bool pending : 1 = false;
     bool reused : 1 = false;
     std::uint16_t length = 0;
     Index handle = kNone;
@@ -66,6 +73,7 @@ class GlyphCache {
   };
 
   [[nodiscard]] bool Bind(std::span<std::uint8_t> storage, Index capacity) noexcept;
+  Index Lookup(const Entry& key) const noexcept;
   // Return the existing slot or reserve one for this page. A hit on
   // the active page keeps its original handle, even at capacity.
   Index Pin(const Entry& key, Index handle) noexcept;

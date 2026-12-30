@@ -65,6 +65,7 @@ if(BN_PARAGRAPH_CHECK)
   target_sources(${COMPONENT_LIB} PRIVATE
     "${BN_ROOT}/tools/font/paragraph_trial.cpp"
     "${BN_ROOT}/tools/font/build.cpp"
+    "${BN_ROOT}/tools/font/metric_cache.cpp"
     "${BN_ROOT}/tools/font/glyph.cpp"
     "${BN_ROOT}/tools/font/stems.cpp")
   target_include_directories(${COMPONENT_LIB} PRIVATE "${BN_ROOT}/tools")
@@ -234,10 +235,12 @@ if(BN_BOOK_VIEWER)
         configure_file("${BN_READER_PLAN}" "${CMAKE_BINARY_DIR}/serif.plan" COPYONLY)
         target_add_binary_data(${COMPONENT_LIB} "${CMAKE_BINARY_DIR}/serif.plan" BINARY)
       endif()
-      target_sources(${COMPONENT_LIB} PRIVATE "${BN_ROOT}/tools/font/build.cpp" "${BN_ROOT}/tools/font/reader_measure.cpp")
+      target_sources(${COMPONENT_LIB} PRIVATE "${BN_ROOT}/tools/font/build.cpp"
+        "${BN_ROOT}/tools/font/metric_cache.cpp" "${BN_ROOT}/tools/font/reader_measure.cpp")
       if(BN_RUNTIME_BOOK OR BN_READER_BOOK)
         if(BN_RUNTIME_BOOK)
           target_sources(${COMPONENT_LIB} PRIVATE "${BN_ROOT}/tools/font/runtime_face.cpp"
+            "${BN_ROOT}/tools/font/card_glyphs.cpp"
             "${BN_ROOT}/tools/font/glyph_cache.cpp")
           set(trial_book "${BN_RUNTIME_BOOK}")
         else()

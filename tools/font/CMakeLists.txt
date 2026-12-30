@@ -14,11 +14,13 @@ endif()
 
 add_library(bn_font_tool STATIC
   build.cpp
+  card_glyphs.cpp
   glyph.cpp
   glyph_cache.cpp
   glyph_trials.cpp
   kerning.cpp
   ligatures.cpp
+  metric_cache.cpp
   opentype.cpp
   preset.cpp
   reader_measure.cpp

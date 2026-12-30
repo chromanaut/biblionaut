@@ -16,6 +16,7 @@
 #include "draw/face_plan.h"
 #include "draw/font.h"
 #include "draw/glyph_store.h"
+#include "draw/page_ink.h"
 #include "font/glyph_cache.h"
 #include "font/paragraph_trial.h"
 #include "font/reader_measure.h"
@@ -23,6 +24,8 @@
 #include "layout/reading_choices.h"
 
 namespace bn::font_tool {
+
+class MetricCache;
 
 // Local glyph numbers index this list, including ligature outputs.
 // Keep the bound plan alive and unchanged.
@@ -65,8 +68,11 @@ class RuntimeFace final : public layout::ParagraphFace {
                              ParagraphTimes* times = nullptr) noexcept;
   // Add a stretch without changing previous glyph handles. Reacquire
   // the view after each extension. A limit leaves the old tables intact.
+  // With a cache and line metrics, try a null font first. Retry misses
+  // with FreeType to measure only the missing glyphs.
   [[nodiscard]] bool Extend(FT_Face font, RuntimeSelection& selection, const RuntimeSelection& next,
-                            std::uint16_t pixels, Work& work, std::span<std::uint8_t> storage) noexcept;
+                            std::uint16_t pixels, Work& work, std::span<std::uint8_t> storage,
+                            MetricCache* cache = nullptr, draw::LineMetrics lines = {}) noexcept;
   static constexpr std::size_t kMaxSeedBytes = ReaderMeasure::kTableBytes + 4;
   // A valid seed supplies its tables directly. Keep its bytes unchanged
   // for the lifetime of this face. A rejected seed leaves the slot free.
@@ -159,9 +165,14 @@ class PageGlyphs {
                                    const draw::Glyph& measured) noexcept;
   // Each resolution requests only the handles still in the panel list.
   // A second resolution can reuse pictures until Clear retires the page.
-  void Begin() noexcept;
+  // Optional extra ink belongs to this page only. It must stay valid
+  // through Clear, including when the card saves pictures after refresh.
+  void Begin(draw::PageInk* spare = nullptr) noexcept;
   [[nodiscard]] bool Request(std::uint32_t handle) noexcept;
-  [[nodiscard]] bool NeedsDraw(draw::FaceRole role, draw::GlyphStore& store) noexcept;
+  // Look up all families before asking slower storage for any misses.
+  void Find(draw::GlyphStore& store) noexcept;
+  bool NeedsDraw(draw::FaceRole role) const noexcept;
+  unsigned Pending() const noexcept { return pending_; }
   [[nodiscard]] bool Draw(FT_Face font, draw::FaceRole role, const draw::FacePlan& plan, draw::GlyphStore& store,
                           RuntimeFace::Work& work) noexcept;
   // Resolved RAM pictures stay at a stable address until Clear().
@@ -177,9 +188,16 @@ class PageGlyphs {
   unsigned Reused() const noexcept { return reused_; }
   std::size_t Resident() const noexcept { return cache_.Count(); }
   unsigned RamCount() const noexcept { return ramCount_; }
-  std::size_t RamBytes() const noexcept { return cache_.Bytes(); }
+  std::size_t RamBytes() const noexcept { return cache_.Bytes() + SpillBytes(); }
+  std::size_t SpillBytes() const noexcept { return spare_ ? spare_->Used() : 0; }
 
  private:
+  friend class CardGlyphs;
+  GlyphCache::Entry& At(std::size_t handle) noexcept { return cache_.At(handles_[handle]); }
+  bool Supply(const draw::GlyphKey& key, draw::FaceRole role, const draw::StoredGlyph& glyph) noexcept;
+  bool Copy(GlyphCache::Entry& entry, std::span<const std::uint8_t> ink) noexcept;
+  draw::PageInk* spare_ = nullptr;
+  unsigned pending_ = 0;
   GlyphCache cache_;
   std::span<GlyphCache::Index> handles_;
   Retention retention_ = Retention::kPage;
@@ -189,6 +207,9 @@ class PageGlyphs {
   RuntimeSizes::Counts totals_;
 };
 
+// Reader body settings. CSS can select sizes outside this range.
+inline constexpr layout::BodyRange kRuntimeBodySizes{22, 38};
+
 // Each (family, size) slot is reusable after a run. Placement copies
 // the identity of the glyph before another run can replace its tables.
 class RunFaces final : public layout::RunFaceSource {
@@ -197,6 +218,8 @@ class RunFaces final : public layout::RunFaceSource {
   class Worker {
    public:
     virtual const draw::BuiltinFace* FileFor(draw::FaceRole role) noexcept = 0;
+    // Called once after RAM and flash lookups and before opening any font.
+    virtual void Load(PageGlyphs& page) noexcept = 0;
     virtual bool Draw(PageGlyphs& page, draw::FaceRole role, const draw::FacePlan& plan) noexcept = 0;
     virtual bool Extend(RuntimeFace& face, RuntimeSelection& selection, const RuntimeSelection& next,
                         std::uint16_t pixels, std::span<std::uint8_t> storage) noexcept = 0;

@@ -46,6 +46,8 @@
 #include "core/trace_stream.h"
 #ifdef BN_BUILTIN_FONTS
 #include "draw/builtin_face.h"
+#include "font/card_glyphs.h"
+#include "font/metric_cache.h"
 #endif
 #include "draw/font.h"
 #include "draw/glyph_store.h"
@@ -107,6 +109,30 @@ constexpr Comparison kComparisons[] = {kDefault,
 #ifdef BN_READER_PLAN
 #ifdef BN_RUNTIME_SIZES
 #ifdef BN_BUILTIN_FONTS
+                                       {"BN-GLYPHS-SD", "sd", Mode::kRegion},
+                                       {"BN-GLYPHS-SD-SANS", "sd-sans", Mode::kRegion},
+                                       {"BN-GLYPHS-RAM-32", "ram-32", Mode::kRegion},
+                                       {"BN-GLYPHS-RAM-38", "ram-38", Mode::kRegion},
+                                       {"BN-GLYPHS-RAM-SD-METRIC-FIFO-32", "fifo-32", Mode::kRegion},
+                                       {"BN-GLYPHS-RAM-SD-METRIC-FIFO-38", "fifo-38", Mode::kRegion},
+                                       {"BN-GLYPHS-RAM-SD-METRIC", "metrics-sd", Mode::kRegion},
+                                       {"BN-GLYPHS-RAM-SD-METRIC-SANS", "metrics-sd-sans", Mode::kRegion},
+                                       {"BN-GLYPHS-RAM-SD-METRIC-28", "metrics-28", Mode::kRegion},
+                                       {"BN-GLYPHS-RAM-SD-METRIC-FIFO", "fifo", Mode::kRegion},
+                                       {"BN-GLYPHS-RAM-SD-METRIC-FIFO-SANS", "fifo-sans", Mode::kRegion},
+                                       {"BN-GLYPHS-RAM-SD-METRIC-FIFO-28", "fifo-28", Mode::kRegion},
+                                       {"BN-GLYPHS-RAM-SD-METRIC-SIZE", "size-sd", Mode::kRegion},
+                                       {"BN-GLYPHS-RAM-SD-METRIC-SIZE-FIXED", "size-fixed", Mode::kRegion},
+                                       {"BN-GLYPHS-RAM-SD-METRIC-SIZE-SPLIT", "size-split", Mode::kRegion},
+                                       {"BN-GLYPHS-RAM-SD-METRIC-SIZE-SANS", "size-sd-sans", Mode::kRegion},
+                                       {"BN-GLYPHS-RAM-SD-METRIC-SIZE-28", "size-sd-28", Mode::kRegion},
+                                       {"BN-GLYPHS-RAM-SD-METRIC-CLOCK", "clock", Mode::kRegion},
+                                       {"BN-GLYPHS-RAM-SD-METRIC-CLOCK-SANS", "clock-sans", Mode::kRegion},
+                                       {"BN-GLYPHS-RAM-SD-METRIC-CLOCK-28", "clock-28", Mode::kRegion},
+                                       {"BN-GLYPHS-RAM-SD-JOIN", "ram-sd-join", Mode::kRegion},
+                                       {"BN-GLYPHS-RAM-SD-JOIN-SANS", "ram-sd-join-sans", Mode::kRegion},
+                                       {"BN-GLYPHS-RAM-SD", "ram-sd", Mode::kRegion},
+                                       {"BN-GLYPHS-RAM-SD-SANS", "ram-sd-sans", Mode::kRegion},
                                        {"BN-GLYPHS-HOT", "hot", Mode::kRegion},
                                        {"BN-GLYPHS-HOT-SANS", "hot-sans", Mode::kRegion},
                                        {"BN-GLYPHS-RAM-HOT", "ram-hot", Mode::kRegion},
@@ -152,6 +178,24 @@ constexpr Comparison kComparisons[] = {kDefault,
                                        {"BN-SEED-PAGE", "seed-page", Mode::kRegion, Seed::kPage}};
 const Comparison* selected = &kDefault;
 bool resume = false;
+
+#ifdef BN_BUILTIN_FONTS
+constexpr std::string_view kCardPath = "/.bn-sizes/glyphs.bin";
+bool BySize() noexcept { return selected->command.starts_with("BN-GLYPHS-RAM-SD-METRIC-SIZE"); }
+
+// The zero-size control and the per-size trial never overwrite one another.
+struct MetricPath {
+  explicit MetricPath(std::uint16_t body) noexcept {
+    if (body != 0) {
+      std::snprintf(path.data(), path.size(), "/.bn-sizes/m%u.bin", unsigned{body});
+    }
+  }
+  std::array<char, sizeof("/.bn-sizes/metrics.bin")> path{"/.bn-sizes/metrics.bin"};
+};
+bool UsesMetrics() noexcept { return selected->command.starts_with("BN-GLYPHS-RAM-SD-METRIC"); }
+bool coldCard = false;
+bool UsesCard() noexcept { return selected->command.contains("-SD"); }
+#endif
 
 // Only the trial image reserves the last MiB for writes. Never reclaim a
 // group in this experiment: the panel can still be reading a previous page.
@@ -311,6 +355,7 @@ struct Request {
 };
 
 struct Counts {
+  bool fromMetrics = false;
   unsigned opens = 0;
   unsigned openUs = 0;
   unsigned sizes = 0;
@@ -536,6 +581,8 @@ struct RunJob {
   const font_tool::RuntimeSelection* next = nullptr;
   std::uint16_t pixels = 0;
   std::span<std::uint8_t> tables;
+  font_tool::MetricCache* cache = nullptr;
+  draw::LineMetrics lines{};
   font_tool::PageGlyphs* pictures = nullptr;
   draw::FaceRole role = draw::FaceRole::kSerif;
 };
@@ -669,6 +716,12 @@ struct Misses {
 #endif
 #ifdef BN_BUILTIN_FONTS
     if (run) {
+      if (run->next && run->cache && run->cache->Count() != 0 &&
+          run->face->Extend(nullptr, *run->selection, *run->next, run->pixels, *runtimeWork, run->tables, run->cache,
+                            run->lines)) {
+        counts.fromMetrics = true;
+        return;
+      }
       Render(run->plan.Font(), start);
       return;
     }
@@ -714,7 +767,8 @@ struct Misses {
                  .Measure(font, sample, *runtimeWork, measure->storage, measure->pixels, measure->times);
 #ifdef BN_BUILTIN_FONTS
       } else if (run) {
-        ok = run->next ? run->face->Extend(font, *run->selection, *run->next, run->pixels, *runtimeWork, run->tables)
+        ok = run->next ? run->face->Extend(font, *run->selection, *run->next, run->pixels, *runtimeWork, run->tables,
+                                           run->cache)
                        : run->pictures->Draw(font, run->role, run->plan, store, *runtimeWork);
 #endif
       } else {
@@ -778,7 +832,94 @@ class Trial final : public ui::GlyphPanel::GlyphSource {
  public:
 #ifdef BN_RUNTIME_BOOK
 #ifdef BN_BUILTIN_FONTS
+  void Load(font_tool::PageGlyphs&) noexcept override {
+    if (UsesCard()) {
+      CardStep(false);
+    }
+  }
+
+  // Borrow the same temporary space as the worker, only for the
+  // duration of a grouped transfer. Nothing on the panel refers to it.
+  void CardStep(bool save) noexcept {
+    using Card = font_tool::CardGlyphs;
+    const auto start = Now();
+    Card::Counts counts;
+    if (PrepareWorker() && workspace_->Empty()) {
+      const auto memory = reader::ArrayIn<std::uint8_t, 4>(workspace_, Card::kScratch);
+      if (memory) {
+        Card card(hw::SystemStorage(), kCardPath, {memory.get(), Card::kScratch}, Card::kDefaultLimit, &cardIndex_);
+        const auto reads =
+            (UsesMetrics() || selected->command.contains("-JOIN")) ? Card::Reads::kJoined : Card::Reads::kSeparate;
+        auto growth = Card::Growth::kWhenFull;
+        if (selected->command.ends_with("-FIXED")) {
+          growth = Card::Growth::kFixed;
+        } else if (selected->command.ends_with("-SPLIT")) {
+          growth = Card::Growth::kOnCollision;
+        }
+        counts = save ? card.Save(pictures_, growth) : card.Load(pictures_, reads);
+      }
+    }
+    const auto elapsed = static_cast<unsigned>(Now() - start);
+    if (save && counts.saved == 0) {
+      stopSaving_ = true;
+    }
+    std::array<char, 156> message{};
+    std::snprintf(message.data(), message.size(),
+                  "card glyphs: %s reads %u bytes %u hits %u saved %u written %u pending %u us %u",
+                  save ? "save" : "load", counts.reads, counts.readBytes, counts.hits, counts.saved, counts.written,
+                  pictures_.Pending(), elapsed);
+    stream_->SendText(message.data());
+    std::snprintf(message.data(), message.size(),
+                  "card index: cached %u groups %u payload %u padding %u joined %u unused %u splits %u", counts.cached,
+                  counts.groups, counts.payload, counts.padding, counts.joined, counts.unusedBytes, counts.splits);
+    stream_->SendText(message.data());
+  }
+
   const draw::BuiltinFace* FileFor(draw::FaceRole role) noexcept override { return flash_.File(role); }
+
+  font_tool::MetricCache BorrowMetrics() const noexcept {
+    using Policy = font_tool::MetricCache::Policy;
+    auto policy = Policy::kOriginalLimit;
+    if (selected->command.contains("-CLOCK")) {
+      policy = Policy::kSecondChance;
+    } else if (BySize() || selected->command.contains("-FIFO")) {
+      policy = Policy::kFifo;
+    }
+    std::span<std::uint8_t> bytes;
+    if (metricShell_) {
+#ifdef CONFIG_SPIRAM
+      bytes = std::span(scratch_->memory).last(font_tool::MetricCache::kBytes);
+#else
+      // Keep the worker stack, its control block, measurement scratch
+      // and the full FreeType arena available on the small profile.
+      constexpr auto kMinimum = kStack + sizeof(StaticTask_t) + sizeof(font_tool::RuntimeFace::Work) + 65536 + 64;
+      bytes = metricShell_->PageCache(font_tool::MetricCache::kBytes, kMinimum);
+#endif
+    }
+    if (metricShell_ && BySize()) {
+      // Keep every CSS run under the reader's current body size.
+      const auto body = book_->Size();
+      constexpr auto kSizes = font_tool::kRuntimeBodySizes;
+      if (body < kSizes.first || body > kSizes.last) {
+        return font_tool::MetricCache({});
+      }
+      return font_tool::MetricCache(bytes, policy, body);
+    }
+    return font_tool::MetricCache(bytes, policy);
+  }
+
+  void TransferMetrics(font_tool::MetricCache& cache, bool save) noexcept {
+    const auto start = Now();
+    const MetricPath file(cache.BodySize());
+    const bool ok =
+        save ? cache.Save(hw::SystemStorage(), file.path.data()) : cache.Load(hw::SystemStorage(), file.path.data());
+    std::array<char, 112> line{};
+    std::snprintf(line.data(), line.size(), "metric cache: %s ok %u glyphs %u primary %u us %u body %u",
+                  save ? "save" : "load", static_cast<unsigned>(ok), static_cast<unsigned>(cache.Count()),
+                  static_cast<unsigned>(workspace_->Available()), static_cast<unsigned>(Now() - start),
+                  unsigned{cache.BodySize()});
+    stream_->SendText(line.data());
+  }
 
   bool Extend(font_tool::RuntimeFace& face, font_tool::RuntimeSelection& selection,
               const font_tool::RuntimeSelection& next, std::uint16_t pixels,
@@ -786,12 +927,22 @@ class Trial final : public ui::GlyphPanel::GlyphSource {
     if (!PrepareWorker()) {
       return false;
     }
-    const RunJob job{next.Plan(), &face, &selection, &next, pixels, tables};
+    auto cache = BorrowMetrics();
+    if (cache.Available() && !cache.Ready()) {
+      TransferMetrics(cache, false);
+    }
+    RunJob job{next.Plan(), &face, &selection, &next, pixels, tables};
+    if (cache.Ready()) {
+      job.cache = &cache;
+      job.lines = runs_.Metrics(next.Role(), pixels);
+    }
     Counts counts;
     RunWorker(workspace_, {}, counts, nullptr, nullptr, &job);
     runOpens_ += counts.opens;
     runUs_ += counts.drawUs;
-    return counts.failed == 0 && counts.opens != 0;
+    cachedRuns_ += static_cast<unsigned>(counts.fromMetrics);
+    metricPending_ = cache.Pending();
+    return counts.failed == 0 && (counts.opens != 0 || counts.fromMetrics);
   }
 
   bool Draw(font_tool::PageGlyphs& page, draw::FaceRole role, const draw::FacePlan& plan) noexcept override {
@@ -881,6 +1032,25 @@ class Trial final : public ui::GlyphPanel::GlyphSource {
     const auto start = Now();
 #ifdef BN_BUILTIN_FONTS
     if (UsesRuns()) {
+      if (coldCard) {
+        const auto remove = [](std::string_view path) {
+          const auto status = hw::SystemStorage().Remove(path);
+          return status == core::StorageStatus::kOk || status == core::StorageStatus::kNotFound;
+        };
+        if (!remove(kCardPath)) {
+          return nullptr;
+        }
+        if (BySize()) {
+          constexpr auto kSizes = font_tool::kRuntimeBodySizes;
+          for (auto size = kSizes.first; size <= kSizes.last; ++size) {
+            if (!remove(MetricPath(size).path.data())) {
+              return nullptr;
+            }
+          }
+        } else if (UsesMetrics() && !remove(MetricPath(0).path.data())) {
+          return nullptr;
+        }
+      }
       // The font files are independent of the optional glyph store.
       if (!selected->command.starts_with("BN-GLYPHS-RAM") && flash_.Open()) {
         (void)store_.Open(flash_);
@@ -988,7 +1158,7 @@ class Trial final : public ui::GlyphPanel::GlyphSource {
       if (!pictures_.Bound()) {
         using Retention = font_tool::PageGlyphs::Retention;
         runs_.BindPage(pictures_, book_->GlyphBytes(),
-                       selected->command.contains("-HOT") ? Retention::kAcrossPages : Retention::kPage);
+                       (UsesCard() || selected->command.contains("-HOT")) ? Retention::kAcrossPages : Retention::kPage);
       }
       return runs_.Handle(glyph, pictures_);
     }
@@ -1032,7 +1202,7 @@ class Trial final : public ui::GlyphPanel::GlyphSource {
     font_tool::RuntimeSizes::Counts totals;
 #ifdef BN_BUILTIN_FONTS
     if (UsesRuns()) {
-      pictures_.Begin();
+      pictures_.Begin(&SpareInk());
       for (const auto& placed : page) {
         if (placed.kind == Placed::Kind::kStored && !pictures_.Request(placed.picture)) {
           ++counts.failed;
@@ -1068,18 +1238,22 @@ class Trial final : public ui::GlyphPanel::GlyphSource {
       std::array<char, 152> info{};
       const auto slot = [&](std::size_t i) { return static_cast<unsigned>(std::to_underlying(runs_.RoleAt(i))); };
       std::snprintf(info.data(), info.size(),
-                    "run faces: %u/%u/%u %u/%u/%u %u/%u/%u measure opens %u us %u draw opens %u", slot(0),
+                    "run faces: %u/%u/%u %u/%u/%u %u/%u/%u measure opens %u us %u draw opens %u cached %u", slot(0),
                     unsigned{runs_.FaceAt(0).Size()}, static_cast<unsigned>(runs_.FaceAt(0).Count()), slot(1),
                     unsigned{runs_.FaceAt(1).Size()}, static_cast<unsigned>(runs_.FaceAt(1).Count()), slot(2),
                     unsigned{runs_.FaceAt(2).Size()}, static_cast<unsigned>(runs_.FaceAt(2).Count()), runOpens_, runUs_,
-                    counts.opens);
+                    counts.opens, cachedRuns_);
       stream_->SendText(info.data());
       std::snprintf(info.data(), info.size(), "page pictures: unique %u ram %u bytes %u reused %u resident %u",
                     static_cast<unsigned>(pictures_.Count()), pictures_.RamCount(),
                     static_cast<unsigned>(pictures_.RamBytes()), pictures_.Reused(),
                     static_cast<unsigned>(pictures_.Resident()));
       stream_->SendText(info.data());
-      runOpens_ = runUs_ = 0;
+      if (pictures_.SpillBytes() != 0) {
+        std::snprintf(info.data(), info.size(), "page ink: borrowed %u", static_cast<unsigned>(pictures_.SpillBytes()));
+        stream_->SendText(info.data());
+      }
+      runOpens_ = runUs_ = cachedRuns_ = 0;
     }
 #endif
     std::array<char, 180> line{};
@@ -1151,10 +1325,17 @@ class Trial final : public ui::GlyphPanel::GlyphSource {
 #ifdef BN_BUILTIN_FONTS
     if (UsesRuns()) {
       const auto budget = runs_.Budget();
+      if (UsesCard()) {
+        if (UsesMetrics()) {
+          metricShell_ = &shell;
+        }
+        cardIndex_.Configure(budget.CardIndexPages());
+      }
       std::array<char, 112> line{};
-      std::snprintf(line.data(), line.size(), "font budget: bytes %u handles %u residents %u metrics %u selection %u",
-                    static_cast<unsigned>(budget.pictureBytes), unsigned{budget.pageHandles},
-                    unsigned{budget.residents}, unsigned{budget.metricSlots}, unsigned{budget.selection});
+      std::snprintf(
+          line.data(), line.size(), "font budget: bytes %u handles %u residents %u metrics %u selection %u indexes %u",
+          static_cast<unsigned>(budget.pictureBytes), unsigned{budget.pageHandles}, unsigned{budget.residents},
+          unsigned{budget.metricSlots}, unsigned{budget.selection}, static_cast<unsigned>(cardIndex_.Capacity()));
       stream.SendText(line.data());
     }
 #endif
@@ -1377,12 +1558,36 @@ class Trial final : public ui::GlyphPanel::GlyphSource {
 #endif
   }
 
-  bool WorkWaiting() const noexcept override { return !carry_ && deferred_.Waiting(); }
-  void Step() noexcept override { deferred_.Step(store_, *stream_); }
+  bool WorkWaiting() const noexcept override {
+#ifdef BN_BUILTIN_FONTS
+    if (UsesCard()) {
+      return metricPending_ || (!stopSaving_ && pictures_.Pending() != 0);
+    }
+#endif
+    return !carry_ && deferred_.Waiting();
+  }
+  void Step() noexcept override {
+#ifdef BN_BUILTIN_FONTS
+    if (UsesCard()) {
+      if (metricPending_) {
+        metricPending_ = false;
+        auto cache = BorrowMetrics();
+        if (cache.Pending()) {
+          TransferMetrics(cache, true);
+        }
+      } else {
+        CardStep(true);
+      }
+      return;
+    }
+#endif
+    deferred_.Step(store_, *stream_);
+  }
 
   void Clear() noexcept override {
 #ifdef BN_BUILTIN_FONTS
     if (UsesRuns()) {
+      stopSaving_ = false;
       pictures_.Clear();
     }
 #endif
@@ -1664,6 +1869,11 @@ class Trial final : public ui::GlyphPanel::GlyphSource {
 #endif
 #ifdef BN_RUNTIME_SIZES
 #ifdef BN_BUILTIN_FONTS
+  reader::Shell* metricShell_ = nullptr;
+  bool metricPending_ = false;
+  unsigned cachedRuns_ = 0;
+  font_tool::CardGlyphs::IndexCache cardIndex_;
+  bool stopSaving_ = false;
   font_tool::PageGlyphs pictures_;
   Counts* runCounts_ = nullptr;
   font_tool::RunFaces runs_{*this, selections, tableStorage};
@@ -1683,8 +1893,17 @@ class Trial final : public ui::GlyphPanel::GlyphSource {
   // These readers have no shared decoder workspace. Reserve scratch
   // before choosing the cache profile, keeping the task stack internal.
   struct Scratch {
-    std::array<std::byte, 80 * 1024> memory{};
-    reader::WorkspaceRegion region{memory};
+    static constexpr std::size_t kBytes = 80 * 1024;
+    std::array<std::uint8_t, kBytes> memory{};
+#ifdef BN_BUILTIN_FONTS
+    // The stack lives in internal RAM. Even after reserving the last
+    // two KiB, the worker retains its scratch and 64 KiB for FreeType.
+    static_assert(kBytes >= font_tool::MetricCache::kBytes + sizeof(font_tool::RuntimeFace::Work) + 65536 + 64);
+    reader::WorkspaceRegion region{std::as_writable_bytes(std::span(memory))
+                                       .first(UsesMetrics() ? kBytes - font_tool::MetricCache::kBytes : kBytes)};
+#else
+    reader::WorkspaceRegion region{std::as_writable_bytes(std::span(memory))};
+#endif
   };
   std::unique_ptr<Scratch> scratch_;
 #endif
@@ -1709,8 +1928,21 @@ bool SelectGlyphTrial(std::string_view request) noexcept {
   if (saved) {
     request.remove_suffix(kResume.size());
   }
+#ifdef BN_BUILTIN_FONTS
+  constexpr std::string_view kCold = " COLD";
+  const bool reset = !saved && request.ends_with(kCold);
+  if (reset) {
+    request.remove_suffix(kCold.size());
+  }
+#endif
   for (const auto& comparison : kComparisons) {
     if (request == comparison.command) {
+#ifdef BN_BUILTIN_FONTS
+      if (reset && !comparison.command.starts_with("BN-GLYPHS-RAM-SD")) {
+        return false;
+      }
+      coldCard = reset;
+#endif
       selected = &comparison;
       resume = saved;
       return true;
@@ -1731,15 +1963,21 @@ void AttachSizeMenu(reader::Shell& shell, [[maybe_unused]] std::size_t heapPsram
 }
 
 std::uint16_t GlyphTrialSize() noexcept {
+  if (selected->command.ends_with("-32")) {
+    return 32;
+  }
+  if (selected->command.ends_with("-38")) {
+    return 38;
+  }
+  if (selected->command.ends_with("-28")) {
+    return 28;
+  }
   if ((UsesSizeMenu() && resume) || selected->command.starts_with("BN-SCALED") ||
       selected->command.starts_with("BN-GLYPHS")) {
     return 31;
   }
   if (selected->command == "BN-DEMAND-22") {
     return 22;
-  }
-  if (selected->command == "BN-DEMAND-38") {
-    return 38;
   }
   return 30;
 }

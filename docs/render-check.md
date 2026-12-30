@@ -862,7 +862,7 @@ The trace prints the two checksums in hexadecimal and the XML uses decimal.
 Expect zero installed book glyphs, zero failures and `saved place matches`.
 On resume, expect no new drawings or writes unless the glyph store was cleared.
 `run faces` lists three slots as family number, pixel size and measured entry count separated by slashes.
-The remaining fields report measurement opens and microseconds and drawing opens since the previous page.
+The remaining fields report measurement opens and microseconds, drawing opens and the number of selections the worker rebuilt entirely from cached metrics since the previous page.
 
 ### Mixed CSS sizes on X4
 
@@ -921,9 +921,10 @@ Each entry carries the expected metrics through the gray pass.
 The trial opens each family with misses once per resolution, borrows matching pictures from flash and copies fresh ink into page memory if the store cannot take it.
 It never erases a flash group while the panel may still read it.
 The table and ink share 12 KiB of the existing 16 KiB allocation for the page's own pictures.
-The trial reports a failure if either bound is exceeded.
-These limits apply to the test books.
-General books still need a fallback for pages beyond those bounds.
+If the ink does not fit, the panel can lend unused space from the placement list.
+The 128-handle bound still applies.
+If a handle or a picture is unavailable, the panel draws a box at that glyph’s measured position and the trial reports a failure.
+The renderer still tries the remaining glyphs.
 
 ### Keeping glyph pictures between pages on X4
 
@@ -961,10 +962,39 @@ The current page keeps its handles through the last panel pass.
 An image that cannot fit in RAM can still use its mapped record until the panel clears the list.
 Returning the page allocation for import or restarting the reader discards all retained ink.
 
+### Large glyph pictures on X4
+
+Use the [four-size build](#page-pictures-across-four-sizes-on-x4) with the flash picture store closed.
+Run each row on a fresh boot, in order.
+The RAM-only control draws each page from scratch.
+The SD modes also retain pictures in RAM across turns and use compact FIFO measurements.
+
+| Test | 32 px | 38 px |
+| --- | --- | --- |
+| RAM only | `BN-GLYPHS-RAM-32` | `BN-GLYPHS-RAM-38` |
+| Cold | `BN-GLYPHS-RAM-SD-METRIC-FIFO-32 COLD` | `BN-GLYPHS-RAM-SD-METRIC-FIFO-38 COLD` |
+| Resume | `BN-GLYPHS-RAM-SD-METRIC-FIFO-32 RESUME` | `BN-GLYPHS-RAM-SD-METRIC-FIFO-38 RESUME` |
+| Reopen | `BN-GLYPHS-RAM-SD-METRIC-FIFO-32` | `BN-GLYPHS-RAM-SD-METRIC-FIFO-38` |
+
+Compare each view with the flash-backed reference in `FontReader.BorrowsUnusedPlacementBytesForLargePagesAndReloadsThemFromCard`.
+The page boundaries, placements, picture checksums and illustration must agree.
+Expect no failures or flash writes and a matching saved place.
+The cold run should save all 64 pictures.
+Resume and reopen should need no rasterization.
+
+A `page ink: borrowed` line reports the number of bytes in the unused end of the placement list.
+Those bytes also count toward `page pictures` RAM bytes.
+Expect borrowing on the illustrated 38 px page.
+The 32 px page needs extra space on a 64-bit host because its cache entries have larger pointers.
+The panel can read borrowed pictures through the gray pass and keep them while saving to SD.
+Clearing the page releases them, so returning to the illustrated page may read SD again.
+Only pictures in the resident cache can survive that turn.
+
 ### Font memory budgets
 
 The built-in mixed-family trial selects a profile from the amount of PSRAM available to ordinary heap allocations.
-Read `font budget` in the trace for the profile actually allocated.
+Read `font budget` in the trace for the profile the trial allocated.
+The `indexes` field reports how many directory and range sectors the trial can cache in RAM.
 The picture budget includes handles, resident entries, a hash index, an allocation bitmap and the ink itself.
 A page can run out of ink before it reaches the handle limit.
 
@@ -993,8 +1023,224 @@ If pinned pictures leave only small gaps, a large picture may still need a flash
 Run `FontReader.ReusesFourSizesWithIndependentPsramStorage` to repeat the X4 page comparison with the 8 MiB profile on the host.
 `FontReader.KeepsTwentyFourFamilySizePairsInEightMiB` checks measurement reuse and replacement.
 `FontReader.PinsOnePageWhileEvictingFromThousandsOfResidents` fills the resident index and checks pinning at capacity.
-For a PSRAM build use the built-in trial switches above with `tools/idf --board t5` and a separate build directory.
+For a PSRAM build use the built-in trial switches above with `tools/idf --board t5` or `tools/idf --board eegoreada4` and a separate build directory.
 Compare page checksums only between runs with the same panel geometry.
+
+### Reusing glyphs from the SD card
+
+Use the [four-size X4 build](#page-pictures-across-four-sizes-on-x4) with the version 2 pack and a warm flash store.
+Run the commands in each column from top to bottom, with a new boot for each command.
+
+| Comparison | Serif | Sans |
+| --- | --- | --- |
+| Empty SD cache, flash closed | `BN-GLYPHS-RAM-SD COLD` | `BN-GLYPHS-RAM-SD-SANS COLD` |
+| Resume from SD, flash closed | `BN-GLYPHS-RAM-SD RESUME` | `BN-GLYPHS-RAM-SD-SANS RESUME` |
+| Resume with joined reads | `BN-GLYPHS-RAM-SD-JOIN RESUME` | `BN-GLYPHS-RAM-SD-JOIN-SANS RESUME` |
+| Reopen from SD, flash closed | `BN-GLYPHS-RAM-SD` | `BN-GLYPHS-RAM-SD-SANS` |
+| Reopen with joined reads | `BN-GLYPHS-RAM-SD-JOIN` | `BN-GLYPHS-RAM-SD-JOIN-SANS` |
+| Warm flash ahead of SD | `BN-GLYPHS-SD` | `BN-GLYPHS-SD-SANS` |
+
+Each pair of resumes starts and ends on the second page.
+Compare the two read modes in one build against the same SD file.
+Reverse their order for sans.
+Skip the last row if the flash store is empty.
+
+`COLD` removes only `/.bn-sizes/glyphs.bin` in addition to the usual test book setup.
+The SD modes retain pictures between pages.
+The reader checks RAM and flash first and opens the SD cache only for remaining misses.
+The reader copies matching SD pictures into RAM before returning the transfer buffer.
+FreeType draws any missing pictures.
+When flash cannot take a new picture, the reader holds it in RAM and can write it to the card after refresh starts.
+The panel allows one group per background step.
+A failed save or a page change stops the remaining writes.
+
+Compare placements, pictures, illustrations, boundaries and the saved place with the desktop tests `FontReader.RestoresFourSizesFromCardWithoutFlash` and `FontReader.RestoresFourSizesFromCardWithPsram`.
+For joined reads use `FontReader.JoinsCardReadsOnX4` or `FontReader.JoinsCardReadsOnA4`.
+The A4 test uses a 552 by 768 portrait page at 238 pixels per inch.
+On a cold opening expect 64 draws, followed by `card glyphs: save` lines totaling 64 saved pictures if the refresh lasts long enough.
+Compare timestamps, since the trace records the full refresh interval when it ends.
+On A4 the refresh starts with `hw/panel_power_on`, so a save can precede `hw/refresh_full`.
+A warm opening should load 64 pictures with zero draws.
+A resume loads just the body glyphs first and the rest on the turn back.
+With all pictures in RAM or flash there should be no `card glyphs` lines.
+The `runtime page` hit count includes all three sources.
+The `written` field there counts flash bytes only.
+The card trace reports file reads, bytes read, hits, saved glyphs, bytes written, pending glyphs and elapsed microseconds per operation.
+
+The `card index` trace reports how many index sectors came from RAM and how many picture groups the operation read or saved.
+For loads, `joined` counts transfers that include both a range index and the adjacent group.
+`unused` counts the extra bytes when no requested pointer in a valid index matches the adjacent group and its length.
+Compare the total bytes and elapsed time as well as the read count.
+For saves, `payload` counts bytes in the glyph records and `padding` counts unused bytes in their last sector.
+
+Record the longest individual save as well as the total save time.
+
+#### SD cache layout
+
+The `BNC4` file grows on demand up to 8 MiB by default.
+The caller can change the byte budget independently of PSRAM.
+Sector numbers occupy 16 bits, so the largest supported file has 65,535 sectors of 512 bytes.
+The smallest budget holds the header, eight initial directory sectors, a range index and a 4 KiB group.
+The trial borrows 5,632 bytes of workspace for one header, one directory sector, one range index and one group.
+
+1. The first sector holds the format, raster rules, file length, next write position, generation and directory map.
+   The map uses seven low bits of a range tag to select one directory sector.
+   Each tag identifies a font checksum, family, size, rules and range of 128 consecutive file glyph numbers.
+2. Eight initial directory sectors follow.
+   Each holds up to 82 tags and their range index positions.
+   The initial bucket identifies the low three bits of each tag.
+   The entry uses those bits for the length of the adjacent picture group in sectors minus one.
+3. Each range index holds one entry per glyph.
+   An entry gives the first sector and length of its picture group.
+   An empty entry requires no picture.
+4. A group takes one to eight sectors and contains pictures for one range.
+   Each record contains the file glyph number, a length, eight metric bytes and the picture.
+
+A lookup checks the header and reads at most one directory sector, one range index and one picture group for a single glyph.
+The reader shares a group read among all requested glyphs in that group.
+By default the reader reads the index and pictures separately.
+With `-JOIN`, when a range has at least two unresolved glyphs and its index is absent from RAM, the reader can fetch the index and its newest group in one transfer.
+The length hint must fit within the file.
+The reader checks the index and a requested pointer before using the adjacent bytes, then reads any older groups it needs.
+A single missing glyph in a known range with an empty entry still costs at most three 512-byte reads.
+The small memory profile releases all indexes after the operation.
+The larger profiles can keep 16, 32, 48 or 64 directory and range sectors in RAM, respectively.
+An allocation failure leaves lookup available directly from the card.
+The reader discards the cached sectors when it writes or sees a new file generation.
+
+The writer appends a range index and its new group together.
+When inserting a new tag into a full directory sector, it can split the entries by the next unused tag bit.
+It keeps the incoming tag in the original sector and appends at most one other sector.
+That write reuses the range index buffer.
+The writer updates the original directory sector and header and syncs the file.
+If the file has no room to grow or the map already uses all seven bits for that bucket, the new tag replaces the oldest assignment.
+
+The header lists up to 120 added directory sectors in file order.
+When the ring wraps, the writer uses this list to skip those sectors without reading the file again.
+It always leaves room for the largest index and picture pair before the first added directory sector.
+A wrap or a power cut can leave older pointers in the file.
+The header, directory sectors, range indexes and groups each have their own CRC-32.
+The reader checks offsets and lengths before reading and verifies full identities, record bounds, measured metrics and picture sizes before using the ink.
+A collision or stale pointer can cost a miss.
+The reader draws missing glyphs from the font, and the next save can replace a damaged or incompatible file.
+
+#### Comparing SD directory growth
+
+`FontReader.MeasuresSparseCardCoverageAcrossBuiltinSizes` saves the first visible glyph in each range of each built-in file at 22 through 38 px.
+It reads them all again without saving and compares a fixed directory of 656 slots with one that splits full sectors.
+Compare reachable ranges, file size, lookup reads and bytes, and total bytes written.
+A hit reads both the index and the picture, so more hits can raise the total bytes read.
+`FontReader.KeepsProseReadsAndWritesUnchangedUntilADirectorySectorFills` repeats a short passage at all 17 sizes and compares the files and transfers before a split.
+`FontReader.ProtectsSplitDirectorySectorsOnWrapAndRejectsInterruptedGrowth` checks wrap, damaged headers and power cuts.
+
+On X4 use the same illustrated page and per-size measurements for each of these commands.
+For each command run three boots in order, appending ` COLD`, ` RESUME` and then nothing.
+
+| Command | Directory behavior |
+| --- | --- |
+| `BN-GLYPHS-RAM-SD-METRIC-SIZE-FIXED` | Keep the initial eight sectors |
+| `BN-GLYPHS-RAM-SD-METRIC-SIZE` | Split a full sector when adding a new tag |
+| `BN-GLYPHS-RAM-SD-METRIC-SIZE-SPLIT` | Try to split on the first collision so the small page exercises growth |
+
+Only the last command should report nonzero `splits` on this page.
+Compare `card glyphs` reads, bytes, longest save and time to first refresh.
+Check the page boundaries and checksums against `FontReader.RestoresPicturesAfterSplittingTheDirectory`.
+A warm open should reuse all 64 pictures and require no saves.
+
+### Reusing measurements on X4
+
+Use the [four-size build](#page-pictures-across-four-sizes-on-x4) and run each command on a new boot with the same font partition.
+Both columns use joined SD picture reads and keep the flash picture store closed.
+The control has the three live layout tables.
+The second column also caches individual measurements.
+
+| Test | Control | With measurements |
+| --- | --- | --- |
+| Cold | `BN-GLYPHS-RAM-SD-JOIN COLD` | `BN-GLYPHS-RAM-SD-METRIC COLD` |
+| Resume | `BN-GLYPHS-RAM-SD-JOIN RESUME` | `BN-GLYPHS-RAM-SD-METRIC RESUME` |
+| Reopen | `BN-GLYPHS-RAM-SD-JOIN` | `BN-GLYPHS-RAM-SD-METRIC` |
+
+Run each row from left to right, then repeat from right to left with `-SANS` on each command name before the space.
+Both cold commands remove the trial glyph file.
+Only the cold measurement command also removes `/.bn-sizes/metrics.bin`.
+Both resumes finish on the second page.
+Compare all views with `FontReader.RestoresMeasurementsAndPicturesAcrossTurnsAndResume`.
+
+On X4 the trial borrows 2 KiB from the [reader workspace](import-memory.md#reader-workspace) when the picture decoder releases its memory.
+On boards with PSRAM this mode reserves the last 2 KiB of the existing 80 KiB worker buffer instead.
+The worker still has room for its stack, task control block, scratch buffers and at least 64 KiB for FreeType.
+The reader can reuse these bytes for an import.
+Without spare space the trial can still measure with FreeType.
+
+A `BNM2` snapshot contains a 16-byte header, ten 32-bit font checksums and up to 166 records of 12 bytes each.
+The header holds the format, raster rules, entry count, replacement cursor, pending flag, file count, body size and CRC-32.
+Each record holds the file glyph number, pixel size, file slot and eight bytes of measurements.
+Glyph zero, spaces and ligature outputs can have entries even when the page has no corresponding picture.
+The cache skips glyph IDs above 65535 and sizes above 255 px.
+A new file beyond the ten slots clears the cache so a slot never names the wrong font.
+
+On the first request for a missing layout table the trial reads the snapshot once.
+A missing, stale or damaged snapshot starts an empty cache.
+The worker can rebuild a selection from the cached measurements, the line metrics in the font partition and the plan’s kerning and ligature tables.
+On a miss it opens FreeType and measures only the missing glyphs.
+The panel gives the trial time to save a changed snapshot after refresh starts.
+A write failure leaves the RAM entries usable.
+
+Check `metric cache` for load and save status, entry count, available primary bytes, transfer time in microseconds and body size.
+A `body` value of zero identifies a shared snapshot.
+In `run faces`, `cached` counts table rebuilds that avoided opening FreeType.
+A ready table needs no rebuild.
+Compare `measure opens` and `draw opens` separately, including the turn back to the illustrated page.
+With both files warm the fixture should need zero opens of either kind.
+
+### Retaining measurements across family and size changes
+
+Use the same build and compare these three command prefixes.
+All three use the same 2 KiB snapshot format.
+
+| Command | Replacement |
+| --- | --- |
+| `BN-GLYPHS-RAM-SD-METRIC` | FIFO with the original 127-entry limit |
+| `BN-GLYPHS-RAM-SD-METRIC-FIFO` | FIFO with 166 entries |
+| `BN-GLYPHS-RAM-SD-METRIC-CLOCK` | Second chance with 166 entries |
+
+For each prefix, run seven boots in order.
+Append ` COLD`, `-SANS`, nothing, `-SANS`, `-28`, nothing and ` RESUME`.
+Only the first boot clears the trial files.
+The first four boots alternate serif and sans at 31 px.
+Together the two openings use 158 measurements, including ten shared by both families.
+The larger caches should reopen both without measurement opens or snapshot writes.
+The fifth boot changes the serif size to 28 px and forces eviction.
+Check the return to 31 px and resume separately.
+Compare the first refresh time, the number of measurement opens and the number and duration of saves.
+
+A hit in the second-chance cache sets a bit in the file slot.
+When the cache fills, the replacement cursor clears that bit and passes over the entry once.
+A hit alone never schedules a save, so the trial persists these bits only when it adds a measurement.
+`FontReader.SharesMeasurementsAcrossBooksAndSizeChanges` compares page placements and pixels across these policies and the per-size trial with two EPUBs and five body sizes.
+It uses the simulated flash store for pictures so the 32 px page can fit on a 64-bit host.
+
+### Keeping measurements for each body size
+
+Compare `BN-GLYPHS-RAM-SD-METRIC-FIFO` with `BN-GLYPHS-RAM-SD-METRIC-SIZE`.
+For each command, run seven boots in order.
+Append ` COLD`, `-28`, nothing, ` RESUME`, `-28`, `-SANS` and nothing.
+The default is 31 px serif.
+Check the return from 28 px to 31 px, the resume, the second visit to 28 px and the switch back from sans.
+Compare `measure opens`, `draw opens`, time to first refresh and the number and duration of successful measurement reads and writes.
+Each successful transfer moves 2 KiB.
+Compare cold starts separately because they also remove trial files.
+
+Both modes use one 2 KiB FIFO in RAM.
+`-SIZE` stores each body size in its own file from `/.bn-sizes/m22.bin` through `/.bn-sizes/m38.bin`.
+It creates files on demand for up to 34 KiB of data plus filesystem overhead.
+All families and CSS sizes measured at the selected body size share that file across books.
+The header identifies the body size so the reader rejects a misplaced snapshot or workspace bytes from another size.
+If the reader reuses the workspace before a deferred save, it can measure missing glyphs again.
+
+` COLD` removes the trial picture file and the selected mode’s measurement files.
+For `-SIZE` it clears all 17 size paths and leaves `metrics.bin` alone.
+For `-FIFO` it clears `metrics.bin` and leaves the size paths alone.
 
 ### Measuring metric seed coverage across books
 

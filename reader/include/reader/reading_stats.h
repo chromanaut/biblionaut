@@ -49,6 +49,9 @@ class ReadingStats final {
     Totals session;
     Totals book;
     Lifetime lifetime{};
+    // Recent pace for speed and time left. Older records have only totals.
+    std::uint32_t recentUsPerCharacter = 0;
+    std::uint64_t PaceUsPerCharacter() const noexcept;
   };
 
   void OpenBook(std::string_view name, const epub::BundleBook& book) noexcept;
@@ -76,10 +79,17 @@ class ReadingStats final {
     std::uint32_t directory = 0;
     Totals totals;
     std::uint64_t savedUs = 0;
-    std::uint64_t savedPaceUs = 0;
     std::uint64_t attemptedUs = 0;
+    // Keep fractional characters so short pages survive repeated discounting.
+    std::uint64_t recentCharacters = 0;
+    std::uint32_t recentTimeUs = 0;
+    std::uint8_t unsavedSamples = 0;
     bool loaded = false;
     Finish finish = Finish::kNone;
+
+    void Sample(std::uint64_t timeUs, std::uint32_t characters) noexcept;
+    void RestorePace(const Totals& saved, std::uint32_t timeUs, std::uint64_t characters) noexcept;
+    std::uint32_t RecentPace() const noexcept;
   };
   struct Visit {
     bool last = false;

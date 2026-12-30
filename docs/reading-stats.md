@@ -52,8 +52,14 @@ Until a qualifying turn, both pace counters are zero.
 
 ## Speed and time left
 
-The menu divides the book's total time on qualifying pages by their total characters to get microseconds per character.
-It uses this average across sessions to show characters per minute and to estimate the time to read the remaining characters.
+The menu uses the book's recent pace for characters per minute and for time left in the chapter and book.
+Each qualifying turn keeps seven eighths of the previous weighted time and character count, then adds the time and characters from the page just read.
+Dividing the weighted time by the weighted characters gives microseconds per character.
+This lets the estimate follow a change in speed while giving short pages less influence.
+The cumulative counters stay separate.
+
+The viewer saves the weighted values with the book's usual checkpoints so the estimate carries across sessions.
+Older records supply the book's cumulative pace with at most two minutes of weight.
 The current visit can count toward time and pages before it supplies a pace sample.
 **Learning** means the book needs a qualifying turn.
 **Unavailable** means the viewer lacks a usable count of the remaining text.
@@ -186,7 +192,9 @@ The table gives the byte offsets of the little-endian fields in each slot.
 | 36 | 8 | Characters |
 | 44 | 8 | Microseconds used for pace |
 | 52 | 8 | Characters used for pace |
-| 60 | 28 | Zeros |
+| 60 | 4 | Weighted microseconds |
+| 64 | 8 | Weighted characters in units of 1/65,536 of a character |
+| 72 | 16 | Zeros |
 | 88 | 4 | Generation |
 | 92 | 416 | Zeros |
 | 508 | 4 | CRC-32 of the preceding 508 bytes |

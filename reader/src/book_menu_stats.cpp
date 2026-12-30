@@ -131,8 +131,7 @@ ui::MenuText StatisticAt(const BookMenu::Statistics& stats, std::size_t index) {
     default:
       break;
   }
-  // Divide first so the book's lifetime totals need no scaling up.
-  const auto pace = book.paceCharacters == 0 ? 0 : book.paceTimeUs / book.paceCharacters;
+  const auto pace = stats.totals.PaceUsPerCharacter();
   switch (index) {
     case kSpeed:
       if (pace == 0) {

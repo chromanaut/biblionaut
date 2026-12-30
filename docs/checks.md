@@ -352,6 +352,7 @@ A file that needs an include although it names nothing from it marks the line `/
 
 `panel_tests` compiles the drivers that switch a panel's high voltages as the firmware does, and runs them on the desktop: the T5's, the PaperS3's, the Metalio E-Ink 4 Plus's, the Eegoread A4's, and the X3's, the driver that the last two share, and the refresh task that the first three share.
 It also runs the T5's first light and the Metalio's measurement of VCOM.
+It compiles the code that finds the PaperS3 (`hw/papers3/board.cpp`), and checks that it takes the panel's power down in order as it finds the board and in a crash.
 `panel_tests` also compiles the PaperS3's power port, and checks that it holds the power-off line through light sleep, when it measures USB power and what it answers after a measurement that fails, and the pulses that switch the board off.
 It compiles the power ports and front lights of the T5 and the Metalio E-Ink 4 Plus too, and checks that the light goes on while the chip sleeps, and that it leaves nothing on in sleep once it is off.
 It compiles what puts the E-Ink 4 Plus's touch controller into hibernation and resets it, and checks how long a reset lasts, wherever it falls between two ticks, and that a wake does not wait for the controller.

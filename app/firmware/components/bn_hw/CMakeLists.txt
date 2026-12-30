@@ -33,9 +33,10 @@ set(bn_hw_requires
   esp_hw_support esp_partition esp_pm esp_rom esp_system esp_timer fatfs freertos sdmmc soc spi_flash)
 # What the T5, the PaperS3 and the Metalio E-Ink 4 Plus share: a panel with
 # no controller, whose frames the processor generates (hw/panel's LevelPanel
-# over hw/s3panel), touch, a card with a bus of its own, and parts on one I2C
-# bus.
+# over hw/s3panel), touch, a card with a bus of its own, parts on one I2C
+# bus, and pins that a crash drives by hand to switch the panel off.
 set(bn_hw_level_sources
+  "${bn_root}/hw/esp32/bare_i2c_pins.cpp"
   "${bn_root}/hw/esp32/card_bus.cpp"
   "${bn_root}/hw/panel/drive_codes.cpp"
   "${bn_root}/hw/panel/frame_clock.cpp"
@@ -168,7 +169,6 @@ if(BN_BOARD STREQUAL "metalio4plus" OR BN_BOARD STREQUAL "metalio4")
 endif()
 if(BN_BOARD STREQUAL "t5" OR BN_BOARD STREQUAL "metalio4plus")
   list(APPEND bn_hw_sources
-    "${bn_root}/hw/esp32/bare_i2c_pins.cpp"
     "${bn_root}/hw/parts/bare_i2c.cpp"
     "${bn_root}/hw/parts/tps65185.cpp")
 endif()

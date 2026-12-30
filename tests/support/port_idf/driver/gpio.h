@@ -10,6 +10,8 @@ enum gpio_num_t : int {
   GPIO_NUM_3 = 3,
   GPIO_NUM_4 = 4,
   GPIO_NUM_44 = 44,
+  GPIO_NUM_45 = 45,
+  GPIO_NUM_46 = 46,
   GPIO_NUM_61 = 61,
 };
 

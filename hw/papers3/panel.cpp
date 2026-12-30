@@ -2,6 +2,7 @@
 
 #include <driver/gpio.h>
 #include <esp_rom_sys.h>
+#include <esp_timer.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 
@@ -25,44 +26,46 @@ constexpr S3PanelPins kPins{
     .gateStart = GPIO_NUM_17,
 };
 
-// The panel's power pins (papers3/board.h), which kPaperS3Board.Found() makes outputs.
-constexpr gpio_num_t kPinLogic = GPIO_NUM_45;         // EPD_PWR: logic, XOE and MODE1.
-constexpr gpio_num_t kPinHighVoltages = GPIO_NUM_46;  // BST_EN.
-
 // The time the panel's logic has to come up before its lines are driven, as
 // M5GFX waits on this board before it switches on the high voltages.
 constexpr std::uint32_t kLogicUpUs = 100;
 // The time the high voltages have to come up before the first frame. M5GFX
 // waits about 1 ms on this board; this is ten times as long, because the
 // board has no power-good signal to show that the voltages have arrived,
-// and a frame sent while they rise drives its pixels too weakly.
+// and a frame sent while they rise drives its pixels too weakly. Each page
+// turn waits this long.
 constexpr std::uint32_t kHighVoltagesUpMs = 10;
-// The time between switching off the high voltages and the logic, as M5GFX
-// waits on this board.
-constexpr std::uint32_t kHighVoltagesDownUs = 10;
 
-// The panel's power as a refresh uses it (papers3/panel.h).
+// The panel's power as a refresh uses it (papers3/panel.h). It drives the
+// panel's power pins (papers3/board.h), which kPaperS3Board.Found() makes
+// outputs.
 class PaperS3PanelSupply final : public PanelSupply {
  public:
   [[nodiscard]] bool Up() noexcept override {
-    gpio_set_level(kPinLogic, 1);
+    gpio_set_level(kPaperS3PanelLogic, 1);
     esp_rom_delay_us(kLogicUpUs);
     return true;
   }
   [[nodiscard]] bool Drive() noexcept override {
-    gpio_set_level(kPinHighVoltages, 1);
+    gpio_set_level(kPaperS3PanelHighVoltages, 1);
+    const std::int64_t untilUs = esp_timer_get_time() + std::int64_t{kHighVoltagesUpMs} * 1000;
+    // A delay of n ticks ends at a tick, anywhere from n - 1 ticks to n later.
+    // So this gives other tasks the time up to that tick, and then waits out
+    // the rest on the clock.
     vTaskDelay(pdMS_TO_TICKS(kHighVoltagesUpMs));
+    while (esp_timer_get_time() < untilUs) {
+    }
     return true;
   }
   void StopDriving() noexcept override {
-    gpio_set_level(kPinHighVoltages, 0);
-    esp_rom_delay_us(kHighVoltagesDownUs);
-    gpio_set_level(kPinLogic, 0);
+    gpio_set_level(kPaperS3PanelHighVoltages, 0);
+    esp_rom_delay_us(kPaperS3HighVoltagesDownUs);
+    gpio_set_level(kPaperS3PanelLogic, 0);
   }
   // Two pins of the processor's own, which nothing can keep from falling.
   [[nodiscard]] bool Down() noexcept override {
-    gpio_set_level(kPinHighVoltages, 0);
-    gpio_set_level(kPinLogic, 0);
+    gpio_set_level(kPaperS3PanelHighVoltages, 0);
+    gpio_set_level(kPaperS3PanelLogic, 0);
     return true;
   }
 };

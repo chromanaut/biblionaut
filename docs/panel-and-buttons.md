@@ -428,7 +428,8 @@ A [desktop test](../tests/unit/hw/bare_i2c_test.cpp) interrupts a transfer after
 
 Resets that bypass the crash handler can leave the rails up until the firmware detects the board again.
 These include the reset button, a USB reset, a brownout, and a hardware watchdog reset.
-The PaperS3 uses processor pins for power, so a reset releases those pins directly.
+The PaperS3 uses processor pins for power, and a reset of the whole chip releases them.
+A crash restarts only the processor and leaves those pins at their levels, so the [PaperS3's crash handler](papers3.md#the-panel) lowers them before it saves the report.
 
 ## The panel's two planes
 

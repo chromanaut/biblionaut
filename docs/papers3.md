@@ -166,14 +166,20 @@ A refresh therefore:
 
 1. raises GPIO45 and waits 100 us;
 2. drives the panel's lines;
-3. raises GPIO46 and waits 10 ms, ten times as long as M5GFX waits on this board, because nothing reports when the voltages have arrived;
+3. raises GPIO46 and waits 10 ms by the microsecond clock, ten times as long as M5GFX waits on this board, because nothing reports when the voltages have arrived;
 4. sends the refresh's frames;
 5. lowers GPIO46, waits 10 us, and lowers GPIO45, while the lines are still driven, as M5GFX does on this board;
 6. lets the lines go.
 
 While GPIO46 is low, the lines that float for a moment before step 2 cannot move a pixel.
 If the [bus stalls](panel-and-buttons.md#row-timing-and-bus-failures) during step 4, the controller starts step 5 within 9.5 ms.
-GPIO45 and GPIO46 are the processor's own pins, so a restart of the processor releases them, and the voltages do not outlast it.
+
+A crash restarts only the processor, and its pins keep their levels meanwhile.
+So a crash in the middle of a refresh would leave the voltages up and the panel's drivers on until the firmware has started again and found the board.
+The crash handler therefore first lowers GPIO46, waits 10 us, and lowers GPIO45, before it saves the report ([Crash reports](diagnostics.md#crash-reports)).
+No PaperS3 has yet crashed in the middle of a refresh to try it.
+A reset of the whole chip releases both pins, and the board's pull-downs then take the voltages and the logic down together: the board's button, a computer that resets the chip over USB, a supply that falls too low, and the hardware's own watchdogs.
+As the firmware finds the board, it lowers both pins in the same order.
 
 On a PaperS3, a fast refresh of the test pattern took 274 to 280 ms and a full refresh 909 ms, where the T5 takes about 495 ms and 1,130 ms until its voltages are down.
 Most of the difference comes from the [T5's power chip](t5.md#the-panel), which takes about 33 ms to raise the voltages and 180 ms to lower them.

@@ -153,7 +153,9 @@ jobs:
         run: |
           restore=$(($(date +%s) - RESTORE_START))
           mkdir -p "$CACHE"
+          # ccache hashes the diagnostic locale. The image has no default LANG.
           docker run --rm -v "$PWD:/checkout:ro" -v "$CACHE:/ccache" \
+            -e LANG -e LC_ALL -e LC_CTYPE -e LC_MESSAGES \
             -e GITHUB_WORKSPACE -e CCACHE_DIR=/ccache -e CCACHE_MAXSIZE=192M -e CCACHE_COMPILERCHECK=content \
             "$IMAGE" /checkout/tools/check-firmware-image.sh "$BOARD"
           {

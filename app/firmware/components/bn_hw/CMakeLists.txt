@@ -76,7 +76,8 @@ elseif(BN_BOARD STREQUAL "metalio4plus")
     "${bn_root}/hw/metalio4plus/light.cpp"
     "${bn_root}/hw/metalio4plus/panel.cpp"
     "${bn_root}/hw/metalio4plus/platform.cpp"
-    "${bn_root}/hw/metalio4plus/power.cpp")
+    "${bn_root}/hw/metalio4plus/power.cpp"
+    "${bn_root}/hw/metalio4plus/touch_sleep.cpp")
 elseif(BN_BOARD STREQUAL "eegoreada4")
   # The Eegoread A4 and A4 Lite: one image for both, whose panel goes under
   # PlanePanel.

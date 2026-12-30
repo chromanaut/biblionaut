@@ -1,7 +1,7 @@
 #pragma once
 
 #include <driver/i2c_master.h>
-#include <freertos/FreeRTOS.h>
+#include <freertos/FreeRTOS.h>  // IWYU pragma: keep (FreeRTOS requires it before its other headers.)
 #include <freertos/semphr.h>
 
 #include <array>

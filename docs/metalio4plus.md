@@ -88,6 +88,8 @@ On an E-Ink 4 Plus, touches near the four corners, a finger's width in, read (15
 If the touch controller does not return its chip ID as the input starts, the timer looks for it up to ten times a second until it does (`hw/look_again.h`).
 So a controller that is slow to start leaves the device without touch only until it answers.
 The input logs that the controller is missing, and later that it answers.
+Both lines are usual after a sleep on the battery, because the wake has just reset the controller ([Power](#power)).
+The input cannot tell what is on the glass before the controller answers, so it also ignores a finger that is there when the controller first answers, until that finger lifts.
 The keys drawn below the page come as points far below it, at y 1600: Home at x 100, Previous at 200 and Next at 300, and the firmware takes a point within 30 of one as that key.
 A finger counts as lifted once the readings have shown none for 30 ms, or once the controller has not answered for 100 ms (`hw/touch_contact.h`).
 The input ignores the page and the drawn keys, and buzzes nothing, until the first page is shown ([Touches as the device starts](panel-and-buttons.md#touches-as-the-device-starts)).
@@ -239,7 +241,7 @@ Before the first light sleep, the port parks the board (`ParkMetalio4PlusForSlee
 
 - it lowers the TPS65185's three lines (P00 to P02), first and whatever else fails;
 - it makes the expander's P03 to P06, P13, P14 and P16 outputs at low;
-- it puts the touch controller into hibernation, resetting it first (P12) if it does not return its chip ID;
+- it puts the touch controller into hibernation, resetting it first (P12) and waiting for it if it does not return its chip ID;
 - it holds the panel's pins and the card's six lines low.
 
 Then it puts the chip into light sleep until the expander's interrupt line (GPIO2) falls, as it does whenever one of the expander's inputs changes.
@@ -264,9 +266,13 @@ On USB power, the chip stays awake, so that a computer can still reach the conso
 A charger that does not answer says nothing about USB power, so the port then stays awake too, and asks again every 20 ms.
 Only once the charger has not answered for a second does the port let the chip sleep (`hw/metalio4plus/light_sleep_gate.h`), so that a charger that has stopped answering does not keep the device awake until its battery is empty.
 
-Before it restarts, the port puts the expander's lines back as the park found them, except the motor's and the TPS65185's, which it leaves low, and resets the touch controller again, since only a reset wakes it from hibernation.
-It waits up to 2.5 s for the controller's chip ID, so that touch works as soon as the firmware has started again.
-On the device, the controller acknowledged its address at once after a reset, but returned its chip ID only 1.58 s after it, so waking takes that much longer.
+Before it restarts, the port puts the expander's lines back as the park found them, except the motor's and the TPS65185's, which it leaves low, and resets the touch controller again, since only a reset wakes it from hibernation (`hw/metalio4plus/touch_sleep.h`).
+A reset holds P12 low for 10 to 20 ms, where the controller's datasheet asks for at least 5 ms.
+On the device, the controller acknowledged its address at once after a reset, but returned its chip ID only 1.58 s after it.
+The port does not wait for that: the chip restarts at once, and nothing in the start resets the controller again.
+The input finds the controller within 0.1 s of its first answer ([The keys and the touch panel](#the-keys-and-the-touch-panel)), so within about 1.7 s of the restart, and until the first page is shown it ignores the glass anyway.
+The chip's own start and the first page's full refresh take more than 1.4 s of that time by themselves, before the card and the book are opened, so touch should work from the moment the page is shown (calculated, not timed on the device).
+Only the park waits for the controller, for up to 2.5 s, where it had to reset the controller before the hibernation.
 The panel's pins and the card's lines stay held until the panel's power and the card bus start again.
 The port also records what the sleep cost, in memory that a restart keeps, and the startup report logs it ([The startup report](#the-startup-report)): how long the device slept, how many times the chip woke, and the battery's remaining charge before and after, from which it estimates the current.
 The gauge counts the charge in whole milliampere-hours, so the estimate means something only after hours of sleep.
@@ -425,7 +431,7 @@ It prints:
 - the expander's registers, as the firmware found them and after it put the TPS65185 to sleep;
 - the TPS65185's control lines;
 - the clock's first sixteen registers as the firmware found them, and the time it keeps, or `not set`;
-- the motion sensor's and the touch controller's IDs;
+- the motion sensor's and the touch controller's IDs, of which the second is missing while the controller starts after a wake;
 - the battery as the gauge measures it, the charger's part and status, and whether the port's setup of the charger succeeded;
 - where the port has recorded a sleep since the battery or USB power was last cut: how many starts ago it ended, what it cost, how many light sleeps the port tried in it, how many of them did not sleep, what woke the chip from the last, which of the expander's inputs had changed at each wake, and, where the port parked the board, what the park did;
 - the level of BOOT;

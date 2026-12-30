@@ -26,6 +26,7 @@
 #include "metalio4plus/panel.h"
 #include "metalio4plus/panel_lines.h"
 #include "metalio4plus/power.h"
+#include "metalio4plus/touch_sleep.h"
 #include "parts/bare_i2c.h"
 #include "parts/tca9555.h"
 
@@ -56,10 +57,6 @@ constexpr std::array<unsigned, 2> kParkedLow = {0x78U, 0x58U};
 constexpr unsigned kSwitchOffPulse = 0x08U;
 constexpr int kSwitchOffPulses = 15;
 constexpr std::uint32_t kSwitchOffPulseMs = 100;
-
-// P12, on port 1, which resets the touch controller, the modem and the
-// camera, low to reset.
-constexpr unsigned kSharedReset = 0x04U;
 
 // The BOOT key, which the maker's firmware reads on GPIO61.
 constexpr gpio_num_t kPinBoot = GPIO_NUM_61;
@@ -100,25 +97,9 @@ constexpr std::uint8_t kClock = 0x51;
 // The motion sensor is an SC7A20H, whose WHO_AM_I register the startup
 // report shows. The maker's firmware knows four values of it: 0x11, 0x33,
 // 0x32 and 0x44.
-// The touch controller: an FT6336U, whose chip ID (0x64 for an FT6336U) is
-// in register 0xA3 and its firmware's version in 0xA6.
-constexpr std::uint8_t kTouch = 0x38;
-constexpr std::uint8_t kTouchChipId = 0xA3;
+// The touch controller, an FT6336U (metalio4plus/touch_sleep.h), has its
+// firmware's version in this register.
 constexpr std::uint8_t kTouchFirmware = 0xA6;
-constexpr std::uint8_t kFt6336uId = 0x64;
-// Its power mode, which 3 puts into hibernation, from which only a reset
-// wakes it (FocalTech's register map for the FT6x36 series, ID_G_PMODE).
-constexpr std::uint8_t kTouchPowerMode = 0xA5;
-constexpr std::uint8_t kTouchHibernate = 0x03;
-// Its reset must last at least 5 ms (the FT6336U's datasheet, table 3-5).
-// On the device, the controller acknowledged its address at once after a
-// reset, but returned its chip ID only 1.58 s after it, and stopped
-// answering 0.12 s after the command to hibernate. The firmware waits up to
-// kTouchStartMs for the chip ID, and up to kTouchStopMs for the silence.
-constexpr TickType_t kTouchResetTicks = pdMS_TO_TICKS(10);
-constexpr std::int64_t kTouchStartMs = 2500;
-constexpr std::int64_t kTouchStopMs = 300;
-constexpr TickType_t kTouchLookTicks = pdMS_TO_TICKS(10);
 
 i2c_master_bus_handle_t bus = nullptr;
 // The address at which an expander answered.
@@ -146,25 +127,9 @@ bool othersParked = false;
 // either core.
 std::atomic<bool> panelLinesHigh{false};
 
-bool AddDevice(std::uint8_t address, i2c_master_dev_handle_t& device) noexcept {
-  return AddI2cPart(bus, address, device);
-}
-
 // Reads `count` bytes from register `reg` of the device at `address`.
 bool Read(std::uint8_t address, std::uint8_t reg, std::uint8_t* out, std::size_t count) noexcept {
   return ReadI2cPart(bus, address, reg, out, count);
-}
-
-// Writes `value` to register `reg` of the device at `address`.
-bool Write(std::uint8_t address, std::uint8_t reg, std::uint8_t value) noexcept {
-  i2c_master_dev_handle_t device = nullptr;
-  if (!AddDevice(address, device)) {
-    return false;
-  }
-  const std::array<std::uint8_t, 2> bytes = {reg, value};
-  const bool written = i2c_master_transmit(device, bytes.data(), bytes.size(), kBoardI2cTimeoutMs) == ESP_OK;
-  i2c_master_bus_rm_device(device);
-  return written;
 }
 
 // Finds the expander, and records its address, if one answers with a
@@ -180,69 +145,6 @@ bool ExpanderAnswers() noexcept {
 }
 
 bool LooksLikeMetalio4Plus() noexcept { return ExpanderAnswers() && I2cClockAnswers(bus, kClock); }
-
-// Whether the touch controller answers with its chip ID.
-bool TouchAnswers() noexcept {
-  std::uint8_t id = 0;
-  return Read(kTouch, kTouchChipId, &id, 1) && id == kFt6336uId;
-}
-
-std::uint16_t MsSince(std::int64_t fromUs) noexcept {
-  return static_cast<std::uint16_t>((esp_timer_get_time() - fromUs) / 1000);
-}
-
-// Resets the touch controller with a pulse on P12, puts the line back as it
-// was, and waits up to kTouchStartMs for the controller to return its chip
-// ID. Returns whether it did, and sets `upMs` to how long after the pulse.
-bool ResetTouch(std::uint16_t& upMs) noexcept {
-  Tca9555::PortLines before;
-  {
-    const Tca9555::Held held(expander);
-    if (!expander.ReadPort(held, 1, before) || !expander.SetPort(held, 1, kSharedReset, 0)) {
-      return false;
-    }
-  }
-  vTaskDelay(kTouchResetTicks);
-  {
-    const Tca9555::Held held(expander);
-    if (!expander.RestorePort(held, 1, before)) {
-      return false;
-    }
-  }
-  const std::int64_t released = esp_timer_get_time();
-  while (esp_timer_get_time() - released <= kTouchStartMs * 1000) {
-    if (TouchAnswers()) {
-      upMs = MsSince(released);
-      return true;
-    }
-    vTaskDelay(kTouchLookTicks);
-  }
-  return false;
-}
-
-// Puts the touch controller into hibernation, and records in `park` how
-// that went. A controller that does not return its chip ID, as one in
-// hibernation would not, is reset first.
-void HibernateTouch(ParkedBoard& park) noexcept {
-  if (!TouchAnswers() && !ResetTouch(park.touchUpMs)) {
-    park.touch = TouchPark::kNoAnswer;
-    return;
-  }
-  if (!Write(kTouch, kTouchPowerMode, kTouchHibernate)) {
-    park.touch = TouchPark::kRefused;
-    return;
-  }
-  const std::int64_t commanded = esp_timer_get_time();
-  park.touch = TouchPark::kStillAnswers;
-  while (esp_timer_get_time() - commanded <= kTouchStopMs * 1000) {
-    if (!TouchAnswers()) {
-      park.touch = TouchPark::kAsleep;
-      park.touchDownMs = MsSince(commanded);
-      return;
-    }
-    vTaskDelay(kTouchLookTicks);
-  }
-}
 
 // Lowers `lines` of the expander's port 0, and leaves the port's others as
 // they are.
@@ -358,12 +260,15 @@ void SayExpander() noexcept {
 void SayTouch() noexcept {
   std::uint8_t id = 0;
   std::uint8_t firmware = 0;
-  if (!Read(kTouch, kTouchChipId, &id, 1) || !Read(kTouch, kTouchFirmware, &firmware, 1)) {
-    esp_rom_printf("Metalio 4 Plus: touch: no answer at 0x38\n");
+  // After a wake the controller has only just been reset, and does not return
+  // its chip ID yet (metalio4plus/touch_sleep.h).
+  if (!Read(metalio4plus::kTouch, metalio4plus::kTouchChipId, &id, 1) ||
+      !Read(metalio4plus::kTouch, kTouchFirmware, &firmware, 1)) {
+    esp_rom_printf("Metalio 4 Plus: touch: no answer at 0x38, as while the controller starts\n");
     return;
   }
-  esp_rom_printf("Metalio 4 Plus: touch: chip ID %02X%s, firmware %02X\n", id, id == kFt6336uId ? ", an FT6336U" : "",
-                 firmware);
+  esp_rom_printf("Metalio 4 Plus: touch: chip ID %02X%s, firmware %02X\n", id,
+                 id == metalio4plus::kFt6336uId ? ", an FT6336U" : ", as while the controller starts", firmware);
 }
 
 void SayPower() noexcept {
@@ -503,7 +408,7 @@ ParkedBoard ParkMetalio4PlusForSleep() noexcept {
   // First, and whatever else fails: the panel must not keep its voltages
   // through a sleep of days.
   panelParked = LowerPanelLines();
-  HibernateTouch(parkedBoard);
+  metalio4plus::HibernateTouch(bus, expander, parkedBoard);
   {
     const Tca9555::Held held(expander);
     savedBeforeSleep =
@@ -533,10 +438,10 @@ bool UnparkMetalio4PlusAfterSleep() noexcept {
     restored = !savedBeforeSleep || (expander.RestorePort(held, 0, linesBeforeSleep[0]) &&
                                      expander.RestorePort(held, 1, linesBeforeSleep[1]));
   }
-  // Only a reset wakes the touch controller from hibernation.
-  std::uint16_t upMs = 0;
-  const bool touch = ResetTouch(upMs);
-  return touch && restored;
+  // Only a reset wakes the touch controller from hibernation. The restart does
+  // not wait for it to start (metalio4plus/touch_sleep.h).
+  const bool reset = metalio4plus::ResetTouch(expander);
+  return reset && restored;
 }
 
 LightSleepTry LightSleepUntilExpanderChanges() noexcept {

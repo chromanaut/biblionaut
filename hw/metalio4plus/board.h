@@ -129,12 +129,10 @@ void PulseMetalio4PlusOff() noexcept;
 // call has yet, and returns what the park has done.
 // UnparkMetalio4PlusAfterSleep() restores the expander's lines as the first
 // call found them, except the motor's and the TPS65185's, which stay low.
-// Then it wakes the touch controller with a reset and waits up to 2.5 s for
-// its chip ID, so that touch works as soon as the firmware has started again.
-// On the device the controller returned it 1.58 s after a reset. It returns
-// false if the expander did not take the change or the touch controller did
-// not answer. The pins stay held until the panel's power and the card bus
-// start again, as they do after a restart.
+// Then it resets the touch controller, which ends its hibernation, and returns
+// without waiting for the controller to start (metalio4plus/touch_sleep.h). It
+// returns false if the expander did not take a change. The pins stay held until
+// the panel's power and the card bus start again, as they do after a restart.
 enum class TouchPark : std::uint8_t {
   kNotTried,
   kNoAnswer,      // It returned no chip ID, before a reset or within 2.5 s of one.

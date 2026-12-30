@@ -11,8 +11,9 @@ reference/segment.py.
 The test then checks the blocks against the rules, which it applies to the text
 of the document without any of the importer's code. The blocks must together
 hold the paragraph's text. Each cut must be at the first place that the rules
-allow. Every id and link must keep its place in the text, and only a paragraph's
-first block may have the styles that belong to its start.
+allow. Every id must keep its place in the text, and all of a link's text must be
+in a link in each block. Only a paragraph's first block may have the styles that
+belong to its start.
 
 usage: carry_tool.py BN_BUNDLE WORK_DIR
 """
@@ -23,6 +24,7 @@ import random
 import re
 import shutil
 import sys
+import unicodedata
 import zipfile
 from pathlib import Path
 from xml.sax.saxutils import escape
@@ -47,6 +49,8 @@ def declared(header: str, name: str) -> int:
 MOST = declared("epub/include/epub/segment.h", "kSegmentMostBlockCharacters")
 NEAR = declared("epub/include/epub/chapter_import.h", "kCarryNear")
 SOON = declared("epub/include/epub/chapter_import.h", "kCarrySoon")
+LATE = declared("epub/include/epub/chapter_import.h", "kCarryLate")
+LAST = declared("epub/include/epub/chapter_import.h", "kCarryLast")
 CARRIES_ON = 0x80  # The bit of `breaking` that marks a block as continuing the previous block.
 PAGE_BEFORE, DROPPED, KEPT_WITH_PREVIOUS = 0x01, 0x300, 0x800
 
@@ -56,6 +60,11 @@ CLOSERS = "\"')]»’”›〉》」』）｣"
 WORDS = ["lamp", "harbour", "quay", "evening", "went", "on", "with", "its", "and", "the", "nobody", "looked", "up",
          "café", "—", "well-known", "a", "it", "was", "lit", "before", "anyone", "asked"]
 HAN = [chr(code) for code in range(0x4E00, 0x4E00 + 300)]
+# Two scripts, each with its letters and combining marks. The marks of the first
+# compose with none of its letters. The second is Thai, with vowel signs and tone
+# marks.
+MARKED = (["q", "x", "\u0410"], ["\u0323", "\u0301", "\u0489", "\u20D7"]), \
+         ([chr(code) for code in range(0x0E01, 0x0E2F)], ["\u0E35", "\u0E38", "\u0E48", "\u0E49"])
 
 
 # ---- The paragraphs, each as markup and as text ----
@@ -141,12 +150,22 @@ def chinese(rng: random.Random, size: int, stops: bool = True) -> str:
     return out
 
 
+def marked(rng: random.Random, size: int, letters: list[str], marks: list[str]) -> str:
+    """Returns text of at least `size` bytes, without spaces. Each letter has at
+    most three combining marks after it, in canonical order."""
+    out = ""
+    while len(out.encode()) < size:
+        out += unicodedata.normalize("NFC", rng.choice(letters) + "".join(rng.sample(marks, rng.randrange(4))))
+    return out
+
+
 def made_paragraphs(rng: random.Random) -> list[Paragraph]:
     paragraphs = [Paragraph().add("A short paragraph before them.")]
     paragraphs.append(Paragraph().add(sentences(rng, 4 * MOST)))
     paragraphs.append(Paragraph().add(sentences(rng, 3 * MOST, stops=False)))
     paragraphs.append(Paragraph().add(chinese(rng, 4 * MOST)))
     paragraphs.append(Paragraph().add(chinese(rng, 2 * MOST + 100, stops=False)))
+    paragraphs += [Paragraph().add(marked(rng, 4 * MOST, *some)) for some in MARKED]
     lines = Paragraph(written=True)
     while len(lines.text.encode()) < 3 * MOST:
         lines.add(" ".join(rng.choice(WORDS) for _ in range(rng.randrange(1, 15))) + "\n")
@@ -169,10 +188,12 @@ def made_paragraphs(rng: random.Random) -> list[Paragraph]:
         near.add("x ")
     near.link("Linked. Text. On.").add(" ").mark("mark", "Marked.").add(" " + sentences(rng, 2 * MOST))
     paragraphs.append(near)
-    # A link that covers every place where the rules would allow a cut. The cut
-    # must therefore be inside the link, which ends with its block.
+    # Two links, each of which covers every place where a cut is possible, so the
+    # importer must cut inside the link. The first link has spaces. The second
+    # has none, and needs more than two blocks.
     paragraphs.append(Paragraph().add(sentences(rng, MOST - NEAR - 300) + " ")
                       .link(sentences(rng, NEAR + 600, stops=False)).add(" " + sentences(rng, MOST)))
+    paragraphs.append(Paragraph().add("Before it, ").link(marked(rng, 2 * MOST, *MARKED[0])).add(" and after it."))
     paragraphs.append(Paragraph(cell=True).add(sentences(rng, 3 * MOST)))
     paragraphs.append(Paragraph().add("And one after them."))
     return paragraphs
@@ -213,29 +234,33 @@ def ends_sentence(before: bytes, wide: bool) -> bool:
     return text != "" and text[-1] in (WIDE_STOPS if wide else STOPS)
 
 
-def places(text: bytes, written: bool, start: int, excluded) -> list[tuple[int, str]]:
+def places(text: bytes, written: bool, start: int, avoided) -> list[tuple[int, str]]:
     """Returns the places where the rules allow a cut in a block that begins
     `start` bytes into a paragraph's text. Each place is the number of bytes
-    that the block would hold, and the kind of the place. `excluded(at)` returns
-    whether that byte is inside a link or has an id."""
+    that the block would hold, and the kind of the place. `avoided(at)` returns
+    whether that byte is inside a link or has an id, where the importer waits
+    until the block is within kCarryLate of the limit."""
     found: list[tuple[int, str]] = []
     for at in range(start + 1, min(len(text), start + MOST + 1)):
         held = at - start
         after = text[at:at + 1]
         # Only a line end may fill the last byte of a full block, and a cut may
         # not divide a character.
-        if excluded(at) or (held == MOST and text[at - 1:at] != b"\n") or (after[0] & 0xC0) == 0x80:
+        if (held == MOST and text[at - 1:at] != b"\n") or (after[0] & 0xC0) == 0x80:
             continue
+        near, soon = (LATE, LATE) if avoided(at) else (NEAR, SOON)
+        following = text[at:at + 4].decode("utf-8", "ignore")[:1]
         before = text[max(start, at - 64):at]
-        if before.endswith(b"\n") and after != b"\n" and held + NEAR >= MOST:
+        if before.endswith(b"\n") and after != b"\n" and held + near >= MOST:
             found.append((held, "line end"))
-        elif ends_sentence(before, True) and text[at:at + 4].decode("utf-8", "ignore")[:1] not in CLOSERS and \
-                held + NEAR >= MOST:
+        elif ends_sentence(before, True) and following not in CLOSERS and held + near >= MOST:
             found.append((held, "sentence"))
-        elif not written and after == b" " and held + (NEAR if ends_sentence(before, False) else SOON) >= MOST:
+        elif not written and after == b" " and held + (near if ends_sentence(before, False) else soon) >= MOST:
             found.append((held, "sentence" if ends_sentence(before, False) else "space"))
-        elif written and before.endswith(b" ") and held + SOON >= MOST:
+        elif written and before.endswith(b" ") and held + soon >= MOST:
             found.append((held, "space"))
+        elif following not in " \t\n" and unicodedata.category(following)[0] != "M" and held + LAST >= MOST:
+            found.append((held, "between characters"))
     return found
 
 
@@ -264,26 +289,17 @@ def check_paragraph(number: int, paragraph: Paragraph, blocks: list[dict], first
                 expect(not mine.endswith(b" "), f"{here}: the block ends with a space")
     expect(at == len(text), f"{what}: the paragraph's blocks hold {at} of its {len(text)} bytes")
 
-    def excluded(place: int) -> bool:
+    def avoided(place: int) -> bool:
         return any(start < place < end for start, end in paragraph.links) or place in paragraph.ids.values()
 
     for index in range(len(blocks) - 1):
         here = f"{what}, the cut after block {first + index}"
         start, held = starts[index], blocks[index]["characters"]
-        allowed = places(text, paragraph.written, start, excluded)
-        if allowed:
-            expect(held == allowed[0][0], f"{here}: the block holds {held} characters, and the first place the "
-                   f"rules allow is after {allowed[0][0]}, of the kind {allowed[0][1]}")
-            counts[allowed[0][1]] = counts.get(allowed[0][1], 0) + 1
-        else:
-            # The rules allow no place, so the cut is between two characters.
-            # The next character must not fit, because the last character of a
-            # block is only for a line end.
-            following = text[start + held:].decode("utf-8")[:1]
-            room = MOST if following == "\n" else MOST - 1
-            expect(held + len(following.encode()) > room, f"{here}: the importer cuts between characters at {held}, "
-                   f"where the next character would have fitted and the rules allow no place")
-            counts["between characters"] = counts.get("between characters", 0) + 1
+        allowed = places(text, paragraph.written, start, avoided)
+        expect(allowed != [], f"{here}: the rules allow no place for it")
+        expect(held == allowed[0][0], f"{here}: the block holds {held} characters, and the first place the "
+               f"rules allow is after {allowed[0][0]}, of the kind {allowed[0][1]}")
+        counts[allowed[0][1]] = counts.get(allowed[0][1], 0) + 1
 
     for name, block, into in ids:
         if name.decode() in paragraph.ids and first <= block < first + len(blocks):
@@ -292,8 +308,7 @@ def check_paragraph(number: int, paragraph: Paragraph, blocks: list[dict], first
                    f"{what}: id {name!r} is {into} into block {block}, which is not where its element is")
             expect(into < blocks[index]["characters"], f"{what}: id {name!r} is at the end of block {block}")
             counts["ids"] = counts.get("ids", 0) + 1
-    # Each link must be whole in one block. If a cut is inside the link, the
-    # link ends at the cut, and the rest of its text is not a link.
+    # In each block that has text of a link, that text must be a link.
     links = []
     for block in blocks:
         inside = None
@@ -307,10 +322,11 @@ def check_paragraph(number: int, paragraph: Paragraph, blocks: list[dict], first
                 inside += item[1]
     wanted = []
     for link_start, link_end in paragraph.links:
-        cuts = [starts[index] + blocks[index]["characters"] for index in range(len(blocks) - 1)]
-        inner = [cut for cut in cuts if link_start < cut < link_end]
-        wanted.append(text[link_start:inner[0] if inner else link_end])
-        counts["links cut"] = counts.get("links cut", 0) + (1 if inner else 0)
+        parts = [text[max(link_start, begins):min(link_end, begins + block["characters"])]
+                 for begins, block in zip(starts, blocks)]
+        parts = [part for part in parts if part]
+        wanted += parts
+        counts["links cut"] = counts.get("links cut", 0) + len(parts) - 1
     expect(links == wanted, f"{what}: the paragraph's links are {[link[:30] for link in links]}, and the rules "
            f"expect {[link[:30] for link in wanted]}")
 

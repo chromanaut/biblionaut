@@ -58,7 +58,7 @@ inline constexpr std::size_t kImportLeftOutKinds = 2;
 // change which paragraphs exist. Raise kImportVersion for any other improvement
 // to importing. docs/chapter-import.md (The versions) explains the
 // consequences.
-inline constexpr std::uint16_t kImportTextRules = 17;
+inline constexpr std::uint16_t kImportTextRules = 18;
 inline constexpr std::uint16_t kImportVersion = 20;
 
 // Returns whether the caller must skip the import, because the book does not
@@ -119,8 +119,9 @@ class ChapterImporter final : private XmlHandler {
   // block's first text.
   static constexpr std::size_t kMostHeld = 64;
   // The size of the buffer for a block's first characters, which the importer
-  // holds until it knows whether they are a drop cap. Also the longest
-  // alternative text, in bytes, of a picture that may be a drop cap.
+  // holds until it knows whether they are a drop cap. Combining marks that do not
+  // fit become text after the letter. Also the longest alternative text, in
+  // bytes, of a picture that may be a drop cap.
   static constexpr std::size_t kMostFirst = 64;
   static constexpr std::size_t kMostBytesPerStep = DocumentSheets::kMostBytesPerStep;
   // A step also adds less than 49 KB to the segment. chapter_import.cpp
@@ -139,6 +140,13 @@ class ChapterImporter final : private XmlHandler {
   // end of a sentence.
   static constexpr std::uint32_t kCarryNear = 512;
   static constexpr std::uint32_t kCarrySoon = 256;
+  // Replaces both values inside a link and directly after an id, so that most
+  // links stay whole in one block.
+  static constexpr std::uint32_t kCarryLate = 96;
+  // With at most this many characters left, the importer may also cut between any
+  // two characters, but not before a combining mark. The value leaves room for a
+  // letter and several marks.
+  static constexpr std::uint32_t kCarryLast = 32;
   // StopAfter() has no effect if fewer bytes than this are left of the
   // document. An X4 imports this many in about a quarter of a second
   // (calculated), which does not justify importing the start twice.
@@ -385,7 +393,7 @@ class ChapterImporter final : private XmlHandler {
     std::array<char, kMostFirst> first{};  // The characters.
     std::size_t firstFill = 0;             // Their length in bytes.
     unsigned firstCount = 0;               // The number of characters.
-    bool firstLetter = false;              // Whether the last character is a letter (or a digit, in kLetter).
+    bool firstLetter = false;              // Whether they include a letter (or a digit, in kLetter).
     RunStyle firstRun;                     // The style of the characters.
     bool holdsPicture = false;             // Whether the importer holds `picture`.
     HeldPicture picture;
@@ -417,6 +425,7 @@ class ChapterImporter final : private XmlHandler {
     bool linkOpen = false;
     LinkKind linkKind = LinkKind::kInside;
     bool linkWritten = false;                        // Whether the writer has begun it, in the current block.
+    bool linkCarried = false;                        // Whether it began in an earlier block of the paragraph.
     bool linkRaised = false;                         // Whether its first text, which the importer holds, is raised.
     std::array<char, kSegmentMostName> linkPlace{};  // The name of the place it leads to in that chapter.
 
@@ -474,9 +483,10 @@ class ChapterImporter final : private XmlHandler {
   void Tell(std::string_view text) noexcept;
   // Composes text (MarkComposer) and passes it to Told().
   void Compose(std::string_view text) noexcept;
-  // Passes the text that the composer holds to Told(). The importer calls this
-  // before an element begins or ends, and at the document's end, because it
-  // does not compose across them.
+  // Passes the text that the composer holds to Told(), and writes a held first
+  // letter that has its own style. The importer calls this before an element
+  // begins or ends, and at the document's end, because a letter and its marks do
+  // not belong together across them.
   void LetGo() noexcept;
   // Handles text of the document after the composer.
   void Told(std::string_view text) noexcept;
@@ -531,6 +541,10 @@ class ChapterImporter final : private XmlHandler {
   // space that waits.
   bool CarryBefore(std::uint32_t character, std::size_t bytes, std::uint32_t at) const noexcept;
   bool CarryAtSpace() const noexcept;
+  // Returns whether a block of `at` characters has at most `most` characters left
+  // before its limit. Inside a link, or directly after an id, uses kCarryLate in
+  // place of `most`.
+  bool CarriesFrom(std::uint32_t at, std::uint32_t most) const noexcept;
   // Returns how many bytes of text fit in the current block before the importer
   // has to look for a place to cut the paragraph.
   std::size_t RoomBeforeCarry() const noexcept;
@@ -541,12 +555,19 @@ class ChapterImporter final : private XmlHandler {
   // Ends the current block, and begins another that continues the paragraph.
   void Carry() noexcept;
   // Begins the waiting block in the writer, and writes what the importer holds
-  // of it. `dropped` is how many of its first characters are a drop cap, and
-  // `letter` is whether they have the style of the block's first-letter rule.
-  // `alone` is true if the held picture is the whole block.
-  void Settle(unsigned dropped, bool letter, bool alone = false) noexcept;
+  // of it. `dropped` is how many of its first characters are a drop cap. If the
+  // importer holds a letter for a first-letter rule (HoldsFirstLetter()), the
+  // rule decides this instead. `alone` is true if the held picture is the whole
+  // block.
+  void Settle(unsigned dropped, bool alone = false) noexcept;
   // Settles a block whose floated text has ended.
   void SettleFloated() noexcept;
+  // Returns whether the importer holds the letter to which the block's
+  // first-letter rule applies.
+  bool HoldsFirstLetter() const noexcept;
+  // Returns how many of the held characters are a drop cap, if they are floated.
+  // Returns 0 if they include no letter, or are more than kMostDropped.
+  unsigned DroppedLetters() const noexcept;
   // Returns the style record of the block that the writer begins next
   // (BlockStyleOf()), with where its row and its table begin.
   BlockStyle StyleOf(const BlockRecord& record, unsigned dropped) const noexcept;

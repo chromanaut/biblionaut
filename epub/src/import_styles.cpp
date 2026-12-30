@@ -57,7 +57,7 @@ BlockStyle BlockStyleOf(const BlockRecord& record, unsigned dropped) noexcept {
   breaking |= record.note ? kBreakNote : 0U;
   breaking |= record.noteStart ? kBreakNoteStart : 0U;
   breaking |= record.centred ? kBreakCentred : 0U;
-  breaking |= std::min(dropped, 3U) << kBreakDroppedShift;
+  breaking |= std::min(dropped, kMostDropped) << kBreakDroppedShift;
   breaking |= record.kind == BlockKind::kRule && record.ruleLine ? kBreakRuleLine : 0U;
   // The line of a rule comes from the `hr` itself unless the book declares it.
   const bool ownBit = (record.keepWithNext && !record.keepWithNextFromBook) ||

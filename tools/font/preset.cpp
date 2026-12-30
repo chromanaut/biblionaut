@@ -115,8 +115,8 @@ const std::vector<CodePoints>& DefaultOutlines() {
   };
   static const std::vector<CodePoints> kOutlines = [] {
     std::vector<CodePoints> all = {{0x0022, 0x0022}, {0x0027, 0x0027}, {0x0030, 0x0039}, {0x00A1, 0x00A1},
-                                   {0x00AB, 0x00AB}, {0x00BB, 0x00BB}, {0x00BF, 0x00BF}, {0x2018, 0x201A},
-                                   {0x201C, 0x201E}, {0x2039, 0x203A}};
+                                   {0x00AB, 0x00AB}, {0x00BB, 0x00BB}, {0x00BF, 0x00BF}, {0x0300, 0x036F},
+                                   {0x2018, 0x201A}, {0x201C, 0x201E}, {0x2039, 0x203A}};
     for (const Run& run : kCapitals) {
       if (run.step == 1) {
         all.emplace_back(run.first, run.last);

@@ -1,8 +1,8 @@
 # Builds tables from the Unicode Character Database:
 #
 #   - for unicode/composition.h, each character's canonical combining class,
-#     and the pairs of characters that canonical composition combines into
-#     one (Unicode Standard Annex #15);
+#     the pairs of characters that canonical composition combines into one
+#     (Unicode Standard Annex #15), and the combining marks;
 #   - for unicode/case.h, the case mappings.
 #
 # Unicode's data is not in this repository. At configure time, the build
@@ -37,11 +37,13 @@ endif()
 
 set(bn_unicode_classes "${CMAKE_CURRENT_BINARY_DIR}/composition_classes.inc")
 set(bn_unicode_pairs "${CMAKE_CURRENT_BINARY_DIR}/composition_pairs.inc")
+set(bn_unicode_marks "${CMAKE_CURRENT_BINARY_DIR}/composition_marks.inc")
 add_custom_command(
-  OUTPUT "${bn_unicode_classes}" "${bn_unicode_pairs}"
+  OUTPUT "${bn_unicode_classes}" "${bn_unicode_pairs}" "${bn_unicode_marks}"
   COMMAND ${CMAKE_COMMAND} "-DDATA=${BN_UNICODE_DIR}/UnicodeData.txt"
           "-DEXCLUSIONS=${BN_UNICODE_DIR}/CompositionExclusions.txt" "-DCLASSES=${bn_unicode_classes}"
-          "-DPAIRS=${bn_unicode_pairs}" -P "${CMAKE_CURRENT_SOURCE_DIR}/composition.cmake"
+          "-DPAIRS=${bn_unicode_pairs}" "-DMARKS=${bn_unicode_marks}"
+          -P "${CMAKE_CURRENT_SOURCE_DIR}/composition.cmake"
   DEPENDS "${BN_UNICODE_DIR}/UnicodeData.txt" "${BN_UNICODE_DIR}/CompositionExclusions.txt"
           "${CMAKE_CURRENT_SOURCE_DIR}/composition.cmake"
   COMMENT "Picking out Unicode's data on composition"
@@ -63,7 +65,7 @@ add_custom_command(
   VERBATIM)
 
 add_library(bn_unicode STATIC composition.cpp case.cpp "${bn_unicode_classes}" "${bn_unicode_pairs}"
-                              ${bn_unicode_cases})
+                              "${bn_unicode_marks}" ${bn_unicode_cases})
 target_include_directories(bn_unicode PUBLIC include PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 target_link_libraries(bn_unicode PRIVATE bn_options)
 # composition.cpp and case.cpp pack a few thousand entries at compile time.

@@ -7,6 +7,7 @@
 #include <string_view>
 
 #include "core/utf8.h"
+#include "unicode/composition.h"
 
 namespace bn::epub {
 
@@ -85,17 +86,16 @@ bool IsLetter(std::uint32_t character) noexcept {
 }
 
 bool IsOneLetter(std::string_view alt) noexcept {
+  bool letter = false;
   for (unsigned marks = 0; !alt.empty(); ++marks) {
     const std::uint32_t character = CharacterOf(alt);
     alt.remove_prefix(std::min(core::CharacterBytes(alt.front()), alt.size()));
-    if (IsLetter(character)) {
-      return alt.empty();
-    }
-    if (!IsMark(character) || marks == 2) {
+    if (letter ? !unicode::IsCombiningMark(character) : !IsLetter(character) && (!IsMark(character) || marks == 2)) {
       return false;
     }
+    letter = letter || IsLetter(character);
   }
-  return false;
+  return letter;
 }
 
 }  // namespace bn::epub

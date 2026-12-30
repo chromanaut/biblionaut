@@ -34,7 +34,7 @@ The pages use size 30, except `alice-last-page`, which uses the smallest size, 2
 | `pushkin-x3` | *Красавице, которая нюхала табак*: the first page | X3, 24, justified | Cyrillic in a heading, and a line under a link |
 | `austen-title-page` | *Pride and Prejudice*: the title page | X4, 8, ragged | A drawing that is too large to render in memory whole, without the text that the book positions off the page |
 | `alice-last-page` | *Alice's Adventures in Wonderland*: the last page of chapter I | X4, 8, ragged | A page laid out backward from the end of its chapter |
-| `marks` | `tests/drawn-pages/marks.xhtml` | X4, 8, justified | Combining marks that [the line placer](line-placer.md) positions: above, below, and through a letter, two on one letter, one over two letters, one on a ligature, and marks in italic |
+| `marks` | `tests/drawn-pages/marks.xhtml` | X4, 8, justified | Combining marks that [the line placer](line-placer.md) positions: above, below, and through a letter, two on one letter, one over two letters, one on a ligature, on [drop caps](face-setting.md#drop-caps), and in italic |
 
 `marks` has its own text because the books in `corpus/` contain few combining marks.
 

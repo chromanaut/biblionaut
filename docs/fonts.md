@@ -524,7 +524,7 @@ A [drop cap](face-setting.md#drop-caps) is several times the size of the text, a
 With the partition image, the font worker draws the capital from its font file, also above 47 px, in tiles, so that FreeType needs little memory.
 
 A raster image has bitmaps at only a few sizes, so it can also store the outlines of some characters.
-The value `capitals` in a preset selects Latin, Greek, and Cyrillic capitals, digits, and opening punctuation.
+The value `capitals` in a preset selects Latin, Greek, and Cyrillic capitals, their combining marks, digits, and opening punctuation.
 It leaves out U+1E00 to U+1FFF, for Vietnamese and polytonic Greek, to save space.
 
 `draw/font.h` defines how the image stores an outline, and `draw/outline.h` reads outlines and rejects damaged ones.

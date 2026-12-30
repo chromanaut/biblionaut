@@ -31,6 +31,7 @@
 #include "import_styles.h"
 #include "names.h"
 #include "segment_format.h"
+#include "unicode/composition.h"
 
 namespace bn::epub {
 
@@ -50,6 +51,7 @@ using segment_format::kColumnBytes;
 using segment_format::kEndBytes;
 using segment_format::kHead;
 using segment_format::kIndexRecord;
+using segment_format::kLinkBytes;
 using segment_format::kMarkerBytes;
 using segment_format::kNamedStyleBytes;
 using segment_format::kOuterMarkerBytes;
@@ -106,12 +108,13 @@ constexpr std::size_t kOuterBytes = kMostOuterMarkers * kOuterMarkerBytes;
 // that one step can add is shorter than a block: a piece's text, the marks that
 // its tags generate, and the characters that the importer held from earlier
 // steps. Continuing adds the block's end, a link's end, the next block's head
-// with the longest record that it can have, which has no marker, and a style
-// item.
+// with the longest record that it can have, which has no marker, the link's start
+// with the longest name of a place, and a style item.
 static_assert(XmlParser::kChunkBytes + kMostMarksBytes + ChapterImporter::kMostHeld + ChapterImporter::kMostFirst <
                   kSegmentMostBlockCharacters - ChapterImporter::kCarryNear,
               "a step can carry a paragraph on more than once");
-constexpr std::size_t kCarryBytes = kHead + kEndBytes + kHead + kHead + kPlainStyleBytes + kHead + kNamedStyleBytes;
+constexpr std::size_t kCarryBytes = kHead + kEndBytes + kHead + kHead + kPlainStyleBytes + kHead + kLinkBytes +
+                                    kSegmentMostName + kHead + kNamedStyleBytes;
 // The index pages that the step's blocks complete, and a page of ids.
 constexpr std::size_t kIndexPageBytes = kHead + (kSegmentBlocksInPage * kIndexRecord);
 constexpr std::size_t kMostIndexPages = (kSegmentBlocksInPage + (2 * kMostPairs)) / kSegmentBlocksInPage;
@@ -689,7 +692,7 @@ void ChapterImporter::Began(bool text) noexcept {
   hand_.size = hand_.record.size;
   hand_.run = {};
   if (drops) {
-    Settle(1, false);  // hand_.began is still where the picture's block began.
+    Settle(1);  // hand_.began is still where the picture's block began.
     return;
   }
   hand_.began = hand_.tag;
@@ -700,7 +703,7 @@ void ChapterImporter::Began(bool text) noexcept {
                   : mayBeAlone                  ? Waiting::kAlone
                                                 : Waiting::kNothing;
   if (hand_.waiting == Waiting::kNothing) {
-    Settle(0, false);
+    Settle(0);
   }
 }
 
@@ -724,10 +727,13 @@ bool ChapterImporter::HoldsLinePicture() const noexcept {
 }
 
 void ChapterImporter::EndPiece() noexcept {
-  // A link ends with the block in which it began.
+  // A link ends with the paragraph in which it began, even if the paragraph has no
+  // text of the link after the last cut.
+  if (hand_.linkWritten || hand_.linkCarried) {
+    hand_.linkOpen = false;
+  }
   if (hand_.linkWritten) {
     WriteLinkEnd();
-    hand_.linkOpen = false;
   }
   if (hand_.inBlock) {
     hand_.inBlock = false;
@@ -736,7 +742,7 @@ void ChapterImporter::EndPiece() noexcept {
 }
 
 void ChapterImporter::WriteAlone() noexcept {
-  Settle(0, false, true);
+  Settle(0, true);
   EndPiece();
 }
 
@@ -760,11 +766,11 @@ void ChapterImporter::WriteHeldInLine() noexcept {
   WritePicture(hand_.picture, kPictureInLine);
 }
 
-void ChapterImporter::Settle(unsigned dropped, bool letter, bool alone) noexcept {
-  const Waiting was = hand_.waiting;
-  hand_.waiting = Waiting::kNothing;
+void ChapterImporter::Settle(unsigned dropped, bool alone) noexcept {
   // A first letter is a drop cap only if its rule floats it.
-  const unsigned said = was == Waiting::kLetter && !hand_.record.firstLetterFloated ? 0 : dropped;
+  const bool letter = HoldsFirstLetter();
+  const unsigned said = letter && hand_.record.firstLetterFloated ? DroppedLetters() : dropped;
+  hand_.waiting = Waiting::kNothing;
   hand_.tables.Enter(hand_.record, writer_.Blocks());
   if (!Wrote(writer_.BeginBlock(alone ? SegmentBlockKind::kPicture : KindOf(hand_.record.kind),
                                 alone ? std::uint8_t{0} : hand_.record.headingLevel,
@@ -772,8 +778,8 @@ void ChapterImporter::Settle(unsigned dropped, bool letter, bool alone) noexcept
     return;
   }
   hand_.inBlock = true;
-  // The characters that a block holds are marks, letters, and digits, and none
-  // of those is an ornament.
+  // The characters that a block holds are marks, letters, digits, and combining
+  // marks, and none of those is an ornament.
   hand_.hasWords = hand_.firstFill != 0;
   hand_.ending = Ending::kWord;
   hand_.anchored = false;
@@ -794,7 +800,7 @@ void ChapterImporter::Settle(unsigned dropped, bool letter, bool alone) noexcept
       WriteLinkEnd();
     }
   } else if (hand_.firstFill != 0) {
-    const RunStyle run = was == Waiting::kLetter && letter ? RunOf(hand_.record.firstLetter) : hand_.firstRun;
+    const RunStyle run = letter ? RunOf(hand_.record.firstLetter) : hand_.firstRun;
     // If the link begins with the first character, its start comes before the
     // style item, because text must follow a style item directly.
     if (from == 0) {
@@ -829,8 +835,18 @@ void ChapterImporter::Settle(unsigned dropped, bool letter, bool alone) noexcept
 
 void ChapterImporter::SettleFloated() noexcept {
   if (hand_.waiting == Waiting::kFloated) {
-    Settle(hand_.holdsPicture ? 1 : hand_.firstLetter ? hand_.firstCount : 0, false);
+    Settle(hand_.holdsPicture ? 1 : DroppedLetters());
   }
+}
+
+bool ChapterImporter::HoldsFirstLetter() const noexcept {
+  return hand_.waiting == Waiting::kLetter && hand_.firstLetter;
+}
+
+unsigned ChapterImporter::DroppedLetters() const noexcept {
+  // A letter without its combining marks would be a different letter, so the block
+  // has no drop cap if it cannot record all of the characters.
+  return hand_.firstLetter && hand_.firstCount <= kMostDropped ? hand_.firstCount : 0;
 }
 
 void ChapterImporter::Ended() noexcept {
@@ -840,7 +856,7 @@ void ChapterImporter::Ended() noexcept {
       break;
     case Waiting::kLetter:
     case Waiting::kFloated:
-      Settle(0, false);
+      Settle(0);
       break;
     case Waiting::kAlone:
       if (hand_.holdsPicture && MayBeDropped()) {
@@ -850,7 +866,7 @@ void ChapterImporter::Ended() noexcept {
       } else if (hand_.split) {
         hand_.waiting = Waiting::kNothing;  // Nothing follows the picture's separate block.
       } else {
-        Settle(0, false);
+        Settle(0);
       }
       break;
     case Waiting::kRestOfLine:
@@ -862,9 +878,9 @@ void ChapterImporter::Ended() noexcept {
   hand_.spaced = false;
   hand_.atStart = true;
   hand_.fresh = true;
-  // EndPiece() ends a link even if its element continues. The importer
-  // therefore writes each link once, so the document's bytes for the link limit
-  // what a step writes for it.
+  // EndPiece() ends a link even if its element continues. A step therefore
+  // writes each link once for the link's own bytes in the document, and at most
+  // one link again, in a block that continues the paragraph.
   EndPiece();
   hand_.split = false;  // The next block is its element's first.
 }
@@ -884,23 +900,31 @@ bool ChapterImporter::CarryBefore(std::uint32_t character, std::size_t bytes, st
   if (at + bytes > room) {
     return true;
   }
-  if (hand_.anchored || hand_.linkWritten || character == '\n') {
-    return false;
+  if (character == '\n' || unicode::IsCombiningMark(character)) {
+    return false;  // A combining mark stays with its letter.
   }
-  if (at + kCarryNear >= kSegmentMostBlockCharacters &&
-      (hand_.ending == Ending::kLineEnd || (hand_.ending == Ending::kWideStop && !IsCloser(character)))) {
+  if ((hand_.ending == Ending::kLineEnd || (hand_.ending == Ending::kWideStop && !IsCloser(character))) &&
+      CarriesFrom(at, kCarryNear)) {
     return true;
   }
-  return at + kCarrySoon >= kSegmentMostBlockCharacters && hand_.ending == Ending::kSpace &&
-         hand_.record.spacesAsWritten;
+  if (hand_.ending == Ending::kSpace && hand_.record.spacesAsWritten && CarriesFrom(at, kCarrySoon)) {
+    return true;
+  }
+  // Cut between any two characters, but keep preserved white space at the end of
+  // its line.
+  return at + kCarryLast >= kSegmentMostBlockCharacters && character != ' ' && character != '\t';
+}
+
+bool ChapterImporter::CarriesFrom(std::uint32_t at, std::uint32_t most) const noexcept {
+  return at + (hand_.anchored || hand_.linkWritten ? kCarryLate : most) >= kSegmentMostBlockCharacters;
 }
 
 bool ChapterImporter::CarryAtSpace() const noexcept {
-  if (!hand_.inBlock || InRule() || hand_.anchored || hand_.linkWritten) {
+  if (!hand_.inBlock || InRule()) {
     return false;
   }
   const bool stop = hand_.ending == Ending::kStop || hand_.ending == Ending::kWideStop;
-  return writer_.BlockCharacters() + (stop ? kCarryNear : kCarrySoon) >= kSegmentMostBlockCharacters;
+  return CarriesFrom(writer_.BlockCharacters(), stop ? kCarryNear : kCarrySoon);
 }
 
 std::size_t ChapterImporter::RoomBeforeCarry() const noexcept {
@@ -933,10 +957,11 @@ std::size_t ChapterImporter::CarryWithin(std::string_view text) noexcept {
 }
 
 void ChapterImporter::Carry() noexcept {
-  // A link ends with the block in which it began.
+  // A link ends with its block. StartLink() begins the link again with the text
+  // that follows in the next block.
   if (hand_.linkWritten) {
     WriteLinkEnd();
-    hand_.linkOpen = false;
+    hand_.linkCarried = true;
   }
   if (!Wrote(writer_.EndBlock(true))) {
     return;
@@ -954,18 +979,21 @@ void ChapterImporter::Carry() noexcept {
 void ChapterImporter::Write(const RunStyle& run, std::string_view text, bool content) noexcept {
   while (BlockWaits() && !text.empty()) {
     if (hand_.waiting == Waiting::kAlone) {
-      Settle(0, false);  // Text follows, so the block is not a picture that stands alone.
+      Settle(0);  // Text follows, so the block is not a picture that stands alone.
       break;
     }
-    // The block holds at most two marks, and then a letter.
+    // The block holds at most two marks, a letter, and the combining marks of the
+    // letter, as long as they fit in the buffer.
     const std::size_t bytes = std::min(core::CharacterBytes(text.front()), text.size());
     const std::uint32_t character = CharacterOf(text);
     const bool letter = IsLetter(character) || (hand_.waiting == Waiting::kLetter && IsDigit(character));
+    const bool belongs =
+        hand_.firstLetter ? unicode::IsCombiningMark(character) : letter || (IsMark(character) && hand_.firstCount < 2);
     // After the end of a link, the block holds nothing more.
-    const bool fits = !hand_.holdsPicture && !hand_.firstLetter && (hand_.firstFill == 0 || run == hand_.firstRun) &&
-                      (letter || (IsMark(character) && hand_.firstCount < 2)) && hand_.linkTo == kNotHeld;
+    const bool fits = belongs && !hand_.holdsPicture && (hand_.firstFill == 0 || run == hand_.firstRun) &&
+                      hand_.linkTo == kNotHeld && bytes <= hand_.first.size() - hand_.firstFill;
     if (!fits) {
-      Settle(0, false);
+      Settle(0);
       break;
     }
     if (content && hand_.linkOpen && !hand_.linkWritten && hand_.linkFrom == kNotHeld) {
@@ -976,11 +1004,8 @@ void ChapterImporter::Write(const RunStyle& run, std::string_view text, bool con
     std::copy_n(text.begin(), bytes, hand_.first.begin() + static_cast<std::ptrdiff_t>(hand_.firstFill));
     hand_.firstFill += bytes;
     ++hand_.firstCount;
-    hand_.firstLetter = letter;
+    hand_.firstLetter = hand_.firstLetter || letter;
     text.remove_prefix(bytes);
-    if (letter && hand_.waiting == Waiting::kLetter) {
-      Settle(hand_.firstCount, true);
-    }
   }
   // Letter spacing could make a row of ornaments wider than its line, so the
   // importer removes it from the ornaments that begin a block.
@@ -1036,7 +1061,7 @@ void ChapterImporter::Put(const RunStyle& run, std::string_view text) noexcept {
   }
   if (hand_.spaced) {
     hand_.spaced = false;
-    if (CarryAtSpace() || CarryBefore(' ', 1, writer_.BlockCharacters())) {
+    if (CarryAtSpace()) {
       Carry();
     } else {
       Write(hand_.spaceStyle, " ", false);
@@ -1107,7 +1132,7 @@ void ChapterImporter::LineEnd() noexcept {
     return;
   }
   if (BlockWaits()) {
-    Settle(0, false);
+    Settle(0);
   }
   hand_.spaced = false;
   hand_.heldFill = 0;
@@ -1233,7 +1258,7 @@ void ChapterImporter::PutPicture(std::string_view name, const XmlAttributes& att
   }
   Put(RunOf(blocks_.TextNow()), {});
   if (BlockWaits()) {
-    Settle(0, false);
+    Settle(0);
   }
   // A picture counts as one character of its block. U+FFFC is the object
   // replacement character.
@@ -1259,10 +1284,11 @@ void ChapterImporter::OpenLink(const XmlAttributes& attributes) noexcept {
   // A waiting block may still hold the start of another link. The importer
   // writes that link first.
   if (hand_.linkFrom != kNotHeld && BlockWaits()) {
-    Settle(0, false);
+    Settle(0);
   }
   const LinkTarget target = ResolveLink(attributes, href, Path(), chapters_, resolvedPath_, hand_.linkPlace);
   hand_.linkOpen = true;
+  hand_.linkCarried = false;
   hand_.linkDepth = 0;
   hand_.linkKind = target.kind;
   hand_.linkChapter = target.chapter;
@@ -1286,7 +1312,8 @@ void ChapterImporter::CloseLink() noexcept {
 
 void ChapterImporter::StartLink(bool raised) noexcept {
   if (hand_.linkOpen && !hand_.linkWritten && hand_.inBlock) {
-    WriteLinkStart(raised);
+    // Only the link's first text decides whether the link is a note reference.
+    WriteLinkStart(raised && !hand_.linkCarried);
   }
 }
 
@@ -1296,6 +1323,7 @@ void ChapterImporter::WriteLinkStart(bool raised) noexcept {
     return;
   }
   hand_.linkWritten = true;
+  hand_.linkKind = kind;
   ++hand_.links;
   hand_.linksToNotes += IsNoteLink(kind) ? 1 : 0;
   hand_.linksOutside += kind == LinkKind::kOutside ? 1 : 0;
@@ -1514,6 +1542,10 @@ void ChapterImporter::LetGo() noexcept {
   const std::string_view held = composer_.Flush();
   if (!held.empty()) {
     Told(held);
+  }
+  // A combining mark after a tag does not belong to the first letter.
+  if (HoldsFirstLetter()) {
+    Settle(0);
   }
 }
 

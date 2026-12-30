@@ -403,7 +403,7 @@ bool PageDrawer::FillFileCapital() noexcept {
   for (std::size_t i = 0; i < letters.size(); ++i) {
     const auto& ink = letters[i].ink;
     const auto left = letterLeft_ + dropped_.pen[i] + ink.left;
-    const auto top = letterBaseline_ - ink.top;
+    const auto top = letterBaseline_ - dropped_.up[i] - ink.top;
     const auto length = draw::PictureBytes(ink.width, ink.height);
     if (spare) {
       panel_->PlaceSpare(room.first(length), ink.width, ink.height, left, top);
@@ -458,7 +458,8 @@ void PageDrawer::FillStep() noexcept {
     const draw::LetterMeasures& measures = painter_->Measures();
     if (painter_->Status() == draw::LetterStatus::kOk) {
       panel_->PlaceBitmap(bitmapBytesUsed_, measures.width, measures.height,
-                          letterLeft_ + dropped_.pen[letterGlyph_] + measures.left, letterBaseline_ - measures.top);
+                          letterLeft_ + dropped_.pen[letterGlyph_] + measures.left,
+                          letterBaseline_ - dropped_.up[letterGlyph_] - measures.top);
       bitmapBytesUsed_ += static_cast<std::uint32_t>(draw::PictureBytes(measures.width, measures.height));
     }
     ++letterGlyph_;

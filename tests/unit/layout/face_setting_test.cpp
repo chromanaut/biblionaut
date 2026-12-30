@@ -1813,7 +1813,10 @@ std::vector<std::uint8_t> BoxOutline(int left, int bottom, int right, int top) {
 // the sans in regular. Every outline is a box. Each face has a T of a different
 // width. Capitals are 700 of 1,000 units high. The regular serif also has an
 // opening quotation mark, and a C, a J, a Q, and a Y with tails that extend
-// 100, 200, 300, and 750 units below the baseline.
+// 100, 200, 300, and 750 units below the baseline. It has an I, and combining
+// marks that the font draws before the pen: an acute, an overline wider than the
+// I, a dot below, and a comma above right, which goes on no letter. The x-height
+// is 500 units. The italic has the acute too.
 std::vector<std::uint8_t> ImageWithOutlines() {
   bn::test::ImageOutlines serif;
   serif.role = kSerif;
@@ -1824,10 +1827,16 @@ std::vector<std::uint8_t> ImageWithOutlines() {
   serif.glyphs['J'] = {.advance = 700, .bytes = BoxOutline(100, -200, 600, 700)};
   serif.glyphs['Q'] = {.advance = 700, .bytes = BoxOutline(100, -300, 600, 700)};
   serif.glyphs['Y'] = {.advance = 700, .bytes = BoxOutline(100, -750, 600, 700)};
+  serif.glyphs['I'] = {.advance = 300, .bytes = BoxOutline(100, 0, 200, 700)};
+  serif.glyphs[0x301] = {.advance = 0, .bytes = BoxOutline(-300, 600, -200, 750)};
+  serif.glyphs[0x305] = {.advance = 0, .bytes = BoxOutline(-400, 600, 0, 650)};
+  serif.glyphs[0x315] = {.advance = 0, .bytes = BoxOutline(-100, 600, 0, 750)};
+  serif.glyphs[0x323] = {.advance = 0, .bytes = BoxOutline(-300, -200, -200, -100)};
   bn::test::ImageOutlines italic;
   italic.role = kSerif;
   italic.style = kItalic;
   italic.glyphs['T'] = {.advance = 800, .bytes = BoxOutline(150, 0, 750, 700)};
+  italic.glyphs[0x301] = {.advance = 0, .bytes = BoxOutline(-300, 600, -200, 750)};
   bn::test::ImageOutlines sans;
   sans.role = kSans;
   sans.style = kRegular;
@@ -1985,6 +1994,96 @@ TEST_F(DroppedCapitalTest, PlacesEachCharacterByThePreviousOnesAdvanceRoundedToA
   EXPECT_EQ(letter.pen[1], letter.pen[0] + ((quote.advance + 2) / 4));
   EXPECT_EQ(letter.across, letter.pen[1] + tee.left + tee.width);
   EXPECT_EQ(letter.width, letter.across + 7);
+}
+
+TEST_F(DroppedCapitalTest, PutsACombiningMarkOnTheMiddleOfItsLetterAndClearOfIt) {
+  DroppedCapital plain;
+  ASSERT_TRUE(setting_.Dropped(block_, {.letters = "T", .run = Sized(3000)}, plain));
+  DroppedCapital letter;
+  ASSERT_TRUE(setting_.Dropped(block_, {.letters = "T\u0301", .run = Sized(3000)}, letter));
+  ASSERT_EQ(letter.glyphs, 2);
+  const LetterMeasures tee = MeasuredIn(kSerif, kRegular, 'T', letter);
+  const LetterMeasures acute = MeasuredIn(kSerif, kRegular, 0x301, letter);
+  // The mark changes neither the letter nor the lines beside it.
+  EXPECT_EQ(letter.size, plain.size);
+  EXPECT_EQ(letter.pen[0], plain.pen[0]);
+  EXPECT_EQ(letter.up[0], 0);
+  EXPECT_EQ(letter.across, plain.across);
+  EXPECT_EQ(letter.lines, plain.lines);
+  // The middle of the mark is on the middle of the T, to within half a pixel.
+  const int middle = (2 * (letter.pen[1] + acute.left)) + acute.width;
+  EXPECT_NEAR(middle, tee.width, 1);
+  // The font draws the acute across the top of the T, a fifth of the x-height
+  // above an x. The setting raises it until it is as far above the T.
+  ASSERT_LT(acute.top - acute.height, tee.top);
+  const double xHeight = 500.0 * letter.size / (1000.0 * bn::draw::kFixedOne);
+  EXPECT_NEAR(letter.up[1] + acute.top - acute.height - tee.top, xHeight / 5, 1.5);
+}
+
+TEST_F(DroppedCapitalTest, StacksTheMarksOnOneSideOfItsLetter) {
+  DroppedCapital letter;
+  ASSERT_TRUE(setting_.Dropped(block_, {.letters = "T\u0301\u0305", .run = Sized(3000)}, letter));
+  ASSERT_EQ(letter.glyphs, 3);
+  const LetterMeasures acute = MeasuredIn(kSerif, kRegular, 0x301, letter);
+  const LetterMeasures overline = MeasuredIn(kSerif, kRegular, 0x305, letter);
+  EXPECT_GT(letter.up[2] + overline.top - overline.height, letter.up[1] + acute.top);
+}
+
+TEST_F(DroppedCapitalTest, MovesRightOfAMarkThatIsWiderThanItsLetter) {
+  DroppedCapital letter;
+  ASSERT_TRUE(setting_.Dropped(block_, {.letters = "I\u0305", .run = Sized(3000)}, letter));
+  const LetterMeasures stem = MeasuredIn(kSerif, kRegular, 'I', letter);
+  const LetterMeasures overline = MeasuredIn(kSerif, kRegular, 0x305, letter);
+  ASSERT_GT(overline.width, stem.width);
+  // The mark's ink begins at the left edge of the capital, and the lines beside
+  // it clear the whole mark.
+  EXPECT_EQ(letter.pen[1] + overline.left, 0);
+  EXPECT_EQ(letter.across, overline.width);
+  EXPECT_NEAR((2 * (letter.pen[0] + stem.left)) + stem.width, overline.width, 1);
+  // After a quotation mark, the capital has room for the mark, and does not
+  // move.
+  ASSERT_TRUE(setting_.Dropped(block_, {.letters = "\u201CI\u0305", .run = Sized(3000)}, letter));
+  EXPECT_EQ(letter.pen[0] + MeasuredIn(kSerif, kRegular, 0x201C, letter).left, 0);
+}
+
+TEST_F(DroppedCapitalTest, StandsBesideOneMoreLineForAMarkBelowThatReachesIntoIt) {
+  // The dot below a T is above the text of the next line. Below a Q, it clears
+  // the letter's tail, and reaches into one more line than the tail does.
+  DroppedCapital letter;
+  ASSERT_TRUE(setting_.Dropped(block_, {.letters = "T\u0323", .run = Sized(3000)}, letter));
+  EXPECT_EQ(letter.up[1], 0);
+  EXPECT_EQ(letter.lines, 2);
+  DroppedCapital tail;
+  ASSERT_TRUE(setting_.Dropped(block_, {.letters = "Q", .run = Sized(5000)}, tail));
+  ASSERT_TRUE(setting_.Dropped(block_, {.letters = "Q\u0323", .run = Sized(5000)}, letter));
+  const LetterMeasures queue = MeasuredIn(kSerif, kRegular, 'Q', letter);
+  const LetterMeasures dot = MeasuredIn(kSerif, kRegular, 0x323, letter);
+  EXPECT_EQ(letter.up[1], queue.top - queue.height);
+  const int deepest = dot.height - dot.top - letter.up[1];
+  EXPECT_GT(deepest, queue.height - queue.top);
+  // The text of the next line begins 14 pixels below the capital's baseline.
+  EXPECT_EQ(letter.lines, 3 + ((deepest - 14 + 29) / 30));
+  EXPECT_GT(letter.lines, tail.lines);
+}
+
+TEST_F(DroppedCapitalTest, MovesAMarkWithTheSlantOfAnItalicLetter) {
+  DroppedCapital letter;
+  ASSERT_TRUE(setting_.Dropped(block_, {.letters = "T\u0301", .run = Sized(3000, bn::epub::kTextItalic)}, letter));
+  const LetterMeasures tee = MeasuredIn(kSerif, kItalic, 'T', letter);
+  const LetterMeasures acute = MeasuredIn(kSerif, kItalic, 0x301, letter);
+  // A pixel to the right for every five rows between the middles of the two.
+  const int rows = (2 * (letter.up[1] + acute.top)) - acute.height - ((2 * tee.top) - tee.height);
+  const int slant = rows / 5;
+  ASSERT_GT(slant, 2);
+  EXPECT_NEAR((2 * (letter.pen[1] + acute.left)) + acute.width, tee.width + slant, 1);
+}
+
+TEST_F(DroppedCapitalTest, LeavesAMarkThatDoesNotGoOnItsLetterAloneAtThePen) {
+  DroppedCapital letter;
+  ASSERT_TRUE(setting_.Dropped(block_, {.letters = "T\u0315", .run = Sized(3000)}, letter));
+  const LetterMeasures tee = MeasuredIn(kSerif, kRegular, 'T', letter);
+  EXPECT_EQ(letter.pen[1], letter.pen[0] + ((tee.advance + 2) / 4));
+  EXPECT_EQ(letter.up[1], 0);
 }
 
 TEST_F(DroppedCapitalTest, UsesTheOutlinesOfItsRunsFace) {

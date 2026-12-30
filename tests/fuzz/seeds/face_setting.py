@@ -191,6 +191,11 @@ def make() -> None:
           head(size=30) + block() + capital(b"Q") + capital(b"Q", 5000) + capital(quote + b"Q") + capital(b"TQ")
           + block(multiple=3000) + capital(b"Q") + block(multiple=800) + capital(b"Q") + capital(b"Q", 5000)
           + block(line=length(0, 1)) + capital(b"Q") + block(1500, multiple=1000) + capital(b"Q", 3000, 2))
+    acute, dot = "\u0301".encode(), "\u0323".encode()
+    write("face_setting", "capitals-with-combining-marks",
+          head(size=30) + block() + capital(b"T" + acute) + capital(b"Q" + dot, 5000) + capital(b"W" + acute + acute)
+          + capital(b"Q" + dot + acute) + capital(quote + b"T" + acute) + capital(b"T" + acute, 3000, 2)
+          + capital(b"T" + acute, 3000, 0, 2) + capital(acute) + capital(acute + b"T") + capital(quote + acute))
     write("face_setting", "capitals-not-dropped",
           head() + block() + capital(b"A") + capital(b"TA") + capital(b"") + capital(quote[:2])
           + capital(b"\xff") + block(left=length(0, 0, 40), right=length(0, 0, 40)) + capital(b"W", 5000)

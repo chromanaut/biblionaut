@@ -3,7 +3,8 @@
 # composition.cpp packs into its tables:
 #
 #   cmake -DDATA=UnicodeData.txt -DEXCLUSIONS=CompositionExclusions.txt
-#         -DCLASSES=classes.inc -DPAIRS=pairs.inc -P composition.cmake
+#         -DCLASSES=classes.inc -DPAIRS=pairs.inc -DMARKS=marks.inc
+#         -P composition.cmake
 #
 # CLASSES receives each character whose canonical combining class is not 0,
 # and the class, in code point order: `{0x0300, 230},`.
@@ -13,14 +14,17 @@
 # two characters of its canonical decomposition, `{0x00C0, 0x0041, 0x0300},`.
 # The lines are in order of the second character, and then of the first.
 #
+# MARKS receives each combining mark, a character whose general category is Mn,
+# Mc, or Me, in order: `0x0300,`.
+#
 # Of the characters whose canonical decomposition has two characters, the
 # script leaves out those that CompositionExclusions.txt names, those whose own
 # class is not 0, and those whose decomposition begins with a character whose
 # class is not 0. It also skips each decomposition that UnicodeData.txt marks
 # with a tag in angle brackets, because those are not canonical. UnicodeData.txt
 # lists only the first and last character of some ranges. The script needs
-# nothing from those ranges, because the file gives them no class other than 0
-# and no decomposition.
+# nothing from those ranges, because their characters have no class other than
+# 0 and no decomposition, and are not combining marks.
 #
 # A script does this work, and not constexpr code in composition.cpp, because
 # some compilers allow fewer constant-evaluation steps than the work needs.
@@ -70,7 +74,10 @@ endforeach()
 list(SORT pairs)
 list(TRANSFORM pairs REPLACE "^([0-9A-F]+) ([0-9A-F]+) ([0-9A-F]+)$" "{0x\\3, 0x\\2, 0x\\1},")
 
-foreach(kind classes pairs)
+file(STRINGS "${DATA}" marks REGEX "^[0-9A-F]+;[^;]*;M[nce];")
+list(TRANSFORM marks REPLACE "^([0-9A-F]+);.*$" "0x\\1,")
+
+foreach(kind classes pairs marks)
   list(LENGTH ${kind} count)
   if(count EQUAL 0)
     message(FATAL_ERROR "composition.cmake: no ${kind} found in Unicode's data")
@@ -83,3 +90,4 @@ function(bn_write path what lines)
 endfunction()
 bn_write("${CLASSES}" "Each character with a canonical combining class, and the class" "${classes}")
 bn_write("${PAIRS}" "Each pair that canonical composition makes one, and what it makes" "${pairs}")
+bn_write("${MARKS}" "Each combining mark" "${marks}")

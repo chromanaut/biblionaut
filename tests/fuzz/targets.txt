@@ -44,7 +44,7 @@ toc                16384  xml              bn_epub
 css                16384  css              bn_epub
 css_rules           8192  css_rules        bn_epub
 document_sheets     8192  document_sheets  bn_epub
-chapter_import     16384  chapter_import   bn_epub
+chapter_import     16384  chapter_import   bn_epub bn_unicode
 mark_composer       4096  -                bn_epub bn_unicode
 text_caser          4096  -                bn_epub bn_unicode
 region_heap         3072  -                bn_core

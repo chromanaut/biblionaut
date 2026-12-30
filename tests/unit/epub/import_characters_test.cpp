@@ -99,13 +99,21 @@ TEST(ImportCharacters, TakesTheLettersOfTheLatinGreekAndCyrillicAlphabetsWithout
   }
 }
 
-TEST(ImportCharacters, TakesOneLetterWithAtMostTwoQuotationMarksBeforeItAsOneLetter) {
+TEST(ImportCharacters, TakesOneLetterWithItsMarksAsOneLetter) {
   EXPECT_TRUE(IsOneLetter("A"));
   EXPECT_TRUE(IsOneLetter("\xC3\x89"));                                   // É
   EXPECT_TRUE(IsOneLetter("\xE2\x80\x9C\x41"));                           // “A
   EXPECT_TRUE(IsOneLetter("\xC2\xBF\xC3\x89"));                           // ¿É
   EXPECT_TRUE(IsOneLetter("\xE2\x80\x98\xE2\x80\x9C\x41"));               // ‘“A
   EXPECT_FALSE(IsOneLetter("\xE2\x80\x98\xE2\x80\x98\xE2\x80\x9C\x41"));  // Three marks.
+  // Combining marks may follow the letter.
+  EXPECT_TRUE(IsOneLetter("\xD0\x90\xCC\x81"));
+  EXPECT_TRUE(IsOneLetter("\xE2\x80\x9CQ\xCC\xA3\xCC\x81"));
+  EXPECT_FALSE(IsOneLetter("\xCC\x81"));
+  EXPECT_FALSE(IsOneLetter("\xCC\x81\x41"));
+  EXPECT_FALSE(IsOneLetter("A\xCC\x81."));
+  EXPECT_FALSE(IsOneLetter("A\xCC\x81\x42"));
+  EXPECT_FALSE(IsOneLetter("A\xE2\x80\x9D"));
   EXPECT_FALSE(IsOneLetter("AB"));
   EXPECT_FALSE(IsOneLetter("A."));
   EXPECT_FALSE(IsOneLetter("\xE2\x80\x9C"));

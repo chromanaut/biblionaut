@@ -107,12 +107,14 @@ struct DroppedCapital {
   FileCapital file{};
   draw::OutlineFace face;
   draw::Fixed size = 0;
-  // How many letters there are (0 for a picture), their glyphs in the image,
-  // and the pen position of each, in pixels from the left edge of the capital's
-  // ink.
+  // The number of glyphs (0 for a picture), the glyphs in the image, and the
+  // position at which to draw each. `pen` is in pixels from the left edge of the
+  // capital's ink, and `up` is in pixels above its baseline. `up` is 0 except
+  // for a combining mark that the setting moved up or down onto its letter.
   std::uint8_t glyphs = 0;
   std::array<draw::OutlineGlyph, kMostDroppedGlyphs> glyph{};
   std::array<std::int16_t, kMostDroppedGlyphs> pen{};
+  std::array<std::int16_t, kMostDroppedGlyphs> up{};
 };
 
 // Supplies a regular face for whole paragraphs of plain text, in place of the

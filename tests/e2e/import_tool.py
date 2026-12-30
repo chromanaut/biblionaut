@@ -221,6 +221,17 @@ x<sup class="level">2</sup>, <b>and bold all the same</b>.</p><h2 class="not">No
 <p class="first">&laquo;Guillemets&raquo;.</p><p class="first">&iquest;Qu&eacute;?</p><p class="first">'Plain' marks.</p>
 <p class="first">&mdash;A dash is no mark.</p><p class="first"><span class="drop">B</span>oth ways at once.</p>
 <p class="raised">Raised: a first letter that is not floated.</p>
+<p class="first">\u1ecc\u0301l\u00e1: a mark that composes with nothing.</p><p class="raised">\u0410\u0301: raised.</p>
+<p class="first">&ldquo;\u0410\u0301: after a mark.</p><p class="first">&ldquo;&lsquo;\u0410\u0301: too many.</p>
+<p class="first">Q\u0323\u0301: two of them.</p><p class="first">Q&#x323;&#x301;&#x301;: three.</p>
+<p class="first">\u0410<a id="tag-before-mark"/>\u0301: a tag before it.</p><p class="first">\u0410\u0301<b id="tag-after-mark">b</b></p>
+<p class="first">\u0410\u0301</p><p class="first">\u0410\u0301<br/>A line end after it.</p><p class="first">1\u0301: a digit.</p>
+<p class="first">\u0301A mark on nothing.</p><p class="first"><a href="#one">\u0410\u0301</a>: in a link.</p>
+<p class="first">Q""" + "\u0323" * 40 + """: more than it holds.</p><p class="first tu">\u0390, a letter that uppercase takes apart.</p>
+<p><span class="drop">\u1ecc\u0301</span>l\u00e1: floated.</p><p><span class="drop">&ldquo;\u0410\u0301</span>: after a mark.</p>
+<p><span class="drop">\u0410<a id="in-drop-mark"/>\u0301</span>: a tag between.</p><p><span class="drop">\u0410<b>\u0301</b></span>: bold.</p>
+<p><span class="drop">\u0410\u0301b</span>: a second letter.</p><p><span class="drop">\u0410</span>\u0301: after it.</p>
+<p><span class="drop">Q\u0323\u0301\u0301</span>: three.</p><p><span class="drop">Q""" + "\u0323" * 40 + """</span>: more.</p>
 <div class="first"><p>The first block inside what has the rule.</p><p>Not the second.</p></div>
 <p><span class="drop">T</span>he letter is in a floated element.</p>
 <p><span class="drop">&ldquo;T</span>he mark is with it.</p><p><span class="drop">T </span>he white space is not.</p>
@@ -245,6 +256,9 @@ x<sup class="level">2</sup>, <b>and bold all the same</b>.</p><h2 class="not">No
 <div class="drop"><img src="a.png" alt="&#8220;&#8216;&#8217;T"/></div><p>Three marks are too many.</p>
 <div class="drop"><img src="a.png" alt="Gryphon"/></div><p>A word is no letter.</p>
 <div class="drop"><img src="a.png" alt="7"/></div><p>Nor is a digit.</p>
+<div class="drop"><img src="a.png" alt="&#8220;\u0410\u0301"/></div><p>\u0420\u0418\u042f: a letter with its mark.</p>
+<div class="drop"><img src="a.png" alt="\u0301\u0410"/></div><p>A mark before the letter.</p>
+<div class="drop"><img src="a.png" alt="\u0410\u0301."/></div><p>More than the letter.</p>
 <div class="drop"><img src="a.png" alt=""/></div><p>Nor nothing.</p><div class="drop"><img src="a.png"/></div><p>Nor none.</p>
 <div class="drop"><img src="a.png" alt="B"/></div><h3 id="heading-after">A heading takes none.</h3>
 <div class="drop"><img src="a.png" alt="D"/></div><ul><li>Nor a list item.</li></ul>
@@ -361,7 +375,7 @@ def random_document(rng: random.Random) -> bytes:
              "&ldquo;", "&ldquo;T", "A", " B", "&Eacute;", "9", "&nosuch;", "  indented\n   lines\n", "&mdash;",
              "&#937;", " \t ", "* * *", "&#8226;", "The quick brown fox", "caf&eacute;", "x" * 40, " " * 70 + "y",
              "e\u0301", "&#x301;", "\u0308", "o\u0308\u0323", "\u2329", "stra\u00dfe", " \u01c6", "don't ", "-x",
-             "\u0130", "\u03a3", "\u00ad"]
+             "\u0130", "\u03a3", "\u00ad", "\u1ecc\u0301l", "&ldquo;\u0410\u0301", "Q\u0323\u0301\u0302"]
     count = 0
 
     def element(depth: int) -> str:

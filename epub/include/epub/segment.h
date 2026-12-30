@@ -139,6 +139,8 @@ inline constexpr std::uint16_t kBreakCarriesOn = 1U << 7U;
 // them. A picture counts as one character.
 inline constexpr unsigned kBreakDroppedShift = 8;
 inline constexpr std::uint16_t kBreakDropped = 3U << kBreakDroppedShift;
+// The most characters that a drop cap can have.
+inline constexpr unsigned kMostDropped = kBreakDropped >> kBreakDroppedShift;
 // A rule (SegmentBlockKind::kRule) that appears as a line, because its top or
 // bottom border shows. A rule without this bit is only space.
 inline constexpr std::uint16_t kBreakRuleLine = 1U << 10U;

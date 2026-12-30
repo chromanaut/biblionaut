@@ -53,9 +53,9 @@ bool IsWideStop(std::uint32_t character) noexcept;
 // Unicode blocks of these alphabets, except the signs and marks that books use.
 bool IsLetter(std::uint32_t character) noexcept;
 
-// Returns whether `alt`, the alternative text of a picture, is one letter, or
-// one letter after one or two marks (IsMark()). Such a picture shows a
-// paragraph's first letter.
+// Returns whether `alt`, the alternative text of a picture, is one letter, with
+// at most two marks (IsMark()) before it and any combining marks after it. Such
+// a picture shows a paragraph's first letter.
 bool IsOneLetter(std::string_view alt) noexcept;
 
 }  // namespace bn::epub

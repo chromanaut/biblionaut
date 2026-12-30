@@ -32,8 +32,12 @@ It returns them with the next piece, or when the importer flushes it.
 ## The tables
 
 The build downloads the Unicode Character Database, and generates the tables from it ([Third-party components](../THIRD_PARTY.md)).
-`third_party/unicode/composition.cmake` extracts each character's canonical combining class and each pair of characters that composes, without the pairs that Unicode excludes from composition.
+`third_party/unicode/composition.cmake` extracts each character's canonical combining class, each pair of characters that composes, without the pairs that Unicode excludes from composition, and each combining mark.
 `third_party/unicode/composition.cpp` packs them at compile time, and fails to compile if the data does not fit the packing.
+
+The composer does not use the list of combining marks.
+The importer uses the list to keep a letter and its marks together in a [drop cap](chapter-import.md#drop-caps) and in a [long paragraph](chapter-import.md#paragraphs-longer-than-a-block).
+The list also has marks whose combining class is 0, such as some vowel signs of Thai.
 
 Most text contains nothing to compose, so the tables also have two bits for each run of 32 characters up to U+FFFF.
 The first bit records whether any character of the run has a combining class or composes with a character before it.

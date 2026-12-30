@@ -4,7 +4,7 @@ The spine of an EPUB lists the book's documents in reading order.
 The importer turns each document into a chapter of the book's [bundle](bundle.md).
 
 `ChapterImporter` (`epub/chapter_import.h`) is the importer.
-`epub/import_sources.h` declares what the caller passes to it for a book: the document, and the objects that find the book's chapters and pictures.
+`epub/import_sources.h` declares what the caller passes to it: the document, and the objects that find the book's chapters and pictures.
 The importer writes each chapter as one [segment](segment.md) at the end of the bundle:
 
 ```
@@ -56,7 +56,7 @@ The importer changes nothing else: it keeps soft hyphens, and does not treat a n
 ## More rules than the table has room for
 
 The style sheets of a book can have more rules than the table holds.
-When the table first has no room for a rule, the importer stops reading the sheets, and reads the whole document for the names of its elements, its ids, and its classes (`DocumentNames`).
+When the table first has no room for a rule, the importer stops reading the sheets, and reads the whole document for its element names, ids, and classes (`DocumentNames`).
 It then reads the sheets again, and the table keeps only the rules whose selectors can match those names ([A document's style sheets](document-sheets.md#more-rules-than-the-table-has-room-for)).
 For each later chapter of the book, the importer begins with the names.
 
@@ -72,7 +72,7 @@ The importer divides a longer paragraph into several blocks.
 
 **The later blocks** have the paragraph's kind and style, and record that they continue the previous block (`kBreakCarriesOn`).
 The end of the previous block records this too.
-A later block has no indent, no space above it, no page break before it, no marker, and no drop cap.
+Later blocks have no indent, space above, page break before, marker, or drop cap.
 
 **The cut** is near the limit, at a place where the reader is unlikely to notice it:
 
@@ -80,19 +80,18 @@ A later block has no indent, no space above it, no page break before it, no mark
 |---|---|
 | at most `kCarryNear` | after a line end, or at the end of a sentence |
 | at most `kCarrySoon` | at any space |
-| none | between any two characters |
+| at most `kCarryLast` | between any two characters, but not before a combining mark |
 
 - A sentence ends at a full stop, a question mark, an exclamation mark, or an ellipsis, with any closing quotation marks and brackets after it, and then a space.
   After a Chinese or Japanese full stop, question mark, or exclamation mark, no space is necessary.
 - The importer drops the space at which it cuts, because the line breaks there anyway.
-  It keeps preserved white space, and cuts such text only after a line end or a space.
-- Before the limit, the importer does not cut inside a link, because a link ends with its block.
-  It also does not cut directly after an id, because the id would then be in the block before the text that it marks.
-- The importer reserves the last character of a full block for a line end.
-  If a line end follows the text at a cut, it therefore stays in that block.
-  At the start of the next block, it would add an empty line.
+  It keeps preserved white space, in the block before the cut.
+- Inside a link, the importer cuts only if at most `kCarryLate` characters are left, so that most links stay whole.
+  It also waits directly after an id, to keep the id with its text.
+- If a letter's marks do not fit in the block, the importer cuts between two of them.
+- The importer reserves the last character of a full block for a line end, which would add an empty line at the start of the next block.
 
-The importer does not know how much text follows a possible cut, so it can divide a paragraph that is slightly shorter than the limit.
+The importer does not know how much text follows, so it can also divide a paragraph slightly shorter than the limit.
 
 ## How text is styled
 
@@ -106,8 +105,7 @@ Until the first style item, the text of a block is plain, in the book's own lang
 
 **Ornaments at the start of a block have no letter spacing.**
 With letter spacing, a row of asterisks between two scenes can be wider than a line.
-The importer therefore leaves the spacing out until the block's first character that is neither a blank nor an ornament.
-`IsOrnament()` (`epub/import_characters.h`) defines the ornaments, such as asterisks, dashes, bullets, and dingbats.
+The importer therefore leaves the spacing out until the block's first character that is neither a blank nor an ornament (`IsOrnament()`).
 
 ## Quotation marks
 
@@ -148,7 +146,7 @@ If the block has the kind of a list item or a table cell, the picture is inline,
 The picture is also inline if the block has a `::first-letter` rule or begins with floated text, because such a block may begin with a [drop cap](#drop-caps).
 
 A picture also stands alone if it is alone on a line of a paragraph or a heading that is not in a table cell.
-An example is a headpiece inside a heading: `<h2><img/><br/>CHAPTER IV.</h2>`.
+An example is `<h2><img/><br/>CHAPTER IV.</h2>`.
 The importer writes the text before the picture, the picture, and the text after it as separate blocks of the same element:
 
 - It drops the line end after the picture, but not another `br` after that.
@@ -157,7 +155,7 @@ The importer writes the text before the picture, the picture, and the text after
 - If the book does not allow a page break inside the element, the importer keeps each later block with the previous one.
 
 A picture stays inline if it shares its line with text or with another picture.
-A picture in a link also stays inline, unless the picture begins its block.
+A picture in a link also stays inline, unless it begins its block.
 The [pager](chapter-pager.md) puts a large inline picture on a separate line.
 
 ## Ids
@@ -174,7 +172,8 @@ A link is an `a` with an `href` or an `xlink:href` that is not empty.
 
 - **The start and the end.**
   A link begins at the first text or picture in its element, after any white space.
-  It ends with its element, or with the block in which it began, so a link around two paragraphs is a link only in the first.
+  It ends with its element, or with the paragraph in which it began, so a link around two paragraphs is a link only in the first.
+  If the importer [cuts the paragraph](#paragraphs-longer-than-a-block) inside a link, it ends the link there, and begins it again in the next block.
 - **The target.**
   The importer resolves the `href` to a path in the book, and the caller's `BookChapters` returns the chapter ([Resolving a path](#resolving-a-path)).
   The fragment after the `#` names the place in the chapter.
@@ -197,7 +196,7 @@ It reads a table in the [bundle](bundle.md#making-a-bundle-from-a-book), so an i
 
 The table has a 48-bit hash of the path of each chapter, in the order of the spine, and of each picture, in the order of the manifest.
 It also marks each chapter that is not linear.
-The position of a hash in its list is the number that a lookup returns.
+A lookup returns the position of a hash in its list.
 
 A link to a document whose name in the ZIP file begins with `/` leads out of the book, because the importer resolves every reference to a path without that `/`.
 
@@ -207,29 +206,30 @@ A drop cap is a large first letter that the following lines of text wrap around.
 Books mark one in three ways:
 
 - **A `::first-letter` rule.**
-  The importer writes the letter, and at most two quotation marks before it, in the rule's style.
+  The importer writes the letter, at most two quotation marks before it, and the combining marks after it in the rule's style.
   The letter is a drop cap only if the rule floats it.
 - **Floated text at the start of a block** (`<span class="dropcap">`).
-  It is a drop cap if it is one letter, with at most two quotation marks before it, or one picture whose `alt` has at most `kMostFirst` bytes.
+  It is a drop cap if it is one letter, with quotation marks and combining marks as above, or one picture whose `alt` has at most `kMostFirst` bytes.
   If the block also has a `::first-letter` rule, the importer ignores the rule.
 - **A picture alone in a floated block before the paragraph** (`<div class="figleft"><img alt="A"/></div><p>LICE was beginning...</p>`).
   The picture becomes the first character of the next block if that block is a paragraph that begins with text.
-  The `alt` must be one letter, with at most two quotation marks before it.
-  An illustration has a longer `alt`, which describes it, and becomes a separate block.
+  The `alt` must be one letter, with quotation marks and combining marks as above.
+  An illustration has a longer `alt`, and becomes a separate block.
 
 In the third way, the picture stays a separate block if it is in a link, if either block is in a table cell, or if the paragraph is floated, begins with floated text, or has a `::first-letter` rule.
 
-The block records how many of its first characters are the drop cap (`kBreakDropped`).
+The block records how many of its first characters are the drop cap (`kBreakDropped`), including each mark that did not compose.
+If they are more than `kMostDropped`, the block has no drop cap, because the letter without its marks would be a different letter.
 A letter here is Latin, Greek, or Cyrillic (`IsLetter()`), or a digit if a `::first-letter` rule applies.
 
 ## Deferred content
 
-The importer can sometimes decide how to write a block's first characters, or a picture, only after it has read what follows.
-It then holds them, and records what it waits for (`Waiting`):
+To decide how to write a block's first characters or a picture, the importer sometimes needs the text that follows.
+It holds them until then, and records what it waits for (`Waiting`):
 
 | State | Position | Holds | Waits for |
 |---|---|---|---|
-| `kLetter` | In a block with a `::first-letter` rule | The quotation marks before the letter | The letter |
+| `kLetter` | In a block with a `::first-letter` rule | The quotation marks, the letter, and its combining marks | Any other character, or a tag |
 | `kFloated` | In a block that begins with floated text | The characters or the picture of that text | The end of the floated text |
 | `kAlone` | In a paragraph or a heading | Nothing, or the picture that begins it | Anything else in the block |
 | `kNextBlock` | Between two blocks | The picture that was all of a floated block | The next block |
@@ -276,8 +276,7 @@ If the block at which the importer would stop is in a table, the importer stops 
   Without all of the names, the table could lack a rule that hides text.
 
 The chapter importer cannot distinguish a damaged file from a failed read of the card.
-The [book importer](book-importer.md) therefore watches for failed reads.
-It imports such a chapter once more, and commits nothing if a read fails again.
+The [book importer](book-importer.md) therefore imports a chapter once more after a failed read, and commits nothing if a read fails again.
 
 The chapter's record holds the reason (`ImportReason`, `epub/import_reason.h`):
 

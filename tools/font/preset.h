@@ -110,11 +110,11 @@ bool ReplaceReadingFamilies(Preset& preset, std::string_view text, std::string_v
 const std::vector<CodePoints>& DefaultCharacters();
 
 // Returns the characters of `outlines capitals`: the capitals of U+0041 to
-// U+024F and U+0370 to U+052F, the digits, and the quotation marks and Spanish
-// opening marks that can begin a drop cap. The importer also accepts a letter
-// from U+1E00 to U+1FFF (Vietnamese and polytonic Greek) as a drop cap. This
-// list leaves those letters out, because their outlines would about double its
-// size in the image.
+// U+024F and U+0370 to U+052F, the combining marks of U+0300 to U+036F, the
+// digits, and the quotation marks and Spanish opening marks that can begin a
+// drop cap. The importer also accepts a letter from U+1E00 to U+1FFF (Vietnamese
+// and polytonic Greek) as a drop cap. This list leaves those letters out,
+// because their outlines would about double its size in the image.
 const std::vector<CodePoints>& DefaultOutlines();
 
 // Returns the name of a role or a style in a preset and in bn-font's output.

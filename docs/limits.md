@@ -149,7 +149,7 @@ So a book's sheets can be of any size, but a book with more rules than the table
 | Columns that support `rowspan` | The first 64 | The cells below are too far left | `DocumentBlocks::kMostTableColumns` |
 | Markers of nested items on one line | 4: the item's own and three outer ones | The viewer does not show the outermost markers | `kMostOuterMarkers` |
 | Reversed lists without a `start` | 16 in a chapter | A later one has the wrong numbers | `DocumentBlocks::kMostCountedLists` |
-| A drop cap | 3 characters, 255 pixels each way | The viewer shows it as a large letter in its line of text | `kMostDroppedGlyphs` |
+| A drop cap | 3 characters, combining marks included, 255 pixels each way | The viewer shows it as a large letter in its line of text | `kMostDroppedGlyphs` |
 
 Columns fit if equal columns would each be at least twice as wide as the text size, with half the text size between two of them.
 So on an X4 a row has at most 8 columns at the smallest text size, 6 at Medium, and 5 at the largest (measured, with the default margin).

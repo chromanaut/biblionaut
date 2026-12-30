@@ -13,6 +13,7 @@
 #include "epub/css.h"
 #include "epub/style_values.h"
 #include "layout/font_resolver.h"
+#include "layout/mark_placer.h"
 #include "layout/picture_shape.h"
 
 namespace bn::layout {
@@ -730,9 +731,19 @@ std::int64_t FaceSetting::DropLetters(const epub::SegmentBlock& block, const Cap
     }
   }
 
+  const MarkPlacer::Font font =
+      fileReading_
+          ? MarkPlacer::Font{.xHeight = dropped.file.xHeight, .italic = dropped.file.italic}
+          : MarkPlacer::Font{.xHeight = static_cast<std::int32_t>((std::int64_t{face.XHeight()} * size) /
+                                                                  (std::int64_t{face.Units()} * draw::kFixedOne)),
+                             .italic = (face.Style() & draw::kItalic) != 0};
   // Places the glyphs on whole pixels, so that the ink of the first begins at
-  // 0.
+  // 0. Each combining mark goes on the letter before it.
+  MarkPlacer onLetter;
+  std::string_view text = capital.letters;
+  std::array<std::int64_t, kMostDroppedGlyphs> pens{};
   std::int64_t pen = 0;
+  std::int64_t left = 0;
   std::int64_t right = 0;
   std::int64_t deepest = 0;  // How far the ink extends below the baseline.
   for (std::size_t i = 0; i < glyphs; ++i) {
@@ -749,13 +760,33 @@ std::int64_t FaceSetting::DropLetters(const epub::SegmentBlock& block, const Cap
     if (i == 0) {
       pen = measures.width != 0 ? -std::int64_t{measures.left} : 0;
     }
-    dropped.pen[i] = static_cast<std::int16_t>(std::clamp<std::int64_t>(pen, INT16_MIN, INT16_MAX));
+    std::uint32_t character = 0;
+    static_cast<void>(TakeCharacter(text, character));
+    const MarkPlacer::Ink ink{.left = static_cast<std::int32_t>(pen + measures.left),
+                              .width = measures.width,
+                              .top = measures.top,
+                              .height = measures.height};
+    MarkPlacer::Move move;
+    if (measures.advance == 0) {
+      move = onLetter.Add(character, ink, font);
+    } else {
+      onLetter.Begin(ink);
+    }
+    pens[i] = pen + move.right;
+    dropped.up[i] = static_cast<std::int16_t>(std::clamp<std::int32_t>(move.up, INT16_MIN, INT16_MAX));
     if (measures.width != 0) {
-      right = std::max(right, pen + measures.left + measures.width);
-      deepest = std::max(deepest, std::int64_t{measures.height} - measures.top);
+      left = std::min(left, pens[i] + measures.left);
+      right = std::max(right, pens[i] + measures.left + measures.width);
+      deepest = std::max(deepest, std::int64_t{measures.height} - measures.top - move.up);
     }
     pen += (std::int64_t{measures.advance} + 2) / 4;
   }
+  // A mark can be wider than its letter. Move the capital to the right, so that
+  // the mark begins at 0.
+  for (std::size_t i = 0; i < glyphs; ++i) {
+    dropped.pen[i] = static_cast<std::int16_t>(std::clamp<std::int64_t>(pens[i] - left, INT16_MIN, INT16_MAX));
+  }
+  right -= left;
   // `room` is the space between the capital's baseline and the text of the next
   // line. It is at least the typeface's descent, because the letters of the
   // text extend that far below the baseline too. The tail of a letter such as Q

@@ -4,12 +4,14 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <iterator>
 #include <span>
 #include <string>
 #include <string_view>
 #include <vector>
 
 #include "bundle_builder.h"
+#include "core/utf8.h"
 #include "draw/font.h"
 #include "draw/letter.h"
 #include "epub/package.h"
@@ -502,22 +504,25 @@ TEST(BookViewer, CountsAPictureWhoseSizeTheChapterDoesNotKnowAsNotPlaced) {
 // Returns an image of TestFaces() with outlines of two letters for the regular
 // serif, at 1,000 units to the em. The W is a box 700 high, from 100 to 600
 // across. The Q is the same box with a tail that reaches 400 units below the
-// baseline.
+// baseline. An acute is a box that the font draws before the pen.
 std::vector<std::uint8_t> ImageWithAW() {
   bn::test::ImageOutlines serif;
   serif.role = kSerif;
   serif.style = kRegular;
   serif.glyphs['W'] = {.advance = 700, .bytes = bn::test::OutlineOf({bn::test::BoxContour(100, 0, 600, 700)})};
   serif.glyphs['Q'] = {.advance = 700, .bytes = bn::test::OutlineOf({bn::test::BoxContour(100, -400, 600, 700)})};
+  serif.glyphs[0x301] = {.advance = 0, .bytes = bn::test::OutlineOf({bn::test::BoxContour(-300, 600, -200, 750)})};
   return bn::test::WithOutlines(bn::test::FontImageBytes(TestFaces()), {serif});
 }
 
 // Returns a paragraph that begins with a drop cap, followed by `words` words of
-// two x. The drop cap is a W three times the size of the text, or the character
-// `capital`.
-BookBlock DroppingAW(std::size_t words, BlockStyle style = {}, char capital = 'W') {
+// two x. The drop cap is a W three times the size of the text, or the characters
+// of `capital`.
+BookBlock DroppingAW(std::size_t words, BlockStyle style = {}, std::string_view capital = "W") {
+  const auto characters = static_cast<unsigned>(
+      std::ranges::count_if(capital, [](char byte) { return !bn::core::ContinuesCharacter(byte); }));
   style.has = static_cast<std::uint16_t>(style.has | bn::epub::kBlockBreaking);
-  style.breaking = static_cast<std::uint16_t>(style.breaking | (1U << bn::epub::kBreakDroppedShift));
+  style.breaking = static_cast<std::uint16_t>(style.breaking | (characters << bn::epub::kBreakDroppedShift));
   RunStyle large;
   large.size = 3000;
   std::string text;
@@ -526,7 +531,7 @@ BookBlock DroppingAW(std::size_t words, BlockStyle style = {}, char capital = 'W
   }
   BookBlock block;
   block.style = style;
-  block.pieces = {BookStyle(large), BookText(std::string(1, capital)), BookStyle(RunStyle{}), BookText(text)};
+  block.pieces = {BookStyle(large), BookText(std::string(capital)), BookStyle(RunStyle{}), BookText(text)};
   return block;
 }
 
@@ -586,6 +591,30 @@ TEST(BookViewer, DrawsADropCapBesideItsLinesAndBeginsThemAfterIt) {
             0);
 }
 
+TEST(BookViewer, DrawsTheCombiningMarkOfADropCapAboveItsLetter) {
+  Fixture fixture;
+  fixture.image = ImageWithAW();
+  const ExpectedW w = WBesideTwoLines(fixture.image);
+  fixture.Book("book", {{.imported = true, .blocks = {DroppingAW(12, {}, "W\u0301")}}});
+  fixture.Start();
+  fixture.Settle();
+  ASSERT_EQ(fixture.viewer->Shown(), 1U);
+  std::vector<BookViewer::Placed> bitmaps;
+  std::ranges::copy_if(fixture.viewer->Glyphs(), std::back_inserter(bitmaps),
+                       [](const auto& placed) { return placed.kind == BookViewer::Placed::Kind::kBitmap; });
+  ASSERT_EQ(bitmaps.size(), 2U);
+  const BookViewer::Placed& letter = bitmaps[0];
+  const BookViewer::Placed& acute = bitmaps[1];
+  // The W is where it is without a mark, with the same lines beside it.
+  EXPECT_EQ(letter.x, kMargin);
+  EXPECT_EQ(letter.y, kMargin + 26 + 36 - w.measures.top);
+  EXPECT_EQ(fixture.LeftsAt(TopOfLine(0)).front(), kMargin + w.width);
+  EXPECT_EQ(fixture.LeftsAt(TopOfLine(2)).front(), kMargin);
+  // The acute is above the W, on its middle.
+  EXPECT_LT(acute.y + acute.height, letter.y);
+  EXPECT_NEAR((2 * acute.x) + acute.width, (2 * letter.x) + letter.width, 1);
+}
+
 TEST(BookViewer, BeginsOneMoreLineAfterADropCapWhoseTailReachesIntoIt) {
   Fixture fixture;
   fixture.image = ImageWithAW();
@@ -595,7 +624,7 @@ TEST(BookViewer, BeginsOneMoreLineAfterADropCapWhoseTailReachesIntoIt) {
   const int tail = q.measures.height - q.measures.top;
   ASSERT_GT(tail, 36 - 26) << "the tail ends above the third line's text";
   ASSERT_LE(tail, 36);
-  fixture.Book("book", {{.imported = true, .blocks = {DroppingAW(24, {}, 'Q')}}});
+  fixture.Book("book", {{.imported = true, .blocks = {DroppingAW(24, {}, "Q")}}});
   fixture.Start();
   fixture.Settle();
   ASSERT_EQ(fixture.viewer->Shown(), 1U);

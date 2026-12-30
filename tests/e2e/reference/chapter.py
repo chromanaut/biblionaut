@@ -28,7 +28,8 @@ from .styles import ALIGNS, BITS, MARKERS, Generated, composed
 BLANK = " \t\n\r\f"
 FAMILIES = ("unset", "serif", "sans", "mono", "script", "other")
 MOST_HELD = 64       # The most white space as written that the importer keeps before a block's first text.
-MOST_FIRST = 64      # The longest `alt` of a picture that can be a drop cap.
+MOST_FIRST = 64      # The most bytes of a drop cap's text, and the longest `alt` of a picture that can be a drop cap.
+MOST_DROPPED = 3     # The most characters that a block records as its drop cap.
 MOST_NAME = 255      # The longest id, and the longest `alt` of a picture.
 MOST_LANGUAGE = 23   # The longest language tag that a segment keeps.
 NO_PICTURE = 65535
@@ -101,6 +102,11 @@ def is_letter(ch: str) -> bool:
     return ("A" <= ch <= "Z" or "a" <= ch <= "z" or (0xC0 <= code <= 0x24F and code not in (0xD7, 0xF7)) or
             (0x370 <= code <= 0x3FF and code not in (0x37E, 0x387)) or
             (0x400 <= code <= 0x52F and not 0x482 <= code <= 0x489) or 0x1E00 <= code <= 0x1FFF)
+
+
+def is_combining(ch: str) -> bool:
+    """Returns whether a character is a combining mark, by its Unicode category."""
+    return unicodedata.category(ch)[0] == "M"
 
 
 def printable(data: bytes) -> str:
@@ -512,10 +518,10 @@ class Chapter:
 
     def gather(self) -> None:
         """Collects the contents of each block in the block's list: each
-        character, with its element and whether its white space is as written;
-        line ends, from `br` and from white space that `pre-line` keeps;
-        pictures; ids; links; and the end of the floated text that began the
-        block."""
+        character, with its element, whether its white space is as written, and
+        the number of its run of text between two tags; line ends, from `br` and
+        from white space that `pre-line` keeps; pictures; ids; links; and the
+        end of the floated text that began the block."""
         block = None
         tag = 0
         before: list[str] = []   # White space as written since the last block or boundary.
@@ -560,7 +566,7 @@ class Chapter:
                 as_written = white_space == "as written"
                 if block is not None:
                     block["things"] += [("line end",) if ch == "\n" and white_space == "line ends" else
-                                        ("character", ch, as_written, element) for ch in text]
+                                        ("character", ch, as_written, element, number) for ch in text]
                     block["tags"] += [tag] * len(text)
                 elif as_written:
                     before += list(text)
@@ -703,8 +709,8 @@ class Chapter:
         """Returns whether a block contains only a picture that may be the drop
         cap of the next paragraph. The block must be a paragraph in a floated
         block element, outside any cell, with no drop cap. The picture must be
-        outside any link, and its `alt` must be one letter after at most two
-        quotation marks."""
+        outside any link, and its `alt` must be one letter, with at most two
+        quotation marks before it and any combining marks after it."""
         fact = block["fact"]
         if fact["kind"] != "paragraph" or not fact["floated"] or fact["cell"] is not None or \
                 fact["holder"] is not None or fact["letter"] is not None:
@@ -734,7 +740,7 @@ class Chapter:
         while alt and ord(alt[0]) in MARKS and marks < 2:
             alt = alt[1:]
             marks += 1
-        return len(alt) == 1 and is_letter(alt)
+        return alt != "" and is_letter(alt[0]) and all(is_combining(ch) for ch in alt[1:])
 
     @staticmethod
     def takes_picture(block: dict) -> bool:
@@ -785,9 +791,10 @@ class Chapter:
                                                   if thing[0] == "character" and thing[2]])
 
         # The importer's output, in order: ("text", its style, its bytes,
-        # whether a link may begin with it), ("picture", its `alt`, its number
-        # and size), ("id", its name), ("float ends",), and the start and end of
-        # each `a`.
+        # whether a link may begin with it, and for a character of the document,
+        # the number of its run of text), ("picture", its `alt`, its number and
+        # size), ("id", its name), ("float ends",), and the start and end of each
+        # `a`.
         #
         # Collapsed white space becomes a space if its line has output before it
         # and after it. The importer writes that space together with the output
@@ -828,7 +835,7 @@ class Chapter:
             # A `wbr` becomes a zero width space, where a line may end.
             out.append(("picture", thing[1], thing[3]) if what == "picture" else
                        ("text", run, "\u200b".encode("utf-8"), True) if what == "wbr" else
-                       ("text", run, thing[1].encode("utf-8"), True))
+                       ("text", run, thing[1].encode("utf-8"), True, thing[4]))
             begun = True
         # The style of each text before the first-letter rule applies. This
         # style decides whether a link refers to a note, whatever the final
@@ -867,20 +874,24 @@ class Chapter:
                     continue
                 if thing[0] == "float ends":
                     if floated:
-                        dropped = 1 if picture else len(marks) if letter else 0
+                        dropped = 1 if picture else len(marks) if letter and len(marks) <= MOST_DROPPED else 0
                         settled = at
                         break
                     continue
                 fits = False
-                if thing[0] == "text" and thing[1] is not None and not picture and not letter and \
-                        not held_link_ended:
+                if thing[0] == "text" and thing[1] is not None and not picture and not held_link_ended:
+                    # The importer holds at most two quotation marks, a letter,
+                    # and its combining marks. If a first-letter rule applies, a
+                    # tag ends the marks.
                     ch = thing[2].decode("utf-8")
                     is_one = is_letter(ch) or (not floated and "0" <= ch <= "9")
-                    if (is_one or (ord(ch) in MARKS and len(marks) < 2)) and \
-                            (not marks or out[marks[0]][1] == thing[1]):
+                    belongs = is_combining(ch) and (floated or thing[4:] == out[marks[-1]][4:]) if letter else \
+                        is_one or (ord(ch) in MARKS and len(marks) < 2)
+                    if belongs and (not marks or out[marks[0]][1] == thing[1]) and \
+                            sum(len(out[mark][2]) for mark in marks) + len(thing[2]) <= MOST_FIRST:
                         fits = True
                         marks.append(at)
-                        letter = is_one
+                        letter = letter or is_one
                 elif thing[0] == "picture" and floated and not marks and not picture and len(thing[1]) <= MOST_FIRST:
                     fits = picture = True
                 if not fits:
@@ -888,16 +899,15 @@ class Chapter:
                     break
                 if link is not None and not link["begun"]:
                     link["begun"] = held_link = True
-                if letter and not floated:
-                    # The first letter and the marks before it get the style of
-                    # the first-letter rule.
-                    own, rule_floats = fact["letter"]
-                    run = self.run_of(own, size)
-                    for mark in marks:
-                        out[mark] = ("text", run, out[mark][2], out[mark][3])
-                    dropped = len(marks) if rule_floats else 0
-                    settled = at + 1
-                    break
+            if letter and not floated:
+                # The first letter and the marks before and after it get the style
+                # of the first-letter rule.
+                own, rule_floats = fact["letter"]
+                run = self.run_of(own, size)
+                for mark in marks:
+                    out[mark] = ("text", run, *out[mark][2:])
+                dropped = len(marks) if rule_floats and len(marks) <= MOST_DROPPED else 0
+                settled = marks[-1] + 1
         elif fact["kind"] in ("paragraph", "heading") and "carried" not in block:
             # A paragraph or a heading that begins with a picture waits for the
             # next output. Without one, it becomes a picture block. Until then,

@@ -46,7 +46,8 @@ enum class PageIndexStatus : std::uint8_t {
 // One operation at a time. Load and Save open the file. While they return
 // kMore, keep the count alive and unchanged and call Step or Cancel before
 // using it again. Each step transfers at most two sectors or syncs once.
-// Starting another operation cancels the previous one. See docs/page-index.md.
+// Starting another operation cancels the previous one, and closes the file
+// except as Summarize says. See docs/page-index.md.
 class PageIndex {
  public:
   explicit PageIndex(core::Storage& storage) noexcept : storage_(storage) {}
@@ -55,6 +56,11 @@ class PageIndex {
   [[nodiscard]] PageIndexStatus Load(std::string_view epubPath, PageIndexEntry entry, PageCount& count) noexcept;
   // Validate the complete record without restoring its starts. Publish
   // the result only on kOk. Keep summary alive until completion or Cancel.
+  // The file stays open after kOk and kMiss, with the sector of the directory
+  // that names the record. So a caller that asks for one chapter of a book
+  // after another opens the file once, and reads that sector again only for a
+  // chapter in another part of the directory. Cancel closes the file: call it
+  // before another book, or anyone else's save.
   [[nodiscard]] PageIndexStatus Summarize(std::string_view epubPath, PageIndexEntry entry, layout::ChapterPlace cut,
                                           PageSummary& summary) noexcept;
   // Save a completed count. An identical record needs no write.
@@ -67,6 +73,7 @@ class PageIndex {
   enum class Stage : std::uint8_t { kIdle, kDirectory, kRead, kPad, kAppend, kSync, kPublish, kFinish };
   PageIndexStatus Open(std::string_view epubPath, PageIndexEntry entry) noexcept;
   PageIndexStatus Directory() noexcept;
+  PageIndexStatus Locate() noexcept;
   PageIndexStatus Read() noexcept;
   PageIndexStatus Miss() noexcept;
   PageIndexStatus Append() noexcept;

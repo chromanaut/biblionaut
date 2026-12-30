@@ -22,7 +22,9 @@ class ContentsPlaces {
  public:
   ContentsPlaces(core::Storage& storage, const BookShelf& shelf, bool update) noexcept;
   // Select a row by contents ordinal. A writer may need more turns to
-  // extend the file or flush a previous group. A read never waits.
+  // extend the file or flush a previous group. A read never waits, and
+  // neither does a writer whose card failed to extend the file, which then
+  // has no row.
   bool More(std::size_t index) noexcept;
   void Flush() noexcept;
   static std::uint32_t Key(const epub::Bundle& bundle, std::size_t document,

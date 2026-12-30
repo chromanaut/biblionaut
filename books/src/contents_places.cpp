@@ -73,7 +73,7 @@ bool ContentsPlaces::More(std::size_t index) noexcept {
       if (!file_.Seek(start) || !file_.Write(bytes_)) {
         file_.Close();
       }
-      return true;
+      return file_.IsOpen();
     }
     std::uint32_t stored = 0;
     if (file_.Size() >= offset + core::kSlotBytes && !file_.ReadAt(offset, bytes_)) {

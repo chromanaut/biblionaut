@@ -33,7 +33,12 @@ class PagePreparation final {
  public:
   PagePreparation(PageFinder& finder, const layout::FaceSetting& setting, core::Clock& clock, core::TraceStream& stream,
                   core::Storage& storage) noexcept
-      : finder_(finder), setting_(setting), clock_(clock), stream_(stream), index_(storage), section_(storage) {}
+      : finder_(finder),
+        setting_(setting),
+        clock_(clock),
+        stream_(stream),
+        index_(storage),
+        section_(storage, stream) {}
 
   // How far the viewer has drawn the page after the one shown ahead.
   enum class DrawnAhead : std::uint8_t {

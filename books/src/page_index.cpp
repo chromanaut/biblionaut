@@ -37,6 +37,10 @@ std::uint16_t Group(PageIndexEntry entry) noexcept { return static_cast<std::uin
 
 std::size_t OffsetAt(PageIndexEntry entry) noexcept { return kOffsets + (entry.chapter % kChapters) * 4; }
 
+bool Valid(std::string_view epubPath, PageIndexEntry entry) noexcept {
+  return entry.chapter < entry.documents && entry.blocks != 0 && core::IsStoragePath(epubPath) && epubPath != "/";
+}
+
 }  // namespace
 
 void PageIndex::Cancel() noexcept {
@@ -48,7 +52,12 @@ void PageIndex::Cancel() noexcept {
 }
 
 PageIndexStatus PageIndex::Finish(Status result) noexcept {
-  Cancel();
+  if (summary_ && file_.IsOpen() && (result == Status::kOk || result == Status::kMiss)) {
+    summary_ = nullptr;
+    stage_ = Stage::kIdle;
+  } else {
+    Cancel();
+  }
   return result;
 }
 
@@ -68,13 +77,27 @@ PageIndexStatus PageIndex::Load(std::string_view epubPath, PageIndexEntry entry,
 
 PageIndexStatus PageIndex::Summarize(std::string_view epubPath, PageIndexEntry entry, layout::ChapterPlace cut,
                                      PageSummary& summary) noexcept {
-  Cancel();
+  // Only a summary leaves the file open with no work in progress.
+  const bool open = file_.IsOpen() && stage_ == Stage::kIdle && entry.documents == entry_.documents &&
+                    entry.key.layout == entry_.key.layout;
+  if (!open) {
+    Cancel();
+  }
   summary = {};
   summary_ = &summary;
   cut_ = cut;
   below_ = 0;
   exact_ = false;
-  return Open(epubPath, entry);
+  if (!open || !Valid(epubPath, entry)) {
+    return Open(epubPath, entry);
+  }
+  const bool sameGroup = Group(entry) == Group(entry_);
+  entry_ = entry;
+  if (sameGroup) {
+    return Locate();
+  }
+  stage_ = Stage::kDirectory;
+  return Status::kMore;
 }
 
 PageIndexStatus PageIndex::Save(std::string_view epubPath, PageIndexEntry entry, const PageCount& count) noexcept {
@@ -92,7 +115,7 @@ PageIndexStatus PageIndex::Save(std::string_view epubPath, PageIndexEntry entry,
 
 PageIndexStatus PageIndex::Open(std::string_view epubPath, PageIndexEntry entry) noexcept {
   status_ = StorageStatus::kOk;
-  if (entry.chapter >= entry.documents || entry.blocks == 0 || !core::IsStoragePath(epubPath) || epubPath == "/") {
+  if (!Valid(epubPath, entry)) {
     return Finish(Status::kInvalid);
   }
   entry_ = entry;
@@ -152,6 +175,11 @@ PageIndexStatus PageIndex::Directory() noexcept {
   if (!any) {
     std::ranges::fill(DirectorySlot(), std::uint8_t{0});
   }
+  return Locate();
+}
+
+// Finds the chapter's record in the sector of the directory that it holds.
+PageIndexStatus PageIndex::Locate() noexcept {
   record_ = LoadLe32(DirectorySlot(), OffsetAt(entry_));
   if (record_ < DirectoryBytes(entry_) || record_ % kSector != 0 || record_ > file_.Size()) {
     return Miss();

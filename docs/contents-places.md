@@ -24,6 +24,7 @@ A document imported before this cache was available can still require anchor sea
 
 Most page counts already give the exact number of starts before any heading.
 For a gap in a sparse count the reader can replay the missing starts in idle time and remember the exact rank at that heading.
+If the file is too short to hold that entry, the viewer first extends it, one sector per turn.
 The next lookup accepts the rank only for a matching place, both parts of the [pagination key](pagination-key.md), page total, and the range permitted by the retained starts.
 An entry keeps one rank, so another layout can replace it without changing the heading location or the page counts saved for other layouts.
 No section total is stored.
@@ -52,6 +53,7 @@ As with the page index, a checksum cannot prove a position is an actual line.
 
 An import fills gaps one sector per turn and combines changes to entries in the same sector.
 A torn write can discard the hints of that group.
+If the card cannot extend the file, the location or rank stays unsaved, and nothing waits for it.
 A missing file, failed read, or damaged sector never invalidates the bundle or its completed page counts.
 [Clearing a tour cache](book-viewer.md#clearing-the-cache-for-a-cold-tour) also removes this file.
 

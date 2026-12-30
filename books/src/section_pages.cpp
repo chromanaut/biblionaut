@@ -9,6 +9,7 @@
 #include "books/contents_places.h"
 #include "books/page_finder.h"
 #include "books/page_index.h"
+#include "core/log_line.h"
 #include "epub/segment.h"
 
 namespace bn::reader {
@@ -16,9 +17,11 @@ namespace bn::reader {
 using layout::ChapterPlace;
 
 struct SectionPages::Other {
-  enum class Stage : std::uint8_t { kEdges, kOpen, kLoad, kRestore, kCount, kSave, kCut };
+  enum class Stage : std::uint8_t { kNext, kEdges, kOpen, kLoad, kRestore, kCount, kSave, kCut };
   explicit Other(core::Storage& storage) noexcept : index(storage) {}
-  Stage stage = Stage::kOpen;
+  // At kNext the last document is done, and the next one uses the same memory,
+  // with the file of the saved counts still open.
+  Stage stage = Stage::kNext;
   epub::BundleChapter record;
   ChapterPlace cut;
   std::uint16_t cutIndex = UINT16_MAX;
@@ -38,7 +41,10 @@ struct SectionPages::Other {
   bool layingOut = false;
 };
 
-SectionPages::SectionPages(core::Storage& storage) noexcept : storage_(storage) {}
+SectionPages::SectionPages(core::Storage& storage, core::TraceStream& stream) noexcept
+    : storage_(storage), stream_(stream) {
+  pieces_.fill(kUnknown);
+}
 SectionPages::~SectionPages() = default;
 
 void SectionPages::Interrupt() noexcept {
@@ -65,15 +71,42 @@ void SectionPages::Imported() noexcept {
   }
 }
 
+void SectionPages::TooLong(std::size_t document) noexcept { Keep(document, kNoCount); }
+
 void SectionPages::Forget() noexcept {
   Interrupt();
   state_ = State::kIdle;
-  pieces_.fill({});
+  totalsAt_.reset();
+  pieces_.fill(kUnknown);
 }
 
 void SectionPages::Fail() noexcept {
   Interrupt();
   state_ = State::kFailed;
+}
+
+// The document at the cursor could not be read, or a page of it laid out, so
+// the section has no number. The card may have failed one read, or the page
+// shown may have needed too many faces for the document's to be held too, so
+// the next page drawn tries once more. After that, or where the document has
+// more pages than a count can have, it counts no more pages until Forget().
+void SectionPages::NotCounted(bool tooLong, std::size_t page) noexcept {
+  const bool last = tooLong || Kept(cursor_) == kFailedOnce;
+  Keep(cursor_, last ? kNoCount : kFailedOnce);
+  Fail();
+  if (Kept(cursor_) != kNoCount) {
+    return;
+  }
+  core::LogLine line;
+  line.Text("book: chapter ").Number(cursor_ + 1).Text(": its pages are not counted for its section, since ");
+  if (tooLong) {
+    line.Text("it is too long");
+  } else if (page == 0) {
+    line.Text("the viewer could not read its text");
+  } else {
+    line.Text("the viewer could not lay out page ").Number(page);
+  }
+  stream_.SendText(line.View());
 }
 
 bool SectionPages::Pending(std::size_t document) const noexcept {
@@ -92,6 +125,11 @@ std::optional<PageCount::Number> SectionPages::Number(BookShelf& shelf, std::siz
   if (state_ == State::kIdle || state_ == State::kFailed || document_ != document || section_ != *section ||
       key_ != key) {
     Interrupt();
+    // Where a section runs on into another document, its first and last
+    // documents identify it: no other section crosses the same boundary.
+    if (section->first == section->last || section->first != section_.first || section->last != section_.last) {
+      totalsAt_.reset();
+    }
     shelf_ = &shelf;
     auto* space = shelf.Workspace();
     workspace_ = space && space->Reserved() ? space : nullptr;
@@ -102,6 +140,12 @@ std::optional<PageCount::Number> SectionPages::Number(BookShelf& shelf, std::siz
     end_.reset();
     checked_ = false;
     state_ = State::kLocal;
+    if (section_.first != section_.last) {
+      Frame();
+      if (Uncountable()) {
+        state_ = State::kFailed;
+      }
+    }
   }
   const auto number = count.NumberOf(document, page);
   if (!number) {
@@ -132,10 +176,80 @@ SectionPages::Part SectionPages::Portion(std::size_t document) const noexcept {
   return Part::kWhole;
 }
 
-void SectionPages::Keep(std::size_t document, std::size_t pages) noexcept {
-  pieces_[document % pieces_.size()] = {.document = static_cast<std::uint16_t>(document),
-                                        .pages = static_cast<std::uint16_t>(pages),
-                                        .part = Portion(document)};
+// Moves the run of kept documents to where it covers the section, no farther
+// than it has to, so that the sections around this one keep theirs. A section
+// too long for that has the documents nearest to the one shown.
+void SectionPages::Frame() noexcept {
+  const std::size_t end = section_.last + 1;
+  std::size_t first = 0;
+  if (end - section_.first <= kMostKept) {
+    first = std::clamp(firstKept_, end > kMostKept ? end - kMostKept : 0, section_.first);
+  } else {
+    first = std::clamp(document_ > kMostKept / 2 ? document_ - kMostKept / 2 : 0, section_.first, end - kMostKept);
+  }
+  // Each document that leaves the run gives its place to one that enters.
+  const std::size_t from = std::min(first, firstKept_);
+  const std::size_t moved = std::min(std::max(first, firstKept_) - from, kMostKept);
+  for (std::size_t i = 0; i < moved; ++i) {
+    pieces_[(from + i) % kMostKept] = kUnknown;
+  }
+  firstKept_ = first;
+}
+
+SectionPages::Piece SectionPages::Kept(std::size_t document) const noexcept {
+  const bool kept = document >= firstKept_ && document - firstKept_ < kMostKept;
+  return kept ? pieces_[document % kMostKept] : kUnknown;
+}
+
+void SectionPages::Keep(std::size_t document, Piece piece) noexcept {
+  if (document >= firstKept_ && document - firstKept_ < kMostKept) {
+    pieces_[document % kMostKept] = piece;
+  }
+}
+
+void SectionPages::KeepPages(std::size_t document, std::size_t pages) noexcept {
+  const Piece part = Portion(document) == Part::kPrefix ? kBeginning : Piece{0};
+  Keep(document, static_cast<Piece>(part | pages));
+}
+
+std::optional<std::size_t> SectionPages::PagesOf(std::size_t document) const noexcept {
+  const Piece piece = Kept(document);
+  const bool beginning = (piece & kBeginning) != 0;
+  if (piece >= kNoCount || beginning != (Portion(document) == Part::kPrefix)) {
+    return std::nullopt;
+  }
+  return std::size_t{piece} & ~std::size_t{kBeginning};
+}
+
+// Whether another document of the section is known to have no count. The count
+// of the document shown speaks for itself.
+bool SectionPages::Uncountable() const noexcept {
+  const std::size_t end = std::min(section_.last + 1, firstKept_ + kMostKept);
+  for (std::size_t document = std::max(section_.first, firstKept_); document < end; ++document) {
+    if (document != document_ && Kept(document) == kNoCount) {
+      return true;
+    }
+  }
+  return false;
+}
+
+// Takes the totals from the document that they were for to the one shown, by
+// the pages between the two. Returns false where they are not known.
+bool SectionPages::Move() noexcept {
+  if (!totalsAt_) {
+    return false;
+  }
+  std::size_t between = 0;
+  for (std::size_t document = std::min(*totalsAt_, document_); document < std::max(*totalsAt_, document_); ++document) {
+    const auto pages = PagesOf(document);
+    if (!pages) {
+      return false;
+    }
+    between += *pages;
+  }
+  before_ = *totalsAt_ < document_ ? before_ + between : before_ - between;
+  totalsAt_ = document_;
+  return true;
 }
 
 std::optional<std::size_t> SectionPages::ReadRank(std::uint16_t index, ChapterPlace cut, PaginationKey key,
@@ -147,28 +261,29 @@ std::optional<std::size_t> SectionPages::ReadRank(std::uint16_t index, ChapterPl
   return hints.Rank(cut, key, pages);
 }
 
-void SectionPages::SaveRank(std::size_t document, std::uint16_t index, ChapterPlace cut, PaginationKey key,
+bool SectionPages::SaveRank(std::size_t document, std::uint16_t index, ChapterPlace cut, PaginationKey key,
                             std::size_t pages, std::size_t rank) const noexcept {
-  // Only idle replay takes this path. A missing group can wait until a
-  // later visit rather than extending a large cache in one turn.
+  // Only idle replay takes this path.
   auto& bundle = shelf_->Bundle();
   if (index >= bundle.Book().contents) {
-    return;
+    return false;
   }
   const std::expected<epub::BundleChapter, epub::BundleStatus> read = bundle.ReadChapter(document);
   if (!read || cut.block >= read->blocks) {
-    return;
+    return false;
   }
   const epub::BundleChapter& record = *read;
   ContentsPlaces hints(storage_, *shelf_, true);
-  if (!hints.More(index)) {
-    const auto identity = ContentsPlaces::Key(bundle, document, record);
-    if (hints.Place(identity, record.blocks) != cut) {
-      hints.Keep(identity, cut);
-    }
-    hints.KeepRank(cut, key, pages, rank);
-    hints.Flush();
+  if (hints.More(index)) {
+    return true;
   }
+  const auto identity = ContentsPlaces::Key(bundle, document, record);
+  if (hints.Place(identity, record.blocks) != cut) {
+    hints.Keep(identity, cut);
+  }
+  hints.KeepRank(cut, key, pages, rank);
+  hints.Flush();
+  return false;
 }
 
 void SectionPages::Local(const PageCount& count) noexcept {
@@ -201,12 +316,18 @@ void SectionPages::Local(const PageCount& count) noexcept {
     Fail();
     return;
   }
-  before_ = 0;
-  total_ = *end_ - *skip_;
-  cursor_ = section_.first;
+  const std::size_t own = *end_ - *skip_;
   if (section_.first != section_.last) {
-    Keep(document_, total_);
+    KeepPages(document_, own);
   }
+  if (Move()) {
+    state_ = State::kReady;
+    return;
+  }
+  before_ = 0;
+  total_ = own;
+  totalsAt_.reset();
+  cursor_ = section_.first;
   Advance();
 }
 
@@ -219,19 +340,20 @@ void SectionPages::Add(std::size_t pages) noexcept {
 }
 
 void SectionPages::Advance() noexcept {
-  // At most one pass over the fixed cache. The first miss yields.
+  // At most one pass over the pieces kept. The first miss yields.
   while (cursor_ <= section_.last) {
     if (cursor_ == document_) {
       ++cursor_;
       continue;
     }
-    const Piece& piece = pieces_[cursor_ % pieces_.size()];
-    if (piece.document != cursor_ || piece.part != Portion(cursor_)) {
+    const auto pages = PagesOf(cursor_);
+    if (!pages) {
       state_ = State::kOther;
       return;
     }
-    Add(piece.pages);
+    Add(*pages);
   }
+  totalsAt_ = document_;
   state_ = State::kReady;
 }
 
@@ -267,6 +389,13 @@ void SectionPages::Step(PageFinder& finder, const PageCount& count, std::uint64_
       replay_->Resume();
     }
     const ChapterPlace cut = skip_ ? section_.until : section_.from;
+    if (const auto rank = replay_->StartsBefore(cut)) {
+      if (!key_ ||
+          !SaveRank(document_, skip_ ? section_.untilEntry : section_.fromEntry, cut, *key_, count.Pages(), *rank)) {
+        Local(*replay_);
+      }
+      return;
+    }
     const auto next = replay_->Next(cut);
     if (!next) {
       Fail();
@@ -283,15 +412,26 @@ void SectionPages::Step(PageFinder& finder, const PageCount& count, std::uint64_
     replay_->Add(cut, finder.CountedPage(), finder.End());
     if (!replay_->Done() || replay_->Paused()) {
       Fail();
-      return;
     }
-    if (const auto rank = replay_->StartsBefore(cut); rank && key_) {
-      SaveRank(document_, skip_ ? section_.untilEntry : section_.fromEntry, cut, *key_, count.Pages(), *rank);
-    }
-    Local(*replay_);
     return;
   }
   ReadOther(finder, until);
+}
+
+// Adds the pages of the document at the cursor, and goes on to the next one
+// whose pages it does not know.
+void SectionPages::Finish(std::size_t pages) noexcept {
+  const bool whole = Portion(cursor_) == Part::kWhole;
+  KeepPages(cursor_, pages);
+  Add(pages);
+  Advance();
+  // The region can lend the memory of the titles or of a count again only once
+  // all of it is free.
+  if (other_ && state_ == State::kOther && whole && !other_->layout) {
+    other_->stage = Other::Stage::kNext;
+  } else {
+    other_.reset();
+  }
 }
 
 // The current document stays open while a sibling is counted. Only the
@@ -300,14 +440,8 @@ void SectionPages::Step(PageFinder& finder, const PageCount& count, std::uint64_
 void SectionPages::ReadOther(PageFinder& finder, std::uint64_t until) noexcept {
   using Stage = Other::Stage;
   const auto part = Portion(cursor_);
-  const auto finish = [&](std::size_t pages) {
-    other_.reset();
-    Keep(cursor_, pages);
-    Add(pages);
-    Advance();
-  };
   auto& bundle = shelf_->Bundle();
-  if (!other_) {
+  if (!other_ || other_->stage == Stage::kNext) {
     if (!bundle.IsOpen()) {
       Fail();
       return;
@@ -319,19 +453,27 @@ void SectionPages::ReadOther(PageFinder& finder, std::uint64_t until) noexcept {
     }
     const epub::BundleChapter& record = *read;
     if (!epub::IsImported(record.state)) {
+      Interrupt();
       state_ = State::kWaiting;
       return;
     }
     if (record.state == epub::ChapterState::kRefused || PageFinder::HoldsOf(record) == PageFinder::Holds::kNothing) {
-      finish(0);
+      Finish(0);
       return;
     }
-    other_ = MakeIn<Other>(Scratch(), storage_);
     if (!other_) {
-      Fail();
-      return;
+      other_ = MakeIn<Other>(Scratch(), storage_);
+      if (!other_) {
+        Fail();
+        return;
+      }
     }
     other_->record = record;
+    other_->cut = {};
+    other_->cutIndex = UINT16_MAX;
+    other_->entry = {};
+    other_->save = false;
+    other_->stage = Stage::kOpen;
     if (part != Part::kWhole) {
       other_->titles = MakeIn<ChapterTitles>(Scratch(), Scratch());
       if (!other_->titles) {
@@ -350,6 +492,8 @@ void SectionPages::ReadOther(PageFinder& finder, std::uint64_t until) noexcept {
   Other& work = *other_;
   const ChapterPlace end{.block = work.record.blocks};
   switch (work.stage) {
+    case Stage::kNext:
+      return;
     case Stage::kEdges: {
       if (work.titles->Step()) {
         return;
@@ -363,7 +507,7 @@ void SectionPages::ReadOther(PageFinder& finder, std::uint64_t until) noexcept {
       work.cutIndex = edge->index;
       work.titles.reset();
       if (part == Part::kPrefix && work.cut == ChapterPlace{}) {
-        finish(0);
+        Finish(0);
         return;
       }
       if (work.reader.BeginOpen(shelf_->File(), work.record) != epub::SegmentStatus::kOk) {
@@ -378,7 +522,7 @@ void SectionPages::ReadOther(PageFinder& finder, std::uint64_t until) noexcept {
         return;
       }
       if (work.reader.Status() != epub::SegmentStatus::kOk || work.reader.Blocks() != work.record.blocks) {
-        Fail();
+        NotCounted(false, 0);
         return;
       }
       work.tables = finder.TablesFor(work.reader);
@@ -392,6 +536,7 @@ void SectionPages::ReadOther(PageFinder& finder, std::uint64_t until) noexcept {
         }
         work.save = status == PageIndexStatus::kMiss;
       }
+      work.index.Cancel();
       work.stage = Stage::kCount;
       return;
     }
@@ -403,13 +548,13 @@ void SectionPages::ReadOther(PageFinder& finder, std::uint64_t until) noexcept {
       if (status == PageIndexStatus::kOk) {
         const auto& summary = work.summary;
         if (part == Part::kWhole) {
-          finish(summary.pages);
+          Finish(summary.pages);
         } else if (summary.before) {
-          finish(part == Part::kSuffix ? summary.pages - *summary.before : *summary.before);
+          Finish(part == Part::kSuffix ? summary.pages - *summary.before : *summary.before);
         } else {
           if (const auto rank = ReadRank(work.cutIndex, work.cut, work.entry.key, summary.pages);
               rank && *rank >= summary.least && *rank <= summary.most) {
-            finish(part == Part::kSuffix ? summary.pages - *rank : *rank);
+            Finish(part == Part::kSuffix ? summary.pages - *rank : *rank);
             return;
           }
           // The heading falls inside a sparse stretch. Restore only on
@@ -418,6 +563,7 @@ void SectionPages::ReadOther(PageFinder& finder, std::uint64_t until) noexcept {
         }
       } else {
         work.save = status == PageIndexStatus::kMiss;
+        work.index.Cancel();
         work.stage = Stage::kCount;
       }
       return;
@@ -447,14 +593,15 @@ void SectionPages::ReadOther(PageFinder& finder, std::uint64_t until) noexcept {
       return;
     case Stage::kCut: {
       if (part == Part::kWhole) {
-        finish(work.layout->count.Pages());
+        Finish(work.layout->count.Pages());
         return;
       }
       if (const auto before = work.layout->count.StartsBefore(work.cut)) {
-        if (work.entry.documents != 0 && work.layout->count.Pages() > PageCount::kMostKept) {
-          SaveRank(cursor_, work.cutIndex, work.cut, work.entry.key, work.layout->count.Pages(), *before);
+        if (work.entry.documents != 0 && work.layout->count.Pages() > PageCount::kMostKept &&
+            SaveRank(cursor_, work.cutIndex, work.cut, work.entry.key, work.layout->count.Pages(), *before)) {
+          return;
         }
-        finish(part == Part::kSuffix ? work.layout->count.Pages() - *before : *before);
+        Finish(part == Part::kSuffix ? work.layout->count.Pages() - *before : *before);
         return;
       }
       break;
@@ -472,7 +619,7 @@ void SectionPages::ReadOther(PageFinder& finder, std::uint64_t until) noexcept {
   }
   const auto next = work.layout->count.Next(work.cut);
   if (!next) {
-    Fail();
+    NotCounted(work.layout->count.TooLong(), work.layout->count.Pages() + 1);
     return;
   }
   const auto result =
@@ -482,12 +629,12 @@ void SectionPages::ReadOther(PageFinder& finder, std::uint64_t until) noexcept {
     return;
   }
   if (result == PageFinder::Counted::kFailed || !work.layout->pager) {
-    Fail();
+    NotCounted(false, next->number);
     return;
   }
   work.layout->count.Add(work.cut, work.layout->pager->Page(), end);
   if (work.stage == Stage::kCut && (!work.layout->count.Done() || work.layout->count.Paused())) {
-    Fail();
+    NotCounted(false, next->number);
     return;
   }
   if (work.stage == Stage::kCount && work.layout->count.Done()) {

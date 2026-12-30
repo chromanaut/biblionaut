@@ -120,8 +120,9 @@ void PagePreparation::CancelLoad(bool turning) noexcept {
   } else {
     section_.Interrupt();
   }
+  // The layout is the same, so the section keeps what it knows of its documents.
   if (indexState_ == IndexState::kLoading) {
-    ResetCount();
+    ClearDocument();
   }
 }
 
@@ -362,7 +363,7 @@ bool PagePreparation::CanCount(std::size_t chapter, layout::ChapterPlace next, s
 void PagePreparation::CountStep(std::size_t chapter, const layout::ChapterPage& page, std::uint64_t until) noexcept {
   const std::uint64_t began = clock_.NowUs();
   if (count_.Chapter() != chapter) {
-    ResetCount();
+    ClearDocument();
     count_.Begin(chapter);
   }
   const layout::ChapterPlace target = CountTo(chapter, page.next);
@@ -421,6 +422,9 @@ void PagePreparation::CountStep(std::size_t chapter, const layout::ChapterPage& 
     }
     if (!count_.Next(target)) {
       SayNotCounted(chapter, unheld, next->number);
+      if (count_.TooLong()) {
+        section_.TooLong(chapter);
+      }
     }
     return;
   }

@@ -60,6 +60,7 @@ class GlyphCache {
     std::uint32_t glyph = 0;
     std::uint16_t pixels = 0;
     draw::FaceRole role = draw::FaceRole::kSerif;
+    std::uint8_t style : 2 = 0;
     bool needed : 1 = false;
     bool ram : 1 = false;       // Only blocks allocated by this cache.
     bool borrowed : 1 = false;  // The panel owns these bytes until Clear.

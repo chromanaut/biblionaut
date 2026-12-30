@@ -146,9 +146,7 @@ add_custom_command(OUTPUT "${bn_builtin_dir}/fonts.bin" "${bn_builtin_dir}/fonts
   BYPRODUCTS "${bn_builtin_dir}/installed.bnfn"
   COMMAND ${CMAKE_COMMAND} -E make_directory "${bn_builtin_dir}"
   COMMAND bn-font build ${bn_builtin_presets} --fonts "${BN_FONTS_DIR}" --out "${bn_builtin_dir}/installed.bnfn"
-  COMMAND bn-builtin-pack "${bn_builtin_dir}/installed.bnfn" "${BN_FONTS_DIR}/noto/NotoSerif-Regular.ttf"
-          "${BN_FONTS_DIR}/noto/NotoSans-Regular.ttf" "${BN_FONTS_DIR}/noto/NotoSansMono-Regular.ttf"
-          "${bn_builtin_dir}/fonts.bin"
+  COMMAND bn-builtin-pack "${bn_builtin_dir}/installed.bnfn" "${BN_FONTS_DIR}/noto" "${bn_builtin_dir}/fonts.bin"
   COMMAND ${CMAKE_COMMAND} "-DLICENSES=${bn_builtin_licenses}" "-DOUT=${bn_builtin_dir}/fonts-notices.txt"
           -P "${CMAKE_CURRENT_SOURCE_DIR}/notices.cmake"
   DEPENDS bn-font bn-builtin-pack ${bn_builtin_presets} ${BN_FONT_FILES_noto} ${BN_FONT_FILES_barlow}

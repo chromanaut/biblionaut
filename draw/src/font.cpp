@@ -270,8 +270,8 @@ std::int8_t Face::Kern(const Glyph& first, const Glyph& second) const noexcept {
   // record could hold, means no kerning.
   const std::uint8_t firsts = KernFirsts();
   const std::uint8_t seconds = KernSeconds();
-  if (!held_ || first.face != index_ || second.face != index_ || first.kernFirst == 0 || first.kernFirst > firsts ||
-      second.kernSecond == 0 || second.kernSecond > seconds) {
+  if (!held_ || first.kernFirst == 0 || first.kernFirst > firsts || second.kernSecond == 0 ||
+      second.kernSecond > seconds || !Owns(first) || !Owns(second)) {
     return 0;
   }
   // Opening the image checked that the whole table is inside it.
@@ -296,7 +296,7 @@ std::uint64_t Face::LigatureFirsts() const noexcept {
 
 std::size_t Face::Ligature(std::span<const Glyph> glyphs, Glyph& ligature) const noexcept {
   const std::size_t count = Ligatures();
-  if (!held_ || count == 0 || glyphs.size() < 2 || glyphs[0].face != index_ || glyphs[1].face != index_) {
+  if (!held_ || count == 0 || glyphs.size() < 2 || !Owns(glyphs[0]) || !Owns(glyphs[1])) {
     return 0;
   }
   // Opening the image checked that the whole list is inside it.
@@ -307,7 +307,7 @@ std::size_t Face::Ligature(std::span<const Glyph> glyphs, Glyph& ligature) const
       continue;
     }
     const std::uint16_t third = LoadLe16(entry, 4);
-    if (third != 0 && (glyphs.size() < 3 || glyphs[2].face != index_ || glyphs[2].index != third)) {
+    if (third != 0 && (glyphs.size() < 3 || !Owns(glyphs[2]) || glyphs[2].index != third)) {
       continue;
     }
     // If the entry names a glyph that the face does not have, or whose picture

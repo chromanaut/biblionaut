@@ -49,9 +49,26 @@ auto MenuBook() {
   return test::Epub(files);
 }
 
+auto EdgeBook() {
+  auto files = test::BookOfChapters(1, 0);
+  auto& html = files.back().contents;
+  // At 22 and 38 px the inner pair reaches 18 and 47 px. One of
+  // the outer runs always falls outside the range of the file plans.
+  html = R"(<html xmlns="http://www.w3.org/1999/xhtml"><body>)"
+         R"(<p><span style="font-size:70%">ab</span> <i style="font-size:82%">cd</i> )"
+         R"(<b style="font-size:123%">ef</b> <span style="font-size:140%">gh</span></p>)"
+         R"(<p><span style="font-family:monospace">12 <b>ZX</b> 34</span> )"
+         R"(<span style="font-family:sans-serif">AV</span> ЖΩ²ᴀᵃꝎ₃𐞀 A→B ≤∞ office</p><p>)";
+  for (int i = 0; i < 20; ++i) {
+    html += "Quiet at the office. A soft wind ruffled the flags on the roof. The first flight was late. ";
+  }
+  html += "</p></body></html>";
+  return test::Epub(files);
+}
+
 // The first paragraph switches family twice on a single line. Use
 // numbers and capitals outside the vocabulary of the size trial.
-auto RunsBook(bool scaled, bool pictures, bool handles) {
+auto RunsBook(bool scaled, bool pictures, bool handles, bool styles) {
   auto files = pictures ? test::BookOfManyFiles(1, 1) : test::BookOfChapters(1, 0);
   auto& html = pictures ? files.at(2).contents : files.back().contents;
   html = R"(<html xmlns="http://www.w3.org/1999/xhtml"><body>)";
@@ -60,6 +77,15 @@ auto RunsBook(bool scaled, bool pictures, bool handles) {
                    R"(<span style="font-family:monospace;font-size:108%">ZX-204</span></p><p>)"
                  : R"(<p><span style="font-family:sans-serif">Gate B7</span> )"
                    R"(<span style="font-family:monospace">ZX-204</span></p><p>)";
+  if (styles) {
+    // Together with the opening line and body, exercise all nine files.
+    // The second group uses the family opposite the body.
+    constexpr auto kEmphasis = "<b>AV</b> <i>AV</i> <b><i>AV</i></b>";
+    html += kEmphasis;
+    html += R"( <span style="font-family:sans-serif">)";
+    html += kEmphasis;
+    html += "</span></p><p>";
+  }
   if (handles) {
     // Repeat a type specimen across three families. All of it must
     // fit on page one, followed by the start of a long paragraph.
@@ -138,22 +164,25 @@ auto IllustratedBook() {
 }  // namespace
 
 int main(int argc, char** argv) {
+  const bool edges = argc == 3 && std::string_view(argv[2]) == "--edges";
   const bool handles = argc == 3 && std::string_view(argv[2]) == "--handles";
   const bool pictures = handles || (argc == 3 && std::string_view(argv[2]) == "--pictures");
   const bool scaled = pictures || (argc == 3 && std::string_view(argv[2]) == "--scaled");
-  const bool runs = scaled || (argc == 3 && std::string_view(argv[2]) == "--runs");
+  const bool styles = argc == 3 && std::string_view(argv[2]) == "--styles";
+  const bool runs = styles || scaled || (argc == 3 && std::string_view(argv[2]) == "--runs");
   const bool menu = argc == 3 && std::string_view(argv[2]) == "--menu";
   const bool prose = argc == 3 && std::string_view(argv[2]) == "--prose";
   const bool mixed = argc == 3 && std::string_view(argv[2]) == "--mixed";
   const bool control = argc == 3 && std::string_view(argv[2]) == "--control";
   const bool range = argc == 3 && std::string_view(argv[2]) == "--range";
   const bool sizes = range || (argc == 3 && std::string_view(argv[2]) == "--sizes");
-  if (argc != 2 && !runs && !menu && !prose && !mixed && !control && !sizes) {
+  if (argc != 2 && !edges && !runs && !menu && !prose && !mixed && !control && !sizes) {
     return 1;
   }
   std::ofstream out(argv[1], std::ios::binary);
   const auto page = sizes ? Page::kSizes : (control ? Page::kControl : Page::kMixed);
-  const auto book = runs                        ? RunsBook(scaled, pictures, handles)
+  const auto book = edges                       ? EdgeBook()
+                    : runs                      ? RunsBook(scaled, pictures, handles, styles)
                     : mixed || control || sizes ? MixedBook(page, range)
                                                 : (menu ? MenuBook() : (prose ? ProseBook() : IllustratedBook()));
   for (const auto byte : book) {

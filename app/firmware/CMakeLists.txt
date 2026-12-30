@@ -198,7 +198,7 @@ option(BN_CONTROLS_VIEWER "Show a page of sliders drawn in the fonts partition's
 # nobody at the buttons:
 #
 #   tools/idf -DBN_BOOK_VIEWER=ON -DBN_BOOK_TOUR=ON build flash
-option(BN_LIVE_FONTS "Read books on the card with the three built-in TrueType files and separate reader data" OFF)
+option(BN_LIVE_FONTS "Read books on the card with the built-in TrueType files and separate reader data" OFF)
 option(BN_BOOK_VIEWER "Show the books in the bundles on the SD card set in the fonts partition's faces, in place of the test pattern" OFF)
 set(BN_RUNTIME_BOOK "" CACHE FILEPATH "Run the isolated TrueType reader with a sample EPUB")
 option(BN_BUILTIN_FONTS "Read the size trial's font and plan from the fonts partition" OFF)

@@ -1,46 +1,158 @@
 #include "draw/builtin_face.h"
 
-#include <utility>
+#include <algorithm>
+#include <optional>
 
 #include "core/checksum.h"
 #include "core/endian.h"
 
 namespace bn::draw {
 
-bool BuiltinFace::Open(core::ByteMap& partition, FaceRole role) noexcept {
-  Close();
-  if (partition.Size() != kPartitionBytes || role > FaceRole::kMono) {
-    return false;
+std::uint32_t BuiltinFace::FileChecks::Checksum(const core::ByteMap& partition, std::size_t index,
+                                                std::span<const std::uint8_t> file) noexcept {
+  if (partition_ != &partition) {
+    // A worker may still borrow an older face after the cache moved
+    // to another pack. Leave the newer directory and checks intact.
+    return core::Crc32(file);
+  }
+  auto& known = entries_[index];
+  if (known.bytes != file.size()) {
+    known = {file.size(), core::Crc32(file)};
+  }
+  return known.checksum;
+}
+
+BuiltinFace::MappedFont::MappedFont(const BuiltinFace& face) noexcept : bytes_(face.plan_.Font()) {
+  if (!face.checks_) {
+    return;
+  }
+  const auto file = face.partition_->Map(face.page_ * kPageBytes + kHeaderBytes, face.fileBytes_);
+  if (file.empty()) {
+    return;
+  }
+  if (face.checks_->Checksum(*face.partition_, face.index_, file) != face.plan_.Checksum()) {
+    face.partition_->Unmap(file);
+    return;
+  }
+  owner_ = face.partition_;
+  bytes_ = file;
+}
+
+BuiltinFace::MappedFont::~MappedFont() {
+  if (owner_) {
+    owner_->Unmap(bytes_);
+  }
+}
+
+FontStatus BuiltinFace::TryOpen(core::ByteMap& partition, FaceId id, FileChecks* checks) noexcept {
+  return OpenImpl(partition, id, checks, std::nullopt);
+}
+
+FontStatus BuiltinFace::TryOpenPlan(core::ByteMap& partition, FaceId id, FileChecks& checks,
+                                    std::uint32_t expected) noexcept {
+  return OpenImpl(partition, id, &checks, expected);
+}
+
+FontStatus BuiltinFace::Locate(core::ByteMap& partition, std::size_t index, FileChecks* checks,
+                               Location& location) noexcept {
+  if (checks && checks->partition_ == &partition) {
+    location = checks->directory_[index];
+    return FontStatus::kOk;
   }
   // Never interpret the tail of an ordinary large raster image as a slot.
   const auto header = partition.Map(0, 16);
   if (header.empty()) {
-    return false;
+    return FontStatus::kNoRoom;
   }
   const auto length = core::LoadLe32(header, 8);
   const bool valid = core::LoadLe32(header, 0) == 0x4E464E42U && length >= header.size() && length <= kImageLimit;
   partition.Unmap(header);
   if (!valid) {
-    return false;
+    return FontStatus::kBadImage;
   }
-  const auto index = std::to_underlying(role);
-  const auto slot = partition.Map(kImageLimit + index * kSlotBytes, kSlotBytes);
-  if (slot.empty()) {
-    return false;
+  // Check every span before trusting even the first one. Consecutive
+  // records cannot alias the rasters, one another or the writable store.
+  const auto directory = partition.Map(kImageLimit, kDirectoryBytes);
+  if (directory.empty()) {
+    return FontStatus::kNoRoom;
   }
-  const std::size_t fileBytes = core::LoadLe32(slot, 8);
-  const std::size_t planBytes = core::LoadLe32(slot, 12);
-  const auto data = slot.subspan(kHeaderBytes);
-  if (core::LoadLe32(slot, 0) != kMagic || core::LoadLe32(slot, 4) != index || fileBytes > data.size() ||
-      planBytes > data.size() - fileBytes || !plan_.Bind(data.first(fileBytes), data.subspan(fileBytes, planBytes)) ||
-      core::LoadLe32(slot, 16) != core::Crc32(slot.subspan(20, kMetricsBytes), plan_.Checksum())) {
-    plan_ = {};
-    partition.Unmap(slot);
-    return false;
+  bool good = core::LoadLe32(directory, 0) == kMagic &&
+              core::LoadLe32(directory, kDirectoryBytes - 4) == core::Crc32(directory.first(kDirectoryBytes - 4));
+  std::array<Location, kFaces.size()> slots{};
+  std::size_t next = kFirstPage;
+  for (std::size_t i = 0; i < kFaces.size(); ++i) {
+    const auto start = core::LoadLe16(directory, 4 + i * 4);
+    const auto pages = core::LoadLe16(directory, 6 + i * 4);
+    good = good && start == next && pages > 0 && pages <= kMaxPages;
+    slots[i] = {start, pages};
+    next += pages;
+  }
+  partition.Unmap(directory);
+  if (!good || next > kStoreAt / kPageBytes) {
+    return FontStatus::kBadImage;
+  }
+  if (checks) {
+    checks->partition_ = &partition;
+    checks->directory_ = slots;
+    checks->entries_ = {};
+  }
+  location = slots[index];
+  return FontStatus::kOk;
+}
+
+FontStatus BuiltinFace::OpenImpl(core::ByteMap& partition, FaceId id, FileChecks* checks,
+                                 std::optional<std::uint32_t> expected) noexcept {
+  Close();
+  const auto found = std::ranges::find(kFaces, id);
+  if (partition.Size() != kPartitionBytes || found == kFaces.end()) {
+    return FontStatus::kBadImage;
+  }
+  const auto index = static_cast<std::size_t>(found - kFaces.begin());
+  Location location{};
+  const auto status = Locate(partition, index, checks, location);
+  if (status != FontStatus::kOk) {
+    return status;
+  }
+  const auto [first, count] = location;
+  const auto offset = first * kPageBytes;
+  const auto capacity = count * kPageBytes;
+  slot_ = partition.Map(offset, expected ? kHeaderBytes : capacity);
+  if (slot_.empty()) {
+    return FontStatus::kNoRoom;
   }
   partition_ = &partition;
-  slot_ = slot;
-  return true;
+  const std::size_t fileBytes = core::LoadLe32(slot_, 8);
+  const std::size_t planBytes = core::LoadLe32(slot_, 12);
+  if (core::LoadLe32(slot_, 0) != kMagic || core::LoadLe32(slot_, 4) != index || fileBytes == 0 ||
+      fileBytes > capacity - kHeaderBytes || planBytes == 0 || planBytes > capacity - kHeaderBytes - fileBytes) {
+    Close();
+    return FontStatus::kBadImage;
+  }
+  std::span<const std::uint8_t> file;
+  std::span<const std::uint8_t> image;
+  if (expected) {
+    mappedPlan_ = partition.Map(offset + kHeaderBytes + fileBytes, planBytes);
+    if (mappedPlan_.empty()) {
+      Close();
+      return FontStatus::kNoRoom;
+    }
+    image = mappedPlan_;
+    checks_ = checks;
+    index_ = index;
+    page_ = first;
+    fileBytes_ = fileBytes;
+  } else {
+    file = slot_.subspan(kHeaderBytes, fileBytes);
+    image = slot_.subspan(kHeaderBytes + fileBytes, planBytes);
+    expected = checks ? checks->Checksum(partition, index, file) : core::Crc32(file);
+  }
+  // Always rebind and validate the plan at the new virtual address.
+  if (!plan_.BindChecked(file, image, *expected) ||
+      core::LoadLe32(slot_, 16) != core::Crc32(slot_.subspan(20, kMetricsBytes), plan_.Checksum())) {
+    Close();
+    return FontStatus::kBadImage;
+  }
+  return FontStatus::kOk;
 }
 
 LineMetrics BuiltinFace::Metrics(std::uint16_t pixels) const noexcept {
@@ -59,6 +171,11 @@ LineMetrics BuiltinFace::Metrics(std::uint16_t pixels) const noexcept {
 void BuiltinFace::Close() noexcept {
   if (partition_) {
     plan_ = {};
+    checks_ = nullptr;
+    if (!mappedPlan_.empty()) {
+      partition_->Unmap(mappedPlan_);
+      mappedPlan_ = {};
+    }
     partition_->Unmap(slot_);
     slot_ = {};
     partition_ = nullptr;

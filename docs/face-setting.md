@@ -173,13 +173,17 @@ It multiplies the body size by both the block and run scales before rounding onc
 The body can be 22 through 38 px for either serif or sans.
 The [built-in files](fonts.md#built-in-font-partition) supply line metrics at 18 through 47 px, including sizes with no installed rasters.
 The block uses the reader's family at the block scale for its baseline, line height, hyphen costs and vertical shifts.
-The run uses its own family and size for space width, letter spacing and decoration metrics.
+The run uses its own family, style and size for space width, letter spacing and decoration metrics.
 A missing row leaves the installed step in use.
-It permits substitution for regular book text in the first family of each kind, excluding small capitals and old-style figures.
+The first family of each kind can supply runtime faces for book text.
+The file must match the resolved style and cover the requested forms, including small capitals and old-style figures where applicable.
 Interface labels stay on the installed path.
 
 Both width measurement and line placement call `FaceMeasure::ForText` for a stretch in one style.
-The source must supply an equivalent face covering the whole stretch, including its ligatures, or decline and leave the installed measure and its fallback in use.
+The source supplies the requested face and may lend a second face at the same pixel size for missing symbols.
+Together they must cover the whole stretch, including its ligatures and requested forms.
+Otherwise the measure uses the installed faces for that stretch.
+Both views last until the next request, which clears any previous fallback.
 When the source succeeds, its temporary measure borrows the face and copies the rise and letter spacing without taking a second style number.
 The line placer uses that measure through the last kerning pair and any final hyphen.
 The next request can replace the temporary view, so placed glyphs use stable picture handles.

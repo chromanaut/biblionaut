@@ -81,6 +81,8 @@ bool Remove(core::Storage& card, std::string_view path) noexcept {
 }
 
 #ifdef BN_RUNTIME_SIZES
+bool ChangeFamily() noexcept { return GlyphTrialCommand() == "BN-RUNS-SD-MENU"; }
+
 // Only the disposable trial folder uses this setting. A resume must
 // pick up the previous tour's size and book without rewriting either.
 bool PrepareSize(core::Storage& card) noexcept {
@@ -88,8 +90,9 @@ bool PrepareSize(core::Storage& card) noexcept {
   reader::SettingsFile file(card);
   if (GlyphTrialResumes()) {
     const auto saved = file.Read(reader::kSettingsPath);
+    const bool sans = ChangeFamily() || GlyphTrialCommand().ends_with("-SANS");
     return saved && saved->bodySize == requested && saved->Book() == reader::BookPath(kName) &&
-           saved->kind == (GlyphTrialCommand().ends_with("-SANS") ? draw::FaceRole::kSans : draw::FaceRole::kSerif);
+           saved->kind == (sans ? draw::FaceRole::kSans : draw::FaceRole::kSerif);
   }
   const auto made = core::MakeDirectories(card, reader::kReaderFolder);
   if (made != StorageStatus::kOk && made != StorageStatus::kExists) {
@@ -165,6 +168,18 @@ bool MenuStep(reader::App& app, reader::Shell& shell) noexcept {
     Press(app, shell, leaving ? core::Button::kBack : core::Button::kConfirm);
     return true;
   }
+  // Switch the real typeface control on the first preview. A failed
+  // switch must stop the script instead of repeatedly sending Right.
+  if (ChangeFamily() && book.Role() != draw::FaceRole::kSans) {
+    static bool asked = false;
+    if (asked || book.Shown() != 1 || book.ShownMenuMark() != 0 || book.ShownMenuText(0).label != "Typeface") {
+      return false;
+    }
+    asked = true;
+    app.Stream().SendText("menu trial: change family");
+    Press(app, shell, core::Button::kRight);
+    return true;
+  }
   if (book.ShownMenuMark() == 0) {
     Press(app, shell, core::Button::kDown);
     return true;
@@ -216,7 +231,7 @@ bool PreparePictureTrial() noexcept {
         "BN-GLYPHS-RAM-SD-JOIN, BN-GLYPHS-RAM-SD-JOIN-SANS, "
         "BN-GLYPHS-HOT, BN-GLYPHS-HOT-SANS, BN-GLYPHS-RAM-HOT, BN-GLYPHS-RAM-HOT-SANS, "
         "BN-GLYPHS, BN-GLYPHS-SANS, BN-GLYPHS-RAM, BN-GLYPHS-RAM-SANS, "
-        "BN-RUNS, BN-RUNS-SANS, BN-SCALED, BN-SCALED-SANS, "
+        "BN-RUNS, BN-RUNS-SANS, BN-RUNS-SD[-22|-38][-SANS], BN-RUNS-SD-MENU, BN-SCALED, BN-SCALED-SANS, "
 #endif
         "or (with a seed) BN-BODY, optionally followed by "
         "RESUME.\n");
@@ -297,6 +312,11 @@ bool PictureTrialFinished(reader::App& app, reader::Shell& shell) noexcept {
   if (changing ? (book.Shown() == 0 || book.Shown() > kBodies.size() || book.Size() != kBodies[book.Shown() - 1])
                : book.Size() != GlyphTrialSize()) {
     app.Stream().SendText("picture trial: wrong size");
+    return true;
+  }
+  if (ChangeFamily() &&
+      book.Role() != (changing && book.Shown() == 1 ? draw::FaceRole::kSerif : draw::FaceRole::kSans)) {
+    app.Stream().SendText("picture trial: wrong family");
     return true;
   }
   line.Text(" body ").Number(book.Size());

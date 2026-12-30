@@ -602,38 +602,54 @@ if(BN_FONT_TOOL)
   set(bn_handles_book "${CMAKE_BINARY_DIR}/handles.epub")
   set(bn_pictures_book "${CMAKE_BINARY_DIR}/pictures.epub")
   set(bn_scaled_book "${CMAKE_BINARY_DIR}/scaled.epub")
+  set(bn_edges_book "${CMAKE_BINARY_DIR}/edges.epub")
+  set(bn_styles_book "${CMAKE_BINARY_DIR}/styles.epub")
   set(bn_runs_book "${CMAKE_BINARY_DIR}/runs.epub")
   set(bn_menu_book "${CMAKE_BINARY_DIR}/menu.epub")
-  add_custom_command(OUTPUT "${bn_handles_book}" "${bn_pictures_book}" "${bn_scaled_book}" "${bn_runs_book}" "${bn_sizes_book}" "${bn_range_book}" "${bn_menu_book}"
+  add_custom_command(OUTPUT "${bn_handles_book}" "${bn_pictures_book}" "${bn_scaled_book}" "${bn_runs_book}" "${bn_styles_book}" "${bn_edges_book}" "${bn_sizes_book}" "${bn_range_book}" "${bn_menu_book}"
     COMMAND bn-reader-book "${bn_handles_book}" --handles
     COMMAND bn-reader-book "${bn_pictures_book}" --pictures
     COMMAND bn-reader-book "${bn_scaled_book}" --scaled
+    COMMAND bn-reader-book "${bn_edges_book}" --edges
+    COMMAND bn-reader-book "${bn_styles_book}" --styles
     COMMAND bn-reader-book "${bn_runs_book}" --runs
     COMMAND bn-reader-book "${bn_sizes_book}" --sizes
     COMMAND bn-reader-book "${bn_menu_book}" --menu
     COMMAND bn-reader-book "${bn_range_book}" --range
     DEPENDS bn-reader-book VERBATIM)
   add_custom_target(reader-book DEPENDS "${bn_reader_book}" "${bn_runtime_book}" "${bn_mixed_book}" "${bn_control_book}"
-    "${bn_sizes_book}" "${bn_range_book}" "${bn_menu_book}" "${bn_runs_book}" "${bn_scaled_book}" "${bn_pictures_book}" "${bn_handles_book}")
+    "${bn_sizes_book}" "${bn_range_book}" "${bn_menu_book}" "${bn_runs_book}" "${bn_styles_book}" "${bn_edges_book}" "${bn_scaled_book}" "${bn_pictures_book}" "${bn_handles_book}")
   # Use the same builder as builtin-fonts with only a few installed letters.
   set(bn_test_pack "${CMAKE_BINARY_DIR}/builtin-test.bin")
   set(bn_test_preset "${CMAKE_CURRENT_SOURCE_DIR}/builtin.preset")
   set(bn_test_files "${BN_FONTS_DIR}/noto/NotoSerif-Regular.ttf" "${BN_FONTS_DIR}/noto/NotoSans-Regular.ttf"
                     "${BN_FONTS_DIR}/noto/NotoSansMono-Regular.ttf")
+  set(bn_test_styles)
+  foreach(family IN ITEMS Serif Sans)
+    foreach(style IN ITEMS Bold Italic BoldItalic)
+      list(APPEND bn_test_styles "${BN_FONTS_DIR}/noto/Noto${family}-${style}.ttf")
+    endforeach()
+  endforeach()
   add_custom_command(OUTPUT "${bn_test_pack}"
     BYPRODUCTS "${CMAKE_BINARY_DIR}/builtin-test.bnfn"
     COMMAND bn-font build "${bn_test_preset}" --fonts "${BN_FONTS_DIR}" --out "${CMAKE_BINARY_DIR}/builtin-test.bnfn"
-    COMMAND bn-builtin-pack "${CMAKE_BINARY_DIR}/builtin-test.bnfn" ${bn_test_files} "${bn_test_pack}"
-    DEPENDS bn-font bn-builtin-pack "${bn_test_preset}" ${bn_test_files} "${BN_FONTS_DIR}/barlow/Barlow-Regular.ttf"
-            "${BN_FONTS_DIR}/noto/NotoSerif-Bold.ttf" "${BN_FONTS_DIR}/noto/NotoSerif-Italic.ttf"
-            "${BN_FONTS_DIR}/noto/NotoSerif-BoldItalic.ttf"
+    COMMAND bn-builtin-pack "${CMAKE_BINARY_DIR}/builtin-test.bnfn" "${BN_FONTS_DIR}/noto" "${bn_test_pack}"
+    DEPENDS bn-font bn-builtin-pack "${bn_test_preset}" ${bn_test_files} ${bn_test_styles} "${BN_FONTS_DIR}/barlow/Barlow-Regular.ttf"
     VERBATIM)
   set(bn_scaled_image "${CMAKE_BINARY_DIR}/scaled-control.bnfn")
   add_custom_command(OUTPUT "${bn_scaled_image}"
     COMMAND bn-font build "${CMAKE_CURRENT_SOURCE_DIR}/scaled.preset" --fonts "${BN_FONTS_DIR}" --out "${bn_scaled_image}"
     DEPENDS bn-font "${CMAKE_CURRENT_SOURCE_DIR}/scaled.preset" ${bn_test_files} "${BN_FONTS_DIR}/barlow/Barlow-Regular.ttf"
     VERBATIM)
-  add_custom_target(test-font-pack DEPENDS "${bn_test_pack}" "${bn_scaled_image}")
+  set(bn_edges_image "${CMAKE_BINARY_DIR}/edges.bnfn")
+  set(bn_edges_presets "${CMAKE_CURRENT_SOURCE_DIR}/edges.preset"
+    "${PROJECT_SOURCE_DIR}/tools/font/presets/noto.preset" "${PROJECT_SOURCE_DIR}/tools/font/presets/mono-noto.preset")
+  add_custom_command(OUTPUT "${bn_edges_image}"
+    COMMAND bn-font build ${bn_edges_presets} --fonts "${BN_FONTS_DIR}" --out "${bn_edges_image}"
+    DEPENDS bn-font ${bn_edges_presets} ${bn_test_files} ${bn_test_styles}
+      "${BN_FONTS_DIR}/noto/NotoSansMono-Bold.ttf" "${BN_FONTS_DIR}/barlow/Barlow-Regular.ttf"
+    VERBATIM)
+  add_custom_target(test-font-pack DEPENDS "${bn_edges_image}" "${bn_test_pack}" "${bn_scaled_image}")
   # Exercise the real viewer with the runtime font tools only in this test.
   bn_add_unit_test(font_reader_tests
     SOURCES unit/tools/font_reader_test.cpp unit/tools/builtin_face_test.cpp
@@ -652,6 +668,9 @@ if(BN_FONT_TOOL)
     "BN_TEST_HANDLES_BOOK=\"${bn_handles_book}\""
     "BN_TEST_PICTURES_BOOK=\"${bn_pictures_book}\""
     "BN_TEST_SCALED_IMAGE=\"${bn_scaled_image}\"")
+  target_compile_definitions(font_reader_tests PRIVATE "BN_TEST_EDGES_BOOK=\"${bn_edges_book}\""
+    "BN_TEST_EDGES_IMAGE=\"${bn_edges_image}\"")
+  target_compile_definitions(font_reader_tests PRIVATE "BN_TEST_STYLES_BOOK=\"${bn_styles_book}\"")
   target_compile_definitions(font_reader_tests PRIVATE "BN_TEST_RUNS_BOOK=\"${bn_runs_book}\"")
   target_compile_definitions(font_reader_tests PRIVATE "BN_TEST_MENU_BOOK=\"${bn_menu_book}\"")
   target_compile_definitions(font_reader_tests PRIVATE "BN_TEST_PACK=\"${bn_test_pack}\"")

@@ -462,6 +462,13 @@ class Face {
   friend class FontImage;
   Face(std::span<const std::uint8_t> record, std::size_t index) noexcept : record_(record), index_(index) {}
 
+  // Independent runtime images each start at face zero. Check the
+  // backing span as well as the local face number before combining glyphs.
+  bool Owns(const Glyph& glyph) const noexcept {
+    return glyph.face == index_ && glyph.pictureAt >= base_ && glyph.pictureAt - base_ <= bytes_.size() &&
+           From(glyph.pictureAt).data() == glyph.picture.data();
+  }
+
   // The bytes of the image from `at`, which the caller has checked are among
   // the face's own.
   std::span<const std::uint8_t> From(std::size_t at) const noexcept { return bytes_.subspan(at - base_); }

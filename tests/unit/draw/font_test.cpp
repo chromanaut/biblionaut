@@ -531,6 +531,30 @@ std::vector<Glyph> GlyphsOf(const Face& face, const std::string& text) {
   return glyphs;
 }
 
+TEST(Face, KeepsKerningAndLigaturesInsideOneImageEvenWhenFaceNumbersMatch) {
+  const auto first = FontImageBytes({SmallFace()});
+  const auto second = FontImageBytes({SmallFace()});
+  FontImage a;
+  FontImage b;
+  ASSERT_EQ(a.Open(first), FontStatus::kOk);
+  ASSERT_EQ(b.Open(second), FontStatus::kOk);
+  const auto face = a.FaceAt(0);
+  const auto other = b.FaceAt(0);
+  const auto own = GlyphsOf(face, "ab");
+  const auto foreign = GlyphsOf(other, "ab");
+  ASSERT_EQ(own[0].face, foreign[0].face);
+  EXPECT_EQ(face.Kern(own[0], own[1]), -4);
+  EXPECT_EQ(face.Kern(own[0], foreign[1]), 0);
+  EXPECT_EQ(face.Kern(foreign[0], own[1]), 0);
+  Glyph joined;
+  auto letters = GlyphsOf(face, "cde");
+  ASSERT_EQ(face.Ligature(letters, joined), 3U);
+  letters[2] = GlyphsOf(other, "e").front();
+  EXPECT_EQ(face.Ligature(letters, joined), 2U);
+  letters[1] = GlyphsOf(other, "d").front();
+  EXPECT_EQ(face.Ligature(letters, joined), 0U);
+}
+
 TEST(Face, DrawsOneGlyphInPlaceOfTwoOrThreeConsecutiveOnes) {
   const std::vector<std::uint8_t> image = FontImageBytes({SmallFace()});
   FontImage fonts;

@@ -7,11 +7,13 @@
 #include <bitset>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <memory>
 #include <optional>
 #include <span>
 #include <string_view>
 
+#include "core/byte_map.h"
 #include "draw/builtin_face.h"
 #include "draw/face_plan.h"
 #include "draw/font.h"
@@ -36,10 +38,11 @@ class RuntimeSelection {
   static_assert(kCapacity <= kTrialGlyphs);
   // A growing selection requires full coverage and preserves the previous
   // indices. Check it before opening the font or borrowing the decoder.
-  [[nodiscard]] bool Select(const draw::FacePlan& plan, std::string_view sample = kRuntimeSample,
-                            draw::FaceRole role = draw::FaceRole::kSerif, const RuntimeSelection* previous = nullptr,
-                            std::size_t limit = kCapacity, draw::LetterForms forms = {}) noexcept;
-  draw::FaceRole Role() const noexcept { return role_; }
+  [[nodiscard]] bool Select(const draw::FacePlan& plan, std::string_view sample = kRuntimeSample, draw::FaceId id = {},
+                            const RuntimeSelection* previous = nullptr, std::size_t limit = kCapacity,
+                            draw::LetterForms forms = {}) noexcept;
+  draw::FaceId Id() const noexcept { return id_; }
+  draw::FaceRole Role() const noexcept { return id_.family.kind; }
   bool Covers(std::string_view text, draw::LetterForms forms = {}) const noexcept;
   std::span<const std::uint32_t> Indices() const noexcept { return std::span(indices_).first(count_); }
   // Bind the read-only metrics to the plan, local glyph numbering and
@@ -54,7 +57,7 @@ class RuntimeSelection {
   const draw::FacePlan* plan_ = nullptr;
   static_assert(kTrialGlyphs <= UINT8_MAX);
   std::uint8_t count_ = 0;
-  draw::FaceRole role_ = draw::FaceRole::kSerif;
+  draw::FaceId id_{};
 };
 
 // One selection at one size. The worker can close FreeType
@@ -171,7 +174,8 @@ class PageGlyphs {
   // Record during placement. An exhausted table returns UINT32_MAX,
   // which Request rejects. A repeated glyph keeps its original handle.
   [[nodiscard]] std::uint32_t Keep(draw::FaceRole role, std::uint32_t font, std::uint16_t pixels, std::uint32_t glyph,
-                                   const draw::Glyph& measured, draw::PageInk* spare = nullptr) noexcept;
+                                   const draw::Glyph& measured, draw::PageInk* spare = nullptr,
+                                   std::uint8_t style = 0) noexcept;
   // Each resolution requests only the handles still in the panel list.
   // A second resolution can reuse pictures until Clear retires the page.
   // Optional extra ink belongs to this page only. It must stay valid
@@ -186,9 +190,9 @@ class PageGlyphs {
   [[nodiscard]] bool Request(std::uint32_t handle) noexcept;
   // Look up all families before asking slower storage for any misses.
   void Find(draw::GlyphStore& store) noexcept;
-  bool NeedsDraw(draw::FaceRole role) const noexcept;
+  bool NeedsDraw(draw::FaceId id) const noexcept;
   unsigned Pending() const noexcept { return pending_; }
-  [[nodiscard]] bool Draw(FT_Face font, draw::FaceRole role, const draw::FacePlan& plan, draw::GlyphStore& store,
+  [[nodiscard]] bool Draw(FT_Face font, draw::FaceId id, const draw::FacePlan& plan, draw::GlyphStore& store,
                           RuntimeFace::Work& work) noexcept;
   // Resolved RAM pictures stay at a stable address until Clear().
   std::span<const std::uint8_t> PictureAt(std::uint32_t handle) const noexcept;
@@ -243,7 +247,8 @@ class MetricBatch {
   bool Collect(const draw::FacePlan& plan, std::uint16_t pixels, std::string_view text, const MetricCache& cache,
                draw::LetterForms forms = {}) noexcept;
   std::size_t Count() const noexcept { return count_; }
-  [[nodiscard]] bool Measure(FT_Face font, RuntimeFace::Work& work, MetricCache& cache) const noexcept;
+  [[nodiscard]] bool Measure(FT_Face font, const draw::FacePlan& plan, RuntimeFace::Work& work,
+                             MetricCache& cache) const noexcept;
 
  private:
   std::array<std::uint16_t, 128> glyphs_{};
@@ -252,23 +257,32 @@ class MetricBatch {
   std::uint16_t pixels_ = 0;
 };
 
-// A family and size can occupy multiple slots, but each run uses one
-// complete table. Placement copies the identity of each glyph before
+// Each run borrows one table per contributing face.
+// Placement copies the identity of each glyph before
 // another run can replace its table.
 class RunFaces final : public layout::RunFaceSource {
  public:
   // Values appear in diagnostic traces. Exclude speculative previews.
   enum class Fallback : std::uint8_t { kRole = 1, kSize, kEmpty, kCharacter, kFile, kSelection, kTables, kWorker };
   static constexpr std::size_t kSlots = FontBudget{}.metricSlots;
+  using FileResult = std::expected<const draw::BuiltinFace*, draw::FontStatus>;
+  enum class Access : std::uint8_t { kPlan, kFile };
+  // The run worker needs only the plan until a cache miss. The
+  // single-face controls borrow the complete file for their lifetime.
+  static FileResult OpenBuiltin(draw::BuiltinFace& file, core::ByteMap& pack, draw::FaceId id,
+                                draw::BuiltinFace::FileChecks& checks, Access access) noexcept;
+  static constexpr std::size_t kMappings = 3;
   class Worker {
    public:
-    virtual const draw::BuiltinFace* FileFor(draw::FaceRole role) noexcept = 0;
+    // Release only this slot. Its borrowers have already retired.
+    virtual FileResult OpenFile(std::size_t slot, draw::FaceId id) noexcept = 0;
     // Called once after RAM and flash lookups and before opening any font.
     virtual void Load(PageGlyphs& page) noexcept = 0;
-    virtual bool Draw(PageGlyphs& page, draw::FaceRole role, const draw::FacePlan& plan) noexcept = 0;
-    virtual void Prefetch(const draw::FacePlan& plan, draw::FaceRole role, std::uint16_t pixels, std::string_view text,
-                          draw::LetterForms forms) noexcept = 0;
-    virtual SizeMetrics::Preparation Measure(const RuntimeFace::Update& update) noexcept = 0;
+    virtual bool Draw(PageGlyphs& page, draw::FaceId id, const draw::BuiltinFace& file) noexcept = 0;
+    virtual void Prefetch(const draw::BuiltinFace& file, draw::FaceRole role, std::uint16_t pixels,
+                          std::string_view text, draw::LetterForms forms) noexcept = 0;
+    virtual SizeMetrics::Preparation Measure(const draw::BuiltinFace& file,
+                                             const RuntimeFace::Update& update) noexcept = 0;
     virtual void Declined(Fallback why) noexcept = 0;
 
    protected:
@@ -278,7 +292,9 @@ class RunFaces final : public layout::RunFaceSource {
   RunFaces(Worker& worker, std::span<RuntimeFace, kSlots> faces, std::span<std::uint8_t> storage) noexcept
       : worker_(worker), faces_(faces), storage_(storage) {}
   layout::BodyRange BodySizes(draw::FamilyId family) const noexcept override;
-  draw::LineMetrics Metrics(draw::FaceRole role, std::uint16_t pixels) noexcept override;
+  // The returned file is borrowed until the next file request.
+  const draw::BuiltinFace* FileFor(draw::FaceId id) noexcept;
+  draw::LineMetrics Metrics(draw::FaceId id, std::uint16_t pixels) noexcept override;
   // Before measuring any runs. The default borrows the three small
   // control slots and the viewer's page allocation. Larger profiles
   // own their storage and leave the viewer's own pictures intact.
@@ -291,14 +307,17 @@ class RunFaces final : public layout::RunFaceSource {
   std::optional<std::uint32_t> Handle(const draw::Glyph& glyph, PageGlyphs& page,
                                       draw::PageInk* spare = nullptr) const noexcept;
   [[nodiscard]] bool Resolve(PageGlyphs& page, draw::GlyphStore& store) noexcept;
-  void Prefetch(draw::FaceRole role, std::uint16_t pixels, std::string_view text,
+  void Prefetch(draw::FaceId id, std::uint16_t pixels, std::string_view text,
                 draw::LetterForms forms = {}) noexcept override;
-  draw::Face ForRun(draw::FaceRole role, std::uint16_t pixels, std::string_view text,
-                    draw::LetterForms forms = {}) noexcept override;
+  draw::Face ForRun(draw::FaceId id, std::uint16_t pixels, std::string_view text, draw::LetterForms forms = {},
+                    draw::Face* fallback = nullptr) noexcept override;
 
  private:
-  draw::Face Prepare(draw::FaceRole role, std::uint16_t pixels, std::string_view text, draw::LetterForms forms,
-                     bool preview) noexcept;
+  using Prepared = std::expected<draw::Face, Fallback>;
+  Prepared WithSymbols(draw::FaceId id, std::uint16_t pixels, std::string_view text, draw::LetterForms forms,
+                       draw::Face& fallback) noexcept;
+  Prepared Prepare(draw::FaceId id, std::uint16_t pixels, std::string_view text, draw::LetterForms forms,
+                   bool preview) noexcept;
   struct Slot {
     RuntimeSelection selection;
     std::uint32_t used = 0;
@@ -312,6 +331,12 @@ class RunFaces final : public layout::RunFaceSource {
   };
   const Slot& Info(std::size_t i) const noexcept { return extra_ ? extra_->slots[i] : small_[i]; }
   Slot& Info(std::size_t i) noexcept { return extra_ ? extra_->slots[i] : small_[i]; }
+  struct Mapping {
+    const draw::BuiltinFace* file = nullptr;
+    draw::FaceId id{};
+    std::uint32_t used = 0;
+  };
+  std::array<Mapping, kMappings> mappings_{};
   std::uint32_t clock_ = 0;
   Worker& worker_;
   std::span<RuntimeFace> faces_;

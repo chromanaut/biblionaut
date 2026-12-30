@@ -57,38 +57,63 @@ They are U+F730 to U+F739, where the Adobe Glyph List puts them (`zerooldstyle` 
 
 ## Built-in font partition
 
-The [X4 trial](render-check.md#built-in-fonts-on-x4) reads three regular faces directly from TrueType files.
+The [X4 trial](render-check.md#built-in-fonts-on-x4) reads nine faces directly from TrueType files.
+Noto Serif and Noto Sans each supply regular, bold, italic and bold italic.
+Noto Sans Mono supplies regular.
 Build the optional partition with `cmake --build --preset host-release --target builtin-fonts`.
 The build writes `builtin/fonts.bin` and `builtin/fonts-notices.txt` under the build directory.
 The ordinary `fonts` target still builds a raster image alone.
 
 | Offset in the 14 MiB partition | Contents |
 | --- | --- |
-| 0 | A raster image up to 11 MiB with Barlow at 22 and 30 px for the interface and installed reading faces at 22, 30 and 38 px for comparison and fallback |
-| 11 MiB | Three 640 KiB slots in order for Noto Serif, Noto Sans and Noto Sans Mono, followed by 128 KiB of padding |
+| 0 | Up to 132 pages for the raster image with Barlow at 22 and 30 px and installed reading faces at 22, 28 and 34 px for comparison and fallback |
+| Page 132 | A directory of the nine file spans |
+| Page 133 | Consecutive spans of whole 64 KiB pages for each font file, plan and line metrics |
 | 13 MiB | A 1 MiB [glyph store](glyph-store.md), erased in the new image |
 
 Barlow lacks some letters that can appear in titles and author names.
 The fallback face takes letters such as Cyrillic Ж from Noto Sans and additional symbols from the Noto symbol fonts.
 
-`bn-builtin-pack` writes five little-endian 32-bit words at the start of each slot.
-They give the magic `0x02464E42`, the role number (0 through 2), the file length, the plan length and the CRC-32 of the line metrics seeded with the font file checksum.
+Run `bn-builtin-pack IMAGE NOTO_DIR OUT` with the installed raster image and the directory containing the pinned Noto files.
+The version 3 directory starts with the little-endian word `0x03464E42` and ends with the CRC-32 of the preceding 40 bytes.
+Between them are nine pairs of little-endian 16-bit numbers giving the first page and page count.
+The regular files come first in serif, sans and mono order, then bold, italic and bold italic for serif, then the same three for sans.
+Each span occupies one to ten pages.
+The reader checks the whole directory for gaps, overlap and encroachment on the glyph store before mapping a file.
+Each span starts with five little-endian 32-bit words giving the same magic, the zero-based directory index, the file length, the plan length and the CRC-32 of the line metrics seeded with the font file checksum.
 The next 480 bytes hold 30 rows for whole sizes from 18 through 47 px.
 Each row contains eight little-endian 16-bit values in order.
 They give the ascent, descent, line height, space advance in quarter pixels, underline position and thickness, and strike-out position and thickness.
 All values except the advance are in pixels.
 The ascent, descent and both positions are signed.
 The unmodified TrueType file and its plan follow the rows.
-Rebuild and install the partition when updating from version 1.
-The plan supplies character mappings, kerning and ligatures.
+Rebuild and install the partition when updating from an older directory or a pack without hint maps.
+The runtime reader requires a version 2 plan for each built-in file.
+The plan maps every Unicode scalar value that the file supports and supplies kerning and ligatures.
+The raster preset limits only the installed faces.
+Looking up a character in the plan costs no file open or raster storage.
 The serif and sans plans include the same small capitals and old-style figures as the installed faces.
 The pack builder reads the substitutions from the font once, before it computes kerning and ligatures.
-An earlier version 2 pack still opens, but it needs rebuilding to draw these forms at runtime.
 FreeType reads the outlines from the file.
-`draw::BuiltinFace` maps ten 64 KiB pages for the active slot and releases them on close or before opening another slot.
-Keep that mapping alive while using the plan or any face that borrows it.
-The [mixed-family trial](render-check.md#mixed-reading-families-on-x4) opens one slot per family on demand.
-It keeps up to 30 mapped pages for the three plans and opens only one FreeType face at a time.
+The [mixed-family trial](render-check.md#mixed-reading-families-on-x4) keeps up to three plans mapped.
+For each face, `draw::BuiltinFace::TryOpenPlan` maps the header with its line metrics and a separate span for the plan.
+The reader checks the raster header and the whole directory once per immutable pack.
+It remembers the location of each face in the same space as the file checksums and retains no directory mapping.
+Each open still checks the plan and line metrics against the file checksum pinned in the firmware.
+Opening without `FileChecks` reads and checks the directory each time.
+The reader can select glyphs, break lines and place cached pictures with those tables alone.
+The current pack uses two or three 64 KiB pages per face for these mappings.
+Before replacing the least recently used plan, the reader retires every measurement table that borrows it.
+If a new plan needs more room, the reader releases another mapping and retries until no more can be released.
+
+When measurements or pictures are missing, `draw::BuiltinFace::MappedFont` maps one TrueType file for the worker.
+The first use checks the file against the pinned checksum before passing any bytes to FreeType.
+The worker releases the mapping after closing FreeType, including on failure.
+A failed mapping or checksum supplies no file bytes.
+The checksum cache keeps no borrowed addresses and lasts only while the pack is read-only.
+Only use this path for immutable files with independently known checksums.
+The single-face controls use `TryOpen` to verify and keep the complete span mapped until close.
+Placed glyphs keep the file checksum, style, glyph number, size and expected metrics, so a page can use more files than fit at once.
 Its [memory budget](render-check.md#font-memory-budgets) sets separate limits for page handles, retained pictures and reusable measurements.
 The [SD cache trial](render-check.md#reusing-glyphs-from-the-sd-card) looks for pictures on the card only when both RAM and flash miss.
 Its [range indexes](render-check.md#sd-cache-layout) locate a picture directly and share group reads across glyphs on the page.
@@ -498,7 +523,7 @@ The `fonts` target runs this command.
 All of these typefaces are under the SIL Open Font License; `THIRD_PARTY.md` (Fonts in a firmware) describes what the license requires of a firmware distributed with an image made from them.
 The tests read each preset with either monospace face, and with `symbols.preset`.
 `e2e.FontTool` checks that every font file a preset names is one that the build pins with a commit and a hash.
-A build with tests downloads three Noto files.
+The reader tests use all nine built-in Noto files.
 The kerning, ligature, small capitals and outline tests use Noto Serif Italic and Noto Sans Regular.
 The fallback test uses Noto Sans Regular with Courier Prime.
 The [X4 reader comparison](render-check.md#measuring-paragraphs-in-the-viewer) checks Noto Serif Regular at 30 pixels per em.
@@ -584,7 +609,9 @@ Rounding to a size can merge classes but never split them, so a font within the 
 Only a font over that limit needs its full set counted again at each new size.
 
 After the placer has chosen each glyph, `PictureFor()` looks up its picture in the [glyph store](glyph-store.md).
-The key uses the font file checksum, the font's glyph number, the size and rules version 2.
+The key uses the font file checksum, the font's glyph number, the size and the drawing rules.
+Plans that apply light hinting uniformly use rules version 2.
+Built-in plans with selective hinting use version 4 so their measurements and pictures stay separate from earlier results.
 This keeps the key stable when the character set changes, even for ligatures.
 On a miss the trial draws just that glyph, checks its metrics against the layout and tries to store it.
 A full store still allows drawing from scratch memory.
@@ -633,6 +660,8 @@ Call `draw::FacePlan::Bind(font, image)` once for the built-in font.
 It checks both checksums, the order of the characters, the glyph and ligature records and the embedded kerning index.
 A failed bind clears the view.
 
+A plan opened by `TryOpenPlan` reports `HasTables()` but leaves `Font()` empty and `IsBound()` false.
+Keep the built-in face open while using the tables.
 Pass the bound view, a face role and a `SizeMetrics::Workspace` to `SizeMetrics::OpenMapped()`.
 The trial copies the view and opens FreeType without repeating the checksum scans or building the tables again.
 Keep the font and image unchanged as long as any view or open face uses them.
@@ -640,11 +669,15 @@ Supply two separate writable buffers, both outside the font and its image, for t
 The trial uses `scratch` during preparation and keeps the current layout in `tables`.
 The caller can reuse the contents of `scratch` between calls.
 
-The 20-byte little-endian header holds `BNP` and version 1, the font file's CRC-32 and three four-byte counts for characters, glyphs and ligatures.
+The 20-byte little-endian header holds `BNP` and the version number, the font file's CRC-32 and three four-byte counts for characters, glyphs and ligatures.
 The sorted four-byte code points start at plan index one.
 The four-byte font glyph numbers start with the missing glyph at index zero, followed by one entry per character and then any unencoded ligature outputs.
 Each ligature holds four two-byte plan indices in substitution order, with three inputs and one output.
 A zero third input denotes a two-letter ligature.
+Version 1 applies light hinting uniformly.
+Version 2 adds a bitmap after the ligatures, one bit per file glyph number through the largest mapped number, rounded up to a whole byte.
+Bit zero of the first byte selects light hinting for glyph zero.
+Characters that share a glyph always share its hinting, even when a picture lookup has only the file glyph number.
 The complete kerning image follows, including its own checksums.
 A final CRC-32 covers all preceding bytes in the plan.
 
@@ -733,7 +766,8 @@ So a table must number those faces zero, because the setting ignores them under 
 
 A `draw::Face` returns the glyph for a code point, with the glyph's bitmap as a span of the image's own bytes; nothing is copied, and nothing is allocated.
 `Face::Kern()` returns how much further along a glyph is placed after another glyph of the same face, in quarters of a pixel.
-A glyph records which face it came from, and a glyph of one face is not kerned with a glyph of another.
+Before kerning or joining glyphs the face checks both the face number and the address of each picture in its image.
+Two runtime tables can each supply face zero, but a pair or ligature cannot span their images.
 `Face::Ligature()` accepts consecutive glyphs and reports whether the face draws one glyph in place of the first two or three, and which glyph: the first ligature in its list that is made of them.
 It forms ligatures only of its own glyphs.
 `FontImage::Lines()` reports where a face's font draws its underline and its strike-out, from a record that the image stores for each face after the faces' own records.

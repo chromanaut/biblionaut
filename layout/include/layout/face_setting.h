@@ -595,7 +595,7 @@ class FaceSetting final : public BlockSetting {
   };
 
   // Round the product once. A zero result delegates to the installed step.
-  std::uint16_t RunSize(draw::FamilyId family, std::uint16_t block, std::uint16_t run) const noexcept;
+  std::uint16_t RunSize(draw::FaceId id, std::uint16_t block, std::uint16_t run) const noexcept;
   std::uint16_t BlockSize(std::uint16_t scale) const noexcept;
   // How a block's lines are aligned, as PlaceOf() reports it.
   LineAlign AlignOf(const epub::SegmentBlock& block) const noexcept;

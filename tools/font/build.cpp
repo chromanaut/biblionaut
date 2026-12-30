@@ -1010,9 +1010,8 @@ SizeMetrics::Preparation MeasureParagraph(FT_Face face, const FaceFile& file, co
                                           std::uint16_t size, core::Arena& scratch, GlyphWork& work,
                                           ParagraphFace& result, ParagraphTimes* times) {
   using Preparation = SizeMetrics::Preparation;
-  // Only the upright runtime path caches measurements. Its line metrics
-  // come from the same built-in file at this size, even on a cache hit.
-  auto* cache = file.style == 0 ? result.cache : nullptr;
+  // The checksum identifies the actual file, including its style.
+  auto* cache = result.cache;
   if (face == nullptr && (!cache || result.lines.height == 0)) {
     return Preparation::kNeedFont;
   }
@@ -1096,7 +1095,7 @@ SizeMetrics::Preparation MeasureParagraph(FT_Face face, const FaceFile& file, co
       Picture measured;
       DrawTimes glyphTimes{.now = times ? times->now : nullptr};
       if (MeasureGlyph(face, numbers[i], (file.style & draw::kItalic) == 0, measured, work,
-                       times ? &glyphTimes : nullptr) != DrawStatus::kDrawn) {
+                       times ? &glyphTimes : nullptr, plan.LightHint(numbers[i])) != DrawStatus::kDrawn) {
         return Preparation::kFailed;
       }
       if (times) {

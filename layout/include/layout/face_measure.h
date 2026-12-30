@@ -351,18 +351,20 @@ class FaceMeasure final : public TextMeasure {
   std::uint64_t bytesMeasured_ = 0;
 };
 
-// Supply an equivalent face for one whole stretch of regular book text.
+// Supply a primary face and optional same-size fallback for a whole stretch.
 // The source owns a temporary measure so rendering never consumes an
 // additional style slot. Only a reader that opts in pays for it.
 class RunFaceSource {
  public:
   virtual BodyRange BodySizes(draw::FamilyId family) const noexcept = 0;
-  virtual draw::LineMetrics Metrics(draw::FaceRole role, std::uint16_t pixels) noexcept = 0;
+  virtual draw::LineMetrics Metrics(draw::FaceId id, std::uint16_t pixels) noexcept = 0;
   // A preview can cover more glyphs than one face can hold.
-  virtual void Prefetch(draw::FaceRole role, std::uint16_t pixels, std::string_view text,
+  virtual void Prefetch(draw::FaceId id, std::uint16_t pixels, std::string_view text,
                         draw::LetterForms forms) noexcept = 0;
-  virtual draw::Face ForRun(draw::FaceRole role, std::uint16_t pixels, std::string_view text,
-                            draw::LetterForms forms) noexcept = 0;
+  // Both faces must remain usable until the next request. Without
+  // fallback storage the primary face alone must cover the stretch.
+  virtual draw::Face ForRun(draw::FaceId id, std::uint16_t pixels, std::string_view text, draw::LetterForms forms,
+                            draw::Face* fallback) noexcept = 0;
 
  protected:
   ~RunFaceSource() = default;

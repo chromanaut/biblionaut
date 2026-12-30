@@ -75,6 +75,13 @@ struct Book {
       ADD_FAILURE() << "the chapter's record could not be read";
       return 0;
     }
+    // The count begins with the bundle's first block in the file's buffer, so
+    // it does not depend on the block that the call before this one read last.
+    std::array<std::uint8_t, 1> first{};
+    if (!file.Seek(0) || file.Read(first) != 1) {
+      ADD_FAILURE() << "the bundle's first byte could not be read";
+      return 0;
+    }
     storage.failReadAfter = readsBeforeFailure;
     const std::size_t before = storage.reads.size();
     titles.Begin(bundle, file, chapter, *record, place, places != Places::kSave);

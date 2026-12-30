@@ -24,7 +24,9 @@ namespace bn::core {
 //
 // Writes are not buffered: each write goes to storage when it is made, so
 // write in pieces of a sensible size. No written data is safe until Sync()
-// reports success.
+// reports success. A write discards what the buffer holds only where it
+// changes those bytes, so a file that is read in one place and written in
+// another keeps the block it read.
 //
 // BlockFile counts every read and write of storage that it makes (sd_reads,
 // sd_read_bytes, sd_writes, sd_write_bytes, sd_syncs). It also counts every

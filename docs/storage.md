@@ -31,6 +31,7 @@ Five parts of `core` handle file access.
   `MakeDirectory()` creates a directory only where its parent exists; `MakeDirectories()` also creates each missing directory above it, and makes one call when the parent exists.
 - `core/block_file.h` declares `BlockFile`, the class that code uses to read and write files.
   It keeps its own position and buffer, requests whole blocks from storage at multiples of the block size, and counts its requests (`sd_reads`, `sd_read_bytes`, `sd_seeks`, `sd_writes`, `sd_write_bytes`, `sd_syncs`).
+  It does not buffer writes, and a write discards the buffered block only where the write overlaps it, so a file that code reads in one place and writes in another keeps the block it read.
   It is also a `ByteSource`, so a parser can read a file without knowing that it is one.
   It counts the reads that storage has failed since the file was opened (`FailedReads()`), and does not count a read that ends early because the file is shorter than the caller expected.
   So a caller can distinguish a card that failed a read from a file that is damaged.

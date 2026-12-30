@@ -261,7 +261,7 @@ For each target, the list below names the code that reads its input, and then wh
   Once the target corrupts the slot that a commit wrote, the file opens as the bundle it was before that commit.
   The first commit writes every page of its slot.
   The second commit is of the chapter 46 records further on, counting round from the first chapter, which in a small book can be the same chapter.
-  It writes the other slot, and only the pages in which the two slots differ: at most six.
+  It writes the other slot, and only the pages in which the two slots differ, each once and in any order: at most six.
   The slot it writes passes its checksum, which the target computes itself.
   A file that opens has a header page and a slot that pass their checksums, which the target computes itself.
 

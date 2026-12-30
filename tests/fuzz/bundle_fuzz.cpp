@@ -59,11 +59,12 @@
 //     wrote damaged, the file opens as the bundle it was before the commit,
 //     since the commit left the other slot unchanged;
 //   - the first commit, the first since the bundle was opened, wrote every
-//     page of its slot. The second wrote the other slot, and only the pages
-//     in which the two slots differ, which the target works out from the
-//     format's layout: at most six, in no more steps than those pages and
-//     three. The slot it wrote passes its checksum, which the target
-//     computes itself.
+//     page of its slot. The second wrote the other slot, and only the
+//     pages in which the two slots differ, each once, which the target
+//     works out from the format's layout: at most six, in no more steps than
+//     those pages and three. It may write them in any order, since it writes
+//     first the page that the bundle holds in memory. The slot it wrote
+//     passes its checksum, which the target computes itself.
 
 #include <algorithm>
 #include <array>
@@ -565,6 +566,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     std::vector<std::size_t> wroteAgain;
     const std::size_t writtenAgain = SlotWritten(storage, layout, newEnd, wroteAgain);
     BN_FUZZ_CHECK(writtenAgain != written, "a second commit wrote the slot that the first had written");
+    std::ranges::sort(wroteAgain);
     BN_FUZZ_CHECK(wroteAgain == PagesThatChange(documents, chapter, second),
                   "a second commit wrote other pages than those that change");
     BN_FUZZ_CHECK(wroteAgain.size() <= 6, "a second commit wrote more than six pages");

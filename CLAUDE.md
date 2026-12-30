@@ -202,7 +202,7 @@ It keeps the inputs the engine has saved, each input that made a target fail, an
 ### LLVM and the Linux check
 
 The format check and clang-tidy need the LLVM major version named in `tools/llvm-version`.
-CI's lint job runs on the project's own Mac, which has that LLVM installed by hand: a change to the file needs the new version installed there first, or the job fails (`docs/checks.md`, CI's Macs).
+The project's own Mac runs lint for pull requests from this repository and needs the new LLVM installed by hand before the file changes (`docs/checks.md`, CI's Macs).
 The Linux check catches what a macOS build misses, such as a header that libc++ includes implicitly and libstdc++ does not, or code that only GCC parses differently.
 Before you hand work over, run its builds, not its tests: CI's Linux jobs run the tests on every pull request, and `--tests` runs them locally, for example when those jobs have failed.
 If Docker is not running, say that the check was not run.

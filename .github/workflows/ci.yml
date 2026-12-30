@@ -73,12 +73,10 @@ jobs:
           echo "code=$code" >> "$GITHUB_OUTPUT"
           echo "Builds and tests: $([ "$code" = true ] && echo run || echo skipped, only documentation changed)"
 
-      # Where the jobs for macOS run. When the repository variable MAC_RUNNER
-      # names the project's own Mac, they run there for a push to main and
-      # for a pull request from a branch of this repository. Otherwise they
-      # run on GitHub-hosted Macs.
-      # Merge groups always use GitHub-hosted Macs because they
-      # may include pull requests from forks.
+      # Reserve the project's Mac for pull requests from this repository.
+      # Pushes to main use GitHub-hosted Macs so they leave the runner free
+      # for the next pull request. Forks and merge groups stay on GitHub's
+      # runners because they may contain code from outside the repository.
       #
       # A pull request can change this workflow. The repository requires
       # approval for workflows from all outside contributors. Review workflow
@@ -92,7 +90,7 @@ jobs:
         run: |
           set -euo pipefail
           runner=macos-latest
-          if [ -n "$MAC_RUNNER" ] && { [ "$EVENT" = push ] || [ "$HEAD_REPO" = "$GITHUB_REPOSITORY" ]; }; then
+          if [ "$EVENT" = pull_request ] && [ "$HEAD_REPO" = "$GITHUB_REPOSITORY" ] && [ -n "$MAC_RUNNER" ]; then
             runner="$MAC_RUNNER"
           fi
           echo "runner=$runner" >> "$GITHUB_OUTPUT"
@@ -379,8 +377,7 @@ jobs:
   # an access to memory that two threads share and that nothing orders,
   # whether or not the test's own checks fail (docs/checks.md). It needs its
   # own build, since it cannot share one with the other sanitizers. It runs
-  # on the project's Mac, as the other Mac jobs do, and takes a minute or
-  # two.
+  # where the job What changed sends the other Mac jobs.
   threads:
     name: Threads, with ThreadSanitizer
     needs: changes

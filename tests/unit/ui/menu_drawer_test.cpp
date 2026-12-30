@@ -1308,6 +1308,50 @@ TEST(MenuDrawer, SaysWhichPageItIsBetweenPreviousAndNextOnlyWhereThatFits) {
   }
 }
 
+TEST(MenuDrawer, SaysAboveTheButtonsThatTurnThePagesWhatHoldingOneDoesInALongList) {
+  Fixture fixture;
+  // Returns the characters in the foot of a list of `count` items.
+  const auto foot = [&fixture](std::size_t count, const Frame& frame) {
+    ListSource source("Books", count);
+    Menu menu(source);
+    menu.Open(0);
+    static_cast<void>(fixture.Draw(menu, frame));
+    const std::int32_t bottom = Fixture::kHeight - (frame.hints ? Fixture::kHints : 0);
+    return fixture.TextBetween(bottom - (frame.ForFinger() ? Fixture::kTouchFoot : Fixture::kFoot), bottom);
+  };
+  constexpr std::size_t kHold = std::string_view("Holdtoskip10pages").size();
+  // Each page has 11 rows. A list of 11 pages is the shortest one in which a hold
+  // skips pages.
+  const auto longer = foot(121, {.hints = true});
+  EXPECT_EQ(longer.size(), std::string_view("Page1of11").size() + kHold);
+  EXPECT_EQ(RightmostOf(longer), Fixture::kRight);
+  EXPECT_EQ(foot(110, {.hints = true}).size(), std::string_view("Page1of10").size());
+  // A device without a row of buttons has no button below the foot to describe.
+  // Its foot has "1 of 25", and "Next" with its arrow.
+  EXPECT_EQ(foot(200, {}).size(), std::string_view("1of25Next>").size());
+  // While the mark is on the tabs, the buttons change the tab.
+  EXPECT_EQ(foot(200, {.hints = true, .tabs = {.names = kTabs}}).size(), std::string_view("Page1of19").size() + kHold);
+  EXPECT_EQ(foot(200, {.hints = true, .tabs = {.names = kTabs, .marked = true}}).size(),
+            std::string_view("Page1of19").size());
+}
+
+TEST(MenuDrawer, LeavesOutWhatHoldingAButtonDoesWhereThePagesNumberTakesItsRoom) {
+  Fixture fixture;
+  bn::ui::ScreenText text(fixture.setting, fixture.measure);
+  bn::ui::PageParts parts(fixture.panel, text, Fixture::kMargin);
+  // The foot is 368 pixels wide. "Hold to skip 10 pages" needs 188, and the gap
+  // beside it 24. "Page 1 of " needs 155 with 7 digits, which fits, and 165 with
+  // 8 digits, which does not.
+  for (const auto& [pages, fits] : {std::pair{std::size_t{1'000'000}, true}, {std::size_t{10'000'000}, false}}) {
+    fixture.panel.Clear();
+    PartSpots spots;
+    const std::int32_t top =
+        parts.PlaceFoot({.number = 0, .pages = pages, .hold = "Hold to skip 10 pages"}, Fixture::kHeight, spots);
+    const std::size_t digits = std::to_string(pages).size();
+    EXPECT_EQ(fixture.TextBetween(top, Fixture::kHeight).size(), 7U + digits + (fits ? 17U : 0U)) << pages;
+  }
+}
+
 TEST(MenuDrawer, NamesAPagesScreensInTabsAcrossItsTopWithTheOneShownInverted) {
   Fixture fixture;
   ListSource source("Menu", 2);

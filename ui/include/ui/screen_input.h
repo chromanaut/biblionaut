@@ -13,10 +13,11 @@
 
 namespace bn::ui {
 
-// A button's press, a tap, or a swipe that waits in the queue. A tap and a
-// swipe have the position and the time of the finger's landing. A swipe down
-// from the top of a book's page has the action kMenu, and a swipe in a menu has
-// the action kNone.
+// A button's press, a held button, a tap, or a swipe that waits in the queue. A
+// held button follows its own press, and has the action kSkipAhead or kSkipBack.
+// A tap and a swipe have the position and the time of the finger's landing. A
+// swipe down from the top of a book's page has the action kMenu, and a swipe in
+// a menu has the action kNone.
 struct ScreenPress {
   Action action = Action::kNone;
   GlyphPanel::Press press = {};
@@ -26,6 +27,11 @@ struct ScreenPress {
   std::uint16_t across = 0;
   std::uint16_t down = 0;
 };
+
+// Returns whether `press` is a held button (HoldActionOf()).
+constexpr bool IsHold(const ScreenPress& press) noexcept {
+  return press.action == Action::kSkipAhead || press.action == Action::kSkipBack;
+}
 
 // Returns the event from which Read() made `press`. For a swipe, this is the
 // finger's landing.
@@ -72,10 +78,12 @@ class ScreenInput final {
   std::optional<MenuInput> FollowMenu(const core::InputEvent& event, MenuGestures gestures) noexcept {
     return menuFinger_.Read(event, gestures);
   }
-  // Returns the press for a button's press or for a landing, and nothing for
-  // other events. `onPage` is whether the panel shows a book's page. Read()
-  // then also returns a press for a tap of the menu key. It returns nothing for
-  // a landing on the top edge, and FollowEdge() follows the finger.
+  // Returns the press for a button's press, a held button, or a landing, and
+  // nothing for other events. `onPage` is whether the panel shows a book's page.
+  // Read() then also returns a press for a tap of the menu key. It returns
+  // nothing for a landing on the top edge, and FollowEdge() follows the finger.
+  // It ignores a held button on a book's page, and also if the newest press in
+  // the queue is a touch or another button's press.
   [[nodiscard]] std::optional<ScreenPress> Read(const core::InputEvent& event, bool onPage,
                                                 Swipe swipe = Swipe::kNone) noexcept;
 
@@ -103,17 +111,19 @@ class ScreenInput final {
   // time, also while the panel adds the grays. If the screen draws the same page
   // again, the first time stays.
   void Shown(std::uint64_t shownAtUs) noexcept;
-  // Drops the early presses at the head of the queue, and returns whether a press
-  // is left. Call this before each press that you take, because one press can
-  // decide whether the next is early. For example, Confirm can open the menu
-  // over a page that is not shown yet, and Down then moves the mark.
+  // Drops the early presses at the head of the queue, each with its hold, and
+  // returns whether a press is left. Call this before each press that you take,
+  // because one press can decide whether the next is early. For example, Confirm
+  // can open the menu over a page that is not shown yet, and Down then moves the
+  // mark.
   [[nodiscard]] bool Ready() noexcept;
   // Removes the oldest press, returns it, and logs it if it is a touch. A tap
-  // gets the action of its position on a book's page (PageTouchAction()).
+  // gets the action of its position on a book's page (PageTouchAction()). Also
+  // removes the hold that follows the press, because a book's page ignores it.
   ScreenPress PopForPage(core::TraceStream& stream, std::string_view who) noexcept;
   // Removes the next button's press and returns it for the screen that follows,
-  // or returns nothing if none is left. Drops the taps and swipes, because the
-  // reader made them on this screen.
+  // or returns nothing if none is left. Drops the touches and the holds, because
+  // the reader made them on this screen.
   std::optional<core::InputEvent> NextInput() noexcept;
   // Empties the queue, but still follows a finger on the top edge: when it
   // lifts, it can restart a panel that failed.
@@ -131,6 +141,8 @@ class ScreenInput final {
   // Returns whether `press` came before the panel showed the page that the press
   // would act on.
   bool Early(const ScreenPress& press) const noexcept;
+  // Removes the oldest press and the hold that follows it, and returns the press.
+  ScreenPress PopWithHold() noexcept;
 
   std::array<ScreenPress, kCapacity> waiting_{};
   std::size_t at_ = 0;

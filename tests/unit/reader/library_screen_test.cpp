@@ -496,10 +496,10 @@ TEST(LibraryScreen, ReadsTheTitleAgainWhereAnotherEpubHasTakenABooksPlace) {
                                   [](const auto& read) { return read.path == bn::reader::LibraryIndex::kPath; }));
 }
 
-// A card with 40 books that have titles. Each read takes `readUs`.
+// A card with `count` books that have titles. Each read takes `readUs`.
 struct TitledLibrary : Library {
-  explicit TitledLibrary(std::uint64_t readUs, bn::core::DisplaySize panel = kSmallPanel)
-      : Library(panel), names(PutMany(40)) {
+  explicit TitledLibrary(std::uint64_t readUs, bn::core::DisplaySize panel = kSmallPanel, std::size_t count = 40)
+      : Library(panel), names(PutMany(count)) {
     for (const std::string& name : names) {
       device.storage.Put("/books/" + name, bn::test::EpubNamed("The " + name, "Its Author"));
     }
@@ -2156,6 +2156,119 @@ TEST(LibraryScreen, ShowsEachPageOfAThousandBooksAndListsTheFolderAtMostOnceForE
   library.Settle();
   EXPECT_EQ(library.screen.List().Mark(), 0U);
   EXPECT_EQ(library.Rows(), Labels(names, 0, library.screen.List().ShownPage().count));
+}
+
+TEST(LibraryScreen, SkipsTenPagesWhileLeftOrRightIsHeldAndStopsAtTheEndsOfTheList) {
+  Library library;
+  const std::vector<std::string> names = library.PutMany(250);
+  ASSERT_TRUE(library.desk.Start(library.device.stream, "library"));
+  library.screen.Enter(false, 8, false);
+  library.Settle();
+  const std::size_t pages = library.screen.List().ShownPage().pages;
+  const std::size_t rows = library.screen.List().ShownPage().count;
+  ASSERT_GT(pages, 40U);
+  // Presses `button`, and sends its hold after the panel has shown page `pressed`.
+  // Expects the skip to end on page `held`. Returns how many times the library
+  // listed the folder for the skip.
+  const auto hold = [&library, &names](Button button, std::size_t pressed, std::size_t held) {
+    library.screen.OnInput({.button = button, .kind = InputEventKind::kPress});
+    library.Settle();
+    EXPECT_EQ(library.screen.List().ShownPage().number, pressed);
+    const std::size_t listings = library.screen.Listings();
+    library.screen.OnInput({.button = button, .kind = InputEventKind::kHold});
+    library.Settle();
+    library.screen.OnInput({.button = button, .kind = InputEventKind::kRelease});
+    library.Settle();
+    const bn::ui::Menu::Page page = library.screen.List().ShownPage();
+    EXPECT_EQ(page.number, held);
+    EXPECT_EQ(library.screen.List().Mark(), page.first);
+    EXPECT_EQ(library.Rows(), Labels(names, page.first, page.count)) << "page " << page.number;
+    return library.screen.Listings() - listings;
+  };
+  // Each listing keeps the next kMostListed names, and the hold moves nine pages,
+  // so a skip needs at most this many listings.
+  const std::size_t most = (10 * rows / LibraryScreen::kMostListed) + 1;
+  std::size_t at = 0;
+  for (; at + 10 < pages; at += 10) {
+    EXPECT_LE(hold(Button::kRight, at + 1, at + 10), most) << "from page " << at;
+  }
+  // Fewer than ten pages remain.
+  static_cast<void>(hold(Button::kRight, (at + 1) % pages, pages - 1));
+  // On the last page, the press of Right wraps to the first page, and its hold
+  // returns to the last.
+  EXPECT_LE(hold(Button::kRight, 0, pages - 1), 1U);
+  for (at = pages - 1; at > 10; at -= 10) {
+    EXPECT_LE(hold(Button::kLeft, at - 1, at - 10), most) << "from page " << at;
+  }
+  if (at > 0) {
+    static_cast<void>(hold(Button::kLeft, at - 1, 0));
+  }
+  EXPECT_LE(hold(Button::kLeft, pages - 1, 0), 1U);
+
+  // Both the press and its hold wait in the queue.
+  library.screen.OnInput({.button = Button::kRight, .kind = InputEventKind::kPress});
+  library.screen.OnInput({.button = Button::kRight, .kind = InputEventKind::kHold});
+  library.Settle();
+  EXPECT_EQ(library.Rows(), Labels(names, 10 * rows, rows));
+}
+
+TEST(LibraryScreen, ReadsTheTitlesOfThePageThatAHoldEndsOnAndNoneOnTheWay) {
+  using Op = bn::test::FakeDisplay::Op;
+  TitledLibrary library(1000, kSmallPanel, 100);
+  library.screen.Enter(false, 8, true);
+  library.Settle();
+  const std::size_t rows = library.screen.List().ShownPage().count;
+  ASSERT_GT(library.screen.List().ShownPage().pages, 11U);
+  library.screen.OnInput({.button = Button::kRight, .kind = InputEventKind::kPress});
+  library.Settle();
+  const std::size_t refreshes = library.device.display.Count(Op::kRefresh);
+  library.device.storage.reads.clear();
+  library.screen.OnInput({.button = Button::kRight, .kind = InputEventKind::kHold});
+  for (int turn = 0; turn < 10000 && library.device.display.Count(Op::kRefresh) == refreshes; ++turn) {
+    library.device.display.busy = false;
+    library.screen.Tick();
+  }
+  EXPECT_EQ(library.screen.List().ShownPage().number, 10U);
+  EXPECT_EQ(library.Rows(), library.Titles(10 * rows, rows)) << "its first drawing has them";
+  library.Settle();
+  EXPECT_EQ(library.device.display.Count(Op::kRefresh), refreshes + 1);
+  // The library opens the page's books first, and then only other books whose
+  // names it holds.
+  std::vector<std::string> opened;
+  for (const auto& read : library.device.storage.reads) {
+    if (read.path.starts_with("/books/") && std::ranges::find(opened, read.path) == opened.end()) {
+      opened.push_back(read.path);
+    }
+  }
+  ASSERT_GE(opened.size(), rows);
+  for (std::size_t row = 0; row < rows; ++row) {
+    EXPECT_EQ(opened[row], "/books/" + library.names[(10 * rows) + row]);
+  }
+  const bn::reader::LibraryList& books = library.screen.Books();
+  std::vector<std::string> held;
+  for (std::size_t index = books.First(); index < books.First() + books.Held(); ++index) {
+    held.push_back("/books/" + std::string(books.NameAt(index)));
+  }
+  EXPECT_TRUE(std::ranges::all_of(
+      opened, [&held](const std::string& path) { return std::ranges::find(held, path) != held.end(); }));
+}
+
+TEST(LibraryScreen, TurnsOnlyOnePageAtAHoldInAListOfTenPagesOrFewer) {
+  Library library;
+  library.PutMany(20);
+  ASSERT_TRUE(library.desk.Start(library.device.stream, "library"));
+  library.screen.Enter(false, 8, false);
+  library.Settle();
+  const std::size_t pages = library.screen.List().ShownPage().pages;
+  ASSERT_GT(pages, 3U);
+  ASSERT_LE(pages, 10U);
+  for (std::size_t turn = 1; turn <= pages; ++turn) {
+    library.screen.OnInput({.button = Button::kRight, .kind = InputEventKind::kPress});
+    library.Settle();
+    library.screen.OnInput({.button = Button::kRight, .kind = InputEventKind::kHold});
+    library.Settle();
+    EXPECT_EQ(library.screen.List().ShownPage().number, turn % pages);
+  }
 }
 
 TEST(LibraryScreen, OpensWithTheMarkOnTheOpenBookWhateverItsNameIs) {

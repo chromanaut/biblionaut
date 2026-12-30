@@ -1,5 +1,5 @@
 screen menu-license --device x3 --margin 24 --size 30
-image screen-menu-license-x3.png: 528x792, x3, margin 24, 4 levels: glyphs 492, checksum 3e9aea7d
+image screen-menu-license-x3.png: 528x792, x3, margin 24, 4 levels: glyphs 509, checksum 89814aeb
 text 24 41 149 sans bold 30 |ESP-IDF
 area 0 64 528 67 ink 3
 text 24 103 453 sans regular 22 |Apache License Version 2.0, January 2004
@@ -19,6 +19,7 @@ text 25 643 425 sans regular 22 |acting entity and all other entities that
 text 25 673 429 sans regular 22 |control, are controlled by, or are under
 area 0 703 528 705 ink 3
 text 26 735 153 sans regular 22 |Page 1 of 15
+text 282 735 504 sans regular 22 |Hold to skip 10 pages
 area 0 747 528 750 ink 3
 area 132 747 134 792 ink 2
 area 264 747 266 792 ink 2

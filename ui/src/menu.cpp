@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <utility>
 
 #include "ui/actions.h"
 
@@ -16,6 +17,7 @@ std::int32_t MenuRoom::RowHeight(const MenuItem& item) const noexcept {
 
 void Menu::Open(std::uint16_t top) noexcept {
   depth_ = 0;
+  EndTurn();
   Enter(top);
 }
 
@@ -67,6 +69,7 @@ void Menu::Hold() noexcept {
 }
 
 Menu::Result Menu::Act(Action action) noexcept {
+  const std::optional<Turn> turned = std::exchange(turned_, std::nullopt);
   if (!IsOpen()) {
     return Result::kNothing;
   }
@@ -94,9 +97,13 @@ Menu::Result Menu::Act(Action action) noexcept {
         return Result::kNothing;
       }
       const bool forward = action == Action::kNext || action == Action::kNextChapter;
+      turned_ = Turn{.from = level.mark, .hold = forward ? Action::kSkipAhead : Action::kSkipBack};
       level.mark = forward ? shown.after : shown.before;
       return Result::kMoved;
     }
+    case Action::kSkipAhead:
+    case Action::kSkipBack:
+      return turned && turned->hold == action ? Skip(turned->from, action == Action::kSkipAhead) : Result::kNothing;
     case Action::kSelect:
       return ActOnMark();
     case Action::kBack:
@@ -106,6 +113,25 @@ Menu::Result Menu::Act(Action action) noexcept {
       return Result::kClosed;
   }
   return Result::kNothing;
+}
+
+Menu::Result Menu::Skip(std::size_t from, bool ahead) noexcept {
+  std::size_t& mark = levels_[depth_ - 1].mark;
+  const std::size_t was = mark;
+  // Count from the page before the press, because the press can wrap around the
+  // list.
+  MarkAt(from);
+  Page page = ShownPage();
+  if (!page.Skips()) {
+    mark = was;
+    return Result::kNothing;
+  }
+  for (std::size_t turn = 0; turn < kSkipPages && page.number != (ahead ? page.pages - 1 : 0); ++turn) {
+    mark = ahead ? page.after : page.before;
+    page = ShownPage();
+  }
+  mark = page.first;
+  return mark == was ? Result::kNothing : Result::kMoved;
 }
 
 Menu::Result Menu::ActOnMark() noexcept {
@@ -142,6 +168,7 @@ Menu::Result Menu::Follow(MenuAfter after) noexcept {
 }
 
 Menu::Result Menu::Tap(MenuTap tap) noexcept {
+  EndTurn();
   if (!IsOpen()) {
     return Result::kNothing;
   }

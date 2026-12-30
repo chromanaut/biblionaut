@@ -30,10 +30,11 @@ The [book viewer's menu](book-menu.md) and the [settings beside the library](scr
 
 Each device maps its keys to these buttons.
 For example, the T5's two buttons act as Right and Left ([The T5](t5.md)).
-Releasing or holding a button produces no action.
+Releasing a button produces no action.
+Holding Right, Left, Down, or Up produces an action only in a list of several pages ([Skipping pages](#skipping-pages)).
 The application handles the Power button.
 
-No button produces the last action, *menu*.
+No button produces the action *menu*.
 It comes from a swipe or from a [menu key](screen-input.md#from-an-event-to-a-press).
 On a page of a book, select also opens the menu.
 
@@ -56,6 +57,7 @@ When the reader chooses an option or an action, the screen decides whether the m
 |---|---|
 | next, previous | Mark the next or previous item, wrapping around the list |
 | next chapter, previous chapter | Show the next or previous page of a long list, wrapping around the list, and mark its first item |
+| skip ahead, skip back | Skip pages of a long list, and mark the first item of the page reached ([Skipping pages](#skipping-pages)) |
 | select | Act on the marked item |
 | back | Return to the list that opened this list. In the top list, close the menu |
 | menu | Close the menu |
@@ -112,6 +114,27 @@ A row without text for one of its lines still has its full height.
 To find a page, the menu normally has to visit every item.
 It calculates the page directly if the screen states that every row has one line (`MenuSingleLine()`), or that every row has room for a second (`MenuAllSecond()`).
 Such a list must not have headings, bars, or rows that only show a figure, because they change the height of a row.
+
+### Skipping pages
+
+In a list of more than `Menu::kSkipPages` pages, the reader can hold a button that turns a page to skip that many pages.
+On the X4 and the X3, these buttons are Right and Left.
+On a device without a row of buttons below the page, every navigation button turns a page ([The mark](#the-mark)).
+On a device with a row of buttons below the page, the foot of the list tells the reader so.
+
+The press turns one page immediately, because the menu does not wait to see whether the button stays down.
+After `core::kHoldUs`, the hold produces the action skip ahead or skip back (`ui::HoldActionOf()`), and the menu turns the other pages.
+The skip therefore ends `kSkipPages` pages from the page on which the reader pressed the button.
+
+- **A skip stops at the first or the last page.**
+  If the press wrapped around the list, the hold returns to the end of the list where the press began.
+- **A hold skips once**, however long the button stays down.
+- **A hold has an effect only if its own press turned a page.**
+  Down on an X4 moves the mark, so a hold of Down does nothing there.
+  Another press or a tap between the press and the hold cancels the hold.
+
+For a skip, the menu finds each page on the way.
+It therefore visits every item of the list once for each page, unless it can calculate the pages directly.
 
 ## A menu on a screen
 
@@ -182,6 +205,8 @@ From the top of the page down, a list has these parts:
   A list can repeat a group's heading on each page that continues the group (`MenuRepeatsHeadings()`), if the page has room for the heading and a row.
   A list whose rows have bold labels can have headings in white on black (`MenuInvertsHeadings()`), because a plain heading would look like one more label.
 - **A foot** with the number of the page, if the list has several pages.
+  Above a row of buttons, the foot of a list in which a hold [skips pages](#skipping-pages) also says "Hold to skip 10 pages".
+  The drawer omits this text if it does not fit beside the number, and while the mark is on the tabs, because the buttons then change the tab.
 - **Hints**, on a device with a row of buttons below the page: a strip that shows the effect of each button directly above the button.
 
 The drawer shortens a text that is too long for its room, and ends the text with an ellipsis.

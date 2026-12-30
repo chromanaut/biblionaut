@@ -9,9 +9,10 @@
 // the menu. A screen that handles actions works with the buttons of every
 // device. docs/menus.md lists the action of each button.
 //
-// A button's press produces its action (ActionOf()). Releasing or holding the
-// button produces none. The application handles the Power button, which has no
-// action.
+// A button's press produces its action (ActionOf()). Releasing the button
+// produces none. Holding Right or Left produces another action, which only a
+// list of several pages uses (HoldActionOf()). The application handles the Power
+// button, which has no action.
 //
 // On a device with a touch screen, the position of a tap on a book's page
 // decides the action (PageTouchAction()), and a swipe down from the top edge
@@ -29,6 +30,8 @@ enum class Action : std::uint8_t {
   kMenu,  // Opens the menu, or closes it. No button produces it, only a swipe down or the menu key.
   kSelect,
   kBack,
+  kSkipAhead,  // Right or Down, held in a list of several pages (HoldActionOf()).
+  kSkipBack,   // Left or Up, held in such a list.
 };
 
 // Returns the action's name for a log, such as "next chapter".
@@ -36,6 +39,11 @@ const char* ActionName(Action action) noexcept;
 
 // Returns the action of a button's press, and kNone for any other event.
 Action ActionOf(const core::InputEvent& event) noexcept;
+
+// Returns kSkipAhead for a hold of Right or Down, kSkipBack for a hold of Left or
+// Up, and kNone for any other event. The press of the button has already produced
+// its own action. Menu ignores the hold if that action turned no page.
+Action HoldActionOf(const core::InputEvent& event) noexcept;
 
 // Returns the action of a tap on a book's page: kPrevious on the left third,
 // and kNext elsewhere. `across` is in thousandths of the page's width, in
@@ -87,7 +95,8 @@ struct MenuInput {
 // Read() returns each event immediately, so that a slider can follow the
 // finger. The exception is a finger that lands at the left edge, where a swipe
 // to go back can begin. Read() returns nothing while a gesture is not complete,
-// or if a drag is not a swipe.
+// or if a drag is not a swipe. It also returns
+// nothing for a held button, except in a list of several pages.
 class MenuFinger final {
  public:
   std::optional<MenuInput> Read(const core::InputEvent& event, MenuGestures gestures) noexcept;

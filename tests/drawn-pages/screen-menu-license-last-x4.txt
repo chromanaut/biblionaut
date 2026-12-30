@@ -1,5 +1,5 @@
 screen menu-license-last --device x4 --margin 8 --size 30
-image screen-menu-license-last-x4.png: 480x800, x4, margin 8, 4 levels: glyphs 414, checksum c7c1f174
+image screen-menu-license-last-x4.png: 480x800, x4, margin 8, 4 levels: glyphs 431, checksum 675b5589
 text 20 35 131 sans bold 26 |ESP-IDF
 area 0 54 480 57 ink 3
 text 22 93 459 sans regular 22 |use this ﬁle except in compliance with the
@@ -18,6 +18,7 @@ text 22 513 419 sans regular 22 |permissions and limitations under the
 text 22 543 103 sans regular 22 |License.
 area 0 711 480 713 ink 3
 text 22 743 162 sans regular 22 |Page 15 of 15
+text 238 743 460 sans regular 22 |Hold to skip 10 pages
 area 0 755 480 758 ink 3
 area 120 755 122 800 ink 2
 area 240 755 242 800 ink 2

@@ -206,17 +206,23 @@ void LibraryScreen::ShowMark() noexcept {
     }
     return;
   }
-  // The next page begins after a book that the list holds, and the previous
-  // page ends before such a book, so list the books after or before its name.
+  // List the books next to the name that the list holds nearest to the page. The
+  // next and the previous page need one listing. A page that the reader skips to
+  // can need several, and Listed() returns here after each one.
   const std::size_t end = page.first + page.count;
+  const std::size_t heldEnd = list_.First() + list_.Held();
+  const std::size_t from = std::clamp(page.first, list_.First(), heldEnd);
+  const std::size_t to = std::clamp(end, list_.First(), heldEnd);
   if (page.first == 0) {
     BeginListing({.from = From::kStart, .after = kRows});
   } else if (end >= list_.MenuCount(0)) {
     BeginListing({.from = From::kEnd, .before = kRows});
-  } else if (const ListedBook* before = list_.At(page.first - 1); before != nullptr) {
-    BeginListing({.from = From::kPastName, .name = before->name, .read = before->read, .after = kRows});
-  } else if (const ListedBook* after = list_.At(end); after != nullptr) {
-    BeginListing({.from = From::kName, .name = after->name, .read = after->read, .before = kRows});
+  } else if (from > list_.First()) {
+    const ListedBook& before = list_.Books(from - 1, 1).front();
+    BeginListing({.from = From::kPastName, .name = before.name, .read = before.read, .after = kRows});
+  } else if (to < heldEnd) {
+    const ListedBook& after = list_.Books(to, 1).front();
+    BeginListing({.from = From::kName, .name = after.name, .read = after.read, .before = kRows});
   } else {
     // This happens only if the books changed while the library listed them.
     menu_.TheMenu().MarkAt(0);

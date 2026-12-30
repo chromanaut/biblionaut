@@ -371,6 +371,9 @@ BookViewer::Asked BookViewer::AskedOf(ui::Action action) noexcept {
     case ui::Action::kBack:
       return Asked::kLibrary;
     case ui::Action::kNone:
+    case ui::Action::kSkipAhead:
+    case ui::Action::kSkipBack:
+      // Only a list skips pages.
       break;
   }
   return Asked::kNothing;

@@ -136,6 +136,9 @@ TEST(ControlPage, MarksTheRowAboveOrBelowAndChangesTheMarkedOneByItsStepWithinIt
   EXPECT_EQ(sliders[1].value, 3);
   EXPECT_EQ(sliders[0].value, 45);
   EXPECT_EQ(page.Act(Action::kNone), Result::kNothing);
+  // Only a list has pages to skip.
+  EXPECT_EQ(page.Act(Action::kSkipBack), Result::kNothing);
+  EXPECT_EQ(sliders[1].value, 3);
   EXPECT_EQ(page.Act(Action::kBack), Result::kLeft);
   EXPECT_EQ(page.Act(Action::kMenu), Result::kLeft);
 }

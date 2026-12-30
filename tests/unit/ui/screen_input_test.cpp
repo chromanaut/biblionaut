@@ -16,6 +16,7 @@
 
 namespace {
 
+using bn::core::Button;
 using bn::core::InputEvent;
 using bn::core::InputEventKind;
 using bn::ui::Action;
@@ -42,6 +43,72 @@ TEST(ScreenInput, KeepsTheOldestPressWhenFullAndReusesTheFreedSlot) {
   EXPECT_EQ(touch.across, 321U);
   EXPECT_EQ(touch.down, 456U);
   EXPECT_TRUE(input.Empty());
+}
+
+// Passes an event of `button` to Read(), and queues the result, as a screen does.
+// Returns whether Read() returned a press.
+bool Send(ScreenInput& input, Button button, InputEventKind kind, bool onPage = false) {
+  const auto press = input.Read({.timeUs = 5, .button = button, .kind = kind}, onPage);
+  return press && input.Push(*press);
+}
+
+TEST(ScreenInput, KeepsAHoldOnlyRightAfterItsOwnPress) {
+  using enum InputEventKind;
+  ScreenInput input;
+  ASSERT_TRUE(Send(input, Button::kRight, kPress));
+  EXPECT_TRUE(Send(input, Button::kRight, kHold));
+  EXPECT_FALSE(Send(input, Button::kRight, kRelease));
+  EXPECT_EQ(input.Pop().action, Action::kNextChapter);
+  const ScreenPress hold = input.Pop();
+  EXPECT_EQ(hold.action, Action::kSkipAhead);
+  EXPECT_TRUE(bn::ui::IsHold(hold));
+  EXPECT_EQ(bn::ui::EventOf(hold).kind, kHold);
+  EXPECT_EQ(bn::ui::EventOf(hold).button, Button::kRight);
+  EXPECT_EQ(bn::ui::EventOf(hold).timeUs, 5U);
+  // The screen can have taken the press from the queue before the hold arrives.
+  EXPECT_TRUE(Send(input, Button::kLeft, kHold));
+  EXPECT_EQ(input.Pop().action, Action::kSkipBack);
+  EXPECT_TRUE(input.Empty());
+
+  // Read() drops a hold if another button's press or a touch came after the press.
+  ASSERT_TRUE(Send(input, Button::kRight, kPress));
+  ASSERT_TRUE(Send(input, Button::kConfirm, kPress));
+  EXPECT_FALSE(Send(input, Button::kRight, kHold));
+  ASSERT_TRUE(Send(input, Button::kRight, kPress));
+  ASSERT_TRUE(input.Push({.touch = true}));
+  EXPECT_FALSE(Send(input, Button::kRight, kHold));
+  // Confirm has no action for a hold.
+  ASSERT_TRUE(Send(input, Button::kConfirm, kPress));
+  EXPECT_FALSE(Send(input, Button::kConfirm, kHold));
+}
+
+TEST(ScreenInput, LeavesAHoldToTheListItBeganIn) {
+  using enum InputEventKind;
+  bn::test::TraceFixture<8> trace;
+  bn::test::FakeSink sink;
+  bn::core::TraceStream stream(trace.tracer, sink);
+  ScreenInput input;
+  // A book's page ignores a hold, whether the hold arrives while the panel shows
+  // the page, or already waits in the queue.
+  ASSERT_TRUE(Send(input, Button::kRight, kPress, true));
+  EXPECT_FALSE(Send(input, Button::kRight, kHold, true));
+  EXPECT_TRUE(Send(input, Button::kRight, kHold));
+  ASSERT_TRUE(Send(input, Button::kDown, kPress));
+  EXPECT_EQ(input.PopForPage(stream, "book").action, Action::kNextChapter);
+  EXPECT_EQ(input.PopForPage(stream, "book").action, Action::kNext);
+  EXPECT_TRUE(input.Empty());
+
+  // The next screen receives the presses, but not the hold.
+  ASSERT_TRUE(Send(input, Button::kRight, kPress));
+  ASSERT_TRUE(Send(input, Button::kRight, kHold));
+  ASSERT_TRUE(Send(input, Button::kDown, kPress));
+  const InputEvent right = input.NextInput().value_or(InputEvent{});
+  EXPECT_EQ(right.kind, kPress);
+  EXPECT_EQ(right.button, Button::kRight);
+  const InputEvent down = input.NextInput().value_or(InputEvent{});
+  EXPECT_EQ(down.kind, kPress);
+  EXPECT_EQ(down.button, Button::kDown);
+  EXPECT_FALSE(input.NextInput());
 }
 
 TEST(ScreenInput, DropsTheTapsThatLandedBeforeThePictureAppearedAndNoOtherPress) {
@@ -93,6 +160,24 @@ TEST(ScreenInput, DropsTheButtonsThatTurnPagesBeforeAChosenPageAndNoOtherButton)
   input.DropTapsAndTurnsUntilShown();
   input.DropTapsUntilShown();
   EXPECT_TRUE(left(Action::kNext, 31));
+}
+
+TEST(ScreenInput, DropsAnEarlyPageTurnWithItsHoldAndKeepsBothForAList) {
+  using enum InputEventKind;
+  ScreenInput input;
+  input.DropTapsAndTurnsUntilShown();
+  ASSERT_TRUE(Send(input, Button::kRight, kPress));
+  ASSERT_TRUE(Send(input, Button::kRight, kHold));
+  EXPECT_FALSE(input.Ready());
+  EXPECT_TRUE(input.Empty());
+  // A button in a list counts before the panel shows the list.
+  input.DropTapsUntilShown();
+  ASSERT_TRUE(Send(input, Button::kRight, kPress));
+  ASSERT_TRUE(Send(input, Button::kRight, kHold));
+  ASSERT_TRUE(input.Ready());
+  EXPECT_EQ(input.Pop().action, Action::kNextChapter);
+  ASSERT_TRUE(input.Ready());
+  EXPECT_EQ(input.Pop().action, Action::kSkipAhead);
 }
 
 TEST(ScreenInput, KeepsAnEarlyPressBehindOneToActOn) {

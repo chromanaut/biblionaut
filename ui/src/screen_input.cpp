@@ -14,7 +14,9 @@ core::InputEvent EventOf(const ScreenPress& press) noexcept {
   }
   return {.timeUs = press.press.atUs,
           .button = press.press.button,
-          .kind = press.touch ? core::InputEventKind::kTouch : core::InputEventKind::kPress,
+          .kind = press.touch     ? core::InputEventKind::kTouch
+                  : IsHold(press) ? core::InputEventKind::kHold
+                                  : core::InputEventKind::kPress,
           .across = press.across,
           .down = press.down};
 }
@@ -79,8 +81,12 @@ std::optional<ScreenPress> ScreenInput::Read(const core::InputEvent& event, bool
     return ScreenPress{.action = Action::kMenu, .press = {.atUs = event.timeUs}, .bezelTap = true};
   }
   const bool touch = event.kind == core::InputEventKind::kTouch;
-  const Action action = ActionOf(event);
+  const bool held = event.kind == core::InputEventKind::kHold;
+  const Action action = held ? HoldActionOf(event) : ActionOf(event);
   if (action == Action::kNone && !touch) {
+    return std::nullopt;
+  }
+  if (held && (onPage || (!Empty() && waiting_[(at_ + count_ - 1) % kCapacity].press.button != event.button))) {
     return std::nullopt;
   }
   const ScreenPress press = {.action = action,
@@ -138,20 +144,30 @@ bool ScreenInput::Early(const ScreenPress& press) const noexcept {
     case Action::kSelect:
     case Action::kBack:
     case Action::kMenu:
+    case Action::kSkipAhead:
+    case Action::kSkipBack:
       break;
   }
   return false;
 }
 
+ScreenPress ScreenInput::PopWithHold() noexcept {
+  const ScreenPress oldest = Pop();
+  if (!Empty() && IsHold(waiting_[at_])) {
+    Pop();
+  }
+  return oldest;
+}
+
 bool ScreenInput::Ready() noexcept {
   while (!Empty() && Early(waiting_[at_])) {
-    Pop();
+    PopWithHold();
   }
   return !Empty();
 }
 
 ScreenPress ScreenInput::PopForPage(core::TraceStream& stream, std::string_view who) noexcept {
-  ScreenPress oldest = Pop();
+  ScreenPress oldest = PopWithHold();
   if (oldest.touch) {
     if (oldest.swipe == Swipe::kNone) {
       oldest.action = PageTouchAction(oldest.across);
@@ -162,7 +178,7 @@ ScreenPress ScreenInput::PopForPage(core::TraceStream& stream, std::string_view 
 }
 
 std::optional<core::InputEvent> ScreenInput::NextInput() noexcept {
-  while (TouchNext()) {
+  while (!Empty() && (waiting_[at_].touch || IsHold(waiting_[at_]))) {
     Pop();
   }
   if (Empty()) {

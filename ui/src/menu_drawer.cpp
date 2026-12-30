@@ -1,7 +1,9 @@
 #include "ui/menu_drawer.h"
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <functional>
 #include <span>
 #include <string>
@@ -165,8 +167,14 @@ MenuDrawer::Spots MenuDrawer::Draw(const Menu& menu, GlyphPanel& panel, std::uin
     parts.PlaceHints(hints);
   }
   if (page.pages > 1) {
-    parts.PlaceFoot({.number = page.number, .pages = page.pages, .touch = frame.ForFinger()}, RowsBottom(look, frame),
-                    spots.parts);
+    // The foot is directly above the two buttons that skip pages. While the mark
+    // is on the tabs, those buttons change the tab instead.
+    std::array<char, 40> hold{};
+    if (page.Skips() && frame.hints && !tabsMarked) {
+      std::snprintf(hold.data(), hold.size(), "Hold to skip %zu pages", Menu::kSkipPages);
+    }
+    parts.PlaceFoot({.number = page.number, .pages = page.pages, .touch = frame.ForFinger(), .hold = hold.data()},
+                    RowsBottom(look, frame), spots.parts);
   }
   // Places the heading of item `index` above the next row.
   const auto placeHeading = [&](std::size_t index) {

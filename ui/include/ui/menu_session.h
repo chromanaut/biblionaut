@@ -64,7 +64,8 @@ class MenuSession final {
   // Acts on a touch, a swipe, or a button's press, and returns the effect on
   // the menu. Returns kMoved also if the press moved the mark to or from the
   // tabs. Returns kNothing if the press requested a tab, which TakeTab() then
-  // returns.
+  // returns. Also acts on a held button, which skips pages only if its own press
+  // turned a page.
   Menu::Result Take(const ScreenPress& press) noexcept;
 
   // Draws the page of the list that contains the mark, and stores the positions

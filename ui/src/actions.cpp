@@ -26,6 +26,10 @@ const char* ActionName(Action action) noexcept {
       return "select";
     case Action::kBack:
       return "back";
+    case Action::kSkipAhead:
+      return "skip ahead";
+    case Action::kSkipBack:
+      return "skip back";
   }
   return "?";
 }
@@ -53,6 +57,25 @@ Action ActionOf(const core::InputEvent& event) noexcept {
   return Action::kNone;
 }
 
+Action HoldActionOf(const core::InputEvent& event) noexcept {
+  if (event.kind != core::InputEventKind::kHold) {
+    return Action::kNone;
+  }
+  switch (event.button) {
+    case core::Button::kRight:
+    case core::Button::kDown:
+      return Action::kSkipAhead;
+    case core::Button::kLeft:
+    case core::Button::kUp:
+      return Action::kSkipBack;
+    case core::Button::kConfirm:
+    case core::Button::kBack:
+    case core::Button::kPower:
+      break;
+  }
+  return Action::kNone;
+}
+
 Action PageTouchAction(std::uint16_t across) noexcept {
   constexpr std::uint16_t kThird = 333;
   return across < kThird ? Action::kPrevious : Action::kNext;
@@ -72,6 +95,9 @@ bool SwipedDown(std::uint16_t fromAcross, std::uint16_t fromDown, std::uint16_t 
 
 std::optional<MenuInput> MenuFinger::Read(const core::InputEvent& event, MenuGestures gestures) noexcept {
   using enum core::InputEventKind;
+  if (event.kind == kHold && !gestures.paged) {
+    return std::nullopt;
+  }
   if (event.kind == kTouch || event.kind == kPress) {
     Cancel();
   }

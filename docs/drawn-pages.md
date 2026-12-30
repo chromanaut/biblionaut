@@ -70,6 +70,7 @@ At a margin of 8, the drawer leaves more space than that beside a row, so only t
 | `sleep-caption` | Each, 30 | Centered text at the foot of the page, in one line or two |
 | `sleep-band` | Each, 22 | The band over a page, without the battery level and the text that the band covers |
 | `battery-band` | Each, 38 | A band with a longer text |
+| `list-long` | X4 and X3, 30 | The second page of a list in which a held button skips pages, which the foot states |
 | `menu` | X4 and T5, 30, ragged | The menu's top list: with Library in a row on the X4, and in the title bar on the T5 |
 | `menu-statistics`, `menu-reset`, `menu-lifetime` | X4, 30, ragged | Pages of statistics that need no clock |
 | `menu-contents` | X4, 30 | Nested entries, and the current entry |
@@ -86,7 +87,7 @@ At a margin of 8, the drawer leaves more space than that beside a row, so only t
 | `menu-books` | Each, 34 | The library: the open book with its cover, its chapter, and its bar, and books in other states, with a cover, an empty frame, or neither |
 | `menu-light` | T5, 30 | One slider, with no mark |
 
-The first thirteen screens have made-up content, chosen to show many parts of the [menu drawer](menus.md#drawing-a-menu) in several states.
+The first fourteen screens have made-up content, chosen to show many parts of the [menu drawer](menus.md#drawing-a-menu) in several states.
 They do not show everything that it draws.
 For example, only the other screens show prose (`menu-license`), a row with a third line, a bar, or a picture (`menu-books`), the action of a note (`menu-no-books`), and the mark on the tabs (`menu-books-tabs`).
 

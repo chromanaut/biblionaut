@@ -630,6 +630,150 @@ TEST(Menu, TurnsThePagesOfALongListAroundTheListAndDoesNothingOnAShortOne) {
   EXPECT_TRUE(source.chosen.empty());
 }
 
+// A menu with an open list of `pages` pages, each with two items.
+struct LongList {
+  explicit LongList(std::size_t pages) {
+    auto& items = source.lists[FakeSource::kSize];
+    items.assign(2 * pages, {"item", {.kind = MenuItem::Kind::kOption}});
+    menu.UseRoom({.whole = 20, .footed = 20, .row = 10, .heading = 5, .most = 24});
+    menu.Open(FakeSource::kSize);
+  }
+  // Acts on a press of the button of `action`, and then on its hold.
+  Result Hold(Action action) {
+    static_cast<void>(menu.Act(action));
+    return menu.Act(action == Action::kNextChapter ? Action::kSkipAhead : Action::kSkipBack);
+  }
+
+  FakeSource source;
+  Menu menu{source};
+};
+
+TEST(Menu, SkipsTenPagesFromThePageOfThePressWhileItsButtonIsHeld) {
+  static_assert(Menu::kSkipPages == 10);
+  LongList list(30);
+  // The mark starts on the second item of its page, and ends on the first item of
+  // the new page.
+  list.menu.MarkAt(7);
+  EXPECT_EQ(list.Hold(Action::kNextChapter), Result::kMoved);
+  EXPECT_EQ(list.menu.Mark(), 26U);
+  EXPECT_EQ(list.menu.ShownPage().number, 13U);
+  // A second hold without a new press has no effect.
+  EXPECT_EQ(list.menu.Act(Action::kSkipAhead), Result::kNothing);
+  EXPECT_EQ(list.menu.Mark(), 26U);
+  EXPECT_EQ(list.Hold(Action::kPreviousChapter), Result::kMoved);
+  EXPECT_EQ(list.menu.Mark(), 6U);
+  EXPECT_TRUE(list.source.chosen.empty());
+
+  // Headings make the pages unequal, so the menu has to visit every item to
+  // divide the list.
+  for (std::size_t item = 0; item < 60; item += 7) {
+    list.source.lists[FakeSource::kSize][item].item.heading = true;
+  }
+  const std::vector<std::string> pages =
+      PagesOf(list.menu, {.whole = 20, .footed = 20, .row = 10, .heading = 5, .most = 24});
+  ASSERT_GT(pages.size(), 20U);
+  list.menu.MarkAt(0);
+  EXPECT_EQ(list.Hold(Action::kNextChapter), Result::kMoved);
+  const Menu::Page page = list.menu.ShownPage();
+  EXPECT_EQ(page.number, 10U);
+  EXPECT_EQ(list.menu.Mark(), page.first);
+  EXPECT_EQ(std::to_string(page.first) + "+" + std::to_string(page.count), pages[10]);
+}
+
+TEST(Menu, SkipsTenPagesOfProse) {
+  FakeSource source;
+  source.WriteProse(300);
+  Menu menu(source);
+  menu.Open(FakeSource::kProse);
+  menu.UseRoom(kProseRoom);
+  EXPECT_EQ(menu.Act(Action::kNextChapter), Result::kMoved);
+  EXPECT_EQ(menu.ShownPage().number, 1U);
+  EXPECT_EQ(menu.Act(Action::kSkipAhead), Result::kMoved);
+  EXPECT_EQ(menu.ShownPage().number, 10U);
+  EXPECT_EQ(menu.Mark(), menu.ShownPage().first);
+  EXPECT_EQ(menu.Act(Action::kPreviousChapter), Result::kMoved);
+  EXPECT_EQ(menu.Act(Action::kSkipBack), Result::kMoved);
+  EXPECT_EQ(menu.ShownPage().number, 0U);
+}
+
+TEST(Menu, StopsASkipAtTheFirstAndTheLastPage) {
+  LongList list(30);
+  list.menu.MarkAt(6);
+  EXPECT_EQ(list.Hold(Action::kPreviousChapter), Result::kMoved);
+  EXPECT_EQ(list.menu.Mark(), 0U);
+  list.menu.MarkAt(50);
+  EXPECT_EQ(list.Hold(Action::kNextChapter), Result::kMoved);
+  EXPECT_EQ(list.menu.Mark(), 58U);
+  // The press shows the last page, so the hold has nothing left to skip.
+  list.menu.MarkAt(57);
+  EXPECT_EQ(list.Hold(Action::kNextChapter), Result::kNothing);
+  EXPECT_EQ(list.menu.Mark(), 58U);
+
+  // A press on the last page wraps to the first page, and its hold returns to the
+  // last. The reverse is true for a press on the first page.
+  list.menu.MarkAt(59);
+  EXPECT_EQ(list.menu.Act(Action::kNextChapter), Result::kMoved);
+  EXPECT_EQ(list.menu.Mark(), 0U);
+  EXPECT_EQ(list.menu.Act(Action::kSkipAhead), Result::kMoved);
+  EXPECT_EQ(list.menu.Mark(), 58U);
+  list.menu.MarkAt(1);
+  EXPECT_EQ(list.menu.Act(Action::kPreviousChapter), Result::kMoved);
+  EXPECT_EQ(list.menu.Mark(), 58U);
+  EXPECT_EQ(list.menu.Act(Action::kSkipBack), Result::kMoved);
+  EXPECT_EQ(list.menu.Mark(), 0U);
+}
+
+TEST(Menu, SkipsPagesOnlyInAListOfMoreThanItSkips) {
+  LongList longer(11);
+  EXPECT_TRUE(longer.menu.ShownPage().Skips());
+  EXPECT_EQ(longer.Hold(Action::kNextChapter), Result::kMoved);
+  EXPECT_EQ(longer.menu.Mark(), 20U);
+  LongList shorter(10);
+  EXPECT_FALSE(shorter.menu.ShownPage().Skips());
+  EXPECT_EQ(shorter.Hold(Action::kNextChapter), Result::kNothing);
+  EXPECT_EQ(shorter.menu.Mark(), 2U);
+}
+
+TEST(Menu, SkipsPagesOnlyWhereTheActionBeforeTurnedOneTheSameWay) {
+  LongList list(30);
+  const auto skips = [&list] {
+    const std::size_t was = list.menu.Mark();
+    EXPECT_EQ(list.menu.Act(Action::kSkipAhead), Result::kNothing);
+    EXPECT_EQ(list.menu.Mark(), was);
+  };
+  skips();
+  static_cast<void>(list.menu.Act(Action::kPreviousChapter));
+  skips();
+  static_cast<void>(list.menu.Act(Action::kNextChapter));
+  static_cast<void>(list.menu.Act(Action::kNext));
+  skips();
+  static_cast<void>(list.menu.Act(Action::kNextChapter));
+  static_cast<void>(list.menu.Tap({}));
+  skips();
+  static_cast<void>(list.menu.Act(Action::kNextChapter));
+  list.menu.EndTurn();
+  skips();
+  static_cast<void>(list.menu.Act(Action::kNextChapter));
+  list.menu.Open(FakeSource::kSize);
+  skips();
+  list.menu.Close();
+  EXPECT_EQ(list.Hold(Action::kNextChapter), Result::kNothing);
+
+  // The library marks the same item again after it has listed the books, which
+  // must not cancel the skip.
+  list.menu.Open(FakeSource::kSize);
+  static_cast<void>(list.menu.Act(Action::kNextChapter));
+  list.menu.MarkAt(list.menu.Mark());
+  EXPECT_EQ(list.menu.Act(Action::kSkipAhead), Result::kMoved);
+  EXPECT_EQ(list.menu.Mark(), 20U);
+
+  // The list can become shorter between the press and its hold.
+  static_cast<void>(list.menu.Act(Action::kNextChapter));
+  list.source.lists[FakeSource::kSize].resize(3);
+  EXPECT_EQ(list.menu.Act(Action::kSkipAhead), Result::kNothing);
+  EXPECT_EQ(list.menu.Mark(), 2U);
+}
+
 TEST(Menu, ActsOnATappedItemAsSelectDoesOnTheMarkedOne) {
   FakeSource source;
   Menu menu(source);

@@ -37,15 +37,15 @@ In the [desktop window](panel-and-buttons.md#a-window-on-the-desktop), use the a
 |---|---|---|
 | Down | Shows the next page, or [the end of the book](#the-end-of-the-book) | Moves the mark to the next item, and from the last item to the first |
 | Up | Shows the previous page | Moves the mark to the previous item, and from the first item to the last |
-| Right | Shows the start of the next chapter, or [the end of the book](#the-end-of-the-book) | Shows the next page of a long list |
-| Left | Shows the start of the previous chapter | Shows the previous page of a long list |
+| Right | Shows the start of the next chapter, or [the end of the book](#the-end-of-the-book) | Shows the next page of a long list. Hold it to [skip pages](menus.md#skipping-pages) |
+| Left | Shows the start of the previous chapter | Shows the previous page of a long list. Hold it to skip pages |
 | Confirm | Opens the menu | Selects the marked item |
 | Back | Opens the [library](screens.md#the-library) | Returns to the previous list, or closes the menu from the first list |
 
 The navigation buttons act when you press them, and do not repeat while you hold them.
 The T5's two side buttons act as Right and Left.
 The A4 models and the Metalio devices have Up and Down instead.
-On all of these devices, no button selects an item of the menu, so each of these buttons turns the pages of a long list ([The mark](menus.md#the-mark)).
+On all of these devices, no button selects an item of the menu, so each of these buttons turns the pages of a long list ([The mark](menus.md#the-mark)), and skips pages if you hold it.
 If you press Back several times to close the menu, the extra presses do not open the library: the viewer ignores Back until the panel shows the page again.
 
 ### Touch controls

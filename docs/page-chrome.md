@@ -10,7 +10,7 @@ The line below shows the page's number, the title of the part of the book that t
 Each line takes its own height and a third of it from the page's text, between the margins.
 In Noto Serif at the ladder's smallest size, 22 pixels, a line is 30 pixels high and takes 40, so on an X4 with a margin of 8 the page's text is 464 by 704 pixels instead of 464 by 784.
 Where the two lines would leave the text less than half the panel's height, the page has neither.
-On the desktop, setting `BN_BOOK_LINES` to `off` leaves both lines out, and the desktop rejects a value other than `on` or `off`.
+On the desktop, setting `BN_BOOK_CHROME` to `off` leaves both lines out, and the desktop rejects a value other than `on` or `off`.
 
 `TakeRoom()` works this out and returns the room for one line, or 0 where a page has neither.
 The viewer calls it each time it chooses the faces.
@@ -105,4 +105,4 @@ The `PageChrome` tests in `tests/unit/reader/page_chrome_test.cpp` open books on
 - it checks that the titles serve no page after a failed read or where an anchor page is damaged, and that the damage costs only the entries whose ids are in that page or after it;
 - it checks the locations that the search saves for the importer, and that a page's search looks only for those that are not saved ([Saved contents locations](contents-places.md)).
 
-The `BookViewer` tests in `book_viewer_page_lines_test.cpp` and `book_viewer_page_numbers_test.cpp` check the lines on the pages that the viewer shows ([The book viewer](book-viewer.md#tests)).
+The `BookViewer` tests in `book_viewer_page_chrome_test.cpp` and `book_viewer_page_numbers_test.cpp` check the lines on the pages that the viewer shows ([The book viewer](book-viewer.md#tests)).

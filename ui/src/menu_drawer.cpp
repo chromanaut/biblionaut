@@ -348,37 +348,37 @@ void MenuDrawer::DrawBand(std::string_view text, GlyphPanel& panel, std::uint16_
   text_.PlaceLines(panel, text, look.styles.bold, lines.room, lines.top, lines.bottom, Align::kCenter);
 }
 
-std::int32_t MenuDrawer::PageLineRoom() noexcept {
-  const std::int32_t lineHeight = text_.PageLineStyle().lineHeight;
+std::int32_t MenuDrawer::PageChromeRoom() noexcept {
+  const std::int32_t lineHeight = text_.PageChromeStyle().lineHeight;
   return lineHeight + (lineHeight / 3);
 }
 
-void MenuDrawer::DrawPageLines(const PageLines& lines, GlyphPanel& panel, std::uint16_t margin) noexcept {
-  const ScreenText::Style style = text_.PageLineStyle();
+void MenuDrawer::DrawPageChrome(const PageChromeTexts& texts, GlyphPanel& panel, std::uint16_t margin) noexcept {
+  const ScreenText::Style style = text_.PageChromeStyle();
   const std::int32_t width = panel.PageWidth();
   const Room page{.left = margin, .right = width - margin};
 
   Room head = page.InBand(panel, margin, style.lineHeight);
-  if (!lines.battery.empty()) {
+  if (!texts.battery.empty()) {
     const std::size_t first = panel.Glyphs().size();
-    head.right = text_.Place(panel, lines.battery, style, head, margin, Align::kRight).left - style.lineHeight;
+    head.right = text_.Place(panel, texts.battery, style, head, margin, Align::kRight).left - style.lineHeight;
     panel.MarkPassing(first);
   }
-  if (!lines.head.empty()) {
-    text_.PlaceShortened(panel, lines.head, style, head.Middle(width), margin, Align::kCenter);
+  if (!texts.head.empty()) {
+    text_.PlaceShortened(panel, texts.head, style, head.Middle(width), margin, Align::kCenter);
   }
 
   const std::int32_t top = panel.PageHeight() - margin - style.lineHeight;
   const Room room = page.InBand(panel, top, style.lineHeight);
   Room between = room;
-  if (!lines.page.empty()) {
-    between.left = text_.Place(panel, lines.page, style, room, top).right + style.lineHeight;
+  if (!texts.page.empty()) {
+    between.left = text_.Place(panel, texts.page, style, room, top).right + style.lineHeight;
   }
-  if (!lines.progress.empty() && text_.Width(lines.progress, style) <= between.right - between.left) {
-    between.right = text_.Place(panel, lines.progress, style, between, top, Align::kRight).left - style.lineHeight;
+  if (!texts.progress.empty() && text_.Width(texts.progress, style) <= between.right - between.left) {
+    between.right = text_.Place(panel, texts.progress, style, between, top, Align::kRight).left - style.lineHeight;
   }
-  if (!lines.chapter.empty()) {
-    text_.PlaceShortened(panel, lines.chapter, style, between.Middle(width), top, Align::kCenter);
+  if (!texts.chapter.empty()) {
+    text_.PlaceShortened(panel, texts.chapter, style, between.Middle(width), top, Align::kCenter);
   }
 }
 

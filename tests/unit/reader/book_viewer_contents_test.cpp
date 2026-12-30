@@ -118,9 +118,9 @@ TEST(BookViewer, OpensTheContentsAtTheEntryOfThePageShown) {
   // With the lines above and below a page, the mark is on the entry that
   // titles the page. Without them, it is on the one nearest to the start of
   // the page's chapter.
-  for (const bool lines : {true, false}) {
+  for (const bool chrome : {true, false}) {
     Fixture fixture;
-    fixture.pageLines = lines;
+    fixture.pageChrome = chrome;
     fixture.image = ImageWithDigits();
     fixture.drawAhead = true;
     BookWithContents(fixture);
@@ -134,31 +134,31 @@ TEST(BookViewer, OpensTheContentsAtTheEntryOfThePageShown) {
       fixture.Go(Button::kBack);
       return at;
     };
-    EXPECT_EQ(mark(), 0U) << lines;
+    EXPECT_EQ(mark(), 0U) << chrome;
     // A page after the part begins, and the page before it again. The viewer
     // has drawn the page after each ahead, which another entry may title.
     fixture.Go(Button::kDown);
     fixture.Go(Button::kDown);
     ASSERT_GT(fixture.viewer->First().block, 12U);
-    EXPECT_EQ(mark(), lines ? 1U : 0U) << lines;
+    EXPECT_EQ(mark(), chrome ? 1U : 0U) << chrome;
     fixture.Go(Button::kUp);
     ASSERT_LT(fixture.viewer->First().block, 12U);
-    EXPECT_EQ(mark(), 0U) << lines;
+    EXPECT_EQ(mark(), 0U) << chrome;
     // The fourth chapter has no entry of its own: the last one before it.
     for (int chapter = 0; chapter < 3; ++chapter) {
       fixture.Go(Button::kRight);
     }
     ASSERT_EQ(fixture.Where(), "chapter 4 at 0+0");
-    EXPECT_EQ(mark(), 5U) << lines;
+    EXPECT_EQ(mark(), 5U) << chrome;
   }
 }
 
 TEST(BookViewer, TellsTheLibraryWhichPartOfTheBookThePageShownIsIn) {
   // With the lines above and below a page, the viewer knows which entry of the
   // contents titles the page. Without them, it does not.
-  for (const bool lines : {true, false}) {
+  for (const bool chrome : {true, false}) {
     Fixture fixture;
-    fixture.pageLines = lines;
+    fixture.pageChrome = chrome;
     fixture.image = ImageWithDigits();
     fixture.drawAhead = true;
     BookWithContents(fixture);
@@ -173,21 +173,21 @@ TEST(BookViewer, TellsTheLibraryWhichPartOfTheBookThePageShownIsIn) {
       fixture.Go(Button::kBack);
       return shown;
     };
-    EXPECT_EQ(part(), lines ? "one" : "");
+    EXPECT_EQ(part(), chrome ? "one" : "");
     // The viewer has drawn the page after this one ahead, which another entry
     // titles.
     fixture.Go(Button::kDown);
     ASSERT_LT(fixture.viewer->First().block, 12U);
-    EXPECT_EQ(part(), lines ? "one" : "");
+    EXPECT_EQ(part(), chrome ? "one" : "");
     fixture.Go(Button::kDown);
     ASSERT_GT(fixture.viewer->First().block, 12U);
-    EXPECT_EQ(part(), lines ? "one and a part" : "");
+    EXPECT_EQ(part(), chrome ? "one and a part" : "");
     // The fourth chapter has no entry of its own: the last one before it.
     for (int chapter = 0; chapter < 3; ++chapter) {
       fixture.Go(Button::kRight);
     }
     ASSERT_EQ(fixture.Where(), "chapter 4 at 0+0");
-    EXPECT_EQ(part(), lines ? "three" : "");
+    EXPECT_EQ(part(), chrome ? "three" : "");
   }
 }
 
@@ -423,7 +423,7 @@ TEST(BookViewer, TitlesThePagesAfterAChaptersStartOnceItHasImportedTheRest) {
   AddId(*chapter, 3800, "later");
   AddId(*chapter, 1000, "part");
   Fixture fixture;
-  fixture.pageLines = true;
+  fixture.pageChrome = true;
   fixture.image = bn::test::viewer::ImageWithDigits();
   fixture.importAhead = bn::reader::BookViewer::ImportReach::kRestOfBook;
   fixture.storage.Put("/books/book.epub", bn::test::Epub(files));

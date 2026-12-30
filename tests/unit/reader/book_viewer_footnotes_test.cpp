@@ -52,7 +52,7 @@ TEST(BookViewer, ImportsOnlyWhenAskedAndShowsJustTheReferencedFootnote) {
 TEST(BookViewer, OffersTheReferencesOnTheDisplayedPageEvenAfterDrawingAhead) {
   Fixture fixture;
   fixture.drawAhead = true;
-  fixture.pageLines = true;
+  fixture.pageChrome = true;
   std::string text =
       "<p>xx<a role='doc-noteref' href='#n'><sup>*1</sup></a></p>"
       "<p>xx<sup><a href='c1.xhtml#n'>*</a></sup></p>";

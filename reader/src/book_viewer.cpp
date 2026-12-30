@@ -2140,7 +2140,7 @@ PagePreparation::Drawing BookViewer::DrawStep(std::size_t chapter, const layout:
       const auto hint = footnotes_.empty()       ? (preview.more ? "Next for more" : back)
                         : footnotes_.size() == 1 ? footnotes_.front().Title()
                                                  : "Footnotes";
-      menuDrawer_.DrawPageLines(
+      menuDrawer_.DrawPageChrome(
           {.head = preview.note.Title(), .page = {}, .chapter = hint, .battery = {}, .progress = {}}, panel_, Margin());
     }
   }

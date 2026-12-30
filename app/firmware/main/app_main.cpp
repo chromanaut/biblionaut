@@ -296,7 +296,7 @@ extern "C" void app_main() {
 #ifdef BN_RUNTIME_SIZES
   bn::firmware::AttachSizeMenu(*shell, app.Device().heapPsramBytes);
 #endif
-  shell->Book().PageLines(false);
+  shell->Book().ShowPageChrome(false);
 #endif
   shell->OpenFirstIfMissing();
   shell->Book().DrawAhead(false);

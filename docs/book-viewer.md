@@ -938,7 +938,7 @@ The unit tests pass the viewer images and bundles written for them, on a simulat
 They are in `tests/unit/reader/`, a file for each area, and share the viewer and the books of `tests/support/viewer_fixture.h`, and the faces of `tests/support/desk_fixture.h`:
 
 - `book_viewer_test.cpp`: turning pages, notes, books and chapters, the size and the typeface, and a tour;
-- `book_viewer_page_lines_test.cpp` and `book_viewer_page_numbers_test.cpp` cover the lines above and below a page and counting a chapter's pages;
+- `book_viewer_page_chrome_test.cpp` and `book_viewer_page_numbers_test.cpp` cover the lines above and below a page and counting a chapter's pages;
 - `book_viewer_text_test.cpp`: placing a page's text, with its markers, rules and underlines;
 - `book_viewer_pictures_test.cpp`: pictures and drop caps;
 - `book_viewer_presses_test.cpp`: presses, touches and the menu;
@@ -1208,7 +1208,7 @@ The tests of pictures use books whose pictures are PNG files in their EPUBs, and
 
 `e2e.BookViewer` runs the desktop application on an image that `bn-font` makes of Courier Prime, over a bundle that `bn-bundle` writes, and presses its buttons.
 The pages that the viewer logs as shown are the pages that `bn-pages` prints for the same bundle in the same image, each beginning where the one before ended there and with as many lines.
-Those runs leave out the lines above and below each page (`BN_BOOK_LINES=off`), so that a page's glyphs and ink are its text's alone.
+Those runs leave out the lines above and below each page (`BN_BOOK_CHROME=off`), so that a page's glyphs and ink are its text's alone.
 One run shows the lines: its first page has as many lines as `bn-pages` puts on a page as high as the lines leave, and both right corners show ink within the margins.
 The ink in each picture that the simulated panel saves, added up, is the ink that `bn-font info` reports for every character that `bn-pages` prints for that page, in the regular or the bold as its block is, plus a hyphen for each line that ends with one, and nothing else.
 A heading stands in the middle, a justified paragraph reaches the right margin on every line but its last, and a paragraph with a margin and an indent begins where they put it.

@@ -91,16 +91,16 @@ struct TextSample {
 // For a book's page, the drawer also places a line above the page's text and a
 // line below it, in the smallest interface size or, where the image has no
 // interface face, the reader's typeface at its smallest size
-// (PageLines). It cuts a text too long for its room short, and ends it with an
-// ellipsis.
+// (DrawPageChrome()). It cuts a text too long for its room short, and ends it
+// with an ellipsis.
 //
 // The drawer draws a page at once, in one call: a page has only as many rows as
 // it has room for, and each is a few short strings.
 class MenuDrawer final {
  public:
-  // The text of the lines above and below a book's page. Each part may be
-  // empty.
-  struct PageLines {
+  // The texts of a page's chrome: the line above a book's page and the line
+  // below it. Each part may be empty.
+  struct PageChromeTexts {
     std::string_view head;      // Centered above the page's text.
     std::string_view page;      // At the bottom left.
     std::string_view chapter;   // Centered below the text.
@@ -109,7 +109,7 @@ class MenuDrawer final {
   };
   // The most levels that the drawer indents an item of a list by.
   static constexpr std::size_t kMostIndent = PageRow::kMostIndent;
-  // The most bytes of a part of PageLines, or of an item's label, that the
+  // The most bytes of a part of PageChromeTexts, or of an item's label, that the
   // drawer reads; it cuts a longer one short.
   static constexpr std::size_t kMostLineBytes = ScreenText::kMostShortenedBytes;
   // The room for a part or a label that a caller reads out of a book: one byte
@@ -230,23 +230,23 @@ class MenuDrawer final {
 
   // Places `text` in bold in a band across the foot of the page that `panel`
   // holds, its lines placed as DrawCaption() places them. It leaves out of
-  // the page the battery's charge that DrawPageLines() placed
+  // the page the battery's charge that DrawPageChrome() placed
   // (GlyphPanel::LeaveOutPassing()) and whatever reaches the band, which
   // begins half a line above the text (GlyphPanel::LeaveOutFrom()), and keeps
   // the rest of the page as it is.
   void DrawBand(std::string_view text, GlyphPanel& panel, std::uint16_t margin) noexcept;
 
   // The room that a line above or below a book's page takes from the page's
-  // text: the height of a line in PageLineStyle(), and a third of
+  // text: the height of a line in PageChromeStyle(), and a third of
   // that between the line and the text. The setting must have chosen the
   // reader's faces.
-  std::int32_t PageLineRoom() noexcept;
-  // Places `lines` on the page that `panel` holds, keeping the rest of the
+  std::int32_t PageChromeRoom() noexcept;
+  // Places `texts` on the page that `panel` holds, keeping the rest of the
   // page as it is: the head line's top `margin` below the page's top, and the
   // foot line's bottom `margin` above its bottom. Both titles stay
   // centered and leave a line's height beside the corner labels. It marks the
   // battery's charge as passing (GlyphPanel::MarkPassing()).
-  void DrawPageLines(const PageLines& lines, GlyphPanel& panel, std::uint16_t margin) noexcept;
+  void DrawPageChrome(const PageChromeTexts& texts, GlyphPanel& panel, std::uint16_t margin) noexcept;
 
  private:
   ScreenText text_;

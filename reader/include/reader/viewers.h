@@ -62,8 +62,8 @@ inline constexpr std::uint16_t kBookMargin = 8;
 // limited to a quarter of the panel's narrower side
 // (BookViewer::MostMargin()). Without `margin`, it uses the saved margin
 // or kBookMargin if the reader has never chosen one. With
-// `lines` false, its pages have no lines above and below their text
-// (BookViewer::PageLines()). The viewer shows the application's battery
+// `chrome` false, its pages have no lines above and below their text
+// (BookViewer::ShowPageChrome()). The viewer shows the application's battery
 // level (App::Battery()), sets the device's light, and turns the buzz of its
 // vibration motor on or off, where the device has them. On a device without
 // PSRAM, where the importer does not fit beside the viewer, the viewer gives
@@ -71,11 +71,11 @@ inline constexpr std::uint16_t kBookMargin = 8;
 // On battery power the reader sleeps after `sleepAfterUs` microseconds
 // without input. The default is BookViewer::kSleepAfterUs and 0 disables it.
 const BookViewer* ViewBook(App& app, bool tour = false, std::string_view justify = {},
-                           std::optional<std::uint32_t> margin = {}, bool lines = true,
+                           std::optional<std::uint32_t> margin = {}, bool chrome = true,
                            std::optional<std::uint64_t> sleepAfterUs = {}) noexcept;
 
 // Same setup, with access to both screens for scripted input.
-Shell* ViewBookShell(App& app, bool tour, std::string_view justify, std::optional<std::uint32_t> margin, bool lines,
+Shell* ViewBookShell(App& app, bool tour, std::string_view justify, std::optional<std::uint32_t> margin, bool chrome,
                      std::optional<std::uint64_t> sleepAfterUs) noexcept;
 
 }  // namespace bn::reader

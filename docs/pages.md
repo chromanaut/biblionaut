@@ -308,7 +308,7 @@ The glyph panel hands over the page in strips, and the tool keeps each strip whe
 So `--image` needs `--fonts`.
 The page is the device's panel in the orientation for reading a book, less the margin around the text on every side, so the tool rejects `--width`, `--height` and `--most-lines` with `--image`.
 The tool draws neither the line above the page's text nor the line below it, and its page has the room that those lines would take ([The lines above and below a page](page-chrome.md#the-room-for-the-lines)).
-So its pages are the ones that the viewer shows with the lines left out (`BN_BOOK_LINES=off` on the desktop), and they are taller than the pages that the viewer shows with them.
+So its pages are the ones that the viewer shows with the lines left out (`BN_BOOK_CHROME=off` on the desktop), and they are taller than the pages that the viewer shows with them.
 Use `--device` to select a [simulated device](panel-and-buttons.md#desktop-simulation).
 The page measures 480 by 800 on `x4` (the default) and `metalio4`, 528 by 792 on `x3`, 540 by 960 on `t5` and 552 by 768 on `a4` and `a4lite`.
 `--margin` sets the room left around the text, in pixels.
@@ -404,7 +404,7 @@ The reader's own code draws the screen, from the lists of the book viewer's menu
 | `tabs-list`, `tabs-only` | A made-up list in groups under tabs, with a title bar and a foot, and a short one under tabs alone |
 | `controls` | A page of three sliders, an option and a sample of text ([Controls](controls.md)) |
 | `note` | A note whose title and text each take several lines |
-| `page-lines` | The lines above and below a page, on a page with no text |
+| `page-chrome` | The lines above and below a page, on a page with no text |
 | `sleep-caption`, `sleep-band` | The line under a book's cover, and the band over a page, while the device sleeps |
 
 `--device`, `--margin`, `--size`, `--face`, `--justify`, `--table` and `--glyphs` mean what they mean for a page, with the same defaults.

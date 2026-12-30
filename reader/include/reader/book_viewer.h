@@ -502,7 +502,7 @@ class BookViewer final : public ui::Screen, private BookMenu::Owner, private Dev
   // book's title and battery level, and one below with the chapter's
   // title, page number and book percentage. Call before
   // Start(). This is for tests that place a page's text from the margin.
-  void PageLines(bool on) noexcept { chrome_.Show(on); }
+  void ShowPageChrome(bool on) noexcept { chrome_.Show(on); }
   // The battery's level that the line above each page shows; none without
   // this, or while the level has no percentage. `level` must outlive the
   // viewer.
@@ -530,9 +530,9 @@ class BookViewer final : public ui::Screen, private BookMenu::Owner, private Dev
   // for never. Call before Start().
   void SleepAfter(std::uint64_t us) noexcept { sleepAfterUs_ = us; }
   // How far the line above a book's page and the line below it each take
-  // from the page's text (MenuDrawer::PageLineRoom()); 0 where the page has
+  // from the page's text (MenuDrawer::PageChromeRoom()); 0 where the page has
   // no such lines.
-  std::uint16_t LineRoom() const noexcept { return chrome_.Room(); }
+  std::uint16_t PageChromeRoom() const noexcept { return chrome_.Room(); }
 
   void Start() noexcept override;
   void OnInput(const core::InputEvent& event) noexcept override;

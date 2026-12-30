@@ -393,7 +393,7 @@ struct Fixture {
     viewer->ImportAhead(importAhead);
     // The viewer draws the lines above and below a page only where a test
     // requests it. The other tests place the page's text from the margin.
-    viewer->PageLines(pageLines);
+    viewer->ShowPageChrome(pageChrome);
     if (battery != nullptr) {
       viewer->ShowBattery(battery);
     }
@@ -674,7 +674,7 @@ struct Fixture {
   bool drawAhead = false;
   BookViewer::LayoutReady layoutDuringRefresh = nullptr;
   BookViewer::ImportReach importAhead = BookViewer::ImportReach::kNothing;
-  bool pageLines = false;
+  bool pageChrome = false;
   const bn::reader::BatteryLevel* battery = nullptr;  // The level the line below a page shows, if any.
   bn::core::WallClock* wallClock = nullptr;
   bn::core::Light* light = nullptr;                        // The front light, if any.

@@ -35,7 +35,7 @@ std::string_view FormatPercent(PercentText& text, std::uint8_t value, bool exact
 }  // namespace
 
 std::uint16_t PageChrome::TakeRoom(std::int32_t height, std::int32_t panelHeight) noexcept {
-  const std::int32_t room = on_ ? drawer_.PageLineRoom() : 0;
+  const std::int32_t room = on_ ? drawer_.PageChromeRoom() : 0;
   const bool fits = room > 0 && height - (2 * room) >= panelHeight / 2;
   room_ = fits ? static_cast<std::uint16_t>(room) : 0;
   return room_;
@@ -83,12 +83,12 @@ void PageChrome::Draw(const Page& page, ui::GlyphPanel& panel, std::uint16_t mar
     progress = FormatPercent(progressText, share->percent, share->exact);
   }
   std::array<char, 24> number{};
-  drawer_.DrawPageLines({.head = title_,
-                         .page = PageCount::Write(page.number, number),
-                         .chapter = titles_.TitleAt(page.first),
-                         .battery = battery,
-                         .progress = progress},
-                        panel, margin);
+  drawer_.DrawPageChrome({.head = title_,
+                          .page = PageCount::Write(page.number, number),
+                          .chapter = titles_.TitleAt(page.first),
+                          .battery = battery,
+                          .progress = progress},
+                         panel, margin);
 }
 
 }  // namespace bn::reader

@@ -793,14 +793,14 @@ void DrawNote(const Drawing& drawing) {
 
 // The lines above and below a page, with a chapter's title too long for its
 // room, on a page that has no text.
-void DrawPageLines(const Drawing& drawing) {
+void DrawPageChrome(const Drawing& drawing) {
   drawing.desk.Glyphs().Clear();
-  drawing.drawer.DrawPageLines({.head = "Alice's Adventures in Wonderland",
-                                .page = "12/34",
-                                .chapter = "Chapter VII. A Mad Tea-Party, and who was at the table",
-                                .battery = "55%",
-                                .progress = "~37%"},
-                               drawing.desk.Glyphs(), drawing.source.margin);
+  drawing.drawer.DrawPageChrome({.head = "Alice's Adventures in Wonderland",
+                                 .page = "12/34",
+                                 .chapter = "Chapter VII. A Mad Tea-Party, and who was at the table",
+                                 .battery = "55%",
+                                 .progress = "~37%"},
+                                drawing.desk.Glyphs(), drawing.source.margin);
 }
 
 // The line at the foot of the sleep screen that shows a cover.
@@ -811,7 +811,7 @@ void DrawCaption(const Drawing& drawing) {
 // The band over a page, which leaves out the line below the page and the
 // battery's charge above it, and keeps the book's title.
 void DrawBand(const Drawing& drawing) {
-  DrawPageLines(drawing);
+  DrawPageChrome(drawing);
   drawing.drawer.DrawBand(reader::kAsleepLine, drawing.desk.Glyphs(), drawing.source.margin);
 }
 
@@ -852,7 +852,7 @@ constexpr std::array kScreens = {Screen{.name = "menu", .draw = DrawTop},
                                  Screen{.name = "tabs-only", .draw = DrawTabsOnly},
                                  Screen{.name = "controls", .draw = DrawControls},
                                  Screen{.name = "note", .draw = DrawNote},
-                                 Screen{.name = "page-lines", .draw = DrawPageLines},
+                                 Screen{.name = "page-chrome", .draw = DrawPageChrome},
                                  Screen{.name = "sleep-caption", .draw = DrawCaption},
                                  Screen{.name = "sleep-band", .draw = DrawBand}};
 

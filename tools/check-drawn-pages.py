@@ -143,7 +143,7 @@ SCREENS = (
     # Sliders, an option and a sample of text.
     *on_each("controls", 30, "justified"),
     *on_each("note", 38),
-    *on_each("page-lines", 30),
+    *on_each("page-chrome", 30),
     *on_each("sleep-caption", 30),
     *on_each("sleep-band", 22),
     Screen("menu", "x4", 8, 30, "ragged"),

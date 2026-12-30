@@ -64,7 +64,7 @@ using bn::test::viewer::WidthIn;
 // pixels high above the baseline, and the pen advances 10 after a letter
 // and 5 after a space. Each line takes its height and a third of it, 32
 // pixels, from the page's text.
-constexpr int kLineRoom = 32;
+constexpr int kChromeRoom = 32;
 // The top of the pictures of the line above the page, and of the line below.
 constexpr int kHeadTop = kMargin + 17 - 10;
 constexpr int kFootTop = 400 - kMargin - 24 + 17 - 10;
@@ -103,7 +103,7 @@ std::string RightLabel(const Fixture& fixture, int top) {
 
 TEST(BookViewer, ShowsBatteryAboveBookProgressAndCentersBothTitles) {
   Fixture fixture;
-  fixture.pageLines = true;
+  fixture.pageChrome = true;
   fixture.image = ImageWithDigits();
   const bn::reader::BatteryLevel battery = HalfFull();
   fixture.battery = &battery;
@@ -111,14 +111,14 @@ TEST(BookViewer, ShowsBatteryAboveBookProgressAndCentersBothTitles) {
                {.title = "a book", .contents = {{.depth = 0, .document = 0, .id = "", .label = "one"}}});
   fixture.Start();
   fixture.Settle();
-  EXPECT_EQ(fixture.viewer->LineRoom(), kLineRoom);
+  EXPECT_EQ(fixture.viewer->PageChromeRoom(), kChromeRoom);
   // The title is 53 pixels wide, centered on the panel's 240.
   EXPECT_EQ(fixture.LeftsAt(kHeadTop), (std::vector<int>{188, 198, 208, 93, 108, 118, 128, 138}));
   EXPECT_EQ(RightLabel(fixture, kHeadTop), "55%");
   EXPECT_EQ(RightLabel(fixture, kFootTop), "66%");
   // The page's text begins below the line above it, and has room for 8 lines
   // of 36 in the 288 pixels that the margins and the two lines leave.
-  EXPECT_EQ(fixture.LeftsAt(TopOfLine(0) + kLineRoom), (std::vector<int>{24, 39}));
+  EXPECT_EQ(fixture.LeftsAt(TopOfLine(0) + kChromeRoom), (std::vector<int>{24, 39}));
   EXPECT_EQ(fixture.viewer->Lines().size(), 8U);
   // Below the page, the book's 66%, 28 pixels wide, against the right
   // margin, and the chapter's title, 28 wide, centered in the 88 pixels
@@ -128,15 +128,15 @@ TEST(BookViewer, ShowsBatteryAboveBookProgressAndCentersBothTitles) {
   // Nothing of the page's text reaches the lines.
   for (const BookViewer::Placed& placed : fixture.viewer->Glyphs()) {
     if (placed.y != kHeadTop && placed.y != kFootTop) {
-      EXPECT_GE(placed.y, kMargin + kLineRoom);
-      EXPECT_LE(placed.y + placed.height, 400 - kMargin - kLineRoom);
+      EXPECT_GE(placed.y, kMargin + kChromeRoom);
+      EXPECT_LE(placed.y + placed.height, 400 - kMargin - kChromeRoom);
     }
   }
 }
 
 TEST(BookViewer, DisplaysTheEndOfThePageAsAShareOfTheBooksCharacters) {
   Fixture fixture;
-  fixture.pageLines = true;
+  fixture.pageChrome = true;
   fixture.image = ImageWithDigits();
   fixture.Book("book", {Short(12), Short(12)});
   fixture.Start();
@@ -152,7 +152,7 @@ TEST(BookViewer, DisplaysTheEndOfThePageAsAShareOfTheBooksCharacters) {
 
 TEST(BookViewer, MarksBookProgressAsEstimatedUntilTheLastForegroundImport) {
   Fixture fixture;
-  fixture.pageLines = true;
+  fixture.pageChrome = true;
   fixture.image = ImageWithDigits();
   fixture.EpubBook("book", "/books/book.epub", 3, 5, {0});
   fixture.Start();
@@ -167,7 +167,7 @@ TEST(BookViewer, MarksBookProgressAsEstimatedUntilTheLastForegroundImport) {
 TEST(BookViewer, RefreshesThePreparedPercentageWithoutRefreshingTheDisplayedPageAfterImport) {
   for (const bool giveUp : {false, true}) {
     Fixture fixture;
-    fixture.pageLines = true;
+    fixture.pageChrome = true;
     fixture.image = ImageWithDigits();
     fixture.drawAhead = true;
     fixture.giveUpMemory = giveUp;
@@ -196,7 +196,7 @@ TEST(BookViewer, DropsAPercentageWrittenAheadOnceTheLastChapterIsImported) {
   // last import, before the viewer has its memory back, must not.
   for (const std::size_t imports : {std::size_t{1}, std::size_t{2}}) {
     Fixture fixture;
-    fixture.pageLines = true;
+    fixture.pageChrome = true;
     fixture.image = ImageWithDigits();
     fixture.drawAhead = true;
     fixture.giveUpMemory = true;
@@ -226,7 +226,7 @@ TEST(BookViewer, DropsAPercentageWrittenAheadOnceTheLastChapterIsImported) {
 TEST(BookViewer, CountsTheWholeChapterInThePercentageOfItsLastPage) {
   // The last paragraph ends with thirty spaces, which are on no line.
   Fixture fixture;
-  fixture.pageLines = true;
+  fixture.pageChrome = true;
   fixture.image = ImageWithDigits();
   BookChapter chapter = Short(7);
   chapter.blocks.push_back(BookParagraph("xx" + std::string(30, ' ')));
@@ -243,7 +243,7 @@ TEST(BookViewer, SleepsWithoutTheBatteryAboveThePageUnderTheBand) {
   // the band. Without it, the band goes over the page's own list.
   for (const bool drawAhead : {false, true}) {
     Fixture fixture;
-    fixture.pageLines = true;
+    fixture.pageChrome = true;
     fixture.drawAhead = drawAhead;
     fixture.image = ImageWithDigits();
     const bn::reader::BatteryLevel battery = HalfFull();
@@ -265,7 +265,7 @@ TEST(BookViewer, SleepsWithoutTheBatteryAboveThePageUnderTheBand) {
 TEST(BookViewer, RoundedCornersMoveThePageNumberWithoutChangingTheTextOrPageBreaks) {
   Fixture fixture;
   fixture.display.size.cornerRadius = 96;
-  fixture.pageLines = true;
+  fixture.pageChrome = true;
   fixture.drawAhead = true;
   fixture.image = ImageWithDigits();
   fixture.Book("book", {Short(24)});
@@ -276,7 +276,7 @@ TEST(BookViewer, RoundedCornersMoveThePageNumberWithoutChangingTheTextOrPageBrea
   // The same eight paragraphs per page as on the rectangular panel.
   EXPECT_EQ(fixture.viewer->First().block, 8U);
   EXPECT_EQ(fixture.viewer->Lines().size(), 8U);
-  EXPECT_EQ(fixture.LeftsAt(TopOfLine(0) + kLineRoom), (std::vector<int>{24, 39}));
+  EXPECT_EQ(fixture.LeftsAt(TopOfLine(0) + kChromeRoom), (std::vector<int>{24, 39}));
   // At the foot, 24 pixels up from the bottom, the arc requires 33 pixels.
   EXPECT_EQ(fixture.LeftsAt(kFootTop), (std::vector<int>{33, 43, 53, 179, 189, 199}));
 }
@@ -284,7 +284,7 @@ TEST(BookViewer, RoundedCornersMoveThePageNumberWithoutChangingTheTextOrPageBrea
 TEST(BookViewer, LeavesOutWhatItHasNoTitleOrLevelFor) {
   // A book with no title and no contents, and a battery with no level.
   Fixture fixture;
-  fixture.pageLines = true;
+  fixture.pageChrome = true;
   fixture.image = ImageWithDigits();
   const bn::reader::BatteryLevel battery(&kBatteryModel);
   fixture.battery = &battery;
@@ -294,13 +294,13 @@ TEST(BookViewer, LeavesOutWhatItHasNoTitleOrLevelFor) {
   EXPECT_TRUE(fixture.LeftsAt(kHeadTop).empty());
   EXPECT_EQ(RightLabel(fixture, kFootTop), "66%");
   // The page still leaves room for the lines.
-  EXPECT_EQ(fixture.LeftsAt(TopOfLine(0) + kLineRoom), (std::vector<int>{24, 39}));
+  EXPECT_EQ(fixture.LeftsAt(TopOfLine(0) + kChromeRoom), (std::vector<int>{24, 39}));
 }
 
-TEST(BookViewer, WritesTheLinesInTheTypefaceTheReaderChoseWhateverTheBooksBodyIsIn) {
+TEST(BookViewer, WritesThePageChromeInTheTypefaceTheReaderChoseWhateverTheBooksBodyIsIn) {
   for (const bn::epub::CssFamilyClass body : {bn::epub::CssFamilyClass::kSerif, bn::epub::CssFamilyClass::kSans}) {
     Fixture fixture;
-    fixture.pageLines = true;
+    fixture.pageChrome = true;
     fixture.image = ImageWithDigits();
     BookBlock block;
     block.pieces = {BookStyle(RunOf(0, body)), BookText("xx xx")};
@@ -322,7 +322,7 @@ TEST(BookViewer, TitlesAPageWithTheLastEntryOfItsChapterPlacedAtOrBeforeIt) {
   // chapter has none. Each title has its own length, so the number of glyphs
   // below the page tells which it is.
   Fixture fixture;
-  fixture.pageLines = true;
+  fixture.pageChrome = true;
   fixture.image = ImageWithDigits();
   BookChapter first = Short(24);
   first.blocks[12].pieces.insert(first.blocks[12].pieces.begin(), bn::test::BookAnchor("part"));
@@ -349,7 +349,7 @@ TEST(BookViewer, TitlesAPageWithTheLastEntryOfItsChapterPlacedAtOrBeforeIt) {
 
 TEST(BookViewer, PlacesAnEntryWhoseIdItCannotFindAtItsChaptersStart) {
   Fixture fixture;
-  fixture.pageLines = true;
+  fixture.pageChrome = true;
   fixture.image = ImageWithDigits();
   fixture.Book("book", {Short(24)}, 700, {}, {},
                {.title = "", .contents = {{.depth = 0, .document = 0, .id = "nowhere", .label = "abc"}}});
@@ -369,7 +369,7 @@ TEST(BookViewer, TitlesEachPageOfAChapterWithMoreEntriesThanItKeeps) {
   const auto letters = [](std::size_t entry) { return 1 + (entry % 7); };
   for (const bool reversed : {false, true}) {
     Fixture fixture;
-    fixture.pageLines = true;
+    fixture.pageChrome = true;
     fixture.image = ImageWithDigits();
     BookChapter chapter = Short(kEntries);
     std::vector<bn::test::BookContentsEntry> contents;
@@ -414,7 +414,7 @@ TEST(BookViewer, LetsAnEntryPlacedAtTheChaptersStartTitleItBeforeOneItCouldNotPl
   };
   for (const auto& [contents, glyphs] : cases) {
     Fixture fixture;
-    fixture.pageLines = true;
+    fixture.pageChrome = true;
     fixture.image = ImageWithDigits();
     fixture.Book("book", {Short(24)}, 700, {}, {}, {.title = "", .contents = contents});
     fixture.Start();
@@ -434,7 +434,7 @@ TEST(BookViewer, NumbersEachPageOfAChapterOnceItHasCountedThePages) {
   // list once a page is shown, before the viewer draws ahead. A glyph's
   // picture tells which character it is.
   Fixture fixture;
-  fixture.pageLines = true;
+  fixture.pageChrome = true;
   fixture.drawAhead = true;
   fixture.image = ImageWithDigits();
   fixture.Book("book", {Short(24), Short(12)});
@@ -498,7 +498,7 @@ TEST(BookViewer, ReturnsToTheCountedPagesOnceItHasCountedAChapterThatUpEntered) 
   // A chapter of 20 paragraphs, counted as pages from paragraphs 0, 8 and 16,
   // read as the test above reads it.
   Fixture fixture;
-  fixture.pageLines = true;
+  fixture.pageChrome = true;
   fixture.drawAhead = true;
   fixture.image = ImageWithDigits();
   fixture.Book("book", {Short(20), Short(12)});
@@ -603,7 +603,7 @@ TEST(BookViewer, GivesUpCountingAChaptersPagesWhereTheImageCannotHoldAllItsFaces
   // holds at once (draw::FontImage::kMostHeld), so it lays some text out in
   // another face than Down does: the viewer gives it up.
   Fixture fixture;
-  fixture.pageLines = true;
+  fixture.pageChrome = true;
   fixture.drawAhead = true;
   fixture.image = ImageOfManyFaces();
   fixture.Book("book", {ChapterInManyFaces()});
@@ -642,7 +642,7 @@ TEST(BookViewer, DrawsEachScreenInThePagesPlaceInItsOwnFacesWhereThePageLeftTheI
   enum class Screen : std::uint8_t { kMenu, kNote, kImportNote, kPlainSleep, kCover };
   const auto drawn = [](const BookChapter& first, Screen screen, bool full) {
     Fixture fixture;
-    fixture.pageLines = true;
+    fixture.pageChrome = true;
     fixture.drawAhead = true;
     fixture.image = ImageOfManyFaces();
     switch (screen) {
@@ -710,7 +710,7 @@ TEST(BookViewer, DrawsTheBandInItsOwnFaceOverAPageThatLeftTheImageNoRoom) {
   // ahead, so that the list holds the page shown.
   const auto drawn = [](const BookChapter& chapter, int pages, bool full) {
     Fixture fixture;
-    fixture.pageLines = true;
+    fixture.pageChrome = true;
     fixture.drawAhead = true;
     fixture.image = ImageOfManyFaces();
     fixture.Book("book", {chapter});
@@ -745,7 +745,7 @@ TEST(BookViewer, DrawsTheBandInItsOwnFaceOverAPageThatLeftTheImageNoRoom) {
 
 TEST(BookViewer, IsNotIdleWhileItCountsTheChaptersPages) {
   Fixture fixture;
-  fixture.pageLines = true;
+  fixture.pageChrome = true;
   fixture.drawAhead = true;
   // Five pages of eight paragraphs.
   fixture.Book("book", {Short(40)});
@@ -785,7 +785,7 @@ TEST(BookViewer, CutsATitleTooLongForItsLineShortWithAnEllipsis) {
   static_assert(bn::ui::MenuDrawer::kMostLineBytes < 170);
   for (const std::string& title : {std::string("abcdefgh abcdefgh abcdefgh"), longer}) {
     Fixture fixture;
-    fixture.pageLines = true;
+    fixture.pageChrome = true;
     fixture.image = ImageWithDigits();
     fixture.Book("book", {Short(1)}, 700, {}, {},
                  {.title = title, .contents = {{.depth = 0, .document = 0, .id = "", .label = title}}});

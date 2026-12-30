@@ -670,7 +670,7 @@ TEST(BookViewer, ReadingStatsShareOneCapAcrossMenuAndRedraw) {
 
 TEST(BookViewer, ReadingStatisticsUseTheDisplayedPageAndPauseInTheMenu) {
   Fixture fixture;
-  fixture.pageLines = true;
+  fixture.pageChrome = true;
   fixture.drawAhead = true;
   fixture.Book("book", {Short(1), Short(1), Short(58)});
   fixture.StartAgain();

@@ -244,8 +244,12 @@ It keeps none of the file from one strip to the next, and within a strip it keep
   - `svg`, `g`, `a`, and `switch` are groups.
     Each has a `transform` and paint properties, which the elements inside inherit unless they set their own.
     A `transform` of `none` moves nothing.
+    An element whose `transform` cannot be parsed is drawn as if it had none, as SVG 2 (section 4.2) requires, and the renderer reports the value.
+    The renderer does not draw an element whose `transform` is longer than 192 bytes, since it cannot tell where the element belongs, and reports that too.
   - `path`, `rect` (with rounded corners), `circle`, `ellipse`, `polygon`, and `polyline` are shapes.
     The renderer fills them as `fill`, `fill-rule`, `fill-opacity`, and `opacity` specify, each written as an attribute, in a `style` attribute, or in a rule of the drawing's style sheet.
+    An `ellipse` with only one of `rx` and `ry` is a circle of that radius, and a `rect` with only one has round corners of that radius.
+    A negative radius counts as one that is not given.
   - A rule overrides an attribute, and `style` overrides a rule.
     Between rules, a class selector overrides an element name, and a later rule overrides an earlier one.
     A declaration with `!important`, in a rule or in `style`, overrides every declaration without it.
@@ -254,7 +258,8 @@ It keeps none of the file from one strip to the next, and within a strip it keep
     A declaration in `style` or in a rule whose value is not valid overrides nothing: whatever else sets the same property applies, such as an earlier color that the sheet gives for programs that do not know a newer one.
     The renderer reports the value, for a rule once it draws an element that the rule selects.
     The exception is a `stroke-dasharray` that the renderer cannot read, which makes the stroke solid.
-    `revert` stands for the value a property has where the drawing styles nothing: its parent's value for a property that SVG inherits, and its initial value for any other.
+    `initial` stands for a property's initial value, and `unset` for its parent's value if SVG inherits the property and for its initial value otherwise.
+    `revert` stands for the value a property has where the drawing styles nothing, which is the same as `unset` for all but the `overflow` of a nested `svg`.
     In a `style` attribute, `revert-layer` undoes earlier declarations of the same property in that attribute and leaves the rule or the presentation attribute in effect.
   - The renderer accepts property names in either case in a `style` attribute and skips comments (`/* ... */`) outside quoted strings.
     In both a sheet and a `style` attribute a comment keeps the words on its two sides separate, so `inline/**/flex` reads as two keywords.
@@ -285,7 +290,7 @@ It keeps none of the file from one strip to the next, and within a strip it keep
     A square `viewBox` a hundredth of a unit across, drawn into a 40 by 40 pixel picture, needs a scale of 4,000, about twice the largest a matrix holds.
     With the default `meet` fit, only the smaller of the two scales needs to fit in the matrix.
     The renderer leaves out a nested `svg` in the same way, and draws the rest of the drawing.
-- **Definitions**: `use` draws an element that `defs` holds.
+- **Definitions**: `use` draws an element that `defs` or a hidden group holds.
   The renderer translates the element by the `use` element's `x` and `y` and then applies the `use` element's `transform`, so `x` and `y` are in the coordinates that the `transform` sets up.
   It paints the element with the `use` element's paint properties wherever the element sets none of its own.
   The renderer draws a `symbol` only through a `use`, as an `svg` of the size that the `use` specifies.
@@ -298,23 +303,28 @@ It keeps none of the file from one strip to the next, and within a strip it keep
   The renderer keeps each rule of a style sheet, inside `defs` or not, as a record in the same memory.
   The renderer fills that memory in the order of the file, so what fits does not depend on how the file is divided into pieces.
   For a `use`, the renderer reads the element again from the copy, with a separate tag reader, as if the element stood where the `use` does.
+  SVG lets a `use` refer to an element inside a group that `display` hides, so the renderer copies the contents of a hidden group as it does those of `defs`.
+  It stops once a quarter of the memory is in use (`kHiddenShare`), so that a hidden layer of a drawing leaves most of the memory for `defs`, style sheets, and gradients.
   The drawings in books keep less than 24 KB of definitions.
   What they read again for a strip is far less than the limit of a megabyte (below).
+  A `use` of an element that its own `display` hides draws nothing, as SVG requires.
   There are three limits, each reported and none a failure:
-  - A `use` can refer only to an element in `defs` that comes before it, by `#` followed by its `id`.
+  - A `use` can refer only to an element inside `defs` or a hidden group that comes before it, by `#` followed by its `id`.
   - The renderer does not draw an element where it is used if the element did not fit in the memory, or if it is a named element nested inside more than eight other named elements.
   - The renderer reads at most a megabyte of definitions again for one strip, and follows a `use` inside another at most four deep, so that a few kilobytes of elements that use each other cannot demand hours of work.
 - **Gradients**: the renderer draws a `fill` of `url(#name)` that refers to a `linearGradient` earlier in the file, inside `defs` or not, as a linear gradient.
   The renderer computes each pixel's gray from where the pixel's center lies along the gradient.
   The gradient's endpoints and its transform can be anything, in the shape's bounding box or in the user space the shape is drawn in.
-  A gradient inherits whatever it does not set itself, its stops included, from the gradient that its `href` refers to.
+  A gradient inherits whatever it does not set itself, its stops included, from the gradient that its `href` refers to, and through it from the gradient that one refers to.
+  Any of them may be a `radialGradient`, which passes on its stops, its units, its transform, and its spread method.
+  At most one of them may come later in the file than the gradient that refers to it: the renderer looks for that one when it fills a shape.
+  Where the renderer does not find a gradient that an `href` refers to, it draws what the gradient has without it, and reports it.
   A stop's `stop-color` and `stop-opacity` are written as attributes, in a `style` attribute, or in a rule of the style sheet that selects the stop by its class or by the name `stop`, with the same precedence as a shape's paint.
   A `stop-color` of `currentColor` is the stop's own `color` if it sets one, and otherwise the `color` of the innermost group that the renderer is drawing where the gradient is written.
   The renderer does not read a `color` set on the `linearGradient` element or on `defs`.
   On a stop, `color:inherit` restores the group's color and alpha, and `inherit` on `stop-color` or `stop-opacity` restores black or full opacity, respectively.
-  The renderer keeps each gradient in the memory for definitions, as a record of 71 bytes, its name, and four bytes per stop.
+  The renderer keeps each gradient in the memory for definitions, as a record of 13 bytes, its name, four bytes per stop, nine bytes for each end that is set, and 24 bytes for a transform.
   In SVG a shape's bounding box encloses the shape itself; here it encloses the outline's points and its curves' control points, so it can be a little larger where a curve does not reach its control points.
-  A gradient whose `href` refers to a gradient later in the file inherits nothing from it.
 - **What it leaves out**, each of which the report lists (`SvgReport`): text, images, radial gradients and patterns (and a stroke painted with any gradient), style sheet content that the sheet reader does not support, clip paths, masks, filters, and markers.
   CSS can also set what the renderer reads only from attributes: a `transform`, and the position and the size of an element that has them as properties (`x`, `y`, `width`, `height`, `rx`, `ry`, `cx`, `cy`, and `r`).
   The renderer does not apply those where `style` or a rule sets them, nor a `vector-effect`, nor a `paint-order` that puts the stroke before the fill, and reports each as an unsupported style property (`SvgLeftOut::kProperty`).
@@ -323,32 +333,34 @@ It keeps none of the file from one strip to the next, and within a strip it keep
   The renderer applies `opacity` on a group or a `use` to each shape inside it separately, which produces a different result where the shapes overlap.
   It draws every child of a `switch`, not only the first that suits, and reports that it did (`SvgLeftOut::kSwitch`).
   And it does not clip a nested `svg` that a transform has rotated by other than a multiple of a quarter turn, or skewed, because its edges then do not lie along pixel boundaries.
-- **Attribute order**: attributes may come in any order, with limits for long path data.
-  The renderer draws an outline as its path data arrives, so a `transform` written after a shape's path data would arrive too late.
-  The renderer therefore holds path data of up to 512 bytes until the tag ends, and reads it once for the fill and again for the stroke.
-  In books, the path data that a transform follows is short enough to fit in those 512 bytes.
-  If a transform follows longer path data, the renderer leaves the shape out and reports it.
-  The renderer either fills or strokes longer path data as it arrives: it strokes the data if by then the shape has a stroke and no fill, and fills it otherwise.
-  Before it chooses, it applies the style sheet's rules for the element's name and for the classes that the tag has specified so far, so a sheet that sets `fill: none` and a stroke for a class paints a long outline whose tag names the class before its path data.
-  It leaves out and reports a stroke or fill that the shape turns out to have later, and a stroke that changes after the path data has begun: by a later attribute, or by a rule for a class that the tag names after the data.
-  In books, longer path data that is stroked and not filled, which the renderer draws, is more common than longer path data that is both stroked and filled, which the renderer fills without its strokes.
+- **Attribute order**: attributes may come in any order.
+  A shape's `transform`, its stroke, or its class can follow its path data in the tag, and the renderer reads the data twice for a shape that is both filled and stroked.
+  So it holds a shape's path data until the tag ends, and then reads it once for the fill and again for the stroke.
+  It holds 512 bytes of path data itself (`kHeldPathData`).
+  Longer data goes in the memory for definitions, in what the file's definitions have left free there, which the renderer uses for nothing else until it has drawn the shape.
+  With the 24 KB that the book viewer provides, that is enough for nearly every outline in a book's drawings; the outline of an engraving can be longer.
+  The renderer draws an outline that is longer than all of that as its data arrives, and then the order matters:
+  - It leaves out and reports a shape whose `transform` follows its path data.
+  - It either fills or strokes the outline: it strokes it if by then the shape has a stroke and no fill, and fills it otherwise.
+    Before it chooses, it applies the style sheet's rules for the element's name and for the classes that the tag has specified so far, so a sheet that sets `fill: none` and a stroke for a class paints an outline whose tag names the class before its path data.
+  - It leaves out and reports a stroke or fill that the shape turns out to have later, and a stroke that changes after the path data has begun: by a later attribute, or by a rule for a class that the tag names after the data.
 - **Placement**: the renderer fits the drawing to the size that the caller specifies, and `PlaceOn()` then maps it through a matrix into the strips' pixels.
   The matrix can move the drawing to the middle of a page, or rotate it into the rows of a panel that is mounted rotated in its device.
   The renderer clips a nested `svg` to its edges after a quarter-turn rotation as it does without one.
   A picture rotated by any multiple of a quarter turn matches the unrotated picture rotated, within 2/255, gradients and clipping included.
 - **Size**: a drawing's first tag specifies its size, and `Size()` returns it as soon as the renderer has read that tag, so the code that shows the drawing can choose the picture's size before the renderer draws any of it.
 - **Tolerance**: the renderer flattens curves to a tolerance of a sixteenth of a pixel, not the flattener's default of a quarter, because the edges are antialiased ("Precision", above).
-- **Memory**: the renderer is 8,760 bytes on the device.
+- **Memory**: the renderer is 8,768 bytes on the device.
   - Half of it is the state that each of up to 32 open groups passes on to its contents, 124 bytes per group, of which the stroke style is 52.
   - To undo a declaration in `style`, it keeps the values the element had when the attribute began.
   - A thirteenth is the reading of a style sheet and one of its rules.
   - A seventeenth is the stroking: the stroker and the flattener it draws through.
-  - A seventeenth is the path data it can hold.
+  - A seventeenth is the path data that it can hold itself.
   - A seventeenth is the reading of a gradient and the ramp a shape is filled with.
   - A twentieth is the four tag readers, 80 bytes each, that read elements used inside other used elements.
 
   The renderer allocates nothing, and nothing grows with the file except its definitions, its style sheet's rules, and its gradients, which the renderer keeps in the memory that the caller provides for them.
-- **Flash**: as compiled for the device, the renderer is 43 KB, the stroker 10 KB, the attribute value parsers 11 KB, and the readers of style sheets and declarations 4 KB together.
+- **Flash**: as compiled for the device, the renderer is 45 KB, the stroker 10 KB, the attribute value parsers 11 KB, and the readers of style sheets and declarations 4 KB together.
   The table of color keywords occupies 3 KB of the value parsers' flash.
   The code that lays out a gradient occupies 4.7 KB of the renderer's flash.
 - **Thinnest stroke**: `SetThinnestStroke()` sets the minimum stroke width, in pixels.
@@ -362,11 +374,12 @@ It keeps none of the file from one strip to the next, and within a strip it keep
   The renderer flattens a stroked outline's curves in every strip, but a filled outline's curves only in the strips they cross, and each segment becomes about ten segments of the stroke.
   A drawing with 2,632 strokes produces 5.8 million segments and takes 540 ms on the desktop drawn 480 pixels wide in strips of 16 rows, and 25 ms in one strip.
   Without its strokes it takes 300 ms in those strips, and 21 ms in one; the segments its strokes pass to the filler cost a tenth of the rest.
-- **What a call can cost**: `Step()` reads at most sixteen tokens from the tags, either the file's or those of a kept definition, and reads at most 1,024 bytes of what it has kept.
+- **What a call can cost**: `Step()` reads at most sixteen tokens from the tags, either the file's or those of a kept definition, and reads at most 1,024 bytes of the definitions it has kept and 512 bytes of the path data it holds.
   Whatever the file holds, it passes the current outline at most nineteen commands and fills one shape or one stroke.
   The number of segments those commands produce is bounded (`kMostLinesPerStep`), including a stroke's dashes.
   The renderer draws a shape's stroke in the call after its fill.
-  It searches the records of kept definitions at most three times: once to find what a gradient's `href` refers to, once to style a gradient's stop, twice to style an element and find the gradient it is filled with, and a third time, for a `use`, to find the element it refers to.
+  It searches the records of kept definitions at most three times: once to find what a gradient's `href` refers to, once to style a gradient's stop, and twice to style an element and find the gradient it is filled with.
+  A third search finds the element that a `use` refers to, or, for a shape, the later gradient that its gradient's `href` refers to.
   The call that begins to draw path data too long to hold searches once, to style the shape, and then returns.
   It parses a piece of a style sheet's text in the call that the piece arrives in.
 - **The end of the file**: a call can leave work for the next one: the rest of an outline, a stroke, or an element that a `use` draws again.
@@ -514,6 +527,7 @@ And they check that the renderer stops a five-kilobyte file that demands tens of
 
 An end-to-end test (`tests/e2e/svg_draw.py`) generates random drawings and writes each out as a file in one of the many forms SVG allows.
 The drawings contain nested groups, every shape, transforms, paint set by attributes, by `style`, and by the rules of a style sheet (in some drawings inside `defs`), hidden elements, elements defined and used, `svg` elements that clip their contents, linear gradients of every kind, and strokes of many widths with round joins and caps.
+Twenty of them have path data too long for the renderer to hold itself, with the shape's paint, stroke, and transform before or after it.
 The test computes the expected picture in Python from the drawing, not from the file.
 It multiplies out the matrices, flattens outlines very finely, and draws each used element where it is used.
 It applies the winning rule for each shape, and finds a gradient's gray at the center of each pixel by mapping the pixel back through the matrices into the gradient's own space.
@@ -547,7 +561,7 @@ The book viewer makes a page's drawings with it ([Page pictures](page-pictures.m
 - **A file with an error** comes out as far as the renderer drew it, and a file that is not an SVG comes out with no row.
 - **Memory**: the caller supplies 32 KB for what the drawing defines (24 KB), the band number of each chunk (4 KB), and a batch of lines waiting to be recorded (4 KB), `RowBytesFor()` for each band's chunk in progress, a buffer to read the file into, and the ditherer's rows.
   It also supplies the memory for a band's cells, which the maker uses only after the file's end, so an inflater's window can serve for it.
-  The maker occupies 13,072 bytes on the device, including the renderer and the state needed to resume an outline.
+  The maker occupies 13,200 bytes on the device, including the renderer and the state needed to resume an outline.
   Its own code and constants occupy 3.5 KB of flash.
 - **Work per call** is limited even for a single path command that draws thousands of dashes.
   A step reads the file once, advances the renderer, replays at most one chunk, or dithers and outputs one row.

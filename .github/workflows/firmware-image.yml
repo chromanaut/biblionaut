@@ -1,0 +1,146 @@
+name: Firmware image trial
+
+# Leave ci.yml as the baseline until a cold pull beats the existing setup.
+# A PR can build and test locally on a runner but cannot publish a package.
+on:
+  pull_request:
+    paths: &inputs
+      - .github/workflows/firmware-image.yml
+      - tools/firmware-ci.Dockerfile
+      - tools/firmware-ci.Dockerfile.dockerignore
+      - tools/check-firmware-image.sh
+      - tools/setup-idf.sh
+      - tools/llvm-version
+  push:
+    branches: [main]
+    paths: *inputs
+  schedule:
+    - cron: '17 8 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  trial:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - &build
+        name: Build the firmware tools image
+        run: |
+          docker build --pull --platform linux/amd64 --tag firmware-tools:trial \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --file tools/firmware-ci.Dockerfile tools
+      - &smoke
+        name: Check the Eegoread A4 including the touch assembler
+        run: |
+          docker run --rm -v "$PWD:/checkout:ro" firmware-tools:trial \
+            /checkout/tools/check-firmware-image.sh eegoreada4
+
+  publish:
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' || vars.PUBLISH_FIRMWARE_IMAGE == 'true')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      image: ${{ steps.push.outputs.image }}
+    steps:
+      - *checkout
+      - *build
+      - *smoke
+      - name: Publish the tested image
+        id: push
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          name="ghcr.io/${GITHUB_REPOSITORY,,}-ci-firmware"
+          docker tag firmware-tools:trial "$name:trial"
+          docker push "$name:trial"
+          digest="$(docker inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$name:trial" | grep -F "$name@sha256:")"
+          echo "image=$digest" >> "$GITHUB_OUTPUT"
+          echo "Published \`$digest\`" >> "$GITHUB_STEP_SUMMARY"
+
+  # Each board gets a fresh machine with no layers from the publishing job.
+  benchmark:
+    needs: publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: read
+      actions: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - board: x4
+            native: X4 and X3
+          - board: eegoreada4
+            native: Eegoread A4
+          - board: metalio4plus
+            native: Metalio E-Ink 4 Plus
+    env:
+      IMAGE: ${{ needs.publish.outputs.image }}
+      BOARD: ${{ matrix.board }}
+    steps:
+      - *checkout
+      - name: Restore the same downloads as ci.yml
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .downloads
+          key: downloads-${{ runner.os }}
+          restore-keys: downloads-${{ runner.os }}-
+      - name: Pull on an empty runner
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker pull "$IMAGE"
+          echo "PULL_SECONDS=$SECONDS" >> "$GITHUB_ENV"
+          docker image ls --digests
+      - name: Build and check the firmware
+        run: |
+          docker run --rm -v "$PWD:/checkout:ro" "$IMAGE" /checkout/tools/check-firmware-image.sh "$BOARD"
+          {
+            echo "### Firmware image trial ($BOARD)"
+            echo "Cold pull ${PULL_SECONDS} s · Build and checks ${SECONDS} s · Total $((PULL_SECONDS + SECONDS)) s"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Compare with the same commit in CI
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NATIVE: ${{ matrix.native }}
+        run: |
+          set -o pipefail
+          run="$(gh run list --workflow ci.yml --commit "$GITHUB_SHA" --event push --limit 1 --json databaseId --jq '.[0].databaseId // empty')"
+          if [[ -n $run ]]; then
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs?per_page=100" |
+              jq -r --arg name "Firmware build ($NATIVE)" --argjson pull "$PULL_SECONDS" '
+                def seconds: (.completed_at | fromdateiso8601) - (.started_at | fromdateiso8601);
+                .jobs[] | select(.name == $name and .conclusion == "success") |
+                [.steps[] | select(.conclusion == "success")] |
+                (map(select(.name == "Cache ESP-IDF" or (.name | startswith("Install"))) | seconds) | add) as $setup |
+                (map(select(.name == "Install ESP-IDF prerequisites"))[0].started_at | fromdateiso8601) as $start |
+                (map(select(.name == "Sizes measured with this compiler"))[0].completed_at | fromdateiso8601) as $end |
+                "Existing setup \($setup) s · Total \($end - $start) s",
+                "",
+                "Time saved on setup: \($setup - $pull) s"
+              ' > "$RUNNER_TEMP/baseline"
+          fi
+          if [[ -s "$RUNNER_TEMP/baseline" ]]; then
+            cat "$RUNNER_TEMP/baseline" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "No completed baseline for this board and commit yet." >> "$GITHUB_STEP_SUMMARY"
+          fi

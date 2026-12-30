@@ -384,6 +384,42 @@ TEST(BlockFile, ReadsBackAWriteEvenWhenTheBufferHeldTheOldBytes) {
   EXPECT_EQ(got, expected);
 }
 
+TEST(BlockFile, KeepsItsBufferedBlockThroughAWriteElsewhereInTheFile) {
+  FileFixture fixture;
+  ASSERT_EQ(fixture.file.Open(fixture.storage, "/new", OpenMode::kCreate), StorageStatus::kOk);
+  ASSERT_TRUE(fixture.file.Write(Numbered(12'288)));
+  ASSERT_TRUE(fixture.file.Seek(4'096));
+  fixture.ExpectRead(10, 4'096);  // The second block is now in the buffer.
+  ASSERT_EQ(fixture.storage.reads.size(), 1u);
+
+  // Writes before the block, up to its start, from its end, and past the
+  // file's end leave the buffer alone.
+  for (const std::uint32_t at :
+       {std::uint32_t{100}, std::uint32_t{4'090}, std::uint32_t{8'192}, std::uint32_t{12'288}}) {
+    ASSERT_TRUE(fixture.file.Seek(at));
+    ASSERT_TRUE(fixture.file.Write(Bytes(6, 0xEE)));
+  }
+  Bytes block(4'096);
+  ASSERT_TRUE(fixture.file.ReadAt(4'096, block));
+  EXPECT_EQ(block, Numbered(4'096, 4'096));
+  EXPECT_EQ(fixture.storage.reads.size(), 1u) << "the block came from the buffer";
+
+  // A write of the block's last byte, or of its first, discards the buffer.
+  for (const std::uint32_t at : {std::uint32_t{8'191}, std::uint32_t{4'095}}) {
+    ASSERT_TRUE(fixture.file.Seek(at));
+    ASSERT_TRUE(fixture.file.Write(Bytes(2, 0xDD)));
+    const std::size_t before = fixture.storage.reads.size();
+    Bytes few(10);
+    ASSERT_TRUE(fixture.file.ReadAt(4'096, few));
+    const Bytes& now = fixture.storage.Contents("/new");
+    EXPECT_EQ(few, Bytes(now.begin() + 4'096, now.begin() + 4'106)) << at;
+    EXPECT_EQ(fixture.storage.reads.size(), before + 1) << at;
+    ASSERT_TRUE(fixture.file.ReadAt(8'182, few));
+    EXPECT_EQ(few, Bytes(now.begin() + 8'182, now.begin() + 8'192)) << at;
+    EXPECT_EQ(fixture.storage.reads.size(), before + 1) << at;
+  }
+}
+
 TEST(BlockFile, RejectsWritesToAFileOpenedForReading) {
   FileFixture fixture;
   ASSERT_EQ(fixture.file.Open(fixture.storage, "/book", OpenMode::kRead), StorageStatus::kOk);

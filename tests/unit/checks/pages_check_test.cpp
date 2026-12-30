@@ -276,7 +276,7 @@ TEST(PagesCheck, GoesThroughEveryChapterOfABundleEachWayAndLogsTheResults) {
   EXPECT_EQ(bundle.chapters, 4U);
   EXPECT_EQ(bundle.blocks, blocks);
   EXPECT_GT(bundle.openReads, 0U);
-  EXPECT_GT(bundle.chaptersReads, 4U);
+  EXPECT_GT(bundle.chaptersReads, 0U);
   EXPECT_GT(bundle.openUs, 0U);
   EXPECT_GE(bundle.chaptersUs, bundle.longestChapterUs);
 

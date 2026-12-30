@@ -57,6 +57,16 @@
 // page, with the checksum, which the commit computes from the changes alone
 // (core::Crc32Change). Either way, the slot ends up with the same bytes.
 //
+// Between pieces of work, the page of memory holds the page of the slot in
+// force that the bundle read or wrote last: the slot's last page after
+// opening, and the page that a commit wrote last. A commit takes the
+// chapter's current record from it where it holds all of the record, and
+// copies it to the other slot without reading it. A commit that writes only
+// the pages that change writes that page first, where it is one of them,
+// and the others in the slot's order: the slot passes its checksum only once
+// every page that changes is written, in whichever order. So a commit to a
+// slot of one page reads nothing.
+//
 // A card can return wrong bytes from a read without reporting an error, and
 // a commit must not make them a slot that passes its checksum. A commit
 // that copies every page computes the new slot's checksum from the bytes it
@@ -378,10 +388,11 @@ class BundleMaker {
 // caller asks, and a read from a table that has not been checked returns
 // whatever the file holds.
 //
-// Its memory is a page that the caller provides, which it uses only while
-// a piece of work is in progress. It keeps none of the book in memory: it
-// reads each requested record from the file, with one read of storage, or
-// two where the record lies across two blocks of the file.
+// Its memory is a page that the caller provides. Between pieces of work the
+// page holds a page of the slot in force (above), so the caller must not
+// change it while the bundle is open. The bundle keeps nothing else of the
+// book in memory: it reads any other record from the file, with one read of
+// storage, or two where the record lies across two blocks of the file.
 //
 // Nothing else may write the file while the bundle has it open: a commit
 // takes the older slot to be as this object's last commit left it, and
@@ -391,8 +402,9 @@ class BundleMaker {
 class Bundle {
  public:
   // `page` is kBundlePageBytes that begin at a multiple of four. The caller
-  // owns it, and must keep it alive and unchanged for as long as this
-  // object is in use.
+  // owns it, and must keep it alive for as long as this object is in use,
+  // and unchanged from BeginOpen() until Close(): other code may use the
+  // page only while no bundle is open.
   explicit Bundle(std::span<std::uint8_t> page) noexcept;
 
   Bundle(const Bundle&) = delete;
@@ -517,6 +529,10 @@ class Bundle {
   bool ReadPage(std::uint32_t offset, std::size_t bytes) noexcept;
   std::uint32_t SlotOffset(std::size_t slot) const noexcept;
   BundleStatus ReadRecord(std::uint32_t offset, std::span<std::uint8_t> record) noexcept;
+  // Reads a chapter's record from the slot in force: from the page in
+  // memory where that page holds all of the record, and from the file
+  // otherwise.
+  BundleStatus ReadSlotRecord(std::size_t chapter, std::span<std::uint8_t, kBundleChapterBytes> record) noexcept;
   bool Idle() const noexcept { return open_ && job_ == Job::kNone; }
 
   // The pieces of opening.
@@ -536,7 +552,7 @@ class Bundle {
   // Where a chapter's record is in a slot.
   static std::uint32_t RecordAt(std::size_t chapter) noexcept;
   // The first page of the slot, from `from` on, that the commit writes: at
-  // or past the slot's end once it has written them all.
+  // or past the slot's end where it writes none from there on.
   std::uint32_t NextPage(std::uint32_t from) const noexcept;
   // The piece of checking a table.
   void CheckSome() noexcept;
@@ -569,6 +585,14 @@ class Bundle {
   // after a commit that this object made since it opened the bundle.
   bool otherIsBefore_ = false;
   std::size_t lastChapter_ = 0;
+  // Which page of which slot the page in memory holds, whole and as the file
+  // has it, or as the commit in progress has just written it: the last page
+  // that opening read of the slot it chose, or the page that a commit wrote
+  // last. `heldAt_` is the page's offset in the slot, or kNoPage while the
+  // page holds anything else.
+  static constexpr std::uint32_t kNoPage = 0xFFFFFFFF;
+  std::size_t heldSlot_ = 0;
+  std::uint32_t heldAt_ = kNoPage;
 
   // The current piece of work: how far through a slot or a table it is,
   // and the checksum of the bytes it has processed so far.
@@ -598,6 +622,7 @@ class Bundle {
   std::array<std::uint8_t, kBundleChapterBytes> changed_{};
   std::uint32_t newDataEnd_ = 0;
   bool partial_ = false;
+  std::uint32_t first_ = 0;  // The page that the commit writes first.
   std::uint32_t readChecksum_ = 0;
   std::uint32_t commitBegan_ = 0;  // When BeginCommit() was called, for the trace.
 };

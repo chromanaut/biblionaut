@@ -170,10 +170,13 @@ bool BlockFile::Write(std::span<const std::uint8_t> src) noexcept {
     return Fail(status);
   }
   sdWriteBytes.Add(static_cast<std::uint32_t>(src.size()));
+  const std::uint32_t written = position_;
   position_ += static_cast<std::uint32_t>(src.size());
   storageEnd_ = position_;
   size_ = std::max(size_, position_);
-  bufferLength_ = 0;  // What the buffer held may have been written over.
+  if (written < bufferStart_ + bufferLength_ && position_ > bufferStart_) {
+    bufferLength_ = 0;  // The write changed bytes that the buffer holds.
+  }
   return true;
 }
 

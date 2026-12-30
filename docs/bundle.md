@@ -54,6 +54,16 @@ Opening a bundle of another version fails with `kOtherVersion`, and the bundle h
   The commit computes the new checksum from the old one and the bytes that change (`core::Crc32Change`), without reading the rest of the slot, since a CRC is linear in the bytes it covers.
   Either way, the slot ends up with the same bytes.
   A commit takes the older slot to be as the bundle's own last commit left it, so nothing else may write the file while a bundle has it open.
+- **A commit does not read a page that the bundle holds.**
+  Between pieces of work, the bundle's page of memory holds the page of the slot in force that the bundle read or wrote last: the slot's last page after opening, and after a commit the page that the commit wrote last.
+  A commit takes the chapter's current record from that page where the page holds all of the record, and copies that page to the other slot without reading it.
+  A commit that writes only the pages that change writes that page first, where it is one of them, and then the others in the slot's order.
+  The order makes no difference to the slot, which passes its checksum only once the commit has written every page that changes.
+  Where the page in memory does not hold the chapter's current record, the commit reads the record through the file's buffer ([Storage](storage.md)), and then copies that page of the slot from the buffer.
+  So a commit to a slot of one page (a book of up to 46 documents) reads nothing from the card.
+  A later commit to a longer slot reads one page fewer than it writes, where the page in memory is one of them and the chapter's record lies in one page.
+  A commit pads a segment from a constant sector of zeros, not from the page.
+  A check of a table reads the table into the page, so the commit after it reads every page that it copies.
 - **A read that returns wrong bytes never becomes a slot that passes its checksum.**
   A card can return wrong bytes from a read without reporting an error.
   A commit that copies every page computes the new slot's checksum from the bytes it reads, so it also computes the checksum of the slot in force as it reads it.
@@ -82,8 +92,8 @@ Opening a bundle of another version fails with `kOtherVersion`, and the bundle h
   Each step of a commit is a span in the trace, named for what it did (`epub/commit_fill`, `epub/commit_sync_segment`, `epub/commit_copy` with the page of the slot it copied, `epub/commit_sync_slot`), and the whole commit is the span `epub/bundle_commit`, with the chapter's number.
   With the card's own spans inside them ([Storage](storage.md)), a trace shows which of a commit's steps the card made slow.
 - **Memory**: one page of 4,096 bytes that the caller owns, beginning at a multiple of four so that a card's driver can use it directly.
-  The bundle uses it only while a piece of work is in progress.
-  The bundle keeps none of the book in memory: it reads each requested record from the file.
+  Between pieces of work the page holds a page of the slot in force (above), so the caller leaves it unchanged while the bundle is open.
+  The bundle keeps nothing else of the book in memory: it reads any other record from the file.
 - **The book's strings**: `ReadString()` reads them one at a time, into a buffer the caller provides, as much of each string as the buffer holds.
   `ReadString()` reads the length of each string before the requested one, and then its bytes: at most five records.
   A length that runs past the table's end makes the read return `kDamaged`.
@@ -118,7 +128,8 @@ Beside the power-loss tests, `tests/unit/epub/bundle_test.cpp` checks:
 - a change to any one byte of the header page or of the slot in force;
 - headers and slots that pass their checksums but contain values none should;
 - records that lie across two pages of a slot;
-- which pages of a slot each commit writes, and that a commit that writes only the pages that change leaves the same bytes as one that copies the whole slot;
+- which pages of a slot each commit writes and in which order, which pages it reads from the card, and that a commit that writes only the pages that change leaves the same bytes as one that copies the whole slot;
+- that neither a commit to a slot of one page nor a read of a chapter's record reads the card while the bundle holds the page;
 - a read of the slot in force that returns one byte wrong, which fails a commit that copies the whole slot, without writing any of the other slot where a slot is a single page, and leaves a commit that copies only the pages that change with a slot that opening passes over (the fake storage inverts the byte in what it returns);
 - and that a step stays within one page of work for a book of 2,014 documents.
 

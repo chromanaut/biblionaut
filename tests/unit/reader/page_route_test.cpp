@@ -65,6 +65,23 @@ TEST(PageRoute, ReusesDisplayedRangesAcrossTurnsButForgetsThemWhenLayoutChanges)
   EXPECT_EQ(PageRoute::ReturnTo(kPage, false).entry, Entry::kDown);
 }
 
+TEST(PageRoute, KnowsWhetherThePressForThePendingPageWentForward) {
+  PageRoute route;
+  EXPECT_EQ(route.LastAsked(), Asked::kNothing);
+  for (const Asked asked : {Asked::kPreviousPage, Asked::kNextPage, Asked::kEntry, Asked::kNextChapter}) {
+    ASSERT_NE(route.Append(asked, kPage, 0, false), nullptr);
+    EXPECT_EQ(route.LastAsked(), asked);
+  }
+  route.Clear();
+  EXPECT_EQ(route.LastAsked(), Asked::kNothing);
+  EXPECT_TRUE(PageRoute::Forward(Asked::kNextPage));
+  EXPECT_TRUE(PageRoute::Forward(Asked::kNextChapter));
+  for (const Asked asked : {Asked::kNothing, Asked::kPreviousPage, Asked::kPreviousChapter, Asked::kEntry, Asked::kMenu,
+                            Asked::kReturn, Asked::kAgain}) {
+    EXPECT_FALSE(PageRoute::Forward(asked));
+  }
+}
+
 TEST(PageRoute, DownFromANoteStartsTheNextChapter) {
   PageRoute route;
   auto page = kPage;

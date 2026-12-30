@@ -29,9 +29,9 @@ In the [desktop window](panel-and-buttons.md#a-window-on-the-desktop), use the a
 
 | Button | Action | On a page | In the menu |
 |---|---|---|---|
-| Down | next | Shows the next page with a fast refresh (every fifteenth with a half refresh) | Moves the mark to the item below; from the last item, to the first |
+| Down | next | Shows the next page with a fast refresh (every fifteenth with a half refresh), or [the end of the book](#the-end-of-the-book) | Moves the mark to the item below; from the last item, to the first |
 | Up | previous | Shows the page before | Moves the mark to the item above; from the first item, to the last |
-| Right | next chapter | Shows the next chapter, from its start | Shows the next page of a long list |
+| Right | next chapter | Shows the next chapter, from its start, or [the end of the book](#the-end-of-the-book) | Shows the next page of a long list |
 | Left | previous chapter | Shows the previous chapter, from its start | Shows the previous page of a long list |
 | Confirm | select | Opens the menu | Selects the marked item: opens a list, or chooses an option |
 | Back | back | Does nothing | Goes up one list; from the top list, closes the menu |
@@ -55,6 +55,14 @@ In a long list such as Contents or Books, swipe up for the next page or down for
 |---|---|
 | The left third | Shows the page before |
 | Anywhere else, including the middle | Shows the next page |
+
+### The end of the book
+
+Down on the last page of a book, or a tap for the next page, shows a page that says "End of" and the book's title.
+Choose **Books** to open the library, or **Back to the last page** to return to it.
+Up, Left, Back, a tap on the left third off those rows, and a swipe right from the left edge all return to the last page too.
+Right on any page of the last chapter shows the same page.
+Before the first page of a book there is nothing to show, so Up leaves the page as it is.
 
 ### Read a footnote
 
@@ -289,7 +297,16 @@ The check uses separate book files because the saved settings and page count key
   Where there was none, it uses the counted page that holds the line before the page shown, or fills the page up to that line if the viewer has no count of the chapter.
   Where the size, the face, or the margin has changed, it finds the counted page that holds the line at the top of the page shown, for which it counts up to that line first, for a second at most ([The page that holds a line](page-preparation.md#the-page-that-holds-a-line)).
   It lays out each block as the block's record specifies ([The face setting](face-setting.md)), and hyphenates a run's words with the built-in table of the run's language.
-  At either end of the book, the page shown stays, and the viewer logs a line that there is nothing further.
+  At either end of the book, the viewer logs a line that there is nothing further.
+  Before the first page, the page shown stays; after the last, the viewer shows the end of the book (below).
+- **The end of the book is a list of the menu** ([The end of a book](book-menu.md#the-end-of-a-book)), which `ShowEnd()` opens in place of the page.
+  So everything that holds for the menu holds for it: the saved place stays that of the page under it, and sleep, a failed panel, or a failed card end as they do with the menu open.
+  The viewer draws it at the press, from what it holds in memory, and reads nothing from the card to draw it.
+  While the panel is busy, the viewer reads where the contents' entries are, as it does behind the menu, so that the library can name the part of the book shown.
+  It shows for a press for the next page or the next chapter that finds nothing, and also takes the place of the note of an import on the way whose chapter has nothing to show.
+  It does not show on a [tour](book-tour.md), after an entry of the contents that leads nowhere, or where another kind of press or a request for sleep has come meanwhile.
+  Where quick presses skipped the last page on their way to the end, the viewer shows that page first, and the next press forward shows the end.
+  A tap made before the panel shows the end of the book is dropped, because it was for the next page and would land on a row.
 - **Up shows the page shown before, as it was shown.**
   The viewer's [page history](page-history.md) keeps the boundaries and layout direction of the last 32 distinct pages shown.
   The page before the one shown is the kept page that ended where the page shown begins, and the finder lays it out again the same way, which produces the same lines.
@@ -634,7 +651,7 @@ Until the panel is at rest, the presses that wait give the viewer nothing to do,
 For example, Down twice and Confirm choose the item two below the mark.
 A press after the one that closes the menu waits for the page that the menu closes on.
 If a request leads nowhere, as a request for the page after a book's last page does, the viewer lays out again the page that it abandoned or skipped for that request, and shows that page.
-It does the same with the page shown where the panel shows something else in its place: the note of an import on the way, whose chapter has nothing to show, or the menu.
+It does the same with the page shown where the panel shows something else in its place, such as the note of an import on the way whose chapter has nothing to show, or the menu, unless it shows the end of the book.
 
 The viewer keeps the page in a glyph panel (`ui/glyph_panel.h`), as every screen that draws with the fonts image does.
 The page is a list of its glyphs, 12 bytes each and at most 3,072, from which the glyph panel makes the panel's bands, 16 rows at a time, as the panel requests them: once for the black-and-white refresh, and on a panel with four levels once more for the gray pass ([The glyph panel](glyph-panel.md) explains more).
@@ -1121,13 +1138,24 @@ The tests of presses while a page is pending check that:
 - Down three times during a refresh shows only the third page on, and Down and Up during a refresh show nothing new;
 - Down, Down, and Up during a refresh show the page after the one shown, and Up, Up, and Down the page before, as it was shown;
 - the viewer drops a press that arrives while 16 wait, and shows the pending page once it has skipped 15 pages;
-- with a full route while a book opens, Down past the last page leaves that page on the panel and saves its place;
+- with a full route while a book opens, Down past the last page shows that page and then the end of the book, and saves the page's place;
 - with a full route from a page already shown, Up after Down shows and saves the last page skipped;
 - Up while the viewer imports a chapter that it reached by skipping a page abandons the import and shows the skipped page;
 - the menu handles each press made before it is on the panel, in order, and the viewer shows the menu once after them; a press after the one that closes the menu turns the page;
 - a press made while the panel shows the menu leaves the viewer no work until the panel is at rest, and is then work for the next turn;
 - the menu, requested while a book's first page is pending, opens once that page is shown;
 - the viewer handles Up, Right, and Left pressed while it has laid out part of the page after the one shown, and Left pressed while it opens the next chapter or lays out its first page, and turns pages as usual afterward.
+
+The tests of the end of the book check that:
+
+- Down on the last page, Right in the last chapter, and Down on the note of a last chapter that cannot be shown each show it, with one refresh and no read of the card before it, and a press before the first page shows nothing;
+- each press, tap, and swipe that goes back returns to the same page, pixel for pixel, and Books opens the library, which names the part of the book shown, and from which Back returns to the page;
+- a tap made before the panel shows it chooses nothing;
+- the menu opens from it and closes to the page, in the size chosen there;
+- the place saved is the last page's, also across sleep and a restart;
+- the last page comes back after the panel fails to show it and while the card fails;
+- a tour goes past the end of a book without it;
+- a press for the menu made while the viewer still searches for a page after the last opens the menu, and a request for sleep then puts the device to sleep without it.
 
 The tests of the menu check that:
 

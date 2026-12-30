@@ -65,6 +65,7 @@ The screens, whose names [Drawing a screen](pages.md#drawing-a-screen) explains:
 | `menu-lifetime` | X4, size 30, ragged | Lifetime totals and the link to manage statistics |
 | `menu-license` | Each device, size 30 | Prose: the first page of a license text, whose lines fill the room that the device has |
 | `menu-license-last` | X4, size 30 | The last page of that text, which the text does not fill |
+| `menu-end` | Each device, size 30 | The end of a book, with a title of several lines and two rows below it |
 | `menu-books-tabs` | X4, size 34 | The library with the mark on its tabs, and what the buttons then do |
 | `menu-no-books` | Each device, size 34 | A note under tabs, and what the reader can do about it: a hint over a button, or a row to tap |
 | `menu-library-stats` | X4 and T5, size 30 | Lifetime and session totals on the X4 and daily goal progress on the T5 |

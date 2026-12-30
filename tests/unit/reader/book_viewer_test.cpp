@@ -70,11 +70,17 @@ TEST(BookViewer, TurnsPagesForwardAndBackAcrossChaptersAndSkipsThoseWithNothingT
   fixture.Go(Button::kDown);
   EXPECT_EQ(fixture.Where(), "chapter 4 at 0+0");
   EXPECT_EQ(fixture.viewer->Shown(), 3U);
-  // There is nothing after the last chapter: the page stays.
+  // There is nothing after the last chapter. The end of the book covers the page,
+  // to which the next press back returns.
   fixture.Go(Button::kDown);
+  EXPECT_TRUE(fixture.viewer->MenuOpen());
   EXPECT_EQ(fixture.Where(), "chapter 4 at 0+0");
   EXPECT_EQ(fixture.viewer->Shown(), 3U);
   EXPECT_TRUE(fixture.Said("book: nothing after chapter 4 to show"));
+  fixture.Go(Button::kUp);
+  EXPECT_FALSE(fixture.viewer->MenuOpen());
+  EXPECT_EQ(fixture.Where(), "chapter 4 at 0+0");
+  EXPECT_EQ(fixture.viewer->Shown(), 4U);
 
   // Back: the last page of the chapter before, which ends with its last
   // line; and the page above that.
@@ -86,17 +92,20 @@ TEST(BookViewer, TurnsPagesForwardAndBackAcrossChaptersAndSkipsThoseWithNothingT
   fixture.Go(Button::kUp);
   EXPECT_EQ(fixture.Where(), "chapter 1 at 0+0");
   EXPECT_EQ(fixture.viewer->Lines().size(), 9U);
-  EXPECT_EQ(fixture.viewer->Shown(), 5U);
+  EXPECT_EQ(fixture.viewer->Shown(), 6U);
   fixture.Go(Button::kUp);
   EXPECT_EQ(fixture.Where(), "chapter 1 at 0+0");
-  EXPECT_EQ(fixture.viewer->Shown(), 5U);
+  EXPECT_EQ(fixture.viewer->Shown(), 6U);
   EXPECT_TRUE(fixture.Said("book: nothing before chapter 1 to show"));
-  EXPECT_EQ(fixture.PagesSaid(), (std::vector<std::string>{"chapter 1 at 0+0", "chapter 1 at 9+0", "chapter 4 at 0+0",
-                                                           "chapter 1 at 3+0", "chapter 1 at 0+0"}));
-  // The viewer shows a page of the chapter shown before with a fast refresh,
-  // and the first page of another chapter with a half refresh.
-  EXPECT_EQ(fixture.Refreshes(), (std::vector<RefreshMode>{RefreshMode::kFull, RefreshMode::kFast, RefreshMode::kHalf,
-                                                           RefreshMode::kHalf, RefreshMode::kFast}));
+  EXPECT_EQ(fixture.PagesSaid(),
+            (std::vector<std::string>{"chapter 1 at 0+0", "chapter 1 at 9+0", "chapter 4 at 0+0", "chapter 4 at 0+0",
+                                      "chapter 1 at 3+0", "chapter 1 at 0+0"}));
+  // The viewer shows a page of the chapter shown before with a fast refresh, and
+  // the first page of another chapter with a half refresh. The end of the book and
+  // the page after it take a fast refresh each, as the menu does.
+  EXPECT_EQ(fixture.Refreshes(),
+            (std::vector<RefreshMode>{RefreshMode::kFull, RefreshMode::kFast, RefreshMode::kHalf, RefreshMode::kFast,
+                                      RefreshMode::kFast, RefreshMode::kHalf, RefreshMode::kFast}));
 }
 
 TEST(BookViewer, ShowsARefusedChapterAsANoteThatExplainsWhyAndPagesPastItEitherWay) {
@@ -519,7 +528,11 @@ TEST(BookViewer, GoesToTheStartOfTheNextAndThePreviousChapter) {
   EXPECT_EQ(fixture.Where(), "chapter 3 at 9+0");
   fixture.Go(Button::kRight);
   EXPECT_EQ(fixture.Where(), "chapter 4 at 0+0");
+  // No chapter follows, so the end of the book covers the page until the next
+  // press back.
   fixture.Go(Button::kRight);
+  EXPECT_TRUE(fixture.viewer->MenuOpen());
+  fixture.Go(Button::kLeft);
   EXPECT_EQ(fixture.Where(), "chapter 4 at 0+0");
   fixture.Go(Button::kLeft);
   EXPECT_EQ(fixture.Where(), "chapter 3 at 0+0");
@@ -527,7 +540,7 @@ TEST(BookViewer, GoesToTheStartOfTheNextAndThePreviousChapter) {
   EXPECT_EQ(fixture.Where(), "chapter 1 at 0+0");
   fixture.Go(Button::kLeft);
   EXPECT_EQ(fixture.Where(), "chapter 1 at 0+0");
-  EXPECT_EQ(fixture.viewer->Shown(), 6U);
+  EXPECT_EQ(fixture.viewer->Shown(), 7U);
 }
 
 TEST(BookViewer, ChangesTheSizeAndTypefaceFromThePageShown) {

@@ -83,11 +83,12 @@ TEST(BookViewer, ShowsAgainAPageItAbandonedForAPressThatLedNowhere) {
   // page's fourth line.
   EXPECT_EQ(fixture.display.LevelAt(24, static_cast<std::size_t>(TopOfLine(2))), 0);
   EXPECT_EQ(fixture.display.LevelAt(24, static_cast<std::size_t>(TopOfLine(3))), 3);
-  // Down again, with the page on the panel, shows nothing again.
+  // Down again, with the page on the panel, shows that the book has ended.
   fixture.clock.step = 10;
   fixture.Go(Button::kDown);
+  EXPECT_TRUE(fixture.viewer->MenuOpen());
   EXPECT_EQ(fixture.viewer->Shown(), 2U);
-  EXPECT_EQ(fixture.display.Count(Op::kRefresh), 2U);
+  EXPECT_EQ(fixture.display.Count(Op::kRefresh), 3U);
 }
 
 TEST(BookViewer, ShowsAPageWhenTheOpenBookIsChosenAgainAndAPressGoesBackBeforeItsFirstPage) {
@@ -356,6 +357,8 @@ TEST(BookViewer, WaitsForAFullRouteBeforeGoingPastTheEndOfABookBeingOpened) {
   }
   fixture.Settle();
   EXPECT_EQ(fixture.PagesSaid(), (std::vector<std::string>{"chapter 1 at 144+0"}));
+  EXPECT_TRUE(fixture.viewer->MenuOpen());
+  fixture.Go(Button::kUp);
   EXPECT_EQ(fixture.Where(), "chapter 1 at 144+0");
   // The last page has six lines. The one before it has nine.
   EXPECT_EQ(fixture.display.LevelAt(24, static_cast<std::size_t>(TopOfLine(5))), 0);

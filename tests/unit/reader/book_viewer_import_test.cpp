@@ -752,7 +752,7 @@ TEST(BookViewer, CancelsAChapterImportForAPressTheOtherWay) {
   EXPECT_EQ(fixture.viewer->ChaptersImported(), 1U);
 }
 
-TEST(BookViewer, ShowsThePageAgainWhereTheLastChapterItImportsHasNothingToShow) {
+TEST(BookViewer, SaysThatTheBookHasEndedWhereTheLastChapterItImportsHasNothingToShow) {
   std::vector<bn::test::BookFile> files = bn::test::BookOfChapters(2, 5);
   bn::test::EmptyChapter(files, 1);
   Fixture fixture;
@@ -765,16 +765,17 @@ TEST(BookViewer, ShowsThePageAgainWhereTheLastChapterItImportsHasNothingToShow) 
   fixture.clock.step = 100'000;
   fixture.Press(Button::kRight);
   fixture.Settle();
-  // The import lasted long enough for its note, which gives way to the page.
+  // The import lasted long enough for its note, which gives way to the end of the
+  // book, and that to the page.
   EXPECT_FALSE(fixture.viewer->ImportTitle().empty());
   EXPECT_TRUE(fixture.Said("book: nothing after chapter 1 to show")) << fixture.AllLines();
+  EXPECT_TRUE(fixture.viewer->MenuOpen());
+  EXPECT_EQ(fixture.viewer->Shown(), shown);
+  fixture.Go(Button::kLeft);
+  EXPECT_FALSE(fixture.viewer->MenuOpen());
   EXPECT_EQ(fixture.Where(), "chapter 1 at 0+0");
   EXPECT_EQ(fixture.viewer->Shown(), shown + 1);
   EXPECT_TRUE(fixture.display.shownLevels == levels);
-  // Now that the chapter has been imported, the page stays on the panel.
-  fixture.Go(Button::kRight);
-  EXPECT_EQ(fixture.Where(), "chapter 1 at 0+0");
-  EXPECT_EQ(fixture.viewer->Shown(), shown + 1);
 }
 
 TEST(BookViewer, ShowsANoteWhereTheCardFailsAfterAnImportThatShowedItsNote) {

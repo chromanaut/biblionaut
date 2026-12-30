@@ -204,6 +204,34 @@ Whether the top list has Contents is decided when the menu opens, so the top lis
 
 Up and Down move the mark one entry for each press, and Right and Left a page of entries, around the list in either direction, so an entry far from the page shown can still take many presses.
 
+## The end of a book
+
+A press for the next page or the next chapter that finds nothing after the page shown opens one more list (`OpenEnd()`, `reader/src/book_menu_end.cpp`).
+The book viewer decides when ([The end of the book](book-viewer.md#the-end-of-the-book)); no item of the menu opens it.
+Its title is "End of" and the book's title, on as many lines as the title needs ([Drawing a menu](menus.md#drawing-a-menu)).
+It has at most the first 160 bytes of the book's title, which is what the viewer keeps in memory for the line above each page, and ends with an ellipsis where the title is longer.
+For a book without a title it is "End of the book".
+
+- **Books** opens the library, as in the top list.
+- **Back to the last page** returns to the page shown before.
+  After a press for the next chapter it reads **Back to where you were**, because the press can come from any page of the last chapter.
+
+The presses that go back in a book return to that page, and the presses that go forward stay:
+
+| Press, tap, or swipe | At the end of a book |
+|---|---|
+| Up, Left, Back | Returns to the page |
+| Down, Right | Moves the mark to the other row |
+| Confirm | Chooses the marked row |
+| A tap on a row | Chooses the row |
+| A tap off the rows, in the left third | Returns to the page |
+| A tap off the rows, anywhere else | Does nothing |
+| A swipe right from the left edge | Returns to the page |
+| A swipe down from the top edge, or a tap on the menu key of a touch device | Opens the top list, which closes to the page |
+
+A tap acts as the finger lands, as on a page of the book, and not as it lifts.
+The menu logs a tap here as `book: a touch at 100/700 at the end of the book: back`.
+
 ## Presses and touches
 
 `Take()` acts on one press that waited for the menu, and returns whether nothing changed, the menu changed and is to be drawn again, or the menu closed.
@@ -356,6 +384,7 @@ For a license text it logs the project, how many lines the text has on this page
 - **Flash**: about 25 KB, as compiled for the device, of which the sample paragraph and the names of the sizes are about 600 bytes.
   The About list adds less than 8 KB, of which about half is text.
   The license texts add about 33 KB, of which the texts and their tables are 27 KB.
+  The end of a book adds about 2 KB.
 - **Memory**: the menu is part of the viewer's own block, and allocates nothing else except the text of a label while it builds one, and the lines of a license text.
   A line takes 6 bytes of the heap.
   The longest text, the Apache License, has 310 lines on an X4, and its lines take about 2 KB until the menu leaves the text.
@@ -386,6 +415,8 @@ The tests check the following behavior.
 - A single available typeface leaves no alternative on its row.
 - Reading statistics groups the three sets of totals, shows when it is learning the speed, and distinguishes missing progress from the end of the book.
 - Choosing Books closes the menu and requests the library.
+- The end of a book names the book, or says "the book" where it has no title, and cuts a long title after a whole character.
+- At the end of a book, the presses that go back return to the page, the ones that go forward move the mark, and a tap acts on a row or, off the rows, returns to the page from its left third.
 - One press of Up from the first row reaches Books on a device without a clock.
 - Date and time comes last, after Sleep, and keeps the mark when setting the clock adds Daily reading above it.
 - About shows the version, the commit, the device, and both headings, and the rows about the build and the device ignore select and taps.

@@ -90,6 +90,11 @@ namespace bn::reader {
 // and Back returns one level. Select opens any references on the note page
 // or returns one level when there are none.
 //
+// Where a press for the next page or the next chapter finds nothing after the
+// page shown, the page at the end of the book covers it, which is a list of the
+// menu too (BookMenu::OpenEnd()): from it the reader opens the library, or
+// returns to the page. Before the first page, the page shown stays.
+//
 // The menu (reader/book_menu.h) is a separate page, drawn as a page of text is
 // and shown with a fast refresh: a row for each item of the list shown, under
 // the list's title. The marked row has an outline around it, and the option
@@ -982,6 +987,14 @@ class BookViewer final : public ui::Screen, private BookMenu::Owner, private Dev
   // before it again, unless the reader chose a book or an entry in it.
   void OpenMenu() noexcept;
   void ShowMenu() noexcept;
+  // Begins to read the book's contents, for the menu that is about to open, in
+  // turns while the panel shows it.
+  void BeginContents() noexcept;
+  // Whether a search that found nothing leaves the reader at the end of the book,
+  // on the page that a press forward was made on; and the page of the menu that
+  // says so (BookMenu::OpenEnd()), in place of that page.
+  bool AtEndOfBook() const noexcept;
+  void ShowEnd() noexcept;
   void CloseMenu() noexcept;
   // What the menu shows, and what choosing in it does (BookMenu::Owner).
   BookMenu::Statistics MenuStatistics() const noexcept override {

@@ -46,7 +46,9 @@ struct TextSample {
 //     it while the reader's mark is on the tabs. Such a page may do without the
 //     title bar (Frame::title).
 //   - The title bar has the title in bold, a detail at its right where the list
-//     has one, and a line under it across the page.
+//     has one, and a line under it across the page. A list can ask for a title of
+//     several lines instead (MenuSource::MenuWrapsTitle()), down to the middle of
+//     the page at most, with no detail and no Back.
 //   - A heading over a list's row (MenuItem::heading) begins a group of rows. It
 //     has its text in bold, a detail at its right, and a line under it, and is
 //     white on black where the list asks for that
@@ -191,7 +193,8 @@ class MenuDrawer final {
   // The room that Draw() gives a list's rows on the page that `panel` holds
   // (Spots::room), without drawing anything: so a screen can find which page
   // of a list Draw() would draw (Menu::PageIn()) before it has the rows' text.
-  // `invertedHeadings` is what the list has for MenuInvertsHeadings().
+  // `invertedHeadings` is what the list has for MenuInvertsHeadings(). Not for a
+  // list whose title wraps, whose lines decide the room.
   MenuRoom ListRoom(GlyphPanel& panel, std::uint16_t margin, const Frame& frame,
                     bool invertedHeadings = false) noexcept;
   // The room for a picture in the row that Draw() draws for `item`

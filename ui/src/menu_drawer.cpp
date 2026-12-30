@@ -26,21 +26,30 @@ constexpr std::string_view kLaterPage = "Page \xE2\x80\xBA";
 constexpr std::string_view kEarlierTab = "\xE2\x80\xB9 Tab";
 constexpr std::string_view kLaterTab = "Tab \xE2\x80\xBA";
 
+// The lines of a title that wraps end above the middle of the page, one part of
+// this many, so that a long title leaves the rows their room.
+constexpr std::int32_t kWrappedTitleShare = 2;
+
 bool HasTabs(const MenuDrawer::Frame& frame) noexcept { return !frame.tabs.names.empty(); }
 
-// Where a page's rows begin: under its tabs and its title bar.
+// Where a page's rows begin under a title of one line: below its tabs and its
+// title bar.
 std::int32_t RowsTop(const PageLook& look, const MenuDrawer::Frame& frame) noexcept {
   const std::int32_t top = HasTabs(frame) ? TabPlaces(look).bottom : 0;
   return frame.title ? TitlePlaces::OfBar(look, top).bottom : top;
 }
 
 // Places the tabs and the title bar, with Back in place of the title's detail
-// if `back` is set. Returns where they end, which is RowsTop().
+// if `back` is set. Returns where they end, which is RowsTop() unless the title
+// wraps.
 std::int32_t PlaceTop(PageParts& parts, const MenuDrawer::Frame& frame, PageTitle title, bool back,
                       PartSpots& spots) noexcept {
   const std::int32_t top = HasTabs(frame) ? parts.PlaceTabs(frame.tabs, spots) : 0;
   if (!frame.title) {
     return top;
+  }
+  if (title.wraps) {
+    return parts.PlaceTitleLines(title.text, top, parts.Look().height / kWrappedTitleShare);
   }
   if (back) {
     title.detail = {.text = kBackLabel, .part = PartSpots::Part::kBack};
@@ -66,10 +75,9 @@ PageRow RowOf(const MenuItem& item) noexcept {
           .bar = item.bar};
 }
 
-// The room that a list's rows have on a page. Its headings are white on black
-// if `inverted` is set.
-MenuRoom RoomOn(const PageLook& look, const MenuDrawer::Frame& frame, bool inverted) noexcept {
-  const std::int32_t top = RowsTop(look, frame);
+// The room that a list's rows have on a page, where the first begins at `top`.
+// Its headings are white on black if `inverted` is set.
+MenuRoom RoomOn(const PageLook& look, const MenuDrawer::Frame& frame, std::int32_t top, bool inverted) noexcept {
   const std::int32_t bottom = RowsBottom(look, frame);
   const std::int32_t row = RowPlaces(look, {}, 0).Height();
   return {.whole = bottom - top,
@@ -134,11 +142,13 @@ MenuDrawer::Spots MenuDrawer::Draw(const Menu& menu, GlyphPanel& panel, std::uin
   spots.back = frame.touch && frame.back;
   const std::string title = source.MenuTitle(list);
   const std::string detail = source.MenuDetail(list);
-  std::int32_t top = PlaceTop(parts, frame, {.text = title, .detail = {.text = detail}}, spots.back, spots.parts);
+  std::int32_t top =
+      PlaceTop(parts, frame, {.text = title, .detail = {.text = detail}, .wraps = source.MenuWrapsTitle(list)},
+               spots.back, spots.parts);
 
   // The page of the list, in the room between the title bar and the hints.
   const bool inverted = source.MenuInvertsHeadings(list);
-  spots.room = RoomOn(look, frame, inverted);
+  spots.room = RoomOn(look, frame, top, inverted);
   const Menu::Page page = menu.PageIn(spots.room);
   spots.first = page.first;
   spots.before = page.before;
@@ -207,7 +217,7 @@ MenuDrawer::Spots MenuDrawer::Draw(const Menu& menu, GlyphPanel& panel, std::uin
 void MenuDrawer::BreakProse(std::size_t paragraphs, const std::function<std::string_view(std::size_t)>& paragraphAt,
                             GlyphPanel& panel, std::uint16_t margin, const Frame& frame, ProseLines& lines) noexcept {
   const PageLook look(panel, text_, margin);
-  const MenuRoom rows = RoomOn(look, frame, false);
+  const MenuRoom rows = RoomOn(look, frame, RowsTop(look, frame), false);
   const auto widthFor = [&](std::int32_t reach) {
     const Room room = ProseRoom(look, panel, frame, reach);
     return room.right - room.left;
@@ -230,7 +240,8 @@ void MenuDrawer::BreakProse(std::size_t paragraphs, const std::function<std::str
 
 MenuRoom MenuDrawer::ListRoom(GlyphPanel& panel, std::uint16_t margin, const Frame& frame,
                               bool invertedHeadings) noexcept {
-  return RoomOn(PageLook(panel, text_, margin), frame, invertedHeadings);
+  const PageLook look(panel, text_, margin);
+  return RoomOn(look, frame, RowsTop(look, frame), invertedHeadings);
 }
 
 RowPictureSize MenuDrawer::PictureRoom(const MenuItem& item, GlyphPanel& panel, std::uint16_t margin) noexcept {

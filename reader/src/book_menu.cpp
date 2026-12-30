@@ -142,6 +142,9 @@ BookMenu::Took BookMenu::Take(const ui::ScreenPress& press) noexcept {
   if (press.bezelTap) {
     return Took::kNothing;  // A queued bezel tap has already reached the menu.
   }
+  if (AtEnd()) {
+    return TakeAtEnd(press);
+  }
   const bool swiped = press.swipe != ui::Swipe::kNone;
   if (menu_.PageOpen()) {
     SyncLight();
@@ -287,6 +290,8 @@ std::string BookMenu::MenuTitle(std::uint16_t list) const {
       return "Contents";
     case kAbout:
       return "About";
+    case kEnd:
+      return EndTitle();
     default:
       break;
   }
@@ -314,6 +319,8 @@ std::size_t BookMenu::MenuCount(std::uint16_t list) const {
       return owner_.MenuChosen().entries;
     case kAbout:
       return AboutCount(aboutDevice_);
+    case kEnd:
+      return kEndRows;
     default:
       break;
   }
@@ -367,6 +374,8 @@ ui::MenuText BookMenu::MenuTextAt(std::uint16_t list, std::size_t index) const {
       return {.label = owner_.MenuEntryLabel(index), .indent = owner_.MenuEntryDepth(index)};
     case kAbout:
       return license_.AboutTextAt(DeviceDescribed(), index);
+    case kEnd:
+      return EndTextAt(index);
     default:
       break;
   }
@@ -438,6 +447,7 @@ ui::MenuItem BookMenu::MenuItemAt(std::uint16_t list, std::size_t index) const {
       return {};
     }
     case kFootnotes:
+    case kEnd:
       return {.kind = ui::MenuItem::Kind::kAction};
     case kContents:
       return {.kind = ui::MenuItem::Kind::kOption, .current = index == owner_.MenuChosen().entry};
@@ -492,6 +502,8 @@ ui::MenuAfter BookMenu::MenuChoose(std::uint16_t list, std::size_t index) {
       return ui::MenuAfter::kClose;
     case kContents:
       return owner_.MenuChooseEntry(index) ? ui::MenuAfter::kClose : ui::MenuAfter::kStay;
+    case kEnd:
+      return EndChoose(index);
     default:
       break;
   }

@@ -61,6 +61,10 @@ class ReadingStats final {
   // same visit to the page, with the same time limit.
   void Pause(std::uint64_t now) noexcept;
   void Resume(std::uint64_t now) noexcept;
+  // The reader went forward from the page of the current visit and found the end
+  // of the book. Counts the book as finished if that is its last page, however
+  // short the visit was.
+  void PassEnd() noexcept;
   void BeginPage(std::uint64_t now, std::uint32_t characters, bool last = false) noexcept;
   void EndPage(std::uint64_t now, bool forward = false) noexcept;
   // Include the current visit without committing it or guessing the next turn.

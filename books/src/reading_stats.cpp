@@ -178,6 +178,13 @@ void ReadingStats::Resume(std::uint64_t now) noexcept {
   }
 }
 
+void ReadingStats::PassEnd() noexcept {
+  auto& book = books_.front();
+  if (visit_ && visit_->last && book.finish == Finish::kNone) {
+    book.finish = Finish::kPending;
+  }
+}
+
 void ReadingStats::BeginPage(std::uint64_t now, std::uint32_t characters, bool last) noexcept {
   visit_ = Visit{.last = last, .characters = characters, .since = now};
 }

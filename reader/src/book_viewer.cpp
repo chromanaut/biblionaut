@@ -321,10 +321,14 @@ void BookViewer::OnInput(const core::InputEvent& event) noexcept {
     return;
   }
   const bool touch = event.kind == core::InputEventKind::kTouch;
-  if (touch || (event.kind == core::InputEventKind::kBezelTap && !menu_.IsOpen())) {
+  // The page at the end of the book opens the menu as a page of the book does.
+  const bool onPage = !menu_.IsOpen() || menu_.AtEnd();
+  if (touch || (event.kind == core::InputEventKind::kBezelTap && onPage)) {
     menu_.NoteTouch();
   }
-  if (const auto press = input_.Read(gesture->event, !recovery_.Down() && !menu_.IsOpen(), gesture->swipe)) {
+  // A tap or a swipe that the menu resolved after its landing begins no swipe.
+  const bool landing = onPage && !recovery_.Down() && gesture->event.kind == event.kind;
+  if (const auto press = input_.Read(gesture->event, landing, gesture->swipe)) {
     AddWaiting(*press);
   } else if (touch) {
     // A possible swipe delays an import from the moment the finger lands.
@@ -1448,6 +1452,10 @@ void BookViewer::Stay() noexcept {
       .Number(page_.Chapter() + 1)
       .Text(" to show");
   stream_.SendText(line.View());
+  if (AtEndOfBook()) {
+    ShowEnd();
+    return;
+  }
   if (needsShow_ || displayed_.Covered()) {
     // The viewer abandoned the page, or skipped it, for what was requested, or
     // the panel shows an import's note or the menu in its place. The viewer
@@ -2314,7 +2322,7 @@ void BookViewer::TakeFootnotePress() noexcept {
 
 // ---- The menu ----
 
-void BookViewer::OpenMenu() noexcept {
+void BookViewer::BeginContents() noexcept {
   // An entry of the contents goes from a page of the book to another, so a
   // book with no page to show has none to choose.
   if (page_.Exists() && shelf_.Bundle().IsOpen()) {
@@ -2322,8 +2330,34 @@ void BookViewer::OpenMenu() noexcept {
   } else {
     contents_.Forget();
   }
+}
+
+void BookViewer::OpenMenu() noexcept {
+  BeginContents();
   menu_.Open(footnotes_.References());
   menuChanged_ = false;
+  ShowMenu();
+}
+
+bool BookViewer::AtEndOfBook() const noexcept {
+  // The reader has yet to see a page that was skipped on the way. A press of
+  // another kind made meanwhile acts on the page shown, and a tour goes on by
+  // itself.
+  return !needsShow_ && PageRoute::Forward(route_.LastAsked()) &&
+         (asked_ == Asked::kNothing || PageRoute::Forward(asked_)) && !sleep_.Requested() && !tour_.Running();
+}
+
+void BookViewer::ShowEnd() noexcept {
+  BeginContents();  // The library names the part of the book shown (ShownPart()).
+  menu_.OpenEnd(chrome_.BookTitle(), route_.LastAsked() == Asked::kNextPage);
+  menuChanged_ = false;
+  route_.Clear();
+  asked_ = Asked::kNothing;
+  pressAsked_ = {};
+  stats_.PassEnd();
+  // A tap made before the panel shows the page was for the next page of the book,
+  // and not for the row that appears under the finger.
+  input_.SwipedTo(ui::ScreenInput::Destination::kList);
   ShowMenu();
 }
 
@@ -2368,6 +2402,14 @@ void BookViewer::TakeMenuPresses() noexcept {
       continue;
     }
     const ui::ScreenPress oldest = input_.Pop();
+    if (menu_.AtEnd() && oldest.action == ui::Action::kMenu) {
+      if (oldest.swipe == ui::Swipe::kDown) {
+        input_.SwipedTo(ui::ScreenInput::Destination::kList);
+      }
+      press_ = oldest.press;
+      OpenMenu();
+      return;
+    }
     switch (menu_.Take(oldest)) {
       case BookMenu::Took::kNothing:
         break;

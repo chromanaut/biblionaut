@@ -54,6 +54,8 @@ struct PageDetail {
 struct PageTitle {
   std::string_view text;
   PageDetail detail = {};
+  // In a title bar: the title takes several lines instead, and has no detail.
+  bool wraps = false;
 };
 
 // A row of a page: its label, with a second and a third line under it where it

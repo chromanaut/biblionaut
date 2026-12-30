@@ -58,6 +58,12 @@
 // About comes before Books, so one press of Up from the first row reaches Books on
 // a device with no clock and no Sleep row, such as the X4.
 //
+// The page at the end of a book is one more list, which the screen opens by
+// itself (OpenEnd()) where a press forward finds nothing after the page shown.
+// Its title is "End of" and the book's title, and its rows are Books and a row
+// that returns to that page. The next page and the next chapter move the mark,
+// and whatever goes back on a page of the book returns to that page.
+//
 // The menu requests the current book choices from the screen it belongs to
 // (BookMenu::Owner) each time it needs a label, and it
 // passes each choice to that screen, which applies it. So the menu decides
@@ -102,11 +108,12 @@ class BookMenu final : private ui::ControlMenuSource {
     kGoal,
     kAbout,
     kFootnotes,
+    kEnd,
   };
   // The license texts of the About list's credits: the list of a credit is
   // kLicenses plus the credit's place in Acknowledgements().
   static constexpr std::uint16_t kLicenses = 0x40;
-  static_assert(kFootnotes < kLicenses && kLicenses < DeviceMenu::kSettings);
+  static_assert(kEnd < kLicenses && kLicenses < DeviceMenu::kSettings);
 
   struct Statistics {
     ReadingStats::Snapshot totals;
@@ -199,6 +206,13 @@ class BookMenu final : private ui::ControlMenuSource {
   // Opens the top list, or just the references when reading a note.
   // The references on the displayed page outlast the menu.
   void Open(std::span<const Footnote> footnotes = {}, bool notesOnly = false) noexcept;
+  // Opens the page at the end of the book. `book` is the book's title, whose
+  // bytes outlast the menu, or empty where the book has none. `fromLastPage`
+  // states whether the press was made on the book's last page, which is then what
+  // the second row says that it returns to.
+  void OpenEnd(std::string_view book, bool fromLastPage) noexcept;
+  // Whether the menu shows that page.
+  bool AtEnd() const noexcept { return IsOpen() && TheMenu().List() == kEnd; }
   std::optional<std::size_t> ChosenFootnote() const noexcept { return chosenFootnote_; }
   // Closes the menu, and its page of controls.
   void Close() noexcept {
@@ -206,7 +220,10 @@ class BookMenu final : private ui::ControlMenuSource {
     license_.Follow(std::nullopt, false);
   }
   bool IsOpen() const noexcept { return menu_.IsOpen(); }
-  ui::MenuGestures Gestures() const noexcept { return menu_.Gestures(); }
+  // The gestures of a finger on what the menu shows. The page at the end of a
+  // book has those of a page of the book, where a tap acts as the finger lands
+  // and a swipe down from the top edge opens the menu, and the swipe back.
+  ui::MenuGestures Gestures() const noexcept;
 
   // Records that a finger has touched the panel: from then on the menu is
   // drawn for a touch screen, with Back in its title bar, and with no mark
@@ -293,8 +310,17 @@ class BookMenu final : private ui::ControlMenuSource {
   ui::MenuAfter StatsChoose(std::uint16_t list, std::size_t index);
   ui::MenuHeading StatsHeadingAt(std::uint16_t list, std::size_t index) const;
 
+  // The page at the end of a book (book_menu_end.cpp).
+  static constexpr std::size_t kEndRows = 2;
+  std::string EndTitle() const;
+  ui::MenuText EndTextAt(std::size_t index) const;
+  ui::MenuAfter EndChoose(std::size_t index);
+  Took TakeAtEnd(const ui::ScreenPress& press) noexcept;
+
   // What the lists hold (MenuSource).
   std::string MenuTitle(std::uint16_t list) const override;
+  // The title of a book can be long, and is what the page at its end says.
+  bool MenuWrapsTitle(std::uint16_t list) const override { return list == kEnd; }
   std::size_t MenuCount(std::uint16_t list) const override;
   // The contents can have thousands of rows. The menu divides a list
   // without headings, bars, figures or second lines into pages without visiting
@@ -362,6 +388,9 @@ class BookMenu final : private ui::ControlMenuSource {
   // The references and optional rows stay the same while the menu is open.
   std::span<const Footnote> footnotes_;
   std::optional<std::size_t> chosenFootnote_;
+  // What the page at the end of a book was opened with (OpenEnd()).
+  std::string_view endBook_;
+  bool endFromLastPage_ = false;
   bool hasContents_ = false;
   bool hasDaily_ = false;
   enum class ResetResult : std::uint8_t { kNone, kFailed, kBook, kAll };

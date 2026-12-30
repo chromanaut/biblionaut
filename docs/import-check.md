@@ -134,6 +134,8 @@ characters: 91 in 3 rows.
 
 Where the two checksums agree, the device's bundle matches the computer's in every byte except its first page.
 The lines that `bn-bundle import` prints report each chapter's drop caps, steps, and pictures, and the memory used: `parser_used`, which depends on the size of a pointer and is smaller on a device, and `rules_used`.
+Both the check and the tool count the parser's memory only for the documents that the importer could open, so a book with no such document used none of it.
+An empty table of rules still uses 2 bytes.
 
 The run passes if there was at least one book, and the check opened every book it found, built its bundle, committed every chapter, and read the bundle back as it was written.
 The check attributes a document that is cut short or refused to the book itself, as `bn-bundle import` does, and does not fail the run for it.

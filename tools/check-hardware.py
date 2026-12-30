@@ -66,27 +66,40 @@ def violation(source: Path, header: str) -> str | None:
     return f"hw/{target} is private to its port"
 
 
+def part_sources(root: Path, part: str) -> list[Path]:
+    """The project's own source files in a part's folder, in order."""
+    sources = []
+    for folder, dirs, files in os.walk(root / part):
+        if Path(folder) == root / "app/firmware":
+            dirs[:] = [d for d in dirs if d not in {"managed_components", "build"} and not d.startswith("build-")]
+        dirs.sort()
+        sources += [Path(folder) / name for name in sorted(files) if Path(name).suffix in SUFFIXES]
+    return sources
+
+
 def main() -> int:
     root = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).resolve().parents[1]
+    sources: list[Path] = []
+    for part in sorted(PORTABLE | {"app", "hw", "tools"}):
+        found = part_sources(root, part)
+        if not found:
+            # A wrong folder, or a part that has moved: the script would check less than it claims to.
+            print(f"error: no source files in {root / part}", file=sys.stderr)
+            return 2
+        sources += found
     # New port directories are private unless explicitly shared.
     private = {p.name for p in (root / "hw").iterdir() if p.name != "include"}
     failed = False
-    for part in sorted(PORTABLE | {"app", "hw", "tools"}):
-        for folder, dirs, files in os.walk(root / part):
-            if Path(folder) == root / "app/firmware":
-                dirs[:] = [d for d in dirs if d not in {"managed_components", "build"} and not d.startswith("build-")]
-            dirs.sort()
-            for name in sorted(files):
-                path = Path(folder) / name
-                if path.suffix not in SUFFIXES:
-                    continue
-                source = path.relative_to(root)
-                for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
-                    if match := INCLUDE.match(line):
-                        header = hardware_header(source, match[1], private)
-                        if header and (why := violation(source, header)):
-                            print(f"{source.as_posix()}:{number}: {match[1]}: {why}")
-                            failed = True
+    for path in sources:
+        source = path.relative_to(root)
+        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+            if match := INCLUDE.match(line):
+                header = hardware_header(source, match[1], private)
+                if header and (why := violation(source, header)):
+                    print(f"{source.as_posix()}:{number}: {match[1]}: {why}")
+                    failed = True
+    if not failed:
+        print(f"{len(sources)} files checked, every hardware include is allowed.")
     return int(failed)
 
 

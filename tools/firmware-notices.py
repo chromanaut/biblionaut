@@ -19,9 +19,12 @@ linked:
 
 PARTS, below, lists each project, the files that belong to it, the holders
 it accounts for, and where its license text is. The script fails if a file
-names a holder that no part of PARTS accounts for, or if the firmware links
-a library that no part covers. So a new version of ESP-IDF, or a new
-driver, cannot add someone's code without its notice.
+of ESP-IDF's or of this repository names a holder that no part of PARTS
+accounts for, or if the firmware links a library, or a file of a downloaded
+component, that no part covers. So a new version of ESP-IDF, a new driver or
+a file copied into the repository cannot add someone's code without its
+notice. The script also fails if it reads no linked object from a map:
+every program links some, so the map is then in a form that it cannot read.
 
 The About list in the book viewer's menu shows a license text too
 (settings/about.h). A device has a narrow page, and the desktop build has no
@@ -111,8 +114,9 @@ class Part:
     # Where its license text is. `licenses:` is third_party/licenses.
     texts: tuple[Whole | Comment, ...]
     # The copyright holders that it accounts for, as regular expressions. The
-    # script checks the holders of ESP-IDF's files only: each other project
-    # comes whole, with license texts that cover all of its files.
+    # script reads them for ESP-IDF and what it bundles, and for Biblionaut:
+    # each other project comes whole, with license texts that cover all of
+    # its files.
     holders: tuple[str, ...] = ()
     note: str = ""
     # What a device shows of texts that are too long for it.
@@ -313,7 +317,10 @@ PARTS = (
 )
 
 # Biblionaut itself comes first in the notices, whatever is linked.
-OWN = Part(entry="Biblionaut", license="MIT License", files=(), texts=(Whole("biblionaut:LICENSE"),))
+OWN = Part(entry="Biblionaut", license="MIT License", files=(), texts=(Whole("biblionaut:LICENSE"),), holders=("chromanaut",))
+
+# Where ESP-IDF's component manager puts the components that it downloads.
+DOWNLOADED = "biblionaut:app/firmware/managed_components/"
 
 # `0xADDRESS 0xSIZE FILE`, where FILE is an object or a library's member.
 # The linker gives address 0 to what the firmware does not hold, such as
@@ -397,7 +404,10 @@ def linked_objects(link_map: Path) -> set[tuple[str, str]]:
     if not found:
         raise Failed(f"{link_map} is not a linker map.")
     objects = {(match[3], match[4] or "") for match in LINKED.finditer(placed) if int(match[1], 16) and int(match[2], 16)}
-    return {(file, member) for file, member in objects if member or file.endswith((".o", ".obj"))}
+    objects = {(file, member) for file, member in objects if member or file.endswith((".o", ".obj"))}
+    if not objects:
+        raise Failed(f"{link_map} names no object that is linked, in a form that this script can read.")
+    return objects
 
 
 def compiled_sources(build: Path) -> dict[str, Path]:
@@ -477,7 +487,7 @@ def holders(path: Path) -> set[str]:
         with path.open("rb") as file:
             head = file.read(HEAD_BYTES).decode("utf-8", errors="replace")
     except OSError as error:
-        raise Failed(f"{path} was linked, and cannot be read ({error.strerror}).") from error
+        raise Failed(f"{path} was linked, and cannot be read ({error.strerror}). Build the firmware again.") from error
     found = set(SPDX_HOLDER.findall(head)) | set(HOLDER.findall(head))
     return {text for text in (re.sub(r"\s*\*/.*$", "", line).strip(" \t\r*.\";") for line in found) if YEARS.match(text)[2]}
 
@@ -495,9 +505,17 @@ def sort_files(build: Build, files: set[Path]) -> tuple[dict[str, set[str]], lis
         root = name.partition(":")[0]
         covering = [part for part in PARTS if covers(part, name)]
         if root == "biblionaut":
-            # Our own file, which may hold the values of several projects.
+            # Our own file, which may hold the values of several projects, or
+            # someone else's file in our folders, which needs a part.
             for part in covering:
                 parts.setdefault(part.entry, set())
+            if covering:
+                continue
+            if name.startswith(DOWNLOADED) or path.suffix == ".a":
+                unknown.append(f"{name} belongs to no project")
+                continue
+            others = [holder for holder in sorted(holders(path)) if not any(re.search(known, holder) for known in OWN.holders)]
+            unknown.extend(f"{name} is copyright {holder}" for holder in others)
         elif root == "build" and not covering and not name.startswith("build:_deps/"):
             continue  # The build made it from files that are listed themselves.
         elif root == "idf" and path.suffix != ".a":

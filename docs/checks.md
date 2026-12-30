@@ -119,14 +119,18 @@ A new port directory is private by default.
 Shared drivers in `esp32`, `panel`, `parts`, and `s3panel` can serve multiple ports.
 Only port selection and the desktop profile table can include `devices.h`, which names individual configurations.
 Tests exercise private implementations, and the host tools use a short list of desktop simulation and file headers.
-`e2e.CheckHardware` checks the rule against examples of allowed and rejected includes.
+
+The check prints one line with the number of files that it read when it passes, and otherwise one line for each include, with its file and line, and exits with 1.
+It exits with 2 when a part has no source files, which means that it was given the wrong folder or that the part has moved.
+`e2e.CheckHardware` checks the rule against examples of allowed and rejected includes, and against trees that lack a part.
 
 ## Banned constructs
 
 `tools/check-banned.py` reads every source file of the portable parts (`core`, `epub`, `draw`, `layout`) as text and rejects what those parts must not use ([Architecture](architecture.md)):
 
 - the standard types and functions that allocate from the general heap: `std::string`, `std::vector`, `std::function`, `std::shared_ptr`, `std::make_unique`, `std::map`, `std::set`, `std::list`, `std::deque` and the other node containers, `std::any`, `std::regex`, `std::to_string`, `std::stoi`, and `std::format`;
-- the general heap itself: `new`, `new (std::nothrow)`, `delete`, `malloc`, `free`, and the rest of the C library's allocator;
+- the standard algorithms that allocate a buffer from the general heap: `std::stable_sort`, `std::stable_partition`, and `std::inplace_merge`, and their `std::ranges` forms;
+- the general heap itself: `new`, `new (std::nothrow)`, `delete`, calls of `operator new` and `operator delete`, `malloc`, `free`, and the rest of the C library's allocator;
 - iostreams, `std::print`, and C stdio streams such as `printf` and `FILE*`;
 - `.value()`, `std::visit`, and `std::get` in a file that names `std::variant`, each of which aborts where it would throw;
 - `using namespace std`, which lets code name any of these without the `std::` that the check looks for.
@@ -134,6 +138,8 @@ Tests exercise private implementations, and the host tools use a short list of d
 It holds two folders of `third_party` to the same rules: `third_party/unicode` and `third_party/hyph-en-us`, whose sources are this project's own and run on the device.
 
 Placement new into memory that the caller provides passes, and so does `snprintf` into a caller's buffer.
+The check recognizes placement new by the type that follows the parentheses, `new (at) T`.
+It rejects `new (T)`, where the parentheses hold the type, and `new (std::align_val_t{64}) T`, where they hold an alignment, because both allocate.
 `core/src/runtime`, which defines `operator new` and `operator delete` for every build, may call the C library's allocator, and nothing else on the list.
 The check ignores comments and string literals, so both may name anything.
 

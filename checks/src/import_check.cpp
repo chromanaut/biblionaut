@@ -17,6 +17,7 @@
 #include "core/log_line.h"
 #include "core/metrics.h"
 #include "core/trace.h"
+#include "epub/import_reason.h"
 #include "epub/memory_budget.h"
 
 namespace bn::checks {
@@ -598,6 +599,11 @@ void ImportCheck::TakeChapter() noexcept {
     book_.rulesChosen += made.ChoseRules() ? 1 : 0;
   }
   TakeMostOfTheRules();
+  if (record.state == ChapterState::kRefused && record.reason == std::to_underlying(epub::ImportReason::kNoFile)) {
+    // The importer could not open the document, so the parser still holds the
+    // figure of the last document that it read, which may be the package.
+    return;
+  }
   book_.parserBytes =
       std::max(book_.parserBytes, static_cast<std::uint32_t>(importer_.Parser().Memory().HighWaterSinceReset()));
 }

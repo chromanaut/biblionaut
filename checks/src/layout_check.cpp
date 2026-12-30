@@ -785,6 +785,13 @@ void LayoutCheck::EndPass() noexcept {
   if (pass.callByCall) {
     layoutLongestCallUs.Set(core::Clamped(pass.longestCallUs));
   }
+  if (pass.bytes == 0) {
+    // A copy to the card that was cut short leaves such a file.
+    core::LogLine line;
+    line.Text("The file ").Text(kTextPath).Text(" holds no text: make it again with tools/layout-text.py.");
+    Fail(line.View());
+    return;
+  }
   BeginPass();
 }
 

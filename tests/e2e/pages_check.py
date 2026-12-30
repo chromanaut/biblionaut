@@ -18,7 +18,8 @@ implementation of pagination.
 Then what is not a bundle: a file in the folder that is not a bundle
 fails the run while the check still goes through the others, the check
 skips the files and folders that a computer leaves beside the real ones,
-and a card with no such folder fails the run.
+and a card with no such folder, or with a bundle of which no chapter has
+been imported and no other, fails the run.
 
 usage: pages_check.py APP BN_TRACE BN_PAGES BN_BUNDLE BUILT_IN_TABLE WORK_DIR
 """
@@ -190,6 +191,16 @@ def main() -> int:
         expect(again == {"imported.bundle": said["imported.bundle"]},
                f"the pages check reports imported.bundle differently from before:\n"
                f"{everything}")
+
+        # Only a bundle of which no chapter has been imported: a book just made, as the book viewer makes it.
+        (pages / "not-one.bundle").unlink()
+        imported.unlink()
+        made = run(bundle_tool, "make", books[1], imported)
+        expect(made.returncode == 0, f"bn-bundle make exited with {made.returncode} and printed {made.stderr!r}")
+        lines = run_pages_check(app, trace_tool, card, capture)
+        expect("pages check: FAILED. No bundle in /.biblionaut/bundles has an imported chapter: import them with bn-bundle "
+               "import or the import check." in lines and "pages check: passed." not in lines,
+               "with no imported chapter, the pages check should fail and say why:\n" + "\n".join(lines))
 
         # No folder of bundles at all.
         shutil.rmtree(pages)

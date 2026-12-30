@@ -207,6 +207,10 @@ int ImportChapters(const std::string& bookPath, const std::string& bundlePath, c
         static_cast<unsigned>(imported ? importer.RulesLeftOut() : 0), steps, path.c_str());
   }
 
+  // An empty table of rules uses a few bytes too, which are all that a book
+  // uses if none of its spine is a document.
+  mostRules = std::max(mostRules, rules.Bytes());
+
   // The memory that the import was given to work in, and how much it used
   // of the two regions whose use depends on the book.
   const std::size_t buffers = book.directoryBuffer.size() + book.entryBuffer.size() + bundleBuffer.size();

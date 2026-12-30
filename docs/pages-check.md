@@ -104,6 +104,8 @@ The run passes if the check could lay out every chapter of every bundle in every
 Those two ways differ only in that the second times every step.
 A file that is not a bundle, or a chapter that cannot be read, fails the run, and the check still checks the bundles after it.
 A card with no `/.biblionaut/bundles`, or with no bundle in it, also fails the run.
+So does a card on which no bundle has an imported chapter, because the check then lays out no page.
+The book viewer's bundles are like that until it imports a chapter, and `bn-bundle make` alone makes one like that; import the chapters with `bn-bundle import`, or with the import check and its [folder option](import-check.md).
 
 The check also reports what it finds in the metrics and in the trace.
 The metrics are `pages_check=1` if it passed; `pages_down_us`, `pages_up_us`, and `pages_entered_us`, the time a page took in each way over all the bundles; and `pages_longest_us`.

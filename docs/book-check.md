@@ -34,8 +34,8 @@ The check logs what it finds as lines of text:
 - one line for its table of contents;
 - two lines for the sheets its documents name, plus one line for each kind of thing that finding those sheets left out;
 - one line for the places;
-- four lines when the book ends;
-- eleven lines at the end of the run for all the books together, with a line for each kind of thing left out, again.
+- four lines when the book ends, plus one if the parser shortened anything in it;
+- eleven lines at the end of the run for all the books together, plus the same line about what the parser shortened and a line for each kind of thing left out, again.
 
 ```
 book check: checksumming 262144 bytes in memory took 798 us (320802 KB/s).
@@ -89,6 +89,9 @@ When a book or an entry cannot be read, the check reports it with `FAILED` and t
 The run's last lines add up the figures of every book, including those of a book that the check could not read through.
 The check counts a file that turns out not to be XML (`Not XML: 2.`), and a file that needed more than the 32 KB of memory that the check provides for the parser (`Out of memory: 1.`).
 Neither makes the book fail: the check reads out and checks the file anyway.
+The bytes on the `XML:` line are those that the parser was given, which end where it stopped.
+If the parser shortened a tag or a comment to fit its memory, one more line reports how many (`XML: 1 token shortened to the 2976 bytes that the parser's memory has room for.`), for the book and for the run.
+An entry that the check cannot open is a failed entry, and is not counted among the documents.
 
 The package's three lines are separate from the rest:
 
@@ -130,9 +133,10 @@ If that allocation fails, the run logs it (`styles: NOT READ: no memory for them
 
 `bn-zip check` reads a file in the same way, read for read.
 So the same book should produce the same entries, the same bytes, and the same reads (`sd_reads` and `sd_read_bytes`, in the last line that `bn-zip check` prints) on the desktop as on the device.
-`bn-xml book` parses the same documents, and its last line reports the count and the checksum of everything it found in them, which should match the book's figures on the device.
-The check gives the parser 32,768 bytes, with which the parser shortens a tag or a comment longer than 2,976 bytes ([XML](xml.md)).
-For a book that has one, `bn-xml book` reports the device's checksum when it is given the same memory (`--memory 32768`).
+`bn-xml book` parses the same documents when it is given the check's memory for the parser (`--memory 32768`).
+Its last line reports the documents, the bytes that the parser was given, and the count and the checksum of everything it found, which should match the book's figures on the device.
+With that memory the parser shortens a tag or a comment longer than 2,976 bytes ([XML](xml.md)), and the last line then also reports how many (`tokens shortened: 1`).
+The last line reports apart from the documents how many XML files the tool could not open (`not opened: 1`), which are among the device's failed entries.
 `bn-epub info` opens the book and reads its package in the same way, and prints the checksum, the memory, and the reads that the package's lines should report.
 `bn-epub toc` then reads the table of contents, and prints its kind, its entries, and their checksum; the reads it reports are the package's and the table's together.
 `bn-css sheets --spine` opens the book, reads its package, computes the package's checksum, reads its table of contents, and then finds the sheets of the spine's documents in the same way.

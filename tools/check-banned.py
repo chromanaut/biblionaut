@@ -14,10 +14,15 @@ device.
     std::any, std::regex, std::make_unique, std::to_string and std::format:
     each allocates from the general heap, at sizes that are decided at run
     time.
-  - new, delete, std::nothrow, malloc and free: the general heap itself.
-    Placement new into memory the caller provides is fine, and the script
-    does not flag it. core/src/runtime defines the operators and may call
-    the C library's allocator.
+  - std::stable_sort, std::stable_partition and std::inplace_merge, and
+    their std::ranges forms: each allocates a buffer from the general heap.
+  - new, delete, std::nothrow, calls of operator new and operator delete,
+    malloc and free: the general heap itself. Placement new into memory the
+    caller provides is fine, and the script does not flag it: that is a new
+    with parentheses and then a type, `new (at) T`. `new (T)` and
+    `new (std::align_val_t{64}) T` allocate, and so the script flags them.
+    core/src/runtime defines the operators and may call the C library's
+    allocator.
   - iostreams and std::print: heap, locales and static initializers; large
     in flash.
   - C stdio streams (fopen, printf, FILE* and friends): file access belongs
@@ -56,8 +61,10 @@ RUNTIME = "core/src/runtime/"
 
 HEAP = "allocates from the general heap; use an arena or a fixed-capacity container"
 ALLOCATOR = "is the general heap; use an arena, or memory that the caller provides"
+ALGORITHM = "the algorithm allocates a buffer from the general heap; use one that needs none, such as std::sort"
 STREAMS = "iostreams are not available to the portable parts"
 STDIO = "C stdio streams are not available to the portable parts; use the storage interface"
+NEW = f"new {ALLOCATOR}"
 VALUE = ".value() aborts when there is no value; check for the value, then read it with * or ->"
 VARIANT = "aborts when the variant holds something else; check with std::get_if or std::holds_alternative"
 USING = "using namespace std hides the names this check looks for; write std:: before each"
@@ -76,6 +83,8 @@ class Rule:
     runtime: bool = False
     # If set, the rule applies only to a file whose code matches this.
     needs: re.Pattern[str] | None = None
+    # If set, the rule ignores the parts of a line that match this.
+    ignores: re.Pattern[str] | None = None
 
 
 RULES: list[Rule] = [
@@ -98,7 +107,20 @@ RULES: list[Rule] = [
         re.compile(r"\bstd::(?:to_w?string|sto(?:i|l|ul|ll|ull|f|d|ld)|v?format)\b"),
         f"the function makes a std::string, which {HEAP}",
     ),
-    Rule(re.compile(r"(?<![\w<])(?<!operator )new\b(?!\s*[(\[])"), f"new {ALLOCATOR}", runtime=True),
+    Rule(
+        re.compile(r"\bstd::(?:ranges::)?(?:stable_sort|stable_partition|inplace_merge)\b"),
+        ALGORITHM,
+    ),
+    # A new that parentheses follow: see allocating_news() below.
+    Rule(re.compile(r"(?<![\w<])(?<!operator )new\b(?!\s*[(\[])"), NEW, runtime=True),
+    Rule(
+        # A call, not a declaration, which names the type that the operator
+        # returns. A class's own operator may allocate from an arena.
+        re.compile(r"(?<!\w::)\boperator\s+(?:new|delete)\s*(?:\[\s*\]\s*)?\("),
+        f"a call of operator new or operator delete {ALLOCATOR}",
+        runtime=True,
+        ignores=re.compile(r"\bvoid\s*\*?\s*operator\s+(?:new|delete)\b"),
+    ),
     Rule(re.compile(r"\bstd::nothrow\b"), f"new (std::nothrow) {ALLOCATOR}", runtime=True),
     Rule(re.compile(r"(?<!operator )(?<!= )(?<!=)\bdelete\b"), f"delete {ALLOCATOR}", runtime=True),
     Rule(
@@ -191,8 +213,37 @@ def strip_comments_and_literals(text: str) -> str:
     return "".join(out)
 
 
+# A new that parentheses follow, up to and including the first of them.
+NEW_WITH_PARENTHESES = re.compile(r"(?<![\w<])(?<!operator )new\s*\(")
+# What placement new has after its parentheses: the type of the object.
+TYPE = re.compile(r"\s*(?:::\s*)?[A-Za-z_]")
+
+
+def allocating_news(code: str) -> list[int]:
+    """The lines where a new that parentheses follow allocates memory.
+
+    `new (at) T` constructs a T in memory that exists. With nothing named
+    after the parentheses, they hold the type, `new (T)`, and the memory is
+    new. It is also new where they hold an alignment instead of an address,
+    `new (std::align_val_t{64}) T`. The rules find `new (std::nothrow) T` by
+    its std::nothrow. The parentheses may hold others, and may end on a
+    later line, so this function reads the whole file's code, not a line.
+    """
+    lines = []
+    for begun in NEW_WITH_PARENTHESES.finditer(code):
+        depth = 1
+        end = begun.end()
+        while end < len(code) and depth > 0:
+            depth += {"(": 1, ")": -1}.get(code[end], 0)
+            end += 1
+        held = code[begun.end() : end]
+        if "align_val_t" in held or not TYPE.match(code, end):
+            lines.append(code.count("\n", 0, begun.start()) + 1)
+    return lines
+
+
 def check_file(path: Path, root: Path) -> list[str]:
-    findings = []
+    findings: list[tuple[int, str]] = []
     name = path.relative_to(root).as_posix()
     code = strip_comments_and_literals(path.read_text(encoding="utf-8", errors="replace"))
     rules = [
@@ -202,9 +253,11 @@ def check_file(path: Path, root: Path) -> list[str]:
     ]
     for number, line in enumerate(code.splitlines(), start=1):
         for rule in rules:
-            if rule.pattern.search(line):
-                findings.append(f"{name}:{number}: {rule.message}")
-    return findings
+            if rule.pattern.search(rule.ignores.sub("", line) if rule.ignores else line):
+                findings.append((number, rule.message))
+    if not name.startswith(RUNTIME):
+        findings.extend((number, NEW) for number in allocating_news(code))
+    return [f"{name}:{number}: {message}" for number, message in sorted(findings, key=lambda finding: finding[0])]
 
 
 def main() -> int:

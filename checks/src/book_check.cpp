@@ -109,6 +109,15 @@ void AddXml(core::LogLine& line, const BookCheck::Figures& figures, const std::u
   }
 }
 
+// Adds "XML: ... tokens shortened to ...", the tokens that `bn-xml` counts.
+void AddShortened(core::LogLine& line, const BookCheck::Figures& figures) noexcept {
+  line.Text("XML: ")
+      .Count(figures.xmlShortened, " token", " tokens")
+      .Text(" shortened to the ")
+      .Number(epub::XmlParser::MostTokenBytesFor(BookCheck::kXmlMemoryBytes))
+      .Text(" bytes that the parser's memory has room for.");
+}
+
 // How the documents' use of the parser's memory was spread.
 void AddXmlMemory(core::LogLine& line, const BookCheck::Figures& figures) noexcept {
   line.Text("XML memory: the most a document used ")
@@ -225,6 +234,7 @@ void Add(BookCheck::Figures& total, const BookCheck::Figures& book) noexcept {
   total.xmlDocuments += book.xmlDocuments;
   total.xmlNotXml += book.xmlNotXml;
   total.xmlRefused += book.xmlRefused;
+  total.xmlShortened += book.xmlShortened;
   total.xmlBytes += book.xmlBytes;
   total.xmlEvents += book.xmlEvents;
   total.xmlEventBytes += book.xmlEventBytes;
@@ -638,6 +648,12 @@ void BookCheck::EndRun() noexcept {
     xml.Text("book check: ");
     AddXml(xml, totals_, nullptr);
     (void)stream_.SendText(xml.View());
+    if (totals_.xmlShortened != 0) {
+      core::LogLine shortened;
+      shortened.Text("book check: ");
+      AddShortened(shortened, totals_);
+      (void)stream_.SendText(shortened.View());
+    }
     core::LogLine memory;
     memory.Text("book check: ");
     AddXmlMemory(memory, totals_);
@@ -1139,6 +1155,7 @@ void BookCheck::ParseEntry() noexcept {
   digest_.EndDocument();
   ++book_.xmlDocuments;
   book_.xmlBytes += feeder_.Given();
+  book_.xmlShortened += xml_.TokensShortened();
   switch (xml_.Status()) {
     case epub::XmlStatus::kOk:
     case epub::XmlStatus::kSourceFailed:  // The entry's own failure, which the check counts as such below.
@@ -1262,6 +1279,12 @@ void BookCheck::EndBook() noexcept {
     xml.Text("book ").Number(books_).Text(": ");
     AddXml(xml, book_, &xmlChecksum_);
     (void)stream_.SendText(xml.View());
+    if (book_.xmlShortened != 0) {
+      core::LogLine shortened;
+      shortened.Text("book ").Number(books_).Text(": ");
+      AddShortened(shortened, book_);
+      (void)stream_.SendText(shortened.View());
+    }
   }
 
   Add(totals_, book_);

@@ -856,7 +856,9 @@ void PagesCheck::Finish() noexcept {
     meter_.CloseDirectory(listing_);
     listing_ = core::kNoDirectory;
   }
-  const bool passed = bundlesFailed_ == 0 && !stopped_;
+  // Bundles with no imported chapter give the check nothing to lay out.
+  const bool nothingLaidOut = totals_.chapters == 0;
+  const bool passed = bundlesFailed_ == 0 && !stopped_ && !nothingLaidOut;
   core::LogLine line;
   if (bundles_ != 0) {
     line.Text("pages check: ")
@@ -900,6 +902,12 @@ void PagesCheck::Finish() noexcept {
         .Text(" of ")
         .Count(bundles_, " bundle", " bundles")
         .Text(", or the second way down produced different pages.");
+    (void)stream_.SendText(line.View());
+  } else if (!stopped_) {
+    line.Clear();
+    line.Text("pages check: FAILED. No bundle in ")
+        .Text(kFolder)
+        .Text(" has an imported chapter: import them with bn-bundle import or the import check.");
     (void)stream_.SendText(line.View());
   }
   line.Clear();

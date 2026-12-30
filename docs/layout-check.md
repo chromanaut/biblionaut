@@ -68,11 +68,13 @@ The lines for each pass over the text report:
 - the counts that `bn-lines --figures` prints;
 - how many calls the pass made.
 
-For the same file and table, `bn-lines` with its defaults prints the same paragraphs, bytes, lines, hyphens, words asked about, bytes measured, and checksum, so a device's lines can be shown to match the desktop's.
+For the same file and table, `bn-lines --figures` with its other defaults prints the same paragraphs, bytes, lines, hyphens, words asked about, bytes measured, calls, and checksum, and the same most work in a call of the setter and of the breaker, so a device's lines can be shown to match the desktop's.
+How many calls the setter needs depends on how the text is divided between them, so `bn-lines` divides it as the check does: the check gives the setter each line end by itself, and at most 1,024 bytes in one step, within a block of 4,096 bytes of the file.
 The run passes if the check could lay out the text in every way and the first and last passes produced the same lines.
 Those two passes differ only in that the last one times every call.
 If the table on the card cannot be used, the check logs that and uses the built-in table.
-If the text is missing, the run fails, after the check has done everything that does not need the text.
+If the text is missing, or the file holds none, the run fails, after the check has done everything that does not need the text.
+A copy to the card that was cut short can leave an empty file.
 
 The check also reports what it finds in the metrics (`layout_check=1` if it passed, `layout_kb_per_s` for the first pass, and `layout_longest_call_us`) and in the trace (`reader/layout_check`, and `reader/layout_check_pass` for each pass).
 

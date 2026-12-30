@@ -424,6 +424,36 @@ TEST(PagesCheck, FailsWhenTheFolderIsMissingOrHasNoBundle) {
   EXPECT_EQ(empty.storage.ListedCount(), 0);
 }
 
+TEST(PagesCheck, FailsWhenNoBundleHasAnImportedChapter) {
+  // Two bundles as the book viewer makes them, before the importer has
+  // imported a chapter of either.
+  CheckFixture fixture;
+  const TestChapter none{.paragraphs = {}, .imported = false};
+  PutBundle(fixture.storage, "/.biblionaut/bundles/a.bundle", {none, none});
+  PutBundle(fixture.storage, "/.biblionaut/bundles/b.bundle", {none});
+  fixture.check->Begin();
+  fixture.RunToTheEnd();
+  EXPECT_EQ(fixture.check->CurrentState(), State::kFailed);
+  EXPECT_EQ(fixture.check->Bundles(), 2U);
+  EXPECT_EQ(fixture.check->BundlesFailed(), 0U) << "each bundle is valid";
+  EXPECT_NE(fixture.LineWith("pages check: 2 bundles, 0 chapters, "), "") << fixture.AllLines();
+  EXPECT_NE(fixture.LineWith("pages check: FAILED. No bundle in /.biblionaut/bundles has an imported chapter: "), "")
+      << fixture.AllLines();
+  EXPECT_EQ(fixture.LineWith("could not lay out"), "") << fixture.AllLines();
+  EXPECT_EQ(fixture.LineWith("pages check: passed."), "");
+  EXPECT_EQ(fixture.Recorded(bn::reader::kSpanPagesCheck), std::vector<std::uint32_t>{0});
+  for (const std::string& line : fixture.Lines()) {
+    EXPECT_LT(line.size(), bn::core::kMaxTextLength - 24) << "room for larger figures: " << line;
+  }
+
+  // One imported chapter in any of the bundles is enough.
+  PutBundle(fixture.storage, "/.biblionaut/bundles/c.bundle", {none, MadeUpChapter(6, 30)});
+  fixture.check->Begin();
+  fixture.RunToTheEnd();
+  EXPECT_EQ(fixture.check->CurrentState(), State::kPassed) << fixture.AllLines();
+  EXPECT_EQ(fixture.check->Bundles(), 3U);
+}
+
 TEST(PagesCheck, FailsARunWhoseListingStopsWithoutBlamingTheBundlesItLaidOut) {
   CheckFixture fixture;
   PutBundle(fixture.storage, "/.biblionaut/bundles/a.bundle", {MadeUpChapter(6, 30)});
@@ -437,6 +467,7 @@ TEST(PagesCheck, FailsARunWhoseListingStopsWithoutBlamingTheBundlesItLaidOut) {
       << fixture.AllLines();
   EXPECT_NE(fixture.LineWith("pages check: 1 bundle, 1 chapter, 30 blocks, "), "") << fixture.AllLines();
   EXPECT_EQ(fixture.LineWith("could not lay out"), "") << fixture.AllLines();
+  EXPECT_EQ(fixture.LineWith("No bundle in"), "") << fixture.AllLines();
   EXPECT_EQ(fixture.LineWith("pages check: passed."), "");
   EXPECT_EQ(fixture.check->Bundles(), 1U);
   EXPECT_EQ(fixture.check->BundlesFailed(), 0U);

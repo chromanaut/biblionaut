@@ -161,10 +161,12 @@ The hints over the buttons show which action is available ([Tabs over a list](me
 The Lifetime group shows reading time, pages and books finished across all sessions.
 This session shows time and pages since the last start, card retry or history reset.
 With a valid local date the list continues with the daily goal, up to seven days of reading, the weekly total, days read and current and longest streaks.
+Select **Last 30 days** under **Daily reading** for the total time, number of days read and daily progress across all books.
+Back or selecting a row in that list returns to Stats.
 The tab takes the date at entry so that paging through it across midnight keeps each row on the same day.
 Reopen it to refresh the date or retry a failed read.
 
-Selecting a row or pressing Back returns to the library.
+Selecting a figure on the main Stats tab or pressing Back returns to the library.
 To change the daily goal or reset statistics, use the [book menu](book-menu.md#reading-statistics).
 
 ## The settings beside the library

@@ -1,5 +1,5 @@
 screen menu-library-stats --device t5 --margin 8 --size 30
-image screen-menu-library-stats-t5.png: 540x960, t5, margin 8, 4 levels: glyphs 187, checksum bd889ae9
+image screen-menu-library-stats-t5.png: 540x960, t5, margin 8, 4 levels: glyphs 183, checksum 4aa61713
 area 360 0 540 69 inverted
 text 49 45 133 sans regular 26 |Library
 text 222 45 319 sans regular 26 |Settings
@@ -29,15 +29,14 @@ area 0 599 540 601 ink 3
 text 26 643 144 sans regular 26 |Daily goal
 text 436 643 517 sans regular 26 |15 min
 area 0 664 540 666 ink 1
-text 23 708 96 sans regular 26 |Today
-text 436 708 517 sans regular 26 |12 min
-area 23 722 338 727 ink 3
-area 338 722 417 727 ink 1
-area 0 741 540 743 ink 1
-text 23 785 144 sans regular 26 |Yesterday
-text 456 785 517 sans regular 26 |0 sec
-area 23 799 438 804 ink 1
-area 0 818 540 820 ink 1
+text 25 708 171 sans regular 26 |Last 30 days
+text 510 708 517 sans regular 26 |›
+area 0 729 540 731 ink 1
+text 23 773 96 sans regular 26 |Today
+text 436 773 517 sans regular 26 |12 min
+area 23 787 338 792 ink 3
+area 338 787 417 792 ink 1
+area 0 806 540 808 ink 1
 area 0 877 540 879 ink 3
 text 238 930 304 sans regular 26 |1 of 3
 text 447 930 517 sans regular 26 |Next ›
@@ -50,6 +49,6 @@ tap 0 270 540 335 item 2
 tap 0 403 540 468 item 3
 tap 0 468 540 533 item 4
 tap 0 601 540 666 item 5
-tap 0 666 540 743 item 6
-tap 0 743 540 820 item 7
+tap 0 666 540 731 item 6
+tap 0 731 540 808 item 7
 tap 270 877 540 960 next, item 8

@@ -926,14 +926,14 @@ TEST(BookMenu, OffersDailyReadingWhenTheClockKnowsTheDate) {
                                                         "About", "Books"}));
   ASSERT_EQ(fixture.Select(3), Took::kChanged);
   EXPECT_EQ(fixture.menu.ShownTitle(), "Daily reading");
-  EXPECT_FALSE(fixture.menu.ShownText(1).percent);
+  EXPECT_FALSE(fixture.menu.ShownText(2).percent);
   ASSERT_EQ(fixture.Select(0), Took::kChanged);
   EXPECT_EQ(fixture.menu.ShownTitle(), "Daily goal");
   EXPECT_EQ(fixture.menu.ShownMark(), 0U);
   ASSERT_EQ(fixture.Select(4), Took::kChanged);
   EXPECT_EQ(fixture.owner.today.goalMinutes, 20U);
-  EXPECT_EQ(fixture.menu.ShownText(1).percent, 50);
-  EXPECT_EQ(fixture.menu.ShownText(1).value, "10 min");
+  EXPECT_EQ(fixture.menu.ShownText(2).percent, 50);
+  EXPECT_EQ(fixture.menu.ShownText(2).value, "10 min");
   ASSERT_EQ(fixture.Select(0), Took::kChanged);
   EXPECT_EQ(fixture.menu.ShownMark(), 4U);
   EXPECT_EQ(fixture.Press(Action::kBack), Took::kChanged);

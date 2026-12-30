@@ -75,7 +75,7 @@ TEST(ReadingStats, SplitsOnlyTheCreditedTimeAtMidnightAndKeepsThePageLimit) {
   EXPECT_EQ(stats.Read(kLater).book.paceTimeUs, 0U);
   EXPECT_EQ(stats.DayAt(kLater + kDayUs, 1).timeUs, 90'000'000U);
   EXPECT_EQ(stats.DayAt(kLater + 7 * kDayUs, 0).timeUs, 0U);
-  EXPECT_EQ(stats.DayAt(kLater, 7).number, 0U);
+  EXPECT_EQ(stats.DayAt(kLater, 30).number, 0U);
 }
 
 TEST(ReadingStats, WaitsForTwoSecondsAcrossPausesAndDoesNotCreditTimeInTheMenu) {
@@ -127,7 +127,16 @@ TEST(ReadingStats, StreaksOutlastTheWeekAndAllowTodayToBeUnfinished) {
   restored.EndPage(13 * kDayUs + 5'000'000);
   EXPECT_EQ(restored.LastWeek(14 * kDayUs).longest, 12);
   EXPECT_EQ(restored.LastWeek(14 * kDayUs).current, 1);
+  // Moving back before the latest run can recover all twelve earlier
+  // dates, while the weekly total stays limited to seven days.
+  restored.StartCalendar({.year = 2028, .month = 1, .day = 12}, 14 * kDayUs);
+  const auto earlier = restored.LastWeek(14 * kDayUs);
+  EXPECT_EQ(earlier.current, 12);
+  EXPECT_EQ(earlier.days, 7);
+  EXPECT_EQ(earlier.timeUs, 35'000'000U);
   restored.StartCalendar(kNewYear, 14 * kDayUs);
+  EXPECT_EQ(restored.LastWeek(14 * kDayUs).current, 1);
+  restored.StartCalendar({.year = 2027, .month = 12, .day = 31}, 14 * kDayUs);
   EXPECT_EQ(restored.LastWeek(14 * kDayUs).current, 0);
 }
 
@@ -199,6 +208,85 @@ TEST(ReadingStats, KeepsTheKnownPartOfALongRunWhenTheClockMovesBackOneDay) {
   EXPECT_EQ(stats.LastWeek(12 * kDayUs).current, 11);
   EXPECT_EQ(stats.LastWeek(12 * kDayUs).longest, 12);
   EXPECT_EQ(stats.LastWeek(13 * kDayUs).current, 12);
+}
+
+TEST(ReadingStats, KeepsThirtyDatesAcrossWrapAndRestartWithoutChangingTheWeek) {
+  bn::test::FakeStorage storage;
+  ASSERT_EQ(storage.Start(), bn::core::StorageStatus::kOk);
+  StatsStore store(storage);
+  ReadingStats stats;
+  stats.StartCalendar(kNewYear, 0);
+  stats.OpenBook("a.epub", {});
+  for (std::uint64_t i = 0; i < 35; ++i) {
+    stats.BeginPage(i * kDayUs, 10);
+    stats.EndPage(i * kDayUs + (i + 2) * 1'000'000);
+  }
+  constexpr auto kNow = 34 * kDayUs + 60'000'000;
+  ASSERT_TRUE(store.Save(stats, "a.epub", true, kNow));
+  const auto& slot = storage.Contents(DailyPath());
+  ASSERT_EQ(slot.size(), bn::core::kSlotBytes);
+  ReadingStats restored;
+  restored.StartCalendar(kNewYear, 0);
+  ASSERT_TRUE(store.Load(restored, "a.epub"));
+  for (std::size_t ago = 0; ago < 30; ++ago) {
+    const auto day = restored.DayAt(kNow, ago);
+    EXPECT_EQ(day.timeUs, (36 - ago) * 1'000'000U) << ago;
+    if (ago < 7) {
+      // A seven-day reader can still use the original fields.
+      const std::size_t at = 12U + (day.number % 7U) * 10U;
+      EXPECT_EQ(bn::core::LoadLe16(slot, at), day.number);
+      EXPECT_EQ(bn::core::LoadLe64(slot, at + 2), day.timeUs);
+    }
+  }
+  EXPECT_EQ(restored.DayAt(kNow, 30).number, 0U);
+  EXPECT_EQ(restored.DayAt(kNow + 30 * kDayUs, 29).timeUs, 0U);
+  const auto week = restored.LastWeek(kNow);
+  EXPECT_EQ(week.timeUs, 231'000'000U);
+  EXPECT_EQ(week.days, 7);
+  EXPECT_EQ(week.current, 35);
+  EXPECT_EQ(week.longest, 35);
+  ASSERT_TRUE(store.Reset(restored, "a.epub", ReadingStats::Scope::kAll, kNow));
+  ReadingStats cleared;
+  cleared.StartCalendar(kNewYear, 0);
+  ASSERT_TRUE(store.Load(cleared, "a.epub"));
+  EXPECT_EQ(cleared.DayAt(kNow, 29).timeUs, 0U);
+}
+
+TEST(ReadingStats, ImportsASevenDaySlotAndMergesReadingDuringARetryOnlyOnce) {
+  bn::test::FakeStorage storage;
+  ASSERT_EQ(storage.Start(), bn::core::StorageStatus::kOk);
+  StatsStore store(storage);
+  ReadingStats stats;
+  stats.StartCalendar(kNewYear, 0);
+  const auto today = stats.DayAt(0, 0).number;
+  std::array<std::uint8_t, bn::core::kSlotBytes> slot{};
+  slot[6] = 15;
+  const auto record = [&](std::uint16_t number, std::uint64_t timeUs) {
+    const std::size_t at = 12U + (number % 7U) * 10U;
+    bn::core::StoreLe16(slot, at, number);
+    bn::core::StoreLe64(slot, at + 2, timeUs);
+  };
+  record(today - 31, 99'000'000);
+  record(today - 1, 12'000'000);
+  record(today, 7'000'000);
+  bn::core::SealSlot({.magic = {'B', 'N', 'R', 'D'}, .version = 1}, 1, slot);
+  storage.Put(DailyPath(), {slot.begin(), slot.end()});
+  stats.OpenBook("a.epub", {});
+  storage.failReads = true;
+  EXPECT_FALSE(store.Load(stats, "a.epub"));
+  stats.BeginPage(0, 40);
+  stats.EndPage(3'000'000);
+  storage.failReads = false;
+  ASSERT_TRUE(store.Load(stats, "a.epub"));
+  ASSERT_TRUE(store.Save(stats, "a.epub", true, 3'000'000));
+  ReadingStats next;
+  next.StartCalendar(kNewYear, 0);
+  ASSERT_TRUE(store.Load(next, "a.epub"));
+  EXPECT_EQ(next.DayAt(0, 0).goalMinutes, 15);
+  EXPECT_EQ(next.DayAt(0, 0).timeUs, 10'000'000U);
+  EXPECT_EQ(next.DayAt(28 * kDayUs, 29).timeUs, 12'000'000U);
+  EXPECT_EQ(next.LastWeek(0).current, 2);
+  EXPECT_EQ(storage.Contents(DailyPath()).size(), 2 * bn::core::kSlotBytes);
 }
 
 TEST(ReadingStats, PreservesDailyReadingAcrossFailedReadsAndWrites) {
@@ -297,34 +385,70 @@ TEST(BookViewer, ReadingStatsShowDailyTimeAcrossBooksSleepAndTheNewYear) {
   ASSERT_TRUE(fixture.Choose({"Books", "b"}));
   fixture.Wait(61'000'000);
   ASSERT_TRUE(fixture.Choose({"Daily reading"}, true));
-  EXPECT_EQ(fixture.viewer->ShownMenuLabel(1), "Today (goal met)");
-  EXPECT_EQ(fixture.viewer->ShownMenuText(1).value, "5 min");
-  EXPECT_EQ(fixture.viewer->ShownMenuText(1).percent, 100);
+  EXPECT_EQ(fixture.viewer->ShownMenuLabel(2), "Today (goal met)");
+  EXPECT_EQ(fixture.viewer->ShownMenuText(2).value, "5 min");
+  EXPECT_EQ(fixture.viewer->ShownMenuText(2).percent, 100);
   fixture.Wait(180'000'000);
-  EXPECT_EQ(fixture.viewer->ShownMenuText(1).value, "5 min");
+  EXPECT_EQ(fixture.viewer->ShownMenuText(2).value, "5 min");
   fixture.viewer->Sleep();
   fixture.Settle();
   EXPECT_EQ(clock.reads, 1);
   clock.time = kNewYear;
   fixture.StartAgain();
   ASSERT_TRUE(fixture.Choose({"Daily reading"}, true));
-  EXPECT_EQ(fixture.viewer->ShownMenuCount(), 12U);
-  EXPECT_EQ(fixture.viewer->ShownMenuText(8).value, "5 min");
-  EXPECT_EQ(fixture.viewer->ShownMenuText(9).value, "1");
-  EXPECT_EQ(fixture.viewer->ShownMenuText(10).value, "1 day");
+  EXPECT_EQ(fixture.viewer->ShownMenuCount(), 13U);
+  EXPECT_EQ(fixture.viewer->ShownMenuText(9).value, "5 min");
+  EXPECT_EQ(fixture.viewer->ShownMenuText(10).value, "1");
   EXPECT_EQ(fixture.viewer->ShownMenuText(11).value, "1 day");
-  EXPECT_EQ(fixture.viewer->ShownMenuLabel(1), "Today");
-  EXPECT_EQ(fixture.viewer->ShownMenuText(1).percent, 0);
-  EXPECT_EQ(fixture.viewer->ShownMenuLabel(2), "Yesterday");
-  EXPECT_EQ(fixture.viewer->ShownMenuText(2).value, "5 min");
-  EXPECT_EQ(fixture.viewer->ShownMenuText(2).percent, 100);
-  EXPECT_EQ(fixture.viewer->ShownMenuLabel(3), "2027-12-30");
+  EXPECT_EQ(fixture.viewer->ShownMenuText(12).value, "1 day");
+  EXPECT_EQ(fixture.viewer->ShownMenuLabel(2), "Today");
+  EXPECT_EQ(fixture.viewer->ShownMenuText(2).percent, 0);
+  EXPECT_EQ(fixture.viewer->ShownMenuLabel(3), "Yesterday");
+  EXPECT_EQ(fixture.viewer->ShownMenuText(3).value, "5 min");
+  EXPECT_EQ(fixture.viewer->ShownMenuText(3).percent, 100);
+  EXPECT_EQ(fixture.viewer->ShownMenuLabel(4), "2027-12-30");
   fixture.Go(Button::kConfirm);
   EXPECT_EQ(fixture.viewer->ShownMenuMark(), 1U);
   fixture.Go(Button::kUp);
   fixture.Go(Button::kConfirm);
-  EXPECT_FALSE(fixture.viewer->ShownMenuText(2).percent);
+  EXPECT_FALSE(fixture.viewer->ShownMenuText(3).percent);
   EXPECT_EQ(clock.reads, 2);
+}
+
+TEST(BookViewer, ReadingStatsShowThirtyDaysAcrossLeapDayAndReturnToTheWeek) {
+  Fixture fixture;
+  LocalClock clock;
+  clock.time = DateTime{.year = 2028, .month = 3, .day = 1};
+  fixture.wallClock = &clock;
+  fixture.Book("book", {Short(30)});
+  ReadingStats saved;
+  saved.StartCalendar({.year = 2028, .month = 1, .day = 31}, 0);
+  saved.OpenBook("previous.epub", {});
+  for (const auto day : {0U, 1U, 29U, 30U}) {
+    saved.BeginPage(day * kDayUs, 40);
+    saved.EndPage(day * kDayUs + 60'000'000);
+  }
+  StatsStore store(fixture.storage);
+  ASSERT_TRUE(store.Save(saved, "previous.epub", true, 31 * kDayUs));
+  fixture.StartAgain();
+  ASSERT_TRUE(fixture.Choose({"Daily reading", "Last 30 days"}, true));
+  ASSERT_EQ(fixture.viewer->ShownMenuCount(), 32U);
+  EXPECT_EQ(fixture.viewer->ShownMenuText(0).value, "3 min");
+  EXPECT_EQ(fixture.viewer->ShownMenuText(1).value, "3");
+  EXPECT_EQ(fixture.viewer->ShownMenuLabel(2), "Today");
+  EXPECT_EQ(fixture.viewer->ShownMenuText(3).value, "1 min");
+  EXPECT_EQ(fixture.viewer->ShownMenuLabel(4), "2028-02-28");
+  EXPECT_EQ(fixture.viewer->ShownMenuText(4).value, "0 sec");
+  EXPECT_FALSE(fixture.viewer->ShownMenuText(4).percent);
+  fixture.Go(Button::kUp);
+  EXPECT_EQ(fixture.viewer->ShownMenuMark(), 31U);
+  EXPECT_EQ(fixture.viewer->ShownMenuLabel(31), "2028-02-01");
+  EXPECT_EQ(fixture.viewer->ShownMenuText(31).value, "1 min");
+  fixture.Go(Button::kConfirm);
+  EXPECT_EQ(fixture.viewer->ShownMenuTitle(), "Daily reading");
+  EXPECT_EQ(fixture.viewer->ShownMenuMark(), 1U);
+  EXPECT_EQ(fixture.viewer->ShownMenuText(9).value, "2 min");
+  EXPECT_EQ(clock.reads, 1);
 }
 
 TEST(BookViewer, ReadingStatsApplyClockSetupAndCorrectionsWhileTheBookIsOpen) {
@@ -347,7 +471,7 @@ TEST(BookViewer, ReadingStatsApplyClockSetupAndCorrectionsWhileTheBookIsOpen) {
   ASSERT_TRUE(fixture.Choose({"Date and time", "Day", "02", "Set clock"}));
   ASSERT_TRUE(fixture.Choose({"Daily reading"}, true));
   EXPECT_TRUE(fixture.viewer->ShownMenuText(0).value.starts_with("30 min"));
-  EXPECT_EQ(fixture.viewer->ShownMenuText(2).value, "45 sec");
+  EXPECT_EQ(fixture.viewer->ShownMenuText(3).value, "45 sec");
   EXPECT_EQ(fixture.viewer->Statistics().session.pages, 1U);
   EXPECT_EQ(clock.reads, 4);
 }
@@ -375,21 +499,35 @@ TEST(Shell, LibraryStatsLoadHistoryWithoutAnOpenBookAndNeverCountBrowsing) {
   ASSERT_NE(fixture.shell->Settings(), nullptr);
   const auto& menu = fixture.shell->Settings()->Menu();
   ASSERT_EQ(menu.Title(), "Reading statistics");
-  ASSERT_EQ(menu.Count(), 17U);
+  ASSERT_EQ(menu.Count(), 18U);
   EXPECT_EQ(menu.TextAt(0).value, "3 min");
   EXPECT_EQ(menu.TextAt(1).value, "2");
   EXPECT_EQ(menu.TextAt(2).value, "2");
   EXPECT_EQ(menu.TextAt(3).value, "0 sec");
   EXPECT_EQ(menu.TextAt(4).value, "0");
   EXPECT_EQ(menu.TextAt(5).value, "5 min");
-  EXPECT_EQ(menu.TextAt(6).label, "Today");
-  EXPECT_EQ(menu.TextAt(6).percent, 60);
-  EXPECT_EQ(menu.TextAt(7).label, "Yesterday");
-  EXPECT_EQ(menu.TextAt(13).value, "3 min");
-  EXPECT_EQ(menu.TextAt(14).value, "1");
-  EXPECT_EQ(menu.TextAt(15).value, "1 day");
+  EXPECT_EQ(menu.TextAt(7).label, "Today");
+  EXPECT_EQ(menu.TextAt(7).percent, 60);
+  EXPECT_EQ(menu.TextAt(8).label, "Yesterday");
+  EXPECT_EQ(menu.TextAt(14).value, "3 min");
+  EXPECT_EQ(menu.TextAt(15).value, "1");
   EXPECT_EQ(menu.TextAt(16).value, "1 day");
+  EXPECT_EQ(menu.TextAt(17).value, "1 day");
+  EXPECT_EQ(menu.TextAt(6).label, "Last 30 days");
   const auto reads = fixture.storage.reads.size();
+  for (int i = 0; i < 6; ++i) {
+    fixture.Go(Button::kDown);
+  }
+  fixture.Go(Button::kConfirm);
+  ASSERT_EQ(menu.Title(), "Last 30 days");
+  ASSERT_EQ(menu.Count(), 32U);
+  EXPECT_EQ(menu.TextAt(0).value, "3 min");
+  EXPECT_EQ(menu.TextAt(1).value, "1");
+  EXPECT_EQ(menu.TextAt(2).percent, 60);
+  EXPECT_EQ(menu.TextAt(31).label, "2027-12-03");
+  fixture.Go(Button::kBack);
+  EXPECT_EQ(menu.Title(), "Reading statistics");
+  EXPECT_EQ(menu.Mark(), 6U);
   fixture.Wait(200'000'000);
   fixture.Go(Button::kDown);
   EXPECT_EQ(fixture.storage.reads.size(), reads);
@@ -487,8 +625,8 @@ TEST(BookViewer, ReadingStatsUseTheTimeSavedBeforeTheFirstBookOpens) {
   ASSERT_TRUE(fixture.viewer->HasPage());
   fixture.Wait(5'000'000);
   ASSERT_TRUE(fixture.Choose({"Daily reading"}, true));
-  EXPECT_EQ(fixture.viewer->ShownMenuLabel(3), "2028-02-27");
-  EXPECT_EQ(fixture.viewer->ShownMenuText(1).value, "5 sec");
+  EXPECT_EQ(fixture.viewer->ShownMenuLabel(4), "2028-02-27");
+  EXPECT_EQ(fixture.viewer->ShownMenuText(2).value, "5 sec");
   EXPECT_EQ(clock.reads, 2);
 }
 
@@ -518,7 +656,7 @@ TEST(BookViewer, ReadingStatsUseOnlySuccessfulClockChangesFromLibrarySettings) {
   }
   ASSERT_TRUE(fixture.Choose({"Daily reading"}, true));
   EXPECT_TRUE(fixture.viewer->ShownMenuText(0).value.starts_with("30 min"));
-  EXPECT_EQ(fixture.viewer->ShownMenuText(1).value, "5 sec");
+  EXPECT_EQ(fixture.viewer->ShownMenuText(2).value, "5 sec");
   EXPECT_EQ(clock.reads, 4);
 }
 
@@ -1037,8 +1175,8 @@ TEST(BookViewer, ReadingStatsClearAllHistoryAcrossBooksAndRestartButKeepGoalAndP
   EXPECT_EQ(fixture.viewer->Statistics().book.pages, 0U);
   ASSERT_TRUE(fixture.Choose({"Daily reading"}, true));
   EXPECT_TRUE(fixture.viewer->ShownMenuText(0).value.starts_with("30 min"));
-  EXPECT_EQ(fixture.viewer->ShownMenuText(1).value, "0 sec");
-  EXPECT_EQ(fixture.viewer->ShownMenuText(11).value, "0 days");
+  EXPECT_EQ(fixture.viewer->ShownMenuText(2).value, "0 sec");
+  EXPECT_EQ(fixture.viewer->ShownMenuText(12).value, "0 days");
   fixture.Go(Button::kBack);
   fixture.Go(Button::kBack);
   ASSERT_TRUE(fixture.Choose({"Books", "a"}));

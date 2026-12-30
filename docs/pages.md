@@ -394,6 +394,7 @@ The reader's own code draws the screen, from the lists of the book viewer's menu
 | `menu-statistics` | The [reading statistics](reading-stats.md) for a sample session and book |
 | `menu-daily` | A sample week of [daily reading](book-menu.md#daily-reading) with a 30-minute goal |
 | `menu-reset` | Confirmation before clearing all reading history |
+| `menu-history` | Reading time and days read over the last 30 days, followed by dates and goal bars |
 | `menu-streaks` | Weekly totals and reading streaks |
 | `menu-lifetime` | Lifetime totals and the link to manage statistics |
 | `menu-about` | The About list, with the version of the tool itself |

@@ -21,7 +21,7 @@ The device's settings are not the menu's own: it shows them as `DeviceMenu` stat
 - **Vibration**, on a device with a vibration motor that the firmware drives: On or Off ([The vibration](#the-vibration)).
 - **Date and time** sets the [local clock](#date-and-time) on devices that have one.
 - **Reading statistics** shows how long the reader has read and estimates how much time remains ([Reading statistics](#reading-statistics)).
-- **Daily reading** shows seven days of history and a time goal when the [clock](wall-clock.md) has a date.
+- **Daily reading** shows a week of reading, a 30-day history and a time goal when the [clock](wall-clock.md) has a date.
 - **About**: the version, the commit, the device and the credits ([About](#about)).
 - **Books** closes the menu and asks the shell to show the [library](screens.md#the-library).
   The list names each book as its EPUB is named, without the `.epub` ending.
@@ -85,6 +85,9 @@ Their bytes can remain on the card.
 On a device with a [clock](wall-clock.md) that has been set, choose **Daily reading** in a book.
 The list shows today, yesterday and the five preceding dates, including days with no recorded reading.
 The times cover all books on the card.
+Choose **Last 30 days** to see total time and days read for today and the preceding 29 dates, followed by each date in order from newest to oldest.
+Use the page controls to browse older dates.
+Back or selecting a row returns to **Daily reading**.
 **Last 7 days** totals the time and days read, including today.
 **Reading streaks** shows the current and longest runs of consecutive dates with any credited reading.
 The current streak stays active through today if you read yesterday.

@@ -152,6 +152,7 @@ SCREENS = (
     Screen("menu-clock", "x3", 24, 30),
     Screen("menu-statistics", "x4", 8, 30, "ragged"),
     Screen("menu-daily", "x3", 8, 30, "ragged"),
+    Screen("menu-history", "x3", 8, 30, "ragged"),
     Screen("menu-lifetime", "x4", 8, 30, "ragged"),
     Screen("menu-streaks", "x3", 8, 30, "ragged"),
     Screen("menu-reset", "x4", 8, 30, "ragged"),

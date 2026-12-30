@@ -375,7 +375,7 @@ The drawer's own document lists what it does not draw ([The page drawer](page-dr
 The viewer measures [reading time and characters](reading-stats.md) from the pages that reach the panel.
 It pauses timing at the press that requests another page or opens the menu.
 Choose [Reading statistics](book-menu.md#reading-statistics) to see the session and book totals, reading speed and estimated time left in the chapter and book.
-When the device knows the local date, [Daily reading](book-menu.md#daily-reading) shows the last seven days and lets the reader choose a daily time goal.
+When the device knows the local date, [Daily reading](book-menu.md#daily-reading) shows the last week, offers 30 days of history and lets the reader choose a daily time goal.
 
 ## Where a book was left
 

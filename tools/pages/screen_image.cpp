@@ -838,6 +838,13 @@ void DrawBand(const Drawing& drawing) {
   drawing.drawer.DrawBand(reader::kAsleepLine, drawing.desk.Glyphs(), drawing.source.margin);
 }
 
+// The band over a page as the device switches off with its battery empty, which
+// has more to say.
+void DrawBatteryBand(const Drawing& drawing) {
+  DrawPageChrome(drawing);
+  drawing.drawer.DrawBand(reader::kBatteryEmptyLine, drawing.desk.Glyphs(), drawing.source.margin);
+}
+
 void DrawLicenseFirst(const Drawing& drawing) { DrawLicense(drawing, false); }
 void DrawLicenseLast(const Drawing& drawing) { DrawLicense(drawing, true); }
 
@@ -879,7 +886,8 @@ constexpr std::array kScreens = {Screen{.name = "menu", .draw = DrawTop},
                                  Screen{.name = "note", .draw = DrawNote},
                                  Screen{.name = "page-chrome", .draw = DrawPageChrome},
                                  Screen{.name = "sleep-caption", .draw = DrawCaption},
-                                 Screen{.name = "sleep-band", .draw = DrawBand}};
+                                 Screen{.name = "sleep-band", .draw = DrawBand},
+                                 Screen{.name = "battery-band", .draw = DrawBatteryBand}};
 
 }  // namespace
 

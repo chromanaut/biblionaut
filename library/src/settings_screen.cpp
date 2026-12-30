@@ -113,7 +113,7 @@ void SettingsScreen::Tick() noexcept {
   if (SaveDue()) {
     Save();
   } else if (!cycle_.Awake()) {
-    cycle_.SleepStep(AsleepLine(desk_.wake), margin_);
+    cycle_.SleepStep(AsleepLine(desk_.wake, desk_.batteryEmpty), margin_);
   } else if (drawDue_ || (input_.Empty() && menu_.Shown().RedrawDue())) {
     Draw();
   } else {

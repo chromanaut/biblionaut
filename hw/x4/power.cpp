@@ -180,6 +180,9 @@ class X4PowerPort final : public DevicePower {
   // The firmware reads no charging status on the X4, which has no gauge.
   [[nodiscard]] bool ChargeDone() noexcept override { return false; }
   [[nodiscard]] const core::BatteryModel* Model() noexcept override { return &kX4Battery; }
+  // The application does not switch an X4 off by itself: that needs the voltage
+  // at which its battery is empty, which no full discharge has shown yet
+  // (docs/battery-calibration.md, The full discharge).
   [[nodiscard]] std::uint16_t SwitchOffUnderMv() noexcept override { return 0; }
 
   [[nodiscard]] core::SleepStats Sleeping() noexcept override { return sleeps_.Stats(); }

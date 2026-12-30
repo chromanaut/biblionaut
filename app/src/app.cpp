@@ -401,10 +401,12 @@ void App::RestScreen(std::uint64_t askedAtUs) noexcept {
   if (services_.haptics != nullptr) {
     services_.haptics->SetOn(false);
   }
-  if (screen_ != nullptr) {
-    screen_->Sleep();
-  } else {
+  if (screen_ == nullptr) {
     viewer_.Sleep();
+  } else if (switchOff_) {
+    screen_->SleepOnEmptyBattery();
+  } else {
+    screen_->Sleep();
   }
 }
 

@@ -61,8 +61,10 @@ struct Desk {
   layout::FaceSetting setting;
   GlyphPanel panel;
   MenuDrawer drawer;
-  // Both the book and the library tell the reader how to wake the device.
+  // What the screens tell the reader while the device sleeps: how to wake it,
+  // or that its battery is empty.
   core::WakeGesture wake = core::WakeGesture::kHold;
+  bool batteryEmpty = false;
 };
 
 }  // namespace bn::ui

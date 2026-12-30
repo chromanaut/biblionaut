@@ -108,6 +108,9 @@ class Metalio4PowerPortImpl final : public DevicePower {
 
   [[nodiscard]] bool ChargeDone() noexcept override { return gauge_.Started() && charge_.Done(gauge_); }
   [[nodiscard]] const core::BatteryModel* Model() noexcept override { return &kMetalio4Battery; }
+  // The application does not switch an E-Ink 4 off by itself: that needs the
+  // voltage at which its battery is empty, which no full discharge has shown yet
+  // (docs/battery-calibration.md, The full discharge).
   [[nodiscard]] std::uint16_t SwitchOffUnderMv() noexcept override { return 0; }
 
   [[nodiscard]] core::SleepStats Sleeping() noexcept override { return sleeps_.Stats(); }

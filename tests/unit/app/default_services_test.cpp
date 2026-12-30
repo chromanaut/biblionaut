@@ -31,6 +31,8 @@ TEST(DefaultServices, AreThoseOfTheLinkedHardwareLayer) {
   EXPECT_EQ(services.display.Size().width, 800u);
   // And it can sleep, in its way: the desktop application ends the run.
   EXPECT_TRUE(services.power.CanSleep());
+  // And its battery can run low, which switches it off.
+  EXPECT_EQ(services.power.SwitchOffUnderMv(), 3400);
   EXPECT_EQ(services.display.Size().height, 480u);
   // And below its page there are four buttons in a row, as on the X4.
   EXPECT_TRUE(services.buttonRow);

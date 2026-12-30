@@ -256,6 +256,11 @@ void ScreenSwitcher::Sleep() noexcept {
   }
 }
 
+void ScreenSwitcher::SleepOnEmptyBattery() noexcept {
+  desk_.batteryEmpty = true;
+  Sleep();
+}
+
 void ScreenSwitcher::SaveAsleepInLibrary() noexcept {
   if (shelf_.Name().empty()) {
     // No book has opened since the start, so the saved part is still the last book's.

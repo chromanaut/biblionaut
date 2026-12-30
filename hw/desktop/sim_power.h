@@ -29,6 +29,10 @@ namespace bn::hw {
 // works out a level on the desktop when the stand-in runs on the battery: 84%
 // at 3,987 mV, and 86% at the default 4,000 mV. With a gauge it counts from
 // that level, and without one it follows the voltage.
+//
+// The application switches it off as it does a device with a low battery
+// (SwitchOffUnderMv()): on the battery, with BN_BATTERY_MV below 3,400, a
+// little more than two minutes after the start.
 class SimPower final : public DevicePower {
  public:
   [[nodiscard]] bool Start() noexcept override;
@@ -40,7 +44,8 @@ class SimPower final : public DevicePower {
   [[nodiscard]] bool ConfirmOnBattery() noexcept override { return onBattery_; }
   [[nodiscard]] bool ChargeDone() noexcept override { return false; }
   [[nodiscard]] const core::BatteryModel* Model() noexcept override;
-  [[nodiscard]] std::uint16_t SwitchOffUnderMv() noexcept override { return 0; }
+  // The voltage at which its model's battery is empty.
+  [[nodiscard]] std::uint16_t SwitchOffUnderMv() noexcept override;
   [[nodiscard]] core::SleepStats Sleeping() noexcept override { return {}; }
 
   bool CanSleep() noexcept override { return true; }

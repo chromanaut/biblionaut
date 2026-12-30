@@ -180,6 +180,11 @@ Without the busy processor it was at most 1.1% off.
 
 [Measuring a battery](power.md#measuring-a-battery) describes what else the script checks.
 
+The run also tells whether the reader can switch the device off by itself at 3,400 mV ([Switching off when the battery is low](power.md#switching-off-when-the-battery-is-low)).
+It can if the record goes down to that voltage without a restart, and the check then switched the device off.
+In the ports of the X4, the Eegoread, and the E-Ink 4 (`hw/*/power.cpp`), `SwitchOffUnderMv()` returns 0, and such a run is what it needs to return 3,400.
+A device that stops or restarts before 3,400 mV needs a limit above the voltage at which it did.
+
 #### How long a discharge takes
 
 These are calculations, not measurements: the model's capacity divided by an assumed current.

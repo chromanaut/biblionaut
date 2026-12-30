@@ -203,8 +203,10 @@ class App {
   // whose port names a voltage for it (core::Power::SwitchOffUnderMv()),
   // once the battery has read under that voltage kLowReadings times in a
   // row, a minute apart, without USB power. The screen goes to sleep first,
-  // as when Power is held, so that the book's place is saved. It does not do
-  // this in a firmware with a check, since the power check has its own rule.
+  // as when Power is held, so that the book's place is saved, and says that
+  // the battery is empty (Screen::SleepOnEmptyBattery()). The application does
+  // not do this in a firmware with a check, since the power check has its own
+  // rule.
   bool Asleep() const noexcept { return asleep_; }
 
   // Microseconds since Start(); 0 before it.

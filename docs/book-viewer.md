@@ -413,13 +413,14 @@ On a tour the viewer neither reads nor saves a place or its settings, so that ev
 The reader can hold [Power](panel-and-buttons.md#sleep) or choose Sleep on the T5 or PaperS3.
 The application also puts the device to sleep [after ten minutes without input](power.md#sleep-when-nobody-uses-the-device).
 In each case, the viewer saves the reading position and settings and shows the picture chosen in the Sleep screen list before the panel sleeps.
+It does the same when the application [switches the device off because its battery is empty](power.md#switching-off-when-the-battery-is-low), and the screen then says that, and what to do.
 [`reader::ViewerSleep`](viewer-sleep.md) manages this final screen, waits for its refresh, and puts the display to sleep.
 `reader::SleepDrawer` draws each screen, which says how to wake the device ([The sleep drawer](sleep-drawer.md)).
 The device sleeps on the page shown: the viewer drops any press that it has not acted on yet.
 The desktop's simulated devices, the X4, the T5, the PaperS3, the Metalio E-Ink 4 Plus, the Eegoread A4, and the Metalio E-Ink 4 can sleep and show these screens ([The Metalio E-Ink 4 Plus](metalio4plus.md#power), [The Metalio E-Ink 4](metalio4.md#power)).
 
 - **The book's cover**, which the viewer shows unless another screen is chosen, as large as fits above the line that says how to wake the device.
-  For a book with no cover, a cover that it cannot show, or no book with pictures open, it shows the plain page instead, and logs why.
+  For a book with no cover, a cover that it cannot show, no book with pictures open, or an empty battery, it shows the plain page instead, and logs why.
 - **A band over the page**: the page that the panel shows, with that line in a band across its foot, and without the battery's charge above it.
   The band goes over a page of the book: where a note is on the panel in place of a page, the viewer shows the plain page instead, and logs why.
   The viewer first draws the page shown again where the panel shows something else in its place, or where the viewer has drawn another page or abandoned one since, and the band goes over that page.

@@ -41,7 +41,7 @@ SleepDrawer::Drawn SleepDrawer::Step(const Page& page, std::uint64_t until) noex
 }
 
 bool SleepDrawer::BeginMaking(const Page& page, std::uint16_t number) noexcept {
-  bottom_ = drawer_.DrawCaption(AsleepLine(page.wake), panel_, page.margin);
+  bottom_ = drawer_.DrawCaption(AsleepLine(page.wake, page.batteryEmpty), panel_, page.margin);
   // A gap of a thirty-second of the room above the line keeps the cover off
   // the line under it.
   bottom_ -= std::max<std::int32_t>(bottom_ / 32, 1);
@@ -91,17 +91,13 @@ void SleepDrawer::DrawPlain(const Page& page) noexcept {
       text += "Chapter " + std::to_string(*page.chapter + 1) + " of " + std::to_string(chapters) + ". ";
     }
   }
-  // The page already has "Asleep" as its title, so it shows just the
-  // instruction. The cover and the band show the whole line.
-  auto instruction = AsleepLine(page.wake);
-  instruction.remove_prefix(std::string_view("Asleep. ").size());
-  text += instruction;
+  text += AsleepInstruction(page.wake, page.batteryEmpty);
   page.pictures.Clear();
-  drawer_.DrawNote("Asleep", text, panel_, page.margin);
+  drawer_.DrawNote(AsleepTitle(page.batteryEmpty), text, panel_, page.margin);
 }
 
-void SleepDrawer::DrawBand(std::uint16_t margin, core::WakeGesture wake) noexcept {
-  drawer_.DrawBand(AsleepLine(wake), panel_, margin);
+void SleepDrawer::DrawBand(const Page& page) noexcept {
+  drawer_.DrawBand(AsleepLine(page.wake, page.batteryEmpty), panel_, page.margin);
 }
 
 }  // namespace bn::reader

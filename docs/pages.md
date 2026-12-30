@@ -409,6 +409,7 @@ The reader's own code draws the screen, from the lists of the book viewer's menu
 | `note` | A note whose title and text each take several lines |
 | `page-chrome` | The lines above and below a page, on a page with no text |
 | `sleep-caption`, `sleep-band` | The line under a book's cover, and the band over a page, while the device sleeps |
+| `battery-band` | The band over a page as the device switches off with its battery empty |
 
 `--device`, `--margin`, `--size`, `--face`, `--justify`, `--table`, and `--glyphs` mean what they mean for a page, with the same defaults.
 The menu shows the alignment that `--justify` names, and the Text page's sample is aligned so, with its words broken by `--table`.

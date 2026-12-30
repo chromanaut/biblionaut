@@ -86,6 +86,7 @@ class ScreenSwitcher final : public ui::Screen {
   void LightSwitched(std::uint16_t level) noexcept override { Device().LightSwitched(level); }
   void Tick() noexcept override;
   void Sleep() noexcept override;
+  void SleepOnEmptyBattery() noexcept override;
   bool Resting() const noexcept override;
   bool WorkWaiting() const noexcept override;
   bool Idle() const noexcept override;

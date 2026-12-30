@@ -51,6 +51,8 @@ bool SimPower::Start() noexcept {
 
 const core::BatteryModel* SimPower::Model() noexcept { return &kSimBattery; }
 
+std::uint16_t SimPower::SwitchOffUnderMv() noexcept { return kSimBattery.millivoltsAtTenths.front(); }
+
 core::BatteryReading SimPower::Battery() noexcept {
   return {.ok = true, .calibrated = true, .millivolts = millivolts_, .least = millivolts_, .most = millivolts_};
 }

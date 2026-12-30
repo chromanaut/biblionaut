@@ -34,6 +34,12 @@ void ViewerSleep::Begin(SleepScreen screen, const SleepDrawer::Page& page, Page 
       }
       return;
     case SleepScreen::kCover:
+      // The cover may have to be decoded from the EPUB and saved in the
+      // picture cache, which is no work to begin with the battery empty.
+      if (page.batteryEmpty) {
+        stream_.SendText("book: asleep: the battery is empty, so the screen shows a plain page in place of the cover");
+        break;
+      }
       if (drawer_.BeginCover(page.bundle)) {
         finder_.MakeRoomForScreen();
         stage_ = Stage::kDrawingCover;
@@ -62,7 +68,7 @@ void ViewerSleep::Plain(const SleepDrawer::Page& page) noexcept {
 }
 
 void ViewerSleep::Band(const SleepDrawer::Page& page) noexcept {
-  drawer_.DrawBand(page.margin, page.wake);
+  drawer_.DrawBand(page);
   Show(SleepScreen::kBand);
 }
 

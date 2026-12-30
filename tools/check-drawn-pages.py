@@ -166,6 +166,7 @@ SCREENS = (
     *on_each("page-chrome", 30),
     *on_each("sleep-caption", 30),
     *on_each("sleep-band", 22),
+    *on_each("battery-band", 38),
     Screen("menu", "x4", 8, 30, "ragged"),
     Screen("menu-contents", "x4", 8, 30),
     Screen("menu-text", "x4", 8, 30, "justified"),

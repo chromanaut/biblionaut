@@ -53,6 +53,7 @@ The screens, whose names [Drawing a screen](pages.md#drawing-a-screen) explains:
 | `page-chrome` | Each device, size 30 | The smallest size, and a title that ends with an ellipsis |
 | `sleep-caption` | Each device, size 30 | Centered lines at the page's foot |
 | `sleep-band` | Each device, size 22 | What the band leaves out of the page under it |
+| `battery-band` | Each device, size 38 | The longest text of a band, at the largest size |
 | `menu` | X4, size 30, ragged | The menu's top list |
 | `menu-contents` | X4, size 30 | Nested entries, and the entry in force |
 | `menu-text` | X4, size 30, justified | The Text page: its options, its sliders, and its sample |
@@ -72,7 +73,7 @@ The screens, whose names [Drawing a screen](pages.md#drawing-a-screen) explains:
 | `menu-books` | Each device, size 34 | The library under its tabs: the open book with a white cover, its part, and its bar, and a book of every other kind, one with a cover and one with an empty frame |
 | `menu-light` | T5, size 30 | One slider, with no mark |
 
-The first twelve have every part that the [menu drawer](menus.md#drawing-a-menu) draws but prose, in every state, and the script draws them, and the prose of `menu-license`, on five devices:
+The first thirteen have every part that the [menu drawer](menus.md#drawing-a-menu) draws but prose, in every state, and the script draws them, and the prose of `menu-license`, on five devices:
 
 - the X4 and the X3, which have a row of buttons below the page, and so a strip that says what each button does;
 - the T5, the A4, and the Metalio E-Ink 4, which have a touch panel, and so Back, a foot to tap, and buttons beside a slider.
@@ -83,7 +84,7 @@ The A4 Lite's page is the A4's, so the script leaves it out.
 The remaining screens show the book viewer's menu, the library, and its Settings and Stats tabs.
 
 The script lists the pages in `PAGES`, each with its purpose, the devices in `DEVICES`, and the screens in `SCREENS`.
-A new part, or a new state of one, goes on one of the first twelve screens, or on a new screen drawn on each device.
+A new part, or a new state of one, goes on one of the first thirteen screens, or on a new screen drawn on each device.
 Otherwise, add a page or a screen only for something that none of the others draws.
 `--rewrite` writes the new file, and removes the file of any page or screen that the script no longer lists.
 

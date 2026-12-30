@@ -830,7 +830,7 @@ The time for each role includes binding the plan, measuring the sample and compa
 
 With the card inserted, follow [Live size changes on X4](#live-size-changes-on-x4) for `BN-MENU` and `BN-MENU RESUME`.
 The trial uses `/.bn-sizes` and shares the flash store with `BN-FACES`.
-The menu labels and page lines use the installed Barlow faces.
+The menu labels and the page chrome use the installed Barlow faces.
 The book trial still measures a limited sample of Noto Serif with up to 40 glyphs and uses installed faces for unsupported runs.
 The card holds the trial book and its reading state, with no SD glyph cache yet.
 

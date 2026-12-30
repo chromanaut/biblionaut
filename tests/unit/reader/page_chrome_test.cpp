@@ -27,7 +27,7 @@
 
 // The lines above and below a page without the viewer: how much room they take,
 // what they show, and when working that out reads the card. The BookViewer
-// tests in book_viewer_page_lines_test.cpp check them on the viewer's pages.
+// tests in book_viewer_page_chrome_test.cpp check them on the viewer's pages.
 
 namespace {
 

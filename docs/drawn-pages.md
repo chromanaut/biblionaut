@@ -49,7 +49,7 @@ The screens, whose names [Drawing a screen](pages.md#drawing-a-screen) explains:
 | `tabs-only` | Each device, size 30 | The last tab shown, with a name that is cut short, no title bar, and a heading over the marked first row |
 | `controls` | Each device, size 30, justified | Sliders at their least, between and at their most, an option, the mark, and a sample of text |
 | `note` | Each device, size 38 | A title and a text that each take several lines |
-| `page-lines` | Each device, size 30 | The smallest size, and a title that ends with an ellipsis |
+| `page-chrome` | Each device, size 30 | The smallest size, and a title that ends with an ellipsis |
 | `sleep-caption` | Each device, size 30 | Centered lines at the page's foot |
 | `sleep-band` | Each device, size 22 | What the band leaves out of the page under it |
 | `menu` | X4, size 30, ragged | The menu's top list |

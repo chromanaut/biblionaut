@@ -488,7 +488,7 @@ TEST(BookViewer, KeepsThePagesAroundThePageShownReadyWhereOpeningItsChapterAgain
     fixture.importAhead = ImportReach::kNextChapter;
     fixture.drawAhead = true;
     fixture.giveUpMemory = true;
-    fixture.pageLines = true;
+    fixture.pageChrome = true;
     fixture.EpubBook("book", "/books/book.epub", 3, 40, {0});
     fixture.Start();
     fixture.Settle();
@@ -537,7 +537,7 @@ bn::test::BookBlock PageInFourStyles(bn::epub::CssFamilyClass family) {
   return block;
 }
 
-TEST(BookViewer, KeepsTheLinesAroundThePageWrittenAheadWhereThePagesAroundItNeedMoreFacesThanItKeeps) {
+TEST(BookViewer, KeepsTheChromeOfThePageWrittenAheadWhereThePagesAroundItNeedMoreFacesThanItKeeps) {
   // The page shown has the serif in four styles, the pages before and after it
   // have the monospace face in four, and the lines above and below a page are
   // in a smaller serif. The panel is the same after each press whether the
@@ -550,7 +550,7 @@ TEST(BookViewer, KeepsTheLinesAroundThePageWrittenAheadWhereThePagesAroundItNeed
     fixture.importAhead = ImportReach::kNextChapter;
     fixture.drawAhead = true;
     fixture.giveUpMemory = true;
-    fixture.pageLines = true;
+    fixture.pageChrome = true;
     fixture.image = ImageWithFourMonospaceStyles();
     fixture.storage.Put(Fixture::EpubOf("book"), bn::test::Epub(bn::test::BookOfChapters(3, 5)));
     const bn::test::BookChapter chapter = {

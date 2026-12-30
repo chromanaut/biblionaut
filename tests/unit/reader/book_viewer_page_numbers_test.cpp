@@ -67,7 +67,7 @@ class NumberReader {
  public:
   explicit NumberReader(bool checksum = false) {
     Fixture fixture;
-    fixture.pageLines = true;
+    fixture.pageChrome = true;
     fixture.drawAhead = true;
     fixture.image = checksum ? bn::test::WithLines(ImageWithDigits(), {}, 0) : ImageWithDigits();
     fixture.Book("book", {OneLineAPage(10)});
@@ -126,7 +126,7 @@ class NumberReader {
 };
 
 void EnablePageIndex(Fixture& fixture) {
-  fixture.pageLines = true;
+  fixture.pageChrome = true;
   fixture.drawAhead = true;
   fixture.image = bn::test::WithLines(ImageWithDigits(), {}, 0);
 }
@@ -314,7 +314,7 @@ TEST(BookViewer, CountsAnUntitledContinuationAndOnlyThePrefixBeforeTheNextAnchor
 TEST(BookViewer, CountsThroughNestedAndCoincidentHeadingsByTheFirstLineOfEachPage) {
   const NumberReader reader;
   Fixture fixture;
-  fixture.pageLines = true;
+  fixture.pageChrome = true;
   fixture.drawAhead = true;
   fixture.image = ImageWithDigits();
   auto text = bn::test::viewer::Short(32);
@@ -341,7 +341,7 @@ TEST(BookViewer, NumbersAPageThatRunsPastTheNextHeadingAsTheLastOfItsOwnSection)
   // 4 to 13, where one counted page begins, so it has one page.
   const NumberReader reader;
   Fixture fixture;
-  fixture.pageLines = true;
+  fixture.pageChrome = true;
   fixture.drawAhead = true;
   fixture.image = ImageWithDigits();
   auto text = bn::test::viewer::Short(24);
@@ -421,7 +421,7 @@ TEST(BookViewer, ShowsTheLastCountedPageWhereUpEntersAChapterItHasCounted) {
 TEST(BookViewer, ShowsACountedPageInAnotherSizeAndKeepsTheLineThroughSeveralSizes) {
   const NumberReader reader;
   const auto start = [](Fixture& fixture) {
-    fixture.pageLines = true;
+    fixture.pageChrome = true;
     fixture.drawAhead = true;
     fixture.image = ImageWithDigits();
     fixture.Book("book", {bn::test::viewer::Short(100), bn::test::viewer::Short(12)});
@@ -469,7 +469,7 @@ TEST(BookViewer, ShowsACountedPageInAnotherSizeAndKeepsTheLineThroughSeveralSize
 
 TEST(BookViewer, KeepsNoLineInAnotherSizeOnceTheReaderHasTurnedThePage) {
   Fixture fixture;
-  fixture.pageLines = true;
+  fixture.pageChrome = true;
   fixture.drawAhead = true;
   fixture.image = ImageWithDigits();
   fixture.Book("book", {bn::test::viewer::Short(100)});
@@ -494,7 +494,7 @@ TEST(BookViewer, NumbersThePageShownFirstInAnotherSizeWhereTheNextDocumentBegins
   // viewer has to find in that document.
   const NumberReader reader;
   Fixture fixture;
-  fixture.pageLines = true;
+  fixture.pageChrome = true;
   fixture.drawAhead = true;
   fixture.image = ImageWithDigits();
   auto second = bn::test::viewer::Short(12);
@@ -518,7 +518,7 @@ TEST(BookViewer, NumbersThePageShownFirstInAnotherSizeWhereTheNextDocumentBegins
 // small size with a clock that moves on by `step` at each reading. Returns how
 // long it took to show the page.
 std::uint64_t ShowPartInSmall(Fixture& fixture, const bn::test::BookChapter& chapter, std::uint64_t step) {
-  fixture.pageLines = true;
+  fixture.pageChrome = true;
   fixture.drawAhead = true;
   fixture.image = ImageWithDigits();
   fixture.Book("book", {chapter}, 700, {}, {},
@@ -806,7 +806,7 @@ TEST(BookViewer, KeepsBothSectionBoundariesWhenSparseStartsUseTheSameSlot) {
   const NumberReader reader;
   Fixture fixture;
   fixture.image = ImageWithDigits();
-  fixture.pageLines = true;
+  fixture.pageChrome = true;
   fixture.drawAhead = true;
   fixture.clock.step = 0;
   auto chapter = OneLineAPage(1100, 5);
@@ -1292,7 +1292,7 @@ TEST(BookViewer, NumbersThePagesOfAChapterOfMoreThanItKeepsTheBeginningOf) {
   // not one of those.
   const NumberReader reader;
   Fixture fixture;
-  fixture.pageLines = true;
+  fixture.pageChrome = true;
   fixture.drawAhead = true;
   fixture.image = ImageWithDigits();
   fixture.Book("book", {OneLineAPage(2000, 1501)}, 700, {}, {},
@@ -1342,7 +1342,7 @@ TEST(BookViewer, NumbersThePagesOfALongChapterThatBeginBetweenCountedPages) {
   // every page from there on begins between two counted pages.
   const NumberReader reader;
   Fixture fixture;
-  fixture.pageLines = true;
+  fixture.pageChrome = true;
   fixture.drawAhead = true;
   fixture.image = ImageWithDigits();
   constexpr std::uint32_t kPart = (1200 * 8) + 3;
@@ -1386,7 +1386,7 @@ TEST(BookViewer, NeverShowsAWrongNumberHoweverFastThePagesTurn) {
   for (const std::size_t pages : {std::size_t{1027}, std::size_t{1930}}) {
     SCOPED_TRACE(pages);
     Fixture fixture;
-    fixture.pageLines = true;
+    fixture.pageChrome = true;
     fixture.drawAhead = true;
     fixture.image = ImageWithDigits();
     fixture.Book("book", {OneLineAPage(pages, pages - 12)}, 700, {}, {},
@@ -1435,7 +1435,7 @@ void CheckRecoveryAfterReadFailure(bool restore) {
   // its reads so a press can still reach the next page.
   const NumberReader reader(restore);
   Fixture fixture;
-  fixture.pageLines = true;
+  fixture.pageChrome = true;
   fixture.drawAhead = true;
   fixture.image = restore ? bn::test::WithLines(ImageWithDigits(), {}, 0) : ImageWithDigits();
   fixture.clock.step = 0;
@@ -1490,7 +1490,7 @@ TEST(BookViewer, PageIndexKeepsTheRestoredCountWhenALookupFails) { CheckRecovery
 TEST(BookViewer, ReusesTheEndsOfPagesFilledDownThroughLongParagraphs) {
   const NumberReader reader;
   Fixture fixture;
-  fixture.pageLines = true;
+  fixture.pageChrome = true;
   fixture.drawAhead = true;
   fixture.image = ImageWithDigits();
   BookChapter chapter;
@@ -1518,7 +1518,7 @@ TEST(BookViewer, ReusesTheEndsOfPagesFilledDownThroughLongParagraphs) {
 
 TEST(BookViewer, PausesALongCountUntilAnotherPageIsShown) {
   Fixture fixture;
-  fixture.pageLines = true;
+  fixture.pageChrome = true;
   fixture.drawAhead = true;
   fixture.image = ImageWithDigits();
   fixture.Book("book", {OneLineAPage(2000)});

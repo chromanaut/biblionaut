@@ -267,7 +267,7 @@ def run_viewer(app: str, milliseconds: int, card: Path, image: Path, **settings:
     them, so that a page's glyphs and ink are its text's alone, as bn-pages
     prints it.
     """
-    return run_application(app, milliseconds, **{"BN_STORAGE": card, "BN_BOOK": image, "BN_BOOK_LINES": "off",
+    return run_application(app, milliseconds, **{"BN_STORAGE": card, "BN_BOOK": image, "BN_BOOK_CHROME": "off",
                                                  "BN_DISPLAY_SPEED": 10, **settings})
 
 
@@ -559,7 +559,7 @@ def main() -> int:
                            TEXT_WIDTH * 4, "--height", TEXT_HEIGHT - 2 * room, "--table", table), "bn-pages, shorter")
         expect(shorter is not None and shorter["lines"] < down[0]["lines"],
                f"bn-pages put no fewer lines on a shorter page: {shorter}")
-        for old in work.glob("lines-*.png"):
+        for old in work.glob("chrome-*.png"):
             old.unlink()
         # The run opens the book at its start, and the places that the runs
         # above saved are put back afterward, for the runs below.
@@ -567,27 +567,27 @@ def main() -> int:
         shutil.rmtree(kept_places, ignore_errors=True)
         shutil.copytree(places, kept_places)
         shutil.rmtree(places, ignore_errors=True)
-        done = run_viewer(app, 3000, work / "card", image, BN_BOOK_JUSTIFY="book", BN_DISPLAY_OUT=work / "lines",
-                          BN_SERIAL_OUT=work / "lines.bin", BN_BOOK_LINES="on",
+        done = run_viewer(app, 3000, work / "card", image, BN_BOOK_JUSTIFY="book", BN_DISPLAY_OUT=work / "chrome",
+                          BN_SERIAL_OUT=work / "chrome.bin", BN_BOOK_CHROME="on",
                           BN_ON_BATTERY=1, BN_BATTERY_MA=-38)
         shutil.rmtree(places, ignore_errors=True)
         shutil.copytree(kept_places, places)
-        expect(done.returncode == 0, f"the run with the lines exited with {done.returncode}: {done.stderr!r}")
-        said_lines = pages_said(log_lines(bn_trace, work / "lines.bin", "book: "))
-        expect(len(said_lines) >= 1 and (said_lines[0]["from"], said_lines[0]["lines"]) == ("0+0", shorter["lines"]),
-               f"with the lines, the first page shown is {said_lines[:1]}, not bn-pages' {shorter['lines']} lines")
-        shots = sorted(work.glob("lines-*.png"))
-        expect(len(shots) >= 2, f"the run with the lines saved {len(shots)} pictures")
-        with_lines = page_of(read_png(shots[1])[1], 3)
-        expect(any(with_lines[y][x] != 0 for y in range(MARGIN, MARGIN + room) for x in range(PAGE_WIDTH)),
+        expect(done.returncode == 0, f"the run with the page chrome exited with {done.returncode}: {done.stderr!r}")
+        first_shown = pages_said(log_lines(bn_trace, work / "chrome.bin", "book: "))[:1]
+        expect(len(first_shown) == 1 and (first_shown[0]["from"], first_shown[0]["lines"]) == ("0+0", shorter["lines"]),
+               f"with the page chrome, the first page shown is {first_shown}, not bn-pages' {shorter['lines']} lines")
+        shots = sorted(work.glob("chrome-*.png"))
+        expect(len(shots) >= 2, f"the run with the page chrome saved {len(shots)} pictures")
+        with_chrome = page_of(read_png(shots[1])[1], 3)
+        expect(any(with_chrome[y][x] != 0 for y in range(MARGIN, MARGIN + room) for x in range(PAGE_WIDTH)),
                "the line above the page has no ink")
-        expect(not any(with_lines[y][x] != 0 for y in range(MARGIN) for x in range(PAGE_WIDTH)),
+        expect(not any(with_chrome[y][x] != 0 for y in range(MARGIN) for x in range(PAGE_WIDTH)),
                "the line above the page reaches into the margin")
 
         # The last two character widths on the right belong to the corner
         # labels. Neither of the centered titles can extend into them.
         for top, label in ((MARGIN, "battery"), (PAGE_HEIGHT - MARGIN - line_height, "book percentage")):
-            expect(any(with_lines[y][x] for y in range(top, top + line_height)
+            expect(any(with_chrome[y][x] for y in range(top, top + line_height)
                        for x in range(PAGE_WIDTH - MARGIN - SIZES[0], PAGE_WIDTH - MARGIN)),
                    f"no {label} at the right margin")
 

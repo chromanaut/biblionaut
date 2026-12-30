@@ -1,5 +1,5 @@
-screen page-lines --device x4 --margin 8 --size 30
-image screen-page-lines-x4.png: 480x800, x4, margin 8, 4 levels: glyphs 60, checksum d0c94603
+screen page-chrome --device metalio4 --margin 8 --size 30
+image screen-page-chrome-metalio4.png: 480x800, metalio4, margin 8, 4 levels: glyphs 60, checksum d0c94603
 text 79 31 398 serif regular 22 |Alice's Adventures in Wonder…
 text 429 31 472 serif regular 22 |55%
 text 8 785 62 serif regular 22 |12/34

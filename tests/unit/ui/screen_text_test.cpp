@@ -121,8 +121,8 @@ TEST(ScreenText, KeepsTheInterfaceOutOfTheBookAndTheReadingFamilies) {
     EXPECT_EQ(face(text.StyleAt(29, Weight::kBold)).Role(), FaceRole::kUi);
     EXPECT_EQ(face(text.StyleAt(29, Weight::kBold)).Style(), bn::draw::kBold);
     EXPECT_EQ(face(text.StyleAt(29, Weight::kRegular)).Size(), 30);
-    EXPECT_EQ(face(text.PageLineStyle()).Role(), FaceRole::kUi);
-    EXPECT_EQ(face(text.PageLineStyle()).Size(), 20);
+    EXPECT_EQ(face(text.PageChromeStyle()).Role(), FaceRole::kUi);
+    EXPECT_EQ(face(text.PageChromeStyle()).Size(), 20);
     EXPECT_EQ(face(text.ReadingStyle()).Role(), kind);
     EXPECT_EQ(fixture.setting.Catalog().Count(FaceRole::kSans), 1);
     EXPECT_EQ(fixture.setting.Catalog().Count(FaceRole::kUi), 0);
@@ -305,7 +305,7 @@ TEST(ScreenText, IsInTheSansAndReadingTextInTheTypefaceTheReaderChoseWhateverThe
       const std::uint8_t reading = kind == FaceRole::kSans ? kSans : kSerif;
       EXPECT_EQ(heightIn(fixture.text.StyleAt(20, Weight::kRegular)), HeightIn(kSans, 0, 20));
       EXPECT_EQ(heightIn(fixture.text.ReadingStyle()), HeightIn(reading, 0, 20));
-      EXPECT_EQ(heightIn(fixture.text.PageLineStyle()), HeightIn(reading, 0, 20));
+      EXPECT_EQ(heightIn(fixture.text.PageChromeStyle()), HeightIn(reading, 0, 20));
     }
   }
 }

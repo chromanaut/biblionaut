@@ -61,12 +61,12 @@ const ControlsViewer* ViewControls(App& app) noexcept {
 }
 
 const BookViewer* ViewBook(App& app, bool tour, std::string_view justify, std::optional<std::uint32_t> margin,
-                           bool lines, std::optional<std::uint64_t> sleepAfterUs) noexcept {
-  Shell* shell = ViewBookShell(app, tour, justify, margin, lines, sleepAfterUs);
+                           bool chrome, std::optional<std::uint64_t> sleepAfterUs) noexcept {
+  Shell* shell = ViewBookShell(app, tour, justify, margin, chrome, sleepAfterUs);
   return shell == nullptr ? nullptr : &shell->Book();
 }
 
-Shell* ViewBookShell(App& app, bool tour, std::string_view justify, std::optional<std::uint32_t> margin, bool lines,
+Shell* ViewBookShell(App& app, bool tour, std::string_view justify, std::optional<std::uint32_t> margin, bool chrome,
                      std::optional<std::uint64_t> sleepAfterUs) noexcept {
   layout::Justification justification = layout::Justification::kRagged;
   if (justify == "book") {
@@ -91,7 +91,7 @@ Shell* ViewBookShell(App& app, bool tour, std::string_view justify, std::optiona
   if (margin) {
     viewer->UseGivenMargin();
   }
-  viewer->PageLines(lines);
+  viewer->ShowPageChrome(chrome);
   viewer->UseSizeDensity(device.pixelsPerInch);
   viewer->UseFastBookSelection(device.fastBookSelection);
   viewer->UseFastChapters(device.fastChapters);

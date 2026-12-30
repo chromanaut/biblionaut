@@ -258,7 +258,7 @@ TEST(Shell, BackFromBooksRestoresTheShownPageAndSavesItsPendingPlace) {
 
 TEST(Shell, TheLibraryShowsHowMuchOfTheOpenBookThePageShownReaches) {
   Fixture fixture;
-  fixture.pageLines = true;
+  fixture.pageChrome = true;
   fixture.drawAhead = true;  // So that the viewer has also worked out the next page's share.
   fixture.Book("book", {Short(1), Short(1), Short(1), Short(1)});
   fixture.Start();
@@ -284,7 +284,7 @@ TEST(Shell, TheLibraryShowsHowMuchOfTheOpenBookThePageShownReaches) {
 
 TEST(Shell, TheLibraryOpensNoBookAgainWhoseEpubIsStillTheOneThatWasRead) {
   Fixture fixture;
-  fixture.pageLines = true;
+  fixture.pageChrome = true;
   fixture.Book("a", {Short(1), Short(1), Short(1), Short(1)});
   fixture.Book("b", {Short(1), Short(1)});
   fixture.Start();
@@ -427,7 +427,7 @@ TEST(Shell, TheLibraryShowsTheOpenBooksProgressAfterTheCardRejectedAWrite) {
   // The card rejects the write of the place as the reader leaves the book. The
   // row's title and author come from the bundle, whose file is open then.
   Fixture fixture;
-  fixture.pageLines = true;
+  fixture.pageChrome = true;
   fixture.Book("book", {Short(1), Short(1), Short(1), Short(1)});
   fixture.Start();
   fixture.Settle();

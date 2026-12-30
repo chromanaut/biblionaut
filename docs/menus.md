@@ -177,7 +177,7 @@ From the top of the page down, a list has:
 The marked row has an outline, and an option in force is in bold.
 A row can also ask for a bold label (`MenuText::labelBold`), as a title over its other lines.
 The drawer indents an item that is nested under others by half a line height for each level, up to 5 levels (`kMostIndent`), so that a deeper item still has room for its text.
-It cuts a label, a second line or a title that is too long for its room short at a character, and ends it with an ellipsis, as it does a part of a page's lines (below).
+It cuts a label, a second line or a title that is too long for its room short at a character, and ends it with an ellipsis, as it does a part of a page's chrome (below).
 
 For a touch screen, which the book viewer asks for once a touch has come, the page differs:
 
@@ -210,12 +210,12 @@ For a screen that the device shows while it sleeps ([The sleep drawer](sleep-dra
 `DrawBand()` keeps the page that the panel holds, leaves out of it the battery's charge and whatever reaches the band, which begins half a line above the text, and places the text in bold.
 
 For a book's page, the drawer also places a line above the page's text and a line below it, in the smallest interface size or, without an interface face, the smallest size of the reader's typeface ([The lines above and below a page](page-chrome.md)).
-`DrawPageLines()` keeps the text on the panel and places the battery level at the top right, the chapter page number at the bottom left and the book percentage at the bottom right.
+`DrawPageChrome()` keeps the text on the panel and places the battery level at the top right, the chapter page number at the bottom left and the book percentage at the bottom right.
 It centers both titles on the page and reserves a gap of one line height beside each corner label.
 It cuts a part too long for its room short at a character, leaves out the spaces before the cut, and ends the part with an ellipsis; the longest part it reads is 160 bytes.
 A caller reads a part out of a book into 161 bytes (`kLinePartRoom`), so that a part that this room cuts short is still longer than 160 bytes, and the drawer cuts it at a whole character and ends it with an ellipsis.
 The centered title stays in the room around the panel's middle that comes no nearer than a line's height to the parts at either side.
-`PageLineRoom()` returns how far each line reaches into the page: the line's height and a third of it.
+`PageChromeRoom()` returns how far each line reaches into the page: the line's height and a third of it.
 
 ### Prose
 

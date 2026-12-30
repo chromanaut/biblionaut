@@ -196,7 +196,7 @@ const std::string kChanged = "book: its body sans: the viewer lays its text out 
 void OpenWithPageCounts(Fixture& fixture, const std::string& first = Paragraphs(30), std::size_t last = 1,
                         std::uint16_t advance = 100) {
   fixture.drawAhead = true;
-  fixture.pageLines = true;
+  fixture.pageChrome = true;
   auto faces = bn::test::viewer::TestFaces();
   for (auto& face : faces) {
     if (face.role == kSans) {

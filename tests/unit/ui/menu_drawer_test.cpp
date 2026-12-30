@@ -233,12 +233,12 @@ std::int32_t RightmostOf(const std::vector<Placed>& glyphs) {
   return right;
 }
 
-TEST(MenuDrawer, FitsBothPageLinesInsideTheCornersOrTheLargerReadingMargin) {
+TEST(MenuDrawer, FitsThePageChromeInsideTheCornersOrTheLargerReadingMargin) {
   Fixture fixture(Fixture::kHeight, 64);
   const std::string title(60, 'a');
   for (const std::uint16_t margin : {std::uint16_t{8}, std::uint16_t{48}}) {
     fixture.panel.Clear();
-    fixture.drawer.DrawPageLines(
+    fixture.drawer.DrawPageChrome(
         {.head = title, .page = "12/34", .chapter = title, .battery = "100%", .progress = "~37%"}, fixture.panel,
         margin);
     const int inset = margin == 8 ? 34 : 48;
@@ -265,8 +265,8 @@ TEST(MenuDrawer, LeavesOutTheBookPercentageThatDoesNotFitBesideThePageNumber) {
   // leave 150 pixels across the page, and then 148.
   for (const std::uint16_t margin : {std::uint16_t{125}, std::uint16_t{126}}) {
     Fixture fixture;
-    fixture.drawer.DrawPageLines({.head = {}, .page = "1234/5678", .chapter = {}, .battery = {}, .progress = "~37%"},
-                                 fixture.panel, margin);
+    fixture.drawer.DrawPageChrome({.head = {}, .page = "1234/5678", .chapter = {}, .battery = {}, .progress = "~37%"},
+                                  fixture.panel, margin);
     const auto foot = fixture.TextBetween(400, 600);
     EXPECT_EQ(foot.size(), margin == 125 ? 13U : 9U) << margin;
     EXPECT_EQ(LeftmostOf(foot), margin);
@@ -276,9 +276,9 @@ TEST(MenuDrawer, LeavesOutTheBookPercentageThatDoesNotFitBesideThePageNumber) {
 
 TEST(MenuDrawer, LeavesTheBatteryOutOfThePageUnderABandAndKeepsTheBooksTitle) {
   Fixture fixture;
-  const MenuDrawer::PageLines lines = {
+  const MenuDrawer::PageChromeTexts texts = {
       .head = "title", .page = "12/34", .chapter = "one", .battery = "55%", .progress = "~37%"};
-  fixture.drawer.DrawPageLines(lines, fixture.panel, Fixture::kMargin);
+  fixture.drawer.DrawPageChrome(texts, fixture.panel, Fixture::kMargin);
   auto title = fixture.TextBetween(0, 100);
   ASSERT_EQ(title.size(), 8U);
   // The drawer places the three battery glyphs before the title.

@@ -376,7 +376,7 @@ TEST(BookViewer, ShowsTheSamePagesAcrossChaptersWithTheirFirstPagesDrawnAheadAnd
     Fixture fixture;
     // With a checksum of the fonts, the viewer keeps the chapters' page counts.
     fixture.image = bn::test::WithLines(bn::test::viewer::ImageWithDigits(), {}, 0);
-    fixture.pageLines = true;
+    fixture.pageChrome = true;
     fixture.drawAhead = true;
     fixture.Book("book", {Short(6), Short(20), Short(3), Short(12)}, 700, {}, {}, tables);
     fixture.Start();

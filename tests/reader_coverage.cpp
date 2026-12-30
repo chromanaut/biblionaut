@@ -127,7 +127,7 @@ class Probe final : public bn::layout::ParagraphSource, public bn::ui::GlyphPane
     // the next button press. Keep those offers for its own resolution.
     restart_ = nullptr;
     page = std::exchange(pending_, Page{});
-    const int room = book_->LineRoom();
+    const int room = book_->PageChromeRoom();
     for (const auto& glyph : glyphs) {
       if (glyph.kind == Placed::Kind::kGlyph && glyph.y >= room && glyph.y < book_->PageHeight() - room) {
         ++page.body;
@@ -214,7 +214,7 @@ void Walk(const fs::path& path, const std::vector<std::uint8_t>& image, Probe& p
   viewer.display.Resize({.width = 800, .height = 480});
   viewer.margin = bn::reader::kBookMargin;
   viewer.giveUpMemory = true;
-  viewer.pageLines = true;
+  viewer.pageChrome = true;
   viewer.layoutDuringRefresh = []() noexcept { return false; };
   const auto book = Read(path);
   ASSERT_FALSE(book.empty());

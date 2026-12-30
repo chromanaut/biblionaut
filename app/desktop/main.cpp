@@ -82,7 +82,7 @@ void PrintUsage(const char* program) {
                "(book follows the book's own setting; if the variable is not set, as the\n"
                "settings on the card keep, or ragged);\n"
                "BN_BOOK_MARGIN to override the saved margin in pixels (default 8, at most a\n"
-               "quarter of the panel's narrower side, 120 on an X4); and BN_BOOK_LINES to\n"
+               "quarter of the panel's narrower side, 120 on an X4); and BN_BOOK_CHROME to\n"
                "off for pages without the book's title above and the chapter's below.\n"
                "BN_BOOK_SLEEP_MS sets how long after the last press the device goes to\n"
                "sleep by itself when BN_ON_BATTERY is set (600000; 0 for never).\n"
@@ -192,7 +192,7 @@ struct Checks {
   bool bookTour = false;
   const char* justify = nullptr;        // How the book viewer justifies lines at first, or null.
   std::optional<std::uint32_t> margin;  // The pixels it leaves around the text, if not the application's default.
-  bool lines = true;                    // Whether it draws the lines above and below each page.
+  bool chrome = true;                   // Whether it draws the lines above and below each page.
   // How long after the last press the device goes to sleep by itself, if
   // not after the viewer's own default.
   std::optional<std::uint64_t> sleepAfterUs;
@@ -250,7 +250,7 @@ Ended Run(const bn::reader::Services& services, const Checks& checks, bn::hw::Pa
   if (checks.book) {
     // main() checked the name before the run.
     bn::reader::ViewBook(app, checks.bookTour, checks.justify != nullptr ? checks.justify : "", checks.margin,
-                         checks.lines, checks.sleepAfterUs);
+                         checks.chrome, checks.sleepAfterUs);
   }
   if (checks.power) {
     bn::checks::CheckPower(app, checks.powerSettings);
@@ -334,7 +334,7 @@ int main(int argc, char** argv) {
                 .bookTour = std::getenv("BN_BOOK_TOUR") != nullptr,
                 .justify = std::getenv("BN_BOOK_JUSTIFY"),
                 .margin = {},
-                .lines = true,
+                .chrome = true,
                 .sleepAfterUs = {},
                 .power = powerMode != nullptr,
                 .powerSettings = {}};
@@ -342,7 +342,7 @@ int main(int argc, char** argv) {
   const char* bookImage = std::getenv("BN_BOOK");
   const char* controlsImage = std::getenv("BN_CONTROLS");
   const char* bookMargin = std::getenv("BN_BOOK_MARGIN");
-  const char* bookLines = std::getenv("BN_BOOK_LINES");
+  const char* bookChrome = std::getenv("BN_BOOK_CHROME");
   const char* bookSleep = std::getenv("BN_BOOK_SLEEP_MS");
   // NOLINTEND(concurrency-mt-unsafe)
   if (checks.power) {
@@ -380,12 +380,12 @@ int main(int argc, char** argv) {
     }
     checks.margin = static_cast<std::uint32_t>(std::min<std::uint64_t>(pixels, UINT32_MAX));
   }
-  if (bookLines != nullptr) {
-    if (std::string_view(bookLines) != "on" && std::string_view(bookLines) != "off") {
-      std::fprintf(stderr, "BN_BOOK_LINES: %s is not on or off\n", bookLines);
+  if (bookChrome != nullptr) {
+    if (std::string_view(bookChrome) != "on" && std::string_view(bookChrome) != "off") {
+      std::fprintf(stderr, "BN_BOOK_CHROME: %s is not on or off\n", bookChrome);
       return 2;
     }
-    checks.lines = std::string_view(bookLines) == "on";
+    checks.chrome = std::string_view(bookChrome) == "on";
   }
   if (bookSleep != nullptr) {
     std::uint64_t ms = 0;

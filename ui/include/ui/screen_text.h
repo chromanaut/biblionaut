@@ -23,7 +23,7 @@ namespace bn::ui {
 //
 // The image can supply a separate interface face for menus and page
 // chrome. Without one, labels use the default sans when available and
-// the page lines follow the reading face. A sample always follows the book.
+// the page chrome follows the reading face. A sample always follows the book.
 //
 // A line of text goes in a room, from the room's left edge, from its right
 // edge, or centered in it. A line too long for its room begins at the room's
@@ -102,8 +102,9 @@ class ScreenText final : private layout::GlyphSink, private layout::TextLineSink
   // The style of text in the serif or the sans as the reader chose, whatever
   // typeface the open book's body is in, at the chosen size.
   Style ReadingStyle() noexcept { return ReadingStyleAt(setting_.Size()); }
-  // Both page lines use the smallest interface size or the smallest reading step.
-  Style PageLineStyle() noexcept;
+  // Both lines of a page's chrome use the smallest interface size or the smallest
+  // reading step.
+  Style PageChromeStyle() noexcept;
 
   // How wide `text` is in `style`, in pixels.
   std::int32_t Width(std::string_view text, const Style& style) noexcept;

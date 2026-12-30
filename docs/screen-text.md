@@ -14,7 +14,7 @@ The [menu drawer](menus.md#drawing-a-menu) and the [parts of a page](page-parts.
   Where the image has no italic for the text, the text is upright.
   A style is the number that the face setting gave the text's face, the height of a line, and where the baseline is in it.
   The setting may give the number to another face later, so a screen asks for its styles each time it is drawn.
-- **It styles the lines above and below a book's page** with `PageLineStyle()`.
+- **It styles the lines above and below a book's page** with `PageChromeStyle()`.
   They use the smallest interface size when available, otherwise the smallest size of the reader's typeface.
 - **It styles a sample of the book** at the size that the reader chose (`ReadingStyle()`).
   That text is in the serif or the sans as the reader chose, whatever typeface the open book's body is in.
@@ -53,7 +53,7 @@ A text's width counts its glyphs' pictures from its first glyph's pen to the end
 
 `tests/unit/ui/screen_text_test.cpp` places text in a made-up fonts image and checks where each glyph goes.
 It covers a line from either edge of its room and centered in it, a line and a word too long for their room, a text shortened to the pixel and at a whole character, the lines that end above a row, and each weight at each size.
-It checks the dedicated interface styles and page lines separately from the reading sample.
+It checks the dedicated interface styles and the page chrome's style separately from the reading sample.
 Without an interface face it checks that a screen's own text is in the sans, and a book's text in the typeface that the reader chose, in a book whose body is in a serif, in a sans or not yet known, and that an image with no sans has all of it in the reader's typeface.
 It lays out paragraphs with a setter, and checks that their lines are aligned as the reader chose, with a paragraph's last line never widened, that a word is broken where the hyphenation table breaks it, that a glyph that reaches past its line is not cut off, and where the lines stop.
 `e2e.DrawnPages` draws the screens that use it and compares their pixels with a baseline ([Drawn pages and screens](drawn-pages.md)).

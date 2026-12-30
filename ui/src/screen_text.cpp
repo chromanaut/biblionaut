@@ -55,7 +55,7 @@ ScreenText::Style ScreenText::StyleAt(std::uint16_t size, Weight weight, Slant s
   return {.number = line.style, .lineHeight = line.lineHeight, .baseline = line.baseline};
 }
 
-ScreenText::Style ScreenText::PageLineStyle() noexcept {
+ScreenText::Style ScreenText::PageChromeStyle() noexcept {
   if (const auto size = setting_.Catalog().NearestSize({kInterface, 0}, 1); size != 0) {
     return StyleAt(size, Weight::kRegular);
   }

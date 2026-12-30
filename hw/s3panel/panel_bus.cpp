@@ -71,21 +71,49 @@ bool RunOnCore(int core, Work work) noexcept {
 
 }  // namespace
 
-// Sets every pin of the panel's lines to an input with no pull.
-void S3PanelBus::LetGo() const noexcept {
-  gpio_config_t config = {};
-  config.pin_bit_mask = PinMask(pins_.sourceClock) | PinMask(pins_.sourceStart) | PinMask(pins_.dataOrCommand) |
-                        PinMask(pins_.latch) | PinMask(pins_.gateClock) | PinMask(pins_.gateStart);
+std::uint64_t S3PanelBus::EveryPin() const noexcept {
+  std::uint64_t mask = PinMask(pins_.sourceClock) | PinMask(pins_.sourceStart) | PinMask(pins_.dataOrCommand) |
+                       PinMask(pins_.latch) | PinMask(pins_.gateClock) | PinMask(pins_.gateStart);
   for (const gpio_num_t pin : pins_.data) {
-    config.pin_bit_mask |= PinMask(pin);
+    mask |= PinMask(pin);
   }
+  return mask;
+}
+
+// Sets every pin of the panel's lines to an input with no pull.
+void S3PanelBus::LetGo() noexcept {
+  gpio_config_t config = {};
+  config.pin_bit_mask = EveryPin();
   config.mode = GPIO_MODE_INPUT;
   config.pull_up_en = GPIO_PULLUP_DISABLE;
   config.pull_down_en = GPIO_PULLDOWN_DISABLE;
   (void)ConfigurePinsAgain(config);
+  heldLow_ = false;
+}
+
+void S3PanelBus::HoldLow() noexcept {
+  // The gate clock and the latch first: while both are low, no row is driven
+  // and no code is taken over, whatever the other lines do.
+  for (const gpio_num_t pin :
+       {pins_.gateClock, pins_.latch, pins_.sourceClock, pins_.sourceStart, pins_.dataOrCommand, pins_.gateStart}) {
+    gpio_set_level(pin, 0);
+  }
+  for (const gpio_num_t pin : pins_.data) {
+    gpio_set_level(pin, 0);
+  }
+  // Takes the bus's own pins from the LCD unit: as plain outputs they have the
+  // levels just set.
+  gpio_config_t config = {};
+  config.pin_bit_mask = EveryPin();
+  config.mode = GPIO_MODE_OUTPUT;
+  (void)ConfigurePinsAgain(config);
+  heldLow_ = true;
 }
 
 bool S3PanelBus::Start(std::uint32_t clockHz, InterruptCore core) noexcept {
+  if (heldLow_) {
+    Stop();
+  }
   if (!Reclaim()) {
     return false;
   }

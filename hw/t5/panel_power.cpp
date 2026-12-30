@@ -9,9 +9,19 @@
 #include <cstdint>
 
 #include "esp32/bring_up.h"
+#include "parts/tps65185.h"
+#include "parts/try_again.h"
 #include "t5/board.h"
 
 namespace bn::hw {
+
+namespace {
+
+// The wait before StopDriving() tries to lower OE again, the one that the
+// power chip's lines have (Tps65185::kLowerTries).
+constexpr std::uint32_t kDriversOffAgainUs = 1'000;
+
+}  // namespace
 
 bool T5PanelPower::AddChip() noexcept {
   report_ = {};
@@ -28,11 +38,20 @@ bool T5PanelPower::AddChip() noexcept {
   return true;
 }
 
+void T5PanelPower::StopDriving() noexcept {
+  (void)SetMode(false);
+  (void)TryAgain(
+      Tps65185::kLowerTries, [this] { return SetOutputEnable(false); }, [this] { WaitUs(kDriversOffAgainUs); });
+}
+
 bool T5PanelPower::SetOutputs(unsigned outputs) noexcept {
+  const bool enable = (outputs & kT5OutputEnable) != 0;
+  driversMayBeOn_ = driversMayBeOn_ || enable;
   if (!SetT5PanelOutputs(outputs)) {
     return false;
   }
   outputs_ = outputs;
+  driversMayBeOn_ = enable;
   return true;
 }
 

@@ -413,10 +413,12 @@ No firmware is built with MSVC, so MSVC does not build them.
 ## The inputs, and sleep on the Metalio E-Ink 4 Plus
 
 `port_tests` compiles the inputs of the Metalio E-Ink 4 Plus, the PaperS3, and the T5, and the power port of the Metalio E-Ink 4 Plus, as the firmware compiles them, and runs them on the desktop.
+It also compiles the code with which the Metalio E-Ink 4 finds its board and sets its expander as it starts (`hw/metalio4/board.cpp`), and checks that both succeed when the I2C bus loses a transfer or a part holds the data line low.
 Small headers stand in for the parts of ESP-IDF that this code calls (`tests/support/port_idf/`).
 Behind them is a model of a board: the parts on its I2C bus, its pins, its timers, and its clock (`port_model.h`).
 A test makes a part stop answering, or start late, and checks what the port or the input then does.
 On a device, a wake from sleep restarts the chip, so the tests of the Metalio E-Ink 4 Plus's sleep are GoogleTest death tests: the restart ends the program, and the test reads what led to it.
+The firmware looks for its board once in a run, so each test of the E-Ink 4's start is a death test too.
 The model runs the timers in the test's own thread, so it shows nothing about two cores.
 These tests are a separate program because the stand-ins define functions that the desktop port defines as well.
 No firmware is built with MSVC, so MSVC does not build them.

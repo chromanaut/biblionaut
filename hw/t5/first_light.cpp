@@ -504,7 +504,7 @@ class FirstLight {
   // expander accepts no change that does so: the next step waits for a press,
   // for as long as that takes.
   bool DownAfter(bool cameUp) noexcept {
-    TakePanelDown(power_, [] {
+    TakePanelDown(power_, bus_, [] {
       esp_rom_printf("first light: the panel's voltages may still be UP: cut the power if this line repeats\n");
     });
     if (!cameUp) {

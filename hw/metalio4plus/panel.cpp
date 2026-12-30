@@ -335,7 +335,7 @@ void MeasureMetalio4PlusVcom() noexcept {
       supply, bus, kE0470a14af.clockHz, S3PanelBus::InterruptCore::kOther,
       [&supply] { return supply.UpToMeasureVcom(); },
       [&supply, &idle, &readings] { return FloatAndRead(supply, bus, idle, readings); });
-  TakePanelDown(supply, [] {
+  TakePanelDown(supply, bus, [] {
     esp_rom_printf("Metalio 4 Plus: the panel's voltages may still be UP: cut the power if this line repeats\n");
   });
   if (S3PanelBus::Reclaim()) {

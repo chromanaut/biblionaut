@@ -171,7 +171,7 @@ void SayPanelPins() noexcept {
 
 }  // namespace
 
-const I2cBoard kPaperS3Board{I2cBoard::DetectOnce<Look>};
+const I2cBoard kPaperS3Board{I2cBoard::DetectOnce<Look, kPinData, kPinClock>};
 
 void SayPaperS3Board() noexcept {
   if (!kPaperS3Board.Found()) {

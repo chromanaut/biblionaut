@@ -159,7 +159,7 @@ void SayPins() noexcept {
 
 }  // namespace
 
-const I2cBoard kEegoreadA4Board{I2cBoard::DetectOnce<Look>};
+const I2cBoard kEegoreadA4Board{I2cBoard::DetectOnce<Look, kPinData, kPinClock>};
 
 void ReadyEegoreadA4Keys() noexcept {
   gpio_config_t low = {};

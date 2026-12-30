@@ -361,8 +361,9 @@ if(NOT MSVC)
     COMPILE_DEFINITIONS kPaperS3Board=kBuiltPaperS3Board)
 endif()
 
-# The inputs of the T5, the PaperS3 and the Metalio E-Ink 4 Plus, and that
-# last board's power port, each compiled as the firmware compiles it, over
+# The inputs of the T5, the PaperS3 and the Metalio E-Ink 4 Plus, that last
+# board's power port, and how the Metalio E-Ink 4 finds its board and sets its
+# expander as it starts, each compiled as the firmware compiles it, over
 # stand-ins for the parts of ESP-IDF that it calls and a model of the board
 # (support/port_idf/port_model.h). They are a program of their own because the
 # stand-ins define functions that the desktop port defines as well. No
@@ -371,21 +372,27 @@ if(NOT MSVC)
   bn_add_unit_test(port_tests
     SOURCES
       support/port_idf/port_model.cpp
+      unit/hw/metalio4_start_test.cpp
       unit/hw/metalio4plus_sleep_test.cpp
       unit/hw/say_line_test.cpp
       unit/hw/serial_number_test.cpp
       unit/hw/touch_search_test.cpp
       ${PROJECT_SOURCE_DIR}/hw/device.cpp
+      ${PROJECT_SOURCE_DIR}/hw/esp32/bare_i2c_pins.cpp
+      ${PROJECT_SOURCE_DIR}/hw/esp32/bring_up.cpp
       ${PROJECT_SOURCE_DIR}/hw/esp32/polled_input.cpp
       ${PROJECT_SOURCE_DIR}/hw/esp32/say_line.cpp
       ${PROJECT_SOURCE_DIR}/hw/esp32/serial_number.cpp
+      ${PROJECT_SOURCE_DIR}/hw/metalio4/board.cpp
       ${PROJECT_SOURCE_DIR}/hw/metalio4plus/input.cpp
       ${PROJECT_SOURCE_DIR}/hw/metalio4plus/power.cpp
       ${PROJECT_SOURCE_DIR}/hw/panel/touch_turns.cpp
       ${PROJECT_SOURCE_DIR}/hw/papers3/input.cpp
+      ${PROJECT_SOURCE_DIR}/hw/parts/bare_i2c.cpp
       ${PROJECT_SOURCE_DIR}/hw/parts/bq27220.cpp
       ${PROJECT_SOURCE_DIR}/hw/parts/gt911.cpp
       ${PROJECT_SOURCE_DIR}/hw/parts/point_touch.cpp
+      ${PROJECT_SOURCE_DIR}/hw/parts/tca9555.cpp
       ${PROJECT_SOURCE_DIR}/hw/t5/input.cpp
     LIBS bn_core)
   target_include_directories(port_tests PRIVATE ${PROJECT_SOURCE_DIR}/hw ${PROJECT_SOURCE_DIR}/hw/include)

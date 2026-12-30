@@ -36,9 +36,10 @@
 //
 // Start() claims the pins and Stop() releases them as inputs with no pull:
 // the lines are driven only while a refresh needs them
-// (s3panel/panel_controller.h). Only one task at a time may use the LCD unit,
-// through whichever S3PanelBus. The bus's interrupt reports the end of each
-// row's shifting.
+// (s3panel/panel_controller.h). Between the two, HoldLow() drives them low
+// for a panel whose drivers may still be on. Only one task at a time may use
+// the LCD unit, through whichever S3PanelBus. The bus's interrupt reports the
+// end of each row's shifting.
 //
 // ESP-IDF's driver of the bus waits without a limit for a row that it has
 // accepted, both when it is given a row while two others are outstanding and
@@ -143,6 +144,10 @@ class S3PanelBus final : public PanelLines {
   // Lets the lines go and frees the bus. If a row is still outstanding after
   // about 2 ms, it lets the lines go and keeps the bus.
   void Stop() noexcept;
+  // Drives every line low and keeps it there until Stop(), whatever the bus
+  // does: the pins no longer follow it, and nothing more can be sent.
+  void HoldLow() noexcept;
+  [[nodiscard]] bool HeldLow() const noexcept { return heldLow_; }
   // Frees the bus that a Stop() had to keep, whichever S3PanelBus it was, if
   // its rows have finished since. Returns false if they have not: no
   // S3PanelBus can then send anything, until the rows finish or the processor
@@ -182,7 +187,8 @@ class S3PanelBus final : public PanelLines {
   std::uint32_t Outstanding() const noexcept { return sent_ - shifted_.load(std::memory_order_acquire); }
   bool MakeBus(std::uint32_t clockHz) noexcept;
   void FreeBus() noexcept;
-  void LetGo() const noexcept;
+  std::uint64_t EveryPin() const noexcept;
+  void LetGo() noexcept;
 
   const S3PanelPins pins_;
   const S3PanelShape shape_;
@@ -192,6 +198,7 @@ class S3PanelBus final : public PanelLines {
   std::atomic<std::uint32_t> shifted_{0};
   std::uint32_t lateShifts_ = 0;
   std::uint32_t refusedShifts_ = 0;
+  bool heldLow_ = false;
   // The clock when the last row began and when the bus reported it in, the
   // latter written by the bus's interrupt: the low 32 bits of microseconds.
   std::uint32_t shiftBeganUs_ = 0;

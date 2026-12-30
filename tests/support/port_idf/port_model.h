@@ -4,17 +4,19 @@
 #include <cstdint>
 #include <functional>
 #include <map>
+#include <set>
 #include <string>
 #include <vector>
 
 #include "stream_fakes.h"
 
-// A board as its power port and its input see it: the parts on its I2C bus,
-// its pins, its timers and its clock. The headers beside this one stand in for
-// the parts of ESP-IDF that those ports call, and port_model.cpp implements
-// them over this model. Every board is found.
+// A board as its power port and its input see it, and the E-Ink 4 as its start
+// does: the parts on its I2C bus, its pins, its timers and its clock. The
+// headers beside this one stand in for the parts of ESP-IDF that this code
+// calls, and port_model.cpp implements them over this model. Every board but
+// the E-Ink 4, which looks for its parts, is found.
 //
-// Time is a number that only Pass() and vTaskDelay() move. The timers run as
+// Time is a number that only Pass() and the delays move. The timers run as
 // it moves, in the caller, so the model has one thread and shows nothing
 // about two cores.
 
@@ -31,9 +33,17 @@ struct Part {
 
 struct Model {
   std::int64_t nowUs = 1'000'000;
-  std::map<unsigned, Part> parts;            // By address. Any other address does not answer.
-  std::map<unsigned, int> transfers;         // How many each address has been sent, answered or not.
+  std::map<unsigned, Part> parts;     // By address. Any other address does not answer.
+  std::map<unsigned, int> transfers;  // How many each address has been sent, answered or not.
+  // Whether the bus loses a transfer: the part neither acts on it nor answers.
+  std::function<bool(unsigned address, bool write)> loses;
+  // How many clocks a part needs until it lets the data line go. Until then no
+  // transfer works.
+  int clocksToFreeData = 0;
+  int clocksWithDataHigh = 0;                // How many clocks code has sent by hand while the data line was high.
+  int openBuses = 0;                         // How many I2C buses the driver has made and not freed.
   std::map<int, int> pins;                   // The level of each pin, high where it is not named.
+  std::set<int> drivenPins;                  // The pins that code has driven, but for those of the I2C bus.
   std::array<std::uint8_t, 6> factoryMac{};  // The address in the chip.
   int awakeHolds = 0;                        // How many parts of the code keep the chip awake.
   bool computerConnected = false;            // A computer is at the other end of the USB cable.

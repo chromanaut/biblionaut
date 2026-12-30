@@ -29,6 +29,7 @@ M5Stack's factory firmware switches the board off when it has been idle for a wh
 
 Before the firmware drives anything, it checks that it is running in a PaperS3 (`kPaperS3Board.Found()`, `hw/papers3/board.h`).
 It looks twice, 2 ms apart, for the clock and the motion sensor on GPIO 41 and 42: the clock's seconds must be a valid BCD number, and the motion sensor's chip ID must be 0x24.
+After a look that fails, it frees the bus and [looks again](building.md#other-boards), up to three times.
 On another board those pins may be connected to anything (on a T5, its panel's STH and LE), and the firmware does nothing else with them.
 
 When it finds a PaperS3, the firmware makes GPIO45 and GPIO46 outputs and holds them low, as the board's pull-downs already hold them.

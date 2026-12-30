@@ -29,6 +29,8 @@ namespace bn::test::idf {
 struct Hardware {
   // A pin that the processor drives has changed.
   std::function<void(int pin, bool high)> pinChanged;
+  // A pin that the processor drove is an input again.
+  std::function<void(int pin)> pinLetGo;
   // The level of a pin that something else drives.
   std::function<bool(int pin)> pinLevel;
   // The voltage at a channel of the converter, in millivolts, or a negative
@@ -82,6 +84,9 @@ void EndRows();
 // The level that the processor last drove `pin` to, and whether it drives it.
 bool Driven(int pin);
 bool IsOutput(int pin);
+// Whether the bus of a panel with no controller drives `pin`, whatever level
+// the processor gave it.
+bool FollowsBus(int pin);
 
 // The address of the part that the I2C transfer in progress is for.
 std::uint8_t I2cAddress();

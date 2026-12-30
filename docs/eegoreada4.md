@@ -69,6 +69,7 @@ No older unit has run the firmware.
 Before the firmware drives anything, it checks that it is running in an A4 or an A4 Lite (`kEegoreadA4Board.Found()`, `hw/eegoreada4/board.h`).
 It looks twice, 2 ms apart, on GPIO 1 and 2 for the clock, whose seconds must be a valid BCD number, and for the gauge or the touch controller.
 Either of the two will do, because an older unit has no gauge, and the touch controller may not answer while the maker's firmware holds it in reset, as it does while the device sleeps.
+After a look that fails, it frees the bus and [looks again](building.md#other-boards), up to three times.
 
 When it finds the board, the firmware drives GPIO4 high, which keeps the board's power on, and GPIO6 to the level its kind of unit needs.
 It then releases any hold on the two pins.

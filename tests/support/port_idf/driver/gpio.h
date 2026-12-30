@@ -9,6 +9,8 @@ enum gpio_num_t : int {
   GPIO_NUM_0 = 0,
   GPIO_NUM_3 = 3,
   GPIO_NUM_4 = 4,
+  GPIO_NUM_41 = 41,
+  GPIO_NUM_42 = 42,
   GPIO_NUM_44 = 44,
   GPIO_NUM_45 = 45,
   GPIO_NUM_46 = 46,
@@ -28,3 +30,4 @@ esp_err_t gpio_config(const gpio_config_t* config);
 esp_err_t gpio_set_direction(gpio_num_t pin, gpio_mode_t mode);
 esp_err_t gpio_set_level(gpio_num_t pin, std::uint32_t level);
 int gpio_get_level(gpio_num_t pin);
+esp_err_t gpio_hold_dis(gpio_num_t pin);

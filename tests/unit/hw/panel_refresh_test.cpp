@@ -2,6 +2,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -59,7 +60,7 @@ class FakeSupply final : public PanelSupply {
   }
   void StopDriving() noexcept override {
     NoteFloatingLines();
-    on = false;
+    on = staysOn;
     ++stops;
     stoppedAtUs = idf::NowUs();
     rowDriven = idf::Driven(kPins.gateClock);
@@ -73,14 +74,17 @@ class FakeSupply final : public PanelSupply {
       return false;
     }
     high = false;
+    on = false;
     return true;
   }
+  [[nodiscard]] bool DriversOff() const noexcept override { return !on; }
 
   void NoteFloatingLines() noexcept { floated = floated || (on && !idf::IsOutput(kPins.gateClock)); }
 
   bool comesUp = true;
   bool drives = true;
-  unsigned stuck = 0;  // How many more calls of Down() fail.
+  unsigned stuck = 0;    // How many more calls of Down() fail.
+  bool staysOn = false;  // StopDriving() cannot switch the drivers off.
   unsigned ups = 0;
   unsigned stops = 0;
   unsigned downs = 0;
@@ -474,14 +478,45 @@ TEST_F(DrivesPanel, TakesTheVoltagesDownHoweverOftenThatFails) {
   supply.stuck = 3;
   unsigned warnings = 0;
   const std::uint64_t began = idf::NowUs();
-  TakePanelDown(supply, [&warnings] { ++warnings; });
+  TakePanelDown(supply, First(), [&warnings] { ++warnings; });
   EXPECT_FALSE(supply.high);
   EXPECT_EQ(warnings, 3U);
   EXPECT_EQ(supply.downs, 4U);
   EXPECT_LE(idf::NowUs() - began, 1'500'000U);
 
-  TakePanelDown(supply, [&warnings] { ++warnings; });
+  TakePanelDown(supply, First(), [&warnings] { ++warnings; });
   EXPECT_EQ(warnings, 3U);
+}
+
+TEST_F(DrivesPanel, HoldsTheLinesLowWhileTheDriversMayBeOn) {
+  constexpr std::array kLines{kPins.data[0],       kPins.data[1], kPins.data[2],   kPins.data[3],     kPins.data[4],
+                              kPins.data[5],       kPins.data[6], kPins.data[7],   kPins.sourceClock, kPins.sourceStart,
+                              kPins.dataOrCommand, kPins.latch,   kPins.gateClock, kPins.gateStart};
+  const auto held = [](gpio_num_t pin) { return idf::IsOutput(pin) && !idf::Driven(pin) && !idf::FollowsBus(pin); };
+  // The second bus keeps a row that goes out only after 5 s.
+  for (const int rowUs : {15, 5'000'000}) {
+    SCOPED_TRACE(rowUs);
+    idf::Hw().rowSent = [rowUs](std::span<const std::uint8_t> /*row*/) { return rowUs; };
+    supply.staysOn = true;
+    supply.stuck = 2;
+    EXPECT_EQ(Drive(First()), PanelDrive::kSent);
+    EXPECT_TRUE(std::ranges::all_of(kLines, held));
+    for (unsigned tried = 0; tried < 2; ++tried) {
+      EXPECT_FALSE(PanelDown(supply, First()));
+      EXPECT_TRUE(std::ranges::all_of(kLines, held));
+    }
+    EXPECT_FALSE(supply.floated);
+    EXPECT_TRUE(PanelDown(supply, First()));
+    EXPECT_TRUE(std::ranges::none_of(kLines, idf::IsOutput));
+
+    // The next refresh drives the panel as usual.
+    idf::Hw() = {};
+    idf::WaitUs(6'000'000);
+    supply.staysOn = false;
+    EXPECT_EQ(Drive(First()), PanelDrive::kSent);
+    EXPECT_FALSE(idf::IsOutput(kPins.sourceClock));
+    EXPECT_TRUE(PanelDown(supply, First()));
+  }
 }
 
 TEST(S3PanelBus, RefusesARowThatItsDriverWouldWaitToTake) {

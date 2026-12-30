@@ -9,6 +9,8 @@
 #include <cstdint>
 #include <utility>
 
+#include "parts/bare_i2c.h"
+
 namespace bn::hw {
 
 namespace {
@@ -42,6 +44,11 @@ void BareI2cPins::SetClock(bool high) noexcept { gpio_ll_set_level(&GPIO, Number
 bool BareI2cPins::Data() noexcept { return gpio_ll_get_level(&GPIO, Number(data_)) != 0; }
 bool BareI2cPins::Clock() noexcept { return gpio_ll_get_level(&GPIO, Number(clock_)) != 0; }
 void BareI2cPins::HalfBit() noexcept { esp_rom_delay_us(kHalfBitUs); }
+
+void FreeI2cPins(gpio_num_t data, gpio_num_t clock) noexcept {
+  BareI2cPins pins(data, clock);
+  BareI2c(pins).Free();
+}
 
 void LowerPinInCrash(gpio_num_t pin) noexcept { gpio_ll_set_level(&GPIO, Number(pin), 0); }
 

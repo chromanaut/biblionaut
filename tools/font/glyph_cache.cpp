@@ -1,6 +1,7 @@
 #include "font/glyph_cache.h"
 
 #include <algorithm>
+#include <ranges>
 
 #include "core/arena.h"
 #include "font/size_metrics.h"
@@ -64,10 +65,10 @@ void GlyphCache::Unlink(Index index) noexcept {
 }
 
 void GlyphCache::Remove(Index index) noexcept {
-  auto& entry = entries_[index];
+  auto& entry = At(index);
   auto* link = &buckets_[Bucket(entry)];
   while (*link != index) {
-    link = &entries_[*link].chain;
+    link = &At(*link).chain;
   }
   *link = entry.chain;
   if (entry.ram) {
@@ -77,6 +78,9 @@ void GlyphCache::Remove(Index index) noexcept {
     used_ -= entry.length;
     freeBlocks_ += blocks;
     hint_ = at;
+  }
+  if (index >= entries_.size()) {
+    return;
   }
   entry = {};
   entry.chain = free_;
@@ -92,8 +96,8 @@ void GlyphCache::Evict() noexcept {
 
 GlyphCache::Index GlyphCache::Lookup(const Entry& key) const noexcept {
   if (!entries_.empty()) {
-    for (auto i = buckets_[Bucket(key)]; i != kNone; i = entries_[i].chain) {
-      const auto& entry = entries_[i];
+    for (auto i = buckets_[Bucket(key)]; i != kNone; i = At(i).chain) {
+      const auto& entry = At(i);
       if (entry.font == key.font && entry.glyph == key.glyph && entry.role == key.role && entry.pixels == key.pixels &&
           entry.head == key.head) {
         return i;
@@ -105,7 +109,7 @@ GlyphCache::Index GlyphCache::Lookup(const Entry& key) const noexcept {
 
 GlyphCache::Index GlyphCache::Pin(const Entry& key, Index handle) noexcept {
   if (const auto i = Lookup(key); i != kNone) {
-    auto& entry = entries_[i];
+    auto& entry = At(i);
     if (entry.handle == kNone) {
       if (handle == kNone) {
         return kNone;
@@ -134,9 +138,123 @@ GlyphCache::Index GlyphCache::Pin(const Entry& key, Index handle) noexcept {
   return index;
 }
 
+GlyphCache::Index GlyphCache::PinExtra(const Entry& key, Index handle, std::size_t offset,
+                                       draw::PageInk& spare) noexcept {
+  if (offset >= kNone - entries_.size()) {
+    return kNone;
+  }
+  if (!extra_) {
+    extra_ = spare.Create<Extra>();
+    if (!extra_) {
+      return kNone;
+    }
+    extra_->blocks[0] = &extra_->first;
+  }
+  const auto block = offset / kBlockEntries;
+  if (block >= extra_->blocks.size()) {
+    return kNone;
+  }
+  auto& entries = extra_->blocks[block];
+  if (!entries) {
+    entries = spare.Create<Block>();
+    if (!entries) {
+      return kNone;
+    }
+  }
+  auto& entry = extra_->At(offset);
+  entry = key;
+  // Larger profiles can still have retired entries when the page
+  // runs out of handles. Transfer the blocks instead of duplicating
+  // the key and reading its picture again.
+  if (oldest_ != kNone) {
+    if (const auto old = Lookup(key); old != kNone) {
+      Unlink(old);
+      entry = Extract(old);
+      entry.reused = true;
+    }
+  }
+  entry.handle = handle;
+  auto& first = buckets_[Bucket(key)];
+  entry.chain = first;
+  first = ExtraIndex(offset);
+  return first;
+}
+
+GlyphCache::Entry GlyphCache::Extract(Index index) noexcept {
+  const auto saved = At(index);
+  // The new owner keeps the same blocks and their allocation bits.
+  At(index).ram = false;
+  Remove(index);
+  return saved;
+}
+
+void GlyphCache::RetireCrowded(std::span<const Index> handles, std::size_t extra, draw::FaceRole preferredRole,
+                               std::uint16_t preferredSize) noexcept {
+  auto preferred = kNone;
+  std::size_t slots = 0;
+  std::size_t blocks = 0;
+  const auto retire = [&](Index index) {
+    auto& entry = At(index);
+    if (!entry.needed || entry.role != preferredRole || entry.pixels != preferredSize ||
+        (!entry.ram && !entry.borrowed) || entry.length > ink_.size()) {
+      Release(index, true);
+      return;
+    }
+    // Pinned entries have no eviction links. Keep them pinned until
+    // the others release their space, then visit in placement order.
+    entry.newer = preferred;
+    preferred = index;
+    if (index >= entries_.size()) {
+      ++slots;
+    }
+    if (entry.borrowed) {
+      blocks += (entry.length + kBlock - 1) / kBlock;
+    }
+  };
+  // Retire other entries in reverse order to favor the opening
+  // glyphs on a turn back.
+  while (extra != 0) {
+    retire(ExtraIndex(--extra));
+  }
+  for (const auto index : std::views::reverse(handles)) {
+    retire(index);
+  }
+  // Make room for the group before filling individual gaps.
+  while (oldest_ != kNone && (count_ + slots > entries_.size() || blocks > freeBlocks_)) {
+    Evict();
+  }
+  if (blocks != 0) {
+    hint_ = 0;
+  }
+  while (preferred != kNone) {
+    const auto index = preferred;
+    preferred = At(index).newer;
+    At(index).newer = kNone;
+    Promote(index);
+  }
+}
+
+void GlyphCache::Promote(Index index) noexcept {
+  if (index >= entries_.size()) {
+    // Give the new slot ownership of any resident blocks. Remove the
+    // page-local key first so Pin cannot find the old slot.
+    if (free_ == kNone && oldest_ == kNone) {
+      Remove(index);
+      return;
+    }
+    const auto saved = Extract(index);
+    index = Pin(saved, saved.handle);
+  }
+  auto& resident = entries_[index];
+  if (resident.borrowed && Copy(resident, resident.Picture())) {
+    resident.borrowed = false;
+  }
+  Release(index, true);
+}
+
 void GlyphCache::Release(Index index, bool retain) noexcept {
-  auto& entry = entries_[index];
-  if (!retain || !entry.ram) {
+  auto& entry = At(index);
+  if (index >= entries_.size() || !retain || !entry.ram) {
     Remove(index);
     return;
   }

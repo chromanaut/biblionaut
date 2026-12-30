@@ -916,13 +916,12 @@ A full selection can be replaced and a new size can reuse the least recently use
 Both layout and placement look ahead up to 128 bytes to avoid opening a font for each word.
 A stretch outside printable ASCII or too large for one selection can still fall back to installed glyphs at a different size.
 
-The panel keeps a separate list of up to 128 distinct pictures identified by family, font checksum, pixel size and file glyph.
+The small profile keeps 128 resident slots for pictures identified by family, font checksum, pixel size and file glyph.
 Each entry carries the expected metrics through the gray pass.
 The trial opens each family with misses once per resolution, borrows matching pictures from flash and copies fresh ink into page memory if the store cannot take it.
 It never erases a flash group while the panel may still read it.
 The table and ink share 12 KiB of the existing 16 KiB allocation for the page's own pictures.
-If the ink does not fit, the panel can lend unused space from the placement list.
-The 128-handle bound still applies.
+If the handle table or ink fills, the panel can lend unused space from the placement list.
 If a handle or a picture is unavailable, the panel draws a box at that glyph’s measured position and the trial reports a failure.
 The renderer still tries the remaining glyphs.
 
@@ -982,13 +981,98 @@ Expect no failures or flash writes and a matching saved place.
 The cold run should save all 64 pictures.
 Resume and reopen should need no rasterization.
 
-A `page ink: borrowed` line reports the number of bytes in the unused end of the placement list.
+A `page ink: borrowed` line reports the bytes used by pictures at the end of the placement list, excluding any extra handles.
 Those bytes also count toward `page pictures` RAM bytes.
 Expect borrowing on the illustrated 38 px page.
 The 32 px page needs extra space on a 64-bit host because its cache entries have larger pointers.
 The panel can read borrowed pictures through the gray pass and keep them while saving to SD.
 Clearing the page releases them, so returning to the illustrated page may read SD again.
 Only pictures in the resident cache can survive that turn.
+The [body retention trial](#retaining-body-glyphs-from-crowded-pages) can copy borrowed pictures there as the page clears.
+
+### Pages with many distinct glyphs
+
+Build `reader-book` and use the [four-size build](#page-pictures-across-four-sizes-on-x4) with `BN_RUNTIME_BOOK` set to the absolute path of `handles.epub` in the host build.
+At 31 px the first page shows an illustration, three alphabets in different families and the start of a paragraph.
+The second page continues that paragraph.
+Compare page boundaries, placement and picture checksums and illustration with the `px31` properties of `FontReader.BorrowsUnusedPlacementBytesForLargePagesAndReloadsThemFromCard`.
+The host reference uses flash and a large PSRAM profile with enough resident slots for every handle.
+
+Run `BN-GLYPHS-RAM-HOT` to check RAM alone.
+Then run `BN-GLYPHS-RAM-SD-METRIC-SIZE` and `BN-GLYPHS-RAM-SD-METRIC-SIZE-WIDE`.
+For each SD command run three boots, appending ` COLD`, ` RESUME` and then nothing.
+Check the first refresh, turn back to the first page, reads and hits in `card glyphs`, and measurement and drawing opens in `run faces`.
+The first page should have 193 distinct pictures, 65 extra handles and no missing glyphs on X4.
+The second needs only 24 handles.
+Clearing the first page releases its extra handles and borrowed ink, so even a warm turn can require SD reads.
+
+The `page handles` trace reports handles beyond the profile’s table and the placement bytes they use.
+The source borrows a pointer table and blocks of 16 entries as needed, up to 32 blocks if space permits.
+The source looks up repeated glyphs in the same hash chains as resident glyphs.
+The panel reserves the current placement before it lends the source any bytes.
+Further placements and bitmap data share the remaining space.
+Extra entries participate in flash lookup, SD loads and delayed saves.
+Only a resident slot can join the eviction list.
+The 3,072-placement limit still applies.
+
+The `-WIDE` comparison requests a 3 KiB `BNM3` snapshot with room for 251 measurements.
+It uses the same records and checks as the 2 KiB `BNM2` snapshot, with four bytes of trailing padding.
+On X4 it falls back to 2 KiB if the extra space would reduce the decoder or font worker below its minimum.
+The two sizes use the same per-size filenames and reject each other’s snapshots.
+A cache miss can still require opening a font for measurements even when all pictures are available.
+
+### Batching measurements on X4
+
+Use the same build and card as [Pages with many distinct glyphs](#pages-with-many-distinct-glyphs).
+Compare `BN-GLYPHS-RAM-SD-METRIC-SIZE-WIDE` with `BN-GLYPHS-RAM-SD-METRIC-SIZE-BATCH`.
+Both commands request the same 3 KiB snapshot and keep the flash glyph store closed.
+For each command use ` COLD`, ` RESUME` and no suffix on separate boots.
+A cold boot clears the trial SD picture file and the per-size measurement files.
+Compare the time to the first full refresh, `run faces`, `measure opens` and the page checksums.
+Repeat the cold comparison with `pictures.epub` for an illustrated page with shorter runs.
+
+The pager and drawer can preview up to 128 bytes in one style.
+When even an empty selection cannot hold the preview, `-BATCH` collects the missing measurements before the next word needs them.
+It uses the same glyphs as the ordinary selection, including spaces, the hyphen, the x-height reference, glyph zero and ligatures.
+The trial keeps up to 128 distinct missing file glyph numbers on the caller’s stack.
+It skips an incomplete list or an unavailable cache.
+If every measurement is present, the preview needs no worker.
+Otherwise the worker opens the file once at the requested size, measures the list and returns the workspace to the decoder.
+Only successful measurements enter the cache.
+An ordinary stretch still needs a complete layout table before it can use the face.
+The preview leaves existing tables in place, so the table limit and fallback rules stay the same.
+
+The `measure opens` trace lists measurement opens by family and the number of glyphs measured in completed batches since the previous page.
+The total in `run faces` includes these opens and the worker time includes the batches.
+Compare `metric cache` for snapshot size in glyphs and available primary bytes.
+The specimen should use one batch per alphabet on a cold boot and none on a warm boot.
+Check that the illustrated control needs no batch.
+
+### Retaining body glyphs from crowded pages
+
+Use the [batching comparison](#batching-measurements-on-x4) with `handles.epub`.
+Run `BN-GLYPHS-RAM-SD-METRIC-SIZE-BATCH` and `BN-GLYPHS-RAM-SD-METRIC-SIZE-KEEP` on the same build.
+Run each with ` COLD`, ` RESUME` and no suffix on separate boots.
+Both use batched previews, per-size measurements and SD pictures, with the flash glyph store closed.
+Repeat with `pictures.epub` to check a smaller illustrated page.
+
+In `-KEEP` the viewer supplies the body family and size at resolution.
+If the page has extra handles or borrowed ink, the cache gives those body pictures priority when the panel clears the page.
+It keeps their entries pinned while it retires the other entries in reverse placement order.
+This favors the opening glyphs on a turn back.
+It makes room for the group before filling gaps, moving the keys of extra entries to resident slots and copying only the ink that the panel lent it.
+A picture already in cache RAM keeps its blocks.
+The cache never keeps a pointer into the placement list or a flash view after the page clears.
+The same slot and byte limits still apply, so eviction or fragmentation can prevent reuse.
+Boards with more resident slots than page handles can reuse a retired picture even when the new page needs an extra handle for it.
+
+Compare `reused` in `page pictures` and the number and bytes of `card glyphs: load` reads.
+A page served entirely by RAM needs no load line.
+The three-alphabet page puts the body after the first 128 distinct glyphs.
+Check that the following page reuses all 24 body pictures on each forward turn and that the cold opening still saves all 193 pictures.
+A resume starts on the second page with empty RAM.
+Compare the turn back separately because early placements can evict the previous page’s pictures before the same body text appears.
+Check the same placement, picture, illustration and saved-place comparisons as in the batching trial.
 
 ### Font memory budgets
 
@@ -998,7 +1082,7 @@ The `indexes` field reports how many directory and range sectors the trial can c
 The picture budget includes handles, resident entries, a hash index, an allocation bitmap and the ink itself.
 A page can run out of ink before it reaches the handle limit.
 
-| Heap PSRAM | Picture budget | Page handles | Resident slots | Family and size pairs | Glyphs per pair |
+| Heap PSRAM | Picture budget | Resident page handles | Resident slots | Family and size pairs | Glyphs per pair |
 | --- | --- | --- | --- | --- | --- |
 | Under 2 MiB | 12 KiB | 128 | 128 | 3 | 40 |
 | 2 to under 4 MiB | 256 KiB | 512 | 1,024 | 8 | 64 |
@@ -1012,7 +1096,8 @@ If an allocation fails, the trial releases the partial profile and tries the nex
 On boards with PSRAM the trial also reserves 80 KiB for the worker's scratch space and keeps its 28 KiB stack in internal RAM.
 X4 continues to borrow the decoder workspace.
 
-Page handles are assigned in placement order and pin slots in the resident cache.
+Handles are assigned in placement order.
+The first handles pin slots in the resident cache, up to the profile’s limit.
 Looking up a picture follows one hash chain.
 Resolving a page walks only its handles.
 Clearing the page discards flash references and puts retained RAM pictures at the back of the eviction list.
@@ -1168,6 +1253,7 @@ Compare all views with `FontReader.RestoresMeasurementsAndPicturesAcrossTurnsAnd
 
 On X4 the trial borrows 2 KiB from the [reader workspace](import-memory.md#reader-workspace) when the picture decoder releases its memory.
 On boards with PSRAM this mode reserves the last 2 KiB of the existing 80 KiB worker buffer instead.
+The [wide comparison](#pages-with-many-distinct-glyphs) requests 3 KiB on both profiles.
 The worker still has room for its stack, task control block, scratch buffers and at least 64 KiB for FreeType.
 The reader can reuse these bytes for an import.
 Without spare space the trial can still measure with FreeType.
@@ -1233,7 +1319,7 @@ Compare cold starts separately because they also remove trial files.
 
 Both modes use one 2 KiB FIFO in RAM.
 `-SIZE` stores each body size in its own file from `/.bn-sizes/m22.bin` through `/.bn-sizes/m38.bin`.
-It creates files on demand for up to 34 KiB of data plus filesystem overhead.
+It creates files on demand for up to 34 KiB of data plus filesystem overhead, or 51 KiB with 3 KiB snapshots.
 All families and CSS sizes measured at the selected body size share that file across books.
 The header identifies the body size so the reader rejects a misplaced snapshot or workspace bytes from another size.
 If the reader reuses the workspace before a deferred save, it can measure missing glyphs again.

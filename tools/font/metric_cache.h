@@ -28,9 +28,11 @@ struct GlyphMetrics {
 class MetricCache {
  public:
   static constexpr std::size_t kBytes = 2048;
+  static constexpr std::size_t kWideBytes = 3072;
   // Keep the former entry limit as a control for the same page tour.
   enum class Policy : std::uint8_t { kOriginalLimit, kFifo, kSecondChance };
   static constexpr std::size_t kCapacity = 166;
+  static constexpr std::size_t kWideCapacity = 251;
   // A nonzero body size groups all measurements for that setting,
   // including other families and CSS sizes. Zero shares one snapshot.
   explicit MetricCache(std::span<std::uint8_t> bytes, Policy policy = Policy::kFifo,
@@ -39,7 +41,7 @@ class MetricCache {
 
   std::uint16_t BodySize() const noexcept { return bodySize_; }
 
-  bool Available() const noexcept { return bytes_.size() == kBytes; }
+  bool Available() const noexcept { return bytes_.size() == kBytes || bytes_.size() == kWideBytes; }
   bool Ready() const noexcept;
   void Clear() noexcept;
   bool Pending() const noexcept;
@@ -52,7 +54,12 @@ class MetricCache {
   void Remember(std::uint32_t font, std::uint32_t glyph, std::uint16_t size, GlyphMetrics value) noexcept;
 
  private:
-  std::size_t Limit() const noexcept { return policy_ == Policy::kOriginalLimit ? 127 : kCapacity; }
+  std::size_t Limit() const noexcept {
+    if (policy_ == Policy::kOriginalLimit) {
+      return 127;
+    }
+    return bytes_.size() == kWideBytes ? kWideCapacity : kCapacity;
+  }
   std::uint8_t FontSlot(std::uint32_t font) const noexcept;
   std::size_t Victim() noexcept;
 

@@ -7,6 +7,7 @@
 
 #include "draw/font.h"
 #include "draw/glyph_store.h"
+#include "draw/page_ink.h"
 
 namespace bn::font_tool {
 
@@ -72,15 +73,43 @@ class GlyphCache {
     bool Find(draw::GlyphStore& store) noexcept;
   };
 
+  // Additional entries belong to this page only. The pointer table
+  // and each block come from the panel on demand. The resident hash
+  // chains include them until Clear, but the eviction list never does.
+  static constexpr std::size_t kBlockEntries = 16;
+  using Block = std::array<Entry, kBlockEntries>;
+  struct Extra {
+    // Reserve the table and the first block together. A failed first
+    // loan must leave all remaining bytes available for ink.
+    Block first{};
+    std::array<Block*, 32> blocks{};
+    Entry& At(std::size_t i) const noexcept { return (*blocks[i / kBlockEntries])[i % kBlockEntries]; }
+  };
+  Extra* extra_ = nullptr;
+  Index PinExtra(const Entry& key, Index handle, std::size_t offset, draw::PageInk& spare) noexcept;
+  Index ExtraIndex(std::size_t offset) const noexcept { return static_cast<Index>(entries_.size() + offset); }
+
   [[nodiscard]] bool Bind(std::span<std::uint8_t> storage, Index capacity) noexcept;
   Index Lookup(const Entry& key) const noexcept;
   // Return the existing slot or reserve one for this page. A hit on
   // the active page keeps its original handle, even at capacity.
   Index Pin(const Entry& key, Index handle) noexcept;
+  // On crowded pages, retain the preferred family and size last.
+  // The panel owns the overflow entries and borrowed ink until return.
+  void RetireCrowded(std::span<const Index> handles, std::size_t extra, draw::FaceRole preferredRole,
+                     std::uint16_t preferredSize) noexcept;
+  Entry Extract(Index index) noexcept;
+  // Move a retiring picture into the resident cache before the panel
+  // reclaims the placement list. Only other retired pictures can move out.
+  void Promote(Index index) noexcept;
   void Release(Index index, bool retain) noexcept;
   [[nodiscard]] bool Copy(Entry& entry, std::span<const std::uint8_t> ink) noexcept;
-  Entry& At(Index index) noexcept { return entries_[index]; }
-  const Entry& At(Index index) const noexcept { return entries_[index]; }
+  Entry& At(Index index) noexcept {
+    return index < entries_.size() ? entries_[index] : extra_->At(index - entries_.size());
+  }
+  const Entry& At(Index index) const noexcept {
+    return index < entries_.size() ? entries_[index] : extra_->At(index - entries_.size());
+  }
   std::size_t Count() const noexcept { return count_; }
   std::size_t Bytes() const noexcept { return used_; }
 

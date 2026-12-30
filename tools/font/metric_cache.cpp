@@ -9,7 +9,10 @@
 
 namespace bn::font_tool {
 namespace {
-constexpr std::uint32_t kMagic = 0x324D4E42;  // BNM2
+// A borrowed buffer may still hold a different snapshot size.
+constexpr std::uint32_t Magic(std::size_t bytes) noexcept {
+  return bytes == MetricCache::kWideBytes ? 0x334D4E42U : 0x324D4E42U;  // BNM3 or BNM2
+}
 constexpr std::size_t kHeader = 16;
 constexpr std::size_t kRecord = 12;
 constexpr std::size_t kFonts = 10;
@@ -22,7 +25,8 @@ constexpr std::size_t kDirty = 8;
 constexpr std::size_t kFiles = 9;
 constexpr std::size_t kBodySize = 10;  // Two reserved bytes in the checksummed header.
 static_assert(kRows + kRecord * MetricCache::kCapacity == MetricCache::kBytes);
-static_assert(MetricCache::kCapacity <= UINT8_MAX);
+static_assert((MetricCache::kWideBytes - kRows) / kRecord == MetricCache::kWideCapacity);
+static_assert(MetricCache::kWideCapacity <= UINT8_MAX);
 
 std::uint32_t Checksum(std::span<const std::uint8_t> bytes) noexcept {
   return core::Crc32(bytes.subspan(kHeader), core::Crc32(bytes.first(12)));
@@ -30,15 +34,16 @@ std::uint32_t Checksum(std::span<const std::uint8_t> bytes) noexcept {
 }  // namespace
 
 bool MetricCache::Ready() const noexcept {
-  return Available() && core::LoadLe32(bytes_, 0) == kMagic && core::LoadLe16(bytes_, 4) == SizeMetrics::kRules &&
-         core::LoadLe16(bytes_, kBodySize) == bodySize_ && bytes_[kFiles] <= kFonts && bytes_[kCount] <= Limit() &&
-         bytes_[kNext] < Limit() && (bytes_[kCount] == Limit() || bytes_[kNext] == bytes_[kCount]);
+  return Available() && core::LoadLe32(bytes_, 0) == Magic(bytes_.size()) &&
+         core::LoadLe16(bytes_, 4) == SizeMetrics::kRules && core::LoadLe16(bytes_, kBodySize) == bodySize_ &&
+         bytes_[kFiles] <= kFonts && bytes_[kCount] <= Limit() && bytes_[kNext] < Limit() &&
+         (bytes_[kCount] == Limit() || bytes_[kNext] == bytes_[kCount]);
 }
 
 void MetricCache::Clear() noexcept {
   if (Available()) {
     std::ranges::fill(bytes_, 0);
-    core::StoreLe32(bytes_, 0, kMagic);
+    core::StoreLe32(bytes_, 0, Magic(bytes_.size()));
     core::StoreLe16(bytes_, 4, SizeMetrics::kRules);
     core::StoreLe16(bytes_, kBodySize, bodySize_);
   }
@@ -51,7 +56,7 @@ std::size_t MetricCache::Count() const noexcept { return Ready() ? bytes_[kCount
 bool MetricCache::Load(core::Storage& card, std::string_view path) noexcept {
   core::BlockFile file({});
   if (Available() && file.Open(card, path, core::OpenMode::kRead) == core::StorageStatus::kOk &&
-      file.Size() == kBytes && file.ReadAt(0, bytes_) && Ready() && !Pending() &&
+      file.Size() == bytes_.size() && file.ReadAt(0, bytes_) && Ready() && !Pending() &&
       core::LoadLe32(bytes_, 12) == Checksum(bytes_)) {
     for (std::size_t i = 0; i < bytes_[kCount]; ++i) {
       if ((bytes_[kRows + i * kRecord + 3] & kFileMask) >= bytes_[kFiles]) {

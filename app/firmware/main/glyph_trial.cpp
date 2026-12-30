@@ -122,6 +122,9 @@ constexpr Comparison kComparisons[] = {kDefault,
                                        {"BN-GLYPHS-RAM-SD-METRIC-FIFO-SANS", "fifo-sans", Mode::kRegion},
                                        {"BN-GLYPHS-RAM-SD-METRIC-FIFO-28", "fifo-28", Mode::kRegion},
                                        {"BN-GLYPHS-RAM-SD-METRIC-SIZE", "size-sd", Mode::kRegion},
+                                       {"BN-GLYPHS-RAM-SD-METRIC-SIZE-WIDE", "size-wide", Mode::kRegion},
+                                       {"BN-GLYPHS-RAM-SD-METRIC-SIZE-BATCH", "size-batch", Mode::kRegion},
+                                       {"BN-GLYPHS-RAM-SD-METRIC-SIZE-KEEP", "size-keep", Mode::kRegion},
                                        {"BN-GLYPHS-RAM-SD-METRIC-SIZE-FIXED", "size-fixed", Mode::kRegion},
                                        {"BN-GLYPHS-RAM-SD-METRIC-SIZE-SPLIT", "size-split", Mode::kRegion},
                                        {"BN-GLYPHS-RAM-SD-METRIC-SIZE-SANS", "size-sd-sans", Mode::kRegion},
@@ -193,6 +196,15 @@ struct MetricPath {
   std::array<char, sizeof("/.bn-sizes/metrics.bin")> path{"/.bn-sizes/metrics.bin"};
 };
 bool UsesMetrics() noexcept { return selected->command.starts_with("BN-GLYPHS-RAM-SD-METRIC"); }
+bool KeepBody() noexcept { return selected->command.ends_with("-KEEP"); }
+bool BatchPreviews() noexcept { return BySize() && (selected->command.ends_with("-BATCH") || KeepBody()); }
+std::size_t MetricBytes() noexcept {
+  if (!UsesMetrics()) {
+    return 0;
+  }
+  return (selected->command.ends_with("-WIDE") || BatchPreviews()) ? font_tool::MetricCache::kWideBytes
+                                                                   : font_tool::MetricCache::kBytes;
+}
 bool coldCard = false;
 bool UsesCard() noexcept { return selected->command.contains("-SD"); }
 #endif
@@ -584,6 +596,7 @@ struct RunJob {
   font_tool::MetricCache* cache = nullptr;
   draw::LineMetrics lines{};
   font_tool::PageGlyphs* pictures = nullptr;
+  const font_tool::MetricBatch* batch = nullptr;
   draw::FaceRole role = draw::FaceRole::kSerif;
 };
 #else
@@ -766,6 +779,8 @@ struct Misses {
         ok = font_tool::RuntimeSizes(measure->faces)
                  .Measure(font, sample, *runtimeWork, measure->storage, measure->pixels, measure->times);
 #ifdef BN_BUILTIN_FONTS
+      } else if (run && run->batch) {
+        ok = run->cache != nullptr && run->batch->Measure(font, *runtimeWork, *run->cache);
       } else if (run) {
         ok = run->next ? run->face->Extend(font, *run->selection, *run->next, run->pixels, *runtimeWork, run->tables,
                                            run->cache)
@@ -888,12 +903,15 @@ class Trial final : public ui::GlyphPanel::GlyphSource {
     std::span<std::uint8_t> bytes;
     if (metricShell_) {
 #ifdef CONFIG_SPIRAM
-      bytes = std::span(scratch_->memory).last(font_tool::MetricCache::kBytes);
+      bytes = std::span(scratch_->memory).last(MetricBytes());
 #else
       // Keep the worker stack, its control block, measurement scratch
       // and the full FreeType arena available on the small profile.
       constexpr auto kMinimum = kStack + sizeof(StaticTask_t) + sizeof(font_tool::RuntimeFace::Work) + 65536 + 64;
-      bytes = metricShell_->PageCache(font_tool::MetricCache::kBytes, kMinimum);
+      bytes = metricShell_->PageCache(MetricBytes(), kMinimum);
+      if (bytes.empty() && MetricBytes() > font_tool::MetricCache::kBytes) {
+        bytes = metricShell_->PageCache(font_tool::MetricCache::kBytes, kMinimum);
+      }
 #endif
     }
     if (metricShell_ && BySize()) {
@@ -921,28 +939,53 @@ class Trial final : public ui::GlyphPanel::GlyphSource {
     stream_->SendText(line.data());
   }
 
+  font_tool::MetricCache LoadMetrics() noexcept {
+    auto cache = BorrowMetrics();
+    if (cache.Available() && !cache.Ready()) {
+      TransferMetrics(cache, false);
+    }
+    return cache;
+  }
+
+  bool MeasureRun(const RunJob& job, draw::FaceRole role) noexcept {
+    Counts counts;
+    RunWorker(workspace_, {}, counts, nullptr, nullptr, &job);
+    runOpens_[std::to_underlying(role)] += counts.opens;
+    runUs_ += counts.drawUs;
+    cachedRuns_ += static_cast<unsigned>(counts.fromMetrics);
+    metricPending_ = job.cache != nullptr && job.cache->Pending();
+    return counts.failed == 0 && (counts.opens != 0 || counts.fromMetrics);
+  }
+
+  void Prefetch(const draw::FacePlan& plan, draw::FaceRole role, std::uint16_t pixels,
+                std::string_view text) noexcept override {
+    if (!BatchPreviews() || !PrepareWorker()) {
+      return;
+    }
+    auto cache = LoadMetrics();
+    font_tool::MetricBatch batch;
+    if (!batch.Collect(plan, pixels, text, cache)) {
+      return;
+    }
+    const RunJob job{.plan = plan, .tables = {}, .cache = &cache, .batch = &batch};
+    if (MeasureRun(job, role)) {
+      batched_ += static_cast<unsigned>(batch.Count());
+    }
+  }
+
   bool Extend(font_tool::RuntimeFace& face, font_tool::RuntimeSelection& selection,
               const font_tool::RuntimeSelection& next, std::uint16_t pixels,
               std::span<std::uint8_t> tables) noexcept override {
     if (!PrepareWorker()) {
       return false;
     }
-    auto cache = BorrowMetrics();
-    if (cache.Available() && !cache.Ready()) {
-      TransferMetrics(cache, false);
-    }
+    auto cache = LoadMetrics();
     RunJob job{next.Plan(), &face, &selection, &next, pixels, tables};
     if (cache.Ready()) {
       job.cache = &cache;
       job.lines = runs_.Metrics(next.Role(), pixels);
     }
-    Counts counts;
-    RunWorker(workspace_, {}, counts, nullptr, nullptr, &job);
-    runOpens_ += counts.opens;
-    runUs_ += counts.drawUs;
-    cachedRuns_ += static_cast<unsigned>(counts.fromMetrics);
-    metricPending_ = cache.Pending();
-    return counts.failed == 0 && (counts.opens != 0 || counts.fromMetrics);
+    return MeasureRun(job, next.Role());
   }
 
   bool Draw(font_tool::PageGlyphs& page, draw::FaceRole role, const draw::FacePlan& plan) noexcept override {
@@ -1160,7 +1203,7 @@ class Trial final : public ui::GlyphPanel::GlyphSource {
         runs_.BindPage(pictures_, book_->GlyphBytes(),
                        (UsesCard() || selected->command.contains("-HOT")) ? Retention::kAcrossPages : Retention::kPage);
       }
-      return runs_.Handle(glyph, pictures_);
+      return runs_.Handle(glyph, pictures_, &SpareInk());
     }
 #endif
     return runtime.Handle(glyph);
@@ -1203,6 +1246,9 @@ class Trial final : public ui::GlyphPanel::GlyphSource {
 #ifdef BN_BUILTIN_FONTS
     if (UsesRuns()) {
       pictures_.Begin(&SpareInk());
+      if (KeepBody()) {
+        pictures_.Prefer(book_->Role(), book_->Size());
+      }
       for (const auto& placed : page) {
         if (placed.kind == Placed::Kind::kStored && !pictures_.Request(placed.picture)) {
           ++counts.failed;
@@ -1241,19 +1287,28 @@ class Trial final : public ui::GlyphPanel::GlyphSource {
                     "run faces: %u/%u/%u %u/%u/%u %u/%u/%u measure opens %u us %u draw opens %u cached %u", slot(0),
                     unsigned{runs_.FaceAt(0).Size()}, static_cast<unsigned>(runs_.FaceAt(0).Count()), slot(1),
                     unsigned{runs_.FaceAt(1).Size()}, static_cast<unsigned>(runs_.FaceAt(1).Count()), slot(2),
-                    unsigned{runs_.FaceAt(2).Size()}, static_cast<unsigned>(runs_.FaceAt(2).Count()), runOpens_, runUs_,
-                    counts.opens, cachedRuns_);
+                    unsigned{runs_.FaceAt(2).Size()}, static_cast<unsigned>(runs_.FaceAt(2).Count()),
+                    runOpens_[0] + runOpens_[1] + runOpens_[2], runUs_, counts.opens, cachedRuns_);
+      stream_->SendText(info.data());
+      std::snprintf(info.data(), info.size(), "measure opens: serif %u sans %u mono %u batched %u", runOpens_[0],
+                    runOpens_[1], runOpens_[2], batched_);
       stream_->SendText(info.data());
       std::snprintf(info.data(), info.size(), "page pictures: unique %u ram %u bytes %u reused %u resident %u",
                     static_cast<unsigned>(pictures_.Count()), pictures_.RamCount(),
                     static_cast<unsigned>(pictures_.RamBytes()), pictures_.Reused(),
                     static_cast<unsigned>(pictures_.Resident()));
       stream_->SendText(info.data());
+      if (pictures_.ExtraHandles() != 0) {
+        std::snprintf(info.data(), info.size(), "page handles: extra %u bytes %u",
+                      static_cast<unsigned>(pictures_.ExtraHandles()), static_cast<unsigned>(pictures_.HandleBytes()));
+        stream_->SendText(info.data());
+      }
       if (pictures_.SpillBytes() != 0) {
         std::snprintf(info.data(), info.size(), "page ink: borrowed %u", static_cast<unsigned>(pictures_.SpillBytes()));
         stream_->SendText(info.data());
       }
-      runOpens_ = runUs_ = cachedRuns_ = 0;
+      runOpens_.fill(0);
+      batched_ = runUs_ = cachedRuns_ = 0;
     }
 #endif
     std::array<char, 180> line{};
@@ -1877,7 +1932,8 @@ class Trial final : public ui::GlyphPanel::GlyphSource {
   font_tool::PageGlyphs pictures_;
   Counts* runCounts_ = nullptr;
   font_tool::RunFaces runs_{*this, selections, tableStorage};
-  unsigned runOpens_ = 0;
+  std::array<unsigned, 3> runOpens_{};
+  unsigned batched_ = 0;
   unsigned runUs_ = 0;
 #endif
   // The prompt selects the size before the first call to CurrentTrial.
@@ -1896,11 +1952,10 @@ class Trial final : public ui::GlyphPanel::GlyphSource {
     static constexpr std::size_t kBytes = 80 * 1024;
     std::array<std::uint8_t, kBytes> memory{};
 #ifdef BN_BUILTIN_FONTS
-    // The stack lives in internal RAM. Even after reserving the last
-    // two KiB, the worker retains its scratch and 64 KiB for FreeType.
-    static_assert(kBytes >= font_tool::MetricCache::kBytes + sizeof(font_tool::RuntimeFace::Work) + 65536 + 64);
-    reader::WorkspaceRegion region{std::as_writable_bytes(std::span(memory))
-                                       .first(UsesMetrics() ? kBytes - font_tool::MetricCache::kBytes : kBytes)};
+    // The stack lives in internal RAM. Keep scratch and 64 KiB for
+    // FreeType even with the larger measurement cache.
+    static_assert(kBytes >= font_tool::MetricCache::kWideBytes + sizeof(font_tool::RuntimeFace::Work) + 65536 + 64);
+    reader::WorkspaceRegion region{std::as_writable_bytes(std::span(memory)).first(kBytes - MetricBytes())};
 #else
     reader::WorkspaceRegion region{std::as_writable_bytes(std::span(memory))};
 #endif

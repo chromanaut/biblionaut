@@ -51,7 +51,7 @@ auto MenuBook() {
 
 // The first paragraph switches family twice on a single line. Use
 // numbers and capitals outside the vocabulary of the size trial.
-auto RunsBook(bool scaled, bool pictures) {
+auto RunsBook(bool scaled, bool pictures, bool handles) {
   auto files = pictures ? test::BookOfManyFiles(1, 1) : test::BookOfChapters(1, 0);
   auto& html = pictures ? files.at(2).contents : files.back().contents;
   html = R"(<html xmlns="http://www.w3.org/1999/xhtml"><body>)";
@@ -60,7 +60,16 @@ auto RunsBook(bool scaled, bool pictures) {
                    R"(<span style="font-family:monospace;font-size:108%">ZX-204</span></p><p>)"
                  : R"(<p><span style="font-family:sans-serif">Gate B7</span> )"
                    R"(<span style="font-family:monospace">ZX-204</span></p><p>)";
-  if (pictures) {
+  if (handles) {
+    // Repeat a type specimen across three families. All of it must
+    // fit on page one, followed by the start of a long paragraph.
+    html += R"(<img src="p0.png" alt=""/></p>)";
+    for (const auto* family : {"serif", "sans-serif", "monospace"}) {
+      html += std::string(R"(<p style="font-family:)") + family +
+              R"(;font-size:80%;margin:0">ABCDEF GHIJKL MNOPQR STUVWX YZ abcd efgh ijkl mnop qrst uvwx yz</p>)";
+    }
+    html += "<p>";
+  } else if (pictures) {
     // Four sizes and more body letters than fit in one measurement slot.
     html += R"(<img src="p0.png" alt=""/></p><p style="font-size:0.8em">AV office</p>)"
             "<p>ABCDEF GHIJKL MNOPQR STUVWX</p><p>";
@@ -129,7 +138,8 @@ auto IllustratedBook() {
 }  // namespace
 
 int main(int argc, char** argv) {
-  const bool pictures = argc == 3 && std::string_view(argv[2]) == "--pictures";
+  const bool handles = argc == 3 && std::string_view(argv[2]) == "--handles";
+  const bool pictures = handles || (argc == 3 && std::string_view(argv[2]) == "--pictures");
   const bool scaled = pictures || (argc == 3 && std::string_view(argv[2]) == "--scaled");
   const bool runs = scaled || (argc == 3 && std::string_view(argv[2]) == "--runs");
   const bool menu = argc == 3 && std::string_view(argv[2]) == "--menu";
@@ -143,7 +153,7 @@ int main(int argc, char** argv) {
   }
   std::ofstream out(argv[1], std::ios::binary);
   const auto page = sizes ? Page::kSizes : (control ? Page::kControl : Page::kMixed);
-  const auto book = runs                        ? RunsBook(scaled, pictures)
+  const auto book = runs                        ? RunsBook(scaled, pictures, handles)
                     : mixed || control || sizes ? MixedBook(page, range)
                                                 : (menu ? MenuBook() : (prose ? ProseBook() : IllustratedBook()));
   for (const auto byte : book) {

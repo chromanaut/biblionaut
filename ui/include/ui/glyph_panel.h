@@ -202,7 +202,7 @@ class GlyphPanel {
     virtual void GiveBackMemory() noexcept {}
 
    protected:
-    // During Resolve only. The panel protects these bytes through
+    // During Handle and Resolve. The panel protects these bytes through
     // subsequent changes to the list and both passes, until Clear.
     draw::PageInk& SpareInk() noexcept { return spare_; }
     ~GlyphSource() = default;
@@ -415,6 +415,7 @@ class GlyphPanel {
 
   // Keeps a picture or a piece of a rectangle in the list, if any of it is on
   // the page.
+  void OfferSpare(std::size_t reserved) noexcept;
   void Keep(Placed placed, std::int32_t left, std::int32_t top) noexcept;
   // Keeps the part of `area` that is on the page, in as many pieces as it
   // takes, none of which overlap.

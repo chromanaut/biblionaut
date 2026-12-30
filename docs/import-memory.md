@@ -41,7 +41,7 @@ The workspace itself includes none of its borrowers, so the importer, the shelf 
 A borrower must not include `workspace_sizes.h`, which includes all of them.
 While importing, the paths and the picture-size reader share 18,975 bytes of the first block, which hold the largest table of paths ([Importing a book](book-importer.md)).
 On the X4 and the X3 that makes the import layout of the first block about 8 KB larger than the picture decoder's, so the import layout sets the size of the block.
-The [measurement cache trial](render-check.md#reusing-measurements-on-x4) can borrow 2 KiB of this difference.
+The [measurement cache trial](render-check.md#reusing-measurements-on-x4) can borrow 2 KiB of this difference or 3 KiB for the [larger snapshot](render-check.md#pages-with-many-distinct-glyphs).
 `PageCache()` grants the request only while the first block is idle in page mode and the remaining space meets both the decoder and caller minimums.
 It clears the bytes on the first grant.
 The cache stays separate from the scratch and decoder regions even when `RejoinPrimary()` joins them again.

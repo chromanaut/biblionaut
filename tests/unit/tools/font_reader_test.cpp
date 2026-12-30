@@ -491,6 +491,18 @@ class BookRuns final : public ui::GlyphPanel::GlyphSource, public font_tool::Run
     return file.Plan().IsBound() || file.Open(pack_, role) ? &file : nullptr;
   }
 
+  void Prefetch(const draw::FacePlan& plan, draw::FaceRole role, std::uint16_t pixels,
+                std::string_view text) noexcept override {
+    font_tool::MetricBatch batch;
+    if (!metrics || !batch.Collect(plan, pixels, text, *metrics)) {
+      return;
+    }
+    ++opens;
+    ++batches;
+    const auto& file = files[std::to_underlying(role)];
+    EXPECT_TRUE(WithFont(file, [&](FT_Face font) { return batch.Measure(font, work_, *metrics); }));
+  }
+
   bool Extend(font_tool::RuntimeFace& face, font_tool::RuntimeSelection& selection,
               const font_tool::RuntimeSelection& next, std::uint16_t pixels,
               std::span<std::uint8_t> tables) noexcept override {
@@ -518,6 +530,7 @@ class BookRuns final : public ui::GlyphPanel::GlyphSource, public font_tool::Run
   }
 
   font_tool::MetricCache* metrics = nullptr;
+  unsigned batches = 0;
   unsigned cached = 0;
   font_tool::CardGlyphs* card = nullptr;
   font_tool::CardGlyphs::Reads reads = font_tool::CardGlyphs::Reads::kSeparate;
@@ -537,13 +550,16 @@ class BookRuns final : public ui::GlyphPanel::GlyphSource, public font_tool::Run
     if (!pictures.Bound()) {
       runs.BindPage(pictures, viewer ? viewer->GlyphBytes() : std::span<std::uint8_t>(buffer), retention);
     }
-    return runs.Handle(glyph, pictures);
+    return runs.Handle(glyph, pictures, &SpareInk());
   }
   void Clear() noexcept override { pictures.Clear(); }
   void GiveBackMemory() noexcept override { pictures = {}; }
 
   void Resolve(const draw::FontImage&, std::span<Placed> page) noexcept override {
     pictures.Begin(&SpareInk());
+    if (preferBody && viewer) {
+      pictures.Prefer(viewer->Role(), viewer->Size());
+    }
     for (const auto& placed : page) {
       if (placed.kind == Placed::Kind::kStored) {
         ASSERT_TRUE(pictures.Request(placed.picture));
@@ -559,6 +575,7 @@ class BookRuns final : public ui::GlyphPanel::GlyphSource, public font_tool::Run
 
   reader::BookViewer* viewer = nullptr;
   std::array<std::uint8_t, font_tool::PageGlyphs::kBytes> buffer{};
+  bool preferBody = false;
   font_tool::PageGlyphs::Retention retention = font_tool::PageGlyphs::Retention::kPage;
   font_tool::PageGlyphs pictures;
   unsigned drawOpens = 0;
@@ -640,6 +657,46 @@ TEST(FontReader, ChecksMeasurementIdentityWrapAndIncompleteSnapshots) {
   EXPECT_FALSE(cache.Pending());
   EXPECT_TRUE(cache.Find(7, 0, 31, value));
   EXPECT_EQ(storage.OpenCount(), 0);
+}
+
+TEST(FontReader, UsesExtraMeasurementSpaceOnlyWhenTheWorkspaceCanLendIt) {
+  using Cache = font_tool::MetricCache;
+  reader::ReaderWorkspace workspace;
+  const auto sizes = reader::WorkspaceSizesFor(480);
+  ASSERT_TRUE(workspace.Reserve(sizes));
+  // No reservation on failure. A smaller cache can still fit.
+  const auto minimum = sizes.first - Cache::kBytes;
+  EXPECT_TRUE(workspace.PageCache(Cache::kWideBytes, minimum).empty());
+  EXPECT_EQ(workspace.PageCache(Cache::kBytes, minimum).size(), Cache::kBytes);
+  ASSERT_TRUE(workspace.SwitchTo(reader::ReaderWorkspace::Use::kImport));
+  ASSERT_TRUE(workspace.SwitchTo(reader::ReaderWorkspace::Use::kPages));
+  const auto bytes = workspace.PageCache(Cache::kWideBytes, sizes.decoder);
+  ASSERT_EQ(bytes.size(), Cache::kWideBytes);
+
+  test::FakeStorage card;
+  ASSERT_EQ(card.Start(), core::StorageStatus::kOk);
+  Cache wide(bytes);
+  Cache small(bytes.first(Cache::kBytes));
+  wide.Clear();
+  EXPECT_FALSE(small.Ready());
+  const font_tool::GlyphMetrics expected{102, 20, 26, -3, 19, -4, 5};
+  for (std::uint32_t id = 0; id <= Cache::kWideCapacity; ++id) {
+    wide.Remember(7, id, 31, expected);
+  }
+  ASSERT_TRUE(wide.Save(card, "/wide"));
+  EXPECT_FALSE(small.Load(card, "/wide"));
+  EXPECT_FALSE(wide.Ready());
+  small.Remember(7, 0, 31, expected);
+  ASSERT_TRUE(small.Save(card, "/small"));
+  EXPECT_FALSE(wide.Load(card, "/small"));
+  ASSERT_TRUE(wide.Load(card, "/wide"));
+  EXPECT_EQ(wide.Count(), Cache::kWideCapacity);
+  font_tool::GlyphMetrics value{};
+  EXPECT_FALSE(wide.Find(7, 0, 31, value));
+  for (std::uint32_t id = 1; id <= Cache::kWideCapacity; ++id) {
+    ASSERT_TRUE(wide.Find(7, id, 31, value));
+    EXPECT_EQ(value, expected);
+  }
 }
 
 TEST(FontReader, SeparatesBodySizesInOneWorkspaceAndRejectsMisplacedSnapshots) {
@@ -788,6 +845,50 @@ TEST(FontReader, RestoresKerningAndLigaturesWithoutOpeningFreeType) {
   EXPECT_EQ(source.opens, 5U);
   EXPECT_EQ(cache.Count(), before + 1);
   EXPECT_EQ(source.cached, 1U);
+}
+
+TEST(FontReader, BatchesOnlyMissingMeasurementsWhenThePreviewOutgrowsASelection) {
+  FT_Library library = nullptr;
+  ASSERT_EQ(FT_Init_FreeType(&library), 0);
+  const std::unique_ptr<FT_LibraryRec_, decltype(&FT_Done_FreeType)> close(library, FT_Done_FreeType);
+  auto pack = ReadBytes(BN_TEST_PACK);
+  core::MemoryByteMap map(pack, 65536, 30);
+  draw::GlyphStore store;
+  BookRuns source(map, store, library);
+  using draw::FaceRole;
+  constexpr auto kRole = FaceRole::kSerif;
+  constexpr std::string_view kText = "ABCDEFGHIJKLMNOPQRSTUVWXYZ abcdefghijklmnopqrstuvwxyz AV office flight";
+  auto& runs = source.runs;
+  runs.Prefetch(kRole, 31, kText);
+  EXPECT_EQ(source.opens, 0U);
+  std::array<std::uint8_t, font_tool::MetricCache::kWideBytes> bytes{};
+  font_tool::MetricCache cache(bytes);
+  cache.Clear();
+  source.metrics = &cache;
+  ASSERT_TRUE(runs.ForRun(kRole, 31, "AV").Valid());
+  const auto original = core::Crc32(source.faces[0].Tables());
+  EXPECT_FALSE(runs.ForRun(kRole, 31, kText).Valid());
+  runs.Prefetch(kRole, 31, "ABCDEFGHIJKLMNOPQRSTUVWXYZ abcdefghijklmnopqrstuvwxyz café");
+  EXPECT_EQ(source.opens, 1U);
+  const auto before = cache.Count();
+  runs.Prefetch(kRole, 31, kText);
+  EXPECT_EQ(source.opens, 2U);
+  EXPECT_EQ(source.batches, 1U);
+  EXPECT_GT(cache.Count(), before);
+  EXPECT_EQ(core::Crc32(source.faces[0].Tables()), original);
+  const auto count = cache.Count();
+  ASSERT_TRUE(runs.ForRun(kRole, 31, "office flight").Valid());
+  ASSERT_TRUE(runs.ForRun(kRole, 31, "ABCDEFGHIJKLMNOPQRSTUVWXYZ").Valid());
+  ASSERT_TRUE(runs.ForRun(kRole, 31, "abcdefghijklmnopqrstuvwxyz").Valid());
+  runs.Prefetch(kRole, 31, kText);
+  EXPECT_EQ(source.opens, 2U);
+  EXPECT_EQ(cache.Count(), count);
+  runs.Prefetch(kRole, 30, kText);
+  EXPECT_EQ(source.batches, 2U);
+  ASSERT_NE(source.FileFor(FaceRole::kSans), nullptr);
+  runs.Prefetch(FaceRole::kSans, 31, kText);
+  EXPECT_EQ(source.opens, 4U);
+  EXPECT_EQ(source.batches, 3U);
 }
 
 TEST(FontReader, GrowsRunMetricsWithoutRenumberingOrDroppingEarlierPictures) {
@@ -960,6 +1061,144 @@ TEST(FontReader, ReportsPageHandleExhaustionAndRetainsEarlierHandles) {
   EXPECT_TRUE(pictures.Request(0));
   pictures.Clear();
   EXPECT_EQ(keep(1000), 0U);
+}
+
+TEST(FontReader, KeepsExtraHandlesStableWhenThePageRunsOutOfRoom) {
+  using Page = font_tool::PageGlyphs;
+  Page page;
+  std::array<std::uint8_t, Page::kBytes> buffer{};
+  page.Bind(buffer, Page::Retention::kAcrossPages);
+  draw::PageInk spare;
+  std::array<std::uint8_t, 2049> tail{};
+  // Room for the pointer table alone must not strand a partial loan.
+  spare.Offer(std::span(tail).last(300));
+  const auto keep = [&](std::uint32_t id) { return page.Keep(draw::FaceRole::kMono, 2, 24, id, {}, &spare); };
+  for (std::uint32_t i = 0; i < Page::kCapacity; ++i) {
+    ASSERT_EQ(keep(i + 1), i);
+  }
+  EXPECT_EQ(keep(Page::kCapacity + 1), UINT32_MAX);
+  EXPECT_EQ(spare.Used(), 0U);
+  spare.Offer(tail);
+  for (std::uint32_t i = Page::kCapacity; i < 512; ++i) {
+    if (keep(i + 1) == UINT32_MAX) {
+      break;
+    }
+    ASSERT_EQ(page.Count(), i + 1);
+  }
+  ASSERT_GE(page.ExtraHandles(), 32U);
+  EXPECT_EQ(spare.Used(), page.HandleBytes());
+  EXPECT_EQ(page.SpillBytes(), 0U);
+  EXPECT_EQ(keep(999), UINT32_MAX);
+  const auto used = spare.Used();
+  page.Begin(&spare);
+  for (std::uint32_t i = 0; i < page.Count(); ++i) {
+    EXPECT_EQ(keep(i + 1), i);
+    EXPECT_TRUE(page.Request(i));
+    EXPECT_EQ(page.RoleAt(i), draw::FaceRole::kMono);
+    EXPECT_EQ(page.SizeAt(i), 24U);
+  }
+  EXPECT_EQ(spare.Used(), used);
+  EXPECT_FALSE(page.Request(UINT32_MAX));
+  page.Clear();
+  tail.fill(0xff);
+  EXPECT_EQ(page.ExtraHandles(), 0U);
+  EXPECT_EQ(page.HandleBytes(), 0U);
+  EXPECT_EQ(page.Resident(), 0U);
+  EXPECT_EQ(keep(999), 0U);
+  EXPECT_EQ(keep(Page::kCapacity + 1), 1U);
+}
+
+TEST(FontReader, RetiresPreferredPicturesBeforeThePanelReclaimsItsSpareBytes) {
+  FT_Library library = nullptr;
+  ASSERT_EQ(FT_Init_FreeType(&library), 0);
+  const std::unique_ptr<FT_LibraryRec_, decltype(&FT_Done_FreeType)> close(library, FT_Done_FreeType);
+  auto pack = ReadBytes(BN_TEST_PACK);
+  core::MemoryByteMap map(pack, 65536, 30);
+  draw::GlyphStore store;
+  BookRuns source(map, store, library);
+  auto& page = source.pictures;
+  using Role = draw::FaceRole;
+  using Page = font_tool::PageGlyphs;
+  // Two slots with and without borrowed ink, then a profile with
+  // more resident slots than page handles, as on PSRAM boards.
+  for (const auto bytes : {512U, 1024U, 2048U}) {
+    SCOPED_TRACE(bytes);
+    const std::uint16_t slots = bytes == 2048 ? 4 : 2;
+    std::array<std::uint8_t, 2048> buffer{};
+    page.Bind(buffer, Page::Retention::kAcrossPages, {.pictureBytes = bytes, .pageHandles = 2, .residents = slots});
+    ASSERT_TRUE(page.Bound());
+    std::array<std::uint8_t, 4096> tail{};
+    draw::PageInk spare;
+    spare.Offer(tail);
+    const auto keep = [&](Role role, char character, unsigned index) {
+      const auto face = source.runs.ForRun(role, 31, "MW");
+      draw::Glyph glyph;
+      ASSERT_TRUE(face.Find(static_cast<std::uint8_t>(character), glyph));
+      ASSERT_EQ(source.runs.Handle(glyph, page, &spare), index);
+    };
+    ASSERT_NO_FATAL_FAILURE(keep(Role::kSerif, 'M', 0));
+    ASSERT_NO_FATAL_FAILURE(keep(Role::kSerif, 'W', 1));
+    ASSERT_NO_FATAL_FAILURE(keep(Role::kSans, 'M', 2));
+    ASSERT_NO_FATAL_FAILURE(keep(Role::kSans, 'W', 3));
+    ASSERT_EQ(page.ExtraHandles(), 2U);
+    const auto resolve = [&] {
+      page.Begin(&spare);
+      page.Prefer(Role::kSans, 31);
+      for (unsigned i = 0; i < page.Count(); ++i) {
+        ASSERT_TRUE(page.Request(i));
+      }
+      ASSERT_TRUE(source.runs.Resolve(page, store));
+    };
+    ASSERT_NO_FATAL_FAILURE(resolve());
+    ASSERT_EQ(page.Pending(), 4U);
+    ASSERT_EQ(page.SpillBytes() != 0, bytes == 512);
+    const auto first = page.PictureAt(2);
+    const auto second = page.PictureAt(3);
+    const auto m = core::Crc32(first);
+    const auto w = core::Crc32(second);
+    ASSERT_NO_FATAL_FAILURE(resolve());
+    EXPECT_EQ(page.PictureAt(2).data(), first.data());
+    EXPECT_EQ(page.PictureAt(3).data(), second.data());
+    page.Clear();
+    tail.fill(0xff);
+    spare = {};
+    page.Clear();
+    EXPECT_EQ(page.Resident(), slots);
+    EXPECT_EQ(page.Pending(), 0U);
+    if (slots == 4) {
+      const auto used = page.RamBytes();
+      // The same picture can move to a page-only handle and back
+      // without allocating new ink or leaving a second hash entry.
+      for (int turn = 0; turn < 3; ++turn) {
+        spare.Offer(tail);
+        ASSERT_NO_FATAL_FAILURE(keep(Role::kSerif, 'W', 0));
+        ASSERT_NO_FATAL_FAILURE(keep(Role::kSerif, 'M', 1));
+        ASSERT_NO_FATAL_FAILURE(keep(Role::kSans, 'W', 2));
+        ASSERT_NO_FATAL_FAILURE(keep(Role::kSans, 'M', 3));
+        ASSERT_NO_FATAL_FAILURE(keep(Role::kSans, 'W', 2));
+        ASSERT_NO_FATAL_FAILURE(resolve());
+        EXPECT_EQ(page.Reused(), 4U);
+        EXPECT_EQ(page.RamCount(), 4U);
+        EXPECT_EQ(page.Pending(), 0U);
+        EXPECT_EQ(core::Crc32(page.PictureAt(2)), w);
+        page.Clear();
+        tail.fill(0xff);
+        spare = {};
+        EXPECT_EQ(page.Resident(), 4U);
+        EXPECT_EQ(page.RamBytes(), used);
+      }
+    } else {
+      EXPECT_EQ(page.RamBytes(), first.size() + second.size());
+    }
+    ASSERT_NO_FATAL_FAILURE(keep(Role::kSans, 'W', 0));
+    ASSERT_NO_FATAL_FAILURE(keep(Role::kSans, 'M', 1));
+    ASSERT_NO_FATAL_FAILURE(resolve());
+    EXPECT_EQ(page.Reused(), 2U);
+    EXPECT_EQ(page.Pending(), 0U);
+    EXPECT_EQ(core::Crc32(page.PictureAt(0)), w);
+    EXPECT_EQ(core::Crc32(page.PictureAt(1)), m);
+    page.Clear();
+  }
 }
 
 TEST(FontReader, KeepsDrawingSmallerGlyphsWhenNeitherInkBufferFitsTheFirst) {
@@ -1925,15 +2164,17 @@ TEST(FontReader, BorrowsUnusedPlacementBytesForLargePagesAndReloadsThemFromCard)
   ASSERT_EQ(pack.size(), draw::BuiltinFace::kPartitionBytes);
   core::MemoryByteMap map(pack, 65536, 30);
   core::MemoryNorFlash flash(std::span<std::uint8_t>(pack).subspan(draw::BuiltinFace::kStoreAt));
-  const auto book = ReadBytes(BN_TEST_PICTURES_BOOK);
-  enum class Mode : std::uint8_t { kFlash, kRam, kCold, kWarm };
-  for (const auto size : std::array<std::uint16_t, 2>{32, 38}) {
+  enum class Mode : std::uint8_t { kFlash, kRam, kCold, kWarm, kPrefer };
+  for (const auto size : std::array<std::uint16_t, 3>{31, 32, 38}) {
+    const bool many = size == 31;
+    const auto book = ReadBytes(many ? BN_TEST_HANDLES_BOOK : BN_TEST_PICTURES_BOOK);
     SCOPED_TRACE(size);
     test::FakeStorage storage;
     ASSERT_EQ(storage.Start(), core::StorageStatus::kOk);
     std::array<std::uint32_t, 4> ink{};
     std::array<std::uint32_t, 4> placements{};
-    for (const auto mode : {Mode::kFlash, Mode::kRam, Mode::kCold, Mode::kWarm}) {
+    for (const auto mode : {Mode::kFlash, Mode::kRam, Mode::kCold, Mode::kWarm, Mode::kPrefer}) {
+      const bool warm = mode == Mode::kWarm || mode == Mode::kPrefer;
       SCOPED_TRACE(std::to_underlying(mode));
       draw::GlyphStore store;
       if (mode == Mode::kFlash) {
@@ -1942,7 +2183,18 @@ TEST(FontReader, BorrowsUnusedPlacementBytesForLargePagesAndReloadsThemFromCard)
       std::array<std::uint8_t, font_tool::CardGlyphs::kScratch> scratch{};
       font_tool::CardGlyphs card(storage, "/glyphs", scratch);
       BookRuns source(map, store, library);
-      if (mode == Mode::kCold || mode == Mode::kWarm) {
+      if (many && mode == Mode::kFlash) {
+        // Independent reference with room for all the handles.
+        source.runs.Configure(8388608);
+      }
+      std::array<std::uint8_t, font_tool::MetricCache::kWideBytes> bytes{};
+      font_tool::MetricCache metrics(bytes, font_tool::MetricCache::Policy::kFifo, size);
+      source.preferBody = mode == Mode::kPrefer;
+      if (mode == Mode::kCold || warm) {
+        if (many) {
+          ASSERT_EQ(metrics.Load(storage, "/metrics"), warm);
+          source.metrics = &metrics;
+        }
         source.card = &card;
         source.reads = font_tool::CardGlyphs::Reads::kJoined;
         source.retention = font_tool::PageGlyphs::Retention::kAcrossPages;
@@ -1975,6 +2227,8 @@ TEST(FontReader, BorrowsUnusedPlacementBytesForLargePagesAndReloadsThemFromCard)
           RecordProperty(label + "illustration", std::to_string(*illustration));
           RecordProperty(label + "placements", std::to_string(page.placements));
           RecordProperty(label + "pictures", std::to_string(page.pictures));
+          RecordProperty(label + "unique", std::to_string(source.pictures.Count()));
+          EXPECT_EQ(source.pictures.ExtraHandles(), 0U);
           RecordProperty(label + "runtime", std::to_string(page.runtime));
           ink[step] = page.pictures;
           placements[step] = page.placements;
@@ -1982,16 +2236,37 @@ TEST(FontReader, BorrowsUnusedPlacementBytesForLargePagesAndReloadsThemFromCard)
         } else {
           EXPECT_EQ(page.pictures, ink[step]);
           EXPECT_EQ(page.placements, placements[step]);
-          if (step == 0 && (sizeof(void*) == 8 || size == 38)) {
+          if (many && step % 2 == 0) {
+            EXPECT_GT(source.pictures.ExtraHandles(), 0U);
+            EXPECT_GT(source.pictures.HandleBytes(), 0U);
+          } else {
+            EXPECT_EQ(source.pictures.HandleBytes(), 0U);
+          }
+          if (step == 0 && (many || sizeof(void*) == 8 || size == 38)) {
             EXPECT_GT(source.pictures.SpillBytes(), 0U);
           }
         }
-        if (mode == Mode::kWarm) {
+        if (source.preferBody && many && step % 2 == 1) {
+          EXPECT_EQ(source.pictures.Count(), 24U);
+          EXPECT_EQ(source.pictures.Reused(), source.pictures.Count());
+        }
+        if (warm) {
           EXPECT_EQ(source.drawOpens, 0U);
           EXPECT_EQ(source.saved, 0U);
         }
         if (mode == Mode::kCold && step == 0) {
           EXPECT_EQ(source.saved, source.pictures.Count());
+          if (many) {
+            EXPECT_EQ(source.batches, 3U);
+            EXPECT_EQ(source.opens, 6U);
+            EXPECT_GT(metrics.Count(), font_tool::MetricCache::kCapacity);
+            RecordProperty("large_page_metrics", metrics.Count());
+            ASSERT_TRUE(metrics.Save(storage, "/metrics"));
+          }
+        }
+        if (many && warm) {
+          EXPECT_EQ(source.opens, 0U);
+          EXPECT_FALSE(metrics.Pending());
         }
       }
       trial.Stop();

@@ -48,8 +48,9 @@ Normally the list records each picture's offset in the fonts image.
 When measured glyphs share one blank area, an optional glyph source can give the panel a handle at placement time, while the face and shaped glyph index are available.
 The handle occupies the same four bytes as the offset.
 The source resolves the list before the first band and keeps the pictures available through both passes until the panel clears the list.
-During resolution the source can borrow unused bytes at the end of the list for glyph pictures.
-These pictures grow backward from the end and stay in place until the panel clears the page.
+During placement the panel reserves the next list entry before the source can borrow unused bytes at the end for extra glyph handles.
+During resolution the source can borrow more of the same space for glyph pictures.
+Both grow backward from the end and stay in place until the panel clears the page.
 Later additions to the list must fit before the borrowed bytes.
 If a source cannot supply a picture, the panel draws a hollow box in the measured bounds of the missing glyph.
 The panel receives the page as a picture with four levels of ink, whose strips the glyph panel makes from the list (`ui/glyph_panel.h`, which the book viewer also uses to show its pages).

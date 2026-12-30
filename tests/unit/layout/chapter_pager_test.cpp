@@ -590,6 +590,45 @@ Chapter WithParagraphsCarriedOn(const Chapter& made, std::uint32_t seed) {
   return chapter;
 }
 
+// A chapter made up as MadeUpChapter() makes one, with half of its blocks kept
+// as written, as the importer keeps a `pre`: some of the spaces in their text
+// become line ends with spaces and tabs after them, and some begin with
+// spaces. No block becomes longer than a block may be. Each number is drawn in
+// a statement of its own.
+Chapter WithListings(Chapter chapter, std::uint32_t seed) {
+  Dice dice((seed * 17U) + 11U);
+  for (TestBlock& block : chapter) {
+    if (!dice.OneIn(2)) {
+      continue;
+    }
+    block.style.has = static_cast<std::uint16_t>(block.style.has | bn::epub::kBlockBreaking);
+    block.style.breaking = static_cast<std::uint16_t>(block.style.breaking | bn::epub::kBreakSpaceAsWritten);
+    std::size_t characters = 0;
+    for (const Piece& piece : block.pieces) {
+      characters += piece.what == Piece::What::kText ? piece.text.size() : 1;
+    }
+    for (Piece& piece : block.pieces) {
+      if (piece.what != Piece::What::kText) {
+        continue;
+      }
+      std::string text;
+      for (const char ch : piece.text) {
+        text += ch;
+        if (ch != ' ' || characters + 32 > bn::epub::kSegmentMostBlockCharacters || !dice.OneIn(6)) {
+          continue;
+        }
+        const std::uint32_t spaces = dice.Below(24);
+        const std::uint32_t tabs = dice.OneIn(3) ? dice.Below(3) : 0;
+        const std::string written = "\n" + std::string(spaces, ' ') + std::string(tabs, '\t');
+        text += written;
+        characters += written.size();
+      }
+      piece.text = std::move(text);
+    }
+  }
+  return chapter;
+}
+
 // ---- Where cells' rows and tables begin ----
 
 // Marks each block in a cell with how far back its row and its table begin, as
@@ -836,6 +875,7 @@ void ExpectSameLine(const ChapterLine& got, const ChapterLine& want, const std::
   EXPECT_EQ(got.begin, want.begin) << what;
   EXPECT_EQ(got.end, want.end) << what;
   EXPECT_EQ(got.width, want.width) << what;
+  EXPECT_EQ(got.indent, want.indent) << what;
   EXPECT_EQ(got.height, want.height) << what;
   EXPECT_EQ(got.gap, want.gap) << what;
   EXPECT_EQ(got.spaces, want.spaces) << what;
@@ -1834,6 +1874,8 @@ struct PagesCase {
   int width;
   // Some of its paragraphs cut into blocks that continue them.
   bool carried = false;
+  // Half of its blocks kept as written, with lines that begin with spaces.
+  bool listings = false;
   // In a chapter with tables, the least number of rows laid out in order for
   // a picture wider than its cell, and only because a cell cuts a word.
   std::size_t wideRows = 0;
@@ -1847,12 +1889,17 @@ TEST_P(ChapterPagerPages, MatchThePagesChosenByAddingUpTheLinesHeights) {
   PagerFixture f;
   f.rules.width = given.width;
   f.pageHeight = given.pageHeight;
-  const Chapter made = MadeUpChapter(given.seed, given.blocks);
+  Chapter made = MadeUpChapter(given.seed, given.blocks);
+  if (given.listings) {
+    made = WithListings(std::move(made), given.seed);
+  }
   f.Write(given.carried ? WithParagraphsCarriedOn(made, given.seed) : made,
           {{1, {300, 200}}, {4, {800, 2000}}, {7, {10, 10}}});
   const Lines all = f.ByHand();
   const std::uint32_t blocks = f.Blocks();
   Dice dice(given.seed * 7);
+  const auto indented = std::ranges::count_if(all, [](const ChapterLine& line) { return line.indent != 0; });
+  EXPECT_EQ(indented > 20, given.listings) << indented;
 
   // Down from the chapter's first line, one page after another: every line is
   // on one page.
@@ -1928,6 +1975,11 @@ INSTANTIATE_TEST_SUITE_P(
     CarriedOn, ChapterPagerPages,
     testing::Values(PagesCase{.seed = 5, .blocks = 60, .pageHeight = 400, .width = 1200, .carried = true},
                     PagesCase{.seed = 6, .blocks = 40, .pageHeight = 130, .width = 700, .carried = true}));
+INSTANTIATE_TEST_SUITE_P(
+    Listings, ChapterPagerPages,
+    testing::Values(PagesCase{.seed = 7, .blocks = 60, .pageHeight = 400, .width = 1200, .listings = true},
+                    PagesCase{
+                        .seed = 8, .blocks = 40, .pageHeight = 130, .width = 700, .carried = true, .listings = true}));
 
 // ---- Rows of tables ----
 
@@ -1996,8 +2048,11 @@ TEST_P(ChapterPagerTables, MatchThePagesChosenByAddingUpTheLinesAndRowsHeights) 
   // page; picture 7 stays among the words. Picture 4 is wider than most
   // cells, and picture 1 than the narrowest, so a row that holds either in
   // such a cell is laid out in order.
-  f.Write(WithTables(MadeUpChapter(given.seed, given.blocks), given.seed),
-          {{1, {300, 60}}, {4, {800, 80}}, {7, {10, 10}}});
+  Chapter made = MadeUpChapter(given.seed, given.blocks);
+  if (given.listings) {
+    made = WithListings(std::move(made), given.seed);
+  }
+  f.Write(WithTables(std::move(made), given.seed), {{1, {300, 60}}, {4, {800, 80}}, {7, {10, 10}}});
   const ByHand hand = PagesByHand(f.chapter, f.sizes, f.rules, given.pageHeight, f.records.size());
   const Lines& units = hand.units;
   const std::uint32_t blocks = f.Blocks();
@@ -2111,6 +2166,9 @@ INSTANTIATE_TEST_SUITE_P(
     testing::Values(PagesCase{.seed = 21, .blocks = 80, .pageHeight = 400, .width = 1200},
                     PagesCase{.seed = 22, .blocks = 120, .pageHeight = 760, .width = 1760, .wideRows = 1, .cutRows = 1},
                     PagesCase{.seed = 23, .blocks = 60, .pageHeight = 300, .width = 900, .wideRows = 2}));
+INSTANTIATE_TEST_SUITE_P(Listings, ChapterPagerTables,
+                         testing::Values(PagesCase{
+                             .seed = 25, .blocks = 120, .pageHeight = 400, .width = 1200, .listings = true}));
 
 TEST(ChapterPager, LaysOutTheCellsOfARowSideBySide) {
   PagerFixture f;
@@ -2150,6 +2208,69 @@ TEST(ChapterPager, LaysOutTheCellsOfARowSideBySide) {
   EXPECT_EQ(got.page.height, 106U);
   EXPECT_EQ(f.pager.RowsSideBySide(), 2U);
   EXPECT_EQ(f.pager.RowsInOrder(), 0U);
+}
+
+TEST(ChapterPager, IndentsTheLinesOfABlockThatKeepsItsSpacesAsWritten) {
+  PagerFixture f;
+  const std::string text = "  a\n    bb cc\n    \n\tdd";
+  f.Write({Paragraph(text, StyleThat({.breaking = bn::epub::kBreakSpaceAsWritten})), Paragraph(text)});
+  const Lines kept = f.LinesOf(0);
+  const Lines plain = f.LinesOf(1);
+  const std::array<std::uint16_t, 4> want = {2 * 18, 4 * 18, 0, 8 * 18};
+  ASSERT_EQ(kept.size(), want.size());
+  ASSERT_EQ(plain.size(), want.size());
+  for (std::size_t i = 0; i < want.size(); ++i) {
+    EXPECT_EQ(kept[i].indent, want[i]) << i;
+    EXPECT_EQ(plain[i].indent, 0U) << i;
+    // The lines hold the same characters, so a place in the text is on the
+    // same line in both.
+    EXPECT_EQ(kept[i].begin, plain[i].begin) << i;
+    EXPECT_EQ(kept[i].end, plain[i].end) << i;
+    EXPECT_EQ(kept[i].width, plain[i].width) << i;
+    EXPECT_EQ(kept[i].spaces, plain[i].spaces) << i;
+  }
+}
+
+TEST(ChapterPager, IndentsALineInACellFromWhereTheCellBegins) {
+  PagerFixture f;
+  f.rules.width = 1220;  // Three columns of 400 and two gaps of 10.
+  f.rules.columnGap = 10;
+  const BlockStyle listing = StyleThat({.breaking = bn::epub::kBreakSpaceAsWritten});
+  f.Write({Cell("one", 0, 0), Cell("a\n  b\n" + std::string(40, ' ') + "c", 0, 1, 1, listing), Cell("two", 0, 2)});
+  const PagerFixture::Got got = f.Down({.block = 0, .into = 0});
+  ASSERT_EQ(got.lines.size(), 5U);
+  // At most half of the cell's room.
+  const std::array<std::uint16_t, 3> want = {0, 36, 200};
+  for (std::size_t i = 0; i < want.size(); ++i) {
+    EXPECT_EQ(got.lines[1 + i].left, 410U) << i;
+    EXPECT_EQ(got.lines[1 + i].room, 400U) << i;
+    EXPECT_EQ(got.lines[1 + i].indent, want[i]) << i;
+  }
+  EXPECT_EQ(f.pager.RowsSideBySide(), 1U);
+}
+
+TEST(ChapterPager, IndentsAPictureThatStandsOnALineOfItsOwn) {
+  PagerFixture f;
+  TestBlock block = Paragraph("a\n    ", StyleThat({.breaking = bn::epub::kBreakSpaceAsWritten}));
+  block.pieces.push_back(Picture(1));
+  // The spaces after it are not written at the start of a line, whether they
+  // come in the same item as the next word or in one of their own.
+  TestBlock apart = block;
+  block.pieces.push_back(Words("  b\n  c"));
+  apart.pieces.push_back(Words("  "));
+  apart.pieces.push_back(InStyle(1));
+  apart.pieces.push_back(Words("b\n"));
+  apart.pieces.push_back(InStyle(0));
+  apart.pieces.push_back(Words("  c"));
+  f.Write({block, apart}, {{1, {300, 200}}});
+  for (const std::uint32_t which : {0U, 1U}) {
+    const Lines lines = f.LinesOf(which);
+    ASSERT_EQ(lines.size(), 4U) << which;
+    EXPECT_TRUE(lines[1].Is(bn::layout::kLinePicture)) << which;
+    EXPECT_EQ(lines[1].indent, 72U) << which;
+    EXPECT_EQ(lines[2].indent, 0U) << which;
+    EXPECT_EQ(lines[3].indent, 36U) << which;
+  }
 }
 
 TEST(ChapterPager, OffersTheCellsOfARowOnlyWhereItLaysThemOutInOrder) {
@@ -3554,6 +3675,25 @@ TEST(ChapterPager, NarrowsTheLinesBesideADropCapAndKeepsThemTogether) {
   // The block after begins below it like any other.
   EXPECT_EQ(int{f.LinesOf(1)[0].beside}, 0);
   EXPECT_FALSE(f.LinesOf(1)[0].Is(bn::layout::kLineKept));
+}
+
+TEST(ChapterPager, IndentsTheLinesBesideADropCapFromWhereTheCapitalEnds) {
+  PagerFixture f;
+  Says says;
+  says.breaking = bn::epub::kBreakSpaceAsWritten;
+  f.Write({Dropping(1, {Sized(3000), Words("T"), InStyle(0), Words("  he\n    ab\ncd\n  ef")}, says)});
+  const Lines lines = f.LinesOf(0);
+  ASSERT_EQ(lines.size(), 4U);
+  EXPECT_EQ(f.pager.CapitalsDropped(), 1U);
+  // The spaces between the capital and the first word begin the first line's
+  // text beside the capital.
+  const std::array<std::uint16_t, 4> want = {36, 72, 0, 36};
+  for (std::size_t i = 0; i < want.size(); ++i) {
+    EXPECT_EQ(lines[i].indent, want[i]) << i;
+    EXPECT_EQ(int{lines[i].beside}, i < 3 ? static_cast<int>(3 - i) : 0) << i;
+  }
+  EXPECT_EQ(lines[0].begin, 0U);
+  EXPECT_EQ(lines[0].width, 72U);
 }
 
 TEST(ChapterPager, LaysOutTheFirstLineBesideADropCapWithoutItsIndent) {

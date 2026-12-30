@@ -226,7 +226,9 @@ inline constexpr std::uint16_t kBlockFields = 0xFFFFU;
 inline constexpr std::uint16_t kBreakPageBefore = 1U << 0U;
 inline constexpr std::uint16_t kBreakKeepWithNext = 1U << 1U;
 inline constexpr std::uint16_t kBreakKeepTogether = 1U << 2U;
-inline constexpr std::uint16_t kBreakSpaceAsWritten = 1U << 3U;  // `pre`.
+// Its white space is kept as written (`pre`): the spaces that begin a line of
+// its text are the line's indentation on the page.
+inline constexpr std::uint16_t kBreakSpaceAsWritten = 1U << 3U;
 inline constexpr std::uint16_t kBreakFloated = 1U << 4U;
 // It is a note's text: it began inside an element that the book marks as a
 // note (document_blocks.h).

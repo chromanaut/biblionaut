@@ -35,6 +35,15 @@
 //     count as one space as wide as all of them together. The setter drops
 //     the spaces at the start of the paragraph and the spaces after a forced
 //     line end.
+//   - In a paragraph that keeps its indentation (ParagraphSettings::
+//     keepsIndent), as text that a book sets with its white space kept does,
+//     those spaces are on no line either, but they move the line in. The
+//     setter reports how far (TextLine::indent). A tab there reaches to the
+//     next multiple of kTabStop spaces. A line has no indentation where the
+//     breaker ended the one before, or a call to EndLine() did. The indentation
+//     takes at most 1/kIndentShare of the narrowest line, and less where the
+//     line's first word would otherwise not fit after it but fits on a line
+//     by itself.
 //   - A line feed is a forced line end. A carriage return is a space.
 //   - Everything else is words: any other character, including a no-break
 //     space, is part of the word it is in.
@@ -109,11 +118,10 @@
 // beside letters is part of their word, and a line ends beside it only where a
 // line could end beside a letter.
 //
-// What the setter does not do: put anything on a line but text; keep the
-// spaces at the start of a line, as text laid out exactly as it is written
-// requires; break lines by the rules of scripts that are written without
-// spaces between words; or justify a line to its full width, though it reports
-// what the code that does so needs.
+// What the setter does not do: put anything on a line but text; break lines by
+// the rules of scripts that are written without spaces between words; or
+// justify a line to its full width, though it reports what the code that does
+// so needs.
 //
 // Its memory is the caller's: the breaker's nodes, and a 4-byte record for
 // each of the paragraph's items that is not yet on a line passed to the
@@ -216,7 +224,8 @@ struct TextLine {
   std::uint32_t end = 0;
   // How wide the line's contents are, as the measure reports: its words, the
   // spaces between them, and the hyphen if one is shown, as wide as the
-  // measure reported a hyphen to be at that place.
+  // measure reported a hyphen to be at that place. The indentation is not in
+  // it.
   std::uint32_t width = 0;
   // Which line of the paragraph: 0 for the first.
   std::uint32_t number = 0;
@@ -237,6 +246,10 @@ struct TextLine {
   // beside a picture, or beside a character of a script whose lines may end
   // between any two characters, such as Chinese or Thai, cuts no word.
   bool cut = false;
+  // How far in from the line's start its text begins: the width of the spaces
+  // before its first word, in a paragraph that keeps its indentation
+  // (ParagraphSettings::keepsIndent), and 0 in any other.
+  std::uint16_t indent = 0;
 };
 
 // Receives a paragraph's lines as the setter emits them.
@@ -275,6 +288,9 @@ struct ParagraphSettings {
   // line before a last line ends with a hyphen. Only a break where the setter
   // shows a hyphen counts: one that the hyphenator allows, or a soft hyphen.
   HyphenCosts hyphenCosts;
+  // The spaces that begin the paragraph, or follow a line feed, are the line's
+  // indentation.
+  bool keepsIndent = false;
 };
 
 // Lays out one paragraph after another.
@@ -311,6 +327,13 @@ class ParagraphSetter final : private LineSink {
   // The cost of ending a line at a place made as a last resort: more than
   // the square of any gap on a line 4,000 wide.
   static constexpr std::uint32_t kLastResortPenalty = 1U << 24U;
+  // How many spaces apart the tab stops are in a line's indentation, as CSS's
+  // `tab-size` has them at first.
+  static constexpr std::uint32_t kTabStop = 8;
+  // An indentation takes at most this part of the narrowest line: half. So a
+  // deeply indented line keeps room for a word or two on the X4 at the largest
+  // text size, where a line has about 20 characters of a monospace face.
+  static constexpr std::uint32_t kIndentShare = 2;
 
   // Whether the setter treats `ch` as a space between words: a space, a tab
   // or a carriage return. No line begins with one. Code that passes a line's
@@ -418,7 +441,9 @@ class ParagraphSetter final : private LineSink {
   };
 
   // What kind of item a record is for.
-  enum class Kind : std::uint8_t { kBox = 0, kSpace = 1, kHyphen = 2, kOther = 3, kCut = 4 };
+  // An indentation is a box too, whose record is its width, not a place. The
+  // box of the line's first word always follows it.
+  enum class Kind : std::uint8_t { kBox = 0, kSpace = 1, kHyphen = 2, kOther = 3, kCut = 4, kIndent = 5 };
 
   // What the setter does when the records have run out, one step per call.
   enum class Room : std::uint8_t { kSettle, kEndLine, kGiveOut };
@@ -467,6 +492,16 @@ class ParagraphSetter final : private LineSink {
   // line before it if it is wider than `room` and anything has come since
   // the latest such place.
   void FeedCharacterOf(Piece& piece, std::uint32_t room) noexcept;
+  // Where the first character of `piece` ends, with a mark drawn over it; and
+  // has the measure write how wide it is into `width`.
+  std::size_t MeasureCharacterOf(const Piece& piece, std::uint16_t& width) noexcept;
+  // How much of the narrowest line the current word, a line's first, needs
+  // after the line's indentation: all of the word, as far as the first place
+  // where a line may end freely, where that fits on a line; otherwise what
+  // comes before the first place where a line may end; or else its first
+  // piece, or its first character. Of a word that the setter processes in
+  // parts, it counts the first part.
+  std::uint32_t FirstWordNeeds() noexcept;
   // The style of byte `at` of the current word.
   std::uint16_t StyleAt(std::size_t at) const noexcept;
   // Whether a line that ends before byte `at` of the current word cuts a word
@@ -484,6 +519,9 @@ class ParagraphSetter final : private LineSink {
 
   void GiveBox(std::uint16_t width, std::uint32_t at, std::uint32_t endAt) noexcept;
   void GiveSpace() noexcept;
+  // Passes the breaker the line's indentation, no wider than leaves room for
+  // the current word.
+  void GiveIndent() noexcept;
   // `hyphen` is how much a hyphen shown there adds, for a place that shows one,
   // and `lineEnd` how much ending a line there adds, for a place that shows
   // nothing.
@@ -516,6 +554,9 @@ class ParagraphSetter final : private LineSink {
   bool afterBox_ = false;      // The latest item was a box.
   bool lineStart_ = true;      // Nothing has come since the paragraph began or a line was ended.
   bool boxOnLine_ = false;     // A box has come since then.
+  bool keepsIndent_ = false;   // ParagraphSettings::keepsIndent.
+  bool indenting_ = false;     // The spaces at this line's start are its indentation,
+  std::uint32_t indent_ = 0;   // which is this wide so far, until the breaker has it.
   Room room_ = Room::kSettle;  // The next step, if the records run out.
 
   // Spaces that the setter has accepted and not yet passed to the breaker.

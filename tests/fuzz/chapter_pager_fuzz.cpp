@@ -29,8 +29,10 @@
 //   a byte whose low three bits select the kind, followed by what that kind
 //   needs: the start of a block (its kind and its page-break requests,
 //   whether it continues the block before, whose end then records that, and
-//   which of six lengths it has, each a byte); text, from the bytes that
-//   follow; text that the target generates to a length; a style; a picture;
+//   which of six lengths it has, each a byte; bit 3 of the first byte
+//   specifies that it keeps its spaces as written); text, from the bytes that
+//   follow; text that the target generates to a length (as a listing is
+//   written, with bit 3 of the first byte); a style; a picture;
 //   the end of a block; a run of small blocks; and the start or end of a
 //   link. The target passes nothing that would be out of order, and no more
 //   than 300 blocks or 4,000 characters.
@@ -43,7 +45,8 @@
 //   - every piece of the pager's work ends kOk;
 //   - a block's lines are the lines that the setter produces from the
 //     block's whole text, each with the height, the space above and the
-//     marks that the block's record and the block before it assign;
+//     marks that the block's record and the block before it assign, and with
+//     its indentation where the block keeps its spaces as written;
 //   - the page down from a line, the page up to a line and the page around
 //     a place consist of the lines that summing heights over the whole
 //     chapter selects, each at the position that the sum yields. A page
@@ -284,8 +287,8 @@ class Gathered final : public ChapterLineSink {
 
 bool SameLine(const ChapterLine& got, const ChapterLine& want) {
   return got.block == want.block && got.begin == want.begin && got.end == want.end && got.width == want.width &&
-         got.height == want.height && got.gap == want.gap && got.spaces == want.spaces && got.flags == want.flags &&
-         got.beside == want.beside;
+         got.indent == want.indent && got.height == want.height && got.gap == want.gap && got.spaces == want.spaces &&
+         got.flags == want.flags && got.beside == want.beside;
 }
 
 // ---- A card with the chapter on it, and a pager over it ----
@@ -563,14 +566,17 @@ StyleLength InPixels(std::uint8_t pixels) {
   return length;
 }
 
-std::string MadeText(std::size_t bytes, std::uint32_t seed) {
+std::string MadeText(std::size_t bytes, std::uint32_t seed, bool listing) {
   static const std::array<std::string_view, 10> kWords = {
       "the ", "quick ", "brown ", "caf\xC3\xA9 ", "well-known ", "a ", "immeasurably ", "it\nwas ", "WIDE  ", "i "};
+  static const std::array<std::string_view, 10> kListing = {
+      "the ",          "well-known ",    "\n    if ", "\n\t",    "\n  \tcaf\xC3\xA9 ",
+      "immeasurably ", "\n            ", "it\nwas ",  "\n   \n", "WIDE  "};
   std::string text;
   std::uint32_t state = seed;
   while (text.size() < bytes) {
     state = (state * 1664525U) + 1013904223U;
-    text += kWords.at((state >> 16U) % kWords.size());
+    text += (listing ? kListing : kWords).at((state >> 16U) % kWords.size());
   }
   return text;
 }
@@ -586,7 +592,7 @@ class Giver {
       const std::uint32_t what = input.Byte();
       switch (what & 7U) {
         case 0:
-          Begin(input);
+          Begin(input, (what & 8U) != 0);
           break;
         case 1: {
           const std::span<const std::uint8_t> bytes = input.Take(input.Byte());
@@ -595,7 +601,7 @@ class Giver {
         }
         case 2: {
           const std::uint8_t length = input.Byte();
-          Text(MadeText(std::size_t{length} * 16, length));
+          Text(MadeText(std::size_t{length} * 16, length, (what & 8U) != 0));
           break;
         }
         case 3:
@@ -631,7 +637,7 @@ class Giver {
  private:
   void Ok(SegmentStatus status) { BN_FUZZ_CHECK(status == SegmentStatus::kOk, "the writer refused what was in turn"); }
 
-  void Begin(bn::fuzz::Input& input) {
+  void Begin(bn::fuzz::Input& input, bool asWritten) {
     const std::uint32_t kind = input.Byte();
     const std::uint32_t has = input.Byte();
     BlockStyle style;
@@ -655,7 +661,8 @@ class Giver {
     const auto breaking =
         static_cast<std::uint16_t>(((kind >> 3U) & 7U) | (((has >> 6U) & 3U) << bn::epub::kBreakDroppedShift) |
                                    (carries ? std::uint32_t{bn::epub::kBreakCarriesOn} : 0U) |
-                                   (withPrevious ? std::uint32_t{bn::epub::kBreakKeepWithPrevious} : 0U));
+                                   (withPrevious ? std::uint32_t{bn::epub::kBreakKeepWithPrevious} : 0U) |
+                                   (asWritten ? std::uint32_t{bn::epub::kBreakSpaceAsWritten} : 0U));
     if (breaking != 0) {
       style.has = static_cast<std::uint16_t>(style.has | bn::epub::kBlockBreaking);
       style.breaking = breaking;

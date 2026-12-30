@@ -405,6 +405,8 @@ For each target, the list below names the code that reads its input, and then wh
   The checks from here on apply to every input.
   No line that ends inside an address shows a hyphen, except at a soft hyphen.
   The lines are the same when the target offers the text all at once.
+  The target then lays out the paragraph once more with its indentation kept, and checks those lines in the same way.
+  An indentation is as wide as the spaces that the text has there or half the narrowest line, whichever is less, wherever the line's first word fits after it, and never wider.
 
 - `face_measure` feeds its input to `layout::FaceMeasure` and `layout::GlyphRun`, in faces built for the target that kern and form ligatures.
   The input is a stretch of text in one of four styles, and the target cuts it into pieces at each zero byte in the input.
@@ -521,7 +523,7 @@ For each target, the list below names the code that reads its input, and then wh
 
 - `chapter_pager` feeds its input to `layout::ChapterPager`.
   Either the target writes a chapter from what the input describes and lays it out in pages, or it reads the input's own bytes as a segment and lays them out in pages.
-  A chapter that the target writes has blocks with their own page-break requests and lengths, drop caps, text, styles, pictures, and runs of small blocks.
+  A chapter that the target writes has blocks with their own page-break requests and lengths, drop caps, text, styles, pictures, and runs of small blocks, and blocks that keep their spaces as written.
   The target lays it out with as few records for a page's lines, entries for the page chooser, and nodes for the line breaker as the input specifies.
   It lends some of the paragraphs that the pager offers a second measure with the same widths, which must change no line and no page.
 
@@ -529,7 +531,7 @@ For each target, the list below names the code that reads its input, and then wh
   For a chapter that the target wrote:
 
   - every piece of work ends `kOk`;
-  - a block's lines are the lines that the setter produces from the block's whole text, each with the height, the space above, and the marks that its block and the previous block assign it;
+  - a block's lines are the lines that the setter produces from the block's whole text, each with the height, the space above, and the marks that its block and the previous block assign it, and with its indentation where the block keeps its spaces as written;
   - where the target's rules assign a block a drop cap, the lines are those of the rest of its text, and the lines beside the drop cap are narrower, marked, and kept together;
   - a picture that comes first in a block whose record states a drop cap is that drop cap where the target's rules drop it, and is laid out as any other picture where they do not;
   - a large picture among the words stands on a line of its own, as high as the target's rules make it, with the line before it ended, and a small one stays among the words, as wide as the target's rules make it;

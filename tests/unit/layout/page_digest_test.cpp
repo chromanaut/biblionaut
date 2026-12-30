@@ -18,7 +18,7 @@ ChapterLine ALine() {
   ChapterLine line;
   line.block = 0x01020304;
   line.begin = 0x05060708;
-  line.end = 0x090A0B0C;
+  line.end = 0x0B0C;
   line.width = 1760;
   line.top = 0x0D0E0F10;
   line.height = 0x1112;
@@ -50,7 +50,7 @@ TEST(PageDigest, AddsEachPageAndItsLinesAsItsHeaderDescribes) {
                                              0x26, 0x25, 0x2C, 0x2B, 0x2A, 0x29, 0x30, 0x2F, 0x2E, 0x2D,
                                              0xF8, 0x02, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x02};
   const std::array<std::uint8_t, 28> line = {0x04, 0x03, 0x02, 0x01, 0x08, 0x07, 0x06, 0x05, 0x0C, 0x0B,
-                                             0x0A, 0x09, 0xE0, 0x06, 0x00, 0x00, 0x10, 0x0F, 0x0E, 0x0D,
+                                             0x00, 0x00, 0xE0, 0x06, 0x00, 0x00, 0x10, 0x0F, 0x0E, 0x0D,
                                              0x12, 0x11, 0x14, 0x13, 0x16, 0x15, 0x06, 0x17};
   EXPECT_EQ(digest.Checksum(), bn::core::Crc32(line, bn::core::Crc32(page)));
   EXPECT_EQ(digest.Pages(), 1U);
@@ -128,6 +128,13 @@ TEST(PageDigest, DistinguishesPagesThatDifferInAnyWay) {
   changed[1].left = 0;
   changed[1].room = 301;
   EXPECT_NE(checksumOf(1, APage(), changed), inRow);
+  // So does an indented line, by how far in it is.
+  changed = lines;
+  changed[1].indent = 40;
+  const std::uint32_t indented = checksumOf(1, APage(), changed);
+  EXPECT_NE(indented, plain);
+  changed[1].indent = 41;
+  EXPECT_NE(checksumOf(1, APage(), changed), indented);
   changed = lines;
   changed.pop_back();
   EXPECT_NE(checksumOf(1, APage(), changed), plain);

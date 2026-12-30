@@ -118,6 +118,7 @@ The importer continues a longer paragraph in another block, and that block in an
   When the importer cuts at a space, it drops the space, because the line breaks there in any case.
   Where there is no space, it drops nothing, and the next block continues with the next character.
   The importer cuts text whose white space is kept as written at a line end or at a space, and keeps the line end or the space.
+  Where it cuts such a text at a space inside a line, the spaces that it keeps after the cut begin the next block's first line, and the page shows them as that line's indentation.
 - **Where the importer cuts only when nothing else will do.**
   It avoids cutting inside a link, because the link would end with the block, as every link does.
   It also avoids cutting where an id has been placed since the last text, because the cut would leave the id at the end of the block before, and not before the text it marks.

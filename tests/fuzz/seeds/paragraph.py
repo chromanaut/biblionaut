@@ -45,6 +45,17 @@ def make() -> None:
     seed("lines-narrower-than-a-word", 2, text[:300])
     seed("lines-narrower-than-a-letter", 1, text[:200], least=True)
     seed("lines-of-no-width-to-speak-of", 0, text[:120], face=0, first=True)
+    # Lines that begin with spaces and tabs, in one style and in several, after
+    # a line feed and after a line end requested, with a word that is long for
+    # the line, a word that is too long, and spaces enough for several lines.
+    listing = (
+        b"  def f(x):\n    if x:\n\treturn 1\n  \t  return x\n    \n\n \x02 \x03\tstyles\x01\n" + b" " * 90
+        + b"far in\n      immeasurably\n          " + b"wide" * 12 + b"\x00   after a line end\n    well-known, "
+        b"and hy\xc2\xadphen\xc2\xadated\n   http://example.com/a/b\n  \xc2\xad  marks\n   "
+    )
+    seed("lines-that-begin-with-spaces", 4, listing)
+    seed("lines-that-begin-with-spaces-on-narrow-lines", 3, listing, first=True, face=2)
+    seed("lines-that-begin-with-spaces-a-byte-at-a-time", 2, listing, at_a_time=1, least=True, by_place=True)
     # A byte with no width, and then, in another style, a character wider
     # than the line: the two share one line, which is too wide because of
     # that one character.

@@ -200,8 +200,10 @@ using HandCells = std::map<std::uint32_t, HandCell>;
     if (beside == 0 && measures.firstWidth != measures.restWidth) {
       first.push_back(measures.firstWidth);
     }
-    const layout::ParagraphSettings settings{
-        .widths = {.first = first, .rest = measures.restWidth}, .hyphenPenalty = 0, .hyphenCosts = {}};
+    const layout::ParagraphSettings settings{.widths = {.first = first, .rest = measures.restWidth},
+                                             .hyphenPenalty = 0,
+                                             .hyphenCosts = {},
+                                             .keepsIndent = asks(block.style, epub::kBreakSpaceAsWritten)};
     Gathered gathered;
     if (setter.Begin(settings, face, gathered) != layout::ParagraphStatus::kOk) {
       return false;
@@ -358,8 +360,9 @@ using HandCells = std::map<std::uint32_t, HandCell>;
       layout::ChapterLine made;
       made.block = number;
       made.begin = i == 0 && beside != 0 ? 0 : line.begin + droppedBytes;
-      made.end = line.end + droppedBytes;
+      made.end = static_cast<std::uint16_t>(line.end + droppedBytes);
       made.width = line.width;
+      made.indent = line.indent;
       made.height = std::max<std::uint16_t>(lineHeight, 1);
       made.spaces = line.spaces;
       std::uint32_t flags = (line.hyphen ? std::uint32_t{layout::kLineHyphen} : 0U) |

@@ -42,6 +42,7 @@ struct ChapterLine {
   std::uint32_t begin = 0;  // The characters of the block that are on it: from here
   std::uint32_t end = 0;    // up to, and not including, here.
   std::uint32_t width = 0;
+  std::uint16_t indent = 0;  // How far in its text begins, where the block keeps its spaces.
   std::uint16_t height = 0;
   std::uint16_t gap = 0;     // The space that belongs above it.
   std::uint16_t spaces = 0;  // How many places between words it has.

@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <map>
 #include <optional>
 #include <span>
 #include <string>
@@ -21,8 +22,10 @@
 #include "core/trace_stream.h"
 #include "display_fakes.h"
 #include "draw/font.h"
+#include "draw/picture_rows.h"
 #include "epub/bundle.h"
 #include "epub/segment.h"
+#include "epub/style_values.h"
 #include "font_image.h"
 #include "hw/plane_panel.h"
 #include "layout/chapter_pager.h"
@@ -318,6 +321,225 @@ TEST(PageDrawer, ReachesTheEndOfATableRowWhoseEarlierCellEndsLowerOnThePage) {
   while (!fixture.drawer.Step()) {
   }
   EXPECT_EQ(fixture.drawer.Through(), Words(20).size() + 4);
+}
+
+// ---- Lines indented as the book writes them ----
+
+// A block's alignment, as epub::BlockStyle::align has it.
+constexpr std::uint8_t kLeft = 0;
+constexpr std::uint8_t kRight = 1;
+constexpr std::uint8_t kCentered = 2;
+constexpr std::uint8_t kJustified = 3;
+
+bn::epub::BlockStyle Aligned(std::uint8_t align, bool fromRight = false) {
+  bn::epub::BlockStyle style;
+  style.has =
+      static_cast<std::uint16_t>(std::uint32_t{bn::epub::kBlockAlign} | std::uint32_t{bn::epub::kBlockDirection});
+  style.align = align;
+  style.direction = fromRight ? 1 : 0;
+  return style;
+}
+
+// `style`, for a block whose spaces are kept as the book writes them.
+bn::epub::BlockStyle AsWritten(bn::epub::BlockStyle style) {
+  style.has = static_cast<std::uint16_t>(style.has | bn::epub::kBlockBreaking);
+  style.breaking = static_cast<std::uint16_t>(style.breaking | bn::epub::kBreakSpaceAsWritten);
+  return style;
+}
+
+// Draws a chapter of `block`, and returns where the left edge of each glyph
+// and picture is, line by line down the page.
+std::vector<std::vector<int>> LeftEdgesOf(const bn::test::BookBlock& block,
+                                          const std::vector<bn::epub::BundleFile>& pictureFiles = {}) {
+  Fixture fixture;
+  fixture.pictureFiles = pictureFiles;
+  BookChapter chapter;
+  chapter.blocks.push_back(block);
+  fixture.Open({chapter}, 700);
+  fixture.Begin();
+  for (int steps = 0; steps < 100000 && !fixture.drawer.Step(); ++steps) {
+  }
+  std::map<int, std::vector<int>> lines;
+  for (const bn::ui::GlyphPanel::Placed& placed : fixture.panel.Glyphs()) {
+    lines[placed.y].push_back(placed.x);
+  }
+  std::vector<std::vector<int>> edges;
+  edges.reserve(lines.size());
+  for (auto& [y, line] : lines) {
+    edges.push_back(std::move(line));
+  }
+  return edges;
+}
+
+using Edges = std::vector<std::vector<int>>;
+
+TEST(PageDrawer, BeginsALineAfterTheSpacesThatTheBookWritesBeforeIt) {
+  // A space is 5 pixels wide, and a letter 10.
+  const std::string text = "ab\n    cd\n\tef\ngh";
+  EXPECT_EQ(LeftEdgesOf(BookParagraph(text, AsWritten(Aligned(kLeft)))), (Edges{{0, 10}, {20, 30}, {40, 50}, {0, 10}}));
+  // In a block that does not keep them, each line begins at the left.
+  EXPECT_EQ(LeftEdgesOf(BookParagraph(text, Aligned(kLeft))), (Edges{{0, 10}, {0, 10}, {0, 10}, {0, 10}}));
+}
+
+TEST(PageDrawer, AlignsALineTogetherWithTheSpacesBeforeIt) {
+  // The lines are 400 pixels wide, and "    cd" is 40.
+  const std::string text = "    cd";
+  EXPECT_EQ(LeftEdgesOf(BookParagraph(text, AsWritten(Aligned(kCentered)))), (Edges{{200, 210}}));
+  EXPECT_EQ(LeftEdgesOf(BookParagraph(text, Aligned(kCentered))), (Edges{{190, 200}}));
+  // Text at the right margin stays there.
+  EXPECT_EQ(LeftEdgesOf(BookParagraph(text, AsWritten(Aligned(kRight)))), (Edges{{380, 390}}));
+}
+
+TEST(PageDrawer, IndentsALineOfARightToLeftBlockFromTheRight) {
+  const std::string text = "ab\n    cd";
+  EXPECT_EQ(LeftEdgesOf(BookParagraph(text, AsWritten(Aligned(kRight, true)))), (Edges{{380, 390}, {360, 370}}));
+  EXPECT_EQ(LeftEdgesOf(BookParagraph(text, AsWritten(Aligned(kLeft, true)))), (Edges{{0, 10}, {0, 10}}));
+  EXPECT_EQ(LeftEdgesOf(BookParagraph(text, AsWritten(Aligned(kCentered, true)))), (Edges{{190, 200}, {180, 190}}));
+}
+
+TEST(PageDrawer, SpreadsAJustifiedLineOverWhatItsIndentationLeaves) {
+  // Nine words of four letters fill 400 pixels to 5, and eight after an
+  // indentation of 20 pixels fill 355 of the 380 it leaves.
+  const Edges edges = LeftEdgesOf(BookParagraph("    " + Words(20), AsWritten(Aligned(kJustified))));
+  ASSERT_GE(edges.size(), 3U);
+  ASSERT_EQ(edges[0].size(), 32U);
+  EXPECT_EQ(edges[0].front(), 20);
+  EXPECT_EQ(edges[0].back(), 390);
+  // The line that the text wraps onto fills the whole width.
+  EXPECT_EQ(edges[1].front(), 0);
+  EXPECT_EQ(edges[1].back(), 390);
+}
+
+TEST(PageDrawer, IndentsALineInACellFromWhereTheCellBegins) {
+  const auto cell = [](std::uint16_t column, bn::epub::BlockStyle style) {
+    style.has =
+        static_cast<std::uint16_t>(std::uint32_t{style.has} | bn::epub::kBlockTable | bn::epub::kBlockTableStart);
+    style.column = column;
+    style.rowSpan = 1;
+    style.columnSpan = 1;
+    style.tableDepth = 1;
+    style.rowStart = column;
+    style.tableStart = column;
+    return style;
+  };
+  // Where the second cell's line begins, with its spaces kept and without.
+  std::array<int, 2> begins{};
+  for (const bool keeps : {false, true}) {
+    Fixture fixture;
+    const bn::epub::BlockStyle style = Aligned(kLeft);
+    BookChapter chapter;
+    chapter.blocks.push_back(BookParagraph("ab", cell(0, style)));
+    chapter.blocks.push_back(BookParagraph("  cd", cell(1, keeps ? AsWritten(style) : style)));
+    fixture.Open({chapter}, 700);
+    ASSERT_EQ(fixture.pager.RowsSideBySide(), 1U);
+    fixture.Begin();
+    while (!fixture.drawer.Step()) {
+    }
+    ASSERT_EQ(fixture.panel.Glyphs().size(), 4U);
+    EXPECT_EQ(fixture.panel.Glyphs()[0].x, 0);
+    begins.at(keeps ? 1 : 0) = fixture.panel.Glyphs()[2].x;
+  }
+  EXPECT_GT(begins[0], 100);
+  EXPECT_EQ(begins[1], begins[0] + 10);
+}
+
+TEST(PageDrawer, IndentsAnItemsTextAndLeavesItsMarkerInPlace) {
+  const auto edgesOf = [](bool keeps) {
+    bn::epub::BlockStyle style = Aligned(kLeft);
+    style.has =
+        static_cast<std::uint16_t>(std::uint32_t{style.has} | bn::epub::kBlockMarker | bn::epub::kBlockMarginLeft);
+    style.marker = std::to_underlying(bn::epub::StyleMarker::kDisc);
+    style.markerNumber = 1;
+    style.marginLeft.px = 60;
+    return LeftEdgesOf(BookParagraph("    cd", keeps ? AsWritten(style) : style));
+  };
+  const Edges plain = edgesOf(false);
+  const Edges kept = edgesOf(true);
+  const auto all = [](const Edges& edges) {
+    std::vector<int> flat;
+    for (const std::vector<int>& line : edges) {
+      flat.insert(flat.end(), line.begin(), line.end());
+    }
+    std::ranges::sort(flat);
+    return flat;
+  };
+  const std::vector<int> before = all(plain);
+  const std::vector<int> after = all(kept);
+  ASSERT_EQ(before.size(), 3U);
+  ASSERT_EQ(after.size(), 3U);
+  EXPECT_EQ(after[0], before[0]);  // The marker.
+  EXPECT_EQ(after[1], before[1] + 20);
+  EXPECT_EQ(after[2], before[2] + 20);
+}
+
+// Rows of black for every picture on the page.
+class BlackRows final : public bn::draw::PictureRows {
+ public:
+  bool Row(std::uint32_t /*index*/, std::uint32_t /*y*/, std::span<std::uint8_t> ink) noexcept override {
+    std::ranges::fill(ink, bn::ui::GlyphPanel::kBlack);
+    return true;
+  }
+};
+
+// Draws a line of text, then picture 0 of the book on a line of its own after
+// four spaces, and returns the columns of the page that the picture covers:
+// its first, and the one after its last.
+std::pair<std::size_t, std::size_t> ColumnsOfAPictureAfterSpaces(std::uint16_t width, std::uint16_t height,
+                                                                 const bn::epub::BlockStyle& style) {
+  using Turn = bn::ui::GlyphPanel::Turn;
+  Fixture fixture;
+  bn::epub::BundleFile file;
+  file.kind = std::to_underlying(bn::epub::MediaType::kPng);
+  fixture.pictureFiles = {file};
+  bn::test::BookBlock block = BookParagraph("ab\n    ", style);
+  block.pieces.push_back(bn::test::BookPicture(0, width, height));
+  BookChapter chapter;
+  chapter.blocks.push_back(block);
+  fixture.Open({chapter}, 700);
+  EXPECT_EQ(fixture.lines.size(), 2U);
+  EXPECT_TRUE(fixture.lines.back().Is(bn::layout::kLinePicture));
+  BlackRows rows;
+  fixture.panel.UsePictureRows(&rows);
+  fixture.Begin();
+  for (int steps = 0; steps < 100000 && !fixture.drawer.Step(); ++steps) {
+  }
+  EXPECT_EQ(fixture.panel.Pictures(), 1U);
+  fixture.panel.Show(bn::ui::GlyphPanel::Change::kAnew);
+  Turn came = Turn::kWorking;
+  for (int turn = 0; turn < 100000 && (came == Turn::kWorking || came == Turn::kWaiting); ++turn) {
+    fixture.display.busy = false;
+    came = fixture.panel.Tick(fixture.clock.NowUs() + 1000, false);
+  }
+  EXPECT_EQ(came, Turn::kShown);
+  const std::size_t y = fixture.lines.back().top + (fixture.lines.back().height / 2U);
+  std::size_t first = 0;
+  while (first < 400 && fixture.display.LevelAt(first, y) != 0) {
+    ++first;
+  }
+  std::size_t end = first;
+  while (end < 400 && fixture.display.LevelAt(end, y) == 0) {
+    ++end;
+  }
+  return {first, end};
+}
+
+TEST(PageDrawer, IndentsAPictureOnALineOfItsOwn) {
+  const auto [plainFirst, plainEnd] = ColumnsOfAPictureAfterSpaces(200, 100, Aligned(kLeft));
+  const auto [first, end] = ColumnsOfAPictureAfterSpaces(200, 100, AsWritten(Aligned(kLeft)));
+  EXPECT_EQ(plainFirst, 0U);
+  EXPECT_LT(plainEnd, 380U);
+  EXPECT_EQ(first, 20U);
+  EXPECT_EQ(end, plainEnd + 20);
+}
+
+TEST(PageDrawer, KeepsAPictureAsWideAsItIsWhereItsIndentationLeavesTooLittleRoom) {
+  // A picture as wide as the page's text.
+  const auto [plainFirst, plainEnd] = ColumnsOfAPictureAfterSpaces(1600, 800, Aligned(kLeft));
+  const auto [first, end] = ColumnsOfAPictureAfterSpaces(1600, 800, AsWritten(Aligned(kLeft)));
+  EXPECT_EQ(plainFirst, 0U);
+  EXPECT_EQ(plainEnd, 400U);
+  EXPECT_EQ(first, 0U);
+  EXPECT_EQ(end, 400U);
 }
 
 }  // namespace

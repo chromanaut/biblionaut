@@ -22,7 +22,8 @@
 // kLine... bits), and how many lines beside a drop cap there are from it
 // down (1 byte each). Only for a line in a row of a table laid out side by
 // side, it adds 4 more bytes: where the line's cell begins and how wide it
-// is (2 bytes each).
+// is (2 bytes each). Only for a line with an indentation, it adds how far in
+// the line's text begins (2 bytes).
 
 namespace bn::layout {
 

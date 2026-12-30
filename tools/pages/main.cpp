@@ -608,9 +608,11 @@ void PrintLine(std::uint32_t block, const ChapterLine& line) {
   // A line in a row of a table laid out side by side also shows its cell.
   const std::string cell =
       line.room != 0 ? " cell " + std::to_string(line.left) + "+" + std::to_string(line.room) : std::string();
-  std::printf("%u %u %u %u %u %u %s%s |%s\n", static_cast<unsigned>(block), static_cast<unsigned>(line.begin),
+  // An indented line in a block that keeps its spaces shows how far in it is.
+  const std::string indent = line.indent != 0 ? " indent " + std::to_string(line.indent) : std::string();
+  std::printf("%u %u %u %u %u %u %s%s%s |%s\n", static_cast<unsigned>(block), static_cast<unsigned>(line.begin),
               static_cast<unsigned>(line.end), static_cast<unsigned>(line.width), static_cast<unsigned>(line.height),
-              static_cast<unsigned>(line.gap), flags.empty() ? "-" : flags.c_str(), cell.c_str(),
+              static_cast<unsigned>(line.gap), flags.empty() ? "-" : flags.c_str(), cell.c_str(), indent.c_str(),
               Printable(line.text).c_str());
 }
 
@@ -1082,8 +1084,9 @@ bool AddPage(std::size_t number, Pager& pager, const Page& page, bn::layout::Pag
     bn::layout::ChapterLine on;
     on.block = page.lines[i].block;
     on.begin = found->begin;
-    on.end = found->end;
+    on.end = static_cast<std::uint16_t>(found->end);
     on.width = found->width;
+    on.indent = found->indent;
     on.top = page.tops[i];
     on.height = found->height;
     on.gap = found->gap;

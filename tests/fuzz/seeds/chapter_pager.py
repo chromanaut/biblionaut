@@ -40,17 +40,18 @@ def make() -> None:
     # the one before it.
     def begin(kind: int = 1, breaking: int = 0, line: int | None = None, before: int | None = None,
               after: int | None = None, indent: int | None = None, left: int | None = None,
-              right: int | None = None, dropped: int = 0, carries: bool = False, kept: bool = False) -> bytes:
+              right: int | None = None, dropped: int = 0, carries: bool = False, kept: bool = False,
+              as_written: bool = False) -> bytes:
         lengths = [line, before, after, indent, left, right]
         has = sum(1 << bit for bit, length in enumerate(lengths) if length is not None) | (dropped << 6)
-        return (bytes([0, (kind - 1) | (breaking << 3) | (0x40 if carries else 0) | (0x80 if kept else 0), has])
+        return (bytes([8 if as_written else 0, (kind - 1) | (breaking << 3) | (0x40 if carries else 0) | (0x80 if kept else 0), has])
                 + bytes(length for length in lengths if length is not None))
 
     def said(data: bytes) -> bytes:
         return bytes([1, len(data)]) + data
 
-    def made(sixteens: int) -> bytes:
-        return bytes([2, sixteens])
+    def made(sixteens: int, listing: bool = False) -> bytes:
+        return bytes([10 if listing else 2, sixteens])
 
     def style(bits: int) -> bytes:
         return bytes([3, bits])
@@ -106,6 +107,17 @@ def make() -> None:
                + begin(1, keep_together) + made(30) + begin(1, keep_together, carries=True) + made(30) + end)
     written("a-paragraph-carried-on-in-blocks", carried, places=0x0315)
     written("a-paragraph-carried-on-in-blocks-on-short-pages", carried, height=91, width=600, places=0x0513)
+    # Blocks that keep their spaces as written: a listing over several pages, one that continues in a second
+    # block, one beside a drop cap, one with a large picture on an indented line, and one whose lines are
+    # indented further than half its width.
+    listing = (begin(as_written=True, left=30) + said(b"if x:\n    y = 1\n\tz = 2\n    \n  \n") + made(40, True) + end
+               + begin(as_written=True) + made(20, True) + begin(as_written=True, carries=True) + made(20, True) + end
+               + begin(dropped=1, as_written=True) + said(b"O  nce\n    upon\n  a time") + made(10, True) + end
+               + begin(as_written=True) + said(b"a\n      ") + picture(5) + said(b"  b\n  c") + end
+               + begin(as_written=True, left=250, right=250) + said(b" " * 40 + b"far in\n" + b"\t" * 9 + b"further")
+               + end + begin() + made(20, True) + end)
+    written("spaces-kept-as-written", listing, places=0x0815)
+    written("spaces-kept-as-written-on-short-pages", listing, height=91, width=600, places=0x1508)
     # A drop cap, in each form that one takes.
     written("a-capital-dropped", begin(dropped=1, before=10) + style(4) + said(b"O") + style(0) + said(b"nce ")
             + made(40) + end + begin() + made(20) + end + begin(dropped=1) + said(b"Entered ") + made(30) + end,

@@ -373,7 +373,8 @@ bool ChapterPager::BeginSetter(TextMeasure* paragraph) noexcept {
   const ParagraphSettings settings{
       .widths = {.first = std::span<const std::uint16_t>(firstWidths_).first(first), .rest = measures_.restWidth},
       .hyphenPenalty = measures_.hyphenPenalty,
-      .hyphenCosts = measures_.hyphenCosts};
+      .hyphenCosts = measures_.hyphenCosts,
+      .keepsIndent = Has(head_.style.breaking, epub::kBreakSpaceAsWritten)};
   if (const ParagraphStatus begun = setter_.Begin(settings, paragraph ? *paragraph : measure_, *this);
       begun != ParagraphStatus::kOk) {
     setterStatus_ = begun;
@@ -782,7 +783,8 @@ void ChapterPager::OnLine(const TextLine& line) noexcept {
   ChapterLine made;
   made.block = block_;
   made.begin = line.begin + droppedBytes_;
-  made.end = line.end + droppedBytes_;
+  made.end = static_cast<std::uint16_t>(line.end + droppedBytes_);
+  made.indent = line.indent;
   made.width = line.width;
   made.height = lineHeight_;
   made.spaces = line.spaces;

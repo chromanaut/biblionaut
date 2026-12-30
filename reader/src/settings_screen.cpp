@@ -78,11 +78,11 @@ void SettingsScreen::Save() noexcept {
 
 void SettingsScreen::Draw() noexcept {
   drawDue_ = false;
-  ui::ControlMenu& menu = menu_.Shown();
-  menu.Draw(desk_.drawer, desk_.panel, margin_);
+  menu_.Draw(desk_.drawer, desk_.panel, margin_);
   cycle_.Show(ui::GlyphPanel::Change::kTurn);
   core::LogLine line;
-  line.Text("settings: ").Text(menu.Title()).Text(", the mark on ").Number(menu.Mark() + 1);
+  line.Text("settings: ");
+  menu_.AddShown(line);
   stream_.SendText(line.View());
 }
 

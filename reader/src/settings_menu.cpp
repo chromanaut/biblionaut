@@ -2,15 +2,21 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 
 #include "core/input.h"
+#include "core/log_line.h"
+#include "reader/about.h"
 #include "reader/device_menu.h"
 #include "reader/library_stats.h"
 #include "reader/library_tabs.h"
+#include "reader/license_page.h"
 #include "ui/control_session.h"
+#include "ui/glyph_panel.h"
 #include "ui/menu.h"
+#include "ui/menu_drawer.h"
 #include "ui/menu_session.h"
 #include "ui/screen_input.h"
 
@@ -36,12 +42,30 @@ ui::Menu::Result SettingsMenu::Take(const ui::ScreenPress& press) noexcept {
   if (result == ui::Menu::Result::kEntered) {
     device_.Entered(menu_.Lists().TheMenu().List());
   }
+  license_.Follow(menu_.IsOpen() ? std::optional(menu_.Lists().TheMenu().List()) : std::nullopt,
+                  result == ui::Menu::Result::kEntered);
   return markGone && result == ui::Menu::Result::kNothing ? ui::Menu::Result::kMoved : result;
 }
 
 void SettingsMenu::TakeEvent(const core::InputEvent& event) noexcept {
   SyncLight();
   menu_.TakeEvent(event);
+}
+
+void SettingsMenu::Draw(ui::MenuDrawer& drawer, ui::GlyphPanel& panel, std::uint16_t margin) noexcept {
+  if (license_.Has(menu_.Lists().TheMenu().List())) {
+    license_.Prepare(drawer, panel, margin, menu_.Lists().ListFrame());
+  }
+  menu_.Draw(drawer, panel, margin);
+}
+
+void SettingsMenu::AddShown(core::LogLine& line) const noexcept {
+  const ui::Menu& lists = menu_.Lists().TheMenu();
+  if (license_.Has(lists.List())) {
+    license_.AddShown(line, lists.ShownPage().first);
+    return;
+  }
+  line.Text(menu_.Title()).Text(", the mark on ").Number(menu_.Mark() + 1);
 }
 
 void SettingsMenu::SyncLight() noexcept {
@@ -53,13 +77,85 @@ void SettingsMenu::SyncLight() noexcept {
 }
 
 std::string SettingsMenu::MenuTitle(std::uint16_t list) const {
+  if (license_.Has(list)) {
+    return std::string(license_.Title());
+  }
+  switch (list) {
+    case DeviceMenu::kSettings:
+      return "Settings";
+    case kAbout:
+      return "About";
+    case LibraryStats::kStats:
+      return "Reading statistics";
+    case LibraryStats::kHistory:
+      return LibraryStats::kHistoryTitle;
+    default:
+      return device_.Title(list);
+  }
+}
+
+std::size_t SettingsMenu::MenuCount(std::uint16_t list) const {
+  if (list == kAbout) {
+    return AboutCount(about_);
+  }
+  if (LibraryStats::Has(list)) {
+    return stats_.Count(list);
+  }
+  if (license_.Has(list)) {
+    return license_.Lines();
+  }
+  return device_.Count(list) + (list == DeviceMenu::kSettings ? 1 : 0);
+}
+
+ui::MenuItem SettingsMenu::MenuItemAt(std::uint16_t list, std::size_t index) const {
+  if (list == kAbout) {
+    return license_.AboutItemAt(about_, index);
+  }
+  if (LibraryStats::Has(list)) {
+    return stats_.ItemAt(list, index);
+  }
+  if (license_.Has(list)) {
+    return {.kind = ui::MenuItem::Kind::kText};
+  }
+  if (IsAbout(list, index)) {
+    return {.kind = ui::MenuItem::Kind::kList, .list = kAbout};
+  }
+  return device_.ItemAt(list, index);
+}
+
+ui::MenuText SettingsMenu::MenuTextAt(std::uint16_t list, std::size_t index) const {
+  if (list == kAbout) {
+    return license_.AboutTextAt(about_, index);
+  }
+  if (LibraryStats::Has(list)) {
+    return stats_.TextAt(list, index);
+  }
+  if (license_.Has(list)) {
+    return {.label = license_.LineAt(index)};
+  }
+  if (IsAbout(list, index)) {
+    return {.label = MenuTitle(kAbout), .value = ui::MenuText::kOpens};
+  }
+  return device_.TextAt(list, index);
+}
+
+ui::MenuHeading SettingsMenu::MenuHeadingAt(std::uint16_t list, std::size_t index) const {
   if (list == LibraryStats::kStats) {
-    return "Reading statistics";
+    return stats_.HeadingAt(index);
   }
-  if (list == LibraryStats::kHistory) {
-    return LibraryStats::kHistoryTitle;
+  return list == kAbout ? AboutHeadingAt(about_, index) : ui::MenuHeading{};
+}
+
+std::string_view SettingsMenu::MenuVerb(std::uint16_t list) const {
+  const std::size_t mark = menu_.Lists().TheMenu().Mark();
+  if (list == kAbout) {
+    return LicensePage::AboutVerb(about_, mark);
   }
-  return list == DeviceMenu::kSettings ? "Settings" : device_.Title(list);
+  if (LibraryStats::Has(list)) {
+    return stats_.ItemAt(list, mark).kind == ui::MenuItem::Kind::kList ? "Open" : "Done";
+  }
+  // Nothing in a license text is chosen.
+  return license_.Has(list) ? std::string_view{} : device_.Verb(list, mark);
 }
 
 std::string_view SettingsMenu::MenuLeave(std::uint16_t list) const {

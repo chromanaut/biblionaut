@@ -1,5 +1,5 @@
 screen menu-settings --device t5 --margin 8 --size 34
-image screen-menu-settings-t5.png: 540x960, t5, margin 8, 4 levels: glyphs 93, checksum d46bff49
+image screen-menu-settings-t5.png: 540x960, t5, margin 8, 4 levels: glyphs 102, checksum 0f63af1e
 area 180 0 360 69 inverted
 text 49 45 133 sans regular 26 |Library
 text 208 45 333 sans bold 26 |Settings
@@ -18,6 +18,9 @@ area 0 335 540 337 ink 1
 text 26 379 197 sans regular 26 |Date and time
 text 510 379 517 sans regular 26 |›
 area 0 400 540 402 ink 1
+text 23 444 98 sans regular 26 |About
+text 510 444 517 sans regular 26 |›
+area 0 465 540 467 ink 1
 tap 0 0 180 72 tab 0
 tap 180 0 360 72 tab 1
 tap 360 0 540 72 tab 2
@@ -25,3 +28,4 @@ tap 0 72 540 172 item 0
 tap 0 172 540 272 item 1
 tap 0 272 540 337 item 2
 tap 0 337 540 402 item 3
+tap 0 402 540 467 item 4

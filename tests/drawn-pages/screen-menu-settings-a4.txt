@@ -1,5 +1,5 @@
 screen menu-settings --device a4 --margin 8 --size 34
-image screen-menu-settings-a4.png: 552x768, a4, margin 8, 4 levels: glyphs 93, checksum 2c87d09b
+image screen-menu-settings-a4.png: 552x768, a4, margin 8, 4 levels: glyphs 102, checksum a2c80097
 area 184 0 368 69 inverted
 text 57 45 141 sans regular 26 |Library
 text 214 45 339 sans bold 26 |Settings
@@ -18,6 +18,9 @@ area 0 335 552 337 ink 1
 text 26 379 197 sans regular 26 |Date and time
 text 522 379 529 sans regular 26 |›
 area 0 400 552 402 ink 1
+text 23 444 98 sans regular 26 |About
+text 522 444 529 sans regular 26 |›
+area 0 465 552 467 ink 1
 tap 0 0 184 72 tab 0
 tap 184 0 368 72 tab 1
 tap 368 0 552 72 tab 2
@@ -25,3 +28,4 @@ tap 0 72 552 172 item 0
 tap 0 172 552 272 item 1
 tap 0 272 552 337 item 2
 tap 0 337 552 402 item 3
+tap 0 402 552 467 item 4

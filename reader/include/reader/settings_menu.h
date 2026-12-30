@@ -6,35 +6,43 @@
 #include <string_view>
 
 #include "core/input.h"
+#include "core/log_line.h"
 #include "core/trace_stream.h"
+#include "reader/about.h"
 #include "reader/device_menu.h"
 #include "reader/device_settings.h"
 #include "reader/library_stats.h"
 #include "reader/library_tabs.h"
+#include "reader/license_page.h"
 #include "ui/control_menu.h"
 #include "ui/control_session.h"
+#include "ui/glyph_panel.h"
 #include "ui/menu.h"
+#include "ui/menu_drawer.h"
 #include "ui/screen_input.h"
 
 namespace bn::reader {
 
-// The Settings and Stats menus beside the library share one set of controls.
-// Only Settings accepts changes. The settings' screen
-// (reader/settings_screen.h) shows it, and so does the desktop's preview.
+// The menu of the Settings and Stats tabs beside the library, with the tabs over
+// the first list of each. Settings has the device's settings
+// (reader/device_menu.h) and then About (reader/about.h), whose projects open
+// their license texts (reader/license_page.h). Stats (reader/library_stats.h) is
+// read-only. The settings' screen (reader/settings_screen.h) shows it, and so does
+// the desktop's preview.
 //
 // A setting applies at once. The menu stays open whatever the reader chooses:
 // only Back, or a tab, leaves it.
 class SettingsMenu final : private ui::ControlMenuSource {
  public:
-  // Both outlast it.
-  SettingsMenu(DeviceSettings& settings, core::TraceStream& stream) noexcept
-      : device_(settings, menu_.Page(), stream) {}
+  // The settings, the stream and what `about` points to outlast it.
+  SettingsMenu(DeviceSettings& settings, const AboutDevice& about, core::TraceStream& stream) noexcept
+      : device_(settings, menu_.Page(), stream), about_(about) {}
 
   // Opens the menu at its first row. `touch` is whether the reader last used the
   // screen, and not a button, and `hints` whether the device has a row of buttons.
   void Open(bool touch, bool hints, LibraryTab tab = LibraryTab::kSettings, LibraryStats stats = {}) noexcept;
-  // The menu, to draw it and to ask what it shows. Presses and events go to Take()
-  // and TakeEvent() instead.
+  // The menu, to ask what it shows. Draw(), Take() and TakeEvent() draw it and
+  // act on presses and events.
   ui::ControlMenu& Shown() noexcept { return menu_; }
   const ui::ControlMenu& Shown() const noexcept { return menu_; }
 
@@ -43,6 +51,12 @@ class SettingsMenu final : private ui::ControlMenuSource {
   // mark away.
   ui::Menu::Result Take(const ui::ScreenPress& press) noexcept;
   void TakeEvent(const core::InputEvent& event) noexcept;
+  // Draws the list or the page of controls that is open into `panel` with
+  // `drawer`, `margin` in from each edge.
+  void Draw(ui::MenuDrawer& drawer, ui::GlyphPanel& panel, std::uint16_t margin) noexcept;
+  // Adds to `line` what Draw() drew: the title and the mark, or for a license text
+  // its lines.
+  void AddShown(core::LogLine& line) const noexcept;
   // Records a change if a key has switched the light since the menu last said
   // where it is. Call at each turn.
   void SyncLight() noexcept;
@@ -52,29 +66,29 @@ class SettingsMenu final : private ui::ControlMenuSource {
   void ChoiceSaved() noexcept { choiceMade_ = false; }
 
  private:
+  // The lists that are neither the device's (DeviceMenu::List) nor the reading
+  // statistics (LibraryStats): About, and the license texts of its credits
+  // (LicensePage).
+  static constexpr std::uint16_t kAbout = 0;
+  static constexpr std::uint16_t kLicenses = 0x40;
+  static_assert(!LibraryStats::Has(kAbout) && LibraryStats::kHistory < kLicenses && kLicenses < DeviceMenu::kSettings);
+  // Whether the item is About, the last of the first list.
+  bool IsAbout(std::uint16_t list, std::size_t index) const noexcept {
+    return list == DeviceMenu::kSettings && index == device_.Count(list);
+  }
+
+  // The lists and the page of controls.
   std::string MenuTitle(std::uint16_t list) const override;
-  std::size_t MenuCount(std::uint16_t list) const override {
-    return DeviceMenu::Has(list) ? device_.Count(list) : stats_.Count(list);
-  }
-  ui::MenuItem MenuItemAt(std::uint16_t list, std::size_t index) const override {
-    return DeviceMenu::Has(list) ? device_.ItemAt(list, index) : stats_.ItemAt(list, index);
-  }
-  ui::MenuText MenuTextAt(std::uint16_t list, std::size_t index) const override {
-    return DeviceMenu::Has(list) ? device_.TextAt(list, index) : stats_.TextAt(list, index);
-  }
-  ui::MenuHeading MenuHeadingAt(std::uint16_t list, std::size_t index) const override {
-    return list == LibraryStats::kStats ? stats_.HeadingAt(index) : ui::MenuHeading{};
-  }
-  bool MenuRepeatsHeadings(std::uint16_t list) const override { return list == LibraryStats::kStats; }
+  std::size_t MenuCount(std::uint16_t list) const override;
+  ui::MenuItem MenuItemAt(std::uint16_t list, std::size_t index) const override;
+  ui::MenuText MenuTextAt(std::uint16_t list, std::size_t index) const override;
+  ui::MenuHeading MenuHeadingAt(std::uint16_t list, std::size_t index) const override;
+  bool MenuRepeatsHeadings(std::uint16_t list) const override { return list == kAbout || list == LibraryStats::kStats; }
+  bool MenuInvertsHeadings(std::uint16_t list) const override { return list == kAbout; }
+  bool MenuProse(std::uint16_t list) const override { return license_.Has(list); }
   bool MenuSingleLine(std::uint16_t list) const override { return DeviceMenu::SingleLine(list); }
   std::string_view MenuLeave(std::uint16_t list) const override;
-  std::string_view MenuVerb(std::uint16_t list) const override {
-    const auto mark = menu_.Lists().TheMenu().Mark();
-    if (DeviceMenu::Has(list)) {
-      return device_.Verb(list, mark);
-    }
-    return stats_.ItemAt(list, mark).kind == ui::MenuItem::Kind::kList ? "Open" : "Done";
-  }
+  std::string_view MenuVerb(std::uint16_t list) const override;
   ui::MenuAfter MenuChoose(std::uint16_t list, std::size_t index) override;
   std::string PageTitle(std::uint16_t /*page*/) const override { return std::string(DeviceMenu::kLightTitle); }
   ui::MenuText PageTextAt(std::uint16_t /*page*/, std::size_t row) const override { return device_.LightText(row); }
@@ -82,6 +96,8 @@ class SettingsMenu final : private ui::ControlMenuSource {
 
   ui::ControlMenu menu_{*this};
   DeviceMenu device_;
+  AboutDevice about_;
+  LicensePage license_{kLicenses};
   LibraryStats stats_;
   bool choiceMade_ = false;
 };

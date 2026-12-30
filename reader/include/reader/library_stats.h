@@ -14,6 +14,7 @@ struct LibraryStats {
   static constexpr std::uint16_t kStats = 1;
   static constexpr std::uint16_t kHistory = 2;
   static constexpr const char* kHistoryTitle = "Last 30 days";
+  static constexpr bool Has(std::uint16_t list) noexcept { return list == kStats || list == kHistory; }
 
   const ReadingStats* reading = nullptr;  // Null if the card could not be read.
   std::uint64_t now = 0;

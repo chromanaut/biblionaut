@@ -226,13 +226,8 @@ void BookMenu::LogShown() noexcept {
     return;
   }
   if (license_.Has(TheMenu().List())) {
-    line.Text("book: menu: the license of ")
-        .Text(ShownTitle())
-        .Text(", ")
-        .Count(ShownCount(), " line", " lines")
-        .Text(license_.Cut() ? ", cut short for lack of memory" : "")
-        .Text(", from line ")
-        .Number(TheMenu().ShownPage().first + 1);
+    line.Text("book: menu: ");
+    license_.AddShown(line, TheMenu().ShownPage().first);
     stream_.SendText(line.View());
     return;
   }

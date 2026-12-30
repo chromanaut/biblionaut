@@ -526,6 +526,8 @@ class BookViewer final : public ui::Screen, private BookMenu::Owner, private Dev
   void NameDevice(std::string_view name, std::string_view serialNumber) noexcept {
     menu_.DescribeDevice({.name = name, .serialNumber = serialNumber, .fonts = &desk_.fonts});
   }
+  // The same for the settings beside the library, which show About too.
+  const AboutDevice& DeviceNamed() const noexcept { return menu_.DeviceDescribed(); }
   void SetPowerControls(core::PowerControls controls) noexcept {
     menu_.OfferSleep(controls.key == core::PowerKey::kWakeOnly);
     desk_.wake = controls.wake;

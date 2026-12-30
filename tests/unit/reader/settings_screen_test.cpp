@@ -16,6 +16,7 @@
 #include "display_fakes.h"
 #include "haptics_fakes.h"
 #include "light_fakes.h"
+#include "reader/about.h"
 #include "reader/app.h"
 #include "reader/card_paths.h"
 #include "reader/device_menu.h"
@@ -34,6 +35,7 @@ namespace {
 
 using bn::core::Button;
 using bn::core::InputEventKind;
+using bn::reader::AboutDevice;
 using bn::reader::DeviceMenu;
 using bn::reader::ReaderSettings;
 using bn::reader::SettingsScreen;
@@ -130,14 +132,15 @@ struct Settings {
   bn::test::FakeHaptics haptics;
   bool savedBefore = false;  // Whether the card had settings as the last refresh began.
   bn::reader::SettingsSession session{device.storage, device.clock, device.stream};
-  SettingsScreen screen{desk, session, device.clock, device.stream};
+  AboutDevice about{.name = "Xteink X4", .serialNumber = "00:00:5E:00:53:01", .fonts = &desk.fonts};
+  SettingsScreen screen{desk, session, about, device.clock, device.stream};
 };
 
 TEST(SettingsScreen, ListsTheDevicesSettingsUnderTheTabs) {
   Settings at;
   at.Enter();
   EXPECT_EQ(at.Rows(), (std::vector<std::string>{"Sleep screen / The book's cover", "Light / 40", "Turn light off",
-                                                 "Vibration / On"}));
+                                                 "Vibration / On", "About"}));
   EXPECT_EQ(at.screen.Menu().Title(), "Settings");
   EXPECT_EQ(at.screen.Menu().Mark(), 0U);
   const bn::ui::MenuDrawer::Frame frame = at.Lists().ListFrame();
@@ -145,6 +148,7 @@ TEST(SettingsScreen, ListsTheDevicesSettingsUnderTheTabs) {
   EXPECT_EQ(frame.tabs.names[frame.tabs.shown], "Settings");
   EXPECT_FALSE(frame.title);
   const bn::ui::MenuSource& source = at.Lists().TheMenu().Source();
+  EXPECT_EQ(source.MenuCount(DeviceMenu::kSleepScreens), 3U) << "About is in the first list alone";
   EXPECT_EQ(source.MenuLeave(DeviceMenu::kSettings), "Library");
   EXPECT_EQ(source.MenuLeave(DeviceMenu::kSleepScreens), "Back");
   EXPECT_EQ(source.MenuVerb(DeviceMenu::kSettings), "Open");
@@ -154,6 +158,127 @@ TEST(SettingsScreen, ListsTheDevicesSettingsUnderTheTabs) {
   EXPECT_TRUE(at.screen.Idle());
   EXPECT_FALSE(at.screen.WorkWaiting());
   EXPECT_FALSE(at.device.storage.Has(std::string(bn::reader::kSettingsPath))) << "the reader has chosen nothing";
+}
+
+TEST(SettingsScreen, OpensAboutFromTheLastRowAndWritesNothing) {
+  Settings at;
+  at.Enter();
+  at.Go(Button::kUp);
+  ASSERT_EQ(at.screen.Menu().Mark(), at.screen.Menu().Count() - 1);
+  at.Go(Button::kConfirm);
+  EXPECT_EQ(at.screen.Menu().Title(), "About");
+  EXPECT_TRUE(at.device.Said("settings: About, the mark on 1"));
+  EXPECT_TRUE(at.Lists().ListFrame().title);
+  EXPECT_TRUE(at.Lists().ListFrame().tabs.names.empty());
+
+  // The list is the one in the book's menu: its rows, its headings and how they
+  // look, and the license texts that the included projects' rows open.
+  const bn::ui::MenuSource& source = at.Lists().TheMenu().Source();
+  const std::uint16_t list = at.Lists().TheMenu().List();
+  ASSERT_EQ(at.screen.Menu().Count(), bn::reader::AboutCount(at.about));
+  std::size_t headings = 0;
+  std::size_t licenses = 0;
+  for (std::size_t row = 0; row < at.screen.Menu().Count(); ++row) {
+    const bn::ui::MenuText text = source.MenuTextAt(list, row);
+    const bn::ui::MenuText same = bn::reader::AboutTextAt(at.about, row);
+    EXPECT_EQ(text.label, same.label);
+    EXPECT_EQ(text.second, same.second);
+    EXPECT_EQ(text.third, same.third);
+    const bool opens = bn::reader::AboutLicenseAt(at.about, row).has_value();
+    EXPECT_EQ(source.MenuItemAt(list, row).kind, opens ? bn::ui::MenuItem::Kind::kList : bn::ui::MenuItem::Kind::kText);
+    EXPECT_EQ(text.value, opens ? bn::ui::MenuText::kOpens : "");
+    EXPECT_EQ(source.MenuProse(source.MenuItemAt(list, row).list), opens) << text.label;
+    licenses += opens ? 1 : 0;
+    EXPECT_EQ(source.MenuItemAt(list, row).heading, !source.MenuHeadingAt(list, row).text.empty());
+    headings += source.MenuItemAt(list, row).heading ? 1 : 0;
+  }
+  EXPECT_EQ(headings, 2U);
+  EXPECT_GT(licenses, 15U);
+  EXPECT_FALSE(source.MenuProse(list));
+  EXPECT_TRUE(source.MenuRepeatsHeadings(list));
+  EXPECT_TRUE(source.MenuInvertsHeadings(list));
+  EXPECT_FALSE(source.MenuSingleLine(list));
+  EXPECT_EQ(source.MenuVerb(list), "");
+  EXPECT_FALSE(source.MenuRepeatsHeadings(DeviceMenu::kSettings));
+  EXPECT_FALSE(source.MenuInvertsHeadings(DeviceMenu::kSettings));
+
+  // Select does nothing on the version's row, and Back returns to About's.
+  at.Go(Button::kConfirm);
+  EXPECT_EQ(at.screen.Menu().Title(), "About");
+  at.Go(Button::kBack);
+  EXPECT_FALSE(at.screen.Done());
+  EXPECT_EQ(at.screen.Menu().Title(), "Settings");
+  EXPECT_EQ(at.screen.Menu().Mark(), at.screen.Menu().Count() - 1);
+  EXPECT_FALSE(at.device.storage.Has(std::string(bn::reader::kSettingsPath)));
+}
+
+TEST(SettingsScreen, OpensALicenseTextFromAboutAndTurnsItsPages) {
+  Settings at;
+  at.Enter();
+  at.Go(Button::kUp);
+  at.Go(Button::kConfirm);
+  ASSERT_EQ(at.screen.Menu().Title(), "About");
+  // The first credit, after the rows about the build and the device.
+  const std::size_t first = bn::reader::AboutCount(at.about) - bn::reader::Acknowledgements().size();
+  const bn::ui::MenuSource& source = at.Lists().TheMenu().Source();
+  const std::uint16_t about = at.Lists().TheMenu().List();
+  for (std::size_t row = 0; row < first; ++row) {
+    EXPECT_EQ(source.MenuVerb(about), "") << row;
+    at.Go(Button::kDown);
+  }
+  EXPECT_EQ(source.MenuVerb(about), "License");
+  at.Go(Button::kConfirm);
+  ASSERT_EQ(at.screen.Menu().Title(), "ESP-IDF");
+  EXPECT_EQ(source.MenuVerb(at.Lists().TheMenu().List()), "");
+  EXPECT_EQ(source.MenuLeave(at.Lists().TheMenu().List()), "Back");
+  const std::size_t lines = at.screen.Menu().Count();
+  ASSERT_GT(lines, 100U);
+  EXPECT_TRUE(at.screen.Menu().TextAt(0).label.starts_with("Apache License"));
+  const std::string shown = "settings: the license of ESP-IDF, " + std::to_string(lines) + " lines, from line ";
+  EXPECT_TRUE(at.device.Said(shown + "1"));
+
+  // Both pairs of buttons turn its pages, and select does nothing.
+  at.Go(Button::kDown);
+  const std::size_t second = at.screen.Menu().Mark();
+  EXPECT_GT(second, 10U);
+  EXPECT_TRUE(at.device.Said(shown + std::to_string(second + 1)));
+  at.Go(Button::kRight);
+  EXPECT_EQ(at.screen.Menu().Mark(), 2 * second);
+  at.Go(Button::kConfirm);
+  EXPECT_EQ(at.screen.Menu().Mark(), 2 * second);
+  EXPECT_EQ(at.screen.Menu().Title(), "ESP-IDF");
+
+  // Back returns to the project's row, and then to About's.
+  at.Go(Button::kBack);
+  EXPECT_EQ(at.screen.Menu().Title(), "About");
+  EXPECT_EQ(at.screen.Menu().Mark(), first);
+  at.Go(Button::kBack);
+  EXPECT_EQ(at.screen.Menu().Title(), "Settings");
+  EXPECT_FALSE(at.screen.Done());
+  EXPECT_FALSE(at.device.storage.Has(std::string(bn::reader::kSettingsPath)));
+}
+
+TEST(SettingsScreen, OpensALicenseTextAtATapOnItsRowAndTurnsItsPagesAtItsFoot) {
+  Settings at;
+  at.Enter(true, false);
+  at.Tap(500, at.RowAt(at.screen.Menu().Count() - 1));
+  ASSERT_EQ(at.screen.Menu().Title(), "About");
+  const std::size_t first = bn::reader::AboutCount(at.about) - bn::reader::Acknowledgements().size();
+  // The rows about the build and the device fill the first page.
+  at.Tap(950, 990);
+  const std::size_t top = at.Lists().TheMenu().ShownPage().first;
+  ASSERT_LE(top, first);
+  ASSERT_GT(top + at.Lists().Spots().parts.count, first);
+  at.Tap(500, at.RowAt(first - top));
+  ASSERT_EQ(at.screen.Menu().Title(), "ESP-IDF");
+  EXPECT_GT(at.screen.Menu().Count(), 100U);
+  EXPECT_EQ(at.Lists().Spots().parts.count, 0U) << "a line of the text is nothing to tap";
+  at.Tap(500, 500);
+  EXPECT_EQ(at.screen.Menu().Mark(), 0U);
+  // The right of the foot turns the page.
+  at.Tap(950, 990);
+  EXPECT_GT(at.screen.Menu().Mark(), 10U);
+  EXPECT_EQ(at.screen.Menu().Title(), "ESP-IDF");
 }
 
 TEST(SettingsScreen, WritesAChoiceToTheCardWhileThePanelShowsIt) {

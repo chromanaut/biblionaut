@@ -677,6 +677,26 @@ TEST(Shell, GoesFromABookToTheLibraryItsSettingsAndBackToThePage) {
   EXPECT_TRUE(fixture.Said("a band over the page")) << fixture.AllLines();
 }
 
+TEST(Shell, NamesTheDeviceInTheSettingsAsInTheBooksMenu) {
+  Fixture fixture;
+  fixture.Book("book", {LongChapter()});
+  fixture.Start();
+  fixture.viewer->NameDevice("Xteink X4", "00:00:5E:00:53:01");
+  fixture.Settle();
+  ASSERT_TRUE(fixture.Choose({"Books"}, true));
+  fixture.Go(Button::kRight);
+  ASSERT_NE(fixture.shell->Settings(), nullptr);
+  // Down past Sleep screen, the only setting of this device.
+  fixture.Go(Button::kDown);
+  fixture.Go(Button::kConfirm);
+  const bn::ui::ControlMenu& menu = fixture.shell->Settings()->Menu();
+  ASSERT_EQ(menu.Title(), "About");
+  ASSERT_GT(menu.Count(), 5U);
+  EXPECT_EQ(menu.TextAt(2).second, "Xteink X4");
+  EXPECT_EQ(menu.TextAt(3).second, "00:00:5E:00:53:01");
+  EXPECT_EQ(menu.TextAt(4).label, "Fonts");
+}
+
 TEST(Shell, HandsPressesFromTheLibraryToTheSettingsAndBack) {
   Fixture fixture;
   fixture.Book("book", {LongChapter()});

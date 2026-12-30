@@ -506,9 +506,9 @@ void DrawNoBooks(const Drawing& drawing) {
 // The tabs beside the library.
 void DrawTab(const Drawing& drawing, reader::LibraryTab tab, const reader::ReadingStats* stats) {
   SampleDevice device(drawing);
-  reader::SettingsMenu menu(device.settings, drawing.desk.Stream());
+  reader::SettingsMenu menu(device.settings, AboutDeviceOf(drawing), drawing.desk.Stream());
   menu.Open(drawing.source.touch, drawing.source.buttonRow, tab, {.reading = stats});
-  menu.Shown().Draw(drawing.drawer, drawing.desk.Glyphs(), drawing.source.margin);
+  menu.Draw(drawing.drawer, drawing.desk.Glyphs(), drawing.source.margin);
   const MenuDrawer::Spots& spots = menu.Shown().Lists().Spots();
   FindMenuTaps(drawing, [&spots](std::int32_t x, std::int32_t y) { return spots.At(x, y); });
 }

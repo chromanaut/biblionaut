@@ -23,7 +23,7 @@ Only the session combines those choices with a book path and text settings for a
 
 `reader::DeviceMenu` says what the rows, the lists and the page of the device's settings hold, and how to change the sleep screen, front light, vibration and local clock.
 Every screen that offers these settings through it names them alike and sets them in the same way.
-The book viewer's menu shows them among its own rows ([The book viewer's menu](book-menu.md#its-lists)), and the [settings beside the library](screens.md#the-settings-beside-the-library) show them alone.
+The book viewer's menu shows them among its own rows ([The book viewer's menu](book-menu.md#its-lists)), and the [settings beside the library](screens.md#the-settings-beside-the-library) show them above About.
 
 A screen uses it with a [menu with pages of controls](controls.md#a-menu-with-pages-of-controls) of its own:
 

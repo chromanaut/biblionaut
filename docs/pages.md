@@ -389,7 +389,7 @@ The reader's own code draws the screen, from the lists of the book viewer's menu
 | `menu-text`, `menu-books` | The Text page with its sample paragraph and the [library](screens.md#the-library) with more books than fit on a page |
 | `menu-books-tabs`, `menu-no-books` | The library with the mark on its [tabs](screens.md#the-tabs), and the library on a card without books |
 | `menu-library-stats` | [Library statistics](screens.md#library-statistics) with daily reading on devices that have a clock |
-| `menu-settings` | The [settings beside the library](screens.md#the-settings-beside-the-library), with a row for each that the device has |
+| `menu-settings` | The [settings beside the library](screens.md#the-settings-beside-the-library), with a row for each that the device has, and About |
 | `menu-clock` | The [date and time editor](book-menu.md#date-and-time) on a device with a clock, showing a leap day |
 | `menu-statistics` | The [reading statistics](reading-stats.md) for a sample session and book |
 | `menu-daily` | A sample week of [daily reading](book-menu.md#daily-reading) with a 30-minute goal |

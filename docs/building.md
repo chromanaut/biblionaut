@@ -26,7 +26,7 @@ cmake --build --preset host
 ctest --preset host
 ```
 
-The `host` preset builds a debug executable with AddressSanitizer and, outside MSVC, UndefinedBehaviorSanitizer.
+The `host` preset builds a debug executable with AddressSanitizer and, outside MSVC, UndefinedBehaviorSanitizer and [the standard library's own checks](checks.md#the-standard-librarys-checks).
 Run `./build/host/app/desktop/biblionaut-desktop` for a startup check.
 It prints the version and exits.
 Use [the window preset](panel-and-buttons.md#a-window-on-the-desktop) for an interactive display or [script buttons and save panel images](panel-and-buttons.md#desktop-simulation) for a headless run.

@@ -88,6 +88,7 @@ bn_add_unit_test(core_tests
     unit/core/heap_test.cpp
     unit/core/inflate_test.cpp
     unit/core/input_sampler_test.cpp
+    unit/core/library_checks_test.cpp
     unit/core/light_test.cpp
     unit/core/metrics_test.cpp
     unit/core/nor_flash_test.cpp

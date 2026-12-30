@@ -98,6 +98,26 @@ if(BN_FUZZ)
   endif()
 endif()
 
+if((BN_SANITIZE OR BN_THREAD_SANITIZER OR BN_FUZZ) AND NOT MSVC)
+  # The standard library's own checks, in every build that has a sanitizer or
+  # the fuzzing engine. With them the library stops the program at an index
+  # past the end of a std::array, a std::span or a std::string_view, at a span
+  # made longer than its memory, and at a read of an empty std::optional or of
+  # the value of a std::expected that holds an error. No sanitizer reports the
+  # last two kinds, and AddressSanitizer reports the first only when the
+  # access leaves the whole object: it does not see a write past an array
+  # into the next member of the same class. LLVM's library reads the first
+  # definition and GCC's the second, and each ignores the other's. LLVM's has
+  # its debug mode because that mode prints the condition that failed, where
+  # its lighter modes stop the program with no message. The optimized build
+  # and the firmware have no such checks, as they have no sanitizer
+  # (docs/checks.md, The standard library's checks).
+  # BN_LIBRARY_CHECKS tells the tests that the checks are on
+  # (tests/unit/core/library_checks_test.cpp).
+  add_compile_definitions(
+    _LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_DEBUG _GLIBCXX_ASSERTIONS BN_LIBRARY_CHECKS)
+endif()
+
 if(BN_CLANG_TIDY)
   # The major version is pinned (tools/llvm-version) because each release adds
   # and changes checks. Configuration comes from .clang-tidy.

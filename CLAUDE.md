@@ -81,7 +81,7 @@ At configure time it downloads expat, TeX's American English hyphenation pattern
 
 ```
 cmake --preset host                # once, and after changes to CMake files
-cmake --build --preset host        # debug, ASan + UBSan, warnings are errors
+cmake --build --preset host        # debug, ASan + UBSan, the standard library's checks, warnings are errors
 ctest --preset host                # every unit and end-to-end test
 ```
 

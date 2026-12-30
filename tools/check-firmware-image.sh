@@ -19,12 +19,31 @@ if [[ -e /checkout/.esp || -L /checkout/.esp || -e /checkout/app/firmware/sdkcon
   echo "Use a fresh checkout without a local SDK, sdkconfig or existing firmware build." >&2
   exit 1
 fi
-mkdir /work
-cd /work
+# ccache includes the build directory and absolute paths in the compiler
+# arguments. Use the native runner's paths in the disposable container.
+work=${GITHUB_WORKSPACE:-/work}
+mkdir -p "$(dirname "$work")"
+mkdir "$work"
+cd "$work"
 cp -R /checkout/. .
-ln -sT /opt/biblionaut/.esp .esp
+if [[ -n ${CCACHE_DIR:-} ]]; then
+  # ESP-IDF resolves its own directory with realpath. Linking the entire
+  # SDK would change every -I option. Keep the Python installation in place.
+  mkdir .esp
+  cp -a /opt/biblionaut/.esp/esp-idf .esp/
+  ln -s /opt/biblionaut/.esp/tools .esp/tools
+  ccache --zero-stats
+else
+  ln -sT /opt/biblionaut/.esp .esp
+fi
 
 tools/idf "${board[@]}" build
+if [[ -n ${CCACHE_DIR:-} ]]; then
+  ccache --show-stats | tee "$CCACHE_DIR/summary.txt"
+  if ! ccache --print-stats | awk '$1 ~ /^(direct_cache_hit|preprocessed_cache_hit)$/ { hits += $2 } END { exit !hits }'; then
+    echo "::warning::Cold build. No compiler cache hits for $1."
+  fi
+fi
 tools/check-fatfs.py "$build"
 tools/check-firmware-symbols.sh "$build"
 tools/check-firmware-tidy.py "$build" "${tidy[@]}"

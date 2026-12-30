@@ -626,13 +626,29 @@ Three fresh runners pull the published digest, one for the X4 and X3 pair, one f
 Each runs the corresponding default build and its FatFS, exception, clang-tidy and size checks.
 The job summary gives pull time and total time including the build and checks, alongside the corresponding successful `ci.yml` job for the same commit on main when available.
 A missing or unfinished baseline leaves just the trial measurements.
-Rerun just the benchmark jobs to sample more runners with the same digest.
+To repeat the trial without rebuilding or publishing, copy the `sha256:…` digest from the publish summary and run the following command.
+Replace `DIGEST` with the full digest, including `sha256:`.
+The workflow only pulls from this repository’s firmware package.
+
+```sh
+gh workflow run firmware-image.yml --ref main -f digest=DIGEST -f repeat=true
+```
+
+With `repeat=true`, each board runs on three fresh runners.
+Without it each board runs once.
+Supplying a digest also works on a workflow branch before it merges.
+Only a commit with a successful main CI run has automatic baseline timings.
+
 The summary subtracts the cold pull time, including registry login, from the existing setup time.
 A negative saving means the runner took longer to fetch the image.
 The baseline adds the durations of the firmware prerequisite, SDK restore and installation, assembler and clang-tidy installation steps.
 Compare the totals from setup through the last size check as well, excluding queue time and the project downloads common to both.
-The trial starts with an empty compiler cache.
-If the existing job reuses compiled objects, compare the setup times separately and treat the totals as different workloads.
+The trial restores the newest native compiler cache for the same board and default configuration.
+It never saves objects to the Actions cache.
+For compatibility, the container uses the runner’s absolute checkout path and copies the ESP-IDF source tree there, keeping the tools and Python environment in the image.
+The total includes that copy and the compiler cache restore.
+The summary lists the snapshot key and the compiler’s hit and miss counts.
+Compare warm builds with similar hit rates and count runs without hits separately.
 Check the typical and slow runs and the reported image sizes before switching the twelve firmware jobs.
 
 ## CI's downloads

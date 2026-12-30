@@ -17,6 +17,14 @@ on:
   schedule:
     - cron: '17 8 * * 1'
   workflow_dispatch:
+    inputs:
+      digest:
+        description: Existing sha256 digest to benchmark without publishing (leave empty to publish on main)
+        type: string
+      repeat:
+        description: Run three samples per board on fresh runners
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -46,7 +54,7 @@ jobs:
 
   publish:
     if: >-
-      github.ref == 'refs/heads/main' &&
+      github.ref == 'refs/heads/main' && !inputs.digest &&
       (github.event_name == 'workflow_dispatch' || vars.PUBLISH_FIRMWARE_IMAGE == 'true')
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -75,6 +83,9 @@ jobs:
   # Each board gets a fresh machine with no layers from the publishing job.
   benchmark:
     needs: publish
+    if: >-
+      !cancelled() && (needs.publish.result == 'success' ||
+      (github.event_name == 'workflow_dispatch' && inputs.digest != ''))
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
@@ -84,15 +95,21 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        sample: ${{ fromJSON(inputs.repeat && '[1,2,3]' || '[1]') }}
+        board: [x4, eegoreada4, metalio4plus]
         include:
           - board: x4
+            chip: esp32c3
             native: X4 and X3
           - board: eegoreada4
+            chip: esp32s3
             native: Eegoread A4
           - board: metalio4plus
+            chip: esp32s31
             native: Metalio E-Ink 4 Plus
     env:
       IMAGE: ${{ needs.publish.outputs.image }}
+      DIGEST: ${{ inputs.digest }}
       BOARD: ${{ matrix.board }}
     steps:
       - *checkout
@@ -106,16 +123,48 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          if [[ -n "$DIGEST" ]]; then
+            [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "Invalid image digest" >&2; exit 1; }
+            IMAGE="ghcr.io/${GITHUB_REPOSITORY,,}-ci-firmware@$DIGEST"
+            echo "IMAGE=$IMAGE" >> "$GITHUB_ENV"
+          fi
           echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           docker pull "$IMAGE"
           echo "PULL_SECONDS=$SECONDS" >> "$GITHUB_ENV"
           docker image ls --digests
+          echo "CACHE_DATE=$(date -u +%F)" >> "$GITHUB_ENV"
+          echo "RESTORE_START=$(date +%s)" >> "$GITHUB_ENV"
+
+      # Use the exact board and path from .github/actions/build. Restoring
+      # a sibling board or saving trial objects would skew the comparison.
+      - name: Restore the native compiler cache
+        id: compiler
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/ccache-${{ matrix.chip }}
+          key: ccache-v2-${{ runner.os }}-${{ runner.arch }}-${{ matrix.chip }}-${{ matrix.board }}-default-${{ env.CACHE_DATE }}
+          restore-keys: ccache-v2-${{ runner.os }}-${{ runner.arch }}-${{ matrix.chip }}-${{ matrix.board }}-default-
+
       - name: Build and check the firmware
+        env:
+          CACHE: ${{ runner.temp }}/ccache-${{ matrix.chip }}
+          MATCH: ${{ steps.compiler.outputs.cache-matched-key }}
+          SAMPLE: ${{ matrix.sample }}
         run: |
-          docker run --rm -v "$PWD:/checkout:ro" "$IMAGE" /checkout/tools/check-firmware-image.sh "$BOARD"
+          restore=$(($(date +%s) - RESTORE_START))
+          mkdir -p "$CACHE"
+          docker run --rm -v "$PWD:/checkout:ro" -v "$CACHE:/ccache" \
+            -e GITHUB_WORKSPACE -e CCACHE_DIR=/ccache -e CCACHE_MAXSIZE=192M -e CCACHE_COMPILERCHECK=content \
+            "$IMAGE" /checkout/tools/check-firmware-image.sh "$BOARD"
           {
-            echo "### Firmware image trial ($BOARD)"
-            echo "Cold pull ${PULL_SECONDS} s · Build and checks ${SECONDS} s · Total $((PULL_SECONDS + SECONDS)) s"
+            echo "### Firmware image trial ($BOARD, sample $SAMPLE)"
+            echo "Image: \`$IMAGE\`"
+            echo
+            echo "Compiler cache: \`${MATCH:-no matching snapshot}\`"
+            echo
+            echo "Cold pull $PULL_SECONDS s · Restore $restore s · Build and checks $SECONDS s · Total $((PULL_SECONDS + restore + SECONDS)) s"
+            echo
+            sed 's/^/    /' "$CACHE/summary.txt"
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Compare with the same commit in CI

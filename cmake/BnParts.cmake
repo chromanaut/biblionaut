@@ -25,10 +25,10 @@
 # (app/firmware/components/bn_hw).
 #
 # Before the parts, bn_add_portable_parts adds the third-party code they
-# use, which the files under third_party/ fetch and build: expat and
-# Unicode's composition tables, for epub, and the table of American English
-# hyphenation patterns, for books and checks, which bn-hyphen generates during the
-# build. The caller sets BN_HYPHEN to the bn-hyphen to run
+# use, which the files under third_party/ fetch and build: expat, for epub;
+# Unicode's composition tables, for epub and layout; and the table of American
+# English hyphenation patterns, for books and checks, which bn-hyphen generates
+# during the build. The caller sets BN_HYPHEN to the bn-hyphen to run
 # (third_party/hyph-en-us/CMakeLists.txt).
 function(bn_add_portable_parts binary_root)
   add_subdirectory("${BN_ROOT}/third_party/expat" "${binary_root}/third_party/expat")

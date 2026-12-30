@@ -1,7 +1,7 @@
 # Drawn pages and screens
 
 `tools/check-drawn-pages.py` draws a handful of pages of the books in `corpus/` ([Real books](real-books.md)) the way the book viewer draws them on a device, with `bn-pages --image` ([A chapter in pages](pages.md), Drawing a page).
-It also draws the reader's own screens, such as the lists of its menu, with `bn-pages screen` ([Drawing a screen](pages.md#drawing-a-screen)).
+It also draws a page of a text written for it, whose letters have marks that hardly any of those books has, and the reader's own screens, such as the lists of its menu, with `bn-pages screen` ([Drawing a screen](pages.md#drawing-a-screen)).
 `bn-pages` leaves out the lines above and below a page's text, so the baseline does not cover where the viewer breaks pages with them; those lines are one of the screens.
 It compares what `bn-pages` reports about each page and screen with a baseline kept in the repository, `tests/drawn-pages/`.
 CTest runs it as `e2e.DrawnPages`, so a change that draws any of them differently fails the tests until it rewrites the baseline.
@@ -35,6 +35,7 @@ The pages:
 | `pushkin-x3` | *Красавице, которая нюхала табак*: the book's first page | X3, margin 24, justified, size 30 | Cyrillic in a heading, and a line under a link, on the X3's panel with a wider margin |
 | `austen-title-page` | *Pride and Prejudice*: the title page | X4, margin 8, ragged, size 30 | The title and author in an SVG file, drawn once, with the off-page text hidden |
 | `alice-last-page` | *Alice's Adventures in Wonderland*: chapter I, its last page, filled up from the chapter's end | X4, margin 8, ragged, size 22 | A page reached going backward, and the smallest size |
+| `marks` | `tests/drawn-pages/marks.xhtml`: its one page | X4, margin 8, justified, size 30 | Combining marks that [the line placer](line-placer.md) puts on their letters: above, below, and through a letter, two on one, over two, on a ligature, and in italic |
 
 The screens, whose names [Drawing a screen](pages.md#drawing-a-screen) explains:
 
@@ -89,7 +90,7 @@ Otherwise, add a page or a screen only for something that none of the others dra
 ## The baseline
 
 `tests/drawn-pages/` has one file for each page, named after the page, and one for each screen on each device, named `screen-`, the screen's name, and the device.
-The file's first line identifies the page: the book's path under `corpus/`, and the arguments the script passes `bn-pages` to reach the page and to draw it.
+The file's first line identifies the page: the book's path under `corpus/`, or the name of the chapter in `tests/drawn-pages/` that the script makes a book of, and the arguments the script passes `bn-pages` to reach the page and to draw it.
 The rest of the file holds what `bn-pages` prints about the page:
 
 - the page and its lines;

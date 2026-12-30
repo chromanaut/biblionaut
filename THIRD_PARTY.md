@@ -152,6 +152,7 @@ libstdc++ and GCC's own headers, from [GCC](https://gcc.gnu.org) 15.2.0 as Espre
 [The Unicode Character Database](https://www.unicode.org/ucd/), version 17.0.0: each character's canonical combining class, which characters decompose into which, which are excluded from composition, and each character's case mappings.
 
 - **Used for**: Composing a letter with the combining marks that follow it when a book's text is imported (`epub/mark_composer.h`).
+  The line placer (`layout/line_placer.h`) puts each mark that was not composed on its letter by the mark's class.
   As part of the build, `third_party/unicode/composition.cmake` extracts from `UnicodeData.txt` each character's class and each pair of characters that composes, leaving out each pair whose composite `CompositionExclusions.txt` names.
   `third_party/unicode/composition.cpp` then packs them into the tables that it compiles in.
   The tests check the composer against Unicode's own normalization test, `NormalizationTest.txt`.
@@ -162,7 +163,7 @@ libstdc++ and GCC's own headers, from [GCC](https://gcc.gnu.org) 15.2.0 as Espre
   It lets the data files be used, copied, modified, and distributed, so long as the copyright and permission notice go with every copy or are in the documentation that goes with it.
 - **How it is obtained**: When a build is configured, CMake downloads `UnicodeData.txt`, `CompositionExclusions.txt`, and `SpecialCasing.txt` from `https://www.unicode.org/Public/17.0.0/ucd/`, and `NormalizationTest.txt` as well for a build with tests, and checks each against the SHA-256 in `third_party/unicode/CMakeLists.txt`.
   Not in this repository.
-- **Shipped in firmware**: Yes (as the tables), in a firmware that imports books: one built with the book viewer or the import check.
+- **Shipped in firmware**: Yes (as the tables), in a firmware that imports books or draws lines of text, such as one built with the book viewer or the import check.
   Its license asks that the notice go with every copy, or in the documentation that goes with it, so it has to go with a firmware that is distributed.
 
 ### The Unicode Common Locale Data Repository

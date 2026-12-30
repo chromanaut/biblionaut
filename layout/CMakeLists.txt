@@ -5,8 +5,9 @@
 # output is lines and the positions of glyphs; it never touches pixels.
 #
 # Depends on core, on draw (the fonts image, and the measures of letters
-# drawn from its outlines) and on epub (the segment's reader, the bundle's
-# totals, the style values and the kinds of face).
+# drawn from its outlines), on epub (the segment's reader, the bundle's
+# totals, the style values and the kinds of face), and on Unicode's combining
+# classes, which third_party/unicode builds and no header of this part exposes.
 add_library(bn_layout STATIC
   src/block_cursor.cpp
   src/block_setting.cpp
@@ -33,4 +34,4 @@ add_library(bn_layout STATIC
 target_include_directories(bn_layout PUBLIC include)
 target_link_libraries(bn_layout
   PUBLIC bn_core bn_draw bn_epub
-  PRIVATE bn_options)
+  PRIVATE bn_unicode bn_options)

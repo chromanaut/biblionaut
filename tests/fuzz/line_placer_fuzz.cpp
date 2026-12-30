@@ -26,8 +26,11 @@
 // with letters that neither has. The serif stands below the baseline and
 // the italic above it. The target also assigns the style with no face of its
 // own a third vertical position, which that style does not use. The serif
-// and the italic have a no-break space, which is blank, and the fallback a
-// mark with no advance.
+// and the italic have a no-break space, which is blank, and a p that goes below
+// the baseline. Combining marks with no advance are in the fallback, but for a
+// dot below, which is in the serif and the italic: one that the font draws into
+// its letter's rows and one that it draws above them, a tie over two letters,
+// and a stroke through the letter.
 //
 // What must hold for any input:
 //
@@ -43,26 +46,33 @@
 //         between words;
 //       - where a line that ends in a stretch shows a hyphen, the line
 //         includes the width that the measure finds for a hyphen there;
-//   - the pen never moves back, and the placer reports each glyph at the
-//     pen position at that moment: the first glyph, or a picture before it,
-//     at the line's start, in a line with no space in it, and no glyph past
-//     the line's end;
+//   - the pen never moves back, and the placer reports each glyph that has an
+//     advance at the pen position at that moment: the first glyph, or a picture
+//     before it, at the line's start, in a line with no space in it, and no
+//     glyph past the line's end;
+//   - a glyph with no advance is at the pen position too, or it is a mark on the
+//     last glyph with an advance, which has the mark's style and no space or
+//     picture between it and the mark: the middle of its picture is in that glyph's
+//     columns, give or take the slant of an italic over the rows between them,
+//     and its rows, unless it is a stroke through, are clear of that glyph's
+//     and of those of the marks already on it;
 //   - a justified line has the same glyphs as the same line without
 //     justification, each at the same position or further on, moved by no
 //     less than the glyph before it and by no more than the extra width;
-//   - the placer reports each glyph at its style's vertical position: a
-//     glyph from the serif or the italic at that face's own position, and a
-//     glyph from the fallback face at the serif's or the italic's;
+//   - the placer reports each glyph with an advance at its style's vertical
+//     position: a glyph from the serif or the italic at that face's own
+//     position, and a glyph from the fallback face at the serif's or the
+//     italic's;
 //   - the placer reports the same glyphs at the same positions however the
 //     text is cut into pieces;
 //   - the placer reports every pen move: from the line's start to its end,
 //     each starting where the one before ended; one move for each glyph,
-//     after the glyph, from the pen position reported with it; one move for
-//     each picture, after the picture, from the pen position reported with
-//     it and as far as the picture is wide; and moves over spaces that add
-//     up to the spaces and the extra width. Each move has its style's rise,
-//     none for a picture, and the moves are the same however the text is
-//     cut;
+//     after the glyph, from the pen position reported with it if it has an
+//     advance; one move for each picture, after the picture, from the pen
+//     position reported with it and as far as the picture is wide; and moves
+//     over spaces that add up to the spaces and the extra width. Each move has
+//     its style's rise, none for a picture, and the moves are the same however
+//     the text is cut;
 //   - the marks change nothing about the glyphs or the pen moves, and a
 //     line with one mark throughout carries that mark on every move;
 //   - the placer reports nothing before a line begins or after it ends.
@@ -71,6 +81,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -93,6 +104,16 @@ using bn::test::ImageFace;
 
 constexpr std::size_t kMostText = 700;
 constexpr std::int32_t kStart = 11;
+
+// A glyph with `width` columns from `left` after the pen and `height` rows down
+// from `top`.
+bn::test::ImageGlyph Picture(std::uint16_t advance, std::uint8_t width, std::uint8_t height, std::int8_t left,
+                             std::int8_t top) {
+  bn::test::ImageGlyph glyph = Block(advance, width, height);
+  glyph.left = left;
+  glyph.top = top;
+  return glyph;
+}
 
 // The faces: the serif, its italic and the fallback.
 std::vector<ImageFace> Faces() {
@@ -129,7 +150,14 @@ std::vector<ImageFace> Faces() {
   fallback.kerning[{0x3B1, 0x3B3}] = -8;
   serif.glyphs[0xA0] = bn::test::Blank(21);
   italic.glyphs[0xA0] = bn::test::Blank(26);
+  for (ImageFace* face : {&serif, &italic}) {
+    face->glyphs['p'] = Picture(static_cast<std::uint16_t>(face == &serif ? 55 : 65), 8, 14, 0, 10);
+    face->glyphs[0x323] = Picture(0, 2, 2, -5, -1);
+  }
   fallback.glyphs[0x301] = Block(0, 3, 3);
+  fallback.glyphs[0x304] = Picture(0, 6, 2, -3, 14);
+  fallback.glyphs[0x361] = Picture(0, 14, 3, -7, 15);
+  fallback.glyphs[0x338] = Picture(0, 6, 18, -3, 15);
   return {serif, italic, fallback};
 }
 
@@ -142,6 +170,12 @@ struct Told {
   std::uint16_t face = 0;
   std::int32_t pen = 0;
   std::int32_t rise = 0;
+  std::int32_t advance = 0;  // Quarters of a pixel.
+  // The columns and the rows of its picture, in the line.
+  std::int32_t left = 0;
+  std::int32_t right = 0;
+  std::int32_t bottom = 0;
+  std::int32_t top = 0;
 
   bool operator==(const Told&) const = default;
 };
@@ -158,7 +192,15 @@ using Step = bn::layout::GlyphSink::Step;
 class Teller final : public bn::layout::GlyphSink {
  public:
   void OnGlyph(const bn::draw::Glyph& glyph, std::int32_t pen, std::int32_t rise) noexcept override {
-    told.push_back({.index = glyph.index, .face = glyph.face, .pen = pen, .rise = rise});
+    told.push_back({.index = glyph.index,
+                    .face = glyph.face,
+                    .pen = pen,
+                    .rise = rise,
+                    .advance = glyph.advance,
+                    .left = pen + glyph.left,
+                    .right = pen + glyph.left + glyph.width,
+                    .bottom = rise + glyph.top - glyph.height,
+                    .top = rise + glyph.top});
   }
   void OnStep(const Step& step) noexcept override { steps.push_back(step); }
   void OnPicture(std::int32_t pen, std::uint16_t width) noexcept override { pictures.emplace_back(pen, width); }
@@ -191,6 +233,52 @@ Measured MeasureOf(FaceMeasure& measure, std::string_view stretch, std::uint16_t
                 "the measure gave a width that is not whole pixels");
   return {.width = std::uint32_t{widths[0]} / FaceMeasure::kUnitsToAPixel,
           .hyphen = std::uint32_t{hyphens[0]} / FaceMeasure::kUnitsToAPixel};
+}
+
+// Checks where a line's marks are, the glyphs with no advance, against the
+// pen's moves, one for each glyph and others for the spaces and the pictures.
+void CheckMarks(const std::vector<Told>& glyphs, const std::vector<Step>& moves) {
+  const Told* letter = nullptr;
+  std::uint16_t style = 0;  // The letter's.
+  // The rows of the letter and of the marks on it.
+  std::int32_t bottom = 0;
+  std::int32_t top = 0;
+  std::size_t next = 0;
+  for (const Step& move : moves) {
+    if (move.space || bn::layout::IsPictureStyle(move.style)) {
+      letter = nullptr;
+      continue;
+    }
+    const Told& glyph = glyphs[next];
+    ++next;
+    if (glyph.advance != 0) {
+      letter = &glyph;
+      style = move.style;
+      bottom = glyph.bottom;
+      top = glyph.top;
+      continue;
+    }
+    if (glyph.pen == move.from && glyph.rise == move.rise) {
+      continue;
+    }
+    BN_FUZZ_CHECK(letter != nullptr && style == move.style, "a mark is off the pen with no letter before it");
+    // Twice each middle, so that both are whole. A letter with no picture is as
+    // wide as it moves the pen.
+    const std::int32_t width =
+        letter->right > letter->left ? letter->right - letter->left : letter->advance / FaceMeasure::kUnitsToAPixel;
+    const std::int32_t across = std::abs(glyph.left + glyph.right - ((2 * letter->left) + width));
+    const std::int32_t up = std::abs(glyph.bottom + glyph.top - letter->bottom - letter->top);
+    BN_FUZZ_CHECK(glyph.pen == move.from || across <= width + (up / 5) + 2, "a mark is beside its letter");
+    // The font has the picture of a mark above wholly above the baseline, and
+    // that of a mark below wholly below it.
+    if (glyph.bottom - glyph.rise >= 0) {
+      BN_FUZZ_CHECK(glyph.bottom >= top, "a mark above is in the rows of its letter or of another mark");
+    } else if (glyph.top - glyph.rise <= 0) {
+      BN_FUZZ_CHECK(glyph.top <= bottom, "a mark below is in the rows of its letter or of another mark");
+    }
+    bottom = std::min(bottom, glyph.bottom);
+    top = std::max(top, glyph.top);
+  }
 }
 
 }  // namespace
@@ -338,6 +426,9 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
                 "a line does not end where the measure says its text comes to");
   std::int32_t before = kStart;
   for (const Told& told : inPieces.told) {
+    if (told.advance == 0) {
+      continue;
+    }
     BN_FUZZ_CHECK(told.pen >= before && told.pen <= end, "the pen went back, or past the line's end");
     before = told.pen;
   }
@@ -348,6 +439,9 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
                     (pictureFirst && inPieces.pictures[0].first == kStart),
                 "the first glyph or picture of a line with no space in it is not at its start");
   for (const Told& told : inPieces.told) {
+    if (told.advance == 0) {
+      continue;
+    }
     // The faces are the image's first three, in order.
     const bool own = told.face < 2 && told.rise == kRises[told.face];
     const bool lent = told.face == 2 && (told.rise == kRises[0] || told.rise == kRises[1]);
@@ -382,13 +476,15 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
       ++picture;
       continue;
     }
-    BN_FUZZ_CHECK(glyph < inPieces.told.size() && inPieces.told[glyph].pen == step.from,
-                  "a glyph's move is not told after it, from where it was told the pen is");
+    BN_FUZZ_CHECK(
+        glyph < inPieces.told.size() && (inPieces.told[glyph].advance == 0 || inPieces.told[glyph].pen == step.from),
+        "a glyph's move is not told after it, from where it was told the pen is");
     ++glyph;
   }
   BN_FUZZ_CHECK(movedTo == end && glyph == inPieces.told.size() && picture == inPieces.pictures.size(),
                 "the moves told do not come to the line's end, or a glyph's or a picture's is missing");
   BN_FUZZ_CHECK(spaced == spacedBy, "the moves over spaces are not as far as the spaces and the spread");
+  CheckMarks(inPieces.told, inPieces.steps);
 
   // The line passed whole, except where its style or its marks change: the
   // same glyphs at the same positions, and the same moves.

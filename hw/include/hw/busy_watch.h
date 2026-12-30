@@ -73,7 +73,7 @@ class BusyWatch {
 
   // For the task, once it has sent the command that begins the announced
   // spell: waits for the spell to begin, and returns whether it did. A
-  // controller that does not act on the command never raises BUSY, so no end
+  // controller that does not act on the command never begins a spell, so no end
   // ever comes. `busy` returns whether BUSY shows the controller at work, and
   // `delayUs` waits for the number of microseconds it is given. The spell has
   // begun once BUSY shows it, or once the handler has taken its end: a spell

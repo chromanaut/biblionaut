@@ -1,6 +1,7 @@
 #include <driver/gpio.h>
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -53,7 +54,8 @@ struct Sent {
 };
 
 // The controller: BUSY low while it switches its voltages on or off or
-// refreshes the panel.
+// refreshes the panel. When its voltages are already on, a command to switch
+// them on begins no spell.
 class Controller {
  public:
   Controller() {
@@ -63,6 +65,7 @@ class Controller {
       if (pin == kReset && !high) {
         ++resets;
         busy = false;
+        voltagesOn = false;
       }
     };
     idf::Hw().spiSent = [this](std::span<const std::uint8_t> bytes) {
@@ -103,25 +106,39 @@ class Controller {
   }
 
   bool busy = false;
+  bool voltagesOn = false;
   unsigned resets = 0;
-  bool ignoresPowerOff = false;
+  std::vector<std::uint8_t> ignores;         // The commands that it does not act on.
+  std::uint64_t beginsAfterUs = 20;          // From a command until BUSY falls.
+  std::uint64_t switchingUs = kSwitchingUs;  // From a command until its voltages are on or off.
   std::vector<Sent> sent;
+
+  static constexpr std::uint64_t kSwitchingUs = 45'000;
+  static constexpr std::uint64_t kRefreshUs = 400'000;
 
  private:
   void Work(std::uint8_t command) {
-    if (command != kPowerOn && command != kRefresh && (command != kPowerOff || ignoresPowerOff)) {
+    if ((command != kPowerOn && command != kRefresh && command != kPowerOff) ||
+        std::ranges::find(ignores, command) != ignores.end() || (command == kPowerOn && voltagesOn)) {
       return;
     }
     const unsigned run = resets;
-    idf::After(20, [this, run] { busy = busy || run == resets; });
-    idf::After(command == kRefresh ? 400'000 : 45'000, [this, run] {
+    idf::After(beginsAfterUs, [this, run] { busy = busy || run == resets; });
+    idf::After(command == kRefresh ? kRefreshUs : switchingUs, [this, run, command] {
       if (run == resets) {
         busy = false;
+        if (command != kRefresh) {
+          voltagesOn = command == kPowerOn;
+        }
         idf::Interrupt(kBusy);
       }
     });
   }
 };
+
+// Longer than the driver waits for a command to begin, and far shorter than it
+// waits for one to end.
+constexpr std::uint64_t kSoonUs = 25'000;
 
 class X3Display : public ::testing::Test {
  protected:
@@ -137,11 +154,21 @@ class X3Display : public ::testing::Test {
     controller.resets = 0;
   }
 
-  void Settle() {
+  // Runs the panel until it is at rest, and returns how long that took.
+  std::uint64_t Settle() {
     const std::uint64_t from = idf::NowUs();
-    while (panel.Busy() && idf::NowUs() - from < 5'000'000) {
-      idf::WaitUs(10'000);
+    while (panel.Busy() && idf::NowUs() - from < 60'000'000) {
+      idf::WaitUs(1'000);
     }
+    return idf::NowUs() - from;
+  }
+
+  // Leaves the voltages on.
+  void ShowOnce() {
+    ASSERT_TRUE(panel.StartRefresh(core::RefreshMode::kFast, AfterRefresh::kStayPowered));
+    Settle();
+    ASSERT_FALSE(panel.Failed());
+    controller.sent.clear();
   }
 
   // The model outlives the controller's last events.
@@ -204,13 +231,151 @@ TEST_F(X3Display, SendsAWindowsRowsInReverseAndLeavesTheWindow) {
   EXPECT_EQ(controller.sent.at(2).data, (std::vector<std::uint8_t>{10, 11, 12, 13, 14, 5, 6, 7, 8, 9, 0, 1, 2, 3, 4}));
 }
 
-TEST_F(X3Display, GoesToSleepEvenIfTheControllerNeverReportsTheVoltagesOff) {
+TEST_F(X3Display, FailsSoonAfterARefreshThatTheControllerNeverBegins) {
+  for (const core::RefreshMode mode : {core::RefreshMode::kFull, core::RefreshMode::kHalf, core::RefreshMode::kFast}) {
+    Start();
+    controller.ignores = {kRefresh};
+    ASSERT_TRUE(panel.StartRefresh(mode, AfterRefresh::kPowerOff));
+    EXPECT_LT(Settle(), Controller::kSwitchingUs + kSoonUs);
+    EXPECT_FALSE(panel.Busy());
+    EXPECT_TRUE(panel.Failed());
+    EXPECT_EQ(controller.Steps().size(), 3U) << "nothing follows the refresh";
+    controller.ignores.clear();
+    panel.Stop();
+  }
+}
+
+TEST_F(X3Display, RejectsARefreshOrAGrayPassThatNeverBeginsWithTheVoltagesOn) {
   Start();
+  ShowOnce();
+  controller.ignores = {kRefresh};
+  const std::uint64_t from = idf::NowUs();
+  EXPECT_FALSE(panel.StartRefresh(core::RefreshMode::kFast, AfterRefresh::kStayPowered));
+  EXPECT_FALSE(panel.StartGrayRefresh(AfterRefresh::kPowerOff));
+  EXPECT_FALSE(panel.Busy());
+  EXPECT_LT(idf::NowUs() - from, 2 * kSoonUs);
+}
+
+TEST_F(X3Display, FailsIfTheControllerNeverBeginsTheSecondPartOfAFullRefresh) {
+  Start();
+  ASSERT_TRUE(panel.StartRefresh(core::RefreshMode::kFull, AfterRefresh::kPowerOff));
+  while (controller.Steps().size() < 3) {
+    ASSERT_TRUE(panel.Busy());
+    idf::WaitUs(1'000);
+  }
+  controller.ignores = {kRefresh};
+  EXPECT_LT(Settle(), Controller::kRefreshUs + kSoonUs);
+  EXPECT_TRUE(panel.Failed());
+  EXPECT_EQ(controller.Steps(), (std::vector<std::uint8_t>{kPowerOn, 0xA9, kRefresh, 0x29, kRefresh}));
+}
+
+TEST_F(X3Display, FailsIfTheControllerNeverBeginsToSwitchTheVoltagesOff) {
+  Start();
+  controller.ignores = {kPowerOff};
+  ASSERT_TRUE(panel.StartRefresh(core::RefreshMode::kFast, AfterRefresh::kPowerOff));
+  EXPECT_LT(Settle(), Controller::kSwitchingUs + Controller::kRefreshUs + kSoonUs);
+  EXPECT_TRUE(panel.Failed());
+  EXPECT_TRUE(controller.voltagesOn);
+
+  const std::uint64_t from = idf::NowUs();
+  EXPECT_FALSE(panel.PowerOff());
+  EXPECT_LT(idf::NowUs() - from, kSoonUs);
+}
+
+TEST_F(X3Display, FailsSoonIfTheControllerAnswersNothing) {
+  Start();
+  controller.ignores = {kPowerOn, kRefresh, kPowerOff};
+  ASSERT_TRUE(panel.StartRefresh(core::RefreshMode::kFast, AfterRefresh::kPowerOff));
+  EXPECT_LT(Settle(), 2 * kSoonUs);
+  EXPECT_TRUE(panel.Failed());
+}
+
+// The driver takes the voltages to be off, and the controller has them on.
+TEST_F(X3Display, RefreshesAtOnceIfTheVoltagesWereAlreadyOn) {
+  for (const core::RefreshMode mode : {core::RefreshMode::kFull, core::RefreshMode::kFast}) {
+    Start();
+    controller.voltagesOn = true;
+    ASSERT_TRUE(panel.StartRefresh(mode, AfterRefresh::kPowerOff));
+    const std::uint64_t refreshes = mode == core::RefreshMode::kFull ? 2 : 1;
+    EXPECT_LT(Settle(), kSoonUs + (refreshes * (Controller::kRefreshUs + 1'000)) + Controller::kSwitchingUs);
+    EXPECT_FALSE(panel.Failed());
+    EXPECT_EQ(controller.Steps().back(), kPowerOff);
+    EXPECT_FALSE(controller.voltagesOn);
+    panel.Stop();
+  }
+}
+
+TEST_F(X3Display, GoesOnAsSoonAsTheControllerBegins) {
+  Start();
+  ShowOnce();
+  const std::uint64_t from = idf::NowUs();
   ASSERT_TRUE(panel.StartRefresh(core::RefreshMode::kFast, AfterRefresh::kStayPowered));
+  EXPECT_LE(idf::NowUs() - from, controller.beginsAfterUs + 5);
+}
+
+TEST_F(X3Display, WaitsForACommandThatBeginsLate) {
+  Start();
+  controller.beginsAfterUs = 15'000;
+  ASSERT_TRUE(panel.StartRefresh(core::RefreshMode::kFast, AfterRefresh::kPowerOff));
   Settle();
-  controller.ignoresPowerOff = true;
-  controller.sent.clear();
+  EXPECT_FALSE(panel.Failed());
+  EXPECT_EQ(controller.Steps(), (std::vector<std::uint8_t>{kPowerOn, 0x29, kRefresh, kPowerOff}));
+}
+
+TEST_F(X3Display, AcceptsASwitchOffThatIsOverBeforeTheDriverLooks) {
+  Start();
+  ShowOnce();
+  controller.beginsAfterUs = 1;
+  controller.switchingUs = 3;
+  EXPECT_TRUE(panel.PowerOff());
+  EXPECT_LT(Settle(), kSoonUs);
+  EXPECT_FALSE(panel.Failed());
+
+  controller.switchingUs = Controller::kSwitchingUs;
+  ShowOnce();
+  controller.switchingUs = 3;
+  const std::uint64_t from = idf::NowUs();
   EXPECT_TRUE(panel.Sleep());
+  EXPECT_LT(idf::NowUs() - from, kSoonUs);
+}
+
+TEST_F(X3Display, RefreshesAgainAfterAFailureAndTheNextStart) {
+  Start();
+  controller.ignores = {kRefresh};
+  ASSERT_TRUE(panel.StartRefresh(core::RefreshMode::kFast, AfterRefresh::kPowerOff));
+  Settle();
+  ASSERT_TRUE(panel.Failed());
+  controller.ignores.clear();
+  panel.Stop();
+  EXPECT_EQ(controller.resets, 1U);
+
+  Start();
+  EXPECT_FALSE(panel.Failed());
+  ASSERT_TRUE(panel.StartRefresh(core::RefreshMode::kHalf, AfterRefresh::kPowerOff));
+  Settle();
+  EXPECT_FALSE(panel.Failed());
+  EXPECT_EQ(controller.Steps(), (std::vector<std::uint8_t>{kPowerOn, 0xA9, kRefresh, kPowerOff}));
+}
+
+TEST_F(X3Display, GoesToSleepOnceTheVoltagesAreOff) {
+  Start();
+  ShowOnce();
+  const std::uint64_t from = idf::NowUs();
+  EXPECT_TRUE(panel.Sleep());
+  EXPECT_FALSE(controller.voltagesOn);
+  EXPECT_GE(idf::NowUs() - from, Controller::kSwitchingUs);
+  EXPECT_LT(idf::NowUs() - from, Controller::kSwitchingUs + kSoonUs);
+  EXPECT_EQ(controller.sent,
+            (std::vector<Sent>{{.command = kPowerOff, .data = {}}, {.command = kDeepSleep, .data = {0xA5}}}));
+}
+
+TEST_F(X3Display, GoesToSleepEvenIfTheControllerNeverSwitchesTheVoltagesOff) {
+  Start();
+  ShowOnce();
+  controller.ignores = {kPowerOff};
+  const std::uint64_t from = idf::NowUs();
+  EXPECT_TRUE(panel.Sleep());
+  EXPECT_LT(idf::NowUs() - from, kSoonUs);
   EXPECT_EQ(controller.sent,
             (std::vector<Sent>{{.command = kPowerOff, .data = {}}, {.command = kDeepSleep, .data = {0xA5}}}));
 }

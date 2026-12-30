@@ -1,8 +1,9 @@
 screen menu-no-books --device metalio4 --margin 8 --size 34
-image screen-menu-no-books-metalio4.png: 480x800, metalio4, margin 8, 4 levels: glyphs 84, checksum cb9e4417
-area 0 0 240 60 inverted
-text 74 39 165 sans bold 22 |Library
-text 319 39 402 sans regular 22 |Settings
+image screen-menu-no-books-metalio4.png: 480x800, metalio4, margin 8, 4 levels: glyphs 89, checksum 8ddfb312
+area 0 0 160 60 inverted
+text 34 39 125 sans bold 22 |Library
+text 199 39 282 sans regular 22 |Settings
+text 375 39 425 sans regular 22 |Stats
 area 0 60 480 63 ink 3
 text 20 98 146 sans bold 26 |No books
 area 0 117 480 120 ink 3
@@ -11,6 +12,7 @@ text 22 204 163 sans regular 22 |memory card.
 area 0 240 480 242 ink 1
 text 22 278 131 sans regular 22 |Look again
 area 0 296 480 298 ink 1
-tap 0 0 240 63 tab 0
-tap 240 0 480 63 tab 1
+tap 0 0 160 63 tab 0
+tap 160 0 320 63 tab 1
+tap 320 0 480 63 tab 2
 tap 0 242 480 298 item 0

@@ -7,6 +7,7 @@
 
 #include "core/input.h"
 #include "reader/device_menu.h"
+#include "reader/library_stats.h"
 #include "reader/library_tabs.h"
 #include "ui/control_session.h"
 #include "ui/menu.h"
@@ -15,10 +16,15 @@
 
 namespace bn::reader {
 
-void SettingsMenu::Open(bool touch, bool hints) noexcept {
+void SettingsMenu::Open(bool touch, bool hints, LibraryTab tab, LibraryStats stats) noexcept {
   ui::MenuSession& lists = menu_.Lists();
   lists.UseFrame({.touch = touch, .hints = hints, .mark = !touch, .back = true});
-  lists.UseTabs(TabsOver(LibraryTab::kSettings));
+  lists.UseTabs(TabsOver(tab));
+  if (tab == LibraryTab::kStats) {
+    stats_ = stats;
+    menu_.Open(kStats);
+    return;
+  }
   device_.Open();
   static_cast<void>(device_.SyncLight());
   menu_.Open(DeviceMenu::kSettings);
@@ -47,14 +53,20 @@ void SettingsMenu::SyncLight() noexcept {
 }
 
 std::string SettingsMenu::MenuTitle(std::uint16_t list) const {
+  if (list == kStats) {
+    return "Reading statistics";
+  }
   return list == DeviceMenu::kSettings ? "Settings" : device_.Title(list);
 }
 
 std::string_view SettingsMenu::MenuLeave(std::uint16_t list) const {
-  return list == DeviceMenu::kSettings ? kLibraryTabs.front() : MenuSource::MenuLeave(list);
+  return list == DeviceMenu::kSettings || list == kStats ? kLibraryTabs.front() : MenuSource::MenuLeave(list);
 }
 
 ui::MenuAfter SettingsMenu::MenuChoose(std::uint16_t list, std::size_t index) {
+  if (list == kStats) {
+    return ui::MenuAfter::kClose;
+  }
   const ui::MenuAfter after = device_.Choose(list, index);
   choiceMade_ = true;
   // In a book, switching the light returns to the page. Here it returns to the

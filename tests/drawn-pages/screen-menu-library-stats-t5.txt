@@ -1,0 +1,55 @@
+screen menu-library-stats --device t5 --margin 8 --size 30
+image screen-menu-library-stats-t5.png: 540x960, t5, margin 8, 4 levels: glyphs 187, checksum bd889ae9
+area 360 0 540 69 inverted
+text 49 45 133 sans regular 26 |Library
+text 222 45 319 sans regular 26 |Settings
+text 412 45 489 sans bold 26 |Stats
+area 0 69 540 72 ink 3
+text 23 110 149 sans bold 26 |Lifetime
+area 0 138 540 140 ink 3
+text 23 182 83 sans regular 26 |Time
+text 436 182 517 sans regular 26 |12 min
+area 0 203 540 205 ink 1
+text 26 247 96 sans regular 26 |Pages
+text 490 247 517 sans regular 26 |12
+area 0 268 540 270 ink 1
+text 26 312 202 sans regular 26 |Books ﬁnished
+text 509 312 517 sans regular 26 |1
+area 0 333 540 335 ink 1
+text 24 373 215 sans bold 26 |This session
+area 0 401 540 403 ink 3
+text 23 445 83 sans regular 26 |Time
+text 436 445 517 sans regular 26 |12 min
+area 0 466 540 468 ink 1
+text 26 510 96 sans regular 26 |Pages
+text 490 510 517 sans regular 26 |12
+area 0 531 540 533 ink 1
+text 23 571 231 sans bold 26 |Daily reading
+area 0 599 540 601 ink 3
+text 26 643 144 sans regular 26 |Daily goal
+text 436 643 517 sans regular 26 |15 min
+area 0 664 540 666 ink 1
+text 23 708 96 sans regular 26 |Today
+text 436 708 517 sans regular 26 |12 min
+area 23 722 338 727 ink 3
+area 338 722 417 727 ink 1
+area 0 741 540 743 ink 1
+text 23 785 144 sans regular 26 |Yesterday
+text 456 785 517 sans regular 26 |0 sec
+area 23 799 438 804 ink 1
+area 0 818 540 820 ink 1
+area 0 877 540 879 ink 3
+text 238 930 304 sans regular 26 |1 of 3
+text 447 930 517 sans regular 26 |Next ›
+tap 0 0 180 72 tab 0
+tap 180 0 360 72 tab 1
+tap 360 0 540 72 tab 2
+tap 0 140 540 205 item 0
+tap 0 205 540 270 item 1
+tap 0 270 540 335 item 2
+tap 0 403 540 468 item 3
+tap 0 468 540 533 item 4
+tap 0 601 540 666 item 5
+tap 0 666 540 743 item 6
+tap 0 743 540 820 item 7
+tap 270 877 540 960 next, item 8

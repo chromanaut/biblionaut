@@ -496,14 +496,30 @@ void DrawNoBooks(const Drawing& drawing) {
   FindMenuTaps(drawing, [&spots](std::int32_t x, std::int32_t y) { return spots.At(x, y); });
 }
 
-// The settings beside the library.
-void DrawSettings(const Drawing& drawing) {
+// The tabs beside the library.
+void DrawTab(const Drawing& drawing, reader::LibraryTab tab, const reader::ReadingStats* stats) {
   SampleDevice device(drawing);
   reader::SettingsMenu menu(device.settings, drawing.desk.Stream());
-  menu.Open(drawing.source.touch, drawing.source.buttonRow);
+  menu.Open(drawing.source.touch, drawing.source.buttonRow, tab, {.reading = stats});
   menu.Shown().Draw(drawing.drawer, drawing.desk.Glyphs(), drawing.source.margin);
   const MenuDrawer::Spots& spots = menu.Shown().Lists().Spots();
   FindMenuTaps(drawing, [&spots](std::int32_t x, std::int32_t y) { return spots.At(x, y); });
+}
+
+void DrawSettings(const Drawing& drawing) { DrawTab(drawing, reader::LibraryTab::kSettings, nullptr); }
+
+void DrawLibraryStats(const Drawing& drawing) {
+  reader::ReadingStats stats;
+  if (drawing.source.wallClock) {
+    stats.StartCalendar({.year = 2028, .month = 1, .day = 3}, 0);
+    stats.ChooseGoal(15);
+  }
+  stats.OpenBook("sample.epub", {});
+  for (std::uint64_t i = 0; i < 12; ++i) {
+    stats.BeginPage(i * 60'000'000, 900, i == 11);
+    stats.EndPage((i + 1) * 60'000'000, true);
+  }
+  DrawTab(drawing, reader::LibraryTab::kStats, &stats);
 }
 
 // A row of the list below.
@@ -842,6 +858,7 @@ constexpr std::array kScreens = {Screen{.name = "menu", .draw = DrawTop},
                                  Screen{.name = "menu-books-tabs", .draw = DrawBooksTabs},
                                  Screen{.name = "menu-no-books", .draw = DrawNoBooks},
                                  Screen{.name = "menu-settings", .draw = DrawSettings},
+                                 Screen{.name = "menu-library-stats", .draw = DrawLibraryStats},
                                  Screen{.name = "menu-light", .draw = DrawLight, .needsLight = true},
                                  Screen{.name = "list-first", .draw = DrawListFirst},
                                  Screen{.name = "list-middle", .draw = DrawListMiddle},

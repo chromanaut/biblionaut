@@ -5,15 +5,18 @@
 #include "core/input.h"
 #include "core/log_line.h"
 #include "reader/asleep_line.h"
+#include "reader/library_tabs.h"
+#include "reader/reading_stats.h"
 #include "ui/glyph_panel.h"
 #include "ui/menu.h"
 #include "ui/screen_input.h"
 
 namespace bn::reader {
 
-void SettingsScreen::Enter(std::uint16_t margin, bool touch, bool hints) noexcept {
+void SettingsScreen::Enter(std::uint16_t margin, bool touch, bool hints, LibraryTab tab,
+                           const ReadingStats* stats) noexcept {
   margin_ = margin;
-  menu_.Open(touch, hints);
+  menu_.Open(touch, hints, tab, {.reading = stats, .now = clock_.NowUs()});
   drawDue_ = true;
   if (!desk_.ChooseFaces(margin)) {
     stream_.SendText("settings: no regular serif or sans face");
@@ -132,8 +135,11 @@ void SettingsScreen::TakePresses() noexcept {
     }
     const ui::ScreenPress press = input_.Pop();
     const ui::Menu::Result result = menu_.Take(press);
-    // Both of the ways out lead to the library: Back, and the other tab.
-    if (result == ui::Menu::Result::kClosed || menu_.Shown().Lists().TakeTab()) {
+    const auto tab = menu_.Shown().Lists().TakeTab();
+    if (result == ui::Menu::Result::kClosed || tab) {
+      if (tab) {
+        tabAsked_ = static_cast<LibraryTab>(*tab);
+      }
       menu_.Shown().Close();
       desk_.Release();
       done_ = true;

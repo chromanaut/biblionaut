@@ -1,8 +1,9 @@
 screen menu-settings --device x4 --margin 8 --size 34
-image screen-menu-settings-x4.png: 480x800, x4, margin 8, 4 levels: glyphs 76, checksum 490515cc
-area 240 0 480 60 inverted
-text 85 39 156 sans regular 22 |Library
-text 309 39 411 sans bold 22 |Settings
+image screen-menu-settings-x4.png: 480x800, x4, margin 8, 4 levels: glyphs 81, checksum c5d4fc9a
+area 160 0 320 60 inverted
+text 45 39 116 sans regular 22 |Library
+text 189 39 291 sans bold 22 |Settings
+text 375 39 425 sans regular 22 |Stats
 area 0 60 480 63 ink 3
 area 0 61 480 64 ink 3
 area 0 61 3 149 ink 3

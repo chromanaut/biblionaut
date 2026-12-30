@@ -1,8 +1,9 @@
 screen menu-settings --device metalio4 --margin 8 --size 34
-image screen-menu-settings-metalio4.png: 480x800, metalio4, margin 8, 4 levels: glyphs 74, checksum db67ab4d
-area 240 0 480 60 inverted
-text 85 39 156 sans regular 22 |Library
-text 309 39 411 sans bold 22 |Settings
+image screen-menu-settings-metalio4.png: 480x800, metalio4, margin 8, 4 levels: glyphs 79, checksum 57b6421b
+area 160 0 320 60 inverted
+text 45 39 116 sans regular 22 |Library
+text 189 39 291 sans bold 22 |Settings
+text 375 39 425 sans regular 22 |Stats
 area 0 60 480 63 ink 3
 text 21 99 150 sans regular 22 |Sleep screen
 text 454 114 460 sans regular 22 |›
@@ -15,8 +16,9 @@ area 0 233 480 235 ink 1
 text 22 271 168 sans regular 22 |Date and time
 text 454 271 460 sans regular 22 |›
 area 0 289 480 291 ink 1
-tap 0 0 240 63 tab 0
-tap 240 0 480 63 tab 1
+tap 0 0 160 63 tab 0
+tap 160 0 320 63 tab 1
+tap 320 0 480 63 tab 2
 tap 0 63 480 149 item 0
 tap 0 149 480 235 item 1
 tap 0 235 480 291 item 2

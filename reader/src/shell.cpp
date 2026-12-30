@@ -13,6 +13,7 @@
 #include "core/utf8.h"
 #include "epub/bundle.h"
 #include "reader/library_index.h"
+#include "reader/library_tabs.h"
 #include "reader/settings_screen.h"
 #include "ui/screen_input.h"
 
@@ -111,18 +112,20 @@ void Shell::EnterLibrary(bool touch) noexcept {
   }
 }
 
-void Shell::EnterSettings() noexcept {
+void Shell::EnterTab(LibraryTab tab, bool touch) noexcept {
+  if (tab == LibraryTab::kLibrary) {
+    EnterLibrary(touch);
+    return;
+  }
   settingsScreen_.reset(new (std::nothrow) SettingsScreen(desk_, settings_, clock_, stream_));
   if (!settingsScreen_) {
     stream_.SendText("settings: cannot allocate memory for the screen");
-    EnterLibrary(library_.Touched());
+    EnterLibrary(touch);
     return;
   }
   view_ = View::kSettings;
-  settingsScreen_->Enter(book_.MenuMargin(), library_.Touched(), book_.ButtonRow());
-  while (const auto event = library_.NextInput()) {
-    settingsScreen_->OnInput(*event);
-  }
+  const auto* stats = tab == LibraryTab::kStats ? book_.LibraryStatistics() : nullptr;
+  settingsScreen_->Enter(book_.MenuMargin(), touch, book_.ButtonRow(), tab, stats);
 }
 
 void Shell::TellLibraryOpenBook() noexcept {
@@ -276,8 +279,11 @@ void Shell::LibraryTurn() noexcept {
   if (!library_.Done()) {
     return;
   }
-  if (library_.SettingsAsked()) {
-    EnterSettings();
+  if (library_.TabAsked() != LibraryTab::kLibrary) {
+    EnterTab(library_.TabAsked(), library_.Touched());
+    while (const auto event = library_.NextInput()) {
+      OnInput(*event);
+    }
     return;
   }
   view_ = View::kBook;
@@ -303,6 +309,7 @@ void Shell::SettingsTurn() noexcept {
   }
   // The screen's block goes before the library allocates its own memory, so that
   // it leaves no gap among that. The presses that wait outlive the screen.
+  const auto tab = settingsScreen_->TabAsked();
   const bool touch = settingsScreen_->Touched();
   std::array<core::InputEvent, ui::ScreenInput::kCapacity> presses{};
   std::size_t count = 0;
@@ -310,9 +317,9 @@ void Shell::SettingsTurn() noexcept {
     presses[count++] = *event;
   }
   settingsScreen_.reset();
-  EnterLibrary(touch);
+  EnterTab(tab, touch);
   for (const core::InputEvent& event : std::span(presses).first(count)) {
-    library_.OnInput(event);
+    OnInput(event);
   }
 }
 

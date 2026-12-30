@@ -166,6 +166,8 @@ SCREENS = (
     # And a card without books, and the settings beside the library.
     *on_each("menu-no-books", 34),
     *on_each("menu-settings", 34),
+    Screen("menu-library-stats", "x4", 8, 30),
+    Screen("menu-library-stats", "t5", 8, 30),
     Screen("menu-light", "t5", 8, 30),
 )
 

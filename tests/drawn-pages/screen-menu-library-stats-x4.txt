@@ -1,0 +1,38 @@
+screen menu-library-stats --device x4 --margin 8 --size 30
+image screen-menu-library-stats-x4.png: 480x800, x4, margin 8, 4 levels: glyphs 131, checksum 77024f92
+area 320 0 480 60 inverted
+text 45 39 116 sans regular 22 |Library
+text 199 39 282 sans regular 22 |Settings
+text 369 39 432 sans bold 22 |Stats
+area 0 60 480 63 ink 3
+text 20 96 123 sans bold 22 |Lifetime
+area 0 120 480 122 ink 3
+area 0 120 480 123 ink 3
+area 0 120 3 178 ink 3
+area 477 120 480 178 ink 3
+text 20 158 71 sans regular 22 |Time
+text 391 158 460 sans regular 22 |12 min
+area 0 175 480 178 ink 3
+area 0 176 480 178 ink 1
+text 22 214 82 sans regular 22 |Pages
+text 437 214 460 sans regular 22 |12
+area 0 232 480 234 ink 1
+text 22 270 170 sans regular 22 |Books ﬁnished
+text 454 270 460 sans regular 22 |1
+area 0 288 480 290 ink 1
+text 21 323 176 sans bold 22 |This session
+area 0 347 480 349 ink 3
+text 20 385 71 sans regular 22 |Time
+text 391 385 460 sans regular 22 |12 min
+area 0 403 480 405 ink 1
+text 22 441 82 sans regular 22 |Pages
+text 437 441 460 sans regular 22 |12
+area 0 459 480 461 ink 1
+area 0 755 480 758 ink 3
+area 120 755 122 800 ink 2
+area 240 755 242 800 ink 2
+area 360 755 362 800 ink 2
+text 25 788 96 sans regular 22 |Library
+text 154 788 207 sans regular 22 |Done
+text 275 788 324 sans regular 22 |‹ Tab
+text 395 788 444 sans regular 22 |Tab ›

@@ -1,8 +1,9 @@
 screen menu-books --device a4 --margin 8 --size 34
-image screen-menu-books-a4.png: 552x768, a4, margin 8, 4 levels: glyphs 225, checksum 818ddece
-area 0 0 276 69 inverted
-text 85 45 197 sans bold 26 |Library
-text 359 45 456 sans regular 26 |Settings
+image screen-menu-books-a4.png: 552x768, a4, margin 8, 4 levels: glyphs 229, checksum c9ee5390
+area 0 0 184 69 inverted
+text 39 45 151 sans bold 26 |Library
+text 228 45 325 sans regular 26 |Settings
+text 424 45 483 sans regular 26 |Stats
 area 0 69 552 72 ink 3
 text 24 110 149 sans bold 26 |Continue
 text 419 110 529 sans regular 26 |48 books
@@ -45,8 +46,9 @@ area 0 653 552 655 ink 1
 area 0 685 552 687 ink 3
 text 244 738 310 sans regular 26 |1 of 9
 text 459 738 529 sans regular 26 |Next ›
-tap 0 0 276 72 tab 0
-tap 276 0 552 72 tab 1
+tap 0 0 184 72 tab 0
+tap 184 0 368 72 tab 1
+tap 368 0 552 72 tab 2
 tap 0 140 552 287 item 0
 tap 0 355 552 455 item 1
 tap 0 455 552 555 item 2

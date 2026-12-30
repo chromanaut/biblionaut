@@ -15,6 +15,7 @@
 #include "reader/book_shelf.h"
 #include "reader/library_covers.h"
 #include "reader/library_index.h"
+#include "reader/library_tabs.h"
 #include "reader/listed_book.h"
 #include "reader/reading_order.h"
 #include "reader/title_reader.h"
@@ -198,8 +199,8 @@ class LibraryScreen final {
   // failed (Screen::ReadyForTouch()).
   bool ReadyForTouch() const noexcept { return cycle_.ReadyForTouch(); }
   // Once Done(), the desk is free and Chosen() holds the name of the book to
-  // open. It holds nothing for Back, for the tab of the settings
-  // (SettingsAsked()), or where the library is to look for books again (Empty()).
+  // open. It holds nothing for Back, for another tab (TabAsked()), or where the library is to look for books again
+  // (Empty()).
   const core::InputEvent& LastInput() const noexcept { return last_; }
   bool Done() const noexcept { return done_; }
   std::optional<std::string_view> Chosen() const noexcept {
@@ -208,8 +209,8 @@ class LibraryScreen final {
   // Whether the library ended because the reader asked it to look again, on its
   // note that it found no books, or no card or folder to read.
   bool Empty() const noexcept { return empty_; }
-  // Whether it ended because the reader asked for the settings.
-  bool SettingsAsked() const noexcept { return settingsAsked_; }
+  // The destination tab, or kLibrary when no tab was requested.
+  LibraryTab TabAsked() const noexcept { return tabAsked_; }
   // Whether the reader last used the screen, and not a button.
   bool Touched() const noexcept { return menu_.Frame().touch; }
   const ui::Menu& List() const noexcept { return menu_.TheMenu(); }
@@ -329,7 +330,7 @@ class LibraryScreen final {
   bool cardWarning_ = false;
   bool done_ = false;
   bool empty_ = false;
-  bool settingsAsked_ = false;
+  LibraryTab tabAsked_ = LibraryTab::kLibrary;
 };
 
 }  // namespace bn::reader

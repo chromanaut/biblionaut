@@ -1,8 +1,9 @@
 screen menu-settings --device x3 --margin 24 --size 34
-image screen-menu-settings-x3.png: 528x792, x3, margin 24, 4 levels: glyphs 97, checksum bf1b4aca
-area 264 0 528 60 inverted
-text 97 39 168 sans regular 22 |Library
-text 345 39 447 sans bold 22 |Settings
+image screen-menu-settings-x3.png: 528x792, x3, margin 24, 4 levels: glyphs 101, checksum e1127773
+area 176 0 352 60 inverted
+text 53 39 124 sans regular 22 |Library
+text 213 39 315 sans bold 22 |Settings
+text 415 39 465 sans regular 22 |Stats
 area 0 60 528 63 ink 3
 area 0 61 528 64 ink 3
 area 0 61 3 149 ink 3

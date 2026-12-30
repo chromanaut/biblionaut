@@ -4,7 +4,6 @@
 
 #include <algorithm>
 #include <cstddef>
-#include <cstdint>
 #include <optional>
 #include <string>
 #include <vector>
@@ -708,8 +707,7 @@ TEST(Shell, RemembersThatTheReaderTouchedTheScreenFromTabToTab) {
   fixture.Start();
   fixture.Settle();
   ASSERT_TRUE(fixture.Choose({"Books"}, true));
-  const std::int32_t right = (fixture.viewer->PageWidth() * 3) / 4;
-  fixture.TouchAt(right, 1);
+  fixture.TouchAt(fixture.viewer->PageWidth() / 2, 1);
   fixture.Settle();
   ASSERT_NE(fixture.shell->Settings(), nullptr);
   EXPECT_TRUE(fixture.shell->Settings()->Touched());
@@ -728,7 +726,7 @@ TEST(Shell, KeepsWhatTheReaderSetsBeforeAnyBookIsOpen) {
   fixture.Start();
   fixture.Settle();
   ASSERT_NE(fixture.shell->Library(), nullptr);
-  fixture.Go(Button::kLeft);
+  fixture.Go(Button::kRight);
   ASSERT_NE(fixture.shell->Settings(), nullptr);
   fixture.Go(Button::kConfirm);
   fixture.Go(Button::kDown);

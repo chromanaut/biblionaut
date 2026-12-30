@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -7,6 +8,7 @@
 #include "core/date_time.h"
 #include "reader/book_menu.h"
 #include "reader/book_progress.h"
+#include "reader/library_stats.h"
 #include "reader/reading_calendar.h"
 #include "reader/reading_stats.h"
 #include "ui/menu.h"
@@ -102,21 +104,34 @@ std::string TimeLeft(std::uint64_t characters, std::uint64_t usPerCharacter) {
   return us < kMinuteUs ? "<1 min" : "~" + Duration(us + kMinuteUs / 2);
 }
 
-ui::MenuText StatisticAt(const BookMenu::Statistics& stats, std::size_t index) {
-  const auto& session = stats.totals.session;
-  const auto& book = stats.totals.book;
-  const auto& page = stats.progress;
+ui::MenuText TotalText(const ReadingStats::Snapshot& totals, std::size_t index) {
+  const auto& session = totals.session;
   switch (index) {
     case kLifetimeTime:
-      return {.label = "Time", .value = Duration(stats.totals.lifetime.timeUs)};
+      return {.label = "Time", .value = Duration(totals.lifetime.timeUs)};
     case kLifetimePages:
-      return {.label = "Pages", .value = std::to_string(stats.totals.lifetime.pages)};
+      return {.label = "Pages", .value = std::to_string(totals.lifetime.pages)};
     case kLifetimeFinished:
-      return {.label = "Books finished", .value = std::to_string(stats.totals.lifetime.finished)};
+      return {.label = "Books finished", .value = std::to_string(totals.lifetime.finished)};
     case kSessionTime:
       return {.label = "Time", .value = Duration(session.timeUs)};
     case kSessionPages:
       return {.label = "Pages", .value = std::to_string(session.pages)};
+    default:
+      return {};
+  }
+}
+
+ui::MenuText StatisticAt(const BookMenu::Statistics& stats, std::size_t index) {
+  const auto& book = stats.totals.book;
+  const auto& page = stats.progress;
+  switch (index) {
+    case kLifetimeTime:
+    case kLifetimePages:
+    case kLifetimeFinished:
+    case kSessionTime:
+    case kSessionPages:
+      return TotalText(stats.totals, index);
     case kBookTime:
       return {.label = "Time", .value = Duration(book.timeUs)};
     case kBookPages:
@@ -150,7 +165,78 @@ ui::MenuText StatisticAt(const BookMenu::Statistics& stats, std::size_t index) {
   }
 }
 
+// The library skips the open book's progress, pace and reset actions.
+constexpr std::array kLibraryTotals = {kLifetimeTime, kLifetimePages, kLifetimeFinished, kSessionTime, kSessionPages};
+constexpr std::size_t kDailyGoal = kLibraryTotals.size();
+constexpr std::size_t kFirstDay = kDailyGoal + 1;
+
 }  // namespace
+
+std::size_t LibraryStats::SummaryStart() const noexcept {
+  return kFirstDay + std::min<std::size_t>(ReadingCalendar::kDays, reading->DayAt(now, 0).number);
+}
+
+std::size_t LibraryStats::Count() const noexcept {
+  if (!reading) {
+    return 1;
+  }
+  return reading->HasCalendar() ? SummaryStart() + kSummaryCount : kLibraryTotals.size();
+}
+
+ui::MenuItem LibraryStats::ItemAt(std::size_t index) const noexcept {
+  if (!reading) {
+    return {.second = true};
+  }
+  if (index < kDailyGoal) {
+    return {.heading = kLibraryTotals[index] == kLifetimeTime || kLibraryTotals[index] == kSessionTime};
+  }
+  const auto start = SummaryStart();
+  return {.bar = index >= kFirstDay && index < start,
+          .heading = index == kDailyGoal || index == start || index == start + kCurrentStreak};
+}
+
+ui::MenuHeading LibraryStats::HeadingAt(std::size_t index) const {
+  if (!reading) {
+    return {};
+  }
+  if (index < kDailyGoal) {
+    switch (kLibraryTotals[index]) {
+      case kLifetimeTime:
+        return {.text = "Lifetime"};
+      case kSessionTime:
+        return {.text = "This session"};
+      default:
+        return {};
+    }
+  }
+  if (index == kDailyGoal) {
+    return {.text = kDailyTitle};
+  }
+  const auto start = SummaryStart();
+  if (index == start) {
+    return {.text = "Last 7 days"};
+  }
+  if (index == start + kCurrentStreak) {
+    return {.text = "Reading streaks"};
+  }
+  return {};
+}
+
+ui::MenuText LibraryStats::TextAt(std::size_t index) const {
+  if (!reading) {
+    return {.label = "Statistics unavailable", .second = "Reopen Stats to try again"};
+  }
+  if (index < kDailyGoal) {
+    return TotalText(reading->Read(now), kLibraryTotals[index]);
+  }
+  if (index == kDailyGoal) {
+    return {.label = kGoalTitle, .value = GoalLabel(reading->DayAt(now, 0).goalMinutes)};
+  }
+  if (const auto start = SummaryStart(); index >= start) {
+    return WeekText(reading->LastWeek(now), index - start);
+  }
+  return DayText(reading->DayAt(now, index - kFirstDay), index - kFirstDay);
+}
 
 std::size_t BookMenu::SummaryStart() const noexcept {
   return 1 + std::min<std::size_t>(ReadingCalendar::kDays, owner_.MenuDay(0).number);

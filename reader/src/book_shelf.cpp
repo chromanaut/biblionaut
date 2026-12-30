@@ -514,10 +514,12 @@ bool BookShelf::ResetStats(ReadingStats& stats, ReadingStats::Scope scope) noexc
   return records_.emplace<StatsStore>(storage_).Reset(stats, name_, scope, clock_.NowUs());
 }
 
-void BookShelf::ReadStats(ReadingStats& stats) noexcept {
+bool BookShelf::ReadStats(ReadingStats& stats) noexcept {
   if (!records_.emplace<StatsStore>(storage_).Load(stats, name_)) {
     stream_.SendText("book: could not read the reading statistics");
+    return false;
   }
+  return true;
 }
 
 void BookShelf::SaveStats(ReadingStats& stats, bool force) noexcept {

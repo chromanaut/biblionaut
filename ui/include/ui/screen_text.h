@@ -133,11 +133,12 @@ class ScreenText final : private layout::GlyphSink, private layout::TextLineSink
   // How many lines fit the given width, ignoring height and corners.
   std::int32_t CountLines(std::string_view text, const Style& style, Room room) noexcept;
 
- private:
-  Style ReadingStyleAt(std::uint16_t size) noexcept;
   // Where the line of `text` that begins at `at` ends: its first word,
   // whatever its width, and each word after it that still fits in `width`.
   std::size_t LineEnd(std::string_view text, std::size_t at, const Style& style, std::int32_t width) noexcept;
+
+ private:
+  Style ReadingStyleAt(std::uint16_t size) noexcept;
   // As much of `text` as fits in `width`: all of it if it fits, and otherwise
   // its longest start that fits with an ellipsis after it (in cut_). Empty
   // where not even the ellipsis fits.

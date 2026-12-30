@@ -417,8 +417,27 @@ error: the firmware links files whose license no part of PARTS in tools/firmware
   idf:components/log/new.c is copyright 2026 A. N. Other
 ```
 
-Read that file's license, then add its project to the table and to `THIRD_PARTY.md`, and a row to the About list (`reader/src/about.cpp`).
+Read that file's license, then add its project to the table and to `THIRD_PARTY.md`, and a row to the About list (`reader/src/about.cpp`) that names the project's license texts.
 An update of ESP-IDF, or a driver that a board did not use before, can bring this about.
+
+The About list shows the license text of each project that a firmware includes ([License texts](book-menu.md#license-texts)).
+The repository keeps those texts in `third_party/licenses/about`, in the form that a device shows, so that the desktop build has them without ESP-IDF.
+The table names the license files that each text comes from.
+Every build compares each kept text with what its own copies of those files give, and fails while one differs:
+
+```
+error: third_party/licenses/about/tlsf.txt is not what licenses:tlsf.txt gives: the license text is new or has changed, or the way that this script writes it has. Run tools/firmware-notices.py --shown build/fw-x4-book, read what changed, and commit the result.
+```
+
+`--shown` writes the kept texts from a build's files, and no notices:
+
+```
+$ tools/firmware-notices.py --shown build/fw-x4-book
+third_party/licenses/about: 21 texts, 1 written: tlsf
+```
+
+It joins the lines of each paragraph, because a device breaks them again for its own page, and leaves out the lines that only rule off a part.
+A license that changes in a new ESP-IDF therefore shows as a change to a kept text, which a reviewer reads.
 
 The script knows a holder only from the notice at the start of a file.
 A file of ESP-IDF's with no notice counts as Espressif's, as ESP-IDF's own license states.

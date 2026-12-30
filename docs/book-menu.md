@@ -261,7 +261,9 @@ Until the reader chooses, the settings keep none, and the motor buzzes as the de
 
 ## About
 
-About (`reader/about.h`) is a read-only list: its rows ignore select and taps.
+About (`reader/about.h`) identifies the build and the device, and credits other projects.
+The row of a project whose code or tables ship opens that project's license text ([License texts](#license-texts)).
+Every other row ignores select and taps.
 The first rows identify the build, the device and its fonts:
 
 - **Version**: the release, such as `0.1.0-dev`.
@@ -280,7 +282,8 @@ A row whose value the device does not report is left out: the desktop has no ser
 The other rows credit other projects, under two headings:
 
 - **Included in Biblionaut**: projects whose code or tables ship in a firmware.
-  Each row shows the project's name, its purpose, its license and its copyright holder.
+  Each row shows the project's name, its purpose, its license and its copyright holder, and the mark `›` at its right, because it opens the license text.
+  While the mark is on such a row, the strip over the buttons says "License" for select.
 - **With thanks to**: projects that taught us only a method or a value, such as how to drive a panel.
   Each row shows the project's name, what we learned and its authors.
   It shows no license, because no code from these projects ships.
@@ -291,7 +294,7 @@ A page that continues one of these groups repeats its heading at the top.
 The first line of each row is bold.
 The other lines are the same size, because the menu on the X4 already uses the smallest size in the fonts image.
 Every board's firmware has the same credits.
-The list does not replace the notices that the licenses require: it leaves out the license texts, and it leaves out the fonts, which the firmware cannot identify.
+The list does not replace the notices that the licenses require: it leaves out the fonts, which the firmware cannot identify, each file's own copyright years, and all of picolibc's terms but the main ones.
 Each firmware build writes the full notices in a file beside the firmware ([The notices](building.md#the-notices)).
 
 About comes before Books, so one press of Up from the first row still reaches Books on a device with buttons and no Sleep row.
@@ -300,10 +303,40 @@ About comes before Books, so one press of Up from the first row still reaches Bo
 The script rewrites its header only when the version changes, and only `reader/src/version.cpp` includes that header, so a new commit recompiles one file.
 The [diagnostic stream](diagnostics.md), crash reports and the power check report the version as one string, such as `0.1.0-dev+5e068ca` or `0.1.0-dev+5e068ca.changed` (`reader/version.h`).
 
+## License texts
+
+Select, or a tap, on the row of an included project opens the project's license text, under the project's name.
+The text is a list of prose ([Drawing a menu](menus.md#drawing-a-menu)): plain lines that fill the page, with no mark, since nothing in it is chosen.
+Right and Left turn its pages, as they do those of any long list, and so do Down and Up, which have no mark to move.
+On a touch screen, the foot's Next and Previous and a swipe up or down turn them.
+Back returns to About with the mark on the project's row.
+
+A project's row names its texts (`Acknowledgement::texts`), and its page shows them in order with an empty line between two of them (`AboutLicense`).
+Most projects have one.
+The RISC-V headers and the Xtensa support code each have the terms of two files, and GCC's runtime libraries have the GCC Runtime Library Exception and the terms of the files of libstdc++ that came from Hewlett-Packard and Silicon Graphics.
+The page of picolibc shows the terms of picolibc itself and of newlib, which most of its files have, because its own list of its files' terms would fill hundreds of pages.
+That page ends by saying that the notices beside the firmware list the terms of every file.
+
+The texts are kept in `third_party/licenses/about`, one file for each, in the form that a device shows: each paragraph on one line, and one empty line between two parts.
+`tools/firmware-notices.py --shown` writes them from the license files that the notices are made of, and every firmware build fails while a kept text is not what those files give ([The notices](building.md#the-notices)).
+So the desktop application, which has no ESP-IDF, shows the same texts as a device, and a license that changes where it comes from shows as a change to a file here.
+The build compiles the texts into the reader (`third_party/licenses/texts.cmake`, `reader/license_texts.h`) with each different paragraph stored once, because several of the texts are the MIT License under different copyright lines.
+
+`LicensePage` (`reader/license_page.h`) holds the texts' lists for a screen that has About in its menu.
+The screen gives it a range of list numbers, one for each credit, and forwards the menu's questions about those lists and about About's rows.
+`LicensePage` makes the row of an included project an item that opens the project's list, with `›` at its right, and answers each question about that list from the text's lines.
+The book's menu gives it the numbers from `BookMenu::kLicenses` on.
+
+A device has room for about half as many characters on a line as a license file has, so `LicensePage` breaks each paragraph into lines for the page that the menu is drawn on (`ui/prose_lines.h`).
+It breaks a text when the menu first draws it, and again only if the page, the margin or the frame changes.
+It keeps where each line begins and ends, not the text, and frees the lines when the menu leaves the text.
+A text has no lines, and so no pages to turn, until the menu has drawn it.
+
 ## Drawing
 
 `Draw()` draws the list that the menu shows, or its page of controls, into the viewer's panel with the viewer's menu drawer ([Drawing a menu](menus.md#drawing-a-menu)), and keeps where it drew each part, which a tap lands on, and how much room the rows have, by which Right and Left turn a long list's pages.
 `LogShown()` logs what was drawn: a list's title, how many items it has and where its mark is (`book: menu: Menu, 4 items, the mark on 1`), what the Text page is set to (`book: menu: Text: Serif, Medium, Left, margin 8 px, the mark on 2`), or the light's position, and its warmth where it has one (`book: menu: Light, at 55, warmth 50`).
+For a license text it logs the project, how many lines the text has on this page, and the first line shown (`book: menu: the license of ESP-IDF, 310 lines, from line 21`).
 
 ## Its limits
 
@@ -312,7 +345,16 @@ The [diagnostic stream](diagnostics.md), crash reports and the power check repor
   A new setting of the device goes in `DeviceMenu`, so that every screen has it.
 - **Flash**: about 25 KB, as compiled for the device, of which the sample paragraph and the names of the sizes are about 600 bytes.
   The About list adds less than 8 KB, of which about half is text.
-- **Memory**: the menu is part of the viewer's own block, and allocates nothing else except the text of a label while it builds one.
+  The license texts add about 33 KB, of which the texts and their tables are 27 KB.
+- **Memory**: the menu is part of the viewer's own block, and allocates nothing else except the text of a label while it builds one, and the lines of a license text.
+  A line takes 6 bytes of the heap.
+  The longest text, the Apache License, has 310 lines on an X4, and its lines take about 2 KB until the menu leaves the text.
+  If the heap has no room for a line, the text ends at the line before, and the log says so.
+- **A license text is broken whole before its first page is drawn**, because the foot says how many pages it has.
+  For the Apache License on an X4, that measures the width of about 27,000 characters in about 700 pieces (counted on the desktop).
+  At the 15 microseconds a character that laying out a book's text takes on an X4 ([The chapter pager](chapter-pager.md)), which does more for each character than measure it, that is at most 0.4 seconds (calculated), once for each text opened.
+- **The texts are those of the files that a firmware links**, in the license files' own words, in English.
+  A project's page shows the terms of the project, not of each of its files: the notices beside a firmware list those ([The notices](building.md#the-notices)).
 
 ## Tests
 
@@ -335,7 +377,10 @@ The tests check the following behavior.
 - Reading statistics groups the three sets of totals, shows when it is learning the speed and distinguishes missing progress from the end of the book.
 - Choosing Books closes the menu and requests the library.
 - One press of Up from the first row reaches Books.
-- About shows the version, the commit, the device and both headings, and its rows ignore select and taps.
+- About shows the version, the commit, the device and both headings, and the rows about the build and the device ignore select and taps.
+- Select on the row of an included project opens its license text, which has lines once it is drawn; both pairs of buttons turn its pages, select does nothing in it, and Back returns to the project's row.
+- A tap on such a row opens the text, taps on the foot turn its pages, a tap on the text does nothing, and the row of a project under "With thanks to" opens nothing.
+- Every included project's row opens a text with a title and lines, and no other row opens one.
 - Contents appears first for books with a table of contents and stays in place while the menu is open.
 - The contents list marks the current entry without reading a label, shows each entry's depth and closes only if a selection leads to a page.
 - Turning a page of five thousand entries visits only the entries that it shows.
@@ -358,6 +403,10 @@ The tests check the following behavior.
 
 `tests/unit/reader/about_test.cpp` compares the credits with `THIRD_PARTY.md`: every licensed project that ships has a row, every row has an entry, and Included lists exactly the projects whose code or tables ship.
 It also checks the device's rows with and without each value.
+It checks that exactly the included projects name license texts, that the build has each text named and that a row names each text that the build has, and that a project's page shows its texts in order and its closing note last.
+`tests/unit/reader/license_page_test.cpp` checks that `LicensePage` has a list for each credit from its first number, that it changes the rows of the included projects and no others, and that it shows a text from the press that entered its list until the menu shows another.
+`tests/unit/reader/license_texts_test.cpp` compares each compiled-in text with its file in `third_party/licenses/about`, paragraph for paragraph, and checks the form of the kept texts and that two texts share the paragraphs they have alike.
+`e2e.FirmwareNotices` checks that each row names the texts of its project in the table of `tools/firmware-notices.py` ([The tools](tools.md)).
 `tests/unit/reader/app_test.cpp` checks that the application's services reach the list and that the serial number stays out of the stream, and `tests/unit/hw/serial_number_test.cpp` checks the number's form.
 `e2e.WriteVersion` runs the version script on a temporary repository after a commit, an edit, a second commit and an untracked file, and checks that it rewrites the header only when the version changes.
 

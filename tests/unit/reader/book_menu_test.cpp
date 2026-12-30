@@ -1053,7 +1053,7 @@ TEST(BookMenu, HasContentsFirstInItsTopListOnlyForABookThatHasThem) {
   EXPECT_EQ(fixture.menu.ShownCount(), 0U);
 }
 
-TEST(BookMenu, ShowsTheBuildAndTheDeviceInAReadOnlyAboutListBeforeBooks) {
+TEST(BookMenu, ShowsTheBuildAndTheDeviceInItsAboutListBeforeBooks) {
   Fixture fixture;
   Page page;
   fixture.owner.entries = {{.label = "Chapter 1"}};
@@ -1079,7 +1079,7 @@ TEST(BookMenu, ShowsTheBuildAndTheDeviceInAReadOnlyAboutListBeforeBooks) {
   EXPECT_EQ(rows[4], "Fonts / 20 to 30 pixels");
   fixture.menu.LogShown();
   EXPECT_EQ(fixture.Lines().back(), "book: menu: About, " + std::to_string(rows.size()) + " items, the mark on 1");
-  // Its rows ignore select and taps, so the menu does not redraw.
+  // These rows ignore select and taps, so the menu does not redraw.
   EXPECT_EQ(fixture.Press(Action::kSelect), Took::kNothing);
   page.Draw(fixture.menu);
   const std::int32_t commit = fixture.menu.Spots().parts.rows[1].top + 4;
@@ -1099,6 +1099,156 @@ TEST(BookMenu, ShowsTheBuildAndTheDeviceInAReadOnlyAboutListBeforeBooks) {
   EXPECT_EQ(fixture.Press(Action::kBack), Took::kChanged);
   EXPECT_EQ(fixture.menu.ShownTitle(), "Menu");
   EXPECT_TRUE(fixture.owner.calls.empty());
+}
+
+// Opens About, the item before Books, in a menu just opened. Returns the row of
+// its first credit, ESP-IDF, on a device that reports nothing of itself.
+std::size_t OpenAbout(Fixture& fixture) {
+  EXPECT_EQ(fixture.Press(Action::kPrevious), Took::kChanged);
+  EXPECT_EQ(fixture.Press(Action::kPrevious), Took::kChanged);
+  EXPECT_EQ(fixture.Press(Action::kSelect), Took::kChanged);
+  EXPECT_EQ(fixture.menu.ShownTitle(), "About");
+  return bn::reader::AboutCount({}) - bn::reader::Acknowledgements().size();
+}
+
+TEST(BookMenu, OpensAnIncludedProjectsLicenseTextAtSelectAndReturnsToItsRowAtBack) {
+  Fixture fixture;
+  Page page;
+  fixture.menu.UseButtonRow(true);
+  fixture.menu.Open();
+  const std::size_t first = OpenAbout(fixture);
+  const bn::ui::MenuSource& lists = fixture.menu.TheMenu().Source();
+  // The row of buttons says what select does only on a row that opens a text.
+  EXPECT_EQ(lists.MenuVerb(BookMenu::kAbout), "");
+  for (std::size_t press = 0; press < first; ++press) {
+    EXPECT_EQ(fixture.Press(Action::kNext), Took::kChanged);
+  }
+  EXPECT_EQ(fixture.menu.ShownLabel(first), "ESP-IDF");
+  EXPECT_EQ(lists.MenuVerb(BookMenu::kAbout), "License");
+  EXPECT_EQ(fixture.Press(Action::kSelect), Took::kChanged);
+  EXPECT_EQ(fixture.menu.ShownTitle(), "ESP-IDF");
+  EXPECT_TRUE(lists.MenuProse(fixture.menu.TheMenu().List()));
+  EXPECT_EQ(lists.MenuVerb(fixture.menu.TheMenu().List()), "");
+  // The text has lines once the menu has drawn it: 36 characters to a line of
+  // the page, 19 lines to a page.
+  EXPECT_EQ(fixture.menu.ShownCount(), 0U);
+  page.Draw(fixture.menu);
+  const std::size_t lines = fixture.menu.ShownCount();
+  EXPECT_GT(lines, 280U);
+  EXPECT_EQ(fixture.menu.ShownLabel(0), "Apache License Version 2.0, January");
+  EXPECT_EQ(fixture.menu.ShownLabel(1), "2004");
+  EXPECT_EQ(fixture.menu.ShownLabel(2), "http://www.apache.org/licenses/");
+  EXPECT_EQ(fixture.menu.ShownLabel(3), "");
+  EXPECT_EQ(fixture.menu.Spots().parts.count, 0U);
+  fixture.menu.LogShown();
+  EXPECT_EQ(fixture.Lines().back(),
+            "book: menu: the license of ESP-IDF, " + std::to_string(lines) + " lines, from line 1");
+  // Both pairs of buttons turn its pages, and select does nothing.
+  EXPECT_EQ(fixture.Press(Action::kNext), Took::kChanged);
+  EXPECT_EQ(fixture.menu.ShownMark(), 19U);
+  EXPECT_EQ(fixture.Press(Action::kNextChapter), Took::kChanged);
+  EXPECT_EQ(fixture.menu.ShownMark(), 38U);
+  EXPECT_EQ(fixture.Press(Action::kPrevious), Took::kChanged);
+  EXPECT_EQ(fixture.Press(Action::kSelect), Took::kNothing);
+  fixture.menu.LogShown();
+  EXPECT_EQ(fixture.Lines().back(),
+            "book: menu: the license of ESP-IDF, " + std::to_string(lines) + " lines, from line 20");
+  page.Draw(fixture.menu);
+  EXPECT_EQ(fixture.menu.ShownCount(), lines);
+
+  // Back returns to the row that opened the text.
+  EXPECT_EQ(fixture.Press(Action::kBack), Took::kChanged);
+  EXPECT_EQ(fixture.menu.ShownTitle(), "About");
+  EXPECT_EQ(fixture.menu.ShownMark(), first);
+  // The next project's text begins at its first line.
+  EXPECT_EQ(fixture.Press(Action::kNext), Took::kChanged);
+  EXPECT_EQ(fixture.Press(Action::kSelect), Took::kChanged);
+  EXPECT_EQ(fixture.menu.ShownTitle(), "FreeRTOS");
+  EXPECT_EQ(fixture.menu.ShownCount(), 0U);
+  page.Draw(fixture.menu);
+  EXPECT_EQ(fixture.menu.ShownMark(), 0U);
+  EXPECT_LT(fixture.menu.ShownCount(), 60U);
+  EXPECT_TRUE(fixture.menu.ShownLabel(0).starts_with("FreeRTOS Kernel"));
+  // In a wider margin the same text has more lines.
+  const std::size_t narrow = fixture.menu.ShownCount();
+  fixture.menu.Draw(page.drawer, page.panel, 100);
+  EXPECT_GT(fixture.menu.ShownCount(), narrow);
+  EXPECT_EQ(fixture.Press(Action::kMenu), Took::kClosed);
+  EXPECT_TRUE(fixture.owner.calls.empty());
+}
+
+TEST(BookMenu, OpensALicenseTextAtATapOnItsRowAndTurnsItsPagesAtTapsOnItsFoot) {
+  Fixture fixture;
+  Page page;
+  fixture.menu.Open();
+  fixture.menu.NoteTouch();
+  const std::size_t first = OpenAbout(fixture);
+  page.Draw(fixture.menu);
+  ASSERT_GT(fixture.menu.Spots().parts.count, first);
+  const auto rowAt = [&fixture](std::size_t row) { return fixture.menu.Spots().parts.rows.at(row).top + 4; };
+  EXPECT_EQ(fixture.menu.Take(TouchAt(200, rowAt(first))), Took::kChanged);
+  EXPECT_EQ(fixture.menu.ShownTitle(), "ESP-IDF");
+  page.Draw(fixture.menu);
+  // A tap on the text does nothing. A tap at the right of the foot turns the page.
+  EXPECT_EQ(fixture.menu.Take(TouchAt(200, 200)), Took::kNothing);
+  EXPECT_EQ(fixture.menu.ShownMark(), 0U);
+  EXPECT_EQ(fixture.menu.Take(TouchAt(390, Page::kHeight - 12)), Took::kChanged);
+  EXPECT_GT(fixture.menu.ShownMark(), 10U);
+  page.Draw(fixture.menu);
+  EXPECT_EQ(fixture.menu.Take(TouchAt(10, Page::kHeight - 12)), Took::kChanged);
+  EXPECT_EQ(fixture.menu.ShownMark(), 0U);
+  // Back, in the title bar, returns to the row.
+  page.Draw(fixture.menu);
+  EXPECT_EQ(fixture.menu.Take(TouchAt(390, 12)), Took::kChanged);
+  EXPECT_EQ(fixture.menu.ShownTitle(), "About");
+  EXPECT_EQ(fixture.menu.ShownMark(), first);
+
+  // The last page has projects that we learned from, whose rows open nothing.
+  EXPECT_EQ(fixture.Press(Action::kPreviousChapter), Took::kChanged);
+  page.Draw(fixture.menu);
+  ASSERT_GT(fixture.menu.Spots().parts.count, 0U);
+  const std::size_t marked = fixture.menu.ShownMark();
+  EXPECT_EQ(fixture.menu.ShownText(marked).value, "");
+  EXPECT_EQ(fixture.menu.Take(TouchAt(200, rowAt(0))), Took::kNothing);
+  EXPECT_EQ(fixture.Press(Action::kSelect), Took::kNothing);
+  EXPECT_EQ(fixture.menu.ShownTitle(), "About");
+  EXPECT_EQ(fixture.menu.ShownMark(), marked);
+}
+
+TEST(BookMenu, HasALicenseTextForEachIncludedProjectAndForNoOtherRow) {
+  Fixture fixture;
+  Page page;
+  fixture.menu.Open();
+  const std::size_t first = OpenAbout(fixture);
+  const bn::ui::MenuSource& lists = fixture.menu.TheMenu().Source();
+  const auto credits = bn::reader::Acknowledgements();
+  EXPECT_FALSE(lists.MenuProse(BookMenu::kAbout));
+  EXPECT_FALSE(lists.MenuProse(DeviceMenu::kSettings));
+  std::size_t opened = 0;
+  for (std::size_t index = 0; index < fixture.menu.ShownCount(); ++index) {
+    const bn::ui::MenuItem item = lists.MenuItemAt(BookMenu::kAbout, index);
+    const bool included = index >= first && !credits[index - first].license.empty();
+    ASSERT_EQ(item.kind, included ? bn::ui::MenuItem::Kind::kList : bn::ui::MenuItem::Kind::kText) << index;
+    if (!included) {
+      EXPECT_EQ(fixture.Press(Action::kSelect), Took::kNothing) << index;
+    } else {
+      EXPECT_EQ(item.list, BookMenu::kLicenses + (index - first));
+      EXPECT_TRUE(lists.MenuProse(item.list));
+      // Its text has a title and lines, the first of them with words.
+      EXPECT_EQ(fixture.Press(Action::kSelect), Took::kChanged) << index;
+      EXPECT_EQ(fixture.menu.ShownTitle(), credits[index - first].name);
+      page.Draw(fixture.menu);
+      EXPECT_GT(fixture.menu.ShownCount(), 5U) << credits[index - first].name;
+      EXPECT_FALSE(fixture.menu.ShownLabel(0).empty()) << credits[index - first].name;
+      EXPECT_EQ(fixture.Press(Action::kBack), Took::kChanged);
+      ++opened;
+    }
+    ASSERT_EQ(fixture.menu.ShownMark(), index);
+    static_cast<void>(fixture.Press(Action::kNext));
+  }
+  EXPECT_GT(opened, 15U);
+  // No list just past the credits'.
+  EXPECT_FALSE(lists.MenuProse(static_cast<std::uint16_t>(BookMenu::kLicenses + credits.size())));
 }
 
 TEST(BookMenu, OpensTheContentsWithTheMarkOnTheEntryOfThePageAndClosesWhenOneIsChosen) {

@@ -23,12 +23,25 @@ names a holder that no part of PARTS accounts for, or if the firmware links
 a library that no part covers. So a new version of ESP-IDF, or a new
 driver, cannot add someone's code without its notice.
 
-Usage: tools/firmware-notices.py [--out FILE] [BUILD]
+The About list in the book viewer's menu shows a license text too
+(reader/about.h). A device has a narrow page, and the desktop build has no
+ESP-IDF to read a text from, so third_party/licenses/about keeps each text
+in the form that a device shows: one paragraph to a line. The script makes
+that form from the text that PARTS names (--shown), and every run fails
+while a kept text is not what the build's files give. So a license that
+changes in a new version of ESP-IDF fails the build until someone has read
+the change.
+
+Usage: tools/firmware-notices.py [--out FILE] [--shown] [--shown-in FOLDER] [BUILD]
   BUILD is the firmware's build directory (default: app/firmware/build).
   --out names the file to write (default: BUILD/biblionaut-notices.txt).
+  --shown writes the texts that a device shows, from this build's files,
+  and no notices.
+  --shown-in names their folder (default: third_party/licenses/about).
 
-Prints the parts it found. Exits 1 if a linked file has no notice, or if
-the script cannot read the build or a license text.
+Prints the parts it found. Exits 1 if a linked file has no notice, if a
+text that a device shows is not what the build's files give, or if the
+script cannot read the build or a license text.
 """
 
 from __future__ import annotations
@@ -45,6 +58,9 @@ from fnmatch import fnmatchcase
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+LICENSES = ROOT / "third_party" / "licenses"
+# The texts that a device shows, each as `NAME.txt`.
+SHOWN = LICENSES / "about"
 
 # A file's notices are in the comments at its start.
 HEAD_BYTES = 8192
@@ -55,6 +71,11 @@ class Whole:
     """A license text that is a whole file."""
 
     path: str
+    # Its name among the texts that a device shows (third_party/licenses/about),
+    # which reader/src/about.cpp lists for its project. A text in `licenses:`
+    # has its file's name there, and any other text without a name is not
+    # shown.
+    shown_as: str = ""
 
 
 @dataclass(frozen=True)
@@ -63,6 +84,17 @@ class Comment:
 
     path: str
     holding: str
+    shown_as: str = ""
+
+
+@dataclass(frozen=True)
+class Excerpt:
+    """The paragraphs of a license file that begin with each of `starts`, in that order: what a device shows of a
+    text that is too long for it."""
+
+    path: str
+    starts: tuple[str, ...]
+    shown_as: str
 
 
 @dataclass(frozen=True)
@@ -83,9 +115,11 @@ class Part:
     # comes whole, with license texts that cover all of its files.
     holders: tuple[str, ...] = ()
     note: str = ""
+    # What a device shows of texts that are too long for it.
+    excerpts: tuple[Excerpt, ...] = ()
 
 
-APACHE = Whole("idf:LICENSE")
+APACHE = Whole("idf:LICENSE", shown_as="apache-2.0")
 
 # A file belongs to the first part that covers it and that accounts for its
 # holders. So ESP-IDF, which covers everything in its folder, comes after the
@@ -97,14 +131,14 @@ PARTS = (
         entry="FreeRTOS",
         license="MIT License",
         files=("idf:components/freertos/*",),
-        texts=(Comment("idf:components/freertos/FreeRTOS-Kernel/tasks.c", "Permission is hereby granted"),),
+        texts=(Comment("idf:components/freertos/FreeRTOS-Kernel/tasks.c", "Permission is hereby granted", shown_as="freertos"),),
         holders=("Amazon",),
     ),
     Part(
         entry="FatFs",
         license="FatFs License",
         files=("idf:components/fatfs/src/*", "idf:components/fatfs/port/*", "build:*/ff.c"),
-        texts=(Comment("idf:components/fatfs/src/ff.c", "FatFs module is an open source software"),),
+        texts=(Comment("idf:components/fatfs/src/ff.c", "FatFs module is an open source software", shown_as="fatfs"),),
         holders=("ChaN",),
     ),
     Part(
@@ -126,14 +160,14 @@ PARTS = (
         entry="OpenBSD's SD card driver",
         license="ISC License",
         files=("idf:components/sdmmc/*",),
-        texts=(Comment("idf:components/sdmmc/sdmmc_common.c", "Permission to use, copy, modify"),),
+        texts=(Comment("idf:components/sdmmc/sdmmc_common.c", "Permission to use, copy, modify", shown_as="openbsd-sdmmc"),),
         holders=("Uwe Stuehler",),
     ),
     Part(
         entry="UBSan runtime",
         license="BSD 2-Clause License",
         files=("idf:components/esp_system/ubsan.c",),
-        texts=(Comment("idf:components/esp_system/ubsan.c", "Redistribution and use"),),
+        texts=(Comment("idf:components/esp_system/ubsan.c", "Redistribution and use", shown_as="ubsan"),),
         holders=("Linaro",),
     ),
     Part(
@@ -141,8 +175,8 @@ PARTS = (
         license="BSD 3-Clause License",
         files=("idf:components/riscv/*",),
         texts=(
-            Comment("idf:components/riscv/include/riscv/csr.h", "Redistribution and use"),
-            Comment("idf:components/riscv/include/riscv/encoding.h", "Redistribution and use"),
+            Comment("idf:components/riscv/include/riscv/csr.h", "Redistribution and use", shown_as="riscv-csr"),
+            Comment("idf:components/riscv/include/riscv/encoding.h", "Redistribution and use", shown_as="riscv-encoding"),
         ),
         holders=("Regents of the University of California", "libfemto"),
     ),
@@ -155,8 +189,10 @@ PARTS = (
             "idf:components/esp_rom/patches/esp_rom_longjmp.S",
         ),
         texts=(
-            Comment("idf:components/xtensa/xtensa_context.S", "Permission is hereby granted"),
-            Comment("idf:components/xtensa/esp32s3/include/xtensa/config/core-isa.h", "Permission is hereby granted"),
+            Comment("idf:components/xtensa/xtensa_context.S", "Permission is hereby granted", shown_as="xtensa-context"),
+            Comment(
+                "idf:components/xtensa/esp32s3/include/xtensa/config/core-isa.h", "Permission is hereby granted", shown_as="xtensa-core-isa"
+            ),
         ),
         holders=("Cadence", "Tensilica"),
     ),
@@ -165,8 +201,8 @@ PARTS = (
         license="GPL 3.0 with the GCC Runtime Library Exception",
         files=("toolchain:*/libstdc++.a", "toolchain:*/libgcc.a", "toolchain:*/crt*.o", "toolchain:*/include/c++/*", "toolchain:*lib/gcc/*"),
         texts=(
-            Whole("toolchain:share/licenses/gcc/COPYING.RUNTIME"),
-            Comment("toolchain:*/include/c++/*/bits/stl_algo.h", "Hewlett-Packard"),
+            Whole("toolchain:share/licenses/gcc/COPYING.RUNTIME", shown_as="gcc-runtime-exception"),
+            Comment("toolchain:*/include/c++/*/bits/stl_algo.h", "Hewlett-Packard", shown_as="libstdcxx"),
         ),
         note="The exception lets a program that GCC compiled hold these libraries and be distributed under any terms.",
     ),
@@ -180,6 +216,15 @@ PARTS = (
         ),
         holders=("Red Hat", "SiFive"),
         note="picolibc is made from newlib and from AVR Libc. The first text lists the terms of each file, and the second is newlib's own.",
+        # The first text is 237 KB. A device shows who picolibc and newlib are by,
+        # and the terms of both, which have the same words.
+        excerpts=(
+            Excerpt(
+                "toolchain:share/licenses/picolibc/COPYING.picolibc",
+                starts=("Format:", "Files: *\n", "License: BSD3-1\n", "License: Default-1\n"),
+                shown_as="picolibc",
+            ),
+        ),
     ),
     Part(
         entry="ESP-IDF",
@@ -194,7 +239,7 @@ PARTS = (
         entry="Expat",
         license="MIT License",
         files=("build:_deps/expat-src/*",),
-        texts=(Whole("build:_deps/expat-src/COPYING"),),
+        texts=(Whole("build:_deps/expat-src/COPYING", shown_as="expat"),),
     ),
     Part(
         entry="FreeType",
@@ -267,6 +312,12 @@ YEARS = re.compile(r"^(?:\(c\)\s*)?((?:\d{4}\s*(?:[-–,]\s*)?)*)(?:by\s+)?(.*)$
 # A comment of `//` lines goes on over blank lines, which some licenses have
 # between their paragraphs.
 COMMENT = re.compile(r"/\*.*?\*/|(?:^[ \t]*//[^\n]*\n(?:[ \t]*\n)*)+", re.DOTALL | re.MULTILINE)
+# What begins a line that is not the rest of the line before it: an item of a
+# list, a copyright line, a field ("Name: value"), or an address.
+BEGINS = re.compile(r"(?:\d+\.|\([a-z0-9]{1,3}\)|[-*•])(?:\s|$)|copyright\s*(?:\(c\)|©|\d{4})|https?://|[a-z][\w-]*:(?:\s|$)", re.IGNORECASE)
+# A line that only separates two parts of a text. A copyright file in Debian's
+# format has a lone "." for an empty line.
+RULE = re.compile(r"[-=_*#~]{3,}|\.")
 
 
 class Failed(Exception):
@@ -291,7 +342,7 @@ class Build:
             "idf": idf.resolve(),
             "toolchain": compiler.resolve().parent.parent,
             "biblionaut": project.resolve().parent.parent,
-            "licenses": ROOT / "third_party" / "licenses",
+            "licenses": LICENSES,
         }
         for root, path in self.roots.items():
             if not path.is_dir():
@@ -486,6 +537,127 @@ def text_of(build: Build, text: Whole | Comment) -> str:
     raise Failed(f"{text.path} has no comment that holds “{text.holding}”: its license text has moved or changed.")
 
 
+def excerpt_of(build: Build, excerpt: Excerpt) -> str:
+    """The paragraphs of a license file that an excerpt names, as a text with an empty line between two of them."""
+    content = read(build.find(excerpt.path)).replace("\r\n", "\n")
+    blocks = [block.strip("\n") + "\n" for block in re.split(r"\n[ \t]*\n", content)]
+    chosen = []
+    for start in excerpt.starts:
+        block = next((one for one in blocks if one.startswith(start)), None)
+        if block is None:
+            raise Failed(f"{excerpt.path} has no paragraph that begins with “{start.strip()}”: its license text has moved or changed.")
+        # Debian's format gives the name of a license on a line of its own and
+        # indents each line of its text by a space.
+        first, *rest = block.rstrip("\n").split("\n")
+        chosen.append("\n".join([first, *([""] if first.startswith("License:") and rest else []), *(line.removeprefix(" ") for line in rest)]))
+    return "\n\n".join(chosen)
+
+
+def shown_form(text: str) -> str:
+    """A license text as a device shows it: each paragraph on one line, and one empty line between two parts.
+
+    A license file breaks its lines at about 75 characters, and a device's
+    page has room for about half as many, so the device breaks the lines
+    itself. Whether a line goes on with the one before it is a guess, from
+    the same signs that a person reads: an empty line, how a line begins,
+    how far in it begins, and whether the line before it was full. People
+    break lines by hand, so a line counts as full if it is seven tenths as
+    long as the longest of its part, or if the next word would not have
+    fitted on it. A line that begins with a small letter goes on too.
+    """
+    paragraphs: list[str] = []
+    block: list[str] = []
+
+    def end_block() -> None:
+        # How long a full line of the block is. A line of one word, such as an
+        # address, may be longer than any line of prose.
+        full = max((len(line) for line in block if len(line.split()) > 1), default=0)
+        first_indent = 0
+        for at, line in enumerate(block):
+            indent = len(line) - len(line.lstrip())
+            words = line.split()
+            before = block[at - 1] if at else ""
+            if at == 0 or BEGINS.match(line.lstrip()):
+                goes_on = False
+            elif indent > first_indent:
+                goes_on = True  # The rest of an item of a list, or of a field.
+            else:
+                goes_on = words[0][0].islower() or 10 * len(before) >= 7 * full or len(before) + 1 + len(words[0]) > full
+            if goes_on:
+                paragraphs[-1] += " " + " ".join(words)
+            else:
+                paragraphs.append(" ".join(words))
+                first_indent = indent
+        block.clear()
+
+    for line in text.replace("\r\n", "\n").expandtabs().split("\n"):
+        line = line.rstrip()
+        if not line.strip() or RULE.fullmatch(line.strip()):
+            if block:
+                end_block()
+                paragraphs.append("")
+        else:
+            block.append(line)
+    end_block()
+    while paragraphs and not paragraphs[-1]:
+        paragraphs.pop()
+    return "\n".join(paragraphs) + "\n"
+
+
+def from_root(path: Path) -> str:
+    """A path as a message gives it: from the repository's folder, if it is in it."""
+    path = path.resolve()
+    return path.relative_to(ROOT).as_posix() if path.is_relative_to(ROOT) else str(path)
+
+
+def shown_name(text: Whole | Comment | Excerpt) -> str:
+    """The name of a text among those that a device shows, or nothing if no device shows it."""
+    if text.shown_as:
+        return text.shown_as
+    root, _, path = text.path.partition(":")
+    return Path(path).stem if root == "licenses" else ""
+
+
+def shown_texts() -> dict[str, Whole | Comment | Excerpt]:
+    """Each text that a device shows, by its name."""
+    texts: dict[str, Whole | Comment | Excerpt] = {}
+    for part in PARTS:
+        for text in (*part.texts, *part.excerpts):
+            name = shown_name(text)
+            if name and texts.setdefault(name, text) != text:
+                raise Failed(f"PARTS names two different texts {name}.")
+    return texts
+
+
+def shown_from(build: Build, text: Whole | Comment | Excerpt) -> str:
+    return shown_form(excerpt_of(build, text) if isinstance(text, Excerpt) else text_of(build, text))
+
+
+def write_shown(build: Build, folder: Path) -> list[str]:
+    """Writes each text that a device shows, from the build's files. Returns the names of those that changed."""
+    folder.mkdir(parents=True, exist_ok=True)
+    changed = []
+    for name, text in shown_texts().items():
+        kept = folder / f"{name}.txt"
+        now = shown_from(build, text)
+        if not kept.is_file() or kept.read_text(encoding="utf-8") != now:
+            kept.write_text(now, encoding="utf-8", newline="\n")
+            changed.append(name)
+    return changed
+
+
+def check_shown(build: Build, folder: Path) -> None:
+    """Fails if a text that a device shows is not what the build's files give."""
+    for name, text in shown_texts().items():
+        kept = folder / f"{name}.txt"
+        if not kept.is_file() or kept.read_text(encoding="utf-8") != shown_from(build, text):
+            raise Failed(
+                f"{from_root(kept)} is not what {text.path} gives: the license text is new or has changed, or the way that this "
+                f"script writes it has. Run tools/firmware-notices.py --shown {from_root(build.folder)}, read what changed, and "
+                "commit the result."
+            )
+
+
 def write_notices(build: Build, linked: dict[str, set[str]]) -> str:
     """The notices of the parts that are linked, in the order of PARTS."""
     listed = [OWN]
@@ -521,9 +693,15 @@ def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description="Writes the copyright notices and license texts that go with a firmware.")
     parser.add_argument("build", nargs="?", type=Path, default=ROOT / "app" / "firmware" / "build", help="the firmware's build directory")
     parser.add_argument("--out", type=Path, help="the file to write (default: biblionaut-notices.txt in the build directory)")
+    parser.add_argument("--shown", action="store_true", help="write the texts that a device shows from this build's files, and no notices")
+    parser.add_argument("--shown-in", type=Path, default=SHOWN, help="the folder of the texts that a device shows")
     args = parser.parse_args(argv[1:])
     try:
         build = Build(args.build)
+        if args.shown:
+            changed = write_shown(build, args.shown_in)
+            print(f"{from_root(args.shown_in)}: {len(shown_texts())} texts, {len(changed)} written" + (f": {', '.join(changed)}" if changed else ""))
+            return 0
         files = linked_files(build.folder, build.app) | linked_files(build.folder / "bootloader", "bootloader")
         linked, unknown = sort_files(build, files)
         if unknown:
@@ -532,6 +710,7 @@ def main(argv: list[str]) -> int:
             print("Read the license of each, and add its project there and to THIRD_PARTY.md.", file=sys.stderr)
             return 1
         notices = write_notices(build, linked)
+        check_shown(build, args.shown_in)
     except Failed as error:
         print(f"error: {error}", file=sys.stderr)
         return 1

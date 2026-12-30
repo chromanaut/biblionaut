@@ -21,6 +21,20 @@ toolchain of a few files, and checks what the tool promises:
     and a folder with no build fail; a record that Ninja has not finished
     writing does not.
 
+It checks the license texts that a device shows, which the tool writes from
+a build's files and compares with them at each build:
+
+  - `--shown` writes a text for each name in the table, each paragraph on
+    one line, and writes no notices;
+  - a build whose files give other texts than the kept ones fails, names the
+    kept text and the command that writes it, and writes no notices;
+  - the paragraphs come from the signs that a person reads: empty lines and
+    rules, the items of a list, a line that is not full;
+  - the kept texts that come from files in this repository are what the tool
+    makes of them now, the folder holds a text for each name and no other,
+    and each row of the About list (reader/src/about.cpp) names the texts
+    of its project in the table.
+
 It checks that tools/font/notices.cmake, which writes the notices of a
 fonts image, keeps each license whole.
 
@@ -35,6 +49,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import re
 import shutil
 import struct
 import subprocess
@@ -73,8 +88,40 @@ FATFS = """\
 /-------------------*/
 """
 
+# A copyright file in Debian's format, as picolibc's is: the terms of a file
+# by name, and the text of each license under its name.
+PICOLIBC = """\
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: picolibc
+
+Files: *
+Copyright: 2019 Keith Packard
+License: BSD3-1
+
+Files: newlib/other.c
+Copyright: 1990 Someone
+License: Other-1
+
+License: BSD3-1
+ picolibc's terms.
+ .
+ Their second paragraph, which someone
+ broke by hand into two lines.
+
+License: Default-1
+ The default terms.
+
+License: Other-1
+ Other terms.
+"""
+HEADER = "/*\n * Copyright (c) {year} {holder}\n *\n * {terms}\n */\n"
+
 IDF = {
-    "LICENSE": "The Apache License's text.\n",
+    "LICENSE": "The Apache License's text.\n\nIts second paragraph, which someone\nbroke by hand into two lines.\n",
+    "components/riscv/include/riscv/csr.h": HEADER.format(year=2010, holder="A University", terms="Redistribution and use: the first header's terms."),
+    "components/riscv/include/riscv/encoding.h": HEADER.format(year=2011, holder="A University", terms="Redistribution and use: the second header's terms."),
+    "components/xtensa/xtensa_context.S": HEADER.format(year=2015, holder="Cadence", terms="Permission is hereby granted: the context's terms."),
+    "components/xtensa/esp32s3/include/xtensa/config/core-isa.h": HEADER.format(year=2016, holder="Tensilica", terms="Permission is hereby granted: the core's terms."),
     "components/log/log.c": ESPRESSIF.format(years="2015-2019"),
     "components/log/include/log.h": ESPRESSIF.format(years="2021"),
     "components/log/buffer.c": ESPRESSIF.format(years="1999"),
@@ -89,7 +136,7 @@ TOOLCHAIN = {
     "bin/gcc": "",
     "lib/chip/libc.a": "",
     "lib/chip/libstdc++.a": "",
-    "share/licenses/picolibc/COPYING.picolibc": "picolibc's terms.\n",
+    "share/licenses/picolibc/COPYING.picolibc": PICOLIBC,
     "share/licenses/picolibc/COPYING.NEWLIB": "newlib's terms.\n",
     "share/licenses/gcc/COPYING.RUNTIME": "The exception's text.\n",
     "chip/include/c++/15/bits/stl_algo.h": "// GCC's\n\n/*\n * Copyright (c) 1994\n * Hewlett-Packard Company: its terms.\n */\n",
@@ -161,6 +208,10 @@ class Firmware:
         write(self.toolchain, TOOLCHAIN)
         write(self.project, PROJECT)
         self.build = self.project / "app/firmware/build"
+        # Expat's license comes with its download, and the texts that a device
+        # shows are kept in a folder of the test's own.
+        write(self.build, {"_deps/expat-src/COPYING": "Copyright (c) 1998 Its Authors\n\nPermission is hereby granted: Expat's terms.\n"})
+        self.shown = work / "shown"
         self.app = Program(self.build)
         self.bootloader = Program(self.build / "bootloader")
         components = self.idf / "components"
@@ -179,13 +230,15 @@ class Firmware:
         described = {"idf_path": str(self.idf), "c_compiler": str(self.toolchain / "bin/gcc"), "project_path": str(self.project / "app/firmware")}
         (self.build / "project_description.json").write_text(json.dumps(described), encoding="utf-8")
 
-    def run(self, repository: Path) -> subprocess.CompletedProcess:
-        command = [sys.executable, str(repository / "tools/firmware-notices.py"), str(self.build)]
+    def run(self, repository: Path, *options: str) -> subprocess.CompletedProcess:
+        command = [sys.executable, str(repository / "tools/firmware-notices.py"), *options, "--shown-in", str(self.shown), str(self.build)]
         return subprocess.run(command, capture_output=True, text=True, encoding="utf-8", check=False)
 
     def notices(self, repository: Path) -> str:
-        """The notices of a build that must have them."""
+        """The notices of a build that must have them, with the texts that a device shows as its files give them."""
         self.write()
+        shown = self.run(repository, "--shown")
+        expect(shown.returncode == 0, f"--shown for a build that it can read: exit status {shown.returncode}\n{shown.stderr}")
         result = self.run(repository)
         expect(result.returncode == 0, f"a build that it can read: exit status {result.returncode}\n{result.stderr}")
         return (self.build / "biblionaut-notices.txt").read_text(encoding="utf-8")
@@ -295,6 +348,7 @@ def check_refusals(repository: Path, work: Path) -> None:
 
     firmware = Firmware(work)
     firmware.write(tail=struct.pack("<I", 400) + b"half a rec")
+    firmware.run(repository, "--shown")
     result = firmware.run(repository)
     expect(result.returncode == 0, f"a log that Ninja is writing: exit status {result.returncode}\n{result.stderr}")
 
@@ -317,14 +371,151 @@ def check_fonts(repository: Path, cmake: str, work: Path) -> None:
     expect(notices.endswith(f"\n\n{rule}{first}\n{rule}{second}"), f"the fonts' notices do not hold each license whole:\n{notices}")
 
 
-def check_table(repository: Path) -> None:
-    """Compares the tool's table with THIRD_PARTY.md and the repository's files."""
+def load_tool(repository: Path):
+    """The tool as a module, for its table and its functions."""
     sys.dont_write_bytecode = True
     spec = importlib.util.spec_from_file_location("firmware_notices_tool", repository / "tools/firmware-notices.py")
     tool = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = tool
     spec.loader.exec_module(tool)
+    return tool
 
+
+def check_shown(repository: Path, work: Path, tool) -> None:
+    """The texts that a device shows: the tool writes them from a build's files, and each build compares them."""
+    firmware = Firmware(work)
+    firmware.write()
+    advice = f"Run tools/firmware-notices.py --shown {tool.from_root(firmware.build)}"
+    first = next(iter(tool.shown_texts()))
+    firmware.refused(repository, "a build with no kept texts", f"{first}.txt is not what", advice)
+
+    result = firmware.run(repository, "--shown")
+    expect(result.returncode == 0, f"--shown: exit status {result.returncode}\n{result.stderr}")
+    names = sorted(tool.shown_texts())
+    expect(len(names) > 15, f"the table names only {len(names)} texts that a device shows")
+    kept = sorted(path.name for path in firmware.shown.iterdir())
+    expect(kept == [f"{name}.txt" for name in names], f"--shown wrote {kept}, and the table names {names}")
+    expect(f"{len(names)} texts, {len(names)} written: " in result.stdout, f"--shown says {result.stdout!r}")
+    expect(not (firmware.build / "biblionaut-notices.txt").exists(), "--shown wrote the notices")
+    shown = {name: (firmware.shown / f"{name}.txt").read_bytes().decode("utf-8") for name in names}
+    for name, expected in {
+        # A whole file, a comment without its marks, and paragraphs of a file in Debian's format.
+        "apache-2.0": "The Apache License's text.\n\nIts second paragraph, which someone broke by hand into two lines.\n",
+        "riscv-csr": "Copyright (c) 2010 A University\n\nRedistribution and use: the first header's terms.\n",
+        "fatfs": "FatFs - its name\n\nCopyright (C) 2025, ChaN, all right reserved.\n\nFatFs module is an open source software: its terms.\n",
+        "picolibc": (
+            "Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/\nUpstream-Name: picolibc\n\n"
+            "Files: *\nCopyright: 2019 Keith Packard\nLicense: BSD3-1\n\n"
+            "License: BSD3-1\n\npicolibc's terms.\n\nTheir second paragraph, which someone broke by hand into two lines.\n\n"
+            "License: Default-1\n\nThe default terms.\n"
+        ),
+    }.items():
+        expect(shown[name] == expected, f"--shown wrote {name} as {shown[name]!r}, not {expected!r}")
+
+    # Nothing to write the second time, and the build has its notices.
+    result = firmware.run(repository, "--shown")
+    expect(f"{len(names)} texts, 0 written\n" in result.stdout, f"a second --shown says {result.stdout!r}")
+    result = firmware.run(repository)
+    expect(result.returncode == 0, f"a build whose files give the kept texts: exit status {result.returncode}\n{result.stderr}")
+
+    # A license that changes where it comes from stops the build until
+    # someone has written the text again, and so read the change.
+    (firmware.build / "biblionaut-notices.txt").unlink()
+    write(firmware.idf, {"LICENSE": IDF["LICENSE"].replace("second", "other")})
+    firmware.refused(repository, "a license text that has changed", "apache-2.0.txt is not what idf:LICENSE gives", advice, "commit the result")
+    result = firmware.run(repository, "--shown")
+    expect(f"{len(names)} texts, 1 written: apache-2.0\n" in result.stdout, f"--shown after a change says {result.stdout!r}")
+    expect(firmware.run(repository).returncode == 0, "the build still fails after --shown")
+
+    (firmware.build / "biblionaut-notices.txt").unlink()
+    (firmware.shown / "tlsf.txt").unlink()
+    firmware.refused(repository, "a kept text that has gone", "tlsf.txt is not what licenses:tlsf.txt gives")
+    firmware.run(repository, "--shown")
+
+    write(firmware.toolchain, {"share/licenses/picolibc/COPYING.picolibc": PICOLIBC.replace("License: Default-1", "License: Default-2")})
+    firmware.refused(repository, "a paragraph that has gone", "COPYING.picolibc has no paragraph that begins with “License: Default-1”")
+
+
+def check_form(tool) -> None:
+    """How the tool makes paragraphs of the lines of a license file."""
+    for text, expected in (
+        # Lines broken by hand go on, and empty lines end a part, however many.
+        (
+            "Permission is hereby granted, free of charge, to any person obtaining a copy\nof this software, to deal in the "
+            "Software without restriction, including the\nrights to use it.\n\n\n\nTHE SOFTWARE IS PROVIDED \"AS IS\".\n\n\n",
+            "Permission is hereby granted, free of charge, to any person obtaining a copy of this software, to deal in the "
+            "Software without restriction, including the rights to use it.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\".\n",
+        ),
+        # A copyright line and an address each keep a line.
+        (
+            "Copyright (c) 2020 Someone\nCopyright 2021 Someone Else\nhttps://example.org/license\n",
+            "Copyright (c) 2020 Someone\nCopyright 2021 Someone Else\nhttps://example.org/license\n",
+        ),
+        # Each item of a list is a paragraph, with the lines under it.
+        (
+            "Redistribution is permitted provided that the following conditions are met:\n\n"
+            "1. Redistributions of source code must retain the above copyright notice and\n   this list of conditions.\n"
+            "2. Neither the name of the holder nor the names of its contributors may be used.\n"
+            " * A third kind of item, whose text is long enough to need a second line\n   to hold all of it.\n",
+            "Redistribution is permitted provided that the following conditions are met:\n\n"
+            "1. Redistributions of source code must retain the above copyright notice and this list of conditions.\n"
+            "2. Neither the name of the holder nor the names of its contributors may be used.\n"
+            "* A third kind of item, whose text is long enough to need a second line to hold all of it.\n",
+        ),
+        # A rule ends a part as an empty line does. Line ends of either kind, and tabs.
+        (
+            "First part of the text, with a line that is long enough to be full here\r\nand a second line.\r\n"
+            "-----------\r\nSecond part.\r\n\tIndented with a tab, which goes on.\r\n",
+            "First part of the text, with a line that is long enough to be full here and a second line.\n\n"
+            "Second part. Indented with a tab, which goes on.\n",
+        ),
+        # A field of a form, and what goes on under it.
+        ("Name: a field of a form\nSource: another field\n    that goes on, further in\n", "Name: a field of a form\nSource: another field that goes on, further in\n"),
+        # A line that is not full ends its paragraph.
+        (
+            "A short line.\nAnother line, which begins a new paragraph because the first was not full at all.\n",
+            "A short line.\nAnother line, which begins a new paragraph because the first was not full at all.\n",
+        ),
+    ):
+        made = tool.shown_form(text)
+        expect(made == expected, f"shown_form({text!r}) is {made!r}, not {expected!r}")
+        expect(tool.shown_form(made) == made, f"shown_form() changes its own result {made!r}")
+
+
+def check_kept(repository: Path, tool) -> None:
+    """The kept texts, and the rows of the About list that name them."""
+    licenses = repository / "third_party/licenses"
+    names = tool.shown_texts()
+    kept = sorted(path.name for path in (licenses / "about").iterdir())
+    expect(kept == sorted(f"{name}.txt" for name in names), f"third_party/licenses/about holds {kept}, and the table names {sorted(names)}")
+    # Those that come from this repository need no firmware build to compare.
+    for name, text in names.items():
+        root, _, path = text.path.partition(":")
+        content = (licenses / "about" / f"{name}.txt").read_bytes()
+        expect(b"\r" not in content and content.endswith(b"\n"), f"third_party/licenses/about/{name}.txt does not end each line with a line feed alone")
+        if root == "licenses":
+            made = tool.shown_form((licenses / path).read_text(encoding="utf-8"))
+            expect(content.decode("utf-8") == made, f"third_party/licenses/about/{name}.txt is not what {path} gives: run tools/firmware-notices.py --shown")
+
+    # Each row of the About list that has texts names those of its project's
+    # parts, in the table's order.
+    about = (repository / "reader/src/about.cpp").read_text(encoding="utf-8")
+    table = about[about.index("kAcknowledgements = {") :]
+    rows = re.findall(r'Acknowledgement\{\s*\.name = "([^"]*)",(.*?)\}(?=,\s*Acknowledgement\{|\s*\};)', table, re.S)
+    expect(len(rows) > 20, f"reader/src/about.cpp has only {len(rows)} rows that this test can read")
+    with_texts = 0
+    for name, rest in rows:
+        texts = re.search(r'\.texts = "([^"]*)"', rest)
+        expected = [tool.shown_name(text) for part in tool.PARTS if name in part.entry for text in (*part.texts, *part.excerpts)]
+        expected = [text for text in expected if text]
+        said = texts.group(1).split() if texts else []
+        expect(said == expected, f"the row {name} of reader/src/about.cpp has the texts {said}, and tools/firmware-notices.py {expected}")
+        with_texts += 1 if said else 0
+    expect(with_texts > 15, f"only {with_texts} rows of reader/src/about.cpp have texts")
+
+
+def check_table(repository: Path, tool) -> None:
+    """Compares the tool's table with THIRD_PARTY.md and the repository's files."""
     entries: dict[str, str] = {}
     heading = ""
     for line in (repository / "THIRD_PARTY.md").read_text(encoding="utf-8").splitlines():
@@ -346,7 +537,7 @@ def check_table(repository: Path) -> None:
             root, _, path = pattern.partition(":")
             expect(root != "biblionaut" or any(repository.glob(path)), f"{part.entry}: no file matches {pattern}")
         used.update(text.path.removeprefix("licenses:") for text in part.texts if text.path.startswith("licenses:"))
-    kept = {path.name for path in (repository / "third_party/licenses").iterdir()}
+    kept = {path.name for path in (repository / "third_party/licenses").glob("*.txt")}
     expect(used == kept, f"third_party/licenses holds {sorted(kept)}, and the table uses {sorted(used)}")
 
 
@@ -355,8 +546,12 @@ def main(argv: list[str]) -> int:
     check_notices(repository, work)
     check_additions(repository, work)
     check_refusals(repository, work)
+    tool = load_tool(repository)
+    check_shown(repository, work, tool)
+    check_form(tool)
+    check_kept(repository, tool)
     check_fonts(repository, cmake, work)
-    check_table(repository)
+    check_table(repository, tool)
     print("firmware-notices.py: ok")
     return 0
 

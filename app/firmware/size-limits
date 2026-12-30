@@ -22,7 +22,7 @@ dram 79872
 
 # With the book viewer, which is how a book is read on a device, and which
 # imports each chapter when reading reaches it.
-image 1212416 -DBN_BOOK_VIEWER=ON
+image 1277952 -DBN_BOOK_VIEWER=ON
 
 dram 79872 -DBN_BOOK_VIEWER=ON
 
@@ -67,7 +67,7 @@ image 393216 -DBN_BOARD=metalio4
 dram 100352 -DBN_BOARD=metalio4
 
 # The Metalio E-Ink 4's firmware with the book viewer.
-image 1146880 -DBN_BOARD=metalio4 -DBN_BOOK_VIEWER=ON
+image 1212416 -DBN_BOARD=metalio4 -DBN_BOOK_VIEWER=ON
 
 dram 98304 -DBN_BOARD=metalio4 -DBN_BOOK_VIEWER=ON
 
@@ -78,6 +78,6 @@ image 458752 -DBN_BOARD=metalio4plus
 dram 102400 -DBN_BOARD=metalio4plus
 
 # The Metalio E-Ink 4 Plus's firmware with the book viewer and its panel.
-image 1310720 -DBN_BOARD=metalio4plus -DBN_BOOK_VIEWER=ON -DBN_METALIO4PLUS_PANEL=ON
+image 1376256 -DBN_BOARD=metalio4plus -DBN_BOOK_VIEWER=ON -DBN_METALIO4PLUS_PANEL=ON
 
 dram 108544 -DBN_BOARD=metalio4plus -DBN_BOOK_VIEWER=ON -DBN_METALIO4PLUS_PANEL=ON

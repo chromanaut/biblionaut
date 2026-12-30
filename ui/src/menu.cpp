@@ -73,18 +73,23 @@ Menu::Result Menu::Act(Action action) noexcept {
       return Result::kNothing;
     case Action::kNext:
     case Action::kPrevious:
-      if (count < 2) {
-        return Result::kNothing;
+      if (!source_.MenuProse(level.list)) {
+        if (count < 2) {
+          return Result::kNothing;
+        }
+        level.mark = action == Action::kNext ? (level.mark + 1) % count : (level.mark + count - 1) % count;
+        return Result::kMoved;
       }
-      level.mark = action == Action::kNext ? (level.mark + 1) % count : (level.mark + count - 1) % count;
-      return Result::kMoved;
+      // Prose has no mark to move, so these turn its pages too.
+      [[fallthrough]];
     case Action::kNextChapter:
     case Action::kPreviousChapter: {
       const Page shown = ShownPage();
       if (shown.pages < 2) {
         return Result::kNothing;
       }
-      level.mark = action == Action::kNextChapter ? shown.after : shown.before;
+      const bool forward = action == Action::kNext || action == Action::kNextChapter;
+      level.mark = forward ? shown.after : shown.before;
       return Result::kMoved;
     }
     case Action::kSelect:
@@ -175,10 +180,15 @@ Menu::Page Menu::PageIn(const MenuRoom& room) const noexcept {
   const std::size_t count = source_.MenuCount(list);
   const std::size_t mark = Mark();
   const bool allSecond = source_.MenuAllSecond(list);
-  if (count != 0 && room.row > 0 && (allSecond || source_.MenuSingleLine(list))) {
-    const std::int32_t row = room.row + (allSecond ? room.second : 0);
-    const auto rows = [&room, row](std::int32_t height) {
-      return std::min(room.most, static_cast<std::size_t>(std::max<std::int32_t>(height, 0) / row));
+  const bool prose = source_.MenuProse(list);
+  if (count != 0 && (prose ? room.line > 0 : room.row > 0 && (allSecond || source_.MenuSingleLine(list)))) {
+    // Prose has no rows for a finger to land on, so no limit to how many lines
+    // a page has but its room.
+    const std::int32_t row = prose ? room.line : room.row + (allSecond ? room.second : 0);
+    const std::int32_t space = prose ? room.proseSpace : 0;
+    const std::size_t most = prose ? SIZE_MAX : room.most;
+    const auto rows = [row, space, most](std::int32_t height) {
+      return std::min(most, static_cast<std::size_t>(std::max<std::int32_t>(height - space, 0) / row));
     };
     if (count <= rows(room.whole)) {
       shown.count = count;

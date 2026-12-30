@@ -123,9 +123,10 @@ def on_each(name: str, size: int, justify: str | None = None) -> tuple[Screen, .
     return tuple(Screen(name, device, margin, size, justify) for device, margin in DEVICES)
 
 
-# The reader's screens. The first ones have every part that the drawer draws,
-# in every state, on each of those devices. The others are the book viewer's
-# menu and the library, each on one device, for what they have on them.
+# The reader's screens. The first ones have every part that the drawer draws
+# but prose, in every state, on each of those devices. The others are the book
+# viewer's menu and the library, for what they have on them: a license text,
+# which is prose, on each device, and most of the others on one.
 SCREENS = (
     # The first page of two, a page with every kind of row in a longer list, a
     # list that just fills its one page, and the last page of one with a row
@@ -154,6 +155,11 @@ SCREENS = (
     Screen("menu-lifetime", "x4", 8, 30, "ragged"),
     Screen("menu-streaks", "x3", 8, 30, "ragged"),
     Screen("menu-reset", "x4", 8, 30, "ragged"),
+    # A license text, which the menu draws as prose: its first page, in the
+    # room that each device has for its lines, and its last, which the text
+    # does not fill.
+    *on_each("menu-license", 30),
+    Screen("menu-license-last", "x4", 8, 30),
     # The library, with the row of the open book, and with the mark on its tabs.
     *on_each("menu-books", 34),
     Screen("menu-books-tabs", "x4", 8, 34),

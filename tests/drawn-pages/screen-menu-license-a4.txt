@@ -1,0 +1,21 @@
+screen menu-license --device a4 --margin 8 --size 30
+image screen-menu-license-a4.png: 552x768, a4, margin 8, 4 levels: glyphs 366, checksum 8466c35d
+text 23 41 148 sans bold 30 |ESP-IDF
+text 470 41 526 sans regular 26 |Back
+area 467 45 526 47 ink 3
+area 0 64 552 67 ink 3
+text 23 109 527 sans regular 26 |Apache License Version 2.0, January 2004
+text 25 144 425 sans regular 26 |http://www.apache.org/licenses/
+text 23 214 456 sans regular 26 |TERMS AND CONDITIONS FOR USE,
+text 25 249 485 sans regular 26 |REPRODUCTION, AND DISTRIBUTION
+text 25 319 191 sans regular 26 |1. Deﬁnitions.
+text 24 389 453 sans regular 26 |"License" shall mean the terms and
+text 24 424 477 sans regular 26 |conditions for use, reproduction, and
+text 23 459 461 sans regular 26 |distribution as deﬁned by Sections 1
+text 23 494 367 sans regular 26 |through 9 of this document.
+text 24 564 458 sans regular 26 |"Licensor" shall mean the copyright
+text 24 599 429 sans regular 26 |owner or entity authorized by the
+text 24 634 462 sans regular 26 |copyright owner that is granting the
+area 0 685 552 687 ink 3
+text 236 738 317 sans regular 26 |1 of 20
+text 459 738 529 sans regular 26 |Next ›

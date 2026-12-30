@@ -2,11 +2,14 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 
 #include "ui/page_look.h"
+#include "ui/prose_lines.h"
 #include "ui/shapes.h"
 
 namespace bn::ui {
@@ -70,7 +73,28 @@ MenuRoom RoomOn(const PageLook& look, const MenuDrawer::Frame& frame, bool inver
           .second = RowPlaces(look, {.label = {}, .lines = 2}, 0).Height() - row,
           .bar = RowPlaces(look, {.label = {}, .bar = true}, 0).Height() - row,
           .heading = TitlePlaces::OfHeading(look, 0, inverted).Height(),
-          .most = PartSpots::kMostRows};
+          .most = PartSpots::kMostRows,
+          .line = look.text,
+          .proseSpace = 2 * look.rowPad};
+}
+
+// How far below the title bar the lines of a list of prose reach, where the
+// list has `count` of them: to the foot, on pages that have one, and as far as
+// rows go on one page that holds every line and so has no foot. Menu::PageIn()
+// divides the lines the same way.
+std::int32_t ProseReach(const MenuRoom& room, std::size_t count) noexcept {
+  const std::uint64_t height =
+      (std::uint64_t{count} * static_cast<std::uint32_t>(room.line)) + static_cast<std::uint32_t>(room.proseSpace);
+  const bool onePage = std::cmp_less_equal(height, room.whole);
+  return onePage && std::cmp_greater(height, room.footed) ? room.whole : room.footed;
+}
+
+// The room across the page for the lines of a list of prose that reach `reach`
+// pixels below the title bar: between the margins, and clear of the page's
+// corners all the way down, so that every line has the same width.
+Room ProseRoom(const PageLook& look, const GlyphPanel& panel, const MenuDrawer::Frame& frame,
+               std::int32_t reach) noexcept {
+  return look.across.InBand(panel, RowsTop(look, frame), reach);
 }
 
 // Lines of text at the foot of a page, above its margin: the room across the
@@ -140,6 +164,14 @@ MenuDrawer::Spots MenuDrawer::Draw(const Menu& menu, GlyphPanel& panel, std::uin
         {.text = heading.text, .detail = {.text = heading.detail, .part = part, .which = spots.parts.count}}, inverted,
         top, spots.parts);
   };
+  if (source.MenuProse(list)) {
+    const Room room = ProseRoom(look, panel, frame, ProseReach(spots.room, source.MenuCount(list)));
+    top += look.rowPad;
+    for (std::size_t index = page.first; index < page.first + page.count; ++index, top += look.text) {
+      static_cast<void>(text_.Place(panel, source.MenuTextAt(list, index).label, look.styles.plain, room, top));
+    }
+    return spots;
+  }
   if (page.heading) {
     placeHeading(*page.heading);
   }
@@ -162,6 +194,30 @@ MenuDrawer::Spots MenuDrawer::Draw(const Menu& menu, GlyphPanel& panel, std::uin
     top = parts.PlaceRow(row, top, frame.mark && !tabsMarked && index == menu.Mark(), false, spots.parts);
   }
   return spots;
+}
+
+void MenuDrawer::BreakProse(std::size_t paragraphs, const std::function<std::string_view(std::size_t)>& paragraphAt,
+                            GlyphPanel& panel, std::uint16_t margin, const Frame& frame, ProseLines& lines) noexcept {
+  const PageLook look(panel, text_, margin);
+  const MenuRoom rows = RoomOn(look, frame, false);
+  const auto widthFor = [&](std::int32_t reach) {
+    const Room room = ProseRoom(look, panel, frame, reach);
+    return room.right - room.left;
+  };
+  const auto breakAt = [&](std::int32_t width) {
+    lines.Clear();
+    for (std::size_t index = 0; index < paragraphs && !lines.Cut(); ++index) {
+      lines.Add(paragraphAt(index), text_, look.styles.plain, width);
+    }
+  };
+  // Pages with a foot have the most room across: their lines end above it,
+  // clear of the lower corners.
+  breakAt(widthFor(rows.footed));
+  // A text that fills one page past where its foot would be reaches further
+  // down, where rounded corners leave less room.
+  if (ProseReach(rows, lines.Count()) != rows.footed && widthFor(rows.whole) != widthFor(rows.footed)) {
+    breakAt(widthFor(rows.whole));
+  }
 }
 
 MenuRoom MenuDrawer::ListRoom(GlyphPanel& panel, std::uint16_t margin, const Frame& frame,

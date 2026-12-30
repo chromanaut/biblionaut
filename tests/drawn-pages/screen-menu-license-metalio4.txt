@@ -1,0 +1,25 @@
+screen menu-license --device metalio4 --margin 8 --size 30
+image screen-menu-license-metalio4.png: 480x800, metalio4, margin 8, 4 levels: glyphs 476, checksum 2a6fbbef
+text 20 35 131 sans bold 26 |ESP-IDF
+text 413 35 460 sans regular 22 |Back
+area 411 39 460 41 ink 3
+area 0 54 480 57 ink 3
+text 20 93 449 sans regular 22 |Apache License Version 2.0, January 2004
+text 22 123 360 sans regular 22 |http://www.apache.org/licenses/
+text 20 183 386 sans regular 22 |TERMS AND CONDITIONS FOR USE,
+text 22 213 406 sans regular 22 |REPRODUCTION, AND DISTRIBUTION
+text 22 273 163 sans regular 22 |1. Deﬁnitions.
+text 21 333 387 sans regular 22 |"License" shall mean the terms and
+text 21 363 408 sans regular 22 |conditions for use, reproduction, and
+text 21 393 396 sans regular 22 |distribution as deﬁned by Sections 1
+text 20 423 311 sans regular 22 |through 9 of this document.
+text 21 483 392 sans regular 22 |"Licensor" shall mean the copyright
+text 21 513 366 sans regular 22 |owner or entity authorized by the
+text 21 543 397 sans regular 22 |copyright owner that is granting the
+text 22 573 103 sans regular 22 |License.
+text 21 633 453 sans regular 22 |"Legal Entity" shall mean the union of the
+text 21 663 421 sans regular 22 |acting entity and all other entities that
+text 21 693 425 sans regular 22 |control, are controlled by, or are under
+area 0 728 480 730 ink 3
+text 206 774 275 sans regular 22 |1 of 15
+text 401 774 460 sans regular 22 |Next ›

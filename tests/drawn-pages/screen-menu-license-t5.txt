@@ -1,0 +1,26 @@
+screen menu-license --device t5 --margin 8 --size 30
+image screen-menu-license-t5.png: 540x960, t5, margin 8, 4 levels: glyphs 473, checksum 7cb9ac7f
+text 23 41 148 sans bold 30 |ESP-IDF
+text 461 41 517 sans regular 26 |Back
+area 458 45 517 47 ink 3
+area 0 64 540 67 ink 3
+text 23 109 462 sans regular 26 |Apache License Version 2.0, January
+text 24 144 82 sans regular 26 |2004
+text 25 179 425 sans regular 26 |http://www.apache.org/licenses/
+text 23 249 456 sans regular 26 |TERMS AND CONDITIONS FOR USE,
+text 25 284 485 sans regular 26 |REPRODUCTION, AND DISTRIBUTION
+text 25 354 191 sans regular 26 |1. Deﬁnitions.
+text 24 424 453 sans regular 26 |"License" shall mean the terms and
+text 24 459 477 sans regular 26 |conditions for use, reproduction, and
+text 23 494 461 sans regular 26 |distribution as deﬁned by Sections 1
+text 23 529 367 sans regular 26 |through 9 of this document.
+text 24 599 458 sans regular 26 |"Licensor" shall mean the copyright
+text 24 634 429 sans regular 26 |owner or entity authorized by the
+text 24 669 462 sans regular 26 |copyright owner that is granting the
+text 25 704 120 sans regular 26 |License.
+text 24 774 486 sans regular 26 |"Legal Entity" shall mean the union of
+text 23 809 479 sans regular 26 |the acting entity and all other entities
+text 23 844 472 sans regular 26 |that control, are controlled by, or are
+area 0 877 540 879 ink 3
+text 230 930 311 sans regular 26 |1 of 15
+text 447 930 517 sans regular 26 |Next ›

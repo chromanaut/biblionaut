@@ -23,6 +23,7 @@ add_library(bn_ui STATIC
   src/page_parts.cpp
   src/panel_cycle.cpp
   src/part_spots.cpp
+  src/prose_lines.cpp
   src/screen_input.cpp
   src/screen_text.cpp
   src/shapes.cpp)

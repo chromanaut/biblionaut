@@ -218,7 +218,7 @@ The firmware build also compiles `bn-hyphen` with the computer's own compilers (
 Flashing overwrites the firmware on the device, the bootloader included: do not flash unless asked.
 Flash a device by its name, `tools/idf --device x4 flash`.
 Reset or flash a device only while its firmware is idle, never during a refresh, a tour, or a check: the reset can leave the panel's high voltages on (`docs/building.md`, When to reset or flash).
-`tools/device-port` finds the device's port by its MAC address, from `~/.config/biblionaut/devices` (one `name MAC` per line, outside the repository); `tools/device-port --list` shows what is attached.
+`tools/device-port` finds the device's port by its MAC address, from `~/.config/biblionaut/devices` (one `name MAC board` per line, where the board is optional; the file is outside the repository); `tools/device-port --list` shows what is attached.
 While more than one device is attached, `tools/idf` refuses to flash, monitor, or erase without `--device` or `-p`: an X4 and an X3 can be attached at once, and their ports change.
 One firmware runs on both: at startup it detects which device it is running on and drives that device's panel (`docs/building.md`, Which device).
 Never run an X4 firmware on an X3 to see what happens: their panel controllers take different commands.

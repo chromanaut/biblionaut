@@ -12,11 +12,15 @@
 # app/firmware/build-NAME or the directory given with -B. That directory
 # holds the board's ESP-IDF settings as well.
 #
-# A command that reaches a device (flashing, the monitor, erasing) goes to
-# the device named by --device NAME, which tools/device-port finds by its
-# MAC, or to the port given with -p. If more than one device is attached and
-# neither option is given, this script rejects the command: an X4's firmware
-# must not reach an X3, nor an X3's firmware an X4.
+# A command that reaches a device (flashing, erasing, the monitor, a
+# debugger) goes to the device named by --device NAME, which
+# tools/device-port finds by its MAC, or to the port given with -p. With
+# neither option it goes to the one device that is attached; if more than one
+# is attached, or if device-port cannot list them, this script rejects the
+# command. It also rejects the command if the list of devices gives the device
+# another board than the one that the command is for: one board's firmware
+# must not reach another board. That holds for the monitor too, which builds
+# and flashes at a key press.
 #
 # However the port is given, this script passes it to idf.py both with -p
 # and in ESPPORT. idf.py turns -p into ESPPORT for its own actions (flash,
@@ -46,12 +50,13 @@ while [ $# -gt 0 ]; do
       shift
       ;;
     --device)
-      [ $# -ge 2 ] || { echo "error: --device requires a name, such as --device x4" >&2; exit 1; }
+      [ -n "${2:-}" ] || { echo "error: --device requires a name, such as --device x4" >&2; exit 1; }
       device="$2"
       shift 2
       ;;
     --device=*)
       device="${1#--device=}"
+      [ -n "$device" ] || { echo "error: --device requires a name, such as --device=x4" >&2; exit 1; }
       shift
       ;;
     *)
@@ -61,27 +66,32 @@ while [ $# -gt 0 ]; do
   esac
 done
 
+# The build directory given with -B, and the board given with -DBN_BOARD.
+build_dir=""
+board_given=""
+settings_given=0
+after_b=0
+for arg in ${args[@]+"${args[@]}"}; do
+  if [ $after_b -eq 1 ]; then
+    build_dir="$arg"
+    after_b=0
+    continue
+  fi
+  case "$arg" in
+    -B | --build-dir) after_b=1 ;;
+    --build-dir=*) build_dir="${arg#--build-dir=}" ;;
+    -B?*) build_dir="${arg#-B}" ;;
+    *BN_BOARD=* | *BN_BOARD:*=*) board_given="${arg##*=}" ;;
+    -DSDKCONFIG=*) settings_given=1 ;;
+  esac
+done
+
 # A board other than the X4 and the X3 gets its own build directory and
 # settings. Their options go before the other arguments, since idf.py expects
 # its options first. A build directory given with -B replaces the default
 # one, and the settings go in it.
 if [ -n "$board" ] && [ "$board" != "xteink" ]; then
-  build_dir=""
-  settings_given=0
-  after_b=0
-  for arg in ${args[@]+"${args[@]}"}; do
-    if [ $after_b -eq 1 ]; then
-      build_dir="$arg"
-      after_b=0
-      continue
-    fi
-    case "$arg" in
-      -B | --build-dir) after_b=1 ;;
-      --build-dir=*) build_dir="${arg#--build-dir=}" ;;
-      -B?*) build_dir="${arg#-B}" ;;
-      -DSDKCONFIG=*) settings_given=1 ;;
-    esac
-  done
+  board_given="${board_given:-$board}"
   board_args=("-DBN_BOARD=$board")
   if [ -z "$build_dir" ]; then
     build_dir="$root/app/firmware/build-$board"
@@ -93,11 +103,21 @@ if [ -n "$board" ] && [ "$board" != "xteink" ]; then
   args=(${board_args[@]+"${board_args[@]}"} ${args[@]+"${args[@]}"})
 fi
 
+# The board that the command is for: the one its arguments give, or else the
+# one that the build directory was configured for, which idf.py keeps.
+build_dir="${build_dir:-$root/app/firmware/build}"
+if [ -z "$board_given" ] && [ -f "$build_dir/CMakeCache.txt" ]; then
+  board_given="$(sed -n 's/^BN_BOARD:[A-Z]*=//p' "$build_dir/CMakeCache.txt")"
+fi
+board_given="${board_given:-xteink}"
+
 # Find the port given with -p, in any of its forms, and whether any argument
-# reaches a device.
+# is an action that reaches a device. An argument with a slash or an equals
+# sign is a path or a setting, not an action, whatever words it contains.
 port=""
 port_given=0
 reaches_device=0
+debugs=0
 after_p=0
 for arg in ${args[@]+"${args[@]}"}; do
   if [ $after_p -eq 1 ]; then
@@ -118,10 +138,18 @@ for arg in ${args[@]+"${args[@]}"}; do
       port_given=1
       port="${arg#-p}"
       ;;
-    -*) ;;
-    *flash* | monitor | erase* | *otadata* | efuse*) reaches_device=1 ;;
+    -* | *[/=]*) ;;
+    *flash* | monitor | erase* | *otadata* | efuse* | coredump*) reaches_device=1 ;;
+    openocd | gdb*)
+      reaches_device=1
+      debugs=1
+      ;;
   esac
 done
+if [ $port_given -eq 1 ] && [ -z "$port" ]; then
+  echo "error: -p requires a port, such as -p /dev/cu.usbmodem101" >&2
+  exit 1
+fi
 if [ -n "${ESPPORT:-}" ]; then
   if [ $port_given -eq 1 ] && [ "$port" != "$ESPPORT" ]; then
     echo "error: -p names $port and ESPPORT names $ESPPORT: use only one" >&2
@@ -138,11 +166,35 @@ if [ -n "$device" ]; then
   fi
   port="$("$root/tools/device-port" "$device")"
   args=(-p "$port" ${args[@]+"${args[@]}"})
-elif [ $reaches_device -eq 1 ] && [ $port_given -eq 0 ]; then
-  attached="$("$root/tools/device-port" --count)"
-  if [ "$attached" -gt 1 ]; then
-    echo "error: $attached devices are attached; select one with --device NAME (or -p PORT):" >&2
-    "$root/tools/device-port" --list | sed 's/^/  /' >&2
+fi
+if [ $reaches_device -eq 1 ]; then
+  # OpenOCD looks for a device by its USB vendor and product, which are the
+  # same for every device here, and the debuggers talk to OpenOCD. So neither
+  # --device nor -p selects a device for them.
+  if [ -z "$port" ] || [ $debugs -eq 1 ]; then
+    attached="$("$root/tools/device-port" --list)" || {
+      echo "error: cannot tell which device this command would reach; select its port with -p PORT" >&2
+      exit 1
+    }
+    count="$(grep -c . <<<"$attached" || true)"
+    if [ "$count" -gt 1 ]; then
+      if [ $debugs -eq 1 ]; then
+        echo "error: $count devices are attached, and a debugger cannot select one; leave only one attached:" >&2
+      else
+        echo "error: $count devices are attached; select one with --device NAME (or -p PORT):" >&2
+      fi
+      printf '%s\n' "$attached" | sed 's/^/  /' >&2
+      exit 1
+    fi
+    # Name the port of the one device, so that the command reaches the device
+    # whose board is checked below.
+    if [ -z "$port" ] && [ "$count" -eq 1 ]; then
+      read -r _ _ port _ <<<"$attached"
+      args=(-p "$port" ${args[@]+"${args[@]}"})
+    fi
+  fi
+  if [ -n "$port" ] && ! "$root/tools/device-port" --fits "$port" "$board_given"; then
+    echo "error: this command is for the board $board_given; name the device's board with --board, or another device with --device" >&2
     exit 1
   fi
 fi

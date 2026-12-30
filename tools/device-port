@@ -12,27 +12,40 @@ asks for the device by name:
                                 devices
     tools/device-port --list    the attached devices, one line per device:
                                 its name (or "?" for a device that is not in
-                                the list), its MAC address and its port
+                                the list), its MAC address, its port, and its
+                                board if the list gives one
     tools/device-port --count   how many devices are attached
+    tools/device-port --fits PORT BOARD
+                                prints nothing; fails if the list gives the
+                                device at PORT a board other than BOARD
 
 The names come from a list of the developer's own devices, which stays
 outside the repository because it names that developer's hardware:
 ~/.config/biblionaut/devices, or the file that $BN_DEVICES names. Each line
-holds a name and then the MAC address that the chip's USB serial unit
-reports as its serial number (esptool's `chip-id` reports it too):
+holds a name, the MAC address that the chip's USB serial unit reports as its
+serial number (esptool's `chip-id` reports it too), and, optionally, the
+board whose firmware the device runs, by the name that `tools/idf --board`
+takes:
 
-    x4 02:00:00:00:00:04
-    x3 02:00:00:00:00:03
+    x4 02:00:00:00:00:04 xteink
+    t5 02:00:00:00:00:05 t5
 
-The script ignores everything from a `#` to the end of a line.
+The script ignores everything from a `#` to the end of a line. It rejects a
+list that gives a name or an address twice, because such a list does not
+tell two devices apart.
 
 The script counts only Espressif's USB serial devices, and opens none of
 them: on macOS it reads them from the I/O registry (ioreg), and on Linux
-from the names in /dev/serial/by-id. ($BN_DEVICE_REGISTRY names a file to
-read in place of the I/O registry, and $BN_SERIAL_BY_ID a folder in place of
+from the names in /dev/serial/by-id. A name there holds the device's MAC
+address, so the script prints that name as the port: it stays with the
+device, while the /dev/ttyACM0 it points to goes to whichever device is
+attached first. If the script cannot list the devices, it fails instead of
+reporting that none is attached. ($BN_DEVICE_REGISTRY names a file to read in
+place of the I/O registry, and $BN_SERIAL_BY_ID a folder in place of
 /dev/serial/by-id; the tests set both.)
 """
 
+import glob
 import os
 import platform
 import re
@@ -43,15 +56,21 @@ MAC = re.compile(r"(?:[0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}")
 ESPRESSIF = 0x303A
 
 
+class CannotList(Exception):
+    """The computer did not say which devices are attached."""
+
+
 def ListFile():
     path = os.environ.get("BN_DEVICES") or os.path.expanduser("~/.config/biblionaut/devices")
     return path
 
 
 def Named():
-    """The list of devices by name, as {mac: name} and {name: mac}."""
+    """The list of devices by name, as {mac: name}, {name: mac} and {mac: board}.
+    The last holds only the devices whose line gives a board."""
     by_mac = {}
     by_name = {}
+    boards = {}
     path = ListFile()
     try:
         with open(path, encoding="utf-8") as lines:
@@ -59,14 +78,21 @@ def Named():
                 words = line.split("#", 1)[0].split()
                 if not words:
                     continue
-                if len(words) != 2 or not MAC.fullmatch(words[1]):
-                    sys.exit(f"device-port: {path}, line {number}: expected a name and a MAC address, such as 'x4 02:00:00:00:00:04'")
+                where = f"device-port: {path}, line {number}"
+                if len(words) not in (2, 3) or not MAC.fullmatch(words[1]):
+                    sys.exit(f"{where}: expected a name, a MAC address and optionally a board, such as 'x4 02:00:00:00:00:04 xteink'")
                 name, mac = words[0], words[1].lower()
+                if name in by_name:
+                    sys.exit(f"{where}: an earlier line gives the name '{name}' to another device: give each device one line and a name of its own")
+                if mac in by_mac:
+                    sys.exit(f"{where}: an earlier line names {mac} '{by_mac[mac]}': give each device one line and one name")
                 by_mac[mac] = name
                 by_name[name] = mac
+                if len(words) == 3:
+                    boards[mac] = words[2]
     except FileNotFoundError:
         pass
-    return by_mac, by_name
+    return by_mac, by_name, boards
 
 
 def FromRegistry(text):
@@ -96,44 +122,90 @@ def FromById(folder):
     try:
         names = sorted(os.listdir(folder))
     except FileNotFoundError:
+        # udev makes the folder when the first serial device appears, so a
+        # computer with none attached has no such folder. If /dev has a USB
+        # serial device all the same, udev is not running, as in a container.
+        dev = os.path.dirname(os.path.dirname(folder))
+        unnamed = sorted(glob.glob(f"{dev}/ttyACM*") + glob.glob(f"{dev}/ttyUSB*"))
+        if unnamed:
+            raise CannotList(f"there is no {folder}, which udev makes, and {', '.join(unnamed)} may be any device") from None
         return found
     for name in names:
         if "Espressif" not in name:
             continue
         m = MAC.search(name)
         if m:
-            port = os.path.realpath(os.path.join(folder, name))
-            found.append((m.group(0).lower(), port))
+            found.append((m.group(0).lower(), os.path.join(folder, name)))
     return found
 
 
+def FromIoreg():
+    """(mac, port) for each Espressif USB serial device in the I/O registry."""
+    out = subprocess.run(["ioreg", "-r", "-c", "IOUSBHostDevice", "-l", "-w0"], capture_output=True, text=True)
+    if out.returncode != 0:
+        raise CannotList(f"ioreg failed with status {out.returncode}: {out.stderr.strip()}")
+    return FromRegistry(out.stdout)
+
+
 def Attached():
+    """(mac, port) for each device attached; raises CannotList if the computer
+    does not say."""
     registry = os.environ.get("BN_DEVICE_REGISTRY")
-    if registry:
-        with open(registry, encoding="utf-8") as text:
-            return FromRegistry(text.read())
     by_id = os.environ.get("BN_SERIAL_BY_ID")
-    if by_id:
-        return FromById(by_id)
-    if platform.system() == "Darwin":
-        out = subprocess.run(["ioreg", "-r", "-c", "IOUSBHostDevice", "-l", "-w0"], capture_output=True, text=True)
-        return FromRegistry(out.stdout)
-    return FromById("/dev/serial/by-id")
+    try:
+        if registry:
+            with open(registry, encoding="utf-8") as text:
+                return FromRegistry(text.read())
+        if by_id:
+            return FromById(by_id)
+        if platform.system() == "Darwin":
+            return FromIoreg()
+        return FromById("/dev/serial/by-id")
+    except OSError as error:
+        raise CannotList(str(error)) from error
 
 
-def Describe(attached, by_mac):
-    return [f"{by_mac.get(mac, '?')} {mac} {port}" for mac, port in attached]
+def Describe(attached, by_mac, boards):
+    return [" ".join([by_mac.get(mac, "?"), mac, port, *([boards[mac]] if mac in boards else [])])
+            for mac, port in attached]
+
+
+def SamePort(a, b):
+    """Whether two names are of one port. A name in by-id is a link to the
+    port, and macOS gives each serial device a /dev/tty. and a /dev/cu. name."""
+    def Resolved(port):
+        return re.sub(r"^/dev/tty\.", "/dev/cu.", os.path.realpath(port))
+    return Resolved(a) == Resolved(b)
+
+
+def Fits(port, board, attached, by_mac, boards):
+    """Whether the device at `port` can be one of the board `board`: false only
+    if the list gives the device another board."""
+    for mac, where in attached:
+        if SamePort(port, where) and boards.get(mac, board) != board:
+            print(f"device-port: {ListFile()} gives {by_mac[mac]}, at {port}, the board '{boards[mac]}', not '{board}'", file=sys.stderr)
+            return False
+    return True
 
 
 def main(arguments):
-    if len(arguments) != 1 or arguments[0] in ("-h", "--help"):
+    fits = len(arguments) == 3 and arguments[0] == "--fits"
+    if (len(arguments) != 1 and not fits) or arguments[0] in ("-h", "--help"):
         print(__doc__.strip())
         return 0 if arguments and arguments[0] in ("-h", "--help") else 2
-    by_mac, by_name = Named()
-    attached = Attached()
+    by_mac, by_name, boards = Named()
+    try:
+        attached = Attached()
+    except CannotList as why:
+        print(f"device-port: cannot list the attached devices: {why}", file=sys.stderr)
+        # --fits rejects only a device that it knows to be of another board,
+        # so a port given by hand still works on a computer that lists nothing.
+        return 0 if fits else 1
     what = arguments[0]
+    if fits:
+        return 0 if Fits(arguments[1], arguments[2], attached, by_mac, boards) else 1
     if what == "--list":
-        for line in Describe(attached, by_mac):
+        for line in Describe(attached, by_mac, boards):
             print(line)
         return 0
     if what == "--count":
@@ -146,7 +218,7 @@ def main(arguments):
     ports = [port for mac, port in attached if mac == by_name[what]]
     if len(ports) != 1:
         print(f"device-port: '{what}' ({by_name[what]}) is not attached. Attached:", file=sys.stderr)
-        for line in Describe(attached, by_mac) or ["(nothing)"]:
+        for line in Describe(attached, by_mac, boards) or ["(nothing)"]:
             print(f"  {line}", file=sys.stderr)
         return 1
     print(ports[0])

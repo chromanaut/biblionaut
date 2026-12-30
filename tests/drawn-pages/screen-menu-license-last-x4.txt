@@ -1,0 +1,27 @@
+screen menu-license-last --device x4 --margin 8 --size 30
+image screen-menu-license-last-x4.png: 480x800, x4, margin 8, 4 levels: glyphs 414, checksum c7c1f174
+text 20 35 131 sans bold 26 |ESP-IDF
+area 0 54 480 57 ink 3
+text 22 93 459 sans regular 22 |use this ﬁle except in compliance with the
+text 22 123 413 sans regular 22 |License. You may obtain a copy of the
+text 22 153 125 sans regular 22 |License at
+text 22 213 453 sans regular 22 |http://www.apache.org/licenses/LICENSE-
+text 21 243 51 sans regular 22 |2.0
+text 22 303 400 sans regular 22 |Unless required by applicable law or
+text 21 333 449 sans regular 22 |agreed to in writing, software distributed
+text 22 363 457 sans regular 22 |under the License is distributed on an "AS
+text 21 393 408 sans regular 22 |IS" BASIS, WITHOUT WARRANTIES OR
+text 21 423 374 sans regular 22 |CONDITIONS OF ANY KIND, either
+text 21 453 426 sans regular 22 |express or implied. See the License for
+text 20 483 349 sans regular 22 |the speciﬁc language governing
+text 22 513 419 sans regular 22 |permissions and limitations under the
+text 22 543 103 sans regular 22 |License.
+area 0 711 480 713 ink 3
+text 22 743 162 sans regular 22 |Page 15 of 15
+area 0 755 480 758 ink 3
+area 120 755 122 800 ink 2
+area 240 755 242 800 ink 2
+area 360 755 362 800 ink 2
+text 37 788 84 sans regular 22 |Back
+text 268 788 332 sans regular 22 |‹ Page
+text 390 788 452 sans regular 22 |Page ›

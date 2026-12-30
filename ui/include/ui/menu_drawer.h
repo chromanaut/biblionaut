@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <span>
 #include <string_view>
@@ -13,6 +14,7 @@
 #include "ui/menu.h"
 #include "ui/page_parts.h"
 #include "ui/part_spots.h"
+#include "ui/prose_lines.h"
 #include "ui/row_picture.h"
 #include "ui/screen_text.h"
 
@@ -71,6 +73,11 @@ struct TextSample {
 // Draw() and DrawRows() return where they drew each part (Spots, PartSpots), so
 // that the screen can tell what a finger landed on. The drawer leaves out a row
 // that does not fit on the page.
+//
+// A list of prose (MenuSource::MenuProse()) has the lines of a long text for
+// its rows: each a line high, in the room that BreakProse() broke the text for,
+// with no line between two of them, no mark, and nothing for a finger to land
+// on. Its title bar, foot and hints are those of any list.
 //
 // A note has its title in bold, with a line under it, and its text below them.
 // The drawer breaks each into lines at its spaces, with as many words on a line
@@ -168,6 +175,15 @@ class MenuDrawer final {
   // Clears `panel` and draws the page of the list that `menu` shows into it.
   // The menu must be open. Returns where it drew the list's parts.
   Spots Draw(const Menu& menu, GlyphPanel& panel, std::uint16_t margin, const Frame& frame) noexcept;
+  // Breaks a text into the lines that Draw() gives a list of prose
+  // (MenuSource::MenuProse()) on the page that `panel` holds, and puts them in
+  // `lines` in place of what it held. The text has `paragraphs` paragraphs, and
+  // `paragraphAt` returns each. Every line has the same width: the room between
+  // the margins that is clear of the page's corners as far down as the lines
+  // reach. A screen calls this before Draw(), and again if the page or its frame
+  // changes.
+  void BreakProse(std::size_t paragraphs, const std::function<std::string_view(std::size_t)>& paragraphAt,
+                  GlyphPanel& panel, std::uint16_t margin, const Frame& frame, ProseLines& lines) noexcept;
   // The room that Draw() gives a list's rows on the page that `panel` holds
   // (Spots::room), without drawing anything: so a screen can find which page
   // of a list Draw() would draw (Menu::PageIn()) before it has the rows' text.

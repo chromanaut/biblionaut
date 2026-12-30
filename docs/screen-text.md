@@ -28,6 +28,7 @@ The [menu drawer](menus.md#drawing-a-menu) and the [parts of a page](page-parts.
 - **It breaks a text into lines at its spaces** (`PlaceLines()`), with as many words on a line as fit in the room, and as many lines as end above a given row.
   `CountLines()` returns how many lines that takes, for text that stands on the page's foot.
   It cuts a word that is too long for a line by itself off at the room's right edge.
+  `LineEnd()` returns where one line ends, for a caller that keeps a long text's lines itself ([Prose](menus.md#prose)).
 - **It lays out a paragraph as a page of a book has it** (`PlaceParagraph()`), for a sample of a book's text, such as the one on the menu's [Text page](book-menu.md#the-text-page).
   The paragraph setter that lays out the pages breaks its lines and its words ([The paragraph setter](paragraph-setter.md)), and the face setting answers what it answers for a paragraph about which the book says nothing: how its lines are aligned, as the reader chose, how high they are, and what a hyphen costs.
   Its caller lends the setter: the book viewer's page finder has one, which does nothing while the menu is open (`PageFinder::LendSetter()`).

@@ -25,7 +25,7 @@ using Result = bn::ui::Menu::Result;
 // The source keeps each list's items, and records what was chosen.
 class FakeSource final : public bn::ui::MenuSource {
  public:
-  enum : std::uint8_t { kTop, kFont, kSize, kTypeface, kEmpty, kDeep };
+  enum : std::uint8_t { kTop, kFont, kSize, kTypeface, kEmpty, kDeep, kProse };
 
   struct Entry {
     std::string label;
@@ -49,6 +49,9 @@ class FakeSource final : public bn::ui::MenuSource {
                     {"Again too", {.kind = MenuItem::Kind::kList, .list = kDeep}}};
   }
 
+  // Gives the list of prose `count` lines.
+  void WriteProse(std::size_t count) { lists[kProse].assign(count, {"a line", {.kind = MenuItem::Kind::kText}}); }
+
   std::string MenuTitle(std::uint16_t list) const override { return "list " + std::to_string(list); }
   std::size_t MenuCount(std::uint16_t list) const override { return lists[list].size(); }
   MenuText MenuTextAt(std::uint16_t list, std::size_t index) const override {
@@ -57,6 +60,7 @@ class FakeSource final : public bn::ui::MenuSource {
   bool MenuSingleLine(std::uint16_t) const override { return singleLine; }
   bool MenuAllSecond(std::uint16_t) const override { return allSecond; }
   bool MenuRepeatsHeadings(std::uint16_t) const override { return repeatsHeadings; }
+  bool MenuProse(std::uint16_t list) const override { return list == kProse; }
   MenuItem MenuItemAt(std::uint16_t list, std::size_t index) const override {
     ++itemsRead;
     return lists[list][index].item;
@@ -76,7 +80,7 @@ class FakeSource final : public bn::ui::MenuSource {
   bool allSecond = false;
   bool repeatsHeadings = false;
   mutable std::size_t itemsRead = 0;
-  std::vector<Entry> lists[6];
+  std::vector<Entry> lists[7];
   std::vector<std::string> chosen;
   MenuAfter after = MenuAfter::kClose;
 };
@@ -155,6 +159,81 @@ TEST(Menu, PagesOfRowsWithSecondLinesMatchMeasuredPagesWithoutReadingItems) {
       EXPECT_EQ(page.number, measured.number);
     }
   }
+}
+
+// Room for 13 lines of prose on a page without a foot and 10 on a page with
+// one, and for 3 rows.
+constexpr MenuRoom kProseRoom = {.whole = 100, .footed = 80, .row = 30, .most = 3, .line = 7, .proseSpace = 4};
+
+TEST(Menu, GivesAPageOfProseAsManyLinesAsFitUnderItsSpace) {
+  FakeSource source;
+  Menu menu(source);
+  menu.Open(FakeSource::kProse);
+  // Every line on one page, while they fit without a foot.
+  source.WriteProse(13);
+  Menu::Page page = menu.PageIn(kProseRoom);
+  EXPECT_EQ(page.pages, 1U);
+  EXPECT_EQ(page.count, 13U);
+  // Otherwise as many as fit above a foot, however many rows a page may have.
+  source.WriteProse(14);
+  page = menu.PageIn(kProseRoom);
+  EXPECT_EQ(page.pages, 2U);
+  EXPECT_EQ(page.first, 0U);
+  EXPECT_EQ(page.count, 10U);
+  EXPECT_EQ(page.after, 10U);
+  EXPECT_EQ(page.before, 10U);
+  source.WriteProse(95);
+  menu.MarkAt(94);
+  page = menu.PageIn(kProseRoom);
+  EXPECT_EQ(page.pages, 10U);
+  EXPECT_EQ(page.number, 9U);
+  EXPECT_EQ(page.first, 90U);
+  EXPECT_EQ(page.count, 5U);
+  EXPECT_EQ(page.before, 80U);
+  EXPECT_EQ(page.after, 0U);
+  EXPECT_EQ(source.itemsRead, 0U);
+  // A page too short for a line still has one.
+  page = menu.PageIn({.whole = 9, .footed = 5, .row = 30, .most = 3, .line = 7, .proseSpace = 4});
+  EXPECT_EQ(page.pages, 95U);
+  EXPECT_EQ(page.count, 1U);
+  // A text without lines, as before a screen has broken it, has one empty page.
+  source.WriteProse(0);
+  page = menu.PageIn(kProseRoom);
+  EXPECT_EQ(page.pages, 1U);
+  EXPECT_EQ(page.count, 0U);
+}
+
+TEST(Menu, TurnsThePagesOfProseWithEveryActionThatMovesAndChoosesNothingInIt) {
+  FakeSource source;
+  source.WriteProse(25);
+  Menu menu(source);
+  menu.Open(FakeSource::kProse);
+  menu.UseRoom(kProseRoom);
+  const auto first = [&menu] { return menu.ShownPage().first; };
+  EXPECT_EQ(menu.Act(Action::kNext), Result::kMoved);
+  EXPECT_EQ(first(), 10U);
+  EXPECT_EQ(menu.Act(Action::kNextChapter), Result::kMoved);
+  EXPECT_EQ(first(), 20U);
+  // The page after the last is the first, and the page before the first is the last.
+  EXPECT_EQ(menu.Act(Action::kNext), Result::kMoved);
+  EXPECT_EQ(first(), 0U);
+  EXPECT_EQ(menu.Act(Action::kPrevious), Result::kMoved);
+  EXPECT_EQ(first(), 20U);
+  EXPECT_EQ(menu.Act(Action::kPreviousChapter), Result::kMoved);
+  EXPECT_EQ(first(), 10U);
+  EXPECT_EQ(menu.Act(Action::kSelect), Result::kNothing);
+  EXPECT_EQ(first(), 10U);
+  EXPECT_TRUE(source.chosen.empty());
+  EXPECT_EQ(menu.Tap(TapOn(menu, MenuTap::Kind::kItem, 12)), Result::kNothing);
+  EXPECT_EQ(menu.Tap(TapOn(menu, MenuTap::Kind::kLater, menu.ShownPage().after)), Result::kMoved);
+  EXPECT_EQ(first(), 20U);
+
+  // A text on one page has no page to turn to.
+  source.WriteProse(13);
+  EXPECT_EQ(menu.Act(Action::kNext), Result::kNothing);
+  EXPECT_EQ(menu.Act(Action::kPrevious), Result::kNothing);
+  EXPECT_EQ(first(), 0U);
+  EXPECT_EQ(menu.Act(Action::kBack), Result::kClosed);
 }
 
 TEST(Menu, KeepsAHeadingOnThePageOfTheRowUnderIt) {

@@ -61,13 +61,15 @@ The screens, whose names [Drawing a screen](pages.md#drawing-a-screen) explains:
 | `menu-reset` | X4, size 30, ragged | Confirmation before clearing all reading history |
 | `menu-streaks` | X3, size 30, ragged | Weekly totals and reading streaks |
 | `menu-lifetime` | X4, size 30, ragged | Lifetime totals and the link to manage statistics |
+| `menu-license` | Each device, size 30 | Prose: the first page of a license text, whose lines fill the room that the device has |
+| `menu-license-last` | X4, size 30 | The last page of that text, which the text does not fill |
 | `menu-books-tabs` | X4, size 34 | The library with the mark on its tabs, and what the buttons then do |
 | `menu-no-books` | Each device, size 34 | A note under tabs, and what the reader can do about it: a hint over a button, or a row to tap |
 | `menu-settings` | Each device, size 34 | The settings beside the library, with the rows that each device has and no title bar |
 | `menu-books` | Each device, size 34 | The library under its tabs: the open book with a white cover, its part and its bar, and a book of every other kind, one with a cover and one with an empty frame |
 | `menu-light` | T5, size 30 | One slider, with no mark |
 
-The first twelve have every part that the [menu drawer](menus.md#drawing-a-menu) draws, in every state, and the script draws them on five devices:
+The first twelve have every part that the [menu drawer](menus.md#drawing-a-menu) draws but prose, in every state, and the script draws them, and the prose of `menu-license`, on five devices:
 
 - the X4 and the X3, which have a row of buttons below the page, and so a strip that says what each button does;
 - the T5, the A4 and the Metalio E-Ink 4, which have a touch panel, and so Back, a foot to tap, and buttons beside a slider.

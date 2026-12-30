@@ -37,6 +37,7 @@ add_library(bn_reader_base STATIC
   src/import_ahead.cpp
   src/import_ahead_chooser.cpp
   src/library_index.cpp
+  src/license_texts.cpp
   src/menu_contents.cpp
   src/title_reader.cpp
   src/page_count.cpp
@@ -58,6 +59,26 @@ add_library(bn_reader_base STATIC
   src/stats_store.cpp
   src/storage_meter.cpp)
 target_include_directories(bn_reader_base PUBLIC include)
+# Writes the license texts that the About list shows as the tables that
+# license_texts.cpp compiles in (third_party/licenses/texts.cmake). The build
+# looks for new texts each time it runs.
+set(bn_license_dir "${CMAKE_CURRENT_BINARY_DIR}/licenses")
+set(bn_license_texts "${BN_ROOT}/third_party/licenses/about")
+file(GLOB bn_license_files CONFIGURE_DEPENDS "${bn_license_texts}/*.txt")
+set(bn_license_tables "")
+foreach(table bytes paragraphs numbers names)
+  list(APPEND bn_license_tables "${bn_license_dir}/license_${table}.inc")
+endforeach()
+add_custom_command(
+  OUTPUT ${bn_license_tables}
+  COMMAND "${CMAKE_COMMAND}" "-DTEXTS=${bn_license_texts}" "-DBYTES=${bn_license_dir}/license_bytes.inc"
+          "-DPARAGRAPHS=${bn_license_dir}/license_paragraphs.inc" "-DNUMBERS=${bn_license_dir}/license_numbers.inc"
+          "-DNAMES=${bn_license_dir}/license_names.inc" -P "${BN_ROOT}/third_party/licenses/texts.cmake"
+  DEPENDS ${bn_license_files} "${BN_ROOT}/third_party/licenses/texts.cmake"
+  COMMENT "Writing the license texts that the About list shows"
+  VERBATIM)
+target_sources(bn_reader_base PRIVATE ${bn_license_tables})
+set_source_files_properties(src/license_texts.cpp PROPERTIES INCLUDE_DIRECTORIES "${bn_license_dir}")
 # A definition that a header of the reader reads goes on bn_reader_base, which
 # passes it to bn_reader and to everything that uses the reader. Set on
 # bn_reader alone, it would leave the two libraries with different versions of
@@ -96,6 +117,7 @@ add_library(bn_reader STATIC
   src/library_cover.cpp
   src/library_covers.cpp
   src/library_screen.cpp
+  src/license_page.cpp
   src/page_chrome.cpp
   src/page_drawer.cpp
   src/page_memory.cpp

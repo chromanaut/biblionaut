@@ -725,11 +725,12 @@ It has two parts:
 
 - **Included in Biblionaut** lists each project whose code or tables ship in a firmware, with its license.
   The project's entry here says "linked" or "table" after "Shipped in firmware".
+  The project's row opens its license text ([License texts](docs/book-menu.md#license-texts)).
 - **With thanks to** lists each project that taught us only a method or a value.
   It names no license, because no code from these projects ships.
 
-When you add a licensed project that ships in a firmware, add a row to `reader/src/about.cpp` too; a test compares the two.
-The list leaves out the license texts, which go beside the firmware.
+When you add a licensed project that ships in a firmware, add a row to `reader/src/about.cpp` too, with the names of its license texts; tests compare the rows with the entries here and with the table of `tools/firmware-notices.py`.
+The list does not replace the notices, which go beside the firmware: it shows each project's license, without the copyright years of each file, and only the main terms of picolibc.
 
 ## Notices that go with a firmware
 
@@ -745,6 +746,11 @@ Give both files to whoever you give a firmware and its fonts to ([Give someone a
 When you add a project whose code or tables ship in a firmware, add it to the table in `tools/firmware-notices.py` as well.
 A test compares the table with the entries here.
 The license texts that no download brings with it are in `third_party/licenses`, each copied from its project's own license file, or from the header that states the license.
+
+A device shows the license texts of the projects that it includes in its About list.
+`third_party/licenses/about` keeps those texts in the form that a device shows, each paragraph on one line, because the desktop build has no ESP-IDF to read them from.
+After you add a project, or update ESP-IDF or its toolchain, run `tools/firmware-notices.py --shown BUILD` on a firmware build, read what changed in that folder, and commit it.
+A firmware build fails while a kept text is not what its files give ([The notices](docs/building.md#the-notices)).
 
 ## Fonts in a firmware
 

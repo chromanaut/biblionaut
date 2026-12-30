@@ -26,6 +26,7 @@
 #include "ui/menu.h"
 #include "ui/page_parts.h"
 #include "ui/part_spots.h"
+#include "ui/prose_lines.h"
 #include "ui/row_picture.h"
 #include "ui/screen_text.h"
 
@@ -324,6 +325,149 @@ TEST(MenuDrawer, KeepsTheMiddleRowsAndTouchTargetsAtTheirUsualWidth) {
   const auto band = fixture.TextBetween(500, 600);
   EXPECT_GE(LeftmostOf(band), 34);
   EXPECT_LE(RightmostOf(band), Fixture::kWidth - 34);
+}
+
+// A text as a list of prose: an item for each of the lines that the drawer
+// breaks its paragraphs into.
+class ProseSource final : public bn::ui::MenuSource {
+ public:
+  explicit ProseSource(std::vector<std::string> paragraphs) : paragraphs_(std::move(paragraphs)) {}
+
+  // Breaks the text for the fixture's page, drawn with `frame`.
+  void Break(Fixture& fixture, const Frame& frame = {}) {
+    fixture.drawer.BreakProse(
+        paragraphs_.size(), [this](std::size_t index) { return std::string_view(paragraphs_[index]); }, fixture.panel,
+        Fixture::kMargin, frame, lines);
+  }
+  // The words on the line at `index`.
+  std::size_t WordsOn(std::size_t index) const {
+    const std::string line = MenuTextAt(0, index).label;
+    return line.empty() ? 0 : static_cast<std::size_t>(1 + std::ranges::count(line, ' '));
+  }
+
+  std::string MenuTitle(std::uint16_t /*list*/) const override { return "Terms"; }
+  std::size_t MenuCount(std::uint16_t /*list*/) const override { return lines.Count(); }
+  MenuItem MenuItemAt(std::uint16_t /*list*/, std::size_t /*index*/) const override {
+    return {.kind = MenuItem::Kind::kText};
+  }
+  MenuText MenuTextAt(std::uint16_t /*list*/, std::size_t index) const override {
+    const bn::ui::ProseLines::Line line = lines.At(index);
+    return {.label = std::string(bn::ui::ProseLines::In(paragraphs_[line.paragraph], line))};
+  }
+  bool MenuProse(std::uint16_t /*list*/) const override { return true; }
+  MenuAfter MenuChoose(std::uint16_t /*list*/, std::size_t /*index*/) override { return MenuAfter::kStay; }
+
+  bn::ui::ProseLines lines;
+
+ private:
+  std::vector<std::string> paragraphs_;
+};
+
+// The top of the line of prose at `line` on its page: under the space that the
+// drawer leaves below the title bar, in lines 24 pixels tall.
+constexpr std::int32_t ProseTop(std::int32_t line) { return Fixture::kRowsTop + 9 + (24 * line); }
+
+TEST(MenuDrawer, DrawsProseAsLinesOfTextWithNothingBetweenThemAndNothingToTap) {
+  Fixture fixture;
+  ProseSource source({SampleOf(7), "", SampleOf(2)});
+  source.Break(fixture);
+  // Three words fill a line.
+  ASSERT_EQ(source.lines.Count(), 5U);
+  Menu menu(source);
+  menu.Open(0);
+  const MenuDrawer::Spots spots = fixture.Draw(menu);
+  const std::array<std::size_t, 5> letters = {27, 27, 9, 0, 18};
+  for (std::int32_t line = 0; line < 5; ++line) {
+    const auto text = fixture.TextBetween(ProseTop(line), ProseTop(line + 1));
+    EXPECT_EQ(text.size(), letters.at(static_cast<std::size_t>(line))) << line;
+    if (!text.empty()) {
+      EXPECT_EQ(LeftmostOf(text), Fixture::kLeft) << line;
+      EXPECT_LE(RightmostOf(text), Fixture::kRight) << line;
+    }
+  }
+  EXPECT_TRUE(fixture.TextBetween(ProseTop(5), Fixture::kHeight).empty());
+  // No row, so no line between two rows, no mark around one and nothing to tap.
+  EXPECT_EQ(spots.parts.count, 0U);
+  EXPECT_TRUE(fixture.Inverted().empty());
+  for (const Placed& piece : fixture.panel.Glyphs()) {
+    EXPECT_FALSE(piece.kind == Placed::Kind::kInk && piece.y >= Fixture::kRowsTop) << piece.y;
+  }
+  EXPECT_EQ(spots.At(Fixture::kWidth / 2, ProseTop(1)).kind, MenuTap::Kind::kNothing);
+}
+
+TEST(MenuDrawer, DividesProseIntoPagesOfTheLinesThatFitAboveTheFoot) {
+  Fixture fixture;
+  // A line for each paragraph. A page without a foot has 600 - 47 = 553 pixels
+  // for them, less 18 above and below: 22 lines. With a foot 33 high, 20.
+  ProseSource source(std::vector<std::string>(23, "abcdefghi"));
+  source.Break(fixture);
+  ASSERT_EQ(source.lines.Count(), 23U);
+  Menu menu(source);
+  menu.Open(0);
+  MenuDrawer::Spots spots = fixture.Draw(menu);
+  EXPECT_EQ(spots.first, 0U);
+  EXPECT_EQ(spots.after, 20U);
+  EXPECT_EQ(fixture.TextBetween(ProseTop(0), ProseTop(20)).size(), 180U);
+  EXPECT_TRUE(fixture.TextBetween(ProseTop(20), Fixture::kHeight - Fixture::kFoot).empty());
+  EXPECT_FALSE(fixture.TextBetween(Fixture::kHeight - Fixture::kFoot, Fixture::kHeight).empty());
+  menu.UseRoom(spots.room);
+  EXPECT_EQ(menu.Act(bn::ui::Action::kNext), Menu::Result::kMoved);
+  spots = fixture.Draw(menu);
+  EXPECT_EQ(spots.first, 20U);
+  EXPECT_EQ(fixture.TextBetween(ProseTop(0), ProseTop(20)).size(), 27U);
+
+  // One line fewer fits on a page without a foot.
+  ProseSource whole(std::vector<std::string>(22, "abcdefghi"));
+  whole.Break(fixture);
+  Menu one(whole);
+  one.Open(0);
+  spots = fixture.Draw(one);
+  EXPECT_EQ(fixture.TextBetween(ProseTop(0), ProseTop(22)).size(), 198U);
+  EXPECT_TRUE(fixture.TextBetween(ProseTop(22), Fixture::kHeight).empty());
+}
+
+TEST(MenuDrawer, KeepsProseClearOfTheCornersThatItsLinesReach) {
+  Fixture fixture(Fixture::kHeight, 64);
+  const Frame frame = {.touch = true};
+  // Above a foot, the lines end 57 pixels from the page's end, where the corners
+  // take 3 pixels: less than the 16 that a row's text leaves.
+  ProseSource paged({SampleOf(90)});
+  paged.Break(fixture, frame);
+  ASSERT_EQ(paged.lines.Count(), 30U);
+  Menu menu(paged);
+  menu.Open(0);
+  fixture.Draw(menu, frame);
+  auto text = fixture.TextBetween(ProseTop(0), ProseTop(19));
+  EXPECT_EQ(LeftmostOf(text), Fixture::kLeft);
+  EXPECT_EQ(RightmostOf(text), Fixture::kLeft + 278);
+
+  // A text that fills one page beyond where its foot would be reaches the
+  // corners, which leave 272 pixels, room for two words.
+  ProseSource low(std::vector<std::string>(20, SampleOf(2)));
+  low.Break(fixture, frame);
+  ASSERT_EQ(low.lines.Count(), 20U);
+  EXPECT_EQ(low.WordsOn(0), 2U);
+  Menu lowMenu(low);
+  lowMenu.Open(0);
+  fixture.Draw(lowMenu, frame);
+  text = fixture.TextBetween(ProseTop(0), ProseTop(20));
+  EXPECT_EQ(text.size(), 360U);
+  EXPECT_EQ(LeftmostOf(text), 64);
+  EXPECT_LE(RightmostOf(text), Fixture::kWidth - 64);
+
+  // A text that would fill such a page in the wider room, and fills more than
+  // the page in the narrower one, keeps the narrower lines on its pages.
+  ProseSource between({SampleOf(63)});
+  between.Break(fixture, frame);
+  EXPECT_EQ(between.WordsOn(0), 2U);
+  EXPECT_EQ(between.lines.Count(), 32U);
+  Menu betweenMenu(between);
+  betweenMenu.Open(0);
+  const MenuDrawer::Spots spots = fixture.Draw(betweenMenu, frame);
+  EXPECT_EQ(spots.after, 19U);
+  text = fixture.TextBetween(ProseTop(0), ProseTop(19));
+  EXPECT_EQ(LeftmostOf(text), Fixture::kLeft);
+  EXPECT_EQ(RightmostOf(text), Fixture::kLeft + 183);
 }
 
 TEST(MenuDrawer, DrawsATitleOverALineAndARowForEachItemUnderIt) {

@@ -131,6 +131,7 @@ void BookMenu::Open(std::span<const Footnote> footnotes, bool notesOnly) noexcep
   hasDaily_ = owner_.MenuDay(0).number != 0;
   deviceMenu_.Open();
   static_cast<void>(deviceMenu_.SyncLight());
+  license_.Follow(std::nullopt, false);
   menu_.Open(notesOnly ? kFootnotes : kTop);
 }
 
@@ -167,6 +168,7 @@ BookMenu::Took BookMenu::Take(const ui::ScreenPress& press) noexcept {
     resetResult_ = ResetResult::kNone;
     deviceMenu_.Entered(TheMenu().List());
   }
+  license_.Follow(IsOpen() ? std::optional(TheMenu().List()) : std::nullopt, result == ui::Menu::Result::kEntered);
   return TookOf(result);
 }
 
@@ -194,6 +196,9 @@ void BookMenu::Draw(ui::MenuDrawer& drawer, ui::GlyphPanel& panel, std::uint16_t
     const auto text = owner_.MenuChosen().bodySizes.Valid() ? kRuntimeSample : kTextSample;
     sample = {.text = text, .page = page, .margin = menu_.Page().ValueAt(kMarginRow)};
   }
+  if (!menu_.PageOpen() && license_.Has(TheMenu().List())) {
+    license_.Prepare(drawer, panel, margin, menu_.Lists().ListFrame());
+  }
   menu_.Draw(drawer, panel, margin, sample);
 }
 
@@ -217,6 +222,17 @@ void BookMenu::LogShown() noexcept {
   if (LightOpen()) {
     line.Text("book: menu: ");
     deviceMenu_.AddLight(line);
+    stream_.SendText(line.View());
+    return;
+  }
+  if (license_.Has(TheMenu().List())) {
+    line.Text("book: menu: the license of ")
+        .Text(ShownTitle())
+        .Text(", ")
+        .Count(ShownCount(), " line", " lines")
+        .Text(license_.Cut() ? ", cut short for lack of memory" : "")
+        .Text(", from line ")
+        .Number(TheMenu().ShownPage().first + 1);
     stream_.SendText(line.View());
     return;
   }
@@ -258,6 +274,9 @@ std::string BookMenu::MenuTitle(std::uint16_t list) const {
   if (IsStatsList(list)) {
     return StatsTitle(list);
   }
+  if (license_.Has(list)) {
+    return std::string(license_.Title());
+  }
   switch (list) {
     case kTop:
       return "Menu";
@@ -279,6 +298,9 @@ std::size_t BookMenu::MenuCount(std::uint16_t list) const {
   }
   if (IsStatsList(list)) {
     return StatsCount(list);
+  }
+  if (license_.Has(list)) {
+    return license_.Lines();
   }
   switch (list) {
     case kTop:
@@ -344,9 +366,12 @@ ui::MenuText BookMenu::MenuTextAt(std::uint16_t list, std::size_t index) const {
     case kContents:
       return {.label = owner_.MenuEntryLabel(index), .indent = owner_.MenuEntryDepth(index)};
     case kAbout:
-      return AboutTextAt(aboutDevice_, index);
+      return license_.AboutTextAt(aboutDevice_, index);
     default:
       break;
+  }
+  if (license_.Has(list)) {
+    return {.label = license_.LineAt(index)};
   }
   return {};
 }
@@ -365,9 +390,10 @@ std::string_view BookMenu::MenuVerb(std::uint16_t list) const {
     case kContents:
       return "Go";
     case kAbout:
-      return {};  // Its rows do nothing.
+      return LicensePage::AboutVerb(aboutDevice_, TheMenu().Mark());
     default:
-      return "Choose";
+      // Nothing in a license text is chosen.
+      return license_.Has(list) ? std::string_view{} : "Choose";
   }
 }
 
@@ -417,11 +443,12 @@ ui::MenuItem BookMenu::MenuItemAt(std::uint16_t list, std::size_t index) const {
     case kContents:
       return {.kind = ui::MenuItem::Kind::kOption, .current = index == owner_.MenuChosen().entry};
     case kAbout:
-      return AboutItemAt(aboutDevice_, index);
+      return license_.AboutItemAt(aboutDevice_, index);
     default:
       break;
   }
-  return {};
+  // A line of a license text, or nothing.
+  return {.kind = ui::MenuItem::Kind::kText};
 }
 
 ui::MenuAfter BookMenu::MenuChoose(std::uint16_t list, std::size_t index) {

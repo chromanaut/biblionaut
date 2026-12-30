@@ -13,6 +13,7 @@
 #include <utility>
 
 #include "draw/font.h"
+#include "reader/license_texts.h"
 #include "reader/version.h"
 #include "ui/menu.h"
 
@@ -28,55 +29,96 @@ constexpr std::array kOwnRows = {OwnRow::kVersion, OwnRow::kCommit, OwnRow::kDev
 constexpr std::string_view kMit = "MIT License";
 constexpr std::string_view kApache = "Apache License 2.0";
 
+// picolibc's own list of its files' terms would fill hundreds of pages, so its
+// page shows the terms of picolibc and of newlib, which most of its files have.
+constexpr std::string_view kPicolibcRest =
+    "picolibc has files by many other authors, most of them under terms like these. The notices that come with a "
+    "firmware, in biblionaut-notices.txt, list the terms of every file.";
+
 // The included projects come first: linked software, then data, then panel
 // tables. The projects that we learned from follow, without a license. The menu
 // truncates long lines, so each line has at most 38 characters, which fit on
 // every device.
 constexpr std::array kAcknowledgements = {
-    Acknowledgement{.name = "ESP-IDF", .use = "System software", .license = kApache, .holder = "Espressif Systems"},
+    Acknowledgement{.name = "ESP-IDF",
+                    .use = "System software",
+                    .license = kApache,
+                    .holder = "Espressif Systems",
+                    .texts = "apache-2.0"},
+    Acknowledgement{.name = "FreeRTOS",
+                    .use = "Tasks",
+                    .license = kMit,
+                    .holder = "Amazon.com, Inc. or its affiliates",
+                    .texts = "freertos"},
     Acknowledgement{
-        .name = "FreeRTOS", .use = "Tasks", .license = kMit, .holder = "Amazon.com, Inc. or its affiliates"},
-    Acknowledgement{.name = "FatFs", .use = "Memory card", .license = "FatFs License", .holder = "ChaN"},
+        .name = "FatFs", .use = "Memory card", .license = "FatFs License", .holder = "ChaN", .texts = "fatfs"},
+    Acknowledgement{.name = "OpenBSD's SD card driver",
+                    .use = "Memory card",
+                    .license = "ISC License",
+                    .holder = "Uwe Stuehler",
+                    .texts = "openbsd-sdmmc"},
     Acknowledgement{
-        .name = "OpenBSD's SD card driver", .use = "Memory card", .license = "ISC License", .holder = "Uwe Stuehler"},
-    Acknowledgement{.name = "TLSF", .use = "Memory", .license = "BSD 3-Clause License", .holder = "Matthew Conte"},
-    Acknowledgement{.name = "Mbed TLS", .use = "Checksums", .license = kApache, .holder = "The Mbed TLS Contributors"},
+        .name = "TLSF", .use = "Memory", .license = "BSD 3-Clause License", .holder = "Matthew Conte", .texts = "tlsf"},
+    Acknowledgement{.name = "Mbed TLS",
+                    .use = "Checksums",
+                    .license = kApache,
+                    .holder = "The Mbed TLS Contributors",
+                    .texts = "apache-2.0"},
     Acknowledgement{.name = "UBSan runtime",
                     .use = "Error checks",
                     .license = "BSD 2-Clause License",
-                    .holder = "Linaro Limited, Jiří Zárevúcky"},
+                    .holder = "Linaro Limited, Jiří Zárevúcky",
+                    .texts = "ubsan"},
     Acknowledgement{.name = "RISC-V headers",
                     .use = "Processor",
                     .license = "BSD 3-Clause License",
-                    .holder = "The University of California"},
+                    .holder = "The University of California",
+                    .texts = "riscv-csr riscv-encoding"},
     Acknowledgement{.name = "Xtensa support code",
                     .use = "Processor",
                     .license = kMit,
-                    .holder = "Cadence Design Systems, Tensilica"},
+                    .holder = "Cadence Design Systems, Tensilica",
+                    .texts = "xtensa-context xtensa-core-isa"},
     Acknowledgement{.name = "GCC's runtime libraries",
                     .use = "C++",
                     .license = "GPL 3.0 with an exception",
-                    .holder = "Free Software Foundation"},
+                    .holder = "Free Software Foundation",
+                    .texts = "gcc-runtime-exception libstdcxx"},
     Acknowledgement{.name = "picolibc",
                     .use = "C library",
                     .license = "BSD licenses",
-                    .holder = "Keith Packard, Red Hat and others"},
-    Acknowledgement{.name = "Expat", .use = "Reading XML", .license = kMit, .holder = "Expat maintainers and others"},
+                    .holder = "Keith Packard, Red Hat and others",
+                    .texts = "picolibc",
+                    .after = kPicolibcRest},
+    Acknowledgement{.name = "Expat",
+                    .use = "Reading XML",
+                    .license = kMit,
+                    .holder = "Expat maintainers and others",
+                    .texts = "expat"},
     Acknowledgement{.name = "TeX's hyphenation patterns",
                     .use = "English words",
                     .license = "Free with its notice",
-                    .holder = "Gerard D.C. Kuiken, Donald E. Knuth"},
-    Acknowledgement{.name = "Unicode", .use = "Characters", .license = "Unicode License v3", .holder = "Unicode, Inc."},
+                    .holder = "Gerard D.C. Kuiken, Donald E. Knuth",
+                    .texts = "hyph-en-us"},
+    Acknowledgement{.name = "Unicode",
+                    .use = "Characters",
+                    .license = "Unicode License v3",
+                    .holder = "Unicode, Inc.",
+                    .texts = "unicode"},
     Acknowledgement{.name = "OpenX4 E-Paper Community SDK",
                     .use = "X4 and X3",
                     .license = kMit,
-                    .holder = "Open X4 E-Paper Contributors"},
-    Acknowledgement{.name = "papyrix-reader", .use = "X3", .license = kMit, .holder = "Pavel Liashkov"},
-    Acknowledgement{.name = "FreeInk", .use = "Several devices", .license = kMit, .holder = "FreeInk"},
+                    .holder = "Open X4 E-Paper Contributors",
+                    .texts = "openx4-sdk"},
+    Acknowledgement{
+        .name = "papyrix-reader", .use = "X3", .license = kMit, .holder = "Pavel Liashkov", .texts = "papyrix-reader"},
+    Acknowledgement{
+        .name = "FreeInk", .use = "Several devices", .license = kMit, .holder = "FreeInk", .texts = "freeink"},
     Acknowledgement{.name = "Metalio's firmware",
                     .use = "E-Ink 4 and 4 Plus",
                     .license = kMit,
-                    .holder = "CloudZao, Shenzhen Xinzhi"},
+                    .holder = "CloudZao, Shenzhen Xinzhi",
+                    .texts = "metalio4plus metalio4"},
     Acknowledgement{.name = "CrossPoint",
                     .use = "X3 detection and X4 power",
                     .license = {},
@@ -162,7 +204,50 @@ std::string FontsId(const draw::FontImage& fonts) {
 
 std::span<const Acknowledgement> Acknowledgements() noexcept { return kAcknowledgements; }
 
+AboutLicense::AboutLicense(const Acknowledgement& work) noexcept : title_(work.name), after_(work.after) {
+  std::string_view names = work.texts;
+  while (!names.empty() && count_ < kMostTexts) {
+    const std::size_t space = std::min(names.find(' '), names.size());
+    texts_[count_++] = LicenseText::Named(names.substr(0, space));
+    names.remove_prefix(std::min(space + 1, names.size()));
+  }
+}
+
+std::size_t AboutLicense::Paragraphs() const noexcept {
+  // An empty paragraph goes between two parts.
+  std::size_t paragraphs = 0;
+  for (std::size_t text = 0; text < count_; ++text) {
+    paragraphs += texts_[text].Paragraphs() + (text > 0 ? 1 : 0);
+  }
+  return paragraphs + (after_.empty() ? 0 : 2);
+}
+
+std::string_view AboutLicense::ParagraphAt(std::size_t index) const noexcept {
+  for (std::size_t text = 0; text < count_; ++text) {
+    if (text > 0) {
+      if (index == 0) {
+        return {};
+      }
+      --index;
+    }
+    if (index < texts_[text].Paragraphs()) {
+      return texts_[text].ParagraphAt(index);
+    }
+    index -= texts_[text].Paragraphs();
+  }
+  return index == 1 ? after_ : std::string_view{};
+}
+
 std::size_t AboutCount(const AboutDevice& device) noexcept { return OwnRows(device) + kAcknowledgements.size(); }
+
+std::optional<std::size_t> AboutLicenseAt(const AboutDevice& device, std::size_t index) noexcept {
+  const std::size_t credits = OwnRows(device);
+  if (index < credits || index - credits >= kAcknowledgements.size() ||
+      kAcknowledgements[index - credits].texts.empty()) {
+    return std::nullopt;
+  }
+  return index - credits;
+}
 
 ui::MenuItem AboutItemAt(const AboutDevice& device, std::size_t index) noexcept {
   const std::optional<OwnRow> own = OwnRowAt(device, index);

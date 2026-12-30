@@ -18,6 +18,7 @@
 #include "reader/device_menu.h"
 #include "reader/device_settings.h"
 #include "reader/footnote.h"
+#include "reader/license_page.h"
 #include "reader/reading_stats.h"
 #include "ui/actions.h"
 #include "ui/control_menu.h"
@@ -48,6 +49,8 @@
 //   Daily reading       the last seven days and a goal, if the date is known
 //   About               the version, the commit and the credits
 //                       (reader/about.h)
+//     a license         the license text of an included project, as prose
+//                       (reader/license_page.h)
 //   Books               opens the library
 //   Sleep               on a device whose power key can only wake it
 //
@@ -98,6 +101,10 @@ class BookMenu final : private ui::ControlMenuSource {
     kAbout,
     kFootnotes,
   };
+  // The license texts of the About list's credits: the list of a credit is
+  // kLicenses plus the credit's place in Acknowledgements().
+  static constexpr std::uint16_t kLicenses = 0x40;
+  static_assert(kFootnotes < kLicenses && kLicenses < DeviceMenu::kSettings);
 
   struct Statistics {
     ReadingStats::Snapshot totals;
@@ -187,7 +194,10 @@ class BookMenu final : private ui::ControlMenuSource {
   void Open(std::span<const Footnote> footnotes = {}, bool notesOnly = false) noexcept;
   std::optional<std::size_t> ChosenFootnote() const noexcept { return chosenFootnote_; }
   // Closes the menu, and its page of controls.
-  void Close() noexcept { menu_.Close(); }
+  void Close() noexcept {
+    menu_.Close();
+    license_.Follow(std::nullopt, false);
+  }
   bool IsOpen() const noexcept { return menu_.IsOpen(); }
   ui::MenuGestures Gestures() const noexcept { return menu_.Gestures(); }
 
@@ -292,6 +302,7 @@ class BookMenu final : private ui::ControlMenuSource {
   // The credits fill several pages, and each says which kind it lists.
   bool MenuRepeatsHeadings(std::uint16_t list) const override { return list == kAbout; }
   bool MenuInvertsHeadings(std::uint16_t list) const override { return list == kAbout; }
+  bool MenuProse(std::uint16_t list) const override { return license_.Has(list); }
   std::string_view MenuVerb(std::uint16_t list) const override;
   ui::MenuAfter MenuChoose(std::uint16_t list, std::size_t index) override;
   // What its pages of controls hold (ControlMenuSource).
@@ -351,6 +362,8 @@ class BookMenu final : private ui::ControlMenuSource {
   bool offerSleep_ = false;
   bool sleepRequested_ = false;
   AboutDevice aboutDevice_;
+  // The license texts that About's rows open, and the lines of the one shown.
+  LicensePage license_{kLicenses};
 
   // Which of the Text page's controls the reader has changed since the menu last
   // passed the owner what it chose (Apply()).

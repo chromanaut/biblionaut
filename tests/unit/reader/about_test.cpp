@@ -6,12 +6,15 @@
 #include <cstddef>
 #include <cstdint>
 #include <fstream>
+#include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
 
 #include "draw/font.h"
 #include "font_image.h"
+#include "reader/license_texts.h"
 #include "reader/version.h"
 #include "ui/menu.h"
 
@@ -20,6 +23,7 @@ namespace {
 using bn::draw::FontImage;
 using bn::draw::FontStatus;
 using bn::reader::AboutDevice;
+using bn::reader::AboutLicense;
 using bn::reader::AboutTextAt;
 using bn::reader::Acknowledgement;
 using bn::reader::Acknowledgements;
@@ -137,6 +141,95 @@ TEST(About, PutsEachGroupUnderItsOwnHeading) {
     }
     EXPECT_EQ(headings, (std::vector<std::string>{"Included in Biblionaut: ESP-IDF", "With thanks to: CrossPoint"}));
   }
+}
+
+// The names of the license texts of a credit.
+std::vector<std::string> TextsOf(const Acknowledgement& work) {
+  std::vector<std::string> names;
+  std::string_view rest = work.texts;
+  while (!rest.empty()) {
+    const std::size_t space = std::min(rest.find(' '), rest.size());
+    names.emplace_back(rest.substr(0, space));
+    rest.remove_prefix(std::min(space + 1, rest.size()));
+  }
+  return names;
+}
+
+TEST(About, HasALicenseTextForTheRowOfEachIncludedProjectAndForNoOther) {
+  for (const AboutDevice& device :
+       {AboutDevice{}, AboutDevice{.name = "Xteink X4", .serialNumber = "00:00:5E:00:53:01"}}) {
+    const std::size_t count = bn::reader::AboutCount(device);
+    const std::size_t credits = count - Acknowledgements().size();
+    std::size_t opened = 0;
+    for (std::size_t index = 0; index < count; ++index) {
+      const std::optional<std::size_t> credit = bn::reader::AboutLicenseAt(device, index);
+      const bool included = index >= credits && !Acknowledgements()[index - credits].license.empty();
+      ASSERT_EQ(credit.has_value(), included) << AboutTextAt(device, index).label;
+      // The row itself is plain text, with nothing at its right.
+      EXPECT_EQ(AboutTextAt(device, index).value, "") << index;
+      if (credit) {
+        EXPECT_EQ(*credit, index - credits);
+        ++opened;
+      }
+    }
+    EXPECT_GT(opened, 15U);
+    EXPECT_FALSE(bn::reader::AboutLicenseAt(device, count).has_value());
+  }
+}
+
+TEST(About, NamesForEachIncludedProjectTextsThatTheBuildHasAndUsesThemAll) {
+  std::set<std::string> used;
+  for (const Acknowledgement& work : Acknowledgements()) {
+    const std::vector<std::string> names = TextsOf(work);
+    EXPECT_EQ(names.empty(), work.license.empty()) << work.name;
+    EXPECT_LE(names.size(), AboutLicense::kMostTexts) << work.name;
+    for (const std::string& name : names) {
+      EXPECT_GT(bn::reader::LicenseText::Named(name).Paragraphs(), 0U) << work.name << ": " << name;
+      used.insert(name);
+    }
+    // Only a project with texts says something after them.
+    EXPECT_TRUE(work.after.empty() || !names.empty()) << work.name;
+  }
+  for (std::size_t index = 0; index < bn::reader::LicenseText::Count(); ++index) {
+    const std::string name(bn::reader::LicenseText::NameAt(index));
+    EXPECT_TRUE(used.contains(name)) << name << " is the license text of no row in reader/src/about.cpp";
+  }
+}
+
+TEST(About, ShowsACreditsTextsInOrderWithAnEmptyLineBetweenTwoAndItsNoteLast) {
+  for (const Acknowledgement& work : Acknowledgements()) {
+    const AboutLicense license(work);
+    EXPECT_EQ(license.Title(), work.name);
+    std::vector<std::string> expected;
+    for (const std::string& name : TextsOf(work)) {
+      if (!expected.empty()) {
+        expected.emplace_back();
+      }
+      const bn::reader::LicenseText text = bn::reader::LicenseText::Named(name);
+      for (std::size_t index = 0; index < text.Paragraphs(); ++index) {
+        expected.emplace_back(text.ParagraphAt(index));
+      }
+    }
+    if (!work.after.empty()) {
+      expected.emplace_back();
+      expected.emplace_back(work.after);
+    }
+    ASSERT_EQ(license.Paragraphs(), expected.size()) << work.name;
+    for (std::size_t index = 0; index < expected.size(); ++index) {
+      ASSERT_EQ(license.ParagraphAt(index), expected[index]) << work.name << ", paragraph " << index;
+    }
+    EXPECT_EQ(license.ParagraphAt(expected.size()), "") << work.name;
+  }
+  // Some credit has two texts, and picolibc says where the rest of its terms are.
+  const auto has = [](std::string_view name) {
+    return std::ranges::find_if(Acknowledgements(), [name](const Acknowledgement& work) { return work.name == name; });
+  };
+  ASSERT_NE(has("RISC-V headers"), Acknowledgements().end());
+  EXPECT_EQ(TextsOf(*has("RISC-V headers")).size(), 2U);
+  ASSERT_NE(has("picolibc"), Acknowledgements().end());
+  EXPECT_TRUE(has("picolibc")->after.contains("biblionaut-notices.txt"));
+  EXPECT_EQ(AboutLicense().Paragraphs(), 0U);
+  EXPECT_EQ(AboutLicense().ParagraphAt(0), "");
 }
 
 // The rows above the credits, each with the text of all its lines.

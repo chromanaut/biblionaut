@@ -21,6 +21,7 @@
 #include "layout/line_breaker.h"
 #include "layout/paragraph_setter.h"
 #include "layout/reading_choices.h"
+#include "reader/about.h"
 #include "reader/asleep_line.h"
 #include "reader/book_menu.h"
 #include "reader/book_progress.h"
@@ -306,15 +307,22 @@ class SampleDevice final {
   reader::DeviceSettings settings;
 };
 
+// What the About list says of the device.
+reader::AboutDevice AboutDeviceOf(const Drawing& drawing) {
+  return {.name = drawing.source.deviceName, .serialNumber = kSerialNumber, .fonts = &drawing.source.fonts};
+}
+
 // Opens the book viewer's menu, has it take each of `actions` in turn, and
-// draws what it shows then.
-void DrawMenu(const Drawing& drawing, std::span<const Action> actions, bool daily = false) {
+// draws what it shows then. Where `drawn` has actions, the menu takes them after
+// that drawing, and the function draws what it shows after them instead: a
+// license text has lines, and so pages to turn, only once it is drawn.
+void DrawMenu(const Drawing& drawing, std::span<const Action> actions, bool daily = false,
+              std::span<const Action> drawn = {}) {
   MenuOwner owner(drawing.source, drawing.desk.Glyphs());
   owner.daily = daily;
   SampleDevice device(drawing);
   reader::BookMenu menu(owner, device.settings, drawing.desk.Stream());
-  menu.DescribeDevice(
-      {.name = drawing.source.deviceName, .serialNumber = kSerialNumber, .fonts = &drawing.source.fonts});
+  menu.DescribeDevice(AboutDeviceOf(drawing));
   menu.UseButtonRow(drawing.source.buttonRow);
   menu.Open();
   for (const Action action : actions) {
@@ -324,6 +332,14 @@ void DrawMenu(const Drawing& drawing, std::span<const Action> actions, bool dail
     menu.NoteTouch();  // After the presses, which show the mark.
   }
   SampleSetter setter(drawing.source.hyphenator);
+  menu.Draw(drawing.drawer, drawing.desk.Glyphs(), drawing.source.margin, setter.Page());
+  if (drawn.empty()) {
+    return;
+  }
+  for (const Action action : drawn) {
+    static_cast<void>(menu.Take({.action = action}));
+  }
+  drawing.desk.Glyphs().Clear();
   menu.Draw(drawing.drawer, drawing.desk.Glyphs(), drawing.source.margin, setter.Page());
 }
 
@@ -372,6 +388,19 @@ void DrawReset(const Drawing& drawing) {
 void DrawAbout(const Drawing& drawing) {
   constexpr std::array<Action, 3> kActions = {Action::kPrevious, Action::kPrevious, Action::kSelect};
   DrawMenu(drawing, kActions);
+}
+
+// The license text of ESP-IDF, the first project in the About list, which
+// fills several pages: its first page, or its last if `last`. The rows about the
+// firmware and the device come before the projects.
+void DrawLicense(const Drawing& drawing, bool last) {
+  std::vector<Action> actions = {Action::kPrevious, Action::kPrevious, Action::kSelect};
+  const std::size_t credits = reader::Acknowledgements().size();
+  actions.insert(actions.end(), reader::AboutCount(AboutDeviceOf(drawing)) - credits, Action::kNext);
+  actions.push_back(Action::kSelect);
+  // The page before the first is the last.
+  constexpr std::array<Action, 1> kBefore = {Action::kPrevious};
+  DrawMenu(drawing, actions, false, last ? std::span<const Action>(kBefore) : std::span<const Action>());
 }
 
 // Daily reading comes just before About when the clock has a date.
@@ -786,6 +815,9 @@ void DrawBand(const Drawing& drawing) {
   drawing.drawer.DrawBand(reader::kAsleepLine, drawing.desk.Glyphs(), drawing.source.margin);
 }
 
+void DrawLicenseFirst(const Drawing& drawing) { DrawLicense(drawing, false); }
+void DrawLicenseLast(const Drawing& drawing) { DrawLicense(drawing, true); }
+
 struct Screen {
   std::string_view name;
   void (*draw)(const Drawing& drawing);
@@ -793,33 +825,36 @@ struct Screen {
   bool needsClock = false;
 };
 
-constexpr std::array<Screen, 27> kScreens = {Screen{.name = "menu", .draw = DrawTop},
-                                             Screen{.name = "menu-contents", .draw = DrawContents},
-                                             Screen{.name = "menu-text", .draw = DrawText},
-                                             Screen{.name = "menu-clock", .draw = DrawClock, .needsClock = true},
-                                             Screen{.name = "menu-statistics", .draw = DrawStatistics},
-                                             Screen{.name = "menu-daily", .draw = DrawDaily},
-                                             Screen{.name = "menu-lifetime", .draw = DrawLifetime},
-                                             Screen{.name = "menu-streaks", .draw = DrawStreaks},
-                                             Screen{.name = "menu-reset", .draw = DrawReset},
-                                             Screen{.name = "menu-about", .draw = DrawAbout},
-                                             Screen{.name = "menu-books", .draw = DrawBooks},
-                                             Screen{.name = "menu-books-tabs", .draw = DrawBooksTabs},
-                                             Screen{.name = "menu-no-books", .draw = DrawNoBooks},
-                                             Screen{.name = "menu-settings", .draw = DrawSettings},
-                                             Screen{.name = "menu-light", .draw = DrawLight, .needsLight = true},
-                                             Screen{.name = "list-first", .draw = DrawListFirst},
-                                             Screen{.name = "list-middle", .draw = DrawListMiddle},
-                                             Screen{.name = "list-full", .draw = DrawListFull},
-                                             Screen{.name = "list-last", .draw = DrawListLast},
-                                             Screen{.name = "list-group", .draw = DrawListGroup},
-                                             Screen{.name = "tabs-list", .draw = DrawTabsList},
-                                             Screen{.name = "tabs-only", .draw = DrawTabsOnly},
-                                             Screen{.name = "controls", .draw = DrawControls},
-                                             Screen{.name = "note", .draw = DrawNote},
-                                             Screen{.name = "page-lines", .draw = DrawPageLines},
-                                             Screen{.name = "sleep-caption", .draw = DrawCaption},
-                                             Screen{.name = "sleep-band", .draw = DrawBand}};
+// The compiler counts the screens.
+constexpr std::array kScreens = {Screen{.name = "menu", .draw = DrawTop},
+                                 Screen{.name = "menu-contents", .draw = DrawContents},
+                                 Screen{.name = "menu-text", .draw = DrawText},
+                                 Screen{.name = "menu-clock", .draw = DrawClock, .needsClock = true},
+                                 Screen{.name = "menu-statistics", .draw = DrawStatistics},
+                                 Screen{.name = "menu-daily", .draw = DrawDaily},
+                                 Screen{.name = "menu-lifetime", .draw = DrawLifetime},
+                                 Screen{.name = "menu-streaks", .draw = DrawStreaks},
+                                 Screen{.name = "menu-reset", .draw = DrawReset},
+                                 Screen{.name = "menu-about", .draw = DrawAbout},
+                                 Screen{.name = "menu-license", .draw = DrawLicenseFirst},
+                                 Screen{.name = "menu-license-last", .draw = DrawLicenseLast},
+                                 Screen{.name = "menu-books", .draw = DrawBooks},
+                                 Screen{.name = "menu-books-tabs", .draw = DrawBooksTabs},
+                                 Screen{.name = "menu-no-books", .draw = DrawNoBooks},
+                                 Screen{.name = "menu-settings", .draw = DrawSettings},
+                                 Screen{.name = "menu-light", .draw = DrawLight, .needsLight = true},
+                                 Screen{.name = "list-first", .draw = DrawListFirst},
+                                 Screen{.name = "list-middle", .draw = DrawListMiddle},
+                                 Screen{.name = "list-full", .draw = DrawListFull},
+                                 Screen{.name = "list-last", .draw = DrawListLast},
+                                 Screen{.name = "list-group", .draw = DrawListGroup},
+                                 Screen{.name = "tabs-list", .draw = DrawTabsList},
+                                 Screen{.name = "tabs-only", .draw = DrawTabsOnly},
+                                 Screen{.name = "controls", .draw = DrawControls},
+                                 Screen{.name = "note", .draw = DrawNote},
+                                 Screen{.name = "page-lines", .draw = DrawPageLines},
+                                 Screen{.name = "sleep-caption", .draw = DrawCaption},
+                                 Screen{.name = "sleep-band", .draw = DrawBand}};
 
 }  // namespace
 

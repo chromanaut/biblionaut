@@ -29,6 +29,10 @@
 //                       list, closes the menu
 //   menu                closes the menu, from any list
 //
+// A list of prose (MenuSource::MenuProse()) is a long text, such as a license,
+// whose items are its lines. It has no mark, so next and previous turn its
+// pages as next chapter and previous chapter do.
+//
 // Tap() acts on a tap on what MenuDrawer drew for a touch screen
 // (MenuDrawer::Spots::At()): a tap on an item marks the item and acts on it
 // as select does, a tap on the back mark in the title bar acts as back
@@ -113,6 +117,10 @@ struct MenuRoom {
   std::int32_t bar = 0;      // and how much higher a bar does.
   std::int32_t heading = 0;  // The heading over a row.
   std::size_t most = 1;      // The most rows on a page.
+  // A list of prose: how high a line is, and the space above and below the
+  // lines together, which comes off the room.
+  std::int32_t line = 1;
+  std::int32_t proseSpace = 0;
 };
 
 // What a tap on a list that MenuDrawer drew landed on
@@ -160,6 +168,10 @@ class MenuSource {
   // Whether the list's headings are white on black. Over rows with bold labels
   // (MenuText::labelBold), a plain heading looks like one more label.
   virtual bool MenuInvertsHeadings(std::uint16_t /*list*/) const { return false; }
+  // Whether the list is prose: each item is a line of a text, and its label is
+  // all that the row shows. The lines are close together, with no line between
+  // them and no mark, and a page holds as many as fit.
+  virtual bool MenuProse(std::uint16_t /*list*/) const { return false; }
   // What Back does on the list, for the hint over its button.
   virtual std::string_view MenuLeave(std::uint16_t /*list*/) const { return "Back"; }
   // What select does to the list's items, for the hint over its button.

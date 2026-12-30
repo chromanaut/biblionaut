@@ -425,6 +425,7 @@ bn_add_unit_test(ui_tests
     unit/ui/menu_session_test.cpp
     unit/ui/page_parts_test.cpp
     unit/ui/panel_cycle_test.cpp
+    unit/ui/prose_lines_test.cpp
     unit/ui/screen_input_test.cpp
     unit/ui/screen_text_test.cpp
   LIBS bn_ui bn_hw)
@@ -477,6 +478,8 @@ bn_add_unit_test(reader_tests
     unit/reader/library_cover_test.cpp
     unit/reader/library_covers_test.cpp
     unit/reader/library_index_test.cpp
+    unit/reader/license_page_test.cpp
+    unit/reader/license_texts_test.cpp
     unit/reader/library_screen_test.cpp
     unit/reader/menu_contents_test.cpp
     unit/reader/title_reader_test.cpp
@@ -504,6 +507,9 @@ bn_add_unit_test(reader_tests
 # about_test.cpp compares the About list with THIRD_PARTY.md.
 set_source_files_properties(unit/reader/about_test.cpp PROPERTIES
   COMPILE_DEFINITIONS "BN_TEST_THIRD_PARTY=\"${PROJECT_SOURCE_DIR}/THIRD_PARTY.md\"")
+# license_texts_test.cpp compares the texts compiled in with the kept files.
+set_source_files_properties(unit/reader/license_texts_test.cpp PROPERTIES
+  COMPILE_DEFINITIONS "BN_TEST_LICENSE_TEXTS=\"${PROJECT_SOURCE_DIR}/third_party/licenses/about\"")
 # The screens' tests show what they draw through the hardware layer's panel
 # of two planes (hw::PlanePanel), over the fake controller; bn_reader does
 # not link the hardware layer, so the tests link it themselves. The test of

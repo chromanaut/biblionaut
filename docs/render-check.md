@@ -826,10 +826,18 @@ Check that the same passage reopens with the selected family and size.
 Use **Books** to switch books.
 
 Regular runs use the three built-in Noto files at reading time, with a body size from 22 to 38 px.
-The selection limits and printable ASCII restriction of the [mixed-family trial](#built-in-fonts-on-x4) still apply.
+The reader accepts printable ASCII, precomposed Latin letters and common punctuation, including curly quotes, dashes, ellipses and currency signs.
+The file must have the requested glyphs.
+The [mixed-family trial](#mixed-reading-families-on-x4) uses the same character and selection limits.
 Unsupported stretches can use the installed faces at a different size.
 The installed Barlow faces supply the interface and page chrome.
 The `live placements` trace counts runtime and installed glyphs separately, including screen text in the installed count and excluding rules, highlights and illustrations.
+The `live book` line counts runtime book glyphs and splits installed book glyphs by the style of the face that supplied the picture.
+`fallback` counts pictures from the fallback face and `unknown` counts pictures without a unique face.
+The counts describe the pictures placed, so an italic request that used a regular face counts as regular.
+`ui` counts installed pictures outside the page content, including page chrome, even when they use a reading face.
+`ui-runtime` counts runtime pictures outside the page content, such as the sample paragraph in the Text menu.
+Both lines exclude pictures kept separately by the viewer, such as large initial letters.
 On a device without PSRAM this trial allows 2,048 placements to leave heap for the library.
 
 The reader keeps body pictures across turns and looks up missing pictures in flash and then `/.bn-live/glyphs.bin` before drawing them.
@@ -848,7 +856,7 @@ A `font_limit` span marks an attempt that exceeded the table or scratch space.
 A successful retry can still supply runtime text.
 
 `font_fallback` reports a declined run, excluding speculative font previews.
-Its `reason` field is 1 for an unsupported role, 2 for size, 3 for empty or space-only text, 4 for a character outside printable ASCII, 5 for an unavailable file, 6 for a selection that cannot cover the stretch, 7 for insufficient table or scratch space and 8 for a worker or measurement failure.
+Its `reason` field is 1 for an unsupported role, 2 for size, 3 for empty or space-only text, 4 for malformed UTF-8 or a character outside the supported set, 5 for an unavailable file, 6 for a selection that cannot cover the stretch, 7 for insufficient table or scratch space and 8 for a worker or measurement failure.
 These events count requests, not the number of installed glyphs on screen.
 
 ### Built-in fonts on X4
@@ -975,8 +983,17 @@ A replacement can reuse measurements for the same file, role and size by glyph i
 The old selection remains usable if the new one exceeds the budget.
 A table limit during a cache probe does not require reopening the font.
 Glyphs already placed keep their independent picture handles.
-Both layout and placement look ahead up to 128 bytes to avoid opening a font for each word.
-A stretch outside printable ASCII or too large for one selection can still fall back to installed glyphs at a different size.
+Layout and placement look ahead up to 128 bytes, ending on a UTF-8 character boundary.
+If the preview includes an unsupported word, the reader can still measure the surrounding words in one font open.
+When laying out or drawing the text, it chooses one face for the entire stretch.
+A request for old-style figures changes only digits, and a request for small capitals changes only lowercase letters a to z.
+The preview, measurement and drawing all use the substituted file glyphs.
+When the plan lacks a requested form, the stretch that needs it uses the installed face.
+For example, a paragraph set with old-style figures can still use the selected size for words without digits on an older pack.
+The reader stays within the Latin character ranges of the built-in fonts' FreeType hinter to bound memory use.
+Soft hyphens and word joiners (U+2060 and U+FEFF) keep their line-breaking behavior and take no glyph slots.
+They interrupt ligatures.
+A stretch with combining marks, another script or too many glyphs for one selection can still fall back to installed glyphs at a different size.
 
 The small profile keeps 128 resident slots for pictures identified by family, font checksum, pixel size and file glyph.
 Each entry carries the expected metrics through the gray pass.

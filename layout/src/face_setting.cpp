@@ -149,7 +149,9 @@ FaceSetting::Which FaceSetting::FaceFor(const epub::SegmentBlock& block, const e
   }
   const bool smallCaps = (run.bits & epub::kTextSmallCaps) != 0;
   const bool oldstyle = (run.bits & epub::kTextOldstyleFigures) != 0;
-  const bool regular = face->style == 0 && !smallCaps && !oldstyle;
+  // The run source checks substitutions for the characters actually
+  // used. A request for old-style figures also applies to plain prose.
+  const bool regular = face->style == 0;
   const std::uint16_t pixels = regular ? RunSize(face->family, block.style.size, run.size) : 0;
   return {.face = *face,
           .size = size,

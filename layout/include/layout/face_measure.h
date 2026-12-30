@@ -329,6 +329,9 @@ class FaceMeasure final : public TextMeasure {
   bool HasSmallCapitals(std::size_t own) const noexcept;
   enum class Known : std::uint8_t { kUnknown, kNo, kYes };
 
+  draw::LetterForms Forms(std::uint16_t style) const noexcept {
+    return {.smallCapitals = SmallCapitalsOf(style), .oldstyleFigures = OldstyleFiguresOf(style)};
+  }
   RunFaceSource* source_ = nullptr;
   void MeasureStretch(std::string_view stretch, std::uint16_t style, std::span<const std::uint8_t> ends,
                       std::span<std::uint16_t> widths, std::span<std::uint16_t> hyphens,
@@ -356,8 +359,10 @@ class RunFaceSource {
   virtual BodyRange BodySizes(draw::FamilyId family) const noexcept = 0;
   virtual draw::LineMetrics Metrics(draw::FaceRole role, std::uint16_t pixels) noexcept = 0;
   // A preview can cover more glyphs than one face can hold.
-  virtual void Prefetch(draw::FaceRole role, std::uint16_t pixels, std::string_view text) noexcept = 0;
-  virtual draw::Face ForRun(draw::FaceRole role, std::uint16_t pixels, std::string_view text) noexcept = 0;
+  virtual void Prefetch(draw::FaceRole role, std::uint16_t pixels, std::string_view text,
+                        draw::LetterForms forms) noexcept = 0;
+  virtual draw::Face ForRun(draw::FaceRole role, std::uint16_t pixels, std::string_view text,
+                            draw::LetterForms forms) noexcept = 0;
 
  protected:
   ~RunFaceSource() = default;

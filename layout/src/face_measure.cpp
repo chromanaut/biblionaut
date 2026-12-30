@@ -73,11 +73,14 @@ const FaceMeasure& FaceMeasure::ForText(std::uint16_t style, std::string_view te
   }
   const auto& installed = faces_[style];
   const auto pixels = source_->pixels_[style];
-  const auto face = source_->ForRun(installed.Role(), pixels, text);
+  const auto forms = Forms(style);
+  const auto face = source_->ForRun(installed.Role(), pixels, text, forms);
   if (!face.Held() || face.Role() != installed.Role() || face.Size() != pixels || face.Style() != 0) {
     return *this;
   }
   source_->scratch_.SetFace(style, face);
+  source_->scratch_.SetSmallCapitals(style, forms.smallCapitals);
+  source_->scratch_.SetOldstyleFigures(style, forms.oldstyleFigures);
   source_->scratch_.SetRise(style, RiseOf(style));
   source_->scratch_.SetLetterSpacing(style, LetterSpacingOf(style));
   return source_->scratch_;
@@ -89,7 +92,7 @@ void FaceMeasure::Prefetch(std::string_view text, std::uint16_t style) noexcept 
   if (source_ && style < kMostStyles && source_->pixels_[style] != 0 && !text.empty()) {
     constexpr std::size_t kLookahead = 128;
     source_->Prefetch(faces_[style].Role(), source_->pixels_[style],
-                      core::Part(text, 0, std::min<std::size_t>(text.size(), kLookahead)));
+                      core::Part(text, 0, core::WholeCharacterBytes(text, kLookahead)), Forms(style));
   }
 }
 
@@ -195,19 +198,15 @@ bool FaceMeasure::GlyphFor(std::uint16_t style, std::uint32_t codePoint, draw::G
   // the face has one, and never the fallback's. In a face with no small
   // capitals at all, the letter's capital is the nearest form to a small
   // capital there is.
-  if (codePoint >= 'a' && codePoint <= 'z' && SmallCapitalsOf(style)) {
-    if (faces_[own].Find(draw::kFirstSmallCapital + (codePoint - 'a'), glyph)) {
-      return true;
-    }
+  const auto form = Forms(style).Code(codePoint);
+  if (form != codePoint && faces_[own].Find(form, glyph)) {
+    return true;
+  }
+  if (form != codePoint && codePoint >= 'a' && codePoint <= 'z') {
     const std::uint32_t capital = codePoint - 'a' + 'A';
     if (!HasSmallCapitals(own) && (faces_[own].Find(capital, glyph) || fallbacks_[own].Find(capital, glyph))) {
       return true;
     }
-  }
-  // A figure with old-style figures does the same.
-  if (codePoint >= '0' && codePoint <= '9' && OldstyleFiguresOf(style) &&
-      faces_[own].Find(draw::kFirstOldstyleFigure + (codePoint - '0'), glyph)) {
-    return true;
   }
   return faces_[own].Find(codePoint, glyph) || fallbacks_[own].Find(codePoint, glyph) || faces_[own].Missing(glyph);
 }

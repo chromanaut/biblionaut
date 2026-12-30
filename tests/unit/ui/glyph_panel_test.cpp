@@ -115,6 +115,37 @@ TEST(GlyphPanel, KeepsThePlacementBudgetAcrossAnImport) {
   fill();
 }
 
+TEST(GlyphPanel, TracksThePageTextThroughCutsAndClears) {
+  struct Source final : GlyphPanel::GlyphSource {
+    std::size_t count = 0;
+    void Resolve(const bn::draw::FontImage&, std::span<GlyphPanel::Placed>) noexcept override {
+      count = PageTextCount();
+    }
+    std::span<const std::uint8_t> Picture(std::uint32_t) const noexcept override { return {}; }
+  } source;
+  Fixture fixture;
+  auto& panel = fixture.panel;
+  panel.UseGlyphSource(source);
+  panel.Place(fixture.letter, 5, 20);
+  panel.Place(fixture.letter, 15, 40);
+  panel.Place(fixture.letter, 25, 20);
+  panel.EndPageText();
+  panel.Place(fixture.letter, 35, 20);
+  panel.MarkPassing(2);
+  panel.Place(fixture.letter, 45, 20);
+  panel.LeaveOutPassing();
+  panel.LeaveOutFrom(25);
+  panel.Show(Change::kAnew);
+  ASSERT_EQ(fixture.Finish(), Turn::kShown);
+  EXPECT_EQ(panel.Glyphs().size(), 2U);
+  EXPECT_EQ(source.count, 1U);
+  panel.Clear();
+  panel.Place(fixture.letter, 5, 20);
+  panel.Show(Change::kAnew);
+  ASSERT_EQ(fixture.Finish(), Turn::kShown);
+  EXPECT_EQ(source.count, 0U);
+}
+
 TEST(GlyphPanel, KeepsAGlyphHandleBesideAnImageOffsetUntilResolution) {
   struct Source final : GlyphPanel::GlyphSource {
     std::span<const std::uint8_t> bytes;

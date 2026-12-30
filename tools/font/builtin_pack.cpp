@@ -24,7 +24,10 @@ using bn::draw::FaceRole;
 bool Add(std::span<std::uint8_t> pack, FaceRole role, const char* path) {
   std::vector<std::uint8_t> file;
   bn::font_tool::SizeMetrics metrics;
-  if (!bn::hw::host::ReadWholeFile(path, file) || !metrics.Open(file, role, bn::font_tool::DefaultCharacters())) {
+  const bool variants = role == FaceRole::kSerif || role == FaceRole::kSans;
+  if (!bn::hw::host::ReadWholeFile(path, file) ||
+      !metrics.Open(file, role, bn::font_tool::DefaultCharacters(), {},
+                    {.smallCapitals = variants, .oldstyleFigures = variants})) {
     return false;
   }
   const auto plan = metrics.PlanImage();

@@ -624,6 +624,8 @@ if(BN_FONT_TOOL)
     COMMAND bn-font build "${bn_test_preset}" --fonts "${BN_FONTS_DIR}" --out "${CMAKE_BINARY_DIR}/builtin-test.bnfn"
     COMMAND bn-builtin-pack "${CMAKE_BINARY_DIR}/builtin-test.bnfn" ${bn_test_files} "${bn_test_pack}"
     DEPENDS bn-font bn-builtin-pack "${bn_test_preset}" ${bn_test_files} "${BN_FONTS_DIR}/barlow/Barlow-Regular.ttf"
+            "${BN_FONTS_DIR}/noto/NotoSerif-Bold.ttf" "${BN_FONTS_DIR}/noto/NotoSerif-Italic.ttf"
+            "${BN_FONTS_DIR}/noto/NotoSerif-BoldItalic.ttf"
     VERBATIM)
   set(bn_scaled_image "${CMAKE_BINARY_DIR}/scaled-control.bnfn")
   add_custom_command(OUTPUT "${bn_scaled_image}"

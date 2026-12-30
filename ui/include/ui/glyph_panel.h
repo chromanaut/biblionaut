@@ -205,14 +205,25 @@ class GlyphPanel {
     // During Handle and Resolve. The panel protects these bytes through
     // subsequent changes to the list and both passes, until Clear.
     draw::PageInk& SpareInk() noexcept { return spare_; }
+    // In Resolve, the prefix placed by the reader before its page chrome
+    // or controls. Other screens have no such prefix.
+    std::size_t PageTextCount() const noexcept { return textCount_; }
     ~GlyphSource() = default;
 
    private:
     friend class GlyphPanel;
     draw::PageInk spare_;
+    std::size_t textCount_ = 0;
   };
   // Set once before the first page. The source outlives the panel.
   void UseGlyphSource(GlyphSource& source) noexcept { source_ = &source; }
+
+  // Mark the end of the page content before adding the interface.
+  void EndPageText() noexcept {
+    if (source_) {
+      source_->textCount_ = placedCount_;
+    }
+  }
 
   // The result of a turn.
   enum class Turn : std::uint8_t {

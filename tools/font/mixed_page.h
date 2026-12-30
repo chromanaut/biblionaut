@@ -2,6 +2,7 @@
 
 #include <array>
 #include <bit>
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <span>
@@ -12,6 +13,47 @@
 #include "ui/glyph_panel.h"
 
 namespace bn::font_tool {
+
+// Count what survived clipping and placement limits. Page chrome can
+// borrow reading faces, so the face alone cannot identify book text.
+struct PageCoverage {
+  using Placed = ui::GlyphPanel::Placed;
+
+  void Count(std::span<const Placed> page, std::size_t textCount, const draw::FontImage& fonts) noexcept {
+    *this = {};
+    for (std::size_t i = 0; i < page.size(); ++i) {
+      const auto& placed = page[i];
+      if (placed.kind == Placed::Kind::kStored) {
+        ++runtime;
+        if (i < textCount) {
+          ++bookRuntime;
+        }
+      } else if (placed.kind == Placed::Kind::kGlyph) {
+        ++installed;
+        if (i >= textCount) {
+          ++interface;
+          continue;
+        }
+        const auto face = fonts.FaceForPicture(placed.picture, draw::PictureBytes(placed.width, placed.height));
+        if (!face.Valid()) {
+          ++unknown;
+        } else if (face.Role() == draw::FaceRole::kFallback) {
+          ++fallback;
+        } else {
+          ++styles[face.Style()];
+        }
+      }
+    }
+  }
+
+  unsigned runtime = 0;
+  unsigned installed = 0;
+  unsigned bookRuntime = 0;
+  std::array<unsigned, 4> styles{};
+  unsigned fallback = 0;
+  unsigned unknown = 0;
+  unsigned interface = 0;
+};
 
 // The desktop control and X4 have different installed images. Compare
 // positions without image offsets, then compare the pixels at those offsets.

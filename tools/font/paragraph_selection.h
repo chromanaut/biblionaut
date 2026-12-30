@@ -10,13 +10,15 @@
 #include "core/arena.h"
 #include "core/utf8.h"
 #include "draw/face_plan.h"
+#include "draw/font.h"
 #include "draw/kerning_table.h"
 
 namespace bn::font_tool {
 
 // Visit the same entries in the host and bounded trials, stopping as
 // soon as the caller runs out of room.
-bool CollectParagraph(const auto& plan, std::string_view text, const auto& add, bool requireCoverage = false) {
+bool CollectParagraph(const auto& plan, std::string_view text, const auto& add, bool requireCoverage = false,
+                      draw::LetterForms forms = {}) {
   const auto hyphen = plan.Index(0x2010);
   if (!add(0) || !add(plan.Index(' ')) || !add(plan.Index('x')) || !add(hyphen != 0 ? hyphen : plan.Index('-'))) {
     return false;
@@ -29,16 +31,16 @@ bool CollectParagraph(const auto& plan, std::string_view text, const auto& add, 
     const auto ch = core::CharacterAt(text, at);
     at += ch.bytes;
     const auto code = ch.good ? ch.codePoint : core::kReplacementCharacter;
-    // The setter consumes a forced break. It has no glyph, and a
-    // substitution cannot join letters on opposite sides of it.
-    if (code == '\n') {
+    // The setter consumes forced breaks. FaceMeasure omits soft hyphens
+    // and word joiners. None can join letters into a ligature across it.
+    if (code == '\n' || code == 0xAD || code == 0x2060 || code == 0xFEFF) {
       first = second = 0;
       continue;
     }
-    const auto current = code == 0xAD ? 0 : plan.Index(code);
+    const auto current = plan.Index(forms.Code(code));
     // The missing glyph belongs to every selection. Its presence cannot
     // prove that a fixed selection covers a character in the book.
-    if (requireCoverage && (!ch.good || (current == 0 && code != 0xAD))) {
+    if (requireCoverage && (!ch.good || current == 0)) {
       return false;
     }
     if (!add(current)) {
@@ -66,7 +68,7 @@ bool CollectParagraph(const auto& plan, std::string_view text, const auto& add, 
 inline std::span<const std::uint32_t> SelectParagraph(const draw::FacePlan& plan, core::Arena& scratch,
                                                       std::span<const std::uint32_t> selected, std::size_t limit,
                                                       std::optional<std::string_view> text,
-                                                      bool requireCoverage = false) {
+                                                      bool requireCoverage = false, draw::LetterForms forms = {}) {
   auto next = scratch.AllocateArray<std::uint32_t>(std::min({limit, plan.Glyphs(), draw::KerningTable::kMostGlyphs}));
   const auto prefix = selected.size();
   if (next.empty() || prefix > next.size()) {
@@ -91,7 +93,7 @@ inline std::span<const std::uint32_t> SelectParagraph(const draw::FacePlan& plan
         return {};
       }
     }
-  } else if (!CollectParagraph(plan, *text, add, requireCoverage)) {
+  } else if (!CollectParagraph(plan, *text, add, requireCoverage, forms)) {
     return {};
   }
   next = next.first(count);

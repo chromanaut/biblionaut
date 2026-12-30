@@ -989,14 +989,14 @@ class Trial final : public ui::GlyphPanel::GlyphSource {
 #endif
   }
 
-  void Prefetch(const draw::FacePlan& plan, draw::FaceRole role, std::uint16_t pixels,
-                std::string_view text) noexcept override {
+  void Prefetch(const draw::FacePlan& plan, draw::FaceRole role, std::uint16_t pixels, std::string_view text,
+                draw::LetterForms forms) noexcept override {
     if (!BatchPreviews() || !PrepareWorker()) {
       return;
     }
     auto cache = LoadMetrics();
     font_tool::MetricBatch batch;
-    if (!batch.Collect(plan, pixels, text, cache)) {
+    if (!batch.Collect(plan, pixels, text, cache, forms)) {
       return;
     }
     const RunJob job{.plan = plan, .cache = &cache, .batch = &batch};
@@ -1519,13 +1519,20 @@ class Trial final : public ui::GlyphPanel::GlyphSource {
 #ifdef BN_LIVE_FONTS
     // The library and menu labels use installed pictures. Leave the cover
     // decoder and the retained reader glyphs alone on installed-only screens.
-    const auto runtimeCount = std::ranges::count(page, Placed::Kind::kStored, &Placed::kind);
-    const auto installedCount = std::ranges::count(page, Placed::Kind::kGlyph, &Placed::kind);
-    std::array<char, 80> coverage{};
-    std::snprintf(coverage.data(), coverage.size(), "live placements: runtime %u installed %u",
-                  static_cast<unsigned>(runtimeCount), static_cast<unsigned>(installedCount));
+    font_tool::PageCoverage placedCounts;
+    placedCounts.Count(page, PageTextCount(), fonts);
+    std::array<char, core::kMaxTextLength> coverage{};
+    std::snprintf(coverage.data(), coverage.size(), "live placements: runtime %u installed %u", placedCounts.runtime,
+                  placedCounts.installed);
     stream_->SendText(coverage.data());
-    if (runtimeCount != 0) {
+    std::snprintf(
+        coverage.data(), coverage.size(),
+        "live book: runtime %u regular %u bold %u italic %u bold-italic %u fallback %u unknown %u ui %u ui-runtime %u",
+        placedCounts.bookRuntime, placedCounts.styles[0], placedCounts.styles[draw::kBold],
+        placedCounts.styles[draw::kItalic], placedCounts.styles[draw::kBold | draw::kItalic], placedCounts.fallback,
+        placedCounts.unknown, placedCounts.interface, placedCounts.runtime - placedCounts.bookRuntime);
+    stream_->SendText(coverage.data());
+    if (placedCounts.runtime != 0) {
       ResolveRuntime(page);
     }
     return;

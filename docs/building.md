@@ -452,6 +452,16 @@ The partition table (`app/firmware/partitions.csv`) reserves nearly 2 MB for the
 Flashing a firmware does not write the fonts image; `tools/idf --device x4 -DBN_FONTS_IMAGE=/a/fonts/image fonts-flash` does ([Fonts on a device](fonts.md#fonts-on-a-device)).
 Limits kept in the repository cap how much of the partition's nearly 2 MB the firmware uses, and how much of the RAM, and CI checks them ([The firmware's size](checks.md#the-firmwares-size)).
 
+### When to reset or flash
+
+**Reset or flash a device only while its firmware is idle**: the panel has stopped changing, and no tour or check is running.
+Flashing resets the chip at once, whatever the firmware is doing, and so does `bn-trace` unless it is given `--no-reset`.
+
+A reset in the middle of a refresh can leave the panel's high voltages on.
+On the T5 and the Metalio E-Ink 4 Plus, the crash handler lowers them after a crash, but a reset over USB does not pass through it, and an expander keeps them up until a firmware runs and finds the board again ([Crashes during a refresh](t5.md#crashes-during-a-refresh)).
+No firmware runs while the chip is being flashed, so there they stay up for the whole of the flashing.
+On the Eegoread A4 and A4 Lite, the panel's controller does not restart with the processor, and leaves its voltages on when it finishes the refresh.
+
 ### Which device
 
 An X4 and an X3 can be attached to the same computer at once.

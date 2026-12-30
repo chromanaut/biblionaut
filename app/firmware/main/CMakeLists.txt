@@ -48,6 +48,11 @@ idf_component_register(
 # checks and the viewers include, which app_main.cpp needs for its limit on
 # the objects that the application allocates whole.
 target_link_libraries(${COMPONENT_LIB} PRIVATE bn_checks bn_reader bn_core)
+# The IDF component does not inherit the libraries' private bn_options.
+# Give its trace producers the same level as the reader.
+if(DEFINED BN_TRACE_LEVEL AND NOT BN_TRACE_LEVEL STREQUAL "")
+  target_compile_definitions(${COMPONENT_LIB} PRIVATE BN_TRACE_LEVEL=${BN_TRACE_LEVEL})
+endif()
 # What both entry points share (app/include), included as "app/<file>.h".
 target_include_directories(${COMPONENT_LIB} PRIVATE "${BN_ROOT}/app/include")
 
@@ -223,13 +228,13 @@ if(BN_BOOK_VIEWER)
   if(BN_BOOK_RESPONSIVENESS)
     target_sources(${COMPONENT_LIB} PRIVATE responsiveness.cpp)
   endif()
-  if(BN_GLYPH_TRIAL)
+  if(BN_GLYPH_TRIAL OR BN_LIVE_FONTS)
     target_sources(${COMPONENT_LIB} PRIVATE glyph_trial.cpp "${BN_ROOT}/tools/font/glyph.cpp"
                    "${BN_ROOT}/tools/font/stems.cpp")
     target_include_directories(${COMPONENT_LIB} PRIVATE "${BN_ROOT}/tools")
     target_link_libraries(${COMPONENT_LIB} PRIVATE bn_freetype_device bn_draw)
-    if(BN_READER_PLAN OR BN_BUILTIN_FONTS)
-      if(BN_BUILTIN_FONTS)
+    if(BN_READER_PLAN OR BN_BUILTIN_FONTS OR BN_LIVE_FONTS)
+      if(BN_BUILTIN_FONTS OR BN_LIVE_FONTS)
         target_compile_definitions(${COMPONENT_LIB} PRIVATE BN_BUILTIN_FONTS=1)
       else()
         configure_file("${BN_READER_PLAN}" "${CMAKE_BINARY_DIR}/serif.plan" COPYONLY)
@@ -237,11 +242,17 @@ if(BN_BOOK_VIEWER)
       endif()
       target_sources(${COMPONENT_LIB} PRIVATE "${BN_ROOT}/tools/font/build.cpp"
         "${BN_ROOT}/tools/font/metric_cache.cpp" "${BN_ROOT}/tools/font/reader_measure.cpp")
+      if(BN_LIVE_FONTS)
+        # Share the renderer without embedding a fixture or running a tour.
+        target_compile_definitions(${COMPONENT_LIB} PRIVATE BN_RUNTIME_BOOK=1 BN_RUNTIME_MIXED=1 BN_RUNTIME_SIZES=1)
+      endif()
+      if(BN_RUNTIME_BOOK OR BN_LIVE_FONTS)
+        target_sources(${COMPONENT_LIB} PRIVATE "${BN_ROOT}/tools/font/runtime_face.cpp"
+          "${BN_ROOT}/tools/font/card_glyphs.cpp"
+          "${BN_ROOT}/tools/font/glyph_cache.cpp")
+      endif()
       if(BN_RUNTIME_BOOK OR BN_READER_BOOK)
         if(BN_RUNTIME_BOOK)
-          target_sources(${COMPONENT_LIB} PRIVATE "${BN_ROOT}/tools/font/runtime_face.cpp"
-            "${BN_ROOT}/tools/font/card_glyphs.cpp"
-            "${BN_ROOT}/tools/font/glyph_cache.cpp")
           set(trial_book "${BN_RUNTIME_BOOK}")
         else()
           set(trial_book "${BN_READER_BOOK}")

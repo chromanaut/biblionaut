@@ -82,7 +82,7 @@ OPTIONAL_SOURCES = {
     # the neighbouring file came from one of the isolated reader trials.
     FIRMWARE_MAIN / "responsiveness.cpp": [
         "-DBN_BOOK_VIEWER=1", "-DBN_BOOK_RESPONSIVENESS=1", "-UBN_READER_PICTURES", "-UBN_RUNTIME_BOOK",
-        "-UBN_RUNTIME_MIXED", "-UBN_RUNTIME_SIZES"
+        "-UBN_RUNTIME_MIXED", "-UBN_RUNTIME_SIZES", "-UBN_LIVE_FONTS"
     ],
     FIRMWARE_MAIN / "tour_command.cpp": ["-DBN_BOOK_VIEWER=1", "-DBN_BOOK_TOUR=1"],
     FIRMWARE_MAIN / "window_check.cpp": ["-DBN_WINDOW_CHECK=1"],

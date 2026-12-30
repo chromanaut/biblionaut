@@ -278,7 +278,7 @@ The cache spares the reader that the second time ([The picture cache](picture-ca
 | What | At most | Past it | Set by |
 |---|---|---|---|
 | Pages in a chapter that have numbers | 15,360, beginning in its first 262,144 blocks | The line below the page has no number in that chapter | `PageCount::kMostPages` |
-| Glyphs on a page | 3,072 | The rest are not drawn | `GlyphPanel::kMostGlyphs` |
+| Glyphs on a page | 3,072, or 2,048 in the [interactive font trial](render-check.md#interactive-reader-on-x4) without PSRAM | The rest are not drawn | `GlyphPanel::kMostGlyphs` |
 | Lines on a page, counting each cell's | 128 | The page ends early, and the rest is on the next | `PageFinder::kMostLines` |
 | Room for drop caps and markers on a page | 16,384 bytes | The rest are not drawn | `BookViewer::kLetterBytes` |
 | Pages that Up shows exactly as they were | 32 | Up fills the page from its end, so its top can differ | `BookViewer::kPagesRemembered` |

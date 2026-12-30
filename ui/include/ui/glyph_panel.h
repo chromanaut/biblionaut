@@ -226,6 +226,14 @@ class GlyphPanel {
   // `fonts` is the image the placed glyphs come from. All three outlive this.
   GlyphPanel(core::Display& display, core::Clock& clock, const draw::FontImage& fonts) noexcept;
 
+  // Limit the placement list before Start() on devices with a small heap.
+  // The same limit applies after giving the list up for import.
+  void LimitPlacements(std::size_t count) noexcept {
+    if (pageWidth_ == 0 && count > 0 && count < placementLimit_) {
+      placementLimit_ = count;
+    }
+  }
+
   // Starts the panel and allocates the memory. False if the panel did not start
   // or there was no memory, and then the caller must use nothing else here.
   [[nodiscard]] bool Start() noexcept;
@@ -472,6 +480,7 @@ class GlyphPanel {
   core::ShowReport report_;
   Press press_;
 
+  std::size_t placementLimit_ = kMostGlyphs;
   std::unique_ptr<Placed[]> placed_;
   std::span<const std::uint8_t> own_;
   std::size_t placedCount_ = 0;

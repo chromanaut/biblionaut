@@ -391,6 +391,9 @@ struct Fixture {
     // The viewer imports chapters ahead only where a test requests it. The
     // other tests count what an import at the press does.
     viewer->ImportAhead(importAhead);
+    if (placementLimit != 0) {
+      shell->LimitPlacements(placementLimit);
+    }
     // The viewer draws the lines above and below a page only where a test
     // requests it. The other tests place the page's text from the margin.
     viewer->ShowPageChrome(pageChrome);
@@ -683,6 +686,7 @@ struct Fixture {
   // The application's default language, as the application passes it.
   std::string_view defaultLanguage = "en";
   std::uint16_t pixelsPerInch = 217;
+  std::size_t placementLimit = 0;
   std::size_t runPictureBytes = 0;
   bn::layout::RunFaceSource* runFaces = nullptr;
   bn::layout::ParagraphFace* paragraphFace = nullptr;

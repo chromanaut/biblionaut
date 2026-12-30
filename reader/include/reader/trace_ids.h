@@ -106,7 +106,10 @@
   X(48, kSpanPageIndexMakeDirectories, "page_index_make_directories", "")      \
   X(49, kSpanPageIndexCreate, "page_index_create", "")                         \
   X(50, kSpanPressToDispatch, "press_to_dispatch", "button")                   \
-  X(51, kSpanHoldToDispatch, "hold_to_dispatch", "button")
+  X(51, kSpanHoldToDispatch, "hold_to_dispatch", "button")                     \
+  X(52, kSpanFontMeasure, "font_measure", "opens")                             \
+  X(53, kSpanFontLimit, "font_limit", "opens")                                 \
+  X(54, kInstantFontFallback, "font_fallback", "reason")
 
 namespace bn::reader {
 

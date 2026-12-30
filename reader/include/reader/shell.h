@@ -55,6 +55,8 @@ class Shell final : public ui::Screen {
   // The book viewer, to set it up before Start().
   BookViewer& Book() noexcept { return book_; }
 
+  void LimitPlacements(std::size_t count) noexcept { desk_.panel.LimitPlacements(count); }
+
   // Install before the first page. A glyph source can borrow the decoder's
   // workspace while resolving a page, if the decoder is not using it.
   WorkspaceRegion& UseGlyphSource(ui::GlyphPanel::GlyphSource& source) noexcept {

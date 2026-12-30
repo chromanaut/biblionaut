@@ -52,7 +52,7 @@ bool GlyphPanel::Start() noexcept {
   if (quarter) {
     bandBytes_ = std::max<std::size_t>(bandBytes_, std::size_t{size.height} * core::PixelRowBytes(kBandRows, kLevels));
   }
-  placed_.reset(new (std::nothrow) Placed[kMostGlyphs]);
+  placed_.reset(new (std::nothrow) Placed[placementLimit_]);
   band_.reset(new (std::nothrow) std::uint8_t[bandBytes_]);
   pictureRow_.reset(new (std::nothrow) std::uint8_t[pageWidth_]);
   if (!placed_ || !band_ || !pictureRow_) {
@@ -108,11 +108,11 @@ void GlyphPanel::LetGo() noexcept {
 }
 
 void GlyphPanel::OfferSpare(std::size_t reserved) noexcept {
-  if (!placed_ || placedCount_ + reserved >= kMostGlyphs) {
+  if (!placed_ || placedCount_ + reserved >= placementLimit_) {
     source_->spare_.Offer({});
     return;
   }
-  const auto tail = std::as_writable_bytes(std::span(placed_.get(), kMostGlyphs).subspan(placedCount_ + reserved));
+  const auto tail = std::as_writable_bytes(std::span(placed_.get(), placementLimit_).subspan(placedCount_ + reserved));
   source_->spare_.Offer({reinterpret_cast<std::uint8_t*>(tail.data()), tail.size()});
 }
 
@@ -162,7 +162,7 @@ void GlyphPanel::GiveBackMemory() noexcept {
 
 bool GlyphPanel::TakeMemoryBack() noexcept {
   if (!placed_) {
-    placed_.reset(new (std::nothrow) Placed[kMostGlyphs]);
+    placed_.reset(new (std::nothrow) Placed[placementLimit_]);
   }
   if (!band_) {
     band_.reset(new (std::nothrow) std::uint8_t[bandBytes_]);
@@ -291,7 +291,7 @@ void GlyphPanel::Keep(Placed placed, std::int32_t left, std::int32_t top) noexce
       left > INT16_MAX || top > INT16_MAX || left < INT16_MIN || top < INT16_MIN) {
     return;  // None of it is on the page.
   }
-  const auto free = (kMostGlyphs - placedCount_) * sizeof(Placed);
+  const auto free = (placementLimit_ - placedCount_) * sizeof(Placed);
   if (free < sizeof(Placed) || (source_ && source_->spare_.Used() > free - sizeof(Placed))) {
     ++leftOut_;
     return;

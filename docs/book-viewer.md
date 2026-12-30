@@ -19,6 +19,8 @@ The next time you start the reader, it reopens your last book if the EPUB is sti
 It saves [your place in each book](place-file.md) separately from [your reading preferences](settings.md).
 It also prepares [upcoming chapters](#importing-ahead) while you read.
 
+The optional [interactive font trial](render-check.md#interactive-reader-on-x4) opens the same EPUBs and keeps its own library, settings and reading positions.
+
 ## Controls
 
 Use the following buttons on an X4 or X3.
@@ -988,6 +990,7 @@ The tests of the suite `BookViewer` check:
 - paging forward and back across chapters and over documents with nothing to show;
 - cycling through the chapters, the sizes, the typefaces and the books;
 - that a refused chapter shows as its note, and a chapter that was cut short as its pages and then its note; each note's words for its reason; that the reader can page to each note and past it in either direction; that the note is shown again when the menu is closed on it and after a change of size; that its words are on lines between the margins; and that no place is saved on it;
+- that repeated visits to a menu and a footnote restore every pixel of the original page with drawing ahead enabled;
 - that a page of the chapter is shown with a fast refresh, and the first page of another chapter or book normally with a half refresh;
 - that with fast chapters, a page turned into another chapter is shown with a fast refresh, and a chapter chosen in the menu, a page after a note and a page after an import's notice with a half refresh;
 - that the X4 can switch books directly from the library with a fast refresh and still clears the screen for a refusal or the next chapter;

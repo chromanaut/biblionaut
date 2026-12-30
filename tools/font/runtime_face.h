@@ -20,6 +20,7 @@
 #include "font/glyph_cache.h"
 #include "font/paragraph_trial.h"
 #include "font/reader_measure.h"
+#include "font/size_metrics.h"
 #include "layout/face_setting.h"
 #include "layout/reading_choices.h"
 
@@ -66,13 +67,20 @@ class RuntimeFace final : public layout::ParagraphFace {
   [[nodiscard]] bool Measure(FT_Face font, const RuntimeSelection& selection, Work& work,
                              std::span<std::uint8_t> storage, std::uint16_t pixels = kRuntimeSize,
                              ParagraphTimes* times = nullptr) noexcept;
-  // Add a stretch without changing previous glyph handles. Reacquire
-  // the view after each extension. A limit leaves the old tables intact.
-  // With a cache and line metrics, try a null font first. Retry misses
-  // with FreeType to measure only the missing glyphs.
-  [[nodiscard]] bool Extend(FT_Face font, RuntimeSelection& selection, const RuntimeSelection& next,
-                            std::uint16_t pixels, Work& work, std::span<std::uint8_t> storage,
-                            MetricCache* cache = nullptr, draw::LineMetrics lines = {}) noexcept;
+  // A synchronous request. Both extension and replacement leave the
+  // previous selection usable on a limit or a measurement cache miss.
+  // Only kNeedFont calls for retrying the same request with FreeType.
+  struct Update {
+    RuntimeFace& target;
+    RuntimeSelection& selection;
+    const RuntimeSelection& next;
+    std::uint16_t pixels;
+    std::span<std::uint8_t> tables;
+    SizeMetrics::Coverage coverage;
+
+    [[nodiscard]] SizeMetrics::Preparation Apply(FT_Face font, Work& work, MetricCache* cache,
+                                                 draw::LineMetrics lines = {}) const noexcept;
+  };
   static constexpr std::size_t kMaxSeedBytes = ReaderMeasure::kTableBytes + 4;
   // A valid seed supplies its tables directly. Keep its bytes unchanged
   // for the lifetime of this face. A rejected seed leaves the slot free.
@@ -243,10 +251,13 @@ class MetricBatch {
   std::uint16_t pixels_ = 0;
 };
 
-// Each (family, size) slot is reusable after a run. Placement copies
-// the identity of the glyph before another run can replace its tables.
+// A family and size can occupy multiple slots, but each run uses one
+// complete table. Placement copies the identity of each glyph before
+// another run can replace its table.
 class RunFaces final : public layout::RunFaceSource {
  public:
+  // Values appear in diagnostic traces. Exclude speculative previews.
+  enum class Fallback : std::uint8_t { kRole = 1, kSize, kEmpty, kCharacter, kFile, kSelection, kTables, kWorker };
   static constexpr std::size_t kSlots = FontBudget{}.metricSlots;
   class Worker {
    public:
@@ -256,8 +267,8 @@ class RunFaces final : public layout::RunFaceSource {
     virtual bool Draw(PageGlyphs& page, draw::FaceRole role, const draw::FacePlan& plan) noexcept = 0;
     virtual void Prefetch(const draw::FacePlan& plan, draw::FaceRole role, std::uint16_t pixels,
                           std::string_view text) noexcept = 0;
-    virtual bool Extend(RuntimeFace& face, RuntimeSelection& selection, const RuntimeSelection& next,
-                        std::uint16_t pixels, std::span<std::uint8_t> storage) noexcept = 0;
+    virtual SizeMetrics::Preparation Measure(const RuntimeFace::Update& update) noexcept = 0;
+    virtual void Declined(Fallback why) noexcept = 0;
 
    protected:
     ~Worker() = default;

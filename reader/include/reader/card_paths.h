@@ -11,7 +11,9 @@ namespace bn::reader {
 
 // Keep each trial's library, settings, places and generated
 // files together on a card that may also hold the owner's books.
-#ifdef BN_RUNTIME_SIZES
+#ifdef BN_LIVE_FONTS
+#define BN_CARD_ROOT "/.bn-live"
+#elif defined(BN_RUNTIME_SIZES)
 #define BN_CARD_ROOT "/.bn-sizes"
 #elif defined(BN_RUNTIME_MIXED)
 #define BN_CARD_ROOT "/.bn-mixed"
@@ -25,7 +27,12 @@ namespace bn::reader {
 
 // The folder of the books that the book viewer lists: the EPUBs at its top
 // level (reader/book_shelf.h). The checks that read books find them here too.
+#ifdef BN_LIVE_FONTS
+// Share only the input files. Even the live reader's import bundles are private.
+inline constexpr std::string_view kBooksFolder = "/books";
+#else
 inline constexpr std::string_view kBooksFolder = BN_CARD_ROOT "/books";
+#endif
 
 // The ending of a book's name, in any case.
 inline constexpr std::string_view kBookEnding = ".epub";
@@ -91,6 +98,13 @@ inline constexpr std::string_view kSettingsPath = BN_CARD_ROOT "/.biblionaut/tes
 inline constexpr std::string_view kSettingsPath = BN_CARD_ROOT "/.biblionaut/settings";
 #endif
 
+// The two trials with a card cache keep glyphs and per-size measurements
+// beside the private reader folder, never at the root of the SD card.
+#if defined(BN_RUNTIME_SIZES) || defined(BN_LIVE_FONTS)
+inline constexpr std::string_view kCardRoot = BN_CARD_ROOT;
+inline constexpr std::string_view kGlyphCachePath = BN_CARD_ROOT "/glyphs.bin";
+static_assert(!kCardRoot.empty() && kReaderFolder.starts_with(kCardRoot));
+#endif
 #undef BN_CARD_ROOT
 
 // Each is in the folder.

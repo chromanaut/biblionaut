@@ -592,10 +592,12 @@ if(BN_FONT_TOOL)
     DEPENDS bn-reader-book VERBATIM)
   set(bn_sizes_book "${CMAKE_BINARY_DIR}/sizes.epub")
   set(bn_range_book "${CMAKE_BINARY_DIR}/range.epub")
+  set(bn_pictures_book "${CMAKE_BINARY_DIR}/pictures.epub")
   set(bn_scaled_book "${CMAKE_BINARY_DIR}/scaled.epub")
   set(bn_runs_book "${CMAKE_BINARY_DIR}/runs.epub")
   set(bn_menu_book "${CMAKE_BINARY_DIR}/menu.epub")
-  add_custom_command(OUTPUT "${bn_scaled_book}" "${bn_runs_book}" "${bn_sizes_book}" "${bn_range_book}" "${bn_menu_book}"
+  add_custom_command(OUTPUT "${bn_pictures_book}" "${bn_scaled_book}" "${bn_runs_book}" "${bn_sizes_book}" "${bn_range_book}" "${bn_menu_book}"
+    COMMAND bn-reader-book "${bn_pictures_book}" --pictures
     COMMAND bn-reader-book "${bn_scaled_book}" --scaled
     COMMAND bn-reader-book "${bn_runs_book}" --runs
     COMMAND bn-reader-book "${bn_sizes_book}" --sizes
@@ -603,7 +605,7 @@ if(BN_FONT_TOOL)
     COMMAND bn-reader-book "${bn_range_book}" --range
     DEPENDS bn-reader-book VERBATIM)
   add_custom_target(reader-book DEPENDS "${bn_reader_book}" "${bn_runtime_book}" "${bn_mixed_book}" "${bn_control_book}"
-    "${bn_sizes_book}" "${bn_range_book}" "${bn_menu_book}" "${bn_runs_book}" "${bn_scaled_book}")
+    "${bn_sizes_book}" "${bn_range_book}" "${bn_menu_book}" "${bn_runs_book}" "${bn_scaled_book}" "${bn_pictures_book}")
   # Use the same builder as builtin-fonts with only a few installed letters.
   set(bn_test_pack "${CMAKE_BINARY_DIR}/builtin-test.bin")
   set(bn_test_preset "${CMAKE_CURRENT_SOURCE_DIR}/builtin.preset")
@@ -636,6 +638,7 @@ if(BN_FONT_TOOL)
   target_compile_definitions(font_reader_tests PRIVATE "BN_TEST_SIZES_BOOK=\"${bn_sizes_book}\"")
   target_compile_definitions(font_reader_tests PRIVATE "BN_TEST_RANGE_BOOK=\"${bn_range_book}\"")
   target_compile_definitions(font_reader_tests PRIVATE "BN_TEST_SCALED_BOOK=\"${bn_scaled_book}\""
+    "BN_TEST_PICTURES_BOOK=\"${bn_pictures_book}\""
     "BN_TEST_SCALED_IMAGE=\"${bn_scaled_image}\"")
   target_compile_definitions(font_reader_tests PRIVATE "BN_TEST_RUNS_BOOK=\"${bn_runs_book}\"")
   target_compile_definitions(font_reader_tests PRIVATE "BN_TEST_MENU_BOOK=\"${bn_menu_book}\"")

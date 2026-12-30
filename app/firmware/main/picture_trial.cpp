@@ -209,6 +209,8 @@ bool PreparePictureTrial() noexcept {
     esp_rom_printf(
         "Use BN-MENU, BN-SIZES, BN-DEMAND, BN-DEMAND-22, BN-DEMAND-38, "
 #ifdef BN_BUILTIN_FONTS
+        "BN-GLYPHS-HOT, BN-GLYPHS-HOT-SANS, BN-GLYPHS-RAM-HOT, BN-GLYPHS-RAM-HOT-SANS, "
+        "BN-GLYPHS, BN-GLYPHS-SANS, BN-GLYPHS-RAM, BN-GLYPHS-RAM-SANS, "
         "BN-RUNS, BN-RUNS-SANS, BN-SCALED, BN-SCALED-SANS, "
 #endif
         "or (with a seed) BN-BODY, optionally followed by "

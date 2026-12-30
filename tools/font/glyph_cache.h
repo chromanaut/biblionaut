@@ -1,0 +1,101 @@
+#pragma once
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <span>
+
+#include "draw/font.h"
+#include "draw/glyph_store.h"
+
+namespace bn::font_tool {
+
+// One budget for the reader's runtime fonts. Picture bytes include
+// page handles, the resident index and the ink. Metrics are separate.
+struct FontBudget {
+  std::size_t pictureBytes = 12288;
+  std::uint16_t pageHandles = 128;
+  std::uint16_t residents = 128;
+  std::uint16_t metricSlots = 3;
+  std::uint16_t selection = 40;
+
+  static constexpr std::size_t kLargestProfile = 16777216;
+  static constexpr FontBudget ForPsram(std::size_t bytes) noexcept {
+    constexpr std::size_t kMiB = 1048576;
+    if (bytes >= kLargestProfile) {
+      return {2 * kMiB, 3072, 8192, 32, 64};
+    }
+    if (bytes >= 8 * kMiB) {
+      return {kMiB, 2048, 4096, 24, 64};
+    }
+    if (bytes >= 4 * kMiB) {
+      return {kMiB / 2, 1024, 2048, 16, 64};
+    }
+    if (bytes >= 2 * kMiB) {
+      return {kMiB / 4, 512, 1024, 8, 64};
+    }
+    return {};
+  }
+};
+
+// One reader, one active page. A slot stays at a stable address.
+// The page owns the order of its handles. The cache owns the hash
+// chains, the list of unpinned slots and the backing storage.
+class GlyphCache {
+  friend class PageGlyphs;
+  using Index = std::uint16_t;
+  static constexpr Index kNone = UINT16_MAX;
+  struct Entry {
+    const std::uint8_t* data = nullptr;
+    std::array<std::uint8_t, draw::StoredGlyph::kHeadBytes> head{};
+    std::uint32_t font = 0;
+    std::uint32_t glyph = 0;
+    std::uint16_t pixels = 0;
+    draw::FaceRole role = draw::FaceRole::kSerif;
+    bool needed : 1 = false;
+    bool ram : 1 = false;
+    bool reused : 1 = false;
+    std::uint16_t length = 0;
+    Index handle = kNone;
+    Index chain = kNone;
+    Index older = kNone;
+    Index newer = kNone;
+    std::span<const std::uint8_t> Picture() const noexcept { return {data, length}; }
+    draw::GlyphKey Key() const noexcept;
+    bool Find(draw::GlyphStore& store) noexcept;
+  };
+
+  [[nodiscard]] bool Bind(std::span<std::uint8_t> storage, Index capacity) noexcept;
+  // Return the existing slot or reserve one for this page. A hit on
+  // the active page keeps its original handle, even at capacity.
+  Index Pin(const Entry& key, Index handle) noexcept;
+  void Release(Index index, bool retain) noexcept;
+  [[nodiscard]] bool Copy(Entry& entry, std::span<const std::uint8_t> ink) noexcept;
+  Entry& At(Index index) noexcept { return entries_[index]; }
+  const Entry& At(Index index) const noexcept { return entries_[index]; }
+  std::size_t Count() const noexcept { return count_; }
+  std::size_t Bytes() const noexcept { return used_; }
+
+  std::size_t Bucket(const Entry& entry) const noexcept;
+  void Unlink(Index index) noexcept;
+  void Remove(Index index) noexcept;
+  void Evict() noexcept;
+  // Each bit covers eight bytes. Find a contiguous run starting at
+  // the last allocation hint. Eviction never moves a live bitmap.
+  static constexpr std::size_t kBlock = 8;
+  std::size_t FindRun(std::size_t blocks, std::size_t start, std::size_t end) const noexcept;
+  void Mark(std::size_t start, std::size_t blocks, bool taken) noexcept;
+  std::span<Entry> entries_;
+  std::span<Index> buckets_;
+  std::span<std::uint8_t> ink_;
+  std::span<std::uint8_t> map_;
+  std::size_t hint_ = 0;
+  std::size_t used_ = 0;
+  std::size_t freeBlocks_ = 0;
+  Index count_ = 0;
+  Index free_ = kNone;
+  Index oldest_ = kNone;
+  Index newest_ = kNone;
+};
+
+}  // namespace bn::font_tool

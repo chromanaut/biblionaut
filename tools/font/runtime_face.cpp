@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <new>
 
 #include "core/arena.h"
 #include "core/checksum.h"
@@ -29,16 +30,17 @@ auto Head(const T& glyph) noexcept {
 }  // namespace
 
 bool RuntimeSelection::Select(const draw::FacePlan& plan, std::string_view sample, draw::FaceRole role,
-                              const RuntimeSelection* previous) noexcept {
+                              const RuntimeSelection* previous, std::size_t limit) noexcept {
   if (plan_ || !plan.IsBound() || role > draw::FaceRole::kMono) {
     return false;
   }
-  core::StaticArena<kCapacity * sizeof(std::uint32_t)> scratch;
+  core::StaticArena<kTrialGlyphs * sizeof(std::uint32_t)> scratch;
   if (previous && previous->plan_ && (previous->plan_ != &plan || previous->role_ != role)) {
     return false;
   }
   const auto prefix = previous ? previous->Indices() : std::span<const std::uint32_t>{};
-  const auto selected = SelectParagraph(plan, scratch, prefix, kCapacity, sample, previous != nullptr);
+  const auto selected = SelectParagraph(plan, scratch, prefix, std::min(limit, previous ? kTrialGlyphs : kCapacity),
+                                        sample, previous != nullptr);
   if (selected.empty()) {
     return false;
   }
@@ -142,7 +144,7 @@ void RuntimeFace::Reset() noexcept {
 
 void RuntimeFace::Begin() noexcept {
   pictures_.fill({});
-  needed_.fill(false);
+  needed_.reset();
   hits = misses = drawn = 0;
 }
 
@@ -159,7 +161,7 @@ bool RuntimeFace::Find(std::size_t index, draw::GlyphStore& store) noexcept {
 }
 
 bool RuntimeFace::Request(std::uint32_t index, draw::GlyphStore& store) noexcept {
-  if (index == 0 || index >= Count() || selection_->FontGlyph(index) == 0) {
+  if (index == 0 || index >= Count() || index >= kCapacity || selection_->FontGlyph(index) == 0) {
     return false;
   }
   if (!needed_[index]) {
@@ -174,7 +176,7 @@ bool RuntimeFace::Request(std::uint32_t index, draw::GlyphStore& store) noexcept
 }
 
 bool RuntimeFace::Draw(FT_Face font, draw::GlyphStore& store, Work& work) noexcept {
-  if (!font || !selection_ || FT_Set_Pixel_Sizes(font, 0, Size()) != 0) {
+  if (!font || !selection_ || Count() > kCapacity || FT_Set_Pixel_Sizes(font, 0, Size()) != 0) {
     return false;
   }
   GlyphWork glyph;
@@ -296,6 +298,44 @@ bool RuntimeFace::Extend(FT_Face font, RuntimeSelection& selection, const Runtim
   return true;
 }
 
+void RunFaces::Configure(std::size_t heapPsramBytes) noexcept {
+  if (extra_ || clock_ != 0) {
+    return;
+  }
+  // Keep all of a profile or none of it. Try smaller blocks if
+  // fragmentation prevents a large contiguous allocation.
+  heapPsramBytes = std::min(heapPsramBytes, FontBudget::kLargestProfile);
+  for (auto budget = FontBudget::ForPsram(heapPsramBytes); budget.metricSlots > kSlots;
+       budget = FontBudget::ForPsram(heapPsramBytes /= 2)) {
+    std::unique_ptr<Expanded> memory(new (std::nothrow) Expanded);
+    if (!memory) {
+      return;
+    }
+    constexpr std::size_t kSlotBytes = 4096;
+    const auto bytes = budget.metricSlots * kSlotBytes;
+    memory->budget = budget;
+    memory->pictures.reset(new (std::nothrow) std::uint8_t[budget.pictureBytes]);
+    if (!memory->pictures) {
+      continue;
+    }
+    memory->tables.reset(new (std::nothrow) std::uint8_t[bytes]);
+    memory->faces.reset(new (std::nothrow) RuntimeFace[budget.metricSlots]);
+    memory->slots.reset(new (std::nothrow) Slot[budget.metricSlots]);
+    if (memory->slots && memory->tables && memory->faces) {
+      faces_ = {memory->faces.get(), budget.metricSlots};
+      storage_ = {memory->tables.get(), bytes};
+      extra_ = std::move(memory);
+      return;
+    }
+  }
+}
+
+void RunFaces::BindPage(PageGlyphs& page, std::span<std::uint8_t> fallback, PageGlyphs::Retention retention) noexcept {
+  const auto budget = Budget();
+  const auto buffer = extra_ ? std::span(extra_->pictures.get(), budget.pictureBytes) : fallback;
+  page.Bind(buffer, retention, budget);
+}
+
 layout::BodyRange RunFaces::BodySizes(draw::FamilyId family) const noexcept {
   if (family.number == 0 && (family.kind == draw::FaceRole::kSerif || family.kind == draw::FaceRole::kSans)) {
     return {22, 38};
@@ -311,12 +351,161 @@ draw::LineMetrics RunFaces::Metrics(draw::FaceRole role, std::uint16_t pixels) n
   return file ? file->Metrics(pixels) : draw::LineMetrics{};
 }
 
-std::optional<std::uint32_t> RunFaces::Handle(const draw::Glyph& glyph) noexcept {
-  const auto handle = RuntimeSizes(faces_).Handle(glyph);
-  if (handle) {
-    pinned_[*handle / kTrialGlyphs] = true;
+void PageGlyphs::Bind(std::span<std::uint8_t> storage, Retention retention, FontBudget budget) noexcept {
+  *this = {};
+  if (budget.pageHandles == 0 || budget.pageHandles > budget.residents || storage.size() < budget.pictureBytes) {
+    return;
   }
-  return handle;
+  storage = storage.first(budget.pictureBytes);
+  core::Arena arena(storage.data(), storage.size());
+  const auto handles = arena.AllocateArray<GlyphCache::Index>(budget.pageHandles);
+  if (!handles.empty() && cache_.Bind(storage.subspan(arena.Used()), budget.residents)) {
+    handles_ = handles;
+    retention_ = retention;
+  }
+}
+
+void PageGlyphs::Clear() noexcept {
+  for (const auto slot : handles_.first(count_)) {
+    cache_.Release(slot, retention_ == Retention::kAcrossPages);
+  }
+  count_ = 0;
+  ramCount_ = 0;
+  reused_ = 0;
+  totals_ = {};
+}
+
+void PageGlyphs::Retain() noexcept {
+  if (retention_ == Retention::kAcrossPages) {
+    for (const auto slot : handles_.first(count_)) {
+      auto& entry = cache_.At(slot);
+      // If RAM fills, the panel can still read this mapped picture.
+      if (entry.needed && !entry.ram && !entry.Picture().empty() && cache_.Copy(entry, entry.Picture())) {
+        ++ramCount_;
+      }
+    }
+  }
+}
+
+std::uint32_t PageGlyphs::Keep(draw::FaceRole role, std::uint32_t font, std::uint16_t pixels, std::uint32_t glyph,
+                               const draw::Glyph& measured) noexcept {
+  if (glyph == 0) {
+    return UINT32_MAX;
+  }
+  const auto next = count_ < handles_.size() ? count_ : GlyphCache::kNone;
+  const auto slot =
+      cache_.Pin({.head = Head(measured), .font = font, .glyph = glyph, .pixels = pixels, .role = role}, next);
+  if (slot == GlyphCache::kNone) {
+    return UINT32_MAX;
+  }
+  const auto& entry = cache_.At(slot);
+  if (entry.handle == count_) {
+    handles_[count_++] = slot;
+    if (entry.reused) {
+      ++ramCount_;
+    }
+  }
+  return entry.handle;
+}
+
+void PageGlyphs::Begin() noexcept {
+  totals_ = {};
+  reused_ = 0;
+  for (const auto slot : handles_.first(count_)) {
+    cache_.At(slot).needed = false;
+  }
+}
+
+bool PageGlyphs::Request(std::uint32_t handle) noexcept {
+  if (handle >= count_) {
+    return false;
+  }
+  cache_.At(handles_[handle]).needed = true;
+  return true;
+}
+
+std::span<const std::uint8_t> PageGlyphs::PictureAt(std::uint32_t handle) const noexcept {
+  return handle < count_ ? cache_.At(handles_[handle]).Picture() : std::span<const std::uint8_t>{};
+}
+
+bool PageGlyphs::NeedsDraw(draw::FaceRole role, draw::GlyphStore& store) noexcept {
+  const auto before = totals_.misses;
+  for (const auto slot : handles_.first(count_)) {
+    auto& entry = cache_.At(slot);
+    if (entry.needed && entry.role == role) {
+      if (!entry.Picture().empty() || entry.Find(store)) {
+        if (entry.reused) {
+          ++reused_;
+        }
+        ++totals_.hits;
+      } else {
+        ++totals_.misses;
+      }
+    }
+  }
+  return totals_.misses != before;
+}
+
+bool PageGlyphs::Draw(FT_Face font, draw::FaceRole role, const draw::FacePlan& plan, draw::GlyphStore& store,
+                      RuntimeFace::Work& work) noexcept {
+  GlyphWork glyph;
+  Picture picture;
+  work.buffers.Bind(glyph, picture);
+  std::uint16_t pixels = 0;
+  for (const auto slot : handles_.first(count_)) {
+    auto& entry = cache_.At(slot);
+    if (!entry.needed || entry.role != role || !entry.Picture().empty()) {
+      continue;
+    }
+    if (entry.font != plan.Checksum()) {
+      return false;
+    }
+    if (entry.pixels != pixels) {
+      if (!font || FT_Set_Pixel_Sizes(font, 0, entry.pixels) != 0) {
+        return false;
+      }
+      pixels = entry.pixels;
+    }
+    if (DrawGlyph(font, entry.glyph, true, picture, glyph) != DrawStatus::kDrawn || Head(picture) != entry.head) {
+      return false;
+    }
+    ++totals_.drawn;
+    const auto status = store.Put(entry.Key(), entry.head, picture.bytes);
+    if ((status == draw::GlyphStoreStatus::kOk || status == draw::GlyphStoreStatus::kAside) && entry.Find(store)) {
+      continue;
+    }
+    // The store can be closed, full or contain a mismatched record.
+    // Never erase a group that can still back a placed glyph.
+    if (!cache_.Copy(entry, picture.bytes)) {
+      return false;
+    }
+    ++ramCount_;
+  }
+  return true;
+}
+
+std::optional<std::uint32_t> RunFaces::Handle(const draw::Glyph& glyph, PageGlyphs& page) const noexcept {
+  for (std::size_t i = 0; i < faces_.size(); ++i) {
+    if (const auto index = faces_[i].Handle(glyph)) {
+      return page.Keep(RoleAt(i), Info(i).selection.Plan().Checksum(), faces_[i].Size(),
+                       Info(i).selection.FontGlyph(*index), glyph);
+    }
+  }
+  return std::nullopt;
+}
+
+bool RunFaces::Resolve(PageGlyphs& page, draw::GlyphStore& store) noexcept {
+  for (const auto role : {draw::FaceRole::kSerif, draw::FaceRole::kSans, draw::FaceRole::kMono}) {
+    if (!page.NeedsDraw(role, store)) {
+      continue;
+    }
+    const auto* file = worker_.FileFor(role);
+    if (!file || !worker_.Draw(page, role, file->Plan())) {
+      return false;
+    }
+  }
+  page.Retain();
+  return true;
 }
 
 draw::Face RunFaces::ForRun(draw::FaceRole role, std::uint16_t pixels, std::string_view text) noexcept {
@@ -326,17 +515,17 @@ draw::Face RunFaces::ForRun(draw::FaceRole role, std::uint16_t pixels, std::stri
       })) {
     return {};
   }
-  std::size_t match = kSlots;
-  std::size_t spare = kSlots;
-  for (std::size_t i = 0; i < kSlots; ++i) {
+  std::size_t match = faces_.size();
+  std::size_t spare = faces_.size();
+  for (std::size_t i = 0; i < faces_.size(); ++i) {
     if (faces_[i].Size() == pixels && RoleAt(i) == role) {
       if (const auto ready = faces_[i].For(text, pixels); ready.Valid()) {
-        used_[i] = ++clock_;
+        Info(i).used = ++clock_;
         return ready;
       }
       match = i;
     }
-    if (!pinned_[i] && (spare == kSlots || used_[i] < used_[spare])) {
+    if (spare == faces_.size() || Info(i).used < Info(spare).used) {
       spare = i;
     }
   }
@@ -344,28 +533,26 @@ draw::Face RunFaces::ForRun(draw::FaceRole role, std::uint16_t pixels, std::stri
   if (!file) {
     return {};
   }
+  const auto limit = Budget().selection;
   RuntimeSelection next;
-  const bool extend = match != kSlots && next.Select(file->Plan(), text, role, &selections_[match]);
-  const auto slot = extend ? match : spare;
-  if (slot == kSlots) {
-    return {};
-  }
+  const bool extend = match != faces_.size() && next.Select(file->Plan(), text, role, &Info(match).selection, limit);
+  const auto slot = match != faces_.size() ? match : spare;
   auto& face = faces_[slot];
   if (!extend) {
-    // A later page can replace a full selection even at the same size.
+    // Start fresh when the next stretch would overfill this selection.
     const RuntimeSelection empty;
-    if (!next.Select(file->Plan(), text, role, &empty)) {
+    if (!next.Select(file->Plan(), text, role, &empty, limit)) {
       return {};
     }
     face.Reset();
-    selections_[slot] = {};
-    used_[slot] = 0;
+    Info(slot).selection = {};
+    Info(slot).used = 0;
   }
-  const auto bytes = storage_.size() / kSlots;
-  if (!worker_.Extend(face, selections_[slot], next, pixels, storage_.subspan(slot * bytes, bytes))) {
+  const auto bytes = storage_.size() / faces_.size();
+  if (!worker_.Extend(face, Info(slot).selection, next, pixels, storage_.subspan(slot * bytes, bytes))) {
     return {};
   }
-  used_[slot] = ++clock_;
+  Info(slot).used = ++clock_;
   return face.For(text, pixels);
 }
 

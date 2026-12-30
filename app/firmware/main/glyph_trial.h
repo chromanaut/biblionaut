@@ -27,7 +27,7 @@ bool GlyphTrialResumes() noexcept;
 std::uint16_t GlyphTrialSize() noexcept;
 bool UsesSizeMenu() noexcept;
 // The adjustable source must supply the range before the shell reads settings.
-void AttachSizeMenu(reader::Shell& shell) noexcept;
+void AttachSizeMenu(reader::Shell& shell, std::size_t heapPsramBytes) noexcept;
 bool UsesDemandSizes() noexcept;
 #endif
 #ifdef BN_RUNTIME_BOOK

@@ -51,19 +51,28 @@ auto MenuBook() {
 
 // The first paragraph switches family twice on a single line. Use
 // numbers and capitals outside the vocabulary of the size trial.
-auto RunsBook(bool scaled) {
-  auto files = test::BookOfChapters(1, 0);
-  auto& html = files.back().contents;
+auto RunsBook(bool scaled, bool pictures) {
+  auto files = pictures ? test::BookOfManyFiles(1, 1) : test::BookOfChapters(1, 0);
+  auto& html = pictures ? files.at(2).contents : files.back().contents;
   html = R"(<html xmlns="http://www.w3.org/1999/xhtml"><body>)";
   // At 31 px this block has a 34 px line box and 26 and 37 px runs.
   html += scaled ? R"(<p style="font-size:110%"><span style="font-family:sans-serif;font-size:75%">Gate B7</span> )"
                    R"(<span style="font-family:monospace;font-size:108%">ZX-204</span></p><p>)"
                  : R"(<p><span style="font-family:sans-serif">Gate B7</span> )"
                    R"(<span style="font-family:monospace">ZX-204</span></p><p>)";
+  if (pictures) {
+    // Four sizes and more body letters than fit in one measurement slot.
+    html += R"(<img src="p0.png" alt=""/></p><p style="font-size:0.8em">AV office</p>)"
+            "<p>ABCDEF GHIJKL MNOPQR STUVWX</p><p>";
+  }
   for (int i = 0; i < 14; ++i) {
     html += "Quiet at the office. A soft wind ruffled the flags on the roof. The first flight was late. ";
   }
   html += "</p></body></html>";
+  if (pictures) {
+    const auto png = test::LevelsPng(40, 30);
+    files.push_back({.name = "p0.png", .contents = std::string(png.begin(), png.end())});
+  }
   return test::Epub(files);
 }
 
@@ -120,7 +129,8 @@ auto IllustratedBook() {
 }  // namespace
 
 int main(int argc, char** argv) {
-  const bool scaled = argc == 3 && std::string_view(argv[2]) == "--scaled";
+  const bool pictures = argc == 3 && std::string_view(argv[2]) == "--pictures";
+  const bool scaled = pictures || (argc == 3 && std::string_view(argv[2]) == "--scaled");
   const bool runs = scaled || (argc == 3 && std::string_view(argv[2]) == "--runs");
   const bool menu = argc == 3 && std::string_view(argv[2]) == "--menu";
   const bool prose = argc == 3 && std::string_view(argv[2]) == "--prose";
@@ -133,7 +143,7 @@ int main(int argc, char** argv) {
   }
   std::ofstream out(argv[1], std::ios::binary);
   const auto page = sizes ? Page::kSizes : (control ? Page::kControl : Page::kMixed);
-  const auto book = runs                        ? RunsBook(scaled)
+  const auto book = runs                        ? RunsBook(scaled, pictures)
                     : mixed || control || sizes ? MixedBook(page, range)
                                                 : (menu ? MenuBook() : (prose ? ProseBook() : IllustratedBook()));
   for (const auto byte : book) {

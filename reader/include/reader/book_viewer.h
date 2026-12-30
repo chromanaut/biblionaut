@@ -629,7 +629,11 @@ class BookViewer final : public ui::Screen, private BookMenu::Owner, private Dev
 
   // Attach before Start() so saved body sizes use the source range. Keep
   // both sources alive until the panel has discarded the last page.
-  void UseRunFaces(layout::RunFaceSource& source) noexcept { measure_.UseRunFaces(source); }
+  void UseRunFaces(layout::RunFaceSource& source, std::size_t pictureBytes = 0) noexcept {
+    measure_.UseRunFaces(source);
+    memory_.ReserveGlyphBytes(pictureBytes);
+  }
+  std::span<std::uint8_t> GlyphBytes() noexcept { return memory_.GlyphBytes(); }
 
   // Attach a scalable source before Start() so saved sizes use its range.
   // The corresponding panel glyph source must be in place before drawing.

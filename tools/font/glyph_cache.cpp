@@ -1,0 +1,206 @@
+#include "font/glyph_cache.h"
+
+#include <algorithm>
+
+#include "core/arena.h"
+#include "font/size_metrics.h"
+
+namespace bn::font_tool {
+
+draw::GlyphKey GlyphCache::Entry::Key() const noexcept {
+  return {.font = font, .glyph = glyph, .size = pixels, .rules = SizeMetrics::kRules};
+}
+
+bool GlyphCache::Entry::Find(draw::GlyphStore& store) noexcept {
+  draw::StoredGlyph stored;
+  if (!draw::StoredGlyph::Read(store.Find(Key()), stored) || stored.Head() != head || stored.picture.empty() ||
+      stored.picture.size() > UINT16_MAX) {
+    return false;
+  }
+  data = stored.picture.data();
+  length = static_cast<std::uint16_t>(stored.picture.size());
+  return true;
+}
+
+bool GlyphCache::Bind(std::span<std::uint8_t> storage, Index capacity) noexcept {
+  *this = {};
+  if (capacity == 0) {
+    return false;
+  }
+  core::Arena arena(storage.data(), storage.size());
+  entries_ = arena.AllocateArray<Entry>(capacity);
+  buckets_ = arena.AllocateArray<Index>(capacity);
+  // Each full group needs one bitmap byte followed by eight blocks.
+  constexpr auto kGroup = 8 * kBlock;
+  const auto groups = arena.Remaining() / (kGroup + 1);
+  map_ = arena.AllocateArray<std::uint8_t>(groups);
+  if (arena.FailureCount() != 0 || groups == 0) {
+    *this = {};
+    return false;
+  }
+  ink_ = storage.subspan(arena.Used(), groups * kGroup);
+  freeBlocks_ = groups * 8;
+  std::ranges::fill(buckets_, kNone);
+  std::ranges::fill(map_, 0);
+  for (Index i = 0; i < capacity; ++i) {
+    entries_[i].chain = free_;
+    free_ = i;
+  }
+  return true;
+}
+
+std::size_t GlyphCache::Bucket(const Entry& entry) const noexcept {
+  // Mix the high bits into the low bits before reducing to a bucket.
+  auto hash = entry.font ^ (entry.glyph * 0x9E3779B9U) ^ (entry.pixels * 0x85EBCA6BU);
+  hash ^= hash >> 16U;
+  return hash % buckets_.size();
+}
+
+void GlyphCache::Unlink(Index index) noexcept {
+  auto& entry = entries_[index];
+  (entry.older == kNone ? oldest_ : entries_[entry.older].newer) = entry.newer;
+  (entry.newer == kNone ? newest_ : entries_[entry.newer].older) = entry.older;
+  entry.older = entry.newer = kNone;
+}
+
+void GlyphCache::Remove(Index index) noexcept {
+  auto& entry = entries_[index];
+  auto* link = &buckets_[Bucket(entry)];
+  while (*link != index) {
+    link = &entries_[*link].chain;
+  }
+  *link = entry.chain;
+  if (entry.ram) {
+    const auto at = static_cast<std::size_t>(entry.data - ink_.data()) / kBlock;
+    const auto blocks = (entry.length + kBlock - 1) / kBlock;
+    Mark(at, blocks, false);
+    used_ -= entry.length;
+    freeBlocks_ += blocks;
+    hint_ = at;
+  }
+  entry = {};
+  entry.chain = free_;
+  free_ = index;
+  --count_;
+}
+
+void GlyphCache::Evict() noexcept {
+  const auto index = oldest_;
+  Unlink(index);
+  Remove(index);
+}
+
+GlyphCache::Index GlyphCache::Pin(const Entry& key, Index handle) noexcept {
+  if (entries_.empty()) {
+    return kNone;
+  }
+  auto& first = buckets_[Bucket(key)];
+  for (auto i = first; i != kNone; i = entries_[i].chain) {
+    auto& entry = entries_[i];
+    if (entry.font == key.font && entry.glyph == key.glyph && entry.role == key.role && entry.pixels == key.pixels &&
+        entry.head == key.head) {
+      if (entry.handle == kNone) {
+        if (handle == kNone) {
+          return kNone;
+        }
+        Unlink(i);
+        entry.handle = handle;
+        entry.reused = true;
+      }
+      return i;
+    }
+  }
+  if (handle == kNone || (free_ == kNone && oldest_ == kNone)) {
+    return kNone;
+  }
+  if (free_ == kNone) {
+    Evict();
+  }
+  const auto index = free_;
+  auto& entry = entries_[index];
+  free_ = entry.chain;
+  entry = key;
+  entry.handle = handle;
+  entry.chain = first;
+  first = index;
+  ++count_;
+  return index;
+}
+
+void GlyphCache::Release(Index index, bool retain) noexcept {
+  auto& entry = entries_[index];
+  if (!retain || !entry.ram) {
+    Remove(index);
+    return;
+  }
+  entry.handle = kNone;
+  entry.needed = false;
+  entry.older = newest_;
+  if (newest_ == kNone) {
+    oldest_ = index;
+  } else {
+    entries_[newest_].newer = index;
+  }
+  newest_ = index;
+}
+
+std::size_t GlyphCache::FindRun(std::size_t blocks, std::size_t start, std::size_t end) const noexcept {
+  std::size_t from = start;
+  for (auto at = start; at < end; ++at) {
+    const auto mask = map_[at / 8];
+    if (mask == UINT8_MAX) {
+      at |= 7U;
+      from = at + 1;
+    } else if ((mask & (1U << (at % 8))) != 0) {
+      from = at + 1;
+    } else if (at + 1 - from == blocks) {
+      return from;
+    }
+  }
+  return SIZE_MAX;
+}
+
+void GlyphCache::Mark(std::size_t start, std::size_t blocks, bool taken) noexcept {
+  for (auto at = start; at < start + blocks; ++at) {
+    const auto mask = 1U << (at % 8);
+    auto& group = map_[at / 8];
+    group = static_cast<std::uint8_t>(taken ? group | mask : group & ~mask);
+  }
+}
+
+bool GlyphCache::Copy(Entry& entry, std::span<const std::uint8_t> ink) noexcept {
+  if (entry.ram || ink.empty() || ink.size() > UINT16_MAX || ink.size() > ink_.size()) {
+    return false;
+  }
+  const auto blocks = (ink.size() + kBlock - 1) / kBlock;
+  const auto end = ink_.size() / kBlock;
+  auto from = SIZE_MAX;
+  if (blocks <= freeBlocks_) {
+    from = FindRun(blocks, hint_, end);
+    if (from == SIZE_MAX && hint_ != 0) {
+      from = FindRun(blocks, 0, std::min(end, hint_ + blocks - 1));
+    }
+  }
+  while (from == SIZE_MAX) {
+    if (oldest_ == kNone) {
+      return false;
+    }
+    Evict();
+    // No gap was large enough before this eviction. Any new fit can
+    // include the first freed block, so search only its neighborhood.
+    const auto start = hint_ >= blocks ? hint_ - blocks + 1 : 0;
+    from = FindRun(blocks, start, std::min(end, hint_ + blocks));
+  }
+  Mark(from, blocks, true);
+  const auto copy = ink_.subspan(from * kBlock, ink.size());
+  std::ranges::copy(ink, copy.begin());
+  entry.data = copy.data();
+  entry.length = static_cast<std::uint16_t>(copy.size());
+  entry.ram = true;
+  freeBlocks_ -= blocks;
+  hint_ = from + blocks;
+  used_ += copy.size();
+  return true;
+}
+
+}  // namespace bn::font_tool

@@ -200,7 +200,7 @@ option(BN_CONTROLS_VIEWER "Show a page of sliders drawn in the fonts partition's
 #   tools/idf -DBN_BOOK_VIEWER=ON -DBN_BOOK_TOUR=ON build flash
 option(BN_BOOK_VIEWER "Show the books in the bundles on the SD card set in the fonts partition's faces, in place of the test pattern" OFF)
 set(BN_RUNTIME_BOOK "" CACHE FILEPATH "Run the isolated TrueType reader with a sample EPUB")
-option(BN_BUILTIN_FONTS "Read the X4 size trial's font and plan from the fonts partition" OFF)
+option(BN_BUILTIN_FONTS "Read the size trial's font and plan from the fonts partition" OFF)
 option(BN_RUNTIME_SIZES "Measure three sizes alongside the installed image for sizes.epub, range.epub or menu.epub" OFF)
 option(BN_RUNTIME_MIXED "Use the installed image alongside the runtime face for mixed.epub" OFF)
 set(BN_READER_BOOK "" CACHE FILEPATH "Run the isolated illustrated reader trial with the host reader.epub")
@@ -541,9 +541,9 @@ endif()
 if(BN_READER_PLAN AND (NOT BN_GLYPH_TRIAL OR NOT EXISTS "${BN_READER_PLAN}" OR NOT BN_FREETYPE_RENDER_POOL STREQUAL "4096"))
   message(FATAL_ERROR "BN_READER_PLAN needs the host serif.plan, BN_GLYPH_TRIAL and BN_FREETYPE_RENDER_POOL=4096.")
 endif()
-if(BN_GLYPH_TRIAL AND (NOT BN_BOARD STREQUAL "xteink" OR NOT BN_BOOK_TOUR OR NOT BN_BOOK_VIEWER
+if(BN_GLYPH_TRIAL AND ((NOT BN_BOARD STREQUAL "xteink" AND NOT BN_BUILTIN_FONTS) OR NOT BN_BOOK_TOUR OR NOT BN_BOOK_VIEWER
                         OR BN_RENDER_CHECK OR BN_PARTITION_CHECK))
-  message(FATAL_ERROR "BN_GLYPH_TRIAL needs the X4 book viewer and tour, without another partition check.")
+  message(FATAL_ERROR "BN_GLYPH_TRIAL needs the book viewer and tour without another partition check. Outside X4 use BN_BUILTIN_FONTS.")
 endif()
 if(BN_PARAGRAPH_CHECK AND (NOT BN_BOARD STREQUAL "xteink" OR NOT EXISTS "${BN_PARAGRAPH_CHECK}" OR
                            BN_GLYPH_TRIAL OR BN_PARTITION_CHECK OR BN_RENDER_CHECK OR BN_BOOK_VIEWER))

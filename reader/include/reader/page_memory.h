@@ -74,7 +74,13 @@ class PageMemory {
   // The page's pictures and its own pictures' bytes, once Allocate() has
   // succeeded.
   PagePictures& Pictures() noexcept { return *pictures_; }
-  std::span<std::uint8_t> Letters() noexcept { return {letters_.get(), letters_ ? kLetterBytes : 0}; }
+  // Before startup only. Share the existing allocation with a page
+  // glyph source. Both spans expire when the panel returns its memory.
+  void ReserveGlyphBytes(std::size_t bytes) noexcept { glyphBytes_ = bytes <= kLetterBytes ? bytes : 0; }
+  std::span<std::uint8_t> Letters() noexcept { return {letters_.get(), letters_ ? kLetterBytes - glyphBytes_ : 0}; }
+  std::span<std::uint8_t> GlyphBytes() noexcept {
+    return letters_ ? std::span(letters_.get(), kLetterBytes).last(glyphBytes_) : std::span<std::uint8_t>{};
+  }
 
   // How many times the viewer freed its pages' memory, and all of its memory.
   std::size_t PagesGivenUp() const noexcept { return pagesGivenUp_; }
@@ -86,6 +92,7 @@ class PageMemory {
 
   ReaderWorkspace* workspace_ = nullptr;
   std::unique_ptr<PagePictures> pictures_;
+  std::size_t glyphBytes_ = 0;
   std::unique_ptr<std::uint8_t[]> letters_;
   std::span<layout::Hyphenator> hyphenators_;
   bool givesUp_ = false;

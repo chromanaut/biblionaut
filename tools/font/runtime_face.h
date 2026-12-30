@@ -4,8 +4,10 @@
 #include FT_FREETYPE_H
 
 #include <array>
+#include <bitset>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string_view>
@@ -14,6 +16,7 @@
 #include "draw/face_plan.h"
 #include "draw/font.h"
 #include "draw/glyph_store.h"
+#include "font/glyph_cache.h"
 #include "font/paragraph_trial.h"
 #include "font/reader_measure.h"
 #include "layout/face_setting.h"
@@ -25,13 +28,13 @@ namespace bn::font_tool {
 // Keep the bound plan alive and unchanged.
 class RuntimeSelection {
  public:
-  static constexpr std::size_t kCapacity = 40;
+  static constexpr std::size_t kCapacity = FontBudget{}.selection;
   static_assert(kCapacity <= kTrialGlyphs);
   // A growing selection requires full coverage and preserves the previous
   // indices. Check it before opening the font or borrowing the decoder.
   [[nodiscard]] bool Select(const draw::FacePlan& plan, std::string_view sample = kRuntimeSample,
-                            draw::FaceRole role = draw::FaceRole::kSerif,
-                            const RuntimeSelection* previous = nullptr) noexcept;
+                            draw::FaceRole role = draw::FaceRole::kSerif, const RuntimeSelection* previous = nullptr,
+                            std::size_t limit = kCapacity) noexcept;
   draw::FaceRole Role() const noexcept { return role_; }
   bool Covers(std::string_view text) const noexcept;
   std::span<const std::uint32_t> Indices() const noexcept { return std::span(indices_).first(count_); }
@@ -43,9 +46,9 @@ class RuntimeSelection {
   std::uint32_t FontGlyph(std::size_t index) const noexcept { return Plan().FontGlyph(indices_[index]); }
 
  private:
-  std::array<std::uint32_t, kCapacity> indices_{};
+  std::array<std::uint32_t, kTrialGlyphs> indices_{};
   const draw::FacePlan* plan_ = nullptr;
-  static_assert(kCapacity <= UINT8_MAX);
+  static_assert(kTrialGlyphs <= UINT8_MAX);
   std::uint8_t count_ = 0;
   draw::FaceRole role_ = draw::FaceRole::kSerif;
 };
@@ -69,7 +72,8 @@ class RuntimeFace final : public layout::ParagraphFace {
   // for the lifetime of this face. A rejected seed leaves the slot free.
   [[nodiscard]] bool Seed(const RuntimeSelection& selection, std::uint16_t pixels,
                           std::span<const std::uint8_t> seed) noexcept;
-  // Only after the page and every style referring to this face retire.
+  // Only after every user of the local tables has retired. PageGlyphs
+  // keeps independent handles.
   void Reset() noexcept;
   std::span<const std::uint8_t> Tables() const noexcept { return tables_; }
   std::size_t Count() const noexcept { return selection_ != nullptr ? selection_->Indices().size() : 0; }
@@ -89,7 +93,7 @@ class RuntimeFace final : public layout::ParagraphFace {
   [[nodiscard]] bool Request(std::uint32_t index, draw::GlyphStore& store) noexcept;
   [[nodiscard]] bool Draw(FT_Face font, draw::GlyphStore& store, Work& work) noexcept;
   std::span<const std::uint8_t> PictureAt(std::uint32_t index) const noexcept {
-    return index < Count() ? pictures_[index] : std::span<const std::uint8_t>{};
+    return index < Count() && index < pictures_.size() ? pictures_[index] : std::span<const std::uint8_t>{};
   }
 
   unsigned hits = 0;
@@ -103,7 +107,7 @@ class RuntimeFace final : public layout::ParagraphFace {
   static constexpr auto kCapacity = RuntimeSelection::kCapacity;
   std::span<const std::uint8_t> tables_;
   std::array<std::span<const std::uint8_t>, kCapacity> pictures_{};
-  std::array<bool, kCapacity> needed_{};
+  std::bitset<kCapacity> needed_;
   draw::FontImage image_;
   const RuntimeSelection* selection_ = nullptr;
 };
@@ -137,14 +141,63 @@ class RuntimeSizes final : public layout::ParagraphFace {
   std::span<RuntimeFace> faces_;
 };
 
-// Each slot belongs to a (family, size) pair. A placed glyph pins its
-// slot until the panel discards the list. Only append to a pinned slot.
+// A placed glyph outlives the measurement tables that produced it.
+// Keep its file glyph, size and expected metrics until the panel clears.
+// Handles name slots in the resident cache and are assigned in page
+// order. No flash reference survives Clear().
+class PageGlyphs {
+ public:
+  static constexpr auto kBytes = FontBudget{}.pictureBytes;
+  static constexpr auto kCapacity = FontBudget{}.pageHandles;
+  enum class Retention : std::uint8_t { kPage, kAcrossPages };
+  void Bind(std::span<std::uint8_t> storage, Retention retention = Retention::kPage, FontBudget budget = {}) noexcept;
+  bool Bound() const noexcept { return !handles_.empty(); }
+  void Clear() noexcept;
+  // Record during placement. An exhausted table returns UINT32_MAX,
+  // which Request rejects. A repeated glyph keeps its original handle.
+  [[nodiscard]] std::uint32_t Keep(draw::FaceRole role, std::uint32_t font, std::uint16_t pixels, std::uint32_t glyph,
+                                   const draw::Glyph& measured) noexcept;
+  // Each resolution requests only the handles still in the panel list.
+  // A second resolution can reuse pictures until Clear retires the page.
+  void Begin() noexcept;
+  [[nodiscard]] bool Request(std::uint32_t handle) noexcept;
+  [[nodiscard]] bool NeedsDraw(draw::FaceRole role, draw::GlyphStore& store) noexcept;
+  [[nodiscard]] bool Draw(FT_Face font, draw::FaceRole role, const draw::FacePlan& plan, draw::GlyphStore& store,
+                          RuntimeFace::Work& work) noexcept;
+  // Resolved RAM pictures stay at a stable address until Clear().
+  std::span<const std::uint8_t> PictureAt(std::uint32_t handle) const noexcept;
+  std::size_t Count() const noexcept { return count_; }
+  draw::FaceRole RoleAt(std::size_t handle) const noexcept { return cache_.At(handles_[handle]).role; }
+  std::uint16_t SizeAt(std::size_t handle) const noexcept { return cache_.At(handles_[handle]).pixels; }
+  RuntimeSizes::Counts Totals() const noexcept { return totals_; }
+  // After all misses have ink, retain mapped pictures in spare RAM.
+  void Retain() noexcept;
+  // Reused counts requests served by earlier pages. RamCount covers
+  // the current page, while RamBytes includes retired pictures too.
+  unsigned Reused() const noexcept { return reused_; }
+  std::size_t Resident() const noexcept { return cache_.Count(); }
+  unsigned RamCount() const noexcept { return ramCount_; }
+  std::size_t RamBytes() const noexcept { return cache_.Bytes(); }
+
+ private:
+  GlyphCache cache_;
+  std::span<GlyphCache::Index> handles_;
+  Retention retention_ = Retention::kPage;
+  GlyphCache::Index count_ = 0;
+  unsigned reused_ = 0;
+  unsigned ramCount_ = 0;
+  RuntimeSizes::Counts totals_;
+};
+
+// Each (family, size) slot is reusable after a run. Placement copies
+// the identity of the glyph before another run can replace its tables.
 class RunFaces final : public layout::RunFaceSource {
  public:
-  static constexpr std::size_t kSlots = 3;
+  static constexpr std::size_t kSlots = FontBudget{}.metricSlots;
   class Worker {
    public:
     virtual const draw::BuiltinFace* FileFor(draw::FaceRole role) noexcept = 0;
+    virtual bool Draw(PageGlyphs& page, draw::FaceRole role, const draw::FacePlan& plan) noexcept = 0;
     virtual bool Extend(RuntimeFace& face, RuntimeSelection& selection, const RuntimeSelection& next,
                         std::uint16_t pixels, std::span<std::uint8_t> storage) noexcept = 0;
 
@@ -156,19 +209,39 @@ class RunFaces final : public layout::RunFaceSource {
       : worker_(worker), faces_(faces), storage_(storage) {}
   layout::BodyRange BodySizes(draw::FamilyId family) const noexcept override;
   draw::LineMetrics Metrics(draw::FaceRole role, std::uint16_t pixels) noexcept override;
-  draw::FaceRole RoleAt(std::size_t slot) const noexcept { return selections_[slot].Role(); }
-  std::optional<std::uint32_t> Handle(const draw::Glyph& glyph) noexcept;
-  void Clear() noexcept { pinned_.fill(false); }
+  // Before measuring any runs. The default borrows the three small
+  // control slots and the viewer's page allocation. Larger profiles
+  // own their storage and leave the viewer's own pictures intact.
+  void Configure(std::size_t heapPsramBytes) noexcept;
+  FontBudget Budget() const noexcept { return extra_ ? extra_->budget : FontBudget{}; }
+  std::size_t PageBytes() const noexcept { return extra_ ? 0 : PageGlyphs::kBytes; }
+  void BindPage(PageGlyphs& page, std::span<std::uint8_t> fallback, PageGlyphs::Retention retention) noexcept;
+  draw::FaceRole RoleAt(std::size_t slot) const noexcept { return Info(slot).selection.Role(); }
+  const RuntimeFace& FaceAt(std::size_t slot) const noexcept { return faces_[slot]; }
+  std::optional<std::uint32_t> Handle(const draw::Glyph& glyph, PageGlyphs& page) const noexcept;
+  [[nodiscard]] bool Resolve(PageGlyphs& page, draw::GlyphStore& store) noexcept;
   draw::Face ForRun(draw::FaceRole role, std::uint16_t pixels, std::string_view text) noexcept override;
 
  private:
-  std::array<bool, kSlots> pinned_{};
-  std::array<std::uint32_t, kSlots> used_{};
+  struct Slot {
+    RuntimeSelection selection;
+    std::uint32_t used = 0;
+  };
+  struct Expanded {
+    FontBudget budget;
+    std::unique_ptr<Slot[]> slots;
+    std::unique_ptr<RuntimeFace[]> faces;
+    std::unique_ptr<std::uint8_t[]> tables;
+    std::unique_ptr<std::uint8_t[]> pictures;
+  };
+  const Slot& Info(std::size_t i) const noexcept { return extra_ ? extra_->slots[i] : small_[i]; }
+  Slot& Info(std::size_t i) noexcept { return extra_ ? extra_->slots[i] : small_[i]; }
   std::uint32_t clock_ = 0;
   Worker& worker_;
-  std::span<RuntimeFace, kSlots> faces_;
+  std::span<RuntimeFace> faces_;
   std::span<std::uint8_t> storage_;
-  std::array<RuntimeSelection, kSlots> selections_{};
+  std::array<Slot, kSlots> small_{};
+  std::unique_ptr<Expanded> extra_;
 };
 
 // The three-size comparison keeps the same handles as the eager control.

@@ -185,6 +185,7 @@ The line placer uses that measure through the last kerning pair and any final hy
 The next request can replace the temporary view, so placed glyphs use stable picture handles.
 
 The pager offers the measure a preview of each text item.
+The drawer repeats the preview from the first visible text in each chunk because later runs may have replaced the [measurement slots](render-check.md#page-pictures-across-four-sizes-on-x4).
 The trial can gather up to 128 bytes in advance to amortize a font open across several words.
 A declined preview still allows shorter stretches to use the source.
 

@@ -482,6 +482,7 @@ void PageDrawer::MarkFootnote(std::string_view text) noexcept {
 }
 
 void PageDrawer::Feed(std::string_view text) noexcept {
+  bool prefetched = false;
   while (!text.empty() && lineAt_ < lines_.size() && lines_[lineAt_].block == block_) {
     const ChapterLine& line = lines_[lineAt_];
     if (!lineOpen_) {
@@ -517,6 +518,12 @@ void PageDrawer::Feed(std::string_view text) noexcept {
     const std::size_t take = line.end > characters_ ? std::min<std::size_t>(text.size(), line.end - characters_) : 0;
     if (take != 0 && (reference_ || marking_)) {
       MarkFootnote(text.substr(0, take));
+    }
+    // Give the source bounded lookahead from the first visible
+    // byte. The placer would otherwise fetch one word at a time.
+    if (!prefetched && take != 0 && !layout::IsPictureStyle(textStyle_)) {
+      setting_.Prefetch(text, textStyle_);
+      prefetched = true;
     }
     placer_.Add(text.substr(0, take), textStyle_, marks_);
     text.remove_prefix(take);

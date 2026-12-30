@@ -38,6 +38,26 @@ It runs the same tests and more closely matches the firmware build.
 Choose `0` for no trace records, `1` for top-level spans, `2` for detailed traces (the default) or `3` for [profiling individual turns](turn-timing.md).
 Pass it when configuring, for example `cmake --preset host -DBN_TRACE_LEVEL=0` or `tools/idf -DBN_TRACE_LEVEL=1 build`.
 
+### Reusing compiled files
+
+Install `ccache` before configuring to reuse compiled files across clean builds.
+Use `brew install ccache` on macOS or `sudo apt install ccache` on Ubuntu (`tools/setup-ubuntu.sh` already includes it).
+On Windows, put `ccache.exe` from the [Windows release](https://ccache.dev/download.html) on `PATH` before configuring.
+With MSVC and Ninja, the build embeds debug information in each object (`/Z7`) so it can restore objects independently.
+Specifying your own MSVC debug information format or compiler launcher leaves that setup to you.
+Reconfigure an existing host build with `cmake --preset host` after installing or removing it.
+On macOS and Linux the host presets also reuse objects between worktrees by making source and debug paths relative to the build directory.
+Run a debugger from that directory to resolve those paths.
+The tidy and fuzz presets skip this setup, and a compiler launcher you supply to CMake takes precedence.
+
+`tools/idf` enables ESP-IDF’s own support for `ccache` when installed.
+Each firmware build keeps its original paths for debugging.
+Run `ccache --show-stats` to see hits and misses.
+If several worktrees or presets fill the cache, `ccache --max-size=20G` raises the limit to 20 GB for all projects using that cache.
+To turn caching off, configure with `cmake --preset host -DBN_CCACHE=OFF` or run `tools/idf --no-ccache build` for firmware.
+The host setting lasts until you change it back with `-DBN_CCACHE=ON`.
+For firmware, set `IDF_CCACHE_ENABLE=0` in the environment to keep it off.
+
 ### Dependencies and downloads
 
 CMake verifies each download against a pinned hash.

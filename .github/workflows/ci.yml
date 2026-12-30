@@ -246,7 +246,7 @@ jobs:
       # Not on the project's own Mac, which has them already (as in lint).
       - name: Install build tools (macOS)
         if: runner.os == 'macOS' && runner.environment == 'github-hosted'
-        run: brew install ninja
+        run: brew install ninja ccache
 
       - name: Install build tools (Linux)
         if: runner.os == 'Linux'
@@ -254,7 +254,7 @@ jobs:
           sudo apt-get update
           # The tests check the inflater against zlib, and zip makes some
           # of the files that the tests pass to the ZIP reader.
-          sudo apt-get install -y ninja-build ${{ matrix.cxx }} zip zlib1g-dev
+          sudo apt-get install -y ninja-build ccache ${{ matrix.cxx }} zip zlib1g-dev
           echo "CC=${{ matrix.cc }}" >> "$GITHUB_ENV"
           echo "CXX=${{ matrix.cxx }}" >> "$GITHUB_ENV"
 
@@ -272,6 +272,19 @@ jobs:
             }
           }
 
+      - name: Install ccache (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ccacheVersion = '4.14.4'
+          $sha256 = 'e3084bd3660319dd27d561edb95e33a926b11ca1617985ea50ed8a2ec24fe80e'
+          $name = "ccache-$ccacheVersion-windows-x86_64"
+          $zip = Join-Path $env:RUNNER_TEMP "$name.zip"
+          Invoke-WebRequest "https://github.com/ccache/ccache/releases/download/v$ccacheVersion/$name.zip" -OutFile $zip -MaximumRetryCount 3
+          if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne $sha256) { throw "Unexpected ccache archive" }
+          Expand-Archive $zip -DestinationPath $env:RUNNER_TEMP
+          Join-Path $env:RUNNER_TEMP $name | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+
       # The packages SDL builds its X11 and Wayland drivers from: the list in
       # docs/panel-and-buttons.md, which this step checks.
       - name: Install what the window needs (Linux)
@@ -284,7 +297,9 @@ jobs:
         run: cmake --preset ${{ matrix.preset }}
 
       - name: Build
-        run: cmake --build --preset ${{ matrix.preset }}
+        uses: ./.github/actions/build
+        with:
+          preset: ${{ matrix.preset }}
 
       # Restores CTest's record of how long each test took, from the newest
       # run of this build that saved it. A clean checkout lacks the record.
@@ -335,12 +350,19 @@ jobs:
       # installed, and on Linux, with the packages above. This is a debug
       # build with sanitizers, but it runs in the job with the optimized
       # tests, the shorter of each system's jobs.
-      - name: Window build and test
+      - name: Configure window
         if: matrix.window
-        run: |
-          cmake --preset window
-          cmake --build --preset window
-          ctest --preset window
+        run: cmake --preset window
+
+      - name: Build window
+        if: matrix.window
+        uses: ./.github/actions/build
+        with:
+          preset: window
+
+      - name: Test window
+        if: matrix.window
+        run: ctest --preset window
 
       # Saved for later runs if this one downloaded anything (the key is the
       # files' own hash), whether or not the job passed.
@@ -381,13 +403,15 @@ jobs:
 
       - name: Install build tools (macOS)
         if: runner.environment == 'github-hosted'
-        run: brew install ninja
+        run: brew install ninja ccache
 
       - name: Configure
         run: cmake --preset threads
 
       - name: Build
-        run: cmake --build --preset threads
+        uses: ./.github/actions/build
+        with:
+          preset: threads
 
       - name: Test
         run: ctest --preset threads
@@ -489,7 +513,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y git wget patch flex bison gperf python3 python3-pip python3-venv \
-            cmake ninja-build libffi-dev libssl-dev dfu-util libusb-1.0-0
+            cmake ninja-build ccache libffi-dev libssl-dev dfu-util libusb-1.0-0
 
       # ESP-IDF and its toolchain, installed into .esp/ by the same script
       # developers use. The pinned version lives in that script, so the cache
@@ -512,11 +536,10 @@ jobs:
           echo /usr/lib/llvm-18/bin >> "$GITHUB_PATH"
 
       - name: Build
-        env:
-          OPTIONS: ${{ matrix.options }}
-        run: |
-          read -ra options <<< "$BOARD_OPTIONS $OPTIONS"
-          tools/idf "${options[@]}" build
+        uses: ./.github/actions/build
+        with:
+          options: ${{ env.BOARD_OPTIONS }} ${{ matrix.options }}
+          firmware: ${{ matrix.board || 'x4' }}-${{ matrix.options && 'viewer' || 'default' }}
 
       - name: Check FatFS and the card's driver on the host
         run: tools/check-fatfs.py "$BUILD"

@@ -6,6 +6,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <map>
 #include <optional>
 #include <string>
@@ -226,9 +227,7 @@ TEST(Bundle, OpensANewBundleAndReportsWhatItWasMadeFrom) {
 
   // No chapter is imported, and nothing is counted.
   for (std::size_t chapter = 0; chapter < 5; ++chapter) {
-    BundleChapter record = ChapterNumber(9, 0, 0);
-    ASSERT_EQ(fixture.bundle.ReadChapter(chapter, record), BundleStatus::kOk);
-    EXPECT_EQ(record, BundleChapter{}) << chapter;
+    EXPECT_EQ(fixture.bundle.ReadChapter(chapter), BundleChapter{}) << chapter;
   }
   EXPECT_EQ(fixture.bundle.Totals(), (BundleTotals{.notImported = 5, .characters = 0, .classCharacters = {}}));
 
@@ -275,24 +274,19 @@ TEST(Bundle, ReadsEachOfTheBooksStringsByItself) {
   ASSERT_EQ(fixture.Make(2, 0, StringsOf({"A Title", "", "en-GB", std::string(300, 'u')})), BundleStatus::kOk);
   ASSERT_EQ(fixture.Open(), BundleStatus::kOk);
   std::array<std::uint8_t, 400> room{};
-  std::string_view text = "not read";
-  ASSERT_EQ(fixture.bundle.ReadString(BundleString::kTitle, room, text), BundleStatus::kOk);
-  EXPECT_EQ(text, "A Title");
-  EXPECT_EQ(static_cast<const void*>(text.data()), static_cast<const void*>(room.data()))
+  const std::expected<std::string_view, BundleStatus> title = fixture.bundle.ReadString(BundleString::kTitle, room);
+  ASSERT_TRUE(title.has_value());
+  EXPECT_EQ(*title, "A Title");
+  EXPECT_EQ(static_cast<const void*>(title->data()), static_cast<const void*>(room.data()))
       << "the text is in the caller's buffer";
-  ASSERT_EQ(fixture.bundle.ReadString(BundleString::kAuthor, room, text), BundleStatus::kOk);
-  EXPECT_EQ(text, "");
-  ASSERT_EQ(fixture.bundle.ReadString(BundleString::kLanguage, room, text), BundleStatus::kOk);
-  EXPECT_EQ(text, "en-GB");
-  ASSERT_EQ(fixture.bundle.ReadString(BundleString::kIdentifier, room, text), BundleStatus::kOk);
-  EXPECT_EQ(text, std::string(300, 'u'));
+  EXPECT_EQ(fixture.bundle.ReadString(BundleString::kAuthor, room), "");
+  EXPECT_EQ(fixture.bundle.ReadString(BundleString::kLanguage, room), "en-GB");
+  EXPECT_EQ(fixture.bundle.ReadString(BundleString::kIdentifier, room), std::string(300, 'u'));
 
   // As much of a string as the room holds.
   std::array<std::uint8_t, 3> small{};
-  ASSERT_EQ(fixture.bundle.ReadString(BundleString::kTitle, small, text), BundleStatus::kOk);
-  EXPECT_EQ(text, "A T");
-  ASSERT_EQ(fixture.bundle.ReadString(BundleString::kLanguage, std::span<std::uint8_t>(), text), BundleStatus::kOk);
-  EXPECT_EQ(text, "");
+  EXPECT_EQ(fixture.bundle.ReadString(BundleString::kTitle, small), "A T");
+  EXPECT_EQ(fixture.bundle.ReadString(BundleString::kLanguage, std::span<std::uint8_t>()), "");
 }
 
 TEST(Bundle, ReturnsDamagedWhereALengthRunsPastTheEndOfTheStringsTable) {
@@ -302,10 +296,8 @@ TEST(Bundle, ReturnsDamagedWhereALengthRunsPastTheEndOfTheStringsTable) {
     ASSERT_EQ(fixture.Make(1, 0, strings), BundleStatus::kOk);
     ASSERT_EQ(fixture.Open(), BundleStatus::kOk);
     std::array<std::uint8_t, 23> room{};
-    std::string_view text = "not read";
-    EXPECT_EQ(fixture.bundle.ReadString(BundleString::kIdentifier, room, text), BundleStatus::kDamaged)
+    EXPECT_EQ(fixture.bundle.ReadString(BundleString::kIdentifier, room), std::unexpected(BundleStatus::kDamaged))
         << strings.size();
-    EXPECT_EQ(text, "");
     EXPECT_TRUE(fixture.bundle.IsOpen());
   }
   // The bundle reads a string that lies wholly within the table, whatever the
@@ -317,27 +309,22 @@ TEST(Bundle, ReturnsDamagedWhereALengthRunsPastTheEndOfTheStringsTable) {
   ASSERT_EQ(fixture.Make(1, 0, strings), BundleStatus::kOk);
   ASSERT_EQ(fixture.Open(), BundleStatus::kOk);
   std::array<std::uint8_t, 23> room{};
-  std::string_view text;
-  ASSERT_EQ(fixture.bundle.ReadString(BundleString::kAuthor, room, text), BundleStatus::kOk);
-  EXPECT_EQ(text, "x");
-  EXPECT_EQ(fixture.bundle.ReadString(BundleString::kLanguage, room, text), BundleStatus::kDamaged);
+  EXPECT_EQ(fixture.bundle.ReadString(BundleString::kAuthor, room), "x");
+  EXPECT_EQ(fixture.bundle.ReadString(BundleString::kLanguage, room), std::unexpected(BundleStatus::kDamaged));
 }
 
 TEST(Bundle, ReadsNoStringWhenNotOpenOrWhileWorkIsInProgress) {
   BundleFixture fixture;
   ASSERT_EQ(fixture.Make(1, 0, StringsOf({"A Title", "", "en", ""})), BundleStatus::kOk);
   std::array<std::uint8_t, 23> room{};
-  std::string_view text = "not read";
-  EXPECT_EQ(fixture.bundle.ReadString(BundleString::kLanguage, room, text), BundleStatus::kMisused);
-  EXPECT_EQ(text, "");
+  EXPECT_EQ(fixture.bundle.ReadString(BundleString::kLanguage, room), std::unexpected(BundleStatus::kMisused));
   ASSERT_EQ(fixture.Open(), BundleStatus::kOk);
-  EXPECT_EQ(fixture.bundle.ReadString(static_cast<BundleString>(4), room, text), BundleStatus::kMisused);
+  EXPECT_EQ(fixture.bundle.ReadString(static_cast<BundleString>(4), room), std::unexpected(BundleStatus::kMisused));
   ASSERT_EQ(fixture.bundle.BeginCheck(BundleTable::kStrings), BundleStatus::kOk);
-  EXPECT_EQ(fixture.bundle.ReadString(BundleString::kLanguage, room, text), BundleStatus::kMisused);
+  EXPECT_EQ(fixture.bundle.ReadString(BundleString::kLanguage, room), std::unexpected(BundleStatus::kMisused));
   while (fixture.bundle.Step()) {
   }
-  ASSERT_EQ(fixture.bundle.ReadString(BundleString::kLanguage, room, text), BundleStatus::kOk);
-  EXPECT_EQ(text, "en");
+  EXPECT_EQ(fixture.bundle.ReadString(BundleString::kLanguage, room), "en");
 }
 
 TEST(Bundle, IsLaidOutAsTheFormatDefines) {
@@ -448,20 +435,18 @@ TEST(Bundle, ReturnsTheRecordsOfTheSpineAndOfThePictures) {
   ASSERT_EQ(fixture.Make(400, 300), BundleStatus::kOk);
   ASSERT_EQ(fixture.Open(), BundleStatus::kOk);
   for (const std::uint32_t n : {0U, 1U, 166U, 167U, 168U, 399U}) {
-    BundleFile file;
-    ASSERT_EQ(fixture.bundle.ReadSpine(n, file), BundleStatus::kOk);
-    ExpectSameFile(file, FileNumber(n, 1), "document " + std::to_string(n));
+    const std::expected<BundleFile, BundleStatus> file = fixture.bundle.ReadSpine(n);
+    ASSERT_TRUE(file.has_value());
+    ExpectSameFile(*file, FileNumber(n, 1), "document " + std::to_string(n));
   }
   for (const std::uint32_t n : {0U, 150U, 299U}) {
-    BundleFile file;
-    ASSERT_EQ(fixture.bundle.ReadPicture(n, file), BundleStatus::kOk);
-    ExpectSameFile(file, FileNumber(5000 + n, 4), "picture " + std::to_string(n));
+    const std::expected<BundleFile, BundleStatus> file = fixture.bundle.ReadPicture(n);
+    ASSERT_TRUE(file.has_value());
+    ExpectSameFile(*file, FileNumber(5000 + n, 4), "picture " + std::to_string(n));
   }
-  BundleFile file;
-  BundleChapter chapter;
-  EXPECT_EQ(fixture.bundle.ReadSpine(400, file), BundleStatus::kMisused);
-  EXPECT_EQ(fixture.bundle.ReadPicture(300, file), BundleStatus::kMisused);
-  EXPECT_EQ(fixture.bundle.ReadChapter(400, chapter), BundleStatus::kMisused);
+  EXPECT_EQ(fixture.bundle.ReadSpine(400), std::unexpected(BundleStatus::kMisused));
+  EXPECT_EQ(fixture.bundle.ReadPicture(300), std::unexpected(BundleStatus::kMisused));
+  EXPECT_EQ(fixture.bundle.ReadChapter(400), std::unexpected(BundleStatus::kMisused));
 }
 
 TEST(Bundle, ChecksATableAgainstItsChecksum) {
@@ -523,17 +508,17 @@ TEST(Bundle, CommitsChaptersAndFindsThemAgainWhenOpened) {
 
   for (int opened = 0; opened < 2; ++opened) {
     for (std::size_t chapter = 0; chapter < 5; ++chapter) {
-      BundleChapter record;
-      ASSERT_EQ(fixture.bundle.ReadChapter(chapter, record), BundleStatus::kOk);
-      EXPECT_EQ(record, committed.contains(chapter) ? committed[chapter] : BundleChapter{}) << chapter;
+      const std::expected<BundleChapter, BundleStatus> record = fixture.bundle.ReadChapter(chapter);
+      ASSERT_TRUE(record.has_value());
+      EXPECT_EQ(*record, committed.contains(chapter) ? committed[chapter] : BundleChapter{}) << chapter;
       if (committed.contains(chapter)) {
         const Bytes& bytes = fixture.OnCard();
         EXPECT_EQ(
-            Bytes(bytes.begin() + record.segmentOffset, bytes.begin() + record.segmentOffset + record.segmentBytes),
+            Bytes(bytes.begin() + record->segmentOffset, bytes.begin() + record->segmentOffset + record->segmentBytes),
             segments[chapter]);
         // And nothing but zeros from its end to the end of its sector.
-        const std::size_t sectorEnd = ((std::size_t{record.segmentOffset} + record.segmentBytes + 511) / 512) * 512;
-        EXPECT_TRUE(std::all_of(bytes.begin() + record.segmentOffset + record.segmentBytes,
+        const std::size_t sectorEnd = ((std::size_t{record->segmentOffset} + record->segmentBytes + 511) / 512) * 512;
+        EXPECT_TRUE(std::all_of(bytes.begin() + record->segmentOffset + record->segmentBytes,
                                 bytes.begin() + static_cast<std::ptrdiff_t>(sectorEnd),
                                 [](std::uint8_t byte) { return byte == 0; }));
       }
@@ -591,9 +576,9 @@ TEST(Bundle, StoresARecordThatSpansTwoPagesAndASlotThatFillsItsLastPage) {
     }
     for (int opened = 0; opened < 2; ++opened) {
       for (std::size_t chapter = 0; chapter < documents; ++chapter) {
-        BundleChapter record;
-        ASSERT_EQ(fixture.bundle.ReadChapter(chapter, record), BundleStatus::kOk);
-        ASSERT_EQ(record, committed.contains(chapter) ? committed[chapter] : BundleChapter{}) << chapter;
+        const std::expected<BundleChapter, BundleStatus> record = fixture.bundle.ReadChapter(chapter);
+        ASSERT_TRUE(record.has_value());
+        ASSERT_EQ(*record, committed.contains(chapter) ? committed[chapter] : BundleChapter{}) << chapter;
       }
       EXPECT_EQ(fixture.bundle.Totals().notImported, documents - 5u);
       ASSERT_EQ(fixture.Open(), BundleStatus::kOk);
@@ -661,9 +646,9 @@ TEST(Bundle, WritesOnlyThePagesThatChangeOnceItHasCommittedSinceOpening) {
   commit({.chapter = 0, .bytes = 900, .pages = {0, 5}});
   for (int opened = 0; opened < 2; ++opened) {
     for (std::size_t chapter = 0; chapter < 279; ++chapter) {
-      BundleChapter record;
-      ASSERT_EQ(fixture.bundle.ReadChapter(chapter, record), BundleStatus::kOk);
-      ASSERT_EQ(record, committed.contains(chapter) ? committed[chapter] : BundleChapter{}) << chapter;
+      const std::expected<BundleChapter, BundleStatus> record = fixture.bundle.ReadChapter(chapter);
+      ASSERT_TRUE(record.has_value());
+      ASSERT_EQ(*record, committed.contains(chapter) ? committed[chapter] : BundleChapter{}) << chapter;
     }
     EXPECT_EQ(fixture.bundle.Sequence(), 9u);
     ASSERT_EQ(fixture.Open(), BundleStatus::kOk);
@@ -715,9 +700,9 @@ TEST(Bundle, CountsOnlyTheLastCommitOfAChapterInTheTotals) {
   EXPECT_EQ(second.segmentOffset, first.segmentOffset + 1024) << "the old segment is left where it is";
 
   for (int opened = 0; opened < 2; ++opened) {
-    BundleChapter record;
-    ASSERT_EQ(fixture.bundle.ReadChapter(1, record), BundleStatus::kOk);
-    EXPECT_EQ(record, second);
+    const std::expected<BundleChapter, BundleStatus> record = fixture.bundle.ReadChapter(1);
+    ASSERT_TRUE(record.has_value());
+    EXPECT_EQ(*record, second);
     BundleTotals expected{.notImported = 2, .characters = second.characters, .classCharacters = {}};
     std::copy(second.classCharacters.begin(), second.classCharacters.end(), expected.classCharacters.begin());
     EXPECT_EQ(fixture.bundle.Totals(), expected) << "as counted when opened, and as kept while open";
@@ -734,9 +719,9 @@ TEST(Bundle, CountsAStartedChapterAsNotImportedAndItsTextOnlyByClass) {
   started.state = ChapterState::kStarted;
   ASSERT_EQ(fixture.bundle.Commit(1, started), BundleStatus::kOk);
   for (int opened = 0; opened < 2; ++opened) {
-    BundleChapter record;
-    ASSERT_EQ(fixture.bundle.ReadChapter(1, record), BundleStatus::kOk);
-    EXPECT_EQ(record, started);
+    const std::expected<BundleChapter, BundleStatus> record = fixture.bundle.ReadChapter(1);
+    ASSERT_TRUE(record.has_value());
+    EXPECT_EQ(*record, started);
     BundleTotals expected{.notImported = 3, .characters = 0, .classCharacters = {}};
     std::copy(started.classCharacters.begin(), started.classCharacters.end(), expected.classCharacters.begin());
     EXPECT_EQ(fixture.bundle.Totals(), expected) << "as kept while open, and as counted when opened";
@@ -773,11 +758,12 @@ TEST(Bundle, CommitsAChapterThatHasNoSegment) {
   refused.reason = 4;
   ASSERT_EQ(fixture.bundle.Commit(0, refused), BundleStatus::kOk);
   ASSERT_EQ(fixture.Open(), BundleStatus::kOk);
-  BundleChapter record;
-  ASSERT_EQ(fixture.bundle.ReadChapter(2, record), BundleStatus::kOk);
-  EXPECT_EQ(record, none);
-  ASSERT_EQ(fixture.bundle.ReadChapter(0, record), BundleStatus::kOk);
-  EXPECT_EQ(record, refused);
+  std::expected<BundleChapter, BundleStatus> record = fixture.bundle.ReadChapter(2);
+  ASSERT_TRUE(record.has_value());
+  EXPECT_EQ(*record, none);
+  record = fixture.bundle.ReadChapter(0);
+  ASSERT_TRUE(record.has_value());
+  EXPECT_EQ(*record, refused);
   EXPECT_EQ(fixture.bundle.Totals().notImported, 1u);
 }
 
@@ -867,11 +853,12 @@ TEST(Bundle, UsesTheOlderSlotWhenTheNewerIsDamaged) {
 
   ASSERT_EQ(fixture.Open(), BundleStatus::kOk);
   EXPECT_EQ(fixture.bundle.Sequence(), 3u);
-  BundleChapter record;
-  ASSERT_EQ(fixture.bundle.ReadChapter(0, record), BundleStatus::kOk);
-  EXPECT_EQ(record, first);
-  ASSERT_EQ(fixture.bundle.ReadChapter(1, record), BundleStatus::kOk);
-  EXPECT_EQ(record, BundleChapter{}) << "the chapter that the damaged slot recorded reads as not imported";
+  std::expected<BundleChapter, BundleStatus> record = fixture.bundle.ReadChapter(0);
+  ASSERT_TRUE(record.has_value());
+  EXPECT_EQ(*record, first);
+  record = fixture.bundle.ReadChapter(1);
+  ASSERT_TRUE(record.has_value());
+  EXPECT_EQ(*record, BundleChapter{}) << "the chapter that the damaged slot recorded reads as not imported";
   EXPECT_EQ(fixture.bundle.DataEnd(), second.segmentOffset)
       << "and the next segment is written where that chapter's segment began";
   EXPECT_EQ(fixture.bundle.Totals().notImported, 4u);
@@ -882,8 +869,9 @@ TEST(Bundle, UsesTheOlderSlotWhenTheNewerIsDamaged) {
   ASSERT_EQ(fixture.bundle.Commit(1, third), BundleStatus::kOk);
   ASSERT_EQ(fixture.Open(), BundleStatus::kOk);
   EXPECT_EQ(fixture.bundle.Sequence(), 4u);
-  ASSERT_EQ(fixture.bundle.ReadChapter(1, record), BundleStatus::kOk);
-  EXPECT_EQ(record, third);
+  record = fixture.bundle.ReadChapter(1);
+  ASSERT_TRUE(record.has_value());
+  EXPECT_EQ(*record, third);
 
   // Both slots spoiled: the bundle has no slot to rely on.
   bytes[8192 + 300] ^= 0x01U;
@@ -918,18 +906,18 @@ TEST(Bundle, FailsACommitThatCopiesEveryPageIfAReadReturnsWrongBytes) {
   ASSERT_EQ(fixture.Open(), BundleStatus::kOk);
   EXPECT_EQ(fixture.bundle.Sequence(), sequence);
   for (const std::size_t chapter : {10U, 140U}) {
-    BundleChapter read;
-    ASSERT_EQ(fixture.bundle.ReadChapter(chapter, read), BundleStatus::kOk);
-    EXPECT_EQ(read, BundleChapter{}) << chapter;
+    const std::expected<BundleChapter, BundleStatus> read = fixture.bundle.ReadChapter(chapter);
+    ASSERT_TRUE(read.has_value());
+    EXPECT_EQ(*read, BundleChapter{}) << chapter;
   }
   // Once the reads return the card's bytes, the same commit succeeds.
   ASSERT_TRUE(fixture.WriteSegment(10, Pattern(700, 10), record));
   ASSERT_EQ(fixture.bundle.Commit(10, record), BundleStatus::kOk);
   ASSERT_EQ(fixture.Open(), BundleStatus::kOk);
   EXPECT_EQ(fixture.bundle.Sequence(), sequence + 1);
-  BundleChapter read;
-  ASSERT_EQ(fixture.bundle.ReadChapter(10, read), BundleStatus::kOk);
-  EXPECT_EQ(read, record);
+  const std::expected<BundleChapter, BundleStatus> read = fixture.bundle.ReadChapter(10);
+  ASSERT_TRUE(read.has_value());
+  EXPECT_EQ(*read, record);
 }
 
 TEST(Bundle, FailsACommitOfASlotOfOnePageWithoutWritingItIfAReadReturnsWrongBytes) {
@@ -991,12 +979,13 @@ TEST(Bundle, LeavesASlotThatFailsItsChecksumIfAReadOfAPageThatChangesReturnsWron
   fixture.storage.spoiledByte.reset();
   ASSERT_EQ(fixture.Open(), BundleStatus::kOk);
   EXPECT_EQ(fixture.bundle.Sequence(), sequence);
-  BundleChapter read;
-  ASSERT_EQ(fixture.bundle.ReadChapter(10, read), BundleStatus::kOk);
-  EXPECT_EQ(read, first);
+  std::expected<BundleChapter, BundleStatus> read = fixture.bundle.ReadChapter(10);
+  ASSERT_TRUE(read.has_value());
+  EXPECT_EQ(*read, first);
   for (const std::size_t chapter : {94U, 100U}) {
-    ASSERT_EQ(fixture.bundle.ReadChapter(chapter, read), BundleStatus::kOk);
-    EXPECT_EQ(read, BundleChapter{}) << chapter;
+    read = fixture.bundle.ReadChapter(chapter);
+    ASSERT_TRUE(read.has_value());
+    EXPECT_EQ(*read, BundleChapter{}) << chapter;
   }
 }
 
@@ -1065,8 +1054,7 @@ TEST(Bundle, ReportsAFileThatIsNotABundleOrIsOfAnotherVersion) {
   bytes.resize(8'000);
   EXPECT_EQ(fixture.Open(), BundleStatus::kDamaged);
   EXPECT_FALSE(fixture.bundle.IsOpen());
-  BundleChapter record;
-  EXPECT_EQ(fixture.bundle.ReadChapter(0, record), BundleStatus::kMisused) << "no record can be read from it";
+  EXPECT_EQ(fixture.bundle.ReadChapter(0), std::unexpected(BundleStatus::kMisused)) << "no record can be read from it";
 }
 
 TEST(Bundle, RejectsAHeaderThatPassesItsChecksumButHoldsInvalidValues) {
@@ -1221,11 +1209,12 @@ TEST(Bundle, DoesAtMostOnePageOfWorkPerStep) {
          "last, which holds chapter 2,013's record and the checksum";
   ASSERT_EQ(bundle.Status(), BundleStatus::kOk);
   ASSERT_EQ(fixture.Open(), BundleStatus::kOk);
-  BundleChapter got;
-  ASSERT_EQ(fixture.bundle.ReadChapter(2013, got), BundleStatus::kOk);
-  EXPECT_EQ(got, record);
-  ASSERT_EQ(fixture.bundle.ReadChapter(1000, got), BundleStatus::kOk);
-  EXPECT_EQ(got, second);
+  std::expected<BundleChapter, BundleStatus> got = fixture.bundle.ReadChapter(2013);
+  ASSERT_TRUE(got.has_value());
+  EXPECT_EQ(*got, record);
+  got = fixture.bundle.ReadChapter(1000);
+  ASSERT_TRUE(got.has_value());
+  EXPECT_EQ(*got, second);
 }
 
 TEST(Bundle, RejectsRequestsWhileWorkIsInProgressOrWhenNotOpen) {
@@ -1236,12 +1225,10 @@ TEST(Bundle, RejectsRequestsWhileWorkIsInProgressOrWhenNotOpen) {
   ASSERT_TRUE(fixture.WriteSegment(1, Pattern(700, 1), record));
   ASSERT_EQ(fixture.bundle.BeginCommit(3, record), BundleStatus::kOk);
   ASSERT_TRUE(fixture.bundle.Step());
-  BundleFile file;
-  BundleChapter chapter;
   std::array<std::uint8_t, 4> some{};
-  EXPECT_EQ(fixture.bundle.ReadSpine(0, file), BundleStatus::kMisused);
-  EXPECT_EQ(fixture.bundle.ReadPicture(0, file), BundleStatus::kMisused);
-  EXPECT_EQ(fixture.bundle.ReadChapter(0, chapter), BundleStatus::kMisused);
+  EXPECT_EQ(fixture.bundle.ReadSpine(0), std::unexpected(BundleStatus::kMisused));
+  EXPECT_EQ(fixture.bundle.ReadPicture(0), std::unexpected(BundleStatus::kMisused));
+  EXPECT_EQ(fixture.bundle.ReadChapter(0), std::unexpected(BundleStatus::kMisused));
   EXPECT_EQ(fixture.bundle.ReadTable(BundleTable::kStrings, 0, some), BundleStatus::kMisused);
   EXPECT_EQ(fixture.bundle.BeginCheck(BundleTable::kSpine), BundleStatus::kMisused);
   EXPECT_EQ(fixture.bundle.BeginCommit(4, BundleChapter{}), BundleStatus::kMisused);
@@ -1249,13 +1236,12 @@ TEST(Bundle, RejectsRequestsWhileWorkIsInProgressOrWhenNotOpen) {
   while (fixture.bundle.Step()) {
   }
   EXPECT_EQ(fixture.bundle.Status(), BundleStatus::kOk);
-  EXPECT_EQ(fixture.bundle.ReadChapter(3, chapter), BundleStatus::kOk);
-  EXPECT_EQ(chapter, record);
+  EXPECT_EQ(fixture.bundle.ReadChapter(3), record);
 
   // And a caller must not call a bundle that is not open, or that was not
   // given a whole page to work in.
   Bundle closed(fixture.page);
-  EXPECT_EQ(closed.ReadChapter(0, chapter), BundleStatus::kMisused);
+  EXPECT_EQ(closed.ReadChapter(0), std::unexpected(BundleStatus::kMisused));
   EXPECT_EQ(closed.BeginCheck(BundleTable::kSpine), BundleStatus::kMisused);
   EXPECT_EQ(closed.BeginCommit(0, BundleChapter{}), BundleStatus::kMisused);
   EXPECT_FALSE(closed.Step());
@@ -1347,13 +1333,14 @@ TEST(Bundle, EndsInAStatusWhenStorageFails) {
       fixture.storage.failWrites = StorageStatus::kOk;
       fixture.storage.failSyncs = false;
       ASSERT_EQ(fixture.Open(), BundleStatus::kOk) << fault << " after " << stepsBefore << " steps";
-      BundleChapter got;
-      ASSERT_EQ(fixture.bundle.ReadChapter(7, got), BundleStatus::kOk);
-      EXPECT_EQ(got, earlier) << fault << " after " << stepsBefore << " steps";
-      ASSERT_EQ(fixture.bundle.ReadChapter(50, got), BundleStatus::kOk);
-      EXPECT_TRUE(got == BundleChapter{} || got == record);
+      std::expected<BundleChapter, BundleStatus> got = fixture.bundle.ReadChapter(7);
+      ASSERT_TRUE(got.has_value());
+      EXPECT_EQ(*got, earlier) << fault << " after " << stepsBefore << " steps";
+      got = fixture.bundle.ReadChapter(50);
+      ASSERT_TRUE(got.has_value());
+      EXPECT_TRUE(*got == BundleChapter{} || *got == record);
       if (!failed) {
-        EXPECT_EQ(got, record);
+        EXPECT_EQ(*got, record);
       }
     }
   }
@@ -1556,19 +1543,19 @@ TEST(Bundle, LosesNoCommittedChapterWheneverThePowerFails) {
           // chapter that has a segment has all of that segment.
           const Bytes& bytes = fixture.OnCard();
           for (std::size_t chapter = 0; chapter < documents; ++chapter) {
-            BundleChapter record;
-            ASSERT_EQ(fixture.bundle.ReadChapter(chapter, record), BundleStatus::kOk) << what;
+            const std::expected<BundleChapter, BundleStatus> record = fixture.bundle.ReadChapter(chapter);
+            ASSERT_TRUE(record.has_value()) << what;
             const BundleChapter kept = told.committed.contains(chapter) ? told.committed[chapter] : BundleChapter{};
             const bool asInHand =
-                told.inHand.has_value() && told.inHand->first == chapter && record == told.inHand->second;
-            ASSERT_TRUE(record == kept || asInHand) << what << ", chapter " << chapter;
-            if (record.segmentBytes != 0) {
-              ASSERT_LE(record.segmentOffset + record.segmentBytes, fixture.bundle.DataEnd()) << what;
+                told.inHand.has_value() && told.inHand->first == chapter && *record == told.inHand->second;
+            ASSERT_TRUE(*record == kept || asInHand) << what << ", chapter " << chapter;
+            if (record->segmentBytes != 0) {
+              ASSERT_LE(record->segmentOffset + record->segmentBytes, fixture.bundle.DataEnd()) << what;
               ASSERT_LE(fixture.bundle.DataEnd(), bytes.size()) << what;
-              ASSERT_TRUE(told.segments.contains(record.segmentOffset)) << what;
-              ASSERT_EQ(Bytes(bytes.begin() + record.segmentOffset,
-                              bytes.begin() + record.segmentOffset + record.segmentBytes),
-                        told.segments[record.segmentOffset])
+              ASSERT_TRUE(told.segments.contains(record->segmentOffset)) << what;
+              ASSERT_EQ(Bytes(bytes.begin() + record->segmentOffset,
+                              bytes.begin() + record->segmentOffset + record->segmentBytes),
+                        told.segments[record->segmentOffset])
                   << what << ", chapter " << chapter;
             }
           }
@@ -1592,18 +1579,20 @@ TEST(Bundle, LosesNoCommittedChapterWheneverThePowerFails) {
           refused.reason = 3;
           ASSERT_EQ(fixture.bundle.Commit(other, refused), BundleStatus::kOk) << what;
           ASSERT_EQ(fixture.Open(), BundleStatus::kOk) << what;
-          BundleChapter record;
-          ASSERT_EQ(fixture.bundle.ReadChapter(4, record), BundleStatus::kOk) << what;
-          ASSERT_EQ(record, more) << what;
-          ASSERT_EQ(fixture.bundle.ReadChapter(other, record), BundleStatus::kOk) << what;
-          ASSERT_EQ(record, refused) << what;
+          std::expected<BundleChapter, BundleStatus> record = fixture.bundle.ReadChapter(4);
+          ASSERT_TRUE(record.has_value()) << what;
+          ASSERT_EQ(*record, more) << what;
+          record = fixture.bundle.ReadChapter(other);
+          ASSERT_TRUE(record.has_value()) << what;
+          ASSERT_EQ(*record, refused) << what;
           ASSERT_EQ(Bytes(fixture.OnCard().begin() + at, fixture.OnCard().begin() + at + 900), segment) << what;
           for (const auto& [chapter, kept] : told.committed) {
             if (chapter == 4 || chapter == other || (told.inHand.has_value() && told.inHand->first == chapter)) {
               continue;
             }
-            ASSERT_EQ(fixture.bundle.ReadChapter(chapter, record), BundleStatus::kOk) << what;
-            ASSERT_EQ(record, kept) << what << ", chapter " << chapter << " after another was committed";
+            record = fixture.bundle.ReadChapter(chapter);
+            ASSERT_TRUE(record.has_value()) << what;
+            ASSERT_EQ(*record, kept) << what << ", chapter " << chapter << " after another was committed";
           }
         }
       }
@@ -1641,9 +1630,9 @@ TEST(Bundle, RecordsNoChapterWhoseSegmentTheCardMayNotHave) {
       fixture.storage.PowerOn();
       ASSERT_EQ(fixture.storage.Start(), StorageStatus::kOk);
       ASSERT_EQ(fixture.Open(), BundleStatus::kOk);
-      BundleChapter got;
-      ASSERT_EQ(fixture.bundle.ReadChapter(0, got), BundleStatus::kOk);
-      if (got != BundleChapter{} || fixture.OnCard().size() < at + 700) {
+      std::expected<BundleChapter, BundleStatus> got = fixture.bundle.ReadChapter(0);
+      ASSERT_TRUE(got.has_value());
+      if (*got != BundleChapter{} || fixture.OnCard().size() < at + 700) {
         continue;  // Recorded after all, or none of the segment is on the card.
       }
       leftOver += second == 0 ? 1 : 0;
@@ -1660,12 +1649,13 @@ TEST(Bundle, RecordsNoChapterWhoseSegmentTheCardMayNotHave) {
       fixture.storage.PowerOn();
       ASSERT_EQ(fixture.storage.Start(), StorageStatus::kOk);
       ASSERT_EQ(fixture.Open(), BundleStatus::kOk);
-      ASSERT_EQ(fixture.bundle.ReadChapter(0, got), BundleStatus::kOk);
-      if (got == BundleChapter{}) {
+      got = fixture.bundle.ReadChapter(0);
+      ASSERT_TRUE(got.has_value());
+      if (*got == BundleChapter{}) {
         continue;
       }
       ++recorded;
-      ASSERT_EQ(got, record) << first << " " << second;
+      ASSERT_EQ(*got, record) << first << " " << second;
       ASSERT_EQ(Part(fixture.OnCard(), at, 700), now)
           << "a chapter is recorded with another segment's bytes: the power failed after " << first
           << " changes and then " << second;

@@ -1,6 +1,7 @@
 #include "reader/book_importer.h"
 
 #include <algorithm>
+#include <expected>
 #include <new>  // IWYU pragma: keep (placement new)
 #include <span>
 #include <type_traits>
@@ -316,9 +317,11 @@ bool BookImporter::BeginPaths() noexcept {
   // memory, of which every chapter begins with nothing
   // (ChapterImporter::Begin()).
   package_.ForgetFiles();
-  if (const BundleStatus status = bundleUsed_->ReadString(epub::BundleString::kLanguage, languageRoom_, language_);
-      status != BundleStatus::kOk) {
-    FailToAdd(status);
+  const std::expected<std::string_view, BundleStatus> language =
+      bundleUsed_->ReadString(epub::BundleString::kLanguage, languageRoom_);
+  language_ = language.value_or(std::string_view{});
+  if (!language) {
+    FailToAdd(language.error());
     return false;
   }
   if (pathWords_) {  // Kept since another bundle of the book was open for adding.
@@ -434,11 +437,12 @@ bool BookImporter::BeginChapter(std::size_t chapter, const epub::ChapterStart& s
     return false;
   }
   failedReads_ = FailedReads();
-  epub::BundleFile spine;
-  if (const BundleStatus status = bundleUsed_->ReadSpine(chapter, spine); status != BundleStatus::kOk) {
-    Fail(Failure::kSpine, epub::BundleStatusName(status));
+  const std::expected<epub::BundleFile, BundleStatus> read = bundleUsed_->ReadSpine(chapter);
+  if (!read) {
+    Fail(Failure::kSpine, epub::BundleStatusName(read.error()));
     return false;
   }
+  const epub::BundleFile& spine = *read;
   documentBytes_ = spine.entry.size;
   start_.documentBytes = documentBytes_;
   if (epub::ChapterWithoutDocument(spine, record_)) {

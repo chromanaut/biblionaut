@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <span>
 #include <string>
 #include <string_view>
@@ -57,32 +58,29 @@ class OneFile final : public core::Storage {
     return core::StorageStatus::kOk;
   }
 
-  [[nodiscard]] core::StorageStatus Open(std::string_view /*path*/, core::OpenMode mode,
-                                         core::FileHandle& file) noexcept override {
+  [[nodiscard]] std::expected<core::FileHandle, core::StorageStatus> Open(std::string_view /*path*/,
+                                                                          core::OpenMode mode) noexcept override {
     if (descriptor_ < 0 || mode != core::OpenMode::kRead) {
-      return core::StorageStatus::kFailed;
+      return std::unexpected(core::StorageStatus::kFailed);
     }
-    file = 0;
-    return core::StorageStatus::kOk;
+    return core::FileHandle{0};
   }
   void Close(core::FileHandle /*file*/) noexcept override {}
 
-  [[nodiscard]] core::StorageStatus Size(core::FileHandle /*file*/, std::uint32_t& size) noexcept override {
-    size = size_;
-    return core::StorageStatus::kOk;
+  [[nodiscard]] std::expected<std::uint32_t, core::StorageStatus> Size(core::FileHandle /*file*/) noexcept override {
+    return size_;
   }
 
-  [[nodiscard]] core::StorageStatus ReadAt(core::FileHandle /*file*/, std::uint32_t offset, std::span<std::uint8_t> dst,
-                                           std::size_t& read) noexcept override {
-    read = 0;
+  [[nodiscard]] std::expected<std::size_t, core::StorageStatus> ReadAt(core::FileHandle /*file*/, std::uint32_t offset,
+                                                                       std::span<std::uint8_t> dst) noexcept override {
     const std::int64_t got = hw::host::ReadAt(descriptor_, dst, offset);
     if (got < 0) {
-      return core::StorageStatus::kFailed;
+      return std::unexpected(core::StorageStatus::kFailed);
     }
-    read = static_cast<std::size_t>(got);
+    const auto read = static_cast<std::size_t>(got);
     ++reads_;
     readBytes_ += read;
-    return core::StorageStatus::kOk;
+    return read;
   }
 
   // How many reads callers have requested, and how many bytes they returned:
@@ -101,8 +99,8 @@ class OneFile final : public core::Storage {
   [[nodiscard]] core::StorageStatus Sync(core::FileHandle /*file*/) noexcept override {
     return core::StorageStatus::kFailed;
   }
-  [[nodiscard]] core::StorageStatus Stat(std::string_view /*path*/, core::FileInfo& /*info*/) noexcept override {
-    return core::StorageStatus::kFailed;
+  [[nodiscard]] std::expected<core::FileInfo, core::StorageStatus> Stat(std::string_view /*path*/) noexcept override {
+    return std::unexpected(core::StorageStatus::kFailed);
   }
   [[nodiscard]] core::StorageStatus Remove(std::string_view /*path*/) noexcept override {
     return core::StorageStatus::kFailed;
@@ -114,9 +112,9 @@ class OneFile final : public core::Storage {
     return core::StorageStatus::kFailed;
   }
   // There is nothing here to list.
-  [[nodiscard]] core::StorageStatus OpenDirectory(std::string_view /*path*/,
-                                                  core::DirectoryHandle& /*directory*/) noexcept override {
-    return core::StorageStatus::kFailed;
+  [[nodiscard]] std::expected<core::DirectoryHandle, core::StorageStatus> OpenDirectory(
+      std::string_view /*path*/) noexcept override {
+    return std::unexpected(core::StorageStatus::kFailed);
   }
   [[nodiscard]] core::StorageStatus NextInDirectory(core::DirectoryHandle /*directory*/, std::span<char> /*name*/,
                                                     std::size_t& /*length*/,
@@ -152,18 +150,17 @@ class OneNewFile final : public core::Storage {
 
   [[nodiscard]] core::StorageStatus Start() noexcept override { return core::StorageStatus::kOk; }
 
-  [[nodiscard]] core::StorageStatus Open(std::string_view /*path*/, core::OpenMode mode,
-                                         core::FileHandle& file) noexcept override {
+  [[nodiscard]] std::expected<core::FileHandle, core::StorageStatus> Open(std::string_view /*path*/,
+                                                                          core::OpenMode mode) noexcept override {
     if (descriptor_ >= 0 || mode == core::OpenMode::kRead) {
-      return core::StorageStatus::kFailed;
+      return std::unexpected(core::StorageStatus::kFailed);
     }
     descriptor_ = hw::host::Open(
         path_, mode == core::OpenMode::kCreate ? hw::host::OpenFor::kMaking : hw::host::OpenFor::kChanging);
     if (descriptor_ < 0) {
-      return core::StorageStatus::kNotFound;
+      return std::unexpected(core::StorageStatus::kNotFound);
     }
-    file = 0;
-    return core::StorageStatus::kOk;
+    return core::FileHandle{0};
   }
 
   void Close(core::FileHandle /*file*/) noexcept override {
@@ -173,27 +170,24 @@ class OneNewFile final : public core::Storage {
     }
   }
 
-  [[nodiscard]] core::StorageStatus Size(core::FileHandle /*file*/, std::uint32_t& size) noexcept override {
+  [[nodiscard]] std::expected<std::uint32_t, core::StorageStatus> Size(core::FileHandle /*file*/) noexcept override {
     hw::host::Entry info;
     if (descriptor_ < 0 || hw::host::Describe(descriptor_, info) != 0) {
-      return core::StorageStatus::kFailed;
+      return std::unexpected(core::StorageStatus::kFailed);
     }
-    size = static_cast<std::uint32_t>(info.size);
-    return core::StorageStatus::kOk;
+    return static_cast<std::uint32_t>(info.size);
   }
 
-  [[nodiscard]] core::StorageStatus ReadAt(core::FileHandle /*file*/, std::uint32_t offset, std::span<std::uint8_t> dst,
-                                           std::size_t& read) noexcept override {
-    read = 0;
+  [[nodiscard]] std::expected<std::size_t, core::StorageStatus> ReadAt(core::FileHandle /*file*/, std::uint32_t offset,
+                                                                       std::span<std::uint8_t> dst) noexcept override {
     if (descriptor_ < 0) {
-      return core::StorageStatus::kFailed;
+      return std::unexpected(core::StorageStatus::kFailed);
     }
     const std::int64_t got = hw::host::ReadAt(descriptor_, dst, offset);
     if (got < 0) {
-      return core::StorageStatus::kFailed;
+      return std::unexpected(core::StorageStatus::kFailed);
     }
-    read = static_cast<std::size_t>(got);
-    return core::StorageStatus::kOk;
+    return static_cast<std::size_t>(got);
   }
 
   [[nodiscard]] core::StorageStatus WriteAt(core::FileHandle /*file*/, std::uint32_t offset,
@@ -208,8 +202,8 @@ class OneNewFile final : public core::Storage {
   }
 
   // Nothing else is available.
-  [[nodiscard]] core::StorageStatus Stat(std::string_view /*path*/, core::FileInfo& /*info*/) noexcept override {
-    return core::StorageStatus::kFailed;
+  [[nodiscard]] std::expected<core::FileInfo, core::StorageStatus> Stat(std::string_view /*path*/) noexcept override {
+    return std::unexpected(core::StorageStatus::kFailed);
   }
   [[nodiscard]] core::StorageStatus Remove(std::string_view /*path*/) noexcept override {
     return core::StorageStatus::kFailed;
@@ -220,9 +214,9 @@ class OneNewFile final : public core::Storage {
   [[nodiscard]] core::StorageStatus MakeDirectory(std::string_view /*path*/) noexcept override {
     return core::StorageStatus::kFailed;
   }
-  [[nodiscard]] core::StorageStatus OpenDirectory(std::string_view /*path*/,
-                                                  core::DirectoryHandle& /*directory*/) noexcept override {
-    return core::StorageStatus::kFailed;
+  [[nodiscard]] std::expected<core::DirectoryHandle, core::StorageStatus> OpenDirectory(
+      std::string_view /*path*/) noexcept override {
+    return std::unexpected(core::StorageStatus::kFailed);
   }
   [[nodiscard]] core::StorageStatus NextInDirectory(core::DirectoryHandle /*directory*/, std::span<char> /*name*/,
                                                     std::size_t& /*length*/,

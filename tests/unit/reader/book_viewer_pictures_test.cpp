@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <span>
 #include <string>
 #include <string_view>
@@ -539,8 +540,10 @@ ExpectedW WBesideTwoLines(const std::vector<std::uint8_t>& image, std::uint32_t 
   EXPECT_TRUE(face.Find(capital, glyph));
   const bn::draw::Fixed size = bn::draw::LetterPainter::SizeForCapitals(face, (36 * 64) + (21 * 64));
   ExpectedW expected;
-  EXPECT_EQ(bn::draw::LetterPainter::Measure(glyph, face.Units(), size, expected.measures),
-            bn::draw::LetterStatus::kOk);
+  const std::expected<bn::draw::LetterMeasures, bn::draw::LetterStatus> measures =
+      bn::draw::LetterPainter::Measure(glyph, face.Units(), size);
+  EXPECT_TRUE(measures.has_value());
+  expected.measures = measures.value_or(bn::draw::LetterMeasures{});
   // Its ink, plus a third of the size at which the text is laid out.
   expected.width = expected.measures.width + 10;
   return expected;

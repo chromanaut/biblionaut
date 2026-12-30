@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <string_view>
 
 #include "core/block_file.h"
@@ -46,7 +47,8 @@ SlotStatus SlotFile::Failed(StorageStatus status) noexcept {
   return SlotStatus::kStoreFailed;
 }
 
-SlotStatus SlotFile::ReadSlots(Newer& newer, Slot first) noexcept {
+std::expected<SlotFile::Newer, SlotStatus> SlotFile::ReadSlots(Slot first) noexcept {
+  Newer newer;
   bool any = false;
   for (std::size_t at = 0; at < 2; ++at) {
     // A slot the file is too short to hold whole was never written whole.
@@ -55,7 +57,7 @@ SlotStatus SlotFile::ReadSlots(Newer& newer, Slot first) noexcept {
     }
     const Slot into = at == 0 ? first : Slot(read_);
     if (!file_.ReadAt(static_cast<std::uint32_t>(at * kSlotBytes), into)) {
-      return Failed(file_.LastStatus());
+      return std::unexpected(Failed(file_.LastStatus()));
     }
     std::uint32_t number = 0;
     // Keep the slot with the later number. Numbers wrap around from the
@@ -65,7 +67,10 @@ SlotStatus SlotFile::ReadSlots(Newer& newer, Slot first) noexcept {
       newer = {.slot = at, .sequence = number};
     }
   }
-  return any ? SlotStatus::kOk : SlotStatus::kNone;
+  if (!any) {
+    return std::unexpected(SlotStatus::kNone);
+  }
+  return newer;
 }
 
 SlotStatus SlotFile::Read(std::string_view path, Slot slot) noexcept {
@@ -77,13 +82,15 @@ SlotStatus SlotFile::Read(std::string_view path, Slot slot) noexcept {
   if (opened != StorageStatus::kOk) {
     return Failed(opened);
   }
-  Newer newer;
-  const SlotStatus status = ReadSlots(newer, slot);
+  const std::expected<Newer, SlotStatus> newer = ReadSlots(slot);
   file_.Close();
-  if (status == SlotStatus::kOk && newer.slot == 1) {
+  if (!newer) {
+    return newer.error();
+  }
+  if (newer->slot == 1) {
     std::copy(read_.begin(), read_.end(), slot.begin());
   }
-  return status;
+  return SlotStatus::kOk;
 }
 
 SlotStatus SlotFile::Write(std::string_view path, Slot slot) noexcept {
@@ -97,16 +104,14 @@ SlotStatus SlotFile::Write(std::string_view path, Slot slot) noexcept {
   }
   // Write over the slot that is not the newer whole one, or over the first
   // slot where neither is whole.
-  Newer newer;
-  const SlotStatus read = ReadSlots(newer, read_);
-  if (read == SlotStatus::kStoreFailed) {
-    return read;
+  const std::expected<Newer, SlotStatus> newer = ReadSlots(read_);
+  if (!newer && newer.error() == SlotStatus::kStoreFailed) {
+    return newer.error();
   }
-  const bool any = read == SlotStatus::kOk;
   // SlotFile writes the second slot only after the first is whole, so the
   // file is long enough for the second slot to begin at its offset.
-  const std::size_t at = any ? 1 - newer.slot : 0;
-  SealSlot(kind_, any ? newer.sequence + 1 : 1, slot);
+  const std::size_t at = newer ? 1 - newer->slot : 0;
+  SealSlot(kind_, newer ? newer->sequence + 1 : 1, slot);
   if (!file_.Seek(static_cast<std::uint32_t>(at * kSlotBytes)) || !file_.Write(slot) || !file_.Sync()) {
     return Failed(file_.LastStatus());
   }

@@ -96,8 +96,8 @@ TEST(TourCache, RejectsBadTargetsAndReportsErrorsWithoutClaimingAColdRun) {
   }
   EXPECT_EQ(ClearTourCache(storage, "BOOK missing.epub"), StorageStatus::kNotFound);
   EXPECT_EQ(ClearTourCache(storage, "BOOK folder.epub"), StorageStatus::kNotFound);
-  bn::core::FileHandle held = bn::core::kNoFile;
-  ASSERT_EQ(storage.Open(Bundle(path), bn::core::OpenMode::kRead, held), StorageStatus::kOk);
+  const bn::core::FileHandle held = storage.Open(Bundle(path), bn::core::OpenMode::kRead).value_or(bn::core::kNoFile);
+  ASSERT_NE(held, bn::core::kNoFile);
   EXPECT_EQ(ClearTourCache(storage, "ALL"), StorageStatus::kFailed);
   storage.Close(held);
   // Nothing here reads the EPUB, which is not a ZIP file.

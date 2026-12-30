@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <expected>
 #include <functional>
 #include <map>
 #include <optional>
@@ -162,34 +163,33 @@ class FakeStorage final : public core::Storage {
     return started ? core::StorageStatus::kOk : core::StorageStatus::kAbsent;
   }
 
-  [[nodiscard]] core::StorageStatus Open(std::string_view path, core::OpenMode mode,
-                                         core::FileHandle& file) noexcept override {
-    file = core::kNoFile;
+  [[nodiscard]] std::expected<core::FileHandle, core::StorageStatus> Open(std::string_view path,
+                                                                          core::OpenMode mode) noexcept override {
     const bool create = mode == core::OpenMode::kCreate;
     if (const core::StorageStatus status = Check(path, create); status != core::StorageStatus::kOk) {
-      return status;
+      return std::unexpected(status);
     }
     if (create && failCreates != core::StorageStatus::kOk) {
-      return failCreates;
+      return std::unexpected(failCreates);
     }
     const std::string name(path);
     const auto found = entries.find(name);
     if (found != entries.end() && found->second.isDirectory) {
-      return core::StorageStatus::kNotFound;
+      return std::unexpected(core::StorageStatus::kNotFound);
     }
     if (!create && found == entries.end()) {
-      return core::StorageStatus::kNotFound;
+      return std::unexpected(core::StorageStatus::kNotFound);
     }
     if (create && !HasParent(name)) {
-      return core::StorageStatus::kNotFound;
+      return std::unexpected(core::StorageStatus::kNotFound);
     }
     const bool writing = mode != core::OpenMode::kRead;
     if (!sharesWriters && ((writing && IsOpen(name)) || IsOpenForWriting(name))) {
-      return core::StorageStatus::kFailed;  // One writer or any number of readers, as on a card.
+      return std::unexpected(core::StorageStatus::kFailed);  // One writer or any number of readers, as on a card.
     }
     const auto place = std::find_if(open_.begin(), open_.end(), [](const OpenFile& f) { return !f.inUse; });
     if (place == open_.end() || OpenCount() + ListedCount() >= static_cast<int>(kMaxOpen) + moreOpen) {
-      return core::StorageStatus::kTooManyOpen;
+      return std::unexpected(core::StorageStatus::kTooManyOpen);
     }
     if (create) {
       // Emptying a file is itself durable only once synced: until then, a loss
@@ -199,9 +199,8 @@ class FakeStorage final : public core::Storage {
     }
     *place =
         OpenFile{.inUse = true, .writable = writing, .unsynced = create, .failed = false, .lost = false, .path = name};
-    file = static_cast<core::FileHandle>(place - open_.begin());
     ++opens;
-    return core::StorageStatus::kOk;
+    return static_cast<core::FileHandle>(place - open_.begin());
   }
 
   void Close(core::FileHandle file) noexcept override {
@@ -211,28 +210,27 @@ class FakeStorage final : public core::Storage {
     }
   }
 
-  [[nodiscard]] core::StorageStatus Size(core::FileHandle file, std::uint32_t& size) noexcept override {
+  [[nodiscard]] std::expected<std::uint32_t, core::StorageStatus> Size(core::FileHandle file) noexcept override {
     const OpenFile* found = Find(file);
     if (found == nullptr || !powered || failSize || found->lost) {
-      return core::StorageStatus::kFailed;
+      return std::unexpected(core::StorageStatus::kFailed);
     }
-    size = static_cast<std::uint32_t>(entries.at(found->path).data.size());
-    return core::StorageStatus::kOk;
+    return static_cast<std::uint32_t>(entries.at(found->path).data.size());
   }
 
-  [[nodiscard]] core::StorageStatus ReadAt(core::FileHandle file, std::uint32_t offset, std::span<std::uint8_t> dst,
-                                           std::size_t& read) noexcept override {
-    read = 0;
+  [[nodiscard]] std::expected<std::size_t, core::StorageStatus> ReadAt(core::FileHandle file, std::uint32_t offset,
+                                                                       std::span<std::uint8_t> dst) noexcept override {
+    std::size_t read = 0;
     OpenFile* found = Find(file);
     if (found == nullptr || !powered || Refuses(*found)) {
-      return core::StorageStatus::kFailed;
+      return std::unexpected(core::StorageStatus::kFailed);
     }
     reads.push_back({.offset = offset, .size = dst.size(), .path = found->path});
     if (onRead) {
       onRead(reads.back());
     }
     if (failReads) {
-      return core::StorageStatus::kFailed;
+      return std::unexpected(core::StorageStatus::kFailed);
     }
     if (failReadAfter == 0) {
       ++readsFailed;
@@ -241,7 +239,7 @@ class FakeStorage final : public core::Storage {
         failReadAfter = -1;
         failReadCount = 1;
       }
-      return core::StorageStatus::kFailed;
+      return std::unexpected(core::StorageStatus::kFailed);
     }
     if (failReadAfter > 0) {
       --failReadAfter;
@@ -255,7 +253,7 @@ class FakeStorage final : public core::Storage {
       dst[*spoiledByte - offset] ^= 0xFFU;
       ++readsSpoiled;
     }
-    return core::StorageStatus::kOk;
+    return read;
   }
 
   [[nodiscard]] core::StorageStatus WriteAt(core::FileHandle file, std::uint32_t offset,
@@ -324,21 +322,20 @@ class FakeStorage final : public core::Storage {
     return core::StorageStatus::kOk;
   }
 
-  [[nodiscard]] core::StorageStatus Stat(std::string_view path, core::FileInfo& info) noexcept override {
+  [[nodiscard]] std::expected<core::FileInfo, core::StorageStatus> Stat(std::string_view path) noexcept override {
     if (const core::StorageStatus status = Check(path, false); status != core::StorageStatus::kOk) {
-      return status;
+      return std::unexpected(status);
     }
     if (!failStatOf.empty() && path == failStatOf) {
-      return core::StorageStatus::kFailed;
+      return std::unexpected(core::StorageStatus::kFailed);
     }
     const auto found = entries.find(std::string(path));
     if (found == entries.end()) {
-      return core::StorageStatus::kNotFound;
+      return std::unexpected(core::StorageStatus::kNotFound);
     }
-    info.isDirectory = found->second.isDirectory;
-    info.size = static_cast<std::uint32_t>(found->second.data.size());
-    info.modified = found->second.modified;
-    return core::StorageStatus::kOk;
+    return core::FileInfo{.size = static_cast<std::uint32_t>(found->second.data.size()),
+                          .isDirectory = found->second.isDirectory,
+                          .modified = found->second.modified};
   }
 
   [[nodiscard]] core::StorageStatus Remove(std::string_view path) noexcept override {
@@ -401,23 +398,22 @@ class FakeStorage final : public core::Storage {
     return core::StorageStatus::kOk;
   }
 
-  [[nodiscard]] core::StorageStatus OpenDirectory(std::string_view path,
-                                                  core::DirectoryHandle& directory) noexcept override {
-    directory = core::kNoDirectory;
+  [[nodiscard]] std::expected<core::DirectoryHandle, core::StorageStatus> OpenDirectory(
+      std::string_view path) noexcept override {
     if (const core::StorageStatus status = Check(path, false); status != core::StorageStatus::kOk) {
-      return status;
+      return std::unexpected(status);
     }
     const std::string name(path);
     const auto found = entries.find(name);
     if (found == entries.end() || !found->second.isDirectory) {
-      return core::StorageStatus::kNotFound;
+      return std::unexpected(core::StorageStatus::kNotFound);
     }
     const auto place = std::find_if(listed_.begin(), listed_.end(), [](const Listing& l) { return !l.inUse; });
     if (place == listed_.end() || OpenCount() + ListedCount() >= static_cast<int>(kMaxOpen)) {
-      return core::StorageStatus::kTooManyOpen;
+      return std::unexpected(core::StorageStatus::kTooManyOpen);
     }
     if (failListing) {
-      return core::StorageStatus::kFailed;
+      return std::unexpected(core::StorageStatus::kFailed);
     }
     // What it holds now, in name order.
     *place = Listing{.inUse = true, .lost = false, .path = name, .names = {}, .next = 0};
@@ -431,9 +427,8 @@ class FakeStorage final : public core::Storage {
     if (listBackwards) {
       std::reverse(place->names.begin(), place->names.end());
     }
-    directory = static_cast<core::DirectoryHandle>(place - listed_.begin());
     ++directoryOpens;
-    return core::StorageStatus::kOk;
+    return static_cast<core::DirectoryHandle>(place - listed_.begin());
   }
 
   [[nodiscard]] core::StorageStatus NextInDirectory(core::DirectoryHandle directory, std::span<char> name,

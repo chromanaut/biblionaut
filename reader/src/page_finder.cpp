@@ -1,6 +1,7 @@
 #include "reader/page_finder.h"
 
 #include <algorithm>
+#include <expected>
 #include <string_view>
 
 #include "core/log_line.h"
@@ -220,8 +221,9 @@ PageFinder::Found PageFinder::SeekStep() noexcept {
         seek_ = Seek::kBegin;
         return Found::kSeeking;
       }
-      if (const epub::BundleStatus status = bundle_->ReadChapter(goal_.chapter, record_);
-          status != epub::BundleStatus::kOk) {
+      const std::expected<epub::BundleChapter, epub::BundleStatus> record = bundle_->ReadChapter(goal_.chapter);
+      if (!record) {
+        const epub::BundleStatus status = record.error();
         core::LogLine line;
         line.Text("book: the finder could not read the record of chapter ")
             .Number(goal_.chapter + 1)
@@ -231,6 +233,7 @@ PageFinder::Found PageFinder::SeekStep() noexcept {
         stream_.SendText(line.View());
         return status == epub::BundleStatus::kStoreFailed ? CardFailed() : Advance();
       }
+      record_ = *record;
       switch (HoldsOf(record_)) {
         case Holds::kSomething:
           break;

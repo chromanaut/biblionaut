@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <expected>
 #include <memory>
 #include <span>
 #include <sstream>
@@ -84,16 +85,17 @@ class ForgetfulStorage final : public bn::core::Storage {
   std::uint32_t spoilsTo = 0;
 
   [[nodiscard]] StorageStatus Start() noexcept override { return storage_.Start(); }
-  [[nodiscard]] StorageStatus Open(std::string_view path, OpenMode mode, bn::core::FileHandle& file) noexcept override {
-    return storage_.Open(path, mode, file);
+  [[nodiscard]] std::expected<bn::core::FileHandle, StorageStatus> Open(std::string_view path,
+                                                                        OpenMode mode) noexcept override {
+    return storage_.Open(path, mode);
   }
   void Close(bn::core::FileHandle file) noexcept override { storage_.Close(file); }
-  [[nodiscard]] StorageStatus Size(bn::core::FileHandle file, std::uint32_t& size) noexcept override {
-    return storage_.Size(file, size);
+  [[nodiscard]] std::expected<std::uint32_t, StorageStatus> Size(bn::core::FileHandle file) noexcept override {
+    return storage_.Size(file);
   }
-  [[nodiscard]] StorageStatus ReadAt(bn::core::FileHandle file, std::uint32_t offset, std::span<std::uint8_t> dst,
-                                     std::size_t& read) noexcept override {
-    return storage_.ReadAt(file, offset, dst, read);
+  [[nodiscard]] std::expected<std::size_t, StorageStatus> ReadAt(bn::core::FileHandle file, std::uint32_t offset,
+                                                                 std::span<std::uint8_t> dst) noexcept override {
+    return storage_.ReadAt(file, offset, dst);
   }
   [[nodiscard]] StorageStatus WriteAt(bn::core::FileHandle file, std::uint32_t offset,
                                       std::span<const std::uint8_t> src) noexcept override {
@@ -110,8 +112,8 @@ class ForgetfulStorage final : public bn::core::Storage {
     return storage_.WriteAt(file, offset, src);
   }
   [[nodiscard]] StorageStatus Sync(bn::core::FileHandle file) noexcept override { return storage_.Sync(file); }
-  [[nodiscard]] StorageStatus Stat(std::string_view path, bn::core::FileInfo& info) noexcept override {
-    return storage_.Stat(path, info);
+  [[nodiscard]] std::expected<bn::core::FileInfo, StorageStatus> Stat(std::string_view path) noexcept override {
+    return storage_.Stat(path);
   }
   [[nodiscard]] StorageStatus Remove(std::string_view path) noexcept override { return storage_.Remove(path); }
   [[nodiscard]] StorageStatus Rename(std::string_view from, std::string_view to) noexcept override {
@@ -120,9 +122,9 @@ class ForgetfulStorage final : public bn::core::Storage {
   [[nodiscard]] StorageStatus MakeDirectory(std::string_view path) noexcept override {
     return storage_.MakeDirectory(path);
   }
-  [[nodiscard]] StorageStatus OpenDirectory(std::string_view path,
-                                            bn::core::DirectoryHandle& directory) noexcept override {
-    return storage_.OpenDirectory(path, directory);
+  [[nodiscard]] std::expected<bn::core::DirectoryHandle, StorageStatus> OpenDirectory(
+      std::string_view path) noexcept override {
+    return storage_.OpenDirectory(path);
   }
   [[nodiscard]] StorageStatus NextInDirectory(bn::core::DirectoryHandle directory, std::span<char> name,
                                               std::size_t& length, bn::core::FileInfo& info) noexcept override {
@@ -239,11 +241,14 @@ ByHand ImportByHand(FakeStorage& storage, const std::string& book, const std::st
   const auto sizer = std::make_unique<bn::draw::PictureSizes>();
   const std::size_t documents = bundle.Book().documents;
   for (std::size_t number = 0; number < documents; ++number) {
-    bn::epub::BundleFile spine;
-    EXPECT_EQ(bundle.ReadSpine(number, spine), BundleStatus::kOk);
+    const std::expected<bn::epub::BundleFile, BundleStatus> spine = bundle.ReadSpine(number);
+    if (!spine) {
+      ADD_FAILURE() << "a document's record could not be read";
+      return {};
+    }
     BundleChapter record;
-    if (!bn::epub::ChapterWithoutDocument(spine, record)) {
-      bn::epub::ZipChapterDocument document(files, spine.entry);
+    if (!bn::epub::ChapterWithoutDocument(*spine, record)) {
+      bn::epub::ZipChapterDocument document(files, spine->entry);
       bn::epub::BundlePictures pictures(paths, bundle, files);
       ImportStatus status = importer.Begin(document, sheets, xml, bundleFile, bundle.DataEnd(), package.Language(),
                                            &pictures, sizer.get(), &paths);
@@ -539,11 +544,11 @@ TEST(ImportCheck, WritesABundleThatBundleAndSegmentReaderCanRead) {
         bn::epub::BundleTable::kContents, bn::epub::BundleTable::kPaths}) {
     EXPECT_EQ(bundle.Check(table), BundleStatus::kOk);
   }
-  BundleChapter notes;
-  ASSERT_EQ(bundle.ReadChapter(4, notes), BundleStatus::kOk);
-  EXPECT_EQ(notes.state, ChapterState::kWhole);
-  EXPECT_EQ(notes.blocks, 40U);
-  ASSERT_EQ(reader.Open(file, notes), bn::epub::SegmentStatus::kOk);
+  const std::expected<BundleChapter, BundleStatus> notes = bundle.ReadChapter(4);
+  ASSERT_TRUE(notes.has_value());
+  EXPECT_EQ(notes->state, ChapterState::kWhole);
+  EXPECT_EQ(notes->blocks, 40U);
+  ASSERT_EQ(reader.Open(file, *notes), bn::epub::SegmentStatus::kOk);
   EXPECT_EQ(reader.Blocks(), 40U);
 }
 
@@ -564,10 +569,10 @@ TEST(ImportCheck, LogsTheCharactersABooksChaptersUseAndWhichOfThemNoFaceOfTheFon
     EXPECT_EQ(bundle.Open(file), BundleStatus::kOk);
     std::vector<std::uint32_t> all;
     for (std::size_t i = 0; i < bundle.Book().documents; ++i) {
-      BundleChapter chapter;
-      EXPECT_EQ(bundle.ReadChapter(i, chapter), BundleStatus::kOk);
-      if (chapter.state == ChapterState::kWhole || chapter.state == ChapterState::kCutShort) {
-        EXPECT_EQ(reader.Open(file, chapter), bn::epub::SegmentStatus::kOk);
+      const std::expected<BundleChapter, BundleStatus> chapter = bundle.ReadChapter(i);
+      EXPECT_TRUE(chapter.has_value());
+      if (chapter && (chapter->state == ChapterState::kWhole || chapter->state == ChapterState::kCutShort)) {
+        EXPECT_EQ(reader.Open(file, *chapter), bn::epub::SegmentStatus::kOk);
         EXPECT_EQ(reader.ReadCharacters(set), bn::epub::SegmentStatus::kOk);
       }
     }

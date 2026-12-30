@@ -197,7 +197,8 @@ TEST(BookWalk, EndsWhereStorageFailsAndNamesWhatFailed) {
   folder.Put("/other");
   std::array<bn::core::FileHandle, bn::core::Storage::kMaxOpen - 1> held{};
   for (bn::core::FileHandle& file : held) {
-    ASSERT_EQ(folder.storage.Open("/other", bn::core::OpenMode::kRead, file), StorageStatus::kOk);
+    file = folder.storage.Open("/other", bn::core::OpenMode::kRead).value_or(bn::core::kNoFile);
+    ASSERT_NE(file, bn::core::kNoFile);
   }
   EXPECT_EQ(folder.Run(), Found::kFailed);
   EXPECT_EQ(folder.Failure(), "The check cannot list /books/series: too many open");

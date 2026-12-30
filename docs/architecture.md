@@ -121,8 +121,11 @@ They allocate from arenas, not from the general heap, and they call nothing that
 - **Memory comes from the caller**: a span to work in, an `Arena`, or a `RegionHeap` inside a block that the caller provides (this is how expat receives its memory).
   An object that needs more memory than it was given reports that; it does not allocate more.
 - **Every failure is a return value**, usually a status with a `...Name()` function for diagnostics.
-  A call that also returns a value should return `std::expected` of the value and the status, as `PlaceFile::Read` does, so that a failure leaves no value to read.
-  Most of the calls that also return a value fill in a reference that the caller passes instead.
+  A call that returns a status and a value should return `std::expected` of the two, as `Storage::Open` and `PlaceFile::Read` do, so that a failure leaves no value to read.
+  A call fills in a reference that the caller passes instead where `std::expected` does not fit.
+  One such call is a step whose ordinary results include statuses such as `kMore` and `kEnd` (`ZipArchive::Next`, `SegmentReader::NextItem`).
+  Another also reads the reference, or adds to it (`SegmentReader::ReadCharacters`).
+  A third begins work whose later steps fill in the reference (`PageIndex::Load`).
   The code trusts nothing that a book or a card holds: every piece that reads such bytes ends with a status, whatever bytes it receives.
 
 ## How a book is read

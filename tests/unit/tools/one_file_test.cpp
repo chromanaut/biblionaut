@@ -3,6 +3,7 @@
 #include <gtest/gtest.h>
 
 #include <cstdint>
+#include <expected>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -34,9 +35,9 @@ struct FolderFixture {
 };
 
 std::uint32_t SizeOf(OneFile& storage) {
-  std::uint32_t size = 0;
-  EXPECT_EQ(storage.Size(0, size), StorageStatus::kOk);
-  return size;
+  const std::expected<std::uint32_t, StorageStatus> size = storage.Size(0);
+  EXPECT_TRUE(size.has_value());
+  return size.value_or(0);
 }
 
 TEST(OneFile, ChangesNothingWhenStartedAgain) {
@@ -59,20 +60,21 @@ TEST(OneFile, OpensNothingUntilAStartSucceeds) {
   bn::core::FileHandle file = bn::core::kNoFile;
 
   EXPECT_EQ(storage.Start(), StorageStatus::kNotFound);
-  EXPECT_EQ(storage.Open("/book", bn::core::OpenMode::kRead, file), StorageStatus::kFailed);
+  EXPECT_EQ(storage.Open("/book", bn::core::OpenMode::kRead), std::unexpected(StorageStatus::kFailed));
 
   // A folder in its place is refused each time it is started, and leaves
   // nothing open.
   ASSERT_TRUE(std::filesystem::create_directory(path));
   EXPECT_EQ(storage.Start(), StorageStatus::kNotFound);
   EXPECT_EQ(storage.Start(), StorageStatus::kNotFound);
-  EXPECT_EQ(storage.Open("/book", bn::core::OpenMode::kRead, file), StorageStatus::kFailed);
+  EXPECT_EQ(storage.Open("/book", bn::core::OpenMode::kRead), std::unexpected(StorageStatus::kFailed));
 
   // Once there is a file, a start finds it.
   ASSERT_TRUE(std::filesystem::remove(path));
   fixture.Append("book", "abc");
   EXPECT_EQ(storage.Start(), StorageStatus::kOk);
-  EXPECT_EQ(storage.Open("/book", bn::core::OpenMode::kRead, file), StorageStatus::kOk);
+  file = storage.Open("/book", bn::core::OpenMode::kRead).value_or(bn::core::kNoFile);
+  EXPECT_NE(file, bn::core::kNoFile);
   EXPECT_EQ(SizeOf(storage), 3U);
 }
 

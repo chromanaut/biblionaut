@@ -4,6 +4,7 @@
 
 #include <array>
 #include <cstdint>
+#include <expected>
 #include <memory>
 #include <string>
 #include <utility>
@@ -205,8 +206,7 @@ std::size_t ReadsOfAStraightCheck(FakeStorage& storage, const std::string& path)
     EXPECT_EQ(reader.Open(entries, entry), bn::epub::ZipStatus::kOk);
     while (reader.Read(part) > 0) {
     }
-    bn::epub::ZipEntry found;
-    EXPECT_EQ(archive.Find(std::string_view(name.data(), entry.nameLength), found), bn::epub::ZipStatus::kOk);
+    EXPECT_TRUE(archive.Find(std::string_view(name.data(), entry.nameLength)).has_value());
   }
   return storage.reads.size() - before;
 }
@@ -1087,13 +1087,19 @@ Found FindSheetsAsAReaderWould(FakeStorage& storage, const std::string& path) {
     if (!item.present) {
       continue;
     }
-    std::size_t length = 0;
-    bn::epub::ZipEntry entry;
-    EXPECT_EQ(archive.ReadEntry(item.record, entry), bn::epub::ZipStatus::kOk);
-    EXPECT_EQ(bn::epub::ReadZipEntryName(entries, entry, name, length), bn::epub::ZipStatus::kOk);
-    EXPECT_EQ(reader.Open(entries, entry), bn::epub::ZipStatus::kOk);
-    (void)sheets.Find(std::string_view(name.data(), length), reader);
-    digest.Add(std::string_view(name.data(), length), sheets);
+    const std::expected<bn::epub::ZipEntry, bn::epub::ZipStatus> entry = archive.ReadEntry(item.record);
+    if (!entry) {
+      ADD_FAILURE() << "a document's entry could not be read";
+      return {};
+    }
+    const std::expected<std::size_t, bn::epub::ZipStatus> length = bn::epub::ReadZipEntryName(entries, *entry, name);
+    if (!length) {
+      ADD_FAILURE() << "a document's name could not be read";
+      return {};
+    }
+    EXPECT_EQ(reader.Open(entries, *entry), bn::epub::ZipStatus::kOk);
+    (void)sheets.Find(std::string_view(name.data(), *length), reader);
+    digest.Add(std::string_view(name.data(), *length), sheets);
   }
   sheets.Begin({});
   found.checksum = digest.Checksum();
@@ -1930,7 +1936,8 @@ TEST(BookCheck, ReportsAFolderThatCannotBeListed) {
   // check lists /books, it has no room left to list the folder inside it.
   std::array<bn::core::FileHandle, bn::core::Storage::kMaxOpen - 1> held{};
   for (bn::core::FileHandle& file : held) {
-    ASSERT_EQ(fixture.storage.Open("/other", bn::core::OpenMode::kRead, file), StorageStatus::kOk);
+    file = fixture.storage.Open("/other", bn::core::OpenMode::kRead).value_or(bn::core::kNoFile);
+    ASSERT_NE(file, bn::core::kNoFile);
   }
   fixture.check->Begin();
   fixture.RunToTheEnd();

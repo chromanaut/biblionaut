@@ -61,6 +61,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <span>
 #include <string>
 #include <string_view>
@@ -290,15 +291,19 @@ void CheckBundle(Making& making, const Bytes& file, bool made) {
   (void)Table(bundle, BundleTable::kSpine);
   for (std::size_t i = 0; i < package.Spine().size(); ++i) {
     const SpineItem& item = package.Spine()[i];
-    BundleFile record;
-    BN_FUZZ_CHECK(bundle.ReadSpine(i, record) == BundleStatus::kOk, "a document's record could not be read");
+    const std::expected<BundleFile, BundleStatus> read = bundle.ReadSpine(i);
+    BN_FUZZ_CHECK(read.has_value(), "a document's record could not be read");
+    const BundleFile& record = *read;
     const unsigned flags =
         (item.linear ? bn::epub::kBundleFileInRun : 0U) | (item.present ? bn::epub::kBundleFilePresent : 0U);
     BN_FUZZ_CHECK(record.flags == flags && record.kind == std::to_underlying(item.type),
                   "a document's record is not of its kind, or not in the run as it is");
     ZipEntry entry;
-    BN_FUZZ_CHECK(!item.present || making.archive.ReadEntry(item.record, entry) == ZipStatus::kOk,
-                  "a document's entry cannot be read again");
+    if (item.present) {
+      const std::expected<ZipEntry, ZipStatus> again = making.archive.ReadEntry(item.record);
+      BN_FUZZ_CHECK(again.has_value(), "a document's entry cannot be read again");
+      entry = *again;
+    }
     BN_FUZZ_CHECK(SameEntry(record.entry, entry),
                   "a document's record does not say where the package says its file is");
   }
@@ -310,7 +315,9 @@ void CheckBundle(Making& making, const Bytes& file, bool made) {
   std::uint32_t present = 0;
   std::array<char, bn::epub::kMaxBookPath> name{};
   for (std::size_t i = 0; i < pictures.size(); ++i) {
-    BN_FUZZ_CHECK(bundle.ReadPicture(i, pictures[i]) == BundleStatus::kOk, "a picture's record could not be read");
+    const std::expected<BundleFile, BundleStatus> read = bundle.ReadPicture(i);
+    BN_FUZZ_CHECK(read.has_value(), "a picture's record could not be read");
+    pictures[i] = *read;
     if ((pictures[i].flags & bn::epub::kBundleFilePresent) == 0) {
       BN_FUZZ_CHECK(pictures[i].flags == 0 && pictures[i].kind == 0 && SameEntry(pictures[i].entry, ZipEntry{}),
                     "a picture with no file has something in its record");
@@ -408,8 +415,7 @@ void CheckBundle(Making& making, const Bytes& file, bool made) {
   bn::fuzz::CheckContents(bundle, contents, std::size_t{book.documents} / 2);
 
   for (std::size_t i = 0; i < std::min<std::size_t>(book.documents, 64); ++i) {
-    BundleChapter chapter;
-    BN_FUZZ_CHECK(bundle.ReadChapter(i, chapter) == BundleStatus::kOk && chapter == BundleChapter{},
+    BN_FUZZ_CHECK(bundle.ReadChapter(i) == BundleChapter{},
                   "a chapter of a bundle just made is not as one not imported is");
   }
 }

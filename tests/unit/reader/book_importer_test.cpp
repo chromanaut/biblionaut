@@ -6,6 +6,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <span>
 #include <string>
 #include <string_view>
@@ -112,10 +113,13 @@ Read ReadBundle(FakeStorage& storage) {
   read.opened = true;
   const Bytes& bytes = storage.Contents(std::string(kBundle));
   for (std::size_t chapter = 0; chapter < bundle.Book().documents; ++chapter) {
-    BundleChapter record;
-    EXPECT_EQ(bundle.ReadChapter(chapter, record), BundleStatus::kOk);
-    read.records.push_back(record);
-    const auto segment = std::span(bytes).subspan(record.segmentOffset, record.segmentBytes);
+    const std::expected<BundleChapter, BundleStatus> record = bundle.ReadChapter(chapter);
+    if (!record) {
+      ADD_FAILURE() << "a chapter's record could not be read";
+      return read;
+    }
+    read.records.push_back(*record);
+    const auto segment = std::span(bytes).subspan(record->segmentOffset, record->segmentBytes);
     read.segments.emplace_back(segment.begin(), segment.end());
   }
   return read;
@@ -644,9 +648,9 @@ TEST(BookImporter, OpensABundleAsCodeThatOnlyReadsItWould) {
   ASSERT_TRUE(importer.BeginReading(kBundle));
   StepThrough(importer);
   ASSERT_EQ(importer.CurrentState(), State::kReading);
-  BundleChapter record;
-  ASSERT_EQ(importer.Bundle().ReadChapter(4, record), BundleStatus::kOk);
-  EXPECT_EQ(record, importer.Record());
+  const std::expected<BundleChapter, BundleStatus> record = importer.Bundle().ReadChapter(4);
+  ASSERT_TRUE(record.has_value());
+  EXPECT_EQ(*record, importer.Record());
   EXPECT_EQ(importer.BundleFile().Size(), card.storage.Contents(std::string(kBundle)).size());
   EXPECT_EQ(importer.SparePage().size(), bn::epub::kBundlePageBytes);
   // The importer adds nothing to the bundle while it is open for reading.
@@ -1079,10 +1083,10 @@ TEST(BookImporter, AddsNothingToABundleWhosePathsItCannotRead) {
     EXPECT_FALSE(importer.OutOfMemory());
     EXPECT_FALSE(importer.BeginChapter(0));
     EXPECT_TRUE(callers.bundle.IsOpen());
-    BundleChapter record;
     ASSERT_EQ(callers.file.Reopen(card.storage, kBundle), StorageStatus::kOk);
-    ASSERT_EQ(callers.bundle.ReadChapter(0, record), BundleStatus::kOk);
-    EXPECT_EQ(record.state, ChapterState::kNotImported);
+    const std::expected<BundleChapter, BundleStatus> record = callers.bundle.ReadChapter(0);
+    ASSERT_TRUE(record.has_value());
+    EXPECT_EQ(record->state, ChapterState::kNotImported);
   };
   expectFails(Failure::kCardNotRead, "failed");
   // One bit of the last hash. A path that led to another chapter or picture
@@ -1132,9 +1136,9 @@ TEST(BookImporter, AddsChaptersToABundleThatItsCallerHasOpen) {
     for (const std::size_t chapter : {4U, 0U}) {
       ImportChapter(importer, chapter);
       // The caller's bundle is up to date after each commit.
-      BundleChapter record;
-      ASSERT_EQ(callers.bundle.ReadChapter(chapter, record), BundleStatus::kOk);
-      EXPECT_EQ(Placeless(record), Placeless(inOrder.records[chapter])) << "chapter " << chapter;
+      const std::expected<BundleChapter, BundleStatus> record = callers.bundle.ReadChapter(chapter);
+      ASSERT_TRUE(record.has_value());
+      EXPECT_EQ(Placeless(*record), Placeless(inOrder.records[chapter])) << "chapter " << chapter;
     }
     EXPECT_EQ(callers.bundle.Totals().notImported, notImported - 2);
 
@@ -1343,8 +1347,8 @@ TEST(BookImporter, ImportsTheNextChapterAfterTheCardRejectedAWriteToAnotherFile)
   ImportChapter(importer, 0);
   // Between two chapters, everything written to the bundle is synced.
   card.storage.Put("/other", {});
-  bn::core::FileHandle other = bn::core::kNoFile;
-  ASSERT_EQ(card.storage.Open("/other", OpenMode::kUpdate, other), StorageStatus::kOk);
+  const bn::core::FileHandle other = card.storage.Open("/other", OpenMode::kUpdate).value_or(bn::core::kNoFile);
+  ASSERT_NE(other, bn::core::kNoFile);
   card.storage.failWriteAfter = 0;
   EXPECT_EQ(card.storage.WriteAt(other, 0, std::array<std::uint8_t, 4>{}), StorageStatus::kFailed);
   card.storage.Close(other);

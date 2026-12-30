@@ -1,6 +1,7 @@
 #include "checks/import_check.h"
 
 #include <algorithm>
+#include <expected>
 #include <new>
 #include <span>
 #include <string>
@@ -341,11 +342,11 @@ void ImportCheck::MakeFolder() noexcept {
       .Number(importer_.PackageBytes())
       .Text(".");
   (void)stream_.SendText(line.View());
-  core::FileInfo info;
-  StorageStatus status = meter_.Stat(Folder(), info);
+  const std::expected<core::FileInfo, StorageStatus> found = meter_.Stat(Folder());
+  StorageStatus status = found ? StorageStatus::kOk : found.error();
   if (status == StorageStatus::kNotFound) {
     status = core::MakeDirectories(meter_, Folder());
-  } else if (status == StorageStatus::kOk && !info.isDirectory) {
+  } else if (found && !found->isDirectory) {
     Fail("There is a file where the folder for the bundles should be", core::StorageStatusName(StorageStatus::kExists));
     return;
   }
@@ -715,13 +716,13 @@ void ImportCheck::CheckTables() noexcept {
 
 void ImportCheck::ReadRecords() noexcept {
   for (std::size_t done = 0; done < kRecordsPerStep && chapter_ < book_.documents; ++done, ++chapter_) {
-    BundleChapter record;
-    if (const BundleStatus status = importer_.Bundle().ReadChapter(chapter_, record); status != BundleStatus::kOk) {
-      FailBook("the check cannot read back a chapter's record", epub::BundleStatusName(status));
+    const std::expected<BundleChapter, BundleStatus> record = importer_.Bundle().ReadChapter(chapter_);
+    if (!record) {
+      FailBook("the check cannot read back a chapter's record", epub::BundleStatusName(record.error()));
       return;
     }
     std::array<std::uint8_t, epub::kBundleChapterBytes> stored{};
-    epub::StoreBundleChapter(record, stored);
+    epub::StoreBundleChapter(*record, stored);
     book_.recordsChecksum = core::Crc32(stored, book_.recordsChecksum);
   }
   if (chapter_ < book_.documents) {
@@ -774,12 +775,13 @@ void ImportCheck::ReadCharacters() noexcept {
         MoveTo(Step::kLookInFonts);
         return;
       }
-      epub::BundleChapter record;
-      if (const epub::BundleStatus status = importer_.Bundle().ReadChapter(charactersChapter_, record);
-          status != epub::BundleStatus::kOk) {
-        FailBook("the check cannot read a chapter's record", epub::BundleStatusName(status));
+      const std::expected<epub::BundleChapter, epub::BundleStatus> read =
+          importer_.Bundle().ReadChapter(charactersChapter_);
+      if (!read) {
+        FailBook("the check cannot read a chapter's record", epub::BundleStatusName(read.error()));
         return;
       }
+      const epub::BundleChapter& record = *read;
       if (record.state != epub::ChapterState::kWhole && record.state != epub::ChapterState::kCutShort) {
         ++charactersChapter_;
         return;

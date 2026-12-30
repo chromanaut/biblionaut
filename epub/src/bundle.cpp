@@ -4,6 +4,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <limits>
 #include <span>
 #include <string_view>
@@ -778,46 +779,48 @@ void Bundle::OpenSlot() noexcept {
   }
 }
 
-BundleStatus Bundle::ReadSpine(std::size_t index, BundleFile& file) noexcept {
+std::expected<BundleFile, BundleStatus> Bundle::ReadSpine(std::size_t index) noexcept {
   if (!Idle() || index >= book_.documents) {
-    return BundleStatus::kMisused;
+    return std::unexpected(BundleStatus::kMisused);
   }
   std::array<std::uint8_t, kBundleFileBytes> record{};
   const std::uint32_t offset =
       tables_[std::to_underlying(BundleTable::kSpine)].offset + (static_cast<std::uint32_t>(index) * kFileBytes);
-  const BundleStatus status = ReadRecord(offset, record);
-  if (status == BundleStatus::kOk) {
-    file = LoadBundleFile(record);
+  if (const BundleStatus status = ReadRecord(offset, record); status != BundleStatus::kOk) {
+    return std::unexpected(status);
   }
-  return status;
+  return LoadBundleFile(record);
 }
 
-BundleStatus Bundle::ReadPicture(std::size_t index, BundleFile& file) noexcept {
+std::expected<BundleFile, BundleStatus> Bundle::ReadPicture(std::size_t index) noexcept {
   if (!Idle() || index >= book_.pictures) {
-    return BundleStatus::kMisused;
+    return std::unexpected(BundleStatus::kMisused);
   }
   std::array<std::uint8_t, kBundleFileBytes> record{};
   const std::uint32_t offset =
       tables_[std::to_underlying(BundleTable::kPictures)].offset + (static_cast<std::uint32_t>(index) * kFileBytes);
-  const BundleStatus status = ReadRecord(offset, record);
-  if (status == BundleStatus::kOk) {
-    file = LoadBundleFile(record);
+  if (const BundleStatus status = ReadRecord(offset, record); status != BundleStatus::kOk) {
+    return std::unexpected(status);
   }
-  return status;
+  return LoadBundleFile(record);
 }
 
-BundleStatus Bundle::ReadChapter(std::size_t index, BundleChapter& chapter) noexcept {
+std::expected<BundleChapter, BundleStatus> Bundle::ReadChapter(std::size_t index) noexcept {
   if (!Idle() || index >= book_.documents) {
-    return BundleStatus::kMisused;
+    return std::unexpected(BundleStatus::kMisused);
   }
   std::array<std::uint8_t, kBundleChapterBytes> record{};
-  const BundleStatus status = ReadRecord(SlotOffset(current_) + RecordAt(index), record);
-  if (status != BundleStatus::kOk) {
-    return status;
+  if (const BundleStatus status = ReadRecord(SlotOffset(current_) + RecordAt(index), record);
+      status != BundleStatus::kOk) {
+    return std::unexpected(status);
   }
   // The slot passed its checksum with a valid record here, so bytes that
   // are not a valid record now have changed since.
-  return LoadBundleChapter(record, chapter) ? BundleStatus::kOk : BundleStatus::kDamaged;
+  BundleChapter chapter;
+  if (!LoadBundleChapter(record, chapter)) {
+    return std::unexpected(BundleStatus::kDamaged);
+  }
+  return chapter;
 }
 
 BundleStatus Bundle::ReadTable(BundleTable table, std::uint32_t at, std::span<std::uint8_t> dst) noexcept {
@@ -828,11 +831,11 @@ BundleStatus Bundle::ReadTable(BundleTable table, std::uint32_t at, std::span<st
   return dst.empty() ? BundleStatus::kOk : ReadRecord(tables_[index].offset + at, dst);
 }
 
-BundleStatus Bundle::ReadString(BundleString which, std::span<std::uint8_t> room, std::string_view& text) noexcept {
-  text = {};
+std::expected<std::string_view, BundleStatus> Bundle::ReadString(BundleString which,
+                                                                 std::span<std::uint8_t> room) noexcept {
   const auto number = std::size_t{std::to_underlying(which)};
   if (!Idle() || number >= kBundleStrings) {
-    return BundleStatus::kMisused;
+    return std::unexpected(BundleStatus::kMisused);
   }
   // Each string is its length, in two bytes, and then its bytes.
   const Place& table = tables_[std::to_underlying(BundleTable::kStrings)];
@@ -842,27 +845,26 @@ BundleStatus Bundle::ReadString(BundleString which, std::span<std::uint8_t> room
     at += length;
     std::array<std::uint8_t, 2> said{};
     if (at + said.size() > table.bytes) {
-      return BundleStatus::kDamaged;
+      return std::unexpected(BundleStatus::kDamaged);
     }
     if (const BundleStatus status = ReadRecord(table.offset + static_cast<std::uint32_t>(at), said);
         status != BundleStatus::kOk) {
-      return status;
+      return std::unexpected(status);
     }
     at += said.size();
     length = core::LoadLe16(said);
   }
   if (at + length > table.bytes) {
-    return BundleStatus::kDamaged;
+    return std::unexpected(BundleStatus::kDamaged);
   }
   const std::span<std::uint8_t> kept = room.first(std::min<std::size_t>(length, room.size()));
   if (!kept.empty()) {
     if (const BundleStatus status = ReadRecord(table.offset + static_cast<std::uint32_t>(at), kept);
         status != BundleStatus::kOk) {
-      return status;
+      return std::unexpected(status);
     }
   }
-  text = core::TextOf(kept);
-  return BundleStatus::kOk;
+  return core::TextOf(kept);
 }
 
 BundleStatus Bundle::BeginCheck(BundleTable table) noexcept {

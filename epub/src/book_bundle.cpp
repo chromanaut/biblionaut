@@ -4,6 +4,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <span>
 #include <string_view>
 #include <utility>
@@ -220,11 +221,13 @@ void BookBundler::ReadSpineEntries() noexcept {
     } else if (next - first >= kDirectoryBytesPerStep) {
       return;
     }
-    BundleFile file;
-    if (archive_->ReadEntry(next, file.entry) != ZipStatus::kOk) {
+    const std::expected<ZipEntry, ZipStatus> entry = archive_->ReadEntry(next);
+    if (!entry) {
       End(BookBundleStatus::kUnreadable);
       return;
     }
+    BundleFile file;
+    file.entry = *entry;
     // The spine can list a file more than once.
     for (std::size_t i = 0; i < page.size(); ++i) {
       if (page[i].present && page[i].record == next) {

@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <expected>
 #include <string>
 #include <vector>
 
@@ -150,11 +151,12 @@ int ImportChapters(const std::string& bookPath, const std::string& bundlePath, c
   std::size_t mostParser = 0;
   std::size_t mostRules = 0;
   for (std::size_t number = first; number < last; ++number) {
-    epub::BundleFile spine;
-    if (const BundleStatus status = bundle.ReadSpine(number, spine); status != BundleStatus::kOk) {
-      std::fprintf(stderr, "error: %s: %s\n", bundlePath.c_str(), epub::BundleStatusName(status));
+    const std::expected<epub::BundleFile, BundleStatus> read = bundle.ReadSpine(number);
+    if (!read) {
+      std::fprintf(stderr, "error: %s: %s\n", bundlePath.c_str(), epub::BundleStatusName(read.error()));
       return 1;
     }
+    const epub::BundleFile& spine = *read;
     BundleChapter record;
     std::size_t steps = 0;
     std::string path = "-";

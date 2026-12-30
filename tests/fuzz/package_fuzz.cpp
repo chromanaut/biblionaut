@@ -61,6 +61,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <span>
 #include <string>
 #include <string_view>
@@ -280,15 +281,14 @@ void CheckWhatWasRead(Reading& reading, bool made) {
     if (!item.present) {
       continue;
     }
-    std::size_t length = 0;
-    bn::epub::ZipEntry entry;
-    BN_FUZZ_CHECK(reading.archive.ReadEntry(item.record, entry) == ZipStatus::kOk,
-                  "a document's entry cannot be read again");
-    const ZipStatus named = bn::epub::ReadZipEntryName(reading.book.entries, entry, name, length);
+    const std::expected<bn::epub::ZipEntry, ZipStatus> entry = reading.archive.ReadEntry(item.record);
+    BN_FUZZ_CHECK(entry.has_value(), "a document's entry cannot be read again");
+    const std::expected<std::size_t, ZipStatus> named = bn::epub::ReadZipEntryName(reading.book.entries, *entry, name);
     if (!made) {
       continue;  // In a ZIP file of the input's own bytes, the entry's own header may hold anything.
     }
-    BN_FUZZ_CHECK(named == ZipStatus::kOk && length <= name.size(), "a document's entry has no name to read back");
+    BN_FUZZ_CHECK(named && *named <= name.size(), "a document's entry has no name to read back");
+    const std::size_t length = *named;
     // That name finds the document again: at this place, or at an earlier
     // place that holds the same file.
     const std::size_t place = package.SpineIndexOf(std::string_view(name.data(), length));
@@ -301,8 +301,7 @@ void CheckWhatWasRead(Reading& reading, bool made) {
   }
   for (const bn::epub::ZipEntry* entry : {package.Cover(), package.Nav(), package.Ncx()}) {
     if (entry != nullptr && made) {
-      std::size_t length = 0;
-      BN_FUZZ_CHECK(bn::epub::ReadZipEntryName(reading.book.entries, *entry, name, length) == ZipStatus::kOk,
+      BN_FUZZ_CHECK(bn::epub::ReadZipEntryName(reading.book.entries, *entry, name).has_value(),
                     "the cover or a table of contents has an entry with no name to read back");
     }
   }

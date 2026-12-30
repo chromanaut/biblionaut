@@ -6,6 +6,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <map>
 #include <set>
 #include <span>
@@ -742,9 +743,9 @@ struct PagerFixture {
     }
     ASSERT_EQ(writer.Status(), SegmentStatus::kOk);
     ASSERT_EQ(bundle.Commit(0, writer.Chapter()), BundleStatus::kOk);
-    BundleChapter record;
-    ASSERT_EQ(bundle.ReadChapter(0, record), BundleStatus::kOk);
-    ASSERT_EQ(reader.Open(file, record), SegmentStatus::kOk);
+    const std::expected<BundleChapter, BundleStatus> record = bundle.ReadChapter(0);
+    ASSERT_TRUE(record.has_value());
+    ASSERT_EQ(reader.Open(file, *record), SegmentStatus::kOk);
   }
 
   Lines ByHand() const { return LinesByHand(chapter, sizes, rules); }
@@ -2407,21 +2408,21 @@ TEST(ChapterPager, FillsAPageUpWithTheLinesBelowRowsAndOnlyTheRowsThatTheRecords
 // page's offset, its length and its checksum. An index page holds 16 bytes
 // for each block, and the first four are the block's offset.
 void PointBlockAt(PagerFixture& f, std::uint32_t block, std::uint32_t other) {
-  BundleChapter record;
-  ASSERT_EQ(f.bundle.ReadChapter(0, record), BundleStatus::kOk);
+  std::expected<BundleChapter, BundleStatus> record = f.bundle.ReadChapter(0);
+  ASSERT_TRUE(record.has_value());
   f.file.Close();
   std::vector<std::uint8_t>& bytes = f.storage.entries.at(kPath).data;
-  const std::span<std::uint8_t> segment = std::span<std::uint8_t>(bytes).subspan(record.segmentOffset);
-  const std::span<std::uint8_t> directory = segment.subspan(record.directoryOffset, record.directoryBytes);
+  const std::span<std::uint8_t> segment = std::span<std::uint8_t>(bytes).subspan(record->segmentOffset);
+  const std::span<std::uint8_t> directory = segment.subspan(record->directoryOffset, record->directoryBytes);
   ASSERT_EQ(bn::core::LoadLe16(directory.subspan<0, 2>()), 1);
   const std::span<std::uint8_t> entry = directory.subspan(24, 12);
   const std::span<std::uint8_t> index =
-      segment.subspan(bn::core::LoadLe32(entry.subspan<0, 4>()), std::size_t{16} * record.blocks);
+      segment.subspan(bn::core::LoadLe32(entry.subspan<0, 4>()), std::size_t{16} * record->blocks);
   std::copy_n(index.subspan(std::size_t{16} * other).begin(), 4, index.subspan(std::size_t{16} * block).begin());
   bn::core::StoreLe32(entry.subspan<8, 4>(), bn::core::Crc32(index));
-  record.directoryChecksum = bn::core::Crc32(directory);
+  record->directoryChecksum = bn::core::Crc32(directory);
   ASSERT_EQ(f.file.Open(f.storage, kPath, OpenMode::kRead), StorageStatus::kOk);
-  ASSERT_EQ(f.reader.Open(f.file, record), SegmentStatus::kOk);
+  ASSERT_EQ(f.reader.Open(f.file, *record), SegmentStatus::kOk);
 }
 
 TEST(ChapterPager, FillsAPageUpNoHigherThanThePageWhereTheIndexAndTheBlocksDisagree) {
@@ -3963,23 +3964,23 @@ TEST(ChapterPager, AddsNoLineOfABlockThatCouldNotBeReadToTheNextBlock) {
   f.Write({Dropping(1, pieces), Paragraph("After.")});
   const Lines all = f.ByHand();
   ASSERT_GT(all.size(), 12U);
-  BundleChapter record;
-  ASSERT_EQ(f.bundle.ReadChapter(0, record), BundleStatus::kOk);
+  const std::expected<BundleChapter, BundleStatus> record = f.bundle.ReadChapter(0);
+  ASSERT_TRUE(record.has_value());
   FakeStorage::Bytes& bytes = f.storage.entries.at(kPath).data;
   const FakeStorage::Bytes sound = bytes;
   const auto open = [&f, &record] {
     f.file.Close();
     ASSERT_EQ(f.file.Open(f.storage, kPath, OpenMode::kUpdate), StorageStatus::kOk);
-    ASSERT_EQ(f.reader.Open(f.file, record), SegmentStatus::kOk);
+    ASSERT_EQ(f.reader.Open(f.file, *record), SegmentStatus::kOk);
     f.pager.Forget();
   };
   int failed = 0;
-  for (std::size_t at = 0; at < 800 && at < record.directoryOffset; ++at) {
+  for (std::size_t at = 0; at < 800 && at < record->directoryOffset; ++at) {
     // The top bit of a byte of the block changed: where that is an item's
     // length, the item is longer than any may be, and the block's lines
     // end there.
     bytes = sound;
-    bytes[record.segmentOffset + at] = static_cast<std::uint8_t>(bytes[record.segmentOffset + at] ^ 0x80U);
+    bytes[record->segmentOffset + at] = static_cast<std::uint8_t>(bytes[record->segmentOffset + at] ^ 0x80U);
     open();
     Gathered gathered;
     const PagerStatus begun = f.pager.BeginLines(0, gathered, f.pageHeight);
@@ -4067,8 +4068,8 @@ TEST(ChapterPager, EndsInAStatusForAnyBytesInAChapter) {
   PagerFixture f;
   f.pageHeight = 150;
   f.Write(MadeUpChapter(51, 12));
-  BundleChapter record;
-  ASSERT_EQ(f.bundle.ReadChapter(0, record), BundleStatus::kOk);
+  const std::expected<BundleChapter, BundleStatus> record = f.bundle.ReadChapter(0);
+  ASSERT_TRUE(record.has_value());
   FakeStorage::Bytes& bytes = f.storage.entries.at(kPath).data;
   const FakeStorage::Bytes sound = bytes;
   Dice dice(77);
@@ -4077,12 +4078,12 @@ TEST(ChapterPager, EndsInAStatusForAnyBytesInAChapter) {
     bytes = sound;
     // A bit changed somewhere before the directory, which is left as it
     // was so that the chapter still opens.
-    const std::size_t at = record.segmentOffset + dice.Below(record.directoryOffset);
+    const std::size_t at = record->segmentOffset + dice.Below(record->directoryOffset);
     const auto change = static_cast<std::uint8_t>(1U << dice.Below(8));
     bytes[at] = static_cast<std::uint8_t>(bytes[at] ^ change);
     f.file.Close();
     ASSERT_EQ(f.file.Open(f.storage, kPath, OpenMode::kUpdate), StorageStatus::kOk);
-    ASSERT_EQ(f.reader.Open(f.file, record), SegmentStatus::kOk);
+    ASSERT_EQ(f.reader.Open(f.file, *record), SegmentStatus::kOk);
     f.pager.Forget();
     const std::uint32_t block = dice.Below(12);
     const ChapterPlace place{.block = block, .into = dice.Below(200)};

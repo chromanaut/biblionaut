@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <span>
 #include <string_view>
 
@@ -98,11 +99,14 @@ std::uint16_t BookPaths::PictureNumber(std::string_view path) const noexcept {
 }
 
 core::ByteSource* BundlePictures::OpenPicture(std::uint16_t number, core::PictureKind& kind) noexcept {
-  BundleFile file;
-  if (number >= bundle_.Book().pictures || bundle_.ReadPicture(number, file) != BundleStatus::kOk ||
-      (file.flags & kBundleFilePresent) == 0) {
+  if (number >= bundle_.Book().pictures) {
     return nullptr;
   }
+  const std::expected<BundleFile, BundleStatus> read = bundle_.ReadPicture(number);
+  if (!read || (read->flags & kBundleFilePresent) == 0) {
+    return nullptr;
+  }
+  const BundleFile& file = *read;
   switch (static_cast<MediaType>(file.kind)) {
     case MediaType::kJpeg:
       kind = core::PictureKind::kJpeg;

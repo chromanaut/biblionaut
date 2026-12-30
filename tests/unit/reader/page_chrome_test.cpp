@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <span>
 #include <string>
 #include <string_view>
@@ -90,10 +91,13 @@ struct Fixture {
   // Works out what the chrome of the page of `chapter` at `block` shows. Returns
   // how many reads of the card that took.
   std::size_t WorkOut(std::size_t chapter, std::uint32_t block = 0) {
-    bn::epub::BundleChapter record;
-    EXPECT_EQ(shelf.Bundle().ReadChapter(chapter, record), bn::epub::BundleStatus::kOk);
+    const std::expected<bn::epub::BundleChapter, bn::epub::BundleStatus> record = shelf.Bundle().ReadChapter(chapter);
+    if (!record) {
+      ADD_FAILURE() << "the chapter's record could not be read";
+      return 0;
+    }
     const std::size_t before = device.storage.reads.size();
-    chrome.Begin(chapter, record, {.block = block});
+    chrome.Begin(chapter, *record, {.block = block});
     while (chrome.Step()) {
     }
     return device.storage.reads.size() - before;
@@ -239,10 +243,10 @@ TEST(PageChrome, StopsWorkingOutTheShareOnceItHasNoRoom) {
   Fixture fixture;
   fixture.Write("book", {Short(10), Short(10)}, "a book", "one");
   fixture.Open("book");
-  bn::epub::BundleChapter record;
-  ASSERT_EQ(fixture.shelf.Bundle().ReadChapter(1, record), bn::epub::BundleStatus::kOk);
+  const std::expected<bn::epub::BundleChapter, bn::epub::BundleStatus> record = fixture.shelf.Bundle().ReadChapter(1);
+  ASSERT_TRUE(record.has_value());
   fixture.chrome.TakeRoom(kLeastHeight, kPanelHeight);
-  fixture.chrome.Begin(1, record, {});
+  fixture.chrome.Begin(1, *record, {});
   fixture.chrome.TakeRoom(kLeastHeight - 1, kPanelHeight);
   while (fixture.chrome.Step()) {
   }
@@ -257,10 +261,10 @@ TEST(PageChrome, UsesThePlacesSavedForTheEntriesOfAChapter) {
                       {.title = "a book", .contents = {{.depth = 0, .document = 0, .id = "part", .label = "one"}}});
   fixture.Open("book");
   // The importer saves the entry's place, as it does after an import.
-  bn::epub::BundleChapter record;
-  ASSERT_EQ(fixture.shelf.Bundle().ReadChapter(0, record), bn::epub::BundleStatus::kOk);
+  const std::expected<bn::epub::BundleChapter, bn::epub::BundleStatus> record = fixture.shelf.Bundle().ReadChapter(0);
+  ASSERT_TRUE(record.has_value());
   bn::reader::ChapterTitles importers;
-  importers.Begin(fixture.shelf.Bundle(), fixture.shelf.File(), 0, record, {}, false);
+  importers.Begin(fixture.shelf.Bundle(), fixture.shelf.File(), 0, *record, {}, false);
   importers.UsePlaces(fixture.device.storage, fixture.shelf, true);
   while (importers.Step()) {
   }
@@ -328,8 +332,8 @@ TEST(PageChrome, HasNoBookTitleWhereTheCardFailsToReadIt) {
   fixture.chrome.TakeRoom(kLeastHeight, kPanelHeight);
   fixture.OnShelf("second");
   // A read of another page, so that the title's page has to be read again.
-  bn::epub::BundleChapter record;
-  ASSERT_EQ(fixture.shelf.Bundle().ReadChapter(0, record), bn::epub::BundleStatus::kOk);
+  const std::expected<bn::epub::BundleChapter, bn::epub::BundleStatus> record = fixture.shelf.Bundle().ReadChapter(0);
+  ASSERT_TRUE(record.has_value());
   fixture.device.storage.failReads = true;
   fixture.chrome.BookOpened();
   fixture.device.storage.failReads = false;

@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <expected>
+#include <optional>
 #include <utility>
 
 #include "core/log_line.h"
@@ -395,11 +397,15 @@ void PageDrawer::DropCapital(const layout::Capital& capital) noexcept {
 layout::DeclaredPicture PageDrawer::Declared(const epub::SegmentItem& item, epub::SegmentPicture& sized) noexcept {
   bool found = false;
   if (item.picture != epub::kSegmentNoPicture) {
-    const SegmentStatus status = reader_->ReadPicture(item.picture, sized, found);
-    if (status == SegmentStatus::kStoreFailed) {
-      Failed(status);
+    const std::expected<std::optional<epub::SegmentPicture>, SegmentStatus> read = reader_->ReadPicture(item.picture);
+    if (!read) {
+      if (read.error() == SegmentStatus::kStoreFailed) {
+        Failed(read.error());
+      }
+    } else if (const std::optional<epub::SegmentPicture>& picture = *read) {
+      sized = *picture;
+      found = true;
     }
-    found = found && status == SegmentStatus::kOk;
   }
   return {.width = item.width, .height = item.height, .file = found ? &sized : nullptr};
 }

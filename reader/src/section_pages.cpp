@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <expected>
 #include <optional>
 
 #include "epub/segment.h"
@@ -150,12 +151,15 @@ void SectionPages::SaveRank(std::size_t document, std::uint16_t index, ChapterPl
                             std::size_t pages, std::size_t rank) const noexcept {
   // Only idle replay takes this path. A missing group can wait until a
   // later visit rather than extending a large cache in one turn.
-  epub::BundleChapter record;
   auto& bundle = shelf_->Bundle();
-  if (index >= bundle.Book().contents || bundle.ReadChapter(document, record) != epub::BundleStatus::kOk ||
-      cut.block >= record.blocks) {
+  if (index >= bundle.Book().contents) {
     return;
   }
+  const std::expected<epub::BundleChapter, epub::BundleStatus> read = bundle.ReadChapter(document);
+  if (!read || cut.block >= read->blocks) {
+    return;
+  }
+  const epub::BundleChapter& record = *read;
   ContentsPlaces hints(storage_, *shelf_, true);
   if (!hints.More(index)) {
     const auto identity = ContentsPlaces::Key(bundle, document, record);
@@ -304,11 +308,16 @@ void SectionPages::ReadOther(PageFinder& finder, std::uint64_t until) noexcept {
   };
   auto& bundle = shelf_->Bundle();
   if (!other_) {
-    epub::BundleChapter record;
-    if (!bundle.IsOpen() || bundle.ReadChapter(cursor_, record) != epub::BundleStatus::kOk) {
+    if (!bundle.IsOpen()) {
       Fail();
       return;
     }
+    const std::expected<epub::BundleChapter, epub::BundleStatus> read = bundle.ReadChapter(cursor_);
+    if (!read) {
+      Fail();
+      return;
+    }
+    const epub::BundleChapter& record = *read;
     if (!epub::IsImported(record.state)) {
       state_ = State::kWaiting;
       return;

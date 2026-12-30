@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <iterator>
 #include <memory>
 #include <random>
@@ -250,10 +251,10 @@ TEST(BookShelf, ListsTheSizeAndTheTimeOfEachBooksFile) {
             bn::core::StorageStatus::kOk);
   ASSERT_EQ(fixture.names, (std::vector<std::string>{"a.epub", "b.epub", "c.epub"}));
   for (const ListedBook& book : fixture.shelf->Listed()) {
-    bn::core::FileInfo info;
-    ASSERT_EQ(fixture.storage.Stat("/books/" + book.name, info), bn::core::StorageStatus::kOk);
-    EXPECT_NE(info.modified, 0U);
-    EXPECT_EQ(book.epub, (bn::reader::EpubStamp{.bytes = info.size, .modified = info.modified})) << book.name;
+    const std::expected<bn::core::FileInfo, bn::core::StorageStatus> info = fixture.storage.Stat("/books/" + book.name);
+    ASSERT_TRUE(info.has_value());
+    EXPECT_NE(info->modified, 0U);
+    EXPECT_EQ(book.epub, (bn::reader::EpubStamp{.bytes = info->size, .modified = info->modified})) << book.name;
   }
 }
 
@@ -791,15 +792,16 @@ TEST(BookShelf, OpensTheBundlesFileAgainForUpdateAndForReadingAndKeepsTheBundleO
   EXPECT_EQ(fixture.shelf->OpenFileAgain(bn::core::OpenMode::kUpdate), bn::core::StorageStatus::kOk);
   EXPECT_EQ(fixture.storage.reads.size(), reads);
   EXPECT_TRUE(fixture.shelf->Bundle().IsOpen());
-  EXPECT_EQ(fixture.storage.Open(bundle, bn::core::OpenMode::kRead, other), bn::core::StorageStatus::kFailed);
-  bn::epub::BundleChapter record;
-  EXPECT_EQ(fixture.shelf->Bundle().ReadChapter(0, record), bn::epub::BundleStatus::kOk);
+  EXPECT_EQ(fixture.storage.Open(bundle, bn::core::OpenMode::kRead), std::unexpected(bn::core::StorageStatus::kFailed));
+  const std::expected<bn::epub::BundleChapter, bn::epub::BundleStatus> record = fixture.shelf->Bundle().ReadChapter(0);
+  ASSERT_TRUE(record.has_value());
 
   // For reading again: anything else may then read the file too.
   EXPECT_EQ(fixture.shelf->OpenFileAgain(bn::core::OpenMode::kRead), bn::core::StorageStatus::kOk);
   EXPECT_TRUE(fixture.shelf->Bundle().IsOpen());
   EXPECT_EQ(fixture.storage.OpenCount(), 1);
-  ASSERT_EQ(fixture.storage.Open(bundle, bn::core::OpenMode::kRead, other), bn::core::StorageStatus::kOk);
+  other = fixture.storage.Open(bundle, bn::core::OpenMode::kRead).value_or(bn::core::kNoFile);
+  ASSERT_NE(other, bn::core::kNoFile);
 
   // While something else reads it, the file does not open for update, and
   // the shelf closes the bundle.
@@ -1071,8 +1073,9 @@ TEST(BookShelf, ReadsTheBundleOfABookThatItOpenedWhicheverReadTheCardFailed) {
       ++unchecked;
       EXPECT_EQ(fixture.shelf->Language(), "fr") << "read " << after;
     }
-    bn::epub::BundleChapter record;
-    EXPECT_EQ(fixture.shelf->Bundle().ReadChapter(1, record), bn::epub::BundleStatus::kOk) << "read " << after;
+    const std::expected<bn::epub::BundleChapter, bn::epub::BundleStatus> record =
+        fixture.shelf->Bundle().ReadChapter(1);
+    ASSERT_TRUE(record.has_value()) << "read " << after;
   }
   EXPECT_GE(unchecked, 1);
 }
@@ -1101,10 +1104,10 @@ TEST(BookShelf, HasABookWhoseTitleCanBeReadAfterTheCardFailedToReadItsLanguage) 
     }
     ++unnamed;
     std::array<std::uint8_t, 64> room{};
-    std::string_view title;
-    EXPECT_EQ(fixture.shelf->Bundle().ReadString(bn::epub::BundleString::kTitle, room, title),
-              bn::epub::BundleStatus::kOk);
-    EXPECT_EQ(title, "A title");
+    const std::expected<std::string_view, bn::epub::BundleStatus> title =
+        fixture.shelf->Bundle().ReadString(bn::epub::BundleString::kTitle, room);
+    ASSERT_TRUE(title.has_value());
+    EXPECT_EQ(*title, "A title");
   }
   EXPECT_EQ(unnamed, 1);
 }
@@ -1129,8 +1132,8 @@ TEST(BookShelf, ReadsItsBundleAgainOnceItHasMendedTheFileThatTheCardFailed) {
   fixture.storage.failSize = false;
   fixture.shelf->MendFile();
   EXPECT_TRUE(fixture.shelf->File().ReadAt(bn::epub::kBundlePageBytes, few));
-  bn::epub::BundleChapter record;
-  EXPECT_EQ(fixture.shelf->Bundle().ReadChapter(1, record), bn::epub::BundleStatus::kOk);
+  const std::expected<bn::epub::BundleChapter, bn::epub::BundleStatus> record = fixture.shelf->Bundle().ReadChapter(1);
+  ASSERT_TRUE(record.has_value());
   // A file that the card has not failed stays as it is.
   const int opens = fixture.storage.opens;
   fixture.shelf->MendFile();

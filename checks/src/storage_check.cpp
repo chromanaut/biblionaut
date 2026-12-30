@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <expected>
 #include <new>
 #include <span>
 #include <string_view>
@@ -248,13 +249,14 @@ void StorageCheck::Update() noexcept {
     return;
   }
   // A file that is open to be written cannot be opened again.
-  core::FileHandle second = core::kNoFile;
-  const StorageStatus again = storage_.Open(kDataFile, core::OpenMode::kRead, second);
-  if (again != StorageStatus::kFailed) {
-    if (again == StorageStatus::kOk) {
-      storage_.Close(second);
-    }
-    Fail(again);
+  const std::expected<core::FileHandle, StorageStatus> second = storage_.Open(kDataFile, core::OpenMode::kRead);
+  if (second) {
+    storage_.Close(*second);
+    Fail(StorageStatus::kOk);
+    return;
+  }
+  if (second.error() != StorageStatus::kFailed) {
+    Fail(second.error());
     return;
   }
   // Overwrites one block in the middle.
@@ -314,9 +316,11 @@ void StorageCheck::OpenMany() noexcept {
   if (count_ < kMadeToBeOpen) {
     // Creates one more file, and keeps it open.
     OneOfManyPath path{};
-    const StorageStatus status = storage_.Open(OneOfMany(count_, path), core::OpenMode::kCreate, many_[count_]);
-    if (status != StorageStatus::kOk) {
-      Fail(status);
+    const std::expected<core::FileHandle, StorageStatus> made =
+        storage_.Open(OneOfMany(count_, path), core::OpenMode::kCreate);
+    many_[count_] = made.value_or(core::kNoFile);
+    if (!made) {
+      Fail(made.error());
       return;
     }
     ++count_;
@@ -324,18 +328,20 @@ void StorageCheck::OpenMany() noexcept {
   }
   // Fills the last slot, and then opens one more file than there is room
   // for.
-  StorageStatus status = storage_.Open(kDataFile, core::OpenMode::kRead, many_.back());
-  if (status != StorageStatus::kOk) {
-    Fail(status);
+  const std::expected<core::FileHandle, StorageStatus> last = storage_.Open(kDataFile, core::OpenMode::kRead);
+  many_.back() = last.value_or(core::kNoFile);
+  if (!last) {
+    Fail(last.error());
     return;
   }
-  core::FileHandle extra = core::kNoFile;
-  status = storage_.Open(kReplacedFile, core::OpenMode::kCreate, extra);
-  if (status != StorageStatus::kTooManyOpen) {
-    if (status == StorageStatus::kOk) {
-      storage_.Close(extra);
-    }
-    Fail(status);
+  const std::expected<core::FileHandle, StorageStatus> extra = storage_.Open(kReplacedFile, core::OpenMode::kCreate);
+  if (extra) {
+    storage_.Close(*extra);
+    Fail(StorageStatus::kOk);
+    return;
+  }
+  if (extra.error() != StorageStatus::kTooManyOpen) {
+    Fail(extra.error());
     return;
   }
   CloseMany();

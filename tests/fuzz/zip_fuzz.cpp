@@ -42,6 +42,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <span>
 #include <string>
 #include <string_view>
@@ -196,7 +197,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
                   "opening a ZIP file gave a status it cannot give here");
     BN_FUZZ_CHECK(!archive.IsOpen() && archive.EntryCount() == 0, "a file that was refused is open");
     BN_FUZZ_CHECK(archive.Next(cursor, entry, name) == ZipStatus::kNotOpen &&
-                      archive.Find("mimetype", entry) == ZipStatus::kNotOpen,
+                      archive.Find("mimetype") == std::unexpected(ZipStatus::kNotOpen),
                   "a file that was refused answers as if it were open");
     return 0;
   }
@@ -215,8 +216,8 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     if (walked != ZipStatus::kOk && walked != ZipStatus::kUnsupported) {
       break;
     }
-    ZipEntry again;
-    BN_FUZZ_CHECK(archive.ReadEntry(record, again) == walked && SameEntry(again, entry),
+    const std::expected<ZipEntry, ZipStatus> again = archive.ReadEntry(record);
+    BN_FUZZ_CHECK(walked == ZipStatus::kOk ? again && SameEntry(*again, entry) : again == std::unexpected(walked),
                   "an entry read again from its record is another");
     ++seen;
     BN_FUZZ_CHECK(seen <= archive.EntryCount(), "the directory gave more entries than the file says it has");
@@ -237,16 +238,15 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   Work work;
   for (const Kept& one : kept) {
     const std::string_view wanted(one.name.data(), one.entry.nameLength);
-    ZipEntry found;
-    const ZipStatus status = archive.Find(wanted, found);
+    const std::expected<ZipEntry, ZipStatus> found = archive.Find(wanted);
     // The entry exists, since the walk saw it. The search can fail to reach
     // it only at a record that cannot be read, or at an earlier entry of the
     // same name that cannot be read.
-    BN_FUZZ_CHECK(status == ZipStatus::kOk || status == ZipStatus::kDamaged || status == ZipStatus::kUnsupported,
+    BN_FUZZ_CHECK(found || found.error() == ZipStatus::kDamaged || found.error() == ZipStatus::kUnsupported,
                   "a name the directory has was looked for and not found");
-    if (status == ZipStatus::kOk) {
-      BN_FUZZ_CHECK(found.nameLength == wanted.size(), "an entry was found by a name of another length");
-      BN_FUZZ_CHECK(HasEntryNamed(listed, found, wanted),
+    if (found) {
+      BN_FUZZ_CHECK(found->nameLength == wanted.size(), "an entry was found by a name of another length");
+      BN_FUZZ_CHECK(HasEntryNamed(listed, *found, wanted),
                     "an entry was found by a name the directory does not give it");
     }
     // The same search in steps starts after the entry just found, so it may
@@ -272,8 +272,9 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
                   "an entry was found by a name in another case that the directory does not give it in any case");
 
     std::array<char, kLongestName> local{};
-    std::size_t length = 0;
-    const ZipStatus named = bn::epub::ReadZipEntryName(book.entries, one.entry, local, length);
+    const std::expected<std::size_t, ZipStatus> own = bn::epub::ReadZipEntryName(book.entries, one.entry, local);
+    const ZipStatus named = own ? ZipStatus::kOk : own.error();
+    const std::size_t length = own.value_or(0);
     BN_FUZZ_CHECK(named == ZipStatus::kOk || named == ZipStatus::kDamaged,
                   "reading an entry's own name gave a status it cannot give here");
     (void)bn::fuzz::Touch(std::string_view(local.data(), std::min(length, local.size())));
@@ -320,7 +321,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     }
     BN_FUZZ_CHECK((byName != nullptr) == (files.Status() == ZipStatus::kOk),
                   "whether a file was opened by its name is not what the status says");
-    BN_FUZZ_CHECK(byName != nullptr || files.Status() != ZipStatus::kNotFound || status != ZipStatus::kOk,
+    BN_FUZZ_CHECK(byName != nullptr || files.Status() != ZipStatus::kNotFound || !found,
                   "a file whose name was found a moment ago is said not to be there");
   }
   // A search in steps for a name of a length that few entries have, which

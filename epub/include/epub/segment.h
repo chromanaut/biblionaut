@@ -3,6 +3,8 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
+#include <optional>
 #include <span>
 #include <string_view>
 
@@ -820,11 +822,11 @@ class SegmentReader {
 
   // Reads what the directory records about the picture `number`. It uses
   // the page, so the text that the last item returned becomes invalid.
-  // `found` is false if the chapter's directory has no such picture.
-  [[nodiscard]] SegmentStatus ReadPicture(std::uint16_t number, SegmentPicture& picture, bool& found) noexcept;
+  // It returns no picture if the chapter's directory has none of that number.
+  [[nodiscard]] std::expected<std::optional<SegmentPicture>, SegmentStatus> ReadPicture(std::uint16_t number) noexcept;
   // The same for the picture at an index among the directory's pictures, in
   // their order, for code that walks them all.
-  [[nodiscard]] SegmentStatus ReadPictureAt(std::size_t index, SegmentPicture& picture) noexcept;
+  [[nodiscard]] std::expected<SegmentPicture, SegmentStatus> ReadPictureAt(std::size_t index) noexcept;
 
   // How many tables have a columns page.
   std::size_t Tables() const noexcept { return tables_; }
@@ -844,10 +846,10 @@ class SegmentReader {
   // kOk: its columns, in their order; none, if the chapter has no page for
   // that table.
   std::span<const SegmentColumn> Columns() const noexcept { return std::span(columns_).first(columnCount_); }
-  // The same, run to completion in one call, putting `count` columns in
-  // `columns`. For a tool or a test.
-  [[nodiscard]] SegmentStatus ReadColumns(std::uint32_t table, std::span<SegmentColumn, kSegmentTableColumns> columns,
-                                          std::size_t& count) noexcept;
+  // The same, run to completion in one call: puts the columns in `columns`
+  // and returns how many there are. For a tool or a test.
+  [[nodiscard]] std::expected<std::size_t, SegmentStatus> ReadColumns(
+      std::uint32_t table, std::span<SegmentColumn, kSegmentTableColumns> columns) noexcept;
   // The same for the table at an index among the directory's tables, in the
   // chapter's order, also returning its first block, for a tool that goes
   // through them all. It reads the table's page: one read of the file, which
@@ -988,9 +990,10 @@ class SegmentReader {
   void KeepPassing(std::span<const std::uint8_t> piece, std::size_t begin, std::span<std::uint8_t> kept) const noexcept;
   bool CheckDirectory() noexcept;
   // Reads a table's columns page from the offset that its entry records, and
-  // checks it against the entry's checksum.
-  SegmentStatus LoadColumns(std::uint32_t offset, std::uint32_t checksum,
-                            std::span<SegmentColumn, kSegmentTableColumns> columns, std::size_t& count) noexcept;
+  // checks it against the entry's checksum. Returns how many columns it put
+  // in `columns`.
+  std::expected<std::size_t, SegmentStatus> LoadColumns(
+      std::uint32_t offset, std::uint32_t checksum, std::span<SegmentColumn, kSegmentTableColumns> columns) noexcept;
   // The entry of the index page or the anchor page `number`.
   bool LoadEntry(bool anchors, std::size_t number, Entry& entry) noexcept;
   // Reads the index page `number` into the page, checks it, and returns in

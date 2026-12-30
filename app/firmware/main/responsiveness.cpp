@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <array>
 #include <charconv>
+#include <expected>
 #include <new>
 #include <span>
 #include <string>
@@ -86,9 +87,8 @@ bool PrepareCard(bool cold, bool second, bool wake) noexcept {
   }
   for (const std::string_view name : {"01a.epub", "01b.epub"}) {
     const std::string path = "/books/" + std::string(name);
-    core::FileInfo info;
-    if (card.Stat(path, info) != StorageStatus::kOk || info.isDirectory ||
-        info.size != (name == "01a.epub" ? 189249U : 1475470U)) {
+    const std::expected<core::FileInfo, StorageStatus> info = card.Stat(path);
+    if (!info || info->isDirectory || info->size != (name == "01a.epub" ? 189249U : 1475470U)) {
       return false;
     }
   }

@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <expected>
 #include <span>
 #include <string>
 #include <string_view>
@@ -73,11 +74,12 @@ bool AddBookCharacters(epub::Bundle& bundle, core::BlockFile& file, epub::Charac
   alignas(4) static std::array<std::uint8_t, epub::kBundlePageBytes> page{};
   epub::SegmentReader reader(page);
   for (std::size_t i = 0; i < bundle.Book().documents; ++i) {
-    epub::BundleChapter chapter;
-    if (bundle.ReadChapter(i, chapter) != epub::BundleStatus::kOk) {
+    const std::expected<epub::BundleChapter, epub::BundleStatus> read = bundle.ReadChapter(i);
+    if (!read) {
       error = "cannot read a chapter's record";
       return false;
     }
+    const epub::BundleChapter& chapter = *read;
     if (!epub::HoldsText(chapter.state)) {
       continue;
     }

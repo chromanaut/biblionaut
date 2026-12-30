@@ -6,6 +6,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <memory>
 #include <span>
 #include <string>
@@ -102,8 +103,7 @@ std::array<Walked, 3> WalkByHand(FakeStorage& storage, const std::string& path, 
     hyphenators = {&hyphenator, 1};
   }
   std::array<std::uint8_t, 23> room{};
-  std::string_view book;
-  static_cast<void>(bundle.ReadString(bn::epub::BundleString::kLanguage, room, book));
+  const std::string_view book = bundle.ReadString(bn::epub::BundleString::kLanguage, room).value_or(std::string_view{});
   bn::layout::MadeUpFace face;
   bn::layout::MadeUpSetting setting({});
   std::vector<LineBreaker::Node> nodes(LineBreaker::kUsualNodes);
@@ -113,12 +113,15 @@ std::array<Walked, 3> WalkByHand(FakeStorage& storage, const std::string& path, 
   std::vector<bn::layout::ChapterLine> lines(PagesCheck::kLines);
   const std::uint16_t height = PagesCheck::kHeight;
   for (std::uint32_t number = 0; number < bundle.Book().documents; ++number) {
-    BundleChapter record;
-    EXPECT_EQ(bundle.ReadChapter(number, record), BundleStatus::kOk);
-    if (record.state != ChapterState::kWhole) {
+    const std::expected<BundleChapter, BundleStatus> record = bundle.ReadChapter(number);
+    if (!record) {
+      ADD_FAILURE() << "a chapter's record could not be read";
+      return {};
+    }
+    if (record->state != ChapterState::kWhole) {
       continue;
     }
-    EXPECT_EQ(reader.Open(file, record), SegmentStatus::kOk);
+    EXPECT_EQ(reader.Open(file, *record), SegmentStatus::kOk);
     setting.HyphenateIn(bn::layout::ChapterHyphenators(hyphenators, kDefaultLanguage, book, reader));
     ChapterPager pager(reader, setter, face, setting, entries, lines);
     const auto finish = [&pager](PagerStatus begun) {

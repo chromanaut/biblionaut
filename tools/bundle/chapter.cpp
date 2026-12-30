@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <expected>
 #include <fstream>
 #include <map>
 #include <optional>
@@ -73,10 +74,12 @@ class OpenBundle {
   // Reads the record of an imported chapter. Returns false, and prints why,
   // if the chapter was not imported or does not exist.
   bool Imported(std::size_t number, BundleChapter& record) {
-    if (number >= bundle.Book().documents || bundle.ReadChapter(number, record) != BundleStatus::kOk) {
+    const std::expected<BundleChapter, BundleStatus> read = bundle.ReadChapter(number);
+    if (!read) {
       std::fprintf(stderr, "error: the bundle has no chapter %zu\n", number);
       return false;
     }
+    record = *read;
     if (!epub::HoldsText(record.state)) {
       std::fprintf(stderr, "error: chapter %zu is not imported\n", number);
       return false;
@@ -572,15 +575,15 @@ int PrintChapter(const std::string& path, std::size_t number) {
     std::printf("language %s\n", Printable(reader.Language(language)).c_str());
   }
   for (std::size_t i = 0; i < reader.Pictures(); ++i) {
-    SegmentPicture picture;
-    if (const SegmentStatus status = reader.ReadPictureAt(i, picture); status != SegmentStatus::kOk) {
-      return Failed("a picture's size", status);
+    const std::expected<SegmentPicture, SegmentStatus> picture = reader.ReadPictureAt(i);
+    if (!picture) {
+      return Failed("a picture's size", picture.error());
     }
-    if (picture.sized) {
-      std::printf("size %u %u %u\n", static_cast<unsigned>(picture.number), static_cast<unsigned>(picture.width),
-                  static_cast<unsigned>(picture.height));
+    if (picture->sized) {
+      std::printf("size %u %u %u\n", static_cast<unsigned>(picture->number), static_cast<unsigned>(picture->width),
+                  static_cast<unsigned>(picture->height));
     } else {
-      std::printf("# picture %u has no size\n", static_cast<unsigned>(picture.number));
+      std::printf("# picture %u has no size\n", static_cast<unsigned>(picture->number));
     }
   }
   // The measures of each table's columns, which the segment writer records:

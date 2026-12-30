@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <expected>
 #include <set>
 #include <string>
 #include <string_view>
@@ -228,10 +229,10 @@ TEST(ChapterHyphenators, ReadsTheLanguagesOfAnOpenSegment) {
   ASSERT_EQ(file.Open(storage, "/b", bn::core::OpenMode::kRead), bn::core::StorageStatus::kOk);
   bn::epub::Bundle bundle(page);
   ASSERT_EQ(bundle.Open(file), bn::epub::BundleStatus::kOk);
-  bn::epub::BundleChapter record;
-  ASSERT_EQ(bundle.ReadChapter(0, record), bn::epub::BundleStatus::kOk);
+  const std::expected<bn::epub::BundleChapter, bn::epub::BundleStatus> record = bundle.ReadChapter(0);
+  ASSERT_TRUE(record.has_value());
   bn::epub::SegmentReader reader(readerPage);
-  ASSERT_EQ(reader.Open(file, record), bn::epub::SegmentStatus::kOk);
+  ASSERT_EQ(reader.Open(file, *record), bn::epub::SegmentStatus::kOk);
   ASSERT_EQ(reader.Languages(), 4U);
 
   Tables tables({"en-US"});

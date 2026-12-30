@@ -449,10 +449,7 @@ Bytes TwinJpeg(bool progressive, std::vector<Bytes> before = {}) {
   return bn::test::JpegFile(picture, options);
 }
 
-bool OnTheCard(bn::test::FakeStorage& storage, const std::string& path) {
-  bn::core::FileInfo info;
-  return storage.Stat(path, info) == bn::core::StorageStatus::kOk;
-}
+bool OnTheCard(bn::test::FakeStorage& storage, const std::string& path) { return storage.Stat(path).has_value(); }
 
 // The file of the pictures of the book at `epub`.
 std::string PicturesOf(const std::string& epub = "/pages/book.epub") {
@@ -765,8 +762,9 @@ TEST(PagePictures, MakesAPictureAfterTheCardRejectedAWriteToAnotherFile) {
   // the card then rejects a write.
   fixture.pictures.Clear();
   ASSERT_EQ(fixture.pictures.Add(1, 40, 40), 0U);
-  bn::core::FileHandle other = bn::core::kNoFile;
-  ASSERT_EQ(fixture.storage.Open("/pages/other", bn::core::OpenMode::kCreate, other), bn::core::StorageStatus::kOk);
+  const bn::core::FileHandle other =
+      fixture.storage.Open("/pages/other", bn::core::OpenMode::kCreate).value_or(bn::core::kNoFile);
+  ASSERT_NE(other, bn::core::kNoFile);
   fixture.storage.failWriteAfter = 0;
   EXPECT_EQ(fixture.storage.WriteAt(other, 0, Bytes(10)), bn::core::StorageStatus::kFailed);
   fixture.storage.Close(other);
@@ -942,8 +940,8 @@ TEST(PagePictures, LeavesTheLastFileHandleForTheCache) {
   // Leave room only for the bundle, the EPUB and the cache.
   std::array<bn::core::FileHandle, bn::core::Storage::kMaxOpen - 3> handles{};
   for (auto& handle : handles) {
-    ASSERT_EQ(fixture.storage.Open("/pages/book.epub", bn::core::OpenMode::kRead, handle),
-              bn::core::StorageStatus::kOk);
+    handle = fixture.storage.Open("/pages/book.epub", bn::core::OpenMode::kRead).value_or(bn::core::kNoFile);
+    ASSERT_NE(handle, bn::core::kNoFile);
   }
   ASSERT_EQ(fixture.pictures.Add(0, 64, 48), 0U);
   fixture.Make();

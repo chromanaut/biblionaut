@@ -6,6 +6,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <optional>
 #include <random>
 #include <string>
@@ -69,11 +70,14 @@ struct Book {
   // fails; -1: none does.
   std::size_t Find(ChapterTitles& titles, std::size_t chapter, ChapterPlace place, int readsBeforeFailure = -1,
                    Places places = Places::kNone) {
-    bn::epub::BundleChapter record;
-    EXPECT_EQ(bundle.ReadChapter(chapter, record), BundleStatus::kOk);
+    const std::expected<bn::epub::BundleChapter, BundleStatus> record = bundle.ReadChapter(chapter);
+    if (!record) {
+      ADD_FAILURE() << "the chapter's record could not be read";
+      return 0;
+    }
     storage.failReadAfter = readsBeforeFailure;
     const std::size_t before = storage.reads.size();
-    titles.Begin(bundle, file, chapter, record, place, places != Places::kSave);
+    titles.Begin(bundle, file, chapter, *record, place, places != Places::kSave);
     if (places != Places::kNone) {
       titles.UsePlaces(storage, shelf, places == Places::kSave);
     }
@@ -89,11 +93,14 @@ struct Book {
 
   // The place saved for an entry of `chapter`, if one is.
   std::optional<ChapterPlace> Saved(std::size_t chapter, std::size_t entry) {
-    bn::epub::BundleChapter record;
-    EXPECT_EQ(bundle.ReadChapter(chapter, record), BundleStatus::kOk);
+    const std::expected<bn::epub::BundleChapter, BundleStatus> record = bundle.ReadChapter(chapter);
+    if (!record) {
+      ADD_FAILURE() << "the chapter's record could not be read";
+      return std::nullopt;
+    }
     ContentsPlaces places(storage, shelf, false);
     EXPECT_FALSE(places.More(entry));
-    return places.Place(ContentsPlaces::Key(bundle, chapter, record), record.blocks);
+    return places.Place(ContentsPlaces::Key(bundle, chapter, *record), record->blocks);
   }
 
   // Has every read of the first byte of `text` in the bundle return a wrong
@@ -167,11 +174,14 @@ class PlainTitles {
   };
 
   static std::vector<Placed> EntriesOf(Book& book, std::size_t chapter, std::size_t& pages) {
-    bn::epub::BundleChapter record;
-    EXPECT_EQ(book.bundle.ReadChapter(chapter, record), BundleStatus::kOk);
+    const std::expected<bn::epub::BundleChapter, BundleStatus> record = book.bundle.ReadChapter(chapter);
+    if (!record) {
+      ADD_FAILURE() << "the chapter's record could not be read";
+      return {};
+    }
     alignas(4) std::array<std::uint8_t, bn::epub::kBundlePageBytes> page{};
     bn::epub::SegmentReader reader(page);
-    const bool open = reader.Open(book.file, record) == SegmentStatus::kOk;
+    const bool open = reader.Open(book.file, *record) == SegmentStatus::kOk;
     pages = reader.AnchorPages();
     std::vector<Placed> entries;
     for (std::size_t i = 0; i < book.contents.size(); ++i) {

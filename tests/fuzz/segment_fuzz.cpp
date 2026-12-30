@@ -106,8 +106,10 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <iterator>
 #include <map>
+#include <optional>
 #include <set>
 #include <span>
 #include <string>
@@ -1037,20 +1039,20 @@ bool ReadsAsWritten(Card& card, const BundleChapter& record, const Chapter& chap
   std::size_t place = 0;
   BN_FUZZ_CHECK(reader.Pictures() == chapter.pictures.size(), "the directory was taken and has other pictures");
   for (const auto& [number, sized] : chapter.pictures) {
-    SegmentPicture picture;
-    bool found = false;
     const std::size_t mark = card.storage.reads.size();
-    if (reader.ReadPicture(number, picture, found) != SegmentStatus::kOk) {
+    const std::expected<std::optional<SegmentPicture>, SegmentStatus> read = reader.ReadPicture(number);
+    if (!read) {
       return false;
     }
     card.HoldReads(mark);
-    SegmentPicture byPlace;
-    if (reader.ReadPictureAt(place, byPlace) != SegmentStatus::kOk) {
+    const std::expected<SegmentPicture, SegmentStatus> byPlace = reader.ReadPictureAt(place);
+    if (!byPlace) {
       return false;
     }
-    BN_FUZZ_CHECK(found && picture.number == number && byPlace.number == number && picture.sized == sized &&
-                      picture.width == (sized ? static_cast<std::uint16_t>(number + 1U) : 0U) &&
-                      picture.height == (sized ? static_cast<std::uint16_t>(number + 2U) : 0U),
+    const std::optional<SegmentPicture>& picture = *read;
+    BN_FUZZ_CHECK(picture && picture->number == number && byPlace->number == number && picture->sized == sized &&
+                      picture->width == (sized ? static_cast<std::uint16_t>(number + 1U) : 0U) &&
+                      picture->height == (sized ? static_cast<std::uint16_t>(number + 2U) : 0U),
                   "a picture's size is not the one given");
     ++place;
   }
@@ -1310,12 +1312,10 @@ void AnyBytes(bn::fuzz::Input& input, unsigned choices) {
   }
   BN_FUZZ_CHECK(reader.BeginReadAnchors(reader.AnchorPages()) == SegmentStatus::kMisused, "a page there is none of");
   for (std::size_t i = 0; i < reader.Pictures(); i += 1 + (reader.Pictures() / 4)) {
-    SegmentPicture picture;
-    BN_FUZZ_CHECK(reader.ReadPictureAt(i, picture) == SegmentStatus::kOk, "a picture's entry could not be read");
-    bool found = false;
+    const std::expected<SegmentPicture, SegmentStatus> picture = reader.ReadPictureAt(i);
+    BN_FUZZ_CHECK(picture.has_value(), "a picture's entry could not be read");
     const std::size_t mark = card.storage.reads.size();
-    BN_FUZZ_CHECK(reader.ReadPicture(picture.number, picture, found) == SegmentStatus::kOk,
-                  "a picture could not be looked for");
+    BN_FUZZ_CHECK(reader.ReadPicture(picture->number).has_value(), "a picture could not be looked for");
     card.HoldReads(mark);
   }
 }

@@ -373,8 +373,9 @@ TEST(StorageCheck, FailsOnStorageThatBreaksTheRulesForOpenFiles) {
   {
     CheckFixture fixture;
     fixture.storage.Put("/other", FakeStorage::Bytes(1, 0x77));
-    bn::core::FileHandle held = bn::core::kNoFile;
-    ASSERT_EQ(fixture.storage.Open("/other", bn::core::OpenMode::kRead, held), StorageStatus::kOk);
+    const bn::core::FileHandle held =
+        fixture.storage.Open("/other", bn::core::OpenMode::kRead).value_or(bn::core::kNoFile);
+    ASSERT_NE(held, bn::core::kNoFile);
     fixture.check.Begin();
     fixture.RunToTheEnd();
     EXPECT_EQ(fixture.check.CurrentState(), State::kFailed);

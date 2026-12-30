@@ -1,6 +1,7 @@
 #include "epub/book_files.h"
 
 #include <algorithm>
+#include <expected>
 
 namespace bn::epub {
 
@@ -31,10 +32,10 @@ bool ZipBookFiles::StepOpen(core::ByteSource*& source) noexcept {
 }
 
 core::ByteSource* ZipBookFiles::OpenAt(const ZipEntry& entry, std::span<char> path, std::size_t& length) noexcept {
-  std::size_t whole = 0;
-  status_ = ReadZipEntryName(entries_, entry, path, whole);
-  length = status_ == ZipStatus::kOk ? std::min(whole, path.size()) : 0;
-  if (status_ == ZipStatus::kOk && whole > path.size()) {
+  const std::expected<std::size_t, ZipStatus> whole = ReadZipEntryName(entries_, entry, path);
+  status_ = whole ? ZipStatus::kOk : whole.error();
+  length = whole ? std::min(*whole, path.size()) : 0;
+  if (whole && *whole > path.size()) {
     status_ = ZipStatus::kUnsupported;
   }
   if (status_ == ZipStatus::kOk) {

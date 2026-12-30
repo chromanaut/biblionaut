@@ -3,6 +3,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <span>
 #include <string_view>
 
@@ -444,18 +445,18 @@ class Bundle {
 
   // These read the record of a document of the spine, of a picture, or of
   // a chapter.
-  [[nodiscard]] BundleStatus ReadSpine(std::size_t index, BundleFile& file) noexcept;
-  [[nodiscard]] BundleStatus ReadPicture(std::size_t index, BundleFile& file) noexcept;
-  [[nodiscard]] BundleStatus ReadChapter(std::size_t index, BundleChapter& chapter) noexcept;
+  [[nodiscard]] std::expected<BundleFile, BundleStatus> ReadSpine(std::size_t index) noexcept;
+  [[nodiscard]] std::expected<BundleFile, BundleStatus> ReadPicture(std::size_t index) noexcept;
+  [[nodiscard]] std::expected<BundleChapter, BundleStatus> ReadChapter(std::size_t index) noexcept;
   // Reads dst.size() bytes of a table, starting `at` bytes into it.
   [[nodiscard]] BundleStatus ReadTable(BundleTable table, std::uint32_t at, std::span<std::uint8_t> dst) noexcept;
   // Reads a string of the strings table into `room`, from the string's
-  // start, as much of it as `room` holds. `text` views the bytes in `room`,
-  // and is empty where the string cannot be read. It reads the length of
-  // each string up to the requested one, and then its bytes: at most five
-  // records. Returns kDamaged where a length runs past the table's end.
-  [[nodiscard]] BundleStatus ReadString(BundleString which, std::span<std::uint8_t> room,
-                                        std::string_view& text) noexcept;
+  // start, as much of it as `room` holds, and returns a view of those bytes
+  // in `room`. It reads the length of each string up to the requested one,
+  // and then its bytes: at most five records. Returns kDamaged where a
+  // length runs past the table's end.
+  [[nodiscard]] std::expected<std::string_view, BundleStatus> ReadString(BundleString which,
+                                                                         std::span<std::uint8_t> room) noexcept;
 
   // Begins checking a table against its checksum; then Step(). It ends in
   // kOk, or in kDamaged if the table does not hold what was written.

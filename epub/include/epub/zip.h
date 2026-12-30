@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <span>
 #include <string_view>
 
@@ -132,7 +133,7 @@ class ZipArchive {
   // The file decides how long Find() takes, and a file can be built to make
   // it long: a directory of tens of thousands of entries. Code that works in
   // steps calls FindStep().
-  [[nodiscard]] ZipStatus Find(std::string_view name, ZipEntry& entry) noexcept;
+  [[nodiscard]] std::expected<ZipEntry, ZipStatus> Find(std::string_view name) noexcept;
 
   // How far a search for one name has gone. A new Search begins a search.
   struct Search {
@@ -175,16 +176,16 @@ class ZipArchive {
     return cursor.index == 0 ? directoryOffset_ : cursor.offset;
   }
   // Reads again the entry whose record begins at `record`, which is what
-  // RecordOffset() returned for it. Returns kOk, or kUnsupported, where Next()
-  // returned that. Costs at most two reads of storage, and none where the
-  // BlockFile still holds the record. Any other `record` is safe: the call
-  // returns kDamaged, or the entry that the bytes there describe.
-  [[nodiscard]] ZipStatus ReadEntry(std::uint32_t record, ZipEntry& entry) noexcept;
+  // RecordOffset() returned for it. Returns the entry, or kUnsupported where
+  // Next() returned that. Costs at most two reads of storage, and none where
+  // the BlockFile still holds the record. Any other `record` is safe: the
+  // call returns kDamaged, or the entry that the bytes there describe.
+  [[nodiscard]] std::expected<ZipEntry, ZipStatus> ReadEntry(std::uint32_t record) noexcept;
 
  private:
   struct Record;
 
-  ZipStatus ReadRecord(std::uint32_t offset, Record& record) noexcept;
+  std::expected<Record, ZipStatus> ReadRecord(std::uint32_t offset) noexcept;
   // Whether the name of the record at `offset` is `name`, but for the case
   // of ASCII letters: kOk or kNotFound.
   ZipStatus NameIs(std::uint32_t offset, std::string_view name) noexcept;
@@ -235,11 +236,11 @@ class ZipDirectorySum {
 
 // Reads into `name` the entry's name, as the entry's own header in the file
 // records it. This leads back from a ZipEntry, which does not hold its
-// name, to the path of the file that the entry is. `length` receives the
-// name's full length; if that is more than `name` has room for, only the
-// start of the name was read.
-[[nodiscard]] ZipStatus ReadZipEntryName(core::BlockFile& file, const ZipEntry& entry, std::span<char> name,
-                                         std::size_t& length) noexcept;
+// name, to the path of the file that the entry is. Returns the name's full
+// length; if that is more than `name` has room for, only the start of the
+// name was read.
+[[nodiscard]] std::expected<std::size_t, ZipStatus> ReadZipEntryName(core::BlockFile& file, const ZipEntry& entry,
+                                                                     std::span<char> name) noexcept;
 
 // The bytes of one entry, as they were before they went into the ZIP file.
 //

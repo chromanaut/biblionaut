@@ -2,6 +2,7 @@
 
 #include <array>
 #include <cstdint>
+#include <expected>
 #include <string>
 #include <utility>
 #include <vector>
@@ -79,9 +80,8 @@ inline bool DescribeEpub(core::Storage& storage, const std::string& path, const 
                          epub::BundleBook& book, std::vector<epub::BundleFile>& records) {
   std::array<std::uint8_t, 4096> buffer{};
   core::BlockFile file(buffer);
-  core::FileInfo info;
-  if (storage.Stat(path, info) != core::StorageStatus::kOk ||
-      file.Open(storage, path, core::OpenMode::kRead) != core::StorageStatus::kOk) {
+  const std::expected<core::FileInfo, core::StorageStatus> info = storage.Stat(path);
+  if (!info || file.Open(storage, path, core::OpenMode::kRead) != core::StorageStatus::kOk) {
     return false;
   }
   epub::ZipArchive archive;
@@ -98,15 +98,17 @@ inline bool DescribeEpub(core::Storage& storage, const std::string& path, const 
   }
   book.textRules = epub::kImportTextRules;
   book.importer = epub::kImportVersion;
-  book.epubBytes = info.size;
-  book.epubModified = info.modified;
+  book.epubBytes = info->size;
+  book.epubModified = info->modified;
   book.epubDirectoryChecksum = sum.Checksum();
   records.clear();
   for (const PictureFile& picture : files) {
-    epub::BundleFile record;
-    if (archive.Find(picture.name, record.entry) != epub::ZipStatus::kOk) {
+    const std::expected<epub::ZipEntry, epub::ZipStatus> entry = archive.Find(picture.name);
+    if (!entry) {
       return false;
     }
+    epub::BundleFile record;
+    record.entry = *entry;
     record.kind = std::to_underlying(picture.kind);
     record.flags = static_cast<std::uint8_t>(unsigned{epub::kBundleFilePresent} |
                                              (picture.cover ? unsigned{epub::kBundleFileCover} : 0U));

@@ -3,6 +3,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <expected>
+#include <optional>
 #include <span>
 #include <string_view>
 #include <utility>
@@ -295,36 +297,32 @@ std::string_view SegmentReader::Language(std::size_t number) const noexcept {
   return core::TextOf(std::span(tags_).subspan(at + 1, tags_[at]));
 }
 
-SegmentStatus SegmentReader::ReadPictureAt(std::size_t index, SegmentPicture& picture) noexcept {
+std::expected<SegmentPicture, SegmentStatus> SegmentReader::ReadPictureAt(std::size_t index) noexcept {
   if (!open_ || job_ != Job::kNone || index >= pictures_) {
-    return SegmentStatus::kMisused;
+    return std::unexpected(SegmentStatus::kMisused);
   }
   std::array<std::uint8_t, kPictureEntry> entry{};
   const std::size_t at = kDirectoryHead + ((indexPages_ + anchorPages_) * kPageEntry) + (index * kPictureEntry);
   if (!ReadAt(directoryOffset_ + static_cast<std::uint32_t>(at), entry)) {
-    return SegmentStatus::kStoreFailed;
+    return std::unexpected(SegmentStatus::kStoreFailed);
   }
-  picture.number = LoadLe16(entry, 0);
-  picture.width = LoadLe16(entry, 2);
-  picture.height = LoadLe16(entry, 4);
-  picture.sized = entry[6] != 0;
-  return SegmentStatus::kOk;
+  return SegmentPicture{
+      .number = LoadLe16(entry, 0), .width = LoadLe16(entry, 2), .height = LoadLe16(entry, 4), .sized = entry[6] != 0};
 }
 
-SegmentStatus SegmentReader::ReadPicture(std::uint16_t number, SegmentPicture& picture, bool& found) noexcept {
-  found = false;
+std::expected<std::optional<SegmentPicture>, SegmentStatus> SegmentReader::ReadPicture(std::uint16_t number) noexcept {
   if (!open_ || job_ != Job::kNone) {
-    return SegmentStatus::kMisused;
+    return std::unexpected(SegmentStatus::kMisused);
   }
   if (pictures_ == 0) {
-    return SegmentStatus::kOk;
+    return std::nullopt;
   }
   anchorsBytes_ = 0;
   charactersInHand_ = 0;
   const std::span<std::uint8_t> entries = page_.first(pictures_ * kPictureEntry);
   const std::size_t at = kDirectoryHead + ((indexPages_ + anchorPages_) * kPageEntry);
   if (!ReadAt(directoryOffset_ + static_cast<std::uint32_t>(at), entries)) {
-    return SegmentStatus::kStoreFailed;
+    return std::unexpected(SegmentStatus::kStoreFailed);
   }
   std::size_t low = 0;
   std::size_t high = pictures_;
@@ -338,13 +336,10 @@ SegmentStatus SegmentReader::ReadPicture(std::uint16_t number, SegmentPicture& p
   }
   if (low < pictures_ && LoadLe16(entries, low * kPictureEntry) == number) {
     const std::span<const std::uint8_t> entry = entries.subspan(low * kPictureEntry, kPictureEntry);
-    picture.number = number;
-    picture.width = LoadLe16(entry, 2);
-    picture.height = LoadLe16(entry, 4);
-    picture.sized = entry[6] != 0;
-    found = true;
+    return SegmentPicture{
+        .number = number, .width = LoadLe16(entry, 2), .height = LoadLe16(entry, 4), .sized = entry[6] != 0};
   }
-  return SegmentStatus::kOk;
+  return std::nullopt;
 }
 
 SegmentStatus SegmentReader::BeginReadColumns(std::uint32_t table) noexcept {
@@ -380,26 +375,26 @@ bool SegmentReader::MayHaveColumns(std::uint32_t table) const noexcept {
 }
 
 void SegmentReader::StepColumns() noexcept {
-  const SegmentStatus status = LoadColumns(entry_.offset, entry_.checksum, columns_, columnCount_);
-  if (status != SegmentStatus::kOk) {
-    Fail(status);
+  const std::expected<std::size_t, SegmentStatus> count = LoadColumns(entry_.offset, entry_.checksum, columns_);
+  if (!count) {
+    Fail(count.error());
     return;
   }
+  columnCount_ = *count;
   Done(SegmentStatus::kOk);
 }
 
-SegmentStatus SegmentReader::ReadColumns(std::uint32_t table, std::span<SegmentColumn, kSegmentTableColumns> columns,
-                                         std::size_t& count) noexcept {
-  count = 0;
+std::expected<std::size_t, SegmentStatus> SegmentReader::ReadColumns(
+    std::uint32_t table, std::span<SegmentColumn, kSegmentTableColumns> columns) noexcept {
   if (BeginReadColumns(table) == SegmentStatus::kOk) {
     while (Step()) {
     }
   }
-  if (status_ == SegmentStatus::kOk) {
-    std::copy_n(columns_.begin(), columnCount_, columns.begin());
-    count = columnCount_;
+  if (status_ != SegmentStatus::kOk) {
+    return std::unexpected(status_);
   }
-  return status_;
+  std::copy_n(columns_.begin(), columnCount_, columns.begin());
+  return columnCount_;
 }
 
 SegmentStatus SegmentReader::ReadColumnsAt(std::size_t index, std::uint32_t& table,
@@ -413,38 +408,41 @@ SegmentStatus SegmentReader::ReadColumnsAt(std::size_t index, std::uint32_t& tab
   charactersInHand_ = 0;
   const std::span<const std::uint8_t> entry = std::span(tableEntries_).subspan(index * kTableEntry, kTableEntry);
   table = LoadLe32(entry, 0);
-  return LoadColumns(LoadLe32(entry, 4), LoadLe32(entry, 8), columns, count);
+  const std::expected<std::size_t, SegmentStatus> loaded = LoadColumns(LoadLe32(entry, 4), LoadLe32(entry, 8), columns);
+  if (!loaded) {
+    return loaded.error();
+  }
+  count = *loaded;
+  return SegmentStatus::kOk;
 }
 
-SegmentStatus SegmentReader::LoadColumns(std::uint32_t offset, std::uint32_t checksum,
-                                         std::span<SegmentColumn, kSegmentTableColumns> columns,
-                                         std::size_t& count) noexcept {
+std::expected<std::size_t, SegmentStatus> SegmentReader::LoadColumns(
+    std::uint32_t offset, std::uint32_t checksum, std::span<SegmentColumn, kSegmentTableColumns> columns) noexcept {
   // The entry records where the page's columns begin, after its head. Reads
   // the page with its head in one read, up to the most a page can hold or up
   // to the directory, whichever comes first.
   if (offset < kHead || offset > directoryOffset_) {
-    return SegmentStatus::kDamaged;
+    return std::unexpected(SegmentStatus::kDamaged);
   }
   const std::span<std::uint8_t> page = page_.first(
       std::min<std::size_t>(kHead + (kSegmentTableColumns * kColumnBytes), kHead + (directoryOffset_ - offset)));
   if (!ReadAt(offset - static_cast<std::uint32_t>(kHead), page)) {
-    return SegmentStatus::kStoreFailed;
+    return std::unexpected(SegmentStatus::kStoreFailed);
   }
   const std::size_t columnCount = page[1];
   const std::size_t bytes = LoadLe16(page, 2);
   if (!IsColumnsHead(page.first<kHead>()) || kHead + bytes > page.size()) {
-    return SegmentStatus::kDamaged;
+    return std::unexpected(SegmentStatus::kDamaged);
   }
   const std::span<const std::uint8_t> body = page.subspan(kHead, bytes);
   if (core::Crc32(body) != checksum) {
-    return SegmentStatus::kDamaged;
+    return std::unexpected(SegmentStatus::kDamaged);
   }
   for (std::size_t i = 0; i < columnCount; ++i) {
     columns[i].word = LoadLe16(body, i * kColumnBytes);
     columns[i].line = LoadLe16(body, (i * kColumnBytes) + 2);
   }
-  count = columnCount;
-  return SegmentStatus::kOk;
+  return columnCount;
 }
 
 SegmentStatus SegmentReader::BeginReadCharacters() noexcept {

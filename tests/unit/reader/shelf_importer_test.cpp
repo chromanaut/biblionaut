@@ -4,6 +4,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -123,9 +124,9 @@ struct Fixture {
   // What the shelf's bundle records of chapter `chapter`, as the shelf reads
   // it.
   ChapterState StateOf(std::size_t chapter) {
-    bn::epub::BundleChapter record;
-    EXPECT_EQ(shelf.Bundle().ReadChapter(chapter, record), bn::epub::BundleStatus::kOk);
-    return record.state;
+    const std::expected<bn::epub::BundleChapter, bn::epub::BundleStatus> record = shelf.Bundle().ReadChapter(chapter);
+    EXPECT_TRUE(record.has_value());
+    return record.value_or(bn::epub::BundleChapter{}).state;
   }
 
   // How many lines that the importer logged hold `text`.
@@ -407,18 +408,19 @@ TEST(ShelfImporter, ImportsTheStartOfALongChapterAndThenAllOfIt) {
   EXPECT_EQ(fixture.importer.ChaptersStarted(), 1U);
   EXPECT_EQ(fixture.importer.ChaptersImported(), 0U);
   EXPECT_EQ(fixture.shelf.Bundle().Totals().notImported, 2U);
-  bn::epub::BundleChapter record;
-  ASSERT_EQ(fixture.shelf.Bundle().ReadChapter(0, record), bn::epub::BundleStatus::kOk);
-  EXPECT_EQ(record.blocks, 50U);
+  std::expected<bn::epub::BundleChapter, bn::epub::BundleStatus> record = fixture.shelf.Bundle().ReadChapter(0);
+  ASSERT_TRUE(record.has_value());
+  EXPECT_EQ(record->blocks, 50U);
 
   // The chapter has no id by that name, so the importer imports all of it, as
   // where the caller asks for no start.
   for (const bn::reader::WantedStart& start :
        {bn::reader::WantedStart{.characters = 100, .id = "nowhere"}, bn::reader::WantedStart{}}) {
     ASSERT_TRUE(fixture.Import(0, start));
-    ASSERT_EQ(fixture.shelf.Bundle().ReadChapter(0, record), bn::epub::BundleStatus::kOk);
-    EXPECT_EQ(record.state, ChapterState::kWhole);
-    EXPECT_EQ(record.blocks, kLongChapter);
+    record = fixture.shelf.Bundle().ReadChapter(0);
+    ASSERT_TRUE(record.has_value());
+    EXPECT_EQ(record->state, ChapterState::kWhole);
+    EXPECT_EQ(record->blocks, kLongChapter);
   }
   EXPECT_EQ(fixture.importer.ChaptersImported(), 2U);
 }
@@ -563,8 +565,7 @@ TEST(ShelfImporter, HasTheShelfOpenTheBundleAgainWhereACommitIsAbandonedPartway)
   // Nothing else may read the bundle during the commit.
   ASSERT_EQ(fixture.importer.Step(), Result::kWorking);
   ASSERT_TRUE(fixture.importer.Committing());
-  bn::epub::BundleChapter record;
-  EXPECT_EQ(fixture.shelf.Bundle().ReadChapter(0, record), bn::epub::BundleStatus::kMisused);
+  EXPECT_EQ(fixture.shelf.Bundle().ReadChapter(0), std::unexpected(bn::epub::BundleStatus::kMisused));
 
   // The bundle may be in the middle of a commit: the shelf closes it, and opens
   // it again, which finds the chapter committed or not.

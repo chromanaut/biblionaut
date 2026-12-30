@@ -17,6 +17,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <expected>
 #include <memory>
 #include <new>
 #include <span>
@@ -452,16 +453,15 @@ class SdCardStorage final : public core::Storage {
     return Restart();
   }
 
-  [[nodiscard]] StorageStatus Open(std::string_view path, core::OpenMode mode,
-                                   core::FileHandle& file) noexcept override {
+  [[nodiscard]] std::expected<core::FileHandle, StorageStatus> Open(std::string_view path,
+                                                                    core::OpenMode mode) noexcept override {
     const Locked locked(lock_);
-    file = core::kNoFile;
     if (const StorageStatus status = Check(path); status != StorageStatus::kOk) {
-      return status;
+      return std::unexpected(status);
     }
     OpenFile* place = Claim();
     if (place == nullptr) {
-      return StorageStatus::kTooManyOpen;
+      return std::unexpected(StorageStatus::kTooManyOpen);
     }
     // FatFS itself limits a file to one writer or any number of readers: it
     // fails to open a file that is open for writing, and to open for writing
@@ -480,7 +480,7 @@ class SdCardStorage final : public core::Storage {
       // because the name belongs to a directory or a read-only file.
       const bool full =
           result == FR_DENIED && mode == core::OpenMode::kCreate && f_stat(name.Text(), nullptr) == FR_NO_FILE;
-      return Changed(full ? StorageStatus::kNoSpace : FromFatFs(result));
+      return std::unexpected(Changed(full ? StorageStatus::kNoSpace : FromFatFs(result)));
     }
     place->mount = mount_;
     place->writable = mode != core::OpenMode::kRead;
@@ -490,8 +490,7 @@ class SdCardStorage final : public core::Storage {
     if (!place->writable && f_size(&place->file) > std::uint64_t{kMapFromClusters} * ClusterBytes(fileSystem_)) {
       MakeMap(*place);
     }
-    file = static_cast<core::FileHandle>(place - open_.data());
-    return StorageStatus::kOk;
+    return static_cast<core::FileHandle>(place - open_.data());
   }
 
   void Close(core::FileHandle file) noexcept override {
@@ -513,26 +512,24 @@ class SdCardStorage final : public core::Storage {
     Release(place);
   }
 
-  [[nodiscard]] StorageStatus Size(core::FileHandle file, std::uint32_t& size) noexcept override {
+  [[nodiscard]] std::expected<std::uint32_t, StorageStatus> Size(core::FileHandle file) noexcept override {
     const Locked locked(lock_);
     OpenFile* found = Find(file);
     if (found == nullptr) {
-      return StorageStatus::kFailed;
+      return std::unexpected(StorageStatus::kFailed);
     }
-    size = f_size(&found->file);
-    return StorageStatus::kOk;
+    return f_size(&found->file);
   }
 
-  [[nodiscard]] StorageStatus ReadAt(core::FileHandle file, std::uint32_t offset, std::span<std::uint8_t> dst,
-                                     std::size_t& read) noexcept override {
+  [[nodiscard]] std::expected<std::size_t, StorageStatus> ReadAt(core::FileHandle file, std::uint32_t offset,
+                                                                 std::span<std::uint8_t> dst) noexcept override {
     const Locked locked(lock_);
-    read = 0;
     OpenFile* found = Find(file);
     if (found == nullptr) {
-      return StorageStatus::kFailed;
+      return std::unexpected(StorageStatus::kFailed);
     }
     if (offset >= f_size(&found->file)) {
-      return StorageStatus::kOk;  // Nothing there to read.
+      return std::size_t{0};  // Nothing there to read.
     }
     BN_TRACE_SCOPE_ARG(kSpanSdRead, static_cast<std::uint32_t>(dst.size()));
     // A write to the file has failed, so the file is finished. The read below
@@ -550,7 +547,6 @@ class SdCardStorage final : public core::Storage {
       }
       result = f_read(&found->file, dst.data(), static_cast<UINT>(dst.size()), &count);
     }
-    read = count;
     if (result != FR_OK && !finished) {
       // FatFS keeps the error with the file, and would fail every later call.
       // The next seek starts from the file's first cluster, because this call
@@ -559,7 +555,10 @@ class SdCardStorage final : public core::Storage {
       found->file.fptr = 0;
       found->file.sect = 0;
     }
-    return FromFatFs(result);
+    if (result != FR_OK) {
+      return std::unexpected(FromFatFs(result));
+    }
+    return std::size_t{count};
   }
 
   [[nodiscard]] StorageStatus WriteAt(core::FileHandle file, std::uint32_t offset,
@@ -606,25 +605,25 @@ class SdCardStorage final : public core::Storage {
     return status;
   }
 
-  [[nodiscard]] StorageStatus Stat(std::string_view path, core::FileInfo& info) noexcept override {
+  [[nodiscard]] std::expected<core::FileInfo, StorageStatus> Stat(std::string_view path) noexcept override {
     const Locked locked(lock_);
     if (const StorageStatus status = Check(path); status != StorageStatus::kOk) {
-      return status;
+      return std::unexpected(status);
     }
     if (path.size() == 1) {
-      info = {.size = 0, .isDirectory = true, .modified = 0};  // FatFS has no entry for the root directory.
-      return StorageStatus::kOk;
+      // FatFS has no entry for the root directory.
+      return core::FileInfo{.size = 0, .isDirectory = true, .modified = 0};
     }
     const FatPath name(path);
     FILINFO found = {};
     const FRESULT result = f_stat(name.Text(), &found);
     if (result != FR_OK) {
-      return FromFatFs(result);
+      return std::unexpected(FromFatFs(result));
     }
-    info.isDirectory = (found.fattrib & AM_DIR) != 0;
-    info.size = info.isDirectory ? 0 : found.fsize;
-    info.modified = (std::uint32_t{found.fdate} << 16U) | found.ftime;
-    return StorageStatus::kOk;
+    const bool isDirectory = (found.fattrib & AM_DIR) != 0;
+    return core::FileInfo{.size = isDirectory ? 0 : found.fsize,
+                          .isDirectory = isDirectory,
+                          .modified = (std::uint32_t{found.fdate} << 16U) | found.ftime};
   }
 
   [[nodiscard]] StorageStatus Remove(std::string_view path) noexcept override {
@@ -668,25 +667,24 @@ class SdCardStorage final : public core::Storage {
     return Changed(FromMakingAName(f_mkdir(name.Text())));
   }
 
-  [[nodiscard]] StorageStatus OpenDirectory(std::string_view path, core::DirectoryHandle& directory) noexcept override {
+  [[nodiscard]] std::expected<core::DirectoryHandle, StorageStatus> OpenDirectory(
+      std::string_view path) noexcept override {
     const Locked locked(lock_);
-    directory = core::kNoDirectory;
     if (const StorageStatus status = Check(path); status != StorageStatus::kOk) {
-      return status;
+      return std::unexpected(status);
     }
     ListedDirectory* place = ClaimDirectory();
     if (place == nullptr) {
-      return StorageStatus::kTooManyOpen;
+      return std::unexpected(StorageStatus::kTooManyOpen);
     }
     const FatPath name(path);
     const FRESULT result = f_opendir(&place->directory, name.Text());
     if (result != FR_OK) {
       place->inUse = false;
-      return FromFatFs(result);  // Possibly because the path is a file.
+      return std::unexpected(FromFatFs(result));  // Possibly because the path is a file.
     }
     place->mount = mount_;
-    directory = static_cast<core::DirectoryHandle>(place - listed_.data());
-    return StorageStatus::kOk;
+    return static_cast<core::DirectoryHandle>(place - listed_.data());
   }
 
   [[nodiscard]] StorageStatus NextInDirectory(core::DirectoryHandle directory, std::span<char> name,

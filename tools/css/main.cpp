@@ -52,6 +52,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <expected>
 #include <map>
 #include <optional>
 #include <span>
@@ -1138,8 +1139,8 @@ class Reading {
   // read. The source stays valid until the next call.
   bn::core::ByteSource* Open(const std::string& name) {
     if (inBook_) {
-      bn::epub::ZipEntry entry;
-      if (zip_.archive.Find(name, entry) != ZipStatus::kOk || zip_.reader.Open(zip_.entries, entry) != ZipStatus::kOk) {
+      const std::expected<bn::epub::ZipEntry, ZipStatus> entry = zip_.archive.Find(name);
+      if (!entry || zip_.reader.Open(zip_.entries, *entry) != ZipStatus::kOk) {
         return nullptr;
       }
       return &zip_.reader;
@@ -1408,14 +1409,14 @@ int Sheets(const std::string& path, bool printDropped, Through through) {
       document = documents[index];
       static_cast<void>(finder.sheets.Find(document));
     } else {
-      std::size_t length = 0;
-      bn::epub::ZipEntry place;
-      if (book.Archive().ReadEntry(places[index], place) != ZipStatus::kOk) {
+      const std::expected<bn::epub::ZipEntry, ZipStatus> place = book.Archive().ReadEntry(places[index]);
+      if (!place) {
         opened = false;
       } else if (through == Through::kSpine) {
         // Open the document from its place, as the book check does, and
         // read its name where its reading begins.
-        bn::core::ByteSource* const source = book.Files().OpenAt(place, name, length);
+        std::size_t length = 0;
+        bn::core::ByteSource* const source = book.Files().OpenAt(*place, name, length);
         document = std::string(name.data(), length);
         opened = source != nullptr;
         if (opened) {
@@ -1424,9 +1425,9 @@ int Sheets(const std::string& path, bool printDropped, Through through) {
       } else {
         // Read its name from its place, and then find the document by that
         // name.
-        const ZipStatus named = bn::epub::ReadZipEntryName(book.Entries(), place, name, length);
-        opened = named == ZipStatus::kOk && length <= name.size();
-        document = named == ZipStatus::kOk ? std::string(name.data(), std::min(length, name.size())) : std::string();
+        const std::expected<std::size_t, ZipStatus> length = bn::epub::ReadZipEntryName(book.Entries(), *place, name);
+        opened = length && *length <= name.size();
+        document = length ? std::string(name.data(), std::min(*length, name.size())) : std::string();
         if (opened) {
           static_cast<void>(finder.sheets.Find(document));
         }

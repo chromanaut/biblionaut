@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <expected>
 #include <filesystem>
 #include <fstream>
 #include <map>
@@ -420,7 +421,7 @@ class OpenBundle {
     }
     // The tool treats a language that cannot be read as no language named,
     // as the firmware does.
-    static_cast<void>(bundle.ReadString(bn::epub::BundleString::kLanguage, languageRoom_, language));
+    language = bundle.ReadString(bn::epub::BundleString::kLanguage, languageRoom_).value_or(std::string_view{});
     ok = true;
   }
 
@@ -541,10 +542,12 @@ class OpenChapter {
   OpenChapter(OpenBundle& opened, std::size_t number, const Options& options, Setting& setting,
               std::size_t mostLines = bn::reader::PageFinder::kMostLines)
       : pager(reader, options.geometry, options.mostLines.value_or(mostLines), setting.Blocks(), setting.Measure()) {
-    if (number >= opened.bundle.Book().documents || opened.bundle.ReadChapter(number, record) != BundleStatus::kOk) {
+    const std::expected<BundleChapter, BundleStatus> read = opened.bundle.ReadChapter(number);
+    if (!read) {
       std::fprintf(stderr, "error: the bundle has no chapter %zu\n", number);
       return;
     }
+    record = *read;
     if (!bn::epub::HoldsText(record.state) || !bn::epub::IsImported(record.state)) {
       std::fprintf(stderr, "error: chapter %zu is not imported\n", number);
       return;
@@ -570,9 +573,8 @@ class OpenChapter {
 // Whether a chapter has a segment to lay out, which means that it was
 // imported. A chapter of which only the start was imported has no last page.
 bool IsImported(Bundle& bundle, std::size_t number) {
-  BundleChapter record;
-  return bundle.ReadChapter(number, record) == BundleStatus::kOk && bn::epub::HoldsText(record.state) &&
-         bn::epub::IsImported(record.state);
+  const std::expected<BundleChapter, BundleStatus> record = bundle.ReadChapter(number);
+  return record && bn::epub::HoldsText(record->state) && bn::epub::IsImported(record->state);
 }
 
 std::string Where(const Pager& pager, LineRef line, const std::optional<ChapterLine>& at) {

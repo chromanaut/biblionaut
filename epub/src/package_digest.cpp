@@ -85,9 +85,11 @@ std::expected<std::uint32_t, ZipStatus> PackageChecksum(const Package& package, 
   for (const SpineItem& document : package.Spine()) {
     ZipEntry entry;
     if (document.present) {
-      if (const ZipStatus status = archive.ReadEntry(document.record, entry); status != ZipStatus::kOk) {
-        return std::unexpected(status);
+      const std::expected<ZipEntry, ZipStatus> read = archive.ReadEntry(document.record);
+      if (!read) {
+        return std::unexpected(read.error());
       }
+      entry = *read;
     }
     digest.Add(document, entry);
   }

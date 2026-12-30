@@ -108,6 +108,8 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -573,9 +575,10 @@ Told ReadBack(BlockFile& file, const BundleChapter& chapter, std::size_t documen
                 "the chapter's directory has other pictures than the chapter shows");
   shown.resize(reader.Pictures());
   for (const std::uint16_t number : shown) {
-    bn::epub::SegmentPicture picture;
-    bool found = false;
-    BN_FUZZ_CHECK(reader.ReadPicture(number, picture, found) == SegmentStatus::kOk && found && picture.number == number,
+    const std::expected<std::optional<bn::epub::SegmentPicture>, SegmentStatus> read = reader.ReadPicture(number);
+    const bn::epub::SegmentPicture picture =
+        read ? read->value_or(bn::epub::SegmentPicture{}) : bn::epub::SegmentPicture{};
+    BN_FUZZ_CHECK(read && read->has_value() && picture.number == number,
                   "a picture that the chapter shows is not in its directory");
     const PictureFile expected = FileOf(number);
     BN_FUZZ_CHECK(picture.sized == expected.IsSized() &&

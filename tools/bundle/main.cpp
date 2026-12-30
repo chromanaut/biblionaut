@@ -13,6 +13,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <expected>
 #include <span>
 #include <string>
 #include <string_view>
@@ -326,21 +327,23 @@ int Info(const std::string& path) {
 
   std::printf("spine: %u\n", static_cast<unsigned>(book.documents));
   for (std::size_t i = 0; i < book.documents; ++i) {
-    BundleFile entry;
-    if (bundle.ReadSpine(i, entry) != BundleStatus::kOk) {
+    const std::expected<BundleFile, BundleStatus> read = bundle.ReadSpine(i);
+    if (!read) {
       std::fprintf(stderr, "error: %s: cannot read a document's record\n", path.c_str());
       return 1;
     }
+    const BundleFile& entry = *read;
     std::printf("%c %s %s\n", (entry.flags & bn::epub::kBundleFileInRun) != 0 ? '+' : '-', KindName(entry.kind),
                 Place(entry).c_str());
   }
   std::printf("pictures: %u\n", static_cast<unsigned>(book.pictures));
   for (std::size_t i = 0; i < book.pictures; ++i) {
-    BundleFile entry;
-    if (bundle.ReadPicture(i, entry) != BundleStatus::kOk) {
+    const std::expected<BundleFile, BundleStatus> read = bundle.ReadPicture(i);
+    if (!read) {
       std::fprintf(stderr, "error: %s: cannot read a picture's record\n", path.c_str());
       return 1;
     }
+    const BundleFile& entry = *read;
     if ((entry.flags & bn::epub::kBundleFilePresent) == 0) {
       std::printf("?\n");
     } else {
@@ -377,11 +380,12 @@ int Info(const std::string& path) {
               static_cast<unsigned>(bundle.DataBegin()), static_cast<unsigned>(bundle.DataEnd()));
   std::array<unsigned, bn::epub::kChapterStates> states{};
   for (std::size_t i = 0; i < book.documents; ++i) {
-    BundleChapter chapter;
-    if (bundle.ReadChapter(i, chapter) != BundleStatus::kOk) {
+    const std::expected<BundleChapter, BundleStatus> read = bundle.ReadChapter(i);
+    if (!read) {
       std::fprintf(stderr, "error: %s: cannot read a chapter's record\n", path.c_str());
       return 1;
     }
+    const BundleChapter& chapter = *read;
     ++states.at(std::size_t{std::to_underlying(chapter.state)});
   }
   std::printf("chapters:");
@@ -392,11 +396,12 @@ int Info(const std::string& path) {
   std::printf("\n");
   // Then a line for each chapter that has a segment.
   for (std::size_t i = 0; i < book.documents; ++i) {
-    BundleChapter chapter;
-    if (bundle.ReadChapter(i, chapter) != BundleStatus::kOk) {
+    const std::expected<BundleChapter, BundleStatus> read = bundle.ReadChapter(i);
+    if (!read) {
       std::fprintf(stderr, "error: %s: cannot read a chapter's record\n", path.c_str());
       return 1;
     }
+    const BundleChapter& chapter = *read;
     if (chapter.segmentBytes != 0) {
       std::printf(
           "chapter %zu: %s, %u blocks, %u characters, %u left out, %u bytes at %u, directory of %u at %u %08x\n", i,
@@ -475,11 +480,12 @@ int Figures(const std::string& path, const std::string& fontsPath) {
   std::uint64_t segmentBytes = 0;
   std::uint32_t records = 0;
   for (std::size_t i = 0; i < book.documents; ++i) {
-    BundleChapter chapter;
-    if (bundle.ReadChapter(i, chapter) != BundleStatus::kOk) {
+    const std::expected<BundleChapter, BundleStatus> read = bundle.ReadChapter(i);
+    if (!read) {
       std::fprintf(stderr, "error: %s: cannot read a chapter's record\n", path.c_str());
       return 1;
     }
+    const BundleChapter& chapter = *read;
     ++states.at(std::size_t{std::to_underlying(chapter.state)});
     blocks += chapter.blocks;
     characters += chapter.characters;

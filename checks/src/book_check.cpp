@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <expected>
 #include <new>
 
 #include "added.h"
@@ -786,10 +787,12 @@ void BookCheck::SumPackage() noexcept {
     const epub::SpineItem& document = spine[count_];
     epub::ZipEntry entry;
     if (document.present) {
-      if (const ZipStatus status = archive_.ReadEntry(document.record, entry); status != ZipStatus::kOk) {
-        PackageNotRead(epub::ZipStatusName(status));
+      const std::expected<epub::ZipEntry, ZipStatus> read = archive_.ReadEntry(document.record);
+      if (!read) {
+        PackageNotRead(epub::ZipStatusName(read.error()));
         return;
       }
+      entry = *read;
     }
     packageDigest_.Add(document, entry);
     ++count_;
@@ -959,11 +962,9 @@ void BookCheck::ReadStyles() noexcept {
       // document there, and reads its name where reading it begins. It counts
       // a document that it cannot open, or whose name is too long to be a path
       // in a book, under as much of its name as there is.
-      epub::ZipEntry entry;
       styles.pathLength = 0;
-      core::ByteSource* const document = archive_.ReadEntry(spine[styles.next++].record, entry) == ZipStatus::kOk
-                                             ? styles.files.OpenAt(entry, styles.path, styles.pathLength)
-                                             : nullptr;
+      const std::expected<epub::ZipEntry, ZipStatus> entry = archive_.ReadEntry(spine[styles.next++].record);
+      core::ByteSource* const document = entry ? styles.files.OpenAt(*entry, styles.path, styles.pathLength) : nullptr;
       const std::string_view name(styles.path.data(), styles.pathLength);
       if (document == nullptr) {
         styles.digest.AddUnopened(name);
@@ -1198,10 +1199,10 @@ void BookCheck::FindEntry() noexcept {
   // The other way to reach an entry: by its name. The check does not look
   // up a name too long to have been stored whole.
   if (entry_.nameLength <= entryName_.size()) {
-    epub::ZipEntry found;
-    const ZipStatus status = archive_.Find(std::string_view(entryName_.data(), entry_.nameLength), found);
-    if (status != ZipStatus::kOk) {
-      EntryFailed(book_.entries, status);
+    const std::expected<epub::ZipEntry, ZipStatus> found =
+        archive_.Find(std::string_view(entryName_.data(), entry_.nameLength));
+    if (!found) {
+      EntryFailed(book_.entries, found.error());
     }
   }
   MoveTo(Step::kNextEntry);

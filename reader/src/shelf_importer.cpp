@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <string_view>
 #include <utility>
 
@@ -137,12 +138,11 @@ ShelfImporter::Result ShelfImporter::LookStep() noexcept {
   // The book is the EPUB that the shelf listed, if it is still the one the
   // bundle was made from.
   epubPath_ = shelf_.EpubPath();
-  core::FileInfo info;
-  const core::StorageStatus found = storage_.Stat(epubPath_, info);
-  if (CardFailed(found)) {
+  const std::expected<core::FileInfo, core::StorageStatus> found = storage_.Stat(epubPath_);
+  if (!found && CardFailed(found.error())) {
     return Failed(NotImported::kCardFailed);
   }
-  if (found != core::StorageStatus::kOk || info.isDirectory || info.size != book_.epubBytes) {
+  if (!found || found->isDirectory || found->size != book_.epubBytes) {
     return Failed(NotImported::kNoEpub);
   }
   // The shelf may have kept an old bundle when the card failed to find
@@ -283,12 +283,11 @@ ShelfImporter::Result ShelfImporter::FindStep() noexcept {
   // The book is the EPUB that the shelf listed, unless it has gone since.
   if (epubPath_.empty()) {
     epubPath_ = shelf_.EpubPath();
-    core::FileInfo info;
-    const core::StorageStatus found = storage_.Stat(epubPath_, info);
-    if (found != core::StorageStatus::kOk || info.isDirectory) {
-      return Failed(CardFailed(found) ? NotImported::kCardFailed : NotImported::kNoEpub);
+    const std::expected<core::FileInfo, core::StorageStatus> found = storage_.Stat(epubPath_);
+    if (!found || found->isDirectory) {
+      return Failed(!found && CardFailed(found.error()) ? NotImported::kCardFailed : NotImported::kNoEpub);
     }
-    epubModified_ = info.modified;
+    epubModified_ = found->modified;
     core::LogLine line;
     line.Text("book: ").Text(shelf_.Name()).Text(": the viewer makes its bundle from ").Text(epubPath_);
     stream_.SendText(line.View());

@@ -6,6 +6,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -333,35 +334,37 @@ TEST(BookBundler, MakesABundleOfWhatTheBookStatesAboutItself) {
   // The spine: each document's record opens that document.
   const std::array<std::string, 4> documents = {"<html>one</html>", "", "<html>two</html>", "<html>notes</html>"};
   for (std::size_t i = 0; i < 4; ++i) {
-    BundleFile file;
-    ASSERT_EQ(f.bundle.ReadSpine(i, file), BundleStatus::kOk);
-    EXPECT_EQ(file.kind, std::to_underlying(MediaType::kXhtml)) << i;
+    const std::expected<BundleFile, BundleStatus> file = f.bundle.ReadSpine(i);
+    ASSERT_TRUE(file.has_value());
+    EXPECT_EQ(file->kind, std::to_underlying(MediaType::kXhtml)) << i;
     const bool present = i != 1;
     const bool inRun = i != 3;
-    EXPECT_EQ(file.flags, (inRun ? bn::epub::kBundleFileInRun : 0U) | (present ? bn::epub::kBundleFilePresent : 0U))
+    EXPECT_EQ(file->flags, (inRun ? bn::epub::kBundleFileInRun : 0U) | (present ? bn::epub::kBundleFilePresent : 0U))
         << i;
     if (present) {
-      EXPECT_EQ(f.Holds(file), documents[i]) << i;
+      EXPECT_EQ(f.Holds(*file), documents[i]) << i;
     } else {
-      EXPECT_EQ(file.entry.headerOffset, 0u);
-      EXPECT_EQ(file.entry.size, 0u);
+      EXPECT_EQ(file->entry.headerOffset, 0u);
+      EXPECT_EQ(file->entry.size, 0u);
     }
   }
 
   // The pictures, in the manifest's order, which is not the ZIP file's.
-  BundleFile picture;
-  ASSERT_EQ(f.bundle.ReadPicture(0, picture), BundleStatus::kOk);
-  EXPECT_EQ(picture.kind, std::to_underlying(MediaType::kPng));
-  EXPECT_EQ(picture.flags, bn::epub::kBundleFilePresent);
-  EXPECT_EQ(f.Holds(picture), "the plate's bytes");
-  ASSERT_EQ(f.bundle.ReadPicture(1, picture), BundleStatus::kOk);
-  EXPECT_EQ(picture.kind, std::to_underlying(MediaType::kJpeg));
-  EXPECT_EQ(picture.flags, bn::epub::kBundleFilePresent | bn::epub::kBundleFileCover);
-  EXPECT_EQ(f.Holds(picture), "the cover's bytes");
-  ASSERT_EQ(f.bundle.ReadPicture(2, picture), BundleStatus::kOk);
-  EXPECT_EQ(picture.flags, 0u) << "a picture the EPUB does not have";
-  EXPECT_EQ(picture.kind, 0u);
-  EXPECT_EQ(picture.entry.size, 0u);
+  std::expected<BundleFile, BundleStatus> picture = f.bundle.ReadPicture(0);
+  ASSERT_TRUE(picture.has_value());
+  EXPECT_EQ(picture->kind, std::to_underlying(MediaType::kPng));
+  EXPECT_EQ(picture->flags, bn::epub::kBundleFilePresent);
+  EXPECT_EQ(f.Holds(*picture), "the plate's bytes");
+  picture = f.bundle.ReadPicture(1);
+  ASSERT_TRUE(picture.has_value());
+  EXPECT_EQ(picture->kind, std::to_underlying(MediaType::kJpeg));
+  EXPECT_EQ(picture->flags, bn::epub::kBundleFilePresent | bn::epub::kBundleFileCover);
+  EXPECT_EQ(f.Holds(*picture), "the cover's bytes");
+  picture = f.bundle.ReadPicture(2);
+  ASSERT_TRUE(picture.has_value());
+  EXPECT_EQ(picture->flags, 0u) << "a picture the EPUB does not have";
+  EXPECT_EQ(picture->kind, 0u);
+  EXPECT_EQ(picture->entry.size, 0u);
   EXPECT_EQ(f.bundler.PicturesPresent(), 2u);
   EXPECT_EQ(f.bundler.Passes(), 1u);
 
@@ -373,9 +376,9 @@ TEST(BookBundler, MakesABundleOfWhatTheBookStatesAboutItself) {
   // No chapter is imported yet; and every table matches its checksum.
   EXPECT_EQ(f.bundle.Totals().notImported, 4u);
   for (std::size_t chapter = 0; chapter < 4; ++chapter) {
-    BundleChapter record;
-    ASSERT_EQ(f.bundle.ReadChapter(chapter, record), BundleStatus::kOk);
-    EXPECT_EQ(record, BundleChapter{});
+    const std::expected<BundleChapter, BundleStatus> record = f.bundle.ReadChapter(chapter);
+    ASSERT_TRUE(record.has_value());
+    EXPECT_EQ(*record, BundleChapter{});
   }
   for (const BundleTable table : {BundleTable::kStrings, BundleTable::kSpine, BundleTable::kPictures,
                                   BundleTable::kContents, BundleTable::kPaths}) {
@@ -467,20 +470,20 @@ TEST(BookBundler, FillsInThePicturesInManifestOrderRegardlessOfTheZipFilesOrder)
   ASSERT_EQ(f.bundle.Book().pictures, 401u);
   std::uint32_t present = 0;
   for (std::size_t i = 0; i < 400; ++i) {
-    BundleFile file;
-    ASSERT_EQ(f.bundle.ReadPicture(i, file), BundleStatus::kOk);
+    const std::expected<BundleFile, BundleStatus> file = f.bundle.ReadPicture(i);
+    ASSERT_TRUE(file.has_value());
     if (i % 7 == 3) {
-      ASSERT_EQ(file.flags, 0u) << i;
+      ASSERT_EQ(file->flags, 0u) << i;
       continue;
     }
     ++present;
-    ASSERT_EQ(file.flags, bn::epub::kBundleFilePresent) << i;
-    ASSERT_EQ(file.kind, std::to_underlying(MediaType::kJpeg)) << i;
-    ASSERT_EQ(f.Holds(file), "picture " + std::to_string(i)) << i;
+    ASSERT_EQ(file->flags, bn::epub::kBundleFilePresent) << i;
+    ASSERT_EQ(file->kind, std::to_underlying(MediaType::kJpeg)) << i;
+    ASSERT_EQ(f.Holds(*file), "picture " + std::to_string(i)) << i;
   }
-  BundleFile again;
-  ASSERT_EQ(f.bundle.ReadPicture(400, again), BundleStatus::kOk);
-  EXPECT_EQ(again.flags, 0u);
+  const std::expected<BundleFile, BundleStatus> again = f.bundle.ReadPicture(400);
+  ASSERT_TRUE(again.has_value());
+  EXPECT_EQ(again->flags, 0u);
   EXPECT_EQ(f.bundler.PicturesPresent(), present);
   EXPECT_EQ(f.bundle.Check(BundleTable::kPictures), BundleStatus::kOk);
 
@@ -533,18 +536,19 @@ TEST(BookBundler, RecordsWhereEachDocumentIsWhateverOrderTheZipFileHasThemIn) {
       ASSERT_EQ(f.bundle.Book().documents, documents + 3);
       EXPECT_EQ(f.bundle.Check(BundleTable::kSpine), BundleStatus::kOk);
       EXPECT_EQ(bn::epub::PackageChecksum(*f.package, f.archive), f.bundle.Book().packageChecksum);
-      BundleFile file;
-      ASSERT_EQ(f.bundle.ReadSpine(0, file), BundleStatus::kOk);
-      EXPECT_EQ(file.flags, bn::epub::kBundleFileInRun) << "the document that the EPUB lacks";
-      EXPECT_EQ(file.entry.headerOffset, 0u);
-      EXPECT_EQ(file.entry.nameLength, 0u);
+      std::expected<BundleFile, BundleStatus> file = f.bundle.ReadSpine(0);
+      ASSERT_TRUE(file.has_value());
+      EXPECT_EQ(file->flags, bn::epub::kBundleFileInRun) << "the document that the EPUB lacks";
+      EXPECT_EQ(file->entry.headerOffset, 0u);
+      EXPECT_EQ(file->entry.nameLength, 0u);
       for (std::size_t i = 1; i < documents + 3; ++i) {
         const std::size_t document = i <= documents ? i - 1 : 5;
         const bool inRun = i <= documents ? document % 3 != 1 : i == documents + 2;
-        ASSERT_EQ(f.bundle.ReadSpine(i, file), BundleStatus::kOk);
-        ASSERT_EQ(file.kind, std::to_underlying(MediaType::kXhtml)) << i;
-        ASSERT_EQ(file.flags, bn::epub::kBundleFilePresent | (inRun ? bn::epub::kBundleFileInRun : 0U)) << i;
-        ASSERT_EQ(f.Holds(file), "document " + std::to_string(document)) << i;
+        file = f.bundle.ReadSpine(i);
+        ASSERT_TRUE(file.has_value());
+        ASSERT_EQ(file->kind, std::to_underlying(MediaType::kXhtml)) << i;
+        ASSERT_EQ(file->flags, bn::epub::kBundleFilePresent | (inRun ? bn::epub::kBundleFileInRun : 0U)) << i;
+        ASSERT_EQ(f.Holds(*file), "document " + std::to_string(document)) << i;
       }
     }
   }
@@ -567,9 +571,9 @@ TEST(BookBundler, BoundsEachStepsWorkWhereTheDocumentsAreFarApartInTheDirectory)
   ASSERT_EQ(f.Make(), BookBundleStatus::kOk) << "Make() checks each step against its bounds";
   ASSERT_EQ(f.Open(), BundleStatus::kOk);
   for (std::size_t i = 0; i < 40; ++i) {
-    BundleFile file;
-    ASSERT_EQ(f.bundle.ReadSpine(i + 1, file), BundleStatus::kOk);
-    EXPECT_EQ(f.Holds(file), "document " + std::to_string(i));
+    const std::expected<BundleFile, BundleStatus> file = f.bundle.ReadSpine(i + 1);
+    ASSERT_TRUE(file.has_value());
+    EXPECT_EQ(f.Holds(*file), "document " + std::to_string(i));
   }
 }
 
@@ -634,9 +638,9 @@ TEST(BookBundler, BoundsEachStepsWorkHoweverLargeTheBook) {
   const std::vector<Kept> contents = f.Contents();
   ASSERT_EQ(contents.size(), 900u);
   EXPECT_EQ(contents[899], (Kept{1, 899 % 600, "at-899", "Entry number 899"}));
-  BundleFile file;
-  ASSERT_EQ(f.bundle.ReadSpine(599, file), BundleStatus::kOk);
-  EXPECT_EQ(f.Holds(file), "document 599");
+  const std::expected<BundleFile, BundleStatus> file = f.bundle.ReadSpine(599);
+  ASSERT_TRUE(file.has_value());
+  EXPECT_EQ(f.Holds(*file), "document 599");
   for (const BundleTable table : {BundleTable::kStrings, BundleTable::kSpine, BundleTable::kPictures,
                                   BundleTable::kContents, BundleTable::kPaths}) {
     EXPECT_EQ(f.bundle.Check(table), BundleStatus::kOk);

@@ -309,9 +309,9 @@ TEST(BookViewer, ShowsANoteForAChapterWhereItCannotOpenTheBundleToAddToIt) {
   ASSERT_EQ(fixture.Where(), "chapter 1 at 0+0");
   // Something else has the bundle open, and a card opens a file that is open
   // for no writer.
-  bn::core::FileHandle other = bn::core::kNoFile;
-  ASSERT_EQ(fixture.storage.Open(Fixture::BundleOf("book"), bn::core::OpenMode::kRead, other),
-            bn::core::StorageStatus::kOk);
+  const bn::core::FileHandle other =
+      fixture.storage.Open(Fixture::BundleOf("book"), bn::core::OpenMode::kRead).value_or(bn::core::kNoFile);
+  ASSERT_NE(other, bn::core::kNoFile);
 
   fixture.Go(Button::kDown);
   EXPECT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kNotImported);

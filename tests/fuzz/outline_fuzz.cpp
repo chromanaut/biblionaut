@@ -41,6 +41,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <span>
 #include <vector>
 
@@ -189,8 +190,8 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
 
   // A letter drawn from it.
   const OutlineGlyph glyph{.index = 0, .advance = static_cast<std::uint16_t>(units / 2U), .outline = outline};
-  LetterMeasures measures;
-  const LetterStatus measured = LetterPainter::Measure(glyph, units, letterSize, measures);
+  const std::expected<LetterMeasures, LetterStatus> measure = LetterPainter::Measure(glyph, units, letterSize);
+  const LetterStatus measured = measure ? LetterStatus::kOk : measure.error();
   const bool sized = units != 0 && letterSize > 0 && letterSize <= LetterPainter::kMostSize;
   if (!sized) {
     BN_FUZZ_CHECK(measured == LetterStatus::kBadSize, "a size that cannot be was taken");
@@ -200,12 +201,12 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     BN_FUZZ_CHECK(measured == LetterStatus::kOk || measured == LetterStatus::kTooLarge,
                   "an outline that can be measured was refused for no reason there is");
   }
-  if (measured != LetterStatus::kOk) {
-    BN_FUZZ_CHECK(Same(measures, LetterMeasures{}), "a letter that was refused has measures");
+  if (!measure) {
     const Drawn refused = Draw(glyph, units, letterSize, rows, LetterMeasures{});
     BN_FUZZ_CHECK(refused.begun == measured && refused.ended == measured, "a letter refused in measuring was begun");
     return 0;
   }
+  const LetterMeasures measures = *measure;
   BN_FUZZ_CHECK((measures.width == 0) == (measures.height == 0), "a picture with a width and no height, or the other");
 
   const Drawn whole = Draw(glyph, units, letterSize, LetterPainter::kMostStripRows, measures);

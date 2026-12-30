@@ -6,6 +6,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <optional>
 #include <span>
 #include <string>
@@ -79,9 +80,9 @@ struct Fixture {
     ASSERT_TRUE(bn::test::WriteBundle(storage, "/book.bundle", chapters, cut, {}, pictureFiles));
     ASSERT_EQ(file.Open(storage, "/book.bundle", bn::core::OpenMode::kRead), bn::core::StorageStatus::kOk);
     ASSERT_EQ(bundle.Open(file), bn::epub::BundleStatus::kOk);
-    bn::epub::BundleChapter record;
-    ASSERT_EQ(bundle.ReadChapter(0, record), bn::epub::BundleStatus::kOk);
-    ASSERT_EQ(reader.BeginOpen(file, record), bn::epub::SegmentStatus::kOk);
+    const std::expected<bn::epub::BundleChapter, bn::epub::BundleStatus> record = bundle.ReadChapter(0);
+    ASSERT_TRUE(record.has_value());
+    ASSERT_EQ(reader.BeginOpen(file, *record), bn::epub::SegmentStatus::kOk);
     while (reader.Step()) {
     }
     ASSERT_EQ(reader.Status(), bn::epub::SegmentStatus::kOk);

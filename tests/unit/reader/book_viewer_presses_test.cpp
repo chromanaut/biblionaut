@@ -1069,9 +1069,9 @@ TEST(BookViewer, ShowsWhyItCouldNotImportAChapterAgainWhenAPressTheOtherWayAband
   // The EPUB is back for the third, and something else has the bundle open.
   fixture.storage.Put("/books/book.epub", epub);
   fixture.storage.entries.at("/books/book.epub").modified = modified;
-  bn::core::FileHandle other = bn::core::kNoFile;
-  ASSERT_EQ(fixture.storage.Open(Fixture::BundleOf("book"), bn::core::OpenMode::kRead, other),
-            bn::core::StorageStatus::kOk);
+  const bn::core::FileHandle other =
+      fixture.storage.Open(Fixture::BundleOf("book"), bn::core::OpenMode::kRead).value_or(bn::core::kNoFile);
+  ASSERT_NE(other, bn::core::kNoFile);
   PressDownAndWaitUntilANoteIsWritten(fixture, [&fixture] { return fixture.viewer->Chapter() == 2; });
   ASSERT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kNotImported);
   ASSERT_EQ(fixture.viewer->WhyNotImported(), BookViewer::NotImported::kFailed);

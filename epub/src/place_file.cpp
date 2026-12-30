@@ -67,7 +67,7 @@ bool PlaceIsOf(const SavedPlace& place, const BundleBook& book) noexcept {
 
 void StorePlaceSlot(const SavedPlace& place, std::uint32_t sequence,
                     std::span<std::uint8_t, kPlaceSlotBytes> out) noexcept {
-  std::fill(out.begin(), out.end(), std::uint8_t{0});
+  std::ranges::fill(out, std::uint8_t{0});
   Put16<kAtTextRules>(out, place.textRules);
   Put32<kAtEpubBytes>(out, place.epubBytes);
   Put32<kAtEpubModified>(out, place.epubModified);

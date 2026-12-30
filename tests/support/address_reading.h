@@ -40,8 +40,8 @@ inline bool IsDomainName(std::string_view name) {
     }
   }
   const std::string& last = labels.back();
-  const bool small = std::all_of(last.begin(), last.end(), [](char ch) { return ch >= 'a' && ch <= 'z'; });
-  const bool capitals = std::all_of(last.begin(), last.end(), [](char ch) { return ch >= 'A' && ch <= 'Z'; });
+  const bool small = std::ranges::all_of(last, [](char ch) { return ch >= 'a' && ch <= 'z'; });
+  const bool capitals = std::ranges::all_of(last, [](char ch) { return ch >= 'A' && ch <= 'Z'; });
   return last.size() >= 2 && last.size() <= 6 && (small || capitals);
 }
 
@@ -110,8 +110,8 @@ inline bool IsAddress(std::string_view word) {
   const std::string_view rest = WithoutOpenings(word);
   if (rest.size() > 4 && rest[3] == '.' && IsAsciiLetterOrFigure(rest[4])) {
     std::string first(rest.substr(0, 3));
-    std::transform(first.begin(), first.end(), first.begin(),
-                   [](char ch) { return ch >= 'A' && ch <= 'Z' ? static_cast<char>(ch - 'A' + 'a') : ch; });
+    std::ranges::transform(first, first.begin(),
+                           [](char ch) { return ch >= 'A' && ch <= 'Z' ? static_cast<char>(ch - 'A' + 'a') : ch; });
     if (first == "www") {
       return true;
     }
@@ -119,10 +119,10 @@ inline bool IsAddress(std::string_view word) {
   // A domain name, followed either by a slash and anything, or by nothing
   // that contains a letter or a digit.
   const auto inName = [](char ch) { return IsAsciiLetterOrFigure(ch) || ch == '-' || ch == '.'; };
-  const auto nameEnd = static_cast<std::size_t>(std::find_if_not(rest.begin(), rest.end(), inName) - rest.begin());
+  const auto nameEnd = static_cast<std::size_t>(std::ranges::find_if_not(rest, inName) - rest.begin());
   std::string_view name = rest.substr(0, nameEnd);
   const std::string_view after = rest.substr(nameEnd);
-  if (!after.starts_with('/') && std::any_of(after.begin(), after.end(), IsAsciiLetterOrFigure)) {
+  if (!after.starts_with('/') && std::ranges::any_of(after, IsAsciiLetterOrFigure)) {
     return false;
   }
   if (name.ends_with('.')) {

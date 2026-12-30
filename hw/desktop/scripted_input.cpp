@@ -146,8 +146,8 @@ ScriptedInput::ScriptedInput(core::Clock& clock, std::string_view script, bool t
     }
     events_.push_back({.timeUs = *at + *held, .button = *button, .kind = core::InputEventKind::kRelease});
   }
-  std::stable_sort(events_.begin(), events_.end(),
-                   [](const core::InputEvent& a, const core::InputEvent& b) { return a.timeUs < b.timeUs; });
+  std::ranges::stable_sort(events_,
+                           [](const core::InputEvent& a, const core::InputEvent& b) { return a.timeUs < b.timeUs; });
 }
 
 bool ScriptedInput::Start() noexcept {

@@ -48,7 +48,7 @@ void DrawingMaker::Fail(DrawingMakeStatus status) noexcept {
 bool DrawingMaker::BeginFiller(std::span<std::uint8_t> gray, std::span<std::uint8_t> cells) noexcept {
   gray_ = gray;
   constexpr std::uint8_t kWhite = 255;
-  std::fill(gray_.begin(), gray_.end(), kWhite);
+  std::ranges::fill(gray_, kWhite);
   const std::size_t count = Filler::CellsFor(width_, gray_.size() / width_);
   void* at = cells.data();
   std::size_t room = cells.size();

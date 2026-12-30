@@ -79,7 +79,7 @@ TEST(BookViewer, ASecondSleepRequestWaitsForTheSameRefresh) {
 
 // Whether `glyphs` holds a glyph placed as `glyph` is.
 bool HasPlaced(std::span<const BookViewer::Placed> glyphs, const BookViewer::Placed& glyph) {
-  return std::find(glyphs.begin(), glyphs.end(), glyph) != glyphs.end();
+  return std::ranges::find(glyphs, glyph) != glyphs.end();
 }
 
 // Puts the viewer to sleep and settles it, and returns whether it is asleep.

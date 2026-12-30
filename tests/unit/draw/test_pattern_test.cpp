@@ -210,7 +210,7 @@ TEST(TestPattern, StaysWithinAPictureOfAnySize) {
 
   std::vector<std::uint8_t> beyond(10, 0x00);
   pattern.RenderRows(400, beyond);
-  EXPECT_TRUE(std::all_of(beyond.begin(), beyond.end(), [](std::uint8_t byte) { return byte == 0xFF; }));
+  EXPECT_TRUE(std::ranges::all_of(beyond, [](std::uint8_t byte) { return byte == 0xFF; }));
 
   // The other supported panel is a different shape; nothing lands outside it.
   const Picture x3(792, 528, 4);

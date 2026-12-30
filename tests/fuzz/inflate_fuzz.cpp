@@ -72,7 +72,7 @@ Reading Inflate(std::span<const std::uint8_t> stream, std::size_t outputPiece, s
   // The window starts each reading filled with bytes that are not output:
   // nothing already in it may ever reach the output.
   static std::vector<std::uint8_t> window(Inflater::kWindowBytes);
-  std::fill(window.begin(), window.end(), std::uint8_t{0xA5});
+  std::ranges::fill(window, std::uint8_t{0xA5});
   Inflater inflater(source, window);
 
   Reading reading;

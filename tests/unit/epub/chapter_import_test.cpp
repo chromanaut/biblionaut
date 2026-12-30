@@ -82,7 +82,7 @@ class FakeDocument final : public bn::epub::ChapterDocument {
     if (name_.size() > path.size() || opens == failsAtOpen) {
       return nullptr;
     }
-    std::copy(name_.begin(), name_.end(), path.begin());
+    std::ranges::copy(name_, path.begin());
     length = name_.size();
     return book_.Open(name_);
   }
@@ -757,7 +757,7 @@ TEST(ChapterImport, GivesEachChapterOfABookItsOwnRulesInWhateverOrderTheyAreImpo
     few.newBook = false;
     for (const std::size_t number : order) {
       // Something else has used the importer's memory since the last chapter.
-      std::fill(few.work.begin(), few.work.end(), std::uint8_t{0xEE});
+      std::ranges::fill(few.work, std::uint8_t{0xEE});
       ASSERT_EQ(few.Import(documents[number], sheet, number), ImportStatus::kOk);
       EXPECT_LT(few.rules.Rules(), 15U) << number;
       EXPECT_TRUE(few.importer.ChoseRules());
@@ -1485,7 +1485,7 @@ TEST(ChapterImport, TurnsAParagraphOrAHeadingWithOnlyOnePictureIntoAPictureThatS
   // heading that holds nothing but a picture is a picture too.
   const std::vector<std::size_t> alone = {0, 1, 2, 4, 5, 8, 10, 11, 17};
   for (std::size_t i = 0; i < f.blocks.size(); ++i) {
-    const bool isAlone = std::find(alone.begin(), alone.end(), i) != alone.end();
+    const bool isAlone = std::ranges::find(alone, i) != alone.end();
     EXPECT_EQ(f.blocks[i].kind == SegmentBlockKind::kPicture, isAlone) << "block " << i;
     EXPECT_TRUE(!isAlone || f.blocks[i].level == 0) << "block " << i;
   }
@@ -3639,7 +3639,7 @@ TEST(ChapterImport, AvoidsCuttingAParagraphInsideALinkOrAfterAnId) {
   // The id is where its element began, before the space that came before
   // it: in the first block, and not at its end.
   const std::string mark = "mark 0 " + std::to_string(f.blocks[0].characters - 8);
-  EXPECT_NE(std::find(f.anchors.begin(), f.anchors.end(), mark), f.anchors.end());
+  EXPECT_NE(std::ranges::find(f.anchors, mark), f.anchors.end());
 
   // A link that runs past the point where the importer must cut anyway ends
   // with the block, as a link does at any block's end, and the rest of its text

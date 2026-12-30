@@ -129,7 +129,7 @@ TEST(RegionHeap, MergesAFreedPieceWithTheFreeSpaceOnEitherSide) {
     EXPECT_EQ(fixture.heap.Used(), 0u);
     EXPECT_EQ(fixture.heap.LivePieces(), 0u);
     EXPECT_EQ(fixture.heap.LargestFree(), 4096u - kOverhead) << order[0] << order[1] << order[2] << order[3];
-  } while (std::next_permutation(order.begin(), order.end()));
+  } while (std::ranges::next_permutation(order).found);
 }
 
 TEST(RegionHeap, UsesTheFirstFreeSpaceThatIsBigEnough) {
@@ -810,7 +810,7 @@ TEST(RegionHeap, SurvivesALongRunInWhichWhatIsFreedIsOftenNotAPieceInUse) {
   std::mt19937 rng(20261114);  // NOLINT(bugprone-random-generator-seed): the same run every time.
   const auto below = [&rng](std::size_t limit) -> std::size_t { return rng() % limit; };
   const auto inUse = [&pieces](const std::uint8_t* at) {
-    return std::any_of(pieces.begin(), pieces.end(), [at](const Piece& piece) { return piece.at == at; });
+    return std::ranges::any_of(pieces, [at](const Piece& piece) { return piece.at == at; });
   };
   std::uint32_t mistakes = 0;
   for (int step = 0; step < 20'000; ++step) {

@@ -1468,7 +1468,7 @@ int Sheets(const std::string& path, bool printDropped, Through through) {
       continue;
     }
     std::string kindName = bn::epub::SheetLeftOutName(what);
-    std::replace(kindName.begin(), kindName.end(), ' ', '_');
+    std::ranges::replace(kindName, ' ', '_');
     kinds += " " + kindName + "=" + std::to_string(finder.sheets.LeftOut(what));
   }
   PrintLines({kinds});

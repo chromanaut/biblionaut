@@ -459,7 +459,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   // The parser's memory starts each time as it is on no device: full of
   // something else.
   static std::vector<std::uint8_t> memory(kMemoryBytes[0]);
-  std::fill(memory.begin(), memory.end(), std::uint8_t{0xEE});
+  std::ranges::fill(memory, std::uint8_t{0xEE});
   const unsigned memoryChoice = choices & 3U;
   const std::span<std::uint8_t> given = std::span<std::uint8_t>(memory).first(kMemoryBytes[memoryChoice]);
   XmlParser parser(given);

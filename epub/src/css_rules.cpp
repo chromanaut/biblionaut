@@ -147,7 +147,7 @@ bool Holds(CssAttributeTest test, std::string_view is, std::string_view asked, b
       }
       // Each byte of the two, to find the white space.
       work += asked.size() + is.size();
-      if (std::any_of(asked.begin(), asked.end(), core::IsAsciiSpace)) {
+      if (std::ranges::any_of(asked, core::IsAsciiSpace)) {
         return false;
       }
       std::size_t start = 0;
@@ -276,7 +276,7 @@ std::uint16_t CssRules::Intern(std::string_view text) noexcept {
   const std::uint16_t name = top_;
   Push16(0);
   Push16(static_cast<std::uint16_t>(text.size()));
-  std::copy(text.begin(), text.end(), memory_ + top_);
+  std::ranges::copy(text, memory_ + top_);
   top_ = static_cast<std::uint16_t>(top_ + text.size());
   // Its place goes among the others in order, and those before it move down.
   const std::size_t start = IndexAt(0);
@@ -738,7 +738,7 @@ bool CssCascade::Matches(std::size_t at, const Element& element, std::size_t& le
   }
   const std::span<const std::uint16_t> has(element.classes.data(), element.classCount);
   for (std::size_t i = 0; i < (counts & 0x0FU); ++i, next += 2) {
-    if (std::find(has.begin(), has.end(), rules_.Load(next)) == has.end()) {
+    if (std::ranges::find(has, rules_.Load(next)) == has.end()) {
       return false;
     }
   }
@@ -934,7 +934,7 @@ void CssCascade::Open(std::string_view name, const XmlAttributes& attributes, Cs
   std::size_t underCount = 0;
   const auto add = [&under, &underCount](std::uint16_t place) {
     const std::span<const std::uint16_t> seen(under.data(), underCount);
-    if (place != 0 && std::find(seen.begin(), seen.end(), place) == seen.end()) {
+    if (place != 0 && std::ranges::find(seen, place) == seen.end()) {
       under[underCount++] = place;
     }
   };
@@ -956,9 +956,9 @@ void CssCascade::Open(std::string_view name, const XmlAttributes& attributes, Cs
   const bool parentKept = depth_ > 0 && depth_ - 1 < levels_;
   if (kept && maskBytes_ != 0) {
     const std::span<std::uint8_t> self = Self(depth_);
-    std::fill(self.begin(), self.end(), std::uint8_t{0});
+    std::ranges::fill(self, std::uint8_t{0});
     const std::span<std::uint8_t> last = LastChild(depth_);
-    std::fill(last.begin(), last.end(), std::uint8_t{0});
+    std::ranges::fill(last, std::uint8_t{0});
     for (std::uint16_t place = rules_.newestNode_; place != 0; place = rules_.Older(place)) {
       const std::size_t number = rules_.memory_[place + 2U];
       if (place >= top_ || number >= nodes_) {
@@ -1034,7 +1034,7 @@ void CssCascade::Close() noexcept {
   // it, and Open() cleared the parent's record of its last child when the
   // parent opened.
   const std::span<std::uint8_t> self = Self(depth_);
-  std::copy(self.begin(), self.end(), LastChild(depth_ - 1).begin());
+  std::ranges::copy(self, LastChild(depth_ - 1).begin());
 }
 
 }  // namespace bn::epub

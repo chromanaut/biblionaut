@@ -131,7 +131,7 @@ ImportCheck::ImportCheck(core::Storage& storage, core::Clock& clock, core::Trace
       characters_(importer_.SpareCharacters()),
       segment_(importer_.SparePage()) {
   const std::string_view into = folder.empty() || folder.size() > kMostFolder ? kFolder : folder;
-  std::copy(into.begin(), into.end(), folder_.begin());
+  std::ranges::copy(into, folder_.begin());
   folderLength_ = into.size();
 }
 

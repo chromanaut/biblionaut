@@ -69,7 +69,7 @@ BookWalk::Found BookWalk::OpenDirectory() noexcept {
   // The path of anything the walk finds there starts with the directory's
   // path.
   const std::string_view before = inTopDirectory_ ? std::string_view{} : reader::kBooksFolder;
-  std::copy(before.begin(), before.end(), path_.begin());
+  std::ranges::copy(before, path_.begin());
   path_[before.size()] = '/';
   prefixLengths_[0] = before.size() + 1;
   depth_ = 0;

@@ -780,7 +780,7 @@ TEST(BookViewer, DrawsALineThroughStruckTextAndOneUnderItTooIfItIsUnderlined) {
   // a line under the second word alone.
   std::vector<BookViewer::Placed> ink = LinesOfInk(*fixture.viewer);
   ASSERT_EQ(ink.size(), 2U);
-  std::sort(ink.begin(), ink.end(), [](const auto& a, const auto& b) { return a.y < b.y; });
+  std::ranges::sort(ink, [](const auto& a, const auto& b) { return a.y < b.y; });
   EXPECT_EQ(ink[0].x, kMargin);
   EXPECT_EQ(ink[0].width, 68);
   EXPECT_EQ(ink[0].y, kMargin + 26 - 6);

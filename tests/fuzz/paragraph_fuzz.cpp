@@ -259,7 +259,7 @@ std::string WithoutMarks(std::string text) {
 // line feeds and marks.
 bool IsOnNoLine(const std::string& text, std::size_t from, std::size_t end) {
   const std::string left = WithoutMarks(text.substr(from, end - from));
-  return std::all_of(left.begin(), left.end(), IsBetweenWords);
+  return std::ranges::all_of(left, IsBetweenWords);
 }
 
 // A word of the text, as the setter divides the text when it takes every
@@ -413,8 +413,8 @@ void CheckAfterDashes(const std::vector<TextLine>& lines, const std::string& tex
       continue;
     }
     const auto parted = [&asked, &line](std::size_t bytes) {
-      return std::any_of(asked.begin(), asked.end(),
-                         [&line, bytes](std::size_t at) { return at > line.end && at < line.end + bytes; });
+      return std::ranges::any_of(asked,
+                                 [&line, bytes](std::size_t at) { return at > line.end && at < line.end + bytes; });
     };
     const std::string_view on(text.data() + line.begin, line.end - line.begin);
     const std::string_view after(text.data() + line.end, text.size() - line.end);
@@ -426,8 +426,8 @@ void CheckAfterDashes(const std::vector<TextLine>& lines, const std::string& tex
     const bool joiner =
         (after.starts_with(kWordJoiner) || after.starts_with(kNoBreakNothing)) && !parted(kWordJoiner.size());
     BN_FUZZ_CHECK(!joiner, "a line ends after a dash that a joiner follows");
-    const auto mark = std::find_if(kClosing.begin(), kClosing.end(),
-                                   [&after](std::string_view closing) { return after.starts_with(closing); });
+    const auto mark =
+        std::ranges::find_if(kClosing, [&after](std::string_view closing) { return after.starts_with(closing); });
     const bool closing = mark != kClosing.end() && !parted(mark->size()) && !breaks[line.end];
     BN_FUZZ_CHECK(!closing, "a line ends after a dash that punctuation no line begins with follows");
   }
@@ -588,7 +588,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   BN_FUZZ_CHECK(!measure.badPieces, "the measure was given pieces that do not end in order, where the text does");
   BN_FUZZ_CHECK(!wholeCharacters || !measure.cutInsideACharacter,
                 "the measure was given a piece that begins inside a character");
-  BN_FUZZ_CHECK(forced || std::none_of(lines.begin(), lines.end(), [](const TextLine& line) { return line.cut; }),
+  BN_FUZZ_CHECK(forced || std::ranges::none_of(lines, [](const TextLine& line) { return line.cut; }),
                 "a line cuts a word where the setter ended none as a last resort");
   const bool takenWhole = !forced && WordsAreTakenWhole(text, styles);
   std::vector<bool> breaks;

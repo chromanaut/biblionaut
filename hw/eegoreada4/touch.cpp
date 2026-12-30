@@ -137,7 +137,7 @@ bool EegoreadTouch::Write(std::uint8_t reg, std::span<const std::uint8_t> data) 
     return false;
   }
   packet[0] = reg;
-  std::copy(data.begin(), data.end(), packet.begin() + 1);
+  std::ranges::copy(data, packet.begin() + 1);
   if (i2c_master_transmit(device_, packet.data(), data.size() + 1, kBoardI2cTimeoutMs) != ESP_OK) {
     return false;
   }

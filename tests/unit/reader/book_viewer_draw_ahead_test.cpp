@@ -713,8 +713,7 @@ TEST(BookViewer, LogsThePicturesOfAPageDrawnAheadWhenItUsesThePageAndNotWhenItDi
   EXPECT_EQ(PictureTop(fixture, 24, 40, 30), 24);
   const std::vector<std::string> lines = fixture.Lines();
   const auto at = [&lines](const std::string& begins) {
-    return std::find_if(lines.begin(), lines.end(),
-                        [&begins](const std::string& line) { return line.starts_with(begins); }) -
+    return std::ranges::find_if(lines, [&begins](const std::string& line) { return line.starts_with(begins); }) -
            lines.begin();
   };
   EXPECT_EQ(fixture.LinesThatBegin("book: picture 1 of 1, 40x30: ").size(), 1U) << fixture.AllLines();

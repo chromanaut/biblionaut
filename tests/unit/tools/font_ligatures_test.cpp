@@ -255,7 +255,7 @@ TEST(FontLigatures, ReadsALookupWrittenAsAnExtension) {
   // six other bytes come between the two.
   Bytes apart = JoinedBy({Joining({Ligatures({{10, {{.rest = {11}, .glyph = 51}}}})}, true)});
   const Bytes extension = {0, 1, 0, 4, 0, 0, 0, 8};
-  const auto found = std::search(apart.begin(), apart.end(), extension.begin(), extension.end());
+  const auto found = std::ranges::search(apart, extension).begin();
   ASSERT_TRUE(found != apart.end());
   const std::size_t place = static_cast<std::size_t>(found - apart.begin());
   apart[place + 7] = 14;
@@ -345,8 +345,7 @@ TEST(FontLigatures, ReadsNothingFromOutsideATableThatIsCutShort) {
     // Whatever ligatures the code read from the rest are made of requested
     // glyphs, and each is one of the whole table's.
     for (const FontLigature& ligature : read.ligatures) {
-      ASSERT_TRUE(std::find(whole.ligatures.begin(), whole.ligatures.end(), ligature) != whole.ligatures.end())
-          << length;
+      ASSERT_TRUE(std::ranges::find(whole.ligatures, ligature) != whole.ligatures.end()) << length;
     }
   }
   // The code reports every cut table as damaged except the shortest, which do
@@ -364,7 +363,7 @@ TEST(FontLigatures, ReadsNothingFromOutsideATableWithAnyByteChanged) {
       for (const FontLigature& ligature : read.ligatures) {
         ASSERT_GE(ligature.letters.size(), 2U) << at;
         for (const std::uint16_t letter : ligature.letters) {
-          ASSERT_TRUE(std::find(kGlyphs.begin(), kGlyphs.end(), letter) != kGlyphs.end()) << at;
+          ASSERT_TRUE(std::ranges::find(kGlyphs, letter) != kGlyphs.end()) << at;
         }
       }
     }

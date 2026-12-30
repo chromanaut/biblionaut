@@ -1047,13 +1047,12 @@ TEST(ParagraphSetter, BreaksAQueryBeforeAndAfterItsEqualsSignsAndAmpersands) {
     EXPECT_EQ(set.lastResortCuts, 0U) << width;
     for (std::size_t i = 0; i + 1 < set.lines.size(); ++i) {
       EXPECT_FALSE(set.lines[i].hyphen) << width;
-      EXPECT_NE(std::find(places.begin(), places.end(), set.lines[i].end), places.end())
-          << width << ": " << set.shown[i];
+      EXPECT_NE(std::ranges::find(places, set.lines[i].end), places.end()) << width << ": " << set.shown[i];
       found.push_back(set.lines[i].end);
     }
   }
   for (const std::uint32_t place : {8U, 11U, 12U, 14U, 15U}) {
-    EXPECT_NE(std::find(found.begin(), found.end(), place), found.end()) << place;
+    EXPECT_NE(std::ranges::find(found, place), found.end()) << place;
   }
 }
 
@@ -1726,7 +1725,7 @@ int CheckLines(const Set& set, TestMeasure& measure, const Setting& setup, const
   // What is on no line: spaces and line ends between words, and marks.
   const auto onNoLine = [&](std::size_t from, std::size_t end) {
     std::string left = WithoutMarks(text.substr(from, end - from));
-    return std::all_of(left.begin(), left.end(), IsBetweenWords);
+    return std::ranges::all_of(left, IsBetweenWords);
   };
   std::size_t before = 0;
   for (std::size_t i = 0; i < set.lines.size(); ++i) {
@@ -1904,11 +1903,11 @@ std::vector<PlainItem> PlainItemsOf(const std::string& text, TestMeasure& measur
     // Where an address may be broken, with nothing shown.
     const std::vector<std::size_t> addressBreaks = address ? bn::test::AddressBreaks(word) : std::vector<std::size_t>();
     for (std::size_t i = 0; i < word.size();) {
-      if (std::find(hyphens.begin(), hyphens.end(), i) != hyphens.end()) {
+      if (std::ranges::find(hyphens, i) != hyphens.end()) {
         box(i, PlainItem::Kind::kHyphen);
         from = i;
       }
-      if (std::find(addressBreaks.begin(), addressBreaks.end(), i) != addressBreaks.end()) {
+      if (std::ranges::find(addressBreaks, i) != addressBreaks.end()) {
         box(i, PlainItem::Kind::kAddress);
         from = i;
       }

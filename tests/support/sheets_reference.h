@@ -333,7 +333,7 @@ class SheetsReference {
 
   static bool HasWord(std::string_view list, std::string_view word) {
     const std::vector<std::string> words = Words(Lowered(list));
-    return std::find(words.begin(), words.end(), word) != words.end();
+    return std::ranges::find(words, word) != words.end();
   }
 
   static bool IsCss(std::string_view type) {
@@ -390,7 +390,7 @@ class SheetsReference {
     if (chain.size() > epub::DocumentSheets::kMaxDepth) {
       return epub::SheetLeftOut::kImportTooDeep;
     }
-    if (!import.nowhere && std::find(chain.begin(), chain.end(), import.name) != chain.end()) {
+    if (!import.nowhere && std::ranges::find(chain, import.name) != chain.end()) {
       return epub::SheetLeftOut::kImportLoop;
     }
     if (import.nowhere || !book_.Has(import.name)) {

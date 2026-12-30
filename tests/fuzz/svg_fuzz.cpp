@@ -128,7 +128,7 @@ class Room {
   // produce a different result from the others.
   void Litter() noexcept {
     constexpr std::string_view kLitter = "<>/'\"= #&;]au";
-    std::fill(bytes_.begin(), bytes_.end(), static_cast<std::uint8_t>(kLitter[passes_ % kLitter.size()]));
+    std::ranges::fill(bytes_, static_cast<std::uint8_t>(kLitter[passes_ % kLitter.size()]));
     ++passes_;
   }
 
@@ -321,7 +321,7 @@ Drawing Draw(std::string_view file, PictureSize page, unsigned turn, std::size_t
     // unchanged afterward.
     std::vector<std::uint8_t> strip((size.width * rows) + (2 * kGuardBytes), kGuard);
     const std::span<std::uint8_t> gray = std::span(strip).subspan(kGuardBytes, size.width * rows);
-    std::fill(gray.begin(), gray.end(), std::uint8_t{255});
+    std::ranges::fill(gray, std::uint8_t{255});
     std::vector<std::int16_t> cells(Filler::CellsFor(size.width, rows));
     Filler filler;
     BN_FUZZ_CHECK(filler.Begin(gray, size.width, static_cast<std::int32_t>(top), cells),
@@ -335,7 +335,7 @@ Drawing Draw(std::string_view file, PictureSize page, unsigned turn, std::size_t
         std::all_of(strip.begin(), strip.begin() + kGuardBytes, [](std::uint8_t byte) { return byte == kGuard; }) &&
             std::all_of(strip.end() - kGuardBytes, strip.end(), [](std::uint8_t byte) { return byte == kGuard; }),
         "something was written outside the strip");
-    std::copy(gray.begin(), gray.end(), drawing.picture.begin() + static_cast<std::ptrdiff_t>(top * size.width));
+    std::ranges::copy(gray, drawing.picture.begin() + static_cast<std::ptrdiff_t>(top * size.width));
     if (top == 0 || reading.leftOff) {
       drawing.reading = reading;
     } else {
@@ -478,9 +478,8 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   BN_FUZZ_CHECK((read.report.leftOut & ~whole.reading.report.leftOut) == 0,
                 "a reading with nothing to draw into says something was left out that the drawing does not");
   if (whole.reading.status == SvgStatus::kNotSvg) {
-    BN_FUZZ_CHECK(
-        std::all_of(whole.picture.begin(), whole.picture.end(), [](std::uint8_t pixel) { return pixel == 255; }),
-        "a file that is not a drawing was drawn");
+    BN_FUZZ_CHECK(std::ranges::all_of(whole.picture, [](std::uint8_t pixel) { return pixel == 255; }),
+                  "a file that is not a drawing was drawn");
   }
   return 0;
 }

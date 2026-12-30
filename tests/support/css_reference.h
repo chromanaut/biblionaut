@@ -282,7 +282,7 @@ class CssReference final : public epub::CssHandler {
   static char Lower(char ch) { return ch >= 'A' && ch <= 'Z' ? static_cast<char>(ch - 'A' + 'a') : ch; }
   static std::string Lowered(std::string_view text) {
     std::string out(text);
-    std::transform(out.begin(), out.end(), out.begin(), Lower);
+    std::ranges::transform(out, out.begin(), Lower);
     return out;
   }
   static bool IsSpace(char ch) { return ch == ' ' || ch == '\t' || ch == '\n' || ch == '\r' || ch == '\f'; }
@@ -326,7 +326,7 @@ class CssReference final : public epub::CssHandler {
       case epub::CssAttributeTest::kWord: {
         const std::vector<std::string> words = Words(is);
         return !value.empty() && Words(value).size() == 1 && Words(value).front() == value &&
-               std::find(words.begin(), words.end(), value) != words.end();
+               std::ranges::find(words, value) != words.end();
       }
       case epub::CssAttributeTest::kDash:
         return is == value || is.starts_with(value + "-");
@@ -360,7 +360,7 @@ class CssReference final : public epub::CssHandler {
       // classes.
       has.resize(std::min(has.size(), epub::CssCascade::kMaxClasses));
       for (const std::string& wanted : compound.classes) {
-        if (std::find(has.begin(), has.end(), wanted) == has.end()) {
+        if (std::ranges::find(has, wanted) == has.end()) {
           return false;
         }
       }
@@ -433,8 +433,7 @@ class CssReference final : public epub::CssHandler {
   }
 
   static void Settle(std::vector<Setting>& settings, epub::CssStyle& style) {
-    std::stable_sort(settings.begin(), settings.end(),
-                     [](const Setting& a, const Setting& b) { return a.order < b.order; });
+    std::ranges::stable_sort(settings, [](const Setting& a, const Setting& b) { return a.order < b.order; });
     style.set = 0;
     for (const Setting& setting : settings) {
       const auto property = std::size_t{std::to_underlying(setting.property)};

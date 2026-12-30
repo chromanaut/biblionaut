@@ -48,7 +48,7 @@ bool ReadSelector(std::string_view text, SvgSelector& selector) noexcept {
   } else {
     read.kind = SvgSelector::Kind::kElement;
   }
-  if (text.empty() || !BeginsName(text.front()) || !std::all_of(text.begin(), text.end(), InName)) {
+  if (text.empty() || !BeginsName(text.front()) || !std::ranges::all_of(text, InName)) {
     return false;
   }
   read.name = text;

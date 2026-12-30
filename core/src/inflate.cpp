@@ -266,7 +266,7 @@ Inflater::Built Inflater::Build(Code& code, std::span<const std::uint8_t> length
   // every entry whose index begins with the pattern, whatever bits follow,
   // gets the symbol.
   if (!code.fast.empty()) {
-    std::fill(code.fast.begin(), code.fast.end(), std::uint16_t{0});
+    std::ranges::fill(code.fast, std::uint16_t{0});
     std::uint32_t pattern = 0;
     std::size_t index = 0;
     for (unsigned length = 1; length <= kMaxCodeBits; ++length) {

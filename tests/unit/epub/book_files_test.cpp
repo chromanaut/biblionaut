@@ -118,7 +118,7 @@ TEST(ZipBookFiles, EndsADamagedEntryInTheSourcesError) {
   Bytes bytes = zip.Finish();
   // Changes one byte of the entry's data, so that its checksum fails.
   const std::string text = "h1 { margin";
-  const auto at = std::search(bytes.begin(), bytes.end(), text.begin(), text.end());
+  const auto at = std::ranges::search(bytes, text).begin();
   ASSERT_NE(at, bytes.end());
   *at = 'H';
   BookFixture book(bytes);

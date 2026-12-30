@@ -43,7 +43,7 @@ using epub::ImportStatus;
 // A reason as one word: "not-XML".
 std::string ReasonWord(std::uint8_t reason) {
   std::string word = epub::ImportReasonName(static_cast<epub::ImportReason>(reason));
-  std::replace(word.begin(), word.end(), ' ', '-');
+  std::ranges::replace(word, ' ', '-');
   return word;
 }
 
@@ -51,7 +51,7 @@ std::string ReasonWord(std::uint8_t reason) {
 // "cut-short".
 std::string StateWord(ChapterState state) {
   std::string word = epub::ChapterStateName(state);
-  std::replace(word.begin(), word.end(), ' ', '-');
+  std::ranges::replace(word, ' ', '-');
   return word;
 }
 

@@ -35,8 +35,8 @@ PagePictures::PagePictures(core::Storage& storage, core::Clock& clock, std::stri
       keptSink_(*this),
       recording_(*this) {
   if (folder.size() <= kLongestFolder) {
-    const auto suffix = std::copy(folder.begin(), folder.end(), scansPathBytes_.begin());
-    std::copy(kScansSuffix.begin(), kScansSuffix.end(), suffix);
+    const auto suffix = std::ranges::copy(folder, scansPathBytes_.begin()).out;
+    std::ranges::copy(kScansSuffix, suffix);
     scansPath_ = {scansPathBytes_.data(), folder.size() + kScansSuffix.size()};
     folder_ = scansPath_.substr(0, folder.size());
   }
@@ -718,7 +718,7 @@ bool PagePictures::Recording::Append(std::span<const std::uint8_t> bytes) noexce
   if (bytes.size() > kGatherBytes - owner_.copyHeld_ && !Flush()) {
     return false;
   }
-  std::copy(bytes.begin(), bytes.end(), owner_.gather_.get() + owner_.copyHeld_);
+  std::ranges::copy(bytes, owner_.gather_.get() + owner_.copyHeld_);
   owner_.copyHeld_ += bytes.size();
   return true;
 }

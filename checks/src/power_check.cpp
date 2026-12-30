@@ -300,7 +300,7 @@ void PowerCheck::KeepTailOf(std::uint32_t number) noexcept {
         // What the check kept begins partway through a line: it leaves
         // that line out.
         const std::span<const std::uint8_t> kept = std::span(tail_).first(tailLength_);
-        const auto newline = std::find(kept.begin(), kept.end(), std::uint8_t{'\n'});
+        const auto newline = std::ranges::find(kept, std::uint8_t{'\n'});
         tailSent_ = newline == kept.end() ? tailLength_ : static_cast<std::size_t>(newline - kept.begin()) + 1;
       }
     }
@@ -318,7 +318,7 @@ void PowerCheck::SendSomeOfTheTail() noexcept {
       tailNumber_ = 0;
     }
     const std::span<const std::uint8_t> rest = std::span(tail_).first(tailLength_).subspan(tailSent_);
-    const auto newline = std::find(rest.begin(), rest.end(), std::uint8_t{'\n'});
+    const auto newline = std::ranges::find(rest, std::uint8_t{'\n'});
     const auto length = static_cast<std::size_t>(newline - rest.begin());
     line.Text("| ").Bytes(rest.first(length));
     Say(line.View());

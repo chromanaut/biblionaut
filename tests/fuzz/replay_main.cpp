@@ -42,7 +42,7 @@ std::vector<std::filesystem::path> InputsNamedBy(int argc, char** argv) {
         inside.push_back(entry.path());
       }
     }
-    std::sort(inside.begin(), inside.end());
+    std::ranges::sort(inside);
     inputs.insert(inputs.end(), inside.begin(), inside.end());
   }
   return inputs;
@@ -69,7 +69,7 @@ int main(int argc, char** argv) {
     // engine does, so that a sanitizer catches a read past its end.
     const std::size_t size = bytes.size();
     const std::unique_ptr<std::uint8_t[]> data(new std::uint8_t[size]);
-    std::copy(bytes.begin(), bytes.end(), data.get());
+    std::ranges::copy(bytes, data.get());
     std::fprintf(stderr, "%s\n", path.string().c_str());
     (void)LLVMFuzzerTestOneInput(data.get(), size);
   }

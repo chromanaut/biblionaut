@@ -103,7 +103,7 @@ std::uint32_t Number16(std::span<const std::uint8_t> bytes, std::size_t at) {
 // Removes the next line from the front of `bytes` and returns it: what comes
 // before the first line end, or everything if there is none.
 std::span<const std::uint8_t> TakeLine(std::span<const std::uint8_t>& bytes) {
-  const auto end = std::find(bytes.begin(), bytes.end(), kLineEnd);
+  const auto end = std::ranges::find(bytes, kLineEnd);
   const auto length = static_cast<std::size_t>(end - bytes.begin());
   const std::span<const std::uint8_t> line = bytes.first(length);
   bytes = bytes.subspan(std::min(length + 1, bytes.size()));

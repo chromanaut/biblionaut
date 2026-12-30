@@ -2,6 +2,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -136,7 +137,7 @@ class NumberedRows final : public FrameRows {
   void Row(std::uint16_t row, std::span<std::uint8_t> codes) noexcept override {
     asked.push_back(row);
     const std::vector<std::uint8_t> made = CodesOf(row);
-    std::copy(made.begin(), made.end(), codes.begin());
+    std::ranges::copy(made, codes.begin());
   }
   std::vector<std::uint16_t> asked;
 };
@@ -162,7 +163,7 @@ class SlowRows final : public FrameRows {
   void Row(std::uint16_t row, std::span<std::uint8_t> codes) noexcept override {
     model_.WaitUntil(model_.NowUs() + us_);
     const std::vector<std::uint8_t> made = CodesOf(row);
-    std::copy(made.begin(), made.end(), codes.begin());
+    std::ranges::copy(made, codes.begin());
   }
 
  private:

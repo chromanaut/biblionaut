@@ -561,10 +561,9 @@ void CheckOutlinesThroughAMap(FontImage& fonts, const bn::test::CopyingByteMap& 
       OutlineGlyph same;
       const bool has = one.Find(codePoint, same);
       BN_FUZZ_CHECK(other.Find(codePoint, glyph) == has, "a glyph through a map that the whole image has not");
-      BN_FUZZ_CHECK(
-          !has || (glyph.index == same.index && glyph.advance == same.advance &&
-                   std::equal(glyph.outline.begin(), glyph.outline.end(), same.outline.begin(), same.outline.end())),
-          "not the glyph, or not the outline, that the whole image gives");
+      BN_FUZZ_CHECK(!has || (glyph.index == same.index && glyph.advance == same.advance &&
+                             std::ranges::equal(glyph.outline, same.outline)),
+                    "not the glyph, or not the outline, that the whole image gives");
     }
     fonts.ReleaseFaces();
     BN_FUZZ_CHECK(map.MappedBytes() == before && !fonts.OutlinesAt(number).Held(),

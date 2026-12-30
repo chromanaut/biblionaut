@@ -20,9 +20,9 @@ void PanelGhosts::AfterRefresh(core::RefreshMode mode, std::span<const std::uint
                                std::span<const std::uint8_t> after, std::uint8_t white) noexcept {
   before_ = now_;
   if (mode != core::RefreshMode::kFast) {
-    std::fill(carried_.begin(), carried_.end(), std::uint16_t{0});
-    std::fill(now_.begin(), now_.end(), std::uint16_t{0});
-    std::fill(wasBlack_.begin(), wasBlack_.end(), std::uint8_t{0});
+    std::ranges::fill(carried_, std::uint16_t{0});
+    std::ranges::fill(now_, std::uint16_t{0});
+    std::ranges::fill(wasBlack_, std::uint8_t{0});
     return;
   }
   for (std::size_t i = 0; i < now_.size(); ++i) {

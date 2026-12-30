@@ -273,8 +273,8 @@ std::vector<std::size_t> PagesThatChange(std::size_t documents, std::size_t earl
     pages.push_back((20 + (each * 88)) / 4096);
     pages.push_back((20 + (each * 88) + 87) / 4096);
   }
-  std::sort(pages.begin(), pages.end());
-  pages.erase(std::unique(pages.begin(), pages.end()), pages.end());
+  std::ranges::sort(pages);
+  pages.erase(std::ranges::unique(pages).begin(), pages.end());
   return pages;
 }
 
@@ -316,7 +316,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     if (given.size() < at + piece.size()) {
       given.resize(at + piece.size());
     }
-    std::copy(piece.begin(), piece.end(), given.begin() + static_cast<std::ptrdiff_t>(at));
+    std::ranges::copy(piece, given.begin() + static_cast<std::ptrdiff_t>(at));
   }
   Mend(given, (choices & 1U) != 0, (choices & 2U) != 0);
 

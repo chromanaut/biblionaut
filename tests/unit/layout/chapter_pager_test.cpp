@@ -1261,7 +1261,7 @@ TEST(ChapterPager, ReturnsEachBlocksLinesAsTheSetterLaysOutTheBlocksText) {
   EXPECT_EQ(at, all.size());
   // The chapter had some of everything to lay out.
   const auto any = [&all](std::uint8_t flag) {
-    return std::any_of(all.begin(), all.end(), [flag](const ChapterLine& line) { return line.Is(flag); });
+    return std::ranges::any_of(all, [flag](const ChapterLine& line) { return line.Is(flag); });
   };
   EXPECT_TRUE(any(bn::layout::kLineKept));
   EXPECT_TRUE(any(bn::layout::kLineLast));
@@ -1801,15 +1801,13 @@ TEST(ChapterPager, BreaksAWordWithTheHyphenatorTheSettingChoosesForItsRun) {
   f.rules.hyphenPenalty = 90'000'000;
   const Lines dear = f.LinesOf(0);
   EXPECT_EQ(f.setter.WordsAsked(), 6U);
-  EXPECT_TRUE(
-      std::none_of(dear.begin(), dear.end(), [](const ChapterLine& line) { return line.Is(bn::layout::kLineHyphen); }));
+  EXPECT_TRUE(std::ranges::none_of(dear, [](const ChapterLine& line) { return line.Is(bn::layout::kLineHyphen); }));
   f.rules.hyphenPenalty = 0;
   // And with no hyphenator for the run, the setter breaks no word.
   f.rules.hyphenator = nullptr;
   const Lines plain = f.LinesOf(0);
   EXPECT_EQ(f.setter.WordsAsked(), 0U);
-  EXPECT_TRUE(std::none_of(plain.begin(), plain.end(),
-                           [](const ChapterLine& line) { return line.Is(bn::layout::kLineHyphen); }));
+  EXPECT_TRUE(std::ranges::none_of(plain, [](const ChapterLine& line) { return line.Is(bn::layout::kLineHyphen); }));
 }
 
 TEST(ChapterPager, MarksALineThatIsWiderThanItsBlocksLinesMayBe) {
@@ -2213,8 +2211,8 @@ TEST(ChapterPager, SharesATablesColumnsByWhatTheirCellsNeed) {
   for (const Want& cell : want) {
     PagerFixture::Got got = f.Down({.block = cell.block, .into = 0});
     ASSERT_EQ(got.status, PagerStatus::kOk) << cell.block;
-    const auto line = std::find_if(got.lines.begin(), got.lines.end(),
-                                   [&cell](const ChapterLine& one) { return one.block == cell.block; });
+    const auto line =
+        std::ranges::find_if(got.lines, [&cell](const ChapterLine& one) { return one.block == cell.block; });
     ASSERT_NE(line, got.lines.end()) << cell.block;
     EXPECT_EQ(line->left, cell.left) << cell.block;
     EXPECT_EQ(line->room, cell.room) << cell.block;
@@ -2247,8 +2245,7 @@ TEST(ChapterPager, KeepsANumberOnOneLineInATableInsideAQuotation) {
         << number;
   }
   // The row ends where the quotation does.
-  const auto beside =
-      std::find_if(got.lines.begin(), got.lines.end(), [](const ChapterLine& line) { return line.block == 1; });
+  const auto beside = std::ranges::find_if(got.lines, [](const ChapterLine& line) { return line.block == 1; });
   ASSERT_NE(beside, got.lines.end());
   EXPECT_EQ(beside->left, 336 + 10 + 20);
   EXPECT_EQ(beside->left + beside->room, 1220 - 150);

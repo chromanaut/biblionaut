@@ -33,7 +33,7 @@ std::vector<std::string> FindDevices(std::span<const std::string_view> patterns)
     }
     globfree(&matches);
   }
-  std::sort(found.begin(), found.end());
+  std::ranges::sort(found);
   return found;
 }
 

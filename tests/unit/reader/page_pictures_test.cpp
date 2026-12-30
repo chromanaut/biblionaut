@@ -915,7 +915,7 @@ TEST(PagePictures, MakesAnOwnPictureAgainOnTheNextVisitWhereItsCopyFailed) {
   Bytes own(2048);
   std::vector<Bytes> shown;
   for (const bool made : {true, true, false}) {
-    std::fill(own.begin(), own.end(), std::uint8_t{0});
+    std::ranges::fill(own, std::uint8_t{0});
     std::span<std::uint8_t> room(own);
     std::uint32_t used = 0;
     fixture.pictures.Clear();
@@ -1361,7 +1361,7 @@ TEST(PagePictures, MakesAnOwnPictureAgainAtOnceWhereTheCachesCopyIsDamaged) {
     if (visit == 1) {
       ASSERT_NO_FATAL_FAILURE(DamageCachedRows(fixture.storage));
     }
-    std::fill(own.begin(), own.end(), std::uint8_t{0xAB});
+    std::ranges::fill(own, std::uint8_t{0xAB});
     std::span<std::uint8_t> room(own);
     std::uint32_t used = 0;
     fixture.pictures.Clear();
@@ -1393,7 +1393,7 @@ TEST(PagePictures, LeavesADamagedOwnPictureAsPaperWhereItCannotMakeItAgain) {
   fixture.pictures.NoBook();  // It holds the EPUB open while its book is open.
   ASSERT_EQ(fixture.storage.Remove("/pages/book.epub"), bn::core::StorageStatus::kOk);
   fixture.Open("/pages/book.bundle");
-  std::fill(own.begin(), own.end(), std::uint8_t{0xAB});
+  std::ranges::fill(own, std::uint8_t{0xAB});
   room = own;
   used = 0;
   ASSERT_EQ(fixture.pictures.AddOwn(0, 8, 8, room, used), 0U);
@@ -1416,7 +1416,7 @@ TEST(PagePictures, MakesADamagedOwnPictureAgainOnlyOnceAVisit) {
   fixture.storage.spoiledByte = static_cast<std::uint32_t>((3 * bn::draw::PictureCache::kSectorBytes) + 5);
   Bytes own(100);
   for (int visit = 0; visit < 2; ++visit) {
-    std::fill(own.begin(), own.end(), std::uint8_t{0xAB});
+    std::ranges::fill(own, std::uint8_t{0xAB});
     std::span<std::uint8_t> room(own);
     std::uint32_t used = 0;
     fixture.pictures.Clear();
@@ -1973,7 +1973,7 @@ TEST(PagePictures, StoresNoDrawingWhoseBytesHaveTheWrongChecksum) {
     ASSERT_TRUE(bn::test::PutPictureBook(fixture.storage, "/pages/book.epub", "/pages/book.bundle", files, {}, false));
     Bytes epub = fixture.storage.Contents("/pages/book.epub");
     const std::string_view mark = "here";
-    const auto at = std::search(epub.begin(), epub.end(), mark.begin(), mark.end());
+    const auto at = std::ranges::search(epub, mark).begin();
     ASSERT_NE(at, epub.end());
     *at = 'H';
     fixture.storage.Put("/pages/book.epub", epub);

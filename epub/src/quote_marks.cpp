@@ -265,7 +265,7 @@ QuoteMarks QuoteMarksOf(std::string_view tag) noexcept {
   std::array<char, 2> two{};
   std::size_t size = 0;
   if (LowerLetters(first, two)) {
-    std::copy(two.begin(), two.end(), small.begin());
+    std::ranges::copy(two, small.begin());
     size = 2;
   } else if (LowerLetters(first, small)) {
     size = 3;

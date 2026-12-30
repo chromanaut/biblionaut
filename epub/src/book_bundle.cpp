@@ -263,7 +263,7 @@ void BookBundler::BeginPass() noexcept {
   }
   // Every picture of this pass has an empty record until the pass meets its
   // file.
-  std::fill(records_.begin(), records_.end(), std::uint8_t{0});
+  std::ranges::fill(records_, std::uint8_t{0});
   cursor_ = {};
   ++passes_;
   stage_ = Stage::kPictures;

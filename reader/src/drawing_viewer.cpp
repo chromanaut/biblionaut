@@ -232,7 +232,7 @@ void DrawingViewer::FinishListing(core::StorageStatus status) noexcept {
     stream_.SendText(line.View());
     return;
   }
-  std::sort(names_.begin(), names_.end());
+  std::ranges::sort(names_);
   // Apply presses to the sorted list, wrapping in either direction.
   const int count = static_cast<int>(names_.size());
   const int first = (moves_ % count + count) % count;
@@ -681,7 +681,7 @@ std::span<const std::uint8_t> DrawingViewer::CacheStrip(std::size_t index) noexc
   stripRect_ = SheetRect(index);
   const std::size_t rowBytes = core::PixelRowBytes(stripRect_.columns, levels);
   const std::span<std::uint8_t> strip(stripPixels_.get(), std::size_t{stripRect_.rows} * rowBytes);
-  std::fill(strip.begin(), strip.end(), KeptWhite(bits, top));
+  std::ranges::fill(strip, KeptWhite(bits, top));
   // The rows of the cached copy that fall in the strip: rows of the panel for a
   // drawing, of the page for a picture.
   std::size_t from = 0;
@@ -866,7 +866,7 @@ bool DrawingViewer::StartPass(draw::Filler* filler) noexcept {
   const std::size_t width = size.width;
   const std::size_t rows = std::min<std::size_t>(kBandRows, size.height - bandTop_);
   const std::span<std::uint8_t> band(gray_.get(), width * rows);
-  std::fill(band.begin(), band.end(), std::uint8_t{255});
+  std::ranges::fill(band, std::uint8_t{255});
   if (!filler->Begin(band, width, static_cast<std::int32_t>(bandTop_),
                      {cells_.get(), draw::Filler::CellsFor(width, kBandRows)})) {
     return false;
@@ -983,7 +983,7 @@ bool DrawingViewer::StartReplay() noexcept {
   const std::size_t width = size.width;
   const std::size_t rows = std::min<std::size_t>(kBandRows, size.height - bandTop_);
   const std::span<std::uint8_t> band(gray_.get(), width * rows);
-  std::fill(band.begin(), band.end(), std::uint8_t{255});
+  std::ranges::fill(band, std::uint8_t{255});
   return filler_.Begin(band, width, static_cast<std::int32_t>(bandTop_),
                        {cells_.get(), draw::Filler::CellsFor(width, kBandRows)}) &&
          spool_->BeginBand(bandTop_ / kBandRows, {chunk_.get(), kReadBytes});
@@ -1060,7 +1060,7 @@ bool DrawingViewer::CardSpool::Append(std::span<const std::uint8_t> bytes) noexc
   if (gathered_ + bytes.size() > gather_.size() && !Flush()) {
     return false;
   }
-  std::copy(bytes.begin(), bytes.end(), gather_.subspan(gathered_, bytes.size()).begin());
+  std::ranges::copy(bytes, gather_.subspan(gathered_, bytes.size()).begin());
   gathered_ += bytes.size();
   bytesWritten += bytes.size();
   return gathered_ < gather_.size() || Flush();

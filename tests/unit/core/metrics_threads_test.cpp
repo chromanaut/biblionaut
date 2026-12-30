@@ -214,9 +214,9 @@ TEST(Gauge, ShowsItsValueBetweenTheLowestAndHighestWhileSeveralTasksSetIt) {
   // The setters' waits ensure that more lines show a value than the one line
   // that may have been formatted after the last Set().
   EXPECT_GT(shownWithValue, 1u) << "of " << linesFormatted << " lines; no line was formatted while the setters ran";
-  EXPECT_EQ(gauge.Min(), *std::min_element(lowestSet.begin(), lowestSet.end()));
-  EXPECT_EQ(gauge.Max(), *std::max_element(highestSet.begin(), highestSet.end()));
-  EXPECT_NE(std::find(lastSet.begin(), lastSet.end(), gauge.Last()), lastSet.end());
+  EXPECT_EQ(gauge.Min(), *std::ranges::min_element(lowestSet));
+  EXPECT_EQ(gauge.Max(), *std::ranges::max_element(highestSet));
+  EXPECT_NE(std::ranges::find(lastSet, gauge.Last()), lastSet.end());
 }
 
 }  // namespace

@@ -1364,8 +1364,8 @@ TEST_F(FaceMeasureTest, CountsEveryLineAWordCanBeBrokenIntoAsItIsDrawn) {
         bool unchanged = false;
         for (const PlainGlyph& glyph : whole) {
           unchanged = unchanged || (glyph.begin >= edges[first] && glyph.end <= edges[last + 1] &&
-                                    std::find(fromFirst.begin(), fromFirst.end(), glyph) != fromFirst.end() &&
-                                    std::find(toLast.begin(), toLast.end(), glyph) != toLast.end());
+                                    std::ranges::find(fromFirst, glyph) != fromFirst.end() &&
+                                    std::ranges::find(toLast, glyph) != toLast.end());
         }
         if (unchanged) {
           ++middles;

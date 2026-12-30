@@ -500,7 +500,7 @@ PageFinder::Found PageFinder::PagingDone() noexcept {
   // A copy, so that the pager can lay out the page after while the viewer draws
   // and shows this one.
   const std::span<const ChapterLine> lines = pager_->Lines();
-  std::copy(lines.begin(), lines.end(), lines_.get());
+  std::ranges::copy(lines, lines_.get());
   lineCount_ = lines.size();
   page_ = page;
   DropAhead();
@@ -629,7 +629,7 @@ void PageFinder::CopyAhead() noexcept {
     return;
   }
   const std::span<const ChapterLine> lines = pager_->Lines();
-  std::copy(lines.begin(), lines.end(), lines_.get());
+  std::ranges::copy(lines, lines_.get());
   lineCount_ = lines.size();
   // The finder keeps its page beside its lines, so that the pager is free to
   // lay out the page before.

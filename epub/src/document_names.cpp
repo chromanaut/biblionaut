@@ -37,7 +37,7 @@ DocumentNames::DocumentNames(std::span<std::uint8_t> memory) noexcept {
   }
 }
 
-void DocumentNames::Clear() noexcept { std::fill(bits_.begin(), bits_.end(), std::uint8_t{0}); }
+void DocumentNames::Clear() noexcept { std::ranges::fill(bits_, std::uint8_t{0}); }
 
 void DocumentNames::Add(Kind kind, std::uint64_t hash) noexcept {
   if (bits_.empty()) {
@@ -53,17 +53,16 @@ bool DocumentNames::Has(Kind kind, std::uint64_t hash) const noexcept {
     return true;
   }
   const std::array<std::uint32_t, 3> places = Places(std::to_underlying(kind), hash);
-  return std::all_of(places.begin(), places.end(), [this](std::uint32_t place) {
-    return ((std::uint32_t{bits_[place / 8]} >> (place % 8)) & 1U) != 0;
-  });
+  return std::ranges::all_of(
+      places, [this](std::uint32_t place) { return ((std::uint32_t{bits_[place / 8]} >> (place % 8)) & 1U) != 0; });
 }
 
 bool DocumentNames::MayMatch(const CssSelector& selector) const noexcept {
-  return std::all_of(selector.compounds.begin(), selector.compounds.end(), [this](const CssCompound& part) {
+  return std::ranges::all_of(selector.compounds, [this](const CssCompound& part) {
     return (part.element.empty() || Has(Kind::kElement, PathHash(part.element))) &&
            (part.id.empty() || Has(Kind::kId, NameHash(part.id))) &&
-           std::all_of(part.classes.begin(), part.classes.end(),
-                       [this](std::string_view name) { return Has(Kind::kClass, NameHash(name)); });
+           std::ranges::all_of(part.classes,
+                               [this](std::string_view name) { return Has(Kind::kClass, NameHash(name)); });
   });
 }
 

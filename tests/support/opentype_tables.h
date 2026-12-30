@@ -150,7 +150,7 @@ inline TableBytes LayoutTable(const std::vector<Script>& scripts, const std::vec
     TableBytes record;
     PutTag(record, scripts[s].tag);
     Put16(record, static_cast<std::uint32_t>(out.size() - scriptList));
-    std::copy(record.begin(), record.end(), out.begin() + static_cast<std::ptrdiff_t>(scriptRecords + (6 * s)));
+    std::ranges::copy(record, out.begin() + static_cast<std::ptrdiff_t>(scriptRecords + (6 * s)));
     // The offset of the script's default language, or 0 if it has none. Then
     // the record of its other language, if it has one, and then the languages
     // themselves.
@@ -191,7 +191,7 @@ inline TableBytes LayoutTable(const std::vector<Script>& scripts, const std::vec
     TableBytes record;
     PutTag(record, features[f].tag);
     Put16(record, static_cast<std::uint32_t>(out.size() - featureList));
-    std::copy(record.begin(), record.end(), out.begin() + static_cast<std::ptrdiff_t>(featureRecords + (6 * f)));
+    std::ranges::copy(record, out.begin() + static_cast<std::ptrdiff_t>(featureRecords + (6 * f)));
     Put16(out, 0);
     Put16(out, static_cast<std::uint32_t>(features[f].lookups.size()));
     for (const std::uint16_t lookup : features[f].lookups) {

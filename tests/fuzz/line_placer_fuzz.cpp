@@ -169,7 +169,7 @@ class Teller final : public bn::layout::GlyphSink {
 
 // Whether two lines' moves are the same, with or without their marks.
 bool SameSteps(const std::vector<Step>& one, const std::vector<Step>& other, bool marks) {
-  return std::equal(one.begin(), one.end(), other.begin(), other.end(), [marks](const Step& a, const Step& b) {
+  return std::ranges::equal(one, other, [marks](const Step& a, const Step& b) {
     return a.from == b.from && a.to == b.to && a.rise == b.rise && a.style == b.style && a.space == b.space &&
            (!marks || a.marks == b.marks);
   });
@@ -407,9 +407,8 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
                 "a line ends otherwise with other marks");
   BN_FUZZ_CHECK(marked.told == inPieces.told && SameSteps(marked.steps, inPieces.steps, false),
                 "a line's glyphs or moves are others with other marks");
-  BN_FUZZ_CHECK(
-      std::all_of(marked.steps.begin(), marked.steps.end(), [mark](const Step& step) { return step.marks == mark; }),
-      "a move of a line given one mark throughout is told with another");
+  BN_FUZZ_CHECK(std::ranges::all_of(marked.steps, [mark](const Step& step) { return step.marks == mark; }),
+                "a move of a line given one mark throughout is told with another");
 
   // Without justification, each glyph lies further left by the extra width
   // that the places between words before it receive. Each place receives

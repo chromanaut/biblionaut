@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <ranges>
 #include <span>
 #include <string_view>
 #include <vector>
@@ -77,10 +78,11 @@ inline void CheckContents(epub::Bundle& bundle, std::span<const std::uint8_t> ta
   }
   if (latest != epub::kBundleNoChapter) {
     const auto into = [latest](const epub::ContentsEntry& entry) { return entry.document == latest; };
-    nearest = latest == document
-                  ? static_cast<std::size_t>(std::ranges::find_if(wanted, into) - wanted.begin())
-                  : wanted.size() - 1 -
-                        static_cast<std::size_t>(std::find_if(wanted.rbegin(), wanted.rend(), into) - wanted.rbegin());
+    nearest =
+        latest == document
+            ? static_cast<std::size_t>(std::ranges::find_if(wanted, into) - wanted.begin())
+            : wanted.size() - 1 -
+                  static_cast<std::size_t>(std::ranges::find_if(std::views::reverse(wanted), into) - wanted.rbegin());
   }
   BN_FUZZ_CHECK(index.Nearest() == nearest, "the index found another entry for the document");
 

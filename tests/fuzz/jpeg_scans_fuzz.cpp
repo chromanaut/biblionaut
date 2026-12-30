@@ -527,7 +527,7 @@ class SecondWay {
           found = c;
         }
       }
-      if (found == components_.size() || std::find(chosen.begin(), chosen.end(), found) != chosen.end() ||
+      if (found == components_.size() || std::ranges::find(chosen, found) != chosen.end() ||
           (body[2 + (2 * i)] >> 4U) > 3 || (body[2 + (2 * i)] & 15U) > 3) {
         return false;
       }
@@ -553,7 +553,7 @@ class SecondWay {
         break;
       }
     }
-    if (std::find(chosen.begin(), chosen.end(), std::size_t{0}) == chosen.end()) {
+    if (std::ranges::find(chosen, std::size_t{0}) == chosen.end()) {
       return true;
     }
     if (++picture_.scans > JpegReader::kMostScans || !stepsDefined_[components_[0].steps]) {
@@ -602,7 +602,7 @@ class SecondWay {
         return false;
       }
       if (restart_ != 0 && unit % restart_ == 0) {
-        std::fill(last.begin(), last.end(), 0);
+        std::ranges::fill(last, 0);
       }
       for (std::size_t i = 0; i < chosen.size(); ++i) {
         const Component& c = components_[chosen[i]];

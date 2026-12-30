@@ -139,7 +139,7 @@ void BatteryLevel::FollowVoltage(const Reading& reading) noexcept {
   // voltage, so the higher one is the closer to the battery at rest. The
   // places not filled yet hold 0, and so come before every voltage.
   std::array<std::uint16_t, kVoltages> sorted = voltages_;
-  std::sort(sorted.begin(), sorted.end());
+  std::ranges::sort(sorted);
   const std::size_t unfilled = sorted.size() - voltageCount_;
   const std::uint8_t percent = PercentAtVoltage(*model_, sorted[unfilled + (voltageCount_ / 2)]);
   if (basis_ == Basis::kNone || percent < percent_ || percent >= percent_ + kLeastRise) {

@@ -195,8 +195,8 @@ static_assert(std::to_underlying(Case::kUpper) == 0 && std::to_underlying(Case::
 // it.
 template <std::size_t N>
 std::optional<std::uint32_t> RunMapped(const RunTable<N>& table, std::uint32_t character) noexcept {
-  const auto at = std::upper_bound(table.heads.begin(), table.heads.end(), character,
-                                   [](std::uint32_t c, std::uint32_t head) { return c < (head >> kFirstShift); });
+  const auto at = std::ranges::upper_bound(
+      table.heads, character, [](std::uint32_t c, std::uint32_t head) { return c < (head >> kFirstShift); });
   if (at == table.heads.begin()) {
     return std::nullopt;
   }

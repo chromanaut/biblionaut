@@ -13,7 +13,7 @@
 namespace bn::core {
 
 void SealSlot(const SlotKind& kind, std::uint32_t sequence, Slot slot) noexcept {
-  std::copy(kind.magic.begin(), kind.magic.end(), slot.begin());
+  std::ranges::copy(kind.magic, slot.begin());
   StoreLe16(slot.subspan<kSlotAtVersion, 2>(), kind.version);
   StoreLe32(slot.subspan<kSlotAtSequence, 4>(), sequence);
   StoreLe32(slot.subspan<kSlotAtChecksum, 4>(), Crc32(slot.first<kSlotAtChecksum>()));
@@ -88,7 +88,7 @@ SlotStatus SlotFile::Read(std::string_view path, Slot slot) noexcept {
     return newer.error();
   }
   if (newer->slot == 1) {
-    std::copy(read_.begin(), read_.end(), slot.begin());
+    std::ranges::copy(read_, slot.begin());
   }
   return SlotStatus::kOk;
 }

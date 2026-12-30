@@ -467,8 +467,8 @@ TEST(FontKerning, ReadsNothingFromOutsideATableThatIsCutShort) {
     damaged += kerning.damaged ? 1U : 0U;
     // Whatever pairs the code read from the rest contain only requested glyphs.
     for (const KernedPair& pair : kerning.pairs) {
-      ASSERT_TRUE(std::find(kGlyphs.begin(), kGlyphs.end(), pair.first) != kGlyphs.end()) << length;
-      ASSERT_TRUE(std::find(kGlyphs.begin(), kGlyphs.end(), pair.second) != kGlyphs.end()) << length;
+      ASSERT_TRUE(std::ranges::find(kGlyphs, pair.first) != kGlyphs.end()) << length;
+      ASSERT_TRUE(std::ranges::find(kGlyphs, pair.second) != kGlyphs.end()) << length;
     }
   }
   // The code reports every cut table as damaged except the shortest, which do

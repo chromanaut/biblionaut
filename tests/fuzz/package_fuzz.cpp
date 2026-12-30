@@ -381,8 +381,8 @@ std::vector<Answer> CheckPaths(Reading& reading) {
   BN_FUZZ_CHECK(bn::test::PathsOf(package, 6 + (asked.size() % 7)) == table, "a table copied in parts is another");
   BN_FUZZ_CHECK(paths.Use(documents, pictures, table), "a book's table of paths was refused");
   package.ForgetFiles();
-  std::fill(reading.packageMemory.begin(), reading.packageMemory.end(), std::uint8_t{0x55});
-  std::fill(reading.lentMemory.begin(), reading.lentMemory.end(), std::uint8_t{0x55});
+  std::ranges::fill(reading.packageMemory, std::uint8_t{0x55});
+  std::ranges::fill(reading.lentMemory, std::uint8_t{0x55});
   for (std::size_t i = 0; i < asked.size(); ++i) {
     BN_FUZZ_CHECK(AnswerOf(paths, asked[i]) == before[i], "a path is another chapter or picture than the package said");
     BN_FUZZ_CHECK(package.SpineIndexOf(asked[i]) == Package::kNotInSpine &&

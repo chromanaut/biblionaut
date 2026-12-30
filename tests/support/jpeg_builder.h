@@ -420,7 +420,7 @@ inline std::vector<std::uint8_t> JpegFile(const JpegPicture& picture, const Jpeg
           out.insert(out.end(), options.fill, 0xFF);
           out.push_back(0xFF);
           out.push_back(static_cast<std::uint8_t>(0xD0 + (restarts++ & 7U)));
-          std::fill(last.begin(), last.end(), 0);
+          std::ranges::fill(last, 0);
         }
         ++units;
         for (const std::size_t i : which) {
@@ -516,7 +516,7 @@ inline std::vector<std::uint8_t> JpegFile(const JpegPicture& picture, const Jpeg
           out.insert(out.end(), options.fill, 0xFF);
           out.push_back(0xFF);
           out.push_back(static_cast<std::uint8_t>(0xD0 + (restarts++ & 7U)));
-          std::fill(last.begin(), last.end(), 0);
+          std::ranges::fill(last, 0);
         }
         ++units;
         for (const std::size_t i : s.components) {

@@ -38,7 +38,7 @@ bool Is(std::span<const std::uint8_t, 4> name, const Name& wanted) noexcept {
 // A chunk's name is four letters, each uppercase or lowercase.
 bool IsName(std::span<const std::uint8_t, 4> name) noexcept {
   const std::string_view letters = core::TextOf(name);
-  return std::all_of(letters.begin(), letters.end(), core::IsAsciiLetter);
+  return std::ranges::all_of(letters, core::IsAsciiLetter);
 }
 
 // A chunk whose name begins with an uppercase letter is critical: a decoder
@@ -459,7 +459,7 @@ bool PngReader::StartData() noexcept {
   }
   inflater_.Reset(data_);
   // For the filters, the row above the first row is all zeros.
-  std::fill(row_.begin(), row_.end(), std::uint8_t{0});
+  std::ranges::fill(row_, std::uint8_t{0});
   filled_ = 0;
   stage_ = Stage::kRows;
   return true;
@@ -533,7 +533,7 @@ void PngReader::Unfilter(std::span<const std::uint8_t> bytes) noexcept {
       break;
     }
     default:  // None: the bytes as they are. FinishRow() rejects a filter that PNG does not have.
-      std::copy(bytes.begin(), bytes.end(), row.begin());
+      std::ranges::copy(bytes, row.begin());
       break;
   }
   left_ = left;

@@ -300,7 +300,7 @@ void ChapterPager::StepColumns() noexcept {
   // not read the columns page again.
   TableColumns kept{.first = rowTable_};
   const std::span<const epub::SegmentColumn> said = reader_.Columns();
-  std::copy(said.begin(), said.end(), kept.columns.begin());
+  std::ranges::copy(said, kept.columns.begin());
   kept.count = static_cast<std::uint8_t>(said.size());
   tables_[tableNext_] = kept;
   tableNext_ = (tableNext_ + 1) % tables_.size();

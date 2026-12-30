@@ -143,7 +143,7 @@ class Run {
   // Frees or resizes something that is not a piece in use.
   void Mistake(std::size_t number, bool resize) {
     std::uint8_t* at = NotAPiece(number);
-    if (at == nullptr || std::any_of(pieces_.begin(), pieces_.end(), [at](const Piece& p) { return p.at == at; })) {
+    if (at == nullptr || std::ranges::any_of(pieces_, [at](const Piece& p) { return p.at == at; })) {
       return;  // Nothing to misuse; or the address is a piece in use again, so using it is no mistake.
     }
     const std::uint32_t mistakesBefore = heap_.MisuseCount();
@@ -317,7 +317,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
 
   // The block, with a margin on either side.
   alignas(8) static std::array<std::uint8_t, kMargin + 8 + 24576 + kMargin> arena;
-  std::fill(arena.begin(), arena.end(), kMarginFill);
+  std::ranges::fill(arena, kMarginFill);
   const std::span<std::uint8_t> used = std::span(arena).first(kMargin + offset + blockBytes + kMargin);
   Run run(used, used.subspan(kMargin + offset, blockBytes));
   run.Check();

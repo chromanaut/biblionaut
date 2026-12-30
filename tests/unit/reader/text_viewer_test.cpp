@@ -441,7 +441,7 @@ TEST(TextViewer, JustifiesEveryLineOfAParagraphExceptTheLast) {
       for (const TextViewer::Placed& placed : glyphs) {
         across.push_back(placed.x);
       }
-      std::sort(across.begin(), across.end());
+      std::ranges::sort(across);
       for (std::size_t i = 1; i < across.size(); ++i) {
         EXPECT_LE(across[i] - across[i - 1], 23);
       }
@@ -1019,8 +1019,7 @@ TEST(TextViewer, ShowsAnEmptyPageWhenTheCardHasNoText) {
   EXPECT_EQ(fixture.viewer->Shown(), 1U);
   EXPECT_TRUE(fixture.viewer->AtEnd());
   EXPECT_TRUE(fixture.viewer->Glyphs().empty());
-  EXPECT_TRUE(std::all_of(fixture.display.shownLevels.begin(), fixture.display.shownLevels.end(),
-                          [](std::uint8_t level) { return level == 3; }));
+  EXPECT_TRUE(std::ranges::all_of(fixture.display.shownLevels, [](std::uint8_t level) { return level == 3; }));
   const std::vector<std::string> lines = fixture.Lines();
   ASSERT_EQ(lines.size(), 3U);
   EXPECT_EQ(lines[0], "text: the viewer cannot open /layout/paragraphs.txt (not found).");
@@ -1435,7 +1434,7 @@ TEST(TextViewer, SpreadsTheLeftoverWidthOfALineEvenlyAmongTheGapsBetweenItsWords
     for (const TextViewer::Placed& placed : glyphs) {
       across.push_back(placed.x);
     }
-    std::sort(across.begin(), across.end());
+    std::ranges::sort(across);
     // The first letter is on the left margin and the last its step short of
     // the right one: pixel 400 - 24 - 15.
     EXPECT_EQ(across.front(), kMargin) << line;
@@ -1448,7 +1447,7 @@ TEST(TextViewer, SpreadsTheLeftoverWidthOfALineEvenlyAmongTheGapsBetweenItsWords
     for (std::size_t i = 1; i < across.size(); ++i) {
       gaps.push_back(across[i] - across[i - 1]);
     }
-    const auto [least, most] = std::minmax_element(gaps.begin(), gaps.end());
+    const auto [least, most] = std::ranges::minmax_element(gaps);
     EXPECT_EQ(*most - *least, 1) << line;
     EXPECT_EQ(gaps.front(), gaps.back()) << line;
     const int common = gaps.front();

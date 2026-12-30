@@ -88,7 +88,7 @@ ZipStatus FindEndRecord(core::BlockFile& file, std::span<std::uint8_t, kEndRecor
     for (; at + kEndRecordBytes <= have; ++at) {
       const std::span<const std::uint8_t> candidate = std::span<const std::uint8_t>(chunk).subspan(at, kEndRecordBytes);
       if (IsEndRecord(candidate, std::uint64_t{position} + at, fileSize)) {
-        std::copy(candidate.begin(), candidate.end(), record.begin());
+        std::ranges::copy(candidate, record.begin());
         offset = position + static_cast<std::uint32_t>(at);
         found = true;
       }

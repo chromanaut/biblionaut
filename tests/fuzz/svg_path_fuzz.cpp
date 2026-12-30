@@ -210,7 +210,7 @@ Drawing Draw(std::string_view data, std::size_t piece, std::uint32_t commandsACa
     // unchanged afterward.
     std::vector<std::uint8_t> strip((kWidth * rows) + (2 * kGuardBytes), kGuard);
     const std::span<std::uint8_t> gray = std::span(strip).subspan(kGuardBytes, kWidth * rows);
-    std::fill(gray.begin(), gray.end(), std::uint8_t{255});
+    std::ranges::fill(gray, std::uint8_t{255});
     std::vector<std::int16_t> cells(Filler::CellsFor(kWidth, rows));
     Filler filler;
     BN_FUZZ_CHECK(filler.Begin(gray, kWidth, static_cast<std::int32_t>(top), cells),
@@ -262,7 +262,7 @@ Drawing Draw(std::string_view data, std::size_t piece, std::uint32_t commandsACa
         std::all_of(strip.begin(), strip.begin() + kGuardBytes, [](std::uint8_t byte) { return byte == kGuard; }) &&
             std::all_of(strip.end() - kGuardBytes, strip.end(), [](std::uint8_t byte) { return byte == kGuard; }),
         "something was written outside the strip");
-    std::copy(gray.begin(), gray.end(), drawing.picture.begin() + static_cast<std::ptrdiff_t>(top * kWidth));
+    std::ranges::copy(gray, drawing.picture.begin() + static_cast<std::ptrdiff_t>(top * kWidth));
 
     if (drawing.leftOff) {
       break;

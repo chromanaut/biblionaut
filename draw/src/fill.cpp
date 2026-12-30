@@ -72,7 +72,7 @@ bool Filler::Begin(std::span<std::uint8_t> gray, std::size_t width, std::int32_t
   current_ = {};
   cellsTouched_ = 0;
   pixelsVisited_ = 0;
-  std::fill(cells_.begin(), cells_.end(), std::int16_t{0});
+  std::ranges::fill(cells_, std::int16_t{0});
   // After the cells, for each row: the first and the last cell in use. A first
   // after the last means that the row has none.
   const std::size_t extents = width * rows;

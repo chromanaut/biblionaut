@@ -1366,7 +1366,7 @@ bool JpegReader::StartScans() noexcept {
   if (std::uint64_t{bufferWidth_} * rowsPerMcu_ > rowMemory_.size()) {
     return Fail(JpegStatus::kNoRoom);
   }
-  std::fill(averages_.begin(), averages_.end(), std::int16_t{0});
+  std::ranges::fill(averages_, std::int16_t{0});
   mcuY_ = 0;
   scanAt_ = 0;
   unitX_ = 0;

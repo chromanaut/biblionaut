@@ -43,17 +43,17 @@ std::vector<std::uint8_t> WithBlackRows(std::size_t firstBlack, std::size_t coun
 
 bool RowIsBlack(std::span<const std::uint8_t> picture, std::size_t row) {
   const std::span<const std::uint8_t> bytes = picture.subspan(row * kRowBytes, kRowBytes);
-  return std::all_of(bytes.begin(), bytes.end(), [](std::uint8_t byte) { return byte == 0x00; });
+  return std::ranges::all_of(bytes, [](std::uint8_t byte) { return byte == 0x00; });
 }
 
 bool RowIsBlackOfWidth(std::span<const std::uint8_t> picture, std::size_t rowBytes, std::size_t row) {
   const std::span<const std::uint8_t> bytes = picture.subspan(row * rowBytes, rowBytes);
-  return std::all_of(bytes.begin(), bytes.end(), [](std::uint8_t byte) { return byte == 0x00; });
+  return std::ranges::all_of(bytes, [](std::uint8_t byte) { return byte == 0x00; });
 }
 
 bool RowIsWhite(std::span<const std::uint8_t> picture, std::size_t row) {
   const std::span<const std::uint8_t> bytes = picture.subspan(row * kRowBytes, kRowBytes);
-  return std::all_of(bytes.begin(), bytes.end(), [](std::uint8_t byte) { return byte == 0xFF; });
+  return std::ranges::all_of(bytes, [](std::uint8_t byte) { return byte == 0xFF; });
 }
 
 struct SimFixture {
@@ -200,7 +200,7 @@ TEST(SimDisplay, AFullRefreshShowsTheNewPlaneAndKeepsThePanelBusyMeanwhile) {
 // Whether every pixel of a panel row has `level`.
 bool RowHasLevel(std::span<const std::uint8_t> levels, std::size_t row, std::uint8_t level) {
   const std::span<const std::uint8_t> pixels = levels.subspan(row * 800, 800);
-  return std::all_of(pixels.begin(), pixels.end(), [level](std::uint8_t pixel) { return pixel == level; });
+  return std::ranges::all_of(pixels, [level](std::uint8_t pixel) { return pixel == level; });
 }
 
 TEST(SimDisplay, TheGrayPassMovesThePixelsTheOldPlaneMarksTowardWhite) {
@@ -421,9 +421,7 @@ void StartFrom(SimFixture& fixture, const std::vector<std::uint8_t>& picture) {
   fixture.Finish();
 }
 
-bool Same(std::span<const std::uint8_t> a, const std::vector<std::uint8_t>& b) {
-  return std::equal(a.begin(), a.end(), b.begin(), b.end());
-}
+bool Same(std::span<const std::uint8_t> a, const std::vector<std::uint8_t>& b) { return std::ranges::equal(a, b); }
 
 // The X4's panel with its planes kept as the X3's are, by copying, at the size
 // the pictures in these tests are made for.
@@ -1039,7 +1037,7 @@ TEST(SimDisplay, OnTheT5ARefreshShowsTheNextImageIncludingItsGrays) {
   ASSERT_TRUE(levels.Start());
   const std::span<std::uint8_t> next = levels.NextImage();
   ASSERT_EQ(next.size(), bn::hw::LevelRowBytes(960) * 540);
-  EXPECT_TRUE(std::all_of(next.begin(), next.end(), [](std::uint8_t byte) { return byte == 0xFF; }));
+  EXPECT_TRUE(std::ranges::all_of(next, [](std::uint8_t byte) { return byte == 0xFF; }));
   // The first four pixels of row 10 at the four levels, black first.
   for (unsigned level = 0; level < 4; ++level) {
     SetLevel(next, level, 10, level);

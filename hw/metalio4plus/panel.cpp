@@ -325,7 +325,7 @@ void MeasureMetalio4PlusVcom() noexcept {
     return;
   }
   const std::span<std::uint8_t> idle(row, kE0470a14af.SentBytes());
-  std::fill(idle.begin(), idle.end(), DriveByte(Drive::kNone));
+  std::ranges::fill(idle, DriveByte(Drive::kNone));
   Metalio4PlusPanelSupply& supply = Supply();
   // Static, because it may have to keep a bus that has stopped, whose
   // interrupt may still come (S3PanelBus::Reclaim()).
@@ -350,7 +350,7 @@ void MeasureMetalio4PlusVcom() noexcept {
   std::array<unsigned, kVcomSettledReadings> last{};
   std::copy_n(readings.mv.begin() + static_cast<std::ptrdiff_t>(readings.count - last.size()), last.size(),
               last.begin());
-  std::sort(last.begin(), last.end());
+  std::ranges::sort(last);
   const unsigned middle = last[last.size() / 2];
   if (last.back() - last.front() > kVcomSettledMv || last.front() < kVcomLeastMv || last.back() > kVcomMostMv) {
     esp_rom_printf(

@@ -53,7 +53,7 @@ class Book {
   explicit Book(std::span<const std::uint8_t> file) {
     storage_.Put("/book.epub", test::FakeStorage::Bytes(file.begin(), file.end()));
     // The window starts filled with a pattern that is no entry's bytes.
-    std::fill(window_.begin(), window_.end(), std::uint8_t{0xA5});
+    std::ranges::fill(window_, std::uint8_t{0xA5});
     const bool opened = storage_.Start() == core::StorageStatus::kOk &&
                         directory.Open(storage_, "/book.epub", core::OpenMode::kRead) == core::StorageStatus::kOk &&
                         entries.Open(storage_, "/book.epub", core::OpenMode::kRead) == core::StorageStatus::kOk;

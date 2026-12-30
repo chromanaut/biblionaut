@@ -463,7 +463,7 @@ TEST(Package, ReadsTheNamesWhereTheDirectoryIsDamagedBeforeTheCover) {
   std::vector<std::uint8_t> file = builder.Finish();
   const std::string name = "b.png";
   // The last place that has the name is the directory's record of the entry.
-  const auto at = std::find_end(file.begin(), file.end(), name.begin(), name.end());
+  const auto at = std::ranges::find_end(file, name).begin();
   ASSERT_NE(at, file.end());
   *(at - 46) = 'X';
   PackageFixture f;
@@ -1046,7 +1046,7 @@ TEST(BookPaths, AnswersAsThePackageDoesOnceThePackageHasForgottenTheBooksFiles) 
   bn::epub::BookPaths paths;
   ASSERT_TRUE(paths.Use(4, 2, table));
   f.package->ForgetFiles();
-  std::fill(f.memory.begin(), f.memory.end(), std::uint8_t{0x55});
+  std::ranges::fill(f.memory, std::uint8_t{0x55});
   EXPECT_EQ(Answers(asked, paths), before);
   paths.Clear();
   EXPECT_EQ(Answers({"OEBPS/text/a.xhtml", "OEBPS/images/one.jpg"}, paths),
@@ -1171,7 +1171,7 @@ TEST(Package, KeepsAllButTheBooksFilesWhenItForgetsThem) {
   ASSERT_EQ(cover, "OEBPS/images/two.png");
   f.package->ForgetFiles();
   // The memory is free for another use.
-  std::fill(f.memory.begin(), f.memory.end(), std::uint8_t{0x55});
+  std::ranges::fill(f.memory, std::uint8_t{0x55});
   EXPECT_EQ(f.package->Status(), PackageStatus::kOk);
   EXPECT_EQ(f.package->Title(), "The Book");
   EXPECT_EQ(f.PathOf(f.package->Cover()), cover);
@@ -1204,12 +1204,12 @@ TEST(Package, ForgetsWhatItReadWhenItIsGivenOtherMemoryAndReadsTheNextBookThere)
   EXPECT_EQ(f.package->Title(), "");
   EXPECT_NE(f.package->Status(), PackageStatus::kOk);
   // The next book goes into the memory it was given, not the memory it had.
-  std::fill(f.memory.begin(), f.memory.end(), std::uint8_t{0x55});
+  std::ranges::fill(f.memory, std::uint8_t{0x55});
   ASSERT_EQ(f.package->Read(f.archive, f.entries, f.reader, f.xml), PackageStatus::kOk);
   EXPECT_GE(reinterpret_cast<const std::uint8_t*>(f.package->Spine().data()), other.data());
   EXPECT_LT(reinterpret_cast<const std::uint8_t*>(f.package->Spine().data()), other.data() + other.size());
   EXPECT_EQ(f.package->Spine().size(), 4u);
-  EXPECT_TRUE(std::all_of(f.memory.begin(), f.memory.end(), [](std::uint8_t byte) { return byte == 0x55; }));
+  EXPECT_TRUE(std::ranges::all_of(f.memory, [](std::uint8_t byte) { return byte == 0x55; }));
 }
 
 TEST(Package, ReadsTheOldWayOfWritingMetadata) {
@@ -1646,17 +1646,17 @@ TEST(Package, GivesBackTheLentBlockWithItsOwn) {
   f.package->UseMemory(f.memory, crooked);
   ASSERT_EQ(f.package->Read(f.archive, f.entries, f.reader, f.xml), PackageStatus::kOk);
   EXPECT_EQ(f.Checksum(), whole);
-  EXPECT_TRUE(std::any_of(lent.begin(), lent.end(), [](std::uint8_t byte) { return byte != 0; }));
+  EXPECT_TRUE(std::ranges::any_of(lent, [](std::uint8_t byte) { return byte != 0; }));
   f.package->ForgetFiles();
-  std::fill(lent.begin(), lent.end(), std::uint8_t{0x55});
-  std::fill(f.memory.begin(), f.memory.end(), std::uint8_t{0x55});
+  std::ranges::fill(lent, std::uint8_t{0x55});
+  std::ranges::fill(f.memory, std::uint8_t{0x55});
   EXPECT_EQ(f.package->SpineIndexOf("OEBPS/text/a.xhtml"), Package::kNotInSpine);
   EXPECT_EQ(f.package->Begin(f.archive, f.entries, f.reader, f.xml), PackageStatus::kNoMemory);
   // Given only its own block again, it leaves the other alone.
   f.package->UseMemory(f.memory);
   ASSERT_EQ(f.package->Read(f.archive, f.entries, f.reader, f.xml), PackageStatus::kOk);
   EXPECT_EQ(f.Checksum(), whole);
-  EXPECT_TRUE(std::all_of(lent.begin(), lent.end(), [](std::uint8_t byte) { return byte == 0x55; }));
+  EXPECT_TRUE(std::ranges::all_of(lent, [](std::uint8_t byte) { return byte == 0x55; }));
 }
 
 TEST(PackageChecksum, ReportsAnEntryThatItCannotRead) {

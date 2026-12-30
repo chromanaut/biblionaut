@@ -1764,8 +1764,8 @@ TEST(StyleStack, NamesTheValuesItReportsAndWhatItLeavesOut) {
     names.emplace_back(bn::epub::StyleLeftOutName(static_cast<StyleLeftOut>(kind)));
     EXPECT_NE(names.back(), "?");
   }
-  std::sort(names.begin(), names.end());
-  EXPECT_EQ(std::adjacent_find(names.begin(), names.end()), names.end()) << "each kind has a name of its own";
+  std::ranges::sort(names);
+  EXPECT_EQ(std::ranges::adjacent_find(names), names.end()) << "each kind has a name of its own";
 }
 
 }  // namespace

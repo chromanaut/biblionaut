@@ -299,7 +299,7 @@ bool ReadField(std::string_view word, BlockStyle& style) {
   if (equals == std::string_view::npos) {
     return false;
   }
-  const auto name = std::find(kFieldNames.begin(), kFieldNames.end(), word.substr(0, equals));
+  const auto name = std::ranges::find(kFieldNames, word.substr(0, equals));
   if (name == kFieldNames.end()) {
     return false;
   }
@@ -469,7 +469,7 @@ bool GiveLine(SegmentWriter& writer, std::string_view line, Described& described
       return false;
     }
     long long kind = 0;
-    if (const auto name = std::find(kKindNames.begin(), kKindNames.end(), words[1]); name != kKindNames.end()) {
+    if (const auto name = std::ranges::find(kKindNames, words[1]); name != kKindNames.end()) {
       kind = 1 + (name - kKindNames.begin());
     } else if (!Number(words[1], 1, 255, kind)) {
       return false;
@@ -519,7 +519,7 @@ bool GiveLine(SegmentWriter& writer, std::string_view line, Described& described
     return true;
   }
   if (what == "link") {
-    const auto name = words.size() < 3 ? kLinkNames.end() : std::find(kLinkNames.begin(), kLinkNames.end(), words[1]);
+    const auto name = words.size() < 3 ? kLinkNames.end() : std::ranges::find(kLinkNames, words[1]);
     if (name == kLinkNames.end() || !numbered(2, 1, 0, 65535) || !Unescape(After(line, 3), text)) {
       return false;
     }

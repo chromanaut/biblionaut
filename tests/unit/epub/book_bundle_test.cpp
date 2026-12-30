@@ -177,7 +177,7 @@ struct BookFixture {
     about.importer = 7;
     about.epubModified = 0x5B7A1234;
     const std::string madeBy = "tests";
-    std::copy(madeBy.begin(), madeBy.end(), about.madeBy.begin());
+    std::ranges::copy(madeBy, about.madeBy.begin());
     return about;
   }
 

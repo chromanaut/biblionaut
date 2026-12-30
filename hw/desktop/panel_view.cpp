@@ -147,6 +147,6 @@ void PanelView::PaintInverted(std::span<const std::uint8_t> shownLevels, std::ui
   }
 }
 
-void PanelView::Fill(std::uint32_t pixel) { std::fill(pixels_.begin(), pixels_.end(), pixel); }
+void PanelView::Fill(std::uint32_t pixel) { std::ranges::fill(pixels_, pixel); }
 
 }  // namespace bn::hw

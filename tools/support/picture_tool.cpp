@@ -314,7 +314,7 @@ int RunPictureTool(int argc, char** argv, PictureFormat& format) {
 
 std::string OneWord(std::string_view name) {
   std::string word(name);
-  std::replace(word.begin(), word.end(), ' ', '-');
+  std::ranges::replace(word, ' ', '-');
   return word;
 }
 

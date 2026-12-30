@@ -66,11 +66,11 @@ void TextViewer::Start() noexcept {
   for (std::size_t i = 0; i < fonts_.Faces(); ++i) {
     const draw::Face face = fonts_.FaceAt(i);
     if ((face.Role() == draw::FaceRole::kSerif || face.Role() == draw::FaceRole::kSans) && face.Style() == 0 &&
-        std::find(sizes_.begin(), sizes_.end(), face.Size()) == sizes_.end()) {
+        std::ranges::find(sizes_, face.Size()) == sizes_.end()) {
       sizes_.push_back(face.Size());
     }
   }
-  std::sort(sizes_.begin(), sizes_.end());
+  std::ranges::sort(sizes_);
   if (sizes_.empty()) {
     stream_.SendText("text: the fonts image has no regular serif or sans face.");
     Fail();
@@ -468,9 +468,8 @@ void TextViewer::BeginPlacing() noexcept {
   // are in order, so a binary search finds it.
   const std::uint32_t byte = at_.byte;
   const std::span<const layout::TextLine> lines = paragraph_.lines.Items();
-  const auto first = std::partition_point(lines.begin(), lines.end(), [byte](const layout::TextLine& line) {
-    return line.end <= byte && line.begin < byte;
-  });
+  const auto first = std::ranges::partition_point(
+      lines, [byte](const layout::TextLine& line) { return line.end <= byte && line.begin < byte; });
   lineAt_ = static_cast<std::size_t>(first - lines.begin());
   making_ = Making::kPlacing;
 }

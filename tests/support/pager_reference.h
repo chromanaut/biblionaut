@@ -325,8 +325,7 @@ using HandCells = std::map<std::uint32_t, HandCell>;
     while (!setter.Finish(block.carriedOn)) {
     }
     if (cut != nullptr && narrowed &&
-        std::any_of(gathered.text.begin(), gathered.text.end(),
-                    [](const layout::TextLine& line) { return line.cut; })) {
+        std::ranges::any_of(gathered.text, [](const layout::TextLine& line) { return line.cut; })) {
       cut->insert(number);
     }
     if (gathered.text.empty()) {

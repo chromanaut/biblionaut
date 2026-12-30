@@ -454,7 +454,7 @@ TEST(StorageCheck, FailsIfWhatItReadsBackIsNotWhatItWrote) {
       fixture.check.Tick();
     }
     FakeStorage::Bytes& data = fixture.storage.entries.at("/biblionaut-check/data.bin").data;
-    std::fill(data.begin(), data.end(), std::uint8_t{0});
+    std::ranges::fill(data, std::uint8_t{0});
     fixture.RunToTheEnd();
     EXPECT_EQ(fixture.check.CurrentState(), State::kFailed);
     EXPECT_EQ(fixture.check.FailedStep(), Step::kReadScattered);

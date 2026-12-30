@@ -7,6 +7,7 @@ import re
 import xml.etree.ElementTree as ET
 import zipfile
 import zlib
+from collections.abc import Callable
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
@@ -72,6 +73,38 @@ def tidy(element: ET.Element | None) -> str:
     return " ".join("".join(element.itertext()).split()) if element is not None else ""
 
 
+def names_cover(item: ET.Element) -> bool:
+    """Whether the names of a picture say that it is the cover: a word of its id or of its file's name begins with
+    "cover", and neither has the word "back"."""
+    names = [item.get("id") or "", unquote(urlsplit(item.get("href")).path).rsplit("/", 1)[-1]]
+
+    def has(pattern: str) -> bool:
+        return any(re.search(pattern, name, re.ASCII | re.IGNORECASE) for name in names)
+
+    return has(r"(?<![A-Z])cover") and not has(r"(?<![A-Z])back(?![A-Z])")
+
+
+def cover_of(items: list[ET.Element], metadata: ET.Element, full: Callable[[str], str]) -> ET.Element | None:
+    """The manifest's item that is the book's cover, or None. `full` resolves a reference of the package.
+
+    It is the item that the manifest marks, whatever its kind; or else the picture that <meta name="cover"> gives by
+    its id; or else the one that it gives by its path; or else the first picture made of pixels whose names say so.
+    """
+    marked = next((e for e in items if "cover-image" in (e.get("properties") or "").split()), None)
+    if marked is not None:
+        return marked
+    pictures = [e for e in items if kind_of_file(e) in ("jpeg", "png", "gif", "svg")]
+    content = next((e.get("content") for e in metadata.iter()
+                    if local(e.tag) == "meta" and e.get("name") == "cover" and e.get("content")), None)
+    ways = []
+    if content is not None:
+        ways.append(lambda e: e.get("id") == content)
+        if not urlsplit(content).scheme:
+            ways.append(lambda e: folded(full(e.get("href"))) == folded(full(content)))
+    ways.append(lambda e: kind_of_file(e) != "svg" and names_cover(e))
+    return next((e for way in ways for e in pictures if way(e)), None)
+
+
 def package_lines(path: Path) -> list[str]:
     """What bn-epub info should print for the book at `path`, except its last two lines.
 
@@ -124,13 +157,7 @@ def package_lines(path: Path) -> list[str]:
         info = found(item)
         return f"{info.header_offset} {info.file_size} {info.CRC:08x}" if info else None
 
-    cover = next((e for e in items if "cover-image" in (e.get("properties") or "").split()), None)
-    if cover is None:
-        meta = next((e for e in metadata.iter() if local(e.tag) == "meta" and e.get("name") == "cover"
-                     and e.get("content")), None)
-        named = by_id.get(meta.get("content")) if meta is not None else None
-        if named is not None and kind_of_file(named) in ("jpeg", "png", "gif", "svg"):
-            cover = named
+    cover = cover_of(items, metadata, full)
     lines.append(f"cover: {kind_of_file(cover)} {where(cover)}" if where(cover) else "cover: -")
     summed.append(f"cover: {kind_of_file(cover)} {entry(cover)}" if where(cover) else "cover: -")
     nav = next((e for e in items if "nav" in (e.get("properties") or "").split()), None)

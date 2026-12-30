@@ -14,6 +14,8 @@ from .registry import declared, TEXT, write
 
 # The version of the index's format that a seed must carry for the code to read it.
 LIBRARY_FORMAT = declared("books/include/books/library_index.h", "kLibraryFormat")
+# The version of the rules that look for a book's cover.
+COVER_RULES = declared("epub/include/epub/package.h", "kCoverRules")
 
 # Byte 0: 1 repairs every record; the open book is none, another one, or the
 # one of the first or the last record; its share is exact; the target adds a new
@@ -39,10 +41,10 @@ JPEG, SVG = 4, 7
 
 
 def record(name: str, title: str, author: str, percent: int, read: int, exact: int = 1,
-           epub: tuple[int, int] = (300_000, 0x5B214C00), cover: bytes = b"") -> bytes:
+           epub: tuple[int, int] = (300_000, 0x5B214C00), cover: bytes = b"", rules: int = COVER_RULES) -> bytes:
     """A record of the index, whole."""
     texts = [text.encode() for text in (name, title, author)]
-    head = b"BNLB" + struct.pack("<HBBIBBBB", LIBRARY_FORMAT, percent, exact, read, *map(len, texts), 0)
+    head = b"BNLB" + struct.pack("<HBBIBBBB", LIBRARY_FORMAT, percent, exact, read, *map(len, texts), rules)
     body = head + b"".join(text.ljust(room, b"\0") for text, room in zip(texts, (248, 120, 64)))
     body += struct.pack("<II", *epub) + cover
     body += bytes(508 - len(body))
@@ -82,6 +84,11 @@ def make() -> None:
     seed("covers-that-no-row-shows", 0, 0,
          record("svg.epub", "Drawn", "", 255, 0, cover=cover_of(SVG, 0, 1))
          + record("past.epub", "Past the Last", "", 255, 0, cover=cover_of(JPEG, 3, 3)))
+    seed("covers-looked-for-under-other-rules", 0, 0,
+         record("never.epub", "Never Opened", "Nobody", 255, 0, exact=0, rules=COVER_RULES - 1)
+         + record("cover.epub", "Covered", "Nobody", 255, 0, exact=0, cover=cover_of(JPEG, 2, 3), rules=COVER_RULES + 1))
+    seed("a-book-that-was-read-to-look-for-the-cover-of", OPEN_ANOTHER, 1,
+         record("whale.epub", "Moby-Dick", "Herman Melville", 42, 7, rules=COVER_RULES - 1) + emma)
     seed("a-book-opened-for-the-first-time", OPEN_LAST | ADD_FIRST, 1, whale + never)
     seed("two-places-free-and-two-books-to-write", OPEN_ANOTHER | ADD_FIRST, 1, bytes(512) + whale + bytes(512))
     seed("a-page-before-the-pass-has-ended", STEP_FIRST, 0,

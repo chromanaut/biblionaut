@@ -36,6 +36,7 @@ So as the library enters, the screen switcher passes it the open book (`SetOpen(
 - `Add()` also stores where the book's cover is in the EPUB, and the row then says that the book has one (`BookRow::cover`).
   `ReadCover()` reads that part of the record again when the library makes the [cover](library-cover.md), which costs one read for each book, so that the index does not have to hold it for every row.
   A book that has been opened needs none, because its bundle records the cover, so `Save()` leaves that part empty.
+  Only where the library reads the title of such a book again does its record have the cover, until the reader next leaves the book.
 - Where the viewer did not know how much had been read, the row and the record keep the percentage in the file.
 - Where the card fails to read the file, the index saves nothing, because it might write a second record of the same book.
   The library then calls no book new: a row without a record has only the file name.
@@ -77,6 +78,20 @@ The open book's record names the EPUB that its bundle was built from.
 A bundle made on a computer records the computer's time of the file, so the index uses the listing's time where the size is the same.
 Where the viewer did not know how much had been read, the index keeps the percentage in the file only if that is of an EPUB of the same size.
 
+### A cover that other rules looked for
+
+A firmware update can make the package reader find a cover in a book where it found none ([Which file is the cover](package.md#which-file-is-the-cover)).
+So each record keeps the version of the rules that looked for the book's cover (`epub::kCoverRules`).
+Where a record has no cover and its version is not the firmware's, `ReadStep()` marks the row as `changed`, as it does for an EPUB copied again.
+The row keeps its title, its percentage and whether it is new, the library reads the EPUB once more, and `Add()` writes the new record over the old one.
+
+- After an update that raises the version, that costs one reading of an EPUB for each book without a cover in its record, when the page with its row first shows.
+  A reading takes about 50 ms on an X4 (calculated, as for [new titles](screens.md#titles-of-new-books)).
+- A new book whose record has a cover keeps it, and the library does not read its EPUB.
+- A book that has been opened has no cover in its record, so the library reads its EPUB too.
+  Its bundle can be one that an earlier importer made, which stays without the cover until the reader opens the book, and [its row](library-cover.md#which-books-have-one) then takes the cover from the record.
+- The open book's EPUB is not read, because the viewer has made its bundle again if its import rules were others.
+
 If the device loses power before the reader goes back to the library, the index keeps the older percentage until the next visit.
 The book itself still opens where it was left, because the [place file](place-file.md) is separate.
 
@@ -95,13 +110,13 @@ Each is a slot (`core/slot_file.h`, [Storage](storage.md)), so a power loss whil
 | 12 | 1 | the length of the EPUB's file name |
 | 13 | 1 | the length of the title |
 | 14 | 1 | the length of the author |
-| 15 | 1 | zero |
+| 15 | 1 | the version of the rules that looked for the cover, or 0 where the record does not say |
 | 16 | 248 | the EPUB's file name |
 | 264 | 120 | the title |
 | 384 | 64 | the author |
 | 448 | 4 | the size of the EPUB, in bytes |
 | 452 | 4 | when the EPUB was last written, as the card records it |
-| 456 | 24 | the cover of a book never opened: where its file is in the EPUB, as [a bundle records it](bundle.md) |
+| 456 | 24 | the cover that the library found: where its file is in the EPUB, as [a bundle records it](bundle.md) |
 | 480 | 2 | the cover's number among the book's pictures |
 | 482 | 2 | how many pictures the book has |
 | 484 | 4 | the checksum of the EPUB's ZIP directory |
@@ -144,6 +159,7 @@ It checks the bound on each step's reads, that a later page reads one sector for
 It checks that a book never opened keeps its title and stays new until it is opened, that its row shows the title even where the card fails to store it, and that a full file gives up such books first.
 It checks that an EPUB of another size becomes a new book in the old one's record, that one copied again keeps its progress, that neither shows the percentage of an EPUB that it replaced, and that the open book's record is never lost to a changed one.
 It checks that a new book's record keeps its cover until the book is opened or its EPUB is replaced, that reading it back costs one read, and that a row has none where the card failed to store it.
+It checks that a record without a cover from other rules has its EPUB read once more, that the book keeps its progress and its place in the file, and that a record with a cover and the open book's are left alone.
 It checks that a pass tells the order when each book was read, and that the rows and the records written after that leave the order as it is.
 It checks that the index keeps the title of the open book's part until it forgets the book, cut at a character where it is too long.
 `tests/unit/reader/reading_order_test.cpp` checks the numbers that the order gives: the open book's, those of books that another EPUB has replaced, and which books it keeps where there are more than it has room for.

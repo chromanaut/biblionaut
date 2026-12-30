@@ -17,6 +17,7 @@
 #include "core/block_file.h"
 #include "core/slot_file.h"
 #include "core/storage.h"
+#include "epub/package.h"
 
 namespace bn::reader {
 
@@ -37,7 +38,8 @@ struct BookRow {
   // knew.
   std::optional<BookProgress::Share> share = std::nullopt;
   // The record was written from another file of that name, or from an earlier
-  // version of this one.
+  // version of this one, or it has no cover and other rules looked for one
+  // (LibraryRecord::coverRules).
   bool changed = false;
 
   // Whether the title is to be read from the EPUB.
@@ -50,9 +52,11 @@ struct LibraryRecord {
   std::string_view name = "";  // The EPUB's file name in the books folder.
   EpubStamp epub = {};         // The file that the record was written from.
   BookRow row = {};
-  // The cover of a book that has never been opened, or one that is not Shown().
-  // Its size of the EPUB is that of `epub`.
+  // The cover that the library found in the EPUB, or one that is not Shown(). Its
+  // size of the EPUB is that of `epub`.
   EpubCover cover = {};
+  // The version of the rules that looked for the cover.
+  std::uint8_t coverRules = epub::kCoverRules;
 };
 
 // The version of the format that this reads and writes.
@@ -91,6 +95,11 @@ void StoreLibraryRecord(const LibraryRecord& record, std::uint32_t read, core::S
 // the same size and another time is most likely the same file copied again: its
 // row keeps what the record has. Both rows are `changed` until Add() has their
 // title, which then replaces the record.
+//
+// Each record also keeps the version of the rules that looked for the book's cover
+// (epub::kCoverRules). Where a record has no cover and other rules looked for it,
+// the row is `changed` too, and keeps what the record has, so the library reads
+// that EPUB once more after an update that can find covers it did not find before.
 //
 // One pass over the file finds the place of the open book's record, and when each
 // book was read, by which the library lists the books (BeginOrder()). It keeps a

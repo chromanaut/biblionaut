@@ -204,6 +204,23 @@ def books(work: Path) -> list[Path]:
     add("untidy.epub", "deep/er/package.opf", package,
         {"deep/er/cover.xhtml": b"c", "deep/er/one.xhtml": b"1", "deep/er/two.xhtml": b"2", "deep/er/toc.ncx": b"n"})
 
+    # Covers that the package does not name as the standard asks: by the path
+    # of the picture, written in several ways, or by the names of a picture alone.
+    # Beside each are pictures that a looser rule would take.
+    pictures = {"OEBPS/art/a b.jpg": b"spaced", "OEBPS/art/plate.png": b"plate", "OEBPS/art/discover.jpg": b"word",
+                "OEBPS/art/back-cover.jpg": b"back", "OEBPS/art/My_Cover-2.JPG": b"front", "OEBPS/art/cover.svg": b"drawn"}
+    listed = "".join(f'<item id="p{number}" href="{name.removeprefix("OEBPS/").replace(" ", "%20")}"'
+                     f' media-type="image/{"svg+xml" if name.endswith("svg") else name.lower().rsplit(".", 1)[-1]}"/>\n'
+                     for number, name in enumerate(pictures))
+    for name, content in (("cover-by-path", "art/plate.png"), ("cover-by-another-path", "./art/x/../A%20B.jpg#top"),
+                          ("cover-by-a-drawings-path", "art/cover.svg"), ("cover-by-name", None),
+                          ("cover-by-name-past-a-page", "text"), ("cover-elsewhere", "https://example.com/art/plate.png")):
+        meta = f'<meta name="cover" content="{content}"/>' if content else ""
+        package = (f'<package xmlns="http://www.idpf.org/2007/opf"><metadata><title>{name}</title>{meta}</metadata>\n'
+                   '<manifest>\n<item id="text" href="cover.xhtml" media-type="application/xhtml+xml"/>\n'
+                   f'{listed}</manifest>\n<spine><itemref idref="text"/></spine></package>\n')
+        add(name + ".epub", "OEBPS/content.opf", package, {"OEBPS/cover.xhtml": b"<html/>", **pictures})
+
     # Media types written in other ways, and items that declare none: the
     # kind of such an item is the one its file's name ends in.
     package = ('<package xmlns="http://www.idpf.org/2007/opf"><metadata><title>Types</title></metadata>\n<manifest>\n'

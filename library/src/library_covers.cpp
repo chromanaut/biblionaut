@@ -68,7 +68,7 @@ void LibraryCovers::Begin(const Page& page) noexcept {
   size_ = page.room;
   rows_.fill(std::nullopt);
   due_.reset();
-  hasNew_.reset();
+  inRecord_.reset();
   used_ = 0;
   BeginLog();
   count_ = pictures_ == nullptr || bytes_.empty() ? 0 : std::min(page.books.size(), kMostRows);
@@ -111,7 +111,7 @@ void LibraryCovers::Expect(std::size_t row, const BookRow& known) noexcept {
   }
   rows_[row] = ui::RowPicture{};
   due_.set(row);
-  hasNew_.set(row, isNew);
+  inRecord_.set(row, isNew);
 }
 
 void LibraryCovers::BeginLog() noexcept {
@@ -129,7 +129,7 @@ bool LibraryCovers::BeginRow() noexcept {
     if (AtOpenBook() && openBundle_ != nullptr) {
       BeginCover(*openBundle_, openPath_, openSize_);
     } else {
-      stage_ = hasNew_[row_] ? Stage::kRecord : Stage::kOpen;
+      stage_ = inRecord_[row_] ? Stage::kRecord : Stage::kOpen;
     }
     return true;
   }
@@ -152,15 +152,15 @@ bool LibraryCovers::Step() noexcept {
       return false;
     case Stage::kRecord:
       if (const std::optional<EpubCover> cover = index_->ReadCover(row_)) {
-        newCover_ = *cover;
-        BeginCover(std::as_const(newCover_), BookPath(books_[row_].name), size_);
+        recorded_ = *cover;
+        BeginCover(std::as_const(recorded_), BookPath(books_[row_].name), RowRoom());
         return true;
       }
       LogFailure("the card failed");
       return EndRow(ui::RowPicture{});
     case Stage::kOpen:
       if (!OpenBundle()) {
-        return EndRow(NoCover());
+        return TryRecord();
       }
       stage_ = Stage::kOpening;
       return true;
@@ -171,9 +171,9 @@ bool LibraryCovers::Step() noexcept {
       }
       const ListedBook& book = books_[row_];
       if (!bundle.IsOpen() || bundle.Book().epubBytes != book.epub.bytes) {
-        return EndRow(NoCover());
+        return TryRecord();
       }
-      BeginCover(bundle, BookPath(book.name), AtOpenBook() ? openSize_ : size_);
+      BeginCover(bundle, BookPath(book.name), RowRoom());
       return true;
     }
     case Stage::kCover:
@@ -190,9 +190,20 @@ bool LibraryCovers::Step() noexcept {
         LogFailure(cover_.Why());
         return EndRow(ui::RowPicture{});
       }
-      return EndRow(NoCover());
+      return TryRecord();
   }
   return false;
+}
+
+bool LibraryCovers::TryRecord() noexcept {
+  const std::span<const BookRow> known = index_ != nullptr ? index_->Rows() : std::span<const BookRow>();
+  if (inRecord_[row_] || row_ >= known.size() || !known[row_].cover) {
+    return EndRow(NoCover());
+  }
+  CloseBook();
+  inRecord_.set(row_);
+  stage_ = Stage::kRecord;
+  return true;
 }
 
 bool LibraryCovers::OpenBundle() noexcept {

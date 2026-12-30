@@ -22,6 +22,7 @@ constexpr std::size_t kAtExact = 7;
 constexpr std::size_t kAtNameBytes = 12;
 constexpr std::size_t kAtTitleBytes = 13;
 constexpr std::size_t kAtAuthorBytes = 14;
+constexpr std::size_t kAtCoverRules = 15;
 constexpr std::size_t kAtName = 16;
 constexpr std::size_t kAtTitle = kAtName + kLibraryNameBytes;
 constexpr std::size_t kAtAuthor = kAtTitle + kLibraryTitleBytes;
@@ -97,6 +98,7 @@ void StoreLibraryRecord(const LibraryRecord& record, std::uint32_t read, core::S
   out[kAtNameBytes] = static_cast<std::uint8_t>(name.size());
   out[kAtTitleBytes] = static_cast<std::uint8_t>(title.size());
   out[kAtAuthorBytes] = static_cast<std::uint8_t>(author.size());
+  out[kAtCoverRules] = record.coverRules;
   Put(out, kAtName, name);
   Put(out, kAtTitle, title);
   Put(out, kAtAuthor, author);
@@ -131,6 +133,7 @@ bool LoadLibraryRecord(core::ConstSlot in, LibraryRecord& record, std::uint32_t&
                   .pictures = core::LoadLe16(in.subspan<kAtPictures, 2>()),
                   .epubBytes = record.epub.bytes,
                   .directoryChecksum = core::LoadLe32(in.subspan<kAtDirectoryChecksum, 4>())};
+  record.coverRules = in[kAtCoverRules];
   record.row = {.known = true,
                 .isNew = read == 0,
                 .cover = record.cover.Shown(),
@@ -401,7 +404,7 @@ void LibraryIndex::LookForRow(const ListedBook& book, std::size_t at, const Libr
   } else {
     Copy({.known = true, .isNew = true}, texts);
   }
-  texts.changed = record.epub != book.epub;
+  texts.changed = record.epub != book.epub || (!record.row.cover && record.coverRules != epub::kCoverRules);
   texts.at = static_cast<std::uint16_t>(at);
   texts.read = sameSize ? read : 0;
 }

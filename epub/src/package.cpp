@@ -30,12 +30,41 @@ constexpr std::string_view kPackageMediaType = "application/oebps-package+xml";
 
 // The flags that Package records for an item of the manifest, beside its
 // numbers.
-constexpr std::uint32_t kIsNav = 0x01;         // The package marks it as the EPUB 3 table of contents,
-constexpr std::uint32_t kIsCoverImage = 0x02;  // or the cover picture.
-constexpr std::uint32_t kWanted = 0x04;        // It is a document of the spine, the cover or a table of contents.
+constexpr std::uint32_t kIsNav = 0x01;           // The package marks it as the EPUB 3 table of contents,
+constexpr std::uint32_t kIsCoverImage = 0x02;    // or the cover picture.
+constexpr std::uint32_t kWanted = 0x04;          // It is a document of the spine, the cover or a table of contents.
+constexpr std::uint32_t kIsNamedAsCover = 0x08;  // Its names say that it is the cover (IsNamedAsCover()).
 
 bool IsPicture(MediaType type) noexcept {
   return type == MediaType::kJpeg || type == MediaType::kPng || type == MediaType::kGif || type == MediaType::kSvg;
+}
+
+// Whether `name` has a word that begins with `word`, in any case of ASCII
+// letters: no ASCII letter comes directly before it. If `whole`, the word ends
+// there too.
+bool HasWordFrom(std::string_view name, std::string_view word, bool whole) noexcept {
+  for (std::size_t at = 0; at + word.size() <= name.size(); ++at) {
+    const std::size_t end = at + word.size();
+    if ((at == 0 || !core::IsAsciiLetter(name[at - 1])) &&
+        (!whole || end == name.size() || !core::IsAsciiLetter(name[end])) &&
+        SameButForCase(std::string_view(name.data() + at, word.size()), word)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+// Whether the names of a picture say that it is the book's cover: its id or the
+// name of its file has a word that begins with "cover", such as "cover",
+// "my-cover" or "coverimage". "discover" and "backcover" have none. A picture with
+// the word "back" in either name is the back cover.
+bool IsNamedAsCover(std::string_view id, std::string_view path) noexcept {
+  const std::string_view folder = BookDirectory(path);
+  const std::string_view file(path.data() + folder.size(), path.size() - folder.size());
+  const auto has = [id, file](std::string_view word, bool whole) {
+    return HasWordFrom(id, word, whole) || HasWordFrom(file, word, whole);
+  };
+  return has("cover", false) && !has("back", true);
 }
 
 }  // namespace
@@ -307,12 +336,26 @@ void Package::StartInMetadata(std::string_view local, const XmlAttributes& attri
     }
   } else if (local == "meta") {
     // EPUB 2's way of naming the cover: <meta name="cover" content="the-id"/>.
+    // Some books give the picture's path there.
     std::string_view metaName;
     std::string_view content;
     if (!hasCoverId_ && attributes.Find("name", metaName) && metaName == "cover" &&
         attributes.Find("content", content) && !content.empty()) {
       coverId_ = NameHash(content);
       hasCoverId_ = true;
+      std::array<char, kMaxBookPath> path{};
+      const std::size_t length = ResolveBookPath(base_, content, path);
+      coverIdAsPath_ = length == 0 ? kNoHash : PathHash(std::string_view(path.data(), length));
+      if (!KeepsFiles() && pictureCount_ != 0) {
+        // The manifest can have listed that picture already.
+        coverNamedLate_ = true;
+        if (coverClue_ != CoverClue::kMark) {
+          coverClue_ = CoverClue::kNone;
+          cover_ = {};
+          coverPath_.reset();
+          coverPicture_ = kNotPicture;
+        }
+      }
     }
   }
   captureDepth_ = depth_;
@@ -344,6 +387,11 @@ void Package::ManifestItem(const XmlAttributes& attributes) noexcept {
   // An item that declares no media type has the kind that its name ends in.
   const std::string_view resolved(path.data(), length);
   const MediaType kind = type.empty() ? MediaTypeOfPath(resolved) : MediaTypeOf(type);
+  // No screen shows a drawing as the cover, and the manifest may list a picture
+  // of the cover after it.
+  if (IsPicture(kind) && kind != MediaType::kSvg && IsNamedAsCover(id, resolved)) {
+    flags = With(flags, kIsNamedAsCover);
+  }
   if (!KeepsFiles()) {
     NoteCover(NameHash(id), PathHash(resolved), kind, flags);
   } else if (!AddItem(NameHash(id), PathHash(resolved), kind, flags)) {
@@ -351,18 +399,33 @@ void Package::ManifestItem(const XmlAttributes& attributes) noexcept {
   }
 }
 
+Package::CoverClue Package::ClueOf(std::uint64_t idHash, std::uint64_t pathHash, MediaType type,
+                                   std::uint8_t flags) const noexcept {
+  if (Has(flags, kIsCoverImage)) {
+    return CoverClue::kMark;
+  }
+  if (!IsPicture(type)) {
+    return CoverClue::kNone;  // Some books give the id of the cover's page, not of its picture.
+  }
+  if (hasCoverId_ && idHash == coverId_) {
+    return CoverClue::kId;
+  }
+  if (pathHash == coverIdAsPath_) {
+    return CoverClue::kPath;
+  }
+  return Has(flags, kIsNamedAsCover) ? CoverClue::kName : CoverClue::kNone;
+}
+
 void Package::NoteCover(std::uint64_t idHash, std::uint64_t pathHash, MediaType type, std::uint8_t flags) noexcept {
   // The same choice as ResolveRest() makes among the files that it has kept.
   const bool picture = IsPicture(type);
-  const bool marked = Has(flags, kIsCoverImage) && !coverMarked_;
-  const bool listed = hasCoverId_ && idHash == coverId_ && !coverListed_;
-  if (marked || (listed && picture && !coverMarked_)) {
+  const CoverClue clue = ClueOf(idHash, pathHash, type, flags);
+  if (clue > coverClue_ && (clue == CoverClue::kMark || !coverNamedLate_)) {
+    coverClue_ = clue;
     cover_.type = type;
     coverPath_ = pathHash;
     coverPicture_ = picture ? pictureCount_ : kNotPicture;
   }
-  coverMarked_ = coverMarked_ || marked;
-  coverListed_ = coverListed_ || listed || !hasCoverId_;
   pictureCount_ += picture ? 1 : 0;
 }
 
@@ -449,13 +512,14 @@ void Package::Clear() noexcept {
   nav_ = {};
   ncx_ = {};
   coverId_ = 0;
+  coverIdAsPath_ = kNoHash;
   ncxId_ = 0;
   hasCoverId_ = false;
   hasNcxId_ = false;
   coverPicture_ = kNotPicture;
+  coverClue_ = CoverClue::kNone;
+  coverNamedLate_ = false;
   coverPath_.reset();
-  coverMarked_ = false;
-  coverListed_ = false;
   namesRead_ = false;
   cursor_ = {};
   looked_ = 0;
@@ -924,24 +988,19 @@ void Package::ResolveSpine() noexcept {
 }
 
 void Package::ResolveRest() noexcept {
-  // The cover is the item that the package marks as the cover picture, or
-  // failing that, the item that EPUB 2's <meta name="cover"> names, if it is
-  // a picture (some books name the cover's page there, not its picture).
-  // The tables of contents are the item marked as the nav, and the NCX that
-  // the spine names, or failing that the first item that is an NCX.
+  // The cover is the first item with the strongest clue (CoverClue). The tables
+  // of contents are the item marked as the nav, and the NCX that the spine names,
+  // or failing that the first item that is an NCX.
   for (std::uint32_t index = 0; index < itemCount_; ++index) {
     const Item& item = ItemAt(index);
-    if (Has(item.flags, kIsCoverImage) && cover_.item == kNoItem) {
+    const CoverClue clue = ClueOf(item.idLow | (std::uint64_t{item.idHigh} << 32U),
+                                  item.pathLow | (std::uint64_t{item.pathHigh} << 32U), item.type, item.flags);
+    if (clue > coverClue_) {
+      coverClue_ = clue;
       cover_.item = index;
     }
     if (Has(item.flags, kIsNav) && nav_.item == kNoItem) {
       nav_.item = index;
-    }
-  }
-  if (cover_.item == kNoItem && hasCoverId_) {
-    const std::uint32_t index = ItemWithId(coverId_);
-    if (index != kNoItem && IsPicture(ItemAt(index).type)) {
-      cover_.item = index;
     }
   }
   if (hasNcxId_) {

@@ -107,6 +107,19 @@ def make() -> None:
         .replace(b'href="text/ch2.xhtml"', b'href="Text/CH2.xhtml"'),
     )
 
+    # Covers that the metadata gives by their path, or that only their names give,
+    # before and after pictures that are not the cover; and metadata that comes
+    # after the manifest.
+    others = (b'<item id="back-cover" href="style.css" media-type="image/png"/>\n'
+              b'<item id="discover" href="notes.xhtml" media-type="image/gif"/>\n')
+    by_name = PACKAGE_2.replace(b'<meta name="cover" content="cover"/>\n', b"").replace(b"<manifest>\n", b"<manifest>\n" + others)
+    made("cover-by-name", 0x00, usual, by_name)
+    by_path = PACKAGE_2.replace(b'content="cover"', b'content="./cover%2Ejpg"').replace(b'id="cover"', b'id="c0"')
+    made("cover-by-path", 0x00, usual, by_path.replace(b"<manifest>\n", b"<manifest>\n" + others))
+    metadata = PACKAGE_2[PACKAGE_2.index(b"<metadata") : PACKAGE_2.index(b"<manifest>")]
+    made("cover-named-after-the-manifest", 0x00, usual,
+         PACKAGE_2.replace(metadata, b"").replace(b"<spine", metadata + b"<spine"))
+
     # The same kind of book, given as the bytes of a whole ZIP file.
     book = Zip()
     book.add("mimetype", b"application/epub+zip")

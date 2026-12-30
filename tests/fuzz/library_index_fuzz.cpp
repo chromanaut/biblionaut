@@ -33,7 +33,8 @@
 //   - a book is new if it has no record, or one with the number 0, or one
 //     written from an EPUB of another size, which shows nothing of the record;
 //   - a row asks for its title where the book has no record, or one written from
-//     another EPUB, and never for the open book's;
+//     another EPUB, or one without a cover that other rules than the firmware's
+//     looked for, and never for the open book's;
 //   - a row has a cover, and the index reads where it is, where a record written
 //     from the same EPUB says so of a file that a row can show;
 //   - the open book's row shows what the viewer knew, and the share in the file
@@ -86,6 +87,7 @@ constexpr std::size_t kAtRead = 8;
 constexpr std::size_t kAtNameBytes = 12;
 constexpr std::size_t kAtTitleBytes = 13;
 constexpr std::size_t kAtAuthorBytes = 14;
+constexpr std::size_t kAtCoverRules = 15;
 constexpr std::size_t kAtName = 16;
 constexpr std::size_t kAtTitle = 264;
 constexpr std::size_t kAtAuthor = 384;
@@ -106,6 +108,7 @@ struct Known {
   EpubStamp epub;
   std::uint32_t read = 0;
   Bytes cover;  // As the record has it, where a row can show it.
+  std::uint8_t coverRules = bn::epub::kCoverRules;
 };
 
 std::uint32_t Checksum(const std::uint8_t* slot) { return static_cast<std::uint32_t>(crc32(0, slot, kAtChecksum)); }
@@ -170,7 +173,8 @@ std::optional<Known> Load(const std::uint8_t* slot) {
               .isNew = Load32(slot + kAtRead) == 0,
               .epub = {.bytes = Load32(slot + kAtEpubBytes), .modified = Load32(slot + kAtEpubModified)},
               .read = Load32(slot + kAtRead),
-              .cover = LoadCover(slot + kAtCover)};
+              .cover = LoadCover(slot + kAtCover),
+              .coverRules = slot[kAtCoverRules]};
   if (percent != 255) {
     known.share = BookProgress::Share{.percent = percent, .exact = slot[kAtExact] != 0};
   }
@@ -220,8 +224,9 @@ struct Page {
       const bool another = !isOpen && known != nullptr && known->epub.bytes != books[i].epub.bytes;
       BN_FUZZ_CHECK(row.isNew == (known == nullptr || known->isNew || another),
                     "a book without a record, or with the number 0, or of another size, is new");
-      BN_FUZZ_CHECK(row.NeedsTitle() == (known == nullptr || (!isOpen && known->epub != books[i].epub)),
-                    "a row needs its title where the file is not the record's");
+      const bool lookAgain = known != nullptr && known->cover.empty() && known->coverRules != bn::epub::kCoverRules;
+      BN_FUZZ_CHECK(row.NeedsTitle() == (known == nullptr || (!isOpen && (known->epub != books[i].epub || lookAgain))),
+                    "a row needs its title where the file is not the record's, or its cover is to be looked for");
       BN_FUZZ_CHECK(row.cover == (known != nullptr && !isOpen && !another && !known->cover.empty()),
                     "a row has a cover where the record of its book says where it is");
       if (another) {

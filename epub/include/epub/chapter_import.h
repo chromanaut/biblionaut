@@ -254,9 +254,11 @@ inline constexpr std::size_t kImportLeftOutKinds = 2;
 // compute as CSS does the baseline of text inside a raised or lowered element,
 // the lines of a header cell, the indent of what is in a table, the height of
 // an empty element that has it in percent, and the sides of the blocks inside a
-// centered element. Version 17 records note boundaries and distinguishes
-// explicit note references and backlinks from inferred notes. Version 18
-// retains named families for embedded font selection.
+// centered element; 17 when the importer recorded note boundaries and
+// distinguished explicit note references and backlinks from inferred notes; 18
+// when it kept the names of font families, to select embedded fonts. It is 19
+// since the package reader finds the cover by its path or by its name in a book
+// that names it in no other way (epub/package.h, kCoverRules).
 // The first was 2 when a paragraph longer than a block may be
 // was continued in blocks after it; 3 when a letter and the marks after it were
 // composed (epub/mark_composer.h); 4 when a quotation (`q`) had the quotation
@@ -285,7 +287,7 @@ inline constexpr std::size_t kImportLeftOutKinds = 2;
 // pictures that a book hides with `visibility`, `opacity`, or a font size of
 // zero (epub/style_stack.h).
 inline constexpr std::uint16_t kImportTextRules = 17;
-inline constexpr std::uint16_t kImportVersion = 18;
+inline constexpr std::uint16_t kImportVersion = 19;
 
 // The record of a document of the spine that the importer does not import at
 // all, from its entry in the bundle's table. A document whose file the book

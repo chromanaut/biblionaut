@@ -39,6 +39,13 @@ enum class PackageExtent : std::uint8_t {
   kNamesAndCover,
 };
 
+// The version of the rules by which Package chooses a book's cover. A change by
+// which it finds a cover in a book where it found none raises this, and
+// kImportVersion (epub/chapter_import.h) too, because a bundle records the cover.
+// The library's index records this version with a book that has no cover
+// (books/library_index.h), and looks for the cover again where it is another.
+inline constexpr std::uint8_t kCoverRules = 1;
+
 // The name of a status, for diagnostics: "ok", "no container", ...
 const char* PackageStatusName(PackageStatus status) noexcept;
 
@@ -177,9 +184,10 @@ class Package final : private XmlHandler {
   // with kOk where the package names no title, no author and no cover, and with
   // kNotPackage where the XML goes wrong before the end of the metadata. Where
   // the book is damaged past that, it ends with kOk, and may have no cover. It
-  // also has none where only the metadata names the cover, and does so after a
-  // file of the manifest, which the format does not allow. Otherwise the cover is
-  // the one that a reading of the whole package finds.
+  // also has none where the metadata names the cover after a picture of the
+  // manifest, which the format does not allow, and the manifest marks none:
+  // the reading has kept nothing of that picture. Otherwise the cover is the one
+  // that a reading of the whole package finds.
   //
   // Returns kOk if there is anything to do.
   [[nodiscard]] PackageStatus Begin(ZipArchive& archive, core::BlockFile& entries, ZipEntryReader& reader,
@@ -275,6 +283,7 @@ class Package final : private XmlHandler {
   // The cover picture; the EPUB 3 table of contents, which is a document of
   // its own (the "nav"); and the EPUB 2 table of contents (the "NCX"). Each
   // is null if the package names none, or names a file that the book lacks.
+  // The cover is the file that the strongest CoverClue points to.
   const ZipEntry* Cover() const noexcept { return Present(cover_) ? &cover_.entry : nullptr; }
   MediaType CoverType() const noexcept { return cover_.type; }
   // The cover's index among the pictures, as PictureOf() counts them, or
@@ -325,6 +334,17 @@ class Package final : private XmlHandler {
     std::uint32_t item = 0xFFFFFFFFU;  // Its index in the manifest: kNoItem until Package knows it.
   };
 
+  // What tells Package that a file of the manifest is the cover, the weakest
+  // first. The cover is the file with the strongest clue, and the first of those
+  // that have it. All but the mark count only for a picture.
+  enum class CoverClue : std::uint8_t {
+    kNone = 0,
+    kName,  // Its id or its file's name says so, and it is not a drawing (IsNamedAsCover()).
+    kPath,  // EPUB 2's <meta name="cover"> gives its path, where the standard asks for its id.
+    kId,    // EPUB 2's <meta name="cover"> gives its id.
+    kMark,  // The manifest marks it, in EPUB 3's way: properties="cover-image".
+  };
+
   // Which piece of the reading comes next.
   enum class Stage : std::uint8_t {
     kIdle,  // None: nothing has begun, or it is over.
@@ -344,6 +364,8 @@ class Package final : private XmlHandler {
   enum class Looked : std::uint8_t { kFound, kMore, kMissing, kUnreadable };
 
   static constexpr std::uint32_t kNoItem = 0xFFFFFFFFU;
+  // The hash of no path: PathHash() has 48 bits.
+  static constexpr std::uint64_t kNoHash = ~std::uint64_t{0};
 
   bool Reading() const noexcept { return stage_ != Stage::kIdle; }
   bool KeepsFiles() const noexcept { return extent_ == PackageExtent::kAll; }
@@ -358,8 +380,10 @@ class Package final : private XmlHandler {
   void StartInContainer(std::string_view local, const XmlAttributes& attributes) noexcept;
   void StartInMetadata(std::string_view local, const XmlAttributes& attributes) noexcept;
   void ManifestItem(const XmlAttributes& attributes) noexcept;
+  // The strongest clue that this file of the manifest is the cover.
+  CoverClue ClueOf(std::uint64_t idHash, std::uint64_t pathHash, MediaType type, std::uint8_t flags) const noexcept;
   // For kNamesAndCover: counts a file of the manifest if it is a picture, and
-  // keeps its path if it is the cover.
+  // keeps its path if it is the cover, as far as the manifest has been read.
   void NoteCover(std::uint64_t idHash, std::uint64_t pathHash, MediaType type, std::uint8_t flags) noexcept;
   void SpineReference(const XmlAttributes& attributes) noexcept;
   void OutOfMemory() noexcept;
@@ -478,17 +502,18 @@ class Package final : private XmlHandler {
   Found nav_;
   Found ncx_;
   std::size_t coverPicture_ = kNotPicture;  // CoverPicture().
-  // For kNamesAndCover, which keeps no file of the manifest: the hash of the
-  // cover's path; whether the manifest has marked a file as the cover, and
-  // whether it may have listed the one that the metadata names already; and
-  // whether the reading has all that it will have of the title and the author.
-  std::optional<std::uint64_t> coverPath_;
-  bool coverMarked_ = false;
-  bool coverListed_ = false;
+  CoverClue coverClue_ = CoverClue::kNone;  // What tells Package that cover_ is the cover.
+  // For kNamesAndCover, which keeps no file of the manifest: whether the
+  // metadata named the cover after a picture of the manifest, so that only a mark
+  // counts; the hash of the cover's path; and whether the reading has all that it
+  // will have of the title and the author.
+  bool coverNamedLate_ = false;
   bool namesRead_ = false;
-  // The ids that the package names for the cover and the NCX, kept until
-  // Package matches the ids.
+  std::optional<std::uint64_t> coverPath_;
+  // What the metadata gives for the cover, as an id and as a path, and the id
+  // that the package names for the NCX, kept until Package matches them.
   std::uint64_t coverId_ = 0;
+  std::uint64_t coverIdAsPath_ = kNoHash;
   std::uint64_t ncxId_ = 0;
   bool hasCoverId_ = false;
   bool hasNcxId_ = false;

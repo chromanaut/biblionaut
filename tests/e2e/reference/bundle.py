@@ -17,7 +17,7 @@ from urllib.parse import unquote, urlsplit
 
 from support import expect
 
-from .package import entry_name, first_entries, folded, kind_of_file, local, package_lines, tidy
+from .package import cover_of, entry_name, first_entries, folded, kind_of_file, local, package_lines, tidy
 
 PAGE = 4096
 # The version of the format this reads.
@@ -172,13 +172,7 @@ def book_says(path: Path) -> dict:
     for item in items:
         if item.get("id"):
             by_id.setdefault(item.get("id"), item)
-    cover = next((e for e in items if "cover-image" in (e.get("properties") or "").split()), None)
-    if cover is None:
-        meta = next((e for e in metadata.iter() if local(e.tag) == "meta" and e.get("name") == "cover"
-                     and e.get("content")), None)
-        named = by_id.get(meta.get("content")) if meta is not None else None
-        if named is not None and kind_of_file(named) in PICTURES:
-            cover = named
+    cover = cover_of(items, metadata, full)
 
     spine = []
     # The paths table: each document's path, except that a file that the spine

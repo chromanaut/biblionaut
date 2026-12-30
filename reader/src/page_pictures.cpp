@@ -3,8 +3,11 @@
 #include <algorithm>
 #include <cstring>
 #include <expected>
-#include <new>
 #include <type_traits>
+
+#ifdef BN_PICTURE_JOBS
+#include <new>
+#endif
 
 #include "core/inflate.h"
 #include "epub/book_bundle.h"

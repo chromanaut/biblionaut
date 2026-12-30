@@ -1,0 +1,326 @@
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <string>
+#include <string_view>
+
+#include "core/date_time.h"
+#include "reader/book_menu.h"
+#include "reader/book_progress.h"
+#include "reader/reading_calendar.h"
+#include "reader/reading_stats.h"
+#include "ui/menu.h"
+
+namespace bn::reader {
+namespace {
+
+constexpr const char* kDailyTitle = "Daily reading";
+constexpr const char* kGoalTitle = "Daily goal";
+constexpr const char* kManageTitle = "Manage statistics";
+constexpr const char* kStatisticsTitle = "Reading statistics";
+enum Statistic : std::uint8_t {
+  kSessionTime,
+  kSessionPages,
+  kBookTime,
+  kBookPages,
+  kProgress,
+  kSpeed,
+  kChapterLeft,
+  kBookLeft,
+  kLifetimeTime,
+  kLifetimePages,
+  kLifetimeFinished,
+  kManageStats,
+  kStatisticCount
+};
+constexpr std::uint64_t kMinuteUs = 60'000'000;
+
+std::string Duration(std::uint64_t us) {
+  const auto minutes = us / kMinuteUs;
+  if (minutes == 0) {
+    return std::to_string(us / 1'000'000) + " sec";
+  }
+  if (minutes < 60) {
+    return std::to_string(minutes) + " min";
+  }
+  return std::to_string(minutes / 60) + "h " + std::to_string(minutes % 60) + "m";
+}
+
+std::string GoalLabel(std::uint8_t minutes) { return minutes == 0 ? "Off" : std::to_string(minutes) + " min"; }
+
+ui::MenuText DayText(ReadingStats::Day day, std::size_t daysAgo) {
+  if (day.number == 0) {
+    return {};
+  }
+  ui::MenuText row{.label = "Today", .value = Duration(day.timeUs)};
+  if (daysAgo == 1) {
+    row.label = "Yesterday";
+  } else if (daysAgo > 1) {
+    const auto date = core::TimeAfter2000((day.number - 1U) * ReadingCalendar::kSecondsPerDay);
+    row.label.assign(core::TextOfTime(date).data(), 10);
+  }
+  if (day.goalMinutes != 0) {
+    row.percent = BookProgress::PercentOf(day.timeUs, day.goalMinutes * kMinuteUs);
+    if (daysAgo == 0 && row.percent == 100) {
+      row.label = "Today (goal met)";
+    }
+  }
+  return row;
+}
+
+enum Summary : std::uint8_t { kWeekTime, kDaysRead, kCurrentStreak, kLongestStreak, kSummaryCount };
+
+std::string DayCount(std::uint16_t days) { return std::to_string(days) + (days == 1 ? " day" : " days"); }
+
+ui::MenuText WeekText(ReadingStats::Week week, std::size_t index) {
+  switch (index) {
+    case kWeekTime:
+      return {.label = "Time", .value = Duration(week.timeUs)};
+    case kDaysRead:
+      return {.label = "Days read", .value = std::to_string(week.days)};
+    case kCurrentStreak:
+      return {.label = "Current", .value = DayCount(week.current)};
+    case kLongestStreak:
+      return {.label = "Longest", .value = DayCount(week.longest)};
+    default:
+      return {};
+  }
+}
+
+std::string TimeLeft(std::uint64_t characters, std::uint64_t usPerCharacter) {
+  if (characters == 0) {
+    return "Done";
+  }
+  if (usPerCharacter == 0) {
+    return "Learning";
+  }
+  // Round an estimate to the nearest minute, keeping short passages distinct.
+  if (characters > (UINT64_MAX - kMinuteUs / 2) / usPerCharacter) {
+    return "Unavailable";
+  }
+  const auto us = characters * usPerCharacter;
+  return us < kMinuteUs ? "<1 min" : "~" + Duration(us + kMinuteUs / 2);
+}
+
+ui::MenuText StatisticAt(const BookMenu::Statistics& stats, std::size_t index) {
+  const auto& session = stats.totals.session;
+  const auto& book = stats.totals.book;
+  const auto& page = stats.progress;
+  switch (index) {
+    case kLifetimeTime:
+      return {.label = "Time", .value = Duration(stats.totals.lifetime.timeUs)};
+    case kLifetimePages:
+      return {.label = "Pages", .value = std::to_string(stats.totals.lifetime.pages)};
+    case kLifetimeFinished:
+      return {.label = "Books finished", .value = std::to_string(stats.totals.lifetime.finished)};
+    case kSessionTime:
+      return {.label = "Time", .value = Duration(session.timeUs)};
+    case kSessionPages:
+      return {.label = "Pages", .value = std::to_string(session.pages)};
+    case kBookTime:
+      return {.label = "Time", .value = Duration(book.timeUs)};
+    case kBookPages:
+      return {.label = "Pages", .value = std::to_string(book.pages)};
+    case kProgress:
+      if (page.share) {
+        return {.label = "Progress",
+                .value = (page.share->exact ? "" : "~") + std::to_string(page.share->percent) + "%",
+                .percent = page.share->percent};
+      }
+      return {.label = "Progress", .value = "Unavailable"};
+    default:
+      break;
+  }
+  // Divide first so the book's lifetime totals need no scaling up.
+  const auto pace = book.paceCharacters == 0 ? 0 : book.paceTimeUs / book.paceCharacters;
+  switch (index) {
+    case kSpeed:
+      if (pace == 0) {
+        return {.label = "Speed", .value = "Learning"};
+      }
+      if (pace > kMinuteUs) {
+        return {.label = "Speed", .value = "<1 char/min"};
+      }
+      return {.label = "Speed", .value = std::to_string((kMinuteUs + pace / 2) / pace) + " chars/min"};
+    case kChapterLeft:
+      return {.label = "Chapter", .value = page.chapterLeft ? TimeLeft(*page.chapterLeft, pace) : "Unavailable"};
+    case kBookLeft:
+      return {.label = "Book", .value = page.share ? TimeLeft(page.bookLeft, pace) : "Unavailable"};
+    default:
+      return {};
+  }
+}
+
+}  // namespace
+
+std::size_t BookMenu::SummaryStart() const noexcept {
+  return 1 + std::min<std::size_t>(ReadingCalendar::kDays, owner_.MenuDay(0).number);
+}
+
+std::string BookMenu::StatsTitle(std::uint16_t list) {
+  switch (list) {
+    case kDaily:
+      return kDailyTitle;
+    case kGoal:
+      return kGoalTitle;
+    case kManage:
+      return kManageTitle;
+    case kResetBook:
+      return "Reset this book?";
+    case kResetAll:
+      return "Clear all history?";
+    case kStatistics:
+      return kStatisticsTitle;
+    default:
+      return {};
+  }
+}
+
+std::size_t BookMenu::StatsCount(std::uint16_t list) const {
+  switch (list) {
+    case kDaily:
+      return SummaryStart() + kSummaryCount;
+    case kGoal:
+      return ReadingCalendar::kGoals.size();
+    case kManage:
+    case kResetBook:
+    case kResetAll:
+      return 2;
+    case kStatistics:
+      return kStatisticCount;
+    default:
+      return 0;
+  }
+}
+
+ui::MenuText BookMenu::StatsTextAt(std::uint16_t list, std::size_t index) const {
+  switch (list) {
+    case kDaily:
+      if (index == 0) {
+        return {.label = kGoalTitle, .value = GoalLabel(owner_.MenuDay(0).goalMinutes) + " " + ui::MenuText::kOpens};
+      }
+      if (const auto start = SummaryStart(); index >= start) {
+        return WeekText(owner_.MenuWeek(), index - start);
+      }
+      return DayText(owner_.MenuDay(index - 1), index - 1);
+    case kGoal:
+      return {.label = GoalLabel(ReadingCalendar::kGoals[index])};
+    case kManage:
+      if (index == 0) {
+        return {.label = "This book", .value = resetResult_ == ResetResult::kBook ? "Reset" : ui::MenuText::kOpens};
+      }
+      return {.label = "All history", .value = resetResult_ == ResetResult::kAll ? "Cleared" : ui::MenuText::kOpens};
+    case kResetBook:
+    case kResetAll:
+      if (index == 0) {
+        return {.label = "Cancel"};
+      }
+      return {
+          .label = list == kResetBook ? "Reset this book" : "Clear all history",
+          .second = list == kResetBook ? "Time, pages and speed" : "All books, days and streaks",
+          .third = resetResult_ == ResetResult::kFailed ? "Save failed. Try again." : "Keeps your reading position"};
+    case kStatistics:
+      if (index == kManageStats) {
+        return {.label = kManageTitle, .value = ui::MenuText::kOpens};
+      }
+      return StatisticAt(owner_.MenuStatistics(), index);
+    default:
+      return {};
+  }
+}
+
+std::string_view BookMenu::StatsVerb(std::uint16_t list) const {
+  switch (list) {
+    case kDaily:
+      return TheMenu().Mark() == 0 ? "Open" : "Done";
+    case kManage:
+      return "Open";
+    case kStatistics:
+      return TheMenu().Mark() == kManageStats ? "Open" : "Done";
+    default:
+      return "Choose";
+  }
+}
+
+ui::MenuItem BookMenu::StatsItemAt(std::uint16_t list, std::size_t index) const {
+  switch (list) {
+    case kDaily:
+      if (index == 0) {
+        return {.kind = ui::MenuItem::Kind::kList, .list = kGoal};
+      }
+      if (const auto start = SummaryStart(); index >= start) {
+        return {.heading = index == start || index == start + kCurrentStreak};
+      }
+      return {.bar = true};
+    case kGoal:
+      return {.kind = ui::MenuItem::Kind::kOption,
+              .current = ReadingCalendar::kGoals[index] == owner_.MenuDay(0).goalMinutes};
+    case kManage:
+      return {.kind = ui::MenuItem::Kind::kList, .list = index == 0 ? kResetBook : kResetAll};
+    case kResetBook:
+    case kResetAll:
+      return {.second = index == 1, .third = index == 1};
+    case kStatistics:
+      if (index == kManageStats) {
+        return {.kind = ui::MenuItem::Kind::kList, .list = kManage};
+      }
+      return {
+          .bar = index == kProgress,
+          .heading = index == kSessionTime || index == kBookTime || index == kChapterLeft || index == kLifetimeTime};
+    default:
+      return {};
+  }
+}
+
+ui::MenuAfter BookMenu::StatsChoose(std::uint16_t list, std::size_t index) {
+  switch (list) {
+    case kGoal:
+      owner_.MenuChooseGoal(ReadingCalendar::kGoals[index]);
+      return ui::MenuAfter::kUp;
+    case kResetBook:
+    case kResetAll:
+      if (index == 0) {
+        return ui::MenuAfter::kUp;
+      }
+      if (!owner_.MenuResetStats(list == kResetBook ? ReadingStats::Scope::kBook : ReadingStats::Scope::kAll)) {
+        resetResult_ = ResetResult::kFailed;
+        return ui::MenuAfter::kStay;
+      }
+      resetResult_ = list == kResetBook ? ResetResult::kBook : ResetResult::kAll;
+      return ui::MenuAfter::kUp;
+    case kDaily:
+    case kStatistics:
+      return ui::MenuAfter::kUp;
+    default:
+      return ui::MenuAfter::kStay;
+  }
+}
+
+ui::MenuHeading BookMenu::StatsHeadingAt(std::uint16_t list, std::size_t index) const {
+  if (list == kDaily) {
+    const auto start = SummaryStart();
+    if (index == start) {
+      return {.text = "Last 7 days"};
+    }
+    if (index == start + kCurrentStreak) {
+      return {.text = "Reading streaks"};
+    }
+  }
+  if (list == kStatistics) {
+    switch (index) {
+      case kSessionTime:
+        return {.text = "This session"};
+      case kBookTime:
+        return {.text = "This book"};
+      case kLifetimeTime:
+        return {.text = "Lifetime"};
+      case kChapterLeft:
+        return {.text = "Time left"};
+      default:
+        break;
+    }
+  }
+  return {};
+}
+
+}  // namespace bn::reader

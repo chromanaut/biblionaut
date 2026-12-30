@@ -21,6 +21,7 @@
 #include "reader/listed_book.h"
 #include "reader/reading_order.h"
 #include "reader/reading_stats.h"
+#include "reader/stats_store.h"
 #include "reader/workspace.h"
 
 namespace bn::reader {
@@ -324,8 +325,7 @@ class BookShelf final {
   std::size_t chapters_ = 0;
 
   // Where the book was left, and the place of the page shown.
-  std::variant<std::monostate, epub::PlaceFile, ReadingStats::File, ReadingStats::DailyFile, ReadingStats::LifetimeFile>
-      records_;
+  std::variant<std::monostate, epub::PlaceFile, StatsStore> records_;
   epub::SavedPlace left_;     // Where it was left, as read.
   bool hasSaved_ = false;     // A place of the book is saved:
   epub::SavedPlace saved_;    // this one.

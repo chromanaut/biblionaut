@@ -49,12 +49,13 @@ add_library(bn_reader_base STATIC
   src/pagination_key.cpp
   src/reader_settings.cpp
   src/reading_order.cpp
+  src/reading_calendar.cpp
   src/reading_stats.cpp
-  src/reading_stats_file.cpp
   src/settings_file.cpp
   src/settings_keeper.cpp
   src/settings_session.cpp
   src/shelf_importer.cpp
+  src/stats_store.cpp
   src/storage_meter.cpp)
 target_include_directories(bn_reader_base PUBLIC include)
 # A definition that a header of the reader reads goes on bn_reader_base, which
@@ -85,6 +86,7 @@ add_library(bn_reader STATIC
   src/about.cpp
   src/app.cpp
   src/book_menu.cpp
+  src/book_menu_stats.cpp
   src/book_viewer.cpp
   src/clock_menu.cpp
   src/controls_viewer.cpp

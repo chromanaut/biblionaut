@@ -7,9 +7,8 @@
 #include <string_view>
 
 #include "core/date_time.h"
-#include "core/slot_file.h"
-#include "core/storage.h"
 #include "epub/bundle.h"
+#include "reader/reading_calendar.h"
 
 namespace bn::reader {
 
@@ -23,60 +22,15 @@ class ReadingStats final {
   static constexpr std::uint64_t kCheckpointUs = 180'000'000;
 
   enum class Scope : std::uint8_t { kBook, kAll };
-  struct Totals;
+  using Day = ReadingCalendar::Day;
+  using Week = ReadingCalendar::Week;
 
-  // The shelf shares this space with the place file. Neither keeps an open
-  // handle between calls.
-  class File final {
-   public:
-    explicit File(core::Storage& storage) noexcept : storage_(storage) {}
-    [[nodiscard]] bool Load(ReadingStats& stats, std::string_view name) noexcept;
-    [[nodiscard]] bool Save(ReadingStats& stats, std::string_view name, bool force, std::uint64_t now) noexcept;
-    [[nodiscard]] bool Reset(ReadingStats& stats, std::string_view name) noexcept;
-
-   private:
-    bool Write(ReadingStats& stats, std::string_view name, const Totals& totals) noexcept;
-    core::Storage& storage_;
-    core::SlotFile file_{storage_, {.magic = {'B', 'N', 'R', 'S'}, .version = 1}};
-    std::array<std::uint8_t, core::kSlotBytes> slot_{};
-  };
-
-  // Days are numbered from 1 (1 January 2000). Zero means no local date.
-  static constexpr std::size_t kDays = 7;
-  static constexpr std::uint32_t kSecondsPerDay = 86'400;
-  static constexpr std::array<std::uint8_t, 8> kGoals = {0, 5, 10, 15, 20, 30, 45, 60};
-  struct Day {
-    std::uint64_t timeUs = 0;
-    std::uint16_t number = 0;
-    std::uint8_t goalMinutes = 0;
-  };
-
-  struct Week {
-    std::uint64_t timeUs = 0;
-    std::uint16_t current = 0;
-    std::uint16_t longest = 0;
-    std::uint8_t days = 0;
-  };
-  Week LastWeek(std::uint64_t now) const noexcept;
-
-  class DailyFile final {
-   public:
-    explicit DailyFile(core::Storage& storage) noexcept : storage_(storage) {}
-    [[nodiscard]] bool Load(ReadingStats& stats) noexcept;
-    [[nodiscard]] bool Save(ReadingStats& stats) noexcept;
-
-   private:
-    core::Storage& storage_;
-    core::SlotFile file_{storage_, {.magic = {'B', 'N', 'R', 'D'}, .version = 1}};
-    std::array<std::uint8_t, core::kSlotBytes> slot_{};
-  };
-
-  // Anchor local time on card startup and after a clock edit. Elapsed time stays monotonic.
-  void StartCalendar(const core::DateTime& local, std::uint64_t now) noexcept;
-  bool HasCalendar() const noexcept { return localUs_ != 0; }
-  bool GoalChanged() const noexcept { return goalChanged_; }
-  void ChooseGoal(std::uint8_t minutes) noexcept;
+  void StartCalendar(const core::DateTime& local, std::uint64_t now) noexcept { calendar_.Start(local, now); }
+  bool HasCalendar() const noexcept { return calendar_.Started(); }
+  bool GoalChanged() const noexcept { return calendar_.GoalChanged(); }
+  void ChooseGoal(std::uint8_t minutes) noexcept { calendar_.ChooseGoal(minutes); }
   Day DayAt(std::uint64_t now, std::size_t daysAgo) const noexcept;
+  Week LastWeek(std::uint64_t now) const noexcept;
 
   struct Totals {
     std::uint64_t timeUs = 0;
@@ -91,22 +45,6 @@ class ReadingStats final {
     std::uint64_t pages = 0;
     std::uint64_t finished = 0;
   };
-  class LifetimeFile final {
-   public:
-    explicit LifetimeFile(core::Storage& storage) noexcept : storage_(storage) {}
-    [[nodiscard]] bool Load(ReadingStats& stats) noexcept;
-    [[nodiscard]] bool Save(ReadingStats& stats, std::string_view name, bool force, std::uint64_t now) noexcept;
-    [[nodiscard]] bool Reset(ReadingStats& stats) noexcept;
-
-   private:
-    bool Write(const Lifetime& totals, std::uint32_t generation, std::string_view finish = {}, std::uint32_t bytes = 0,
-               std::uint32_t directory = 0) noexcept;
-    bool RepairFinish(std::uint32_t generation) noexcept;
-    core::Storage& storage_;
-    std::optional<core::SlotFile> file_;
-    std::array<std::uint8_t, core::kSlotBytes> slot_{};
-  };
-
   struct Snapshot {
     Totals session;
     Totals book;
@@ -126,6 +64,12 @@ class ReadingStats final {
   Snapshot Read(std::uint64_t now) const noexcept;
 
  private:
+  friend class StatsStore;
+  // A qualifying visit becomes a lifetime count before the flag reaches
+  // the book file. Only the pending state adds to the displayed count.
+  enum class Finish : std::uint8_t { kNone, kPending, kCounted, kSaved };
+  void ClearHistory() noexcept;
+  void ClearBook() noexcept;
   struct Book {
     std::uint64_t name = 0;
     std::uint32_t bytes = 0;
@@ -135,9 +79,7 @@ class ReadingStats final {
     std::uint64_t savedPaceUs = 0;
     std::uint64_t attemptedUs = 0;
     bool loaded = false;
-    bool finished = false;
-    bool counted = false;
-    bool savedFinished = false;
+    Finish finish = Finish::kNone;
   };
   struct Visit {
     bool last = false;
@@ -151,35 +93,8 @@ class ReadingStats final {
     void AddTo(Totals& totals, std::uint64_t now, bool forward, std::uint64_t skipUs = 0) const noexcept;
   };
 
-  static constexpr std::uint64_t kDayUs = std::uint64_t{kSecondsPerDay} * 1'000'000;
-  static constexpr std::uint16_t kLastDay = 36'525;
-  struct Record {
-    std::uint64_t timeUs = 0;
-    // Pauses can split a visit before it qualifies for credit.
-    std::uint32_t pendingUs = 0;
-    std::uint16_t number = 0;
-  };
-  std::uint64_t LocalTime(std::uint64_t now) const noexcept;
-  void AddInterval(std::uint64_t since, std::uint64_t elapsed, std::uint64_t previous) noexcept;
-  // Credit pending time through the final date of the interval, or discard it at zero.
-  void FinishIntervals(std::uint16_t through) noexcept;
-
-  struct Streak {
-    std::uint16_t last = 0;
-    std::uint16_t length = 0;
-    std::uint16_t longest = 0;
-    Streak Through(std::uint16_t today) const noexcept;
-    void Include(std::uint16_t number) noexcept;
-  };
-  void UpdateStreak(std::uint16_t through) noexcept;
-  Streak streak_;
-  std::array<Record, kDays> days_{};
-  std::uint64_t localUs_ = 0;
-  std::uint64_t anchorUs_ = 0;
-  std::uint8_t goalMinutes_ = 0;
-  bool goalChanged_ = false;
-  bool daysLoaded_ = false;
-  bool daysChanged_ = false;
+  ReadingCalendar::Interval ActiveInterval(std::uint64_t now) const noexcept;
+  ReadingCalendar calendar_;
 
   Lifetime AllBooks(const Totals& session) const noexcept;
   // Saved time and pages predate this session. Uncommitted finishes live with their books.

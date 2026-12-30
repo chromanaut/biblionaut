@@ -187,6 +187,8 @@ The next request can replace the temporary view, so placed glyphs use stable pic
 The pager offers the measure a preview of each text item.
 The drawer repeats the preview from the first visible text in each chunk because later runs may have replaced the [measurement slots](render-check.md#page-pictures-across-four-sizes-on-x4).
 The trial can gather up to 128 bytes in advance to amortize a font open across several words.
+The measure sends this preview to the source separately from requests for a usable face.
+When a preview exceeds the layout table, the source can [measure the missing glyphs together](render-check.md#batching-measurements-on-x4) and leave the current face in place.
 A declined preview still allows shorter stretches to use the source.
 
 ## Letter spacing

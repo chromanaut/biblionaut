@@ -355,6 +355,8 @@ class RunFaceSource {
  public:
   virtual BodyRange BodySizes(draw::FamilyId family) const noexcept = 0;
   virtual draw::LineMetrics Metrics(draw::FaceRole role, std::uint16_t pixels) noexcept = 0;
+  // A preview can cover more glyphs than one face can hold.
+  virtual void Prefetch(draw::FaceRole role, std::uint16_t pixels, std::string_view text) noexcept = 0;
   virtual draw::Face ForRun(draw::FaceRole role, std::uint16_t pixels, std::string_view text) noexcept = 0;
 
  protected:

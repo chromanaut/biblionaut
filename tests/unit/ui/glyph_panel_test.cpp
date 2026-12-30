@@ -213,6 +213,44 @@ TEST(GlyphPanel, ProtectsBorrowedInkAcrossListChangesAndReclaimsItOnClear) {
   EXPECT_EQ(panel.LeftOut(), 0U);
 }
 
+TEST(GlyphPanel, ReservesTheCurrentPlacementBeforeLendingSpaceToItsHandle) {
+  struct Source final : GlyphPanel::GlyphSource {
+    std::uint64_t* value = nullptr;
+    std::optional<std::uint32_t> Handle(const bn::draw::Glyph&) noexcept override {
+      if (!value) {
+        value = SpareInk().Create<std::uint64_t>();
+        if (value) {
+          *value = 123;
+        }
+      }
+      return std::nullopt;
+    }
+    void Resolve(const bn::draw::FontImage&, std::span<GlyphPanel::Placed>) noexcept override {}
+    void Clear() noexcept override { value = nullptr; }
+    std::span<const std::uint8_t> Picture(std::uint32_t) const noexcept override { return {}; }
+  } source;
+  Fixture fixture;
+  auto& panel = fixture.panel;
+  for (std::size_t i = 0; i < GlyphPanel::kMostGlyphs - 2; ++i) {
+    panel.Place(fixture.letter, 25, 20);
+  }
+  panel.UseGlyphSource(source);
+  panel.Place(fixture.letter, 25, 20);
+  ASSERT_NE(source.value, nullptr);
+  panel.Place(fixture.letter, 25, 20);
+  EXPECT_EQ(panel.LeftOut(), 1U);
+  EXPECT_EQ(*source.value, 123U);
+  panel.Clear();
+  // With only one placement left, the loan must fail instead.
+  for (std::size_t i = 0; i < GlyphPanel::kMostGlyphs - 1; ++i) {
+    panel.PlaceInk({.width = 1, .height = 1});
+  }
+  panel.Place(fixture.letter, 25, 20);
+  EXPECT_EQ(source.value, nullptr);
+  EXPECT_EQ(panel.LeftOut(), 0U);
+  EXPECT_EQ(panel.Glyphs().size(), GlyphPanel::kMostGlyphs);
+}
+
 TEST(GlyphPanel, SpendsIdleRefreshTurnsOnGlyphsAndDropsAbandonedWork) {
   struct Source final : GlyphPanel::GlyphSource {
     std::span<const std::uint8_t> bytes;

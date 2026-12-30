@@ -9,6 +9,7 @@
 #include "core/endian.h"
 #include "font/face_plan.h"
 #include "font/glyph.h"
+#include "font/metric_cache.h"
 #include "font/paragraph_selection.h"
 #include "font/preset.h"
 #include "font/size_metrics.h"
@@ -369,9 +370,19 @@ void PageGlyphs::Bind(std::span<std::uint8_t> storage, Retention retention, Font
 }
 
 void PageGlyphs::Clear() noexcept {
-  for (const auto slot : handles_.first(count_)) {
-    cache_.Release(slot, retention_ == Retention::kAcrossPages);
+  const bool retain = retention_ == Retention::kAcrossPages;
+  const auto extra = ExtraHandles();
+  if (retain && preferredSize_ != 0 && (extra != 0 || spillBytes_ != 0)) {
+    cache_.RetireCrowded(handles_.first(count_ - extra), extra, preferredRole_, preferredSize_);
+  } else {
+    for (std::size_t i = 0; i < count_; ++i) {
+      cache_.Release(Slot(i), retain);
+    }
   }
+  cache_.extra_ = nullptr;
+  preferredSize_ = 0;
+  handleBytes_ = 0;
+  spillBytes_ = 0;
   spare_ = nullptr;
   count_ = 0;
   pending_ = 0;
@@ -382,7 +393,7 @@ void PageGlyphs::Clear() noexcept {
 
 void PageGlyphs::Retain() noexcept {
   if (retention_ == Retention::kAcrossPages) {
-    for (const auto slot : handles_.first(count_)) {
+    for (const auto slot : handles_.first(count_ - ExtraHandles())) {
       auto& entry = cache_.At(slot);
       // If RAM fills, the panel can still read this mapped picture.
       if (entry.needed && !entry.ram && !entry.borrowed && !entry.Picture().empty() &&
@@ -394,15 +405,27 @@ void PageGlyphs::Retain() noexcept {
 }
 
 std::uint32_t PageGlyphs::Keep(draw::FaceRole role, std::uint32_t font, std::uint16_t pixels, std::uint32_t glyph,
-                               const draw::Glyph& measured) noexcept {
+                               const draw::Glyph& measured, draw::PageInk* spare) noexcept {
   if (glyph == 0) {
     return UINT32_MAX;
   }
   const auto next = count_ < handles_.size() ? count_ : GlyphCache::kNone;
-  const auto slot =
-      cache_.Pin({.head = Head(measured), .font = font, .glyph = glyph, .pixels = pixels, .role = role}, next);
+  const GlyphCache::Entry key{.head = Head(measured), .font = font, .glyph = glyph, .pixels = pixels, .role = role};
+  const auto slot = cache_.Pin(key, next);
   if (slot == GlyphCache::kNone) {
-    return UINT32_MAX;
+    if (!spare || !Bound() || count_ < handles_.size()) {
+      return UINT32_MAX;
+    }
+    const auto before = spare->Used();
+    const auto extra = cache_.PinExtra(key, count_, count_ - handles_.size(), *spare);
+    handleBytes_ += spare->Used() - before;
+    if (extra == GlyphCache::kNone) {
+      return UINT32_MAX;
+    }
+    if (cache_.At(extra).reused) {
+      ++ramCount_;
+    }
+    return count_++;
   }
   const auto& entry = cache_.At(slot);
   if (entry.handle == count_) {
@@ -415,11 +438,12 @@ std::uint32_t PageGlyphs::Keep(draw::FaceRole role, std::uint32_t font, std::uin
 }
 
 void PageGlyphs::Begin(draw::PageInk* spare) noexcept {
+  preferredSize_ = 0;
   spare_ = spare;
   totals_ = {};
   reused_ = 0;
-  for (const auto slot : handles_.first(count_)) {
-    cache_.At(slot).needed = false;
+  for (std::size_t i = 0; i < count_; ++i) {
+    At(i).needed = false;
   }
 }
 
@@ -427,17 +451,17 @@ bool PageGlyphs::Request(std::uint32_t handle) noexcept {
   if (handle >= count_) {
     return false;
   }
-  cache_.At(handles_[handle]).needed = true;
+  At(handle).needed = true;
   return true;
 }
 
 std::span<const std::uint8_t> PageGlyphs::PictureAt(std::uint32_t handle) const noexcept {
-  return handle < count_ ? cache_.At(handles_[handle]).Picture() : std::span<const std::uint8_t>{};
+  return handle < count_ ? At(handle).Picture() : std::span<const std::uint8_t>{};
 }
 
 void PageGlyphs::Find(draw::GlyphStore& store) noexcept {
-  for (const auto slot : handles_.first(count_)) {
-    auto& entry = cache_.At(slot);
+  for (std::size_t i = 0; i < count_; ++i) {
+    auto& entry = At(i);
     if (entry.needed) {
       if (!entry.Picture().empty() || entry.Find(store)) {
         if (entry.reused) {
@@ -452,10 +476,13 @@ void PageGlyphs::Find(draw::GlyphStore& store) noexcept {
 }
 
 bool PageGlyphs::NeedsDraw(draw::FaceRole role) const noexcept {
-  return std::ranges::any_of(handles_.first(count_), [&](auto slot) {
-    const auto& entry = cache_.At(slot);
-    return entry.needed && entry.role == role && entry.Picture().empty();
-  });
+  for (std::size_t i = 0; i < count_; ++i) {
+    const auto& entry = At(i);
+    if (entry.needed && entry.role == role && entry.Picture().empty()) {
+      return true;
+    }
+  }
+  return false;
 }
 
 // Use the same fallback for SD hits and freshly drawn ink. Borrowed
@@ -475,6 +502,7 @@ bool PageGlyphs::Copy(GlyphCache::Entry& entry, std::span<const std::uint8_t> in
   entry.data = bytes.data();
   entry.length = static_cast<std::uint16_t>(bytes.size());
   entry.borrowed = true;
+  spillBytes_ += bytes.size();
   return true;
 }
 
@@ -501,8 +529,8 @@ bool PageGlyphs::Draw(FT_Face font, draw::FaceRole role, const draw::FacePlan& p
   work.buffers.Bind(glyph, picture);
   bool complete = true;
   std::uint16_t pixels = 0;
-  for (const auto slot : handles_.first(count_)) {
-    auto& entry = cache_.At(slot);
+  for (std::size_t i = 0; i < count_; ++i) {
+    auto& entry = At(i);
     if (!entry.needed || entry.role != role || !entry.Picture().empty()) {
       continue;
     }
@@ -537,11 +565,12 @@ bool PageGlyphs::Draw(FT_Face font, draw::FaceRole role, const draw::FacePlan& p
   return complete;
 }
 
-std::optional<std::uint32_t> RunFaces::Handle(const draw::Glyph& glyph, PageGlyphs& page) const noexcept {
+std::optional<std::uint32_t> RunFaces::Handle(const draw::Glyph& glyph, PageGlyphs& page,
+                                              draw::PageInk* spare) const noexcept {
   for (std::size_t i = 0; i < faces_.size(); ++i) {
     if (const auto index = faces_[i].Handle(glyph)) {
       return page.Keep(RoleAt(i), Info(i).selection.Plan().Checksum(), faces_[i].Size(),
-                       Info(i).selection.FontGlyph(*index), glyph);
+                       Info(i).selection.FontGlyph(*index), glyph, spare);
     }
   }
   return std::nullopt;
@@ -566,7 +595,61 @@ bool RunFaces::Resolve(PageGlyphs& page, draw::GlyphStore& store) noexcept {
   return complete;
 }
 
+bool MetricBatch::Collect(const draw::FacePlan& plan, std::uint16_t pixels, std::string_view text,
+                          const MetricCache& cache) noexcept {
+  count_ = 0;
+  if (!cache.Ready() || !plan.IsBound() || pixels == 0 || pixels > UINT8_MAX || text.empty()) {
+    return false;
+  }
+  pixels_ = pixels;
+  checksum_ = plan.Checksum();
+  const auto add = [&](std::uint32_t index) {
+    const auto glyph = plan.FontGlyph(index);
+    GlyphMetrics metrics{};
+    if (std::ranges::contains(std::span(glyphs_).first(count_), glyph) ||
+        cache.Find(checksum_, glyph, pixels_, metrics)) {
+      return true;
+    }
+    if (glyph > UINT16_MAX || count_ == glyphs_.size()) {
+      return false;
+    }
+    glyphs_[count_++] = static_cast<std::uint16_t>(glyph);
+    return true;
+  };
+  if (!CollectParagraph(plan, text, add, true)) {
+    count_ = 0;
+    return false;
+  }
+  return count_ != 0;
+}
+
+bool MetricBatch::Measure(FT_Face font, RuntimeFace::Work& work, MetricCache& cache) const noexcept {
+  if (!font || !cache.Ready() || count_ == 0 || FT_Set_Pixel_Sizes(font, 0, pixels_) != 0) {
+    return false;
+  }
+  GlyphWork glyph;
+  Picture picture;
+  work.buffers.Bind(glyph, picture);
+  for (const auto id : std::span(glyphs_).first(count_)) {
+    if (MeasureGlyph(font, id, true, picture, glyph) != DrawStatus::kDrawn) {
+      return false;
+    }
+    cache.Remember(checksum_, id, pixels_,
+                   {picture.advance, picture.width, picture.height, picture.left, picture.top, picture.leftMoved,
+                    picture.rightMoved});
+  }
+  return true;
+}
+
+void RunFaces::Prefetch(draw::FaceRole role, std::uint16_t pixels, std::string_view text) noexcept {
+  Prepare(role, pixels, text, true);
+}
+
 draw::Face RunFaces::ForRun(draw::FaceRole role, std::uint16_t pixels, std::string_view text) noexcept {
+  return Prepare(role, pixels, text, false);
+}
+
+draw::Face RunFaces::Prepare(draw::FaceRole role, std::uint16_t pixels, std::string_view text, bool preview) noexcept {
   if (role > draw::FaceRole::kMono || pixels < draw::BuiltinFace::kFirstSize || pixels > draw::BuiltinFace::kLastSize ||
       text.find_first_not_of(' ') == std::string_view::npos || std::ranges::any_of(text, [](char c) {
         return static_cast<unsigned char>(c) < 32U || static_cast<unsigned char>(c) > 126U;
@@ -600,6 +683,11 @@ draw::Face RunFaces::ForRun(draw::FaceRole role, std::uint16_t pixels, std::stri
     // Start fresh when the next stretch would overfill this selection.
     const RuntimeSelection empty;
     if (!next.Select(file->Plan(), text, role, &empty, limit)) {
+      // A long preview can warm the measurements for shorter stretches
+      // without replacing a live selection or changing fallback.
+      if (preview) {
+        worker_.Prefetch(file->Plan(), role, pixels, text);
+      }
       return {};
     }
     face.Reset();

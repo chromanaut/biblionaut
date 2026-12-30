@@ -86,9 +86,10 @@ const FaceMeasure& FaceMeasure::ForText(std::uint16_t style, std::string_view te
 void FaceMeasure::Prefetch(std::string_view text, std::uint16_t style) noexcept {
   // Limit speculative work on long paragraphs. The source may decline
   // this prefix and still measure smaller stretches on demand.
-  if (source_) {
+  if (source_ && style < kMostStyles && source_->pixels_[style] != 0 && !text.empty()) {
     constexpr std::size_t kLookahead = 128;
-    ForText(style, core::Part(text, 0, std::min<std::size_t>(text.size(), kLookahead)));
+    source_->Prefetch(faces_[style].Role(), source_->pixels_[style],
+                      core::Part(text, 0, std::min<std::size_t>(text.size(), kLookahead)));
   }
 }
 

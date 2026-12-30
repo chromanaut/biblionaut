@@ -107,12 +107,18 @@ void GlyphPanel::LetGo() noexcept {
   }
 }
 
+void GlyphPanel::OfferSpare(std::size_t reserved) noexcept {
+  if (!placed_ || placedCount_ + reserved >= kMostGlyphs) {
+    source_->spare_.Offer({});
+    return;
+  }
+  const auto tail = std::as_writable_bytes(std::span(placed_.get(), kMostGlyphs).subspan(placedCount_ + reserved));
+  source_->spare_.Offer({reinterpret_cast<std::uint8_t*>(tail.data()), tail.size()});
+}
+
 void GlyphPanel::ResolveGlyphs() noexcept {
   if (source_ != nullptr && !resolved_) {
-    if (placed_) {
-      const auto tail = std::as_writable_bytes(std::span(placed_.get(), kMostGlyphs).subspan(placedCount_));
-      source_->spare_.Offer({reinterpret_cast<std::uint8_t*>(tail.data()), tail.size()});
-    }
+    OfferSpare(0);
     source_->Resolve(fonts_, {placed_.get(), placedCount_});
     source_->spare_.Offer({});
     resolved_ = true;
@@ -179,10 +185,12 @@ void GlyphPanel::Place(const draw::Glyph& glyph, std::int32_t pen, std::int32_t 
   }
   Placed placed{.width = glyph.width, .height = glyph.height, .picture = glyph.pictureAt};
   if (source_ != nullptr) {
+    OfferSpare(1);  // Leave room for this placement.
     if (const auto handle = source_->Handle(glyph)) {
       placed.kind = Placed::Kind::kStored;
       placed.picture = *handle;
     }
+    source_->spare_.Offer({});
   }
   Keep(placed, pen + glyph.left, baseline - glyph.top);
 }
@@ -290,7 +298,8 @@ void GlyphPanel::Keep(Placed placed, std::int32_t left, std::int32_t top) noexce
   }
   placed.x = static_cast<std::int16_t>(left);
   placed.y = static_cast<std::int16_t>(top);
-  placed_[placedCount_++] = placed;
+  // This slot may have held a different object on the previous page.
+  std::construct_at(placed_.get() + placedCount_++, placed);
 }
 
 void GlyphPanel::Show(Change change, Press press) noexcept {

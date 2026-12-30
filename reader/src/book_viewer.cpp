@@ -104,6 +104,11 @@ void BookViewer::Start() noexcept {
     return;
   }
 
+#ifdef BN_PICTURE_JOBS
+  if (jobs_) {
+    memory_.Pictures().UseJobs(*jobs_);
+  }
+#endif
   diagnostics_.SampleMemory("allocated");
   defaultMargin_ = std::min(defaultMargin_, MostMargin(panel_.PageWidth(), panel_.PageHeight()));
   StartCard();

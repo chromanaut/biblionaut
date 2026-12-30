@@ -64,7 +64,7 @@ core::DateTime SimWallClock::Earliest() noexcept { return kEarliest; }
 
 std::optional<core::DateTime> ComputerTime() noexcept {
   const std::time_t now = std::time(nullptr);
-  // NOLINTNEXTLINE(concurrency-mt-unsafe): the desktop runs everything on one thread.
+  // NOLINTNEXTLINE(concurrency-mt-unsafe): only the main thread asks for local time.
   const std::tm* const local = std::localtime(&now);
   if (local == nullptr) {
     return std::nullopt;

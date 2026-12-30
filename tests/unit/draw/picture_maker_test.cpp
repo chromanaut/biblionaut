@@ -11,6 +11,7 @@
 
 #include "core/byte_source.h"
 #include "core/byte_store.h"
+#include "core/cooperative_jobs.h"
 #include "core/picture_size.h"
 #include "draw/dither.h"
 #include "draw/png.h"
@@ -130,6 +131,75 @@ PictureMakeStatus Make(Maker& m, const Bytes& file, PictureKind kind, std::uint3
   while (m.maker.Step()) {
   }
   return m.maker.Status();
+}
+
+TEST(PictureMaker, JobsKeepOrderAndEveryPixelThroughTheLastPartialBatch) {
+  const auto gray = [](std::uint32_t x, std::uint32_t y) { return static_cast<std::uint8_t>(x * 13 + y * 53); };
+  bn::core::CooperativeJobs executor;
+  bn::draw::DitherJobs jobs(executor);
+  Maker m;
+  struct Other final : bn::core::Job {
+    bool Step() noexcept override {
+      ++steps;
+      return false;
+    }
+    int steps = 0;
+  } other;
+  for (const auto kind : {PictureKind::kPng, PictureKind::kGif}) {
+    const Bytes file = kind == PictureKind::kPng ? GrayPng(43, 77, gray) : GrayGif(43, 77, gray);
+    for (const std::uint32_t height : {20U, 128U, 131U}) {
+      Rows serial;
+      ASSERT_EQ(Make(m, file, kind, 64, height, 4, serial), PictureMakeStatus::kOk);
+      for (const bool busy : {false, true}) {
+        if (busy) {
+          ASSERT_TRUE(executor.Submit(other));
+        }
+        Rows actual;
+        MemoryByteSource header(file);
+        m.maker.BeginHeader(header, kind);
+        while (m.maker.Step()) {
+        }
+        MemoryByteSource source(file);
+        ASSERT_TRUE(m.maker.Make(source, 64, height, 4, actual));
+        m.maker.UseJobs(jobs);
+        bool more = true;
+        while (more) {
+          actual.sinceStep = 0;
+          more = m.maker.Step();
+          EXPECT_LE(actual.sinceStep, 1U);
+          EXPECT_EQ(m.maker.RowsMade(), actual.rows.size());
+        }
+        ASSERT_TRUE(m.maker.Finished());
+        EXPECT_EQ(actual.rows, serial.rows);
+        EXPECT_TRUE(actual.inOrder);
+        EXPECT_EQ(other.steps, 0);
+        executor.Cancel();
+      }
+    }
+  }
+}
+
+TEST(PictureMaker, TruncatedInputReturnsTheWorkerAndCountsOnlyRowsDelivered) {
+  const Bytes file =
+      GrayPng(64, 192, [](std::uint32_t x, std::uint32_t y) { return static_cast<std::uint8_t>((37 * x) ^ (13 * y)); });
+  bn::core::CooperativeJobs executor;
+  bn::draw::DitherJobs jobs(executor);
+  Maker m;
+  MemoryByteSource header(file);
+  m.maker.BeginHeader(header, PictureKind::kPng);
+  while (m.maker.Step()) {
+  }
+  Rows actual;
+  MemoryByteSource shortFile(std::span<const std::uint8_t>(file).first(file.size() / 2));
+  ASSERT_TRUE(m.maker.Make(shortFile, 64, 192, 4, actual));
+  m.maker.UseJobs(jobs);
+  while (m.maker.Step()) {
+  }
+  EXPECT_FALSE(m.maker.Finished());
+  EXPECT_EQ(m.maker.Status(), PictureMakeStatus::kUnreadable);
+  EXPECT_EQ(m.maker.RowsMade(), actual.rows.size());
+  EXPECT_LT(actual.rows.size(), 192U);
+  EXPECT_FALSE(executor.Advance());
 }
 
 TEST(PictureMaker, OutputsAPictureOfLevelsAtItsOwnSizeUnchanged) {

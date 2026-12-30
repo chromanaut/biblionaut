@@ -524,3 +524,53 @@ The unit tests check:
 The maker has a fuzz target ([Fuzzing](fuzzing.md)).
 The target makes pictures from the PNG and JPEG targets' seeds and from GIFs made for it, at sizes, levels and row memory that its input chooses, from a source or, where its input chooses, from a file that the maker reads at any offset.
 The target holds each step to its bound and to one row, the rows to their order, their width and their number, and every pixel to one of the levels.
+
+## Dithering on the second core
+
+On an ESP32-S3 or ESP32-S31, add `-DBN_PICTURE_JOBS=ON` to a [book viewer build](building.md#other-boards) to try the worker.
+The option is off by default.
+On the desktop, set the environment variable `BN_PICTURE_JOBS=1` to run the same jobs on a native thread.
+The X4 and X3 keep their existing single-core path and memory budget.
+
+On a cache miss for a JPEG, PNG or GIF, the [picture maker](../draw/src/picture_maker.cpp) decodes and scales on core 0.
+It fills one of two 8 KiB buffers while [a job](../draw/src/dither_jobs.cpp) dithers the other on core 1.
+Each batch holds at most 16 complete rows.
+One ditherer carries the error between rows and between batches, in order.
+A step delivers at most one row to the cache on core 0.
+Clearing the page or stopping a failed decode cancels any pending batch before releasing the error rows.
+Pictures below 8,192 output pixels, rows wider than a buffer and builds that fail to allocate the worker or scratch take the ordinary path.
+A busy executor leaves that batch to the caller, one row per step.
+The device worker reserves a 4 KiB stack.
+When the [executor service](architecture.md#the-job-executor) is present, `PagePictures` allocates the buffers once and keeps them until the reader closes.
+It cancels outstanding work before releasing the buffers.
+Trace level 3 records `hw/job_queue` from submission to wakeup and `hw/job_run` for the batch.
+The worker's dithering time overlaps decoding and scaling, so adding those three times overstates the elapsed time.
+
+### Standalone check
+
+Build in a separate directory since the check enables FreeRTOS runtime statistics.
+It uses the JPEG cover from `pg11-images-3.epub` and the PNG cover from `pg1012-images-3.epub` in the corpus.
+Both are in the firmware image.
+The check starts neither the panel nor the card.
+
+```sh
+tools/idf --board t5 -B "$PWD/app/firmware/build-t5-jobs" -DBN_PICTURE_JOB_CHECK=ON build
+```
+
+Flash and capture the console in the same [device queue](checks.md), selecting the T5 by name.
+Each round makes each picture with and without the worker, reversing the order every round.
+The check prints elapsed microseconds, the time each core spent in its idle task, dithering time, row count and CRC-32.
+It checks the order and width of the rows, the number of rows, successful decoding and the checksum against the first serial run.
+`jobs: passed` ends a successful comparison.
+
+Median times on one T5 at 240 MHz, six runs per mode, 524 × 723 pixels at four gray levels, including the output checksum:
+
+| Cover | Serial | With worker | Time saved | Core 1 busy with worker | CRC-32 |
+| --- | ---: | ---: | ---: | ---: | --- |
+| JPEG | 634.9 ms | 510.1 ms | 19.7% | 32.0% | `516d8228` |
+| PNG | 1,882.9 ms | 1,739.7 ms | 7.6% | 9.4% | `9726ddc5` |
+
+Core 0 was over 99% busy in both modes and core 1 was over 99% idle in the serial runs.
+These timings cover picture making from memory.
+Page turns also involve the card, layout and panel refresh.
+Before enabling the worker by default, compare cold and cached page turns, input latency, late panel rows and energy per page on each panel family.

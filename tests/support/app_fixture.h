@@ -14,6 +14,7 @@
 #include "core/endian.h"
 #include "core/frame.h"
 #include "core/haptics.h"
+#include "core/job.h"
 #include "core/light.h"
 #include "core/start.h"
 #include "core/trace_stream.h"
@@ -36,6 +37,7 @@ namespace bn::test {
 // includes this header links the hardware layer.
 struct AppFixture {
   AppFixture() = default;
+  explicit AppFixture(core::JobExecutor& executor) : jobs(&executor) {}
   explicit AppFixture(core::Light& lamp) : light(&lamp) {}
   explicit AppFixture(core::Haptics& motor) : haptics(&motor) {}
   // A device whose heap allocates that much PSRAM for an ordinary request, and
@@ -48,6 +50,7 @@ struct AppFixture {
   bool buttonRow = false;
   core::Light* light = nullptr;
   core::Haptics* haptics = nullptr;
+  core::JobExecutor* jobs = nullptr;
   test::FakeClock clock;
   test::FakeSync sync;
   test::FakeSink sink;
@@ -71,6 +74,7 @@ struct AppFixture {
                                    .power = power,
                                    .light = light,
                                    .haptics = haptics,
+                                   .jobs = jobs,
                                    .buttonRow = buttonRow,
                                    .deviceName = kDeviceName,
                                    .serialNumber = kSerialNumber,

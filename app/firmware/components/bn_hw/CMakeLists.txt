@@ -11,6 +11,7 @@ set(bn_hw_sources
   "${bn_root}/hw/device.cpp"
   "${bn_root}/hw/esp32/bring_up.cpp"
   "${bn_root}/hw/esp32/clock.cpp"
+  "${bn_root}/hw/esp32/job_worker.cpp"
   "${bn_root}/hw/esp32/crash.cpp"
   "${bn_root}/hw/esp32/fonts.cpp"
   "${bn_root}/hw/esp32/i2c_registers.cpp"
@@ -197,6 +198,10 @@ idf_component_register(
 # hw -> core. The project defines bn_core after it registers the
 # components. CMake resolves the name when it generates the build.
 target_link_libraries(${COMPONENT_LIB} PUBLIC bn_core)
+
+if(BN_PICTURE_JOBS OR BN_PICTURE_JOB_CHECK)
+  target_compile_definitions(${COMPONENT_LIB} PRIVATE BN_JOB_WORKER=1)
+endif()
 
 if(BN_BOOK_RESPONSIVENESS AND (BN_T5_PANEL OR BN_PAPERS3_PANEL))
   target_compile_definitions(${COMPONENT_LIB} PRIVATE BN_FRAME_TRIAL=1)

@@ -33,6 +33,9 @@ if(NOT CMAKE_BUILD_EARLY_EXPANSION AND (BN_RENDER_CHECK_STEMS_IN_RAM OR BN_RENDE
   set(bn_main_fragments LDFRAGMENTS "${CMAKE_BINARY_DIR}/render_check_ram.lf")
 endif()
 set(bn_entry app_main.cpp)
+if(BN_PICTURE_JOB_CHECK)
+  set(bn_entry picture_job_check.cpp)
+endif()
 if(BN_PARAGRAPH_CHECK)
   set(bn_entry paragraph_check.cpp)
 endif()
@@ -54,6 +57,21 @@ target_include_directories(${COMPONENT_LIB} PRIVATE "${BN_ROOT}/app/include")
 # The operator new / delete replacements go into this component as objects,
 # and app_main() references them, so they are always part of the image.
 target_sources(${COMPONENT_LIB} PRIVATE $<TARGET_OBJECTS:bn_core_runtime>)
+
+if(BN_PICTURE_JOB_CHECK)
+  # Two real covers, including the exact compressed bytes the reader sees.
+  foreach(sample IN ITEMS "pg11-images-3.epub;7981341119032183217_cover.jpg;sample.jpg"
+                          "pg1012-images-3.epub;963563647449578519_1012-cover.png;sample.png")
+    list(GET sample 0 book)
+    list(GET sample 1 entry)
+    list(GET sample 2 image)
+    set(archive "${BN_ROOT}/corpus/gutenberg/${book}")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${archive}")
+    file(ARCHIVE_EXTRACT INPUT "${archive}" DESTINATION "${CMAKE_BINARY_DIR}/covers" PATTERNS "OEBPS/${entry}")
+    configure_file("${CMAKE_BINARY_DIR}/covers/OEBPS/${entry}" "${CMAKE_BINARY_DIR}/${image}" COPYONLY)
+    target_add_binary_data(${COMPONENT_LIB} "${CMAKE_BINARY_DIR}/${image}" BINARY)
+  endforeach()
+endif()
 
 # A firmware that times paragraph preparation and does nothing else (see
 # BN_PARAGRAPH_CHECK in the project file).

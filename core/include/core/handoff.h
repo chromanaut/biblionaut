@@ -23,11 +23,11 @@
 // the code of each side shows that the rule is kept.
 //
 // It serves one giver and one worker, each in a separate task; the T5's
-// refresh is one such pair (t5/panel_controller.h). Its tests hand work back
+// refresh is one such pair (hw/s3panel/panel_controller.h). Its tests hand work back
 // and forth between two threads, under a build with ThreadSanitizer
 // (docs/checks.md).
 
-namespace bn::hw {
+namespace bn::core {
 
 template <typename Request, typename Result>
 class Handoff {
@@ -75,4 +75,4 @@ class Handoff {
   std::atomic<bool> busy_{false};
 };
 
-}  // namespace bn::hw
+}  // namespace bn::core

@@ -32,6 +32,7 @@ add_library(bn_hw STATIC
   desktop/folder_storage.cpp
   desktop/fonts.cpp
   desktop/input.cpp
+  desktop/job_worker.cpp
   desktop/light.cpp
   desktop/memory_probe.cpp
   desktop/panel_ghosts.cpp

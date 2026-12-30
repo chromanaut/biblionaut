@@ -10,6 +10,9 @@
 #include "core/clock.h"
 #include "core/picture_size.h"
 #include "draw/dither.h"
+#ifdef BN_PICTURE_JOBS
+#include "draw/dither_jobs.h"
+#endif
 #include "draw/gif.h"
 #include "draw/jpeg.h"
 #include "draw/png.h"
@@ -145,7 +148,19 @@ class PictureMaker {
 
   PictureMaker(const PictureMaker&) = delete;
   PictureMaker& operator=(const PictureMaker&) = delete;
+#ifdef BN_PICTURE_JOBS
+  ~PictureMaker() { Stop(); }
+  // After Make succeeds and before the first Step, lend the maker
+  // exclusive scratch that outlives it. The worker only dithers. A Step
+  // can now buffer a scaled row, check a batch or deliver one output row.
+  void UseJobs(DitherJobs& jobs) noexcept;
+#else
   ~PictureMaker() = default;
+#endif
+
+  // Stop processing and release any outstanding batch before reusing
+  // the caller's scratch. This can wait for a row already being dithered.
+  void Stop() noexcept;
 
   // Begins reading the header of a file of `kind` from the start of
   // `source`, which must last until Step() returns false. The maker at once
@@ -209,7 +224,13 @@ class PictureMaker {
   // fit even at an eighth of its size.
   std::uint64_t RowRoom() const noexcept { return rowRoom_; }
   // How many rows the maker has output.
-  std::uint32_t RowsMade() const noexcept { return scaler_.RowsGiven(); }
+  std::uint32_t RowsMade() const noexcept {
+#ifdef BN_PICTURE_JOBS
+    return delivered_;
+#else
+    return scaler_.RowsGiven();
+#endif
+  }
   const Times& Timing() const noexcept { return times_; }
 
  private:
@@ -253,6 +274,11 @@ class PictureMaker {
   GifReader gif_;
   Scaler scaler_;
   Ditherer ditherer_;
+#ifdef BN_PICTURE_JOBS
+  DitherJobs* jobs_ = nullptr;
+  std::uint32_t newHeight_ = 0;
+  std::uint32_t delivered_ = 0;  // Scaled rows can still be in a batch on failure.
+#endif
   Taken taken_;
   Dithered dithered_;
   RowSink* sink_ = nullptr;

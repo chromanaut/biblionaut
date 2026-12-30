@@ -40,8 +40,26 @@ PictureMaker::PictureMaker(const Memory& memory, core::Clock* clock) noexcept
       taken_(*this),
       dithered_(*this) {}
 
-void PictureMaker::BeginHeader(core::ByteSource& source, core::PictureKind kind) noexcept {
+#ifdef BN_PICTURE_JOBS
+void PictureMaker::UseJobs(DitherJobs& jobs) noexcept {
+  if (phase_ == Phase::kMaking && !jobs_ && scaler_.RowsGiven() == 0 && jobs.Begin(ditherer_, newWidth_, newHeight_)) {
+    jobs_ = &jobs;
+  }
+}
+#endif
+
+void PictureMaker::Stop() noexcept {
+#ifdef BN_PICTURE_JOBS
+  if (jobs_) {
+    jobs_->Cancel();
+    jobs_ = nullptr;
+  }
+#endif
   phase_ = Phase::kIdle;
+}
+
+void PictureMaker::BeginHeader(core::ByteSource& source, core::PictureKind kind) noexcept {
+  Stop();
   headerKnown_ = false;
   width_ = 0;
   height_ = 0;
@@ -101,7 +119,7 @@ bool PictureMaker::Make(core::ByteStore& file, std::uint32_t width, std::uint32_
 
 bool PictureMaker::Make(core::ByteSource* source, core::ByteStore* file, std::uint32_t width, std::uint32_t height,
                         std::uint32_t levels, RowSink& sink) noexcept {
-  phase_ = Phase::kIdle;
+  Stop();
   if (!headerKnown_ || status_ != PictureMakeStatus::kOk) {
     if (status_ == PictureMakeStatus::kOk) {
       status_ = PictureMakeStatus::kNotBegun;
@@ -148,6 +166,10 @@ bool PictureMaker::Make(core::ByteSource* source, core::ByteStore* file, std::ui
     return false;
   }
   newWidth_ = width;
+#ifdef BN_PICTURE_JOBS
+  newHeight_ = height;
+  delivered_ = 0;
+#endif
   sink_ = &sink;
   times_ = {};
   if (file != nullptr) {
@@ -263,6 +285,17 @@ bool PictureMaker::Step() noexcept {
     }
 
     case Phase::kMaking: {
+#ifdef BN_PICTURE_JOBS
+      // Drain the last (possibly short) batch before the reader can end.
+      if (jobs_) {
+        const bool used = jobs_->Advance(scaler_.Finished(), *sink_);
+        delivered_ = jobs_->RowsMade();
+        times_.dithering = jobs_->DitheringUs();
+        if (used) {
+          return true;
+        }
+      }
+#endif
       const std::uint64_t started = Now();
       sinkUs_ = 0;
       if (scaler_.Ready()) {
@@ -282,7 +315,7 @@ bool PictureMaker::Step() noexcept {
         // as soon as the GIF reader has read the image's descriptor, which is
         // before the GIF reader outputs a row.
         if (more && kind_ == core::PictureKind::kGif && gif_.ImageKnown() && gif_.ImagePixels() > kMostPixels) {
-          phase_ = Phase::kIdle;
+          Stop();
           status_ = PictureMakeStatus::kTooLarge;
           return false;
         }
@@ -291,7 +324,7 @@ bool PictureMaker::Step() noexcept {
         // to check the CRC of its last chunks, and a wrong CRC there makes the
         // picture unreadable. The JPEG and GIF readers stop at their last row.
         if (!more && !scaler_.Ready()) {
-          phase_ = Phase::kIdle;
+          Stop();
           if (!ReaderOk()) {
             // The GIF reader finds that a GIF's rows are interlaced only when
             // they begin.
@@ -304,7 +337,7 @@ bool PictureMaker::Step() noexcept {
         }
       }
       if (scaler_.Status() != ScaleStatus::kOk) {
-        phase_ = Phase::kIdle;
+        Stop();
         status_ = PictureMakeStatus::kBadSize;
         return false;
       }
@@ -327,6 +360,12 @@ void PictureMaker::Taken::RowPiece(std::uint32_t y, std::uint32_t x, std::span<c
 }
 
 void PictureMaker::Dithered::Row(std::uint32_t y, std::span<const std::uint8_t> gray) noexcept {
+#ifdef BN_PICTURE_JOBS
+  if (maker_.jobs_) {
+    maker_.jobs_->Push(gray);
+    return;
+  }
+#endif
   const std::uint64_t started = maker_.Now();
   // The ditherer works in place.
   const std::span<std::uint8_t> row = maker_.memory_.row.first(gray.size());
@@ -337,6 +376,9 @@ void PictureMaker::Dithered::Row(std::uint32_t y, std::span<const std::uint8_t> 
   const std::uint64_t dithered = maker_.Now();
   maker_.times_.dithering += dithered - started;
   maker_.sink_->Row(y, row);
+#ifdef BN_PICTURE_JOBS
+  ++maker_.delivered_;
+#endif
   maker_.sinkUs_ += maker_.Now() - dithered;
 }
 

@@ -87,6 +87,8 @@ How much less the board draws from its battery with the rail off has not been me
 ## The panel
 
 The panel is 800 by 480 at 235 pixels to the inch, on an SSD1677 controller.
+The SSD1677 drives the refresh and [signals completion on BUSY](architecture.md#panel-interrupts-and-other-shared-state).
+The [optional job worker](architecture.md#the-job-executor) can use core 1 independently of the panel.
 The X4's panel has the same controller, and one driver drives both (`hw/parts/ssd1677.h`, [The panel's two planes](panel-and-buttons.md#the-panels-two-planes)).
 `hw/metalio4/display.cpp` states what the driver needs to know about this panel, and sets up the SPI bus that the panel has to itself.
 The bus runs at 20 MHz, the fastest that the controller's datasheet allows for writing and twice the rate of the maker's firmware.

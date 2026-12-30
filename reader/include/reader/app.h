@@ -12,6 +12,7 @@
 #include "core/display.h"
 #include "core/haptics.h"
 #include "core/input.h"
+#include "core/job.h"
 #include "core/light.h"
 #include "core/memory_probe.h"
 #include "core/power.h"
@@ -55,6 +56,9 @@ struct Services {
   // The clock that keeps the date and the time of day (core/wall_clock.h);
   // null on a device without one.
   core::WallClock* wallClock = nullptr;
+  // Optional shared executor. It outlives the app. When supplied, the
+  // clock must also be readable by the worker.
+  core::JobExecutor* jobs = nullptr;
   // Whether the device has a row of four buttons below the page
   // (hw::HasButtonRow()), which a menu labels.
   bool buttonRow = false;

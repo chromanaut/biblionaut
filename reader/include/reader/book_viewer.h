@@ -13,6 +13,9 @@
 #include "core/date_time.h"
 #include "core/display.h"
 #include "core/input.h"
+#ifdef BN_PICTURE_JOBS
+#include "core/job.h"
+#endif
 #include "core/memory_probe.h"
 #include "core/power.h"
 #include "core/storage.h"
@@ -489,6 +492,10 @@ class BookViewer final : public ui::Screen, private BookMenu::Owner, private Dev
   // inspect the list (Glyphs(), Lines()) as the page shown has it, which
   // drawing ahead fills with the page after.
   void DrawAhead(bool on) noexcept { drawAhead_ = on; }
+#ifdef BN_PICTURE_JOBS
+  // Set before Start. The executor must outlive the viewer.
+  void UseJobs(core::JobExecutor& jobs) noexcept { jobs_ = &jobs; }
+#endif
   // Test hook checked only while showing a page. A null callback allows
   // layout throughout the refresh. Idle preparation is always unchanged.
   using LayoutReady = bool (*)() noexcept;
@@ -1087,6 +1094,9 @@ class BookViewer final : public ui::Screen, private BookMenu::Owner, private Dev
   // The memory that the viewer lays out and draws pages in, the page's
   // pictures and its own pictures' bytes among it, which it lends to an
   // import where the device has no PSRAM.
+#ifdef BN_PICTURE_JOBS
+  core::JobExecutor* jobs_ = nullptr;
+#endif
   PageMemory memory_;
 
   // What finds and lays out the pages.

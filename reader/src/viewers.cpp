@@ -103,6 +103,11 @@ Shell* ViewBookShell(App& app, bool tour, std::string_view justify, std::optiona
   shell->Device().UseLight(device.light);
   shell->Device().UseHaptics(device.haptics);
   viewer->ObserveMemory(device.memory);
+#ifdef BN_PICTURE_JOBS
+  if (device.jobs) {
+    viewer->UseJobs(*device.jobs);
+  }
+#endif
   viewer->SetPowerControls(device.power.Controls());
   viewer->UseButtonRow(device.buttonRow);
   viewer->NameDevice(device.deviceName, device.serialNumber);

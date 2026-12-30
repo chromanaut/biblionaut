@@ -12,7 +12,7 @@ namespace {
 
 // The light of a simulated device that has one: it keeps the level it is set
 // to, and lights nothing. It models a single channel for the T5 and A4.
-// The desktop runs everything on one thread.
+// Only the main thread controls the light.
 class SimLight final : public core::Light {
  public:
   std::uint16_t Level() noexcept override { return level_; }

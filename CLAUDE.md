@@ -335,9 +335,9 @@ Anything shared between tasks, or with an interrupt, goes through a FreeRTOS que
 A critical section uses `portENTER_CRITICAL` on a `portMUX_TYPE`; never mask interrupts or suspend the scheduler.
 Never rely on a single core, or on task priorities, to keep two pieces of code apart: on a dual-core chip they run at the same time.
 A portable object is used by one task at a time; where two tasks need the same object, its owner provides the lock, and the owner's header documents it.
-The desktop runs everything on one thread, so its tests prove nothing about two cores.
+The desktop uses one thread by default and can run jobs on a second thread with `BN_PICTURE_JOBS=1`.
 Review code shared between tasks against these rules.
-Work that one task hands to another goes through `hw::Handoff` (`hw/handoff.h`), and the end of a panel BUSY period, which passes between the panel driver and the interrupt handler, goes through `hw::BusyWatch` (`hw/busy_watch.h`).
+Work that one task hands to another goes through `core::Handoff` (`core/handoff.h`), and the end of a panel BUSY period, which passes between the panel driver and the interrupt handler, goes through `hw::BusyWatch` (`hw/busy_watch.h`).
 Their tests run the two sides on two threads under ThreadSanitizer (the `threads` preset, `docs/checks.md`).
 Any new way for two tasks to share something gets its own test in `thread_tests`, so ThreadSanitizer checks it too.
 

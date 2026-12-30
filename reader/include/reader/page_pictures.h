@@ -4,6 +4,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -13,6 +14,10 @@
 #include "core/block_file.h"
 #include "core/byte_store.h"
 #include "core/clock.h"
+#ifdef BN_PICTURE_JOBS
+#include "core/job.h"
+#include "draw/dither_jobs.h"
+#endif
 #include "core/picture_size.h"
 #include "core/storage.h"
 #include "draw/drawing_maker.h"
@@ -225,6 +230,10 @@ class PagePictures final : public ui::GlyphPanel::PictureRows {
   PagePictures(const PagePictures&) = delete;
   PagePictures& operator=(const PagePictures&) = delete;
   ~PagePictures() { CloseScans(); }
+#ifdef BN_PICTURE_JOBS
+  // Set once before use. The executor outlives these pictures.
+  void UseJobs(core::JobExecutor& jobs) noexcept;
+#endif
 
   // Sets the book whose pages these are: its open bundle, which outlasts
   // its use here, and the path of the EPUB it was made from. Forgets the
@@ -567,6 +576,10 @@ class PagePictures final : public ui::GlyphPanel::PictureRows {
   WorkspacePtr<epub::ZipArchive> archive_;
   WorkspacePtr<epub::ZipDirectorySum> sum_;
   WorkspacePtr<epub::ZipEntryReader> entry_;
+#ifdef BN_PICTURE_JOBS
+  // The maker must stop its last job before its scratch is destroyed.
+  std::unique_ptr<draw::DitherJobs> jobs_;
+#endif
   WorkspacePtr<Maker> maker_;
   Kept keptSink_;
   Recording recording_;

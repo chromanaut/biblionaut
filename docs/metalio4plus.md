@@ -1,7 +1,8 @@
 # The Metalio E-Ink 4 Plus
 
 Metalio's E-Ink 4 Plus is a reader with a 1216 by 684 panel, an ESP32-S31 (two RISC-V cores, with 16 MB of PSRAM in the chip) with 16 MB of flash, a battery, a card slot, a touch panel and four side keys.
-Its panel, an E0470A14-AF, has no built-in controller: the processor generates every frame of a refresh itself, as on the T5 and the PaperS3 ([The T5](t5.md), [The PaperS3](papers3.md)), and a TPS65185 makes the panel's voltages.
+The processor generates each frame for the E0470A14-AF panel, which has no built-in controller.
+A TPS65185 supplies the panel's voltages.
 The firmware is built for it as a separate board, `tools/idf --board metalio4plus` ([Other boards](building.md#other-boards)), for its own chip, and its code is in `hw/metalio4plus`.
 
 The firmware drives the panel (in a build with `-DBN_METALIO4PLUS_PANEL=ON`, [The panel](#the-panel)), the keys and the touch panel, the vibration motor, the front light, the card, the battery as its gauge measures it, the diagnostic stream, crash reports and the fonts partition.
@@ -313,8 +314,8 @@ Flash it only while the device's owner is watching:
 tools/idf --board metalio4plus -DBN_METALIO4PLUS_PANEL=ON build
 ```
 
-The E-Ink 4 Plus shares the code that drives the panel with the T5 and the PaperS3 (`hw/s3panel/`): the bus that sends each row on the chip's LCD unit, and the controller that keeps the two images in PSRAM and sends each refresh from a task on the second core.
-Each board gives the shared code its pins, its panel's shape and timing (`S3PanelShape`), its panel's power and its panel's orientation.
+The E-Ink 4 Plus uses the [shared panel driver](panel-and-buttons.md#panels-driven-by-the-processor) with its own E0470A14-AF settings (`kE0470a14af`).
+The [refresh task](architecture.md#sharing-work-between-tasks) drives the frames on core 1 of the S31.
 
 The panel's pins are the maker's: the data on GPIO 8 to 15, the source driver's clock on 16 and its start line on 4, the latch on 17, and the gate driver's clock on 40 and its start on 35.
 Its output enable (XOE) is on GPIO18, MODE on 19 and its border on 37, which the firmware holds low, as the maker's does.
@@ -324,7 +325,7 @@ While the device sleeps, the port holds it low with the panel's other pins ([Pow
 
 The panel is 1216 pixels wide and 684 rows tall, and the firmware sends its rows as the maker does: at 20 MHz, with ten clocks that drive nothing after each row's data.
 Each row is driven for 40 us, so that a frame of 684 rows lasts about as long as a frame of the T5's panel, 540 rows at 50 us.
-The E-Ink 4 Plus shares the steps of each refresh with the T5 ([The panel](t5.md#the-panel) lists them), but has its own frame counts for the grays ([The grays](#the-grays)).
+The [frame sequence](panel-and-buttons.md#refreshing-the-panel) uses the [gray levels measured on this panel](#the-grays).
 
 A refresh:
 
@@ -337,10 +338,9 @@ A refresh:
 7. lowers VCOM_CTRL and PWRUP, waits until the rails are down, and lowers WAKEUP, which puts the TPS65185 to sleep.
 
 The first read of the revision sometimes returns another byte, so one wrong answer does not fail the refresh.
-The TPS65185's driver, which the T5 shares, makes steps 1, 2 and 7 (`hw/parts/tps65185.h`), and [First light](t5.md#first-light) describes what it does when a step fails.
-If the expander does not accept step 7, the refresh task tries it again every second, and starts no refresh until it succeeds ([The T5's panel](t5.md#the-panel)).
-A crash in the middle of a refresh lowers XOE and MODE, and then the TPS65185's three lines and the motor's, before the chip restarts, as on the T5 ([Crashes during a refresh](t5.md#crashes-during-a-refresh)).
-If the bus stops during step 4, the refresh goes on to step 5 within 9.5 ms, and to step 7 within a further 2 ms ([The T5's panel](t5.md#the-panel)).
+The [TPS65185 driver](panel-and-buttons.md#panel-power-and-completion) handles steps 1, 2 and 7 and retries power-down if the expander fails to respond.
+Before the chip restarts, the [crash handler](panel-and-buttons.md#crashes-during-a-refresh) lowers XOE and MODE, then tries to lower the TPS65185's three lines and the motor line with one write to the expander.
+If the [bus stalls](panel-and-buttons.md#row-timing-and-bus-failures) during step 4, the controller starts step 5 within 9.5 ms and step 7 within a further 2 ms.
 The caller does not wait for step 7, which takes about 182 ms.
 A refresh that the caller requests before step 7 is over waits for it, and then starts at step 1.
 
@@ -353,7 +353,7 @@ Before step 1, it releases any hold on the panel's pins: the maker's firmware an
 On an E-Ink 4 Plus, the caller waited 929 ms for a full refresh when the rails were down at the start.
 By calculation, from times measured with two more frames in each refresh, the caller waits about 260 ms for a fast refresh and about 530 ms for a half refresh.
 By the same calculation, a fast refresh requested while the rails are still going down takes 340 to 420 ms.
-Up to 10 of a refresh's rows stayed driven past their time ([The panel](t5.md#the-panel) explains why a row can).
+Up to 10 rows per refresh [stayed driven past their deadline](panel-and-buttons.md#row-timing-and-bus-failures).
 
 The panel is wider than it is tall, and the E-Ink 4 Plus is read in portrait.
 The panel lies in the board as in the T5 and the PaperS3, turned a quarter clockwise (`PanelTurn::kClockwise`).
@@ -399,7 +399,7 @@ tools/idf --board metalio4plus -B "$PWD/build/fw-metalio4plus-vcom" -DBN_METALIO
 The rails come up with VCOM floating, frames that drive no pixel scan the panel for 45 seconds, and the TPS65185 measures the floating line at a tenth of a second and every second after that.
 Each conversion must finish within its second, including the last one.
 If a reading is missing, or the bus stops, the firmware ends the measurement, lowers the rails and reports failure.
-If a row is still on the bus after that, no refresh brings the rails up until the row has gone out ([The T5's panel](t5.md#the-panel)).
+The firmware [checks for outstanding transfers](panel-and-buttons.md#row-timing-and-bus-failures) before raising the rails again.
 The firmware logs each reading, and at the end of a complete run either the value at which VCOM settled or that it did not settle.
 It counts as settled if the last three readings are within 10 mV of each other and between 500 and 3,000 mV.
 On the T5 the line takes about 22 s to settle; how long it takes on this board has not been measured.

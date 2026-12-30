@@ -1,4 +1,4 @@
-#include "hw/handoff.h"
+#include "core/handoff.h"
 
 #include <gtest/gtest.h>
 
@@ -10,7 +10,7 @@
 
 namespace {
 
-using bn::hw::Handoff;
+using bn::core::Handoff;
 
 struct Request {
   std::uint32_t round = 0;

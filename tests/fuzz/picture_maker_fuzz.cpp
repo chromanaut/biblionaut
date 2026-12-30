@@ -14,7 +14,8 @@
 //                   them, chosen by its low two bits: 16 KB, 4 KB, 512
 //                   bytes or none; bit 2: the target reads the file as a
 //                   GIF; and bit 3: the picture maker makes the picture from
-//                   a file that it reads at any place, not from a source
+//                   a file that it reads at any place, not from a source.
+//                   Bit 4 enables cooperative dithering jobs.
 //   the rest        the file
 //
 // The file stands for a book's file, and the size for what layout requests.
@@ -45,6 +46,7 @@
 #include <vector>
 
 #include "core/byte_source.h"
+#include "core/cooperative_jobs.h"
 #include "core/picture_size.h"
 #include "draw/dither.h"
 #include "draw/gif.h"
@@ -147,6 +149,8 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   std::vector<std::int16_t> errors(bn::draw::Ditherer::ErrorsFor(kWidest));
   const PictureMaker::Memory memory{
       .window = window, .rows = rowMemory, .sums = sums, .scaled = scaled, .row = row, .errors = errors};
+  bn::core::CooperativeJobs executor;
+  std::unique_ptr<bn::draw::DitherJobs> jobs;
   // It is large, so it goes on the heap, not the stack.
   const auto maker = std::make_unique<PictureMaker>(memory, nullptr);
   const bn::core::PictureKind kind = gif    ? bn::core::PictureKind::kGif
@@ -194,6 +198,10 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
           "a JPEG was refused whose rows fit at an eighth");
     }
     return 0;
+  }
+  if ((roomChoice & 16U) != 0 && width * height >= 8192) {
+    jobs = std::make_unique<bn::draw::DitherJobs>(executor);
+    maker->UseJobs(*jobs);
   }
   BN_FUZZ_CHECK(maker->Status() == PictureMakeStatus::kOk, "a picture begun is not well");
   BN_FUZZ_CHECK(std::uint64_t{maker->Width()} * maker->Height() <= PictureMaker::kMostPixels &&

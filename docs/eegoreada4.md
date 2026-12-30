@@ -165,6 +165,8 @@ It kept running when its cable was pulled out, and a computer found it again onc
 ## The panel
 
 The panel is 768 by 552, and its controller is a UC8279C, a relative of the X3's UC8253.
+The UC8279C drives the refresh and [signals completion on BUSY](architecture.md#panel-interrupts-and-other-shared-state).
+The [optional job worker](architecture.md#the-job-executor) can use core 1 independently of the panel.
 One driver drives both (`hw/parts/uc82xx.h`), and `hw/eegoreada4/display.cpp` supplies what this panel needs.
 It goes under `hw::PlanePanel`, as the X4's and the X3's panels do ([The panel and the buttons](panel-and-buttons.md)).
 The controller has an SPI bus of its own, which the driver runs at 20 MHz.

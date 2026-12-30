@@ -11,7 +11,10 @@
 #include <string_view>
 #include <vector>
 
+#include "app_fixture.h"
 #include "core/block_file.h"
+#include "core/cooperative_jobs.h"
+#include "core/job.h"
 #include "draw/dither.h"
 #include "draw/fill.h"
 #include "draw/fixed.h"
@@ -20,13 +23,17 @@
 #include "draw/svg_render.h"
 #include "epub/bundle.h"
 #include "epub/package.h"
+#include "font_image.h"
 #include "gif_builder.h"
 #include "jpeg_builder.h"
 #include "picture_books.h"
 #include "picture_files.h"
 #include "png_builder.h"
+#include "reader/book_viewer.h"
 #include "reader/card_paths.h"
 #include "reader/epub_cover.h"
+#include "reader/shell.h"
+#include "reader/viewers.h"
 #include "reader/workspace.h"
 #include "reader/workspace_sizes.h"
 #include "storage_fakes.h"
@@ -132,6 +139,88 @@ struct Fixture {
   bn::epub::Bundle bundle{page};
   PagePictures pictures;
 };
+
+struct TrackedJobs final : bn::core::JobExecutor {
+  bool Submit(bn::core::Job& job) noexcept override {
+    ++submitted;
+    return executor.Submit(job);
+  }
+  bool Advance() noexcept override { return executor.Advance(); }
+  void Cancel() noexcept override {
+    ++canceled;
+    executor.Cancel();
+  }
+  bn::core::CooperativeJobs executor;
+  int submitted = 0;
+  int canceled = 0;
+};
+
+TEST(PagePictures, UsesTheAppExecutorAndReturnsItWhenTheReaderCloses) {
+  TrackedJobs executor;
+  const auto image = bn::test::FontImageBytes({bn::test::EmptyFace(0, 0, 20)});
+  bn::reader::EpubCover cover;
+  {
+    bn::test::AppFixture fixture(executor);
+    fixture.fonts = bn::core::MemoryByteMap(image);
+    fixture.display.present = true;
+    fixture.display.Resize({.width = 240, .height = 400});
+    auto* shell = bn::reader::ViewBookShell(fixture.app, false, {}, {}, true, {});
+    ASSERT_NE(shell, nullptr);
+    fixture.app.Start();
+    ASSERT_EQ(shell->Book().CurrentState(), bn::reader::BookViewer::State::kReady);
+    auto& pictures = shell->Book().Pictures();
+    const std::vector<PictureFile> files = {{.name = "cover.png", .bytes = LevelsPng(100, 100), .cover = true}};
+    fixture.storage.Put("/book.epub", bn::test::PictureEpub(files));
+    bn::epub::BundleBook book;
+    std::vector<bn::epub::BundleFile> records;
+    ASSERT_TRUE(bn::test::DescribeEpub(fixture.storage, "/book.epub", files, book, records));
+    cover = {.file = records.front(),
+             .pictures = 1,
+             .epubBytes = book.epubBytes,
+             .directoryChecksum = book.epubDirectoryChecksum};
+    pictures.Book(cover, "/book.epub");
+    ASSERT_EQ(pictures.AddFitted(0, 100, 100), 0U);
+    pictures.BeginMaking();
+    while (executor.submitted == 0) {
+      ASSERT_TRUE(pictures.Step()) << pictures.Note(0);
+    }
+  }
+  EXPECT_EQ(executor.canceled, 1);
+  EXPECT_FALSE(executor.Advance());
+}
+
+TEST(PagePictures, CancelsPendingRowsOnClearThenMakesAndReusesTheWholePicture) {
+  TrackedJobs executor;
+  Fixture fixture;
+  auto& pictures = fixture.pictures;
+  pictures.UseJobs(executor);
+  const std::vector<PictureFile> files = {{.name = "OEBPS/a.png", .bytes = LevelsPng(97, 101)}};
+  ASSERT_TRUE(bn::test::PutPictureBook(fixture.storage, "/pages/book.epub", "/pages/book.bundle", files, {}));
+  fixture.Open("/pages/book.bundle");
+  ASSERT_EQ(pictures.Add(0, 97, 101), 0U);
+  pictures.BeginMaking();
+  while (executor.submitted == 0) {
+    ASSERT_TRUE(pictures.Step());
+  }
+  pictures.Clear();
+  EXPECT_EQ(executor.canceled, 1);
+  for (const bool cold : {true, false}) {
+    ASSERT_EQ(pictures.Add(0, 97, 101), 0U);
+    fixture.Make();
+    ASSERT_EQ(pictures.StateOf(0), State::kKept) << pictures.Note(0);
+    EXPECT_EQ(pictures.Made(0), cold);
+    const auto rows = fixture.Rows(0, 97, 101);
+    ASSERT_EQ(rows.size(), 101U);
+    for (std::uint32_t y = 0; y < rows.size(); ++y) {
+      for (std::uint32_t x = 0; x < 97; ++x) {
+        ASSERT_EQ(rows[y][x], 3 - LevelAt(x, y));
+      }
+    }
+    pictures.Clear();
+  }
+  EXPECT_GT(executor.submitted, 2);
+  EXPECT_EQ(executor.canceled, 1);
+}
 
 TEST(PagePictures, MakesAPictureFromItsBooksEpubAndSuppliesItsRowsAsInk) {
   for (const bool deflate : {true, false}) {

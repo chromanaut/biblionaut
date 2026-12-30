@@ -13,10 +13,10 @@
 #endif
 
 #include "core/display.h"
+#include "core/handoff.h"
 #include "core/trace.h"
 #include "esp32/loop.h"
 #include "hw/frame_clock.h"
-#include "hw/handoff.h"
 #include "hw/level_controller.h"
 #include "hw/level_frames.h"
 #include "s3panel/panel_bus.h"
@@ -37,7 +37,7 @@
 // from its level in one image to its level in the other
 // (hw/level_frames.h, LevelPhasesFor()). The task then copies the next
 // image over the one shown. Busy() is true until then, and nothing writes
-// to the images meanwhile: a Handoff (hw/handoff.h) passes the refresh to
+// to the images meanwhile: a Handoff (core/handoff.h) passes the refresh to
 // the task and back, and while the task holds the refresh, the images
 // belong to the task.
 //
@@ -154,7 +154,7 @@ class S3PanelController final : public LevelController {
   // The request, which StartRefresh() or Sleep() passes to the task and the
   // task passes back when it is over. The images and the rows of codes go
   // with it: they belong to the task while it holds the request.
-  Handoff<Request, RefreshResult> refresh_;
+  core::Handoff<Request, RefreshResult> refresh_;
 
   // The refresh task's own: whether the panel's power may be up, how many
   // times in a row taking it down has failed, and the last refresh's result,

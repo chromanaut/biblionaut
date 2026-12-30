@@ -37,6 +37,10 @@ add_library(bn_draw STATIC
   src/svg_transform.cpp
   src/svg_values.cpp
   src/test_pattern.cpp)
+if(NOT ESP_PLATFORM OR BN_PICTURE_JOBS OR BN_PICTURE_JOB_CHECK)
+  target_sources(bn_draw PRIVATE src/dither_jobs.cpp)
+  target_compile_definitions(bn_draw PUBLIC BN_PICTURE_JOBS=1)
+endif()
 target_include_directories(bn_draw PUBLIC include)
 target_link_libraries(bn_draw
   PUBLIC bn_core

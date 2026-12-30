@@ -58,7 +58,7 @@ core::BatteryReading SimPower::Battery() noexcept {
 void SimPower::SwitchOff() noexcept {
   // Exiting flushes the data still buffered for the files that this program
   // writes.
-  // NOLINTNEXTLINE(concurrency-mt-unsafe): the program has one thread.
+  // NOLINTNEXTLINE(concurrency-mt-unsafe): only the main thread exits and the worker joins at exit.
   std::exit(0);
 }
 

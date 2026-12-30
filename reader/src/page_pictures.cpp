@@ -5,6 +5,10 @@
 #include <expected>
 #include <type_traits>
 
+#ifdef BN_PICTURE_JOBS
+#include <new>
+#endif
+
 #include "core/inflate.h"
 #include "epub/book_bundle.h"
 #include "epub/package.h"
@@ -46,6 +50,12 @@ PagePictures::PagePictures(core::Storage& storage, core::Clock& clock, std::stri
     inkOf_.at(level) = static_cast<std::uint8_t>((((top - std::min(level, top)) * 3U) + (top / 2)) / top);
   }
 }
+
+#ifdef BN_PICTURE_JOBS
+void PagePictures::UseJobs(core::JobExecutor& jobs) noexcept {
+  jobs_.reset(new (std::nothrow) draw::DitherJobs(jobs, &clock_));
+}
+#endif
 
 void PagePictures::Book(epub::Bundle& bundle, std::string_view epubPath) { SetBook(&bundle, nullptr, epubPath); }
 
@@ -102,6 +112,11 @@ bool PagePictures::FindFile(std::uint16_t number, epub::BundleFile& file) noexce
 }
 
 void PagePictures::Clear() noexcept {
+#ifdef BN_PICTURE_JOBS
+  if (auto* maker = std::get_if<draw::PictureMaker>(maker_.get())) {
+    maker->Stop();
+  }
+#endif
   // No search finds a partly written picture, so PagePictures makes it again
   // when it next needs it. The file stays open for the next page's pictures,
   // but not for writing: a card can jump about in a long file quickly only
@@ -838,6 +853,11 @@ void PagePictures::BeginRows() noexcept {
     Done(draw::PictureMakeStatusName(maker.Status()));
     return;
   }
+#ifdef BN_PICTURE_JOBS
+  if (jobs_) {
+    maker.UseJobs(*jobs_);
+  }
+#endif
   picture.readWidth = maker.ReadWidth();
   picture.readHeight = maker.ReadHeight();
   keptWell_ = true;

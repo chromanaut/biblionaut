@@ -440,6 +440,18 @@ if(NOT BN_T5_VCOM_MV MATCHES "^[0-9]+$" OR BN_T5_VCOM_MV GREATER 5110)
   message(FATAL_ERROR "BN_T5_VCOM_MV is millivolts below 0, from 0 to 5110, not '${BN_T5_VCOM_MV}'")
 endif()
 
+option(BN_PICTURE_JOBS "Dither book pictures on a second core" OFF)
+option(BN_PICTURE_JOB_CHECK "Compare serial and parallel picture making without starting the reader" OFF)
+if((BN_PICTURE_JOBS OR BN_PICTURE_JOB_CHECK) AND BN_BOARD STREQUAL "xteink")
+  message(FATAL_ERROR "The picture worker needs a dual-core board.")
+endif()
+if(BN_PICTURE_JOBS AND NOT BN_BOOK_VIEWER)
+  message(FATAL_ERROR "BN_PICTURE_JOBS requires BN_BOOK_VIEWER.")
+endif()
+if(BN_PICTURE_JOB_CHECK AND (BN_BOOK_VIEWER OR BN_PARAGRAPH_CHECK))
+  message(FATAL_ERROR "BN_PICTURE_JOB_CHECK is a standalone check. Use a separate build directory.")
+endif()
+
 # The settings: those for every chip, then power management's. The book viewer
 # lets every device but the X3 sleep lightly while it waits for a press or a
 # touch, and every firmware has the settings, not only the book viewer's, so
@@ -448,6 +460,10 @@ endif()
 # name with the chip's name appended, such as sdkconfig.defaults.esp32s3, where
 # one exists.
 set(SDKCONFIG_DEFAULTS "${CMAKE_CURRENT_LIST_DIR}/sdkconfig.defaults" "${CMAKE_CURRENT_LIST_DIR}/sdkconfig.power")
+
+if(BN_PICTURE_JOB_CHECK)
+  list(APPEND SDKCONFIG_DEFAULTS "${CMAKE_CURRENT_LIST_DIR}/sdkconfig.jobs")
+endif()
 
 # Build only what main needs (directly or indirectly), not every ESP-IDF
 # component. Keeps WiFi, TLS and the rest out of the build entirely.

@@ -70,6 +70,8 @@ TEST(DefaultServices, TakeTheButtonsAndStartCauseGivenAndEveryOtherServiceOfTheH
   EXPECT_EQ(given.light, bn::hw::SystemLight());
   EXPECT_EQ(given.haptics, bn::hw::SystemHaptics());
   EXPECT_EQ(given.wallClock, bn::hw::SystemWallClock());
+  EXPECT_EQ(own.jobs, bn::hw::SystemJobs());
+  EXPECT_EQ(given.jobs, own.jobs);
   EXPECT_EQ(given.startDetail, own.startDetail);
   EXPECT_EQ(given.heapPsramBytes, own.heapPsramBytes);
   EXPECT_EQ(given.buttonRow, own.buttonRow);

@@ -84,7 +84,7 @@ On the T5 (ESP32-S3) the allocators place a request of more than 16 KB in PSRAM,
 When the firmware stops unexpectedly, ESP-IDF prints what it knows on the console and restarts the device.
 The causes are a processor fault, `abort()`, a failed assertion, running out of memory, a stack overflow, and the watchdog.
 Before ESP-IDF's handler prints anything, the firmware saves its own report: the reason, the task, the registers, the top of the stack and the last 32 trace records.
-On the T5 and the Metalio E-Ink 4 Plus, whose panels' voltages would outlast the restart, it first takes those voltages down ([Crashes during a refresh](t5.md#crashes-during-a-refresh)).
+On the T5 and Metalio E-Ink 4 Plus, the handler first tries to [switch off the panel voltages](panel-and-buttons.md#crashes-during-a-refresh) because the expander keeps its outputs during a restart.
 A board gives the crash handler that step (`hw/esp32/crash_action.h`), which runs once at most: if it faults itself, the handler goes on to the report.
 The firmware keeps the report in RTC memory, which survives a restart.
 Every later start sends the report on the diagnostic stream, until the device loses power or crashes again.

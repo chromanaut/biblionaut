@@ -1,0 +1,31 @@
+#pragma once
+
+namespace bn::core {
+
+// A bounded piece of work. Each step must return promptly, and returns true
+// if there is more. The executor can stop between any two steps.
+class Job {
+ public:
+  virtual bool Step() noexcept = 0;
+
+ protected:
+  ~Job() = default;
+};
+
+// One producer, one outstanding job. The caller owns scheduling policy.
+// After a successful Submit, leave the job and the memory it uses alone
+// until Advance returns false or Cancel returns. Only the submitting task
+// calls these functions. Collect the result before submitting another job.
+class JobExecutor {
+ public:
+  [[nodiscard]] virtual bool Submit(Job& job) noexcept = 0;
+  // Make progress without waiting. True while the job is outstanding.
+  [[nodiscard]] virtual bool Advance() noexcept = 0;
+  // Discard pending steps and wait for any step already under way.
+  virtual void Cancel() noexcept = 0;
+
+ protected:
+  ~JobExecutor() = default;
+};
+
+}  // namespace bn::core

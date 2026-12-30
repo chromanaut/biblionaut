@@ -6,19 +6,16 @@ See [reader controls](book-viewer.md#controls) for page turns and menus.
 
 ## Hardware and the test pattern
 
-The drawing code passes the panel a picture one strip at a time, as the panel requests each strip, and keeps only the data it draws the picture from (`core/display.h`): the firmware keeps no copy of the screen.
+Drawing code supplies one strip at a time through `core::Display` and keeps the data it needs to draw each strip (`core/display.h`).
 The drawing code names the kind of refresh it wants, and keeps the picture unchanged until the panel reports that it has finished with it.
 A picture that is produced as it is read or drawn, over many turns of the loop, makes its strips ready one at a time (`PanelPicture::StripReady()`), and the panel waits for each one.
-The panel's controller keeps two full images in its own RAM.
+On the X4, X3, Metalio E-Ink 4 and both Eegoread A4 models, the panel controller stores two full images in its own RAM.
 `hw::PlanePanel` (`hw/plane_panel.h`, in `hw/panel`) writes each picture into them, as whole rows or as windows narrower than a row ("Windows of a plane", below), and starts the refreshes, through the controller's own interface (`hw/plane_controller.h`).
 `hw/parts/ssd1677.h` drives the controller of the X4's panel and of the Metalio E-Ink 4's, an SSD1677.
 Each of the two boards states its panel's wiring, the values that set it up and its waveforms (`hw/x4/display.cpp`, `hw/metalio4/display.cpp`, [The Metalio E-Ink 4's panel](metalio4.md#the-panel)).
 `hw/parts/uc82xx.h` drives the controllers of the X3's panel and of the Eegoread A4's, a UC8253 and a UC8279C, which are relatives.
 Each of these two boards supplies its panel's wiring, the values that set it up, its waveforms, and the steps that its controller needs done differently (`hw/x3/display.cpp`, "The X3's panel", below; `hw/eegoreada4/display.cpp`, [The panel](eegoreada4.md#the-panel)).
-The T5's panel has no controller, so a firmware built to drive it acts as its controller ([The panel](t5.md#the-panel)).
-That controller keeps the picture shown and the next picture in PSRAM, in four levels; the processor sends every frame of a refresh, and the refresh drives each pixel from its level in the picture shown to its level in the next.
-So the T5's panel is a different kind, `hw::LevelPanel` (`hw/level_panel.h`, in `hw/panel`), over that controller (`hw/level_controller.h`).
-The `LevelPanel` requests a picture's strips once, writes them into the next image in four levels, and shows the picture, grays included, with one refresh.
+The [T5, PaperS3 and Metalio E-Ink 4 Plus](#panels-driven-by-the-processor) use `hw::LevelPanel` and keep both images in PSRAM.
 One firmware runs on both the X4 and the X3: at startup it detects which of the two it is running on ([Which device](building.md#which-device)), and `hw/xteink` provides that device's panel.
 
 Both panels use read-only tables built at compile time to convert a packed byte of pixels to the panel's levels.
@@ -319,6 +316,118 @@ The other devices keep the full refresh at every start: theirs take 1.6 s or les
 The end-to-end test `e2e.PowerSleep` makes this run and checks the two runs in the trace.
 It also checks that the panel received four pictures in order: the first picture, the next picture (which the Down press steps to), the first picture again on waking, and the next picture again.
 
+## Panels driven by the processor
+
+The [T5](t5.md#the-panel), [PaperS3](papers3.md#the-panel) and [Metalio E-Ink 4 Plus](metalio4plus.md#the-panel) have no panel controller chip.
+Their firmware uses [S3PanelController](../hw/s3panel/panel_controller.h), an implementation of `hw::LevelController`, under [LevelPanel](../hw/include/hw/level_panel.h).
+Each board supplies its pins, orientation, power sequence and panel settings (`S3PanelShape`).
+See the board guides for the build switches and precautions before flashing a device.
+
+The controller keeps the current and next images in PSRAM at two bits per pixel, enough for four gray levels.
+`LevelPanel` requests each strip once and writes each pixel to the next image at the nearest of four levels.
+When it knows what the panel shows, it can prepare the next image before the reader asks to show it (`Display::Prepare()`).
+Once preparation finishes, `Show()` can start the refresh immediately.
+If `Show()` arrives earlier, `LevelPanel` continues from the strip it reached, for any refresh mode.
+If the caller uses `Display::Abandon()`, the panel stops preparing the image and rewrites it in full if requested again.
+
+### Refreshing the panel
+
+The loop [hands both images to the refresh task](architecture.md#sharing-work-between-tasks) on core 1.
+The loop leaves the images untouched until the task returns them.
+This task runs independently of the optional [job executor](architecture.md#the-job-executor).
+The task powers the panel, sends the frames, disables the drivers and releases the panel lines.
+On success it copies the next image over the current one.
+It returns both images with the result and wakes the loop.
+`Busy()` stays true until the task returns the images.
+
+[LevelPhasesFor](../hw/panel/level_frames.cpp) selects a sequence of tables that map each pixel's old and new levels to a drive toward black, toward white or neither.
+To draw the new image, all three panels use four frames to drive pixels destined for black or gray toward black and pixels destined for white toward white.
+They then drive the grays toward white for the number of frames in the table.
+The light gray count includes the frames that both grays receive.
+
+| Panel | Pixels | Time per row | Dark gray | Light gray | Total frames for fast / half / full |
+| --- | --- | ---: | ---: | ---: | --- |
+| ED047TC1 on the T5 and PaperS3 | 960 × 540 | 50 us | 2 | 4 | 8 / 16 / 28 |
+| E0470A14-AF on the Metalio E-Ink 4 Plus | 1216 × 684 | 40 us | 1 | 2 | 6 / 14 / 26 |
+
+A fast refresh drives only changed pixels and gives pixels becoming white the same extra frames as light gray.
+It needs an accurate current image because it leaves unchanged pixels alone.
+A half refresh first drives every pixel toward black for four frames and then toward white for four.
+A full refresh uses ten frames in each direction.
+Both then draw the new image across the whole panel.
+After `Start()` or an inexact refresh, `LevelPanel` upgrades a fast request to a half refresh until an exact half or full refresh establishes the current image.
+[Frame tests](../tests/unit/hw/level_frames_test.cpp) check the three modes against a model of pixel transitions.
+
+### Row timing and bus failures
+
+During a refresh the LCD bus interrupt runs on core 0 so it cannot interrupt the task timing the gate clock on core 1.
+While the panel drives one row, the controller starts sending the next row and prepares the codes for the row after that ([ClockFrame](../hw/include/hw/frame_clock.h)).
+Two lookups in 256-byte tables give the codes for four pixels, using pairs of pixels from both images.
+
+Two trace counters distinguish a missed drive deadline from a transfer problem.
+
+- `hw/panel_late_rows` counts rows that stayed driven past their deadline while the controller started a transfer or prepared codes.
+  A longer drive can move those pixels further toward black or white.
+  At trace level 3 the controller samples the clock before waiting for the deadline, updates the totals after lowering the gate clock and reports [timing details](x4-responsiveness.md#layout-during-refresh) once per refresh.
+- `hw/panel_rows_lost` reports refused transfers and waits that expired before the bus confirmed a row had shifted in.
+  The driver counts one timeout per millisecond of waiting, even when the same transfer holds up the bus.
+  The source driver may reuse the preceding row's codes.
+  The trace omits this counter when it is zero.
+
+With one to eight timeouts and no other failure, the controller reports the refresh as sent but inexact (`LastSent()` and `LastExact()`).
+A refused transfer or a ninth timeout stops the refresh immediately.
+Sending the remaining frames could drive more rows with the wrong codes.
+If power or bus startup fails, the transfer fails, or the controller refuses or never finishes a refresh, `LevelPanel` reports `Display::Failed()` and stops showing pictures until `Start()`.
+It never marks a failed picture as shown.
+
+If the bus stalls, the drivers switch off within a calculated 9.5 ms, allowing nine 1 ms waits and up to 52 us between waits.
+The gate clock stays low during each wait, so no row is driven then.
+The firmware allows another 2 ms for outstanding transfers before releasing the lines.
+On boards with a TPS65185 it then starts power-down.
+[Refresh tests](../tests/unit/hw/panel_refresh_test.cpp) check the timing bounds with a simulated bus.
+
+ESP-IDF can wait indefinitely when accepting a third row or freeing the bus.
+To avoid blocking with the voltages up, [S3PanelBus](../hw/s3panel/panel_bus.cpp) limits outstanding rows to two and retains the bus if a transfer is still pending at shutdown.
+It makes the lines inputs so the LCD unit cannot drive unpowered logic.
+The chip has only one LCD unit.
+[DrivePanel](../hw/s3panel/drive_panel.h) calls `S3PanelBus::Reclaim()` before applying power for a refresh, [T5 first light](t5.md#first-light) or [VCOM measurement](metalio4plus.md#measuring-vcom).
+If the outstanding transfer has finished, the firmware frees the bus.
+Otherwise it leaves the voltages off until the transfer completes or the device restarts.
+
+### Panel power and completion
+
+The [board supply](../hw/s3panel/panel_supply.h) determines when power can fall relative to the bus lines.
+The PaperS3 switches off its high voltages and logic while the lines are still driven.
+The T5 and Metalio E-Ink 4 Plus release the lines before switching off the TPS65185 that powers the logic.
+The refresh task can return the images to the loop before the rails fall on these two boards.
+The loop can then write the next image, but the next refresh waits for power-down before bringing the rails up again.
+`hw/panel_power_on` and `hw/panel_power_off` time these steps on the refresh task.
+
+The [TPS65185 driver](../hw/parts/tps65185.cpp) attempts power-down even if startup failed partway.
+It tries up to five times per line, 1 ms apart, then continues to the next line.
+It waits up to 400 ms for the rails to fall only if the expander accepted the command to lower them.
+If the expander fails to put the chip to sleep, the refresh task keeps the processor awake and logs `hw/panel_power_stuck`.
+The task retries every second and before handling a new request.
+It cannot start a refresh until power-down succeeds.
+On a retry, the driver lowers all three lines in one write.
+The falling edge of WAKEUP makes the chip lower the rails in its own order before it sleeps (TPS65185 datasheet, 8.4.4.6).
+Before sleep, the controller asks the task to try up to five more times, 100 ms apart.
+If power remains on, `LevelPanel` reports failure.
+[Power sequence tests](../tests/unit/hw/panel_power_order_test.cpp) check the order of writes and pin changes on each board.
+The refresh tests also exercise power-down retries.
+
+### Crashes during a refresh
+
+The T5 and Metalio E-Ink 4 Plus use I2C expanders whose outputs survive a processor reset.
+If the panel may be powered, the crash handler tries to lower the outputs before it saves the [crash report](diagnostics.md#crash-reports).
+It [drives the I2C pins directly](../hw/esp32/bare_i2c_pins.h) because the normal driver takes locks and waits for interrupts.
+The write takes about 1 ms when the expander answers and at most about 20 ms even if the lines are stuck.
+A [desktop test](../tests/unit/hw/bare_i2c_test.cpp) interrupts a transfer after each line change and checks that the handler's write still reaches the expander without raising any output.
+
+Resets that bypass the crash handler can leave the rails up until the firmware detects the board again.
+These include the reset button, a USB reset, a brownout and a hardware watchdog reset.
+The PaperS3 uses processor pins for power, so a reset releases those pins directly.
+
 ## The panel's two planes
 
 The panel's controller keeps two images, and a fast refresh works from both: the new image, and the old image that the refresh changes from.
@@ -484,7 +593,7 @@ The next full or half refresh loads the panel's own waveform again, shows black 
 The Metalio E-Ink 4's panel has the same controller, and its gray pass runs a table of its own at the same voltages ([The grays](metalio4.md#the-grays)).
 A panel that shows no grays rejects the gray pass.
 The desktop's X4 handles the pass as the X4 does, moving the marked pixels one or two levels toward white.
-The T5 has no gray pass: each of its refreshes drives every pixel from the level it showed to its new level, grays included ([The panel](t5.md#the-panel)).
+On [panels driven by the processor](#panels-driven-by-the-processor), one refresh includes the grays.
 
 A firmware built with `-DBN_GRAY_CHECK=ON` shows, at startup, a test picture to inspect by eye, at the panel's size.
 The picture holds four patches of the four levels, a ramp from black to white dithered to the four levels, and the same ramp dithered to black and white.

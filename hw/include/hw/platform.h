@@ -9,6 +9,7 @@
 #include "core/display.h"
 #include "core/haptics.h"
 #include "core/input.h"
+#include "core/job.h"
 #include "core/light.h"
 #include "core/memory_probe.h"
 #include "core/power.h"
@@ -36,6 +37,10 @@ namespace bn::hw {
 
 // The monotonic clock of this device.
 core::Clock& SystemClock() noexcept;
+
+// The shared executor, started on first use. Null when disabled or if the
+// worker could not start. Only the application loop may submit work.
+core::JobExecutor* SystemJobs() noexcept;
 
 // The lock and task numbering the tracer uses on this device.
 core::TraceSync& SystemTraceSync() noexcept;

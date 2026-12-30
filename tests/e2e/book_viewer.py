@@ -71,9 +71,10 @@ What the test checks:
     shows it the same way from the cache, and logs that;
   - and with that EPUB alone on a card, the viewer makes its bundle and
     imports its chapter, freeing its memory for each as on an X4, which
-    has no PSRAM, logs that, and shows the picture identically, pixel for
-    pixel; the next run opens the bundle that the viewer made, rebuilds
-    nothing, and shows the picture from the cache.
+    has no PSRAM, logs that, and uses the desktop worker to dither the
+    picture, showing it identically, pixel for pixel. The next run opens
+    the bundle that the viewer made, rebuilds nothing, and shows the
+    picture from the cache.
 
 The test times the presses by the clock, not by the application's turns,
 and repeats a run that has not shown everything in time with more time.
@@ -204,7 +205,8 @@ def glyph_faces(bn_font: str, image: Path, characters: str) -> dict:
 
 # ---- A picture ----
 
-PICTURE_WIDTH, PICTURE_HEIGHT = 60, 40
+# Large enough for a dithering job and a final partial batch.
+PICTURE_WIDTH, PICTURE_HEIGHT = 100, 100
 PICTURE_GRAYS = (0, 85, 170, 255)  # The panel's four levels, as grays.
 
 
@@ -301,6 +303,8 @@ def check_picture(app: str, bn_bundle: str, bn_trace: str, image: Path, work: Pa
             for old in work.glob(f"{name}-panel-*.png"):
                 old.unlink()
             choose = {"BN_INPUT": "500:confirm"} if time == "first" else {}
+            if epub_alone:
+                choose["BN_PICTURE_JOBS"] = "1"
             done = run_viewer(app, seconds * 1000, card, image, **choose, BN_DISPLAY_OUT=work / f"{name}-panel",
                               BN_SERIAL_OUT=work / f"{name}.bin", BN_BOOK_MARGIN=PICTURE_MARGIN)
             expect(done.returncode == 0,

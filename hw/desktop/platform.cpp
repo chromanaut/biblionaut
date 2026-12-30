@@ -26,7 +26,7 @@ class DesktopClock final : public core::Clock {
 
 // The vibration motor of a simulated device that has one: it keeps whether
 // the buzz is on, and buzzes nothing. Like a device's, it is on from the
-// start. The desktop runs everything on one thread.
+// start. Only the main thread uses it.
 class SimHaptics final : public core::Haptics {
  public:
   bool On() noexcept override { return on_; }

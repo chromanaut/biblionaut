@@ -158,27 +158,60 @@ Each such piece states a bound on the work that one call does, which no input ca
 Where a piece calls other bounded pieces, it calls them a stated number of times in one call.
 On the device a watchdog monitors the loop: if no turn runs for five seconds, the watchdog stops the firmware with a crash report ([Diagnostics](diagnostics.md#crash-reports)).
 
-Outside the loop, the hardware layer does work that does not wait for a turn.
-On the device, an ESP-IDF timer reads the buttons, in ESP-IDF's timer task (`hw/esp32/polled_input.h`).
-An interrupt on the panel's BUSY line signals the end of a refresh, and on the T5 a task on the second core sends the refresh itself.
+### Sharing work between tasks
 
-Anything that this work shares with the loop passes through one of three things: a FreeRTOS queue or semaphore, a lock, or a `std::atomic` with the memory ordering it needs.
-It never relies on `volatile`, which orders nothing between processor cores.
-A critical section uses ESP-IDF's spinlock (`portENTER_CRITICAL` on a `portMUX_TYPE`); code never makes one by masking interrupts or suspending the scheduler.
+On the device, an ESP-IDF timer reads the buttons outside the application loop (`hw/esp32/polled_input.h`).
+A FreeRTOS queue or semaphore, a lock or an atomic operation with the required memory ordering protects data shared with the loop.
+`volatile` does not order accesses across cores.
+Critical sections use ESP-IDF's spinlock (`portENTER_CRITICAL` on a `portMUX_TYPE`).
+Masking interrupts, suspending the scheduler or choosing task priorities cannot exclude work on another core.
 
-None of this code relies on there being one core, or on a task's priority, to keep two pieces of code from running at once: on a chip with two cores they run at the same moment.
+[core::Handoff](../core/include/core/handoff.h) transfers a request and its buffers between one producer and one worker.
+The producer finishes writing the buffers before calling `Give()`.
+If `Give()` succeeds, the producer stops accessing the buffers and wakes the worker.
+The worker can access the buffers once `Take()` returns the request.
+The worker publishes its result with `Done()`, and the producer can read the result and reuse the buffers once `Busy()` returns false.
+Release and acquire operations on the busy flag make each side's writes visible to the other.
+The port supplies the wakeups separately.
 
-When one task hands work to another and receives it back, together with the memory they share, the two tasks use `hw::Handoff` (`hw/handoff.h`).
-The first task writes the work and hands it over; the worker receives it, does the work and hands it back.
-Each side touches the shared memory only while it holds the work.
-The T5's panel controller hands each refresh to its refresh task this way (`hw/t5/panel_controller.h`).
+The optional threaded job executor uses a handoff on every platform that supports it.
+Only the three boards that drive panel frames in software need a second handoff for refreshes.
+A refresh never occupies the job executor's slot.
 
-The panel drivers of the X4, the X3 and the Eegoread A4 pass the end of each busy period of the BUSY line through `hw::BusyWatch` (`hw/busy_watch.h`).
+| Device | How the panel refreshes | Optional job worker |
+| --- | --- | --- |
+| T5 and PaperS3 (S3), Metalio E-Ink 4 Plus (S31) | A [dedicated task](panel-and-buttons.md#panels-driven-by-the-processor) on core 1 owns both images during a refresh | Core 1, below the refresh task |
+| Eegoread A4 and A4 Lite, Metalio E-Ink 4 (S3) | The panel controller drives the pixels and signals completion on BUSY | Core 1 |
+| X4 and X3 (C3) | The panel controller signals completion on BUSY | None |
+| Desktop | The simulator models the selected panel in the application loop | A native thread |
+
+### The job executor
+
+The reader can give a `core::Job` to a `core::JobExecutor` ([job.h](../core/include/core/job.h)).
+The port supplies one optional executor through `hw::SystemJobs()`, which [DefaultServices](../app/include/app/default_services.h) passes to the reader as `Services::jobs`.
+Only the application loop submits and collects jobs.
+The owner chooses what to run next and lends the job and its buffers to the executor.
+A successful `Submit` reserves the only slot until `Advance` returns false or `Cancel` returns, even if the worker finishes sooner.
+A refused submission leaves the job with its owner.
+[CooperativeJobs](../core/include/core/cooperative_jobs.h) takes one step per call to `Advance` on the caller's task.
+[JobWorker](../core/include/core/job_worker.h) uses [Handoff](../core/include/core/handoff.h) to transfer ownership and checks for cancellation between steps.
+The [device worker](../hw/esp32/job_worker.cpp) supplies the wakeups and a persistent task on core 1, at priority 1, below the panel task at 20.
+The worker sleeps between jobs and wakes the loop on completion.
+Cancellation can wait for the current step, so a job needs short steps and must never wait for the task that submitted it.
+On S3 and S31 book viewer builds, `-DBN_PICTURE_JOBS=ON` enables the worker for [dithering pictures](pictures.md#dithering-on-the-second-core).
+The reader keeps control of navigation, storage and display requests.
+
+The desktop defaults to a single thread.
+With `BN_PICTURE_JOBS=1`, the [desktop worker](../hw/desktop/job_worker.cpp) runs jobs on a second thread and the main loop keeps its usual turn interval.
+
+### Panel interrupts and other shared state
+
+The panel drivers of the X4, X3, Metalio E-Ink 4, Eegoread A4 and A4 Lite pass the end of each busy period of the BUSY line through `hw::BusyWatch` (`hw/busy_watch.h`).
 Before a busy period starts, the driver announces it, together with what the BUSY interrupt handler should record of it; when the period ends, the handler claims the end.
 The driver may give up waiting at the same moment the handler claims the end, and only one of the two succeeds.
-The driver of the X4's controller also waits for each refresh to begin, and gives up a refresh that never does (`BusyWatch::AwaitBegin()`).
+The SSD1677 driver on the X4 and Metalio E-Ink 4 also waits for each refresh to begin, and gives up a refresh that never does (`BusyWatch::AwaitBegin()`).
 The handler that claims the end also wakes the loop, which continues with the panel at once instead of at the end of its pause.
-The three drivers' handlers call one function for this (`hw/esp32/busy_end.h`), so none can leave out a step that another takes.
+The interrupt handlers call one function for this (`hw/esp32/busy_end.h`), so none can leave out a step that another takes.
 
 Every task, and an interrupt handler too, records trace spans into one ring (`core/trace.h`), and every access to the ring holds one lock: on the device, the ESP-IDF spinlock that `core::TraceSync` wraps.
 Each record names the task that made it by a small number.
@@ -198,8 +231,9 @@ On the E-Ink 4 Plus, the device's sleep stops the timers that read the input and
 On the E-Ink 4 Plus, the motor's line shares a port of the board's expander with the panel's power lines and the lines that a sleep parks, so every change to that port holds one FreeRTOS mutex from its read of the port to its write ([The vibration motor](metalio4plus.md#the-vibration-motor)).
 On the E-Ink 4, each buzz switches the motor's rail on and off through the expander, and the switch-off needs that rail on, so both hold the expander's mutex, and an atomic that the switch-off sets first keeps the motor off from then on ([The vibration motor](metalio4.md#the-vibration-motor)).
 
-The desktop runs on one thread, so its tests cannot see what two cores do.
-`thread_tests` runs `hw::Handoff`, `hw::BusyWatch`, `hw::LightLevel`, `hw::MotorPulse`, `hw::PowerOnHold`, `hw::TouchGate` and `checks::TimedInput` on two threads, and the tracer, `hw::TaskNumbers`, a counter and a gauge on several threads, thousands of times each.
+### Testing shared state
+
+`thread_tests` runs `core::JobWorker`, `core::Handoff`, `hw::BusyWatch`, `hw::LightLevel`, `hw::MotorPulse`, `hw::PowerOnHold`, `hw::TouchGate` and `checks::TimedInput` on two threads, and the tracer, `hw::TaskNumbers`, a counter and a gauge on several threads, thousands of times each.
 ThreadSanitizer reports any access to shared memory that nothing orders ([Two tasks at once](checks.md#two-tasks-at-once)).
 
 A portable object is used by one task at a time.

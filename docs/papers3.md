@@ -1,8 +1,8 @@
 # The PaperS3
 
 M5Stack's PaperS3 is a reader with a 960 by 540 panel, an ESP32-S3R8 (an ESP32-S3 with 8 MB of PSRAM in the chip) with 16 MB of flash, a battery, a card slot and a touch panel.
-Its panel is the T5's, an ED047TC1, which has no built-in controller.
-The processor generates every frame of a refresh itself, as on the T5 ([The T5](t5.md)), and two pins and a boost converter supply the panel's voltages.
+The processor generates each frame for the ED047TC1 panel, which has no built-in controller.
+Two pins and a boost converter supply the panel's voltages.
 The firmware is built for the PaperS3 as a separate board, `tools/idf --board papers3` ([Other boards](building.md#other-boards)), and the PaperS3's code is in `hw/papers3`.
 
 The firmware drives the card, touch, the battery's voltage, whether USB power is present and whether the battery is charging, the diagnostic stream, crash reports and the fonts partition.
@@ -138,7 +138,7 @@ These are the medians:
 | Full | 919.3 ms | 927.8 ms | 33 | 41 |
 
 The latest row finished 35 us past its time without power management and 31 us with it.
-[The panel](#the-panel) says what a late row is.
+[Row timing and bus failures](panel-and-buttons.md#row-timing-and-bus-failures) explains how the controller counts late rows.
 
 On USB power the chip never sleeps.
 On battery, three fast refreshes of other pages, turned by touch, took 281 to 291 ms and had 61, 185 and 436 late rows; nobody has compared the same pages on battery and on USB power yet.
@@ -153,8 +153,8 @@ Flash it only while the PaperS3's owner is watching:
 tools/idf --board papers3 -DBN_PAPERS3_PANEL=ON build
 ```
 
-The PaperS3 shares the code that drives the panel with the T5 and the Metalio E-Ink 4 Plus (`hw/s3panel/`): the bus that sends each row ([The panel](t5.md#the-panel) describes it), and the controller that keeps the two images in PSRAM and sends each refresh from a task on the second core.
-Each board gives the shared code its pins, its panel's shape and timing (the PaperS3, like the T5, gives `kEd047tc1`), its panel's power and its panel's orientation.
+The PaperS3 uses the [shared panel driver](panel-and-buttons.md#panels-driven-by-the-processor) and the same ED047TC1 settings as the T5 (`kEd047tc1`).
+The [refresh task](architecture.md#sharing-work-between-tasks) drives the frames on core 1.
 
 The PaperS3's pins are those of M5Stack's schematic and of M5GFX for the board: the data on GPIO 6, 14, 7, 12, 9, 11, 8 and 10, the source driver's clock on 16 and its start line on 13, the latch on 15, and the gate driver's clock on 18 and its start on 17.
 The LCD unit's bus needs a data-or-command line, which the panel lacks; the firmware puts it on GPIO43, UART0's transmit line, which on this board reaches only a test point.
@@ -172,12 +172,13 @@ A refresh therefore:
 6. lets the lines go.
 
 While GPIO46 is low, the lines that float for a moment before step 2 cannot move a pixel.
-If the bus stops during step 4, the refresh goes on to step 5 within 9.5 ms ([The panel](t5.md#the-panel)).
+If the [bus stalls](panel-and-buttons.md#row-timing-and-bus-failures) during step 4, the controller starts step 5 within 9.5 ms.
 GPIO45 and GPIO46 are the processor's own pins, so a restart of the processor releases them, and the voltages do not outlast it.
 
 On a PaperS3, a fast refresh of the test pattern took 274 to 280 ms and a full refresh 909 ms, where the T5 takes about 495 ms and 1,130 ms until its voltages are down.
-Most of the difference is the voltages: the T5's power chip takes about 33 ms to bring them up and 180 ms to take them down, and only the first delays a page ([The panel](t5.md#the-panel)).
-Between 2 and 7 of a fast refresh's 4,320 rows stayed driven past their time ([The panel](t5.md#the-panel) explains why a row can).
+Most of the difference comes from the [T5's power chip](t5.md#the-panel), which takes about 33 ms to raise the voltages and 180 ms to lower them.
+Only the first interval delays the page being shown.
+Between 2 and 7 of a fast refresh's 4,320 rows [stayed driven past their deadline](panel-and-buttons.md#row-timing-and-bus-failures).
 These figures come from a firmware without power management.
 
 The panel is wider than it is tall, and the PaperS3 is read in portrait.

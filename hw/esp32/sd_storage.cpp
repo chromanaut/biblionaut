@@ -354,13 +354,11 @@ bool Compatible(sdmmc_card_t& card, const CardBus& bus) noexcept {
   return result == CardCheck::kPassed;
 }
 
-// The size of a cluster of a mounted file system, in bytes.
+// The size of a cluster of a mounted file system, in bytes. Every sector has
+// the one size that sdkconfig.defaults gives FatFS.
 std::uint32_t ClusterBytes(const FATFS& fileSystem) noexcept {
-#if FF_MAX_SS == FF_MIN_SS
+  static_assert(FF_MAX_SS == FF_MIN_SS);
   return std::uint32_t{fileSystem.csize} * static_cast<std::uint32_t>(FF_MAX_SS);
-#else
-  return std::uint32_t{fileSystem.csize} * std::uint32_t{fileSystem.ssize};
-#endif
 }
 
 // Maps a FatFS result to a storage status.

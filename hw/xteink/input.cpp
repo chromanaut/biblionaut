@@ -4,7 +4,6 @@
 #include <esp_adc/adc_oneshot.h>
 #include <esp_err.h>
 #include <esp_sleep.h>
-#include <sdkconfig.h>
 
 #include <array>
 #include <climits>
@@ -102,14 +101,12 @@ class XteinkInput final : public PolledInput {
     power.mode = GPIO_MODE_INPUT;
     power.pull_up_en = GPIO_PULLUP_ENABLE;
     gpio_config(&power);
-#if CONFIG_PM_ENABLE
     // While the chip sleeps, this pin going low wakes it. If that cannot be
     // set up, the next reading finds the button down, as it does for the
     // others.
     if (gpio_wakeup_enable(kPinPower, GPIO_INTR_LOW_LEVEL) == ESP_OK) {
       (void)esp_sleep_enable_gpio_wakeup();
     }
-#endif
 
     return StartReading("buttons");
   }

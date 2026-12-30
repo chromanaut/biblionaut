@@ -4,7 +4,6 @@
 #include <esp_err.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
-#include <sdkconfig.h>
 
 #include <atomic>
 #include <cstdint>
@@ -23,13 +22,8 @@ constexpr TickType_t kBusyTicks = pdMS_TO_TICKS(10);
 // sleep does so only if nothing is due for longer than
 // CONFIG_FREERTOS_IDLE_TIME_BEFORE_SLEEP ticks, which sdkconfig.power sets
 // to the minimum, two. Three ticks is the shortest wait that is always
-// longer. A firmware that cannot sleep gains nothing by waiting longer, and
-// waits as long as when it is busy.
-#if CONFIG_PM_ENABLE
+// longer.
 constexpr TickType_t kIdleTicks = pdMS_TO_TICKS(30);
-#else
-constexpr TickType_t kIdleTicks = kBusyTicks;
-#endif
 
 // The task that waits in WaitForTurn(): null until it first waits there.
 std::atomic<TaskHandle_t> loopTask{nullptr};
@@ -72,8 +66,8 @@ SleepMark SleepMarkAtStart() noexcept {
 }
 
 AwakeHold::AwakeHold(const char* name) noexcept {
-  // Both fail in a firmware built without power management, and the hold
-  // then does nothing.
+  // Each fails if there is no memory for its lock, and the hold then works
+  // without that lock.
   if (esp_pm_lock_create(ESP_PM_CPU_FREQ_MAX, 0, name, &speed_) != ESP_OK) {
     speed_ = nullptr;
   }

@@ -170,7 +170,7 @@ The book title and footer follow the margin, while menus and the library keep th
 When the menu closes, the viewer lays out the book around the current reading position.
 The [pagination key](pagination-key.md) includes the margin, so the reader only reuses saved page counts for the matching layout.
 
-Setting `BN_BOOK_MARGIN` on the desktop or at firmware build time overrides the saved margin until the reader adjusts the slider.
+On the desktop, setting `BN_BOOK_MARGIN` overrides the saved margin until the reader adjusts the slider.
 The override leaves the saved value intact.
 The desktop rejects a value that is not a number.
 

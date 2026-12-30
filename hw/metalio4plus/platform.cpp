@@ -34,10 +34,6 @@
 // (SystemHaptics()) is in metalio4plus/input.cpp, beside the input that
 // buzzes the motor.
 
-#ifndef BN_METALIO4PLUS_MEASURE_VCOM
-#define BN_METALIO4PLUS_MEASURE_VCOM 0
-#endif
-
 namespace bn::hw {
 
 namespace {

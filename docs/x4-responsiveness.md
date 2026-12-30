@@ -191,26 +191,15 @@ Refreshes include the preparation notice when the reader logs one, and exclude t
 
 ## Layout during refresh
 
-On the T5 and PaperS3, compare three layout policies with the same responsiveness firmware.
+On the T5 and PaperS3, the reader can lay out the next page throughout a refresh, and the report shows how often it does and how many rows are late.
 Use a warm book after the baseline and keep watching the screen during the test.
-By default the reader can lay out the next page throughout a refresh.
-With `--after-frame`, the panel task wakes the reader after sending the first frame and the reader can start layout while the remaining frames are sent.
-With `--defer-layout`, layout waits until the reader finishes showing the current page.
-Idle preparation and panel drive timings stay the same.
 
 ```sh
-python tools/x4-responsiveness.py run COM7 --device papers3 --state warm --delay-us 120000 --case burst follow paced advance --out build/layout-control
-python tools/x4-responsiveness.py run COM7 --device papers3 --state warm --delay-us 120000 --case burst follow paced advance --after-frame --out build/layout-after-frame
-python tools/x4-responsiveness.py run COM7 --device papers3 --state warm --delay-us 120000 --case burst follow paced advance --defer-layout --out build/layout-deferred
+python tools/x4-responsiveness.py run COM7 --device papers3 --state warm --delay-us 120000 --case burst follow paced advance --out build/layout
 ```
 
-Rotate the order across repetitions so each policy runs first, second and third.
-The first frame ends at the reported offset from refresh start, including any wait for power.
-The report measures layout from refresh start through this boundary and across the whole refresh.
-Replay rejects any overlap before the boundary with `--after-frame` and any overlap at all with `--defer-layout`.
-For a reversal, check that layout actually resumes during the second refresh with `--after-frame`.
-At the end of a chapter there may be no next page to lay out.
 The report pairs each refresh after the start marker with its late-row count and the time spent laying out the next page during that refresh.
+At the end of a chapter there may be no next page to lay out.
 A row counts as late when starting the next transfer and preparing row data runs past its deadline.
 Level 3 traces with row timing show the sum and maximum of these overruns in microseconds and the number of rows in each range.
 The first maximum identifies a zero-based frame across all phases and a zero-based driven row within that frame.
@@ -218,8 +207,7 @@ The offset runs from refresh start to the end of that row's work.
 The last column tells whether speculative layout was running at that instant.
 This measurement cannot establish what caused a miss or how long the electrical pulse lasted.
 Compare runs of the same binary, since instrumentation can affect the timing.
-In `burst` and `follow`, compare the second refresh to see how often that happened while turning back.
-In `follow`, compare the last press to shown time to see the cost of delaying layout.
+In `burst` and `follow`, look at the second refresh to see how often layout ran while turning back.
 Check the screen separately for uneven shading or residual text.
 
 ## Workspace under pressure

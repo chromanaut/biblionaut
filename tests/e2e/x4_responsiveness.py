@@ -272,44 +272,6 @@ class Responsiveness(unittest.TestCase):
             with self.assertRaises(ValueError):
                 sample([refresh, *bad], 10)
 
-    def test_first_frame_is_checked_per_refresh_and_layout_can_resume_at_the_boundary(self):
-        sample = suite["refresh_samples"]
-        span1 = span(10, "refresh_fast", 100)
-        frame = dict(log(111, "panel_first_frame"), args=dict(offset_us=40))
-        count = dict(log(112, "panel_late_rows"), args=dict(rows=0))
-        steps = [span(50, "viewer_layout_ahead", 5), span(107, "viewer_layout_ahead", 6)]
-        events = [span1, frame, count, *steps]
-        result = sample(events, 10, "after-frame")
-        self.assertEqual(result[0]["early_layout_us"], 0)
-        self.assertEqual(result[0]["layout_us"], 8)
-        early = span(48, "viewer_layout_ahead", 8)
-        self.assertEqual(sample([*events, early], 10)[0]["early_layout_us"], 2)
-        with self.assertRaisesRegex(ValueError, "layout ran before"):
-            sample([*events, early], 10, "after-frame")
-        with self.assertRaisesRegex(ValueError, "deferred refresh"):
-            sample(events, 10, "defer-layout")
-        for bad in ([span1, count], [frame], [span1, frame, frame, count],
-                    [span1, dict(frame, ts=100), count], [span1, dict(frame, args=dict(offset_us=101)), count],
-                    [*events, span(150, "refresh_fast", 100), dict(count, ts=251)]):
-            with self.assertRaises(ValueError):
-                sample(bad, 10, "after-frame")
-
-    def test_layout_policy_matches_new_and_legacy_captures(self):
-        saved = suite["saved_layout"]
-        recorded = suite["recorded_layout"]
-        self.assertEqual(saved([]), recorded([]))
-        deferred = log(1, "response: layout deferred")
-        frame = log(2, "response: layout after frame")
-        self.assertEqual(saved(dict(defer_layout=True)), recorded([deferred]))
-        self.assertEqual(saved(dict(layout="after-frame")), recorded([frame]))
-        with self.assertRaisesRegex(ValueError, "mixed layout"):
-            recorded([deferred, frame])
-
-    def test_report_rejects_mixed_layout_policies(self):
-        rows = [dict(analyze(trial()), defer_layout=flag) for flag in (False, True)]
-        with tempfile.TemporaryDirectory() as tmp, self.assertRaisesRegex(ValueError, "mixed layout"):
-            suite["report"](Path(tmp), rows)
-
     def test_navigation_counts_only_power_off_during_a_turn_wait(self):
         turns = suite["navigation"]
         presses = [dict(ts=10, shown_us=30), dict(ts=25), dict(ts=40, shown_us=70)]

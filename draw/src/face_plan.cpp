@@ -6,8 +6,21 @@
 namespace bn::draw {
 
 bool FacePlan::Bind(std::span<const std::uint8_t> font, std::span<const std::uint8_t> image) noexcept {
+  if (font.empty()) {
+    *this = {};
+    return false;
+  }
+  return BindChecked(font, image, core::Crc32(font));
+}
+
+bool FacePlan::BindChecked(std::span<const std::uint8_t> font, std::span<const std::uint8_t> image,
+                           std::uint32_t fileChecksum) noexcept {
   *this = {};
-  if (font.empty() || image.size() < kHeaderBytes + 4 || core::LoadLe32(image, 0) != kMagic) {
+  if (image.size() < kHeaderBytes + 4) {
+    return false;
+  }
+  const auto magic = core::LoadLe32(image, 0);
+  if (magic != kMagic && magic != kHintMapMagic) {
     return false;
   }
   const auto checksum = core::LoadLe32(image, 4);
@@ -20,9 +33,9 @@ bool FacePlan::Bind(std::span<const std::uint8_t> font, std::span<const std::uin
     return false;
   }
   const auto body = image.subspan(kHeaderBytes, image.size() - kHeaderBytes - 4);
-  const auto end = 4 * (characters + glyphs) + 8 * ligatures;
+  auto end = 4 * (characters + glyphs) + 8 * ligatures;
   if (end > body.size() || core::LoadLe32(image, image.size() - 4) != core::Crc32(image.first(image.size() - 4)) ||
-      checksum != core::Crc32(font)) {
+      checksum != fileChecksum) {
     return false;
   }
   FacePlan plan;
@@ -35,8 +48,12 @@ bool FacePlan::Bind(std::span<const std::uint8_t> font, std::span<const std::uin
       return false;
     }
   }
+  std::uint32_t largest = 0;
   for (std::uint32_t i = 0; i < glyphs; ++i) {
     const auto glyph = plan.FontGlyph(i);
+    if (glyph > largest) {
+      largest = glyph;
+    }
     if (glyph > UINT16_MAX || (glyph == 0) != (i == 0)) {
       return false;
     }
@@ -47,6 +64,14 @@ bool FacePlan::Bind(std::span<const std::uint8_t> font, std::span<const std::uin
         row.glyph == 0 || row.glyph >= glyphs) {
       return false;
     }
+  }
+  if (magic == kHintMapMagic) {
+    const std::size_t bytes = largest / 8 + 1;
+    if (bytes > body.size() - end) {
+      return false;
+    }
+    plan.hints_ = body.subspan(end, bytes);
+    end += bytes;
   }
   if (!plan.kerning_.OpenWithChecksum(body.subspan(end), checksum, core::Crc32(plan.glyphs_))) {
     return false;

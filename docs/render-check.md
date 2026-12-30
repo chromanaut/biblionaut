@@ -802,7 +802,7 @@ Check for zero failures and `saved place matches` in each trace.
 
 ### Interactive reader on X4
 
-Use a fresh build directory and the [version 2 built-in partition](fonts.md#built-in-font-partition).
+Use a fresh build directory and the [version 3 built-in partition](fonts.md#built-in-font-partition).
 This is a book viewer with buttons, the library, page chrome and normal sleep and resume.
 Leave tour and fixture options off.
 There is no USB prompt.
@@ -825,8 +825,10 @@ Wait for the place and settings to be saved before restarting.
 Check that the same passage reopens with the selected family and size.
 Use **Books** to switch books.
 
-Regular runs use the three built-in Noto files at reading time, with a body size from 22 to 38 px.
-The reader accepts printable ASCII, precomposed Latin letters and common punctuation, including curly quotes, dashes, ellipses and currency signs.
+The reader selects the regular, bold, italic or bold italic file for serif and sans text and the regular file for monospace.
+The body size ranges from 22 to 38 px.
+The installed faces cover styles without a corresponding file, such as bold monospace.
+The reader can render simple text from the full character maps, including Greek, Cyrillic, superscripts and phonetic letters.
 The file must have the requested glyphs.
 The [mixed-family trial](#mixed-reading-families-on-x4) uses the same character and selection limits.
 Unsupported stretches can use the installed faces at a different size.
@@ -847,6 +849,9 @@ The trial never erases flash groups.
 It saves measurements separately by body size in files such as `/.bn-live/m31.bin`.
 Compare `live fonts`, `card glyphs` and `metric cache` on the first visit, a turn back and a restart.
 A warm flash hit needs no card picture read.
+When both measurements and pictures hit, expect zero measurement and drawing opens.
+The reader still maps plans for layout.
+Compare `font_mapped_kb` and its peak alongside `font_maps_refused` to check the flash address space in use.
 
 For a breakdown of layout time, add `-DBN_TRACE_LEVEL=3` to the firmware build and decode the trace with `bn-trace`.
 The `measure opens` count in `live fonts` includes work since the previous picture resolution.
@@ -883,9 +888,9 @@ tools/idf --device x4 -B "$PWD/build/x4-builtin" flash fonts-flash
 
 Send `BN-FACES` at the `BN-CACHE ready` prompt on each of two boots.
 This check needs neither the card nor the panel.
-For each regular face it measures and requests the eight distinct glyphs of `AVWoffice` at 30 px and compares their metrics and pictures with the installed face.
+For each of the nine files it measures and requests the eight distinct glyphs of `AVWoffice` at 28 px and compares their metrics and pictures with the installed face.
 Expect `hit 0 drew 8` per face on a fresh partition, `hit 8 drew 0` on the second boot and `BN-FACES ok` both times.
-The time for each role includes binding the plan, measuring the sample and comparing the results, even on a cache hit.
+The time for each family and style includes binding the plan, measuring the sample and comparing the results, even on a cache hit.
 
 With the card inserted, follow [Live size changes on X4](#live-size-changes-on-x4) for `BN-MENU` and `BN-MENU RESUME`.
 The trial uses `/.bn-sizes` and shares the flash store with `BN-FACES`.
@@ -914,6 +919,36 @@ With a card inserted, send each command on a separate boot at the tour prompt.
 | `BN-RUNS-SANS` | Reset the test files and visit 1, 2, 1, 2 with a sans body |
 | `BN-RUNS-SANS RESUME` | Reopen inside the paragraph and visit 2, 1, 2 |
 
+To exercise all nine files, repeat the build with `styles.epub` as `BN_RUNTIME_BOOK` and use `FontReader.TurnsAndResumesWithEveryBuiltInStyle` for the desktop reference.
+Use the same four commands, starting with a fresh run for each family before resuming.
+The styled book adds the pair “AV” in bold, italic and bold italic in both reading families on page 1.
+The checksums include these pictures even after the corresponding files have been unmapped.
+
+Use `BN-RUNS-SD` and `BN-RUNS-SD-SANS` with the same optional ` RESUME` suffix to repeat the comparison with the interactive reader's cache settings.
+These commands keep the scripted reader's card paths and save measurement snapshots under the body size.
+Compare `measure opens`, `draw opens` and `cached` as well as the page checksums.
+
+The plain `BN-RUNS` commands exercise temporary TrueType mappings for measurement even if all pictures are in flash.
+With warm measurements and pictures, the SD commands can repeat the same pages using the plans alone.
+
+Use `edges.epub` and `BN-RUNS-SD-MENU` to exercise the interactive font source through the Text menu.
+The script changes Noto Serif to Noto Sans and follows the [size menu sequence](#live-size-changes-on-x4) through a page turn and a final change to 31 px.
+Send `BN-RUNS-SD-MENU RESUME` on another boot to check the family, size, density and position.
+The optional ` COLD` suffix on the initial command removes just the measurement files for 29, 30 and 31 px under `/.bn-sizes`.
+It keeps the flash and card pictures.
+Time the first refresh after each size change and check `measure opens` on the preview.
+A new size needs one measurement open for the sample, and a return to a cached size can need none.
+Compare the preview picture checksums and the seven book views across repeated runs.
+
+For the ends of the size range, build with `edges.epub` and run `FontReader.KeepsInstalledFallbackBetweenRuntimeRunsAtBothSizeLimits` for the desktop reference.
+Use `BN-RUNS-SD-22`, `BN-RUNS-SD-22-SANS`, `BN-RUNS-SD-38` and `BN-RUNS-SD-38-SANS`, each followed on a new boot by the same command with ` RESUME`.
+Compare the seven views for each setting with the XML keys starting with `serif22_1`, `sans22_1`, `serif38_1` or `sans38_1`.
+Four glyphs on the first page use installed faces because two letters fall outside 18–47 px and the runs include bold monospace “ZX”.
+The mixed run “ЖΩ²ᴀᵃꝎ₃𐞀” keeps the selected body size.
+The arrow in “A→B” and the symbols “≤∞” use the mono file at the same size.
+The other text uses runtime pictures, including the italic run at 18 px with the smaller body and the bold run at 47 px with the larger one.
+Expect no installed glyphs on page two.
+
 On page 1, “Gate B7” contrasts with the body and “ZX-204” stays monospace.
 Page 2 has only body text.
 Compare `first`, `next`, `runtime`, `placements` and `pictures` with XML properties prefixed `serif1_` through `serif7_` and `sans1_` through `sans7_`.
@@ -925,7 +960,7 @@ The remaining fields report measurement opens and microseconds, drawing opens an
 
 ### Mixed CSS sizes on X4
 
-Use the same build with `-DBN_RUNTIME_BOOK="$PWD/build/host-release/scaled.epub"` and the [version 2 partition](fonts.md#built-in-font-partition).
+Use the same build with `-DBN_RUNTIME_BOOK="$PWD/build/host-release/scaled.epub"` and the [version 3 partition](fonts.md#built-in-font-partition).
 The older partition lacks the line measurements and needs replacement with `fonts-flash`.
 Generate the comparison with the installed control at the exact sizes.
 
@@ -946,7 +981,7 @@ For a warm comparison repeat the tour without replacing the partition.
 
 Build the mixed CSS trial with `-DBN_RUNTIME_BOOK="$PWD/build/host-release/pictures.epub"`.
 The book adds a PNG, a 25 px paragraph and enough capitals to exceed 40 body glyphs.
-Keep the version 2 font partition and its cache in place.
+Keep the version 3 font partition and its cache in place.
 Generate the desktop comparisons with the same control image as the mixed CSS trial.
 
 ```sh
@@ -970,34 +1005,42 @@ The RAM commands leave the store closed, so `page pictures` should report every 
 When the flash store has room, a second visit should need no drawing or writing.
 
 On X4 the mixed-family trials divide 3,904 bytes of table space among three slots.
-Each slot holds up to 40 entries including ligatures and helper glyphs for a family at one size.
-More than one slot can hold glyphs for the same family and size.
+Each slot holds up to 40 entries including ligatures and helper glyphs for a family and style at one size.
+More than one slot can hold glyphs for the same family, style and size.
 Each stretch still uses one complete table so that kerning and ligatures work across its letters.
 The reader checks all matching slots for coverage before trying to extend the one with the fewest entries.
 The kerning and glyph tables can fill a slot before the selection reaches its entry limit.
 If the combined table will not fit, the reader builds the new stretch alone in a free slot or the least recently used one.
-The first two tables for a family and size can each be built from a whole preview.
-When that pair already has multiple tables and all slots are in use, a preview that cannot extend a table leaves the slots intact.
+The first two tables for a face and size can each be built from a whole preview.
+When that face and size already has multiple tables and all slots are in use, a preview that cannot extend a table leaves the slots intact.
 It can still collect missing measurements for the words to come.
-A replacement can reuse measurements for the same file, role and size by glyph index in the plan.
+A replacement can reuse measurements for the same file, family, style and size by glyph index in the plan.
 The old selection remains usable if the new one exceeds the budget.
 A table limit during a cache probe does not require reopening the font.
 Glyphs already placed keep their independent picture handles.
 Layout and placement look ahead up to 128 bytes, ending on a UTF-8 character boundary.
 If the preview includes an unsupported word, the reader can still measure the surrounding words in one font open.
-When laying out or drawing the text, it chooses one face for the entire stretch.
+If a serif or sans file lacks a character, the reader tries Noto Sans Mono Regular at the requested size for just the missing characters.
+For example, in “A→B” the letters keep their family and the arrow comes from the mono file.
+The reader verifies that both tables remain available after opening the second face.
+If either table cannot fit or the two files still lack a character, the whole stretch uses the installed faces.
 A request for old-style figures changes only digits, and a request for small capitals changes only lowercase letters a to z.
 The preview, measurement and drawing all use the substituted file glyphs.
 When the plan lacks a requested form, the stretch that needs it uses the installed face.
-For example, a paragraph set with old-style figures can still use the selected size for words without digits on an older pack.
-The reader stays within the Latin character ranges of the built-in fonts' FreeType hinter to bound memory use.
+For example, a paragraph set with old-style figures can still use the selected size for words without digits when the requested face lacks those forms.
+The pack builder marks the tested Latin letters, punctuation and their typographic forms for light hinting and stem alignment.
+For the remaining glyphs FreeType loads the outline without hinting and the reader skips stem alignment.
+This avoids allocating more script tables or exceeding the stem buffers on intricate symbols.
+Preview batches, layout and drawing consult the same [hint map](fonts.md#reading-a-complete-face-plan).
+During drawing the worker reuses the 8 KiB layout scratch buffer for packed pictures.
+The host test `BuiltinPack.MeasuresAndDrawsEveryMappedGlyphInTheReaderWorkspace` compares measurements with rasterized bounds at 18, 30 and 47 px in all nine faces.
 Soft hyphens and word joiners (U+2060 and U+FEFF) keep their line-breaking behavior and take no glyph slots.
 They interrupt ligatures.
-A stretch with combining marks, another script or too many glyphs for one selection can still fall back to installed glyphs at a different size.
+A stretch with uncomposed marks, directional controls, variation selectors or too many glyphs for one selection can still fall back to installed glyphs at a different size.
 
 The small profile keeps 128 resident slots for pictures identified by family, font checksum, pixel size and file glyph.
 Each entry carries the expected metrics through the gray pass.
-The trial opens each family with misses once per resolution, borrows matching pictures from flash and copies fresh ink into page memory if the store cannot take it.
+The trial opens each file with misses once per resolution, borrows matching pictures from flash and copies fresh ink into page memory if the store cannot take it.
 It never erases a flash group while the panel may still read it.
 The table and ink share 12 KiB of the existing 16 KiB allocation for the page's own pictures.
 If the handle table or ink fills, the panel can lend unused space from the placement list.
@@ -1193,7 +1236,7 @@ Compare page checksums only between runs with the same panel geometry.
 
 ### Reusing glyphs from the SD card
 
-Use the [four-size X4 build](#page-pictures-across-four-sizes-on-x4) with the version 2 pack and a warm flash store.
+Use the [four-size X4 build](#page-pictures-across-four-sizes-on-x4) with the version 3 pack and a warm flash store.
 Run the commands in each column from top to bottom, with a new boot for each command.
 
 | Comparison | Serif | Sans |

@@ -72,19 +72,21 @@ struct GlyphWork {
   StemWork stems;
 };
 
+// Without light hinting both paths leave the entire outline unchanged.
+// This also bypasses the fixed stem buffers for intricate symbols.
 // Apply the same hinting and stem alignment as DrawGlyph, stopping before
 // rasterization. Compute the bounds from the aligned outline, including
 // the top that gives the face its x-height. The picture holds no pixels.
 // If requested, time just the hinted load and stem alignment.
 DrawStatus MeasureGlyph(FT_Face face, FT_UInt index, bool lineUpStems, Picture& picture, GlyphWork& work,
-                        DrawTimes* times = nullptr);
+                        DrawTimes* times = nullptr, bool lightHint = true);
 
 // Rasterizes glyph `index` of `face`, whose size is already set, first
 // aligning its stems with the pixel grid if `lineUpStems`. `picture` may be
 // one that held another glyph: a glyph that is drawn replaces all of it. Adds
 // the time of each step to `times`, if there is one.
 DrawStatus DrawGlyph(FT_Face face, FT_UInt index, bool lineUpStems, Picture& picture, GlyphWork& work,
-                     DrawTimes* times = nullptr);
+                     DrawTimes* times = nullptr, bool lightHint = true);
 
 // Draws several glyphs a step at a time: hints them all, then aligns the
 // stems of them all, then rasterizes them all. The pictures are those that

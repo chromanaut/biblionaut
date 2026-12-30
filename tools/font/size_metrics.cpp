@@ -172,7 +172,7 @@ std::vector<std::uint8_t> SizeMetrics::KerningImage() const {
   return source_->plan.kerning.Image(source_->checksum, source_->plan.fontGlyphs, source_->font->units_per_EM);
 }
 
-std::vector<std::uint8_t> SizeMetrics::PlanImage() const {
+std::vector<std::uint8_t> SizeMetrics::PlanImage(HintCharacter hint) const {
   const auto kerning = KerningImage();
   if (kerning.empty()) {
     return {};
@@ -181,7 +181,7 @@ std::vector<std::uint8_t> SizeMetrics::PlanImage() const {
   const auto length =
       draw::FacePlan::kHeaderBytes + 4 * (plan.characters.size() + plan.Glyphs()) + 8 * plan.Ligatures();
   std::vector<std::uint8_t> image(length);
-  core::StoreLe32(image, 0, draw::FacePlan::kMagic);
+  core::StoreLe32(image, 0, hint ? draw::FacePlan::kHintMapMagic : draw::FacePlan::kMagic);
   core::StoreLe32(image, 4, source_->checksum);
   core::StoreLe32(image, 8, static_cast<std::uint32_t>(plan.characters.size()));
   core::StoreLe32(image, 12, static_cast<std::uint32_t>(plan.Glyphs()));
@@ -197,6 +197,27 @@ std::vector<std::uint8_t> SizeMetrics::PlanImage() const {
     for (const auto index : {row.first, row.second, row.third, row.glyph}) {
       core::StoreLe16(image, at, index);
       at += 2;
+    }
+  }
+  if (hint) {
+    // Aliases must measure and draw identically, including when a later
+    // page retrieves a picture by file glyph number alone.
+    const auto largest = *std::ranges::max_element(plan.fontGlyphs);
+    image.resize(length + largest / 8 + 1);
+    const auto mark = [&](std::uint32_t glyph) {
+      image[length + glyph / 8] |= static_cast<std::uint8_t>(1U << (glyph % 8));
+    };
+    mark(0);
+    for (std::size_t i = 0; i < plan.characters.size(); ++i) {
+      if (hint(plan.characters[i])) {
+        mark(plan.fontGlyphs[i + 1]);
+      }
+    }
+    for (const auto& row : plan.ligatures.ligatures) {
+      if (hint(plan.Character(row.first)) && hint(plan.Character(row.second)) &&
+          (row.third == 0 || hint(plan.Character(row.third)))) {
+        mark(plan.FontGlyph(row.glyph));
+      }
     }
   }
   image.insert(image.end(), kerning.begin(), kerning.end());
@@ -356,7 +377,7 @@ SizeMetrics::Result SizeMetrics::PictureFor(std::uint32_t index, draw::GlyphStor
   const draw::GlyphKey key{.font = source.checksum,
                            .glyph = source.plan.FontGlyph(source.selected[index]),
                            .size = face.Size(),
-                           .rules = kRules};
+                           .rules = source.plan.face.HasHintMap() ? kRules : kUniformRules};
   const auto matches = [&metrics](const draw::StoredGlyph& glyph) {
     return glyph.advance == metrics.advance && glyph.width == metrics.width && glyph.height == metrics.height &&
            glyph.left == metrics.left && glyph.top == metrics.top && glyph.leftMoved == metrics.leftMoved &&
@@ -368,7 +389,8 @@ SizeMetrics::Result SizeMetrics::PictureFor(std::uint32_t index, draw::GlyphStor
     return Result::kHit;
   }
   auto& picture = source.pictureScratch;
-  if (DrawGlyph(source.font, key.glyph, source.file.style == 0, picture, source.work) != DrawStatus::kDrawn) {
+  if (DrawGlyph(source.font, key.glyph, source.file.style == 0, picture, source.work, nullptr,
+                source.plan.face.LightHint(key.glyph)) != DrawStatus::kDrawn) {
     return Result::kFailed;
   }
   const draw::StoredGlyph drawn{.advance = picture.advance,

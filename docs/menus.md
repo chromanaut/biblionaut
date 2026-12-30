@@ -147,6 +147,7 @@ On a panel with rounded corners, the drawer checks how much room each band has b
 It uses the larger of the usual margin and the corner clearance for the text and controls in that band.
 Notes wrap each line to the width available at its height.
 The Text preview uses one width for wrapping and justification, with enough clearance for the last complete line.
+When the reader measures text from a font file, it requests the sample's letters together before breaking the lines.
 The same clearance applies to the lines above and below a book page and to sleep captions.
 Separators and touch targets keep their full width.
 

@@ -9,16 +9,20 @@
 #include <cstddef>
 #include <cstdint>
 #include <fstream>
+#include <ios>
 #include <memory>
 #include <span>
 #include <string_view>
 #include <vector>
 
+#include "byte_map_fakes.h"
 #include "core/byte_map.h"
+#include "core/checksum.h"
 #include "core/endian.h"
 #include "core/nor_flash.h"
 #include "draw/font.h"
 #include "draw/glyph_store.h"
+#include "font/glyph.h"
 #include "font/paragraph_trial.h"
 #include "font/runtime_face.h"
 
@@ -54,7 +58,8 @@ TEST_F(BuiltinPack, MapsOnlyTheActiveFontAlongsideTheInstalledInterface) {
   BuiltinFace face;
   for (const auto role : {FaceRole::kSerif, FaceRole::kSans, FaceRole::kMono}) {
     ASSERT_TRUE(face.Open(map, role));
-    EXPECT_EQ(map.MappedBytes(), rasterBytes + BuiltinFace::kSlotBytes);
+    const auto pages = core::LoadLe16(bytes_, BuiltinFace::kImageLimit + 6 + 4 * static_cast<std::size_t>(role));
+    EXPECT_EQ(map.MappedBytes(), rasterBytes + kPage * pages);
     EXPECT_EQ(face.Metrics(17).height, 0U);
     EXPECT_EQ(face.Metrics(48).height, 0U);
     EXPECT_GT(face.Metrics(18).height, 0U);
@@ -76,13 +81,13 @@ TEST_F(BuiltinPack, MapsOnlyTheActiveFontAlongsideTheInstalledInterface) {
 
 TEST_F(BuiltinPack, RejectsOverlapCorruptionAndInsufficientRoomWithoutLeakingMappings) {
   core::MemoryByteMap shortMap(std::span<const std::uint8_t>(bytes_).first(bytes_.size() - 1));
-  core::MemoryByteMap tight(bytes_, kPage, 9);
+  core::MemoryByteMap tight(bytes_, kPage, 7);
   core::MemoryByteMap map(bytes_, kPage, 10);
   BuiltinFace face;
   EXPECT_FALSE(face.Open(shortMap, FaceRole::kSerif));
   EXPECT_FALSE(face.Open(tight, FaceRole::kSerif));
   EXPECT_EQ(tight.MappedBytes(), 0U);
-  constexpr auto kSlot = BuiltinFace::kImageLimit;
+  constexpr auto kSlot = BuiltinFace::kFirstPage * kPage;
   const auto file = kSlot + BuiltinFace::kHeaderBytes;
   const auto plan = file + core::LoadLe32(bytes_, kSlot + 8);
   ASSERT_LT(plan, bytes_.size());
@@ -97,6 +102,234 @@ TEST_F(BuiltinPack, RejectsOverlapCorruptionAndInsufficientRoomWithoutLeakingMap
   core::StoreLe32(bytes_, 8, static_cast<std::uint32_t>(kSlot + 1));
   EXPECT_FALSE(face.Open(map, FaceRole::kSerif));
   EXPECT_EQ(map.MappedBytes(), 0U);
+}
+
+TEST_F(BuiltinPack, RebindsThePlanAndChecksEachPartitionIndependently) {
+  auto other = bytes_;
+  other[BuiltinFace::kFirstPage * kPage + BuiltinFace::kHeaderBytes] ^= 1U;
+  bn::test::CopyingByteMap pack(bytes_, 10 * kPage);
+  bn::test::CopyingByteMap damaged(other, 10 * kPage);
+  BuiltinFace::FileChecks checks;
+  BuiltinFace face;
+  for (const auto id : {BuiltinFace::kFaces[0], BuiltinFace::kFaces[4], BuiltinFace::kFaces[0]}) {
+    ASSERT_EQ(face.TryOpen(pack, id, &checks), draw::FontStatus::kOk);
+    EXPECT_NE(face.Plan().Index('A'), 0U);
+    EXPECT_EQ(face.Plan().Checksum(), core::Crc32(face.Plan().Font()));
+    face.Close();
+    EXPECT_EQ(pack.MappedBytes(), 0U);
+  }
+  EXPECT_EQ(face.TryOpen(damaged, BuiltinFace::kFaces[0], &checks), draw::FontStatus::kBadImage);
+  EXPECT_EQ(damaged.MappedBytes(), 0U);
+  EXPECT_FALSE(face.Plan().IsBound());
+}
+
+TEST_F(BuiltinPack, ReusesOnlyTheValidatedDirectoryOfTheSameReadOnlyPack) {
+  auto broken = bytes_;
+  broken[BuiltinFace::kImageLimit + BuiltinFace::kDirectoryBytes - 1] ^= 1U;
+  bn::test::CopyingByteMap pack(bytes_);
+  bn::test::CopyingByteMap bad(broken);
+  BuiltinFace::FileChecks checks;
+  BuiltinFace face;
+  const auto open = [&](core::ByteMap& map, std::size_t index) {
+    return font::RunFaces::OpenBuiltin(face, map, BuiltinFace::kFaces[index], checks, font::RunFaces::Access::kPlan);
+  };
+  ASSERT_TRUE(open(pack, 0));
+  EXPECT_EQ(pack.maps, 4U);  // Raster header, directory, metrics, plan.
+  ASSERT_TRUE(open(pack, 8));
+  EXPECT_EQ(pack.maps, 6U);  // Only metrics and plan.
+  EXPECT_FALSE(open(bad, 0));
+  EXPECT_FALSE(open(bad, 8));
+  EXPECT_EQ(bad.maps, 4U);
+  EXPECT_EQ(bad.MappedBytes(), 0U);
+  ASSERT_TRUE(open(pack, 4));
+  EXPECT_EQ(pack.maps, 8U);
+  face.Close();
+  EXPECT_EQ(pack.MappedBytes(), 0U);
+  ASSERT_TRUE(face.Open(pack, FaceRole::kSerif));
+  EXPECT_EQ(pack.maps, 11U);  // Without FileChecks, always read the directory.
+}
+
+TEST_F(BuiltinPack, LateFileAccessCannotReplaceChecksForAnotherPack) {
+  auto broken = bytes_;
+  broken[BuiltinFace::kFirstPage * kPage + BuiltinFace::kHeaderBytes] ^= 1U;
+  core::MemoryByteMap pack(bytes_);
+  core::MemoryByteMap other(broken);
+  BuiltinFace::FileChecks checks;
+  BuiltinFace old;
+  BuiltinFace current;
+  constexpr auto kId = BuiltinFace::kFaces.front();
+  constexpr auto kAccess = font::RunFaces::Access::kPlan;
+  ASSERT_TRUE(font::RunFaces::OpenBuiltin(old, pack, kId, checks, kAccess));
+  ASSERT_TRUE(font::RunFaces::OpenBuiltin(current, other, kId, checks, kAccess));
+  EXPECT_FALSE(BuiltinFace::MappedFont(old).Bytes().empty());
+  EXPECT_TRUE(BuiltinFace::MappedFont(current).Bytes().empty());
+  const auto before = other.Maps();
+  ASSERT_TRUE(font::RunFaces::OpenBuiltin(current, other, kId, checks, kAccess));
+  EXPECT_EQ(other.Maps(), before + 2);
+  EXPECT_TRUE(BuiltinFace::MappedFont(current).Bytes().empty());
+}
+
+TEST_F(BuiltinPack, KeepsOnlyVerifiedTablesMappedBetweenWorkers) {
+  core::MemoryByteMap map(bytes_, kPage, 13);
+  BuiltinFace::FileChecks checks;
+  BuiltinFace face;
+  for (const auto id : BuiltinFace::kFaces) {
+    ASSERT_TRUE(font::RunFaces::OpenBuiltin(face, map, id, checks, font::RunFaces::Access::kPlan));
+    const auto tables = map.MappedBytes();
+    EXPECT_LE(tables, 3 * kPage);
+    EXPECT_TRUE(face.Plan().HasTables());
+    EXPECT_FALSE(face.Plan().IsBound());
+    EXPECT_TRUE(face.Plan().Font().empty());
+    EXPECT_GT(face.Metrics(27).height, 0U);
+    const auto glyph = face.Plan().Index('A');
+    ASSERT_NE(glyph, 0U);
+    for (int pass = 0; pass < 2; ++pass) {
+      const BuiltinFace::MappedFont mapped(face);
+      ASSERT_FALSE(mapped.Bytes().empty());
+      EXPECT_EQ(core::Crc32(mapped.Bytes()), face.Plan().Checksum());
+      EXPECT_GT(map.MappedBytes(), tables);
+    }
+    EXPECT_EQ(map.MappedBytes(), tables);
+    EXPECT_EQ(face.Plan().Index('A'), glyph);
+    face.Close();
+    EXPECT_FALSE(face.Plan().HasTables());
+    EXPECT_EQ(map.MappedBytes(), 0U);
+  }
+}
+
+TEST_F(BuiltinPack, ChecksPinnedMetadataBeforeLayoutAndFileContentsBeforeRasterizing) {
+  constexpr auto kSlot = BuiltinFace::kFirstPage * kPage;
+  constexpr auto kFile = kSlot + BuiltinFace::kHeaderBytes;
+  const auto fileBytes = core::LoadLe32(bytes_, kSlot + 8);
+  const auto checksum = core::Crc32(std::span(bytes_).subspan(kFile, fileBytes));
+  constexpr auto kId = BuiltinFace::kFaces.front();
+  core::MemoryByteMap tight(bytes_, kPage, 1);
+  core::MemoryByteMap tables(bytes_, kPage, 3);
+  core::MemoryByteMap pack(bytes_, kPage, 13);
+  BuiltinFace::FileChecks checks;
+  BuiltinFace face;
+  EXPECT_EQ(face.TryOpenPlan(tight, kId, checks, checksum), draw::FontStatus::kNoRoom);
+  EXPECT_EQ(tight.MappedBytes(), 0U);
+  ASSERT_EQ(face.TryOpenPlan(tables, kId, checks, checksum), draw::FontStatus::kOk);
+  EXPECT_TRUE(BuiltinFace::MappedFont(face).Bytes().empty());
+  EXPECT_NE(face.Plan().Index('A'), 0U);
+  face.Close();
+  EXPECT_EQ(tables.MappedBytes(), 0U);
+
+  EXPECT_EQ(face.TryOpenPlan(pack, kId, checks, checksum ^ 1U), draw::FontStatus::kBadImage);
+  EXPECT_EQ(pack.MappedBytes(), 0U);
+  for (const auto at : {kSlot + 11, kSlot + 15, kFile - 1, kFile + fileBytes}) {
+    bytes_[at] ^= 1U;
+    EXPECT_EQ(face.TryOpenPlan(pack, kId, checks, checksum), draw::FontStatus::kBadImage);
+    EXPECT_EQ(pack.MappedBytes(), 0U);
+    bytes_[at] ^= 1U;
+  }
+  bytes_[kFile] ^= 1U;
+  ASSERT_EQ(face.TryOpenPlan(pack, kId, checks, checksum), draw::FontStatus::kOk);
+  EXPECT_TRUE(BuiltinFace::MappedFont(face).Bytes().empty());
+  face.Close();
+  EXPECT_EQ(pack.MappedBytes(), 0U);
+  EXPECT_EQ(face.TryOpen(pack, kId, &checks), draw::FontStatus::kBadImage);
+  EXPECT_EQ(pack.MappedBytes(), 0U);
+}
+
+TEST_F(BuiltinPack, RejectsBadDirectoryEvenWhenOpeningADifferentFace) {
+  core::MemoryByteMap map(bytes_, kPage, 10);
+  BuiltinFace face;
+  const auto dir = std::span(bytes_).subspan(BuiltinFace::kImageLimit, BuiltinFace::kDirectoryBytes);
+  dir.back() ^= 1U;
+  EXPECT_FALSE(face.Open(map, FaceRole::kSerif));
+  const auto last = dir.size() - 8;
+  const auto reject = [&] {
+    core::StoreLe32(dir, dir.size() - 4, core::Crc32(dir.first(dir.size() - 4)));
+    EXPECT_FALSE(face.Open(map, FaceRole::kSerif));
+    EXPECT_EQ(map.MappedBytes(), 0U);
+  };
+  const auto first = core::LoadLe16(dir, last);
+  core::StoreLe16(dir, last, first - 1);
+  reject();
+  core::StoreLe16(dir, last, first);
+  core::StoreLe16(dir, last + 2, 0);
+  reject();
+  core::StoreLe16(dir, last + 2, 11);  // More than one mapping permits.
+  reject();
+
+  // Individually valid spans must still stop before the writable MiB.
+  std::uint16_t page = BuiltinFace::kFirstPage;
+  for (std::size_t i = 0; i < BuiltinFace::kFaces.size(); ++i) {
+    core::StoreLe16(dir, 4 + i * 4, page);
+    core::StoreLe16(dir, 6 + i * 4, 9);
+    page += 9;
+  }
+  reject();
+}
+
+TEST_F(BuiltinPack, MeasuresAndDrawsEveryMappedGlyphInTheReaderWorkspace) {
+  core::MemoryByteMap map(bytes_);
+  FT_Library library = nullptr;
+  ASSERT_EQ(FT_Init_FreeType(&library), 0);
+  const std::unique_ptr<FT_LibraryRec_, decltype(&FT_Done_FreeType)> closeLibrary(library, FT_Done_FreeType);
+  font::RuntimeFace::Work work;
+  font::GlyphWork glyph;
+  font::Picture picture;
+  work.BindForDrawing(glyph, picture);
+  for (const auto id : BuiltinFace::kFaces) {
+    BuiltinFace builtin;
+    ASSERT_TRUE(builtin.Open(map, id));
+    const auto& plan = builtin.Plan();
+    const auto file = plan.Font();
+    FT_Face source = nullptr;
+    ASSERT_EQ(FT_New_Memory_Face(library, file.data(), static_cast<FT_Long>(file.size()), 0, &source), 0);
+    const std::unique_ptr<FT_FaceRec_, decltype(&FT_Done_Face)> close(source, FT_Done_Face);
+    ASSERT_TRUE(plan.HasHintMap());
+    EXPECT_TRUE(plan.LightHint(plan.FontGlyph(plan.Index('x'))));
+    EXPECT_FALSE(plan.LightHint(plan.FontGlyph(plan.Index(U'Ж'))));
+    EXPECT_FALSE(plan.LightHint(plan.FontGlyph(plan.Index(U'²'))));
+    const bool upright = !font::IsItalic(source);
+    for (const auto pixels : {18U, 30U, 47U}) {
+      ASSERT_EQ(FT_Set_Pixel_Sizes(source, 0, pixels), 0);
+      for (std::uint32_t i = 0; i < plan.Glyphs(); ++i) {
+        const auto number = plan.FontGlyph(i);
+        const bool light = plan.LightHint(number);
+        font::Picture measured;
+        const auto status = font::MeasureGlyph(source, number, upright, measured, glyph, nullptr, light);
+        const auto drawn = font::DrawGlyph(source, number, upright, picture, glyph, nullptr, light);
+        if (status != font::DrawStatus::kDrawn || drawn != font::DrawStatus::kDrawn ||
+            measured.width != picture.width || measured.height != picture.height || measured.top != picture.top ||
+            measured.left != picture.left || measured.advance != picture.advance ||
+            measured.leftMoved != picture.leftMoved || measured.rightMoved != picture.rightMoved) {
+          ADD_FAILURE() << source->family_name << " " << source->style_name << " " << pixels << " px U+" << std::hex
+                        << plan.Character(i) << std::dec << " glyph " << number << " status "
+                        << static_cast<int>(status) << " drawn " << static_cast<int>(drawn) << " size "
+                        << static_cast<int>(measured.width) << "x" << static_cast<int>(measured.height) << " points "
+                        << source->glyph->outline.n_points;
+        }
+      }
+    }
+  }
+}
+
+TEST_F(BuiltinPack, MapsEveryCharacterInEachTrueTypeFile) {
+  core::MemoryByteMap map(bytes_);
+  FT_Library library = nullptr;
+  ASSERT_EQ(FT_Init_FreeType(&library), 0);
+  const std::unique_ptr<FT_LibraryRec_, decltype(&FT_Done_FreeType)> closeLibrary(library, FT_Done_FreeType);
+  for (const auto id : BuiltinFace::kFaces) {
+    BuiltinFace builtin;
+    ASSERT_TRUE(builtin.Open(map, id));
+    const auto& plan = builtin.Plan();
+    const auto file = plan.Font();
+    FT_Face source = nullptr;
+    ASSERT_EQ(FT_New_Memory_Face(library, file.data(), static_cast<FT_Long>(file.size()), 0, &source), 0);
+    const std::unique_ptr<FT_FaceRec_, decltype(&FT_Done_Face)> close(source, FT_Done_Face);
+    FT_UInt glyph = 0;
+    std::size_t count = 0;
+    for (auto code = FT_Get_First_Char(source, &glyph); glyph != 0; code = FT_Get_Next_Char(source, code, &glyph)) {
+      EXPECT_EQ(plan.FontGlyph(plan.Index(static_cast<std::uint32_t>(code))), glyph) << code;
+      ++count;
+    }
+    EXPECT_GT(count, 2900U);
+  }
 }
 
 TEST_F(BuiltinPack, RendersEveryFaceFromItsFileAndReusesOnlyItsOwnFlashRecords) {
@@ -114,21 +347,23 @@ TEST_F(BuiltinPack, RendersEveryFaceFromItsFileAndReusesOnlyItsOwnFlashRecords) 
   for (const bool warm : {false, true}) {
     draw::GlyphStore store;
     ASSERT_EQ(store.Open(flash), draw::GlyphStoreStatus::kOk);
-    for (const auto role : {FaceRole::kSerif, FaceRole::kSans, FaceRole::kMono}) {
+    for (const auto id : BuiltinFace::kFaces) {
+      const auto role = id.family.kind;
       BuiltinFace builtin;
-      ASSERT_TRUE(builtin.Open(map, role));
+      ASSERT_TRUE(builtin.Open(map, id));
       const auto file = builtin.Plan().Font();
       FT_Face source = nullptr;
       ASSERT_EQ(FT_New_Memory_Face(library, file.data(), static_cast<FT_Long>(file.size()), 0, &source), 0);
       const std::unique_ptr<FT_FaceRec_, decltype(&FT_Done_Face)> close(source, FT_Done_Face);
       font::RuntimeSelection selection;
-      ASSERT_TRUE(selection.Select(builtin.Plan(), font::kRuntimeSample, role));
+      ASSERT_TRUE(selection.Select(builtin.Plan(), font::kRuntimeSample, id));
       font::RuntimeFace face;
       ASSERT_TRUE(face.Measure(source, selection, work, tables, 30));
       constexpr std::string_view kText = "AVWoffice";
       const auto measured = face.For(kText, 30);
       ASSERT_EQ(measured.Role(), role);
-      auto control = image.Find(role, 0, 30);
+      ASSERT_EQ(measured.Style(), id.style);
+      auto control = image.Find(role, id.style, 30);
       ASSERT_TRUE(image.Hold(control));
       face.Begin();
       for (const char letter : kText) {

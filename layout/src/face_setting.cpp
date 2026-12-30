@@ -120,9 +120,9 @@ std::uint16_t FaceSetting::NearestStep(std::uint64_t wanted) const noexcept {
   return nearest;
 }
 
-std::uint16_t FaceSetting::RunSize(draw::FamilyId family, std::uint16_t block, std::uint16_t run) const noexcept {
+std::uint16_t FaceSetting::RunSize(draw::FaceId id, std::uint16_t block, std::uint16_t run) const noexcept {
   auto* runs = measure_.RunFaces();
-  if (!runs || family.number != 0 || !runs->BodySizes(family_).Valid()) {
+  if (!runs || id.family.number != 0 || !runs->BodySizes(family_).Valid()) {
     return 0;
   }
   const auto pixels = (std::uint64_t{size_} * block * run + 500000U) / 1000000U;
@@ -130,11 +130,11 @@ std::uint16_t FaceSetting::RunSize(draw::FamilyId family, std::uint16_t block, s
     return 0;
   }
   const auto size = static_cast<std::uint16_t>(pixels);
-  return runs->Metrics(family.kind, size).height != 0 ? size : 0;
+  return runs->Metrics(id, size).height != 0 ? size : 0;
 }
 
 std::uint16_t FaceSetting::BlockSize(std::uint16_t scale) const noexcept {
-  const auto size = RunSize(family_, scale, 1000);
+  const auto size = RunSize({family_}, scale, 1000);
   return size != 0 ? size : StepFor(scale, 1000);
 }
 
@@ -151,8 +151,7 @@ FaceSetting::Which FaceSetting::FaceFor(const epub::SegmentBlock& block, const e
   const bool oldstyle = (run.bits & epub::kTextOldstyleFigures) != 0;
   // The run source checks substitutions for the characters actually
   // used. A request for old-style figures also applies to plain prose.
-  const bool regular = face->style == 0;
-  const std::uint16_t pixels = regular ? RunSize(face->family, block.style.size, run.size) : 0;
+  const auto pixels = RunSize(*face, block.style.size, run.size);
   return {.face = *face,
           .size = size,
           .rise = RiseOf(block, run),
@@ -315,11 +314,11 @@ LineAlign FaceSetting::AlignOf(const epub::SegmentBlock& block) const noexcept {
 
 std::int16_t FaceSetting::Baseline(const epub::SegmentBlock& block, std::uint16_t lineHeight,
                                    std::size_t style) const noexcept {
-  const auto pixels = RunSize(family_, block.style.size, 1000);
+  const auto pixels = RunSize({family_}, block.style.size, 1000);
   std::int32_t ascent = 0;
   std::int32_t descent = 0;
   if (pixels != 0) {
-    const auto metrics = measure_.RunFaces()->Metrics(family_.kind, pixels);
+    const auto metrics = measure_.RunFaces()->Metrics({family_}, pixels);
     ascent = metrics.ascent;
     descent = metrics.descent;
   } else {
@@ -585,11 +584,11 @@ std::uint16_t FaceSetting::CharacterWidth() noexcept {
 }
 
 std::uint16_t FaceSetting::LineHeightOf(const epub::BlockStyle& said) const noexcept {
-  const auto pixels = RunSize(family_, said.size, 1000);
+  const auto pixels = RunSize({family_}, said.size, 1000);
   const auto step = pixels != 0 ? pixels : StepFor(said.size, 1000);
   if (!SaysLineHeight(said)) {
     if (pixels != 0) {
-      return measure_.RunFaces()->Metrics(family_.kind, pixels).height;
+      return measure_.RunFaces()->Metrics({family_}, pixels).height;
     }
     return Held(catalog_.Find({family_, 0}, step).LineHeight(), 1, 65535);
   }
@@ -859,7 +858,7 @@ draw::FaceLines FaceSetting::Lines(std::uint16_t style) const noexcept {
   const std::int32_t size = pixels != 0 ? pixels : face.Size();
   draw::FaceLines given;
   if (pixels != 0) {
-    given = measure_.RunFaces()->Metrics(face.Role(), static_cast<std::uint16_t>(pixels)).lines;
+    given = measure_.RunFaces()->Metrics({{face.Role()}, face.Style()}, static_cast<std::uint16_t>(pixels)).lines;
   } else if (style >= kMostFaces || !numbers_[style].paragraph) {
     given = image_.Lines(face);
   }

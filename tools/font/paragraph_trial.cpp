@@ -180,7 +180,8 @@ bool ParagraphTrial::Page(FT_Face font, const draw::FacePlan& plan, bool full, d
       Add(placed.sum, core::Crc32(glyph.picture));
       continue;
     }
-    if (DrawGlyph(font, plan.FontGlyph(indices[index]), true, picture, work) != DrawStatus::kDrawn ||
+    if (DrawGlyph(font, plan.FontGlyph(indices[index]), true, picture, work, nullptr,
+                  plan.LightHint(plan.FontGlyph(indices[index]))) != DrawStatus::kDrawn ||
         picture.advance != glyph.advance || picture.width != glyph.width || picture.height != glyph.height ||
         picture.left != glyph.left || picture.top != glyph.top || picture.leftMoved != glyph.leftMoved ||
         picture.rightMoved != glyph.rightMoved) {

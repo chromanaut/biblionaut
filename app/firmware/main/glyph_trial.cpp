@@ -28,6 +28,7 @@
 #include <esp_attr.h>
 #include <esp_rom_sys.h>
 
+#include <expected>
 #include <optional>
 
 #include "core/byte_map.h"
@@ -156,6 +157,13 @@ constexpr Comparison kComparisons[] = {kDefault,
                                        {"BN-GLYPHS-RAM-SANS", "glyphs-ram-sans", Mode::kRegion},
                                        {"BN-SCALED", "scaled", Mode::kRegion},
                                        {"BN-SCALED-SANS", "scaled-sans", Mode::kRegion},
+                                       {"BN-RUNS-SD-MENU", "runs-menu", Mode::kRegion},
+                                       {"BN-RUNS-SD-22", "small", Mode::kRegion},
+                                       {"BN-RUNS-SD-22-SANS", "small-sans", Mode::kRegion},
+                                       {"BN-RUNS-SD-38", "large", Mode::kRegion},
+                                       {"BN-RUNS-SD-38-SANS", "large-sans", Mode::kRegion},
+                                       {"BN-RUNS-SD", "runs-sd", Mode::kRegion},
+                                       {"BN-RUNS-SD-SANS", "runs-sd-sans", Mode::kRegion},
                                        {"BN-RUNS", "runs", Mode::kRegion},
                                        {"BN-RUNS-SANS", "runs-sans", Mode::kRegion},
 #endif
@@ -194,7 +202,10 @@ bool resume = false;
 
 #ifdef BN_BUILTIN_FONTS
 constexpr std::string_view kCardPath = reader::kGlyphCachePath;
-bool BySize() noexcept { return kLive || selected->command.starts_with("BN-GLYPHS-RAM-SD-METRIC-SIZE"); }
+// Use the interactive cache policy on a scripted page, including
+// measurements and retained RAM pictures, under the tour's card root.
+bool LiveCaches() noexcept { return kLive || selected->command.starts_with("BN-RUNS-SD"); }
+bool BySize() noexcept { return LiveCaches() || selected->command.starts_with("BN-GLYPHS-RAM-SD-METRIC-SIZE"); }
 
 // The zero-size control and the per-size trial never overwrite one another.
 struct MetricPath {
@@ -209,8 +220,8 @@ struct MetricPath {
   }
   std::array<char, reader::kCardRoot.size() + sizeof("/metrics.bin")> path{};
 };
-bool UsesMetrics() noexcept { return kLive || selected->command.starts_with("BN-GLYPHS-RAM-SD-METRIC"); }
-bool KeepBody() noexcept { return kLive || selected->command.ends_with("-KEEP"); }
+bool UsesMetrics() noexcept { return LiveCaches() || selected->command.starts_with("BN-GLYPHS-RAM-SD-METRIC"); }
+bool KeepBody() noexcept { return LiveCaches() || selected->command.ends_with("-KEEP"); }
 bool BatchPreviews() noexcept { return BySize() && (selected->command.ends_with("-BATCH") || KeepBody()); }
 std::size_t MetricBytes() noexcept {
   if (!UsesMetrics()) {
@@ -251,24 +262,28 @@ class Flash final : public core::NorFlash {
   }
 
 #ifdef BN_BUILTIN_FONTS
-  // Retain at most one mapped slot per family. The selections borrow
-  // these plans until the last page that refers to them retires.
-  const draw::BuiltinFace* File(draw::FaceRole role) noexcept {
-    constexpr std::array<std::uint32_t, 3> kChecksums{kFont, 0x6C120892U, 0x907FCBA0U};
-    const auto slot = std::to_underlying(role);
+  font_tool::RunFaces::FileResult OpenFile(std::size_t slot, draw::FaceId id,
+                                           font_tool::RunFaces::Access access) noexcept {
     if (slot >= builtins_.size()) {
-      return nullptr;
+      return std::unexpected(draw::FontStatus::kBadImage);
     }
-    auto& file = builtins_[slot];
-    if (!file.Plan().IsBound() && (!file.Open(hw::SystemFonts(), role) || file.Plan().Checksum() != kChecksums[slot])) {
-      file.Close();
-      return nullptr;
+    const auto result = font_tool::RunFaces::OpenBuiltin(builtins_[slot], hw::SystemFonts(), id, fileChecks_, access);
+    if (result && access == font_tool::RunFaces::Access::kFile) {
+      verified_ = true;
     }
-    verified_ = true;
-    return &file;
+    return result;
   }
 
-  bool BindPlan(draw::FacePlan& plan, draw::FaceRole role = draw::FaceRole::kSerif) noexcept {
+  // A pinned plan alone never enables writes to the glyph store.
+  bool AcceptFont(const draw::BuiltinFace::MappedFont& font) noexcept {
+    if (font.Bytes().empty()) {
+      return false;
+    }
+    verified_ = true;
+    return true;
+  }
+
+  bool BindPlan(draw::FacePlan& plan, draw::FaceId id = {}) noexcept {
     // The single-family controls retire every previous selection first.
     active_ = nullptr;
     verified_ = false;
@@ -276,12 +291,12 @@ class Flash final : public core::NorFlash {
     for (auto& file : builtins_) {
       file.Close();
     }
-    const auto* bound = File(role);
+    const auto bound = OpenFile(0, id, font_tool::RunFaces::Access::kFile);
     if (!bound) {
       return false;
     }
-    plan = bound->Plan();
-    active_ = &bound->Plan();
+    plan = (*bound)->Plan();
+    active_ = &(*bound)->Plan();
     return true;
   }
 
@@ -343,7 +358,9 @@ class Flash final : public core::NorFlash {
 
  private:
 #ifdef BN_BUILTIN_FONTS
-  std::array<draw::BuiltinFace, 3> builtins_;
+  // Only the separate glyph store is writable during this boot.
+  draw::BuiltinFace::FileChecks fileChecks_;
+  std::array<draw::BuiltinFace, font_tool::RunFaces::kMappings> builtins_;
   const draw::FacePlan* active_ = nullptr;
 #else
   std::span<const std::uint8_t> MapFile() noexcept {
@@ -607,13 +624,13 @@ bool UsesRuns() noexcept {
 
 #ifdef BN_BUILTIN_FONTS
 struct RunJob {
-  const draw::FacePlan& plan;
+  const draw::BuiltinFace& file;
   const font_tool::RuntimeFace::Update* update = nullptr;
   font_tool::MetricCache* cache = nullptr;
   draw::LineMetrics lines{};
   font_tool::PageGlyphs* pictures = nullptr;
   const font_tool::MetricBatch* batch = nullptr;
-  draw::FaceRole role = draw::FaceRole::kSerif;
+  draw::FaceId id{};
 };
 #else
 struct RunJob;
@@ -751,7 +768,12 @@ struct Misses {
           return;
         }
       }
-      Render(run->plan.Font(), start);
+      const draw::BuiltinFace::MappedFont mapped(run->file);
+      if (!flash.AcceptFont(mapped)) {
+        ++counts.failed;
+        return;
+      }
+      Render(mapped.Bytes(), start);
       return;
     }
 #endif
@@ -796,13 +818,13 @@ struct Misses {
                  .Measure(font, sample, *runtimeWork, measure->storage, measure->pixels, measure->times);
 #ifdef BN_BUILTIN_FONTS
       } else if (run && run->batch) {
-        ok = run->cache != nullptr && run->batch->Measure(font, *runtimeWork, *run->cache);
+        ok = run->cache != nullptr && run->batch->Measure(font, run->file.Plan(), *runtimeWork, *run->cache);
         counts.result = ok ? Preparation::kReady : Preparation::kFailed;
       } else if (run && run->update) {
         counts.result = run->update->Apply(font, *runtimeWork, run->cache);
         ok = counts.result == Preparation::kReady || counts.result == Preparation::kLimit;
       } else if (run) {
-        ok = run->pictures->Draw(font, run->role, run->plan, store, *runtimeWork);
+        ok = run->pictures->Draw(font, run->id, run->file.Plan(), store, *runtimeWork);
 #endif
       } else {
         ok = runtime.Draw(font, store, *runtimeWork);
@@ -908,7 +930,9 @@ class Trial final : public ui::GlyphPanel::GlyphSource {
     stream_->SendText(message.data());
   }
 
-  const draw::BuiltinFace* FileFor(draw::FaceRole role) noexcept override { return flash_.File(role); }
+  font_tool::RunFaces::FileResult OpenFile(std::size_t slot, draw::FaceId id) noexcept override {
+    return flash_.OpenFile(slot, id, font_tool::RunFaces::Access::kPlan);
+  }
 
   font_tool::MetricCache BorrowMetrics() const noexcept {
     using Policy = font_tool::MetricCache::Policy;
@@ -989,40 +1013,40 @@ class Trial final : public ui::GlyphPanel::GlyphSource {
 #endif
   }
 
-  void Prefetch(const draw::FacePlan& plan, draw::FaceRole role, std::uint16_t pixels, std::string_view text,
+  void Prefetch(const draw::BuiltinFace& file, draw::FaceRole role, std::uint16_t pixels, std::string_view text,
                 draw::LetterForms forms) noexcept override {
     if (!BatchPreviews() || !PrepareWorker()) {
       return;
     }
     auto cache = LoadMetrics();
     font_tool::MetricBatch batch;
-    if (!batch.Collect(plan, pixels, text, cache, forms)) {
+    if (!batch.Collect(file.Plan(), pixels, text, cache, forms)) {
       return;
     }
-    const RunJob job{.plan = plan, .cache = &cache, .batch = &batch};
+    const RunJob job{.file = file, .cache = &cache, .batch = &batch};
     if (MeasureRun(job, role) == Preparation::kReady) {
       batched_ += static_cast<unsigned>(batch.Count());
     }
   }
 
-  Preparation Measure(const font_tool::RuntimeFace::Update& update) noexcept override {
+  Preparation Measure(const draw::BuiltinFace& file, const font_tool::RuntimeFace::Update& update) noexcept override {
     if (!PrepareWorker()) {
       return Preparation::kFailed;
     }
     auto cache = LoadMetrics();
-    RunJob job{.plan = update.next.Plan(), .update = &update};
+    RunJob job{.file = file, .update = &update};
     if (cache.Ready()) {
       job.cache = &cache;
-      job.lines = runs_.Metrics(update.next.Role(), update.pixels);
+      job.lines = file.Metrics(update.pixels);
     }
     return MeasureRun(job, update.next.Role());
   }
 
-  bool Draw(font_tool::PageGlyphs& page, draw::FaceRole role, const draw::FacePlan& plan) noexcept override {
+  bool Draw(font_tool::PageGlyphs& page, draw::FaceId id, const draw::BuiltinFace& file) noexcept override {
     if (!PrepareWorker()) {
       return false;
     }
-    const RunJob job{.plan = plan, .pictures = &page, .role = role};
+    const RunJob job{.file = file, .pictures = &page, .id = id};
     const auto before = runCounts_->opens;
     RunWorker(workspace_, {}, *runCounts_, nullptr, nullptr, &job);
     return runCounts_->failed == 0 && runCounts_->opens > before;
@@ -1040,9 +1064,9 @@ class Trial final : public ui::GlyphPanel::GlyphSource {
       return false;
     }
     reader::WorkspaceRegion region({bytes.get(), kTemporary});
-    for (const auto role : {draw::FaceRole::kSerif, draw::FaceRole::kSans, draw::FaceRole::kMono}) {
-      if (!CheckOne(installed, region, role)) {
-        esp_rom_printf("built-in failed role %u\n", static_cast<unsigned>(role));
+    for (const auto id : draw::BuiltinFace::kFaces) {
+      if (!CheckOne(installed, region, id)) {
+        esp_rom_printf("built-in failed role %u style %u\n", static_cast<unsigned>(id.family.kind), unsigned{id.style});
         return false;
       }
       selections.front().Reset();
@@ -1052,13 +1076,14 @@ class Trial final : public ui::GlyphPanel::GlyphSource {
     return true;
   }
 
-  bool CheckOne(draw::FontImage& installed, reader::WorkspaceRegion& region, draw::FaceRole role) noexcept {
-    constexpr std::uint16_t kSize = 30;
+  bool CheckOne(draw::FontImage& installed, reader::WorkspaceRegion& region, draw::FaceId id) noexcept {
+    constexpr std::uint16_t kSize = 28;
+    const auto role = id.family.kind;
     constexpr std::string_view kLettersToCheck = "AVWoffice";
     const auto start = Now();
-    auto control = installed.Find(role, 0, kSize);
-    if (!control.Valid() || !installed.Hold(control) || !flash_.BindPlan(plan_, role) ||
-        !sample.Select(plan_, font_tool::kRuntimeSample, role)) {
+    auto control = installed.Find(role, id.style, kSize);
+    if (!control.Valid() || !installed.Hold(control) || !flash_.BindPlan(plan_, id) ||
+        !sample.Select(plan_, font_tool::kRuntimeSample, id)) {
       return false;
     }
     auto& face = selections.front();
@@ -1066,7 +1091,7 @@ class Trial final : public ui::GlyphPanel::GlyphSource {
     Counts counts;
     RunWorker(&region, {}, counts, nullptr, &measure);
     const auto measured = face.For(kLettersToCheck, kSize);
-    if (!measured.Valid() || measured.Role() != role) {
+    if (!measured.Valid() || measured.Role() != role || measured.Style() != id.style) {
       return false;
     }
     face.Begin();
@@ -1089,8 +1114,9 @@ class Trial final : public ui::GlyphPanel::GlyphSource {
         return false;
       }
     }
-    esp_rom_printf("built-in role %u hit %u drew %u peak %u stack %u us %u\n", static_cast<unsigned>(role), face.hits,
-                   face.drawn, counts.peak, counts.stack, static_cast<unsigned>(Now() - start));
+    esp_rom_printf("built-in role %u style %u hit %u drew %u peak %u stack %u us %u\n", static_cast<unsigned>(role),
+                   unsigned{id.style}, face.hits, face.drawn, counts.peak, counts.stack,
+                   static_cast<unsigned>(Now() - start));
     return counts.failed == 0 && face.misses == face.drawn;
   }
 #endif
@@ -1110,10 +1136,18 @@ class Trial final : public ui::GlyphPanel::GlyphSource {
           const auto status = hw::SystemStorage().Remove(path);
           return status == core::StorageStatus::kOk || status == core::StorageStatus::kNotFound;
         };
-        if (!remove(kCardPath)) {
+        // The menu control isolates measurement time. Keep the pictures
+        // warm and reset just the three sizes used by this script.
+        if (!UsesSizeMenu() && !remove(kCardPath)) {
           return nullptr;
         }
-        if (BySize()) {
+        if (UsesSizeMenu()) {
+          for (const auto size : std::array<std::uint16_t, 3>{29, 30, 31}) {
+            if (!remove(MetricPath(size).path.data())) {
+              return nullptr;
+            }
+          }
+        } else if (BySize()) {
           constexpr auto kSizes = font_tool::kRuntimeBodySizes;
           for (auto size = kSizes.first; size <= kSizes.last; ++size) {
             if (!remove(MetricPath(size).path.data())) {
@@ -2060,7 +2094,7 @@ bool SelectGlyphTrial(std::string_view request) noexcept {
   for (const auto& comparison : kComparisons) {
     if (request == comparison.command) {
 #ifdef BN_BUILTIN_FONTS
-      if (reset && !comparison.command.starts_with("BN-GLYPHS-RAM-SD")) {
+      if (reset && !comparison.command.starts_with("BN-GLYPHS-RAM-SD") && comparison.command != "BN-RUNS-SD-MENU") {
         return false;
       }
       coldCard = reset;
@@ -2076,7 +2110,7 @@ bool SelectGlyphTrial(std::string_view request) noexcept {
 std::string_view GlyphTrialCommand() noexcept { return selected->command; }
 
 #ifdef BN_RUNTIME_SIZES
-bool UsesSizeMenu() noexcept { return selected->command == "BN-MENU"; }
+bool UsesSizeMenu() noexcept { return selected->command == "BN-MENU" || selected->command == "BN-RUNS-SD-MENU"; }
 
 void AttachSizeMenu(reader::Shell& shell, [[maybe_unused]] std::size_t heapPsramBytes) noexcept {
   if (UsesSizeMenu() || UsesRuns()) {
@@ -2085,6 +2119,12 @@ void AttachSizeMenu(reader::Shell& shell, [[maybe_unused]] std::size_t heapPsram
 }
 
 std::uint16_t GlyphTrialSize() noexcept {
+  if (selected->command.starts_with("BN-RUNS-SD-22")) {
+    return 22;
+  }
+  if (selected->command.starts_with("BN-RUNS-SD-38")) {
+    return 38;
+  }
   if (selected->command.ends_with("-32")) {
     return 32;
   }

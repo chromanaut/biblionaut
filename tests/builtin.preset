@@ -8,5 +8,8 @@ serif bold noto/NotoSerif-Bold.ttf
 serif italic noto/NotoSerif-Italic.ttf
 serif bold-italic noto/NotoSerif-BoldItalic.ttf
 sans regular noto/NotoSans-Regular.ttf
+sans bold noto/NotoSans-Bold.ttf
+sans italic noto/NotoSans-Italic.ttf
+sans bold-italic noto/NotoSans-BoldItalic.ttf
 mono regular noto/NotoSansMono-Regular.ttf
 ui regular barlow/Barlow-Regular.ttf

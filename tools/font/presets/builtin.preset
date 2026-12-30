@@ -1,5 +1,5 @@
 # A smaller set of installed reading sizes leaves space for the font files.
-sizes 22 30 38
+sizes 22 28 34
 outlines capitals
 # Barlow lacks Cyrillic. Supply it and other missing letters for titles
 # and author names before the symbol fonts fill the remaining gaps.

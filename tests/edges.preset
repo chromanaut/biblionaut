@@ -1,0 +1,5 @@
+# The built-in fallback steps with just the specimen's character set.
+sizes 22 28 34
+characters U+0020-U+007E U+0416
+ui-sizes 22 30
+ui regular barlow/Barlow-Regular.ttf

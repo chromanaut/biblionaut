@@ -74,11 +74,16 @@ const FaceMeasure& FaceMeasure::ForText(std::uint16_t style, std::string_view te
   const auto& installed = faces_[style];
   const auto pixels = source_->pixels_[style];
   const auto forms = Forms(style);
-  const auto face = source_->ForRun(installed.Role(), pixels, text, forms);
-  if (!face.Held() || face.Role() != installed.Role() || face.Size() != pixels || face.Style() != 0) {
+  draw::Face fallback;
+  const auto face = source_->ForRun({{installed.Role()}, installed.Style()}, pixels, text, forms, &fallback);
+  if (!face.Held() || face.Role() != installed.Role() || face.Size() != pixels || face.Style() != installed.Style()) {
+    return *this;
+  }
+  if (fallback.Valid() && (!fallback.Held() || fallback.Size() != pixels)) {
     return *this;
   }
   source_->scratch_.SetFace(style, face);
+  source_->scratch_.SetFallback(style, fallback);
   source_->scratch_.SetSmallCapitals(style, forms.smallCapitals);
   source_->scratch_.SetOldstyleFigures(style, forms.oldstyleFigures);
   source_->scratch_.SetRise(style, RiseOf(style));
@@ -91,7 +96,7 @@ void FaceMeasure::Prefetch(std::string_view text, std::uint16_t style) noexcept 
   // this prefix and still measure smaller stretches on demand.
   if (source_ && style < kMostStyles && source_->pixels_[style] != 0 && !text.empty()) {
     constexpr std::size_t kLookahead = 128;
-    source_->Prefetch(faces_[style].Role(), source_->pixels_[style],
+    source_->Prefetch({{faces_[style].Role()}, faces_[style].Style()}, source_->pixels_[style],
                       core::Part(text, 0, core::WholeCharacterBytes(text, kLookahead)), Forms(style));
   }
 }
@@ -426,7 +431,7 @@ std::uint16_t FaceMeasure::SpaceWidth(std::uint16_t style) noexcept {
 std::uint16_t FaceMeasure::SpaceStep(std::uint16_t style) const noexcept {
   draw::Glyph glyph;
   if (source_ && style < kMostStyles && source_->pixels_[style] != 0) {
-    const auto metrics = source_->Metrics(faces_[style].Role(), source_->pixels_[style]);
+    const auto metrics = source_->Metrics({{faces_[style].Role()}, faces_[style].Style()}, source_->pixels_[style]);
     if (metrics.height != 0) {
       glyph.advance = metrics.spaceAdvance;
       return PenStep(style, glyph);

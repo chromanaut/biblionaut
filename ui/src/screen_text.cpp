@@ -172,6 +172,9 @@ void ScreenText::PlaceParagraph(GlyphPanel& panel, std::string_view text, const 
   // A line fits by its glyphs' widths, and the picture of its last may reach a
   // little further, as it may on a page: nothing is cut off at the room's edge.
   right_ = panel.PageWidth();
+  // The preview has the whole sample before line breaking starts. Let
+  // the reader measure its letters together, as it does on a book page.
+  setting_.Prefetch(text, style.number);
   page.setter->UseHyphenator(page.hyphenator);
   for (std::string_view rest = text; !rest.empty();) {
     rest.remove_prefix(page.setter->AddText(rest, style.number));

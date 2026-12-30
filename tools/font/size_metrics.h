@@ -24,8 +24,10 @@ namespace bn::font_tool {
 class SizeMetrics {
  public:
   // Glyph store keys use the font glyph number. Raise the version when
-  // DrawGlyph changes its measurements or pixels. Version 1 used ASCII.
-  static constexpr std::uint16_t kRules = 2;
+  // DrawGlyph changes its measurements or pixels. The built-in reader
+  // uses a hint map. Standalone faces still align every glyph.
+  static constexpr std::uint16_t kRules = 4;
+  static constexpr std::uint16_t kUniformRules = 2;
 
   SizeMetrics();
   ~SizeMetrics();
@@ -47,7 +49,10 @@ class SizeMetrics {
   // Build on the host after Open without a mapped image. Empty on failure.
   std::vector<std::uint8_t> KerningImage() const;
   // Build the complete read-only plan, including the kerning image.
-  std::vector<std::uint8_t> PlanImage() const;
+  // A predicate selects characters whose glyphs may use light hinting.
+  // Glyph zero and ligature outputs keep the same hinting as the base text.
+  using HintCharacter = bool (*)(std::uint32_t);
+  std::vector<std::uint8_t> PlanImage(HintCharacter hint = nullptr) const;
   // Separate writable buffers. Preparation borrows scratch for one call
   // and keeps the layout in tables. Keep both buffers, the font and the
   // plan image alive until the face closes.

@@ -154,9 +154,9 @@ bool IsItalic(FT_Face face) noexcept {
 }
 
 DrawStatus MeasureGlyph(FT_Face face, FT_UInt index, bool lineUpStems, Picture& picture, GlyphWork& work,
-                        DrawTimes* times) {
+                        DrawTimes* times, bool lightHint) {
   const auto start = Now(times);
-  if (FT_Load_Glyph(face, index, FT_LOAD_TARGET_LIGHT) != 0) {
+  if (FT_Load_Glyph(face, index, lightHint ? FT_LOAD_TARGET_LIGHT : FT_LOAD_NO_HINTING) != 0) {
     return DrawStatus::kNotLoaded;
   }
   const auto hinted = Now(times);
@@ -168,7 +168,7 @@ DrawStatus MeasureGlyph(FT_Face face, FT_UInt index, bool lineUpStems, Picture& 
   picture.leftMoved = 0;
   picture.rightMoved = 0;
   picture.stemsLinedUp = false;
-  if (lineUpStems && !LineUpOutline(slot, picture, work)) {
+  if (lightHint && lineUpStems && !LineUpOutline(slot, picture, work)) {
     return DrawStatus::kTooLarge;
   }
   if (times) {
@@ -187,10 +187,10 @@ DrawStatus MeasureGlyph(FT_Face face, FT_UInt index, bool lineUpStems, Picture& 
   return DrawStatus::kDrawn;
 }
 
-DrawStatus DrawGlyph(FT_Face face, FT_UInt index, bool lineUpStems, Picture& picture, GlyphWork& work,
-                     DrawTimes* times) {
+DrawStatus DrawGlyph(FT_Face face, FT_UInt index, bool lineUpStems, Picture& picture, GlyphWork& work, DrawTimes* times,
+                     bool lightHint) {
   const std::uint64_t start = Now(times);
-  if (FT_Load_Glyph(face, index, FT_LOAD_TARGET_LIGHT) != 0) {
+  if (FT_Load_Glyph(face, index, lightHint ? FT_LOAD_TARGET_LIGHT : FT_LOAD_NO_HINTING) != 0) {
     return DrawStatus::kNotLoaded;
   }
   const std::uint64_t hinted = Now(times);
@@ -198,7 +198,7 @@ DrawStatus DrawGlyph(FT_Face face, FT_UInt index, bool lineUpStems, Picture& pic
   picture.leftMoved = 0;
   picture.rightMoved = 0;
   picture.stemsLinedUp = false;
-  if (lineUpStems && !LineUpOutline(face->glyph, picture, work)) {
+  if (lightHint && lineUpStems && !LineUpOutline(face->glyph, picture, work)) {
     return DrawStatus::kTooLarge;
   }
   const std::uint64_t linedUp = Now(times);

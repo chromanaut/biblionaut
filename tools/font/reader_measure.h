@@ -9,6 +9,7 @@
 
 #include "draw/face_plan.h"
 #include "draw/font.h"
+#include "font/glyph.h"
 #include "font/paragraph_trial.h"
 #include "layout/face_measure.h"
 #include "layout/paragraph_setter.h"
@@ -25,6 +26,13 @@ class ReaderMeasure final : public layout::TextMeasure {
   struct Work {
     alignas(4) std::array<std::uint8_t, 8192> scratch{};
     ParagraphBuffers buffers;
+
+    // Layout and drawing run separately. Reuse the kerning workspace
+    // for packed pictures that exceed the paragraph trial's pixel buffer.
+    void BindForDrawing(GlyphWork& glyph, Picture& picture) noexcept {
+      buffers.Bind(glyph, picture);
+      picture.bytes.Bind(scratch);
+    }
   };
 
   // One fixed Latin sample for the read-only trial, shared with the

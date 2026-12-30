@@ -171,4 +171,10 @@ set +u
 . "$idf_dir/export.sh" >/dev/null
 set -u
 
+# Let ESP-IDF put ccache on the compile commands. Its --no-ccache
+# switch and a developer's IDF_CCACHE_ENABLE still take precedence.
+if command -v ccache >/dev/null; then
+  export IDF_CCACHE_ENABLE="${IDF_CCACHE_ENABLE:-1}"
+fi
+
 exec idf.py -C "$root/app/firmware" ${args[@]+"${args[@]}"}

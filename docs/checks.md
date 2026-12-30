@@ -557,6 +557,20 @@ This is the output of one run:
 
 `gh workflow run conflicts.yml` runs the workflow on demand.
 
+## CI's compiler cache
+
+The host, window, threads and firmware builds in `ci.yml` use `ccache` on macOS and Linux.
+The job summary shows hits and misses, time spent building and time spent restoring and saving the cache.
+Compare a cold run with a later run of the same build, including both transfers in the total.
+The lint job still checks every source file.
+
+On the project's Mac, the account that maintains Homebrew can install `ccache` once with `brew install ccache`.
+The runner keeps a cache per preset under `~/Library/Caches/biblionaut` across clean checkouts and builds normally if the tool is absent.
+GitHub's runners restore the newest cache for their system, architecture and preset or board and firmware configuration.
+Only pushes to `main` save caches, at most once per UTC day per configuration, so each pull request can reuse them without uploading a separate copy of every firmware build.
+Each cache has a size limit of 512 MB for a host preset or 192 MB for a firmware build.
+The compiler's contents, flags and inputs determine which files `ccache` can reuse from a snapshot.
+
 ## CI's downloads
 
 Each job that builds, in `ci.yml` and in `fuzz.yml`, first restores the folder of downloads ([Building](building.md)) from GitHub's cache for the repository, as the newest run that saved it left it.

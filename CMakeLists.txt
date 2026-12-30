@@ -6,6 +6,7 @@ cmake_minimum_required(VERSION 3.25)
 # All of Biblionaut's own code is C++.
 project(biblionaut VERSION 0.1.0 LANGUAGES C CXX)
 
+option(BN_CCACHE "Reuse compiled files with ccache when installed" ON)
 option(BN_BUILD_TESTS "Build the host test suite" ON)
 option(BN_SANITIZE "Build with AddressSanitizer and UndefinedBehaviorSanitizer (with MSVC, AddressSanitizer alone)" OFF)
 option(BN_THREAD_SANITIZER "Build with ThreadSanitizer, which no other sanitizer can share a build with (the threads preset)" OFF)
@@ -29,6 +30,22 @@ endif()
 
 set(BN_ROOT "${CMAKE_CURRENT_SOURCE_DIR}")
 list(APPEND CMAKE_MODULE_PATH "${BN_ROOT}/cmake")
+
+# Keep compiler launchers supplied by a developer or a toolchain file.
+# In two worktrees the same preset has the same paths relative to its
+# build directory. Give ccache those paths and map the directory in the
+# debug information too, so a hit never points at the other worktree.
+if(BN_CCACHE AND UNIX AND NOT BN_CLANG_TIDY AND NOT BN_FUZZ)
+  find_program(bn_ccache ccache NO_CACHE)
+  if(bn_ccache)
+    foreach(language C CXX)
+      if(NOT DEFINED CMAKE_${language}_COMPILER_LAUNCHER AND CMAKE_${language}_COMPILER_ID MATCHES "GNU|Clang")
+        set(CMAKE_${language}_COMPILER_LAUNCHER env "CCACHE_BASEDIR=${BN_ROOT}" "${bn_ccache}")
+        add_compile_options("$<$<COMPILE_LANGUAGE:${language}>:-fdebug-prefix-map=${CMAKE_BINARY_DIR}=.>")
+      endif()
+    endforeach()
+  endif()
+endif()
 
 if(BN_SANITIZE AND MSVC)
   # MSVC has AddressSanitizer and no undefined-behavior sanitizer, so a

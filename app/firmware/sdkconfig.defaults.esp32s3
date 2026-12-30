@@ -19,6 +19,22 @@ CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y
 # The flash: four data lines at 80 MHz, which the module's flash supports.
 CONFIG_ESPTOOLPY_FLASHMODE_QIO=y
 CONFIG_ESPTOOLPY_FLASHFREQ_80M=y
+# The two caches at their largest: 32 KB for instructions and 64 KB for data,
+# where ESP-IDF's defaults are 16 KB and 32 KB. The processor reads code from
+# flash, and data from flash and PSRAM, through these caches. Importing a
+# chapter runs more code than 16 KB holds, so with the default the processor
+# waits again and again for flash to deliver code that the cache has just
+# dropped. On an Eegoread A4 the larger caches took two fifths off the
+# processor's share of an import, nearly all of it the instruction cache's
+# doing (docs/building.md, Device build). Their memory comes out of the
+# chip's internal RAM, so the heap has 48 KB less of it; the reader's large
+# allocations are in PSRAM (below). The data cache's lines stay at ESP-IDF's
+# 32 bytes: with lines of 64 bytes the imports took as long. ESP-IDF can also
+# copy the firmware into PSRAM at each start and run it from there
+# (CONFIG_SPIRAM_XIP_FROM_PSRAM), which imported faster still and made every
+# start 92 ms longer: it stays off.
+CONFIG_ESP32S3_INSTRUCTION_CACHE_32KB=y
+CONFIG_ESP32S3_DATA_CACHE_64KB=y
 
 # The PSRAM: in the module, on eight data lines, at 80 MHz, and added to the
 # heap. The heap serves an allocation of more than 16 KB from PSRAM, and a

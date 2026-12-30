@@ -397,6 +397,7 @@ The script reads two of ESP-IDF's own figures from the report that `idf.py size 
 - `image`, the app image (ESP-IDF's total image size), which goes in the app partition of `app/firmware/partitions.csv`;
 - `dram`, the RAM the image uses before anything runs (DRAM, used): code kept in RAM, and static data.
   On the ESP32-C3, code and data share that memory, and the heap is what is left of it; the ESP32-S3 also has PSRAM, which the heap uses as well.
+  On the ESP32-S3, the instruction cache is 16 KB larger than ESP-IDF's default (`app/firmware/sdkconfig.defaults.esp32s3`) and takes that from the memory for code kept in RAM, so 16 KB more of that code counts in `dram`.
 
 Each build has its own limits, and the line of each limit names the build by the build switches it is built with, written as they are passed to `tools/idf`.
 The limits of the firmware with no switches name no switch.

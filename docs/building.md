@@ -357,6 +357,22 @@ With that setting, the card read 6% slower and reading the books took 4% longer,
 
 Two settings leave out checks that ESP-IDF makes at every start, so that a device wakes sooner ([How a start is kept short](power.md#how-a-start-is-kept-short)).
 
+The ESP32-S3's settings give the chip's two caches their largest sizes: 32 KB for instructions and 64 KB for data, where ESP-IDF's defaults are 16 KB and 32 KB.
+The processor reads code from flash, and data from flash and PSRAM, through these caches.
+Importing a chapter runs more code than 16 KB holds, so with the default the processor waits again and again for flash to deliver code that the cache has just dropped.
+An Eegoread A4 imported the same 44 books with each of two firmwares that differ in these two settings alone, and that place their code within 8 bytes of each other ([the import check](import-check.md), measured on the device).
+With the larger caches the processor's share of the imports fell by two fifths, from 297 s to 180 s, and the imports as a whole, the card's time included, by a quarter, from 506 s to 382 s; the bundles were the same.
+The instruction cache does nearly all of it: by itself it took 39% off the processor's share for the first 12 books, and the data cache by itself 2%.
+In the book viewer, on a [tour](book-tour.md) of 12 books with nothing prepared, counting a chapter's pages and laying out a page each took a third less time.
+Writing a page to the panel took about as long, and a page that the viewer had written ahead began its refresh at once with either firmware.
+The caches' memory comes out of the chip's internal RAM, so the heap has 48 KB less of it: the least internal RAM free on that tour was 126 KB, against 179 KB.
+The reader's large allocations are in PSRAM ([memory budgets](memory-budgets.md)).
+The data cache's lines stay at ESP-IDF's 32 bytes: with lines of 64 bytes the imports took as long.
+The ESP32-C3's cache has one size, 16 KB, and ESP-IDF has no setting for the ESP32-S31's.
+A further setting, `CONFIG_SPIRAM_XIP_FROM_PSRAM`, copies the firmware into PSRAM at each start and runs it from there, where a read is faster than from flash.
+With it the processor's share of those imports fell by another 29%, but the copy made every start of the book viewer's firmware 92 ms longer, and the first page of a book that was already prepared took as long once the application ran.
+Every device with this chip sleeps by switching off and starts again at each wake ([How a start is kept short](power.md#how-a-start-is-kept-short)), so the firmware leaves that setting off.
+
 `app/firmware/sdkconfig.defaults` holds the settings that every chip has.
 A file beside it, `sdkconfig.defaults.esp32c3` or `sdkconfig.defaults.esp32s3`, holds one chip's own settings, and ESP-IDF reads that file after the shared one.
 ESP-IDF writes `app/firmware/sdkconfig` itself, with the settings a build was first made with, and keeps them.

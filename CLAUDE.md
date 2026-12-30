@@ -385,7 +385,7 @@ The X4 glyph trial can also compare paragraph widths with the installed image at
 The optional `builtin-fonts` target packs nine Noto files, their plans and a rasterized Barlow interface into the fonts partition for the X4 size trial (`BN_BUILTIN_FONTS` in `docs/render-check.md`).
 With `runs.epub`, `BN-RUNS` and `BN-RUNS-SANS` exercise all three reading families on the same page and compare turns and resume against the installed faces.
 With `styles.epub`, the same commands exercise all nine faces.
-With `scaled.epub` use `BN-SCALED` and `BN-SCALED-SANS` to compare mixed CSS sizes with a 31 px body and the version 3 partition.
+With `scaled.epub` use `BN-SCALED` and `BN-SCALED-SANS` to compare mixed CSS sizes with a 31 px body and the version 4 partition.
 Its partition test also downloads Noto Sans Mono Regular and Barlow Regular.
 A preset that names fonts from someone's own computer stays out of the repository, as those fonts do.
 

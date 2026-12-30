@@ -5,8 +5,10 @@
 #include <cstdint>
 #include <cstdio>
 #include <fstream>
+#include <map>
 #include <span>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -15,6 +17,7 @@
 #include "core/endian.h"
 #include "draw/builtin_face.h"
 #include "draw/font.h"
+#include "draw/glyph_store.h"
 #include "font/preset.h"
 #include "font/size_metrics.h"
 #include "hw/read_file.h"
@@ -46,6 +49,15 @@ bool Add(std::span<std::uint8_t> pack, std::size_t index, const char* path, std:
     return false;
   }
   const auto plan = metrics.PlanImage(HintCharacter);
+  bn::draw::FacePlan mapped;
+  if (!mapped.Bind(file, plan)) {
+    return false;
+  }
+  // Include the ligature outputs the reader selects for this text.
+  // File glyph numbers can be shared by multiple plan entries.
+  constexpr std::string_view kText =
+      " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_\x60"
+      "abcdefghijklmnopqrstuvwxyz{|}~ “”—‘’–…«» ffi ffl";
   const auto pages =
       (BuiltinFace::kHeaderBytes + file.size() + plan.size() + BuiltinFace::kPageBytes - 1) / BuiltinFace::kPageBytes;
   if (pages > BuiltinFace::kMaxPages || page + pages > BuiltinFace::kStoreAt / BuiltinFace::kPageBytes) {
@@ -67,7 +79,9 @@ bool Add(std::span<std::uint8_t> pack, std::size_t index, const char* path, std:
   // A block needs its line box before the first word reaches the setter.
   const auto rows = slot.subspan(20, BuiltinFace::kMetricsBytes);
   for (auto size = BuiltinFace::kFirstSize; size <= BuiltinFace::kLastSize; ++size) {
-    if (metrics.PrepareParagraph(size, "x ", 8) != bn::font_tool::SizeMetrics::Preparation::kReady) {
+    if (metrics.PrepareParagraph(size, kText, BuiltinFace::kBaseCount,
+                                 bn::font_tool::SizeMetrics::Coverage::kReplace) !=
+        bn::font_tool::SizeMetrics::Preparation::kReady) {
       return false;
     }
     const auto face = metrics.Face();
@@ -76,7 +90,8 @@ bool Add(std::span<std::uint8_t> pack, std::size_t index, const char* path, std:
     if (!face.Find(' ', space) || face.LineHeight() == 0) {
       return false;
     }
-    const auto row = rows.subspan((size - BuiltinFace::kFirstSize) * BuiltinFace::kRowBytes, BuiltinFace::kRowBytes);
+    const auto row = rows.subspan(BuiltinFace::kIndexBytes + (size - BuiltinFace::kFirstSize) * BuiltinFace::kRowBytes,
+                                  BuiltinFace::kRowBytes);
     bn::core::StoreLe16(row, 0, static_cast<std::uint16_t>(face.Ascent()));
     bn::core::StoreLe16(row, 2, static_cast<std::uint16_t>(face.Descent()));
     bn::core::StoreLe16(row, 4, face.LineHeight());
@@ -85,10 +100,42 @@ bool Add(std::span<std::uint8_t> pack, std::size_t index, const char* path, std:
     bn::core::StoreLe16(row, 10, lines.underlineThickness);
     bn::core::StoreLe16(row, 12, static_cast<std::uint16_t>(lines.strikeout));
     bn::core::StoreLe16(row, 14, lines.strikeoutThickness);
+    std::map<std::uint32_t, std::uint32_t> base;
+    for (std::uint32_t i = 0; i < face.Glyphs(); ++i) {
+      const auto number = metrics.FontGlyph(i);
+      if (!mapped.LightHint(number)) {
+        return false;
+      }
+      base.emplace(number, i);
+    }
+    // The same text must select the same glyphs at every size.
+    std::size_t at = 0;
+    auto records = row.subspan(BuiltinFace::kLines);
+    for (const auto& [number, local] : base) {
+      if (size == BuiltinFace::kFirstSize) {
+        bn::core::StoreLe32(rows, at, number);
+      } else if (bn::core::LoadLe32(rows, at) != number) {
+        return false;
+      }
+      at += 4;
+      bn::draw::Glyph glyph;
+      if (!face.GlyphAt(local, glyph)) {
+        return false;
+      }
+      const bn::draw::StoredGlyph stored{glyph.advance, glyph.width,     glyph.height,     glyph.left,
+                                         glyph.top,     glyph.leftMoved, glyph.rightMoved, {}};
+      std::ranges::copy(stored.Head(), records.begin());
+      records = records.subspan(BuiltinFace::kRecord);
+    }
+    if (at < BuiltinFace::kIndexBytes && bn::core::LoadLe32(rows, at) != UINT32_MAX) {
+      return false;
+    }
   }
   bn::core::StoreLe32(slot, 16, bn::core::Crc32(rows, bn::core::Crc32(file)));
   std::ranges::copy(file, data.begin());
-  std::ranges::copy(plan, data.subspan(file.size()).begin());
+  // End the plan on a page boundary. The reader keeps it mapped
+  // without the font, even when the two share a physical page.
+  std::ranges::copy(plan, slot.last(plan.size()).begin());
   std::printf("%s: %zu font bytes, %zu plan bytes\n", path, file.size(), plan.size());
   return true;
 }

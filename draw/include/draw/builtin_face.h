@@ -42,10 +42,14 @@ class BuiltinFace {
   static constexpr std::size_t kPartitionBytes = kStoreAt + kMiB;
   static constexpr std::uint16_t kFirstSize = 18;
   static constexpr std::uint16_t kLastSize = 47;
-  static constexpr std::size_t kRowBytes = 16;
-  static constexpr std::size_t kMetricsBytes = (kLastSize - kFirstSize + 1) * kRowBytes;
+  static constexpr std::size_t kLines = 16;
+  static constexpr std::size_t kBaseCount = 112;
+  static constexpr std::size_t kIndexBytes = 4 * kBaseCount;
+  static constexpr std::size_t kRecord = 8;
+  static constexpr std::size_t kRowBytes = kLines + kBaseCount * kRecord;
+  static constexpr std::size_t kMetricsBytes = kIndexBytes + (kLastSize - kFirstSize + 1) * kRowBytes;
   static constexpr std::size_t kHeaderBytes = 20 + kMetricsBytes;
-  static constexpr std::uint32_t kMagic = 0x03464E42;  // BNF, version 3.
+  static constexpr std::uint32_t kMagic = 0x05464E42;  // BNF, version 5.
 
   BuiltinFace() noexcept = default;
   BuiltinFace(const BuiltinFace&) = delete;
@@ -99,6 +103,9 @@ class BuiltinFace {
   void Close() noexcept;
   // Copies of the plan also borrow the mapping.
   LineMetrics Metrics(std::uint16_t pixels) const noexcept;
+  // The eight measurement bytes for a common file glyph.
+  // Empty for other glyphs or sizes. The view lasts until Close.
+  std::span<const std::uint8_t> BaseMetrics(std::uint16_t pixels, std::uint32_t glyph) const noexcept;
   const FacePlan& Plan() const noexcept { return plan_; }
 
  private:

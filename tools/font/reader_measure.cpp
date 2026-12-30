@@ -146,8 +146,7 @@ bool ReaderMeasure::Prepare(FT_Face font, std::string_view text, Work& work, lay
     }
   }
   GlyphWork glyph;
-  Picture picture;
-  work.buffers.Bind(glyph, picture);
+  work.buffers.Bind(glyph);
   FaceFile file;
   file.role = draw::FaceRole::kSerif;
   using Preparation = SizeMetrics::Preparation;

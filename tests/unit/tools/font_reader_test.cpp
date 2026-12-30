@@ -642,6 +642,37 @@ class BookRuns final : public ui::GlyphPanel::GlyphSource, public font_tool::Run
   font_tool::RuntimeFace::Work work_;
 };
 
+TEST(FontReader, ReusesCheckedFlashMetricsWithoutDisplacingRowsOrSchedulingCardWrites) {
+  using Cache = font_tool::MetricCache;
+  std::vector<std::uint8_t> memory(8 * core::NorFlash::kSectorBytes, 0xff);
+  core::MemoryNorFlash flash(memory);
+  draw::GlyphStore store;
+  std::array<std::uint8_t, Cache::kBytes> bytes{};
+  Cache cache(bytes, Cache::Policy::kFifo, 31, &store);
+  cache.Clear();
+  font_tool::GlyphMetrics value{};
+  EXPECT_FALSE(cache.Find(7, 8, 31, value));
+  ASSERT_EQ(store.Open(flash), draw::GlyphStoreStatus::kOk);
+  const draw::StoredGlyph glyph{102, 4, 1, -3, 1, -4, 5, {}};
+  const std::array<std::uint8_t, 1> ink{0x33};
+  const auto rules = SizeMetrics::kRules;
+  ASSERT_EQ(store.Put({7, 8, 31, rules}, glyph.Head(), ink), draw::GlyphStoreStatus::kOk);
+  ASSERT_EQ(store.Put({7, 9, 31, rules}, glyph.Head()), draw::GlyphStoreStatus::kOk);
+  ASSERT_EQ(store.Put({7, 10, 31, 1}, glyph.Head(), ink), draw::GlyphStoreStatus::kOk);
+  EXPECT_FALSE(cache.Find(8, 8, 31, value));
+  EXPECT_FALSE(cache.Find(7, 8, 32, value));
+  EXPECT_FALSE(cache.Find(7, 9, 31, value));
+  EXPECT_FALSE(cache.Find(7, 10, 31, value));
+  ASSERT_TRUE(cache.Find(7, 8, 31, value));
+  EXPECT_EQ(value, (font_tool::GlyphMetrics{102, 4, 1, -3, 1, -4, 5}));
+  EXPECT_EQ(cache.Count(), 0U);
+  EXPECT_FALSE(cache.Pending());
+  const font_tool::GlyphMetrics row{99, 4, 1, 0, 1, 0, 0};
+  cache.Remember(7, 8, 31, row);
+  EXPECT_TRUE(cache.Find(7, 8, 31, value));
+  EXPECT_EQ(value, row);
+}
+
 TEST(FontReader, ChecksMeasurementIdentityWrapAndIncompleteSnapshots) {
   using Cache = font_tool::MetricCache;
   test::FakeStorage storage;
@@ -697,6 +728,42 @@ TEST(FontReader, ChecksMeasurementIdentityWrapAndIncompleteSnapshots) {
   EXPECT_FALSE(cache.Pending());
   EXPECT_TRUE(cache.Find(7, 0, 31, value));
   EXPECT_EQ(storage.OpenCount(), 0);
+}
+
+TEST(FontReader, TransfersOnlyPopulatedMeasurementsAndRejectsPartialRows) {
+  using Cache = font_tool::MetricCache;
+  test::FakeStorage card;
+  ASSERT_EQ(card.Start(), core::StorageStatus::kOk);
+  for (const auto capacity : {Cache::kBytes, Cache::kWideBytes}) {
+    std::vector<std::uint8_t> bytes(capacity);
+    Cache cache(bytes);
+    cache.Clear();
+    const font_tool::GlyphMetrics expected{102, 20, 26, -3, 19, -4, 5};
+    cache.Remember(7, 1, 31, expected);
+    ASSERT_TRUE(cache.Save(card, "/one"));
+    const auto one = card.Contents("/one");
+    ASSERT_EQ(one.size(), 56U + 12U);
+    std::ranges::fill(bytes, 0xff);
+    ASSERT_TRUE(cache.Load(card, "/one"));
+    font_tool::GlyphMetrics value{};
+    ASSERT_TRUE(cache.Find(7, 1, 31, value));
+    EXPECT_EQ(value, expected);
+    EXPECT_FALSE(cache.Pending());
+    cache.Remember(7, 2, 31, expected);
+    ASSERT_TRUE(cache.Save(card, "/two"));
+    EXPECT_EQ(card.Contents("/two").size(), 56U + 24U);
+    // A shorter file must never reuse an old row in the same workspace.
+    ASSERT_TRUE(cache.Load(card, "/one"));
+    EXPECT_FALSE(cache.Find(7, 2, 31, value));
+    for (const auto length : {55U, 56U, 67U, 69U, 80U, static_cast<unsigned>(capacity)}) {
+      auto copy = one;
+      copy.resize(length);
+      const auto data = std::span<const std::uint8_t>(copy);
+      core::StoreLe32(copy, 12, core::Crc32(data.subspan(16), core::Crc32(data.first(12))));
+      card.Put("/copy", copy);
+      EXPECT_EQ(cache.Load(card, "/copy"), length == capacity);
+    }
+  }
 }
 
 TEST(FontReader, UsesExtraMeasurementSpaceOnlyWhenTheWorkspaceCanLendIt) {
@@ -850,6 +917,85 @@ TEST(FontReader, KeepsReusedMeasurementsAcrossImportWithoutWritingOnHits) {
     }
   }
   EXPECT_FALSE(cache.Find(0, 3, 30, value));
+}
+
+TEST(FontReader, RebuildsASelectionFromThePackAndFlashWithoutASnapshot) {
+  FT_Library library = nullptr;
+  ASSERT_EQ(FT_Init_FreeType(&library), 0);
+  const std::unique_ptr<FT_LibraryRec_, decltype(&FT_Done_FreeType)> close(library, FT_Done_FreeType);
+  auto pack = ReadBytes(BN_TEST_PACK);
+  core::MemoryNorFlash flash(std::span<std::uint8_t>(pack).subspan(draw::BuiltinFace::kStoreAt));
+  constexpr draw::FaceId kId{{draw::FaceRole::kSerif}, draw::kItalic};
+  std::uint32_t first = 0;
+  for (const bool warm : {false, true}) {
+    // Serif italic needs one header page and one plan page. Only
+    // the first run also has room for its nine TrueType pages.
+    core::MemoryByteMap map(pack, 65536, warm ? 2 : 11);
+    draw::GlyphStore store;
+    ASSERT_EQ(store.Open(flash), draw::GlyphStoreStatus::kOk);
+    BookRuns source(map, store, library);
+    std::array<std::uint8_t, font_tool::MetricCache::kBytes> bytes{};
+    font_tool::MetricCache cache(bytes, font_tool::MetricCache::Policy::kFifo, 31, &store);
+    if (!warm) {
+      cache.Clear();
+    }
+    const auto* file = source.runs.FileFor(kId);
+    ASSERT_NE(file, nullptr);
+    cache.UseBase(*file);
+    source.metrics = &cache;
+    const auto face = source.runs.ForRun(kId, 31, "ΩЖ");
+    ASSERT_TRUE(face.Valid());
+    EXPECT_EQ(cache.NeedsLoad(), warm);
+    const auto sum = core::Crc32(source.faces[0].Tables());
+    if (warm) {
+      EXPECT_EQ(sum, first);
+      EXPECT_FALSE(cache.Pending());
+    } else {
+      first = sum;
+    }
+    EXPECT_EQ(cache.Count(), warm ? 0U : 2U);
+    for (const auto c : {0x03A9U, 0x0416U}) {
+      draw::Glyph glyph;
+      ASSERT_TRUE(face.Find(c, glyph));
+      ASSERT_TRUE(source.Handle(glyph).has_value());
+    }
+    source.pictures.Begin();
+    ASSERT_TRUE(source.pictures.Request(0));
+    ASSERT_TRUE(source.pictures.Request(1));
+    ASSERT_TRUE(source.runs.Resolve(source.pictures, store));
+    EXPECT_EQ(source.opens, warm ? 0U : 1U);
+    EXPECT_EQ(source.drawOpens, warm ? 0U : 1U);
+  }
+}
+
+TEST(FontReader, CollectsOnlyPreviewMissesBeforeAndAfterReadingASnapshot) {
+  auto pack = ReadBytes(BN_TEST_PACK);
+  core::MemoryByteMap map(pack);
+  draw::BuiltinFace file;
+  ASSERT_TRUE(file.Open(map, draw::FaceRole::kSerif));
+  const auto& plan = file.Plan();
+  using Cache = font_tool::MetricCache;
+  std::array<std::uint8_t, Cache::kBytes> bytes{};
+  Cache cache(bytes);
+  cache.UseBase(file);
+  font_tool::MetricBatch batch;
+  EXPECT_FALSE(batch.Collect(plan, 30, "AV office", cache));
+  EXPECT_TRUE(cache.NeedsLoad());
+  EXPECT_TRUE(batch.Collect(plan, 30, "AV ΩЖ", cache));
+  EXPECT_EQ(batch.Count(), 2U);
+
+  test::FakeStorage storage;
+  ASSERT_EQ(storage.Start(), core::StorageStatus::kOk);
+  cache.Clear();
+  cache.Remember(plan.Checksum(), plan.FontGlyph(plan.Index(0x03A9)), 30, {});
+  ASSERT_TRUE(cache.Save(storage, "/metrics"));
+  bytes.fill(0);
+  ASSERT_TRUE(cache.Load(storage, "/metrics"));
+  EXPECT_FALSE(cache.NeedsLoad());
+  EXPECT_FALSE(batch.Collect(plan, 30, "AV Ω", cache));
+  EXPECT_TRUE(batch.Collect(plan, 30, "AV ΩЖ", cache));
+  EXPECT_EQ(batch.Count(), 1U);
+  EXPECT_FALSE(cache.Pending());
 }
 
 TEST(FontReader, RestoresKerningAndLigaturesWithoutOpeningFreeType) {
@@ -1369,7 +1515,7 @@ TEST(FontReader, RetiresPreferredPicturesBeforeThePanelReclaimsItsSpareBytes) {
   using Role = draw::FaceRole;
   using Page = font_tool::PageGlyphs;
   // Two slots with and without borrowed ink, then a profile with
-  // more resident slots than page handles, as on PSRAM boards.
+  // more resident slots than page handles, as on the X4.
   for (const auto bytes : {512U, 1024U, 2048U}) {
     SCOPED_TRACE(bytes);
     const std::uint16_t slots = bytes == 2048 ? 4 : 2;
@@ -2311,7 +2457,8 @@ TEST(FontReader, ReclaimsRetiredHandlesBeforeRejectingANewPage) {
     EXPECT_EQ(keep(i + 1000), i);
   }
   EXPECT_EQ(keep(1), UINT32_MAX);
-  EXPECT_EQ(page.RamBytes(), 1U);
+  constexpr auto kExtra = font_tool::FontBudget{}.residents - Page::kCapacity;
+  EXPECT_EQ(page.RamBytes(), 1U + kExtra);
   EXPECT_TRUE(std::ranges::equal(page.PictureAt(0), dot));
 }
 
@@ -3092,7 +3239,9 @@ TEST(FontReader, SharesMeasurementsAcrossBooksAndSizeChanges) {
       EXPECT_EQ(card.written.size(), bySize ? 6U : 9U);
       for (const auto& calls : {&card.reads, &card.written}) {
         for (const auto& call : *calls) {
-          EXPECT_EQ(call.size, Cache::kBytes);
+          EXPECT_GE(call.size, 56U + 12U);
+          EXPECT_LE(call.size, Cache::kBytes);
+          EXPECT_EQ((call.size - 56U) % 12U, 0U);
         }
       }
     }

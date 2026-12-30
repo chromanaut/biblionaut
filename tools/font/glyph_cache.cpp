@@ -1,6 +1,7 @@
 #include "font/glyph_cache.h"
 
 #include <algorithm>
+#include <bit>
 #include <ranges>
 
 #include "core/arena.h"
@@ -14,12 +15,10 @@ draw::GlyphKey GlyphCache::Entry::Key() const noexcept {
 
 bool GlyphCache::Entry::Find(draw::GlyphStore& store) noexcept {
   draw::StoredGlyph stored;
-  if (!draw::StoredGlyph::Read(store.Find(Key()), stored) || stored.Head() != head || stored.picture.empty() ||
-      stored.picture.size() > UINT16_MAX) {
+  if (!draw::StoredGlyph::Read(store.Find(Key()), stored) || stored.Head() != head || stored.picture.empty()) {
     return false;
   }
   data = stored.picture.data();
-  length = static_cast<std::uint16_t>(stored.picture.size());
   return true;
 }
 
@@ -30,7 +29,7 @@ bool GlyphCache::Bind(std::span<std::uint8_t> storage, Index capacity) noexcept 
   }
   core::Arena arena(storage.data(), storage.size());
   entries_ = arena.AllocateArray<Entry>(capacity);
-  buckets_ = arena.AllocateArray<Index>(capacity);
+  buckets_ = arena.AllocateArray<Index>(std::bit_floor(capacity));
   // Each full group needs one bitmap byte followed by eight blocks.
   constexpr auto kGroup = 8 * kBlock;
   const auto groups = arena.Remaining() / (kGroup + 1);
@@ -73,9 +72,9 @@ void GlyphCache::Remove(Index index) noexcept {
   *link = entry.chain;
   if (entry.ram) {
     const auto at = static_cast<std::size_t>(entry.data - ink_.data()) / kBlock;
-    const auto blocks = (entry.length + kBlock - 1) / kBlock;
+    const auto blocks = (entry.Length() + kBlock - 1) / kBlock;
     Mark(at, blocks, false);
-    used_ -= entry.length;
+    used_ -= entry.Length();
     freeBlocks_ += blocks;
     hint_ = at;
   }
@@ -196,7 +195,7 @@ void GlyphCache::RetireCrowded(std::span<const Index> handles, std::size_t extra
   const auto retire = [&](Index index) {
     auto& entry = At(index);
     if (!entry.needed || entry.role != preferredRole || entry.pixels != preferredSize ||
-        (!entry.ram && !entry.borrowed) || entry.length > ink_.size()) {
+        (!entry.ram && !entry.borrowed) || entry.Length() > ink_.size()) {
       Release(index, true);
       return;
     }
@@ -208,7 +207,7 @@ void GlyphCache::RetireCrowded(std::span<const Index> handles, std::size_t extra
       ++slots;
     }
     if (entry.borrowed) {
-      blocks += (entry.length + kBlock - 1) / kBlock;
+      blocks += (entry.Length() + kBlock - 1) / kBlock;
     }
   };
   // Retire other entries in reverse order to favor the opening
@@ -295,7 +294,7 @@ void GlyphCache::Mark(std::size_t start, std::size_t blocks, bool taken) noexcep
 }
 
 bool GlyphCache::Copy(Entry& entry, std::span<const std::uint8_t> ink) noexcept {
-  if (entry.ram || ink.empty() || ink.size() > UINT16_MAX || ink.size() > ink_.size()) {
+  if (entry.ram || ink.empty() || ink.size() != entry.Length() || ink.size() > ink_.size()) {
     return false;
   }
   const auto blocks = (ink.size() + kBlock - 1) / kBlock;
@@ -321,7 +320,6 @@ bool GlyphCache::Copy(Entry& entry, std::span<const std::uint8_t> ink) noexcept 
   const auto copy = ink_.subspan(from * kBlock, ink.size());
   std::ranges::copy(ink, copy.begin());
   entry.data = copy.data();
-  entry.length = static_cast<std::uint16_t>(copy.size());
   entry.ram = true;
   freeBlocks_ -= blocks;
   hint_ = from + blocks;

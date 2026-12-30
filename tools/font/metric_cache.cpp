@@ -28,6 +28,16 @@ static_assert(kRows + kRecord * MetricCache::kCapacity == MetricCache::kBytes);
 static_assert((MetricCache::kWideBytes - kRows) / kRecord == MetricCache::kWideCapacity);
 static_assert(MetricCache::kWideCapacity <= UINT8_MAX);
 
+GlyphMetrics ReadMetrics(std::span<const std::uint8_t> bytes) noexcept {
+  return {core::LoadLe16(bytes, 0),
+          bytes[2],
+          bytes[3],
+          static_cast<std::int8_t>(bytes[4]),
+          static_cast<std::int8_t>(bytes[5]),
+          static_cast<std::int8_t>(bytes[6]),
+          static_cast<std::int8_t>(bytes[7])};
+}
+
 std::uint32_t Checksum(std::span<const std::uint8_t> bytes) noexcept {
   return core::Crc32(bytes.subspan(kHeader), core::Crc32(bytes.first(12)));
 }
@@ -55,9 +65,12 @@ std::size_t MetricCache::Count() const noexcept { return Ready() ? bytes_[kCount
 
 bool MetricCache::Load(core::Storage& card, std::string_view path) noexcept {
   core::BlockFile file({});
-  if (Available() && file.Open(card, path, core::OpenMode::kRead) == core::StorageStatus::kOk &&
-      file.Size() == bytes_.size() && file.ReadAt(0, bytes_) && Ready() && !Pending() &&
-      core::LoadLe32(bytes_, 12) == Checksum(bytes_)) {
+  if (Available() && file.Open(card, path, core::OpenMode::kRead) == core::StorageStatus::kOk && file.Size() >= kRows &&
+      file.Size() <= bytes_.size() && file.ReadAt(0, bytes_.first(file.Size())) && Ready() && !Pending() &&
+      (file.Size() == kRows + kRecord * bytes_[kCount] || file.Size() == bytes_.size()) &&
+      core::LoadLe32(bytes_, 12) == Checksum(bytes_.first(file.Size()))) {
+    // Full-size snapshots are also valid. Never look past the last
+    // complete record in a short file, even with a correct checksum.
     for (std::size_t i = 0; i < bytes_[kCount]; ++i) {
       if ((bytes_[kRows + i * kRecord + 3] & kFileMask) >= bytes_[kFiles]) {
         Clear();
@@ -77,10 +90,12 @@ bool MetricCache::Save(core::Storage& card, std::string_view path) noexcept {
   // Never retry a failed write on every idle step. A later measurement
   // will schedule another save. A torn file is disposable.
   bytes_[kDirty] = 0;
-  core::StoreLe32(bytes_, 12, Checksum(bytes_));
+  // An unfilled cache is a dense prefix. Once the cursor wraps,
+  // every row is occupied, regardless of the replacement policy.
+  const auto used = bytes_.first(kRows + kRecord * bytes_[kCount]);
+  core::StoreLe32(used, 12, Checksum(used));
   core::BlockFile file({});
-  return file.Open(card, path, core::OpenMode::kCreate) == core::StorageStatus::kOk && file.Write(bytes_) &&
-         file.Sync();
+  return file.Open(card, path, core::OpenMode::kCreate) == core::StorageStatus::kOk && file.Write(used) && file.Sync();
 }
 
 // Share the full file checksum across sizes. Only the bounded header
@@ -95,6 +110,28 @@ std::uint8_t MetricCache::FontSlot(std::uint32_t font) const noexcept {
 
 bool MetricCache::Find(std::uint32_t font, std::uint32_t glyph, std::uint16_t size,
                        GlyphMetrics& value) const noexcept {
+  if (base_ && base_->Plan().Checksum() == font) {
+    if (const auto bytes = base_->BaseMetrics(size, glyph); !bytes.empty()) {
+      value = ReadMetrics(bytes);
+      return true;
+    }
+  }
+  if (FindRow(font, glyph, size, value)) {
+    return true;
+  }
+  // A checked picture carries exactly the metrics used to place it.
+  // Leave the snapshot's slots for measurements that need FreeType.
+  draw::StoredGlyph stored;
+  if (!pictures_ || !draw::StoredGlyph::Read(pictures_->Find({font, glyph, size, SizeMetrics::kRules}), stored) ||
+      stored.picture.empty()) {
+    return false;
+  }
+  value = {stored.advance, stored.width, stored.height, stored.left, stored.top, stored.leftMoved, stored.rightMoved};
+  return true;
+}
+
+bool MetricCache::FindRow(std::uint32_t font, std::uint32_t glyph, std::uint16_t size,
+                          GlyphMetrics& value) const noexcept {
   const auto count = Count();
   if (count == 0) {
     return false;
@@ -106,13 +143,7 @@ bool MetricCache::Find(std::uint32_t font, std::uint32_t glyph, std::uint16_t si
   for (std::size_t i = 0; i < count; ++i) {
     const auto row = bytes_.subspan(kRows + i * kRecord, kRecord);
     if (core::LoadLe16(row, 0) == glyph && row[2] == size && (row[3] & kFileMask) == file) {
-      value = {core::LoadLe16(row, 4),
-               row[6],
-               row[7],
-               static_cast<std::int8_t>(row[8]),
-               static_cast<std::int8_t>(row[9]),
-               static_cast<std::int8_t>(row[10]),
-               static_cast<std::int8_t>(row[11])};
+      value = ReadMetrics(row.subspan(4));
       if (policy_ == Policy::kSecondChance) {
         // Carry recent use into the next save. A hit alone never writes.
         row[3] |= kUsed;

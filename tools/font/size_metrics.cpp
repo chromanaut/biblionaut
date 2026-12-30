@@ -349,6 +349,10 @@ std::size_t SizeMetrics::LastMeasured() const { return source_ ? source_->curren
 
 draw::Face SizeMetrics::Face() const { return source_ ? source_->image.FaceAt(0) : draw::Face{}; }
 
+std::uint32_t SizeMetrics::FontGlyph(std::uint32_t index) const {
+  return source_ && index < source_->selected.size() ? source_->plan.FontGlyph(source_->selected[index]) : 0;
+}
+
 draw::FaceLines SizeMetrics::Lines() const { return source_ ? source_->image.Lines(Face()) : draw::FaceLines{}; }
 
 std::size_t SizeMetrics::PlanBytes() const {
@@ -375,7 +379,7 @@ SizeMetrics::Result SizeMetrics::PictureFor(std::uint32_t index, draw::GlyphStor
   // The font's own glyph number keeps the key the same in a different character
   // set, and covers glyphs with no character.
   const draw::GlyphKey key{.font = source.checksum,
-                           .glyph = source.plan.FontGlyph(source.selected[index]),
+                           .glyph = FontGlyph(index),
                            .size = face.Size(),
                            .rules = source.plan.face.HasHintMap() ? kRules : kUniformRules};
   const auto matches = [&metrics](const draw::StoredGlyph& glyph) {

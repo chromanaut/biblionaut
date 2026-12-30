@@ -131,7 +131,7 @@ FontStatus BuiltinFace::OpenImpl(core::ByteMap& partition, FaceId id, FileChecks
   std::span<const std::uint8_t> file;
   std::span<const std::uint8_t> image;
   if (expected) {
-    mappedPlan_ = partition.Map(offset + kHeaderBytes + fileBytes, planBytes);
+    mappedPlan_ = partition.Map(offset + capacity - planBytes, planBytes);
     if (mappedPlan_.empty()) {
       Close();
       return FontStatus::kNoRoom;
@@ -143,7 +143,7 @@ FontStatus BuiltinFace::OpenImpl(core::ByteMap& partition, FaceId id, FileChecks
     fileBytes_ = fileBytes;
   } else {
     file = slot_.subspan(kHeaderBytes, fileBytes);
-    image = slot_.subspan(kHeaderBytes + fileBytes, planBytes);
+    image = slot_.last(planBytes);
     expected = checks ? checks->Checksum(partition, index, file) : core::Crc32(file);
   }
   // Always rebind and validate the plan at the new virtual address.
@@ -159,13 +159,40 @@ LineMetrics BuiltinFace::Metrics(std::uint16_t pixels) const noexcept {
   if (slot_.empty() || pixels < kFirstSize || pixels > kLastSize) {
     return {};
   }
-  const auto row = slot_.subspan(20 + (pixels - kFirstSize) * kRowBytes, kRowBytes);
+  const auto row = slot_.subspan(20 + kIndexBytes + (pixels - kFirstSize) * kRowBytes, kRowBytes);
   const auto signedAt = [&](std::size_t at) { return static_cast<std::int16_t>(core::LoadLe16(row, at)); };
   return {signedAt(0),
           signedAt(2),
           core::LoadLe16(row, 4),
           core::LoadLe16(row, 6),
           {signedAt(8), core::LoadLe16(row, 10), signedAt(12), core::LoadLe16(row, 14)}};
+}
+
+std::span<const std::uint8_t> BuiltinFace::BaseMetrics(std::uint16_t pixels, std::uint32_t glyph) const noexcept {
+  if (slot_.empty() || pixels < kFirstSize || pixels > kLastSize) {
+    return {};
+  }
+  // All sizes share the same sorted glyph numbers. The pack pads
+  // unused entries with UINT32_MAX, outside the TrueType glyph range.
+  if (glyph == UINT32_MAX) {
+    return {};
+  }
+  std::size_t low = 0;
+  std::size_t high = kBaseCount;
+  while (low < high) {
+    const auto mid = low + (high - low) / 2;
+    const auto found = core::LoadLe32(slot_, 20 + mid * 4);
+    if (glyph == found) {
+      const auto start = 20 + kIndexBytes + (pixels - kFirstSize) * kRowBytes;
+      return slot_.subspan(start + kLines + mid * kRecord, kRecord);
+    }
+    if (glyph < found) {
+      high = mid;
+    } else {
+      low = mid + 1;
+    }
+  }
+  return {};
 }
 
 void BuiltinFace::Close() noexcept {

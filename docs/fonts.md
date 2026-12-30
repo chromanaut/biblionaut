@@ -75,18 +75,26 @@ Barlow lacks some letters that can appear in titles and author names.
 The fallback face takes letters such as Cyrillic Ж from Noto Sans and additional symbols from the Noto symbol fonts.
 
 Run `bn-builtin-pack IMAGE NOTO_DIR OUT` with the installed raster image and the directory containing the pinned Noto files.
-The version 3 directory starts with the little-endian word `0x03464E42` and ends with the CRC-32 of the preceding 40 bytes.
+The version 5 directory starts with the little-endian word `0x05464E42` and ends with the CRC-32 of the preceding 40 bytes.
 Between them are nine pairs of little-endian 16-bit numbers giving the first page and page count.
 The regular files come first in serif, sans and mono order, then bold, italic and bold italic for serif, then the same three for sans.
 Each span occupies one to ten pages.
 The reader checks the whole directory for gaps, overlap and encroachment on the glyph store before mapping a file.
-Each span starts with five little-endian 32-bit words giving the same magic, the zero-based directory index, the file length, the plan length and the CRC-32 of the line metrics seeded with the font file checksum.
-The next 480 bytes hold 30 rows for whole sizes from 18 through 47 px.
-Each row contains eight little-endian 16-bit values in order.
+Each span starts with five little-endian 32-bit words giving the same magic, the zero-based directory index, the file length, the plan length and the CRC-32 of the measurement index and rows seeded with the font file checksum.
+A 448-byte index holds up to 112 little-endian 32-bit file glyph numbers in ascending order, padded with `0xFFFFFFFF`.
+All sizes share this index.
+The next 27,360 bytes hold 30 rows of 912 bytes for whole sizes from 18 through 47 px.
+Each row starts with eight little-endian 16-bit values in order.
 They give the ascent, descent, line height, space advance in quarter pixels, underline position and thickness, and strike-out position and thickness.
 All values except the advance are in pixels.
 The ascent, descent and both positions are signed.
-The unmodified TrueType file and its plan follow the rows.
+The remaining 896 bytes of each row hold the eight bytes that precede a [stored picture](glyph-store.md) for each indexed glyph, in index order.
+The pack builder includes printable ASCII, common punctuation, the ligatures selected for “ffi” and “ffl”, and the helper glyphs used by every selection.
+The current serif and sans faces have 111 entries each and mono has 106.
+The reader can lay out these glyphs without opening the font, reserving measurement slots or writing pictures to flash.
+The unmodified TrueType file follows the rows.
+The plan ends at the end of the span, with any unused space between the file and the plan.
+This keeps each current plan on a single flash page even when the font file shares part of that page.
 Rebuild and install the partition when updating from an older directory or a pack without hint maps.
 The runtime reader requires a version 2 plan for each built-in file.
 The plan maps every Unicode scalar value that the file supports and supplies kerning and ligatures.
@@ -102,7 +110,7 @@ It remembers the location of each face in the same space as the file checksums a
 Each open still checks the plan and line metrics against the file checksum pinned in the firmware.
 Opening without `FileChecks` reads and checks the directory each time.
 The reader can select glyphs, break lines and place cached pictures with those tables alone.
-The current pack uses two or three 64 KiB pages per face for these mappings.
+The current pack uses two 64 KiB pages per face for these mappings.
 Before replacing the least recently used plan, the reader retires every measurement table that borrows it.
 If a new plan needs more room, the reader releases another mapping and retries until no more can be released.
 

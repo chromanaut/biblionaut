@@ -802,7 +802,7 @@ Check for zero failures and `saved place matches` in each trace.
 
 ### Interactive reader on X4
 
-Use a fresh build directory and the [version 3 built-in partition](fonts.md#built-in-font-partition).
+Use a fresh build directory and the [version 4 built-in partition](fonts.md#built-in-font-partition).
 This is a book viewer with buttons, the library, page chrome and normal sleep and resume.
 Leave tour and fixture options off.
 There is no USB prompt.
@@ -937,7 +937,8 @@ Send `BN-RUNS-SD-MENU RESUME` on another boot to check the family, size, density
 The optional ` COLD` suffix on the initial command removes just the measurement files for 29, 30 and 31 px under `/.bn-sizes`.
 It keeps the flash and card pictures.
 Time the first refresh after each size change and check `measure opens` on the preview.
-A new size needs one measurement open for the sample, and a return to a cached size can need none.
+A new size needs at most one measurement open for the sample.
+With warm flash pictures the preview can need none even when the measurement snapshot is missing.
 Compare the preview picture checksums and the seven book views across repeated runs.
 
 For the ends of the size range, build with `edges.epub` and run `FontReader.KeepsInstalledFallbackBetweenRuntimeRunsAtBothSizeLimits` for the desktop reference.
@@ -960,7 +961,7 @@ The remaining fields report measurement opens and microseconds, drawing opens an
 
 ### Mixed CSS sizes on X4
 
-Use the same build with `-DBN_RUNTIME_BOOK="$PWD/build/host-release/scaled.epub"` and the [version 3 partition](fonts.md#built-in-font-partition).
+Use the same build with `-DBN_RUNTIME_BOOK="$PWD/build/host-release/scaled.epub"` and the [version 4 partition](fonts.md#built-in-font-partition).
 The older partition lacks the line measurements and needs replacement with `fonts-flash`.
 Generate the comparison with the installed control at the exact sizes.
 
@@ -981,7 +982,7 @@ For a warm comparison repeat the tour without replacing the partition.
 
 Build the mixed CSS trial with `-DBN_RUNTIME_BOOK="$PWD/build/host-release/pictures.epub"`.
 The book adds a PNG, a 25 px paragraph and enough capitals to exceed 40 body glyphs.
-Keep the version 3 font partition and its cache in place.
+Keep the version 4 font partition and its cache in place.
 Generate the desktop comparisons with the same control image as the mixed CSS trial.
 
 ```sh
@@ -1007,7 +1008,8 @@ When the flash store has room, a second visit should need no drawing or writing.
 On X4 the mixed-family trials divide 3,904 bytes of table space among three slots.
 Each slot holds up to 40 entries including ligatures and helper glyphs for a family and style at one size.
 More than one slot can hold glyphs for the same family, style and size.
-Each stretch still uses one complete table so that kerning and ligatures work across its letters.
+Each stretch uses a complete table for its letters so that kerning and ligatures work across them.
+A second table can supply [missing symbols](face-setting.md) at the same size.
 The reader checks all matching slots for coverage before trying to extend the one with the fewest entries.
 The kerning and glyph tables can fill a slot before the selection reaches its entry limit.
 If the combined table will not fit, the reader builds the new stretch alone in a free slot or the least recently used one.
@@ -1038,7 +1040,10 @@ Soft hyphens and word joiners (U+2060 and U+FEFF) keep their line-breaking behav
 They interrupt ligatures.
 A stretch with uncomposed marks, directional controls, variation selectors or too many glyphs for one selection can still fall back to installed glyphs at a different size.
 
-The small profile keeps 128 resident slots for pictures identified by family, font checksum, pixel size and file glyph.
+The small profile assigns the first 128 picture handles to resident slots, keyed by family, font checksum, pixel size and file glyph.
+On 32-bit devices the verified width and height supply the picture length, keeping each entry at 32 bytes.
+This leaves room for 16 more retired pictures without reducing the space for ink.
+A late request on a crowded page can claim one of those pictures through an extra handle.
 Each entry carries the expected metrics through the gray pass.
 The trial opens each file with misses once per resolution, borrows matching pictures from flash and copies fresh ink into page memory if the store cannot take it.
 It never erases a flash group while the panel may still read it.
@@ -1138,7 +1143,8 @@ Only a resident slot can join the eviction list.
 The 3,072-placement limit still applies.
 
 The `-WIDE` comparison requests a 3 KiB `BNM3` snapshot with room for 251 measurements.
-It uses the same records and checks as the 2 KiB `BNM2` snapshot, with four bytes of trailing padding.
+It uses the same records and checks as the 2 KiB `BNM2` snapshot.
+Four bytes at the end of the wider RAM buffer remain unused.
 On X4 it falls back to 2 KiB if the extra space would reduce the decoder or font worker below its minimum.
 The two sizes use the same per-size filenames and reject each other’s snapshots.
 A cache miss can still require opening a font for measurements even when all pictures are available.
@@ -1207,7 +1213,7 @@ A page can run out of ink before it reaches the handle limit.
 
 | Heap PSRAM | Picture budget | Resident page handles | Resident slots | Measurement slots | Glyphs per slot |
 | --- | --- | --- | --- | --- | --- |
-| Under 2 MiB | 12 KiB | 128 | 128 | 3 | 40 |
+| Under 2 MiB | 12 KiB | 128 | 144 on 32-bit, 128 on 64-bit | 3 | 40 |
 | 2 to under 4 MiB | 256 KiB | 512 | 1,024 | 8 | 64 |
 | 4 to under 8 MiB | 512 KiB | 1,024 | 2,048 | 16 | 64 |
 | 8 to under 16 MiB | 1 MiB | 2,048 | 4,096 | 24 | 64 |
@@ -1236,7 +1242,7 @@ Compare page checksums only between runs with the same panel geometry.
 
 ### Reusing glyphs from the SD card
 
-Use the [four-size X4 build](#page-pictures-across-four-sizes-on-x4) with the version 3 pack and a warm flash store.
+Use the [four-size X4 build](#page-pictures-across-four-sizes-on-x4) with the version 4 pack and a warm flash store.
 Run the commands in each column from top to bottom, with a new boot for each command.
 
 | Comparison | Serif | Sans |
@@ -1378,21 +1384,43 @@ On X4 the trial borrows 2 KiB from the [reader workspace](import-memory.md#reade
 On boards with PSRAM this mode reserves the last 2 KiB of the existing 80 KiB worker buffer instead.
 The [wide comparison](#pages-with-many-distinct-glyphs) requests 3 KiB on both profiles.
 The worker still has room for its stack, task control block, scratch buffers and at least 64 KiB for FreeType.
+When measurements are available, a task with an 8 KiB stack first tries to build the tables without opening a font.
+Only a miss starts the full FreeType task, reusing the same stack storage and control block after the first task has stopped.
+The stack peak reported for drawing still measures the full task.
+Measurement uses the outline buffers alone.
+Drawing can reuse the kerning scratch space for pixels, so neither needs the standalone paragraph check’s 512-byte pixel buffer.
 The reader can reuse these bytes for an import.
 Without spare space the trial can still measure with FreeType.
 
 A `BNM2` snapshot contains a 16-byte header, ten 32-bit font checksums and up to 166 records of 12 bytes each.
 The header holds the format, raster rules, entry count, replacement cursor, pending flag, file count, body size and CRC-32.
 Each record holds the file glyph number, pixel size, file slot and eight bytes of measurements.
+A new snapshot includes only occupied rows, so one measurement takes 68 bytes on the card.
+The reader checks the file length against the count and verifies the CRC over the bytes on disk.
+It also accepts a checksummed image of the entire RAM buffer.
 Glyph zero, spaces and ligature outputs can have entries even when the page has no corresponding picture.
 The cache skips glyph IDs above 65535 and sizes above 255 px.
 A new file beyond the ten slots clears the cache so a slot never names the wrong font.
 
-On the first request for a missing layout table the trial reads the snapshot once.
+The interactive reader and `BN-RUNS-SD` trials first try layout with the measurements already in memory and in flash.
+Only a miss needs the SD snapshot.
+After the worker returns its workspace, the reader loads that file once for the active size and retries the selection.
+A preview that finds missing glyphs checks its list again after loading the snapshot.
+The SD-only controls read the snapshot before the first layout request.
 A missing, stale or damaged snapshot starts an empty cache.
 The worker can rebuild a selection from the cached measurements, the line metrics in the font partition and the plan’s kerning and ligature tables.
+The interactive reader and `BN-RUNS-SD` comparisons look up common measurements in the [font partition](fonts.md) first.
+The index covers printable ASCII, common punctuation and ligatures, including the space, x, hyphen and missing glyph used by every selection.
+These measurements need no RAM snapshot rows, writable flash or SD writes.
+The remaining measurements can come from the snapshot or the header of a flash picture.
+The file checksum, glyph number, pixel size and raster rules must match, and the reader verifies the record and picture length.
+A hit leaves the snapshot alone, so the limited slots remain available for glyphs without pictures, including unplaced ligature alternatives.
+A measurement lookup never reads individual pictures from SD.
 On a miss it opens FreeType and measures only the missing glyphs.
-The panel gives the trial time to save a changed snapshot after refresh starts.
+Resolving the pictures for a page schedules at most one save of a changed snapshot.
+The panel gives the trial time to save it after refresh starts.
+Measurements added by lookahead after that save stay in RAM until the next page.
+A restart before then can repeat speculative work, but the saved measurements for the visible page are already on the card.
 A write failure leaves the RAM entries usable.
 
 Check `metric cache` for load and save status, entry count, available primary bytes, transfer time in microseconds and body size.
@@ -1437,7 +1465,7 @@ Append ` COLD`, `-28`, nothing, ` RESUME`, `-28`, `-SANS` and nothing.
 The default is 31 px serif.
 Check the return from 28 px to 31 px, the resume, the second visit to 28 px and the switch back from sans.
 Compare `measure opens`, `draw opens`, time to first refresh and the number and duration of successful measurement reads and writes.
-Each successful transfer moves 2 KiB.
+The reader transfers the 56-byte header and dictionary plus 12 bytes per populated row, up to 2 KiB.
 Compare cold starts separately because they also remove trial files.
 
 Both modes use one 2 KiB FIFO in RAM.

@@ -158,13 +158,17 @@ The hints over the buttons show which action is available ([Tabs over a list](me
 ## Library statistics
 
 **Stats** shows [reading statistics](reading-stats.md) across books, even before opening a book or when the library is empty.
-The Lifetime group shows reading time, pages, and books finished across all sessions.
+Before the first recorded reading or after clearing history, opening Stats shows **No reading history yet**.
+You can still set a daily goal if the clock has a valid date.
+If the tab cannot read the statistics, check the memory card and reopen Stats.
+
+Once you start reading, the Lifetime group shows reading time, pages, and books finished across all sessions.
 This session shows time and pages since the last start, card retry, or history reset.
 With a valid local date the list continues with the daily goal, up to seven days of reading, the weekly total, days read, and current and longest streaks.
 Select **Last 30 days** under **Daily reading** for the total time, number of days read, and daily progress across all books.
 Back or selecting a row in that list returns to Stats.
 The tab takes the date at entry so that paging through it across midnight keeps each row on the same day.
-Reopen it to refresh the date or retry a failed read.
+Reopen it to refresh the date.
 
 Selecting a figure on the main Stats tab or pressing Back returns to the library.
 

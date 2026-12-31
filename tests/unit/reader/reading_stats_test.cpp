@@ -537,6 +537,46 @@ TEST(Shell, LibraryStatsLoadHistoryWithoutAnOpenBookAndNeverCountBrowsing) {
   ASSERT_NE(fixture.shell->Library(), nullptr);
 }
 
+TEST(Shell, LibraryStatsExplainHowToStartOnAnEmptyCard) {
+  Fixture fixture;
+  fixture.openFirst = false;
+  fixture.StartAgain();
+  ASSERT_NE(fixture.shell->Library(), nullptr);
+  const int writes = fixture.storage.writes;
+  fixture.Go(Button::kLeft);
+  ASSERT_NE(fixture.shell->Settings(), nullptr);
+  const auto& menu = fixture.shell->Settings()->Menu();
+  ASSERT_EQ(menu.Count(), 1U);
+  EXPECT_EQ(menu.TextAt(0).label, "No reading history yet");
+  EXPECT_EQ(menu.TextAt(0).second, "Read a book to see stats here.");
+  fixture.Go(Button::kConfirm);
+  EXPECT_NE(fixture.shell->Library(), nullptr);
+  EXPECT_EQ(fixture.storage.writes, writes);
+}
+
+TEST(Shell, LibraryStatsShowDailyReadingBeforeTheFirstLifetimeCheckpoint) {
+  LocalClock clock;
+  Fixture fixture;
+  fixture.wallClock = &clock;
+  fixture.openFirst = false;
+  ReadingStats saved;
+  saved.StartCalendar(kNewYear, 0);
+  saved.OpenBook("a.epub", {});
+  saved.BeginPage(0, 100);
+  saved.EndPage(30'000'000);
+  StatsStore store(fixture.storage);
+  ASSERT_TRUE(store.SetGoal(saved, 5));
+
+  fixture.StartAgain();
+  fixture.Go(Button::kLeft);
+  ASSERT_NE(fixture.shell->Settings(), nullptr);
+  const auto& menu = fixture.shell->Settings()->Menu();
+  ASSERT_GT(menu.Count(), 7U);
+  EXPECT_EQ(menu.TextAt(0).value, "0 sec");
+  EXPECT_EQ(menu.TextAt(7).label, "Today");
+  EXPECT_EQ(menu.TextAt(7).value, "30 sec");
+}
+
 TEST(Shell, LibraryStatsSaveTheGoalImmediatelyInAnEmptyLibrary) {
   LocalClock clock;
   Fixture fixture;
@@ -546,9 +586,10 @@ TEST(Shell, LibraryStatsSaveTheGoalImmediatelyInAnEmptyLibrary) {
   fixture.Go(Button::kLeft);
   ASSERT_NE(fixture.shell->Settings(), nullptr);
   const auto& menu = fixture.shell->Settings()->Menu();
-  for (int i = 0; i < 5; ++i) {
-    fixture.Go(Button::kDown);
-  }
+  ASSERT_EQ(menu.Count(), 2U);
+  EXPECT_EQ(menu.TextAt(0).label, "No reading history yet");
+  EXPECT_EQ(menu.TextAt(1).label, "Daily goal");
+  fixture.Go(Button::kDown);
   fixture.Go(Button::kConfirm);
   ASSERT_EQ(menu.Title(), "Daily goal");
   ASSERT_EQ(menu.TextAt(menu.Mark()).label, "Off");
@@ -557,7 +598,7 @@ TEST(Shell, LibraryStatsSaveTheGoalImmediatelyInAnEmptyLibrary) {
   fixture.Go(Button::kConfirm);
   ASSERT_EQ(menu.Title(), "Save failed. Try again.");
   fixture.Go(Button::kBack);
-  EXPECT_TRUE(menu.TextAt(5).value.starts_with("Off"));
+  EXPECT_TRUE(menu.TextAt(1).value.starts_with("Off"));
   fixture.Go(Button::kConfirm);
   EXPECT_EQ(menu.Title(), "Daily goal");
   EXPECT_EQ(menu.Mark(), 0U);
@@ -565,7 +606,7 @@ TEST(Shell, LibraryStatsSaveTheGoalImmediatelyInAnEmptyLibrary) {
   fixture.Go(Button::kDown);
   fixture.Go(Button::kConfirm);
   ASSERT_EQ(menu.Title(), "Reading statistics");
-  EXPECT_TRUE(menu.TextAt(5).value.starts_with("5 min"));
+  EXPECT_TRUE(menu.TextAt(1).value.starts_with("5 min"));
   ReadingStats onCard;
   StatsStore store(fixture.storage);
   onCard.StartCalendar(kNewYear, 0);
@@ -579,7 +620,7 @@ TEST(Shell, LibraryStatsSaveTheGoalImmediatelyInAnEmptyLibrary) {
   fixture.Go(Button::kConfirm);
   fixture.Go(Button::kUp);
   fixture.Go(Button::kConfirm);
-  EXPECT_TRUE(menu.TextAt(5).value.starts_with("Off"));
+  EXPECT_TRUE(menu.TextAt(1).value.starts_with("Off"));
   ReadingStats off;
   off.StartCalendar(kNewYear, 0);
   ASSERT_TRUE(store.Load(off, {}));
@@ -628,9 +669,9 @@ TEST(Shell, LibraryStatsKeepTheGoalWhenClearingHistoryWithoutAnOpenBook) {
   fixture.Go(Button::kLeft);
   ASSERT_NE(fixture.shell->Settings(), nullptr);
   const auto& reopened = fixture.shell->Settings()->Menu();
-  EXPECT_TRUE(reopened.TextAt(5).value.starts_with("5 min"));
-  EXPECT_EQ(reopened.TextAt(0).value, "0 sec");
-  EXPECT_EQ(reopened.TextAt(7).value, "0 sec");
+  ASSERT_EQ(reopened.Count(), 2U);
+  EXPECT_EQ(reopened.TextAt(0).label, "No reading history yet");
+  EXPECT_TRUE(reopened.TextAt(1).value.starts_with("5 min"));
 }
 
 TEST(Shell, LibraryStatsCanRetryClearingWithoutAClockAndResumeThePausedPage) {
@@ -718,7 +759,8 @@ TEST(Shell, LibraryStatsRetryUnreadHistoryAndCanSleepOnTheTab) {
   fixture.Go(Button::kLeft);
   ASSERT_NE(fixture.shell->Settings(), nullptr);
   EXPECT_EQ(fixture.shell->Settings()->Menu().Count(), 1U);
-  EXPECT_EQ(fixture.shell->Settings()->Menu().TextAt(0).label, "Statistics unavailable");
+  EXPECT_EQ(fixture.shell->Settings()->Menu().TextAt(0).label, "Cannot read statistics");
+  EXPECT_EQ(fixture.shell->Settings()->Menu().TextAt(0).second, "Check the memory card.");
   fixture.storage.failReads = false;
   fixture.Go(Button::kBack);
   fixture.Go(Button::kLeft);

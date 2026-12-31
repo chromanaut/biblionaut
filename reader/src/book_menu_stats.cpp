@@ -226,6 +226,18 @@ ui::MenuText HistoryText(std::size_t index, const auto& dayAt) {
 
 }  // namespace
 
+LibraryStats::LibraryStats(ReadingStats& reading, std::uint64_t now, BookShelf* shelf) noexcept
+    : reading_(&reading), shelf_(shelf), now_(now) {
+  // Keep the layout fixed until the tab reopens, so a reset can report
+  // success on the row that opened it. Daily records can outlive a lost
+  // lifetime file, and even one day of reading makes a streak.
+  const auto totals = reading.Read(now).lifetime;
+  if (totals.timeUs != 0 || totals.pages != 0 || totals.finished != 0 ||
+      (reading.HasCalendar() && reading.LastWeek(now).longest != 0)) {
+    state_ = State::kHistory;
+  }
+}
+
 std::size_t LibraryStats::SummaryStart() const noexcept {
   return kDailyGoal + kFirstDay + std::min<std::size_t>(ReadingCalendar::kWeekDays, reading_->DayAt(now_, 0).number);
 }
@@ -275,6 +287,9 @@ std::size_t LibraryStats::Count(std::uint16_t list) const noexcept {
   if (list == kResetAll) {
     return 2;
   }
+  if (state_ == State::kEmpty) {
+    return reading_->HasCalendar() ? 2 : 1;
+  }
   return ResetRow() + 1;
 }
 
@@ -290,6 +305,12 @@ ui::MenuItem LibraryStats::ItemAt(std::uint16_t list, std::size_t index) const n
   }
   if (list == kResetAll) {
     return {.second = index == 1, .third = index == 1};
+  }
+  if (state_ == State::kEmpty) {
+    if (index == 0) {
+      return {.second = true};
+    }
+    return {.kind = ui::MenuItem::Kind::kList, .list = kGoal};
   }
   if (index == ResetRow()) {
     return {.kind = ui::MenuItem::Kind::kList, .list = kResetAll, .heading = true};
@@ -310,7 +331,7 @@ ui::MenuItem LibraryStats::ItemAt(std::uint16_t list, std::size_t index) const n
 }
 
 ui::MenuHeading LibraryStats::HeadingAt(std::size_t index) const {
-  if (!reading_) {
+  if (state_ != State::kHistory) {
     return {};
   }
   if (index < kDailyGoal) {
@@ -340,8 +361,14 @@ ui::MenuHeading LibraryStats::HeadingAt(std::size_t index) const {
 }
 
 ui::MenuText LibraryStats::TextAt(std::uint16_t list, std::size_t index) const {
-  if (!reading_) {
-    return {.label = "Statistics unavailable", .second = "Reopen Stats to try again"};
+  if (state_ == State::kReadFailed) {
+    return {.label = "Cannot read statistics", .second = "Check the memory card."};
+  }
+  if (state_ == State::kEmpty && list == kStats) {
+    if (index == 0) {
+      return {.label = "No reading history yet", .second = "Read a book to see stats here."};
+    }
+    return GoalLink(reading_->DayAt(now_, 0));
   }
   if (list == kHistory) {
     return HistoryText(index, [this](std::size_t ago) { return reading_->DayAt(now_, ago); });

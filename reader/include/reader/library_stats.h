@@ -15,9 +15,13 @@ class BookShelf;
 // rows, even when paging across midnight. The preview has no shelf.
 class LibraryStats final {
  public:
-  LibraryStats() = default;  // Statistics unavailable.
-  LibraryStats(ReadingStats& reading, std::uint64_t now, BookShelf* shelf) noexcept
-      : reading_(&reading), shelf_(shelf), now_(now) {}
+  LibraryStats() = default;  // No history supplied.
+  static LibraryStats ReadFailed() noexcept {
+    LibraryStats stats;
+    stats.state_ = State::kReadFailed;
+    return stats;
+  }
+  LibraryStats(ReadingStats& reading, std::uint64_t now, BookShelf* shelf) noexcept;
 
   static constexpr std::uint16_t kStats = 1;
   static constexpr std::uint16_t kHistory = 2;
@@ -42,6 +46,8 @@ class LibraryStats final {
   ReadingStats* reading_ = nullptr;
   BookShelf* shelf_ = nullptr;
   std::uint64_t now_ = 0;
+  enum class State : std::uint8_t { kEmpty, kHistory, kReadFailed };
+  State state_ = State::kEmpty;
   bool failed_ = false;
   bool cleared_ = false;
 };

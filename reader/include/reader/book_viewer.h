@@ -572,8 +572,11 @@ class BookViewer final : public ui::Screen, private BookMenu::Owner, private Dev
   // The library can ask for the shared totals before any book has opened.
   // A failed read can be retried the next time the tab opens.
   LibraryStats LibraryStatistics() noexcept {
-    if (tour_.On() || importer_.Committing() || !shelf_.ReadStats(stats_)) {
+    if (tour_.On() || importer_.Committing()) {
       return {};
+    }
+    if (!shelf_.ReadStats(stats_)) {
+      return LibraryStats::ReadFailed();
     }
     return {stats_, clock_.NowUs(), &shelf_};
   }

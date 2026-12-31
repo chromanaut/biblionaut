@@ -60,6 +60,8 @@ void PutFinger(int x, int y) {
   touch.registers[0x06] = static_cast<std::uint8_t>(static_cast<unsigned>(y) & 0xFFU);
 }
 
+void LiftFinger() { Board().parts[kTouch].registers[0x02] = 0; }
+
 // The board with every part answering, no key down and USB power as given.
 void SetUpBoard(bool usb) {
   Board().parts[kGauge] = {};
@@ -112,6 +114,36 @@ TEST(Metalio4PlusTouch, WorksOnceItsControllerAnswersIfItDoesNotAtTheStart) {
   EXPECT_EQ(event.kind, bn::core::InputEventKind::kTouch);
   EXPECT_EQ(event.across, 500);
   EXPECT_EQ(event.down, 500);
+}
+
+// A wake resets the controller, which can still be starting when the first page
+// is shown. The hand that woke the device may rest on the glass.
+TEST(Metalio4PlusTouchDeathTest, IgnoresAFingerThatIsDownWhenItsControllerFirstAnswers) {
+  // Runs in a process of its own: the port has one input, and another test may
+  // have used it.
+  GTEST_FLAG_SET(death_test_style, "threadsafe");
+  EXPECT_EXIT(
+      {
+        SetUpBoard(false);
+        Board().parts[kTouch].answers = false;
+        bn::core::Input& input = bn::hw::Metalio4PlusSystemInput();
+        (void)input.Start();
+        PutFinger(342, 608);
+        Pass(1'000'000);
+        input.TakeTouches();
+        Pass(500'000);
+        Board().parts[kTouch].answers = true;
+        Pass(200'000);
+        bn::core::InputEvent event{};
+        Note(input.Next(event) ? "a touch" : "no touch");
+        LiftFinger();
+        Pass(100'000);
+        PutFinger(342, 608);
+        Pass(20'000);
+        Note(input.Next(event) ? "a touch" : "no touch");
+        esp_restart();
+      },
+      testing::ExitedWithCode(0), "events: no touch; motor on; a touch; restart");
 }
 
 TEST(Metalio4PlusSleepDeathTest, StaysAwakeOnUsbPowerWhenOneReadingOfTheChargerFails) {

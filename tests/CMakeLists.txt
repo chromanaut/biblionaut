@@ -295,6 +295,7 @@ if(NOT MSVC)
       unit/hw/eegoreada4_power_test.cpp
       unit/hw/metalio4_power_test.cpp
       unit/hw/metalio4plus_power_test.cpp
+      unit/hw/metalio4plus_touch_sleep_test.cpp
       unit/hw/panel_power_order_test.cpp
       unit/hw/panel_refresh_test.cpp
       unit/hw/papers3_power_test.cpp
@@ -321,6 +322,7 @@ if(NOT MSVC)
       ${PROJECT_SOURCE_DIR}/hw/metalio4plus/light.cpp
       ${PROJECT_SOURCE_DIR}/hw/metalio4plus/panel.cpp
       ${PROJECT_SOURCE_DIR}/hw/metalio4plus/power.cpp
+      ${PROJECT_SOURCE_DIR}/hw/metalio4plus/touch_sleep.cpp
       ${PROJECT_SOURCE_DIR}/hw/panel/drive_codes.cpp
       ${PROJECT_SOURCE_DIR}/hw/panel/frame_clock.cpp
       ${PROJECT_SOURCE_DIR}/hw/panel/level_frames.cpp
@@ -330,6 +332,7 @@ if(NOT MSVC)
       ${PROJECT_SOURCE_DIR}/hw/papers3/power.cpp
       ${PROJECT_SOURCE_DIR}/hw/parts/bq27220.cpp
       ${PROJECT_SOURCE_DIR}/hw/parts/spi_panel_link.cpp
+      ${PROJECT_SOURCE_DIR}/hw/parts/tca9555.cpp
       ${PROJECT_SOURCE_DIR}/hw/parts/tps65185.cpp
       ${PROJECT_SOURCE_DIR}/hw/parts/uc82xx.cpp
       ${PROJECT_SOURCE_DIR}/hw/s3panel/panel_bus.cpp

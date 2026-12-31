@@ -903,4 +903,10 @@ bool AddI2cPart(i2c_master_bus_handle_t /*bus*/, std::uint8_t address, i2c_maste
   return true;
 }
 
+bool ReadI2cPart(i2c_master_bus_handle_t bus, std::uint8_t address, std::uint8_t reg, std::uint8_t* out,
+                 std::size_t count) noexcept {
+  i2c_master_dev_handle_t device = nullptr;
+  return AddI2cPart(bus, address, device) && i2c_master_transmit_receive(device, &reg, 1, out, count, 0) == ESP_OK;
+}
+
 }  // namespace bn::hw

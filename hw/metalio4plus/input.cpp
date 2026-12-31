@@ -40,7 +40,9 @@
 // A timer reads the keys and the touch panel every few milliseconds, as on
 // every board (esp32/polled_input.h), and queues what the readings show as
 // events. If the touch controller does not answer as the input starts, the
-// timer looks for it until it does (hw/look_again.h).
+// timer looks for it until it does (hw/look_again.h). That is usual after a
+// wake from the battery's sleep, which resets the controller just before the
+// chip restarts (metalio4plus/touch_sleep.h).
 //
 // That timer does not wake a chip that sleeps lightly while the application is
 // idle. It then reads everything once each time something else wakes the chip,
@@ -134,6 +136,10 @@ class Metalio4PlusInput final : public PolledInput {
 
   void ReadTouchPanel(std::uint64_t now) noexcept {
     if (!touchFound_) {
+      // Nothing says what is on the glass, so the gate takes it that a finger
+      // is. A hand that rests there as the controller first answers then stays
+      // unseen until it lifts, also when the application already takes touches.
+      (void)Gate().Takes(true);
       if (look_.Due(now)) {
         FindTouch(kMetalio4PlusBoard.Bus());
       }

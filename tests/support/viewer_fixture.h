@@ -583,15 +583,7 @@ struct Fixture {
     }
     clock.step = step;
   }
-  std::vector<std::string> Lines() const {
-    std::vector<std::string> lines;
-    for (const bn::test::StreamItem& item : bn::test::ParseStream(sink.received)) {
-      if (item.isFrame && item.type == bn::core::FrameType::kText) {
-        lines.push_back(item.Text());
-      }
-    }
-    return lines;
-  }
+  std::vector<std::string> Lines() const { return bn::test::TextLines(sink.received); }
   std::vector<std::string> LinesThatBegin(const std::string& with) const {
     std::vector<std::string> lines;
     for (const std::string& line : Lines()) {

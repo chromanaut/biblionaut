@@ -10,7 +10,7 @@
 #include <utility>
 #include <vector>
 
-#include "clock_fakes.h"
+#include "check_fixture.h"
 #include "core/block_file.h"
 #include "core/checksum.h"
 #include "core/inflate.h"
@@ -29,8 +29,6 @@
 #include "epub/zip.h"
 #include "reader/trace_ids.h"
 #include "storage_fakes.h"
-#include "stream_fakes.h"
-#include "trace_fakes.h"
 #include "zip_builder.h"
 
 namespace {
@@ -38,7 +36,6 @@ namespace {
 using bn::checks::BookCheck;
 using bn::core::StorageStatus;
 using bn::test::FakeStorage;
-using bn::test::SteppingClock;
 using bn::test::ZipBuilder;
 using Bytes = std::vector<std::uint8_t>;
 using State = bn::checks::BookCheck::State;
@@ -117,68 +114,7 @@ struct Book {
   std::uint64_t inflatedIn = 0;
 };
 
-struct CheckFixture {
-  CheckFixture() { EXPECT_EQ(storage.Start(), StorageStatus::kOk); }
-
-  // Runs turns until the check is no longer running. Returns how many it ran.
-  // NOLINTNEXTLINE(readability-make-member-function-const): it changes the check, which is only pointed to.
-  int RunToTheEnd() {
-    int turns = 0;
-    while (check->CurrentState() == State::kRunning && turns < 100'000) {
-      check->Tick();
-      ++turns;
-    }
-    return turns;
-  }
-
-  // Every line of text sent so far.
-  std::vector<std::string> Lines() const {
-    std::vector<std::string> lines;
-    for (const bn::test::StreamItem& item : bn::test::ParseStream(sink.received)) {
-      if (item.isFrame && item.type == bn::core::FrameType::kText) {
-        lines.push_back(item.Text());
-      }
-    }
-    return lines;
-  }
-  // The first line that has `part` in it, or "".
-  std::string LineWith(const std::string& part) const {
-    for (const std::string& line : Lines()) {
-      if (line.find(part) != std::string::npos) {
-        return line;
-      }
-    }
-    return {};
-  }
-  std::string AllLines() const {
-    std::string all;
-    for (const std::string& line : Lines()) {
-      all += line + "\n";
-    }
-    return all;
-  }
-
-  // What the trace holds under `id`, in order.
-  std::vector<std::uint32_t> Recorded(bn::core::SpanId id) {
-    std::array<bn::core::TraceRecord, 64> records{};
-    const std::size_t count = trace.tracer.Drain(records);
-    std::vector<std::uint32_t> numbers;
-    for (std::size_t i = 0; i < count; ++i) {
-      if (records[i].id == id) {
-        numbers.push_back(records[i].arg);
-      }
-    }
-    return numbers;
-  }
-
-  bn::test::TraceFixture<64> trace;
-  bn::test::FakeSink sink;
-  bn::core::TraceStream stream{trace.tracer, sink};
-  FakeStorage storage;
-  SteppingClock clock{50};
-  // On the heap, where the application keeps it.
-  std::unique_ptr<BookCheck> check = std::make_unique<BookCheck>(storage, clock, stream);
-};
+using CheckFixture = bn::test::CheckFixture<BookCheck>;
 
 // How many reads of storage it costs to read the ZIP file at `path` straight
 // through, as `bn-zip check` does: it reads each entry 4 KB at a time and then

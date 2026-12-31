@@ -6,7 +6,6 @@
 #include <string>
 #include <vector>
 
-#include "core/frame.h"
 #include "core/input.h"
 #include "core/trace_stream.h"
 #include "stream_fakes.h"
@@ -122,14 +121,9 @@ TEST(ScreenInput, LogsATouchUnderTheNameOfItsScreen) {
   EXPECT_EQ(input.PopForPage(stream, "book").action, Action::kNext);
   bn::ui::LogTouch(stream, "library", {.touch = true, .swipe = Swipe::kUp, .across = 10, .down = 20}, "in the list",
                    "item", 3);
-  std::vector<std::string> lines;
-  for (const bn::test::StreamItem& item : bn::test::ParseStream(sink.received)) {
-    if (item.isFrame && item.type == bn::core::FrameType::kText) {
-      lines.push_back(item.Text());
-    }
-  }
-  EXPECT_EQ(lines, (std::vector<std::string>{"book: a touch at 900/500 on the page: next",
-                                             "library: a swipe up from 10/20 in the list: item 3"}));
+  EXPECT_EQ(bn::test::TextLines(sink.received),
+            (std::vector<std::string>{"book: a touch at 900/500 on the page: next",
+                                      "library: a swipe up from 10/20 in the list: item 3"}));
 }
 
 }  // namespace

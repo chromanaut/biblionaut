@@ -47,15 +47,7 @@ struct Cycle {
     return Turn::kIdle;
   }
   void Press() { EXPECT_TRUE(input.Push({.action = bn::ui::Action::kSelect})); }
-  std::vector<std::string> Lines() const {
-    std::vector<std::string> lines;
-    for (const bn::test::StreamItem& item : bn::test::ParseStream(device.sink.received)) {
-      if (item.isFrame && item.type == bn::core::FrameType::kText) {
-        lines.push_back(item.Text());
-      }
-    }
-    return lines;
-  }
+  std::vector<std::string> Lines() const { return bn::test::TextLines(device.sink.received); }
 
   bn::test::DeskFixture device;
   bn::core::MemoryByteMap map{device.image};

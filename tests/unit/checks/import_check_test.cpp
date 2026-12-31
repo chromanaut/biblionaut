@@ -19,12 +19,11 @@
 
 #include "book_paths.h"
 #include "byte_map_fakes.h"
-#include "clock_fakes.h"
+#include "check_fixture.h"
 #include "core/block_file.h"
 #include "core/checksum.h"
 #include "core/inflate.h"
 #include "core/storage.h"
-#include "core/trace_stream.h"
 #include "draw/picture_size.h"
 #include "epub/book_bundle.h"
 #include "epub/book_files.h"
@@ -44,9 +43,7 @@
 #include "reader/card_paths.h"
 #include "reader/trace_ids.h"
 #include "storage_fakes.h"
-#include "stream_fakes.h"
 #include "test_books.h"
-#include "trace_fakes.h"
 
 namespace {
 
@@ -68,7 +65,6 @@ using bn::epub::kBudgetWithoutPsram;
 using bn::test::BookOfEveryKind;
 using bn::test::Epub;
 using bn::test::FakeStorage;
-using bn::test::SteppingClock;
 using Bytes = std::vector<std::uint8_t>;
 using State = ImportCheck::State;
 
@@ -288,42 +284,12 @@ ByHand ImportByHand(FakeStorage& storage, const std::string& book, const std::st
 
 // ---- The check, run by a test ----
 
-struct CheckFixture {
-  // The card is present and started, as it is in the application by the time a
-  // check begins.
-  CheckFixture() { EXPECT_EQ(storage.Start(), StorageStatus::kOk); }
-
+// The trace has room for every record that a test's books make, the importer's
+// steps among them.
+struct CheckFixture : bn::test::CheckFixture<ImportCheck, 1024> {
   // Makes the check again, so that it puts its bundles in `folder`.
   void MakeCheck(std::string_view folder) { check = std::make_unique<ImportCheck>(storage, clock, stream, folder); }
 
-  // Runs turns until the check is no longer running. Returns how many it ran.
-  // NOLINTNEXTLINE(readability-make-member-function-const): it changes the check, which is only pointed to.
-  int RunToTheEnd() {
-    int turns = 0;
-    while (check->CurrentState() == State::kRunning && turns < 2'000'000) {
-      check->Tick();
-      ++turns;
-    }
-    return turns;
-  }
-
-  std::vector<std::string> Lines() const {
-    std::vector<std::string> lines;
-    for (const bn::test::StreamItem& item : bn::test::ParseStream(sink.received)) {
-      if (item.isFrame && item.type == bn::core::FrameType::kText) {
-        lines.push_back(item.Text());
-      }
-    }
-    return lines;
-  }
-  std::string LineWith(const std::string& part) const {
-    for (const std::string& line : Lines()) {
-      if (line.find(part) != std::string::npos) {
-        return line;
-      }
-    }
-    return {};
-  }
   int LinesWith(const std::string& part) const {
     int count = 0;
     for (const std::string& line : Lines()) {
@@ -331,37 +297,6 @@ struct CheckFixture {
     }
     return count;
   }
-  std::string AllLines() const {
-    std::string all;
-    for (const std::string& line : Lines()) {
-      all += line + "\n";
-    }
-    return all;
-  }
-
-  // What the trace holds under `id`, in order.
-  // The ring holds every record a test's books make, the importer's steps
-  // among them; one too small would lose the first books' records.
-  std::vector<std::uint32_t> Recorded(bn::core::SpanId id) {
-    EXPECT_EQ(trace.tracer.DroppedCount(), 0U) << "the trace ring is too small for what the check recorded";
-    std::vector<bn::core::TraceRecord> records(trace.tracer.Capacity());
-    const std::size_t count = trace.tracer.Drain(records);
-    std::vector<std::uint32_t> numbers;
-    for (std::size_t i = 0; i < count; ++i) {
-      if (records[i].id == id) {
-        numbers.push_back(records[i].arg);
-      }
-    }
-    return numbers;
-  }
-
-  bn::test::TraceFixture<1024> trace;
-  bn::test::FakeSink sink;
-  bn::core::TraceStream stream{trace.tracer, sink};
-  FakeStorage storage;
-  SteppingClock clock{50};
-  // On the heap, where the application keeps it.
-  std::unique_ptr<ImportCheck> check = std::make_unique<ImportCheck>(storage, clock, stream);
 };
 
 // A folder for the bundles a test makes by hand.
@@ -1250,36 +1185,16 @@ TEST(ImportCheck, StopsATurnOnceItHasWorkedASliceAndLogsNoMoreThanTheSerialLineH
   fixture.storage.Put("/books/a.epub", Epub(BookOfEveryKind(200)));
   fixture.storage.Put("/books/b.epub", Epub(BookOfEveryKind(5)));
   fixture.check->Begin();
-  int turns = 0;
-  std::uint64_t longestTurnUs = 0;
-  // The check may log lines in turns that follow one another without a pause.
-  // The serial line gets time to send them only while the loop pauses.
-  std::size_t bytesSinceAPause = 0;
-  std::size_t mostBytesBeforeAPause = 0;
-  int turnsWithoutAPause = 0;
-  while (fixture.check->CurrentState() == State::kRunning && turns < 2'000'000) {
-    const std::uint64_t before = fixture.clock.now;
-    const std::size_t sent = fixture.sink.received.size();
-    fixture.check->Tick();
-    longestTurnUs = std::max(longestTurnUs, fixture.clock.now - before);
-    bytesSinceAPause += fixture.sink.received.size() - sent;
-    mostBytesBeforeAPause = std::max(mostBytesBeforeAPause, bytesSinceAPause);
-    if (fixture.check->WorkWaiting()) {
-      ++turnsWithoutAPause;
-    } else {
-      bytesSinceAPause = 0;
-    }
-    ++turns;
-  }
+  const CheckFixture::Turns turns = fixture.RunMeasured();
   ASSERT_EQ(fixture.check->CurrentState(), State::kPassed) << fixture.AllLines();
-  EXPECT_GT(turns, 40);
-  EXPECT_GT(turnsWithoutAPause, 5) << "a turn that used up its slice needs no pause after it";
+  EXPECT_GT(turns.count, 40);
+  EXPECT_GT(turns.withoutAPause, 5) << "a turn that used up its slice needs no pause after it";
   EXPECT_FALSE(fixture.check->WorkWaiting());
   // A turn runs past its slice by no more than the step it was in, plus the
   // clock's reads on either side of that step.
-  EXPECT_LE(longestTurnUs, ImportCheck::kSliceUs + fixture.check->LongestStepUs() + (3 * fixture.clock.step));
+  EXPECT_LE(turns.longestUs, ImportCheck::kSliceUs + fixture.check->LongestStepUs() + (3 * fixture.clock.step));
   // The device's serial line has 2,048 bytes for what waits to go out.
-  EXPECT_LT(mostBytesBeforeAPause, 1600U);
+  EXPECT_LT(turns.mostBytesBeforeAPause, 1600U);
   EXPECT_GT(fixture.Lines().size(), 40U);
   EXPECT_GT(fixture.check->LongestStepUs(), 0U);
   EXPECT_STRNE(fixture.check->LongestStepName(), "none");

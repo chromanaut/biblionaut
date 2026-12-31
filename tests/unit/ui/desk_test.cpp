@@ -20,15 +20,7 @@ using bn::ui::Desk;
 using bn::ui::GlyphPanel;
 
 // The lines of text that the fixture's stream carried.
-std::vector<std::string> Lines(const DeskFixture& fixture) {
-  std::vector<std::string> lines;
-  for (const bn::test::StreamItem& item : bn::test::ParseStream(fixture.sink.received)) {
-    if (item.isFrame && item.type == bn::core::FrameType::kText) {
-      lines.push_back(item.Text());
-    }
-  }
-  return lines;
-}
+std::vector<std::string> Lines(const DeskFixture& fixture) { return bn::test::TextLines(fixture.sink.received); }
 
 TEST(Desk, OpensTheFontsAndStartsThePanelSoThatAScreenCanDraw) {
   DeskFixture fixture;

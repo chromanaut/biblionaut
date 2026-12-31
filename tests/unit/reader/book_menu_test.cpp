@@ -172,15 +172,7 @@ struct Fixture {
     return rows;
   }
   // The lines of text logged so far.
-  std::vector<std::string> Lines() const {
-    std::vector<std::string> lines;
-    for (const bn::test::StreamItem& item : bn::test::ParseStream(sink.received)) {
-      if (item.isFrame && item.type == bn::core::FrameType::kText) {
-        lines.push_back(item.Text());
-      }
-    }
-    return lines;
-  }
+  std::vector<std::string> Lines() const { return bn::test::TextLines(sink.received); }
 
   bn::test::TraceFixture<64> trace;
   bn::test::FakeSink sink;

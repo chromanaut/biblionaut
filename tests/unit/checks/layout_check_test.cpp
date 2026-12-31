@@ -8,7 +8,7 @@
 #include <string>
 #include <vector>
 
-#include "clock_fakes.h"
+#include "check_fixture.h"
 #include "hyphen_patterns.h"
 #include "layout/hyphenator.h"
 #include "layout/line_breaker.h"
@@ -16,9 +16,6 @@
 #include "layout/made_up_face.h"
 #include "layout/paragraph_setter.h"
 #include "reader/trace_ids.h"
-#include "storage_fakes.h"
-#include "stream_fakes.h"
-#include "trace_fakes.h"
 
 namespace {
 
@@ -26,8 +23,6 @@ using bn::checks::LayoutCheck;
 using bn::layout::Hyphenator;
 using bn::layout::LineBreaker;
 using bn::layout::ParagraphSetter;
-using bn::test::FakeStorage;
-using bn::test::SteppingClock;
 using Bytes = std::vector<std::uint8_t>;
 using State = LayoutCheck::State;
 
@@ -174,9 +169,7 @@ std::string MadeUpText(unsigned seed, int paragraphs) {
 // A table in which a word may be broken between an a and a b.
 Bytes BetweenAAndB() { return bn::test::PlainHyphenTable({"a1b"}, 1, 1); }
 
-struct CheckFixture {
-  CheckFixture() { EXPECT_EQ(storage.Start(), bn::core::StorageStatus::kOk); }
-
+struct CheckFixture : bn::test::CheckFixture<LayoutCheck> {
   void PutText(const std::string& text) { storage.Put(std::string(LayoutCheck::kTextPath), BytesOf(text)); }
   void PutTable(const Bytes& table) { storage.Put(std::string(LayoutCheck::kTablePath), table); }
   // Makes the check again, with `table` as its built-in table.
@@ -185,63 +178,7 @@ struct CheckFixture {
     check = std::make_unique<LayoutCheck>(storage, clock, stream, builtIn);
   }
 
-  // Runs turns until the check is no longer running. Returns how many it ran.
-  // NOLINTNEXTLINE(readability-make-member-function-const): it changes the check, which is only pointed to.
-  int RunToTheEnd() {
-    int turns = 0;
-    while (check->CurrentState() == State::kRunning && turns < 200'000) {
-      check->Tick();
-      ++turns;
-    }
-    return turns;
-  }
-
-  std::vector<std::string> Lines() const {
-    std::vector<std::string> lines;
-    for (const bn::test::StreamItem& item : bn::test::ParseStream(sink.received)) {
-      if (item.isFrame && item.type == bn::core::FrameType::kText) {
-        lines.push_back(item.Text());
-      }
-    }
-    return lines;
-  }
-  std::string LineWith(const std::string& part) const {
-    for (const std::string& line : Lines()) {
-      if (line.find(part) != std::string::npos) {
-        return line;
-      }
-    }
-    return {};
-  }
-  std::string AllLines() const {
-    std::string all;
-    for (const std::string& line : Lines()) {
-      all += line + "\n";
-    }
-    return all;
-  }
-
-  // What the trace holds under `id`, in order.
-  std::vector<std::uint32_t> Recorded(bn::core::SpanId id) {
-    std::array<bn::core::TraceRecord, 64> records{};
-    const std::size_t count = trace.tracer.Drain(records);
-    std::vector<std::uint32_t> numbers;
-    for (std::size_t i = 0; i < count; ++i) {
-      if (records[i].id == id) {
-        numbers.push_back(records[i].arg);
-      }
-    }
-    return numbers;
-  }
-
-  bn::test::TraceFixture<64> trace;
-  bn::test::FakeSink sink;
-  bn::core::TraceStream stream{trace.tracer, sink};
-  FakeStorage storage;
-  SteppingClock clock{50};
   Bytes builtIn;
-  // On the heap, where the application keeps it.
-  std::unique_ptr<LayoutCheck> check = std::make_unique<LayoutCheck>(storage, clock, stream);
 };
 
 // ---- Tests ----

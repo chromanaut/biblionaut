@@ -7,9 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
-#include <limits>
 #include <random>
-#include <span>
 #include <utility>
 #include <vector>
 
@@ -21,6 +19,7 @@
 #include "hw/plane_controller.h"
 #include "hw/refresh_policy.h"
 #include "hw/trace_ids.h"
+#include "made_up_picture.h"
 #include "trace_fakes.h"
 
 namespace bn::hw {
@@ -28,81 +27,14 @@ namespace {
 
 using Op = test::FakeDisplay::Op;
 
-constexpr core::DisplaySize kSize{.width = 64, .height = 40};
+using test::Bands;
+using test::Squares;
+using Picture = test::MadeUpPicture;
 
-// A picture in `levels` levels, with each pixel's level given by `level(x, y)`,
-// returned in strips `across` rows high, or `across` columns wide.
-class Picture final : public core::PanelPicture {
- public:
-  using Level = std::function<std::uint32_t(std::size_t, std::size_t)>;
+constexpr core::DisplaySize kSize = test::kMadeUpPanel;
 
-  Picture(std::uint32_t levels, Level level, std::uint16_t across = 16, bool columns = false)
-      : levels_(levels), level_(std::move(level)), across_(across), columns_(columns) {}
-
-  std::uint32_t Levels() const noexcept override { return levels_; }
-  std::size_t StripCount() const noexcept override {
-    const std::size_t extent = columns_ ? kSize.width : kSize.height;
-    return (extent + across_ - 1) / across_;
-  }
-  core::PanelRect StripRect(std::size_t index) const noexcept override {
-    const auto first = static_cast<std::uint16_t>(index * across_);
-    if (columns_) {
-      return {.firstRow = 0,
-              .rows = kSize.height,
-              .firstColumn = first,
-              .columns = static_cast<std::uint16_t>(std::min<std::size_t>(across_, kSize.width - first))};
-    }
-    return {.firstRow = first,
-            .rows = static_cast<std::uint16_t>(std::min<std::size_t>(across_, kSize.height - first)),
-            .firstColumn = 0,
-            .columns = kSize.width};
-  }
-  bool StripReady(std::size_t index) const noexcept override { return index < ready; }
-  std::span<const std::uint8_t> Strip(std::size_t index) noexcept override {
-    ++asked;
-    order.push_back(index);
-    if (index == failAt) {
-      return {};
-    }
-    const core::PanelRect rect = StripRect(index);
-    const std::size_t rowBytes = core::PixelRowBytes(rect.columns, levels_);
-    const std::uint32_t bits = core::BitsPerPixel(levels_);
-    pixels_.assign(rowBytes * rect.rows, 0);
-    for (std::size_t r = 0; r < rect.rows; ++r) {
-      for (std::size_t c = 0; c < rect.columns; ++c) {
-        const std::uint32_t level = level_(rect.firstColumn + c, rect.firstRow + r);
-        const std::size_t bit = c * bits;
-        pixels_[(r * rowBytes) + (bit / 8)] |= static_cast<std::uint8_t>(level << (8 - bits - (bit % 8)));
-      }
-    }
-    return pixels_;
-  }
-  void RefreshStarted() noexcept override { ++refreshes; }
-  void OnThePanel() noexcept override { ++shown; }
-
-  int asked = 0;                   // Strips requested.
-  std::vector<std::size_t> order;  // The index of each strip requested, in order.
-  int refreshes = 0;               // Refreshes started.
-  int shown = 0;                   // Times it was on the panel.
-  std::size_t failAt = std::numeric_limits<std::size_t>::max();
-  std::size_t ready = std::numeric_limits<std::size_t>::max();  // Strips below this are ready.
-
- private:
-  std::uint32_t levels_;
-  Level level_;
-  std::uint16_t across_;
-  bool columns_;
-  std::vector<std::uint8_t> pixels_;
-};
-
-// Two pictures in black and white, and one in all four levels: a band of
-// each level across the panel.
-std::uint32_t Squares(std::size_t x, std::size_t y) { return ((x / 8) + (y / 8)) % 2; }
+// A second picture in black and white.
 std::uint32_t Stripes(std::size_t x, std::size_t y) { return (x + y) % 3 == 0 ? 0 : 1; }
-std::uint32_t Bands(std::size_t x, std::size_t y) {
-  static_cast<void>(y);
-  return static_cast<std::uint32_t>(x / 16);
-}
 
 // The panel's level for a picture's level, as the panel converts it: the
 // nearest.

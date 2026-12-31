@@ -103,6 +103,7 @@
 #include "core/storage.h"
 #include "epub/bundle.h"
 #include "epub/segment.h"
+#include "fuzz_segment.h"
 #include "fuzz_support.h"
 #include "layout/chapter_pager.h"
 #include "layout/line_breaker.h"
@@ -179,14 +180,6 @@ constexpr std::uint64_t kMostWork = 60000;
 // How many blocks of a chapter that is the input's bytes the target reads
 // to find out how many are sound.
 constexpr std::uint32_t kMostSoundBlocks = 1000;
-
-std::uint32_t Get16(const Bytes& from, std::size_t at) { return from[at] | (std::uint32_t{from[at + 1]} << 8U); }
-std::uint32_t Get32(const Bytes& from, std::size_t at) { return Get16(from, at) | (Get16(from, at + 2) << 16U); }
-void Put32(Bytes& to, std::size_t at, std::uint32_t value) {
-  for (std::size_t i = 0; i < 4; ++i) {
-    to[at + i] = static_cast<std::uint8_t>(value >> (8U * i));
-  }
-}
 
 // ---- A block's measures, by the target's own rules ----
 
@@ -1002,42 +995,6 @@ void Written(bn::fuzz::Input& input, const Choices& choices, const Rules& rules,
 
 // ---- Any bytes at all ----
 
-// Corrects the checksum of each page that the directory names, as far as
-// the function can follow the directory.
-void Mend(Bytes& segment, std::size_t directory) {
-  if (segment.size() < directory + 24) {
-    return;
-  }
-  const std::size_t indexPages = Get16(segment, directory);
-  const std::size_t anchorPages = Get16(segment, directory + 2);
-  const std::size_t pictures = Get16(segment, directory + 4);
-  const std::size_t blocks = std::min<std::size_t>(Get32(segment, directory + 8), 65536);
-  const std::size_t tables = Get16(segment, directory + 20);
-  std::size_t at = directory + 24;
-  for (std::size_t page = 0; page < indexPages + anchorPages && at + 12 <= segment.size(); ++page, at += 12) {
-    const std::size_t where = Get32(segment, at);
-    std::size_t length = Get16(segment, at + 4);
-    if (page < indexPages) {
-      length = page + 1 < indexPages ? 4096 : 16 * (blocks - std::min(blocks, 256 * page));
-    }
-    if (where <= directory && length <= directory - where) {
-      Put32(segment, at + 8, bn::core::Crc32(std::span(segment).subspan(where, length)));
-    }
-  }
-  // A table's columns page: as many columns as the byte before its length
-  // states.
-  at += pictures * 8;
-  for (std::size_t table = 0; table < tables && at + 12 <= segment.size(); ++table, at += 12) {
-    const std::size_t where = Get32(segment, at + 4);
-    if (where >= 4 && where <= directory) {
-      const std::size_t length = std::size_t{segment[where - 3]} * 4;
-      if (length <= directory - where) {
-        Put32(segment, at + 8, bn::core::Crc32(std::span(segment).subspan(where, length)));
-      }
-    }
-  }
-}
-
 void AnyBytes(bn::fuzz::Input& input, unsigned bits, const Choices& choices, const Rules& given, std::uint32_t seed) {
   // Here the pager shares out a table's rows: the page is as wide as a
   // block's lines, and a character is as wide as the seed specifies, or has
@@ -1057,12 +1014,12 @@ void AnyBytes(bn::fuzz::Input& input, unsigned bits, const Choices& choices, con
   record.directoryOffset = static_cast<std::uint32_t>(segment.size() - std::min(directoryBytes, segment.size()));
   if (directoryBytes >= 24 && directoryBytes <= segment.size()) {
     if ((bits & 0x40U) != 0) {
-      Mend(segment, record.directoryOffset);
+      bn::fuzz::MendPages(segment, record.directoryOffset);
     }
     if ((bits & 0x80U) != 0) {
       record.directoryChecksum = bn::core::Crc32(std::span(segment).subspan(record.directoryOffset));
-      record.blocks = Get32(segment, record.directoryOffset + 8U);
-      record.characters = Get32(segment, record.directoryOffset + 12U);
+      record.blocks = bn::fuzz::Get32(segment, record.directoryOffset + 8U);
+      record.characters = bn::fuzz::Get32(segment, record.directoryOffset + 12U);
     }
   }
   Desk desk(choices, rules);

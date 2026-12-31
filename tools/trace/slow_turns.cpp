@@ -24,7 +24,7 @@ namespace {
 // Keep the operation's name in the breakdown.
 bool Excluded(core::SpanId id) {
   if (id == hw::kSpanJobQueue || id == core::kSpanJobWait || id == core::kSpanSliceStop ||
-      id == core::kSpanSliceDeadline || id == core::kSpanSliceLimit) {
+      id == core::kSpanSliceDeadline || id == core::kSpanSliceLimit || id == core::kSpanSliceInput) {
     return true;
   }
   return id == reader::kSpanPressToDispatch || id == reader::kSpanHoldToDispatch || id == ui::kSpanPressToRefresh ||

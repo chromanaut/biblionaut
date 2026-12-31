@@ -514,6 +514,8 @@ class BookViewer final : public ui::Screen, private BookMenu::Owner, private Dev
   // title, page number and book percentage. Call before
   // Start(). This is for tests that place a page's text from the margin.
   void ShowPageChrome(bool on) noexcept { chrome_.Show(on); }
+  // Borrow the application's queue for early returns to input dispatch.
+  void WatchInput(const core::Input& input) noexcept { pendingInput_ = &input; }
   // The battery's level that the line above each page shows; none without
   // this, or while the level has no percentage. `level` must outlive the
   // viewer.
@@ -1046,6 +1048,7 @@ class BookViewer final : public ui::Screen, private BookMenu::Owner, private Dev
   ui::GlyphPanel::Press pressAsked_;  // The press that `asked_` came from, if any.
 
   ui::ScreenInput input_;
+  const core::Input* pendingInput_ = nullptr;
   PageRoute route_;
 
   // The menu, whether the panel has shown it as it is, and whether a choice in

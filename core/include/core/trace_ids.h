@@ -9,7 +9,8 @@
   X(3, kSpanSliceLimit, "slice_limit", "steps")       \
   X(4, kSpanJobWait, "job_wait", "source")            \
   X(5, kSpanJobCancel, "job_cancel", "source")        \
-  X(6, kSpanJobLocal, "job_local", "source")
+  X(6, kSpanJobLocal, "job_local", "source")          \
+  X(7, kSpanSliceInput, "slice_input", "steps")
 
 namespace bn::core {
 

@@ -48,6 +48,7 @@ class PolledInput : public core::Input {
   PolledInput(const PolledInput&) = delete;
   PolledInput& operator=(const PolledInput&) = delete;
 
+  [[nodiscard]] bool Pending() const noexcept final;
   [[nodiscard]] bool Next(core::InputEvent& event) noexcept final;
   void TakeTouches() noexcept final { gate_.Open(); }
   [[nodiscard]] core::InputStats Stats() noexcept final;

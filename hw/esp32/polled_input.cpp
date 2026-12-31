@@ -53,6 +53,10 @@ void PolledInput::StopReading() noexcept {
   lastReadUs_ = 0;
 }
 
+bool PolledInput::Pending() const noexcept {
+  return queue_ != nullptr && uxQueueSpacesAvailable(queue_) < kQueueLength;
+}
+
 bool PolledInput::Next(core::InputEvent& event) noexcept {
   return queue_ != nullptr && xQueueReceive(queue_, &event, 0) == pdTRUE;
 }

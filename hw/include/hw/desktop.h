@@ -15,6 +15,7 @@ class DesktopInput final : public core::Input {
   DesktopInput(core::Input& source, core::PowerControls controls) noexcept : source_(source), controls_(controls) {}
 
   [[nodiscard]] bool Start() noexcept override { return source_.Start(); }
+  [[nodiscard]] bool Pending() const noexcept override { return source_.Pending(); }
   [[nodiscard]] bool Next(core::InputEvent& event) noexcept override;
   void TakeTouches() noexcept override { source_.TakeTouches(); }
   [[nodiscard]] core::InputStats Stats() noexcept override { return source_.Stats(); }

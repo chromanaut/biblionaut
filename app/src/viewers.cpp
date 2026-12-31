@@ -87,6 +87,7 @@ ScreenSwitcher* ViewBookSwitcher(App& app, bool tour, std::string_view justify, 
   if (device.halfAtStart) {
     switcher->StartWithHalfRefresh();
   }
+  viewer->WatchInput(device.input);
   viewer->ShowBattery(&app.Battery());
   switcher->Device().UseWallClock(device.wallClock);
   switcher->Device().UseLight(device.light);

@@ -4,6 +4,7 @@
 
 #include <array>
 #include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <random>
 #include <span>
@@ -21,6 +22,7 @@
 #include "counters.h"
 #include "draw/dither_jobs.h"
 #include "hw/trace_ids.h"
+#include "input_fakes.h"
 #include "trace_fakes.h"
 
 namespace {
@@ -54,6 +56,38 @@ TEST(WorkSlice, YieldsOnDeadlineWaitOrCountAndAlwaysMakesProgress) {
                                }),
             Result::kWaiting);
   EXPECT_EQ(steps, 1U);
+}
+
+TEST(WorkSlice, YieldsToQueuedInputAtTheNextCheckWithoutConsumingIt) {
+  bn::test::TraceFixture<8> trace;
+  bn::test::FakeInput input;
+  const bn::core::Deadline deadline{trace.clock, 20'000, &input};
+  unsigned steps = 0;
+  const auto work = [&] {
+    trace.clock.now += 250;
+    if (++steps == 2) {
+      input.Press(bn::core::Button::kDown, trace.clock.now);
+    }
+    return true;
+  };
+  EXPECT_TRUE(bn::core::RunSlice(deadline, true, work));
+  EXPECT_EQ(steps, 5U);
+  EXPECT_TRUE(bn::core::RunSlice(deadline, true, work));
+  EXPECT_EQ(steps, 6U);  // Even a full queue cannot starve the step.
+  EXPECT_TRUE(bn::core::RunSlice({trace.clock, 1500, &input}, true, work));
+  EXPECT_EQ(steps, 7U);
+  bn::core::InputEvent event{};
+  ASSERT_TRUE(input.Next(event));
+  EXPECT_EQ(event.timeUs, 500U);
+  EXPECT_FALSE(input.Pending());
+  std::array<bn::core::TraceRecord, 8> records{};
+  ASSERT_EQ(trace.tracer.Drain(records), BN_TRACE_LEVEL >= 3 ? 3U : 0U);
+  if (BN_TRACE_LEVEL >= 3) {
+    EXPECT_EQ(records[0].id, bn::core::kSpanSliceInput);
+    EXPECT_EQ(records[0].arg, 5U);
+    EXPECT_EQ(records[1].id, bn::core::kSpanSliceInput);
+    EXPECT_EQ(records[2].id, bn::core::kSpanSliceDeadline);
+  }
 }
 
 TEST(WorkSlice, ProfilesTheStopReasonAndStepCountOnlyAtLevelThree) {
@@ -207,6 +241,23 @@ TEST(JobWorker, CooperativeStepsAndCancellation) {
   while (jobs.Advance()) {
   }
   EXPECT_EQ(count.count, 5U);
+}
+
+TEST(JobWorker, CompletionWakesATimedPauseOnceWithoutCollectingTheSlot) {
+  bn::hw::DesktopJobWorker worker;
+  EXPECT_FALSE(worker.WakesLoop());
+  EXPECT_FALSE(worker.WaitForCompletion(std::chrono::milliseconds(0)));
+  Count count;
+  Count other;
+  ASSERT_TRUE(worker.Submit(count));
+  ASSERT_TRUE(worker.WaitForCompletion(std::chrono::seconds(5)));
+  EXPECT_FALSE(worker.WaitForCompletion(std::chrono::milliseconds(0)));
+  EXPECT_FALSE(worker.Submit(other));
+  EXPECT_FALSE(worker.Advance());
+  EXPECT_EQ(count.count, 5U);
+  ASSERT_TRUE(worker.Submit(other));
+  worker.Cancel();
+  EXPECT_FALSE(worker.Advance());
 }
 
 TEST(JobWorker, PublishesEachTimestampWithItsJobAndFinishesTracingBeforeCollection) {

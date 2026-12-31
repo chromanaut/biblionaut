@@ -15,7 +15,10 @@
 #include <string_view>
 
 #include "books/book_importer.h"
+#include "books/work_policy.h"
+#include "checks/timed_input.h"
 #include "core/checksum.h"
+#include "core/input.h"
 #include "core/job.h"
 #include "core/storage.h"
 #include "core/work_slice.h"
@@ -26,6 +29,7 @@
 namespace {
 namespace core = bn::core;
 using bn::reader::BookImporter;
+using bn::reader::WorkPolicy;
 using core::StorageStatus;
 using State = BookImporter::State;
 using Bytes = std::span<const std::uint8_t>;
@@ -140,7 +144,43 @@ struct Result {
   std::uint32_t checksum = 0;
 };
 
-bool Run(Files& files, unsigned round, Counter* jobs, bool split, Result& reference) noexcept {
+// Use the same timer-driven queue as the book workload. The application
+// task only collects the presses so that both policies import identical data.
+struct InputTrial {
+  bn::checks::TimedInput input;
+  bool early = false;
+  unsigned count = 0;
+  unsigned worst = 0;
+  unsigned total = 0;
+
+  static void SampleInput(void* context) noexcept {
+    auto& trial = *static_cast<InputTrial*>(context);
+    (void)trial.input.Sample(static_cast<std::uint64_t>(esp_timer_get_time()));
+  }
+
+  bool Arm() noexcept {
+    std::array<bn::checks::TimedInput::Step, bn::checks::TimedInput::kCapacity> steps{};
+    unsigned delay = 11'000;
+    for (auto& step : steps) {
+      step = {delay, core::Button::kDown, core::InputEventKind::kPress};
+      delay += 23'000;
+    }
+    return input.Arm(static_cast<std::uint64_t>(esp_timer_get_time()), steps);
+  }
+
+  void Collect() noexcept {
+    core::InputEvent event{};
+    while (input.Next(event)) {
+      const auto delay = static_cast<unsigned>(static_cast<std::uint64_t>(esp_timer_get_time()) - event.timeUs);
+      worst = std::max(worst, delay);
+      total += delay;
+      ++count;
+    }
+  }
+};
+
+bool Run(Files& files, unsigned round, Counter* jobs, bool split, Result& reference,
+         InputTrial* trial = nullptr) noexcept {
   std::unique_ptr<BookImporter> book(new (std::nothrow) BookImporter(files, bn::epub::kBudgetWithPsram));
   if (!book || !book->HasMemory()) {
     return false;
@@ -163,18 +203,22 @@ bool Run(Files& files, unsigned round, Counter* jobs, bool split, Result& refere
     }
     bool more = false;
     do {
-      // The viewer allows 5 ms to import ahead. Measure the interval
-      // before the loop could next process input, excluding any wait.
+      // A wait for the worker is outside the slice. The input trial
+      // reproduces foreground serial import with split delivery.
       const auto start = clock.NowUs();
-      const core::Deadline deadline{clock, start + 5000};
+      const auto until = trial ? WorkPolicy::Foreground(start) : WorkPolicy::Background(start);
+      const core::Deadline deadline{clock, until, trial && trial->early ? &trial->input : nullptr};
       (void)core::RunSlice(deadline, true, [&] {
         const auto beganUs = clock.NowUs();
-        more = book->Step(split ? &deadline : nullptr);
+        more = book->Step(split && !trial ? &deadline : nullptr);
         const auto elapsed = static_cast<unsigned>(clock.NowUs() - beganUs);
         longest = std::max(longest, elapsed);
         over += elapsed > 2000 ? 1U : 0U;
         return more && !book->WaitingForJob();
       });
+      if (trial) {
+        trial->Collect();
+      }
       ++slices;
       longestSlice = std::max(longestSlice, static_cast<unsigned>(clock.NowUs() - start));
       if (book->JobWillWake()) {
@@ -198,6 +242,9 @@ bool Run(Files& files, unsigned round, Counter* jobs, bool split, Result& refere
   polls = 0;
   over = 0;
   bn::hw::WaitForTurn(false);
+  if (trial && !trial->Arm()) {
+    return false;
+  }
   const Sample start = Read();
   for (std::size_t i = 0; i < count; ++i) {
     if (!finish(book->BeginChapter(i), State::kAdding) || book->Record().state != bn::epub::ChapterState::kWhole) {
@@ -209,6 +256,13 @@ bool Run(Files& files, unsigned round, Counter* jobs, bool split, Result& refere
   const Sample end = Read();
   book->Close();
   const Result result{files.Bundle().size(), core::Crc32(files.Bundle())};
+  if (trial) {
+    esp_rom_printf("jobs: input round=%u early=%u us=%u presses=%u total_us=%u max_us=%u late_us=%u crc=%08x\n", round,
+                   static_cast<unsigned>(trial->early), end.now - start.now, trial->count, trial->total, trial->worst,
+                   trial->input.LateUs(), result.checksum);
+    return trial->count == bn::checks::TimedInput::kCapacity && result.size == reference.size &&
+           result.checksum == reference.checksum;
+  }
   const auto batches = jobs ? jobs->accepted : 0;
   esp_rom_printf("jobs: slices=%u max_slice_us=%u\n", slices, longestSlice);
   esp_rom_printf("jobs: split=%u max_us=%u over_2ms=%u polls=%u\n", static_cast<unsigned>(split), longest, over, polls);
@@ -220,6 +274,32 @@ bool Run(Files& files, unsigned round, Counter* jobs, bool split, Result& refere
   }
   return count > 0 && result.size > 0 && result.size == reference.size && result.checksum == reference.checksum &&
          (jobs == nullptr || batches > 0);
+}
+bool CompareInput(Files& files, Result& reference) noexcept {
+  for (unsigned round = 0; round < 4; ++round) {
+    for (unsigned pass = 0; pass < 2; ++pass) {
+      auto trial = std::unique_ptr<InputTrial>(new (std::nothrow) InputTrial);
+      if (!trial) {
+        return false;
+      }
+      trial->early = (round + pass) % 2 != 0;
+      esp_timer_create_args_t args{};
+      args.callback = InputTrial::SampleInput;
+      args.arg = trial.get();
+      args.name = "input trial";
+      args.skip_unhandled_events = true;
+      esp_timer_handle_t timer = nullptr;
+      ESP_ERROR_CHECK(esp_timer_create(&args, &timer));
+      ESP_ERROR_CHECK(esp_timer_start_periodic(timer, 1000));
+      const bool good = Run(files, round, nullptr, true, reference, trial.get());
+      ESP_ERROR_CHECK(esp_timer_stop_blocking(timer, portMAX_DELAY));
+      ESP_ERROR_CHECK(esp_timer_delete(timer));
+      if (!good) {
+        return false;
+      }
+    }
+  }
+  return true;
 }
 }  // namespace
 
@@ -248,6 +328,9 @@ extern "C" void app_main() {
         const unsigned mode = i % 2 == 0 ? j : 3 - j;
         good = Run(*files, i, mode >= 2 ? &jobs : nullptr, mode % 2 != 0, reference);
       }
+    }
+    if (good && std::string_view(sample.title) == "Alice") {
+      good = CompareInput(*files, reference);
     }
   }
   esp_rom_printf("jobs: stack_free=%u\n", bn::hw::JobStackFree());

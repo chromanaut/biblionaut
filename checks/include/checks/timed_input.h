@@ -22,6 +22,7 @@ class TimedInput final : public core::Input {
   static constexpr std::size_t kCapacity = 16;
 
   bool Start() noexcept override { return true; }
+  [[nodiscard]] bool Pending() const noexcept override { return taken_ != ready_.load(); }
   bool Next(core::InputEvent& event) noexcept override;
   bool Idle() const noexcept;
   [[nodiscard]] bool Arm(std::uint64_t now, std::span<const Step> steps) noexcept;

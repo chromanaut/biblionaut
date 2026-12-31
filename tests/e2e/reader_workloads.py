@@ -41,7 +41,7 @@ class ReaderWorkloads(unittest.TestCase):
             event("job_queue", 4, source=2), event("job_local", 0, source=3),
             event("job_run", 19, steps=1), event("job_wait", 25, source=2),
             event("job_queue", 1, source=3), event("job_run", 0, steps=0),
-            event("job_cancel", 2, source=3), event("slice_limit", 1),
+            event("job_cancel", 2, source=3), event("slice_limit", 1), event("slice_input", 500),
             event("job_queue", 5), event("job_run", 7), event("job_queue", 3, source=3)])
         jobs = sample["jobs"]
         self.assertEqual(jobs["import"]["run"]["total"], 19)
@@ -52,6 +52,7 @@ class ReaderWorkloads(unittest.TestCase):
         self.assertEqual(jobs["picture"]["cancel"]["max"], 2)
         self.assertEqual(jobs["unknown"]["run"]["max"], 7)
         self.assertEqual(sample["timings_us"]["slice_limit"]["n"], 1)
+        self.assertEqual(sample["timings_us"]["slice_input"]["max"], 500)
         self.assertEqual(scheduling.distribution(range(1, 101))["p95"], 95)
         self.assertIn("picture", "\n".join(scheduling.table([("fixture", sample)])))
 

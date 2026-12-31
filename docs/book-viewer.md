@@ -523,6 +523,9 @@ So the viewer imports chapters while the reader reads:
 Nothing in the viewer waits.
 In each turn of the loop the viewer works for about 20 ms.
 The [shared loop for a turn](architecture.md#the-job-executor) checks the deadline between steps.
+Opening a book, seeking, paging, finding a note, drawing and importing in the foreground can also end their slice when input arrives.
+For example, a press in the opposite direction can cancel an import on the next turn without waiting for the full 20 ms.
+The application still owns dispatch and the viewer still decides what can be canceled.
 When a picture needs a worker to finish, the viewer returns to input handling.
 A worker that can wake the loop lets it pause between turns while the viewer still reports that it is busy.
 It divides its work into small pieces:

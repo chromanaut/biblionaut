@@ -17,7 +17,9 @@ TEST(TimedInput, PreservesTimerTimesDuringAStalledTurn) {
                             TimedInput::Step{300, Button::kDown, InputEventKind::kRelease}};
   ASSERT_TRUE(input.Arm(1000, steps));
   EXPECT_FALSE(input.Sample(1099));
+  EXPECT_FALSE(input.Pending());
   EXPECT_TRUE(input.Sample(1103));
+  EXPECT_TRUE(input.Pending());
   EXPECT_FALSE(input.Arm(1200, steps));
   EXPECT_TRUE(input.Sample(1302));
   EXPECT_FALSE(input.Sample(2000));
@@ -25,9 +27,11 @@ TEST(TimedInput, PreservesTimerTimesDuringAStalledTurn) {
   bn::core::InputEvent event;
   ASSERT_TRUE(input.Next(event));
   EXPECT_EQ(event.timeUs, 1103U);
+  EXPECT_TRUE(input.Pending());
   EXPECT_EQ(event.kind, InputEventKind::kPress);
   ASSERT_TRUE(input.Next(event));
   EXPECT_EQ(event.timeUs, 1302U);
+  EXPECT_FALSE(input.Pending());
   EXPECT_EQ(event.kind, InputEventKind::kRelease);
   EXPECT_FALSE(input.Next(event));
   EXPECT_EQ(input.LateUs(), 3U);

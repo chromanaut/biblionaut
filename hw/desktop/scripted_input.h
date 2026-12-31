@@ -45,6 +45,9 @@ class ScriptedInput final : public core::Input {
   ScriptedInput(core::Clock& clock, std::string_view script, bool touch = false);
 
   [[nodiscard]] bool Start() noexcept override;
+  [[nodiscard]] bool Pending() const noexcept override {
+    return started_ && next_ < events_.size() && events_[next_].timeUs <= clock_.NowUs();
+  }
   [[nodiscard]] bool Next(core::InputEvent& event) noexcept override;
   void TakeTouches() noexcept override { gate_.Open(); }
 

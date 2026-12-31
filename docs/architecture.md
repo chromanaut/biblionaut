@@ -242,7 +242,11 @@ The caller passes the turn's absolute deadline and the result that means another
 For nested work that can yield safely, pass the same `Deadline` into each step, as an [import ahead](import-ahead.md) does between XML events.
 The callee checks the deadline during the call and keeps no pointer to it.
 The first step always runs.
-A different result, the deadline, or a count limit ends the slice.
+A different result, the deadline, a count limit, or queued input can end the slice.
+For interactive work, pass the application's input queue as the third member of the deadline.
+The loop checks for input after the first continuing step and at intervals of at least a millisecond thereafter, using the same clock read as the deadline.
+Only the application consumes events, so the step can finish updating state before any input handler runs.
+This hint leaves the time budget and the periodic pause for the idle task intact.
 The limit is 4,096 steps unless the caller sets a smaller one, as the [shelf](book-shelf.md) does with `RunSlice<16>` for directory entries.
 Keep state in the caller and choose a unit of work small enough for input to wait through it.
 The deadline is checked between steps.
@@ -250,7 +254,9 @@ It cannot interrupt a slow read or a long callback.
 [Turn timing](turn-timing.md#slices-and-jobs) shows how to measure the work, the reason it yielded, and waits for a job.
 
 The desktop defaults to a single thread.
-With `BN_PICTURE_JOBS=1`, `BN_IMPORT_JOBS=1`, or both, the [desktop worker](../hw/desktop/job_worker.cpp) runs jobs on a second thread and the main loop keeps its usual turn interval.
+With `BN_PICTURE_JOBS=1`, `BN_IMPORT_JOBS=1`, or both, the [desktop worker](../hw/desktop/job_worker.cpp) runs jobs on a second thread.
+A completion wakes a paused loop just as on the device, so the application can wait for a result without repeatedly polling the worker.
+A wake can belong to an earlier job, so only `Advance()` returns ownership of the result.
 
 ### Panel interrupts and other shared state
 

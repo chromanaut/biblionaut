@@ -317,11 +317,17 @@ TEST(App, ReportsAPanelThatCannotBeSetUpAndContinues) {
 }
 
 TEST(App, PausesBeforeATurnOnlyWhenNoWorkIsWaiting) {
-  // With no screen other than the test pattern, no work is ever waiting.
+  // The test pattern alone has no work waiting.
   AppFixture plain;
   plain.display.present = true;
   plain.app.Start();
   EXPECT_EQ(plain.app.PauseUs(), bn::reader::App::kTurnPauseUs);
+  plain.input.Press(bn::core::Button::kDown, plain.clock.now);
+  EXPECT_EQ(plain.app.PauseUs(), 0U);
+  EXPECT_TRUE(plain.input.Pending());
+  plain.app.Tick();
+  EXPECT_FALSE(plain.input.Pending());
+  EXPECT_FALSE(plain.app.WorkWaiting());
 
   // The drawing viewer, with drawings to draw: no pause while it draws, except
   // for one at least every kLongestRunUs, and a pause each turn once it has

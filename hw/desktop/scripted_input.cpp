@@ -164,7 +164,7 @@ bool ScriptedInput::Start() noexcept {
 }
 
 bool ScriptedInput::Next(core::InputEvent& event) noexcept {
-  while (started_ && next_ < events_.size() && events_[next_].timeUs <= clock_.NowUs()) {
+  while (Pending()) {
     const core::InputEvent& due = events_[next_++];
     if (!core::IsFinger(due.kind) || gate_.Takes(core::IsFingerDown(due.kind))) {
       event = due;

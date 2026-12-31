@@ -220,7 +220,7 @@ bool App::WorkWaiting() const noexcept {
   if (!started_ || asleep_) {
     return false;
   }
-  if (screen_ != nullptr && screen_->WorkWaiting()) {
+  if ((screen_ != nullptr && screen_->WorkWaiting()) || services_.input.Pending()) {
     return true;
   }
   return std::ranges::any_of(checks_,

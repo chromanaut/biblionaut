@@ -42,8 +42,10 @@ Each `core::RunSlice` records one span with its step count, even for a single st
 | `core/slice_stop` | The operation finished, changed phase, or needed to wait. |
 | `core/slice_limit` | The last allowed step requested more work. |
 | `core/slice_deadline` | The operation could continue, but its time ran out. |
+| `core/slice_input` | Input arrived while an interactive operation could still continue. |
 
-The operation's result takes precedence over the step limit, then the clock.
+The operation's result takes precedence over the step limit, then the clock, then input.
+A queue check can return the loop to dispatch sooner but cannot interrupt a step.
 A slow last step can run past the deadline even in a `slice_stop`.
 For the library, look for `reader/shelf_list`, `reader/library_index`, `reader/library_save`, `reader/library_titles`, and `reader/library_covers`.
 For a book, use the [viewer spans](viewer-work-timing.md).

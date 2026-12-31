@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "app_fixture.h"
+#include "books/card_paths.h"
 #include "checks/book_check.h"
 #include "checks/import_check.h"
 #include "checks/layout_check.h"
@@ -18,7 +19,6 @@
 #include "core/input.h"
 #include "core/power.h"
 #include "core/storage.h"
-#include "reader/card_paths.h"
 #include "stream_fakes.h"
 #include "test_books.h"
 #include "test_bundles.h"

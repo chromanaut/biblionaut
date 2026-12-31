@@ -1,4 +1,4 @@
-#include "reader/settings_file.h"
+#include "settings/settings_file.h"
 
 #include <gtest/gtest.h>
 #include <zlib.h>
@@ -15,7 +15,7 @@
 #include "draw/font.h"
 #include "epub/place_file.h"
 #include "layout/reading_choices.h"
-#include "reader/reader_settings.h"
+#include "settings/reader_settings.h"
 #include "storage_fakes.h"
 
 namespace {

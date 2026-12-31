@@ -1,11 +1,11 @@
 #pragma once
 
+#include "books/page_finder.h"
+#include "books/shelf_importer.h"
 #include "core/clock.h"
 #include "core/trace_stream.h"
 #include "reader/page_drawer.h"
-#include "reader/page_finder.h"
 #include "reader/page_memory.h"
-#include "reader/shelf_importer.h"
 #include "reader/viewer_diagnostics.h"
 #include "ui/glyph_panel.h"
 

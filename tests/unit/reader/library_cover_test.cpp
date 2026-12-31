@@ -1,4 +1,4 @@
-#include "reader/library_cover.h"
+#include "library/library_cover.h"
 
 #include <gtest/gtest.h>
 
@@ -13,6 +13,8 @@
 #include <utility>
 #include <vector>
 
+#include "books/cover_search.h"
+#include "books/page_pictures.h"
 #include "bundle_builder.h"
 #include "clock_fakes.h"
 #include "core/block_file.h"
@@ -22,9 +24,7 @@
 #include "picture_books.h"
 #include "picture_files.h"
 #include "png_builder.h"
-#include "reader/cover_search.h"
 #include "reader/page_memory.h"
-#include "reader/page_pictures.h"
 #include "storage_fakes.h"
 #include "ui/row_picture.h"
 

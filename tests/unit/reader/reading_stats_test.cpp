@@ -1,4 +1,4 @@
-#include "reader/reading_stats.h"
+#include "books/reading_stats.h"
 
 #include <gtest/gtest.h>
 
@@ -8,6 +8,9 @@
 #include <string>
 #include <string_view>
 
+#include "books/book_shelf.h"
+#include "books/card_paths.h"
+#include "books/stats_store.h"
 #include "core/date_time.h"
 #include "core/endian.h"
 #include "core/slot_file.h"
@@ -15,11 +18,8 @@
 #include "core/wall_clock.h"
 #include "epub/bundle.h"
 #include "epub/import_reason.h"
-#include "reader/book_shelf.h"
+#include "library/settings_screen.h"
 #include "reader/book_viewer.h"
-#include "reader/card_paths.h"
-#include "reader/settings_screen.h"
-#include "reader/stats_store.h"
 #include "storage_fakes.h"
 #include "viewer_fixture.h"
 

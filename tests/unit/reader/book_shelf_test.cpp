@@ -1,4 +1,4 @@
-#include "reader/book_shelf.h"
+#include "books/book_shelf.h"
 
 #include <gtest/gtest.h>
 
@@ -14,6 +14,10 @@
 #include <utility>
 #include <vector>
 
+#include "books/book_importer.h"
+#include "books/card_paths.h"
+#include "books/listed_book.h"
+#include "books/reading_order.h"
 #include "bundle_builder.h"
 #include "clock_fakes.h"
 #include "core/storage.h"
@@ -23,10 +27,6 @@
 #include "epub/memory_budget.h"
 #include "epub/place_file.h"
 #include "picture_books.h"
-#include "reader/book_importer.h"
-#include "reader/card_paths.h"
-#include "reader/listed_book.h"
-#include "reader/reading_order.h"
 #include "storage_fakes.h"
 #include "stream_fakes.h"
 #include "test_books.h"

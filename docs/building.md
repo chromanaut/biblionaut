@@ -417,7 +417,7 @@ error: the firmware links files whose license no part of PARTS in tools/firmware
   idf:components/log/new.c is copyright 2026 A. N. Other
 ```
 
-Read that file's license, then add its project to the table and to `THIRD_PARTY.md`, and a row to the About list (`reader/src/about.cpp`) that names the project's license texts.
+Read that file's license, then add its project to the table and to `THIRD_PARTY.md`, and a row to the About list (`settings/src/about.cpp`) that names the project's license texts.
 An update of ESP-IDF, or a driver that a board did not use before, can bring this about.
 
 The About list shows the license text of each project that a firmware includes ([License texts](book-menu.md#license-texts)).
@@ -598,12 +598,12 @@ A build option can make a firmware that checks one thing on a device, or that do
 | `-DBN_RUNTIME_SIZES=ON` with `BN_RUNTIME_BOOK` set to `sizes.epub` or `range.epub` | Compares measuring three sizes at startup and on demand on an illustrated X4 page, optionally with `BN_READER_SEED` set to `body.seed` | [Three sizes on X4](render-check.md#three-sizes-on-x4) |
 | `-DBN_CRASH_TEST=fault`, `abort`, `oom`, `stack`, or `hang` | Crashes on purpose, to produce a crash report | [Diagnostics](diagnostics.md#crash-reports) |
 
-The book, storage, layout, pages, and import checks are each a `reader::DeviceCheck` (`reader/device_check.h`), in a part of their own (`checks/`).
+The book, storage, layout, pages, and import checks are each a `reader::DeviceCheck` (`app/device_check.h`), in a part of their own (`checks/`).
 No two of them can be combined, and the build rejects a pair, because each would interfere with the other on the card or in its timings.
 The power check is a `reader::DeviceCheck` too, and can be combined with any of them.
 None of them is in a normal firmware.
 The viewers are each a `ui::Screen` (`ui/screen.h`), which the firmware shows in place of the test pattern; the book viewer runs in a shell, which is a screen itself ([Screens](screens.md)).
-An entry point sets up a check with its function in `checks/setup.h`, and a viewer with its function in `reader/viewers.h`.
+An entry point sets up a check with its function in `checks/setup.h`, and a viewer with its function in `app/viewers.h`.
 The function allocates the check or the viewer and gives it to the application (`App::Add()`, `App::Show()`), which owns it from then on and calls it only through its interface.
 So the application names no check and no viewer, and a firmware built without a switch contains none of that switch's code.
 

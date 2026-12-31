@@ -101,7 +101,7 @@ A `ControlMenu` takes 884 bytes of memory, both sessions included, and its own c
 
 ## The controls viewer
 
-The controls viewer shows a page of two sliders that set nothing, in place of the test pattern (`reader/controls_viewer.h`).
+The controls viewer shows a page of two sliders that set nothing, in place of the test pattern (`trials/controls_viewer.h`).
 Light runs from 0 to 100 in steps of 5, and starts at 50; Warmth runs from 0 to 10 in steps of 1, and starts at 5.
 On a device with a row of buttons below the page, Confirm marks the next slider.
 A device without that row may have no Left or Right, so there Confirm changes the marked slider (`ControlPage::Select::kChange`, above).

@@ -11,7 +11,7 @@ from pathlib import Path
 
 # Tests deliberately exercise private ports. Build output and dependencies
 # under app/firmware are not sources of the project.
-PORTABLE = {"checks", "core", "draw", "epub", "layout", "reader", "ui"}
+PORTABLE = {"books", "checks", "core", "draw", "epub", "layout", "library", "reader", "settings", "trials", "ui"}
 SHARED = {"esp32", "panel", "parts", "s3panel"}
 INCLUDE = re.compile(r'^\s*#\s*include\s*[<"]([^">]+)[">]')
 SUFFIXES = {".h", ".hpp", ".c", ".cc", ".cpp", ".inc"}

@@ -3,7 +3,7 @@
 #include <cstdint>
 
 #include "core/log_line.h"
-#include "reader/reader_settings.h"
+#include "settings/reader_settings.h"
 #include "ui/glyph_panel.h"
 
 namespace bn::reader {

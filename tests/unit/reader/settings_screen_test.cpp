@@ -1,4 +1,4 @@
-#include "reader/settings_screen.h"
+#include "library/settings_screen.h"
 
 #include <gtest/gtest.h>
 
@@ -9,6 +9,8 @@
 #include <string>
 #include <vector>
 
+#include "app/app.h"
+#include "books/card_paths.h"
 #include "core/byte_map.h"
 #include "core/date_time.h"
 #include "core/input.h"
@@ -17,15 +19,13 @@
 #include "core/wall_clock.h"
 #include "display_fakes.h"
 #include "haptics_fakes.h"
+#include "library/library_tabs.h"
 #include "light_fakes.h"
-#include "reader/about.h"
-#include "reader/app.h"
-#include "reader/card_paths.h"
-#include "reader/device_menu.h"
-#include "reader/library_tabs.h"
-#include "reader/reader_settings.h"
-#include "reader/settings_file.h"
-#include "reader/settings_session.h"
+#include "settings/about.h"
+#include "settings/device_menu.h"
+#include "settings/reader_settings.h"
+#include "settings/settings_file.h"
+#include "settings/settings_session.h"
 #include "ui/control_menu.h"
 #include "ui/desk.h"
 #include "ui/menu.h"

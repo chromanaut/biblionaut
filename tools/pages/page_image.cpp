@@ -7,10 +7,10 @@
 #include <string_view>
 #include <vector>
 
+#include "books/card_paths.h"
+#include "books/page_pictures.h"
 #include "core/storage.h"
 #include "desktop/folder_storage.h"
-#include "reader/card_paths.h"
-#include "reader/page_pictures.h"
 
 namespace bn::tools {
 

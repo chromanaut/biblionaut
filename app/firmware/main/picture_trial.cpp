@@ -13,21 +13,21 @@
 #include "core/log_line.h"
 #ifdef BN_RUNTIME_SIZES
 #include "core/slot_file.h"
-#include "reader/reader_settings.h"
-#include "reader/settings_file.h"
+#include "settings/reader_settings.h"
+#include "settings/settings_file.h"
 #endif
 #include "core/storage.h"
 #include "epub/place_file.h"
 #ifdef BN_RUNTIME_MIXED
 #include "font/mixed_page.h"
 #endif
+#include "app/app.h"
+#include "app/shell.h"
+#include "books/card_paths.h"
+#include "books/tour_cache.h"
 #include "glyph_trial.h"
 #include "hw/platform.h"
-#include "reader/app.h"
 #include "reader/book_viewer.h"
-#include "reader/card_paths.h"
-#include "reader/shell.h"
-#include "reader/tour_cache.h"
 #ifdef BN_RUNTIME_SIZES
 #include "ui/glyph_panel.h"
 #endif

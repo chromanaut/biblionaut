@@ -1,4 +1,4 @@
-#include "reader/pattern_viewer.h"
+#include "trials/pattern_viewer.h"
 
 #include <gtest/gtest.h>
 

@@ -144,8 +144,8 @@ def unnoticed(root: Path, paths: list[str], built_from: dict[str, set[str]]) -> 
         if any(covers(path, file) for files in built_from.values() for file in files) and \
                 not notices([other for other in paths if other != path], "leaves out"):
             missed.append(f"without {path}, the comparison finds nothing left out")
-    if not notices([*paths, "reader/src/app.cpp"], "no target is built from"):
-        missed.append("with reader/src/app.cpp, the comparison finds nothing that no target is built from")
+    if not notices([*paths, "app/src/app.cpp"], "no target is built from"):
+        missed.append("with app/src/app.cpp, the comparison finds nothing that no target is built from")
     if not notices([*paths, "reader/src/gone.cpp"], "no such path"):
         missed.append("with a path that does not exist, the comparison finds nothing")
     return missed

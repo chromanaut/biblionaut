@@ -1,4 +1,4 @@
-#include "reader/chapter_titles.h"
+#include "books/chapter_titles.h"
 
 #include <gtest/gtest.h>
 
@@ -13,6 +13,10 @@
 #include <string_view>
 #include <vector>
 
+#include "books/book_shelf.h"
+#include "books/card_paths.h"
+#include "books/contents_places.h"
+#include "books/pagination_key.h"
 #include "bundle_builder.h"
 #include "core/block_file.h"
 #include "core/storage.h"
@@ -20,10 +24,6 @@
 #include "epub/bundle.h"
 #include "epub/segment.h"
 #include "layout/chapter_lines.h"
-#include "reader/book_shelf.h"
-#include "reader/card_paths.h"
-#include "reader/contents_places.h"
-#include "reader/pagination_key.h"
 #include "storage_fakes.h"
 #include "stream_fakes.h"
 #include "trace_fakes.h"

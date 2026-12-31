@@ -3,7 +3,7 @@
 #include "core/trace.h"
 
 // Trace ids of the interface, listed once as X(index, constant, name,
-// argument), as reader/trace_ids.h lists the reader's and explains.
+// argument), as books/trace_ids.h lists the reader's and explains.
 //
 // These ids are the reader's (core::TracePart::kReader), and their indexes are
 // some of those that its list leaves out. They were given before the interface

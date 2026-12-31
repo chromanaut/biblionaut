@@ -13,6 +13,8 @@
 #include <utility>
 #include <vector>
 
+#include "books/card_paths.h"
+#include "books/trace_ids.h"
 #include "bundle_builder.h"
 #include "core/checksum.h"
 #include "core/endian.h"
@@ -24,9 +26,7 @@
 #include "font_image.h"
 #include "picture_books.h"
 #include "reader/book_viewer.h"
-#include "reader/card_paths.h"
 #include "reader/page_preparation.h"
-#include "reader/trace_ids.h"
 #include "storage_fakes.h"
 #include "test_books.h"
 #include "trace_fakes.h"

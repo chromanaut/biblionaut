@@ -2,13 +2,13 @@
 
 #include <cstddef>
 
-#include "reader/page_index.h"
+#include "books/page_index.h"
 #include "storage_fakes.h"
 
 namespace bn::test {
 
 // Takes one step of a page index, and sets `held` to whether the step did no
-// more than reader/page_index.h promises: one read or one write, of at most
+// more than books/page_index.h promises: one read or one write, of at most
 // two sectors, or one sync.
 inline reader::PageIndexStatus StepPageIndex(reader::PageIndex& index, const FakeStorage& card, bool& held) {
   constexpr std::size_t kMostBytes = 1024;

@@ -18,6 +18,8 @@
 #include <utility>
 #include <vector>
 
+#include "app/viewers.h"
+#include "books/workspace.h"
 #include "core/display.h"
 #include "core/endian.h"
 #include "core/input.h"
@@ -32,8 +34,6 @@
 #include "layout/face_measure.h"
 #include "layout/paragraph_setter.h"
 #include "reader/book_viewer.h"
-#include "reader/viewers.h"
-#include "reader/workspace.h"
 #include "reader_eligibility.h"
 #include "ui/glyph_panel.h"
 #include "viewer_fixture.h"

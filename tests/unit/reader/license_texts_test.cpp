@@ -1,4 +1,4 @@
-#include "reader/license_texts.h"
+#include "settings/license_texts.h"
 
 #include <gtest/gtest.h>
 

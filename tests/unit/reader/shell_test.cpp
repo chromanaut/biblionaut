@@ -1,4 +1,4 @@
-#include "reader/shell.h"
+#include "app/shell.h"
 
 #include <gtest/gtest.h>
 
@@ -8,20 +8,20 @@
 #include <string>
 #include <vector>
 
+#include "books/card_paths.h"
 #include "bundle_builder.h"
 #include "core/byte_map.h"
 #include "core/input.h"
 #include "core/light.h"
 #include "display_fakes.h"
 #include "epub/memory_budget.h"
+#include "library/library_screen.h"
+#include "library/settings_screen.h"
 #include "light_fakes.h"
 #include "picture_books.h"
 #include "reader/book_viewer.h"
-#include "reader/card_paths.h"
-#include "reader/library_screen.h"
-#include "reader/reader_settings.h"
-#include "reader/settings_file.h"
-#include "reader/settings_screen.h"
+#include "settings/reader_settings.h"
+#include "settings/settings_file.h"
 #include "test_books.h"
 #include "ui/screen.h"
 #include "viewer_fixture.h"

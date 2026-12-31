@@ -1,4 +1,4 @@
-#include "reader/page_pictures.h"
+#include "books/page_pictures.h"
 
 #include <gtest/gtest.h>
 
@@ -11,7 +11,12 @@
 #include <string_view>
 #include <vector>
 
+#include "app/shell.h"
+#include "app/viewers.h"
 #include "app_fixture.h"
+#include "books/card_paths.h"
+#include "books/epub_cover.h"
+#include "books/workspace.h"
 #include "core/block_file.h"
 #include "draw/dither.h"
 #include "draw/fill.h"
@@ -29,11 +34,6 @@
 #include "picture_files.h"
 #include "png_builder.h"
 #include "reader/book_viewer.h"
-#include "reader/card_paths.h"
-#include "reader/epub_cover.h"
-#include "reader/shell.h"
-#include "reader/viewers.h"
-#include "reader/workspace.h"
 #include "reader/workspace_sizes.h"
 #include "storage_fakes.h"
 #include "trace_fakes.h"

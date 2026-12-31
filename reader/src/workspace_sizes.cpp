@@ -4,12 +4,12 @@
 #include <cstddef>
 #include <cstdint>
 
-#include "reader/book_importer.h"
-#include "reader/book_shelf.h"
-#include "reader/library_index.h"
+#include "books/book_importer.h"
+#include "books/book_shelf.h"
+#include "books/library_index.h"
+#include "books/page_finder.h"
+#include "books/page_pictures.h"
 #include "reader/page_drawer.h"
-#include "reader/page_finder.h"
-#include "reader/page_pictures.h"
 
 namespace bn::reader {
 namespace {

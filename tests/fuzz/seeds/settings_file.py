@@ -12,7 +12,7 @@ from .registry import declared, write
 
 
 # The version of the settings' format that a seed must carry for the code to read it.
-SETTINGS_FORMAT = declared("reader/include/reader/settings_file.h", "kSettingsFormat")
+SETTINGS_FORMAT = declared("settings/include/settings/settings_file.h", "kSettingsFormat")
 
 
 def settings_slot(sequence: int, pixels: int, kind: int, justification: int, book: bytes,

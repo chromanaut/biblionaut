@@ -1,6 +1,6 @@
 # Drawings and pictures on the panel
 
-In place of the test pattern ([The panel and the buttons](panel-and-buttons.md)), the application can show the SVG, PNG, JPEG, and GIF files in the card's `drawings` folder (`reader/drawing_viewer.h`).
+In place of the test pattern ([The panel and the buttons](panel-and-buttons.md)), the application can show the SVG, PNG, JPEG, and GIF files in the card's `drawings` folder (`trials/drawing_viewer.h`).
 It draws a drawing with the SVG renderer (`draw/svg_render.h`, [Drawings](svg.md)), and it reads a picture (`draw/png.h`, `draw/jpeg.h`, `draw/gif.h`) and scales it (`draw/scale.h`).
 It decodes a JPEG at the smallest size that is still at least as large as the size at which the viewer shows it.
 It reads a progressive JPEG by every scan that holds Y, each through its own place in the file, for which it opens the file a second time ([JPEG](pictures.md#jpeg)).
@@ -97,7 +97,7 @@ It draws what the cache does not have, and stores it as it passes the strips to 
 It draws and stores again a drawing or picture that the cache finds damaged, or half written because a press abandoned it.
 It does not store a drawing if any read of its file failed, for its size, for the recording, or for any band, or a picture that it did not read in full.
 
-The viewer passes a dithered row to the panel and to the cache as levels (`reader/gray_rows.h`).
+The viewer passes a dithered row to the panel and to the cache as levels (`books/gray_rows.h`).
 Most of a page is white, and much of the rest is black, so each conversion handles four or eight pixels at once and skips groups that are all white or all black without examining each pixel; the result is the same as examining every pixel.
 
 A line reports what the cache did:

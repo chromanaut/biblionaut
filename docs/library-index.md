@@ -1,6 +1,6 @@
 # The library's index
 
-`reader::LibraryIndex` (`reader/library_index.h`) keeps what the [library](screens.md#the-library) shows of each book: its title, its author, and how much of it has been read.
+`reader::LibraryIndex` (`books/library_index.h`) keeps what the [library](screens.md#the-library) shows of each book: its title, its author, and how much of it has been read.
 It keeps them in one file on the card, `/.biblionaut/library`, so that the library can fill a page of rows without opening each book's own files.
 A book has a record once the library has shown it.
 The first time, the library reads the title and the author of a book that has never been opened from its EPUB, and finds its cover there ([The title of a book that has not been opened](title-reader.md)).
@@ -39,7 +39,7 @@ So as the library enters, the shell passes it the open book (`SetOpen()`): the t
 ### The order of the books
 
 The library lists the open book first, then the books that have been read, the one read last first, and then the others by their names.
-`reader::ReadingOrder` (`reader/reading_order.h`) gives each book its number in that order, and the [shelf](book-shelf.md#what-it-does) lists the books with higher numbers first.
+`reader::ReadingOrder` (`books/reading_order.h`) gives each book its number in that order, and the [shelf](book-shelf.md#what-it-does) lists the books with higher numbers first.
 
 - The pass over the file adds each book that has been read to the order, with the number in its record.
   A listing of the books folder then needs no record: it looks each file up by a hash of its name and its size.

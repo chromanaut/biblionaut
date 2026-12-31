@@ -1,4 +1,4 @@
-#include "reader/page_finder.h"
+#include "books/page_finder.h"
 
 #include <gtest/gtest.h>
 
@@ -10,6 +10,9 @@
 #include <string>
 #include <vector>
 
+#include "books/book_shelf.h"
+#include "books/page_count.h"
+#include "books/page_pictures.h"
 #include "bundle_builder.h"
 #include "clock_fakes.h"
 #include "core/block_file.h"
@@ -26,9 +29,6 @@
 #include "layout/chapter_lines.h"
 #include "layout/face_measure.h"
 #include "layout/face_setting.h"
-#include "reader/book_shelf.h"
-#include "reader/page_count.h"
-#include "reader/page_pictures.h"
 #include "reader/page_preparation.h"
 #include "storage_fakes.h"
 #include "stream_fakes.h"

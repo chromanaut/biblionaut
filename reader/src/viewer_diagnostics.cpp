@@ -2,15 +2,15 @@
 
 #include <string_view>
 
+#include "books/book_note.h"
+#include "books/shelf_importer.h"
 #include "core/log_line.h"
 #include "core/trace_stream.h"
 #include "draw/svg_render.h"
 #include "epub/import_reason.h"
-#include "reader/book_note.h"
-#include "reader/shelf_importer.h"
 
 #if BN_TRACE_LEVEL >= 3
-#include "reader/trace_ids.h"
+#include "books/trace_ids.h"
 #endif
 
 namespace bn::reader {

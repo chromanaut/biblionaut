@@ -1,6 +1,6 @@
 # Page pictures
 
-`PagePictures` (`reader/page_pictures.h`) shows a page's pictures for the book viewer ([The book viewer](book-viewer.md)).
+`PagePictures` (`books/page_pictures.h`) shows a page's pictures for the book viewer ([The book viewer](book-viewer.md)).
 It makes each picture at the size it is shown and in the panel's levels ([Making a picture](pictures.md#making-a-picture), and [Making a drawing](svg.md#making-a-drawing) for an SVG), stores it in the book's file of pictures on the card ([The picture cache](picture-cache.md)), and passes its rows from there to the glyph panel as the glyph panel makes the page's bands.
 A small picture among the words of a line is one of the page's own pictures instead: `PagePictures` reads it from the cache once, into the bytes that the page has for its own pictures, and the glyph panel places it from there as it places a drop cap.
 
@@ -15,7 +15,7 @@ The viewer gives it the path of the book's EPUB, which the [book shelf](book-she
 With a reserved [reader workspace](import-memory.md), finishing or abandoning a page releases the ZIP window, entry reader, and maker for use by the section counter.
 The drawing maker can also use the ZIP window until decoding finishes.
 It checks the file once, a step at a time, and lists no folder.
-For the [library](library-cover.md), `PagePictures` can also make the cover of a book that has no bundle: `Book()` then takes an `EpubCover` (`reader/epub_cover.h`), which holds what a bundle would record of that one picture and of the EPUB.
+For the [library](library-cover.md), `PagePictures` can also make the cover of a book that has no bundle: `Book()` then takes an `EpubCover` (`books/epub_cover.h`), which holds what a bundle would record of that one picture and of the EPUB.
 It does not open the EPUB for a book whose pictures the cache already has.
 After a read of the EPUB that the card failed, it opens the file again before it reads the next picture ([Storage](storage.md)).
 It keeps the EPUB open until it gives back its memory or releases the decoder on request.

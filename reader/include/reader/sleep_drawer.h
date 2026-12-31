@@ -4,18 +4,18 @@
 #include <cstdint>
 #include <optional>
 
+#include "books/cover_search.h"
+#include "books/page_pictures.h"
 #include "core/power.h"
 #include "core/trace_stream.h"
 #include "epub/bundle.h"
-#include "reader/cover_search.h"
-#include "reader/page_pictures.h"
 #include "ui/glyph_panel.h"
 #include "ui/menu_drawer.h"
 
 namespace bn::reader {
 
 // Draws each of the screens that the device may show while it sleeps
-// (reader::SleepScreen, reader/reader_settings.h) into the book viewer's panel
+// (reader::SleepScreen, settings/reader_settings.h) into the book viewer's panel
 // list (ui/glyph_panel.h). Each screen says how to wake the device. The
 // screens are:
 //

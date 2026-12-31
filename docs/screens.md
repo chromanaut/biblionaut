@@ -35,7 +35,7 @@ The drawing viewer has no desk, since it does not use the fonts image.
 
 ## The shell
 
-`reader::Shell` (`reader/shell.h`) is the screen that a firmware with the book viewer gives the application (`ViewBook()`, `reader/viewers.h`).
+`reader::Shell` (`app/shell.h`) is the screen that a firmware with the book viewer gives the application (`ViewBook()`, `app/viewers.h`).
 The shell owns the desk, the [book shelf](book-shelf.md), the [settings session](settings.md#responsibilities), and the screens that use them.
 The shelf lists the books and holds the open bundle, and the session holds the saved choices, including the path of the last book.
 Both outlive the screens that use them.
@@ -65,7 +65,7 @@ If the viewer cannot start with the reservation, it releases the letters and the
 
 ## The library
 
-`reader::LibraryScreen` (`reader/library_screen.h`) shows the books on the card a page at a time, however many there are.
+`reader::LibraryScreen` (`library/library_screen.h`) shows the books on the card a page at a time, however many there are.
 It uses the same [menu](menus.md) and drawer as the book viewer, the same step from a press or a touch to the menu ([A menu on a screen](menus.md#a-menu-on-a-screen)), and the same queue for what waits for the panel ([Screen input](screen-input.md)).
 The library uses the menu margin even when a book has wider reading margins.
 [Tabs](#the-tabs) across its top lead to Settings and Stats.
@@ -147,7 +147,7 @@ The library waits for any refresh in progress, draws the book viewer's sleep mes
 
 ## The tabs
 
-The three tabs across the top are **Library**, **Settings**, and **Stats** in that order (`kLibraryTabs` in `reader/library_tabs.h`).
+The three tabs across the top are **Library**, **Settings**, and **Stats** in that order (`kLibraryTabs` in `library/library_tabs.h`).
 The active tab appears in white on black.
 Tap a tab to open it.
 With buttons, Left and Right move between tabs and wrap around, so Left from Library opens Stats and Right opens Settings.
@@ -184,11 +184,11 @@ To reset a single book, use its [book menu](book-menu.md#reading-statistics).
 
 ## The settings beside the library
 
-`reader::SettingsScreen` (`reader/settings_screen.h`) shows the settings that are the same for every book: those of the [device](settings.md#the-devices-settings-in-a-menu).
+`reader::SettingsScreen` (`library/settings_screen.h`) shows the settings that are the same for every book: those of the [device](settings.md#the-devices-settings-in-a-menu).
 After them, a row opens [About](book-menu.md#about), so the reader can find the version, the serial number, and the [license texts](book-menu.md#license-texts) without opening a book.
 Date and time, on a device with a clock, comes last, after About, because it is rarely used.
 The book viewer's menu has the same settings and About among its own rows, in the same order, so the reader can also reach them without leaving the page.
-`reader::SettingsMenu` (`reader/settings_menu.h`) holds the menu, which the desktop tool draws too ([Drawing a screen](pages.md#drawing-a-screen)).
+`reader::SettingsMenu` (`library/settings_menu.h`) holds the menu, which the desktop tool draws too ([Drawing a screen](pages.md#drawing-a-screen)).
 
 A setting applies at once, and the screen stays open: switching the light, which closes the book's menu, here changes the row to say what the light does next.
 Back, the Library tab, or a swipe right from the left edge returns to the library.

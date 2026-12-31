@@ -1,4 +1,4 @@
-#include "reader/library_index.h"
+#include "books/library_index.h"
 
 #include <gtest/gtest.h>
 
@@ -14,16 +14,16 @@
 #include <utility>
 #include <vector>
 
+#include "books/book_progress.h"
+#include "books/epub_cover.h"
+#include "books/listed_book.h"
+#include "books/reading_order.h"
+#include "books/workspace.h"
 #include "core/slot_file.h"
 #include "core/storage.h"
 #include "epub/book_bundle.h"
 #include "epub/package.h"
 #include "epub/zip.h"
-#include "reader/book_progress.h"
-#include "reader/epub_cover.h"
-#include "reader/listed_book.h"
-#include "reader/reading_order.h"
-#include "reader/workspace.h"
 #include "reader/workspace_sizes.h"
 #include "storage_fakes.h"
 

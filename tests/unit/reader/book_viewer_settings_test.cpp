@@ -9,6 +9,8 @@
 #include <string_view>
 #include <vector>
 
+#include "books/card_paths.h"
+#include "books/reading_stats.h"
 #include "core/light.h"
 #include "core/slot_file.h"
 #include "desk_fixture.h"
@@ -19,10 +21,8 @@
 #include "layout/reading_choices.h"
 #include "light_fakes.h"
 #include "reader/book_viewer.h"
-#include "reader/card_paths.h"
-#include "reader/reader_settings.h"
-#include "reader/reading_stats.h"
-#include "reader/settings_file.h"
+#include "settings/reader_settings.h"
+#include "settings/settings_file.h"
 #include "storage_fakes.h"
 #include "stream_fakes.h"
 #include "viewer_fixture.h"

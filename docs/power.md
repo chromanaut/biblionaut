@@ -122,7 +122,7 @@ Nobody has tried a bump on any of the three devices yet.
 
 ## How much charge is left
 
-The application works out how much of the battery's charge is left (`reader/battery_level.h`) on a device whose power port has a model of its battery (`core::Power::Model()`): the battery's capacity, and its voltage at each tenth of the charge.
+The application works out how much of the battery's charge is left (`settings/battery_level.h`) on a device whose power port has a model of its battery (`core::Power::Model()`): the battery's capacity, and its voltage at each tenth of the charge.
 Every port has one.
 Only the T5's was measured on the device.
 The others are estimates, which can be far off ([Calibrating the battery gauges](battery-calibration.md) gives their sources and describes how to measure them).

@@ -1,6 +1,6 @@
 # The chooser of chapters to import ahead
 
-`reader::ImportAheadChooser` (`reader/import_ahead_chooser.h`) chooses which chapter the [book viewer](book-viewer.md) imports next while the reader reads the page shown.
+`reader::ImportAheadChooser` (`books/import_ahead_chooser.h`) chooses which chapter the [book viewer](book-viewer.md) imports next while the reader reads the page shown.
 The viewer decides when it imports ahead.
 [ImportAhead](import-ahead.md) reads the records for the chooser, steps the [shelf importer](shelf-importer.md), and decides how a press interrupts the run.
 

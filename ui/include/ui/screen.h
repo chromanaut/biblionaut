@@ -7,7 +7,7 @@
 namespace bn::ui {
 
 // Something that has the panel and the buttons in place of the test
-// pattern, such as the drawing viewer (reader/drawing_viewer.h). The
+// pattern, such as the drawing viewer (trials/drawing_viewer.h). The
 // application is given one with App::Show(), and calls it only through
 // this interface, so that a build that requests no screen contains none
 // of its code.

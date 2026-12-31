@@ -1,4 +1,4 @@
-#include "reader/about.h"
+#include "settings/about.h"
 
 #include <gtest/gtest.h>
 
@@ -14,8 +14,8 @@
 
 #include "draw/font.h"
 #include "font_image.h"
-#include "reader/license_texts.h"
-#include "reader/version.h"
+#include "settings/license_texts.h"
+#include "settings/version.h"
 #include "ui/menu.h"
 
 namespace {
@@ -74,7 +74,7 @@ TEST(About, CreditsEveryLicensedProjectThatShips) {
     ++licensed;
     EXPECT_TRUE(std::ranges::any_of(
         Acknowledgements(), [&entry](const Acknowledgement& work) { return entry.heading.contains(work.name); }))
-        << entry.heading << " has no row in reader/src/about.cpp";
+        << entry.heading << " has no row in settings/src/about.cpp";
   }
   EXPECT_GT(licensed, 15U);
 }
@@ -192,7 +192,7 @@ TEST(About, NamesForEachIncludedProjectTextsThatTheBuildHasAndUsesThemAll) {
   }
   for (std::size_t index = 0; index < bn::reader::LicenseText::Count(); ++index) {
     const std::string name(bn::reader::LicenseText::NameAt(index));
-    EXPECT_TRUE(used.contains(name)) << name << " is the license text of no row in reader/src/about.cpp";
+    EXPECT_TRUE(used.contains(name)) << name << " is the license text of no row in settings/src/about.cpp";
   }
 }
 

@@ -32,7 +32,7 @@ a build's files and compares with them at each build:
     rules, the items of a list, a line that is not full;
   - the kept texts that come from files in this repository are what the tool
     makes of them now, the folder holds a text for each name and no other,
-    and each row of the About list (reader/src/about.cpp) names the texts
+    and each row of the About list (settings/src/about.cpp) names the texts
     of its project in the table.
 
 It checks that tools/font/notices.cmake, which writes the notices of a
@@ -499,19 +499,19 @@ def check_kept(repository: Path, tool) -> None:
 
     # Each row of the About list that has texts names those of its project's
     # parts, in the table's order.
-    about = (repository / "reader/src/about.cpp").read_text(encoding="utf-8")
+    about = (repository / "settings/src/about.cpp").read_text(encoding="utf-8")
     table = about[about.index("kAcknowledgements = {") :]
     rows = re.findall(r'Acknowledgement\{\s*\.name = "([^"]*)",(.*?)\}(?=,\s*Acknowledgement\{|\s*\};)', table, re.S)
-    expect(len(rows) > 20, f"reader/src/about.cpp has only {len(rows)} rows that this test can read")
+    expect(len(rows) > 20, f"settings/src/about.cpp has only {len(rows)} rows that this test can read")
     with_texts = 0
     for name, rest in rows:
         texts = re.search(r'\.texts = "([^"]*)"', rest)
         expected = [tool.shown_name(text) for part in tool.PARTS if name in part.entry for text in (*part.texts, *part.excerpts)]
         expected = [text for text in expected if text]
         said = texts.group(1).split() if texts else []
-        expect(said == expected, f"the row {name} of reader/src/about.cpp has the texts {said}, and tools/firmware-notices.py {expected}")
+        expect(said == expected, f"the row {name} of settings/src/about.cpp has the texts {said}, and tools/firmware-notices.py {expected}")
         with_texts += 1 if said else 0
-    expect(with_texts > 15, f"only {with_texts} rows of reader/src/about.cpp have texts")
+    expect(with_texts > 15, f"only {with_texts} rows of settings/src/about.cpp have texts")
 
 
 def check_table(repository: Path, tool) -> None:

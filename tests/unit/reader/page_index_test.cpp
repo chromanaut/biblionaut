@@ -1,4 +1,4 @@
-#include "reader/page_index.h"
+#include "books/page_index.h"
 
 #include <gtest/gtest.h>
 
@@ -10,15 +10,15 @@
 #include <string_view>
 #include <vector>
 
+#include "books/card_paths.h"
+#include "books/page_count.h"
+#include "books/trace_ids.h"
 #include "core/checksum.h"
 #include "core/endian.h"
 #include "core/storage.h"
 #include "core/trace.h"
 #include "layout/chapter_lines.h"
 #include "page_index_step.h"
-#include "reader/card_paths.h"
-#include "reader/page_count.h"
-#include "reader/trace_ids.h"
 #include "storage_fakes.h"
 #include "trace_fakes.h"
 

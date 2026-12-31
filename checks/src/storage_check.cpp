@@ -9,11 +9,11 @@
 #include <utility>
 
 #include "added.h"
+#include "app/app.h"
+#include "books/trace_ids.h"
 #include "checks/setup.h"
 #include "core/metrics.h"
 #include "core/trace.h"
-#include "reader/app.h"
-#include "reader/trace_ids.h"
 
 namespace bn::checks {
 

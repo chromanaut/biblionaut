@@ -1,4 +1,4 @@
-#include "reader/library_covers.h"
+#include "library/library_covers.h"
 
 #include <gtest/gtest.h>
 
@@ -12,6 +12,11 @@
 #include <utility>
 #include <vector>
 
+#include "books/card_paths.h"
+#include "books/library_index.h"
+#include "books/listed_book.h"
+#include "books/page_pictures.h"
+#include "books/title_reader.h"
 #include "bundle_builder.h"
 #include "core/block_file.h"
 #include "core/storage.h"
@@ -21,12 +26,7 @@
 #include "epub/package.h"
 #include "picture_books.h"
 #include "png_builder.h"
-#include "reader/card_paths.h"
-#include "reader/library_index.h"
-#include "reader/listed_book.h"
 #include "reader/page_memory.h"
-#include "reader/page_pictures.h"
-#include "reader/title_reader.h"
 #include "storage_fakes.h"
 #include "ui/row_picture.h"
 #include "viewer_fixture.h"

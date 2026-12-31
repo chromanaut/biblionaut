@@ -6,6 +6,8 @@
 #include <span>
 #include <string_view>
 
+#include "app/device_check.h"
+#include "books/storage_meter.h"
 #include "checks/book_walk.h"
 #include "core/block_file.h"
 #include "core/clock.h"
@@ -20,8 +22,6 @@
 #include "epub/xml.h"
 #include "epub/xml_digest.h"
 #include "epub/zip.h"
-#include "reader/device_check.h"
-#include "reader/storage_meter.h"
 
 namespace bn::checks {
 

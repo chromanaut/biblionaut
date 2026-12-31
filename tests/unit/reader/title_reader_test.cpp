@@ -1,4 +1,4 @@
-#include "reader/title_reader.h"
+#include "books/title_reader.h"
 
 #include <gtest/gtest.h>
 
@@ -6,12 +6,12 @@
 #include <string>
 #include <vector>
 
+#include "books/epub_cover.h"
+#include "books/workspace.h"
 #include "core/storage.h"
 #include "epub/bundle.h"
 #include "epub/package.h"
 #include "picture_books.h"
-#include "reader/epub_cover.h"
-#include "reader/workspace.h"
 #include "reader/workspace_sizes.h"
 #include "storage_fakes.h"
 #include "test_books.h"

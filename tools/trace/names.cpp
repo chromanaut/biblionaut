@@ -3,9 +3,9 @@
 #include <array>
 #include <utility>
 
+#include "books/trace_ids.h"
 #include "epub/trace_ids.h"
 #include "hw/trace_ids.h"
-#include "reader/trace_ids.h"
 #include "ui/trace_ids.h"
 
 namespace bn::trace_tool {
@@ -36,7 +36,7 @@ constexpr KnownSpan kKnownSpans[] = {
 };
 
 // Whether each id is in the lists once. The ids of the reader's part are in two
-// lists (reader/trace_ids.h, ui/trace_ids.h).
+// lists (books/trace_ids.h, ui/trace_ids.h).
 constexpr bool EachIdOnce() noexcept {
   for (std::size_t at = 0; at < std::size(kKnownSpans); ++at) {
     for (std::size_t after = at + 1; after < std::size(kKnownSpans); ++after) {

@@ -25,7 +25,7 @@ set(BN_CRASH_TEST "" CACHE STRING
 set_property(CACHE BN_CRASH_TEST PROPERTY STRINGS "" fault abort oom stack hang)
 
 # For checking, on a device, that the panel's two planes hold what the code
-# driving them believes (reader/pattern_viewer.h describes the check):
+# driving them believes (trials/pattern_viewer.h describes the check):
 #
 #   tools/idf -DBN_PLANE_CHECK=ON build flash    (back to normal: -DBN_PLANE_CHECK=OFF)
 #
@@ -129,7 +129,7 @@ set(BN_IMPORT_CHECK_FOLDER "" CACHE STRING "With BN_IMPORT_CHECK: the folder of 
 
 # A firmware that shows the SVG, PNG, JPEG and GIF files in /drawings on the
 # SD card in place of the test pattern. It draws a drawing with the SVG
-# renderer, and reads, scales and dithers a picture (reader/drawing_viewer.h
+# renderer, and reads, scales and dithers a picture (trials/drawing_viewer.h
 # describes how):
 #
 #   tools/idf -DBN_DRAWING_VIEWER=ON build flash    (back to normal: -DBN_DRAWING_VIEWER=OFF)
@@ -149,7 +149,7 @@ option(BN_DRAWING_TOUR "With BN_DRAWING_VIEWER: go round the drawings twice by i
 
 # A firmware that shows a page of two sliders that set nothing, drawn in the
 # faces of the fonts image in the fonts partition, in place of the test
-# pattern, for trying the controls on a panel (reader/controls_viewer.h
+# pattern, for trying the controls on a panel (trials/controls_viewer.h
 # describes how):
 #
 #   tools/idf -DBN_CONTROLS_VIEWER=ON build flash    (back to normal: -DBN_CONTROLS_VIEWER=OFF)

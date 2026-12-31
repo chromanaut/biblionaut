@@ -1,6 +1,6 @@
 # Importing chapters ahead
 
-`reader::ImportAhead` (`reader/import_ahead.h`) coordinates a run of chapter imports while the reader reads.
+`reader::ImportAhead` (`books/import_ahead.h`) coordinates a run of chapter imports while the reader reads.
 It shares the [shelf importer](shelf-importer.md) with the [book viewer](book-viewer.md).
 One importer can keep the EPUB open between chapters, and a page turn can take over an unfinished chapter.
 

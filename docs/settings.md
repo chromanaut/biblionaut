@@ -7,12 +7,12 @@ Waking the device starts a new run, so these settings let the [book viewer](book
 
 | Component | Responsibility |
 |---|---|
-| `ReaderSettings` in `reader/reader_settings.h` | Describes one complete record, including settings for hardware this device may lack. |
+| `ReaderSettings` in `settings/reader_settings.h` | Describes one complete record, including settings for hardware this device may lack. |
 | `SettingsFile` and `SettingsKeeper` | The file encodes and validates card slots. The keeper protects unreadable settings, skips unchanged writes, and retains the latest record for retries. |
 | [Book menu](book-menu.md) | Presents the choices for a book's text. |
-| `DeviceMenu` in `reader/device_menu.h` | Presents the device's choices in any screen's menu, and decides when to preview or finish a change ([below](#the-devices-settings-in-a-menu)). |
-| `SettingsSession` in `reader/settings_session.h` | Combines the current book and layout with the reader's choices. Preserves saved values when the application overrides them or a device limits them. |
-| `DeviceSettings` in `reader/device_settings.h` | Provides access to the clock, drives the light and vibration motor, remembers completed adjustments, and supplies the sleep screen. |
+| `DeviceMenu` in `settings/device_menu.h` | Presents the device's choices in any screen's menu, and decides when to preview or finish a change ([below](#the-devices-settings-in-a-menu)). |
+| `SettingsSession` in `settings/settings_session.h` | Combines the current book and layout with the reader's choices. Preserves saved values when the application overrides them or a device limits them. |
+| `DeviceSettings` in `settings/device_settings.h` | Provides access to the clock, drives the light and vibration motor, remembers completed adjustments, and supplies the sleep screen. |
 | [Book viewer](book-viewer.md) | Selects fonts, lays out pages, and draws the chosen sleep screen. |
 
 The [shell](screens.md#the-shell) owns one session across books and the library.
@@ -130,7 +130,7 @@ On a tour the viewer neither reads nor saves the settings, so that every tour is
 
 ## The file
 
-The file is `/.biblionaut/settings` (`kSettingsPath`, `reader/card_paths.h`), a slot file ([Storage](storage.md)): two slots of 512 bytes written in turn, so that a power loss while the settings are being saved loses that change and no other.
+The file is `/.biblionaut/settings` (`kSettingsPath`, `books/card_paths.h`), a slot file ([Storage](storage.md)): two slots of 512 bytes written in turn, so that a power loss while the settings are being saved loses that change and no other.
 A slot holds:
 
 | Offset | Bytes | What |

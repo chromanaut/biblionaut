@@ -19,6 +19,10 @@
 #include <utility>
 #include <vector>
 
+#include "app/viewers.h"
+#include "books/card_paths.h"
+#include "books/page_pictures.h"
+#include "books/workspace.h"
 #include "bundle_builder.h"
 #include "core/checksum.h"
 #include "core/endian.h"
@@ -46,13 +50,9 @@
 #include "font_image.h"
 #include "layout/chapter_pager.h"
 #include "layout/face_measure.h"
-#include "reader/card_paths.h"
-#include "reader/page_pictures.h"
-#include "reader/reader_settings.h"
-#include "reader/settings_file.h"
-#include "reader/viewers.h"
-#include "reader/workspace.h"
 #include "reader/workspace_sizes.h"
+#include "settings/reader_settings.h"
+#include "settings/settings_file.h"
 #include "storage_fakes.h"
 #include "ui/glyph_panel.h"
 #include "viewer_fixture.h"

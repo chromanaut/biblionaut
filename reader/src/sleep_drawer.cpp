@@ -6,7 +6,7 @@
 #include <string>
 #include <string_view>
 
-#include "reader/asleep_line.h"
+#include "settings/asleep_line.h"
 
 namespace bn::reader {
 

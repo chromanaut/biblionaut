@@ -1,6 +1,6 @@
 # The page finder
 
-`reader::PageFinder` (`reader/page_finder.h`) finds the page that the [book viewer](book-viewer.md) requests, and lays it out.
+`reader::PageFinder` (`books/page_finder.h`) finds the page that the [book viewer](book-viewer.md) requests, and lays it out.
 It looks up the chapter that holds the page in the open bundle, opens the chapter, and lets the [pager](chapter-pager.md) choose the page.
 The viewer passes it a goal: a chapter, and how to enter the chapter.
 The finder reports what the search found: either the page, with a copy of its lines, from which the [drawer](page-drawer.md) draws the page for the viewer, or that there is no page.

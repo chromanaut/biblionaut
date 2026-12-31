@@ -268,7 +268,7 @@ Until the reader chooses, the settings keep none, and the motor buzzes as the de
 
 ## About
 
-About (`reader/about.h`) identifies the build and the device, and credits other projects.
+About (`settings/about.h`) identifies the build and the device, and credits other projects.
 The row of a project whose code or tables ship opens that project's license text ([License texts](#license-texts)).
 Every other row ignores select and taps.
 The [settings beside the library](screens.md#the-settings-beside-the-library) show the same list and open the same texts.
@@ -309,8 +309,8 @@ About comes before Books, so one press of Up from the first row reaches Books on
 On an X3, which has a clock, the first press reaches Date and time and the second reaches Books.
 
 `cmake/write_version.cmake` reads the commit at every build, not when CMake configures it, so the hash stays correct after a commit, a pull, or an edit.
-The script rewrites its header only when the version changes, and only `reader/src/version.cpp` includes that header, so a new commit recompiles one file.
-The [diagnostic stream](diagnostics.md), crash reports, and the power check report the version as one string, such as `0.1.0-dev+5e068ca` or `0.1.0-dev+5e068ca.changed` (`reader/version.h`).
+The script rewrites its header only when the version changes, and only `settings/src/version.cpp` includes that header, so a new commit recompiles one file.
+The [diagnostic stream](diagnostics.md), crash reports, and the power check report the version as one string, such as `0.1.0-dev+5e068ca` or `0.1.0-dev+5e068ca.changed` (`settings/version.h`).
 
 ## License texts
 
@@ -329,9 +329,9 @@ That page ends by saying that the notices beside the firmware list the terms of 
 The texts are kept in `third_party/licenses/about`, one file for each, in the form that a device shows: each paragraph on one line, and one empty line between two parts.
 `tools/firmware-notices.py --shown` writes them from the license files that the notices are made of, and every firmware build fails while a kept text is not what those files give ([The notices](building.md#the-notices)).
 So the desktop application, which has no ESP-IDF, shows the same texts as a device, and a license that changes where it comes from shows as a change to a file here.
-The build compiles the texts into the reader (`third_party/licenses/texts.cmake`, `reader/license_texts.h`) with each different paragraph stored once, because several of the texts are the MIT License under different copyright lines.
+The build compiles the texts into the reader (`third_party/licenses/texts.cmake`, `settings/license_texts.h`) with each different paragraph stored once, because several of the texts are the MIT License under different copyright lines.
 
-`LicensePage` (`reader/license_page.h`) holds the texts' lists for a screen that has About in its menu.
+`LicensePage` (`settings/license_page.h`) holds the texts' lists for a screen that has About in its menu.
 The screen gives it a range of list numbers, one for each credit, and forwards the menu's questions about those lists and about About's rows.
 `LicensePage` makes the row of an included project an item that opens the project's list, with `›` at its right, and answers each question about that list from the text's lines.
 The book's menu gives it the numbers from `BookMenu::kLicenses` on, and the settings beside the library those from `SettingsMenu::kLicenses` on.

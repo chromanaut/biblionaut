@@ -737,7 +737,7 @@ It has two parts:
 - **With thanks to** lists each project that taught us only a method or a value.
   It names no license, because no code from these projects ships.
 
-When you add a licensed project that ships in a firmware, add a row to `reader/src/about.cpp` too, with the names of its license texts; tests compare the rows with the entries here and with the table of `tools/firmware-notices.py`.
+When you add a licensed project that ships in a firmware, add a row to `settings/src/about.cpp` too, with the names of its license texts; tests compare the rows with the entries here and with the table of `tools/firmware-notices.py`.
 The list does not replace the notices, which go beside the firmware: it shows each project's license, without the copyright years of each file, and only the main terms of picolibc.
 
 ## Notices that go with a firmware

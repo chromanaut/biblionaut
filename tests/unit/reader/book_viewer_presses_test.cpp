@@ -14,7 +14,7 @@
 #include "display_fakes.h"
 #include "hw/refresh_policy.h"
 #include "reader/book_viewer.h"
-#include "reader/reader_settings.h"
+#include "settings/reader_settings.h"
 #include "test_books.h"
 #include "ui/menu_drawer.h"
 #include "viewer_fixture.h"

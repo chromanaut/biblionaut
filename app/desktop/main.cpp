@@ -9,16 +9,16 @@
 #include <string_view>
 #include <thread>
 
+#include "app/app.h"
 #include "app/default_services.h"
+#include "app/viewers.h"
 #include "checks/power_check.h"
 #include "checks/setup.h"
 #include "core/heap.h"
 #include "hw/desktop.h"
 #include "hw/platform.h"
-#include "reader/app.h"
-#include "reader/drawing_viewer.h"
-#include "reader/version.h"
-#include "reader/viewers.h"
+#include "settings/version.h"
+#include "trials/drawing_viewer.h"
 
 namespace {
 

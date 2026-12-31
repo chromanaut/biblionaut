@@ -2,7 +2,7 @@
 
 #include <cstdint>
 
-#include "reader/workspace.h"
+#include "books/workspace.h"
 
 namespace bn::reader {
 

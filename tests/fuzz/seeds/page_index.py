@@ -5,7 +5,7 @@ import zlib
 
 from .registry import declared, write
 
-VERSION = declared("reader/include/reader/page_index.h", "kPageIndexFormat")
+VERSION = declared("books/include/books/page_index.h", "kPageIndexFormat")
 
 
 def sector(body: bytes) -> bytes:

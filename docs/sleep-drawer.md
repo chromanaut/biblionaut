@@ -7,7 +7,7 @@ The viewer decides which screen to show, has the panel show what the drawer drew
 
 Each screen tells the reader how to wake the device.
 The cover and the band show the line `Asleep. Hold the power button to wake.` across the bottom.
-The library shows the same line when the device sleeps there, so the line is in a file of its own (`reader/asleep_line.h`).
+The library shows the same line when the device sleeps there, so the line is in a file of its own (`settings/asleep_line.h`).
 The plain page has `Asleep` as its title and ends with the same instruction.
 On the PaperS3, a short press wakes the device, so all three screens say `Press the power button to wake.` ([The panel and the buttons](panel-and-buttons.md#sleep)).
 

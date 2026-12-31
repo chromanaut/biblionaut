@@ -88,7 +88,7 @@ Preparing that chapter can take a moment the first time.
 
 ## Files on the card
 
-The viewer keeps its files in `/.biblionaut` (`reader/card_paths.h`).
+The viewer keeps its files in `/.biblionaut` (`books/card_paths.h`).
 When you first open a book, the viewer builds a [bundle](bundle.md) for the EPUB in `/.biblionaut/bundles`.
 It imports chapters into the bundle as needed.
 Keep the EPUB in place because the viewer reads [pictures](page-pictures.md) from it and uses it to [rebuild a missing or unusable bundle](#books-without-a-usable-bundle).
@@ -164,7 +164,7 @@ The session restores the [light](book-menu.md#the-light) and [vibration](book-me
 ### Page margins
 
 Open **Text → Margins** to adjust the space between the page and the frame on all four sides.
-The default is 8 pixels (`kBookMargin` in `reader/viewers.h`).
+The default is 8 pixels (`kBookMargin` in `app/viewers.h`).
 The slider runs from zero to a quarter of the panel's narrower side (`BookViewer::MostMargin()`), 120 pixels on an X4 and 135 on a T5.
 The book title and footer follow the margin, while menus and the library keep their original width.
 When the menu closes, the viewer lays out the book around the current reading position.
@@ -195,7 +195,7 @@ On a hit the viewer allows [30 ms in total](page-preparation.md#sections-that-sp
 Returning to a chapter, restarting the reader, or switching back to a previous text size can restore the number on the first page shown.
 The count applies only to the matching [chapter and layout](pagination-key.md).
 On a miss the viewer first shows the requested page and prepares the next one.
-It then counts from the chapter's first line, page by page as Down shows them, and records each page start (`reader/page_count.h`).
+It then counts from the chapter's first line, page by page as Down shows them, and records each page start (`books/page_count.h`).
 It borrows the finder's pager for this, a turn at a time ([How it works a turn at a time](#how-it-works-a-turn-at-a-time)).
 It releases no face as it counts, where the finder releases the faces held when it begins a page with more than eight, so the count holds every face that the chapter uses ([Reading the image](fonts.md#reading-the-image)).
 The viewer shows the counted pages wherever it knows them, so each page has its own number and the last page of the chapter has the last ([The page that holds a line](page-preparation.md#the-page-that-holds-a-line)).

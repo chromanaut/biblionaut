@@ -1,12 +1,12 @@
-#include "reader/book_page.h"
+#include "books/book_page.h"
 
 #include <gtest/gtest.h>
 
 #include <cstdint>
 
+#include "books/book_note.h"
 #include "epub/import_reason.h"
 #include "layout/chapter_lines.h"
-#include "reader/book_note.h"
 
 namespace {
 using bn::epub::ImportReason;

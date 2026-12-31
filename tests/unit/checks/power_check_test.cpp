@@ -13,11 +13,11 @@
 #include "hw/plane_panel.h"
 #include "input_fakes.h"
 #include "power_fakes.h"
-#include "reader/pattern_viewer.h"
-#include "reader/version.h"
+#include "settings/version.h"
 #include "storage_fakes.h"
 #include "stream_fakes.h"
 #include "trace_fakes.h"
+#include "trials/pattern_viewer.h"
 
 namespace {
 

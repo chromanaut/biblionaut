@@ -3,13 +3,13 @@
 #include <cstdint>
 #include <optional>
 
+#include "books/book_shelf.h"
+#include "books/displayed_page.h"
 #include "core/clock.h"
 #include "layout/face_setting.h"
 #include "layout/reading_choices.h"
-#include "reader/book_shelf.h"
-#include "reader/displayed_page.h"
 #include "reader/page_drawer.h"
-#include "reader/settings_session.h"
+#include "settings/settings_session.h"
 
 namespace bn::reader {
 

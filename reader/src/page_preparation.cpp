@@ -4,11 +4,11 @@
 #include <cstdint>
 #include <optional>
 
+#include "books/book_shelf.h"
+#include "books/trace_ids.h"
 #include "core/log_line.h"
 #include "core/storage.h"
 #include "core/trace.h"
-#include "reader/book_shelf.h"
-#include "reader/trace_ids.h"
 
 namespace bn::reader {
 

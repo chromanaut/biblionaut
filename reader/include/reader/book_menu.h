@@ -9,17 +9,17 @@
 #include <string_view>
 #include <utility>
 
+#include "books/book_progress.h"
+#include "books/footnote.h"
+#include "books/reading_stats.h"
 #include "core/input.h"
 #include "core/trace_stream.h"
 #include "draw/font.h"
 #include "layout/reading_choices.h"
-#include "reader/about.h"
-#include "reader/book_progress.h"
-#include "reader/device_menu.h"
-#include "reader/device_settings.h"
-#include "reader/footnote.h"
-#include "reader/license_page.h"
-#include "reader/reading_stats.h"
+#include "settings/about.h"
+#include "settings/device_menu.h"
+#include "settings/device_settings.h"
+#include "settings/license_page.h"
 #include "ui/actions.h"
 #include "ui/control_menu.h"
 #include "ui/control_session.h"
@@ -44,13 +44,13 @@
 //     Margins           a slider for the inset on all four sides, in pixels
 //   Sleep screen, Light, Vibration
 //                       the device's settings, as far as it has them
-//                       (reader/device_menu.h)
+//                       (settings/device_menu.h)
 //   Reading statistics  time and pages, progress, speed and time left
 //   Daily reading       a week, 30 days and a goal, if the date is known
 //   About               the version, the commit and the credits
-//                       (reader/about.h)
+//                       (settings/about.h)
 //     a license         the license text of an included project, as prose
-//                       (reader/license_page.h)
+//                       (settings/license_page.h)
 //   Books               opens the library
 //   Sleep               on a device whose power key can only wake it
 //   Date and time       on a device with a clock: last, because it is rarely used

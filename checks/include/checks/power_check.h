@@ -5,15 +5,15 @@
 #include <cstdint>
 #include <string_view>
 
+#include "app/device_check.h"
 #include "core/clock.h"
 #include "core/input.h"
 #include "core/power.h"
 #include "core/start.h"
 #include "core/storage.h"
 #include "core/trace_stream.h"
-#include "reader/battery_level.h"
-#include "reader/device_check.h"
-#include "reader/pattern_viewer.h"
+#include "settings/battery_level.h"
+#include "trials/pattern_viewer.h"
 
 namespace bn::checks {
 
@@ -47,7 +47,7 @@ namespace bn::checks {
 //     percentage it reports, and the charge it has counted out of the
 //     battery; and, on a device whose port has a battery model
 //     (core::Power::Model()), the level that the application works out
-//     (reader/battery_level.h);
+//     (settings/battery_level.h);
 //   - on another device whose port has a battery model, a line after each
 //     interval's with that level, and with the percentage that the
 //     battery's gauge works out, if it has such a gauge

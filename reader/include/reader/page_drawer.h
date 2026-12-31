@@ -9,6 +9,9 @@
 #include <utility>
 #include <vector>
 
+#include "books/footnote.h"
+#include "books/page_pictures.h"
+#include "books/workspace.h"
 #include "core/clock.h"
 #include "core/trace_stream.h"
 #include "draw/font.h"
@@ -19,9 +22,6 @@
 #include "layout/face_measure.h"
 #include "layout/face_setting.h"
 #include "layout/line_placer.h"
-#include "reader/footnote.h"
-#include "reader/page_pictures.h"
-#include "reader/workspace.h"
 #include "ui/glyph_panel.h"
 
 namespace bn::reader {
@@ -92,7 +92,7 @@ namespace bn::reader {
 // The drawer draws a block that is a picture in its line: as high as the line,
 // as wide as that height makes it within the line's width, and aligned across
 // as the block's lines are. It adds the picture to the page's pictures
-// (reader/page_pictures.h), which the viewer makes at the size they are shown
+// (books/page_pictures.h), which the viewer makes at the size they are shown
 // before it shows the page. It places the picture in the panel as a box whose
 // rows those pictures fill. It does not place a picture whose size the chapter
 // does not know, or that the page has no room for, and Left() counts it.

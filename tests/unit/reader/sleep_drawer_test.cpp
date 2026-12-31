@@ -13,6 +13,7 @@
 #include <utility>
 #include <vector>
 
+#include "books/page_pictures.h"
 #include "bundle_builder.h"
 #include "clock_fakes.h"
 #include "core/block_file.h"
@@ -28,8 +29,7 @@
 #include "layout/reading_choices.h"
 #include "picture_books.h"
 #include "png_builder.h"
-#include "reader/asleep_line.h"
-#include "reader/page_pictures.h"
+#include "settings/asleep_line.h"
 #include "storage_fakes.h"
 #include "stream_fakes.h"
 #include "trace_fakes.h"

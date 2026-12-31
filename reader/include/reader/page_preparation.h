@@ -6,6 +6,12 @@
 #include <string>
 #include <utility>
 
+#include "books/chapter_titles.h"
+#include "books/page_count.h"
+#include "books/page_finder.h"
+#include "books/page_index.h"
+#include "books/page_pictures.h"
+#include "books/section_pages.h"
 #include "core/clock.h"
 #include "core/display.h"
 #include "core/storage.h"
@@ -13,12 +19,6 @@
 #include "core/work_slice.h"
 #include "layout/chapter_lines.h"
 #include "layout/face_setting.h"
-#include "reader/chapter_titles.h"
-#include "reader/page_count.h"
-#include "reader/page_finder.h"
-#include "reader/page_index.h"
-#include "reader/page_pictures.h"
-#include "reader/section_pages.h"
 #include "ui/glyph_panel.h"
 
 namespace bn::reader {

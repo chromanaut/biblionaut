@@ -1,5 +1,5 @@
 # Writes the license texts that a device shows (third_party/licenses/about) as
-# C++, for reader/src/license_texts.cpp to compile in:
+# C++, for settings/src/license_texts.cpp to compile in:
 #
 #   cmake -DTEXTS=third_party/licenses/about -DBYTES=bytes.inc
 #         -DPARAGRAPHS=paragraphs.inc -DNUMBERS=numbers.inc -DNAMES=names.inc

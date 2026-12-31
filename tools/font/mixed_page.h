@@ -7,9 +7,9 @@
 #include <optional>
 #include <span>
 
+#include "books/page_pictures.h"
 #include "core/checksum.h"
 #include "draw/font.h"
-#include "reader/page_pictures.h"
 #include "ui/glyph_panel.h"
 
 namespace bn::font_tool {

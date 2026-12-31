@@ -243,16 +243,20 @@ The check requires every setting that a defaults file names to have that file's 
 ### Parts and their dependencies
 
 ```
-app     ->  checks, reader, ui, hw    (the entry points)
-checks  ->  reader, layout, draw, epub
-reader  ->  ui, layout, draw, epub    (never hw, never checks)
-ui      ->  layout, draw, epub        (never reader, never hw)
-layout  ->  draw, epub
-epub, layout, draw  ->  core        (never hw)
-hw                  ->  core
+app/desktop, app/firmware  ->  app, checks, hw    (the entry points)
+checks                     ->  app, layout, draw, epub
+app                        ->  library, reader, trials    (never hw, never checks)
+library, reader, trials    ->  settings    (never each other)
+settings                   ->  books, ui
+books                      ->  layout, draw, epub    (never ui)
+ui                         ->  layout, draw, epub    (never books, never hw)
+layout                     ->  draw, epub
+epub, layout, draw         ->  core    (never hw)
+hw                         ->  core
 ```
 
 Each part is a library with its own include directory (`<part>/include/<part>/`, sources in `<part>/src/`), so a part can only include what it links against.
+A part passes on what it links, so `library` also uses `books`, `ui`, and `core`.
 `cmake/BnParts.cmake` defines the portable parts once for both builds.
 The host build (root `CMakeLists.txt`) adds `hw/desktop` and `hw/panel`.
 The firmware (`app/firmware`, an ESP-IDF project) adds `hw/esp32`, `hw/panel`, and the board's own code through the component `app/firmware/components/bn_hw`: `hw/xteink`, `hw/x4`, and `hw/x3` for the X4 and X3, `hw/t5` for the T5, `hw/papers3` for the PaperS3, or `hw/metalio4plus` for the Metalio E-Ink 4 Plus, with `hw/s3panel` for the panel code those three share, or `hw/eegoreada4` for the Eegoread A4 and A4 Lite, or `hw/metalio4` for the Metalio E-Ink 4, and `hw/parts` for the drivers of parts that more than one board has.
@@ -263,10 +267,13 @@ Only `hw/` and `app/firmware` may include ESP-IDF or FreeRTOS headers.
 
 `core` defines the interfaces through which everything else reaches the outside world (`Clock`, `Storage`, `Display`, `Input`, `Power`, `Light`, `Haptics`, `WallClock`, `ByteSource`, `ByteSink`, `ByteStore`, `ByteMap`, `NorFlash`, `CrashStore`, `MemoryProbe`).
 `reader::App` receives them in a `Services` struct: the entry points pass the linked hardware layer's implementations (`app::DefaultServices()`, `app/include/app/default_services.h`), and tests pass the fakes in `tests/support/`.
-`reader` does not link `hw`: its code reaches the hardware only through that struct.
-`ui` holds what every screen is made with, such as the glyph panel, the parts of a page, menus, controls, and the queue of presses; it knows no screen, no book, and no setting, so a piece that needs one of those belongs in `reader`.
-`reader` is two libraries: `bn_reader_base` holds the pieces that need no screen and does not link `ui`, and `bn_reader` holds the screens; list a new source file in the first unless it needs a screen or `ui`.
-The device checks are a part of their own (`checks/`, namespace `bn::checks`), which uses `reader`; `reader` names no check, and runs the checks an entry point gives it (`checks/setup.h`) only through `reader::DeviceCheck`.
+`app` and the parts below it do not link `hw`: their code reaches the hardware only through that struct.
+`ui` holds what every screen is made with, such as the glyph panel, the parts of a page, menus, controls, and the queue of presses; it knows no screen, no book, and no setting, so a piece that needs one of those belongs in a part above it.
+`books` holds the pieces that need no screen, such as the shelf, the importer, the search for a page, a page's pictures, and the reading statistics; `settings` holds what the library and the book viewer both show or save.
+`library` holds the list of books and the tabs beside it, `reader` the book viewer and its menu, `trials` the test pattern and the drawing and controls viewers, and `app` the application, which shows one of them at a time.
+Put a new piece in the lowest of these parts that it can work in: in `books` unless it needs `ui` or a setting.
+These six parts share the namespace `bn::reader`.
+The device checks are a part of their own (`checks/`, namespace `bn::checks`), which uses `app`; `app` names no check, and runs the checks an entry point gives it (`checks/setup.h`) only through `reader::DeviceCheck`.
 
 ### Rules for the portable parts
 
@@ -285,9 +292,9 @@ The device checks are a part of their own (`checks/`, namespace `bn::checks`), w
   A function fills in a reference parameter instead where `std::expected` does not fit: a step whose ordinary results include statuses such as `kMore` and `kEnd`, a function that also reads the reference, or one whose later steps fill the reference in (`docs/architecture.md`).
   Never trust input from a book or a card: any sequence of bytes must end in a status.
 
-`ui`, `reader`, `checks`, `hw`, the tools, and the tests may use the heap and the allocating standard types where that is simpler.
+The other parts, the tools, and the tests may use the heap and the allocating standard types where that is simpler.
 `new (std::nothrow)` behaves as documented (see `core/heap.h`).
-The function that sets up a check or a viewer for `reader::App` (`checks/setup.h`, `reader/viewers.h`) allocates it as one block of the device's heap, which a `static_assert` in `app/firmware/main/app_main.cpp` limits to 128 KiB; the check or viewer allocates anything more it needs separately (`docs/checks.md`, The largest block the heap can allocate).
+The function that sets up a check or a viewer for `reader::App` (`checks/setup.h`, `app/viewers.h`) allocates it as one block of the device's heap, which a `static_assert` in `app/firmware/main/app_main.cpp` limits to 128 KiB; the check or viewer allocates anything more it needs separately (`docs/checks.md`, The largest block the heap can allocate).
 
 ### How a book is read
 
@@ -317,7 +324,7 @@ Any change to the bundle must keep three rules:
 A change to what the importer writes for a book that keeps the bundle's format raises `kImportTextRules` or `kImportVersion` (`epub/chapter_import.h`).
 The book viewer rebuilds every bundle that records another value of either, so each such change has every book imported again (`docs/chapter-import.md`, The versions).
 
-The place file (`epub/place_file.h`, `docs/place-file.md`) and the reader's settings (`reader/settings_file.h`, `docs/settings.md`) are the only files on the card that are not rebuilt from a book, apart from the library's index (`reader/library_index.h`, `docs/library-index.md`).
+The place file (`epub/place_file.h`, `docs/place-file.md`) and the reader's settings (`settings/settings_file.h`, `docs/settings.md`) are the only files on the card that are not rebuilt from a book, apart from the library's index (`books/library_index.h`, `docs/library-index.md`).
 The code rejects a place file with a different `kPlaceFormat`, so a change to its format loses every saved place, and settings with a different `kSettingsFormat`, so a change to their format loses them.
 A change to `kLibraryFormat` loses less: the library reads the titles again from the EPUBs, and shows each book as new until it is opened again.
 
@@ -431,7 +438,7 @@ A preset that names fonts from someone's own computer stays out of the repositor
 - **Third-party code** is never copied into the repository.
   The build downloads each dependency at configure time through `cmake/BnDownload.cmake` (which shares it across builds and retries a failed download), pinned by hash (see `third_party/expat/`).
   Each dependency gets an entry in `THIRD_PARTY.md`, with its license checked against its own license file, before it is merged.
-  A project whose code or tables ship in a firmware also gets a part in the table of `tools/firmware-notices.py`, which writes the notices beside each firmware, and a row in `reader/src/about.cpp`.
+  A project whose code or tables ship in a firmware also gets a part in the table of `tools/firmware-notices.py`, which writes the notices beside each firmware, and a row in `settings/src/about.cpp`.
   The row names the project's license texts, which `tools/firmware-notices.py --shown BUILD` writes from a firmware build into `third_party/licenses/about`; read what the command changed there, and commit it.
   The firmware build fails if it links a file whose copyright holder that table does not have (`docs/building.md`, The notices).
   Where a method or a set of values comes from elsewhere, a comment and `THIRD_PARTY.md` name the source.

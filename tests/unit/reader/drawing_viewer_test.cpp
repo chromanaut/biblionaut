@@ -1,4 +1,4 @@
-#include "reader/drawing_viewer.h"
+#include "trials/drawing_viewer.h"
 
 #include <gtest/gtest.h>
 

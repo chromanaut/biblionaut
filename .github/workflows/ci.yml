@@ -37,7 +37,8 @@ permissions:
 # hours, and on the project's Mac, which runs one job at a time, a hung job
 # would hold up every job behind it.
 jobs:
-  # Builds and tests do not read Markdown files or PNGs under docs/images/.
+  # Builds and tests do not read Markdown files, PNGs under docs/images/, or
+  # docs/size-exceptions.
   # A pull request limited to those files runs just the documentation checks.
   # A push to main or a merge group runs every job.
   # A renamed file counts under both its names. GitHub skips this job, and
@@ -66,7 +67,7 @@ jobs:
             changed="$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$NUMBER/files" \
               --jq '.[] | .filename, (.previous_filename // empty)')"
             echo "$changed"
-            if [ -n "$changed" ] && ! grep -Eqv '\.md$|^docs/images/.+\.png$' <<< "$changed"; then
+            if [ -n "$changed" ] && ! grep -Eqv '\.md$|^docs/images/.+\.png$|^docs/size-exceptions$' <<< "$changed"; then
               code=false
             fi
           fi
@@ -104,7 +105,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Markdown written a sentence to a line, and every document listed
+      - name: Check the documents and the comments in headers
         run: tools/check-docs.py
 
   lint:

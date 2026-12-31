@@ -255,7 +255,7 @@ struct SvgReport {
 // text in the call that the piece arrives in.
 //
 // The renderer does not trust the file. Whatever its bytes, rendering ends in a
-// status and a report. Used by one task. The object is 8,768 bytes on the
+// status and a report. Used by one task. The object is 8,760 bytes on the
 // device. Half of it is the state that each open group passes on, 124 bytes per
 // group, of which the stroke style is 52. A thirteenth is the reading of a style
 // sheet. A seventeenth each is the stroking, the path data it holds, and the
@@ -782,6 +782,7 @@ class SvgRenderer {
   Matrix place_;        // Where the fitted picture goes (PlaceOn()).
   Fixed thinnest_ = 0;  // The thinnest stroke, in pixels (SetThinnestStroke()).
   SvgStatus status_ = SvgStatus::kOk;
+  bool rootSeen_ = false;
   SvgReport report_;
   SvgSizeReader size_;
 
@@ -790,7 +791,6 @@ class SvgRenderer {
   std::array<Level, kDeepest + 1> levels_{};
   std::uint32_t depth_ = 0;
   std::uint32_t skipping_ = 0;  // How deep in skipped content; 0 if not in any.
-  bool rootSeen_ = false;
 
   // What the renderer keeps of the file, in the caller's memory: the bytes of
   // `defs` from the memory's start, and from its end backwards a record of
@@ -931,9 +931,9 @@ class SvgRenderer {
   // holds data: it keeps bytes and adds records only as it reads tags that draw
   // nothing, and reads no tag before it has drawn the shape.
   std::array<std::uint8_t, kHeldPathData + kHeldSpare> held_{};
-  bool heldInBlock_ = false;
   std::uint32_t heldSize_ = 0;
   std::uint32_t heldAt_ = 0;
+  bool heldInBlock_ = false;
   bool hasPathData_ = false;
   bool streaming_ = false;
   bool draining_ = false;

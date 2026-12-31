@@ -52,6 +52,17 @@ struct ReaderSettings {
   // for none.
   std::array<char, kMostPathBytes> bookBytes{};
   std::uint16_t bookLength = 0;
+  // Whether the device went to sleep in the library, or in its settings, and
+  // not in that book: the next start then shows the library.
+  bool inLibrary = false;
+  // The title of the part of the open book that the reader was in then, such as
+  // a chapter, for the book's row in the library; empty where it is not known.
+  static constexpr std::size_t kMostPartBytes = 120;
+  std::array<char, kMostPartBytes> partBytes{};
+  std::uint8_t partLength = 0;
+  std::string_view Part() const noexcept { return {partBytes.data(), partLength}; }
+  // Keeps `title`, cut at a character where it is longer than kMostPartBytes.
+  void SetPart(std::string_view title) noexcept;
   // The front light's position, 0 to core::kLightMost; none until the
   // reader sets the light, so that the light starts as the device starts
   // it.

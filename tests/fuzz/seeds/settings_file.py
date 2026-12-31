@@ -17,17 +17,20 @@ SETTINGS_FORMAT = declared("settings/include/settings/settings_file.h", "kSettin
 
 def settings_slot(sequence: int, pixels: int, kind: int, justification: int, book: bytes,
                   length: int | None = None, sleep: int = 0, light: int = 0, vibration: int = 0,
-                  warmth: int = 0, switch: int = 0) -> bytes:
+                  warmth: int = 0, switch: int = 0, library: int = 0, part: bytes = b"",
+                  part_length: int | None = None) -> bytes:
     """A slot of the reader's settings file, whole. `light` is the byte that
     holds the light: its position plus one, or 0 for none. `vibration` is the
     byte that holds the vibration: 1 off, 2 on, or 0 for none. `warmth` is the
     byte that holds the light's warmth: the warmth plus one, or 0 for none.
     `switch` is the byte that holds the light's switch: 1 off, 2 on, or 0 for
-    none."""
+    none. `library` is 1 where the device went to sleep in the library, and `part`
+    is then the title of the part of the book."""
     head = b"BNST" + struct.pack("<HHIBBBBH", SETTINGS_FORMAT, 0, sequence, 0, kind, justification, sleep,
                                  len(book) if length is None else length) + book
     head = head + bytes(273 - len(head)) + bytes([light, vibration, warmth, 0, 0, switch])
-    head = head.ljust(326, b"\0") + struct.pack("<HH", pixels, 217 if pixels else 0)
+    head = head.ljust(326, b"\0") + struct.pack("<HHBB", pixels, 217 if pixels else 0, library,
+                                               len(part) if part_length is None else part_length) + part
     body = head + bytes(508 - len(head))
     return body + struct.pack("<I", zlib.crc32(body))
 
@@ -61,6 +64,12 @@ def make() -> None:
     seed("the-light-switched-off-and-on", 0,
          settings_slot(1, 0, 0, 0, b"/a", light=41, switch=1) + settings_slot(2, 0, 0, 0, b"/a", light=41, switch=2))
     seed("an-unknown-light-switch", 0, settings_slot(1, 0, 0, 0, b"/books/a.epub", light=41, switch=3))
+    seed("asleep-in-a-book-and-in-the-library", 0,
+         settings_slot(1, 0, 0, 0, b"/books/a.epub") + settings_slot(2, 0, 0, 0, b"/books/a.epub", library=1, part=b"Loomings"))
+    seed("an-unknown-byte-for-the-library", 0, settings_slot(1, 0, 0, 0, b"/books/a.epub", library=2))
+    seed("the-longest-title-of-a-part", 0, settings_slot(1, 0, 0, 0, b"/books/a.epub", library=1, part=b"n" * 120))
+    seed("a-title-of-a-part-said-to-be-too-long", 0,
+         settings_slot(1, 0, 0, 0, b"/books/a.epub", library=1, part=b"n" * 120, part_length=121))
     seed("the-sequence-numbers-wrapping", 0, settings_slot(0xFFFFFFFF, 0, 0, 0, b"/a") + settings_slot(0, 1, 1, 1, b"/b"))
     seed("a-file-cut-short", 0, first + second[:300])
     seed("other-bytes-repaired", 3, bytes(range(256)) * 4)

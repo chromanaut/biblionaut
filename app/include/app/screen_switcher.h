@@ -72,7 +72,8 @@ class ScreenSwitcher final : public ui::Screen {
 
   DeviceSettings& Device() noexcept { return settings_.Device(); }
 
-  // Automated page tests start with a book even on a fresh card.
+  // Automated page tests start with a book even on a fresh card, or where the
+  // device went to sleep in the library.
   void OpenFirstIfMissing() noexcept { openFirst_ = true; }
   void Start() noexcept override;
   void OnInput(const core::InputEvent& event) noexcept override;
@@ -93,8 +94,9 @@ class ScreenSwitcher final : public ui::Screen {
   bool TakeSleepRequest() noexcept override { return view_ == View::kBook && book_.TakeSleepRequest(); }
 
  private:
-  // Opens the book that the settings name, where the card holds it; on a
-  // tour, or for a test, the first book; and otherwise shows the library.
+  // Opens the book that the settings name, where the card holds it, or shows the
+  // library with that book first if the device went to sleep there; on a tour, or
+  // for a test, opens the first book; and otherwise shows the library.
   void Begin() noexcept;
   // Lists the first book, or on a tour the book after the open one, a turn
   // at a time, and opens it.
@@ -116,6 +118,9 @@ class ScreenSwitcher final : public ui::Screen {
   void TellLibraryOpenBook() noexcept;
   bool WarningDue() const noexcept { return !library_.CardWarning() && book_.CardBlocked(); }
   void ShowCardWarning() noexcept;
+  // Saves that the device sleeps in the library, and which part of the book its row
+  // there names.
+  void SaveAsleepInLibrary() noexcept;
   // Whether to finish saving the old book's page count now, while the library or
   // the settings have nothing to do, or before they put the panel to sleep.
   bool CountSaveDue() const noexcept;
@@ -131,6 +136,10 @@ class ScreenSwitcher final : public ui::Screen {
   std::unique_ptr<SettingsScreen> settingsScreen_;  // Only in kSettings.
   enum class View : std::uint8_t { kListing, kBook, kLibrary, kSettings };
   View view_ = View::kBook;
+  // The saved book, while the shelf has opened no book since a start in the library,
+  // and otherwise empty. Views the texts in the settings, which stay the same until a
+  // book opens.
+  LastBook lastBook_;
   bool openFirst_ = false;
   bool listingNext_ = false;  // The listing is for the book after the open one, on a tour.
 };

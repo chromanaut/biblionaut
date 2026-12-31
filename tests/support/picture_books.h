@@ -118,22 +118,24 @@ inline bool DescribeEpub(core::Storage& storage, const std::string& path, const 
 }
 
 // Writes a bundle of `chapters` at `bundlePath` for the EPUB at `epubPath`, which
-// holds `files`. Returns false if any call fails.
+// holds `files`. `tables` holds the book's title and its contents. Returns false
+// if any call fails.
 inline bool PutBundleFor(FakeStorage& storage, const std::string& epubPath, const std::string& bundlePath,
-                         const std::vector<PictureFile>& files, const std::vector<BookChapter>& chapters) {
+                         const std::vector<PictureFile>& files, const std::vector<BookChapter>& chapters,
+                         const BookTables& tables = {}) {
   epub::BundleBook book;
   std::vector<epub::BundleFile> records;
   return DescribeEpub(storage, epubPath, files, book, records) &&
-         WriteBundle(storage, bundlePath, chapters, 700, book, records);
+         WriteBundle(storage, bundlePath, chapters, 700, book, records, {}, tables);
 }
 
 // Stores the EPUB of `files` at `epubPath`, and writes a bundle of `chapters`
 // for it at `bundlePath`. Returns false if any call fails.
 inline bool PutPictureBook(FakeStorage& storage, const std::string& epubPath, const std::string& bundlePath,
                            const std::vector<PictureFile>& files, const std::vector<BookChapter>& chapters,
-                           bool deflate = true) {
+                           bool deflate = true, const BookTables& tables = {}) {
   storage.Put(epubPath, PictureEpub(files, deflate));
-  return PutBundleFor(storage, epubPath, bundlePath, files, chapters);
+  return PutBundleFor(storage, epubPath, bundlePath, files, chapters, tables);
 }
 
 }  // namespace bn::test

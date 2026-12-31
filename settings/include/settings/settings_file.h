@@ -36,7 +36,11 @@
 //   280  46  UTF-8 family name, then zeros
 //   326   2  preferred pixels per em
 //   328   2  pixels per inch on the panel where the size was chosen
-//   330      zeros
+//   330   1  1 if the device went to sleep in the library, 0 if not
+//   331   1  how many bytes the title at 332 has, 0 for none
+//   332 120  the title of the part of the open book that the reader was in as
+//            the device went to sleep in the library, in UTF-8, then zeros
+//   452      zeros
 //   508   4  a CRC-32 of the 508 bytes before (core/checksum.h)
 //
 // Numbers are little-endian. Whatever bytes a file holds, reading it ends
@@ -47,11 +51,14 @@
 // path reads as having no book, one whose light's byte or warmth's byte is
 // above 101 reads as keeping no light or no warmth, and one whose vibration's
 // byte or switch's byte is above 2 reads as keeping no vibration or no
-// switch. Either size value zero means no preference.
+// switch. One whose byte at 330 is above 1 reads as not asleep in the library,
+// and one whose byte at 331 is above 120 reads as having no title there.
+// Either size value zero means no preference.
 //
-// Version 2 has fields for vibration, warmth, margin, the light's switch and a family name,
-// or zeros in their place: a firmware that does not know a byte writes a zero there, which
-// reads as none kept, and ignores the byte where another firmware wrote it.
+// Version 2 has fields for vibration, warmth, margin, the light's switch, a family name,
+// and the sleep in the library, or zeros in their place: a firmware that does not know a
+// byte writes a zero there, which reads as none kept, and ignores the byte where another
+// firmware wrote it.
 
 namespace bn::reader {
 

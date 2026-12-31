@@ -8,6 +8,7 @@
 #include <expected>
 #include <optional>
 #include <string>
+#include <utility>
 
 #include "core/light.h"
 #include "core/slot_file.h"
@@ -73,6 +74,8 @@ TEST(SettingsFile, SavesEachSettingAtItsPlaceInTheSlot) {
   settings.vibration = false;
   settings.warmth = 70;
   settings.margin = 300;
+  settings.inLibrary = true;
+  settings.SetPart("Loomings");
   ASSERT_EQ(fixture.file.Write(kPath, settings), SlotStatus::kOk);
   const Bytes& bytes = fixture.OnCard();
   ASSERT_EQ(bytes.size(), 512U);
@@ -93,8 +96,11 @@ TEST(SettingsFile, SavesEachSettingAtItsPlaceInTheSlot) {
   EXPECT_EQ(bytes[275], 71);  // The light's warmth, plus one.
   EXPECT_EQ(U16(bytes, 276), 301U);
   EXPECT_EQ(bytes[278], 1);  // The light switched off.
+  EXPECT_EQ(bytes[330], 1);  // Asleep in the library.
+  EXPECT_EQ(bytes[331], 8);
+  EXPECT_EQ(std::string(bytes.begin() + 332, bytes.begin() + 340), "Loomings");
   for (std::size_t i = 34; i < 508; ++i) {
-    if ((i < 273 || i > 278) && (i < 326 || i > 329)) {
+    if ((i < 273 || i > 278) && (i < 326 || i > 339)) {
       ASSERT_EQ(bytes[i], 0) << "byte " << i;
     }
   }
@@ -249,6 +255,55 @@ TEST(SettingsFile, KeepsTheLightSwitchedOnOffOrNoneAndReadsAnyOtherByteAsNone) {
   EXPECT_EQ(read->lightOn, std::nullopt);
   settings.lightOn.reset();
   EXPECT_EQ(read, settings);
+}
+
+TEST(SettingsFile, KeepsWhetherTheDeviceSleptInTheLibraryAndReadsAnyOtherByteAsNot) {
+  ReaderSettings settings = Settings(0, FaceRole::kSerif, Justification::kRagged, "/books/a.epub");
+  for (const bool inLibrary : {false, true}) {
+    // A new file each time, whose first slot holds the settings.
+    SettingsFixture fixture;
+    settings.inLibrary = inLibrary;
+    ASSERT_EQ(fixture.file.Write(kPath, settings), SlotStatus::kOk);
+    EXPECT_EQ(fixture.OnCard()[330], inLibrary ? 1 : 0);
+    EXPECT_EQ(fixture.file.Read(kPath), settings);
+  }
+  SettingsFixture fixture;
+  ASSERT_EQ(fixture.file.Write(kPath, settings), SlotStatus::kOk);
+  Bytes bytes = fixture.OnCard();
+  bytes[330] = 2;
+  Reseal(bytes, 0);
+  fixture.storage.Put(kPath, bytes);
+  settings.inLibrary = false;
+  EXPECT_EQ(fixture.file.Read(kPath), settings);
+}
+
+TEST(SettingsFile, KeepsTheTitleOfThePartAndReadsOneSaidToBeTooLongAsNone) {
+  ReaderSettings settings = Settings(0, FaceRole::kSerif, Justification::kRagged, "/books/a.epub");
+  settings.inLibrary = true;
+  const std::string most(ReaderSettings::kMostPartBytes, 'n');
+  // A longer title is cut, and never within a character.
+  const std::string within = most.substr(1) + "\xC3\xA9";
+  for (const auto& [title, kept] :
+       {std::pair<std::string, std::string>{"", ""}, {most, most}, {most + "n", most}, {within, most.substr(1)}}) {
+    SettingsFixture fixture;
+    settings.SetPart(title);
+    EXPECT_EQ(settings.Part(), kept);
+    ASSERT_EQ(fixture.file.Write(kPath, settings), SlotStatus::kOk);
+    EXPECT_EQ(fixture.OnCard()[331], kept.size());
+    EXPECT_EQ(fixture.file.Read(kPath), settings);
+  }
+  // A shorter title after a longer one leaves nothing of it in the file.
+  SettingsFixture fixture;
+  settings.SetPart(most);
+  settings.SetPart("One");
+  ASSERT_EQ(fixture.file.Write(kPath, settings), SlotStatus::kOk);
+  Bytes bytes = fixture.OnCard();
+  EXPECT_EQ(bytes[335], 0);
+  bytes[331] = 121;
+  Reseal(bytes, 0);
+  fixture.storage.Put(kPath, bytes);
+  settings.SetPart("");
+  EXPECT_EQ(fixture.file.Read(kPath), settings);
 }
 
 TEST(SettingsFile, DistinguishesZeroMarginFromOldOrInvalidSettings) {

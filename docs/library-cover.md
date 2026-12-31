@@ -26,8 +26,8 @@ The cover is as large as fits there with its own proportions, in the middle of t
 
 - **Which picture it is**: `reader::CoverSearch` (`books/cover_search.h`) reads the bundle's records of pictures, 32 in a step, until it finds the cover's.
   The [sleep screen](sleep-drawer.md) finds its cover in the same way.
-- **The bundle**: the open book's is open already.
-  `LibraryCovers` opens each other book's for as long as it makes that book's cover, and reads its header page and the chapter records, as for any book that is opened.
+- **The bundle**: the open book's is open already, unless the device has just [started in the library](screens.md#waking-in-the-library).
+  `LibraryCovers` opens each other bundle for as long as it makes that book's cover, and reads its header page and the chapter records, as for any book that is opened.
 - **The index**, for a book that has never been opened: `LibraryCovers` reads where the cover is from the book's record, in one read.
 - **At the first visit**, `LibraryCover` has the viewer's [`PagePictures`](page-pictures.md) fit the cover to the room.
   That makes the picture from the EPUB, and stores it in the book's file in the [picture cache](picture-cache.md).
@@ -121,7 +121,7 @@ It does not allocate them, because while the library shows, the largest free blo
 `LibraryCovers` keeps the place and the size of each cover for at most 16 rows, as many as the [library's index](library-index.md) reads for a page.
 With the `LibraryCover` inside it, that is 440 bytes, and the two take about 6 KB of flash.
 While it makes the covers of other books, it also allocates less than 1 KB of the heap for the objects that read their bundles.
-Without that memory, only the open book's row and those of new books have a cover.
+Without that memory, only the row of a book whose bundle is open and those of new books have a cover.
 
 `PagePictures` makes the covers in the first block of the [reader workspace](import-memory.md#reader-workspace), where the library also reads titles.
 So the two take turns, and `LibraryCover` returns that memory as soon as a cover ends, or gives way to titles.
@@ -137,6 +137,7 @@ It also checks that each book gets its own cover, one book after another, and ho
 It checks that each row has its own book's cover, at its first visit and from the cache, and what the rows of books without one show, for each reason that a book has none.
 It checks that a cover that fails, or that the bytes have no room for, leaves the others as they are.
 It stops the making after every number of steps and fails each read of the card in turn, and checks that no file stays open, that no memory is kept, and that the page can begin again.
+It checks that the open book's row has the same cover where `LibraryCovers` has to open that bundle too.
 It does the same with books that have never been opened, whose covers are known at the start or come later with their titles, and checks that a book's cover is found in the cache once the book has a bundle.
 
 `tests/unit/reader/library_screen_test.cpp` checks when the library draws the page: with the frames and then with the covers, at each visit, after a turn back to a page, and after the panel has started again, in steps where the covers take long, and once where only the mark moves.

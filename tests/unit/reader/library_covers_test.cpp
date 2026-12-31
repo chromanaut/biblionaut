@@ -152,8 +152,8 @@ struct Fixture {
     covers.Begin({.books = books,
                   .rows = rows,
                   .index = &index,
-                  .openFirst = open,
-                  .openRoom = open ? kOpenRoom : RowPictureSize{},
+                  .openFirst = open || last,
+                  .openRoom = open || last ? kOpenRoom : RowPictureSize{},
                   .room = kRoom});
   }
   void Finish() {
@@ -194,6 +194,7 @@ struct Fixture {
   std::vector<BookRow> rows;
   bn::reader::LibraryIndex index{device.storage};
   bool open = false;
+  bool last = false;  // The first book is shown as the open one, but nothing has its bundle open.
   std::array<std::uint8_t, 4096> buffer{};
   bn::core::BlockFile file{buffer};
   alignas(4) std::array<std::uint8_t, bn::epub::kBundlePageBytes> bundlePage{};
@@ -426,6 +427,57 @@ TEST(LibraryCovers, LooksForTheOpenBooksCoverBeforeItOpensAnotherBook) {
   }
   EXPECT_EQ(fixture.covers.Picture(0), kFrame);
   EXPECT_FALSE(fixture.ReadAnEpub());
+}
+
+TEST(LibraryCovers, OpensTheBundleOfTheOpenBookWhereNothingElseHasItOpen) {
+  // As after a start in the library. The viewer had the book open before that, and
+  // its cover was made then.
+  Fixture fixture;
+  ASSERT_NO_FATAL_FAILURE(fixture.AddMany(3));
+  ASSERT_NO_FATAL_FAILURE(fixture.OpenFirst());
+  ASSERT_NO_FATAL_FAILURE(fixture.Run());
+  const auto before = fixture.covers.Picture(0);
+  fixture.covers.Forget();
+  fixture.bundle.Close();
+  fixture.file.Close();
+  fixture.open = false;
+  fixture.last = true;
+
+  fixture.bytes.fill(std::uint8_t{0});
+  fixture.Begin();
+  EXPECT_TRUE(fixture.covers.Searching());
+  while (fixture.covers.Searching()) {
+    EXPECT_EQ(fixture.covers.Picture(0), std::nullopt) << "the book may have none";
+    ASSERT_TRUE(fixture.covers.Step());
+  }
+  EXPECT_EQ(fixture.covers.Picture(0), kFrame);
+  ASSERT_NO_FATAL_FAILURE(fixture.Finish());
+  EXPECT_EQ(fixture.covers.Picture(0), before);
+  EXPECT_EQ(fixture.SizeAt(0), (RowPictureSize{.width = 67, .height = 100}));
+  EXPECT_EQ(fixture.InkOf(0), 3U);
+  EXPECT_EQ(fixture.SizeAt(1), kRoom);
+  EXPECT_FALSE(fixture.ReadAnEpub());
+  EXPECT_TRUE(fixture.device.Said("library: made 0 covers and found 3 in "));
+}
+
+TEST(LibraryCovers, HasNoRoomForABookReadLastWhoseCoverItCannotFind) {
+  for (const std::string why : {"no cover", "no bundle", "another EPUB"}) {
+    SCOPED_TRACE(why);
+    Fixture fixture;
+    fixture.last = true;
+    auto files = CoverOf(PlainPng(0));
+    files[0].cover = why != "no cover";
+    ASSERT_NO_FATAL_FAILURE(fixture.Add("Last.epub", files));
+    ASSERT_NO_FATAL_FAILURE(fixture.Add("Other.epub", CoverOf(PlainPng(0))));
+    if (why == "no bundle") {
+      fixture.device.storage.entries.erase(Fixture::BundleOf("Last.epub"));
+    } else if (why == "another EPUB") {
+      ++fixture.books[0].epub.bytes;
+    }
+    ASSERT_NO_FATAL_FAILURE(fixture.Run());
+    EXPECT_EQ(fixture.covers.Picture(0), std::nullopt);
+    EXPECT_EQ(fixture.SizeAt(1), kRoom);
+  }
 }
 
 TEST(LibraryCovers, KeepsOnlyTheRoomForABookWithoutACover) {

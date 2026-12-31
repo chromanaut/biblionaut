@@ -28,10 +28,10 @@ namespace bn::reader {
 // with LibraryCover.
 //
 // A book that has been opened has a bundle, which records which of its pictures is
-// the cover. The open book's bundle is open already. LibraryCovers opens each other
-// book's bundle for as long as it makes that book's cover. A book whose bundle has
-// another version of the format, or was made from an EPUB of another size than the
-// one on the card, shows no cover.
+// the cover. The open book's bundle is open already (UseOpen()), unless the device has
+// just started in the library. LibraryCovers opens each other bundle for as long as it
+// makes that book's cover. A book whose bundle has another version of the format, or
+// was made from an EPUB of another size than the one on the card, shows no cover.
 //
 // A book that has never been opened has no bundle. The library's index records
 // where its cover is, once the library has read its title (LibraryIndex::Add()),
@@ -46,7 +46,7 @@ namespace bn::reader {
 // turn, and leaves it with none. The viewer gives it the open book again when it
 // resumes.
 //
-// Call Use(), and UseOpen() where a book is open. Then for each page call Begin(),
+// Call Use(), and UseOpen() where a book's bundle is open. Then for each page call Begin(),
 // and Step() until it returns false. Between Step() calls it holds the memory that
 // PagePictures reads and makes pictures in, as LibraryCover does, and less than 1 KB
 // of the heap for the other books' bundles. It returns both at the end of the page's
@@ -87,7 +87,8 @@ class LibraryCovers final {
   // than kBundleBytes, only the open book has a cover.
   void Use(PagePictures& pictures, std::span<std::uint8_t> bytes) noexcept;
   // The open book: its bundle, which must stay open until Forget(), and the path of
-  // its EPUB.
+  // its EPUB. Without this, LibraryCovers opens the bundle of the page's open book
+  // itself, as it does for the others.
   void UseOpen(epub::Bundle& bundle, std::string_view epubPath);
   // Gives up the covers, and forgets the pictures and the open book.
   void Forget() noexcept;
@@ -109,7 +110,9 @@ class LibraryCovers final {
   // Whether it is still to find out whether the open book has a cover, and so
   // whether that book's row has room for one. It comes first, and needs none of the
   // memory that titles are read in.
-  bool Searching() const noexcept { return stage_ == Stage::kCover && AtOpenBook() && cover_.Searching(); }
+  bool Searching() const noexcept {
+    return Working() && AtOpenBook() && (stage_ != Stage::kCover || cover_.Searching());
+  }
   // Gives up the covers that have not been made. Those that are ready stay.
   void Stop() noexcept;
   // Whether it holds the heap memory for the other books' bundles.

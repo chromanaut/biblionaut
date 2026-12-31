@@ -41,7 +41,8 @@ The shelf lists the books and holds the open bundle, and the session holds the s
 Both outlive the screens that use them.
 The switcher routes input to the screen that has the panel.
 At startup the switcher opens the saved book at its saved place where the card holds its EPUB at the saved path (`BookShelf::FindBook()`), without listing the folder.
-Otherwise it starts in the library and waits for a choice.
+If the device went to sleep in the library, the switcher shows the library instead, with that book first ([Waking in the library](#waking-in-the-library)).
+Without a saved book it starts in the library too, and waits for a choice.
 A tour, and a test that asks for it, starts at the first book instead, and a tour ignores the saved settings.
 On a tour, once the viewer has shown its pages of a book, the switcher opens the book after it, and the tour is done where there is none.
 If a listing fails, the tour stops and logs the storage error.
@@ -94,6 +95,21 @@ It reads the rows of a page from the index before it draws the page.
 While the panel refreshes, it records there how far the open book has been read.
 A press and a sleep request wait for that record.
 
+### Waking in the library
+
+A device that wakes from [sleep](power.md#sleep-when-nobody-uses-the-device) starts again, so what the reader sees then depends on what the card holds.
+As the library, Settings, or Stats goes to sleep, the switcher [saves](settings.md#when-the-viewer-reads-and-saves-them) that the next start is to show the library.
+A sleep in a book saves no such thing, and the next start opens the book.
+
+The switcher starts in the library without opening the last book, so the list appears without waiting for the book.
+It passes the book's name to the library (`LibraryScreen::Enter()`), which shows the book as it shows an open one: first, under "Continue", with the mark on it.
+Choosing the row, pressing Back, or swiping right from the left edge opens the book at its saved place.
+Settings and Stats can be opened in between, and the library then shows the book first again.
+
+The row is the same as before the sleep.
+It has the title, the author, and the percentage from the library's index, [the cover](library-cover.md) from the book's bundle, and the title of the part that the reader is in from the settings, where the switcher saves it with the sleep.
+The list begins at its first page, whichever page it showed before the sleep.
+
 ### Titles of new books
 
 A new book has no record in the index until the library has read its title and its author from the EPUB, and found its cover there ([The title of a book that has not been opened](title-reader.md)).
@@ -126,7 +142,7 @@ As it enters, the library lists the first 24 books, the first of which is the op
 A book whose name differs from the open book's only in ASCII case is the open book too, because a card takes the two for one name.
 On a computer, a folder can hold both, and the exact name then comes first.
 A page with headings has room for fewer rows, so the menu looks at each book to divide the list into pages.
-Only an open book gives the library somewhere to go back to.
+Only an open book, or the last book after [a start in the library](#waking-in-the-library), gives the library somewhere to go back to.
 The library lists the folder while the panel refreshes, in turns of at most 16 entries and 20 ms, as the switcher does.
 It logs how long the order took to read, and each listing: which books it kept, of how many, and how long the listing took.
 Each listing reads the whole folder, so a page whose names the library has not kept takes longer to appear on a card of more books.
@@ -270,6 +286,7 @@ It checks each way back to the library, sleep, and a panel that fails.
 `tests/unit/ui/desk_test.cpp` starts a desk over a simulated panel, draws a note at it and shows the note, and checks what a desk logs when it has no valid fonts image or no panel, and which faces it chooses from images without a serif.
 `tests/unit/reader/screen_switcher_test.cpp` runs a switcher over a book and compares each of its answers to the application with the book viewer's, from the first page to sleep.
 It also checks that the switcher opens the saved book at startup when that book is the last of a hundred, and that the library then lists it first.
+It puts the device to sleep in the library, Settings, and Stats, and checks that the next start shows the library with the last book first, its row and its cover as they were, that its row and Back open the book at its place, that another book can be opened instead, and that a start after a sleep in the book opens the book.
 It checks that the library shows the percentage of the page on the panel when the viewer has already prepared the next page.
 It goes from a book to the library, to the settings, and back to the same page, with presses that come early and with touches, and checks that a choice made before any book is open lasts through a restart.
 It checks that About in the settings names the same device as the book's menu.

@@ -53,6 +53,10 @@ The menu generates each row as the drawer requests it, so even the list of years
 ## What the settings keep
 
 - **The open book**, as its EPUB's path on the card, such as `/books/Dune.epub`.
+- **Whether the device went to sleep in the library**, or in Settings or Stats beside it, and not in that book.
+  The next start then shows the library ([Waking in the library](screens.md#waking-in-the-library)).
+- **The title of the part of the book** that the reader was in then, such as a chapter, for the book's row in the library.
+  A title longer than 120 bytes is cut at a character, as the row cuts it.
 - **The size** in pixels per em and the density of the panel on which the reader chose it.
   Their ratio gives the preferred physical size of an em in inches.
   The session multiplies that ratio by the current panel density and rounds once to the nearest pixel, rounding halves up.
@@ -81,6 +85,7 @@ The viewer asks the session to read the card at startup and again on a retry.
 [Reading progress](reading-progress.md) schedules saves and the viewer can request one immediately.
 
 At startup the switcher passes `SavedBook()` to [the shelf](book-shelf.md), which finds the book where the card holds its EPUB at that path, without listing the folder or reading the settings again.
+It opens that book, or shows it first in the library where `SleptInLibrary()` says that the device went to sleep there.
 A retry from the library follows the same steps, even if the previous card's settings were readable.
 
 The viewer looks up the saved family by its exact name within its role.
@@ -117,7 +122,9 @@ Once the settings keep a switch, moving the brightness slider to zero sets it to
 The viewer saves the settings when it saves the open book's place ([Where a book was left](book-viewer.md#where-a-book-was-left)), half a second after a page has been shown, before the panel goes to sleep, and before another book opens.
 Switching the light takes effect immediately and schedules no extra save.
 The [settings beside the library](screens.md#the-settings-beside-the-library) call `SettingsSession::SavePending()` while the panel shows a choice made there.
-The switcher calls it before the library or those settings sleep, to save a switch made there or retry a failed write, including the first save of a book.
+Before the library or those settings sleep, the switcher calls `SaveAsleepInLibrary()`.
+It saves a switch made there or retries a failed write, including the first save of a book, and records that the device sleeps in the library, and in which part of the book the reader is, if the settings name a book.
+The next save of a book clears both, so a sleep in the library costs one write then and one after the next book opens, and a second sleep there without a book in between costs none.
 The session uses the book and text settings the keeper last read or tried to save on this card.
 On a card without settings it saves nothing until the reader makes a choice.
 It then saves a record that names no book and has the text settings that a start without a record has, so the next start opens the library with that choice in force.
@@ -154,7 +161,10 @@ A slot holds:
 | 280 | 46 | UTF-8 family name padded with zeros |
 | 326 | 2 | chosen pixels per em |
 | 328 | 2 | pixels per inch of the panel at the time of the choice |
-| 330 | 178 | zeros |
+| 330 | 1 | 1 if the device went to sleep in the library, 0 if not |
+| 331 | 1 | how many bytes the title at 332 has, 0 for none |
+| 332 | 120 | the title of the part of the open book that the reader was in then, in UTF-8, then zeros |
+| 452 | 56 | zeros |
 | 508 | 4 | a CRC-32 of the 508 bytes before it |
 
 Numbers are little-endian.
@@ -162,25 +172,26 @@ If either size field is zero, the viewer uses the default size and the log omits
 The reader ignores the old font list index at byte 12.
 On the first run with an older card, choose the size again if necessary.
 The other settings and book path still apply.
-Version 2 uses reserved bytes for vibration, warmth, margins, and the light's switch.
+Version 2 uses reserved bytes for vibration, warmth, margins, the light's switch, the sleep in the library, and the title of the part.
 Older firmware ignores unknown fields when reading and writes zeros in their place.
 A zero field means no preference, so a saved margin of zero pixels uses the value 1.
 The viewer ignores a margin above 16,383 pixels, the maximum for a panel with 16-bit dimensions.
 So the bytes need no new version, and no reader loses the settings on their card to them.
-`SettingsFile` occupies 1,156 bytes on the device, which hold the slot of the settings it reads or saves and the slot file's own slot and small buffer, and allocates no other memory; its code occupies 1,542 bytes of flash (both measured with the firmware compiler).
+`SettingsFile` occupies 1,156 bytes on the device, which hold the slot of the settings it reads or saves and the slot file's own slot and small buffer, and allocates no other memory; its code occupies 1,180 bytes of flash (both measured with the firmware compiler).
 Whatever bytes the file holds, reading it ends in a status: `kOk` with the settings, `kNone` when there is no file or neither slot is whole, and `kStoreFailed` with the storage error.
 The reader ignores the family name if the role is unknown or the name is invalid or too long.
 Older readers ignore the new fields and clear them when saving.
-A whole slot that names another typeface reads as the serif, another alignment as left, another sleep screen as the cover, a path longer than 255 bytes as no book, a light's byte above 101 as no light, a vibration's byte above 2 as none kept, a warmth's byte above 101 as no warmth, and a switch's byte above 2 as none kept.
+A whole slot that names another typeface reads as the serif, another alignment as left, another sleep screen as the cover, a path longer than 255 bytes as no book, a light's byte above 101 as no light, a vibration's byte above 2 as none kept, a warmth's byte above 101 as no warmth, a switch's byte above 2 as none kept, a library's byte above 1 as no sleep there, and a title longer than 120 bytes as no title.
 
 ## Tests
 
 Its unit tests (`tests/unit/reader/settings_file_test.cpp`) write and read files on a simulated card and check their bytes one field at a time, with zlib's CRC-32.
-They cover each typeface, alignment, and sleep screen, a path of the most bytes and none, no light and the light at 0, 1, and 100, no vibration, off, and on, no warmth and the warmth at 0, 1, and 100, no switch of the light, off, and on, a slot that names an unknown typeface, alignment, or sleep screen, too long a path, a light or a warmth past 100 or an unknown vibration or switch, a damaged newer slot, a file that is not the settings, a place file, and a failed read.
+They cover each typeface, alignment, and sleep screen, a path of the most bytes and none, no light and the light at 0, 1, and 100, no vibration, off, and on, no warmth and the warmth at 0, 1, and 100, no switch of the light, off, and on, a sleep in the library and none, a title of the part of the most bytes, a longer one, and none, a slot that names an unknown typeface, alignment, or sleep screen, too long a path, a light or a warmth past 100 or an unknown vibration, switch, or byte for the library, too long a title, a damaged newer slot, a file that is not the settings, a place file, and a failed read.
 The slot file's own tests (`tests/unit/core/slot_file_test.cpp`) and the place file's ([Where a book was left](place-file.md)) cover the two slots: each save, damaged slots, sequence numbers that wrap, and a power loss at every change.
 
 The session tests (`tests/unit/reader/settings_session_test.cpp`) cover restoring the light, keeping the position when the light is off, and recording the switches reported by the key and menu.
 They cover the sleep screen, warmth, vibration, limited font sizes, and temporary alignment and margin overrides across cards.
+They check that a sleep in the library is saved once, and only where the settings name a book, that the title of the part goes with it, and that the next save of a book clears both.
 They also check that the keeper skips unchanged settings, protects a card it could not read, retries failed writes before the library sleeps, and drops pending changes when the card changes.
 
 The tests of the device's settings in a menu (`tests/unit/reader/device_menu_test.cpp`) use a screen that is not the book viewer, with a list of these settings alone.

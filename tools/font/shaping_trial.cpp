@@ -44,7 +44,7 @@ bool Draw(FT_Face face, std::span<const PositionedGlyph> glyphs, std::uint32_t& 
   };
   constexpr int kWidth = 256;
   constexpr int kBaseline = 44;
-  std::ranges::fill(strip, 0);
+  std::ranges::fill(strip, std::uint8_t{0});
   bool ink = false;
   for (const auto& g : glyphs) {
     if (FT_Load_Glyph(face, g.glyph, FT_LOAD_NO_HINTING) != 0 ||

@@ -395,7 +395,7 @@ void FaceMeasure::Measure(std::string_view text, std::uint16_t style, std::span<
       if (!hyphens.empty()) {
         draw::Glyph mark;
         const auto& face = ForText(style, "-");
-        std::ranges::fill(hyphens, face.HyphenGlyph(style, mark) ? Width(face.PenStep(style, mark)) : 0);
+        std::ranges::fill(hyphens, face.HyphenGlyph(style, mark) ? Width(face.PenStep(style, mark)) : std::uint16_t{0});
       }
       return;
     }

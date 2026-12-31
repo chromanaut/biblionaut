@@ -92,7 +92,7 @@ struct Raster {
   }
 
   bool Paint(FT_GlyphSlot slot) {
-    std::ranges::fill(bytes, 0);
+    std::ranges::fill(bytes, std::uint8_t{0});
     FT_Raster_Params parameters{};
     parameters.flags = FT_RASTER_FLAG_AA | FT_RASTER_FLAG_DIRECT | FT_RASTER_FLAG_CLIP;
     parameters.gray_spans = Spans;

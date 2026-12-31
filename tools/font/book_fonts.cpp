@@ -143,7 +143,7 @@ bool Pack(FT_GlyphSlot slot, draw::Glyph& glyph, draw::PageInk& storage) {
   glyph.height = static_cast<std::uint8_t>(bitmap.rows);
   glyph.top = static_cast<std::int8_t>(slot->bitmap_top);
   glyph.left = static_cast<std::int8_t>(slot->bitmap_left);
-  std::ranges::fill(bytes, 0);
+  std::ranges::fill(bytes, std::uint8_t{0});
   unsigned i = 0;
   for (unsigned y = 0; y < bitmap.rows; ++y) {
     for (unsigned x = 0; x < bitmap.width; ++x, ++i) {

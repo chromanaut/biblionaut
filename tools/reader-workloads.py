@@ -142,7 +142,17 @@ def slow_turns(text: str, tables: dict[int, dict]) -> dict[int, list]:
     return turns
 
 
-def analyze(name: str, folder: Path) -> dict:
+def check_jobs(name: str, mode: str, jobs: dict) -> None:
+    allowed = scheduling.CLIENTS[mode]
+    expect(jobs.keys() <= allowed, f"unexpected clients in {mode} mode: {sorted(jobs.keys() - allowed)}")
+    # Only require work from fixtures known to exercise a client. A warm
+    # picture, for instance, may come straight from the cache.
+    required = {"pictures-cold": "picture", "ahead": "import"}.get(name)
+    if required in allowed:
+        expect(required in jobs and jobs[required]["steps"] > 0, f"no {required} worker steps in {name}")
+
+
+def analyze(name: str, folder: Path, mode: str = "serial") -> dict:
     tables = summaries((folder / "summary.tsv").read_text(encoding="utf-8"))
     turns = slow_turns((folder / "slow.txt").read_text(encoding="utf-8"), tables)
     events = json.loads((folder / "timeline.json").read_bytes())["traceEvents"]
@@ -167,6 +177,8 @@ def analyze(name: str, folder: Path) -> dict:
             "scheduling": scheduling.summarize(e for e in events if e["pid"] == pid),
         })
     outcome = check_path(name, logs)
+    for boot in boots:
+        check_jobs(name, mode, boot["scheduling"]["jobs"])
     if name in ("reading", "burst"):
         # Both scripts start with Confirm and Down to enter the chapter.
         for metric in ("press_to_refresh", "press_to_shown"):
@@ -192,9 +204,9 @@ def capture(build: Path, folder: Path, card: Path, name: str, inputs: str, durat
     binary = folder / "trace.bin"
     settings = {"BN_BOOK": build / "fonts/fonts.bnfn", "BN_STORAGE": card, "BN_SERIAL_OUT": binary,
                 "BN_DEVICE": "x4", "BN_DISPLAY_SPEED": 10, "BN_INPUT": inputs}
-    if mode in ("both", "picture"):
+    if "picture" in scheduling.CLIENTS[mode]:
         settings["BN_PICTURE_JOBS"] = 1
-    if mode in ("both", "import"):
+    if "import" in scheduling.CLIENTS[mode]:
         settings["BN_IMPORT_JOBS"] = 1
     if name == "sleep":
         settings["BN_ON_BATTERY"] = 1
@@ -206,7 +218,7 @@ def capture(build: Path, folder: Path, card: Path, name: str, inputs: str, durat
     expect(b"warning:" not in summary.stderr, "trace decoder warning, see decoder.log")
     slow = invoke([trace, binary, "--slow-turns"])
     (folder / "slow.txt").write_bytes(slow.stdout)
-    return analyze(name, folder)
+    return analyze(name, folder, mode)
 
 
 def run_case(build: Path, output: Path, case: str, trial: int, mode: str) -> list[dict]:

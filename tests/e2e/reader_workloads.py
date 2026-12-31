@@ -20,6 +20,17 @@ SAVED = "book: its place is saved, chapter 2 at 0+0, in 3 ms"
 
 
 class ReaderWorkloads(unittest.TestCase):
+    def test_jobs_match_the_selected_mode_and_workload(self):
+        check = suite["check_jobs"]
+        picture = {"picture": {"steps": 1}}
+        check("pictures-cold", "both", picture)
+        check("pictures-warm", "picture", {})
+        check("ahead", "import", {"import": {"steps": 2}})
+        for name, mode, jobs in (("reading", "serial", picture), ("ahead", "import", picture),
+                                 ("pictures-cold", "picture", {}), ("ahead", "both", {"import": {"steps": 0}})):
+            with self.assertRaises(Failure):
+                check(name, mode, jobs)
+
     def test_scheduling_keeps_waits_separate_and_counts_local_work(self):
         scheduling = suite["scheduling"]
         def event(name, duration, **args):

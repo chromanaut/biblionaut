@@ -40,6 +40,8 @@ The optional worker runs on a host thread, which a physical X4 cannot do.
 Compare the same case and boot across runs.
 The [scheduling table](turn-timing.md#slices-and-jobs) shows observed work separately from the mode requested in `results.json`.
 A worker can be enabled without an eligible batch, for example on a cache hit.
+The script rejects work by a disabled or unidentified client.
+When the corresponding client is enabled, it requires worker steps for the cold picture and for the import in the ahead case.
 The script records timings, counts, and available memory samples by boot.
 Check the sample counts before comparing percentiles.
 The host does not model a device's card latency, contention with the panel task, or energy use.

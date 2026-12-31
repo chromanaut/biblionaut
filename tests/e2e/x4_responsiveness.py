@@ -61,6 +61,19 @@ class Responsiveness(unittest.TestCase):
         with self.assertRaises(ValueError):
             suite["buttons"]("switch", "t5", [log(1, "response: books up=0")])
 
+    def test_job_trials_need_worker_headroom_even_without_an_eligible_batch(self):
+        sample = suite["scheduling_sample"]
+        stack = dict(ph="C", name="job_stack_free", args=dict(value=3200))
+        failed = dict(ph="C", name="job_start_failures", args=dict(value=1))
+        batch = dict(ph="X", name="job_queue", cat="hw", tid=2, dur=3, args=dict(source=2))
+        self.assertFalse(sample({}, [])["jobs"])
+        self.assertFalse(sample(dict(jobs="serial"), [])["jobs"])
+        self.assertFalse(sample(dict(jobs="picture"), [stack])["jobs"])
+        self.assertIn("import", sample(dict(jobs="both"), [stack, batch])["jobs"])
+        for events in ([], [stack, failed], [stack, batch], [dict(stack, args=dict(value=0))]):
+            with self.assertRaises(ValueError):
+                sample(dict(jobs="picture"), events)
+
     def test_device_and_policy_are_checked_before_sending_commands(self):
         identify = suite["identify"]
         old = b"Biblionaut test (x4)\r\nBN-RESP ready\n"

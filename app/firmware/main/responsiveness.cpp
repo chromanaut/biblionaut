@@ -225,6 +225,20 @@ bool Responsiveness::Attach(reader::App& app, reader::ScreenSwitcher* switcher) 
   if (switcher == nullptr) {
     return false;
   }
+  // A normal reader can fall back to serial work. A benchmark labeled
+  // with a missing client would compare the wrong configurations.
+#ifdef BN_PICTURE_JOBS
+  if (app.Device().jobs == nullptr) {
+    esp_rom_printf("BN-RESP rejected: picture worker unavailable\n");
+    return false;
+  }
+#endif
+#ifdef BN_IMPORT_JOBS
+  if (app.Device().importJobs == nullptr) {
+    esp_rom_printf("BN-RESP rejected: import worker unavailable\n");
+    return false;
+  }
+#endif
   switcher_ = switcher;
   switcher_->OpenFirstIfMissing();
   loop_ = xTaskGetCurrentTaskHandle();

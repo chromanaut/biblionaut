@@ -31,6 +31,9 @@ Use `--expect-jobs both` (or another mode) with `run` to check the firmware befo
 The runner rejects a mismatch or a missing mode.
 Older captures still replay, with the mode shown as unreported.
 A report requires one job configuration throughout.
+If a configured worker fails to start, the test firmware rejects the trial.
+The runner checks for unused worker stack space on every boot with a worker, including wake, and rejects work attributed to a disabled client.
+A cache hit can legitimately leave an enabled client with no work.
 Rotate the order of builds across repetitions and pair cold with warm trials within each build.
 
 The scheduling table covers each captured boot, including setup, whereas the action table starts after setup.

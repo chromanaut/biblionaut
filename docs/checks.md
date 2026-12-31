@@ -51,7 +51,7 @@ GitHub keeps at most one run waiting, and cancels it before it starts when a new
 When a push to `main` makes an open pull request conflict, `.github/workflows/conflicts.yml` cancels that pull request's runs that have not finished ([Pull requests that conflict with main](#pull-requests-that-conflict-with-main)).
 
 CI builds each board's firmware with no build switch and with the book viewer.
-It also builds the X4 and X3 viewer with runtime fonts.
+It also builds the X4 and X3 viewer with runtime fonts and the T5 and Metalio E-Ink 4 Plus viewers with both worker clients.
 
 - `X4 and X3`: the firmware for the X4 and the X3, with no build switch.
 - `X4 and X3, book viewer`: the same with the book viewer (`tools/idf -DBN_BOOK_VIEWER=ON build`).
@@ -65,9 +65,12 @@ It also builds the X4 and X3 viewer with runtime fonts.
 - `T5, book viewer`, `PaperS3, book viewer`, `Metalio E-Ink 4 Plus, book viewer`, `Eegoread A4, book viewer`, and `Metalio E-Ink 4, book viewer`: the same five boards with `-DBN_BOOK_VIEWER=ON`.
   The T5's, the PaperS3's, and the Metalio E-Ink 4 Plus's also have the switch that makes the firmware drive the panel (`-DBN_T5_PANEL=ON`, `-DBN_PAPERS3_PANEL=ON`, and `-DBN_METALIO4PLUS_PANEL=ON`), so CI compiles and links those display drivers too.
 
+- `T5, book viewer with jobs` and `Metalio E-Ink 4 Plus, book viewer with jobs` also enable `-DBN_PICTURE_JOBS=ON -DBN_IMPORT_JOBS=ON`.
+  They check the shared worker and both clients on the S3 and S31 and use separate compiler caches and size limits.
+
 Each job tests the patched FatFS and the card's driver on the host, checks the symbols, code, and size of the build listed above, and reports the size in its summary.
 Both Eegoread jobs assemble the [touch controller program](eegoreada4.md#touch) from source and verify its hash before linking it into the firmware.
-The firmware job is a matrix of these thirteen builds, so an entry added to the matrix makes CI build a firmware with another build switch ([Building](building.md)), or for another board, as well.
+The firmware job is a matrix of these fifteen builds, so an entry added to the matrix makes CI build a firmware with another build switch ([Building](building.md)), or for another board, as well.
 Each entry needs [limits for its size](#the-firmwares-size).
 
 The formatting check and both clang-tidy runs need the LLVM major version named in `tools/llvm-version`.
@@ -398,6 +401,9 @@ A test in which ThreadSanitizer reports a race fails.
 ThreadSanitizer cannot share a build with AddressSanitizer, so the preset has its own build (`build/threads`), optimized as ThreadSanitizer's authors advise, and it builds nothing but `thread_tests`.
 MSVC has no ThreadSanitizer, so on Windows the preset runs in WSL.
 CI runs it in its own macOS job, `Threads, with ThreadSanitizer`.
+The job configures `cmake --preset threads -DBN_TRACE_LEVEL=3` to exercise publication of worker timestamps too.
+The XML tests submit picture and parser batches to the same desktop worker in both orders.
+They check the output of local fallback, including a bad checksum, and cancel either client while the other still owns its data.
 A test that starts threads goes in `thread_tests` (`tests/CMakeLists.txt`), whose tests carry the label `threads`; the preset selects tests by that label.
 
 ThreadSanitizer judges only the accesses a test lets it see, and a test can hide the very race it is meant to find.

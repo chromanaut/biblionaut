@@ -4,7 +4,8 @@ from collections import defaultdict
 
 # TracePart numbers are stable on the wire. Zero also covers older traces.
 SOURCES = {2: "import", 3: "picture"}
-MODES = ("serial", "picture", "import", "both")
+CLIENTS = {"serial": set(), "picture": {"picture"}, "import": {"import"}, "both": {"picture", "import"}}
+MODES = tuple(CLIENTS)
 
 
 def distribution(values):

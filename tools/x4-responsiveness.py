@@ -724,11 +724,24 @@ def refresh_samples(events, start):
     return samples
 
 
+def scheduling_sample(profile, events):
+    sample = scheduling.summarize(events)
+    metrics = sample["metrics"]
+    mode = profile.get("jobs")
+    if mode is not None:
+        require(not metrics.get("job_start_failures"), "worker failed to start")
+        if mode != "serial":
+            require(metrics.get("job_stack_free", 0) > 0, "missing worker stack headroom")
+        require(sample["jobs"].keys() <= scheduling.CLIENTS[mode], "work outside the selected job profile")
+    return sample
+
+
 def check(tool, folder, case, state, delay, device="x4"):
     profile = identify((folder / "boot.bin").read_bytes(), device)
     events = decode(tool, folder)
     memory = (folder / "memory.txt").read_text(encoding="utf-8")
-    trial = dict(profile=profile, scheduling=scheduling.summarize(events), **analyze(events, memory, case, state, delay, device))
+    trial = dict(profile=profile, scheduling=scheduling_sample(profile, events),
+                 **analyze(events, memory, case, state, delay, device))
     if device in LEVEL_PANELS:
         start = next(e["ts"] for e in events if e["name"].startswith("response: start "))
         trial["refreshes"] = refresh_samples(events, start)
@@ -812,7 +825,7 @@ def main():
             require(identify((wake / "boot.bin").read_bytes(), device) == trial["profile"], "wake profile changed")
             events = decode(args.decoder, wake)
             trial["wake"] = check_wake(events, (wake / "memory.txt").read_text(encoding="utf-8"), device)
-            trial["wake"]["scheduling"] = scheduling.summarize(events)
+            trial["wake"]["scheduling"] = scheduling_sample(trial["profile"], events)
             if pressure:
                 pressure_check(wake, trial["wake"], "wake")
             trial["wake_page_at_us"] = trial["wake"]["page_at_us"]

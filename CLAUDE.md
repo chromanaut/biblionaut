@@ -182,9 +182,10 @@ Do not bypass the queue by typing the `cmake` or `docker` command a script would
 
 ### Firmware builds in CI
 
-CI builds each board's firmware twice, once with no build switch and once with the book viewer (`-DBN_BOOK_VIEWER=ON`, the firmware for reading books on a device): the X4 and X3's, the T5's, the PaperS3's, the Metalio E-Ink 4 Plus's, the Eegoread A4's, and the Metalio E-Ink 4's.
+CI builds each board's firmware once with no build switch and once with the book viewer (`-DBN_BOOK_VIEWER=ON`, the firmware for reading books on a device): the X4 and X3's, the T5's, the PaperS3's, the Metalio E-Ink 4 Plus's, the Eegoread A4's, and the Metalio E-Ink 4's.
 The T5, the PaperS3, and the Metalio E-Ink 4 Plus draw on their panels only with a second switch, which their book viewer builds also have (`-DBN_T5_PANEL=ON`, `-DBN_PAPERS3_PANEL=ON`, `-DBN_METALIO4PLUS_PANEL=ON`).
-It builds no firmware with any other build switch (below): neither the device checks nor the other viewers.
+CI also builds the T5 and Metalio E-Ink 4 Plus book viewers with both `-DBN_PICTURE_JOBS=ON` and `-DBN_IMPORT_JOBS=ON`.
+It does not build the standalone device checks or the other viewers.
 When a change touches code that a switch builds, build and test that switch locally; to have CI build a switch as well, add an entry to the matrix of its firmware job, and the build's limits to `app/firmware/size-limits`, without which the job fails.
 
 ### Fuzzing

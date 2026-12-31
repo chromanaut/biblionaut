@@ -180,6 +180,14 @@ bool AddPreset(Preset& preset, std::string_view text, std::string_view folder) {
       preset.families.push_back({{kind, number}, std::string(line)});
       continue;
     }
+    if (word == "runtime-reading") {
+      if (!line.empty()) {
+        preset.error = At(lineNumber, "runtime-reading is a line by itself, with nothing after it");
+        return false;
+      }
+      preset.runtimeReading = true;
+      continue;
+    }
     if (word == "sizes" || word == "ui-sizes") {
       auto& sizes = word == "sizes" ? preset.sizes : preset.uiSizes;
       if (line.empty()) {
@@ -250,11 +258,11 @@ bool AddPreset(Preset& preset, std::string_view text, std::string_view folder) {
     }
     const auto role = std::ranges::find(kRoleNames, word);
     if (role == kRoleNames.end()) {
-      preset.error =
-          At(lineNumber,
-             "a line begins with sizes, ui-sizes, characters, family, outlines, small-capitals, oldstyle-figures, or a "
-             "role (serif, sans, mono, fallback, ui), not '" +
-                 std::string(word) + "'");
+      preset.error = At(lineNumber,
+                        "a line begins with sizes, ui-sizes, runtime-reading, characters, family, outlines, "
+                        "small-capitals, oldstyle-figures, or a "
+                        "role (serif, sans, mono, fallback, ui), not '" +
+                            std::string(word) + "'");
       return false;
     }
     const std::string_view styleWord = FirstWord(line);

@@ -434,8 +434,9 @@ jobs:
       matrix:
         # clang-tidy examines the portable parts in one build for each chip:
         # the X4 and X3's ESP32-C3, the T5's ESP32-S3 and the Metalio E-Ink
-        # 4 Plus's ESP32-S31. The other builds for those chips compile them
-        # with the same options, so their `tidy` is --device-only.
+        # 4 Plus's ESP32-S31. The runtime reader adds font code and changes
+        # reader definitions, so it also gets a full pass. The remaining
+        # builds share their chip's portable options.
         include:
           - name: X4 and X3
             options: ""
@@ -445,6 +446,11 @@ jobs:
             options: -DBN_BOOK_VIEWER=ON
             board: ""
             tidy: --device-only
+          - name: X4 and X3, runtime fonts
+            options: -DBN_BOOK_VIEWER=ON -DBN_RUNTIME_FONTS=ON
+            board: ""
+            variant: runtime
+            tidy: ""
           - name: T5
             options: ""
             board: t5
@@ -536,7 +542,7 @@ jobs:
         uses: ./.github/actions/build
         with:
           options: ${{ env.BOARD_OPTIONS }} ${{ matrix.options }}
-          firmware: ${{ matrix.board || 'x4' }}-${{ matrix.options && 'viewer' || 'default' }}
+          firmware: ${{ matrix.board || 'x4' }}-${{ matrix.variant || matrix.options && 'viewer' || 'default' }}
 
       - name: Check FatFS and the card's driver on the host
         run: tools/check-fatfs.py "$BUILD"

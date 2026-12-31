@@ -441,7 +441,7 @@ class FaceSetting final : public BlockSetting {
   // The optional family table follows draw::FontCatalog's order and lifetime.
   FaceSetting(draw::FontImage& image, FaceMeasure& measure, std::span<const std::uint8_t> families = {}) noexcept;
 
-  // Accepts the reader's choices. Returns false if the image has no regular
+  // Accepts the reader's choices. Returns false if neither source has a regular
   // face in the chosen family at any size, and the setting then answers every
   // question as for a page with no faces. Forgets what it knew of faces.
   [[nodiscard]] bool Choose(const ReadingChoices& choices) noexcept;
@@ -449,10 +449,18 @@ class FaceSetting final : public BlockSetting {
   // Choices() reports the applied class and family number.
   [[nodiscard]] bool Choose(const ReadingChoices& choices, draw::FamilyId family) noexcept;
   draw::FamilyId Family() const noexcept { return family_; }
-  // A run source can change widths outside the catalog. Its selections
-  // and fallback decisions have no persistent layout identity yet.
+  // The mixed control can choose different installed faces. Only the
+  // file-backed reader has a stable identity beyond the image itself.
   std::optional<std::uint32_t> LayoutChecksum() const noexcept {
-    return measure_.RunFaces() ? std::nullopt : catalog_.LayoutChecksum();
+    auto* runs = measure_.RunFaces();
+    const auto image = catalog_.LayoutChecksum();
+    if (!runs || !image) {
+      return image;
+    }
+    if (!fileReading_ || runs->Unavailable() != 0) {
+      return std::nullopt;
+    }
+    return runs->LayoutChecksum(*image);
   }
   const draw::FontCatalog& Catalog() const noexcept { return catalog_; }
 
@@ -463,7 +471,7 @@ class FaceSetting final : public BlockSetting {
     return paragraph_ ? paragraph_->BodySizes(family_) : BodyRange{};
   }
 
-  // Installed sizes, smallest first, and the effective body size.
+  // Installed sizes (emergency fallback steps for file-backed reading), smallest first, and the effective body size.
   std::span<const std::uint16_t> Steps() const noexcept { return std::span(steps_).first(stepCount_); }
   std::uint16_t Size() const noexcept { return size_; }
 
@@ -582,7 +590,9 @@ class FaceSetting final : public BlockSetting {
   // face in the block, or because it could not hold their face.
   std::uint32_t FacesSet() const noexcept { return facesSet_; }
   std::uint32_t RunsGivenUp() const noexcept { return runsGivenUp_; }
-  std::uint32_t RunsNotHeld() const noexcept { return runsNotHeld_; }
+  std::uint32_t RunsNotHeld() const noexcept {
+    return runsNotHeld_ + (fileReading_ ? measure_.RunFaces()->Unavailable() : 0U);
+  }
 
  private:
   // One of the measure's numbers.
@@ -660,6 +670,7 @@ class FaceSetting final : public BlockSetting {
   ReadingChoices choices_;
   std::array<std::uint16_t, kMostSteps> steps_{};
   std::size_t stepCount_ = 0;
+  bool fileReading_ = false;
   std::uint16_t size_ = 0;
   std::array<Number, kMostFaces> numbers_{};
   // How far the lines of the block that MeasureBlock() measured last are moved

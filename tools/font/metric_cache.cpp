@@ -11,11 +11,11 @@ namespace bn::font_tool {
 namespace {
 // A borrowed buffer may still hold a different snapshot size.
 constexpr std::uint32_t Magic(std::size_t bytes) noexcept {
-  return bytes == MetricCache::kWideBytes ? 0x334D4E42U : 0x324D4E42U;  // BNM3 or BNM2
+  return bytes == MetricCache::kWideBytes ? 0x354D4E42U : 0x344D4E42U;  // BNM5 or BNM4
 }
 constexpr std::size_t kHeader = 16;
 constexpr std::size_t kRecord = 12;
-constexpr std::size_t kFonts = 10;
+constexpr std::size_t kFonts = draw::BuiltinFace::kFiles.size();
 constexpr std::size_t kRows = kHeader + kFonts * sizeof(std::uint32_t);
 constexpr std::uint8_t kUsed = 0x80;
 constexpr std::uint8_t kFileMask = 0x7F;

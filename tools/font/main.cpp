@@ -80,6 +80,7 @@ void PrintUsage(const char* program) {
                "         A family line names the following serif or sans faces of that role\n"
                "         in this file. Each named family needs a regular face. The reader\n"
                "         offers them by name in the Typeface row.\n"
+               "         runtime-reading keeps only interface and fallback bitmaps.\n"
                "         An optional ui-sizes line sets separate sizes for screen text.\n"
                "         The roles are serif, sans, mono, fallback and ui. Styles are\n"
                "         regular, italic, bold and bold-italic. The tool looks for a font\n"

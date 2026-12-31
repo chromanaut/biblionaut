@@ -1219,6 +1219,9 @@ Built BuildImage(const Preset& preset) {
                                  std::string(RoleName(file.role)) + " " + std::string(StyleName(file.style)));
       }
     }
+    if (preset.runtimeReading && file.role != draw::FaceRole::kUi && file.role != draw::FaceRole::kFallback) {
+      continue;
+    }
     // The builder reads the font's ligatures and its kerning once each, in
     // the font's own glyph numbers and units, and converts them for each
     // size. It rasterizes a glyph that stands for a ligature and belongs to
@@ -1278,6 +1281,23 @@ Built BuildImage(const Preset& preset) {
       }
       built.faces.push_back(drawn.built);
       faces.push_back(std::move(drawn));
+    }
+  }
+  if (preset.runtimeReading) {
+    for (const auto role : {draw::FaceRole::kUi, draw::FaceRole::kFallback}) {
+      if (std::ranges::none_of(faces,
+                               [role](const auto& face) { return face.built.role == role && face.built.style == 0; })) {
+        built.error = "runtime-reading needs regular interface and fallback faces";
+        return built;
+      }
+    }
+    for (const auto& family : preset.families) {
+      if (std::ranges::none_of(outlines, [&](const auto& face) {
+            return face.built.role == family.id.kind && face.family == family.id.number && face.built.style == 0;
+          })) {
+        built.error = family.name + " needs regular drop-cap outlines for runtime-reading";
+        return built;
+      }
     }
   }
   if (!Write(preset.families, faces, outlines, built.image, built.error)) {

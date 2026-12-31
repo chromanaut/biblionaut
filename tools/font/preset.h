@@ -88,6 +88,7 @@ struct Preset {
   std::vector<FaceFile> faces;
   std::vector<CodePoints> characters;
   std::vector<CodePoints> outlines;
+  bool runtimeReading = false;
   bool smallCapitals = false;
   bool oldstyleFigures = false;
 };

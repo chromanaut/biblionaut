@@ -49,7 +49,7 @@ auto MenuBook() {
   return test::Epub(files);
 }
 
-auto EdgeBook() {
+auto EdgeBook(bool symbols) {
   auto files = test::BookOfChapters(1, 0);
   auto& html = files.back().contents;
   // At 22 and 38 px the inner pair reaches 18 and 47 px. One of
@@ -59,6 +59,11 @@ auto EdgeBook() {
          R"(<b style="font-size:123%">ef</b> <span style="font-size:140%">gh</span></p>)"
          R"(<p><span style="font-family:monospace">12 <b>ZX</b> 34</span> )"
          R"(<span style="font-family:sans-serif">AV</span> ЖΩ²ᴀᵃꝎ₃𐞀 A→B ≤∞ office</p><p>)";
+  if (symbols) {
+    // Each file contributes to the same page. Include a supplementary
+    // symbol and one adjacent to an ordinary letter.
+    html += "A∑ B♈ C☞ D🂡 <b>✓</b> ★ ⚠\uFE0F ☺\uFE0E ";
+  }
   for (int i = 0; i < 20; ++i) {
     html += "Quiet at the office. A soft wind ruffled the flags on the roof. The first flight was late. ";
   }
@@ -164,7 +169,8 @@ auto IllustratedBook() {
 }  // namespace
 
 int main(int argc, char** argv) {
-  const bool edges = argc == 3 && std::string_view(argv[2]) == "--edges";
+  const bool symbols = argc == 3 && std::string_view(argv[2]) == "--symbols";
+  const bool edges = symbols || (argc == 3 && std::string_view(argv[2]) == "--edges");
   const bool handles = argc == 3 && std::string_view(argv[2]) == "--handles";
   const bool pictures = handles || (argc == 3 && std::string_view(argv[2]) == "--pictures");
   const bool scaled = pictures || (argc == 3 && std::string_view(argv[2]) == "--scaled");
@@ -181,7 +187,7 @@ int main(int argc, char** argv) {
   }
   std::ofstream out(argv[1], std::ios::binary);
   const auto page = sizes ? Page::kSizes : (control ? Page::kControl : Page::kMixed);
-  const auto book = edges                       ? EdgeBook()
+  const auto book = edges                       ? EdgeBook(symbols)
                     : runs                      ? RunsBook(scaled, pictures, handles, styles)
                     : mixed || control || sizes ? MixedBook(page, range)
                                                 : (menu ? MenuBook() : (prose ? ProseBook() : IllustratedBook()));

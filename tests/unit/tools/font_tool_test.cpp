@@ -190,6 +190,17 @@ TEST(FontPreset, SeparatesScreenSizesFromReadingSizes) {
   EXPECT_EQ(preset.faces.back().role, bn::draw::FaceRole::kUi);
 }
 
+TEST(FontPreset, RequiresAnExplicitRequestToOmitReadingBitmaps) {
+  const auto installed = ReadPreset("sizes 22 30\nserif regular a.ttf\n", "/p");
+  ASSERT_TRUE(installed.ok) << installed.error;
+  EXPECT_FALSE(installed.runtimeReading);
+  const auto runtime =
+      ReadPreset("runtime-reading\nsizes 22 30\nserif regular a.ttf\nui regular b.ttf\nfallback regular c.ttf\n", "/p");
+  ASSERT_TRUE(runtime.ok) << runtime.error;
+  EXPECT_TRUE(runtime.runtimeReading);
+  EXPECT_EQ(runtime.faces.size(), 3U);
+}
+
 TEST(FontPreset, ReportsWhatIsWrongAndOnWhichLine) {
   const std::vector<std::pair<std::string_view, std::string_view>> wrong = {
       {"", "no sizes are given"},
@@ -197,6 +208,7 @@ TEST(FontPreset, ReportsWhatIsWrongAndOnWhichLine) {
       {"sizes 20\n", "no faces are named"},
       {"sizes 20\n\nserif regular a.ttf\nsizes twenty\n",
        "line 4: a size is a number of pixels from 6 to 96, not 'twenty'"},
+      {"runtime-reading yes\n", "line 1: runtime-reading is a line by itself, with nothing after it"},
       {"sizes 5\n", "line 1: a size"},
       {"sizes 97\n", "line 1: a size"},
       {"sizes 20\nui-sizes 5\n", "line 2: a size"},
@@ -205,8 +217,8 @@ TEST(FontPreset, ReportsWhatIsWrongAndOnWhichLine) {
       {"sizes 20px\n", "line 1: a size"},
       {"sizes -20\n", "line 1: a size"},
       {"sizes 20\nserif regular a.ttf\nSerif regular b.ttf\n",
-       "line 3: a line begins with sizes, ui-sizes, characters, family, outlines, small-capitals, oldstyle-figures, or "
-       "a role"},
+       "line 3: a line begins with sizes, ui-sizes, runtime-reading, characters, family, outlines, small-capitals, "
+       "oldstyle-figures, or a role"},
       {"sizes 20\nserif oblique a.ttf\n", "line 2: a style is regular, italic, bold or bold-italic, not 'oblique'"},
       {"sizes 20\nserif\n", "line 2: a style"},
       {"sizes 20\nserif bold\n", "line 2: no font file is named"},

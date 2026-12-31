@@ -11,6 +11,7 @@
 #include <functional>
 #include <iterator>
 #include <map>
+#include <memory>
 #include <set>
 #include <span>
 #include <string>
@@ -19,16 +20,24 @@
 #include <vector>
 
 #include "app/viewers.h"
+#include "book_runs.h"
 #include "books/workspace.h"
+#include "core/byte_map.h"
 #include "core/display.h"
 #include "core/endian.h"
 #include "core/input.h"
+#include "core/nor_flash.h"
 #include "core/utf8.h"
+#include "draw/builtin_face.h"
 #include "draw/face_plan.h"
 #include "draw/font.h"
+#include "draw/glyph_store.h"
+#include "epub/memory_budget.h"
+#include "font/metric_cache.h"
 #include "font/paragraph_selection.h"
 #include "font/paragraph_trial.h"
 #include "font/reader_measure.h"
+#include "font/runtime_face.h"
 #include "font/size_metrics.h"
 #include "layout/chapter_pager.h"
 #include "layout/face_measure.h"
@@ -53,6 +62,147 @@ using Placed = bn::ui::GlyphPanel::Placed;
 std::vector<std::uint8_t> Read(const fs::path& path) {
   std::ifstream input(path, std::ios::binary);
   return {std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>()};
+}
+
+std::vector<fs::path> Books() {
+  std::vector<fs::path> books;
+  for (const auto& entry : fs::recursive_directory_iterator(BN_TEST_CORPUS)) {
+    if (entry.path().extension() == ".epub") {
+      books.push_back(entry.path());
+    }
+  }
+  std::ranges::sort(books);
+  return books;
+}
+
+struct Coverage {
+  std::size_t books = 0;
+  std::size_t pages = 0;
+  std::size_t runtime = 0;
+  std::size_t fallback = 0;
+};
+
+// Keep the files and flash, but discard every borrowed table and RAM
+// picture at restart. The viewer must recreate both the position and
+// the whole screen, including the interface and any inline pictures.
+void CheckBook(const fs::path& path, std::vector<std::uint8_t>& pack, FT_Library library, std::size_t psram,
+               Coverage& total) {
+  SCOPED_TRACE(path.filename().string());
+  const auto bytes = std::span(pack).subspan(bn::draw::BuiltinFace::kStoreAt);
+  std::ranges::fill(bytes, 0xff);
+  bn::core::MemoryNorFlash flash(bytes);
+  bn::core::MemoryByteMap map(pack, bn::draw::BuiltinFace::kPageBytes, psram == 0 ? 25 : 64);
+  Fixture trial;
+  trial.image = pack;
+  trial.display.turn = bn::core::PanelTurn::kClockwise;
+  trial.budget = bn::epub::BudgetForPsram(psram);
+  if (psram == 0) {
+    trial.display.Resize({.width = 800, .height = 480});
+    trial.placementLimit = font::FontBudget::kSmallReaderPlacements;
+    trial.giveUpMemory = true;
+  } else {
+    trial.display.Resize({.width = 960, .height = 540});
+  }
+  trial.pageChrome = true;
+  trial.margin = bn::reader::kBookMargin;
+  trial.layoutDuringRefresh = []() noexcept { return false; };
+  const auto book = Read(path);
+  ASSERT_FALSE(book.empty());
+  trial.storage.Put(Fixture::EpubOf("book"), book);
+
+  std::string saved;
+  std::vector<std::uint8_t> screen;
+  Coverage sample;
+  for (const bool resume : {false, true}) {
+    bn::draw::GlyphStore store;
+    ASSERT_EQ(store.Open(flash), bn::draw::GlyphStoreStatus::kOk);
+    std::array<std::uint8_t, font::MetricCache::kWideBytes> storage{};
+    font::MetricCache metrics(storage, font::MetricCache::Policy::kFifo, 30, &store);
+    metrics.Clear();
+    bn::test::BookRuns source(map, store, library);
+    source.runs.Configure(psram);
+    source.metrics = &metrics;
+    source.preferBody = true;
+    source.retention = font::PageGlyphs::Retention::kAcrossPages;
+    trial.runFaces = &source.runs;
+    trial.runPictureBytes = source.runs.PageBytes();
+    trial.Start();
+    source.viewer = trial.viewer;
+    trial.switcher->UseGlyphSource(source);
+    trial.Settle();
+    if (!resume && trial.viewer->PageNote() == BookViewer::Note::kBookNotOpened &&
+        trial.viewer->WhyNotOpened() == BookViewer::NotOpened::kNothingToShow) {
+      EXPECT_EQ(path.filename(), "svg-in-spine.epub");
+      trial.Stop();
+      std::printf("no readable spine: %s\n", path.filename().string().c_str());
+      return;
+    }
+    if (resume) {
+      EXPECT_EQ(trial.Where(), saved);
+      EXPECT_EQ(trial.display.shownLevels, screen);
+    }
+    for (int page = 0; page < (resume ? 1 : 100); ++page) {
+      if (page != 0) {
+        trial.Go(bn::core::Button::kDown);
+        if (trial.Where() == saved) {
+          break;
+        }
+      }
+      ASSERT_TRUE(trial.viewer->HasPage()) << trial.AllLines();
+      ASSERT_EQ(trial.viewer->PageNote(), BookViewer::Note::kNone);
+      for (const auto& glyph : trial.viewer->Glyphs()) {
+        if (glyph.kind == Placed::Kind::kStored) {
+          EXPECT_FALSE(source.Picture(glyph.picture).empty());
+        }
+      }
+      if (!resume) {
+        ++sample.pages;
+        sample.runtime += source.coverage.bookRuntime;
+        sample.fallback += source.coverage.fallback;
+        EXPECT_EQ(source.coverage.installed, source.coverage.interface + source.coverage.fallback);
+        saved = trial.Where();
+        screen = trial.display.shownLevels;
+      }
+    }
+    EXPECT_EQ(source.runs.Unavailable(), 0U);
+    trial.Wait(BookViewer::kSaveAfterUs + 20000);
+    trial.Stop();
+  }
+  EXPECT_EQ(map.MappedBytes(), 0U);
+  // The default files lack full Chinese, Hebrew and Arabic coverage.
+  // Both editions of Moby-Dick include a short passage in Hebrew.
+  const auto name = path.filename();
+  if (name == "pg2701-images-3.epub" || name == "herman-melville_moby-dick.epub") {
+    EXPECT_LE(sample.fallback, 3U);
+  } else if (name != "pg24264-images-3.epub" && name != "israelsailing.epub" &&
+             name != "regime-anticancer-arabic.epub") {
+    EXPECT_EQ(sample.fallback, 0U);
+  }
+  ++total.books;
+  total.pages += sample.pages;
+  total.runtime += sample.runtime;
+  total.fallback += sample.fallback;
+  std::printf("%zu pages, %zu runtime, %zu fallback: %s\n", sample.pages, sample.runtime, sample.fallback,
+              path.filename().string().c_str());
+}
+
+TEST(RuntimeCoverage, TurnsAndResumesWithFileFaces) {
+  FT_Library library = nullptr;
+  ASSERT_EQ(FT_Init_FreeType(&library), 0);
+  const std::unique_ptr<FT_LibraryRec_, decltype(&FT_Done_FreeType)> close(library, FT_Done_FreeType);
+  auto pack = Read(fs::path(BN_TEST_BUILD) / "builtin/fonts.bin");
+  ASSERT_EQ(pack.size(), bn::draw::BuiltinFace::kPartitionBytes);
+  const auto books = Books();
+  for (const auto psram : {0U, 8388608U}) {
+    SCOPED_TRACE(psram);
+    Coverage total;
+    for (const auto& path : books) {
+      ASSERT_NO_FATAL_FAILURE(CheckBook(path, pack, library, psram, total));
+    }
+    EXPECT_GT(total.runtime, 0U);
+    std::printf("PSRAM %u: %zu books, %zu pages, %zu runtime, %zu fallback\n", psram, total.books, total.pages,
+                total.runtime, total.fallback);
+  }
 }
 
 Glyphs Required(const FacePlan& plan, std::string_view text) {
@@ -450,13 +600,7 @@ TEST(ReaderCoverage, ComparesSeedsOnUnseenCollections) {
   ASSERT_EQ(measure.Seed(seed), fixed.size());
   ASSERT_EQ(SeedBytes(plan, ReaderMeasure::kSeedText), seed.size());
 
-  std::vector<fs::path> books;
-  for (const auto& entry : fs::recursive_directory_iterator(BN_TEST_CORPUS)) {
-    if (entry.path().extension() == ".epub") {
-      books.push_back(entry.path());
-    }
-  }
-  std::ranges::sort(books);
+  const auto books = Books();
   std::printf("books=%zu fixed glyphs=%zu bytes=%zu sample-bytes=%zu\n", books.size(), fixed.size(), seed.size(),
               ReaderMeasure::kSeedText.size());
   Probe probe(plan, measure, fixed);

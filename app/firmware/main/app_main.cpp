@@ -21,7 +21,9 @@
 #include "core/heap.h"
 #include "crash_test.h"
 #include "gray_check.h"
-#ifdef BN_GLYPH_TRIAL
+#ifdef BN_INTERACTIVE_FONTS
+#include "reader_fonts.h"
+#elif defined(BN_GLYPH_TRIAL)
 #include "glyph_trial.h"
 #endif
 #include "hw/platform.h"
@@ -148,6 +150,13 @@ extern "C" void app_main() {
     return;
   }
   static bn::reader::App app(bn::app::DefaultServices(workload.Input(), bn::hw::WhyStarted()));
+#elif defined(BN_INTERACTIVE_FONTS)
+  auto* fonts = bn::firmware::OpenReaderFonts();
+  if (!fonts) {
+    esp_rom_printf("Reader fonts unavailable. Install the matching builtin-fonts partition.\n");
+    return;
+  }
+  static bn::reader::App app(bn::app::DefaultServices(bn::hw::SystemInput(), bn::hw::WhyStarted(), *fonts));
 #elif defined(BN_RUNTIME_BOOK)
   auto* fonts = bn::firmware::PrepareRuntimeFonts();
   if (!fonts) {
@@ -257,6 +266,13 @@ extern "C" void app_main() {
   if (!workload.Attach(app, bn::reader::ViewBookSwitcher(app, kBookTour, "", std::nullopt, true, 0))) {
     return;
   }
+#elif defined(BN_INTERACTIVE_FONTS)
+  auto* switcher = bn::reader::ViewBookSwitcher(app, kBookTour, "", std::nullopt, true, {});
+  if (!switcher) {
+    esp_rom_printf("There is not enough memory for the book viewer.\n");
+    return;
+  }
+  bn::firmware::ConfigureReaderFonts(*switcher, app.Device().heapPsramBytes);
 #elif defined(BN_GLYPH_TRIAL)
   auto* switcher = bn::reader::ViewBookSwitcher(app, kBookTour, "", std::nullopt, true, {});
   if (switcher == nullptr) {
@@ -300,9 +316,15 @@ extern "C" void app_main() {
   }
 #endif
   app.Start();
-#ifdef BN_GLYPH_TRIAL
+#ifdef BN_INTERACTIVE_FONTS
+  if (!bn::firmware::StartReaderFonts(*switcher, app.Stream(), app.Device().heapPsramBytes)) {
+    app.Stream().SendText("book: cannot start runtime fonts");
+    app.Flush();
+    return;
+  }
+#elif defined(BN_GLYPH_TRIAL)
   // Give the reader first choice of the heap's large blocks.
-#if defined(BN_RUNTIME_BOOK) && !defined(CONFIG_SPIRAM) && !defined(BN_LIVE_FONTS)
+#if defined(BN_RUNTIME_BOOK) && !defined(CONFIG_SPIRAM)
   if (switcher->WorkspaceBytes() == 0) {
     app.Stream().SendText("runtime trial: no workspace");
     app.Flush();

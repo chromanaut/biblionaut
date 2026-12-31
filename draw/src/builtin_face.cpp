@@ -78,9 +78,9 @@ FontStatus BuiltinFace::Locate(core::ByteMap& partition, std::size_t index, File
   }
   bool good = core::LoadLe32(directory, 0) == kMagic &&
               core::LoadLe32(directory, kDirectoryBytes - 4) == core::Crc32(directory.first(kDirectoryBytes - 4));
-  std::array<Location, kFaces.size()> slots{};
+  std::array<Location, kFiles.size()> slots{};
   std::size_t next = kFirstPage;
-  for (std::size_t i = 0; i < kFaces.size(); ++i) {
+  for (std::size_t i = 0; i < kFiles.size(); ++i) {
     const auto start = core::LoadLe16(directory, 4 + i * 4);
     const auto pages = core::LoadLe16(directory, 6 + i * 4);
     good = good && start == next && pages > 0 && pages <= kMaxPages;
@@ -103,11 +103,11 @@ FontStatus BuiltinFace::Locate(core::ByteMap& partition, std::size_t index, File
 FontStatus BuiltinFace::OpenImpl(core::ByteMap& partition, FaceId id, FileChecks* checks,
                                  std::optional<std::uint32_t> expected) noexcept {
   Close();
-  const auto found = std::ranges::find(kFaces, id);
-  if (partition.Size() != kPartitionBytes || found == kFaces.end()) {
+  const auto found = std::ranges::find(kFiles, id);
+  if (partition.Size() != kPartitionBytes || found == kFiles.end()) {
     return FontStatus::kBadImage;
   }
-  const auto index = static_cast<std::size_t>(found - kFaces.begin());
+  const auto index = static_cast<std::size_t>(found - kFiles.begin());
   Location location{};
   const auto status = Locate(partition, index, checks, location);
   if (status != FontStatus::kOk) {

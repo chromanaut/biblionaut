@@ -257,15 +257,15 @@ TEST_F(BuiltinPack, RejectsBadDirectoryEvenWhenOpeningADifferentFace) {
   core::StoreLe16(dir, last, first);
   core::StoreLe16(dir, last + 2, 0);
   reject();
-  core::StoreLe16(dir, last + 2, 11);  // More than one mapping permits.
+  core::StoreLe16(dir, last + 2, BuiltinFace::kMaxPages + 1);  // More than one mapping permits.
   reject();
 
   // Individually valid spans must still stop before the writable MiB.
   std::uint16_t page = BuiltinFace::kFirstPage;
-  for (std::size_t i = 0; i < BuiltinFace::kFaces.size(); ++i) {
+  for (std::size_t i = 0; i < BuiltinFace::kFiles.size(); ++i) {
     core::StoreLe16(dir, 4 + i * 4, page);
-    core::StoreLe16(dir, 6 + i * 4, 9);
-    page += 9;
+    core::StoreLe16(dir, 6 + i * 4, BuiltinFace::kMaxPages);
+    page = static_cast<std::uint16_t>(page + BuiltinFace::kMaxPages);
   }
   reject();
 }
@@ -338,7 +338,7 @@ TEST_F(BuiltinPack, MeasuresAndDrawsEveryMappedGlyphInTheReaderWorkspace) {
   font::GlyphWork glyph;
   font::Picture picture;
   work.BindForDrawing(glyph, picture);
-  for (const auto id : BuiltinFace::kFaces) {
+  for (const auto id : BuiltinFace::kFiles) {
     BuiltinFace builtin;
     ASSERT_TRUE(builtin.Open(map, id));
     const auto& plan = builtin.Plan();
@@ -347,9 +347,16 @@ TEST_F(BuiltinPack, MeasuresAndDrawsEveryMappedGlyphInTheReaderWorkspace) {
     ASSERT_EQ(FT_New_Memory_Face(library, file.data(), static_cast<FT_Long>(file.size()), 0, &source), 0);
     const std::unique_ptr<FT_FaceRec_, decltype(&FT_Done_Face)> close(source, FT_Done_Face);
     ASSERT_TRUE(plan.HasHintMap());
-    EXPECT_TRUE(plan.LightHint(plan.FontGlyph(plan.Index('x'))));
-    EXPECT_FALSE(plan.LightHint(plan.FontGlyph(plan.Index(U'Ж'))));
-    EXPECT_FALSE(plan.LightHint(plan.FontGlyph(plan.Index(U'²'))));
+    if (id.family.kind != FaceRole::kFallback) {
+      EXPECT_TRUE(plan.LightHint(plan.FontGlyph(plan.Index('x'))));
+      EXPECT_FALSE(plan.LightHint(plan.FontGlyph(plan.Index(U'Ж'))));
+      EXPECT_FALSE(plan.LightHint(plan.FontGlyph(plan.Index(U'²'))));
+    } else {
+      constexpr std::array kSamples{U'∑', U'♈', U'☞'};
+      const auto sample = plan.Index(kSamples[id.family.number]);
+      ASSERT_NE(sample, 0U);
+      EXPECT_FALSE(plan.LightHint(plan.FontGlyph(sample)));
+    }
     const bool upright = !font::IsItalic(source);
     for (const auto pixels : {18U, 30U, 47U}) {
       ASSERT_EQ(FT_Set_Pixel_Sizes(source, 0, pixels), 0);
@@ -379,7 +386,7 @@ TEST_F(BuiltinPack, MapsEveryCharacterInEachTrueTypeFile) {
   FT_Library library = nullptr;
   ASSERT_EQ(FT_Init_FreeType(&library), 0);
   const std::unique_ptr<FT_LibraryRec_, decltype(&FT_Done_FreeType)> closeLibrary(library, FT_Done_FreeType);
-  for (const auto id : BuiltinFace::kFaces) {
+  for (const auto id : BuiltinFace::kFiles) {
     BuiltinFace builtin;
     ASSERT_TRUE(builtin.Open(map, id));
     const auto& plan = builtin.Plan();
@@ -393,7 +400,7 @@ TEST_F(BuiltinPack, MapsEveryCharacterInEachTrueTypeFile) {
       EXPECT_EQ(plan.FontGlyph(plan.Index(static_cast<std::uint32_t>(code))), glyph) << code;
       ++count;
     }
-    EXPECT_GT(count, 2900U);
+    EXPECT_GT(count, id.family.kind == FaceRole::kFallback ? 100U : 2900U);
   }
 }
 

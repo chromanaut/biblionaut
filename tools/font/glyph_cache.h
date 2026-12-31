@@ -25,6 +25,12 @@ struct FontBudget {
   std::uint16_t metricSlots = 3;
   std::uint16_t selection = 40;
 
+  // Each retained plan uses two of the device's 32 mapping slots.
+  // Leave at least twelve for installed faces, outlines and a temporary
+  // file. Small readers also have a much smaller virtual address window.
+  static constexpr std::size_t kMostPlans = 10;
+  std::size_t Plans() const noexcept { return metricSlots < kMostPlans ? metricSlots : kMostPlans; }
+
   // Leave internal RAM alone on the small profile. The remaining
   // profiles keep 8, 16, 24 or 32 KiB of SD indexes plus sector tags.
   std::size_t CardIndexPages() const noexcept { return metricSlots == 3 ? 0 : 2U * metricSlots; }

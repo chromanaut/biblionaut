@@ -123,6 +123,8 @@ bool FamiliesGood(std::span<const std::uint8_t> head, std::size_t faces, std::si
     }
     ++counts[record[0]];
   }
+  // A regular bitmap face carries a pixel size here, a regular outline
+  // face its units per em. A file-backed family can have only the latter.
   std::array<std::array<bool, kMostFontFamilies>, 2> regular{};
   for (std::size_t i = 0; i < faces + outlines; ++i) {
     const auto at = i < faces ? kHeaderBytes + i * kFaceBytes : HeadBytes(faces, i - faces);
@@ -134,7 +136,7 @@ bool FamiliesGood(std::span<const std::uint8_t> head, std::size_t faces, std::si
       }
     } else if (number >= counts[kind]) {
       return false;
-    } else if (i < faces && head[at + 1] == 0 && LoadLe16(head, at + 2) != 0) {
+    } else if (head[at + 1] == 0 && LoadLe16(head, at + 2) != 0) {
       regular[kind][number] = true;
     }
   }

@@ -40,7 +40,7 @@ bool Add(std::span<std::uint8_t> pack, std::size_t index, const char* path, std:
   // The installed raster preset limits flash use. A scalable face needs
   // only a mapping for each character, independent of the reading size.
   constexpr std::array<bn::font_tool::CodePoints, 2> kScalars{{{0, 0xD7FF}, {0xE000, 0x10FFFF}}};
-  const auto role = BuiltinFace::kFaces[index].family.kind;
+  const auto role = BuiltinFace::kFiles[index].family.kind;
   std::vector<std::uint8_t> file;
   bn::font_tool::SizeMetrics metrics;
   const bool variants = role == FaceRole::kSerif || role == FaceRole::kSans;
@@ -48,7 +48,9 @@ bool Add(std::span<std::uint8_t> pack, std::size_t index, const char* path, std:
       !metrics.Open(file, role, kScalars, {}, {.smallCapitals = variants, .oldstyleFigures = variants})) {
     return false;
   }
-  const auto plan = metrics.PlanImage(HintCharacter);
+  const bool symbols = role == FaceRole::kFallback;
+  const auto plan = metrics.PlanImage(
+      symbols ? +[](std::uint32_t c) { return c == ' ' || c == 'x' || c == '-' || c == 0x2010; } : HintCharacter);
   bn::draw::FacePlan mapped;
   if (!mapped.Bind(file, plan)) {
     return false;
@@ -78,8 +80,10 @@ bool Add(std::span<std::uint8_t> pack, std::size_t index, const char* path, std:
   bn::core::StoreLe32(slot, 12, static_cast<std::uint32_t>(plan.size()));
   // A block needs its line box before the first word reaches the setter.
   const auto rows = slot.subspan(20, BuiltinFace::kMetricsBytes);
+  // Symbol files have no Latin seed. Keep their space and line box
+  // so warm measurements need no file mapping.
   for (auto size = BuiltinFace::kFirstSize; size <= BuiltinFace::kLastSize; ++size) {
-    if (metrics.PrepareParagraph(size, kText, BuiltinFace::kBaseCount,
+    if (metrics.PrepareParagraph(size, symbols ? " " : kText, BuiltinFace::kBaseCount,
                                  bn::font_tool::SizeMetrics::Coverage::kReplace) !=
         bn::font_tool::SizeMetrics::Preparation::kReady) {
       return false;
@@ -142,8 +146,8 @@ bool Add(std::span<std::uint8_t> pack, std::size_t index, const char* path, std:
 }  // namespace
 
 int main(int argc, char** argv) {
-  if (argc != 4) {
-    std::fprintf(stderr, "usage: bn-builtin-pack IMAGE NOTO_DIR OUT\n");
+  if (argc != 4 && argc != 5) {
+    std::fprintf(stderr, "usage: bn-builtin-pack IMAGE NOTO_DIR OUT [UPDATE]\n");
     return 1;
   }
   std::vector<std::uint8_t> pack;
@@ -160,11 +164,13 @@ int main(int argc, char** argv) {
   bn::core::StoreLe32(directory, 0, BuiltinFace::kMagic);
   std::size_t page = BuiltinFace::kFirstPage;
   constexpr std::array kFamilies{"NotoSerif", "NotoSans", "NotoSansMono"};
+  constexpr std::array kSymbols{"NotoSansMath", "NotoSansSymbols", "NotoSansSymbols2"};
   constexpr std::array kStyles{"Regular", "Bold", "Italic", "BoldItalic"};
-  for (std::size_t i = 0; i < BuiltinFace::kFaces.size(); ++i) {
-    const auto id = BuiltinFace::kFaces[i];
-    const auto path =
-        std::string(argv[2]) + "/" + kFamilies[std::to_underlying(id.family.kind)] + "-" + kStyles[id.style] + ".ttf";
+  for (std::size_t i = 0; i < BuiltinFace::kFiles.size(); ++i) {
+    const auto id = BuiltinFace::kFiles[i];
+    const auto family = id.family.kind == FaceRole::kFallback ? kSymbols[id.family.number]
+                                                              : kFamilies[std::to_underlying(id.family.kind)];
+    const auto path = std::string(argv[2]) + "/" + family + "-" + kStyles[id.style] + ".ttf";
     if (!Add(pack, i, path.c_str(), page)) {
       std::fprintf(stderr, "Cannot prepare a built-in font slot for %s.\n", path.c_str());
       return 1;
@@ -173,17 +179,25 @@ int main(int argc, char** argv) {
   bn::core::StoreLe32(directory, directory.size() - 4, bn::core::Crc32(directory.first(directory.size() - 4)));
   bn::core::MemoryByteMap map(pack);
   BuiltinFace check;
-  for (const auto id : BuiltinFace::kFaces) {
+  for (const auto id : BuiltinFace::kFiles) {
     if (!check.Open(map, id)) {
       std::fprintf(stderr, "Cannot reopen a built-in font.\n");
       return 1;
     }
   }
-  std::ofstream out(argv[3], std::ios::binary);
-  out.write(reinterpret_cast<const char*>(pack.data()), static_cast<std::streamsize>(pack.size()));
-  out.close();
-  if (!out) {
-    std::fprintf(stderr, "Cannot write %s.\n", argv[3]);
+  // The update ends on the erase boundary immediately before the glyph
+  // store. It is the same pack, with no writes to the last MiB.
+  const auto write = [&](const char* path, std::size_t length) {
+    std::ofstream out(path, std::ios::binary);
+    out.write(reinterpret_cast<const char*>(pack.data()), static_cast<std::streamsize>(length));
+    out.close();
+    if (!out) {
+      std::fprintf(stderr, "Cannot write %s.\n", path);
+      return false;
+    }
+    return true;
+  };
+  if (!write(argv[3], pack.size()) || (argc == 5 && !write(argv[4], BuiltinFace::kStoreAt))) {
     return 1;
   }
   return 0;

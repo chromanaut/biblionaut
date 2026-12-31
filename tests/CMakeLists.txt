@@ -611,15 +611,17 @@ if(BN_FONT_TOOL)
   set(bn_handles_book "${CMAKE_BINARY_DIR}/handles.epub")
   set(bn_pictures_book "${CMAKE_BINARY_DIR}/pictures.epub")
   set(bn_scaled_book "${CMAKE_BINARY_DIR}/scaled.epub")
+  set(bn_symbols_book "${CMAKE_BINARY_DIR}/symbols.epub")
   set(bn_edges_book "${CMAKE_BINARY_DIR}/edges.epub")
   set(bn_styles_book "${CMAKE_BINARY_DIR}/styles.epub")
   set(bn_runs_book "${CMAKE_BINARY_DIR}/runs.epub")
   set(bn_menu_book "${CMAKE_BINARY_DIR}/menu.epub")
-  add_custom_command(OUTPUT "${bn_handles_book}" "${bn_pictures_book}" "${bn_scaled_book}" "${bn_runs_book}" "${bn_styles_book}" "${bn_edges_book}" "${bn_sizes_book}" "${bn_range_book}" "${bn_menu_book}"
+  add_custom_command(OUTPUT "${bn_handles_book}" "${bn_pictures_book}" "${bn_scaled_book}" "${bn_runs_book}" "${bn_styles_book}" "${bn_symbols_book}" "${bn_edges_book}" "${bn_sizes_book}" "${bn_range_book}" "${bn_menu_book}"
     COMMAND bn-reader-book "${bn_handles_book}" --handles
     COMMAND bn-reader-book "${bn_pictures_book}" --pictures
     COMMAND bn-reader-book "${bn_scaled_book}" --scaled
     COMMAND bn-reader-book "${bn_edges_book}" --edges
+    COMMAND bn-reader-book "${bn_symbols_book}" --symbols
     COMMAND bn-reader-book "${bn_styles_book}" --styles
     COMMAND bn-reader-book "${bn_runs_book}" --runs
     COMMAND bn-reader-book "${bn_sizes_book}" --sizes
@@ -627,12 +629,14 @@ if(BN_FONT_TOOL)
     COMMAND bn-reader-book "${bn_range_book}" --range
     DEPENDS bn-reader-book VERBATIM)
   add_custom_target(reader-book DEPENDS "${bn_reader_book}" "${bn_runtime_book}" "${bn_mixed_book}" "${bn_control_book}"
-    "${bn_sizes_book}" "${bn_range_book}" "${bn_menu_book}" "${bn_runs_book}" "${bn_styles_book}" "${bn_edges_book}" "${bn_scaled_book}" "${bn_pictures_book}" "${bn_handles_book}")
+    "${bn_sizes_book}" "${bn_range_book}" "${bn_menu_book}" "${bn_runs_book}" "${bn_styles_book}" "${bn_symbols_book}" "${bn_edges_book}" "${bn_scaled_book}" "${bn_pictures_book}" "${bn_handles_book}")
   # Use the same builder as builtin-fonts with only a few installed letters.
   set(bn_test_pack "${CMAKE_BINARY_DIR}/builtin-test.bin")
   set(bn_test_preset "${CMAKE_CURRENT_SOURCE_DIR}/builtin.preset")
   set(bn_test_files "${BN_FONTS_DIR}/noto/NotoSerif-Regular.ttf" "${BN_FONTS_DIR}/noto/NotoSans-Regular.ttf"
-                    "${BN_FONTS_DIR}/noto/NotoSansMono-Regular.ttf")
+                    "${BN_FONTS_DIR}/noto/NotoSansMono-Regular.ttf" "${BN_FONTS_DIR}/noto/NotoSansMono-Bold.ttf")
+  set(bn_test_symbols "${BN_FONTS_DIR}/noto/NotoSansMath-Regular.ttf" "${BN_FONTS_DIR}/noto/NotoSansSymbols-Regular.ttf"
+                      "${BN_FONTS_DIR}/noto/NotoSansSymbols2-Regular.ttf")
   set(bn_test_styles)
   foreach(family IN ITEMS Serif Sans)
     foreach(style IN ITEMS Bold Italic BoldItalic)
@@ -643,7 +647,7 @@ if(BN_FONT_TOOL)
     BYPRODUCTS "${CMAKE_BINARY_DIR}/builtin-test.bnfn"
     COMMAND bn-font build "${bn_test_preset}" --fonts "${BN_FONTS_DIR}" --out "${CMAKE_BINARY_DIR}/builtin-test.bnfn"
     COMMAND bn-builtin-pack "${CMAKE_BINARY_DIR}/builtin-test.bnfn" "${BN_FONTS_DIR}/noto" "${bn_test_pack}"
-    DEPENDS bn-font bn-builtin-pack "${bn_test_preset}" ${bn_test_files} ${bn_test_styles} "${BN_FONTS_DIR}/barlow/Barlow-Regular.ttf"
+    DEPENDS bn-font bn-builtin-pack "${bn_test_preset}" ${bn_test_files} ${bn_test_styles} ${bn_test_symbols} "${BN_FONTS_DIR}/barlow/Barlow-Regular.ttf"
     VERBATIM)
   set(bn_scaled_image "${CMAKE_BINARY_DIR}/scaled-control.bnfn")
   add_custom_command(OUTPUT "${bn_scaled_image}"
@@ -677,13 +681,21 @@ if(BN_FONT_TOOL)
     "BN_TEST_HANDLES_BOOK=\"${bn_handles_book}\""
     "BN_TEST_PICTURES_BOOK=\"${bn_pictures_book}\""
     "BN_TEST_SCALED_IMAGE=\"${bn_scaled_image}\"")
-  target_compile_definitions(font_reader_tests PRIVATE "BN_TEST_EDGES_BOOK=\"${bn_edges_book}\""
+  target_compile_definitions(font_reader_tests PRIVATE "BN_TEST_SYMBOLS_BOOK=\"${bn_symbols_book}\"" "BN_TEST_EDGES_BOOK=\"${bn_edges_book}\""
     "BN_TEST_EDGES_IMAGE=\"${bn_edges_image}\"")
   target_compile_definitions(font_reader_tests PRIVATE "BN_TEST_STYLES_BOOK=\"${bn_styles_book}\"")
   target_compile_definitions(font_reader_tests PRIVATE "BN_TEST_RUNS_BOOK=\"${bn_runs_book}\"")
   target_compile_definitions(font_reader_tests PRIVATE "BN_TEST_MENU_BOOK=\"${bn_menu_book}\"")
   target_compile_definitions(font_reader_tests PRIVATE "BN_TEST_PACK=\"${bn_test_pack}\"")
-  add_dependencies(font_reader_tests reader-plan reader-book test-font-pack)
+  target_compile_definitions(font_reader_tests PRIVATE "BN_RUNTIME_PACK=\"${CMAKE_BINARY_DIR}/builtin/fonts.bin\"")
+  target_compile_definitions(font_reader_tests PRIVATE "BN_RUNTIME_UPDATE=\"${CMAKE_BINARY_DIR}/builtin/fonts-update.bin\"")
+  add_dependencies(font_reader_tests reader-plan reader-book test-font-pack builtin-fonts)
+  foreach(image IN ITEMS fonts.bin fonts-update.bin installed.bnfn)
+    add_test(NAME e2e.RuntimeImage.${image} COMMAND ${CMAKE_COMMAND}
+      "-DIMAGE=${CMAKE_BINARY_DIR}/builtin/${image}" "-DOUT=${CMAKE_CURRENT_BINARY_DIR}/check-${image}"
+      -DPARTITION_BYTES=0xe00000 -DREQUIRE_BUILTINS=ON -P "${PROJECT_SOURCE_DIR}/app/firmware/fonts_image.cmake")
+  endforeach()
+  set_tests_properties(e2e.RuntimeImage.installed.bnfn PROPERTIES WILL_FAIL TRUE)
   # The corpus comparison needs the complete default image. Keep it
   # separate from the unit tests, which build just the faces they use.
   # Every build compiles it, so that a change to the viewer cannot break
@@ -697,7 +709,7 @@ if(BN_FONT_TOOL)
       "BN_TEST_CORPUS=\"${PROJECT_SOURCE_DIR}/corpus\""
       "BN_TEST_BUILD=\"${CMAKE_BINARY_DIR}\""
       "BN_TEST_NOTO_DIR=\"${BN_FONTS_DIR}/noto\"")
-    add_dependencies(bn-reader-coverage reader-plan)
+    add_dependencies(bn-reader-coverage reader-plan builtin-fonts)
   endif()
   # Compare the three X4 preparation paths before embedding their results.
   add_test(NAME e2e.FontParagraph

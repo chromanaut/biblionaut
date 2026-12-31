@@ -1,5 +1,15 @@
 #include "hw/platform.h"
 
+#ifdef BN_MEMORY_PANEL
+#include <algorithm>
+#include <cstdint>
+#include <memory>
+#include <new>
+#include <span>
+
+#include "hw/level_frames.h"
+#endif
+
 #include "core/display.h"
 #include "core/power.h"
 #include "device_config.h"
@@ -36,9 +46,52 @@ namespace {
 
 constexpr core::DisplaySize kPanelSize = {.width = 960, .height = 540};
 
+#ifdef BN_MEMORY_PANEL
+// The font workload still passes every strip through LevelPanel at the
+// T5's reading orientation. Reserve both frame buffers but never touch
+// the panel power supply or start a scan.
+class MemoryLevels final : public LevelController {
+ public:
+  core::DisplaySize Size() const noexcept override { return kPanelSize; }
+  core::PanelTurn ReadingTurn() const noexcept override { return core::PanelTurn::kClockwise; }
+  bool Start() noexcept override {
+    if (!frames_) {
+      frames_.reset(new (std::nothrow) std::uint8_t[2 * kFrame]);
+    }
+    if (frames_) {
+      std::fill_n(frames_.get(), 2 * kFrame, 0xFF);
+    }
+    return frames_ != nullptr;
+  }
+  std::span<std::uint8_t> NextImage() noexcept override {
+    return frames_ ? std::span(frames_.get(), kFrame) : std::span<std::uint8_t>{};
+  }
+  bool StartRefresh(core::RefreshMode) noexcept override {
+    if (!frames_) {
+      return false;
+    }
+    std::copy_n(frames_.get(), kFrame, frames_.get() + kFrame);
+    return true;
+  }
+  bool Busy() noexcept override { return false; }
+  bool LastSent() const noexcept override { return frames_ != nullptr; }
+  bool Sleep() noexcept override {
+    frames_.reset();
+    return true;
+  }
+
+ private:
+  static constexpr std::size_t kFrame = LevelRowBytes(kPanelSize.width) * kPanelSize.height;
+  std::unique_ptr<std::uint8_t[]> frames_;
+};
+#endif
+
 LevelController& Levels() noexcept {
 #if BN_T5_PANEL
   return T5Panel();
+#elif defined(BN_MEMORY_PANEL)
+  static MemoryLevels instance;
+  return instance;
 #else
   static AbsentLevels instance(kPanelSize);
   return instance;

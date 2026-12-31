@@ -33,8 +33,8 @@ class MetricCache {
   static constexpr std::size_t kWideBytes = 3072;
   // Keep the former entry limit as a control for the same page tour.
   enum class Policy : std::uint8_t { kOriginalLimit, kFifo, kSecondChance };
-  static constexpr std::size_t kCapacity = 166;
-  static constexpr std::size_t kWideCapacity = 251;
+  static constexpr std::size_t kCapacity = 165;
+  static constexpr std::size_t kWideCapacity = 250;
   // A nonzero body size groups all measurements for that setting,
   // including other families and CSS sizes. Zero shares one snapshot.
   explicit MetricCache(std::span<std::uint8_t> bytes, Policy policy = Policy::kFifo, std::uint16_t bodySize = 0,

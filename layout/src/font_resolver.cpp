@@ -20,8 +20,7 @@ std::optional<draw::FaceId> ResolveFace(const draw::FontCatalog& catalog, draw::
   return draw::FaceId{request.family, face.Style()};
 }
 
-std::optional<draw::FaceId> ResolveRun(const draw::FontCatalog& catalog, draw::FamilyId reader, BodyClass body,
-                                       const epub::RunStyle& run, std::uint16_t size) noexcept {
+draw::FaceId RequestRun(draw::FamilyId reader, BodyClass body, const epub::RunStyle& run) noexcept {
   using draw::FaceRole;
   using epub::CssFamilyClass;
   auto family = reader;
@@ -39,7 +38,12 @@ std::optional<draw::FaceId> ResolveRun(const draw::FontCatalog& catalog, draw::F
   }
   const auto style =
       static_cast<std::uint8_t>(((run.bits & epub::kTextBold) != 0 ? draw::kBold : 0U) | (italic ? draw::kItalic : 0U));
-  return ResolveFace(catalog, reader, {family, style}, size);
+  return {family, style};
+}
+
+std::optional<draw::FaceId> ResolveRun(const draw::FontCatalog& catalog, draw::FamilyId reader, BodyClass body,
+                                       const epub::RunStyle& run, std::uint16_t size) noexcept {
+  return ResolveFace(catalog, reader, RequestRun(reader, body, run), size);
 }
 
 }  // namespace bn::layout

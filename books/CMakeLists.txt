@@ -47,7 +47,9 @@ target_include_directories(bn_books PUBLIC include)
 # A definition that a header of these parts reads goes on bn_books, which passes
 # it to every part above. Set on one of those alone, it would leave the
 # libraries with different versions of the same header.
-if(BN_LIVE_FONTS)
+if(BN_RUNTIME_FONTS)
+  target_compile_definitions(bn_books PUBLIC BN_RUNTIME_FONTS=1)
+elseif(BN_LIVE_FONTS)
   target_compile_definitions(bn_books PUBLIC BN_LIVE_FONTS=1)
 elseif(BN_RUNTIME_BOOK)
   target_compile_definitions(bn_books PUBLIC BN_READER_PICTURES=1 BN_RUNTIME_BOOK=1)

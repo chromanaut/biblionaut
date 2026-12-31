@@ -31,7 +31,12 @@ The chapter part includes the following inputs.
   Equivalent tags that select the same table have the same effect.
 
 The finder returns no key for a chapter it does not have open, a failed choice of faces, a font image without a layout checksum, or a selected table with no known identifier.
-The mixed-family trial also omits the key because the installed image checksum excludes the run source's scalable metrics and fallback choices.
+A mixed trial with installed reading faces omits the key because the image checksum alone excludes the run source's scalable metrics and fallback choices.
+For a file-only reading family the key combines the image checksum with the partition version, ordered file checksums, measurement and layout rules and limits that can change the selected face.
+Changing the body size or family also changes the key.
+A transient failure to map a file, run the worker or hold measurements invalidates the count even when a fallback allowed the page to be drawn.
+A missing character in a known file is a repeatable fallback.
+Bump the layout rules in `RunFaces::LayoutChecksum` when changing which file supplies a run without changing the partition version.
 An absent checksum differs from a checksum of zero.
 The key pairs the role with the selected family number, leaving the old value unchanged for family zero.
 The image checksum covers the built-in family table, including the names and the face assignments.

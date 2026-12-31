@@ -225,6 +225,9 @@ target_compile_definitions(${COMPONENT_LIB} PRIVATE
 # The T5's first light on its panel, its display driver, and the panel's
 # VCOM (app/firmware/CMakeLists.txt).
 if(BN_BOARD STREQUAL "t5")
+  if(BN_GLYPH_TRIAL AND BN_RUNTIME_SIZES AND NOT BN_T5_PANEL)
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE BN_MEMORY_PANEL=1)
+  endif()
   target_compile_definitions(${COMPONENT_LIB} PRIVATE
     BN_T5_FIRST_LIGHT=$<BOOL:${BN_T5_FIRST_LIGHT}> BN_T5_PANEL=$<BOOL:${BN_T5_PANEL}>
     BN_T5_VCOM_MV=${BN_T5_VCOM_MV} BN_T5_LIGHT=${BN_T5_LIGHT})

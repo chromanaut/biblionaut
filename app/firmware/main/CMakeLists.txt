@@ -214,30 +214,11 @@ elseif(BN_DRAWING_TOUR)
   message(FATAL_ERROR "BN_DRAWING_TOUR goes round the drawing viewer's drawings: configure with BN_DRAWING_VIEWER ON.")
 endif()
 
-# A firmware that shows the text on the SD card in the fonts partition's
-# faces (see BN_TEXT_VIEWER in the project file).
-if(BN_TEXT_VIEWER)
-  if(BN_STORAGE_CHECK OR BN_BOOK_CHECK OR BN_LAYOUT_CHECK OR BN_PAGES_CHECK OR BN_IMPORT_CHECK OR BN_DRAWING_VIEWER)
-    message(FATAL_ERROR "BN_TEXT_VIEWER takes the panel, and the card's time with the checks: configure with the "
-                        "checks and BN_DRAWING_VIEWER OFF.")
-  endif()
-  message(WARNING "This firmware shows the text of /layout/paragraphs.txt on the SD card in place of the test pattern. "
-                  "Configure with -DBN_TEXT_VIEWER=OFF for a normal build.")
-  target_compile_definitions(${COMPONENT_LIB} PRIVATE BN_TEXT_VIEWER=1)
-  if(BN_TEXT_TOUR)
-    target_compile_definitions(${COMPONENT_LIB} PRIVATE BN_TEXT_TOUR=1)
-  endif()
-elseif(BN_TEXT_TOUR)
-  message(FATAL_ERROR "BN_TEXT_TOUR goes through the text viewer's text: configure with BN_TEXT_VIEWER ON.")
-endif()
-
 # A firmware that shows a page of sliders in the fonts partition's faces
 # (see BN_CONTROLS_VIEWER in the project file).
 if(BN_CONTROLS_VIEWER)
-  if(BN_STORAGE_CHECK OR BN_BOOK_CHECK OR BN_LAYOUT_CHECK OR BN_PAGES_CHECK OR BN_IMPORT_CHECK OR BN_DRAWING_VIEWER OR
-     BN_TEXT_VIEWER)
-    message(FATAL_ERROR "BN_CONTROLS_VIEWER takes the panel: configure with the checks, BN_DRAWING_VIEWER and "
-                        "BN_TEXT_VIEWER OFF.")
+  if(BN_STORAGE_CHECK OR BN_BOOK_CHECK OR BN_LAYOUT_CHECK OR BN_PAGES_CHECK OR BN_IMPORT_CHECK OR BN_DRAWING_VIEWER)
+    message(FATAL_ERROR "BN_CONTROLS_VIEWER takes the panel: configure with the checks and BN_DRAWING_VIEWER OFF.")
   endif()
   message(WARNING "This firmware shows a page of sliders that set nothing in place of the test pattern. "
                   "Configure with -DBN_CONTROLS_VIEWER=OFF for a normal build.")
@@ -248,9 +229,9 @@ endif()
 # fonts partition's faces (see BN_BOOK_VIEWER in the project file).
 if(BN_BOOK_VIEWER)
   if(BN_STORAGE_CHECK OR BN_BOOK_CHECK OR BN_LAYOUT_CHECK OR BN_PAGES_CHECK OR BN_IMPORT_CHECK OR BN_DRAWING_VIEWER OR
-     BN_TEXT_VIEWER OR BN_CONTROLS_VIEWER)
+     BN_CONTROLS_VIEWER)
     message(FATAL_ERROR "BN_BOOK_VIEWER takes the panel, and the card's time with the checks: configure with the "
-                        "checks, BN_DRAWING_VIEWER, BN_TEXT_VIEWER and BN_CONTROLS_VIEWER OFF.")
+                        "checks, BN_DRAWING_VIEWER and BN_CONTROLS_VIEWER OFF.")
   endif()
   message(WARNING "This firmware shows the books in /books on the SD card in place of the test pattern. "
                   "Configure with -DBN_BOOK_VIEWER=OFF for a normal build.")
@@ -416,10 +397,9 @@ if(BN_POWER_CHECK)
     message(FATAL_ERROR "BN_POWER_CHECK_BUSY drains the battery faster at a load that it alternates itself: configure "
                         "with BN_POWER_CHECK=awake and BN_POWER_CHECK_TURN_S=0.")
   endif()
-  if(BN_DRAWING_VIEWER OR BN_TEXT_VIEWER OR BN_CONTROLS_VIEWER OR BN_BOOK_VIEWER)
+  if(BN_DRAWING_VIEWER OR BN_CONTROLS_VIEWER OR BN_BOOK_VIEWER)
     message(FATAL_ERROR "BN_POWER_CHECK records the test pattern's refreshes, and a viewer takes the test pattern's "
-                        "place: configure with BN_DRAWING_VIEWER, BN_TEXT_VIEWER, BN_CONTROLS_VIEWER and "
-                        "BN_BOOK_VIEWER OFF.")
+                        "place: configure with BN_DRAWING_VIEWER, BN_CONTROLS_VIEWER and BN_BOOK_VIEWER OFF.")
   endif()
   message(WARNING "This firmware keeps a record of the battery in /biblionaut-power on the SD card, and switches "
                   "the device off under ${BN_POWER_CHECK_STOP_MV} mV. Configure with -DBN_POWER_CHECK= for a "

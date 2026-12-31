@@ -585,7 +585,6 @@ A build option can make a firmware that checks one thing on a device, or that do
 | `-DBN_PARTITION_CHECK=ON` | Makes flashing fill the fonts partition with a pattern, which the firmware checks at start | [The partition check](fonts.md#the-partition-check) |
 | `-DBN_RENDER_CHECK=ON`, with `-DBN_RENDER_CHECK_FONTS` naming font files | Makes flashing write the font files to the fonts partition, and draws their glyphs with FreeType at start, timing them | [Drawing glyphs from font files on a device](render-check.md) |
 | `-DBN_DRAWING_VIEWER=ON`, plus `-DBN_DRAWING_TOUR=ON` to step through them automatically | Shows the drawings and pictures on the card | [Drawings and pictures on the panel](drawing-viewer.md) |
-| `-DBN_TEXT_VIEWER=ON`, plus `-DBN_TEXT_TOUR=ON` to step through it automatically | Shows the text on the card in the faces of the fonts image in the fonts partition | [The text viewer](text-viewer.md) |
 | `-DBN_CONTROLS_VIEWER=ON` | Shows a page of sliders that set nothing, in the faces of the fonts image in the fonts partition | [Controls](controls.md) |
 | `-DBN_BOOK_VIEWER=ON`, plus `-DBN_BOOK_TOUR=ON` to step through them automatically | Opens EPUBs from `/books`, imports chapters and draws pages with the fonts in flash | [The book viewer](book-viewer.md) |
 | `-DBN_PARAGRAPH_CHECK=/path/to/paragraph.bin` | Times paragraph selection, layout and drawing in a standalone X4 application with an embedded test font | [X4 paragraph check](render-check.md#the-x4-paragraph-check) |

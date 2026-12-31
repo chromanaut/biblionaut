@@ -14,7 +14,7 @@ On a device, the firmware maps one face at a time from the `fonts` partition in 
 
 The host tool `bn-font` rasterizes each face at every requested size before the reader starts.
 The firmware reads the resulting bytes directly, so it needs no font file parser.
-The [text viewer](text-viewer.md), [book viewer](book-viewer.md) and [controls viewer](controls.md#the-controls-viewer) use the image.
+The [book viewer](book-viewer.md) and the [controls viewer](controls.md#the-controls-viewer) use the image.
 
 A face is one role (serif, sans, monospace, fallback for missing characters or interface text), one style (regular, italic, bold, bold italic) and one size in pixels.
 It holds its metrics, a table that maps code points to glyphs, a record for each glyph, and the glyphs' bitmaps (which `bn-font` calls pictures).
@@ -829,7 +829,7 @@ Holding a face maps the one range of the image from the start of the face's firs
 In an image that `bn-font` made, that range is the face and nothing else, since `bn-font` writes a face's tables and bitmaps together.
 A `FontImage` keeps at most sixteen faces held at once, and `ReleaseFaces()` releases them all.
 The code that lays out a page holds the faces that the page uses, and releases them when it changes faces.
-The book viewer's page finder releases them when a page begins with more than eight held, and the text viewer releases them when the face or the size changes.
+The book viewer's page finder releases them when a page begins with more than eight held.
 `Hold()` fails for a face that there is no room to map, and that face has no glyphs.
 A glyph records where in the image its bitmap is, and `FontImage::Bytes()` returns the bitmap again from that position while the glyph's face is held.
 A page stores a glyph in four bytes this way.
@@ -1094,7 +1094,7 @@ It passes pointers outside the pool to ESP-IDF to free records allocated before 
 The heap probe reports the peak number of simultaneous requests as `map_pool_peak`, the largest request as `map_pool_bytes` and the number refused as `map_pool_refused`.
 When upgrading IDF, check the C3 ROM callbacks in `spi_flash_rom_impl_init` and the request sizes again.
 
-The firmwares that lay out text with the image are the text viewer's ([The text viewer](text-viewer.md)), whose document reports what using the image costs on an X4, and the book viewer's ([The book viewer](book-viewer.md)).
+The firmware that lays out text with the image is the book viewer's, whose document reports what its pages cost on an X4 ([The book viewer](book-viewer.md#how-it-works-a-turn-at-a-time)).
 The firmware counts its mappings in `font_maps`, `font_maps_refused` and `font_mapped_kb`, with its peak, and reports them with the other metrics.
 
 ### The partition check

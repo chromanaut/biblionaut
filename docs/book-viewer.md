@@ -540,7 +540,7 @@ During the delay before an import, the device can sleep lightly.
 [Page preparation](page-preparation.md) keeps the drawing in progress and the chapter count together so that a new page number can invalidate the drawing.
 While nothing else is requested, and the panel is refreshing or showing the page, the finder lays out the page after the one shown, in turns of 5 ms ([The page finder](page-finder.md#laying-out-the-next-page-ahead)).
 Once that page is laid out and the panel has released the page shown, the viewer draws the next page in the same turns, into the glyph list that the page shown no longer needs ([The page drawer](page-drawer.md)), and makes its pictures.
-Once the panel is at rest, the viewer has the panel write the next page into its new-image plane before it is shown ([The text viewer](text-viewer.md)).
+Once the panel is at rest, the viewer has the panel write the next page into its new-image plane before it is shown ([The glyph panel](glyph-panel.md#writing-a-page-ahead)).
 Down then only has to start the refresh, or to continue the work on the page after from where that work stopped.
 Laying out the page, which in a long paragraph is the longest part of the work, drawing it, making its pictures and writing its planes all happen while the reader reads the page shown.
 A press waits behind at most one 5 ms turn of this work and one step of the pager, the drawer or the picture maker, or one band of the panel.
@@ -625,8 +625,8 @@ A press after the one that closes the menu waits for the page that the menu clos
 If a request leads nowhere, as a request for the page after a book's last page does, the viewer lays out again the page that it abandoned or skipped for that request, and shows that page.
 It does the same with the page shown where the panel shows something else in its place: the note of an import on the way, whose chapter has nothing to show, or the menu.
 
-The viewer keeps the page as the text viewer keeps one, and shows it the same way (`ui/glyph_panel.h`).
-The page is a list of its glyphs, 12 bytes each and at most 3,072, from which the glyph panel makes the panel's bands, 16 rows at a time, as the panel requests them: once for the black-and-white refresh, and on a panel with four levels once more for the gray pass ([The text viewer](text-viewer.md) explains more).
+The viewer keeps the page in a glyph panel (`ui/glyph_panel.h`), as every screen that draws with the fonts image does.
+The page is a list of its glyphs, 12 bytes each and at most 3,072, from which the glyph panel makes the panel's bands, 16 rows at a time, as the panel requests them: once for the black-and-white refresh, and on a panel with four levels once more for the gray pass ([The glyph panel](glyph-panel.md) explains more).
 The faces of a page's glyphs stay held until the page is shown.
 The reader and the panel take their refresh settings from `hw::SystemRefreshPolicy()`.
 Only the X4 uses the queued turn wait, fast book selection and fast chapters by default.
@@ -928,7 +928,7 @@ The clearing work runs in a separate boot and does not enter the measured trace.
   - about 7 KB for drawing its pages, plus the code that fills a drop cap ([The page drawer](page-drawer.md));
   - about 13 KB for the menu, its drawing, its controls, the text of a screen and the actions ([Actions and menus](menus.md), [The text of a screen](screen-text.md));
   - about 6 KB for the screen that the device shows while it sleeps ([The sleep drawer](sleep-drawer.md));
-  - about 6 KB for the glyph panel, which the text viewer shares;
+  - about 6 KB for the glyph panel;
   - about 9 KB for a page's pictures, including the picture maker, the picture readers, the scaler and the ditherer that it combines, and the ZIP entry reader.
 
   The X4 firmware built with the viewer is about 1,090 KiB.

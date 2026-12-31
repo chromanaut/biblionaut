@@ -11,15 +11,11 @@ namespace bn::hw {
 
 namespace {
 
-// Returns the contents of the file that the first of BN_TEXT, BN_CONTROLS
-// and BN_BOOK that is set names. Returns nothing if none names a file, or if
-// the file cannot be read.
+// Returns the contents of the file that BN_CONTROLS names, or else BN_BOOK.
+// Returns nothing if neither names a file, or if the file cannot be read.
 std::vector<std::uint8_t> ReadImage() {
   // NOLINTBEGIN(concurrency-mt-unsafe): read once, the first time the fonts are asked for.
-  const char* path = std::getenv("BN_TEXT");
-  if (path == nullptr) {
-    path = std::getenv("BN_CONTROLS");
-  }
+  const char* path = std::getenv("BN_CONTROLS");
   if (path == nullptr) {
     path = std::getenv("BN_BOOK");
   }

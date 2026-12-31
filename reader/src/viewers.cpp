@@ -14,7 +14,6 @@
 #include "reader/controls_viewer.h"
 #include "reader/drawing_viewer.h"
 #include "reader/shell.h"
-#include "reader/text_viewer.h"
 
 namespace bn::reader {
 
@@ -34,16 +33,6 @@ const DrawingViewer* ViewDrawings(App& app, std::string_view folder, bool tour) 
   const Services& device = app.Device();
   DrawingViewer* viewer =
       Shown(app, new (std::nothrow) DrawingViewer(device.display, device.clock, device.storage, app.Stream(), folder));
-  if (viewer != nullptr && tour) {
-    viewer->Tour();
-  }
-  return viewer;
-}
-
-const TextViewer* ViewText(App& app, bool tour) noexcept {
-  const Services& device = app.Device();
-  TextViewer* viewer = Shown(app, new (std::nothrow) TextViewer(device.display, device.clock, device.storage,
-                                                                app.Stream(), device.fonts, kDefaultLanguage));
   if (viewer != nullptr && tour) {
     viewer->Tour();
   }

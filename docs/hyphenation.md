@@ -24,7 +24,7 @@ So one pattern can allow a break, and a longer one can forbid it again.
   On the device the table stays in flash, and the hyphenator reads it there.
   `Hyphenator::Table()` returns the open table's bytes in place, or an empty span when no table is open.
   The build stores the first 32 bits of each packed table's SHA-256 alongside the table so the [pagination key](pagination-key.md) can identify it without scanning its bytes.
-  Only a program that uses the tables contains them: the layout and pages checks and the text and book viewers do (`checks/layout_check.h`, `checks/pages_check.h`, `reader/text_viewer.h`, `reader/book_viewer.h`), and a normal firmware, which shows a test pattern, does not.
+  Only a program that uses the tables contains them: the layout and pages checks and the book viewer do (`checks/layout_check.h`, `checks/pages_check.h`, `reader/book_viewer.h`), and a normal firmware, which shows a test pattern, does not.
   A table built from TeX's patterns for German (36,709 of them) is 234,154 bytes.
 - **Words.**
   The caller passes a word as UTF-8, and the hyphenator returns each hyphenation point as the number of bytes of the word that come before it.

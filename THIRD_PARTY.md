@@ -143,7 +143,7 @@ libstdc++ and GCC's own headers, from [GCC](https://gcc.gnu.org) 15.2.0 as Espre
   They come under the notice of `hyphen.tex`, which lets them be changed so long as the result is not called `hyphen.tex`, and which has no copyright line.
 - **How it is obtained**: When a build is configured, CMake downloads the plain-text form of the patterns and of the words written out with their hyphenation points (`hyph-en-us.pat.txt`, `hyph-en-us.hyp.txt`), and checks each against the SHA-256 in `third_party/hyph-en-us/CMakeLists.txt`.
   Not in this repository.
-- **Shipped in firmware**: Yes (as the table), in a firmware that uses it: one built with the layout check, the pages check, the text viewer or the book viewer.
+- **Shipped in firmware**: Yes (as the table), in a firmware that uses it: one built with the layout check, the pages check or the book viewer.
   A firmware for reading books is built with the book viewer.
   The build compiles the copyright line and notice in with the table.
 
@@ -212,7 +212,7 @@ libstdc++ and GCC's own headers, from [GCC](https://gcc.gnu.org) 15.2.0 as Espre
 [Courier Prime](https://quoteunquoteapps.com/courierprime) 3.018, at commit `7fd585a2` of [quoteunquoteapps/CourierPrime](https://github.com/quoteunquoteapps/CourierPrime): the regular and the bold.
 
 - **Used for**: The monospace face of the presets (`tools/font/presets/mono-courier-prime.preset`), unless the build requests the monospace face of a preset's own family.
-  In the host tests, it is the real font that the tests run the font builder on (`tests/unit/tools/font_tool_test.cpp`, `tests/e2e/font_tool.py`, `tests/e2e/text_viewer.py`).
+  In the host tests, it is the real font that the tests run the font builder on (`tests/unit/tools/font_tool_test.cpp`, `tests/e2e/font_tool.py`, `tests/e2e/book_viewer.py`).
 - **License**: SIL Open Font License 1.1, read from `OFL.txt` at that commit and from the font files themselves.
   Copyright 2015 The Courier Prime Project Authors.
   No reserved font name.

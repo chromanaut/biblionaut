@@ -98,14 +98,15 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import epub_tool  # noqa: E402
 import pages_tool  # noqa: E402
-import text_viewer  # noqa: E402
 from reference.segment import to_text  # noqa: E402
 from support import Failure, expect, log_lines, run, run_application  # noqa: E402
-from text_viewer import page_of, read_png  # noqa: E402
 
 SIZES = (22, 30)
 MARGIN = 8  # What the application leaves around the text when BN_BOOK_MARGIN is not set.
-PAGE_WIDTH, PAGE_HEIGHT = text_viewer.PAGE_WIDTH, text_viewer.PAGE_HEIGHT
+# The X4's panel, in its own orientation, and the page in its reading
+# orientation: the panel rotated a quarter turn clockwise.
+PANEL_WIDTH, PANEL_HEIGHT = 800, 480
+PAGE_WIDTH, PAGE_HEIGHT = PANEL_HEIGHT, PANEL_WIDTH
 TEXT_WIDTH, TEXT_HEIGHT = PAGE_WIDTH - 2 * MARGIN, PAGE_HEIGHT - 2 * MARGIN
 PICTURE_MARGIN = 20  # The margin that BN_BOOK_MARGIN sets for the page with a picture.
 PAGE = re.compile(r"^book: chapter (\d+) at (\d+)\+(\d+), (\d+) lines?, (\d+) glyphs?: ")
@@ -170,6 +171,40 @@ def pages_said(lines: list[str]) -> list[dict]:
 def touches_said(lines: list[str]) -> list[str]:
     """The touches and swipes that the viewer logged."""
     return [line for line in lines if line.startswith(("book: a touch at ", "book: a swipe down from "))]
+
+
+def read_png(path: Path) -> tuple[int, list[list[int]]]:
+    """A panel picture's bits per pixel, and its rows, with each pixel's level from 0 for black. The simulated panel
+    writes one bit per pixel while it shows only black and white and two once it shows grays, uncompressed, with a
+    filter byte of none before each row."""
+    data = path.read_bytes()
+    expect(data[:8] == b"\x89PNG\r\n\x1a\n", f"{path} is not a PNG file")
+    at, idat, width, height, depth = 8, b"", 0, 0, 0
+    while at < len(data):
+        length, kind = struct.unpack(">I4s", data[at:at + 8])
+        body = data[at + 8:at + 8 + length]
+        if kind == b"IHDR":
+            width, height, depth = struct.unpack(">IIB", body[:9])
+            expect(depth in (1, 2), f"{path} is not one or two bits per pixel")
+        elif kind == b"IDAT":
+            idat += body
+        at += 12 + length
+    expect((width, height) == (PANEL_WIDTH, PANEL_HEIGHT), f"{path} is {width} by {height}")
+    raw = zlib.decompress(idat)
+    row_bytes = (width * depth + 7) // 8
+    top = (1 << depth) - 1
+    rows = []
+    for y in range(height):
+        line = raw[y * (row_bytes + 1):(y + 1) * (row_bytes + 1)]
+        expect(line[0] == 0, f"{path}: a row has a filter")
+        rows.append([(line[1 + x * depth // 8] >> (8 - depth - x * depth % 8)) & top for x in range(width)])
+    return depth, rows
+
+
+def page_of(rows: list[list[int]], lightest: int) -> list[list[int]]:
+    """The ink of each pixel of the page, from 0 for paper: the panel's rows rotated back a quarter turn, so that
+    the page's top is the panel's left."""
+    return [[lightest - rows[PANEL_HEIGHT - 1 - x][y] for x in range(PAGE_WIDTH)] for y in range(PAGE_HEIGHT)]
 
 
 def ink_of(page: dict, faces: dict, bold_blocks: set, size: int) -> tuple[int, int]:

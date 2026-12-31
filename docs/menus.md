@@ -135,7 +135,7 @@ Select does nothing while the mark is on the tabs, because the tab marked is the
 A screen with nowhere to return to can turn off `MenuDrawer::Frame::back` for its list.
 The drawer then omits both the Back button hint and the touch target in the title bar.
 
-`ui::MenuDrawer` (`ui/menu_drawer.h`) draws the list that a menu shows as a separate page, in a [glyph panel](text-viewer.md), for any screen with a menu; [The book viewer's menu](book-menu.md) describes the book viewer's.
+`ui::MenuDrawer` (`ui/menu_drawer.h`) draws the list that a menu shows as a separate page, in a [glyph panel](glyph-panel.md), for any screen with a menu; [The book viewer's menu](book-menu.md) describes the book viewer's.
 The drawer stacks the parts of a page, such as its title bar and its rows, whose sizes and gaps are stated in one place ([The parts of a page](page-parts.md)).
 The labels use the [interface face](screen-text.md) if installed, then the default sans or the reader's typeface.
 The page width determines the requested sizes.
@@ -143,7 +143,7 @@ On an X4 the drawer asks for 22 px labels and a 26 px title, and on a T5 for 26 
 The closest available size wins, with ties going to the smaller size.
 So a menu looks the same at every size that the reader chooses to read in, and choosing one moves none of its rows.
 
-On a panel with rounded corners, the drawer checks how much room each band has between the corners ([The glyph panel](text-viewer.md)).
+On a panel with rounded corners, the drawer checks how much room each band has between the corners ([The glyph panel](glyph-panel.md#rounded-corners)).
 It uses the larger of the usual margin and the corner clearance for the text and controls in that band.
 Notes wrap each line to the width available at its height.
 The Text preview uses one width for wrapping and justification, with enough clearance for the last complete line.

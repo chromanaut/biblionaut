@@ -76,7 +76,7 @@ If the text is missing, the run fails, after the check has done everything that 
 
 The check also reports what it finds in the metrics (`layout_check=1` if it passed, `layout_kb_per_s` for the first pass, and `layout_longest_call_us`) and in the trace (`reader/layout_check`, and `reader/layout_check_pass` for each pass).
 
-The check does not measure what measuring text in a real face costs, since it uses the made-up face ([The text viewer](text-viewer.md) times a real face).
+The check does not measure what measuring text in a real face costs, since it uses the made-up face ([The book viewer](book-viewer.md#how-it-works-a-turn-at-a-time) times pages in real faces).
 Nor does it measure what reading a paragraph out of a book costs, since it reads plain text ([Timing pages on a device](pages-check.md) times reading chapters out of a bundle).
 `e2e.LayoutCheck` runs the check in the desktop application and compares its figures with those of `bn-lines`, on text made from books the test writes, once with a table on the card and once with the built-in table.
 It also tests `tools/layout-text.py` against a book whose paragraphs the test writes out by hand.

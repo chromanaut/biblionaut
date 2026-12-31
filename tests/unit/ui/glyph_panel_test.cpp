@@ -2,6 +2,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -31,18 +32,29 @@ using Turn = GlyphPanel::Turn;
 // A panel 64 pixels wide and 48 high, in three bands, with the given turn and
 // levels (bn::hw::PlanePanel, over a controller that finishes each command as
 // soon as the test lets it). The fixture also has a letter 8 pixels wide and 10
-// high in full ink, which stands on its baseline with its left edge at the pen,
-// and a glyph of the same size in one level of ink out of three, which the gray
-// pass turns light gray.
+// high in full ink, which stands on its baseline with its left edge at the pen;
+// a glyph of the same size in one level of ink out of three, which the gray
+// pass turns light gray; and a glyph 7 pixels wide and 9 high with every level
+// of ink in it, which looks different turned or mirrored.
 struct Fixture {
+  static constexpr std::uint8_t kMixedWidth = 7;
+  static constexpr std::uint8_t kMixedHeight = 9;
+  // The ink of a pixel of the glyph with every level in it.
+  static std::uint8_t MixedInk(std::size_t x, std::size_t y) { return static_cast<std::uint8_t>((x + (y / 2)) % 4); }
+
   explicit Fixture(bn::core::PanelTurn turn = bn::core::PanelTurn::kNone, std::uint32_t levels = 4) {
     bn::test::ImageFace face = bn::test::EmptyFace(0, 0, 20);
     face.glyphs['a'] = bn::test::Block(40, 8, 10, 3);
     face.glyphs['g'] = bn::test::Block(40, 8, 10, 1);
+    bn::test::ImageGlyph& mottled = face.glyphs['m'] = bn::test::Block(40, kMixedWidth, kMixedHeight, 0);
+    for (std::size_t i = 0; i < mottled.ink.size(); ++i) {
+      mottled.ink[i] = MixedInk(i % kMixedWidth, i / kMixedWidth);
+    }
     image = bn::test::FontImageBytes({face});
     EXPECT_EQ(fonts.Open(std::span<const std::uint8_t>(image)), bn::draw::FontStatus::kOk);
     EXPECT_TRUE(fonts.Nearest(bn::draw::FaceRole::kSerif, 0, 20).Find('a', letter));
     EXPECT_TRUE(fonts.Nearest(bn::draw::FaceRole::kSerif, 0, 20).Find('g', gray));
+    EXPECT_TRUE(fonts.Nearest(bn::draw::FaceRole::kSerif, 0, 20).Find('m', mixed));
     display.present = true;
     display.turn = turn;
     display.levels = levels;
@@ -90,6 +102,7 @@ struct Fixture {
   bn::draw::FontImage fonts;
   bn::draw::Glyph letter;
   bn::draw::Glyph gray;
+  bn::draw::Glyph mixed;
   SteppingClock clock;
   FakeDisplay display;
   bn::hw::PlanePanel planes{display, clock};
@@ -1177,6 +1190,42 @@ std::pair<std::size_t, std::size_t> OnPanel(bn::core::PanelTurn turn, std::size_
 
 // The level a pixel shows with this much ink, on a panel of four levels.
 std::uint8_t LevelFor(std::uint8_t ink) { return static_cast<std::uint8_t>(3 - ink); }
+
+TEST(GlyphPanel, DrawsEachGlyphsInkAndTheDarkerInkWhereTwoOverlapWhicheverWayThePanelIsTurned) {
+  for (const std::uint32_t levels : {4U, 2U}) {
+    for (const bn::core::PanelTurn turn : {bn::core::PanelTurn::kNone, bn::core::PanelTurn::kHalf,
+                                           bn::core::PanelTurn::kClockwise, bn::core::PanelTurn::kAnticlockwise}) {
+      Fixture fixture(turn, levels);
+      GlyphPanel& panel = fixture.panel;
+      const std::size_t pageWidth = panel.PageWidth();
+      const std::size_t pageHeight = panel.PageHeight();
+      std::vector<std::uint8_t> ink(pageWidth * pageHeight, 0);
+      // Two glyphs that overlap, across the edge of a band, each standing on
+      // its baseline.
+      for (const auto& [pen, baseline] : {std::pair<std::size_t, std::size_t>{10, 20}, {13, 24}}) {
+        panel.Place(fixture.mixed, static_cast<std::int32_t>(pen), static_cast<std::int32_t>(baseline));
+        for (std::size_t y = 0; y < Fixture::kMixedHeight; ++y) {
+          for (std::size_t x = 0; x < Fixture::kMixedWidth; ++x) {
+            std::uint8_t& there = ink[((baseline - Fixture::kMixedHeight + y) * pageWidth) + pen + x];
+            there = std::max(there, Fixture::MixedInk(x, y));
+          }
+        }
+      }
+      panel.Show(Change::kAnew);
+      ASSERT_EQ(fixture.Finish(), Turn::kShown);
+      EXPECT_EQ(panel.GrayShown(), levels == 4);
+      for (std::size_t y = 0; y < pageHeight; ++y) {
+        for (std::size_t x = 0; x < pageWidth; ++x) {
+          const std::uint8_t wanted = ink[(y * pageWidth) + x];
+          const auto [px, py] = OnPanel(turn, pageWidth, pageHeight, x, y);
+          // On a panel of two levels, two or three levels of ink are black.
+          ASSERT_EQ(fixture.display.LevelAt(px, py), levels == 4 ? LevelFor(wanted) : (wanted >= 2 ? 0 : 1))
+              << levels << " levels, turn " << int{std::to_underlying(turn)} << " at " << x << "," << y;
+        }
+      }
+    }
+  }
+}
 
 TEST(GlyphPanel, DrawsAPicturesRowsWhereItWasPlacedWhicheverWayThePanelIsTurned) {
   for (const bn::core::PanelTurn turn : {bn::core::PanelTurn::kNone, bn::core::PanelTurn::kHalf,

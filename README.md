@@ -220,7 +220,7 @@ Start with the [source tree](docs/architecture.md#source-tree), [how a book reac
 - [Sliders and options](docs/controls.md)
 - [Text on interface screens](docs/screen-text.md)
 - [The parts of interface screens and their sizes](docs/page-parts.md)
-- [Text viewer](docs/text-viewer.md)
+- [Showing a page's glyphs on the panel](docs/glyph-panel.md)
 - [Finding a page](docs/page-finder.md)
 - [Preparing the next page](docs/page-preparation.md)
 - [Numbering pages by section](docs/section-pages.md)

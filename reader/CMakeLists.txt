@@ -133,7 +133,6 @@ add_library(bn_reader STATIC
   src/settings_screen.cpp
   src/shell.cpp
   src/sleep_drawer.cpp
-  src/text_viewer.cpp
   src/version.cpp
   src/viewer_diagnostics.cpp
   src/viewer_menu.cpp

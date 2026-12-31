@@ -60,11 +60,6 @@ void PrintUsage(const char* program) {
                "folder's drawings folder in place of the test pattern, with Down and Up\n"
                "moving from one to the next; set BN_DRAWING_TOUR as well to have the viewer\n"
                "go through them twice with no button presses.\n"
-               "Set BN_TEXT instead to a fonts image (made by bn-font) to lay out the text\n"
-               "of that folder's layout/paragraphs.txt in its faces a page at a time:\n"
-               "Right and Left turn the page, Confirm changes the size and Back changes the\n"
-               "face; set BN_TEXT_TOUR as well to have the viewer show two pages in each\n"
-               "face at each size with no button presses.\n"
                "Set BN_CONTROLS instead to a fonts image to show a page of two sliders\n"
                "that set nothing: Up and Right raise the marked one, Down and Left lower\n"
                "it, and Confirm marks the other; on a device with a touch panel, a click\n"
@@ -179,10 +174,6 @@ struct Checks {
   std::string_view importFolder;
   bool drawings = false;
   bool drawingTour = false;
-  // Text shown in the faces of the fonts image that BN_TEXT names, and
-  // whether the viewer pages through it on its own.
-  bool text = false;
-  bool textTour = false;
   // A page of controls, in the faces of the fonts image that BN_CONTROLS
   // names.
   bool controls = false;
@@ -240,9 +231,6 @@ Ended Run(const bn::reader::Services& services, const Checks& checks, bn::hw::Pa
   }
   if (checks.drawings) {
     bn::reader::ViewDrawings(app, bn::reader::DrawingViewer::kFolder, checks.drawingTour);
-  }
-  if (checks.text) {
-    bn::reader::ViewText(app, checks.textTour);
   }
   if (checks.controls) {
     bn::reader::ViewControls(app);
@@ -327,8 +315,6 @@ int main(int argc, char** argv) {
                 .importFolder = importFolder != nullptr ? std::string_view(importFolder) : std::string_view(),
                 .drawings = std::getenv("BN_DRAWINGS") != nullptr,
                 .drawingTour = std::getenv("BN_DRAWING_TOUR") != nullptr,
-                .text = std::getenv("BN_TEXT") != nullptr,
-                .textTour = std::getenv("BN_TEXT_TOUR") != nullptr,
                 .controls = std::getenv("BN_CONTROLS") != nullptr,
                 .book = std::getenv("BN_BOOK") != nullptr,
                 .bookTour = std::getenv("BN_BOOK_TOUR") != nullptr,
@@ -338,7 +324,6 @@ int main(int argc, char** argv) {
                 .sleepAfterUs = {},
                 .power = powerMode != nullptr,
                 .powerSettings = {}};
-  const char* textImage = std::getenv("BN_TEXT");
   const char* bookImage = std::getenv("BN_BOOK");
   const char* controlsImage = std::getenv("BN_CONTROLS");
   const char* bookMargin = std::getenv("BN_BOOK_MARGIN");
@@ -351,20 +336,20 @@ int main(int argc, char** argv) {
           stderr, "BN_POWER_CHECK must be awake, light or clock, and the variables that go with it must be numbers.\n");
       return 2;
     }
-    if (checks.drawings || checks.text || checks.controls || checks.book) {
+    if (checks.drawings || checks.controls || checks.book) {
       std::fprintf(stderr,
-                   "BN_POWER_CHECK records the test pattern's refreshes, so it cannot run with BN_DRAWINGS, BN_TEXT, "
+                   "BN_POWER_CHECK records the test pattern's refreshes, so it cannot run with BN_DRAWINGS, "
                    "BN_CONTROLS or BN_BOOK.\n");
       return 2;
     }
   }
   if (static_cast<int>(checks.storage) + static_cast<int>(checks.books) + static_cast<int>(checks.layout) +
           static_cast<int>(checks.pages) + static_cast<int>(checks.import) + static_cast<int>(checks.drawings) +
-          static_cast<int>(checks.text) + static_cast<int>(checks.controls) + static_cast<int>(checks.book) >
+          static_cast<int>(checks.controls) + static_cast<int>(checks.book) >
       1) {
     std::fprintf(stderr,
                  "BN_STORAGE_CHECK, BN_BOOK_CHECK, BN_LAYOUT_CHECK, BN_PAGES_CHECK, BN_IMPORT_CHECK, BN_DRAWINGS, "
-                 "BN_TEXT, BN_CONTROLS and BN_BOOK conflict with each other: set only one of them.\n");
+                 "BN_CONTROLS and BN_BOOK conflict with each other: set only one of them.\n");
     return 2;
   }
   if (checks.justify != nullptr && std::string_view(checks.justify) != "ragged" &&
@@ -396,9 +381,9 @@ int main(int argc, char** argv) {
     checks.sleepAfterUs = ms * 1000;
   }
   // The hardware layer reads the image, as it reads a device's partition.
-  if ((checks.text || checks.controls || checks.book) && bn::hw::SystemFonts().Size() == 0) {
-    const char* variable = checks.text ? "BN_TEXT" : (checks.controls ? "BN_CONTROLS" : "BN_BOOK");
-    const char* image = checks.text ? textImage : (checks.controls ? controlsImage : bookImage);
+  if ((checks.controls || checks.book) && bn::hw::SystemFonts().Size() == 0) {
+    const char* variable = checks.controls ? "BN_CONTROLS" : "BN_BOOK";
+    const char* image = checks.controls ? controlsImage : bookImage;
     std::fprintf(stderr, "%s: cannot read %s, or it is empty\n", variable, image);
     return 2;
   }

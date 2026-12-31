@@ -90,7 +90,7 @@ If `PagePictures` cannot open that file, it leaves the drawing blank.
 - **Its rows**: `PagePictures` reads a picture's rows back from the cache as the glyph panel requests them, in the order of the page's rows, each time the panel requests the page's strips (once for black and white, and on a panel of four levels once more for the grays), and returns each pixel's level as ink, with black, level 0, as the most ink.
   It keeps a mark for each box, from when it finds the picture in the cache or stores it there, and begins each pass from that mark.
   So while the book's file stays open, the first read of a box in each pass reads the box's rows and nothing else.
-  The panel's own rules turn the ink into a light or dark gray ([The text viewer](text-viewer.md)).
+  The panel's own rules turn the ink into a light or dark gray ([The glyph panel](glyph-panel.md#showing-a-page)).
   The glyph panel makes a page 16 rows at a time, so where pictures stand side by side it requests 16 rows of one, then 16 of the next, and so on down the page.
   When the panel moves from one picture to another, `PagePictures` records where the first picture's read stands, and when the panel returns to that picture, the cache resumes the read from there (`PictureCache::Resume()`).
   The resumed read reads only the whole sectors that hold the band's 16 rows, since the panel moves on after them.

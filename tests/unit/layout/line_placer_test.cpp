@@ -228,6 +228,14 @@ TEST_F(LinePlacerTest, KernsWithinAStretchButNotAcrossASpaceAStyleChangeOrAChara
   EXPECT_EQ(teller_.Pens(), (std::vector<int>{0, 10}));
   ASSERT_EQ(teller_.told.size(), 2U);
   EXPECT_EQ(teller_.told[1].width, 9);
+  // And in two styles that one face draws, as where a family has no italic.
+  measure_.SetFace(kItalic, fonts_.Find(FaceRole::kSerif, 0, 20));
+  teller_.told.clear();
+  placer_.Begin(teller_, 0, 0, 0);
+  placer_.Add("q", kSerif);
+  placer_.Add("u", kItalic);
+  EXPECT_EQ(placer_.End(false), 20);
+  EXPECT_EQ(teller_.Pens(), (std::vector<int>{0, 10}));
 }
 
 TEST_F(LinePlacerTest, JoinsAndKernsTheLettersOfAStretchThatArrivesInSeveralPieces) {

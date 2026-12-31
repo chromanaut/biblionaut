@@ -47,7 +47,12 @@ Each `core::RunSlice` records one span with its step count, even for a single st
 The operation's result takes precedence over the step limit, then the clock, then input.
 A queue check can return the loop to dispatch sooner but cannot interrupt a step.
 A slow last step can run past the deadline even in a `slice_stop`.
-For the library, look for `reader/shelf_list`, `reader/library_index`, `reader/library_save`, `reader/library_titles`, and `reader/library_covers`.
+For the library, look for `reader/shelf_list`, `reader/library_index`, `reader/library_save`, `reader/library_titles`, `reader/library_title_save`, and `reader/library_covers`.
+The title save includes the index update, while `library_save` is for the open book.
+The scheduling report gives the longest read, write and sync, and the most syncs begun on the loop task during one turn.
+The latter includes all files, including imports and reading progress.
+A sync can be part of a title save, so their durations overlap.
+Desktop runs measure the host filesystem.
 For a book, use the [viewer spans](viewer-work-timing.md).
 The [slow-turn report](slow-turns.md) keeps the operation names.
 

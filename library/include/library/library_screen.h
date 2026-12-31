@@ -184,6 +184,9 @@ class LibraryScreen final {
   LibraryScreen& operator=(const LibraryScreen&) = delete;
   ~LibraryScreen() = default;
 
+  // The application's queue can receive a press during a title or cover read.
+  void WatchInput(const core::Input& input) noexcept { pendingInput_ = &input; }
+
   // The desk has started. The mark begins on the first book, which is the one
   // that the shelf has open, if `open`. Otherwise it is `last`, if it has a
   // name. The list shows either as the open book. Without one there is no Back
@@ -287,6 +290,7 @@ class LibraryScreen final {
   BookShelf& shelf_;
   core::Clock& clock_;
   core::TraceStream& stream_;
+  const core::Input* pendingInput_ = nullptr;
   LibraryList list_;
   ReadingOrder order_;
   LibraryIndex index_;

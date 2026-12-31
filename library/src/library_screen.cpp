@@ -278,23 +278,13 @@ bool LibraryScreen::ShowsMore(std::uint64_t now) const noexcept {
 
 bool LibraryScreen::TitleStep() noexcept {
   if (titles_ == Titles::kRead) {
-    if (!title_.Step()) {
-      // A slow last read can leave the write and sync for the next turn.
-      titles_ = Titles::kSave;
+    if (title_.Step()) {
+      return true;
     }
-    return true;
-  }
-  if (titles_ == Titles::kSave) {
-    const bool visible = titleAt_ < rowsCount_;
-    titles_ = Titles::kFind;
-    TitleRead();
-    // Shaping the visible titles and making covers both borrow the title
-    // reader's workspace. Return it before yielding to the page.
-    if (visible && !PageNeedsTitles()) {
-      title_.Release();
-      return false;
-    }
-    return titles_ != Titles::kIdle;
+    // Let the loop collect presses and follow the panel before starting
+    // a write and sync, even when the last read was fast.
+    titles_ = Titles::kSave;
+    return false;
   }
   if (titleAt_ == list_.Held()) {
     EndTitles();
@@ -532,7 +522,7 @@ LibraryScreen::Background LibraryScreen::NextBackground() const noexcept {
   if (index_.SaveDue() && (!drawDue_ || !awake)) {
     return Background::kSave;
   }
-  if (!awake || !input_.Empty()) {
+  if (!awake || !input_.Empty() || (pendingInput_ != nullptr && pendingInput_->Pending())) {
     return Background::kNone;
   }
   // Find out whether the open book has a cover, then finish the visible
@@ -565,14 +555,26 @@ void LibraryScreen::BackgroundTurn(Background work, std::uint64_t now) noexcept 
       // as we know whether the open book has a cover.
       title_.Release();
       const bool searching = covers_.Searching();
-      (void)core::RunSlice({clock_, until}, true, [this, searching] {
+      (void)core::RunSlice({clock_, until, pendingInput_}, true, [this, searching] {
         return covers_.Step() && !covers_.WaitingForJob() && (!searching || covers_.Searching());
       });
       return;
     }
     case Background::kTitle: {
+      if (titles_ == Titles::kSave) {
+        BN_TRACE_PROFILE_SCOPE(kSpanLibraryTitleSave);
+        const bool visible = titleAt_ < rowsCount_;
+        titles_ = Titles::kFind;
+        TitleRead();
+        // Shaping the visible titles and making covers both borrow the title
+        // reader's workspace. Return it before yielding to the page.
+        if (visible && !PageNeedsTitles()) {
+          title_.Release();
+        }
+        return;
+      }
       BN_TRACE_PROFILE_SCOPE(kSpanLibraryTitles);
-      (void)core::RunSlice({clock_, until}, true, [this] { return TitleStep(); });
+      (void)core::RunSlice({clock_, until, pendingInput_}, true, [this] { return TitleStep(); });
       return;
     }
   }

@@ -114,7 +114,8 @@
   X(56, kSpanLibraryIndex, "library_index", "")                                \
   X(57, kSpanLibrarySave, "library_save", "")                                  \
   X(58, kSpanLibraryTitles, "library_titles", "")                              \
-  X(59, kSpanLibraryCovers, "library_covers", "")
+  X(59, kSpanLibraryCovers, "library_covers", "")                              \
+  X(60, kSpanLibraryTitleSave, "library_title_save", "")
 
 namespace bn::reader {
 

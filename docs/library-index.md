@@ -28,6 +28,9 @@ So as the library enters, the screen switcher passes it the open book (`SetOpen(
   It writes nothing where the record already holds the same and is the one saved last.
 - `Add()` shows the title of a book that has never been opened in its row, and writes its record.
   The number that says how recently the book was read is 0 there, and the row shows "New" until the book is opened.
+  The library sets aside a turn for each such update, so the loop can follow the panel and handle input before and after it.
+  The open, write, sync and close stay together on the application task.
+  A title abandoned before the write can be read again on the next visit.
   Where another EPUB has taken the book's place ([below](#an-epub-replaced-by-another)), the new title replaces the record.
   `MayHold()` tells the library, from the 16-bit numbers alone, which of the other books it listed have no record yet.
 - `Add()` also stores where the book's cover is in the EPUB, and the row then says that the book has one (`BookRow::cover`).

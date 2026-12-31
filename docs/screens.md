@@ -127,7 +127,10 @@ Where another EPUB has taken the place of a book on the page, the library reads 
 
 While the page waits, each turn can spend up to 20 ms on titles or the open book's cover search, or what remains of the 150 ms wait if that is shorter.
 Afterward each turn has 5 ms (`LibraryScreen::kBackgroundTurnUs`) so the library checks for presses and follows the panel more often.
-The library checks the time between steps, including between finishing a title and writing its record.
+Titles and covers yield to input arriving during their steps.
+Finishing a title returns control to the application before the optional index update, even on a fast card.
+The next available turn can write and sync one title, then returns before reading another book.
+This gives a press or sleep a chance to abandon that update and keeps the required save of the open book ahead of optional work.
 A card operation already under way can run past the deadline.
 While the panel refreshes, its poll counts toward the 5 ms, and a poll that uses the whole budget leaves the background work for another turn.
 [Trace level 3](turn-timing.md#slices-and-jobs) distinguishes the listing, index reads, progress save, titles, and covers.

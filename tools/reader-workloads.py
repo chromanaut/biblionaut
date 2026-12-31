@@ -68,6 +68,8 @@ def check_path(name: str, boots: list[list[str]]) -> str:
                f"unexpected library navigation: {marks}")
         expect(not any(line.startswith(("library: could not keep", "library: the card failed")) for line in lines),
                "library index error")
+        expect(any(line.startswith("library: read 24 titles in ") for line in lines),
+               "incomplete library title pass")
         return "24 books, second row and back"
     if name == "reading":
         expect(len(pages) == 6 and len(set(pages[1:4])) == 3 and pages[4:] == [pages[2], pages[1]],

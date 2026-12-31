@@ -85,8 +85,10 @@
 - **Stopping, and what a handler may do**: a handler may stop the parser from inside one of its own calls.
   The parser then reports nothing more to it, not even the end of an element written as one tag (`<br/>`) whose start it was reporting.
   Parsing ends as `kStopped`, whatever else was wrong with the document at that point.
-  The parser counts these requests in `xml_stops`. For example, the stylesheet reader stops when it reaches the body.
-  `xml_failures` counts parser and source errors. The caller reports its own errors separately.
+  The parser counts these requests in `xml_stops`.
+  For example, the stylesheet reader stops when it reaches the body.
+  `xml_failures` counts parser and source errors.
+  The caller reports its own errors separately.
   A handler must not begin or step the parser that is calling it.
   `Begin()` and `Parse()` called from a handler return `kInUse`, `Step()` called from a handler does nothing and returns false, and the document in progress continues.
 - **Names** come out as written, prefix and all (`dc:title`).

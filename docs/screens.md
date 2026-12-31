@@ -158,7 +158,7 @@ The hints over the buttons show which action is available ([Tabs over a list](me
 ## Library statistics
 
 **Stats** shows [reading statistics](reading-stats.md) across books, even before opening a book or when the library is empty.
-Before the first recorded reading or after clearing history, opening Stats shows **No reading history yet**.
+Before the first recorded reading or after clearing history, opening Stats shows **No reading history**.
 You can still set a daily goal if the clock has a valid date.
 If the tab cannot read the statistics, check the memory card and reopen Stats.
 

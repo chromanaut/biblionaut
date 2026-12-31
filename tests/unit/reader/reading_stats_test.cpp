@@ -537,7 +537,7 @@ TEST(Shell, LibraryStatsLoadHistoryWithoutAnOpenBookAndNeverCountBrowsing) {
   ASSERT_NE(fixture.shell->Library(), nullptr);
 }
 
-TEST(Shell, LibraryStatsExplainHowToStartOnAnEmptyCard) {
+TEST(Shell, LibraryStatsShowOneLineOnAnEmptyCard) {
   Fixture fixture;
   fixture.openFirst = false;
   fixture.StartAgain();
@@ -547,8 +547,8 @@ TEST(Shell, LibraryStatsExplainHowToStartOnAnEmptyCard) {
   ASSERT_NE(fixture.shell->Settings(), nullptr);
   const auto& menu = fixture.shell->Settings()->Menu();
   ASSERT_EQ(menu.Count(), 1U);
-  EXPECT_EQ(menu.TextAt(0).label, "No reading history yet");
-  EXPECT_EQ(menu.TextAt(0).second, "Read a book to see stats here.");
+  EXPECT_EQ(menu.TextAt(0).label, "No reading history");
+  EXPECT_TRUE(menu.TextAt(0).second.empty());
   fixture.Go(Button::kConfirm);
   EXPECT_NE(fixture.shell->Library(), nullptr);
   EXPECT_EQ(fixture.storage.writes, writes);
@@ -587,7 +587,7 @@ TEST(Shell, LibraryStatsSaveTheGoalImmediatelyInAnEmptyLibrary) {
   ASSERT_NE(fixture.shell->Settings(), nullptr);
   const auto& menu = fixture.shell->Settings()->Menu();
   ASSERT_EQ(menu.Count(), 2U);
-  EXPECT_EQ(menu.TextAt(0).label, "No reading history yet");
+  EXPECT_EQ(menu.TextAt(0).label, "No reading history");
   EXPECT_EQ(menu.TextAt(1).label, "Daily goal");
   fixture.Go(Button::kDown);
   fixture.Go(Button::kConfirm);
@@ -670,7 +670,7 @@ TEST(Shell, LibraryStatsKeepTheGoalWhenClearingHistoryWithoutAnOpenBook) {
   ASSERT_NE(fixture.shell->Settings(), nullptr);
   const auto& reopened = fixture.shell->Settings()->Menu();
   ASSERT_EQ(reopened.Count(), 2U);
-  EXPECT_EQ(reopened.TextAt(0).label, "No reading history yet");
+  EXPECT_EQ(reopened.TextAt(0).label, "No reading history");
   EXPECT_TRUE(reopened.TextAt(1).value.starts_with("5 min"));
 }
 

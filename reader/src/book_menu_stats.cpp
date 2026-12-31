@@ -294,7 +294,7 @@ std::size_t LibraryStats::Count(std::uint16_t list) const noexcept {
 }
 
 ui::MenuItem LibraryStats::ItemAt(std::uint16_t list, std::size_t index) const noexcept {
-  if (!reading_) {
+  if (state_ == State::kReadFailed) {
     return {.second = true};
   }
   if (list == kHistory) {
@@ -308,7 +308,7 @@ ui::MenuItem LibraryStats::ItemAt(std::uint16_t list, std::size_t index) const n
   }
   if (state_ == State::kEmpty) {
     if (index == 0) {
-      return {.second = true};
+      return {};
     }
     return {.kind = ui::MenuItem::Kind::kList, .list = kGoal};
   }
@@ -366,7 +366,7 @@ ui::MenuText LibraryStats::TextAt(std::uint16_t list, std::size_t index) const {
   }
   if (state_ == State::kEmpty && list == kStats) {
     if (index == 0) {
-      return {.label = "No reading history yet", .second = "Read a book to see stats here."};
+      return {.label = "No reading history"};
     }
     return GoalLink(reading_->DayAt(now_, 0));
   }

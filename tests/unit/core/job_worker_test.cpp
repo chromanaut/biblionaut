@@ -35,6 +35,11 @@ TEST(WorkSlice, YieldsOnDeadlineWaitOrCountAndAlwaysMakesProgress) {
   EXPECT_EQ(bn::core::RunSlice({clock, 100}, Result::kMore, work), Result::kMore);
   EXPECT_EQ(steps, bn::core::kMostStepsPerSlice);
   steps = 0;
+  EXPECT_EQ(bn::core::RunSlice<16>({clock, 100}, Result::kMore, work), Result::kMore);
+  EXPECT_EQ(steps, 16U);
+  EXPECT_EQ(bn::core::RunSlice<1>({clock, 100}, Result::kMore, work), Result::kMore);
+  EXPECT_EQ(steps, 17U);
+  steps = 0;
   EXPECT_EQ(bn::core::RunSlice({clock, 100}, Result::kMore,
                                [&] {
                                  ++steps;

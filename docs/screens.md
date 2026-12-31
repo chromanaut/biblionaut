@@ -109,7 +109,10 @@ Where another EPUB has taken the place of a book on the page, the library reads 
 - **Then come the other books whose names it holds**, from the page on, if they have no record yet.
   As it enters with the first page, those are the first 24 books, so the next page usually appears with its titles.
 
-It reads for at most 20 ms in a turn, but for the end of the last step.
+While the page waits, each turn can spend up to 20 ms on titles or the open book's cover search, or what remains of the 150 ms wait if that is shorter.
+Afterward each turn has 5 ms (`LibraryScreen::kBackgroundTurnUs`) so the library checks for presses and follows the panel more often.
+The library checks the time between steps, including between finishing a title and writing its record.
+A card operation already under way can run past the deadline.
 A press ends the wait, and the library acts on it before it reads another title.
 A new listing, sleep, and a choice end the reading.
 Covers use the same memory, so the two take turns ([When the library makes them](library-cover.md#when-the-library-makes-them)).

@@ -361,13 +361,7 @@ void PagePictures::BeginMaking() noexcept {
 }
 
 bool PagePictures::MakeUntil(std::uint64_t until) noexcept {
-  (void)core::RunSlice({clock_, until}, true, [this] {
-#ifdef BN_PICTURE_JOBS
-    return Step() && !(jobs_ && jobs_->Waiting());
-#else
-    return Step();
-#endif
-  });
+  (void)core::RunSlice({clock_, until}, true, [this] { return Step() && !WaitingForJob(); });
   return makingOn_;
 }
 

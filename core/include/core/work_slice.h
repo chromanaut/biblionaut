@@ -22,9 +22,11 @@ struct Deadline {
 // The caller owns all state between slices. No callbacks are retained.
 inline constexpr std::size_t kMostStepsPerSlice = 4096;
 
-template <class Result, class Step>
+// Callers with a tighter bound on steps (such as directory reads) can lower it.
+template <std::size_t MaxSteps = kMostStepsPerSlice, class Result, class Step>
 [[nodiscard]] Result RunSlice(const Deadline& deadline, Result more, Step step) noexcept {
-  for (std::size_t i = 1; i < kMostStepsPerSlice; ++i) {
+  static_assert(MaxSteps > 0 && MaxSteps <= kMostStepsPerSlice);
+  for (std::size_t i = 1; i < MaxSteps; ++i) {
     const Result result = step();
     if (result != more || deadline.Reached()) {
       return result;

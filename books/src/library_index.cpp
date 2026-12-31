@@ -283,12 +283,13 @@ void LibraryIndex::BeginRead(std::span<const ListedBook> books) noexcept {
     return;
   }
   lookAt_ = 0;
-  lookEnd_ = at_;
+  lookEnd_ = books_.empty() ? 0 : at_;
   reading_ = true;
 }
 
 std::optional<std::size_t> LibraryIndex::NextLookup() noexcept {
-  for (; !rowsKnown_ && lookAt_ < lookEnd_; ++lookAt_) {
+  const std::size_t end = std::min(lookEnd_, lookAt_ + kTagsPerStep);
+  for (; !rowsKnown_ && lookAt_ < end; ++lookAt_) {
     for (std::size_t i = 0; i < books_.size(); ++i) {
       if (tags_[lookAt_] == nameTags_[i] && !memory_->texts[i].known) {
         return lookAt_++;
@@ -315,6 +316,8 @@ bool LibraryIndex::ReadStep() noexcept {
   if (const std::optional<std::size_t> lookup = NextLookup()) {
     from = *lookup;
     count = 1;
+  } else if (!rowsKnown_ && lookAt_ < lookEnd_) {
+    return true;  // Resume the lookup before continuing the pass over the card.
   } else {
     at_ += count;
   }

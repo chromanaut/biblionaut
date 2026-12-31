@@ -30,6 +30,7 @@
 #include "core/slot_file.h"
 #include "core/storage.h"
 #include "epub/bundle.h"
+#include "job_fakes.h"
 #include "library/library_tabs.h"
 #include "picture_books.h"
 #include "reader/page_memory.h"
@@ -537,6 +538,63 @@ TEST(LibraryScreen, ReadsTheTitlesOfTheOtherBooksItListedForTheNextPage) {
   EXPECT_EQ(library.device.storage.reads.size(), rows) << "a read of the index for each row, and of no book";
 }
 
+TEST(LibraryScreen, DrawsThePageBeforeReadingAheadAndYieldsBetweenBackgroundBooks) {
+  TitledLibrary library(0);
+  std::vector<std::string> opened;
+  library.device.storage.onRead = [&](const auto& read) {
+    if (read.path.starts_with("/books/") && (opened.empty() || opened.back() != read.path)) {
+      opened.push_back(read.path);
+      library.device.clock.now += LibraryScreen::kBackgroundTurnUs;
+    }
+  };
+  library.screen.Enter(false, 8, false, true);
+  // Stop when the library has drawn the rows. While the panel refreshes
+  // them, a turn can already read ahead.
+  for (int turn = 0; turn < 100 && library.screen.Spots().parts.rows[0].bottom == 0; ++turn) {
+    library.Turn();
+  }
+  const std::size_t rows = library.screen.List().ShownPage().count;
+  ASSERT_GT(rows, 0U);
+  ASSERT_EQ(opened.size(), rows);
+  for (int turn = 0; turn < 100 && opened.size() == rows; ++turn) {
+    library.Turn();
+  }
+  EXPECT_EQ(opened.size(), rows + 1);
+  library.Settle();
+  EXPECT_EQ(opened.size(), LibraryScreen::kMostListed);
+}
+
+TEST(LibraryScreen, CanSleepBetweenASlowLastReadAndSavingTheTitle) {
+  for (const bool sleep : {false, true}) {
+    Library library;
+    auto& storage = library.device.storage;
+    // A damaged archive ends the title search on its first read. The library
+    // normally saves an empty title so that it need not try again.
+    storage.Put("/books/Emma.epub", std::vector<std::uint8_t>(512));
+    ASSERT_TRUE(library.desk.Start(library.device.stream, "library"));
+    library.screen.Enter(false, 8, false, true);
+    bool read = false;
+    storage.onRead = [&](const auto& call) {
+      if (call.path == "/books/Emma.epub") {
+        read = true;
+        library.device.clock.now += LibraryScreen::kTitleTurnUs;
+      }
+    };
+    const int writes = storage.writes;
+    for (int turn = 0; turn < 100 && !read; ++turn) {
+      library.Turn();
+    }
+    ASSERT_TRUE(read);
+    EXPECT_EQ(storage.writes, writes);
+    if (sleep) {
+      library.screen.Sleep();
+    }
+    library.Settle();
+    EXPECT_EQ(storage.writes == writes, sleep);
+    EXPECT_EQ(storage.OpenCount(), 0);
+  }
+}
+
 TEST(LibraryScreen, TakesAPressAndSleepBeforeItReadsMoreTitles) {
   using Op = bn::test::FakeDisplay::Op;
   for (const bool sleeps : {false, true}) {
@@ -750,6 +808,48 @@ TEST(LibraryScreen, ShowsTheTitlesOfNewBooksBeforeItMakesTheirCovers) {
   EXPECT_EQ(library.CoversShown(), 3U);
   EXPECT_EQ(library.Shown(3), (RowPicture{.blank = true}));
   EXPECT_TRUE(library.device.Said("library: made 3 covers and found 0 in "));
+}
+
+TEST(LibraryScreen, YieldsWhileTheCoverWorkerIsBusyAndCanCancelOrCollectIt) {
+  for (const bool sleep : {false, true}) {
+    bn::test::ControlledJobs jobs;
+    jobs.held = true;
+    jobs.wakes = true;
+    CoverLibrary library(0, true, 200, 300, kTallPanel);
+    library.pictures.UseJobs(jobs);
+    library.Visit();
+    auto& covers = library.screen.Covers();
+    for (int turn = 0; turn < 100 && !covers.Searching(); ++turn) {
+      library.Turn();
+    }
+    ASSERT_TRUE(covers.Searching());
+    // Give the open row enough room to cross the worker's pixel threshold.
+    covers.Begin({.books = library.shelf.Listed(),
+                  .rows = library.screen.Index().Rows(),
+                  .openFirst = true,
+                  .openRoom = {.width = 100, .height = 150}});
+    library.UntilRest();
+    ASSERT_TRUE(covers.JobWillWake());
+    EXPECT_FALSE(library.screen.Idle());
+    EXPECT_FALSE(library.screen.WorkWaiting());
+    const auto reads = library.device.storage.reads.size();
+    jobs.polls = 0;
+    library.Turn();
+    EXPECT_EQ(jobs.polls, 1U);
+    EXPECT_EQ(library.device.storage.reads.size(), reads);
+    jobs.wakes = false;
+    EXPECT_TRUE(library.screen.WorkWaiting());
+    if (sleep) {
+      library.screen.Sleep();
+    } else {
+      jobs.held = false;
+    }
+    library.Settle();
+    EXPECT_EQ(library.screen.Resting(), sleep);
+    EXPECT_EQ(jobs.pending, nullptr);
+    EXPECT_EQ(jobs.canceled, sleep ? 1U : 0U);
+    EXPECT_EQ(library.Size().Empty(), sleep);
+  }
 }
 
 TEST(LibraryScreen, ShowsAFrameUntilTheOpenBooksCoverIsMadeAndDrawsThePageOnceMore) {

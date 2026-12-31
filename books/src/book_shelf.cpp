@@ -11,6 +11,7 @@
 #include "core/log_line.h"
 #include "core/text.h"
 #include "core/trace.h"  // IWYU pragma: keep (default BN_TRACE_LEVEL)
+#include "core/work_slice.h"
 #include "epub/chapter_import.h"
 #include "epub/zip.h"
 
@@ -144,16 +145,8 @@ void BookShelf::BeginList(const Window& window, const ReadingOrder* order) noexc
 std::optional<core::StorageStatus> BookShelf::ListTurn() noexcept {
   constexpr std::size_t kEntries = 16;
   constexpr std::uint64_t kBudgetUs = 20'000;
-  const std::uint64_t until = clock_.NowUs() + kBudgetUs;
-  for (std::size_t entry = 0; entry < kEntries; ++entry) {
-    if (const auto status = ListStep()) {
-      return status;
-    }
-    if (clock_.NowUs() >= until) {
-      break;
-    }
-  }
-  return std::nullopt;
+  return core::RunSlice<kEntries>({clock_, clock_.NowUs() + kBudgetUs}, std::optional<core::StorageStatus>{},
+                                  [this] { return ListStep(); });
 }
 
 std::optional<core::StorageStatus> BookShelf::ListStep() noexcept {

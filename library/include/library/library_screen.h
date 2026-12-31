@@ -153,6 +153,8 @@ class LibraryScreen final {
   // How long it works on titles, or on covers, in one turn, but for the end of
   // the last step.
   static constexpr std::uint64_t kTitleTurnUs = 20'000;
+  // Once the page need not wait, return sooner to the panel and input.
+  static constexpr std::uint64_t kBackgroundTurnUs = 5'000;
   // How long the page stays as it was drawn while covers are ready and others are
   // still being made. It is several times as long as a refresh, so that a page of
   // covers that all have to be made fills in a few steps. Covers that the card has
@@ -236,10 +238,10 @@ class LibraryScreen final {
   void BeginRows(const ui::Menu::Page& page) noexcept;
   void RowsRead() noexcept;
   void SaveOpenBook() noexcept;
-  // The place in the list of the next book whose title is to be read, or
-  // nothing: those of the page first, and then the others whose names the list
-  // holds, from the page on.
-  std::optional<std::size_t> NextTitle() noexcept;
+  // The page's books come first, then the other books held by the list.
+  enum class Titles : std::uint8_t { kIdle, kFind, kRead, kSave };
+  const ListedBook& TitleBook() const noexcept;
+  bool TitleStep() noexcept;
   // Whether a title of the page shown is still to be read.
   bool PageNeedsTitles() const noexcept;
   // Whether the page to be drawn waits for its titles, or to know whether its first
@@ -250,19 +252,11 @@ class LibraryScreen final {
   // pause.
   bool MoreToShow() const noexcept;
   bool ShowsMore(std::uint64_t now) const noexcept;
-  // Reads titles for a turn.
-  void TitleTurn(std::uint64_t now) noexcept;
   void TitleRead() noexcept;
   // Ends the reading of titles, because there are no more, or for something else.
   void EndTitles() noexcept;
   // Begins the covers of the page whose rows it has read.
   void BeginCovers() noexcept;
-  // Whether the covers come before titles: until the library knows whether the open
-  // book has one, and then once the page has its titles, which are read in the same
-  // memory.
-  bool CoversGoFirst() const noexcept;
-  // Works on the covers for a turn.
-  void CoverTurn(std::uint64_t now) noexcept;
   // Ends the reading of titles, and gives up the covers that are not ready.
   void EndExtras() noexcept;
   // Draws the page, which follows the one on the panel as `change` states.
@@ -271,13 +265,13 @@ class LibraryScreen final {
   void Take(const ui::ScreenPress& press) noexcept;
   // Gives up what came with the page that the panel failed on.
   void PanelFailed() noexcept;
-  // Whether it has work to do now, apart from the panel's, sleep's, and drawing the
-  // page again with more on it.
+  // Work other than covers and titles that keeps the loop running.
   bool WorkDue() const noexcept;
-  // Whether it has work that needs neither the panel nor the page: the rest of
-  // the index, the open book's row, covers, and titles.
-  bool BackgroundDue() const noexcept;
-  void BackgroundTurn(std::uint64_t now) noexcept;
+  // Work that can run while the panel refreshes. A cover blocked on a worker
+  // still owns the shared memory until a turn collects it or cancels it.
+  enum class Background : std::uint8_t { kNone, kIndex, kSave, kCover, kTitle };
+  Background NextBackground() const noexcept;
+  void BackgroundTurn(Background work, std::uint64_t now) noexcept;
 
   ui::Desk& desk_;
   BookShelf& shelf_;
@@ -322,7 +316,7 @@ class LibraryScreen final {
   // to read; and some of the page's have come since it was drawn, which was at
   // `drawnAt_`.
   bool rowsDue_ = false;
-  bool titlesDue_ = false;
+  Titles titles_ = Titles::kIdle;
   bool titlesToShow_ = false;
   bool drawDue_ = false;
   std::uint64_t drawnAt_ = 0;

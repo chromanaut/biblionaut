@@ -95,8 +95,9 @@ void StoreLibraryRecord(const LibraryRecord& record, std::uint32_t read, core::S
 // One pass over the file finds the place of the open book's record, and when each
 // book was read, by which the library lists the books (BeginOrder()). It keeps a
 // number of 16 bits for the name in each record. The rows of each page then cost
-// a read of one sector for each book, however many records the file has. ReadStep() makes one read of at
-// most kRecordsPerStep records. Save() and Add() write one record and sync.
+// a read of one sector for each book, however many records the file has.
+// ReadStep() checks up to kTagsPerStep numbers and makes at most one read of
+// up to kRecordsPerStep records. Save() and Add() write one record and sync.
 //
 // Each record is a slot (core/slot_file.h) in a sector of its own, so a power
 // loss while one is being written loses that record and no other. A record that
@@ -118,6 +119,8 @@ class LibraryIndex final {
  public:
   static constexpr std::string_view kPath = kLibraryIndexPath;
   static constexpr std::size_t kRecordsPerStep = 8;
+  // Compare at most this many cached name tags with the page in one step.
+  static constexpr std::size_t kTagsPerStep = 128;
   // The most rows it reads at once, and the most records in the file.
   static constexpr std::size_t kMostRows = 16;
   static constexpr std::size_t kMostRecords = 4096;
@@ -225,7 +228,7 @@ class LibraryIndex final {
   bool BeginPass() noexcept;
   bool PassDone() const noexcept { return passBegun_ && at_ == records_; }
   // The next record that the pass had read before BeginRead() whose number is
-  // that of a name not known yet, or nothing.
+  // that of a name not known yet, or nothing if this step found none.
   std::optional<std::size_t> NextLookup() noexcept;
   // Reads `count` records from the place `at`, in one read.
   bool ReadRecords(std::size_t at, std::size_t count) noexcept;

@@ -233,7 +233,8 @@ The caller passes the turn's absolute deadline and the result that means another
 For nested work that can yield safely, pass the same `Deadline` into each step, as an [import ahead](import-ahead.md) does between XML events.
 The callee checks the deadline during the call and keeps no pointer to it.
 The first step always runs.
-A different result, the deadline, or a limit of 4,096 steps ends the slice.
+A different result, the deadline, or a count limit ends the slice.
+The limit is 4,096 steps unless the caller sets a smaller one, as the [shelf](book-shelf.md) does with `RunSlice<16>` for directory entries.
 Keep state in the caller and choose a unit of work small enough for input to wait through it.
 The deadline is checked between steps.
 It cannot interrupt a slow read or a long callback.

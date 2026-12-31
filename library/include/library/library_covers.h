@@ -104,6 +104,8 @@ class LibraryCovers final {
   // has every cover that it can have.
   [[nodiscard]] bool Step() noexcept;
   bool Working() const noexcept { return stage_ != Stage::kIdle; }
+  bool WaitingForJob() const noexcept { return stage_ == Stage::kCover && pictures_->WaitingForJob(); }
+  bool JobWillWake() const noexcept { return stage_ == Stage::kCover && pictures_->JobWillWake(); }
   // Whether it is still to find out whether the open book has a cover, and so
   // whether that book's row has room for one. It comes first, and needs none of the
   // memory that titles are read in.

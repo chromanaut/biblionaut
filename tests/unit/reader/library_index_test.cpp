@@ -538,6 +538,32 @@ TEST(LibraryIndex, ShowsATitleThatTheCardFailsToStore) {
   EXPECT_TRUE(card.index.CanAdd());
 }
 
+TEST(LibraryIndex, ResumesALongLookupBeforeReadingAnotherSector) {
+  Card card;
+  Bytes bytes((LibraryIndex::kTagsPerStep + 1) * kRecord);
+  StoreLibraryRecord({.name = "last.epub", .row = {.known = true, .title = "Last"}}, 1,
+                     bn::core::Slot(std::span(bytes).last(kRecord)));
+  card.storage.Put(kFile, bytes);
+  card.Read({});
+  card.storage.reads.clear();
+
+  card.Begin({"last.epub"});
+  EXPECT_TRUE(card.index.ReadStep());
+  EXPECT_FALSE(card.index.RowsKnown());
+  EXPECT_TRUE(card.storage.reads.empty());
+  EXPECT_FALSE(card.index.ReadStep());
+  ASSERT_TRUE(card.index.RowsKnown());
+  EXPECT_EQ(card.index.Rows()[0].title, "Last");
+  EXPECT_EQ(card.storage.reads.size(), 1U);
+
+  // Replacing a page discards the suspended search.
+  card.Begin({"last.epub"});
+  EXPECT_TRUE(card.index.ReadStep());
+  EXPECT_EQ(card.Read({"absent.epub"}), 2U);
+  EXPECT_FALSE(card.index.Rows()[0].known);
+  EXPECT_EQ(card.storage.reads.size(), 1U);
+}
+
 TEST(LibraryIndex, ReadsOnlyTheRecordsOfALaterPagesBooks) {
   Card card;
   constexpr std::size_t kBooks = 200;

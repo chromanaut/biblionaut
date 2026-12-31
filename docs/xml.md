@@ -30,6 +30,11 @@
   Only the importer lends the parser memory for batches: 4,096 bytes ([Importing a chapter](chapter-import.md)).
   When a handler asks for a pause in the middle of a batch, the step ends there.
   The next step reports the rest of the batch and reads nothing.
+  With split delivery the step can also end as soon as it fills a batch.
+  A deadline allows delivery to yield between events.
+  For [chapter imports on two cores](book-importer.md#parsing-chapter-text-on-the-second-core), `CaptureBatch()` records events without calling the handler.
+  The application delivers the earlier batch while the worker reads the next.
+  If an event needs a direct call, the worker requests a serial replay of the chapter.
   The parser pauses expat early where the batch has less room left than one more token can take (`XmlBatch::MostTokenBytesFor()`, 2,112 bytes).
   So only a tag longer than the whole batch can find no room, and such a tag is always the first of its step: the parser reports it at once, as it does without batches.
   With less than 3,168 bytes (`kLeastBatchBytes`), the parser does not use batches.

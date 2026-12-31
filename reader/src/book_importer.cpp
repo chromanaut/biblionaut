@@ -93,7 +93,27 @@ BookImporter::BookImporter(core::Storage& storage, const epub::MemoryBudget& bud
       sheets_(files_, xml_, css_, rules_, names_, style_),
       importer_(rules_, BytesOf(work_), BytesOf(characters_)) {}
 
+#ifdef BN_IMPORT_JOBS
+void BookImporter::UseJobs(core::JobExecutor& executor) noexcept {
+  if (!jobs_) {
+    jobs_.reset(new (std::nothrow) epub::XmlJobs(executor));
+  }
+}
+
+void BookImporter::StopJobs() noexcept {
+  if (readingAhead_) {
+    jobs_->Stop();
+    importer_.UseJobs(nullptr);
+    readingAhead_ = false;
+  }
+  waiting_ = false;
+}
+#endif
+
 void BookImporter::Fail(Failure failure, const char* status) noexcept {
+#ifdef BN_IMPORT_JOBS
+  StopJobs();
+#endif
   failure_ = failure;
   failedStatus_ = status;
   // Every write to the bundle goes through its file, which keeps the status
@@ -431,6 +451,9 @@ bool BookImporter::BeginChapter(std::size_t chapter, const epub::ChapterStart& s
   hadDocument_ = false;
   chapterSteps_ = 0;
   begunAgain_ = false;
+#ifdef BN_IMPORT_JOBS
+  replay_ = false;
+#endif
   document_.reset();
   // Whatever storage failed before this chapter has nothing to do with it.
   if (!OpenFailedAgain()) {
@@ -482,7 +505,7 @@ std::uint32_t BookImporter::FailedReads() const noexcept {
   return directoryFile_.FailedReads() + entriesFile_.FailedReads() + bundleFileUsed_->FailedReads();
 }
 
-bool BookImporter::Import() noexcept {
+bool BookImporter::Import(const core::Deadline* deadline) noexcept {
   if (pathSpace_ && importer_.NeedsPictureSizer()) {
     // A large table of paths can occupy the usual place of the sizer.
     // The parser has finished the document and needs only its saved offset.
@@ -498,7 +521,41 @@ bool BookImporter::Import() noexcept {
     }
     importer_.UsePictureSizer(*::new (scratch) draw::PictureSizes());
   }
-  const bool more = importer_.Step();
+#ifdef BN_IMPORT_JOBS
+  const bool reading = importer_.ReadingText();
+  waiting_ = false;
+  if (readingAhead_) {
+    using Next = epub::XmlJobs::Next;
+    switch (jobs_->Prepare()) {
+      case Next::kMore:
+        return true;
+      case Next::kWaiting:
+        waiting_ = true;
+        return true;
+      case Next::kReplay:
+        // Some tokens need the parser's direct callbacks. Restart the
+        // uncommitted chapter on this task. Preserve the card retry below.
+        StopJobs();
+        replay_ = true;
+        chapterSteps_ = 0;
+        if (FailedReads() == failedReads_) {
+          return BeginDocument();
+        }
+        break;
+      case Next::kReady:
+        break;
+    }
+  }
+  const bool more = FailedReads() == failedReads_ && importer_.Step(deadline);
+  if (!importer_.ReadingText()) {
+    StopJobs();
+  } else if (!reading && jobs_ && !replay_ && jobs_->Start(entryReader_, xml_)) {
+    importer_.UseJobs(jobs_.get());
+    readingAhead_ = true;
+  }
+#else
+  const bool more = importer_.Step(deadline);
+#endif
   if (const std::uint32_t failed = FailedReads(); failed != failedReads_) {
     // The card failed a read, so what the chapter importer has made of the
     // chapter is not what the book holds, and the importer does not commit it.
@@ -511,6 +568,9 @@ bool BookImporter::Import() noexcept {
     // sheet finder keeps the book's sheets from one chapter to the next, and it
     // keeps a sheet that the card failed to read as read or as missing, so it
     // forgets them all.
+#ifdef BN_IMPORT_JOBS
+    StopJobs();
+#endif
     begunAgain_ = true;
     failedReads_ = failed;
     chapterSteps_ = 0;
@@ -552,7 +612,7 @@ bool BookImporter::Commit() noexcept {
 
 // ---- Steps, and closing ----
 
-bool BookImporter::Step() noexcept {
+bool BookImporter::Step(const core::Deadline* deadline) noexcept {
   switch (state_) {
     case State::kSumming:
       return SumDirectory();
@@ -566,7 +626,7 @@ bool BookImporter::Step() noexcept {
     case State::kReadingPaths:
       return ReadPaths();
     case State::kImporting:
-      return Import();
+      return Import(deadline);
     case State::kCommitting:
       return Commit();
     case State::kNothing:
@@ -580,6 +640,9 @@ bool BookImporter::Step() noexcept {
 }
 
 void BookImporter::CloseBundle() noexcept {
+#ifdef BN_IMPORT_JOBS
+  StopJobs();
+#endif
   // A bundle that the caller opened stays open, as the caller left it.
   bundle_.Close();
   bundleFile_.Close();

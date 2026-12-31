@@ -393,13 +393,14 @@ bn_add_unit_test(thread_tests
     unit/core/job_worker_test.cpp
     unit/core/metrics_threads_test.cpp
     unit/core/trace_threads_test.cpp
+    unit/epub/xml_jobs_test.cpp
     unit/hw/busy_watch_test.cpp
     unit/hw/light_level_test.cpp
     unit/hw/motor_pulse_test.cpp
     unit/hw/power_on_hold_test.cpp
     unit/hw/task_numbers_test.cpp
     unit/hw/touch_gate_test.cpp
-  LIBS bn_hw bn_draw
+  LIBS bn_hw bn_draw bn_epub ZLIB::ZLIB
   LABELS threads)
 # The checks' scripted input, without the rest of the checks: the threads
 # preset then builds neither them nor the reader.

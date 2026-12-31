@@ -40,6 +40,7 @@
 #include "epub/xml.h"
 #include "epub/zip.h"
 #include "font_image.h"
+#include "job_fakes.h"
 #include "reader/card_paths.h"
 #include "reader/trace_ids.h"
 #include "storage_fakes.h"
@@ -367,6 +368,29 @@ struct CheckFixture {
 void MakeByHandFolder(FakeStorage& storage) { storage.Put("/by-hand/.keep", {}); }
 
 // ---- Tests ----
+
+TEST(ImportCheck, YieldsAtTheFirstWaitAndSleepsOnlyWithAWakeup) {
+  bn::test::ControlledJobs worker;
+  worker.held = true;
+  worker.wakes = true;
+  CheckFixture fixture;
+  fixture.storage.Put("/books/a.epub", Epub(BookOfEveryKind(750)));
+  fixture.check->UseJobs(worker);
+  fixture.check->Begin();
+  for (int turn = 0; worker.polls == 0 && turn < 1000; ++turn) {
+    fixture.check->Tick();
+  }
+  ASSERT_EQ(worker.polls, 1U);
+  EXPECT_FALSE(fixture.check->WorkWaiting());
+  worker.wakes = false;
+  fixture.check->Tick();
+  EXPECT_EQ(worker.polls, 2U);
+  EXPECT_TRUE(fixture.check->WorkWaiting());
+  worker.held = false;
+  fixture.RunToTheEnd();
+  EXPECT_EQ(fixture.check->CurrentState(), State::kPassed);
+  EXPECT_EQ(worker.pending, nullptr);
+}
 
 TEST(ImportCheck, DoesNothingUntilItIsBegun) {
   CheckFixture fixture;

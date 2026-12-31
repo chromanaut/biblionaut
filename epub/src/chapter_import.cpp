@@ -322,6 +322,12 @@ bool ChapterImporter::StopsHere() noexcept {
     return false;
   }
   stopped_ = true;
+#ifdef BN_IMPORT_JOBS
+  if (jobs_) {
+    jobs_->Pause();
+    return true;
+  }
+#endif
   parser_->Stop();
   return true;
 }
@@ -394,7 +400,7 @@ bool ChapterImporter::Wrote(SegmentStatus status) noexcept {
   return false;
 }
 
-bool ChapterImporter::Step() noexcept {
+bool ChapterImporter::Step(const core::Deadline* deadline) noexcept {
   // Each step is a span in the trace, named for what it did, and the last step
   // ends the chapter's span.
   const std::uint32_t began = BN_TRACE_NOW();
@@ -415,7 +421,7 @@ bool ChapterImporter::Step() noexcept {
       break;
     case Stage::kDocument: {
       const std::uint32_t blocks = writer_.Blocks();
-      more = StepDocument();
+      more = StepDocument(deadline);
       BN_TRACE_SPAN_SINCE(kSpanImportPiece, began, writer_.Blocks() - blocks);
       break;
     }
@@ -558,17 +564,21 @@ bool ChapterImporter::StepOpen() noexcept {
   return true;
 }
 
-bool ChapterImporter::StepDocument() noexcept {
-  const bool more = parser_->Step();
+bool ChapterImporter::StepDocument(const core::Deadline* deadline) noexcept {
+#ifdef BN_IMPORT_JOBS
+  const bool more = jobs_ ? jobs_->Report(*this, splitBatches_, deadline) : parser_->Step(splitBatches_, deadline);
+#else
+  const bool more = parser_->Step(splitBatches_, deadline);
+#endif
   if (status_ != ImportStatus::kOk) {
     return End(status_);
-  }
-  if (more) {
-    return true;
   }
   if (stopped_) {
     state_ = ChapterState::kStarted;
     return EndText();
+  }
+  if (more) {
+    return true;
   }
   if (namesFailed_ && (parser_->Status() != XmlStatus::kSourceFailed || parser_->ByteOffset() != namesEnd_)) {
     Refuse(ImportReason::kUnreadable);
@@ -1314,18 +1324,34 @@ void ChapterImporter::WriteLinkEnd() noexcept {
   static_cast<void>(Wrote(writer_.LinkEnd()));
 }
 
+std::uint32_t ChapterImporter::TagOffset() const noexcept {
+#ifdef BN_IMPORT_JOBS
+  if (jobs_) {
+    return jobs_->Offset();
+  }
+#endif
+  return parser_->ByteOffset();
+}
+
 void ChapterImporter::OnStartElement(std::string_view name, const XmlAttributes& attributes) noexcept {
   if (status_ != ImportStatus::kOk) {
     return;
   }
   LetGo();
-  hand_.tag = parser_->ByteOffset();
+  hand_.tag = TagOffset();
   CssStyle style;
   CssStyle firstLetter;
   cascade_.Open(name, attributes, style, firstLetter);
   stepWork_ += cascade_.Work();
   if (stepWork_ >= kCascadeWorkPerStep) {
-    parser_->PauseAfterTag();
+#ifdef BN_IMPORT_JOBS
+    if (jobs_) {
+      jobs_->Pause();
+    } else
+#endif
+    {
+      parser_->PauseAfterTag();
+    }
   }
   ElementStyle said;
   const BlockChange change = blocks_.Open(name, attributes, style, firstLetter, said);
@@ -1392,7 +1418,7 @@ void ChapterImporter::OnEndElement(std::string_view name) noexcept {
   LetGo();
   // Where the last tag before this one began, for an empty item (below).
   const std::uint32_t lastTag = hand_.tag;
-  hand_.tag = parser_->ByteOffset();
+  hand_.tag = TagOffset();
   // What the element generates after its content is its last text.
   const StyleStack& styles = blocks_.Styles();
   if (styles.Depth() != 0 && Generates(name)) {

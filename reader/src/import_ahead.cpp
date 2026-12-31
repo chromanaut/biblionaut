@@ -97,10 +97,15 @@ ImportAhead::Work ImportAhead::Search(std::size_t chapter, bool showedKeptPage, 
 ImportAhead::Work ImportAhead::Import(std::uint64_t until) noexcept {
   state_ = State::kImporting;
   using Result = ShelfImporter::Result;
-  const auto result = core::RunSlice({clock_, until}, Result::kWorking, [this] {
-    const auto next = importer_.Step();
-    // The finder can still read the chapter shown through the lent file.
-    return next == Result::kLending ? importer_.Step() : next;
+  Result result = Result::kWorking;
+  const core::Deadline deadline{clock_, until};
+  (void)core::RunSlice(deadline, true, [this, &result, &deadline] {
+    result = importer_.Step(&deadline);
+    if (result == Result::kLending) {
+      // The finder can still read the chapter shown through the lent file.
+      result = importer_.Step(&deadline);
+    }
+    return result == Result::kWorking && !importer_.WaitingForJob();
   });
   if (result == Result::kDone) {
     ++imported_;

@@ -15,6 +15,7 @@
 #include "epub/place_file.h"
 #include "epub/segment.h"
 #include "font_image.h"
+#include "job_fakes.h"
 #include "picture_books.h"
 #include "reader/book_viewer.h"
 #include "reader/card_paths.h"
@@ -77,6 +78,41 @@ void TickUntilWritten(Fixture& fixture, const std::string& name, std::size_t mad
 std::size_t CountSaid(const Fixture& fixture, const std::string& line) {
   const std::vector<std::string> lines = fixture.Lines();
   return static_cast<std::size_t>(std::count(lines.begin(), lines.end(), line));
+}
+
+TEST(BookViewer, TakesOverTheChapterWaitingOnTheWorkerWhenTheReaderTurnsToIt) {
+  bn::test::ControlledJobs worker;
+  worker.held = true;
+  worker.wakes = true;
+  Fixture fixture;
+  fixture.importAhead = ImportReach::kNextChapter;
+  auto files = bn::test::BookOfChapters(2, 5);
+  for (auto& file : files) {
+    if (file.name == "OPS/text/c1.xhtml") {
+      file.contents.insert(file.contents.find("<p>"), 10000, ' ');
+    }
+  }
+  fixture.storage.Put("/books/book.epub", bn::test::Epub(files));
+  fixture.EpubBook("book", "/books/book.epub", 2, 5, {0});
+  fixture.Start();
+  fixture.Settle();
+  fixture.viewer->UseImportJobs(worker);
+  RestUntilImportingAhead(fixture);
+  for (int turn = 0; turn < 1000 && worker.polls == 0; ++turn) {
+    fixture.display.busy = false;
+    fixture.viewer->Tick();
+  }
+  ASSERT_EQ(worker.polls, 1U) << fixture.AllLines();
+  EXPECT_FALSE(fixture.viewer->WorkWaiting());
+  EXPECT_FALSE(fixture.viewer->Idle());
+  fixture.Press(Button::kDown);
+  worker.held = false;
+  fixture.Settle();
+  EXPECT_EQ(fixture.Where(), "chapter 2 at 0+0") << fixture.AllLines();
+  EXPECT_EQ(fixture.StateOf("book", 1), ChapterState::kWhole);
+  EXPECT_EQ(worker.pending, nullptr);
+  EXPECT_GT(worker.submitted, 1U);
+  EXPECT_EQ(fixture.viewer->ImportsAheadAbandoned(), 0U);
 }
 
 TEST(BookViewer, ImportsTheNextChapterAheadOnceThePageHasRestedAndReachesItWithNoImportAtThePress) {

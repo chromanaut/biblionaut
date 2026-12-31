@@ -7,8 +7,12 @@
 #include <string_view>
 
 #include "core/clock.h"
+#ifdef BN_IMPORT_JOBS
+#include "core/job.h"
+#endif
 #include "core/storage.h"
 #include "core/trace_stream.h"
+#include "core/work_slice.h"
 #include "epub/bundle.h"
 #include "epub/memory_budget.h"
 #include "reader/book_importer.h"
@@ -115,6 +119,11 @@ class ShelfImporter final {
   ShelfImporter(const ShelfImporter&) = delete;
   ShelfImporter& operator=(const ShelfImporter&) = delete;
   ~ShelfImporter() = default;
+  bool WaitingForJob() const noexcept { return importer_ && importer_->WaitingForJob(); }
+  bool JobWillWake() const noexcept { return importer_ && importer_->JobWillWake(); }
+#ifdef BN_IMPORT_JOBS
+  void UseJobs(core::JobExecutor& executor) noexcept { jobs_ = &executor; }
+#endif
 
   // Begins importing chapter `chapter` of the book that the shelf has open,
   // which began at `nowUs`, or making the bundle of the book that the shelf
@@ -132,7 +141,7 @@ class ShelfImporter final {
   // then nothing stays allocated.
   [[nodiscard]] bool Allocate() noexcept;
   // Does the next step: one step of the importer, or of finding the EPUB.
-  Result Step() noexcept;
+  Result Step(const core::Deadline* deadline = nullptr) noexcept;
   // After a chapter's import (Step() returned kDone), begins importing chapter
   // `chapter` too, which began at `nowUs`, with the EPUB that is open and the
   // file that is lent. False, with nothing begun, where no chapter has just
@@ -211,7 +220,7 @@ class ShelfImporter final {
   Result OpenStep() noexcept;
   Result LendStep() noexcept;
   Result PathsStep() noexcept;
-  Result ChapterStep() noexcept;
+  Result ChapterStep(const core::Deadline* deadline) noexcept;
   Result FindStep() noexcept;
   Result ReadStep() noexcept;
   Result MakeStep() noexcept;
@@ -228,6 +237,9 @@ class ShelfImporter final {
   BookProgress* progress_;
   epub::MemoryBudget budget_;
   WorkspacePtr<BookImporter> importer_;
+#ifdef BN_IMPORT_JOBS
+  core::JobExecutor* jobs_ = nullptr;
+#endif
   std::optional<WorkspaceRegion> window_;
   WorkspacePtr<ChapterTitles> titles_;
 

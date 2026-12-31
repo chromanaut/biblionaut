@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 
 #include "core/byte_map.h"
 #include "core/byte_sink.h"
@@ -40,7 +41,8 @@ core::Clock& SystemClock() noexcept;
 
 // The shared executor, started on first use. Null when disabled or if the
 // worker could not start. Only the application loop may submit work.
-core::JobExecutor* SystemJobs() noexcept;
+enum class JobUse : std::uint8_t { kPictures, kImports };
+core::JobExecutor* SystemJobs(JobUse use = JobUse::kPictures) noexcept;
 
 // The lock and task numbering the tracer uses on this device.
 core::TraceSync& SystemTraceSync() noexcept;

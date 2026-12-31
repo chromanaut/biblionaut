@@ -1229,4 +1229,5 @@ With nothing pressed after Down twice, on the battery, the application puts the 
 The test also writes a book of one picture, a PNG of the panel's four grays standing in the middle of its page, and its EPUB; `bn-bundle` makes and imports the book, and the test puts its EPUB in the books folder and the bundle where `bn-bundle card-path` says.
 The viewer shows the picture at the page's top margin, which `BN_BOOK_MARGIN` makes 20 pixels, and in the middle across, with each pixel at the level it was and nothing else on the page, and logs that it made the picture; the next run shows it the same way from the cache, and logs that.
 With that EPUB alone on a card, the viewer makes its bundle and imports its chapter, logs that, and shows the picture the same way, pixel for pixel; the next run opens the bundle the viewer made, rebuilds nothing, and shows the picture from the cache.
+The run with the EPUB alone enables both import and picture jobs, with enough comments in the chapter for parsing to use the same worker as dithering.
 The desktop rejects a `BN_BOOK_MARGIN` or a `BN_BOOK_SLEEP_MS` that is not a number.

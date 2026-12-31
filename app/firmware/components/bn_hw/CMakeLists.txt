@@ -200,7 +200,10 @@ idf_component_register(
 target_link_libraries(${COMPONENT_LIB} PUBLIC bn_core)
 
 if(BN_PICTURE_JOBS OR BN_PICTURE_JOB_CHECK)
-  target_compile_definitions(${COMPONENT_LIB} PRIVATE BN_JOB_WORKER=1)
+  target_compile_definitions(${COMPONENT_LIB} PRIVATE BN_DITHER_WORKER=1)
+endif()
+if(BN_IMPORT_JOBS OR BN_IMPORT_JOB_CHECK)
+  target_compile_definitions(${COMPONENT_LIB} PRIVATE BN_XML_WORKER=1)
 endif()
 
 if(BN_BOOK_RESPONSIVENESS AND NOT "${BN_REFRESH_TRIAL}" STREQUAL "")

@@ -18,6 +18,8 @@ An EPUB is a ZIP file, and `epub/zip.h` reads one by way of the directory at the
   The directory holds every entry's name, size and checksum, so its checksum represents the whole file.
   A book's bundle keeps it, so that the firmware can detect later whether the EPUB is still the one the bundle was built from ([The bundle](bundle.md)).
 - `ZipEntryReader` provides an entry's bytes as a `ByteSource`.
+  For a freshly opened compressed entry, `StageInput()` lets the application read compressed bytes from the file while the [XML worker](book-importer.md#parsing-chapter-text-on-the-second-core) reads from memory.
+  The application refills the buffer only after collecting the worker's result.
   It reads them from the file and inflates them as the caller requests them.
   It returns no more bytes than the directory records for the entry, and at the end it checks that the data stops there and has the checksum that the directory records.
   It is 2.7 KB on the device and needs the inflater's 32 KB window.

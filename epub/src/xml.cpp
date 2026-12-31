@@ -211,17 +211,42 @@ XmlStatus XmlParser::Begin(core::ByteSource& source, XmlHandler& handler, std::s
   return status_;
 }
 
-bool XmlParser::Step() noexcept {
+#ifdef BN_IMPORT_JOBS
+XmlParser::Capture XmlParser::CaptureBatch(std::span<std::uint8_t> memory, XmlBatch& events) noexcept {
+  if (inHandler_ || !parser_ || finished_ || status_ != XmlStatus::kOk || !batching_ ||
+      memory.size() < kLeastBatchBytes) {
+    return Capture::kReplay;
+  }
+  const HeapScope scope(heap_);
+  batch_.Begin(memory);
+  capturing_ = true;
+  replay_ = false;
+  const bool read = Read();
+  capturing_ = false;
+  if (replay_) {
+    return Capture::kReplay;
+  }
+  events = batch_;
+  return read && Conclude() ? Capture::kMore : Capture::kEnd;
+}
+#endif
+
+bool XmlParser::Step(bool splitBatch, const core::Deadline* deadline) noexcept {
   if (inHandler_ || parser_ == nullptr || finished_ || status_ != XmlStatus::kOk) {
     return false;
   }
   const HeapScope scope(heap_);
   // A step that begins with events in the batch, because the handler asked for a
   // pause in the step before, reports those and reads nothing.
-  if (batch_.Empty() && !Read()) {
-    return false;
+  if (batch_.Empty()) {
+    if (!Read()) {
+      return false;
+    }
+    if (splitBatch && !batch_.Empty()) {
+      return true;
+    }
   }
-  ReportBatch(false);
+  ReportBatch(false, deadline);
   if (stopped_) {
     // A handler stopped the parser, and that is how the parsing ends. expat
     // nearly always reports the stop itself. If a handler stops it while it
@@ -415,6 +440,15 @@ void XmlParser::Receive(XmlBatch::Kind kind, std::string_view text, const char* 
       Pause();
     }
   } else {
+#ifdef BN_IMPORT_JOBS
+    if (capturing_) {
+      // An oversized token or a DTD with default attributes. The worker
+      // cannot call the importer, even for just one event.
+      replay_ = true;
+      Pause();
+      return;
+    }
+#endif
     // Without batches; or with a tag that is longer than the batch, which is
     // then the first thing in its step. Whatever the batch holds comes first.
     ReportBatch(true);
@@ -428,13 +462,16 @@ void XmlParser::Receive(XmlBatch::Kind kind, std::string_view text, const char* 
   }
 }
 
-void XmlParser::ReportBatch(bool all) noexcept {
+void XmlParser::ReportBatch(bool all, const core::Deadline* deadline) noexcept {
   pauseAsked_ = false;
   reportingBatch_ = true;
   while (!batch_.Empty() && !stopped_ && (all || !pauseAsked_)) {
     const XmlBatch::Event event = batch_.Take();
     reportedAt_ = event.byteOffset;
     Report(event.kind, event.text, XmlAttributes(event));
+    if (deadline && !batch_.Empty() && deadline->Reached()) {
+      break;
+    }
   }
   reportingBatch_ = false;
 }
@@ -448,21 +485,25 @@ void XmlParser::Report(XmlBatch::Kind kind, std::string_view text, const XmlAttr
     return;
   }
   inHandler_ = true;
+  handler_->DispatchEvent(kind, text, attributes);
+  inHandler_ = false;
+}
+
+void XmlHandler::DispatchEvent(XmlBatch::Kind kind, std::string_view text, const XmlAttributes& attributes) noexcept {
   switch (kind) {
     case XmlBatch::Kind::kStart:
-      handler_->OnStartElement(text, attributes);
+      OnStartElement(text, attributes);
       break;
     case XmlBatch::Kind::kEnd:
-      handler_->OnEndElement(text);
+      OnEndElement(text);
       break;
     case XmlBatch::Kind::kText:
-      handler_->OnText(text);
+      OnText(text);
       break;
     case XmlBatch::Kind::kEntity:
-      handler_->OnEntity(text);
+      OnEntity(text);
       break;
   }
-  inHandler_ = false;
 }
 
 void XmlParser::HandleStart(void* self, const char* name, const char** attributes) noexcept {

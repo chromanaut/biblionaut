@@ -540,7 +540,7 @@ A step delivers at most one row to the cache on core 0.
 Clearing the page or stopping a failed decode cancels any pending batch before releasing the error rows.
 Pictures below 8,192 output pixels, rows wider than a buffer and builds that fail to allocate the worker or scratch take the ordinary path.
 A busy executor leaves that batch to the caller, one row per step.
-The device worker reserves a 4 KiB stack.
+The device worker reserves a 4 KiB stack for pictures alone or 12 KiB when it also [parses chapter text](book-importer.md#parsing-chapter-text-on-the-second-core).
 When the [executor service](architecture.md#the-job-executor) is present, `PagePictures` allocates the buffers once and keeps them until the reader closes.
 It cancels outstanding work before releasing the buffers.
 Trace level 3 records `hw/job_queue` from submission to wakeup and `hw/job_run` for the batch.

@@ -43,6 +43,10 @@ add_library(bn_epub STATIC
   src/xml_repair.cpp
   src/xml_token_limit.cpp
   src/zip.cpp)
+if(NOT ESP_PLATFORM OR BN_IMPORT_JOBS OR BN_IMPORT_JOB_CHECK)
+  target_sources(bn_epub PRIVATE src/xml_jobs.cpp)
+  target_compile_definitions(bn_epub PUBLIC BN_IMPORT_JOBS=1)
+endif()
 target_include_directories(bn_epub PUBLIC include)
 target_link_libraries(bn_epub
   PUBLIC bn_core

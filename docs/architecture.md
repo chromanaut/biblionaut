@@ -188,7 +188,9 @@ A refresh never occupies the job executor's slot.
 ### The job executor
 
 The reader can give a `core::Job` to a `core::JobExecutor` ([job.h](../core/include/core/job.h)).
-The port supplies one optional executor through `hw::SystemJobs()`, which [DefaultServices](../app/include/app/default_services.h) passes to the reader as `Services::jobs`.
+The port supplies one optional executor through `hw::SystemJobs()`.
+[DefaultServices](../app/include/app/default_services.h) passes it to the reader as `Services::jobs` for pictures and `Services::importJobs` for chapter imports.
+When both are enabled they point to the same executor.
 Only the application loop submits and collects jobs.
 The owner chooses what to run next and lends the job and its buffers to the executor.
 A successful `Submit` reserves the only slot until `Advance` returns false or `Cancel` returns, even if the worker finishes sooner.
@@ -199,6 +201,7 @@ The [device worker](../hw/esp32/job_worker.cpp) supplies the wakeups and a persi
 The worker sleeps between jobs and wakes the loop on completion.
 Cancellation can wait for the current step, so a job needs short steps and must never wait for the task that submitted it.
 On S3 and S31 book viewer builds, `-DBN_PICTURE_JOBS=ON` enables the worker for [dithering pictures](pictures.md#dithering-on-the-second-core).
+The viewer and the import check can also use it to [parse chapter text](book-importer.md#parsing-chapter-text-on-the-second-core) with `-DBN_IMPORT_JOBS=ON`.
 The reader keeps control of navigation, storage and display requests.
 
 Use [JobRun](../core/include/core/job_run.h) for a job that can also run on the application task.
@@ -211,6 +214,8 @@ The desktop and cooperative executors need another turn to collect the result.
 
 For work on the application task, [RunSlice](../core/include/core/work_slice.h) calls one step at a time.
 The caller passes the turn's absolute deadline and the result that means another step can run.
+For nested work that can yield safely, pass the same `Deadline` into each step, as an [import ahead](import-ahead.md) does between XML events.
+The callee checks the deadline during the call and keeps no pointer to it.
 The first step always runs.
 A different result, the deadline or a limit of 4,096 steps ends the slice.
 Keep state in the caller and choose a unit of work small enough for input to wait through it.
@@ -218,7 +223,7 @@ The deadline is checked between steps.
 It cannot interrupt a slow read or a long callback.
 
 The desktop defaults to a single thread.
-With `BN_PICTURE_JOBS=1`, the [desktop worker](../hw/desktop/job_worker.cpp) runs jobs on a second thread and the main loop keeps its usual turn interval.
+With `BN_PICTURE_JOBS=1`, `BN_IMPORT_JOBS=1` or both, the [desktop worker](../hw/desktop/job_worker.cpp) runs jobs on a second thread and the main loop keeps its usual turn interval.
 
 ### Panel interrupts and other shared state
 

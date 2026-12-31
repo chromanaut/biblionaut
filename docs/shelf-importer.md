@@ -48,6 +48,8 @@ The viewer decides when to import, frees and allocates its own memory around the
 ## Its limits
 
 - **A step** does one step of the book importer, or looks for the EPUB on the card, and makes the calls that begin the book importer's work, which the book importer bounds itself ([Importing a book](book-importer.md)).
+  Only the step that imports a chapter passes a deadline on to the [book importer](book-importer.md).
+  The viewer can ask whether the importer is waiting for a job and whether the worker will wake it.
   A step that returns `kLending` or `kNeedsImporter` does no more, so that the viewer can act before the next step, which it makes in the same turn of the loop.
 - **Memory**: the shelf importer occupies 256 bytes on the device, as part of the viewer.
   Without PSRAM the [book importer](book-importer.md) needs about 150 KB plus the paths and picture-size reader.

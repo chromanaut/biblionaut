@@ -13,7 +13,7 @@
 #include "core/date_time.h"
 #include "core/display.h"
 #include "core/input.h"
-#ifdef BN_PICTURE_JOBS
+#if defined(BN_PICTURE_JOBS) || defined(BN_IMPORT_JOBS)
 #include "core/job.h"
 #endif
 #include "core/memory_probe.h"
@@ -495,6 +495,9 @@ class BookViewer final : public ui::Screen, private BookMenu::Owner, private Dev
 #ifdef BN_PICTURE_JOBS
   // Set before Start. The executor must outlive the viewer.
   void UseJobs(core::JobExecutor& jobs) noexcept { jobs_ = &jobs; }
+#endif
+#ifdef BN_IMPORT_JOBS
+  void UseImportJobs(core::JobExecutor& jobs) noexcept { importer_.UseJobs(jobs); }
 #endif
   // Test hook checked only while showing a page. A null callback allows
   // layout throughout the refresh. Idle preparation is always unchanged.

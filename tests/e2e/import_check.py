@@ -243,10 +243,11 @@ def main() -> int:
 
         # In the folder that the test names to the check: the same bundles there, and the other folder unchanged.
         before = {path.name: path.read_bytes() for path in (card / "imported").iterdir()}
-        # The book viewer's folder, which the check makes, and the folder above it.
+        # Let the worker parse the long chapter. Compare with the serial tool again,
+        # in the viewer's folder, which the check makes along with its parent.
         bundles = card / ".biblionaut" / "bundles"
         lines = run_import_check(app, trace_tool, card, work / "capture.bin",
-                                 BN_IMPORT_CHECK_FOLDER="/.biblionaut/bundles")
+                                 BN_IMPORT_CHECK_FOLDER="/.biblionaut/bundles", BN_IMPORT_JOBS=1)
         expect("import check: passed." in lines,
                "the import check did not pass when given a folder:\n" + "\n".join(lines))
         of_books = said_of_books(lines)
@@ -255,7 +256,7 @@ def main() -> int:
         # Run again, with another file in the folder.
         (bundles / "other.bundle").write_bytes(b"another's")
         lines = run_import_check(app, trace_tool, card, work / "capture.bin",
-                                 BN_IMPORT_CHECK_FOLDER="/.biblionaut/bundles")
+                                 BN_IMPORT_CHECK_FOLDER="/.biblionaut/bundles", BN_IMPORT_JOBS=1)
         expect("import check: passed." in lines,
                "the import check did not pass when given a folder that it made:\n" + "\n".join(lines))
         expect((bundles / "other.bundle").read_bytes() == b"another's",

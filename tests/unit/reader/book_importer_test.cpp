@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <random>
 #include <span>
 #include <string>
 #include <string_view>
@@ -21,6 +22,7 @@
 #include "epub/import_sources.h"
 #include "epub/memory_budget.h"
 #include "epub/package.h"
+#include "job_fakes.h"
 #include "reader/workspace.h"
 #include "reader/workspace_sizes.h"
 #include "storage_fakes.h"
@@ -143,6 +145,154 @@ Read InOrder() {
   }
   importer.Close();
   return ReadBundle(card.storage);
+}
+
+TEST(BookImporter, ReadsAheadOnlyForLargeTextAndWritesTheSameBundle) {
+  const auto book = BookOfEveryKind(750);
+  Card reference(book);
+  Card actual(book);
+  bn::test::ControlledJobs jobs;
+  BookImporter serial(reference.storage, kBudgetWithoutPsram);
+  BookImporter parallel(actual.storage, kBudgetWithoutPsram);
+  parallel.UseJobs(jobs);
+  for (auto* importer : {&serial, &parallel}) {
+    MakeBundle(*importer);
+    ASSERT_TRUE(importer->BeginAdding(kBundle));
+    StepThrough(*importer);
+    for (std::size_t chapter = 0; chapter < kChapters; ++chapter) {
+      if (chapter == 4) {
+        EXPECT_EQ(jobs.submitted, 0U);
+      }
+      ImportChapter(*importer, chapter);
+    }
+    EXPECT_EQ(importer->Record().state, ChapterState::kWhole);
+    importer->Close();
+  }
+  EXPECT_GT(jobs.submitted, 8U);
+  EXPECT_EQ(reference.storage.Contents(std::string(kBundle)), actual.storage.Contents(std::string(kBundle)));
+}
+
+TEST(BookImporter, CancelsReadAheadBeforeReusingTheWindow) {
+  Card card(BookOfEveryKind(750));
+  bn::test::ControlledJobs jobs;
+  BookImporter importer(card.storage, kBudgetWithoutPsram);
+  importer.UseJobs(jobs);
+  MakeBundle(importer);
+  ASSERT_TRUE(importer.BeginAdding(kBundle));
+  StepThrough(importer);
+  ASSERT_TRUE(importer.BeginChapter(4));
+  while (jobs.submitted < 2) {
+    ASSERT_TRUE(importer.Step());
+  }
+  importer.CloseBundle();
+  EXPECT_EQ(jobs.canceled, 1U);
+  ASSERT_TRUE(importer.BeginAdding(kBundle));
+  StepThrough(importer);
+  ImportChapter(importer, 4);
+  EXPECT_EQ(importer.Record().state, ChapterState::kWhole);
+  EXPECT_EQ(importer.Record().blocks, 750U);
+}
+
+TEST(BookImporter, SplitDeliveryAndWorkerPreserveAnEarlyStopAndThenTheWholeChapter) {
+  const auto book = BookOfEveryKind(750);
+  Card reference(book);
+  Card actual(book);
+  bn::test::ControlledJobs jobs;
+  BookImporter serial(reference.storage, kBudgetWithoutPsram);
+  BookImporter parallel(actual.storage, kBudgetWithoutPsram);
+  parallel.UseJobs(jobs);
+  parallel.SplitBatches();
+  for (auto* importer : {&serial, &parallel}) {
+    MakeBundle(*importer);
+    ASSERT_TRUE(importer->BeginAdding(kBundle));
+    StepThrough(*importer);
+    ASSERT_TRUE(importer->BeginChapter(4, {.characters = 350, .documentBytes = 0, .id = {}}));
+    StepThrough(*importer);
+    ASSERT_EQ(importer->Record().state, ChapterState::kStarted);
+    ImportChapter(*importer, 4);
+    EXPECT_EQ(importer->Record().state, ChapterState::kWhole);
+    importer->Close();
+  }
+  EXPECT_GT(jobs.canceled, 0U);
+  EXPECT_EQ(reference.storage.Contents(std::string(kBundle)), actual.storage.Contents(std::string(kBundle)));
+}
+
+TEST(BookImporter, ReplaysLargeTagsAndDefaultAttributesAndHandlesReversedLists) {
+  for (unsigned kind = 0; kind < 4; ++kind) {
+    SCOPED_TRACE(kind);
+    auto book = BookOfEveryKind(750);
+    for (auto& file : book) {
+      if (file.name != "OPS/text/notes.xhtml") {
+        continue;
+      }
+      auto& xml = file.contents;
+      if (kind == 0) {
+        xml.insert(xml.find("<html"), "<!DOCTYPE html [<!ATTLIST p lang CDATA 'en'>]>");
+      } else if (kind == 1) {
+        xml.insert(xml.find("</body>"), "<p title='" + std::string(5100, 't') + "'>Tail</p>");
+      } else if (kind == 2) {
+        xml.insert(xml.find("</body>"), "<ol reversed='reversed'><li>two</li><li>one</li></ol>");
+      } else {
+        xml.insert(xml.find("</body>"), "<i a='1' a='2'>broken</i>");
+      }
+    }
+    Card reference(book);
+    Card actual(book);
+    bn::test::ControlledJobs jobs;
+    BookImporter serial(reference.storage, bn::epub::kBudgetWithPsram);
+    BookImporter parallel(actual.storage, bn::epub::kBudgetWithPsram);
+    parallel.UseJobs(jobs);
+    parallel.SplitBatches();
+    for (auto* importer : {&serial, &parallel}) {
+      MakeBundle(*importer);
+      ASSERT_TRUE(importer->BeginAdding(kBundle));
+      StepThrough(*importer);
+      ImportChapter(*importer, 4);
+      EXPECT_EQ(importer->Record().state, kind == 3 ? ChapterState::kCutShort : ChapterState::kWhole);
+      EXPECT_FALSE(importer->ChapterBegunAgain());
+      importer->Close();
+    }
+    ASSERT_GT(jobs.submitted, 0U);
+    EXPECT_EQ(reference.storage.Contents(std::string(kBundle)), actual.storage.Contents(std::string(kBundle)));
+  }
+}
+
+TEST(BookImporter, RestartsAfterACardFailureDuringReadAhead) {
+  // More than a buffer of compressed bytes, so the next card read
+  // after the first job refills the same entry.
+  auto files = BookOfEveryKind();
+  std::mt19937 random(42);  // NOLINT(bugprone-random-generator-seed): reproducible card reads.
+  std::string text;
+  for (int i = 0; i < 500; ++i) {
+    text += "<p>";
+    for (int word = 0; word < 10; ++word) {
+      text += std::to_string(random()) + " ";
+    }
+    text += "</p>";
+  }
+  for (auto& file : files) {
+    if (file.name == "OPS/text/one.xhtml") {
+      file.contents = bn::test::BookDocument(text);
+    }
+  }
+  Card card(files);
+  bn::test::ControlledJobs jobs;
+  BookImporter importer(card.storage, kBudgetWithoutPsram);
+  importer.UseJobs(jobs);
+  MakeBundle(importer);
+  ASSERT_TRUE(importer.BeginAdding(kBundle));
+  StepThrough(importer);
+  ASSERT_TRUE(importer.BeginChapter(0));
+  while (jobs.submitted == 0) {
+    ASSERT_TRUE(importer.Step());
+  }
+  card.storage.failReadAfter = 0;
+  StepThrough(importer);
+  ASSERT_EQ(card.storage.readsFailed, 1);
+  ASSERT_EQ(importer.CurrentState(), State::kAdding);
+  EXPECT_TRUE(importer.ChapterBegunAgain());
+  EXPECT_EQ(importer.Record().state, ChapterState::kWhole);
+  EXPECT_EQ(importer.Record().blocks, 500U);
 }
 
 TEST(BookImporter, BuildsABundleAndImportsEveryChapter) {

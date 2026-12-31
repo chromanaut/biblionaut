@@ -475,15 +475,18 @@ The simulated panel keeps its planes the way its device's controller does, so th
 
 A controller can stop answering: it never begins a refresh, its BUSY line never reports the end of one, or it rejects a write.
 `PlanePanel` waits 31 seconds for a refresh or a switch-off, a second longer than any driver waits for a refresh (`hw::kLongestBusyUs`), and then treats the operation as failed (`Display::Failed()`).
-On the X4 and the Metalio E-Ink 4, the driver also checks that the controller begins each refresh, each gray pass, and each switch-off.
-A controller that works raises BUSY as it begins the command: an X4 does so within 2 ms at each step of its set-up.
-One that has no power, or is asleep, never raises it.
-If BUSY has not risen after 20 ms, the driver reports that the operation did not start, and `PlanePanel` fails at once.
+Every controller's driver also checks that the controller begins each refresh, each gray pass, and each switch-off.
+A controller that works shows that on its BUSY line as it begins the command: an X4 raises the line within 2 ms at each step of its set-up, and an X3 lowers it within microseconds of the command to switch the voltages off.
+One that has no power, or is asleep, leaves the line as it was.
+If BUSY has not shown the start after 20 ms, the driver of the X4, the Metalio E-Ink 4, or the X3 reports that the operation did not start, and `PlanePanel` fails at once.
+The Eegoread A4's driver makes the check in its own way, because its interrupt for the end of a BUSY period fires as a refresh begins ([The Eegoread A4's panel](eegoreada4.md#the-panel)).
 Nothing but the start of BUSY counts for this check, so it never rejects a refresh for being slow.
-The driver's test (`tests/unit/hw/ssd1677_test.cpp`) runs the driver on the desktop against a simulated controller, with stand-ins for the part of ESP-IDF that the driver calls (`tests/support/esp_idf/`).
+The driver of the X4, the E-Ink 4, or the X3 goes on as soon as the line shows the start, while the controller is already at work, so the check does not lengthen a refresh.
+The test of the X4's and the E-Ink 4's driver (`tests/unit/hw/ssd1677_test.cpp`) runs the driver on the desktop against a simulated controller, with stand-ins for the part of ESP-IDF that the driver calls (`tests/support/esp_idf/`).
+The test of the X3's driver (`tests/unit/hw/x3_display_test.cpp`) does the same with the stand-ins in `tests/support/panel_idf/`.
 The SPI link has a test of its own (`tests/unit/hw/spi_panel_link_test.cpp`), which covers a set-up that fails and is tried again, a transfer that fails, and both levels of BUSY.
 On the X3 and the Eegoread A4, the driver sends some commands after the refresh has started.
-If it cannot send one of them, it reports the failure through `PlaneController::Failed()` as soon as `Busy()` returns false.
+If it cannot send one of them, or the controller does not begin one, it reports the failure through `PlaneController::Failed()` as soon as `Busy()` returns false.
 `PlanePanel` also treats a rejected sleep command as a failure.
 Each failure leaves a trace record, `hw/panel_failed`, whose `step` is what the controller was to do (`PlanePanel::Step`): 0 start, 1 accept rows into a plane, 2 make the refresh that shows a picture, 3 make the gray pass, 4 switch the drive voltages off, 5 sleep.
 A panel that has failed has stopped its controller (`PlaneController::Stop()`): the driver pulses the controller's reset line, which reaches a controller that accepts no command, and ends the refresh.
@@ -658,6 +661,9 @@ The firmware drives it through the same interface; the differences lie below tha
 
   The driver sends the first command immediately, and each following one when `Busy()` finds the previous one finished.
   The trace shows each: `hw/panel_power_on`, the refresh, and `hw/panel_power_off`.
+
+  If the voltages are already on, the controller answers the command that switches them on with no BUSY period at all.
+  So the driver does not report a failure when none begins after that command: it sends the refresh 20 ms later, and that shows whether the controller answers.
 - **A full refresh is two refreshes.**
   The full LUT drives a pixel according to both planes, so it is correct only when the old-image plane holds what the panel shows.
   That is not the case after the caller has written the old-image plane, after a gray pass, or after `Start()`.

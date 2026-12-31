@@ -107,6 +107,14 @@ constexpr Uc82xxBank kGrayBank = {.interval = kInterval,
                                   .whiteToBlack = x3::kGrayBw,
                                   .blackToBlack = x3::kGrayBb};
 
+// The longest that the driver waits for BUSY to fall after a command that makes
+// the controller busy. BUSY falls as the controller begins the command, so this
+// limit does not depend on how long a refresh takes. It falls within
+// microseconds of the command to switch the voltages off. Only a controller that
+// does not act on the command costs the whole wait, so the limit is far longer
+// than BUSY needs.
+constexpr std::uint32_t kMostBeginUs = 20'000;
+
 class X3Display final : public Uc82xx {
  public:
   X3Display() noexcept : Uc82xx(kPanel) {}
@@ -166,30 +174,28 @@ class X3Display final : public Uc82xx {
            FillWhite(DisplayPlane::kNew, kPanel.size.height) && Command(kDataStop);
   }
 
-  // When the voltages are already on, this controller answers a command to
-  // switch them on with no spell of BUSY at all, so a spell that has not begun
-  // is no failure here.
+  // Returns false also if the controller begins neither the refresh nor the
+  // switch-off that it was sent: no end would ever come. When the voltages are
+  // already on, this controller answers a command to switch them on with no
+  // spell of BUSY at all, so that is no failure. The driver then expects no end,
+  // and sends the refresh next, which shows whether the controller answers.
   [[nodiscard]] bool SendAndWatch(std::uint8_t command, const BusySpell& spell) noexcept override {
     Watch().Expect(spell);
     if (!Command(command)) {
       StopExpecting();
       return false;
     }
-    return true;
+    const bool began =
+        Watch().AwaitBegin(kMostBeginUs, [this] { return BusyLow(); }, [](std::uint32_t us) { esp_rom_delay_us(us); });
+    return began || command == kPowerOn;
   }
 
-  // The controller goes to sleep even if it did not report the end.
+  // The controller goes to sleep even if it did not begin to switch the
+  // voltages off, or did not report the end.
   [[nodiscard]] bool SwitchOffForSleep() noexcept override {
     if (BeginSpell(kPowerOff, kSpanPanelPowerOff, 0, kMaxPowerUs)) {
-      // BUSY falls within microseconds of the command; allow it 2 ms.
-      for (int i = 0; i < 20 && Watch().Now() == BusyWatch::State::kExpecting && !BusyLow(); ++i) {
-        esp_rom_delay_us(100);
-      }
-      // If BUSY is high, either the spell has already come and gone, and the
-      // interrupt has taken its end, or it never came.
-      if (BusyLow()) {
-        (void)AwaitSignal(kMaxPowerUs);
-      }
+      // The interrupt also signals an end that it has already taken.
+      (void)AwaitSignal(kMaxPowerUs);
       StopExpecting();
     }
     return true;

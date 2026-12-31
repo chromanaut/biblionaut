@@ -49,6 +49,15 @@ Each operation reacquires the same bytes.
 Switching to import discards the grant and restores the full block to the importer.
 The reservation size stays the same.
 
+On the X4 the 3 KiB snapshot leaves 107,732 bytes in the joined first block.
+A font request reserves a 28 KiB stack, a 96-byte task control block and 11,776 bytes for layout and outlines, leaving at least 64 KiB for FreeType after alignment.
+When the cache can supply measurements, the worker first uses 8 KiB of the same stack to try layout.
+If the reader needs the SD snapshot, it releases the worker before reading the file and retries layout in the same space.
+Only a remaining miss needs the full task, which reuses the stack and control block after the probe stops.
+The 8 KiB used for kerning and layout scratch becomes the pixel buffer during drawing.
+An SD glyph transfer uses the idle first block too, releasing its 5,632 bytes before a drawing task can start.
+The reader keeps the page’s glyph handles and ink outside this block because the panel may still need them during a decode.
+
 The panel, letters and small pictures already on the page stay outside the workspace.
 The workspace keeps the EPUB check separate so the shelf can repeat the check while the page buffers stay live.
 While the library shows, no book opens, so its [index](library-index.md) borrows that space for the rows of a page.

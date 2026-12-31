@@ -19,7 +19,9 @@ struct FontBudget {
 
   std::size_t pictureBytes = 12288;
   std::uint16_t pageHandles = 128;
-  std::uint16_t residents = 128;
+  // A 32-bit slot fits in 32 bytes. Keep one extra block of retired
+  // entries while the next page assigns its first 128 handles.
+  std::uint16_t residents = sizeof(void*) == 4 ? 144 : 128;
   std::uint16_t metricSlots = 3;
   std::uint16_t selection = 40;
 
@@ -67,15 +69,18 @@ class GlyphCache {
     bool checked : 1 = false;
     bool pending : 1 = false;
     bool reused : 1 = false;
-    std::uint16_t length = 0;
     Index handle = kNone;
     Index chain = kNone;
     Index older = kNone;
     Index newer = kNone;
-    std::span<const std::uint8_t> Picture() const noexcept { return {data, length}; }
+    // The verified header already encodes the packed picture length.
+    std::size_t Length() const noexcept { return draw::PictureBytes(head[2], head[3]); }
+    std::span<const std::uint8_t> Picture() const noexcept { return {data, data ? Length() : 0}; }
     draw::GlyphKey Key() const noexcept;
     bool Find(draw::GlyphStore& store) noexcept;
   };
+
+  static_assert(sizeof(void*) != 4 || sizeof(Entry) <= 32);
 
   // Additional entries belong to this page only. The pointer table
   // and each block come from the panel on demand. The resident hash

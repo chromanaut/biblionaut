@@ -127,8 +127,7 @@ bool RuntimeFace::Measure(FT_Face font, const RuntimeSelection& selection, Work&
   }
   core::Arena scratch(work.scratch.data(), work.scratch.size());
   GlyphWork glyph;
-  Picture picture;
-  work.buffers.Bind(glyph, picture);
+  work.buffers.Bind(glyph);
   FaceFile file;
   file.role = selection.Role();
   file.style = selection.Id().style;
@@ -328,8 +327,7 @@ SizeMetrics::Preparation RuntimeFace::Update::Apply(FT_Face font, Work& work, Me
   }
   core::Arena scratch(work.scratch.data(), work.scratch.size());
   GlyphWork glyph;
-  Picture picture;
-  work.buffers.Bind(glyph, picture);
+  work.buffers.Bind(glyph);
   FaceFile file;
   file.role = next.Role();
   file.style = next.Id().style;
@@ -612,7 +610,7 @@ bool PageGlyphs::Copy(GlyphCache::Entry& entry, std::span<const std::uint8_t> in
   if (cache_.Copy(entry, ink)) {
     return true;
   }
-  if (!spare_ || ink.empty() || ink.size() > UINT16_MAX) {
+  if (!spare_ || ink.empty() || ink.size() != entry.Length()) {
     return false;
   }
   const auto bytes = spare_->Take(ink.size());
@@ -621,7 +619,6 @@ bool PageGlyphs::Copy(GlyphCache::Entry& entry, std::span<const std::uint8_t> in
   }
   std::ranges::copy(ink, bytes.begin());
   entry.data = bytes.data();
-  entry.length = static_cast<std::uint16_t>(bytes.size());
   entry.borrowed = true;
   spillBytes_ += bytes.size();
   return true;
@@ -721,7 +718,10 @@ bool RunFaces::Resolve(PageGlyphs& page, draw::GlyphStore& store) noexcept {
 bool MetricBatch::Collect(const draw::FacePlan& plan, std::uint16_t pixels, std::string_view text,
                           const MetricCache& cache, draw::LetterForms forms) noexcept {
   count_ = 0;
-  if (!cache.Ready() || !plan.HasTables() || pixels == 0 || pixels > UINT8_MAX || text.empty()) {
+  // A preview can use the pack and flash before reading a snapshot.
+  // Collect again if the snapshot supplies any more measurements.
+  if (!cache.Available() || (!cache.Ready() && !cache.CanProbe()) || !plan.HasTables() || pixels == 0 ||
+      pixels > UINT8_MAX || text.empty()) {
     return false;
   }
   pixels_ = pixels;
@@ -762,8 +762,8 @@ bool MetricBatch::Measure(FT_Face font, const draw::FacePlan& plan, RuntimeFace:
     return false;
   }
   GlyphWork glyph;
+  work.buffers.Bind(glyph);
   Picture picture;
-  work.buffers.Bind(glyph, picture);
   for (const auto id : std::span(glyphs_).first(count_)) {
     if (MeasureGlyph(font, id, !IsItalic(font), picture, glyph, nullptr, plan.LightHint(id)) != DrawStatus::kDrawn) {
       return false;

@@ -25,12 +25,12 @@ class ReaderMeasure final : public layout::TextMeasure {
  public:
   struct Work {
     alignas(4) std::array<std::uint8_t, 8192> scratch{};
-    ParagraphBuffers buffers;
+    OutlineBuffers buffers;
 
     // Layout and drawing run separately. Reuse the kerning workspace
     // for packed pictures that exceed the paragraph trial's pixel buffer.
     void BindForDrawing(GlyphWork& glyph, Picture& picture) noexcept {
-      buffers.Bind(glyph, picture);
+      buffers.Bind(glyph);
       picture.bytes.Bind(scratch);
     }
   };

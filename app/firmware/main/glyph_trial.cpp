@@ -762,12 +762,6 @@ struct Misses {
 #endif
 #ifdef BN_BUILTIN_FONTS
     if (run) {
-      if (run->update && run->cache && run->cache->Count() != 0) {
-        counts.result = run->update->Apply(nullptr, *runtimeWork, run->cache, run->lines);
-        if (counts.result != Preparation::kNeedFont) {
-          return;
-        }
-      }
       const draw::BuiltinFace::MappedFont mapped(run->file);
       if (!flash.AcceptFont(mapped)) {
         ++counts.failed;
@@ -863,6 +857,19 @@ struct Misses {
     counts.failed += state.region.FailureCount() + state.region.MisuseCount();
   }
 
+#ifdef BN_BUILTIN_FONTS
+  // A measurement hit needs neither FreeType nor its deep stack.
+  // Keep the layout call chain off the reader task even on a hit.
+  static constexpr std::size_t kProbeStack = 8192;
+  static void Probe(void* argument) noexcept {
+    auto& job = *static_cast<Misses*>(argument);
+    const auto& request = *job.run;
+    job.counts.result = request.update->Apply(nullptr, *job.runtimeWork, request.cache, request.lines);
+    xSemaphoreGive(job.done);
+    vTaskSuspend(nullptr);
+  }
+#endif
+
   static void Task(void* argument) noexcept {
     auto& job = *static_cast<Misses*>(argument);
     job.Run();
@@ -934,7 +941,7 @@ class Trial final : public ui::GlyphPanel::GlyphSource {
     return flash_.OpenFile(slot, id, font_tool::RunFaces::Access::kPlan);
   }
 
-  font_tool::MetricCache BorrowMetrics() const noexcept {
+  font_tool::MetricCache BorrowMetrics() noexcept {
     using Policy = font_tool::MetricCache::Policy;
     auto policy = Policy::kOriginalLimit;
     if (selected->command.contains("-CLOCK")) {
@@ -963,7 +970,7 @@ class Trial final : public ui::GlyphPanel::GlyphSource {
       if (body < kSizes.first || body > kSizes.last) {
         return font_tool::MetricCache({});
       }
-      return font_tool::MetricCache(bytes, policy, body);
+      return font_tool::MetricCache(bytes, policy, body, LiveCaches() ? &store_ : nullptr);
     }
     return font_tool::MetricCache(bytes, policy);
   }
@@ -981,9 +988,11 @@ class Trial final : public ui::GlyphPanel::GlyphSource {
     stream_->SendText(line.data());
   }
 
-  font_tool::MetricCache LoadMetrics() noexcept {
+  font_tool::MetricCache MetricsFor(const draw::BuiltinFace& file) noexcept {
     auto cache = BorrowMetrics();
-    if (cache.Available() && !cache.Ready()) {
+    if (LiveCaches()) {
+      cache.UseBase(file);
+    } else if (cache.NeedsLoad()) {
       TransferMetrics(cache, false);
     }
     return cache;
@@ -995,6 +1004,12 @@ class Trial final : public ui::GlyphPanel::GlyphSource {
     const auto start = BN_TRACE_NOW();
 #endif
     RunWorker(workspace_, {}, counts, nullptr, nullptr, &job);
+    // Only a miss in both the pack and the picture store needs the
+    // card. Read it on the reader task after releasing the worker.
+    if (counts.result == Preparation::kNeedFont && job.cache && job.cache->NeedsLoad()) {
+      TransferMetrics(*job.cache, false);
+      RunWorker(workspace_, {}, counts, nullptr, nullptr, &job);
+    }
 #if BN_TRACE_LEVEL >= 3
     // Nested in the reader's existing page, lookahead and count spans.
     BN_TRACE_SPAN_SINCE(counts.result == Preparation::kLimit ? reader::kSpanFontLimit : reader::kSpanFontMeasure, start,
@@ -1003,7 +1018,6 @@ class Trial final : public ui::GlyphPanel::GlyphSource {
     runOpens_[std::to_underlying(role)] += counts.opens;
     runUs_ += counts.drawUs;
     cachedRuns_ += static_cast<unsigned>(counts.result == Preparation::kReady && counts.opens == 0);
-    metricPending_ = job.cache != nullptr && job.cache->Pending();
     return counts.failed == 0 ? counts.result : Preparation::kFailed;
   }
 
@@ -1018,10 +1032,16 @@ class Trial final : public ui::GlyphPanel::GlyphSource {
     if (!BatchPreviews() || !PrepareWorker()) {
       return;
     }
-    auto cache = LoadMetrics();
+    auto cache = MetricsFor(file);
     font_tool::MetricBatch batch;
     if (!batch.Collect(file.Plan(), pixels, text, cache, forms)) {
       return;
+    }
+    if (cache.NeedsLoad()) {
+      TransferMetrics(cache, false);
+      if (cache.Count() != 0 && !batch.Collect(file.Plan(), pixels, text, cache, forms)) {
+        return;
+      }
     }
     const RunJob job{.file = file, .cache = &cache, .batch = &batch};
     if (MeasureRun(job, role) == Preparation::kReady) {
@@ -1033,9 +1053,9 @@ class Trial final : public ui::GlyphPanel::GlyphSource {
     if (!PrepareWorker()) {
       return Preparation::kFailed;
     }
-    auto cache = LoadMetrics();
+    auto cache = MetricsFor(file);
     RunJob job{.file = file, .update = &update};
-    if (cache.Ready()) {
+    if (cache.Ready() || cache.CanProbe()) {
       job.cache = &cache;
       job.lines = file.Metrics(update.pixels);
     }
@@ -1312,6 +1332,10 @@ class Trial final : public ui::GlyphPanel::GlyphSource {
     font_tool::RuntimeSizes::Counts totals;
 #ifdef BN_BUILTIN_FONTS
     if (UsesRuns()) {
+      // Schedule at most one snapshot per page. Layout ahead can add
+      // measurements during refresh. Keep those in RAM until the next
+      // page instead of writing the snapshot after each miss.
+      saveMetrics_ = UsesMetrics() && BorrowMetrics().Pending();
       pictures_.Begin(&SpareInk());
       if (KeepBody()) {
         pictures_.Prefer(book_->Role(), book_->Size());
@@ -1717,7 +1741,7 @@ class Trial final : public ui::GlyphPanel::GlyphSource {
   bool WorkWaiting() const noexcept override {
 #ifdef BN_BUILTIN_FONTS
     if (UsesCard()) {
-      return metricPending_ || (!stopSaving_ && pictures_.Pending() != 0);
+      return saveMetrics_ || (!stopSaving_ && pictures_.Pending() != 0);
     }
 #endif
     return !carry_ && deferred_.Waiting();
@@ -1725,8 +1749,8 @@ class Trial final : public ui::GlyphPanel::GlyphSource {
   void Step() noexcept override {
 #ifdef BN_BUILTIN_FONTS
     if (UsesCard()) {
-      if (metricPending_) {
-        metricPending_ = false;
+      if (saveMetrics_) {
+        saveMetrics_ = false;
         auto cache = BorrowMetrics();
         if (cache.Pending()) {
           TransferMetrics(cache, true);
@@ -1762,6 +1786,7 @@ class Trial final : public ui::GlyphPanel::GlyphSource {
 
   void GiveBackMemory() noexcept override {
 #ifdef BN_BUILTIN_FONTS
+    saveMetrics_ = false;
     pictures_ = {};
 #endif
     carry_ = false;
@@ -1886,14 +1911,27 @@ class Trial final : public ui::GlyphPanel::GlyphSource {
     job.paragraph = paragraph;
 #endif
     const auto put = counts.putUs;
-    TaskHandle_t worker = xTaskCreateStaticPinnedToCore(Misses::Task, "glyphs", kStack, &job, tskIDLE_PRIORITY + 1,
-                                                        stack.get(), task.get(), xPortGetCoreID());
-    if (worker == nullptr) {
-      ++counts.failed;
-      return;
+    const auto execute = [&](TaskFunction_t entry, std::size_t depth) {
+      TaskHandle_t worker = xTaskCreateStaticPinnedToCore(entry, "glyphs", depth, &job, tskIDLE_PRIORITY + 1,
+                                                          stack.get(), task.get(), xPortGetCoreID());
+      if (worker == nullptr) {
+        ++counts.failed;
+        return;
+      }
+      xSemaphoreTake(done, portMAX_DELAY);
+      vTaskDelete(worker);
+    };
+#ifdef BN_BUILTIN_FONTS
+    if (run && run->update && run->cache && run->cache->CanProbe()) {
+      execute(Misses::Probe, Misses::kProbeStack);
+      if (counts.result == Preparation::kNeedFont && !run->cache->NeedsLoad()) {
+        execute(Misses::Task, kStack);
+      }
+    } else
+#endif
+    {
+      execute(Misses::Task, kStack);
     }
-    xSemaphoreTake(done, portMAX_DELAY);
-    vTaskDelete(worker);
     vSemaphoreDelete(done);
     counts.drawUs += static_cast<unsigned>(esp_timer_get_time() - start) - (counts.putUs - put);
   }
@@ -2026,7 +2064,7 @@ class Trial final : public ui::GlyphPanel::GlyphSource {
 #ifdef BN_RUNTIME_SIZES
 #ifdef BN_BUILTIN_FONTS
   reader::Shell* metricShell_ = nullptr;
-  bool metricPending_ = false;
+  bool saveMetrics_ = false;
   unsigned cachedRuns_ = 0;
   font_tool::CardGlyphs::IndexCache cardIndex_;
   bool stopSaving_ = false;

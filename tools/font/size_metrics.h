@@ -81,6 +81,9 @@ class SizeMetrics {
   // For measuring paragraphs only. The glyphs have real bounds but all
   // reference one blank area. Use PictureFor after shaping each line.
   draw::Face Face() const;
+  // File glyph number for the current local index, including unencoded
+  // ligatures. Returns the missing glyph for an invalid index.
+  std::uint32_t FontGlyph(std::uint32_t index) const;
   draw::FaceLines Lines() const;
   // PlanBytes counts only owned tables. TableBytes counts the layout
   // image and active indices, including a caller-supplied image. Neither

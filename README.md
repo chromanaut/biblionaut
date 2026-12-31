@@ -1,30 +1,82 @@
-# Biblionaut
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/brand/banner-dark.svg">
+    <img src="docs/images/brand/banner-light.svg" width="720" alt="Biblionaut: A voyager among books">
+  </picture>
+</p>
 
-Biblionaut is offline EPUB reader firmware for the Xteink X4, X3 and [other e-ink devices](#device-support).
-It reads reflowable EPUB 2 and EPUB 3 books from an SD card.
-You can also run the same C++ reader on your desktop with a simulated e-ink display.
+<p align="center">
+  Biblionaut is open-source firmware for reading EPUB books on small e-ink devices.
+  It runs on the Xteink X4, the X3 and <a href="#device-support">several others</a>.
+  Copy your books to an SD card and start reading, with no account, no network and no conversion.
+</p>
 
-[Try it on your desktop](#try-it-on-your-desktop) · [Install on an X4 or X3](docs/building.md#install-the-reader-on-an-x4-or-x3) · [Build and test](#build-and-test) · [Documentation](#documentation)
+<p align="center">
+  <a href="#try-it-on-your-desktop"><b>Try it on your desktop</b></a> ·
+  <a href="docs/building.md#install-the-reader-on-an-x4-or-x3"><b>Install on an X4 or X3</b></a> ·
+  <a href="#build-and-test"><b>Build and test</b></a> ·
+  <a href="docs/README.md"><b>Documentation</b></a>
+</p>
 
 <p align="center">
   <img src="docs/images/alice.png" width="240" alt="Opening page of Down the Rabbit-Hole with an illustrated initial A">
   <img src="docs/images/text.png" width="240" alt="Text menu with typeface, size and alignment controls and a live sample paragraph">
+  <br>
+  <sub><a href="docs/drawn-pages.md#readme-previews">X4 previews</a> of <i>Alice’s Adventures in Wonderland</i> and the Text menu.</sub>
 </p>
 
-[X4 previews](docs/drawn-pages.md#readme-previews) of *Alice’s Adventures in Wonderland* and the Text menu.
+## What it does
 
-## What works today
+<table>
+  <tr>
+    <td width="128" align="center"><img src="docs/images/brand/reader.svg" width="104" alt="An astronaut reading on a stack of books"></td>
+    <td>
+      <b>Reading</b>
+      <ul>
+        <li>Choose the typeface, size, alignment and margins, and see a sample paragraph change as you do.</li>
+        <li>Read evenly spaced lines. Biblionaut chooses the line breaks of a whole paragraph at once, and hyphenates American English.</li>
+        <li>See a book's illustrations and drop caps in black, white and two grays.</li>
+        <li><a href="docs/book-viewer.md#read-a-footnote">Open a footnote</a> from the menu, then return to the same passage.</li>
+        <li>Keep your place when you change the type, open another book or turn the device off.</li>
+      </ul>
+    </td>
+  </tr>
+  <tr>
+    <td width="128" align="center"><img src="docs/images/brand/among-the-books.svg" width="104" alt="An astronaut standing among books on a shelf"></td>
+    <td>
+      <b>Your library</b>
+      <ul>
+        <li>Browse your books by cover, title and author, and see how much of each you have read.</li>
+        <li>Continue your current book with one press.</li>
+        <li>Open a new book without waiting for all of it: Biblionaut prepares each chapter when you reach it, and works ahead while you read.</li>
+        <li>See how long you have read and how many books you have finished.</li>
+      </ul>
+    </td>
+  </tr>
+  <tr>
+    <td width="128" align="center"><img src="docs/images/brand/lift-off.svg" width="104" alt="A rocket lifting off from an open book"></td>
+    <td>
+      <b>Your device</b>
+      <ul>
+        <li>Turn pages with the buttons, or by touch where the device has a touch screen.</li>
+        <li>Install the same firmware on an X4 or an X3. It detects which one it is running on.</li>
+        <li>Try the reader on your computer first, with a simulated e-ink screen and buttons.</li>
+      </ul>
+    </td>
+  </tr>
+</table>
 
-- **Reading** — Open an EPUB from the library, jump to a chapter from the contents, and resume at the same passage after changing the typeface or size.
-- **Footnotes** — [Read a note](docs/book-viewer.md#read-a-footnote) from the page menu and return to the same passage.
-- **Typography** — The reader chooses line breaks across a paragraph, hyphenates American English and draws text and illustrations in four shades of gray.
-- **On-device import** — Open a book without converting it first.
-  The reader prepares chapters as you need them and works ahead while you read.
+### What to know first
 
-Biblionaut is in development.
-It reads EPUB only and has no wireless features.
-The default fonts lack several scripts, and the book viewer skips SVG illustrations that are written in a chapter itself, and the text in SVG files.
-See [reading limits](docs/limits.md#the-limits-that-show-most) for details.
+Biblionaut is in development, and there is no ready-made download yet.
+To install it, you build the firmware and its fonts yourself.
+
+- It reads EPUB 2 and EPUB 3 books with reflowable text, and no other format.
+- It has no wireless features, so you copy books to the card with a computer.
+- Its default fonts have no Chinese, Japanese, Korean, Arabic or Hebrew characters.
+- It leaves out some SVG illustrations, and the text inside others.
+
+[Reading limits](docs/limits.md#the-limits-that-show-most) has the details.
 
 ## Try it on your desktop
 
@@ -100,173 +152,8 @@ Start with the [source tree](docs/architecture.md#source-tree), [how a book reac
 
 ## Documentation
 
-<details>
-<summary>Using the reader</summary>
-
-- [Opening books, controls and troubleshooting](docs/book-viewer.md)
-- [Library and screens](docs/screens.md)
-- [Titles, authors and progress in the library](docs/library-index.md)
-- [The title of a book that has not been opened](docs/title-reader.md)
-- [Covers in the library](docs/library-cover.md)
-- [Contents, text settings, lighting and sleep options](docs/book-menu.md)
-- [The table of contents in the book's menu](docs/menu-contents.md)
-- [Saved settings](docs/settings.md)
-- [Reading positions](docs/place-file.md)
-- [Reading limits and error messages](docs/limits.md)
-
-</details>
-
-<details>
-<summary>Development, tools and testing</summary>
-
-- [Building the simulator, host tools and firmware](docs/building.md)
-- [Architecture and source tree](docs/architecture.md)
-- [Command-line tools and scripts](docs/tools.md)
-- [Local checks and CI](docs/checks.md)
-- [Diagnostics, traces and crash reports](docs/diagnostics.md)
-- [Measuring application turns](docs/turn-timing.md)
-- [Measuring responsiveness on the X4](docs/x4-responsiveness.md)
-- [Timing work in the book viewer](docs/viewer-work-timing.md)
-- [Summarizing trace timings](docs/trace-summary.md)
-- [Summarizing page memory](docs/trace-memory.md)
-- [Finding slow application turns](docs/slow-turns.md)
-- [Measuring page memory on the X4](docs/memory-transitions.md)
-- [Book viewer diagnostics](docs/viewer-diagnostics.md)
-- [Fuzz testing](docs/fuzzing.md)
-- [Testing with real books](docs/real-books.md)
-- [Measuring desktop reading workloads](docs/desktop-workloads.md)
-- [Import and layout costs](docs/costs.md)
-- [Rendered pages and screen comparisons](docs/drawn-pages.md)
-
-</details>
-
-<details>
-<summary>Devices, hardware and simulation</summary>
-
-- [Device comparison and unsupported models](docs/devices.md)
-- [Display, buttons and desktop simulation](docs/panel-and-buttons.md)
-- [SD card, file access and storage checks](docs/storage.md)
-- [Battery, sleep and power checks](docs/power.md)
-- [Calibrating the battery gauges](docs/battery-calibration.md)
-- [The clock that keeps the date](docs/wall-clock.md)
-- [LilyGo T5 S3 Pro Lite](docs/t5.md)
-- [M5Stack PaperS3](docs/papers3.md)
-- [Metalio E-Ink 4 Plus](docs/metalio4plus.md)
-- [Eegoread A4 and A4 Lite](docs/eegoreada4.md)
-- [Metalio E-Ink 4](docs/metalio4.md)
-
-</details>
-
-<details>
-<summary>EPUB parsing and styles</summary>
-
-- [ZIP files](docs/zip.md)
-- [Decompression and checksums](docs/inflater.md)
-- [XML](docs/xml.md)
-- [Package metadata and reading order](docs/package.md)
-- [Table of contents](docs/toc.md)
-- [CSS parser](docs/css.md)
-- [Font families](docs/css-families.md)
-- [Style sheets for a document](docs/document-sheets.md)
-- [Rules and the CSS cascade](docs/css-cascade.md)
-- [Computed element styles](docs/element-styles.md)
-- [Text blocks](docs/document-blocks.md)
-- [Combining marks](docs/mark-composer.md)
-- [Case conversion](docs/text-caser.md)
-
-</details>
-
-<details>
-<summary>Book import and storage formats</summary>
-
-- [Book importer](docs/book-importer.md)
-- [Chapter import](docs/chapter-import.md)
-- [Import memory budgets](docs/memory-budgets.md)
-- [Bundle format and creation](docs/bundle.md)
-- [Chapter segments](docs/segment.md)
-- [Contents index](docs/contents-index.md)
-- [Saved contents locations](docs/contents-places.md)
-- [Book shelf and file lookup](docs/book-shelf.md)
-- [Shelf importer](docs/shelf-importer.md)
-- [Foreground imports](docs/foreground-import.md)
-- [Sharing page memory with the importer](docs/import-memory.md)
-- [Importing chapters ahead](docs/import-ahead.md)
-- [Choosing the next chapter to import](docs/import-ahead-chooser.md)
-
-</details>
-
-<details>
-<summary>Typography, layout and pagination</summary>
-
-- [Fonts, presets and the fonts partition](docs/fonts.md)
-- [Drawing glyphs from font files on a device](docs/render-check.md)
-- [The glyph store, drawn glyphs kept in flash](docs/glyph-store.md)
-- [Choosing a typeface for each run of text](docs/face-setting.md)
-- [Hyphenation](docs/hyphenation.md)
-- [Line breaking](docs/line-breaker.md)
-- [Paragraph layout](docs/paragraph-setter.md)
-- [Page breaks](docs/page-chooser.md)
-- [Chapter pagination](docs/chapter-pager.md)
-- [Glyph placement](docs/line-placer.md)
-- [Inspecting and rendering pages with `bn-pages`](docs/pages.md)
-
-</details>
-
-<details>
-<summary>Input, menus and page turns</summary>
-
-- [Button mappings and menus](docs/menus.md)
-- [Presses, taps and swipes](docs/screen-input.md)
-- [Sliders and options](docs/controls.md)
-- [Text on interface screens](docs/screen-text.md)
-- [The parts of interface screens and their sizes](docs/page-parts.md)
-- [Showing a page's glyphs on the panel](docs/glyph-panel.md)
-- [Finding a page](docs/page-finder.md)
-- [Preparing the next page](docs/page-preparation.md)
-- [Numbering pages by section](docs/section-pages.md)
-- [The lines above and below a page](docs/page-chrome.md)
-- [When a chapter's page count still applies](docs/pagination-key.md)
-- [Saving and recovering chapter counts](docs/page-index.md)
-- [Pending destinations and reversing a turn](docs/page-route.md)
-- [Page history](docs/page-history.md)
-- [Tracking the displayed page](docs/displayed-page.md)
-- [The words of the notes](docs/book-notes.md)
-- [Saving reading progress](docs/reading-progress.md)
-- [Reading statistics](docs/reading-stats.md)
-- [Book progress](docs/book-progress.md)
-- [Recovery from panel failures](docs/panel-recovery.md)
-- [Putting the reader to sleep](docs/viewer-sleep.md)
-- [The tour of the books](docs/book-tour.md)
-
-</details>
-
-<details>
-<summary>Drawing pages, text and illustrations</summary>
-
-- [Page drawing](docs/page-drawer.md)
-- [Pictures on a page](docs/page-pictures.md)
-- [Sleep screen drawing](docs/sleep-drawer.md)
-- [PNG, JPEG and GIF decoding, scaling and dithering](docs/pictures.md)
-- [Picture cache](docs/picture-cache.md)
-- [SVG drawing](docs/svg.md)
-- [Drawing spool](docs/drawing-spool.md)
-- [Standalone drawing and picture viewer](docs/drawing-viewer.md)
-
-</details>
-
-<details>
-<summary>Testing books and performance on a device</summary>
-
-- [Finding books on a card](docs/book-walk.md)
-- [Reading EPUB files](docs/book-check.md)
-- [Importing books](docs/import-check.md)
-- [Timing paragraph layout](docs/layout-check.md)
-- [Timing page layout](docs/pages-check.md)
-
-</details>
-
-Example output in these guides comes from individual runs.
-Timings, counts and checksums can change between builds.
+The [documentation index](docs/README.md) lists every guide: [reading](docs/README.md#reading), [the library](docs/README.md#the-library), and [devices and development](docs/README.md#devices-and-development).
+The [brand guide](docs/brand.md) has the logos and their colors.
 
 ## License and security
 

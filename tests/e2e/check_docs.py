@@ -20,12 +20,13 @@ passes it files that the test writes, and checks what the tool promises:
     passes however long its links' addresses, which are not counted, and
     so does a longer line of code that begins as a row does;
   - checking a whole repository (a copy of the tool in a repository the
-    test makes), it passes when README.md's list under Documentation and
-    CLAUDE.md's table after "Where to start:" each name every document in
-    docs/, and fails, naming the file and the document, when one of them
-    leaves a document out, names one that does not exist, or is missing;
-    a document named elsewhere in either file does not count, and a check
-    of named files does not check the lists.
+    test makes), it passes when docs/README.md, the index of the
+    documentation, and CLAUDE.md's table after "Where to start:" each name
+    every document in docs/ other than the index, and fails, naming the
+    file and the document, when one of them leaves a document out, names
+    one that does not exist, or is missing; a document named elsewhere in
+    CLAUDE.md does not count, a link to a file outside docs/ does not
+    count, and a check of named files does not check the lists.
 
   check_docs.py TOOLS_FOLDER WORK_FOLDER
 """
@@ -146,17 +147,15 @@ def run(tool: Path, *arguments: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run([sys.executable, str(tool), *arguments], capture_output=True, text=True, check=False)
 
 
-README = """\
-# A project
+INDEX = """\
+# The documentation
 
-[Beta](docs/beta.md) is named here too.
+Start with [the project](../README.md#a-section) or [this index](README.md).
 
-## Documentation
+## The first part
 
-- [Alpha](docs/alpha.md): the first.
-- [Beta](docs/beta.md#a-section): the second.
-
-## License
+- [Alpha](alpha.md): the first.
+- [Beta](beta.md#a-section): the second.
 """
 
 CLAUDE = """\
@@ -173,9 +172,14 @@ More about `docs/beta.md`.
 """
 
 
-def check_lists(tool: Path, repository: Path, readme: str, claude: str) -> subprocess.CompletedProcess[str]:
-    """Runs the tool over the whole repository, with these two lists of its documents."""
-    (repository / "README.md").write_text(readme, encoding="utf-8")
+def check_lists(tool: Path, repository: Path, index: str | None, claude: str) -> subprocess.CompletedProcess[str]:
+    """Runs the tool over the whole repository, with these two lists of its
+    documents, or with no index if `index` is None."""
+    path = repository / "docs" / "README.md"
+    if index is None:
+        path.unlink(missing_ok=True)
+    else:
+        path.write_text(index, encoding="utf-8")
     (repository / "CLAUDE.md").write_text(claude, encoding="utf-8")
     return run(tool)
 
@@ -190,50 +194,50 @@ def check_documents_listed(tools: Path, work: Path, failures: list[str]) -> None
         (repository / "docs" / f"{name}.md").write_text(f"# {name}\n", encoding="utf-8")
     subprocess.run(["git", "init", "-q", str(repository)], capture_output=True, check=True)
 
-    checked = check_lists(tool, repository, README, CLAUDE)
+    checked = check_lists(tool, repository, INDEX, CLAUDE)
     if checked.returncode != 0:
         failures.append(f"lists that name every document failed: {checked.stdout}{checked.stderr}")
 
     cases = [
         (
-            "a README that names a document only outside its list",
-            README.replace("- [Beta](docs/beta.md#a-section): the second.\n", ""),
+            "an index that leaves a document out",
+            INDEX.replace("- [Beta](beta.md#a-section): the second.\n", ""),
             CLAUDE,
-            "README.md: docs/beta.md is not in the list under Documentation",
+            "docs/README.md: docs/beta.md is not in the list of the documents",
         ),
         (
             "a CLAUDE.md that names a document only after its table",
-            README,
+            INDEX,
             CLAUDE.replace("| The second | `docs/beta.md` (A section) |\n", ""),
             'CLAUDE.md: docs/beta.md is not in the table after "Where to start:"',
         ),
         (
-            "a README whose list names a document that does not exist",
-            README.replace("the second.\n", "the second.\n- [Gamma](docs/gamma.md): the third.\n"),
+            "an index that names a document that does not exist",
+            INDEX.replace("the second.\n", "the second.\n- [Gamma](gamma.md): the third.\n"),
             CLAUDE,
-            "README.md:9: the list under Documentation names docs/gamma.md, which does not exist",
+            "docs/README.md:9: the list of the documents names docs/gamma.md, which does not exist",
         ),
         (
-            "a README with no section Documentation",
-            README.replace("## Documentation", "## Documents"),
+            "a repository with no index",
+            None,
             CLAUDE,
-            "README.md: has no list under Documentation, so its documents were not checked",
+            "docs/README.md: has no list of the documents, so its documents were not checked",
         ),
         (
             'a CLAUDE.md with no "Where to start:"',
-            README,
+            INDEX,
             CLAUDE.replace("Where to start:", "Where to begin:"),
             'CLAUDE.md: has no table after "Where to start:", so its documents were not checked',
         ),
         (
             'a CLAUDE.md with no table after "Where to start:"',
-            README,
+            INDEX,
             CLAUDE.replace("Where to start:\n\n", "Where to start:\n\nSee below.\n\n"),
             'CLAUDE.md: has no table after "Where to start:", so its documents were not checked',
         ),
     ]
-    for case, readme, claude, expected in cases:
-        checked = check_lists(tool, repository, readme, claude)
+    for case, index, claude, expected in cases:
+        checked = check_lists(tool, repository, index, claude)
         if checked.returncode != 1 or expected not in checked.stdout:
             failures.append(f"{case} was not refused with {expected!r}: {checked.returncode} {checked.stdout}")
 

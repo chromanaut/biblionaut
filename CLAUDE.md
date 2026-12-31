@@ -13,9 +13,9 @@ Everything except the hardware layer also builds and runs on a desktop, where ne
 
 ## Documentation
 
-The documentation lives in `docs/`, one document per piece; `README.md` explains what the project is for and lists the documents, one line each.
+The documentation lives in `docs/`, one document per piece; `README.md` explains what the project is for, and `docs/README.md`, the index of the documentation, lists the documents, one line each.
 Keep each document in step with its code: read a piece's document before you change the piece, and update the document in the same change.
-A new piece gets its own document, a line in the README's list, and a place in the table after "Where to start:" (below).
+A new piece gets its own document, a line in `docs/README.md`, and a place in the table after "Where to start:" (below).
 A document explains what its piece does, its limits and the reasons for them, how to run its tool or check, and what they print.
 It does not keep a figure's history, the faults its tests were tried against, or the results of runs over book collections outside the repository.
 
@@ -26,7 +26,7 @@ Update this file when a rule, a command or a check changes.
 Git merges line by line, so two changes to different sentences of the same paragraph merge without a conflict.
 A table row is a single line however long it is, so the check also rejects rows longer than 300 characters (a link counts as its text).
 Keep table entries short; put longer explanations after the table, one sentence per line, or turn the table into a list.
-Given no file, `tools/check-docs.py` checks the whole repository, and then also fails if the README's list or the table below leaves out a document in `docs/` or names one that does not exist.
+Given no file, `tools/check-docs.py` checks the whole repository, and then also fails if `docs/README.md` or the table below leaves out a document in `docs/` or names one that does not exist.
 
 Where to start:
 
@@ -55,6 +55,7 @@ Where to start:
 | Scripted desktop reading workloads and their timing reports | `docs/desktop-workloads.md` |
 | The tour, which pages through the books by itself | `docs/book-tour.md` |
 | The real books the tests read, what they cost, and pages of them drawn | `docs/real-books.md`, `docs/costs.md`, `docs/drawn-pages.md` |
+| The name, the logos and their colors | `docs/brand.md` |
 
 ## Writing
 
@@ -137,7 +138,7 @@ CI runs all of these (`.github/workflows/ci.yml`); run them all before you hand 
 |---|---|
 | Formatting | `tools/check-format.sh` (`--fix` rewrites) |
 | Constructs the portable parts must not use | `tools/check-banned.py` |
-| Markdown with one sentence per line, and every document listed in the README and after "Where to start:" | `tools/check-docs.py` (`--fix` rewrites) |
+| Markdown with one sentence per line, and every document listed in `docs/README.md` and after "Where to start:" | `tools/check-docs.py` (`--fix` rewrites) |
 | clang-tidy on the host build | `tools/check-tidy.sh` |
 | Firmware build | `tools/idf build` |
 | Nothing in the portable parts can throw | `tools/check-firmware-symbols.sh` (after a firmware build) |

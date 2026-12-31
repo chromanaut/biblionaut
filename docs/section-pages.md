@@ -47,10 +47,15 @@ For other documents, the viewer tries each document's own [saved count](page-ind
 It reads one additional segment directory at a time to verify the languages that choose the hyphenation tables.
 It counts missing pages in idle turns.
 Where the document, or all but its start, has not been imported yet, the viewer waits until the importer has imported it.
-It keeps up to 16 contributions in memory, distinguishing a whole document from its beginning or end.
-Longer sections can use the same space by replacing earlier contributions.
-Changing the book or layout clears these values.
 The page index saves completed document counts and their retained starts.
+A walk through the saved counts of several documents [opens their file once](page-index.md#using-the-index).
+
+`SectionPages` keeps the contributions of 128 consecutive documents (`SectionPages::kMostKept`), in two bytes each.
+The 128 cover the whole section and the documents around it, or, in a longer section, the documents nearest to the one shown.
+It also keeps the section's totals, and adjusts them when the reader moves to another document of the same section: it adds or subtracts the contributions of the documents between the two.
+So once a section has its number, a move within it reads no other document's count, except a move past documents whose contributions it no longer keeps in a section of more than 128.
+Changing the book or layout clears the contributions and the totals.
+A document can end one section and begin another, and its one entry then holds its pages in the section used last.
 
 The [page index](page-index.md) checks every sector in a neighboring document's record while keeping only a summary.
 A whole document needs just its total.
@@ -63,11 +68,20 @@ A plain text turn can keep the partial count and abandon just the page in progre
 With individual allocations the same objects use the heap.
 If an allocation fails, the viewer leaves the number out and can try again on a later drawing.
 
+Some documents cannot be counted: one with [more pages than a count can have](limits.md#pages-and-the-menu), one whose text the viewer cannot read, or one with a page that it cannot lay out.
+A section with such a document has no numbers.
+`SectionPages` tries a document that failed once more, on a later drawing, because the card may have failed a single read, or the page shown may have needed too many faces.
+It counts a document that is too long only once.
+Then it logs a line such as `book: chapter 2: its pages are not counted for its section, since it is too long`, and does not count the document again until the book or the layout changes.
+When the reader opens the document itself, the viewer counts it as it counts any other.
+
 The footer leaves the number blank while a required count or boundary is unknown.
 The viewer can use a newly completed number on the next drawing without refreshing the page already on the panel.
 
 ## Tests
 
 `tests/unit/reader/book_viewer_page_numbers_test.cpp` checks the drawn numbers across file boundaries, turns, jumps, restarts, imports, and interruptions.
+One test moves at random through a book with sections of every kind, changes the size and the margins, and starts the viewer again; it compares each number with one worked out from where all the pages begin.
+Another counts the reads of the card in sections of 30 documents and of more than `kMostKept`: a move within the section reads no more than the same move in a book where each document is its own section.
 `tests/unit/reader/page_count_test.cpp` checks the ranks at and between page starts.
-Run `build/host/tests/reader_tests --gtest_filter='BookViewer.*Section*:BookViewer.*Heading*:BookViewer.*Continuation*:PageCount.*'`.
+Run `build/host/tests/reader_tests --gtest_filter='BookViewer.*Section*:BookViewer.*Count*:BookViewer.*Heading*:BookViewer.*Continuation*:PageCount.*'`.

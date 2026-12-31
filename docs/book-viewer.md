@@ -224,6 +224,7 @@ The viewer logs the initial count and its total time, for example `book: chapter
 It reports the time spent finding missing starts separately, in microseconds.
 The viewer logs an unsuccessful initial count and leaves numbers blank if the chapter is too long, the pager cannot lay out a page, or the fonts image cannot hold every face the chapter uses at once.
 In that last case, the count uses a different face for some text than Down does, so its lines could break elsewhere.
+It also logs [a neighboring document that it cannot count](section-pages.md#when-the-number-is-available) for the number of a section that spans both.
 Once the count is complete, a failed lookup of nearby starts [pauses until the next page](page-preparation.md#counting).
 
 ## What it does
@@ -892,7 +893,7 @@ The clearing work runs in a separate boot and does not enter the measured trace.
   About 1.2 KB is the file through which the shelf reads and saves a book's place, about 1.4 KB the settings file and the settings last saved, about 0.8 KB holds the pages shown that the viewer keeps for going back, and about 0.8 KB holds the presses that wait and the route of pages that the viewer skipped.
   About 1.5 KB holds what the [lines above and below a page](page-chrome.md) show.
   4 KB holds where each page of the chapter shown begins, for the pages' numbers, and about 0.6 KB holds the index of the contents for the menu ([The contents in the book's menu](menu-contents.md)).
-  `SectionPages` keeps the contributions of up to 16 documents.
+  `SectionPages` keeps the contributions of up to 128 documents, in about 0.4 KB.
   Its [temporary allocations](section-pages.md#when-the-number-is-available) depend on the section's boundaries.
   On the X4 and X3, the switcher reserves about 172 KB for the [reader workspace](import-memory.md#reader-workspace) at startup, which occupies 178,432 bytes of heap.
   It keeps all three blocks while reading text, showing pictures, and browsing the library.

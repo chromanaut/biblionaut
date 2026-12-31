@@ -194,6 +194,21 @@ TEST(ContentsPlaces, SeparatesGroupsDocumentsAndLayoutsAndIgnoresIncompleteWrite
   EXPECT_FALSE(read.Rank(kPlace, kKey, 1200));
 }
 
+TEST(ContentsPlaces, HasNoRowWhereTheCardCannotExtendTheFile) {
+  Fixture fixture;
+  fixture.MakeBundle();
+  ASSERT_TRUE(fixture.Open());
+  bn::reader::ContentsPlaces write(fixture.storage, fixture.shelf, true);
+  EXPECT_TRUE(write.More(41));
+  fixture.storage.failWrites = bn::core::StorageStatus::kNoSpace;
+  EXPECT_FALSE(write.More(41));
+  fixture.storage.failWrites = bn::core::StorageStatus::kOk;
+  EXPECT_FALSE(write.More(41));
+  write.Keep(99, {.block = 3});
+  write.Flush();
+  EXPECT_EQ(fixture.storage.entries.at(fixture.shelf.BundlePath() + ".toc").data.size(), 512U);
+}
+
 TEST(ForegroundImport, CancelDuringRecoveryStillReopensAfterAFailedCommit) {
   using Step = ForegroundImport::Work;
   Fixture fixture;

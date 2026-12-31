@@ -16,7 +16,7 @@ A zero checksum is a valid key.
 `Save` needs a completed count for that chapter and end, including a count that has paused a nearby lookup.
 Keep the count alive and unchanged while the operation returns `kMore`.
 Call `Step` once per turn until it finishes, or call `Cancel` to close the file and stop.
-A new operation cancels any previous one.
+A new operation cancels any previous one and, except for a summary after a summary, closes the file.
 Cancellation can leave a save on the card if the directory write already reached it.
 
 `Summarize` checks the same sectors and starts using only the index buffers.
@@ -24,6 +24,9 @@ It returns the document total and the number of page starts strictly before the 
 A gap between retained starts can leave that second value unknown.
 In that case the summary gives inclusive bounds for checking a [saved heading rank](contents-places.md).
 The summary stays empty until the entire record passes validation.
+After a hit or a miss, `Summarize` leaves the file open and keeps the directory sector that it used.
+The next summary of the same book and layout does not open the file again, and reads the directory again only for a chapter in another group.
+A caller that has finished with the summaries calls `Cancel`, because nothing can save to a file that is open.
 
 A load returns `kOk` only after it checks every sector of the record and all its starts.
 A missing file, an incomplete record, a different key, or a failed format check returns `kMiss`.
@@ -32,7 +35,7 @@ An invalid request returns `kInvalid`.
 After a miss, failure or cancellation the destination remains reset.
 
 Each step makes at most one read, write, or sync.
-A lookup reads one pair of directory sectors and one to nine record sectors, regardless of the number of chapters before this one.
+A lookup that opens the file reads one pair of directory sectors and one to nine record sectors, regardless of the number of chapters before this one.
 The pair takes 1,024 bytes of memory.
 The index reuses one of those sectors to transfer the record and decodes directly into the count's 4 KB array.
 A load reads no chapter blocks.

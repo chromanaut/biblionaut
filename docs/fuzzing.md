@@ -304,6 +304,7 @@ For each target, the list below names the code that reads its input, and then wh
   The count then has the same pages and the same starts.
   A summary of the same file writes nothing, and succeeds exactly where loading does.
   It has the count's pages and how many of them begin before a place that the input chooses, or the bounds on that number where the file does not keep the starts around the place.
+  A second summary, from the file that the first left open, is the same and does not read the directory again.
   Saving a count just loaded writes nothing.
   A fresh count survives a power cycle even when the old file was damaged.
 

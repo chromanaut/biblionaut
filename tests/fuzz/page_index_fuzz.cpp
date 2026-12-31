@@ -12,7 +12,8 @@
 //   - a summary writes nothing, and ends as the load does. It has the count's
 //     pages, and how many of them begin before the place asked about, or the
 //     bounds on that number where the file does not keep the starts around the
-//     place. It is empty after a miss;
+//     place. It is empty after a miss. A second summary, from the file that the
+//     first left open, is the same, and does not read the directory again;
 //   - saving the count that was loaded writes nothing;
 //   - even after a bad file, a fresh count can be saved, and loads after the
 //     power is lost.
@@ -50,14 +51,14 @@ using bn::test::FakeStorage;
 constexpr std::string_view kBook = "/books/Fuzz.epub";
 constexpr bn::reader::PageIndexEntry kEntry{.documents = 1, .blocks = 16000, .key = {.layout = 7, .chapter = 11}};
 
-PageIndexStatus Complete(PageIndex& index, PageIndexStatus status, FakeStorage& card) {
+PageIndexStatus Complete(PageIndex& index, PageIndexStatus status, FakeStorage& card, int left = 0) {
   for (int i = 0; status == PageIndexStatus::kMore; ++i) {
     BN_FUZZ_CHECK(i < 24, "too many steps");
     bool held = false;
     status = bn::test::StepPageIndex(index, card, held);
     BN_FUZZ_CHECK(held, "a step did more than one transfer or sync, or moved more than two sectors");
   }
-  BN_FUZZ_CHECK(card.OpenCount() == 0, "file left open");
+  BN_FUZZ_CHECK(card.OpenCount() == left, "file left open, or closed");
   return status;
 }
 
@@ -147,7 +148,17 @@ void CheckSummary(PageIndex& index, FakeStorage& card, const std::optional<Plain
     cut.into += choice % 2;
   }
   PageSummary summary{.pages = 1, .before = 1, .least = 1, .most = 1};
-  const auto result = Complete(index, index.Summarize(kBook, kEntry, cut, summary), card);
+  card.reads.clear();
+  const auto result = Complete(index, index.Summarize(kBook, kEntry, cut, summary), card, 1);
+  const std::size_t reads = card.reads.size();
+  PageSummary again{.pages = 1, .before = 1, .least = 1, .most = 1};
+  card.reads.clear();
+  BN_FUZZ_CHECK(Complete(index, index.Summarize(kBook, kEntry, cut, again), card, 1) == result &&
+                    again.pages == summary.pages && again.before == summary.before && again.least == summary.least &&
+                    again.most == summary.most,
+                "a summary from the open file differs");
+  // The first read is the directory, unless the file is empty.
+  BN_FUZZ_CHECK(card.reads.size() + 1 == std::max<std::size_t>(reads, 1), "a second summary read the directory");
   BN_FUZZ_CHECK(card.written.empty(), "a summary wrote");
   if (!plain) {
     BN_FUZZ_CHECK(result == PageIndexStatus::kMiss && summary.pages == 0 && !summary.before && summary.least == 0 &&

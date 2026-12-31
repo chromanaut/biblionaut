@@ -302,6 +302,61 @@ TEST_F(PageIndexTest, SummariesCountOnlyStartsStrictlyBeforeTheHeading) {
   EXPECT_FALSE(summary.before);
 }
 
+TEST_F(PageIndexTest, SummariesOfOneChapterAfterAnotherOpenTheFileOnce) {
+  PageIndexEntry entry{.documents = 200, .blocks = 30, .key = {.layout = 7, .chapter = 11}};
+  const auto blocks = [](std::size_t chapter) { return 30 + static_cast<std::uint32_t>(chapter % 100); };
+  for (const std::size_t chapter : {0U, 1U, 2U, 130U}) {
+    entry.chapter = chapter;
+    entry.blocks = blocks(chapter);
+    ASSERT_EQ(Save(entry), Status::kOk);
+  }
+  PageSummary summary;
+  const auto read = [&](std::size_t chapter, int opens, std::size_t reads) {
+    SCOPED_TRACE(chapter);
+    entry.chapter = chapter;
+    entry.blocks = blocks(chapter);
+    const int opened = card_.opens;
+    card_.reads.clear();
+    const auto status = Complete(index_.Summarize(kPath, entry, {}, summary));
+    EXPECT_EQ(card_.opens - opened, opens);
+    EXPECT_EQ(card_.reads.size(), reads);
+    EXPECT_EQ(summary.pages, status == Status::kOk ? entry.blocks : 0U);
+    return status;
+  };
+  // The directory's part for the chapter, and the chapter's record.
+  EXPECT_EQ(read(0, 1, 2), Status::kOk);
+  EXPECT_EQ(read(1, 0, 1), Status::kOk);
+  EXPECT_EQ(read(3, 0, 0), Status::kMiss);
+  EXPECT_EQ(read(2, 0, 1), Status::kOk);
+  EXPECT_EQ(read(130, 0, 2), Status::kOk);
+  EXPECT_EQ(read(2, 0, 2), Status::kOk);
+  // Another layout has another file, which does not exist here.
+  entry.key.layout = 8;
+  EXPECT_EQ(read(2, 0, 0), Status::kMiss);
+  entry.key.layout = 7;
+  EXPECT_EQ(read(2, 1, 2), Status::kOk);
+  // An invalid request closes the file.
+  entry.blocks = 0;
+  EXPECT_EQ(index_.Summarize(kPath, entry, {}, summary), Status::kInvalid);
+  EXPECT_EQ(card_.OpenCount(), 0);
+  // The file is closed after a read that fails, and before a save or a load.
+  EXPECT_EQ(read(1, 1, 2), Status::kOk);
+  card_.failReads = true;
+  EXPECT_EQ(Complete(index_.Summarize(kPath, entry, {}, summary)), Status::kStoreFailed);
+  card_.failReads = false;
+  EXPECT_EQ(card_.OpenCount(), 0);
+  EXPECT_EQ(read(1, 1, 2), Status::kOk);
+  entry.chapter = 3;
+  EXPECT_EQ(Save(entry), Status::kOk);
+  EXPECT_EQ(card_.OpenCount(), 0);
+  EXPECT_EQ(read(1, 1, 2), Status::kOk);
+  entry.chapter = 3;
+  EXPECT_EQ(Load(entry), Status::kOk);
+  EXPECT_EQ(read(1, 1, 2), Status::kOk);
+  index_.Cancel();
+  EXPECT_EQ(card_.OpenCount(), 0);
+}
+
 TEST_F(PageIndexTest, RejectsBadOffsetsHeadersAndStartsEvenWithGoodChecksums) {
   ASSERT_EQ(Save(kEntry), Status::kOk);
   auto& bytes = card_.entries.at(path_).data;

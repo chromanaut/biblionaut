@@ -1,62 +1,40 @@
 #!/usr/bin/env python3
-"""Fails if a Markdown file does not have one sentence per line.
+"""Checks the repository's Markdown files and the comments in its C++ headers.
 
-Git merges a file line by line. A paragraph kept on one line, or wrapped
-at a fixed width, puts several sentences on one line, or spreads one change
-over the lines after it. Two changes to different sentences of the
-paragraph then touch the same line and conflict. With one sentence per
-line, they do not. Markdown renders a paragraph the same either way: a
-line break inside a paragraph renders as a space.
+It fails if:
 
-So every paragraph, and the text of every list item and every quote, must
-have one sentence per line: a line ends where a sentence ends, and nowhere
-else. The script leaves everything that is not prose as it is: code,
-fenced or indented; tables; headings; HTML; link definitions; a paragraph
-that ends a line on purpose (with two spaces or a backslash); and an
-underlined heading.
+  - a Markdown file does not have one sentence per line;
+  - a row of a table is too long;
+  - a link leads to a file or a section that does not exist;
+  - a Markdown file or a header's comment is over its size limit, and
+    docs/size-exceptions does not list the file;
+  - docs/README.md, or the table after "Where to start:" in CLAUDE.md,
+    leaves out a document in docs/ or names one that does not exist.
 
-A sentence ends at a period, a question mark or an exclamation mark,
-together with any closing brackets, quotation marks and emphasis marks
-after it, when a space follows and then something that a sentence can
-begin with: a capital letter, a digit, a backtick, a bracket, a quotation
-mark or an emphasis mark. A sentence does not end inside code
-(`find('.')`), after an initial (H. G.), or where the next line would
-begin as something else in Markdown (a list, a heading, a quote, a table,
-HTML).
-
-A table row is a single line however long it is, so cells that hold
-paragraphs have the same problem: two changes to one row touch the same
-line. So a row outside code may be at most 300 characters long, where a
-link counts as its text and not its address. Anything longer than a short
-entry goes after the table, one sentence per line, or the table becomes a
-list. --fix does not shorten a row.
-
-Two files list the documents in docs/, for anyone looking for the one
-they need: docs/README.md, the index of the documentation, which links
-to them, and CLAUDE.md, in its table after "Where to start:". Nothing
-else would show that a new document is missing from them, so each must
-name every document in docs/ other than the index itself, and nothing
-that is not there. A missing index, or a CLAUDE.md with no such table,
-fails, because then nothing was checked. The script checks the lists
-only when it checks the whole repository, and --fix does not change
-them.
+docs/checks.md (Documents and header comments) explains these rules.
 
 Usage: tools/check-docs.py [--fix] [FILE ...]
-  With no FILE, checks every Markdown file that git tracks, and the two
-  lists of the documents. --fix rewrites the files that do not have one
-  sentence per line.
+  With no FILE, checks every Markdown file and every C++ header that git
+  tracks. Only then does it check that docs/README.md and CLAUDE.md list
+  every document, and that docs/size-exceptions lists only files that need
+  it. --fix rewrites the files that do not have one sentence per line, and
+  fixes nothing else.
 """
 
 from __future__ import annotations
 
+import collections
+import functools
 import re
 import subprocess
 import sys
+from collections.abc import Iterator
 from pathlib import Path
 
 FENCE = re.compile(r"^(\s*)(`{3,}|~{3,})")
 TABLE = re.compile(r"^\s*\|")
 HEADING = re.compile(r"^\s{0,3}#{1,6}(\s|$)")
+HEADING_TEXT = re.compile(r"^\s{0,3}#{1,6}\s+(.*?)(?:\s+#+)?\s*$")
 RULE = re.compile(r"^\s{0,3}([-*_=])(\s*\1){2,}\s*$")
 UNDERLINE = re.compile(r"^\s{0,3}(=+|-+)\s*$")
 HTML = re.compile(r"^\s{0,3}<(?![a-zA-Z][a-zA-Z0-9+.-]*:)(?![^>\s]*@)[a-zA-Z/!?]")
@@ -71,8 +49,20 @@ NOT_A_START = re.compile(r"^([-*+](\s|$)|\d{1,9}[.)](\s|$)|#{1,6}(\s|$)|>|\||`{3
 ENDS = ".?!"
 CLOSERS = ")]\"'”’*_"
 OPENERS = "`*_([\"'“‘"
-MOST_IN_A_ROW = 300
 LINK_ADDRESS = re.compile(r"\]\([^)]*\)")
+# The address of a link, in Markdown or in an attribute of an HTML tag.
+LINK = re.compile(r"""\]\(([^)]*)\)|\b(?:href|src|srcset)="([^"]*)\"""")
+# An address with a protocol, such as https, leads out of the repository.
+OUTSIDE = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*:")
+
+# The most characters in a row of a table, without the addresses of links.
+MOST_IN_A_ROW = 300
+# The most words in a Markdown file, as wc -w counts them.
+MOST_WORDS = 4000
+# The most lines in a comment in a C++ header.
+MOST_COMMENT_LINES = 25
+# The list of files that may be over MOST_WORDS or MOST_COMMENT_LINES.
+EXCEPTIONS = "docs/size-exceptions"
 
 # The index of the documentation, in docs/, which lists the others.
 INDEX = "README.md"
@@ -118,7 +108,14 @@ def code_spans(text: str) -> list[tuple[int, int]]:
 
 
 def sentences(text: str) -> list[str]:
-    """The sentences of a paragraph's text, given on one line."""
+    """The sentences of a paragraph's text, given on one line.
+
+    A sentence ends at a period, a question mark, or an exclamation mark, with
+    any closing brackets, quotation marks, and emphasis marks after it, when a
+    space follows and then something that can begin a sentence. It does not
+    end inside code, after an initial (H. G.), or where Markdown would read
+    the next line as something else, such as a list item.
+    """
     spans = code_spans(text)
     pieces = []
     start = 0
@@ -187,7 +184,12 @@ class Paragraph:
 
 
 def reformat(text: str) -> str:
-    """The text rewritten with one sentence per line."""
+    """The text rewritten with one sentence per line.
+
+    Everything that is not prose stays as it is: code, tables, headings, HTML,
+    link definitions, and a paragraph that ends a line on purpose, with two
+    spaces or a backslash.
+    """
     lines = text.split("\n")
     out: list[str] = []
     paragraph: Paragraph | None = None
@@ -311,25 +313,91 @@ def reformat(text: str) -> str:
     return "\n".join(out)
 
 
-def long_rows(text: str) -> list[tuple[int, int]]:
-    """The table rows outside fenced code that are longer than MOST_IN_A_ROW,
-    with a link counted as its text, each as its line number and its length."""
-    found = []
+def outside_code(text: str) -> Iterator[tuple[int, str]]:
+    """The lines that are not in a fenced block of code, each with its number."""
     fence = None
     for number, line in enumerate(text.split("\n"), 1):
         mark = FENCE.match(line)
         if fence is not None:
             if mark and mark.group(2)[0] == fence[0] and len(mark.group(2)) >= len(fence):
                 fence = None
-            continue
-        if mark:
+        elif mark:
             fence = mark.group(2)
-            continue
+        else:
+            yield number, line
+
+
+def long_rows(text: str) -> list[tuple[int, int]]:
+    """The table rows that are longer than MOST_IN_A_ROW, each as its line number and its length."""
+    found = []
+    for number, line in outside_code(text):
         if TABLE.match(line):
             length = len(LINK_ADDRESS.sub("]", line.rstrip()))
             if length > MOST_IN_A_ROW:
                 found.append((number, length))
     return found
+
+
+@functools.cache
+def sections(document: Path) -> frozenset[str]:
+    """The names that links use for a document's sections.
+
+    GitHub makes each name from the section's heading: it changes the heading
+    to lower case, removes the punctuation, and replaces each space with a
+    hyphen. If a document repeats a name, GitHub adds -1 to the second
+    section's name, -2 to the third's, and so on.
+    """
+    names = set()
+    repeats: collections.Counter[str] = collections.Counter()
+    for _, line in outside_code(document.read_text(encoding="utf-8")):
+        heading = HEADING_TEXT.match(line)
+        if heading:
+            text = LINK_ADDRESS.sub("]", heading.group(1)).lower()
+            name = re.sub(r"[^\w\- ]", "", text).replace(" ", "-")
+            names.add(f"{name}-{repeats[name]}" if repeats[name] else name)
+            repeats[name] += 1
+    return frozenset(names)
+
+
+def broken_links(document: Path, text: str) -> list[tuple[int, str]]:
+    """The links to a file or a section that does not exist, each as its line number and a message."""
+    found = []
+    for number, line in outside_code(text):
+        for start, end in reversed(code_spans(line)):
+            line = line[:start] + line[end:]
+        for link in LINK.finditer(line):
+            address = link.group(1) or link.group(2) or ""
+            if OUTSIDE.match(address):
+                continue
+            name, _, section = address.partition("#")
+            target = document.parent / name if name else document
+            if not target.exists():
+                found.append((number, f"links to {address}, which does not exist"))
+            elif section and target.suffix == ".md" and section not in sections(target):
+                found.append((number, f"links to {address}, but {target.name} has no such section"))
+    return found
+
+
+def long_comments(text: str) -> list[tuple[int, int]]:
+    """The comments in a header that are longer than MOST_COMMENT_LINES, each as its line number and its length."""
+    found = []
+    first = None
+    for number, line in enumerate([*text.split("\n"), ""], 1):
+        if line.lstrip().startswith("//"):
+            first = first or number
+        elif first is not None:
+            if number - first > MOST_COMMENT_LINES:
+                found.append((first, number - first))
+            first = None
+    return found
+
+
+def size_exceptions(root: Path) -> dict[str, int]:
+    """The files that docs/size-exceptions lists, each with its line number there."""
+    path = root / EXCEPTIONS
+    lines = path.read_text(encoding="utf-8").split("\n") if path.is_file() else []
+    named = ((line.partition("#")[0].strip(), number) for number, line in enumerate(lines, 1))
+    return {name: number for name, number in named if name}
 
 
 def index_list(lines: list[str]) -> tuple[int, int] | None:
@@ -379,9 +447,10 @@ def unlisted_documents(root: Path) -> list[str]:
     return problems
 
 
-def markdown_files(root: Path) -> list[Path]:
+def tracked_files(root: Path) -> list[Path]:
+    """The Markdown files and the headers that git tracks."""
     listed = subprocess.run(
-        ["git", "-C", str(root), "ls-files", "*.md"], check=True, capture_output=True, text=True
+        ["git", "-C", str(root), "ls-files", "*.md", "*.h"], check=True, capture_output=True, text=True
     ).stdout.split()
     return [root / name for name in listed]
 
@@ -390,36 +459,56 @@ def main(arguments: list[str]) -> int:
     fix = "--fix" in arguments
     names = [a for a in arguments if a != "--fix"]
     root = Path(__file__).resolve().parent.parent
-    files = [Path(n) for n in names] if names else markdown_files(root)
+    files = [Path(n) for n in names] if names else tracked_files(root)
+    exceptions = size_exceptions(root)
 
-    def shown(path: Path) -> Path:
-        return path.relative_to(root) if path.is_absolute() and path.is_relative_to(root) else path
-
-    wrong = []
-    long = []
+    lines: list[str] = []
+    rows: list[str] = []
+    links: list[str] = []
+    sizes: list[str] = []
+    over: set[str] = set()
     for path in files:
+        full = path.resolve()
+        name = (full.relative_to(root) if full.is_relative_to(root) else full).as_posix()
         text = path.read_text(encoding="utf-8")
-        long += [(path, number, length) for number, length in long_rows(text)]
-        written = reformat(text)
-        if written == text:
-            continue
-        wrong.append(path)
-        if fix:
-            path.write_text(written, encoding="utf-8")
-    for path in wrong:
-        print(f"{shown(path)}: {'rewritten' if fix else 'does not have one sentence per line'}")
-    for path, number, length in long:
-        print(f"{shown(path)}:{number}: a row of a table of {length} characters, more than {MOST_IN_A_ROW}")
-    unlisted = [] if names else unlisted_documents(root)
-    for problem in unlisted:
-        print(problem)
-    if wrong and not fix:
-        print("tools/check-docs.py --fix rewrites them.", file=sys.stderr)
-    if long:
-        print("Keep table entries short: put a longer explanation after the table, one sentence per line, or turn the table into a list.", file=sys.stderr)
-    if unlisted:
-        print(f'Give each document in docs/ a line in docs/{INDEX}, and a place in CLAUDE.md\'s table after "Where to start:".', file=sys.stderr)
-    return 1 if long or unlisted or (wrong and not fix) else 0
+        if path.suffix == ".h":
+            long = [f"{name}:{line}: a comment of {length} lines, over the limit of {MOST_COMMENT_LINES}" for line, length in long_comments(text)]
+        else:
+            words = len(text.split())
+            long = [f"{name}: {words} words, over the limit of {MOST_WORDS}"] if words > MOST_WORDS else []
+            rows += [f"{name}:{line}: a table row of {length} characters, over the limit of {MOST_IN_A_ROW}" for line, length in long_rows(text)]
+            links += [f"{name}:{line}: {wrong}" for line, wrong in broken_links(path, text)]
+            written = reformat(text)
+            if written != text:
+                lines.append(f"{name}: {'rewritten' if fix else 'does not have one sentence per line'}")
+                if fix:
+                    path.write_text(written, encoding="utf-8")
+        if long:
+            over.add(name)
+        if name not in exceptions:
+            sizes += long
+
+    lists: list[str] = []
+    if not names:
+        lists = unlisted_documents(root)
+        for name, line in exceptions.items():
+            if name not in over:
+                wrong = "is within its limit" if (root / name).is_file() else "does not exist"
+                sizes.append(f"{EXCEPTIONS}:{line}: lists {name}, which {wrong}")
+
+    for problems, advice in (
+        (lines, "" if fix else "tools/check-docs.py --fix rewrites them."),
+        (rows, "Keep table entries short: put a longer explanation after the table, one sentence per line, or turn the table into a list."),
+        (links, "To link to a section, write its heading in lower case, without punctuation, and with a hyphen for each space."),
+        (sizes, f"Shorten a file that is over its limit, or add it to {EXCEPTIONS} if it must be longer. "
+                "Remove a file from that list once it is within its limit."),
+        (lists, f'Give each document in docs/ a line in docs/{INDEX}, and a place in CLAUDE.md\'s table after "Where to start:".'),
+    ):
+        for problem in problems:
+            print(problem, flush=True)
+        if problems and advice:
+            print(advice, file=sys.stderr)
+    return 1 if rows or links or sizes or lists or (lines and not fix) else 0
 
 
 if __name__ == "__main__":

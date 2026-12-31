@@ -1,38 +1,17 @@
 #!/usr/bin/env python3
-"""End-to-end check of tools/check-docs.py, run by CTest.
+"""Tests tools/check-docs.py on files that this script writes. CTest runs it.
 
-tools/check-docs.py requires the repository's Markdown to have one
-sentence per line, and with --fix rewrites a file that way. This test
-passes it files that the test writes, and checks what the tool promises:
-
-  - a paragraph, wrapped at a width or kept on one line, comes out with
-    one sentence per line, and so does the text of a list item, under the
-    item's marker and at its column, and the text of a quote, each line
-    with its mark;
-  - a sentence does not end inside code, after an initial, or where the
-    line after it would then begin a list;
-  - code (fenced and indented), tables, headings, HTML, an underlined
-    heading and a paragraph whose lines end on purpose stay unchanged;
-  - a file written that way passes, one that is not fails and is named,
-    --fix rewrites it that way, and running --fix again changes nothing;
-  - a table row of more than 300 characters fails and is named with its
-    line, and --fix leaves it as it is and still fails; a row of 300
-    passes however long its links' addresses, which are not counted, and
-    so does a longer line of code that begins as a row does;
-  - checking a whole repository (a copy of the tool in a repository the
-    test makes), it passes when docs/README.md, the index of the
-    documentation, and CLAUDE.md's table after "Where to start:" each name
-    every document in docs/ other than the index, and fails, naming the
-    file and the document, when one of them leaves a document out, names
-    one that does not exist, or is missing; a document named elsewhere in
-    CLAUDE.md does not count, a link to a file outside docs/ does not
-    count, and a check of named files does not check the lists.
+Without file names, check-docs.py checks a whole repository, and also checks
+that docs/README.md and CLAUDE.md list every document and that
+docs/size-exceptions lists only files that need it. This script tests that in
+a small repository that it creates.
 
   check_docs.py TOOLS_FOLDER WORK_FOLDER
 """
 
 from __future__ import annotations
 
+import runpy
 import shutil
 import subprocess
 import sys
@@ -123,7 +102,7 @@ Are left. As they are.
 def row(characters: int) -> str:
     """A table row of `characters` characters, counting a link's text but
     not its long address."""
-    return f"| {'x' * (characters - 10)} | [a]({'y' * 200}) |"
+    return f"| {'x' * (characters - 10)} | [a](https://{'y' * 200}) |"
 
 
 SHORT_ROWS = f"""\
@@ -141,6 +120,50 @@ LONG_ROW = f"""\
 |---|---|
 {row(301)}
 """
+
+
+# Every link in this document works. The links lead to TARGET.
+WORKING_LINKS = """\
+# Working links
+
+- [A file](target.md) and [a picture](picture.png).
+- [A section](target.md#whats-new-in-v2-and-c) and [one of this document](#working-links).
+- [The first of two sections with one name](target.md#again), and [the second](target.md#again-1).
+- <a href="target.md#again">An HTML link</a> and <img src="picture.png">.
+- [A page on the web](https://example.com/missing.md#missing).
+- `[Code](missing.md)`, and [`code` in a link](target.md).
+
+```
+[Code](missing.md)
+```
+"""
+
+TARGET = """\
+# Target
+
+## What's new in `v2`, and C++?
+
+## Again
+
+## Again
+
+```
+# Not a heading
+```
+"""
+
+# Links that do not work, and the message that check-docs.py prints for each.
+BROKEN_LINKS = {
+    "[a file](missing.md)": "links to missing.md, which does not exist",
+    "![a picture](missing.png)": "links to missing.png, which does not exist",
+    "[a section](target.md#missing)": "links to target.md#missing, but target.md has no such section",
+    "[a section of this document](#missing)": "links to #missing, but broken.md has no such section",
+    "[a third section with one name](target.md#again-2)": "links to target.md#again-2, but target.md has no such section",
+    "[a heading in code](target.md#not-a-heading)": "links to target.md#not-a-heading, but target.md has no such section",
+    "`code`, then [a file](missing.md)": "links to missing.md, which does not exist",
+    '<a href="missing.md">a file</a>': "links to missing.md, which does not exist",
+    '<img src="missing.png">': "links to missing.png, which does not exist",
+}
 
 
 def run(tool: Path, *arguments: str) -> subprocess.CompletedProcess[str]:
@@ -173,8 +196,8 @@ More about `docs/beta.md`.
 
 
 def check_lists(tool: Path, repository: Path, index: str | None, claude: str) -> subprocess.CompletedProcess[str]:
-    """Runs the tool over the whole repository, with these two lists of its
-    documents, or with no index if `index` is None."""
+    """Writes `index` to docs/README.md and `claude` to CLAUDE.md, and runs check-docs.py. If `index` is None, removes
+    docs/README.md."""
     path = repository / "docs" / "README.md"
     if index is None:
         path.unlink(missing_ok=True)
@@ -184,15 +207,81 @@ def check_lists(tool: Path, repository: Path, index: str | None, claude: str) ->
     return run(tool)
 
 
-def check_documents_listed(tools: Path, work: Path, failures: list[str]) -> None:
-    repository = work / "repository"
+def make_repository(tools: Path, repository: Path) -> Path:
+    """Makes a repository with two documents and a copy of check-docs.py, and returns the path of the copy."""
     (repository / "tools").mkdir(parents=True)
     (repository / "docs").mkdir()
     shutil.copy(tools / "check-docs.py", repository / "tools")
-    tool = repository / "tools" / "check-docs.py"
     for name in ("alpha", "beta"):
         (repository / "docs" / f"{name}.md").write_text(f"# {name}\n", encoding="utf-8")
     subprocess.run(["git", "init", "-q", str(repository)], capture_output=True, check=True)
+    return repository / "tools" / "check-docs.py"
+
+
+def check_links(tool: Path, work: Path, failures: list[str]) -> None:
+    (work / "target.md").write_text(TARGET, encoding="utf-8")
+    (work / "picture.png").touch()
+    working = work / "working.md"
+    working.write_text(WORKING_LINKS, encoding="utf-8")
+    checked = run(tool, str(working))
+    if checked.returncode != 0:
+        failures.append(f"working links failed: {checked.stdout}{checked.stderr}")
+
+    broken = work / "broken.md"
+    for link, expected in BROKEN_LINKS.items():
+        broken.write_text(f"# Broken\n\nThis is {link}.\n", encoding="utf-8")
+        checked = run(tool, str(broken))
+        if checked.returncode != 1 or f"broken.md:3: {expected}\n" not in checked.stdout:
+            failures.append(f"{link} did not fail with {expected!r}: {checked.returncode} {checked.stdout}")
+
+
+def check_sizes(tools: Path, work: Path, failures: list[str]) -> None:
+    repository = work / "sizes"
+    tool = make_repository(tools, repository)
+    limits = runpy.run_path(str(tool))
+    words, lines = limits["MOST_WORDS"], limits["MOST_COMMENT_LINES"]
+    (repository / "docs" / "README.md").write_text(INDEX, encoding="utf-8")
+    (repository / "CLAUDE.md").write_text(CLAUDE, encoding="utf-8")
+    (repository / "README.md").write_text("# A section\n", encoding="utf-8")
+    (repository / "docs" / "beta.md").write_text("# beta\n\n## A section\n", encoding="utf-8")
+    document = repository / "docs" / "alpha.md"
+    header = repository / "long.h"
+    exceptions = repository / "docs" / "size-exceptions"
+
+    def check(case: str, document_words: int, comment_lines: int, listed: str, expected: list[str]) -> None:
+        """Runs check-docs.py, and expects it to print exactly these lines, or to pass if there are none."""
+        document.write_text(" ".join(["word"] * document_words) + "\n", encoding="utf-8")
+        # This header has two comments with code between them, which must not count as one.
+        header.write_text("#pragma once\n\n" + "  // Text.\n" * comment_lines + "int a;\n// Text.\n", encoding="utf-8")
+        exceptions.write_text(listed, encoding="utf-8")
+        subprocess.run(["git", "-C", str(repository), "add", "--all"], capture_output=True, check=True)
+        checked = run(tool)
+        if checked.returncode != (1 if expected else 0) or checked.stdout.splitlines() != expected:
+            failures.append(f"{case}: expected {expected}, and got {checked.returncode} {checked.stdout}{checked.stderr}")
+
+    long_document = f"docs/alpha.md: {words + 1} words, over the limit of {words}"
+    long_comment = f"long.h:3: a comment of {lines + 1} lines, over the limit of {lines}"
+    both = "# The long files.\ndocs/alpha.md\nlong.h  # Why.\n"
+    check("files at their limits", words, lines, "", [])
+    check("files over their limits", words + 1, lines + 1, "", [long_document, long_comment])
+    check("files over their limits that are listed", words + 1, lines + 1, both, [])
+    check("a listed file within its limit", words, lines + 1, both,
+          ["docs/size-exceptions:2: lists docs/alpha.md, which is within its limit"])
+    check("a listed file that does not exist", words, lines, "gone.md\n",
+          ["docs/size-exceptions:1: lists gone.md, which does not exist"])
+
+    check("files over their limits, one of them listed", words + 1, lines + 1, "docs/alpha.md\n", [long_comment])
+    named = run(tool, str(document))
+    if named.returncode != 0:
+        failures.append(f"a listed file failed when the command named it: {named.stdout}{named.stderr}")
+    named = run(tool, str(header))
+    if named.returncode != 1 or named.stdout.splitlines() != [long_comment]:
+        failures.append(f"an unlisted header passed when the command named it: {named.returncode} {named.stdout}{named.stderr}")
+
+
+def check_documents_listed(tools: Path, work: Path, failures: list[str]) -> None:
+    repository = work / "repository"
+    tool = make_repository(tools, repository)
 
     checked = check_lists(tool, repository, INDEX, CLAUDE)
     if checked.returncode != 0:
@@ -287,12 +376,14 @@ def main() -> int:
     long = work / "long.md"
     long.write_text(LONG_ROW, encoding="utf-8")
     checked = run(tool, str(long))
-    if checked.returncode != 1 or "long.md:3: a row of a table of 301 characters" not in checked.stdout:
+    if checked.returncode != 1 or "long.md:3: a table row of 301 characters" not in checked.stdout:
         failures.append(f"a row of 301 characters was not refused and named with its line: {checked.returncode} {checked.stdout}")
     fixed = run(tool, "--fix", str(long))
     if fixed.returncode != 1 or long.read_text(encoding="utf-8") != LONG_ROW:
         failures.append(f"--fix changed a long row, or passed it: {fixed.returncode} {fixed.stdout}")
 
+    check_links(tool, work, failures)
+    check_sizes(tools, work, failures)
     check_documents_listed(tools, work, failures)
 
     for failure in failures:

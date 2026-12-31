@@ -3,7 +3,7 @@
 ## Run checks locally
 
 Run commands from the repository root.
-For Markdown changes, run `tools/check-docs.py` without arguments so it checks the two documentation indexes as well as the files.
+After you change a document or a comment in a header, run `tools/check-docs.py` without arguments, so that it checks the whole repository.
 For code changes, start with the [host build](building.md#host-build).
 Configure the matching preset once before using a build command below, for example `cmake --preset host` or `cmake --preset host-release`.
 
@@ -20,8 +20,7 @@ Configure the matching preset once before using a build command below, for examp
 | Formatting | `tools/check-format.sh` (`--fix` rewrites files) |
 | [Hardware includes](#hardware-includes) | `python3 tools/check-hardware.py` |
 | Constructs the portable parts may not use ([Banned constructs](#banned-constructs)) | `tools/check-banned.py` |
-| Every Markdown file has one sentence per line and no table row over 300 characters, so that changes to different sentences of a paragraph merge without conflict | `tools/check-docs.py` (`--fix` rewrites files) |
-| Every document in `docs/` has a line in the [documentation index](README.md) and a place in the table after "Where to start:" in `CLAUDE.md`, and neither names a document that does not exist | `tools/check-docs.py`, given no file |
+| [Documents and header comments](#documents-and-header-comments) | `tools/check-docs.py` (`--fix` puts each sentence on its own line) |
 | clang-tidy (rules in `.clang-tidy`) on everything the host build compiles, and the includes that a header does not use | `tools/check-tidy.sh` |
 | clang-tidy on what the firmware build compiles: the device code, and the portable parts as built for the device | `tools/check-firmware-tidy.py` (after a firmware build) |
 | Firmware builds | `tools/idf build` |
@@ -35,7 +34,7 @@ CI (`.github/workflows/ci.yml`) runs all checks on every push to `main` and when
 Each group runs on its own temporary commit, which combines the pull request with the latest `main` and any changes ahead of it in the queue.
 The queue waits for `CI passed` on that commit, even for a pull request that changed only documents.
 For pull requests, the **What changed** job queries GitHub for the changed paths and checks both names of each renamed file.
-If every path ends in `.md` or names a `.png` file under `docs/images/`, CI runs the **Documents** job (`tools/check-docs.py`) and skips lint, builds, and tests.
+If every path is a Markdown file, a `.png` file under `docs/images/`, or `docs/size-exceptions`, CI runs the **Documents** job (`tools/check-docs.py`) and skips lint, builds, and tests.
 Any other path triggers the full suite.
 A pull request needs one check to pass before it can be merged: `CI passed`.
 That is the last job; it waits for all the others, and fails if any of them failed, was canceled, or was skipped for any reason other than a documents-only pull request.
@@ -73,6 +72,39 @@ Each entry needs [limits for its size](#the-firmwares-size).
 The formatting check and both clang-tidy runs need the LLVM major version named in `tools/llvm-version`.
 On macOS, install it with `brew install llvm@<version>`; on Ubuntu 26.04, including in WSL, `tools/setup-ubuntu.sh` installs it.
 Whoever maintains the project's own Mac installs LLVM there by hand before `tools/llvm-version` changes ([CI's Macs](#cis-macs)).
+
+## Documents and header comments
+
+`tools/check-docs.py` checks every Markdown file and every C++ header that git tracks.
+[CLAUDE.md](../CLAUDE.md#writing) has the rules for writing the text itself.
+
+**One sentence per line.**
+Git merges line by line, so two people can change different sentences of a paragraph without a conflict.
+A table row is always one line, so the script also rejects long rows.
+A row may have `MOST_IN_A_ROW` characters, not counting the addresses of links.
+
+**Links.**
+Every link must lead to a file that exists.
+If the link names a section, that section must exist too.
+The script does not open web addresses, because a site that is down would fail an unrelated pull request.
+It cannot check a section that a code comment names, because the comment contains no link.
+
+**Length.**
+Text tends to grow, because adding a sentence is easier than rewriting a passage.
+So the script limits the words in a document (`MOST_WORDS`) and the lines in a header's comment (`MOST_COMMENT_LINES`).
+When a file is over its limit, shorten it.
+If it must be longer, add it to `docs/size-exceptions`, where reviewers see the change.
+Remove a file from the list when you shorten it to fit its limit.
+The script fails until you do.
+
+All documents share one limit, and all header comments share another, so the script does not notice when a file on the list grows.
+A limit for each file, as each [firmware](#the-firmwares-size) has, would catch that growth, but pull requests that raised the same limit would conflict.
+
+**Lists of documents.**
+`docs/README.md` and the table after "Where to start:" in `CLAUDE.md` must each name every document in `docs/`, so that developers can find a new one.
+
+If you name files on the command line, the script checks only those files, and not whether these lists or `docs/size-exceptions` are up to date.
+`e2e.CheckDocs` tests the script.
 
 ## Hardware includes
 

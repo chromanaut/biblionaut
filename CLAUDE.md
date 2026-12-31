@@ -13,20 +13,26 @@ Everything except the hardware layer also builds and runs on a desktop, where ne
 
 ## Documentation
 
-The documentation lives in `docs/`, one document per piece; `README.md` explains what the project is for, and `docs/README.md`, the index of the documentation, lists the documents, one line each.
-Keep each document in step with its code: read a piece's document before you change the piece, and update the document in the same change.
-A new piece gets its own document, a line in `docs/README.md`, and a place in the table after "Where to start:" (below).
-A document explains what its piece does, its limits and the reasons for them, how to run its tool or check, and what they print.
-It does not keep a figure's history, the faults its tests were tried against, or the results of runs over book collections outside the repository.
+`docs/` holds one document for each piece of the project, and `docs/README.md` is its index.
+`README.md` explains what the project is for.
 
-Each piece is described in its own document and nowhere else: a change to a piece updates that document, not this file.
-Update this file when a rule, a command, or a check changes.
+Read a piece's document before you change the piece, and update the document in the same change.
+Give a new piece its own document, a line in `docs/README.md`, and a place in the table after "Where to start:" (below).
 
-`tools/check-docs.py` requires every Markdown file to have one sentence per line (`--fix` rewrites a file that way).
-Git merges line by line, so two changes to different sentences of the same paragraph merge without a conflict.
-A table row is a single line however long it is, so the check also rejects rows longer than 300 characters (a link counts as its text).
-Keep table entries short; put longer explanations after the table, one sentence per line, or turn the table into a list.
-Given no file, `tools/check-docs.py` checks the whole repository, and then also fails if `docs/README.md` or the table below leaves out a document in `docs/` or names one that does not exist.
+Write each fact in one place:
+
+- A piece's document explains the problem that the piece solves, the design, the tradeoffs, and the limits.
+  It also shows how to run the piece's tool or check, and points to the tests.
+- A comment in a header states what a caller must know, in about 15 lines, and names the document.
+- A comment in a source file explains why the code works as it does.
+
+Update this file only when a rule, a command, or a check changes.
+
+`tools/check-docs.py` requires one sentence per line in Markdown (`--fix` rewrites the lines), short table rows, and links that work.
+It requires `docs/README.md` and the table below to list every document.
+It also limits the length of each document and of each comment in a header.
+Shorten a file that is over its limit, and add it to `docs/size-exceptions` only if it must be longer.
+`docs/checks.md` (Documents and header comments) gives the reasons.
 
 Where to start:
 
@@ -59,22 +65,38 @@ Where to start:
 
 ## Writing
 
-Write documents, comments, commit messages, and on-screen text in clear technical English.
+Write for an experienced C++ and embedded developer who is new to this project.
+Explain e-ink refreshes, the quirks of EPUB files, typesetting, and the project's own terms, but not the basics of C++ or embedded work, such as what `volatile` guarantees.
 
-- Use the active voice, and name who does what: "the importer writes the chapter's segment", not "the chapter's segment is written".
+In documents and comments:
+
+- **Describe the code as it is now**, including its support for files that older firmware wrote.
+  Put history in the commit message: how an earlier version worked, or what a change improved.
+  Do not mention plans, phases, or decisions that are recorded elsewhere, or results from books outside the repository.
+- **State an accepted tradeoff as a present fact**, with its reason: "A fast refresh would be quicker but would leave traces of the library on the page", not "The fast refresh saved 250 ms but left traces".
+- **Leave out numbers that change.**
+  Name a constant, not its value.
+  Give a measured size, time, or count only where it explains a decision, and round it.
+  Keep numbers that the hardware or a file format fixes, such as pins, datasheet timings, and file layouts.
+- **Delete what the code, a test's name, or another document already says.**
+- **Rewrite the passage that your change affects**, instead of adding a sentence after it.
+  If the passage breaks these rules, rewrite all of it, and keep only the facts that the developer needs.
+
+In all text, including commit messages:
+
+- **Name who or what acts**, in the active voice: "the importer writes the chapter's segment", not "the chapter's segment is written".
+  Repeat the noun where "it", "they", or "the one before" could mean two things.
+- **Name a thing before you call it "the"**: "This script checks `docs/README.md`", not "The tool checks the list".
+- **Begin with the subject**: "Only a device shows what the panel does", not "What the panel does, only a device shows".
+- **Tell the developer what to do**: "Remove a file from the list when you shorten it", not "A change that shortens a file removes it from the list".
 - Use the standard term for a thing: "allocates" and "frees", not "takes" and "lets go"; "logs", not "says"; "returns", "fails", "rejects", "caches".
 - Write full clauses rather than chains of participles: "a chapter that has not been imported yet", not "a chapter not imported yet".
-- Keep sentences short, and split a sentence that needs a colon and two semicolons.
-- Use American spelling.
-- Use the Oxford comma in a list of three or more items: "the panel, the card, and the buttons", not "the panel, the card and the buttons".
-- Use the project's terms consistently: a "drop cap" (not "dropped capital"); a chapter the importer gives up on is "refused", as the code (`kRefused`) and the tools say; "the reader" for the person reading only where it cannot be taken for code such as the segment reader or a picture's reader.
-- In documents and comments, say what the code does and why.
-  Describe the repository as it is now, with no references to plans, phases, or decisions recorded elsewhere.
+- Keep sentences short.
+- Use American spelling, and the Oxford comma: "the panel, the card, and the buttons".
+- Use the project's terms: "drop cap", not "dropped capital"; "refused" for a chapter that the importer gives up on (`kRefused`); and "the reader" for a person, unless it could mean code such as the segment reader.
 
-Older documents and comments were written in a roundabout style that this section replaces.
-When you change one, rewrite the sentences you touch in this style, and keep every fact they state.
-
-Text shown on the device's screen (notes, menus) is written for someone who knows nothing about how the firmware works: no "import", "bundle", or "segment", and where the reader can do something about a problem, say what.
+On the device's screen (notes, menus), write for someone who knows nothing about how the firmware works.
+Do not use "import", "bundle", or "segment", and if that person can do something about a problem, say what.
 
 ## Commands
 
@@ -124,12 +146,13 @@ The test uses SDL's `dummy` video driver, which needs no screen; with that drive
 `tools/check-books.py FOLDER` runs `bn-zip`, `bn-xml`, `bn-epub`, `bn-css`, `bn-png`, `bn-gif`, `bn-jpeg`, `bn-bundle`, and `bn-pages` over every EPUB under a folder, and compares each result with Python's reading of the same book.
 It imports every chapter of each book and walks the pages of the first few short ones (`--walk-all` walks every chapter; use the `host-release` tools for that).
 CTest runs it over `corpus/` as `e2e.Corpus`.
-For those books, `corpus/NOT-COMPARED` states how much their chapters lack of what Python finds and how much was not compared, and the script fails when a count differs: a change that moves one changes its line in the same change.
+For those books, `corpus/NOT-COMPARED` states how much their chapters lack of what Python finds and how much was not compared, and the script fails when a count differs.
+If your change moves a count, update the count's line in the same change.
 Run it, with the `host-release` tools, over any larger collection of books that a change could affect.
 `e2e.CorpusCosts` compares the cost of importing and paging the books in `corpus/`, as the import check and the pages check count it, with the baseline `tests/corpus-costs.txt`.
-A change that moves a count rewrites the baseline in the same change (`tools/check-costs.py --rewrite`), and reviewers read its diff (`docs/costs.md`).
+If your change moves a count, rewrite the baseline in the same change (`tools/check-costs.py --rewrite`, `docs/costs.md`).
 `e2e.DrawnPages` compares a handful of pages of those books, and the reader's own screens, drawn as a device draws them, with the baseline in `tests/drawn-pages/`: a page's lines, and each glyph's position, face, and character; a screen's texts, rectangles, and touch areas; and a checksum of the pixels of each.
-A change that draws any of them differently rewrites the baseline in the same change (`tools/check-drawn-pages.py --rewrite`, `docs/drawn-pages.md`).
+If your change draws any of them differently, rewrite the baseline in the same change (`tools/check-drawn-pages.py --rewrite`, `docs/drawn-pages.md`).
 
 ### The other checks
 
@@ -139,7 +162,7 @@ CI runs all of these (`.github/workflows/ci.yml`); run them all before you hand 
 |---|---|
 | Formatting | `tools/check-format.sh` (`--fix` rewrites) |
 | Constructs the portable parts must not use | `tools/check-banned.py` |
-| Markdown with one sentence per line, and every document listed in `docs/README.md` and after "Where to start:" | `tools/check-docs.py` (`--fix` rewrites) |
+| Documents and header comments (Documentation, above) | `tools/check-docs.py` |
 | clang-tidy on the host build | `tools/check-tidy.sh` |
 | Firmware build | `tools/idf build` |
 | Nothing in the portable parts can throw | `tools/check-firmware-symbols.sh` (after a firmware build) |
@@ -150,9 +173,9 @@ CI runs all of these (`.github/workflows/ci.yml`); run them all before you hand 
 | The tests that start threads, with ThreadSanitizer | `cmake --preset threads && cmake --build --preset threads && ctest --preset threads` |
 | CI's Linux builds: GCC 15, with and without sanitizers | `tools/linux-check.sh` (needs Docker running; `--tests`, or arguments for `ctest`, runs their tests too) |
 
-A change that needs more flash or RAM than `app/firmware/size-limits` allows raises the limit in that file, as the size check's message explains.
+If your change needs more flash or RAM than `app/firmware/size-limits` allows, raise the limit there, as the size check's message explains.
 
-For pull requests limited to Markdown files and PNGs under `docs/images/`, CI runs only the [documentation checks](docs/checks.md#how-ci-runs-the-checks).
+For a pull request that changes only Markdown files, PNGs under `docs/images/`, and `docs/size-exceptions`, CI runs only the [documentation checks](docs/checks.md#how-ci-runs-the-checks).
 The only check required to merge a pull request is `CI passed`, the last job, which waits for all the others.
 A new job in `ci.yml` must go in that job's `needs`, or nothing waits for it (`docs/checks.md`).
 Every job of every workflow states a limit (`timeout-minutes`), several times as long as the job takes, and a new job states its own.
@@ -231,7 +254,7 @@ The firmware is compiled at `-O2` (`app/firmware/sdkconfig.defaults`); record de
 ESP-IDF's default is `-Og`, where the inflater runs a third slower.
 A difference of up to a fifth between two builds is not evidence of a change's effect: where the linker places code moves the timing of unchanged code by 12 to 20% from one build to the next.
 Measure a change's effect on the device in one of three ways: an exact count from the desktop multiplied by a rate measured on the device; a slope within one build (the same code given more work); or both versions built into one firmware and selected at run time.
-Every figure states which method it used, and whether it was measured on the device, measured on the desktop, or calculated.
+When you report such a figure, name the method, and say whether you measured the figure on the device, measured it on the desktop, or calculated it.
 
 ESP-IDF writes a build's settings to `app/firmware/sdkconfig` on the first build and keeps them.
 After a change to `sdkconfig.defaults` or to the pinned ESP-IDF, delete that file so the build picks up the change (`grep OPTIMIZATION app/firmware/sdkconfig` shows what a build uses).
@@ -319,9 +342,10 @@ Any change to the bundle must keep three rules:
 
 - Nothing committed shares a 512-byte sector with anything written later.
 - Each step does at most a stated amount of card I/O: a step of the bundle itself reads at most one page and writes at most one, a segment-writer call that is not a step writes at most two pages, and an importer step at most `ChapterImporter::kMostPagesPerStep`.
-- Any change to the bytes a bundle or a segment holds raises `kBundleFormat`, so the code rejects a bundle made before the change instead of misreading it, and the book viewer remakes it from its EPUB where the card has one.
+- When you change the bytes that a bundle or a segment holds, raise `kBundleFormat`.
+  The code then rejects an older bundle instead of misreading it, and the book viewer remakes the bundle if its EPUB is on the card.
 
-A change to what the importer writes for a book that keeps the bundle's format raises `kImportTextRules` or `kImportVersion` (`epub/chapter_import.h`).
+When you change what the importer writes but keep the bundle's format, raise `kImportTextRules` or `kImportVersion` (`epub/chapter_import.h`).
 The book viewer rebuilds every bundle that records another value of either, so each such change has every book imported again (`docs/chapter-import.md`, The versions).
 
 The place file (`epub/place_file.h`, `docs/place-file.md`) and the reader's settings (`settings/settings_file.h`, `docs/settings.md`) are the only files on the card that are not rebuilt from a book, apart from the library's index (`books/library_index.h`, `docs/library-index.md`).
@@ -427,15 +451,12 @@ A preset that names fonts from someone's own computer stays out of the repositor
 - **Tests run in parallel.**
   CI runs them one per core, and a local run can do the same (`ctest --preset host -j 8`: under a minute on a ten-core Mac, against four minutes serially).
   A test writes only files that no other test writes: in its own directory, or under its own names.
-- **Output shown in the documents is real output** of the tools, not written by hand, trimmed to one line of each kind (`...` marks omitted lines).
-  Capture it again when its format changes (a line or field added, changed, or removed), not when only its figures change.
-  Its timings, counts, and checksums come from one run, so a change that only moves them leaves the sample alone, and pull requests open at the same time do not all rewrite the same lines.
-  Prose that quotes a sample's figures is updated together with the sample.
-  A figure the prose relies on is stated in the prose, rounded or as a bound, not left to a sample, and is corrected when the sentence stops being true.
-  Apart from trimming, the only change allowed is replacing a name that would identify a real book with a made-up one.
-  Never show a run of `tools/fuzz.py` in a document: its figures differ on every run, and every change to a reader would rewrite them.
-- **A size in a document** (the RAM a class uses, the flash a piece uses) is measured with the firmware compiler, not the desktop's: the desktop is 64-bit and the device is 32-bit.
-  After `tools/idf reconfigure`, `tools/measure-size.py layout::ChapterPager` prints what a class occupies, and `tools/measure-size.py layout/src/chapter_pager.cpp` what a file's code does (`docs/checks.md`, The size of a class or a file's code).
+- **Show real output of the tools in the documents**, trimmed to one line of each kind (`...` marks omitted lines).
+  Capture it again when its format changes, not when only its figures change, and do not quote its figures in the text.
+  Replace a name that would identify a real book with a made-up one, and change nothing else.
+  Never show a run of `tools/fuzz.py`, because its figures differ on every run.
+- **Measure sizes with the firmware compiler**, because the desktop is 64-bit and the device is 32-bit.
+  After `tools/idf reconfigure`, `tools/measure-size.py layout::ChapterPager` prints the size of a class, and `tools/measure-size.py layout/src/chapter_pager.cpp` prints the size of a file's code (`docs/checks.md`, The size of a class or a file's code).
 - **Third-party code** is never copied into the repository.
   The build downloads each dependency at configure time through `cmake/BnDownload.cmake` (which shares it across builds and retries a failed download), pinned by hash (see `third_party/expat/`).
   Each dependency gets an entry in `THIRD_PARTY.md`, with its license checked against its own license file, before it is merged.

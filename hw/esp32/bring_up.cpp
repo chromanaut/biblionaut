@@ -40,23 +40,37 @@ i2c_master_bus_handle_t NewBoardI2cBus(gpio_num_t data, gpio_num_t clock) noexce
   return i2c_new_master_bus(&config, &bus) == ESP_OK ? bus : nullptr;
 }
 
-bool AddI2cPart(i2c_master_bus_handle_t bus, std::uint8_t address, i2c_master_dev_handle_t& device) noexcept {
+namespace {
+
+esp_err_t AddPart(i2c_master_bus_handle_t bus, std::uint8_t address, i2c_master_dev_handle_t& device) noexcept {
   i2c_device_config_t config = {};
   config.dev_addr_length = I2C_ADDR_BIT_LEN_7;
   config.device_address = address;
   config.scl_speed_hz = kBoardI2cHz;
-  return i2c_master_bus_add_device(bus, &config, &device) == ESP_OK;
+  return i2c_master_bus_add_device(bus, &config, &device);
+}
+
+}  // namespace
+
+bool AddI2cPart(i2c_master_bus_handle_t bus, std::uint8_t address, i2c_master_dev_handle_t& device) noexcept {
+  return AddPart(bus, address, device) == ESP_OK;
+}
+
+esp_err_t ReadI2cPartStatus(i2c_master_bus_handle_t bus, std::uint8_t address, std::uint8_t reg, std::uint8_t* out,
+                            std::size_t count) noexcept {
+  i2c_master_dev_handle_t device = nullptr;
+  const auto added = AddPart(bus, address, device);
+  if (added != ESP_OK) {
+    return added;
+  }
+  const auto status = i2c_master_transmit_receive(device, &reg, 1, out, count, kBoardI2cTimeoutMs);
+  i2c_master_bus_rm_device(device);
+  return status;
 }
 
 bool ReadI2cPart(i2c_master_bus_handle_t bus, std::uint8_t address, std::uint8_t reg, std::uint8_t* out,
                  std::size_t count) noexcept {
-  i2c_master_dev_handle_t device = nullptr;
-  if (!AddI2cPart(bus, address, device)) {
-    return false;
-  }
-  const bool read = i2c_master_transmit_receive(device, &reg, 1, out, count, kBoardI2cTimeoutMs) == ESP_OK;
-  i2c_master_bus_rm_device(device);
-  return read;
+  return ReadI2cPartStatus(bus, address, reg, out, count) == ESP_OK;
 }
 
 bool I2cClockAnswers(i2c_master_bus_handle_t bus, std::uint8_t address) noexcept {

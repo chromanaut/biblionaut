@@ -48,6 +48,11 @@ bool AddI2cPart(i2c_master_bus_handle_t bus, std::uint8_t address, i2c_master_de
 bool ReadI2cPart(i2c_master_bus_handle_t bus, std::uint8_t address, std::uint8_t reg, std::uint8_t* out,
                  std::size_t count) noexcept;
 
+// The same read, preserving the driver's error when a board needs to
+// explain a failed probe. An absent optional device need not log anything.
+esp_err_t ReadI2cPartStatus(i2c_master_bus_handle_t bus, std::uint8_t address, std::uint8_t reg, std::uint8_t* out,
+                            std::size_t count) noexcept;
+
 // Whether a PCF8563 clock, or a BM8563, which has the same registers,
 // answers at `address`: its register 0x02 holds the seconds in BCD below its
 // top bit, so the part answers as a clock does if they read as a number from

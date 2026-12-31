@@ -73,7 +73,7 @@ toc: ncx
 1	11	-	Chapter 11: The Tale & Its Telling
 entries: 14
 checksum: 5d9afae8
-cost: packages_read=1 packages_failed=0 xml_documents=3 xml_failures=0 zip_finds=0 zip_records=21 sd_reads=2 sd_read_bytes=7338 sd_writes=0 sd_write_bytes=0 sd_syncs=0 sd_seeks=0 xml_memory=10144[8752..10144]
+cost: packages_read=1 packages_failed=0 xml_documents=3 xml_failures=0 xml_stops=0 zip_finds=0 zip_records=21 sd_reads=2 sd_read_bytes=7338 sd_writes=0 sd_write_bytes=0 sd_syncs=0 sd_seeks=0 xml_memory=10144[8752..10144]
 ```
 
 The first line names the kind that `bn-epub` read.

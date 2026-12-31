@@ -138,7 +138,7 @@ spine: 4
 unknown: 2
 checksum: cd21187e
 memory: 224
-cost: packages_read=1 packages_failed=0 xml_documents=2 xml_failures=0 zip_finds=0 zip_records=16 sd_reads=2 sd_read_bytes=2504 sd_writes=0 sd_write_bytes=0 sd_syncs=0 sd_seeks=0 xml_memory=9536[8752..9536]
+cost: packages_read=1 packages_failed=0 xml_documents=2 xml_failures=0 xml_stops=0 zip_finds=0 zip_records=16 sd_reads=2 sd_read_bytes=2504 sd_writes=0 sd_write_bytes=0 sd_syncs=0 sd_seeks=0 xml_memory=9536[8752..9536]
 ```
 
 A `-` for the author, the cover or any of the first lines means that the book has none.

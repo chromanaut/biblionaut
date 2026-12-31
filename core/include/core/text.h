@@ -12,6 +12,10 @@
 // leaves every byte beyond ASCII as it is, so it leaves the characters of UTF-8
 // text beyond ASCII whole. Those that take a part of a text count bytes, so
 // they can split such a character.
+//
+// Two functions that much of the code calls are defined in text.cpp, because
+// the compiler would copy their loops into nearly every caller:
+// SameBytesButForCase and TrimAsciiSpace.
 
 namespace bn::core {
 
@@ -35,14 +39,21 @@ constexpr int AsciiHexValue(char ch) noexcept {
 }
 constexpr bool IsAsciiHexDigit(char ch) noexcept { return AsciiHexValue(ch) >= 0; }
 
+// Whether the `count` bytes at `a` and the `count` bytes at `b` are the same but
+// for the case of ASCII letters. Takes pointers and one count because two
+// views make each call larger: 3 KB more flash in the T5's book viewer.
+bool SameBytesButForCase(const char* a, const char* b, std::size_t count) noexcept;
+
 // Whether `a` and `b` are the same text but for the case of ASCII letters.
-constexpr bool SameButForCase(std::string_view a, std::string_view b) noexcept {
-  return a.size() == b.size() &&
-         std::equal(a.begin(), a.end(), b.begin(), [](char x, char y) { return AsciiLower(x) == AsciiLower(y); });
+// Compares the lengths in the caller, so texts of different lengths cost no
+// call.
+inline bool SameButForCase(std::string_view a, std::string_view b) noexcept {
+  // NOLINTNEXTLINE(bugprone-suspicious-stringview-data-usage): `b` is as long as `a`, whose length the call passes.
+  return a.size() == b.size() && SameBytesButForCase(a.data(), b.data(), a.size());
 }
 
 // Whether `text` ends with `ending`, but for the case of ASCII letters.
-constexpr bool EndsWithButForCase(std::string_view text, std::string_view ending) noexcept {
+inline bool EndsWithButForCase(std::string_view text, std::string_view ending) noexcept {
   return text.size() >= ending.size() && SameButForCase(text.substr(text.size() - ending.size()), ending);
 }
 
@@ -56,15 +67,7 @@ constexpr bool IsAsciiSpace(char ch) noexcept {
 constexpr bool IsXmlSpace(char ch) noexcept { return ch == ' ' || ch == '\t' || ch == '\n' || ch == '\r'; }
 
 // `text` without the ASCII white space at either end.
-constexpr std::string_view TrimAsciiSpace(std::string_view text) noexcept {
-  while (!text.empty() && IsAsciiSpace(text.front())) {
-    text.remove_prefix(1);
-  }
-  while (!text.empty() && IsAsciiSpace(text.back())) {
-    text.remove_suffix(1);
-  }
-  return text;
-}
+std::string_view TrimAsciiSpace(std::string_view text) noexcept;
 
 // The bytes of `text` from `from` up to `end`, which the caller has checked
 // lie inside it: unlike substr(), it cannot throw.

@@ -1,7 +1,10 @@
 # Keep the interface (also the emergency face).
 # Reading faces come from the directory of TrueType files.
 runtime-reading
-sizes 22 30
+# A page asks for text and a title in proportion to its width, 22 and 26 px on an
+# X4 and 25 and 29 on a T5, and gets the nearest sizes here. Without 26 the T5's
+# text would be 22 px too, which is smaller there because its pixels are.
+sizes 22 26 30
 ui regular barlow/Barlow-Regular.ttf
 ui bold barlow/Barlow-Bold.ttf
 ui italic barlow/Barlow-Italic.ttf

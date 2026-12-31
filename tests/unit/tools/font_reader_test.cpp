@@ -2888,9 +2888,10 @@ TEST(FontReader, UsesRuntimeUiFallbackAndTheReadingBulletForMissingListShapes) {
   ASSERT_TRUE(setting.Choose({.size = 38, .spacing = {}}));
   for (std::size_t i = 0; i < image.Faces(); ++i) {
     const auto size = image.FaceAt(i).Size();
-    EXPECT_TRUE(size == 22 || size == 30);
+    EXPECT_TRUE(size == 22 || size == 26 || size == 30);
   }
-  for (const auto size : std::array<std::uint16_t, 2>{22, 30}) {
+  // The text of a menu is 22 px on an X4 and 26 px on a T5.
+  for (const auto size : std::array<std::uint16_t, 3>{22, 26, 30}) {
     const auto line = setting.LineIn({draw::FaceRole::kUi}, 0, size);
     ASSERT_EQ(measure.FaceOf(line.style).Size(), size);
     EXPECT_FALSE(measure.FallbackOf(line.style).Valid());
@@ -3376,7 +3377,7 @@ TEST(FontSources, ShapesLibraryAndChromeBeforeOpeningAnyBook) {
   EXPECT_EQ(parts.front().text, "…");
   EXPECT_EQ(parts[1].text, "123");
   EXPECT_EQ(parts.back().text, "פרק");
-  for (const auto pixels : {22, 30}) {
+  for (const auto pixels : {22, 26, 30}) {
     const auto style = text.StyleAt(static_cast<std::uint16_t>(pixels), ui::ScreenText::Weight::kRegular);
     for (const auto label :
          {"מפליגים בישראל", "אורי עידן", "הפלגת קצרה עם רונית", "السَّلَامُ عليكم", "الفصل 123", "किताब", "বাংলা", "ਪੰਜਾਬੀ",

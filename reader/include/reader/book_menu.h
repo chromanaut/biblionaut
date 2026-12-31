@@ -46,7 +46,7 @@
 //                       the device's settings, as far as it has them
 //                       (reader/device_menu.h)
 //   Reading statistics  time and pages, progress, speed and time left
-//   Daily reading       the last seven days and a goal, if the date is known
+//   Daily reading       a week, 30 days and a goal, if the date is known
 //   About               the version, the commit and the credits
 //                       (reader/about.h)
 //     a license         the license text of an included project, as prose
@@ -97,6 +97,7 @@ class BookMenu final : private ui::ControlMenuSource {
     kResetBook,
     kResetAll,
     kDaily,
+    kHistory,
     kGoal,
     kAbout,
     kFootnotes,
@@ -294,7 +295,7 @@ class BookMenu final : private ui::ControlMenuSource {
   bool MenuSingleLine(std::uint16_t list) const override {
     return DeviceMenu::Has(list) ? DeviceMenu::SingleLine(list)
                                  : list != kTop && list != kResetBook && list != kResetAll && list != kStatistics &&
-                                       list != kDaily && list != kAbout;
+                                       list != kDaily && list != kHistory && list != kAbout;
   }
   ui::MenuItem MenuItemAt(std::uint16_t list, std::size_t index) const override;
   ui::MenuText MenuTextAt(std::uint16_t list, std::size_t index) const override;

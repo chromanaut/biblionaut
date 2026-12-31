@@ -13,7 +13,8 @@ namespace bn::reader {
 class ReadingCalendar final {
  public:
   // Days are numbered from 1 (1 January 2000). Zero means no local date.
-  static constexpr std::size_t kDays = 7;
+  static constexpr std::size_t kWeekDays = 7;
+  static constexpr std::size_t kDays = 30;
   static constexpr std::uint32_t kSecondsPerDay = 86'400;
   static constexpr std::array<std::uint8_t, 8> kGoals = {0, 5, 10, 15, 20, 30, 45, 60};
   struct Day {

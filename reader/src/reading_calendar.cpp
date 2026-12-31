@@ -81,6 +81,10 @@ void ReadingCalendar::RestoreStreak(std::uint16_t last, std::uint16_t length, st
       // temporarily hide its tail, and other slots may still be in the future.
       return;
     }
+  } else {
+    // On a retry the new run can start after dates on an older card.
+    // Replay those dates before the new reading so they can join the run.
+    streak_ = {.longest = recent.longest};
   }
   // Also seeds the streak from existing cards with only the seven days.
   UpdateStreak(recent.last != 0 ? recent.last : static_cast<std::uint16_t>(localUs_ / kDayUs));
@@ -92,7 +96,7 @@ void ReadingCalendar::RestoreStreak(std::uint16_t last, std::uint16_t length, st
 void ReadingCalendar::UpdateStreak(std::uint16_t through) noexcept {
   streak_ = streak_.Through(through);
   // A visit can qualify on both sides of midnight, including at the
-  // wrap of the seven slots. Credit the dates in calendar order.
+  // wrap of the history slots. Credit the dates in calendar order.
   std::array<std::uint16_t, kDays> dates{};
   for (std::size_t i = 0; i < days_.size(); ++i) {
     if (days_[i].timeUs != 0 && days_[i].number <= through) {
@@ -112,11 +116,16 @@ ReadingCalendar::Week ReadingCalendar::LastWeek(std::uint64_t now, const Interva
   }
   auto streak = streak_.Through(today);
   Week week;
-  for (std::size_t i = kDays; i > 0; --i) {
+  // After a clock correction an earlier run may still be in the history.
+  // Only the latest seven dates contribute to the weekly figures.
+  const auto span = today < streak_.last ? kDays : kWeekDays;
+  for (std::size_t i = span; i > 0; --i) {
     const auto day = DayAt(now, i - 1, active);
     if (day.timeUs != 0) {
-      week.timeUs += day.timeUs;
-      ++week.days;
+      if (i <= kWeekDays) {
+        week.timeUs += day.timeUs;
+        ++week.days;
+      }
       streak.Include(day.number);
     }
   }

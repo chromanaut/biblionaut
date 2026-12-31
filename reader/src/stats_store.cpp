@@ -1,6 +1,7 @@
 #include "reader/stats_store.h"
 
 #include <algorithm>
+#include <array>
 #include <string>
 
 #include "core/endian.h"
@@ -31,13 +32,17 @@ std::string StatsPath(std::string_view name) {
 }
 
 constexpr std::size_t kAtGoal = 6;
-constexpr std::size_t kAtDays = 12;
+// Keep the week at its original offset for cards shared with older firmware.
+constexpr std::size_t kAtHistoryLength = 7;
+constexpr std::size_t kAtWeek = 12;
 constexpr std::size_t kDayBytes = 10;
-constexpr std::size_t kAtLast = kAtDays + ReadingCalendar::kDays * kDayBytes;
+constexpr std::size_t kAtLast = kAtWeek + ReadingCalendar::kWeekDays * kDayBytes;
 constexpr std::size_t kAtLength = kAtLast + 2;
 constexpr std::size_t kAtLongest = kAtLength + 2;
 // Shared by all three formats. Older files belong to generation zero.
 constexpr std::size_t kAtGeneration = 88;
+constexpr std::size_t kAtHistory = kAtGeneration + 4;
+static_assert(kAtHistory + ReadingCalendar::kDays * kDayBytes <= core::kSlotAtChecksum);
 static_assert(kAtRecentCharacters + 8 <= kAtGeneration);
 static_assert(kAtLongest + 2 <= kAtGeneration && kAtGeneration + 4 <= core::kSlotAtChecksum);
 
@@ -244,16 +249,27 @@ bool StatsStore::LoadDaily(ReadingStats& stats) noexcept {
   if (core::LoadLe32(slot_, kAtGeneration) != stats.generation_) {
     return true;
   }
-  // A failed read can leave new reading in memory. Merge it just once.
-  for (std::size_t i = 0; i < ReadingCalendar::kDays; ++i) {
-    const auto at = kAtDays + i * kDayBytes;
+  // Read exactly one copy. Older slots use the day number modulo seven.
+  const bool extended = slot_[kAtHistoryLength] == ReadingCalendar::kDays;
+  const auto count = extended ? ReadingCalendar::kDays : ReadingCalendar::kWeekDays;
+  const auto base = extended ? kAtHistory : kAtWeek;
+  std::array<bool, ReadingCalendar::kDays> fromCard{};
+  for (std::size_t i = 0; i < count; ++i) {
+    const auto at = base + i * kDayBytes;
     const auto number = core::LoadLe16(slot_, at);
     const auto timeUs = core::LoadLe64(slot_, at + 2);
-    auto& day = calendar.days_[i];
-    if (number != 0 && number <= ReadingCalendar::kLastDay && number % ReadingCalendar::kDays == i &&
-        timeUs <= ReadingCalendar::kDayUs && (day.number == 0 || day.number == number)) {
-      day.number = number;
+    if (number == 0 || number > ReadingCalendar::kLastDay || number % count != i || timeUs > ReadingCalendar::kDayUs) {
+      continue;
+    }
+    // Merge reading since a failed read only once. Two old records a
+    // multiple of 30 days apart can now compete for the same slot.
+    const auto index = number % ReadingCalendar::kDays;
+    auto& day = calendar.days_[index];
+    if (day.number == number) {
       day.timeUs = std::min(ReadingCalendar::kDayUs, day.timeUs + timeUs);
+    } else if (day.number == 0 || (fromCard[index] && number > day.number)) {
+      day = {.timeUs = timeUs, .number = number};
+      fromCard[index] = true;
     }
   }
   calendar.RestoreStreak(core::LoadLe16(slot_, kAtLast), core::LoadLe16(slot_, kAtLength),
@@ -274,11 +290,19 @@ bool StatsStore::SaveDaily(ReadingStats& stats) noexcept {
   core::StoreLe16(slot_, kAtLast, calendar.streak_.last);
   core::StoreLe16(slot_, kAtLength, calendar.streak_.length);
   core::StoreLe16(slot_, kAtLongest, calendar.streak_.longest);
-  for (std::size_t i = 0; i < ReadingCalendar::kDays; ++i) {
-    const auto at = kAtDays + i * kDayBytes;
-    const auto& day = calendar.days_[i];
+  slot_[kAtHistoryLength] = ReadingCalendar::kDays;
+  for (const auto& day : calendar.days_) {
+    if (day.number == 0 || day.timeUs == 0) {
+      continue;
+    }
+    const auto at = kAtHistory + day.number % ReadingCalendar::kDays * kDayBytes;
     core::StoreLe16(slot_, at, day.number);
     core::StoreLe64(slot_, at + 2, day.timeUs);
+    const auto week = kAtWeek + day.number % ReadingCalendar::kWeekDays * kDayBytes;
+    if (day.number > core::LoadLe16(slot_, week)) {
+      core::StoreLe16(slot_, week, day.number);
+      core::StoreLe64(slot_, week + 2, day.timeUs);
+    }
   }
   if (!Commit(kDailyKind, DailyPath())) {
     return false;

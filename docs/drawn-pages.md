@@ -59,6 +59,7 @@ The screens, whose names [Drawing a screen](pages.md#drawing-a-screen) explains:
 | `menu-statistics` | X4, size 30, ragged | Session and book totals, estimated progress, speed and time left |
 | `menu-daily` | X3, size 30, ragged | A daily goal and seven days of reading |
 | `menu-reset` | X4, size 30, ragged | Confirmation before clearing all reading history |
+| `menu-history` | X3, size 30, ragged | The first page of the 30-day history, with totals and daily goal bars |
 | `menu-streaks` | X3, size 30, ragged | Weekly totals and reading streaks |
 | `menu-lifetime` | X4, size 30, ragged | Lifetime totals and the link to manage statistics |
 | `menu-license` | Each device, size 30 | Prose: the first page of a license text, whose lines fill the room that the device has |

@@ -168,30 +168,69 @@ ui::MenuText StatisticAt(const BookMenu::Statistics& stats, std::size_t index) {
 // The library skips the open book's progress, pace and reset actions.
 constexpr std::array kLibraryTotals = {kLifetimeTime, kLifetimePages, kLifetimeFinished, kSessionTime, kSessionPages};
 constexpr std::size_t kDailyGoal = kLibraryTotals.size();
-constexpr std::size_t kFirstDay = kDailyGoal + 1;
+constexpr std::size_t kHistoryLink = 1;  // Immediately after the daily goal.
+constexpr std::size_t kFirstDay = kHistoryLink + 1;
+constexpr std::size_t kHistoryTotals = 2;
+
+std::size_t HistoryCount(ReadingStats::Day today) noexcept {
+  return kHistoryTotals + std::min<std::size_t>(ReadingCalendar::kDays, today.number);
+}
+
+ui::MenuText HistoryLink() { return {.label = LibraryStats::kHistoryTitle, .value = ui::MenuText::kOpens}; }
+
+// Both menus read the same paused calendar. Compute the totals only for
+// their two rows, and format individual dates only as they come into view.
+ui::MenuText HistoryText(std::size_t index, const auto& dayAt) {
+  if (index >= kHistoryTotals) {
+    const auto ago = index - kHistoryTotals;
+    return DayText(dayAt(ago), ago);
+  }
+  std::uint64_t timeUs = 0;
+  std::size_t days = 0;
+  for (std::size_t ago = 0; ago < ReadingCalendar::kDays; ++ago) {
+    const auto day = dayAt(ago);
+    if (day.timeUs != 0) {
+      timeUs += day.timeUs;
+      ++days;
+    }
+  }
+  if (index == 0) {
+    return {.label = "Time", .value = Duration(timeUs)};
+  }
+  return {.label = "Days read", .value = std::to_string(days)};
+}
 
 }  // namespace
 
 std::size_t LibraryStats::SummaryStart() const noexcept {
-  return kFirstDay + std::min<std::size_t>(ReadingCalendar::kDays, reading->DayAt(now, 0).number);
+  return kDailyGoal + kFirstDay + std::min<std::size_t>(ReadingCalendar::kWeekDays, reading->DayAt(now, 0).number);
 }
 
-std::size_t LibraryStats::Count() const noexcept {
+std::size_t LibraryStats::Count(std::uint16_t list) const noexcept {
   if (!reading) {
     return 1;
+  }
+  if (list == kHistory) {
+    return HistoryCount(reading->DayAt(now, 0));
   }
   return reading->HasCalendar() ? SummaryStart() + kSummaryCount : kLibraryTotals.size();
 }
 
-ui::MenuItem LibraryStats::ItemAt(std::size_t index) const noexcept {
+ui::MenuItem LibraryStats::ItemAt(std::uint16_t list, std::size_t index) const noexcept {
   if (!reading) {
     return {.second = true};
+  }
+  if (list == kHistory) {
+    return {.bar = index >= kHistoryTotals};
+  }
+  if (index == kDailyGoal + kHistoryLink) {
+    return {.kind = ui::MenuItem::Kind::kList, .list = kHistory};
   }
   if (index < kDailyGoal) {
     return {.heading = kLibraryTotals[index] == kLifetimeTime || kLibraryTotals[index] == kSessionTime};
   }
   const auto start = SummaryStart();
-  return {.bar = index >= kFirstDay && index < start,
+  return {.bar = index >= kDailyGoal + kFirstDay && index < start,
           .heading = index == kDailyGoal || index == start || index == start + kCurrentStreak};
 }
 
@@ -222,9 +261,15 @@ ui::MenuHeading LibraryStats::HeadingAt(std::size_t index) const {
   return {};
 }
 
-ui::MenuText LibraryStats::TextAt(std::size_t index) const {
+ui::MenuText LibraryStats::TextAt(std::uint16_t list, std::size_t index) const {
   if (!reading) {
     return {.label = "Statistics unavailable", .second = "Reopen Stats to try again"};
+  }
+  if (list == kHistory) {
+    return HistoryText(index, [this](std::size_t ago) { return reading->DayAt(now, ago); });
+  }
+  if (index == kDailyGoal + kHistoryLink) {
+    return HistoryLink();
   }
   if (index < kDailyGoal) {
     return TotalText(reading->Read(now), kLibraryTotals[index]);
@@ -235,17 +280,20 @@ ui::MenuText LibraryStats::TextAt(std::size_t index) const {
   if (const auto start = SummaryStart(); index >= start) {
     return WeekText(reading->LastWeek(now), index - start);
   }
-  return DayText(reading->DayAt(now, index - kFirstDay), index - kFirstDay);
+  const auto ago = index - kDailyGoal - kFirstDay;
+  return DayText(reading->DayAt(now, ago), ago);
 }
 
 std::size_t BookMenu::SummaryStart() const noexcept {
-  return 1 + std::min<std::size_t>(ReadingCalendar::kDays, owner_.MenuDay(0).number);
+  return kFirstDay + std::min<std::size_t>(ReadingCalendar::kWeekDays, owner_.MenuDay(0).number);
 }
 
 std::string BookMenu::StatsTitle(std::uint16_t list) {
   switch (list) {
     case kDaily:
       return kDailyTitle;
+    case kHistory:
+      return LibraryStats::kHistoryTitle;
     case kGoal:
       return kGoalTitle;
     case kManage:
@@ -265,6 +313,8 @@ std::size_t BookMenu::StatsCount(std::uint16_t list) const {
   switch (list) {
     case kDaily:
       return SummaryStart() + kSummaryCount;
+    case kHistory:
+      return HistoryCount(owner_.MenuDay(0));
     case kGoal:
       return ReadingCalendar::kGoals.size();
     case kManage:
@@ -284,10 +334,15 @@ ui::MenuText BookMenu::StatsTextAt(std::uint16_t list, std::size_t index) const 
       if (index == 0) {
         return {.label = kGoalTitle, .value = GoalLabel(owner_.MenuDay(0).goalMinutes) + " " + ui::MenuText::kOpens};
       }
+      if (index == kHistoryLink) {
+        return HistoryLink();
+      }
       if (const auto start = SummaryStart(); index >= start) {
         return WeekText(owner_.MenuWeek(), index - start);
       }
-      return DayText(owner_.MenuDay(index - 1), index - 1);
+      return DayText(owner_.MenuDay(index - kFirstDay), index - kFirstDay);
+    case kHistory:
+      return HistoryText(index, [this](std::size_t ago) { return owner_.MenuDay(ago); });
     case kGoal:
       return {.label = GoalLabel(ReadingCalendar::kGoals[index])};
     case kManage:
@@ -317,7 +372,9 @@ ui::MenuText BookMenu::StatsTextAt(std::uint16_t list, std::size_t index) const 
 std::string_view BookMenu::StatsVerb(std::uint16_t list) const {
   switch (list) {
     case kDaily:
-      return TheMenu().Mark() == 0 ? "Open" : "Done";
+      return TheMenu().Mark() < kFirstDay ? "Open" : "Done";
+    case kHistory:
+      return "Done";
     case kManage:
       return "Open";
     case kStatistics:
@@ -333,10 +390,15 @@ ui::MenuItem BookMenu::StatsItemAt(std::uint16_t list, std::size_t index) const 
       if (index == 0) {
         return {.kind = ui::MenuItem::Kind::kList, .list = kGoal};
       }
+      if (index == kHistoryLink) {
+        return {.kind = ui::MenuItem::Kind::kList, .list = kHistory};
+      }
       if (const auto start = SummaryStart(); index >= start) {
         return {.heading = index == start || index == start + kCurrentStreak};
       }
       return {.bar = true};
+    case kHistory:
+      return {.bar = index >= kHistoryTotals};
     case kGoal:
       return {.kind = ui::MenuItem::Kind::kOption,
               .current = ReadingCalendar::kGoals[index] == owner_.MenuDay(0).goalMinutes};
@@ -374,6 +436,7 @@ ui::MenuAfter BookMenu::StatsChoose(std::uint16_t list, std::size_t index) {
       resetResult_ = list == kResetBook ? ResetResult::kBook : ResetResult::kAll;
       return ui::MenuAfter::kUp;
     case kDaily:
+    case kHistory:
     case kStatistics:
       return ui::MenuAfter::kUp;
     default:

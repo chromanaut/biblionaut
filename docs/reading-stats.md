@@ -78,7 +78,10 @@ The menu rounds time left to the nearest minute, shows **<1 min** for a shorter 
 
 ## Daily reading
 
-With a [wall clock](wall-clock.md) that knows the local date, the [book menu](book-menu.md#daily-reading) offers a daily time goal and seven days of reading across books.
+With a [wall clock](wall-clock.md) that knows the local date, the [book menu](book-menu.md#daily-reading) offers a daily time goal and a weekly view of reading across books.
+Choose **Last 30 days** there or in the library’s **Stats** tab to see total time, days read and a row for each date.
+The rolling period includes today and the previous 29 local dates, stopping at 1 January 2000.
+Dates without a recorded time show zero, including dates missing from an older card.
 The reader can change the goal or turn it off without changing the recorded times.
 The bars compare each day with the current goal.
 The viewer does not assign past book totals to dates.
@@ -86,7 +89,7 @@ The viewer does not assign past book totals to dates.
 At startup and on a card retry the viewer reads the local date and time once.
 It advances that time with the monotonic clock, so a page turn makes no additional request to the clock chip.
 Setting the clock from library settings or the book menu updates the date immediately.
-If no book is open, the viewer waits until one opens to load the card's daily history.
+The viewer loads daily history when the reader opens a book or the library’s Stats tab.
 Previously credited time stays on its original date.
 Without a clock or a valid reading, the viewer leaves daily history alone and keeps measuring sessions and books.
 A tour skips the clock and daily file entirely.
@@ -96,7 +99,7 @@ Only visible intervals contribute.
 For example, a page left up from 23:59:30 for ten minutes earns 30 seconds that evening and 90 seconds the next morning.
 A pause before the minimum keeps that time pending until the whole visit qualifies or ends.
 The viewer splits time at local midnight without scheduling a wakeup.
-It keeps seven records indexed by day number modulo seven, and checks the full day number before counting a record.
+It keeps 30 records indexed by day number modulo 30 and checks the full day number before counting a record.
 A long gap therefore needs no work to fill in missed dates.
 
 ### Weekly totals and streaks
@@ -128,7 +131,7 @@ Saving another book excludes that pending finish.
 
 ## Memory
 
-On the X3 and X4, `ReadingStats` takes 632 bytes in the viewer, including the lifetime totals, seven days and four books.
+On the X3 and X4, `ReadingStats` takes 1,000 bytes in the viewer, including the lifetime totals, 30 dates and four books.
 The [shelf](book-shelf.md) uses the same space for the daily file, the lifetime file, a book's statistics and its reading position.
 The session covers all books since startup, the last card retry or the last reset of all history.
 Past sessions can contribute to book totals and daily history.
@@ -221,7 +224,7 @@ The files save independently, so a power loss can leave the totals out of step.
 ### The daily file
 
 The file `daily` in the same folder uses two slots of its own with the same protection against interrupted writes.
-The viewer reads it once when it opens a book and retries a failed read before saving.
+The viewer loads it on demand and retries a failed read before saving.
 It combines any new reading with the saved days only once.
 It writes changes at the same checkpoints as book totals, or at the next reading position save after a change of goal.
 The two files save independently, so an interrupted save can leave one more recent than the other.
@@ -231,15 +234,22 @@ The two files save independently, so an interrupted save can leave one more rece
 | 0 | 4 | `BNRD` |
 | 4 | 2 | Format version 1 |
 | 6 | 1 | Goal in minutes, zero for Off |
-| 7 | 1 | Zero |
+| 7 | 1 | History length, 30 for the extended record or zero on older cards |
 | 8 | 4 | Sequence number |
-| 12 | 70 | Seven records, each a two-byte day number and eight bytes of credited microseconds |
+| 12 | 70 | Seven records indexed by day number modulo seven for older firmware |
 | 82 | 2 | Last day read |
 | 84 | 2 | Consecutive days ending on that day |
 | 86 | 2 | Longest streak in days |
 | 88 | 4 | Generation |
-| 92 | 416 | Zeros |
+| 92 | 300 | Thirty records indexed by day number modulo 30 |
+| 392 | 116 | Zeros |
 | 508 | 4 | CRC-32 of the preceding 508 bytes |
+
+Each record holds a two-byte day number followed by eight bytes of credited microseconds.
+The reader uses only the 30 records when the history length is 30.
+Otherwise it imports the seven records, putting each date in its new position.
+Each save also writes the newest date for each of the seven old positions in the same sector.
+If older firmware saves the daily file, its new slot retains only the shorter history.
 
 Day 1 is 1 January 2000 and day 0 marks an empty record.
 The reader skips records with an invalid day, a day in the wrong position or more than 24 hours of reading.

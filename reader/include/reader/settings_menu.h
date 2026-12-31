@@ -52,25 +52,28 @@ class SettingsMenu final : private ui::ControlMenuSource {
   void ChoiceSaved() noexcept { choiceMade_ = false; }
 
  private:
-  static constexpr std::uint16_t kStats = 1;
   std::string MenuTitle(std::uint16_t list) const override;
   std::size_t MenuCount(std::uint16_t list) const override {
-    return list == kStats ? stats_.Count() : device_.Count(list);
+    return DeviceMenu::Has(list) ? device_.Count(list) : stats_.Count(list);
   }
   ui::MenuItem MenuItemAt(std::uint16_t list, std::size_t index) const override {
-    return list == kStats ? stats_.ItemAt(index) : device_.ItemAt(list, index);
+    return DeviceMenu::Has(list) ? device_.ItemAt(list, index) : stats_.ItemAt(list, index);
   }
   ui::MenuText MenuTextAt(std::uint16_t list, std::size_t index) const override {
-    return list == kStats ? stats_.TextAt(index) : device_.TextAt(list, index);
+    return DeviceMenu::Has(list) ? device_.TextAt(list, index) : stats_.TextAt(list, index);
   }
   ui::MenuHeading MenuHeadingAt(std::uint16_t list, std::size_t index) const override {
-    return list == kStats ? stats_.HeadingAt(index) : ui::MenuHeading{};
+    return list == LibraryStats::kStats ? stats_.HeadingAt(index) : ui::MenuHeading{};
   }
-  bool MenuRepeatsHeadings(std::uint16_t list) const override { return list == kStats; }
+  bool MenuRepeatsHeadings(std::uint16_t list) const override { return list == LibraryStats::kStats; }
   bool MenuSingleLine(std::uint16_t list) const override { return DeviceMenu::SingleLine(list); }
   std::string_view MenuLeave(std::uint16_t list) const override;
   std::string_view MenuVerb(std::uint16_t list) const override {
-    return list == kStats ? "Done" : device_.Verb(list, menu_.Lists().TheMenu().Mark());
+    const auto mark = menu_.Lists().TheMenu().Mark();
+    if (DeviceMenu::Has(list)) {
+      return device_.Verb(list, mark);
+    }
+    return stats_.ItemAt(list, mark).kind == ui::MenuItem::Kind::kList ? "Open" : "Done";
   }
   ui::MenuAfter MenuChoose(std::uint16_t list, std::size_t index) override;
   std::string PageTitle(std::uint16_t /*page*/) const override { return std::string(DeviceMenu::kLightTitle); }

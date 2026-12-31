@@ -22,7 +22,7 @@ void SettingsMenu::Open(bool touch, bool hints, LibraryTab tab, LibraryStats sta
   lists.UseTabs(TabsOver(tab));
   if (tab == LibraryTab::kStats) {
     stats_ = stats;
-    menu_.Open(kStats);
+    menu_.Open(LibraryStats::kStats);
     return;
   }
   device_.Open();
@@ -53,19 +53,26 @@ void SettingsMenu::SyncLight() noexcept {
 }
 
 std::string SettingsMenu::MenuTitle(std::uint16_t list) const {
-  if (list == kStats) {
+  if (list == LibraryStats::kStats) {
     return "Reading statistics";
+  }
+  if (list == LibraryStats::kHistory) {
+    return LibraryStats::kHistoryTitle;
   }
   return list == DeviceMenu::kSettings ? "Settings" : device_.Title(list);
 }
 
 std::string_view SettingsMenu::MenuLeave(std::uint16_t list) const {
-  return list == DeviceMenu::kSettings || list == kStats ? kLibraryTabs.front() : MenuSource::MenuLeave(list);
+  return list == DeviceMenu::kSettings || list == LibraryStats::kStats ? kLibraryTabs.front()
+                                                                       : MenuSource::MenuLeave(list);
 }
 
 ui::MenuAfter SettingsMenu::MenuChoose(std::uint16_t list, std::size_t index) {
-  if (list == kStats) {
+  if (list == LibraryStats::kStats) {
     return ui::MenuAfter::kClose;
+  }
+  if (list == LibraryStats::kHistory) {
+    return ui::MenuAfter::kUp;
   }
   const ui::MenuAfter after = device_.Choose(list, index);
   choiceMade_ = true;

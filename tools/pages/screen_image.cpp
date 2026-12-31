@@ -113,7 +113,8 @@ class MenuOwner final : public reader::BookMenu::Owner {
   bool daily = false;
   bool MenuResetStats(reader::ReadingStats::Scope /*scope*/) noexcept override { return false; }
   reader::ReadingStats::Day MenuDay(std::size_t daysAgo) const noexcept override {
-    constexpr std::array<std::uint8_t, 7> kMinutes = {37, 18, 0, 26, 13, 58, 30};
+    constexpr std::array<std::uint8_t, 30> kMinutes = {37, 18, 0,  26, 13, 58, 30, 9, 0, 32, 18, 23, 61, 15, 20,
+                                                       5,  0,  21, 18, 25, 37, 29, 0, 0, 8,  45, 52, 15, 30, 17};
     if (!daily || daysAgo >= kMinutes.size()) {
       return {};
     }
@@ -406,6 +407,12 @@ void DrawLicense(const Drawing& drawing, bool last) {
 // Daily reading comes just before About when the clock has a date.
 void DrawDaily(const Drawing& drawing) {
   constexpr std::array<Action, 4> kActions = {Action::kPrevious, Action::kPrevious, Action::kPrevious, Action::kSelect};
+  DrawMenu(drawing, kActions, true);
+}
+
+void DrawHistory(const Drawing& drawing) {
+  constexpr std::array<Action, 6> kActions = {Action::kPrevious, Action::kPrevious, Action::kPrevious,
+                                              Action::kSelect,   Action::kNext,     Action::kSelect};
   DrawMenu(drawing, kActions, true);
 }
 
@@ -848,6 +855,7 @@ constexpr std::array kScreens = {Screen{.name = "menu", .draw = DrawTop},
                                  Screen{.name = "menu-clock", .draw = DrawClock, .needsClock = true},
                                  Screen{.name = "menu-statistics", .draw = DrawStatistics},
                                  Screen{.name = "menu-daily", .draw = DrawDaily},
+                                 Screen{.name = "menu-history", .draw = DrawHistory},
                                  Screen{.name = "menu-lifetime", .draw = DrawLifetime},
                                  Screen{.name = "menu-streaks", .draw = DrawStreaks},
                                  Screen{.name = "menu-reset", .draw = DrawReset},

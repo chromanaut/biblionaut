@@ -1,0 +1,55 @@
+screen menu-history --device x3 --margin 8 --size 30 --justify ragged
+image screen-menu-history-x3.png: 528x792, x3, margin 8, 4 levels: glyphs 224, checksum e6d1e817
+text 20 41 234 sans bold 30 |Last 30 days
+area 0 64 528 67 ink 3
+area 0 65 528 68 ink 3
+area 0 65 3 123 ink 3
+area 525 65 528 123 ink 3
+text 20 103 71 sans regular 22 |Time
+text 434 103 508 sans regular 22 |11h 2m
+area 0 120 528 123 ink 3
+area 0 121 528 123 ink 1
+text 22 159 121 sans regular 22 |Days read
+text 484 159 508 sans regular 22 |25
+area 0 177 528 179 ink 1
+text 20 215 193 sans regular 22 |Today (goal met)
+text 437 215 508 sans regular 22 |37 min
+area 20 227 422 232 ink 3
+area 0 244 528 246 ink 1
+text 20 282 122 sans regular 22 |Yesterday
+text 439 282 508 sans regular 22 |18 min
+area 20 294 261 299 ink 3
+area 261 294 422 299 ink 1
+area 0 311 528 313 ink 1
+text 21 349 137 sans regular 22 |2026-12-24
+text 456 349 508 sans regular 22 |0 sec
+area 20 361 440 366 ink 1
+area 0 378 528 380 ink 1
+text 21 416 137 sans regular 22 |2026-12-23
+text 438 416 508 sans regular 22 |26 min
+area 20 428 365 433 ink 3
+area 365 428 422 433 ink 1
+area 0 445 528 447 ink 1
+text 21 483 137 sans regular 22 |2026-12-22
+text 439 483 508 sans regular 22 |13 min
+area 20 495 192 500 ink 3
+area 192 495 422 500 ink 1
+area 0 512 528 514 ink 1
+text 21 550 132 sans regular 22 |2026-12-21
+text 438 550 508 sans regular 22 |58 min
+area 20 562 422 567 ink 3
+area 0 579 528 581 ink 1
+text 21 617 137 sans regular 22 |2026-12-20
+text 437 617 508 sans regular 22 |30 min
+area 20 629 422 634 ink 3
+area 0 646 528 648 ink 1
+area 0 703 528 705 ink 3
+text 22 735 137 sans regular 22 |Page 1 of 4
+area 0 747 528 750 ink 3
+area 132 747 134 792 ink 2
+area 264 747 266 792 ink 2
+area 396 747 398 792 ink 2
+text 43 780 90 sans regular 22 |Back
+text 172 780 225 sans regular 22 |Done
+text 298 780 362 sans regular 22 |‹ Page
+text 432 780 494 sans regular 22 |Page ›

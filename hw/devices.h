@@ -30,9 +30,9 @@ inline constexpr DeviceConfig kX3Config{.name = "Xteink X3",
                                         .traits = {.pixelsPerInch = 257, .buttonRow = true},
                                         .trials = {.profile = "x3", .pressure = true}};
 inline constexpr DeviceConfig kT5Config{
-    .name = "LilyGo T5 S3 Pro Lite", .traits = kT5Traits, .trials = {.profile = "t5", .deferLayout = true}};
+    .name = "LilyGo T5 S3 Pro Lite", .traits = kT5Traits, .trials = {.profile = "t5"}};
 inline constexpr DeviceConfig kPaperS3Config{
-    .name = "M5Stack PaperS3", .traits = kPaperS3Traits, .trials = {.profile = "papers3", .deferLayout = true}};
+    .name = "M5Stack PaperS3", .traits = kPaperS3Traits, .trials = {.profile = "papers3"}};
 inline constexpr DeviceConfig kMetalio4PlusConfig{.name = "Metalio E-Ink 4 Plus",
                                                   .traits = {.kind = PanelKind::kLevels, .pixelsPerInch = 297}};
 inline constexpr DeviceConfig kMetalio4Config{

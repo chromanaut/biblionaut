@@ -7,20 +7,12 @@
 #include "hw/level_controller.h"
 #include "hw/level_panel.h"
 #include "hw/plane_controller.h"
-#include "hw/refresh_trials.h"
 #include "s3panel/absent_panel.h"
 #include "t5/board.h"
 #include "t5/first_light.h"
 #include "t5/light.h"
 #include "t5/panel_controller.h"
 #include "t5/power.h"
-
-#ifndef BN_T5_PANEL
-#define BN_T5_PANEL 0
-#endif
-#ifndef BN_T5_LIGHT
-#define BN_T5_LIGHT 0
-#endif
 
 // The parts of the T5 that the firmware does not drive yet, which this file
 // reports as absent.
@@ -59,10 +51,6 @@ core::Display& SystemDisplay() noexcept {
   static LevelPanel instance(Levels(), SystemClock());
   return instance;
 }
-
-#ifdef BN_FRAME_TRIAL
-bool FirstFrameSent() noexcept { return T5Panel().FirstFrameSent(); }
-#endif
 
 // A LevelPanel has no planes to read back.
 void CheckPanelPlanes() noexcept {}

@@ -154,17 +154,6 @@ bool Responsiveness::Prepare() noexcept {
   }
   scenario_ = *found;
   request.remove_prefix(space + 1);
-  constexpr std::string_view kDeferLayout = " defer-layout";
-  constexpr std::string_view kAfterFrame = " after-frame";
-  if (request.ends_with(kDeferLayout) || request.ends_with(kAfterFrame)) {
-    if (!trials.deferLayout) {
-      esp_rom_printf("BN-RESP rejected\n");
-      return false;
-    }
-    const bool first = request.ends_with(kAfterFrame);
-    layout_ = first ? Layout::kAfterFrame : Layout::kAfterRefresh;
-    request.remove_suffix(first ? kAfterFrame.size() : kDeferLayout.size());
-  }
   constexpr std::string_view kPressure = " pressure";
   pressure_ = request.ends_with(kPressure);
   if (pressure_) {
@@ -220,13 +209,6 @@ bool Responsiveness::Attach(reader::App& app, reader::Shell* shell) noexcept {
     return false;
   }
   shell_ = shell;
-  if (layout_ == Layout::kAfterFrame) {
-    shell_->Book().LayoutDuringRefresh(hw::FirstFrameSent);
-    app.Stream().SendText("response: layout after frame");
-  } else if (layout_ == Layout::kAfterRefresh) {
-    shell_->Book().LayoutDuringRefresh([]() noexcept { return false; });
-    app.Stream().SendText("response: layout deferred");
-  }
   shell_->OpenFirstIfMissing();
   loop_ = xTaskGetCurrentTaskHandle();
   esp_timer_create_args_t timer{};

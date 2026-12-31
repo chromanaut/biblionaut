@@ -22,8 +22,7 @@ class LightSleepCount {
 
   // Counts every light sleep from now on, and has each one leave the mark
   // that a reset keeps (esp32/loop.h). ESP-IDF keeps a pointer to the object,
-  // which must live as long as the firmware runs. A second call does nothing,
-  // and neither does any call in a firmware built without power management.
+  // which must live as long as the firmware runs. A second call does nothing.
   // One task calls it.
   void Start() noexcept;
 
@@ -45,8 +44,7 @@ class LightSleepCount {
 };
 
 // Sets a power mode for a board whose clock always runs at `mhz`: light sleep
-// between turns, which `sleeps` then counts, or awake. Refuses kLowClock, and
-// refuses kLightSleep in a firmware built without power management. A refusal
+// between turns, which `sleeps` then counts, or awake. Refuses kLowClock, which
 // changes nothing. Before the first light sleep, the caller exempts the pins
 // that something outside the chip depends on (KeepPinThroughSleep()).
 [[nodiscard]] bool SetModeAtFullSpeed(core::PowerMode mode, int mhz, LightSleepCount& sleeps) noexcept;

@@ -7,7 +7,6 @@
 #include "hw/level_controller.h"
 #include "hw/level_panel.h"
 #include "hw/plane_controller.h"
-#include "hw/refresh_trials.h"
 #include "papers3/board.h"
 #include "papers3/panel.h"
 #include "papers3/power.h"
@@ -51,10 +50,6 @@ core::Display& SystemDisplay() noexcept {
   static LevelPanel instance(Levels(), SystemClock());
   return instance;
 }
-
-#ifdef BN_FRAME_TRIAL
-bool FirstFrameSent() noexcept { return PaperS3Panel().FirstFrameSent(); }
-#endif
 
 // A LevelPanel has no planes to read back.
 void CheckPanelPlanes() noexcept {}

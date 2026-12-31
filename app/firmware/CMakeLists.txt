@@ -219,15 +219,6 @@ endif()
 if(BN_BOOK_RESPONSIVENESS AND (NOT BN_BOOK_VIEWER OR BN_BOOK_TOUR OR NOT BN_TRACE_LEVEL STREQUAL "3"))
   message(FATAL_ERROR "Use BN_BOOK_RESPONSIVENESS with BN_BOOK_VIEWER=ON, BN_BOOK_TOUR=OFF and BN_TRACE_LEVEL=3.")
 endif()
-# With BN_BOOK_VIEWER: the space it leaves around a page's text, in pixels,
-# on every side, as the desktop's BN_BOOK_MARGIN sets it. When empty, the
-# viewer uses the saved margin or the default (docs/book-viewer.md).
-#
-#   tools/idf -DBN_BOOK_VIEWER=ON -DBN_BOOK_MARGIN=16 build
-set(BN_BOOK_MARGIN "" CACHE STRING "With BN_BOOK_VIEWER: the margin around the text, in pixels; empty for the reader's")
-if(NOT BN_BOOK_MARGIN STREQUAL "" AND NOT BN_BOOK_MARGIN MATCHES "^[0-9]+$")
-  message(FATAL_ERROR "BN_BOOK_MARGIN is a number of pixels, or empty, not '${BN_BOOK_MARGIN}'")
-endif()
 
 # The fonts image that `fonts-flash` writes to the fonts partition: a file
 # that bn-font makes, as the host build's `fonts` target does

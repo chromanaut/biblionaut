@@ -9,7 +9,6 @@
 #include <esp_sleep.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
-#include <sdkconfig.h>
 
 #include <algorithm>
 #include <climits>
@@ -113,7 +112,6 @@ class X4PowerPort final : public DevicePower {
   }
 
   [[nodiscard]] bool SetMode(core::PowerMode mode) noexcept override {
-#if CONFIG_PM_ENABLE
     esp_pm_config_t config = {};
     config.max_freq_mhz = kFullSpeedMhz;
     config.min_freq_mhz = mode == core::PowerMode::kLowClock ? kLowSpeedMhz : kFullSpeedMhz;
@@ -129,10 +127,6 @@ class X4PowerPort final : public DevicePower {
       KeepPinThroughSleep(kPinPowerHold);
     }
     return esp_pm_configure(&config) == ESP_OK;
-#else
-    // This firmware supports only staying awake at full speed.
-    return mode == core::PowerMode::kAwake;
-#endif
   }
 
   [[nodiscard]] core::BatteryReading Battery() noexcept override {

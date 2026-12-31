@@ -260,12 +260,6 @@ extern "C" void app_main() {
   if (bn::hw::SystemFonts().Size() == 0) {
     esp_rom_printf("This device's flash has no fonts partition: flash the firmware's partition table.\n");
   }
-#ifdef BN_BOOK_MARGIN
-  // The margin the build was given, in place of the application's default.
-  constexpr std::optional<std::uint32_t> kMargin = BN_BOOK_MARGIN;
-#else
-  constexpr std::optional<std::uint32_t> kMargin;
-#endif
 #ifdef BN_BOOK_TOUR
 #ifdef BN_READER_PICTURES
   constexpr bool kBookTour = false;
@@ -281,11 +275,11 @@ extern "C" void app_main() {
   constexpr bool kBookTour = false;
 #endif
 #ifdef BN_BOOK_RESPONSIVENESS
-  if (!workload.Attach(app, bn::reader::ViewBookShell(app, kBookTour, "", kMargin, true, 0))) {
+  if (!workload.Attach(app, bn::reader::ViewBookShell(app, kBookTour, "", std::nullopt, true, 0))) {
     return;
   }
 #elif defined(BN_GLYPH_TRIAL)
-  auto* shell = bn::reader::ViewBookShell(app, kBookTour, "", kMargin, true, {});
+  auto* shell = bn::reader::ViewBookShell(app, kBookTour, "", std::nullopt, true, {});
   if (shell == nullptr) {
     esp_rom_printf("glyph trial: no room for the viewer.\n");
     return;
@@ -304,7 +298,7 @@ extern "C" void app_main() {
   shell->Book().ImportAhead(bn::reader::BookViewer::ImportReach::kNothing);
 #endif
 #else
-  if (bn::reader::ViewBook(app, kBookTour, "", kMargin) == nullptr) {
+  if (bn::reader::ViewBook(app, kBookTour) == nullptr) {
     esp_rom_printf("There is not enough memory for the book viewer, so it will not run.\n");
   }
 #endif

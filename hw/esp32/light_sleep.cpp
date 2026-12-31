@@ -2,7 +2,6 @@
 
 #include <esp_err.h>
 #include <esp_pm.h>
-#include <sdkconfig.h>
 
 #include <atomic>
 #include <cstdint>
@@ -17,13 +16,11 @@ void LightSleepCount::Start() noexcept {
     return;
   }
   started_ = true;
-#if CONFIG_PM_LIGHT_SLEEP_CALLBACKS
   esp_pm_sleep_cbs_register_config_t callbacks = {};
   callbacks.enter_cb = &OnSleep;
   callbacks.exit_cb = &OnWake;
   callbacks.exit_cb_user_arg = this;
   (void)esp_pm_light_sleep_register_cbs(&callbacks);
-#endif
 }
 
 // The mark records the chip as asleep until OnWake() clears it, so a reset
@@ -43,21 +40,18 @@ esp_err_t LightSleepCount::OnWake(std::int64_t sleptUs, void* self) noexcept {
   return ESP_OK;
 }
 
-bool SetModeAtFullSpeed(core::PowerMode mode, [[maybe_unused]] int mhz,
-                        [[maybe_unused]] LightSleepCount& sleeps) noexcept {
-#if CONFIG_PM_ENABLE
-  if (mode != core::PowerMode::kLowClock) {
-    esp_pm_config_t config = {};
-    config.max_freq_mhz = mhz;
-    config.min_freq_mhz = mhz;
-    config.light_sleep_enable = mode == core::PowerMode::kLightSleep;
-    if (config.light_sleep_enable) {
-      sleeps.Start();
-    }
-    return esp_pm_configure(&config) == ESP_OK;
+bool SetModeAtFullSpeed(core::PowerMode mode, int mhz, LightSleepCount& sleeps) noexcept {
+  if (mode == core::PowerMode::kLowClock) {
+    return false;
   }
-#endif
-  return mode == core::PowerMode::kAwake;
+  esp_pm_config_t config = {};
+  config.max_freq_mhz = mhz;
+  config.min_freq_mhz = mhz;
+  config.light_sleep_enable = mode == core::PowerMode::kLightSleep;
+  if (config.light_sleep_enable) {
+    sleeps.Start();
+  }
+  return esp_pm_configure(&config) == ESP_OK;
 }
 
 }  // namespace bn::hw

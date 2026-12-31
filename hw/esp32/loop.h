@@ -36,20 +36,18 @@ void MarkLightSleep(bool asleep) noexcept;
 // chip can first sleep.
 SleepMark SleepMarkAtStart() noexcept;
 
-// Keeps a pin's state while the chip is in light sleep. Without this, a
-// firmware built so that the chip can sleep switches every pin off for the
-// length of each sleep. ESP-IDF requires that on the ESP32-C3, where an input
-// left on can restart the chip as it wakes, and does it by default on the
-// ESP32-S3 and the ESP32-S31. A pin that drives something outside the chip
-// cannot be released like that: a select line would float, and the device it
-// selects would treat whatever is on the wires as meant for it. In a firmware
-// that cannot sleep, this function changes nothing.
+// Keeps a pin's state while the chip is in light sleep. Without this, ESP-IDF
+// switches the pin off for the length of each sleep. It requires that on the
+// ESP32-C3, where an input left on can restart the chip as it wakes, and does
+// it by default on the ESP32-S3 and the ESP32-S31. A pin that drives something
+// outside the chip cannot be released like that: a select line would float,
+// and the device it selects would treat whatever is on the wires as meant for
+// it.
 void KeepPinThroughSleep(gpio_num_t pin) noexcept;
 
 // Keeps the pull-up of an input on while the chip is in light sleep, with the
 // input itself off, so that the line stays high and cannot restart the chip.
-// For a line that nothing else pulls up. In a firmware that cannot sleep,
-// this function changes nothing.
+// For a line that nothing else pulls up.
 void KeepPullUpThroughSleep(gpio_num_t pin) noexcept;
 // The same for a pull-down, which keeps the line low.
 void KeepPullDownThroughSleep(gpio_num_t pin) noexcept;
@@ -60,8 +58,7 @@ void WakeLoop() noexcept;
 void WakeLoopFromIsr() noexcept;
 
 // While an AwakeHold is held, the chip stays awake and at full speed in any
-// power mode. In a firmware built without power management there is nothing
-// to hold, and the class does nothing. Each instance is for one task to use.
+// power mode. Each instance is for one task to use.
 class AwakeHold {
  public:
   // `name` must outlive the hold: use a string literal.

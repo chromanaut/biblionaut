@@ -43,8 +43,6 @@ class Responsiveness {
   bool waiting_ = false;
   bool cold_ = false;
   bool pressure_ = false;
-  enum class Layout : std::uint8_t { kNormal, kAfterFrame, kAfterRefresh };
-  Layout layout_ = Layout::kNormal;
   static constexpr std::size_t kHeld = 24;
   std::array<std::unique_ptr<std::uint8_t[]>, kHeld> held_;
   std::uint64_t started_ = 0;

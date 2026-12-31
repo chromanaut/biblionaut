@@ -63,10 +63,8 @@ TEST(DeviceProfile, ExposesOnlyTheTrialsValidatedOnEachPort) {
   for (const auto& device : Devices()) {
     EXPECT_STREQ(device.config.trials.profile, device.name);
     EXPECT_EQ(device.config.trials.pressure, &device == &X4() || &device == &bn::hw::X3());
-    EXPECT_EQ(device.config.trials.deferLayout, &device == &T5());
   }
   EXPECT_STREQ(bn::hw::kPaperS3Config.trials.profile, "papers3");
-  EXPECT_TRUE(bn::hw::kPaperS3Config.trials.deferLayout);
   EXPECT_FALSE(bn::hw::kPaperS3Config.trials.pressure);
   EXPECT_EQ(bn::hw::kMetalio4PlusConfig.trials.profile, nullptr);
   EXPECT_EQ(bn::hw::kUnknownConfig.trials.profile, nullptr);

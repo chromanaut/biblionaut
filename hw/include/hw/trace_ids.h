@@ -140,6 +140,8 @@
   /* refresh of a picture, 3 the gray pass, 4 switch the drive voltages    */ \
   /* off, 5 enter its lowest-power state.                                  */ \
   X(48, kInstantPanelFailed, "panel_failed", "step")                          \
+  /* Nothing records this. Kept so that no id is reused for something      */ \
+  /* else.                                                                 */ \
   X(49, kInstantPanelFirstFrame, "panel_first_frame", "offset_us")            \
   X(50, kSpanJobQueue, "job_queue", "")                                       \
   X(51, kSpanJobRun, "job_run", "")

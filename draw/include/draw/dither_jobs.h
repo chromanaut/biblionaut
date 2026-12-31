@@ -7,6 +7,7 @@
 
 #include "core/clock.h"
 #include "core/job.h"
+#include "core/job_run.h"
 #include "draw/dither.h"
 #include "draw/row_sink.h"
 
@@ -23,10 +24,10 @@ namespace bn::draw {
 class DitherJobs {
  public:
   explicit DitherJobs(core::JobExecutor& executor, core::Clock* workerClock = nullptr) noexcept
-      : executor_(executor), batch_(workerClock) {}
+      : batch_(workerClock), run_(executor, batch_) {}
   DitherJobs(const DitherJobs&) = delete;
   DitherJobs& operator=(const DitherJobs&) = delete;
-  ~DitherJobs() { Cancel(); }
+  ~DitherJobs() = default;
 
   // Decline very small pictures and rows too large for a batch.
   bool Begin(Ditherer& ditherer, std::uint32_t width, std::uint32_t height) noexcept;
@@ -35,6 +36,10 @@ class DitherJobs {
   // waiting for space or returning a row. After the last input, pass
   // finished until this returns false. Only Push when this returns false.
   bool Advance(bool finished, RowSink& sink) noexcept;
+  // A full second buffer or the end of the image leaves no work for
+  // the producer until the submitted job finishes.
+  bool Waiting() const noexcept { return waiting_; }
+  bool WillWake() const noexcept { return waiting_ && run_.WillWake(); }
   void Push(std::span<const std::uint8_t> row) noexcept;
   std::uint32_t RowsMade() const noexcept { return sent_; }
   std::uint64_t DitheringUs() const noexcept { return ditheringUs_; }
@@ -54,7 +59,6 @@ class DitherJobs {
   };
 
   void Submit() noexcept;
-  core::JobExecutor& executor_;
   Batch batch_;
   std::array<Buffer, 2> buffers_{};
   std::size_t filling_ = 0;
@@ -62,7 +66,8 @@ class DitherJobs {
   std::size_t limit_ = 0;
   std::size_t filled_ = 0;
   std::span<std::uint8_t> output_;
-  bool pending_ = false;
+  core::JobRun run_;
+  bool waiting_ = false;
   std::uint32_t sent_ = 0;
   std::uint64_t ditheringUs_ = 0;
 };

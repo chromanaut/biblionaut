@@ -14,6 +14,7 @@
 #include "core/log_line.h"
 #include "core/storage.h"
 #include "core/trace.h"
+#include "core/work_slice.h"
 #include "draw/font.h"
 #include "epub/import_reason.h"
 #include "hyphenation/built_in.h"
@@ -822,7 +823,9 @@ void BookViewer::TakeDrawnAhead(DrawnAhead drawn) noexcept {
   ShowDrawn();
 }
 
-bool BookViewer::WorkWaiting() const noexcept {
+bool BookViewer::WorkWaiting() const noexcept { return HasWork(false); }
+
+bool BookViewer::HasWork(bool includeWaiting) const noexcept {
   if (state_ != State::kReady) {
     return false;
   }
@@ -836,14 +839,19 @@ bool BookViewer::WorkWaiting() const noexcept {
       }
       Goal before;
       const RestWork work = NextRestWork(before, display_.Busy());
-      return work == RestWork::kDrawAfter ? preparation_.DrawReady(panel_, display_) : work != RestWork::kNone;
+      if (work == RestWork::kDrawAfter) {
+        return (includeWaiting || !memory_.PictureJobWillWake()) && preparation_.DrawReady(panel_, display_);
+      }
+      return work != RestWork::kNone;
     }
     case Phase::kOpeningBook:
     case Phase::kSeeking:
     case Phase::kPaging:
     case Phase::kNoteRange:
     case Phase::kDrawing:
+      return true;
     case Phase::kPicturing:
+      return includeWaiting || !memory_.PictureJobWillWake();
     case Phase::kImporting:
       return true;
     case Phase::kShowing:
@@ -860,7 +868,7 @@ bool BookViewer::WorkWaiting() const noexcept {
       // Finding and making the cover, and the panel's strips of the screen.
       // While the panel refreshes, the end of the refresh ends the loop's
       // pause.
-      return preparation_.Saving() || sleep_.WorkWaiting();
+      return preparation_.Saving() || ((includeWaiting || !memory_.PictureJobWillWake()) && sleep_.WorkWaiting());
   }
   return false;
 }
@@ -870,7 +878,7 @@ bool BookViewer::Idle() const noexcept {
     return true;  // Nothing will ever be done.
   }
   if (state_ != State::kReady || recovery_.Down() || sleep_.Requested() || needsShow_ || display_.Busy() ||
-      display_.WaitingForTurn() || !panel_.Idle() || WorkWaiting()) {
+      display_.WaitingForTurn() || !panel_.Idle() || HasWork(true)) {
     return false;
   }
   // A page or a note, or the menu once it is shown.
@@ -1016,10 +1024,7 @@ void BookViewer::Tick() noexcept {
 
     case Phase::kOpeningBook: {
       BN_TRACE_PROFILE_SCOPE(kSpanViewerOpen);
-      bool more = true;
-      do {
-        more = shelf_.OpenStep();
-      } while (more && clock_.NowUs() < until);
+      const bool more = core::RunSlice({clock_, until}, true, [this] { return shelf_.OpenStep(); });
       times_.openUs += clock_.NowUs() - now;
       if (!more) {
         BookOpened();
@@ -1029,9 +1034,10 @@ void BookViewer::Tick() noexcept {
 
     case Phase::kSeeking: {
       BN_TRACE_PROFILE_SCOPE(kSpanViewerSeek);
-      do {
+      (void)core::RunSlice({clock_, until}, Phase::kSeeking, [this] {
         Looked(finder_.SeekStep());
-      } while (phase_ == Phase::kSeeking && clock_.NowUs() < until);
+        return phase_;
+      });
       times_.openUs += clock_.NowUs() - now;
       return;
     }
@@ -1042,10 +1048,7 @@ void BookViewer::Tick() noexcept {
         return;
       }
       BN_TRACE_PROFILE_SCOPE(kSpanViewerPage);
-      bool more = true;
-      do {
-        more = finder_.PageStep();
-      } while (more && clock_.NowUs() < until);
+      const bool more = core::RunSlice({clock_, until}, true, [this] { return finder_.PageStep(); });
       times_.pagedUs += clock_.NowUs() - now;
       if (!more) {
         Looked(finder_.PagingDone());
@@ -1054,10 +1057,8 @@ void BookViewer::Tick() noexcept {
     }
 
     case Phase::kNoteRange: {
-      auto status = epub::SegmentStatus::kMore;
-      do {
-        status = noteRange_.Step(finder_.Reader());
-      } while (status == epub::SegmentStatus::kMore && clock_.NowUs() < until);
+      const auto status = core::RunSlice({clock_, until}, epub::SegmentStatus::kMore,
+                                         [this] { return noteRange_.Step(finder_.Reader()); });
       if (status == epub::SegmentStatus::kOk) {
         auto& preview = previews_.back();
         if (noteRange_.Unresolved() && finder_.HasStart(preview.note.chapter)) {
@@ -1079,10 +1080,8 @@ void BookViewer::Tick() noexcept {
       }
       BN_TRACE_PROFILE_SCOPE(kSpanViewerDraw);
       using Drawing = PagePreparation::Drawing;
-      Drawing drawing = Drawing::kMore;
-      do {
-        drawing = DrawStep(page_.Chapter(), page_.Layout());
-      } while (drawing == Drawing::kMore && clock_.NowUs() < until);
+      const auto drawing =
+          core::RunSlice({clock_, until}, Drawing::kMore, [this] { return DrawStep(page_.Chapter(), page_.Layout()); });
       const std::uint64_t after = clock_.NowUs();
       times_.drawnUs += after - now;
       if (drawing == Drawing::kNotRead) {
@@ -1097,10 +1096,7 @@ void BookViewer::Tick() noexcept {
 
     case Phase::kPicturing: {
       BN_TRACE_PROFILE_SCOPE(kSpanViewerPictures);
-      bool more = true;
-      do {
-        more = memory_.Pictures().Step();
-      } while (more && clock_.NowUs() < until);
+      const bool more = memory_.Pictures().MakeUntil(until);
       const std::uint64_t after = clock_.NowUs();
       times_.picturedUs += after - now;
       if (!more) {
@@ -1248,13 +1244,14 @@ void BookViewer::Tick() noexcept {
       BN_TRACE_PROFILE_SCOPE(kSpanViewerImport);
       // While the viewer waits for the panel to have the note, the loop
       // stops, and the panel writes the note in the turns after.
-      do {
+      (void)core::RunSlice({clock_, until}, true, [this] {
         ImportStep();
-        if (state_ != State::kReady) {
-          return;
-        }
-      } while (phase_ == Phase::kImporting && (!foreground_.WaitingForRoom() || !panel_.Writing()) &&
-               clock_.NowUs() < until);
+        return state_ == State::kReady && phase_ == Phase::kImporting &&
+               (!foreground_.WaitingForRoom() || !panel_.Writing());
+      });
+      if (state_ != State::kReady) {
+        return;
+      }
       if (phase_ == Phase::kImporting && foreground_.NoteDue(clock_.NowUs(), kImportNoteAfterUs)) {
         ShowImportNote(false);
       }

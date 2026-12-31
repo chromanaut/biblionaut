@@ -6,6 +6,7 @@
 #include <string_view>
 
 #include "core/log_line.h"
+#include "core/work_slice.h"
 #include "epub/bundle.h"
 #include "reader/import_ahead_chooser.h"
 #include "reader/page_finder.h"
@@ -32,10 +33,8 @@ ImportAhead::Work ImportAhead::Step(std::size_t chapter, bool showedKeptPage, st
     case State::kImporting:
       return Import(until);
     case State::kReopening:
-      while (shelf_.OpenStep()) {
-        if (clock_.NowUs() >= until) {
-          return Work::kMore;
-        }
+      if (core::RunSlice({clock_, until}, true, [this] { return shelf_.OpenStep(); })) {
+        return Work::kMore;
       }
       state_ = State::kNone;
       return shelf_.Opened() ? Work::kReopened : Work::kUnreadable;
@@ -97,22 +96,19 @@ ImportAhead::Work ImportAhead::Search(std::size_t chapter, bool showedKeptPage, 
 
 ImportAhead::Work ImportAhead::Import(std::uint64_t until) noexcept {
   state_ = State::kImporting;
-  do {
-    ShelfImporter::Result result = importer_.Step();
-    if (result == ShelfImporter::Result::kLending) {
-      // The finder can still read the chapter shown through the lent file.
-      result = importer_.Step();
-    }
-    if (result == ShelfImporter::Result::kDone) {
-      ++imported_;
-      state_ = State::kBetweenChapters;
-      return Work::kMore;
-    }
-    if (result == ShelfImporter::Result::kFailed) {
-      Failed();
-      return Work::kEnd;
-    }
-  } while (clock_.NowUs() < until);
+  using Result = ShelfImporter::Result;
+  const auto result = core::RunSlice({clock_, until}, Result::kWorking, [this] {
+    const auto next = importer_.Step();
+    // The finder can still read the chapter shown through the lent file.
+    return next == Result::kLending ? importer_.Step() : next;
+  });
+  if (result == Result::kDone) {
+    ++imported_;
+    state_ = State::kBetweenChapters;
+  } else if (result == Result::kFailed) {
+    Failed();
+    return Work::kEnd;
+  }
   return Work::kMore;
 }
 

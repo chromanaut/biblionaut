@@ -299,6 +299,15 @@ class PagePictures final : public ui::GlyphPanel::PictureRows {
   // there is no more.
   void BeginMaking() noexcept;
   [[nodiscard]] bool Step() noexcept;
+  // Run a slice. True if another turn is needed, including a worker wait.
+  [[nodiscard]] bool MakeUntil(std::uint64_t until) noexcept;
+  bool JobWillWake() const noexcept {
+#ifdef BN_PICTURE_JOBS
+    return jobs_ && jobs_->WillWake();
+#else
+    return false;
+#endif
+  }
 
   // For picture `index`: its number in the book, what happened to it, why
   // it is not shown if it is not, whether it was made just now (and not

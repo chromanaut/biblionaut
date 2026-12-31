@@ -49,10 +49,7 @@ bool PagePreparation::FinishDrawing(std::uint64_t began, std::uint64_t until, Pa
                                     ui::GlyphPanel& panel, const core::Display& display) noexcept {
   switch (drawnAhead_) {
     case DrawnAhead::kPicturing: {
-      bool more = true;
-      do {
-        more = pictures.Step();
-      } while (more && clock_.NowUs() < until);
+      const bool more = pictures.MakeUntil(until);
       ahead_.madeUs += clock_.NowUs() - began;
       if (!more) {
         // The viewer logs the pictures once it uses the page: until then, it

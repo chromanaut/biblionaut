@@ -13,6 +13,7 @@ It starts the first chapter and returns `kAllocate` so the viewer can [lend the 
 The viewer remembers any page that the panel can show without that memory.
 
 Later turns advance the importer until the deadline, a failure or a completed chapter.
+The importer and the reopening of the bundle both use the [shared loop for a turn](architecture.md#the-job-executor).
 Between chapters the run keeps the EPUB and the bundle file open.
 If the reader has used the spare page, the run ends before another chapter so the viewer can prepare pages again.
 The run also ends once it has imported the rest of the chapter shown, of which only [the start](chapter-import.md#the-start-of-a-chapter) was imported (`ForRestOf()`).

@@ -4,11 +4,13 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <utility>
 
 #include "core/clock.h"
 #include "core/display.h"
 #include "core/storage.h"
 #include "core/trace_stream.h"
+#include "core/work_slice.h"
 #include "layout/chapter_lines.h"
 #include "layout/face_setting.h"
 #include "reader/chapter_titles.h"
@@ -98,10 +100,8 @@ class PagePreparation final {
     if (drawnAhead_ != DrawnAhead::kDrawing) {
       return FinishDrawing(began, until, pictures, panel, display);
     }
-    Drawing drawing = draw(begin);
-    while (drawing == Drawing::kMore && clock_.NowUs() < until) {
-      drawing = draw(false);
-    }
+    const auto drawing = core::RunSlice({clock_, until}, Drawing::kMore,
+                                        [&draw, first = begin]() mutable { return draw(std::exchange(first, false)); });
     ahead_.drawnUs += clock_.NowUs() - began;
     if (drawing == Drawing::kNotRead) {
       Discard();

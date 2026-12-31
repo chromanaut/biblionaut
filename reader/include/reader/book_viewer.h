@@ -844,6 +844,9 @@ class BookViewer final : public ui::Screen, private BookMenu::Owner, private Dev
     kImport,
     kTour
   };
+  // An active job keeps the device awake. The loop can still pause
+  // between turns when the worker will wake it on completion.
+  bool HasWork(bool includeWaiting) const noexcept;
   RestWork NextPageWork(Goal& before) const noexcept;
   // After handling input and a due save, the same choice drives Tick and the
   // loop's decision to pause. A pending panel write keeps its place in line.
@@ -1107,7 +1110,7 @@ class BookViewer final : public ui::Screen, private BookMenu::Owner, private Dev
   ui::GlyphPanel& panel_;
   PageDrawer drawer_;
   ui::MenuDrawer& menuDrawer_;
-  ViewerSleep sleep_{desk_, finder_, clock_, stream_};
+  ViewerSleep sleep_{desk_, finder_, stream_};
   // The lines above and below the text of a book's page, and whether those of
   // the page drawn ahead show an estimate of the book's share.
   PageChrome chrome_{shelf_, storage_, menuDrawer_};

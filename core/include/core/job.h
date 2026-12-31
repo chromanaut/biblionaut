@@ -21,6 +21,9 @@ class JobExecutor {
   [[nodiscard]] virtual bool Submit(Job& job) noexcept = 0;
   // Make progress without waiting. True while the job is outstanding.
   [[nodiscard]] virtual bool Advance() noexcept = 0;
+  // True only if completion wakes the application loop from its normal
+  // wait. Otherwise the loop must schedule another turn on its own.
+  virtual bool WakesLoop() const noexcept { return false; }
   // Discard pending steps and wait for any step already under way.
   virtual void Cancel() noexcept = 0;
 

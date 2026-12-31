@@ -22,6 +22,7 @@ On the PaperS3, a short press wakes the device, so all three screens say `Press 
 ## Drawing the cover
 
 The cover takes many turns, and the viewer calls the drawer once in each (`Step()`).
+The drawer gives the deadline to [PagePictures](page-pictures.md#memory-and-work), which can return earlier while it waits for a worker.
 
 The drawer first reads the bundle's records of the book's pictures to find the cover, 32 in a step (`kCoverRecordsPerStep`), with the same `CoverSearch` as the library ([Covers in the library](library-cover.md#where-it-comes-from)).
 It then draws the line, and has `PagePictures` fit the cover to the room ([Page pictures](page-pictures.md)).

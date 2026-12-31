@@ -5,6 +5,7 @@
 #include <string_view>
 
 #include "core/log_line.h"
+#include "core/work_slice.h"
 #include "layout/chapter_hyphenators.h"
 
 namespace bn::reader {
@@ -558,10 +559,7 @@ void PageFinder::AheadStep(std::size_t chapter, ChapterPlace from, std::uint64_t
     }
     ahead_ = Ahead::kSetting;
   }
-  bool more = true;
-  do {
-    more = pager_->Step();
-  } while (more && clock_.NowUs() < until);
+  const bool more = core::RunSlice({clock_, until}, true, [this] { return pager_->Step(); });
   aheadUs_ += clock_.NowUs() - began;
   if (!more) {
     // When the viewer requests a page that the finder could not lay out ahead,
@@ -581,13 +579,14 @@ void PageFinder::NextChapterStep(std::uint64_t until) noexcept {
     findingPages_ = false;
   }
   Found found = findingPages_ ? Found::kPaging : Found::kSeeking;
-  do {
+  (void)core::RunSlice({clock_, until}, true, [this, &found] {
     if (found == Found::kSeeking) {
       found = SeekStep();
     } else if (!PageStep()) {
       found = PagingDone();
     }
-  } while ((found == Found::kSeeking || found == Found::kPaging) && clock_.NowUs() < until);
+    return found == Found::kSeeking || found == Found::kPaging;
+  });
   aheadUs_ += clock_.NowUs() - began;
   findingPages_ = found == Found::kPaging;
   // The steps above forget what was laid out ahead, as each search does, so
@@ -725,10 +724,7 @@ void PageFinder::BeforeStep(const Goal& goal, std::uint64_t until) noexcept {
     beforeGoal_ = goal;
     beforeUs_ = 0;
   }
-  bool more = true;
-  do {
-    more = pager_->Step();
-  } while (more && clock_.NowUs() < until);
+  const bool more = core::RunSlice({clock_, until}, true, [this] { return pager_->Step(); });
   beforeUs_ += clock_.NowUs() - began;
   if (!more) {
     // When the viewer requests a page that the finder could not lay out ahead,
@@ -761,10 +757,7 @@ PageFinder::Counted PageFinder::LayOutCount(layout::ChapterPager& pager, Chapter
   if (begin && pager.BeginDown(from, choices_.pageHeight) != PagerStatus::kOk) {
     return Counted::kFailed;
   }
-  bool more = true;
-  do {
-    more = pager.Step();
-  } while (more && clock_.NowUs() < until);
+  const bool more = core::RunSlice({clock_, until}, true, [&pager] { return pager.Step(); });
   if (setting_.RunsNotHeld() != held) {
     return Counted::kFailed;
   }

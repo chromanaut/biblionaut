@@ -13,8 +13,6 @@
 
 #include "app_fixture.h"
 #include "core/block_file.h"
-#include "core/cooperative_jobs.h"
-#include "core/job.h"
 #include "draw/dither.h"
 #include "draw/fill.h"
 #include "draw/fixed.h"
@@ -25,6 +23,7 @@
 #include "epub/package.h"
 #include "font_image.h"
 #include "gif_builder.h"
+#include "job_fakes.h"
 #include "jpeg_builder.h"
 #include "picture_books.h"
 #include "picture_files.h"
@@ -140,23 +139,8 @@ struct Fixture {
   PagePictures pictures;
 };
 
-struct TrackedJobs final : bn::core::JobExecutor {
-  bool Submit(bn::core::Job& job) noexcept override {
-    ++submitted;
-    return executor.Submit(job);
-  }
-  bool Advance() noexcept override { return executor.Advance(); }
-  void Cancel() noexcept override {
-    ++canceled;
-    executor.Cancel();
-  }
-  bn::core::CooperativeJobs executor;
-  int submitted = 0;
-  int canceled = 0;
-};
-
 TEST(PagePictures, UsesTheAppExecutorAndReturnsItWhenTheReaderCloses) {
-  TrackedJobs executor;
+  bn::test::ControlledJobs executor;
   const auto image = bn::test::FontImageBytes({bn::test::EmptyFace(0, 0, 20)});
   bn::reader::EpubCover cover;
   {
@@ -185,12 +169,42 @@ TEST(PagePictures, UsesTheAppExecutorAndReturnsItWhenTheReaderCloses) {
       ASSERT_TRUE(pictures.Step()) << pictures.Note(0);
     }
   }
-  EXPECT_EQ(executor.canceled, 1);
+  EXPECT_EQ(executor.canceled, 1U);
   EXPECT_FALSE(executor.Advance());
 }
 
+TEST(PagePictures, StopsTheSliceWhenBothBuffersAreInUseAndResumesAfterTheWake) {
+  bn::test::ControlledJobs executor;
+  executor.held = true;
+  executor.wakes = true;
+  Fixture fixture;
+  auto& pictures = fixture.pictures;
+  pictures.UseJobs(executor);
+  const std::vector<PictureFile> files = {{.name = "OEBPS/a.png", .bytes = LevelsPng(97, 101)}};
+  ASSERT_TRUE(bn::test::PutPictureBook(fixture.storage, "/pages/book.epub", "/pages/book.bundle", files, {}));
+  fixture.Open("/pages/book.bundle");
+  ASSERT_EQ(pictures.Add(0, 97, 101), 0U);
+  pictures.BeginMaking();
+  ASSERT_TRUE(pictures.MakeUntil(10000));
+  EXPECT_EQ(executor.submitted, 1U);
+  EXPECT_GT(executor.polls, 1U);  // The loop filled the second buffer.
+  EXPECT_TRUE(pictures.JobWillWake());
+  executor.polls = 0;
+  ASSERT_TRUE(pictures.MakeUntil(10000));
+  EXPECT_EQ(executor.polls, 1U);
+  executor.wakes = false;
+  EXPECT_FALSE(pictures.JobWillWake());
+  executor.held = false;
+  for (unsigned i = 0; i < 256 && pictures.MakeUntil(10000); ++i) {
+    EXPECT_FALSE(pictures.JobWillWake());
+  }
+  EXPECT_EQ(pictures.StateOf(0), State::kKept);
+  EXPECT_FALSE(pictures.JobWillWake());
+  EXPECT_EQ(executor.canceled, 0U);
+}
+
 TEST(PagePictures, CancelsPendingRowsOnClearThenMakesAndReusesTheWholePicture) {
-  TrackedJobs executor;
+  bn::test::ControlledJobs executor;
   Fixture fixture;
   auto& pictures = fixture.pictures;
   pictures.UseJobs(executor);
@@ -203,7 +217,7 @@ TEST(PagePictures, CancelsPendingRowsOnClearThenMakesAndReusesTheWholePicture) {
     ASSERT_TRUE(pictures.Step());
   }
   pictures.Clear();
-  EXPECT_EQ(executor.canceled, 1);
+  EXPECT_EQ(executor.canceled, 1U);
   for (const bool cold : {true, false}) {
     ASSERT_EQ(pictures.Add(0, 97, 101), 0U);
     fixture.Make();
@@ -218,8 +232,8 @@ TEST(PagePictures, CancelsPendingRowsOnClearThenMakesAndReusesTheWholePicture) {
     }
     pictures.Clear();
   }
-  EXPECT_GT(executor.submitted, 2);
-  EXPECT_EQ(executor.canceled, 1);
+  EXPECT_GT(executor.submitted, 2U);
+  EXPECT_EQ(executor.canceled, 1U);
 }
 
 TEST(PagePictures, MakesAPictureFromItsBooksEpubAndSuppliesItsRowsAsInk) {

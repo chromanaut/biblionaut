@@ -298,6 +298,7 @@ if(NOT MSVC)
       unit/hw/panel_power_order_test.cpp
       unit/hw/panel_refresh_test.cpp
       unit/hw/papers3_power_test.cpp
+      unit/hw/spi_panel_link_test.cpp
       unit/hw/start_press_test.cpp
       unit/hw/t5_power_test.cpp
       unit/hw/x3_display_test.cpp
@@ -328,6 +329,7 @@ if(NOT MSVC)
       ${PROJECT_SOURCE_DIR}/hw/papers3/panel.cpp
       ${PROJECT_SOURCE_DIR}/hw/papers3/power.cpp
       ${PROJECT_SOURCE_DIR}/hw/parts/bq27220.cpp
+      ${PROJECT_SOURCE_DIR}/hw/parts/spi_panel_link.cpp
       ${PROJECT_SOURCE_DIR}/hw/parts/tps65185.cpp
       ${PROJECT_SOURCE_DIR}/hw/parts/uc82xx.cpp
       ${PROJECT_SOURCE_DIR}/hw/s3panel/panel_bus.cpp
@@ -409,7 +411,10 @@ target_include_directories(hw_tests PRIVATE ${PROJECT_SOURCE_DIR}/hw)
 # ESP-IDF's headers, against a simulated controller. No firmware is built with
 # MSVC, so the driver need not compile with it.
 if(NOT MSVC)
-  target_sources(hw_tests PRIVATE unit/hw/ssd1677_test.cpp ${PROJECT_SOURCE_DIR}/hw/parts/ssd1677.cpp)
+  target_sources(hw_tests PRIVATE
+    unit/hw/ssd1677_test.cpp
+    ${PROJECT_SOURCE_DIR}/hw/parts/spi_panel_link.cpp
+    ${PROJECT_SOURCE_DIR}/hw/parts/ssd1677.cpp)
   target_include_directories(hw_tests SYSTEM PRIVATE support/esp_idf)
 endif()
 

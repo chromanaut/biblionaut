@@ -1,10 +1,5 @@
 #pragma once
 
-#include <driver/gpio.h>
-#include <driver/spi_master.h>
-#include <freertos/FreeRTOS.h>  // IWYU pragma: keep (FreeRTOS requires it before its other headers.)
-#include <freertos/semphr.h>
-
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -12,8 +7,8 @@
 
 #include "core/display.h"
 #include "core/trace.h"
-#include "hw/busy_watch.h"
 #include "hw/plane_controller.h"
+#include "parts/spi_panel_link.h"
 
 // Solomon Systech's SSD1677, the controller of an e-ink panel of up to 960 by
 // 680 pixels, on SPI. The X4 and the Metalio E-Ink 4 each have a panel of 800
@@ -21,8 +16,9 @@
 //
 // The controller keeps two images of the screen in its own memory. This
 // driver writes rows of pixels into either, commands the controller to refresh
-// the panel from them, and watches the controller's BUSY line to know when
-// it has finished. The driver holds no copy of the screen itself.
+// the panel from them, and watches the controller's BUSY line, which is high
+// while the controller works, to know when it has finished
+// (parts/spi_panel_link.h). The driver holds no copy of the screen itself.
 //
 // A panel's maker can set the controller to swap the roles of its two
 // memories after every fast refresh ("RAM ping-pong" in its datasheet), in
@@ -78,19 +74,7 @@ extern const std::array<std::uint8_t, 105> kSsd1677GrayTable;
 
 // Everything a board states about its panel.
 struct Ssd1677Panel {
-  // The wiring. The board sets up the SPI bus `host`; the driver adds itself
-  // to it. BUSY reads high while the controller is working.
-  spi_host_device_t host = SPI2_HOST;
-  gpio_num_t select = GPIO_NUM_NC;
-  gpio_num_t dataNotCommand = GPIO_NUM_NC;
-  gpio_num_t reset = GPIO_NUM_NC;
-  gpio_num_t busy = GPIO_NUM_NC;
-  // The rate at which the driver sends. The controller sends far more
-  // slowly than it receives, 2.5 MHz at most, and the driver reads at 1 MHz.
-  int clockHz = 0;
-  // The most that one transfer on the bus carries (the bus's
-  // max_transfer_sz).
-  std::size_t mostTransferBytes = 0;
+  SpiPanelWiring wiring;
 
   // Called at the beginning of every Start(), before the driver touches a
   // pin. It returns whether this is the board the panel belongs to and its
@@ -141,12 +125,12 @@ struct Ssd1677Panel {
 
 // One panel on an SSD1677. A board makes one, with what it states about its
 // panel, and returns it as the firmware's plane controller. Not for use from
-// two tasks at once; the interrupt handler of BUSY shares only `watch_` and
-// the semaphore with the task (hw/busy_watch.h).
+// two tasks at once.
 class Ssd1677 final : public PlaneController {
  public:
   // `panel` must outlive the driver.
-  explicit constexpr Ssd1677(const Ssd1677Panel& panel) noexcept : panel_(panel) {}
+  explicit constexpr Ssd1677(const Ssd1677Panel& panel) noexcept
+      : panel_(panel), link_(panel.wiring, SpiPanelLink::Busy::kHigh, buffer_) {}
 
   core::DisplaySize Size() const noexcept override { return panel_.size; }
   core::PanelTurn ReadingTurn() const noexcept override { return panel_.turn; }
@@ -168,8 +152,6 @@ class Ssd1677 final : public PlaneController {
   void Stop() noexcept override;
 
  private:
-  bool Attach() noexcept;
-  bool AttachReader() noexcept;
   void ReportSelf() noexcept;
   bool SendPowerOff() noexcept;
   bool SetUp(std::uint32_t& busyCycles) noexcept;
@@ -180,36 +162,19 @@ class Ssd1677 final : public PlaneController {
                             AfterRefresh after) noexcept;
   bool SendWaveform(const Ssd1677Waveform& waveform) noexcept;
 
-  // A command and its parameter bytes. The bus must be held.
-  template <typename... Parameters>
-  bool Command(std::uint8_t command, Parameters... parameters) noexcept;
-  bool SendCommand(std::uint8_t command) noexcept;
-  bool SendData(std::span<const std::uint8_t> data) noexcept;
-  bool Receive(std::uint8_t command, std::size_t skip, std::span<std::uint8_t> out) noexcept;
+  bool SendPlane(DisplayPlane plane, std::span<const std::uint8_t> data) noexcept;
 
   bool Activate(core::SpanId span, std::uint32_t argument) noexcept;
   void ExpectBusy(core::SpanId span, std::uint32_t argument) noexcept;
-  bool StopExpecting() noexcept { return watch_.StopExpecting(); }
+  bool StopExpecting() noexcept { return link_.Watch().StopExpecting(); }
   bool WaitUntilIdle(std::uint32_t timeoutMs) noexcept;
-  static void OnBusyFell(void* context) noexcept;
 
   const Ssd1677Panel& panel_;
-  spi_device_handle_t device_ = nullptr;
-  spi_device_handle_t reader_ = nullptr;  // For reading back: see AttachReader().
-  spi_device_handle_t active_ = nullptr;  // The device that commands and data currently go through.
+  alignas(4) std::array<std::uint8_t, 256> buffer_{};  // For what DMA cannot send in place.
+  SpiPanelLink link_;
   bool selfReported_ = false;
-  SemaphoreHandle_t idle_ = nullptr;  // Given by the interrupt when BUSY falls.
-  StaticSemaphore_t idleStorage_ = {};
-  bool attached_ = false;
   bool started_ = false;
   bool analogOn_ = false;  // The panel's drive voltages are up.
-
-  // Shared with the interrupt handler, which may run on a different core
-  // from the task: which side owns a spell of BUSY, and what the spell is
-  // (hw/busy_watch.h).
-  BusyWatch watch_;
-
-  alignas(4) std::array<std::uint8_t, 256> bounce_{};
 };
 
 }  // namespace bn::hw

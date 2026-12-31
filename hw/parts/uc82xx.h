@@ -1,10 +1,5 @@
 #pragma once
 
-#include <driver/gpio.h>
-#include <driver/spi_master.h>
-#include <freertos/FreeRTOS.h>  // IWYU pragma: keep (FreeRTOS requires it before its other headers.)
-#include <freertos/semphr.h>
-
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -14,6 +9,7 @@
 #include "core/trace.h"
 #include "hw/busy_watch.h"
 #include "hw/plane_controller.h"
+#include "parts/spi_panel_link.h"
 
 // UltraChip's UC82xx controllers of e-ink panels, on SPI: the UC8253 of the
 // X3's panel (x3/display.cpp) and the UC8279C of the Eegoread A4's
@@ -22,8 +18,8 @@
 // The controller keeps two images of the screen in its own memory, the old
 // and the new. This driver writes rows of pixels into either, commands the
 // controller to refresh the panel from them, and watches its BUSY line,
-// which is low while the controller works, to know when it has finished. The
-// driver holds no copy of the screen itself.
+// which is low while the controller works, to know when it has finished
+// (parts/spi_panel_link.h). The driver holds no copy of the screen itself.
 //
 // What the two controllers have in common, and this driver does for both:
 //
@@ -61,17 +57,10 @@
 
 namespace bn::hw {
 
-// Everything a board states about its panel's wiring.
+// What a board states about its panel.
 struct Uc82xxPanel {
-  // The driver adds itself to the SPI bus `host`, which StartBus() sets up.
-  spi_host_device_t host = SPI2_HOST;
-  gpio_num_t select = GPIO_NUM_NC;
-  gpio_num_t dataNotCommand = GPIO_NUM_NC;
-  gpio_num_t reset = GPIO_NUM_NC;
-  gpio_num_t busy = GPIO_NUM_NC;  // Low while the controller is working.
-  int clockHz = 0;
-  // The pins that stay driven while the chip sleeps lightly.
-  std::span<const gpio_num_t> keptThroughSleep;
+  // StartBus() sets up the bus.
+  SpiPanelWiring wiring;
 
   // Called at the beginning of every refresh, before the driver sends any of
   // it, for a board that has something to settle before the panel changes.
@@ -101,10 +90,14 @@ struct Uc82xxBank {
 
 // One panel on such a controller. A board derives its driver from this class,
 // and returns it as the firmware's plane controller. Not for use from two
-// tasks at once; the interrupt handler of BUSY shares only the watch and the
-// semaphore with the task (hw/busy_watch.h).
+// tasks at once.
 class Uc82xx : public PlaneController {
  public:
+  // The buffer in which the driver makes the runs of data that it sends, which
+  // is also the most that one of its transfers carries: eight whole rows of the
+  // wider panel, the X3's. A multiple of four bytes.
+  static constexpr std::size_t kBufferBytes = 792;
+
   core::DisplaySize Size() const noexcept override { return panel_.size; }
   // With its rows sent in reverse, the panel turns as the X4's does (see the
   // top of this file).
@@ -129,7 +122,8 @@ class Uc82xx : public PlaneController {
 
  protected:
   // `panel` must outlive the driver.
-  explicit constexpr Uc82xx(const Uc82xxPanel& panel) noexcept : panel_(panel) {}
+  explicit constexpr Uc82xx(const Uc82xxPanel& panel) noexcept
+      : panel_(panel), link_(panel.wiring, SpiPanelLink::Busy::kLow, buffer_) {}
   ~Uc82xx() = default;  // Never destroyed through this class.
 
   // The controller's commands that a board's class sends.
@@ -152,10 +146,6 @@ class Uc82xx : public PlaneController {
   // The longest the driver waits for BUSY to be high after a reset, or after
   // it has written into a plane.
   static constexpr std::int64_t kMaxSettleUs = 1'000'000;
-  // The buffer for data sent by DMA, which is also the most that one transfer
-  // carries: eight whole rows of the wider panel, the X3's. A multiple of four
-  // bytes.
-  static constexpr std::size_t kBufferBytes = 792;
 
   // Start(), once the board's class has established that this is its board.
   [[nodiscard]] bool StartPanel() noexcept;
@@ -176,13 +166,13 @@ class Uc82xx : public PlaneController {
                                 std::int64_t maxUs) noexcept;
   // Stops waiting for the end of a spell, if the handler has not already
   // taken it. Returns true if the end was still pending.
-  bool StopExpecting() noexcept { return watch_.StopExpecting(); }
-  BusyWatch& Watch() noexcept { return watch_; }
+  bool StopExpecting() noexcept { return link_.Watch().StopExpecting(); }
+  BusyWatch& Watch() noexcept { return link_.Watch(); }
   // Waits for the interrupt to signal the end of a spell, for at most
   // `mostUs`. Returns false if it did not.
-  bool AwaitSignal(std::int64_t mostUs) noexcept;
+  bool AwaitSignal(std::int64_t mostUs) noexcept { return link_.AwaitSignal(mostUs); }
 
-  bool BusyLow() const noexcept { return gpio_get_level(panel_.busy) == 0; }
+  bool BusyLow() const noexcept { return link_.Working(); }
   // Waits for BUSY to be high, for at most `maxUs`: for the first millisecond
   // by spinning, and then by yielding. Returns false if BUSY stays low.
   bool AwaitBusyHigh(std::int64_t maxUs) const noexcept;
@@ -197,19 +187,12 @@ class Uc82xx : public PlaneController {
   void NoteSpellOver() noexcept;
 
   // A command and its parameter bytes. A sequence of commands that belongs
-  // together needs the bus held (HoldBus()): the driver holds it while it
-  // calls SendSetUp(), SendAndWatch() and SwitchOffForSleep(), but not while
-  // it calls BeforeReset().
+  // together needs the bus held (SpiPanelLink::Hold()): the driver holds it
+  // while it calls SendSetUp(), SendAndWatch() and SwitchOffForSleep(), but not
+  // while it calls BeforeReset().
   template <typename... Parameters>
   [[nodiscard]] bool Command(std::uint8_t command, Parameters... parameters) noexcept {
-    if (!SendCommand(command)) {
-      return false;
-    }
-    if constexpr (sizeof...(Parameters) > 0) {
-      const std::array<std::uint8_t, sizeof...(Parameters)> bytes{parameters...};
-      return SendData(bytes);
-    }
-    return true;
+    return link_.Command(command, parameters...);
   }
   // Fills the first `rows` rows of a plane with white. The controller has no
   // command that does that by itself.
@@ -223,8 +206,8 @@ class Uc82xx : public PlaneController {
  private:
   // ---- What each board's class supplies ----
 
-  // Sets up the SPI bus that the panel is on. The driver calls it until the
-  // panel's pins are set up.
+  // Sets up the SPI bus that the panel is on, unless it has done so already.
+  // The driver calls it at every start.
   [[nodiscard]] virtual bool StartBus() noexcept = 0;
   // Configures the controller, which has just been reset, and fills both
   // planes with white.
@@ -249,9 +232,7 @@ class Uc82xx : public PlaneController {
     std::uint32_t argument;
   };
 
-  bool Attach() noexcept;
   bool SetUp(std::uint32_t& busyCycles) noexcept;
-  void PulseReset() const noexcept;
   void Forget() noexcept;
 
   void ClearChain() noexcept;
@@ -259,24 +240,13 @@ class Uc82xx : public PlaneController {
   bool SendNextStep() noexcept;
   bool SendBank(const Uc82xxBank& bank) noexcept;
 
-  bool HoldBus() noexcept;
-  void ReleaseBus() noexcept;
   bool Write(DisplayPlane plane, DisplayWindow window, std::span<const std::uint8_t> data) noexcept;
   bool SendWindow(DisplayPlane plane, DisplayWindow window, std::span<const std::uint8_t> data) noexcept;
-  bool SendCommand(std::uint8_t command) noexcept;
-  bool SendData(std::span<const std::uint8_t> data) noexcept;
   bool SendRowsReversed(std::span<const std::uint8_t> data, std::size_t rowBytes) noexcept;
-  template <typename Fill>
-  bool SendRun(std::size_t count, std::size_t most, Fill fill) noexcept;
-  bool Transmit(std::size_t count) noexcept;
-
-  static void OnBusyRose(void* context) noexcept;
 
   const Uc82xxPanel& panel_;
-  spi_device_handle_t device_ = nullptr;
-  SemaphoreHandle_t idle_ = nullptr;  // Given by the interrupt when BUSY rises.
-  StaticSemaphore_t idleStorage_ = {};
-  bool attached_ = false;
+  alignas(4) std::array<std::uint8_t, kBufferBytes> buffer_{};
+  SpiPanelLink link_;
   bool started_ = false;
   bool failed_ = false;
   bool voltagesOn_ = false;    // VoltagesOn().
@@ -287,13 +257,6 @@ class Uc82xx : public PlaneController {
   std::array<Step, 4> chain_{};
   std::size_t length_ = 0;
   std::size_t next_ = 0;
-
-  // Shared with the interrupt handler, which may run on a different core from
-  // the task: which side owns a spell of BUSY, and what the spell is
-  // (hw/busy_watch.h).
-  BusyWatch watch_;
-
-  alignas(4) std::array<std::uint8_t, kBufferBytes> buffer_{};
 };
 
 }  // namespace bn::hw

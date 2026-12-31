@@ -34,8 +34,16 @@ struct Hardware {
   // The voltage at a channel of the converter, in millivolts, or a negative
   // number for a reading that fails.
   std::function<int(int channel)> converter;
-  // Bytes on the SPI bus.
+  // Bytes on the SPI bus: those that the processor sends, and those that it
+  // reads, for the test to fill in.
   std::function<void(std::span<const std::uint8_t> bytes)> spiSent;
+  std::function<void(std::span<std::uint8_t> bytes)> spiRead;
+  // Whether the next transfer on the SPI bus works.
+  std::function<bool()> spiWorks;
+  // Whether DMA can reach the memory at an address.
+  std::function<bool(const void* memory)> dmaReaches;
+  // Whether ESP-IDF accepts a handler for a pin's interrupt.
+  std::function<bool(int pin)> takesHandler;
   // The registers of the parts on the I2C bus. I2cAddress() says which part
   // the transfer is for.
   std::function<bool(std::uint8_t reg, std::uint8_t value)> i2cWrite;
@@ -61,9 +69,9 @@ std::uint64_t NowUs();
 void WaitUs(std::uint64_t us);
 // Calls `event` in `us` microseconds, as an interrupt handler.
 void After(std::uint64_t us, std::function<void()> event);
-// `pin` rises: calls the handler that a driver gave it, if its interrupt is for
-// a rising edge now.
-void Interrupt(int pin);
+// `pin` rises, or falls: calls the handler that a driver gave it, if its
+// interrupt is for that edge now.
+void Interrupt(int pin, bool rises = true);
 // Runs the function of the timer that a driver has made and started as `name`,
 // as ESP-IDF does each time the timer's period is over.
 void RunTimer(std::string_view name);
@@ -77,6 +85,11 @@ bool IsOutput(int pin);
 
 // The address of the part that the I2C transfer in progress is for.
 std::uint8_t I2cAddress();
+
+// How many devices the drivers have added to SPI buses, and the clock rate of
+// the one that the transfer in progress, or the last one, belongs to.
+std::size_t SpiDevices();
+int SpiClockHz();
 
 // The duty that a channel of the PWM puts out now. A new one takes effect one
 // period of the PWM after the driver gives it, the longest that the next

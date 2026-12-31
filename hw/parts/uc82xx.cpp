@@ -1,12 +1,8 @@
 #include "parts/uc82xx.h"
 
-#include <driver/gpio.h>
-#include <driver/spi_master.h>
-#include <esp_err.h>
 #include <esp_rom_sys.h>
 #include <esp_timer.h>
-#include <freertos/FreeRTOS.h>
-#include <freertos/semphr.h>
+#include <freertos/FreeRTOS.h>  // IWYU pragma: keep (FreeRTOS requires it before its other headers.)
 #include <freertos/task.h>
 
 #include <algorithm>
@@ -15,14 +11,12 @@
 #include <cstdint>
 #include <cstring>
 #include <span>
-#include <utility>
 
 #include "core/trace.h"
-#include "esp32/busy_end.h"
-#include "esp32/loop.h"
 #include "hw/busy_watch.h"
 #include "hw/plane_controller.h"
 #include "hw/trace_ids.h"
+#include "parts/spi_panel_link.h"
 
 namespace bn::hw {
 
@@ -49,15 +43,6 @@ constexpr std::uint8_t kAllWhite = 0xFF;
 // If the panel has not reported the end of a refresh after this long, it
 // never will.
 constexpr std::int64_t kMaxRefreshUs = std::int64_t{kLongestBusyUs};
-
-constexpr std::uint32_t kTickUs = portTICK_PERIOD_MS * 1000;
-
-constexpr std::uint64_t Bit(gpio_num_t pin) noexcept { return 1ULL << static_cast<unsigned>(std::to_underlying(pin)); }
-
-// Sleeps for at least `milliseconds`, letting other tasks run meanwhile. A
-// delay of n ticks ends at the n-th tick from now, which may be only slightly
-// more than n - 1 tick periods away; hence the extra tick.
-void SleepAtLeastMs(std::uint32_t milliseconds) noexcept { vTaskDelay((milliseconds / portTICK_PERIOD_MS) + 1); }
 
 }  // namespace
 
@@ -100,10 +85,7 @@ bool Uc82xx::WriteWindow(DisplayPlane plane, DisplayWindow window, std::span<con
 bool Uc82xx::Busy() noexcept {
   // The handler is reporting an end, or an end is still expected and not
   // overdue.
-  if (watch_.Pending(esp_timer_get_time())) {
-    return true;
-  }
-  if (BusyLow()) {
+  if (Watch().Pending(esp_timer_get_time()) || BusyLow()) {
     return true;
   }
   // The last spell is over: send the chain's next step, if there is one.
@@ -134,14 +116,14 @@ bool Uc82xx::Sleep() noexcept {
   if (!started_) {
     return true;
   }
-  if (!HoldBus()) {
+  if (!link_.Hold()) {
     return false;
   }
   // Deep sleep leaves the picture on the panel. Only a reset wakes the
   // controller. A controller that did not get the command is awake and still
   // set up, so Stop() can reset it.
   const bool asleep = (!voltagesOn_ || SwitchOffForSleep()) && Command(kDeepSleep, kDeepSleepCheck);
-  ReleaseBus();
+  link_.Release();
   if (asleep) {
     Forget();
   }
@@ -157,7 +139,7 @@ void Uc82xx::Stop() noexcept {
   }
   StopExpecting();
   BeforeReset();
-  PulseReset();
+  link_.PulseReset(panel_.resetUs);
   Forget();
 }
 
@@ -187,20 +169,7 @@ bool Uc82xx::StartChain(std::span<const Refresh> refreshes, AfterRefresh after) 
 }
 
 bool Uc82xx::BeginSpell(std::uint8_t command, core::SpanId span, std::uint32_t argument, std::int64_t maxUs) noexcept {
-  // A handler that is still reporting the last spell has the semaphore to
-  // give. Once the handler has finished, this code discards its signal, so
-  // that the signal does not count as this spell's.
-  watch_.Clear();
-  xSemaphoreTake(idle_, 0);
-  return SendAndWatch(command, {.span = span,
-                                .argument = argument,
-                                .sinceTrace = BN_TRACE_NOW(),
-                                .sinceUs = esp_timer_get_time(),
-                                .maxUs = maxUs});
-}
-
-bool Uc82xx::AwaitSignal(std::int64_t mostUs) noexcept {
-  return xSemaphoreTake(idle_, pdMS_TO_TICKS(mostUs / 1000) + 1) == pdTRUE;
+  return SendAndWatch(command, link_.NewSpell(span, argument, maxUs));
 }
 
 bool Uc82xx::AwaitBusyHigh(std::int64_t maxUs) const noexcept {
@@ -227,99 +196,37 @@ void Uc82xx::NoteSpellOver() noexcept {
 }
 
 bool Uc82xx::FillWhite(DisplayPlane plane, std::uint16_t rows) noexcept {
-  return SendCommand(plane == DisplayPlane::kOld ? kWriteOldPlane : kWriteNewPlane) &&
-         SendRun(
+  return link_.SendCommand(plane == DisplayPlane::kOld ? kWriteOldPlane : kWriteNewPlane) &&
+         link_.SendRun(
              panel_.size.RowBytes() * rows, kBufferBytes,
              [](std::size_t /*at*/, std::span<std::uint8_t> piece) noexcept { std::ranges::fill(piece, kAllWhite); });
-}
-
-// Adds the driver to the bus and sets up the panel's pins, once.
-bool Uc82xx::Attach() noexcept {
-  if (attached_) {
-    return true;
-  }
-  if (!StartBus()) {
-    return false;
-  }
-  if (device_ == nullptr) {
-    spi_device_interface_config_t config = {};
-    config.clock_speed_hz = panel_.clockHz;
-    config.mode = 0;
-    // The driver sets the select line by hand: it must stay low across the
-    // several transfers that make up one run of pixel data.
-    config.spics_io_num = -1;
-    config.queue_size = 1;
-    if (spi_bus_add_device(panel_.host, &config, &device_) != ESP_OK) {
-      return false;
-    }
-  }
-
-  gpio_set_level(panel_.select, 1);
-  gpio_set_level(panel_.dataNotCommand, 1);
-  gpio_set_level(panel_.reset, 1);
-  gpio_config_t outputs = {};
-  outputs.pin_bit_mask = Bit(panel_.select) | Bit(panel_.dataNotCommand) | Bit(panel_.reset);
-  outputs.mode = GPIO_MODE_OUTPUT;
-  gpio_config(&outputs);
-  for (const gpio_num_t pin : panel_.keptThroughSleep) {
-    KeepPinThroughSleep(pin);
-  }
-
-  // The interrupt fires when BUSY rises: the controller has finished.
-  gpio_config_t busy = {};
-  busy.pin_bit_mask = Bit(panel_.busy);
-  busy.mode = GPIO_MODE_INPUT;
-  busy.intr_type = GPIO_INTR_POSEDGE;
-  gpio_config(&busy);
-  idle_ = xSemaphoreCreateBinaryStatic(&idleStorage_);
-  const esp_err_t service = gpio_install_isr_service(0);
-  if (idle_ == nullptr || (service != ESP_OK && service != ESP_ERR_INVALID_STATE) ||
-      gpio_isr_handler_add(panel_.busy, &OnBusyRose, this) != ESP_OK) {
-    return false;
-  }
-  attached_ = true;
-  return true;
 }
 
 // Resets the controller and configures it for this panel, leaving both planes
 // white. `busyCycles` counts the steps that the panel was observed to
 // perform.
 bool Uc82xx::SetUp(std::uint32_t& busyCycles) noexcept {
-  if (!Attach()) {
+  if (!StartBus() || !link_.Attach()) {
     return false;
   }
-  // Pulse the reset line. The pulse wakes the controller from deep sleep and
-  // stops whatever it was doing: the panel may be in the middle of a refresh
-  // that began before this processor last restarted.
+  // The reset wakes the controller from deep sleep and stops whatever it was
+  // doing: the panel may be in the middle of a refresh that began before this
+  // processor last restarted.
   StopExpecting();
   BeforeReset();
   Forget();
-  gpio_set_level(panel_.reset, 1);
-  SleepAtLeastMs(20);
-  PulseReset();
-  SleepAtLeastMs(panel_.afterResetMs);
+  link_.Reset(panel_.resetUs, panel_.afterResetMs);
   if (!AwaitBusyHigh(kMaxSettleUs)) {
     return false;
   }
   busyCycles += 1;
 
-  if (!HoldBus()) {
+  if (!link_.Hold()) {
     return false;
   }
   const bool sent = SendSetUp();
-  ReleaseBus();
+  link_.Release();
   return sent;
-}
-
-void Uc82xx::PulseReset() const noexcept {
-  gpio_set_level(panel_.reset, 0);
-  // A task cannot sleep for less than a tick.
-  if (panel_.resetUs < kTickUs) {
-    esp_rom_delay_us(panel_.resetUs);
-  } else {
-    SleepAtLeastMs(panel_.resetUs / 1000);
-  }
-  gpio_set_level(panel_.reset, 1);
 }
 
 // Records that the controller is asleep or has been reset.
@@ -348,14 +255,14 @@ bool Uc82xx::SendNextStep() noexcept {
     return false;
   }
   const Step step = chain_[next_++];
-  if (!HoldBus()) {
+  if (!link_.Hold()) {
     ClearChain();
     return false;
   }
   const bool sent =
       (step.bank == nullptr || SendBank(*step.bank)) &&
       BeginSpell(step.command, step.span, step.argument, step.command == kRefresh ? kMaxRefreshUs : kMaxPowerUs);
-  ReleaseBus();
+  link_.Release();
   if (!sent) {
     ClearChain();
     return false;
@@ -367,31 +274,25 @@ bool Uc82xx::SendNextStep() noexcept {
 
 // Sends a refresh's waveform. The bus must be held.
 bool Uc82xx::SendBank(const Uc82xxBank& bank) noexcept {
-  if (!SendCommand(kVcomDataInterval) || !SendData(bank.interval)) {
+  if (!link_.SendCommand(kVcomDataInterval) || !link_.SendData(bank.interval)) {
     return false;
   }
   std::uint8_t command = kFirstTable;
   for (const std::span<const std::uint8_t> table :
        {bank.common, bank.whiteToWhite, bank.blackToWhite, bank.whiteToBlack, bank.blackToBlack}) {
-    if (!SendCommand(command++) || !SendData(table)) {
+    if (!link_.SendCommand(command++) || !link_.SendData(table)) {
       return false;
     }
   }
   return true;
 }
 
-// Keeps the bus for the panel until ReleaseBus(). On an X3 the card shares
-// it. On a bus of the panel's own, this saves the SPI driver from taking it
-// for each transfer.
-bool Uc82xx::HoldBus() noexcept { return spi_device_acquire_bus(device_, portMAX_DELAY) == ESP_OK; }
-void Uc82xx::ReleaseBus() noexcept { spi_device_release_bus(device_); }
-
 bool Uc82xx::Write(DisplayPlane plane, DisplayWindow window, std::span<const std::uint8_t> data) noexcept {
-  if (!HoldBus()) {
+  if (!link_.Hold()) {
     return false;
   }
   const bool sent = SendWindow(plane, window, data);
-  ReleaseBus();
+  link_.Release();
   // No work that a write began may cause the controller to reject the next
   // write (see uc82xx.h).
   return sent && AwaitBusyHigh(kMaxSettleUs);
@@ -416,7 +317,7 @@ bool Uc82xx::SendWindow(DisplayPlane plane, DisplayWindow window, std::span<cons
       Command(kPartialIn) &&
       Command(kPartialWindow, HighByte(firstColumn), LowByte(firstColumn), HighByte(lastColumn), LowByte(lastColumn),
               HighByte(firstGate), LowByte(firstGate), HighByte(lastGate), LowByte(lastGate), kWindowScan) &&
-      SendCommand(plane == DisplayPlane::kOld ? kWriteOldPlane : kWriteNewPlane) &&
+      link_.SendCommand(plane == DisplayPlane::kOld ? kWriteOldPlane : kWriteNewPlane) &&
       SendRowsReversed(data, window.bytes);
   // Leave the window whatever happened, so that the next refresh covers the
   // whole panel.
@@ -424,87 +325,15 @@ bool Uc82xx::SendWindow(DisplayPlane plane, DisplayWindow window, std::span<cons
   return sent && out;
 }
 
-bool Uc82xx::SendCommand(std::uint8_t command) noexcept {
-  spi_transaction_t transaction = {};
-  transaction.flags = SPI_TRANS_USE_TXDATA;
-  transaction.length = 8;
-  transaction.tx_data[0] = command;
-  gpio_set_level(panel_.dataNotCommand, 0);
-  gpio_set_level(panel_.select, 0);
-  const esp_err_t result = spi_device_polling_transmit(device_, &transaction);
-  gpio_set_level(panel_.select, 1);
-  return result == ESP_OK;
-}
-
-// Sends a command's parameters or a table, as data.
-bool Uc82xx::SendData(std::span<const std::uint8_t> data) noexcept {
-  return SendRun(data.size(), kBufferBytes, [data](std::size_t at, std::span<std::uint8_t> piece) noexcept {
-    std::memcpy(piece.data(), data.data() + at, piece.size());
-  });
-}
-
-// Sends `data`, rows of `rowBytes` bytes each, as data, the last row first.
+// Sends `data`, rows of `rowBytes` bytes each, the last row first.
 bool Uc82xx::SendRowsReversed(std::span<const std::uint8_t> data, std::size_t rowBytes) noexcept {
   const std::size_t wholeRows = kBufferBytes - (kBufferBytes % rowBytes);
-  return SendRun(data.size(), wholeRows, [data, rowBytes](std::size_t at, std::span<std::uint8_t> piece) noexcept {
-    for (std::size_t done = 0; done < piece.size(); done += rowBytes) {
-      std::memcpy(piece.data() + done, data.data() + (data.size() - at - done - rowBytes), rowBytes);
-    }
-  });
-}
-
-// Sends `count` bytes as one run of data, with the select line low
-// throughout. The run goes through the buffer, which DMA can reach: a
-// picture's rows in PSRAM cannot be sent without one, and the SPI driver
-// would copy a table in flash into memory allocated from the heap. `fill`
-// makes each piece of the run there, at most `most` bytes from the byte at
-// `at` of the run.
-template <typename Fill>
-bool Uc82xx::SendRun(std::size_t count, std::size_t most, Fill fill) noexcept {
-  gpio_set_level(panel_.dataNotCommand, 1);
-  gpio_set_level(panel_.select, 0);
-  bool sent = true;
-  for (std::size_t at = 0; sent && at < count;) {
-    const std::size_t piece = std::min(count - at, most);
-    fill(at, std::span(buffer_).first(piece));
-    sent = Transmit(piece);
-    at += piece;
-  }
-  gpio_set_level(panel_.select, 1);
-  return sent;
-}
-
-// Sends the buffer's first `count` bytes: the whole words by DMA, and any
-// remaining bytes in a separate transaction. For a length that is not whole
-// words, the SPI driver would allocate a buffer of its own from the heap.
-bool Uc82xx::Transmit(std::size_t count) noexcept {
-  const std::size_t whole = count - (count % 4);
-  if (whole > 0) {
-    spi_transaction_t transaction = {};
-    transaction.flags = SPI_TRANS_DMA_BUFFER_ALIGN_MANUAL;
-    transaction.tx_buffer = buffer_.data();
-    transaction.length = whole * 8;
-    if (spi_device_polling_transmit(device_, &transaction) != ESP_OK) {
-      return false;
-    }
-  }
-  if (whole < count) {
-    spi_transaction_t transaction = {};
-    transaction.flags = SPI_TRANS_USE_TXDATA;
-    std::memcpy(transaction.tx_data, buffer_.data() + whole, count - whole);
-    transaction.length = (count - whole) * 8;
-    if (spi_device_polling_transmit(device_, &transaction) != ESP_OK) {
-      return false;
-    }
-  }
-  return true;
-}
-
-// Runs in the interrupt handler when the controller has finished
-// (esp32/busy_end.h).
-void Uc82xx::OnBusyRose(void* context) noexcept {
-  auto* self = static_cast<Uc82xx*>(context);
-  ReportBusyEndFromIsr(self->watch_, self->idle_);
+  return link_.SendRun(
+      data.size(), wholeRows, [data, rowBytes](std::size_t at, std::span<std::uint8_t> piece) noexcept {
+        for (std::size_t done = 0; done < piece.size(); done += rowBytes) {
+          std::memcpy(piece.data() + done, data.data() + (data.size() - at - done - rowBytes), rowBytes);
+        }
+      });
 }
 
 }  // namespace bn::hw

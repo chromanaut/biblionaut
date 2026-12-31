@@ -14,7 +14,7 @@ enum gpio_num_t : int {
   GPIO_NUM_4 = 4,
 };
 enum gpio_mode_t : int { GPIO_MODE_DISABLE = 0, GPIO_MODE_INPUT = 1, GPIO_MODE_OUTPUT = 2 };
-enum gpio_int_type_t : int { GPIO_INTR_DISABLE = 0, GPIO_INTR_NEGEDGE = 2 };
+enum gpio_int_type_t : int { GPIO_INTR_DISABLE = 0, GPIO_INTR_POSEDGE = 1, GPIO_INTR_NEGEDGE = 2 };
 
 struct gpio_config_t {
   std::uint64_t pin_bit_mask;

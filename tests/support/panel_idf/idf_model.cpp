@@ -12,6 +12,7 @@
 #include <esp_heap_caps.h>
 #include <esp_lcd_io_i80.h>
 #include <esp_lcd_panel_io.h>
+#include <esp_memory_utils.h>
 #include <esp_pm.h>
 #include <esp_private/esp_clk.h>
 #include <esp_rom_sys.h>
@@ -149,6 +150,8 @@ struct Model {
   bool fromPowerOff = false;
   std::uint64_t chipStartedUs = 0;
   std::uint8_t i2cAddress = 0;
+  std::deque<int> spiClocks;  // Of each device; a device's handle is its place here.
+  int spiClockHz = 0;
   std::array<PwmChannel, kPwmChannels> pwm{};
   PwmTimer pwmTimer;
   // The requests that the domain of the low-power pins stay on.
@@ -284,9 +287,10 @@ void WaitUs(std::uint64_t us) {
 void After(std::uint64_t us, std::function<void()> event) {
   Get().events.push_back({.atUs = Get().nowUs + us, .run = std::move(event)});
 }
-void Interrupt(int pin) {
+void Interrupt(int pin, bool rises) {
   const auto [handler, context] = Get().handlers.at(static_cast<std::size_t>(pin));
-  if (handler != nullptr && Get().interrupts.at(static_cast<std::size_t>(pin)) == GPIO_INTR_POSEDGE) {
+  const gpio_int_type_t edge = rises ? GPIO_INTR_POSEDGE : GPIO_INTR_NEGEDGE;
+  if (handler != nullptr && Get().interrupts.at(static_cast<std::size_t>(pin)) == edge) {
     handler(context);
   }
 }
@@ -328,6 +332,8 @@ void StartFromPowerOff(std::uint64_t ranUs) {
 void StartByRestart() { Get().fromPowerOff = false; }
 bool& ComputerConnected() { return Get().computerConnected; }
 std::uint8_t I2cAddress() { return Get().i2cAddress; }
+std::size_t SpiDevices() { return Get().spiClocks.size(); }
+int SpiClockHz() { return Get().spiClockHz; }
 std::uint32_t PwmDuty(int channel) { return Get().pwm.at(static_cast<std::size_t>(channel)).duty; }
 bool& PwmAccepts(int channel) { return Get().pwm.at(static_cast<std::size_t>(channel)).accepts; }
 const PowerManagement& Power() { return Get().power; }
@@ -574,6 +580,9 @@ esp_err_t gpio_wakeup_disable(gpio_num_t pin) {
 }
 
 esp_err_t gpio_isr_handler_add(gpio_num_t pin, gpio_isr_t handler, void* context) {
+  if (Get().hardware.takesHandler && !Get().hardware.takesHandler(pin)) {
+    return ESP_FAIL;
+  }
   Get().handlers.at(static_cast<std::size_t>(pin)) = {handler, context};
   return ESP_OK;
 }
@@ -776,23 +785,38 @@ esp_err_t spi_bus_initialize(spi_host_device_t /*host*/, const spi_bus_config_t*
   return ESP_OK;
 }
 
-esp_err_t spi_bus_add_device(spi_host_device_t /*host*/, const spi_device_interface_config_t* /*config*/,
+esp_err_t spi_bus_add_device(spi_host_device_t /*host*/, const spi_device_interface_config_t* config,
                              spi_device_handle_t* device) {
-  static std::byte made{};
-  *device = reinterpret_cast<spi_device_handle_t>(&made);
+  *device = reinterpret_cast<spi_device_handle_t>(&Get().spiClocks.emplace_back(config->clock_speed_hz));
   return ESP_OK;
 }
 
 esp_err_t spi_device_acquire_bus(spi_device_handle_t /*device*/, TickType_t /*wait*/) { return ESP_OK; }
 void spi_device_release_bus(spi_device_handle_t /*device*/) {}
 
-esp_err_t spi_device_polling_transmit(spi_device_handle_t /*device*/, spi_transaction_t* transaction) {
+esp_err_t spi_device_polling_transmit(spi_device_handle_t device, spi_transaction_t* transaction) {
+  Get().spiClockHz = *reinterpret_cast<const int*>(device);
+  if (Get().hardware.spiWorks && !Get().hardware.spiWorks()) {
+    return ESP_FAIL;
+  }
+  if (transaction->rxlength > 0) {
+    const bool inside = (transaction->flags & SPI_TRANS_USE_RXDATA) != 0;
+    auto* bytes = inside ? transaction->rx_data : static_cast<std::uint8_t*>(transaction->rx_buffer);
+    if (Get().hardware.spiRead) {
+      Get().hardware.spiRead({bytes, transaction->rxlength / 8});
+    }
+    return ESP_OK;
+  }
   const bool carriesData = (transaction->flags & SPI_TRANS_USE_TXDATA) != 0;
   const auto* bytes = carriesData ? transaction->tx_data : static_cast<const std::uint8_t*>(transaction->tx_buffer);
   if (Get().hardware.spiSent) {
     Get().hardware.spiSent({bytes, transaction->length / 8});
   }
   return ESP_OK;
+}
+
+bool esp_ptr_dma_capable(const void* pointer) {
+  return !Get().hardware.dmaReaches || Get().hardware.dmaReaches(pointer);
 }
 
 // The LCD unit's bus.

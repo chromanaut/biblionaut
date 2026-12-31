@@ -27,7 +27,9 @@ Add the named operations and `other_us` to recover the turn duration.
 The reader records spans when they end.
 Each `app_turn` closes the group of records for that turn.
 The tool uses only spans on the same task that fit entirely inside the turn.
-It excludes button and request latency spans.
+It excludes button and request latency spans, time in the job queue, and waits for job results.
+It also excludes the generic [slice spans](turn-timing.md#slices-and-jobs) so the report attributes work to the operation that called the slice.
+Time spent canceling a submitted job on the loop task counts as work.
 For overlapping spans it assigns each interval to the shortest active span.
 Ties go to the first record received.
 This gives inner calls their own time and keeps the total from counting any interval twice.

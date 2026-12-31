@@ -4,6 +4,10 @@
 
 #include "core/handoff.h"
 #include "core/job.h"
+#include "core/trace.h"
+#if BN_TRACE_LEVEL >= 3
+#include <cstdint>
+#endif
 
 namespace bn::core {
 
@@ -19,6 +23,11 @@ class JobWorker : public JobExecutor {
       return false;
     }
     cancel_.store(false, std::memory_order_relaxed);
+#if BN_TRACE_LEVEL >= 3
+    // The handoff publishes this timestamp with the job. The producer
+    // cannot replace it until it has collected the previous result.
+    queuedAt_ = TraceNow();
+#endif
     pending_ = slot_.Give(&job);
     if (pending_) {
       Wake();
@@ -45,10 +54,25 @@ class JobWorker : public JobExecutor {
 
  protected:
   // Call once per wakeup. Signal the producer after this returns.
-  void Work() noexcept {
+  // The port supplies its trace ids for time in the queue and on the worker.
+  void Work([[maybe_unused]] SpanId queue, [[maybe_unused]] SpanId run) noexcept {
     if (const auto job = slot_.Take()) {
-      while (!cancel_.load(std::memory_order_relaxed) && (*job)->Step()) {
+#if BN_TRACE_LEVEL >= 3
+      TraceSpanSince(queue, queuedAt_);
+      const std::uint32_t start = TraceNow();
+      std::uint32_t steps = 0;
+#endif
+      while (!cancel_.load(std::memory_order_relaxed)) {
+#if BN_TRACE_LEVEL >= 3
+        ++steps;
+#endif
+        if (!(*job)->Step()) {
+          break;
+        }
       }
+#if BN_TRACE_LEVEL >= 3
+      TraceSpanSince(run, start, steps);
+#endif
       slot_.Done(true);
     }
   }
@@ -60,6 +84,9 @@ class JobWorker : public JobExecutor {
   // A notification for a previous job may still be pending.
   virtual void Wait() noexcept = 0;
 
+#if BN_TRACE_LEVEL >= 3
+  std::uint32_t queuedAt_ = 0;
+#endif
   Handoff<Job*, bool> slot_;
   std::atomic<bool> cancel_{false};
   bool pending_ = false;

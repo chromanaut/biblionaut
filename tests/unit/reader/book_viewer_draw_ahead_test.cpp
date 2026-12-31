@@ -11,7 +11,9 @@
 #include <utility>
 #include <vector>
 
+#include "books/trace_ids.h"
 #include "bundle_builder.h"
+#include "core/trace.h"  // IWYU pragma: keep (default BN_TRACE_LEVEL)
 #include "core/trace_stream.h"
 #include "display_fakes.h"
 #include "epub/import_reason.h"
@@ -20,6 +22,7 @@
 #include "hw/plane_controller.h"
 #include "picture_books.h"
 #include "reader/book_viewer.h"
+#include "trace_fakes.h"
 #include "viewer_fixture.h"
 
 // The pages that the book viewer lays out, draws and writes ahead.
@@ -97,8 +100,14 @@ TEST(BookViewer, StartsLayoutWhenAllowedWhileTheRefreshIsStillBusy) {
   EXPECT_FALSE(fixture.viewer->WorkWaiting());
   ready = true;
   EXPECT_TRUE(fixture.viewer->WorkWaiting());
+  // A poll that exhausts the turn leaves even the first layout step for later.
+  bn::test::TraceFixture<128> trace;
+  fixture.viewer->Tick();
+  EXPECT_TRUE(bn::test::ArgsOf(trace, bn::reader::kSpanViewerLayoutAhead).empty());
+  EXPECT_TRUE(fixture.viewer->WorkWaiting());
   fixture.clock.step = 10;
   fixture.TickWhileBusy();
+  EXPECT_EQ(bn::test::ArgsOf(trace, bn::reader::kSpanViewerLayoutAhead).empty(), BN_TRACE_LEVEL < 3);
   fixture.Settle();
   fixture.Go(Button::kDown);
   EXPECT_EQ(fixture.Where(), "chapter 1 at 9+0");

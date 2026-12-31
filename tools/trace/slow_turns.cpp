@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "books/trace_ids.h"
+#include "core/trace_ids.h"
 #include "hw/trace_ids.h"
 #include "trace/names.h"
 #include "ui/trace_ids.h"
@@ -19,7 +20,13 @@ namespace {
 
 // These measure elapsed time from an earlier request, sometimes across
 // several turns. They cannot identify which operation occupied the loop.
-bool Latency(core::SpanId id) {
+// Generic slice timings also overlap the operation that ran the slice.
+// Keep the operation's name in the breakdown.
+bool Excluded(core::SpanId id) {
+  if (id == hw::kSpanJobQueue || id == core::kSpanJobWait || id == core::kSpanSliceStop ||
+      id == core::kSpanSliceDeadline || id == core::kSpanSliceLimit) {
+    return true;
+  }
   return id == reader::kSpanPressToDispatch || id == reader::kSpanHoldToDispatch || id == ui::kSpanPressToRefresh ||
          id == ui::kSpanPressToShown || id == reader::kSpanPressToSleep || id == ui::kSpanAskedToRefresh ||
          id == ui::kSpanAskedToShown || id == hw::kSpanButtonPress || id == hw::kSpanButtonRelease;
@@ -56,7 +63,7 @@ void SlowTurns::Add(const Event& event, std::ostream& out) {
   }
   // A live capture at lower trace levels may never send an app_turn.
   constexpr std::size_t kMaxSpans = 4096;
-  if (event.durationUs != 0 && !Latency(event.id)) {
+  if (event.durationUs != 0 && !Excluded(event.id)) {
     if (spans_.size() == kMaxSpans) {
       incomplete_ = true;
     } else {

@@ -31,7 +31,6 @@ bool DitherJobs::Begin(Ditherer& ditherer, std::uint32_t width, std::uint32_t he
 
 void DitherJobs::Cancel() noexcept {
   run_.Cancel();
-  waiting_ = false;
   output_ = {};
   filled_ = 0;
 }
@@ -54,7 +53,6 @@ void DitherJobs::Push(std::span<const std::uint8_t> row) noexcept {
 }
 
 bool DitherJobs::Advance(bool finished, RowSink& sink) noexcept {
-  waiting_ = false;
   if (output_.empty() && filled_ != 0 && (finished || filled_ == limit_)) {
     Submit();
   }
@@ -62,10 +60,9 @@ bool DitherJobs::Advance(bool finished, RowSink& sink) noexcept {
     return false;
   }
   if (run_.Active()) {
-    if (run_.Advance()) {
+    if (run_.Advance(finished || filled_ == limit_)) {
       // Only fill the next buffer while a worker is making progress.
-      waiting_ = run_.Submitted() && (finished || filled_ == limit_);
-      return !run_.Submitted() || waiting_;
+      return !run_.Submitted() || Waiting();
     }
     ditheringUs_ += batch_.timeUs;
   }

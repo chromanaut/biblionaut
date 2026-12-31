@@ -22,6 +22,7 @@
 #include "core/endian.h"
 #include "core/frame.h"
 #include "core/metrics.h"
+#include "core/trace_ids.h"
 #include "core/trace_stream.h"
 #include "crash_fakes.h"
 #include "epub/trace_ids.h"
@@ -679,6 +680,9 @@ TEST(Names, DescribesKnownIdsAndNumbersUnknownOnes) {
   EXPECT_EQ(findFiles.argument, "files");
   EXPECT_EQ(bn::trace_tool::Describe(bn::epub::kSpanPackageRead).argument, "status");
 
+  EXPECT_EQ(bn::trace_tool::Describe(bn::core::kSpanSliceDeadline).argument, "steps");
+  EXPECT_EQ(bn::trace_tool::Describe(bn::hw::kSpanJobRun).argument, "steps");
+  EXPECT_EQ(bn::trace_tool::Describe(bn::reader::kSpanLibraryCovers).name, "library_covers");
   EXPECT_GE(bn::trace_tool::KnownSpanCount(), 12u);
 }
 
@@ -786,6 +790,8 @@ TEST(SlowTurns, ChargesNestedReadsAndPanelWritesOnlyOnceOnTheLoopTask) {
   device.trace.sync.task = 2;
   device.Span(bn::hw::kSpanRefreshFull, 6900, 200);
   device.trace.sync.task = 0;
+  device.Span(bn::core::kSpanJobWait, 7100, 200);
+  device.Span(bn::core::kSpanSliceDeadline, 5250, 3500, 12);
   device.Span(bn::reader::kSpanViewerPage, 5200, 3800);
   device.Span(bn::hw::kSpanPanelWrite, 9100, 600);
   device.Span(bn::reader::kSpanViewerPanel, 9000, 1000);

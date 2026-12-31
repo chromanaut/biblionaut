@@ -10,6 +10,7 @@
 #include <functional>
 #include <optional>
 #include <random>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -22,6 +23,7 @@
 #include "books/listed_book.h"
 #include "books/page_pictures.h"
 #include "books/reading_order.h"
+#include "books/trace_ids.h"
 #include "bundle_builder.h"
 #include "core/block_file.h"
 #include "core/byte_map.h"
@@ -29,12 +31,14 @@
 #include "core/input.h"
 #include "core/slot_file.h"
 #include "core/storage.h"
+#include "core/trace.h"
 #include "epub/bundle.h"
 #include "job_fakes.h"
 #include "library/library_tabs.h"
 #include "picture_books.h"
 #include "reader/page_memory.h"
 #include "test_books.h"
+#include "trace_fakes.h"
 #include "ui/desk.h"
 #include "ui/glyph_panel.h"
 #include "ui/menu.h"
@@ -808,6 +812,19 @@ TEST(LibraryScreen, ShowsTheTitlesOfNewBooksBeforeItMakesTheirCovers) {
   EXPECT_EQ(library.CoversShown(), 3U);
   EXPECT_EQ(library.Shown(3), (RowPicture{.blank = true}));
   EXPECT_TRUE(library.device.Said("library: made 3 covers and found 0 in "));
+}
+
+TEST(LibraryScreen, ProfilesTheShelfIndexSaveTitlesAndCoversOnlyAtLevelThree) {
+  CoverLibrary library(0);
+  bn::test::TraceFixture<1024> trace;
+  library.Visit();
+  library.Settle();
+  std::array<bn::core::TraceRecord, 1024> records{};
+  const auto events = std::span{records}.first(trace.tracer.Drain(records));
+  for (const auto id : {bn::reader::kSpanShelfList, bn::reader::kSpanLibraryIndex, bn::reader::kSpanLibrarySave,
+                        bn::reader::kSpanLibraryTitles, bn::reader::kSpanLibraryCovers}) {
+    EXPECT_EQ(std::ranges::count(events, id, &bn::core::TraceRecord::id) > 0, BN_TRACE_LEVEL >= 3);
+  }
 }
 
 TEST(LibraryScreen, YieldsWhileTheCoverWorkerIsBusyAndCanCancelOrCollectIt) {

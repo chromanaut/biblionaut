@@ -109,7 +109,12 @@
   X(51, kSpanHoldToDispatch, "hold_to_dispatch", "button")                     \
   X(52, kSpanFontMeasure, "font_measure", "opens")                             \
   X(53, kSpanFontLimit, "font_limit", "opens")                                 \
-  X(54, kInstantFontFallback, "font_fallback", "reason")
+  X(54, kInstantFontFallback, "font_fallback", "reason")                       \
+  X(55, kSpanShelfList, "shelf_list", "")                                      \
+  X(56, kSpanLibraryIndex, "library_index", "")                                \
+  X(57, kSpanLibrarySave, "library_save", "")                                  \
+  X(58, kSpanLibraryTitles, "library_titles", "")                              \
+  X(59, kSpanLibraryCovers, "library_covers", "")
 
 namespace bn::reader {
 

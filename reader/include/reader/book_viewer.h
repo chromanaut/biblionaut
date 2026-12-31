@@ -34,6 +34,7 @@
 #include "books/page_route.h"
 #include "books/reading_stats.h"
 #include "books/shelf_importer.h"
+#include "books/work_policy.h"
 #include "core/memory_probe.h"
 #include "core/power.h"
 #include "core/storage.h"
@@ -402,13 +403,13 @@ class BookViewer final : public ui::Screen, private BookMenu::Owner, private Dev
   // Bytes for a page's own pictures (PageMemory::kLetterBytes).
   static constexpr std::size_t kLetterBytes = PageMemory::kLetterBytes;
   // How long Tick() works before it returns.
-  static constexpr std::uint64_t kSliceUs = 20'000;
+  static constexpr std::uint64_t kSliceUs = WorkPolicy::kForegroundUs;
   // Total time across turns to look up saved counts for the other
   // documents in a section before drawing the first footer.
   static constexpr std::uint64_t kSectionRestoreUs = 30'000;
   // How long a turn of laying out the page after the one shown ahead works: a
   // press waits behind it for no longer than this and one step of the pager.
-  static constexpr std::uint64_t kAheadSliceUs = 5'000;
+  static constexpr std::uint64_t kAheadSliceUs = WorkPolicy::kBackgroundUs;
   // How long the viewer shows a page before it saves the page's place: it does
   // not save each of the pages turned one after another, only the page where
   // the turning stops.
@@ -774,8 +775,8 @@ class BookViewer final : public ui::Screen, private BookMenu::Owner, private Dev
   void SaveWhereLeft(bool force = true) noexcept;
   // Saves them once the place of the page shown is due, while a page, the menu
   // or a chapter's import is up. It waits for a panel that is busy, unless the
-  // panel is down, and for a commit.
-  void SaveWhenDue(std::uint64_t now) noexcept;
+  // panel is down, and for a commit. Returns true if it ran the save.
+  bool SaveWhenDue(std::uint64_t now) noexcept;
   // Select the typeface and then resolve the size against that face.
   bool ChooseKept() noexcept;
   // On retry, return whether the viewer recovered settings it could not

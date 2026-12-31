@@ -8,6 +8,8 @@
 #include "books/card_paths.h"
 #include "books/listed_book.h"
 #include "books/stats_store.h"
+#include "books/trace_ids.h"
+#include "books/work_policy.h"
 #include "core/log_line.h"
 #include "core/text.h"
 #include "core/trace.h"  // IWYU pragma: keep (default BN_TRACE_LEVEL)
@@ -144,9 +146,9 @@ void BookShelf::BeginList(const Window& window, const ReadingOrder* order) noexc
 
 std::optional<core::StorageStatus> BookShelf::ListTurn() noexcept {
   constexpr std::size_t kEntries = 16;
-  constexpr std::uint64_t kBudgetUs = 20'000;
-  return core::RunSlice<kEntries>({clock_, clock_.NowUs() + kBudgetUs}, std::optional<core::StorageStatus>{},
-                                  [this] { return ListStep(); });
+  BN_TRACE_PROFILE_SCOPE(kSpanShelfList);
+  return core::RunSlice<kEntries>({clock_, WorkPolicy::Foreground(clock_.NowUs())},
+                                  std::optional<core::StorageStatus>{}, [this] { return ListStep(); });
 }
 
 std::optional<core::StorageStatus> BookShelf::ListStep() noexcept {

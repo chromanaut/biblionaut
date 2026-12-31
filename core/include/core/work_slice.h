@@ -4,6 +4,10 @@
 #include <cstdint>
 
 #include "core/clock.h"
+#include "core/trace.h"  // IWYU pragma: keep (default BN_TRACE_LEVEL)
+#if BN_TRACE_LEVEL >= 3
+#include "core/trace_ids.h"
+#endif
 
 namespace bn::core {
 
@@ -26,12 +30,21 @@ inline constexpr std::size_t kMostStepsPerSlice = 4096;
 template <std::size_t MaxSteps = kMostStepsPerSlice, class Result, class Step>
 [[nodiscard]] Result RunSlice(const Deadline& deadline, Result more, Step step) noexcept {
   static_assert(MaxSteps > 0 && MaxSteps <= kMostStepsPerSlice);
-  for (std::size_t i = 1; i < MaxSteps; ++i) {
+#if BN_TRACE_LEVEL >= 3
+  const std::uint32_t start = TraceNow();
+#endif
+  for (std::size_t i = 1;; ++i) {
     const Result result = step();
-    if (result != more || deadline.Reached()) {
+    // A step that stops on the last visit still stopped of its own accord.
+    // Neither a stop nor the count limit needs another clock read.
+    const bool stopped = result != more;
+    if (stopped || i == MaxSteps || deadline.Reached()) {
+#if BN_TRACE_LEVEL >= 3
+      const SpanId reason = stopped ? kSpanSliceStop : i == MaxSteps ? kSpanSliceLimit : kSpanSliceDeadline;
+      TraceSpanSince(reason, start, static_cast<std::uint32_t>(i));
+#endif
       return result;
     }
   }
-  return step();
 }
 }  // namespace bn::core

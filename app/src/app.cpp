@@ -6,6 +6,7 @@
 #include <utility>
 
 #include "books/trace_ids.h"
+#include "books/work_policy.h"
 #include "core/log_line.h"
 #include "core/metrics.h"
 #include "settings/version.h"
@@ -26,6 +27,7 @@ constexpr int kMaxCrashPiecesPerTick = 4;
 constexpr int kMaxInputEventsPerTick = 16;
 
 core::Counter appTicks{"app_ticks"};
+core::Counter turnYields{"turn_yields"};
 core::Counter turnsOver5Ms{"turns_over_5ms"};
 core::Counter turnsOver20Ms{"turns_over_20ms"};
 core::Gauge turnTime{"turn_us"};
@@ -227,11 +229,15 @@ bool App::WorkWaiting() const noexcept {
 
 std::uint64_t App::PauseUs() noexcept {
   const std::uint64_t now = services_.clock.NowUs();
-  if (!WorkWaiting() || now - lastPauseUs_ >= kLongestRunUs) {
-    lastPauseUs_ = now;
-    return kTurnPauseUs;
+  const auto pause = WorkPolicy::NextPause(WorkWaiting(), now - lastPauseUs_);
+  if (pause == WorkPolicy::Pause::kNone) {
+    return 0;
   }
-  return 0;
+  if (pause == WorkPolicy::Pause::kYield) {
+    turnYields.Add();
+  }
+  lastPauseUs_ = now;
+  return kTurnPauseUs;
 }
 
 void App::Tick() noexcept {

@@ -89,15 +89,15 @@ struct S3PanelShape {
 // the start of a frame, the gate driver skips the four outputs before the
 // panel's first row, as M5GFX starts a frame on this panel (THIRD_PARTY.md).
 // Four frames move a pixel from white to black, and eight from black to
-// white, as the T5's first light found (docs/t5.md). The grays' two and four
-// frames are a first guess at a third and two thirds of the way to white,
-// which nobody has measured on the T5 or the PaperS3.
+// white, as the T5's first light found. One frame toward white makes a black
+// pixel dark gray, and two make it light gray, as measured on the T5
+// (docs/t5.md, The grays). Nobody has measured the PaperS3's.
 inline constexpr S3PanelShape kEd047tc1{.width = 960,
                                         .rows = 540,
                                         .rowPadding = 8,
                                         .clockHz = 16'000'000,
                                         .timing = {.rowUs = 50, .gapUs = 2, .rowsBeforeFirst = 4},
-                                        .frames = {.toBlack = 4, .darkGray = 2, .lightGray = 4},
+                                        .frames = {.toBlack = 4, .darkGray = 1, .lightGray = 2, .toWhite = 8},
                                         .order = PixelOrder::kFirstHighest};
 
 class S3PanelBus final : public PanelLines {

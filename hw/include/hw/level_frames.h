@@ -107,6 +107,9 @@ struct LevelFrameCounts {
   std::uint16_t toBlack = 0;    // From white to black.
   std::uint16_t darkGray = 0;   // From black toward white, to dark gray.
   std::uint16_t lightGray = 0;  // From black toward white, to light gray: more than to dark gray.
+  // From black to white in a fast refresh, leaving no trace of the black: at
+  // least toBlack and lightGray together, which the refresh lasts anyway.
+  std::uint16_t toWhite = 0;
 };
 
 // The phases of one refresh, in order.
@@ -137,7 +140,8 @@ class LevelPhases {
 // those becoming black or gray toward black, and those becoming white toward
 // white. Then `darkGray` frames drive those becoming white or either gray
 // toward white, and the rest of `lightGray` frames drive those becoming
-// white or light gray.
+// white or light gray. The rest of `toWhite` frames drive only those becoming
+// white.
 //
 // Half and full: drive every pixel toward black and then toward white, for
 // four frames each (half) or ten each (full), which leaves no trace of the

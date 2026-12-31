@@ -59,6 +59,9 @@ constexpr LevelTable kChangesUp = TableOf([](std::uint32_t from, std::uint32_t t
 constexpr LevelTable kChangesToLightUp = TableOf([](std::uint32_t from, std::uint32_t to) {
   return from != to && (to == kLightGrayLevel || to == kWhiteLevel) ? Drive::kWhite : Drive::kNone;
 });
+constexpr LevelTable kChangesToWhite = TableOf([](std::uint32_t from, std::uint32_t to) {
+  return from != to && to == kWhiteLevel ? Drive::kWhite : Drive::kNone;
+});
 
 // How many frames a half refresh and a full one drive every pixel toward
 // black, and then toward white.
@@ -136,9 +139,11 @@ LevelPhases LevelPhasesFor(core::RefreshMode mode, const LevelFrameCounts& count
   const auto lightAfterDark =
       static_cast<std::uint16_t>(counts.lightGray > counts.darkGray ? counts.lightGray - counts.darkGray : 0);
   if (mode == core::RefreshMode::kFast) {
+    const int whiteAfterLight = counts.toWhite - counts.toBlack - counts.darkGray - lightAfterDark;
     return {{kChangesTowardBlackOrWhite, counts.toBlack},
             {kChangesUp, counts.darkGray},
-            {kChangesToLightUp, lightAfterDark}};
+            {kChangesToLightUp, lightAfterDark},
+            {kChangesToWhite, static_cast<std::uint16_t>(std::max(0, whiteAfterLight))}};
   }
   const std::uint16_t clear = mode == core::RefreshMode::kHalf ? kHalfClearFrames : kFullClearFrames;
   return {{kAllBlack, clear},

@@ -181,17 +181,16 @@ constexpr std::array<DeviceProfile, 6> kDevices = {{
      // The firmware acts as the panel's controller, and keeps the picture
      // shown and the next one in four levels (hw/t5/panel_controller.h).
      .config = kT5Config,
-     // How long the caller waits, calculated: one capture of the book viewer
-     // on a T5 measured each refresh until the voltages were down (a fast
-     // refresh took 477 to 504 ms, a half refresh 743 to 751, a full refresh
-     // 1,122), and the last 180 ms or so of that, while the voltages fall,
-     // comes after the refresh is reported finished. Each refresh raises and
+     // How long the caller waits, measured in one capture of the book viewer
+     // on a T5: a fast refresh took 303 to 315 ms, a half refresh 494 and
+     // 509, a full refresh 876. The voltages take another 184 ms to fall
+     // after the refresh is reported finished. Each refresh raises and
      // lowers the voltages itself, so nothing is left to switch off, and the
      // panel has no gray pass. The simulation does not make a refresh that is
      // requested while the voltages fall wait for them.
-     .times = {.fullRefreshUs = 942'000,
-               .halfRefreshUs = 567'000,
-               .fastRefreshUs = 310'000,
+     .times = {.fullRefreshUs = 876'000,
+               .halfRefreshUs = 501'000,
+               .fastRefreshUs = 307'000,
                .grayRefreshUs = 0,
                .powerOffUs = 0},
      // It has no gray pass.

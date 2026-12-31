@@ -12,6 +12,7 @@ The viewer then loads that chapter's saved count before the first drawing step, 
 The first drawing step copies the lines from the finder and starts the viewer's usual renderer.
 From then until the drawing is taken or discarded, the finder [keeps the faces](page-finder.md#the-faces-of-a-page-drawn-ahead) that the drawing is in.
 Later turns finish the text and pictures, then offer the drawing to the panel.
+The viewer passes the same deadline to drawing and to [making pictures](page-pictures.md#memory-and-work).
 A panel that declines a write ahead still leaves a complete drawing for the viewer to use.
 Only a completed write can supply the spare page while an import borrows the page memory.
 

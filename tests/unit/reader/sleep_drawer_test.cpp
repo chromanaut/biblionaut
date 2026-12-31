@@ -220,7 +220,7 @@ struct Fixture {
   bn::test::TraceFixture<64> trace;
   bn::test::FakeSink sink;
   bn::core::TraceStream stream{trace.tracer, sink};
-  SleepDrawer drawer{clock, stream, menuDrawer, panel};
+  SleepDrawer drawer{stream, menuDrawer, panel};
   int steps = 0;
 };
 

@@ -22,11 +22,7 @@ bool SleepDrawer::BeginCover(const epub::Bundle& bundle) noexcept {
 
 SleepDrawer::Drawn SleepDrawer::Step(const Page& page, std::uint64_t until) noexcept {
   if (making_) {
-    bool more = true;
-    do {
-      more = page.pictures.Step();
-    } while (more && clock_.NowUs() < until);
-    return more ? Drawn::kWorking : Drawn::kMade;
+    return page.pictures.MakeUntil(until) ? Drawn::kWorking : Drawn::kMade;
   }
   if (search_.Step(page.bundle)) {
     return Drawn::kWorking;

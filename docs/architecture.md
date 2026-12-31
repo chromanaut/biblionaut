@@ -201,6 +201,22 @@ Cancellation can wait for the current step, so a job needs short steps and must 
 On S3 and S31 book viewer builds, `-DBN_PICTURE_JOBS=ON` enables the worker for [dithering pictures](pictures.md#dithering-on-the-second-core).
 The reader keeps control of navigation, storage and display requests.
 
+Use [JobRun](../core/include/core/job_run.h) for a job that can also run on the application task.
+Declare it after the job and buffers it borrows so that it cancels before they go away.
+If the slot is taken, each call to `Advance` runs one local step and leaves the other client's job alone.
+A submitted job can finish while its owner processes an earlier buffer.
+If there is no useful work left until completion, return to the loop so it can process input.
+The loop can wait for the result when the executor promises to wake it (`WakesLoop`).
+The desktop and cooperative executors need another turn to collect the result.
+
+For work on the application task, [RunSlice](../core/include/core/work_slice.h) calls one step at a time.
+The caller passes the turn's absolute deadline and the result that means another step can run.
+The first step always runs.
+A different result, the deadline or a limit of 4,096 steps ends the slice.
+Keep state in the caller and choose a unit of work small enough for input to wait through it.
+The deadline is checked between steps.
+It cannot interrupt a slow read or a long callback.
+
 The desktop defaults to a single thread.
 With `BN_PICTURE_JOBS=1`, the [desktop worker](../hw/desktop/job_worker.cpp) runs jobs on a second thread and the main loop keeps its usual turn interval.
 

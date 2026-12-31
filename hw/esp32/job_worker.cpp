@@ -23,6 +23,7 @@ static_assert(configNUMBER_OF_CORES == 2);
 // Below touch and panel refresh. Block on every handoff when idle.
 class DeviceWorker final : public core::JobWorker {
  public:
+  bool WakesLoop() const noexcept override { return true; }
   bool Start() noexcept {
     return task_ != nullptr ||
            xTaskCreatePinnedToCore(Run, "bn_jobs", 4096, this, tskIDLE_PRIORITY + 1, &task_, 1) == pdPASS;

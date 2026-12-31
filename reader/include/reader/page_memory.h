@@ -73,6 +73,7 @@ class PageMemory {
 
   // The page's pictures and its own pictures' bytes, once Allocate() has
   // succeeded.
+  bool PictureJobWillWake() const noexcept { return pictures_ && pictures_->JobWillWake(); }
   PagePictures& Pictures() noexcept { return *pictures_; }
   // Before startup only. Share the existing allocation with a page
   // glyph source. Both spans expire when the panel returns its memory.

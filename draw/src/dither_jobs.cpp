@@ -30,10 +30,8 @@ bool DitherJobs::Begin(Ditherer& ditherer, std::uint32_t width, std::uint32_t he
 }
 
 void DitherJobs::Cancel() noexcept {
-  if (pending_) {
-    executor_.Cancel();
-    pending_ = false;
-  }
+  run_.Cancel();
+  waiting_ = false;
   output_ = {};
   filled_ = 0;
 }
@@ -42,7 +40,7 @@ void DitherJobs::Submit() noexcept {
   output_ = std::span(buffers_[filling_]).first(filled_);
   batch_.left = output_;
   batch_.timeUs = 0;
-  pending_ = executor_.Submit(batch_);
+  run_.Start();
   filling_ ^= 1U;
   filled_ = 0;
 }
@@ -56,23 +54,18 @@ void DitherJobs::Push(std::span<const std::uint8_t> row) noexcept {
 }
 
 bool DitherJobs::Advance(bool finished, RowSink& sink) noexcept {
+  waiting_ = false;
   if (output_.empty() && filled_ != 0 && (finished || filled_ == limit_)) {
     Submit();
   }
   if (output_.empty()) {
     return false;
   }
-  if (pending_) {
-    if (executor_.Advance()) {
-      return finished || filled_ == limit_;
-    }
-    pending_ = false;
-    ditheringUs_ += batch_.timeUs;
-  } else if (!batch_.left.empty()) {
-    // The executor declined the job. Keep the same error history and
-    // make progress locally, without collecting another client's job.
-    if (batch_.Step()) {
-      return true;
+  if (run_.Active()) {
+    if (run_.Advance()) {
+      // Only fill the next buffer while a worker is making progress.
+      waiting_ = run_.Submitted() && (finished || filled_ == limit_);
+      return !run_.Submitted() || waiting_;
     }
     ditheringUs_ += batch_.timeUs;
   }

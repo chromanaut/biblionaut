@@ -119,6 +119,12 @@ If `PagePictures` cannot open that file, it leaves the drawing blank.
 
 ## Memory and work
 
+`MakeUntil()` advances at least one step and returns whether the picture needs another turn.
+It stops at the deadline or when the worker has a batch and the next buffer is full or the image has ended.
+A busy executor leaves the caller to advance the batch locally.
+The viewer can wait for a wakeup only when the executor accepted the batch and promises to wake it.
+The current page, a page drawn ahead and the sleep cover all use the same rule.
+
 Reading a page's pictures from the cache allocates about 4.5 KB: the buffer in which the cache gathers its sectors into 4 KB reads, and one row in the cache's format.
 Making a picture that the cache does not have allocates about 106 KB more:
 

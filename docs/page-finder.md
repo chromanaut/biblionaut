@@ -148,6 +148,7 @@ In this trial a step can wait for the font worker and exceed the viewer's turn b
 `SeekStep()` and `PagingDone()` each report the state of the search: still searching, the pager laying out the page, the page found, a note found, a chapter that has not been imported yet, no further chapter in the direction of the search, or a page that cannot be laid out again.
 When the finder cannot read, open or lay out a chapter, it logs a line that states the reason.
 The viewer steps the finder for a turn's worth of time, about 20 ms, and times opening a chapter and paging separately, as the page's log line reports them.
+The finder uses the same [deadline check](architecture.md#the-job-executor) for the neighboring pages and the page count.
 
 ## Its limits
 

@@ -10,6 +10,7 @@
 #endif
 
 #include "core/inflate.h"
+#include "core/work_slice.h"
 #include "epub/book_bundle.h"
 #include "epub/package.h"
 #include "reader/gray_rows.h"
@@ -53,7 +54,9 @@ PagePictures::PagePictures(core::Storage& storage, core::Clock& clock, std::stri
 
 #ifdef BN_PICTURE_JOBS
 void PagePictures::UseJobs(core::JobExecutor& jobs) noexcept {
-  jobs_.reset(new (std::nothrow) draw::DitherJobs(jobs, &clock_));
+  if (!jobs_) {
+    jobs_.reset(new (std::nothrow) draw::DitherJobs(jobs, &clock_));
+  }
 }
 #endif
 
@@ -354,6 +357,17 @@ void PagePictures::BeginMaking() noexcept {
   at_ = 0;
   making_ = Making::kRecord;
   makingOn_ = Any();
+}
+
+bool PagePictures::MakeUntil(std::uint64_t until) noexcept {
+  (void)core::RunSlice({clock_, until}, true, [this] {
+#ifdef BN_PICTURE_JOBS
+    return Step() && !(jobs_ && jobs_->Waiting());
+#else
+    return Step();
+#endif
+  });
+  return makingOn_;
 }
 
 bool PagePictures::Step() noexcept {

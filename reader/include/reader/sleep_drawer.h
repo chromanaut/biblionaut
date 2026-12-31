@@ -4,7 +4,6 @@
 #include <cstdint>
 #include <optional>
 
-#include "core/clock.h"
 #include "core/power.h"
 #include "core/trace_stream.h"
 #include "epub/bundle.h"
@@ -60,9 +59,9 @@ class SleepDrawer final {
     kPlain,    // It drew the plain page instead.
   };
 
-  // All four must outlast it.
-  SleepDrawer(core::Clock& clock, core::TraceStream& stream, ui::MenuDrawer& drawer, ui::GlyphPanel& panel) noexcept
-      : clock_(clock), stream_(stream), drawer_(drawer), panel_(panel) {}
+  // All three must outlast it.
+  SleepDrawer(core::TraceStream& stream, ui::MenuDrawer& drawer, ui::GlyphPanel& panel) noexcept
+      : stream_(stream), drawer_(drawer), panel_(panel) {}
 
   // Begins looking for the cover. False, with the reason logged and nothing
   // drawn, where no book with pictures is open.
@@ -85,7 +84,6 @@ class SleepDrawer final {
   // for it.
   bool BeginMaking(const Page& page, std::uint16_t number) noexcept;
 
-  core::Clock& clock_;
   core::TraceStream& stream_;
   ui::MenuDrawer& drawer_;
   ui::GlyphPanel& panel_;

@@ -520,6 +520,9 @@ So the viewer imports chapters while the reader reads:
 
 Nothing in the viewer waits.
 In each turn of the loop the viewer works for about 20 ms.
+The [shared loop for a turn](architecture.md#the-job-executor) checks the deadline between steps.
+When a picture needs a worker to finish, the viewer returns to input handling.
+A worker that can wake the loop lets it pause between turns while the viewer still reports that it is busy.
 It divides its work into small pieces:
 
 - it opens a bundle and a chapter in steps, a turn's worth at a time;

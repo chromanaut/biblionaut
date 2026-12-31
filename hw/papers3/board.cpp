@@ -11,8 +11,10 @@
 #include <utility>
 
 #include "core/power.h"
+#include "esp32/bare_i2c_pins.h"
 #include "esp32/board_clock.h"
 #include "esp32/bring_up.h"
+#include "esp32/crash_action.h"
 #include "esp32/loop.h"
 #include "hw/platform.h"
 #include "papers3/power.h"
@@ -27,10 +29,6 @@ constexpr gpio_num_t kPinClock = GPIO_NUM_42;
 // The board's name, which the shared functions put at the start of each
 // line they log (esp32/bring_up.h).
 constexpr const char* kBoard = "PaperS3";
-
-// The panel's power pins (board.h), each low while the panel is off.
-constexpr gpio_num_t kPinPanelLogic = GPIO_NUM_45;  // EPD_PWR.
-constexpr gpio_num_t kPinPanelHigh = GPIO_NUM_46;   // BST_EN.
 
 // The clock: a BM8563, whose registers are a PCF8563's.
 constexpr std::uint8_t kClock = 0x51;
@@ -59,19 +57,33 @@ bool MotionAnswers() noexcept {
 bool LooksLikePaperS3() noexcept { return I2cClockAnswers(bus, kClock) && MotionAnswers(); }
 
 // Holds the panel's two power pins low, as outputs whose level can also be
-// read back (SayPanelPins()), also while the chip is in light sleep.
+// read back (SayPanelPins()), also while the chip is in light sleep. The last
+// run may have left both high, so they fall in the order in which a refresh
+// lowers them (papers3/panel.h).
 void HoldPanelOff() noexcept {
   gpio_config_t config = {};
-  config.pin_bit_mask =
-      (1ULL << unsigned{std::to_underlying(kPinPanelLogic)}) | (1ULL << unsigned{std::to_underlying(kPinPanelHigh)});
+  config.pin_bit_mask = (1ULL << unsigned{std::to_underlying(kPaperS3PanelLogic)}) |
+                        (1ULL << unsigned{std::to_underlying(kPaperS3PanelHighVoltages)});
   config.mode = GPIO_MODE_INPUT_OUTPUT;
-  gpio_set_level(kPinPanelLogic, 0);
-  gpio_set_level(kPinPanelHigh, 0);
+  gpio_set_level(kPaperS3PanelHighVoltages, 0);
+  esp_rom_delay_us(kPaperS3HighVoltagesDownUs);
+  gpio_set_level(kPaperS3PanelLogic, 0);
   gpio_config(&config);
-  gpio_set_level(kPinPanelLogic, 0);
-  gpio_set_level(kPinPanelHigh, 0);
-  KeepPinThroughSleep(kPinPanelLogic);
-  KeepPinThroughSleep(kPinPanelHigh);
+  gpio_set_level(kPaperS3PanelHighVoltages, 0);
+  gpio_set_level(kPaperS3PanelLogic, 0);
+  KeepPinThroughSleep(kPaperS3PanelLogic);
+  KeepPinThroughSleep(kPaperS3PanelHighVoltages);
+}
+
+// Lowers the panel's two power pins in a crash (esp32/crash_action.h), in the
+// same order. They keep their levels through the restart, and the panel would
+// stay driven until the firmware starts again and finds the board. It lowers
+// them whether or not one is high: that takes no transfer, and does nothing to
+// a pin that is low.
+void LowerPanelPinsInCrash() noexcept {
+  LowerPinInCrash(kPaperS3PanelHighVoltages);
+  esp_rom_delay_us(kPaperS3HighVoltagesDownUs);
+  LowerPinInCrash(kPaperS3PanelLogic);
 }
 
 i2c_master_bus_handle_t Look() noexcept {
@@ -89,6 +101,7 @@ i2c_master_bus_handle_t Look() noexcept {
     return nullptr;
   }
   HoldPanelOff();
+  SetCrashAction(&LowerPanelPinsInCrash);
   // The bus rests with both lines high, partly by the chip's own pull-ups,
   // which light sleep would switch off. A line that then sank would look to
   // the parts on the bus like the start of a transfer.
@@ -152,8 +165,8 @@ void SayPower() noexcept {
 
 void SayPanelPins() noexcept {
   esp_rom_printf("PaperS3: panel's power pins: logic (GPIO45) %s, high voltages (GPIO46) %s\n",
-                 gpio_get_level(kPinPanelLogic) == 0 ? "low, off" : "HIGH",
-                 gpio_get_level(kPinPanelHigh) == 0 ? "low, off" : "HIGH");
+                 gpio_get_level(kPaperS3PanelLogic) == 0 ? "low, off" : "HIGH",
+                 gpio_get_level(kPaperS3PanelHighVoltages) == 0 ? "low, off" : "HIGH");
 }
 
 }  // namespace

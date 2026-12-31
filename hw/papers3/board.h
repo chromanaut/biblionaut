@@ -1,5 +1,7 @@
 #pragma once
 
+#include <driver/gpio.h>
+
 #include <array>
 #include <cstdint>
 
@@ -32,9 +34,18 @@ namespace bn::hw {
 //
 // When it detects a PaperS3, it makes GPIO45 and GPIO46 outputs held low,
 // so that the panel stays without power, as the board's pull-downs already
-// keep it, also while the chip is in light sleep. Call it first from one
-// task, before other tasks can call it.
+// keep it, also while the chip is in light sleep. From then on, a crash
+// lowers both before the firmware restarts. Call it first from one task,
+// before other tasks can call it.
 extern const I2cBoard kPaperS3Board;
+
+// The panel's power pins, each low while the panel is off. A restart of the
+// processor leaves them as they were.
+inline constexpr gpio_num_t kPaperS3PanelLogic = GPIO_NUM_45;         // EPD_PWR: logic, XOE and MODE1.
+inline constexpr gpio_num_t kPaperS3PanelHighVoltages = GPIO_NUM_46;  // BST_EN.
+// The time between switching off the high voltages and the logic, as M5GFX
+// waits on this board.
+inline constexpr std::uint32_t kPaperS3HighVoltagesDownUs = 10;
 
 // The addresses at which the touch controller may answer, in the order in
 // which the input and the startup report try them (parts/gt911.h).

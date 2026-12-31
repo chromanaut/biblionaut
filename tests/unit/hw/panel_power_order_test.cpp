@@ -16,6 +16,10 @@
 #include "core/frame.h"
 #include "device_config.h"
 #include "devices.h"
+#include "esp32/bare_i2c_pins.h"
+#include "esp32/board_clock.h"
+#include "esp32/bring_up.h"
+#include "esp32/crash_action.h"
 #include "hw/level_panel.h"
 #include "idf_model.h"
 #include "metalio4plus/board.h"
@@ -39,8 +43,17 @@
 // or of the PaperS3's two power pins, in order. They also stop the bus in the
 // middle of a refresh, of the Metalio's measurement of VCOM and of the T5's
 // first light.
+//
+// The tests stand in for each board's board.cpp, so that one program can be in
+// each board in turn. The PaperS3's is compiled too, with its board under
+// another name (tests/CMakeLists.txt), for what it does as it finds the board
+// and in a crash.
 
 namespace bn::hw {
+
+// The PaperS3 as its own board.cpp finds it.
+extern const I2cBoard kBuiltPaperS3Board;
+
 namespace {
 
 namespace idf = test::idf;
@@ -62,6 +75,8 @@ std::uint64_t driversOffAtUs = 0;
 // What the Metalio's keys read next: 0 for a line whose key is down. Each
 // press is read once.
 std::uint8_t keys = 0xFF;
+// What the PaperS3's board.cpp has the crash handler do first.
+void (*crashAction)() noexcept = nullptr;
 // Whether the T5's user key is down. It goes down and up again at each read,
 // so first light finds a press whenever it waits for one.
 bool t5KeyDown = false;
@@ -245,6 +260,78 @@ TEST_F(PanelPowerOrder, DrivesTheMetalio4PlussPanelOnlyBetweenTheVoltagesUpAndDo
 TEST_F(PanelPowerOrder, DrivesThePaperS3sPanelOnlyBetweenTheVoltagesUpAndDown) {
   board = Board::kPaperS3;
   EXPECT_EQ(Refresh(PaperS3Panel()), (Steps{"logic high", "boost high", "rows", "boost low", "logic low"}));
+}
+
+// Light and dark on a page depend on how far the voltages have risen as its
+// first frame goes out.
+TEST_F(PanelPowerOrder, GivesThePaperS3sHighVoltagesTheSameTimeToRiseWhereverTheTickFalls) {
+  constexpr std::uint64_t kTickUs = 10'000;
+  board = Board::kPaperS3;
+  S3PanelController& panel = PaperS3Panel();
+  for (const std::uint64_t intoTickUs : {0U, 2'500U, 5'000U, 9'000U, 9'800U, 9'899U, 9'900U}) {
+    SCOPED_TRACE(intoTickUs);
+    std::uint64_t boostUs = 0;
+    std::uint64_t firstRowUs = 0;
+    idf::Hw().pinChanged = [&boostUs](int pin, bool high) {
+      boostUs = pin == GPIO_NUM_46 && high ? idf::NowUs() : boostUs;
+    };
+    idf::Hw().rowSent = [&firstRowUs](std::span<const std::uint8_t> /*row*/) {
+      firstRowUs = firstRowUs == 0 ? idf::NowUs() : firstRowUs;
+      return 15;
+    };
+    ASSERT_TRUE(panel.Start());
+    idf::WaitUs(2 * kTickUs + intoTickUs - (idf::NowUs() % kTickUs));
+    ASSERT_TRUE(panel.StartRefresh(core::RefreshMode::kFast));
+    while (panel.Busy()) {
+      idf::WaitUs(10'000);
+    }
+    EXPECT_GE(firstRowUs - boostUs, 10'000U);
+    EXPECT_LE(firstRowUs - boostUs, 10'100U);
+  }
+}
+
+TEST_F(PanelPowerOrder, SwitchesThePaperS3sPanelOffAsItFindsTheBoardAndInACrash) {
+  board = Board::kPaperS3;
+  // The last run stopped in a refresh, and a restart of the processor leaves
+  // the pins as they were.
+  gpio_set_level(GPIO_NUM_45, 1);
+  gpio_set_level(GPIO_NUM_46, 1);
+  model.steps.clear();
+  std::uint64_t boostLowUs = 0;
+  std::uint64_t logicLowUs = 0;
+  idf::Hw().pinChanged = [&, note = idf::Hw().pinChanged](int pin, bool high) {
+    note(pin, high);
+    boostLowUs = pin == GPIO_NUM_46 ? idf::NowUs() : boostLowUs;
+    logicLowUs = pin == GPIO_NUM_45 ? idf::NowUs() : logicLowUs;
+  };
+  idf::Hw().i2cRead = [](std::uint8_t /*reg*/, std::uint8_t& value) {
+    value = 0x24;  // The motion sensor's chip ID, and 24 seconds on the clock.
+    return true;
+  };
+  ASSERT_TRUE(kBuiltPaperS3Board.Found());
+  EXPECT_EQ(model.steps, (Steps{"boost low", "logic low"}));
+  EXPECT_GE(logicLowUs - boostLowUs, 10U);
+
+  ASSERT_NE(crashAction, nullptr);
+  S3PanelController& panel = PaperS3Panel();
+  ASSERT_TRUE(panel.Start());
+  model.steps.clear();
+  bool lowAfterCrash = false;
+  idf::Hw().rowSent = [&, sent = std::size_t{0}](std::span<const std::uint8_t> /*row*/) mutable {
+    ++rows;
+    if (++sent == 1'000) {
+      crashAction();
+      lowAfterCrash = !idf::Driven(GPIO_NUM_45) && !idf::Driven(GPIO_NUM_46);
+      EXPECT_EQ(model.steps, (Steps{"logic high", "boost high", "rows", "boost low", "logic low"}));
+      EXPECT_GE(logicLowUs - boostLowUs, 10U);
+    }
+    return 15;
+  };
+  ASSERT_TRUE(panel.StartRefresh(core::RefreshMode::kFast));
+  while (panel.Busy()) {
+    idf::WaitUs(10'000);
+  }
+  EXPECT_TRUE(lowAfterCrash);
 }
 
 TEST_F(PanelPowerOrder, SwitchesOffInTheUsualOrderSoonAfterTheBusStops) {
@@ -451,6 +538,18 @@ const I2cBoard kPaperS3Board{[]() noexcept -> i2c_master_bus_handle_t {
   gpio_set_level(GPIO_NUM_46, 0);
   return TestBus();
 }};
+
+// What the PaperS3's board.cpp uses of the shared code for a board.
+i2c_master_bus_handle_t NewBoardI2cBus(gpio_num_t /*data*/, gpio_num_t /*clock*/) noexcept { return TestBus(); }
+bool I2cClockAnswers(i2c_master_bus_handle_t bus, std::uint8_t address) noexcept {
+  std::uint8_t seconds = 0;
+  return ReadI2cPart(bus, address, 0x02, &seconds, 1);
+}
+void SetCrashAction(void (*action)() noexcept) noexcept { crashAction = action; }
+void LowerPinInCrash(gpio_num_t pin) noexcept { (void)gpio_set_level(pin, 0); }
+void SayI2cAnswering(const char* /*board*/, i2c_master_bus_handle_t /*bus*/) noexcept {}
+void SayPsram(const char* /*board*/) noexcept {}
+void StartBoardClock(const char* /*board*/, i2c_master_bus_handle_t /*bus*/) noexcept {}
 
 const DeviceConfig& SystemDevice() noexcept {
   if (idf::InT5()) {

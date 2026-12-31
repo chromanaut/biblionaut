@@ -12,6 +12,8 @@ struct i2c_master_dev_t;
 using i2c_master_bus_handle_t = i2c_master_bus_t*;
 using i2c_master_dev_handle_t = i2c_master_dev_t*;
 
+esp_err_t i2c_del_master_bus(i2c_master_bus_handle_t bus);
+
 struct i2c_device_config_t {
   std::uint16_t device_address;
   std::uint32_t scl_speed_hz;

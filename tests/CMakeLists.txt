@@ -329,6 +329,7 @@ if(NOT MSVC)
       ${PROJECT_SOURCE_DIR}/hw/panel/level_frames.cpp
       ${PROJECT_SOURCE_DIR}/hw/panel/level_panel.cpp
       ${PROJECT_SOURCE_DIR}/hw/panel/touch_turns.cpp
+      ${PROJECT_SOURCE_DIR}/hw/papers3/board.cpp
       ${PROJECT_SOURCE_DIR}/hw/papers3/panel.cpp
       ${PROJECT_SOURCE_DIR}/hw/papers3/power.cpp
       ${PROJECT_SOURCE_DIR}/hw/parts/bq27220.cpp
@@ -348,6 +349,11 @@ if(NOT MSVC)
     LIBS bn_core)
   target_include_directories(panel_tests PRIVATE ${PROJECT_SOURCE_DIR}/hw ${PROJECT_SOURCE_DIR}/hw/include)
   target_include_directories(panel_tests SYSTEM PRIVATE support/panel_idf)
+  # A board looks for its parts once, and the tests are in one board after
+  # another, so most of them stand in for kPaperS3Board
+  # (unit/hw/panel_power_order_test.cpp).
+  set_source_files_properties(${PROJECT_SOURCE_DIR}/hw/papers3/board.cpp PROPERTIES
+    COMPILE_DEFINITIONS kPaperS3Board=kBuiltPaperS3Board)
 endif()
 
 # The inputs of the T5, the PaperS3 and the Metalio E-Ink 4 Plus, and that

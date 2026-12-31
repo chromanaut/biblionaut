@@ -655,6 +655,7 @@ void esp_deep_sleep_start() {
 
 // I2C.
 
+esp_err_t i2c_del_master_bus(i2c_master_bus_handle_t /*bus*/) { return ESP_OK; }
 esp_err_t i2c_master_bus_add_device(i2c_master_bus_handle_t bus, const i2c_device_config_t* config,
                                     i2c_master_dev_handle_t* device) {
   return bn::hw::AddI2cPart(bus, static_cast<std::uint8_t>(config->device_address), *device) ? ESP_OK : ESP_FAIL;

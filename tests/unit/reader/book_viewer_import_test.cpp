@@ -19,6 +19,7 @@
 #include "epub/bundle.h"
 #include "epub/chapter_import.h"
 #include "epub/memory_budget.h"
+#include "input_fakes.h"
 #include "job_fakes.h"
 #include "memory_fakes.h"
 #include "reader/book_viewer.h"
@@ -688,6 +689,33 @@ TEST(BookViewer, ReportsThatAChapterIsBeingImportedOnceTheImportHasTakenASecond)
       "book: chapter 2: importing it is taking a while: the viewer shows the note that it is being imported"));
   EXPECT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kNone);
   EXPECT_EQ(fixture.viewer->Lines().size(), 5U);
+}
+
+TEST(BookViewer, ReturnsFromAFastImportForInputBeforeFinishingTheChapter) {
+  bn::test::FakeInput input;
+  Fixture fixture;
+  fixture.EpubBook("book", "/books/book.epub", 2, 5, {0});
+  fixture.Start();
+  fixture.Settle();
+  fixture.viewer->WatchInput(input);
+  fixture.Press(Button::kDown);
+  for (int turn = 0; turn < 100 && !fixture.viewer->Importing(); ++turn) {
+    fixture.viewer->Tick();
+  }
+  ASSERT_TRUE(fixture.viewer->Importing());
+  // Input arrives after the loop drained its queue. The entire small
+  // chapter would otherwise fit in this turn.
+  input.Press(Button::kUp, fixture.clock.now);
+  fixture.viewer->Tick();
+  ASSERT_TRUE(fixture.viewer->Importing());
+  bn::core::InputEvent event{};
+  ASSERT_TRUE(input.Next(event));
+  fixture.viewer->OnInput(event);
+  fixture.Settle();
+  EXPECT_TRUE(fixture.Said("book: a press the other way cancels the chapter's import"));
+  EXPECT_EQ(fixture.StateOf("book", 1), ChapterState::kNotImported);
+  fixture.Go(Button::kDown);
+  EXPECT_EQ(fixture.Where(), "chapter 2 at 0+0");
 }
 
 TEST(BookViewer, CancelsAChapterImportForAPressTheOtherWay) {

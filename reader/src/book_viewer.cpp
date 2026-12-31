@@ -976,6 +976,7 @@ void BookViewer::Tick() noexcept {
       TakeOver()) {
     return;
   }
+  const core::Deadline foreground{clock_, until, pendingInput_};
   const auto tickPanel = [this, until](bool hurried) {
     BN_TRACE_PROFILE_SCOPE(kSpanViewerPanel);
     return panel_.Tick(until, hurried);
@@ -1050,7 +1051,7 @@ void BookViewer::Tick() noexcept {
 
     case Phase::kOpeningBook: {
       BN_TRACE_PROFILE_SCOPE(kSpanViewerOpen);
-      const bool more = core::RunSlice({clock_, until}, true, [this] { return shelf_.OpenStep(); });
+      const bool more = core::RunSlice(foreground, true, [this] { return shelf_.OpenStep(); });
       times_.openUs += clock_.NowUs() - now;
       if (!more) {
         BookOpened(until);
@@ -1060,7 +1061,7 @@ void BookViewer::Tick() noexcept {
 
     case Phase::kSeeking: {
       BN_TRACE_PROFILE_SCOPE(kSpanViewerSeek);
-      (void)core::RunSlice({clock_, until}, Phase::kSeeking, [this] {
+      (void)core::RunSlice(foreground, Phase::kSeeking, [this] {
         Looked(finder_.SeekStep());
         return phase_;
       });
@@ -1074,7 +1075,7 @@ void BookViewer::Tick() noexcept {
         return;
       }
       BN_TRACE_PROFILE_SCOPE(kSpanViewerPage);
-      const bool more = core::RunSlice({clock_, until}, true, [this] { return finder_.PageStep(); });
+      const bool more = core::RunSlice(foreground, true, [this] { return finder_.PageStep(); });
       times_.pagedUs += clock_.NowUs() - now;
       if (!more) {
         Looked(finder_.PagingDone());
@@ -1083,8 +1084,8 @@ void BookViewer::Tick() noexcept {
     }
 
     case Phase::kNoteRange: {
-      const auto status = core::RunSlice({clock_, until}, epub::SegmentStatus::kMore,
-                                         [this] { return noteRange_.Step(finder_.Reader()); });
+      const auto status =
+          core::RunSlice(foreground, epub::SegmentStatus::kMore, [this] { return noteRange_.Step(finder_.Reader()); });
       if (status == epub::SegmentStatus::kOk) {
         auto& preview = previews_.back();
         if (noteRange_.Unresolved() && finder_.HasStart(preview.note.chapter)) {
@@ -1107,7 +1108,7 @@ void BookViewer::Tick() noexcept {
       BN_TRACE_PROFILE_SCOPE(kSpanViewerDraw);
       using Drawing = PagePreparation::Drawing;
       const auto drawing =
-          core::RunSlice({clock_, until}, Drawing::kMore, [this] { return DrawStep(page_.Chapter(), page_.Layout()); });
+          core::RunSlice(foreground, Drawing::kMore, [this] { return DrawStep(page_.Chapter(), page_.Layout()); });
       const std::uint64_t after = clock_.NowUs();
       times_.drawnUs += after - now;
       if (drawing == Drawing::kNotRead) {
@@ -1269,7 +1270,7 @@ void BookViewer::Tick() noexcept {
       BN_TRACE_PROFILE_SCOPE(kSpanViewerImport);
       // While the viewer waits for the panel to have the note, the loop
       // stops, and the panel writes the note in the turns after.
-      (void)core::RunSlice({clock_, until}, true, [this] {
+      (void)core::RunSlice(foreground, true, [this] {
         ImportStep();
         return state_ == State::kReady && phase_ == Phase::kImporting && !importer_.WaitingForJob() &&
                (!foreground_.WaitingForRoom() || !panel_.Writing());

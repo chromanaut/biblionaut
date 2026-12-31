@@ -7,6 +7,7 @@
 
 #include "core/haptics.h"
 #include "desktop/device_profile.h"
+#include "desktop/job_worker.h"
 #include "device_config.h"
 
 namespace bn::hw {
@@ -47,8 +48,7 @@ core::StartCause WhyStarted() noexcept { return core::StartCause::kPowerOn; }
 
 const char* StartDetail() noexcept { return ""; }
 
-// The desktop saves nothing by waiting longer, and nothing here wakes the
-// loop early, so every turn comes after the same short wait: 10 ms, or the
+// The desktop waits at most 10 ms or, for an experiment, the
 // number of milliseconds that BN_TURN_PAUSE_MS sets. A pause of zero runs
 // the turns back to back, for a run that needs only the work done. A longer
 // pause simulates a slower machine.
@@ -60,7 +60,12 @@ void WaitForTurn(bool /*idle*/) noexcept {
     return given >= 0 ? given : 10;
   }();
   if (kPauseMs > 0) {
-    std::this_thread::sleep_for(std::chrono::milliseconds(kPauseMs));
+    const std::chrono::milliseconds pause(kPauseMs);
+    if (auto* worker = DesktopJobWorker::ForLoop()) {
+      (void)worker->WaitForCompletion(pause);
+    } else {
+      std::this_thread::sleep_for(pause);
+    }
   }
 }
 

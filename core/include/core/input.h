@@ -161,6 +161,11 @@ class Input {
   // no event is waiting.
   [[nodiscard]] virtual bool Next(InputEvent& event) noexcept = 0;
 
+  // The application task can yield between steps if input has arrived.
+  // A hint only. Never read hardware, dequeue, or dispatch from here.
+  // Ports without an independently filled queue can leave this false.
+  [[nodiscard]] virtual bool Pending() const noexcept { return false; }
+
   // Begins to report what touches the glass: a finger on the page, and a key
   // drawn on the glass. The application calls this once the screen shows
   // something to touch. Until then the port ignores the glass, because the

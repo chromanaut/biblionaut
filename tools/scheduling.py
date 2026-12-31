@@ -33,7 +33,7 @@ def summarize(events):
         cat = event.get("cat")
         if cat == "reader" and name in ("press_to_dispatch", "press_to_refresh", "press_to_shown", "app_turn"):
             timings[name].append(event["dur"])
-        if cat == "core" and name in ("slice_deadline", "slice_stop", "slice_limit"):
+        if cat == "core" and name in ("slice_deadline", "slice_stop", "slice_limit", "slice_input"):
             timings[name].append(event["dur"])
         if (cat, name) not in (("hw", "job_queue"), ("hw", "job_run"), ("core", "job_wait"),
                                ("core", "job_cancel"), ("core", "job_local")):
@@ -59,17 +59,18 @@ def table(samples):
              "Times in microseconds cover the whole captured boot, including setup.",
              "A wait spans the first unsuccessful demand for a result through collection or cancellation.",
              "Waits, queueing and execution overlap. A dash means no observation.", "",
-             "| Run | Dispatch p95 | Shown p95 | Deadline stops | Step limits | Worker stack free (bytes) |",
-             "| --- | ---: | ---: | ---: | ---: | ---: |"]
+             "| Run | Dispatch p95 | Shown p95 | Deadline stops | Input stops | Step limits | Worker stack free (bytes) |",
+             "| --- | ---: | ---: | ---: | ---: | ---: | ---: |"]
     jobs = []
     for label, sample in samples:
         times = sample["timings_us"]
         dispatch = times.get("press_to_dispatch", {}).get("p95", "-")
         shown = times.get("press_to_shown", {}).get("p95", "-")
         deadlines = times.get("slice_deadline", {}).get("n", 0)
+        inputs = times.get("slice_input", {}).get("n", 0)
         limits = times.get("slice_limit", {}).get("n", 0)
         stack = sample["metrics"].get("job_stack_free", "-")
-        lines.append(f"| {label} | {dispatch} | {shown} | {deadlines} | {limits} | {stack} |")
+        lines.append(f"| {label} | {dispatch} | {shown} | {deadlines} | {inputs} | {limits} | {stack} |")
         for source, item in sorted(sample["jobs"].items()):
             queue, run, wait, cancel = (item[k] for k in ("queue", "run", "wait", "cancel"))
             jobs.append(f"| {label} | {source} | {run['n']} | {item['local']} | {queue.get('p95', '-')} | "

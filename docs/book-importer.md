@@ -214,6 +214,28 @@ Compared with the worker alone, splitting delivery and checking the deadline add
 The median counts of application steps over 2 ms fell from 211 to 63.5, 115 to 17, and 162.5 to 60 respectively.
 Check card contention, input latency, panel timing, and energy on each board before enabling import jobs by default.
 
+### Returning to the input queue
+
+The same check also runs four pairs of foreground imports of Alice with split serial delivery and a 20 ms budget.
+A timer samples a script of 16 presses at 1 ms intervals, beginning 11 ms into the import with presses 23 ms apart.
+The two policies alternate order.
+Both drain the queue at the end of each slice, and `early=1` also checks for pending input between steps.
+Each `jobs: input` line reports elapsed import time, the count of collected presses, total and maximum time from sampling to collection, the timer's worst lateness and the bundle CRC.
+Every run must collect all 16 presses and produce the same bundle.
+The trial measures a chance to dispatch input.
+It leaves the book open and does not act on the presses or draw a page.
+
+An optimized T5 run measured both policies in one image, with 64 presses per policy.
+Every import delivered all presses and matched the original bundle CRC.
+
+| Check for pending input | Mean time to collect | Worst time to collect | Worst timer lateness | Median import |
+| --- | ---: | ---: | ---: | ---: |
+| At the end of a slice | 12.07 ms | 20.64 ms | 0.69 ms | 943.7 ms |
+| Between steps | 1.09 ms | 2.95 ms | 0.87 ms | 945.3 ms |
+
+A press can still wait for the current step, and the application may have more work before it draws.
+A reader with a real card and panel needs a [separate test of the visible response](x4-responsiveness.md).
+
 On the desktop, the [import check](import-check.md) read all 28 EPUBs in `corpus`.
 Of 840 spine items, 834 imported whole and six were not documents.
 The serial and threaded runs produced byte-for-byte identical bundles, including the header pages.

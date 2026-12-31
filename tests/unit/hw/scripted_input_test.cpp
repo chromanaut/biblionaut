@@ -39,10 +39,13 @@ TEST(ScriptedInput, PlaysPressesAtTheirTimesCountedFromStart) {
   clock.now = 1'000'000;
   EXPECT_TRUE(input.Start());
   clock.now = 2'999'999;
+  EXPECT_FALSE(input.Pending());
   EXPECT_TRUE(Drain(input).empty());
 
   clock.now = 3'000'000;  // Two seconds after the start.
+  EXPECT_TRUE(input.Pending());
   std::vector<InputEvent> events = Drain(input);
+  EXPECT_FALSE(input.Pending());
   ASSERT_EQ(events.size(), 1u);
   EXPECT_EQ(events[0].kind, InputEventKind::kPress);
   EXPECT_EQ(events[0].button, Button::kDown);

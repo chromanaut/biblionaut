@@ -153,8 +153,7 @@ class App {
   static constexpr std::uint64_t kTurnPauseUs = WorkPolicy::kPauseUs;
   static constexpr std::uint64_t kLongestRunUs = WorkPolicy::kLongestRunUs;
   std::uint64_t PauseUs() noexcept;
-  // Whether there is work waiting that can be done now, the screen's
-  // (Screen::WorkWaiting()) or a check's (DeviceCheck::WorkWaiting()).
+  // Whether input, the screen or a device check has work ready now.
   bool WorkWaiting() const noexcept;
 
   // Whether the next Tick() has no work to do: the panel is at rest and no

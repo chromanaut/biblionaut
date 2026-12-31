@@ -15,6 +15,7 @@ class FakeInput final : public core::Input {
     return present;
   }
 
+  [[nodiscard]] bool Pending() const noexcept override { return !events.empty(); }
   [[nodiscard]] bool Next(core::InputEvent& event) noexcept override {
     if (events.empty()) {
       return false;

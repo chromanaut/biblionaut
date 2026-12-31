@@ -272,7 +272,9 @@ TEST_F(EegoreadA4InputTest, FindsTheFingerThatWokeTheChip) {
   touch.onGlass = TouchController::kCenter;
   // The pulse is over before the chip has woken.
   ASSERT_TRUE(idf::SleepLightly(10'000, kTouchInterrupt));
+  EXPECT_FALSE(input.Pending());
   ReadKeys();
+  EXPECT_TRUE(input.Pending());
   const auto event = Event();
   ASSERT_TRUE(event.has_value());
   EXPECT_EQ(KindOf(event), core::InputEventKind::kTouch);

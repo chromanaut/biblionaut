@@ -55,6 +55,7 @@ class WindowInput final : public core::Input {
   // so that Power held to wake the device neither presses nor holds anything
   // in the new run.
   [[nodiscard]] bool Start() noexcept override;
+  [[nodiscard]] bool Pending() const noexcept override { return count_ != 0 || scripted_ || script_.Pending(); }
   // Returns the oldest event from either the window or the script.
   [[nodiscard]] bool Next(core::InputEvent& event) noexcept override;
   void TakeTouches() noexcept override;

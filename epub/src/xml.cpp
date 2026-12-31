@@ -11,10 +11,11 @@ namespace bn::epub {
 
 namespace {
 
-// Documents begun, and documents that the parser could not read to the end,
-// for any reason, including a stop that the caller requested.
+// A caller may only need the head of a document. Count its request to
+// stop separately from errors detected by the parser or its source.
 core::Counter xmlDocuments{"xml_documents"};
 core::Counter xmlFailures{"xml_failures"};
+core::Counter xmlStops{"xml_stops"};
 // The most memory that any parser has used for one document, in bytes.
 core::Gauge xmlMemory{"xml_memory"};
 
@@ -382,7 +383,11 @@ bool XmlParser::Fail(XmlStatus status) noexcept {
       byteOffset_ = ByteOffsetOf(parser_);
     }
   }
-  xmlFailures.Add();
+  if (status == XmlStatus::kStopped) {
+    xmlStops.Add();
+  } else {
+    xmlFailures.Add();
+  }
   return false;
 }
 

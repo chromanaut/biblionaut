@@ -1421,7 +1421,7 @@ TEST(XmlParser, ReportsTheSameEventsWithAnySalt) {
   EXPECT_EQ(f.status, XmlStatus::kOk);
 }
 
-TEST(XmlParser, CountsItsDocumentsAndItsFailures) {
+TEST(XmlParser, CountsStopsSeparatelyFromParseFailures) {
   const auto counter = [](const std::string& name) {
     std::array<char, 2048> line{};
     bn::core::DefaultMetrics().FormatLine(line);
@@ -1433,11 +1433,27 @@ TEST(XmlParser, CountsItsDocumentsAndItsFailures) {
   XmlFixture f;
   const unsigned long documents = counter("xml_documents");
   const unsigned long failures = counter("xml_failures");
+  const unsigned long stops = counter("xml_stops");
   f.Parse("<a/>");
+  PieceSource source("<html><head/><body/></html>", 4096);
+  f.recorder.stopAt = "body";
+  EXPECT_EQ(f.parser.Parse(source, f.recorder), XmlStatus::kStopped);
+  EXPECT_EQ(counter("xml_stops"), stops + 1);
+  EXPECT_EQ(counter("xml_failures"), failures);
+
+  PieceSource next("<b/>", 4096);
+  ASSERT_EQ(f.parser.Begin(next, f.recorder), XmlStatus::kOk);
+  f.parser.Stop();
+  EXPECT_FALSE(f.parser.Step());
+  EXPECT_EQ(counter("xml_stops"), stops + 2);
+  EXPECT_EQ(counter("xml_failures"), failures);
+
   f.Parse("<a>");
+  EXPECT_EQ(f.status, XmlStatus::kNotWellFormed);
   f.Parse("<b/>");
-  EXPECT_EQ(counter("xml_documents"), documents + 3);
+  EXPECT_EQ(counter("xml_documents"), documents + 5);
   EXPECT_EQ(counter("xml_failures"), failures + 1);
+  EXPECT_EQ(counter("xml_stops"), stops + 2);
   EXPECT_GE(counter("xml_memory"), f.parser.Memory().HighWater());
 }
 

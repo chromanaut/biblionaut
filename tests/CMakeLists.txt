@@ -879,7 +879,7 @@ if(Python3_Interpreter_FOUND)
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/e2e/reader_workloads.py)
 
   # tools/check-docs.py, which requires one sentence per line in the
-  # documents and a full list of them in README.md and CLAUDE.md, on files
+  # documents and a full list of them in docs/README.md and CLAUDE.md, on files
   # the test writes.
   add_test(
     NAME e2e.CheckDocs

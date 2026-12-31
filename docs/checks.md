@@ -21,7 +21,7 @@ Configure the matching preset once before using a build command below, for examp
 | [Hardware includes](#hardware-includes) | `python3 tools/check-hardware.py` |
 | Constructs the portable parts may not use ([Banned constructs](#banned-constructs)) | `tools/check-banned.py` |
 | Every Markdown file has one sentence per line and no table row over 300 characters, so that changes to different sentences of a paragraph merge without conflict | `tools/check-docs.py` (`--fix` rewrites files) |
-| Every document in `docs/` has a line in the README's list and a place in the table after "Where to start:" in `CLAUDE.md`, and neither names a document that does not exist | `tools/check-docs.py`, given no file |
+| Every document in `docs/` has a line in the [documentation index](README.md) and a place in the table after "Where to start:" in `CLAUDE.md`, and neither names a document that does not exist | `tools/check-docs.py`, given no file |
 | clang-tidy (rules in `.clang-tidy`) on everything the host build compiles, and the includes that a header does not use | `tools/check-tidy.sh` |
 | clang-tidy on what the firmware build compiles: the device code, and the portable parts as built for the device | `tools/check-firmware-tidy.py` (after a firmware build) |
 | Firmware builds | `tools/idf build` |

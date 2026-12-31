@@ -32,13 +32,14 @@ entry goes after the table, one sentence per line, or the table becomes a
 list. --fix does not shorten a row.
 
 Two files list the documents in docs/, for anyone looking for the one
-they need: README.md, in its list under the heading Documentation, and
-CLAUDE.md, in its table after "Where to start:". Nothing else would show
-that a new document is missing from them, so each must name every
-document in docs/, and nothing that is not there. A file that has no
-such list fails, because then nothing was checked. The script checks the
-lists only when it checks the whole repository, and --fix does not
-change them.
+they need: docs/README.md, the index of the documentation, which links
+to them, and CLAUDE.md, in its table after "Where to start:". Nothing
+else would show that a new document is missing from them, so each must
+name every document in docs/ other than the index itself, and nothing
+that is not there. A missing index, or a CLAUDE.md with no such table,
+fails, because then nothing was checked. The script checks the lists
+only when it checks the whole repository, and --fix does not change
+them.
 
 Usage: tools/check-docs.py [--fix] [FILE ...]
   With no FILE, checks every Markdown file that git tracks, and the two
@@ -73,8 +74,10 @@ OPENERS = "`*_([\"'“‘"
 MOST_IN_A_ROW = 300
 LINK_ADDRESS = re.compile(r"\]\([^)]*\)")
 
-# A document as the README's list links to it, and as CLAUDE.md's table names it.
-README_DOCUMENT = re.compile(r"\]\(docs/([^)#\s/]+\.md)(?:#[^)]*)?\)")
+# The index of the documentation, in docs/, which lists the others.
+INDEX = "README.md"
+# A document as the index links to it, and as CLAUDE.md's table names it.
+INDEX_DOCUMENT = re.compile(r"\]\(([^)#\s/]+\.md)(?:#[^)]*)?\)")
 CLAUDE_DOCUMENT = re.compile(r"`docs/([^`\s/]+\.md)`")
 
 
@@ -329,13 +332,9 @@ def long_rows(text: str) -> list[tuple[int, int]]:
     return found
 
 
-def readme_list(lines: list[str]) -> tuple[int, int] | None:
-    """The lines of the README's section Documentation, up to the next heading of its level."""
-    start = next((n for n, line in enumerate(lines) if line.rstrip() == "## Documentation"), None)
-    if start is None:
-        return None
-    end = next((n for n in range(start + 1, len(lines)) if lines[n].startswith("## ")), len(lines))
-    return start + 1, end
+def index_list(lines: list[str]) -> tuple[int, int] | None:
+    """The lines of the index of the documentation: all of them, if it has any."""
+    return (0, len(lines)) if any(line.strip() for line in lines) else None
 
 
 def claude_table(lines: list[str]) -> tuple[int, int] | None:
@@ -356,10 +355,10 @@ def unlisted_documents(root: Path) -> list[str]:
     """What is wrong with the two lists of the documents in docs/: a document
     that one of them leaves out, a name in one of them that is not a
     document, or a list that is not there."""
-    documents = {path.name for path in (root / "docs").glob("*.md")}
+    documents = {path.name for path in (root / "docs").glob("*.md")} - {INDEX}
     problems = []
     for name, find, where, pattern in (
-        ("README.md", readme_list, "list under Documentation", README_DOCUMENT),
+        (f"docs/{INDEX}", index_list, "list of the documents", INDEX_DOCUMENT),
         ("CLAUDE.md", claude_table, 'table after "Where to start:"', CLAUDE_DOCUMENT),
     ):
         path = root / name
@@ -371,7 +370,8 @@ def unlisted_documents(root: Path) -> list[str]:
         named: dict[str, int] = {}
         for number in range(*span):
             for match in pattern.finditer(lines[number]):
-                named.setdefault(match.group(1), number + 1)
+                if match.group(1) != INDEX:
+                    named.setdefault(match.group(1), number + 1)
         for document in sorted(documents - named.keys()):
             problems.append(f"{name}: docs/{document} is not in the {where}")
         for document in sorted(named.keys() - documents):
@@ -418,7 +418,7 @@ def main(arguments: list[str]) -> int:
     if long:
         print("Keep table entries short: put a longer explanation after the table, one sentence per line, or turn the table into a list.", file=sys.stderr)
     if unlisted:
-        print('Give each document in docs/ a line in the README\'s list under Documentation, and a place in CLAUDE.md\'s table after "Where to start:".', file=sys.stderr)
+        print(f'Give each document in docs/ a line in docs/{INDEX}, and a place in CLAUDE.md\'s table after "Where to start:".', file=sys.stderr)
     return 1 if long or unlisted or (wrong and not fix) else 0
 
 

@@ -22,7 +22,7 @@ For changes to the code, check the [library dependencies](#the-parts) and [memor
 | [`corpus/`](../corpus/) | Test EPUBs and their [sources and licenses](../corpus/README.md) |
 | [`cmake/`](../cmake/) | Shared build rules, compiler options, versions and downloads |
 | [`third_party/`](../third_party/) | Build configuration for [external dependencies](../THIRD_PARTY.md), and the license texts that no download brings |
-| [`docs/`](../docs/) | [Guides and reference documentation](../README.md#documentation) |
+| [`docs/`](../docs/) | [Guides and reference documentation](README.md) |
 
 ## The parts
 

@@ -52,7 +52,7 @@
 #include "layout/paragraph_setter.h"
 #include "page_image.h"
 #include "pager.h"
-#include "reader/book_viewer.h"
+#include "reader/text_choices.h"
 #include "screen_image.h"
 #include "support/one_file.h"
 #include "support/text.h"
@@ -1692,7 +1692,7 @@ bool PlaceOnDevice(const std::string& command, Options& options) {
   const bool quarter = bn::core::IsQuarterTurn(device->turn);
   const std::uint16_t width = quarter ? device->panel.height : device->panel.width;
   const std::uint16_t height = quarter ? device->panel.width : device->panel.height;
-  options.margin = std::min(options.margin, bn::reader::BookViewer::MostMargin(width, height));
+  options.margin = std::min(options.margin, bn::reader::TextChoices::MostMargin(width, height));
   options.panel = {
       .width = width, .height = height, .levels = device->levels, .cornerRadius = device->panel.cornerRadius};
   options.touch = device->touch;

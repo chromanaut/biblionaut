@@ -526,6 +526,7 @@ bn_add_unit_test(reader_tests
     unit/reader/settings_session_test.cpp
     unit/reader/shelf_importer_test.cpp
     unit/reader/sleep_drawer_test.cpp
+    unit/reader/text_choices_test.cpp
   LIBS bn_app bn_hw)
 # about_test.cpp compares the About list with THIRD_PARTY.md.
 set_source_files_properties(unit/reader/about_test.cpp PROPERTIES

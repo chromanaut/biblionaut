@@ -28,6 +28,7 @@ How to use the reader, and how it lays out, draws, and turns pages.
 - [Drawing glyphs from font files on a device](render-check.md)
 - [The glyph store, drawn glyphs kept in flash](glyph-store.md)
 - [Choosing a typeface for each run of text](face-setting.md)
+- [The size, margin, and typeface that the reader chose](text-choices.md)
 - [Hyphenation](hyphenation.md)
 - [Line breaking](line-breaker.md)
 - [Paragraph layout](paragraph-setter.md)

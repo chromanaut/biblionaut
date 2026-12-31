@@ -55,19 +55,17 @@ BookViewer::BookViewer(ui::Desk& desk, BookShelf& shelf, SettingsSession& settin
       storage_(storage),
       stream_(stream),
       defaultLanguage_(defaultLanguage),
-      defaultMargin_(margin),
       settings_(settings),
       fonts_(desk.fonts),
       measure_(desk.measure),
       setting_(desk.setting),
       shelf_(shelf),
-      finder_(clock, stream, fonts_, measure_, setting_, choices_, defaultLanguage),
+      text_(desk, settings, chrome_, stream, margin),
+      finder_(clock, stream, fonts_, measure_, setting_, text_.Current(), defaultLanguage),
       panel_(desk.panel),
       drawer_(clock, stream, setting_, measure_),
       menuDrawer_(desk.drawer),
       importer_(storage, clock, stream, shelf_, budget, &chrome_.Progress()) {
-  choices_.justification = layout::Justification::kRagged;
-  choices_.pageMargin = margin;
   settings_.Device().ListenForClockChanges(this);
 }
 
@@ -112,14 +110,12 @@ void BookViewer::Start() noexcept {
   }
 #endif
   diagnostics_.SampleMemory("allocated");
-  defaultMargin_ = std::min(defaultMargin_, MostMargin(panel_.PageWidth(), panel_.PageHeight()));
+  text_.PanelStarted();
   StartCard();
 }
 
 void BookViewer::StartCard() noexcept {
-  choices_.kind = draw::FaceRole::kSerif;
-  choices_.size = kFirstSize;
-  choices_.pageMargin = defaultMargin_;
+  text_.Reset();
   if (!tour_.On()) {
     settings_.Read();
     if (auto* clock = settings_.Device().Clock()) {
@@ -128,7 +124,8 @@ void BookViewer::StartCard() noexcept {
       }
     }
   }
-  if (!ChooseKept()) {
+  preparation_.LeaveCount();
+  if (!text_.UseSaved()) {
     stream_.SendText("book: the fonts image has no regular serif or sans face.");
     Fail();
     return;
@@ -158,23 +155,10 @@ void BookViewer::RetryCard() noexcept {
   StartCard();
 }
 
-bool BookViewer::ChooseKept() noexcept {
-  settings_.ApplyText(choices_, MostMargin(panel_.PageWidth(), panel_.PageHeight()));
-  choices_.family = setting_.Catalog().Preferred(choices_.kind, settings_.SavedFamily()).number;
-  if (!Choose()) {
-    choices_.family = 0;
-    choices_.kind = choices_.kind == draw::FaceRole::kSerif ? draw::FaceRole::kSans : draw::FaceRole::kSerif;
-    if (!Choose()) {
-      return false;
-    }
-  }
-  return true;
-}
-
 void BookViewer::SaveWhereLeft(bool force) noexcept {
   if (!tour_.On() && state_ != State::kNotStarted) {
     BN_TRACE_PROFILE_SCOPE(kSpanViewerSave);
-    progress_.Save(setting_, choices_);
+    progress_.Save(setting_, text_.Current());
     shelf_.SaveStats(stats_, force);
   }
 }
@@ -188,20 +172,6 @@ bool BookViewer::SaveWhenDue(std::uint64_t now) noexcept {
   return false;
 }
 
-bool BookViewer::Choose() noexcept {
-  // Pages laid out with other choices have other places.
-  preparation_.LeaveCount();
-  const std::int32_t full = panel_.PageHeight() - (2 * Margin());
-  choices_.pageWidth = static_cast<std::uint16_t>(std::max<std::int32_t>(panel_.PageWidth() - (2 * Margin()), 1));
-  choices_.pageHeight = static_cast<std::uint16_t>(std::max<std::int32_t>(full, 1));
-  if (!setting_.Choose(choices_)) {
-    return false;
-  }
-  const std::int32_t room = chrome_.TakeRoom(full, panel_.PageHeight());
-  choices_.pageHeight = static_cast<std::uint16_t>(std::max<std::int32_t>(full - (2 * room), 1));
-  return setting_.Choose(choices_);
-}
-
 bool BookViewer::RetrySettings() noexcept {
   if (tour_.On() || settings_.Known() || !settings_.Read()) {
     return false;
@@ -209,7 +179,8 @@ bool BookViewer::RetrySettings() noexcept {
   // The panel is at rest. Release the startup faces before selecting the
   // saved typeface or the fallback that worked at startup.
   fonts_.ReleaseFaces();
-  (void)ChooseKept();
+  preparation_.LeaveCount();
+  (void)text_.UseSaved();
   finder_.Forget();
   return true;
 }
@@ -292,9 +263,8 @@ void BookViewer::BookOpened(std::uint64_t until) noexcept {
   BeginAttempts();
   // The kind of face that most of the book's text is in decides which of the
   // image's kinds a run is laid out in, so the viewer chooses the faces again.
-  choices_.body = layout::BodyClassOf(shelf_.Bundle().Totals());
-  fonts_.ReleaseFaces();
-  static_cast<void>(Choose());
+  preparation_.LeaveCount();
+  text_.OpenBook(layout::BodyClassOf(shelf_.Bundle().Totals()));
   finder_.Book(shelf_.Bundle(), shelf_.File(), shelf_.Language());
   finder_.Forget();
   core::LogLine line;
@@ -303,9 +273,9 @@ void BookViewer::BookOpened(std::uint64_t until) noexcept {
       .Text(": ")
       .Count(shelf_.Chapters(), " chapter", " chapters")
       .Text(", its body ")
-      .Text(layout::BodyClassName(choices_.body))
+      .Text(layout::BodyClassName(text_.Current().body))
       .Text("; laid out in the ")
-      .Text(FaceKindName(choices_.kind))
+      .Text(FaceKindName(text_.Current().kind))
       .Text(" at ")
       .Number(setting_.Size())
       .Text(" px");
@@ -479,7 +449,7 @@ bool BookViewer::TakeAsked() noexcept {
   }
   if (CanChangeBody(asked)) {
     SetBodyClass(layout::BodyClassOf(shelf_.Bundle().Totals()));
-    if (asked == Asked::kReturn && setting_.Choices().body != choices_.body) {
+    if (asked == Asked::kReturn && text_.TryingBody()) {
       asked = Asked::kAgain;
     }
   }
@@ -755,15 +725,14 @@ bool BookViewer::LoadCountStep(std::size_t chapter, const layout::ChapterPage& p
 BookViewer::Goal BookViewer::CountedGoal(const Leg& leg) const noexcept {
   // Up shows a page as it was shown, and a page tried in other faces has no
   // count.
-  if (leg.asShown || setting_.Choices().body != choices_.body) {
+  if (leg.asShown || text_.TryingBody()) {
     return leg.goal;
   }
   return preparation_.CountedGoal(leg.goal, false).value_or(leg.goal);
 }
 
 bool BookViewer::AlignStep(std::uint64_t until) noexcept {
-  if (tour_.On() || !drawAhead_ || chrome_.Room() == 0 || sleep_.Requested() || asShown_ ||
-      setting_.Choices().body != choices_.body) {
+  if (tour_.On() || !drawAhead_ || chrome_.Room() == 0 || sleep_.Requested() || asShown_ || text_.TryingBody()) {
     return false;
   }
   switch (preparation_.AlignStep(shelf_, finder_.Wanted(), fromWhereLeft_, until)) {
@@ -1458,7 +1427,7 @@ void BookViewer::CardFailed() noexcept {
 }
 
 void BookViewer::Stay() noexcept {
-  SetBodyClass(choices_.body);
+  SetBodyClass(text_.Current().body);
   if (!page_.Exists() && fromWhereLeft_) {
     // The search began where the book was left, and goes forward only. The
     // chapter it was left in and every chapter after it may have nothing to
@@ -1538,7 +1507,7 @@ void BookViewer::ShowNote(Note note, const epub::BundleChapter& record) noexcept
 }
 
 void BookViewer::DrawAndShowNote() noexcept {
-  SetBodyClass(choices_.body);
+  SetBodyClass(text_.Current().body);
   // The panel keeps none of the page before, including its pictures.
   memory_.Pictures().Clear();
   finder_.MakeRoomForScreen();
@@ -1825,31 +1794,19 @@ bool BookViewer::CanChangeBody(Asked asked) const noexcept {
 }
 
 void BookViewer::SetBodyClass(layout::BodyClass body) noexcept {
-  if (setting_.Choices().body == body) {
+  if (text_.Body() == body) {
     return;
   }
   finder_.Forget();
   preparation_.Discard();
-  // Only the mapping of the book's faces changes. The reader's face, size,
-  // margins and space for the header and footer stay the same.
-  auto trial = choices_;
-  trial.body = body;
-  static_cast<void>(setting_.Choose(trial));
+  text_.TryBody(body);
 }
 
 void BookViewer::AcceptBodyClass() noexcept {
-  const auto body = setting_.Choices().body;
-  if (body == choices_.body) {
-    return;
+  if (text_.KeepBody()) {
+    preparation_.LeaveCount();
+    route_.ForgetHistory();
   }
-  choices_.body = body;
-  preparation_.LeaveCount();
-  route_.ForgetHistory();
-  core::LogLine line;
-  line.Text("book: its body ")
-      .Text(layout::BodyClassName(choices_.body))
-      .Text(": the viewer lays its text out by that");
-  stream_.SendText(line.View());
 }
 
 // ---- Importing ahead ----
@@ -2104,7 +2061,7 @@ void BookViewer::PageFound() noexcept {
     DrawFootnote();
     return;
   }
-  if (setting_.Choices().body != choices_.body) {
+  if (text_.TryingBody()) {
     const Goal& goal = finder_.Wanted();
     const auto& page = finder_.Page();
     // Even a block start can lie inside a table row. If the new page
@@ -2112,7 +2069,7 @@ void BookViewer::PageFound() noexcept {
     const bool down = goal.entry == Entry::kDown && goal.direction > 0 && page.first != goal.place;
     const bool up = goal.entry == Entry::kUp && page.next != goal.place;
     if (goal.chapter == page_.Chapter() && (down || up)) {
-      SetBodyClass(choices_.body);
+      SetBodyClass(text_.Current().body);
       finder_.Again();
       phase_ = Phase::kSeeking;
       return;
@@ -2141,7 +2098,7 @@ void BookViewer::BeginDrawing(std::size_t chapter, layout::ChapterPlace first) n
   }
   drawer_.Begin(finder_.Reader(), chapter, lines,
                 {.panel = panel_, .own = memory_.Letters(), .pictures = memory_.Pictures()}, Margin(),
-                static_cast<std::uint16_t>(Margin() + chrome_.Room()), choices_.pageHeight);
+                static_cast<std::uint16_t>(Margin() + chrome_.Room()), text_.Current().pageHeight);
 }
 
 PagePreparation::Drawing BookViewer::DrawStep(std::size_t chapter, const layout::ChapterPage& page) noexcept {
@@ -2253,7 +2210,7 @@ void BookViewer::Finished() noexcept {
       stats_.Pause(pressAsked_.atUs);
     }
   }
-  displayedBody_ = choices_.body;
+  displayedBody_ = text_.Current().body;
   displayed_.Record(shelf_.Book(), page_, chrome_.DrawnEntry(), chrome_.DrawnProgress());
   footnotes_ = page_.HasText() ? drawer_.TakeFootnotes() : std::vector<Footnote>{};
   menuChanged_ = false;
@@ -2510,9 +2467,9 @@ BookMenu::Chosen BookViewer::MenuChosen() const noexcept {
           .size = setting_.Size(),
           .sizes = setting_.Steps(),
           .bodySizes = setting_.BodySizes(),
-          .justification = choices_.justification,
+          .justification = text_.Current().justification,
           .margin = Margin(),
-          .mostMargin = MostMargin(panel_.PageWidth(), panel_.PageHeight()),
+          .mostMargin = text_.MostMargin(),
           .entries = contents_.Count(),
           .entry = entry ? *entry : contents_.Nearest()};
 }
@@ -2533,49 +2490,30 @@ void BookViewer::ClockSet(const core::DateTime& local) noexcept {
   }
 }
 
-void BookViewer::MenuChooseSize(std::uint16_t size) noexcept {
-  choices_.size = size;
-  if (size != setting_.Size()) {
-    static_cast<void>(ChooseSetting());
-  }
-  settings_.ChooseSize(size);
-}
+void BookViewer::MenuChooseSize(std::uint16_t size) noexcept { TextChosen(text_.ChooseSize(size)); }
 
-void BookViewer::MenuChooseMargin(std::uint16_t margin) noexcept {
-  settings_.ChooseMargin(margin);
-  if (margin != Margin()) {
-    choices_.pageMargin = margin;
-    static_cast<void>(ChooseSetting());
-  }
-}
+void BookViewer::MenuChooseMargin(std::uint16_t margin) noexcept { TextChosen(text_.ChooseMargin(margin)); }
 
 bool BookViewer::MenuChooseFamily(draw::FamilyId family) noexcept {
-  const auto was = setting_.Family();
-  choices_.kind = family.kind;
-  choices_.family = family.number;
-  if (family != was && !ChooseSetting()) {
-    choices_.kind = was.kind;
-    choices_.family = was.number;
-    static_cast<void>(Choose());
-    stream_.SendText("book: the fonts image lacks the selected family");
-    return false;
-  }
-  settings_.ChooseFamily();
-  return true;
+  const TextChoices::Change change = text_.ChooseFamily(family);
+  TextChosen(change);
+  return change != TextChoices::Change::kRefused;
 }
 
 void BookViewer::MenuChooseJustification(layout::Justification justification) noexcept {
-  settings_.ChooseJustification();
-  if (justification != choices_.justification) {
-    // Where lines break is the same however they are justified.
-    choices_.justification = justification;
-    static_cast<void>(Choose());
+  TextChosen(text_.ChooseJustification(justification));
+}
+
+void BookViewer::TextChosen(TextChoices::Change change) noexcept {
+  if (change == TextChoices::Change::kNone) {
+    return;
+  }
+  // Pages laid out with other choices have other places.
+  preparation_.LeaveCount();
+  if (change == TextChoices::Change::kLayout) {
     finder_.Forget();
     route_.ForgetHistory();
     menuChanged_ = true;
-    core::LogLine line;
-    line.Text("book: lines justified: ").Text(layout::JustificationName(choices_.justification));
-    stream_.SendText(line.View());
   }
 }
 
@@ -2625,7 +2563,8 @@ void BookViewer::ReclaimDesk() noexcept {
 
 void BookViewer::Resume(std::optional<std::string_view> chosen, const core::InputEvent& event) noexcept {
   ReclaimDesk();
-  if (!Choose()) {
+  preparation_.LeaveCount();
+  if (!text_.Apply()) {
     Fail();
     return;
   }
@@ -2652,31 +2591,6 @@ bool BookViewer::MenuChooseEntry(std::size_t index) noexcept {
   }
   entryAsked_ = *std::move(found);
   asked_ = Asked::kEntry;
-  return true;
-}
-
-bool BookViewer::ChooseSetting() noexcept {
-  // Every face held is of the previous size or kind: the panel is at rest, so
-  // the viewer releases them.
-  // A runtime sample may still have glyph handles into the previous
-  // size's tables. Retire that list before the source reuses its slots.
-  if (setting_.BodySizes().Valid()) {
-    panel_.Clear();
-  }
-  fonts_.ReleaseFaces();
-  if (!Choose()) {
-    return false;
-  }
-  finder_.Forget();
-  route_.ForgetHistory();
-  menuChanged_ = true;
-  core::LogLine line;
-  line.Text("book: laid out in the ")
-      .Text(FaceKindName(choices_.kind))
-      .Text(" at ")
-      .Number(setting_.Size())
-      .Text(" px");
-  stream_.SendText(line.View());
   return true;
 }
 

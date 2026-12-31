@@ -19,6 +19,7 @@
 #include "epub/style_values.h"
 #include "layout/reading_choices.h"
 #include "reader/book_viewer.h"
+#include "reader/text_choices.h"
 #include "viewer_fixture.h"
 
 // How the book viewer places a page's text: margins, alignment, faces, markers,
@@ -125,7 +126,7 @@ TEST(BookViewer, InsetsItsPagesFromThePanelsEdgesByItsMargin) {
 }
 
 TEST(BookViewer, LimitsItsMarginToAQuarterOfThePanelsNarrowerSide) {
-  static_assert(BookViewer::MostMargin(480, 800) == 120);
+  static_assert(bn::reader::TextChoices::MostMargin(480, 800) == 120);
   Fixture fixture;
   fixture.margin = 200;
   fixture.Book("book", {Short(1)});

@@ -31,7 +31,7 @@
 #include "library/library_tabs.h"
 #include "library/settings_menu.h"
 #include "reader/book_menu.h"
-#include "reader/book_viewer.h"
+#include "reader/text_choices.h"
 #include "settings/about.h"
 #include "settings/asleep_line.h"
 #include "settings/device_settings.h"
@@ -110,7 +110,7 @@ class SteadyHaptics final : public core::Haptics {
 class MenuOwner final : public reader::BookMenu::Owner {
  public:
   MenuOwner(const ScreenSource& source, const ui::GlyphPanel& panel)
-      : source_(source), mostMargin_(reader::BookViewer::MostMargin(panel.PageWidth(), panel.PageHeight())) {}
+      : source_(source), mostMargin_(reader::TextChoices::MostMargin(panel.PageWidth(), panel.PageHeight())) {}
 
   bool daily = false;
   bool MenuResetStats(reader::ReadingStats::Scope /*scope*/) noexcept override { return false; }

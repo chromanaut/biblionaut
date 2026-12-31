@@ -14,6 +14,7 @@ add_library(bn_reader STATIC
   src/panel_recovery.cpp
   src/reading_progress.cpp
   src/sleep_drawer.cpp
+  src/text_choices.cpp
   src/viewer_diagnostics.cpp
   src/viewer_sleep.cpp
   src/workspace_sizes.cpp)

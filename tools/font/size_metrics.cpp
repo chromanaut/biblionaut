@@ -19,9 +19,11 @@
 #include "draw/glyph_store.h"
 #include "draw/kerning_table.h"
 #include "font/face_plan.h"
-#include "font/glyph.h"
-#include "font/paragraph_selection.h"
 #include "font/preset.h"
+#include "fonts/glyph.h"
+#include "fonts/glyph_rules.h"
+#include "fonts/measurement.h"
+#include "fonts/paragraph_selection.h"
 
 namespace bn::font_tool {
 
@@ -39,8 +41,8 @@ struct SizeMetrics::Source {
   std::size_t layoutBytes = 0;
   MeasuredFace current;
   draw::FontImage image;
-  GlyphWork work;
-  Picture pictureScratch;
+  fonts::GlyphWork work;
+  fonts::Picture pictureScratch;
 
   bool OpenFont(std::span<const std::uint8_t> bytes, draw::FaceRole role) {
     if (bytes.empty() || bytes.size() > static_cast<std::size_t>(std::numeric_limits<FT_Long>::max()) ||
@@ -52,7 +54,7 @@ struct SizeMetrics::Source {
       return false;
     }
     file.role = role;
-    file.style = IsItalic(font) ? draw::kItalic : 0;
+    file.style = fonts::IsItalic(font) ? draw::kItalic : 0;
     return true;
   }
 
@@ -92,8 +94,8 @@ struct SizeMetrics::Source {
 
   Preparation PrepareMapped(std::uint16_t size, std::string_view text, std::size_t limit, bool extend, bool full) {
     core::Arena scratch(workspace.scratch.data(), workspace.scratch.size());
-    const auto next = SelectParagraph(plan.face, scratch, extend ? selected : std::span<const std::uint32_t>{}, limit,
-                                      full ? std::nullopt : std::optional{text});
+    const auto next = fonts::SelectParagraph(plan.face, scratch, extend ? selected : std::span<const std::uint32_t>{},
+                                             limit, full ? std::nullopt : std::optional{text});
     scratchBytes = scratch.Used();
     if (next.empty()) {
       return Preparation::kLimit;
@@ -101,8 +103,9 @@ struct SizeMetrics::Source {
     if (image.FaceAt(0).Size() == size && std::ranges::equal(next, selected)) {
       return Preparation::kReady;
     }
-    ParagraphFace face{next, image.FaceAt(0), selected, workspace.tables};
-    const auto status = MeasureParagraph(font, file, plan.face, size, scratch, work, face);
+    fonts::ParagraphFace face{next, image.FaceAt(0), selected, workspace.tables};
+    const auto status =
+        fonts::MeasureParagraph(font, {{file.role, file.family}, file.style}, plan.face, size, scratch, work, face);
     scratchBytes = scratch.Used();
     current.measured = face.measured;
     if (status == Preparation::kLimit) {
@@ -319,7 +322,7 @@ SizeMetrics::Preparation SizeMetrics::PrepareParagraph(std::uint16_t size, std::
   if (same) {
     needed.insert(source.selected.begin(), source.selected.end());
   }
-  if (!CollectParagraph(source.plan, text, [&](std::uint32_t index) {
+  if (!fonts::CollectParagraph(source.plan, text, [&](std::uint32_t index) {
         needed.insert(index);
         return needed.size() <= limit;
       })) {
@@ -382,7 +385,7 @@ SizeMetrics::Result SizeMetrics::PictureFor(std::uint32_t index, draw::GlyphStor
   const draw::GlyphKey key{.font = source.checksum,
                            .glyph = FontGlyph(index),
                            .size = face.Size(),
-                           .rules = source.plan.face.HasHintMap() ? kRules : kUniformRules};
+                           .rules = source.plan.face.HasHintMap() ? fonts::kGlyphRules : fonts::kUniformRules};
   const auto matches = [&metrics](const draw::StoredGlyph& glyph) {
     return glyph.advance == metrics.advance && glyph.width == metrics.width && glyph.height == metrics.height &&
            glyph.left == metrics.left && glyph.top == metrics.top && glyph.leftMoved == metrics.leftMoved &&
@@ -394,8 +397,8 @@ SizeMetrics::Result SizeMetrics::PictureFor(std::uint32_t index, draw::GlyphStor
     return Result::kHit;
   }
   auto& picture = source.pictureScratch;
-  if (DrawGlyph(source.font, key.glyph, source.file.style == 0, picture, source.work, nullptr,
-                source.plan.face.LightHint(key.glyph)) != DrawStatus::kDrawn) {
+  if (fonts::DrawGlyph(source.font, key.glyph, source.file.style == 0, picture, source.work, nullptr,
+                       source.plan.face.LightHint(key.glyph)) != fonts::DrawStatus::kDrawn) {
     return Result::kFailed;
   }
   const draw::StoredGlyph drawn{.advance = picture.advance,

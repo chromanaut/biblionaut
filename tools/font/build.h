@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "font/preset.h"
+#include "fonts/face_tables.h"
 
 // From a preset's font files, builds the fonts image that draw/font.h reads,
 // rasterizing each glyph with FreeType.
@@ -15,7 +16,7 @@
 // to the pixel grid vertically but not horizontally, with its 256 gray
 // levels reduced to four levels of ink. In a face that is not italic, the
 // builder first aligns the glyph's vertical stems with the pixel grid
-// (font/stems.h), and the glyph's record stores how far that moved its
+// (fonts/stems.h), and the glyph's record stores how far that moved its
 // sides, so that the pen step can include the moves. A font whose letters
 // all have one width records no moves: it keeps that width, each letter the
 // same number of pixels after the one before, so that its columns line up.
@@ -69,28 +70,15 @@
 namespace bn::font_tool {
 
 // What went into one face of the image.
-struct BuiltFace {
-  draw::FaceRole role = draw::FaceRole::kSerif;
-  std::uint8_t style = 0;
-  std::uint16_t size = 0;
+struct BuiltFace : fonts::FaceHeader {
   std::size_t glyphs = 0;   // Glyph 0 among them.
   std::size_t lacking = 0;  // Requested characters that neither the font nor any lending font has a glyph for.
   std::size_t lent = 0;     // Its glyphs rasterized from the files named after the face's own.
   std::size_t pictureBytes = 0;
-  std::int16_t ascent = 0;
-  std::int16_t descent = 0;
-  std::uint16_t lineHeight = 0;
-  std::uint16_t xHeight = 0;
-  // Its lines, as the image has them (draw::FaceLines).
-  std::int16_t underline = 0;
-  std::uint16_t underlineThickness = 0;
-  std::int16_t strikeout = 0;
-  std::uint16_t strikeoutThickness = 0;
   // Its kerning: whether the image kerns it, how many pairs of its glyphs
   // are kerned, and how many classes its glyphs fall into as the first glyph
   // of a pair and as the second. A face with more classes than an image can
   // hold still has the last three counts, but is not kerned.
-  bool kerned = false;
   std::size_t kernedPairs = 0;
   std::size_t kernFirsts = 0;
   std::size_t kernSeconds = 0;
@@ -110,7 +98,7 @@ struct BuiltFace {
   std::size_t smallCapitals = 0;
   std::size_t oldstyleFigures = 0;
   // How many of its glyphs had their stems aligned with the pixel grid
-  // (font/stems.h): none in an italic face.
+  // (fonts/stems.h): none in an italic face.
   std::size_t stemsLinedUp = 0;
 };
 

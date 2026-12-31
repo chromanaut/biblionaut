@@ -96,19 +96,15 @@ endif()
 if(BN_SHAPING_CHECK)
   if(BN_SHAPING_STRESS)
     target_compile_definitions(${COMPONENT_LIB} PRIVATE BN_SHAPING_STRESS=1)
-    target_sources(${COMPONENT_LIB} PRIVATE "${BN_ROOT}/tools/font/file_capital.cpp")
   endif()
   if(BN_SHAPING_PANEL)
     target_compile_definitions(${COMPONENT_LIB} PRIVATE BN_SHAPING_PANEL=1)
     message(WARNING "The shaping check will refresh the panel. Watch the device until it finishes.")
   endif()
   message(WARNING "Standalone shaping check. Configure with -DBN_SHAPING_CHECK=OFF to run the reader.")
-  target_sources(${COMPONENT_LIB} PRIVATE
-    "${BN_ROOT}/tools/font/shaped_line.cpp"
-    "${BN_ROOT}/tools/font/shaping_trial.cpp"
-    "${BN_ROOT}/tools/font/embedded_face.cpp")
+  target_sources(${COMPONENT_LIB} PRIVATE "${BN_ROOT}/tools/font/shaping_trial.cpp")
   target_include_directories(${COMPONENT_LIB} PRIVATE "${BN_ROOT}/tools")
-  target_link_libraries(${COMPONENT_LIB} PRIVATE bn_freetype_device bn_harfbuzz bn_sheenbidi bn_epub)
+  target_link_libraries(${COMPONENT_LIB} PRIVATE bn_fonts)
   foreach(sample IN ITEMS arabic indic hebrew sheet)
     target_add_binary_data(${COMPONENT_LIB} "${CMAKE_BINARY_DIR}/${sample}.bin" BINARY)
   endforeach()
@@ -116,19 +112,6 @@ endif()
 
 if(bn_book_shaping)
   target_compile_definitions(${COMPONENT_LIB} PRIVATE BN_BOOK_SHAPING=1)
-  target_sources(${COMPONENT_LIB} PRIVATE
-    "${BN_ROOT}/tools/font/shaped_line.cpp"
-    "${BN_ROOT}/tools/font/embedded_face.cpp")
-  target_link_libraries(${COMPONENT_LIB} PRIVATE bn_harfbuzz bn_sheenbidi bn_epub)
-endif()
-
-if(bn_book_shaping OR BN_SHAPING_STRESS)
-  if(NOT CONFIG_SPIRAM)
-    target_compile_definitions(${COMPONENT_LIB} PRIVATE BN_COMPACT_BOOK_FONTS=1)
-  endif()
-  target_sources(${COMPONENT_LIB} PRIVATE
-    "${BN_ROOT}/tools/font/book_fonts.cpp"
-    "${BN_ROOT}/tools/font/font_sources.cpp")
 endif()
 
 # A firmware that times paragraph preparation and does nothing else (see
@@ -138,14 +121,9 @@ if(BN_PARAGRAPH_CHECK)
                   "Configure with -DBN_PARAGRAPH_CHECK= for a normal build.")
   configure_file("${BN_PARAGRAPH_CHECK}" "${CMAKE_BINARY_DIR}/paragraph.bin" COPYONLY)
   target_add_binary_data(${COMPONENT_LIB} "${CMAKE_BINARY_DIR}/paragraph.bin" BINARY)
-  target_sources(${COMPONENT_LIB} PRIVATE
-    "${BN_ROOT}/tools/font/paragraph_trial.cpp"
-    "${BN_ROOT}/tools/font/build.cpp"
-    "${BN_ROOT}/tools/font/metric_cache.cpp"
-    "${BN_ROOT}/tools/font/glyph.cpp"
-    "${BN_ROOT}/tools/font/stems.cpp")
+  target_sources(${COMPONENT_LIB} PRIVATE "${BN_ROOT}/tools/font/paragraph_trial.cpp")
   target_include_directories(${COMPONENT_LIB} PRIVATE "${BN_ROOT}/tools")
-  target_link_libraries(${COMPONENT_LIB} PRIVATE bn_freetype_device bn_draw bn_layout)
+  target_link_libraries(${COMPONENT_LIB} PRIVATE bn_fonts)
 endif()
 
 # A firmware that crashes on purpose (see BN_CRASH_TEST in the project file).
@@ -280,15 +258,10 @@ if(BN_BOOK_VIEWER)
   if(BN_BOOK_RESPONSIVENESS)
     target_sources(${COMPONENT_LIB} PRIVATE responsiveness.cpp)
   endif()
-  target_include_directories(${COMPONENT_LIB} PRIVATE "${BN_ROOT}/tools")
-  target_sources(${COMPONENT_LIB} PRIVATE reader_fonts.cpp
-    "${BN_ROOT}/tools/font/glyph.cpp" "${BN_ROOT}/tools/font/stems.cpp"
-    "${BN_ROOT}/tools/font/build.cpp" "${BN_ROOT}/tools/font/metric_cache.cpp"
-    "${BN_ROOT}/tools/font/reader_measure.cpp" "${BN_ROOT}/tools/font/runtime_face.cpp"
-    "${BN_ROOT}/tools/font/file_capital.cpp"
-    "${BN_ROOT}/tools/font/card_glyphs.cpp" "${BN_ROOT}/tools/font/glyph_cache.cpp")
-  target_link_libraries(${COMPONENT_LIB} PRIVATE bn_freetype_device bn_draw)
+  target_sources(${COMPONENT_LIB} PRIVATE reader_fonts.cpp)
+  target_link_libraries(${COMPONENT_LIB} PRIVATE bn_fonts)
   if(BN_GLYPH_TRIAL)
+    target_link_libraries(${COMPONENT_LIB} PRIVATE bn_font_trials)
     configure_file("${BN_RUNTIME_BOOK}" "${CMAKE_BINARY_DIR}/reader.epub" COPYONLY)
     target_add_binary_data(${COMPONENT_LIB} "${CMAKE_BINARY_DIR}/reader.epub" BINARY)
     target_sources(${COMPONENT_LIB} PRIVATE glyph_trial.cpp picture_trial.cpp)
@@ -353,12 +326,12 @@ if(BN_RENDER_CHECK)
                   "-DBN_RENDER_CHECK=OFF for a normal build, and flash the fonts image again (fonts-flash).")
   target_sources(${COMPONENT_LIB} PRIVATE
     render_check.cpp
-    "${BN_ROOT}/tools/font/glyph.cpp"
+    "${BN_ROOT}/fonts/src/glyph.cpp"
     "${BN_ROOT}/tools/font/glyph_trials.cpp"
     "${BN_ROOT}/tools/font/render_check.cpp"
     "${BN_ROOT}/tools/font/resident_face.cpp"
-    "${BN_ROOT}/tools/font/stems.cpp")
-  target_include_directories(${COMPONENT_LIB} PRIVATE "${BN_ROOT}/tools")
+    "${BN_ROOT}/fonts/src/stems.cpp")
+  target_include_directories(${COMPONENT_LIB} PRIVATE "${BN_ROOT}/tools" "${BN_ROOT}/fonts/include")
   target_link_libraries(${COMPONENT_LIB} PRIVATE bn_freetype_device bn_draw)
   target_compile_definitions(${COMPONENT_LIB} PRIVATE BN_RENDER_CHECK=1)
   set(bn_render_kinds check sets all list spread profile region writes)

@@ -23,9 +23,10 @@
 #include "font/paragraph_trial.h"
 #include "font/preset.h"
 #include "font/reader_measure.h"
-#include "font/runtime_face.h"
 #include "font/size_metrics.h"
+#include "fonts/runtime_face.h"
 #include "hw/read_file.h"
+#include "trials/font_sizes.h"
 
 namespace {
 namespace font = bn::font_tool;
@@ -36,16 +37,17 @@ bool WriteSeed(const char* path, const bn::draw::FacePlan& plan, bool runtime) {
   Reader::Work work;
   std::array<std::uint8_t, Reader::kTableBytes> tables{};
   font::SizeMetrics face;
-  const auto text = runtime ? font::kRuntimeSample : Reader::kSeedText;
+  const auto text = runtime ? bn::trials::kRuntimeSample : Reader::kSeedText;
   if (!face.OpenMapped(plan, bn::draw::FaceRole::kSerif, {work.scratch, tables}) ||
-      face.PrepareParagraph(Reader::kSize, text, font::kTrialGlyphs) != font::SizeMetrics::Preparation::kReady) {
+      face.PrepareParagraph(Reader::kSize, text, bn::fonts::kSelectionLimit) !=
+          font::SizeMetrics::Preparation::kReady) {
     std::fprintf(stderr, "The reader metric seed does not fit.\n");
     return false;
   }
   const auto image = std::span(tables).first(bn::core::LoadLe32(tables, 8));
   std::array<std::uint8_t, 4> checksum{};
-  font::RuntimeSelection selection;
-  if (runtime && !selection.Select(plan)) {
+  bn::fonts::RuntimeSelection selection;
+  if (runtime && !selection.Select(plan, bn::trials::kRuntimeSample)) {
     return false;
   }
   bn::core::StoreLe32(checksum, 0, runtime ? selection.SeedChecksum(image) : Reader::SeedChecksum(plan, image));

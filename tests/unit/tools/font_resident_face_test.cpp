@@ -10,9 +10,9 @@
 #include <string>
 #include <vector>
 
-#include "font/glyph.h"
 #include "font/render_check.h"
 #include "font/resident_face.h"
+#include "fonts/glyph.h"
 
 // BN_COURIER_PRIME_DIR is the folder that the build downloaded Courier Prime's
 // font files into: the real font that these tests keep open.
@@ -40,17 +40,16 @@ std::uint32_t DrawnAlone(const std::vector<std::uint8_t>& bytes) {
   EXPECT_EQ(FT_New_Memory_Face(library, bytes.data(), static_cast<FT_Long>(bytes.size()), 0, &face), 0);
   EXPECT_EQ(FT_Set_Pixel_Sizes(face, 0, kSize), 0);
   std::uint32_t sum = 0;
-  bn::font_tool::GlyphWork work;
-  bn::font_tool::Picture picture;
+  bn::fonts::GlyphWork work;
+  bn::fonts::Picture picture;
   for (FT_ULong character = bn::font_tool::kRenderCheckFirst; character <= bn::font_tool::kRenderCheckLast;
        ++character) {
     picture.leftMoved = 0;
     picture.rightMoved = 0;
-    EXPECT_EQ(bn::font_tool::DrawGlyph(face, FT_Get_Char_Index(face, character), !bn::font_tool::IsItalic(face),
-                                       picture, work),
-              bn::font_tool::DrawStatus::kDrawn)
+    EXPECT_EQ(bn::fonts::DrawGlyph(face, FT_Get_Char_Index(face, character), !bn::fonts::IsItalic(face), picture, work),
+              bn::fonts::DrawStatus::kDrawn)
         << character;
-    sum += bn::font_tool::ChecksumOf(picture);
+    sum += bn::fonts::ChecksumOf(picture);
   }
   FT_Done_Face(face);
   FT_Done_FreeType(library);

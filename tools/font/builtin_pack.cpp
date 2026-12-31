@@ -19,8 +19,8 @@
 #include "draw/font.h"
 #include "draw/glyph_store.h"
 #include "font/preset.h"
-#include "font/script_faces.h"
 #include "font/size_metrics.h"
+#include "fonts/script_faces.h"
 #include "hw/read_file.h"
 
 namespace {
@@ -175,7 +175,7 @@ int main(int argc, char** argv) {
   image.Close();
   pack.resize(BuiltinFace::kPartitionBytes, 0xFF);
   std::size_t offset = BuiltinFace::kScriptsAt;
-  for (const auto& script : bn::font_tool::kScripts) {
+  for (const auto& script : bn::fonts::kScripts) {
     const auto length = std::size_t{4096} * script.sectors;
     if (length > BuiltinFace::kSourcesAt - offset ||
         !AddScript(std::span(pack).subspan(offset, length),

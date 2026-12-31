@@ -8,7 +8,7 @@
 //
 // It draws the printable ASCII characters of a font file at each of several
 // sizes, each as the font builder draws a glyph for a fonts image
-// (font/glyph.h): FreeType's light hinting, the stem alignment, FreeType's
+// (fonts/glyph.h): FreeType's light hinting, the stem alignment, FreeType's
 // rasterizer, four levels of ink. For each font it reports:
 //
 //   - how much memory FreeType holds once the face is open, after its first

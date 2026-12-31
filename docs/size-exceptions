@@ -95,6 +95,7 @@ epub/include/epub/text_caser.h
 epub/include/epub/xml.h
 epub/include/epub/xml_repair.h
 epub/include/epub/xml_token_limit.h
+fonts/include/fonts/stems.h
 hw/desktop/sim_display.h
 hw/include/hw/desktop.h
 hw/include/hw/level_panel.h
@@ -134,7 +135,6 @@ tools/font/preset.h
 tools/font/render_check.h
 tools/font/sizes.h
 tools/font/small_capitals.h
-tools/font/stems.h
 trials/include/trials/controls_viewer.h
 trials/include/trials/drawing_viewer.h
 trials/include/trials/pattern_viewer.h

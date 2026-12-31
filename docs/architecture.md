@@ -16,6 +16,7 @@ For changes to the code, check the [library dependencies](#the-parts) and [memor
 | [`books/`](../books/) | The book shelf, importing, finding pages, saved places, pictures, and reading statistics, without a screen |
 | [`ui/`](../ui/) | What every screen is made with: the glyph panel, the parts of a page, menus, controls, and the queue of presses |
 | [`epub/`](../epub/) | ZIP, XML, metadata, CSS, chapter import, and the bundle format |
+| [`fonts/`](../fonts/) | Reading fonts, text shaping, glyph measurement, rasterization and caches |
 | [`layout/`](../layout/) | Hyphenation, line breaks, pagination, and glyph positions |
 | [`draw/`](../draw/) | Fonts, glyphs, SVG, and raster images |
 | [`core/`](../core/) | Storage and display interfaces, memory management, decompression, metrics, and traces |
@@ -35,6 +36,8 @@ The build enforces these rules:
 
 ```
 app/desktop, app/firmware  ->  app, checks, hw    (the entry points)
+app/firmware (book viewer), tools/font  ->  fonts
+fonts                      ->  layout, draw, epub
 checks                     ->  app, layout, draw, epub
 app                        ->  library, reader, trials    (never hw, never checks)
 library, reader, trials    ->  settings    (never each other)
@@ -45,6 +48,14 @@ layout                     ->  draw, epub
 epub, layout, draw         ->  core    (never hw)
 hw                         ->  core
 ```
+
+The firmware and host tools build `bn_fonts` from [the same source list](../fonts/CMakeLists.txt) with their own FreeType library.
+The layout engine calls the interfaces in `layout/`.
+The firmware supplies the implementations from `fonts/` and owns the worker, flash mappings and workspace.
+The host tools build font packs and run comparisons.
+The host tests and the scripted glyph trial share the size comparisons in `bn_font_trials`.
+Only that target in `trials/` links `bn_fonts`.
+The ordinary reader has no include path into `tools/`.
 
 Only code under `hw/` and `app/firmware` may include ESP-IDF or FreeRTOS headers.
 

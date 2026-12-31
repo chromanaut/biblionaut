@@ -22,17 +22,16 @@
 #include "core/nor_flash.h"
 #include "draw/font.h"
 #include "draw/glyph_store.h"
-#include "font/glyph.h"
-#include "font/metric_cache.h"
-#include "font/paragraph_trial.h"
-#include "font/runtime_face.h"
+#include "fonts/glyph.h"
+#include "fonts/metric_cache.h"
+#include "fonts/runtime_face.h"
+#include "trials/font_sizes.h"
 
 namespace {
 using bn::draw::BuiltinFace;
 using bn::draw::FaceRole;
 namespace core = bn::core;
 namespace draw = bn::draw;
-namespace font = bn::font_tool;
 
 constexpr std::size_t kPage = 65536;
 
@@ -137,7 +136,8 @@ TEST_F(BuiltinPack, ReusesOnlyTheValidatedDirectoryOfTheSameReadOnlyPack) {
   BuiltinFace::FileChecks checks;
   BuiltinFace face;
   const auto open = [&](core::ByteMap& map, std::size_t index) {
-    return font::RunFaces::OpenBuiltin(face, map, BuiltinFace::kFaces[index], checks, font::RunFaces::Access::kPlan);
+    return bn::fonts::RunFaces::OpenBuiltin(face, map, BuiltinFace::kFaces[index], checks,
+                                            bn::fonts::RunFaces::Access::kPlan);
   };
   ASSERT_TRUE(open(pack, 0));
   EXPECT_EQ(pack.maps, 4U);  // Raster header, directory, metrics, plan.
@@ -164,13 +164,13 @@ TEST_F(BuiltinPack, LateFileAccessCannotReplaceChecksForAnotherPack) {
   BuiltinFace old;
   BuiltinFace current;
   constexpr auto kId = BuiltinFace::kFaces.front();
-  constexpr auto kAccess = font::RunFaces::Access::kPlan;
-  ASSERT_TRUE(font::RunFaces::OpenBuiltin(old, pack, kId, checks, kAccess));
-  ASSERT_TRUE(font::RunFaces::OpenBuiltin(current, other, kId, checks, kAccess));
+  constexpr auto kAccess = bn::fonts::RunFaces::Access::kPlan;
+  ASSERT_TRUE(bn::fonts::RunFaces::OpenBuiltin(old, pack, kId, checks, kAccess));
+  ASSERT_TRUE(bn::fonts::RunFaces::OpenBuiltin(current, other, kId, checks, kAccess));
   EXPECT_FALSE(BuiltinFace::MappedFont(old).Bytes().empty());
   EXPECT_TRUE(BuiltinFace::MappedFont(current).Bytes().empty());
   const auto before = other.Maps();
-  ASSERT_TRUE(font::RunFaces::OpenBuiltin(current, other, kId, checks, kAccess));
+  ASSERT_TRUE(bn::fonts::RunFaces::OpenBuiltin(current, other, kId, checks, kAccess));
   EXPECT_EQ(other.Maps(), before + 2);
   EXPECT_TRUE(BuiltinFace::MappedFont(current).Bytes().empty());
 }
@@ -180,7 +180,7 @@ TEST_F(BuiltinPack, KeepsOnlyVerifiedTablesMappedBetweenWorkers) {
   BuiltinFace::FileChecks checks;
   BuiltinFace face;
   for (const auto id : BuiltinFace::kFaces) {
-    ASSERT_TRUE(font::RunFaces::OpenBuiltin(face, map, id, checks, font::RunFaces::Access::kPlan));
+    ASSERT_TRUE(bn::fonts::RunFaces::OpenBuiltin(face, map, id, checks, bn::fonts::RunFaces::Access::kPlan));
     const auto tables = map.MappedBytes();
     EXPECT_EQ(tables, 2 * kPage);
     EXPECT_TRUE(face.Plan().HasTables());
@@ -275,8 +275,8 @@ TEST_F(BuiltinPack, MatchesCommonMeasurementsAtEverySizeWithoutUsingSnapshotRows
   FT_Library library = nullptr;
   ASSERT_EQ(FT_Init_FreeType(&library), 0);
   const std::unique_ptr<FT_LibraryRec_, decltype(&FT_Done_FreeType)> closeLibrary(library, FT_Done_FreeType);
-  std::array<std::uint8_t, font::MetricCache::kBytes> bytes{};
-  font::MetricCache cache(bytes);
+  std::array<std::uint8_t, bn::fonts::MetricCache::kBytes> bytes{};
+  bn::fonts::MetricCache cache(bytes);
   cache.Clear();
   ASSERT_FALSE(cache.CanProbe());
   for (const auto id : BuiltinFace::kFaces) {
@@ -289,18 +289,18 @@ TEST_F(BuiltinPack, MatchesCommonMeasurementsAtEverySizeWithoutUsingSnapshotRows
     const std::unique_ptr<FT_FaceRec_, decltype(&FT_Done_Face)> close(source, FT_Done_Face);
     cache.UseBase(builtin);
     ASSERT_TRUE(cache.CanProbe());
-    font::GlyphMetrics value{};
+    bn::fonts::GlyphMetrics value{};
     EXPECT_FALSE(cache.Find(plan.Checksum() + 1, 0, 30, value));
     EXPECT_FALSE(cache.Find(plan.Checksum(), 0, 17, value));
     EXPECT_FALSE(cache.Find(plan.Checksum(), 0, 48, value));
     EXPECT_FALSE(cache.Find(plan.Checksum(), UINT32_MAX, 30, value));
     ASSERT_NE(plan.Index(0x03A9), 0U);
     EXPECT_FALSE(cache.Find(plan.Checksum(), plan.FontGlyph(plan.Index(0x03A9)), 30, value));
-    font::GlyphWork work;
+    bn::fonts::GlyphWork work;
     for (auto size = BuiltinFace::kFirstSize; size <= BuiltinFace::kLastSize; ++size) {
       ASSERT_EQ(FT_Set_Pixel_Sizes(source, 0, size), 0);
       // Include ligatures without relying on their Unicode aliases.
-      font::RuntimeSelection base;
+      bn::fonts::RuntimeSelection base;
       ASSERT_TRUE(base.Select(plan, "AV office waffle 123", id));
       for (const auto index : base.Indices()) {
         ASSERT_TRUE(cache.Find(plan.Checksum(), plan.FontGlyph(index), size, value));
@@ -314,12 +314,12 @@ TEST_F(BuiltinPack, MatchesCommonMeasurementsAtEverySizeWithoutUsingSnapshotRows
         if (!cache.Find(plan.Checksum(), number, size, value)) {
           continue;
         }
-        font::Picture measured;
-        ASSERT_EQ(font::MeasureGlyph(source, number, !font::IsItalic(source), measured, work, nullptr,
-                                     plan.LightHint(number)),
-                  font::DrawStatus::kDrawn);
-        EXPECT_EQ(value, (font::GlyphMetrics{measured.advance, measured.width, measured.height, measured.left,
-                                             measured.top, measured.leftMoved, measured.rightMoved}));
+        bn::fonts::Picture measured;
+        ASSERT_EQ(bn::fonts::MeasureGlyph(source, number, !bn::fonts::IsItalic(source), measured, work, nullptr,
+                                          plan.LightHint(number)),
+                  bn::fonts::DrawStatus::kDrawn);
+        EXPECT_EQ(value, (bn::fonts::GlyphMetrics{measured.advance, measured.width, measured.height, measured.left,
+                                                  measured.top, measured.leftMoved, measured.rightMoved}));
       }
     }
     builtin.Close();
@@ -334,9 +334,9 @@ TEST_F(BuiltinPack, MeasuresAndDrawsEveryMappedGlyphInTheReaderWorkspace) {
   FT_Library library = nullptr;
   ASSERT_EQ(FT_Init_FreeType(&library), 0);
   const std::unique_ptr<FT_LibraryRec_, decltype(&FT_Done_FreeType)> closeLibrary(library, FT_Done_FreeType);
-  font::RuntimeFace::Work work;
-  font::GlyphWork glyph;
-  font::Picture picture;
+  bn::fonts::RuntimeFace::Work work;
+  bn::fonts::GlyphWork glyph;
+  bn::fonts::Picture picture;
   work.BindForDrawing(glyph, picture);
   for (const auto id : BuiltinFace::kFiles) {
     BuiltinFace builtin;
@@ -357,16 +357,16 @@ TEST_F(BuiltinPack, MeasuresAndDrawsEveryMappedGlyphInTheReaderWorkspace) {
       ASSERT_NE(sample, 0U);
       EXPECT_FALSE(plan.LightHint(plan.FontGlyph(sample)));
     }
-    const bool upright = !font::IsItalic(source);
+    const bool upright = !bn::fonts::IsItalic(source);
     for (const auto pixels : {18U, 30U, 47U}) {
       ASSERT_EQ(FT_Set_Pixel_Sizes(source, 0, pixels), 0);
       for (std::uint32_t i = 0; i < plan.Glyphs(); ++i) {
         const auto number = plan.FontGlyph(i);
         const bool light = plan.LightHint(number);
-        font::Picture measured;
-        const auto status = font::MeasureGlyph(source, number, upright, measured, glyph, nullptr, light);
-        const auto drawn = font::DrawGlyph(source, number, upright, picture, glyph, nullptr, light);
-        if (status != font::DrawStatus::kDrawn || drawn != font::DrawStatus::kDrawn ||
+        bn::fonts::Picture measured;
+        const auto status = bn::fonts::MeasureGlyph(source, number, upright, measured, glyph, nullptr, light);
+        const auto drawn = bn::fonts::DrawGlyph(source, number, upright, picture, glyph, nullptr, light);
+        if (status != bn::fonts::DrawStatus::kDrawn || drawn != bn::fonts::DrawStatus::kDrawn ||
             measured.width != picture.width || measured.height != picture.height || measured.top != picture.top ||
             measured.left != picture.left || measured.advance != picture.advance ||
             measured.leftMoved != picture.leftMoved || measured.rightMoved != picture.rightMoved) {
@@ -414,7 +414,7 @@ TEST_F(BuiltinPack, RendersEveryFaceFromItsFileAndReusesOnlyItsOwnFlashRecords) 
   FT_Library library = nullptr;
   ASSERT_EQ(FT_Init_FreeType(&library), 0);
   const std::unique_ptr<FT_LibraryRec_, decltype(&FT_Done_FreeType)> closeLibrary(library, FT_Done_FreeType);
-  font::RuntimeFace::Work work;
+  bn::fonts::RuntimeFace::Work work;
   std::array<std::uint8_t, 2048> tables{};
   for (const bool warm : {false, true}) {
     draw::GlyphStore store;
@@ -427,9 +427,9 @@ TEST_F(BuiltinPack, RendersEveryFaceFromItsFileAndReusesOnlyItsOwnFlashRecords) 
       FT_Face source = nullptr;
       ASSERT_EQ(FT_New_Memory_Face(library, file.data(), static_cast<FT_Long>(file.size()), 0, &source), 0);
       const std::unique_ptr<FT_FaceRec_, decltype(&FT_Done_Face)> close(source, FT_Done_Face);
-      font::RuntimeSelection selection;
-      ASSERT_TRUE(selection.Select(builtin.Plan(), font::kRuntimeSample, id));
-      font::RuntimeFace face;
+      bn::fonts::RuntimeSelection selection;
+      ASSERT_TRUE(selection.Select(builtin.Plan(), bn::trials::kRuntimeSample, id));
+      bn::fonts::RuntimeFace face;
       ASSERT_TRUE(face.Measure(source, selection, work, tables, 30));
       constexpr std::string_view kText = "AVWoffice";
       const auto measured = face.For(kText, 30);

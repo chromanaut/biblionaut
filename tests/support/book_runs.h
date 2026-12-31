@@ -17,20 +17,21 @@
 #include "draw/builtin_face.h"
 #include "draw/font.h"
 #include "draw/glyph_store.h"
-#include "font/card_glyphs.h"
-#include "font/file_capital.h"
-#include "font/metric_cache.h"
-#include "font/mixed_page.h"
-#include "font/runtime_face.h"
-#include "font/size_metrics.h"
+#include "fonts/card_glyphs.h"
+#include "fonts/file_capital.h"
+#include "fonts/glyph_cache.h"
+#include "fonts/measurement.h"
+#include "fonts/metric_cache.h"
+#include "fonts/runtime_face.h"
 #include "reader/book_viewer.h"
+#include "trials/mixed_page.h"
 #include "ui/glyph_panel.h"
 
 namespace bn::test {
 
 // The host does a worker's job synchronously. Borrow each file only for
 // the duration of the call, just as the device does.
-class BookRuns : public ui::GlyphPanel::GlyphSource, public font_tool::RunFaces::Worker {
+class BookRuns : public ui::GlyphPanel::GlyphSource, public fonts::RunFaces::Worker {
   using Placed = ui::GlyphPanel::Placed;
   draw::BuiltinFace::FileChecks checks_;
 
@@ -39,17 +40,17 @@ class BookRuns : public ui::GlyphPanel::GlyphSource, public font_tool::RunFaces:
   BookRuns(core::ByteMap& pack, draw::GlyphStore& store, FT_Library library)
       : pack_(pack), store_(store), library_(library) {}
 
-  font_tool::RunFaces::Access access = font_tool::RunFaces::Access::kPlan;
+  fonts::RunFaces::Access access = fonts::RunFaces::Access::kPlan;
   bool regularOnly = false;
   unsigned refused = 0;
   unsigned bindings = 0;
-  font_tool::RunFaces::FileResult OpenFile(draw::BuiltinFace& file, draw::FaceId id) noexcept override {
+  fonts::RunFaces::FileResult OpenFile(draw::BuiltinFace& file, draw::FaceId id) noexcept override {
     ++bindings;
     if (regularOnly && id.style != 0) {
       file.Close();
       return std::unexpected(draw::FontStatus::kBadImage);
     }
-    const auto result = font_tool::RunFaces::OpenBuiltin(file, pack_, id, checks_, access);
+    const auto result = fonts::RunFaces::OpenBuiltin(file, pack_, id, checks_, access);
     if (!result && result.error() == draw::FontStatus::kNoRoom) {
       ++refused;
     }
@@ -58,7 +59,7 @@ class BookRuns : public ui::GlyphPanel::GlyphSource, public font_tool::RunFaces:
 
   void Prefetch(const draw::BuiltinFace& file, draw::FaceRole, std::uint16_t pixels, std::string_view text,
                 draw::LetterForms forms) noexcept override {
-    font_tool::MetricBatch batch;
+    fonts::MetricBatch batch;
     if (!metrics || !batch.Collect(file.Plan(), pixels, text, *metrics, forms)) {
       return;
     }
@@ -67,20 +68,20 @@ class BookRuns : public ui::GlyphPanel::GlyphSource, public font_tool::RunFaces:
     EXPECT_TRUE(WithFont(file, [&](FT_Face font) { return batch.Measure(font, file.Plan(), work_, *metrics); }));
   }
 
-  using Preparation = font_tool::SizeMetrics::Preparation;
-  using Fallback = font_tool::RunFaces::Fallback;
+  using Preparation = fonts::Preparation;
+  using Fallback = fonts::RunFaces::Fallback;
   std::optional<Fallback> declined;
   unsigned limits = 0;
   unsigned attempts = 0;
   bool busy = false;
 
   bool CapitalWork(const draw::BuiltinFace& file, layout::CapitalJob& job) noexcept override {
-    return !busy && WithFont(file, [&](FT_Face font) { return font_tool::ProcessCapital(font, job); });
+    return !busy && WithFont(file, [&](FT_Face font) { return fonts::ProcessCapital(font, job); });
   }
 
   void Declined(Fallback why) noexcept override { declined = why; }
 
-  Preparation Measure(const draw::BuiltinFace& file, const font_tool::RuntimeFace::Update& update) noexcept override {
+  Preparation Measure(const draw::BuiltinFace& file, const fonts::RuntimeFace::Update& update) noexcept override {
     ++attempts;
     if (busy) {
       return Preparation::kFailed;
@@ -101,7 +102,7 @@ class BookRuns : public ui::GlyphPanel::GlyphSource, public font_tool::RunFaces:
     return result;
   }
 
-  void Load(font_tool::PageGlyphs& page) noexcept override {
+  void Load(fonts::PageGlyphs& page) noexcept override {
     if (card) {
       loaded = card->Load(page, reads);
     }
@@ -114,18 +115,18 @@ class BookRuns : public ui::GlyphPanel::GlyphSource, public font_tool::RunFaces:
     failed = result.saved == 0;
   }
 
-  font_tool::MetricCache* metrics = nullptr;
+  fonts::MetricCache* metrics = nullptr;
   unsigned batches = 0;
   unsigned cached = 0;
-  font_tool::CardGlyphs* card = nullptr;
-  font_tool::CardGlyphs::Reads reads = font_tool::CardGlyphs::Reads::kSeparate;
-  font_tool::CardGlyphs::Counts loaded;
-  font_tool::CardGlyphs::Growth growth = font_tool::CardGlyphs::Growth::kWhenFull;
+  fonts::CardGlyphs* card = nullptr;
+  fonts::CardGlyphs::Reads reads = fonts::CardGlyphs::Reads::kSeparate;
+  fonts::CardGlyphs::Counts loaded;
+  fonts::CardGlyphs::Growth growth = fonts::CardGlyphs::Growth::kWhenFull;
   unsigned splits = 0;
   unsigned saved = 0;
   bool failed = false;
 
-  bool Draw(font_tool::PageGlyphs& page, draw::FaceId id, const draw::BuiltinFace& file) noexcept override {
+  bool Draw(fonts::PageGlyphs& page, draw::FaceId id, const draw::BuiltinFace& file) noexcept override {
     ++drawOpens;
     return WithFont(file, [&](FT_Face font) { return page.Draw(font, id, file.Plan(), store_, work_); });
   }
@@ -139,7 +140,7 @@ class BookRuns : public ui::GlyphPanel::GlyphSource, public font_tool::RunFaces:
   void Clear() noexcept override { pictures.Clear(); }
   void GiveBackMemory() noexcept override { pictures = {}; }
 
-  font_tool::PageCoverage coverage;
+  trials::PageCoverage coverage;
 
   void Resolve(const draw::FontImage& fonts, std::span<Placed> page) noexcept override {
     ResolveWhere(fonts, page, [](std::uint32_t) { return true; });
@@ -165,15 +166,15 @@ class BookRuns : public ui::GlyphPanel::GlyphSource, public font_tool::RunFaces:
   }
 
   reader::BookViewer* viewer = nullptr;
-  std::array<std::uint8_t, font_tool::PageGlyphs::kBytes> buffer{};
+  std::array<std::uint8_t, fonts::PageGlyphs::kBytes> buffer{};
   bool preferBody = false;
-  font_tool::PageGlyphs::Retention retention = font_tool::PageGlyphs::Retention::kPage;
-  font_tool::PageGlyphs pictures;
+  fonts::PageGlyphs::Retention retention = fonts::PageGlyphs::Retention::kPage;
+  fonts::PageGlyphs pictures;
   unsigned drawOpens = 0;
   unsigned opens = 0;
-  std::array<font_tool::RuntimeFace, 3> faces;
-  std::array<std::uint8_t, font_tool::RuntimeSizes::kThreeSizeBytes> storage{};
-  font_tool::RunFaces runs{*this, faces, storage};
+  std::array<fonts::RuntimeFace, 3> faces;
+  std::array<std::uint8_t, fonts::FontBudget::kSmallTableBytes> storage{};
+  fonts::RunFaces runs{*this, faces, storage};
   unsigned drawn = 0;
 
  private:
@@ -193,7 +194,7 @@ class BookRuns : public ui::GlyphPanel::GlyphSource, public font_tool::RunFaces:
   core::ByteMap& pack_;
   draw::GlyphStore& store_;
   FT_Library library_;
-  font_tool::RuntimeFace::Work work_;
+  fonts::RuntimeFace::Work work_;
 };
 
 }  // namespace bn::test

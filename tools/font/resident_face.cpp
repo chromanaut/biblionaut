@@ -13,7 +13,7 @@
 #include <vector>
 
 #include "core/region_heap.h"
-#include "font/glyph.h"
+#include "fonts/glyph.h"
 
 namespace bn::font_tool {
 
@@ -112,9 +112,9 @@ struct ResidentFace::State {
   std::vector<FT_UInt> set;
   std::size_t next = 0;
   std::uint32_t checksum = 0;
-  GlyphBatch batch;
-  GlyphWork work;
-  Picture picture;
+  fonts::GlyphBatch batch;
+  fonts::GlyphWork work;
+  fonts::Picture picture;
 };
 
 ResidentFace::ResidentFace() noexcept = default;
@@ -152,7 +152,7 @@ bool ResidentFace::Open(const RenderCheckFont& font, std::uint16_t size, bool la
     Close();
     return false;
   }
-  state.lineUpStems = !IsItalic(state.face);
+  state.lineUpStems = !fonts::IsItalic(state.face);
   for (FT_ULong character = kRenderCheckFirst; character <= kRenderCheckLast; ++character) {
     state.set.push_back(FT_Get_Char_Index(state.face, character));
   }
@@ -204,12 +204,12 @@ ResidentFace::Batch ResidentFace::DrawNext(std::size_t count) noexcept {
     state.batch.LineUpStems(state.work);
   }
   for (std::size_t at = 0; at < state.batch.Size(); ++at) {
-    if (state.batch.Render(state.library, at, state.picture) != DrawStatus::kDrawn) {
+    if (state.batch.Render(state.library, at, state.picture) != fonts::DrawStatus::kDrawn) {
       result.failed += 1;
       continue;
     }
     result.drawn += 1;
-    result.checksum += ChecksumOf(state.picture);
+    result.checksum += fonts::ChecksumOf(state.picture);
   }
   return result;
 }

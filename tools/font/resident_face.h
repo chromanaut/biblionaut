@@ -15,7 +15,7 @@
 //
 // The face draws a set of the font's glyphs, the printable ASCII characters
 // and, if asked, every character from U+00A1 to U+024F that the font has,
-// each as the font builder draws a glyph (font/glyph.h, GlyphBatch). It
+// each as the font builder draws a glyph (fonts/glyph.h, GlyphBatch). It
 // draws the set in order, around and around.
 //
 // FreeType's memory comes from the C library, or from a region that the
@@ -62,7 +62,7 @@ class ResidentFace {
   [[nodiscard]] bool IsOpen() const noexcept;
 
   // How many glyphs the set has, and the sum of the checksums of their
-  // pictures (font/glyph.h, ChecksumOf), which is the same wherever the
+  // pictures (fonts/glyph.h, ChecksumOf), which is the same wherever the
   // pictures are.
   [[nodiscard]] std::size_t Glyphs() const noexcept;
   [[nodiscard]] std::uint32_t Checksum() const noexcept;

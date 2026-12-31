@@ -24,12 +24,12 @@
 #include "draw/kerning_table.h"
 #include "font/build.h"
 #include "font/face_plan.h"
-#include "font/glyph.h"
 #include "font/kerning.h"
 #include "font/paragraph_trial.h"
 #include "font/preset.h"
 #include "font/reader_measure.h"
 #include "font/size_metrics.h"
+#include "fonts/glyph.h"
 #include "layout/face_measure.h"
 #include "layout/line_breaker.h"
 #include "layout/line_placer.h"
@@ -555,7 +555,7 @@ class OpenFont {
 };
 
 TEST(SizeMetrics, DistinguishesTheFirstHintFromTheSlowestOnACoarseClock) {
-  font_tool::ParagraphTimes times;
+  bn::fonts::ParagraphTimes times;
   times.Add({.hinting = 0});
   times.Add({.hinting = 7, .stems = 2});
   times.Add({.hinting = 3, .stems = 1});
@@ -610,7 +610,7 @@ TEST(SizeMetrics, ChecksReaderWidthsAndFallsBackBeforeBreakingLines) {
     static std::uint64_t time = 0;
     return ++time;
   };
-  font_tool::ParagraphTimes fresh{.now = tick};
+  bn::fonts::ParagraphTimes fresh{.now = tick};
   ASSERT_TRUE(trial.Prepare(font.Face(), kText, work, installed, &fresh));
   EXPECT_EQ(trial.measured, 31U);
   EXPECT_EQ(fresh.loads, trial.measured);
@@ -645,7 +645,7 @@ TEST(SizeMetrics, ChecksReaderWidthsAndFallsBackBeforeBreakingLines) {
   const OpenFont reopened("NotoSerif-Regular.ttf");
   ASSERT_NE(reopened.Face(), nullptr);
   EXPECT_FALSE(trial.Reuse("office 9", installed));
-  font_tool::ParagraphTimes partial{.now = tick};
+  bn::fonts::ParagraphTimes partial{.now = tick};
   ASSERT_TRUE(trial.Prepare(reopened.Face(), "office 9", work, installed, &partial));
   EXPECT_EQ(trial.measured, 1U);
   EXPECT_EQ(partial.loads, 1U);
@@ -675,7 +675,7 @@ TEST(SizeMetrics, ChecksReaderWidthsAndFallsBackBeforeBreakingLines) {
   EXPECT_EQ(hyphens, breaks);
   EXPECT_EQ(last, finalWidths);
   // The union has too many glyphs. The times cover both attempts.
-  font_tool::ParagraphTimes retried{.now = tick};
+  bn::fonts::ParagraphTimes retried{.now = tick};
   ASSERT_TRUE(trial.Prepare(reopened.Face(), "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!?;:", work, installed, &retried));
   EXPECT_EQ(retried.loads, trial.measured);
   EXPECT_EQ(retried.selection, 2U);
@@ -788,31 +788,31 @@ TEST(SizeMetrics, RejectsShortGlyphBuffersAndCanReuseThem) {
   font_tool::ParagraphTrial trial;
   auto& work = trial.work;
   auto& picture = trial.picture;
-  const auto draw = [&] { return font_tool::DrawGlyph(face, index, true, picture, work); };
-  const auto measure = [&] { return font_tool::MeasureGlyph(face, index, true, picture, work); };
-  font_tool::GlyphBatch batch;
+  const auto draw = [&] { return bn::fonts::DrawGlyph(face, index, true, picture, work); };
+  const auto measure = [&] { return bn::fonts::MeasureGlyph(face, index, true, picture, work); };
+  bn::fonts::GlyphBatch batch;
   const auto drawInBatch = [&] {
     batch.Clear();
     batch.Hint(face, index);
     batch.LineUpStems(work);
     return batch.Render(face->glyph->library, 0, picture);
   };
-  ASSERT_EQ(draw(), font_tool::DrawStatus::kDrawn);
+  ASSERT_EQ(draw(), bn::fonts::DrawStatus::kDrawn);
   ASSERT_TRUE(picture.stemsLinedUp);
-  const auto sum = font_tool::ChecksumOf(picture);
+  const auto sum = bn::fonts::ChecksumOf(picture);
   const auto check = [&](auto& buffer) {
     buffer.Bind({});
-    EXPECT_EQ(draw(), font_tool::DrawStatus::kTooLarge);
+    EXPECT_EQ(draw(), bn::fonts::DrawStatus::kTooLarge);
     EXPECT_TRUE(buffer.Overflowed());
-    EXPECT_EQ(drawInBatch(), font_tool::DrawStatus::kTooLarge);
+    EXPECT_EQ(drawInBatch(), bn::fonts::DrawStatus::kTooLarge);
     // Measuring needs no room for pixels.
     const bool pixels = static_cast<const void*>(&buffer) == &picture.bytes;
-    EXPECT_EQ(measure(), pixels ? font_tool::DrawStatus::kDrawn : font_tool::DrawStatus::kTooLarge);
+    EXPECT_EQ(measure(), pixels ? bn::fonts::DrawStatus::kDrawn : bn::fonts::DrawStatus::kTooLarge);
     buffers.Bind(trial);
-    EXPECT_EQ(drawInBatch(), font_tool::DrawStatus::kDrawn);
-    EXPECT_EQ(font_tool::ChecksumOf(picture), sum);
-    EXPECT_EQ(draw(), font_tool::DrawStatus::kDrawn);
-    EXPECT_EQ(font_tool::ChecksumOf(picture), sum);
+    EXPECT_EQ(drawInBatch(), bn::fonts::DrawStatus::kDrawn);
+    EXPECT_EQ(bn::fonts::ChecksumOf(picture), sum);
+    EXPECT_EQ(draw(), bn::fonts::DrawStatus::kDrawn);
+    EXPECT_EQ(bn::fonts::ChecksumOf(picture), sum);
   };
   buffers.Bind(trial);
   check(work.points);

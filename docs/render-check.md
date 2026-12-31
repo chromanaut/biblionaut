@@ -19,7 +19,7 @@ Normal firmware runs none of these experiments.
 
 ## What it draws
 
-The check draws a glyph in the four steps of the font builder (`tools/font/glyph.h`):
+The check draws a glyph in the four steps of the font builder (`fonts/include/fonts/glyph.h`):
 
 1. FreeType loads the glyph's outline with light hinting, which for a TrueType font is FreeType's auto-hinter.
 2. The builder's stem alignment moves the outline's vertical stems onto whole pixels, in every face except an italic.

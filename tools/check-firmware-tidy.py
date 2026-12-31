@@ -288,10 +288,11 @@ def main() -> int:
     cache: dict = {}
     # Every source file of the project that goes into the firmware.
     ours = {path: entry for path, entry in sorted(entries.items()) if is_ours(path, build)}
-    # Only the viewer builds the font tools. Check them in those builds,
+    # Only the viewer and font checks build the runtime font library. Check it
     # with the full portable rules even under --device-only.
     portable = {path: entry for path, entry in ours.items()
-                if not is_device_source(path) and not path.is_relative_to(ROOT / "tools" / "font")}
+                if not is_device_source(path) and not path.is_relative_to(ROOT / "fonts")
+                and not path.is_relative_to(ROOT / "tools" / "font")}
     if options.device_only:
         for path, entry in portable.items():
             if own := own_definitions(entry):

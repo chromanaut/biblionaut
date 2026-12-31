@@ -21,7 +21,6 @@
 #include <vector>
 
 #include "app/viewers.h"
-#include "book_runs.h"
 #include "books/workspace.h"
 #include "core/byte_map.h"
 #include "core/display.h"
@@ -34,12 +33,13 @@
 #include "draw/font.h"
 #include "draw/glyph_store.h"
 #include "epub/memory_budget.h"
-#include "font/metric_cache.h"
-#include "font/paragraph_selection.h"
-#include "font/paragraph_trial.h"
 #include "font/reader_measure.h"
-#include "font/runtime_face.h"
 #include "font/size_metrics.h"
+#include "fonts/font_work.h"
+#include "fonts/glyph_cache.h"
+#include "fonts/metric_cache.h"
+#include "fonts/paragraph_selection.h"
+#include "fonts/runtime_face.h"
 #include "layout/chapter_pager.h"
 #include "layout/face_measure.h"
 #include "layout/paragraph_setter.h"
@@ -48,7 +48,10 @@
 #include "ui/glyph_panel.h"
 #include "viewer_fixture.h"
 #ifdef BN_TEST_BOOK_FONTS
+#include "fonts/book_fonts.h"
 #include "shaped_book_runs.h"
+#else
+#include "book_runs.h"
 #endif
 
 namespace {
@@ -104,7 +107,7 @@ void CheckBook(const fs::path& path, std::vector<std::uint8_t>& pack, FT_Library
   trial.budget = bn::epub::BudgetForPsram(psram);
   if (psram == 0) {
     trial.display.Resize({.width = 800, .height = 480});
-    trial.placementLimit = font::FontBudget::kSmallReaderPlacements;
+    trial.placementLimit = bn::fonts::FontBudget::kSmallReaderPlacements;
     trial.giveUpMemory = true;
   } else {
     trial.display.Resize({.width = 960, .height = 540});
@@ -132,14 +135,14 @@ void CheckBook(const fs::path& path, std::vector<std::uint8_t>& pack, FT_Library
   for (const bool resume : {false, true}) {
     bn::draw::GlyphStore store;
     ASSERT_EQ(store.Open(flash), bn::draw::GlyphStoreStatus::kOk);
-    std::array<std::uint8_t, font::MetricCache::kWideBytes> storage{};
-    font::MetricCache metrics(storage, font::MetricCache::Policy::kFifo, 30, &store);
+    std::array<std::uint8_t, bn::fonts::MetricCache::kWideBytes> storage{};
+    bn::fonts::MetricCache metrics(storage, bn::fonts::MetricCache::Policy::kFifo, 30, &store);
     metrics.Clear();
 #ifdef BN_TEST_BOOK_FONTS
     bn::test::BookWorker worker;
     std::vector<std::uint8_t> files(psram == 0 ? 0 : 1024 * 1024);
     std::vector<std::uint8_t> pictures(psram == 0 && !separateInk ? 0 : 256 * 1024);
-    font::BookFonts fonts(worker, trial.storage, files, pictures);
+    bn::fonts::BookFonts fonts(worker, trial.storage, files, pictures);
     ASSERT_TRUE(fonts.UseFlash(map, area));
     ASSERT_NE(fonts.ScriptChecksum(), 0U);
     bn::test::ShapedBookRuns source(map, store, library, fonts);
@@ -149,7 +152,7 @@ void CheckBook(const fs::path& path, std::vector<std::uint8_t>& pack, FT_Library
     source.runs.Configure(psram);
     source.metrics = &metrics;
     source.preferBody = true;
-    source.retention = font::PageGlyphs::Retention::kAcrossPages;
+    source.retention = bn::fonts::PageGlyphs::Retention::kAcrossPages;
     trial.runFaces = &source.runs;
     trial.runPictureBytes = source.runs.PageBytes();
     trial.Start();
@@ -202,7 +205,7 @@ void CheckBook(const fs::path& path, std::vector<std::uint8_t>& pack, FT_Library
           // Count the actual packed ink, excluding record and placement overhead.
           std::size_t pictureBytes = 0;
           for (std::uint32_t i = 0; i < fonts.PageGlyphs(); ++i) {
-            pictureBytes += fonts.Picture(font::BookFonts::kHandle | i).size();
+            pictureBytes += fonts.Picture(bn::fonts::BookFonts::kHandle | i).size();
           }
           peakBytes = std::max(peakBytes, pictureBytes);
         }
@@ -305,7 +308,7 @@ TEST(RuntimeCoverage, TurnsAndResumesWithCardCjk) {
 
 Glyphs Required(const FacePlan& plan, std::string_view text) {
   Glyphs result;
-  font::CollectParagraph(plan, text, [&](std::uint32_t glyph) {
+  bn::fonts::CollectParagraph(plan, text, [&](std::uint32_t glyph) {
     result.insert(glyph);
     return true;
   });
@@ -558,7 +561,7 @@ std::size_t SeedBytes(const FacePlan& plan, std::string_view text) {
     ADD_FAILURE() << "Cannot open the reader plan";
     return 0;
   }
-  const auto status = metrics.PrepareParagraph(ReaderMeasure::kSize, text, font::kTrialGlyphs);
+  const auto status = metrics.PrepareParagraph(ReaderMeasure::kSize, text, bn::fonts::kSelectionLimit);
   EXPECT_NE(status, font::SizeMetrics::Preparation::kFailed);
   return status == font::SizeMetrics::Preparation::kReady ? bn::core::LoadLe32(tables, 8) + 4U : 0U;
 }
@@ -596,14 +599,14 @@ Glyphs Learn(const FacePlan& plan, const std::vector<Sample>& samples, const std
     if (Required(plan, candidate) != glyphs) {
       candidate.insert(text.size(), 1, ' ');
     }
-    if (glyphs.size() > font::kTrialGlyphs || candidate.size() > ReaderMeasure::kSeedText.size()) {
+    if (glyphs.size() > bn::fonts::kSelectionLimit || candidate.size() > ReaderMeasure::kSeedText.size()) {
       continue;
     }
     const auto bytes = SeedBytes(plan, candidate);
     if (bytes != 0 && bytes <= budget) {
       text = candidate;
       chosen = std::move(glyphs);
-      if (chosen.size() == font::kTrialGlyphs) {
+      if (chosen.size() == bn::fonts::kSelectionLimit) {
         break;
       }
     }

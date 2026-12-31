@@ -11,8 +11,8 @@
 #include <string>
 #include <vector>
 
-#include "font/stems.h"
 #include "font_stems_reference.h"
+#include "fonts/stems.h"
 
 // The tests make outlines here at 30 pixels to the em, in 64ths of a pixel. A
 // stem's straight edge must be at least a sixth of the em long (320), and the
@@ -25,11 +25,11 @@
 
 namespace {
 
-using bn::font_tool::LineUpStems;
-using bn::font_tool::OutlinePoint;
-using bn::font_tool::PointKind;
-using bn::font_tool::StemsLinedUp;
-using bn::font_tool::StemWork;
+using bn::fonts::LineUpStems;
+using bn::fonts::OutlinePoint;
+using bn::fonts::PointKind;
+using bn::fonts::StemsLinedUp;
+using bn::fonts::StemWork;
 using bn::test::LineUpStemsReference;
 
 constexpr std::uint16_t kSize = 30;
@@ -260,7 +260,7 @@ TEST(FontStems, LeavesAnOutlineWhoseContoursDoNotMatchItsPointsAsItIs) {
 }
 
 TEST(FontStems, LeavesAnOutlineWithACoordinateBeyondTheLargestAsItIs) {
-  using bn::font_tool::kMostStemCoordinate;
+  using bn::fonts::kMostStemCoordinate;
   // A stem, and a second contour far above it.
   for (const bool beyond : {false, true}) {
     Outline outline;

@@ -18,15 +18,15 @@
 #include <new>
 
 #include "core/checksum.h"
-#include "font/book_fonts.h"
+#include "fonts/book_fonts.h"
 #include "hw/platform.h"
 #endif
 #ifdef BN_SHAPING_PANEL
 #include "core/display.h"
 #include "hw/platform.h"
 #endif
-#include "font/embedded_face.h"
 #include "font/shaping_trial.h"
+#include "fonts/embedded_face.h"
 
 namespace {
 namespace font = bn::font_tool;
@@ -46,7 +46,7 @@ static_assert(sizeof(StackType_t) == 1);
 struct Workspace {
   alignas(16) std::array<StackType_t, kStack> stack{};
   StaticTask_t task{};
-  std::array<font::PositionedGlyph, 64> output{};
+  std::array<bn::fonts::PositionedGlyph, 64> output{};
 #ifdef BN_SHAPING_PANEL
   std::array<std::array<std::uint8_t, 256 * 64 / 4>, 4> lines{};
   alignas(16) std::array<std::uint8_t, 48 * 1024> region{};
@@ -54,7 +54,7 @@ struct Workspace {
   alignas(16) std::array<std::uint8_t, 64 * 1024> region{};
 #endif
 };
-static_assert(sizeof(Workspace) + font::kShapingTables <= 110612);
+static_assert(sizeof(Workspace) + bn::fonts::kShapingTables <= 110612);
 
 void* Resize(void* heap, void* p, std::size_t n) {
   auto handle = static_cast<multi_heap_handle_t>(heap);
@@ -73,9 +73,10 @@ bool Run(const font::ShapeSample& sample, Workspace& w, std::span<std::uint8_t> 
     return false;
   }
   const auto available = multi_heap_free_size(heap);
-  const font::ShapeMemory memory{heap, Resize};
+  const bn::fonts::ShapeMemory memory{heap, Resize};
   const auto start = esp_timer_get_time();
-  const auto line = font::ShapeLine(memory, sample.file, 30, sample.text, sample.begin, sample.text.size(), w.output);
+  const auto line =
+      bn::fonts::ShapeLine(memory, sample.file, 30, sample.text, sample.begin, sample.text.size(), w.output);
   const auto shaped = esp_timer_get_time();
   const auto peak = available - multi_heap_minimum_free_size(heap);
   const bool match = font::Matches(sample, line, w.output);
@@ -204,16 +205,16 @@ bool Present(Workspace& w, std::span<const font::ShapeSample, 4> samples) {
 #ifdef BN_SHAPING_STRESS
 // Use only the installed script slots. The storage object is never started,
 // no book is opened, and this writer cannot change the partition.
-class Probe final : public font::BookFonts::Worker, public font::FontSources::Flash {
+class Probe final : public bn::fonts::BookFonts::Worker, public bn::fonts::FontSources::Flash {
  public:
   explicit Probe(Workspace& workspace) : workspace_(workspace) {}
   bool Replace(std::size_t, std::span<const std::uint8_t>, bool) noexcept override {
     ok = false;
     return false;
   }
-  font::BookFonts::Loader* BorrowLoader() noexcept override { return nullptr; }
+  bn::fonts::BookFonts::Loader* BorrowLoader() noexcept override { return nullptr; }
   void ReleaseLoader() noexcept override {}
-  void Execute(font::BookFonts& job) noexcept override {
+  void Execute(bn::fonts::BookFonts& job) noexcept override {
     auto heap = multi_heap_register(workspace_.region.data(), workspace_.region.size());
     if (!heap) {
       ok = false;
@@ -247,13 +248,13 @@ bool Stress(Workspace& workspace) {
   constexpr std::array<std::string_view, 15> kWords{"פרק",     "السَّلَامُ", "किताब", "বাংলা", "ਪੰਜਾਬੀ",
                                                     "ગુજરાતી",  "தமிழ்",   "తెలుగు", "ಕನ್ನಡ",  "മലയാളം",
                                                     "ภาษาไทย", "ລາວ",    "ខ្មែរ",  "Հայ",   "ქართული"};
-  static_assert(kWords.size() == font::kScripts.size());
+  static_assert(kWords.size() == bn::fonts::kScripts.size());
   constexpr std::array<std::uint16_t, 5> kSizes{18, 22, 30, 38, 47};
   constexpr unsigned kCycles = 16;
   static std::array<std::uint8_t, 12 * 1024> pictures{};
   Probe worker(workspace);
-  auto fonts = std::unique_ptr<font::BookFonts>(new (std::nothrow)
-                                                    font::BookFonts(worker, bn::hw::SystemStorage(), {}, pictures));
+  auto fonts = std::unique_ptr<bn::fonts::BookFonts>(
+      new (std::nothrow) bn::fonts::BookFonts(worker, bn::hw::SystemStorage(), {}, pictures));
   if (!fonts || !fonts->UseFlash(bn::hw::SystemFonts(), worker) || !fonts->Available()) {
     esp_rom_printf("stress: cannot open script slots\n");
     return false;
@@ -361,9 +362,9 @@ void Task(void* context) {
   vTaskDelay(pdMS_TO_TICKS(4000));
   bn::core::MemoryByteSource css({kSheet, kSheetBytes});
   std::array<char, 512> path{};
-  bool ok = font::EmbeddedPath(css, "OEBPS/default.css", {"DejaVu Sans"}, path) == "OEBPS/Fonts/DejaVuSans.ttf";
+  bool ok = bn::fonts::EmbeddedPath(css, "OEBPS/default.css", {"DejaVu Sans"}, path) == "OEBPS/Fonts/DejaVuSans.ttf";
   esp_rom_printf("shape: css=%u workspace=%u\n", static_cast<unsigned>(ok),
-                 static_cast<unsigned>(sizeof(w) + font::kShapingTables));
+                 static_cast<unsigned>(sizeof(w) + bn::fonts::kShapingTables));
   const auto samples = font::Samples({kArabic, kArabicBytes}, {kIndic, kIndicBytes}, {kHebrew, kHebrewBytes});
 #ifdef BN_SHAPING_PANEL
   for (std::size_t i = 0; i < samples.size(); ++i) {

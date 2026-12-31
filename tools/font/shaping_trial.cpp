@@ -11,8 +11,9 @@
 
 namespace bn::font_tool {
 
-bool Matches(const ShapeSample& sample, ShapedLine line, std::span<const PositionedGlyph> glyphs) noexcept {
-  if (line.status != ShapeStatus::kOk || line.count != sample.expected.size() || glyphs.size() < line.count ||
+bool Matches(const ShapeSample& sample, fonts::ShapedLine line,
+             std::span<const fonts::PositionedGlyph> glyphs) noexcept {
+  if (line.status != fonts::ShapeStatus::kOk || line.count != sample.expected.size() || glyphs.size() < line.count ||
       line.rtl != sample.rtl) {
     return false;
   }
@@ -30,13 +31,13 @@ bool Matches(const ShapeSample& sample, ShapedLine line, std::span<const Positio
 
 namespace {
 void* Resize(FT_Memory m, void* p, long n) {
-  const auto& memory = *static_cast<ShapeMemory*>(m->user);
+  const auto& memory = *static_cast<fonts::ShapeMemory*>(m->user);
   return n < 0 ? nullptr : memory.resize(memory.context, p, static_cast<std::size_t>(n));
 }
 
 // Draw the complete line, including overstrikes, into an off-screen strip.
 // Check the resulting pixels, not just the sequence of glyph IDs.
-bool Draw(FT_Face face, std::span<const PositionedGlyph> glyphs, std::uint32_t& checksum,
+bool Draw(FT_Face face, std::span<const fonts::PositionedGlyph> glyphs, std::uint32_t& checksum,
           std::span<std::uint8_t> strip) {
   const auto round = [](std::int32_t value) {
     const auto fixed = std::int64_t{value};
@@ -76,8 +77,8 @@ bool Draw(FT_Face face, std::span<const PositionedGlyph> glyphs, std::uint32_t& 
 }
 }  // namespace
 
-bool RasterLine(ShapeMemory memory, FontBytes file, std::span<const PositionedGlyph> glyphs, std::uint32_t& checksum,
-                std::span<std::uint8_t> packed) noexcept {
+bool RasterLine(fonts::ShapeMemory memory, FontBytes file, std::span<const fonts::PositionedGlyph> glyphs,
+                std::uint32_t& checksum, std::span<std::uint8_t> packed) noexcept {
   FT_MemoryRec_ allocator{.user = &memory,
                           .alloc = [](FT_Memory m, long n) { return Resize(m, nullptr, n); },
                           .free = [](FT_Memory m, void* p) { Resize(m, p, 0); },

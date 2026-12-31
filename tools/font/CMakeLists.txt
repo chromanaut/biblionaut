@@ -3,8 +3,6 @@
 #
 # The code that builds the image is a library, so that the tests can call it
 # without the program.
-add_subdirectory("${BN_ROOT}/third_party/freetype" "${CMAKE_CURRENT_BINARY_DIR}/freetype")
-
 # bn-font computes how many bytes an image's pictures would occupy
 # compressed with zlib: the computer's own, as the tests use it, or on
 # Windows the one that third_party/zlib downloads.
@@ -14,29 +12,22 @@ endif()
 
 add_library(bn_font_tool STATIC
   build.cpp
-  card_glyphs.cpp
-  glyph.cpp
-  glyph_cache.cpp
   glyph_trials.cpp
   kerning.cpp
   ligatures.cpp
-  metric_cache.cpp
   opentype.cpp
   preset.cpp
   reader_measure.cpp
   render_check.cpp
   resident_face.cpp
-  runtime_face.cpp
-  file_capital.cpp
   size_metrics.cpp
   sizes.cpp
-  small_capitals.cpp
-  stems.cpp)
+  small_capitals.cpp)
 # Sources include each other as "font/<file>.h".
 target_include_directories(bn_font_tool PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/..)
 target_link_libraries(bn_font_tool
-  PUBLIC bn_draw
-  PRIVATE freetype bn_layout ZLIB::ZLIB bn_options)
+  PUBLIC bn_fonts
+  PRIVATE ZLIB::ZLIB bn_options)
 
 add_executable(bn-font main.cpp)
 target_link_libraries(bn-font PRIVATE bn_host_files bn_font_tool bn_options)
@@ -120,7 +111,7 @@ endif()
 
 # A font and two read-only plans for the standalone X4 paragraph check.
 add_executable(bn-paragraph-sample EXCLUDE_FROM_ALL paragraph_sample.cpp paragraph_trial.cpp)
-target_link_libraries(bn-paragraph-sample PRIVATE bn_host_files bn_font_tool bn_layout freetype bn_options)
+target_link_libraries(bn-paragraph-sample PRIVATE bn_font_trials bn_host_files bn_font_tool bn_layout freetype bn_options)
 add_custom_command(OUTPUT "${CMAKE_BINARY_DIR}/paragraph.bin"
   COMMAND bn-paragraph-sample "${BN_FONTS_DIR}/noto/NotoSans-Regular.ttf" "${CMAKE_BINARY_DIR}/paragraph.bin"
   DEPENDS bn-paragraph-sample "${BN_FONTS_DIR}/noto/NotoSans-Regular.ttf"
@@ -155,16 +146,8 @@ add_custom_command(OUTPUT "${bn_builtin_dir}/fonts.bin" "${bn_builtin_dir}/fonts
   VERBATIM)
 add_custom_target(fonts DEPENDS "${bn_builtin_dir}/fonts.bin" "${bn_builtin_dir}/fonts-update.bin" "${bn_builtin_dir}/fonts-notices.txt")
 
-option(BN_SHAPING_CHECK "Build the multilingual shaping check" OFF)
 if(BN_SHAPING_CHECK)
-  include("${BN_ROOT}/third_party/shaping.cmake")
-  add_library(bn_book_fonts STATIC shaped_line.cpp embedded_face.cpp book_fonts.cpp font_sources.cpp)
-  option(BN_COMPACT_BOOK_FONTS "Check shaping with the no-PSRAM word and line limits" OFF)
-  if(BN_COMPACT_BOOK_FONTS)
-    target_compile_definitions(bn_book_fonts PUBLIC BN_COMPACT_BOOK_FONTS=1)
-  endif()
-  target_include_directories(bn_book_fonts PUBLIC "${BN_ROOT}/tools")
-  target_link_libraries(bn_book_fonts PUBLIC bn_layout bn_epub PRIVATE bn_font_tool bn_harfbuzz bn_sheenbidi freetype bn_options)
   add_executable(bn-shape shape_main.cpp shaping_trial.cpp)
-  target_link_libraries(bn-shape PRIVATE bn_book_fonts bn_host_files freetype bn_options)
+  target_include_directories(bn-shape PRIVATE "${BN_ROOT}/tools")
+  target_link_libraries(bn-shape PRIVATE bn_fonts bn_host_files bn_options)
 endif()

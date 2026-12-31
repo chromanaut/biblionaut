@@ -154,8 +154,8 @@ void CheckBook(const fs::path& path, std::vector<std::uint8_t>& pack, FT_Library
     trial.runPictureBytes = source.runs.PageBytes();
     trial.Start();
     source.viewer = trial.viewer;
-    [[maybe_unused]] auto& region = trial.switcher->UseGlyphSource(source);
 #ifdef BN_TEST_BOOK_FONTS
+    auto& region = trial.switcher->UseGlyphSource(source);
     if (psram == 0) {
       if (!separateInk) {
         worker.ink = &source.Ink();
@@ -164,6 +164,8 @@ void CheckBook(const fs::path& path, std::vector<std::uint8_t>& pack, FT_Library
       worker.switcher = trial.switcher.get();
       worker.region = &region;
     }
+#else
+    trial.switcher->UseGlyphSource(source);
 #endif
     trial.Settle();
     if (!resume && trial.viewer->PageNote() == BookViewer::Note::kBookNotOpened &&

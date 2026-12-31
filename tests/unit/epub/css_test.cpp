@@ -109,7 +109,9 @@ class Recorder final : public bn::epub::CssHandler {
     ++ended;
   }
   bool OnFontFaceBegin() noexcept override {
-    if (!faces) return false;
+    if (!faces) {
+      return false;
+    }
     lines += "F {\n";
     return true;
   }
@@ -155,10 +157,10 @@ std::string Declared(std::string_view declaration) {
 }
 
 TEST(CssReader, FontDescriptorsAreOptInAndNeverEnterTheCascade) {
-  constexpr std::string_view sheet = "@font-face { font-family: 'F'; src: url(../F.ttf); } p { font-style: italic }";
+  constexpr std::string_view kSheet = "@font-face { font-family: 'F'; src: url(../F.ttf); } p { font-style: italic }";
   const auto ordinary = Read("p { font-style: italic }");
-  EXPECT_EQ(Read(sheet, 1), "X at-rule: font-face\n" + ordinary);
-  PieceSource source(sheet, 1);
+  EXPECT_EQ(Read(kSheet, 1), "X at-rule: font-face\n" + ordinary);
+  PieceSource source(kSheet, 1);
   CssReader reader;
   Recorder recorder;
   recorder.faces = true;

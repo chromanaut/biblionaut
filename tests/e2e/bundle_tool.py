@@ -235,7 +235,7 @@ def main() -> int:
         # importer provides where BN_DEVICE names an X4, and makes its bundle
         # where BN_DEVICE names a T5, either A4 or a Metalio E-Ink 4, or is
         # unset.
-        package, files = epub_tool.novel(2105, "3.0")
+        package, files = epub_tool.novel(2111, "3.0")
         epub_tool.write_book(work / "more-than-an-x4.epub", "OEBPS/content.opf", package, files, None)
         for device, made in (("x4", False), ("t5", True), ("a4", True), ("a4lite", True), ("metalio4", True),
                              (None, True)):

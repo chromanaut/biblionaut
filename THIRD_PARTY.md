@@ -197,7 +197,7 @@ libstdc++ and GCC's own headers, from [GCC](https://gcc.gnu.org) 15.2.0 as Espre
 - **Used for**: OpenType glyph substitution and positioning in the multilingual shaping check and the ordinary book reader.
 - **License**: Old MIT License, in `COPYING`.
 - **How it is obtained**: CMake verifies the release against the SHA-256 in `third_party/shaping.cmake`.
-- **Shipped in firmware**: Yes, in the ordinary book viewer and the standalone shaping check.
+- **Shipped in firmware**: Yes (linked in the ordinary book viewer and the standalone shaping check).
 
 ### SheenBidi
 
@@ -206,7 +206,7 @@ libstdc++ and GCC's own headers, from [GCC](https://gcc.gnu.org) 15.2.0 as Espre
 - **Used for**: Unicode bidirectional ordering and script boundaries in the multilingual shaping check and the ordinary book reader.
 - **License**: Apache License 2.0, in `LICENSE`.
 - **How it is obtained**: CMake verifies the release against the SHA-256 in `third_party/shaping.cmake`.
-- **Shipped in firmware**: Yes, in the ordinary book viewer and the standalone shaping check.
+- **Shipped in firmware**: Yes (linked in the ordinary book viewer and the standalone shaping check).
 
 ### FreeType
 

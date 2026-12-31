@@ -1086,7 +1086,7 @@ TEST(BookPaths, NeedsNoMoreThanItsBoundForAnyBookThatFitsThePackage) {
   // package's memory.
   constexpr std::size_t kChapterBytes = Package::kBytesPerFile + sizeof(bn::epub::SpineItem);
   for (const std::size_t bytes : {std::size_t{0}, std::size_t{23}, std::size_t{24}, std::size_t{39}, std::size_t{40},
-                                  std::size_t{1000}, std::size_t{50576}}) {
+                                  std::size_t{1000}, std::size_t{50704}}) {
     SCOPED_TRACE(bytes);
     std::size_t most = 0;
     for (std::size_t chapters = 1; chapters * kChapterBytes <= bytes; ++chapters) {

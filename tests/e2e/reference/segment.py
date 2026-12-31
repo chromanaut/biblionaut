@@ -610,7 +610,10 @@ def read_segment(data: bytes, record: dict) -> dict:
                 block["items"].append(("text", body))
             block["characters"] += size
         elif kind == STYLE:
-            bits, book, family, language, run_size, spacing = struct.unpack("<HHBBHh", body)
+            # A style that names a font family ends with the family's key, which this reading only validates.
+            expect(size in (10, 14), "a style item has a wrong size")
+            bits, book, family, language, run_size, spacing = struct.unpack_from("<HHBBHh", body, 0)
+            expect(size == 10 or 0 < struct.unpack_from("<I", body, 10)[0] < 1 << 31, "a style item's key is invalid")
             expect(family < 16 and language <= languages, "a style item is malformed")
             block["items"].append(("style", bits, book, family & 7, bool(family & 8), language, run_size, spacing))
         elif kind == LINK:

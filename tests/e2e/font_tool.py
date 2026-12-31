@@ -562,8 +562,8 @@ def main() -> int:
         expect(result.returncode == 1 and "wrong.preset: line 2: a style is " in result.stderr.decode("utf-8"),
                f"build with a wrong part exited with {result.returncode} and printed {result.stderr!r}")
 
-        # The repository's presets: every font file they name is pinned, and
-        # no file is pinned that no preset names.
+        # The repository's presets and the built-in pack's script fonts: every
+        # font file they name is pinned, and no other file is.
         pinned = set()
         listing = (source / "third_party" / "fonts" / "CMakeLists.txt").read_text()
         for family, url, digest in re.findall(r'bn_font_file\(([\w-]+) "([^"]+)"\s+([0-9a-f]{64})\)', listing):
@@ -577,6 +577,10 @@ def main() -> int:
                     named.add(" ".join(words[2:]))
         expect(len(presets) == 12 and len(named) >= 34,
                f"the repository has {len(presets)} presets naming {len(named)} font files")
+        scripts = re.findall(r'\{0x[0-9a-f]+, 0x[0-9a-f]+, \d+, "(\w+)"\}',
+                             (source / "tools" / "font" / "script_faces.h").read_text())
+        expect(len(scripts) == 15, f"the built-in pack has {len(scripts)} script fonts")
+        named.update(f"noto/{name}-Regular.ttf" for name in scripts)
         expect(named == pinned, f"named and not pinned: {sorted(named - pinned)}; pinned and not named: "
                                 f"{sorted(pinned - named)}")
         expect(len(re.findall(r"bn_font_file\(", listing)) == len(pinned), "a font file is pinned twice")

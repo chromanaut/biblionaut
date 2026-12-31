@@ -10,7 +10,7 @@ Each layer uses only those above it in this table.
 
 | Layer | Where | What it does |
 |---|---|---|
-| Pixels | `GlyphPanel` | Draws glyphs, rectangles of ink and pictures on the panel ([The text viewer](text-viewer.md)) |
+| Pixels | `GlyphPanel` | Draws glyphs, rectangles of ink and pictures on the panel ([The glyph panel](glyph-panel.md)) |
 | Shapes and text | `ui/shapes.h`, `ScreenText` | Lines, outlines, a minus and a plus, as rectangles; and lines of text ([The text of a screen](screen-text.md)) |
 | Look | `PageLook` | The styles of a page's text, and every size and gap, each with a name |
 | Parts | `PageParts` | Tabs, a title bar, a heading, a row with its picture, its bar and its slider, a foot, the hints |

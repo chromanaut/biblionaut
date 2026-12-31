@@ -30,7 +30,6 @@
 #include "reader/controls_viewer.h"
 #include "reader/device_check.h"
 #include "reader/drawing_viewer.h"
-#include "reader/text_viewer.h"
 #include "reader/trace_ids.h"
 #include "reader/version.h"
 #include "reader/viewers.h"
@@ -411,10 +410,10 @@ TEST(App, PausesOnlyNowAndThenWhileACheckHasWorkThatItCanDoAtOnce) {
   }
 }
 
-TEST(App, DrawsTextWithTheFontsImageInPlaceOfTheTestPattern) {
-  // A face with the letters a to e, and a card with a line of them.
+TEST(App, DrawsWithTheFontsImageInPlaceOfTheTestPattern) {
+  // A face whose characters are blocks of two levels of ink out of three.
   bn::test::ImageFace face = bn::test::EmptyFace(0, 0, 20);
-  for (std::uint32_t letter = 'a'; letter <= 'e'; ++letter) {
+  for (std::uint32_t letter = '!'; letter <= '~'; ++letter) {
     face.glyphs[letter] = bn::test::Block(40, 8, 10, 2);
   }
   face.glyphs[' '] = bn::test::Blank(20);
@@ -423,14 +422,12 @@ TEST(App, DrawsTextWithTheFontsImageInPlaceOfTheTestPattern) {
   fixture.fonts = bn::core::MemoryByteMap(image);
   fixture.display.present = true;
   fixture.display.levels = 4;
-  fixture.display.Resize({.width = 200, .height = 120});
-  const std::string text = "abc de\n\ncab\n";
-  fixture.storage.Put("/layout/paragraphs.txt", {text.begin(), text.end()});
-  const bn::reader::TextViewer* const textViewer = bn::reader::ViewText(fixture.app);
-  ASSERT_NE(textViewer, nullptr);
+  fixture.display.Resize({.width = 600, .height = 600});
+  const bn::reader::ControlsViewer* const controlsViewer = bn::reader::ViewControls(fixture.app);
+  ASSERT_NE(controlsViewer, nullptr);
   fixture.app.Start();
-  // No pause while the viewer lays out and writes the page; then the panel's
-  // refresh, which ends at once here, and the gray pass after it.
+  // No pause while the panel writes the page; then the panel's refresh, which
+  // ends at once here, and the gray pass after it.
   EXPECT_TRUE(fixture.app.WorkWaiting());
   EXPECT_EQ(fixture.app.PauseUs(), 0U);
   for (int turn = 0; turn < 200; ++turn) {
@@ -438,15 +435,16 @@ TEST(App, DrawsTextWithTheFontsImageInPlaceOfTheTestPattern) {
     fixture.display.busy = false;
     fixture.app.Tick();
   }
-  EXPECT_EQ(textViewer->Shown(), 1U);
-  EXPECT_EQ(textViewer->Glyphs().size(), 8U);
-  EXPECT_TRUE(textViewer->GrayShown());
+  EXPECT_EQ(controlsViewer->Shown(), 1U);
   EXPECT_EQ(fixture.display.Count(bn::test::FakeDisplay::Op::kRefresh), 1U);
   EXPECT_EQ(fixture.display.Count(bn::test::FakeDisplay::Op::kGrayRefresh), 1U);
   EXPECT_FALSE(fixture.app.WorkWaiting());
   EXPECT_EQ(fixture.app.PauseUs(), bn::reader::App::kTurnPauseUs);
-  // The letters are dark gray: two levels of ink of three.
-  EXPECT_EQ(fixture.display.LevelAt(bn::reader::TextViewer::kMargin + 2, bn::reader::TextViewer::kMargin + 8), 1);
+  // The first character is dark gray, and the corner of the page is paper.
+  ASSERT_FALSE(controlsViewer->Glyphs().empty());
+  const bn::ui::GlyphPanel::Placed& first = controlsViewer->Glyphs().front();
+  EXPECT_EQ(first.kind, bn::ui::GlyphPanel::Placed::Kind::kGlyph);
+  EXPECT_EQ(fixture.display.LevelAt(static_cast<std::size_t>(first.x), static_cast<std::size_t>(first.y)), 1);
   EXPECT_EQ(fixture.display.LevelAt(2, 2), 3);
 }
 

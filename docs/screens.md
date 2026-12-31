@@ -13,7 +13,7 @@ It also describes the library and its Settings and Stats tabs.
 
 - the faces of the fonts image (`draw::FontImage`, [Fonts](fonts.md));
 - the setting that chooses faces for a text, and the measure that measures the text in them ([The face setting](face-setting.md));
-- the glyph panel, which holds the list of a page's glyphs and sends the page to the panel ([The text viewer](text-viewer.md));
+- the glyph panel, which holds the list of a page's glyphs and sends the page to the panel ([The glyph panel](glyph-panel.md));
 - the drawer of the reader's own pages, such as a menu or a note ([Actions and menus](menus.md)).
 
 `Desk::Start()` opens the fonts image and then starts the panel, which allocates the panel's memory.
@@ -31,7 +31,7 @@ If the fonts image holds more than eight faces (`PageFinder::kKeptFaces`), the f
 With eight or fewer, this call leaves them in place.
 
 The controls viewer ([Controls](controls.md)) is a screen by itself, so it has a desk of its own.
-The text viewer and the drawing viewer have no desk: the first chooses its faces without a setting, and the second does not use the fonts image.
+The drawing viewer has no desk, since it does not use the fonts image.
 
 ## The shell
 

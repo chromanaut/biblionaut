@@ -80,7 +80,7 @@ The X4 runtime font trial supplies a memory map of the tables it measured at sta
 The reader links no hardware layer, so its code reaches the hardware only through the interfaces it was given.
 The device checks are a part of their own (`checks/`), which uses the reader: the application runs a check only through `reader::DeviceCheck`, and an entry point gives it the checks that a build switch or the environment requests (`checks/setup.h`).
 So the reader names no check.
-The screens are made with the interface's own part, `ui`: the panel that a page is drawn on ([The text viewer](text-viewer.md)), the text of a screen ([The text of a screen](screen-text.md)), the parts of a page ([The parts of a page](page-parts.md)), menus ([Actions and menus](menus.md)), controls ([Controls](controls.md)), and the presses that wait for the panel ([Screen input](screen-input.md)).
+The screens are made with the interface's own part, `ui`: the panel that a page is drawn on ([The glyph panel](glyph-panel.md)), the text of a screen ([The text of a screen](screen-text.md)), the parts of a page ([The parts of a page](page-parts.md)), menus ([Actions and menus](menus.md)), controls ([Controls](controls.md)), and the presses that wait for the panel ([Screen input](screen-input.md)).
 It knows no screen, no book and no setting, and it does not link the reader, so the build rejects a part of a page that depends on one of them.
 The reader itself is two libraries (`reader/CMakeLists.txt`), which share the directory `reader/include/reader`.
 `bn_reader_base` holds the pieces that need no screen, such as the importer, the book shelf, the library's index, the search for a page and the settings, and `bn_reader` holds the screens and what draws them.

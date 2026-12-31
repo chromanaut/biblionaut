@@ -16,8 +16,8 @@
 namespace bn::ui {
 
 // A page as a list of its glyphs, and the code that shows it on the panel: what
-// the viewers that lay out text in a fonts image's faces share
-// (reader/text_viewer.h, reader/book_viewer.h).
+// every screen that draws text in a fonts image's faces uses
+// (docs/glyph-panel.md).
 //
 // This class keeps no picture of the page. The code that lays out a page places
 // its glyphs here, each with the position of its picture on the page. The panel

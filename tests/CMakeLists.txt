@@ -503,7 +503,6 @@ bn_add_unit_test(reader_tests
     unit/reader/shelf_importer_test.cpp
     unit/reader/shell_test.cpp
     unit/reader/sleep_drawer_test.cpp
-    unit/reader/text_viewer_test.cpp
   LIBS bn_reader bn_hw)
 # about_test.cpp compares the About list with THIRD_PARTY.md.
 set_source_files_properties(unit/reader/about_test.cpp PROPERTIES
@@ -1226,19 +1225,6 @@ if(Python3_Interpreter_FOUND)
       COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/e2e/font_small_capitals.py
         $<TARGET_FILE:bn-font> ${BN_COURIER_PRIME_DIR} ${BN_FONTS_DIR}/noto ${CMAKE_CURRENT_BINARY_DIR}/font_small_capitals)
     set_tests_properties(e2e.FontSmallCapitals PROPERTIES ENVIRONMENT "ASAN_OPTIONS=${bn_test_asan_options}")
-
-    # The text viewer, run by the desktop application with a fonts image
-    # that bn-font makes of Courier Prime, against what must hold for its
-    # pages wherever their lines break: the ink on the panel is the ink
-    # bn-font renders for each of the text's letters. The test also runs it
-    # with an image of one of the fonts that join letters: a page has as
-    # many glyphs as its words have when joined.
-    add_test(
-      NAME e2e.TextViewer
-      COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/e2e/text_viewer.py
-        $<TARGET_FILE:biblionaut-desktop> $<TARGET_FILE:bn-font> $<TARGET_FILE:bn-trace> ${BN_COURIER_PRIME_DIR}
-        ${BN_FONTS_DIR}/noto ${CMAKE_CURRENT_BINARY_DIR}/text_viewer)
-    set_tests_properties(e2e.TextViewer PROPERTIES ENVIRONMENT "ASAN_OPTIONS=${bn_test_asan_options}")
 
     # The controls viewer, run by the desktop application with an image of
     # Courier Prime: the buttons of an X4 and the finger of a T5 set its

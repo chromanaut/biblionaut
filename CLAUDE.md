@@ -44,7 +44,7 @@ Where to start:
 | Laying out text in lines and pages | `docs/hyphenation.md`, `docs/line-breaker.md`, `docs/paragraph-setter.md`, `docs/page-chooser.md`, `docs/chapter-pager.md`, `docs/face-setting.md`, `docs/line-placer.md`, `docs/pages.md` |
 | Fonts | `docs/fonts.md`, `docs/render-check.md`, `docs/glyph-store.md` |
 | Drawings and pictures | `docs/svg.md`, `docs/pictures.md`, `docs/picture-cache.md`, `docs/drawing-spool.md`, `docs/page-pictures.md` |
-| The panel, the buttons and the screens | `docs/panel-and-buttons.md`, `docs/screens.md`, `docs/menus.md`, `docs/page-parts.md`, `docs/screen-text.md`, `docs/controls.md`, `docs/book-viewer.md`, `docs/text-viewer.md`, `docs/drawing-viewer.md` |
+| The panel, the buttons and the screens | `docs/panel-and-buttons.md`, `docs/screens.md`, `docs/menus.md`, `docs/page-parts.md`, `docs/screen-text.md`, `docs/controls.md`, `docs/glyph-panel.md`, `docs/book-viewer.md`, `docs/drawing-viewer.md` |
 | Presses, touches and the book's menu | `docs/screen-input.md`, `docs/book-menu.md`, `docs/menu-contents.md` |
 | The reading session and its diagnostics | `docs/viewer-diagnostics.md`, `docs/displayed-page.md`, `docs/book-notes.md`, `docs/panel-recovery.md`, `docs/reading-progress.md`, `docs/reading-stats.md`, `docs/book-progress.md` |
 | Reusing chapter page counts | `docs/pagination-key.md`, `docs/page-index.md`, `docs/contents-places.md` |
@@ -353,7 +353,7 @@ Any new way for two tasks to share something gets its own test in `thread_tests`
 ### Device checks and their desktop counterparts
 
 A build switch builds a firmware that tests one thing on real hardware, or shows something other than the test pattern.
-The switches are the checks (`-DBN_BOOK_CHECK=ON` and the others) and the drawing, text and book viewers (`-DBN_DRAWING_VIEWER=ON`, `-DBN_TEXT_VIEWER=ON`, `-DBN_BOOK_VIEWER=ON`, each with a tour that runs by itself).
+The switches are the checks (`-DBN_BOOK_CHECK=ON` and the others) and the drawing, controls and book viewers (`-DBN_DRAWING_VIEWER=ON`, `-DBN_CONTROLS_VIEWER=ON`, `-DBN_BOOK_VIEWER=ON`).
 `docs/building.md` (Firmwares that check one thing) lists them all, with what each does and which document describes it.
 The five checks that are `reader::DeviceCheck`s (book, storage, layout, pages, import) cannot be combined, and none of them is in a normal firmware.
 The power check (`-DBN_POWER_CHECK=awake`, `light` or `clock`, which records the battery on the card) is also a `reader::DeviceCheck`, and combines with any of them.

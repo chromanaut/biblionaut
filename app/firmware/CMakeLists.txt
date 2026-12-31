@@ -147,23 +147,6 @@ option(BN_DRAWING_VIEWER "Show the SVG, PNG, JPEG and GIF files in /drawings on 
        OFF)
 option(BN_DRAWING_TOUR "With BN_DRAWING_VIEWER: go round the drawings twice by itself" OFF)
 
-# A firmware that shows the text of /layout/paragraphs.txt on the SD card,
-# set in the faces of the fonts image in the fonts partition, in place of
-# the test pattern (reader/text_viewer.h describes how):
-#
-#   tools/idf -DBN_TEXT_VIEWER=ON build flash    (back to normal: -DBN_TEXT_VIEWER=OFF)
-#
-# Right and Left turn the page, Confirm changes the size, and Back changes
-# the face. It writes nothing to the card. It cannot be combined with
-# BN_STORAGE_CHECK, BN_BOOK_CHECK, BN_LAYOUT_CHECK, BN_PAGES_CHECK,
-# BN_IMPORT_CHECK or BN_DRAWING_VIEWER. With BN_TEXT_TOUR as well, it shows
-# two pages in each face at each size on its own, to time them with nobody
-# at the buttons:
-#
-#   tools/idf -DBN_TEXT_VIEWER=ON -DBN_TEXT_TOUR=ON build flash
-option(BN_TEXT_VIEWER "Show the text on the SD card set in the fonts partition's faces, in place of the test pattern" OFF)
-option(BN_TEXT_TOUR "With BN_TEXT_VIEWER: go through the text in each face at each size by itself" OFF)
-
 # A firmware that shows a page of two sliders that set nothing, drawn in the
 # faces of the fonts image in the fonts partition, in place of the test
 # pattern, for trying the controls on a panel (reader/controls_viewer.h
@@ -175,7 +158,7 @@ option(BN_TEXT_TOUR "With BN_TEXT_VIEWER: go through the text in each face at ea
 # marks the other; on a touch screen, a finger sets a slider where it
 # lands and slides. It does not use the card. It cannot be combined with
 # BN_STORAGE_CHECK, BN_BOOK_CHECK, BN_LAYOUT_CHECK, BN_PAGES_CHECK,
-# BN_IMPORT_CHECK, BN_DRAWING_VIEWER or BN_TEXT_VIEWER.
+# BN_IMPORT_CHECK or BN_DRAWING_VIEWER.
 option(BN_CONTROLS_VIEWER "Show a page of sliders drawn in the fonts partition's faces, in place of the test pattern" OFF)
 
 # The firmware for reading books: it shows the books in /books on the SD
@@ -192,10 +175,9 @@ option(BN_CONTROLS_VIEWER "Show a page of sliders drawn in the fonts partition's
 # to: it keeps what it makes of each book there, with the reader's places
 # and settings, in /.biblionaut (docs/book-viewer.md). It cannot be combined
 # with BN_STORAGE_CHECK, BN_BOOK_CHECK, BN_LAYOUT_CHECK, BN_PAGES_CHECK,
-# BN_IMPORT_CHECK, BN_DRAWING_VIEWER, BN_TEXT_VIEWER or BN_CONTROLS_VIEWER.
-# With BN_BOOK_TOUR as
-# well, it shows some pages of each book on its own, to time them with
-# nobody at the buttons:
+# BN_IMPORT_CHECK, BN_DRAWING_VIEWER or BN_CONTROLS_VIEWER. With
+# BN_BOOK_TOUR as well, it shows some pages of each book on its own, to
+# time them with nobody at the buttons:
 #
 #   tools/idf -DBN_BOOK_VIEWER=ON -DBN_BOOK_TOUR=ON build flash
 option(BN_LIVE_FONTS "Read books on the card with the built-in TrueType files and separate reader data" OFF)
@@ -572,7 +554,7 @@ endif()
 # The check replaces app_main.cpp, which runs these, so they would do nothing.
 if(BN_PARAGRAPH_CHECK)
   foreach(bn_other IN ITEMS BN_CRASH_TEST BN_PLANE_CHECK BN_WINDOW_CHECK BN_GRAY_CHECK BN_STORAGE_CHECK BN_BOOK_CHECK
-                            BN_LAYOUT_CHECK BN_PAGES_CHECK BN_IMPORT_CHECK BN_DRAWING_VIEWER BN_TEXT_VIEWER
+                            BN_LAYOUT_CHECK BN_PAGES_CHECK BN_IMPORT_CHECK BN_DRAWING_VIEWER
                             BN_CONTROLS_VIEWER BN_POWER_CHECK)
     if(${bn_other})
       message(FATAL_ERROR "BN_PARAGRAPH_CHECK runs nothing else: configure without ${bn_other}.")

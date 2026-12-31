@@ -1,6 +1,6 @@
 # The text of a screen
 
-`ui::ScreenText` (`ui/screen_text.h`) measures and places the text of the reader's own screens, such as a menu's labels and a note's lines, in a [glyph panel](text-viewer.md).
+`ui::ScreenText` (`ui/screen_text.h`) measures and places the text of the reader's own screens, such as a menu's labels and a note's lines, in a [glyph panel](glyph-panel.md).
 A book's text goes through the pager and the page drawer ([The page drawer](page-drawer.md)); a screen's text is a few short strings, or a sample of a book's text, and needs neither.
 Both are laid out by the same face setting and the same line placer ([The face setting](face-setting.md), [The line placer](line-placer.md)).
 

@@ -2,7 +2,7 @@
 
 `reader::PageDrawer` (`reader/page_drawer.h`) draws a page of a book's chapter for the [book viewer](book-viewer.md).
 Its input is the lines that the [pager](chapter-pager.md) chose for the page.
-It places their glyphs, drop caps, markers, rules, lines under and through text, and pictures in the page's list of glyphs, which the viewer then shows on the panel ([The text viewer](text-viewer.md) describes how a page is kept as that list).
+It places their glyphs, drop caps, markers, rules, lines under and through text, and pictures in the page's list of glyphs, which the viewer then shows on the panel ([The glyph panel](glyph-panel.md)).
 For each page, the viewer passes it the segment reader with the chapter open, the page's lines, where to draw the page, the margin and the page's height, and the drawer draws the page a step at a time.
 
 For [reading statistics](reading-stats.md), `PageCharacters()` sums each completed line's length in characters, excluding lines that stand for a picture.
@@ -70,7 +70,7 @@ When it returns from a [nested note](book-viewer.md#read-a-footnote), it draws t
   It does not cover the space after the last glyph, so a line under or through text ends at the stretch's last word.
   For text in two faces within one stretch, the drawer draws one line, at the height and thickness that the face of the stretch's first text specifies, raised or lowered as that text is.
   The drawer follows what the book's style sheets specify: Project Gutenberg's newer books underline every link, including their tables of contents and their web addresses, as a browser shows them.
-- **The lines of rules and of text are rectangles of ink** in the page's list ([The text viewer](text-viewer.md)), which take none of the room for the page's own pictures.
+- **The lines of rules and of text are rectangles of ink** in the page's list ([The glyph panel](glyph-panel.md#rectangles)), which take none of the room for the page's own pictures.
 - **The drawer draws a picture that stands alone in its block in its line**, and a large picture among the words in the line of its own that the pager gave it (`kLinePicture`, [The chapter pager](chapter-pager.md)).
   The pager made that line as high as the setting sizes the picture ([The face setting](face-setting.md)), within the width of that line and the page's height.
   The drawer draws the picture as wide as that height makes it, within the line's width, and aligns it horizontally as the block's lines are aligned; in a justified block, the drawer places it where the block's lines start.

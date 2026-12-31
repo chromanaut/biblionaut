@@ -44,7 +44,7 @@ The input ignores the glass until the first page is shown ([Touches as the devic
 If the touch controller does not answer as the input starts, the timer that reads it looks for it up to ten times a second until it does (`hw/look_again.h`).
 Tap the left third to go back a page and anywhere else, including the middle, to go forward.
 Swipe down from the top edge to open the [book menu](book-viewer.md), tap the item you want or Back, and drag [sliders](controls.md) to change their values.
-The [test pattern](panel-and-buttons.md), [drawings](drawing-viewer.md) and [text viewer](text-viewer.md) use the same swipe for their own actions.
+The [test pattern](panel-and-buttons.md) and the [drawings](drawing-viewer.md) use the same swipe for their own actions.
 
 The PaperS3 is read in portrait, with the USB socket on the bottom edge.
 The touch panel reports in that orientation, x across the page up to 540 and y down it up to 960, so the firmware neither swaps nor flips its axes.

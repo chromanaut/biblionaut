@@ -122,7 +122,7 @@ One step of the check is one of these:
 
 The check occupies about 65 KB on the device, most of it the records of a page's lines and the setter's working memory.
 
-The check does not measure what measuring text in a real face costs, which the made-up face does not represent ([The text viewer](text-viewer.md) times a real face).
+The check does not measure what measuring text in a real face costs, which the made-up face does not represent ([The book viewer](book-viewer.md#how-it-works-a-turn-at-a-time) times pages in real faces).
 Nor does it measure what drawing a page costs, or what a block's record would be under a reader's own rules.
 `e2e.PagesCheck` runs the check in the desktop application over bundles the test makes, one written chapter by chapter and one imported from a book, and compares the results with `bn-pages figures`.
 `e2e.PagesTool` tests `bn-pages figures` against pages chosen by a second, independent calculation in Python.

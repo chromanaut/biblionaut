@@ -11,7 +11,6 @@ class BookViewer;
 class Shell;
 class ControlsViewer;
 class DrawingViewer;
-class TextViewer;
 
 // Sets up each viewer in an application: allocates the viewer, with what it
 // needs of the application's services (App::Device()) and its stream
@@ -35,12 +34,6 @@ class TextViewer;
 // ready. With `tour`, the viewer shows the drawings twice by itself
 // (DrawingViewer::Tour()).
 const DrawingViewer* ViewDrawings(App& app, std::string_view folder, bool tour = false) noexcept;
-
-// Shows the text of the card's /layout/paragraphs.txt, laid out in the faces
-// of the fonts image (the services' `fonts`), a page at a time
-// (reader/text_viewer.h). With `tour`, the viewer pages through the text by
-// itself (TextViewer::Tour()).
-const TextViewer* ViewText(App& app, bool tour = false) noexcept;
 
 // Shows a page of controls that sets nothing, laid out in the faces of the
 // fonts image (the services' `fonts`) (reader/controls_viewer.h).

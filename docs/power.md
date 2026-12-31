@@ -234,7 +234,7 @@ Even so, every firmware does two things that serve a firmware that can sleep:
   The loop reports to the hardware layer whether the application has work in progress (`App::Idle()`: the panel is busy, or a check is working).
   If it does, the hardware layer keeps the chip awake and at full speed, and the wait is 10 ms.
   If not, the wait is 30 ms, which is the shortest wait that always lets the chip sleep.
-  When the firmware runs a viewer instead of the test pattern, the application reports that it is idle only while the book viewer waits for a press; the drawing and text viewers never do.
+  When the firmware runs a viewer instead of the test pattern, the application reports that it is idle only while the book viewer waits for a press; the drawing viewer never does.
 - **The buttons keep the chip awake while anything is happening with them.**
   The buttons' timer does not wake a sleeping chip, so while the chip sleeps the firmware reads the buttons once at each wakeup, every 30 ms.
   A reading that shows a change keeps the chip awake for the readings after it, which are 5 ms apart as always.

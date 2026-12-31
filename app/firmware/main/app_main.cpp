@@ -33,7 +33,6 @@
 #include "reader/controls_viewer.h"
 #include "reader/drawing_viewer.h"
 #include "reader/shell.h"
-#include "reader/text_viewer.h"
 #include "reader/version.h"
 #include "reader/viewers.h"
 #include "render_check.h"
@@ -73,8 +72,6 @@ static_assert(sizeof(bn::checks::PowerCheck) <= kMostInOnePiece,
               "the power check is larger than the largest block the heap can allocate");
 static_assert(sizeof(bn::reader::Shell) <= kMostInOnePiece,
               "the shell with the book viewer is larger than the largest block the heap can allocate");
-static_assert(sizeof(bn::reader::TextViewer) <= kMostInOnePiece,
-              "the text viewer is larger than the largest block the heap can allocate");
 static_assert(sizeof(bn::reader::ControlsViewer) <= kMostInOnePiece,
               "the controls viewer is larger than the largest block the heap can allocate");
 static_assert(sizeof(bn::reader::DrawingViewer) <= kMostInOnePiece,
@@ -219,24 +216,6 @@ extern "C" void app_main() {
 #endif
   if (bn::reader::ViewDrawings(app, bn::reader::DrawingViewer::kFolder, kDrawingTour) == nullptr) {
     esp_rom_printf("There is not enough memory for the drawing viewer, so it will not run.\n");
-  }
-#endif
-#ifdef BN_TEXT_VIEWER
-  esp_rom_printf(
-      "Text viewer build: the viewer shows the text of /layout/paragraphs.txt on the SD card in the faces of the "
-      "fonts partition's image. Right and Left turn the page, Confirm changes the size and Back changes the face.\n");
-  if (bn::hw::SystemFonts().Size() == 0) {
-    esp_rom_printf("This device's flash has no fonts partition: flash the firmware's partition table.\n");
-  }
-#ifdef BN_TEXT_TOUR
-  esp_rom_printf(
-      "Text tour: the viewer shows two pages in each face at each size, with no button presses, and times them.\n");
-  constexpr bool kTextTour = true;
-#else
-  constexpr bool kTextTour = false;
-#endif
-  if (bn::reader::ViewText(app, kTextTour) == nullptr) {
-    esp_rom_printf("There is not enough memory for the text viewer, so it will not run.\n");
   }
 #endif
 #ifdef BN_CONTROLS_VIEWER

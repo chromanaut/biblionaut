@@ -48,7 +48,7 @@ Tap **Back** at the top right or swipe right from the left edge to return to the
 The pattern viewer draws the pattern in the panel's own orientation, which on the X4 is the device turned a quarter-turn counterclockwise from its reading position.
 The panel reports that orientation (`Display::ReadingTurn()`) to the code that draws a page in reading orientation and has to turn it into the panel's rows.
 
-In place of the pattern, the application can show the drawings and pictures on the card ([Drawings and pictures on the panel](drawing-viewer.md)), or text laid out in the faces of a fonts image ([The text viewer](text-viewer.md)).
+In place of the pattern, the application can show the drawings and pictures on the card ([Drawings and pictures on the panel](drawing-viewer.md)), a page of controls ([Controls](controls.md#the-controls-viewer)), or the books on the card ([The book viewer](book-viewer.md)).
 
 The trace of a press follows it from the button to the panel:
 

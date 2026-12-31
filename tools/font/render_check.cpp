@@ -12,7 +12,7 @@
 #include <cstring>
 
 #include "core/checksum.h"
-#include "font/glyph.h"
+#include "fonts/glyph.h"
 
 namespace bn::font_tool {
 
@@ -106,37 +106,37 @@ struct PassResult {
   std::size_t pictureBytes = 0;
   std::array<std::uint32_t, kCharacters> checksums{};
   std::uint64_t us = 0;
-  DrawTimes times;
+  fonts::DrawTimes times;
 };
 
 // Draws every character once.
-PassResult Pass(const RenderCheckHost& host, FT_Face face, bool lineUpStems, GlyphWork& work) noexcept {
+PassResult Pass(const RenderCheckHost& host, FT_Face face, bool lineUpStems, fonts::GlyphWork& work) noexcept {
   PassResult result;
   result.times.now = host.nowUs;
-  Picture picture;
+  fonts::Picture picture;
   const std::uint64_t start = host.nowUs();
   for (std::uint32_t character = kRenderCheckFirst; character <= kRenderCheckLast; ++character) {
     const FT_UInt index = FT_Get_Char_Index(face, character);
-    if (DrawGlyph(face, index, lineUpStems, picture, work, &result.times) != DrawStatus::kDrawn) {
+    if (fonts::DrawGlyph(face, index, lineUpStems, picture, work, &result.times) != fonts::DrawStatus::kDrawn) {
       result.ok = false;
       continue;
     }
     result.glyphs += 1;
     result.stemsLinedUp += picture.stemsLinedUp ? 1 : 0;
     result.pictureBytes += picture.bytes.size();
-    result.checksums[character - kRenderCheckFirst] = ChecksumOf(picture);
+    result.checksums[character - kRenderCheckFirst] = fonts::ChecksumOf(picture);
   }
   result.us = host.nowUs() - start;
   return result;
 }
 
 // Draws every character once, `batchSize` at a time, a step at a time
-// (font/glyph.h, GlyphBatch).
+// (fonts/glyph.h, GlyphBatch).
 PassResult BatchPass(const RenderCheckHost& host, FT_Face face, bool lineUpStems, std::uint32_t batchSize,
-                     GlyphBatch& batch, GlyphWork& work) noexcept {
+                     fonts::GlyphBatch& batch, fonts::GlyphWork& work) noexcept {
   PassResult result;
   result.times.now = host.nowUs;
-  Picture picture;
+  fonts::Picture picture;
   const std::uint64_t start = host.nowUs();
   for (std::uint32_t first = kRenderCheckFirst; first <= kRenderCheckLast; first += batchSize) {
     batch.Clear();
@@ -151,14 +151,14 @@ PassResult BatchPass(const RenderCheckHost& host, FT_Face face, bool lineUpStems
     result.times.hinting += hinted - before;
     result.times.stems += host.nowUs() - hinted;
     for (std::size_t at = 0; at < batch.Size(); ++at) {
-      if (batch.Render(face->glyph->library, at, picture, &result.times) != DrawStatus::kDrawn) {
+      if (batch.Render(face->glyph->library, at, picture, &result.times) != fonts::DrawStatus::kDrawn) {
         result.ok = false;
         continue;
       }
       result.glyphs += 1;
       result.stemsLinedUp += picture.stemsLinedUp ? 1 : 0;
       result.pictureBytes += picture.bytes.size();
-      result.checksums[first - kRenderCheckFirst + at] = ChecksumOf(picture);
+      result.checksums[first - kRenderCheckFirst + at] = fonts::ChecksumOf(picture);
     }
   }
   result.us = host.nowUs() - start;
@@ -191,7 +191,7 @@ bool CheckSize(const RenderCheckHost& host, const char* name, FT_Face face, cons
     Say(host, "%s at %u px: FreeType could not set the size.", name, unsigned{size});
     return false;
   }
-  const bool lineUpStems = !IsItalic(face);
+  const bool lineUpStems = !fonts::IsItalic(face);
 
   // The first glyph that FreeType hints makes its hinter examine the face,
   // and the first at a size makes it scale what it found.
@@ -201,7 +201,7 @@ bool CheckSize(const RenderCheckHost& host, const char* name, FT_Face face, cons
   Say(host, "%s at %u px: first glyph hinted in %u us%s; FreeType holds %u bytes, peak %u, largest block %u.", name,
       unsigned{size}, U(firstUs), first == 0 ? "" : " (failed)", U(counts.held), U(counts.peak), U(counts.largest));
 
-  GlyphWork work;
+  fonts::GlyphWork work;
   const PassResult firstPass = Pass(host, face, lineUpStems, work);
   SayTimes(host, name, size, "first pass", 1, firstPass);
   if (host.rest != nullptr) {
@@ -230,7 +230,7 @@ bool CheckSize(const RenderCheckHost& host, const char* name, FT_Face face, cons
   // The same passes with the glyphs drawn in batches, a step at a time, which
   // must draw the same pictures too.
   for (const std::uint32_t batchSize : {std::uint32_t{4}, std::uint32_t{12}, std::uint32_t{32}}) {
-    GlyphBatch batch;
+    fonts::GlyphBatch batch;
     PassResult batched;
     bool batchSame = true;
     std::size_t most = 0;
@@ -314,7 +314,7 @@ bool RunRenderCheck(const RenderCheckHost& host, const RenderCheckFont& font, st
   }
   Say(host, "%s: %u bytes, %u glyphs, %u units to the em, %s.", font.name, U(font.bytes.size()),
       static_cast<unsigned>(face->num_glyphs), static_cast<unsigned>(face->units_per_EM),
-      IsItalic(face) ? "italic (stems are not aligned)" : "upright");
+      fonts::IsItalic(face) ? "italic (stems are not aligned)" : "upright");
   Say(host, "%s: FreeType started with %u bytes; opened the face in %u us, holding %u bytes.", font.name, U(started),
       U(openUs), U(counts.held));
 

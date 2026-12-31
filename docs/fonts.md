@@ -94,7 +94,7 @@ HarfBuzz shapes script words and FreeType draws them at the interface size.
 The fixed slots supply Hebrew, Arabic, Devanagari, Bengali, Gurmukhi, Gujarati, Tamil, Telugu, Kannada, Malayalam, Thai, Lao, Khmer, Armenian and Georgian.
 Each slot starts with a 12-byte header containing the little-endian magic `0x01554942`, file length and CRC-32.
 The reader skips a missing or damaged file.
-The slot boundaries come from `tools/font/script_faces.h` and never depend on file lengths from flash.
+The slot boundaries come from `fonts/include/fonts/script_faces.h` and never depend on file lengths from flash.
 Use `fonts-update.bin` to install them with the matching firmware while keeping cached glyphs.
 
 Run `bn-builtin-pack IMAGE NOTO_DIR OUT [UPDATE]` with the installed raster image and the directory containing the pinned Noto files.
@@ -413,9 +413,9 @@ faces 6, pictures 173583 bytes, kerning 0 bytes, image 208897 bytes
 `bn-font` rasterizes glyphs with FreeType's light hinting, which for TrueType fonts means FreeType's auto-hinter in light mode.
 Light hinting snaps an outline to the pixel grid vertically but not horizontally.
 `bn-font` reduces FreeType's 256 gray levels to the image's four levels.
-One function draws a glyph through all of these steps, the stem alignment below among them (`tools/font/glyph.h`).
+One function draws a glyph through all of these steps, the stem alignment below among them (`fonts/include/fonts/glyph.h`).
 
-Horizontally, the builder moves a glyph's vertical stems itself before FreeType rasterizes the glyph, in every face except italic ones (`tools/font/stems.h`).
+Horizontally, the builder moves a glyph's vertical stems itself before FreeType rasterizes the glyph, in every face except italic ones (`fonts/include/fonts/stems.h`).
 If a stem stayed where its outline puts it, it would fall on a different fraction of a pixel in each letter, and the same stem would be drawn as different columns of ink: on a panel that shows one bit per pixel, two pixels wide in one letter and three in the next.
 So the builder moves each stem until its left edge lies on a pixel boundary, and the stem keeps its width.
 It moves the parts of the outline between two stems in proportion, and the parts beyond the outermost stems by the same amount as the nearest stem.

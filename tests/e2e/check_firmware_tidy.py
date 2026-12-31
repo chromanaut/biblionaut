@@ -164,7 +164,7 @@ def main() -> int:
                f"examines {sorted(map(str, examined))}, and exits with {ran.returncode}: {ran.stdout}{ran.stderr}")
         expect("--device-only: the 1 source files of the portable parts" in ran.stdout, f"with --device-only the script does "
                f"not say that it left the portable parts out: {ran.stdout}")
-        font = project.root / "tools" / "font" / "glyph.cpp"
+        font = project.root / "fonts" / "src" / "glyph.cpp"
         font.parent.mkdir(parents=True)
         font.write_text("int glyph = 1;\n", encoding="utf-8")
         ran, examined = project.examine(font, options=("--device-only",), portable=shared)

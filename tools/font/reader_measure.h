@@ -9,36 +9,23 @@
 
 #include "draw/face_plan.h"
 #include "draw/font.h"
-#include "font/glyph.h"
-#include "font/paragraph_trial.h"
+#include "fonts/font_work.h"
+#include "fonts/measurement.h"
 #include "layout/face_measure.h"
 #include "layout/paragraph_setter.h"
 
 namespace bn::font_tool {
-
-struct ParagraphTimes;
 
 // Keep the layout tables for one plan and size across paragraphs. The
 // drawing pass uses the installed image's glyph numbers, so check every
 // input to line breaking against it.
 class ReaderMeasure final : public layout::TextMeasure {
  public:
-  struct Work {
-    alignas(4) std::array<std::uint8_t, 8192> scratch{};
-    OutlineBuffers buffers;
-
-    // Layout and drawing run separately. Reuse the kerning workspace
-    // for packed pictures that exceed the paragraph trial's pixel buffer.
-    void BindForDrawing(GlyphWork& glyph, Picture& picture) noexcept {
-      buffers.Bind(glyph);
-      picture.bytes.Bind(scratch);
-    }
-  };
-
+  using Work = fonts::FontWork;
   // One fixed Latin sample for the read-only trial, shared with the
   // host builder. Include substitutions as well as individual letters.
   static constexpr std::uint16_t kSize = 30;
-  static constexpr std::size_t kTableBytes = 2048;
+  static constexpr std::size_t kTableBytes = fonts::kSeedTableBytes;
   static constexpr std::string_view kSeedText =
       "abcdefghijklmnopqrstuvwxyz ABCDEFHIMNOPRSTVWY ,.-:;?‘’“”–— office flight";
 
@@ -73,7 +60,7 @@ class ReaderMeasure final : public layout::TextMeasure {
   // the plan's upright serif file. Work and the face can go away on return.
   [[nodiscard]] bool Reuse(std::string_view text, layout::FaceMeasure& installed) noexcept;
   [[nodiscard]] bool Prepare(FT_Face font, std::string_view text, Work& work, layout::FaceMeasure& installed,
-                             ParagraphTimes* times = nullptr) noexcept;
+                             fonts::ParagraphTimes* times = nullptr) noexcept;
   // Drop the selections after a worker error or for the uncached control.
   void Forget() noexcept;
   void Measure(std::string_view text, std::uint16_t style, std::span<const std::uint8_t> ends,
@@ -88,7 +75,7 @@ class ReaderMeasure final : public layout::TextMeasure {
  private:
   struct Selection {
     std::array<std::uint8_t, kTableBytes> tables{};
-    std::array<std::uint32_t, kTrialGlyphs> indices{};
+    std::array<std::uint32_t, fonts::kSelectionLimit> indices{};
     std::size_t count = 0;
     draw::FontImage image;
     std::span<const std::uint32_t> Indices() const noexcept { return std::span(indices).first(count); }

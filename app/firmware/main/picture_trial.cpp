@@ -18,12 +18,12 @@
 #include "core/slot_file.h"
 #include "core/storage.h"
 #include "epub/place_file.h"
-#include "font/mixed_page.h"
 #include "glyph_trial.h"
 #include "hw/platform.h"
 #include "reader/book_viewer.h"
 #include "settings/reader_settings.h"
 #include "settings/settings_file.h"
+#include "trials/mixed_page.h"
 #include "ui/glyph_panel.h"
 
 namespace bn::firmware {
@@ -236,7 +236,7 @@ bool PictureTrialFinished(reader::App& app, reader::ScreenSwitcher& switcher) no
       .Number(next.into)
       .Text(" imports ")
       .Number(book.ChaptersImported());
-  const auto picture = font_tool::MixedPage::Illustration(switcher.Book().Pictures());
+  const auto picture = trials::MixedPage::Illustration(switcher.Book().Pictures());
   if (!picture) {
     app.Stream().SendText("picture trial: could not read the illustration");
     return true;

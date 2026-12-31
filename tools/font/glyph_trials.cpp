@@ -14,7 +14,7 @@
 #include <vector>
 
 #include "core/checksum.h"
-#include "font/glyph.h"
+#include "fonts/glyph.h"
 
 namespace bn::font_tool {
 
@@ -91,7 +91,7 @@ struct Drawn {
   std::size_t glyphs = 0;
   std::size_t failed = 0;
   std::uint64_t us = 0;
-  DrawTimes times;
+  fonts::DrawTimes times;
   std::uint64_t codeMisses = 0;
   std::uint64_t dataMisses = 0;
   // The misses of the batch's first step, hinting, alone.
@@ -123,15 +123,15 @@ struct Drawn {
 
 // Says what each glyph of `list` is drawn as, four glyphs to a line.
 void ListGlyphs(const RenderCheckHost& host, const char* name, FT_Face face, std::span<const FT_UInt> list,
-                bool lineUpStems, GlyphWork& work) noexcept {
-  Picture picture;
+                bool lineUpStems, fonts::GlyphWork& work) noexcept {
+  fonts::Picture picture;
   std::array<char, 160> text{};
   std::size_t length = 0;
   std::size_t onLine = 0;
   for (std::size_t i = 0; i < list.size(); ++i) {
-    const DrawStatus status = DrawGlyph(face, list[i], lineUpStems, picture, work);
+    const fonts::DrawStatus status = fonts::DrawGlyph(face, list[i], lineUpStems, picture, work);
     // NOLINTBEGIN(cppcoreguidelines-pro-type-vararg): formatting into our own buffer.
-    if (status == DrawStatus::kDrawn) {
+    if (status == fonts::DrawStatus::kDrawn) {
       length += static_cast<std::size_t>(
           std::snprintf(text.data() + length, text.size() - length, " %u:%u,%u,%u,%d,%d,%d,%d:%08x",
                         static_cast<unsigned>(list[i]), unsigned{picture.advance}, unsigned{picture.width},
@@ -155,19 +155,19 @@ void ListGlyphs(const RenderCheckHost& host, const char* name, FT_Face face, std
 
 // Draws each glyph of `list` whole before the next.
 Drawn OneAtATime(const RenderCheckHost& host, FT_Face face, std::span<const FT_UInt> list, bool lineUpStems,
-                 GlyphWork& work) noexcept {
+                 fonts::GlyphWork& work) noexcept {
   Drawn drawn;
   drawn.times.now = host.nowUs;
-  Picture picture;
+  fonts::Picture picture;
   const RenderCheckHost::CacheCounts cache = CacheOf(host);
   const std::uint64_t start = host.nowUs();
   for (const FT_UInt index : list) {
-    if (DrawGlyph(face, index, lineUpStems, picture, work, &drawn.times) != DrawStatus::kDrawn) {
+    if (fonts::DrawGlyph(face, index, lineUpStems, picture, work, &drawn.times) != fonts::DrawStatus::kDrawn) {
       drawn.failed += 1;
       continue;
     }
     drawn.glyphs += 1;
-    drawn.checksum += ChecksumOf(picture);
+    drawn.checksum += fonts::ChecksumOf(picture);
   }
   drawn.us = host.nowUs() - start;
   const RenderCheckHost::CacheCounts after = CacheOf(host);
@@ -178,10 +178,10 @@ Drawn OneAtATime(const RenderCheckHost& host, FT_Face face, std::span<const FT_U
 
 // Draws the glyphs of `list` in batches of `batchSize`, a step at a time.
 Drawn InBatches(const RenderCheckHost& host, FT_Face face, std::span<const FT_UInt> list, bool lineUpStems,
-                std::size_t batchSize, GlyphBatch& batch, GlyphWork& work) noexcept {
+                std::size_t batchSize, fonts::GlyphBatch& batch, fonts::GlyphWork& work) noexcept {
   Drawn drawn;
   drawn.times.now = host.nowUs;
-  Picture picture;
+  fonts::Picture picture;
   const RenderCheckHost::CacheCounts cache = CacheOf(host);
   const std::uint64_t start = host.nowUs();
   for (std::size_t first = 0; first < list.size(); first += batchSize) {
@@ -201,12 +201,12 @@ Drawn InBatches(const RenderCheckHost& host, FT_Face face, std::span<const FT_UI
     drawn.times.hinting += hinted - before;
     drawn.times.stems += host.nowUs() - hinted;
     for (std::size_t at = 0; at < batch.Size(); ++at) {
-      if (batch.Render(face->glyph->library, at, picture, &drawn.times) != DrawStatus::kDrawn) {
+      if (batch.Render(face->glyph->library, at, picture, &drawn.times) != fonts::DrawStatus::kDrawn) {
         drawn.failed += 1;
         continue;
       }
       drawn.glyphs += 1;
-      drawn.checksum += ChecksumOf(picture);
+      drawn.checksum += fonts::ChecksumOf(picture);
     }
   }
   drawn.us = host.nowUs() - start;
@@ -237,7 +237,7 @@ void SayDrawn(const RenderCheckHost& host, const char* name, unsigned size, cons
 // of the pictures' checksums, or 0 if the ways disagree.
 void TrySet(const RenderCheckHost& host, const char* name, FT_Face face, unsigned size, const char* set,
             std::span<const FT_UInt> list, int passes, std::span<const std::size_t> batchSizes) noexcept {
-  const bool lineUpStems = !IsItalic(face);
+  const bool lineUpStems = !fonts::IsItalic(face);
   auto& counted = *static_cast<Counted*>(face->memory->user);
   // The set's outlines: how many points they have in all, and the most that
   // one has.
@@ -257,7 +257,7 @@ void TrySet(const RenderCheckHost& host, const char* name, FT_Face face, unsigne
   Say(host, "%s at %u px, %s: %u glyphs with %u points, and the most in one %u (glyph %u); FreeType holds %u bytes.",
       name, size, set, U(list.size()), U(points), U(mostPoints), static_cast<unsigned>(mostAt), U(counted.now));
   counted.most = counted.now;
-  GlyphWork work;
+  fonts::GlyphWork work;
   Drawn single;
   for (int pass = 0; pass < passes; ++pass) {
     single.Add(OneAtATime(host, face, list, lineUpStems, work));
@@ -270,7 +270,7 @@ void TrySet(const RenderCheckHost& host, const char* name, FT_Face face, unsigne
       size, set, U(counted.most), U(counted.refused));
   for (const std::size_t batchSize : batchSizes) {
     counted.most = counted.now;
-    GlyphBatch batch;
+    fonts::GlyphBatch batch;
     Drawn batched;
     for (int pass = 0; pass < passes; ++pass) {
       batched.Add(InBatches(host, face, list, lineUpStems, batchSize, batch, work));
@@ -336,9 +336,9 @@ void TrySize(const RenderCheckHost& host, const char* name, FT_Face face, std::u
   static_cast<void>(FT_Load_Glyph(face, FT_Get_Char_Index(face, 'n'), FT_LOAD_TARGET_LIGHT));
 
   if (profile && trials.profile && host.profile != nullptr) {
-    const bool lineUpStems = !IsItalic(face);
-    GlyphWork work;
-    GlyphBatch batch;
+    const bool lineUpStems = !fonts::IsItalic(face);
+    fonts::GlyphWork work;
+    fonts::GlyphBatch batch;
     constexpr int kProfilePasses = 8;
     host.profile("one at a time", true);
     for (int pass = 0; pass < kProfilePasses; ++pass) {
@@ -449,8 +449,8 @@ void TrySize(const RenderCheckHost& host, const char* name, FT_Face face, std::u
       TrySet(host, name, face, size, "half of ASCII", half, passes, kTwelve);
     }
     if (trials.list && profile) {
-      GlyphWork work;
-      ListGlyphs(host, name, face, all, !IsItalic(face), work);
+      fonts::GlyphWork work;
+      ListGlyphs(host, name, face, all, !fonts::IsItalic(face), work);
     }
   }
 }
@@ -480,7 +480,7 @@ bool RunGlyphTrials(const RenderCheckHost& host, const RenderCheckFont& font, st
     return false;
   }
   Say(host, "%s: trials on %u bytes, %u glyphs, %s.", font.name, U(font.bytes.size()),
-      static_cast<unsigned>(face->num_glyphs), IsItalic(face) ? "italic (stems are not aligned)" : "upright");
+      static_cast<unsigned>(face->num_glyphs), fonts::IsItalic(face) ? "italic (stems are not aligned)" : "upright");
   bool first = true;
   for (const std::uint16_t size : sizes) {
     // `first` selects what a trial does at the first size only.

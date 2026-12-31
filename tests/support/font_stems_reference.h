@@ -9,10 +9,10 @@
 #include <span>
 #include <vector>
 
-#include "font/stems.h"
+#include "fonts/stems.h"
 
 // A second stem alignment, written in the plainest way, for the tests to
-// compare LineUpStems() with. It follows the rules that font/stems.h states,
+// compare LineUpStems() with. It follows the rules that fonts/stems.h states,
 // and shares none of LineUpStems()'s code.
 //
 // It computes in 64-bit numbers, so no outline is too large for it. It cuts
@@ -25,11 +25,11 @@ namespace bn::test {
 
 namespace stems_reference {
 
-using font_tool::kLeastSideMove;
-using font_tool::kMostSideMove;
-using font_tool::OutlinePoint;
-using font_tool::PointKind;
-using font_tool::StemsLinedUp;
+using fonts::kLeastSideMove;
+using fonts::kMostSideMove;
+using fonts::OutlinePoint;
+using fonts::PointKind;
+using fonts::StemsLinedUp;
 
 // The two points of a vertical edge are at most this far apart
 // horizontally: a 32nd of a pixel.
@@ -270,7 +270,7 @@ inline Span SpanOf(std::span<const OutlinePoint> points, std::span<const std::in
   return {.left = PixelFloor(least), .right = -PixelFloor(-most)};
 }
 
-// Moves the points as font/stems.h says LineUpStems() moves them, and returns
+// Moves the points as fonts/stems.h says LineUpStems() moves them, and returns
 // what it returns.
 inline StemsLinedUp LineUpStemsReference(std::span<OutlinePoint> points, std::span<const std::uint16_t> contourEnds,
                                          std::uint16_t size, std::int32_t advance) {

@@ -13,11 +13,9 @@
 #include "core/endian.h"
 #include "core/utf8.h"
 #include "draw/font.h"
-#include "font/face_plan.h"
-#include "font/glyph.h"
-#include "font/paragraph_selection.h"
-#include "font/preset.h"
-#include "font/size_metrics.h"
+#include "fonts/glyph.h"
+#include "fonts/measurement.h"
+#include "fonts/paragraph_selection.h"
 #include "layout/face_measure.h"
 #include "layout/line_placer.h"
 #include "layout/paragraph_setter.h"
@@ -84,8 +82,8 @@ class Placement final : public layout::TextLineSink, public layout::GlyphSink {
   const draw::FacePlan& plan;
   std::span<const std::uint32_t> indices;
   std::array<layout::TextLine, 32> lines{};
-  std::array<bool, kTrialGlyphs> seen{};
-  std::array<std::uint32_t, kTrialGlyphs> order{};
+  std::array<bool, fonts::kSelectionLimit> seen{};
+  std::array<std::uint32_t, fonts::kSelectionLimit> order{};
   std::size_t count = 0;
   std::size_t unique = 0;
   std::uint32_t sum = 0;
@@ -115,15 +113,14 @@ bool ParagraphTrial::Page(FT_Face font, const draw::FacePlan& plan, bool full, d
   if (!result.fallback && (!full || step == 0)) {
     core::Arena arena(scratch.data(), scratch.size());
     const auto previous = std::span(indices).first(count);
-    const auto next = SelectParagraph(plan, arena, step == 1 ? previous : previous.first(0), kTrialGlyphs,
-                                      full ? std::nullopt : std::optional{text});
+    const auto next = fonts::SelectParagraph(plan, arena, step == 1 ? previous : previous.first(0),
+                                             fonts::kSelectionLimit, full ? std::nullopt : std::optional{text});
     if (next.empty()) {
       return false;
     }
-    ParagraphFace face{next, image.FaceAt(0), previous, tables};
-    FaceFile file;
-    file.role = draw::FaceRole::kSans;
-    if (MeasureParagraph(font, file, plan, 31, arena, work, face) != SizeMetrics::Preparation::kReady ||
+    fonts::ParagraphFace face{next, image.FaceAt(0), previous, tables};
+    if (fonts::MeasureParagraph(font, {{draw::FaceRole::kSans}}, plan, 31, arena, work, face) !=
+            fonts::Preparation::kReady ||
         image.Open(face.tables) != draw::FontStatus::kOk) {
       return false;
     }
@@ -135,7 +132,7 @@ bool ParagraphTrial::Page(FT_Face font, const draw::FacePlan& plan, bool full, d
   }
   const auto prepared = now();
   const auto face = result.fallback ? fallback : image.FaceAt(0);
-  if (face.Glyphs() == 0 || face.Glyphs() > kTrialGlyphs) {
+  if (face.Glyphs() == 0 || face.Glyphs() > fonts::kSelectionLimit) {
     return false;
   }
   Placement placed(plan, std::span(indices).first(result.fallback ? 0 : count));
@@ -180,14 +177,14 @@ bool ParagraphTrial::Page(FT_Face font, const draw::FacePlan& plan, bool full, d
       Add(placed.sum, core::Crc32(glyph.picture));
       continue;
     }
-    if (DrawGlyph(font, plan.FontGlyph(indices[index]), true, picture, work, nullptr,
-                  plan.LightHint(plan.FontGlyph(indices[index]))) != DrawStatus::kDrawn ||
+    if (fonts::DrawGlyph(font, plan.FontGlyph(indices[index]), true, picture, work, nullptr,
+                         plan.LightHint(plan.FontGlyph(indices[index]))) != fonts::DrawStatus::kDrawn ||
         picture.advance != glyph.advance || picture.width != glyph.width || picture.height != glyph.height ||
         picture.left != glyph.left || picture.top != glyph.top || picture.leftMoved != glyph.leftMoved ||
         picture.rightMoved != glyph.rightMoved) {
       return false;
     }
-    Add(placed.sum, ChecksumOf(picture));
+    Add(placed.sum, fonts::ChecksumOf(picture));
   }
   result.prepareUs = prepared - start;
   result.layoutUs = laidOut - prepared;

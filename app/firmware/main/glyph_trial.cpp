@@ -5,8 +5,8 @@
 #include <string_view>
 
 #include "books/card_paths.h"
-#include "font/runtime_face.h"
 #include "font_policy.h"
+#include "fonts/runtime_face.h"
 #include "hw/platform.h"
 
 namespace bn::firmware {
@@ -74,8 +74,8 @@ bool BatchPreviews() noexcept { return BySize() && (selected.ends_with("-BATCH")
 bool UsesCard() noexcept { return selected.contains("-SD"); }
 
 FontPolicy PolicyForSelection() noexcept {
-  using Card = font_tool::CardGlyphs;
-  using Policy = font_tool::MetricCache::Policy;
+  using Card = fonts::CardGlyphs;
+  using Policy = fonts::MetricCache::Policy;
   FontPolicy policy;
   policy.flash = !selected.starts_with("BN-GLYPHS-RAM");
   policy.card = UsesCard();
@@ -181,7 +181,7 @@ bool ResetTrialCaches() noexcept {
         }
       }
     } else if (BySize()) {
-      constexpr auto kSizes = font_tool::kRuntimeBodySizes;
+      constexpr auto kSizes = fonts::kRuntimeBodySizes;
       for (auto size = kSizes.first; size <= kSizes.last; ++size) {
         if (!remove(MetricPath(size).path.data())) {
           return false;

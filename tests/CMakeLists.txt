@@ -672,7 +672,7 @@ if(BN_FONT_TOOL)
   # Exercise the real viewer with the runtime font tools only in this test.
   bn_add_unit_test(font_reader_tests
     SOURCES unit/tools/font_reader_test.cpp unit/tools/builtin_face_test.cpp
-    LIBS bn_app bn_hw bn_font_tool freetype ZLIB::ZLIB bn_hyph_en_us)
+    LIBS bn_app bn_hw bn_font_tool bn_font_trials freetype ZLIB::ZLIB bn_hyph_en_us)
   target_compile_definitions(font_reader_tests PRIVATE "BN_TEST_NOTO_DIR=\"${BN_FONTS_DIR}/noto\"")
   target_compile_definitions(font_reader_tests PRIVATE "BN_TEST_READER_PLAN=\"${CMAKE_BINARY_DIR}/serif.plan\"")
   target_compile_definitions(font_reader_tests PRIVATE "BN_TEST_BODY_SEED=\"${CMAKE_BINARY_DIR}/body.seed\"")
@@ -695,8 +695,7 @@ if(BN_FONT_TOOL)
   target_compile_definitions(font_reader_tests PRIVATE "BN_TEST_PACK=\"${bn_test_pack}\"")
   target_compile_definitions(font_reader_tests PRIVATE "BN_RUNTIME_PACK=\"${CMAKE_BINARY_DIR}/builtin/fonts.bin\"")
   target_compile_definitions(font_reader_tests PRIVATE "BN_RUNTIME_UPDATE=\"${CMAKE_BINARY_DIR}/builtin/fonts-update.bin\"")
-  if(TARGET bn_book_fonts)
-    target_link_libraries(font_reader_tests PRIVATE bn_book_fonts)
+  if(BN_SHAPING_CHECK)
     target_compile_definitions(font_reader_tests PRIVATE
       "BN_TEST_ARABIC=\"${CMAKE_BINARY_DIR}/arabic.bin\""
       "BN_TEST_INDIC=\"${CMAKE_BINARY_DIR}/indic.bin\""
@@ -720,8 +719,7 @@ if(BN_FONT_TOOL)
       "BN_TEST_CORPUS=\"${PROJECT_SOURCE_DIR}/corpus\""
       "BN_TEST_BUILD=\"${CMAKE_BINARY_DIR}\""
       "BN_TEST_NOTO_DIR=\"${BN_FONTS_DIR}/noto\"")
-    if(TARGET bn_book_fonts)
-      target_link_libraries(bn-reader-coverage PRIVATE bn_book_fonts)
+    if(BN_SHAPING_CHECK)
       target_compile_definitions(bn-reader-coverage PRIVATE BN_TEST_BOOK_FONTS=1)
     endif()
     add_dependencies(bn-reader-coverage reader-plan fonts)

@@ -1,6 +1,7 @@
 #include "reader_fonts.h"
 #ifdef BN_GLYPH_TRIAL
 #include "glyph_trial.h"
+#include "trials/font_sizes.h"
 #endif
 
 #include <esp_partition.h>
@@ -39,21 +40,24 @@
 #include "draw/face_plan.h"
 #include "draw/font.h"
 #include "draw/glyph_store.h"
-#include "font/card_glyphs.h"
+#include "fonts/card_glyphs.h"
 #ifdef BN_BOOK_SHAPING
-#include "font/book_fonts.h"
+#include "fonts/book_fonts.h"
 #endif
 #include "app/screen_switcher.h"
 #include "books/card_paths.h"
 #include "books/page_pictures.h"
 #include "books/trace_ids.h"
 #include "books/workspace.h"
-#include "font/file_capital.h"
-#include "font/metric_cache.h"
-#include "font/mixed_page.h"
-#include "font/runtime_face.h"
-#include "font/size_metrics.h"
+#include "fonts/file_capital.h"
+#include "fonts/metric_cache.h"
+#if defined(BN_LIVE_FONTS) || defined(BN_GLYPH_TRIAL)
+#include "trials/mixed_page.h"
+#endif
 #include "font_policy.h"
+#include "fonts/glyph_cache.h"
+#include "fonts/measurement.h"
+#include "fonts/runtime_face.h"
 #include "hw/platform.h"
 #include "reader/book_viewer.h"
 #include "ui/glyph_panel.h"
@@ -73,7 +77,7 @@ std::size_t MetricBytes() noexcept {
   if (!policy.metrics) {
     return 0;
   }
-  return policy.wide ? font_tool::MetricCache::kWideBytes : font_tool::MetricCache::kBytes;
+  return policy.wide ? fonts::MetricCache::kWideBytes : fonts::MetricCache::kBytes;
 }
 
 constexpr std::string_view kCardPath = reader::kGlyphCachePath;
@@ -99,10 +103,10 @@ class Flash final : public core::NorFlash {
     return true;
   }
 
-  font_tool::RunFaces::FileResult OpenFile(draw::BuiltinFace& file, draw::FaceId id,
-                                           font_tool::RunFaces::Access access) noexcept {
-    const auto result = font_tool::RunFaces::OpenBuiltin(file, hw::SystemFonts(), id, fileChecks_, access);
-    if (result && access == font_tool::RunFaces::Access::kFile) {
+  fonts::RunFaces::FileResult OpenFile(draw::BuiltinFace& file, draw::FaceId id,
+                                       fonts::RunFaces::Access access) noexcept {
+    const auto result = fonts::RunFaces::OpenBuiltin(file, hw::SystemFonts(), id, fileChecks_, access);
+    if (result && access == fonts::RunFaces::Access::kFile) {
       verified_ = true;
     }
     return result;
@@ -123,7 +127,7 @@ class Flash final : public core::NorFlash {
     active_ = nullptr;
     verified_ = false;
     plan = {};
-    const auto bound = OpenFile(control_, id, font_tool::RunFaces::Access::kFile);
+    const auto bound = OpenFile(control_, id, fonts::RunFaces::Access::kFile);
     if (!bound) {
       return false;
     }
@@ -162,7 +166,7 @@ class Flash final : public core::NorFlash {
   bool verified_ = false;
 };
 
-using Preparation = font_tool::SizeMetrics::Preparation;
+using Preparation = fonts::Preparation;
 
 struct Counts {
   Preparation result = Preparation::kFailed;
@@ -212,16 +216,16 @@ std::uint64_t Now() noexcept { return static_cast<std::uint64_t>(esp_timer_get_t
 
 // Three resident tables on the C3. PSRAM boards can redirect these
 // spans to a larger allocation at startup.
-constexpr auto kFaceCount = font_tool::RunFaces::kSlots;
+constexpr auto kFaceCount = fonts::RunFaces::kSlots;
 
-constexpr auto kStorageBytes = font_tool::RuntimeSizes::kThreeSizeBytes;
+constexpr auto kStorageBytes = fonts::FontBudget::kSmallTableBytes;
 RTC_DATA_ATTR std::array<std::uint8_t, kStorageBytes> tableStorage;
-RTC_DATA_ATTR std::array<font_tool::RuntimeFace, kFaceCount> selections;
+RTC_DATA_ATTR std::array<fonts::RuntimeFace, kFaceCount> selections;
 static_assert(sizeof(selections) + sizeof(tableStorage) <= 6116);
 #ifdef BN_GLYPH_TRIAL
-RTC_DATA_ATTR font_tool::RuntimeSelection sample;
+RTC_DATA_ATTR fonts::RuntimeSelection sample;
 struct Measurement {
-  std::span<font_tool::RuntimeFace> faces;
+  std::span<fonts::RuntimeFace> faces;
   std::span<const std::uint16_t> pixels;
   std::span<std::uint8_t> storage;
 };
@@ -231,12 +235,12 @@ struct Measurement;
 
 struct RunJob {
   const draw::BuiltinFace& file;
-  const font_tool::RuntimeFace::Update* update = nullptr;
-  font_tool::MetricCache* cache = nullptr;
+  const fonts::RuntimeFace::Update* update = nullptr;
+  fonts::MetricCache* cache = nullptr;
   draw::LineMetrics lines{};
-  font_tool::PageGlyphs* pictures = nullptr;
+  fonts::PageGlyphs* pictures = nullptr;
   layout::CapitalJob* capital = nullptr;
-  const font_tool::MetricBatch* batch = nullptr;
+  const fonts::MetricBatch* batch = nullptr;
   draw::FaceId id{};
 };
 
@@ -248,14 +252,14 @@ struct Misses {
   Counts& counts;
   std::span<std::uint8_t> memory;
   SemaphoreHandle_t done;
-  font_tool::RuntimeFace::Work* runtimeWork = nullptr;
+  fonts::RuntimeFace::Work* runtimeWork = nullptr;
   const RunJob* run = nullptr;
 #ifdef BN_GLYPH_TRIAL
   const Measurement* measure = nullptr;
 #endif
 
 #ifdef BN_BOOK_SHAPING
-  font_tool::BookFonts* shaping = nullptr;
+  fonts::BookFonts* shaping = nullptr;
 #endif
   void Run() noexcept {
 #ifdef BN_BOOK_SHAPING
@@ -296,7 +300,7 @@ struct Misses {
   bool Apply(FT_Face font) noexcept {
 #ifdef BN_GLYPH_TRIAL
     if (measure) {
-      return font_tool::RuntimeSizes(measure->faces)
+      return trials::RuntimeSizes(measure->faces)
           .Measure(font, sample, *runtimeWork, measure->storage, measure->pixels, nullptr);
     }
     // The standalone check measures and draws one face without a page.
@@ -305,7 +309,7 @@ struct Misses {
     }
 #endif
     if (run->capital) {
-      return font_tool::ProcessCapital(font, *run->capital);
+      return fonts::ProcessCapital(font, *run->capital);
     }
     if (run->batch) {
       const bool ok = run->cache != nullptr && run->batch->Measure(font, run->file.Plan(), *runtimeWork, *run->cache);
@@ -383,9 +387,9 @@ struct Misses {
   }
 };
 
-class ReaderFonts final : public ui::GlyphPanel::GlyphSource, public font_tool::RunFaces::Worker {
+class ReaderFonts final : public ui::GlyphPanel::GlyphSource, public fonts::RunFaces::Worker {
  public:
-  void Load(font_tool::PageGlyphs&) noexcept override {
+  void Load(fonts::PageGlyphs&) noexcept override {
     if (ReaderFontPolicy().card) {
       CardStep(false);
     }
@@ -394,7 +398,7 @@ class ReaderFonts final : public ui::GlyphPanel::GlyphSource, public font_tool::
   // Borrow the same temporary space as the worker, only for the
   // duration of a grouped transfer. Nothing on the panel refers to it.
   void CardStep(bool save) noexcept {
-    using Card = font_tool::CardGlyphs;
+    using Card = fonts::CardGlyphs;
     const auto start = Now();
     Card::Counts counts;
     if (PrepareWorker() && workspace_->Empty()) {
@@ -421,11 +425,11 @@ class ReaderFonts final : public ui::GlyphPanel::GlyphSource, public font_tool::
     stream_->SendText(message.data());
   }
 
-  font_tool::RunFaces::FileResult OpenFile(draw::BuiltinFace& file, draw::FaceId id) noexcept override {
-    return flash_.OpenFile(file, id, font_tool::RunFaces::Access::kPlan);
+  fonts::RunFaces::FileResult OpenFile(draw::BuiltinFace& file, draw::FaceId id) noexcept override {
+    return flash_.OpenFile(file, id, fonts::RunFaces::Access::kPlan);
   }
 
-  font_tool::MetricCache BorrowMetrics() noexcept {
+  fonts::MetricCache BorrowMetrics() noexcept {
     const auto policy = ReaderFontPolicy().replacement;
     std::span<std::uint8_t> bytes;
     if (metricSwitcher_) {
@@ -434,26 +438,26 @@ class ReaderFonts final : public ui::GlyphPanel::GlyphSource, public font_tool::
 #else
       // Keep the worker stack, its control block, measurement scratch
       // and the full FreeType arena available on the small profile.
-      constexpr auto kMinimum = kStack + sizeof(StaticTask_t) + sizeof(font_tool::RuntimeFace::Work) + 65536 + 64;
+      constexpr auto kMinimum = kStack + sizeof(StaticTask_t) + sizeof(fonts::RuntimeFace::Work) + 65536 + 64;
       bytes = metricSwitcher_->PageCache(MetricBytes(), kMinimum);
-      if (bytes.empty() && MetricBytes() > font_tool::MetricCache::kBytes) {
-        bytes = metricSwitcher_->PageCache(font_tool::MetricCache::kBytes, kMinimum);
+      if (bytes.empty() && MetricBytes() > fonts::MetricCache::kBytes) {
+        bytes = metricSwitcher_->PageCache(fonts::MetricCache::kBytes, kMinimum);
       }
 #endif
     }
     if (metricSwitcher_ && ReaderFontPolicy().bySize) {
       // Keep every CSS run under the reader's current body size.
       const auto body = book_->Size();
-      constexpr auto kSizes = font_tool::kRuntimeBodySizes;
+      constexpr auto kSizes = fonts::kRuntimeBodySizes;
       if (body < kSizes.first || body > kSizes.last) {
-        return font_tool::MetricCache({});
+        return fonts::MetricCache({});
       }
-      return font_tool::MetricCache(bytes, policy, body, ReaderFontPolicy().base ? &store_ : nullptr);
+      return fonts::MetricCache(bytes, policy, body, ReaderFontPolicy().base ? &store_ : nullptr);
     }
-    return font_tool::MetricCache(bytes, policy);
+    return fonts::MetricCache(bytes, policy);
   }
 
-  void TransferMetrics(font_tool::MetricCache& cache, bool save) noexcept {
+  void TransferMetrics(fonts::MetricCache& cache, bool save) noexcept {
     const auto start = Now();
     const MetricPath file(cache.BodySize());
     const bool ok =
@@ -466,7 +470,7 @@ class ReaderFonts final : public ui::GlyphPanel::GlyphSource, public font_tool::
     stream_->SendText(line.data());
   }
 
-  font_tool::MetricCache MetricsFor(const draw::BuiltinFace& file) noexcept {
+  fonts::MetricCache MetricsFor(const draw::BuiltinFace& file) noexcept {
     auto cache = BorrowMetrics();
     if (ReaderFontPolicy().base) {
       cache.UseBase(file);
@@ -509,7 +513,7 @@ class ReaderFonts final : public ui::GlyphPanel::GlyphSource, public font_tool::
     return counts.failed == 0 && counts.opens == 1;
   }
 
-  void Declined([[maybe_unused]] font_tool::RunFaces::Fallback why) noexcept override {
+  void Declined([[maybe_unused]] fonts::RunFaces::Fallback why) noexcept override {
 #if BN_TRACE_LEVEL >= 3
     BN_TRACE_INSTANT(reader::kInstantFontFallback, std::to_underlying(why));
 #endif
@@ -521,7 +525,7 @@ class ReaderFonts final : public ui::GlyphPanel::GlyphSource, public font_tool::
       return;
     }
     auto cache = MetricsFor(file);
-    font_tool::MetricBatch batch;
+    fonts::MetricBatch batch;
     if (!batch.Collect(file.Plan(), pixels, text, cache, forms)) {
       return;
     }
@@ -537,7 +541,7 @@ class ReaderFonts final : public ui::GlyphPanel::GlyphSource, public font_tool::
     }
   }
 
-  Preparation Measure(const draw::BuiltinFace& file, const font_tool::RuntimeFace::Update& update) noexcept override {
+  Preparation Measure(const draw::BuiltinFace& file, const fonts::RuntimeFace::Update& update) noexcept override {
     if (!PrepareWorker()) {
       return Preparation::kFailed;
     }
@@ -550,7 +554,7 @@ class ReaderFonts final : public ui::GlyphPanel::GlyphSource, public font_tool::
     return MeasureRun(job, update.next.Role());
   }
 
-  bool Draw(font_tool::PageGlyphs& page, draw::FaceId id, const draw::BuiltinFace& file) noexcept override {
+  bool Draw(fonts::PageGlyphs& page, draw::FaceId id, const draw::BuiltinFace& file) noexcept override {
     if (!PrepareWorker()) {
       return false;
     }
@@ -593,7 +597,7 @@ class ReaderFonts final : public ui::GlyphPanel::GlyphSource, public font_tool::
     const auto role = id.family.kind;
     constexpr std::string_view kLettersToCheck = "AVWoffice";
     const auto start = Now();
-    if (!flash_.BindPlan(plan_, id) || !sample.Select(plan_, font_tool::kRuntimeSample, id)) {
+    if (!flash_.BindPlan(plan_, id) || !sample.Select(plan_, trials::kRuntimeSample, id)) {
       return false;
     }
     auto& face = selections.front();
@@ -647,7 +651,7 @@ class ReaderFonts final : public ui::GlyphPanel::GlyphSource, public font_tool::
     // Validate the partition before opening a writable cache or touching
     // the reader's settings. Keep the other file mappings lazy.
     draw::BuiltinFace probe;
-    if (!flash_.OpenFile(probe, {{draw::FaceRole::kSerif}}, font_tool::RunFaces::Access::kPlan)) {
+    if (!flash_.OpenFile(probe, {{draw::FaceRole::kSerif}}, fonts::RunFaces::Access::kPlan)) {
       esp_rom_printf("Reader fonts unavailable. Install the matching builtin/fonts.bin with fonts-flash.\n");
       return nullptr;
     }
@@ -667,7 +671,7 @@ class ReaderFonts final : public ui::GlyphPanel::GlyphSource, public font_tool::
     // Reserve the same space for the shared workspace and library
     // in scripted checks as in the interactive reader.
     if (heapPsramBytes == 0) {
-      switcher.LimitPlacements(font_tool::FontBudget::kSmallReaderPlacements);
+      switcher.LimitPlacements(fonts::FontBudget::kSmallReaderPlacements);
     }
 #ifdef BN_BOOK_SHAPING
 #ifdef BN_COMPACT_BOOK_FONTS
@@ -677,7 +681,7 @@ class ReaderFonts final : public ui::GlyphPanel::GlyphSource, public font_tool::
     if (embedded_) {
       constexpr auto kCost = (sizeof(BookMemory) + sizeof(Placed) - 1) / sizeof(Placed);
       static_assert(kCost < 512);
-      switcher.LimitPlacements(font_tool::FontBudget::kSmallReaderPlacements - kCost);
+      switcher.LimitPlacements(fonts::FontBudget::kSmallReaderPlacements - kCost);
       embedded_->fonts.UsePageInk(SpareInk());
       shapingSwitcher_ = &switcher;
     }
@@ -710,7 +714,7 @@ class ReaderFonts final : public ui::GlyphPanel::GlyphSource, public font_tool::
     }
 #endif
     if (!pictures_.Bound()) {
-      using Retention = font_tool::PageGlyphs::Retention;
+      using Retention = fonts::PageGlyphs::Retention;
       runs_.BindPage(pictures_, book_->GlyphBytes(),
                      ReaderFontPolicy().retain ? Retention::kAcrossPages : Retention::kPage);
     }
@@ -846,7 +850,7 @@ class ReaderFonts final : public ui::GlyphPanel::GlyphSource, public font_tool::
 #elif defined(BN_LIVE_FONTS)
     // The library and menu labels use installed pictures. Leave the cover
     // decoder and the retained reader glyphs alone on installed-only screens.
-    font_tool::PageCoverage placedCounts;
+    trials::PageCoverage placedCounts;
     placedCounts.Count(page, PageTextCount(), fonts);
     std::array<char, core::kMaxTextLength> coverage{};
     std::snprintf(coverage.data(), coverage.size(), "live placements: runtime %u installed %u", placedCounts.runtime,
@@ -869,7 +873,7 @@ class ReaderFonts final : public ui::GlyphPanel::GlyphSource, public font_tool::
     if (book_->MenuOpen()) {
       return;
     }
-    const font_tool::MixedPage check(page, fonts, *this);
+    const trials::MixedPage check(page, fonts, *this);
     std::array<char, 144> report{};
     std::snprintf(report.data(), report.size(),
                   "mixed page: runtime %u installed %u placements %08x pictures %08x primary %u failed %u",
@@ -920,7 +924,7 @@ class ReaderFonts final : public ui::GlyphPanel::GlyphSource, public font_tool::
  private:
   static bool Embedded(std::uint32_t handle) noexcept {
 #ifdef BN_BOOK_SHAPING
-    return (handle & font_tool::BookFonts::kHandle) != 0;
+    return (handle & fonts::BookFonts::kHandle) != 0;
 #else
     (void)handle;
     return false;
@@ -929,9 +933,9 @@ class ReaderFonts final : public ui::GlyphPanel::GlyphSource, public font_tool::
 #ifdef BN_BOOK_SHAPING
   // OpenReader validated the built-in pack. The second writer is
   // confined to unused UI padding, even on a failed or partial write.
-  class SourceFlash final : public font_tool::FontSources::Flash {
+  class SourceFlash final : public fonts::FontSources::Flash {
    public:
-    bool Open(font_tool::BookFonts& fonts) noexcept {
+    bool Open(fonts::BookFonts& fonts) noexcept {
       const auto* partition = esp_partition_find_first(ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_ANY, "fonts");
       if (!partition || partition->size != draw::BuiltinFace::kPartitionBytes || partition->encrypted ||
           !fonts.UseFlash(hw::SystemFonts(), *this)) {
@@ -941,7 +945,7 @@ class ReaderFonts final : public ui::GlyphPanel::GlyphSource, public font_tool::
       return true;
     }
     bool Replace(std::size_t at, std::span<const std::uint8_t> bytes, bool erase) noexcept override {
-      constexpr auto kSector = font_tool::FontSources::kSector;
+      constexpr auto kSector = fonts::FontSources::kSector;
       if (!partition_ || at % kSector != 0 || at > draw::BuiltinFace::kSourceBytes - kSector || bytes.empty() ||
           bytes.size() > kSector) {
         return false;
@@ -954,7 +958,7 @@ class ReaderFonts final : public ui::GlyphPanel::GlyphSource, public font_tool::
    private:
     const esp_partition_t* partition_ = nullptr;
   } sources_;
-  struct BookMemory final : public font_tool::BookFonts::Worker {
+  struct BookMemory final : public fonts::BookFonts::Worker {
     ReaderFonts& owner;
 #ifdef BN_COMPACT_BOOK_FONTS
     std::span<std::uint8_t> files, pictures;
@@ -962,13 +966,13 @@ class ReaderFonts final : public ui::GlyphPanel::GlyphSource, public font_tool::
     std::array<std::uint8_t, kMiB> files{};
     std::array<std::uint8_t, 256 * 1024> pictures{};
 #endif
-    font_tool::BookFonts fonts;
+    fonts::BookFonts fonts;
     explicit BookMemory(ReaderFonts& reader) : owner(reader), fonts(*this, hw::SystemStorage(), files, pictures) {}
 
     bool OpenCommon(draw::BuiltinFace& file, core::ByteMap&) noexcept override {
-      return owner.flash_.OpenFile(file, {{ draw::FaceRole::kSans }}, font_tool::RunFaces::Access::kFile).has_value();
+      return owner.flash_.OpenFile(file, {{ draw::FaceRole::kSans }}, fonts::RunFaces::Access::kFile).has_value();
     }
-    void Execute(font_tool::BookFonts& job) noexcept override {
+    void Execute(fonts::BookFonts& job) noexcept override {
       if (!owner.workspace_ || owner.request_ || !owner.PrepareWorker()) {
         return;
       }
@@ -986,7 +990,7 @@ class ReaderFonts final : public ui::GlyphPanel::GlyphSource, public font_tool::
     }
 #endif
 
-    using Loader = font_tool::BookFonts::Loader;
+    using Loader = fonts::BookFonts::Loader;
     static_assert(sizeof(Loader) <= 64 * 1024);
     Loader* BorrowLoader() noexcept override {
       if (owner.workspace_ && owner.PrepareWorker() && owner.workspace_->Empty()) {
@@ -1011,7 +1015,7 @@ class ReaderFonts final : public ui::GlyphPanel::GlyphSource, public font_tool::
     std::uint64_t openStart_ = 0;
   };
   std::unique_ptr<BookMemory> embedded_;
-  font_tool::BookFonts* request_ = nullptr;
+  fonts::BookFonts* request_ = nullptr;
 #ifdef BN_COMPACT_BOOK_FONTS
   reader::ScreenSwitcher* shapingSwitcher_ = nullptr;
 #endif
@@ -1042,7 +1046,7 @@ class ReaderFonts final : public ui::GlyphPanel::GlyphSource, public font_tool::
     }
     const auto stack = reader::ArrayIn<StackType_t, 16>(taskRegion, kStack);
     const auto task = reader::MakeIn<StaticTask_t>(taskRegion);
-    const auto work = reader::MakeIn<font_tool::RuntimeFace::Work>(region);
+    const auto work = reader::MakeIn<fonts::RuntimeFace::Work>(region);
     if (!work || region->Available() < 64 * 1024 + 8) {
       ++counts.failed;
       return;
@@ -1095,11 +1099,11 @@ class ReaderFonts final : public ui::GlyphPanel::GlyphSource, public font_tool::
   reader::ScreenSwitcher* metricSwitcher_ = nullptr;
   bool saveMetrics_ = false;
   unsigned cachedRuns_ = 0;
-  font_tool::CardGlyphs::IndexCache cardIndex_;
+  fonts::CardGlyphs::IndexCache cardIndex_;
   bool stopSaving_ = false;
-  font_tool::PageGlyphs pictures_;
+  fonts::PageGlyphs pictures_;
   Counts* runCounts_ = nullptr;
-  font_tool::RunFaces runs_{*this, selections, tableStorage};
+  fonts::RunFaces runs_{*this, selections, tableStorage};
   std::array<unsigned, 4> runOpens_{};
   unsigned batched_ = 0;
   unsigned runUs_ = 0;
@@ -1111,7 +1115,7 @@ class ReaderFonts final : public ui::GlyphPanel::GlyphSource, public font_tool::
     std::array<std::uint8_t, kBytes> memory{};
     // The stack lives in internal RAM. Keep scratch and 64 KiB for
     // FreeType even with the larger measurement cache.
-    static_assert(kBytes >= font_tool::MetricCache::kWideBytes + sizeof(font_tool::RuntimeFace::Work) + 65536 + 64);
+    static_assert(kBytes >= fonts::MetricCache::kWideBytes + sizeof(fonts::RuntimeFace::Work) + 65536 + 64);
     reader::WorkspaceRegion region{std::as_writable_bytes(std::span(memory)).first(kBytes - MetricBytes())};
   };
   std::unique_ptr<Scratch> scratch_;

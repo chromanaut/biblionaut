@@ -12,6 +12,7 @@
 #include "draw/font.h"
 #include "draw/glyph_store.h"
 #include "font/preset.h"
+#include "fonts/measurement.h"
 
 namespace bn::font_tool {
 
@@ -23,12 +24,8 @@ namespace bn::font_tool {
 // that returns false and a PrepareParagraph that returns kFailed leave no size.
 class SizeMetrics {
  public:
-  // Glyph store keys use the font glyph number. Raise the version when
-  // DrawGlyph changes its measurements or pixels. The built-in reader
-  // uses a hint map. Standalone faces still align every glyph.
-  static constexpr std::uint16_t kRules = 4;
-  static constexpr std::uint16_t kUniformRules = 2;
-
+  using Coverage = fonts::Coverage;
+  using Preparation = fonts::Preparation;
   SizeMetrics();
   ~SizeMetrics();
   SizeMetrics(const SizeMetrics&) = delete;
@@ -64,12 +61,6 @@ class SizeMetrics {
   // Bytes used in scratch by the last mapped preparation.
   std::size_t ScratchBytes() const;
   [[nodiscard]] bool Choose(std::uint16_t size);
-  // kNeedFont is specific to a probe without FreeType. A limit on
-  // table bytes cannot be cured by reopening the same font.
-  enum class Preparation : std::uint8_t { kReady, kLimit, kFailed, kNeedFont };
-  // Replace only at a paragraph boundary after consuming all local
-  // glyph indices. A successful replacement may renumber every glyph.
-  enum class Coverage : std::uint8_t { kExtend, kReplace };
   // Single-style UTF-8 text. The limit includes previously measured glyphs
   // at the same size unless replacing. A limit on glyphs or workspace
   // leaves the old face and size intact. Fall back for the whole

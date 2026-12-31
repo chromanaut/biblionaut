@@ -10,18 +10,13 @@
 
 #include "draw/face_plan.h"
 #include "draw/font.h"
-#include "draw/kerning_table.h"
-#include "font/glyph.h"
-#include "font/stems.h"
+#include "fonts/font_work.h"
+#include "fonts/glyph.h"
 #include "layout/line_breaker.h"
 #include "layout/paragraph_setter.h"
 
 namespace bn::font_tool {
 
-// One fixed selection for the host and X4 runtime.epub comparisons.
-inline constexpr std::uint16_t kRuntimeSize = 31;
-inline constexpr std::string_view kRuntimeSample = "abcdefghijklmnopqrstuvwxyz ATVW,. office flight waffle";
-inline constexpr auto kTrialGlyphs = draw::KerningTable::kMostGlyphs;
 inline constexpr std::size_t kTrialPages = 3;
 inline constexpr std::size_t kDefaultPages = 6;
 inline constexpr std::size_t kMixedStep = 4;
@@ -33,7 +28,7 @@ struct PageResult {
   bool Matches(bool full, std::size_t step) const {
     constexpr std::array<std::size_t, kDefaultPages> kMeasured = {31, 8, 0, 24, 0, 0};
     return step < kMeasured.size() && fallback == (step == kMixedStep) &&
-           measured == (full ? (step == 0 ? kTrialGlyphs : 0) : kMeasured[step]);
+           measured == (full ? (step == 0 ? fonts::kSelectionLimit : 0) : kMeasured[step]);
   }
 
   bool fallback = false;
@@ -58,39 +53,20 @@ struct ParagraphTrial {
             std::uint64_t (*now)(), PageResult& result);
   alignas(4) std::array<std::uint8_t, 8192> scratch{};
   std::array<std::uint8_t, 4096> tables{};
-  std::array<std::uint32_t, kTrialGlyphs> indices{};
+  std::array<std::uint32_t, fonts::kSelectionLimit> indices{};
   std::array<layout::LineBreaker::Node, 64> nodes{};
   std::array<layout::ParagraphSetter::Record, 192> records{};
   std::size_t count = 0;
   std::size_t tableBytes = 0;
   draw::FontImage image;
-  GlyphWork work;
-  Picture picture;
+  fonts::GlyphWork work;
+  fonts::Picture picture;
 };
 
-// Supply the same fixed limits on the host and device. These buffers
-// must outlive the trial. The host also runs without them as a control.
-struct OutlineBuffers {
-  void Bind(GlyphWork& work) {
-    work.points.Bind(points);
-    work.stems.edges.Bind(edges);
-    work.stems.crossings.Bind(crossings);
-    work.stems.stems.Bind(stems);
-    work.stems.merged.Bind(merged);
-    work.stems.moves.Bind(moves);
-  }
-  std::array<OutlinePoint, 128> points{};
-  std::array<StemWork::Edge, 32> edges{};
-  std::array<std::int32_t, 64> crossings{};
-  std::array<StemWork::Stem, 32> stems{};
-  std::array<StemWork::Stem, 32> merged{};
-  std::array<std::int32_t, 128> moves{};
-};
-
-struct ParagraphBuffers : OutlineBuffers {
+struct ParagraphBuffers : fonts::OutlineBuffers {
   void Bind(ParagraphTrial& trial) { Bind(trial.work, trial.picture); }
-  void Bind(GlyphWork& work, Picture& picture) {
-    OutlineBuffers::Bind(work);
+  void Bind(fonts::GlyphWork& work, fonts::Picture& picture) {
+    fonts::OutlineBuffers::Bind(work);
     picture.bytes.Bind(pixels);
   }
   std::array<std::uint8_t, 512> pixels{};

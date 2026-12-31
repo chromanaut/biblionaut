@@ -579,6 +579,20 @@ endif()
 if(BN_RENDER_CHECK OR BN_BOOK_VIEWER OR BN_PARAGRAPH_CHECK OR BN_SHAPING_CHECK)
   include("${BN_ROOT}/third_party/freetype/device.cmake")
   target_sources(bn_freetype_device PRIVATE main/font_stream.cpp)
+  # On Xtensa, ESP-IDF wraps FreeType's longjmp calls. Link esp_rom
+  # after FreeType so the linker can resolve __wrap_longjmp.
+  target_link_libraries(bn_freetype_device INTERFACE "$<LINK_ONLY:idf::esp_rom>")
+endif()
+# The render benchmark needs its outline code in the main IDF component
+# so linker fragments can place it in RAM. It builds those files there.
+if(BN_BOOK_VIEWER OR BN_PARAGRAPH_CHECK OR BN_SHAPING_CHECK)
+  set(BN_FONT_FREETYPE bn_freetype_device)
+  if(CONFIG_SPIRAM)
+    set(BN_COMPACT_BOOK_FONTS OFF)
+  else()
+    set(BN_COMPACT_BOOK_FONTS ON)
+  endif()
+  add_subdirectory("${BN_ROOT}/fonts" "${CMAKE_BINARY_DIR}/bn/fonts")
 endif()
 
 include(ExternalProject)

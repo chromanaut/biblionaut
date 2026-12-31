@@ -5,8 +5,8 @@
 #include <cstdio>
 
 #include "books/card_paths.h"
-#include "font/card_glyphs.h"
-#include "font/metric_cache.h"
+#include "fonts/card_glyphs.h"
+#include "fonts/metric_cache.h"
 
 namespace bn::firmware {
 
@@ -36,9 +36,9 @@ struct FontPolicy {
   bool keepBody = true;
   bool batch = true;
   bool wide = true;
-  font_tool::CardGlyphs::Reads reads = font_tool::CardGlyphs::Reads::kJoined;
-  font_tool::CardGlyphs::Growth growth = font_tool::CardGlyphs::Growth::kWhenFull;
-  font_tool::MetricCache::Policy replacement = font_tool::MetricCache::Policy::kFifo;
+  fonts::CardGlyphs::Reads reads = fonts::CardGlyphs::Reads::kJoined;
+  fonts::CardGlyphs::Growth growth = fonts::CardGlyphs::Growth::kWhenFull;
+  fonts::MetricCache::Policy replacement = fonts::MetricCache::Policy::kFifo;
 };
 
 #ifdef BN_GLYPH_TRIAL

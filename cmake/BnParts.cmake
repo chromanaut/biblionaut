@@ -5,6 +5,8 @@
 # from the parts it links, because every part has its own include directory:
 #
 #   app/desktop, app/firmware  ->  app, checks, hw (the entry points)
+#   app/firmware (book viewer), tools/font, bn_font_trials -> fonts
+#   fonts     ->  layout, draw, epub (added when FreeType is available)
 #   checks    ->  app, layout, draw, epub
 #   app       ->  library, reader, trials (never hw, never checks)
 #   library, reader, trials  ->  settings (never each other)

@@ -578,7 +578,7 @@ def main() -> int:
         expect(len(presets) == 12 and len(named) >= 34,
                f"the repository has {len(presets)} presets naming {len(named)} font files")
         scripts = re.findall(r'\{0x[0-9a-f]+, 0x[0-9a-f]+, \d+, "(\w+)"\}',
-                             (source / "tools" / "font" / "script_faces.h").read_text())
+                             (source / "fonts" / "include" / "fonts" / "script_faces.h").read_text())
         expect(len(scripts) == 15, f"the built-in pack has {len(scripts)} script fonts")
         named.update(f"noto/{name}-Regular.ttf" for name in scripts)
         expect(named == pinned, f"named and not pinned: {sorted(named - pinned)}; pinned and not named: "

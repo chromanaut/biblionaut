@@ -100,6 +100,9 @@ def main() -> int:
     entries = ["FT_New_Memory_Face", "hb_shape_full", "SBAlgorithmCreate"]
     elf.write_text("".join(f"00000000 T {entry}\n" for entry in entries), encoding="utf-8")
     expect("an ordinary viewer", True, ["FreeType, HarfBuzz, and SheenBidi"])
+    with elf.open("a", encoding="utf-8") as symbols:
+        symbols.write("00000000 T bn::font_tool::BuildImage(bn::font_tool::Preset const&)\n")
+    expect("a viewer with host font tools", False, ["links host font tools"])
     for missing in entries:
         elf.write_text("".join(f"00000000 T {entry}\n" for entry in entries if entry != missing), encoding="utf-8")
         expect(f"a viewer missing {missing}", False, [f"does not link {missing}"])

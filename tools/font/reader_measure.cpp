@@ -8,11 +8,9 @@
 #include "core/endian.h"
 #include "core/text.h"
 #include "core/utf8.h"
-#include "font/face_plan.h"
-#include "font/glyph.h"
-#include "font/paragraph_selection.h"
-#include "font/preset.h"
-#include "font/size_metrics.h"
+#include "fonts/glyph.h"
+#include "fonts/measurement.h"
+#include "fonts/paragraph_selection.h"
 
 namespace bn::font_tool {
 
@@ -37,9 +35,9 @@ std::size_t ReaderMeasure::Seed(std::span<const std::uint8_t> seed) noexcept {
   }
   // Recreate the same local glyph numbers as the builder without storing
   // another index in the firmware or borrowing the decoder's workspace.
-  alignas(std::uint32_t) std::array<std::uint8_t, kTrialGlyphs * sizeof(std::uint32_t)> bytes{};
+  alignas(std::uint32_t) std::array<std::uint8_t, fonts::kSelectionLimit * sizeof(std::uint32_t)> bytes{};
   core::Arena arena(bytes.data(), bytes.size());
-  const auto indices = SelectParagraph(plan_, arena, {}, kTrialGlyphs, kSeedText);
+  const auto indices = fonts::SelectParagraph(plan_, arena, {}, fonts::kSelectionLimit, kSeedText);
   if (indices.empty()) {
     return 0;
   }
@@ -120,8 +118,9 @@ bool ReaderMeasure::Reuse(std::string_view text, layout::FaceMeasure& installed)
     const auto slot = (active_ + i) % Slots();
     const auto indices = At(slot).Indices();
     // Include the hyphen and all substitutions for possible line cuts.
-    if (!indices.empty() &&
-        CollectParagraph(plan_, text, [&](std::uint32_t index) { return std::ranges::contains(indices, index); })) {
+    if (!indices.empty() && fonts::CollectParagraph(plan_, text, [&](std::uint32_t index) {
+          return std::ranges::contains(indices, index);
+        })) {
       Use(slot, installed);
       return true;
     }
@@ -130,39 +129,37 @@ bool ReaderMeasure::Reuse(std::string_view text, layout::FaceMeasure& installed)
 }
 
 bool ReaderMeasure::Prepare(FT_Face font, std::string_view text, Work& work, layout::FaceMeasure& installed,
-                            ParagraphTimes* times) noexcept {
+                            fonts::ParagraphTimes* times) noexcept {
   measured = 0;
   const auto& previous = At(active_);
   const auto old = previous.Indices();
   // MeasureParagraph normally extends a live face. The reader reopens
   // FreeType on each miss, even when the old tables have the same size.
   if (!old.empty()) {
-    const auto start = ParagraphTimes::Read(times);
+    const auto start = fonts::ParagraphTimes::Read(times);
     if (FT_Set_Pixel_Sizes(font, 0, kSize) != 0) {
       return false;
     }
     if (times) {
-      times->size += ParagraphTimes::Read(times) - start;
+      times->size += fonts::ParagraphTimes::Read(times) - start;
     }
   }
-  GlyphWork glyph;
+  fonts::GlyphWork glyph;
   work.buffers.Bind(glyph);
-  FaceFile file;
-  file.role = draw::FaceRole::kSerif;
-  using Preparation = SizeMetrics::Preparation;
+  using Preparation = fonts::Preparation;
   const auto prepare = [&](std::size_t slot, std::span<const std::uint32_t> prefix) {
     core::Arena scratch(work.scratch.data(), work.scratch.size());
-    const auto start = ParagraphTimes::Read(times);
-    const auto selected = SelectParagraph(plan_, scratch, prefix, kTrialGlyphs, text);
+    const auto start = fonts::ParagraphTimes::Read(times);
+    const auto selected = fonts::SelectParagraph(plan_, scratch, prefix, fonts::kSelectionLimit, text);
     if (times) {
-      times->selection += ParagraphTimes::Read(times) - start;
+      times->selection += fonts::ParagraphTimes::Read(times) - start;
     }
     if (selected.empty()) {
       return Preparation::kLimit;
     }
     auto& target = At(slot);
-    ParagraphFace face{selected, previous.image.FaceAt(0), old, target.tables};
-    const auto result = MeasureParagraph(font, file, plan_, kSize, scratch, glyph, face, times);
+    fonts::ParagraphFace face{selected, previous.image.FaceAt(0), old, target.tables};
+    const auto result = fonts::MeasureParagraph(font, {}, plan_, kSize, scratch, glyph, face, times);
     measured += face.measured;
     if (result != Preparation::kReady) {
       return result;

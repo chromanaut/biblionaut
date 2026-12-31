@@ -82,7 +82,11 @@ echo "The portable parts make no calls into exception support (libraries checked
 # The isolated glyph trials deliberately use only the built-in reader.
 if grep -Eq '^BN_BOOK_VIEWER:BOOL=(ON|TRUE|YES|1)$' "$build/CMakeCache.txt" &&
    ! grep -Eq '^BN_(GLYPH_TRIAL|LIVE_FONTS):BOOL=(ON|TRUE|YES|1)$' "$build/CMakeCache.txt"; then
-  "$nm" --defined-only "$build/biblionaut.elf" > "$symbols"
+  "$nm" -C --defined-only "$build/biblionaut.elf" > "$symbols"
+  if grep -Fq 'bn::font_tool::' "$symbols"; then
+    echo "error: the book viewer in $build links host font tools" >&2
+    exit 1
+  fi
   for entry in FT_New_Memory_Face hb_shape_full SBAlgorithmCreate; do
     if ! grep -Eq "[[:space:]]$entry$" "$symbols"; then
       echo "error: the book viewer in $build does not link $entry" >&2

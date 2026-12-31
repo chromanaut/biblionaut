@@ -15,11 +15,11 @@
 #include "core/nor_flash.h"
 #include "core/region_heap.h"
 #include "draw/builtin_face.h"
-#include "font/book_fonts.h"
-#include "font/font_sources.h"
+#include "fonts/book_fonts.h"
+#include "fonts/font_sources.h"
 
 namespace bn::test {
-class SourceArea final : public font_tool::FontSources::Flash {
+class SourceArea final : public fonts::FontSources::Flash {
  public:
   using Pack = draw::BuiltinFace;
   explicit SourceArea(std::span<std::uint8_t> pack) : flash(pack.subspan(Pack::kSourcesAt, Pack::kSourceBytes)) {}
@@ -29,8 +29,8 @@ class SourceArea final : public font_tool::FontSources::Flash {
   core::MemoryNorFlash flash;
 };
 
-struct BookWorker final : font_tool::BookFonts::Worker {
-  using Fonts = font_tool::BookFonts;
+struct BookWorker final : fonts::BookFonts::Worker {
+  using Fonts = fonts::BookFonts;
   reader::ScreenSwitcher* switcher = nullptr;
   reader::WorkspaceRegion* region = nullptr;
   reader::WorkspacePtr<Fonts::Loader> loader;
@@ -82,7 +82,7 @@ struct BookWorker final : font_tool::BookFonts::Worker {
 // page between separate panels would give only one of them the loan.
 class ShapedBookRuns final : public BookRuns {
  public:
-  using Fonts = font_tool::BookFonts;
+  using Fonts = fonts::BookFonts;
   ShapedBookRuns(core::ByteMap& map, draw::GlyphStore& store, FT_Library library, Fonts& fonts)
       : BookRuns(map, store, library), fonts_(fonts) {
     runs.UseShaper(fonts_);

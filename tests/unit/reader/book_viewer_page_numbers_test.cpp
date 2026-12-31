@@ -914,7 +914,8 @@ TEST(BookViewer, KeepsASectionsTotalsWhenAPressCutsALookupShort) {
       fixture.switcher->Tick();
     }
     fixture.Press(button);
-    EXPECT_EQ(reader.Settle(fixture, ""), book.NumberOf(fixture.viewer->Chapter(), fixture.viewer->First().block));
+    const std::string number = reader.Settle(fixture, "");
+    EXPECT_EQ(number, book.NumberOf(fixture.viewer->Chapter(), fixture.viewer->First().block));
     // Two reads for the count of each of the two documents, if not for both
     // again after the press.
     EXPECT_LE(Transfers(fixture.storage.reads), 6U);

@@ -158,16 +158,29 @@ The hints over the buttons show which action is available ([Tabs over a list](me
 ## Library statistics
 
 **Stats** shows [reading statistics](reading-stats.md) across books, even before opening a book or when the library is empty.
-The Lifetime group shows reading time, pages, and books finished across all sessions.
+Before the first recorded reading or after clearing history, opening Stats shows **No reading history**.
+You can still set a daily goal if the clock has a valid date.
+If the tab cannot read the statistics, check the memory card and reopen Stats.
+
+Once you start reading, the Lifetime group shows reading time, pages, and books finished across all sessions.
 This session shows time and pages since the last start, card retry, or history reset.
 With a valid local date the list continues with the daily goal, up to seven days of reading, the weekly total, days read, and current and longest streaks.
 Select **Last 30 days** under **Daily reading** for the total time, number of days read, and daily progress across all books.
 Back or selecting a row in that list returns to Stats.
 The tab takes the date at entry so that paging through it across midnight keeps each row on the same day.
-Reopen it to refresh the date or retry a failed read.
+Reopen it to refresh the date.
 
 Selecting a figure on the main Stats tab or pressing Back returns to the library.
-To change the daily goal or reset statistics, use the [book menu](book-menu.md#reading-statistics).
+
+Choose **Daily goal** to set a target in minutes or turn it off.
+The tab saves the choice immediately and updates the daily bars.
+If the save fails, the previous goal stays selected.
+
+With or without a clock, choose **All history** under **Manage statistics** to clear statistics for every book, including session totals, daily history, and streaks.
+The confirmation starts on **Cancel**.
+Choose **Clear all history** to confirm.
+Reading positions and the daily goal are kept.
+To reset a single book, use its [book menu](book-menu.md#reading-statistics).
 
 ## The settings beside the library
 
@@ -245,7 +258,7 @@ It checks that the library reads the titles of two replaced EPUBs once, before i
 
 It checks that the library leaves for the settings at their tab, from a long list and from its note that there are no books, and that only that note looks for books again.
 
-`tests/unit/reader/reading_stats_test.cpp` checks the Stats tab before opening a book, while a page is paused, after a card read fails and when the device sleeps.
+`tests/unit/reader/reading_stats_test.cpp` checks the Stats tab before opening a book, while a page is paused, after card errors, and when the device sleeps.
 
 `tests/unit/reader/settings_screen_test.cpp` checks what the settings list, that Date and time comes last and sets the clock, that About opens and writes nothing to the card, that a project's row there opens its license text and buttons and taps turn its pages, that a choice reaches the card during the refresh that shows it, and that a slider follows presses and a finger while the panel refreshes and is saved once its page closes.
 It checks each way back to the library, sleep, and a panel that fails.

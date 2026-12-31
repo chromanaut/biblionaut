@@ -1,5 +1,5 @@
 screen menu-library-stats --device x4 --margin 8 --size 30
-image screen-menu-library-stats-x4.png: 480x800, x4, margin 8, 4 levels: glyphs 131, checksum 77024f92
+image screen-menu-library-stats-x4.png: 480x800, x4, margin 8, 4 levels: glyphs 162, checksum 339fec5e
 area 320 0 480 60 inverted
 text 45 39 116 sans regular 22 |Library
 text 199 39 282 sans regular 22 |Settings
@@ -28,6 +28,11 @@ area 0 403 480 405 ink 1
 text 22 441 82 sans regular 22 |Pages
 text 437 441 460 sans regular 22 |12
 area 0 459 480 461 ink 1
+text 20 494 240 sans bold 22 |Manage statistics
+area 0 518 480 520 ink 3
+text 20 556 124 sans regular 22 |All history
+text 454 556 460 sans regular 22 |›
+area 0 574 480 576 ink 1
 area 0 755 480 758 ink 3
 area 120 755 122 800 ink 2
 area 240 755 242 800 ink 2

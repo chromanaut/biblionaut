@@ -40,7 +40,12 @@ ui::Menu::Result SettingsMenu::Take(const ui::ScreenPress& press) noexcept {
   const bool markGone = press.touch && menu_.Lists().NoteTouch();
   const ui::Menu::Result result = menu_.Take(press);
   if (result == ui::Menu::Result::kEntered) {
-    device_.Entered(menu_.Lists().TheMenu().List());
+    const auto list = menu_.Lists().TheMenu().List();
+    if (DeviceMenu::Has(list)) {
+      device_.Entered(list);
+    } else if (LibraryStats::Has(list)) {
+      stats_.Entered();
+    }
   }
   license_.Follow(menu_.IsOpen() ? std::optional(menu_.Lists().TheMenu().List()) : std::nullopt,
                   result == ui::Menu::Result::kEntered);
@@ -80,15 +85,14 @@ std::string SettingsMenu::MenuTitle(std::uint16_t list) const {
   if (license_.Has(list)) {
     return std::string(license_.Title());
   }
+  if (LibraryStats::Has(list)) {
+    return stats_.Title(list);
+  }
   switch (list) {
     case DeviceMenu::kSettings:
       return "Settings";
     case kAbout:
       return "About";
-    case LibraryStats::kStats:
-      return "Reading statistics";
-    case LibraryStats::kHistory:
-      return LibraryStats::kHistoryTitle;
     default:
       return device_.Title(list);
   }
@@ -151,6 +155,9 @@ std::string_view SettingsMenu::MenuVerb(std::uint16_t list) const {
   if (list == kAbout) {
     return LicensePage::AboutVerb(about_, mark);
   }
+  if (list == LibraryStats::kGoal || list == LibraryStats::kResetAll) {
+    return "Choose";
+  }
   if (LibraryStats::Has(list)) {
     return stats_.ItemAt(list, mark).kind == ui::MenuItem::Kind::kList ? "Open" : "Done";
   }
@@ -164,11 +171,8 @@ std::string_view SettingsMenu::MenuLeave(std::uint16_t list) const {
 }
 
 ui::MenuAfter SettingsMenu::MenuChoose(std::uint16_t list, std::size_t index) {
-  if (list == LibraryStats::kStats) {
-    return ui::MenuAfter::kClose;
-  }
-  if (list == LibraryStats::kHistory) {
-    return ui::MenuAfter::kUp;
+  if (LibraryStats::Has(list)) {
+    return stats_.Choose(list, index);
   }
   const ui::MenuAfter after = device_.Choose(list, DeviceIndex(list, index));
   choiceMade_ = true;

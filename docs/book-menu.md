@@ -76,6 +76,7 @@ At the end of **Reading statistics**, choose **Manage statistics**.
 The session, daily history, and lifetime figures keep their counts.
 **All history** starts a new session and clears the figures for every book on the card, including lifetime totals, streaks, and daily history.
 Both choices keep reading positions, the daily goal, and the clock.
+The [Stats tab](screens.md#library-statistics) also offers **All history** and **Daily goal** without opening a book.
 Choose **Cancel** or Back to leave the figures alone.
 To confirm, choose **Reset this book** or **Clear all history**.
 The menu shows **Reset** or **Cleared** when the save succeeds.

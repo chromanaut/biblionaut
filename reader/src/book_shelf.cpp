@@ -510,6 +510,10 @@ std::string BookShelf::PlacePath() const {
   return path;
 }
 
+bool BookShelf::SetGoal(ReadingStats& stats, std::uint8_t minutes) noexcept {
+  return records_.emplace<StatsStore>(storage_).SetGoal(stats, minutes);
+}
+
 bool BookShelf::ResetStats(ReadingStats& stats, ReadingStats::Scope scope) noexcept {
   return records_.emplace<StatsStore>(storage_).Reset(stats, name_, scope, clock_.NowUs());
 }

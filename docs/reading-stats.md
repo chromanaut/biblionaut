@@ -7,7 +7,8 @@ The viewer saves book and lifetime totals on the card and keeps the session in m
 The [book menu](book-menu.md#reading-statistics) shows reading time and pages for each, along with the open book's progress, speed, and estimated time left.
 
 The [Stats tab](screens.md#library-statistics) beside the library shows the lifetime and session totals without requiring an open book.
-It also shows daily history, the goal, and streaks when the device has a valid local date.
+The reader can clear all history there, even without a clock.
+With a valid local date, the tab also shows daily history and streaks and lets the reader set a goal.
 Opening the tab loads any missing shared records through the shelf, including the usual recovery of an interrupted finish.
 It never scans the book files to add their totals.
 Browsing the rows uses the same paused counters as the book menu.
@@ -19,7 +20,7 @@ Browsing the rows uses the same paused counters as the book menu.
 - `ReadingCalendar` assigns intervals to local dates and tracks the daily goal and streaks.
 - `StatsStore` reads the generation, coordinates recovery, and writes all three record types using one shared buffer.
   The shelf supplies the card and the current book name.
-- `reader/src/book_menu_stats.cpp` formats rows for both menus and handles the book menu’s goal and reset choices.
+- `reader/src/book_menu_stats.cpp` formats rows for both menus and handles goal and reset choices in both places.
 
 ## Timing a page
 
@@ -226,7 +227,9 @@ The files save independently, so a power loss can leave the totals out of step.
 The file `daily` in the same folder uses two slots of its own with the same protection against interrupted writes.
 The viewer loads it on demand and retries a failed read before saving.
 It combines any new reading with the saved days only once.
-It writes changes at the same checkpoints as book totals, or at the next reading position save after a change of goal.
+It writes changes at the same checkpoints as book totals, or at the next reading position save after a change of goal in the book menu.
+The library may have no open book, so it writes a new goal directly to the daily file before applying it.
+A failed write leaves the previous goal in effect and the menu open for another attempt.
 The two files save independently, so an interrupted save can leave one more recent than the other.
 
 | Offset | Bytes | Field |
@@ -257,7 +260,7 @@ A goal outside the choices defaults to Off.
 
 ## Tests
 
-After a host build, run `build/host/tests/reader_tests --gtest_filter='ReadingStats.*:BookViewer.ReadingStat*:BookMenu.*:BookProgress.*'`.
+After a host build, run `build/host/tests/reader_tests --gtest_filter='ReadingStats.*:Shell.LibraryStats*:Shell.StatsTab*:BookViewer.ReadingStat*:BookMenu.*:BookProgress.*'`.
 The tests advance a simulated clock and check both time limits, repeated reads, navigation, redraws, menus, sleep, tours, and book changes.
 They check the figures on screen after a restart and while the next page is being prepared.
 They split a capped visit at midnight, pause before a visit qualifies, change a goal without turning a page, and simulate a missing or unset clock.

@@ -13,6 +13,7 @@
 #include "core/utf8.h"
 #include "epub/bundle.h"
 #include "reader/library_index.h"
+#include "reader/library_stats.h"
 #include "reader/library_tabs.h"
 #include "reader/settings_screen.h"
 #include "ui/screen_input.h"
@@ -124,7 +125,7 @@ void Shell::EnterTab(LibraryTab tab, bool touch) noexcept {
     return;
   }
   view_ = View::kSettings;
-  const auto* stats = tab == LibraryTab::kStats ? book_.LibraryStatistics() : nullptr;
+  const auto stats = tab == LibraryTab::kStats ? book_.LibraryStatistics() : LibraryStats{};
   settingsScreen_->Enter(book_.MenuMargin(), touch, book_.ButtonRow(), tab, stats);
 }
 

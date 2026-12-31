@@ -72,7 +72,7 @@ void LibraryCovers::Begin(const Page& page) noexcept {
   used_ = 0;
   BeginLog();
   count_ = pictures_ == nullptr || bytes_.empty() ? 0 : std::min(page.books.size(), kMostRows);
-  if (openFirst_ && count_ != 0 && openBundle_ != nullptr) {
+  if (openFirst_ && count_ != 0) {
     due_.set(0);
   }
   for (std::size_t row = 0; row < std::min(count_, page.rows.size()); ++row) {
@@ -126,7 +126,7 @@ bool LibraryCovers::BeginRow() noexcept {
     if (!due_[row_]) {
       continue;
     }
-    if (AtOpenBook()) {
+    if (AtOpenBook() && openBundle_ != nullptr) {
       BeginCover(*openBundle_, openPath_, openSize_);
     } else {
       stage_ = hasNew_[row_] ? Stage::kRecord : Stage::kOpen;
@@ -173,7 +173,7 @@ bool LibraryCovers::Step() noexcept {
       if (!bundle.IsOpen() || bundle.Book().epubBytes != book.epub.bytes) {
         return EndRow(NoCover());
       }
-      BeginCover(bundle, BookPath(book.name), size_);
+      BeginCover(bundle, BookPath(book.name), AtOpenBook() ? openSize_ : size_);
       return true;
     }
     case Stage::kCover:

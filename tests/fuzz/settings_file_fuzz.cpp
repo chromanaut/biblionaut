@@ -24,9 +24,11 @@
 //     most a path holds as no book, a light's byte of 0 or above 101 as no
 //     light (any other is the position plus one), a vibration's byte other
 //     than 1 (off) or 2 (on) as none, a warmth's byte of 0 or above 101 as
-//     no warmth (any other is the warmth plus one), and a byte for the
-//     light's switch other than 1 (off) or 2 (on) as none. Reading returns
-//     no settings if neither slot is whole;
+//     no warmth (any other is the warmth plus one), a byte for the light's
+//     switch other than 1 (off) or 2 (on) as none, a byte at 330 other than 1
+//     as not asleep in the library, and a title at 332 that the byte at 331
+//     says is longer than 120 bytes as no title. Reading returns no settings if
+//     neither slot is whole;
 //   - saving settings over the file writes one whole slot where the format
 //     specifies (the one that is not the newer whole one, or the first where
 //     neither is), syncs once, and leaves the other slot unchanged. Reading
@@ -64,13 +66,16 @@ using Bytes = std::vector<std::uint8_t>;
 const char* const kPath = "/settings";
 constexpr std::size_t kSlot = 512;
 // The version of the format, and where a slot holds the light, the
-// vibration, the light's warmth, the margin and the light's switch.
+// vibration, the light's warmth, the margin, the light's switch, and whether
+// the device went to sleep in the library.
 constexpr std::uint8_t kVersion = 2;
 constexpr std::size_t kAtLight = 273;
 constexpr std::size_t kAtVibration = 274;
 constexpr std::size_t kAtWarmth = 275;
 constexpr std::size_t kAtMargin = 276;
 constexpr std::size_t kAtLightSwitch = 278;
+constexpr std::size_t kAtInLibrary = 330;
+constexpr std::size_t kAtPart = 331;
 // The longest file the target uses: two slots, and some bytes after them.
 constexpr std::size_t kMostBytes = 1536;
 
@@ -158,6 +163,12 @@ Slot SlotOf(const Bytes& bytes, std::size_t index) {
   const std::uint8_t lightSwitch = bytes[at + kAtLightSwitch];
   if (lightSwitch == 1 || lightSwitch == 2) {
     slot.settings.lightOn = lightSwitch == 2;
+  }
+  slot.settings.inLibrary = bytes[at + kAtInLibrary] == 1;
+  const std::uint8_t part = bytes[at + kAtPart];
+  if (part <= ReaderSettings::kMostPartBytes) {
+    const auto start = bytes.begin() + static_cast<std::ptrdiff_t>(at + kAtPart + 1);
+    slot.settings.SetPart(std::string(start, start + part));
   }
   return slot;
 }
@@ -270,6 +281,10 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   } else {
     saved.lightOn.reset();
   }
+  saved.inLibrary = !saved.inLibrary;
+  // The title one byte longer, up to the most and then none again.
+  const std::string title(saved.Part());
+  saved.SetPart(title.size() < ReaderSettings::kMostPartBytes ? title + 'n' : std::string());
   storage.written.clear();
   const int syncs = storage.syncs;
   BN_FUZZ_CHECK(file.Write(kPath, saved) == SlotStatus::kOk, "saving failed with storage that does not");

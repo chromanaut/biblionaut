@@ -5,6 +5,8 @@
 #include <cstdint>
 #include <string_view>
 
+#include "core/text.h"
+#include "core/utf8.h"
 #include "draw/font.h"
 
 namespace bn::reader {
@@ -52,11 +54,17 @@ bool ReaderSettings::SetBook(std::string_view path) noexcept {
   return true;
 }
 
+void ReaderSettings::SetPart(std::string_view title) noexcept {
+  const std::string_view kept = core::Part(title, 0, core::WholeCharacterBytes(title, kMostPartBytes));
+  std::ranges::copy(kept, partBytes.begin());
+  partLength = static_cast<std::uint8_t>(kept.size());
+}
+
 bool ReaderSettings::operator==(const ReaderSettings& other) const noexcept {
   return bodySize == other.bodySize && kind == other.kind && Family() == other.Family() &&
          justification == other.justification && sleepScreen == other.sleepScreen && Book() == other.Book() &&
-         light == other.light && lightOn == other.lightOn && vibration == other.vibration && warmth == other.warmth &&
-         margin == other.margin;
+         inLibrary == other.inLibrary && Part() == other.Part() && light == other.light && lightOn == other.lightOn &&
+         vibration == other.vibration && warmth == other.warmth && margin == other.margin;
 }
 
 }  // namespace bn::reader

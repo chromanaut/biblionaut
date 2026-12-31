@@ -78,6 +78,18 @@ void SettingsSession::Save(ReaderSettings& now) noexcept {
   keeper_.Save(now);
 }
 
+void SettingsSession::SaveAsleepInLibrary(std::string_view part) noexcept {
+  const auto& latest = keeper_.Latest();
+  if (!latest || latest->Book().empty()) {
+    SavePending();
+    return;
+  }
+  ReaderSettings now = *latest;
+  now.inLibrary = true;
+  now.SetPart(part);
+  Save(now);
+}
+
 void SettingsSession::SavePending() noexcept {
   if (const auto& latest = keeper_.Latest()) {
     ReaderSettings now = *latest;

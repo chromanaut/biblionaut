@@ -56,7 +56,10 @@ void LibraryScreen::ShowCardWarning(std::uint16_t margin) noexcept {
   Enter(false, margin, false, false);
 }
 
-void LibraryScreen::Enter(bool open, std::uint16_t margin, bool touch, bool hints) noexcept {
+void LibraryScreen::Enter(bool open, std::uint16_t margin, bool touch, bool hints, const LastBook& last) noexcept {
+  // The shelf's name stays as it is until the library ends.
+  const std::string_view first = open ? std::string_view(shelf_.Name()) : last.name;
+  lastPart_ = open ? std::string_view() : last.part;
   cycle_.Begin();
   orderDue_ = false;
   listing_ = false;
@@ -64,7 +67,7 @@ void LibraryScreen::Enter(bool open, std::uint16_t margin, bool touch, bool hint
   list_.Clear();
   order_.Begin({});
   menu_.ForgetDrawn();
-  menu_.UseFrame({.touch = touch, .hints = hints, .mark = !touch, .back = open});
+  menu_.UseFrame({.touch = touch, .hints = hints, .mark = !touch, .back = !first.empty()});
   menu_.UseTabs(TabsOver(LibraryTab::kLibrary));
   tabAsked_ = LibraryTab::kLibrary;
   input_.ClearQueue();
@@ -99,8 +102,7 @@ void LibraryScreen::Enter(bool open, std::uint16_t margin, bool touch, bool hint
     return;
   }
   desk_.panel.UseOwnPictures(covers_.Bytes());
-  // The shelf's name stays as it is until the library ends.
-  order_.Begin(open ? std::string_view(shelf_.Name()) : std::string_view());
+  order_.Begin(first);
   index_.BeginOrder(order_);
   orderDue_ = true;
   listingSince_ = clock_.NowUs();
@@ -222,7 +224,7 @@ void LibraryScreen::BeginRows(const ui::Menu::Page& page) noexcept {
 void LibraryScreen::RowsRead() noexcept {
   rowsDue_ = false;
   list_.UseRows(rowsFirst_, index_.Rows());
-  list_.UsePart(index_.OpenPart());
+  list_.UsePart(lastPart_.empty() ? index_.OpenPart() : lastPart_);
   drawDue_ = true;
   titles_ = Titles::kFind;
   titleAt_ = 0;

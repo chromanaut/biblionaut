@@ -32,7 +32,10 @@ constexpr std::size_t kAtFamilyLength = kAtLightSwitch + 1;
 constexpr std::size_t kAtFamily = kAtFamilyLength + 1;
 constexpr std::size_t kAtPixels = kAtFamily + draw::kMostFamilyBytes;
 constexpr std::size_t kAtDensity = kAtPixels + 2;
-static_assert(kAtDensity + 2 <= core::kSlotAtChecksum);
+constexpr std::size_t kAtInLibrary = kAtDensity + 2;
+constexpr std::size_t kAtPartLength = kAtInLibrary + 1;
+constexpr std::size_t kAtPart = kAtPartLength + 1;
+static_assert(kAtPart + ReaderSettings::kMostPartBytes <= core::kSlotAtChecksum);
 
 constexpr std::uint8_t kSerif = 0;
 constexpr std::uint8_t kSans = 1;
@@ -131,6 +134,10 @@ void StoreSettingsSlot(const ReaderSettings& settings, std::uint32_t sequence, c
     core::StoreLe16(out.subspan<kAtPixels, 2>(), settings.bodySize.pixels);
     core::StoreLe16(out.subspan<kAtDensity, 2>(), settings.bodySize.pixelsPerInch);
   }
+  out[kAtInLibrary] = settings.inLibrary ? 1 : 0;
+  const auto part = core::BytesOf(settings.Part());
+  out[kAtPartLength] = static_cast<std::uint8_t>(part.size());
+  std::ranges::copy(part, out.begin() + kAtPart);
   core::SealSlot(kSettingsKind, sequence, out);
 }
 
@@ -170,6 +177,10 @@ bool LoadSettingsSlot(core::ConstSlot in, ReaderSettings& settings, std::uint32_
   }
   if (in[kAtLightSwitch] == kLightSwitchedOff || in[kAtLightSwitch] == kLightSwitchedOn) {
     settings.lightOn = in[kAtLightSwitch] == kLightSwitchedOn;
+  }
+  settings.inLibrary = in[kAtInLibrary] == 1;
+  if (in[kAtPartLength] <= ReaderSettings::kMostPartBytes) {
+    settings.SetPart(core::TextOf(in.subspan(kAtPart, in[kAtPartLength])));
   }
   return true;
 }

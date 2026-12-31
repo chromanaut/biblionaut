@@ -418,6 +418,57 @@ TEST(SettingsSession, SavesAChoiceBeforeAnyBookIsOpenWithoutChoosingASize) {
   EXPECT_FALSE(other.OnCard());
 }
 
+TEST(SettingsSession, SavesThatTheDeviceSleptInTheLibraryUntilTheNextSaveOfABook) {
+  Fixture f;
+  f.Leave(InForce());
+  ASSERT_TRUE(f.session.Read());
+  EXPECT_FALSE(f.session.SleptInLibrary());
+  EXPECT_EQ(f.session.SavedPart(), "");
+  f.session.SaveAsleepInLibrary("Loomings");
+  ReaderSettings want = InForce();
+  want.inLibrary = true;
+  want.SetPart("Loomings");
+  EXPECT_EQ(f.OnCard(), want);
+
+  // The next start reads it. Neither a choice made in the library nor another sleep
+  // there changes it.
+  SettingsSession next(f.storage, f.trace.clock, f.stream);
+  ASSERT_TRUE(next.Read());
+  EXPECT_TRUE(next.SleptInLibrary());
+  EXPECT_EQ(next.SavedPart(), "Loomings");
+  next.SaveAsleepInLibrary(next.SavedPart());
+  EXPECT_EQ(f.Logged("book: its settings are saved"), 1) << "the card has it already";
+  next.SaveAsleepInLibrary("The Carpet-Bag");
+  EXPECT_EQ(f.Logged("book: its settings are saved"), 2) << "another part";
+  want.SetPart("The Carpet-Bag");
+  EXPECT_EQ(f.OnCard(), want);
+  next.Device().ChooseSleepScreen(SleepScreen::kBand);
+  next.SavePending();
+  want.sleepScreen = SleepScreen::kBand;
+  EXPECT_EQ(f.OnCard(), want);
+
+  Save(next, InForce());
+  EXPECT_FALSE(next.SleptInLibrary());
+  EXPECT_EQ(next.SavedPart(), "");
+  want.inLibrary = false;
+  want.SetPart("");
+  EXPECT_EQ(f.OnCard(), want);
+}
+
+TEST(SettingsSession, SavesNoSleepInTheLibraryWhereTheSettingsNameNoBook) {
+  Fixture f;
+  EXPECT_FALSE(f.session.Read());
+  f.session.SaveAsleepInLibrary("Loomings");
+  EXPECT_FALSE(f.OnCard()) << "a card without settings stays as it is";
+  f.session.Device().ChooseSleepScreen(SleepScreen::kPlain);
+  f.session.SaveAsleepInLibrary("Loomings");
+  f.session.SaveAsleepInLibrary("Loomings");
+  ReaderSettings want;
+  want.sleepScreen = SleepScreen::kPlain;
+  EXPECT_EQ(f.OnCard(), want);
+  EXPECT_EQ(f.Logged("book: its settings are saved"), 1);
+}
+
 TEST(SettingsSession, RetriesTheFirstSaveFromTheLibraryAndForgetsItWhenTheCardChanges) {
   Fixture f;
   EXPECT_FALSE(f.session.Read());

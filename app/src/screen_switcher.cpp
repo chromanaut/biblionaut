@@ -17,6 +17,7 @@
 #include "library/library_stats.h"
 #include "library/library_tabs.h"
 #include "library/settings_screen.h"
+#include "settings/reader_settings.h"
 #include "ui/screen_input.h"
 
 namespace bn::reader {
@@ -29,6 +30,9 @@ bool FitsWorkspace(const epub::MemoryBudget& budget) noexcept {
   return budget.xmlBytes <= kSmall.xmlBytes && budget.rulesBytes <= kSmall.rulesBytes &&
          budget.packageBytes <= kSmall.packageBytes;
 }
+
+// The last book's row shows as much of the title after a sleep as it did before.
+static_assert(ReaderSettings::kMostPartBytes == kLibraryPartBytes);
 
 }  // namespace
 
@@ -61,11 +65,15 @@ void ScreenSwitcher::Start() noexcept {
 
 void ScreenSwitcher::Begin() noexcept {
   view_ = View::kBook;
+  lastBook_ = {};
   if (const std::optional<std::string_view> saved = shelf_.FindBook(settings_.SavedBook())) {
-    book_.BeginReading(*saved);
-    return;
-  }
-  if (book_.Touring() || openFirst_) {
+    if (!settings_.SleptInLibrary() || openFirst_) {
+      book_.BeginReading(*saved);
+      return;
+    }
+    stream_.SendText("library: the device slept here, and starts here");
+    lastBook_ = {.name = *saved, .part = settings_.SavedPart()};
+  } else if (book_.Touring() || openFirst_) {
     BeginListing(false);
     return;
   }
@@ -108,7 +116,7 @@ void ScreenSwitcher::ListBooks() noexcept {
 void ScreenSwitcher::EnterLibrary(bool touch) noexcept {
   view_ = View::kLibrary;
   TellLibraryOpenBook();
-  library_.Enter(!shelf_.Name().empty(), book_.MenuMargin(), touch, book_.ButtonRow());
+  library_.Enter(!shelf_.Name().empty(), book_.MenuMargin(), touch, book_.ButtonRow(), lastBook_);
   while (const auto event = book_.NextInput()) {
     library_.OnInput(*event);
   }
@@ -230,11 +238,14 @@ bool ScreenSwitcher::CountSaveDue() const noexcept {
 
 void ScreenSwitcher::Sleep() noexcept {
   if (view_ == View::kLibrary) {
-    // The viewer saves nothing while the library shows.
-    settings_.SavePending();
+    // The viewer saves nothing while the library shows. The card's warning takes
+    // the library's place, and nothing is saved on such a card.
+    if (!library_.CardWarning()) {
+      SaveAsleepInLibrary();
+    }
     library_.Sleep();
   } else if (view_ == View::kSettings) {
-    settings_.SavePending();
+    SaveAsleepInLibrary();
     settingsScreen_->Sleep();
   } else {
     if (view_ == View::kListing) {
@@ -242,6 +253,15 @@ void ScreenSwitcher::Sleep() noexcept {
       view_ = View::kBook;
     }
     book_.Sleep();
+  }
+}
+
+void ScreenSwitcher::SaveAsleepInLibrary() noexcept {
+  if (shelf_.Name().empty()) {
+    // No book has opened since the start, so the saved part is still the last book's.
+    settings_.SaveAsleepInLibrary(settings_.SavedPart());
+  } else {
+    settings_.SaveAsleepInLibrary(book_.ShownPart());
   }
 }
 
@@ -304,7 +324,12 @@ void ScreenSwitcher::LibraryTurn() noexcept {
   if (again) {
     book_.RetryCard();
   } else {
-    book_.Resume(library_.Chosen(), library_.LastInput());
+    std::optional<std::string_view> chosen = library_.Chosen();
+    if (!chosen && !lastBook_.name.empty()) {
+      chosen = lastBook_.name;  // Back leads to the last book, which is not open yet.
+    }
+    lastBook_ = {};
+    book_.Resume(chosen, library_.LastInput());
   }
   while (const auto event = library_.NextInput()) {
     book_.OnInput(*event);

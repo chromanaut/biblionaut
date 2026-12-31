@@ -23,6 +23,7 @@
 #include "settings/reader_settings.h"
 #include "settings/settings_file.h"
 #include "test_books.h"
+#include "ui/menu.h"
 #include "ui/screen.h"
 #include "viewer_fixture.h"
 
@@ -790,6 +791,272 @@ TEST(ScreenSwitcher, SavesASwitchOfTheLightWhenItSleepsInTheSettings) {
   EXPECT_TRUE(screen.Resting());
   EXPECT_EQ(SettingsOnCard(fixture).lightOn, false);
   EXPECT_EQ(fixture.display.Count(Op::kSleep), 1U);
+}
+
+// A card of three books, each with a title for each of its chapters. The reader has
+// read the second for a page, into the chapter titled `part`, and has left it for the
+// library.
+void LeaveABookForTheLibrary(Fixture& fixture, const std::string& part = "The Second Part") {
+  fixture.openFirst = false;
+  fixture.pageChrome = true;
+  for (const std::string name : {"a", "b", "c"}) {
+    const std::vector<bn::test::PictureFile> files = {
+        {.name = "OEBPS/cover.png", .bytes = bn::test::viewer::LevelsPng(200, 300), .cover = true}};
+    const std::vector<bn::test::BookChapter> chapters = {Short(1), Short(1), Short(1), Short(1)};
+    const bn::test::BookTables tables = {
+        .title = "The Book " + name,
+        .contents = {{.depth = 0, .document = 0, .id = "", .label = "The First Part"},
+                     {.depth = 0, .document = 1, .id = "", .label = part},
+                     {.depth = 0, .document = 2, .id = "", .label = "The Third Part"}}};
+    ASSERT_TRUE(bn::test::PutPictureBook(fixture.storage, "/books/" + name + ".epub", Fixture::BundleOf(name), files,
+                                         chapters, true, tables));
+  }
+  fixture.Start();
+  fixture.Settle();
+  ASSERT_NE(fixture.switcher->Library(), nullptr);
+  fixture.Go(Button::kDown);
+  fixture.Go(Button::kConfirm);
+  ASSERT_EQ(fixture.viewer->BookName(), "b.epub");
+  fixture.Go(Button::kDown);
+  fixture.Wait(BookViewer::kSaveAfterUs + 1000);
+  ASSERT_TRUE(fixture.Choose({"Books"}, true));
+  ASSERT_NE(fixture.switcher->Library(), nullptr);
+  fixture.Wait(LibraryScreen::kCoverPauseUs);
+}
+
+void SleepAndWake(Fixture& fixture) {
+  fixture.switcher->Sleep();
+  fixture.Settle();
+  ASSERT_TRUE(fixture.switcher->Resting());
+  fixture.StartAgain();
+}
+
+bn::ui::MenuText RowOf(const Fixture& fixture, std::size_t at) {
+  return fixture.switcher->Library()->List().Source().MenuTextAt(0, at);
+}
+
+// The row of the last book is as it was before the sleep, once its cover is there.
+void ExpectTheSameRow(Fixture& fixture, const bn::ui::MenuText& before) {
+  fixture.Wait(LibraryScreen::kCoverPauseUs);
+  ASSERT_NE(fixture.switcher->Library(), nullptr);
+  const bn::ui::MenuText after = RowOf(fixture, 0);
+  EXPECT_EQ(after.label, before.label);
+  EXPECT_EQ(after.second, before.second);
+  EXPECT_EQ(after.third, before.third);
+  EXPECT_EQ(after.value, before.value);
+  EXPECT_EQ(after.percent, before.percent);
+  EXPECT_EQ(after.picture, before.picture);
+}
+
+// The library shows the book "b" under its heading, with the mark on it.
+void ExpectTheLastBookFirst(const Fixture& fixture) {
+  const LibraryScreen* library = fixture.switcher->Library();
+  ASSERT_NE(library, nullptr) << fixture.AllLines();
+  EXPECT_FALSE(fixture.viewer->HasPage());
+  EXPECT_EQ(library->Books().NameAt(0), "b.epub");
+  EXPECT_EQ(library->Books().NameAt(1), "a.epub");
+  EXPECT_EQ(library->List().Mark(), 0U);
+  EXPECT_TRUE(library->List().Source().MenuItemAt(0, 0).current);
+  EXPECT_EQ(library->List().Source().MenuHeadingAt(0, 0).text, "Continue");
+}
+
+TEST(ScreenSwitcher, WakesInTheLibraryWhereItSleptAndGoesOnWithTheLastBook) {
+  // The reader goes on with the book by its row, or by Back.
+  for (const Button button : {Button::kConfirm, Button::kBack}) {
+    Fixture fixture;
+    ASSERT_NO_FATAL_FAILURE(LeaveABookForTheLibrary(fixture));
+    const auto place = fixture.LeftAt("b");
+    const bn::ui::MenuText before = RowOf(fixture, 0);
+    ASSERT_NO_FATAL_FAILURE(SleepAndWake(fixture));
+    ASSERT_NO_FATAL_FAILURE(ExpectTheLastBookFirst(fixture));
+    EXPECT_EQ(before.label, "The Book b");
+    EXPECT_EQ(before.third, "The Second Part");
+    EXPECT_TRUE(before.percent.has_value());
+    EXPECT_TRUE(before.picture && !before.picture->size.Empty());
+    ASSERT_NO_FATAL_FAILURE(ExpectTheSameRow(fixture, before));
+    EXPECT_TRUE(fixture.Said("library: made 0 covers and found 1 in ")) << fixture.AllLines();
+
+    fixture.Go(button);
+    EXPECT_EQ(fixture.switcher->Library(), nullptr);
+    EXPECT_EQ(fixture.viewer->BookName(), "b.epub");
+    EXPECT_EQ(fixture.Where(), place);
+    // Back in the book, the device wakes in the book.
+    fixture.Wait(BookViewer::kSaveAfterUs + 1000);
+    EXPECT_FALSE(SettingsOnCard(fixture).inLibrary);
+    EXPECT_EQ(SettingsOnCard(fixture).Part(), "");
+    ASSERT_NO_FATAL_FAILURE(SleepAndWake(fixture));
+    EXPECT_EQ(fixture.switcher->Library(), nullptr);
+    EXPECT_EQ(fixture.Where(), place);
+  }
+}
+
+TEST(ScreenSwitcher, WakesInTheLibraryAsOftenAsItSleepsThere) {
+  Fixture fixture;
+  ASSERT_NO_FATAL_FAILURE(LeaveABookForTheLibrary(fixture));
+  const bn::ui::MenuText before = RowOf(fixture, 0);
+  for (int night = 0; night < 3; ++night) {
+    SCOPED_TRACE(night);
+    ASSERT_NO_FATAL_FAILURE(SleepAndWake(fixture));
+    ASSERT_NO_FATAL_FAILURE(ExpectTheLastBookFirst(fixture));
+    ASSERT_NO_FATAL_FAILURE(ExpectTheSameRow(fixture, before));
+    EXPECT_TRUE(SettingsOnCard(fixture).inLibrary);
+  }
+  fixture.switcher->Sleep();
+  fixture.Settle();
+  EXPECT_FALSE(fixture.Said("book: its settings are saved")) << "the card has them already";
+}
+
+TEST(ScreenSwitcher, WakesWithTheSameRowWhereItsPartHasALongTitleOrNone) {
+  // The most that the row keeps of a title ends within a character here.
+  const std::string longTitle = std::string(ReaderSettings::kMostPartBytes - 1, 'n') + "\xC3\xA9 and more";
+  for (const std::string& part : {longTitle, std::string()}) {
+    SCOPED_TRACE(part);
+    Fixture fixture;
+    ASSERT_NO_FATAL_FAILURE(LeaveABookForTheLibrary(fixture, part));
+    const bn::ui::MenuText before = RowOf(fixture, 0);
+    EXPECT_EQ(before.third.empty(), part.empty());
+    ASSERT_NO_FATAL_FAILURE(SleepAndWake(fixture));
+    ASSERT_NO_FATAL_FAILURE(ExpectTheSameRow(fixture, before));
+  }
+}
+
+TEST(ScreenSwitcher, WakesWithTheSameRowWhereItSleepsAsTheLibraryOpens) {
+  std::vector<bn::ui::MenuText> rows;
+  for (const bool atOnce : {false, true}) {
+    Fixture fixture;
+    ASSERT_NO_FATAL_FAILURE(LeaveABookForTheLibrary(fixture));
+    // The reader goes back to the book, reads on into its next part, and leaves it
+    // again. The device goes to sleep then, or before the library has shown a page.
+    fixture.Go(Button::kBack);
+    fixture.Go(Button::kDown);
+    fixture.Wait(BookViewer::kSaveAfterUs + 1000);
+    ASSERT_TRUE(fixture.Choose({}, true));
+    for (std::size_t tries = 0; tries < fixture.viewer->ShownMenuCount(); ++tries) {
+      if (fixture.viewer->ShownMenuLabel(fixture.viewer->ShownMenuMark()) == "Books") {
+        break;
+      }
+      fixture.Go(Button::kDown);
+    }
+    fixture.Press(Button::kConfirm);
+    for (int turn = 0; turn < 1000 && fixture.switcher->Library() == nullptr; ++turn) {
+      fixture.display.busy = false;
+      fixture.switcher->Tick();
+    }
+    ASSERT_NE(fixture.switcher->Library(), nullptr);
+    if (!atOnce) {
+      fixture.Settle();
+    }
+    ASSERT_NO_FATAL_FAILURE(SleepAndWake(fixture));
+    ASSERT_NO_FATAL_FAILURE(ExpectTheLastBookFirst(fixture));
+    rows.push_back(RowOf(fixture, 0));
+  }
+  EXPECT_EQ(rows[0].third, "The Third Part");
+  EXPECT_EQ(rows[1].third, rows[0].third);
+  EXPECT_EQ(rows[1].value, rows[0].value);
+  EXPECT_EQ(rows[1].percent, rows[0].percent);
+}
+
+TEST(ScreenSwitcher, OpensAnotherBookAfterItWakesInTheLibrary) {
+  Fixture fixture;
+  ASSERT_NO_FATAL_FAILURE(LeaveABookForTheLibrary(fixture));
+  ASSERT_NO_FATAL_FAILURE(SleepAndWake(fixture));
+  fixture.Go(Button::kDown);
+  fixture.Go(Button::kConfirm);
+  ASSERT_TRUE(fixture.viewer->HasPage());
+  EXPECT_EQ(fixture.viewer->BookName(), "a.epub");
+  // Back in the library, that book comes first, and Back leads to it.
+  ASSERT_TRUE(fixture.Choose({"Books"}, true));
+  ASSERT_NE(fixture.switcher->Library(), nullptr);
+  EXPECT_EQ(fixture.switcher->Library()->Books().NameAt(0), "a.epub");
+  EXPECT_EQ(fixture.switcher->Library()->Books().NameAt(1), "b.epub");
+  EXPECT_EQ(RowOf(fixture, 0).third, "The First Part");
+  fixture.Go(Button::kBack);
+  EXPECT_EQ(fixture.viewer->BookName(), "a.epub");
+  EXPECT_EQ(fixture.LinesThatBegin("book: a.epub: 4 chapters").size(), 1U) << "the book is still open";
+}
+
+TEST(ScreenSwitcher, WakesInTheLibraryAfterSleepInTheSettingsOrTheStatistics) {
+  for (const Button tab : {Button::kRight, Button::kLeft}) {
+    Fixture fixture;
+    ASSERT_NO_FATAL_FAILURE(LeaveABookForTheLibrary(fixture));
+    const bn::ui::MenuText before = RowOf(fixture, 0);
+    // The mark goes from the first row to the tabs.
+    fixture.Go(Button::kUp);
+    fixture.Go(tab);
+    ASSERT_NE(fixture.switcher->Settings(), nullptr);
+    ASSERT_NO_FATAL_FAILURE(SleepAndWake(fixture));
+    ASSERT_NO_FATAL_FAILURE(ExpectTheLastBookFirst(fixture));
+    ASSERT_NO_FATAL_FAILURE(ExpectTheSameRow(fixture, before));
+
+    // The other tabs leave the last book as it is, also after a choice there.
+    fixture.Go(Button::kUp);
+    fixture.Go(Button::kRight);
+    ASSERT_NE(fixture.switcher->Settings(), nullptr);
+    fixture.Go(Button::kConfirm);
+    fixture.Go(Button::kDown);
+    fixture.Go(Button::kConfirm);
+    EXPECT_EQ(SettingsOnCard(fixture).sleepScreen, SleepScreen::kBand);
+    EXPECT_TRUE(SettingsOnCard(fixture).inLibrary);
+    fixture.Go(Button::kBack);
+    ASSERT_NO_FATAL_FAILURE(ExpectTheLastBookFirst(fixture));
+    ASSERT_NO_FATAL_FAILURE(ExpectTheSameRow(fixture, before));
+    fixture.Go(Button::kBack);
+    EXPECT_EQ(fixture.viewer->BookName(), "b.epub");
+  }
+}
+
+TEST(ScreenSwitcher, WakesInTheLibraryWithoutALastBookThatTheCardNoLongerHolds) {
+  Fixture fixture;
+  ASSERT_NO_FATAL_FAILURE(LeaveABookForTheLibrary(fixture));
+  fixture.switcher->Sleep();
+  fixture.Settle();
+  fixture.Stop();
+  ASSERT_EQ(fixture.storage.Remove("/books/b.epub"), bn::core::StorageStatus::kOk);
+  fixture.StartAgain();
+  const LibraryScreen* library = fixture.switcher->Library();
+  ASSERT_NE(library, nullptr);
+  EXPECT_EQ(library->Books().NameAt(0), "a.epub");
+  EXPECT_FALSE(library->List().Source().MenuItemAt(0, 0).current);
+  fixture.Go(Button::kBack);
+  EXPECT_NE(fixture.switcher->Library(), nullptr) << "there is no book to go back to";
+}
+
+TEST(ScreenSwitcher, StartsAnAutomatedTestWithTheSavedBookAlsoAfterSleepInTheLibrary) {
+  Fixture fixture;
+  ASSERT_NO_FATAL_FAILURE(LeaveABookForTheLibrary(fixture));
+  fixture.openFirst = true;
+  ASSERT_NO_FATAL_FAILURE(SleepAndWake(fixture));
+  EXPECT_EQ(fixture.switcher->Library(), nullptr);
+  EXPECT_TRUE(fixture.viewer->HasPage());
+  EXPECT_EQ(fixture.viewer->BookName(), "b.epub");
+}
+
+TEST(ScreenSwitcher, WakesInTheBookThatTheReaderChoseJustBeforeSleep) {
+  Fixture fixture;
+  ASSERT_NO_FATAL_FAILURE(LeaveABookForTheLibrary(fixture));
+  ASSERT_NO_FATAL_FAILURE(SleepAndWake(fixture));
+  fixture.Press(Button::kConfirm);
+  for (int turn = 0; turn < 1000 && fixture.switcher->Library() != nullptr; ++turn) {
+    fixture.display.busy = false;
+    fixture.switcher->Tick();
+  }
+  ASSERT_EQ(fixture.switcher->Library(), nullptr);
+  ASSERT_NO_FATAL_FAILURE(SleepAndWake(fixture));
+  EXPECT_EQ(fixture.switcher->Library(), nullptr);
+  EXPECT_EQ(fixture.viewer->BookName(), "b.epub");
+}
+
+TEST(ScreenSwitcher, SavesNothingAsItSleepsOnTheCardsWarning) {
+  Fixture fixture;
+  ASSERT_NO_FATAL_FAILURE(LeaveABookForTheLibrary(fixture));
+  fixture.storage.blocked = true;
+  FinishWarning(fixture);
+  ASSERT_TRUE(fixture.switcher->Library()->CardWarning());
+  const int writes = fixture.storage.writes;
+  fixture.switcher->Sleep();
+  FinishWarning(fixture);
+  EXPECT_TRUE(fixture.switcher->Resting());
+  EXPECT_EQ(fixture.storage.writes, writes);
 }
 
 TEST(ScreenSwitcher, BlockedInTheSettingsShowsTheWarningAlsoWhenSleepIsPending) {

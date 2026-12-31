@@ -289,6 +289,28 @@ TEST(LibraryScreen, PutsTheOpenBookUnderAHeadingOfItsOwn) {
   EXPECT_EQ(Headings(library, 1), (std::vector<std::string>{"Continue: 1 book"}));
 }
 
+TEST(LibraryScreen, ShowsTheBookReadLastAsTheOpenBookWhereTheShelfHasNoneOpen) {
+  for (const Button button : {Button::kConfirm, Button::kBack}) {
+    Library library;
+    library.Put("Zuleika.epub");
+    ASSERT_TRUE(library.desk.Start(library.device.stream, "library"));
+    library.screen.Enter(false, 8, false, true, {.name = "Zuleika.epub", .part = "The River"});
+    library.Settle();
+    EXPECT_EQ(library.screen.List().Source().MenuTextAt(0, 0).third, "The River");
+    EXPECT_EQ(library.screen.List().Source().MenuTextAt(0, 1).third, "");
+    EXPECT_EQ(library.screen.List().Mark(), 0U);
+    EXPECT_EQ(library.Rows(), (std::vector<std::string>{"Zuleika", "Emma"}));
+    EXPECT_EQ(Headings(library, 3), (std::vector<std::string>{"Continue: 3 books", "All books: Recent first", ""}));
+    EXPECT_TRUE(library.shelf.Name().empty());
+    library.Press(button);
+    library.Settle();
+    ASSERT_TRUE(library.screen.Done());
+    // Back names no book: the switcher knows which one it leads to.
+    EXPECT_EQ(library.screen.Chosen(),
+              button == Button::kConfirm ? std::optional<std::string_view>("Zuleika.epub") : std::nullopt);
+  }
+}
+
 // Leaves `book` for the library, which records it as the one read last.
 void ReadAndLeave(Library& library, const std::string& book) {
   static_cast<void>(library.shelf.BeginOpen(book));

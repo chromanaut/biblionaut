@@ -432,6 +432,7 @@ The viewer shows the cover and the plain page with a half refresh.
 It waits for the screen's gray pass before the panel sleeps, so that a cover keeps its grays.
 It logs which screen it showed: `book: asleep, the screen shows the cover`.
 Waking is a fresh start, which opens the book where it was left.
+After a sleep in the library, it [shows the library](screens.md#waking-in-the-library).
 
 ## Books without a usable bundle
 

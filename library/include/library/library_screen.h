@@ -119,6 +119,14 @@ class LibraryList final : public ui::MenuSource {
   std::span<const std::optional<ui::RowPicture>> pictures_;
 };
 
+// The book read last, where the shelf has not opened it since the device started in
+// the library: its EPUB's name, and the title of the part of it that the reader was
+// in, which LibraryIndex::OpenPart() has of an open book.
+struct LastBook {
+  std::string_view name = "";
+  std::string_view part = "";
+};
+
 // The books on the card, one page at a time: the open book, then the others that
 // have been read, the one read last first, and then those that have not, by their
 // names. As the library enters, it reads from its index when each book was read,
@@ -177,9 +185,10 @@ class LibraryScreen final {
   ~LibraryScreen() = default;
 
   // The desk has started. The mark begins on the first book, which is the one
-  // that the shelf has open, if any. Without an open book there is no Back
-  // action.
-  void Enter(bool open, std::uint16_t margin, bool touch, bool hints) noexcept;
+  // that the shelf has open, if `open`. Otherwise it is `last`, if it has a
+  // name. The list shows either as the open book. Without one there is no Back
+  // action. The texts of `last` must stay as they are until the library ends.
+  void Enter(bool open, std::uint16_t margin, bool touch, bool hints, const LastBook& last = {}) noexcept;
   // What the rows show of each book. The screen switcher tells it which book is
   // open before the library enters.
   LibraryIndex& Index() noexcept { return index_; }
@@ -305,6 +314,8 @@ class LibraryScreen final {
   // name from the start, so that the library allocates it only once.
   bool chosen_ = false;
   std::string name_;
+  // The title of the part of the book read last, where the shelf has none open.
+  std::string_view lastPart_;
   // The index is reading the order of the books; a listing is under way, and
   // whether it is the first since the library entered, which places the mark;
   // when either began, and how many listings there have been.

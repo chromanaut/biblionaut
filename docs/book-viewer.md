@@ -74,7 +74,7 @@ Turning past either end of a note also closes it.
 On a note page without references, **Confirm** or a swipe down from the top edge closes the note.
 Reading notes leaves your saved position and page count unchanged.
 
-The viewer follows [multi-paragraph notes](limits.md#pages-and-the-menu) when it can identify their boundaries, even in a separate chapter.
+The viewer follows [multi-paragraph notes](footnotes.md#where-a-note-ends) when it can identify their boundaries, even in a separate chapter.
 Preparing that chapter can take a moment the first time.
 
 ## Troubleshooting

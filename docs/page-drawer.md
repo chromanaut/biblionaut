@@ -11,7 +11,7 @@ The drawer starts the count again with each drawing.
 The drawer collects note references as it places their markers on the page.
 It skips common return links, including raised links at the start of marked notes.
 The viewer keeps the references for the visible page only.
-When it returns from a [nested note](book-viewer.md#read-a-footnote), it draws the parent page again and collects its references again.
+When it returns from a [nested note](footnotes.md), it draws the parent page again and collects its references again.
 
 ## What it does
 

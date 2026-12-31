@@ -51,7 +51,7 @@ Where to start:
 | Fonts | `docs/fonts.md`, `docs/render-check.md`, `docs/glyph-store.md` |
 | Drawings and pictures | `docs/svg.md`, `docs/pictures.md`, `docs/picture-cache.md`, `docs/drawing-spool.md`, `docs/page-pictures.md` |
 | The panel, the buttons, and the screens | `docs/panel-and-buttons.md`, `docs/screens.md`, `docs/menus.md`, `docs/page-parts.md`, `docs/screen-text.md`, `docs/controls.md`, `docs/glyph-panel.md`, `docs/book-viewer.md`, `docs/drawing-viewer.md` |
-| Presses, touches, and the book's menu | `docs/screen-input.md`, `docs/book-menu.md`, `docs/menu-contents.md` |
+| Presses, touches, the book's menu, and footnotes | `docs/screen-input.md`, `docs/book-menu.md`, `docs/menu-contents.md`, `docs/footnotes.md` |
 | The reading session and its diagnostics | `docs/viewer-diagnostics.md`, `docs/displayed-page.md`, `docs/book-notes.md`, `docs/panel-recovery.md`, `docs/reading-progress.md`, `docs/reading-stats.md`, `docs/book-progress.md` |
 | Reusing chapter page counts | `docs/pagination-key.md`, `docs/page-index.md`, `docs/contents-places.md` |
 | The library, the book shelf, and imports | `docs/library-index.md`, `docs/title-reader.md`, `docs/library-cover.md`, `docs/book-shelf.md`, `docs/shelf-importer.md`, `docs/foreground-import.md`, `docs/import-ahead.md`, `docs/import-ahead-chooser.md`, `docs/import-memory.md` |

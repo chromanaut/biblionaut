@@ -7,7 +7,6 @@
 #include <span>
 #include <string>
 #include <string_view>
-#include <vector>
 
 #include "core/clock.h"
 #include "core/date_time.h"
@@ -24,8 +23,7 @@
 #include "books/book_tour.h"
 #include "books/card_paths.h"
 #include "books/displayed_page.h"
-#include "books/footnote.h"
-#include "books/footnote_range.h"
+#include "books/footnote_stack.h"
 #include "books/foreground_import.h"
 #include "books/import_ahead.h"
 #include "books/menu_contents.h"
@@ -728,7 +726,7 @@ class BookViewer final : public ui::Screen, private BookMenu::Owner, private Dev
     kOpeningBook,  // The viewer is opening the bundle.
     kSeeking,      // The finder is finding and opening a chapter.
     kPaging,       // The pager is choosing the page.
-    kNoteRange,    // The viewer locates the end of the note.
+    kNoteEnd,      // The viewer is finding where the footnote on top ends.
     kDrawing,      // The drawer is reading the page's blocks again and placing its glyphs.
     kPicturing,    // The viewer is making the page's pictures that the cache does not have.
     kShowing,      // The panel is showing the page.
@@ -801,10 +799,13 @@ class BookViewer final : public ui::Screen, private BookMenu::Owner, private Dev
   // Passes every press that waits to the menu, in order, and shows the menu
   // once after them, unless one of them closed it.
   void TakeMenuPresses() noexcept;
+  // Footnotes. The stack (books/footnote_stack.h) decides where each leads, and
+  // the viewer finds, draws, and shows its pages.
   void BeginFootnote(std::size_t index) noexcept;
-  void DrawFootnote() noexcept;
+  // The finder found a page for the note on top.
+  void FootnoteFound() noexcept;
+  // Shows again the page of the note on top that was drawn last.
   void ResumeFootnote() noexcept;
-  void CollectNestedNotes() noexcept;
   void MissingFootnote() noexcept;
   void TakeFootnotePress() noexcept;
   // Does what a button requested, if the viewer can do it from the page that is
@@ -1061,20 +1062,8 @@ class BookViewer final : public ui::Screen, private BookMenu::Owner, private Dev
   // The open book's table of contents, which the menu lists.
   MenuContents contents_{clock_, stream_};
 
-  // Only the visible page needs a list. Redrawing a parent collects its
-  // links again. The book's page and saved place stay underneath the stack.
-  std::vector<Footnote> footnotes_;
-  static constexpr std::size_t kMostNoteLevels = 8;
-  struct Preview {
-    Footnote note;
-    std::optional<layout::ChapterPlace> start;
-    Goal resume;
-    std::uint32_t end = 0;
-    std::uint32_t blocks = 0;
-    bool more = false;
-  };
-  std::vector<Preview> previews_;
-  FootnoteRange noteRange_;
+  // The footnotes open over the page, and the references of what is shown.
+  FootnoteStack footnotes_;
 
   // The faces, and the reading choices.
   draw::FontImage& fonts_;

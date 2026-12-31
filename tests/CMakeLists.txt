@@ -497,6 +497,7 @@ bn_add_unit_test(reader_tests
     unit/reader/device_menu_test.cpp
     unit/reader/displayed_page_test.cpp
     unit/reader/drawing_viewer_test.cpp
+    unit/reader/footnote_stack_test.cpp
     unit/reader/gray_rows_test.cpp
     unit/reader/import_ahead_chooser_test.cpp
     unit/reader/library_cover_test.cpp

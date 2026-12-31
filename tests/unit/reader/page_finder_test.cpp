@@ -18,21 +18,18 @@
 #include "core/block_file.h"
 #include "core/byte_map.h"
 #include "core/storage.h"
-#include "core/trace_stream.h"
 #include "display_fakes.h"
 #include "draw/font.h"
 #include "epub/bundle.h"
 #include "epub/import_reason.h"
 #include "epub/place_file.h"
+#include "finder_fixture.h"
 #include "font_image.h"
 #include "hw/plane_panel.h"
 #include "layout/chapter_lines.h"
-#include "layout/face_measure.h"
 #include "layout/face_setting.h"
 #include "reader/page_preparation.h"
 #include "storage_fakes.h"
-#include "stream_fakes.h"
-#include "trace_fakes.h"
 #include "ui/glyph_panel.h"
 
 namespace {
@@ -42,88 +39,11 @@ using bn::layout::ChapterPlace;
 using bn::reader::PageFinder;
 using bn::test::BookChapter;
 using bn::test::BookParagraph;
-using bn::test::SteppingClock;
+using bn::test::finder::Fixture;
+using bn::test::finder::Paragraphs;
+using bn::test::finder::SerifFace;
 using Found = PageFinder::Found;
 using Entry = PageFinder::Entry;
-
-// A serif face at `size`, whose letters a to z each advance the pen 10 pixels
-// and whose lines are 24 pixels high.
-bn::test::ImageFace SerifFace(std::uint16_t size) {
-  bn::test::ImageFace face = bn::test::EmptyFace(0, 0, size);
-  face.ascent = 16;
-  face.descent = 5;
-  face.lineHeight = 24;
-  for (std::uint32_t letter = 'a'; letter <= 'z'; ++letter) {
-    face.glyphs[letter] = bn::test::Block(40, 8, 10, 3);
-  }
-  face.glyphs[' '] = bn::test::Blank(20);
-  return face;
-}
-
-// A serif face at size 20, on a page 400 pixels wide and five lines high. The
-// fixture writes a book onto a card, opens it, and runs the finder over it.
-struct Fixture {
-  explicit Fixture(std::span<const std::uint8_t> families = {}) : setting(fonts, measure, families) {
-    image = bn::test::FontImageBytes({SerifFace(20)});
-    EXPECT_EQ(fonts.Open(std::span<const std::uint8_t>(image)), bn::draw::FontStatus::kOk);
-    choices.size = 20;
-    choices.pageWidth = 400;
-    choices.pageHeight = 120;
-    EXPECT_TRUE(setting.Choose(choices));
-    EXPECT_EQ(storage.Start(), bn::core::StorageStatus::kOk);
-    EXPECT_TRUE(finder.Start({}));
-  }
-
-  void Open(const std::vector<BookChapter>& chapters) {
-    ASSERT_TRUE(bn::test::WriteBundle(storage, "/book.bundle", chapters));
-    ASSERT_EQ(file.Open(storage, "/book.bundle", bn::core::OpenMode::kRead), bn::core::StorageStatus::kOk);
-    ASSERT_EQ(bundle.Open(file), bn::epub::BundleStatus::kOk);
-    finder.Book(bundle, file, {});
-  }
-
-  // Steps the finder until it has found a page, or found that there is none.
-  Found Look() {
-    Found found = finder.SeekStep();
-    for (int step = 0; step < 100000; ++step) {
-      if (found == Found::kSeeking) {
-        found = finder.SeekStep();
-      } else if (found == Found::kPaging) {
-        while (finder.PageStep()) {
-        }
-        found = finder.PagingDone();
-      } else {
-        return found;
-      }
-    }
-    ADD_FAILURE() << "the search never finished";
-    return found;
-  }
-
-  std::vector<std::uint8_t> image;
-  bn::draw::FontImage fonts;
-  bn::layout::FaceMeasure measure;
-  bn::layout::FaceSetting setting;
-  bn::layout::ReadingChoices choices;
-  bn::test::TraceFixture<64> trace;
-  bn::test::FakeSink sink;
-  bn::core::TraceStream stream{trace.tracer, sink};
-  bn::test::FakeStorage storage;
-  SteppingClock clock;
-  alignas(4) std::array<std::uint8_t, 4096> fileBuffer{};
-  bn::core::BlockFile file{fileBuffer};
-  alignas(4) std::array<std::uint8_t, bn::epub::kBundlePageBytes> bundlePage{};
-  bn::epub::Bundle bundle{bundlePage};
-  PageFinder finder{clock, stream, fonts, measure, setting, choices, "en"};
-};
-
-// A chapter of `count` paragraphs of one line each.
-BookChapter Paragraphs(std::size_t count) {
-  BookChapter chapter;
-  for (std::size_t i = 0; i < count; ++i) {
-    chapter.blocks.push_back(BookParagraph("abcd abcd"));
-  }
-  return chapter;
-}
 
 BookChapter NotImported() {
   BookChapter chapter;

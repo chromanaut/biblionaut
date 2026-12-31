@@ -42,7 +42,7 @@ constexpr S3PanelShape kShape{.width = 32,
                               .rowPadding = 4,
                               .clockHz = 16'000'000,
                               .timing = {.rowUs = 50, .gapUs = 2, .rowsBeforeFirst = 4},
-                              .frames = {.toBlack = 4, .darkGray = 2, .lightGray = 4},
+                              .frames = {.toBlack = 4, .darkGray = 1, .lightGray = 2, .toWhite = 8},
                               .order = PixelOrder::kFirstHighest};
 
 class FakeSupply final : public PanelSupply {

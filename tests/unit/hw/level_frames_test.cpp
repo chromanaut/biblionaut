@@ -114,17 +114,18 @@ TEST(LevelFrames, MakesEachRowFromTheSameRowOfBothImagesAndDrivesNothingPastThem
   EXPECT_EQ(codes[0], DriveByte(Drive::kNone));
 }
 
-// The frame counts of the panels that the firmware drives: the T5's and the
-// PaperS3's, and one that moves toward white in fewer frames.
-constexpr LevelFrameCounts kSlowToWhite{.toBlack = 4, .darkGray = 2, .lightGray = 4};
-constexpr LevelFrameCounts kFastToWhite{.toBlack = 4, .darkGray = 1, .lightGray = 2};
+// Frame counts like those of the panels that the firmware drives: one that
+// reaches white with the light gray's last frame, and one whose white takes
+// more frames. The third panel's dark gray takes more than one frame.
+constexpr LevelFrameCounts kWhiteWithLightGray{.toBlack = 4, .darkGray = 1, .lightGray = 2, .toWhite = 6};
+constexpr LevelFrameCounts kWhiteAfterLightGray{.toBlack = 4, .darkGray = 1, .lightGray = 2, .toWhite = 8};
+constexpr LevelFrameCounts kSlowGrays{.toBlack = 4, .darkGray = 2, .lightGray = 4, .toWhite = 8};
 
 constexpr std::array<core::RefreshMode, 3> kModes = {core::RefreshMode::kFast, core::RefreshMode::kHalf,
                                                      core::RefreshMode::kFull};
 
 // A panel with `counts`. A frame toward white moves a pixel one step, and
-// white is as many steps from black as a fast refresh drives a black pixel
-// toward it. A frame toward black moves a pixel as many steps as take it from
+// white is `counts.toWhite` steps from black. A frame toward black moves a pixel as many steps as take it from
 // white to black in `counts.toBlack` frames. A pixel driven past either end
 // goes no further.
 class ModelPanel {
@@ -154,7 +155,7 @@ class ModelPanel {
   }
 
  private:
-  int White() const { return counts_.toBlack + counts_.lightGray; }
+  int White() const { return counts_.toWhite; }
 
   int Driven(int at, Drive drive) const {
     switch (drive) {
@@ -172,14 +173,14 @@ class ModelPanel {
 };
 
 TEST(LevelFrames, EveryRefreshMovesAPixelFromAnyLevelToAnyOtherAndAFastOneDrivesNoUnchangedPixel) {
-  for (const LevelFrameCounts& counts : {kSlowToWhite, kFastToWhite}) {
+  for (const LevelFrameCounts& counts : {kWhiteWithLightGray, kWhiteAfterLightGray, kSlowGrays}) {
     const ModelPanel panel(counts);
     for (const core::RefreshMode mode : kModes) {
       for (std::uint32_t from = 0; from < 4; ++from) {
         for (std::uint32_t to = 0; to < 4; ++to) {
           const auto [at, driven] = panel.After(mode, from, to);
-          EXPECT_EQ(at, panel.At(to)) << "dark gray in " << counts.darkGray << ", refresh "
-                                      << int{std::to_underlying(mode)} << ", " << from << " to " << to;
+          EXPECT_EQ(at, panel.At(to)) << "dark gray in " << counts.darkGray << ", white in " << counts.toWhite
+                                      << ", refresh " << int{std::to_underlying(mode)} << ", " << from << " to " << to;
           if (mode == core::RefreshMode::kFast && from == to) {
             EXPECT_EQ(driven, 0) << from;
           }
@@ -198,12 +199,17 @@ TEST(LevelFrames, ARefreshTakesAsManyFramesAsThePanelsCountsAdd) {
     }
     return count;
   };
-  EXPECT_EQ(frames(core::RefreshMode::kFast, kSlowToWhite), 8);
-  EXPECT_EQ(frames(core::RefreshMode::kHalf, kSlowToWhite), 16);
-  EXPECT_EQ(frames(core::RefreshMode::kFull, kSlowToWhite), 28);
-  EXPECT_EQ(frames(core::RefreshMode::kFast, kFastToWhite), 6);
-  EXPECT_EQ(frames(core::RefreshMode::kHalf, kFastToWhite), 14);
-  EXPECT_EQ(frames(core::RefreshMode::kFull, kFastToWhite), 26);
+  EXPECT_EQ(frames(core::RefreshMode::kFast, kWhiteWithLightGray), 6);
+  EXPECT_EQ(frames(core::RefreshMode::kHalf, kWhiteWithLightGray), 14);
+  EXPECT_EQ(frames(core::RefreshMode::kFull, kWhiteWithLightGray), 26);
+  EXPECT_EQ(frames(core::RefreshMode::kFast, kWhiteAfterLightGray), 8);
+  EXPECT_EQ(frames(core::RefreshMode::kHalf, kWhiteAfterLightGray), 14);
+  EXPECT_EQ(frames(core::RefreshMode::kFull, kWhiteAfterLightGray), 26);
+  EXPECT_EQ(frames(core::RefreshMode::kFast, kSlowGrays), 8);
+  EXPECT_EQ(frames(core::RefreshMode::kHalf, kSlowGrays), 16);
+  EXPECT_EQ(frames(core::RefreshMode::kFull, kSlowGrays), 28);
+  // White's frames never cut short the light gray's.
+  EXPECT_EQ(frames(core::RefreshMode::kFast, {.toBlack = 4, .darkGray = 1, .lightGray = 2, .toWhite = 0}), 6);
 }
 
 }  // namespace

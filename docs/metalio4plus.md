@@ -374,8 +374,7 @@ The figures are rough: they come from a phone's photographs, and reflections lig
 | 3 | 76 to 94% |
 | 4 | 96% |
 
-The T5's firmware uses two frames and four.
-On the E-Ink 4 Plus, those counts made dark gray nearly a light gray, and light gray looked like paper.
+With two frames and four, dark gray was nearly a light gray, and light gray looked like paper.
 
 No count of frames makes a gray between black and the first frame's.
 Driving each row for less of its time does not make one either: one frame that drove each row for 4 us made the same gray as one that drove it for 20 us.

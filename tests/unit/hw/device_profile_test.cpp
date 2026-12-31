@@ -173,9 +173,9 @@ TEST(DeviceProfile, DescribesTheT5WithTheWaitForEachRefresh) {
   EXPECT_EQ(t5.turn, ReadingTurn::kClockwise);
   EXPECT_EQ(t5.levels, 4u);
   EXPECT_EQ(t5.config.traits.kind, bn::hw::PanelKind::kLevels);
-  EXPECT_EQ(t5.times.fullRefreshUs, 942'000u);
-  EXPECT_EQ(t5.times.halfRefreshUs, 567'000u);
-  EXPECT_EQ(t5.times.fastRefreshUs, 310'000u);
+  EXPECT_EQ(t5.times.fullRefreshUs, 876'000u);
+  EXPECT_EQ(t5.times.halfRefreshUs, 501'000u);
+  EXPECT_EQ(t5.times.fastRefreshUs, 307'000u);
   // No gray pass: the grays are part of the single refresh. And every refresh
   // powers the voltages down itself.
   EXPECT_EQ(t5.times.grayRefreshUs, 0u);

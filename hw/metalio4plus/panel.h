@@ -63,7 +63,7 @@ inline constexpr S3PanelShape kE0470a14af{.width = 1216,
                                           .rowPadding = 10,
                                           .clockHz = 20'000'000,
                                           .timing = {.rowUs = 40, .gapUs = 2, .rowsBeforeFirst = 4},
-                                          .frames = {.toBlack = 4, .darkGray = 1, .lightGray = 2},
+                                          .frames = {.toBlack = 4, .darkGray = 1, .lightGray = 2, .toWhite = 6},
                                           .order = PixelOrder::kFirstHighest};
 
 // VCOM in millivolts below 0, as the build sets it

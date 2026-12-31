@@ -85,7 +85,7 @@ Open `panel-001.png` in an image viewer to inspect the first refresh.
   A finger that lands before the first page is shown does nothing, as on a device ([Touches as the device starts](#touches-as-the-device-starts)).
   `drag/ACROSS/DOWN/ACROSS/DOWN` is a finger that lands at the first place and slides in a straight line to the second, where it lifts: a move event every 20 ms, the last of them at the second place when the finger lifts, 400 ms after it landed or as many milliseconds as a third field gives (`1000:drag/500/200/1000/200:300`).
 - `BN_DISPLAY_SPEED=20` makes the simulated panel twenty times faster than a real one.
-  A real panel's full refresh takes 3.6 s on an X4, 1.4 s on an X3, 1.1 s on a T5, 1.6 s on an A4, 1.5 s on an A4 Lite and 0.9 s on a Metalio E-Ink 4.
+  A real panel's full refresh takes 3.6 s on an X4, 1.4 s on an X3, 0.9 s on a T5, 1.6 s on an A4, 1.5 s on an A4 Lite and 0.9 s on a Metalio E-Ink 4.
 - Set `BN_DEVICE` to `x4` (the default), `x3`, `t5`, `a4`, `a4lite` or `metalio4`.
   The import check uses the memory budget of that device: the X4 and the X3 have no PSRAM, and the T5, both A4 models and the Metalio E-Ink 4 have 8 MB ([Import memory budgets](memory-budgets.md)).
 
@@ -345,12 +345,13 @@ To draw the new image, all three panels use four frames to drive pixels destined
 They then drive the grays toward white for the number of frames in the table.
 The light gray count includes the frames that both grays receive.
 
-| Panel | Pixels | Time per row | Dark gray | Light gray | Total frames for fast / half / full |
-| --- | --- | ---: | ---: | ---: | --- |
-| ED047TC1 on the T5 and PaperS3 | 960 × 540 | 50 us | 2 | 4 | 8 / 16 / 28 |
-| E0470A14-AF on the Metalio E-Ink 4 Plus | 1216 × 684 | 40 us | 1 | 2 | 6 / 14 / 26 |
+| Panel | Pixels | Time per row | Dark gray | Light gray | White, fast | Total frames for fast / half / full |
+| --- | --- | ---: | ---: | ---: | ---: | --- |
+| ED047TC1 on the T5 and PaperS3 | 960 × 540 | 50 us | 1 | 2 | 8 | 8 / 14 / 26 |
+| E0470A14-AF on the Metalio E-Ink 4 Plus | 1216 × 684 | 40 us | 1 | 2 | 6 | 6 / 14 / 26 |
 
-A fast refresh drives only changed pixels and gives pixels becoming white the same extra frames as light gray.
+The grays were measured on the [T5](t5.md#the-grays) and the [E-Ink 4 Plus](metalio4plus.md#the-grays), and not on the PaperS3.
+A fast refresh drives only changed pixels, and drives those becoming white for the frames in the White column, which include the first four.
 It needs an accurate current image because it leaves unchanged pixels alone.
 A half refresh first drives every pixel toward black for four frames and then toward white for four.
 A full refresh uses ten frames in each direction.

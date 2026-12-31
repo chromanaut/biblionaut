@@ -30,6 +30,7 @@
 #include "reader/device_settings.h"
 #include "reader/library_index.h"
 #include "reader/library_screen.h"
+#include "reader/library_stats.h"
 #include "reader/library_tabs.h"
 #include "reader/listed_book.h"
 #include "reader/reading_stats.h"
@@ -493,16 +494,16 @@ void DrawNoBooks(const Drawing& drawing) {
 }
 
 // The tabs beside the library.
-void DrawTab(const Drawing& drawing, reader::LibraryTab tab, const reader::ReadingStats* stats) {
+void DrawTab(const Drawing& drawing, reader::LibraryTab tab, reader::LibraryStats stats) {
   SampleDevice device(drawing);
   reader::SettingsMenu menu(device.settings, AboutDeviceOf(drawing), drawing.desk.Stream());
-  menu.Open(drawing.source.touch, drawing.source.buttonRow, tab, {.reading = stats});
+  menu.Open(drawing.source.touch, drawing.source.buttonRow, tab, stats);
   menu.Draw(drawing.drawer, drawing.desk.Glyphs(), drawing.source.margin);
   const MenuDrawer::Spots& spots = menu.Shown().Lists().Spots();
   FindMenuTaps(drawing, [&spots](std::int32_t x, std::int32_t y) { return spots.At(x, y); });
 }
 
-void DrawSettings(const Drawing& drawing) { DrawTab(drawing, reader::LibraryTab::kSettings, nullptr); }
+void DrawSettings(const Drawing& drawing) { DrawTab(drawing, reader::LibraryTab::kSettings, {}); }
 
 void DrawLibraryStats(const Drawing& drawing) {
   reader::ReadingStats stats;
@@ -515,7 +516,7 @@ void DrawLibraryStats(const Drawing& drawing) {
     stats.BeginPage(i * 60'000'000, 900, i == 11);
     stats.EndPage((i + 1) * 60'000'000, true);
   }
-  DrawTab(drawing, reader::LibraryTab::kStats, &stats);
+  DrawTab(drawing, reader::LibraryTab::kStats, {stats, 0, nullptr});
 }
 
 // A row of the list below.

@@ -7,8 +7,8 @@
 #include "core/input.h"
 #include "core/trace_stream.h"
 #include "reader/about.h"
+#include "reader/library_stats.h"
 #include "reader/library_tabs.h"
-#include "reader/reading_stats.h"
 #include "reader/settings_menu.h"
 #include "reader/settings_session.h"
 #include "ui/desk.h"
@@ -22,8 +22,8 @@ namespace bn::reader {
 // statistics. It has the panel while it shows, and draws at the shell's desk
 // (docs/screens.md).
 //
-// It writes what the reader chose to the card while the panel refreshes to show the
-// choice, so the reader does not wait for the write. A slider can take many values
+// Stats saves each change before reporting success. Settings writes the choice
+// while the panel refreshes to show it. A slider can take many values
 // on the light's page, so it writes those once the reader has left that page. The
 // shell saves whatever is not saved yet before the device sleeps.
 //
@@ -45,7 +45,7 @@ class SettingsScreen final {
 
   // Call once, when the desk is free. The mark begins on the first setting.
   void Enter(std::uint16_t margin, bool touch, bool hints, LibraryTab tab = LibraryTab::kSettings,
-             const ReadingStats* stats = nullptr) noexcept;
+             LibraryStats stats = {}) noexcept;
   void OnInput(const core::InputEvent& event) noexcept;
   void Tick() noexcept;
   void Sleep() noexcept;

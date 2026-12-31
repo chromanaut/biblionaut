@@ -5,18 +5,17 @@
 #include "core/input.h"
 #include "core/log_line.h"
 #include "reader/asleep_line.h"
+#include "reader/library_stats.h"
 #include "reader/library_tabs.h"
-#include "reader/reading_stats.h"
 #include "ui/glyph_panel.h"
 #include "ui/menu.h"
 #include "ui/screen_input.h"
 
 namespace bn::reader {
 
-void SettingsScreen::Enter(std::uint16_t margin, bool touch, bool hints, LibraryTab tab,
-                           const ReadingStats* stats) noexcept {
+void SettingsScreen::Enter(std::uint16_t margin, bool touch, bool hints, LibraryTab tab, LibraryStats stats) noexcept {
   margin_ = margin;
-  menu_.Open(touch, hints, tab, {.reading = stats, .now = clock_.NowUs()});
+  menu_.Open(touch, hints, tab, stats);
   drawDue_ = true;
   if (!desk_.ChooseFaces(margin)) {
     stream_.SendText("settings: no regular serif or sans face");

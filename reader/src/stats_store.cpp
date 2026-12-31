@@ -277,16 +277,31 @@ bool StatsStore::LoadDaily(ReadingStats& stats) noexcept {
   return true;
 }
 
+// The library may have no open book and no later checkpoint. Only show
+// the new goal once the daily record has been committed.
+bool StatsStore::SetGoal(ReadingStats& stats, std::uint8_t minutes) noexcept {
+  if (!stats.HasCalendar() || std::ranges::find(ReadingCalendar::kGoals, minutes) == ReadingCalendar::kGoals.end() ||
+      !LoadLifetime(stats) || !LoadDaily(stats)) {
+    return false;
+  }
+  return (minutes == stats.calendar_.goalMinutes_ && !stats.GoalChanged()) || WriteDaily(stats, minutes);
+}
+
 bool StatsStore::SaveDaily(ReadingStats& stats) noexcept {
-  auto& calendar = stats.calendar_;
+  const auto& calendar = stats.calendar_;
   if (!calendar.daysChanged_ && !calendar.goalChanged_) {
     return true;
   }
   if (!LoadDaily(stats)) {
     return false;
   }
+  return WriteDaily(stats, calendar.goalMinutes_);
+}
+
+bool StatsStore::WriteDaily(ReadingStats& stats, std::uint8_t goal) noexcept {
+  auto& calendar = stats.calendar_;
   BeginRecord(stats.generation_);
-  slot_[kAtGoal] = calendar.goalMinutes_;
+  slot_[kAtGoal] = goal;
   core::StoreLe16(slot_, kAtLast, calendar.streak_.last);
   core::StoreLe16(slot_, kAtLength, calendar.streak_.length);
   core::StoreLe16(slot_, kAtLongest, calendar.streak_.longest);
@@ -307,6 +322,7 @@ bool StatsStore::SaveDaily(ReadingStats& stats) noexcept {
   if (!Commit(kDailyKind, DailyPath())) {
     return false;
   }
+  calendar.goalMinutes_ = goal;
   calendar.daysChanged_ = false;
   calendar.goalChanged_ = false;
   return true;

@@ -27,9 +27,9 @@ namespace bn::reader {
 // the first list of each. Settings has the device's settings
 // (reader/device_menu.h) and About (reader/about.h), whose projects open their
 // license texts (reader/license_page.h). Date and time comes last, after About, as
-// in the book's menu (reader/book_menu.h). Stats (reader/library_stats.h) is
-// read-only. The settings' screen (reader/settings_screen.h) shows it, and so does
-// the desktop's preview.
+// in the book's menu (reader/book_menu.h). Stats (reader/library_stats.h) shows
+// reading history and lets the reader set a goal or clear the history.
+// The settings screen and the desktop preview both show these menus.
 //
 // A setting applies at once. The menu stays open whatever the reader chooses:
 // only Back, or a tab, leaves it.
@@ -61,8 +61,8 @@ class SettingsMenu final : private ui::ControlMenuSource {
   // Records a change if a key has switched the light since the menu last said
   // where it is. Call at each turn.
   void SyncLight() noexcept;
-  // Whether the reader has chosen anything here since ChoiceSaved(). Opening the
-  // light's page counts too, for what the reader may do there.
+  // Device settings chosen since ChoiceSaved(), including opening the light's
+  // page. The Stats tab saves its own changes immediately.
   bool ChoiceMade() const noexcept { return choiceMade_; }
   void ChoiceSaved() noexcept { choiceMade_ = false; }
 
@@ -72,7 +72,7 @@ class SettingsMenu final : private ui::ControlMenuSource {
   // (LicensePage).
   static constexpr std::uint16_t kAbout = 0;
   static constexpr std::uint16_t kLicenses = 0x40;
-  static_assert(!LibraryStats::Has(kAbout) && LibraryStats::kHistory < kLicenses && kLicenses < DeviceMenu::kSettings);
+  static_assert(!LibraryStats::Has(kAbout) && LibraryStats::kResetAll < kLicenses && kLicenses < DeviceMenu::kSettings);
   // Where About is in the first list: after the device's settings, except for Date
   // and time, the last of them, which comes after it.
   std::size_t AboutRow() const noexcept { return device_.Count(DeviceMenu::kSettings) - (device_.HasClock() ? 1 : 0); }
@@ -93,7 +93,9 @@ class SettingsMenu final : private ui::ControlMenuSource {
   bool MenuRepeatsHeadings(std::uint16_t list) const override { return list == kAbout || list == LibraryStats::kStats; }
   bool MenuInvertsHeadings(std::uint16_t list) const override { return list == kAbout; }
   bool MenuProse(std::uint16_t list) const override { return license_.Has(list); }
-  bool MenuSingleLine(std::uint16_t list) const override { return DeviceMenu::Has(list); }
+  bool MenuSingleLine(std::uint16_t list) const override {
+    return list == LibraryStats::kGoal || DeviceMenu::Has(list);
+  }
   std::string_view MenuLeave(std::uint16_t list) const override;
   std::string_view MenuVerb(std::uint16_t list) const override;
   ui::MenuAfter MenuChoose(std::uint16_t list, std::size_t index) override;

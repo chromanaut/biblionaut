@@ -43,6 +43,7 @@
 #include "reader/foreground_import.h"
 #include "reader/import_ahead.h"
 #include "reader/import_memory.h"
+#include "reader/library_stats.h"
 #include "reader/menu_contents.h"
 #include "reader/page_chrome.h"
 #include "reader/page_drawer.h"
@@ -570,8 +571,11 @@ class BookViewer final : public ui::Screen, private BookMenu::Owner, private Dev
 
   // The library can ask for the shared totals before any book has opened.
   // A failed read can be retried the next time the tab opens.
-  const ReadingStats* LibraryStatistics() noexcept {
-    return !tour_.On() && shelf_.ReadStats(stats_) ? &stats_ : nullptr;
+  LibraryStats LibraryStatistics() noexcept {
+    if (tour_.On() || importer_.Committing() || !shelf_.ReadStats(stats_)) {
+      return {};
+    }
+    return {stats_, clock_.NowUs(), &shelf_};
   }
   ReadingStats::Snapshot Statistics() const noexcept { return stats_.Read(clock_.NowUs()); }
   State CurrentState() const noexcept { return state_; }

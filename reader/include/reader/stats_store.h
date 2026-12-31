@@ -18,6 +18,7 @@ class StatsStore final {
   explicit StatsStore(core::Storage& storage) noexcept : storage_(storage) {}
   [[nodiscard]] bool Load(ReadingStats& stats, std::string_view name) noexcept;
   [[nodiscard]] bool Save(ReadingStats& stats, std::string_view name, bool force, std::uint64_t now) noexcept;
+  [[nodiscard]] bool SetGoal(ReadingStats& stats, std::uint8_t minutes) noexcept;
   [[nodiscard]] bool Reset(ReadingStats& stats, std::string_view name, ReadingStats::Scope scope,
                            std::uint64_t now) noexcept;
 
@@ -32,6 +33,7 @@ class StatsStore final {
                      std::uint32_t bytes = 0, std::uint32_t directory = 0) noexcept;
   bool LoadDaily(ReadingStats& stats) noexcept;
   bool SaveDaily(ReadingStats& stats) noexcept;
+  bool WriteDaily(ReadingStats& stats, std::uint8_t goal) noexcept;
   bool LoadBook(ReadingStats& stats, std::string_view name) noexcept;
   bool SaveBook(ReadingStats& stats, std::string_view name, bool force, std::uint64_t now) noexcept;
   bool ResetBook(ReadingStats& stats, std::string_view name) noexcept;

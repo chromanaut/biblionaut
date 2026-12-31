@@ -11,6 +11,7 @@
 
 #include "core/inflate.h"
 #include "core/work_slice.h"
+#include "draw/font.h"
 #include "epub/book_bundle.h"
 #include "epub/package.h"
 #include "reader/gray_rows.h"
@@ -25,7 +26,7 @@ static_assert(std::is_trivially_copyable_v<PagePictures::OwnPicture>);
 // The glyph panel makes a page with pictures a band of its rows at a time:
 // returning to a picture beside another, it reads this many rows of it before
 // it leaves the picture again.
-constexpr std::uint32_t kBandRows = ui::GlyphPanel::kBandRows;
+constexpr std::uint32_t kBandRows = draw::kPageBandRows;
 
 }  // namespace
 

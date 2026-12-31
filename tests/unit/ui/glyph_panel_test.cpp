@@ -1148,7 +1148,7 @@ TEST(GlyphPanel, TimesAPageFromTheButtonPressThatRequestedIt) {
 
 // Returns pictures' rows whose ink is (x + y + index) % 4, and records each row
 // that the panel requests.
-class Pictures final : public GlyphPanel::PictureRows {
+class Pictures final : public bn::draw::PictureRows {
  public:
   struct Asked {
     std::uint32_t index;

@@ -197,7 +197,7 @@ If a book's paths leave too little room for the size reader in the [reader works
 
 | What | At most | Past it | Set by |
 |---|---|---|---|
-| Pictures placed as boxes on a page | 8 | The later ones are not shown | `GlyphPanel::kMostPictures` |
+| Pictures placed as boxes on a page | 8 | The later ones are not shown | `draw::kMostPagePictures` |
 | Small pictures among the words on a page that differ | 32, in 16 KB shared with the page's drop caps and markers | The later ones count toward the eight | `PagePictures::kMostOwn` |
 | Large pictures among a block's words, each on a line of its own | 8 | The later ones stay among the words, no higher than the line | `ChapterPager::kMostLonePictures` |
 | A picture that stays among the words | As high as its line, and as wide as the block's narrowest line | It is drawn smaller, in proportion | `FitInline()` |

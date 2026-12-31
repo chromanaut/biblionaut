@@ -12,6 +12,7 @@
 #include "core/input.h"
 #include "draw/font.h"
 #include "draw/page_ink.h"
+#include "draw/picture_rows.h"
 
 namespace bn::ui {
 
@@ -85,7 +86,7 @@ namespace bn::ui {
 //
 // A picture on the page that is not a glyph, such as a book's picture, is
 // placed as a box (PlacePicture()) whose rows its owner supplies as they are
-// needed (PictureRows), with each pixel's ink as a glyph's; this class keeps
+// needed (draw::PictureRows), with each pixel's ink as a glyph's; this class keeps
 // none of it. It requests the picture's rows in the order of the page's rows,
 // from the first, each once every time the panel requests the page's strips. So
 // it passes a page with a picture in strips of the page's rows, from its top.
@@ -102,11 +103,11 @@ namespace bn::ui {
 class GlyphPanel {
  public:
   // Rows of the panel made at a time.
-  static constexpr std::size_t kBandRows = 16;
+  static constexpr std::size_t kBandRows = draw::kPageBandRows;
   // The most glyphs of a page that this class places.
   static constexpr std::size_t kMostGlyphs = 3072;
   // The most pictures of a page that this class places.
-  static constexpr std::size_t kMostPictures = 8;
+  static constexpr std::size_t kMostPictures = draw::kMostPagePictures;
   // Of the pages turned, the one this many after a half or full refresh is
   // shown with a half refresh, and the rest with fast ones: LightPoint's
   // cadence, to be tuned by eye on the panel.
@@ -127,19 +128,6 @@ class GlyphPanel {
     std::uint64_t atUs = 0;
     core::Button button = core::Button::kDown;
     bool asked = false;
-  };
-
-  // Supplies the rows of the pictures on a page as this class makes the strips.
-  class PictureRows {
-   public:
-    // Writes row `y` of picture `index`, as it was placed (PlacePicture()),
-    // counted from the picture's top, into `ink`, which is as wide as the
-    // picture: a byte per pixel, its ink from 0 (paper) to 3 (black). False if
-    // the row is not available, and then the row stays paper.
-    [[nodiscard]] virtual bool Row(std::uint32_t index, std::uint32_t y, std::span<std::uint8_t> ink) noexcept = 0;
-
-   protected:
-    ~PictureRows() = default;  // Never destroyed through the interface.
   };
 
   // A rectangle of the page, in the page's pixels.
@@ -303,7 +291,7 @@ class GlyphPanel {
   std::span<const Placed> Glyphs() const noexcept { return {placed_.get(), placedCount_}; }
 
   // The object that supplies the pictures' rows. It outlives their use here.
-  void UsePictureRows(PictureRows* rows) noexcept { pictureRows_ = rows; }
+  void UsePictureRows(draw::PictureRows* rows) noexcept { pictureRows_ = rows; }
   // Places the picture its owner calls `index`, `width` by `height`, with its
   // top left corner `left` pixels from the page's left edge and `top` down.
   // False, keeping nothing, if nothing supplies the pictures' rows, the page
@@ -500,7 +488,7 @@ class GlyphPanel {
   std::size_t passingTo_ = 0;
   std::size_t leftOut_ = 0;
 
-  PictureRows* pictureRows_ = nullptr;
+  draw::PictureRows* pictureRows_ = nullptr;
   std::array<Box, kMostPictures> boxes_{};
   std::size_t pictureCount_ = 0;
   std::unique_ptr<std::uint8_t[]> pictureRow_;  // A row of a picture's ink, as wide as the page.

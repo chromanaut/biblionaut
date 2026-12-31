@@ -43,7 +43,6 @@
 #include "reader/foreground_import.h"
 #include "reader/import_ahead.h"
 #include "reader/import_memory.h"
-#include "reader/library_stats.h"
 #include "reader/menu_contents.h"
 #include "reader/page_chrome.h"
 #include "reader/page_drawer.h"
@@ -569,17 +568,10 @@ class BookViewer final : public ui::Screen, private BookMenu::Owner, private Dev
   // the tour is done.
   std::uint64_t SleepAfterUs() const noexcept override { return tour_.Running() ? 0 : sleepAfterUs_; }
 
-  // The library can ask for the shared totals before any book has opened.
-  // A failed read can be retried the next time the tab opens.
-  LibraryStats LibraryStatistics() noexcept {
-    if (tour_.On() || importer_.Committing()) {
-      return {};
-    }
-    if (!shelf_.ReadStats(stats_)) {
-      return LibraryStats::ReadFailed();
-    }
-    return {stats_, clock_.NowUs(), &shelf_};
-  }
+  // The statistics, for a screen that shows them while the viewer is paused, even
+  // before any book has opened. Null while no screen may load them from the card
+  // or change them: on a tour, and while the importer commits a chapter.
+  ReadingStats* SharedStatistics() noexcept { return tour_.On() || importer_.Committing() ? nullptr : &stats_; }
   ReadingStats::Snapshot Statistics() const noexcept { return stats_.Read(clock_.NowUs()); }
   State CurrentState() const noexcept { return state_; }
   // The name of the book that is open, or was last chosen.

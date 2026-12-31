@@ -23,13 +23,13 @@
 #include "draw/drawing_maker.h"
 #include "draw/picture_cache.h"
 #include "draw/picture_maker.h"
+#include "draw/picture_rows.h"
 #include "draw/spool.h"
 #include "epub/bundle.h"
 #include "epub/zip.h"
 #include "reader/card_paths.h"
 #include "reader/epub_cover.h"
 #include "reader/workspace.h"
-#include "ui/glyph_panel.h"
 
 namespace bn::reader {
 
@@ -37,7 +37,7 @@ namespace bn::reader {
 // size it is shown and in the panel's levels, stores it in the picture
 // cache (draw/picture_cache.h), and supplies its rows from there to the
 // glyph panel as the glyph panel makes the page's bands
-// (GlyphPanel::PictureRows).
+// (draw::PictureRows).
 //
 // A bundle holds no pictures, only where each one is in the book's EPUB
 // (epub/bundle.h), so PagePictures reads a picture that the cache does not
@@ -146,10 +146,10 @@ namespace bn::reader {
 // the last row shows that the rows are damaged.
 //
 // One task uses it.
-class PagePictures final : public ui::GlyphPanel::PictureRows {
+class PagePictures final : public draw::PictureRows {
  public:
   // The most pictures placed as boxes on a page.
-  static constexpr std::size_t kMostPictures = ui::GlyphPanel::kMostPictures;
+  static constexpr std::size_t kMostPictures = draw::kMostPagePictures;
   // The least space for a picture's rows as they are read.
   static constexpr std::size_t kLeastRowBytes = 16384;
   // The space for them on a page `pageWidth` pixels wide. PagePictures does
@@ -358,7 +358,7 @@ class PagePictures final : public ui::GlyphPanel::PictureRows {
   bool EpubFound() const noexcept { return epub_ == Epub::kFound || epub_ == Epub::kClosed; }
   const std::string& EpubPath() const noexcept { return epubPath_; }
 
-  // GlyphPanel::PictureRows: reads a row of a stored picture from the
+  // draw::PictureRows: reads a row of a stored picture from the
   // cache, and writes its levels into `ink` as ink.
   [[nodiscard]] bool Row(std::uint32_t index, std::uint32_t y, std::span<std::uint8_t> ink) noexcept override;
 

@@ -27,7 +27,6 @@ class LibraryStats final {
   static constexpr std::uint16_t kHistory = 2;
   static constexpr std::uint16_t kGoal = 3;
   static constexpr std::uint16_t kResetAll = 4;
-  static constexpr const char* kHistoryTitle = "Last 30 days";
   static constexpr bool Has(std::uint16_t list) noexcept { return list >= kStats && list <= kResetAll; }
 
   void Entered() noexcept { failed_ = false; }

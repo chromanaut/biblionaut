@@ -17,6 +17,7 @@
 #include "reader/book_viewer.h"
 #include "reader/device_settings.h"
 #include "reader/library_screen.h"
+#include "reader/library_stats.h"
 #include "reader/library_tabs.h"
 #include "reader/settings_screen.h"
 #include "reader/settings_session.h"
@@ -102,6 +103,10 @@ class Shell final : public ui::Screen {
   // the reader last used the screen, and not a button.
   void EnterLibrary(bool touch) noexcept;
   void EnterTab(LibraryTab tab, bool touch) noexcept;
+  // Loads the viewer's statistics from the card, and returns what the Stats tab
+  // shows of them. If the card fails, the tab says so, and the next opening of
+  // the tab tries again.
+  LibraryStats LoadLibraryStats() noexcept;
   // What a turn does while the library, or the settings, show.
   void LibraryTurn() noexcept;
   void SettingsTurn() noexcept;

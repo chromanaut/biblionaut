@@ -87,15 +87,7 @@ struct PowerFixture {
   }
 
   // Every line of text sent on the stream so far.
-  std::vector<std::string> Said() const {
-    std::vector<std::string> lines;
-    for (const bn::test::StreamItem& item : bn::test::ParseStream(sink.received)) {
-      if (item.isFrame && item.type == bn::core::FrameType::kText) {
-        lines.push_back(item.Text());
-      }
-    }
-    return lines;
-  }
+  std::vector<std::string> Said() const { return bn::test::TextLines(sink.received); }
   bool SaidLineWith(const std::string& part) const {
     for (const std::string& line : Said()) {
       if (line.find(part) != std::string::npos) {

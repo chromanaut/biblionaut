@@ -52,17 +52,7 @@ struct CheckFixture {
   }
 
   // What the trace holds under `id`, in order.
-  std::vector<std::uint32_t> Recorded(bn::core::SpanId id) {
-    std::array<bn::core::TraceRecord, 64> records{};
-    const std::size_t count = trace.tracer.Drain(records);
-    std::vector<std::uint32_t> numbers;
-    for (std::size_t i = 0; i < count; ++i) {
-      if (records[i].id == id) {
-        numbers.push_back(records[i].arg);
-      }
-    }
-    return numbers;
-  }
+  std::vector<std::uint32_t> Recorded(bn::core::SpanId id) { return bn::test::ArgsOf(trace, id); }
 
   bn::test::TraceFixture<64> trace;
   FakeStorage storage;

@@ -78,15 +78,7 @@ class SettingsScreen final : public bn::ui::MenuSource {
     }
     return rows;
   }
-  std::vector<std::string> Lines() const {
-    std::vector<std::string> lines;
-    for (const bn::test::StreamItem& item : bn::test::ParseStream(sink.received)) {
-      if (item.isFrame && item.type == bn::core::FrameType::kText) {
-        lines.push_back(item.Text());
-      }
-    }
-    return lines;
-  }
+  std::vector<std::string> Lines() const { return bn::test::TextLines(sink.received); }
   bn::reader::ReaderSettings Kept() const {
     bn::reader::ReaderSettings result;
     device.Collect(result);

@@ -15,10 +15,9 @@
 #include <vector>
 
 #include "bundle_builder.h"
-#include "clock_fakes.h"
+#include "check_fixture.h"
 #include "core/block_file.h"
 #include "core/storage.h"
-#include "core/trace_stream.h"
 #include "epub/bundle.h"
 #include "epub/segment.h"
 #include "hyphen_patterns.h"
@@ -34,9 +33,7 @@
 #include "layout/paragraph_setter.h"
 #include "reader/trace_ids.h"
 #include "storage_fakes.h"
-#include "stream_fakes.h"
 #include "test_bundles.h"
-#include "trace_fakes.h"
 
 namespace {
 
@@ -63,7 +60,6 @@ using bn::test::FakeStorage;
 using bn::test::MadeUpChapter;
 using bn::test::OneLongParagraph;
 using bn::test::PutBundle;
-using bn::test::SteppingClock;
 using bn::test::TestChapter;
 using Bytes = std::vector<std::uint8_t>;
 using State = PagesCheck::State;
@@ -158,9 +154,7 @@ std::array<Walked, 3> WalkByHand(FakeStorage& storage, const std::string& path, 
   return walked;
 }
 
-struct CheckFixture {
-  CheckFixture() { EXPECT_EQ(storage.Start(), StorageStatus::kOk); }
-
+struct CheckFixture : bn::test::CheckFixture<PagesCheck> {
   // Makes the check again, with `table` as its only built-in table.
   void GiveBuiltIn(const Bytes& table) {
     builtIn = table;
@@ -168,66 +162,10 @@ struct CheckFixture {
     check = std::make_unique<PagesCheck>(storage, clock, stream, tables, kDefaultLanguage);
   }
 
-  // Runs turns until the check is no longer running. Returns how many it ran.
-  // NOLINTNEXTLINE(readability-make-member-function-const): it changes the check, which is only pointed to.
-  int RunToTheEnd() {
-    int turns = 0;
-    while (check->CurrentState() == State::kRunning && turns < 2'000'000) {
-      check->Tick();
-      ++turns;
-    }
-    return turns;
-  }
-
-  std::vector<std::string> Lines() const {
-    std::vector<std::string> lines;
-    for (const bn::test::StreamItem& item : bn::test::ParseStream(sink.received)) {
-      if (item.isFrame && item.type == bn::core::FrameType::kText) {
-        lines.push_back(item.Text());
-      }
-    }
-    return lines;
-  }
-  std::string LineWith(const std::string& part) const {
-    for (const std::string& line : Lines()) {
-      if (line.find(part) != std::string::npos) {
-        return line;
-      }
-    }
-    return {};
-  }
-  std::string AllLines() const {
-    std::string all;
-    for (const std::string& line : Lines()) {
-      all += line + "\n";
-    }
-    return all;
-  }
-
-  // What the trace holds under `id`, in order.
-  std::vector<std::uint32_t> Recorded(bn::core::SpanId id) {
-    std::array<bn::core::TraceRecord, 64> records{};
-    const std::size_t count = trace.tracer.Drain(records);
-    std::vector<std::uint32_t> numbers;
-    for (std::size_t i = 0; i < count; ++i) {
-      if (records[i].id == id) {
-        numbers.push_back(records[i].arg);
-      }
-    }
-    return numbers;
-  }
-
   const PagesCheck::WayFigures& Figures(Way way) const { return check->LastBundle().ways[std::to_underlying(way)]; }
 
-  bn::test::TraceFixture<64> trace;
-  bn::test::FakeSink sink;
-  bn::core::TraceStream stream{trace.tracer, sink};
-  FakeStorage storage;
-  SteppingClock clock{50};
   Bytes builtIn;
   std::array<bn::hyphenation::Patterns, 1> tables{};
-  // On the heap, where the application keeps it.
-  std::unique_ptr<PagesCheck> check = std::make_unique<PagesCheck>(storage, clock, stream);
 };
 
 std::string Hex8(std::uint32_t value) {
@@ -575,36 +513,16 @@ TEST(PagesCheck, StopsATurnOnceItHasWorkedASliceAndLogsNoMoreThanTheSerialLineHo
   CheckFixture fixture;
   PutBundle(fixture.storage, "/.biblionaut/bundles/a.bundle", {MadeUpChapter(13, 120), OneLongParagraph(3000)});
   fixture.check->Begin();
-  int turns = 0;
-  std::uint64_t longestTurnUs = 0;
-  // The check may log lines in turns that follow one another without a pause.
-  // The serial line gets time to send them only while the loop pauses.
-  std::size_t bytesSinceAPause = 0;
-  std::size_t mostBytesBeforeAPause = 0;
-  int turnsWithoutAPause = 0;
-  while (fixture.check->CurrentState() == State::kRunning && turns < 2'000'000) {
-    const std::uint64_t before = fixture.clock.now;
-    const std::size_t sent = fixture.sink.received.size();
-    fixture.check->Tick();
-    longestTurnUs = std::max(longestTurnUs, fixture.clock.now - before);
-    bytesSinceAPause += fixture.sink.received.size() - sent;
-    mostBytesBeforeAPause = std::max(mostBytesBeforeAPause, bytesSinceAPause);
-    if (fixture.check->WorkWaiting()) {
-      ++turnsWithoutAPause;
-    } else {
-      bytesSinceAPause = 0;
-    }
-    ++turns;
-  }
+  const CheckFixture::Turns turns = fixture.RunMeasured();
   ASSERT_EQ(fixture.check->CurrentState(), State::kPassed) << fixture.AllLines();
-  EXPECT_GT(turns, 30);
-  EXPECT_GT(turnsWithoutAPause, 10) << "a turn that used up its slice needs no pause after it";
+  EXPECT_GT(turns.count, 30);
+  EXPECT_GT(turns.withoutAPause, 10) << "a turn that used up its slice needs no pause after it";
   EXPECT_FALSE(fixture.check->WorkWaiting());
   // A turn runs past its slice by no more than the step it was in, plus the
   // clock's reads on either side of that step.
-  EXPECT_LE(longestTurnUs, PagesCheck::kSliceUs + fixture.check->LongestStepUs() + (3 * fixture.clock.step));
+  EXPECT_LE(turns.longestUs, PagesCheck::kSliceUs + fixture.check->LongestStepUs() + (3 * fixture.clock.step));
   // The device's serial line has 2,048 bytes for what waits to go out.
-  EXPECT_LT(mostBytesBeforeAPause, 1600U);
+  EXPECT_LT(turns.mostBytesBeforeAPause, 1600U);
   EXPECT_GT(fixture.Lines().size(), 25U);
 }
 

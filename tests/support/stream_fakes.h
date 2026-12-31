@@ -89,4 +89,15 @@ inline std::vector<StreamItem> ParseStream(std::span<const std::uint8_t> bytes) 
   return items;
 }
 
+// The lines of text in a captured byte stream, in order.
+inline std::vector<std::string> TextLines(std::span<const std::uint8_t> bytes) {
+  std::vector<std::string> lines;
+  for (const StreamItem& item : ParseStream(bytes)) {
+    if (item.isFrame && item.type == core::FrameType::kText) {
+      lines.push_back(item.Text());
+    }
+  }
+  return lines;
+}
+
 }  // namespace bn::test

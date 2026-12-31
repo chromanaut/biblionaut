@@ -123,6 +123,7 @@
 #include "epub/bundle.h"
 #include "epub/character_set.h"
 #include "epub/segment.h"
+#include "fuzz_segment.h"
 #include "fuzz_support.h"
 #include "storage_fakes.h"
 
@@ -158,16 +159,6 @@ constexpr std::size_t kMostBlocks = 3000;
 constexpr std::uint32_t kMostCharacters = 300000;
 // Enough long ids to fill every anchor page that a segment may have.
 constexpr std::size_t kMostIds = 4000;
-
-std::uint32_t Get16(const Bytes& from, std::size_t at) {
-  return std::uint32_t{from[at]} | (std::uint32_t{from[at + 1]} << 8U);
-}
-std::uint32_t Get32(const Bytes& from, std::size_t at) { return Get16(from, at) | (Get16(from, at + 2) << 16U); }
-void Put32(Bytes& to, std::size_t at, std::uint32_t value) {
-  for (std::size_t byte = 0; byte < 4; ++byte) {
-    to[at + byte] = static_cast<std::uint8_t>(value >> (8U * byte));
-  }
-}
 
 // An item, as the target passed it and as it reads back.
 struct Item {
@@ -1109,41 +1100,14 @@ void Mend(Bytes& segment, std::size_t directory, bool pages) {
   if (!pages || segment.size() < directory + 24) {
     return;
   }
-  const std::size_t indexPages = Get16(segment, directory);
-  const std::size_t anchorPages = Get16(segment, directory + 2);
-  const std::size_t pictures = Get16(segment, directory + 4);
-  const std::size_t blocks = std::min<std::size_t>(Get32(segment, directory + 8), 65536);
-  const std::size_t tables = Get16(segment, directory + 20);
-  std::size_t at = directory + 24;
-  for (std::size_t page = 0; page < indexPages + anchorPages && at + 12 <= segment.size(); ++page, at += 12) {
-    const std::size_t where = Get32(segment, at);
-    std::size_t length = Get16(segment, at + 4);
-    if (page < indexPages) {
-      length = page + 1 < indexPages ? 4096 : 16 * (blocks - std::min(blocks, 256 * page));
-    }
-    if (where <= directory && length <= directory - where) {
-      Put32(segment, at + 8, bn::core::Crc32(std::span(segment).subspan(where, length)));
-    }
-  }
-  // A table's columns page: as many columns as the byte before its length
-  // states.
-  at += pictures * 8;
-  for (std::size_t table = 0; table < tables && at + 12 <= segment.size(); ++table, at += 12) {
-    const std::size_t where = Get32(segment, at + 4);
-    if (where >= 4 && where <= directory) {
-      const std::size_t length = std::size_t{segment[where - 3]} * 4;
-      if (length <= directory - where) {
-        Put32(segment, at + 8, bn::core::Crc32(std::span(segment).subspan(where, length)));
-      }
-    }
-  }
+  const std::size_t at = bn::fuzz::MendPages(segment, directory);
   // The page of characters: as many rows as the directory records.
-  const std::size_t rows = Get16(segment, directory + 22) & 0x7FFFU;
+  const std::size_t rows = bn::fuzz::Get16(segment, directory + 22) & 0x7FFFU;
   if (rows > 0 && at + 8 <= segment.size()) {
-    const std::size_t where = Get32(segment, at);
+    const std::size_t where = bn::fuzz::Get32(segment, at);
     const std::size_t length = rows * bn::epub::kCharacterRowBytes;
     if (where <= directory && length <= directory - where) {
-      Put32(segment, at + 4, bn::core::Crc32(std::span(segment).subspan(where, length)));
+      bn::fuzz::Put32(segment, at + 4, bn::core::Crc32(std::span(segment).subspan(where, length)));
     }
   }
 }
@@ -1167,8 +1131,8 @@ void AnyBytes(bn::fuzz::Input& input, unsigned choices) {
     Mend(segment, record.directoryOffset, (choices & 4U) != 0);
     if ((choices & 2U) != 0) {
       record.directoryChecksum = bn::core::Crc32(std::span(segment).subspan(record.directoryOffset));
-      record.blocks = Get32(segment, record.directoryOffset + 8U);
-      record.characters = Get32(segment, record.directoryOffset + 12U);
+      record.blocks = bn::fuzz::Get32(segment, record.directoryOffset + 8U);
+      record.characters = bn::fuzz::Get32(segment, record.directoryOffset + 12U);
     }
   }
   Card card;

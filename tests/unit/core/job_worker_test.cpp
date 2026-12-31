@@ -5,6 +5,7 @@
 #include <array>
 #include <atomic>
 #include <cstdint>
+#include <random>
 #include <span>
 #include <thread>
 #include <vector>
@@ -80,6 +81,7 @@ TEST(WorkSlice, ProfilesTheStopReasonAndStepCountOnlyAtLevelThree) {
 }
 
 struct Count final : bn::core::Job {
+  Count() noexcept : Job(bn::core::TracePart::kDraw) {}
   bool Step() noexcept override { return ++count < 5; }
   unsigned count = 0;
 };
@@ -135,10 +137,15 @@ TEST(JobRun, CountsEachJobAndOnlyWaitsWhenTheProducerNeedsTheResult) {
   EXPECT_EQ(CounterNow("jobs_completed") - completed, 1U);
   EXPECT_EQ(CounterNow("jobs_canceled") - canceled, 2U);
 
-  std::array<bn::core::TraceRecord, 12> records{};
-  ASSERT_EQ(trace.tracer.Drain(records), BN_TRACE_LEVEL >= 3 ? 6U : 0U);
+  std::array<bn::core::TraceRecord, 12> capture{};
+  ASSERT_EQ(trace.tracer.Drain(capture), BN_TRACE_LEVEL >= 3 ? 7U : 0U);
+  const auto records = std::span{capture}.subspan(1);
   if (BN_TRACE_LEVEL >= 3) {
     EXPECT_EQ(records[0].id, bn::hw::kSpanJobQueue);
+    EXPECT_EQ(capture.front().id, bn::core::kSpanJobLocal);
+    for (const auto index : {0U, 1U, 3U, 4U, 6U}) {
+      EXPECT_EQ(capture[index].arg, static_cast<unsigned>(bn::core::TracePart::kDraw));
+    }
     EXPECT_EQ(records[0].durationUs, 30U);
     EXPECT_EQ(records[1].id, bn::hw::kSpanJobRun);
     EXPECT_EQ(records[1].arg, 5U);
@@ -223,6 +230,47 @@ TEST(JobWorker, PublishesEachTimestampWithItsJobAndFinishesTracingBeforeCollecti
       EXPECT_EQ(records[1].arg, count.count);
     }
   }
+}
+
+TEST(JobRun, ReleasesEverySubmissionExactlyOnceAcrossInterruptionsAndDestruction) {
+  bn::hw::DesktopJobWorker worker;
+  using bn::test::CounterNow;
+  const auto submitted = CounterNow("jobs_submitted");
+  const auto completed = CounterNow("jobs_completed");
+  const auto canceled = CounterNow("jobs_canceled");
+  std::mt19937 random(781);  // NOLINT(bugprone-random-generator-seed): repeatable producer decisions.
+  constexpr unsigned kRounds = 2000;
+  unsigned collected = 0;
+  for (unsigned round = 0; round < kRounds; ++round) {
+    Count job;
+    {
+      bn::core::JobRun run(worker, job);
+      run.Start();
+      ASSERT_TRUE(run.Submitted());
+      // Vary the point where the caller needs the result and whether
+      // collection, cancellation or destruction releases the slot.
+      const auto polls = random() % 8;
+      for (unsigned i = 0; i < polls && run.Active(); ++i) {
+        if (run.Advance(random() % 2 == 0)) {
+          std::this_thread::yield();
+        }
+      }
+      if (!run.Active()) {
+        ++collected;
+        ASSERT_EQ(job.count, 5U);
+      } else if (random() % 2 != 0) {
+        run.Cancel();
+        run.Cancel();
+      }
+    }
+    // Reuse the same storage immediately, including after a cancellation
+    // that raced the worker's last step. ThreadSanitizer checks the handoff.
+    ASSERT_LE(job.count, 5U);
+    job.count = 0;
+  }
+  EXPECT_EQ(CounterNow("jobs_submitted") - submitted, kRounds);
+  EXPECT_EQ(CounterNow("jobs_completed") - completed, collected);
+  EXPECT_EQ(CounterNow("jobs_canceled") - canceled, kRounds - collected);
 }
 
 TEST(JobWorker, ResultsRemainReservedUntilCollected) {

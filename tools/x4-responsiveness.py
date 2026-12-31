@@ -12,15 +12,20 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(ROOT / "tools"))
+import scheduling  # noqa: E402
+
 CASES = ("idle", "forward", "reverse", "burst", "switch", "reflow", "sleep")
 NAVIGATION = ("advance", "retreat", "rock", "paced", "boundary", "cover", "follow")
 ROM = b"ESP-ROM:"
 # The hardware banner names the shared A4 firmware. The test prompt
 # distinguishes its two menu layouts before any cache command is sent.
 BOARDS = {"x4": "x4", "x3": "x3", "t5": "t5", "papers3": "papers3", "metalio4": "metalio4",
-          "a4": "eegoreada4", "a4lite": "eegoreada4"}
+          "metalio4plus": "metalio4plus", "a4": "eegoreada4", "a4lite": "eegoreada4"}
 C3 = ("x4", "x3")
-LEVEL_PANELS = {"t5": "T5", "papers3": "PaperS3"}
+USB_RESTART = {"t5": "T5", "papers3": "PaperS3"}
+LEVEL_PANELS = {*USB_RESTART, "metalio4plus"}
 PROMPT = b"BN-RESP ready"
 
 
@@ -35,7 +40,11 @@ def identify(data, device):
     header = data.split(PROMPT, 1)[0]
     boards = re.findall(rb"Biblionaut [^\r\n]+ \(([^)]+)\)", header)
     require(boards == [BOARDS[device].encode()], "unexpected board")
+    modes = re.findall(rb"BN-RESP jobs=(\w+)\r?\n", header)
+    require(header.count(b"BN-RESP jobs=") == len(modes) <= 1 and
+            (not modes or modes[0] in [mode.encode() for mode in scheduling.MODES]), "invalid job profile")
     if b"BN-RESP device=" not in header:
+        require(not modes, "missing device profile")
         require(device == "x4", "missing device profile")
         return dict(device="x4", policy="legacy")
     profiles = re.findall(rb"BN-RESP device=(\w+) wait_us=(\d+) fast_books=([01])(?: fast_chapters=([01]))?\r?\n",
@@ -51,14 +60,17 @@ def identify(data, device):
         profile["fast_chapters"] = chapters == b"1"
     if chapters == b"1":
         profile["policy"] = "default"
+    if modes:
+        profile["jobs"] = modes[0].decode()
+        require(device not in C3 or profile["jobs"] == "serial", "unexpected C3 worker")
     return profile
 
 
 def trial_boot(data, case, device):
     # These readers restart after sleep while USB keeps them powered.
     # Keep the complete raw capture, but decode just the measured boot.
-    if device in LEVEL_PANELS and case == "sleep":
-        name = LEVEL_PANELS[device]
+    if device in USB_RESTART and case == "sleep":
+        name = USB_RESTART[device]
         marker = f"{name}: still powered after sleep request, restarting".encode()
         data, found, restart = data.partition(marker)
         require(found and restart.lstrip(b"\r\n").startswith(ROM) and restart.count(ROM) == 1
@@ -68,7 +80,7 @@ def trial_boot(data, case, device):
     return data
 
 
-def capture(port, folder, case, state, delay, pressure=False, device="x4"):
+def capture(port, folder, case, state, delay, pressure=False, device="x4", expected_jobs=None):
     """Pulse reset and wait for this boot's prompt before transmitting."""
     with (folder / "raw.bin").open("xb") as raw:
         port.dtr = False
@@ -98,7 +110,8 @@ def capture(port, folder, case, state, delay, pressure=False, device="x4"):
                         start = banner
                 if start < 0 or PROMPT not in data[start:]:
                     continue
-                identify(bytes(data[start:]), device)
+                profile = identify(bytes(data[start:]), device)
+                require(expected_jobs is None or expected_jobs == profile.get("jobs"), "unexpected job profile")
                 suffix = " pressure" if pressure else ""
                 cmd = f"BN-RESP {state} {case} {delay}{suffix}\n".encode()
                 require(port.write(cmd) == len(cmd), "incomplete request")
@@ -142,19 +155,24 @@ PAGES = {
     "x4": ["2:1+204", "2:5+0", "2:9+49", "2:11+0", "2:14+0", "2:23+0"],
     "x3": ["2:1+261", "2:5+40", "2:10+0", "2:11+0", "2:14+0", "2:25+0"],
     "t5": ["2:1+384", "2:9+0", "2:11+0", "2:14+0", "2:29+0"],
+    "metalio4plus": ["2:7+0", "2:11+0", "2:14+0"],
     "a4": ["2:1+277", "2:6+0", "2:11+0", "2:14+0", "2:25+0"],
 }
 PAGES["papers3"] = PAGES["t5"]
 PAGES["metalio4"] = PAGES["x4"]
 PAGES["a4lite"] = PAGES["a4"]
 COVERS = {"x4": "464x640", "metalio4": "464x640", "x3": "504x696", "t5": "524x723",
-          "papers3": "524x723", "a4": "487x672", "a4lite": "487x672"}
+          "papers3": "524x723", "metalio4plus": "667x921", "a4": "487x672", "a4lite": "487x672"}
 
 
-def buttons(case, device):
+def buttons(case, device, events=()):
     count = len(PAGES[device])
     if case == "switch":
-        # Books follows the optional light controls or vibration setting.
+        menu = [e["name"] for e in events if e["name"].startswith("response: books up=")]
+        if menu:
+            require(len(menu) == 1 and re.fullmatch(r"response: books up=[1-3]", menu[0]), "bad Books position")
+            return [1] + [4] * int(menu[0][-1]) + [1, 5, 1]
+        # Replay recordings from before the statistics and About rows.
         return [1] + [5] * {"a4": 5, "t5": 5, "metalio4": 4}.get(device, 3) + [1, 5, 1]
     if case == "advance" or case == "boundary":
         return [5] * (count + int(case == "boundary"))
@@ -449,7 +467,7 @@ def analyze(events, memory, case, state, delay, device="x4"):
     require(before == [COVER, TEXT] + setup.get(case, []), f"wrong setup {before}")
     spans = [e for e in events if e["ph"] == "X" and e["ts"] >= start]
     presses = actions(spans)
-    require([p["button"] for p in presses] == buttons(case, device), "wrong press sequence")
+    require([p["button"] for p in presses] == buttons(case, device, events), "wrong press sequence")
     if case in NAVIGATION:
         validate_turns(case, device, presses, after)
     else:
@@ -502,6 +520,7 @@ def report(folder, trials):
     policy = profile["policy"]
     if "turn_wait_us" in profile:
         policy += f" (queued turn wait {profile['turn_wait_us']} us)"
+    policy += " · Jobs " + profile.get("jobs", "unreported")
     lines = [f"# {profile['device'].upper()} responsiveness", "", f"Refresh policy: {policy}", "",
              "Opening action and recovery in milliseconds, grouped by actual overlap.",
              "Percentiles use nearest rank. Small samples can put p95 and p99 at the maximum.", "",
@@ -594,6 +613,8 @@ def report(folder, trials):
                 row = (t[part] if part else t)["pressure"]
                 name = t["path"] + ("/wake" if part else "")
                 lines.append(f"| {name} | {row['workspace_bytes']} | {row['held']} | {row['epub_checks']} |")
+    lines.extend(scheduling.table((t["path"] + suffix, boot["scheduling"]) for t in trials
+                                  for suffix, boot in (("", t), ("/wake", t.get("wake", {}))) if "scheduling" in boot))
     (folder / "report.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
     (folder / "summary.json").write_text(json.dumps(dict(stats=stats, trials=trials), indent=2) + "\n",
                                          encoding="utf-8")
@@ -703,11 +724,24 @@ def refresh_samples(events, start):
     return samples
 
 
+def scheduling_sample(profile, events):
+    sample = scheduling.summarize(events)
+    metrics = sample["metrics"]
+    mode = profile.get("jobs")
+    if mode is not None:
+        require(not metrics.get("job_start_failures"), "worker failed to start")
+        if mode != "serial":
+            require(metrics.get("job_stack_free", 0) > 0, "missing worker stack headroom")
+        require(sample["jobs"].keys() <= scheduling.CLIENTS[mode], "work outside the selected job profile")
+    return sample
+
+
 def check(tool, folder, case, state, delay, device="x4"):
     profile = identify((folder / "boot.bin").read_bytes(), device)
     events = decode(tool, folder)
     memory = (folder / "memory.txt").read_text(encoding="utf-8")
-    trial = dict(profile=profile, **analyze(events, memory, case, state, delay, device))
+    trial = dict(profile=profile, scheduling=scheduling_sample(profile, events),
+                 **analyze(events, memory, case, state, delay, device))
     if device in LEVEL_PANELS:
         start = next(e["ts"] for e in events if e["name"].startswith("response: start "))
         trial["refreshes"] = refresh_samples(events, start)
@@ -724,6 +758,13 @@ def read_plan(saved):
     return device, saved["pressure"], saved["jobs"]
 
 
+def trial_cases(device, cases):
+    if device == "metalio4plus":
+        require(not cases or "sleep" not in cases, "Metalio 4 Plus requires a physical key after sleep")
+        return cases or tuple(case for case in CASES if case != "sleep")
+    return cases or CASES
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="mode", required=True)
@@ -731,10 +772,11 @@ def main():
     run.add_argument("port")
     run.add_argument("--device", choices=BOARDS, default="x4")
     run.add_argument("--out", type=Path, required=True)
-    run.add_argument("--case", choices=CASES + NAVIGATION, nargs="+", default=CASES)
+    run.add_argument("--case", choices=CASES + NAVIGATION, nargs="+")
     run.add_argument("--state", choices=("cold", "warm", "both"), default="both")
     run.add_argument("--delay-us", type=int, nargs="+", default=[50000, 120000, 200000])
     run.add_argument("--repeat", type=int, default=1)
+    run.add_argument("--expect-jobs", choices=scheduling.MODES, help="check the firmware before touching caches")
     run.add_argument("--pressure", action="store_true", help="hold small allocations and check workspace use")
     replay = sub.add_parser("check", help="re-decode a saved run without a reader")
     replay.add_argument("out", type=Path)
@@ -747,9 +789,10 @@ def main():
     if args.mode == "run":
         device = args.device
         require(not args.pressure or device in C3, "pressure requires a C3 reader")
+        cases = trial_cases(device, args.case)
         import serial
         require(args.repeat > 0 and all(0 <= d <= 250000 for d in args.delay_us), "invalid repeat or delay")
-        jobs = list(plan(args.case, args.delay_us, args.state, args.repeat))
+        jobs = list(plan(cases, args.delay_us, args.state, args.repeat))
         require(len({j[0] for j in jobs}) == len(jobs), "use --repeat for duplicate cases or delays")
         args.out.mkdir(parents=True)
         pressure = args.pressure
@@ -769,7 +812,7 @@ def main():
         if args.mode == "run":
             folder.mkdir()
             with serial.Serial(args.port, 115200, timeout=0.05, write_timeout=2) as port:
-                capture(port, folder, case, state, delay, pressure, device)
+                capture(port, folder, case, state, delay, pressure, device, args.expect_jobs)
         trial = dict(path=name, **check(args.decoder, folder, case, state, delay, device))
         if pressure:
             pressure_check(folder, trial, case)
@@ -778,10 +821,11 @@ def main():
             if args.mode == "run":
                 wake.mkdir()
                 with serial.Serial(args.port, 115200, timeout=0.05, write_timeout=2) as port:
-                    capture(port, wake, "wake", "warm", 0, pressure, device)
+                    capture(port, wake, "wake", "warm", 0, pressure, device, trial["profile"].get("jobs"))
             require(identify((wake / "boot.bin").read_bytes(), device) == trial["profile"], "wake profile changed")
             events = decode(args.decoder, wake)
             trial["wake"] = check_wake(events, (wake / "memory.txt").read_text(encoding="utf-8"), device)
+            trial["wake"]["scheduling"] = scheduling_sample(trial["profile"], events)
             if pressure:
                 pressure_check(wake, trial["wake"], "wake")
             trial["wake_page_at_us"] = trial["wake"]["page_at_us"]

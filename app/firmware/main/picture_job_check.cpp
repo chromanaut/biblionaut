@@ -123,5 +123,6 @@ extern "C" void app_main() {
   std::unique_ptr<Workspace> work(new (std::nothrow) Workspace);
   const bool good = jobs && work && Compare(work->maker, *jobs, {kJpeg, kJpegBytes}, bn::core::PictureKind::kJpeg) &&
                     Compare(work->maker, *jobs, {kPng, kPngBytes}, bn::core::PictureKind::kPng);
+  esp_rom_printf("jobs: stack_free=%u\n", bn::hw::JobStackFree());
   esp_rom_printf("jobs: %s\n", good ? "passed" : "FAILED");
 }

@@ -46,6 +46,34 @@ def analyze(events):
 
 
 class Responsiveness(unittest.TestCase):
+    def test_jobs_and_books_menu(self):
+        identify = suite["identify"]
+        header = (b"Biblionaut test (t5)\nBN-RESP device=t5 wait_us=0 fast_books=0\n"
+                  b"BN-RESP jobs=both\nBN-RESP ready\n")
+        self.assertEqual(identify(header, "t5")["jobs"], "both")
+        for bad in (b"bogus", b"both\nBN-RESP jobs=serial"):
+            with self.assertRaises(ValueError):
+                identify(header.replace(b"both", bad), "t5")
+        with self.assertRaises(ValueError):
+            identify(header.replace(b"t5", b"x4"), "x4")
+        self.assertEqual(suite["buttons"]("switch", "t5", [log(1, "response: books up=2")]),
+                         [1, 4, 4, 1, 5, 1])
+        with self.assertRaises(ValueError):
+            suite["buttons"]("switch", "t5", [log(1, "response: books up=0")])
+
+    def test_job_trials_need_worker_headroom_even_without_an_eligible_batch(self):
+        sample = suite["scheduling_sample"]
+        stack = dict(ph="C", name="job_stack_free", args=dict(value=3200))
+        failed = dict(ph="C", name="job_start_failures", args=dict(value=1))
+        batch = dict(ph="X", name="job_queue", cat="hw", tid=2, dur=3, args=dict(source=2))
+        self.assertFalse(sample({}, [])["jobs"])
+        self.assertFalse(sample(dict(jobs="serial"), [])["jobs"])
+        self.assertFalse(sample(dict(jobs="picture"), [stack])["jobs"])
+        self.assertIn("import", sample(dict(jobs="both"), [stack, batch])["jobs"])
+        for events in ([], [stack, failed], [stack, batch], [dict(stack, args=dict(value=0))]):
+            with self.assertRaises(ValueError):
+                sample(dict(jobs="picture"), events)
+
     def test_device_and_policy_are_checked_before_sending_commands(self):
         identify = suite["identify"]
         old = b"Biblionaut test (x4)\r\nBN-RESP ready\n"
@@ -103,6 +131,18 @@ class Responsiveness(unittest.TestCase):
             boot(raw, "idle", "t5")
         with self.assertRaises(ValueError):
             boot(raw, "sleep", "x4")
+
+    def test_s31_uses_four_text_pages_and_needs_a_key_to_wake(self):
+        device = "metalio4plus"
+        self.assertNotIn("sleep", suite["trial_cases"](device, None))
+        self.assertIn("sleep", suite["trial_cases"]("t5", None))
+        with self.assertRaises(ValueError):
+            suite["trial_cases"](device, ["forward", "sleep"])
+        self.assertEqual(suite["buttons"]("boundary", device), [5] * 4)
+        self.assertEqual(suite["buttons"]("retreat", device), [4] * 3)
+        shown = {"shown_us": 5}
+        suite["validate_turns"]("boundary", device, [shown, {}, {}, shown], ["2:7+0", "3:0+0"])
+        self.assertEqual(suite["COVERS"][device], "667x921")
 
     def test_fixture_offsets_and_menu_rows_follow_device(self):
         buttons = suite["buttons"]

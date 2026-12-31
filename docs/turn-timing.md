@@ -73,5 +73,38 @@ Compare it with the worker's timeline and input latency instead of adding the du
 A job canceled before its first step has a step count of zero.
 Older firmware did not report the step count for `hw/job_run`.
 
+The queue, wait, and cancellation spans carry the submitting part's trace number in `source`.
+It is 2 for EPUB imports and 3 for picture dithering.
+A `core/job_local` instant identifies a refused submission by the same number.
+The [desktop](desktop-workloads.md#comparing-jobs) and [device](x4-responsiveness.md#comparing-jobs) reports associate a worker run with the preceding pickup on the same task.
+There can only be one job in that slot.
+An older trace without a source or a run without its pickup has unknown attribution.
+A capture can end before the last job finishes.
+On firmware with a worker, `job_start_failures` counts failed attempts to create its task.
+The device workload and standalone checks sample `job_stack_free` (the checks print `stack_free`) outside the measured operations.
+This is the minimum number of unused bytes on the worker stack since it started, separate from the loop task's `stack_headroom`.
+
+### T5 checks without a panel
+
+Two optimized T5 builds measured each mode against its control in the same image.
+The picture check left 3,344 bytes free on a 4,096-byte worker stack.
+Its six alternating pairs per picture returned the same 723 rows and CRC in both modes.
+Median JPEG time went from 635 to 511 ms, and PNG from 1,884 to 1,740 ms.
+
+The [import check](book-importer.md) left 10,592 bytes free on a 12,288-byte worker stack.
+All 48 imports matched the reference lengths and CRCs.
+These are medians of four runs per mode, with the longest observed 5 ms slice in the last column.
+
+| Book | Serial | Split serial | Worker | Split worker | Longest slice, serial to split worker |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Alice | 871 ms | 890 ms | 795 ms | 818 ms | 9.11 to 6.08 ms |
+| Kafka | 487 ms | 495 ms | 402 ms | 411 ms | 8.34 to 5.97 ms |
+| Faust | 1,622 ms | 1,663 ms | 1,588 ms | 1,631 ms | 8.72 to 6.63 ms |
+
+The split worker shortened the worst slices on all three books.
+On Faust it took slightly longer overall than unsplit serial execution.
+These checks exclude the card, refresh task and input handling.
+They do not establish a safe smaller stack or the effect on page turns.
+
 The `App` tests advance a fake clock separately for the screen, checks, and the pause.
 They verify the reported times and which trace levels emit turn spans.

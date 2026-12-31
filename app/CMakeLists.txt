@@ -16,3 +16,9 @@ target_include_directories(bn_app PUBLIC include)
 target_link_libraries(bn_app
   PUBLIC bn_library bn_reader bn_trials bn_settings bn_books bn_core bn_draw bn_layout bn_epub bn_ui
   PRIVATE bn_options)
+
+# A desktop can look up an entire shelf of titles in a single turn, before
+# the application pumps the trace stream. Only profiling needs more room.
+if(NOT ESP_PLATFORM AND BN_TRACE_LEVEL STREQUAL "3")
+  target_compile_definitions(bn_app PUBLIC BN_DESKTOP_PROFILE=1)
+endif()

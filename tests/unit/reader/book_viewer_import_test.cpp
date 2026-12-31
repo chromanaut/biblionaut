@@ -72,6 +72,43 @@ TEST(BookViewer, WaitsForTheImportWorkerAndCancelsItToSleep) {
   EXPECT_EQ(fixture.StateOf("book", 1), ChapterState::kNotImported);
 }
 
+TEST(BookViewer, ReopensAfterRepeatedSleepAndShutdownDuringImportAndUsesTheSameWorkerAgain) {
+  bn::test::ControlledJobs worker;
+  Fixture fixture;
+  fixture.EpubBook("book", "/books/book.epub", 2, 1000, {0});
+  for (unsigned cycle = 0; cycle < 6; ++cycle) {
+    SCOPED_TRACE(cycle);
+    worker.held = true;
+    worker.wakes = true;
+    fixture.StartAgain();
+    fixture.viewer->UseImportJobs(worker);
+    fixture.Press(Button::kRight);
+    for (int turn = 0; turn < 1000 && !worker.pending; ++turn) {
+      fixture.display.busy = false;
+      fixture.viewer->Tick();
+    }
+    ASSERT_NE(worker.pending, nullptr);
+    if (cycle % 2 == 0) {
+      fixture.viewer->Sleep();
+      fixture.Settle();
+      ASSERT_EQ(fixture.viewer->CurrentState(), State::kAsleep);
+    }
+    fixture.Stop();
+    ASSERT_EQ(worker.pending, nullptr);
+    EXPECT_EQ(worker.canceled, cycle + 1);
+    ASSERT_EQ(fixture.StateOf("book", 1), ChapterState::kNotImported);
+  }
+  worker.held = false;
+  worker.wakes = false;
+  const auto submitted = worker.submitted;
+  fixture.StartAgain();
+  fixture.viewer->UseImportJobs(worker);
+  fixture.Go(Button::kRight);
+  EXPECT_GT(worker.submitted, submitted);
+  EXPECT_EQ(worker.pending, nullptr);
+  EXPECT_EQ(fixture.StateOf("book", 1), ChapterState::kWhole);
+}
+
 TEST(BookViewer, ImportsAChapterWhenItReachesIt) {
   Fixture fixture;
   // Chapters of a page each: an EPUB's paragraphs have space between them, so

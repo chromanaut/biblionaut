@@ -2,7 +2,9 @@
 
 #include "core/metrics.h"
 #include "core/trace.h"
+#if BN_TRACE_LEVEL >= 3
 #include "core/trace_ids.h"
+#endif
 
 namespace bn::core {
 namespace {
@@ -26,6 +28,9 @@ void JobRun::Start() noexcept {
   } else {
     state_ = State::kLocal;
     local.Add();
+#if BN_TRACE_LEVEL >= 3
+    TraceInstant(kSpanJobLocal, job_.Source());
+#endif
   }
 }
 
@@ -53,8 +58,13 @@ void JobRun::Cancel() noexcept {
     return;
   }
   if (Submitted()) {
-    BN_TRACE_PROFILE_SCOPE(kSpanJobCancel);
+#if BN_TRACE_LEVEL >= 3
+    const auto start = TraceNow();
+#endif
     executor_.Cancel();
+#if BN_TRACE_LEVEL >= 3
+    TraceSpanSince(kSpanJobCancel, start, job_.Source());
+#endif
   }
   canceled.Add();
   Finish();
@@ -63,7 +73,7 @@ void JobRun::Cancel() noexcept {
 void JobRun::Finish() noexcept {
 #if BN_TRACE_LEVEL >= 3
   if (Waiting()) {
-    TraceSpanSince(kSpanJobWait, waitingSince_);
+    TraceSpanSince(kSpanJobWait, waitingSince_, job_.Source());
   }
 #endif
   state_ = State::kIdle;

@@ -25,7 +25,7 @@ RefreshTrials SystemRefreshTrials() noexcept { return SystemDevice().trials; }
 // trial leaves the device's defaults in force. No trial shows another chapter
 // with a fast refresh, so "both" is the X4's own policy with a half refresh there.
 RefreshPolicy RefreshFor(const DeviceConfig& device, std::string_view trial) noexcept {
-  if (device.trials.profile == nullptr ||
+  if (device.trials.profile == nullptr || !device.trials.policy ||
       (trial != "baseline" && trial != "books" && trial != "turns" && trial != "both")) {
     return device.defaults;
   }

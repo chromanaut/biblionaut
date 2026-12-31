@@ -66,7 +66,11 @@ TEST(DeviceProfile, ExposesOnlyTheTrialsValidatedOnEachPort) {
   }
   EXPECT_STREQ(bn::hw::kPaperS3Config.trials.profile, "papers3");
   EXPECT_FALSE(bn::hw::kPaperS3Config.trials.pressure);
-  EXPECT_EQ(bn::hw::kMetalio4PlusConfig.trials.profile, nullptr);
+  EXPECT_STREQ(bn::hw::kMetalio4PlusConfig.trials.profile, "metalio4plus");
+  EXPECT_FALSE(bn::hw::kMetalio4PlusConfig.trials.pressure);
+  EXPECT_FALSE(bn::hw::kMetalio4PlusConfig.trials.sleep);
+  EXPECT_FALSE(bn::hw::kMetalio4PlusConfig.trials.policy);
+  EXPECT_TRUE(bn::hw::kT5Config.trials.sleep);
   EXPECT_EQ(bn::hw::kUnknownConfig.trials.profile, nullptr);
 }
 

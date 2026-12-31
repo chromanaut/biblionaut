@@ -2,10 +2,12 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
 #include <random>
+#include <span>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -16,6 +18,9 @@
 #include "core/inflate.h"
 #include "core/work_slice.h"
 #include "desktop/job_worker.h"
+#include "draw/dither.h"
+#include "draw/dither_jobs.h"
+#include "draw/row_sink.h"
 #include "epub/xml.h"
 #include "job_fakes.h"
 #include "storage_fakes.h"
@@ -189,6 +194,113 @@ TEST(XmlJobs, WaitingDoesNotPollAgainOrReadTheCard) {
     EXPECT_FALSE(book.file.Failed());
   }
   EXPECT_EQ(worker.canceled, 1U);
+}
+
+// Keep a real batch in the slot, even when the worker has already finished.
+// The other client must never wait for it, collect it or cancel it.
+class SharedWorker final : public bn::core::JobExecutor {
+ public:
+  bool Submit(bn::core::Job& job) noexcept override {
+    if (!worker_.Submit(job)) {
+      ++refused;
+      return false;
+    }
+    ++accepted;
+    return true;
+  }
+  bool Advance() noexcept override { return worker_.Advance(); }
+  void Cancel() noexcept override {
+    ++canceled;
+    worker_.Cancel();
+  }
+  unsigned accepted = 0;
+  unsigned refused = 0;
+  unsigned canceled = 0;
+
+ private:
+  bn::hw::DesktopJobWorker worker_;
+};
+
+struct Rows final : bn::draw::RowSink {
+  static constexpr std::size_t kWidth = 512;
+  static constexpr std::size_t kHeight = 16;
+  std::array<std::array<std::uint8_t, kWidth>, kHeight> expected{};
+  unsigned count = 0;
+
+  void Row(std::uint32_t y, std::span<const std::uint8_t> gray) noexcept override {
+    ASSERT_EQ(y, count);
+    ASSERT_LT(y, expected.size());
+    EXPECT_TRUE(std::ranges::equal(gray, expected[y]));
+    ++count;
+  }
+};
+
+TEST(XmlJobs, SharesOneWorkerWithPicturesThroughRejectionCancellationAndReuse) {
+  SharedWorker worker;
+  std::mt19937 random(127);  // NOLINT(bugprone-random-generator-seed): replay the same interruptions.
+  for (unsigned round = 0; round < 24; ++round) {
+    SCOPED_TRACE(round);
+    Book book;
+    const bool bad = round % 6 == 0;
+    book.Open(true, bad);
+    const auto accepted = worker.accepted;
+    const auto refused = worker.refused;
+    const auto canceled = worker.canceled;
+    bn::draw::Ditherer serial;
+    bn::draw::Ditherer parallel;
+    std::array<std::int16_t, bn::draw::Ditherer::ErrorsFor(Rows::kWidth)> a{};
+    auto b = a;
+    Rows rows;
+    bn::draw::DitherJobs picture(worker);
+    ASSERT_TRUE(serial.Begin(Rows::kWidth, 4, a));
+    ASSERT_TRUE(parallel.Begin(Rows::kWidth, 4, b));
+    ASSERT_TRUE(picture.Begin(parallel, Rows::kWidth, Rows::kHeight));
+    const auto fill = [&] {
+      for (auto& row : rows.expected) {
+        for (auto& pixel : row) {
+          pixel = static_cast<std::uint8_t>(random());
+        }
+        picture.Push(row);
+        ASSERT_TRUE(serial.Row(row));
+      }
+    };
+
+    if (round % 3 == 0) {
+      // The whole XML read, including a bad CRC, must finish locally.
+      fill();
+      book.Read(worker, bad, true);
+      ASSERT_GT(worker.refused, refused);
+      ASSERT_EQ(worker.accepted, accepted + 1);
+      ASSERT_EQ(worker.canceled, canceled);
+    } else {
+      XmlJobs xml(worker);
+      ASSERT_TRUE(xml.Start(book.reader, book.parser));
+      // Stop at submission. Polling again could release the slot.
+      for (unsigned calls = 0; calls < 8 && worker.accepted == accepted; ++calls) {
+        ASSERT_EQ(xml.Prepare(), XmlJobs::Next::kMore);
+      }
+      ASSERT_EQ(worker.accepted, accepted + 1);
+      fill();
+      ASSERT_EQ(worker.refused, refused + 1);
+      const auto steps = static_cast<unsigned>(random() % Rows::kHeight);
+      for (unsigned i = 0; i < steps; ++i) {
+        ASSERT_TRUE(picture.Advance(true, rows));
+      }
+      if (round % 3 == 1) {
+        picture.Cancel();
+        ASSERT_EQ(worker.canceled, canceled);
+        xml.Stop();
+        ASSERT_EQ(worker.canceled, canceled + 1);
+        continue;
+      }
+      xml.Stop();
+      ASSERT_EQ(worker.canceled, canceled + 1);
+    }
+    while (picture.Advance(true, rows)) {
+      std::this_thread::yield();
+    }
+    EXPECT_EQ(rows.count, Rows::kHeight);
+  }
 }
 
 TEST(XmlJobs, BusyWorkerKeepsItsOtherJob) {

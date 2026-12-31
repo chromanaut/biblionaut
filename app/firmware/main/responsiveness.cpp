@@ -32,21 +32,21 @@ constexpr std::array<std::string_view, 15> kCases = {"idle",   "forward", "rever
                                                      "reflow", "sleep",   "wake",     "advance", "retreat",
                                                      "rock",   "paced",   "boundary", "cover",   "follow"};
 
-// The fixture and default Noto fonts give chapter two six pages at these
-// panel sizes and seven at the other sizes in the suite.
-bool SixPages(core::DisplaySize panel) noexcept {
-  return (panel.width == 960 && panel.height == 540) || (panel.width == 768 && panel.height == 552);
+// Chapter two of the fixture at the default Noto size and margins.
+// The runner checks the individual page starts for each device.
+unsigned TextPages(core::DisplaySize panel) noexcept {
+  if (panel.width == 1216 && panel.height == 684) {
+    return 4;
+  }
+  return (panel.width == 960 && panel.height == 540) || (panel.width == 768 && panel.height == 552) ? 6 : 7;
 }
 
-std::string_view Turns(std::string_view scenario, bool sixPages) noexcept {
-  if (scenario == "advance") {
-    return sixPages ? "DDDDD" : "DDDDDD";
+std::string_view Turns(std::string_view scenario, unsigned pages) noexcept {
+  if (scenario == "advance" || scenario == "boundary") {
+    return std::string_view("DDDDDDD").substr(0, scenario == "boundary" ? pages : pages - 1);
   }
   if (scenario == "retreat") {
-    return sixPages ? "UUUUU" : "UUUUUU";
-  }
-  if (scenario == "boundary") {
-    return sixPages ? "DDDDDD" : "DDDDDDD";
+    return std::string_view("UUUUUU").substr(0, pages - 1);
   }
   if (scenario == "cover") {
     return "DUU";
@@ -70,6 +70,10 @@ bool SendLoss(reader::App& app) noexcept {
   core::Gauge lost("stream_lost", metrics);
   dropped.Set(tracer->DroppedCount());
   lost.Set(app.Stream().LostFrames());
+#if defined(BN_PICTURE_JOBS) || defined(BN_IMPORT_JOBS)
+  core::Gauge stack("job_stack_free", metrics);
+  stack.Set(hw::JobStackFree());
+#endif
   return app.Stream().SendMetrics(metrics);
 }
 
@@ -128,6 +132,16 @@ bool Responsiveness::Prepare() noexcept {
   esp_rom_printf("BN-RESP device=%s wait_us=%u fast_books=%u fast_chapters=%u\n", trials.profile,
                  static_cast<unsigned>(policy.turnWaitUs), static_cast<unsigned>(policy.fastBookSelection),
                  static_cast<unsigned>(policy.fastChapters));
+#if defined(BN_PICTURE_JOBS) && defined(BN_IMPORT_JOBS)
+  constexpr auto kJobs = "both";
+#elif defined(BN_PICTURE_JOBS)
+  constexpr auto kJobs = "picture";
+#elif defined(BN_IMPORT_JOBS)
+  constexpr auto kJobs = "import";
+#else
+  constexpr auto kJobs = "serial";
+#endif
+  esp_rom_printf("BN-RESP jobs=%s\n", kJobs);
   esp_rom_printf("BN-RESP ready\n");
   std::array<char, 64> line{};
   std::size_t used = 0;
@@ -144,7 +158,7 @@ bool Responsiveness::Prepare() noexcept {
   if (!request.starts_with("BN-RESP cold ") && !request.starts_with("BN-RESP warm ")) {
     return false;
   }
-  sixPages_ = SixPages(hw::SystemDisplay().Size());
+  textPages_ = TextPages(hw::SystemDisplay().Size());
   cold_ = request.starts_with("BN-RESP cold ");
   request.remove_prefix(std::string_view("BN-RESP cold ").size());
   const auto space = request.find(' ');
@@ -153,6 +167,9 @@ bool Responsiveness::Prepare() noexcept {
     return false;
   }
   scenario_ = *found;
+  if (!trials.sleep && (scenario_ == "sleep" || scenario_ == "wake")) {
+    return false;
+  }
   request.remove_prefix(space + 1);
   constexpr std::string_view kPressure = " pressure";
   pressure_ = request.ends_with(kPressure);
@@ -208,6 +225,20 @@ bool Responsiveness::Attach(reader::App& app, reader::ScreenSwitcher* switcher) 
   if (switcher == nullptr) {
     return false;
   }
+  // A normal reader can fall back to serial work. A benchmark labeled
+  // with a missing client would compare the wrong configurations.
+#ifdef BN_PICTURE_JOBS
+  if (app.Device().jobs == nullptr) {
+    esp_rom_printf("BN-RESP rejected: picture worker unavailable\n");
+    return false;
+  }
+#endif
+#ifdef BN_IMPORT_JOBS
+  if (app.Device().importJobs == nullptr) {
+    esp_rom_printf("BN-RESP rejected: import worker unavailable\n");
+    return false;
+  }
+#endif
   switcher_ = switcher;
   switcher_->OpenFirstIfMissing();
   loop_ = xTaskGetCurrentTaskHandle();
@@ -304,7 +335,7 @@ bool Responsiveness::Finished(reader::App& app) noexcept {
       }
       // Visit the remaining text pages individually to populate the
       // history before measuring the trip back.
-      if (scenario_ == "retreat" && book.Shown() < (sixPages_ ? 7U : 8U)) {
+      if (scenario_ == "retreat" && book.Shown() < textPages_ + 1) {
         if (switcher_->Idle() && !Arm("D", 100'000)) {
           return fail();
         }
@@ -336,12 +367,7 @@ bool Responsiveness::Finished(reader::App& app) noexcept {
         return Arm("DU", delayUs_) ? false : fail();
       }
       if (scenario_ == "switch") {
-        // Light and Toggle light add two rows. Vibration adds one.
-        if (app.Device().light != nullptr) {
-          sequence_ = "CDDDDDCDC";
-        } else {
-          sequence_ = app.Device().haptics != nullptr ? "CDDDDCDC" : "CDDDCDC";
-        }
+        sequence_ = "C";
       } else if (scenario_ == "reflow") {
         sequence_ = "CDCDLBB";
       }
@@ -351,7 +377,7 @@ bool Responsiveness::Finished(reader::App& app) noexcept {
         break;
       }
       phase_ = Phase::kResult;
-      return Arm(Turns(scenario_, sixPages_), delayUs_, scenario_ == "paced" ? 300'000 : 40'000) ? false : fail();
+      return Arm(Turns(scenario_, textPages_), delayUs_, scenario_ == "paced" ? 300'000 : 40'000) ? false : fail();
     }
     case Phase::kFollow:
       // After the reversal, allow the same time for preparation on each
@@ -365,6 +391,25 @@ bool Responsiveness::Finished(reader::App& app) noexcept {
     case Phase::kSequence:
       if (!switcher_->Idle()) {
         return false;
+      }
+      if (sequence_.empty()) {
+        // Only the switch case pauses for a menu. Approach Books from
+        // the end, past any clock or Sleep row. Verify before choosing.
+        if (!book.MenuOpen() || book.ShownMenuMark() != 0) {
+          return fail();
+        }
+        const auto count = book.ShownMenuCount();
+        std::size_t up = 1;
+        while (up <= 3 && up <= count && book.ShownMenuLabel(count - up) != "Books") {
+          ++up;
+        }
+        if (up > 3 || up > count) {
+          return fail();
+        }
+        core::LogLine line;
+        line.Text("response: books up=").Number(up);
+        app.Stream().SendText(line.View());
+        sequence_ = std::string_view{"UUUCDC"}.substr(3 - up);
       }
       break;
     case Phase::kResult: {
@@ -395,7 +440,7 @@ bool Responsiveness::Finished(reader::App& app) noexcept {
     return fail();
   }
   sequence_.remove_prefix(1);
-  if (sequence_.empty()) {
+  if (sequence_.empty() && !(first && scenario_ == "switch")) {
     phase_ = Phase::kResult;
   }
   return false;

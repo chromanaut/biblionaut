@@ -404,7 +404,7 @@ jobs:
         run: brew install ninja ccache
 
       - name: Configure
-        run: cmake --preset threads
+        run: cmake --preset threads -DBN_TRACE_LEVEL=3
 
       - name: Build
         uses: ./.github/actions/build
@@ -435,9 +435,9 @@ jobs:
       matrix:
         # clang-tidy examines the portable parts in one build for each chip:
         # the X4 and X3's ESP32-C3, the T5's ESP32-S3 and the Metalio E-Ink
-        # 4 Plus's ESP32-S31. The runtime reader adds font code and changes
-        # reader definitions, so it also gets a full pass. The remaining
-        # builds share their chip's portable options.
+        # 4 Plus's ESP32-S31. The runtime font build and the two builds
+        # with both worker clients change the portable code, so each gets
+        # a full pass. The remaining builds share their chip's options.
         include:
           - name: X4 and X3
             options: ""
@@ -460,6 +460,11 @@ jobs:
             options: -DBN_T5_PANEL=ON -DBN_BOOK_VIEWER=ON
             board: t5
             tidy: --device-only
+          - name: T5, book viewer with jobs
+            options: -DBN_T5_PANEL=ON -DBN_BOOK_VIEWER=ON -DBN_PICTURE_JOBS=ON -DBN_IMPORT_JOBS=ON
+            variant: jobs
+            board: t5
+            tidy: ""
           - name: PaperS3
             options: ""
             board: papers3
@@ -476,6 +481,11 @@ jobs:
             options: -DBN_METALIO4PLUS_PANEL=ON -DBN_BOOK_VIEWER=ON
             board: metalio4plus
             tidy: --device-only
+          - name: Metalio E-Ink 4 Plus, book viewer with jobs
+            options: -DBN_METALIO4PLUS_PANEL=ON -DBN_BOOK_VIEWER=ON -DBN_PICTURE_JOBS=ON -DBN_IMPORT_JOBS=ON
+            variant: jobs
+            board: metalio4plus
+            tidy: ""
           - name: Eegoread A4
             options: ""
             board: eegoreada4

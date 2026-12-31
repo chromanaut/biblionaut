@@ -143,7 +143,7 @@
   /* Nothing records this. Kept so that no id is reused for something      */ \
   /* else.                                                                 */ \
   X(49, kInstantPanelFirstFrame, "panel_first_frame", "offset_us")            \
-  X(50, kSpanJobQueue, "job_queue", "")                                       \
+  X(50, kSpanJobQueue, "job_queue", "source")                                 \
   X(51, kSpanJobRun, "job_run", "steps")
 
 namespace bn::hw {

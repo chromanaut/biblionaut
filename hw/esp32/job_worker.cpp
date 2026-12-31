@@ -7,6 +7,7 @@
 #include <freertos/task.h>
 
 #include "core/job_worker.h"
+#include "core/metrics.h"
 #include "esp32/loop.h"
 #include "hw/trace_ids.h"
 
@@ -15,6 +16,8 @@ namespace bn::hw {
 namespace {
 
 static_assert(configNUMBER_OF_CORES == 2);
+
+core::Counter startFailures{"job_start_failures"};
 
 #ifdef BN_XML_WORKER
 // Expat callbacks and the inflater run on this stack.
@@ -27,6 +30,7 @@ constexpr unsigned kWorkerStack = 4096;
 class DeviceWorker final : public core::JobWorker {
  public:
   bool WakesLoop() const noexcept override { return true; }
+  unsigned StackFree() const noexcept { return task_ != nullptr ? uxTaskGetStackHighWaterMark(task_) : 0; }
   bool Start() noexcept {
     return task_ != nullptr ||
            xTaskCreatePinnedToCore(Run, "bn_jobs", kWorkerStack, this, tskIDLE_PRIORITY + 1, &task_, 1) == pdPASS;
@@ -51,7 +55,14 @@ class DeviceWorker final : public core::JobWorker {
   SemaphoreHandle_t done_ = xSemaphoreCreateBinaryStatic(&storage_);
 };
 
+DeviceWorker& Worker() noexcept {
+  static DeviceWorker worker;
+  return worker;
+}
+
 }  // namespace
+
+unsigned JobStackFree() noexcept { return Worker().StackFree(); }
 
 core::JobExecutor* SystemJobs([[maybe_unused]] JobUse use) noexcept {
 #ifndef BN_DITHER_WORKER
@@ -64,8 +75,12 @@ core::JobExecutor* SystemJobs([[maybe_unused]] JobUse use) noexcept {
     return nullptr;
   }
 #endif
-  static DeviceWorker worker;
-  return worker.Start() ? &worker : nullptr;
+  auto& worker = Worker();
+  if (!worker.Start()) {
+    startFailures.Add();
+    return nullptr;
+  }
+  return &worker;
 }
 
 }  // namespace bn::hw
@@ -74,6 +89,7 @@ core::JobExecutor* SystemJobs([[maybe_unused]] JobUse use) noexcept {
 
 namespace bn::hw {
 core::JobExecutor* SystemJobs(JobUse) noexcept { return nullptr; }
+unsigned JobStackFree() noexcept { return 0; }
 }  // namespace bn::hw
 
 #endif

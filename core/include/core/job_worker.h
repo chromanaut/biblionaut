@@ -58,7 +58,7 @@ class JobWorker : public JobExecutor {
   void Work([[maybe_unused]] SpanId queue, [[maybe_unused]] SpanId run) noexcept {
     if (const auto job = slot_.Take()) {
 #if BN_TRACE_LEVEL >= 3
-      TraceSpanSince(queue, queuedAt_);
+      TraceSpanSince(queue, queuedAt_, (*job)->Source());
       const std::uint32_t start = TraceNow();
       std::uint32_t steps = 0;
 #endif

@@ -14,6 +14,36 @@ This command replaces the application on the registered X4.
 tools/idf --device x4 -DBN_BOOK_VIEWER=ON -DBN_BOOK_TOUR=OFF -DBN_BOOK_RESPONSIVENESS=ON -DBN_TRACE_LEVEL=3 build flash
 ```
 
+## Comparing jobs
+
+Use a separate build directory and results directory for each set of options.
+For the same board, refresh settings, card, and books, compare these builds.
+
+| Mode | `BN_PICTURE_JOBS` | `BN_IMPORT_JOBS` |
+| --- | --- | --- |
+| `serial` | OFF | OFF |
+| `picture` | ON | OFF |
+| `import` | OFF | ON |
+| `both` | ON | ON |
+
+The X4 and X3 only support `serial`.
+Use `--expect-jobs both` (or another mode) with `run` to check the firmware before the first cache command.
+The runner rejects a mismatch or a missing mode.
+Older captures still replay, with the mode shown as unreported.
+A report requires one job configuration throughout.
+If a configured worker fails to start, the test firmware rejects the trial.
+The runner checks for unused worker stack space on every boot with a worker, including wake, and rejects work attributed to a disabled client.
+A cache hit can legitimately leave an enabled client with no work.
+Rotate the order of builds across repetitions and pair cold with warm trials within each build.
+
+The scheduling table covers each captured boot, including setup, whereas the action table starts after setup.
+Use the [job timings](turn-timing.md#slices-and-jobs) to check which work actually ran and how long cancellation took.
+The JSON retains timing distributions in microseconds and available memory samples.
+Compare input latency, panel lateness, canceled work, and the lowest available stack space together.
+Only compare equivalent page paths and cache states.
+A run can spend less time on the worker because it used cached results.
+The diagnostic stream does not measure energy.
+
 ## Comparing devices
 
 The same runner works on the X4, X3, T5, PaperS3, Metalio E-Ink 4, Eegoread A4, and A4 Lite.
@@ -23,21 +53,29 @@ The runner checks the banner and device profile before sending any cache command
 It records the settings in each trial and rejects mixed profiles in one report.
 Old plans without a device identify X4 captures.
 
-| Reader | Firmware build option | Runner option | Down presses to Books |
-| --- | --- | --- | ---: |
-| X4 | Default Xteink build | `--device x4` (default) | 3 |
-| X3 | Default Xteink build | `--device x3` | 3 |
-| T5 | `--board t5 -DBN_T5_PANEL=ON` | `--device t5` | 5 |
-| PaperS3 | `--board papers3 -DBN_PAPERS3_PANEL=ON` | `--device papers3` | 3 |
-| Metalio E-Ink 4 | `--board metalio4` | `--device metalio4` | 4 |
-| A4 | `--board eegoreada4` | `--device a4` | 5 |
-| A4 Lite | `--board eegoreada4` | `--device a4lite` | 3 |
+| Reader | Firmware build option | Runner option |
+| --- | --- | --- |
+| X4 | Default Xteink build | `--device x4` (default) |
+| X3 | Default Xteink build | `--device x3` |
+| T5 | `--board t5 -DBN_T5_PANEL=ON` | `--device t5` |
+| PaperS3 | `--board papers3 -DBN_PAPERS3_PANEL=ON` | `--device papers3` |
+| Metalio E-Ink 4 Plus | `--board metalio4plus -DBN_METALIO4PLUS_PANEL=ON` | `--device metalio4plus` |
+| Metalio E-Ink 4 | `--board metalio4` | `--device metalio4` |
+| A4 | `--board eegoreada4` | `--device a4` |
+| A4 Lite | `--board eegoreada4` | `--device a4lite` |
 
 The hardware port supplies the profile name and the experiments it accepts (`hw::SystemRefreshTrials()`).
 The A4 firmware selects its profile by the detected front light.
 The workload uses the panel dimensions to choose the number of turns for the fixture.
-With the default Noto fonts, chapter two fills six pages at 960 by 540 and 768 by 552, and seven on the other panels in the suite.
-The Metalio menu includes Vibration.
+With the default Noto fonts, chapter two fills four pages at 1216 by 684, six pages at 960 by 540 and 768 by 552, and seven on the other panels in the suite.
+For the ESP32-S31, follow the [Metalio 4 Plus panel instructions](metalio4plus.md#the-panel) and watch the display throughout.
+The Metalio 4 Plus always keeps its ordinary refresh policy, including in a job trial.
+The four text pages and 667 by 921 cover are expectations from a desktop run at 1216 by 684, pending a hardware check.
+The default suite omits sleep on this board, which requires a physical key to wake even on USB.
+An explicit sleep request fails before the runner opens the port.
+
+For the book switch, the firmware locates Books in the open menu and wraps upward past any clock and Sleep rows.
+The host checks those presses and the book that opened.
 The workload injects logical buttons even on a touch device.
 It measures the reader after input generation, excluding physical touch sampling.
 

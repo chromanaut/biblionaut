@@ -80,6 +80,7 @@ TEST(WorkSlice, ProfilesTheStopReasonAndStepCountOnlyAtLevelThree) {
 }
 
 struct Count final : bn::core::Job {
+  Count() noexcept : Job(bn::core::TracePart::kDraw) {}
   bool Step() noexcept override { return ++count < 5; }
   unsigned count = 0;
 };
@@ -135,10 +136,15 @@ TEST(JobRun, CountsEachJobAndOnlyWaitsWhenTheProducerNeedsTheResult) {
   EXPECT_EQ(CounterNow("jobs_completed") - completed, 1U);
   EXPECT_EQ(CounterNow("jobs_canceled") - canceled, 2U);
 
-  std::array<bn::core::TraceRecord, 12> records{};
-  ASSERT_EQ(trace.tracer.Drain(records), BN_TRACE_LEVEL >= 3 ? 6U : 0U);
+  std::array<bn::core::TraceRecord, 12> capture{};
+  ASSERT_EQ(trace.tracer.Drain(capture), BN_TRACE_LEVEL >= 3 ? 7U : 0U);
+  const auto records = std::span{capture}.subspan(1);
   if (BN_TRACE_LEVEL >= 3) {
     EXPECT_EQ(records[0].id, bn::hw::kSpanJobQueue);
+    EXPECT_EQ(capture.front().id, bn::core::kSpanJobLocal);
+    for (const auto index : {0U, 1U, 3U, 4U, 6U}) {
+      EXPECT_EQ(capture[index].arg, static_cast<unsigned>(bn::core::TracePart::kDraw));
+    }
     EXPECT_EQ(records[0].durationUs, 30U);
     EXPECT_EQ(records[1].id, bn::hw::kSpanJobRun);
     EXPECT_EQ(records[1].arg, 5U);

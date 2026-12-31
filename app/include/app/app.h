@@ -95,8 +95,12 @@ struct Services {
   std::uint16_t pixelsPerInch = 217;  // The default simulated panel.
 };
 
-// Trace records the application's ring holds: 4 KB.
+// The reader keeps its 4 KiB ring even in a profiling build.
+#ifdef BN_DESKTOP_PROFILE
+inline constexpr std::size_t kTraceRecordCount = 1024;
+#else
 inline constexpr std::size_t kTraceRecordCount = 256;
+#endif
 
 // The application. So far it owns the diagnostics: the tracer every part
 // records into, the stream that carries trace, log text and metrics to the

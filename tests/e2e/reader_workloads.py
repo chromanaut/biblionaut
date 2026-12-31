@@ -20,6 +20,30 @@ SAVED = "book: its place is saved, chapter 2 at 0+0, in 3 ms"
 
 
 class ReaderWorkloads(unittest.TestCase):
+    def test_scheduling_keeps_waits_separate_and_counts_local_work(self):
+        scheduling = suite["scheduling"]
+        def event(name, duration, **args):
+            return dict(ph="X", cat="hw" if name in ("job_queue", "job_run") else "core",
+                        tid=2, name=name, dur=duration, args=args)
+
+        sample = scheduling.summarize([
+            event("job_queue", 4, source=2), event("job_local", 0, source=3),
+            event("job_run", 19, steps=1), event("job_wait", 25, source=2),
+            event("job_queue", 1, source=3), event("job_run", 0, steps=0),
+            event("job_cancel", 2, source=3), event("slice_limit", 1),
+            event("job_queue", 5), event("job_run", 7), event("job_queue", 3, source=3)])
+        jobs = sample["jobs"]
+        self.assertEqual(jobs["import"]["run"]["total"], 19)
+        self.assertEqual(jobs["import"]["wait"]["max"], 25)
+        self.assertEqual(jobs["picture"]["run"]["n"], 1)
+        self.assertEqual(jobs["picture"]["queue"]["n"], 2)
+        self.assertEqual(jobs["picture"]["local"], 1)
+        self.assertEqual(jobs["picture"]["cancel"]["max"], 2)
+        self.assertEqual(jobs["unknown"]["run"]["max"], 7)
+        self.assertEqual(sample["timings_us"]["slice_limit"]["n"], 1)
+        self.assertEqual(scheduling.distribution(range(1, 101))["p95"], 95)
+        self.assertIn("picture", "\n".join(scheduling.table([("fixture", sample)])))
+
     def test_turns_by_boot(self):
         tables = suite["summaries"](SUMMARY + SUMMARY.replace("boot 1", "boot 2"))
         turns = suite["slow_turns"](TURN + "\n" + TURN.replace("boot=1", "boot=2"), tables)
@@ -32,6 +56,15 @@ class ReaderWorkloads(unittest.TestCase):
         with self.assertRaises(Failure):
             suite["summaries"](SUMMARY.replace("app_turn", "viewer_page"))
 
+    def test_library_requires_navigation_and_persistence(self):
+        logs = ["library: 24 books, the mark on 2", "library: 24 books, the mark on 1",
+                "book: 0.epub: 3 chapters,", COVER]
+        check = suite["check_path"]
+        check("library", [logs])
+        for bad in (logs[1:], logs + ["library: could not keep a title (card)"]):
+            with self.assertRaises(Failure):
+                check("library", [bad])
+
     def test_reading(self):
         check = suite["check_path"]
         third = NEXT.replace("1+2", "2+3")
@@ -41,7 +74,7 @@ class ReaderWorkloads(unittest.TestCase):
 
     def test_reflow_requires_a_page_after_the_change(self):
         check = suite["check_path"]
-        setting = "book: menu: Text: Sans, Small, Left, margin 9 px"
+        setting = "book: menu: Text: Noto Sans, Small, Left, margin 9 px"
         check("reflow", [[COVER, START, setting, START, SAVED]])
         with self.assertRaises(Failure):
             check("reflow", [[COVER, START, START, setting, SAVED]])

@@ -7,6 +7,8 @@ namespace bn::hw {
 struct RefreshTrials {
   const char* profile = nullptr;
   bool pressure = false;
+  bool policy = true;  // The workload may override the normal refresh policy.
+  bool sleep = true;   // The test can restart over USB without a key press.
 };
 
 RefreshTrials SystemRefreshTrials() noexcept;

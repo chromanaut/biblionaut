@@ -14,6 +14,9 @@ python tools/reader-workloads.py --repeat 3 --out build/workloads-baseline
 ```
 
 Use `--tools` to select another configured build directory.
+At level 3 the desktop trace buffer holds 1,024 records to cover bursts of title and cover lookups on a fast filesystem.
+The firmware retains its 256 records.
+Lost records invalidate a run on either platform.
 Return to `-DBN_TRACE_LEVEL=2` when configuring this build for ordinary use.
 The output directory must be new.
 Without `--out`, the script makes a unique directory under the build.
@@ -26,6 +29,21 @@ To repeat just the two workloads that depend most on when a press arrives, run t
 python tools/reader-workloads.py --scenario burst --scenario ahead --repeat 3
 ```
 
+## Comparing jobs
+
+Run `python tools/reader-workloads.py --jobs all --repeat 4 --out build/jobs` to rotate the serial, picture, import, and combined modes through each position in the order.
+Use `--jobs serial` (the default), `picture`, `import`, or `both` to select one mode.
+Each mode gets a new card, including its own pair of cold and warm picture runs.
+The simulated X4 supplies screen geometry and memory settings.
+The optional worker runs on a host thread, which a physical X4 cannot do.
+
+Compare the same case and boot across runs.
+The [scheduling table](turn-timing.md#slices-and-jobs) shows observed work separately from the mode requested in `results.json`.
+A worker can be enabled without an eligible batch, for example on a cache hit.
+The script records timings, counts, and available memory samples by boot.
+Check the sample counts before comparing percentiles.
+The host does not model a device's card latency, contention with the panel task, or energy use.
+
 ## What each pass does
 
 The script runs the cases one at a time on a simulated X4 with the display sped up tenfold.
@@ -35,6 +53,7 @@ A new pass starts over with empty caches.
 
 | Scenario | Book | What the script checks |
 | --- | --- | --- |
+| `library` | Twelve pairs of the two *Alice* editions | List 24 books, move to the second row and back, and open the first book. |
 | `reading` | Gutenberg *Alice* | Turn two pages forward and two back in the second chapter and save the starting place. |
 | `burst` | The same *Alice* | Reverse direction with presses 40 ms apart, see forward movement and return to the starting page, and save it. |
 | `ahead` | Standard Ebooks *Moby-Dick* | Observe background import and navigate to the next chapter and back. |

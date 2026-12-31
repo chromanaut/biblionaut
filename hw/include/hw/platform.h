@@ -44,6 +44,10 @@ core::Clock& SystemClock() noexcept;
 enum class JobUse : std::uint8_t { kPictures, kImports };
 core::JobExecutor* SystemJobs(JobUse use = JobUse::kPictures) noexcept;
 
+// Minimum stack bytes left on the device worker. Sample outside timed work
+// and only after a successful SystemJobs call. Zero on the desktop.
+unsigned JobStackFree() noexcept;
+
 // The lock and task numbering the tracer uses on this device.
 core::TraceSync& SystemTraceSync() noexcept;
 

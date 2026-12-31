@@ -1,15 +1,33 @@
 #pragma once
 
+#include "core/trace.h"
+
 namespace bn::core {
 
 // A bounded piece of work. Each step must return promptly, and returns true
 // if there is more. The executor can stop between any two steps.
 class Job {
  public:
+  // Label a batch by the part submitting it, only in profiling builds.
+  constexpr Job() noexcept = default;
+  explicit constexpr Job([[maybe_unused]] TracePart part) noexcept {
+#if BN_TRACE_LEVEL >= 3
+    part_ = part;
+#endif
+  }
+
+#if BN_TRACE_LEVEL >= 3
+  unsigned Source() const noexcept { return static_cast<unsigned>(part_); }
+#endif
   virtual bool Step() noexcept = 0;
 
  protected:
   ~Job() = default;
+
+#if BN_TRACE_LEVEL >= 3
+ private:
+  TracePart part_ = TracePart::kCore;
+#endif
 };
 
 // One producer, one outstanding job. The caller owns scheduling policy.

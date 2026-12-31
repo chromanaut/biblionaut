@@ -39,6 +39,8 @@ void DesktopJobWorker::Run() noexcept {
   }
 }
 
+unsigned JobStackFree() noexcept { return 0; }
+
 core::JobExecutor* SystemJobs(JobUse use) noexcept {
   // NOLINTNEXTLINE(concurrency-mt-unsafe): the simulator leaves the environment alone.
   const char* enabled = std::getenv(use == JobUse::kPictures ? "BN_PICTURE_JOBS" : "BN_IMPORT_JOBS");

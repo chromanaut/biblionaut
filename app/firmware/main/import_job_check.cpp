@@ -250,5 +250,6 @@ extern "C" void app_main() {
       }
     }
   }
+  esp_rom_printf("jobs: stack_free=%u\n", bn::hw::JobStackFree());
   esp_rom_printf("jobs: %s\n", good ? "passed" : "FAILED");
 }

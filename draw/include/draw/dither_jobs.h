@@ -8,6 +8,7 @@
 #include "core/clock.h"
 #include "core/job.h"
 #include "core/job_run.h"
+#include "core/trace.h"
 #include "draw/dither.h"
 #include "draw/row_sink.h"
 
@@ -49,7 +50,7 @@ class DitherJobs {
   using Buffer = std::array<std::uint8_t, kBytes>;
 
   struct Batch final : core::Job {
-    explicit Batch(core::Clock* timer) noexcept : clock(timer) {}
+    explicit Batch(core::Clock* timer) noexcept : Job(core::TracePart::kDraw), clock(timer) {}
     bool Step() noexcept override;
     core::Clock* clock;
     Ditherer* ditherer = nullptr;

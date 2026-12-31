@@ -7,6 +7,7 @@
 #include "core/byte_source.h"
 #include "core/job.h"
 #include "core/job_run.h"
+#include "core/trace.h"
 #include "core/work_slice.h"
 #include "epub/xml.h"
 #include "epub/xml_batch.h"
@@ -48,6 +49,7 @@ class XmlJobs {
   static constexpr std::size_t kEvents = 4096;
   using Events = std::array<std::uint8_t, kEvents>;
   struct Batch final : core::Job {
+    Batch() noexcept : Job(core::TracePart::kEpub) {}
     bool Step() noexcept override;
     XmlParser* parser = nullptr;
     Events* memory = nullptr;

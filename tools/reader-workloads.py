@@ -18,6 +18,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.dont_write_bytecode = True
+sys.path.insert(0, str(ROOT / "tools"))
+import scheduling  # noqa: E402
 sys.path.insert(0, str(ROOT / "tests" / "e2e"))
 from support import Failure, environment_with, expect, run  # noqa: E402
 
@@ -29,13 +31,14 @@ OPEN = "500:confirm"
 TEXT = OPEN + ",1300:down"
 # Each entry gives the books in library order, the input script and the run length.
 CASES = {
+    "library": ([ALICE, PICTURES] * 12, "800:down,1450:up,2100:confirm", 3400),
     "reading": ([ALICE], TEXT + ",1900:down,2500:down,3100:up,3700:up", 4800),
     "burst": ([ALICE], TEXT + ",1900:down:20,1940:down:20,1980:up:20,2020:up:20", 3200),
     "ahead": ([MOBY], OPEN + ",2800:right,3400:left", 4600),
     "pictures": ([PICTURES], OPEN, 2100),
     "reflow": ([ALICE], TEXT + ",1900:confirm,2170:down,2440:confirm,2710:right,2980:down,"
                "3250:left,3520:down,3790:down,4060:right,4330:back,4600:back", 5700),
-    "switch": ([ALICE, PICTURES], OPEN + ",1400:confirm,1750:down,2100:down,2450:down,"
+    "switch": ([ALICE, PICTURES], OPEN + ",1400:confirm,2100:up,"
                "2800:confirm,3150:down,3500:confirm", 4800),
     "sleep": ([ALICE], OPEN + ",1350:down,1900:power:1000,3550:power:1000", 5500),
 }
@@ -59,6 +62,13 @@ def check_path(name: str, boots: list[list[str]]) -> str:
                and all(page.startswith("2:") for page in pages[1:]),
                f"did not return to the start of the second chapter: {pages}")
         expect(saved and saved[-1] == pages[-1], f"unexpected saved places: {saved}")
+    if name == "library":
+        marks = [int(m[1]) for line in lines if (m := re.match(r"library: 24 books, the mark on (\d+)", line))]
+        expect(2 in marks and marks[-1] == 1 and any(line.startswith("book: 0.epub:") for line in lines),
+               f"unexpected library navigation: {marks}")
+        expect(not any(line.startswith(("library: could not keep", "library: the card failed")) for line in lines),
+               "library index error")
+        return "24 books, second row and back"
     if name == "reading":
         expect(len(pages) == 6 and len(set(pages[1:4])) == 3 and pages[4:] == [pages[2], pages[1]],
                f"unexpected page sequence: {pages}")
@@ -84,7 +94,7 @@ def check_path(name: str, boots: list[list[str]]) -> str:
         expect(any(source in line for line in pictures), f"expected {source}: {pictures}")
         return source
     if name == "reflow":
-        changed = "menu: Text: Sans, Small, Left, margin 9 px"
+        changed = "menu: Text: Noto Sans, Small, Left, margin 9 px"
         setting = next((i for i, line in enumerate(lines) if changed in line), None)
         expect(setting is not None and len(pages) >= 3 and positions(lines[setting + 1:], PAGE),
                "missing changed text settings or redrawn page")
@@ -154,6 +164,7 @@ def analyze(name: str, folder: Path) -> dict:
             "imports": sum(bool(re.match(r"book: chapter \d+ imported in ", line)) for line in lines),
             "cache_hits": sum(line.startswith("book: picture ") and "from the cache" in line for line in lines),
             "spans": table, "slow_turns": turns[boot],
+            "scheduling": scheduling.summarize(e for e in events if e["pid"] == pid),
         })
     outcome = check_path(name, logs)
     if name in ("reading", "burst"):
@@ -174,13 +185,17 @@ def invoke(command: list, env: dict | None = None) -> subprocess.CompletedProces
     return result
 
 
-def capture(build: Path, folder: Path, card: Path, name: str, inputs: str, duration: int) -> dict:
+def capture(build: Path, folder: Path, card: Path, name: str, inputs: str, duration: int, mode: str) -> dict:
     suffix = ".exe" if os.name == "nt" else ""
     app = build / "app/desktop" / ("biblionaut-desktop" + suffix)
     trace = build / "tools/trace" / ("bn-trace" + suffix)
     binary = folder / "trace.bin"
     settings = {"BN_BOOK": build / "fonts/fonts.bnfn", "BN_STORAGE": card, "BN_SERIAL_OUT": binary,
                 "BN_DEVICE": "x4", "BN_DISPLAY_SPEED": 10, "BN_INPUT": inputs}
+    if mode in ("both", "picture"):
+        settings["BN_PICTURE_JOBS"] = 1
+    if mode in ("both", "import"):
+        settings["BN_IMPORT_JOBS"] = 1
     if name == "sleep":
         settings["BN_ON_BATTERY"] = 1
     app_run = invoke([app, "--run-ms", duration], environment_with(settings))
@@ -194,13 +209,13 @@ def capture(build: Path, folder: Path, card: Path, name: str, inputs: str, durat
     return analyze(name, folder)
 
 
-def run_case(build: Path, output: Path, case: str, trial: int) -> list[dict]:
+def run_case(build: Path, output: Path, case: str, trial: int, mode: str) -> list[dict]:
     books, inputs, duration = CASES[case]
     results = []
     # Only the two picture runs share derived files. Both start in the library.
     with tempfile.TemporaryDirectory() as temporary:
         for name in (["pictures-cold", "pictures-warm"] if case == "pictures" else [case]):
-            label = f"{trial:02}-{name}"
+            label = f"{trial:02}-{name}" + ("" if mode == "serial" else f"-{mode}")
             print(f"Running {label}", flush=True)
             folder = output / label
             folder.mkdir()
@@ -213,10 +228,10 @@ def run_case(build: Path, output: Path, case: str, trial: int) -> list[dict]:
                     source = Path(temporary) / "pictures-cold/.biblionaut" / cache
                     if source.exists():
                         shutil.copytree(source, card / ".biblionaut" / cache)
-            result = {"run": label, "case": name, "books": books, "inputs": inputs, "duration_ms": duration}
+            result = {"run": label, "jobs": mode, "case": name, "books": books, "inputs": inputs, "duration_ms": duration}
             results.append(result)
             try:
-                result.update(capture(build, folder, card, name, inputs, duration))
+                result.update(capture(build, folder, card, name, inputs, duration, mode))
             except (Failure, OSError, ValueError, KeyError, TypeError, IndexError, subprocess.TimeoutExpired) as error:
                 result["error"] = str(error)
                 print(f"{label} failed: {error}", file=sys.stderr)
@@ -265,6 +280,8 @@ def report(data: dict) -> str:
                 top = f"{longest['start_us']} | {operation} ({us})"
             work.append(f"{start} {result['outcome']} | {len(boot['pages'])} | {boot['drawn_ahead']} | "
                         f"{boot['imports']} | {boot['cache_hits']} | {top} |")
+    work.extend(scheduling.table((f"{r['run']} / {b['boot']}", b["scheduling"])
+                                 for r in data["runs"] for b in r.get("boots", [])))
     errors = [f"- {r['run']} failed: {r['error']}" for r in data["runs"] if "error" in r]
     if navigation:
         lines.extend(["", "## Within the chapter", "",
@@ -283,9 +300,12 @@ def main() -> int:
     parser.add_argument("--out", type=Path, help="new results folder (default: unique folder in the build)")
     parser.add_argument("--repeat", type=int, default=1, help="number of independent runs of each workload")
     parser.add_argument("--scenario", choices=CASES, action="append", help="run only this scenario (repeatable)")
+    parser.add_argument("--jobs", choices=(*scheduling.MODES, "all"), default="serial",
+                        help="worker use, or all four modes in rotating order")
     args = parser.parse_args()
     if args.repeat < 1:
         parser.error("--repeat must be positive")
+    modes = scheduling.MODES if args.jobs == "all" else (args.jobs,)
     build = args.tools.resolve()
     scenarios = list(dict.fromkeys(args.scenario or CASES))
     fonts = build / "fonts/fonts.bnfn"
@@ -310,9 +330,11 @@ def main() -> int:
             output = Path(tempfile.mkdtemp(prefix="workloads-", dir=build))
         for trial in range(1, args.repeat + 1):
             for case in scenarios:
-                data["runs"].extend(run_case(build, output, case, trial))
-                (output / "results.json").write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
-                (output / "report.md").write_text(report(data), encoding="utf-8")
+                offset = (trial - 1) % len(modes)
+                for mode in modes[offset:] + modes[:offset]:
+                    data["runs"].extend(run_case(build, output, case, trial, mode))
+                    (output / "results.json").write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+                    (output / "report.md").write_text(report(data), encoding="utf-8")
         print(output / "report.md")
         return int(any("error" in result for result in data["runs"]))
     except (OSError, Failure) as error:

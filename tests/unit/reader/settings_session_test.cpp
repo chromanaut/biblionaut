@@ -1,4 +1,4 @@
-#include "reader/settings_session.h"
+#include "settings/settings_session.h"
 
 #include <gtest/gtest.h>
 
@@ -10,6 +10,7 @@
 #include <string_view>
 #include <vector>
 
+#include "books/card_paths.h"
 #include "core/light.h"
 #include "core/slot_file.h"
 #include "core/storage.h"
@@ -17,9 +18,8 @@
 #include "draw/font.h"
 #include "layout/reading_choices.h"
 #include "light_fakes.h"
-#include "reader/card_paths.h"
-#include "reader/reader_settings.h"
-#include "reader/settings_file.h"
+#include "settings/reader_settings.h"
+#include "settings/settings_file.h"
 #include "storage_fakes.h"
 #include "stream_fakes.h"
 #include "trace_fakes.h"

@@ -16,6 +16,24 @@
 #if defined(BN_PICTURE_JOBS) || defined(BN_IMPORT_JOBS)
 #include "core/job.h"
 #endif
+#include "books/book_note.h"
+#include "books/book_notes.h"
+#include "books/book_page.h"
+#include "books/book_progress.h"
+#include "books/book_shelf.h"
+#include "books/book_tour.h"
+#include "books/card_paths.h"
+#include "books/displayed_page.h"
+#include "books/footnote.h"
+#include "books/footnote_range.h"
+#include "books/foreground_import.h"
+#include "books/import_ahead.h"
+#include "books/menu_contents.h"
+#include "books/page_finder.h"
+#include "books/page_history.h"
+#include "books/page_route.h"
+#include "books/reading_stats.h"
+#include "books/shelf_importer.h"
 #include "core/memory_probe.h"
 #include "core/power.h"
 #include "core/storage.h"
@@ -27,39 +45,21 @@
 #include "layout/face_measure.h"
 #include "layout/face_setting.h"
 #include "layout/hyphenator.h"
-#include "reader/battery_level.h"
 #include "reader/book_menu.h"
-#include "reader/book_note.h"
-#include "reader/book_notes.h"
-#include "reader/book_page.h"
-#include "reader/book_progress.h"
-#include "reader/book_shelf.h"
-#include "reader/book_tour.h"
-#include "reader/card_paths.h"
-#include "reader/device_settings.h"
-#include "reader/displayed_page.h"
-#include "reader/footnote.h"
-#include "reader/footnote_range.h"
-#include "reader/foreground_import.h"
-#include "reader/import_ahead.h"
 #include "reader/import_memory.h"
-#include "reader/menu_contents.h"
 #include "reader/page_chrome.h"
 #include "reader/page_drawer.h"
-#include "reader/page_finder.h"
-#include "reader/page_history.h"
 #include "reader/page_memory.h"
 #include "reader/page_preparation.h"
-#include "reader/page_route.h"
 #include "reader/panel_recovery.h"
-#include "reader/reader_settings.h"
 #include "reader/reading_progress.h"
-#include "reader/reading_stats.h"
-#include "reader/settings_session.h"
-#include "reader/shelf_importer.h"
 #include "reader/sleep_drawer.h"
 #include "reader/viewer_diagnostics.h"
 #include "reader/viewer_sleep.h"
+#include "settings/battery_level.h"
+#include "settings/device_settings.h"
+#include "settings/reader_settings.h"
+#include "settings/settings_session.h"
 #include "ui/actions.h"
 #include "ui/desk.h"
 #include "ui/glyph_panel.h"
@@ -71,9 +71,9 @@
 namespace bn::reader {
 
 // What the application shows in place of the test pattern when it is asked to
-// show a book (ViewBook(), reader/viewers.h): the EPUBs in the card's /books,
+// show a book (ViewBook(), app/viewers.h): the EPUBs in the card's /books,
 // from the bundles that it makes of them (epub/bundle.h,
-// reader/book_shelf.h), one page at a time, laid out in the faces of the
+// books/book_shelf.h), one page at a time, laid out in the faces of the
 // fonts image as a book's styles request (layout/face_setting.h).
 //
 // The actions (ui/actions.h) move through it:
@@ -95,7 +95,7 @@ namespace bn::reader {
 // the list's title. The marked row has an outline around it, and the option
 // in force is in bold. reader::BookMenu holds its lists and its page for the
 // text, and passes each choice to the viewer (BookMenu::Owner); the device's
-// settings among them are those of any screen (reader/device_menu.h). The viewer
+// settings among them are those of any screen (settings/device_menu.h). The viewer
 // applies a chosen option at once, and shows the menu again with the new
 // choice. The menu passes on what the reader chooses on the Text page only
 // while the panel is at rest (BookMenu::Apply()), because the panel may be
@@ -122,7 +122,7 @@ namespace bn::reader {
 // before it: the same page, or, where a choice changes how pages are laid out,
 // the page about the place where that page began.
 //
-// reader::BookShelf (reader/book_shelf.h) lists and opens the books, and keeps
+// reader::BookShelf (books/book_shelf.h) lists and opens the books, and keeps
 // where each was left. The viewer saves the place of a page in a separate file
 // for each book, named after the bundle, in the folder's .places
 // (epub/place_file.h). It saves the place once a page has been shown, including
@@ -145,7 +145,7 @@ namespace bn::reader {
 // page before its first page is the last page of the previous chapter.
 //
 // When a book has no bundle that the viewer can use, the shelf importer
-// (reader/shelf_importer.h) makes one from its EPUB with reader::BookImporter
+// (books/shelf_importer.h) makes one from its EPUB with reader::BookImporter
 // as the book is opened, with none of its chapters imported
 // yet, and the viewer then opens the book like any other. This happens for an
 // EPUB with no bundle yet; for a bundle of another version of the format, or a
@@ -160,7 +160,7 @@ namespace bn::reader {
 // menu on that note makes the viewer try again.
 //
 // When the viewer reaches a document that has not been imported yet, the shelf
-// importer (reader/shelf_importer.h) imports it, starting with the chapter
+// importer (books/shelf_importer.h) imports it, starting with the chapter
 // that holds the place where a book was left, and the finder then looks for
 // its page again. The importer reads the chapter from the book's EPUB, if the
 // EPUB has the length that the bundle records and its ZIP directory has the
@@ -195,7 +195,7 @@ namespace bn::reader {
 // The viewer also imports chapters ahead, while the reader reads the page
 // shown: once the panel is at rest, nothing else is left to do ahead, and no
 // press has come for kImportAheadAfterUs since the last press or page.
-// reader::ImportAheadChooser (reader/import_ahead_chooser.h) chooses the
+// reader::ImportAheadChooser (books/import_ahead_chooser.h) chooses the
 // chapter: the nearest that has not been imported, as far as ImportReach
 // allows. The viewer imports it a step at a time and shows no note, and keeps
 // the importer, with the EPUB open, from one chapter to the next
@@ -243,7 +243,7 @@ namespace bn::reader {
 // alignment, empties the history. Where the history has no such page, the
 // finder fills the page before upward, as it does a page that was never shown.
 //
-// reader::PageFinder (reader/page_finder.h) finds and lays out a page, and also
+// reader::PageFinder (books/page_finder.h) finds and lays out a page, and also
 // finds the notes. It fills the page down from the line after the page shown,
 // uses the page shown before it as it was, fills the page up to the line before
 // it, or, where the size or the face has changed, finds the page about the
@@ -260,7 +260,7 @@ namespace bn::reader {
 // The viewer makes each picture that the drawer placed on the page, at the size
 // that the page shows it, from the book's EPUB, unless the picture cache has
 // it. It writes the picture's rows into the page's bands as it makes them
-// (reader/page_pictures.h). The viewer logs a line about what happened to each
+// (books/page_pictures.h). The viewer logs a line about what happened to each
 // picture, and one about what it did not draw on the page for lack of room.
 //
 // Nothing here waits. Tick() works for about kSliceUs and returns: the viewer
@@ -455,7 +455,7 @@ class BookViewer final : public ui::Screen, private BookMenu::Owner, private Dev
   BookViewer(const BookViewer&) = delete;
   BookViewer& operator=(const BookViewer&) = delete;
 
-  // Makes the viewer move through the books by itself (reader/book_tour.h). The
+  // Makes the viewer move through the books by itself (books/book_tour.h). The
   // viewer times each page from when the tour requested it, as it times a page
   // that a button requests from the press. Once the tour is done, the buttons
   // work as usual. Call before Start().

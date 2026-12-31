@@ -1,4 +1,4 @@
-#include "reader/workspace.h"
+#include "books/workspace.h"
 
 #include <gtest/gtest.h>
 
@@ -8,16 +8,16 @@
 #include <limits>
 #include <string>
 
+#include "books/book_importer.h"
+#include "books/book_shelf.h"
+#include "books/card_paths.h"
+#include "books/page_pictures.h"
+#include "books/shelf_importer.h"
 #include "draw/picture_size.h"
 #include "epub/character_set.h"
 #include "epub/memory_budget.h"
 #include "epub/package.h"
-#include "reader/book_importer.h"
-#include "reader/book_shelf.h"
-#include "reader/card_paths.h"
 #include "reader/page_memory.h"
-#include "reader/page_pictures.h"
-#include "reader/shelf_importer.h"
 #include "reader/workspace_sizes.h"
 #include "storage_fakes.h"
 #include "test_books.h"

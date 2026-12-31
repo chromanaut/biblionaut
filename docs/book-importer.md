@@ -1,6 +1,6 @@
 # Importing a book
 
-`reader/book_importer.h` imports a book on the device.
+`books/book_importer.h` imports a book on the device.
 It builds the [bundle](bundle.md) of an EPUB, and imports the documents of the EPUB's spine into the bundle as chapters ([Importing a chapter](chapter-import.md)), one at a time and in any order that the caller requests.
 The [import check](import-check.md) uses it to import every book on a card.
 The [book viewer](book-viewer.md) uses it to build the bundle of a book that has no usable bundle, and to import a chapter that has not been imported yet, when someone reading the book reaches it or ahead of that ([Importing ahead](book-viewer.md#importing-ahead)).

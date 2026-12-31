@@ -1,8 +1,8 @@
 # Covers in the library
 
 The [library](screens.md#the-library) shows a book's cover at the start of its row, also for a book that has never been opened.
-`reader::LibraryCover` (`reader/library_cover.h`) makes one cover at the size of its row.
-`reader::LibraryCovers` (`reader/library_covers.h`) runs it for each row of a page in turn, and the library decides when.
+`reader::LibraryCover` (`library/library_cover.h`) makes one cover at the size of its row.
+`reader::LibraryCovers` (`library/library_covers.h`) runs it for each row of a page in turn, and the library decides when.
 
 ## Which books have one
 
@@ -24,7 +24,7 @@ The cover is as large as fits there with its own proportions, in the middle of t
 
 ## Where it comes from
 
-- **Which picture it is**: `reader::CoverSearch` (`reader/cover_search.h`) reads the bundle's records of pictures, 32 in a step, until it finds the cover's.
+- **Which picture it is**: `reader::CoverSearch` (`books/cover_search.h`) reads the bundle's records of pictures, 32 in a step, until it finds the cover's.
   The [sleep screen](sleep-drawer.md) finds its cover in the same way.
 - **The bundle**: the open book's is open already.
   `LibraryCovers` opens each other book's for as long as it makes that book's cover, and reads its header page and the chapter records, as for any book that is opened.

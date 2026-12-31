@@ -17,6 +17,7 @@
 #include <string_view>
 #include <vector>
 
+#include "books/trace_ids.h"
 #include "core/crash.h"
 #include "core/endian.h"
 #include "core/frame.h"
@@ -25,7 +26,6 @@
 #include "crash_fakes.h"
 #include "epub/trace_ids.h"
 #include "hw/trace_ids.h"
-#include "reader/trace_ids.h"
 #include "stream_fakes.h"
 #include "temp_folder.h"
 #include "trace/decoder.h"

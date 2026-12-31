@@ -10,9 +10,9 @@
 #include <memory>
 #include <string_view>
 
+#include "app/app.h"
+#include "app/shell.h"
 #include "checks/timed_input.h"
-#include "reader/app.h"
-#include "reader/shell.h"
 
 namespace bn::firmware {
 

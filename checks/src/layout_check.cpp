@@ -5,13 +5,13 @@
 #include <span>
 
 #include "added.h"
+#include "app/app.h"
+#include "books/built_in_tables.h"
+#include "books/trace_ids.h"
 #include "checks/setup.h"
 #include "core/log_line.h"
 #include "core/metrics.h"
 #include "core/trace.h"
-#include "reader/app.h"
-#include "reader/built_in_tables.h"
-#include "reader/trace_ids.h"
 
 namespace bn::checks {
 

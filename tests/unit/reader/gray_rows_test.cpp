@@ -1,4 +1,4 @@
-#include "reader/gray_rows.h"
+#include "books/gray_rows.h"
 
 #include <gtest/gtest.h>
 

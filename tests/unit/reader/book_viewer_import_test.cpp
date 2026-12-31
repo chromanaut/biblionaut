@@ -10,6 +10,8 @@
 #include <string_view>
 #include <vector>
 
+#include "books/book_importer.h"
+#include "books/card_paths.h"
 #include "bundle_builder.h"
 #include "core/block_file.h"
 #include "core/memory_probe.h"
@@ -19,9 +21,7 @@
 #include "epub/memory_budget.h"
 #include "job_fakes.h"
 #include "memory_fakes.h"
-#include "reader/book_importer.h"
 #include "reader/book_viewer.h"
-#include "reader/card_paths.h"
 #include "storage_fakes.h"
 #include "test_books.h"
 #include "viewer_fixture.h"

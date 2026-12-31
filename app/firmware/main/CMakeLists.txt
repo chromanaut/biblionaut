@@ -48,12 +48,12 @@ idf_component_register(
                 soc spi_flash
   ${bn_main_fragments})
 
-# The project defines bn_checks, bn_reader, bn_core and bn_core_runtime after
+# The project defines bn_checks, bn_app, bn_core and bn_core_runtime after
 # it registers the components. CMake resolves the names when it generates
-# the build. bn_checks and bn_reader pass on the libraries whose headers the
+# the build. bn_checks and bn_app pass on the libraries whose headers the
 # checks and the viewers include, which app_main.cpp needs for its limit on
 # the objects that the application allocates whole.
-target_link_libraries(${COMPONENT_LIB} PRIVATE bn_checks bn_reader bn_core)
+target_link_libraries(${COMPONENT_LIB} PRIVATE bn_checks bn_app bn_core)
 # The IDF component does not inherit the libraries' private bn_options.
 # Give its trace producers the same level as the reader.
 if(DEFINED BN_TRACE_LEVEL AND NOT BN_TRACE_LEVEL STREQUAL "")

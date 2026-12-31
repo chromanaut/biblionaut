@@ -13,6 +13,7 @@
 #include <utility>
 #include <vector>
 
+#include "books/reading_stats.h"
 #include "clock_fakes.h"
 #include "core/date_time.h"
 #include "core/input.h"
@@ -28,12 +29,11 @@
 #include "layout/face_setting.h"
 #include "layout/reading_choices.h"
 #include "light_fakes.h"
-#include "reader/about.h"
-#include "reader/device_menu.h"
-#include "reader/device_settings.h"
-#include "reader/reader_settings.h"
-#include "reader/reading_stats.h"
-#include "reader/version.h"
+#include "settings/about.h"
+#include "settings/device_menu.h"
+#include "settings/device_settings.h"
+#include "settings/reader_settings.h"
+#include "settings/version.h"
 #include "stream_fakes.h"
 #include "trace_fakes.h"
 #include "ui/actions.h"

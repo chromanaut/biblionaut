@@ -20,6 +20,7 @@
 #include <utility>
 #include <vector>
 
+#include "books/card_paths.h"
 #include "chapter.h"
 #include "characters.h"
 #include "core/block_file.h"
@@ -33,7 +34,6 @@
 #include "epub/package.h"
 #include "epub/xml.h"
 #include "import.h"
-#include "reader/card_paths.h"
 #include "support/device_budget.h"
 #include "support/one_file.h"
 #include "support/open_zip.h"

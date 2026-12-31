@@ -1,11 +1,11 @@
-#include "reader/page_history.h"
+#include "books/page_history.h"
 
 #include <gtest/gtest.h>
 
 #include <cstddef>
 
+#include "books/page_finder.h"
 #include "layout/chapter_lines.h"
-#include "reader/page_finder.h"
 
 namespace {
 

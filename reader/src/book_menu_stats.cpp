@@ -4,10 +4,10 @@
 #include <string>
 #include <string_view>
 
+#include "books/reading_calendar.h"
+#include "books/reading_stats.h"
 #include "reader/book_menu.h"
-#include "reader/reading_calendar.h"
-#include "reader/reading_stats.h"
-#include "reader/stats_rows.h"
+#include "settings/stats_rows.h"
 #include "ui/menu.h"
 
 namespace bn::reader {

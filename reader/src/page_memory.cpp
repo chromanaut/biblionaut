@@ -6,12 +6,12 @@
 #include <span>
 #include <string_view>
 
+#include "books/page_finder.h"
+#include "books/page_pictures.h"
 #include "core/clock.h"
 #include "core/storage.h"
 #include "layout/hyphenator.h"
 #include "reader/page_drawer.h"
-#include "reader/page_finder.h"
-#include "reader/page_pictures.h"
 #include "reader/workspace_sizes.h"
 #include "ui/glyph_panel.h"
 

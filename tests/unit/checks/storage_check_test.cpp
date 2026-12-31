@@ -9,7 +9,7 @@
 #include <string>
 #include <vector>
 
-#include "reader/trace_ids.h"
+#include "books/trace_ids.h"
 #include "storage_fakes.h"
 #include "trace_fakes.h"
 

@@ -5,13 +5,13 @@
 #include <optional>
 #include <string_view>
 
+#include "books/book_page.h"
+#include "books/page_finder.h"
+#include "books/page_pictures.h"
 #include "core/memory_probe.h"
 #include "core/trace.h"
 #include "core/trace_stream.h"
-#include "reader/book_page.h"
 #include "reader/page_drawer.h"
-#include "reader/page_finder.h"
-#include "reader/page_pictures.h"
 #include "reader/page_preparation.h"
 #include "ui/desk.h"
 

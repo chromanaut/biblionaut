@@ -4,7 +4,7 @@
 #include <map>
 #include <ostream>
 
-#include "reader/trace_ids.h"
+#include "books/trace_ids.h"
 #include "trace/names.h"
 
 namespace bn::trace_tool {

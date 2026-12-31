@@ -13,7 +13,7 @@ from .registry import declared, TEXT, write
 
 
 # The version of the index's format that a seed must carry for the code to read it.
-LIBRARY_FORMAT = declared("reader/include/reader/library_index.h", "kLibraryFormat")
+LIBRARY_FORMAT = declared("books/include/books/library_index.h", "kLibraryFormat")
 
 # Byte 0: 1 repairs every record; the open book is none, another one, or the
 # one of the first or the last record; its share is exact; the target adds a new

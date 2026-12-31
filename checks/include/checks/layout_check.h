@@ -7,6 +7,7 @@
 #include <span>
 #include <string_view>
 
+#include "app/device_check.h"
 #include "core/block_file.h"
 #include "core/clock.h"
 #include "core/storage.h"
@@ -16,7 +17,6 @@
 #include "layout/line_digest.h"
 #include "layout/made_up_face.h"
 #include "layout/paragraph_setter.h"
-#include "reader/device_check.h"
 
 namespace bn::core {
 class LogLine;

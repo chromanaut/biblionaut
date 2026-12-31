@@ -1,4 +1,4 @@
-// The fuzz target for the saved chapter counts (reader/page_index.h).
+// The fuzz target for the saved chapter counts (books/page_index.h).
 //
 // Bit 0 of byte zero selects whether to repair sector checksums. Its other bits
 // choose the place that the target asks for a summary up to. The rest is a
@@ -26,14 +26,14 @@
 #include <string_view>
 #include <vector>
 
+#include "books/card_paths.h"
+#include "books/page_count.h"
+#include "books/page_index.h"
 #include "core/endian.h"
 #include "core/storage.h"
 #include "fuzz_support.h"
 #include "layout/chapter_lines.h"
 #include "page_index_step.h"
-#include "reader/card_paths.h"
-#include "reader/page_count.h"
-#include "reader/page_index.h"
 #include "storage_fakes.h"
 
 namespace {

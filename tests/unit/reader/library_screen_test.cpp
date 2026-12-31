@@ -1,4 +1,4 @@
-#include "reader/library_screen.h"
+#include "library/library_screen.h"
 
 #include <gtest/gtest.h>
 
@@ -14,6 +14,14 @@
 #include <utility>
 #include <vector>
 
+#include "app/app.h"
+#include "books/book_progress.h"
+#include "books/book_shelf.h"
+#include "books/card_paths.h"
+#include "books/library_index.h"
+#include "books/listed_book.h"
+#include "books/page_pictures.h"
+#include "books/reading_order.h"
 #include "bundle_builder.h"
 #include "core/block_file.h"
 #include "core/byte_map.h"
@@ -22,17 +30,9 @@
 #include "core/slot_file.h"
 #include "core/storage.h"
 #include "epub/bundle.h"
+#include "library/library_tabs.h"
 #include "picture_books.h"
-#include "reader/app.h"
-#include "reader/book_progress.h"
-#include "reader/book_shelf.h"
-#include "reader/card_paths.h"
-#include "reader/library_index.h"
-#include "reader/library_tabs.h"
-#include "reader/listed_book.h"
 #include "reader/page_memory.h"
-#include "reader/page_pictures.h"
-#include "reader/reading_order.h"
 #include "test_books.h"
 #include "ui/desk.h"
 #include "ui/glyph_panel.h"

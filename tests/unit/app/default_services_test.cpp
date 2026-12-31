@@ -4,11 +4,11 @@
 
 #include <cstdint>
 
+#include "app/app.h"
 #include "core/input.h"
 #include "core/start.h"
 #include "hw/platform.h"
 #include "input_fakes.h"
-#include "reader/app.h"
 
 namespace {
 

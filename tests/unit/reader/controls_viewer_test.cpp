@@ -1,4 +1,4 @@
-#include "reader/controls_viewer.h"
+#include "trials/controls_viewer.h"
 
 #include <gtest/gtest.h>
 

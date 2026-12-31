@@ -1,4 +1,4 @@
-#include "reader/tour_cache.h"
+#include "books/tour_cache.h"
 
 #include <gtest/gtest.h>
 
@@ -6,8 +6,8 @@
 #include <string>
 #include <vector>
 
+#include "books/card_paths.h"
 #include "core/storage.h"
-#include "reader/card_paths.h"
 #include "storage_fakes.h"
 #include "test_books.h"
 

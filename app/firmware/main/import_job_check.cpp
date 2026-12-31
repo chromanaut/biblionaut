@@ -14,6 +14,7 @@
 #include <span>
 #include <string_view>
 
+#include "books/book_importer.h"
 #include "core/checksum.h"
 #include "core/job.h"
 #include "core/storage.h"
@@ -21,7 +22,6 @@
 #include "epub/bundle.h"
 #include "epub/memory_budget.h"
 #include "hw/platform.h"
-#include "reader/book_importer.h"
 
 namespace {
 namespace core = bn::core;

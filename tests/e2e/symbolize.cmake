@@ -42,16 +42,16 @@ for address in "$@"; do
     0x4200a1b2) echo "$address: Crash() at crash.cpp:7 [$(cat "$elf")]" ;;
     0x4200a1b1) echo "$address: WrongIfShown() at wrong.cpp:1" ;;
     0x4200c3d3)
-      echo "$address: bn::reader::App::Tick() at reader/src/app.cpp:82 [$(cat "$elf")]"
+      echo "$address: bn::reader::App::Tick() at app/src/app.cpp:82 [$(cat "$elf")]"
       echo " (inlined by) app_main at app/firmware/main/app_main.cpp:150"
       ;;
     0x4200c3d4)
-      echo "$address: bn::reader::App::Tick() at reader/src/app.cpp:83 [$(cat "$elf")]"
+      echo "$address: bn::reader::App::Tick() at app/src/app.cpp:83 [$(cat "$elf")]"
       echo " (inlined by) app_main at app/firmware/main/app_main.cpp:150"
       ;;
     0x42001121) echo "$address: OnHeapFailure() at app_main.cpp:40 [$(cat "$elf")]" ;;
     0x42001122) echo "$address: AnnounceSavedCrash() at app_main.cpp:45 [$(cat "$elf")]" ;;
-    0x4200d000) echo "$address: InHere() at $BN_TEST_REPOSITORY/reader/src/app.cpp:9" ;;
+    0x4200d000) echo "$address: InHere() at $BN_TEST_REPOSITORY/app/src/app.cpp:9" ;;
     0x4200d002) echo "$address: Elsewhere() at /elsewhere$BN_TEST_REPOSITORY/src/x.cpp:1" ;;
     *) echo "$address: ?? ??:0" ;;
   esac
@@ -128,7 +128,7 @@ set(expected
       0x4200a1b2: Crash() at crash.cpp:7 [the first build]
   registers  mepc    0x4200a1b2  ra      0x4200c3d4  sp      0x3fc9f000  gp      0x00000000
       0x4200a1b2: Crash() at crash.cpp:7 [the first build]
-      0x4200c3d4: bn::reader::App::Tick() at reader/src/app.cpp:82 [the first build]
+      0x4200c3d4: bn::reader::App::Tick() at app/src/app.cpp:82 [the first build]
        (inlined by) app_main at app/firmware/main/app_main.cpp:150
              sp+0x00c  0x42001122
       0x42001122: OnHeapFailure() at app_main.cpp:40 [the first build]
@@ -137,7 +137,7 @@ ${report_end}
 [     1.000000] task 0  reader/heartbeat uptime_s=1
               | MEPC    : 0x4200a1b2  RA      : 0x4200c3d4  SP      : 0x3fc8f6b0
       0x4200a1b2: Crash() at crash.cpp:7 [the second build]
-      0x4200c3d4: bn::reader::App::Tick() at reader/src/app.cpp:82 [the second build]
+      0x4200c3d4: bn::reader::App::Tick() at app/src/app.cpp:82 [the second build]
        (inlined by) app_main at app/firmware/main/app_main.cpp:150
               | ELF file SHA256: ${id_second}
 === crash report: 3 restarts ago ended in a crash ===
@@ -146,7 +146,7 @@ ${report_end}
              sp+0x004  0x4200c3d4
 ${report_end}
               | Saved PC:0x4200c3d4
-      0x4200c3d4: bn::reader::App::Tick() at reader/src/app.cpp:83 [the second build]
+      0x4200c3d4: bn::reader::App::Tick() at app/src/app.cpp:83 [the second build]
        (inlined by) app_main at app/firmware/main/app_main.cpp:150
 ")
 if(NOT output STREQUAL expected)
@@ -227,11 +227,11 @@ if(NOT result EQUAL 0)
 endif()
 set(expected
 "0x4200a1b2: Crash() at crash.cpp:7 [the first build]
-0x4200c3d4: bn::reader::App::Tick() at reader/src/app.cpp:83 [the first build]
+0x4200c3d4: bn::reader::App::Tick() at app/src/app.cpp:83 [the first build]
  (inlined by) app_main at app/firmware/main/app_main.cpp:150
 0x42001122: AnnounceSavedCrash() at app_main.cpp:45 [the first build]
 0x42000100: not in ${shown}/first.elf
-0x4200d000: InHere() at reader/src/app.cpp:9
+0x4200d000: InHere() at app/src/app.cpp:9
 0x4200d002: Elsewhere() at /elsewhere${repository}/src/x.cpp:1
 ")
 if(NOT output STREQUAL expected)

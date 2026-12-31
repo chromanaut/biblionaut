@@ -2,10 +2,10 @@
 
 #include <cstdint>
 
+#include "books/page_finder.h"
 #include "core/trace_stream.h"
-#include "reader/page_finder.h"
-#include "reader/reader_settings.h"
 #include "reader/sleep_drawer.h"
+#include "settings/reader_settings.h"
 #include "ui/desk.h"
 
 namespace bn::reader {

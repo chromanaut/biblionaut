@@ -1,4 +1,4 @@
-#include "reader/shelf_importer.h"
+#include "books/shelf_importer.h"
 
 #include <gtest/gtest.h>
 
@@ -9,20 +9,20 @@
 #include <string_view>
 #include <vector>
 
+#include "books/book_importer.h"
+#include "books/book_shelf.h"
+#include "books/card_paths.h"
+#include "books/contents_places.h"
+#include "books/foreground_import.h"
+#include "books/import_ahead.h"
+#include "books/pagination_key.h"
+#include "books/wanted_start.h"
 #include "clock_fakes.h"
 #include "core/storage.h"
 #include "core/trace_stream.h"
 #include "epub/bundle.h"
 #include "epub/memory_budget.h"
 #include "layout/chapter_lines.h"
-#include "reader/book_importer.h"
-#include "reader/book_shelf.h"
-#include "reader/card_paths.h"
-#include "reader/contents_places.h"
-#include "reader/foreground_import.h"
-#include "reader/import_ahead.h"
-#include "reader/pagination_key.h"
-#include "reader/wanted_start.h"
 #include "storage_fakes.h"
 #include "stream_fakes.h"
 #include "test_books.h"

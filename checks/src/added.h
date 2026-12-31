@@ -1,6 +1,6 @@
 #pragma once
 
-#include "reader/app.h"
+#include "app/app.h"
 
 // What each check's setup function (checks/setup.h) does last. Each check's
 // source file defines its own setup function, so that a firmware links only

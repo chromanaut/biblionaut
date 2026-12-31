@@ -33,10 +33,10 @@
 
 #include "core/byte_map.h"
 #ifdef BN_RUNTIME_MIXED
+#include "books/page_pictures.h"
 #include "font/mixed_page.h"
 #include "hw/platform.h"
 #include "reader/book_viewer.h"
-#include "reader/page_pictures.h"
 #endif
 #include "font/runtime_face.h"
 #endif
@@ -46,13 +46,13 @@
 #include "core/region_heap.h"
 #include "core/trace_stream.h"
 #ifdef BN_BUILTIN_FONTS
+#include "books/card_paths.h"
+#include "books/trace_ids.h"
 #include "core/trace.h"
 #include "draw/builtin_face.h"
 #include "font/card_glyphs.h"
 #include "font/metric_cache.h"
 #include "font/size_metrics.h"
-#include "reader/card_paths.h"
-#include "reader/trace_ids.h"
 #endif
 #include "draw/font.h"
 #include "draw/glyph_store.h"
@@ -63,8 +63,8 @@
 #include "font/reader_measure.h"
 #include "layout/chapter_pager.h"
 #endif
-#include "reader/shell.h"
-#include "reader/workspace.h"
+#include "app/shell.h"
+#include "books/workspace.h"
 #include "ui/glyph_panel.h"
 
 namespace bn::firmware {

@@ -1,4 +1,4 @@
-// The fuzz target for the library's index (reader/library_index.h). The target
+// The fuzz target for the library's index (books/library_index.h). The target
 // reads a file from the card for the rows of a page, saves the open book's
 // record into it, adds the record of a book that has never been opened, and
 // reads it again.
@@ -54,15 +54,15 @@
 #include <utility>
 #include <vector>
 
+#include "books/book_progress.h"
+#include "books/epub_cover.h"
+#include "books/library_index.h"
+#include "books/listed_book.h"
+#include "books/reading_order.h"
 #include "core/storage.h"
 #include "epub/package.h"
 #include "epub/zip.h"
 #include "fuzz_support.h"
-#include "reader/book_progress.h"
-#include "reader/epub_cover.h"
-#include "reader/library_index.h"
-#include "reader/listed_book.h"
-#include "reader/reading_order.h"
 #include "storage_fakes.h"
 
 namespace {

@@ -11,9 +11,9 @@
 # a firmware build, this script looks in their static libraries for the
 # undefined symbols that such a call leaves.
 #
-# This script does not check the rest of the firmware (reader, checks, hw,
-# the entry point). A throw there is still a crash, but that code may use the
-# constructs above.
+# This script does not check the rest of the firmware (the interface, the
+# application, the checks, hw, the entry point). A throw there is still a
+# crash, but that code may use the constructs above.
 #
 # The script fails if a part has no library in the build, because it would
 # then report on less code than its last line names.

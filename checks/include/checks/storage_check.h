@@ -4,10 +4,10 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "app/device_check.h"
 #include "core/block_file.h"
 #include "core/file_replacement.h"
 #include "core/storage.h"
-#include "reader/device_check.h"
 
 namespace bn::checks {
 

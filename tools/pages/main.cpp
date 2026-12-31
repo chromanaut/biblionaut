@@ -27,6 +27,7 @@
 #include <utility>
 #include <vector>
 
+#include "books/page_finder.h"
 #include "core/block_file.h"
 #include "core/checksum.h"
 #include "core/endian.h"
@@ -52,7 +53,6 @@
 #include "page_image.h"
 #include "pager.h"
 #include "reader/book_viewer.h"
-#include "reader/page_finder.h"
 #include "screen_image.h"
 #include "support/one_file.h"
 #include "support/text.h"
@@ -60,7 +60,7 @@
 namespace {
 
 // The margin, in pixels, that the application leaves around a book's text
-// unless told otherwise (reader/src/app.cpp).
+// unless told otherwise (app/src/app.cpp).
 constexpr std::uint16_t kReaderMargin = 8;
 
 using bn::core::StorageStatus;

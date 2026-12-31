@@ -1,11 +1,11 @@
 #pragma once
 
+#include "app/app.h"
 #include "core/byte_map.h"
 #include "core/input.h"
 #include "core/start.h"
 #include "hw/platform.h"
 #include "hw/refresh_policy.h"
-#include "reader/app.h"
 
 namespace bn::app {
 

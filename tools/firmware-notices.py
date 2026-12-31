@@ -24,7 +24,7 @@ a library that no part covers. So a new version of ESP-IDF, or a new
 driver, cannot add someone's code without its notice.
 
 The About list in the book viewer's menu shows a license text too
-(reader/about.h). A device has a narrow page, and the desktop build has no
+(settings/about.h). A device has a narrow page, and the desktop build has no
 ESP-IDF to read a text from, so third_party/licenses/about keeps each text
 in the form that a device shows: one paragraph to a line. The script makes
 that form from the text that PARTS names (--shown), and every run fails
@@ -72,7 +72,7 @@ class Whole:
 
     path: str
     # Its name among the texts that a device shows (third_party/licenses/about),
-    # which reader/src/about.cpp lists for its project. A text in `licenses:`
+    # which settings/src/about.cpp lists for its project. A text in `licenses:`
     # has its file's name there, and any other text without a name is not
     # shown.
     shown_as: str = ""

@@ -1,6 +1,6 @@
 # The shelf importer
 
-`reader::ShelfImporter` (`reader/shelf_importer.h`) brings the book that the [book shelf](book-shelf.md) has open up to date for the [book viewer](book-viewer.md), a step at a time.
+`reader::ShelfImporter` (`books/shelf_importer.h`) brings the book that the [book shelf](book-shelf.md) has open up to date for the [book viewer](book-viewer.md), a step at a time.
 It imports a chapter that has not been imported yet into the book's bundle, or makes the bundle of a book that has none that the viewer can use, from the book's EPUB, with the [book importer](book-importer.md).
 The viewer decides when to import, frees and allocates its own memory around the import, and shows the notes; the shelf importer does the work, logs it, and leaves the shelf's bundle readable afterward.
 

@@ -5,8 +5,8 @@
 #include <span>
 #include <string_view>
 
+#include "books/card_paths.h"
 #include "core/log_line.h"
-#include "reader/card_paths.h"
 
 namespace bn::checks {
 

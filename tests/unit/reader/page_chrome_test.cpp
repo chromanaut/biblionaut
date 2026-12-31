@@ -11,16 +11,16 @@
 #include <string_view>
 #include <vector>
 
+#include "books/book_progress.h"
+#include "books/book_shelf.h"
+#include "books/chapter_titles.h"
 #include "bundle_builder.h"
 #include "core/byte_map.h"
 #include "core/power.h"
 #include "draw/font.h"
 #include "epub/bundle.h"
 #include "layout/reading_choices.h"
-#include "reader/battery_level.h"
-#include "reader/book_progress.h"
-#include "reader/book_shelf.h"
-#include "reader/chapter_titles.h"
+#include "settings/battery_level.h"
 #include "ui/desk.h"
 #include "ui/glyph_panel.h"
 #include "viewer_fixture.h"

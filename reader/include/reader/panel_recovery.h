@@ -3,7 +3,7 @@
 #include <cstdint>
 #include <optional>
 
-#include "reader/page_route.h"
+#include "books/page_route.h"
 #include "ui/glyph_panel.h"
 
 namespace bn::reader {

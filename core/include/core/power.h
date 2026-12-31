@@ -72,7 +72,7 @@ struct BatteryCurrent {
 };
 
 // What a port knows about its device's battery, for working out the share of
-// its charge that is left (reader/battery_level.h). The values come from a
+// its charge that is left (settings/battery_level.h). The values come from a
 // measured discharge, or, until there has been one, from an estimate; the
 // port says which (docs/battery-calibration.md).
 struct BatteryModel {
@@ -150,7 +150,7 @@ class Power {
   [[nodiscard]] virtual std::optional<std::uint8_t> GaugePercent() noexcept { return std::nullopt; }
 
   // The battery's voltage, in millivolts, under which the application
-  // switches the device off by itself (reader/app.h); 0 where it does not.
+  // switches the device off by itself (app/app.h); 0 where it does not.
   // It needs no Start(). Only a port whose SwitchOff() works, or whose
   // device can sleep, returns a voltage: the application stops either way.
   [[nodiscard]] virtual std::uint16_t SwitchOffUnderMv() noexcept = 0;

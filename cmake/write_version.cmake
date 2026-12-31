@@ -1,4 +1,4 @@
-# Writes the version header (reader/version.h). reader/CMakeLists.txt runs this
+# Writes the version header (settings/version.h). reader/CMakeLists.txt runs this
 # script at every build, because a commit, a pull or an edit does not make CMake
 # configure the build again. The script rewrites the file only when the version
 # changes, so an unchanged build compiles nothing.

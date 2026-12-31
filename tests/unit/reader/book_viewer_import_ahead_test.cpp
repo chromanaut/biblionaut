@@ -9,6 +9,8 @@
 #include <string_view>
 #include <vector>
 
+#include "app/shell.h"
+#include "books/card_paths.h"
 #include "bundle_builder.h"
 #include "epub/bundle.h"
 #include "epub/css.h"
@@ -18,8 +20,6 @@
 #include "job_fakes.h"
 #include "picture_books.h"
 #include "reader/book_viewer.h"
-#include "reader/card_paths.h"
-#include "reader/shell.h"
 #include "storage_fakes.h"
 #include "test_books.h"
 #include "viewer_fixture.h"

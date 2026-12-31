@@ -14,6 +14,7 @@
 #include <utility>
 #include <vector>
 
+#include "books/trace_ids.h"
 #include "bundle_builder.h"
 #include "check_fixture.h"
 #include "core/block_file.h"
@@ -31,7 +32,6 @@
 #include "layout/page_chooser.h"
 #include "layout/page_digest.h"
 #include "layout/paragraph_setter.h"
-#include "reader/trace_ids.h"
 #include "storage_fakes.h"
 #include "test_bundles.h"
 

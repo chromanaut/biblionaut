@@ -1,6 +1,6 @@
 #pragma once
 
-#include "reader/app.h"
+#include "app/app.h"
 
 // The crash test: a firmware built to crash on purpose, for checking crash
 // reports on a device. Select it when configuring the build,

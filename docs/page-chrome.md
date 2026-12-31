@@ -37,7 +37,7 @@ While only the start of a chapter is imported, the viewer does not know how much
 
 ## The title of a page's part
 
-`ChapterTitles` (`reader/chapter_titles.h`) finds the title in the table of contents that the bundle records.
+`ChapterTitles` (`books/chapter_titles.h`) finds the title in the table of contents that the bundle records.
 A page's title is the label of the entry of the chapter's document that is placed latest at or before the page's first line.
 Among entries placed at the same line, it is the last in the contents' order, because a nested entry that begins where its parent does names the part more closely.
 A page before all of the document's entries, or in a document that has none, inherits the last heading in the nearest earlier document with entries.

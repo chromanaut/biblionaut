@@ -1,6 +1,6 @@
 # The title of a book that has not been opened
 
-`reader::TitleReader` (`reader/title_reader.h`) reads the title and the author of a book from its EPUB, and finds the book's cover there.
+`reader::TitleReader` (`books/title_reader.h`) reads the title and the author of a book from its EPUB, and finds the book's cover there.
 The [library](screens.md#the-library) uses it for the row of a book that has never been opened, or whose EPUB has been replaced by another, and its [index](library-index.md) keeps what it finds.
 
 It makes no bundle and writes nothing.
@@ -29,7 +29,7 @@ For each of the books in `corpus/`, the whole reading takes at most 13 such read
 
 ## The cover
 
-`Cover()` returns an `EpubCover` (`reader/epub_cover.h`): what the book's [bundle](bundle.md) would record of the cover's file, how many pictures the book has, the size of the EPUB, and the checksum of its ZIP directory.
+`Cover()` returns an `EpubCover` (`books/epub_cover.h`): what the book's [bundle](bundle.md) would record of the cover's file, how many pictures the book has, the size of the EPUB, and the checksum of its ZIP directory.
 The reader does not decode the picture.
 The [library's index](library-index.md) keeps it in the book's record, and [`PagePictures`](page-pictures.md#where-a-picture-comes-from) later makes the cover from them, without another reading of the package.
 Because they are what the bundle records, the reader of the book finds the same picture in the [picture cache](picture-cache.md) once the book has been opened.

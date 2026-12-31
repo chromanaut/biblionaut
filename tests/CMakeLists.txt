@@ -445,7 +445,9 @@ bn_add_unit_test(ui_tests
 target_link_libraries(ui_tests PRIVATE bn_hyph_en_us)
 
 # Keep the failure local to one viewer and out of firmware builds.
-target_compile_definitions(bn_reader_base PUBLIC BN_TEST_PAGE_RESTORE)
+target_compile_definitions(bn_books PUBLIC BN_TEST_PAGE_RESTORE)
+# The tests of the six parts of the application: books, settings, library,
+# reader, trials, and app.
 bn_add_unit_test(reader_tests
   SOURCES
     unit/reader/about_test.cpp
@@ -512,7 +514,7 @@ bn_add_unit_test(reader_tests
     unit/reader/shelf_importer_test.cpp
     unit/reader/shell_test.cpp
     unit/reader/sleep_drawer_test.cpp
-  LIBS bn_reader bn_hw)
+  LIBS bn_app bn_hw)
 # about_test.cpp compares the About list with THIRD_PARTY.md.
 set_source_files_properties(unit/reader/about_test.cpp PROPERTIES
   COMPILE_DEFINITIONS "BN_TEST_THIRD_PARTY=\"${PROJECT_SOURCE_DIR}/THIRD_PARTY.md\"")
@@ -520,26 +522,18 @@ set_source_files_properties(unit/reader/about_test.cpp PROPERTIES
 set_source_files_properties(unit/reader/license_texts_test.cpp PROPERTIES
   COMPILE_DEFINITIONS "BN_TEST_LICENSE_TEXTS=\"${PROJECT_SOURCE_DIR}/third_party/licenses/about\"")
 # The screens' tests show what they draw through the hardware layer's panel
-# of two planes (hw::PlanePanel), over the fake controller; bn_reader does
+# of two planes (hw::PlanePanel), over the fake controller; bn_app does
 # not link the hardware layer, so the tests link it themselves. The test of
 # the services that the entry points pass the application includes the
 # header that the entry points share (app/include), and needs the hardware
 # layer too. The tests also use draw, epub and layout directly, all of which
-# bn_reader passes on: the pattern viewer's tests compare what reaches the
+# bn_app passes on: the pattern viewer's tests compare what reaches the
 # panel with the picture from draw, and the book viewer's tests use epub's
 # writers of a bundle and of a chapter's segment. The tests that make a ZIP
 # file or a PNG, and the settings file's tests, use zlib. The tests of a
 # screen's text break words with the built-in hyphenation table.
 target_include_directories(reader_tests PRIVATE ${PROJECT_SOURCE_DIR}/app/include)
 
-# Every object of bn_reader_base, linked without bn_reader: the link fails if
-# one of them calls a function of bn_reader. The compiler rejects most such
-# files, because bn_reader_base does not see ui's headers, but it accepts one
-# that includes only a header of bn_reader that needs nothing of ui
-# (reader/workspace_sizes.h).
-add_executable(reader_base_alone unit/reader/base_alone.cpp $<TARGET_OBJECTS:bn_reader_base>)
-target_link_libraries(reader_base_alone
-  PRIVATE bn_layout bn_epub bn_draw bn_core bn_hyph_en_us bn_core_runtime bn_options)
 target_link_libraries(reader_tests PRIVATE ZLIB::ZLIB bn_hyph_en_us)
 
 bn_add_unit_test(checks_tests
@@ -661,7 +655,7 @@ if(BN_FONT_TOOL)
   # Exercise the real viewer with the runtime font tools only in this test.
   bn_add_unit_test(font_reader_tests
     SOURCES unit/tools/font_reader_test.cpp unit/tools/builtin_face_test.cpp
-    LIBS bn_reader bn_hw bn_font_tool freetype ZLIB::ZLIB bn_hyph_en_us)
+    LIBS bn_app bn_hw bn_font_tool freetype ZLIB::ZLIB bn_hyph_en_us)
   target_compile_definitions(font_reader_tests PRIVATE "BN_TEST_NOTO_DIR=\"${BN_FONTS_DIR}/noto\"")
   target_compile_definitions(font_reader_tests PRIVATE "BN_TEST_READER_PLAN=\"${CMAKE_BINARY_DIR}/serif.plan\"")
   target_compile_definitions(font_reader_tests PRIVATE "BN_TEST_BODY_SEED=\"${CMAKE_BINARY_DIR}/body.seed\"")
@@ -690,7 +684,7 @@ if(BN_FONT_TOOL)
   if(BN_FONTS STREQUAL "noto" AND BN_FONTS_MONO STREQUAL "courier-prime")
     add_executable(bn-reader-coverage reader_coverage.cpp reader_eligibility.cpp)
     target_include_directories(bn-reader-coverage PRIVATE support)
-    target_link_libraries(bn-reader-coverage PRIVATE bn_reader bn_hw bn_font_tool freetype ZLIB::ZLIB
+    target_link_libraries(bn-reader-coverage PRIVATE bn_app bn_hw bn_font_tool freetype ZLIB::ZLIB
                           bn_hyph_en_us bn_core_runtime bn_options GTest::gtest_main)
     target_compile_definitions(bn-reader-coverage PRIVATE
       "BN_TEST_CORPUS=\"${PROJECT_SOURCE_DIR}/corpus\""

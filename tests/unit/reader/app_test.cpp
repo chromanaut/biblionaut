@@ -1,4 +1,4 @@
-#include "reader/app.h"
+#include "app/app.h"
 
 #include <gtest/gtest.h>
 
@@ -14,7 +14,10 @@
 #include <utility>
 #include <vector>
 
+#include "app/device_check.h"
+#include "app/viewers.h"
 #include "app_fixture.h"
+#include "books/trace_ids.h"
 #include "core/endian.h"
 #include "crash_fakes.h"
 #include "display_fakes.h"
@@ -27,15 +30,12 @@
 #include "memory_fakes.h"
 #include "power_fakes.h"
 #include "reader/book_viewer.h"
-#include "reader/controls_viewer.h"
-#include "reader/device_check.h"
-#include "reader/drawing_viewer.h"
-#include "reader/trace_ids.h"
-#include "reader/version.h"
-#include "reader/viewers.h"
+#include "settings/version.h"
 #include "storage_fakes.h"
 #include "stream_fakes.h"
 #include "trace_fakes.h"
+#include "trials/controls_viewer.h"
+#include "trials/drawing_viewer.h"
 #include "ui/screen.h"
 #include "ui/trace_ids.h"
 

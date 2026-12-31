@@ -11,6 +11,7 @@
 #include <utility>
 #include <vector>
 
+#include "books/chapter_titles.h"
 #include "bundle_builder.h"
 #include "core/power.h"
 #include "draw/font.h"
@@ -19,10 +20,9 @@
 #include "epub/segment.h"
 #include "font_image.h"
 #include "picture_books.h"
-#include "reader/battery_level.h"
 #include "reader/book_viewer.h"
-#include "reader/chapter_titles.h"
-#include "reader/reader_settings.h"
+#include "settings/battery_level.h"
+#include "settings/reader_settings.h"
 #include "storage_fakes.h"
 #include "test_books.h"
 #include "ui/menu_drawer.h"

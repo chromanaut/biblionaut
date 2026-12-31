@@ -1,6 +1,6 @@
 # The contents in the book's menu
 
-`reader::MenuContents` (`reader/menu_contents.h`) reads the open book's table of contents for the [book viewer's menu](book-menu.md#the-contents): each entry's label and depth, and the place in the book that it leads to.
+`reader::MenuContents` (`books/menu_contents.h`) reads the open book's table of contents for the [book viewer's menu](book-menu.md#the-contents): each entry's label and depth, and the place in the book that it leads to.
 It reads the entries through the [index of the contents](contents-index.md).
 The viewer decides when it reads them, and goes to the place that the reader chooses.
 

@@ -1,10 +1,10 @@
-#include "reader/page_route.h"
+#include "books/page_route.h"
 
 #include <gtest/gtest.h>
 
 #include <cstddef>
 
-#include "reader/page_finder.h"
+#include "books/page_finder.h"
 
 namespace {
 using bn::reader::PageRoute;

@@ -7,12 +7,12 @@
 #include <optional>
 #include <string_view>
 
+#include "books/book_shelf.h"
+#include "books/chapter_titles.h"
+#include "books/page_count.h"
 #include "epub/bundle.h"
 #include "layout/chapter_lines.h"
-#include "reader/battery_level.h"
-#include "reader/book_shelf.h"
-#include "reader/chapter_titles.h"
-#include "reader/page_count.h"
+#include "settings/battery_level.h"
 #include "ui/glyph_panel.h"
 #include "ui/menu_drawer.h"
 

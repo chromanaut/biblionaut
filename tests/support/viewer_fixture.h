@@ -15,6 +15,9 @@
 #include <utility>
 #include <vector>
 
+#include "app/shell.h"
+#include "books/book_importer.h"
+#include "books/card_paths.h"
 #include "bundle_builder.h"
 #include "clock_fakes.h"
 #include "core/block_file.h"
@@ -40,13 +43,10 @@
 #include "layout/reading_choices.h"
 #include "picture_books.h"
 #include "png_builder.h"
-#include "reader/battery_level.h"
-#include "reader/book_importer.h"
 #include "reader/book_viewer.h"
-#include "reader/card_paths.h"
-#include "reader/reader_settings.h"
-#include "reader/settings_file.h"
-#include "reader/shell.h"
+#include "settings/battery_level.h"
+#include "settings/reader_settings.h"
+#include "settings/settings_file.h"
 #include "storage_fakes.h"
 #include "stream_fakes.h"
 #include "test_books.h"

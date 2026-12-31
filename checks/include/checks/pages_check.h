@@ -7,6 +7,9 @@
 #include <span>
 #include <string_view>
 
+#include "app/device_check.h"
+#include "books/card_paths.h"
+#include "books/storage_meter.h"
 #include "core/block_file.h"
 #include "core/clock.h"
 #include "core/storage.h"
@@ -22,9 +25,6 @@
 #include "layout/page_chooser.h"
 #include "layout/page_digest.h"
 #include "layout/paragraph_setter.h"
-#include "reader/card_paths.h"
-#include "reader/device_check.h"
-#include "reader/storage_meter.h"
 
 namespace bn::core {
 class LogLine;
@@ -100,7 +100,7 @@ class PagesCheck final : public reader::DeviceCheck {
   static constexpr std::size_t kWays = 4;
 
   // Where the bundles are on the card: the book viewer's bundles
-  // (reader/card_paths.h).
+  // (books/card_paths.h).
   static constexpr std::string_view kFolder = reader::kBundleFolder;
   // How the check lays out a page: as `bn-pages` does by default.
   static constexpr std::uint16_t kWidth = 1760;

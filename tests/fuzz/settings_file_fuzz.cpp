@@ -1,5 +1,5 @@
 // The fuzz target for the file that keeps the reader's settings
-// (reader/settings_file.h). The target reads a file from the card, saves
+// (settings/settings_file.h). The target reads a file from the card, saves
 // settings over it and reads them again.
 //
 // The input:
@@ -49,8 +49,8 @@
 #include "draw/font.h"
 #include "fuzz_support.h"
 #include "layout/reading_choices.h"
-#include "reader/reader_settings.h"
-#include "reader/settings_file.h"
+#include "settings/reader_settings.h"
+#include "settings/settings_file.h"
 #include "storage_fakes.h"
 
 namespace {

@@ -13,7 +13,7 @@ These include the book's body class, page dimensions and margin, alignment, spac
 Two requested sizes that select the same step give the same key.
 Switching back to the original choices restores the original key.
 
-`kPaginationRules` in `reader/pagination_key.h` identifies the rules that turn those inputs into pages.
+`kPaginationRules` in `books/pagination_key.h` identifies the rules that turn those inputs into pages.
 Raise it when a change to measurement, line breaking, hyphenation, or page selection can move a page boundary for identical inputs.
 This includes changes to limits that can change the pager's result.
 An unrelated firmware update or a change to the program's version string leaves the key alone.

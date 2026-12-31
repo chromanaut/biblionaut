@@ -15,7 +15,7 @@
 #ifdef BN_GLYPH_TRIAL
 #include "glyph_trial.h"
 #endif
-#include "reader/tour_cache.h"
+#include "books/tour_cache.h"
 
 namespace bn::firmware {
 

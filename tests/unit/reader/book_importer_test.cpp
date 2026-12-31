@@ -1,4 +1,4 @@
-#include "reader/book_importer.h"
+#include "books/book_importer.h"
 
 #include <gtest/gtest.h>
 
@@ -14,6 +14,7 @@
 #include <utility>
 #include <vector>
 
+#include "books/workspace.h"
 #include "bundle_builder.h"
 #include "core/block_file.h"
 #include "core/storage.h"
@@ -23,7 +24,6 @@
 #include "epub/memory_budget.h"
 #include "epub/package.h"
 #include "job_fakes.h"
-#include "reader/workspace.h"
 #include "reader/workspace_sizes.h"
 #include "storage_fakes.h"
 #include "test_books.h"

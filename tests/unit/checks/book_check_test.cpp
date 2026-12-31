@@ -10,6 +10,7 @@
 #include <utility>
 #include <vector>
 
+#include "books/trace_ids.h"
 #include "check_fixture.h"
 #include "core/block_file.h"
 #include "core/checksum.h"
@@ -27,7 +28,6 @@
 #include "epub/xml.h"
 #include "epub/xml_digest.h"
 #include "epub/zip.h"
-#include "reader/trace_ids.h"
 #include "storage_fakes.h"
 #include "zip_builder.h"
 

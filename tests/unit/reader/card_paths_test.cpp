@@ -1,4 +1,4 @@
-#include "reader/card_paths.h"
+#include "books/card_paths.h"
 
 #include <gtest/gtest.h>
 

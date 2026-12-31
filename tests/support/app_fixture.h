@@ -10,6 +10,7 @@
 #include <utility>
 #include <vector>
 
+#include "app/app.h"
 #include "core/byte_map.h"
 #include "core/endian.h"
 #include "core/frame.h"
@@ -24,7 +25,6 @@
 #include "input_fakes.h"
 #include "memory_fakes.h"
 #include "power_fakes.h"
-#include "reader/app.h"
 #include "storage_fakes.h"
 #include "stream_fakes.h"
 #include "trace_fakes.h"

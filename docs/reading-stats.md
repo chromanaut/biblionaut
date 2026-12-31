@@ -20,7 +20,7 @@ Browsing the rows uses the same paused counters as the book menu.
 - `ReadingCalendar` assigns intervals to local dates and tracks the daily goal and streaks.
 - `StatsStore` reads the generation, coordinates recovery, and writes all three record types using one shared buffer.
   The shelf supplies the card and the current book name.
-- `reader/stats_rows.h` holds the rows that both menus show.
+- `settings/stats_rows.h` holds the rows that both menus show.
 - `reader/src/book_menu_stats.cpp` arranges the rows of the book menu and handles its goal and reset choices.
 - `LibraryStats` arranges the rows of the Stats tab and handles the same choices there.
   `Shell` makes it from the viewer's `ReadingStats`, so the viewer and the tab do not depend on each other.

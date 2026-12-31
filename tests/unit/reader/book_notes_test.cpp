@@ -1,4 +1,4 @@
-#include "reader/book_notes.h"
+#include "books/book_notes.h"
 
 #include <gtest/gtest.h>
 
@@ -10,9 +10,9 @@
 #include <string_view>
 #include <vector>
 
+#include "books/book_note.h"
+#include "books/shelf_importer.h"
 #include "epub/import_reason.h"
-#include "reader/book_note.h"
-#include "reader/shelf_importer.h"
 
 namespace {
 

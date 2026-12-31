@@ -8,8 +8,12 @@ For changes to the code, check the [library dependencies](#the-parts) and [memor
 
 | Directory | Responsibility |
 |---|---|
-| [`app/`](../app/) | Desktop and ESP-IDF entry points, shared setup, and build options |
-| [`reader/`](../reader/) | Library, the book's menu, page turns, saved settings, and the other viewer screens |
+| [`app/`](../app/) | The application, which shows the library, a book, or a check; the desktop and ESP-IDF entry points, and build options |
+| [`library/`](../library/) | The list of books and its covers, and the Settings and Stats tabs |
+| [`reader/`](../reader/) | The book viewer: page turns, the book's menu, and drawing pages |
+| [`trials/`](../trials/) | The test pattern, and the viewers of drawings and controls |
+| [`settings/`](../settings/) | Saved settings, the device's menu, About, and the rows of reading statistics |
+| [`books/`](../books/) | The book shelf, importing, finding pages, saved places, pictures, and reading statistics, without a screen |
 | [`ui/`](../ui/) | What every screen is made with: the glyph panel, the parts of a page, menus, controls, and the queue of presses |
 | [`epub/`](../epub/) | ZIP, XML, metadata, CSS, chapter import, and the bundle format |
 | [`layout/`](../layout/) | Hyphenation, line breaks, pagination, and glyph positions |
@@ -26,17 +30,20 @@ For changes to the code, check the [library dependencies](#the-parts) and [memor
 
 ## The parts
 
-Each part is a library with its own include directory (`<part>/include/<part>/`, with its sources in `<part>/src/`), so a part can see only the parts it links against.
+Each part is a library with its own include directory (`<part>/include/<part>/`, with its sources in `<part>/src/`), so a part can see only the parts it links against, and what those pass on.
 The build enforces these rules:
 
 ```
-app     ->  checks, reader, ui, hw    (the entry points)
-checks  ->  reader, layout, draw, epub
-reader  ->  ui, layout, draw, epub    (never hw, never checks)
-ui      ->  layout, draw, epub        (never reader, never hw)
-layout  ->  draw, epub
-epub, layout, draw  ->  core        (never hw)
-hw                  ->  core
+app/desktop, app/firmware  ->  app, checks, hw    (the entry points)
+checks                     ->  app, layout, draw, epub
+app                        ->  library, reader, trials    (never hw, never checks)
+library, reader, trials    ->  settings    (never each other)
+settings                   ->  books, ui
+books                      ->  layout, draw, epub    (never ui)
+ui                         ->  layout, draw, epub    (never books, never hw)
+layout                     ->  draw, epub
+epub, layout, draw         ->  core    (never hw)
+hw                         ->  core
 ```
 
 Only code under `hw/` and `app/firmware` may include ESP-IDF or FreeRTOS headers.
@@ -76,18 +83,26 @@ The drawing code sends images to the panel one strip at a time (`core/display.h`
 
 `core` holds the interfaces through which everything else reaches the outside world: the clock, storage, the display, the buttons, power, the front light, the vibration motor, the clock that keeps the date, a source and a sink of bytes, bytes that are read at any offset, bytes that a caller reads in place, the store that keeps a crash report, and how much memory the system has left.
 `reader::App` receives them all in one `Services` struct.
-The entry points link both the reader and a hardware layer, and pass the application that layer's implementations (`app::DefaultServices()`, `app/include/app/default_services.h`); the tests pass their own (`tests/support/`).
+The entry points link both the application and a hardware layer, and pass the application that layer's implementations (`app::DefaultServices()`, `app/include/app/default_services.h`); the tests pass their own (`tests/support/`).
 The X4 runtime font trial supplies a memory map of the tables it measured at startup in place of the installed fonts image.
-The reader links no hardware layer, so its code reaches the hardware only through the interfaces it was given.
-The device checks are a part of their own (`checks/`), which uses the reader: the application runs a check only through `reader::DeviceCheck`, and an entry point gives it the checks that a build switch or the environment requests (`checks/setup.h`).
-So the reader names no check.
-The screens are made with the interface's own part, `ui`: the panel that a page is drawn on ([The glyph panel](glyph-panel.md)), the text of a screen ([The text of a screen](screen-text.md)), the parts of a page ([The parts of a page](page-parts.md)), menus ([Actions and menus](menus.md)), controls ([Controls](controls.md)), and the presses that wait for the panel ([Screen input](screen-input.md)).
-It knows no screen, no book, and no setting, and it does not link the reader, so the build rejects a part of a page that depends on one of them.
-The reader itself is two libraries (`reader/CMakeLists.txt`), which share the directory `reader/include/reader`.
-`bn_reader_base` holds the pieces that need no screen, such as the importer, the book shelf, the library's index, the search for a page, a page's pictures, and the settings, and `bn_reader` holds the screens and what draws them.
-`bn_reader_base` does not link `ui`, so a file of it that includes one of `ui`'s headers, or a screen's, does not compile.
-The host build also links it without `bn_reader` (`reader_base_alone` in `tests/CMakeLists.txt`), and that link fails if one of its files calls a function of a screen.
+The application and the parts below it link no hardware layer, so their code reaches the hardware only through the interfaces the application was given.
+The device checks are a part of their own (`checks/`), which uses `app`: the application runs a check only through `reader::DeviceCheck`, and an entry point gives it the checks that a build switch or the environment requests (`checks/setup.h`).
+So the application names no check.
 Each check's source file defines the function that sets the check up, so a firmware built without a check's switch contains none of that check's code, nor its metrics.
+The screens are made with the interface's own part, `ui`: the panel that a page is drawn on ([The glyph panel](glyph-panel.md)), the text of a screen ([The text of a screen](screen-text.md)), the parts of a page ([The parts of a page](page-parts.md)), menus ([Actions and menus](menus.md)), controls ([Controls](controls.md)), and the presses that wait for the panel ([Screen input](screen-input.md)).
+It knows no screen, no book, and no setting, and it links none of the parts that do, so the build rejects a part of a page that depends on one of them.
+
+Six parts make up the application, and share the namespace `bn::reader`:
+
+- `books` holds the pieces that need no screen, such as the importer, the book shelf, the library's index, the search for a page, a page's pictures, and the reading statistics.
+  It does not link `ui`, so a file of it that includes one of `ui`'s headers, or a screen's, does not compile.
+- `settings` holds what the library and the book viewer both show or save, such as the settings file, the device's menu, and the rows of reading statistics.
+- `library` holds the list of books and the tabs beside it, `reader` the book viewer and its menu, and `trials` the test pattern and the viewers of drawings and controls.
+  None of the three links another, so an include from one to another does not compile.
+- `app` holds `App`, which runs the screen or the check that it is given, and `Shell`, which shows the library or the book ([Screens](screens.md)).
+
+A new piece belongs in the lowest of these parts that it can work in.
+Their tests are one program, `reader_tests`.
 
 `core` also holds the small helpers that the other parts share, so that each is written once:
 
@@ -111,7 +126,7 @@ CI's builds show which features they have: a feature that one compiler lacks fai
 
 The portable parts (`core`, `epub`, `draw`, `layout`) follow stricter rules.
 They allocate from arenas, not from the general heap, and they call nothing that can throw, so every failure reaches their caller as a return value.
-`ui`, `reader`, `checks`, `hw`, the tools, and the tests may use the general heap and the standard library's allocating types where that is simpler.
+The other parts, the tools, and the tests may use the general heap and the standard library's allocating types where that is simpler.
 
 - **No general heap**: no `std::string`, `std::vector`, `std::function`, `std::shared_ptr`, or other standard type that allocates, no `new` or `malloc`, no iostreams, and no C stdio streams (placement new into the caller's memory and `snprintf` into a caller's buffer are fine).
   `tools/check-banned.py` enforces this in the portable parts ([Banned constructs](checks.md#banned-constructs)).

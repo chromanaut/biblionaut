@@ -15,7 +15,7 @@ namespace bn::layout {
 // its size, how lines are aligned, what a hyphen costs, and the limits on a
 // book's spacing. layout::FaceSetting lays text out by them
 // (layout/face_setting.h), and the reader's settings keep some of them on the
-// card (reader/settings_file.h). This header does not include
+// card (settings/settings_file.h). This header does not include
 // layout/face_setting.h, so code that only records a choice does not include
 // the setting.
 

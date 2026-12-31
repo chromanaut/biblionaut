@@ -1,4 +1,4 @@
-#include "reader/device_menu.h"
+#include "settings/device_menu.h"
 
 #include <gtest/gtest.h>
 
@@ -12,8 +12,8 @@
 #include "core/trace_stream.h"
 #include "haptics_fakes.h"
 #include "light_fakes.h"
-#include "reader/device_settings.h"
-#include "reader/reader_settings.h"
+#include "settings/device_settings.h"
+#include "settings/reader_settings.h"
 #include "stream_fakes.h"
 #include "trace_fakes.h"
 #include "ui/actions.h"

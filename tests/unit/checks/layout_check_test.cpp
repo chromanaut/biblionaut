@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 
+#include "books/trace_ids.h"
 #include "check_fixture.h"
 #include "hyphen_patterns.h"
 #include "layout/hyphenator.h"
@@ -15,7 +16,6 @@
 #include "layout/line_digest.h"
 #include "layout/made_up_face.h"
 #include "layout/paragraph_setter.h"
-#include "reader/trace_ids.h"
 
 namespace {
 

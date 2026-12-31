@@ -29,13 +29,13 @@
 #ifdef BN_READER_PICTURES
 #include "picture_trial.h"
 #endif
-#include "reader/app.h"
-#include "reader/controls_viewer.h"
-#include "reader/drawing_viewer.h"
-#include "reader/shell.h"
-#include "reader/version.h"
-#include "reader/viewers.h"
+#include "app/app.h"
+#include "app/shell.h"
+#include "app/viewers.h"
 #include "render_check.h"
+#include "settings/version.h"
+#include "trials/controls_viewer.h"
+#include "trials/drawing_viewer.h"
 #ifdef BN_BOOK_RESPONSIVENESS
 #include "responsiveness.h"
 #endif
@@ -48,7 +48,7 @@ namespace {
 
 // The most the firmware may request from the heap in one block at start. The
 // object that a setup function allocates whole there for the application, a
-// check or a viewer (checks/setup.h, reader/viewers.h), is one block. The
+// check or a viewer (checks/setup.h, app/viewers.h), is one block. The
 // memory each one works in besides comes from separate allocations, none
 // larger. The heap's largest region is what the firmware's static RAM
 // leaves of the first 256 KiB of an ESP32-C3's RAM

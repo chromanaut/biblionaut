@@ -6,12 +6,12 @@
 #include <optional>
 #include <string_view>
 
+#include "books/book_progress.h"
+#include "books/chapter_titles.h"
+#include "books/page_count.h"
 #include "core/storage.h"
 #include "epub/bundle.h"
 #include "layout/chapter_lines.h"
-#include "reader/book_progress.h"
-#include "reader/chapter_titles.h"
-#include "reader/page_count.h"
 #include "ui/glyph_panel.h"
 #include "ui/menu_drawer.h"
 

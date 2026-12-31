@@ -1,6 +1,6 @@
 # The book shelf
 
-The [shell](screens.md) owns one `reader::BookShelf` (`reader/book_shelf.h`) for the [book viewer](book-viewer.md).
+The [shell](screens.md) owns one `reader::BookShelf` (`books/book_shelf.h`) for the [book viewer](book-viewer.md).
 It lists the EPUBs in the card's `/books` folder, opens the book that the viewer requests from its bundle, reports whether that book's bundle must be rebuilt, and keeps where each book was left.
 
 ## What it does
@@ -28,7 +28,7 @@ It lists the EPUBs in the card's `/books` folder, opens the book that the viewer
   The shelf skips any name that begins with a dot, such as the `._` files a Mac writes beside each file it copies to a card, every other file, and the folders in `/books`.
 - **`FindBook()` finds a book by its EPUB's path**, such as the path of the last book that the [settings](settings.md) keep, without listing the folder.
   It returns the book's name if the path names an EPUB at the top of `/books` and the card holds a file there, and nothing for an empty path, a path elsewhere, a folder, or a hidden file.
-- **A book's bundle** is in the reader's hidden folder, `/.biblionaut/bundles`, under a name that `BundleName()` (`reader/card_paths.h`) makes from the EPUB's path: the start of the EPUB's name, cut to 64 bytes between two characters, a tilde, the CRC-32 of the path with A to Z in lower case, and `.bundle`.
+- **A book's bundle** is in the reader's hidden folder, `/.biblionaut/bundles`, under a name that `BundleName()` (`books/card_paths.h`) makes from the EPUB's path: the start of the EPUB's name, cut to 64 bytes between two characters, a tilde, the CRC-32 of the path with A to Z in lower case, and `.bundle`.
   A card treats names that differ only in case as the same, so the checksum ignores case too, and two EPUBs of the same name in two folders have different bundles.
   A bundle's name is at most 80 bytes, so its path, and its place's, fit on the card whatever the EPUB's name.
   An EPUB whose own path is longer than the card accepts cannot be opened, and the viewer asks for a shorter name.

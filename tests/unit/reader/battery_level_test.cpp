@@ -1,4 +1,4 @@
-#include "reader/battery_level.h"
+#include "settings/battery_level.h"
 
 #include <gtest/gtest.h>
 

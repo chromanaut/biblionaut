@@ -12,6 +12,8 @@
 #include <string>
 #include <system_error>
 
+#include "books/card_paths.h"
+#include "books/tour_cache.h"
 #include "core/log_line.h"
 #include "core/metrics.h"
 #include "core/start.h"
@@ -20,8 +22,6 @@
 #include "hw/platform.h"
 #include "hw/refresh_policy.h"
 #include "hw/refresh_trials.h"
-#include "reader/card_paths.h"
-#include "reader/tour_cache.h"
 
 namespace bn::firmware {
 namespace {

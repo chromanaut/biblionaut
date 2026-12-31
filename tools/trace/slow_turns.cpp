@@ -9,8 +9,8 @@
 #include <utility>
 #include <vector>
 
+#include "books/trace_ids.h"
 #include "hw/trace_ids.h"
-#include "reader/trace_ids.h"
 #include "trace/names.h"
 #include "ui/trace_ids.h"
 

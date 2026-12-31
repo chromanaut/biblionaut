@@ -30,7 +30,7 @@ An event carries the time at which the hardware layer first saw the change.
 Every board's input shares the timer, the queue of events, and the counts that the metrics report (`hw/esp32/polled_input.h`), and adds only what it reads.
 A button that is already down when the first readings settle produces no event, not even its release, until it has been released: the Power button that starts or wakes the device is usually still down then, and its hold would otherwise put the device straight back to sleep.
 
-The default application shows a test pattern with four pictures (`reader/pattern_viewer.h`).
+The default application shows a test pattern with four pictures (`trials/pattern_viewer.h`).
 The buttons control the pattern as follows.
 
 | Button | What it does |

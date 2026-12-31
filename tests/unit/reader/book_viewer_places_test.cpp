@@ -10,6 +10,8 @@
 #include <string_view>
 #include <vector>
 
+#include "books/card_paths.h"
+#include "books/trace_ids.h"
 #include "bundle_builder.h"
 #include "core/storage.h"
 #include "core/trace.h"
@@ -19,8 +21,6 @@
 #include "epub/import_reason.h"
 #include "epub/place_file.h"
 #include "reader/book_viewer.h"
-#include "reader/card_paths.h"
-#include "reader/trace_ids.h"
 #include "storage_fakes.h"
 #include "test_books.h"
 #include "trace_fakes.h"

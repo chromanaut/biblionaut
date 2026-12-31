@@ -12,7 +12,7 @@
 
 // A file of two slots, in which code saves a small record that changes
 // from time to time, such as where a book was left (epub/place_file.h) or
-// the reader's settings (reader/settings_file.h), so that a power loss
+// the reader's settings (settings/settings_file.h), so that a power loss
 // while the record is being saved loses that change and no other.
 //
 // Each slot is 512 bytes:

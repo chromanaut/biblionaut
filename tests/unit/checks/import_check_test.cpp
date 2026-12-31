@@ -18,6 +18,8 @@
 #include <vector>
 
 #include "book_paths.h"
+#include "books/card_paths.h"
+#include "books/trace_ids.h"
 #include "byte_map_fakes.h"
 #include "check_fixture.h"
 #include "core/block_file.h"
@@ -40,8 +42,6 @@
 #include "epub/zip.h"
 #include "font_image.h"
 #include "job_fakes.h"
-#include "reader/card_paths.h"
-#include "reader/trace_ids.h"
 #include "storage_fakes.h"
 #include "test_books.h"
 

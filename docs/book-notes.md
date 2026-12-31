@@ -1,13 +1,13 @@
 # The words of the notes
 
 The [book viewer](book-viewer.md) shows a note where it has no page of the book to show, and while the reader waits for a chapter or a book to be prepared.
-`WordsOf()` and the functions beside it (`reader/book_notes.h`) return the title and the text of each of these notes, and no other code of the reader has any of their words.
+`WordsOf()` and the functions beside it (`books/book_notes.h`) return the title and the text of each of these notes, and no other code of the reader has any of their words.
 The viewer decides when to show a note, and the [menu drawer](menus.md#drawing-a-menu) draws it.
 The [library](screens.md#the-library) and the [sleep drawer](sleep-drawer.md) have the words of their own notes.
 
 ## What a note says
 
-- **`BookNote` names the note, and `NoteReason` holds why the viewer shows it** (`reader/book_note.h`).
+- **`BookNote` names the note, and `NoteReason` holds why the viewer shows it** (`books/book_note.h`).
   A chapter that the importer refused or cut short has the reason that the chapter's record in the bundle states.
   A chapter that the viewer could not import now, or a book whose bundle it could not make, has the reason that the [shelf importer](shelf-importer.md) gave.
   A book that the viewer cannot open, or whose page it cannot show, has one of the viewer's own reasons (`NotOpened`).

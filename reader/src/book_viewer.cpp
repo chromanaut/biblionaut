@@ -11,6 +11,9 @@
 #include <string_view>
 #include <utility>
 
+#include "books/book_notes.h"
+#include "books/contents_places.h"
+#include "books/trace_ids.h"
 #include "core/log_line.h"
 #include "core/storage.h"
 #include "core/trace.h"
@@ -21,10 +24,7 @@
 #include "layout/chapter_hyphenators.h"
 #include "layout/hyphenator.h"
 #include "layout/reading_choices.h"
-#include "reader/book_notes.h"
-#include "reader/contents_places.h"
-#include "reader/reader_settings.h"
-#include "reader/trace_ids.h"
+#include "settings/reader_settings.h"
 
 namespace bn::reader {
 

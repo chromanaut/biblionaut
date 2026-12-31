@@ -1,4 +1,4 @@
-#include "reader/license_page.h"
+#include "settings/license_page.h"
 
 #include <gtest/gtest.h>
 
@@ -6,7 +6,7 @@
 #include <cstdint>
 #include <optional>
 
-#include "reader/about.h"
+#include "settings/about.h"
 #include "ui/menu.h"
 
 namespace {

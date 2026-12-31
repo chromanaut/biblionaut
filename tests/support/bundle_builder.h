@@ -132,7 +132,7 @@ struct BookTables {
 
 // What a bundle's header page records of the import rules when this code's
 // importer makes the bundle. The book shelf has a bundle made under any other
-// rules made again (reader/book_shelf.h).
+// rules made again (books/book_shelf.h).
 inline epub::BundleBook MadeUnderTheImportersRules() {
   epub::BundleBook book;
   book.textRules = epub::kImportTextRules;

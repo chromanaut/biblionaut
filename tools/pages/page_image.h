@@ -32,7 +32,7 @@ namespace bn::tools {
 // that the lines are laid out in, and `setting` and `measure` laid them out.
 // `bundle` is the book's open bundle, and `bundlePath` the path of its file,
 // by which the tool finds the book's EPUB for its pictures
-// (reader/page_pictures.h). The page's text is `margin` in from each edge of
+// (books/page_pictures.h). The page's text is `margin` in from each edge of
 // the panel, and `height` high.
 struct PageSource {
   epub::SegmentReader& reader;

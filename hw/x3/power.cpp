@@ -9,7 +9,7 @@
 
 // The X3's BQ27220 reports what it measures. Its charge settings have
 // not been checked against the battery, so the application counts the
-// charge itself, with the model below (reader/battery_level.h).
+// charge itself, with the model below (settings/battery_level.h).
 //
 // No pin is known that shows whether USB power is present, and the port
 // reports none. Keep sleep and automatic shutdown disabled. The battery's

@@ -1,4 +1,4 @@
-#include "reader/import_ahead_chooser.h"
+#include "books/import_ahead_chooser.h"
 
 #include <gtest/gtest.h>
 
@@ -7,8 +7,8 @@
 #include <utility>
 #include <vector>
 
-#include "reader/page_finder.h"
-#include "reader/shelf_importer.h"
+#include "books/page_finder.h"
+#include "books/shelf_importer.h"
 
 namespace bn::reader {
 namespace {

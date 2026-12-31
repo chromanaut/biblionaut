@@ -1,4 +1,4 @@
-#include "reader/book_progress.h"
+#include "books/book_progress.h"
 
 #include <gtest/gtest.h>
 

@@ -11,6 +11,9 @@
 #ifdef BN_IMPORT_JOBS
 #include "core/job.h"
 #endif
+#include "app/device_check.h"
+#include "books/book_importer.h"
+#include "books/storage_meter.h"
 #include "core/storage.h"
 #include "core/trace_stream.h"
 #include "draw/font.h"
@@ -19,9 +22,6 @@
 #include "epub/memory_budget.h"
 #include "epub/segment.h"
 #include "layout/font_coverage.h"
-#include "reader/book_importer.h"
-#include "reader/device_check.h"
-#include "reader/storage_meter.h"
 
 namespace bn::core {
 class LogLine;
@@ -55,7 +55,7 @@ namespace bn::checks {
 //      compares them with the image (layout/font_coverage.h).
 //
 // A bundle's name is the one the book viewer gives the bundle of the book's
-// EPUB (reader/card_paths.h, BundleName()), so that with the reader's bundle
+// EPUB (books/card_paths.h, BundleName()), so that with the reader's bundle
 // folder as its folder, the check makes the bundles the viewer opens:
 // /books/a.epub's bundle is a~xxxxxxxx.bundle.
 //
@@ -97,7 +97,7 @@ namespace bn::checks {
 // the check found, after which the turn ends, so that the check does not
 // send the serial line more than it can hold.
 //
-// It imports with reader::BookImporter (reader/book_importer.h), whose
+// It imports with reader::BookImporter (books/book_importer.h), whose
 // steps are the check's steps, and reads each bundle back through the
 // importer. It gathers a book's characters in the importer's memory for a
 // chapter's characters, which is idle at that point.

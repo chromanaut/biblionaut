@@ -45,7 +45,7 @@
 // 4.2 V it is charged to (hw/charge_end.h).
 //
 // The board has no battery gauge, so the port reports no current, and the
-// battery's level comes from its voltage alone (reader/battery_level.h).
+// battery's level comes from its voltage alone (settings/battery_level.h).
 //
 // Between turns the chip sleeps lightly while the application is idle, if
 // the application asks for it (SetMode()). Its pins keep their state in light

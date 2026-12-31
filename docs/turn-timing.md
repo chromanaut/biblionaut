@@ -23,10 +23,10 @@ This includes idle polls and can produce many records.
 Watch `trace_dropped` and `stream_lost` for missing data.
 At level 3, `press_to_dispatch` measures from the input port's timestamp until the application takes the press from the queue.
 For a hold, `hold_to_dispatch` starts when the button became held.
-Match the button and start time with `press_to_refresh` and `press_to_shown` to separate queueing, preparation and panel time.
+Match the button and start time with `press_to_refresh` and `press_to_shown` to separate queueing, preparation, and panel time.
 A superseded press may have no refresh.
 These intervals can cross application turns and do not count as work in the slow-turn breakdown.
 Return to `-DBN_TRACE_LEVEL=2` for ordinary runs.
 
-The `App` tests advance a fake clock separately for the screen, checks and the pause.
+The `App` tests advance a fake clock separately for the screen, checks, and the pause.
 They verify the reported times and which trace levels emit turn spans.

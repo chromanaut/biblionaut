@@ -28,7 +28,7 @@ With no entries in the book, the footer therefore numbers each document separate
 `PageCount` records the pages that Down would show starting at the beginning of each document.
 `StartsBefore` counts the starts strictly before a heading.
 Subtracting the ranks of two headings counts exactly the starts between them, including a start at the first heading.
-A section crossing a file boundary can include the end of the first document, any whole documents in between and the beginning of the last document.
+A section crossing a file boundary can include the end of the first document, any whole documents in between, and the beginning of the last document.
 Empty and refused documents contribute no pages.
 
 `SectionPages::Number` adds the earlier documents' contributions to the page number within the current document after subtracting the starts before the section.
@@ -68,6 +68,6 @@ The viewer can use a newly completed number on the next drawing without refreshi
 
 ## Tests
 
-`tests/unit/reader/book_viewer_page_numbers_test.cpp` checks the drawn numbers across file boundaries, turns, jumps, restarts, imports and interruptions.
+`tests/unit/reader/book_viewer_page_numbers_test.cpp` checks the drawn numbers across file boundaries, turns, jumps, restarts, imports, and interruptions.
 `tests/unit/reader/page_count_test.cpp` checks the ranks at and between page starts.
 Run `build/host/tests/reader_tests --gtest_filter='BookViewer.*Section*:BookViewer.*Heading*:BookViewer.*Continuation*:PageCount.*'`.

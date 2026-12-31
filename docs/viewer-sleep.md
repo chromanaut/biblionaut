@@ -1,6 +1,6 @@
 # Sleep in the book viewer
 
-The [book viewer](book-viewer.md#going-to-sleep) finishes pending work that must reach the panel, abandons any import ahead and saves the reading position and settings.
+The [book viewer](book-viewer.md#going-to-sleep) finishes pending work that must reach the panel, abandons any import ahead, and saves the reading position and settings.
 It drops queued presses so that the page on the panel remains the page to resume.
 `reader::ViewerSleep` remembers the request through the final refresh and power-down.
 A second request leaves the current step in progress.
@@ -10,7 +10,7 @@ A second request leaves the current step in progress.
 The [sleep drawer](sleep-drawer.md) draws the chosen screen.
 
 - For a band, the list of glyphs must still hold the page shown.
-  A menu, an import note or work on another page can replace that list.
+  A menu, an import note, or work on another page can replace that list.
   Holding too many font faces can also prevent the drawer from adding the band safely.
   In either case the viewer tries to draw the page again once.
   A missing page or a failed redraw leads to a plain screen.

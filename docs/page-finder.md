@@ -20,7 +20,7 @@ While the viewer shows a page, the finder also lays out the page after it, in th
 - **The finder does not skip a chapter because the card failed to read it.**
   It logs and skips a chapter whose bytes in the bundle are damaged, so that one damaged chapter does not keep the rest of the book from being read.
   A read that the card fails may succeed the next time, and a page of another chapter would become the place where the book was left.
-  So when storage fails to read a chapter's record, its segment or a block of its page, the search stops and reports that, with its goal unchanged, and `Again()` searches for the same page.
+  So when storage fails to read a chapter's record, its segment, or a block of its page, the search stops and reports that, with its goal unchanged, and `Again()` searches for the same page.
   The caller opens the bundle's file again before it calls `Again()`, because storage may refuse every later read of a file once one has failed ([Storage](storage.md)).
   The viewer searches once more, and then keeps the page on the screen ([The book viewer](book-viewer.md)).
   Where the drawer could not read the chapter of a page that the finder found, the viewer calls `DrawingFailed()`, which ends the search in the same way.
@@ -41,7 +41,7 @@ While the viewer shows a page, the finder also lays out the page after it, in th
   A run that names no language uses the book's own language, which the viewer reads from the bundle when it opens the book.
   If the book names no language either, the run uses the application's default language.
   The finder works out which table each of a chapter's languages uses when it opens the chapter.
-  `CountKey()` uses that selection, the applied setting and the open chapter's record to identify the [pagination](pagination-key.md) without another read.
+  `CountKey()` uses that selection, the applied setting, and the open chapter's record to identify the [pagination](pagination-key.md) without another read.
   The finder asks the setting's font catalog for the layout checksum so that it skips reuse when the image alone cannot identify the fonts.
 - **The face setting holds every face a page is laid out in**, and releases none on its own.
   When a page begins, whether it is laid out ahead or requested, and more than eight faces are held, the finder releases them all, and the page then holds only the faces it uses.
@@ -95,7 +95,7 @@ The viewer decides when the finder lays out ahead, and for how long in each turn
 ## Finding the first page of the next chapter ahead
 
 Where the current page ends its chapter, `AheadStep()` only finds that out, and `CanFindNext()` then returns true.
-`NextChapterStep()` does ahead, one turn at a time, the same search that a press for the page after would begin at the next chapter: it finds the next chapter that has something to show, opens it and lays out its first page.
+`NextChapterStep()` does ahead, one turn at a time, the same search that a press for the page after would begin at the next chapter: it finds the next chapter that has something to show, opens it, and lays out its first page.
 The page's lines are then in the page found, as `CopyAhead()` leaves them, and `AheadChapter()` names its chapter.
 `TakeAhead()` returns that page when the viewer requests the page after, or continues the search where it stopped.
 The finder looks no further ahead where the page after is a note, where there is no further chapter, or where the card failed a read; the press then searches again.
@@ -131,10 +131,10 @@ The finder then lays out, one turn at a time, the page of the open chapter that 
 Unlike a page that the finder lays out for the viewer to show, a page laid out to count releases no face, because the panel may still draw the page after from the faces held.
 So a count holds every face that the chapter uses, and the viewer gives it up where the image cannot hold them all ([The book viewer](book-viewer.md#the-lines-above-and-below-a-page)).
 Counting discards the page before, if the finder laid it out ahead, so the viewer counts first and lays out the page before afterward.
-A search, a page laid out ahead and `Forget()` each abandon the page being counted, and the next call begins it again.
+A search, a page laid out ahead, and `Forget()` each abandon the page being counted, and the next call begins it again.
 
 To count another document in the [same section](section-pages.md), `OtherStep()` uses a separate segment reader and pager.
-It shares the setter, measures and scratch space with `CountStep()` while the finder is free to count.
+It shares the setter, measures, and scratch space with `CountStep()` while the finder is free to count.
 Each turn selects the other document's hyphenation tables for layout and restores the open document's tables before returning.
 
 ## A step at a time
@@ -146,7 +146,7 @@ In this trial a step can wait for the font worker and exceed the viewer's turn b
 `SeekStep()` does one step of finding a chapter or opening it: it reads one record of the bundle, or does one step of the segment reader ([Segments](segment.md)).
 `PageStep()` does one step of the pager.
 `SeekStep()` and `PagingDone()` each report the state of the search: still searching, the pager laying out the page, the page found, a note found, a chapter that has not been imported yet, no further chapter in the direction of the search, or a page that cannot be laid out again.
-When the finder cannot read, open or lay out a chapter, it logs a line that states the reason.
+When the finder cannot read, open, or lay out a chapter, it logs a line that states the reason.
 The viewer steps the finder for a turn's worth of time, about 20 ms, and times opening a chapter and paging separately, as the page's log line reports them.
 The finder uses the same [deadline check](architecture.md#the-job-executor) for the neighboring pages and the page count.
 
@@ -183,6 +183,6 @@ They check that:
 - it finds the page about an id in its chapter, also where it had to wait for the chapter's import, the chapter's last page for an id after all of its text, and the chapter's first page where the chapter does not have the id;
 - when the card fails any one read of a search, the finder reports that and skips no chapter, and the same search then finds the page, including the page about an id, and the page where a book was left, under the bundle's text rules and under others.
 
-The book viewer's tests press Up, Right and Left while the page after the current one is partly laid out ahead, and press Left while the next chapter is being opened or its first page is being laid out, and then check that pages turn as usual.
+The book viewer's tests press Up, Right, and Left while the page after the current one is partly laid out ahead, and press Left while the next chapter is being opened or its first page is being laid out, and then check that pages turn as usual.
 They also check that the page before, laid out ahead, is the page that Up shows without it, and that Down after it still shows the page after.
 The book viewer's tests, which find every page through the finder, check the rest of what it does ([The book viewer](book-viewer.md#tests)).

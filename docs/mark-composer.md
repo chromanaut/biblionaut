@@ -16,7 +16,7 @@ So `e` followed by a combining acute accent becomes `é`, and a page draws the f
 - **Text arrives in pieces**, as the parser reports it.
   The composer outputs views of those pieces where nothing changes, and text in its own buffer where something does.
   It holds back the last character of a piece if that character might start a composition, together with any marks after it, until the next piece or a flush, in case the next piece begins with a character that composes with them, such as a mark or a Hangul vowel.
-  The composer outputs a piece whole if it ends with a space, a line end, a full stop or a digit, as most pieces do.
+  The composer outputs a piece whole if it ends with a space, a line end, a full stop, or a digit, as most pieces do.
 - **The composer cuts a run of more than 30 marks** after the 30th, as Unicode's Stream-Safe Text Format does (UAX #15, section 13).
   The composer puts the marks after the cut in canonical order among themselves, and composes them with nothing.
 - **Bytes that are not UTF-8** pass through unchanged, and compose with nothing.
@@ -56,7 +56,7 @@ For the Chinese novel in `corpus/`, whose characters are nearly all three bytes 
 
 - It composes; it does not position anything.
   A page draws a mark that composes with nothing, such as a mark after a base character that has no precomposed form with it, as a separate glyph after the base character, wherever the font places it.
-- In scripts that need shaping, such as Devanagari, Arabic and Hebrew, the composer puts the marks in canonical order and composes only the pairs that Unicode composes, such as Arabic alef with madda above (U+0622) and Devanagari nnna (U+0929).
+- In scripts that need shaping, such as Devanagari, Arabic, and Hebrew, the composer puts the marks in canonical order and composes only the pairs that Unicode composes, such as Arabic alef with madda above (U+0622) and Devanagari nnna (U+0929).
   It does no shaping.
 - A character newer than the tables' version of Unicode has no combining class and composes with nothing.
 

@@ -3,7 +3,7 @@
 The [line below a page](page-chrome.md) shows how far the current page takes the reader through the book.
 The [page drawer](page-drawer.md) supplies the character position at the end of the page.
 The last page of a chapter includes all of its characters, even when the last line ends before the chapter does.
-This measure follows the text through changes of face, size and margins.
+This measure follows the text through changes of face, size, and margins.
 It needs no page counts and makes no changes to the [saved place](place-file.md).
 
 ## Calculation
@@ -44,5 +44,5 @@ Progress uses no extra files on the card.
 ## Tests
 
 Run `build/host/tests/reader_tests --gtest_filter='BookProgress.*:BookViewer.*Progress*:BookViewer.*Percentage*'` after a host build.
-The tests check exact and estimated shares, a chapter of which only the start is imported, forward and backward moves, read failures, work per step and updates during import.
+The tests check exact and estimated shares, a chapter of which only the start is imported, forward and backward moves, read failures, work per step, and updates during import.
 The viewer tests read the glyphs at the right margin and check the change from an estimate to an exact percentage with and without memory on loan to the importer.

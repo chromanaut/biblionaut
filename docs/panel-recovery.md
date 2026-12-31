@@ -13,7 +13,7 @@ A waiting press asks for a restart without starting a new timing measurement.
 A fresh press supplies its own time.
 
 Closing the menu can change the destination.
-Recovery keeps a book selection, a contents entry or a request to lay out the page again.
+Recovery keeps a book selection, a contents entry, or a request to lay out the page again.
 Otherwise it asks to return to the page.
 A second failure, such as a page failing after an import notice failed, keeps an earlier selection.
 
@@ -25,4 +25,4 @@ A successful restart returns the destination and the press to the viewer and cle
 Sleep takes precedence over restarting the failed panel.
 
 The `PanelRecovery` tests check overlapping failures and the effect of a queued press.
-The `BookViewer` tests exercise the controller, a refresh that never begins, one that never ends, imports, the menu and sleep.
+The `BookViewer` tests exercise the controller, a refresh that never begins, one that never ends, imports, the menu, and sleep.

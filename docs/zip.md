@@ -15,7 +15,7 @@ An EPUB is a ZIP file, and `epub/zip.h` reads one by way of the directory at the
   Code that has thousands of entries to come back to, as the [package](package.md) reader does, keeps only where each entry's record begins in the directory, 4 bytes (`RecordOffset`), and reads the entry again from there (`ReadEntry`).
   That costs at most two reads of storage, and none where the file's buffer still holds the record.
 - `ZipDirectorySum` computes the checksum of the directory, over its bytes as they are in the file, one block of the file per step.
-  The directory holds every entry's name, size and checksum, so its checksum represents the whole file.
+  The directory holds every entry's name, size, and checksum, so its checksum represents the whole file.
   A book's bundle keeps it, so that the firmware can detect later whether the EPUB is still the one the bundle was built from ([The bundle](bundle.md)).
 - `ZipEntryReader` provides an entry's bytes as a `ByteSource`.
   For a freshly opened compressed entry, `StageInput()` lets the application read compressed bytes from the file while the [XML worker](book-importer.md#parsing-chapter-text-on-the-second-core) reads from memory.
@@ -32,7 +32,7 @@ An EPUB is a ZIP file, and `epub/zip.h` reads one by way of the directory at the
   The EPUB standard requires a book's names to be UTF-8, and the ZIP files of some books leave the flag off anyway.
   A ZIP reader that relies on the flag cannot find such a book's chapters.
 
-`ZipArchive`, `ZipDirectorySum` and `ZipEntryReader` all read through a `BlockFile`.
+`ZipArchive`, `ZipDirectorySum`, and `ZipEntryReader` all read through a `BlockFile`.
 Finding entries and reading them can share one `BlockFile`, but then each switch from an entry back to the directory reads a block again.
 Reading every entry of a 3,000-entry file and looking each one up by name took 6,189 storage reads with one shared `BlockFile`, and 242 with one `BlockFile` for the directory and another for the entries.
 

@@ -22,12 +22,12 @@ It lists the EPUBs in the card's `/books` folder, opens the book that the viewer
   While the listing continues, `ListStep()` returns no status and `Listed()` stays empty.
   At the end of the folder the shelf closes the directory and returns `kOk`.
   It then reports the names it kept (`Listed()`), the place of the first of them among all the books (`ListedFirst()`), and how many books the folder holds (`Books()`).
-  If the card is absent, the folder is missing or a read fails, `ListStep()` returns the storage error and the shelf keeps no names.
-  A read failure, a call to `CancelList()` or destruction of the shelf closes an open directory and discards the incomplete listing.
+  If the card is absent, the folder is missing, or a read fails, `ListStep()` returns the storage error and the shelf keeps no names.
+  A read failure, a call to `CancelList()`, or destruction of the shelf closes an open directory and discards the incomplete listing.
   `ForgetListed()` frees the names, so that they leave no small blocks in the heap where an import needs large ones.
   The shelf skips any name that begins with a dot, such as the `._` files a Mac writes beside each file it copies to a card, every other file, and the folders in `/books`.
 - **`FindBook()` finds a book by its EPUB's path**, such as the path of the last book that the [settings](settings.md) keep, without listing the folder.
-  It returns the book's name if the path names an EPUB at the top of `/books` and the card holds a file there, and nothing for an empty path, a path elsewhere, a folder or a hidden file.
+  It returns the book's name if the path names an EPUB at the top of `/books` and the card holds a file there, and nothing for an empty path, a path elsewhere, a folder, or a hidden file.
 - **A book's bundle** is in the reader's hidden folder, `/.biblionaut/bundles`, under a name that `BundleName()` (`reader/card_paths.h`) makes from the EPUB's path: the start of the EPUB's name, cut to 64 bytes between two characters, a tilde, the CRC-32 of the path with A to Z in lower case, and `.bundle`.
   A card treats names that differ only in case as the same, so the checksum ignores case too, and two EPUBs of the same name in two folders have different bundles.
   A bundle's name is at most 80 bytes, so its path, and its place's, fit on the card whatever the EPUB's name.
@@ -84,7 +84,7 @@ It lists the EPUBs in the card's `/books` folder, opens the book that the viewer
   Opening another book discards a place that the shelf kept and has not saved, and the viewer saves that place before it opens another book.
 - **The shelf reads and saves [reading statistics](reading-stats.md)** for the open book at the viewer's request.
   With a valid date it also reads and saves [daily reading](reading-stats.md#daily-reading) across books.
-  The statistics, daily and place files share their buffers, since only one file needs them at a time.
+  The statistics, daily, and place files share their buffers, since only one file needs them at a time.
 
 ## Its limits
 
@@ -104,14 +104,14 @@ It lists the EPUBs in the card's `/books` folder, opens the book that the viewer
 
 ## Tests
 
-Its unit tests write EPUBs, bundles and other files onto a simulated card, and check:
+Its unit tests write EPUBs, bundles, and other files onto a simulated card, and check:
 
-- that the shelf lists the EPUBs in the order of their names, whatever the case of their `.epub`, and skips hidden files, other files and folders;
+- that the shelf lists the EPUBs in the order of their names, whatever the case of their `.epub`, and skips hidden files, other files, and folders;
 - that the order takes no account of the case of ASCII's letters, that names that differ in nothing else are in the order of their bytes, and that windows of a folder of such names hold the books that a sorted list of them holds there;
 - that in a folder of a thousand books, listed in either order, each of 200 windows, of each kind and of sizes past the most that a listing keeps, holds the books that a sorted list of them holds there, and never more than 48;
 - that each listing finds the open book's place among the books, and none once its EPUB is gone;
 - that names appear only after the last entry, another listing discards them, and destroying the shelf closes an unfinished listing;
-- that a failed read before or after the first entry closes the directory, leaves no names and allows a fresh listing;
+- that a failed read before or after the first entry closes the directory, leaves no names, and allows a fresh listing;
 - that the shelf finds a book by its path only where the card holds an EPUB there, at the top of the books folder, and finds it once the card is put back;
 - that the shelf finds a book's bundle under the name made from the EPUB's path, and reports that the bundle needs to be built when there is none;
 - that the shelf reports an EPUB whose path is too long for the card, and still opens the other books;

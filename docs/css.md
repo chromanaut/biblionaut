@@ -1,14 +1,14 @@
 # Style sheets
 
-`epub/css.h` parses CSS: a book's style sheets, the `<style>` elements of its documents and the `style` attributes of their elements.
+`epub/css.h` parses CSS: a book's style sheets, the `<style>` elements of its documents, and the `style` attributes of their elements.
 Its parser, `CssReader`, parses a sheet and reports what the sheet contains.
 It does not decide which rules apply to which element; the cascade does that ([The rules table and the cascade](css-cascade.md)).
 
 - `CssReader` reads a sheet from a `ByteSource`, 1 KB at each `Step()`, and never holds the whole sheet in memory.
   It reports what it finds to a `CssHandler` as it finds it.
-  For a rule, it reports the start, each selector, each declaration and the end.
+  For a rule, it reports the start, each selector, each declaration, and the end.
   It also reports each `@import`, and everything it skipped, with the kind of thing skipped.
-- **Selectors**: `CssReader` handles type, class and ID selectors, joined by the descendant combinator (`div p`), the child combinator (`div > p`) or the next-sibling combinator (`h2 + p`), and the universal selector `*`.
+- **Selectors**: `CssReader` handles type, class, and ID selectors, joined by the descendant combinator (`div p`), the child combinator (`div > p`), or the next-sibling combinator (`h2 + p`), and the universal selector `*`.
   It reads `:link` as a test that the element has an `href` attribute: `a:link` becomes `a[href]`, and `:link` alone becomes `[href]`.
   So `:link` without an element name also matches an SVG `image` that names its picture with a plain `href`, as SVG 2 allows, though a browser does not treat an image as a link.
   Style sheets almost always write `a:link`, and most books name an `image`'s picture with `xlink:href`, as SVG 1.1 requires, which `[href]` does not match.
@@ -16,7 +16,7 @@ It does not decide which rules apply to which element; the cascade does that ([T
   It reads `::first-letter`, for drop caps, and `::before` and `::after`, for the quotation marks that they generate.
   It drops a selector that contains anything else: any other pseudo-class or pseudo-element, `~`, or a namespace prefix on an element name.
   It keeps the rule's other selectors, and drops a rule that has no selectors left.
-  `CssReader` reports each selector with its specificity as CSS defines it: its counts of IDs, of classes and of element names.
+  `CssReader` reports each selector with its specificity as CSS defines it: its counts of IDs, of classes, and of element names.
 - **Attribute selectors**: a part of a selector may test that an attribute is present (`[hidden]`), or compare its value with another in any of CSS's six ways (`=`, `~=`, `|=`, `^=`, `$=`, `*=`).
   The value may be quoted or an identifier, and an `i` after it makes the comparison case-insensitive.
   `CssReader` reports an attribute's name as a document writes it, in lowercase: `epub|type` in a sheet becomes `epub:type`, because the XML parser reports names with their prefixes and does not resolve namespaces.
@@ -26,30 +26,30 @@ It does not decide which rules apply to which element; the cascade does that ([T
   Each attribute test counts toward specificity as a class does.
   A selector may contain up to 8 attribute tests.
   The selectors of real books contain fewer.
-- **Properties**: `CssReader` handles `font-style`, `font-weight`, `font-variant`, `font-variant-numeric`, `font-family`, `font-size`, `line-height`, `text-align`, `text-indent`, `text-decoration`, `vertical-align`, the four sides of `margin` and of `padding`, `display`, `float`, `width`, `height`, `content`, `quotes`, `white-space`, `text-transform`, `letter-spacing`, `position`, `top`, `bottom` and `left`.
+- **Properties**: `CssReader` handles `font-style`, `font-weight`, `font-variant`, `font-variant-numeric`, `font-family`, `font-size`, `line-height`, `text-align`, `text-indent`, `text-decoration`, `vertical-align`, the four sides of `margin` and of `padding`, `display`, `float`, `width`, `height`, `content`, `quotes`, `white-space`, `text-transform`, `letter-spacing`, `position`, `top`, `bottom`, and `left`.
   That last property lets the style stack recognize [text positioned far off the page](element-styles.md).
-  It also handles page breaks (`break-before`, `break-after` and `break-inside`), and treats each `page-break-*` property as the matching `break-*` property.
+  It also handles page breaks (`break-before`, `break-after`, and `break-inside`), and treats each `page-break-*` property as the matching `break-*` property.
   It handles the list item marker (`list-style-type`): none, a disc, a circle, a square, decimal numbers with or without a leading zero on the first nine, or letters or Roman numerals in lowercase or uppercase.
-  It handles the top and bottom borders (`border-top-style` and `border-bottom-style`, `border-top-width` and `border-bottom-width`), where the named widths are 1, 3 and 5 pixels.
-  It expands the shorthands `margin`, `padding`, `font`, `list-style`, `border`, `border-top`, `border-bottom`, `border-style` and `border-width` into those properties.
+  It handles the top and bottom borders (`border-top-style` and `border-bottom-style`, `border-top-width` and `border-bottom-width`), where the named widths are 1, 3, and 5 pixels.
+  It expands the shorthands `margin`, `padding`, `font`, `list-style`, `border`, `border-top`, `border-bottom`, `border-style`, and `border-width` into those properties.
   In `list-style`, it keeps only `list-style-type`, and skips the marker's position and its image.
   It skips a border's color and its left and right sides.
-  For `font-variant-numeric`, it reports only whether figures are old-style: `oldstyle-nums`, or `normal` for any other valid value (`lining-nums`, `tabular-nums`, `ordinal` and the rest, with no two values of the same kind), because such a value does not request old-style figures.
+  For `font-variant-numeric`, it reports only whether figures are old-style: `oldstyle-nums`, or `normal` for any other valid value (`lining-nums`, `tabular-nums`, `ordinal`, and the rest, with no two values of the same kind), because such a value does not request old-style figures.
   `font` and `font-variant` reset it to `normal`, as CSS specifies, because it is part of each.
   In `border`, it treats anything written like a color as the color: a hex value, a color function, or any word made of letters, which it does not look up.
-  It handles `content` only for quotation marks: `open-quote`, `close-quote`, `no-open-quote`, `no-close-quote`, `none` and `normal`.
+  It handles `content` only for quotation marks: `open-quote`, `close-quote`, `no-open-quote`, `no-close-quote`, `none`, and `normal`.
   It reads an empty string as `none`, which generates nothing either, and drops any other value, such as a string with text in it or a counter.
   It handles `quotes` as `none` or `auto`, and drops a value that lists the marks.
-  It handles the single keywords of `white-space` (`normal`, `nowrap`, `pre`, `pre-wrap`, `pre-line` and `break-spaces`), and drops the two-part values of CSS Text 4 (`collapse wrap`) and a browser's own names (`-moz-pre-wrap`).
-  It handles `text-transform` as `none`, `capitalize`, `uppercase` or `lowercase`.
-  It drops `full-width`, `full-size-kana` and `math-auto`, which change the width or the form of characters rather than their case, and any value of more than one keyword.
+  It handles the single keywords of `white-space` (`normal`, `nowrap`, `pre`, `pre-wrap`, `pre-line`, and `break-spaces`), and drops the two-part values of CSS Text 4 (`collapse wrap`) and a browser's own names (`-moz-pre-wrap`).
+  It handles `text-transform` as `none`, `capitalize`, `uppercase`, or `lowercase`.
+  It drops `full-width`, `full-size-kana`, and `math-auto`, which change the width or the form of characters rather than their case, and any value of more than one keyword.
   It handles `letter-spacing` as a length, which may be negative, or `normal`, and drops a percentage, which CSS Text 4 added.
   It does not handle `word-spacing`.
   It drops any other property, and any value that it does not understand.
   It reports `!important` to the handler with the declaration.
-- **A `font-family`**: `CssReader` reports the value to the handler with its names as written and with the family class they map to: `serif`, `sans`, `mono`, `script` or `other` ([Font family classes](css-families.md)).
-- **Lengths**: `CssReader` reports a length as a number of thousandths in one of four units (pixels, ems, rems and percent).
-  It converts points, inches and the other absolute units to pixels (12pt is 16px), and `ex` and `ch` to half an em.
+- **A `font-family`**: `CssReader` reports the value to the handler with its names as written and with the family class they map to: `serif`, `sans`, `mono`, `script`, or `other` ([Font family classes](css-families.md)).
+- **Lengths**: `CssReader` reports a length as a number of thousandths in one of four units (pixels, ems, rems, and percent).
+  It converts points, inches, and the other absolute units to pixels (12pt is 16px), and `ex` and `ch` to half an em.
   It does not read a length that depends on the screen (`vh`, `vw`).
 - **`@media`**: `CssReader` reads the rules in a block if the block is for `all` or `screen`, or for "not" some other kind of device (`not amzn-mobi`, which some trade books use), and has no condition in parentheses.
   It skips a block for print, for one manufacturer's device, or for a screen of some size.
@@ -147,10 +147,10 @@ X property: color
 }
 ```
 
-`{` and `}` mark the start and end of a rule, `S` a selector after its specificity, `D` a declaration, `I` an import and `X` something that `CssReader` skipped, with its kind.
+`{` and `}` mark the start and end of a rule, `S` a selector after its specificity, `D` a declaration, `I` an import, and `X` something that `CssReader` skipped, with its kind.
 `style` prints the same for a `style` attribute.
 `book` reads every sheet in an EPUB as it comes out of the ZIP file.
-For each sheet it prints how reading ended, the checksum of what `rules` would print for it, its rules, the declarations in them and how many things `CssReader` skipped.
+For each sheet it prints how reading ended, the checksum of what `rules` would print for it, its rules, the declarations in them, and how many things `CssReader` skipped.
 With `--dropped`, it also prints each distinct thing that `CssReader` skipped and how many times.
 Before the totals for the sheets, `book` prints a line for their `font-family` values and the family classes they map to ([Font family classes](css-families.md)).
 For Standard Ebooks' *Flatland*, which is in `corpus/`, and which names no font:
@@ -192,6 +192,6 @@ Style sheets: 1431 rules read, with 4113 declarations; 768 items skipped, in 28 
           35  in   21 books  background
 ```
 
-and continues by naming the pseudo-classes, at-rules and media blocks.
+and continues by naming the pseudo-classes, at-rules, and media blocks.
 `CssReader` skipped 51 rules in 16 books.
 Of the 132 pseudo-classes it skipped, 108 were `:root` in Standard Ebooks sheets.

@@ -26,7 +26,7 @@ while (importer.Step()) {}
 bundle.Commit(chapter, importer.Chapter())
 ```
 
-The importer imports blocks, their text, the styles of the text, ids, languages, pictures and links.
+The importer imports blocks, their text, the styles of the text, ids, languages, pictures, and links.
 For each picture, it records which of the book's pictures it is, the size it declares, whether it stands alone, and the size its file records.
 For each link, it records where the link leads and whether it is a note reference.
 For a block in a table cell, it records where the cell is in its table, as [A document's blocks](document-blocks.md) describes.
@@ -40,7 +40,7 @@ The pager does not read that bit yet, so a note's text appears on the pages wher
   Any run of white space in a block becomes one space, even across the elements it is written in.
   The importer keeps none at the start of a block, at its end, or on either side of a line end.
   It writes the space only when something follows it on its line, and assigns the space the style of the first white-space character in the run it stands for.
-- **Where white space is preserved** (a `pre`, or `white-space: pre`, `pre-wrap` or `break-spaces`), the importer keeps the text as it is, except for the white space before a block's first text.
+- **Where white space is preserved** (a `pre`, or `white-space: pre`, `pre-wrap`, or `break-spaces`), the importer keeps the text as it is, except for the white space before a block's first text.
   It keeps only the part of that white space that follows the last line end, at most 64 bytes, and assigns it the style of the text.
   So the line end after `<pre>` does not make an empty line, and the first line keeps its indent.
   The importer keeps everything after the first text, including white space at the end of the block.
@@ -62,7 +62,7 @@ The pager does not read that bit yet, so a note's text appears on the pages wher
   The importer also puts the marks after a letter into canonical order ([Composing combining marks](mark-composer.md)).
   It decomposes nothing first, so a character that is already precomposed stays as it is, and it never composes across a tag.
 - **Letters in the case that the book's `text-transform` asks for.**
-  The importer writes the text of an element whose `text-transform` is `uppercase`, `lowercase` or `capitalize` in that case, and composes the text after it cases it ([Casing text](text-caser.md)).
+  The importer writes the text of an element whose `text-transform` is `uppercase`, `lowercase`, or `capitalize` in that case, and composes the text after it cases it ([Casing text](text-caser.md)).
   For `capitalize`, a word goes on across the elements of a block and through the text that is not shown, and ends where a block element begins or ends, and at a line end.
   A quotation mark that the book generates counts as the character it is: `“` ends a word, and `’` between two letters does not.
   A `::first-letter` rule's own `text-transform` changes nothing: the importer cases a first letter as the text of its element.
@@ -73,7 +73,7 @@ The pager does not read that bit yet, so a note's text appears on the pages wher
 ## More rules than the table has room for
 
 A book's sheets can have more rules than the table holds.
-When the table first leaves out a rule, the importer stops reading the sheets and reads the whole document for the names of its elements, its ids and its classes (`DocumentNames`).
+When the table first leaves out a rule, the importer stops reading the sheets and reads the whole document for the names of its elements, its ids, and its classes (`DocumentNames`).
 It then finds the document's sheets again, and the table receives only the rules whose selectors those names can match ([A document's style sheets](document-sheets.md#more-rules-than-the-table-has-room-for)).
 
 - **The chapter is the one that a table with room for every rule gives**, byte for byte, because a rule left out this way matches nothing in the document.
@@ -85,8 +85,8 @@ It then finds the document's sheets again, and the table receives only the rules
   The names occupy 8 KB of the segment writer's memory, which the writer does not use until the sheets are found.
 - **It takes more time.**
   The importer normally opens a document twice, once for its head and once for its content.
-  It opens the first document that overflows the table four times, for the head, the names, the head again and the content.
-  For each later chapter it opens the document three times, for the names, the head and the content, and reads the sheets anew.
+  It opens the first document that overflows the table four times, for the head, the names, the head again, and the content.
+  For each later chapter it opens the document three times, for the names, the head, and the content, and reads the sheets anew.
   A reversed list whose items the importer must count adds one more opening in any of these cases.
   In a made-up book whose one sheet has 2,000 rules in 275 KB, where each chapter uses 5 of them, importing a chapter of 22,000 characters took 15 reads of the card, against 6 where the sheet has 100 rules (counted on the desktop).
 
@@ -100,7 +100,7 @@ The importer continues a longer paragraph in another block, and that block in an
   Its record has the `kBreakCarriesOn` bit set, in both the block and its index record.
   The end of the block before it records that the next block continues it.
   Its record is the paragraph's record, except for what only a paragraph's first block has.
-  Its indent is zero, not the book's indent, and it has no space above it, no page break before it, no marker and no drop cap, and does not record that it is kept with the block before.
+  Its indent is zero, not the book's indent, and it has no space above it, no page break before it, no marker, and no drop cap, and does not record that it is kept with the block before.
   It has the paragraph's kind, including a heading's kind or a list item's kind.
   In a table cell, it belongs to the same cell, and its row and its table begin as far back as those of the cell's other blocks do.
   It begins in the style of the text it holds.
@@ -113,8 +113,8 @@ The importer continues a longer paragraph in another block, and that block in an
 
   So the importer cuts only a paragraph longer than 7,680 characters, a few sentences short of the limit, and leaves all but the longest paragraphs whole.
   The importer may also cut a paragraph that does not exceed the limit, because when it writes the text at a possible cut, it does not yet know what comes after.
-  A sentence ends at a period, a question mark, an exclamation mark or an ellipsis, followed by any closing quotation marks and brackets, and then a space.
-  A sentence also ends at a Chinese or Japanese full stop, question mark or exclamation mark, followed by any closing marks; such a stop needs no space after it.
+  A sentence ends at a period, a question mark, an exclamation mark, or an ellipsis, followed by any closing quotation marks and brackets, and then a space.
+  A sentence also ends at a Chinese or Japanese full stop, question mark, or exclamation mark, followed by any closing marks; such a stop needs no space after it.
   When the importer cuts at a space, it drops the space, because the line breaks there in any case.
   Where there is no space, it drops nothing, and the next block continues with the next character.
   The importer cuts text whose white space is kept as written at a line end or at a space, and keeps the line end or the space.
@@ -148,8 +148,8 @@ Some books give letter spacing to a row of asterisks between two scenes.
 With that spacing, a row that would fit a line can be wider than the line and break into two.
 So the importer writes a block's text with no letter spacing until the block's first character that is neither a blank nor an ornament, and from that character on with the spacing that the book declares.
 
-- The ornaments are `*`, `+`, `-`, `=`, `_`, `~`, the middle dot, dashes, daggers, bullets, the ellipsis, asterisms, and the signs from U+2190 to U+2BFF: arrows, operators, shapes and dingbats.
-- A quotation mark, a bracket, a number sign or a full stop is not an ornament, because titles begin with them (`#1`), and such a title has its spacing from the start.
+- The ornaments are `*`, `+`, `-`, `=`, `_`, `~`, the middle dot, dashes, daggers, bullets, the ellipsis, asterisms, and the signs from U+2190 to U+2BFF: arrows, operators, shapes, and dingbats.
+- A quotation mark, a bracket, a number sign, or a full stop is not an ornament, because titles begin with them (`#1`), and such a title has its spacing from the start.
 - An ornament after the first word has the spacing of its text.
   A title with a dash on each side, `— I —`, therefore has slightly less space after the first dash than before the second.
 - The rule covers a whole paragraph: where a long one continues in another block, that block has the spacing if a block before it had a word.
@@ -168,7 +168,7 @@ So `<q>go</q>` becomes “go” in the chapter's text.
   `epub/quote_marks.h` holds the marks of the 103 languages whose marks in Unicode's Common Locale Data Repository (CLDR 49) differ from English's “ ” and ‘ ’.
   The first subtag of a language's tag selects them, ignoring case, so `de-CH` has German's „ “ and ‚ ‘.
   CLDR gives some scripts and regions marks of their own, and the importer uses four of them.
-  Chinese in its traditional script has 「 」 and 『 』, whether the tag names the script (`zh-Hant`) or a region where CLDR's likely script for Chinese is that one (`zh-TW`, `zh-HK` and 13 more).
+  Chinese in its traditional script has 「 」 and 『 』, whether the tag names the script (`zh-Hant`) or a region where CLDR's likely script for Chinese is that one (`zh-TW`, `zh-HK`, and 13 more).
   Portuguese in Portugal (`pt-PT`), and in the 11 regions for which CLDR names Portugal's Portuguese as the parent, such as Angola (`pt-AO`), has « » and “ ”.
   French in Canada (`fr-CA`) has ” “ inside « », and French in Switzerland (`fr-CH`) has ‹ › inside « ».
   The others, such as Azerbaijani in Cyrillic, have their language's marks.
@@ -189,12 +189,12 @@ So `<q>go</q>` becomes “go” in the chapter's text.
 
 A picture is an `img`, which names its file in `src`, or an SVG `image`, which names it in `href` with or without a prefix (`xlink:href`).
 Element names match in either case, and an `image` may have any prefix (`svg:image`).
-The importer reads no other element as a picture, so it shows nothing that an `object`, an `embed` or a `picture` element's `source` names.
+The importer reads no other element as a picture, so it shows nothing that an `object`, an `embed`, or a `picture` element's `source` names.
 
 An `svg` written in a document is a drawing, and the importer writes nothing of it but the pictures inside it ([A document's blocks](document-blocks.md)).
 A book usually writes one to make a cover fill the screen, as an `svg` around a single `image`, and that picture shows as any other.
-The importer leaves out a drawing's shapes, which nothing draws, and with them its text, its line ends and its rules, which belong to the drawing: a `<text>` label or a `<desc>` never becomes part of a paragraph.
-It counts each drawing that had text, a line end or a rule in it, or no picture, as left out of the chapter (below), so that a book written as drawings, whose chapters come out empty, shows in what importing reports.
+The importer leaves out a drawing's shapes, which nothing draws, and with them its text, its line ends, and its rules, which belong to the drawing: a `<text>` label or a `<desc>` never becomes part of a paragraph.
+It counts each drawing that had text, a line end, or a rule in it, or no picture, as left out of the chapter (below), so that a book written as drawings, whose chapters come out empty, shows in what importing reports.
 
 - **Which of the book's pictures it is.**
   The importer resolves the address to a path within the book, relative to the document's folder, as the package resolves its own paths (`ResolveBookPath()`, [The package](package.md)).
@@ -231,8 +231,8 @@ It counts each drawing that had text, a line end or a rule in it, or no picture,
   A line end here is a `br`, or a line end that `white-space: pre-line` keeps, and not a line feed in text whose white space is kept as written.
   The importer writes what comes before the picture as one block, which ends with its line end, then the picture's block, and then what comes after as another block of the element's kind.
   It does not write the line end after the picture, and it writes any line ends after that one, so `<br/><br/>` after a headpiece leaves one empty line above the title.
-  Only the first of an element's blocks has the element's space before it, its page break before it and its indent.
-  All of them have its margins at the left and right, its alignment and its other marks.
+  Only the first of an element's blocks has the element's space before it, its page break before it, and its indent.
+  All of them have its margins at the left and right, its alignment, and its other marks.
   No block records space after it: the element's bottom margin is space before the block after the element ([Document blocks](document-blocks.md)), so no space separates a picture alone on its line from the lines above and below it.
   A headpiece is kept on the page with its heading's text, as that text is kept with the paragraph after it.
   Where the element is kept together, each of its blocks after the first is kept with the block before.
@@ -317,14 +317,14 @@ The importer examines a block's first characters, and holds them back until it k
 - **A picture alone in a floated block, before the paragraph** (`<div class="figleft"><img alt="A"/></div><p>LICE was beginning...</p>`), which is how many illustrated books mark a decorated initial.
   The importer holds a picture that stands alone in its block if the block is inside a floated block element, is in no table cell, the picture is in no link, and its `alt` is one letter, with or without one or two quotation marks before it.
   The `alt` tells an initial from an illustration that the book floats beside its text, whose `alt` describes it.
-  If text begins the next block, and that block is a paragraph that is not floated, is in no cell and has no drop cap of its own, the picture becomes the paragraph's first character and its drop cap.
+  If text begins the next block, and that block is a paragraph that is not floated, is in no cell, and has no drop cap of its own, the picture becomes the paragraph's first character and its drop cap.
   The paragraph then begins where the picture's block began in the document, and is kept with the block before if the picture's block was.
   It keeps nothing else of that block: the rest of its style record is the paragraph's own.
   Before any other block, and at the document's end, the importer writes the picture as the block it was.
 
 The block records the count in two bits of its "breaking and the rest" field (`kBreakDropped`): zero to three characters, which stay in the block's text like any others.
 A picture counts as one.
-A letter here is one of the Latin, Greek or Cyrillic alphabets (U+0041 to U+024F, U+0370 to U+052F and U+1E00 to U+1FFF, excluding the signs among them), and for a first letter's style, a digit as well.
+A letter here is one of the Latin, Greek, or Cyrillic alphabets (U+0041 to U+024F, U+0370 to U+052F, and U+1E00 to U+1FFF, excluding the signs among them), and for a first letter's style, a digit as well.
 A quotation mark here is a single or double quotation mark, a guillemet, or the inverted mark that opens a Spanish question or exclamation.
 
 ## What the importer holds back
@@ -349,7 +349,7 @@ After a picture that it wrote as a block because it was alone on its line, it re
 ## Where a block begins
 
 A block's place in the document is where the last tag before its first text began, whether that tag opens or closes an element.
-For a block that an `hr`, a `br` or a picture begins, it is that element's own tag.
+For a block that an `hr`, a `br`, or a picture begins, it is that element's own tag.
 For an empty item's block, it is the last tag before the item's end tag: the item's start tag, or the last tag inside the item.
 The parser reports the end of an empty-element tag (`<li/>`) where the tag ends, which can be the document's end, so the block of an item written that way begins where its one tag begins.
 For a block that a generated quotation mark begins, it is the tag that generated the mark: the element's start tag for the mark before its content, and its end tag for the mark after it.
@@ -405,7 +405,7 @@ The import itself fails only if storage fails or the segment would not fit in a 
 Nothing the importer writes is part of the bundle until the caller commits the chapter.
 
 **What the importer drops and counts.**
-The chapter's record holds one count, which stops at 65,535, of everything that the importer, the segment writer, the `StyleStack` and the cascade dropped because of a limit, and of the drawings whose text it left out:
+The chapter's record holds one count, which stops at 65,535, of everything that the importer, the segment writer, the `StyleStack`, and the cascade dropped because of a limit, and of the drawings whose text it left out:
 - what the writer could not keep (an id longer than 255 bytes, an id past the last page of ids);
 - characters the text uses that the writer had no room to keep, counted once for the chapter ([Segments](segment.md));
 - a character name that names no character;
@@ -413,7 +413,7 @@ The chapter's record holds one count, which stops at 65,535, of everything that 
 - a link's place name that is too long to keep;
 - what the `StyleStack` and the cascade dropped for being nested too deeply or for being one language too many ([Computed element styles](element-styles.md));
 - an element with more tests of its attributes than the cascade makes ([The rules table and the cascade](css-cascade.md));
-- a drawing with text, a line end or a rule in it, or with no picture ([A document's blocks](document-blocks.md));
+- a drawing with text, a line end, or a rule in it, or with no picture ([A document's blocks](document-blocks.md));
 - a style rule that the chapter can use and that the table had no room for (above).
 
 **The versions.**
@@ -437,7 +437,7 @@ The first row's own blocks record 0, because the row is not finished when the im
 ## What it costs
 
 **Memory.**
-The caller provides the importer with 26,000 bytes, and none of it grows with the chapter or with a paragraph: 20,072 bytes for the segment's writer, 2,048 for the cascade, 2,856 for the blocks (32 open elements), 512 for the document's path and 512 for the path that a picture or a link names.
+The caller provides the importer with 26,000 bytes, and none of it grows with the chapter or with a paragraph: 20,072 bytes for the segment's writer, 2,048 for the cascade, 2,856 for the blocks (32 open elements), 512 for the document's path, and 512 for the path that a picture or a link names.
 The caller provides a separate 4,336 bytes in which the writer keeps the characters the text uses ([Segments](segment.md)).
 `bn-bundle import` and the [book importer](book-importer.md) provide it, and an importer that has none writes chapters whose characters it did not keep.
 Besides the importer's memory, reading any file of a book needs the parser's memory, the table of the book's style rules, the inflater's 32 KB window, a 4 KB buffer for each of the book's two open files and for the bundle, the sheet finder's 6 KB, and the bundle's page.
@@ -483,7 +483,7 @@ The writer writes the blocks' records in the index into the segment a page at a 
 An id in the step can complete a page of ids that earlier steps filled, another 4 KB.
 A style sheet can make any element a list item, so an empty item adds a block of one line end for as few as four bytes of the document (`<b/>`), and an item that opens in the step adds at most one outer item's marker, 11 bytes, for as few as three (`<b>`): both add fewer bytes of the segment for each byte of the document than the pairs do.
 The items that were open before the step give their markers only to the step's first block, at most three of them.
-A paragraph continued in another block adds a block end, a link end, a block head and a style item.
+A paragraph continued in another block adds a block end, a link end, a block head, and a style item.
 An ornament before the first word of a block with letter spacing adds a style item and a text item for at least one byte of the document, which is fewer bytes of the segment for each byte of the document than those pairs.
 A picture alone on its line writes at most two blocks, its own with its picture item and the one after it that the element goes on in, for at least seven bytes of the document (`<img/>` and a line end that `pre-line` keeps), which is fewer bytes of the segment for each byte of the document than those pairs.
 A table that was open when the step began can end in the step, and its end writes a page of its columns ([Segments](segment.md)) of at most 68 bytes.
@@ -617,7 +617,7 @@ Every run uses a serif face, which the book's sheet names for the whole body.
 ## Tests
 
 - `tests/unit/epub/chapter_import_test.cpp` imports documents written for each rule above into a bundle on storage the test owns, and reads each chapter back with `SegmentReader`.
-  It covers white space of every kind, `pre` text, text that `white-space` keeps as written or whose line ends it keeps, character names, text styles, letter spacing and the ornaments that have none, text in each case that `text-transform` asks for, languages, ids, pictures, each field of a block's record, where a block began, and every way a block does or does not begin with a drop cap.
+  It covers white space of every kind, `pre` text, text that `white-space` keeps as written or whose line ends it keeps, character names, text styles, letter spacing, and the ornaments that have none, text in each case that `text-transform` asks for, languages, ids, pictures, each field of a block's record, where a block began, and every way a block does or does not begin with a drop cap.
   For pictures, it covers which of the book's pictures each one is, for every kind of address, their declared sizes, and each way a picture block stands alone or does not.
   For a picture alone on its line, it covers each place such a line can be in its block, the blocks before and after it and their styles, each thing that can share the line, and the ids and links around the picture.
   For a floated picture that stands for a letter, it covers the paragraph that takes it, each block that does not, each picture that the importer does not hold, and where the ids around it are.
@@ -634,7 +634,7 @@ Every run uses a serif face, which the book's sheet names for the whole body.
   The fixture holds every step of every import to the most a step may read and write, and to the budget of the cascade's work, and the tests build one document so that a step writes as much as importing can.
   A document that the parser reads a byte at a time produces the same chapter as when the parser reads it whole.
   The tests check this for long paragraphs generated from a seed too, because the importer writes no two words together when the parser reports them a byte at a time.
-  For the start of a chapter, it covers a stop at each number of characters in turn, whose blocks, ids and languages must be the first of the whole chapter's, a stop after an id, a request made during an import, and each case in which the importer goes on to the end.
+  For the start of a chapter, it covers a stop at each number of characters in turn, whose blocks, ids, and languages must be the first of the whole chapter's, a stop after an id, a request made during an import, and each case in which the importer goes on to the end.
 - `tests/unit/epub/import_characters_test.cpp` checks each kind of character in `epub/import_characters.h` against characters of that kind and characters just outside it, and checks that bytes that are no character read as the replacement character.
 - `tests/unit/epub/import_reason_test.cpp` checks each reason's name.
 - `tests/unit/epub/package_test.cpp` checks that `BookPaths` returns the numbers that the package returns, from a table written in parts of any size, and `tests/unit/reader/import_check_test.cpp` checks that `BundlePictures` opens each picture by the number that the bundle records.

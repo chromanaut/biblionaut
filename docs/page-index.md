@@ -4,11 +4,11 @@
 Here a chapter is one spine document.
 The viewer combines these records to [number pages by section](section-pages.md) without saving a second set of counts.
 [Page preparation](page-preparation.md#saved-counts) schedules the lookup and save with the book viewer.
-It saves no unfinished counts, temporary starts within a stretch or reading positions.
+It saves no unfinished counts, temporary starts within a stretch, or reading positions.
 
 ## Using the index
 
-Pass the EPUB path and a `PageIndexEntry` with the spine length, chapter number, block count and both parts of the [pagination key](pagination-key.md) for that open chapter.
+Pass the EPUB path and a `PageIndexEntry` with the spine length, chapter number, block count, and both parts of the [pagination key](pagination-key.md) for that open chapter.
 Skip the index if the finder cannot supply a key.
 A zero checksum is a valid key.
 
@@ -26,12 +26,12 @@ In that case the summary gives inclusive bounds for checking a [saved heading ra
 The summary stays empty until the entire record passes validation.
 
 A load returns `kOk` only after it checks every sector of the record and all its starts.
-A missing file, an incomplete record, a different key or a failed format check returns `kMiss`.
+A missing file, an incomplete record, a different key, or a failed format check returns `kMiss`.
 A card error returns `kStoreFailed` and `StoreStatus()` gives the reason.
 An invalid request returns `kInvalid`.
 After a miss, failure or cancellation the destination remains reset.
 
-Each step makes at most one read, write or sync.
+Each step makes at most one read, write, or sync.
 A lookup reads one pair of directory sectors and one to nine record sectors, regardless of the number of chapters before this one.
 The pair takes 1,024 bytes of memory.
 The index reuses one of those sectors to transfer the record and decodes directly into the count's 4 KB array.
@@ -41,7 +41,7 @@ The [viewer timing guide](viewer-work-timing.md#timing-a-page-count-save) explai
 ## Files and recovery
 
 The folder `/.biblionaut/page-counts` holds one file per book and layout.
-The name consists of the [bundle name](bundle.md), the spine length in four hexadecimal digits and the layout key in eight, separated by dots.
+The name consists of the [bundle name](bundle.md), the spine length in four hexadecimal digits, and the layout key in eight, separated by dots.
 The spine length fixes the space the directory needs.
 A replacement book with another spine length uses a separate file.
 Returning to a previous layout finds its file again.
@@ -70,7 +70,7 @@ Deleting an index discards only reproducible counts.
 ## Example file
 
 A 200-chapter book needs two groups of offsets.
-The diagram shows the file after visits to chapters 7, 8 and 142, in that order, with chapter numbers starting at zero.
+The diagram shows the file after visits to chapters 7, 8, and 142, in that order, with chapter numbers starting at zero.
 Chapter 142 has 150 pages and needs two record sectors.
 
 ```text
@@ -96,7 +96,7 @@ The two record sectors there supply all 150 starts without a read of chapter 7 o
 ## Space on the card
 
 Each layout has its own directory.
-The table assumes one completed record per chapter with at most 120 starts each, no replacements and no interrupted writes.
+The table assumes one completed record per chapter with at most 120 starts each, no replacements, and no interrupted writes.
 Sizes exclude file system overhead.
 
 | Chapters | Directory | Records | Total per layout |
@@ -116,7 +116,7 @@ A partial sector costs the same as a full one because a later write to the same 
 
 Numbers are little-endian.
 Every sector uses `core::SealSlot` and `core::SlotIsWhole`.
-Bytes 0 through 3 give the kind, bytes 4 and 5 the format version and bytes 508 through 511 the CRC-32 of the first 508 bytes.
+Bytes 0 through 3 give the kind, bytes 4 and 5 the format version, and bytes 508 through 511 the CRC-32 of the first 508 bytes.
 
 | Offset | Directory sector (`BNPD`) | Record sector (`BNPC`) |
 |---|---|---|
@@ -129,28 +129,28 @@ Bytes 0 through 3 give the kind, bytes 4 and 5 the format version and bytes 508 
 | 26 | | Page count, 16 bits |
 | 28 | | Up to 120 packed starts, 32 bits each |
 
-Chapter, group and sector numbers start at zero.
+Chapter, group, and sector numbers start at zero.
 The index accepts only aligned record offsets beyond the directory and checks that each sector fits in the file before reading it.
-All sectors in a record must agree on the record offset, keys, chapter, block count and page count.
+All sectors in a record must agree on the record offset, keys, chapter, block count, and page count.
 
 The page count determines the spacing.
 Up to 1,024 pages the record holds every start.
-For longer chapters it holds every second, fourth, eighth or sixteenth start, using the smallest spacing that fits 960 starts.
+For longer chapters it holds every second, fourth, eighth, or sixteenth start, using the smallest spacing that fits 960 starts.
 The limit is 15,360 pages.
 Each start gives the block in its high 18 bits and the character offset in its low 14 bits.
 The offset must be below 8,192, the [segment](segment.md) limit.
-Starts must increase, precede the chapter end and leave room for the pages between them.
+Starts must increase, precede the chapter end, and leave room for the pages between them.
 
 These checks cannot establish that a start names an actual line in its block.
 `PageCount::Fits` compares a reliable page filled downward from a known start with the next known boundary.
 When intermediate starts are missing, the page must end before the end of the stretch.
-A jump inside a counted page, an upward fill or a cut-short page cannot establish the next boundary.
+A jump inside a counted page, an upward fill, or a cut-short page cannot establish the next boundary.
 The pager must still check each position it uses.
 
 ## Checks
 
-Run `build/host/tests/reader_tests --gtest_filter='PageIndexTest.*'` for storage, lookup and power-loss tests.
+Run `build/host/tests/reader_tests --gtest_filter='PageIndexTest.*'` for storage, lookup, and power-loss tests.
 The tests exercise every spacing, damage records with and without recomputing checksums, and interrupt each write and sync of a replacement.
-The tests and the fuzz target check in every step that it makes at most one read, one write or one sync, of at most two sectors (`tests/support/page_index_step.h`).
+The tests and the fuzz target check in every step that it makes at most one read, one write, or one sync, of at most two sectors (`tests/support/page_index_step.h`).
 Run `tools/fuzz.py page_index` to [fuzz](fuzzing.md) the reader and the next save over arbitrary files.
 The target compares what `Load` and `Summarize` find with a plain reading of the same file by its format.

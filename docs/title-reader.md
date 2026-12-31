@@ -23,7 +23,7 @@ For each of the books in `corpus/`, the whole reading takes at most 13 such read
 
 `Ended()` returns how the reading ended:
 
-- `kRead`: `Title()`, `Author()` and `Cover()` return what the book names, or nothing where it names none;
+- `kRead`: `Title()`, `Author()`, and `Cover()` return what the book names, or nothing where it names none;
 - `kUnreadable`: the file is not an EPUB, or is a damaged one, so reading it again would end in the same way;
 - `kCardFailed`: the card failed or the file is gone, so the caller can try again later.
 

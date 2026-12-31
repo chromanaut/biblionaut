@@ -1,7 +1,7 @@
 # The glyph panel
 
 `ui::GlyphPanel` (`ui/glyph_panel.h`) keeps a page as a list of its glyphs and shows it on the panel.
-Every screen that draws with the fonts image uses it: the [book viewer](book-viewer.md), its [menus](menus.md) and notes, the library and the [controls viewer](controls.md#the-controls-viewer).
+Every screen that draws with the fonts image uses it: the [book viewer](book-viewer.md), its [menus](menus.md) and notes, the library, and the [controls viewer](controls.md#the-controls-viewer).
 `bn-pages` draws its pictures of pages with it too ([A chapter in pages](pages.md)).
 
 It keeps no picture of the page.
@@ -30,7 +30,7 @@ Clearing the list clears the count.
 ## Rectangles
 
 Besides glyphs, the list holds rectangles, from which the reader's screens and the lines on a book's page are drawn.
-`PlaceInk()` fills a rectangle with a level of ink, from light gray to black: a line, a bar or a block.
+`PlaceInk()` fills a rectangle with a level of ink, from light gray to black: a line, a bar, or a block.
 `Invert()` turns each pixel of a rectangle into its opposite, as everything placed before it left the pixel, so text placed first shows as paper on black.
 What is placed afterward in an inverted rectangle is not inverted, and neither is a picture whose rows its owner supplies.
 A rectangle needs no picture and none of its owner's bytes.
@@ -100,7 +100,7 @@ When the list changes, the glyph panel stops the writing (`core::Display::Abando
 ## Its memory
 
 `Start()` allocates about 40 KB for the X4's panel, most of it for the list.
-`GiveBackMemory()` frees the list, its bands and a picture's row, once the caller has waited until the panel is not writing a page from them.
+`GiveBackMemory()` frees the list, its bands, and a picture's row, once the caller has waited until the panel is not writing a page from them.
 A page whose refresh has already started finishes without them.
 `TakeMemoryBack()` allocates them again.
 The book viewer uses this pair to make room for the importer on a device without PSRAM.

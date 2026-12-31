@@ -12,7 +12,7 @@ The document of the piece that a program runs describes that program.
 | `bn-xml` | `tools/xml` | Reads an XML file the way the firmware does | [XML](xml.md) |
 | `bn-epub` | `tools/epub` | Prints what a book's package records about the book, and reads its table of contents | [The package](package.md), [The table of contents](toc.md) |
 | `bn-bundle` | `tools/bundle` | Builds a book's bundle and imports its chapters; prints what one holds, as the import check does; writes and finds in a chapter; says where a bundle goes on a card | [The bundle](bundle.md#a-bundle-made-from-a-book), [Importing a chapter](chapter-import.md#the-tool), [Importing books on a device](import-check.md), [Segments](segment.md#the-tool) |
-| `bn-css` | `tools/css` | Reads a style sheet; prints a `font-family`'s family class, a document's sheets, and what rules, elements and blocks resolve to | [Style sheets](css.md), [Family classes](css-families.md), [Cascade](css-cascade.md), [A document's sheets](document-sheets.md), [Element styles](element-styles.md), [Blocks](document-blocks.md) |
+| `bn-css` | `tools/css` | Reads a style sheet; prints a `font-family`'s family class, a document's sheets, and what rules, elements, and blocks resolve to | [Style sheets](css.md), [Family classes](css-families.md), [Cascade](css-cascade.md), [A document's sheets](document-sheets.md), [Element styles](element-styles.md), [Blocks](document-blocks.md) |
 | `bn-svg` | `tools/svg` | Draws an SVG file the way the firmware does | [Drawings](svg.md) |
 | `bn-png` | `tools/png` | Reads a PNG picture the way the firmware does | [Pictures](pictures.md) |
 | `bn-jpeg` | `tools/jpeg` | Reads a JPEG picture the way the firmware does | [Pictures](pictures.md#jpeg) |
@@ -29,7 +29,7 @@ The programs share these headers in `tools/support/`:
 - `read_file.h` reads a whole file into memory, for the programs that do not read their input in the small pieces in which the firmware reads a card.
 - `text.h` escapes the text of a book or a name in a ZIP file, so that each line a program prints stays one line.
 - `device_budget.h` holds the memory that a device gives to an import ([Memory budgets](memory-budgets.md)).
-- `picture_tool.h` declares the commands that `bn-png`, `bn-jpeg` and `bn-gif` have in common ([Pictures](pictures.md)).
+- `picture_tool.h` declares the commands that `bn-png`, `bn-jpeg`, and `bn-gif` have in common ([Pictures](pictures.md)).
 
 The scripts:
 

@@ -37,7 +37,7 @@ The viewer decides when to import, frees and allocates its own memory around the
   After a commit that failed, which closes the bundle ([The bundle](bundle.md)), or one that the viewer abandoned partway, the bundle may be in the middle of a commit, so the shelf closes it, and `End()` returns true: the viewer has the shelf open the bundle again.
   `End()` also removes a bundle that the importer began to make and did not finish, so that nothing mistakes it for a finished one.
 - **Why it failed** (`Why()`): the EPUB is not on the card, the bundle was made under other import rules, there is no memory for the importer, the card failed to read the book, the card is full, the book is too large for the importer's memory, or the import failed for another reason.
-  The EPUB is not on the card where the card has no file at its path, or has another file there, which has another length, another directory or no ZIP directory.
+  The EPUB is not on the card where the card has no file at its path, or has another file there, which has another length, another directory, or no ZIP directory.
   The card failed to read the book where it failed a read as the importer opened the EPUB, or two reads during a chapter, or where there is no card.
   The importer keeps the two apart because the viewer imports nothing more ahead from a book whose EPUB is missing ([The chooser of chapters to import ahead](import-ahead-chooser.md)), while a read that failed may succeed the next time.
   The importer finds a full card and a book too large for its memory from what the book importer reports where the import failed.

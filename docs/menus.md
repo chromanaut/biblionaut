@@ -1,6 +1,6 @@
 # Actions and menus
 
-The book viewer responds to actions rather than to buttons (`ui/actions.h`); the text, drawing and pattern viewers read the buttons directly.
+The book viewer responds to actions rather than to buttons (`ui/actions.h`); the text, drawing, and pattern viewers read the buttons directly.
 The actions are next and previous (the next thing and the one before it), next chapter and previous chapter, menu, select, and back.
 A screen written in terms of actions works on any device whose buttons, or whose keys and touch, are mapped to them, and `ui::ActionOf()` maps each button to its action.
 On an X4 or an X3:
@@ -15,8 +15,8 @@ On an X4 or an X3:
 | Back | back |
 
 The T5's two buttons act as Right and Left ([The T5](t5.md)).
-The X4 and the X3 have Back, Confirm, Left and Right in a row below the page, where a menu says what each does (`hw::HasButtonRow()`, passed to the reader as `Services::buttonRow`).
-On the T5, PaperS3, Metalio E-Ink 4 Plus, Metalio E-Ink 4 and both Eegoread A4 models, a tap on a book page selects an action by position (`ui::PageTouchAction()`).
+The X4 and the X3 have Back, Confirm, Left, and Right in a row below the page, where a menu says what each does (`hw::HasButtonRow()`, passed to the reader as `Services::buttonRow`).
+On the T5, PaperS3, Metalio E-Ink 4 Plus, Metalio E-Ink 4, and both Eegoread A4 models, a tap on a book page selects an action by position (`ui::PageTouchAction()`).
 A downward swipe from the top opens the menu (`ui::SwipedDown()`).
 Tap a menu item to choose it ([touch controls](book-viewer.md#touch-controls)).
 The menu drawer also draws a page of controls, which the actions and a finger set ([Controls](controls.md)).
@@ -94,11 +94,11 @@ On control pages, touches outside the left edge still act on contact so sliders 
 ## A menu on a screen
 
 `ui::MenuSession` (`ui/menu_session.h`) holds what a screen needs to show a menu and to act on what the reader does there.
-The [library](screens.md#the-library), the [settings beside it](screens.md#the-settings-beside-the-library) and the [book viewer's menu](book-menu.md) each have one.
+The [library](screens.md#the-library), the [settings beside it](screens.md#the-settings-beside-the-library), and the [book viewer's menu](book-menu.md) each have one.
 It owns the menu, how the menu's page is used (`MenuDrawer::Frame`, below), and where the drawer last drew the parts of the list.
 
 - **`Draw()`** draws the page of the list that holds the mark, and keeps where its parts are and how much room its rows have.
-- **`Take()`** acts on a press, a tap or a swipe that waited for the panel ([Screen input](screen-input.md)).
+- **`Take()`** acts on a press, a tap, or a swipe that waited for the panel ([Screen input](screen-input.md)).
   A tap or a swipe acts on what `Draw()` last drew, and on nothing before the first drawing or after `ForgetDrawn()`, which a screen calls when it shows something else in place of the list.
   A button's press acts as its action, and shows the mark from then on.
   Where the press does nothing else, `Take()` still reports that the mark moved, so that the screen draws the list again with it.
@@ -179,7 +179,7 @@ From the top of the page down, a list has:
 The marked row has an outline, and an option in force is in bold.
 A row can also ask for a bold label (`MenuText::labelBold`), as a title over its other lines.
 The drawer indents an item that is nested under others by half a line height for each level, up to 5 levels (`kMostIndent`), so that a deeper item still has room for its text.
-It cuts a label, a second line or a title that is too long for its room short at a character, and ends it with an ellipsis, as it does a part of a page's chrome (below).
+It cuts a label, a second line, or a title that is too long for its room short at a character, and ends it with an ellipsis, as it does a part of a page's chrome (below).
 A value stays whole if it fits in half of the row or beside the whole label, and is otherwise cut short in the same way.
 
 On a device without a row of buttons below the page, every row that a finger chooses is at least 2.4 times as high as a line of text (`PageLook::touchRow`), with its text in the middle.
@@ -203,7 +203,7 @@ The drawer returns where it drew the list's parts (`MenuDrawer::Spots`), from th
 - **The foot** runs from its line to the bottom of the page; a tap on its left half is on Previous, and one on its right half on Next, where the foot has them.
 
 A page has at most 24 rows (`PartSpots::kMostRows`), more than any device's page has room for.
-A page of controls has the same title bar, rows and hints, and may have a sample paragraph below its rows ([Controls](controls.md)).
+A page of controls has the same title bar, rows, and hints, and may have a sample paragraph below its rows ([Controls](controls.md)).
 
 The drawer draws a screen's own notes the same way, such as the book viewer's note that part of a book could not be imported ([The book viewer](book-viewer.md)).
 A note has its title in bold at the top with a line under it, and its text a line below them.
@@ -218,7 +218,7 @@ For a screen that the device shows while it sleeps ([The sleep drawer](sleep-dra
 `DrawBand()` keeps the page that the panel holds, leaves out of it the battery's charge and whatever reaches the band, which begins half a line above the text, and places the text in bold.
 
 For a book's page, the drawer also places a line above the page's text and a line below it, in the smallest interface size or, without an interface face, the smallest size of the reader's typeface ([The lines above and below a page](page-chrome.md)).
-`DrawPageChrome()` keeps the text on the panel and places the battery level at the top right, the chapter page number at the bottom left and the book percentage at the bottom right.
+`DrawPageChrome()` keeps the text on the panel and places the battery level at the top right, the chapter page number at the bottom left, and the book percentage at the bottom right.
 It centers both titles on the page and reserves a gap of one line height beside each corner label.
 It cuts a part too long for its room short at a character, leaves out the spaces before the cut, and ends the part with an ellipsis; the longest part it reads is 160 bytes.
 A caller reads a part out of a book into 161 bytes (`kLinePartRoom`), so that a part that this room cuts short is still longer than 160 bytes, and the drawer cuts it at a whole character and ends it with an ellipsis.
@@ -228,8 +228,8 @@ The centered title stays in the room around the panel's middle that comes no nea
 ### Prose
 
 A list of prose (`MenuSource::MenuProse()`) shows a long text under the list's title: each item is one line of the text, and its label is all that its row shows.
-The lines are a line's height apart, with no line between two of them, no mark and nothing for a finger to land on.
-The title bar, the foot and the strip over the buttons are those of any list, so the pages turn the same way, and Down and Up turn them too.
+The lines are a line's height apart, with no line between two of them, no mark, and nothing for a finger to land on.
+The title bar, the foot, and the strip over the buttons are those of any list, so the pages turn the same way, and Down and Up turn them too.
 The book viewer shows a project's license text this way ([License texts](book-menu.md#license-texts)).
 
 The screen keeps the lines, in `ui::ProseLines` (`ui/prose_lines.h`), and `MenuDrawer::BreakProse()` fills them in for the page before the screen draws the list.
@@ -250,24 +250,24 @@ A text that fills one page past where its foot would be has no foot and reaches 
 
 ## Tests
 
-`tests/unit/ui/actions_test.cpp` checks that each of the X4's buttons produces its action, that a release, a hold and a touch produce none, and which action a touch produces on each part of a page.
+`tests/unit/ui/actions_test.cpp` checks that each of the X4's buttons produces its action, that a release, a hold, and a touch produce none, and which action a touch produces on each part of a page.
 `tests/unit/ui/menu_test.cpp` walks a menu of the kind that a reading screen has: a font list containing lists of sizes and typefaces, an action, an empty list, and a list that opens itself.
 It covers moving the mark around a list in either direction, opening a list at the option in force, choosing an option and going up a list, an action that keeps the menu open or closes it, going back up to the top and out, closing the menu from any list, an empty list, lists at the greatest depth, and a list that gets shorter.
-It divides a list into pages, of rows with one line and with two, of rows with a third line and a bar, of rows under headings and of figures, and turns the pages around the list in either direction.
+It divides a list into pages, of rows with one line and with two, of rows with a third line and a bar, of rows under headings, and of figures, and turns the pages around the list in either direction.
 It checks which pages repeat a group's heading, and that a page with too little room for it does not.
-It also taps items, Back and the foot, and taps on nothing, on items the list no longer has, on a list that is no longer shown, and on a list too deep to open, and checks that a tap on a tab or on a heading's detail leaves the menu as it was.
+It also taps items, Back, and the foot, and taps on nothing, on items the list no longer has, on a list that is no longer shown, and on a list too deep to open, and checks that a tap on a tab or on a heading's detail leaves the menu as it was.
 It divides prose into pages of the lines that fit, more than a page may have rows, and checks that every action that moves turns a page of it and that select and a tap on a line do nothing.
 `tests/unit/ui/menu_session_test.cpp` draws a list on a simulated panel and checks that a tap chooses the row it lands on only while the panel shows the list, that a swipe turns a page of the list last drawn and chooses nothing, that a press shows the mark and a touch leaves it to the screen to hide it, and that Back leaves a list open that has no screen to go back to.
 It goes from tab to tab over a list of one page and a list of several, with the buttons and with taps, and checks that a list opened from the first has no tabs.
 `tests/unit/ui/menu_drawer_test.cpp` draws lists, and checks where each row and its text are, a row's second line and its value, the outline of the marked row, the option in force in bold, how far a nested item is indented, and that a label too long for its room is cut short before the row's value or edge.
 It checks how high a row is for a finger, on a device with a row of buttons and for a figure, that the mark of a row that opens something comes after its value, and what a long value leaves its label.
 It draws a list for a touch screen, and checks Back, where the title stops before it, and how a long list's foot moves from page to page; and for a row of buttons, the strip that says what each does, and the page's number above it.
-It checks where a tap lands across a row, in the title bar, on the foot and below the last row.
+It checks where a tap lands across a row, in the title bar, on the foot, and below the last row.
 It draws a list whose headings are white on black, and one that repeats a heading on its next page.
 It draws lists under tabs, with a title bar and without, and lists with headings, and checks how a row draws its third line and its bar and keeps its height without them, how it draws a picture or an empty frame before its text, which tab is inverted, that a mark on the tabs takes the place of one on a row, that the tabs' names are on one baseline, where a tap lands on a tab and on a heading's detail, and that only a detail that a finger acts on is underlined.
 It draws pages of controls, and checks where each slider's row and track are, where its knob stands, that an option has no track, that a row that would not fit on the page is left out, and that a sample has as many lines as fit below the rows.
 It checks that a note has as many lines as fit on the page, where it says what the reader can do about it, and how far above its text a band cuts the page under it.
-It draws prose, and checks that each line is a line's height below the one before, that the page has no rows, no lines between them and nothing to tap, how many lines a page with a foot and a page without one hold, and that a text which reaches a rounded panel's lower corners is broken for the room they leave.
+It draws prose, and checks that each line is a line's height below the one before, that the page has no rows, no lines between them, and nothing to tap, how many lines a page with a foot and a page without one hold, and that a text which reaches a rounded panel's lower corners is broken for the room they leave.
 `tests/unit/ui/prose_lines_test.cpp` breaks paragraphs into lines: at spaces, with as many words as fit; inside a word wider than a line, between two characters and never inside one; and, for three hundred random paragraphs of narrow and wide characters, where `ScreenText::LineEnd()` breaks them.
 It checks empty paragraphs, spaces around a line, a word longer than it measures at once, a text of hundreds of lines, and the most paragraphs that a line can name.
 The book viewer's tests check how a menu and a note are drawn: they draw the viewer's lists and notes in the glyph panel and count their rows there ([The book viewer](book-viewer.md#tests)).

@@ -17,7 +17,7 @@ Five parts of `core` handle file access.
 
 - `core/storage.h` is the bare interface that a hardware port implements: open, read and write at an offset, sync, the few calls that work on names, and directory listing.
   Every call except `Close()` and `CloseDirectory()` returns a `StorageStatus` that reports how it ended, and every port accepts the same paths, which are the paths an SD card can hold.
-  A caller opens a file in one of three modes: to read it (`kRead`), to write a new, empty file (`kCreate`), or to read, overwrite and append to the file as it is (`kUpdate`).
+  A caller opens a file in one of three modes: to read it (`kRead`), to write a new, empty file (`kCreate`), or to read, overwrite, and append to the file as it is (`kUpdate`).
   `kUpdate` lets a file grow over many sessions without being rewritten each time.
   On every port a file has either one writer or any number of readers, never both, because FatFS allows nothing else.
   At most eight things can be open at once (`Storage::kMaxOpen`), and a directory that is being listed counts as one of them.
@@ -52,8 +52,8 @@ Five parts of `core` handle file access.
   `SlotFile` occupies 644 bytes on the device, a slot to read into and a small buffer for the file, and 958 bytes of flash (measured with the firmware compiler).
 
 On a device, ESP-IDF's SD driver and FatFS drive the card, and the firmware calls FatFS directly (`hw/esp32/sd_storage.cpp`).
-The card is on an SPI bus that each board wires in its own way (`hw/esp32/card_bus.h`): the X4 and the X3 share the bus with the panel, the T5, the PaperS3 and the Eegoread A4 each have a bus for the card alone, and the cards of the Metalio E-Ink 4 Plus and the Metalio E-Ink 4 are wired for SDMMC, whose wires the firmware drives as an SPI bus.
-`OwnCardBus`, in the same header, sets up a bus that a card has to itself, and the T5, the PaperS3, the Metalio E-Ink 4 Plus, the Eegoread A4 and the Metalio E-Ink 4 give it their pins.
+The card is on an SPI bus that each board wires in its own way (`hw/esp32/card_bus.h`): the X4 and the X3 share the bus with the panel, the T5, the PaperS3, and the Eegoread A4 each have a bus for the card alone, and the cards of the Metalio E-Ink 4 Plus and the Metalio E-Ink 4 are wired for SDMMC, whose wires the firmware drives as an SPI bus.
+`OwnCardBus`, in the same header, sets up a bus that a card has to itself, and the T5, the PaperS3, the Metalio E-Ink 4 Plus, the Eegoread A4, and the Metalio E-Ink 4 give it their pins.
 
 When the firmware starts the card, before it mounts the card's file system, it logs to the console which card it is.
 It reads this from the card's identification register, as the SD specification lays it out: the manufacturer's number and its OEM's two letters, the product's name and revision, the card's serial number, the year and month of manufacture, and its size.
@@ -118,7 +118,7 @@ hw/sd_card_restarted answered=1     so it was told to stop a transfer and starte
 hw/sd_mount_error code=13           no file system FatFS knows: exFAT, most likely
 ```
 
-A card keeps its power when the processor resets, whether from a crash, the watchdog or flashing.
+A card keeps its power when the processor resets, whether from a crash, the watchdog, or flashing.
 A reset in the middle of a transfer can leave the card waiting in that transfer.
 The card then ignores the command that starts card initialization (CMD0), and the firmware never finds it again until it loses power, which on a device means removing it.
 If the firmware first sends it the command to stop the transfer (CMD12, after some clock cycles with the card selected), it responds as a card should.
@@ -166,7 +166,7 @@ So what happens to each file that was open depends on whether the card holds all
 The next call that can succeed (on a file that goes on, or one that names a path) mounts the card again before it does its work, and so does `Start()`.
 Straight after the mount, before any other call, storage lets each file with nothing unsynced go on.
 A mount makes FatFS refuse every file that was open, because it gives the volume another number and clears the files' locks.
-What FatFS holds of the file itself (its first cluster, its size and its map) stays true, so `f_resume()`, which the project's patch adds to FatFS (`app/firmware/fatfs.patch`), gives the file the volume's new number and its lock.
+What FatFS holds of the file itself (its first cluster, its size, and its map) stays true, so `f_resume()`, which the project's patch adds to FatFS (`app/firmware/fatfs.patch`), gives the file the volume's new number and its lock.
 It does not compile with FatFS's dynamic buffers (`CONFIG_FATFS_USE_DYN_BUFFERS`), because a mount then moves the sector buffer that an open file points into.
 It reads nothing from the card, and storage keeps nothing more in memory for it.
 If the card that answers is not the one that rejected the write, by its identification register, every file fails.
@@ -225,12 +225,12 @@ Count the commands within the operation and avoid adding their durations to that
 
 After a firmware build, run `tools/check-fatfs.py` with the build directory as its optional argument.
 It finds the patched `ff.c` in the firmware's compile commands and compiles its `dir_clear` function on the host with AddressSanitizer and UndefinedBehaviorSanitizer.
-A simulated disk checks the sector ranges, batch sizes and zeroed bytes for every FAT cluster size from 1 to 128 sectors.
-The test also forces allocation failure, a failed flush and a failure at each write in turn, then checks the result and buffer cleanup.
+A simulated disk checks the sector ranges, batch sizes, and zeroed bytes for every FAT cluster size from 1 to 128 sectors.
+The test also forces allocation failure, a failed flush, and a failure at each write in turn, then checks the result and buffer cleanup.
 It needs no card and sets no timing thresholds.
 
 The same command then tests the card's driver.
-It compiles `hw/esp32/sd_storage.cpp`, the whole of the patched `ff.c` and ESP-IDF's SD commands on the host, with the same sanitizers, over a simulated card that answers single commands (`tests/firmware/card_storage.cpp`).
+It compiles `hw/esp32/sd_storage.cpp`, the whole of the patched `ff.c`, and ESP-IDF's SD commands on the host, with the same sanitizers, over a simulated card that answers single commands (`tests/firmware/card_storage.cpp`).
 The simulated card refuses the data of a write, accepts it and then reports an error, or stays busy.
 The test makes a book's file as an importer does and fails each write of it in turn, once or from then on, on a FAT16 and a FAT32 card, with and without the panel on the card's bus.
 It then checks that everything that storage reported as synced is on the card.
@@ -250,8 +250,8 @@ Each creation also issued five single-sector writes for metadata.
 | Heap names, original | 1 | 33,280 | 37.86 | 175.77 | 16.70 | 5.21 |
 | Stack names, 4 KiB limit | 8 | 4,096 | 44.94 | 178.74 | 16.54 | 5.25 |
 
-Each run created a new directory under the existing `/.biblionaut`, then created, wrote, synced and closed a file there.
-It opened, read, closed and verified the file four times and removed it.
+Each run created a new directory under the existing `/.biblionaut`, then created, wrote, synced, and closed a file there.
+It opened, read, closed, and verified the file four times and removed it.
 To force growth it created 49 empty files with distinct 255-character ASCII names.
 The extension time covers creating and closing the 49th file, including the directory search.
 The check then removed its files and directory.
@@ -277,7 +277,7 @@ The check:
 It does a little work each turn, so the panel and the buttons keep working around it.
 It removes its files one a turn, also after a failure, so a run ends about a dozen turns after the failure that it reports.
 The loop pauses before each of its turns, so that a run lasts long enough for someone to use the panel and the buttons while the check uses the card.
-The trace records each read, write and sync of the card with its duration (`hw/sd_read`, `hw/sd_write`, `hw/sd_sync`), and the check reports its outcome in the trace and in the metrics:
+The trace records each read, write, and sync of the card with its duration (`hw/sd_read`, `hw/sd_write`, `hw/sd_sync`), and the check reports its outcome in the trace and in the metrics:
 
 ```
 reader/storage_check passed=1

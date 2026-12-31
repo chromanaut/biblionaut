@@ -45,6 +45,6 @@ The rules are the same whichever way a page is reached:
 - **Flash**: 1.8 KB, as compiled for the device.
 
 The tests fill pages written by hand for each rule.
-They also compare all three classes with a computation that sums the heights over the whole run of lines: 300 made-up runs of up to 600 lines, with lines of no height, lines taller than the page, gaps, lines kept together and lines that start a page, cut into blocks of 1 to 300 lines, with 40 places tried in each run.
+They also compare all three classes with a computation that sums the heights over the whole run of lines: 300 made-up runs of up to 600 lines, with lines of no height, lines taller than the page, gaps, lines kept together, and lines that start a page, cut into blocks of 1 to 300 lines, with 40 places tried in each run.
 One test fills a page up from the end of a block of 20,000 lines, with as many entries as an ordinary page has.
 Two more, one for `PageFromBottom` and one for `PageHolding`, check that each class counts correctly when the heights of its blocks add up to more than 32 bits can hold.

@@ -36,13 +36,13 @@
   In the documents of `corpus/` that the report below covers, it keeps at most 14 bytes for each open element.
   If an element is nested deeper than the memory allows, the cascade still applies to it the rules that test nothing about the elements around it.
 - **The cascade returns values as the sheets wrote them.**
-  It returns `inherit`, an em length and `larger` unchanged.
+  It returns `inherit`, an em length, and `larger` unchanged.
   After the cascade, `StyleStack` computes inheritance from the parent element and the computed values that those values resolve to ([Computed element styles](element-styles.md)).
   The one exception is a `font-family` list, which the cascade returns as its family class.
   In the document below, the sheet sets the `font-family` of `body` to `Georgia, "Times New Roman", serif`, and the cascade returns `font-family: serif`.
 - **The work is bounded.**
   The table finds a name by binary search.
-  The cascade tests an element only against the selectors indexed under the element's id, its classes or its name, and against the selectors indexed under none of those.
+  The cascade tests an element only against the selectors indexed under the element's id, its classes, or its name, and against the selectors indexed under none of those.
   A rule can ask for a long value in an attribute (`[title*="..."]`), and the bytes that such a test reads and compares count as work.
   The cascade finds a value inside another with a search that compares each byte of the attribute at most 6 times, however long the value is that it looks for (`core/text_search.h`).
   So a value that nearly matches at every place of an attribute costs no more, in proportion to the attribute's length, than one that matches nowhere.
@@ -55,7 +55,7 @@
   Rules that test no attribute apply as before, and so does the element's own `style` attribute.
   The cascade counts the element (`TooManyTests()`), and the importer adds it to what was left out of the chapter.
   The cascade tests the element against the selectors that could style it before it tests what the element is to the elements inside it and after it.
-  So the rules that apply to the element itself depend only on the element, the table and the document's sheets, and not on how deeply it is nested.
+  So the rules that apply to the element itself depend only on the element, the table, and the document's sheets, and not on how deeply it is nested.
   With the memory that an X4 gives an import, the costliest element that we could construct costs 1.12 million units (counted on the desktop).
   A comparison that ignores case is 18 instructions in the firmware's code, and reading a byte is two.
   If every unit were such a comparison, that element would be 20 million instructions, which an X4 executes in 0.13 seconds at one instruction a cycle (calculated).

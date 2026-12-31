@@ -12,7 +12,7 @@ Each book is here on one of two grounds:
 
 - **It is in the public domain.**
   The books from Project Gutenberg and Standard Ebooks are in the public domain in the United States.
-  This project chose them so that everyone who wrote, translated or illustrated them died more than seventy years ago, which puts them in the public domain in most other countries as well.
+  This project chose them so that everyone who wrote, translated, or illustrated them died more than seventy years ago, which puts them in the public domain in most other countries as well.
 - **Its file states a license that allows unchanged copies to be redistributed.**
   The IDPF samples do: they are recent works, under Creative Commons licenses and the GNU Free Documentation License.
 
@@ -65,7 +65,7 @@ Standard Ebooks offers each book in more than one form: these are the "compatibl
 | `william-shakespeare_hamlet.epub` | William Shakespeare, *Hamlet* | `william-shakespeare/hamlet` | A play in verse, with 20 tables |
 | `anton-chekhov_three-sisters_julius-west.epub` | Anton Chekhov, *Three Sisters*, translated by Julius West | `anton-chekhov/three-sisters/julius-west` | A play in prose |
 | `edwin-a-abbott_flatland.epub` | Edwin A. Abbott, *Flatland* | `edwin-a-abbott/flatland` | Diagrams within the text |
-| `adam-smith_the-wealth-of-nations.epub` | Adam Smith, *The Wealth of Nations* | `adam-smith/the-wealth-of-nations` | 1,647 notes, 3,762 links within the book and 12 tables |
+| `adam-smith_the-wealth-of-nations.epub` | Adam Smith, *The Wealth of Nations* | `adam-smith/the-wealth-of-nations` | 1,647 notes, 3,762 links within the book, and 12 tables |
 | `herman-melville_moby-dick.epub` | Herman Melville, *Moby Dick* | `herman-melville/moby-dick` | 145 documents; the text of Gutenberg's 2701, made into a book by other hands |
 
 ## From IDPF's EPUB 3 samples
@@ -77,7 +77,7 @@ Each of these five also states its license in the file, and the table below list
 
 | File | Work | Its license, as the file states it | Why it is here |
 |---|---|---|---|
-| `regime-anticancer-arabic.epub` | *Le Vrai Régime anti-cancer*, by Pr David Khayat, Nathalie Hutter-Lardeau and Marina Khalil Fayad; Hachette Antoine, 2012. An extract, in Arabic | [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/) | Arabic, read from right to left |
+| `regime-anticancer-arabic.epub` | *Le Vrai Régime anti-cancer*, by Pr David Khayat, Nathalie Hutter-Lardeau, and Marina Khalil Fayad; Hachette Antoine, 2012. An extract, in Arabic | [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/) | Arabic, read from right to left |
 | `israelsailing.epub` | *מפליגים בישראל*, by אורי עידן (Uri Idan); הליקון ספרים (Helicon Books), 2012, <http://read.heliconbooks.com> | [CC BY-SA 2.5](https://creativecommons.org/licenses/by-sa/2.5/) | Hebrew, read from right to left, with its own fonts |
 | `svg-in-spine.epub` | *SVG in Spine*, by the ePub Sample project | [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/), and [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) for three of its parts | A fixed layout, whose pages are SVG files and not XHTML |
 | `moby-dick.epub` | Herman Melville, *Moby-Dick*, from the text of Project Gutenberg's book 2701, whose notice (above) is in the file | [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/) | Its own fonts, documents out of the reading order, and a nav with no NCX, in 144 documents |

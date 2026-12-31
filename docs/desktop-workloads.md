@@ -1,7 +1,7 @@
 # Measuring desktop reading workloads
 
 Use `tools/reader-workloads.py` to exercise the reader on [real books](real-books.md) and find work worth investigating on a device.
-It runs the desktop application headlessly, decodes each diagnostic stream with `bn-trace` and checks what the reader actually showed.
+It runs the desktop application headlessly, decodes each diagnostic stream with `bn-trace`, and checks what the reader actually showed.
 
 ## Run the suite
 
@@ -36,14 +36,14 @@ A new pass starts over with empty caches.
 | Scenario | Book | What the script checks |
 | --- | --- | --- |
 | `reading` | Gutenberg *Alice* | Turn two pages forward and two back in the second chapter and save the starting place. |
-| `burst` | The same *Alice* | Reverse direction with presses 40 ms apart, see forward movement and return to the starting page and save it. |
+| `burst` | The same *Alice* | Reverse direction with presses 40 ms apart, see forward movement and return to the starting page, and save it. |
 | `ahead` | Standard Ebooks *Moby-Dick* | Observe background import and navigate to the next chapter and back. |
 | `pictures` | Rackham's illustrated *Alice* | Open the same page twice, first decoding the JPEG and then reading a cached picture. |
-| `reflow` | Gutenberg *Alice* | Change the face, size and margin through the menu and redraw at the same place. |
-| `switch` | Both editions of *Alice* | Return to the library, select the other book and show its first page. |
+| `reflow` | Gutenberg *Alice* | Change the face, size, and margin through the menu and redraw at the same place. |
+| `switch` | Both editions of *Alice* | Return to the library, select the other book, and show its first page. |
 | `sleep` | Gutenberg *Alice* | On simulated battery power, sleep and check the first page after wake against the saved place. |
 
-The warm picture run copies the cold run's bundles, picture cache and page counts to a fresh card.
+The warm picture run copies the cold run's bundles, picture cache, and page counts to a fresh card.
 Both runs open the book from the library without a saved position.
 The difference includes all those caches and any host filesystem caching.
 It cannot isolate JPEG decoding time.
@@ -57,13 +57,13 @@ For `reading` and `burst` a separate table lists just the responses within the c
 The viewer can skip an intermediate redraw during a burst.
 A missing response contributes no timing sample.
 
-The work table shows page counts, reuse of pages drawn ahead, imports, picture cache hits and the largest exclusive contribution to the [longest slow turn](slow-turns.md).
+The work table shows page counts, reuse of pages drawn ahead, imports, picture cache hits, and the largest exclusive contribution to the [longest slow turn](slow-turns.md).
 For `ahead` it distinguishes an observed interruption from a run where the press missed the import.
 Inspect `slow.txt` for the full breakdown and match its boot and start time to `timeline.json`.
-Each run also keeps `trace.bin`, `summary.tsv`, `desktop.log` and `decoder.log`.
-`results.json` includes the scripts, host, book and font checksums, version per boot, page positions, span statistics and individual slow turns.
+Each run also keeps `trace.bin`, `summary.tsv`, `desktop.log`, and `decoder.log`.
+`results.json` includes the scripts, host, book, and font checksums, version per boot, page positions, span statistics, and individual slow turns.
 
-A missing expected outcome, trace loss or inconsistent timing data fails the run.
+A missing expected outcome, trace loss, or inconsistent timing data fails the run.
 The suite keeps the other results and exits with status 1 if any run failed.
 If a script missed its target, inspect the timeline for a press that arrived before the preceding action finished.
 The scripts use wall time and can behave differently on a busy host.

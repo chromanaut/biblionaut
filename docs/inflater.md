@@ -30,7 +30,7 @@ It is the project's own code, the same on the desktop and the device.
 - **Reading ahead**: it may consume up to 260 bytes from its source that come after the end of the stream, so where what follows the stream matters, the source should end where the stream does.
 
 Its tests build streams by hand for each rule of the format and for each way of breaking it.
-They also compare it with zlib on streams that zlib compresses: 800 of them, across kinds of data, sizes, compression levels and strategies, and again with the input and output cut into pieces of many sizes.
+They also compare it with zlib on streams that zlib compresses: 800 of them, across kinds of data, sizes, compression levels, and strategies, and again with the input and output cut into pieces of many sizes.
 Because the inflater copies output in runs within a window that is a ring buffer, some streams target the places where a run has to stop.
 These are short and long repeats, at distances from one byte back to 32,768, each placed across the end of the window twice, and stored blocks of many lengths, some started with two of their bytes already in the bit buffer and some with none.
 The tests also flip every bit of a stream, one at a time, and truncate it at every length, to check that the inflater always stops.

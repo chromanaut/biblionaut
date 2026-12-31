@@ -52,11 +52,11 @@ So a power loss while a place is being saved loses that place and no other.
 The slot file explains how ([Storage](storage.md)).
 
 Reading opens the file, reads each slot that the file is long enough to hold, one sector each, and closes the file.
-Saving does the same, then writes one sector, syncs once and closes the file.
+Saving does the same, then writes one sector, syncs once, and closes the file.
 `PlaceFile` occupies 1,156 bytes on the device, which hold the slot of the place it reads or saves and the slot file's own slot and small buffer, and allocates no other memory.
 Its code occupies 630 bytes of flash as compiled for the device, beside the slot file's 958 (both measured with the firmware compiler).
 Whatever bytes a file holds, reading it ends in a status: `kOk` with a place, `kNone` when there is no file or neither slot is whole, and `kStoreFailed` with the storage error.
-A place that has been read may name any chapter, block and character count, and the code that uses it must clamp it to what the bundle holds.
+A place that has been read may name any chapter, block, and character count, and the code that uses it must clamp it to what the bundle holds.
 
 ## Its limits
 
@@ -82,4 +82,4 @@ They cover:
 
 They also write a bundle with blocks at chosen source positions, and find places in it again by their source position (`PlaceFromSource()`).
 
-The fuzz target `place_file` ([Fuzzing](fuzzing.md)) reads arbitrary bytes as the file, saves a place over it and reads it again.
+The fuzz target `place_file` ([Fuzzing](fuzzing.md)) reads arbitrary bytes as the file, saves a place over it, and reads it again.

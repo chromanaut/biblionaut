@@ -10,7 +10,7 @@ CTest runs it as `e2e.CorpusCosts`, so a change that makes a device do more work
   The desktop application runs the import check ([Importing books on a device](import-check.md)) over a folder that stands in for the card, with the books of `corpus/` in its books folder.
   The import check builds each book's bundle in the book viewer's folder on the card, `/.biblionaut/bundles`, and imports every chapter into it.
   The application then runs the pages check ([Timing pages on a device](pages-check.md)) over those bundles.
-  The pages check lays out every chapter in pages three ways, down, up and entered, in the made-up face on the check's page, and breaks words with the built-in table for American English.
+  The pages check lays out every chapter in pages three ways, down, up, and entered, in the made-up face on the check's page, and breaks words with the built-in table for American English.
   Both checks run the same code that a device runs, in the same way, through the same card calls.
   So the counts are the ones a device makes for the same books, except for what a device's own state decides, such as whether it has the memory to read the pictures' sizes.
 - **The turns run back to back** (`BN_TURN_PAUSE_MS=0`, [Diagnostics](diagnostics.md)).
@@ -23,16 +23,16 @@ CTest runs it as `e2e.CorpusCosts`, so a change that makes a device do more work
   - the most memory the parser used, which depends on the size of a pointer and, in a build with AddressSanitizer, on the room that its heap inside a block leaves around each allocation;
   - the memory the package reader used, which depends on the size of a pointer;
   - what a check reports about all the books together, which changes whenever any book's counts change: keeping it would make any two changes that move counts conflict;
-  - where a book is on the card, its size and its number, which have no bearing on what it costs.
+  - where a book is on the card, its size, and its number, which have no bearing on what it costs.
 
 For each book, the script keeps these from the import check:
 
-- the first page of its bundle (documents, pictures and entries of the contents, and the checksums of the package and of the EPUB's directory);
-- the reads that opening the book took, and the reads, writes and syncs that building its bundle took;
-- for each chapter, its outcome, its blocks, its characters, the bytes of its segment, what the importer left out of it and the checksum of its directory, with its drop caps and the importer's steps;
+- the first page of its bundle (documents, pictures, and entries of the contents, and the checksums of the package and of the EPUB's directory);
+- the reads that opening the book took, and the reads, writes, and syncs that building its bundle took;
+- for each chapter, its outcome, its blocks, its characters, the bytes of its segment, what the importer left out of it, and the checksum of its directory, with its drop caps and the importer's steps;
 - the totals for the chapters;
-- the totals for the drop caps, the steps and the pictures;
-- the reads, writes and syncs of importing;
+- the totals for the drop caps, the steps, and the pictures;
+- the reads, writes, and syncs of importing;
 - the memory that the table of the book's rules and the names of its sheets used, with the rules left out;
 - the bundle as the check read it back, with the reads that reading it back needed;
 - the characters its chapters use, how many there are and in how many rows.
@@ -41,11 +41,11 @@ From the pages check, it keeps:
 
 - the chapters the check laid out, with their blocks and characters;
 - the reads that opening the bundle and its chapters took;
-- for each of the three ways, its pages and lines with their checksum, the card's reads, what the pager did (blocks set, heads read, blocks found by the index, by a kept place and by reading through), the characters set and shown, the bytes measured, and the pager's steps with the calls of the segment reader and of the setter in them.
+- for each of the three ways, its pages and lines with their checksum, the card's reads, what the pager did (blocks set, heads read, blocks found by the index, by a kept place, and by reading through), the characters set and shown, the bytes measured, and the pager's steps with the calls of the segment reader and of the setter in them.
 
 ## The baseline
 
-`tests/corpus-costs.txt` begins with a line for each check that states the conditions it ran under: the memory the import check gave its parser, its table of rules and its package reader, and the page, face and hyphenation table the pages check used.
+`tests/corpus-costs.txt` begins with a line for each check that states the conditions it ran under: the memory the import check gave its parser, its table of rules, and its package reader, and the page, face, and hyphenation table the pages check used.
 The books follow, in the order of their paths under `corpus/`, each after an empty line.
 Each line of a book begins with the book's path, then `import:` or `pages:` for the check that reported it, and then what the check reported, in the order it reported it.
 These are the first lines for *Alice's Adventures in Wonderland*, and the lines for its pages going up:
@@ -124,6 +124,6 @@ The script writes the baseline from every book, and `--rewrite` rejects `--few`.
   The pages check lays out text in the made-up face, which needs no fonts image, and no device check counts the work of laying out text in an image's faces.
   `bn-pages` lays out a book in an image's faces ([A chapter in pages](pages.md)), but it reads each block a second time for the text it prints, so its counts would differ from a device's.
 - **What only a device decides**: times, the memory left on its heap, and anything that depends on the size of a pointer.
-- **Drawing**: drawing a page, reading, scaling and keeping the pictures, and what the panel does.
+- **Drawing**: drawing a page, reading, scaling, and keeping the pictures, and what the panel does.
 - **Books outside `corpus/`.**
   The checks themselves read any other folder of books, in the desktop application or on a device, and report the same kinds of figures for each book.

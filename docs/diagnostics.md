@@ -2,7 +2,7 @@
 
 ## Diagnostic stream
 
-The application sends trace records, log text and metrics as binary frames (`core/frame.h`) over its serial line, which on a device is the USB port.
+The application sends trace records, log text, and metrics as binary frames (`core/frame.h`) over its serial line, which on a device is the USB port.
 On the desktop the application writes the same stream to the file that `BN_SERIAL_OUT` names:
 
 ```
@@ -56,13 +56,13 @@ Spans are slices, log lines are markers, and each counter and gauge has its own 
 For a capture from firmware newer than the tool, `bn-trace` shows the ids it does not know as numbers.
 
 Every five seconds the application samples how much memory is free (`core/memory_probe.h`) and sends the figures with the metrics.
-`heap_free`, `heap_largest_block` and `heap_low_water` describe the heap in the chip's internal RAM.
+`heap_free`, `heap_largest_block`, and `heap_low_water` describe the heap in the chip's internal RAM.
 
 - `heap_free` is the memory that is free now.
 - `heap_largest_block` is the largest block that could be allocated now.
 - `heap_low_water` is the least memory that has been free at any time since the start, which the system tracks between samples.
 
-`psram_free`, `psram_largest_block` and `psram_low_water` report the same figures for the heap in PSRAM on a device that has PSRAM, and show as `-` on a device that does not.
+`psram_free`, `psram_largest_block`, and `psram_low_water` report the same figures for the heap in PSRAM on a device that has PSRAM, and show as `-` on a device that does not.
 On the X4 and the X3 (ESP32-C3, no PSRAM) the chip's internal RAM is the whole heap.
 On the T5 (ESP32-S3) the allocators place a request of more than 16 KB in PSRAM, so the internal RAM and the PSRAM run out at different rates, and the metrics report them separately.
 `stack_headroom` is the amount of stack that the application's task has never used.
@@ -83,7 +83,7 @@ On the T5 (ESP32-S3) the allocators place a request of more than 16 KB in PSRAM,
 
 When the firmware stops unexpectedly, ESP-IDF prints what it knows on the console and restarts the device.
 The causes are a processor fault, `abort()`, a failed assertion, running out of memory, a stack overflow, and the watchdog.
-Before ESP-IDF's handler prints anything, the firmware saves its own report: the reason, the task, the registers, the top of the stack and the last 32 trace records.
+Before ESP-IDF's handler prints anything, the firmware saves its own report: the reason, the task, the registers, the top of the stack, and the last 32 trace records.
 On the T5 and Metalio E-Ink 4 Plus, the handler first tries to [switch off the panel voltages](panel-and-buttons.md#crashes-during-a-refresh) because the expander keeps its outputs during a restart.
 A board gives the crash handler that step (`hw/esp32/crash_action.h`), which runs once at most: if it faults itself, the handler goes on to the report.
 The firmware keeps the report in RTC memory, which survives a restart.
@@ -105,7 +105,7 @@ Git ignores that folder, and the build keeps the newest 40 files there.
 A report carries the start of the hash, and `bn-symbolize` uses it to pick the right file.
 If a report comes from a build that is not in the archive, `bn-symbolize` leaves its addresses unchanged; `--elf FILE` names a file to use regardless.
 `bn-symbolize` looks addresses up with the RISC-V tools, so it handles the X4's and the X3's reports only.
-For a report from the T5, `bn-trace` names the ESP32-S3's registers (`pc`, `ps`, `a0` to `a15`, `sar`, `exccause`, `excvaddr`, `lbeg`, `lend` and `lcount`).
+For a report from the T5, `bn-trace` names the ESP32-S3's registers (`pc`, `ps`, `a0` to `a15`, `sar`, `exccause`, `excvaddr`, `lbeg`, `lend`, and `lcount`).
 Look up a T5 report's addresses by hand with `xtensa-esp32s3-elf-addr2line -pfiaC -e app/firmware/build-t5/biblionaut.elf ADDRESS`.
 For a report from the Metalio E-Ink 4 Plus, `bn-trace` names the same registers as for the X4, because both chips are RISC-V.
 Its ESP32-S31 runs code from other addresses than the X4's chip, so look them up by hand too, with `riscv32-esp-elf-addr2line -pfiaC -e app/firmware/build-metalio4plus/biblionaut.elf ADDRESS`.
@@ -116,11 +116,11 @@ The application is one loop, and each turn of the loop reports to ESP-IDF's task
 If no turn reports for five seconds, because something that a turn called has not returned, the firmware stops as it does for any other fatal error.
 The report's reason then names each watched task that was late, as in `watchdog: main, IDLE did not report in time`.
 `main` is the task that the loop runs on, and `IDLE` is the idle task (`IDLE0` and `IDLE1` on a chip with two cores).
-The report's task, registers and stack are those of whatever was running when the time ran out.
+The report's task, registers, and stack are those of whatever was running when the time ran out.
 If a call kept the processor busy, that is the call that did not return, and the idle task is usually late too.
 If the loop was waiting for something that never came, the reason names `main` and the task is usually an idle one.
 The registers and the stack then show nothing of the loop, but the trace records show what the loop did last.
-On an X4, an X3 or a Metalio E-Ink 4 Plus, the last four registers of such a report, `mstatus` to `mtval`, are zero.
+On an X4, an X3, or a Metalio E-Ink 4 Plus, the last four registers of such a report, `mstatus` to `mtval`, are zero.
 They hold the machine's state at a fault, and nothing saves them when the watchdog interrupts the task.
 The T5's chip saves all of its registers in both cases.
 With ESP-IDF's default settings, the watchdog watches only the idle task, and prints a warning on the console every five seconds while the device stays hung.

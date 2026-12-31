@@ -1,10 +1,10 @@
 # The Metalio E-Ink 4
 
-Metalio's E-Ink 4 is a reader with a 3.97 in panel of 800 by 480, an ESP32-S3 with 16 MB of flash and 8 MB of PSRAM, a battery, a card slot, a touch panel and four side keys: BOOT, two volume keys and a power key.
+Metalio's E-Ink 4 is a reader with a 3.97 in panel of 800 by 480, an ESP32-S3 with 16 MB of flash and 8 MB of PSRAM, a battery, a card slot, a touch panel, and four side keys: BOOT, two volume keys, and a power key.
 It is not the [E-Ink 4 Plus](metalio4plus.md), which has another chip and a panel of another kind.
 The firmware is built for it as a separate board, `tools/idf --board metalio4` ([Other boards](building.md#other-boards)), and its code is in `hw/metalio4`.
 
-The firmware drives the panel, the card, the touch panel with the three keys drawn below the page, the volume keys, the power key and BOOT, the vibration motor, the battery as its gauge measures it, the diagnostic stream, crash reports and the fonts partition.
+The firmware drives the panel, the card, the touch panel with the three keys drawn below the page, the volume keys, the power key and BOOT, the vibration motor, the battery as its gauge measures it, the diagnostic stream, crash reports, and the fonts partition.
 [What the firmware does not drive](#what-the-firmware-does-not-drive) lists the rest.
 
 The maker publishes no schematic.
@@ -20,7 +20,7 @@ BN_DEVICE=metalio4 ./build/window/app/desktop/biblionaut-desktop --window
 
 The desktop simulates the panel with the times measured on a device, the 8 MB of PSRAM, and a vibration motor that keeps whether its buzz is on and buzzes nothing, so the book menu has its Vibration item ([The panel and the buttons](panel-and-buttons.md#desktop-simulation)).
 Click or drag on the page to simulate a finger.
-Below the page, the window has the three drawn keys as the buttons they are: Back for Home, Up for Previous and Down for Next.
+Below the page, the window has the three drawn keys as the buttons they are: Back for Home, Up for Previous, and Down for Next.
 On the right edge it has the volume keys, as Up and Down, and Power below them; their places along the edge are approximate.
 The window has no key for BOOT: swipe down from the top of the page to open the menu.
 
@@ -30,7 +30,7 @@ On I2C (GPIO 41 for data, 42 for the clock):
 
 | Address | Part | What the firmware does with it |
 |---|---|---|
-| 0x20 | TCA9555 expander | Detects the board by it, switches the rails and reads the volume keys through it |
+| 0x20 | TCA9555 expander | Detects the board by it, switches the rails, and reads the volume keys through it |
 | 0x51 | PCF8563 clock | Detects the board by it. Keeps the date and the time ([The clock](wall-clock.md)) |
 | 0x55 | BQ27220 battery gauge | Reads the battery through it ([Power](#power)) |
 | 0x6B | CX25601N charger | Reads three of its registers once, for the startup report |
@@ -44,7 +44,7 @@ The expander's lines, as the maker's firmware names them:
 | P00 | Selects what the USB socket reaches: the chip while it is high, a camera while it is low |
 | P01, P04 | The amplifier's route, and its power |
 | P05 | The power of the panel and the card |
-| P06 | The main rail: the modem, the Bluetooth audio module and the vibration motor |
+| P06 | The main rail: the modem, the Bluetooth audio module, and the vibration motor |
 | P07, P10 | Volume down and volume up, low while a key is down |
 | P11 | The touch controller's reset, low to reset |
 | P13 | The pulses that switch the board off |
@@ -62,8 +62,8 @@ On other pins:
 | 1 | The touch controller's interrupt |
 | 3 | The power key, low while it is down |
 | 44 | The vibration motor, which runs while the pin is high and the main rail is on |
-| 38, 40, 39, 46 | The card: CLK, CMD, D0 and DAT3 ([The card](#the-card)) |
-| 14, 8, 45, 13, 18, 9 | The panel's SPI bus: the clock, data, select, data or command, reset and BUSY ([The panel](#the-panel)) |
+| 38, 40, 39, 46 | The card: CLK, CMD, D0, and DAT3 ([The card](#the-card)) |
+| 14, 8, 45, 13, 18, 9 | The panel's SPI bus: the clock, data, select, data or command, reset, and BUSY ([The panel](#the-panel)) |
 
 ## Detecting the board
 
@@ -113,7 +113,7 @@ So the driver sends the waveform of every refresh, with the voltages to run it a
 
 As it sets the panel up, the driver also sends the display options that the maker's firmware sends.
 They make the controller swap the roles of its two planes after every fast refresh, which the X4's controller does by itself.
-With them, the [plane check](panel-and-buttons.md#the-panels-two-planes) on a device found both planes as `hw::PlanePanel` expects after every full, half and fast refresh and after every switch-off, also with the bus at 20 MHz.
+With them, the [plane check](panel-and-buttons.md#the-panels-two-planes) on a device found both planes as `hw::PlanePanel` expects after every full, half, and fast refresh and after every switch-off, also with the bus at 20 MHz.
 Without them, a fast refresh left the old-image plane with the picture before the one shown.
 
 Measured on a device, each starting with the drive voltages off:
@@ -177,13 +177,13 @@ The input timer waits for two matching readings of BOOT and ignores a press held
 The board has no light for a hold of BOOT to toggle, so a release after any length of press opens the menu.
 
 The touch controller reports one finger, in the page's reading orientation: x runs across the page to 480 and y down it to 800, with the keys drawn on the glass below the page (`hw/metalio4/touch.h`).
-The E-Ink 4 reports a finger's position, moves and lift on the page just as the T5 and PaperS3 do (`hw::TouchTrail`).
+The E-Ink 4 reports a finger's position, moves, and lift on the page just as the T5 and PaperS3 do (`hw::TouchTrail`).
 Tap the left third for the previous page and anywhere else, including the middle, for the next page.
 Swipe down from the top edge to open the [book menu](book-viewer.md), then tap an item or Back, or drag a slider.
 
 The controller reports a finger on a drawn key as that key's own point, below the page at y 900.
 The keys are in the E-Ink 4 Plus's order: Home, Previous, Next.
-Home reports x 80, Previous x 400 and Next x 240: the middle key reports the point furthest across.
+Home reports x 80, Previous x 400, and Next x 240: the middle key reports the point furthest across.
 A finger that lands within 30 of a key's point holds that key until it lifts (`hw/drawn_key_touch.h`, which the E-Ink 4 Plus uses too).
 Sliding between the page and the keys cannot start another action.
 
@@ -256,7 +256,7 @@ On its battery, the chip sleeps lightly between turns of the loop while the book
 Its clock stays at 240 MHz while it is awake, and the port refuses a lowered clock, which nobody has tried on this board.
 This has been built, and its power port tested on the desktop; no E-Ink 4 has slept this way yet, and nobody has measured what it saves.
 
-The chip wakes every 30 ms, and the input then reads the volume keys, the power key, BOOT and the touch panel once.
+The chip wakes every 30 ms, and the input then reads the volume keys, the power key, BOOT, and the touch panel once.
 So a tap or a press can wait up to 30 ms longer than on a device that is awake.
 The touch controller reports only the fingers on the glass at that moment, so a touch shorter than 30 ms can go unseen.
 A finger on the glass, a key that is down or changing, and a buzz keep the chip awake, so the readings after them come every 5 ms, and a buzz ends on time.
@@ -265,10 +265,10 @@ While the chip sleeps, ESP-IDF switches its pins off, apart from those that the 
 
 - GPIO41 and GPIO42, the I2C bus.
 - GPIO44, the vibration motor, which stays low.
-- The card's select, clock and command lines.
-- The panel's select, data-out, clock, data-or-command and reset lines.
+- The card's select, clock, and command lines.
+- The panel's select, data-out, clock, data-or-command, and reset lines.
 
-An input left on can restart the chip as it wakes, so the firmware switches BOOT, the power key and the card's D0 (GPIO39) off like the other pins, but keeps their pull-ups on.
+An input left on can restart the chip as it wakes, so the firmware switches BOOT, the power key, and the card's D0 (GPIO39) off like the other pins, but keeps their pull-ups on.
 
 None of the processor's pins keeps the board's power on: the expander switches the rails and keeps its outputs while the processor sleeps, and only pulses on its P13 switch the board off ([Power](#power)).
 The panel's controller makes the panel's voltages, and the application does not count as idle while the panel is busy, so the chip never sleeps during a refresh.
@@ -281,21 +281,21 @@ Switch the device off and on in that case: it stays awake for the first minute a
 ## What the firmware does not drive
 
 - The charger, which keeps the settings it has.
-- The modem, the Bluetooth audio module, the amplifier, the microphone, the camera and the motion sensor.
+- The modem, the Bluetooth audio module, the amplifier, the microphone, the camera, and the motion sensor.
 - A lowered clock when idle ([Light sleep while reading](#light-sleep-while-reading)).
 
 ## The startup report
 
 After the line that names the firmware, it prints on the console what it found on the board (`SayMetalio4Board()`, `hw/metalio4/board.h`).
-The lines that every board's report has (the addresses that answer, the clock and the PSRAM) come from `hw/esp32/bring_up.h` and `hw/esp32/board_clock.h`.
+The lines that every board's report has (the addresses that answer, the clock, and the PSRAM) come from `hw/esp32/bring_up.h` and `hw/esp32/board_clock.h`.
 It prints:
 
 - which addresses answer on I2C;
-- the expander's registers as the firmware found them and as it left them, and what that means for the two rails, the amplifier and the USB socket's switch;
+- the expander's registers as the firmware found them and as it left them, and what that means for the two rails, the amplifier, and the USB socket's switch;
 - the clock's first sixteen registers as the firmware found them, and the time it keeps, or `not set`;
 - the motion sensor's WHO_AM_I register;
 - the touch controller's chip ID and firmware version, if it answers;
-- the battery's voltage, current and charge;
+- the battery's voltage, current, and charge;
 - the charger's part register and two status registers;
 - which keys are down;
 - the level of the card's DAT3 before the firmware pulled it up, with the chip's pulls off;

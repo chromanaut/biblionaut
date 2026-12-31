@@ -12,7 +12,7 @@ Run build commands from the repository root, the folder containing `CMakePresets
 
 ## Host build
 
-Install CMake 3.25 or newer, Ninja, a C++23 compiler and a C compiler.
+Install CMake 3.25 or newer, Ninja, a C++23 compiler, and a C compiler.
 The build needs zlib and an internet connection for the initial downloads.
 On Linux, install the zlib development package (`zlib1g-dev` on Ubuntu).
 On macOS, the system provides zlib.
@@ -67,7 +67,7 @@ The default host configuration fetches these dependencies.
 - Unicode character data for [combining marks](mark-composer.md) and [case conversion](text-caser.md)
 - TeX’s American English [hyphenation patterns](hyphenation.md)
 - FreeType, which draws glyphs for [`bn-font`](fonts.md)
-- GoogleTest, Unicode normalization tests and Courier Prime fonts for the tests
+- GoogleTest, Unicode normalization tests, and Courier Prime fonts for the tests
 
 A build with tests downloads two more font files when it builds, not when it configures, for the kerning tests.
 A build downloads the fonts of a fonts image only when it makes that image (see [The presets](fonts.md#the-presets)).
@@ -88,13 +88,13 @@ CI keeps the folder from one run to the next ([CI's downloads](checks.md#cis-dow
 ### On Windows
 
 The desktop reader runs directly on Windows.
-You need an internet connection for the first build, but you can try the included copy of *Alice’s Adventures in Wonderland* without Python, WSL or a device.
+You need an internet connection for the first build, but you can try the included copy of *Alice’s Adventures in Wonderland* without Python, WSL, or a device.
 
 #### Install the tools
 
 1. Install [Git for Windows](https://git-scm.com/install/windows).
 2. Install [Visual Studio Community or Build Tools for Visual Studio](https://visualstudio.microsoft.com/downloads/).
-   In Visual Studio Installer, select **Desktop development with C++** and include MSVC, a Windows SDK and **C++ CMake tools for Windows** (includes Ninja).
+   In Visual Studio Installer, select **Desktop development with C++** and include MSVC, a Windows SDK, and **C++ CMake tools for Windows** (includes Ninja).
    If Visual Studio is already installed, choose **Modify** to add missing components.
 3. On an Intel or AMD PC, search the Start menu for **x64 Native Tools Command Prompt for VS** and open it.
    If **Settings → System → About → System type** says **ARM-based processor**, use **ARM64 Native Tools Command Prompt for VS** instead.
@@ -112,7 +112,7 @@ cd biblionaut
 
 Build the reader and its fonts, then copy the sample book to the folder that acts as the SD card.
 This uses an optimized build in `build\demo` and skips the test suite.
-CMake downloads SDL, zlib and the fonts automatically.
+CMake downloads SDL, zlib, and the fonts automatically.
 
 ```bat
 cmake --preset host-release -B build/demo -DBN_DESKTOP_WINDOW=ON -DBN_BUILD_TESTS=OFF
@@ -135,7 +135,7 @@ set "BN_BOOK=build\demo\fonts\fonts.bnfn"
 The simulated X4 takes a few seconds to refresh.
 On the first run the **Books** screen lists **Alice**.
 Press **Enter** to open it, then **Right** twice to reach “Down the Rabbit-Hole”.
-Use **Down** and **Up** to turn pages, **Enter** to open the [menu](book-menu.md) and **Esc** to go back.
+Use **Down** and **Up** to turn pages, **Enter** to open the [menu](book-menu.md), and **Esc** to go back.
 Close the window to quit.
 
 To add your own EPUBs, copy them directly into `build\demo-card\books` and restart the reader.
@@ -159,7 +159,7 @@ $env:BN_BOOK = 'build\demo\fonts\fonts.bnfn'
 
 | Symptom | What to do |
 |---|---|
-| `cmake`, `cl` or `ninja` is missing | Check the [installed components](#install-the-tools), then open a new Native Tools prompt. Run `where cmake`, `where cl` and `where ninja` to check the paths. |
+| `cmake`, `cl`, or `ninja` is missing | Check the [installed components](#install-the-tools), then open a new Native Tools prompt. Run `where cmake`, `where cl`, and `where ninja` to check the paths. |
 | CMake reports a 32-bit compiler | Open the matching x64 or ARM64 prompt and repeat the configure command with `--fresh` after `cmake`. |
 | CMake cannot find the presets | Run `dir CMakePresets.json` to check that you are in the repository root. |
 | The window shows a test pattern or no books | Repeat all three [launch commands](#open-the-reader) in the same Command Prompt. Check that `BN_BOOK` points to the fonts image and `BN_STORAGE` to the folder containing `books`. |
@@ -181,7 +181,7 @@ For card access, `hw/desktop/host_files.h` has a separate implementation for eac
 `bn-trace` reads a device from its COM port (`bn-trace COM5`), and when the command names no port, it finds the device as it does elsewhere.
 Windows cannot hold any of the file names that a card cannot hold, and it creates links only for an administrator or in its developer mode, so the card's tests cover less there.
 
-Use WSL 2 to build and flash firmware with `tools/idf`, run `tools/device-port`, `tools/measure-size.py` and `bn-symbolize`, or schedule heavy checks with `tools/queued`.
+Use WSL 2 to build and flash firmware with `tools/idf`, run `tools/device-port`, `tools/measure-size.py`, and `bn-symbolize`, or schedule heavy checks with `tools/queued`.
 [Checks](checks.md#on-windows) lists which check runs where.
 
 #### In WSL
@@ -210,7 +210,7 @@ source ~/.bashrc
 For firmware, continue with the [X4 and X3 installation guide](#install-the-reader-on-an-x4-or-x3) or [other boards](#other-boards) in this checkout and [set up USB access](#usb-access-in-wsl) before flashing.
 For desktop use, follow the [Linux walkthrough](../README.md#try-it-on-your-desktop) starting at the CMake command.
 
-`tools/setup-ubuntu.sh` installs the host tools, SDL and ESP-IDF prerequisites, and the LLVM tools pinned in `tools/llvm-version`.
+`tools/setup-ubuntu.sh` installs the host tools, SDL, and ESP-IDF prerequisites, and the LLVM tools pinned in `tools/llvm-version`.
 It also sets `CC=gcc-15 CXX=g++-15` in `~/.bashrc`.
 The last command selects these compilers in the current shell.
 The same setup script works on Ubuntu 26.04 outside WSL.
@@ -248,7 +248,7 @@ usbipd attach --wsl --busid BUS --auto-attach
 
 The device leaves the bus and comes back at every reset, and both flashing and `bn-trace` reset it.
 Without `--auto-attach`, the device returns to Windows at the first reset, and whatever runs after that reset, in the same command or the next, finds nothing.
-With it, `tools/idf --device x4 flash`, its `fonts-flash` and the Linux build's `bn-trace` work in WSL as they do on Linux.
+With it, `tools/idf --device x4 flash`, its `fonts-flash`, and the Linux build's `bn-trace` work in WSL as they do on Linux.
 In Ubuntu, run `tools/device-port --list` from the checkout to verify that the reader is visible before flashing.
 `tools/device-port` finds the device in `/dev/serial/by-id`, which udev fills in, because Ubuntu 26.04 in WSL runs systemd.
 The MAC address that the list of devices records for a device is the device's USB serial number, which Windows also shows.
@@ -264,10 +264,10 @@ The device keeps running meanwhile.
 ## Install the reader on an X4 or X3
 
 These instructions cover the original Xteink X4 and the X3 with a UC8253 controller.
-Check [device compatibility](devices.md) first, especially for the X4 Classic, X4 Pro and later X3 panels.
+Check [device compatibility](devices.md) first, especially for the X4 Classic, X4 Pro, and later X3 panels.
 For a different board, follow [Other boards](#other-boards).
 
-**Flashing replaces the existing firmware, bootloader and partition table.**
+**Flashing replaces the existing firmware, bootloader, and partition table.**
 You can build both files and try the [desktop reader](../README.md#try-it-on-your-desktop) without connecting a device.
 
 ### Prepare the card and build
@@ -304,7 +304,7 @@ tools/idf -p PORT -DBN_FONTS_IMAGE="$PWD/build/host-release/fonts/fonts.bnfn" fo
 
 Start the reader with the card inserted.
 The first launch opens the library.
-Press **Confirm** to open a book, **Down** to turn a page and **Confirm** again to open the [menu](book-viewer.md#the-menu).
+Press **Confirm** to open a book, **Down** to turn a page, and **Confirm** again to open the [menu](book-viewer.md#the-menu).
 If you see a test pattern or an empty library, check [troubleshooting](book-viewer.md#troubleshooting).
 
 A normal firmware update leaves the [fonts partition](fonts.md#fonts-on-a-device) intact.
@@ -340,7 +340,7 @@ tools/idf build
 ```
 
 To flash this build and open the monitor, [configure the device name](#which-device) first.
-Flashing replaces the current firmware, bootloader and partition table.
+Flashing replaces the current firmware, bootloader, and partition table.
 
 ```sh
 tools/idf --device x4 flash monitor
@@ -408,7 +408,7 @@ The build stops in a directory whose settings are not the ones it needs.
 A firmware build ends by writing `biblionaut-notices.txt` in the build directory: the copyright notices and license texts of everything that the firmware and its bootloader hold.
 `tools/firmware-notices.py` works out what they hold from the build itself.
 The linker's map names each object file that the program holds something of, `compile_commands.json` names its source, and Ninja's log names the headers that the source includes.
-The table `PARTS` in the script gives, for each project, its files, its copyright holders and where its license text is.
+The table `PARTS` in the script gives, for each project, its files, its copyright holders, and where its license text is.
 
 The build fails if a file of ESP-IDF's names a copyright holder that the table does not have, or if the firmware links a library that belongs to no project:
 
@@ -500,7 +500,7 @@ It finds the devices without opening any port: on macOS it reads them from the I
 CTest's `e2e.DevicePort` tests both forms, and the rejections.
 
 **The firmware drives the panel of the device it is in.**
-At start, before anything can drive the panel, the firmware looks on the X3's I2C wires (GPIO 20 and 0) for the three chips that the X3 has and the X4 does not: its fuel gauge, its clock and its motion sensor (`hw/xteink/board.h`).
+At start, before anything can drive the panel, the firmware looks on the X3's I2C wires (GPIO 20 and 0) for the three chips that the X3 has and the X4 does not: its fuel gauge, its clock, and its motion sensor (`hw/xteink/board.h`).
 It looks twice, 2 ms apart, and each chip must return a value that makes sense, not just answer.
 If two or more chips do so both times, the device is an X3.
 Otherwise it is an X4, where those pins carry the line that signals USB is attached and the battery's voltage.
@@ -528,7 +528,7 @@ Use the same `--board` for every `tools/idf` command, including `flash` and [`fo
 | [Eegoread A4 and A4 Lite](eegoreada4.md) (ESP32-S3) | `eegoreada4` | Built in |
 | [Metalio E-Ink 4](metalio4.md) (ESP32-S3) | `metalio4` | Built in |
 
-**Flash a T5, PaperS3 or Metalio E-Ink 4 Plus firmware that drives the panel only while the owner watches the panel.**
+**Flash a T5, PaperS3, or Metalio E-Ink 4 Plus firmware that drives the panel only while the owner watches the panel.**
 Read the board’s panel instructions before enabling it.
 
 The board selects the chip and hardware drivers (`app/firmware/components/bn_hw`).
@@ -577,27 +577,27 @@ A build option can make a firmware that checks one thing on a device, or that do
 | `-DBN_PICTURE_JOB_CHECK=ON` in a separate S3 or S31 build directory | [Compare picture making on one and two cores](pictures.md#dithering-on-the-second-core) with two embedded covers and the panel off |
 | `-DBN_IMPORT_JOB_CHECK=ON` in a separate S3 or S31 build directory | Times chapter imports with and without the worker, with the panel off and a bundle in RAM | [Parsing chapter text](book-importer.md#parsing-chapter-text-on-the-second-core) |
 | `-DBN_IMPORT_CHECK=ON`, plus `-DBN_IMPORT_CHECK_FOLDER=/.biblionaut/bundles` to make the bundles in a folder other than `/imported` | Makes a bundle of every book on the card, imports its chapters, writes each bundle to the card, and reports what that cost | [Importing books on a device](import-check.md) |
-| `-DBN_POWER_CHECK=awake`, `light` or `clock`, each in its own build directory, plus `-DBN_POWER_CHECK_BUSY=ON` to drain the battery faster | Keeps a record on the card of what happens to the battery, and spends idle time in the way the mode names | [Power](power.md#keeping-a-record-of-the-battery) |
+| `-DBN_POWER_CHECK=awake`, `light`, or `clock`, each in its own build directory, plus `-DBN_POWER_CHECK_BUSY=ON` to drain the battery faster | Keeps a record on the card of what happens to the battery, and spends idle time in the way the mode names | [Power](power.md#keeping-a-record-of-the-battery) |
 | `-DBN_PLANE_CHECK=ON` | Reads back the panel's two planes whenever the panel comes to rest | [The panel's two planes](panel-and-buttons.md#the-panels-two-planes) |
-| `-DBN_WINDOW_CHECK=ON` | Writes windows of a plane, reads them back and times them | [Windows of a plane](panel-and-buttons.md#windows-of-a-plane) |
+| `-DBN_WINDOW_CHECK=ON` | Writes windows of a plane, reads them back, and times them | [Windows of a plane](panel-and-buttons.md#windows-of-a-plane) |
 | `-DBN_GRAY_CHECK=ON` | Shows a picture in the panel's four gray levels, for a person to inspect | [Grays](panel-and-buttons.md#grays) |
 | `-DBN_CLOCK_CHECK=ON` | Lets a computer read and set the device's clock over USB at start | [The clock that keeps the date](wall-clock.md#the-clock-check) |
 | `-DBN_PARTITION_CHECK=ON` | Makes flashing fill the fonts partition with a pattern, which the firmware checks at start | [The partition check](fonts.md#the-partition-check) |
 | `-DBN_RENDER_CHECK=ON`, with `-DBN_RENDER_CHECK_FONTS` naming font files | Makes flashing write the font files to the fonts partition, and draws their glyphs with FreeType at start, timing them | [Drawing glyphs from font files on a device](render-check.md) |
 | `-DBN_DRAWING_VIEWER=ON`, plus `-DBN_DRAWING_TOUR=ON` to step through them automatically | Shows the drawings and pictures on the card | [Drawings and pictures on the panel](drawing-viewer.md) |
 | `-DBN_CONTROLS_VIEWER=ON` | Shows a page of sliders that set nothing, in the faces of the fonts image in the fonts partition | [Controls](controls.md) |
-| `-DBN_BOOK_VIEWER=ON`, plus `-DBN_BOOK_TOUR=ON` to step through them automatically | Opens EPUBs from `/books`, imports chapters and draws pages with the fonts in flash | [The book viewer](book-viewer.md) |
-| `-DBN_PARAGRAPH_CHECK=/path/to/paragraph.bin` | Times paragraph selection, layout and drawing in a standalone X4 application with an embedded test font | [X4 paragraph check](render-check.md#the-x4-paragraph-check) |
+| `-DBN_BOOK_VIEWER=ON`, plus `-DBN_BOOK_TOUR=ON` to step through them automatically | Opens EPUBs from `/books`, imports chapters, and draws pages with the fonts in flash | [The book viewer](book-viewer.md) |
+| `-DBN_PARAGRAPH_CHECK=/path/to/paragraph.bin` | Times paragraph selection, layout, and drawing in a standalone X4 application with an embedded test font | [X4 paragraph check](render-check.md#the-x4-paragraph-check) |
 | `-DBN_GLYPH_TRIAL=ON` with the book viewer and tour | Draws printable ASCII in Noto Serif Regular on the X4 and stores the pictures in the trial pack's last MiB | [X4 glyph trial](render-check.md#the-x4-viewer-through-the-glyph-store) |
 | `-DBN_BUILTIN_FONTS=ON` with the X4 size trial | Reads nine TrueType files and their plans for [mixed book text](render-check.md#mixed-reading-families-on-x4) and uses Barlow for the interface | [Built-in fonts on X4](render-check.md#built-in-fonts-on-x4) |
 | `-DBN_RUNTIME_BOOK=path` with the X4 glyph trial and reader plan | Measures and draws the 31 px sample from the TrueType file in flash, using a private folder on the card | [31 px trial](render-check.md#reading-the-same-31-px-book-on-x4) |
 | `-DBN_RUNTIME_MIXED=ON` with `BN_RUNTIME_BOOK` set to `mixed.epub` | Uses the installed fonts and the runtime face together on an illustrated X4 page | [Mixed pages](render-check.md#mixed-pages-on-x4) |
-| `-DBN_LIVE_FONTS=ON` with `-DBN_BOOK_VIEWER=ON` | Reads `/books` with built-in TrueType files, real buttons and separate reading data | [Interactive reader on X4](render-check.md#interactive-reader-on-x4) |
+| `-DBN_LIVE_FONTS=ON` with `-DBN_BOOK_VIEWER=ON` | Reads `/books` with built-in TrueType files, real buttons, and separate reading data | [Interactive reader on X4](render-check.md#interactive-reader-on-x4) |
 | `-DBN_RUNTIME_SIZES=ON` with `BN_RUNTIME_BOOK` set to `menu.epub` | Changes the size through the Text menu and resumes at the saved passage | [Live size changes on X4](render-check.md#live-size-changes-on-x4) |
 | `-DBN_RUNTIME_SIZES=ON` with `BN_RUNTIME_BOOK` set to `sizes.epub` or `range.epub` | Compares measuring three sizes at startup and on demand on an illustrated X4 page, optionally with `BN_READER_SEED` set to `body.seed` | [Three sizes on X4](render-check.md#three-sizes-on-x4) |
-| `-DBN_CRASH_TEST=fault`, `abort`, `oom`, `stack` or `hang` | Crashes on purpose, to produce a crash report | [Diagnostics](diagnostics.md#crash-reports) |
+| `-DBN_CRASH_TEST=fault`, `abort`, `oom`, `stack`, or `hang` | Crashes on purpose, to produce a crash report | [Diagnostics](diagnostics.md#crash-reports) |
 
-The book, storage, layout, pages and import checks are each a `reader::DeviceCheck` (`reader/device_check.h`), in a part of their own (`checks/`).
+The book, storage, layout, pages, and import checks are each a `reader::DeviceCheck` (`reader/device_check.h`), in a part of their own (`checks/`).
 No two of them can be combined, and the build rejects a pair, because each would interfere with the other on the card or in its timings.
 The power check is a `reader::DeviceCheck` too, and can be combined with any of them.
 None of them is in a normal firmware.
@@ -607,4 +607,4 @@ The function allocates the check or the viewer and gives it to the application (
 So the application names no check and no viewer, and a firmware built without a switch contains none of that switch's code.
 
 The desktop application runs a check or a viewer when an environment variable is set, and the check's or viewer's document names that variable; for a check, it has the same name as the option.
-The window, gray, partition and render checks have no such variable, and run only on a device.
+The window, gray, partition, and render checks have no such variable, and run only on a device.

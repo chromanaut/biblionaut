@@ -6,7 +6,7 @@ The [library](screens.md#the-library) shows a book's cover at the start of its r
 
 ## Which books have one
 
-A book has a cover if its package names one that is a JPEG, a PNG or a GIF file.
+A book has a cover if its package names one that is a JPEG, a PNG, or a GIF file.
 
 - **A book that has been opened** has a bundle, which records which of the book's pictures is the cover.
 - **A book that has never been opened** has no bundle, and the library makes none for it.
@@ -83,7 +83,7 @@ When the mark moves on a page that has its covers, the library draws the page on
 
 The library works on the covers while the panel refreshes and afterward, for at most 20 ms in a turn but for the end of the last step.
 A press comes first, and the library goes on with the covers after it.
-Another page, a choice, sleep and a failure of the panel end the making.
+Another page, a choice, sleep, and a failure of the panel end the making.
 The library begins the page's covers again when it next shows the page, or when the panel works again, and finds those that it had made.
 
 The library logs how many of a page's covers it made and how many it found, how long they took together, and how many of the books have none.
@@ -126,20 +126,20 @@ So the two take turns, and `LibraryCover` returns that memory as soon as a cover
 ## Tests
 
 `tests/unit/reader/library_cover_test.cpp` makes single covers from books on a simulated card.
-It checks the size of covers of several shapes, that a cover that the cache has leaves the EPUB closed, that the cache keeps the covers for two rooms, that one that it has lost is made again, that the making ends where the card damages every copy, and what the row shows for a book without a cover, with a drawing or with a damaged file.
+It checks the size of covers of several shapes, that a cover that the cache has leaves the EPUB closed, that the cache keeps the covers for two rooms, that one that it has lost is made again, that the making ends where the card damages every copy, and what the row shows for a book without a cover, with a drawing, or with a damaged file.
 It stops the making after every number of steps, and checks that the memory is free and that the cover can begin again.
 It also checks that each book gets its own cover, one book after another, and how many records a step of the search reads.
 
 `tests/unit/reader/library_covers_test.cpp` makes the covers of whole pages.
 It checks that each row has its own book's cover, at its first visit and from the cache, and what the rows of books without one show, for each reason that a book has none.
 It checks that a cover that fails, or that the bytes have no room for, leaves the others as they are.
-It stops the making after every number of steps and fails each read of the card in turn, and checks that no file stays open, that no memory is kept and that the page can begin again.
+It stops the making after every number of steps and fails each read of the card in turn, and checks that no file stays open, that no memory is kept, and that the page can begin again.
 It does the same with books that have never been opened, whose covers are known at the start or come later with their titles, and checks that a book's cover is found in the cache once the book has a bundle.
 
-`tests/unit/reader/library_screen_test.cpp` checks when the library draws the page: with the frames and then with the covers, at each visit, after a turn back to a page and after the panel has started again, in steps where the covers take long, and once where only the mark moves.
+`tests/unit/reader/library_screen_test.cpp` checks when the library draws the page: with the frames and then with the covers, at each visit, after a turn back to a page, and after the panel has started again, in steps where the covers take long, and once where only the mark moves.
 It checks that the covers wait for the pause, counted from the end of the page's refresh, and that turning quickly through pages needs one refresh for each.
 It checks that a press or sleep that comes just before the end of the pause is acted on first, and that the covers bring no half refresh sooner; `tests/unit/ui/glyph_panel_test.cpp` checks which refreshes count toward one.
-It checks that the page does not wait for a cover, that the page's titles come before the making and those of the other books after it, and that a press, sleep and a failed panel end it.
+It checks that the page does not wait for a cover, that the page's titles come before the making and those of the other books after it, and that a press, sleep, and a failed panel end it.
 It also turns the page after every number of turns, and checks that each page shows its own covers.
 It checks that pages of new books show their titles first and then their covers, that titles which take long do not wait for a cover, and that the library makes no bundle.
 `tests/unit/reader/shell_test.cpp` goes from a book to the library and back several times, and checks that the book's own pictures still show.

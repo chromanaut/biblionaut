@@ -8,9 +8,9 @@ The importer writes the element's text in that case, so the chapter's segment ho
   So `ß` becomes `SS` in uppercase, and `ŉ` becomes `ʼN`.
 - **`capitalize`** maps the first letter of each word to titlecase, and leaves the rest of the word as it is written.
   So `ǆ` at the start of a word becomes `ǅ`, not `Ǆ`.
-  As CSS specifies, it changes only a letter that is lowercase: the caser maps a letter to titlecase only where the letter's uppercase differs from it, so a capital, a digit and a letter of a script without case stay as they are.
-- **A word**, for `capitalize`, is a run of characters between separators: white space, punctuation and symbols.
-  An apostrophe, a period or a middle dot between two letters keeps the word going, so `don't` and `l·lí` are each one word.
+  As CSS specifies, it changes only a letter that is lowercase: the caser maps a letter to titlecase only where the letter's uppercase differs from it, so a capital, a digit, and a letter of a script without case stay as they are.
+- **A word**, for `capitalize`, is a run of characters between separators: white space, punctuation, and symbols.
+  An apostrophe, a period, or a middle dot between two letters keeps the word going, so `don't` and `l·lí` are each one word.
   A hyphen ends a word, so `jean-paul` is two words.
   Digits are part of a word, so `3rd` has no first letter to capitalize.
   Combining marks, a soft hyphen, and the invisible joiners and direction marks between characters change nothing.
@@ -70,6 +70,6 @@ The importer cases text through a buffer of 128 bytes on its stack, which the co
 - `tests/unit/epub/text_caser_test.cpp` checks `MapCase()` against Unicode's own files, `UnicodeData.txt` and `SpecialCasing.txt`, which the build downloads, for every character in the first two planes and every 97th character above them.
   It checks each rule above with text written for it, and that the caser writes only whole characters, as many as its room holds.
   On randomly generated text, it checks that the caser follows words through text it passes as it does through text it cases.
-- `tests/unit/epub/chapter_import_test.cpp` imports text in each case, across elements, with quotation marks, line ends and hidden text, and imports the same document in pieces of several sizes.
+- `tests/unit/epub/chapter_import_test.cpp` imports text in each case, across elements, with quotation marks, line ends, and hidden text, and imports the same document in pieces of several sizes.
 - `e2e.ImportTool` (`tests/e2e/import_tool.py`) works out each chapter a second time in Python, casing each character with Python's own case mappings and telling words by Unicode's categories of characters, and composing the result ([Importing a chapter](chapter-import.md)).
 - The fuzz target `text_caser` passes the caser text in pieces, cased in each way or passed, and checks that the result and the words match the same text cased all at once ([Fuzzing](fuzzing.md)).

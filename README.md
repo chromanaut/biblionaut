@@ -7,8 +7,8 @@
 
 <p align="center">
   Biblionaut is open-source firmware for reading EPUB books on small e-ink devices.
-  It runs on the Xteink X4, the X3 and <a href="#device-support">several others</a>.
-  Copy your books to an SD card and start reading, with no account, no network and no conversion.
+  It runs on the Xteink X4, the X3, and <a href="#device-support">several others</a>.
+  Copy your books to an SD card and start reading, with no account, no network, and no conversion.
 </p>
 
 <p align="center">
@@ -20,7 +20,7 @@
 
 <p align="center">
   <img src="docs/images/alice.png" width="240" alt="Opening page of Down the Rabbit-Hole with an illustrated initial A">
-  <img src="docs/images/text.png" width="240" alt="Text menu with typeface, size and alignment controls and a live sample paragraph">
+  <img src="docs/images/text.png" width="240" alt="Text menu with typeface, size, and alignment controls and a live sample paragraph">
   <br>
   <sub><a href="docs/drawn-pages.md#readme-previews">X4 previews</a> of <i>Alice’s Adventures in Wonderland</i> and the Text menu.</sub>
 </p>
@@ -33,11 +33,11 @@
     <td>
       <b>Reading</b>
       <ul>
-        <li>Choose the typeface, size, alignment and margins, and see a sample paragraph change as you do.</li>
+        <li>Choose the typeface, size, alignment, and margins, and see a sample paragraph change as you do.</li>
         <li>Read evenly spaced lines. Biblionaut chooses the line breaks of a whole paragraph at once, and hyphenates American English.</li>
-        <li>See a book's illustrations and drop caps in black, white and two grays.</li>
+        <li>See a book's illustrations and drop caps in black, white, and two grays.</li>
         <li><a href="docs/book-viewer.md#read-a-footnote">Open a footnote</a> from the menu, then return to the same passage.</li>
-        <li>Keep your place when you change the type, open another book or turn the device off.</li>
+        <li>Keep your place when you change the type, open another book, or turn the device off.</li>
       </ul>
     </td>
   </tr>
@@ -46,7 +46,7 @@
     <td>
       <b>Your library</b>
       <ul>
-        <li>Browse your books by cover, title and author, and see how much of each you have read.</li>
+        <li>Browse your books by cover, title, and author, and see how much of each you have read.</li>
         <li>Continue your current book with one press.</li>
         <li>Open a new book without waiting for all of it: Biblionaut prepares each chapter when you reach it, and works ahead while you read.</li>
         <li>See how long you have read and how many books you have finished.</li>
@@ -73,14 +73,14 @@ To install it, you build the firmware and its fonts yourself.
 
 - It reads EPUB 2 and EPUB 3 books with reflowable text, and no other format.
 - It has no wireless features, so you copy books to the card with a computer.
-- Its default fonts have no Chinese, Japanese, Korean, Arabic or Hebrew characters.
+- Its default fonts have no Chinese, Japanese, Korean, Arabic, or Hebrew characters.
 - It leaves out some SVG illustrations, and the text inside others.
 
 [Reading limits](docs/limits.md#the-limits-that-show-most) has the details.
 
 ## Try it on your desktop
 
-**On Windows**, follow the [native Windows walkthrough](docs/building.md#on-windows) to install the tools, build the reader and open *Alice* without WSL.
+**On Windows**, follow the [native Windows walkthrough](docs/building.md#on-windows) to install the tools, build the reader, and open *Alice* without WSL.
 
 **On macOS or Linux**, install Git and the [host build tools](docs/building.md#host-build).
 Linux also needs the [SDL build dependencies](docs/panel-and-buttons.md#a-window-on-the-desktop).
@@ -107,7 +107,7 @@ BN_STORAGE=build/demo-card BN_BOOK=build/demo/fonts/fonts.bnfn \
 The simulated X4 takes a few seconds to refresh.
 Press **Return** to open *Alice* in the library.
 From the cover, press **Right** twice to reach “Down the Rabbit-Hole”.
-Use **Down / Up** for pages, **Right / Left** for chapters, **Return** for the menu and **Esc** to go back.
+Use **Down / Up** for pages, **Right / Left** for chapters, **Return** for the menu, and **Esc** to go back.
 
 To try another book, copy its EPUB directly into `build/demo-card/books/` and restart the reader.
 The reader remembers your place, so choose **Books** from the menu to return to the library.
@@ -124,10 +124,10 @@ See [the book viewer](docs/book-viewer.md) for controls and troubleshooting.
 | [M5Stack PaperS3](docs/papers3.md) | Enable the panel with `-DBN_PAPERS3_PANEL=ON`. |
 | [Metalio E-Ink 4 Plus](docs/metalio4plus.md) | Enable the panel with `-DBN_METALIO4PLUS_PANEL=ON`. |
 | [Eegoread A4 and A4 Lite](docs/eegoreada4.md) | Both support single-finger touch. The A4 also has brightness and warmth controls. |
-| [Metalio E-Ink 4](docs/metalio4.md) | The firmware drives the panel, card, keys, touch and battery. |
+| [Metalio E-Ink 4](docs/metalio4.md) | The firmware drives the panel, card, keys, touch, and battery. |
 
 **The default firmware shows a test pattern.**
-Reading books requires a build with `-DBN_BOOK_VIEWER=ON`, a separate fonts image and EPUBs in `/books` on a FAT-formatted card.
+Reading books requires a build with `-DBN_BOOK_VIEWER=ON`, a separate fonts image, and EPUBs in `/books` on a FAT-formatted card.
 Follow the [X4 and X3 installation guide](docs/building.md#install-the-reader-on-an-x4-or-x3) or check the [other board instructions](docs/building.md#other-boards) and [device comparison](docs/devices.md) first.
 
 ## Build and test
@@ -145,10 +145,10 @@ ctest --preset host
 The X4 and X3 have only a few hundred kilobytes of RAM.
 The parsers and layout engine work in small buffers supplied by the caller.
 The reader splits long operations into short steps so the buttons stay responsive.
-The desktop runs the same parsers, layout engine and screens.
+The desktop runs the same parsers, layout engine, and screens.
 Tests compare [rendered pages](docs/drawn-pages.md) and track [the work of importing and laying out real books](docs/costs.md).
 
-Start with the [source tree](docs/architecture.md#source-tree), [how a book reaches the screen](docs/architecture.md#how-a-book-is-read) or [local checks](docs/checks.md#run-checks-locally).
+Start with the [source tree](docs/architecture.md#source-tree), [how a book reaches the screen](docs/architecture.md#how-a-book-is-read), or [local checks](docs/checks.md#run-checks-locally).
 
 ## Documentation
 

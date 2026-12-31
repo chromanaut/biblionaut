@@ -5,10 +5,10 @@ A book built for a test contains only what the test's author thought of.
 `corpus/` holds 28 books that nobody in this project built: 16 from Project Gutenberg, 7 from Standard Ebooks, and 5 of the International Digital Publishing Forum's EPUB 3 samples.
 Between them, they include:
 
-- eleven languages in six writing systems (Latin, Greek, Cyrillic, Chinese, Arabic and Hebrew, the last two written from right to left);
+- eleven languages in six writing systems (Latin, Greek, Cyrillic, Chinese, Arabic, and Hebrew, the last two written from right to left);
 - EPUB 2 and EPUB 3;
 - tables of contents of both kinds;
-- verse, plays and pictures;
+- verse, plays, and pictures;
 - a book with 1,647 notes, and one with 10,281 formulas in MathML;
 - books with their own fonts;
 - documents outside the reading order;
@@ -17,7 +17,7 @@ Between them, they include:
 `corpus/README.md` lists them, with the source of each and the terms under which it is distributed, which are not this project's license.
 The repository keeps them byte for byte as they were downloaded.
 
-`tools/check-books.py` runs `bn-zip`, `bn-xml`, `bn-epub`, `bn-css`, `bn-png`, `bn-gif`, `bn-jpeg`, `bn-bundle` and `bn-pages` over every EPUB under a folder, and compares what each tool reports about a book with Python's reading of the same book:
+`tools/check-books.py` runs `bn-zip`, `bn-xml`, `bn-epub`, `bn-css`, `bn-png`, `bn-gif`, `bn-jpeg`, `bn-bundle`, and `bn-pages` over every EPUB under a folder, and compares what each tool reports about a book with Python's reading of the same book:
 
 ```
 tools/check-books.py corpus
@@ -49,8 +49,8 @@ The tools and Python agree about every book.
   Each parser must accept as XML every document that the other accepts.
 - **The package**: every line of `bn-epub info` matches the line that ElementTree's reading of the package file produces, the checksum included.
 - **The table of contents**: for the table of contents that the firmware uses, and for each kind the book has, every entry of `bn-epub toc` matches the entry that ElementTree's reading of that file produces, and so does their checksum.
-- **The style sheets**: for every sheet that `bn-css book` reads, the checksum, the rules, the declarations and the count of skipped items match a second reading of the sheet ([Style sheets](css.md) describes that reading).
-  The family class of each of the book's `font-family` values matches a second computation ([Font family classes](css-families.md)), and so does what decided the class: a keyword, a known name or neither.
+- **The style sheets**: for every sheet that `bn-css book` reads, the checksum, the rules, the declarations, and the count of skipped items match a second reading of the sheet ([Style sheets](css.md) describes that reading).
+  The family class of each of the book's `font-family` values matches a second computation ([Font family classes](css-families.md)), and so does what decided the class: a keyword, a known name, or neither.
 - **A document's style sheets**: every document that `bn-css sheets` processes receives the same sheets, in the same order, as a second implementation in Python finds for it, with the same items skipped, kind for kind ([A document's style sheets](document-sheets.md) describes that implementation).
   The script skips and counts a book for which the tool reports that it had no room for a sheet, or could not read a sheet to its end, because the second implementation does not compute those cases.
   The script makes the same comparison for the documents of the book's spine, in reading order, by the checksum of the sheets that they all receive: it compares the checksum that `bn-css sheets --spine` prints with the one that it computes from the second implementation.
@@ -60,13 +60,13 @@ The tools and Python agree about every book.
   The second computation is slow, which is why it does not cover every document.
 - **Computed element styles**: for the same documents, what `bn-css document --styles` reports for each element matches a second computation, by checksum, with the same count of each kind of skipped item and of the languages named.
 - **A document's blocks**: for the same documents, the blocks that `bn-css document --blocks` produces from each document, with their records and how their text is laid out, match by checksum the blocks a second computation produces, with the same count of each kind of block and of the other things counted about them.
-- **The pictures**: every PNG that `bn-png book` reads has the header, the ending, the rows and the checksum of their gray levels that a second reading by Python produces ([Pictures](pictures.md) describes that reading).
+- **The pictures**: every PNG that `bn-png book` reads has the header, the ending, the rows, and the checksum of their gray levels that a second reading by Python produces ([Pictures](pictures.md) describes that reading).
   So does every GIF that `bn-gif book` reads, along with the extensions it skipped.
   So does every JPEG that `bn-jpeg book --reduce 8` reads at an eighth of its size, the scale at which the arithmetic of `JpegReader` and that of the second reading are the same.
   Both read a progressive JPEG by every scan that holds Y, which at an eighth is every scan of its DC coefficients, and must decode and leave out the same number of scans.
 - **The bundle**: `bn-bundle make` builds the book's bundle.
   The script reads the bundle's bytes a second way, looks for each thing at the offset that the format defines for it, and compares what it finds with the book as `zipfile` and ElementTree read it.
-  The comparison covers what the header page records about the EPUB (its size, the checksum of its ZIP directory, the checksum of its package); the title, author, language and identifier; a record for every document of the spine and every picture, with the location that `zipfile` reports for the file; and every entry of the table of contents that the firmware uses.
+  The comparison covers what the header page records about the EPUB (its size, the checksum of its ZIP directory, the checksum of its package); the title, author, language, and identifier; a record for every document of the spine and every picture, with the location that `zipfile` reports for the file; and every entry of the table of contents that the firmware uses.
   `bn-bundle info` must then print what that second reading produces, line for line ([The bundle](bundle.md#a-bundle-made-from-a-book)).
 
   The script runs `bn-bundle` without `BN_DEVICE`, so the tool provides the package reader with as much memory as any book needs.
@@ -90,7 +90,7 @@ The tools and Python agree about every book.
   A PNG's and a JPEG's size come from the second readings described in [Pictures](pictures.md), a GIF's from its two numbers, and a drawing's from its first element where its lengths are whole numbers of pixels.
   The script counts a drawing whose lengths are not whole numbers of pixels, and does not compare it.
   The script records each cell that contains the chapter's blocks once, at the cell's first block.
-  Those cells must appear in order among the cells that Python's expat finds in the document, which the script lays out by HTML's rules from the document's `table`, `tr`, `td` and `th` elements and their spans ([A document's blocks](document-blocks.md) describes them).
+  Those cells must appear in order among the cells that Python's expat finds in the document, which the script lays out by HTML's rules from the document's `table`, `tr`, `td`, and `th` elements and their spans ([A document's blocks](document-blocks.md) describes them).
   Cells that Python finds and the chapter does not have are cells that hold nothing, a cell that holds only another table or a formula, hidden cells, and a `td` that a style sheet makes part of a line; the script counts them.
   The script counts a chapter in which one of those shifts the cells after it, which only the cascade knows, and does not compare it.
 - **The pages**: `bn-pages walk` walks the first three chapters of each book that have text and no more than 12,000 characters of it ([A chapter in pages](pages.md)).
@@ -106,7 +106,7 @@ For every XHTML document of each book's spine, the script counts the paragraphs 
 
 - **A paragraph** is a stretch of text that `tools/layout-text.py` treats as one paragraph: the text between the starts and ends of block elements (the script reads that list of elements from there).
   Its size is the size of that text in UTF-8, after the script collapses each run of white space to one space and turns each `br` into a line end.
-  Text inside `head`, `script`, `style`, `svg` or `math` is not part of a paragraph, and an element with no text, such as a picture alone, is not a paragraph.
+  Text inside `head`, `script`, `style`, `svg`, or `math` is not part of a paragraph, and an element with no text, such as a picture alone, is not a paragraph.
 - **An id** is the value of any element's `id`, wherever it is in the document, or of an `a` element's `name` where that element has no `id`.
   An id that appears twice in a document counts once.
 
@@ -160,14 +160,14 @@ The books contain a paragraph inside another paragraph's block, a line end, text
 
 Where the tools and Python differ about a book, the script prints a line starting `DIFFERENT` for each difference, at most four for each kind of check, and exits with 1.
 It uses the tools in `build/host-release` if they are built there, and otherwise those in `build/host`.
-`--tools` names another build, and `--zip`, `--xml`, `--epub`, `--css`, `--png`, `--gif`, `--jpeg`, `--bundle` and `--pages` each name one tool.
+`--tools` names another build, and `--zip`, `--xml`, `--epub`, `--css`, `--png`, `--gif`, `--jpeg`, `--bundle`, and `--pages` each name one tool.
 
 **What the script does not compare.**
 Some of what a tool gets wrong looks to the script like content that a style sheet hides: a lost picture, a lost cell, or a wrong cell, which makes the cells of its chapter differ from Python's.
 So the script only counts them, and in most folders it reports the counts and passes.
 A folder may hold a file named `NOT-COMPARED`, which states the counts of each book in the folder or below it, and there a book whose counts differ from the stated ones is reported as `DIFFERENT`.
 `corpus/` has one, so a cell or a picture that the importer loses or gets wrong in those books fails `e2e.Corpus`.
-Each line is a count, its name and the book, a line that begins with `#` is a comment, and a count that has no line is 0:
+Each line is a count, its name, and the book, a line that begins with `#` is a comment, and a count that has no line is 0:
 
 ```
 # A cell that holds only another table, whose cells the chapter has.
@@ -181,7 +181,7 @@ The names are these:
 - `sizes-not-compared`: the drawings whose size the script does not work out;
 - `chapters-short-of-memory`: the chapters that the parser's memory cut short or refused;
 - `chapters-repaired`: the chapters that are whole after repairs, whose pictures and cells the script does not compare;
-- `book-chapters-not-compared`, `book-contents-not-compared`, `book-sheets-not-compared` and `book-spine-sheets-not-compared`: 1 for a book whose chapters, table of contents, documents' sheets or spine's sheets the script did not compare;
+- `book-chapters-not-compared`, `book-contents-not-compared`, `book-sheets-not-compared`, and `book-spine-sheets-not-compared`: 1 for a book whose chapters, table of contents, documents' sheets, or spine's sheets the script did not compare;
 - `documents-with-cascade-not-compared` and `documents-with-blocks-not-compared`: the documents that the script skipped because the tool left something out of them.
 
 When a change moves a count, find out why, and change the line in the same change if the new count is right.

@@ -28,11 +28,11 @@
 Its unit tests run it over storage in memory.
 They check that:
 
-- it finds the books in `/books` and its folders with their paths, lengths, times and positions, and skips everything that is not a book;
+- it finds the books in `/books` and its folders with their paths, lengths, times, and positions, and skips everything that is not a book;
 - it looks in the top directory where there is no `/books`, or no book in it, and logs which;
 - it looks one level down and no further, and logs how many folders it skipped for that;
 - each step makes at most one call that opens a directory or reads an entry, and `Next()` returns which;
 - a directory that cannot be listed, and a listing that stops, end the walk, and `AddFailure()` names them;
-- it begins again in `/books` with nothing kept of the run before, and closes its directories when it is begun again, closed or destroyed partway.
+- it begins again in `/books` with nothing kept of the run before, and closes its directories when it is begun again, closed, or destroyed partway.
 
 The tests of the two checks run it as a device does.

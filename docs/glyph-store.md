@@ -18,7 +18,7 @@ The desktop reads books through it (`bn-pages glyphs --store`, below), and its t
 
 ## What flash allows
 
-The store reaches its flash through `core::NorFlash` (`core/nor_flash.h`): the bytes, which the code reads in place, a write and an erase of one 4,096-byte sector.
+The store reaches its flash through `core::NorFlash` (`core/nor_flash.h`): the bytes, which the code reads in place, a write, and an erase of one 4,096-byte sector.
 A write to NOR flash only clears bits: it stores a byte over an erased byte (0xFF), and over any other byte it stores the AND of the two.
 Only an erase sets bits again, and it erases a whole sector.
 On an X4, an erase stops the firmware for tens of milliseconds, and a write for well under one.
@@ -58,7 +58,7 @@ A group of 8 sectors has 28,688 bytes for its records.
 `Find()` returns a key's value, which stays readable in place until its group is erased, or nothing.
 In the key's group, it examines the slot that the key's checksum selects and the slots after it, until it meets the key's record or an erased slot.
 It examines at most 32 slots (`kMostProbes`) in each of the key's two groups, and reads a record only for a slot that carries 16 bits of the key's checksum.
-Before returning a value, the store checks the CRC-32 of the key, length and value, reading the whole record in place.
+Before returning a value, the store checks the CRC-32 of the key, length, and value, reading the whole record in place.
 A group with no header holds nothing, so a search there examines no slot.
 
 `Put()` stores a value unless the key has one, in which case it changes nothing and returns `kPresent`.
@@ -106,13 +106,13 @@ A loss of power during any write leaves the store correct, with at most the room
 
 ## Flash that holds anything
 
-The store does not trust its flash, which may hold a fonts image, an older layout or noise.
+The store does not trust its flash, which may hold a fonts image, an older layout, or noise.
 Whatever the flash holds, a search examines at most 32 slots in each of two groups, reads nothing outside the flash, and returns nothing or bytes that lie wholly inside one group.
 The store never writes over bytes that are not erased.
 A group with another header, or with none and bytes that are not erased, is unusable: `Put()` puts its keys' values aside, and `EraseStep()` makes it usable.
-`Describe()` reports what a group holds: whether it is erased, open or unusable, its slots written, its values, and its bytes used and free.
+`Describe()` reports what a group holds: whether it is erased, open, or unusable, its slots written, its values, and its bytes used and free.
 
-A false match would need a whole slot and a record with the requested key, a valid length, a matching CRC-32 and the end mark.
+A false match would need a whole slot and a record with the requested key, a valid length, a matching CRC-32, and the end mark.
 
 ## The layout
 
@@ -122,10 +122,10 @@ A group, whose numbers are little-endian:
 |---|---|---|
 | Header | 16 | `BNGS`, the format (2), the sectors of a group, the slots of a group in two bytes, and the complement of each of those 8 bytes |
 | A slot | 8 | 16 bits of the key's checksum, where the record begins in units of 4 bytes from the group's start, and the complement of each of those 4 bytes; all 0xFF until it is written |
-| A record | 19 and the value | The key (font, glyph, size and rules, 12 bytes), the value's length in two bytes, the value, a four-byte CRC-32 of everything before it in the record, and a zero byte |
+| A record | 19 and the value | The key (font, glyph, size, and rules, 12 bytes), the value's length in two bytes, the value, a four-byte CRC-32 of everything before it in the record, and a zero byte |
 
 Each record begins at a multiple of 4 bytes from the start of the group.
-A key's group, slot and tag come from two checksums.
+A key's group, slot, and tag come from two checksums.
 The first is the CRC-32 of the key's 12 bytes as a record holds them, and its remainder on division by the number of groups is the key's group.
 The second is the first carried on over one more byte, 0x5A.
 Its low 16 bits are the key's tag, and the remainder of its high 16 bits on division by the number of slots is the slot at which a search for the key begins.
@@ -138,7 +138,7 @@ A store opened with another shape than the one that wrote the flash finds every 
 `bn-pages glyphs BUNDLE --fonts IMAGE --store FILE` draws every page of a book as a device does ([Pages](pages.md#counting-a-books-glyphs)), and looks up every glyph it places in a store.
 It stores each glyph that the store lacks, with the picture and the metrics of the fonts image, and erases the glyph's group first if neither of its groups has room.
 The font number in each key is the CRC-32 of the whole fonts image, including its pictures, continued over the face's zero-based index as four little-endian bytes.
-Changing the image gives all its faces new keys, even when the roles, styles and sizes stay the same.
+Changing the image gives all its faces new keys, even when the roles, styles, and sizes stay the same.
 
 `FILE` holds the flash's bytes.
 For a new file, the tool starts with erased flash of 2,048 KiB unless given `--store-kb N`.

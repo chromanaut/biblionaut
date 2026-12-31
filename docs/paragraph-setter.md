@@ -46,14 +46,14 @@ It measures text with a `TextMeasure` that the caller provides, in whatever unit
   The break points are:
   - after a colon, but not inside `://`;
   - after a double slash;
-  - before a single slash, a dot, a hyphen-minus, an underscore, a tilde, a question mark, a number sign, a percent sign, a comma or an at sign, so that the next line begins with that character and plainly continues the address;
+  - before a single slash, a dot, a hyphen-minus, an underscore, a tilde, a question mark, a number sign, a percent sign, a comma, or an at sign, so that the next line begins with that character and plainly continues the address;
   - before or after an equals sign or an ampersand.
 
   So `(www.gutenberg.org),` may break into `(www.gutenberg` and `.org),`, and `www.gutenberg.org/contact` into `www.gutenberg.org` and `/contact`.
   An e-mail address may break before its `@`, and `http://` may end a line before the rest of its address.
   A line never ends at either end of an address: every break has part of the address on both sides, and a character that a line may end before is always followed by more of the address.
   An address begins after the brackets and quotation marks that open its word.
-  It ends before the punctuation at the end of its word that closes a bracket or a quotation or ends a sentence (`. , ; : ! ? ) ] } > " '`, and `’`, `”` and `»`).
+  It ends before the punctuation at the end of its word that closes a bracket or a quotation or ends a sentence (`. , ; : ! ? ) ] } > " '`, and `’`, `”`, and `»`).
 
   The setter treats a word as an address if it is one of these:
   - a word that contains `://` with a letter before it;
@@ -61,12 +61,12 @@ It measures text with a `TextMeasure` that the caller provides, in whatever unit
   - a word with an `@` that has a letter or a figure on either side, and after the `@`, a dot followed by a letter;
   - a domain name, from the word's start to its end or to a slash (`standardebooks.org`, `gutenberg.org/ebooks/11`).
 
-  A domain name is a sequence of labels of letters, figures and hyphens, with a dot between each two.
+  A domain name is a sequence of labels of letters, figures, and hyphens, with a dot between each two.
   The next-to-last label is two bytes or longer, and the last label is two to six letters, either all lowercase or all uppercase.
   Letters and figures are ASCII ones, and everywhere but in the last label of a domain name, either case is allowed.
   Brackets and quotation marks may open the word before an address that has to be at the word's start.
   Punctuation that contains no letter or figure may follow a domain name, including a period that ends a sentence.
-  The rules for a domain's last two labels keep out abbreviations run into a word, such as `e.g.`, `A.B.ish` or `St.John`.
+  The rules for a domain's last two labels keep out abbreviations run into a word, such as `e.g.`, `A.B.ish`, or `St.John`.
   A name with a letter after it (`Example.com’s`) is not treated as an address.
   When the setter splits a run of bytes too long to be one word into parts, a later part is an address if the part before it was.
   The same rules decide whether a line may end where the later part begins, using the last bytes of the part before.
@@ -86,7 +86,7 @@ It measures text with a `TextMeasure` that the caller provides, in whatever unit
 - **A line that cuts a word.**
   The setter reports whether a line that ended as a last resort shows the reader a word or a number in two pieces (`TextLine::cut`).
   The pager uses this to find a table's cell that is too narrow for a word ([The chapter pager](chapter-pager.md)).
-  A line that ends beside a picture cuts no word, and neither does one that ends beside a character of a script whose lines may end between any two characters: Chinese, Japanese, Korean, Yi, Thai, Lao, Tibetan, Burmese, Khmer or Javanese.
+  A line that ends beside a picture cuts no word, and neither does one that ends beside a character of a script whose lines may end between any two characters: Chinese, Japanese, Korean, Yi, Thai, Lao, Tibetan, Burmese, Khmer, or Javanese.
 - **Memory** is the caller's.
   The setter uses the breaker's nodes, and a 4-byte record for each item that is not yet on a line that the setter has passed to the caller's `TextLineSink`.
   768 records (3 KB) are a sensible number for 256 nodes.
@@ -121,8 +121,8 @@ $ ./build/host/tools/lines/bn-lines text.txt --table table.bnhy --width 640
 86	99	432	1	l	anyone asked.
 ```
 
-Each line shows where it begins and ends in the paragraph's text, its width, its number of places between words, its flags (`h`: a hyphen is shown; `l`: it is a last line; `w`: it is too wide) and its text.
-`--figures` prints instead the cost of laying out the paragraphs, with a checksum of all the lines (`layout/line_digest.h`: each line's start and end, width, number, places between words and flags):
+Each line shows where it begins and ends in the paragraph's text, its width, its number of places between words, its flags (`h`: a hyphen is shown; `l`: it is a last line; `w`: it is too wide), and its text.
+`--figures` prints instead the cost of laying out the paragraphs, with a checksum of all the lines (`layout/line_digest.h`: each line's start and end, width, number, places between words, and flags):
 
 ```
 $ ./build/host/tools/lines/bn-lines text.txt --table table.bnhy --width 640 --figures
@@ -136,7 +136,7 @@ bytes measured 82; checksum of the lines 65aeed32
 ```
 
 The tests lay out paragraphs written by hand for each rule.
-They also compare the setter with a second way of making a paragraph's items, written for the tests, which handles the whole paragraph at once: it finds, cuts and measures every word before it passes the breaker anything.
+They also compare the setter with a second way of making a paragraph's items, written for the tests, which handles the whole paragraph at once: it finds, cuts, and measures every word before it passes the breaker anything.
 The comparison runs on 600 made-up paragraphs, half of them with addresses among their words, and on 600 more made mostly of addresses and address-like words, on lines that hold one or two of them.
 The second way recognizes an address with its own parser (`tests/support/address_reading.h`), which splits a word with the standard library's search functions and shares nothing with the setter's single scan over the bytes.
 Another 400 paragraphs, with lines as narrow as a letter, little memory, and text offered a byte or a few bytes at a time, must come out as lines that hold all the text exactly once and whose widths add up.

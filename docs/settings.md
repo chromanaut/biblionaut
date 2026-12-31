@@ -8,12 +8,12 @@ Waking the device starts a new run, so these settings let the [book viewer](book
 | Component | Responsibility |
 |---|---|
 | `ReaderSettings` in `reader/reader_settings.h` | Describes one complete record, including settings for hardware this device may lack. |
-| `SettingsFile` and `SettingsKeeper` | The file encodes and validates card slots. The keeper protects unreadable settings, skips unchanged writes and retains the latest record for retries. |
+| `SettingsFile` and `SettingsKeeper` | The file encodes and validates card slots. The keeper protects unreadable settings, skips unchanged writes, and retains the latest record for retries. |
 | [Book menu](book-menu.md) | Presents the choices for a book's text. |
 | `DeviceMenu` in `reader/device_menu.h` | Presents the device's choices in any screen's menu, and decides when to preview or finish a change ([below](#the-devices-settings-in-a-menu)). |
 | `SettingsSession` in `reader/settings_session.h` | Combines the current book and layout with the reader's choices. Preserves saved values when the application overrides them or a device limits them. |
-| `DeviceSettings` in `reader/device_settings.h` | Provides access to the clock, drives the light and vibration motor, remembers completed adjustments and supplies the sleep screen. |
-| [Book viewer](book-viewer.md) | Selects fonts, lays out pages and draws the chosen sleep screen. |
+| `DeviceSettings` in `reader/device_settings.h` | Provides access to the clock, drives the light and vibration motor, remembers completed adjustments, and supplies the sleep screen. |
+| [Book viewer](book-viewer.md) | Selects fonts, lays out pages, and draws the chosen sleep screen. |
 
 The [shell](screens.md#the-shell) owns one session across books and the library.
 The menu needs no access to the card to change a device setting.
@@ -21,7 +21,7 @@ Only the session combines those choices with a book path and text settings for a
 
 ## The device's settings in a menu
 
-`reader::DeviceMenu` says what the rows, the lists and the page of the device's settings hold, and how to change the sleep screen, front light, vibration and local clock.
+`reader::DeviceMenu` says what the rows, the lists, and the page of the device's settings hold, and how to change the sleep screen, front light, vibration, and local clock.
 Every screen that offers these settings through it names them alike and sets them in the same way.
 The book viewer's menu shows them among its own rows ([The book viewer's menu](book-menu.md#its-lists)), and the [settings beside the library](screens.md#the-settings-beside-the-library) show them with About.
 Both put Date and time last, after About.
@@ -30,7 +30,7 @@ A screen uses it with a [menu with pages of controls](controls.md#a-menu-with-pa
 
 - **Lists.**
   `kSettings` has a row for each setting that the device has.
-  Sleep screen, Vibration and Date and time open lists.
+  Sleep screen, Vibration, and Date and time open lists.
   The screen passes on each question that its menu asks about one of these lists (`DeviceMenu::Has()`), whose numbers are larger than those of the screen's own, including what the hint over select says (`Verb()`).
   It can show `kSettings` as a list, or put its rows among others.
 - **[Date and time](book-menu.md#date-and-time).**
@@ -100,7 +100,7 @@ In that case it turns off a light that started on and sets the level for the nex
 It restores the vibration setting on devices with a motor.
 
 Where the card has no settings, or neither of the file's slots is whole, the shell opens the library.
-The viewer defaults to the serif, left alignment and the size nearest 30 pixels.
+The viewer defaults to the serif, left alignment, and the size nearest 30 pixels.
 It logs the settings it read: `book: its settings are read: 22 px at 217 ppi, the sans, justified; asleep, the cover`, followed by `; margin 20 px` when a margin is set, `; the light at 50` where they keep the light, with `, switched off` after it where the reader left the light off, `; the light's warmth at 30` where they keep its warmth, and `; vibration off` or `; vibration on` where they keep the vibration.
 
 Where the viewer cannot read the settings as it starts, because the card is out or fails to read them, it starts in the same way and logs why: `book: the viewer could not read its settings (failed)`.
@@ -124,7 +124,7 @@ It then saves a record that names no book and has the text settings that a start
 The keeper skips the write if nothing has changed since a successful read or save.
 It logs the time a successful save took or the reason a write failed.
 After a failure it retries at the next save.
-Until the session reads a record, gets a book to save or has a choice of the reader's, it leaves the card alone.
+Until the session reads a record, gets a book to save, or has a choice of the reader's, it leaves the card alone.
 On a library retry the viewer discards the old book and cached settings before it reads the card again, preserving any alignment and margin the application supplied for this run.
 On a tour the viewer neither reads nor saves the settings, so that every tour is the same.
 
@@ -162,7 +162,7 @@ If either size field is zero, the viewer uses the default size and the log omits
 The reader ignores the old font list index at byte 12.
 On the first run with an older card, choose the size again if necessary.
 The other settings and book path still apply.
-Version 2 uses reserved bytes for vibration, warmth, margins and the light's switch.
+Version 2 uses reserved bytes for vibration, warmth, margins, and the light's switch.
 Older firmware ignores unknown fields when reading and writes zeros in their place.
 A zero field means no preference, so a saved margin of zero pixels uses the value 1.
 The viewer ignores a margin above 16,383 pixels, the maximum for a panel with 16-bit dimensions.
@@ -176,17 +176,17 @@ A whole slot that names another typeface reads as the serif, another alignment a
 ## Tests
 
 Its unit tests (`tests/unit/reader/settings_file_test.cpp`) write and read files on a simulated card and check their bytes one field at a time, with zlib's CRC-32.
-They cover each typeface, alignment and sleep screen, a path of the most bytes and none, no light and the light at 0, 1 and 100, no vibration, off and on, no warmth and the warmth at 0, 1 and 100, no switch of the light, off and on, a slot that names an unknown typeface, alignment or sleep screen, too long a path, a light or a warmth past 100 or an unknown vibration or switch, a damaged newer slot, a file that is not the settings, a place file, and a failed read.
+They cover each typeface, alignment, and sleep screen, a path of the most bytes and none, no light and the light at 0, 1, and 100, no vibration, off, and on, no warmth and the warmth at 0, 1, and 100, no switch of the light, off, and on, a slot that names an unknown typeface, alignment, or sleep screen, too long a path, a light or a warmth past 100 or an unknown vibration or switch, a damaged newer slot, a file that is not the settings, a place file, and a failed read.
 The slot file's own tests (`tests/unit/core/slot_file_test.cpp`) and the place file's ([Where a book was left](place-file.md)) cover the two slots: each save, damaged slots, sequence numbers that wrap, and a power loss at every change.
 
 The session tests (`tests/unit/reader/settings_session_test.cpp`) cover restoring the light, keeping the position when the light is off, and recording the switches reported by the key and menu.
-They cover the sleep screen, warmth, vibration, limited font sizes and temporary alignment and margin overrides across cards.
-They also check that the keeper skips unchanged settings, protects a card it could not read, retries failed writes before the library sleeps and drops pending changes when the card changes.
+They cover the sleep screen, warmth, vibration, limited font sizes, and temporary alignment and margin overrides across cards.
+They also check that the keeper skips unchanged settings, protects a card it could not read, retries failed writes before the library sleeps, and drops pending changes when the card changes.
 
 The tests of the device's settings in a menu (`tests/unit/reader/device_menu_test.cpp`) use a screen that is not the book viewer, with a list of these settings alone.
 They check the rows for each device, that each choice takes effect and opens its list on the choice in force, that the light's page shows an adjustment at once and keeps it only once the reader has left it, and that a key that switches the light moves the rows and the slider.
 
-The viewer's tests (`tests/unit/reader/book_viewer_settings_test.cpp`) cover a start in the kept book, size, typeface and alignment; a save only when the settings change; an alignment that the application chose, which is not saved; a kept book that is gone; the light kept, set as the viewer starts, and kept on a device without one; a light that the reader switched off, in the menu or while the library shows, which stays off at the next start and comes on again at the position kept; the light's warmth and the vibration likewise; a tour; a card with no settings or one that fails to read them; and a start with the card out or one that fails to read them, after which the viewer reads them once the card is back, and saves nothing over them until the reader chooses a book or changes a setting.
+The viewer's tests (`tests/unit/reader/book_viewer_settings_test.cpp`) cover a start in the kept book, size, typeface, and alignment; a save only when the settings change; an alignment that the application chose, which is not saved; a kept book that is gone; the light kept, set as the viewer starts, and kept on a device without one; a light that the reader switched off, in the menu or while the library shows, which stays off at the next start and comes on again at the position kept; the light's warmth and the vibration likewise; a tour; a card with no settings or one that fails to read them; and a start with the card out or one that fails to read them, after which the viewer reads them once the card is back, and saves nothing over them until the reader chooses a book or changes a setting.
 `e2e.BookViewer` checks on the desktop that the run after the one that chose another size in the menu starts in that size, where the book was left.
 
-The fuzz target `settings_file` ([Fuzzing](fuzzing.md)) reads arbitrary bytes as the file, saves settings over it and reads them again.
+The fuzz target `settings_file` ([Fuzzing](fuzzing.md)) reads arbitrary bytes as the file, saves settings over it, and reads them again.

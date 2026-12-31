@@ -3,7 +3,7 @@
 The [book viewer](book-viewer.md) chooses when a page can be prepared.
 The [page finder](page-finder.md) keeps the layouts of the pages before and after the one shown.
 `reader::PagePreparation` (`reader/page_preparation.h`) tracks the drawing of the next page and the chapter's page count.
-It uses the same finder, pictures and panel as a requested page.
+It uses the same finder, pictures, and panel as a requested page.
 
 ## Drawing the next page
 
@@ -39,7 +39,7 @@ Without a key the viewer counts in memory only.
 The viewer neither loads nor makes a count for a chapter of which only [the start](page-finder.md#the-start-of-a-chapter) is imported.
 Reaching the end of an initial count schedules one save.
 A restored count and the temporary starts found while filling gaps need no save.
-The viewer gives input, due reading-position saves and preparation of the next page priority over index writes.
+The viewer gives input, due reading-position saves, and preparation of the next page priority over index writes.
 A save gets one step per idle turn and can continue while the menu or the [library](screens.md#the-library) waits for input.
 Before sleep the viewer saves reading progress first and finishes any pending index save before putting the panel to sleep.
 If the write fails, the viewer logs the failure once and keeps the count available for the current chapter and layout.
@@ -50,7 +50,7 @@ When the reader changes books or layouts, preparation hides the old numbers imme
 It cancels an unfinished lookup or count, but lets a completed count finish saving.
 
 If the reader reaches another chapter or book during a save, the viewer shows the page without waiting for the write.
-After a change of size, face or margin the page waits for it, within the same second as for [the count](#the-page-that-holds-a-line).
+After a change of size, face, or margin the page waits for it, within the same second as for [the count](#the-page-that-holds-a-line).
 The first footer can lack a page number.
 Once the save succeeds or fails, the viewer can reuse the array to look up the new count in idle turns.
 Before checking for a replacement card, the viewer cancels outstanding index work and closes the file.
@@ -67,12 +67,12 @@ So for each of these requests the viewer shows the counted page that holds the l
 Where the finder has to open the chapter or the layout has changed, `AlignStep()` does the work in turns before the pager lays out the page:
 
 - It loads the chapter's saved count, unless another count still has to be saved from the array that both use.
-- After a change of size, face or margin it finishes that save first, and where the chapter has no saved count, it counts up to the line.
+- After a change of size, face, or margin it finishes that save first, and where the chapter has no saved count, it counts up to the line.
   It then goes on to the end of the chapter, so that the page can show its number.
   It stops after one second (`kCountFirstUs`), or after 0.2 s (`kJudgeCountUs`) if at the rate so far it would not get there in that second.
   So in a long chapter the page appears sooner, without its number.
   Only this change makes the reader wait for a count.
-  A page turn, a change of chapter and the opening of a book use a count if there is one, and otherwise show the page as they would without it.
+  A page turn, a change of chapter, and the opening of a book use a count if there is one, and otherwise show the page as they would without it.
 - If the count then knows the page, the finder searches again for that page.
   Otherwise the page begins with the line that the viewer asked for, and the count goes on in idle turns.
 
@@ -117,5 +117,5 @@ A change of book or layout or a recount also discards the remembered contributio
 
 The `PagePreparation` tests in `tests/unit/reader/page_finder_test.cpp` check the count budget, reuse of a layout, and that the finder keeps the faces of a page drawn ahead.
 The tests in `tests/unit/reader/page_count_test.cpp` check partial stretches, changes of target, inconsistent page boundaries, and where the page that holds a line begins.
-The viewer's drawing, numbering, sleep and import tests cover interruptions and the pages that reach the panel.
-Run `build/host/tests/reader_tests --gtest_filter='BookViewer.*PageIndex*:BookViewer.*SavedSectionCounts*'` to check saved numbers, recovery and [timing spans](viewer-work-timing.md).
+The viewer's drawing, numbering, sleep, and import tests cover interruptions and the pages that reach the panel.
+Run `build/host/tests/reader_tests --gtest_filter='BookViewer.*PageIndex*:BookViewer.*SavedSectionCounts*'` to check saved numbers, recovery, and [timing spans](viewer-work-timing.md).

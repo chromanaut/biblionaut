@@ -1,11 +1,11 @@
 # The Metalio E-Ink 4 Plus
 
-Metalio's E-Ink 4 Plus is a reader with a 1216 by 684 panel, an ESP32-S31 (two RISC-V cores, with 16 MB of PSRAM in the chip) with 16 MB of flash, a battery, a card slot, a touch panel and four side keys.
+Metalio's E-Ink 4 Plus is a reader with a 1216 by 684 panel, an ESP32-S31 (two RISC-V cores, with 16 MB of PSRAM in the chip) with 16 MB of flash, a battery, a card slot, a touch panel, and four side keys.
 The processor generates each frame for the E0470A14-AF panel, which has no built-in controller.
 A TPS65185 supplies the panel's voltages.
 The firmware is built for it as a separate board, `tools/idf --board metalio4plus` ([Other boards](building.md#other-boards)), for its own chip, and its code is in `hw/metalio4plus`.
 
-The firmware drives the panel (in a build with `-DBN_METALIO4PLUS_PANEL=ON`, [The panel](#the-panel)), the keys and the touch panel, the vibration motor, the front light, the card, the battery as its gauge measures it, the diagnostic stream, crash reports and the fonts partition.
+The firmware drives the panel (in a build with `-DBN_METALIO4PLUS_PANEL=ON`, [The panel](#the-panel)), the keys and the touch panel, the vibration motor, the front light, the card, the battery as its gauge measures it, the diagnostic stream, crash reports, and the fonts partition.
 Nobody has yet tried a crash report on the device ([Crash reports](diagnostics.md#crash-reports)).
 In a build without that option, drawing code finds a panel that fails to start.
 The pins and parts in this document are those of the maker's own firmware for the board's hardware version 1.4 (`THIRD_PARTY.md`), except where the board was measured to differ; the maker publishes no schematic.
@@ -24,7 +24,7 @@ On I2C (GPIO 0 for data, 1 for the clock):
 
 | Address | Part | What the firmware does with it |
 |---|---|---|
-| 0x20 | TCA9555 expander | Detects the board by it; controls the TPS65185, buzzes the motor and reads the keys through it |
+| 0x20 | TCA9555 expander | Detects the board by it; controls the TPS65185, buzzes the motor, and reads the keys through it |
 | 0x51 | PCF8563 clock | Detects the board by it. Keeps the date and the time ([The clock](wall-clock.md)) |
 | 0x68 | TPS65185 | Brings the panel's voltages up and down at each refresh; answers only while it is awake |
 | 0x38 | FT6336U touch controller | Reads it every 5 ms for touch ([The keys and the touch panel](#the-keys-and-the-touch-panel)) |
@@ -32,9 +32,9 @@ On I2C (GPIO 0 for data, 1 for the clock):
 | 0x6B | CX25601N charger | Sets it up as the maker's firmware does, reads whether USB power is present, and reads its part and status for the startup report ([Power](#power)) |
 | 0x19 | SC7A20H motion sensor | Reads its WHO_AM_I register once, for the startup report |
 
-The expander's port 0 controls the TPS65185: VCOM_CTRL on P00, PWRUP on P01 and WAKEUP on P02, and the TPS65185's PWR_GOOD comes back on P07.
-Its other lines on port 0 drive the vibration motor (P03), the amplifier (P04), the camera's and the screen's power (P05) and the audio's route (P06).
-Port 1 reads the volume keys (P10 and P11) and the power key (P17), resets the touch controller and the modem together (P12), switches the power of the modem, Bluetooth and the amplifier (P14), and sends the pulses that switch the board off (P13).
+The expander's port 0 controls the TPS65185: VCOM_CTRL on P00, PWRUP on P01, and WAKEUP on P02, and the TPS65185's PWR_GOOD comes back on P07.
+Its other lines on port 0 drive the vibration motor (P03), the amplifier (P04), the camera's and the screen's power (P05), and the audio's route (P06).
+Port 1 reads the volume keys (P10 and P11) and the power key (P17), resets the touch controller and the modem together (P12), switches the power of the modem, Bluetooth, and the amplifier (P14), and sends the pulses that switch the board off (P13).
 The expander keeps its registers while the processor restarts.
 Its driver is the one that the E-Ink 4 uses (`hw/parts/tca9555.h`).
 
@@ -69,7 +69,7 @@ The firmware reads the side buttons separately from the three touch keys below t
 | Next, drawn below the page | Down | The next page |
 | Home, drawn below the page | Back | Back |
 
-The Metalio reports a finger's position, moves and lift on the page just as the T5 and PaperS3 do (`hw/metalio4plus/touch.h`, `hw::TouchTrail`).
+The Metalio reports a finger's position, moves, and lift on the page just as the T5 and PaperS3 do (`hw/metalio4plus/touch.h`, `hw::TouchTrail`).
 `hw/parts/point_touch.h` reads the controller's report, and `hw/drawn_key_touch.h` tells the page from the keys drawn below it; the [E-Ink 4](metalio4.md#the-keys-and-the-touch-panel) uses both.
 Tap the left third for the previous page and anywhere else, including the middle, for the next page.
 Swipe down from the top edge to open the [book menu](book-viewer.md), then tap an item or Back, or drag a slider.
@@ -84,13 +84,13 @@ The volume keys and the power key each read low on the expander while they are p
 A timer reads them every 5 ms, with the touch panel.
 
 The touch panel reports in the page's reading orientation, with the keys drawn on the glass below the page: x runs across the page to 684 and y down it to 1216, so the firmware neither swaps nor flips its axes.
-On an E-Ink 4 Plus, touches near the four corners, a finger's width in, read (158, 168) at the top left, (541, 165) at the top right, (501, 1054) at the bottom right and (132, 1055) at the bottom left.
+On an E-Ink 4 Plus, touches near the four corners, a finger's width in, read (158, 168) at the top left, (541, 165) at the top right, (501, 1054) at the bottom right, and (132, 1055) at the bottom left.
 If the touch controller does not return its chip ID as the input starts, the timer looks for it up to ten times a second until it does (`hw/look_again.h`).
 So a controller that is slow to start leaves the device without touch only until it answers.
 The input logs that the controller is missing, and later that it answers.
 Both lines are usual after a sleep on the battery, because the wake has just reset the controller ([Power](#power)).
 The input cannot tell what is on the glass before the controller answers, so it also ignores a finger that is there when the controller first answers, until that finger lifts.
-The keys drawn below the page come as points far below it, at y 1600: Home at x 100, Previous at 200 and Next at 300, and the firmware takes a point within 30 of one as that key.
+The keys drawn below the page come as points far below it, at y 1600: Home at x 100, Previous at 200, and Next at 300, and the firmware takes a point within 30 of one as that key.
 A finger counts as lifted once the readings have shown none for 30 ms, or once the controller has not answered for 100 ms (`hw/touch_contact.h`).
 The input ignores the page and the drawn keys, and buzzes nothing, until the first page is shown ([Touches as the device starts](panel-and-buttons.md#touches-as-the-device-starts)).
 
@@ -99,7 +99,7 @@ The input ignores the page and the drawn keys, and buzzes nothing, until the fir
 A finger landing anywhere on the page or on a key drawn below it buzzes the vibration motor once.
 Moving or lifting the finger and pressing a case key do not buzz it.
 The motor runs while the expander's P03 is high.
-The maker's firmware drives it with pulses at 50 Hz, for 35, 50 or 70 ms, and on for 14, 18 or 20 ms of every 20: at its weakest setting, its default, it is on for 28 ms in all.
+The maker's firmware drives it with pulses at 50 Hz, for 35, 50, or 70 ms, and on for 14, 18, or 20 ms of every 20: at its weakest setting, its default, it is on for 28 ms in all.
 The expander has no pulses of its own to give, so this firmware raises P03 for those 28 ms at once (`kTouchBuzzUs`, `hw/metalio4plus/input.cpp`).
 The timer that reads the touch panel every 5 ms raises the line at the reading that first sees the finger, before a drawn key's press is debounced, and lowers it at the first reading after the 28 ms, so a buzz lasts 28 to 33 ms (`hw::MotorPulse`, `hw/motor_pulse.h`).
 Before starting the timer, the input lowers P03 again in case both writes at board detection failed.
@@ -136,7 +136,7 @@ The menu's Light page has a slider for the light's brightness and another for it
 To switch the light off or restore the last nonzero brightness, [hold Menu for 0.6 s](panel-and-buttons.md#front-light-shortcuts) or choose Turn light off or Turn light on in the top list.
 Only the loop sets the light, and the port's sleep turns it off in the same task, but each change holds a FreeRTOS mutex all the same (`hw::LightLevel`, `hw/light_level.h`).
 The light stays on while the chip sleeps lightly between turns.
-As the device goes to sleep, the port turns the light off, stops its PWM and holds both pins low, on USB power as well ([Power](#power)).
+As the device goes to sleep, the port turns the light off, stops its PWM, and holds both pins low, on USB power as well ([Power](#power)).
 The hold keeps each driver's enable at a known level meanwhile.
 The hold outlasts the restart that wakes the device, and the light releases it as it starts.
 
@@ -145,7 +145,7 @@ The hold outlasts the restart that wakes the device, and the light releases it a
 On its battery, the chip sleeps lightly between turns of the loop while the book viewer waits for a press or a touch ([Light sleep while reading](power.md#light-sleep-while-reading)).
 Its clock stays at 320 MHz while it is awake, and the port refuses a lowered clock, which nobody has tried on this board.
 This has been built, and its power port and its light tested on the desktop; no E-Ink 4 Plus has slept this way yet, and nobody has measured what it saves.
-The rest of the board keeps its power meanwhile, the modem's, Bluetooth's and the camera's included.
+The rest of the board keeps its power meanwhile, the modem's, Bluetooth's, and the camera's included.
 In the device's own sleep, a board powered like that drew about 17 mA ([Power](#power)), so a device that shows a page will not draw less.
 
 The front light goes on while the chip sleeps, because its PWM does (`hw/esp32/light_pwm.h`).
@@ -156,7 +156,7 @@ When the light is switched off, the firmware waits 0.1 ms, two of the PWM's peri
 If a change to either color fails, the PWM runs until the light has been switched off without a failure.
 The two pins are among those that this chip holds as they are while it sleeps with their power domain off, so the firmware also keeps that domain on while the light is on.
 
-The chip wakes every 30 ms, and the input then reads the side keys, BOOT and the touch panel once.
+The chip wakes every 30 ms, and the input then reads the side keys, BOOT, and the touch panel once.
 So a tap or a press can wait up to 30 ms longer than on a device that is awake.
 The touch controller reports only the fingers on the glass at that moment, so a touch shorter than 30 ms can go unseen.
 A finger on the glass, a key that is down or changing, and a buzz keep the chip awake, so the readings after them come every 5 ms, and a buzz ends on time.
@@ -164,9 +164,9 @@ A finger on the glass, a key that is down or changing, and a buzz keep the chip 
 While the chip sleeps, ESP-IDF switches its pins off, apart from those that the firmware keeps as they are:
 
 - GPIO0 and GPIO1, the I2C bus.
-- GPIO23, GPIO24 and GPIO25, the card's select, clock and command lines.
+- GPIO23, GPIO24, and GPIO25, the card's select, clock, and command lines.
 - GPIO6 and GPIO7, the front light's enables, which the PWM drives, and which are low while the light is off.
-- GPIO18, GPIO19 and GPIO37, the panel's XOE, MODE and border, which stay low.
+- GPIO18, GPIO19, and GPIO37, the panel's XOE, MODE, and border, which stay low.
 - GPIO36, the USB socket's switch, which stays low on the battery so that a computer can attach the board later ([Power](#power)).
 
 An input left on can restart the chip as it wakes, so the firmware switches BOOT (GPIO61) and the card's D0 to D2 (GPIO20 to GPIO22) off like the other pins, but keeps their pull-ups on.
@@ -240,7 +240,7 @@ On its battery, the port sleeps lightly meanwhile, as the maker's firmware does 
 Before the first light sleep, the port parks the board (`ParkMetalio4PlusForSleep()`, `hw/metalio4plus/board.h`):
 
 - it lowers the TPS65185's three lines (P00 to P02), first and whatever else fails;
-- it makes the expander's P03 to P06, P13, P14 and P16 outputs at low;
+- it makes the expander's P03 to P06, P13, P14, and P16 outputs at low;
 - it puts the touch controller into hibernation, resetting it first (P12) and waiting for it if it does not return its chip ID;
 - it holds the panel's pins and the card's six lines low.
 
@@ -251,7 +251,7 @@ The port tries up to five times to lower them, and tries again each time the chi
 
 Each of those expander lines reads low while it is an input, so the board pulls it down, and the expander's own 100 kΩ pull-up on it draws about 30 µA (the TCA9555's datasheet, figure 23).
 As an output at low, a line draws nothing through its pull-up.
-Two of the lines switch power, both active high: P05 the camera's and the screen's, and P14 the modem's, Bluetooth's and the amplifier's.
+Two of the lines switch power, both active high: P05 the camera's and the screen's, and P14 the modem's, Bluetooth's, and the amplifier's.
 While they are inputs, the board's pull-downs keep both off, as on the device after its battery and USB power have both been cut, which leaves every line of the expander an input.
 The maker's firmware drives both high, and they stay high under this firmware, except while the device sleeps, until both power sources are cut.
 P13 carries the pulses that switch the board off, and the park holds it low, as the maker's firmware does while it sends none.
@@ -324,8 +324,8 @@ The E-Ink 4 Plus uses the [shared panel driver](panel-and-buttons.md#panels-driv
 The [refresh task](architecture.md#sharing-work-between-tasks) drives the frames on core 1 of the S31.
 
 The panel's pins are the maker's: the data on GPIO 8 to 15, the source driver's clock on 16 and its start line on 4, the latch on 17, and the gate driver's clock on 40 and its start on 35.
-Its output enable (XOE) is on GPIO18, MODE on 19 and its border on 37, which the firmware holds low, as the maker's does.
-The LCD unit's bus needs a data-or-command line, which the panel lacks, and every pin of the S31 is either the flash's (GPIO 26 to 32), USB's (33 and 34) or wired to a part on this board.
+Its output enable (XOE) is on GPIO18, MODE on 19, and its border on 37, which the firmware holds low, as the maker's does.
+The LCD unit's bus needs a data-or-command line, which the panel lacks, and every pin of the S31 is either the flash's (GPIO 26 to 32), USB's (33 and 34), or wired to a part on this board.
 So the firmware puts the line on GPIO39, the processor's UART line to the board's Bluetooth chip, which only the processor drives: the bus holds it high, as the UART would when idle.
 While the device sleeps, the port holds it low with the panel's other pins ([Power](#power)).
 
@@ -344,7 +344,7 @@ A refresh:
 7. lowers VCOM_CTRL and PWRUP, waits until the rails are down, and lowers WAKEUP, which puts the TPS65185 to sleep.
 
 The first read of the revision sometimes returns another byte, so one wrong answer does not fail the refresh.
-The [TPS65185 driver](panel-and-buttons.md#panel-power-and-completion) handles steps 1, 2 and 7 and retries power-down if the expander fails to respond.
+The [TPS65185 driver](panel-and-buttons.md#panel-power-and-completion) handles steps 1, 2, and 7 and retries power-down if the expander fails to respond.
 Before the chip restarts, the [crash handler](panel-and-buttons.md#crashes-during-a-refresh) lowers XOE and MODE, then tries to lower the TPS65185's three lines and the motor line with one write to the expander.
 If the [bus stalls](panel-and-buttons.md#row-timing-and-bus-failures) during step 4, the controller starts step 5 within 9.5 ms and step 7 within a further 2 ms.
 The caller does not wait for step 7, which takes about 182 ms.
@@ -403,7 +403,7 @@ tools/idf --board metalio4plus -B "$PWD/build/fw-metalio4plus-vcom" -DBN_METALIO
 
 The rails come up with VCOM floating, frames that drive no pixel scan the panel for 45 seconds, and the TPS65185 measures the floating line at a tenth of a second and every second after that.
 Each conversion must finish within its second, including the last one.
-If a reading is missing, or the bus stops, the firmware ends the measurement, lowers the rails and reports failure.
+If a reading is missing, or the bus stops, the firmware ends the measurement, lowers the rails, and reports failure.
 The firmware [checks for outstanding transfers](panel-and-buttons.md#row-timing-and-bus-failures) before raising the rails again.
 The firmware logs each reading, and at the end of a complete run either the value at which VCOM settled or that it did not settle.
 It counts as settled if the last three readings are within 10 mV of each other and between 500 and 3,000 mV.
@@ -417,13 +417,13 @@ It never stores a value in the TPS65185, which would be permanent.
   In the panel's place, such a firmware has a stand-in controller whose `Start()` fails (`hw/s3panel/absent_panel.h`).
 - The card on four data lines: the firmware uses one ([The card](#the-card)).
 - The motion sensor, beyond its ID.
-- The camera, the microphone, the speaker, Bluetooth and the modem.
+- The camera, the microphone, the speaker, Bluetooth, and the modem.
 
 ## The startup report
 
 After the line that names the firmware, the E-Ink 4 Plus's firmware prints on the console what it found on the board (`SayMetalio4PlusBoard()`, `hw/metalio4plus/board.h`).
-The lines that every board's report has (the addresses that answer, the clock and the PSRAM) come from `hw/esp32/bring_up.h` and `hw/esp32/board_clock.h`.
-The report itself changes no setting on the board's chips, except that it switches off [the clock's unused output, alarm and timer](wall-clock.md#the-pcf8563) if they are on.
+The lines that every board's report has (the addresses that answer, the clock, and the PSRAM) come from `hw/esp32/bring_up.h` and `hw/esp32/board_clock.h`.
+The report itself changes no setting on the board's chips, except that it switches off [the clock's unused output, alarm, and timer](wall-clock.md#the-pcf8563) if they are on.
 The power port, which starts just before the report, sets up the charger ([Power](#power)).
 It prints:
 

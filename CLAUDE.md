@@ -1,7 +1,7 @@
 # CLAUDE.md
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
-It covers the rules, the commands and the common pitfalls; each piece's own document in `docs/` explains how that piece works.
+It covers the rules, the commands, and the common pitfalls; each piece's own document in `docs/` explains how that piece works.
 
 ## What this is
 
@@ -20,7 +20,7 @@ A document explains what its piece does, its limits and the reasons for them, ho
 It does not keep a figure's history, the faults its tests were tried against, or the results of runs over book collections outside the repository.
 
 Each piece is described in its own document and nowhere else: a change to a piece updates that document, not this file.
-Update this file when a rule, a command or a check changes.
+Update this file when a rule, a command, or a check changes.
 
 `tools/check-docs.py` requires every Markdown file to have one sentence per line (`--fix` rewrites a file that way).
 Git merges line by line, so two changes to different sentences of the same paragraph merge without a conflict.
@@ -35,50 +35,51 @@ Where to start:
 | The parts, what each may use, the loop | `docs/architecture.md` |
 | Building, flashing, how a firmware detects its device | `docs/building.md` |
 | The devices Biblionaut runs on, their power, and their clocks | `docs/devices.md`, `docs/power.md`, `docs/battery-calibration.md`, `docs/wall-clock.md` |
-| The T5, the PaperS3, the Metalio E-Ink 4 Plus, the Eegoread A4 and the Metalio E-Ink 4, separate boards | `docs/t5.md`, `docs/papers3.md`, `docs/metalio4plus.md`, `docs/eegoreada4.md`, `docs/metalio4.md` |
+| The T5, the PaperS3, the Metalio E-Ink 4 Plus, the Eegoread A4, and the Metalio E-Ink 4, separate boards | `docs/t5.md`, `docs/papers3.md`, `docs/metalio4plus.md`, `docs/eegoreada4.md`, `docs/metalio4.md` |
 | The checks, CI, and the tools | `docs/checks.md`, `docs/tools.md`, `docs/fuzzing.md` |
-| How much a card, a book or a page can hold, and what the reader sees past it | `docs/limits.md` |
+| How much a card, a book, or a page can hold, and what the reader sees past it | `docs/limits.md` |
 | Storage, ZIP, decompression, XML, the package, the table of contents | `docs/storage.md`, `docs/zip.md`, `docs/inflater.md`, `docs/xml.md`, `docs/package.md`, `docs/toc.md` |
 | Style sheets and the styles each element resolves to | `docs/css.md`, `docs/css-cascade.md`, `docs/css-families.md`, `docs/document-sheets.md`, `docs/element-styles.md`, `docs/document-blocks.md` |
 | Importing a book, and the files on the card | `docs/book-importer.md`, `docs/chapter-import.md`, `docs/mark-composer.md`, `docs/text-caser.md`, `docs/memory-budgets.md`, `docs/bundle.md`, `docs/contents-index.md`, `docs/segment.md`, `docs/place-file.md`, `docs/settings.md` |
 | Laying out text in lines and pages | `docs/hyphenation.md`, `docs/line-breaker.md`, `docs/paragraph-setter.md`, `docs/page-chooser.md`, `docs/chapter-pager.md`, `docs/face-setting.md`, `docs/line-placer.md`, `docs/pages.md` |
 | Fonts | `docs/fonts.md`, `docs/render-check.md`, `docs/glyph-store.md` |
 | Drawings and pictures | `docs/svg.md`, `docs/pictures.md`, `docs/picture-cache.md`, `docs/drawing-spool.md`, `docs/page-pictures.md` |
-| The panel, the buttons and the screens | `docs/panel-and-buttons.md`, `docs/screens.md`, `docs/menus.md`, `docs/page-parts.md`, `docs/screen-text.md`, `docs/controls.md`, `docs/glyph-panel.md`, `docs/book-viewer.md`, `docs/drawing-viewer.md` |
-| Presses, touches and the book's menu | `docs/screen-input.md`, `docs/book-menu.md`, `docs/menu-contents.md` |
+| The panel, the buttons, and the screens | `docs/panel-and-buttons.md`, `docs/screens.md`, `docs/menus.md`, `docs/page-parts.md`, `docs/screen-text.md`, `docs/controls.md`, `docs/glyph-panel.md`, `docs/book-viewer.md`, `docs/drawing-viewer.md` |
+| Presses, touches, and the book's menu | `docs/screen-input.md`, `docs/book-menu.md`, `docs/menu-contents.md` |
 | The reading session and its diagnostics | `docs/viewer-diagnostics.md`, `docs/displayed-page.md`, `docs/book-notes.md`, `docs/panel-recovery.md`, `docs/reading-progress.md`, `docs/reading-stats.md`, `docs/book-progress.md` |
 | Reusing chapter page counts | `docs/pagination-key.md`, `docs/page-index.md`, `docs/contents-places.md` |
-| The library, the book shelf and imports | `docs/library-index.md`, `docs/title-reader.md`, `docs/library-cover.md`, `docs/book-shelf.md`, `docs/shelf-importer.md`, `docs/foreground-import.md`, `docs/import-ahead.md`, `docs/import-ahead-chooser.md`, `docs/import-memory.md` |
-| Finding, preparing and drawing pages in the book viewer | `docs/page-finder.md`, `docs/page-preparation.md`, `docs/section-pages.md`, `docs/page-chrome.md`, `docs/page-history.md`, `docs/page-route.md`, `docs/page-drawer.md`, `docs/viewer-sleep.md`, `docs/sleep-drawer.md` |
+| The library, the book shelf, and imports | `docs/library-index.md`, `docs/title-reader.md`, `docs/library-cover.md`, `docs/book-shelf.md`, `docs/shelf-importer.md`, `docs/foreground-import.md`, `docs/import-ahead.md`, `docs/import-ahead-chooser.md`, `docs/import-memory.md` |
+| Finding, preparing, and drawing pages in the book viewer | `docs/page-finder.md`, `docs/page-preparation.md`, `docs/section-pages.md`, `docs/page-chrome.md`, `docs/page-history.md`, `docs/page-route.md`, `docs/page-drawer.md`, `docs/viewer-sleep.md`, `docs/sleep-drawer.md` |
 | The device checks and their desktop counterparts | `docs/building.md` (Firmwares that check one thing), `docs/book-walk.md`, `docs/book-check.md`, `docs/layout-check.md`, `docs/pages-check.md`, `docs/import-check.md` |
 | Traces, metrics, the diagnostic stream, crash reports | `docs/diagnostics.md`, `docs/turn-timing.md`, `docs/viewer-work-timing.md`, `docs/trace-summary.md`, `docs/memory-transitions.md`, `docs/trace-memory.md`, `docs/slow-turns.md`, `docs/x4-responsiveness.md` |
 | Scripted desktop reading workloads and their timing reports | `docs/desktop-workloads.md` |
 | The tour, which pages through the books by itself | `docs/book-tour.md` |
 | The real books the tests read, what they cost, and pages of them drawn | `docs/real-books.md`, `docs/costs.md`, `docs/drawn-pages.md` |
-| The name, the logos and their colors | `docs/brand.md` |
+| The name, the logos, and their colors | `docs/brand.md` |
 
 ## Writing
 
-Write documents, comments, commit messages and on-screen text in clear technical English.
+Write documents, comments, commit messages, and on-screen text in clear technical English.
 
 - Use the active voice, and name who does what: "the importer writes the chapter's segment", not "the chapter's segment is written".
 - Use the standard term for a thing: "allocates" and "frees", not "takes" and "lets go"; "logs", not "says"; "returns", "fails", "rejects", "caches".
 - Write full clauses rather than chains of participles: "a chapter that has not been imported yet", not "a chapter not imported yet".
 - Keep sentences short, and split a sentence that needs a colon and two semicolons.
 - Use American spelling.
+- Use the Oxford comma in a list of three or more items: "the panel, the card, and the buttons", not "the panel, the card and the buttons".
 - Use the project's terms consistently: a "drop cap" (not "dropped capital"); a chapter the importer gives up on is "refused", as the code (`kRefused`) and the tools say; "the reader" for the person reading only where it cannot be taken for code such as the segment reader or a picture's reader.
 - In documents and comments, say what the code does and why.
-  Describe the repository as it is now, with no references to plans, phases or decisions recorded elsewhere.
+  Describe the repository as it is now, with no references to plans, phases, or decisions recorded elsewhere.
 
 Older documents and comments were written in a roundabout style that this section replaces.
 When you change one, rewrite the sentences you touch in this style, and keep every fact they state.
 
-Text shown on the device's screen (notes, menus) is written for someone who knows nothing about how the firmware works: no "import", "bundle" or "segment", and where the reader can do something about a problem, say what.
+Text shown on the device's screen (notes, menus) is written for someone who knows nothing about how the firmware works: no "import", "bundle", or "segment", and where the reader can do something about a problem, say what.
 
 ## Commands
 
-The host build needs CMake 3.25+, Ninja and a C++23 compiler.
-At configure time it downloads expat, TeX's American English hyphenation patterns, FreeType, GoogleTest and, for the `bn-font` tests, the Courier Prime font files; it downloads each once per checkout, into `.downloads/`, and every build in the checkout shares them.
+The host build needs CMake 3.25+, Ninja, and a C++23 compiler.
+At configure time it downloads expat, TeX's American English hyphenation patterns, FreeType, GoogleTest, and, for the `bn-font` tests, the Courier Prime font files; it downloads each once per checkout, into `.downloads/`, and every build in the checkout shares them.
 
 ```
 cmake --preset host                # once, and after changes to CMake files
@@ -88,7 +89,7 @@ ctest --preset host                # every unit and end-to-end test
 
 On Windows, build the host presets with MSVC from the Native Tools Command Prompt for VS that matches the processor: x64 or ARM64 (an x64 build on ARM runs emulated, and AddressSanitizer does not work there).
 CI's Windows job runs `host-release`; MSVC has no undefined-behavior sanitizer.
-The firmware, flashing, `tools/device-port`, `tools/measure-size.py`, `bn-symbolize`, `tools/queued` and the heavy checks run on macOS and Linux.
+The firmware, flashing, `tools/device-port`, `tools/measure-size.py`, `bn-symbolize`, `tools/queued`, and the heavy checks run on macOS and Linux.
 On Windows, run them in WSL's Ubuntu 26.04 with GCC 15 (`CC=gcc-15 CXX=g++-15`; `tools/setup-ubuntu.sh` installs everything), from a clone in Ubuntu's own file system, never from a Windows checkout through `/mnt/c`; the tests there are the ones CI's Linux jobs run (`docs/building.md`, On Windows).
 
 To run one test, run its test program directly, or name it to CTest:
@@ -98,7 +99,7 @@ To run one test, run its test program directly, or name it to CTest:
 ctest --preset host -R e2e.BookCheck
 ```
 
-The test programs are `core_tests`, `draw_tests`, `epub_tests`, `layout_tests`, `hw_tests`, `panel_tests`, `port_tests`, `ui_tests`, `reader_tests`, `checks_tests`, `tools_tests` and `thread_tests`, in `build/host/tests/`.
+The test programs are `core_tests`, `draw_tests`, `epub_tests`, `layout_tests`, `hw_tests`, `panel_tests`, `port_tests`, `ui_tests`, `reader_tests`, `checks_tests`, `tools_tests`, and `thread_tests`, in `build/host/tests/`.
 With `BN_FONT_TOOL` enabled the build also includes `font_reader_tests`, which compares the two font paths in the viewer.
 `thread_tests` holds the tests that start threads; the `threads` preset builds it alone, with ThreadSanitizer (below).
 The end-to-end tests are named `e2e.*`; most are Python scripts in `tests/e2e/`, and CMake registers them only if it finds Python 3 at configure time.
@@ -120,14 +121,14 @@ Its only test is `e2e.Window` (`ctest --preset window`).
 Opening the window puts it on the screen of whoever is at the computer.
 The test uses SDL's `dummy` video driver, which needs no screen; with that driver, `SDL_VIDEO_DUMMY_SAVE_FRAMES=1` saves each frame the window would show as a BMP in the current folder.
 
-`tools/check-books.py FOLDER` runs `bn-zip`, `bn-xml`, `bn-epub`, `bn-css`, `bn-png`, `bn-gif`, `bn-jpeg`, `bn-bundle` and `bn-pages` over every EPUB under a folder, and compares each result with Python's reading of the same book.
+`tools/check-books.py FOLDER` runs `bn-zip`, `bn-xml`, `bn-epub`, `bn-css`, `bn-png`, `bn-gif`, `bn-jpeg`, `bn-bundle`, and `bn-pages` over every EPUB under a folder, and compares each result with Python's reading of the same book.
 It imports every chapter of each book and walks the pages of the first few short ones (`--walk-all` walks every chapter; use the `host-release` tools for that).
 CTest runs it over `corpus/` as `e2e.Corpus`.
 For those books, `corpus/NOT-COMPARED` states how much their chapters lack of what Python finds and how much was not compared, and the script fails when a count differs: a change that moves one changes its line in the same change.
 Run it, with the `host-release` tools, over any larger collection of books that a change could affect.
 `e2e.CorpusCosts` compares the cost of importing and paging the books in `corpus/`, as the import check and the pages check count it, with the baseline `tests/corpus-costs.txt`.
 A change that moves a count rewrites the baseline in the same change (`tools/check-costs.py --rewrite`), and reviewers read its diff (`docs/costs.md`).
-`e2e.DrawnPages` compares a handful of pages of those books, and the reader's own screens, drawn as a device draws them, with the baseline in `tests/drawn-pages/`: a page's lines, and each glyph's position, face and character; a screen's texts, rectangles and touch areas; and a checksum of the pixels of each.
+`e2e.DrawnPages` compares a handful of pages of those books, and the reader's own screens, drawn as a device draws them, with the baseline in `tests/drawn-pages/`: a page's lines, and each glyph's position, face, and character; a screen's texts, rectangles, and touch areas; and a checksum of the pixels of each.
 A change that draws any of them differently rewrites the baseline in the same change (`tools/check-drawn-pages.py --rewrite`, `docs/drawn-pages.md`).
 
 ### The other checks
@@ -145,7 +146,7 @@ CI runs all of these (`.github/workflows/ci.yml`); run them all before you hand 
 | clang-tidy on the code the firmware compiles | `tools/check-firmware-tidy.py` (after a firmware build) |
 | Firmware flash and RAM within `app/firmware/size-limits` | `tools/check-firmware-size.py` (after a firmware build; pass the build directory if it is not the default) |
 | The tests again, optimized and without sanitizers | `cmake --build --preset host-release && ctest --preset host-release` |
-| The desktop application with its window (CI: macOS, Linux and Windows) | `cmake --preset window && cmake --build --preset window && ctest --preset window` |
+| The desktop application with its window (CI: macOS, Linux, and Windows) | `cmake --preset window && cmake --build --preset window && ctest --preset window` |
 | The tests that start threads, with ThreadSanitizer | `cmake --preset threads && cmake --build --preset threads && ctest --preset threads` |
 | CI's Linux builds: GCC 15, with and without sanitizers | `tools/linux-check.sh` (needs Docker running; `--tests`, or arguments for `ctest`, runs their tests too) |
 
@@ -158,7 +159,7 @@ Every job of every workflow states a limit (`timeout-minutes`), several times as
 
 ### Heavy checks take turns
 
-`tools/linux-check.sh`, `tools/check-tidy.sh`, `tools/check-firmware-tidy.py` and `tools/fuzz.py` each use every processor for minutes.
+`tools/linux-check.sh`, `tools/check-tidy.sh`, `tools/check-firmware-tidy.py`, and `tools/fuzz.py` each use every processor for minutes.
 Each one waits until no other heavy check is running on the machine, whichever checkout started it (`tools/queued`).
 `tools/queued --list` shows what is running and what is waiting, and `--watch` keeps showing it until you stop it.
 A wait can last far longer than the check itself, so start these checks in the background.
@@ -181,8 +182,8 @@ Do not bypass the queue by typing the `cmake` or `docker` command a script would
 
 ### Firmware builds in CI
 
-CI builds each board's firmware twice, once with no build switch and once with the book viewer (`-DBN_BOOK_VIEWER=ON`, the firmware for reading books on a device): the X4 and X3's, the T5's, the PaperS3's, the Metalio E-Ink 4 Plus's, the Eegoread A4's and the Metalio E-Ink 4's.
-The T5, the PaperS3 and the Metalio E-Ink 4 Plus draw on their panels only with a second switch, which their book viewer builds also have (`-DBN_T5_PANEL=ON`, `-DBN_PAPERS3_PANEL=ON`, `-DBN_METALIO4PLUS_PANEL=ON`).
+CI builds each board's firmware twice, once with no build switch and once with the book viewer (`-DBN_BOOK_VIEWER=ON`, the firmware for reading books on a device): the X4 and X3's, the T5's, the PaperS3's, the Metalio E-Ink 4 Plus's, the Eegoread A4's, and the Metalio E-Ink 4's.
+The T5, the PaperS3, and the Metalio E-Ink 4 Plus draw on their panels only with a second switch, which their book viewer builds also have (`-DBN_T5_PANEL=ON`, `-DBN_PAPERS3_PANEL=ON`, `-DBN_METALIO4PLUS_PANEL=ON`).
 It builds no firmware with any other build switch (below): neither the device checks nor the other viewers.
 When a change touches code that a switch builds, build and test that switch locally; to have CI build a switch as well, add an entry to the matrix of its firmware job, and the build's limits to `app/firmware/size-limits`, without which the job fails.
 
@@ -216,9 +217,9 @@ The firmware build also compiles `bn-hyphen` with the computer's own compilers (
 
 Flashing overwrites the firmware on the device, the bootloader included: do not flash unless asked.
 Flash a device by its name, `tools/idf --device x4 flash`.
-Reset or flash a device only while its firmware is idle, never during a refresh, a tour or a check: the reset can leave the panel's high voltages on (`docs/building.md`, When to reset or flash).
+Reset or flash a device only while its firmware is idle, never during a refresh, a tour, or a check: the reset can leave the panel's high voltages on (`docs/building.md`, When to reset or flash).
 `tools/device-port` finds the device's port by its MAC address, from `~/.config/biblionaut/devices` (one `name MAC` per line, outside the repository); `tools/device-port --list` shows what is attached.
-While more than one device is attached, `tools/idf` refuses to flash, monitor or erase without `--device` or `-p`: an X4 and an X3 can be attached at once, and their ports change.
+While more than one device is attached, `tools/idf` refuses to flash, monitor, or erase without `--device` or `-p`: an X4 and an X3 can be attached at once, and their ports change.
 One firmware runs on both: at startup it detects which device it is running on and drives that device's panel (`docs/building.md`, Which device).
 Never run an X4 firmware on an X3 to see what happens: their panel controllers take different commands.
 The T5 S3 Pro Lite, an ESP32-S3, has its own firmware: `tools/idf --board t5 build` builds it in `app/firmware/build-t5`, with its settings there, and every check that reads a build must be given that directory (`docs/building.md`, Other boards; `docs/t5.md`).
@@ -254,24 +255,24 @@ hw                  ->  core
 Each part is a library with its own include directory (`<part>/include/<part>/`, sources in `<part>/src/`), so a part can only include what it links against.
 `cmake/BnParts.cmake` defines the portable parts once for both builds.
 The host build (root `CMakeLists.txt`) adds `hw/desktop` and `hw/panel`.
-The firmware (`app/firmware`, an ESP-IDF project) adds `hw/esp32`, `hw/panel` and the board's own code through the component `app/firmware/components/bn_hw`: `hw/xteink`, `hw/x4` and `hw/x3` for the X4 and X3, `hw/t5` for the T5, `hw/papers3` for the PaperS3, or `hw/metalio4plus` for the Metalio E-Ink 4 Plus, with `hw/s3panel` for the panel code those three share, or `hw/eegoreada4` for the Eegoread A4 and A4 Lite, or `hw/metalio4` for the Metalio E-Ink 4, and `hw/parts` for the drivers of parts that more than one board has.
+The firmware (`app/firmware`, an ESP-IDF project) adds `hw/esp32`, `hw/panel`, and the board's own code through the component `app/firmware/components/bn_hw`: `hw/xteink`, `hw/x4`, and `hw/x3` for the X4 and X3, `hw/t5` for the T5, `hw/papers3` for the PaperS3, or `hw/metalio4plus` for the Metalio E-Ink 4 Plus, with `hw/s3panel` for the panel code those three share, or `hw/eegoreada4` for the Eegoread A4 and A4 Lite, or `hw/metalio4` for the Metalio E-Ink 4, and `hw/parts` for the drivers of parts that more than one board has.
 One firmware runs on both the X4 and the X3: at startup it detects which one it is running on (`hw/xteink/board.h`) and drives that device's panel controller, the X4's SSD1677 (`hw/parts/ssd1677.h`, with the X4's values in `hw/x4`) or the X3's UC8253 (`hw/parts/uc82xx.h`, with the X3's values in `hw/x3`, `docs/panel-and-buttons.md`).
 Drawing code sends the panel images one strip at a time (`core/display.h`).
-`hw::PlanePanel` (`hw/panel`) writes them into a controller that keeps two image planes (`hw/plane_controller.h`), as the X4's, the X3's and the desktop's simulated controller do, and keeps the planes consistent with the controller's rules.
+`hw::PlanePanel` (`hw/panel`) writes them into a controller that keeps two image planes (`hw/plane_controller.h`), as the X4's, the X3's, and the desktop's simulated controller do, and keeps the planes consistent with the controller's rules.
 Only `hw/` and `app/firmware` may include ESP-IDF or FreeRTOS headers.
 
 `core` defines the interfaces through which everything else reaches the outside world (`Clock`, `Storage`, `Display`, `Input`, `Power`, `Light`, `Haptics`, `WallClock`, `ByteSource`, `ByteSink`, `ByteStore`, `ByteMap`, `NorFlash`, `CrashStore`, `MemoryProbe`).
 `reader::App` receives them in a `Services` struct: the entry points pass the linked hardware layer's implementations (`app::DefaultServices()`, `app/include/app/default_services.h`), and tests pass the fakes in `tests/support/`.
 `reader` does not link `hw`: its code reaches the hardware only through that struct.
-`ui` holds what every screen is made with, such as the glyph panel, the parts of a page, menus, controls and the queue of presses; it knows no screen, no book and no setting, so a piece that needs one of those belongs in `reader`.
+`ui` holds what every screen is made with, such as the glyph panel, the parts of a page, menus, controls, and the queue of presses; it knows no screen, no book, and no setting, so a piece that needs one of those belongs in `reader`.
 `reader` is two libraries: `bn_reader_base` holds the pieces that need no screen and does not link `ui`, and `bn_reader` holds the screens; list a new source file in the first unless it needs a screen or `ui`.
 The device checks are a part of their own (`checks/`, namespace `bn::checks`), which uses `reader`; `reader` names no check, and runs the checks an entry point gives it (`checks/setup.h`) only through `reader::DeviceCheck`.
 
 ### Rules for the portable parts
 
-`core`, `epub`, `draw` and `layout` target a device with a few hundred KB of RAM:
+`core`, `epub`, `draw`, and `layout` target a device with a few hundred KB of RAM:
 
-- No general heap allocation: no `std::string`, `std::vector`, `std::function`, `std::shared_ptr` or other standard type that allocates, no `new` or `malloc`, no iostreams, no C stdio streams (placement new into the caller's memory and `snprintf` into a caller's buffer are fine).
+- No general heap allocation: no `std::string`, `std::vector`, `std::function`, `std::shared_ptr`, or other standard type that allocates, no `new` or `malloc`, no iostreams, no C stdio streams (placement new into the caller's memory and `snprintf` into a caller's buffer are fine).
   `tools/check-banned.py` enforces this.
 - Nothing that can throw; with exceptions disabled, a throw aborts.
   That rules out more than it seems: `string_view::substr`, `.at()`, `optional::value()`.
@@ -284,7 +285,7 @@ The device checks are a part of their own (`checks/`, namespace `bn::checks`), w
   A function fills in a reference parameter instead where `std::expected` does not fit: a step whose ordinary results include statuses such as `kMore` and `kEnd`, a function that also reads the reference, or one whose later steps fill the reference in (`docs/architecture.md`).
   Never trust input from a book or a card: any sequence of bytes must end in a status.
 
-`ui`, `reader`, `checks`, `hw`, the tools and the tests may use the heap and the allocating standard types where that is simpler.
+`ui`, `reader`, `checks`, `hw`, the tools, and the tests may use the heap and the allocating standard types where that is simpler.
 `new (std::nothrow)` behaves as documented (see `core/heap.h`).
 The function that sets up a check or a viewer for `reader::App` (`checks/setup.h`, `reader/viewers.h`) allocates it as one block of the device's heap, which a `static_assert` in `app/firmware/main/app_main.cpp` limits to 128 KiB; the check or viewer allocates anything more it needs separately (`docs/checks.md`, The largest block the heap can allocate).
 
@@ -354,10 +355,10 @@ Any new way for two tasks to share something gets its own test in `thread_tests`
 ### Device checks and their desktop counterparts
 
 A build switch builds a firmware that tests one thing on real hardware, or shows something other than the test pattern.
-The switches are the checks (`-DBN_BOOK_CHECK=ON` and the others) and the drawing, controls and book viewers (`-DBN_DRAWING_VIEWER=ON`, `-DBN_CONTROLS_VIEWER=ON`, `-DBN_BOOK_VIEWER=ON`).
+The switches are the checks (`-DBN_BOOK_CHECK=ON` and the others) and the drawing, controls, and book viewers (`-DBN_DRAWING_VIEWER=ON`, `-DBN_CONTROLS_VIEWER=ON`, `-DBN_BOOK_VIEWER=ON`).
 `docs/building.md` (Firmwares that check one thing) lists them all, with what each does and which document describes it.
 The five checks that are `reader::DeviceCheck`s (book, storage, layout, pages, import) cannot be combined, and none of them is in a normal firmware.
-The power check (`-DBN_POWER_CHECK=awake`, `light` or `clock`, which records the battery on the card) is also a `reader::DeviceCheck`, and combines with any of them.
+The power check (`-DBN_POWER_CHECK=awake`, `light`, or `clock`, which records the battery on the card) is also a `reader::DeviceCheck`, and combines with any of them.
 Every firmware has ESP-IDF's power management (`app/firmware/sdkconfig.power`), which `light` and `clock` need; build each kind of power check in its own directory: `tools/idf -B "$PWD/build/fw-power-light" -DSDKCONFIG="$PWD/build/fw-power-light/sdkconfig" -DBN_POWER_CHECK=light build`.
 Every device but the X3 also sleeps lightly while the book viewer waits for a press or a touch (`docs/power.md`, Light sleep while reading).
 A computer cannot reach a sleeping firmware over USB.
@@ -366,14 +367,14 @@ Flashing `-DBN_PARTITION_CHECK=ON` overwrites the fonts partition with a fixed p
 The desktop application runs the same checks and viewers when the environment variable of the same name is set; `BN_STORAGE` names a folder that stands in for the card, and `BN_SERIAL_OUT` names a file to capture the stream in.
 
 A check reports in the terms of a desktop tool that runs the same code on the same input, so a device's results can be compared with the desktop's.
-The book check matches `bn-zip`, `bn-xml`, `bn-epub` and `bn-css`; the layout check matches `bn-lines --figures`; the pages check matches `bn-pages figures`; the import check matches `bn-bundle figures`.
+The book check matches `bn-zip`, `bn-xml`, `bn-epub`, and `bn-css`; the layout check matches `bn-lines --figures`; the pages check matches `bn-pages figures`; the import check matches `bn-bundle figures`.
 When a check gains a figure, the matching tool prints it too.
 
 ### Fonts
 
 The ordinary reader firmware reads prebuilt glyphs.
 `bn-font` (`tools/font`) renders the faces a preset names, at the sizes it lists, with FreeType on the build machine, and writes the fonts image that the firmware reads in place (`docs/fonts.md`).
-`cmake --build --preset host --target fonts` builds the image for a preset from `tools/font/presets`: Noto by default, or `-DBN_FONTS=plex`, `source` or a preset file's path, with Courier Prime as the monospace face unless `-DBN_FONTS_MONO=family` names another.
+`cmake --build --preset host --target fonts` builds the image for a preset from `tools/font/presets`: Noto by default, or `-DBN_FONTS=plex`, `source`, or a preset file's path, with Courier Prime as the monospace face unless `-DBN_FONTS_MONO=family` names another.
 It downloads the preset's font files only then (`third_party/fonts`); the sizes are in `presets/ladder.preset`.
 On a device the image lives in the `fonts` partition of the firmware's partition table (`app/firmware/partitions.csv`).
 Flashing a firmware leaves that partition unchanged; `tools/idf --device x4 -DBN_FONTS_IMAGE=PATH fonts-flash` writes it.
@@ -381,9 +382,9 @@ FreeType runs in the host font tools and two firmwares that draw glyphs from fon
 The render check measures what that costs (`-DBN_RENDER_CHECK=ON`), and the X4 glyph trial draws part of a book's text that way in the book viewer (`-DBN_GLYPH_TRIAL=ON`).
 The repository contains no fonts.
 The build downloads the presets' fonts, each pinned by commit and hash, and `THIRD_PARTY.md` lists what their licenses require of a firmware distributed with them.
-The build downloads Courier Prime for the `bn-font` tests (`third_party/courier-prime`), two Noto files for kerning and ligatures and Noto Serif Regular for the viewer comparison.
+The build downloads Courier Prime for the `bn-font` tests (`third_party/courier-prime`), two Noto files for kerning and ligatures, and Noto Serif Regular for the viewer comparison.
 The X4 glyph trial can also compare paragraph widths with the installed image at 30 px (`BN_READER_PLAN` in `docs/render-check.md`).
-The optional `builtin-fonts` target packs nine Noto files, their plans and a rasterized Barlow interface into the fonts partition for the X4 size trial (`BN_BUILTIN_FONTS` in `docs/render-check.md`).
+The optional `builtin-fonts` target packs nine Noto files, their plans, and a rasterized Barlow interface into the fonts partition for the X4 size trial (`BN_BUILTIN_FONTS` in `docs/render-check.md`).
 With `runs.epub`, `BN-RUNS` and `BN-RUNS-SANS` exercise all three reading families on the same page and compare turns and resume against the installed faces.
 With `styles.epub`, the same commands exercise all nine faces.
 With `scaled.epub` use `BN-SCALED` and `BN-SCALED-SANS` to compare mixed CSS sizes with a 31 px body and the version 4 partition.
@@ -392,7 +393,7 @@ A preset that names fonts from someone's own computer stays out of the repositor
 
 ## Conventions
 
-- **Naming** (clang-tidy enforces it): namespaces `snake_case`; types and functions `PascalCase`; variables, parameters and members `camelCase`, with a trailing `_` on private members; constants `kPascalCase`.
+- **Naming** (clang-tidy enforces it): namespaces `snake_case`; types and functions `PascalCase`; variables, parameters, and members `camelCase`, with a trailing `_` on private members; constants `kPascalCase`.
 - **Convert an enum to a number only with `std::to_underlying`**, which assumes nothing about the enum's underlying type; a `static_cast` would state that type and silence the compiler if it were ever wrong.
   To get another integer type, brace-initialize it from the result (`std::uint32_t{std::to_underlying(kind)}`); the compiler rejects that if it could narrow, or, for a constant, if the value does not fit.
   For example, ESP-IDF's pins are `int`s, and a pin used as a shift count is `unsigned{std::to_underlying(kPinBusy)}`, which no negative pin passes.
@@ -419,8 +420,8 @@ A preset that names fonts from someone's own computer stays out of the repositor
   CI runs them one per core, and a local run can do the same (`ctest --preset host -j 8`: under a minute on a ten-core Mac, against four minutes serially).
   A test writes only files that no other test writes: in its own directory, or under its own names.
 - **Output shown in the documents is real output** of the tools, not written by hand, trimmed to one line of each kind (`...` marks omitted lines).
-  Capture it again when its format changes (a line or field added, changed or removed), not when only its figures change.
-  Its timings, counts and checksums come from one run, so a change that only moves them leaves the sample alone, and pull requests open at the same time do not all rewrite the same lines.
+  Capture it again when its format changes (a line or field added, changed, or removed), not when only its figures change.
+  Its timings, counts, and checksums come from one run, so a change that only moves them leaves the sample alone, and pull requests open at the same time do not all rewrite the same lines.
   Prose that quotes a sample's figures is updated together with the sample.
   A figure the prose relies on is stated in the prose, rounded or as a bound, not left to a sample, and is corrected when the sentence stops being true.
   Apart from trimming, the only change allowed is replacing a name that would identify a real book with a made-up one.
@@ -436,9 +437,9 @@ A preset that names fonts from someone's own computer stays out of the repositor
   Where a method or a set of values comes from elsewhere, a comment and `THIRD_PARTY.md` name the source.
   `tools/check-deps.py` reports which pinned dependencies have newer releases, and a workflow runs it every day; update a pin by hand, version and hash together (`docs/checks.md`, Dependencies).
   The workflows' actions are pinned to commits, with the version in a comment, and Dependabot updates them: pin any new `uses:` the same way.
-- **The only real books in the repository are the ones in `corpus/`**, each kept byte for byte as it was downloaded, and each listed with its authors, its source and its terms in `corpus/README.md`, and in `corpus/SHA256SUMS`.
+- **The only real books in the repository are the ones in `corpus/`**, each kept byte for byte as it was downloaded, and each listed with its authors, its source, and its terms in `corpus/README.md`, and in `corpus/SHA256SUMS`.
   Add a book only with both entries, and only on one of two grounds.
-  Either it is in the public domain and everyone who wrote, translated or illustrated it died more than seventy years ago (the books from Project Gutenberg and Standard Ebooks), or the file itself states a license that allows unchanged copies to be redistributed, such as CC BY-SA (the IDPF samples).
+  Either it is in the public domain and everyone who wrote, translated, or illustrated it died more than seventy years ago (the books from Project Gutenberg and Standard Ebooks), or the file itself states a license that allows unchanged copies to be redistributed, such as CC BY-SA (the IDPF samples).
   Read the terms in the file, not only on the site it came from, and check the fonts inside: a file that embeds a font that may not be redistributed stays out.
   No book from anyone's personal library goes into the repository, and no captures from a device either: a capture names the books on its owner's card.
 - **clang-tidy findings are errors.**
@@ -454,7 +455,7 @@ A preset that names fonts from someone's own computer stays out of the repositor
   A feature one compiler lacks fails only that compiler's build, so use a feature newer than C++20 only after CI has built it on all of them, and use nothing from C++26 (`docs/architecture.md`).
   ESP-IDF compiles the firmware as GNU C++26 regardless of what it is told, so anything C++26 removed fails only in the firmware build.
   The device's compiler defines `int32_t` as `long`, where both desktops define it as `int`: `std::max(x, 0)` with an `int32_t` compiles on the desktop and fails only in `tools/idf build`.
-  Give `std::min`, `std::max` and `std::clamp` an explicit type (`std::max<std::int32_t>(x, 0)`), and use the right `printf` formats for it.
+  Give `std::min`, `std::max`, and `std::clamp` an explicit type (`std::max<std::int32_t>(x, 0)`), and use the right `printf` formats for it.
   GCC parses `T x(std::span(v).first(n), y);` as a function declaration, and only the Linux check reports it: give the span an explicit type (`std::span<std::int16_t>(v)`).
   MSVC warns, and so fails, when `std::fill` or `std::fill_n` is given an `int` for bytes (`std::fill_n(bytes, n, 0xFF)`), and only CI's Windows job reports it: give the value an explicit type (a `constexpr std::uint8_t`).
   A test that generates input from a seeded random generator draws each number in its own statement, never two in one call's arguments, whose evaluation order is up to the compiler (the Linux check on an Apple-silicon Mac is arm64 and CI's Linux is x86-64, and they choose differently).

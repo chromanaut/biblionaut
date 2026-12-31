@@ -27,7 +27,7 @@ Before a new dependency lands, add an entry for it here, and check its license a
 
 [FreeRTOS](https://www.freertos.org) 10.5.1, as ESP-IDF changed it for two cores.
 
-- **Used for**: The kernel that ESP-IDF runs on: tasks, queues, semaphores and timers.
+- **Used for**: The kernel that ESP-IDF runs on: tasks, queues, semaphores, and timers.
 - **License**: MIT.
   Copyright (C) 2021 Amazon.com, Inc. or its affiliates.
 - **How it is obtained**: With ESP-IDF, in its `freertos` component; not in this repository.
@@ -79,7 +79,7 @@ The runtime of the undefined-behavior sanitizer from [HelenOS](https://www.helen
 
 The University of California's headers for RISC-V processors (`riscv/csr.h` and `riscv/encoding.h`), as ESP-IDF carries them.
 
-- **Used for**: Reading and writing the registers of the X4's, the X3's and the E-Ink 4 Plus's processors.
+- **Used for**: Reading and writing the registers of the X4's, the X3's, and the E-Ink 4 Plus's processors.
 - **License**: BSD-3-Clause, as the headers state it.
   Copyright (c) 2010-2017 The Regents of the University of California; Copyright (c) 2018-2019 The libfemto authors.
 - **How it is obtained**: With ESP-IDF, in its `riscv` component; not in this repository.
@@ -89,10 +89,10 @@ The University of California's headers for RISC-V processors (`riscv/csr.h` and 
 
 Tensilica's and Cadence's code for Xtensa processors, as ESP-IDF carries it: the processor's hardware layer (`libxt_hal.a`), its headers, the code that enters an interrupt and switches tasks, and the `longjmp` patch used by the font trial.
 
-- **Used for**: Running ESP-IDF on the ESP32-S3 of the T5, the PaperS3, the Eegoread A4 and the Metalio E-Ink 4.
+- **Used for**: Running ESP-IDF on the ESP32-S3 of the T5, the PaperS3, the Eegoread A4, and the Metalio E-Ink 4.
 - **License**: MIT, as the sources' headers state it.
   Copyright (c) 1998-2021 Tensilica Inc.; Copyright (c) 1999-2021 Cadence Design Systems, Inc.
-- **How it is obtained**: With ESP-IDF, in its `xtensa`, `freertos` and `esp_rom` components.
+- **How it is obtained**: With ESP-IDF, in its `xtensa`, `freertos`, and `esp_rom` components.
 - **Shipped in firmware**: Yes (linked), in the firmwares of those devices.
 
 ### GCC's runtime libraries
@@ -143,7 +143,7 @@ libstdc++ and GCC's own headers, from [GCC](https://gcc.gnu.org) 15.2.0 as Espre
   They come under the notice of `hyphen.tex`, which lets them be changed so long as the result is not called `hyphen.tex`, and which has no copyright line.
 - **How it is obtained**: When a build is configured, CMake downloads the plain-text form of the patterns and of the words written out with their hyphenation points (`hyph-en-us.pat.txt`, `hyph-en-us.hyp.txt`), and checks each against the SHA-256 in `third_party/hyph-en-us/CMakeLists.txt`.
   Not in this repository.
-- **Shipped in firmware**: Yes (as the table), in a firmware that uses it: one built with the layout check, the pages check or the book viewer.
+- **Shipped in firmware**: Yes (as the table), in a firmware that uses it: one built with the layout check, the pages check, or the book viewer.
   A firmware for reading books is built with the book viewer.
   The build compiles the copyright line and notice in with the table.
 
@@ -159,21 +159,21 @@ libstdc++ and GCC's own headers, from [GCC](https://gcc.gnu.org) 15.2.0 as Espre
   As part of the build, `third_party/unicode/case.cmake` extracts from `UnicodeData.txt` each character's simple case mappings, and from `SpecialCasing.txt` the mappings to more than one character that hold in every language.
   `third_party/unicode/case.cpp` then packs them into the tables that it compiles in, and the tests check the tables against both files.
 - **License**: The Unicode License v3, read from <https://www.unicode.org/license.txt>: Copyright © 1991-2026 Unicode, Inc.
-  It lets the data files be used, copied, modified and distributed, so long as the copyright and permission notice go with every copy or are in the documentation that goes with it.
-- **How it is obtained**: When a build is configured, CMake downloads `UnicodeData.txt`, `CompositionExclusions.txt` and `SpecialCasing.txt` from `https://www.unicode.org/Public/17.0.0/ucd/`, and `NormalizationTest.txt` as well for a build with tests, and checks each against the SHA-256 in `third_party/unicode/CMakeLists.txt`.
+  It lets the data files be used, copied, modified, and distributed, so long as the copyright and permission notice go with every copy or are in the documentation that goes with it.
+- **How it is obtained**: When a build is configured, CMake downloads `UnicodeData.txt`, `CompositionExclusions.txt`, and `SpecialCasing.txt` from `https://www.unicode.org/Public/17.0.0/ucd/`, and `NormalizationTest.txt` as well for a build with tests, and checks each against the SHA-256 in `third_party/unicode/CMakeLists.txt`.
   Not in this repository.
 - **Shipped in firmware**: Yes (as the tables), in a firmware that imports books: one built with the book viewer or the import check.
   Its license asks that the notice go with every copy, or in the documentation that goes with it, so it has to go with a firmware that is distributed.
 
 ### The Unicode Common Locale Data Repository
 
-[The Unicode Common Locale Data Repository](https://cldr.unicode.org) (CLDR), release 49: the quotation marks of each language, from the `delimiters` of each language's file in `common/main` of `cldr-common-49.zip`, and those of `zh_Hant`, `pt_PT`, `fr_CA` and `fr_CH`, with the regions that `likelySubtags` and `parentLocales` in `common/supplemental` give the first two.
+[The Unicode Common Locale Data Repository](https://cldr.unicode.org) (CLDR), release 49: the quotation marks of each language, from the `delimiters` of each language's file in `common/main` of `cldr-common-49.zip`, and those of `zh_Hant`, `pt_PT`, `fr_CA`, and `fr_CH`, with the regions that `likelySubtags` and `parentLocales` in `common/supplemental` give the first two.
 
-- **Used for**: The quotation marks that the importer writes for a quotation (`q`) in each language (`epub/quote_marks.h`): the 103 languages whose marks differ from those of CLDR's root, which are English's, and the marks that a script or a region gives Chinese, Portuguese and French.
+- **Used for**: The quotation marks that the importer writes for a quotation (`q`) in each language (`epub/quote_marks.h`): the 103 languages whose marks differ from those of CLDR's root, which are English's, and the marks that a script or a region gives Chinese, Portuguese, and French.
   The table holds each language's own marks or those of the parent that CLDR names for it, and only the values that CLDR has approved or that a contributor confirmed, as ICU reads them.
   The tests' independent implementation uses the same values (`tests/e2e/reference/styles.py`).
 - **License**: The Unicode License v3, read from the `LICENSE` file of `cldr-common-49.zip`: Copyright © 2001–2026 Unicode, Inc.
-  It lets the data files be used, copied, modified and distributed, so long as the copyright and permission notice go with every copy or are in the documentation that goes with it.
+  It lets the data files be used, copied, modified, and distributed, so long as the copyright and permission notice go with every copy or are in the documentation that goes with it.
   The same file reserves the text of the LDML specification (Unicode Technical Standard #35), which nothing here uses.
 - **How it is obtained**: Nothing is downloaded.
   The marks are written into a table of our own in `epub/src/quote_marks.cpp`, and into the test.
@@ -223,11 +223,11 @@ libstdc++ and GCC's own headers, from [GCC](https://gcc.gnu.org) 15.2.0 as Espre
 
 ### Noto
 
-[Noto Serif, Noto Sans](https://notofonts.github.io) 2.015 and Noto Sans Mono 2.014, at commit `d14cc173` of [notofonts/notofonts.github.io](https://github.com/notofonts/notofonts.github.io): the unhinted TrueType files, four styles of the serif and the sans and two of the monospace; and from the same commit the regular of Noto Sans Math 3.000, Noto Sans Symbols 2.003 and Noto Sans Symbols 2 2.008.
+[Noto Serif, Noto Sans](https://notofonts.github.io) 2.015, and Noto Sans Mono 2.014, at commit `d14cc173` of [notofonts/notofonts.github.io](https://github.com/notofonts/notofonts.github.io): the unhinted TrueType files, four styles of the serif and the sans and two of the monospace; and from the same commit the regular of Noto Sans Math 3.000, Noto Sans Symbols 2.003, and Noto Sans Symbols 2 2.008.
 
 - **Used for**: The preset that a fonts image is made from unless another is requested (`tools/font/presets/noto.preset`, `mono-noto.preset`).
-  Noto Sans is the fallback face of the other presets, and Noto Sans Math, Noto Sans Symbols and Noto Sans Symbols 2 are the fallback for symbols in every preset (`symbols.preset`).
-  In the host tests, Noto Serif Italic and Noto Sans Regular are the real fonts on which the tests check how the font builder reads kerning, ligatures and small capitals (`tests/e2e/font_kerning.py`, `font_ligatures.py`, `font_small_capitals.py`).
+  Noto Sans is the fallback face of the other presets, and Noto Sans Math, Noto Sans Symbols, and Noto Sans Symbols 2 are the fallback for symbols in every preset (`symbols.preset`).
+  In the host tests, Noto Serif Italic and Noto Sans Regular are the real fonts on which the tests check how the font builder reads kerning, ligatures, and small capitals (`tests/e2e/font_kerning.py`, `font_ligatures.py`, `font_small_capitals.py`).
   The unit tests also use Noto Sans Regular, with Courier Prime, to test a fallback drawn from two files (`tests/unit/tools/font_tool_test.cpp`).
 - **License**: SIL Open Font License 1.1, read from `fonts/LICENSE` at that commit and from the font files themselves.
   Copyright 2022 The Noto Project Authors; Noto Sans Math's file says Copyright 2022 Google LLC.
@@ -237,11 +237,11 @@ libstdc++ and GCC's own headers, from [GCC](https://gcc.gnu.org) 15.2.0 as Espre
   Not in this repository.
 - **Shipped in firmware**: In a fonts image made with that preset, or with another of the build's presets that falls back to it, as images of its glyphs and their metrics, and so in any firmware distributed with that image: see Fonts in a firmware, below.
 
-The optional `builtin-fonts` partition also includes the original Noto Serif, Noto Sans and Noto Sans Mono Regular files and their measurement plans.
+The optional `builtin-fonts` partition also includes the original Noto Serif, Noto Sans, and Noto Sans Mono Regular files and their measurement plans.
 
 ### Barlow
 
-[Barlow](https://github.com/google/fonts/tree/6d63f9ffb47704699f74fed2aa77f378bd908081/ofl/barlow) Regular, Bold and Italic at commit `6d63f9ff` of Google Fonts.
+[Barlow](https://github.com/google/fonts/tree/6d63f9ffb47704699f74fed2aa77f378bd908081/ofl/barlow) Regular, Bold, and Italic at commit `6d63f9ff` of Google Fonts.
 
 - The optional `builtin-fonts` target rasterizes the three styles for the interface and includes the license in `builtin/fonts-notices.txt`.
   The host partition test uses Regular.
@@ -261,13 +261,13 @@ The optional `builtin-fonts` partition also includes the original Noto Serif, No
   Not in this repository.
 - **Shipped in firmware**: In a fonts image made with that preset, as images of its glyphs and their metrics, and so in any firmware distributed with that image: see Fonts in a firmware, below.
 
-### Source Serif, Sans and Code Pro
+### Source Serif, Sans, and Code Pro
 
-[Source Serif 4](https://github.com/adobe-fonts/source-serif) 4.005 (commit `80d3f889`), [Source Sans 3](https://github.com/adobe-fonts/source-sans) 3.052 (commit `87b37a2d`) and [Source Code Pro](https://github.com/adobe-fonts/source-code-pro) 2.042 (commit `803b7e23`), each from its repository's `release` branch: four styles of the serif and the sans and two of the monospace.
+[Source Serif 4](https://github.com/adobe-fonts/source-serif) 4.005 (commit `80d3f889`), [Source Sans 3](https://github.com/adobe-fonts/source-sans) 3.052 (commit `87b37a2d`), and [Source Code Pro](https://github.com/adobe-fonts/source-code-pro) 2.042 (commit `803b7e23`), each from its repository's `release` branch: four styles of the serif and the sans and two of the monospace.
 
 - **Used for**: The `source` preset (`tools/font/presets/source.preset`, `mono-source.preset`).
 - **License**: SIL Open Font License 1.1, read from each repository's `LICENSE.md` at that commit and from the font files themselves.
-  Copyright Adobe (http://www.adobe.com/): 2014 - 2023 for the serif, 2010-2024 for the sans and 2023 for the monospace, each with Reserved Font Name 'Source'.
+  Copyright Adobe (http://www.adobe.com/): 2014 - 2023 for the serif, 2010-2024 for the sans, and 2023 for the monospace, each with Reserved Font Name 'Source'.
   Source is a trademark of Adobe.
 - **How it is obtained**: CMake downloads the files from the typeface's repository on GitHub when the `fonts` target is built with that preset, and checks each file against the SHA-256 in `third_party/fonts/CMakeLists.txt`.
   Not in this repository.
@@ -330,14 +330,14 @@ The tool runs during the build and ships in neither the desktop application nor 
   For the battery: which pin its voltage is on, and that two resistors halve the voltage at that pin.
 - **License**: MIT.
 - **How it is obtained**: Nothing is downloaded or copied.
-  The values are written into `hw/x4/display.cpp`, `hw/parts/ssd1677.cpp` (the gray table), `hw/xteink/input.cpp` and `hw/x4/power.cpp`, which are otherwise our own code.
+  The values are written into `hw/x4/display.cpp`, `hw/parts/ssd1677.cpp` (the gray table), `hw/xteink/input.cpp`, and `hw/x4/power.cpp`, which are otherwise our own code.
 - **Shipped in firmware**: Yes (as the gray table and those values).
 
 ### OpenX4 E-Paper Community SDK, for the X3
 
 [OpenX4 E-Paper Community SDK](https://github.com/open-x4-epaper/community-sdk), as CrossPoint carries it (its `open-x4-sdk`, `libs/display/EInkDisplay/src/EInkDisplay.cpp`).
 
-- **Used for**: What the SDK worked out about the X3's panel: the initialization sequence and the values it sends, and the waveform tables of the full, half and fast refreshes and of the gray pass.
+- **Used for**: What the SDK worked out about the X3's panel: the initialization sequence and the values it sends, and the waveform tables of the full, half, and fast refreshes and of the gray pass.
   The SDK states the source of each: the full and half refreshes' tables came from Xteink's own firmware for the X3 (V5.6.21), the fast refresh's from [papyrix-reader](https://github.com/bigbag/papyrix-reader), and its community wrote the gray pass's.
   The project's owner decided to use the tables that came from the maker's firmware, as CrossPoint uses them.
   This entry and `hw/x3/waveforms.h` record where they came from.
@@ -368,7 +368,7 @@ The tool runs during the build and ships in neither the desktop application nor 
 
 [CrossPoint](https://github.com/crosspoint-reader/crosspoint-reader).
 
-- **Used for**: How to distinguish an X3 from an X4: that the X3 has a fuel gauge, a clock and a motion sensor on I2C (GPIO 20 and 0), their addresses, which register of each to read and what it has to hold for the chip to count, and that two probes must each find two of them.
+- **Used for**: How to distinguish an X3 from an X4: that the X3 has a fuel gauge, a clock, and a motion sensor on I2C (GPIO 20 and 0), their addresses, which register of each to read and what it has to hold for the chip to count, and that two probes must each find two of them.
 - **License**: MIT.
   Copyright (c) 2025 Dave Allie; since September 2026, Copyright (c) 2025 CrossPoint Reader organization.
 - **How it is obtained**: Nothing is downloaded or copied.
@@ -391,7 +391,7 @@ The tool runs during the build and ships in neither the desktop application nor 
 
 [LilyGo's T5 S3 Pro repository](https://github.com/Xinyuan-LilyGO/T5S3-4.7-e-paper-PRO): its pin map (`docs/pinmap.md`) and the schematic of board H752-01.
 
-- **Used for**: Which pins and I2C addresses the T5's parts are on: the card's SPI bus, BOOT, the I2C bus and the addresses on it, the PCA9535's lines (the panel's OE and MODE, the user key, the TPS65185's PWRUP, VCOM_CTRL, WAKEUP, PWR_GOOD and INT, the radio's rail), the panel's bus, and the front light's enable on GPIO 11, dimmed by a PWM at or below about 1 kHz.
+- **Used for**: Which pins and I2C addresses the T5's parts are on: the card's SPI bus, BOOT, the I2C bus and the addresses on it, the PCA9535's lines (the panel's OE and MODE, the user key, the TPS65185's PWRUP, VCOM_CTRL, WAKEUP, PWR_GOOD, and INT, the radio's rail), the panel's bus, and the front light's enable on GPIO 11, dimmed by a PWM at or below about 1 kHz.
 - **License**: The repository states no license.
   This project takes from it only how the board is wired.
 - **How it is obtained**: Nothing is downloaded or copied.
@@ -411,7 +411,7 @@ The tool runs during the build and ships in neither the desktop application nor 
   For the ED047TC1, epdiy's two-level mode is five frames of 100 us per row, and the first light's frame counts start from it.
 - **License**: LGPL-3.0.
 - **How it is obtained**: Nothing is downloaded or copied.
-  The method and those values are written into `hw/parts/tps65185.cpp`, `hw/s3panel/panel_bus.cpp`, `hw/t5/first_light.cpp`, `hw/include/hw/drive_codes.h` and `hw/panel/frame_clock.cpp`, which are our own code.
+  The method and those values are written into `hw/parts/tps65185.cpp`, `hw/s3panel/panel_bus.cpp`, `hw/t5/first_light.cpp`, `hw/include/hw/drive_codes.h`, and `hw/panel/frame_clock.cpp`, which are our own code.
 - **Shipped in firmware**: Yes (as that method and those values), in a firmware built for the T5's first light.
 
 ### M5GFX, for driving the T5's and the PaperS3's panels
@@ -428,7 +428,7 @@ The tool runs during the build and ships in neither the desktop application nor 
 - **License**: MIT.
   Copyright (c) 2021 M5Stack.
 - **How it is obtained**: Nothing is downloaded or copied.
-  The method and those values are written into `hw/s3panel/panel_bus.cpp`, `hw/panel/frame_clock.cpp`, `hw/include/hw/drive_codes.h`, `hw/t5/first_light.cpp` and `hw/papers3/panel.cpp`, which are our own code.
+  The method and those values are written into `hw/s3panel/panel_bus.cpp`, `hw/panel/frame_clock.cpp`, `hw/include/hw/drive_codes.h`, `hw/t5/first_light.cpp`, and `hw/papers3/panel.cpp`, which are our own code.
 - **Shipped in firmware**: Yes (as that method and those values), in the T5's and the PaperS3's firmwares that drive their panels.
 
 ### T5S3-Reader, for driving the T5's panel
@@ -444,14 +444,14 @@ The tool runs during the build and ships in neither the desktop application nor 
   Its license file carries CrossPoint's notice: Copyright (c) 2025 Dave Allie.
   ShallowGreen123, who owns the repository, and its other contributors wrote the T5 code.
 - **How it is obtained**: Nothing is downloaded or copied.
-  The values are written into `hw/t5/panel_bus.h`, `hw/s3panel/panel_bus.h`, `hw/parts/tps65185.cpp` and `hw/t5/first_light.cpp`, which are our own code.
+  The values are written into `hw/t5/panel_bus.h`, `hw/s3panel/panel_bus.h`, `hw/parts/tps65185.cpp`, and `hw/t5/first_light.cpp`, which are our own code.
 - **Shipped in firmware**: Yes (as those values), in a firmware built for the T5's first light.
 
 ### M5Stack's PaperS3 documentation, for the PaperS3's wiring
 
 [M5Stack's page for the PaperS3](https://docs.m5stack.com/en/core/PaperS3): its schematic, `sch_papers3_V1.0`, and its pin map.
 
-- **Used for**: Which pins and I2C addresses the PaperS3's parts are on: the I2C bus on GPIO 41 and 42, with the clock, the motion sensor and the touch controller on it; the card's SPI bus; the battery's divider on GPIO3, USB_DET on GPIO5, and the pin map's level of 200 mV above which USB power counts as present; the charger's status on GPIO4; the panel's bus; and the panel's two power pins, GPIO45 and GPIO46.
+- **Used for**: Which pins and I2C addresses the PaperS3's parts are on: the I2C bus on GPIO 41 and 42, with the clock, the motion sensor, and the touch controller on it; the card's SPI bus; the battery's divider on GPIO3, USB_DET on GPIO5, and the pin map's level of 200 mV above which USB power counts as present; the charger's status on GPIO4; the panel's bus; and the panel's two power pins, GPIO45 and GPIO46.
 - **License**: The documentation states no license.
   This project takes from it only how the board is wired.
 - **How it is obtained**: Nothing is downloaded or copied.
@@ -480,7 +480,7 @@ Only the packed controller program ships in the Eegoread application.
 
 [FreeInk SDK](https://github.com/Free-Ink/freeink-sdk), its notes on the A4 (`docs/eego-a4-support.md`), its profile of the board (`libs/hardware/BoardConfig/include/BoardConfig.h`), and its driver for the A4's panel (`libs/display/FreeInkDisplay/src/driver/Uc8279cA4Driver.cpp` and `libs/display/FreeInkDisplay/src/lut/Uc8279cA4Luts.h`), as of commit `7216585` (17 December 2026).
 
-- **Used for**: How the A4 and the A4 Lite are wired: the I2C bus on GPIO 1 and 2 and the addresses on it; the keys on GPIO 5, 7 and 8, and which level each has while it is down; the card's SPI bus; GPIO4, which keeps the board's power on; what GPIO6 does on each kind of unit; the charger's status on GPIO11; the light driver's enable on GPIO12; and, on units without a gauge, the battery's voltage on GPIO10 through a divider of 1.559.
+- **Used for**: How the A4 and the A4 Lite are wired: the I2C bus on GPIO 1 and 2 and the addresses on it; the keys on GPIO 5, 7, and 8, and which level each has while it is down; the card's SPI bus; GPIO4, which keeps the board's power on; what GPIO6 does on each kind of unit; the charger's status on GPIO11; the light driver's enable on GPIO12; and, on units without a gauge, the battery's voltage on GPIO10 through a divider of 1.559.
   What the maker's own firmware (V1.1.7) logs as it starts on an A4 and on an A4 Lite agrees on every one of these that it names, and adds the touch controller's interrupt on GPIO9.
   How to drive the panel: its SPI bus and its 20 MHz clock; a reset held low for 10 ms, and the waits around it; the set-up sequence and the values it sends, which FreeInk took from the maker's firmware; the partial window's commands and its last byte; the "VCOM and data interval" byte for each kind of refresh; and switching the drive voltages off before a reset.
   The waveform tables of the half and the fast refresh, which FreeInk states it took from the maker's firmware V1.0.3.
@@ -494,35 +494,35 @@ Only the packed controller program ships in the Eegoread application.
   Copyright (c) 2026 FreeInk.
 - **How it is obtained**: The build downloads or copies nothing.
   A script extracted the maker's tables from FreeInk's source into `hw/eegoreada4/waveforms.h`; nobody retyped them.
-  The pins, addresses, values and methods are written into `hw/eegoreada4`, which is otherwise our own code.
-- **Shipped in firmware**: Yes (as those tables, values and methods), in the Eegoread A4's firmware.
+  The pins, addresses, values, and methods are written into `hw/eegoreada4`, which is otherwise our own code.
+- **Shipped in firmware**: Yes (as those tables, values, and methods), in the Eegoread A4's firmware.
 
 ### Metalio's firmware for the E-Ink 4 Plus, for its wiring and its panel
 
 [Metalio-E-INK4-Plus](https://github.com/CloudZao/Metalio-E-INK4-Plus), the maker's own firmware for the board, as of commit `6ef40d7c` (11 December 2026).
 
-- **Used for**: How the E-Ink 4 Plus is wired, for the board's hardware version 1.4 (`main/boards/metalio-e-ink4-plus/config.h`): the I2C bus on GPIO 0 and 1 and the addresses on it; the TCA9555's lines (the TPS65185's VCOM_CTRL, PWRUP, WAKEUP and PWR_GOOD, the keys, and the rest); the panel's pins; the BOOT key on GPIO61; the touch panel's drawn keys, reported at y 1600 and x 100, 200 and 300; and the card's pins.
-  How it drives the panel (`main/boards/common/display/epdiy/`): the E0470A14-AF's size, its 20 MHz clock, ten clocks after each row's data, VCOM at 1200 mV, the order in which it raises and lowers the expander's lines, XOE and MODE, and XOE low at least 12 us before the rails go down.
+- **Used for**: How the E-Ink 4 Plus is wired, for the board's hardware version 1.4 (`main/boards/metalio-e-ink4-plus/config.h`): the I2C bus on GPIO 0 and 1 and the addresses on it; the TCA9555's lines (the TPS65185's VCOM_CTRL, PWRUP, WAKEUP, and PWR_GOOD, the keys, and the rest); the panel's pins; the BOOT key on GPIO61; the touch panel's drawn keys, reported at y 1600 and x 100, 200, and 300; and the card's pins.
+  How it drives the panel (`main/boards/common/display/epdiy/`): the E0470A14-AF's size, its 20 MHz clock, ten clocks after each row's data, VCOM at 1200 mV, the order in which it raises and lowers the expander's lines, XOE, and MODE, and XOE low at least 12 us before the rails go down.
   How it reads the CX25601N charger's part and status registers (`main/boards/common/power/cx25601n/`).
   How it parks the board for standby (`main/boards/common/display/epdiy/panel/epd_board_adapter.c`, and `main/sysmgmt/power/policy/README.md`): the expander's lines made outputs at low, and the panel's pins held low, while the chip sleeps.
   The battery's voltage at each tenth of its charge, which the maker measured at about 1,000 mA after a charge to 4.3 V (`config.h`, as of commit `8c3359f4`): the estimated battery models of the E-Ink 4 Plus and the E-Ink 4 begin from it (`docs/battery-calibration.md`).
   How long it buzzes the vibration motor on the expander's P03 at a touch (`main/boards/common/haptics/vibration.cc`, and `BOARD_VIBRATION_FEEDBACK_PULSE_MS` in `config.h`): at its weakest, 35 ms of 50 Hz pulses at 70%.
-  How it drives the front light (`main/boards/common/display/frontlight.cc`, and `FL_COOL_PIN`, `FL_WARM_PIN` and `BOARD_FRONTLIGHT_MAX_OUTPUT_PERCENT` in `config.h`): the cool color's YX6016N driver enabled from GPIO 6 and the warm one's from GPIO 7, each dimmed by a PWM at 20 kHz whose duty it caps at 10%, and how it mixes the two colors by warmth.
+  How it drives the front light (`main/boards/common/display/frontlight.cc`, and `FL_COOL_PIN`, `FL_WARM_PIN`, and `BOARD_FRONTLIGHT_MAX_OUTPUT_PERCENT` in `config.h`): the cool color's YX6016N driver enabled from GPIO 6 and the warm one's from GPIO 7, each dimmed by a PWM at 20 kHz whose duty it caps at 10%, and how it mixes the two colors by warmth.
 - **License**: MIT.
   Copyright (c) 2025 Shenzhen Xinzhi Future Technology Co., Ltd. and the project's contributors.
 - **How it is obtained**: Nothing is downloaded or copied.
-  The pins, addresses and values, and the method, are written into `hw/metalio4plus`, which is our own code.
+  The pins, addresses, and values, and the method, are written into `hw/metalio4plus`, which is our own code.
 - **Shipped in firmware**: Yes (as those values and that method), in the E-Ink 4 Plus's firmware; the battery's values also in the E-Ink 4's.
 
 ### Metalio's firmware for the E-Ink 4, for its wiring and its panel
 
 [Metalio-E-INK4](https://github.com/CloudZao/Metalio-E-INK4), the maker's own firmware for the board, as of commit `d12f481f` (13 October 2026).
 
-- **Used for**: How the E-Ink 4 is wired (`main/boards/metalio-e-ink-4/config.h`, `main/boards/common/bus/IOExpander.hpp`): the I2C bus on GPIO 41 and 42 and the addresses on it; the TCA9555's lines (the two rails, the amplifier, the USB socket's switch, the volume keys, the touch controller's reset and the pulses that switch the board off); the power key on GPIO3 and BOOT on GPIO0; the vibration motor on GPIO44, and its pulse of 35 ms (`VIBRATION_MOTOR_PULSE_MS`); and the card's pins.
-  How the touch panel reports (`config.h`, `main/boards/metalio-e-ink-4/display/metalio_touch.c`): in the page's reading orientation, 480 across and 800 down, with the three keys drawn below the page as the points (80, 900), (240, 900) and (400, 900), named Home, Next and Previous; and that the controller's interrupt is on GPIO1 and that a 10 ms low on its reset line wakes it.
+- **Used for**: How the E-Ink 4 is wired (`main/boards/metalio-e-ink-4/config.h`, `main/boards/common/bus/IOExpander.hpp`): the I2C bus on GPIO 41 and 42 and the addresses on it; the TCA9555's lines (the two rails, the amplifier, the USB socket's switch, the volume keys, the touch controller's reset, and the pulses that switch the board off); the power key on GPIO3 and BOOT on GPIO0; the vibration motor on GPIO44, and its pulse of 35 ms (`VIBRATION_MOTOR_PULSE_MS`); and the card's pins.
+  How the touch panel reports (`config.h`, `main/boards/metalio-e-ink-4/display/metalio_touch.c`): in the page's reading orientation, 480 across and 800 down, with the three keys drawn below the page as the points (80, 900), (240, 900), and (400, 900), named Home, Next, and Previous; and that the controller's interrupt is on GPIO1 and that a 10 ms low on its reset line wakes it.
   How it switches the board off (`main/boards/common/power_policy/power_hw.cc`): both rails kept on, and P13 high for 100 ms and low for 100 ms until the power goes.
   Which registers of the CX25601N charger it reads (`main/boards/common/power/cx25601n.cc`).
-  How to drive the panel (`main/boards/metalio-e-ink-4/display/esp_lcd_panel_ssd1677.c` and `esp_lcd_ssd1677_commands.h`): its SPI pins; the booster's soft-start values and the display options sent while setting it up; that the driver sends the waveform of every refresh, with its gate voltage, source voltages and VCOM; and the border setting of a partial update.
+  How to drive the panel (`main/boards/metalio-e-ink-4/display/esp_lcd_panel_ssd1677.c` and `esp_lcd_ssd1677_commands.h`): its SPI pins; the booster's soft-start values and the display options sent while setting it up; that the driver sends the waveform of every refresh, with its gate voltage, source voltages, and VCOM; and the border setting of a partial update.
   The waveform table of a full refresh, and the voltages that a full and a fast refresh run at (`main/display/LUT/epd_lut_fastupdate.h` and `epd_lut_partial.h`, the tables that the firmware builds).
   How long a fast refresh drives a pixel that changes, 13 frames at 50 frames a second (`epd_lut_partial.h`).
   The gray pass's voltages, which are also the X4's (`main/display/LUT/epd_lut_4gray.h`); its table is our own.
@@ -530,10 +530,10 @@ Only the packed controller program ships in the Eegoread application.
   Copyright (c) 2026 CloudZao.
   The headers of the panel driver's files and of the two tables' files mark them Apache-2.0, and name no copyright holder.
 - **How it is obtained**: Nothing is downloaded or copied.
-  The pins, addresses and values, and the method, are written into `hw/metalio4`, which is our own code.
+  The pins, addresses, and values, and the method, are written into `hw/metalio4`, which is our own code.
   The table of a full refresh is in `hw/metalio4/display.cpp`, and a script compared it, byte for byte, with the maker's file.
   The table of a fast refresh there is our own.
-- **Shipped in firmware**: Yes (as those values, those tables and that method), in the E-Ink 4's firmware.
+- **Shipped in firmware**: Yes (as those values, those tables, and that method), in the E-Ink 4's firmware.
 
 ### FreeInk, for the Metalio E-Ink 4's wiring
 
@@ -550,14 +550,14 @@ Only the packed controller program ships in the Eegoread application.
 [FreeInk SDK](https://github.com/Free-Ink/freeink-sdk), its battery monitor (`libs/hardware/BatteryMonitor/src/BatteryMonitor.cpp`), as of commit `4aee76c9` (24 December 2026).
 
 - **Used for**: The voltage of a battery at rest that is charged to 4.2 V, at each tenth of its charge (`LIION_NOTCH_MV`).
-  The estimated battery models of the X4, the X3, the PaperS3 and the Eegoread A4 begin from it (`docs/battery-calibration.md`).
+  The estimated battery models of the X4, the X3, the PaperS3, and the Eegoread A4 begin from it (`docs/battery-calibration.md`).
 - **License**: MIT.
   Copyright (c) 2026 FreeInk.
 - **How it is obtained**: Nothing is downloaded or copied.
   The values, changed as that document describes, are written into each port's `power.cpp`, which is our own code.
 - **Shipped in firmware**: Yes (as those values), in the firmware of those four devices.
 
-## Methods, standards and values taken from elsewhere
+## Methods, standards, and values taken from elsewhere
 
 ### Granlund and Montgomery's division by multiplication
 
@@ -585,7 +585,7 @@ Crochemore and Perrin's two-way string matching (Maxime Crochemore and Dominique
 
 The JPEG standard (ITU-T Recommendation T.81, *Digital compression and coding of continuous-tone still images*, 1992).
 
-- **Used for**: How `draw/jpeg.h` reads a JPEG picture: its markers, Huffman codes, scans and inverse transform.
+- **Used for**: How `draw/jpeg.h` reads a JPEG picture: its markers, Huffman codes, scans, and inverse transform.
   For the tests, `tests/support/jpeg_builder.h` and the encoder in `tests/e2e/jpeg_tool.py` write the tests' pictures with the tables of its Annex K (tables K.1 and K.2 of quantization, K.3 to K.6 of Huffman codes) and with the procedure in its section K.2 for making a table of codes for a picture.
 - **License**: A published standard.
   No code was taken.
@@ -598,7 +598,7 @@ The JPEG standard (ITU-T Recommendation T.81, *Digital compression and coding of
 The HTML Standard (WHATWG, *HTML: Living Standard*), its section on rendering.
 
 - **Used for**: The styles that `epub/style_stack.h` assigns to each kind of element by default, when a book specifies nothing.
-  These are which elements are blocks and which are not displayed, the sizes and margins of headings, the 40 pixels by which a `blockquote` is indented and a list is padded, which elements are bold, italic, underlined, struck through, raised, lowered or monospace, the one-pixel line around an `hr` (`border-style: inset; border-width: 1px`), and the quotes around a `q` (`q::before { content: open-quote }`, `q::after { content: close-quote }`).
+  These are which elements are blocks and which are not displayed, the sizes and margins of headings, the 40 pixels by which a `blockquote` is indented and a list is padded, which elements are bold, italic, underlined, struck through, raised, lowered, or monospace, the one-pixel line around an `hr` (`border-style: inset; border-width: 1px`), and the quotes around a `q` (`q::before { content: open-quote }`, `q::after { content: close-quote }`).
   The tests' independent implementation uses the same values (`tests/e2e/reference/styles.py`).
 - **License**: A published standard.
   Copyright © WHATWG (Apple, Google, Mozilla, Microsoft), under the Creative Commons Attribution 4.0 International License, and under the BSD 3-Clause License for what is taken into source code, as its section on intellectual property rights says.
@@ -611,7 +611,7 @@ The HTML Standard (WHATWG, *HTML: Living Standard*), its section on rendering.
 
 [CSS Backgrounds and Borders Module Level 3](https://www.w3.org/TR/css-backgrounds-3/) (W3C, the Candidate Recommendation Draft of 11 March 2024), its properties for borders.
 
-- **Used for**: The pixel widths of the border-width keywords (`epub/css.h`): `thin`, `medium` and `thick` are 1, 3 and 5 pixels.
+- **Used for**: The pixel widths of the border-width keywords (`epub/css.h`): `thin`, `medium`, and `thick` are 1, 3, and 5 pixels.
   A line style or width that a `border` shorthand leaves out takes CSS's initial value: no line, and a medium width.
   The tests' independent parser uses the same values (`tests/e2e/reference/css.py`).
 - **License**: A published standard.
@@ -625,7 +625,7 @@ The HTML Standard (WHATWG, *HTML: Living Standard*), its section on rendering.
 [CSS Counter Styles Level 3](https://www.w3.org/TR/css-counter-styles-3/) (W3C, the Candidate Recommendation Snapshot of 27 July 2021), its predefined counter styles.
 
 - **Used for**: The text of the marker before a list item (`layout/list_marker.h`).
-  This covers the symbols of `disc`, `circle` and `square`, decimal digits, decimal digits padded to at least two digits, letters as the alphabetic system writes a number, and roman numerals as the additive system writes them, from 1 to 3999.
+  This covers the symbols of `disc`, `circle`, and `square`, decimal digits, decimal digits padded to at least two digits, letters as the alphabetic system writes a number, and roman numerals as the additive system writes them, from 1 to 3999.
   It also covers decimal digits where a style has no way to write a number, and the period after a number.
   The tests' own independent implementations produce the same (`tests/e2e/pages_tool.py`, `tests/fuzz/list_marker_fuzz.cpp`).
 - **License**: A published standard.
@@ -703,7 +703,7 @@ Liang's hyphenation method (Franklin Mark Liang, *Word Hy-phen-a-tion by Com-put
 - **License**: A published method.
   No code and no patterns were taken.
 - **How it is obtained**: Nothing is downloaded or copied.
-  The hyphenator, the form of its table and `bn-hyphen` are our own code.
+  The hyphenator, the form of its table, and `bn-hyphen` are our own code.
 - **Shipped in firmware**: Yes (as that method).
 
 ### The Chicago Manual of Style
@@ -712,7 +712,7 @@ The Chicago Manual of Style (University of Chicago Press), its rule for breaking
 
 - **Used for**: Where `layout/paragraph_setter.h` lets a line end inside an address.
   A line may end after a colon (but not inside `://`) and after a double slash.
-  It may end before a single slash, a dot, a hyphen-minus, an underscore, a tilde, a question mark, a number sign, a percent sign, a comma or an at sign.
+  It may end before a single slash, a dot, a hyphen-minus, an underscore, a tilde, a question mark, a number sign, a percent sign, a comma, or an at sign.
   It may end before or after an equals sign or an ampersand.
   The setter adds no hyphen at such a break.
   The tests' independent implementation follows the same rule (`tests/support/address_reading.h`).

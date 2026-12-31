@@ -109,7 +109,7 @@ So the paragraph setter hyphenates the words of a run of text with the table of 
 
 - **A language is a tag**, as BCP 47 writes one (`en`, `en-US`, `de-1996`).
   Two tags are of the same language when they have the same primary subtag, the part before the first hyphen, compared case-insensitively.
-  So `en`, `en-US` and `EN-gb` are of one language, and `enm`, Middle English, is of another.
+  So `en`, `en-US`, and `EN-gb` are of one language, and `enm`, Middle English, is of another.
   An underscore ends the primary subtag as a hyphen does, because some books write one in its place.
   A tag with no primary subtag is of no language.
 - **A three-letter code is read as its two-letter code.**
@@ -123,16 +123,16 @@ So the paragraph setter hyphenates the words of a run of text with the table of 
   Plain text, which names no language, is in the default language too.
 - **Text whose tag the importer did not keep** (a tag of more than 23 bytes, or a sixteenth language in one document) is in the language of the element it is inside ([Computed element styles](element-styles.md)), and is hyphenated in that language: nothing in the chapter records that a tag was dropped there.
 - **`ChapterHyphenators` decides once for each chapter** which hyphenator each of the chapter's 16 language numbers has: the first hyphenator whose table is of that language, or none.
-  It decides from the hyphenators that the code that reads the book holds, the application's default language, the book's own language and the chapter's tags.
+  It decides from the hyphenators that the code that reads the book holds, the application's default language, the book's own language, and the chapter's tags.
   When the setting later lays out a run for the pager, it looks up the run's hyphenator by the run's language number and compares no tags.
   Until the code that opens a chapter passes the setting the chapter's hyphenators (`HyphenateIn()`), the setting has no hyphenator for any language ([The face setting](face-setting.md), and the made-up rules of [A chapter in pages](pages.md)).
-  That code is the book viewer, the pages check or `bn-pages`, and each of them reads the book's own language from its bundle ([The bundle](bundle.md)) when it opens the bundle.
+  That code is the book viewer, the pages check, or `bn-pages`, and each of them reads the book's own language from its bundle ([The bundle](bundle.md)) when it opens the bundle.
 - **Memory**: `ChapterHyphenators` is 64 bytes on the device, a pointer for each language number.
 - **Flash**: 2.0 KB as compiled for the device, half of it the codes, at five letters each.
 
-The unit tests check `SameLanguage()` with tags in either case, with regions, with underscores, with three letters and with no primary subtag.
+The unit tests check `SameLanguage()` with tags in either case, with regions, with underscores, with three letters, and with no primary subtag.
 They check that the table of codes is in order, holds no code twice, and maps a sample of codes to the two-letter codes that the list assigns them.
 They check `ChapterHyphenators` with an English book with a German passage, a German book with an English passage, a book that names no language and the default language that stands for it, the first of two hyphenators of one language, a hyphenator with no table open, numbers for which a chapter has no language, more tags than a chapter can have, and a segment's own tags.
 The tests of the settings check that a setting assigns a heading no hyphenator, whatever its language.
 The tests of the book viewer and the pages check lay out an English book, a German one, one that names no language, and passages in other languages, and check that the lines are hyphenated or not according to the tables' languages.
-The face setting's fuzz target passes it tags of any bytes for two tables, the default language, the book and the chapter, and checks each run against a straightforward computation of which hyphenator the run should have ([Fuzzing](fuzzing.md)).
+The face setting's fuzz target passes it tags of any bytes for two tables, the default language, the book, and the chapter, and checks each run against a straightforward computation of which hyphenator the run should have ([Fuzzing](fuzzing.md)).

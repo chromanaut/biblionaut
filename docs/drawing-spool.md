@@ -5,7 +5,7 @@ Instead, a caller can read a drawing once, record it, and draw each strip from t
 With a recording, which the caller writes 8 KB at a time while it reads the file 8 KB at a time, the same drawing takes 14 s from the button press to the refresh.
 
 The X4's card reads faster the more bytes each read requests.
-Reading 2 MB sequentially, it reaches 0.73 MB/s at 512 bytes per read, 0.89 MB/s at a kilobyte, 1.38 MB/s at 4 KB, 1.52 MB/s at 8 KB and 1.64 MB/s at 32 KB.
+Reading 2 MB sequentially, it reaches 0.73 MB/s at 512 bytes per read, 0.89 MB/s at a kilobyte, 1.38 MB/s at 4 KB, 1.52 MB/s at 8 KB, and 1.64 MB/s at 32 KB.
 Reads of 512 bytes scattered over the file reached the same rate as sequential reads of 512 bytes: the number of reads sets the time.
 While the caller records a drawing, its reads of the file alternate with its writes of the recording, and reach less than these rates.
 
@@ -58,7 +58,7 @@ a drawing of 60 by 40, as 240 by 160 in 5 strips of 32 rows: 6 elements, 3 shape
 left out, or not drawn as written: text
 ```
 
-The unit tests record drawings and replay them in bands of 1, 7 and 16 rows and of the whole picture, and compare the result byte for byte with the same drawings drawn directly into those bands.
+The unit tests record drawings and replay them in bands of 1, 7, and 16 rows and of the whole picture, and compare the result byte for byte with the same drawings drawn directly into those bands.
 The drawings cover fillings of every kind, boxes, gradients, strokes and dashes, content beyond the picture's edges, elements drawn again through `<use>`, and drawings generated at random.
 The tests also replay a recording damaged at random, and recordings of lines that end further away than any that the writer records.
 The fuzz target `spool` replays recordings whose chunks are the input's bytes ([Fuzzing](fuzzing.md)).

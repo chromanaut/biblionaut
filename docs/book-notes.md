@@ -20,7 +20,7 @@ The [library](screens.md#the-library) and the [sleep drawer](sleep-drawer.md) ha
   A book's note has the book's own title once the importer has read it.
 
 The functions keep nothing.
-The viewer asks for the words each time it draws a note, from the note, its reason and its chapter, and [the displayed page](displayed-page.md) records all three once the panel shows the note.
+The viewer asks for the words each time it draws a note, from the note, its reason, and its chapter, and [the displayed page](displayed-page.md) records all three once the panel shows the note.
 So when a press the other way returns to a note after the viewer has drawn another one, the panel shows the words of the note that it returns to, and the log line about the note gives that note's reason.
 The [book shelf](book-shelf.md) keeps the number of chapters while it opens the same book's bundle again, so the title is right also where the shelf could not open it.
 

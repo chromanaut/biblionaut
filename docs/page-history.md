@@ -8,7 +8,7 @@ Filling the page upward from the heading could bring an extra line onto the page
 
 The viewer calls `reader::PageHistory::Remember()` once the panel shows a page of the book.
 It leaves out notes and pages skipped on the way to another page.
-A fixed array holds 32 ranges, each with its chapter, first line, line after the last, direction of layout and whether it ends a whole chapter.
+A fixed array holds 32 ranges, each with its chapter, first line, line after the last, direction of layout, and whether it ends a whole chapter.
 A second visit to the same range leaves its original record in place.
 When the array fills, each new range replaces the oldest.
 
@@ -21,4 +21,4 @@ This lets the reader reach the note at the end of a chapter that was cut short.
 For a match, the [page finder](page-finder.md) fills the page down from its first line or up from its end, just as it did before.
 Otherwise the viewer shows the [counted page](page-preparation.md#the-page-that-holds-a-line) that holds the line above.
 Without a count it asks the finder to work backward from the current page or to open the preceding chapter at its end.
-The viewer clears the history with `Clear()` when the book, type size, typeface, alignment or margin changes.
+The viewer clears the history with `Clear()` when the book, type size, typeface, alignment, or margin changes.

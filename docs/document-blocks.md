@@ -14,7 +14,7 @@ It stores none of the text and writes nothing: the code that passes a chapter's 
   When no block is open, a block begins at the first text that is more than white space, or at a picture or a `br`.
   The block ends where a block element opens or closes.
   So an element that contains only blocks does not make a block itself.
-  Text directly inside a `div`, an `li` or a `td` is a block.
+  Text directly inside a `div`, an `li`, or a `td` is a block.
   Text beside blocks in one element makes one block before them and another after them.
   A line of verse written as a `span` that the book makes a block element is a block.
   An empty element makes no block, except an item of a list (below).
@@ -54,7 +54,7 @@ It stores none of the text and writes nothing: the code that passes a chapter's 
   A `br` does this whatever display the book sets for it, unless the book hides it (`display: none`).
 - **`wbr`** is a place where a line of the open block may end (`BlockChange::mayEnd`), whatever display the book sets for it.
   It begins no block, and in a drawing it is nothing.
-- **Its lines** (their alignment, their size, the spacing between them, the first line's indent, their direction and their white-space handling) follow the nearest enclosing block element.
+- **Its lines** (their alignment, their size, the spacing between them, the first line's indent, their direction, and their white-space handling) follow the nearest enclosing block element.
   What an inline element sets for them does not apply to the block.
 - **Each side** of a block has the sum of the margins and the paddings of every block element that contains it, kept in their three units.
   `auto` counts as zero there.
@@ -86,13 +86,13 @@ It stores none of the text and writes nothing: the code that passes a chapter's 
   A block inside a floated block element records that it is floated.
   A block whose element has a width and `auto` for both side margins, which is how a book centers a block, records that it is centered, and records the width.
   The blocks inside a centered element (`<div class="letter"><p>`) stand in the element's column.
-  Where the width is a percentage, `DocumentBlocks` adds to each side of those blocks half of the page's width that the element's width, margins and padding leave free: 20% for a width of 60%.
+  Where the width is a percentage, `DocumentBlocks` adds to each side of those blocks half of the page's width that the element's width, margins, and padding leave free: 20% for a width of 60%.
   A width in any other unit adds nothing to them, because whether anything is left beside it depends on the page.
   Nor does a centered table, or a centered element around a table, add anything to the table's blocks: the pager takes a block's sides from the width of its cell, not of the page.
 - **A note's text.**
   A block that begins inside a note records that it is a note's text.
-  A note is an element that the book marks as one, as the EPUB and DPUB-ARIA vocabularies name a note: its prefixed `type` (`epub:type`) has the word `footnote`, `endnote` or `rearnote`, or its `role` has the word `doc-footnote` or `doc-endnote`.
-  The bare word `note` does not make a note: books mark callout boxes, sections about their sources and whole chapters of notes with it, and none of those is a note that a reference leads to.
+  A note is an element that the book marks as one, as the EPUB and DPUB-ARIA vocabularies name a note: its prefixed `type` (`epub:type`) has the word `footnote`, `endnote`, or `rearnote`, or its `role` has the word `doc-footnote` or `doc-endnote`.
+  The bare word `note` does not make a note: books mark callout boxes, sections about their sources, and whole chapters of notes with it, and none of those is a note that a reference leads to.
   `DocumentBlocks` compares the words as written, in the case the vocabularies give them, as the importer does for a note's reference ([Importing a chapter](chapter-import.md)).
   A `type` with no prefix is no note: an `ol`'s `type` numbers its items.
   The words that name a whole list of notes (`footnotes`, `endnotes`, `doc-endnotes`) do not make a note, so the heading of such a list is not a note's text, and each note inside it is.
@@ -131,13 +131,13 @@ It stores none of the text and writes nothing: the code that passes a chapter's 
   That a block is kept with the one before is the book's unless only a heading's default keeps them.
 - **Drawings.**
   An `svg` written in the document is a drawing, and nothing draws one, so of everything inside it only its pictures are shown.
-  Its text, its line ends and its rules are part of the drawing, and are not shown: a `<text>` label or a `<desc>` never becomes part of a paragraph.
+  Its text, its line ends, and its rules are part of the drawing, and are not shown: a `<text>` label or a `<desc>` never becomes part of a paragraph.
   Neither are the quotation marks that a `q` inside a drawing generates, which are text.
   A book usually writes a drawing to make a cover fill the screen, as an `svg` around a single `image`, and that picture is shown as any other.
   A drawing that is hidden is not shown at all, as any hidden element is.
   The elements inside a drawing still end and begin blocks as their display says, which matters only where a book makes one a block element around a picture.
   HTML that an SVG `foreignObject` holds is part of the drawing too, so of it only its pictures are shown.
-  `DrawingsLeftOut()` counts each drawing that has text that is more than white space, a line end or a rule in it, or no picture, and the importer adds that count to what it left out of the chapter ([Importing a chapter](chapter-import.md)).
+  `DrawingsLeftOut()` counts each drawing that has text that is more than white space, a line end, or a rule in it, or no picture, and the importer adds that count to what it left out of the chapter ([Importing a chapter](chapter-import.md)).
 
 **It does not report** anything about the text itself, links, which of the book's pictures a picture is and its size, the widths of a table's columns, or what a drawing draws.
 The code that writes a chapter handles all but the last.
@@ -210,13 +210,13 @@ E
 `B` begins a block and names its kind.
 `R` is one value of the block's record: there is a line for each value that differs from the record of a block for which the book sets nothing, with `book` after a value that the book set.
 `S` is the style of the text from that point on, and `E` ends the block.
-An `S` line includes `transform uppercase`, `lowercase` or `capitalize` for text whose letters the book's `text-transform` puts in another case, which the importer applies ([Casing text](text-caser.md)).
+An `S` line includes `transform uppercase`, `lowercase`, or `capitalize` for text whose letters the book's `text-transform` puts in another case, which the importer applies ([Casing text](text-caser.md)).
 It includes `letter-spacing 120` for text whose letters the book spaces by 120 thousandths of the reader's text size.
 `L` ends a line, `P` is a picture, and `F` marks where the floated text that began the block ends.
 A block that is kept with the one before it has a line `R keep-with-previous`.
 A block in a cell has a line `R cell: table 0 row 1 column 2 spans 1x2 header depth 1`, with `header` only for a `th`, and a note's text has a line `R note`.
 The first block of an item has a line `R marker: circle 1`, and then a line `R outer-marker: decimal 4 2em+8px` for each outer item, with how far the block's start side is in from that item's.
-An empty item's block is `B`, its record, `L` and `E`.
+An empty item's block is `B`, its record, `L`, and `E`.
 The heading has 3 em of space above it, which is its own `margin-top: 2em` at one and a half times the reader's text size.
 The paragraph after it has 1.5 em, which is the heading's bottom margin, because the paragraph's own top margin is zero.
 The last paragraph's first letter is three times the text's size, and floated.

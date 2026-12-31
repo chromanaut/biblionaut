@@ -1,11 +1,11 @@
 # The PaperS3
 
-M5Stack's PaperS3 is a reader with a 960 by 540 panel, an ESP32-S3R8 (an ESP32-S3 with 8 MB of PSRAM in the chip) with 16 MB of flash, a battery, a card slot and a touch panel.
+M5Stack's PaperS3 is a reader with a 960 by 540 panel, an ESP32-S3R8 (an ESP32-S3 with 8 MB of PSRAM in the chip) with 16 MB of flash, a battery, a card slot, and a touch panel.
 The processor generates each frame for the ED047TC1 panel, which has no built-in controller.
 Two pins and a boost converter supply the panel's voltages.
 The firmware is built for the PaperS3 as a separate board, `tools/idf --board papers3` ([Other boards](building.md#other-boards)), and the PaperS3's code is in `hw/papers3`.
 
-The firmware drives the card, touch, the battery's voltage, whether USB power is present and whether the battery is charging, the diagnostic stream, crash reports and the fonts partition.
+The firmware drives the card, touch, the battery's voltage, whether USB power is present and whether the battery is charging, the diagnostic stream, crash reports, and the fonts partition.
 Only a firmware built with `-DBN_PAPERS3_PANEL=ON` drives the panel as the display ([The panel](#the-panel)); in any other build, drawing code finds a panel that fails to start.
 The pins and parts in this document are those of M5Stack's schematic for the board (`sch_papers3_V1.0`), except where the board was measured to differ.
 
@@ -19,7 +19,7 @@ On I2C (GPIO 41 for data, 42 for the clock):
 | 0x68 | BMI270 motion sensor | Detects the board by its chip ID, 0x24 |
 | 0x14 or 0x5D | GT911 touch controller | Reads it every 5 ms for touch ([Touch](#touch)), and every 30 ms while the chip [sleeps between turns](#light-sleep-while-reading) |
 
-The card is on its own SPI bus: MOSI on GPIO 38, the clock on 39, MISO on 40 and chip select on 47, at 20 MHz (`hw/papers3/card_bus.cpp`).
+The card is on its own SPI bus: MOSI on GPIO 38, the clock on 39, MISO on 40, and chip select on 47, at 20 MHz (`hw/papers3/card_bus.cpp`).
 
 A Padauk PMS150G microcontroller owns the board's power and its one button, which the processor cannot read.
 It switches the board on when the button is pressed, and the board stays on while the PMS150G keeps it on, whether USB power is present or not.
@@ -48,7 +48,7 @@ The [test pattern](panel-and-buttons.md) and the [drawings](drawing-viewer.md) u
 
 The PaperS3 is read in portrait, with the USB socket on the bottom edge.
 The touch panel reports in that orientation, x across the page up to 540 and y down it up to 960, so the firmware neither swaps nor flips its axes.
-On a PaperS3, touches near the four corners read (60, 37) at the top left, (519, 56) at the top right, (478, 884) at the bottom right and (53, 890) at the bottom left.
+On a PaperS3, touches near the four corners read (60, 37) at the top left, (519, 56) at the top right, (478, 884) at the bottom right, and (53, 890) at the bottom left.
 
 ## Power
 
@@ -75,7 +75,7 @@ On USB power the device stays awake.
 Press the power button once to wake the device.
 The [schematic](https://m5stack-doc.oss-cn-shenzhen.aliyuncs.com/517/sch_papers3_V1.0.pdf) connects the button to the PMS150G.
 The ESP32 starts after the PMS150G switches on the supply and cannot measure how long the reader held the button.
-[M5Stack](https://docs.m5stack.com/en/core/PaperS3) assigns a single click to power on or reset, a double click to power off and a hold with a computer connected over USB to download mode.
+[M5Stack](https://docs.m5stack.com/en/core/PaperS3) assigns a single click to power on or reset, a double click to power off, and a hold with a computer connected over USB to download mode.
 
 The reader also switches the device off by itself once the battery has read under 3,400 mV three times, a minute apart, without USB power ([Switching off when the battery is low](power.md#switching-off-when-the-battery-is-low)).
 The [battery's estimated table](battery-calibration.md) puts its 0% at that voltage.
@@ -99,7 +99,7 @@ tools/idf --board papers3 -B "$PWD/build/fw-papers3-shutdown" -DBN_PAPERS3_PANEL
 Use a card and unplug USB within two minutes of startup.
 The test requests shutdown after three minutes.
 The e-ink image stays unchanged throughout the test.
-After another ten seconds, click the power button once, wait ten seconds and reconnect USB.
+After another ten seconds, click the power button once, wait ten seconds, and reconnect USB.
 Read the buffered trace with `bn-trace --no-reset` to check the previous log's shutdown request and the new run's USB connection time.
 Connecting USB before pressing the button would make it hard to tell what started the board.
 
@@ -121,14 +121,14 @@ While the chip sleeps, ESP-IDF switches its pins off, apart from those that the 
 - GPIO44, on which the PMS150G takes pulses as a request to switch the board off.
   The chip's own pull-up holds the line high, and would otherwise go off and on again at every turn.
 - GPIO41 and GPIO42, the I2C bus.
-- GPIO38, GPIO39 and GPIO47, the card's data-out, clock and select lines.
+- GPIO38, GPIO39, and GPIO47, the card's data-out, clock, and select lines.
 
 The port measures USB_DET at most four times a second ([Power](#power)).
 So the device notices a cable within about a quarter of a second, and then stays awake for as long as USB power is present.
 Before the port switches the board off, it measures again.
 
 Power management adds a few steps to each interrupt, also to the one that ends each row of a refresh.
-A PaperS3 on USB power ran the same page turns with and without it ([Measuring reader responsiveness](x4-responsiveness.md)): `burst`, `follow`, `paced` and `advance`, three times each, in two builds.
+A PaperS3 on USB power ran the same page turns with and without it ([Measuring reader responsiveness](x4-responsiveness.md)): `burst`, `follow`, `paced`, and `advance`, three times each, in two builds.
 These are the medians:
 
 | Refresh | Without: time | With: time | Without: late rows | With: late rows |
@@ -141,7 +141,7 @@ The latest row finished 35 us past its time without power management and 31 us w
 [Row timing and bus failures](panel-and-buttons.md#row-timing-and-bus-failures) explains how the controller counts late rows.
 
 On USB power the chip never sleeps.
-On battery, three fast refreshes of other pages, turned by touch, took 281 to 291 ms and had 61, 185 and 436 late rows; nobody has compared the same pages on battery and on USB power yet.
+On battery, three fast refreshes of other pages, turned by touch, took 281 to 291 ms and had 61, 185, and 436 late rows; nobody has compared the same pages on battery and on USB power yet.
 
 ## The panel
 
@@ -156,7 +156,7 @@ tools/idf --board papers3 -DBN_PAPERS3_PANEL=ON build
 The PaperS3 uses the [shared panel driver](panel-and-buttons.md#panels-driven-by-the-processor) and the same ED047TC1 settings as the T5 (`kEd047tc1`).
 The [refresh task](architecture.md#sharing-work-between-tasks) drives the frames on core 1.
 
-The PaperS3's pins are those of M5Stack's schematic and of M5GFX for the board: the data on GPIO 6, 14, 7, 12, 9, 11, 8 and 10, the source driver's clock on 16 and its start line on 13, the latch on 15, and the gate driver's clock on 18 and its start on 17.
+The PaperS3's pins are those of M5Stack's schematic and of M5GFX for the board: the data on GPIO 6, 14, 7, 12, 9, 11, 8, and 10, the source driver's clock on 16 and its start line on 13, the latch on 15, and the gate driver's clock on 18 and its start on 17.
 The LCD unit's bus needs a data-or-command line, which the panel lacks; the firmware puts it on GPIO43, UART0's transmit line, which on this board reaches only a test point.
 
 GPIO45 powers the panel's logic and also drives its output enable and MODE1, so the panel's drivers are enabled whenever its logic is powered.
@@ -168,7 +168,7 @@ A refresh therefore:
 2. drives the panel's lines;
 3. raises GPIO46 and waits 10 ms, ten times as long as M5GFX waits on this board, because nothing reports when the voltages have arrived;
 4. sends the refresh's frames;
-5. lowers GPIO46, waits 10 us and lowers GPIO45, while the lines are still driven, as M5GFX does on this board;
+5. lowers GPIO46, waits 10 us, and lowers GPIO45, while the lines are still driven, as M5GFX does on this board;
 6. lets the lines go.
 
 While GPIO46 is low, the lines that float for a moment before step 2 cannot move a pixel.
@@ -197,8 +197,8 @@ The bezel shows the whole of the panel, with a margin of unused glass around the
 ## The startup report
 
 After the line that names the firmware, the PaperS3's firmware prints on the console what it found on the board (`SayPaperS3Board()`, `hw/papers3/board.h`).
-The lines that every board's report has (the addresses that answer, the clock and the PSRAM) come from `hw/esp32/bring_up.h` and `hw/esp32/board_clock.h`.
-It changes no setting on the board's chips, except that it switches off [the clock's unused output, alarm and timer](wall-clock.md#the-pcf8563) if they are on.
+The lines that every board's report has (the addresses that answer, the clock, and the PSRAM) come from `hw/esp32/bring_up.h` and `hw/esp32/board_clock.h`.
+It changes no setting on the board's chips, except that it switches off [the clock's unused output, alarm, and timer](wall-clock.md#the-pcf8563) if they are on.
 It prints:
 
 - which addresses answer on I2C;

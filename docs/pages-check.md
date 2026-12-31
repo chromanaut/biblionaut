@@ -79,12 +79,12 @@ Then, for each of the first three ways, it reports:
 - how many characters the pager passed to the setter and how many the pages' lines hold, and the bytes the face measured (keeping the place where each of a block's lines begins would save the difference between the two counts of characters);
 - the pager's steps, the calls of the segment reader and of the setter in them, and the lines those calls produced;
 - the slowest page: its chapter, the place the page was requested at (a block and a character in it), and what the page cost;
-- how many pages took no longer than 10, 25, 50, 100, 250, 500 and 1,000 milliseconds, and how many took longer.
+- how many pages took no longer than 10, 25, 50, 100, 250, 500, and 1,000 milliseconds, and how many took longer.
 
 For the fourth way it reports the pages again, and the longest step, with whether that step was a call of the segment reader or of the setter.
 Last, the check reports the figures for all the bundles together: for each way, the time per page, the card's share of it, and the slowest page.
 
-For the same bundle and table, `bn-pages figures` prints the pages, the lines and the checksum of each of the first three ways, so a device's pages can be shown to match the desktop's.
+For the same bundle and table, `bn-pages figures` prints the pages, the lines, and the checksum of each of the first three ways, so a device's pages can be shown to match the desktop's.
 Pass it the table that the build makes, which is the built-in table.
 For the first of those two bundles:
 
@@ -106,7 +106,7 @@ A file that is not a bundle, or a chapter that cannot be read, fails the run, an
 A card with no `/.biblionaut/bundles`, or with no bundle in it, also fails the run.
 
 The check also reports what it finds in the metrics and in the trace.
-The metrics are `pages_check=1` if it passed; `pages_down_us`, `pages_up_us` and `pages_entered_us`, the time a page took in each way over all the bundles; and `pages_longest_us`.
+The metrics are `pages_check=1` if it passed; `pages_down_us`, `pages_up_us`, and `pages_entered_us`, the time a page took in each way over all the bundles; and `pages_longest_us`.
 The trace has `reader/pages_check`, and `reader/pages_check_bundle` for each bundle.
 
 The check works for about 20 ms per turn and then returns control to the application.

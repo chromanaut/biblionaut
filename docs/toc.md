@@ -19,7 +19,7 @@ The package reader finds the file, and `TocReader` reads it.
   In a nav, within the `nav` element whose `epub:type` is `toc`, each link in a list is an entry.
   So is each `span` that stands in place of a link, as a heading with no link.
   Entries nest as the lists nest.
-  `TocReader` skips page lists, landmarks and anything else the two files hold.
+  `TocReader` skips page lists, landmarks, and anything else the two files hold.
 - **Where an entry points.**
   `TocReader` resolves an entry's link the same way as any link in a book, relative to the folder that holds the table of contents, and looks it up in the package (`Package::SpineIndexOf`).
   The result is the document's position in the spine, and the part of the link after its `#` is the place within the document.

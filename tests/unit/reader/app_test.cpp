@@ -18,7 +18,9 @@
 #include "app/viewers.h"
 #include "app_fixture.h"
 #include "books/trace_ids.h"
+#include "books/work_policy.h"
 #include "core/endian.h"
+#include "counters.h"
 #include "crash_fakes.h"
 #include "display_fakes.h"
 #include "font_image.h"
@@ -358,6 +360,18 @@ TEST(App, PausesBeforeATurnOnlyWhenNoWorkIsWaiting) {
                           [](std::uint64_t pause) { return pause == bn::reader::App::kTurnPauseUs; }));
 }
 
+TEST(WorkPolicy, CapsNestedWorkAndDistinguishesWaitingFromYielding) {
+  using Policy = bn::reader::WorkPolicy;
+  EXPECT_EQ(Policy::Foreground(100), 20'100U);
+  EXPECT_EQ(Policy::Background(100), 5'100U);
+  EXPECT_EQ(Policy::Background(18'000, Policy::Foreground(100)), 20'100U);
+  EXPECT_EQ(Policy::Foreground(100, 90), 90U);
+  EXPECT_EQ(Policy::Background(UINT64_MAX - 1), UINT64_MAX);
+  EXPECT_EQ(Policy::NextPause(true, Policy::kLongestRunUs - 1), Policy::Pause::kNone);
+  EXPECT_EQ(Policy::NextPause(true, Policy::kLongestRunUs), Policy::Pause::kYield);
+  EXPECT_EQ(Policy::NextPause(false, Policy::kLongestRunUs), Policy::Pause::kWait);
+}
+
 TEST(App, PausesOnlyNowAndThenWhileACheckHasWorkThatItCanDoAtOnce) {
   constexpr std::uint64_t kSliceUs = 20'000;
   // The second check works a slice each turn. The first has nothing to do.
@@ -375,6 +389,7 @@ TEST(App, PausesOnlyNowAndThenWhileACheckHasWorkThatItCanDoAtOnce) {
   fixture.app.Start();
   EXPECT_TRUE(fixture.app.WorkWaiting());
 
+  const auto yields = bn::test::CounterNow("turn_yields");
   constexpr int kTurns = 200;
   int pauses = 0;
   std::uint64_t sinceAPause = 0;
@@ -408,6 +423,7 @@ TEST(App, PausesOnlyNowAndThenWhileACheckHasWorkThatItCanDoAtOnce) {
     EXPECT_EQ(fixture.app.PauseUs(), bn::reader::App::kTurnPauseUs);
     fixture.app.Tick();
   }
+  EXPECT_EQ(bn::test::CounterNow("turn_yields") - yields, static_cast<std::uint32_t>(pauses));
 }
 
 TEST(App, DrawsWithTheFontsImageInPlaceOfTheTestPattern) {

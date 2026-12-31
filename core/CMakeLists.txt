@@ -12,6 +12,7 @@ add_library(bn_core STATIC
   src/frame.cpp
   src/inflate.cpp
   src/input.cpp
+  src/job_run.cpp
   src/light.cpp
   src/log_line.cpp
   src/metrics.cpp

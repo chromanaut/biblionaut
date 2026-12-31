@@ -543,7 +543,9 @@ A busy executor leaves that batch to the caller, one row per step.
 The device worker reserves a 4 KiB stack for pictures alone or 12 KiB when it also [parses chapter text](book-importer.md#parsing-chapter-text-on-the-second-core).
 When the [executor service](architecture.md#the-job-executor) is present, `PagePictures` allocates the buffers once and keeps them until the reader closes.
 It cancels outstanding work before releasing the buffers.
-Trace level 3 records `hw/job_queue` from submission to wakeup and `hw/job_run` for the batch.
+[Trace level 3](turn-timing.md#slices-and-jobs) records `hw/job_queue` from submission to pickup and `hw/job_run` for the batch.
+The producer polls with `Advance(false)` while it can fill the other buffer.
+A wait begins only when that buffer is full or the picture has ended and the producer still needs a result.
 The worker's dithering time overlaps decoding and scaling, so adding those three times overstates the elapsed time.
 
 ### Standalone check

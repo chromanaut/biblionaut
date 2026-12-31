@@ -6,6 +6,7 @@
 #include <optional>
 
 #include "app/device_check.h"
+#include "books/work_policy.h"
 #include "core/byte_map.h"
 #include "core/byte_sink.h"
 #include "core/clock.h"
@@ -145,8 +146,8 @@ class App {
   // then, it returns a pause at least every kLongestRunUs, for whatever runs
   // only while the application waits: on the device, the idle task, which
   // the watchdog monitors.
-  static constexpr std::uint64_t kTurnPauseUs = 10'000;
-  static constexpr std::uint64_t kLongestRunUs = 250'000;
+  static constexpr std::uint64_t kTurnPauseUs = WorkPolicy::kPauseUs;
+  static constexpr std::uint64_t kLongestRunUs = WorkPolicy::kLongestRunUs;
   std::uint64_t PauseUs() noexcept;
   // Whether there is work waiting that can be done now, the screen's
   // (Screen::WorkWaiting()) or a check's (DeviceCheck::WorkWaiting()).

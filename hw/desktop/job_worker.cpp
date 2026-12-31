@@ -4,6 +4,7 @@
 #include <string_view>
 
 #include "hw/platform.h"
+#include "hw/trace_ids.h"
 
 namespace bn::hw {
 
@@ -32,7 +33,7 @@ void DesktopJobWorker::Run() noexcept {
     if (stop_.load()) {
       return;
     }
-    Work();
+    Work(kSpanJobQueue, kSpanJobRun);
     done_.store(true);
     done_.notify_one();
   }

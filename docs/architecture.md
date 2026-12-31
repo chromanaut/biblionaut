@@ -224,9 +224,18 @@ Use [JobRun](../core/include/core/job_run.h) for a job that can also run on the 
 Declare it after the job and buffers it borrows so that it cancels before they go away.
 If the slot is taken, each call to `Advance` runs one local step and leaves the other client's job alone.
 A submitted job can finish while its owner processes an earlier buffer.
+Call `Advance(false)` if the producer can still fill another buffer.
+Once the producer needs the result, call `Advance()` and return to the loop if the job is still outstanding.
+`Waiting()` then stays true until collection or cancellation.
 If there is no useful work left until completion, return to the loop so it can process input.
 The loop can wait for the result when the executor promises to wake it (`WakesLoop`).
 The desktop and cooperative executors need another turn to collect the result.
+
+[WorkPolicy](../books/include/books/work_policy.h) sets the reader's time budgets and decides when the loop pauses.
+The viewer and library still choose the next operation because each knows which resources it holds and what a press can interrupt.
+They give foreground work 20 ms and work ahead or behind the displayed page 5 ms.
+Pass the turn's start time to the policy and an earlier deadline if another operation has lent part of its turn.
+Check that time remains before starting optional work after a panel poll.
 
 For work on the application task, [RunSlice](../core/include/core/work_slice.h) calls one step at a time.
 The caller passes the turn's absolute deadline and the result that means another step can run.
@@ -238,6 +247,7 @@ The limit is 4,096 steps unless the caller sets a smaller one, as the [shelf](bo
 Keep state in the caller and choose a unit of work small enough for input to wait through it.
 The deadline is checked between steps.
 It cannot interrupt a slow read or a long callback.
+[Turn timing](turn-timing.md#slices-and-jobs) shows how to measure the work, the reason it yielded, and waits for a job.
 
 The desktop defaults to a single thread.
 With `BN_PICTURE_JOBS=1`, `BN_IMPORT_JOBS=1`, or both, the [desktop worker](../hw/desktop/job_worker.cpp) runs jobs on a second thread and the main loop keeps its usual turn interval.

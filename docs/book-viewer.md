@@ -530,7 +530,9 @@ It divides its work into small pieces:
 - it reads a block one item per step, and passes the block's text to the placer 512 bytes per step;
 - it passes the panel one band of the page per step.
 
-After a request and any due save, `NextRestWork()` chooses page preparation, then an import, then a tour request.
+The viewer handles a request first.
+A due progress save gets its own turn before the viewer starts work ahead.
+Otherwise `NextRestWork()` chooses page preparation, then an import, then a tour request.
 `Tick()` and `WorkWaiting()` use the same order.
 A drawing that waits for the panel keeps its turn, even though the loop can pause until the panel answers.
 A pending save keeps the device awake until the viewer saves the place or settings.
@@ -539,6 +541,8 @@ During the delay before an import, the device can sleep lightly.
 **The viewer lays out, draws, and writes the next page ahead.**
 [Page preparation](page-preparation.md) keeps the drawing in progress and the chapter count together so that a new page number can invalidate the drawing.
 While nothing else is requested, and the panel is refreshing or showing the page, the finder lays out the page after the one shown, in turns of 5 ms ([The page finder](page-finder.md#laying-out-the-next-page-ahead)).
+During a refresh, the [scheduling policy](architecture.md#the-job-executor) limits that work to the time left in the foreground turn.
+If the panel used the whole turn, layout waits for another.
 Once that page is laid out and the panel has released the page shown, the viewer draws the next page in the same turns, into the glyph list that the page shown no longer needs ([The page drawer](page-drawer.md)), and makes its pictures.
 Once the panel is at rest, the viewer has the panel write the next page into its new-image plane before it is shown ([The glyph panel](glyph-panel.md#writing-a-page-ahead)).
 Down then only has to start the refresh, or to continue the work on the page after from where that work stopped.

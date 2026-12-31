@@ -4,6 +4,7 @@
 #include <utility>
 
 #include "books/trace_ids.h"
+#include "core/trace_ids.h"
 #include "epub/trace_ids.h"
 #include "hw/trace_ids.h"
 #include "ui/trace_ids.h"
@@ -21,17 +22,21 @@ struct KnownSpan {
 // One row per id, generated from each part's list. A part that gains trace
 // ids adds its list here.
 constexpr KnownSpan kKnownSpans[] = {
+#define BN_TOOL_CORE_ROW(index, constant, name, argument) \
+  {core::MakeSpanId(core::TracePart::kCore, (index)), (name), (argument)},
+    BN_CORE_TRACE_IDS(BN_TOOL_CORE_ROW)
+#undef BN_TOOL_CORE_ROW
 #define BN_TOOL_HW_ROW(index, constant, name, argument) \
   {core::MakeSpanId(core::TracePart::kHw, (index)), (name), (argument)},
-    BN_HW_TRACE_IDS(BN_TOOL_HW_ROW)
+        BN_HW_TRACE_IDS(BN_TOOL_HW_ROW)
 #undef BN_TOOL_HW_ROW
 #define BN_TOOL_EPUB_ROW(index, constant, name, argument) \
   {core::MakeSpanId(core::TracePart::kEpub, (index)), (name), (argument)},
-        BN_EPUB_TRACE_IDS(BN_TOOL_EPUB_ROW)
+            BN_EPUB_TRACE_IDS(BN_TOOL_EPUB_ROW)
 #undef BN_TOOL_EPUB_ROW
 #define BN_TOOL_READER_ROW(index, constant, name, argument) \
   {core::MakeSpanId(core::TracePart::kReader, (index)), (name), (argument)},
-            BN_READER_TRACE_IDS(BN_TOOL_READER_ROW) BN_UI_TRACE_IDS(BN_TOOL_READER_ROW)
+                BN_READER_TRACE_IDS(BN_TOOL_READER_ROW) BN_UI_TRACE_IDS(BN_TOOL_READER_ROW)
 #undef BN_TOOL_READER_ROW
 };
 

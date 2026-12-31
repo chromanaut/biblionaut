@@ -13,6 +13,7 @@
 #include "books/listed_book.h"
 #include "books/reading_order.h"
 #include "books/title_reader.h"
+#include "books/work_policy.h"
 #include "core/clock.h"
 #include "core/input.h"
 #include "core/storage.h"
@@ -152,9 +153,9 @@ class LibraryScreen final {
   static constexpr std::uint64_t kTitleWaitUs = 150'000;
   // How long it works on titles, or on covers, in one turn, but for the end of
   // the last step.
-  static constexpr std::uint64_t kTitleTurnUs = 20'000;
+  static constexpr std::uint64_t kTitleTurnUs = WorkPolicy::kForegroundUs;
   // Once the page need not wait, return sooner to the panel and input.
-  static constexpr std::uint64_t kBackgroundTurnUs = 5'000;
+  static constexpr std::uint64_t kBackgroundTurnUs = WorkPolicy::kBackgroundUs;
   // How long the page stays as it was drawn while covers are ready and others are
   // still being made. It is several times as long as a refresh, so that a page of
   // covers that all have to be made fills in a few steps. Covers that the card has

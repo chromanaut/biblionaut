@@ -13,8 +13,14 @@
 #include "core/cooperative_jobs.h"
 #include "core/job.h"
 #include "core/job_run.h"
+#include "core/job_worker.h"
+#include "core/trace.h"
+#include "core/trace_ids.h"
 #include "core/work_slice.h"
+#include "counters.h"
 #include "draw/dither_jobs.h"
+#include "hw/trace_ids.h"
+#include "trace_fakes.h"
 
 namespace {
 
@@ -49,10 +55,101 @@ TEST(WorkSlice, YieldsOnDeadlineWaitOrCountAndAlwaysMakesProgress) {
   EXPECT_EQ(steps, 1U);
 }
 
+TEST(WorkSlice, ProfilesTheStopReasonAndStepCountOnlyAtLevelThree) {
+  bn::test::TraceFixture<8> trace;
+  const bn::core::Deadline deadline{trace.clock, 30};
+  const auto work = [&] {
+    trace.clock.now += 10;
+    return true;
+  };
+  EXPECT_TRUE(bn::core::RunSlice<2>(deadline, true, work));
+  EXPECT_TRUE(bn::core::RunSlice(deadline, true, work));
+  EXPECT_FALSE(bn::core::RunSlice<1>(deadline, true, [] { return false; }));
+  std::array<bn::core::TraceRecord, 8> records{};
+  ASSERT_EQ(trace.tracer.Drain(records), BN_TRACE_LEVEL >= 3 ? 3U : 0U);
+  if (BN_TRACE_LEVEL >= 3) {
+    EXPECT_EQ(records[0].id, bn::core::kSpanSliceLimit);
+    EXPECT_EQ(records[0].arg, 2U);
+    EXPECT_EQ(records[0].durationUs, 20U);
+    EXPECT_EQ(records[1].id, bn::core::kSpanSliceDeadline);
+    EXPECT_EQ(records[1].arg, 1U);
+    EXPECT_EQ(records[1].durationUs, 10U);
+    EXPECT_EQ(records[2].id, bn::core::kSpanSliceStop);
+    EXPECT_EQ(records[2].arg, 1U);
+  }
+}
+
 struct Count final : bn::core::Job {
   bool Step() noexcept override { return ++count < 5; }
   unsigned count = 0;
 };
+
+// Deliver wakeups by hand so both sides can use the same fake clock.
+class ManualWorker final : public bn::core::JobWorker {
+ public:
+  void Run() noexcept { Work(bn::hw::kSpanJobQueue, bn::hw::kSpanJobRun); }
+
+ private:
+  void Wake() noexcept override {}
+  void Wait() noexcept override { Run(); }
+};
+
+TEST(JobRun, CountsEachJobAndOnlyWaitsWhenTheProducerNeedsTheResult) {
+  using bn::test::CounterNow;
+  const auto submitted = CounterNow("jobs_submitted");
+  const auto local = CounterNow("jobs_local");
+  const auto waited = CounterNow("jobs_waited");
+  const auto completed = CounterNow("jobs_completed");
+  const auto canceled = CounterNow("jobs_canceled");
+  bn::test::TraceFixture<12> trace;
+  ManualWorker worker;
+  Count count;
+  Count other;
+  bn::core::JobRun run(worker, count);
+  bn::core::JobRun fallback(worker, other);
+  run.Start();
+  run.Start();
+  fallback.Start();
+  EXPECT_TRUE(fallback.Advance());
+  EXPECT_FALSE(fallback.Waiting());
+  fallback.Cancel();
+  trace.clock.now = 10;
+  EXPECT_TRUE(run.Advance(false));
+  EXPECT_FALSE(run.Waiting());
+  trace.clock.now = 20;
+  EXPECT_TRUE(run.Advance());
+  EXPECT_TRUE(run.Waiting());
+  trace.clock.now = 30;
+  EXPECT_TRUE(run.Advance());
+  worker.Run();
+  trace.clock.now = 50;
+  EXPECT_FALSE(run.Advance());
+  EXPECT_FALSE(run.Waiting());
+  EXPECT_FALSE(run.Advance());
+  run.Start();
+  run.Cancel();
+  run.Cancel();
+  EXPECT_EQ(CounterNow("jobs_submitted") - submitted, 2U);
+  EXPECT_EQ(CounterNow("jobs_local") - local, 1U);
+  EXPECT_EQ(CounterNow("jobs_waited") - waited, 1U);
+  EXPECT_EQ(CounterNow("jobs_completed") - completed, 1U);
+  EXPECT_EQ(CounterNow("jobs_canceled") - canceled, 2U);
+
+  std::array<bn::core::TraceRecord, 12> records{};
+  ASSERT_EQ(trace.tracer.Drain(records), BN_TRACE_LEVEL >= 3 ? 6U : 0U);
+  if (BN_TRACE_LEVEL >= 3) {
+    EXPECT_EQ(records[0].id, bn::hw::kSpanJobQueue);
+    EXPECT_EQ(records[0].durationUs, 30U);
+    EXPECT_EQ(records[1].id, bn::hw::kSpanJobRun);
+    EXPECT_EQ(records[1].arg, 5U);
+    EXPECT_EQ(records[2].id, bn::core::kSpanJobWait);
+    EXPECT_EQ(records[2].startUs, 20U);
+    EXPECT_EQ(records[2].durationUs, 30U);
+    EXPECT_EQ(records[4].id, bn::hw::kSpanJobRun);
+    EXPECT_EQ(records[4].arg, 0U);
+    EXPECT_EQ(records[5].id, bn::core::kSpanJobCancel);
+  }
+}
 
 TEST(JobRun, RefusalStepsLocallyAndLeavesTheSlotAlone) {
   bn::core::CooperativeJobs worker;
@@ -103,6 +200,29 @@ TEST(JobWorker, CooperativeStepsAndCancellation) {
   while (jobs.Advance()) {
   }
   EXPECT_EQ(count.count, 5U);
+}
+
+TEST(JobWorker, PublishesEachTimestampWithItsJobAndFinishesTracingBeforeCollection) {
+  // Only the worker writes the ring. The producer changes the fake clock
+  // and drains the ring between jobs, after the handoff returns ownership.
+  bn::test::TraceFixture<8> trace;
+  bn::hw::DesktopJobWorker worker;
+  for (unsigned round = 0; round < 100; ++round) {
+    Count count;
+    trace.clock.now = std::uint64_t{round} * 100;
+    ASSERT_TRUE(worker.Submit(count));
+    while (worker.Advance()) {
+      std::this_thread::yield();
+    }
+    std::array<bn::core::TraceRecord, 8> records{};
+    ASSERT_EQ(trace.tracer.Drain(records), BN_TRACE_LEVEL >= 3 ? 2U : 0U);
+    if (BN_TRACE_LEVEL >= 3) {
+      EXPECT_EQ(records[0].id, bn::hw::kSpanJobQueue);
+      EXPECT_EQ(records[0].startUs, trace.clock.now);
+      EXPECT_EQ(records[1].id, bn::hw::kSpanJobRun);
+      EXPECT_EQ(records[1].arg, count.count);
+    }
+  }
 }
 
 TEST(JobWorker, ResultsRemainReservedUntilCollected) {

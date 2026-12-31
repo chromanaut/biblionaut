@@ -14,6 +14,7 @@
 #include "books/book_notes.h"
 #include "books/contents_places.h"
 #include "books/trace_ids.h"
+#include "books/work_policy.h"
 #include "core/log_line.h"
 #include "core/storage.h"
 #include "core/trace.h"
@@ -175,11 +176,13 @@ void BookViewer::SaveWhereLeft(bool force) noexcept {
   }
 }
 
-void BookViewer::SaveWhenDue(std::uint64_t now) noexcept {
+bool BookViewer::SaveWhenDue(std::uint64_t now) noexcept {
   // Nothing else writes to the card while the importer commits a chapter.
-  if (progress_.Due(now) && (recovery_.Down() || !display_.Busy()) && !importer_.Committing()) {
+  if (progress_.Due(now) && !tour_.On() && (recovery_.Down() || !display_.Busy()) && !importer_.Committing()) {
     SaveWhereLeft(false);
+    return true;
   }
+  return false;
 }
 
 bool BookViewer::Choose() noexcept {
@@ -900,7 +903,7 @@ void BookViewer::Tick() noexcept {
     return;
   }
   const std::uint64_t now = clock_.NowUs();
-  const std::uint64_t until = now + kSliceUs;
+  const std::uint64_t until = WorkPolicy::Foreground(now);
   // Keep the panel's power-off deadline running even if the queued turn
   // takes us into a long chapter import or picture decode.
   if (display_.WaitingForTurn()) {
@@ -917,7 +920,7 @@ void BookViewer::Tick() noexcept {
   // for either, which takes a few steps.
   if (background_.HoldsBundle()) {
     TakeWaiting();
-    ImportAheadStep(clock_.NowUs() + kAheadSliceUs);
+    ImportAheadStep(WorkPolicy::Background(now));
     return;
   }
   // With the panel down, the viewer waits for a press; an import continues.
@@ -979,16 +982,20 @@ void BookViewer::Tick() noexcept {
       if ((!busy || panel_.WritingAhead()) && (TakeAskedAhead() || TakeAsked())) {
         return;
       }
-      SaveWhenDue(now);
+      // A progress save can already have taken a full turn on the card.
+      // Return to input before starting optional work.
+      if (SaveWhenDue(now)) {
+        return;
+      }
       Goal before;
       switch (NextRestWork(before, busy)) {
         case RestWork::kLayOutAfter: {
           BN_TRACE_PROFILE_SCOPE(kSpanViewerLayoutAhead);
-          finder_.AheadStep(page_.Chapter(), page_.Next(), clock_.NowUs() + kAheadSliceUs);
+          finder_.AheadStep(page_.Chapter(), page_.Next(), WorkPolicy::Background(now));
           return;
         }
         case RestWork::kDrawAfter:
-          DrawAheadStep(clock_.NowUs() + kAheadSliceUs);
+          DrawAheadStep(WorkPolicy::Background(now));
           return;
         case RestWork::kSaveCount:
           SaveCountStep();
@@ -998,21 +1005,21 @@ void BookViewer::Tick() noexcept {
             return;
           }
           BN_TRACE_PROFILE_SCOPE(kSpanViewerCount);
-          preparation_.CountStep(page_.Chapter(), page_.Layout(), clock_.NowUs() + kAheadSliceUs);
+          preparation_.CountStep(page_.Chapter(), page_.Layout(), WorkPolicy::Background(now));
           return;
         }
         case RestWork::kFindNextChapter: {
           BN_TRACE_PROFILE_SCOPE(kSpanViewerLayoutAhead);
-          finder_.NextChapterStep(clock_.NowUs() + kAheadSliceUs);
+          finder_.NextChapterStep(WorkPolicy::Background(now));
           return;
         }
         case RestWork::kLayOutBefore: {
           BN_TRACE_PROFILE_SCOPE(kSpanViewerLayoutBefore);
-          finder_.BeforeStep(before, clock_.NowUs() + kAheadSliceUs);
+          finder_.BeforeStep(before, WorkPolicy::Background(now));
           return;
         }
         case RestWork::kImport:
-          ImportAheadStep(clock_.NowUs() + kAheadSliceUs);
+          ImportAheadStep(WorkPolicy::Background(now));
           return;
         case RestWork::kTour:
           // Time the page from this turn as for a button press.
@@ -1131,8 +1138,11 @@ void BookViewer::Tick() noexcept {
           // The panel is busy and has nothing to write now: meanwhile, the
           // finder lays out the page after ahead.
           if (AheadWanted()) {
-            BN_TRACE_PROFILE_SCOPE(kSpanViewerLayoutAhead);
-            finder_.AheadStep(page_.Chapter(), page_.Next(), std::min(until, clock_.NowUs() + kAheadSliceUs));
+            const auto start = clock_.NowUs();
+            if (start < until) {
+              BN_TRACE_PROFILE_SCOPE(kSpanViewerLayoutAhead);
+              finder_.AheadStep(page_.Chapter(), page_.Next(), WorkPolicy::Background(start, until));
+            }
           }
           return;
         case ui::GlyphPanel::Turn::kIdle:
@@ -1153,11 +1163,8 @@ void BookViewer::Tick() noexcept {
         BeginSleep();
       } else if (!input_.Empty()) {
         TakeFootnotePress();
-      } else {
-        SaveWhenDue(now);
-        if (preparation_.Saving()) {
-          SaveCountStep();
-        }
+      } else if (!SaveWhenDue(now) && preparation_.Saving()) {
+        SaveCountStep();
       }
       return;
 
@@ -1202,8 +1209,7 @@ void BookViewer::Tick() noexcept {
         contents_.ReadUntil(until);
       } else if (!input_.Empty()) {
         TakeMenuPresses();
-      } else {
-        SaveWhenDue(now);
+      } else if (!SaveWhenDue(now)) {
         if (menu_.RedrawDue()) {
           ShowMenu();
         } else if (preparation_.Saving()) {

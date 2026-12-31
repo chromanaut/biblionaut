@@ -12,9 +12,12 @@
 #include "books/book_shelf.h"
 #include "books/card_paths.h"
 #include "books/reading_order.h"
+#include "books/trace_ids.h"
+#include "books/work_policy.h"
 #include "core/input.h"
 #include "core/log_line.h"
 #include "core/storage.h"
+#include "core/trace.h"
 #include "core/work_slice.h"
 #include "library/library_tabs.h"
 #include "settings/asleep_line.h"
@@ -534,17 +537,23 @@ LibraryScreen::Background LibraryScreen::NextBackground() const noexcept {
 }
 
 void LibraryScreen::BackgroundTurn(Background work, std::uint64_t now) noexcept {
-  const auto until = drawDue_ && WaitsForMore(now) ? std::min(waitUntil_, now + kTitleTurnUs) : now + kBackgroundTurnUs;
+  const auto until =
+      drawDue_ && WaitsForMore(now) ? WorkPolicy::Foreground(now, waitUntil_) : WorkPolicy::Background(now);
   switch (work) {
     case Background::kNone:
       return;
-    case Background::kIndex:
+    case Background::kIndex: {
+      BN_TRACE_PROFILE_SCOPE(kSpanLibraryIndex);
       (void)index_.ReadStep();
       return;
-    case Background::kSave:
+    }
+    case Background::kSave: {
+      BN_TRACE_PROFILE_SCOPE(kSpanLibrarySave);
       SaveOpenBook();
       return;
+    }
     case Background::kCover: {
+      BN_TRACE_PROFILE_SCOPE(kSpanLibraryCovers);
       // Titles and covers use the same memory. Reconsider the page as soon
       // as we know whether the open book has a cover.
       title_.Release();
@@ -554,9 +563,11 @@ void LibraryScreen::BackgroundTurn(Background work, std::uint64_t now) noexcept 
       });
       return;
     }
-    case Background::kTitle:
+    case Background::kTitle: {
+      BN_TRACE_PROFILE_SCOPE(kSpanLibraryTitles);
       (void)core::RunSlice({clock_, until}, true, [this] { return TitleStep(); });
       return;
+    }
   }
 }
 
@@ -592,7 +603,11 @@ void LibraryScreen::Tick() noexcept {
     if (turn == ui::GlyphPanel::Turn::kFailed) {
       PanelFailed();
     } else if (turn == ui::GlyphPanel::Turn::kWaiting) {
-      BackgroundTurn(NextBackground(), now);
+      // Only lend the panel's remaining time. A slow poll can use it all.
+      const Background work = NextBackground();
+      if (work != Background::kNone && clock_.NowUs() < WorkPolicy::Background(now)) {
+        BackgroundTurn(work, now);
+      }
     }
     return;
   }
@@ -601,6 +616,7 @@ void LibraryScreen::Tick() noexcept {
   // the file (NextBackground()), to find the place of that book's record.
   orderDue_ = orderDue_ && awake;
   if (orderDue_) {
+    BN_TRACE_PROFILE_SCOPE(kSpanLibraryIndex);
     if (!index_.ReadStep()) {
       OrderRead();
     }
@@ -623,6 +639,7 @@ void LibraryScreen::Tick() noexcept {
   }
   // It also reads what the rows show.
   if (rowsDue_ && awake) {
+    BN_TRACE_PROFILE_SCOPE(kSpanLibraryIndex);
     if (!index_.ReadStep() || index_.RowsKnown()) {
       RowsRead();
     }

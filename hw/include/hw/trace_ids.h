@@ -144,7 +144,7 @@
   /* else.                                                                 */ \
   X(49, kInstantPanelFirstFrame, "panel_first_frame", "offset_us")            \
   X(50, kSpanJobQueue, "job_queue", "")                                       \
-  X(51, kSpanJobRun, "job_run", "")
+  X(51, kSpanJobRun, "job_run", "steps")
 
 namespace bn::hw {
 

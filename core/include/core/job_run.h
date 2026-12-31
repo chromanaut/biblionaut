@@ -3,6 +3,7 @@
 #include <cstdint>
 
 #include "core/job.h"
+#include "core/trace.h"  // IWYU pragma: keep (default BN_TRACE_LEVEL)
 
 namespace bn::core {
 
@@ -21,35 +22,26 @@ class JobRun {
   ~JobRun() { Cancel(); }
 
   // Starting an outstanding job again leaves it alone.
-  void Start() noexcept {
-    if (!Active()) {
-      state_ = executor_.Submit(job_) ? State::kSubmitted : State::kLocal;
-    }
-  }
+  void Start() noexcept;
 
   bool Active() const noexcept { return state_ != State::kIdle; }
-  bool Submitted() const noexcept { return state_ == State::kSubmitted; }
-
+  bool Submitted() const noexcept { return state_ == State::kSubmitted || Waiting(); }
+  bool Waiting() const noexcept { return state_ == State::kWaiting; }
   bool WillWake() const noexcept { return Submitted() && executor_.WakesLoop(); }
 
-  // True if there is still work outstanding. Never waits for a worker.
-  [[nodiscard]] bool Advance() noexcept {
-    if (Active() && (Submitted() ? executor_.Advance() : job_.Step())) {
-      return true;
-    }
-    state_ = State::kIdle;
-    return false;
-  }
-
-  void Cancel() noexcept {
-    if (Submitted()) {
-      executor_.Cancel();
-    }
-    state_ = State::kIdle;
-  }
+  // True while outstanding. A producer with room to fill another buffer
+  // can poll with needsResult=false. Once it needs the result, the wait
+  // lasts until collection or cancellation, however many times it polls.
+  [[nodiscard]] bool Advance(bool needsResult = true) noexcept;
+  void Cancel() noexcept;
 
  private:
-  enum class State : std::uint8_t { kIdle, kSubmitted, kLocal };
+  enum class State : std::uint8_t { kIdle, kSubmitted, kWaiting, kLocal };
+  void Finish() noexcept;
+
+#if BN_TRACE_LEVEL >= 3
+  std::uint32_t waitingSince_ = 0;
+#endif
   JobExecutor& executor_;
   Job& job_;
   State state_ = State::kIdle;

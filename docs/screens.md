@@ -113,6 +113,8 @@ While the page waits, each turn can spend up to 20 ms on titles or the open book
 Afterward each turn has 5 ms (`LibraryScreen::kBackgroundTurnUs`) so the library checks for presses and follows the panel more often.
 The library checks the time between steps, including between finishing a title and writing its record.
 A card operation already under way can run past the deadline.
+While the panel refreshes, its poll counts toward the 5 ms, and a poll that uses the whole budget leaves the background work for another turn.
+[Trace level 3](turn-timing.md#slices-and-jobs) distinguishes the listing, index reads, progress save, titles, and covers.
 A press ends the wait, and the library acts on it before it reads another title.
 A new listing, sleep, and a choice end the reading.
 Covers use the same memory, so the two take turns ([When the library makes them](library-cover.md#when-the-library-makes-them)).

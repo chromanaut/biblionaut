@@ -38,8 +38,8 @@ class DitherJobs {
   bool Advance(bool finished, RowSink& sink) noexcept;
   // A full second buffer or the end of the image leaves no work for
   // the producer until the submitted job finishes.
-  bool Waiting() const noexcept { return waiting_; }
-  bool WillWake() const noexcept { return waiting_ && run_.WillWake(); }
+  bool Waiting() const noexcept { return run_.Waiting(); }
+  bool WillWake() const noexcept { return Waiting() && run_.WillWake(); }
   void Push(std::span<const std::uint8_t> row) noexcept;
   std::uint32_t RowsMade() const noexcept { return sent_; }
   std::uint64_t DitheringUs() const noexcept { return ditheringUs_; }
@@ -67,7 +67,6 @@ class DitherJobs {
   std::size_t filled_ = 0;
   std::span<std::uint8_t> output_;
   core::JobRun run_;
-  bool waiting_ = false;
   std::uint32_t sent_ = 0;
   std::uint64_t ditheringUs_ = 0;
 };

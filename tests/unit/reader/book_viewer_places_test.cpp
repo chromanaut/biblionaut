@@ -64,6 +64,32 @@ TEST(BookViewer, ProfilesPageWorkAndTheDeferredSaveOnlyAtLevelThree) {
 
 // ---- Where a book was left ----
 
+TEST(BookViewer, GivesInputATurnBetweenSavingProgressAndPreparingAnotherPage) {
+  Fixture fixture;
+  // Leave the next page for the same turn in which the save becomes due.
+  fixture.layoutDuringRefresh = []() noexcept { return false; };
+  fixture.Book("book", {Short(60)});
+  fixture.Start();
+  fixture.Settle();
+  fixture.Press(Button::kDown);
+  fixture.TickUntilShown();
+  ASSERT_TRUE(fixture.viewer->WorkWaiting());
+  fixture.clock.now += BookViewer::kSaveAfterUs;
+  bn::test::TraceFixture<128> trace;
+  fixture.switcher->Tick();
+  EXPECT_EQ(fixture.viewer->PlacesSaved(), 1U);
+  EXPECT_TRUE(fixture.viewer->WorkWaiting());
+  std::array<bn::core::TraceRecord, 128> records{};
+  const auto saved = std::span{records}.first(trace.tracer.Drain(records));
+  for (const auto& record : saved) {
+    EXPECT_NE(record.id, bn::reader::kSpanViewerLayoutAhead);
+    EXPECT_NE(record.id, bn::reader::kSpanViewerDrawAhead);
+    EXPECT_NE(record.id, bn::reader::kSpanViewerCount);
+  }
+  fixture.Settle();
+  EXPECT_FALSE(fixture.viewer->WorkWaiting());
+}
+
 TEST(BookViewer, SavesWhereABookWasLeftOnceAPageHasBeenShownHalfASecond) {
   Fixture fixture;
   fixture.Book("book", {Short(30)});

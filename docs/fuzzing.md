@@ -592,6 +592,7 @@ For each target, the list below names the code that reads its input, and then wh
   No call passes an outline more than `kMostCommandsPerStep` commands, passes the filler more than `kMostLinesPerStep` lines, fills more than one shape or stroke, reads more than `kReusedPerStep` bytes of what the file defined, or searches what it kept more than three times.
   No more than 32 groups are open, and the renderer keeps no more than there is memory for.
   That memory is one of eight sizes, and the target fills it with other data before each pass.
+  Where it has room for the whole file besides what the renderer keeps in it, no transform comes too late, since the renderer can hold the path data before it.
   A file that is not a drawing leaves the picture unchanged.
   Every strip's reading of the file is the same reading, including the style rules and gradients it kept, and the two pictures are identical, byte for byte.
   The same holds when the target stores the file in a `SpoolWriter` and plays it back one band at a time, where each step reads one chunk and fills at most once.
@@ -914,7 +915,7 @@ Fuzzing does not test the following:
   The SVG targets check that a picture is the same however it is cut into pieces, not that it is the picture the file describes.
   The unit tests and the end-to-end tests check that, because they have something to compare it with.
 - **A drawing of any size.**
-  The pictures are small, and path data long enough to be drawn as it arrives takes up a large part of the longest input that the engine makes.
+  The pictures are small, and path data too long for the renderer to hold takes up a large part of the longest input that the engine makes, even with little memory for definitions.
 - **Constructs that need several tags that agree with one another**, short of a long run: a `use` that names another `use`, a group inside what is used, or `inherit` for a property.
   The engine is slow to reach these by mutating bytes, and it has not tried what it has not reached.
   The seeds for a drawing include one of each such construct that the engine's kept inputs in `.fuzz/corpus/` do not reach, as a build of the targets with clang's source coverage shows when it runs over those inputs.

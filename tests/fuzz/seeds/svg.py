@@ -360,4 +360,41 @@ def make() -> None:
     seed("cut-short-before-a-stroke",
          b"<svg width='40' height='24'><path d='M4 4h20v9h-20zM9 9h20v9h-20z' fill='#888' stroke='#000' stroke-width='3'/>",
          piece=2, rows=3)
+    # Path data that waits in the memory for definitions until its tag ends: with room for it, and with room for the
+    # data of neither path, and with an entity where the renderer's own room for data ends.
+    held = drawing(b"<style>.a{stroke:#000;stroke-width:2}</style><path d='" + LONG_DATA + b"' fill='#999' class='a'/>"
+                   b"<defs><rect id='r' width='4' height='4'/></defs>"
+                   b"<path stroke='#444' d='" + b" " * 9 + LONG_DATA[:515] + b"&#32;" * 5 + LONG_DATA[515:]
+                   + b"' transform='translate(1 -9)'/><use href='#r' x='30'/>")
+    seed("long-path-data-held-until-its-tag-ends", held, piece=5, rows=3)
+    seed("long-path-data-held-in-what-definitions-leave-free", held, piece=2, rows=4, room=6)
+    seed("long-path-data-with-too-little-room-to-hold-it", held, piece=3, rows=3, room=5)
+    seed("gradients-that-inherit-from-later-and-radial-ones",
+         drawing(b"<radialGradient id='r' cx='3' x1='9' href='#t' spreadMethod='repeat'/>"
+                 b"<linearGradient id='g' x2='.4' href='#s'/><linearGradient id='s' href='#r' gradientUnits='userSpaceOnUse'/>"
+                 b"<linearGradient id='t' x1='4' x2='20' gradientTransform='rotate(20)'><stop/>"
+                 b"<stop offset='.8' stop-color='#ddd'/></linearGradient><linearGradient id='self' href='#self'/>"
+                 b"<style>.a{fill:url(#s)}</style><rect class='a' width='30' height='9'/>"
+                 b"<rect y='9' width='30' height='9' fill='url(#g)'/><rect x='30' width='9' height='9' fill='url(#self) #888'/>"
+                 b"<rect x='30' y='9' width='9' height='9' fill='url(#r) #444'/>"), piece=3, rows=3)
+    seed("things-used-from-hidden-groups",
+         drawing(b"<g display='none'><rect id='a' width='4' height='3'/><defs><path id='b' d='M0 0h5v5z'/></defs>"
+                 b"<g id='c' display='none'><circle id='d' r='4'/></g></g><use href='#a' x='9'/><use href='#b' y='9'/>"
+                 b"<use href='#c'/><use href='#d' x='20' y='9'/>"), piece=2, rows=3)
+    seed("hidden-content-larger-than-its-share-of-the-room",
+         drawing(b"<svg style='display:none'><rect id='a' width='4' height='3'/>" + b"<g id='g'><path d='M0 0h9'/></g>" * 12
+                 + b"<rect id='z' width='4' height='3'/></svg><defs><path id='b' d='M0 0h5v5z'/></defs>"
+                 b"<use href='#a' x='9'/><use href='#z' y='9'/><use href='#b' x='20'/>"), piece=3, rows=2, room=5)
+    seed("initial-and-unset",
+         drawing(b"<style>.a{fill:initial;stroke:unset;opacity:UNSET;overflow:initial}stop{stop-color:unset}</style>"
+                 b"<g fill='#888' stroke='#444' stroke-width='3' stroke-dasharray='4 1' visibility='hidden' color='#ccc'>"
+                 b"<rect class='a' x='2' y='2' width='9' height='9' opacity='.1' visibility='initial'/>"
+                 b"<rect x='14' y='2' width='9' height='9' style='visibility:initial;stroke-width:initial;stroke-dasharray:unset;"
+                 b"fill:revert;transform:unset;marker:initial;display:initial'/>"
+                 b"<path d='M2 14h30v6' visibility='unset' style='visibility:visible;color:unset;fill:currentColor;"
+                 b"stroke-linejoin:initial;stroke-linecap:unset;stroke-miterlimit:initial;stroke-dashoffset:initial'/></g>"),
+         piece=1, rows=3)
+    seed("radii-in-one-direction",
+         drawing(b"<ellipse cx='9' cy='9' rx='5'/><ellipse cx='20' cy='9' ry='5' rx='-1' stroke='#888'/>"
+                 b"<ellipse cx='30' cy='9' rx='0' ry='5'/><rect y='14' width='30' height='9' rx='-1' ry='3'/>"), piece=2, rows=2)
     seed("nothing", b"")

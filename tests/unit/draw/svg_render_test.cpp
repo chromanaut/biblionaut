@@ -138,6 +138,27 @@ std::string Svg(std::size_t width, std::size_t height, std::string_view body) {
          std::to_string(height) + "'>" + std::string(body) + "</svg>";
 }
 
+// Joins `pieces` in order. C++ evaluates the elements of a braced list in
+// order, but not the operands of `+`, so text built here from several random
+// numbers is the same whichever compiler built the test.
+std::string Joined(std::initializer_list<std::string_view> pieces) {
+  std::string text;
+  for (const std::string_view piece : pieces) {
+    text += piece;
+  }
+  return text;
+}
+
+// Returns `text` with DATA replaced by `data`.
+std::string WithData(std::string_view text, std::string_view data) {
+  constexpr std::string_view kWord = "DATA";
+  std::string body(text);
+  for (std::size_t at = body.find(kWord); at != std::string::npos; at = body.find(kWord, at + data.size())) {
+    body.replace(at, kWord.size(), data);
+  }
+  return body;
+}
+
 // Draws `body` in a picture of the size that the drawing states.
 Drawing DrawBody(std::string_view body, std::size_t width = 40, std::size_t height = 20) {
   const Drawing drawing = Draw(Svg(width, height, body), width, height);
@@ -568,6 +589,87 @@ TEST(SvgRender, RevertStandsForWhatAPropertyIsWhereTheFileStylesNothing) {
   EXPECT_EQ(clipped.report.leftOut, 0u);
 }
 
+TEST(SvgRender, InitialAndUnsetStandForThePropertysInitialValueOrItsParents) {
+  struct Case {
+    std::string_view property;
+    std::string_view other;    // What the group around the shape sets,
+    std::string_view initial;  // and the property's initial value.
+    bool inherited;
+  };
+  const Case cases[] = {
+      {.property = "fill", .other = "#777", .initial = "black", .inherited = true},
+      {.property = "fill-rule", .other = "evenodd", .initial = "nonzero", .inherited = true},
+      {.property = "fill-opacity", .other = ".4", .initial = "1", .inherited = true},
+      {.property = "color", .other = "#777", .initial = "black", .inherited = true},
+      {.property = "visibility", .other = "hidden", .initial = "visible", .inherited = true},
+      {.property = "stroke", .other = "#777", .initial = "none", .inherited = true},
+      {.property = "stroke-width", .other = "4", .initial = "1", .inherited = true},
+      {.property = "stroke-opacity", .other = ".4", .initial = "1", .inherited = true},
+      {.property = "stroke-linejoin", .other = "round", .initial = "miter", .inherited = true},
+      {.property = "stroke-linecap", .other = "square", .initial = "butt", .inherited = true},
+      {.property = "stroke-miterlimit", .other = "1", .initial = "4", .inherited = true},
+      {.property = "stroke-dasharray", .other = "3 2", .initial = "none", .inherited = true},
+      {.property = "stroke-dashoffset", .other = "3", .initial = "0", .inherited = true},
+      {.property = "opacity", .other = ".4", .initial = "1", .inherited = false},
+      {.property = "display", .other = "inline", .initial = "inline", .inherited = false},
+      {.property = "clip-path", .other = "none", .initial = "none", .inherited = false},
+      {.property = "marker-end", .other = "none", .initial = "none", .inherited = true},
+      {.property = "paint-order", .other = "normal", .initial = "normal", .inherited = true},
+  };
+  for (const Case& one : cases) {
+    const std::string_view property = one.property;
+    // A shape with an inside that depends on its fill rule, a corner and ends,
+    // in a group that sets the property.
+    const auto draw = [&](const std::string& attributes, std::string_view sheet = "") {
+      const Drawing drawing = DrawBody(
+          Joined({sheet, "<g fill='currentColor' stroke='#222' stroke-width='2' stroke-dasharray='9 1'><g ", property,
+                  "='", one.other, "'><path d='M4 4h20l-9 12h-9v-9h12v5' ", attributes, "/></g></g>"}));
+      // An opacity on the group is applied to its contents, and reported.
+      EXPECT_EQ(drawing.report.leftOut & ~Bits({SvgLeftOut::kGroupOpacity}), 0u) << property << " " << attributes;
+      return drawing.gray;
+    };
+    const std::vector<std::uint8_t> initial = draw(Joined({property, "='", one.initial, "'"}));
+    const std::vector<std::uint8_t> parents = draw(Joined({property, "='inherit'"}));
+    if (one.inherited && one.other != one.initial) {
+      ASSERT_NE(initial, parents) << property;
+    }
+    const std::vector<std::uint8_t>& unset = one.inherited ? parents : initial;
+    // As an attribute, in `style` over an attribute that sets something else,
+    // and in a rule over such an attribute.
+    const std::string other = Joined({" ", property, "='", property == "display" ? "none" : "inherit", "'"});
+    for (const auto& [word, wanted] :
+         {std::pair(std::string("initial"), initial), std::pair(std::string("UNSET"), unset),
+          std::pair(std::string("revert"), unset)}) {
+      EXPECT_EQ(draw(Joined({property, "='", word, "'"})), wanted) << property << " " << word;
+      EXPECT_EQ(draw(Joined({"style='", property, ":", word, "'", other})), wanted) << property << " " << word;
+      EXPECT_EQ(draw(Joined({"style='", property, ":", word, "!important'", other})), wanted)
+          << property << " " << word;
+      EXPECT_EQ(draw(Joined({"class='a'", other}), Joined({"<style>.a{", property, ":", word, "}</style>"})), wanted)
+          << property << " " << word;
+    }
+    // Only a value of that one word.
+    EXPECT_EQ(DrawBody(Joined({"<path d='M0 0h4' style='", property, ":initial initial'/>"})).report.leftOut,
+              one.property == "clip-path" || one.property == "marker-end"
+                  ? Bits({one.property == "clip-path" ? SvgLeftOut::kClip : SvgLeftOut::kMarker})
+                  : (one.property == "paint-order" ? 0u : Bits({SvgLeftOut::kBadValue})))
+        << property;
+  }
+  // A stop inherits nothing but `color`.
+  const auto stop = [](std::string_view attributes) {
+    const Drawing drawing = DrawBody("<g color='#777'><linearGradient id='g'><stop " + std::string(attributes) +
+                                     "/></linearGradient><rect width='40' height='4' fill='url(#g)'/></g>");
+    EXPECT_EQ(drawing.report.leftOut, 0u) << attributes;
+    return drawing.At(1, 1);
+  };
+  for (const std::string_view word : {"initial", "unset"}) {
+    const std::string value(word);
+    EXPECT_EQ(stop("stop-color='white' style='stop-color:" + value + "'"), kBlack) << word;
+    EXPECT_EQ(stop("stop-opacity='0' style='stop-opacity:" + value + "'"), kBlack) << word;
+    EXPECT_EQ(stop("color='white' stop-color='currentColor' style='color:" + value + "'"), word == "initial" ? 0 : 0x77)
+        << word;
+  }
+}
+
 TEST(SvgRender, RevertLayerInAStyleLeavesTheAttributeOrTheRuleInEffect) {
   for (const std::string_view both :
        {"style='fill:revert-layer' fill='#808080'", "fill='#808080' style='fill:Revert-Layer !important'"}) {
@@ -709,11 +811,25 @@ TEST(SvgRender, DrawsEachShapeAsItsEquivalentPath) {
        "M5 2H11A2 2 0 0 1 13 4V6A2 2 0 0 1 11 8H5A2 2 0 0 1 3 6V4A2 2 0 0 1 5 2Z");
   same("<rect x='3' y='2' width='10' height='6' ry='1.5'/>",
        "M4.5 2H11.5A1.5 1.5 0 0 1 13 3.5V6.5A1.5 1.5 0 0 1 11.5 8H4.5A1.5 1.5 0 0 1 3 6.5V3.5A1.5 1.5 0 0 1 4.5 2Z");
+  // So does one in the direction that has one less than zero, which SVG does
+  // not allow.
+  same("<rect x='3' y='2' width='10' height='6' rx='2' ry='-1'/>",
+       "M5 2H11A2 2 0 0 1 13 4V6A2 2 0 0 1 11 8H5A2 2 0 0 1 3 6V4A2 2 0 0 1 5 2Z");
+  same("<rect x='3' y='2' width='10' height='6' ry='1.5' rx='-3'/>",
+       "M4.5 2H11.5A1.5 1.5 0 0 1 13 3.5V6.5A1.5 1.5 0 0 1 11.5 8H4.5A1.5 1.5 0 0 1 3 6.5V3.5A1.5 1.5 0 0 1 4.5 2Z");
+  same("<rect x='3' y='2' width='10' height='6' rx='0' ry='2'/>", "M3 2H13V8H3Z");
+  same("<rect x='3' y='2' width='10' height='6' rx='-2' ry='-2'/>", "M3 2H13V8H3Z");
   // Neither radius is more than half the side it lies on.
   same("<rect x='3' y='2' width='10' height='6' rx='50'/>",
        "M8 2H8A5 3 0 0 1 13 5V5A5 3 0 0 1 8 8H8A5 3 0 0 1 3 5V5A5 3 0 0 1 8 2Z");
   same("<circle cx='8' cy='5' r='4'/>", "M12 5A4 4 0 0 1 8 9A4 4 0 0 1 4 5A4 4 0 0 1 8 1A4 4 0 0 1 12 5Z");
   same("<ellipse cx='9' cy='5' rx='6' ry='3'/>", "M15 5A6 3 0 0 1 9 8A6 3 0 0 1 3 5A6 3 0 0 1 9 2A6 3 0 0 1 15 5Z");
+  // An ellipse with one radius is a circle, and so is one whose other radius is
+  // less than zero.
+  for (const std::string_view radii : {"rx='4'", "ry='4'", "rx='4' ry='-9'", "ry='4' rx='-1'", "ry='-1' rx='4'"}) {
+    same("<ellipse cx='8' cy='5' " + std::string(radii) + "/>",
+         "M12 5A4 4 0 0 1 8 9A4 4 0 0 1 4 5A4 4 0 0 1 8 1A4 4 0 0 1 12 5Z");
+  }
   same("<polygon points='1,1 9,2 5,8'/>", "M1,1 9,2 5,8Z");
   same("<polygon points=' 1 1 9 2\n5 8 '/>", "M1,1 9,2 5,8Z");
   // An outline left open is filled as if it were closed.
@@ -740,7 +856,9 @@ TEST(SvgRender, DrawsNothingForAShapeWithNoSize) {
   for (const std::string_view shape :
        {"<rect x='2' y='2' width='0' height='5'/>", "<rect x='2' y='2' width='5' height='-5'/>", "<rect x='2' y='2'/>",
         "<circle cx='5' cy='5' r='0'/>", "<circle cx='5' cy='5'/>", "<ellipse cx='5' cy='5' rx='4' ry='0'/>",
-        "<ellipse cx='5' cy='5' rx='-4' ry='3'/>", "<line x1='0' y1='0' x2='20' y2='10'/>", "<path/>", "<path d=''/>",
+        "<ellipse cx='5' cy='5' rx='0' ry='3'/>", "<ellipse cx='5' cy='5' rx='-4' ry='-3'/>",
+        "<ellipse cx='5' cy='5' rx='-4' ry='0'/>", "<ellipse cx='5' cy='5' ry='-3'/>", "<ellipse cx='5' cy='5'/>",
+        "<ellipse cx='5' cy='5' r='4'/>", "<line x1='0' y1='0' x2='20' y2='10'/>", "<path/>", "<path d=''/>",
         "<path d='  '/>", "<polygon/>", "<polygon points=''/>", "<polyline points=' '/>"}) {
     const Drawing drawing = DrawBody(shape);
     EXPECT_EQ(drawing.Covered(), 0.0) << shape;
@@ -1002,11 +1120,11 @@ TEST(SvgRender, ReportsWhatItLeftOut) {
       {"<svg><rect width='4' height='4'/></svg>", 0, 16},
       {"<g transform='translate(10 5) rotate(10)'><svg><rect width='4' height='4'/></svg></g>",
        Bits({SvgLeftOut::kViewportClip}), 16},
-      // An attribute that cannot be parsed. One that sets where an element is
-      // leaves the element undrawn. One that sets how it is painted leaves it
-      // as it would have been without the attribute.
-      {"<g transform='rotate(bad)'><rect width='4' height='4'/></g>", Bits({SvgLeftOut::kBadValue}), 0},
-      {"<rect width='4' height='4' transform='matrix(1 2 3)'/>", Bits({SvgLeftOut::kBadValue}), 0},
+      // An attribute that cannot be parsed leaves the element as it would have
+      // been without the attribute.
+      {"<g transform='rotate(bad)'><rect width='4' height='4'/></g>", Bits({SvgLeftOut::kBadValue}), 16},
+      {"<rect width='4' height='4' transform='matrix(1 2 3)'/>", Bits({SvgLeftOut::kBadValue}), 16},
+      {"<rect width='4' height='4' transform='translate(9 9) turn(2)'/>", Bits({SvgLeftOut::kBadValue}), 16},
       {"<rect width='four' height='4'/>", Bits({SvgLeftOut::kBadValue}), 0},
       {"<rect width='4' height='4' fill='blurple'/>", Bits({SvgLeftOut::kBadValue}), 16},
       {"<rect width='4' height='4' fill-rule='oddeven' fill-opacity='lots' style='opacity:some;color:#12;'/>",
@@ -1087,7 +1205,7 @@ TEST(SvgRender, SkipsGroupsNestedTooDeep) {
 
 // ---- The order attributes come in ----
 
-TEST(SvgRender, UsesATransformWrittenAfterPathDataIfTheDataIsShort) {
+TEST(SvgRender, UsesATransformWrittenAfterPathDataThatItCanHold) {
   const std::string_view square = "M0 0h4v4h-4z";
   const Drawing before = DrawBody("<path transform='translate(10 2)' d='" + std::string(square) + "'/>");
   ASSERT_TRUE(before.IsBox(10, 2, 14, 6, kBlack));
@@ -1095,52 +1213,206 @@ TEST(SvgRender, UsesATransformWrittenAfterPathDataIfTheDataIsShort) {
   EXPECT_EQ(after.gray, before.gray);
   EXPECT_EQ(after.report.leftOut, 0u);
 
-  // Data as long as the renderer can hold, and a byte longer.
+  // Without memory for definitions, the renderer can hold kHeldPathData bytes:
+  // data that long, and a byte longer.
+  const auto alone = [](const std::string& body) { return Draw(Svg(40, 20, body), 40, 20, 0, SIZE_MAX, 0); };
   const std::string held = std::string(square) + std::string(SvgRenderer::kHeldPathData - square.size(), ' ');
-  const Drawing longest = DrawBody("<path d='" + held + "' transform='translate(10 2)'/>");
+  const std::string twice = held + held;
+  const Drawing longest = alone("<path d='" + held + "' transform='translate(10 2)'/>");
   EXPECT_EQ(longest.gray, before.gray);
   EXPECT_EQ(longest.report.leftOut, 0u);
-  const Drawing tooLong = DrawBody("<path d='" + held + " ' transform='translate(10 2)'/><rect width='2' height='2'/>");
+  const std::string late = "<path d='" + held + " ' transform='translate(10 2)'/><rect width='2' height='2'/>";
+  const Drawing tooLong = alone(late);
   EXPECT_EQ(tooLong.report.leftOut, Bits({SvgLeftOut::kLateTransform}));
   // The renderer leaves the shape out rather than draw it in the wrong place,
   // and it draws the next shape.
   EXPECT_TRUE(tooLong.IsBox(0, 0, 2, 2, kBlack));
   EXPECT_EQ(tooLong.report.shapes, 1u);
+  // With that memory, it holds the longer data too.
+  const Drawing roomy = DrawBody(late);
+  EXPECT_EQ(roomy.report.leftOut, 0u);
+  EXPECT_EQ(roomy.report.shapes, 2u);
+  EXPECT_EQ(roomy.At(10, 2), kBlack);
+  EXPECT_DOUBLE_EQ(roomy.Covered(), 20);
 
-  // However long the data, the renderer uses a transform written before it, and
-  // one on a group.
-  EXPECT_EQ(DrawBody("<path transform='translate(10 2)' d='" + held + held + "'/>").gray, before.gray);
-  EXPECT_EQ(DrawBody("<g transform='translate(10 2)'><path d='" + held + held + "'/></g>").gray, before.gray);
-  // A transform that cannot be parsed leaves the element undrawn, however long
-  // its data and whichever of the two comes first. The renderer draws what
-  // follows it.
-  const std::string twice = held + held;
-  const std::vector<std::string> unreadable = {"<path transform='rotate(' d='" + twice + "'/>",
-                                               "<path d='" + twice + "' transform='rotate('/>",
-                                               "<path transform='rotate(' d='" + std::string(square) + "'/>",
-                                               "<path d='" + std::string(square) + "' transform='rotate('/>"};
-  for (const std::string& unread : unreadable) {
-    const Drawing drawing = DrawBody(unread + "<rect x='10' width='2' height='2'/>");
-    EXPECT_TRUE(drawing.IsBox(10, 0, 12, 2, kBlack)) << unread.substr(0, 40);
-    EXPECT_EQ(drawing.report.shapes, 1u) << unread.substr(0, 40);
-    EXPECT_EQ(drawing.report.leftOut, Bits({SvgLeftOut::kBadValue})) << unread.substr(0, 40);
-  }
-  // With the transform first, the renderer does not read data too long to hold
-  // at all.
-  EXPECT_EQ(DrawBody("<path transform='rotate(' d='" + held + held + "'/>").report.commands, 0u);
-  // The renderer also uses paint written after data too long to hold.
-  const Drawing painted = DrawBody("<path transform='translate(10 2)' d='" + held + held + "' fill='#808080'/>");
+  // A polygon's points are held, or not, in the same way.
+  const std::string points = "0,0 4,0 4,4 0,4" + std::string(SvgRenderer::kHeldPathData, ' ');
+  const std::string polygon = "<polygon points='" + points + "' transform='translate(10 2)'/>";
+  EXPECT_EQ(DrawBody("<polygon points='0,0 4,0 4,4 0,4' transform='translate(10 2)'/>").gray, before.gray);
+  EXPECT_EQ(DrawBody(polygon).gray, before.gray);
+  EXPECT_EQ(alone(polygon).report.leftOut, Bits({SvgLeftOut::kLateTransform}));
+
+  // However long the data, the renderer uses a transform written before it, one
+  // on a group, and paint written after it.
+  EXPECT_EQ(alone("<path transform='translate(10 2)' d='" + twice + "'/>").gray, before.gray);
+  EXPECT_EQ(alone("<g transform='translate(10 2)'><path d='" + twice + "'/></g>").gray, before.gray);
+  EXPECT_EQ(alone("<polygon transform='translate(10 2)' points='" + points + "'/>").gray, before.gray);
+  const Drawing painted = alone("<path transform='translate(10 2)' d='" + twice + "' fill='#808080'/>");
   EXPECT_TRUE(painted.IsBox(10, 2, 14, 6, 128));
-  const Drawing unpainted = DrawBody("<path d='" + held + held + "' fill='none'/><rect x='10' width='2' height='2'/>");
+  const Drawing unpainted = alone("<path d='" + twice + "' fill='none'/><rect x='10' width='2' height='2'/>");
   EXPECT_TRUE(unpainted.IsBox(10, 0, 12, 2, kBlack));
   EXPECT_EQ(unpainted.report.shapes, 1u);
+}
 
-  // The renderer holds a polygon's points, and drops them, in the same way.
-  const std::string points = "0,0 4,0 4,4 0,4" + std::string(SvgRenderer::kHeldPathData, ' ');
-  EXPECT_EQ(DrawBody("<polygon points='0,0 4,0 4,4 0,4' transform='translate(10 2)'/>").gray, before.gray);
-  EXPECT_EQ(DrawBody("<polygon transform='translate(10 2)' points='" + points + "'/>").gray, before.gray);
-  EXPECT_EQ(DrawBody("<polygon points='" + points + "' transform='translate(10 2)'/>").report.leftOut,
-            Bits({SvgLeftOut::kLateTransform}));
+TEST(SvgRender, DrawsAnElementUntransformedIfItsTransformCannotBeParsed) {
+  // Whichever of the transform and the data comes first, and however long the
+  // data is.
+  const std::string_view square = "M0 0h4v4h-4z";
+  const std::string longer = std::string(square) + std::string(2 * SvgRenderer::kHeldPathData, ' ');
+  for (const std::string_view tag : {"<path transform='rotate(' d='DATA'/>", "<path d='DATA' transform='rotate('/>",
+                                     "<g transform='rotate('><path d='DATA'/></g>"}) {
+    for (const std::string_view data : {square, std::string_view(longer)}) {
+      for (const std::size_t definitions : {std::size_t{0}, std::size_t{8192}}) {
+        const Drawing drawing = Draw(Svg(40, 20, WithData(tag, data)), 40, 20, 0, SIZE_MAX, definitions);
+        EXPECT_TRUE(drawing.IsBox(0, 0, 4, 4, kBlack)) << tag << data.size() << " " << definitions;
+        EXPECT_EQ(drawing.report.leftOut, Bits({SvgLeftOut::kBadValue})) << tag << data.size() << " " << definitions;
+      }
+    }
+  }
+  // It still has the transforms of the groups around it.
+  const Drawing within =
+      DrawBody("<g transform='translate(5 3)'><rect width='4' height='4' transform='scale(2) skew(3)'/></g>");
+  EXPECT_TRUE(within.IsBox(5, 3, 9, 7, kBlack));
+}
+
+// The attributes that a shape's tag writes before or after its data, and the
+// same shape drawn as two: its fill, and its stroke.
+struct FillAndStroke {
+  std::string_view attributes;
+  std::string_view fill;
+  std::string_view stroke;
+};
+constexpr FillAndStroke kFillAndStroke[] = {
+    {.attributes = "fill='#ccc' stroke='#000' stroke-width='2'",
+     .fill = "<path fill='#ccc' d='DATA'/>",
+     .stroke = "<path fill='none' stroke='#000' stroke-width='2' d='DATA'/>"},
+    {.attributes = "style='fill:none;stroke:#444;stroke-width:3;stroke-dasharray:4 2'",
+     .fill = "",
+     .stroke = "<path fill='none' stroke='#444' stroke-width='3' stroke-dasharray='4 2' d='DATA'/>"},
+    {.attributes = "transform='translate(5 1) scale(.8)' stroke='#888'",
+     .fill = "<path transform='translate(5 1) scale(.8)' d='DATA'/>",
+     .stroke = "<path transform='translate(5 1) scale(.8)' fill='none' stroke='#888' d='DATA'/>"},
+    {.attributes = "class='a'",
+     .fill = "<path fill='#ddd' d='DATA'/>",
+     .stroke = "<path fill='none' stroke='#222' stroke-width='1.5' d='DATA'/>"},
+    {.attributes = "fill='none'", .fill = "", .stroke = ""},
+};
+
+TEST(SvgRender, FillsAndStrokesLongPathDataWhicheverOrderItsAttributesComeIn) {
+  std::string data = "M2 2";
+  for (int step = 0; step < 300; ++step) {
+    data += "l.1 .05";
+  }
+  data += "V18H2Z";
+  ASSERT_GT(data.size(), 4 * SvgRenderer::kHeldPathData);
+  const std::string sheet = "<style>.a { fill: #ddd; stroke: #222; stroke-width: 1.5 }</style>";
+  for (const FillAndStroke& one : kFillAndStroke) {
+    // The fill and the stroke of two shapes, each of which the renderer draws
+    // even if it cannot hold the data.
+    const std::string two = WithData(std::string(one.fill) + std::string(one.stroke), data);
+    const Drawing wanted = Draw(Svg(40, 20, two), 40, 20, 0, SIZE_MAX, 0);
+    ASSERT_EQ(wanted.report.leftOut, 0u) << one.attributes;
+    const std::string attributes(one.attributes);
+    for (const std::string& shape : {"<path " + attributes + " d='DATA'/>", "<path d='DATA' " + attributes + "/>",
+                                     "<defs><path id='p' d='DATA' " + attributes + "/></defs><use href='#p'/>"}) {
+      const std::string file = Svg(40, 20, sheet + WithData(shape, data));
+      const Drawing drawing = Draw(file, 40, 20);
+      EXPECT_EQ(drawing.gray, wanted.gray) << shape;
+      EXPECT_EQ(drawing.report.leftOut, 0u) << shape;
+      EXPECT_EQ(drawing.report.shapes, wanted.report.shapes) << shape;
+      EXPECT_EQ(drawing.report.strokes, wanted.report.strokes) << shape;
+      EXPECT_EQ(drawing.report.commands, wanted.report.commands) << shape;
+      for (const std::size_t piece : {std::size_t{1}, std::size_t{7}, std::size_t{511}}) {
+        EXPECT_EQ(Draw(file, 40, 20, 3, piece).gray, wanted.gray) << shape << piece;
+      }
+    }
+  }
+}
+
+TEST(SvgRender, HoldsPathDataInTheMemoryThatDefinitionsLeaveFree) {
+  // The renderer holds data as long as the free memory, less what it reserves
+  // for the text of an entity. It draws longer data as it arrives, and so
+  // without its stroke.
+  const std::string_view square = "M2 2h12v9h-12z";
+  const std::string_view defined = "<rect id='r' width='4' height='4'/>";
+  const std::size_t size = 3 * SvgRenderer::kHeldPathData;
+  const std::string path =
+      "<path d='" + std::string(square) + std::string(size - square.size(), ' ') + "' stroke='#000'/>";
+  const std::string plain = Svg(40, 20, path);
+  const std::string after = Svg(40, 20, "<defs>" + std::string(defined) + "</defs>" + path);
+  const std::size_t needed = size + SvgRenderer::kHeldSpare;
+  const std::size_t kept = defined.size() + std::string_view("</defs>").size() + SvgRenderer::kBytesPerDefinition;
+  const Drawing wanted = DrawBody("<path d='" + std::string(square) + "' stroke='#000'/>");
+  ASSERT_EQ(wanted.report.strokes, 1u);
+  for (const std::size_t piece : {SIZE_MAX, std::size_t{1}, std::size_t{7}}) {
+    for (const auto& [file, room] : {std::pair(plain, needed), std::pair(after, needed + kept)}) {
+      const Drawing held = Draw(file, 40, 20, 0, piece, room);
+      EXPECT_EQ(held.gray, wanted.gray) << piece;
+      EXPECT_EQ(held.report.leftOut, 0u) << piece;
+      const Drawing longer = Draw(file, 40, 20, 0, piece, room - 1);
+      EXPECT_EQ(longer.report.leftOut, Bits({SvgLeftOut::kStroke})) << piece;
+      EXPECT_EQ(longer.report.shapes, 1u) << piece;
+      EXPECT_EQ(longer.report.strokes, 0u) << piece;
+    }
+  }
+  // Free memory smaller than the renderer's own room for data changes nothing.
+  const std::string own = Svg(40, 20,
+                              "<path d='" + std::string(square) +
+                                  std::string(SvgRenderer::kHeldPathData - square.size(), ' ') + "' stroke='#000'/>");
+  for (const std::size_t room : {std::size_t{0}, std::size_t{100}, SvgRenderer::kHeldPathData, needed}) {
+    EXPECT_EQ(Draw(own, 40, 20, 0, SIZE_MAX, room).gray, wanted.gray) << room;
+  }
+  // What the renderer held leaves the definitions as they were, and the memory
+  // free for more.
+  const std::string both = "<defs>" + std::string(defined) + "</defs>" + path +
+                           "<defs><rect id='s' x='20' width='4' height='4'/></defs>" + path +
+                           "<use href='#r' x='30'/><use href='#s'/>";
+  const Drawing used = Draw(Svg(40, 20, both), 40, 20, 0, 5, size + 256);
+  EXPECT_EQ(used.report.leftOut, 0u);
+  EXPECT_EQ(used.report.strokes, 2u);
+  EXPECT_EQ(used.At(21, 1), kBlack);
+  EXPECT_EQ(used.At(31, 1), kBlack);
+  // Once definitions have filled the memory that held a shape's data, the
+  // renderer holds the next shape's itself.
+  const std::string filling = "<defs><g id='" + std::string(needed, 'n') + "'/></defs>";
+  const Drawing filled =
+      Draw(Svg(40, 20, path + filling + "<path d='" + std::string(square) + "' stroke='#000'/>"), 40, 20, 0, 5, needed);
+  EXPECT_EQ(filled.report.kept, needed);
+  EXPECT_EQ(filled.report.leftOut, Bits({SvgLeftOut::kNoRoom}));
+  EXPECT_EQ(filled.report.strokes, 2u);
+}
+
+TEST(SvgRender, HoldsTheEntitiesInLongPathData) {
+  // A piece that an entity stands for comes whole, wherever the renderer's room
+  // for data ends.
+  const Drawing wanted = DrawBody("<path d='M2 2h12v9h-12z' stroke='#000'/>");
+  for (std::size_t spaces = SvgRenderer::kHeldPathData - 40; spaces < SvgRenderer::kHeldPathData + 8; ++spaces) {
+    std::string data = "M2 2h12" + std::string(spaces, ' ');
+    for (int i = 0; i < 40; ++i) {
+      data += "&#32;";
+    }
+    data += "v9h-12z";
+    const std::string file = Svg(40, 20, "<path d='" + data + "' stroke='#000'/>");
+    for (const std::size_t piece : {SIZE_MAX, std::size_t{3}}) {
+      const Drawing drawing = Draw(file, 40, 20, 0, piece);
+      EXPECT_EQ(drawing.gray, wanted.gray) << spaces;
+      EXPECT_EQ(drawing.report.leftOut, 0u) << spaces;
+    }
+  }
+  // Without memory for definitions, the renderer has room for some of them after
+  // data that fills the rest of its room. With one more, it abandons the
+  // outline.
+  const std::string_view square = "M2 2h12v9h-12z";
+  std::string data = std::string(square) + std::string(SvgRenderer::kHeldPathData - square.size(), ' ');
+  for (std::size_t i = 0; i < SvgRenderer::kHeldSpare; ++i) {
+    data += "&#32;";
+  }
+  const Drawing most = Draw(Svg(40, 20, "<path d='" + data + "' stroke='#000'/>"), 40, 20, 0, SIZE_MAX, 0);
+  EXPECT_EQ(most.gray, wanted.gray);
+  EXPECT_EQ(most.report.leftOut, 0u);
+  const Drawing more = Draw(Svg(40, 20, "<path d='" + data + "&#32;' stroke='#000'/>"), 40, 20, 0, SIZE_MAX, 0);
+  EXPECT_EQ(more.report.leftOut, Bits({SvgLeftOut::kBadPath}));
+  EXPECT_EQ(more.Covered(), 0.0);
 }
 
 TEST(SvgRender, DrawsLongPathDataAsItArrives) {
@@ -1153,14 +1425,17 @@ TEST(SvgRender, DrawsLongPathDataAsItArrives) {
   data += "H0Z";
   ASSERT_GT(data.size(), 4 * SvgRenderer::kHeldPathData);
   const std::string file = Svg(40, 20, "<path d='" + data + "'/>");
-  const Drawing drawing = Draw(file, 40, 20);
-  EXPECT_EQ(drawing.status, SvgStatus::kOk);
-  EXPECT_EQ(drawing.gray, Filled(data, "", FillRule::kNonZero, kBlack, 40, 20));
-  EXPECT_NEAR(drawing.Covered(), 400, 1);
-  EXPECT_EQ(drawing.report.commands, 1003u);
-  // It makes no difference how the file is cut into pieces as it arrives.
-  for (const std::size_t piece : {std::size_t{1}, std::size_t{5}, std::size_t{511}, std::size_t{4096}}) {
-    EXPECT_EQ(Draw(file, 40, 20, 0, piece).gray, drawing.gray) << piece;
+  // It makes no difference how the file is cut into pieces as it arrives, nor
+  // whether the renderer has memory to hold the data in: none, some, or all it
+  // needs.
+  for (const std::size_t definitions : {std::size_t{0}, std::size_t{1500}, std::size_t{8192}}) {
+    for (const std::size_t piece : {SIZE_MAX, std::size_t{1}, std::size_t{5}, std::size_t{511}, std::size_t{4096}}) {
+      const Drawing drawing = Draw(file, 40, 20, 0, piece, definitions);
+      EXPECT_EQ(drawing.status, SvgStatus::kOk) << definitions << " " << piece;
+      EXPECT_EQ(drawing.gray, Filled(data, "", FillRule::kNonZero, kBlack, 40, 20)) << definitions << " " << piece;
+      EXPECT_NEAR(drawing.Covered(), 400, 1) << definitions << " " << piece;
+      EXPECT_EQ(drawing.report.commands, 1003u) << definitions << " " << piece;
+    }
   }
 }
 
@@ -1416,17 +1691,6 @@ TEST(SvgRender, AUsedElementCanItselfContainAUse) {
   EXPECT_NEAR(drawing.Covered(), 16 + (8 * (255.0 - 0x80) / 255), 0.001);
 }
 
-// Joins `pieces` in order. C++ evaluates the elements of a braced list in
-// order, but not the operands of `+`, so text built here from several random
-// numbers is the same whichever compiler built the test.
-std::string Joined(std::initializer_list<std::string> pieces) {
-  std::string text;
-  for (const std::string& piece : pieces) {
-    text += piece;
-  }
-  return text;
-}
-
 // Returns a shape or two, written as SVG, for a randomly generated drawing.
 std::string AnyShape(std::mt19937& random) {
   const auto upTo = [&random](unsigned count) { return std::to_string(random() % count); };
@@ -1600,6 +1864,94 @@ TEST(SvgRender, AUseOfAMissingElementDrawsNothingAndReportsIt) {
       "<defs><rect id='a' width='4' height='3'/><rect id='a' width='9' height='9'/></defs>"
       "<use href='#a'/>");
   EXPECT_TRUE(twice.IsBox(0, 0, 4, 3, kBlack));
+}
+
+TEST(SvgRender, AUseDrawsWhatAHiddenGroupHolds) {
+  // A group that its display hides draws nothing where it stands. A `use` can
+  // draw what is inside it, wherever it is hidden.
+  const std::string sheet = "<style>.h{display:none}</style>";
+  for (const std::string_view group :
+       {"<g display='none'>HELD</g>", "<g style='display:none'>HELD</g>", "<g class='h'>HELD</g>",
+        "<a display='none'>HELD</a>", "<svg display='none' width='3' height='3'>HELD</svg>",
+        "<g><g display='none'><g>HELD</g></g></g>", "<g display='none'><defs>HELD</defs></g>",
+        "<g display='none'><g display='none'>HELD</g></g>", "<defs/><g display='none'>HELD</g><defs></defs>"}) {
+    for (const std::string_view held :
+         {"<rect id='a' width='4' height='3'/>", "<g id='a'><rect width='4' height='3'/></g>",
+          "<symbol id='a'><rect width='4' height='3'/></symbol>",
+          "<text>Words</text><rect id='b' width='9' height='9'/><rect width='4' height='3' id='a'></rect>"}) {
+      std::string body(group);
+      body.replace(body.find("HELD"), 4, held);
+      const std::string file = Svg(40, 20, sheet + body + "<use href='#a' x='10' y='5'/>");
+      for (const std::size_t piece : {SIZE_MAX, std::size_t{1}, std::size_t{7}}) {
+        const Drawing drawing = Draw(file, 40, 20, 0, piece);
+        EXPECT_TRUE(drawing.IsBox(10, 5, 14, 8, kBlack)) << body << piece;
+        EXPECT_EQ(drawing.report.leftOut, 0u) << body << piece;
+        EXPECT_EQ(drawing.report.shapes, 1u) << body << piece;
+      }
+      // Nothing of it is drawn where it stands.
+      EXPECT_EQ(DrawBody(sheet + body).Covered(), 0.0) << body;
+    }
+  }
+  // An element that its own display hides is hidden where it is used too.
+  const std::string_view hidden =
+      "<g display='none'><g id='a' display='none'><rect id='b' width='4' height='3'/></g>"
+      "<rect id='c' width='4' height='3' style='display:none'/></g>";
+  EXPECT_EQ(DrawBody(std::string(hidden) + "<use href='#a'/><use href='#c'/>").Covered(), 0.0);
+  EXPECT_TRUE(DrawBody(std::string(hidden) + "<use href='#b'/>").IsBox(0, 0, 4, 3, kBlack));
+  // A `use` of something with a hidden group in it keeps nothing again: the
+  // memory has room for what `defs` holds and the places of its two names.
+  const std::string_view inside =
+      "<g id='a'><g display='none'><rect id='b' width='9' height='9'/></g><rect width='4' height='3'/></g></defs>";
+  const std::string twice = Joined({"<defs>", inside, "<use href='#a'/><use href='#a' x='10'/>"});
+  const Drawing used =
+      Draw(Svg(40, 20, twice), 40, 20, 0, SIZE_MAX, inside.size() + (2 * SvgRenderer::kBytesPerDefinition));
+  EXPECT_EQ(used.report.leftOut, 0u);
+  EXPECT_EQ(used.report.kept, inside.size());
+  EXPECT_EQ(used.report.shapes, 2u);
+}
+
+TEST(SvgRender, WhatAHiddenGroupHoldsLeavesMostOfTheMemoryForDefinitions) {
+  // A hidden group far larger than the memory, with an element at its start,
+  // and then a rule, a gradient and `defs` that need most of the memory.
+  constexpr std::size_t kRoom = 4096;
+  constexpr std::size_t kShare = kRoom / SvgRenderer::kHiddenShare;
+  std::string hidden = "<g display='none'><rect id='first' x='10' width='4' height='4'/>";
+  for (int i = 0; i < 500; ++i) {
+    hidden += "<rect id='n" + std::to_string(i) + "' width='4' height='4'/>";
+  }
+  hidden += "<g id='open'><rect id='last' width='4' height='4'/></g></g>";
+  std::string defs = "<defs>";
+  while (defs.size() < kRoom - kShare - 400) {
+    defs += "<g><path d='M0 0h1v1'/></g>";
+  }
+  defs += "<rect id='defined' width='4' height='4'/></defs>";
+  const std::string rest =
+      "<style>.a{fill:url(#g)}</style><linearGradient id='g'><stop stop-color='#808080'/></linearGradient>" + defs +
+      "<use href='#defined' class='a'/><use href='#first'/>";
+  const Drawing whole = Draw(Svg(40, 20, hidden + rest), 40, 20, 0, SIZE_MAX, kRoom);
+  EXPECT_EQ(whole.report.leftOut, 0u);
+  EXPECT_EQ(whole.At(1, 1), 0x80);
+  EXPECT_EQ(whole.At(11, 1), kBlack);
+  EXPECT_DOUBLE_EQ(whole.Covered(), 16 + (16 * 127.0 / 255));
+  for (const std::size_t piece : {std::size_t{1}, std::size_t{13}, std::size_t{700}}) {
+    const Drawing cut = Draw(Svg(40, 20, hidden + rest), 40, 20, 0, piece, kRoom);
+    EXPECT_EQ(cut.gray, whole.gray) << piece;
+    EXPECT_EQ(cut.report.leftOut, 0u) << piece;
+    EXPECT_EQ(cut.report.kept, whole.report.kept) << piece;
+  }
+  // The renderer reports a use of what it did not keep, which it cannot tell
+  // from what the file does not define.
+  for (const std::string_view name : {"n499", "open", "last"}) {
+    const Drawing lost = Draw(Svg(40, 20, hidden + "<use href='#" + std::string(name) + "'/>"), 40, 20, 0, 9, kRoom);
+    EXPECT_EQ(lost.Covered(), 0.0) << name;
+    EXPECT_EQ(lost.report.leftOut, Bits({SvgLeftOut::kUse})) << name;
+  }
+  // All hidden groups have one share between them.
+  const std::string second = "<g display='none'><rect id='second' x='20' width='4' height='4'/></g>";
+  const Drawing after = Draw(Svg(40, 20, second + hidden + "<use href='#second'/>"), 40, 20, 0, SIZE_MAX, kRoom);
+  EXPECT_EQ(after.report.leftOut, 0u);
+  EXPECT_EQ(after.At(21, 1), kBlack);
+  EXPECT_LE(after.report.kept, kShare);
 }
 
 TEST(SvgRender, KeepsWhatFitsAndReportsALackOfRoom) {
@@ -1841,7 +2193,7 @@ TEST(SvgRender, ACallDoesNoMoreThanItsBoundOnWhatItHasKept) {
   renderer.KeepDefinitionsIn(kept);
   renderer.Begin(&filler, Pixels(40), Pixels(20));
   std::string_view bytes = file;
-  std::size_t callsThatReused = 0;
+  std::size_t callsOnKept = 0;
   std::uint32_t mostCommands = 0;
   std::uint32_t mostShapes = 0;
   std::uint32_t mostElements = 0;
@@ -1857,7 +2209,7 @@ TEST(SvgRender, ACallDoesNoMoreThanItsBoundOnWhatItHasKept) {
     ASSERT_LE(after.lines - before.lines, SvgRenderer::kMostCommandsPerStep * PathFlattener::kMostLinesPerArc);
     // It reads the file or what it has kept, not both in one call.
     ASSERT_TRUE(taken == 0 || after.reused == before.reused);
-    callsThatReused += after.reused != before.reused ? 1 : 0;
+    callsOnKept += taken == 0 ? 1 : 0;
     bytes.remove_prefix(taken);
   }
   EXPECT_EQ(renderer.Finish(), SvgStatus::kOk);
@@ -1869,8 +2221,9 @@ TEST(SvgRender, ACallDoesNoMoreThanItsBoundOnWhatItHasKept) {
   EXPECT_EQ(mostReused, SvgRenderer::kReusedPerStep);
   // The renderer divided the work on what it kept as it divides the work on a
   // file: about a call for every sixteen commands, one for every shape, and one
-  // for every sixteen tags that drew nothing.
-  EXPECT_GT(callsThatReused, (4160 / 17) + 600 + (3000 / 16));
+  // for every sixteen tags that drew nothing. Those calls took nothing from the
+  // file.
+  EXPECT_GT(callsOnKept, (4160 / 17) + 600 + (3000 / 16));
   EXPECT_EQ(renderer.Report().commands, 4001u + 161u + (300 * 16) + 5);
   EXPECT_EQ(renderer.Report().shapes, 603u);
   EXPECT_EQ(renderer.Report().reused, renderer.Report().kept - std::string_view("</defs>").size());
@@ -2269,8 +2622,7 @@ TEST(SvgRender, ADeclarationInASheetThatIsNotValidHidesNothing) {
     const std::string bad(c.bad);
     // The second square, inside the first, tells one fill rule from the other,
     // and the open end tells one cap from another.
-    const std::string path =
-        Joined({"<path d='M6 4h20v10h-20z M10 6h8v6h-8z M32 4v8' class='a' ", std::string(c.rest), "/>"});
+    const std::string path = Joined({"<path d='M6 4h20v10h-20z M10 6h8v6h-8z M32 4v8' class='a' ", c.rest, "/>"});
     const Drawing plain = DrawBody(path);
     const Drawing right = DrawBody(Joined({"<style>.a{", good, "}</style>", path}));
     ASSERT_NE(right.gray, plain.gray) << good;
@@ -2505,7 +2857,8 @@ TEST(SvgRender, ATransformOfNoneMovesNothing) {
     // It is not too late for one that moves nothing, once the renderer draws
     // the shape's data as it arrives.
     const std::string longData = "M0 0h4v4h-4z" + std::string(2 * SvgRenderer::kHeldPathData, ' ');
-    const Drawing late = DrawBody(Joined({"<path d='", longData, "' ", transform, "/>"}));
+    const Drawing late =
+        Draw(Svg(40, 20, Joined({"<path d='", longData, "' ", transform, "/>"})), 40, 20, 0, SIZE_MAX, 0);
     EXPECT_TRUE(late.IsBox(0, 0, 4, 4, kBlack)) << none;
     EXPECT_EQ(late.report.leftOut, 0u) << none;
   }
@@ -2946,8 +3299,8 @@ TEST(SvgRender, ACallStylesOneStopAtTheMost) {
   for (std::size_t stop = 0; stop < SvgRenderer::kMostStops; ++stop) {
     stops += "<stop class='a'/>";
   }
-  const std::string body = "<style>.a{stop-color:#808080}</style>" + Gradient("href='#none'", stops) +
-                           "<rect class='a' width='40' height='4' fill='url(#g)'/>";
+  const std::string body = "<style>.a{stop-color:#808080}</style><linearGradient id='base'/>" +
+                           Gradient("href='#base'", stops) + "<rect class='a' width='40' height='4' fill='url(#g)'/>";
   for (const std::size_t piece : {SIZE_MAX, std::size_t{1}, std::size_t{7}}) {
     const Drawing drawing = Draw(Svg(40, 20, body), 40, 20, 0, piece);
     EXPECT_TRUE(drawing.IsBox(0, 0, 40, 4, 0x80)) << piece;
@@ -3018,10 +3371,113 @@ TEST(SvgRender, AGradientInheritsWhatItDoesNotSetFromTheOneItNames) {
   EXPECT_TRUE(GradedAs(drawing, 20, 0, 40, 20, [](double, double) { return 128.0; }));
 }
 
+TEST(SvgRender, AGradientInheritsFromALaterGradientAndFromARadialOne) {
+  // `g` takes its stops from one gradient, or through another, and sets the
+  // rest itself.
+  const std::string stops(kBlackToWhite);
+  const std::string_view shape = "<rect width='40' height='20' fill='url(#g)'/>";
+  const Drawing wanted = DrawBody("<linearGradient id='g' x2='.5' spreadMethod='reflect'>" + stops +
+                                  "</linearGradient>" + std::string(shape));
+  ASSERT_EQ(wanted.report.leftOut, 0u);
+  ASSERT_LT(wanted.At(2, 2), wanted.At(18, 2));
+  const std::string g = "<linearGradient id='g' x2='.5' spreadMethod='reflect' href='#s'/>";
+  const std::string linear = "<linearGradient id='s'>" + stops + "</linearGradient>";
+  const std::string radial = "<radialGradient id='s' cx='.2' r='9' fx='3'>" + stops + "</radialGradient>";
+  const std::string through = "<radialGradient id='s' xlink:href='#t'/>";
+  const std::string last = "<linearGradient id='t'>" + stops + "</linearGradient>";
+  for (const std::string& gradients :
+       {Joined({linear, g}), Joined({g, linear}), Joined({radial, g}), Joined({g, radial}), Joined({last, through, g}),
+        Joined({last, g, through}), Joined({through, last, g}), Joined({g, last, through})}) {
+    for (const std::string& around : {std::string("<defs>GRADIENTS</defs>"), std::string("GRADIENTS")}) {
+      std::string body = around;
+      body.replace(body.find("GRADIENTS"), 9, gradients);
+      const std::string file = Svg(40, 20, body + std::string(shape));
+      for (const std::size_t piece : {SIZE_MAX, std::size_t{1}, std::size_t{7}}) {
+        const Drawing drawing = Draw(file, 40, 20, 0, piece);
+        EXPECT_EQ(drawing.gray, wanted.gray) << gradients;
+        EXPECT_EQ(drawing.report.leftOut, 0u) << gradients;
+      }
+    }
+  }
+  // What each inherits, besides its stops: its ends, its units, its transform
+  // and its spread, unless it sets them. `cx` and the rest are not ends, and
+  // the ends that a radial gradient names are not its own.
+  struct Case {
+    std::string_view named;
+    std::string_view same;
+  };
+  const Case cases[] = {
+      {.named = "<linearGradient id='s' x1='.2' y2='1' gradientTransform='rotate(20)'>STOPS</linearGradient>",
+       .same = "<linearGradient id='g' x1='.2' y2='1' x2='.7' gradientTransform='rotate(20)'>STOPS</linearGradient>"},
+      {.named = "<linearGradient id='s' gradientUnits='userSpaceOnUse' x1='5' x2='9'>STOPS</linearGradient>",
+       .same = "<linearGradient id='g' gradientUnits='userSpaceOnUse' x1='5' x2='.7'>STOPS</linearGradient>"},
+      {.named = "<radialGradient id='s' x1='.2' y2='1' spreadMethod='repeat' gradientTransform='scale(.4)'>STOPS"
+                "</radialGradient>",
+       .same = "<linearGradient id='g' x2='.7' spreadMethod='repeat' gradientTransform='scale(.4)'>STOPS"
+               "</linearGradient>"},
+      {.named = "<radialGradient id='s' gradientUnits='userSpaceOnUse'>STOPS</radialGradient>",
+       .same = "<linearGradient id='g' gradientUnits='userSpaceOnUse' x2='.7'>STOPS</linearGradient>"},
+  };
+  const auto draw = [&stops, &shape](std::string gradients) {
+    for (std::size_t at = gradients.find("STOPS"); at != std::string::npos; at = gradients.find("STOPS")) {
+      gradients.replace(at, 5, stops);
+    }
+    const Drawing drawing = DrawBody(gradients + std::string(shape));
+    EXPECT_EQ(drawing.report.leftOut, 0u) << gradients;
+    return drawing.gray;
+  };
+  const std::string inherits = "<linearGradient id='g' x2='.7' href='#s'/>";
+  for (const Case& one : cases) {
+    const std::vector<std::uint8_t> same = draw(std::string(one.same));
+    EXPECT_EQ(draw(std::string(one.named) + inherits), same) << one.named;
+    EXPECT_EQ(draw(inherits + std::string(one.named)), same) << one.named;
+  }
+}
+
+TEST(SvgRender, FollowsOneLaterGradientAndReportsWhatItDoesNotFind) {
+  const std::string stops(kBlackToWhite);
+  const std::string_view shape = "<rect width='40' height='20' fill='url(#g)'/>";
+  const auto draw = [&shape](const std::string& before, std::string_view after = "") {
+    return DrawBody(before + std::string(shape) + std::string(after));
+  };
+  // A gradient whose stops are two later gradients away, one that refers to
+  // itself, directly or through another, one that refers to nothing, and one
+  // that refers to a gradient after the shape: none has any stops.
+  const std::string g = "<linearGradient id='g' href='#s'/>";
+  const std::string last = "<linearGradient id='t'>" + stops + "</linearGradient>";
+  for (const std::string& gradients :
+       {Joined({g, "<linearGradient id='s' href='#t'/>", last}), std::string("<linearGradient id='g' href='#g'/>"),
+        Joined({g, "<linearGradient id='s' href='#g'/>"}), g,
+        Joined({g, "<pattern id='s'><rect width='1' height='1'/></pattern>"})}) {
+    const Drawing drawing = draw(gradients);
+    EXPECT_EQ(drawing.Covered(), 0.0) << gradients;
+    EXPECT_EQ(drawing.report.leftOut, Bits({SvgLeftOut::kPaintServer})) << gradients;
+    EXPECT_EQ(drawing.mostLooksInACall, 2u) << gradients;
+  }
+  const Drawing late = draw(g, "<linearGradient id='s'>" + stops + "</linearGradient>");
+  EXPECT_EQ(late.Covered(), 0.0);
+  EXPECT_EQ(late.report.leftOut, Bits({SvgLeftOut::kPaintServer}));
+  // One with its own stops is drawn as if it referred to nothing.
+  const Drawing own = draw("<linearGradient id='g' href='#s'>" + stops + "</linearGradient>");
+  EXPECT_EQ(own.gray, draw("<linearGradient id='g'>" + stops + "</linearGradient>").gray);
+  EXPECT_EQ(own.report.leftOut, Bits({SvgLeftOut::kPaintServer}));
+  // A `use` finds the element it names in one call, and the shape finds the
+  // gradient that its own refers to in another.
+  const Drawing used =
+      DrawBody("<style>.a{opacity:1}</style>" + g + "<linearGradient id='s'>" + stops +
+               "</linearGradient><defs><rect id='r' class='a' width='40' height='20' fill='url(#g)'/></defs>"
+               "<use href='#r' fill='url(#g)'/>");
+  EXPECT_EQ(used.gray, draw("<linearGradient id='g'>" + stops + "</linearGradient>").gray);
+  EXPECT_EQ(used.report.leftOut, 0u);
+  EXPECT_EQ(used.mostLooksInACall, SvgRenderer::kMostLooksPerStep);
+}
+
 TEST(SvgRender, ReportsAGradientThatIsMissingOrNotLinear) {
   for (const std::string_view body :
        {"<rect width='4' height='4' fill='url(#g)'/><defs><linearGradient id='g'/></defs>",
         "<defs><radialGradient id='g'><stop/></radialGradient></defs><rect width='4' height='4' fill='url(#g)'/>",
+        "<defs><linearGradient id='s'><stop/></linearGradient><radialGradient id='g' href='#s'/></defs>"
+        "<rect width='4' height='4' fill='url(#g)'/>",
         "<defs><pattern id='g'><rect width='1' height='1'/></pattern></defs><rect width='4' height='4' "
         "fill='url(#g)'/>"}) {
     const Drawing drawing = DrawBody(body);
@@ -3285,9 +3741,11 @@ TEST(SvgRender, DrawsWhatComesBeforeAnError) {
        {std::string(), std::string("<rect x='20' width='4' hei"), std::string("<path d='M20 0h4v4h-4"),
         "<path d='" + longData, "<path d='" + longData + "'", std::string("</g>")}) {
     for (const std::size_t stripRows : {std::size_t{0}, std::size_t{3}}) {
-      const Drawing truncated = Draw(start + rest, 40, 20, stripRows, 7);
-      EXPECT_EQ(truncated.status, SvgStatus::kTruncated) << rest.substr(0, 30);
-      EXPECT_EQ(truncated.Covered(), 32.0) << rest.substr(0, 30);
+      for (const std::size_t definitions : {std::size_t{0}, std::size_t{8192}}) {
+        const Drawing truncated = Draw(start + rest, 40, 20, stripRows, 7, definitions);
+        EXPECT_EQ(truncated.status, SvgStatus::kTruncated) << rest.substr(0, 30);
+        EXPECT_EQ(truncated.Covered(), 32.0) << rest.substr(0, 30);
+      }
     }
   }
   // Once it has failed, the renderer consumes whatever else it is given, and
@@ -3309,7 +3767,8 @@ TEST(SvgRender, DrawsTheLastWholeShapeOfAFileThatEndsAtItsTag) {
   for (const std::string& last :
        {std::string("<path d='M10 0h4v4h-4z'/>"), std::string("<path d='M10 2h4' stroke='#000' stroke-width='4'/>"),
         std::string("<path d='M10 0h2v4h-2z' stroke='none'/><path d='M12 0h2v4h-2z'/>"),
-        std::string("<use href='#a'/>"), "<path d='" + longData + "'/>"}) {
+        std::string("<use href='#a'/>"), "<path d='" + longData + "'/>",
+        "<path d='" + longData + "' transform='scale(1)' stroke='#000' stroke-width='0'/>"}) {
     for (const std::size_t piece : {SIZE_MAX, std::size_t{1}, std::size_t{7}}) {
       const Drawing drawing = Draw(defs + last, 40, 20, 0, piece);
       EXPECT_EQ(drawing.status, SvgStatus::kTruncated) << last.substr(0, 60) << " in pieces of " << piece;
@@ -3411,6 +3870,35 @@ TEST(SvgRender, ACallDoesNoMoreThanItsBound) {
   EXPECT_GT(calls, (4160 / 17) + 600 + (6000 / 16));
   EXPECT_EQ(renderer.Report().commands, 4001u + 161u + (300 * 16));
   EXPECT_EQ(renderer.Report().shapes, 602u);
+}
+
+TEST(SvgRender, ACallReadsNoMoreHeldPathDataThanItsBound) {
+  // Path data that is nearly all space has few commands to stop a call, so the
+  // bound on the bytes that a call reads must stop it.
+  const std::size_t size = 20000;
+  const std::string file =
+      Svg(40, 20, "<path d='M2 2h9v9" + std::string(size, ' ') + "h-9z' fill='#888' stroke='#000'/>");
+  std::vector<std::uint8_t> gray(std::size_t{40} * 20, kWhite);
+  std::vector<std::int16_t> cells(Filler::CellsFor(40, 20));
+  std::vector<std::uint8_t> kept(24576);
+  Filler filler;
+  ASSERT_TRUE(filler.Begin(gray, 40, 0, cells));
+  SvgRenderer renderer;
+  renderer.KeepDefinitionsIn(kept);
+  renderer.Begin(&filler, Pixels(40), Pixels(20));
+  std::size_t callsOnHeld = 0;
+  for (std::string_view bytes = file; !bytes.empty();) {
+    const std::size_t taken = renderer.Step(bytes);
+    callsOnHeld += taken == 0 ? 1 : 0;
+    bytes.remove_prefix(taken);
+  }
+  EXPECT_EQ(renderer.Finish(), SvgStatus::kOk);
+  EXPECT_EQ(renderer.Report().leftOut, 0u);
+  EXPECT_EQ(renderer.Report().shapes, 1u);
+  EXPECT_EQ(renderer.Report().strokes, 1u);
+  // It read the data once for the fill and once for the stroke.
+  EXPECT_GE(callsOnHeld, 2 * (size / SvgRenderer::kHeldPathData));
+  EXPECT_LE(callsOnHeld, 2 * ((size / SvgRenderer::kHeldPathData) + 2));
 }
 
 TEST(SvgRender, ACallStrokesNoMoreThanItsBound) {
@@ -3606,13 +4094,15 @@ TEST(SvgRender, StrokesLongPathDataAsItArrivesIfItHasAStrokeAndNoFill) {
   ASSERT_GT(data.size(), 4 * SvgRenderer::kHeldPathData);
   const std::string file =
       Svg(40, 20, "<path fill='none' stroke='#000' stroke-width='2' stroke-linecap='square' d='" + data + "'/>");
-  const Drawing drawing = Draw(file, 40, 20);
+  const Drawing drawing = Draw(file, 40, 20, 0, SIZE_MAX, 0);
   EXPECT_EQ(drawing.report.leftOut, 0u);
   EXPECT_EQ(drawing.report.strokes, 1u);
   // A band 36 long and 2 wide, plus its square ends: from 1 to 39.
   EXPECT_NEAR(drawing.Covered(), 38 * 2, 1);
   for (const std::size_t piece : {std::size_t{1}, std::size_t{7}, std::size_t{511}}) {
-    EXPECT_EQ(Draw(file, 40, 20, 3, piece).gray, drawing.gray) << piece;
+    for (const std::size_t definitions : {std::size_t{0}, std::size_t{1500}, std::size_t{8192}}) {
+      EXPECT_EQ(Draw(file, 40, 20, 3, piece, definitions).gray, drawing.gray) << piece << " " << definitions;
+    }
   }
 }
 
@@ -3640,31 +4130,42 @@ TEST(SvgRender, StylesLongPathDataFromTheSheetBeforeItDrawsTheData) {
     EXPECT_EQ(drawing.report.strokes, 1u) << styled;
     EXPECT_EQ(drawing.report.shapes, 0u) << styled;
     EXPECT_EQ(drawing.gray, written.gray) << styled;
-    // The same in any strips and pieces, with no more searches in any call
-    // than a call may make, which Draw() checks.
+    // The same in any strips and pieces, and with room for the rule and not for
+    // the data, with no more searches in any call than a call may make, which
+    // Draw() checks.
     const std::string file = Svg(40, 20, body);
     for (const std::size_t piece : {std::size_t{1}, std::size_t{7}, std::size_t{511}}) {
       EXPECT_EQ(Draw(file, 40, 20, 3, piece).gray, written.gray) << styled << piece;
+      const Drawing arriving = Draw(file, 40, 20, 3, piece, 256);
+      EXPECT_EQ(arriving.gray, written.gray) << styled << piece;
+      EXPECT_EQ(arriving.report.leftOut, 0u) << styled << piece;
     }
   }
-  // A class that the tag names after its data is too late: the renderer was
-  // filling the outline, and reports the stroke that it did not draw.
+  // A class that the tag names after data that the renderer cannot hold is too
+  // late: the renderer was filling the outline, and reports the stroke that it
+  // did not draw. The memory here has room for the rule and not for the data.
   std::string late = "<style>.line RULE<path d='DATA' class='line'/>";
   late.replace(late.find("RULE"), 4, rule);
   late.replace(late.find("DATA"), 4, data);
-  const Drawing drawing = DrawBody(late);
+  EXPECT_EQ(DrawBody(late).gray, written.gray);
+  const Drawing drawing = Draw(Svg(40, 20, late), 40, 20, 0, SIZE_MAX, 256);
+  EXPECT_EQ(drawing.report.rules, 1u);
   EXPECT_EQ(drawing.report.leftOut, Bits({SvgLeftOut::kStroke}));
   EXPECT_EQ(drawing.Covered(), 0.0);
 }
 
-TEST(SvgRender, FillsOrStrokesLongPathDataAndReportsWhatItDoesNotDraw) {
+TEST(SvgRender, FillsOrStrokesPathDataThatItCannotHoldAndReportsWhatItDoesNotDraw) {
   std::string data = "M2 2";
   for (int step = 0; step < 300; ++step) {
     data += "l.1 .05";
   }
   data += "V18H2Z";
+  // The memory has room for a rule and not for the data.
+  const auto draw = [&data](std::string_view body) {
+    return Draw(Svg(40, 20, WithData(body, data)), 40, 20, 0, SIZE_MAX, 256);
+  };
   // Filled and stroked: the renderer fills it.
-  const Drawing both = DrawBody("<path stroke='#000' d='" + data + "'/>");
+  const Drawing both = draw("<path stroke='#000' d='DATA'/>");
   EXPECT_EQ(both.report.leftOut, Bits({SvgLeftOut::kStroke}));
   EXPECT_EQ(both.report.shapes, 1u);
   EXPECT_EQ(both.report.strokes, 0u);
@@ -3674,22 +4175,20 @@ TEST(SvgRender, FillsOrStrokesLongPathDataAndReportsWhatItDoesNotDraw) {
        {"<path fill='none' stroke='#000' d='DATA' stroke-width='3'/>",
         "<style>.wide { stroke-width: 3 }</style><path fill='none' stroke='#000' d='DATA' class='wide'/>",
         "<path fill='none' d='DATA' stroke='#000'/>"}) {
-    std::string body(late);
-    body.replace(body.find("DATA"), 4, data);
-    const Drawing drawing = DrawBody(body);
+    const Drawing drawing = draw(late);
     EXPECT_EQ(drawing.report.leftOut, Bits({SvgLeftOut::kStroke})) << late;
     EXPECT_EQ(drawing.report.strokes, 0u) << late;
     EXPECT_EQ(drawing.Covered(), 0.0) << late;
   }
   // Nor is a fill that is set after the data of an outline that is being
   // stroked.
-  const Drawing lateFill = DrawBody("<path stroke='#000' fill='none' d='" + data + "' style='fill:#000'/>");
+  const Drawing lateFill = draw("<path stroke='#000' fill='none' d='DATA' style='fill:#000'/>");
   EXPECT_EQ(lateFill.report.leftOut, Bits({SvgLeftOut::kStroke}));
   EXPECT_EQ(lateFill.report.shapes, 0u);
   EXPECT_EQ(lateFill.report.strokes, 1u);
 }
 
-TEST(SvgRender, ReadsShortPathDataOnceForTheFillAndAgainForTheStroke) {
+TEST(SvgRender, ReadsHeldPathDataOnceForTheFillAndAgainForTheStroke) {
   const std::string data = "M4 4C10 0 20 20 30 4V16H4Z";
   const Drawing drawing =
       DrawBody("<path d='" + data + "' fill='#ccc' stroke='#000' stroke-width='2' stroke-dasharray='3 1'/>");

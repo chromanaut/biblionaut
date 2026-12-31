@@ -13,6 +13,7 @@ The drawing viewer has one file for all its drawings, `/.biblionaut/drawing-pict
 The cache stores a picture at the size it is shown and in the panel's levels, with each pixel's level packed into 1, 2, 4, or 8 bits, row after row.
 It finds a picture by its key: the path of the file it was made from, that file's size and last-modified time, the picture's own width and height, the levels, the picture's orientation on the panel, and the number of its list (below).
 If the file has changed since, its key no longer matches.
+The key does not record which firmware made the picture, so a stored picture stays as it is when a later firmware would draw the same file differently.
 
 With the X4's panel in its reading orientation, the drawing viewer stores a drawing in the panel's orientation, so a 480-by-800 page is 800 by 480 in the cache, 47 KB at one bit per pixel, and for a drawing narrower than the page, the viewer stores only the drawing's own part.
 It stores a picture in the page's orientation, with its rows in the order they come from the file, which is also the order in which the viewer writes its strips when it shows the picture again.

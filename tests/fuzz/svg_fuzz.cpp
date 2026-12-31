@@ -38,6 +38,9 @@
 //     plus what it was reading when it reached that limit;
 //   - whatever the memory for definitions held before a pass changes
 //     nothing: the target fills it with different bytes before each pass;
+//   - where that memory has room for the whole file besides what the renderer
+//     keeps in it, the renderer holds every outline's data until its tag ends,
+//     so no transform comes too late;
 //   - once the file has failed, the renderer consumes whatever else it is
 //     passed and does nothing with it, and the offset of the error is not
 //     past the file's end;
@@ -75,6 +78,7 @@ using bn::draw::Fixed;
 using bn::draw::kFixedOne;
 using bn::draw::SpoolStatus;
 using bn::draw::SpoolWriter;
+using bn::draw::SvgLeftOut;
 using bn::draw::SvgRenderer;
 using bn::draw::SvgReport;
 using bn::draw::SvgSize;
@@ -259,6 +263,13 @@ Reading Read(SvgRenderer& renderer, Filler* filler, std::string_view file, std::
   BN_FUZZ_CHECK(reading.report.kept <= file.size(), "more is kept of a file than it holds");
   BN_FUZZ_CHECK(reading.report.reused <= SvgRenderer::kMostReused + (SvgRenderer::kDeepestUse * room.Size()),
                 "more was read again than the most that may be");
+  // The renderer makes at most a record for each element and each rule, and no
+  // record is larger than the longest rule's.
+  const std::uint64_t records = (std::uint64_t{reading.report.elements} + reading.report.rules) *
+                                (SvgRenderer::kBytesPerDefinition + SvgRenderer::kLongestRule);
+  BN_FUZZ_CHECK(reading.report.kept + records + file.size() + SvgRenderer::kHeldSpare > room.Size() ||
+                    !reading.report.Has(SvgLeftOut::kLateTransform),
+                "a transform came too late with memory free for the path data before it");
   if (!reading.leftOff) {
     BN_FUZZ_CHECK(reading.status != SvgStatus::kOk || reading.size.known,
                   "a file was read as a drawing and its size is not known");

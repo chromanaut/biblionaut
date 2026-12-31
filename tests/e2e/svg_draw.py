@@ -314,8 +314,9 @@ def inverted(matrix: tuple) -> tuple | None:
     return (d / det, -b / det, -c / det, a / det, (c * f - d * e) / det, (b * e - a * f) / det)
 
 
-def a_drawing(rng: random.Random, sheet_inside: bool = False) -> dict:
-    """A whole drawing: its size or view box, and its contents."""
+def a_drawing(rng: random.Random, sheet_inside: bool = False, base_last: bool = False) -> dict:
+    """A whole drawing: its size or view box, and its contents. With `base_last`, a gradient that inherits from another
+    comes before it in the file."""
     drawing: dict = {"name": "svg", "paint": {}, "children": [], "root": True}
     across, down = float(rng.randrange(30, 80)), float(rng.randrange(20, 60))
     if rng.random() < 0.7:
@@ -351,10 +352,11 @@ def a_drawing(rng: random.Random, sheet_inside: bool = False) -> dict:
         gradients.append(a_gradient(rng, "g0", across, down, None))
         if rng.random() < 0.5:
             gradients.append(a_gradient(rng, "g1", across, down, gradients[0]))
+        in_order = gradients[::-1] if base_last else gradients
         if rng.random() < 0.5:
-            drawing["children"].insert(0, {"name": "defs", "paint": {}, "children": list(gradients)})
+            drawing["children"].insert(0, {"name": "defs", "paint": {}, "children": list(in_order)})
         else:
-            drawing["children"][0:0] = gradients
+            drawing["children"][0:0] = in_order
     # A style sheet, before everything else: rules for classes and for element names.
     if rng.random() < 0.6:
         rules = []
@@ -482,8 +484,9 @@ def written_gradient(rng: random.Random, gradient: dict, indent: str) -> str:
     return text + indent + "</linearGradient>\n"
 
 
-def written(rng: random.Random, element: dict, indent: str = "") -> str:
-    """An element and its contents, written in one of the many forms SVG allows."""
+def written(rng: random.Random, element: dict, indent: str = "", long_data: bool = False) -> str:
+    """An element and its contents, written in one of the many forms SVG allows. With `long_data`, most path data has so
+    much space in it that bn-svg cannot hold it inside its renderer."""
     if element["name"] == "style":
         return indent + "<style type='text/css'>" + written_rules(rng, element["rules"]) + "</style>\n"
     if element["name"] == "linearGradient":
@@ -551,13 +554,15 @@ def written(rng: random.Random, element: dict, indent: str = "") -> str:
         quote = rng.choice("'\"")
         if name == "d" and rng.random() < 0.2:
             value = value.replace(" ", "&#32;", 1)
+        if name == "d" and long_data and rng.random() < 0.8:
+            value = value.replace(" ", " " * rng.randrange(100, 400))
         text += rng.choice([" ", "  ", "\n" + indent + "    "]) + name + rng.choice(["=", " = "]) + quote + value + quote
     children = element.get("children")
     if children is None:
         return text + rng.choice(["/>", " />", f"></{element['name']}>"]) + "\n"
     text += ">\n"
     for child in children:
-        text += written(rng, child, indent + "  ")
+        text += written(rng, child, indent + "  ", long_data)
     for extra, _ in element.get("extras", []):
         text += indent + "  " + extra + "\n"
     return text + indent + f"</{element['name']}>\n"
@@ -908,14 +913,18 @@ def draw(tool: str, work: Path, file: str | bytes, *options: str):
     return result, summary, left_out, pixels
 
 
-def check_drawing(tool: str, work: Path, rng: random.Random, number_of: int, sheet_inside: bool = False) -> tuple:
+def check_drawing(tool: str, work: Path, rng: random.Random, number_of: int, sheet_inside: bool = False,
+                  long_data: bool = False) -> tuple:
     """Checks one drawing. Returns how many of its pixels the test compared, how many it left out, the largest
     difference, and how much the drawing exercised what the test is for: uses, pixels with something clipped, pixels
     with something showing beyond the edges of an `svg` that allows it, `svg` elements that are rotated or skewed,
     shapes styled by a sheet, pixels of gradients, pixels of strokes, and shapes styled by a sheet inside `defs`.
-    With `sheet_inside`, a drawing that has both a sheet and a `defs` puts the sheet inside the `defs`."""
-    drawing = a_drawing(rng, sheet_inside)
-    file = ("<?xml version='1.0' encoding='UTF-8'?>\n" if number_of % 2 else "") + written(rng, drawing)
+    With `sheet_inside`, a drawing that has both a sheet and a `defs` puts the sheet inside the `defs`. With
+    `long_data`, the file writes path data at a length that bn-svg holds in its memory for definitions, and a gradient
+    before the one it inherits from."""
+    drawing = a_drawing(rng, sheet_inside, base_last=long_data)
+    file = (("<?xml version='1.0' encoding='UTF-8'?>\n" if number_of % 2 else "")
+            + written(rng, drawing, long_data=long_data))
     width, height = rng.randrange(30, 49), rng.randrange(24, 37)
     # bn-svg flattens curves finely, so that the comparison tests where things are placed and how they are painted.
     options = ["--width", str(width), "--height", str(height), "--tolerance", "0.02"]
@@ -1046,11 +1055,14 @@ def main() -> int:
         rng = random.Random(20261116)
         drawings, compared, unsure, worst = 0, 0, 0, 0.0
         uses, cut, uncut, turned, styled, graded, stroked, from_inside = 0, 0, 0, 0, 0, 0, 0, 0
-        # Forty drawings, and twenty more in which the sheet is inside `defs` wherever a drawing has both.
+        # Forty drawings, twenty more in which the sheet is inside `defs` wherever a drawing has both, and twenty with
+        # long path data.
         inside_rng = random.Random(20261125)
-        for number_of in range(60):
+        long_rng = random.Random(20261231)
+        for number_of in range(80):
             one, left, apart, had = (check_drawing(tool, work, rng, number_of) if number_of < 40 else
-                                     check_drawing(tool, work, inside_rng, number_of, sheet_inside=True))
+                                     check_drawing(tool, work, inside_rng, number_of, sheet_inside=True) if number_of < 60 else
+                                     check_drawing(tool, work, long_rng, number_of, long_data=True))
             drawings, compared, unsure, worst = drawings + (1 if one else 0), compared + one, unsure + left, max(worst, apart)
             uses, cut, uncut, turned = uses + had[0], cut + had[1], uncut + had[2], turned + had[3]
             styled, graded, stroked, from_inside = styled + had[4], graded + had[5], stroked + had[6], from_inside + had[7]

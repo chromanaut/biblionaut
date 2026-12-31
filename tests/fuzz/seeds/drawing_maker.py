@@ -23,6 +23,8 @@ def make() -> None:
     for number, (name, data) in enumerate(drawings[:30]):
         width, height = shapes[number % len(shapes)]
         seed(name, data[2:], width, height, level=number % 8, read=number % 4, cells=(1 if number % 3 == 1 else 0))
+    held = dict(drawings)["long-path-data-held-until-its-tag-ends"][2:]
+    seed("long-path-data-held-until-its-tag-ends", held, 159, 105, read=1)
     drawing = drawings[0][1][2:]
     # Six rows per band give this drawing 18 chunks, past the store's limit of 16.
     seed("a-store-that-fails", drawing, 159, 159, cells=2, fails=True)

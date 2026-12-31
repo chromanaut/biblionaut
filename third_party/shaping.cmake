@@ -13,7 +13,7 @@ endfunction()
 
 bn_shaping_source(harfbuzz "https://github.com/harfbuzz/harfbuzz/releases/download/13.0.1/harfbuzz-13.0.1.tar.xz"
                   3553d943401c34ab9b8c75f35cdb8452ca660233b0e9d4a22395ce5245484bd7)
-bn_shaping_source(sheenbidi "https://codeload.github.com/Tehreer/SheenBidi/tar.gz/refs/tags/v2.9.0"
+bn_shaping_source(sheenbidi "https://github.com/Tehreer/SheenBidi/archive/refs/tags/v2.9.0.tar.gz"
                   e90ae142c6fc8b94366f3526f84b349a2c10137f87093db402fe51f6eace6d13)
 add_library(bn_harfbuzz STATIC "${harfbuzz_SOURCE_DIR}/src/harfbuzz.cc")
 target_compile_definitions(bn_harfbuzz PRIVATE HB_TINY HB_CUSTOM_MALLOC HAVE_STDBOOL_H)

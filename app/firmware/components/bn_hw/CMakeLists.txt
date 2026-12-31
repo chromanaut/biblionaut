@@ -235,11 +235,13 @@ if(BN_BOARD STREQUAL "papers3")
   target_compile_definitions(${COMPONENT_LIB} PRIVATE BN_PAPERS3_PANEL=$<BOOL:${BN_PAPERS3_PANEL}>)
 endif()
 
-# The Metalio E-Ink 4 Plus's display driver, the measurement of its panel's
-# VCOM, and the VCOM the driver sets (app/firmware/CMakeLists.txt).
+# The Metalio E-Ink 4 Plus's display driver, whether it has a front light, the
+# measurement of its panel's VCOM, and the VCOM the driver sets
+# (app/firmware/CMakeLists.txt).
 if(BN_BOARD STREQUAL "metalio4plus")
   target_compile_definitions(${COMPONENT_LIB} PRIVATE
     BN_METALIO4PLUS_PANEL=$<BOOL:${BN_METALIO4PLUS_PANEL}>
+    BN_METALIO4PLUS_LIGHT=$<BOOL:${BN_METALIO4PLUS_LIGHT}>
     BN_METALIO4PLUS_MEASURE_VCOM=$<BOOL:${BN_METALIO4PLUS_MEASURE_VCOM}>
     BN_METALIO4PLUS_VCOM_MV=${BN_METALIO4PLUS_VCOM_MV})
 endif()

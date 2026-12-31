@@ -17,6 +17,7 @@
 #include "hw/touch_contact.h"
 #include "metalio4plus/board.h"
 #include "metalio4plus/input.h"
+#include "metalio4plus/light.h"
 #include "metalio4plus/touch.h"
 #include "parts/point_touch.h"
 
@@ -205,7 +206,9 @@ class Metalio4PlusInput final : public PolledInput {
   LookAgain look_;
   bool touchFound_ = false;
   bool touchMissed_ = false;  // A look has not found it.
-  DebouncedMenuKey menuKey_{true};
+  // The board starts the light, if it has one, before anything makes the input
+  // (BringUpBoard()).
+  DebouncedMenuKey menuKey_{Metalio4PlusLight() != nullptr};
   TouchContact contact_{Gate()};
   DrawnKeyTouch finger_{kMetalio4PlusTouch};
   MotorPulse buzz_{kTouchBuzzUs};

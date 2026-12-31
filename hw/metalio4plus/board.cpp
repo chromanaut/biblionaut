@@ -23,6 +23,7 @@
 #include "esp32/bring_up.h"
 #include "esp32/crash_action.h"
 #include "hw/platform.h"
+#include "metalio4plus/light.h"
 #include "metalio4plus/panel.h"
 #include "metalio4plus/panel_lines.h"
 #include "metalio4plus/power.h"
@@ -342,6 +343,14 @@ void SayPower() noexcept {
                  charger.setUp ? "set up as the maker's firmware sets it up" : "its setup failed");
 }
 
+// Only a device whose menu has no Light has this line.
+void SayNoLight() noexcept {
+  if (Metalio4PlusLight() == nullptr) {
+    esp_rom_printf("Metalio 4 Plus: front light: %s\n",
+                   BN_METALIO4PLUS_LIGHT != 0 ? "its PWM did not start" : "none, as this firmware was built");
+  }
+}
+
 void SayBoot() noexcept {
   gpio_config_t config = {};
   config.pin_bit_mask = 1ULL << unsigned{std::to_underlying(kPinBoot)};
@@ -511,6 +520,7 @@ void SayMetalio4PlusBoard() noexcept {
   SayI2cMotion(kBoard, bus);
   SayTouch();
   SayPower();
+  SayNoLight();
   SayBoot();
   SayPsram(kBoard);
 }

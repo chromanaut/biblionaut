@@ -5,6 +5,7 @@
 #include <string>
 
 #include "core/input.h"
+#include "core/light.h"
 #include "metalio4plus/board.h"
 #include "metalio4plus/light.h"
 #include "metalio4plus/power.h"
@@ -264,5 +265,6 @@ LightSleepTry LightSleepUntilExpanderChanges() noexcept {
 }
 
 void HoldMetalio4PlusLightLow() noexcept {}
+core::Light* Metalio4PlusLight() noexcept { return nullptr; }
 
 }  // namespace bn::hw

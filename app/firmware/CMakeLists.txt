@@ -387,6 +387,15 @@ option(BN_METALIO4PLUS_PANEL "Metalio E-Ink 4 Plus: drive the panel, as the disp
 if(BN_METALIO4PLUS_PANEL AND NOT BN_BOARD STREQUAL "metalio4plus")
   message(FATAL_ERROR "BN_METALIO4PLUS_PANEL is for the Metalio E-Ink 4 Plus (BN_BOARD=metalio4plus) alone")
 endif()
+# Whether the device has a front light. Metalio sells the E-Ink 4 Plus with one
+# and without, and the firmware cannot tell which it runs on
+# (docs/metalio4plus.md, The front light). For a device without one:
+#
+#   tools/idf --board metalio4plus -DBN_METALIO4PLUS_LIGHT=OFF build
+option(BN_METALIO4PLUS_LIGHT "Metalio E-Ink 4 Plus: the device has a front light" ON)
+if(NOT BN_METALIO4PLUS_LIGHT AND NOT BN_BOARD STREQUAL "metalio4plus")
+  message(FATAL_ERROR "BN_METALIO4PLUS_LIGHT is for the Metalio E-Ink 4 Plus (BN_BOARD=metalio4plus) alone")
+endif()
 # The measurement of that panel's VCOM (docs/metalio4plus.md, Measuring
 # VCOM): at start, before the application, once a volume key is pressed. It
 # switches on the panel's high voltages: flash it only with its owner

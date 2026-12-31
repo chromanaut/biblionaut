@@ -29,10 +29,10 @@
 // which only the X4's and the X3's controller checks use, so that controller
 // is absent too.
 //
-// Its power port is the one in metalio4plus/power.h, its front light the one
-// in metalio4plus/light.h, and the switch for its vibration motor
-// (SystemHaptics()) is in metalio4plus/input.cpp, beside the input that
-// buzzes the motor.
+// Its power port is the one in metalio4plus/power.h, its front light, if the
+// device has one, the one in metalio4plus/light.h, and the switch for its
+// vibration motor (SystemHaptics()) is in metalio4plus/input.cpp, beside the
+// input that buzzes the motor.
 
 namespace bn::hw {
 
@@ -77,7 +77,7 @@ const DeviceConfig& SystemDevice() noexcept {
 // light starts off (metalio4plus/light.h).
 void BringUpBoard() noexcept {
   (void)Metalio4PlusPower().Start();
-  (void)StartMetalio4PlusLight();
+  (void)StartMetalio4PlusLight(/*fitted=*/BN_METALIO4PLUS_LIGHT != 0);
   SayMetalio4PlusBoard();
 #if BN_METALIO4PLUS_MEASURE_VCOM
   MeasureMetalio4PlusVcom();

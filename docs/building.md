@@ -551,6 +551,7 @@ A T5 firmware built with `-DBN_T5_PANEL=ON` drives its panel as the display; fla
 `-DBN_T5_LIGHT=PERCENT` starts the T5's front light at that percentage of its full current ([The light](t5.md#the-light)).
 A PaperS3 firmware built with `-DBN_PAPERS3_PANEL=ON` drives its panel as the display; flash it only while its owner watches ([The panel](papers3.md#the-panel)).
 A Metalio E-Ink 4 Plus firmware built with `-DBN_METALIO4PLUS_PANEL=ON` drives its panel as the display; flash it only while its owner watches ([The panel](metalio4plus.md#the-panel)).
+For an E-Ink 4 Plus without a front light, add `-DBN_METALIO4PLUS_LIGHT=OFF` ([The front light](metalio4plus.md#the-front-light)).
 
 Someone can put an ESP32-S3 into its download mode by hand, by holding its BOOT button while pressing its reset button.
 The chip can then keep starting in that mode after every restart over USB, including the restart that flashing makes, whatever mode the restart requests.

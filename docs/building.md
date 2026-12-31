@@ -294,7 +294,7 @@ The same firmware detects the X4 or X3 at startup.
 ### Flash the firmware and fonts
 
 Connect the reader over USB and run `tools/device-port --list`.
-Identify the intended device and replace `PORT` in both commands with its serial port from the last column.
+Identify the intended device and replace `PORT` in both commands with its serial port from the third column.
 You can also use a [configured device name](#which-device) instead of a port.
 
 ```sh
@@ -471,24 +471,46 @@ So two safeguards keep each panel from receiving what is meant for the other.
 
 **Flashing goes to a named device.**
 `tools/device-port` finds a device's port by the device's name, from a list kept outside the repository, because the list names the builder's own hardware: `~/.config/biblionaut/devices`, or the file that `$BN_DEVICES` names.
-Each line holds a name and the MAC address that the chip's USB serial unit reports as its serial number (esptool's `chip-id` prints it).
+Each line holds a name, the MAC address that the chip's USB serial unit reports as its serial number (esptool's `chip-id` prints it), and the device's board.
 The [About list](book-menu.md#about) in the book viewer's menu shows the same number.
+The board is the name that `--board` takes, `xteink` for an X4 or an X3 ([Other boards](#other-boards)), and a line may leave it out.
 Here and below, made-up addresses stand in for real ones:
 
 ```
-x4 02:00:00:00:00:04
-x3 02:00:00:00:00:03
+x4 02:00:00:00:00:04 xteink
+x3 02:00:00:00:00:03 xteink
+t5 02:00:00:00:00:05 t5
 ```
 
+`tools/device-port` rejects a list that gives one name to two devices, or two names to one device.
+
 `tools/idf --device x4 flash` then flashes the X4, whichever port it is at.
-While more than one device is attached, `tools/idf` rejects any command that reaches a device (flashing, the monitor, erasing) unless `--device` or a port (`-p`, or `ESPPORT`) selects the device:
+While more than one device is attached, `tools/idf` rejects any command that reaches a device (flashing, erasing, the monitor, reading or writing the eFuses, or a core dump) unless `--device` or a port (`-p`, or `ESPPORT`) selects the device:
 
 ```
 $ tools/idf flash
 error: 2 devices are attached; select one with --device NAME (or -p PORT):
-  x4 02:00:00:00:00:04 /dev/cu.usbmodem101
-  x3 02:00:00:00:00:03 /dev/cu.usbmodem1101
+  x4 02:00:00:00:00:04 /dev/cu.usbmodem101 xteink
+  x3 02:00:00:00:00:03 /dev/cu.usbmodem1101 xteink
 ```
+
+With one device attached, a command that names none goes to that device.
+
+`tools/idf` rejects the debuggers (`openocd`, `gdb`, `gdbtui`, and `gdbgui`) while more than one device is attached, even if the command names one.
+OpenOCD looks for a device by its USB vendor and product, which are the same for all of them, and ignores the port.
+
+`tools/idf` also rejects a command that reaches a device whose line gives another board than the one that the command is for, however the command selects the device:
+
+```
+$ tools/idf --board papers3 --device t5 flash
+device-port: /Users/me/.config/biblionaut/devices gives t5, at /dev/cu.usbmodem101, the board 't5', not 'papers3'
+error: this command is for the board papers3; name the device's board with --board, or another device with --device
+```
+
+ESP-IDF rejects only a device with another chip, and four of the boards have an ESP32-S3.
+The board that a command is for is the one that `--board` or `-DBN_BOARD` names, or else the one that the build directory was configured for, or else `xteink`.
+The check covers the monitor as well, because the monitor builds and flashes at a key press (Ctrl-T Ctrl-F).
+Nothing checks the board of a device that is not in the list, or whose line gives no board.
 
 `tools/idf` passes a port, whether `--device` named it or `-p` specified it, to `idf.py` in `ESPPORT` as well as in `-p`.
 ESP-IDF's serial targets read only `ESPPORT`, and `idf.py` sets `ESPPORT` from `-p` for its own actions (`flash`, `monitor`) but not for the project's own targets.
@@ -497,7 +519,17 @@ With `-p` alone, `fonts-flash` would let esptool search for a port, and esptool 
 
 `tools/device-port --list` prints what is attached, and `tools/device-port x3` prints the X3's port, for a script to pass to `bn-trace` or esptool.
 It finds the devices without opening any port: on macOS it reads them from the I/O registry, and on Linux from `/dev/serial/by-id`.
+If it cannot list the devices, it fails, and `tools/idf` then rejects a command that reaches a device unless `-p` or `ESPPORT` gives the port.
+That happens on macOS if `ioreg` fails, and on Linux if `/dev` has a USB serial device (`ttyACM*` or `ttyUSB*`) but no `/dev/serial/by-id`, as in a container or another system where udev does not run.
+A Linux with neither has no serial device attached.
+
+`tools/idf` finds the port before it builds, and flashes that port when the build is done.
+On Linux the port is the device's name in `/dev/serial/by-id`, which holds the device's MAC address, so the flash reaches that device or fails, even if the devices were attached again in another order during the build.
+On macOS a port's name comes from where the device is attached, so another device that someone attaches there during the build gets the flash.
+Leave the cables alone while one command builds and flashes, or build first and flash with a second command.
+
 CTest's `e2e.DevicePort` tests both forms, and the rejections.
+It runs copies of the two scripts in a folder that has no ESP-IDF, and has `tools/idf` print each command instead of running it (`BN_IDF_SHOW=1`), so it reaches no device even if a rejection fails.
 
 **The firmware drives the panel of the device it is in.**
 At start, before anything can drive the panel, the firmware looks on the X3's I2C wires (GPIO 20 and 0) for the three chips that the X3 has and the X4 does not: its fuel gauge, its clock, and its motion sensor (`hw/xteink/board.h`).

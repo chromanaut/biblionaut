@@ -71,9 +71,12 @@ class MemoryLevels final : public LevelController {
       return false;
     }
     std::copy_n(frames_.get(), kFrame, frames_.get() + kFrame);
+    // The reader saves SD records only while the controller is busy.
+    // Allow work on later turns without sleeping or starting a scan.
+    until_ = SystemClock().NowUs() + 250'000;
     return true;
   }
-  bool Busy() noexcept override { return false; }
+  bool Busy() noexcept override { return SystemClock().NowUs() < until_; }
   bool LastSent() const noexcept override { return frames_ != nullptr; }
   bool Sleep() noexcept override {
     frames_.reset();
@@ -81,6 +84,7 @@ class MemoryLevels final : public LevelController {
   }
 
  private:
+  std::uint64_t until_ = 0;
   static constexpr std::size_t kFrame = LevelRowBytes(kPanelSize.width) * kPanelSize.height;
   std::unique_ptr<std::uint8_t[]> frames_;
 };

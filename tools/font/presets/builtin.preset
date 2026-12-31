@@ -1,11 +1,7 @@
-# Keep the interface, emergency fallback and drop-cap outlines.
+# Keep the interface (also the emergency face).
 # Reading faces come from the directory of TrueType files.
 runtime-reading
 sizes 22 30
-outlines capitals
-# Barlow lacks Cyrillic. Supply it and other missing letters for titles
-# and author names before the symbol fonts fill the remaining gaps.
-fallback regular noto/NotoSans-Regular.ttf
 ui regular barlow/Barlow-Regular.ttf
 ui bold barlow/Barlow-Bold.ttf
 ui italic barlow/Barlow-Italic.ttf

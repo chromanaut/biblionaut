@@ -116,7 +116,7 @@ CMake downloads SDL, zlib, and the fonts automatically.
 
 ```bat
 cmake --preset host-release -B build/demo -DBN_DESKTOP_WINDOW=ON -DBN_BUILD_TESTS=OFF
-cmake --build build/demo --target biblionaut-desktop fonts
+cmake --build build/demo --target biblionaut-desktop raster-fonts
 if not exist build\demo-card\books mkdir build\demo-card\books
 copy corpus\gutenberg\pg28885-images-3.epub build\demo-card\books\Alice.epub
 ```
@@ -287,8 +287,10 @@ cmake --build --preset host-release --target fonts
 tools/idf -DBN_BOOK_VIEWER=ON build
 ```
 
-The `fonts` target builds a [fonts image](fonts.md#the-presets) on your computer.
-The firmware reads this file from a separate flash partition.
+The `fonts` target builds the [reader partition](fonts.md#built-in-font-partition) with thirteen reading and symbol files, their measurement plans, fifteen script fonts, and Barlow for the interface.
+The reader draws book text on demand with FreeType.
+Portions of this software are copyright The FreeType Project (https://freetype.org).
+All rights reserved.
 The same firmware detects the X4 or X3 at startup.
 
 ### Flash the firmware and fonts
@@ -299,7 +301,7 @@ You can also use a [configured device name](#which-device) instead of a port.
 
 ```sh
 tools/idf -p PORT -DBN_BOOK_VIEWER=ON flash
-tools/idf -p PORT -DBN_FONTS_IMAGE="$PWD/build/host-release/fonts/fonts.bnfn" fonts-flash
+tools/idf -p PORT -DBN_FONTS_IMAGE="$PWD/build/host-release/builtin/fonts.bin" fonts-flash
 ```
 
 Start the reader with the card inserted.
@@ -308,7 +310,13 @@ Press **Confirm** to open a book, **Down** to turn a page, and **Confirm** again
 If you see a test pattern or an empty library, check [troubleshooting](book-viewer.md#troubleshooting).
 
 A normal firmware update leaves the [fonts partition](fonts.md#fonts-on-a-device) intact.
-Repeat the fonts step when you change the fonts image.
+Install the full `builtin/fonts.bin` on first use or when upgrading from a bitmap-only image.
+The reader checks for a version 7 pack at startup and reports an incompatible image over USB before opening the library.
+Once the matching pack is installed, `flash` alone updates the firmware.
+For later font changes, `builtin/fonts-update.bin` preserves the last MiB of cached pictures.
+Update the pack alongside the firmware when moving from an earlier reader without script fonts.
+The ordinary book viewer includes [text shaping and embedded font selection](fonts.md#embedded-fonts-in-the-book-viewer) on every board.
+A new layout can trigger a recount when the reader opens an existing book.
 
 ### Give someone a firmware
 
@@ -320,11 +328,8 @@ Give all four files together:
 |---|---|
 | `app/firmware/build/biblionaut.bin` | The firmware (with `bootloader/bootloader.bin` and `partition_table/partition-table.bin` for a first installation) |
 | `app/firmware/build/biblionaut-notices.txt` | The notices for the firmware and its bootloader |
-| `build/host-release/fonts/fonts.bnfn` | The fonts image |
-| `build/host-release/fonts/fonts-notices.txt` | The notices for the fonts image |
-
-For a [runtime reader](render-check.md#interactive-reader-on-x4), supply `build/host-release/builtin/fonts.bin` and `build/host-release/builtin/fonts-notices.txt` as the last two files.
-The smaller `fonts-update.bin` preserves a previously installed glyph store.
+| `build/host-release/builtin/fonts.bin` | The fonts image |
+| `build/host-release/builtin/fonts-notices.txt` | The notices for the fonts image |
 
 Take each notices file from the build that made the file beside it: another board's firmware links other code, and another preset has other typefaces.
 Before you distribute an image made from the `plex` or `source` preset, rename its families ([Fonts in a firmware](../THIRD_PARTY.md#fonts-in-a-firmware)).
@@ -624,14 +629,8 @@ A build option can make a firmware that checks one thing on a device, or that do
 | `-DBN_CONTROLS_VIEWER=ON` | Shows a page of sliders that set nothing, in the faces of the fonts image in the fonts partition | [Controls](controls.md) |
 | `-DBN_BOOK_VIEWER=ON`, plus `-DBN_BOOK_TOUR=ON` to step through them automatically | Opens EPUBs from `/books`, imports chapters, and draws pages with the fonts in flash | [The book viewer](book-viewer.md) |
 | `-DBN_PARAGRAPH_CHECK=/path/to/paragraph.bin` | Times paragraph selection, layout, and drawing in a standalone X4 application with an embedded test font | [X4 paragraph check](render-check.md#the-x4-paragraph-check) |
-| `-DBN_GLYPH_TRIAL=ON` with the book viewer and tour | Draws printable ASCII in Noto Serif Regular on the X4 and stores the pictures in the trial pack's last MiB | [X4 glyph trial](render-check.md#the-x4-viewer-through-the-glyph-store) |
-| `-DBN_BUILTIN_FONTS=ON` with the X4 size trial | Reads thirteen TrueType files and their plans for [mixed book text](render-check.md#mixed-reading-families-on-x4) and uses Barlow for the interface | [Built-in fonts on X4](render-check.md#built-in-fonts-on-x4) |
-| `-DBN_RUNTIME_BOOK=path` with the X4 glyph trial and reader plan | Measures and draws the 31 px sample from the TrueType file in flash, using a private folder on the card | [31 px trial](render-check.md#reading-the-same-31-px-book-on-x4) |
-| `-DBN_RUNTIME_MIXED=ON` with `BN_RUNTIME_BOOK` set to `mixed.epub` | Uses the installed fonts and the runtime face together on an illustrated X4 page | [Mixed pages](render-check.md#mixed-pages-on-x4) |
-| `-DBN_RUNTIME_FONTS=ON` with `-DBN_BOOK_VIEWER=ON` | Uses the [built-in partition](render-check.md#interactive-reader-on-x4) for book text with the ordinary library and data under `/.biblionaut`. |
+| `-DBN_GLYPH_TRIAL=ON` with the book viewer, tour and `-DBN_RUNTIME_BOOK=path` | Embeds a sample EPUB and compares the reader’s fonts and caches under `/.bn-sizes` | [Built-in fonts on X4](render-check.md#built-in-fonts-on-x4) |
 | `-DBN_LIVE_FONTS=ON` with `-DBN_BOOK_VIEWER=ON` | Reads `/books` with built-in TrueType files, real buttons, and separate reading data | [Interactive reader on X4](render-check.md#interactive-reader-on-x4) |
-| `-DBN_RUNTIME_SIZES=ON` with `BN_RUNTIME_BOOK` set to `menu.epub` | Changes the size through the Text menu and resumes at the saved passage | [Live size changes on X4](render-check.md#live-size-changes-on-x4) |
-| `-DBN_RUNTIME_SIZES=ON` with `BN_RUNTIME_BOOK` set to `sizes.epub` or `range.epub` | Compares measuring three sizes at startup and on demand on an illustrated X4 page, optionally with `BN_READER_SEED` set to `body.seed` | [Three sizes on X4](render-check.md#three-sizes-on-x4) |
 | `-DBN_CRASH_TEST=fault`, `abort`, `oom`, `stack`, or `hang` | Crashes on purpose, to produce a crash report | [Diagnostics](diagnostics.md#crash-reports) |
 
 The book, storage, layout, pages, and import checks are each a `reader::DeviceCheck` (`app/device_check.h`), in a part of their own (`checks/`).

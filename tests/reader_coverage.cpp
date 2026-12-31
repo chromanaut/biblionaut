@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <functional>
@@ -46,6 +47,9 @@
 #include "reader_eligibility.h"
 #include "ui/glyph_panel.h"
 #include "viewer_fixture.h"
+#ifdef BN_TEST_BOOK_FONTS
+#include "shaped_book_runs.h"
+#endif
 
 namespace {
 namespace fs = std::filesystem;
@@ -80,13 +84,15 @@ struct Coverage {
   std::size_t pages = 0;
   std::size_t runtime = 0;
   std::size_t fallback = 0;
+  std::size_t shaped = 0;
+  std::size_t unpainted = 0;
 };
 
 // Keep the files and flash, but discard every borrowed table and RAM
 // picture at restart. The viewer must recreate both the position and
 // the whole screen, including the interface and any inline pictures.
 void CheckBook(const fs::path& path, std::vector<std::uint8_t>& pack, FT_Library library, std::size_t psram,
-               Coverage& total) {
+               Coverage& total, const std::vector<std::uint8_t>& cjk = {}, [[maybe_unused]] bool separateInk = false) {
   SCOPED_TRACE(path.filename().string());
   const auto bytes = std::span(pack).subspan(bn::draw::BuiltinFace::kStoreAt);
   std::ranges::fill(bytes, 0xff);
@@ -109,17 +115,37 @@ void CheckBook(const fs::path& path, std::vector<std::uint8_t>& pack, FT_Library
   const auto book = Read(path);
   ASSERT_FALSE(book.empty());
   trial.storage.Put(Fixture::EpubOf("book"), book);
+  if (!cjk.empty()) {
+    trial.storage.Put("/fonts/cjk.bin", cjk);
+  }
 
   std::string saved;
   std::vector<std::uint8_t> screen;
   Coverage sample;
+#ifdef BN_TEST_BOOK_FONTS
+  std::size_t peakBytes = 0;
+  bn::test::SourceArea area(pack);
+  if (psram == 0) {
+    trial.placementLimit -= 512;  // Upper bound on the compact shaper's placement cost.
+  }
+#endif
   for (const bool resume : {false, true}) {
     bn::draw::GlyphStore store;
     ASSERT_EQ(store.Open(flash), bn::draw::GlyphStoreStatus::kOk);
     std::array<std::uint8_t, font::MetricCache::kWideBytes> storage{};
     font::MetricCache metrics(storage, font::MetricCache::Policy::kFifo, 30, &store);
     metrics.Clear();
+#ifdef BN_TEST_BOOK_FONTS
+    bn::test::BookWorker worker;
+    std::vector<std::uint8_t> files(psram == 0 ? 0 : 1024 * 1024);
+    std::vector<std::uint8_t> pictures(psram == 0 && !separateInk ? 0 : 256 * 1024);
+    font::BookFonts fonts(worker, trial.storage, files, pictures);
+    ASSERT_TRUE(fonts.UseFlash(map, area));
+    ASSERT_NE(fonts.ScriptChecksum(), 0U);
+    bn::test::ShapedBookRuns source(map, store, library, fonts);
+#else
     bn::test::BookRuns source(map, store, library);
+#endif
     source.runs.Configure(psram);
     source.metrics = &metrics;
     source.preferBody = true;
@@ -128,7 +154,19 @@ void CheckBook(const fs::path& path, std::vector<std::uint8_t>& pack, FT_Library
     trial.runPictureBytes = source.runs.PageBytes();
     trial.Start();
     source.viewer = trial.viewer;
+#ifdef BN_TEST_BOOK_FONTS
+    auto& region = trial.switcher->UseGlyphSource(source);
+    if (psram == 0) {
+      if (!separateInk) {
+        worker.ink = &source.Ink();
+        fonts.UsePageInk(*worker.ink);
+      }
+      worker.switcher = trial.switcher.get();
+      worker.region = &region;
+    }
+#else
     trial.switcher->UseGlyphSource(source);
+#endif
     trial.Settle();
     if (!resume && trial.viewer->PageNote() == BookViewer::Note::kBookNotOpened &&
         trial.viewer->WhyNotOpened() == BookViewer::NotOpened::kNothingToShow) {
@@ -157,6 +195,18 @@ void CheckBook(const fs::path& path, std::vector<std::uint8_t>& pack, FT_Library
       }
       if (!resume) {
         ++sample.pages;
+#ifdef BN_TEST_BOOK_FONTS
+        sample.shaped += source.shapedText;
+        sample.unpainted += fonts.Unpainted();
+        if (!cjk.empty()) {
+          // Count the actual packed ink, excluding record and placement overhead.
+          std::size_t pictureBytes = 0;
+          for (std::uint32_t i = 0; i < fonts.PageGlyphs(); ++i) {
+            pictureBytes += fonts.Picture(font::BookFonts::kHandle | i).size();
+          }
+          peakBytes = std::max(peakBytes, pictureBytes);
+        }
+#endif
         sample.runtime += source.coverage.bookRuntime;
         sample.fallback += source.coverage.fallback;
         EXPECT_EQ(source.coverage.installed, source.coverage.interface + source.coverage.fallback);
@@ -169,21 +219,41 @@ void CheckBook(const fs::path& path, std::vector<std::uint8_t>& pack, FT_Library
     trial.Stop();
   }
   EXPECT_EQ(map.MappedBytes(), 0U);
-  // The default files lack full Chinese, Hebrew and Arabic coverage.
-  // Both editions of Moby-Dick include a short passage in Hebrew.
   const auto name = path.filename();
+#ifdef BN_TEST_BOOK_FONTS
+  if (!cjk.empty()) {
+    std::printf("CJK, PSRAM %zu, %s ink, peak %zu picture bytes\n", psram,
+                psram != 0 || separateInk ? "separate" : "shared", peakBytes);
+  }
+  if (cjk.empty() || psram != 0 || separateInk) {
+    EXPECT_EQ(sample.unpainted, 0U);
+  }
+  if (name == "israelsailing.epub" || name == "regime-anticancer-arabic.epub") {
+    EXPECT_GT(sample.shaped, 0U);
+  }
+  // Only the Chinese book requires an optional card pack. No other
+  // corpus text should reach the emergency installed face.
+  if (name != "pg24264-images-3.epub") {
+    EXPECT_EQ(sample.fallback, 0U);
+  }
+#else
+  // Without the shaper, the default files lack Chinese, Hebrew and Arabic.
+  // Both editions of Moby-Dick include a short passage in Hebrew.
   if (name == "pg2701-images-3.epub" || name == "herman-melville_moby-dick.epub") {
     EXPECT_LE(sample.fallback, 3U);
   } else if (name != "pg24264-images-3.epub" && name != "israelsailing.epub" &&
              name != "regime-anticancer-arabic.epub") {
     EXPECT_EQ(sample.fallback, 0U);
   }
+#endif
   ++total.books;
   total.pages += sample.pages;
   total.runtime += sample.runtime;
   total.fallback += sample.fallback;
-  std::printf("%zu pages, %zu runtime, %zu fallback: %s\n", sample.pages, sample.runtime, sample.fallback,
-              path.filename().string().c_str());
+  total.shaped += sample.shaped;
+  total.unpainted += sample.unpainted;
+  std::printf("%zu pages, %zu runtime, %zu shaped, %zu fallback, %zu unpainted: %s\n", sample.pages, sample.runtime,
+              sample.shaped, sample.fallback, sample.unpainted, path.filename().string().c_str());
 }
 
 TEST(RuntimeCoverage, TurnsAndResumesWithFileFaces) {
@@ -200,10 +270,38 @@ TEST(RuntimeCoverage, TurnsAndResumesWithFileFaces) {
       ASSERT_NO_FATAL_FAILURE(CheckBook(path, pack, library, psram, total));
     }
     EXPECT_GT(total.runtime, 0U);
-    std::printf("PSRAM %u: %zu books, %zu pages, %zu runtime, %zu fallback\n", psram, total.books, total.pages,
-                total.runtime, total.fallback);
+    std::printf("PSRAM %u: %zu books, %zu pages, %zu runtime, %zu shaped, %zu fallback\n", psram, total.books,
+                total.pages, total.runtime, total.shaped, total.fallback);
   }
 }
+
+#ifdef BN_TEST_BOOK_FONTS
+TEST(RuntimeCoverage, TurnsAndResumesWithCardCjk) {
+  const auto* file = std::getenv("BN_CJK_PACK");
+  if (!file) {
+    GTEST_SKIP() << "Set BN_CJK_PACK to the optional CJK image";
+  }
+  const auto cjk = Read(file);
+  ASSERT_FALSE(cjk.empty());
+  FT_Library library = nullptr;
+  ASSERT_EQ(FT_Init_FreeType(&library), 0);
+  const std::unique_ptr<FT_LibraryRec_, decltype(&FT_Done_FreeType)> close(library, FT_Done_FreeType);
+  auto pack = Read(fs::path(BN_TEST_BUILD) / "builtin/fonts.bin");
+  ASSERT_EQ(pack.size(), bn::draw::BuiltinFace::kPartitionBytes);
+  const auto books = Books();
+  const auto book = std::ranges::find(books, "pg24264-images-3.epub", &fs::path::filename);
+  ASSERT_NE(book, books.end());
+  // Keep resolution and placement count fixed for a control with a
+  // separate picture area. The X4 does not actually have this extra RAM.
+  Coverage compact, control, large;
+  ASSERT_NO_FATAL_FAILURE(CheckBook(*book, pack, library, 0, compact, cjk));
+  ASSERT_NO_FATAL_FAILURE(CheckBook(*book, pack, library, 0, control, cjk, true));
+  ASSERT_NO_FATAL_FAILURE(CheckBook(*book, pack, library, 8388608, large, cjk));
+  EXPECT_GT(compact.shaped, 0U);
+  EXPECT_GE(control.shaped, compact.shaped);
+  EXPECT_GT(large.shaped, 0U);
+}
+#endif
 
 Glyphs Required(const FacePlan& plan, std::string_view text) {
   Glyphs result;

@@ -269,10 +269,12 @@ struct CssValue {
   // For kFamilies, as CssReader reports it: the names as written, with
   // their commas and quotes. Valid only while the handler call that
   // receives it is running. Empty in a value that a cascade returns,
-  // because the cascade keeps the family class and not the names.
+  // because the cascade keeps the family class and optional key.
   std::string_view families;
   // For kLength: a number of thousandths of `unit`. 1.5em is 1500 of kEm.
   // Never further from zero than kCssMaxNumber.
+  // For kFamilies this slot holds the nonnegative ID of the first
+  // named family. Keep the rule table independent of the name's lifetime.
   std::int32_t number = 0;
   Kind kind = Kind::kKeyword;
   CssKeyword keyword = CssKeyword::kNone;  // For kKeyword.
@@ -408,6 +410,13 @@ class CssHandler {
   virtual void OnDeclaration(const CssDeclaration& declaration) noexcept = 0;
   virtual void OnRuleEnd() noexcept = 0;
 
+  // Opt in to @font-face descriptors separately from the cascade. The
+  // views last only through the call. A malformed or oversized descriptor
+  // passes two empty views, so the consumer can reject the whole face.
+  virtual bool OnFontFaceBegin() noexcept { return false; }
+  virtual void OnFontDescriptor(std::string_view, std::string_view) noexcept {}
+  virtual void OnFontFaceEnd() noexcept {}
+
   // `@import`: the sheet names another sheet whose rules come before its
   // own. `url` is as written, to be resolved relative to this sheet.
   virtual void OnImport(std::string_view url) noexcept = 0;
@@ -486,6 +495,7 @@ class CssReader {
   // Where in a sheet CssReader is.
   enum class Place : std::uint8_t {
     kPrelude,       // Before a rule's `{`, or in an at-rule up to its `;` or `{`.
+    kFontFace,      // Descriptors, never ordinary declarations.
     kDeclarations,  // Inside a rule's block.
     kSkippedBlock,  // Inside a block that CssReader is skipping.
   };
@@ -549,6 +559,10 @@ void ReadCssDeclarations(std::string_view text, CssHandler& handler) noexcept;
 // Whether an `@media` block or an `@import` whose media query is `query`
 // is for a reading device: see the top of this file. An empty query is.
 bool CssMediaApplies(std::string_view query) noexcept;
+
+// Stable book-local match for a family, normalized as by CssNextFamily.
+// Zero means that the reader should supply the face.
+std::uint32_t CssFamilyKey(std::string_view families) noexcept;
 
 // Removes the next name from the front of a font-family value: moves
 // `rest` past it, and writes the name into `name` without its quotes, in

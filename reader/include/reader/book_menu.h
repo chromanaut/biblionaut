@@ -190,7 +190,11 @@ class BookMenu final : private ui::ControlMenuSource {
   bool TakeSleepRequest() noexcept { return std::exchange(sleepRequested_, false); }
   // Sets what the About list shows about the device.
   void DescribeDevice(const AboutDevice& device) noexcept { aboutDevice_ = device; }
-  const AboutDevice& DeviceDescribed() const noexcept { return aboutDevice_; }
+  AboutDevice DeviceDescribed() const noexcept {
+    auto device = aboutDevice_;
+    device.bodySizes = owner_.MenuChosen().bodySizes;
+    return device;
+  }
 
   // Opens the top list, or just the references when reading a note.
   // The references on the displayed page outlast the menu.

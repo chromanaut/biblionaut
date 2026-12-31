@@ -14,8 +14,8 @@ Each piece's own document explains its limits and the reasons for them; this one
 
 These are the limits that change what a reader sees most, the most visible first.
 
-1. **The fonts image has no Chinese, Japanese, Korean, Arabic, or Hebrew characters** ([Text and fonts](#text-and-fonts)).
-   The reader sees the mark for a missing character in place of each one.
+1. **The default font pack omits Chinese, Japanese, and Korean** ([Text and fonts](#text-and-fonts)).
+   A character unavailable from the pack or another font appears as a missing-character mark.
    Of the 4,380 characters that the Chinese novel in `corpus/` draws, 4,282 are in no face of the default image (measured on the desktop).
 2. **The viewer draws no SVG written in a chapter itself, and places at most eight picture boxes on a page** ([Pictures](#pictures)).
    It draws an SVG file, without its text.
@@ -26,7 +26,7 @@ These are the limits that change what a reader sees most, the most visible first
    The reader repairs the mistakes that books commonly make, as a browser reads past them; at another, the chapter ends, with a note.
 5. **A chapter can use about 470 style rules without PSRAM** ([Style sheets](#style-sheets)).
    Past that, it loses its last rules, which are the ones that CSS lets win.
-6. **Without PSRAM, a book has at most 2,107 distinct chapters**, or fewer where it has many other files ([A book](#a-book)).
+6. **Without PSRAM, a book has at most 2,112 distinct chapters**, or fewer where it has many other files ([A book](#a-book)).
    The device does not open a larger book.
 
 ## What the reader is told
@@ -75,11 +75,11 @@ The rest leave one of these traces:
 
 | What | Without PSRAM | With PSRAM | Past it |
 |---|---|---|---|
-| The package reader's memory | 50,576 bytes | 157,072 bytes | The book does not open |
-| Distinct chapters, with no other files | 2,107 | 6,544 | The same |
-| Other files, in a book of 20 chapters | 3,131 | 9,787 | The same |
+| The package reader's memory | 50,704 bytes | 157,200 bytes | The book does not open |
+| Distinct chapters, with no other files | 2,112 | 6,550 | The same |
+| Other files, in a book of 20 chapters | 3,139 | 9,795 | The same |
 
-The memory is the package reader's budget and 26,000 bytes that the importer lends it ([Import memory budgets](memory-budgets.md)).
+The memory is the package reader's budget and 26,128 bytes that the importer lends it ([Import memory budgets](memory-budgets.md)).
 The package reader uses 8 bytes for each document of the spine and 16 for each file that the manifest lists, and a chapter is both ([The package](package.md)).
 Where the spine lists each chapter once, the package needs 24 bytes per chapter and 16 per other file.
 Each repeat in the spine costs another 8 bytes.
@@ -259,16 +259,18 @@ The cache spares the reader that the second time ([The picture cache](picture-ca
 | A glyph's bitmap | 255 pixels each way | `bn-font` reports an error | `tools/font/build.cpp` |
 | Kerning classes in a face | 255 first and 255 second | `bn-font` builds the face without kerning, and warns | `tools/font/kerning.cpp` |
 | Ligatures in a face | 255, of 3 characters each | `bn-font` leaves out the rest, and counts them | `tools/font/ligatures.cpp` |
-| Text sizes | 16, from 6 to 96 pixels | The menu does not offer the rest | `FaceSetting::kMostSteps`, `tools/font/preset.cpp` |
+| Book viewer body sizes on a device | 22 to 38 pixels in single pixels | The menu stops at the endpoints | `kRuntimeBodySizes` |
+| Raster preset text sizes | 16, from 6 to 96 pixels | The menu does not offer the rest | `FaceSetting::kMostSteps`, `tools/font/preset.cpp` |
 | Faces in one paragraph | 8 | The text is in the paragraph's own face | `FaceMeasure::kMostStyles` |
 | Faces held at once | 16 | The same | `FontImage::kMostHeld` |
 | A word that can be hyphenated | 63 letters | It breaks with no hyphen | `Hyphenator::kMaxLetters` |
 
-- **A face's glyphs have no limit of their own**: the image counts them in 32 bits, and a font file has at most 65,535.
-  The partition is the limit that counts, because an image holds every glyph once for each size and style.
-  The default image has about 2,060 glyphs in each serif face, 55 faces in five sizes, and leaves 2.75 MB of the partition free ([Fonts](fonts.md)).
-- **The characters** are Latin, Greek, Cyrillic, the phonetic alphabet, punctuation, and symbols.
-- **The scripts**: the viewer does not join Arabic letters or reorder text that is read from right to left, so such a book would need more than glyphs.
+- The [reader partition](fonts.md#built-in-font-partition) stores each TrueType file once and reserves the final MiB for cached pictures.
+  The desktop raster image holds every selected glyph once for each size and style.
+- **The device reader** covers Latin, Greek, Cyrillic, punctuation, and symbols, plus [fifteen script fonts](fonts.md#built-in-font-partition) including Arabic, Hebrew, and Devanagari.
+  The desktop viewer still uses its raster preset.
+- **Shaping and direction** work a word and a line at a time.
+  Joining across styles, paragraph-wide direction, and reordering lines with inline pictures or hyphenated endings have [limits](fonts.md#embedded-fonts-in-the-book-viewer).
 - **Hyphenation** has a table for American English only, 38 KB of flash, and text in another language is not hyphenated.
   A table for German would take 234 KB ([Hyphenation](hyphenation.md)).
 - **Not shown**: mathematics (MathML) and ruby annotations, which the importer leaves out, with the base text of a ruby kept ([Computed element styles](element-styles.md)).

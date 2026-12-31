@@ -35,6 +35,9 @@ PageDrawer::PageDrawer(core::Clock& clock, core::TraceStream& stream, layout::Fa
 PageDrawer::~PageDrawer() = default;
 
 bool PageDrawer::Start(WorkspaceRegion* region) noexcept {
+  if (!setting_.HasOutlineFaces()) {
+    return true;
+  }
   constexpr std::size_t kRows = draw::LetterPainter::kMostStripRows;
   cells_ = ArrayIn<std::int16_t>(region, draw::LetterPainter::CellsFor(kWidestLetter, kRows));
   gray_ = ArrayIn<std::uint8_t>(region, draw::LetterPainter::GrayFor(kWidestLetter, kRows));
@@ -418,6 +421,39 @@ void PageDrawer::GoOn(Draw next) noexcept {
   }
 }
 
+bool PageDrawer::FillFileCapital() noexcept {
+  auto& file = dropped_.file;
+  const auto letters = std::span(file.letters).first(file.count);
+  std::size_t bytes = 0;
+  for (const auto& letter : letters) {
+    bytes += draw::PictureBytes(letter.ink.width, letter.ink.height);
+  }
+  // On a small reader the ordinary glyphs may already occupy most of
+  // the page's picture buffer. Keep a large initial with the placements.
+  auto room = own_.subspan(ownAt_);
+  const bool spare = bytes > room.size();
+  if (spare) {
+    room = panel_->TakeSpare(bytes, letters.size());
+  }
+  if (bytes > room.size() || !setting_.PaintCapital(file, room.first(bytes))) {
+    return false;
+  }
+  for (std::size_t i = 0; i < letters.size(); ++i) {
+    const auto& ink = letters[i].ink;
+    const auto left = letterLeft_ + dropped_.pen[i] + ink.left;
+    const auto top = letterBaseline_ - ink.top;
+    const auto length = draw::PictureBytes(ink.width, ink.height);
+    if (spare) {
+      panel_->PlaceSpare(room.first(length), ink.width, ink.height, left, top);
+    } else {
+      panel_->PlaceOwn(ownAt_, ink.width, ink.height, left, top);
+      ownAt_ += static_cast<std::uint32_t>(length);
+    }
+    room = room.subspan(length);
+  }
+  return true;
+}
+
 void PageDrawer::FillStep() noexcept {
   const std::uint64_t began = clock_.NowUs();
   if (letterGlyph_ >= dropped_.glyphs) {
@@ -433,6 +469,14 @@ void PageDrawer::FillStep() noexcept {
         .Text(" us");
     stream_.SendText(line.View());
     draw_ = afterLetter_;
+    return;
+  }
+  if (dropped_.file.count != 0) {
+    if (!FillFileCapital()) {
+      left_.letters += dropped_.glyphs;
+    }
+    letterGlyph_ = dropped_.glyphs;
+    fillUs_ += clock_.NowUs() - began;
     return;
   }
   if (!filling_) {
@@ -599,6 +643,7 @@ void PageDrawer::OpenLine(const ChapterLine& line) noexcept {
     PlaceRule(line, top);
   }
   placer_.Begin(*this, pen, spread, line.spaces);
+  placer_.OrderLine(head_.style.direction != 0);
   lineOpen_ = true;
 }
 

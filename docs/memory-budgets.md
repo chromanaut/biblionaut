@@ -11,16 +11,16 @@ A book with more rules than its table holds still imports whole under either, as
 | With PSRAM | T5, PaperS3, Eegoread A4 and A4 Lite, Metalio E-Ink 4 (ESP32-S3, 8 MB of PSRAM); Metalio E-Ink 4 Plus (ESP32-S31, 16 MB) | 131,072 | 65,536 | 65,536 |
 
 - **Without PSRAM**, the package reader also has the memory that the importer lends it (below), and the two hold the package of nearly every book.
-  A book that lists more than about 3,100 files, or 2,107 where each of them is a chapter, needs more, and an X4 or an X3 rejects it.
+  A book that lists more than about 3,100 files, or 2,112 where each of them is a chapter, needs more, and an X4 or an X3 rejects it.
 - **With PSRAM** provides each reader with several times as much.
   The table of rules uses at most 65,535 bytes of its 65,536, because it stores places in 16 bits (`CssRules::kMaxBytes`).
   Every region is larger than 16 KB, and the heap of an ESP32 with PSRAM serves any request larger than 16 KB from PSRAM on its own (`CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL` in `app/firmware/sdkconfig.defaults.esp32s3`).
   So the heap allocates all three regions in PSRAM, and they use none of the chip's internal memory.
 - **The importer gives the package reader and the table of rules one piece**, as large as the larger of their two budgets, because it never uses both at once ([Importing a book](book-importer.md)).
   So without PSRAM the two take 24 KB together, and with PSRAM 128 KB.
-- **The importer lends the package reader the chapter importer's working memory** besides its budget: 26,000 bytes, on any device (`ChapterImporter::kWorkBytes`).
+- **The importer lends the package reader the chapter importer's working memory** besides its budget: 26,128 bytes, on any device (`ChapterImporter::kWorkBytes`).
   Until the importer has read a book's package and built its bundle, no chapter uses that memory.
-  So the package reader has 50,576 bytes in all without PSRAM, and 157,072 with it.
+  So the package reader has 50,704 bytes in all without PSRAM, and 157,200 with it.
 - **The XML parser's budget holds the memory with which it repairs a chapter's mistakes**: 1,696 bytes, on any device, which leaves expat 22,880 bytes without PSRAM ([XML](xml.md#repairs)).
 - **The budgets leave out** that working memory, because it belongs to the importer, and no book makes it larger.
   The book check also sets its own sizes.

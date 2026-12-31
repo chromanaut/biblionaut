@@ -128,6 +128,7 @@ RunStyle RunStyleOf(const TextStyle& text, std::uint16_t blockSize, bool bookLan
   run.fromBook = static_cast<std::uint16_t>(text.fromBook & text.bits);
   run.familyClass = std::to_underlying(text.family);
   run.familyFromBook = text.familyFromBook;
+  run.familyKey = text.familyKey;
   run.letterSpacing = text.letterSpacing;
   // The StyleStack's number for the language, until the importer writes a style
   // item; and 0 for the book's own language.

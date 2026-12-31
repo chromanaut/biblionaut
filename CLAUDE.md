@@ -404,20 +404,19 @@ When a check gains a figure, the matching tool prints it too.
 
 ### Fonts
 
-The ordinary reader firmware reads prebuilt glyphs.
-`bn-font` (`tools/font`) renders the faces a preset names, at the sizes it lists, with FreeType on the build machine, and writes the fonts image that the firmware reads in place (`docs/fonts.md`).
-`cmake --build --preset host --target fonts` builds the image for a preset from `tools/font/presets`: Noto by default, or `-DBN_FONTS=plex`, `source`, or a preset file's path, with Courier Prime as the monospace face unless `-DBN_FONTS_MONO=family` names another.
-It downloads the preset's font files only then (`third_party/fonts`); the sizes are in `presets/ladder.preset`.
-On a device the image lives in the `fonts` partition of the firmware's partition table (`app/firmware/partitions.csv`).
-Flashing a firmware leaves that partition unchanged; `tools/idf --device x4 -DBN_FONTS_IMAGE=PATH fonts-flash` writes it.
-FreeType runs in the host font tools and two firmwares that draw glyphs from font files on a device (`docs/render-check.md`).
-The render check measures what that costs (`-DBN_RENDER_CHECK=ON`), and the X4 glyph trial draws part of a book's text that way in the book viewer (`-DBN_GLYPH_TRIAL=ON`).
+The book viewer draws text on demand from thirteen Noto files in the version 7 partition, with plans for measurement, Barlow bitmaps for the interface, and fifteen script fonts (`docs/fonts.md`).
+Ordinary viewer builds include HarfBuzz, SheenBidi, and embedded font selection.
+On the host, `-DBN_SHAPING_CHECK=ON` adds the shaping and book font tests, and `-DBN_COMPACT_BOOK_FONTS=ON` applies the smaller device limits.
+Build it with `cmake --build --preset host-release --target fonts`.
+For first installation or migration from raster reading faces, use `builtin/fonts.bin`.
+Flashing firmware preserves this partition, and `builtin/fonts-update.bin` keeps the last MiB of cached pictures.
+The desktop and stand-alone text and controls viewers still use `raster-fonts` and `fonts/fonts.bnfn`.
+The preset options `BN_FONTS` and `BN_FONTS_MONO` apply to that raster image.
 The repository contains no fonts.
 The build downloads the presets' fonts, each pinned by commit and hash, and `THIRD_PARTY.md` lists what their licenses require of a firmware distributed with them.
 The build downloads Courier Prime for the `bn-font` tests (`third_party/courier-prime`), two Noto files for kerning and ligatures, and Noto Serif Regular for the viewer comparison.
-The X4 glyph trial can also compare paragraph widths with the installed image at 30 px (`BN_READER_PLAN` in `docs/render-check.md`).
-The optional `builtin-fonts` target packs thirteen Noto files, their plans, and a rasterized Barlow interface into the fonts partition for the X4 size trial (`BN_BUILTIN_FONTS` in `docs/render-check.md`).
-The interactive reader uses the same partition with `BN_BOOK_VIEWER` and either `BN_RUNTIME_FONTS` (ordinary card paths) or `BN_LIVE_FONTS` (isolated data, same books).
+Use `BN_BOOK_VIEWER` for ordinary card paths, adding `BN_LIVE_FONTS` for isolated reader data with the same books.
+Scripted checks add `BN_BOOK_TOUR`, `BN_GLYPH_TRIAL` and `BN_RUNTIME_BOOK` pointing to the sample EPUB (`docs/render-check.md`).
 With `runs.epub`, `BN-RUNS` and `BN-RUNS-SANS` exercise all three reading families on the same page and compare turns and resume against the installed faces.
 With `styles.epub`, the same commands exercise all nine faces.
 With `scaled.epub` use `BN-SCALED` and `BN-SCALED-SANS` to compare mixed CSS sizes with a 31 px body and the version 7 partition.

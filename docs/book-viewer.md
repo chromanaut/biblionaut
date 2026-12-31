@@ -19,6 +19,7 @@ The next time you start the reader, it reopens your last book if the EPUB is sti
 It saves [your place in each book](place-file.md) separately from [your reading preferences](settings.md).
 It also prepares [upcoming chapters](#importing-ahead) while you read.
 
+The [built-in files](fonts.md#built-in-font-partition) supply book text on a device.
 The optional [interactive font trial](render-check.md#interactive-reader-on-x4) opens the same EPUBs and keeps its own library, settings, and reading positions.
 
 ## Controls
@@ -82,6 +83,7 @@ Preparing that chapter can take a moment the first time.
 |---|---|
 | The desktop prints a version and quits | Launch the demo with `--window` from the repository root using the [Windows](building.md#open-the-reader) or [macOS and Linux](../README.md#try-it-on-your-desktop) commands. |
 | The display shows a test pattern | On desktop, set `BN_BOOK` to the fonts image file. On hardware, build with `-DBN_BOOK_VIEWER=ON` and [flash the fonts](fonts.md#fonts-on-a-device). |
+| The display stays unchanged and USB reports `Reader fonts unavailable` | [Install the matching full pack](fonts.md#fonts-on-a-device) from `builtin/fonts.bin`. Firmware updates leave the previous partition in place. |
 | A book is missing | Check that the filename ends in `.epub` and has no leading dot. The library skips subfolders. On desktop, point `BN_STORAGE` at the folder **containing** `books`. |
 | A book opens at the beginning | Renaming or moving the file can change where the reader looks for its saved position. Restore the original path to use the old position. |
 | A chapter ends early or characters are missing | Check [messages and limits](limits.md#what-the-reader-is-told) and [font coverage](limits.md#text-and-fonts). |
@@ -236,7 +238,7 @@ The [page drawer](page-drawer.md) combines text and pictures in the panel’s gr
 The [mixed font check](render-check.md#mixing-a-runtime-face-with-installed-glyphs) calls `UseParagraphFace()` and supplies the matching panel glyph source before the viewer prepares its first page.
 Attach an adjustable paragraph source before `Start()` so the viewer applies the saved size within that family’s range.
 Both sources must outlive the viewer and keep the same glyph selection at each size throughout.
-The [CSS size check](render-check.md#several-sizes-on-one-page) keeps three such selections available on one page, including [on the X4](render-check.md#three-sizes-on-x4).
+The [CSS size check](render-check.md#several-sizes-on-one-page) keeps three such selections available on one page, in the host comparison.
 The check uses separate book files because the saved settings and page count keys describe only the installed faces.
 
 [The displayed page](displayed-page.md) records the page that reached the panel while the viewer prepares another.
@@ -907,10 +909,10 @@ The clearing work runs in a separate boot and does not enter the measured trace.
   The shelf can use about 8 KB to check a book's EPUB at the same time.
   These buffers all fit in the reservation.
   Outside it, the X4 uses about 40 KB for the glyph list and a band, 16 KB for drop caps, markers, and small pictures among the words, and about 2.2 KB for the page's picture records plus a row as wide as the page.
-  The [mixed-family font trial](render-check.md#page-pictures-across-four-sizes-on-x4) reserves the last 12 KiB of that 16 KiB for runtime glyphs, leaving 4 KiB for drop caps, markers, and small inline pictures.
+  The [device reader](render-check.md#page-pictures-across-four-sizes-on-x4) reserves the last 12 KiB of that 16 KiB for runtime glyphs, leaving 4 KiB for drop caps, markers, and small inline pictures.
   [Large glyph pictures](render-check.md#large-glyph-pictures-on-x4) and [extra handles](render-check.md#pages-with-many-distinct-glyphs) can also use spare bytes at the end of the panel’s placement list until the page clears.
   The panel releases the glyph references before the viewer returns this allocation.
-  The [larger font budgets](render-check.md#font-memory-budgets) on devices with PSRAM give the trial its own cache and leave the viewer all 16 KiB.
+  The [larger font budgets](render-check.md#font-memory-budgets) on devices with PSRAM give the reader its own cache and leave the viewer all 16 KiB.
   Each built-in hyphenation table also needs about 0.5 KB for its hyphenator.
 
   The application calls `GiveUpMemoryToImport()` on a device without PSRAM.

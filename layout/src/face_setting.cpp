@@ -10,6 +10,7 @@
 
 #include "core/utf8.h"
 #include "draw/letter.h"
+#include "epub/css.h"
 #include "epub/style_values.h"
 #include "layout/font_resolver.h"
 #include "layout/picture_shape.h"
@@ -63,6 +64,7 @@ bool FaceSetting::Choose(const ReadingChoices& choices) noexcept {
 }
 
 bool FaceSetting::Choose(const ReadingChoices& choices, draw::FamilyId family) noexcept {
+  capStep_ = 0;
   choices_ = choices;
   family_ = family;
   choices_.family = family_.number;
@@ -80,7 +82,7 @@ bool FaceSetting::Choose(const ReadingChoices& choices, draw::FamilyId family) n
   if (fileReading_) {
     // Only the emergency face follows installed steps. Every normal run
     // gets its identity and its exact size from the file source.
-    stepCount_ = catalog_.Sizes({FaceRole::kFallback}, steps_);
+    stepCount_ = catalog_.Sizes({FaceRole::kUi}, steps_);
     if (runs->Metrics({family}, std::clamp(choices.size, range.first, range.last)).height == 0) {
       stepCount_ = 0;
     }
@@ -167,13 +169,20 @@ FaceSetting::Which FaceSetting::FaceFor(const epub::SegmentBlock& block, const e
   // The run source checks substitutions for the characters actually
   // used. A request for old-style figures also applies to plain prose.
   const auto pixels = RunSize(*face, block.style.size, run.size);
+  // Keep the selected reading face for body prose. Preserve the book's
+  // contrasting faces and headings. A script missing from the reading
+  // face can still request a fallback even without an explicit name.
+  const bool distinct = face->family.kind != family_.kind ||
+                        block.kind == std::to_underlying(epub::SegmentBlockKind::kHeading) ||
+                        run.familyClass == std::to_underlying(epub::CssFamilyClass::kScript);
   return {.face = *face,
           .size = size,
           .rise = RiseOf(block, run),
           .smallCapitals = smallCaps,
           .oldstyleFigures = oldstyle,
           .letterSpacing = LetterSpacingOf(block, run, pixels != 0 ? pixels : size),
-          .runSize = pixels};
+          .runSize = pixels,
+          .familyKey = measure_.Shaper() ? measure_.Shaper()->Select(run.familyKey, !distinct) : 0};
 }
 
 std::int16_t FaceSetting::LetterSpacingOf(const epub::SegmentBlock& block, const epub::RunStyle& run,
@@ -335,7 +344,7 @@ std::int16_t FaceSetting::Baseline(const epub::SegmentBlock& block, std::uint16_
   if (pixels != 0) {
     const auto metrics = measure_.RunFaces()->Metrics({family_}, pixels);
     if (metrics.height == 0 && fileReading_) {
-      const auto emergency = catalog_.Find({{FaceRole::kFallback}}, StepFor(block.style.size, 1000));
+      const auto emergency = catalog_.Find({{FaceRole::kUi}}, StepFor(block.style.size, 1000));
       ascent = emergency.Ascent();
       descent = emergency.Descent();
     } else {
@@ -465,7 +474,7 @@ std::size_t FaceSetting::Give(const Which& which, bool& full, const draw::Face* 
     face = *supplied;
   } else {
     const bool emergency = fileReading_ && which.runSize != 0;
-    face = catalog_.Find(emergency ? draw::FaceId{{FaceRole::kFallback}} : which.face, which.size);
+    face = catalog_.Find(emergency ? draw::FaceId{{FaceRole::kUi}} : which.face, which.size);
     if (!face.Valid() || !image_.Hold(face)) {
       return kMostFaces;
     }
@@ -478,7 +487,7 @@ std::size_t FaceSetting::Give(const Which& which, bool& full, const draw::Face* 
   }
   measure_.SetFace(static_cast<std::uint16_t>(pick), face);
   measure_.SetFallback(static_cast<std::uint16_t>(pick), fallback);
-  measure_.SetRunFace(static_cast<std::uint16_t>(pick), which.face, which.runSize);
+  measure_.SetRunFace(static_cast<std::uint16_t>(pick), which.face, which.runSize, which.familyKey);
   measure_.SetRise(static_cast<std::uint16_t>(pick), which.rise);
   measure_.SetSmallCapitals(static_cast<std::uint16_t>(pick), which.smallCapitals);
   measure_.SetOldstyleFigures(static_cast<std::uint16_t>(pick), which.oldstyleFigures);
@@ -619,7 +628,7 @@ std::uint16_t FaceSetting::LineHeightOf(const epub::BlockStyle& said) const noex
       if (height != 0) {
         return height;
       }
-      return Held(catalog_.Find({{FaceRole::kFallback}}, StepFor(said.size, 1000)).LineHeight(), 1, UINT16_MAX);
+      return Held(catalog_.Find({{FaceRole::kUi}}, StepFor(said.size, 1000)).LineHeight(), 1, UINT16_MAX);
     }
     return Held(catalog_.Find({family_, 0}, step).LineHeight(), 1, 65535);
   }
@@ -655,38 +664,76 @@ bool FaceSetting::Dropped(const epub::SegmentBlock& block, const Capital& capita
   return true;
 }
 
+std::uint32_t FaceSetting::FileCapHeight(std::uint16_t step) noexcept {
+  if (step != capStep_) {
+    FileCapital body{.face = {family_}};
+    CapitalJob job{CapitalJob::Action::kHeight, body, std::uint32_t{step} * 64U, {}, {}};
+    if (!measure_.RunFaces()->CapitalWork(job)) {
+      return 0;
+    }
+    capStep_ = step;
+    capHeight_ = job.height;
+  }
+  return capHeight_;
+}
+
 std::int64_t FaceSetting::DropLetters(const epub::SegmentBlock& block, const Capital& capital, std::uint16_t step,
                                       std::uint16_t lineHeight, DroppedCapital& dropped) noexcept {
   const Which which = FaceFor(block, capital.run);
-  draw::OutlineFace face = catalog_.NearestOutlines(which.face);
-  if (!face.Valid() || !image_.Hold(face)) {
-    return 0;
-  }
-  // Its characters' glyphs, each of which must have an outline.
   std::size_t glyphs = 0;
-  std::string_view rest = capital.letters;
-  while (!rest.empty()) {
-    std::uint32_t codePoint = 0;
-    if (glyphs == kMostDroppedGlyphs || !TakeCharacter(rest, codePoint) ||
-        !face.Find(codePoint, dropped.glyph[glyphs])) {
+  draw::OutlineFace face;
+  draw::Fixed size = 0;
+  if (fileReading_) {
+    auto& run = dropped.file;
+    const auto height = FileCapHeight(step);
+    if (height == 0) {
       return 0;
     }
-    ++glyphs;
-  }
+    run.face = which.face;
+    CapitalJob job{CapitalJob::Action::kMeasure,
+                   run,
+                   height + static_cast<std::uint32_t>(dropped.below) * 64U,
+                   capital.letters,
+                   {}};
+    auto* shaper = measure_.Shaper();
+    // An explicitly styled initial can name a publisher face even
+    // when the rest of the paragraph uses the reader's body family.
+    if (!(shaper && shaper->CapitalWork(job, capital.run.familyKey)) && !measure_.RunFaces()->CapitalWork(job)) {
+      return 0;
+    }
+    size = static_cast<draw::Fixed>(run.pixels) * draw::kFixedOne;
+    glyphs = run.count;
+  } else {
+    face = catalog_.NearestOutlines(which.face);
+    if (!face.Valid() || !image_.Hold(face)) {
+      return 0;
+    }
+    // Its characters' glyphs, each of which must have an outline.
+    std::string_view rest = capital.letters;
+    while (!rest.empty()) {
+      std::uint32_t codePoint = 0;
+      if (glyphs == kMostDroppedGlyphs || !TakeCharacter(rest, codePoint) ||
+          !face.Find(codePoint, dropped.glyph[glyphs])) {
+        return 0;
+      }
+      ++glyphs;
+    }
 
-  // As tall as all but one of the lines it stands beside, plus the text's
-  // capitals: those of the regular outline face of the reader's family at the
-  // block's step, or of the letter's own face where there is none.
-  draw::OutlineFace text = catalog_.FindOutlines({family_, 0});
-  if (!text.Valid() || !image_.Hold(text)) {
-    text = face;
-  }
-  const std::uint64_t height = (static_cast<std::uint64_t>(dropped.below) * 64U) +
-                               draw::LetterPainter::CapitalsAt(text, static_cast<draw::Fixed>(step) * draw::kFixedOne);
-  const draw::Fixed size = draw::LetterPainter::SizeForCapitals(
-      face, static_cast<std::uint32_t>(std::min<std::uint64_t>(height, 1U << 30U)));
-  if (size <= 0) {
-    return 0;
+    // As tall as all but one of the lines it stands beside, plus the text's
+    // capitals: those of the regular outline face of the reader's family at the
+    // block's step, or of the letter's own face where there is none.
+    draw::OutlineFace text = catalog_.FindOutlines({family_, 0});
+    if (!text.Valid() || !image_.Hold(text)) {
+      text = face;
+    }
+    const std::uint64_t height =
+        (static_cast<std::uint64_t>(dropped.below) * 64U) +
+        draw::LetterPainter::CapitalsAt(text, static_cast<draw::Fixed>(step) * draw::kFixedOne);
+    size = draw::LetterPainter::SizeForCapitals(face,
+                                                static_cast<std::uint32_t>(std::min<std::uint64_t>(height, 1U << 30U)));
+    if (size <= 0) {
+      return 0;
+    }
   }
 
   // Its ink, measured from where it begins, with each glyph a whole number of
@@ -695,12 +742,16 @@ std::int64_t FaceSetting::DropLetters(const epub::SegmentBlock& block, const Cap
   std::int64_t right = 0;
   std::int64_t deepest = 0;  // How far its ink reaches below its baseline.
   for (std::size_t i = 0; i < glyphs; ++i) {
-    const std::expected<draw::LetterMeasures, draw::LetterStatus> measured =
-        draw::LetterPainter::Measure(dropped.glyph[i], face.Units(), size);
-    if (!measured) {
-      return 0;
+    draw::LetterMeasures measures{};
+    if (fileReading_) {
+      measures = dropped.file.letters[i].ink;
+    } else {
+      const auto measured = draw::LetterPainter::Measure(dropped.glyph[i], face.Units(), size);
+      if (!measured) {
+        return 0;
+      }
+      measures = *measured;
     }
-    const draw::LetterMeasures& measures = *measured;
     if (i == 0) {
       pen = measures.width != 0 ? -std::int64_t{measures.left} : 0;
     }
@@ -733,8 +784,17 @@ std::int64_t FaceSetting::DropLetters(const epub::SegmentBlock& block, const Cap
   return right;
 }
 
+bool FaceSetting::PaintCapital(FileCapital& capital, std::span<std::uint8_t> picture) noexcept {
+  CapitalJob job{.action = CapitalJob::Action::kPaint, .capital = capital, .text = {}, .picture = picture};
+  if (capital.external != 0) {
+    auto* shaper = measure_.Shaper();
+    return shaper != nullptr && shaper->CapitalWork(job, 0);
+  }
+  return measure_.RunFaces() != nullptr && measure_.RunFaces()->CapitalWork(job);
+}
+
 std::int64_t FaceSetting::DropPicture(const DeclaredPicture& picture, std::uint16_t step,
-                                      DroppedCapital& dropped) const noexcept {
+                                      DroppedCapital& dropped) noexcept {
   // Dropped() calls this only for a picture whose size the chapter records,
   // which DroppedLines() requires; the check keeps WidthAt() from dividing by
   // 0 for any other.
@@ -744,17 +804,16 @@ std::int64_t FaceSetting::DropPicture(const DeclaredPicture& picture, std::uint1
   if (!shape.Known() || (!ofText.Valid() && metrics.height == 0)) {
     return 0;
   }
-  // As tall as all but one of the lines it stands beside, plus the text's
-  // capitals, as letters are: those of the regular outline face of the
-  // reader's family at the block's step, or the ascent of the text's face where
-  // the image has no such outline face.
-  const draw::OutlineFace outlines = catalog_.FindOutlines({family_, 0});
-  std::int64_t capitals =
-      outlines.Valid()
-          ? (std::int64_t{draw::LetterPainter::CapitalsAt(outlines, static_cast<draw::Fixed>(step) * draw::kFixedOne)} +
-             32) /
-                64
-          : 0;
+  // Match the height of a dropped letter, falling back to text ascent.
+  std::int64_t capitals = 0;
+  if (fileReading_) {
+    capitals = (FileCapHeight(step) + 32U) / 64U;
+  } else if (const auto outlines = catalog_.FindOutlines({family_, 0}); outlines.Valid()) {
+    capitals =
+        (std::int64_t{draw::LetterPainter::CapitalsAt(outlines, static_cast<draw::Fixed>(step) * draw::kFixedOne)} +
+         32) /
+        64;
+  }
   if (capitals <= 0) {
     capitals = std::max<std::int64_t>(metrics.height != 0 ? metrics.ascent : ofText.Ascent(), 1);
   }

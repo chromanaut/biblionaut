@@ -53,8 +53,13 @@ FontStatus BuiltinFace::TryOpenPlan(core::ByteMap& partition, FaceId id, FileChe
   return OpenImpl(partition, id, &checks, expected);
 }
 
-FontStatus BuiltinFace::Locate(core::ByteMap& partition, std::size_t index, FileChecks* checks,
-                               Location& location) noexcept {
+bool BuiltinFace::CanStoreSources(core::ByteMap& partition) noexcept {
+  Location first{};
+  return partition.Size() == kPartitionBytes && Locate(partition, 0, nullptr, first, kSourcesAt) == FontStatus::kOk;
+}
+
+FontStatus BuiltinFace::Locate(core::ByteMap& partition, std::size_t index, FileChecks* checks, Location& location,
+                               std::size_t imageLimit) noexcept {
   if (checks && checks->partition_ == &partition) {
     location = checks->directory_[index];
     return FontStatus::kOk;
@@ -65,7 +70,7 @@ FontStatus BuiltinFace::Locate(core::ByteMap& partition, std::size_t index, File
     return FontStatus::kNoRoom;
   }
   const auto length = core::LoadLe32(header, 8);
-  const bool valid = core::LoadLe32(header, 0) == 0x4E464E42U && length >= header.size() && length <= kImageLimit;
+  const bool valid = core::LoadLe32(header, 0) == 0x4E464E42U && length >= header.size() && length <= imageLimit;
   partition.Unmap(header);
   if (!valid) {
     return FontStatus::kBadImage;

@@ -46,10 +46,10 @@ using segment_format::kEndBytes;
 using segment_format::kHead;
 using segment_format::kIndexRecord;
 using segment_format::kMarkerBytes;
+using segment_format::kNamedStyleBytes;
 using segment_format::kOuterMarkerBytes;
 using segment_format::kPage;
 using segment_format::kPictureBytes;
-using segment_format::kStyleBytes;
 
 // A rule and a one-character block after it (`<hr/>a`, six bytes of the
 // document). The rule is a head with the style, and the end; the character's
@@ -58,7 +58,8 @@ using segment_format::kStyleBytes;
 // has no marker at all.
 constexpr std::size_t kPlainStyleBytes = kBlockStyleMostBytes - (kMostOuterMarkers * kOuterMarkerBytes);
 constexpr std::size_t kRuleBytes = kHead + (kPlainStyleBytes - kMarkerBytes) + kHead + kEndBytes;
-constexpr std::size_t kCharacterBytes = kHead + kPlainStyleBytes + kHead + kStyleBytes + kHead + 1 + kHead + kEndBytes;
+constexpr std::size_t kCharacterBytes =
+    kHead + kPlainStyleBytes + kHead + kNamedStyleBytes + kHead + 1 + kHead + kEndBytes;
 // As many pairs as a piece holds, one more for the tag that the piece finishes,
 // and one more for what is left at the piece's end.
 constexpr std::size_t kMostPairs = (XmlParser::kChunkBytes / 6) + 2;
@@ -70,7 +71,7 @@ constexpr std::size_t kMostPairs = (XmlParser::kChunkBytes / 6) + 2;
 // still the most that a piece can write.
 constexpr std::size_t kMostMarkBytes = 3;
 constexpr std::size_t kMostMarksBytes = ((XmlParser::kChunkBytes / 2) + 2) * kMostMarkBytes;
-constexpr std::size_t kQuotationBytes = kHead + kStyleBytes + (2 * (kHead + kMostMarkBytes));
+constexpr std::size_t kQuotationBytes = kHead + kNamedStyleBytes + (2 * (kHead + kMostMarkBytes));
 static_assert(kQuotationBytes * 6 < (kRuleBytes + kCharacterBytes) * 4,
               "an empty quotation adds more to the segment for each byte than a rule and a character do");
 // A picture alone on its line writes at most two blocks, each a head with the
@@ -96,7 +97,7 @@ static_assert(kEmptyItemBytes * 6 < (kRuleBytes + kCharacterBytes) * 4,
 // first word begins after an ornament (ChapterImporter::Write()). The
 // ornament is at least one byte of the document and adds that style item, and
 // a text item of its own.
-constexpr std::size_t kOrnamentBytes = kHead + kStyleBytes + kHead + 1;
+constexpr std::size_t kOrnamentBytes = kHead + kNamedStyleBytes + kHead + 1;
 static_assert(kOrnamentBytes * 6 < kRuleBytes + kCharacterBytes,
               "an ornament before a word adds more to the segment for each byte than a rule and a character do");
 // A block's outer markers are the markers of items around its own item, and
@@ -118,7 +119,7 @@ constexpr std::size_t kOuterBytes = kMostOuterMarkers * kOuterMarkerBytes;
 static_assert(XmlParser::kChunkBytes + kMostMarksBytes + ChapterImporter::kMostHeld + ChapterImporter::kMostFirst <
                   kSegmentMostBlockCharacters - ChapterImporter::kCarryNear,
               "a step can carry a paragraph on more than once");
-constexpr std::size_t kCarryBytes = kHead + kEndBytes + kHead + kHead + kPlainStyleBytes + kHead + kStyleBytes;
+constexpr std::size_t kCarryBytes = kHead + kEndBytes + kHead + kHead + kPlainStyleBytes + kHead + kNamedStyleBytes;
 // The pairs' records in the index, a page at a time; and a page of ids.
 constexpr std::size_t kIndexPageBytes = kHead + (kSegmentBlocksInPage * kIndexRecord);
 constexpr std::size_t kMostIndexPages = (kSegmentBlocksInPage + (2 * kMostPairs)) / kSegmentBlocksInPage;
@@ -141,7 +142,7 @@ constexpr std::size_t kMostBytes = (kMostPairs * (kRuleBytes + kCharacterBytes))
 static_assert((kPage - 1 + kMostBytes) / kPage <= ChapterImporter::kMostPagesPerStep,
               "a step can write more pages than ChapterImporter::kMostPagesPerStep");
 // And the bound that chapter_import.h and docs/chapter-import.md state for it.
-static_assert(kMostBytes < 49'152, "a step can add 48 KB or more, which chapter_import.h and the documents say not");
+static_assert(kMostBytes < 50'176, "a step can add 49 KB or more, which chapter_import.h and the documents say not");
 
 }  // namespace step_pages
 

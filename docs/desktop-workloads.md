@@ -9,7 +9,7 @@ From the repository root, use the [release host build](building.md#host-build) w
 
 ```sh
 cmake --preset host-release -DBN_TRACE_LEVEL=3
-cmake --build --preset host-release --target biblionaut-desktop bn-trace fonts
+cmake --build --preset host-release --target biblionaut-desktop bn-trace raster-fonts
 python tools/reader-workloads.py --repeat 3 --out build/workloads-baseline
 ```
 

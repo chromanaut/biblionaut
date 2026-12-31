@@ -60,6 +60,7 @@ inline constexpr std::size_t kOuterMarkerBytes = 11;
 // items hold before their text.
 inline constexpr std::size_t kEndBytes = 8;
 inline constexpr std::size_t kStyleBytes = 10;
+inline constexpr std::size_t kNamedStyleBytes = kStyleBytes + 4;
 inline constexpr std::size_t kLinkBytes = 3;
 inline constexpr std::size_t kPictureBytes = 16;
 

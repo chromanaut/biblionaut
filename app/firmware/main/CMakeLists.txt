@@ -42,6 +42,9 @@ endif()
 if(BN_PARAGRAPH_CHECK)
   set(bn_entry paragraph_check.cpp)
 endif()
+if(BN_SHAPING_CHECK)
+  set(bn_entry shaping_check.cpp)
+endif()
 idf_component_register(
   SRCS "${bn_entry}"
   PRIV_REQUIRES bn_hw esp_driver_gptimer esp_driver_usb_serial_jtag esp_partition esp_rom esp_system esp_timer freertos
@@ -88,6 +91,44 @@ if(BN_PICTURE_JOB_CHECK)
     configure_file("${CMAKE_BINARY_DIR}/covers/OEBPS/${entry}" "${CMAKE_BINARY_DIR}/${image}" COPYONLY)
     target_add_binary_data(${COMPONENT_LIB} "${CMAKE_BINARY_DIR}/${image}" BINARY)
   endforeach()
+endif()
+
+if(BN_SHAPING_CHECK)
+  if(BN_SHAPING_STRESS)
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE BN_SHAPING_STRESS=1)
+    target_sources(${COMPONENT_LIB} PRIVATE "${BN_ROOT}/tools/font/file_capital.cpp")
+  endif()
+  if(BN_SHAPING_PANEL)
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE BN_SHAPING_PANEL=1)
+    message(WARNING "The shaping check will refresh the panel. Watch the device until it finishes.")
+  endif()
+  message(WARNING "Standalone shaping check. Configure with -DBN_SHAPING_CHECK=OFF to run the reader.")
+  target_sources(${COMPONENT_LIB} PRIVATE
+    "${BN_ROOT}/tools/font/shaped_line.cpp"
+    "${BN_ROOT}/tools/font/shaping_trial.cpp"
+    "${BN_ROOT}/tools/font/embedded_face.cpp")
+  target_include_directories(${COMPONENT_LIB} PRIVATE "${BN_ROOT}/tools")
+  target_link_libraries(${COMPONENT_LIB} PRIVATE bn_freetype_device bn_harfbuzz bn_sheenbidi bn_epub)
+  foreach(sample IN ITEMS arabic indic hebrew sheet)
+    target_add_binary_data(${COMPONENT_LIB} "${CMAKE_BINARY_DIR}/${sample}.bin" BINARY)
+  endforeach()
+endif()
+
+if(bn_book_shaping)
+  target_compile_definitions(${COMPONENT_LIB} PRIVATE BN_BOOK_SHAPING=1)
+  target_sources(${COMPONENT_LIB} PRIVATE
+    "${BN_ROOT}/tools/font/shaped_line.cpp"
+    "${BN_ROOT}/tools/font/embedded_face.cpp")
+  target_link_libraries(${COMPONENT_LIB} PRIVATE bn_harfbuzz bn_sheenbidi bn_epub)
+endif()
+
+if(bn_book_shaping OR BN_SHAPING_STRESS)
+  if(NOT CONFIG_SPIRAM)
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE BN_COMPACT_BOOK_FONTS=1)
+  endif()
+  target_sources(${COMPONENT_LIB} PRIVATE
+    "${BN_ROOT}/tools/font/book_fonts.cpp"
+    "${BN_ROOT}/tools/font/font_sources.cpp")
 endif()
 
 # A firmware that times paragraph preparation and does nothing else (see
@@ -239,51 +280,18 @@ if(BN_BOOK_VIEWER)
   if(BN_BOOK_RESPONSIVENESS)
     target_sources(${COMPONENT_LIB} PRIVATE responsiveness.cpp)
   endif()
-  if(BN_GLYPH_TRIAL OR BN_INTERACTIVE_FONTS)
-    target_sources(${COMPONENT_LIB} PRIVATE glyph_trial.cpp "${BN_ROOT}/tools/font/glyph.cpp"
-                   "${BN_ROOT}/tools/font/stems.cpp")
-    target_include_directories(${COMPONENT_LIB} PRIVATE "${BN_ROOT}/tools")
-    target_link_libraries(${COMPONENT_LIB} PRIVATE bn_freetype_device bn_draw)
-    if(BN_READER_PLAN OR BN_BUILTIN_FONTS OR BN_INTERACTIVE_FONTS)
-      if(BN_BUILTIN_FONTS OR BN_INTERACTIVE_FONTS)
-        target_compile_definitions(${COMPONENT_LIB} PRIVATE BN_BUILTIN_FONTS=1)
-      else()
-        configure_file("${BN_READER_PLAN}" "${CMAKE_BINARY_DIR}/serif.plan" COPYONLY)
-        target_add_binary_data(${COMPONENT_LIB} "${CMAKE_BINARY_DIR}/serif.plan" BINARY)
-      endif()
-      target_sources(${COMPONENT_LIB} PRIVATE "${BN_ROOT}/tools/font/build.cpp"
-        "${BN_ROOT}/tools/font/metric_cache.cpp" "${BN_ROOT}/tools/font/reader_measure.cpp")
-      if(BN_INTERACTIVE_FONTS)
-        # Share the renderer without embedding a fixture or running a tour.
-        target_compile_definitions(${COMPONENT_LIB} PRIVATE BN_INTERACTIVE_FONTS=1)
-        set_source_files_properties(glyph_trial.cpp PROPERTIES
-          COMPILE_DEFINITIONS "BN_RUNTIME_BOOK=1;BN_RUNTIME_MIXED=1;BN_RUNTIME_SIZES=1")
-      endif()
-      if(BN_RUNTIME_BOOK OR BN_INTERACTIVE_FONTS)
-        target_sources(${COMPONENT_LIB} PRIVATE "${BN_ROOT}/tools/font/runtime_face.cpp"
-          "${BN_ROOT}/tools/font/card_glyphs.cpp"
-          "${BN_ROOT}/tools/font/glyph_cache.cpp")
-      endif()
-      if(BN_RUNTIME_BOOK OR BN_READER_BOOK)
-        if(BN_RUNTIME_BOOK)
-          set(trial_book "${BN_RUNTIME_BOOK}")
-        else()
-          set(trial_book "${BN_READER_BOOK}")
-        endif()
-        configure_file("${trial_book}" "${CMAKE_BINARY_DIR}/reader.epub" COPYONLY)
-        target_add_binary_data(${COMPONENT_LIB} "${CMAKE_BINARY_DIR}/reader.epub" BINARY)
-        target_sources(${COMPONENT_LIB} PRIVATE picture_trial.cpp)
-      endif()
-      if(BN_READER_SEED)
-        configure_file("${BN_READER_SEED}" "${CMAKE_BINARY_DIR}/serif.seed" COPYONLY)
-        target_add_binary_data(${COMPONENT_LIB} "${CMAKE_BINARY_DIR}/serif.seed" BINARY)
-        target_compile_definitions(${COMPONENT_LIB} PRIVATE BN_READER_SEED=1)
-      endif()
-      target_compile_definitions(${COMPONENT_LIB} PRIVATE BN_READER_PLAN=1)
-    endif()
-    if(BN_GLYPH_TRIAL)
-      target_compile_definitions(${COMPONENT_LIB} PRIVATE BN_GLYPH_TRIAL=1)
-    endif()
+  target_include_directories(${COMPONENT_LIB} PRIVATE "${BN_ROOT}/tools")
+  target_sources(${COMPONENT_LIB} PRIVATE reader_fonts.cpp
+    "${BN_ROOT}/tools/font/glyph.cpp" "${BN_ROOT}/tools/font/stems.cpp"
+    "${BN_ROOT}/tools/font/build.cpp" "${BN_ROOT}/tools/font/metric_cache.cpp"
+    "${BN_ROOT}/tools/font/reader_measure.cpp" "${BN_ROOT}/tools/font/runtime_face.cpp"
+    "${BN_ROOT}/tools/font/file_capital.cpp"
+    "${BN_ROOT}/tools/font/card_glyphs.cpp" "${BN_ROOT}/tools/font/glyph_cache.cpp")
+  target_link_libraries(${COMPONENT_LIB} PRIVATE bn_freetype_device bn_draw)
+  if(BN_GLYPH_TRIAL)
+    configure_file("${BN_RUNTIME_BOOK}" "${CMAKE_BINARY_DIR}/reader.epub" COPYONLY)
+    target_add_binary_data(${COMPONENT_LIB} "${CMAKE_BINARY_DIR}/reader.epub" BINARY)
+    target_sources(${COMPONENT_LIB} PRIVATE glyph_trial.cpp picture_trial.cpp)
   endif()
   if(BN_BOOK_TOUR)
     target_sources(${COMPONENT_LIB} PRIVATE tour_command.cpp)

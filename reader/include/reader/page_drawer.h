@@ -44,9 +44,9 @@ namespace bn::reader {
 // drawer draws it beside them, as the face setting lays it out
 // (layout::FaceSetting::Dropped()). It gathers the capital's characters from
 // the block's text as the pager gathered them (layout::CapitalGatherer). It
-// fills the capital's picture from its outline, a strip of rows per step
-// (draw::LetterPainter), in the bytes that the page has for its own pictures
-// (Target::own), and places it with the page's glyphs. The lines beside it
+// fills the capital from the selected file or the image's outline face.
+// Large file glyphs can use the tail of the placement list when the
+// page's picture buffer (Target::own) is too small. The lines beside it
 // begin as far in as the capital is wide or, in a block read from right to
 // left, end that far short. The drawer logs a line for each capital that
 // reports its layout and how long filling it took. It does not draw a letter
@@ -257,6 +257,7 @@ class PageDrawer final : private layout::GlyphSink {
   // Sets what the drawer does next: after the letter, if it is filling one.
   void GoOn(Draw next) noexcept;
   // One step of filling the letter.
+  bool FillFileCapital() noexcept;
   void FillStep() noexcept;
   void OpenLine(const layout::ChapterLine& line) noexcept;
   // Places the markers of a list item before the item's first line, which the

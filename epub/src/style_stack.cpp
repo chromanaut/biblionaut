@@ -603,7 +603,9 @@ void SetText(const CssStyle& style, const TextStyle& outside, bool inLine, std::
     const CssValue& value = style[CssProperty::kFontFamily];
     if (value.kind == CssValue::Kind::kFamilies) {
       text.family = value.familyClass;
+      text.familyKey = static_cast<std::uint32_t>(value.number);
     } else {
+      text.familyKey = value.keyword == CssKeyword::kInherit ? outside.familyKey : 0;
       text.family = value.keyword == CssKeyword::kInherit ? outside.family : CssFamilyClass::kUnset;
     }
     text.familyFromBook = true;
@@ -718,6 +720,8 @@ struct StyleStack::Level {
   std::uint16_t lineMultiple = 0;
   StyleLength lineLength;
   StyleLength indent;
+  std::uint16_t familyLow = 0;
+  std::uint16_t familyHigh = 0;
   std::uint8_t family = 0;
   std::uint8_t language = 0;
   std::uint8_t align = 0;
@@ -900,6 +904,7 @@ void StyleStack::Inherit(const Level& level, ElementStyle& said) noexcept {
   said.text.bits = static_cast<std::uint16_t>(level.bits & kTextBits);
   said.text.transform = TransformOf(level.bits);
   said.text.fromBook = level.fromBook;
+  said.text.familyKey = level.familyLow | (std::uint32_t{level.familyHigh} << 16U);
   said.text.family = static_cast<CssFamilyClass>(level.family);
   said.text.familyFromBook = (level.flags & kFamilyFromBook) != 0;
   said.text.language = level.language;
@@ -1044,6 +1049,7 @@ void StyleStack::SetTextOf(const Opening& opening, TextStyle& text) noexcept {
   if ((kind.flags & kMono) != 0) {
     text.family = CssFamilyClass::kMono;
     text.familyFromBook = false;
+    text.familyKey = 0;
   }
   SetText(style, before, inLine, depth_ == 0 ? std::uint16_t{1000} : rootSize_, text);
   for (const CssProperty placing :
@@ -1334,6 +1340,8 @@ StyleStack::Level StyleStack::LevelOf(const Opening& opening, const ElementStyle
   level.lineMultiple = said.lineHeight.multiple;
   level.lineLength = said.lineHeight.length;
   level.indent = said.indent;
+  level.familyLow = static_cast<std::uint16_t>(text.familyKey);
+  level.familyHigh = static_cast<std::uint16_t>(text.familyKey >> 16U);
   level.family = std::to_underlying(text.family);
   level.language = text.language;
   level.align = std::to_underlying(said.align);

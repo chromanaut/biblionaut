@@ -361,6 +361,7 @@ struct RunStyle {
   // exist), and whether the book named the family.
   std::uint8_t familyClass = 0;
   bool familyFromBook = false;
+  std::uint32_t familyKey = 0;  // CssFamilyKey of the first requested face.
   // Which of the chapter's languages, from 1; 0 for the book's own.
   std::uint8_t language = 0;
   std::uint16_t size = 1000;  // In thousandths of the block's size.

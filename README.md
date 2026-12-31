@@ -73,7 +73,8 @@ To install it, you build the firmware and its fonts yourself.
 
 - It reads EPUB 2 and EPUB 3 books with reflowable text, and no other format.
 - It has no wireless features, so you copy books to the card with a computer.
-- Its default fonts have no Chinese, Japanese, Korean, Arabic, or Hebrew characters.
+- The reader supports Arabic and Hebrew, with [limits on mixed-direction lines](docs/limits.md#text-and-fonts).
+  The default fonts omit Chinese, Japanese, and Korean.
 - It leaves out some SVG illustrations, and the text inside others.
 
 [Reading limits](docs/limits.md#the-limits-that-show-most) has the details.
@@ -91,7 +92,7 @@ The first build downloads dependencies and builds the simulator and fonts in `bu
 git clone https://github.com/chromanaut/biblionaut.git
 cd biblionaut
 cmake --preset host-release -B build/demo -DBN_DESKTOP_WINDOW=ON -DBN_BUILD_TESTS=OFF
-cmake --build build/demo --target biblionaut-desktop fonts
+cmake --build build/demo --target biblionaut-desktop raster-fonts
 mkdir -p build/demo-card/books
 cp corpus/gutenberg/pg28885-images-3.epub build/demo-card/books/Alice.epub
 ```
@@ -127,7 +128,7 @@ See [the book viewer](docs/book-viewer.md) for controls and troubleshooting.
 | [Metalio E-Ink 4](docs/metalio4.md) | The firmware drives the panel, card, keys, touch, and battery. |
 
 **The default firmware shows a test pattern.**
-Reading books requires a build with `-DBN_BOOK_VIEWER=ON`, a separate fonts image, and EPUBs in `/books` on a FAT-formatted card.
+Reading books requires a build with `-DBN_BOOK_VIEWER=ON`, the [version 7 font partition](docs/fonts.md#built-in-font-partition), and EPUBs in `/books` on a FAT-formatted card.
 Follow the [X4 and X3 installation guide](docs/building.md#install-the-reader-on-an-x4-or-x3) or check the [other board instructions](docs/building.md#other-boards) and [device comparison](docs/devices.md) first.
 
 ## Build and test

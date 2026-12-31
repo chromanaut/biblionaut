@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <fstream>
+#include <initializer_list>
 #include <iterator>
 #include <memory>
 #include <optional>
@@ -18,6 +19,15 @@
 #include <utility>
 #include <vector>
 
+#ifdef BN_TEST_EMBEDDED_FACE
+#include "core/block_file.h"
+#include "epub/css.h"
+#include "font/book_fonts.h"
+#include "font/shaping_trial.h"
+#include "shaped_book_runs.h"
+#include "test_books.h"
+#include "ui/screen_text.h"
+#endif
 #include "app/viewers.h"
 #include "book_runs.h"
 #include "books/card_paths.h"
@@ -2732,7 +2742,134 @@ TEST(FontReader, KeepsDensePagesAtTheSmallReaderLimitAcrossTurnsAndResume) {
   check();
 }
 
-TEST(FontReader, MatchesFallbackToTheUiAndUsesTheReadingBulletForMissingListShapes) {
+TEST(FontReader, MeasuresAndPaintsLargeCapitalsDirectlyFromTheSelectedFile) {
+  FT_Library library = nullptr;
+  ASSERT_EQ(FT_Init_FreeType(&library), 0);
+  const std::unique_ptr<FT_LibraryRec_, decltype(&FT_Done_FreeType)> close(library, FT_Done_FreeType);
+  auto pack = ReadBytes(BN_RUNTIME_PACK);
+  core::MemoryByteMap map(pack);
+  draw::FontImage image;
+  ASSERT_EQ(image.Open(pack), draw::FontStatus::kOk);
+  EXPECT_EQ(image.OutlineFaces(), 0U);
+  draw::GlyphStore store;
+  BookRuns source(map, store, library);
+  layout::FaceMeasure measure;
+  measure.UseRunFaces(source.runs);
+  layout::FaceSetting setting(image, measure);
+  epub::SegmentBlock block{};
+  block.style.size = 1000;
+  epub::RunStyle run;
+  run.size = 5000;
+  for (const auto role : {draw::FaceRole::kSerif, draw::FaceRole::kSans}) {
+    ASSERT_TRUE(setting.Choose({.kind = role, .size = 38, .pageWidth = 480, .pageHeight = 800, .spacing = {}}));
+    for (const auto* text : {"W", "Q", "É", "Th", "J", "g"}) {
+      SCOPED_TRACE(text);
+      const bool italic = std::string_view(text) == "J";
+      run.bits = italic ? epub::kTextItalic : 0;
+      layout::DroppedCapital drop;
+      const layout::Capital capital{.letters = text, .run = run};
+      ASSERT_TRUE(setting.Dropped(block, capital, drop));
+      EXPECT_EQ(drop.file.face.family.kind, role);
+      EXPECT_EQ(drop.file.face.style, italic ? draw::kItalic : 0);
+      EXPECT_GT(drop.file.pixels, 47);
+      EXPECT_EQ(drop.file.count, std::string_view(text) == "Th" ? 2 : 1);
+      layout::DroppedMeasures wrapped{};
+      setting.MeasureDropped(block, capital, wrapped);
+      EXPECT_EQ(wrapped.width, drop.width * layout::FaceMeasure::kUnitsToAPixel);
+      EXPECT_EQ(wrapped.lines, drop.lines);
+      if (std::string_view(text) == "g") {
+        EXPECT_GT(drop.lines, 3);
+      }
+      const auto letters = std::span(drop.file.letters).first(drop.file.count);
+      std::size_t bytes = 0;
+      for (const auto& letter : letters) {
+        bytes += draw::PictureBytes(letter.ink.width, letter.ink.height);
+      }
+      ASSERT_GT(bytes, 0U);
+      std::vector<std::uint8_t> picture(bytes + 1, 0xa5);
+      EXPECT_FALSE(setting.PaintCapital(drop.file, std::span(picture).first(bytes - 1)));
+      ASSERT_TRUE(setting.PaintCapital(drop.file, std::span(picture).first(bytes)));
+      EXPECT_EQ(picture.back(), 0xa5);
+      draw::BuiltinFace file;
+      ASSERT_TRUE(file.Open(map, drop.file.face));
+      const draw::BuiltinFace::MappedFont mapped(file);
+      FT_Face face = nullptr;
+      ASSERT_EQ(
+          FT_New_Memory_Face(library, mapped.Bytes().data(), static_cast<FT_Long>(mapped.Bytes().size()), 0, &face), 0);
+      const std::unique_ptr<FT_FaceRec_, decltype(&FT_Done_Face)> release(face, FT_Done_Face);
+      ASSERT_EQ(FT_Set_Pixel_Sizes(face, 0, drop.file.pixels), 0);
+      std::size_t offset = 0;
+      for (const auto& letter : letters) {
+        ASSERT_EQ(FT_Load_Glyph(face, letter.index, FT_LOAD_NO_HINTING | FT_LOAD_NO_BITMAP | FT_LOAD_RENDER), 0);
+        const auto& bitmap = face->glyph->bitmap;
+        ASSERT_EQ(bitmap.width, letter.ink.width);
+        ASSERT_EQ(bitmap.rows, letter.ink.height);
+        EXPECT_EQ(face->glyph->bitmap_top, letter.ink.top);
+        EXPECT_EQ(face->glyph->bitmap_left, letter.ink.left);
+        unsigned differences = 0;
+        for (unsigned y = 0; y < bitmap.rows; ++y) {
+          for (unsigned x = 0; x < bitmap.width; ++x) {
+            const auto i = y * bitmap.width + x;
+            const auto gray = (bitmap.buffer[y * static_cast<unsigned>(bitmap.pitch) + x] + 42U) / 85U;
+            const auto ink = (unsigned{picture[offset + i / 4]} >> (6 - 2 * (i % 4))) & 3U;
+            if (ink != gray) {
+              ++differences;
+            }
+          }
+        }
+        EXPECT_LE(differences, bitmap.width * bitmap.rows / 1000U);
+        offset += draw::PictureBytes(letter.ink.width, letter.ink.height);
+      }
+    }
+  }
+  layout::DroppedCapital drop;
+  EXPECT_FALSE(setting.Dropped(block, {.letters = "abcd", .run = run}, drop));
+  source.busy = true;
+  EXPECT_FALSE(setting.Dropped(block, {.letters = "W", .run = run}, drop));
+}
+
+TEST(FontReader, KeepsALargeDropCapitalInThePageWhenGlyphsShareItsPictureBuffer) {
+  FT_Library library = nullptr;
+  ASSERT_EQ(FT_Init_FreeType(&library), 0);
+  const std::unique_ptr<FT_LibraryRec_, decltype(&FT_Done_FreeType)> close(library, FT_Done_FreeType);
+  auto pack = ReadBytes(BN_RUNTIME_PACK);
+  core::MemoryByteMap map(pack);
+  draw::GlyphStore store;
+  BookRuns source(map, store, library);
+  Fixture trial;
+  trial.image.assign(pack.begin(), pack.begin() + draw::BuiltinFace::kImageLimit);
+  trial.display.Resize({.width = 480, .height = 800});
+  trial.margin = reader::kBookMargin;
+  trial.placementLimit = 1536;
+  test::BookBlock block;
+  block.style.has = epub::kBlockBreaking;
+  block.style.breaking = 1U << epub::kBreakDroppedShift;
+  epub::RunStyle large;
+  large.size = 5000;
+  block.pieces = {test::BookStyle(large), test::BookText("W"), test::BookStyle({}),
+                  test::BookText("ords beside an initial.")};
+  trial.Book("book", {{.imported = true, .blocks = {block}}});
+  const auto made = core::MakeDirectories(trial.storage, reader::kReaderFolder);
+  ASSERT_TRUE(made == core::StorageStatus::kOk || made == core::StorageStatus::kExists);
+  reader::ReaderSettings settings;
+  settings.bodySize = {38, trial.pixelsPerInch};
+  reader::SettingsFile file(trial.storage);
+  ASSERT_EQ(file.Write(reader::kSettingsPath, settings), core::SlotStatus::kOk);
+  trial.runFaces = &source.runs;
+  trial.runPictureBytes = std::size_t{12} * 1024;
+  trial.Start();
+  source.viewer = trial.viewer;
+  trial.switcher->UseGlyphSource(source);
+  trial.Settle();
+  ASSERT_TRUE(trial.viewer->HasPage()) << trial.AllLines();
+  const auto page = trial.viewer->Glyphs();
+  const auto initial = std::ranges::find(page, Placed::Kind::kSpare, &Placed::kind);
+  ASSERT_NE(initial, page.end()) << trial.AllLines();
+  EXPECT_GT(draw::PictureBytes(initial->width, initial->height), 4096U);
+  EXPECT_TRUE(std::ranges::any_of(page, [](const auto& g) { return g.kind == Placed::Kind::kStored; }));
+}
+
+TEST(FontReader, UsesRuntimeUiFallbackAndTheReadingBulletForMissingListShapes) {
   FT_Library library = nullptr;
   ASSERT_EQ(FT_Init_FreeType(&library), 0);
   const std::unique_ptr<FT_LibraryRec_, decltype(&FT_Done_FreeType)> close(library, FT_Done_FreeType);
@@ -2753,12 +2890,15 @@ TEST(FontReader, MatchesFallbackToTheUiAndUsesTheReadingBulletForMissingListShap
   for (const auto size : std::array<std::uint16_t, 2>{22, 30}) {
     const auto line = setting.LineIn({draw::FaceRole::kUi}, 0, size);
     ASSERT_EQ(measure.FaceOf(line.style).Size(), size);
-    const auto fallback = measure.FallbackOf(line.style);
+    EXPECT_FALSE(measure.FallbackOf(line.style).Valid());
+    EXPECT_EQ(measure.ForText(line.style, "Menu").FaceOf(line.style).Role(), draw::FaceRole::kUi);
+    const auto fallback = measure.ForText(line.style, "Ж").FaceOf(line.style);
     ASSERT_EQ(fallback.Size(), size);
     draw::Glyph letter;
     EXPECT_TRUE(fallback.Find(U'Ж', letter));
+    EXPECT_EQ(fallback.Role(), draw::FaceRole::kSans);
   }
-  EXPECT_EQ(source.opens, 0U);
+  EXPECT_GT(source.opens, 0U);
   epub::SegmentBlock block;
   block.style.has = epub::kBlockMarker;
   block.style.marker = std::to_underlying(epub::StyleMarker::kCircle);
@@ -3008,6 +3148,497 @@ TEST(FontReader, RecountsInstalledPagesAndKeepsTheSavedLineAcrossTheSwitchToFile
     trial.Stop();
   }
 }
+
+#ifdef BN_TEST_EMBEDDED_FACE
+using test::BookWorker;
+using test::SourceArea;
+
+TEST(FontSources, PrefersRamAndRepairsOnlyChangedSectorsAfterInterruptedCopies) {
+  using Sources = font_tool::FontSources;
+  using Pack = draw::BuiltinFace;
+  auto pack = ReadBytes(BN_RUNTIME_PACK);
+  ASSERT_EQ(pack.size(), Pack::kPartitionBytes);
+  SourceArea area(pack);
+  core::MemoryByteMap map(pack, Pack::kPageBytes, 1);
+  std::array<std::uint8_t, Sources::kSector> buffer{}, scratch{};
+  std::vector<std::uint8_t> bytes(Sources::kSector * 2 + 37, 42);
+  core::StoreLe32(bytes, 0, 256);
+  test::FakeStorage card;
+  ASSERT_EQ(card.Start(), core::StorageStatus::kOk);
+  card.Put("/font", bytes);
+  core::BlockFile file(buffer);
+  ASSERT_EQ(file.Open(card, "/font", core::OpenMode::kRead), core::StorageStatus::kOk);
+  std::vector<std::uint8_t> ram(bytes.size());
+  Sources sources(ram);
+  ASSERT_TRUE(sources.UseFlash(map, area));
+  epub::ZipEntryReader reader({});
+  const auto read = [&](Sources& store) {
+    Sources::Transfer copy(store, file, reader, nullptr, scratch);
+    std::size_t steps = 0;
+    do {
+      ++steps;
+    } while (copy.Step());
+    EXPECT_LE(steps, 6U);
+    return copy.Result();
+  };
+  const auto load = [&] { return read(sources); };
+  const auto first = load();
+  EXPECT_EQ(first.ram.data(), ram.data());
+  EXPECT_EQ(ram, bytes);
+  EXPECT_EQ(area.flash.Writes(), 0U);
+  area.flash.CutPowerAfter(Sources::kSector + 5);
+  EXPECT_EQ(load().size, 0U);
+  EXPECT_TRUE(area.flash.PowerIsOff());
+  EXPECT_EQ(map.MappedBytes(), 0U);
+  area.flash.PowerOn();
+  const auto second = load();
+  EXPECT_TRUE(second.ram.empty());
+  ASSERT_EQ(second.size, bytes.size());
+  EXPECT_EQ(second.at, Pack::kImageLimit - Pack::kPageBytes);
+  EXPECT_EQ(area.flash.Erases(), 1U);
+  EXPECT_TRUE(std::ranges::equal(Sources::View(second).Bytes(), bytes));
+  EXPECT_EQ(map.MappedBytes(), 0U);
+  const auto writes = area.flash.Writes();
+  sources.Reset();
+  EXPECT_EQ(load().ram.data(), ram.data());
+  EXPECT_EQ(load().size, bytes.size());
+  EXPECT_EQ(area.flash.Writes(), writes);
+  pack[second.at + 22] ^= 1U;
+  sources.Reset();
+  EXPECT_EQ(load().ram.data(), ram.data());
+  EXPECT_EQ(load().size, bytes.size());
+  EXPECT_EQ(area.flash.Writes(), writes + 1);
+  EXPECT_EQ(area.flash.Erases(), 2U);
+  EXPECT_EQ(area.flash.Refused(), 0U);
+  EXPECT_EQ(map.MappedBytes(), 0U);
+  pack[Pack::kImageLimit + 8] ^= 1U;
+  EXPECT_FALSE(sources.UseFlash(map, area));
+  pack[Pack::kImageLimit + 8] ^= 1U;
+  core::StoreLe32(pack, 8, Pack::kSourcesAt + 1);
+  Sources unavailable({});
+  EXPECT_FALSE(unavailable.UseFlash(map, area));
+  EXPECT_EQ(read(unavailable).size, 0U);
+  EXPECT_EQ(map.MappedBytes(), 0U);
+}
+
+TEST(FontSources, RejectsBadZipChecksumsAndUnmappableFilesBeforeWriting) {
+  using Pack = draw::BuiltinFace;
+  using Sources = font_tool::FontSources;
+  auto pack = ReadBytes(BN_RUNTIME_PACK);
+  ASSERT_EQ(pack.size(), Pack::kPartitionBytes);
+  SourceArea area(pack);
+  core::MemoryByteMap map(pack, Pack::kPageBytes, 1);
+  Sources sources({});
+  ASSERT_TRUE(sources.UseFlash(map, area));
+  test::ZipBuilder zip;
+  zip.Add("bad.ttf", ReadBytes(BN_TEST_EMBEDDED_FACE));
+  auto book = zip.Finish();
+  book[zip.At(0).data + Sources::kSector] ^= 1U;
+  test::FakeStorage card;
+  ASSERT_EQ(card.Start(), core::StorageStatus::kOk);
+  card.Put("/book", book);
+  font_tool::BookFonts::Loader loader;
+  ASSERT_EQ(loader.file.Open(card, "/book", core::OpenMode::kRead), core::StorageStatus::kOk);
+  ASSERT_EQ(loader.zip.Open(loader.file), epub::ZipStatus::kOk);
+  auto entry = loader.zip.Find("bad.ttf");
+  ASSERT_TRUE(entry);
+  for (const auto size : {std::size_t{entry->size}, Pack::kPageBytes + 1, Pack::kSourceBytes + 1}) {
+    entry->size = static_cast<std::uint32_t>(size);
+    Sources::Transfer copy(sources, loader.file, loader.reader, &*entry, loader.scratch);
+    while (copy.Step()) {
+    }
+    EXPECT_EQ(copy.Result().size, 0U);
+    EXPECT_EQ(sources.FlashBytes(), 0U);
+    EXPECT_EQ(area.flash.Writes(), 0U);
+    EXPECT_EQ(area.flash.Erases(), 0U);
+  }
+  EXPECT_EQ(map.MappedBytes(), 0U);
+}
+
+TEST(FontSources, ExtendsTheLastFragmentWhenNoNewFragmentsFit) {
+  Fixture trial;
+  BookWorker worker;
+  font_tool::BookFonts fonts(worker, trial.storage, {}, {});
+  fonts.BeginLine(false);
+  std::uint16_t style = 0;
+  while (fonts.Append({"a", style, 0})) {
+    ++style;
+  }
+  ASSERT_GT(style, 0);
+  const auto last = static_cast<std::uint16_t>(style - 1);
+  EXPECT_FALSE(fonts.Append({"b c", last, 0}));
+  EXPECT_TRUE(fonts.Append({"d", last, 0}));
+  const auto line = fonts.FinishLine(false);
+  ASSERT_EQ(line.size(), style);
+  EXPECT_EQ(line.back().text, "ad");
+}
+
+TEST(FontSources, KeepsScriptWordsWithPunctuationAndDigitsInVisualOrder) {
+  auto pack = ReadBytes(BN_RUNTIME_PACK);
+  SourceArea area(pack);
+  core::MemoryByteMap map(pack);
+  Fixture trial;
+  BookWorker worker;
+  std::array<std::uint8_t, 12000> pictures{};
+  font_tool::BookFonts fonts(worker, trial.storage, {}, pictures);
+  ASSERT_TRUE(fonts.UseFlash(map, area));
+  worker.workspaceBytes = 512;
+  EXPECT_FALSE(fonts.Shape("פרק", 0, {}, 30, false).ready);
+  EXPECT_FALSE(fonts.Shape("פרק.", 0, {}, 30, true).ready);
+  EXPECT_EQ(fonts.PageGlyphs(), 0U);
+  worker.workspaceBytes = 64 * std::size_t{1024};
+  ASSERT_TRUE(fonts.Shape("פרק", 0, {}, 30, false).ready);
+  const auto check = [&](std::string_view text, std::initializer_list<unsigned> clusters) {
+    SCOPED_TRACE(text);
+    fonts.ClearPage();
+    const auto width = fonts.Shape(text, 0, {}, 30, false);
+    ASSERT_TRUE(width.ready);
+    const auto jobs = worker.jobs;
+    EXPECT_EQ(fonts.Shape(text, 0, {}, 30, false).pixels, width.pixels);
+    EXPECT_EQ(worker.jobs, jobs);
+    const auto word = fonts.Shape(text, 0, {}, 30, true);
+    ASSERT_TRUE(word.ready);
+    ASSERT_EQ(word.pixels, width.pixels);
+    ASSERT_EQ(word.ink.size(), clusters.size());
+    std::size_t i = 0;
+    for (const auto cluster : clusters) {
+      EXPECT_EQ(word.ink[i].cluster, cluster);
+      EXPECT_FALSE(word.ink[i].glyph.picture.empty());
+      ++i;
+    }
+    EXPECT_EQ(word.ink.back().advance, width.pixels);
+    const auto count = fonts.PageGlyphs();
+    EXPECT_EQ(fonts.Shape(text, 0, {}, 30, true).ink.size(), clusters.size());
+    EXPECT_EQ(fonts.PageGlyphs(), count);
+  };
+  check("פרק.", {6, 4, 2, 0});
+  check("(פרק)", {7, 5, 3, 1, 0});
+  check("פרק123", {6, 7, 8, 4, 2, 0});
+  check("פרק123.", {9, 6, 7, 8, 4, 2, 0});
+  check("(مرحبا)", {11, 9, 7, 7, 5, 3, 1, 0});  // Base and dot share a cluster.
+  check("किताब:", {0, 0, 6, 6, 12, 15});
+  fonts.ClearPage();
+  draw::PageInk ink;
+  fonts.UsePageInk(ink);
+  ink.Offer(pictures);
+  const auto full = fonts.Shape("פרק.", 0, {}, 30, true);
+  ASSERT_EQ(full.ink.size(), 4U);
+  const auto bytes = ink.Used();
+  ASSERT_GT(bytes, 1U);
+  fonts.ClearPage();
+  ink = {};
+  ink.Offer(std::span(pictures).last(bytes - 1));
+  const auto shortPage = fonts.Shape("פרק.", 0, {}, 30, true);
+  EXPECT_TRUE(shortPage.ready);
+  EXPECT_EQ(shortPage.pixels, full.pixels);
+  EXPECT_TRUE(shortPage.ink.empty());
+  EXPECT_EQ(fonts.Unpainted(), 1U);
+  EXPECT_EQ(ink.Used(), 0U);
+  EXPECT_EQ(fonts.PageGlyphs(), 0U);
+  ink.Offer(pictures);
+  EXPECT_EQ(fonts.Shape("פרק.", 0, {}, 30, true).ink.size(), 4U);
+  fonts.ClearPage();
+  EXPECT_EQ(fonts.Unpainted(), 0U);
+}
+
+TEST(FontSources, ShapesLibraryAndChromeBeforeOpeningAnyBook) {
+  FT_Library library = nullptr;
+  ASSERT_EQ(FT_Init_FreeType(&library), 0);
+  const std::unique_ptr<FT_LibraryRec_, decltype(&FT_Done_FreeType)> close(library, FT_Done_FreeType);
+  auto pack = ReadBytes(BN_RUNTIME_PACK);
+  SourceArea area(pack);
+  core::MemoryByteMap map(pack);
+  draw::FontImage image;
+  ASSERT_EQ(image.Open(pack), draw::FontStatus::kOk);
+  Fixture trial;
+  trial.display.Resize({.width = 480, .height = 800});
+  ui::GlyphPanel panel(trial.planes, trial.clock, image);
+  ASSERT_TRUE(panel.Start());
+  BookWorker worker;
+  std::array<std::uint8_t, 12000> pictures{};
+  font_tool::BookFonts fonts(worker, trial.storage, {}, pictures);
+  ASSERT_TRUE(fonts.UseFlash(map, area));
+  ASSERT_FALSE(fonts.Active());
+  ASSERT_NE(fonts.ScriptChecksum(), 0U);
+  draw::GlyphStore store;
+  BookRuns source(map, store, library);
+  source.runs.UseShaper(fonts);
+  layout::FaceMeasure measure;
+  measure.UseRunFaces(source.runs);
+  layout::FaceSetting setting(image, measure);
+  ASSERT_TRUE(setting.Choose({.size = 30, .spacing = {}}));
+  ui::ScreenText text(setting, measure);
+  const auto parts = fonts.InterfaceLine("פרק 123…");
+  ASSERT_EQ(parts.size(), 4U);
+  EXPECT_EQ(parts.front().text, "…");
+  EXPECT_EQ(parts[1].text, "123");
+  EXPECT_EQ(parts.back().text, "פרק");
+  for (const auto pixels : {22, 30}) {
+    const auto style = text.StyleAt(static_cast<std::uint16_t>(pixels), ui::ScreenText::Weight::kRegular);
+    for (const auto label :
+         {"מפליגים בישראל", "אורי עידן", "הפלגת קצרה עם רונית", "السَّلَامُ عليكم", "الفصل 123", "किताब", "বাংলা", "ਪੰਜਾਬੀ",
+          "ગુજરાતી", "தமிழ்", "తెలుగు", "ಕನ್ನಡ", "മലയാളം", "ภาษาไทย", "ລາວ", "ខ្មែរ", "Հայ", "ქართული"}) {
+      SCOPED_TRACE(label);
+      panel.Clear();
+      fonts.ClearPage();
+      EXPECT_GT(text.Width(label, style), 0);
+      EXPECT_EQ(fonts.PageGlyphs(), 0U);
+      text.PlaceShortened(panel, label, style, {10, 470}, 20, ui::ScreenText::Align::kCenter);
+      ASSERT_FALSE(panel.Glyphs().empty());
+      EXPECT_GT(fonts.PageGlyphs(), 0U);
+      for (const auto& g : panel.Glyphs()) {
+        EXPECT_GE(g.x, 10);
+        EXPECT_LE(g.x + g.width, 470);
+        if ((g.picture & font_tool::BookFonts::kHandle) != 0) {
+          EXPECT_FALSE(fonts.Picture(g.picture).empty());
+        }
+      }
+    }
+    panel.Clear();
+    fonts.ClearPage();
+    text.PlaceShortened(panel, "מפליגים בישראל", style, {0, 100}, 5);
+    ASSERT_GT(panel.Glyphs().size(), 1U);
+    EXPECT_EQ(panel.Glyphs().front().picture & font_tool::BookFonts::kHandle, 0U);
+    EXPECT_NE(panel.Glyphs().back().picture & font_tool::BookFonts::kHandle, 0U);
+  }
+  EXPECT_EQ(area.flash.Writes(), 0U);
+}
+
+TEST(FontSources, StreamsCjkIntoTheBoundedWorker) {
+  auto pack = ReadBytes(BN_RUNTIME_PACK);
+  SourceArea area(pack);
+  core::MemoryByteMap map(pack);
+  Fixture trial;
+  BookWorker worker;
+  std::array<std::uint8_t, 24000> pictures{};
+  font_tool::BookFonts fonts(worker, trial.storage, {}, pictures);
+  ASSERT_TRUE(fonts.UseFlash(map, area));
+  constexpr auto kPath = "/fonts/cjk.bin";
+  constexpr draw::FaceId kUi{{draw::FaceRole::kUi}};
+  EXPECT_FALSE(fonts.Shape("ガリ版の話", 0, kUi, 22, true).ready);
+  for (const auto bytes : {100U, 4096U}) {
+    std::vector<std::uint8_t> bad(bytes, 0xff);
+    bad[0] = 'C';
+    bad[1] = 'J';
+    bad[2] = 'K';
+    bad[3] = '1';
+    trial.storage.Put(kPath, bad);
+    fonts.OpenBook("/books/cjk.epub");
+    while (fonts.StepOpen()) {
+    }
+    EXPECT_FALSE(fonts.Shape("ガリ版の話", 0, kUi, 22, false).ready);
+    EXPECT_FALSE(fonts.Shape("ガリ版の話", 0, kUi, 22, true).ready);
+    EXPECT_EQ(fonts.PageGlyphs(), 0U);
+  }
+  const auto* file = std::getenv("BN_CJK_PACK");
+  if (!file) {
+    return;
+  }
+  const auto cjk = ReadBytes(file);
+  ASSERT_FALSE(cjk.empty());
+  trial.storage.Put(kPath, cjk);
+  fonts.OpenBook("/books/cjk.epub");
+  while (fonts.StepOpen()) {
+  }
+  for (const auto face : {kUi, draw::FaceId{{draw::FaceRole::kSerif}}}) {
+    for (const auto label : {"ガリ版の話", "津野海太郎", "賢治の夢の世界", "漢字简体繁體中文", "한글한국어"}) {
+      SCOPED_TRACE(label);
+      fonts.ClearPage();
+      const auto measured = fonts.Shape(label, 0, face, 30, false);
+      ASSERT_EQ(measured.pixels, std::string_view(label).size() * 10);
+      const auto drawn = fonts.Shape(label, 0, face, 30, true);
+      EXPECT_EQ(measured.pixels, drawn.pixels);
+      ASSERT_EQ(drawn.ink.size(), std::string_view(label).size() / 3);
+      for (const auto& item : drawn.ink) {
+        EXPECT_FALSE(item.glyph.picture.empty());
+      }
+      const auto count = fonts.PageGlyphs();
+      EXPECT_EQ(fonts.Shape(label, 0, face, 30, true).ink.size(), drawn.ink.size());
+      EXPECT_EQ(fonts.PageGlyphs(), count);
+    }
+  }
+  EXPECT_EQ(area.flash.Writes(), 0U);
+}
+
+TEST(FontSources, OpensIsraelSailingWithOneMappingPageAndNoFileRam) {
+  using Pack = draw::BuiltinFace;
+  auto pack = ReadBytes(BN_RUNTIME_PACK);
+  ASSERT_EQ(pack.size(), Pack::kPartitionBytes);
+  SourceArea area(pack);
+  core::MemoryByteMap map(pack, Pack::kPageBytes, 1);
+  test::FakeStorage card;
+  ASSERT_EQ(card.Start(), core::StorageStatus::kOk);
+  card.Put("/book", ReadBytes(BN_TEST_HEBREW_BOOK));
+  std::array<std::uint8_t, 8192> pictures{};
+  BookWorker worker;
+  font_tool::BookFonts fonts(worker, card, {}, pictures);
+  ASSERT_TRUE(fonts.UseFlash(map, area));
+  std::size_t writes = 0;
+  for (int attempt = 0; attempt < 3; ++attempt) {
+    fonts.OpenBook("/book");
+    while (fonts.Opening()) {
+      const auto before = area.flash.Writes();
+      fonts.StepOpen();
+      ASSERT_LE(area.flash.Writes(), before + 1);
+      if (attempt == 0 && area.flash.Writes() != 0) {
+        fonts.OpenBook({});
+        ASSERT_FALSE(fonts.Active());
+        break;
+      }
+    }
+    EXPECT_EQ(map.MappedBytes(), 0U);
+    EXPECT_FALSE(worker.loader);
+    if (attempt == 0) {
+      ASSERT_EQ(area.flash.Writes(), 1U);
+      continue;
+    }
+    EXPECT_EQ(fonts.FaceCount(), 4U);
+    EXPECT_EQ(fonts.FlashBytes(), 4 * Pack::kPageBytes);
+    if (attempt == 1) {
+      writes = area.flash.Writes();
+    } else {
+      EXPECT_EQ(area.flash.Writes(), writes);
+    }
+    const auto shaped = fonts.Shape("פרק", 0, {}, 30, true);
+    ASSERT_EQ(shaped.ink.size(), 3U);
+    EXPECT_EQ(shaped.pixels, 56U);
+    EXPECT_EQ(map.MappedBytes(), Pack::kPageBytes);
+    fonts.ClearPage();
+    EXPECT_EQ(map.MappedBytes(), 0U);
+  }
+  EXPECT_EQ(area.flash.Erases(), 0U);
+  EXPECT_EQ(area.flash.Refused(), 0U);
+}
+
+// Exercise the whole pipeline, including an import on the first open.
+// Digits require the named face in the heading, ordinary body text must
+// still come from the reading partition, and Hebrew needs script fallback.
+void CheckEmbeddedFaces(bool compact, bool fromLibrary = false) {
+  using Fonts = font_tool::BookFonts;
+  BookWorker worker;
+  FT_Library library = nullptr;
+  ASSERT_EQ(FT_Init_FreeType(&library), 0);
+  const std::unique_ptr<FT_LibraryRec_, decltype(&FT_Done_FreeType)> close(library, FT_Done_FreeType);
+  auto pack = ReadBytes(BN_RUNTIME_PACK);
+  core::MemoryByteMap map(pack);
+  SourceArea area(pack);
+  std::size_t writes = 0;
+  draw::GlyphStore store;
+  Fixture trial;
+  trial.image = pack;
+  trial.display.Resize({.width = 480, .height = 800});
+  auto book = test::BookOfChapters(1, 1, "123 פרק</p><p dir='rtl'>السَّلَامُ</p><p>क्षि");
+  if (fromLibrary) {
+    trial.openFirst = false;
+    trial.pageChrome = true;
+    for (auto& item : book) {
+      const auto pos = item.contents.find("<dc:title>Chapters</dc:title>");
+      if (pos != std::string::npos) {
+        item.contents.replace(pos, std::string_view("<dc:title>Chapters</dc:title>").size(),
+                              "<dc:title>Ж מפליגים בישראל</dc:title><dc:creator>السَّلَامُ</dc:creator>");
+      }
+    }
+  }
+  auto& html = book.back().contents;
+  html.insert(html.find("</head>"), R"(<link rel="stylesheet" type="text/css" href="../text.css"/>)");
+  html.insert(html.find("<p>"), R"(<h1 dir="rtl">פרק 123 ראשון</h1>)");
+  book.push_back({"OPS/text.css",
+                  "@font-face{font-family:Test;src:url(face.ttf)} h1, p {font-family:Test,serif;font-weight:normal}"});
+  const auto file = ReadBytes(BN_TEST_EMBEDDED_FACE);
+  ASSERT_FALSE(file.empty());
+  book.push_back({"OPS/face.ttf", std::string(file.begin(), file.end())});
+  trial.storage.Put(Fixture::EpubOf("book"), test::Epub(book));
+  trial.storage.Put("/fonts/NotoNaskhArabic-Regular.ttf", ReadBytes(BN_TEST_ARABIC));
+  trial.storage.Put("/fonts/NotoSansDevanagari-Regular.ttf", ReadBytes(BN_TEST_INDIC));
+  std::vector<std::uint8_t> files(1024 * std::size_t{1024}), pictures(256 * std::size_t{1024});
+  if (compact) {
+    files.clear();
+    pictures.clear();
+    trial.giveUpMemory = true;
+    trial.placementLimit = 1536;
+  }
+  Fonts fonts(worker, trial.storage, files, pictures);
+  ASSERT_TRUE(fonts.UseFlash(map, area));
+  test::ShapedBookRuns standard(map, store, library, fonts);
+  trial.runFaces = &standard.runs;
+  trial.runPictureBytes = standard.runs.PageBytes();
+  for (unsigned boot = 0; boot < 2; ++boot) {
+    trial.Start();
+    standard.viewer = trial.viewer;
+    auto& region = trial.switcher->UseGlyphSource(standard);
+    if (compact) {
+      worker.ink = &standard.Ink();
+      fonts.UsePageInk(*worker.ink);
+      worker.switcher = trial.switcher.get();
+      worker.region = &region;
+    }
+    trial.Settle();
+    if (fromLibrary && boot == 0) {
+      ASSERT_NE(trial.switcher->Library(), nullptr);
+      EXPECT_FALSE(fonts.Active());
+      EXPECT_GE(standard.ids.size(), 15U) << trial.AllLines();
+      EXPECT_GT(standard.pictures.Count(), 0U) << trial.AllLines();
+      EXPECT_EQ(area.flash.Writes(), 0U);
+      trial.Go(core::Button::kConfirm);
+      ASSERT_TRUE(trial.viewer->HasPage()) << trial.AllLines();
+      trial.Wait(reader::BookViewer::kSaveAfterUs + 20000);
+    }
+    EXPECT_EQ(fonts.FaceCount(), 3U) << trial.AllLines();
+    layout::FileCapital initial;
+    layout::CapitalJob cap{layout::CapitalJob::Action::kMeasure, initial, 96 * 64, "W", {}};
+    ASSERT_TRUE(fonts.CapitalWork(cap, epub::CssFamilyKey("Test")));
+    ASSERT_NE(initial.external, 0);
+    ASSERT_EQ(initial.count, 1);
+    const auto& ink = initial.letters[0].ink;
+    std::vector<std::uint8_t> picture(draw::PictureBytes(ink.width, ink.height));
+    cap.action = layout::CapitalJob::Action::kPaint;
+    cap.picture = picture;
+    ASSERT_TRUE(fonts.CapitalWork(cap, 0));
+    EXPECT_TRUE(std::ranges::any_of(picture, [](auto byte) { return byte != 0; }));
+    if (compact) {
+      EXPECT_GT(fonts.FlashBytes(), 0U);
+      EXPECT_GT(area.flash.Writes(), 0U);
+      EXPECT_GT(standard.Ink().Used(), 0U);
+    } else {
+      EXPECT_EQ(fonts.FlashBytes(), 0U);
+      EXPECT_EQ(area.flash.Writes(), 0U);
+    }
+    if (boot == 0) {
+      writes = area.flash.Writes();
+    } else {
+      EXPECT_EQ(area.flash.Writes(), writes);
+    }
+    std::vector<unsigned> expected;
+    for (const auto& g : font_tool::kHebrew) {
+      if (g.glyph != 3) {
+        expected.push_back(g.glyph);  // Spaces have no ink.
+      }
+    }
+    expected.insert(expected.end(), {207, 208, 204});
+    for (const auto& g : font_tool::kArabic) {
+      expected.push_back(g.glyph);
+    }
+    for (const auto& g : font_tool::kIndic) {
+      expected.push_back(g.glyph);
+    }
+    if (fromLibrary) {
+      EXPECT_GT(standard.ids.size(), expected.size());
+    } else {
+      EXPECT_EQ(standard.ids, expected);
+    }
+    EXPECT_GT(standard.pictures.Count(), 0U);
+    fonts.OpenBook({});
+    fonts.ClearPage();
+    trial.Stop();
+    standard.GiveBackMemory();
+  }
+}
+
+TEST(FontReader, DrawsScriptMetadataInLibraryAndChromeUsingSharedMemory) { CheckEmbeddedFaces(true, true); }
+
+TEST(FontReader, SelectsEmbeddedFacesInTheViewerAndReopensTheBook) { CheckEmbeddedFaces(false); }
+TEST(FontReader, SelectsEmbeddedFacesFromFlashWithSharedPageMemory) { CheckEmbeddedFaces(true); }
+#endif
 
 TEST(FontReader, OpensFromLibraryAndResumesWithRuntimeTextAndInstalledChrome) {
   FT_Library library = nullptr;

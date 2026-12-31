@@ -108,6 +108,17 @@ class Recorder final : public bn::epub::CssHandler {
     inRule = false;
     ++ended;
   }
+  bool OnFontFaceBegin() noexcept override {
+    if (!faces) {
+      return false;
+    }
+    lines += "F {\n";
+    return true;
+  }
+  void OnFontDescriptor(std::string_view name, std::string_view value) noexcept override {
+    lines += std::string(name) + "=" + std::string(value) + "\n";
+  }
+  void OnFontFaceEnd() noexcept override { lines += "F }\n"; }
   void OnImport(std::string_view url) noexcept override {
     lines += "I " + std::string(url) + "\n";
     outOfOrder = outOfOrder || inRule;
@@ -121,6 +132,7 @@ class Recorder final : public bn::epub::CssHandler {
   std::uint32_t begun = 0;  // Rules begun, and rules ended.
   std::uint32_t ended = 0;
   bool inRule = false;
+  bool faces = false;
   bool declared = false;    // The current rule has declared something.
   bool outOfOrder = false;  // Something was reported at a time when it cannot be.
 };
@@ -142,6 +154,32 @@ std::string Declared(std::string_view declaration) {
   const std::string_view end = "}\n";
   EXPECT_TRUE(lines.starts_with(begin) && lines.ends_with(end)) << lines;
   return lines.substr(begin.size(), lines.size() - begin.size() - end.size());
+}
+
+TEST(CssReader, FontDescriptorsAreOptInAndNeverEnterTheCascade) {
+  constexpr std::string_view kSheet = "@font-face { font-family: 'F'; src: url(../F.ttf); } p { font-style: italic }";
+  const auto ordinary = Read("p { font-style: italic }");
+  EXPECT_EQ(Read(kSheet, 1), "X at-rule: font-face\n" + ordinary);
+  PieceSource source(kSheet, 1);
+  CssReader reader;
+  Recorder recorder;
+  recorder.faces = true;
+  EXPECT_EQ(reader.Read(source, recorder), CssStatus::kOk);
+  EXPECT_EQ(recorder.lines, "F {\nfont-family='F'\nsrc=url(../F.ttf)\nF }\n" + ordinary);
+  EXPECT_EQ(reader.Rules(), 1U);
+  EXPECT_EQ(reader.Declarations(), 1U);
+}
+
+TEST(CssReader, ReportsIncompleteFontDescriptorsEvenWhenTheSheetEndsInsideTheRule) {
+  const std::string sheet = "@FONT-FACE{ broken;src:" + std::string(CssReader::kMaxDeclaration, 'x');
+  PieceSource source(sheet, 3);
+  CssReader reader;
+  Recorder recorder;
+  recorder.faces = true;
+  EXPECT_EQ(reader.Read(source, recorder), CssStatus::kOk);
+  EXPECT_TRUE(recorder.lines.starts_with("F {\n=\n=\nX "));
+  EXPECT_TRUE(recorder.lines.ends_with("\nF }\n"));
+  EXPECT_EQ(reader.Dropped(CssDropped::kTooLong), 1U);
 }
 
 TEST(CssReader, ReportsARulesSelectorsAndDeclarations) {

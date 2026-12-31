@@ -8,6 +8,8 @@
 #include <string_view>
 
 #include "draw/font.h"
+#include "layout/book_shaper.h"
+#include "layout/file_capital.h"
 #include "layout/paragraph_setter.h"
 #include "layout/reading_choices.h"
 
@@ -170,7 +172,9 @@ class FaceMeasure final : public TextMeasure {
   // next request. Keep the original styles and installed fallback intact.
   void UseRunFaces(RunFaceSource& source) noexcept { source_ = &source; }
   RunFaceSource* RunFaces() const noexcept { return source_; }
-  void SetRunFace(std::uint16_t style, draw::FaceId id, std::uint16_t pixels) noexcept;
+  void SetRunFace(std::uint16_t style, draw::FaceId id, std::uint16_t pixels, std::uint32_t family = 0) noexcept;
+  BookShaper* Shaper() const noexcept;
+  ShapedWord Shape(std::uint16_t style, std::string_view text, bool draw) const noexcept;
   std::uint16_t SpaceStep(std::uint16_t style) const noexcept;
   const FaceMeasure& ForText(std::uint16_t style, std::string_view text) const noexcept;
 
@@ -356,6 +360,7 @@ class FaceMeasure final : public TextMeasure {
 // additional style slot. Only a reader that opts in pays for it.
 class RunFaceSource {
  public:
+  void UseShaper(BookShaper& shaper) noexcept { shaper_ = &shaper; }
   virtual BodyRange BodySizes(draw::FamilyId family) const noexcept = 0;
   // The identity includes every file and policy that can affect layout.
   // A temporary failure makes the current count unsafe to persist.
@@ -365,6 +370,7 @@ class RunFaceSource {
   virtual BodyRange RunSizes() const noexcept = 0;
   virtual draw::FaceId Resolve(draw::FaceId id) const noexcept = 0;
   virtual draw::LineMetrics Metrics(draw::FaceId id, std::uint16_t pixels) noexcept = 0;
+  virtual bool CapitalWork(CapitalJob&) noexcept { return false; }
   // A picture alone on a line takes glyph zero's advance and right move.
   virtual bool Placeholder(draw::FaceId id, std::uint16_t pixels, draw::Glyph& glyph) noexcept = 0;
   // A preview can cover more glyphs than one face can hold.
@@ -380,6 +386,8 @@ class RunFaceSource {
 
  private:
   friend class FaceMeasure;
+  BookShaper* shaper_ = nullptr;
+  std::array<std::uint32_t, FaceMeasure::kMostStyles> families_{};
   std::array<draw::FaceId, FaceMeasure::kMostStyles> ids_{};
   std::array<std::uint16_t, FaceMeasure::kMostStyles> pixels_{};
   FaceMeasure scratch_;

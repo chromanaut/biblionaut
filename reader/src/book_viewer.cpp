@@ -148,6 +148,9 @@ void BookViewer::RetryCard() noexcept {
   finder_.Close();
   contents_.Forget();
   memory_.Pictures().NoBook();
+  if (auto* shaper = measure_.Shaper()) {
+    shaper->OpenBook({});
+  }
   shelf_.ForgetCard();
   settings_.ForgetCard();
   LookForCard();
@@ -254,8 +257,10 @@ void BookViewer::OpenBook(std::string_view name, bool fastSelection) noexcept {
   phase_ = Phase::kOpeningBook;
 }
 
-void BookViewer::BookOpened() noexcept {
-  if (!shelf_.Opened()) {
+void BookViewer::BookOpened(std::uint64_t until) noexcept {
+  auto* shaper = measure_.Shaper();
+  const bool continuing = shaper != nullptr && shaper->Opening();
+  if (!continuing && !shelf_.Opened()) {
     if (shelf_.ToBeMade() == BookShelf::Remake::kNo) {
       NotOpenedNote(NotOpened::kUnreadable, epub::BundleStatusName(shelf_.Bundle().Status()));
     } else if (!madeBook_) {
@@ -264,6 +269,14 @@ void BookViewer::BookOpened() noexcept {
       NotOpenedNote(NotOpened::kNotPrepared, "the viewer cannot open the bundle it made");
     }
     return;
+  }
+  if (shaper) {
+    if (!continuing) {
+      shaper->OpenBook(shelf_.EpubPath());
+    }
+    if (shaper->Opening() && core::RunSlice({clock_, until}, true, [shaper] { return shaper->StepOpen(); })) {
+      return;
+    }
   }
   memory_.Pictures().Book(shelf_.Bundle(), shelf_.EpubPath());
   // Closes the file of saved places, if it is open, before the statistics open
@@ -532,6 +545,9 @@ void BookViewer::BeginTimes() noexcept {
 }
 
 bool BookViewer::TakeOver() noexcept {
+  if (auto* shaper = measure_.Shaper(); shaper && shaper->Opening()) {
+    return false;
+  }
   using Progress = PageRoute::Progress;
   using Decision = PageRoute::Decision;
   const Progress progress = phase_ == Phase::kPicturing || phase_ == Phase::kShowing ? Progress::kDrawn
@@ -1037,7 +1053,7 @@ void BookViewer::Tick() noexcept {
       const bool more = core::RunSlice({clock_, until}, true, [this] { return shelf_.OpenStep(); });
       times_.openUs += clock_.NowUs() - now;
       if (!more) {
-        BookOpened();
+        BookOpened(until);
       }
       return;
     }

@@ -161,6 +161,7 @@ struct TextStyle {
   std::uint16_t fromBook = 0;  // The same bits: for each, whether the book declared its value.
   CssFamilyClass family = CssFamilyClass::kUnset;
   bool familyFromBook = false;
+  std::uint32_t familyKey = 0;  // CssFamilyKey of the first requested face.
   // The language: a number that StyleStack::Language() turns into its tag;
   // 0 when none is declared.
   std::uint8_t language = 0;
@@ -299,7 +300,7 @@ const char* StyleTransformName(StyleTransform transform) noexcept;
 class StyleStack final {
  public:
   // The bytes stored for one open element.
-  static constexpr std::size_t kLevelBytes = 30;
+  static constexpr std::size_t kLevelBytes = 34;
   // The most languages that a document's elements may name between them,
   // the longest a tag may be, and the bytes needed to store them.
   static constexpr std::size_t kMaxLanguages = 15;

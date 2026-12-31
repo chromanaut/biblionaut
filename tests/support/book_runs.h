@@ -18,6 +18,7 @@
 #include "draw/font.h"
 #include "draw/glyph_store.h"
 #include "font/card_glyphs.h"
+#include "font/file_capital.h"
 #include "font/metric_cache.h"
 #include "font/mixed_page.h"
 #include "font/runtime_face.h"
@@ -29,11 +30,12 @@ namespace bn::test {
 
 // The host does a worker's job synchronously. Borrow each file only for
 // the duration of the call, just as the device does.
-class BookRuns final : public ui::GlyphPanel::GlyphSource, public font_tool::RunFaces::Worker {
+class BookRuns : public ui::GlyphPanel::GlyphSource, public font_tool::RunFaces::Worker {
   using Placed = ui::GlyphPanel::Placed;
   draw::BuiltinFace::FileChecks checks_;
 
  public:
+  virtual ~BookRuns() = default;
   BookRuns(core::ByteMap& pack, draw::GlyphStore& store, FT_Library library)
       : pack_(pack), store_(store), library_(library) {}
 
@@ -71,6 +73,10 @@ class BookRuns final : public ui::GlyphPanel::GlyphSource, public font_tool::Run
   unsigned limits = 0;
   unsigned attempts = 0;
   bool busy = false;
+
+  bool CapitalWork(const draw::BuiltinFace& file, layout::CapitalJob& job) noexcept override {
+    return !busy && WithFont(file, [&](FT_Face font) { return font_tool::ProcessCapital(font, job); });
+  }
 
   void Declined(Fallback why) noexcept override { declined = why; }
 
@@ -136,13 +142,17 @@ class BookRuns final : public ui::GlyphPanel::GlyphSource, public font_tool::Run
   font_tool::PageCoverage coverage;
 
   void Resolve(const draw::FontImage& fonts, std::span<Placed> page) noexcept override {
+    ResolveWhere(fonts, page, [](std::uint32_t) { return true; });
+  }
+
+  void ResolveWhere(const draw::FontImage& fonts, std::span<Placed> page, auto requested) noexcept {
     coverage.Count(page, PageTextCount(), fonts);
     pictures.Begin(&SpareInk());
     if (preferBody && viewer) {
       pictures.Prefer(viewer->Role(), viewer->Size());
     }
     for (const auto& placed : page) {
-      if (placed.kind == Placed::Kind::kStored) {
+      if (placed.kind == Placed::Kind::kStored && requested(placed.picture)) {
         ASSERT_TRUE(pictures.Request(placed.picture));
       }
     }

@@ -406,7 +406,7 @@ TEST(ImportCheck, MakesABundleOfABookImportsEveryChapterAndLogsTheFigures) {
   ASSERT_GT(lines.size(), 20U);
   EXPECT_EQ(lines[0],
             "import check: builds a bundle in /imported of every EPUB under /books and imports every chapter; "
-            "the parser has 24576 bytes, the table of rules 24576, the package reader 50576.");
+            "the parser has 24576 bytes, the table of rules 24576, the package reader 50704.");
   EXPECT_EQ(lines[1],
             "book 1: " + std::to_string(fixture.storage.Contents("/books/a.epub").size()) + " bytes, /books/a.epub");
   EXPECT_TRUE(StartsWith(fixture.LineWith("book 1: bundle: "),

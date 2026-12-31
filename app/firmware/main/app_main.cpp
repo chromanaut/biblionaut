@@ -21,14 +21,12 @@
 #include "core/heap.h"
 #include "crash_test.h"
 #include "gray_check.h"
-#ifdef BN_INTERACTIVE_FONTS
+#ifdef BN_BOOK_VIEWER
 #include "reader_fonts.h"
-#elif defined(BN_GLYPH_TRIAL)
-#include "glyph_trial.h"
 #endif
 #include "hw/platform.h"
 #include "partition_check.h"
-#ifdef BN_READER_PICTURES
+#ifdef BN_GLYPH_TRIAL
 #include "picture_trial.h"
 #endif
 #include "app/app.h"
@@ -139,7 +137,7 @@ extern "C" void app_main() {
     return;
   }
 #endif
-#ifdef BN_READER_PICTURES
+#ifdef BN_GLYPH_TRIAL
   if (!bn::firmware::PreparePictureTrial()) {
     return;
   }
@@ -149,21 +147,16 @@ extern "C" void app_main() {
   if (!workload.Prepare()) {
     return;
   }
-  static bn::reader::App app(bn::app::DefaultServices(workload.Input(), bn::hw::WhyStarted()));
-#elif defined(BN_INTERACTIVE_FONTS)
+  auto& input = workload.Input();
+#elif defined(BN_BOOK_VIEWER)
+  auto& input = bn::hw::SystemInput();
+#endif
+#ifdef BN_BOOK_VIEWER
   auto* fonts = bn::firmware::OpenReaderFonts();
   if (!fonts) {
-    esp_rom_printf("Reader fonts unavailable. Install the matching builtin-fonts partition.\n");
     return;
   }
-  static bn::reader::App app(bn::app::DefaultServices(bn::hw::SystemInput(), bn::hw::WhyStarted(), *fonts));
-#elif defined(BN_RUNTIME_BOOK)
-  auto* fonts = bn::firmware::PrepareRuntimeFonts();
-  if (!fonts) {
-    esp_rom_printf("Runtime trial could not measure the face.\n");
-    return;
-  }
-  static bn::reader::App app(bn::app::DefaultServices(bn::hw::SystemInput(), bn::hw::WhyStarted(), *fonts));
+  static bn::reader::App app(bn::app::DefaultServices(input, bn::hw::WhyStarted(), *fonts));
 #else
   static bn::reader::App app(bn::app::DefaultServices());
 #endif
@@ -245,14 +238,9 @@ extern "C" void app_main() {
       "fonts partition's image. In the library, Down and Up move the mark and Confirm opens the marked book. "
       "In a book, Down and Up turn the page, Right and Left go to the next and the previous chapter, and "
       "Confirm opens the menu.\n");
-  if (bn::hw::SystemFonts().Size() == 0) {
-    esp_rom_printf("This device's flash has no fonts partition: flash the firmware's partition table.\n");
-  }
 #ifdef BN_BOOK_TOUR
-#ifdef BN_READER_PICTURES
+#ifdef BN_GLYPH_TRIAL
   constexpr bool kBookTour = false;
-#elif defined(BN_GLYPH_TRIAL)
-  const bool kBookTour = !bn::firmware::GlyphTrialResumes();
 #else
   constexpr bool kBookTour = true;
 #endif
@@ -263,39 +251,25 @@ extern "C" void app_main() {
   constexpr bool kBookTour = false;
 #endif
 #ifdef BN_BOOK_RESPONSIVENESS
-  if (!workload.Attach(app, bn::reader::ViewBookSwitcher(app, kBookTour, "", std::nullopt, true, 0))) {
+  auto* switcher = bn::reader::ViewBookSwitcher(app, kBookTour, "", std::nullopt, true, 0);
+  if (!workload.Attach(app, switcher)) {
     return;
   }
-#elif defined(BN_INTERACTIVE_FONTS)
+#else
   auto* switcher = bn::reader::ViewBookSwitcher(app, kBookTour, "", std::nullopt, true, {});
   if (!switcher) {
     esp_rom_printf("There is not enough memory for the book viewer.\n");
     return;
   }
+#endif
   bn::firmware::ConfigureReaderFonts(*switcher, app.Device().heapPsramBytes);
-#elif defined(BN_GLYPH_TRIAL)
-  auto* switcher = bn::reader::ViewBookSwitcher(app, kBookTour, "", std::nullopt, true, {});
-  if (switcher == nullptr) {
-    esp_rom_printf("glyph trial: no room for the viewer.\n");
-    return;
-  }
-#ifdef BN_RUNTIME_SIZES
-  bn::firmware::AttachSizeMenu(*switcher, app.Device().heapPsramBytes);
-#endif
-#ifdef BN_READER_PICTURES
+#ifdef BN_GLYPH_TRIAL
   // Leave the next page and import for the next scripted press.
-#ifdef BN_RUNTIME_BOOK
   switcher->Book().ShowPageChrome(false);
-#endif
   switcher->OpenFirstIfMissing();
   switcher->Book().DrawAhead(false);
   switcher->Book().LayoutDuringRefresh([]() noexcept { return false; });
   switcher->Book().ImportAhead(bn::reader::BookViewer::ImportReach::kNothing);
-#endif
-#else
-  if (bn::reader::ViewBook(app, kBookTour) == nullptr) {
-    esp_rom_printf("There is not enough memory for the book viewer, so it will not run.\n");
-  }
 #endif
 #endif
 #ifdef BN_POWER_CHECK
@@ -316,22 +290,8 @@ extern "C" void app_main() {
   }
 #endif
   app.Start();
-#ifdef BN_INTERACTIVE_FONTS
-  if (!bn::firmware::StartReaderFonts(*switcher, app.Stream(), app.Device().heapPsramBytes)) {
-    app.Stream().SendText("book: cannot start runtime fonts");
-    app.Flush();
-    return;
-  }
-#elif defined(BN_GLYPH_TRIAL)
-  // Give the reader first choice of the heap's large blocks.
-#if defined(BN_RUNTIME_BOOK) && !defined(CONFIG_SPIRAM)
-  if (switcher->WorkspaceBytes() == 0) {
-    app.Stream().SendText("runtime trial: no workspace");
-    app.Flush();
-    return;
-  }
-#endif
-  bn::firmware::StartGlyphTrial(*switcher, app.Stream(), app.Device().heapPsramBytes);
+#ifdef BN_BOOK_VIEWER
+  bn::firmware::StartReaderFonts(*switcher, app.Stream());
 #endif
 #ifdef BN_BOOK_RESPONSIVENESS
   if (!workload.ApplyPressure(app)) {
@@ -365,8 +325,8 @@ extern "C" void app_main() {
       taskYIELD();
     }
     app.Tick();
-#if defined(BN_BOOK_RESPONSIVENESS) || defined(BN_READER_PICTURES)
-#ifdef BN_READER_PICTURES
+#if defined(BN_BOOK_RESPONSIVENESS) || defined(BN_GLYPH_TRIAL)
+#ifdef BN_GLYPH_TRIAL
     if (bn::firmware::PictureTrialFinished(app, *switcher)) {
 #else
     if (workload.Finished(app)) {

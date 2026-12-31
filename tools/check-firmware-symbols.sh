@@ -11,9 +11,12 @@
 # a firmware build, this script looks in their static libraries for the
 # undefined symbols that such a call leaves.
 #
-# This script does not check the rest of the firmware (the interface, the
-# application, the checks, hw, the entry point). A throw there is still a
-# crash, but that code may use the constructs above.
+# For the ordinary reader, also check the final ELF for the three font
+# libraries. Building an archive alone does not mean the reader uses it.
+#
+# The exception check does not cover the interface, the application, the
+# checks, hw or the entry point. A throw there is still a crash, but that
+# code may use the constructs above.
 #
 # The script fails if a part has no library in the build, because it would
 # then report on less code than its last line names.
@@ -75,3 +78,16 @@ if [ -n "$found" ]; then
 fi
 
 echo "The portable parts make no calls into exception support (libraries checked: ${#libraries[@]}, for ${parts[*]})."
+
+# The isolated glyph trials deliberately use only the built-in reader.
+if grep -Eq '^BN_BOOK_VIEWER:BOOL=(ON|TRUE|YES|1)$' "$build/CMakeCache.txt" &&
+   ! grep -Eq '^BN_(GLYPH_TRIAL|LIVE_FONTS):BOOL=(ON|TRUE|YES|1)$' "$build/CMakeCache.txt"; then
+  "$nm" --defined-only "$build/biblionaut.elf" > "$symbols"
+  for entry in FT_New_Memory_Face hb_shape_full SBAlgorithmCreate; do
+    if ! grep -Eq "[[:space:]]$entry$" "$symbols"; then
+      echo "error: the book viewer in $build does not link $entry" >&2
+      exit 1
+    fi
+  done
+  echo "The book viewer links FreeType, HarfBuzz, and SheenBidi."
+fi

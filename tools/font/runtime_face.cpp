@@ -430,7 +430,7 @@ std::uint32_t RunFaces::LayoutChecksum(std::uint32_t image) const noexcept {
   // The file checksums are pinned by OpenBuiltin in directory order.
   // Bump when changing plan generation, substitutions, sizing or fallback
   // without changing the partition version or the measurement rules.
-  constexpr std::uint32_t kLayoutRules = 2;
+  constexpr std::uint32_t kLayoutRules = 3;
   const auto budget = Budget();
   std::array<std::uint8_t, 16 + 4 * kChecksums.size()> bytes{};
   core::StoreLe32(bytes, 0, draw::BuiltinFace::kMagic);
@@ -508,6 +508,15 @@ draw::LineMetrics RunFaces::Metrics(draw::FaceId id, std::uint16_t pixels) noexc
     ++unavailable_;
   }
   return row;
+}
+
+bool RunFaces::CapitalWork(layout::CapitalJob& job) noexcept {
+  const auto* file = FileFor(job.capital.face);
+  if (file && worker_.CapitalWork(*file, job)) {
+    return true;
+  }
+  ++unavailable_;
+  return false;
 }
 
 bool RunFaces::Placeholder(draw::FaceId id, std::uint16_t pixels, draw::Glyph& glyph) noexcept {

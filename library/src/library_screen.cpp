@@ -288,8 +288,13 @@ bool LibraryScreen::TitleStep() noexcept {
     const bool visible = titleAt_ < rowsCount_;
     titles_ = Titles::kFind;
     TitleRead();
-    // Give the page and its covers a turn before looking beyond it.
-    return titles_ != Titles::kIdle && (!visible || PageNeedsTitles());
+    // Shaping the visible titles and making covers both borrow the title
+    // reader's workspace. Return it before yielding to the page.
+    if (visible && !PageNeedsTitles()) {
+      title_.Release();
+      return false;
+    }
+    return titles_ != Titles::kIdle;
   }
   if (titleAt_ == list_.Held()) {
     EndTitles();

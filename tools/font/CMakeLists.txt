@@ -27,6 +27,7 @@ add_library(bn_font_tool STATIC
   render_check.cpp
   resident_face.cpp
   runtime_face.cpp
+  file_capital.cpp
   size_metrics.cpp
   sizes.cpp
   small_capitals.cpp
@@ -41,7 +42,7 @@ add_executable(bn-font main.cpp)
 target_link_libraries(bn-font PRIVATE bn_host_files bn_font_tool bn_options)
 
 # The fonts image, built only on request:
-# `cmake --build <build> --target fonts` writes <build>/fonts/fonts.bnfn,
+# `cmake --build <build> --target raster-fonts` writes <build>/fonts/fonts.bnfn,
 # and beside it fonts-notices.txt, the licenses that go with an image that is
 # given to anyone. Options given when the build is configured choose its
 # typefaces:
@@ -110,11 +111,11 @@ if(bn_fonts_licenses)
     DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/notices.cmake" ${bn_fonts_licenses}
     COMMENT "Writing the notices that go with the fonts image"
     VERBATIM)
-  add_custom_target(fonts DEPENDS "${bn_fonts_image}" "${bn_fonts_notices}")
+  add_custom_target(raster-fonts DEPENDS "${bn_fonts_image}" "${bn_fonts_notices}")
 else()
   # Notices from another preset would be wrong for this image.
   file(REMOVE "${bn_fonts_notices}")
-  add_custom_target(fonts DEPENDS "${bn_fonts_image}")
+  add_custom_target(raster-fonts DEPENDS "${bn_fonts_image}")
 endif()
 
 # A font and two read-only plans for the standalone X4 paragraph check.
@@ -126,7 +127,7 @@ add_custom_command(OUTPUT "${CMAKE_BINARY_DIR}/paragraph.bin"
   VERBATIM)
 add_custom_target(paragraph-sample DEPENDS "${CMAKE_BINARY_DIR}/paragraph.bin")
 
-# The trial pack supplies the font. The viewer can also embed initial metrics.
+# The host comparisons use separate plans and seeds.
 add_custom_command(OUTPUT "${CMAKE_BINARY_DIR}/serif.plan" "${CMAKE_BINARY_DIR}/serif.seed" "${CMAKE_BINARY_DIR}/body.seed"
   COMMAND bn-paragraph-sample "${BN_FONTS_DIR}/noto/NotoSerif-Regular.ttf" "${CMAKE_BINARY_DIR}/serif.plan"
           --reader "${CMAKE_BINARY_DIR}/serif.seed" "${CMAKE_BINARY_DIR}/body.seed"
@@ -134,13 +135,12 @@ add_custom_command(OUTPUT "${CMAKE_BINARY_DIR}/serif.plan" "${CMAKE_BINARY_DIR}/
   VERBATIM)
 add_custom_target(reader-plan DEPENDS "${CMAKE_BINARY_DIR}/serif.plan" "${CMAKE_BINARY_DIR}/serif.seed" "${CMAKE_BINARY_DIR}/body.seed")
 
-# Optional 14 MiB partition for the runtime reader. Keep the ordinary
-# fonts target and its notices independent of the experiment.
+# The reader partition and the shorter update that preserves its glyph cache.
 add_executable(bn-builtin-pack EXCLUDE_FROM_ALL builtin_pack.cpp)
 target_link_libraries(bn-builtin-pack PRIVATE bn_host_files bn_font_tool bn_options)
 set(bn_builtin_dir "${CMAKE_BINARY_DIR}/builtin")
 set(bn_builtin_presets "${bn_presets}/builtin.preset" "${bn_presets}/noto.preset" "${bn_presets}/mono-noto.preset"
-    "${bn_presets}/oldstyle-figures.preset" "${bn_presets}/small-capitals.preset" "${bn_presets}/symbols.preset")
+    "${bn_presets}/oldstyle-figures.preset" "${bn_presets}/small-capitals.preset")
 set(bn_builtin_licenses ${BN_FONT_LICENSES_noto} ${BN_FONT_LICENSES_barlow})
 add_custom_command(OUTPUT "${bn_builtin_dir}/fonts.bin" "${bn_builtin_dir}/fonts-update.bin" "${bn_builtin_dir}/fonts-notices.txt"
   BYPRODUCTS "${bn_builtin_dir}/installed.bnfn"
@@ -148,9 +148,23 @@ add_custom_command(OUTPUT "${bn_builtin_dir}/fonts.bin" "${bn_builtin_dir}/fonts
   COMMAND bn-font build ${bn_builtin_presets} --fonts "${BN_FONTS_DIR}" --out "${bn_builtin_dir}/installed.bnfn"
   COMMAND bn-builtin-pack "${bn_builtin_dir}/installed.bnfn" "${BN_FONTS_DIR}/noto" "${bn_builtin_dir}/fonts.bin"
           "${bn_builtin_dir}/fonts-update.bin"
-  COMMAND ${CMAKE_COMMAND} "-DLICENSES=${bn_builtin_licenses}" "-DOUT=${bn_builtin_dir}/fonts-notices.txt"
+  COMMAND ${CMAKE_COMMAND} -DSCRIPT_FONTS=ON "-DLICENSES=${bn_builtin_licenses}" "-DOUT=${bn_builtin_dir}/fonts-notices.txt"
           -P "${CMAKE_CURRENT_SOURCE_DIR}/notices.cmake"
   DEPENDS bn-font bn-builtin-pack ${bn_builtin_presets} ${BN_FONT_FILES_noto} ${BN_FONT_FILES_barlow}
           ${bn_builtin_licenses} "${CMAKE_CURRENT_SOURCE_DIR}/notices.cmake"
   VERBATIM)
-add_custom_target(builtin-fonts DEPENDS "${bn_builtin_dir}/fonts.bin" "${bn_builtin_dir}/fonts-update.bin" "${bn_builtin_dir}/fonts-notices.txt")
+add_custom_target(fonts DEPENDS "${bn_builtin_dir}/fonts.bin" "${bn_builtin_dir}/fonts-update.bin" "${bn_builtin_dir}/fonts-notices.txt")
+
+option(BN_SHAPING_CHECK "Build the multilingual shaping check" OFF)
+if(BN_SHAPING_CHECK)
+  include("${BN_ROOT}/third_party/shaping.cmake")
+  add_library(bn_book_fonts STATIC shaped_line.cpp embedded_face.cpp book_fonts.cpp font_sources.cpp)
+  option(BN_COMPACT_BOOK_FONTS "Check shaping with the no-PSRAM word and line limits" OFF)
+  if(BN_COMPACT_BOOK_FONTS)
+    target_compile_definitions(bn_book_fonts PUBLIC BN_COMPACT_BOOK_FONTS=1)
+  endif()
+  target_include_directories(bn_book_fonts PUBLIC "${BN_ROOT}/tools")
+  target_link_libraries(bn_book_fonts PUBLIC bn_layout bn_epub PRIVATE bn_font_tool bn_harfbuzz bn_sheenbidi freetype bn_options)
+  add_executable(bn-shape shape_main.cpp shaping_trial.cpp)
+  target_link_libraries(bn-shape PRIVATE bn_book_fonts bn_host_files freetype bn_options)
+endif()

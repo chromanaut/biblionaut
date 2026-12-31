@@ -146,7 +146,7 @@ The caller recognizes which elements are pictures, and calls `Picture()` for eac
 `IsDrawing()` does the same for an `svg`.
 
 **How much memory.**
-In memory that the caller provides, `DocumentBlocks` uses 360 bytes for the language tags and then 78 bytes for each open element, 30 of them for the `StyleStack`: 2,856 bytes for 32 open elements.
+In memory that the caller provides, `DocumentBlocks` uses 360 bytes for the language tags and then 82 bytes for each open element, 34 of them for the `StyleStack`: 2,984 bytes for 32 open elements.
 Tracking tables and where each cell is uses 672 bytes in the object itself, whatever memory the caller provides.
 Counting the items of reversed lists uses 80 more, following drawings 8 more, the markers of outer items that a block's record holds 64 more, and what is kept with the block before 16 more, which makes a `DocumentBlocks` 1,088 bytes on the device.
 `DocumentBlocks` keeps as many open elements as its memory has room for, and never more than 255 (`kMaxLevels`).

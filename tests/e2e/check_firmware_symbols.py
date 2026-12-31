@@ -14,6 +14,8 @@ checks what the script promises:
   - a build with no library for any one of the portable parts, or for the
     project's own code in third_party, fails, and the script names what is
     missing;
+  - an ordinary viewer must link all three font libraries, while the
+    two isolated font trials can omit the shaping libraries;
   - a build directory with no build, and a library that nm cannot read,
     fail.
 
@@ -92,6 +94,18 @@ def main() -> int:
 
     write_build(build, nm)
     expect("a build that calls nothing that can throw", True, ["libraries checked: 6", *LIBRARIES])
+    cache = build / "CMakeCache.txt"
+    cache.write_text(cache.read_text(encoding="utf-8") + "BN_BOOK_VIEWER:BOOL=ON\n", encoding="utf-8")
+    elf = build / "biblionaut.elf"
+    entries = ["FT_New_Memory_Face", "hb_shape_full", "SBAlgorithmCreate"]
+    elf.write_text("".join(f"00000000 T {entry}\n" for entry in entries), encoding="utf-8")
+    expect("an ordinary viewer", True, ["FreeType, HarfBuzz, and SheenBidi"])
+    for missing in entries:
+        elf.write_text("".join(f"00000000 T {entry}\n" for entry in entries if entry != missing), encoding="utf-8")
+        expect(f"a viewer missing {missing}", False, [f"does not link {missing}"])
+    for trial in ("GLYPH_TRIAL", "LIVE_FONTS"):
+        cache.write_text(f"CMAKE_NM:FILEPATH={nm}\nBN_BOOK_VIEWER:BOOL=ON\nBN_{trial}:BOOL=ON\n", encoding="utf-8")
+        expect(f"isolated {trial}", True, ["libraries checked: 6"])
     for part, name in LIBRARIES.items():
         write_build(build, nm)
         (build / "bn" / part / name).write_text(SOUND + THROWS, encoding="utf-8")

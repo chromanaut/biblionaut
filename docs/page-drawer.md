@@ -33,7 +33,7 @@ When it returns from a [nested note](book-viewer.md#read-a-footnote), it draws t
   The drawer draws no marker before a list item in such a row.
 - **The drawer draws a drop cap beside its lines**, as the face setting lays it out ([The face setting](face-setting.md#drop-caps)).
   The drawer finds its characters in the block's text the same way the pager found them.
-  It fills the capital's picture from its outline, a strip of 16 rows per step ([Fonts](fonts.md), "Outlines, for letters larger than text"), and places it with the page's glyphs.
+  The font worker draws the measured glyphs into a two-bit picture and the drawer places it with the page's glyphs.
   The capital's top is level with the cap height of the first line, and it stands on the baseline of the last line that its size calls for.
   A capital with a tail, such as a Q, has one more line beside it, and the tail hangs beside that line.
   The lines beside it begin as far in as the capital is wide or, in a block read from right to left, end that far short of the right edge.
@@ -41,10 +41,9 @@ When it returns from a [nested note](book-viewer.md#read-a-footnote), it draws t
   A capital that is a whole word, such as "I" or "A", has a space after it, which the setter leaves out of the line ([The paragraph setter](paragraph-setter.md)).
   The pager records the first line as beginning with the capital's characters, not with that word, so the drawer skips the spaces itself, by the setter's own rule for what a space is (`ParagraphSetter::IsSpace()`).
   The drawer logs each capital's layout and how long its picture took to fill.
-  The viewer provides 16 KB for the page's own pictures, and the drawer makes the pictures of the page's capitals there.
-  That is enough for one capital as large as a capital can be, or for several smaller ones.
-  The page's markers drawn as pictures and its small pictures among the words share those bytes (below).
-  The drawer does not draw a glyph of a capital that does not fit in the remaining space, and counts it (`Left()`), which the viewer's log line for the page reports.
+  The viewer shares 16 KiB among ordinary glyphs, capitals, markers and small inline pictures.
+  When a file-backed initial needs more space, it can borrow the unused tail of the placement list until the panel clears the page.
+  The drawer counts omitted letters in `Left()` if neither buffer has room.
 - **The drawer draws a drop cap that is a picture beside its lines**, at the size the face setting gives it ([The face setting](face-setting.md#drop-caps)).
   It finds the picture as the pager does: a picture that comes before any character of a block whose record states a drop cap.
   It adds the picture to the page's pictures ([Page pictures](page-pictures.md)) and places it where the block's lines start, or at the right in a block read from right to left, with its top level with the tops of the first line's capitals.
@@ -121,9 +120,10 @@ A read failure clears the result.
 ## Its limits
 
 - **Memory**: the drawer occupies about 0.9 KB on the device, as part of the viewer.
-  It allocates about 12 KB in the [reader workspace](import-memory.md) or on the heap at `Start()` for the painter that fills a capital's picture.
+  Only images with outline faces require scratch space for the legacy letter painter at `Start()`.
   The list of a page's glyphs, the 16 KB its own pictures are made in, and its pictures belong to the viewer, which provides them with each page.
-- **Flash**: about 7.5 KB, as compiled for the device, plus the code that fills a drop cap: the painter, the outline reader, and the flattener and the filler that drawings are made with ([Fonts](fonts.md), "Outlines, for letters larger than text").
+- **Flash** usage includes the runtime font worker shared with ordinary text.
+  Desktop bitmap images can also use the [outline painter](fonts.md#outlines-for-letters-larger-than-text).
 - **What a book can do to it**: cause a page to be drawn wrong, and nothing worse.
   It does not draw a capital or a marker with no room left for it, and does not place a picture whose size the chapter does not know, or one past the page's eighth box.
   It counts each of these for the viewer's log line.

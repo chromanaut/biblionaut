@@ -29,7 +29,7 @@ For the first picture, `PrepareDecoder` splits off the ZIP window, entry reader,
 [Section numbering](section-pages.md) borrows this space between decodes.
 Neither the decoder nor the importer can take the space while a borrower is live.
 Switching back from an import restores the original unsplit region.
-The [mixed font trial](render-check.md#mixed-pages-on-x4) can also rejoin the first block after a picture finishes.
+The [font worker](render-check.md#font-memory-budgets) can also rejoin the first block after a picture finishes.
 `RejoinPrimary()` checks that both regions are free and that the workspace is in page use before it joins them.
 The panel can still read cached rows from the second block.
 The next decode splits the first block again.

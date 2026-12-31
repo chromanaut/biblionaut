@@ -1,20 +1,21 @@
 # Fonts
 
-The reader uses a **fonts image**, a single file that contains glyphs at the sizes the reader offers.
-The desktop reads this file into memory.
+On a device the book viewer draws text at the requested sizes from TrueType files in the [built-in partition](#built-in-font-partition).
+It looks for glyph pictures in RAM, flash and on the SD card before asking FreeType to draw them.
+Barlow at 22 and 30 px supplies the interface, including menus and page chrome.
+The desktop reader and the text and controls viewers use a raster image with a fixed set of sizes.
 The desktop and the command-line tools use the file size to read a regular file into its destination in one operation.
 If the size is unavailable, they read blocks until the end of the file.
-On a device, the firmware maps one face at a time from the `fonts` partition in flash.
 
 - To try the reader, follow the [desktop walkthrough](../README.md#try-it-on-your-desktop).
-- To choose typefaces, start with the [built-in presets](#the-presets) or [make a custom image](#making-the-image).
+- To choose desktop typefaces, start with the [built-in presets](#the-presets) or [make a custom image](#making-the-image).
 - To install an image, see [fonts on a device](#fonts-on-a-device) or the [complete X4 and X3 setup](building.md#install-the-reader-on-an-x4-or-x3).
 
 ## What the image contains
 
 The host tool `bn-font` rasterizes each face at every requested size before the reader starts.
-The firmware reads the resulting bytes directly, so it needs no font file parser.
-The [book viewer](book-viewer.md) and the [controls viewer](controls.md#the-controls-viewer) use the image.
+The [book viewer](book-viewer.md) uses this format for the interface and fallback glyphs.
+The desktop and [controls viewer](controls.md#the-controls-viewer) also use it for reading faces.
 
 A face is one role (serif, sans, monospace, fallback for missing characters, or interface text), one style (regular, italic, bold, bold italic), and one size in pixels.
 It holds its metrics, a table that maps code points to glyphs, a record for each glyph, and the glyphs' bitmaps (which `bn-font` calls pictures).
@@ -57,31 +58,44 @@ They are U+F730 to U+F739, where the Adobe Glyph List puts them (`zerooldstyle` 
 
 ## Built-in font partition
 
-The [X4 trial](render-check.md#built-in-fonts-on-x4) reads ten reading faces and three symbol faces directly from TrueType files.
+The book viewer reads ten reading faces and three symbol faces directly from TrueType files.
 Noto Serif and Noto Sans each supply regular, bold, italic, and bold italic.
 Noto Sans Mono supplies regular and bold.
-Build the optional partition with `cmake --build --preset host-release --target builtin-fonts`.
+Build the version 7 partition with `cmake --build --preset host-release --target fonts`.
 Use `builtin/fonts.bin` on first installation to initialize all 14 MiB including the empty glyph store.
 For a device with an existing built-in pack, `builtin/fonts-update.bin` writes the same first 13 MiB and preserves the store.
+The reader can [store book fonts](#storage-for-book-fonts) in unused UI space.
 Stored pictures identify the source file, size, glyph and drawing rules, so changed files miss their old entries.
 Both images use `builtin/fonts-notices.txt` under the build directory.
-The ordinary `fonts` target still builds a raster image alone.
+For desktop use, `raster-fonts` builds `fonts/fonts.bnfn` from the [selected preset](#the-presets).
 
 | Offset in the 14 MiB partition | Contents |
 | --- | --- |
-| 0 | Up to 80 pages for Barlow at 22 and 30 px, UI fallback at the same two sizes, and drop-cap outlines |
+| Pages 0–3 | Barlow at 22 and 30 px and the reading family names |
+| Pages 4–11 | Unused space before the script slots |
+| Pages 12–31 | Fifteen regular Noto script fonts in fixed slots |
+| Pages 32–79 | 3 MiB of writable space for book and card font files |
 | Page 80 | A directory of the thirteen file spans |
 | Page 81 | Consecutive spans of whole 64 KiB pages for each font file, plan, and line metrics |
 | 13 MiB | A 1 MiB [glyph store](glyph-store.md), erased in the new image |
 
 The `runtime-reading` preset directive omits the serif, sans and monospace bitmap faces.
-The family names refer to regular outline records, so the menu and saved choices still identify the two body families.
+The preset also omits separate drop-cap outlines.
+The family table identifies the two body families supplied by the reading files, so the Text menu and saved choices keep their names.
 The reader resolves the book's contrast, weight and slant before asking the file source for a size.
 It clamps scaled runs to 18–47 px and uses the nearest emergency fallback only when the source declines a stretch.
-Barlow lacks some letters that can appear in titles and author names.
-Both UI sizes have matching fallback faces for letters such as Cyrillic Ж from Noto Sans and additional symbols from the Noto symbol fonts.
-These two faces also serve as a last resort when a reading run is unavailable.
-There is no separate ladder of emergency reading sizes.
+Barlow regular supplies the emergency steps.
+For text missing from Barlow, the UI can request Noto Sans and the symbol files through the ordinary reading font pipeline.
+Ordinary Barlow labels need no font worker.
+
+The library, menus, and page chrome can use script fonts before opening a book.
+SheenBidi orders the fragments of a label, including a trailing ellipsis.
+HarfBuzz shapes script words and FreeType draws them at the interface size.
+The fixed slots supply Hebrew, Arabic, Devanagari, Bengali, Gurmukhi, Gujarati, Tamil, Telugu, Kannada, Malayalam, Thai, Lao, Khmer, Armenian and Georgian.
+Each slot starts with a 12-byte header containing the little-endian magic `0x01554942`, file length and CRC-32.
+The reader skips a missing or damaged file.
+The slot boundaries come from `tools/font/script_faces.h` and never depend on file lengths from flash.
+Use `fonts-update.bin` to install them with the matching firmware while keeping cached glyphs.
 
 Run `bn-builtin-pack IMAGE NOTO_DIR OUT [UPDATE]` with the installed raster image and the directory containing the pinned Noto files.
 The version 7 directory starts with the little-endian word `0x07464E42` and ends with the CRC-32 of the preceding 56 bytes.
@@ -118,7 +132,7 @@ Looking up a character in the plan costs no file open or raster storage.
 The serif and sans plans include the same small capitals and old-style figures as the installed faces.
 The pack builder reads the substitutions from the font once, before it computes kerning and ligatures.
 FreeType reads the outlines from the file.
-The [mixed-family trial](render-check.md#mixed-reading-families-on-x4) keeps up to three plans mapped.
+The [reader](render-check.md#mixed-reading-families-on-x4) keeps up to three plans mapped.
 For each face, `draw::BuiltinFace::TryOpenPlan` maps the header with its line metrics and a separate span for the plan.
 The reader checks the raster header and the whole directory once per immutable pack.
 It remembers the location of each face in the same space as the file checksums and retains no directory mapping.
@@ -138,16 +152,210 @@ Only use this path for immutable files with independently known checksums.
 The single-face controls use `TryOpen` to verify and keep the complete span mapped until close.
 Placed glyphs keep the file checksum, style, glyph number, size, and expected metrics, so a page can use more files than fit at once.
 Its [memory budget](render-check.md#font-memory-budgets) sets separate limits for page handles, retained pictures, and reusable measurements.
-The [SD cache trial](render-check.md#reusing-glyphs-from-the-sd-card) looks for pictures on the card only when both RAM and flash miss.
+The [SD cache](render-check.md#reusing-glyphs-from-the-sd-card) looks for pictures on the card only when both RAM and flash miss.
 Its [range indexes](render-check.md#sd-cache-layout) locate a picture directly and share group reads across glyphs on the page.
 Neither the files nor the plans take up space in the application image.
+
+## Embedded fonts in the book viewer
+
+The ordinary `BN_BOOK_VIEWER` includes HarfBuzz, SheenBidi, and embedded font selection on every board.
+The isolated `BN_LIVE_FONTS` and `BN_GLYPH_TRIAL` comparisons keep using the built-in reading files alone.
+Build and install the matching font pack for the script fonts and interface family records.
+The T5 needs the usual supervised panel setup.
+The log reports `book shaping: ready`, the face count and flash space used when a book opens, and the number of distinct book glyphs drawn on a page that uses them.
+
+The importer saves a [family key](css-families.md) with each named text style.
+Import version 18 makes older bundles rebuild so chapters carry these keys.
+The reader keeps the chosen body font for ordinary prose and tries the first named family for headings and contrasting families.
+Hebrew, Arabic and Indic words can use a matching named face even in body text, followed by other faces that cover the entire word.
+The reader tries the requested style before regular.
+If no face covers a whole script word, the reader can combine the installed script files with regular Noto Sans for punctuation, digits and Latin text.
+For example, it keeps Hebrew letters in visual order beside a left-to-right number.
+It orders up to 16 parts within the word using the original UTF-8 offsets, maps one file at a time and rounds the accumulated advances.
+The mixed path handles at most four input bytes per glyph slot and excludes CJK.
+A failed part releases the whole word’s new picture storage without invalidating earlier words.
+It also looks for optional `NotoNaskhArabic-Regular.ttf`, `NotoSansDevanagari-Regular.ttf` and `NotoSansHebrew-Regular.ttf` in `/fonts/` on the card.
+
+Opening a book scans up to 2,048 ZIP entries and 32 local CSS files totaling at most 512 KiB.
+The directory is book-wide, so a declaration from a different chapter can match.
+Only single local URLs for plain TrueType files with normal or bold weight and normal or italic style are eligible.
+Inline declarations of `@font-face`, obfuscation, source lists and Unicode ranges are outside this path.
+Up to 12 sources can be active at once, including the optional card files.
+The reader scans one directory record or CSS chunk per step and uses the ZIP reader's bounded search to locate a face.
+A file transfer handles at most one 4 KiB sector per step.
+The loader returns the shared workspace before HarfBuzz or FreeType needs it.
+
+### Storage for book fonts
+
+On boards configured for PSRAM, the reader enables shaping when the available budget exceeds the book font workspace plus 2 MiB.
+It tries to fit each file in a shared 1 MiB PSRAM buffer, then uses flash for files that do not fit.
+Boards without PSRAM, including the X4, go directly to flash.
+The reader checks the partition size, image header and the complete version 7 directory before lending pages 32 through 79 to the current book.
+This gives the loader 3 MiB between the first 2 MiB for the UI and the directory at 5 MiB.
+If the UI image extends into this area, or the partition is encrypted, the reader skips flash storage for book fonts.
+The built-in faces and the last 1 MiB for rasterized glyphs stay in place.
+Both partition installation images replace any cached book files.
+
+Embedded files start at the low end of this space and card fonts at the high end.
+Each file starts on a 64 KiB page so a face that fits in one page needs only one mapping page.
+At book open the reader compares the source with the cached bytes and checks the ZIP checksum for an embedded file.
+On a miss it reads the source again, rewrites only differing sectors and checks the bytes after each write.
+An interrupted copy needs no recovery record because a later open always checks the original file again.
+The copies can remain in flash after removing the card or deleting the book.
+The reader maps only one source file at a time.
+A face that fits on one mapping page can stay mapped for the next word until the page clears, the face changes or another book opens.
+Larger faces release their mapping after shaping and drawing.
+A source that exceeds the available storage or mapping space is skipped.
+
+Shaped words and their pictures have separate caches from the built-in glyphs.
+With PSRAM the reader caches up to 256 word widths and 768 pictures, sharing 256 KiB between picture records and image bytes.
+Saved page counts are disabled while book faces are active.
+
+The setter and drawer shape one word in one style at a time.
+SheenBidi orders words within a text line and HarfBuzz positions glyphs within each word.
+With PSRAM a word can produce up to 256 glyphs and line ordering uses at most 2,048 UTF-8 bytes and 512 fragments.
+Lines with pictures, hyphenated endings or too many fragments retain logical word order.
+This leaves paragraph-wide direction, joining across changes of style and arbitrary letter spacing for further work.
+The ordinary reader handles missing coverage and nonzero letter spacing.
+If drawing runs out of picture space after measurement, the placer preserves the word's width.
+
+The host test `FontSources.ShapesLibraryAndChromeBeforeOpeningAnyBook` checks title and author text at both interface sizes, Arabic marks and an ellipsis beside digits.
+The host test `FontReader.SelectsEmbeddedFacesInTheViewerAndReopensTheBook` imports a small EPUB with the Hebrew sample font and checks mixed Hebrew and digits, Arabic marks and a Devanagari conjunct on first open and resume.
+The `font-shaping` check below also exercises measurement and placement against the corpus book and reads a Devanagari face through card storage.
+
+### Optional CJK experiment
+
+The default installation contains no CJK font.
+For host experiments, `tools/font/cjk.py` converts [Noto Sans CJK JP 2.004](https://raw.githubusercontent.com/notofonts/noto-cjk/523d033d6cb47f4a80c58a35753646f5c3608a78/Sans/Variable/TTF/NotoSansCJKjp-VF.ttf) into `cjk.bin` using fontTools 4.60.1 and skia-pathops 0.9.2.
+Run `python3 tools/font/cjk.py NotoSansCJKjp-VF.ttf cjk.bin` and set `BN_CJK_PACK` to the resulting file when running `font_reader_tests`.
+The optional card path is `/fonts/cjk.bin`.
+Keep the [font license](https://github.com/notofonts/noto-cjk/blob/Sans2.004/Sans/LICENSE) and copyright notice with any copies.
+
+The builder fixes the regular weight, removes overlapping outlines and retains the default character mappings in independent TrueType files.
+A `CJK1` header precedes 513 little-endian 32-bit offsets, including the file end.
+Adjacent offsets bound the font for each block of 512 Unicode scalar values below U+40000.
+Before offering cell widths to layout, the reader checks the magic, first offset, monotonicity and final offset against the file size.
+A valid directory does not guarantee that an individual block is readable.
+The worker streams one block at a time so FreeType can read its location and mapping tables in a small workspace.
+The prototype uses horizontal square cells, half cells for ASCII and half-width kana, and Japanese forms of shared Han characters.
+It does not select regional variants, lay out vertical text or implement variation sequences.
+It retains rendered pictures for one page.
+The [desktop page test](render-check.md#checking-runtime-fonts-across-books) found that the X4 placement loan cannot hold a dense Chinese page.
+Keep this optional until there is a bounded way to draw the overflow and device measurements of dense pages and cover generation.
+
+### T5 reading check
+
+With `israelsailing.epub` on a T5, the ordinary reader found four embedded faces in 235 ms and drew 27 distinct book glyphs on the second page alongside a PNG.
+In chapter 3 the reader took 328 ms from a press to a page prepared ahead, and 1,228 ms to one it had to lay out and draw after the press.
+These are individual observations at 30 px.
+After each of two imports the largest free blocks returned to 82 KiB of internal memory and 5.5 MiB of PSRAM.
+HarfBuzz keeps its persistent tables in a separate 4 KiB arena.
+The reader registers a fresh bounded heap in the existing font workspace for each job.
+
+### X4 memory constraints
+
+On an X4, the ordinary reader opened four embedded faces from `israelsailing.epub` in 1,780 ms after a font pack update and 326 ms after a restart with the files cached in 256 KiB of flash.
+Both runs resumed the same 334-glyph page in chapter 3 at 30 px.
+Including layout, drawing and a full panel refresh, the page appeared 9.32 s and 7.81 s after boot respectively.
+These are single observations with the last MiB of cached glyphs preserved.
+
+The X4 trades part of the placement list for a 64-glyph word, 512 bytes of line text, 64 fragments and eight cached widths.
+Up to 256 distinct pictures and their records can borrow the unused tail of the placement list until the panel clears the page.
+A picture record on the device takes 16 bytes in addition to the packed pixels.
+The shaper reserves the actual glyph count after shaping a single face, before borrowing any picture space.
+For a word split between faces it reserves the word limit because later parts can still change the count.
+The log’s `unpainted` count records draw requests with a measured width and no ink.
+This can reveal failures even when all stored picture handles are valid.
+The desktop check `FontReader.SelectsEmbeddedFacesFromFlashWithSharedPageMemory` uses the reader workspace and this page loan.
+`FontSources.OpensIsraelSailingWithOneMappingPageAndNoFileRam` interrupts an initial copy and checks all four faces on reopen with a single 64 KiB mapping page.
+To run these checks with the smaller word and line limits, enable `BN_COMPACT_BOOK_FONTS` alongside `BN_SHAPING_CHECK` and build `font_reader_tests`.
+
+## Multilingual shaping check
+
+The standalone diagnostic uses `BN_SHAPING_CHECK` and runs separately from the book viewer.
+With `BN_FONT_TOOL` and `BN_BUILD_TESTS` enabled, configure a host build with `-DBN_SHAPING_CHECK=ON`, build `bn-shape` and run `ctest -R '^font-shaping$'` in that build directory.
+To inspect a different static font at 30 px, run `tools/font/bn-shape --font /path/to/file.ttf 'text'` from the build directory.
+The output gives glyph IDs in visual order, each cluster's original UTF-8 byte offset, and origins and advances in 1/64 px.
+
+SheenBidi resolves paragraph direction, bidirectional runs for the selected line and script boundaries.
+HarfBuzz shapes each intersection using one face for the whole line.
+The caller chooses the line boundaries and supplies the paragraph, up to 4,096 bytes, with at most 64 script runs intersecting the line.
+Missing glyphs, malformed UTF-8 and insufficient space reject the line.
+A single worker owns the libraries and keeps the persistent HarfBuzz tables in a separate 4 KiB region so FreeType can reuse the temporary heap.
+The check compares glyph positions with reference values and draws the line into an off-screen strip for a pixel checksum.
+
+The host reads DejaVu Sans from `israelsailing.epub` through the ZIP reader.
+The search takes one stylesheet, family, weight (normal or bold) and style (normal or italic).
+It accepts one local URL per face and skips unsupported constraints such as a Unicode range.
+It requires enough space for the uncompressed face.
+Normal CSS consumers continue to skip `@font-face`.
+
+For a local device check, configure an independent firmware build with `-DBN_SHAPING_CHECK=ON` and the book viewer and panel disabled.
+The build includes the corpus stylesheet and face alongside Noto Naskh Arabic and Noto Sans Devanagari.
+Keep these test images local.
+By default the firmware mounts no card, initializes no panel and does not use the fonts partition.
+It checks Arabic joining and marks, a Devanagari conjunct with a pre-base vowel, Hebrew mixed with digits, and a digit-only line within a Hebrew paragraph.
+It runs each check three times, reports timings and heap peaks on the serial console and stops.
+This measures individual lines with in-memory fonts, excluding file I/O, pagination, caching and panel refresh.
+
+### Stressing the installed script fonts
+
+Add `-DBN_SHAPING_STRESS=ON` to the standalone firmware build with both `BN_SHAPING_PANEL` and `BN_T5_PANEL` off.
+This variant requires the ordinary font pack on the device.
+It reads the partition without mounting the card, opening a book, writing flash or powering the panel.
+After the reference checks it draws Hebrew with digits and a period and a long Arabic word with punctuation.
+It then runs 16 cycles through the 15 script files at 18, 22, 30, 38 and 47 px, using the UI style at 22 px.
+Each case starts a new page, measures twice and draws twice.
+The test checks the width cache hit, consistency of the advances and raster checksums across cycles, reuse of picture slots and return of all temporary allocations.
+After the cycles it forces a short picture buffer and verifies that the same word draws successfully on retry.
+It also checks for a decline in internal heap space or largest block from the first cycle and requires at least 4 KiB of unused stack.
+
+The table gives median cycle times divided by 75 words on the X4 and T5.
+The T5 can hit previously measured widths on the first pass through a cycle.
+The repeat draw still shapes the word even when all the glyph pictures are available.
+
+| Board | Measure | Width hit | First draw | Repeat draw | Peak of 64 KiB heap | Unused 28 KiB stack |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| X4 | 9.23 ms | 118 µs | 14.05 ms | 9.30 ms | 40,724 bytes | 8,152 bytes |
+| T5 | 4.58 ms | 59 µs | 7.59 ms | 5.18 ms | 44,564 bytes | 6,096 bytes |
+
+Keeping temporary glyph positions in the bounded worker heap increased unused stack from 6,904 bytes on X4 and 912 bytes on T5.
+The diagnostic uses a separate 12 KiB picture area and internal scratch on both boards.
+The times exclude reader task startup, book I/O, page layout and display work.
+
+### Visual comparison
+
+For a supervised visual check on an X4 or T5, also set `-DBN_SHAPING_PANEL=ON` and, on the T5 only, `-DBN_T5_PANEL=ON`.
+Keep the T5 under observation whenever this firmware boots, including resets.
+The check runs each sample once and requires all four reference checksums to match before it starts the panel.
+It shows one page with the samples in the order above, each at 30 px with a doubled copy for inspecting the same pixels.
+It reuses the finished font workspace for display strips, requests panel sleep and reports `shown=1 sleep=1` on success.
+The sample page remains visible until another firmware draws a picture.
+
+In the December 2026 trial the host, X4 and T5 agreed on the glyph IDs, origins, byte clusters, advances and raster checksums of all four samples.
+The following times are medians of three runs with the panels disabled.
+Each run opens a fresh face and reuses the same memory region for shaping and rasterization.
+The last column is the higher of the two heap peaks, including a 16 KiB grayscale strip during rasterization.
+
+| Sample | X4 shape | X4 draw | T5 shape | T5 draw | Heap peak on either device |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Arabic with vowel marks | 8.72 ms | 7.52 ms | 4.71 ms | 4.14 ms | 22,136 bytes |
+| Devanagari conjunct | 17.64 ms | 5.20 ms | 10.27 ms | 3.02 ms | 22,248 bytes |
+| Hebrew with digits | 6.26 ms | 7.50 ms | 2.66 ms | 3.96 ms | 21,344 bytes |
+| Digit run | 4.30 ms | 5.23 ms | 2.14 ms | 2.86 ms | 21,696 bytes |
+
+The complete reserved workspace including stack, glyph output and persistent tables was 99,680 bytes on the X4 and 99,696 on the T5.
+Both used internal RAM with a 64 KiB heap.
+The visual variant reserved 16 KiB of that heap for packed samples.
+Both panels showed the samples and reported successful sleep.
+These small samples leave longer paragraphs, font fallback within a line and page layout to be measured in the reader.
 
 ## Making the image
 
 `bn-font` (`tools/font`) makes the image from font files.
 The host build downloads FreeType to rasterize the glyphs.
-Only the [render check and glyph trial](render-check.md) use FreeType on a device.
-Configuring with `-DBN_FONT_TOOL=OFF` skips the tool, FreeType, and its test fonts (Courier Prime, four Noto files, and Barlow Regular).
+The book viewer and the [render checks](render-check.md) build FreeType for the device separately.
+Configuring with `-DBN_FONT_TOOL=OFF` skips the tool, the host FreeType library and its test fonts.
 The firmware configures its own build of the host tools this way.
 A preset, a text file, names the font files and the sizes (the build has some presets of its own: The presets, below):
 
@@ -453,7 +661,7 @@ It downloads them when an image is requested, not when the build is configured:
 
 ```
 cmake --preset host
-cmake --build --preset host --target fonts      # writes build/host/fonts/fonts.bnfn
+cmake --build --preset host --target raster-fonts      # writes build/host/fonts/fonts.bnfn
 ```
 
 The build also writes `fonts-notices.txt` beside the image, with the licenses that have to go with an image that you give to someone ([Give someone a firmware](building.md#give-someone-a-firmware)).
@@ -541,7 +749,7 @@ faces of outlines 9, outlines 451548 bytes
 faces 55, pictures 9535097 bytes, kerning 631257 bytes, image 11927179 bytes
 ```
 
-The `fonts` target runs this command.
+The `raster-fonts` target runs this command.
 
 All of these typefaces are under the SIL Open Font License; `THIRD_PARTY.md` (Fonts in a firmware) describes what the license requires of a firmware distributed with an image made from them.
 The tests read each preset with either monospace face, and with `symbols.preset`.
@@ -549,7 +757,6 @@ The tests read each preset with either monospace face, and with `symbols.preset`
 The reader tests use all thirteen built-in Noto files.
 The kerning, ligature, small capitals, and outline tests use Noto Serif Italic and Noto Sans Regular.
 The fallback test uses Noto Sans Regular with Courier Prime.
-The [X4 reader comparison](render-check.md#measuring-paragraphs-in-the-viewer) checks Noto Serif Regular at 30 pixels per em.
 
 ## A fonts image for the books on a card
 
@@ -811,7 +1018,10 @@ Bits 2 through 7 give the number of named families.
 One byte per bitmap record followed by one per outline record gives each face's number within its role, zero for roles without names.
 Each name then occupies 48 bytes in declaration order, with one byte for the role, one for the length, and up to 46 UTF-8 bytes padded with zeros.
 The layout checksum includes these assignments and names.
-The reader checks the names, numbers, and presence of each family's regular bitmap or outline face when it opens the image.
+Bit 7 of the role byte marks a family supplied by a runtime font file.
+The builder checks for a regular source file for each such family.
+The reader checks the names and numbers on open and requires a regular bitmap or outline face for each remaining family.
+Install the updated firmware with the new pack, since earlier readers reject the flagged role byte.
 
 The code that reads the image does not trust it, even though the firmware's own build made it: a partition can hold anything.
 
@@ -990,10 +1200,14 @@ The code that reads the image has a fuzz target as well (`font`, see [Fuzzing](f
 ## Outlines, for letters larger than text
 
 A capital that stands beside the first lines of a paragraph is three or five times the size of the text, at a size that depends on the line spacing.
-An image has bitmaps of its glyphs at the reading sizes and no others, and an enlarged bitmap has soft edges.
-So for such letters an image may also store **outlines**: the shapes that a font draws its glyphs with, independent of size.
-The firmware fills (rasterizes) an outline when it needs a letter, at whatever size it needs: a drop cap, which the book viewer draws ([The face setting](face-setting.md) describes how large).
-Nothing else in the firmware requests a letter this way.
+The file reader uses FreeType to measure and draw the initial from the selected font.
+It can exceed the ordinary run limit of 47 px.
+The pager uses the ink bounds to [wrap the paragraph](face-setting.md#drop-caps).
+The drawer reopens the same face and renders directly into a two-bit picture in 48 by 48 pixel tiles.
+This avoids a full-size grayscale buffer in the worker.
+
+Desktop bitmap presets can still include a separate set of outlines for enlarged letters.
+The remainder of this section describes that optional image format.
 
 - **A face of outlines** is one role and style.
   It holds its font's metrics in the font's own units (units per em, ascent and descent, cap height and x-height), a table that maps code points to glyphs as a face has, and for each glyph its advance width and its outline.
@@ -1092,10 +1306,12 @@ For [other boards](building.md#other-boards), include the matching `--board` opt
 ```sh
 cmake --preset host-release
 cmake --build --preset host-release --target fonts
-tools/idf --device x4 -DBN_FONTS_IMAGE="$PWD/build/host-release/fonts/fonts.bnfn" fonts-flash
+tools/idf --device x4 -DBN_BOOK_VIEWER=ON -DBN_FONTS_IMAGE="$PWD/build/host-release/builtin/fonts.bin" fonts-flash
 ```
 
-The build rejects a file that is not a fonts image, or one larger than the partition, before it writes anything.
+For a book viewer, `fonts-flash` checks the image size, raster signature and version 7 directory marker before flashing.
+Use the full image when replacing an older raster partition.
+Use `fonts-update.bin` to retain the glyph store on subsequent updates.
 The hardware layer provides the partition to the rest of the firmware as a `core::ByteMap` (`hw::SystemFonts()`): it reads a range of the partition by mapping it, and the mapping occupies every 64 KB page that the range touches.
 On the X4 and X3 with the ROM flash driver, board startup installs a fixed pool for every ROM flash mapping.
 The pool reserves 1,368 bytes of RAM even when no font is mapped.

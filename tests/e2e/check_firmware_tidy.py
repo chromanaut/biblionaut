@@ -64,7 +64,7 @@ if "FINDING" in pathlib.Path(source).read_text(encoding="utf-8"):
 OPTIONAL = {"crash_test.cpp": "-DBN_CRASH_TEST=0", "gray_check.cpp": "-DBN_GRAY_CHECK=1",
             "partition_check.cpp": "-DBN_PARTITION_CHECK=1", "responsiveness.cpp": "-DBN_BOOK_RESPONSIVENESS=1",
             "tour_command.cpp": "-DBN_BOOK_TOUR=1", "window_check.cpp": "-DBN_WINDOW_CHECK=1"}
-OTHERS = ("font_stream.cpp", "glyph_trial.cpp", "paragraph_check.cpp", "render_check.cpp")
+OTHERS = ("font_stream.cpp", "glyph_trial.cpp", "paragraph_check.cpp", "reader_fonts.cpp", "render_check.cpp")
 
 
 class Project:
@@ -97,7 +97,8 @@ class Project:
         portable one with the options in `portable`. Returns the run, and the options that clang-tidy received for each
         file of the project."""
         entries = [{"directory": str(self.build), "file": str(source),
-                    "arguments": [str(self.compiler), *(portable if source == self.compiled[0] else ()), "-c", str(source)]}
+                    "arguments": [str(self.compiler), *(portable if source == self.compiled[0] else ()),
+                                  *(["-DESP_PLATFORM"] if source.name == "shaping_check.cpp" else []), "-c", str(source)]}
                    for source in (self.root / ".esp" / "idf.cpp", *self.compiled, *more)]
         (self.build / "compile_commands.json").write_text(json.dumps(entries), encoding="utf-8")
         self.log.write_text("", encoding="utf-8")
@@ -134,17 +135,26 @@ def main() -> int:
         for name, definition in OPTIONAL.items():
             expect(definition in examined[project.main / name], f"the script examines {name} without {definition}")
         response = examined[project.main / "responsiveness.cpp"]
-        expect("-UBN_READER_PICTURES" in response and "-UBN_RUNTIME_BOOK" in response
-               and "-UBN_RUNTIME_MIXED" in response and "-UBN_RUNTIME_SIZES" in response
-               and "-UBN_INTERACTIVE_FONTS" in response and "-UBN_RUNTIME_FONTS" in response,
+        expect("-UBN_LIVE_FONTS" in response and "-UBN_GLYPH_TRIAL" in response,
                f"the responsiveness check can inherit the reader trial's card paths: {response}")
         expect(named(ran) == list(OTHERS), f"the script names {named(ran)} as not examined, and not {OTHERS}")
+
+        # The standalone shaping build compiles FreeType's font_stream.cpp first.
+        shaping = project.main / "shaping_check.cpp"
+        shaping.write_text("int shaping = 1;\n", encoding="utf-8")
+        main_source = project.compiled[-1]
+        project.compiled[-1] = shaping
+        ran, examined = project.examine(project.main / "font_stream.cpp")
+        project.compiled[-1] = main_source
+        shaping.unlink()
+        expect(ran.returncode == 0 and "-DESP_PLATFORM" in examined[project.main / "gray_check.cpp"],
+               "optional sources inherited FreeType flags instead of ESP-IDF headers")
 
         # A build that compiles two of them itself, one that the script lists and one that it does not.
         ran, examined = project.examine(project.main / "window_check.cpp", project.main / "render_check.cpp")
         expect(ran.returncode == 0 and set(examined) == usual | {project.main / "render_check.cpp"},
                f"the script does not examine what the build compiles: {sorted(map(str, examined))}")
-        expect(named(ran) == ["font_stream.cpp", "glyph_trial.cpp", "paragraph_check.cpp"], f"the script names {named(ran)} as not examined, in a "
+        expect(named(ran) == ["font_stream.cpp", "glyph_trial.cpp", "paragraph_check.cpp", "reader_fonts.cpp"], f"the script names {named(ran)} as not examined, in a "
                "build that compiles render_check.cpp")
 
         # The device code alone, in a build whose definitions the chip's other builds share, and in one that has its own.
@@ -154,6 +164,11 @@ def main() -> int:
                f"examines {sorted(map(str, examined))}, and exits with {ran.returncode}: {ran.stdout}{ran.stderr}")
         expect("--device-only: the 1 source files of the portable parts" in ran.stdout, f"with --device-only the script does "
                f"not say that it left the portable parts out: {ran.stdout}")
+        font = project.root / "tools" / "font" / "glyph.cpp"
+        font.parent.mkdir(parents=True)
+        font.write_text("int glyph = 1;\n", encoding="utf-8")
+        ran, examined = project.examine(font, options=("--device-only",), portable=shared)
+        expect(ran.returncode == 0 and font in examined, f"viewer-only font code skipped: {ran.stdout}{ran.stderr}")
         ran, examined = project.examine(options=("--device-only",), portable=(*shared, "-DBN_BOARD_T5"))
         expect(ran.returncode == 1 and not examined and "core/clock.cpp with BN_BOARD_T5," in ran.stderr, f"with --device-only "
                f"the script passes a build with a definition of its own: {ran.returncode} {ran.stdout}{ran.stderr}")

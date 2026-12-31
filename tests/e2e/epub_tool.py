@@ -360,18 +360,18 @@ def main() -> int:
                f"{result.stderr!r} {result.stdout[:80]!r}")
 
         # bn-epub rejects a book whose package needs more memory than an X4
-        # provides (24,576 bytes and the 26,000 that its importer lends) where
+        # provides (24,576 bytes and the 26,128 that its importer lends) where
         # BN_DEVICE names an X4 or an X3, and reads it where BN_DEVICE names a
         # T5, either A4 or a Metalio E-Ink 4, is unset, or --memory allows
-        # enough. A book of 2,104 chapters and 4 other files leaves 16 bytes
-        # free. One more chapter needs 24 bytes.
-        package, files = novel(2104, "3.0")
+        # enough. A book of 2,110 chapters and 4 other files uses all of it.
+        # One more chapter needs 24 bytes.
+        package, files = novel(2110, "3.0")
         write_book(work / "all-of-an-x4.epub", "OEBPS/content.opf", package, files, None)
         result = info(tool, work / "all-of-an-x4.epub", device="x4")
-        expect(result.returncode == 0 and "memory: 50560" in result.stdout.decode("utf-8"),
+        expect(result.returncode == 0 and "memory: 50704" in result.stdout.decode("utf-8"),
                f"all-of-an-x4.epub with BN_DEVICE=x4: bn-epub exited with {result.returncode} and printed "
                f"{result.stderr!r}")
-        package, files = novel(2105, "3.0")
+        package, files = novel(2111, "3.0")
         write_book(work / "more-than-an-x4.epub", "OEBPS/content.opf", package, files, None)
         for device, options, read in (("x4", (), False), ("x3", (), False), ("t5", (), True),
                                       ("a4", (), True), ("a4lite", (), True), ("metalio4", (), True),
@@ -380,7 +380,7 @@ def main() -> int:
             result = info(tool, work / "more-than-an-x4.epub", *options, device=device)
             what = f"more-than-an-x4.epub with BN_DEVICE={device} {' '.join(options)}".rstrip()
             if read:
-                expect(result.returncode == 0 and f"memory: {2109 * 16 + 2105 * 8}" in result.stdout.decode("utf-8"),
+                expect(result.returncode == 0 and f"memory: {2115 * 16 + 2111 * 8}" in result.stdout.decode("utf-8"),
                        f"{what}: bn-epub exited with {result.returncode} and printed {result.stderr!r}")
             else:
                 expect(result.returncode == 1 and b"no memory" in result.stderr,

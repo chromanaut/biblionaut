@@ -188,6 +188,9 @@ enum class SheetsStatus : std::uint8_t {
 // "ok", "not started" or "no document".
 const char* SheetsStatusName(SheetsStatus status) noexcept;
 
+// Both callback interfaces are stateless. XmlHandler has a dispatch helper
+// and CssHandler supplies defaults for the optional font descriptors.
+// NOLINTNEXTLINE(misc-multiple-inheritance)
 class DocumentSheets final : private XmlHandler, private CssHandler {
  public:
   // The most links of one document that DocumentSheets follows. In 548

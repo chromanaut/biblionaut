@@ -23,7 +23,7 @@ A style item holds:
 
 - bits for bold, italic, underline, line-through, small capitals, raised, lowered, and old-style figures;
 - the same bits again, recording which of them the book's own style sheets specified;
-- the class of the font family, and whether the book named the family;
+- the family class, whether the book declared it, and an optional four-byte key for the first named face ([Font family classes](css-families.md));
 - which of the chapter's languages the text is in;
 - the size, relative to the block's size;
 - the letter spacing that the book declares, positive or negative, in thousandths of the reader's text size.

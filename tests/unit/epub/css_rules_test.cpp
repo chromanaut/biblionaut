@@ -374,7 +374,7 @@ TEST(CssCascade, ReturnsTheMarkerTypeOfAListItem) {
             " ol {height: 1px; list-style-type: lower-alpha}\n");
 }
 
-TEST(CssRules, StoresAListOfFamiliesAsOneByteAndNoneOfItsNames) {
+TEST(CssRules, StoresOnlyTheClassAndFirstFamilyKey) {
   Book shortName;
   (void)shortName.Sheet("p { font-family: x }");
   Book longNames;
@@ -383,11 +383,16 @@ TEST(CssRules, StoresAListOfFamiliesAsOneByteAndNoneOfItsNames) {
       "'Times New Roman', serif }");
   EXPECT_EQ(longNames.rules.Bytes(), shortName.rules.Bytes());
   EXPECT_EQ(longNames.rules.Names(), 1U) << "the element's name, and no family's";
-  // It uses as many bytes as a keyword does: the property, the form and a
-  // byte.
+  // Generic families cost the same as a keyword. Named families
+  // also carry the fixed-width key used by the book's font directory.
+  Book generic;
+  (void)generic.Sheet("p { font-family: serif }");
   Book word;
   (void)word.Sheet("p { font-style: italic }");
-  EXPECT_EQ(shortName.rules.Bytes(), word.rules.Bytes());
+  EXPECT_EQ(generic.rules.Bytes(), word.rules.Bytes());
+  EXPECT_EQ(shortName.rules.Bytes(), word.rules.Bytes() + 4);
+  EXPECT_EQ(bn::epub::CssFamilyKey("SERIF"), 0U);
+  EXPECT_EQ(bn::epub::CssFamilyKey("'DejaVu Sans', Arial"), bn::epub::CssFamilyKey("dejavu sans"));
 }
 
 TEST(CssCascade, MatchesASelectorAgainstAnElementsAncestors) {

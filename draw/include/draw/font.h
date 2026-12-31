@@ -210,6 +210,9 @@ inline constexpr std::uint8_t kFontLayoutChecksum = 1U << 0U;
 
 inline constexpr std::uint8_t kFontFamilies = 1U << 1U;
 inline constexpr std::size_t kMostFontFamilies = 32;
+// A named family supplied by a runtime file has no bitmap or outline
+// record in the UI image. Bit 7 in its family record identifies it.
+inline constexpr std::uint8_t kFileFamily = 0x80;
 inline constexpr std::size_t kFamilyRecordBytes = 48;
 inline constexpr std::size_t kMostFamilyBytes = kFamilyRecordBytes - 2;
 

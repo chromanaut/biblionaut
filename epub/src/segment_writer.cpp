@@ -321,15 +321,17 @@ SegmentStatus SegmentWriter::Style(const RunStyle& style) noexcept {
   if (stage_ != Stage::kBlocks || !inBlock_ || style.familyClass > kMostFamilyClass || style.language > languages_) {
     return Fail(SegmentStatus::kMisused);
   }
-  std::array<std::uint8_t, segment_format::kStyleBytes> bytes{};
+  std::array<std::uint8_t, segment_format::kNamedStyleBytes> bytes{};
   StoreLe16(bytes, 0, style.bits);
   StoreLe16(bytes, 2, style.fromBook);
   bytes[4] = static_cast<std::uint8_t>(style.familyClass | (style.familyFromBook ? kFamilyFromBook : 0U));
   bytes[5] = style.language;
   StoreLe16(bytes, 6, style.size);
   StoreLe16(bytes, 8, static_cast<std::uint16_t>(style.letterSpacing));
+  core::StoreLe32(bytes, segment_format::kStyleBytes, style.familyKey);
+  const auto size = style.familyKey != 0 ? bytes.size() : segment_format::kStyleBytes;
   runClass_ = style.familyClass;
-  if (!EmitText() || !EmitItem(std::to_underlying(ItemKind::kStyle), 0, bytes)) {
+  if (!EmitText() || !EmitItem(std::to_underlying(ItemKind::kStyle), 0, std::span(bytes).first(size))) {
     return status_;
   }
   return SegmentStatus::kOk;

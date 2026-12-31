@@ -327,7 +327,7 @@ def main() -> int:
         suffix = ".exe" if os.name == "nt" else ""
         for path in (fonts, build / "app/desktop" / ("biblionaut-desktop" + suffix),
                      build / "tools/trace" / ("bn-trace" + suffix)):
-            expect(path.is_file(), f"missing {path}, build biblionaut-desktop bn-trace fonts")
+            expect(path.is_file(), f"missing {path}, build biblionaut-desktop bn-trace raster-fonts")
         books = sorted({book for case in scenarios for book in CASES[case][0]})
         fonts_name = re.search(r"^BN_FONTS:\w+=(.+)$", cache, re.M)
         data = {"fonts": fonts_name[1] if fonts_name else fonts.name,

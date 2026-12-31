@@ -517,8 +517,8 @@ void ChapterPager::StepItems() noexcept {
         return;
       }
       somethingSeen_ = true;
-      // It stands on a line of its own or among the words, by its size, which
-      // the pager reads next.
+      // It stands on a line of its own or in a line of text, by its size,
+      // which the pager reads next.
       pictureNumber_ = item.picture;
       pictureWidth_ = item.width;
       pictureHeight_ = item.height;
@@ -642,14 +642,14 @@ void ChapterPager::FeedStep() noexcept {
             return;
           }
         }
-        // Not a drop cap: as high as the picture in a block that is a picture,
-        // and among the words otherwise.
+        // Not a drop cap. In a block that is a picture, the lines are as high
+        // as the picture. In any other block, it is an inline picture.
         if (head_.kind == std::to_underlying(epub::SegmentBlockKind::kPicture)) {
           GiveSizedPicture(picture, true);
           return;
         }
       }
-      // Among the words: on a line of its own, as high as the setting sizes
+      // An inline picture: on a line of its own, as high as the setting sizes
       // the picture, where the book shows it large enough.
       const bool alone = beside_ == 0 && lones_ < kMostLonePictures && PictureStandsAlone(BookPictureSize(picture));
       if (alone) {

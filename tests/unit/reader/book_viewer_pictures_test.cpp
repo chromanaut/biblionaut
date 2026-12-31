@@ -41,6 +41,7 @@ using bn::test::BookText;
 using bn::test::PictureFile;
 using bn::test::viewer::Aligned;
 using bn::test::viewer::Ems;
+using bn::test::viewer::FirstBitmap;
 using bn::test::viewer::Fixture;
 using bn::test::viewer::InCell;
 using bn::test::viewer::kMargin;
@@ -49,13 +50,12 @@ using bn::test::viewer::kRegular;
 using bn::test::viewer::kSerif;
 using bn::test::viewer::kSpacing;
 using bn::test::viewer::LevelsPng;
-using bn::test::viewer::OwnPicture;
 using bn::test::viewer::PictureTop;
 using bn::test::viewer::Short;
 using bn::test::viewer::TestFaces;
 using bn::test::viewer::TopOfLine;
 
-TEST(BookViewer, DrawsAPictureAmongWordsWhoseSizeIsNotRecordedAsTheMissingGlyphMark) {
+TEST(BookViewer, DrawsAnInlinePictureWhoseSizeIsNotRecordedAsTheMissingGlyphMark) {
   Fixture fixture;
   BookBlock block;
   block.pieces = {BookText("xx"), BookPicture(), BookText("xx")};
@@ -71,7 +71,7 @@ TEST(BookViewer, DrawsAPictureAmongWordsWhoseSizeIsNotRecordedAsTheMissingGlyphM
   EXPECT_EQ(glyphs[3].x, 24 + 30 + 10);
 }
 
-TEST(BookViewer, DrawsASmallPictureAmongTheWordsInItsLineOnTheBaselineOrFromTheLinesTop) {
+TEST(BookViewer, DrawsASmallInlinePictureInItsLineOnTheBaselineOrFromTheLinesTop) {
   Fixture fixture;
   // Beside text of 30, a picture that a book shows 8 pixels high is 15 high
   // (and 16, 30), so the files are made at those sizes and come out as they
@@ -91,15 +91,15 @@ TEST(BookViewer, DrawsASmallPictureAmongTheWordsInItsLineOnTheBaselineOrFromTheL
   // line is above its baseline, reaches down from the line's top.
   EXPECT_EQ(PictureTop(fixture, 24 + 30, 15, 15), 24 + 26 - 15) << fixture.AllLines();
   EXPECT_EQ(PictureTop(fixture, 24 + 30, 30, 30), 24 + 36);
-  // Each is placed with the glyphs, as one of the page's own pictures, and
-  // the letters after it follow it; no mark is drawn.
+  // Each is placed with the glyphs, as a bitmap, and the letters after it
+  // follow it; no mark is drawn.
   const std::span<const BookViewer::Placed> glyphs = fixture.viewer->Glyphs();
   ASSERT_EQ(glyphs.size(), 10U);
-  EXPECT_EQ(glyphs[2].kind, BookViewer::Placed::Kind::kOwn);
+  EXPECT_EQ(glyphs[2].kind, BookViewer::Placed::Kind::kBitmap);
   EXPECT_EQ(glyphs[2].x, glyphs[1].x + 15);
   EXPECT_EQ(glyphs[2].width, 15);
   EXPECT_EQ(glyphs[3].x, glyphs[1].x + 15 + 15);
-  EXPECT_EQ(glyphs[7].kind, BookViewer::Placed::Kind::kOwn);
+  EXPECT_EQ(glyphs[7].kind, BookViewer::Placed::Kind::kBitmap);
   EXPECT_EQ(glyphs[7].x, glyphs[6].x + 15);
   EXPECT_EQ(glyphs[7].height, 30);
   EXPECT_EQ(glyphs[8].x, glyphs[6].x + 15 + 30);
@@ -121,7 +121,7 @@ bool ShowsPictureAt(const Fixture& fixture, std::int32_t left, std::int32_t top,
   return true;
 }
 
-TEST(BookViewer, DrawsEverySmallPictureAmongTheWordsOfAPageWithMoreThanEight) {
+TEST(BookViewer, DrawsEverySmallInlinePictureOfAPageWithMoreThanEight) {
   Fixture fixture;
   // Twelve pictures that differ, then the first again twenty times, each 15 by
   // 15 beside text of 30.
@@ -140,11 +140,11 @@ TEST(BookViewer, DrawsEverySmallPictureAmongTheWordsOfAPageWithMoreThanEight) {
                                        {{.imported = true, .blocks = {block}}}));
   fixture.Start();
   fixture.Settle();
-  // Each is one of the page's own pictures, the first made once, and the panel
-  // shows every one where it is placed.
+  // Each is a bitmap, the first picture's made once, and the panel shows every
+  // one where it is placed.
   std::size_t placed = 0;
   for (const BookViewer::Placed& glyph : fixture.viewer->Glyphs()) {
-    if (glyph.kind == BookViewer::Placed::Kind::kOwn) {
+    if (glyph.kind == BookViewer::Placed::Kind::kBitmap) {
       ++placed;
       EXPECT_TRUE(ShowsPictureAt(fixture, glyph.x, glyph.y, 15, 15)) << glyph.x << "," << glyph.y;
     }
@@ -265,7 +265,7 @@ void ShowTableRow(Fixture& fixture, std::uint16_t width, std::uint16_t height, B
   fixture.Settle();
 }
 
-TEST(BookViewer, LaysOutATableRowInOrderWhereAPictureAmongTheWordsIsWiderThanItsCell) {
+TEST(BookViewer, LaysOutATableRowInOrderWhereAnInlinePictureIsWiderThanItsCell) {
   // A plate beside its caption: in the second of two columns of 88 pixels, a
   // picture of 400 by 100 would be 88 by 22 on a line of its own. So the
   // viewer lays out the row in order: the caption, and below it the picture
@@ -366,11 +366,11 @@ TEST(BookViewer, StacksATableRowForAWidePictureEvenWhenItIsOnlyOnePixelHigh) {
 TEST(BookViewer, DrawsAPictureThatFitsItsTableCellAtItsOwnSizeBesideTheRowsOtherCell) {
   // Two columns of 88 pixels, the second 103 in. A picture of 60 by 40 fits
   // the second, and the viewer draws it there at its own size, at the top of
-  // the row, whether it is a block or among the words on a line of its own.
-  for (const bool among : {false, true}) {
+  // the row, whether it is a block or an inline picture on a line of its own.
+  for (const bool isInline : {false, true}) {
     Fixture fixture;
     BookBlock cell = BookPictureBlock(0, 60, 40);
-    if (among) {
+    if (isInline) {
       cell = BookBlock{};
       cell.pieces = {BookPicture(0, 60, 40), BookText(" ")};
     }
@@ -378,13 +378,13 @@ TEST(BookViewer, DrawsAPictureThatFitsItsTableCellAtItsOwnSizeBesideTheRowsOther
     const std::vector<std::string> said = fixture.LinesThatBegin("book: picture ");
     ASSERT_EQ(said.size(), 1U) << fixture.AllLines();
     EXPECT_EQ(said[0].rfind("book: picture 1 of 1, 60x40: made from a PNG", 0), 0U) << said[0];
-    EXPECT_EQ(fixture.LeftsAt(TopOfLine(0)), (std::vector<int>{24, 39})) << among;
-    EXPECT_EQ(PictureTop(fixture, 24 + 103, 60, 40), kMargin) << among;
-    EXPECT_TRUE(WhiteBetween(fixture, 0, 240, kMargin + 40, 400)) << among;
+    EXPECT_EQ(fixture.LeftsAt(TopOfLine(0)), (std::vector<int>{24, 39})) << isInline;
+    EXPECT_EQ(PictureTop(fixture, 24 + 103, 60, 40), kMargin) << isInline;
+    EXPECT_TRUE(WhiteBetween(fixture, 0, 240, kMargin + 40, 400)) << isInline;
   }
 }
 
-TEST(BookViewer, DrawsASmallPictureAmongTheWordsOfATableCellNoWiderThanTheCell) {
+TEST(BookViewer, DrawsASmallInlinePictureInATableCellNoWiderThanTheCell) {
   // In the second of two columns of 88 pixels, 103 in, a picture that a book
   // shows 150 by 10 would be 285 by 19 beside text of 30. The viewer keeps
   // the row side by side and draws the picture 88 by 6, as wide as the cell,
@@ -395,7 +395,7 @@ TEST(BookViewer, DrawsASmallPictureAmongTheWordsOfATableCellNoWiderThanTheCell) 
   ShowTableRow(fixture, 88, 6, cell);
   const std::vector<std::string> said = fixture.LinesThatBegin("book: picture ");
   ASSERT_EQ(said.size(), 1U) << fixture.AllLines();
-  EXPECT_EQ(said[0].rfind("book: picture 1 of 1, 88x6 among the words: made from a PNG in ", 0), 0U) << said[0];
+  EXPECT_EQ(said[0].rfind("book: picture 1 of 1, 88x6, inline: made from a PNG in ", 0), 0U) << said[0];
   EXPECT_EQ(PictureTop(fixture, 24 + 103, 88, 6), kMargin + 26 - 6);
   const auto lines = fixture.viewer->Lines();
   ASSERT_EQ(lines.size(), 2U);
@@ -561,7 +561,7 @@ TEST(BookViewer, DrawsADropCapBesideItsLinesAndBeginsThemAfterIt) {
 
   // Its ink begins at the margin, and it stands on the second line's baseline:
   // 26 pixels down for the first line's, and 36 more.
-  const BookViewer::Placed* letter = OwnPicture(*fixture.viewer);
+  const BookViewer::Placed* letter = FirstBitmap(*fixture.viewer);
   ASSERT_NE(letter, nullptr);
   EXPECT_EQ(letter->x, kMargin);
   EXPECT_EQ(letter->width, w.measures.width);
@@ -595,7 +595,7 @@ TEST(BookViewer, BeginsOneMoreLineAfterADropCapWhoseTailReachesIntoIt) {
 
   // The capital stands on the second line's baseline, as a capital with no
   // tail does, and its tail hangs below that baseline.
-  const BookViewer::Placed* letter = OwnPicture(*fixture.viewer);
+  const BookViewer::Placed* letter = FirstBitmap(*fixture.viewer);
   ASSERT_NE(letter, nullptr);
   EXPECT_EQ(letter->x, kMargin);
   EXPECT_EQ(letter->height, q.measures.height);
@@ -607,7 +607,7 @@ TEST(BookViewer, BeginsOneMoreLineAfterADropCapWhoseTailReachesIntoIt) {
   EXPECT_EQ(fixture.LeftsAt(TopOfLine(3)).front(), kMargin);
   // No glyph of the text lies over the capital's picture.
   for (const BookViewer::Placed& placed : fixture.viewer->Glyphs()) {
-    if (placed.kind != BookViewer::Placed::Kind::kOwn) {
+    if (placed.kind != BookViewer::Placed::Kind::kBitmap) {
       EXPECT_FALSE(placed.x < letter->x + letter->width && placed.y < letter->y + letter->height &&
                    placed.y + placed.height > letter->y)
           << placed.x << ", " << placed.y;
@@ -629,7 +629,7 @@ TEST(BookViewer, BeginsTheFirstLineBesideADropCapWithoutItsIndent) {
   fixture.Book("book", {{.imported = true, .blocks = {DroppingAW(12, indented), BookParagraph("xx", indented)}}});
   fixture.Start();
   fixture.Settle();
-  const BookViewer::Placed* letter = OwnPicture(*fixture.viewer);
+  const BookViewer::Placed* letter = FirstBitmap(*fixture.viewer);
   ASSERT_NE(letter, nullptr);
   EXPECT_EQ(letter->x, kMargin);
   EXPECT_EQ(fixture.LeftsAt(TopOfLine(0)).front(), kMargin + w.width);
@@ -668,7 +668,7 @@ TEST(BookViewer, PlacesAnItemsMarkerASpaceOutsideItsDropCapWhateverItsIndent) {
       fixture.Start();
       fixture.Settle();
       const std::string which = std::to_string(ems) + (fromRight ? " from the right" : " from the left");
-      const BookViewer::Placed* letter = OwnPicture(*fixture.viewer);
+      const BookViewer::Placed* letter = FirstBitmap(*fixture.viewer);
       ASSERT_NE(letter, nullptr) << which;
       // The marks are the only glyphs outside the capital.
       std::vector<int> marks;
@@ -721,7 +721,7 @@ TEST(BookViewer, DrawsADropCapAfterItFreesItsPageMemoryForAnImportAndAllocatesIt
   fixture.Start();
   ASSERT_EQ(fixture.storage.Remove(Fixture::EpubOf("book")), bn::core::StorageStatus::kOk);
   fixture.Settle();
-  ASSERT_NE(OwnPicture(*fixture.viewer), nullptr);
+  ASSERT_NE(FirstBitmap(*fixture.viewer), nullptr);
   fixture.Go(Button::kDown);
   ASSERT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kNotImported);
   EXPECT_EQ(fixture.viewer->PagesGivenUp(), 1U);
@@ -730,7 +730,7 @@ TEST(BookViewer, DrawsADropCapAfterItFreesItsPageMemoryForAnImportAndAllocatesIt
   // painter and allocated it again.
   fixture.Go(Button::kUp);
   EXPECT_EQ(fixture.Where(), "chapter 1 at 0+0");
-  EXPECT_NE(OwnPicture(*fixture.viewer), nullptr);
+  EXPECT_NE(FirstBitmap(*fixture.viewer), nullptr);
   EXPECT_EQ(fixture.LinesThatBegin("book: a drop cap").size(), 2U) << fixture.AllLines();
 }
 
@@ -744,7 +744,7 @@ TEST(BookViewer, DrawsADropCapAtTheRightOfABlockReadFromRightToLeft) {
   fixture.Book("book", {{.imported = true, .blocks = {DroppingAW(12, style)}}});
   fixture.Start();
   fixture.Settle();
-  const BookViewer::Placed* letter = OwnPicture(*fixture.viewer);
+  const BookViewer::Placed* letter = FirstBitmap(*fixture.viewer);
   ASSERT_NE(letter, nullptr);
   // Its ink ends at the right of the page's text, 192 pixels from the margin,
   // and the lines beside it, aligned right, end that far short. A line ends
@@ -836,7 +836,7 @@ void PutBookOfPicture(Fixture& fixture, std::uint16_t width, std::uint16_t heigh
       bn::test::PutPictureBook(fixture.storage, "/books/book.epub", Fixture::BundleOf("book"), files, chapters));
 }
 
-TEST(BookViewer, FitsPicturesAmongTheWordsBesideADropCapAndKeepsTheirWidthOnTheNextPage) {
+TEST(BookViewer, FitsInlinePicturesBesideADropCapAndKeepsTheirWidthOnTheNextPage) {
   // A 40-pixel drop cap and its 10-pixel gap leave 142 of the 192 pixels.
   // The same band appears beside it and again on a page without the capital.
   for (const bool rtl : {false, true}) {
@@ -902,11 +902,11 @@ TEST(BookViewer, TurnsThePageWithBothCellsOfAStackedPictureAndCaptionInEitherOrd
   // Six lines leave 136 pixels. Either cell fits alone, but together
   // the plate and its caption need 156 pixels.
   for (const bool first : {true, false}) {
-    for (const bool among : {true, false}) {
+    for (const bool isInline : {true, false}) {
       Fixture fixture;
       std::vector<BookBlock> blocks(6, BookParagraph("xx"));
       BookBlock plate = BookPictureBlock(0, 180, 120);
-      if (among) {
+      if (isInline) {
         plate = BookBlock{};
         plate.pieces = {BookPicture(0, 180, 120), BookText(" ")};
       }
@@ -947,7 +947,7 @@ TEST(BookViewer, GivesAPictureTooWideToBeADropCapALineOfItsOwn) {
   EXPECT_TRUE(fixture.Said("book: 1 picture on the page, ready in ")) << fixture.AllLines();
 }
 
-TEST(BookViewer, DrawsALargePictureAmongTheWordsOnALineOfItsOwnWithItsCaptionBelowIt) {
+TEST(BookViewer, DrawsALargeInlinePictureOnALineOfItsOwnWithItsCaptionBelowIt) {
   Fixture fixture;
   BookBlock paragraph;
   paragraph.pieces = {BookText("xx xx "), BookPicture(0, 180, 60), BookText(" xx")};
@@ -964,7 +964,7 @@ TEST(BookViewer, DrawsALargePictureAmongTheWordsOnALineOfItsOwnWithItsCaptionBel
   EXPECT_TRUE(fixture.Said("book: 1 picture on the page, ready in ")) << fixture.AllLines();
 }
 
-TEST(BookViewer, FitsAPictureAmongTheWordsToTheIndentOfItsOwnLine) {
+TEST(BookViewer, FitsAnInlinePictureToTheIndentOfItsOwnLine) {
   // A half-em indent leaves 177 of 192 pixels on the first line. A
   // hanging indent of the same size leaves 177 on every later line.
   const auto check = [](const char* before, bool hanging, std::size_t line, int side) {
@@ -1038,7 +1038,7 @@ TEST(BookViewer, DrawsNoDropCapOnAPageThatBeginsPartwayDownTheLinesBesideIt) {
   fixture.Book("book", {{.imported = true, .blocks = {DroppingAW(46, keep)}}, Short(1)});
   fixture.Start();
   fixture.Settle();
-  ASSERT_NE(OwnPicture(*fixture.viewer), nullptr);
+  ASSERT_NE(FirstBitmap(*fixture.viewer), nullptr);
   fixture.Go(Button::kRight);
   ASSERT_EQ(fixture.Where(), "chapter 2 at 0+0");
   // The chapter's last nine lines, the first of which is the second line
@@ -1048,7 +1048,7 @@ TEST(BookViewer, DrawsNoDropCapOnAPageThatBeginsPartwayDownTheLinesBesideIt) {
   ASSERT_EQ(fixture.viewer->Lines().size(), 9U);
   // That line still begins where the capital would end, and the next at the
   // margin, but the capital belongs to the page with the first line.
-  EXPECT_EQ(OwnPicture(*fixture.viewer), nullptr);
+  EXPECT_EQ(FirstBitmap(*fixture.viewer), nullptr);
   EXPECT_EQ(fixture.LeftsAt(TopOfLine(0)).front(), kMargin + w.width);
   EXPECT_EQ(fixture.LeftsAt(TopOfLine(1)).front(), kMargin);
   EXPECT_EQ(fixture.LinesThatBegin("book: a drop cap").size(), 1U) << fixture.AllLines();
@@ -1063,7 +1063,7 @@ TEST(BookViewer, SetsTheTextOfAParagraphShorterThanItsDropCapAtTheTopOfItsLine) 
   fixture.Book("book", {{.imported = true, .blocks = {DroppingAW(1), BookParagraph("xx")}}});
   fixture.Start();
   fixture.Settle();
-  ASSERT_NE(OwnPicture(*fixture.viewer), nullptr);
+  ASSERT_NE(FirstBitmap(*fixture.viewer), nullptr);
   EXPECT_EQ(fixture.LeftsAt(TopOfLine(0)), (std::vector<int>{kMargin + w.width, kMargin + w.width + 15}));
   EXPECT_TRUE(fixture.LeftsAt(TopOfLine(1)).empty());
   EXPECT_EQ(fixture.LeftsAt(TopOfLine(2)), (std::vector<int>{kMargin, kMargin + 15}));
@@ -1097,17 +1097,17 @@ TEST(BookViewer, LogsWhenThereIsNoRoomLeftForTheLettersOfADropCap) {
   fixture.Start();
   fixture.Settle();
   ASSERT_EQ(fixture.viewer->Shown(), 1U);
-  std::size_t own = 0;
+  std::size_t bitmaps = 0;
   std::size_t bytes = 0;
   for (const BookViewer::Placed& placed : fixture.viewer->Glyphs()) {
-    if (placed.kind == BookViewer::Placed::Kind::kOwn) {
-      ++own;
+    if (placed.kind == BookViewer::Placed::Kind::kBitmap) {
+      ++bitmaps;
       bytes += bn::draw::PictureBytes(placed.width, placed.height);
     }
   }
-  EXPECT_EQ(own, 3U);
-  EXPECT_LE(bytes, BookViewer::kLetterBytes);
-  EXPECT_GT(bytes * 2, BookViewer::kLetterBytes);
+  EXPECT_EQ(bitmaps, 3U);
+  EXPECT_LE(bytes, BookViewer::kBitmapBytes);
+  EXPECT_GT(bytes * 2, BookViewer::kBitmapBytes);
   EXPECT_TRUE(fixture.Said("3 letters not drawn, no room left")) << fixture.AllLines();
 }
 
@@ -1117,7 +1117,7 @@ TEST(BookViewer, LaysOutInItsLineACapitalTheFaceSettingCannotMakeADropCap) {
   fixture.Book("book", {{.imported = true, .blocks = {DroppingAW(12)}}});
   fixture.Start();
   fixture.Settle();
-  EXPECT_EQ(OwnPicture(*fixture.viewer), nullptr);
+  EXPECT_EQ(FirstBitmap(*fixture.viewer), nullptr);
   EXPECT_FALSE(fixture.Said("book: a drop cap"));
   // No face has the W, so it is the fallback's mark for a character that a face
   // lacks, and the words follow it on the same line.

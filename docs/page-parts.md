@@ -76,7 +76,7 @@ The room does not depend on the picture or on the text, so a picture makes no ro
 A thin light line around the picture shows where a white one ends.
 Until the picture is ready (`RowPicture` with no size), the same line goes around the whole room.
 A row without a picture can keep the room blank (`RowPicture::blank`), so that its text begins where that of the rows with one does.
-The picture's bytes are the screen's, encoded as a glyph's picture is (`GlyphPanel::UseOwnPictures()`).
+The picture is a [bitmap](page-pictures.md#boxes-and-bitmaps) in memory that the screen keeps (`GlyphPanel::UseBitmaps()`), and has the format of a glyph's picture.
 
 **A slider** is below all of that.
 It has a minus and a plus beside its track on a device with no row of buttons, unless its track would then be shorter than a line is high (`PageLook::leastTrack`).

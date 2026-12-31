@@ -68,9 +68,9 @@ bool LibraryCover::Step() noexcept {
       if (pictures_->Step()) {
         return true;
       }
-      const PagePictures::OwnPicture own = pictures_->Own(0);
-      made_ = made_ || own.made;
-      return own.state == PagePictures::State::kKept ? End(Stage::kReady) : Fail(own.note);
+      const PagePictures::BitmapRecord bitmap = pictures_->Bitmap(0);
+      made_ = made_ || bitmap.made;
+      return bitmap.state == PagePictures::State::kKept ? End(Stage::kReady) : Fail(bitmap.note);
     }
     default:
       return false;
@@ -115,7 +115,7 @@ bool LibraryCover::BeginRead(ui::RowPictureSize size) noexcept {
   pictures_->Clear();
   std::span<std::uint8_t> room = bytes_;
   std::uint32_t used = 0;
-  if (pictures_->AddOwn(number_, size.width, size.height, room, used) == PagePictures::kNone) {
+  if (pictures_->AddBitmap(number_, size.width, size.height, room, used) == PagePictures::kNone) {
     return Fail("there is no room for its bytes");
   }
   pictures_->BeginMaking();

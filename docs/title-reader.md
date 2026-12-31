@@ -1,7 +1,8 @@
 # The title of a book that has not been opened
 
 `reader::TitleReader` (`books/title_reader.h`) reads the title and the author of a book from its EPUB, and finds the book's cover there.
-The [library](screens.md#the-library) uses it for the row of a book that has never been opened, or whose EPUB has been replaced by another, or whose cover is [to be looked for again](library-index.md#a-cover-that-other-rules-looked-for), and its [index](library-index.md) keeps what it finds.
+The [library](screens.md#the-library) uses `TitleReader` for the row of a book that has never been opened, or whose [EPUB has been replaced](library-index.md#an-epub-replaced-by-another), and stores the result in its [index](library-index.md).
+After a firmware update that changes the [rules for finding covers](library-index.md#a-cover-that-other-rules-looked-for), the library also uses `TitleReader` for books whose index record has no cover.
 
 It makes no bundle and writes nothing.
 A bundle needs a record of every file and several writes to the card; a row needs two lines of text, and to know which file is the cover.
@@ -31,15 +32,15 @@ For each of the books in `corpus/`, the whole reading takes at most 13 such read
 
 `Cover()` returns an `EpubCover` (`books/epub_cover.h`): what the book's [bundle](bundle.md) would record of the cover's file, how many pictures the book has, the size of the EPUB, and the checksum of its ZIP directory.
 The reader does not decode the picture.
-The [library's index](library-index.md) keeps it in the book's record, and [`PagePictures`](page-pictures.md#where-a-picture-comes-from) later makes the cover from them, without another reading of the package.
+The [library's index](library-index.md) keeps it in the book's record, and [`PagePictures`](page-pictures.md#the-books-epub) later makes the cover from them, without another reading of the package.
 Because they are what the bundle records, the reader of the book finds the same picture in the [picture cache](picture-cache.md) once the book has been opened.
 
 `Shown()` is false where the book has no cover that a row can show:
 
-- its package names none in any of the [ways that the package reader knows](package.md#which-file-is-the-cover), or names a file that the EPUB lacks;
+- the package reader finds [no cover](package.md#which-file-is-the-cover), or the EPUB lacks the cover's file;
 - the cover is an SVG file, or has no media type that the firmware can show;
 - the package file or the ZIP directory is damaged past the title and the author;
-- the metadata names the cover and comes after the manifest, which the EPUB format does not allow, and the manifest marks none.
+- the metadata names the cover but comes after the manifest, which the EPUB format does not allow, and the manifest does not mark the cover.
 
 ## Its memory
 

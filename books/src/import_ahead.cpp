@@ -58,9 +58,10 @@ ImportAhead::Work ImportAhead::Search(std::size_t chapter, bool showedKeptPage, 
     }
     const auto finding = chooser_.Add(PageFinder::HoldsOf(*record));
     if (finding == ImportAheadChooser::Finding::kImport) {
-      // Give the pages their memory back after the spare plane was used, and
-      // after the rest of the chapter shown was imported: the viewer could
-      // prepare no page past the chapter's start.
+      // End the run if the viewer has pages to prepare first: after it has
+      // shown the kept page, the only one that it had ready, and after the run
+      // has imported the rest of the chapter shown, of which the page finder
+      // still has only the start open.
       if (showedKeptPage || ForRestOf(chapter)) {
         return Work::kEnd;
       }
@@ -102,7 +103,8 @@ ImportAhead::Work ImportAhead::Import(std::uint64_t until) noexcept {
   (void)core::RunSlice(deadline, true, [this, &result, &deadline] {
     result = importer_.Step(&deadline);
     if (result == Result::kLending) {
-      // The finder can still read the chapter shown through the lent file.
+      // The shelf lends its file to the importer in the next step. The page
+      // finder can still read the bundle through that file, so go on at once.
       result = importer_.Step(&deadline);
     }
     return result == Result::kWorking && !importer_.WaitingForJob();

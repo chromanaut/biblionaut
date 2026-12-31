@@ -192,7 +192,7 @@ BlockStyle StyleThat(const Says& says) {
 // many lines as hundreds of pixels it is high, and is `droppedWidth` wide plus
 // its own width; one whose size the chapter does not record is not dropped.
 // A picture's line is as high as its file, scaled down in a cell narrower than
-// the file is wide. A picture among the words that does not stand on a line of
+// the file is wide. An inline picture that does not stand on a line of
 // its own is as wide as its file, plus 10 for each step of its run's style,
 // and no wider than its cell's room; one whose size the chapter does not
 // record is not drawn.
@@ -303,7 +303,7 @@ class Rules final : public BlockSetting {
   int runsAsked = 0;
   int picturesAsked = 0;
   int droppedPicturesAsked = 0;
-  // How many pictures among the words the pager measured in their lines, the
+  // How many inline pictures the pager measured in their lines, the
   // style of the text around each, and the room of its cell.
   int inlinesAsked = 0;
   std::vector<std::uint16_t> inlineRuns;
@@ -590,11 +590,10 @@ Chapter WithParagraphsCarriedOn(const Chapter& made, std::uint32_t seed) {
   return chapter;
 }
 
-// A chapter made up as MadeUpChapter() makes one, with half of its blocks kept
-// as written, as the importer keeps a `pre`: some of the spaces in their text
-// become line ends with spaces and tabs after them, and some begin with
-// spaces. No block becomes longer than a block may be. Each number is drawn in
-// a statement of its own.
+// Returns `chapter` with half of its blocks kept as written, as the importer
+// keeps a `pre`. In those blocks, a line end with spaces and tabs after it
+// follows some of the spaces, unless the block would become longer than a block
+// may be. Each number is drawn in a statement of its own.
 Chapter WithListings(Chapter chapter, std::uint32_t seed) {
   Dice dice((seed * 17U) + 11U);
   for (TestBlock& block : chapter) {
@@ -1536,12 +1535,12 @@ TEST(ChapterPager, MakesTheLinesOfABlockThatIsAPictureAsHighAsThePicture) {
   EXPECT_EQ(f.rules.picturesAsked, 3);
   // A style item before it is not text.
   EXPECT_EQ(f.LinesOf(5)[0].height, 333);
-  // And a picture that a paragraph begins with is a picture among words.
+  // And a picture that a paragraph begins with is an inline picture.
   EXPECT_EQ(f.LinesOf(6)[0].height, 20);
   EXPECT_EQ(f.rules.picturesAsked, 4);
 }
 
-TEST(ChapterPager, PassesAPictureAmongWordsToTheSetterAsOneCharacter) {
+TEST(ChapterPager, PassesAnInlinePictureToTheSetterAsOneCharacter) {
   PagerFixture f;
   TestBlock block = Paragraph("ab ");
   block.pieces.push_back(Picture(1));
@@ -1571,7 +1570,7 @@ TestBlock ParagraphOf(std::vector<Piece> pieces) {
   return block;
 }
 
-TEST(ChapterPager, GivesALargePictureAmongTheWordsALineOfItsOwn) {
+TEST(ChapterPager, GivesALargeInlinePictureALineOfItsOwn) {
   PagerFixture f;
   // Picture 1 is 300 wide, more than ten times a book's text, and as high as
   // its line is; picture 7 is 10 by 10, small.
@@ -1615,7 +1614,7 @@ TEST(ChapterPager, GivesALargePictureAmongTheWordsALineOfItsOwn) {
   EXPECT_EQ(seen(4), (std::vector<Seen>{{0, 1, 200, true, true}, {1, 2, 200, true, true}}));
   // Inside a word, which it ends.
   EXPECT_EQ(seen(5), (std::vector<Seen>{{0, 4, 20, false, true}, {4, 5, 200, true, true}, {5, 9, 20, false, true}}));
-  // A small picture stays among the words, also straight after a large one.
+  // A small picture stays in a line of text, also straight after a large one.
   EXPECT_EQ(seen(6), (std::vector<Seen>{{0, 5, 20, false, true}}));
   EXPECT_EQ(seen(7), (std::vector<Seen>{{0, 1, 200, true, true}, {1, 8, 20, false, true}}));
   // Each block's lines are those that the reference works out.
@@ -1701,8 +1700,8 @@ TEST(ChapterPager, GivesNoMoreThanEightPicturesOfABlockLinesOfTheirOwn) {
   const auto alone =
       std::ranges::count_if(lines, [](const ChapterLine& line) { return line.Is(bn::layout::kLinePicture); });
   EXPECT_EQ(alone, static_cast<std::ptrdiff_t>(ChapterPager::kMostLonePictures));
-  // The ninth, the block's 44th character, is among the words of its last
-  // line, which follows the eighth's line.
+  // The ninth, the block's 44th character, is in the block's last line of
+  // text, which follows the eighth's line.
   ASSERT_EQ(lines.size(), 17U);
   EXPECT_EQ(lines.back().begin, 40U);
   EXPECT_EQ(lines.back().end, 47U);
@@ -1712,10 +1711,10 @@ TEST(ChapterPager, GivesNoMoreThanEightPicturesOfABlockLinesOfTheirOwn) {
   EXPECT_EQ(lines.back().width, (4U * 36U) + (2U * 18U) + 300U);
 }
 
-TEST(ChapterPager, LaysOutASmallPictureAmongTheWordsAsWideAsTheSettingReturnsForItsText) {
+TEST(ChapterPager, LaysOutASmallInlinePictureAsWideAsTheSettingReturnsForItsText) {
   PagerFixture f;
   // Picture 7 is 10 by 10, small; the chapter records no size for picture 2.
-  // By the tests' rules, a picture among the words is as wide as its file,
+  // By the tests' rules, an inline picture is as wide as its file,
   // plus 10 for each step of its run's style.
   f.Write({ParagraphOf({Words("ab "), Picture(7), Words(" cd")}),
            ParagraphOf({Words("ab "), InStyle(1), Picture(7), InStyle(0), Words(" cd")}),
@@ -1874,7 +1873,8 @@ struct PagesCase {
   int width;
   // Some of its paragraphs cut into blocks that continue them.
   bool carried = false;
-  // Half of its blocks kept as written, with lines that begin with spaces.
+  // Half of its blocks keep their white space as written, and have lines that
+  // begin with spaces.
   bool listings = false;
   // In a chapter with tables, the least number of rows laid out in order for
   // a picture wider than its cell, and only because a cell cuts a word.
@@ -2045,7 +2045,7 @@ TEST_P(ChapterPagerTables, MatchThePagesChosenByAddingUpTheLinesAndRowsHeights) 
   f.pageHeight = given.pageHeight;
   // Pictures 1 and 4 are wider than ten times a book's text, so they stand on
   // lines of their own, and low enough that the rows that hold them fit a
-  // page; picture 7 stays among the words. Picture 4 is wider than most
+  // page; picture 7 stays in a line of text. Picture 4 is wider than most
   // cells, and picture 1 than the narrowest, so a row that holds either in
   // such a cell is laid out in order.
   Chapter made = MadeUpChapter(given.seed, given.blocks);
@@ -2222,8 +2222,8 @@ TEST(ChapterPager, IndentsTheLinesOfABlockThatKeepsItsSpacesAsWritten) {
   for (std::size_t i = 0; i < want.size(); ++i) {
     EXPECT_EQ(kept[i].indent, want[i]) << i;
     EXPECT_EQ(plain[i].indent, 0U) << i;
-    // The lines hold the same characters, so a place in the text is on the
-    // same line in both.
+    // The indentation changes none of these, so a place in the text is on the
+    // same line in both blocks.
     EXPECT_EQ(kept[i].begin, plain[i].begin) << i;
     EXPECT_EQ(kept[i].end, plain[i].end) << i;
     EXPECT_EQ(kept[i].width, plain[i].width) << i;
@@ -2239,7 +2239,8 @@ TEST(ChapterPager, IndentsALineInACellFromWhereTheCellBegins) {
   f.Write({Cell("one", 0, 0), Cell("a\n  b\n" + std::string(40, ' ') + "c", 0, 1, 1, listing), Cell("two", 0, 2)});
   const PagerFixture::Got got = f.Down({.block = 0, .into = 0});
   ASSERT_EQ(got.lines.size(), 5U);
-  // At most half of the cell's room.
+  // The third line's 40 spaces are 720 wide, but an indentation is at most half
+  // of the cell's 400.
   const std::array<std::uint16_t, 3> want = {0, 36, 200};
   for (std::size_t i = 0; i < want.size(); ++i) {
     EXPECT_EQ(got.lines[1 + i].left, 410U) << i;
@@ -2253,8 +2254,9 @@ TEST(ChapterPager, IndentsAPictureThatStandsOnALineOfItsOwn) {
   PagerFixture f;
   TestBlock block = Paragraph("a\n    ", StyleThat({.breaking = bn::epub::kBreakSpaceAsWritten}));
   block.pieces.push_back(Picture(1));
-  // The spaces after it are not written at the start of a line, whether they
-  // come in the same item as the next word or in one of their own.
+  // The spaces after the picture do not indent the next line, because no line
+  // end comes before them in the text. `block` has them in the same item as the
+  // next word, and `apart` has them in a separate item.
   TestBlock apart = block;
   block.pieces.push_back(Words("  b\n  c"));
   apart.pieces.push_back(Words("  "));
@@ -2595,9 +2597,9 @@ TEST(ChapterPager, LaysOutARowInOrderWhereACellHoldsAPictureWiderThanTheCell) {
   f.pageHeight = 1000;
   // Two even columns of 590, with their gap of 20. Picture 1 is 800 wide, so
   // its cell would show it lower than the page would; picture 2 is 400 wide,
-  // fits its cell, and is as high there as on the page. Each is among the
-  // words, on a line of its own, and then a block that is a picture.
-  const auto among = [](std::uint16_t picture, std::uint16_t row) {
+  // fits its cell, and is as high there as on the page. Each is an inline
+  // picture on a line of its own, and then a block that is a picture.
+  const auto inlinePicture = [](std::uint16_t picture, std::uint16_t row) {
     TestBlock block = ParagraphOf({Picture(picture), Words(" A caption.")});
     InCell(block, 0, row, 1);
     return block;
@@ -2609,8 +2611,8 @@ TEST(ChapterPager, LaysOutARowInOrderWhereACellHoldsAPictureWiderThanTheCell) {
     InCell(block, 0, row, 1);
     return block;
   };
-  f.Write({Cell("Beside", 0, 0), among(1, 0), Cell("Beside", 1, 0), alone(1, 1), Cell("Beside", 2, 0), among(2, 2),
-           Cell("Beside", 3, 0), alone(2, 3)},
+  f.Write({Cell("Beside", 0, 0), inlinePicture(1, 0), Cell("Beside", 1, 0), alone(1, 1), Cell("Beside", 2, 0),
+           inlinePicture(2, 2), Cell("Beside", 3, 0), alone(2, 3)},
           {{1, {800, 120}}, {2, {400, 60}}});
   const PagerFixture::Got got = f.Down({.block = 0, .into = 0});
   struct Seen {
@@ -2697,7 +2699,7 @@ TEST(ChapterPager, KeepsAPictureThatBeginsALaterCellOfARowLaidOutInOrderWithTheC
   f.pageHeight = 200;
   // Two tables of one row each: a caption, and beside it a picture 800 wide
   // and 150 high, wider than its cell, so the row is laid out in order. The
-  // first picture is a block, the second is among the words. Each caption
+  // first picture is a block, the second is an inline picture. Each caption
   // would fit at the foot of a page where its picture does not, and goes to
   // the next page with the picture instead.
   TestBlock plate;
@@ -2706,10 +2708,10 @@ TEST(ChapterPager, KeepsAPictureThatBeginsALaterCellOfARowLaidOutInOrderWithTheC
   InCell(plate, 0, 0, 1);
   TestBlock caption = Paragraph("A caption");
   InCell(caption, 1, 0, 0);
-  TestBlock among = ParagraphOf({Picture(1), Words(" ")});
-  InCell(among, 1, 0, 1);
+  TestBlock inlinePlate = ParagraphOf({Picture(1), Words(" ")});
+  InCell(inlinePlate, 1, 0, 1);
   f.Write({Paragraph("One."), Paragraph("Two."), Paragraph("Three."), Cell("A caption", 0, 0), plate,
-           Paragraph("Four."), Paragraph("Five."), Paragraph("Six."), caption, among},
+           Paragraph("Four."), Paragraph("Five."), Paragraph("Six."), caption, inlinePlate},
           {{1, {800, 150}}});
   EXPECT_TRUE(f.LinesOf(4).front().Is(bn::layout::kLineKept));
   EXPECT_TRUE(f.LinesOf(9).front().Is(bn::layout::kLineKept));
@@ -2745,14 +2747,14 @@ TEST(ChapterPager, KeepsACaptionWithAWidePlateEvenWhenOpeningAtTheCaption) {
   ExpectRowPage(f.Up(f.pager.End()), hand, 1, 4, false, f.Blocks(), "above the end");
 }
 
-TEST(ChapterPager, MeasuresASmallPictureAmongTheWordsOfACellAgainstItsCellsRoom) {
+TEST(ChapterPager, MeasuresASmallInlinePictureInACellAgainstTheCellsRoom) {
   PagerFixture f;
   f.pageHeight = 1000;
-  // Two even columns of 590, with their gap of 20. Picture 7 is 10 by 10,
-  // small, among the words of the second.
-  TestBlock among = ParagraphOf({Words("a "), Picture(7), Words(" b")});
-  InCell(among, 0, 0, 1);
-  f.Write({Cell("Beside", 0, 0), among}, {{7, {10, 10}}});
+  // Two even columns of 590, with their gap of 20. Picture 7, 10 by 10, is a
+  // small inline picture in the second.
+  TestBlock paragraph = ParagraphOf({Words("a "), Picture(7), Words(" b")});
+  InCell(paragraph, 0, 0, 1);
+  f.Write({Cell("Beside", 0, 0), paragraph}, {{7, {10, 10}}});
   const PagerFixture::Got got = f.Down({.block = 0, .into = 0});
   ASSERT_EQ(got.lines.size(), 2U);
   EXPECT_EQ(got.lines[1].room, 590);
@@ -3033,9 +3035,9 @@ TEST(ChapterPager, KeepsACaptionWithAWidePlateWhereOnlyACellThatSpansColumnsShow
   // first cell of a row that is higher than the page, and then a cell that spans
   // two columns. The plate is wider than its cell, but the chapter has no
   // columns page to show that the table has more columns than one.
-  for (const bool amongTheWords : {false, true}) {
+  for (const bool isInline : {false, true}) {
     TestBlock plate = ParagraphOf({Picture(1), Words(" ")});
-    if (!amongTheWords) {
+    if (!isInline) {
       plate.kind = SegmentBlockKind::kPicture;
       plate.pieces = {Picture(1)};
     }
@@ -3685,8 +3687,8 @@ TEST(ChapterPager, IndentsTheLinesBesideADropCapFromWhereTheCapitalEnds) {
   const Lines lines = f.LinesOf(0);
   ASSERT_EQ(lines.size(), 4U);
   EXPECT_EQ(f.pager.CapitalsDropped(), 1U);
-  // The spaces between the capital and the first word begin the first line's
-  // text beside the capital.
+  // The spaces between the capital and the first word indent the first line
+  // from the capital.
   const std::array<std::uint16_t, 4> want = {36, 72, 0, 36};
   for (std::size_t i = 0; i < want.size(); ++i) {
     EXPECT_EQ(lines[i].indent, want[i]) << i;
@@ -3897,8 +3899,8 @@ TEST(ChapterPager, LaysOutAPictureThatIsNotDroppedAsAnyOtherPicture) {
   }
   // In a block that is a picture, the lines are as high as the picture; in a
   // paragraph, a picture that is not dropped and is large enough stands on a
-  // line of its own, as high as itself, and one of no size stays among the
-  // words.
+  // line of its own, as high as itself, and one of no size stays in a line of
+  // text.
   EXPECT_EQ(f.LinesOf(6)[0].height, 300);
   const Lines wide = f.LinesOf(4);
   EXPECT_EQ(wide[0].height, 300);
@@ -3913,7 +3915,7 @@ TEST(ChapterPager, LaysOutAPictureThatIsNotDroppedAsAnyOtherPicture) {
   EXPECT_FALSE(unknown[0].Is(bn::layout::kLinePicture));
 }
 
-TEST(ChapterPager, LeavesALargePictureAmongTheWordsOfABlockWithADroppedCapital) {
+TEST(ChapterPager, LeavesALargeInlinePictureInItsLineInABlockWithADropCap) {
   PagerFixture f;
   f.Write({Dropping(1, {Sized(3000), Words("T"), InStyle(0), Words("he start "), Picture(1), Words(" and the end.")})},
           {{1, {300, 200}}});

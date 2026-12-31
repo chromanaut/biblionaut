@@ -175,8 +175,8 @@ struct Drawing {
   ImageDesk& desk;
   MenuDrawer& drawer;
   std::vector<TapArea>& taps;
-  // The bytes of the screen's own pictures, which it still needs after it is drawn.
-  std::vector<std::uint8_t>& own;
+  // The screen's bitmaps, which the panel reads after the screen is drawn.
+  std::vector<std::uint8_t>& bitmaps;
 };
 
 // Lists in `taps` what `does`, a function of a place on the page, returns for
@@ -314,10 +314,9 @@ reader::AboutDevice AboutDeviceOf(const Drawing& drawing) {
   return {.name = drawing.source.deviceName, .serialNumber = kSerialNumber, .fonts = &drawing.source.fonts};
 }
 
-// Draws what the book viewer's menu shows once `open` has opened it. Where
-// `drawn` has actions, the menu takes them after that drawing, and the function
-// draws what it shows after them instead: a license text has lines, and so pages
-// to turn, only once it is drawn.
+// Opens the book viewer's menu with `open`, and draws it. If `drawn` is not
+// empty, passes its actions to the menu, and draws the menu again: a license
+// text has no pages to turn until the menu has drawn it once.
 template <typename Open>
 void DrawOpened(const Drawing& drawing, bool daily, Open open, std::span<const Action> drawn = {}) {
   MenuOwner owner(drawing.source, drawing.desk.Glyphs());
@@ -342,8 +341,8 @@ void DrawOpened(const Drawing& drawing, bool daily, Open open, std::span<const A
   menu.Draw(drawing.drawer, drawing.desk.Glyphs(), drawing.source.margin, setter.Page());
 }
 
-// Opens the book viewer's menu, has it take each of `actions` in turn, and
-// draws what it shows then, or after `drawn` (DrawOpened()).
+// Opens the book viewer's menu, passes it `actions` in order, and draws it.
+// DrawOpened() describes `drawn`.
 void DrawMenu(const Drawing& drawing, std::span<const Action> actions, bool daily = false,
               std::span<const Action> drawn = {}) {
   DrawOpened(
@@ -357,7 +356,7 @@ void DrawMenu(const Drawing& drawing, std::span<const Action> actions, bool dail
       drawn);
 }
 
-// The page at the end of a book whose title takes several lines.
+// Draws the end of a book whose title needs several lines.
 void DrawEnd(const Drawing& drawing) {
   DrawOpened(drawing, false, [](reader::BookMenu& menu) {
     menu.OpenEnd("The Life and Strange Surprizing Adventures of Robinson Crusoe, of York, Mariner", true);
@@ -483,12 +482,12 @@ void DrawLibrary(const Drawing& drawing, bool onTabs) {
     ui::RowPictureSize size =
         drawing.drawer.PictureRoom(list.MenuItemAt(0, at), drawing.desk.Glyphs(), drawing.source.margin);
     size.height = static_cast<std::uint8_t>(at == 0 ? size.height - (size.height / 8) : size.height);
-    pictures[at] = ui::RowPicture{.at = static_cast<std::uint32_t>(drawing.own.size()), .size = size};
+    pictures[at] = ui::RowPicture{.at = static_cast<std::uint32_t>(drawing.bitmaps.size()), .size = size};
     const std::vector<std::uint8_t> cover = PlainCover(size);
-    drawing.own.insert(drawing.own.end(), cover.begin(), cover.end());
+    drawing.bitmaps.insert(drawing.bitmaps.end(), cover.begin(), cover.end());
   }
   pictures[2] = ui::RowPicture{};
-  drawing.desk.Glyphs().UseOwnPictures(drawing.own);
+  drawing.desk.Glyphs().UseBitmaps(drawing.bitmaps);
   list.UsePictures(0, pictures);
   ui::Menu menu(list);
   menu.Open(0);
@@ -624,8 +623,8 @@ class TwoLineRows final : public ui::MenuSource {
   std::size_t count_;
 };
 
-// What a list has around its rows, with the mark for a finger too, as after a
-// press.
+// Returns the frame of a made-up list. Every device shows the mark, as after a
+// button press.
 MenuDrawer::Frame MarkedFrame(const Drawing& drawing) { return {.hints = drawing.source.buttonRow}; }
 
 // The room for a list's rows.
@@ -853,8 +852,8 @@ void DrawBand(const Drawing& drawing) {
   drawing.drawer.DrawBand(reader::kAsleepLine, drawing.desk.Glyphs(), drawing.source.margin);
 }
 
-// The band over a page as the device switches off with its battery empty, which
-// has more to say.
+// Draws the band for an empty battery over a page. Its text is longer than the
+// text for sleep.
 void DrawBatteryBand(const Drawing& drawing) {
   DrawPageChrome(drawing);
   drawing.drawer.DrawBand(reader::kBatteryEmptyLine, drawing.desk.Glyphs(), drawing.source.margin);
@@ -927,8 +926,8 @@ bool DrawScreen(const std::string& name, const ScreenSource& source, const Image
       return false;
     }
     MenuDrawer drawer(source.setting, source.measure);
-    std::vector<std::uint8_t> own;
-    screen.draw({.source = source, .desk = desk, .drawer = drawer, .taps = taps, .own = own});
+    std::vector<std::uint8_t> bitmaps;
+    screen.draw({.source = source, .desk = desk, .drawer = drawer, .taps = taps, .bitmaps = bitmaps});
     return desk.Show(image, error);
   }
   error = "there is no screen named " + name + "; the screens are";

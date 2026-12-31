@@ -98,7 +98,8 @@ struct Fixture {
   }
 
   void Begin() {
-    drawer.Begin(reader, 0, lines, {.panel = panel, .own = own, .pictures = pictures}, 0, 0, choices.pageHeight);
+    drawer.Begin(reader, 0, lines, {.panel = panel, .bitmaps = bitmaps, .pictures = pictures}, 0, 0,
+                 choices.pageHeight);
   }
 
   std::vector<std::uint8_t> image;
@@ -115,7 +116,7 @@ struct Fixture {
   bn::hw::PlanePanel planes{display, clock};
   bn::ui::GlyphPanel panel{planes, clock, fonts};
   bn::reader::PagePictures pictures{storage, clock, "/.picture-cache", 4, 400};
-  std::vector<std::uint8_t> own = std::vector<std::uint8_t>(16384);
+  std::vector<std::uint8_t> bitmaps = std::vector<std::uint8_t>(16384);
 
   alignas(4) std::array<std::uint8_t, 4096> fileBuffer{};
   bn::core::BlockFile file{fileBuffer};
@@ -363,9 +364,9 @@ TEST(PageDrawer, ReachesTheEndOfATableRowWhoseEarlierCellEndsLowerOnThePage) {
   EXPECT_EQ(fixture.drawer.Through(), Words(20).size() + 4);
 }
 
-// ---- Lines indented as the book writes them ----
+// ---- Lines that begin with preserved spaces ----
 
-// A block's alignment, as epub::BlockStyle::align has it.
+// Values of epub::BlockStyle::align.
 constexpr std::uint8_t kLeft = 0;
 constexpr std::uint8_t kRight = 1;
 constexpr std::uint8_t kCentered = 2;
@@ -380,15 +381,15 @@ bn::epub::BlockStyle Aligned(std::uint8_t align, bool fromRight = false) {
   return style;
 }
 
-// `style`, for a block whose spaces are kept as the book writes them.
+// Returns `style` with white space preserved.
 bn::epub::BlockStyle AsWritten(bn::epub::BlockStyle style) {
   style.has = static_cast<std::uint16_t>(style.has | bn::epub::kBlockBreaking);
   style.breaking = static_cast<std::uint16_t>(style.breaking | bn::epub::kBreakSpaceAsWritten);
   return style;
 }
 
-// Draws a chapter of `block`, and returns where the left edge of each glyph
-// and picture is, line by line down the page.
+// Draws a chapter that holds `block`. Returns the left edge of each glyph and
+// bitmap, line by line from the top of the page.
 std::vector<std::vector<int>> LeftEdgesOf(const bn::test::BookBlock& block,
                                           const std::vector<bn::epub::BundleFile>& pictureFiles = {}) {
   Fixture fixture;
@@ -417,7 +418,7 @@ TEST(PageDrawer, BeginsALineAfterTheSpacesThatTheBookWritesBeforeIt) {
   // A space is 5 pixels wide, and a letter 10.
   const std::string text = "ab\n    cd\n\tef\ngh";
   EXPECT_EQ(LeftEdgesOf(BookParagraph(text, AsWritten(Aligned(kLeft)))), (Edges{{0, 10}, {20, 30}, {40, 50}, {0, 10}}));
-  // In a block that does not keep them, each line begins at the left.
+  // Without preserved spaces, each line begins at the left.
   EXPECT_EQ(LeftEdgesOf(BookParagraph(text, Aligned(kLeft))), (Edges{{0, 10}, {0, 10}, {0, 10}, {0, 10}}));
 }
 
@@ -426,7 +427,7 @@ TEST(PageDrawer, AlignsALineTogetherWithTheSpacesBeforeIt) {
   const std::string text = "    cd";
   EXPECT_EQ(LeftEdgesOf(BookParagraph(text, AsWritten(Aligned(kCentered)))), (Edges{{200, 210}}));
   EXPECT_EQ(LeftEdgesOf(BookParagraph(text, Aligned(kCentered))), (Edges{{190, 200}}));
-  // Text at the right margin stays there.
+  // Right-aligned text stays at the right margin.
   EXPECT_EQ(LeftEdgesOf(BookParagraph(text, AsWritten(Aligned(kRight)))), (Edges{{380, 390}}));
 }
 
@@ -438,14 +439,14 @@ TEST(PageDrawer, IndentsALineOfARightToLeftBlockFromTheRight) {
 }
 
 TEST(PageDrawer, SpreadsAJustifiedLineOverWhatItsIndentationLeaves) {
-  // Nine words of four letters fill 400 pixels to 5, and eight after an
-  // indentation of 20 pixels fill 355 of the 380 it leaves.
+  // Nine words of four letters take all 400 pixels. After an indentation of 20
+  // pixels, eight words take 355 of the remaining 380.
   const Edges edges = LeftEdgesOf(BookParagraph("    " + Words(20), AsWritten(Aligned(kJustified))));
   ASSERT_GE(edges.size(), 3U);
   ASSERT_EQ(edges[0].size(), 32U);
   EXPECT_EQ(edges[0].front(), 20);
   EXPECT_EQ(edges[0].back(), 390);
-  // The line that the text wraps onto fills the whole width.
+  // The next line has no indentation, and fills the whole width.
   EXPECT_EQ(edges[1].front(), 0);
   EXPECT_EQ(edges[1].back(), 390);
 }
@@ -462,7 +463,8 @@ TEST(PageDrawer, IndentsALineInACellFromWhereTheCellBegins) {
     style.tableStart = column;
     return style;
   };
-  // Where the second cell's line begins, with its spaces kept and without.
+  // The left edge of the second cell's text, without preserved spaces and then
+  // with them.
   std::array<int, 2> begins{};
   for (const bool keeps : {false, true}) {
     Fixture fixture;
@@ -512,7 +514,7 @@ TEST(PageDrawer, IndentsAnItemsTextAndLeavesItsMarkerInPlace) {
   EXPECT_EQ(after[2], before[2] + 20);
 }
 
-// Rows of black for every picture on the page.
+// Supplies black rows for every picture on the page.
 class BlackRows final : public bn::draw::PictureRows {
  public:
   bool Row(std::uint32_t /*index*/, std::uint32_t /*y*/, std::span<std::uint8_t> ink) noexcept override {
@@ -521,9 +523,9 @@ class BlackRows final : public bn::draw::PictureRows {
   }
 };
 
-// Draws a line of text, then picture 0 of the book on a line of its own after
-// four spaces, and returns the columns of the page that the picture covers:
-// its first, and the one after its last.
+// Draws a line of text, and below it picture 0 of the book, on a line that begins
+// with four spaces. Returns the first column that the picture covers, and the
+// column after its last.
 std::pair<std::size_t, std::size_t> ColumnsOfAPictureAfterSpaces(std::uint16_t width, std::uint16_t height,
                                                                  const bn::epub::BlockStyle& style) {
   using Turn = bn::ui::GlyphPanel::Turn;
@@ -573,7 +575,7 @@ TEST(PageDrawer, IndentsAPictureOnALineOfItsOwn) {
 }
 
 TEST(PageDrawer, KeepsAPictureAsWideAsItIsWhereItsIndentationLeavesTooLittleRoom) {
-  // A picture as wide as the page's text.
+  // The picture is wider than the page, so it fills the width of the text.
   const auto [plainFirst, plainEnd] = ColumnsOfAPictureAfterSpaces(1600, 800, Aligned(kLeft));
   const auto [first, end] = ColumnsOfAPictureAfterSpaces(1600, 800, AsWritten(Aligned(kLeft)));
   EXPECT_EQ(plainFirst, 0U);

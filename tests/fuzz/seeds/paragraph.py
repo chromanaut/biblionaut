@@ -45,9 +45,9 @@ def make() -> None:
     seed("lines-narrower-than-a-word", 2, text[:300])
     seed("lines-narrower-than-a-letter", 1, text[:200], least=True)
     seed("lines-of-no-width-to-speak-of", 0, text[:120], face=0, first=True)
-    # Lines that begin with spaces and tabs, in one style and in several, after
-    # a line feed and after a line end requested, with a word that is long for
-    # the line, a word that is too long, and spaces enough for several lines.
+    # Lines that begin with spaces and tabs. The 90 spaces are wider than a
+    # line, and so is the word that repeats "wide". The byte of 0 requests a line
+    # end, and the spaces after a requested line end do not indent the next line.
     listing = (
         b"  def f(x):\n    if x:\n\treturn 1\n  \t  return x\n    \n\n \x02 \x03\tstyles\x01\n" + b" " * 90
         + b"far in\n      immeasurably\n          " + b"wide" * 12 + b"\x00   after a line end\n    well-known, "
@@ -192,7 +192,7 @@ def make() -> None:
     seed("line-ends-wider-by-their-place-on-narrow-lines", 3, ends * 2, cost=0, by_place=True)
     seed("line-ends-too-wide-by-their-place", 2, b"harbour" * 5 + b" lamplighter x-harbour", face=0, by_place=True)
     seed("line-ends-wider-by-their-place-in-words-too-long", 2, b"harbour" * 40 + ends, by_place=True, least=True)
-    # Pictures among the words, which a byte in the styles 5 to 7 stands for:
+    # Inline pictures, which a byte in the styles 5 to 7 stands for:
     # between words, beside letters, beside a soft hyphen and a dash, alone on
     # a line, and one that is wider than any line.
     drawn = ("A lamp \x05*\x01 lit, \x06*\x01harbour-\x05*\x01light, un\x06*\x01­happy\x05*\x02—\x06**\x01 and "

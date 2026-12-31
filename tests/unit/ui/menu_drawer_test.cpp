@@ -404,8 +404,9 @@ TEST(MenuDrawer, DrawsProseAsLinesOfTextWithNothingBetweenThemAndNothingToTap) {
 
 TEST(MenuDrawer, DividesProseIntoPagesOfTheLinesThatFitAboveTheFoot) {
   Fixture fixture;
-  // A line for each paragraph. A page without a foot has 600 - 47 = 553 pixels
-  // for them, less 18 above and below: 22 lines. With a foot 57 high, 19.
+  // Each paragraph takes one line. A page without a foot has 600 - 47 = 553
+  // pixels for the lines and the 18 pixels of space around them: room for 22
+  // lines. A foot of 57 pixels leaves room for 19.
   ProseSource source(std::vector<std::string>(23, "abcdefghi"));
   source.Break(fixture);
   ASSERT_EQ(source.lines.Count(), 23U);
@@ -534,7 +535,7 @@ TEST(MenuDrawer, MakesRowsHighEnoughForAFingerOnEveryPageWithoutARowOfButtons) {
     }
     return found;
   };
-  // A finger does not choose the figure, which is lower.
+  // The figure's row stays as low as its text (MenuItem::figure).
   EXPECT_EQ(heights({}), (std::vector<std::int32_t>{Fixture::kRow, Fixture::kLowRow, Fixture::kTallRow}));
   EXPECT_EQ(fixture.TextBetween(Fixture::kRowsTop + 21, Fixture::kRowsTop + 22).size(), 5U)
       << "the label, 16 pixels down the row and 5 down its line";
@@ -682,7 +683,7 @@ TEST(MenuDrawer, DrawsAPictureOrItsEmptyFrameBeforeTheTextOfARow) {
   constexpr std::int32_t kText = Fixture::kLeft + kRoom.width + 12;
   constexpr RowPictureSize kPicture{.width = 53, .height = 60};
   Fixture fixture;
-  const std::vector<std::uint8_t> own(16 + bn::draw::PictureBytes(kPicture.width, kPicture.height), 0xFF);
+  const std::vector<std::uint8_t> bitmaps(16 + bn::draw::PictureBytes(kPicture.width, kPicture.height), 0xFF);
   for (const bool ready : {false, true}) {
     SCOPED_TRACE(ready);
     const RowPictureSize shown = ready ? kPicture : RowPictureSize{};
@@ -700,7 +701,7 @@ TEST(MenuDrawer, DrawsAPictureOrItsEmptyFrameBeforeTheTextOfARow) {
     Menu menu(source);
     menu.Open(0);
     EXPECT_EQ(fixture.drawer.PictureRoom(source.MenuItemAt(0, 0), fixture.panel, Fixture::kMargin), kRoom);
-    fixture.panel.UseOwnPictures(own);
+    fixture.panel.UseBitmaps(bitmaps);
     const MenuDrawer::Spots spots = fixture.Draw(menu);
     EXPECT_EQ(spots.parts.rows[0].bottom, Fixture::kRowsTop + Fixture::kLowRow + (2 * 24) + 8) << "as without one";
     for (const std::int32_t line : {61, 85, 109}) {
@@ -713,10 +714,10 @@ TEST(MenuDrawer, DrawsAPictureOrItsEmptyFrameBeforeTheTextOfARow) {
     EXPECT_TRUE(fixture.InkAlong(kText, kTop + 76, 65));
     EXPECT_FALSE(fixture.InkAlong(kText - 1, kTop + 76, 1));
 
-    const auto isOwn = [](const Placed& piece) { return piece.kind == Placed::Kind::kOwn; };
-    ASSERT_EQ(std::ranges::count_if(fixture.panel.Glyphs(), isOwn), ready ? 1 : 0);
+    const auto isBitmap = [](const Placed& piece) { return piece.kind == Placed::Kind::kBitmap; };
+    ASSERT_EQ(std::ranges::count_if(fixture.panel.Glyphs(), isBitmap), ready ? 1 : 0);
     if (ready) {
-      const Placed picture = *std::ranges::find_if(fixture.panel.Glyphs(), isOwn);
+      const Placed picture = *std::ranges::find_if(fixture.panel.Glyphs(), isBitmap);
       EXPECT_EQ(picture.x, Fixture::kLeft);
       EXPECT_EQ(picture.y, top);
       EXPECT_EQ(picture.width, kPicture.width);
@@ -887,7 +888,7 @@ TEST(MenuDrawer, FindsTheItemATapLandsOnAnywhereAcrossItsRow) {
   EXPECT_EQ(spots.At(399, Fixture::kRowsTop + Fixture::kRow - 1).index, 0U);
   EXPECT_EQ(spots.At(200, Fixture::kRowsTop + Fixture::kRow).index, 1U);
   EXPECT_EQ(spots.At(200, Fixture::kRowsTop + (4 * Fixture::kRow) - 1).index, 3U);
-  // Below the last item, and on the title, a tap lands on nothing.
+  // A tap below the last item or on the title does nothing.
   EXPECT_EQ(spots.At(200, Fixture::kRowsTop + (4 * Fixture::kRow)).kind, MenuTap::Kind::kNothing);
   EXPECT_EQ(spots.At(10, 20).kind, MenuTap::Kind::kNothing);
 }
@@ -911,13 +912,13 @@ TEST(MenuDrawer, PutsBackAtTheRightOfTheTitleBarForAFingerAndCutsTheTitleShortBe
   EXPECT_EQ(spots.At(300, 20).kind, MenuTap::Kind::kBack);
   EXPECT_EQ(spots.At(200, Fixture::kRowsTop - 1).kind, MenuTap::Kind::kBack);
   EXPECT_EQ(spots.At(100, 20).kind, MenuTap::Kind::kNothing);
-  // A long title moves no row.
+  // The long title does not move the rows.
   EXPECT_EQ(spots.parts.rows[0].top, Fixture::kRowsTop);
 }
 
 TEST(MenuDrawer, GivesATitleTheLinesItNeedsWhereTheListAsksForThem) {
   Fixture fixture;
-  // Three words fill a line, so seven take three.
+  // A line holds three words, so seven words need three lines.
   ListSource source(SampleOf(7), 2);
   source.wrapsTitle = true;
   source.detail = "detail";
@@ -927,19 +928,18 @@ TEST(MenuDrawer, GivesATitleTheLinesItNeedsWhereTheListAsksForThem) {
   ASSERT_EQ(spots.parts.count, 2U);
   EXPECT_EQ(spots.parts.rows[0].top, Fixture::kRowsTop + 2 * 24);
   EXPECT_EQ(spots.parts.rows[1].bottom, spots.parts.rows[0].top + 2 * Fixture::kRow);
-  // The title in bold has all of the page's width: no detail, and no Back.
+  // The bar holds only the title, in bold, without the detail or Back.
   const std::vector<Placed> title = fixture.TextBetween(0, spots.parts.rows[0].top);
   EXPECT_EQ(title.size(), 7U * 9U);
   EXPECT_TRUE(std::ranges::all_of(title, [](const Placed& glyph) { return glyph.height == Fixture::kBoldHeight; }));
   EXPECT_FALSE(spots.parts.Has(PartSpots::Part::kBack));
   EXPECT_TRUE(fixture.InkAlong(0, spots.parts.rows[0].top - 2, Fixture::kWidth));
-  // A tap on the title is on nothing, and one on a row is on the row.
   EXPECT_EQ(spots.At(300, 20).kind, MenuTap::Kind::kNothing);
   EXPECT_EQ(spots.At(300, spots.parts.rows[0].top + 4).kind, MenuTap::Kind::kItem);
-  // A finger can still swipe back to where the list was opened from.
+  // A swipe from the left edge still goes back.
   EXPECT_TRUE(spots.Gestures().leftEdge);
 
-  // A title of one line has the title bar of any other list.
+  // A title that fits on one line gets the usual title bar.
   ListSource shorter("Books", 2);
   shorter.wrapsTitle = true;
   Menu small(shorter);
@@ -948,7 +948,7 @@ TEST(MenuDrawer, GivesATitleTheLinesItNeedsWhereTheListAsksForThem) {
 }
 
 TEST(MenuDrawer, LeavesTheRowsTheLowerHalfOfThePageBelowATitleOfManyLines) {
-  // The lowest page that a device of this project has, and a lower one.
+  // The fixture's usual page, and one half as high.
   for (const std::uint16_t height : {std::uint16_t{600}, std::uint16_t{300}}) {
     Fixture fixture(height);
     ListSource source(SampleOf(200), 2);
@@ -958,8 +958,8 @@ TEST(MenuDrawer, LeavesTheRowsTheLowerHalfOfThePageBelowATitleOfManyLines) {
     const MenuDrawer::Spots spots = fixture.Draw(menu, {.hints = true});
     ASSERT_EQ(spots.parts.count, 2U) << height;
     EXPECT_LE(spots.parts.rows[1].bottom, height - Fixture::kHints);
-    // The title has as many lines of 24 pixels as end above the middle, and the
-    // rows begin 11 below the last, as they do below a title of one line.
+    // The title has all the 24-pixel lines that end above the middle of the page.
+    // The rows begin 11 pixels below its last line, as below a title of one line.
     const std::int32_t lines = ((height / 2) - 12) / 24;
     EXPECT_EQ(spots.parts.rows[0].top, 12 + (lines * 24) + 11);
     EXPECT_EQ(fixture.TextBetween(0, spots.parts.rows[0].top).size(), static_cast<std::size_t>(lines) * 27);
@@ -1333,7 +1333,7 @@ TEST(MenuDrawer, SaysWhatTheReaderCanDoAboutANoteUnderTabs) {
   EXPECT_EQ(fixture.TextBetween(kTabsBottom, Fixture::kHeight - Fixture::kHints).size(), 4U + 8U);
   EXPECT_EQ(spots.count, 0U);
   EXPECT_EQ(spots.At(399, 0).part, PartSpots::Part::kTab);
-  // For a finger, in a row under the text.
+  // Without a row of buttons, the action is a row below the text.
   spots = fixture.drawer.DrawNote(note, fixture.panel, Fixture::kMargin, {.tabs = {.names = kTabs}});
   ASSERT_EQ(spots.count, 1U);
   EXPECT_EQ(fixture.TextBetween(spots.rows[0].top, spots.rows[0].bottom).size(), 9U);
@@ -1407,7 +1407,8 @@ TEST(MenuDrawer, PutsAHeadingOverTheRowThatBeginsAGroup) {
   EXPECT_EQ(spots.At(200, kTop - 1).kind, MenuTap::Kind::kItem);
   EXPECT_EQ(spots.At(200, kTop + kHeading).kind, MenuTap::Kind::kItem);
 
-  // For buttons it is plain text, under a lower row.
+  // With a row of buttons, the detail is plain text, and the row above the
+  // heading is lower.
   spots = fixture.Draw(menu, {.hints = true});
   constexpr std::int32_t kHigher = Fixture::kRow - Fixture::kLowRow;
   EXPECT_EQ(spots.parts.rows[0].bottom, kTop - kHigher);

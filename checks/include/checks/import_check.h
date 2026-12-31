@@ -48,7 +48,7 @@ namespace bn::checks {
 //   3. opens the bundle for adding, and imports and commits each document
 //      of the spine, in order;
 //   4. closes the bundle, opens it again as code that only reads it would,
-//      and reads it back: its four tables against their checksums, every
+//      and reads it back: its tables against their checksums, every
 //      chapter's record, and then every byte of it after its header page;
 //   5. gathers the characters its chapters use from their pages of
 //      characters (epub/segment.h), and where the device has a fonts image,

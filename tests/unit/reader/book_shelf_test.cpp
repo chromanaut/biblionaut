@@ -813,8 +813,8 @@ TEST(BookShelf, OpensTheBundlesFileAgainForUpdateAndForReadingAndKeepsTheBundleO
 }
 
 TEST(BookShelf, ReportsABundleWithATableThatDoesNotMatchItsChecksumAsNeedingToBeRebuilt) {
-  // A book with something in each of its bundle's four tables. The last byte
-  // of each table changes in turn.
+  // A book with something in each of its bundle's tables. The last byte of each
+  // table changes in turn.
   for (const bn::epub::BundleTable table :
        {bn::epub::BundleTable::kStrings, bn::epub::BundleTable::kSpine, bn::epub::BundleTable::kPictures,
         bn::epub::BundleTable::kContents, bn::epub::BundleTable::kPaths}) {

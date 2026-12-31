@@ -40,6 +40,7 @@ using bn::test::BookText;
 using bn::test::FakeDisplay;
 using bn::test::viewer::Aligned;
 using bn::test::viewer::Ems;
+using bn::test::viewer::FirstBitmap;
 using bn::test::viewer::Fixture;
 using bn::test::viewer::HeightIn;
 using bn::test::viewer::InCell;
@@ -50,7 +51,6 @@ using bn::test::viewer::kMostMargin;
 using bn::test::viewer::kRegular;
 using bn::test::viewer::kSans;
 using bn::test::viewer::kSerif;
-using bn::test::viewer::OwnPicture;
 using bn::test::viewer::RunOf;
 using bn::test::viewer::Short;
 using bn::test::viewer::TopOfLine;
@@ -539,23 +539,23 @@ TEST(BookViewer, SetsAMarkerInTheItemsOwnFaceWhicheverFaceItsTextBeginsIn) {
   EXPECT_EQ(glyphs[2].width, WidthIn(bn::draw::kItalic, 30));
 }
 
-TEST(BookViewer, DrawsADiscCircleOrSquareMarkerTheFaceLacksAsAPictureOfItsOwn) {
+TEST(BookViewer, DrawsADiscCircleOrSquareMarkerTheFaceLacksAsABitmap) {
   for (const bn::epub::StyleMarker marker :
        {bn::epub::StyleMarker::kDisc, bn::epub::StyleMarker::kCircle, bn::epub::StyleMarker::kSquare}) {
     Fixture fixture;
     fixture.Book("book", {{.imported = true, .blocks = {BookParagraph("xx", ItemStyle(marker, 1))}}});
     fixture.Start();
     fixture.Settle();
-    const BookViewer::Placed* own = OwnPicture(*fixture.viewer);
-    ASSERT_NE(own, nullptr);
+    const BookViewer::Placed* bitmap = FirstBitmap(*fixture.viewer);
+    ASSERT_NE(bitmap, nullptr);
     // The test faces' x-height is 10: a disc 6 across with 2 pixels on
     // either side, its top 8 above the baseline, going on 10; the square 5
     // across, the pixel left over at its right and bottom.
     const int across = marker == bn::epub::StyleMarker::kSquare ? 5 : 6;
-    EXPECT_EQ(own->width, across);
-    EXPECT_EQ(own->height, across);
-    EXPECT_EQ(own->x, kMargin + kItemMargin - 8 - 10 + 2);
-    EXPECT_EQ(own->y, kMargin + 26 - 8);
+    EXPECT_EQ(bitmap->width, across);
+    EXPECT_EQ(bitmap->height, across);
+    EXPECT_EQ(bitmap->x, kMargin + kItemMargin - 8 - 10 + 2);
+    EXPECT_EQ(bitmap->y, kMargin + 26 - 8);
     // And the line's two letters beside it.
     EXPECT_EQ(fixture.viewer->Glyphs().size(), 3U);
   }

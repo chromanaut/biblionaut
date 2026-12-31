@@ -31,8 +31,8 @@ inline constexpr std::uint8_t kLineFirst = 1U << 5U;     // It is its block's fi
 // It is in the same row of a table as the line before it, and the page
 // chooser counts the two as one line. Its `top` is still its own.
 inline constexpr std::uint8_t kLineSameRow = 1U << 6U;
-// It holds nothing but a picture among the words that stands on a line of its
-// own (PictureStandsAlone()), and is as high as the picture.
+// It holds nothing but an inline picture that stands on a line of its own
+// (PictureStandsAlone()), and is as high as the picture.
 inline constexpr std::uint8_t kLinePicture = 1U << 7U;
 
 // One line of a chapter. 32 bytes.
@@ -43,11 +43,11 @@ struct ChapterLine {
   // epub::kSegmentMostBlockCharacters characters, so 16 bits hold `end`.
   std::uint32_t begin = 0;
   std::uint16_t end = 0;
-  // How far in the line's text begins from where the line does, in the
-  // measure's unit: its indentation, in a block that keeps its spaces as
-  // written (TextLine::indent). 0 on any other line.
+  // The line's indentation (TextLine::indent), in the measure's unit. 0 unless
+  // the block keeps its white space as written (epub::kBreakSpaceAsWritten).
   std::uint16_t indent = 0;
-  // How wide its characters are, in the measure's unit.
+  // How wide its characters are, in the measure's unit, without the
+  // indentation.
   std::uint32_t width = 0;
   // On a page: where the line begins, down from the top of the page.
   std::uint32_t top = 0;

@@ -325,7 +325,7 @@ void CheckHeapRetry(bn::reader::PageMemory::StartupFailure failure) {
   ASSERT_TRUE(memory.Allocate(desk.panel, finder, drawer, {}, fixture.storage, fixture.clock,
                               bn::reader::kPicturesFolder, 4, &workspace));
   EXPECT_FALSE(workspace.Reserved());
-  EXPECT_EQ(memory.Letters().size(), bn::reader::PageMemory::kLetterBytes);
+  EXPECT_EQ(memory.BitmapBytes().size(), bn::reader::PageMemory::kBitmapBytes);
 
   // The shelf must use the heap too. The next restore must still succeed.
   bn::reader::BookShelf shelf(fixture.storage, fixture.clock, fixture.stream, &workspace);
@@ -338,11 +338,11 @@ void CheckHeapRetry(bn::reader::PageMemory::StartupFailure failure) {
   EXPECT_FALSE(workspace.Reserved());
 }
 
-TEST(ReaderWorkspace, RetriesOnTheHeapWhenLettersDoNotFitBeforeReservation) {
-  CheckHeapRetry(bn::reader::PageMemory::StartupFailure::kLetters);
+TEST(ReaderWorkspace, RetriesOnTheHeapWhenTheBitmapsDoNotFitBeforeReservation) {
+  CheckHeapRetry(bn::reader::PageMemory::StartupFailure::kBitmaps);
 }
 
-TEST(ReaderWorkspace, RetriesOnTheHeapWhenTheLettersFitButThePicturesDoNot) {
+TEST(ReaderWorkspace, RetriesOnTheHeapWhenTheBitmapsFitButThePicturesDoNot) {
   CheckHeapRetry(bn::reader::PageMemory::StartupFailure::kPictures);
 }
 

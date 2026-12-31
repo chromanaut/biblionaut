@@ -805,7 +805,7 @@ struct CoverLibrary : TitledLibrary {
   alignas(4) std::array<std::uint8_t, bn::epub::kBundlePageBytes> bundlePage{};
   bn::epub::Bundle bundle{bundlePage};
   bn::reader::PagePictures pictures{device.storage, device.clock, "/cache", 4, 240};
-  std::array<std::uint8_t, bn::reader::PageMemory::kLetterBytes> bytes{};
+  std::array<std::uint8_t, bn::reader::PageMemory::kBitmapBytes> bytes{};
   std::vector<std::string> opened;  // The EPUBs read, one after another.
 };
 
@@ -1773,7 +1773,7 @@ TEST(LibraryScreen, HidesTheMarkAtATouchAndShowsItAtAPressEvenWhereNeitherDoesAn
   EXPECT_EQ(WideLines(library), 1U);
   EXPECT_EQ(display.Count(Op::kRefresh), 1U);
 
-  // Back has nowhere to go.
+  // No book is open, so Back only shows the mark.
   library.Press(Button::kBack);
   library.Settle();
   EXPECT_EQ(WideLines(library), 3U);
@@ -1782,7 +1782,7 @@ TEST(LibraryScreen, HidesTheMarkAtATouchAndShowsItAtAPressEvenWhereNeitherDoesAn
   library.Settle();
   EXPECT_EQ(display.Count(Op::kRefresh), 2U);
 
-  // Nor does the library's own tab lead anywhere.
+  // The Library tab is already open, so a touch on it only hides the mark.
   const auto touchTheTab = [&library] {
     library.screen.OnInput({.kind = InputEventKind::kTouch, .across = 100, .down = 5});
     library.screen.OnInput({.kind = InputEventKind::kTouchLift, .across = 100, .down = 5});

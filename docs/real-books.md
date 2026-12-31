@@ -67,7 +67,7 @@ The tools and Python agree about every book.
 - **The bundle**: `bn-bundle make` builds the book's bundle.
   The script reads the bundle's bytes a second way, looks for each thing at the offset that the format defines for it, and compares what it finds with the book as `zipfile` and ElementTree read it.
   The comparison covers what the header page records about the EPUB (its size, the checksum of its ZIP directory, the checksum of its package); the title, author, language, and identifier; a record for every document of the spine and every picture, with the location that `zipfile` reports for the file; and every entry of the table of contents that the firmware uses.
-  `bn-bundle info` must then print what that second reading produces, line for line ([The bundle](bundle.md#a-bundle-made-from-a-book)).
+  `bn-bundle info` must then print what that second reading produces, line for line ([The bundle](bundle.md#the-tool)).
 
   The script runs `bn-bundle` without `BN_DEVICE`, so the tool provides the package reader with as much memory as any book needs.
   The script then has `bn-bundle make` build each bundle again with the memory that an X4 provides, which is as little as any device does ([Import memory budgets](memory-budgets.md)), and lists the books that it refuses.

@@ -670,7 +670,7 @@ struct Fixture {
   bool giveUpMemory = false;  // The viewer frees its pages' memory, or all it can, for each chapter it imports.
   std::optional<bn::epub::MemoryBudget> budget;  // The importer's, if not the budget without PSRAM.
   bool openFirst = true;                         // Viewer tests supply the first book as their selection.
-  std::optional<bool> buttonRow;  // Whether the device has one. The fixture tells the viewer only if a test sets it.
+  std::optional<bool> buttonRow;                 // If a test sets it, the fixture passes it to UseButtonRow().
   bool drawAhead = false;
   BookViewer::LayoutReady layoutDuringRefresh = nullptr;
   BookViewer::ImportReach importAhead = BookViewer::ImportReach::kNothing;
@@ -742,10 +742,10 @@ inline BookChapter LongChapter() {
   return chapter;
 }
 
-// The first picture of a page that is the viewer's own, and not a glyph.
-inline const BookViewer::Placed* OwnPicture(const BookViewer& viewer) {
+// The first bitmap on a page, such as a drop cap's or a small inline picture's.
+inline const BookViewer::Placed* FirstBitmap(const BookViewer& viewer) {
   for (const BookViewer::Placed& placed : viewer.Glyphs()) {
-    if (placed.kind == BookViewer::Placed::Kind::kOwn) {
+    if (placed.kind == BookViewer::Placed::Kind::kBitmap) {
       return &placed;
     }
   }

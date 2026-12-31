@@ -731,11 +731,11 @@ TEST(BookViewer, LogsThePicturesOfAPageDrawnAheadWhenItUsesThePageAndNotWhenItDi
   EXPECT_LT(at("book: picture 1 of 1, "), at("book: chapter 1 at 9+0")) << fixture.AllLines();
 }
 
-TEST(BookViewer, MakesThePicturesAmongTheWordsOfAPageDrawnAheadBeforeItShowsThePage) {
+TEST(BookViewer, MakesTheInlinePicturesOfAPageDrawnAheadBeforeItShowsThePage) {
   Fixture fixture;
   fixture.drawAhead = true;
-  // The page after begins with a picture among the words, which the page's own
-  // pictures hold; it has no other picture.
+  // The page after begins with an inline picture, which is a bitmap. The page
+  // has no other picture.
   BookChapter chapter = Short(9);
   BookBlock block;
   block.pieces = {BookText("xx"), BookPicture(0, 8, 8), BookText("xx")};

@@ -1,56 +1,128 @@
 # Importing chapters ahead
 
-`reader::ImportAhead` (`books/import_ahead.h`) coordinates a run of chapter imports while the reader reads.
-It shares the [shelf importer](shelf-importer.md) with the [book viewer](book-viewer.md).
-One importer can keep the EPUB open between chapters, and a page turn can take over an unfinished chapter.
+The [book viewer](book-viewer.md) can show a chapter only after the importer has written the chapter into the book's [bundle](bundle.md).
+A long chapter takes an X4 several seconds to import, and a reader who turns to a chapter that is not imported yet has to wait at least for its start.
+So the viewer imports the other chapters of the book while the reader reads a page.
 
-## A turn
+`ImportAhead` (`books/import_ahead.h`) does this work in *runs*.
+A run begins when the viewer allocates the importer, and imports one chapter after another.
+It ends when the viewer frees the importer, or takes the importer over because the reader is waiting for a chapter.
 
-The viewer decides when the panel, page preparation, and waiting presses leave time to import.
-It gives `Step()` the chapter shown, whether the reader has used the spare page and a deadline.
-The run reads the chapter records that the [chooser](import-ahead-chooser.md) requests, with a check of the deadline between records.
-It starts the first chapter and returns `kAllocate` so the viewer can [lend the importer its page memory](import-memory.md) if necessary.
-The viewer remembers any page that the panel can show without that memory.
+Four classes share the work:
 
-Later turns advance the importer until the deadline, a failure, or a completed chapter.
-The importer and the reopening of the bundle both use the [shared loop for a turn](architecture.md#the-job-executor).
-The viewer gives the importer that same deadline so it can yield between XML events.
-A wait for a parser job ends the turn, leaving the worker to wake the loop.
-A press can take over an import already in progress.
-Between chapters the run keeps the EPUB and the bundle file open.
-If the reader has used the spare page, the run ends before another chapter so the viewer can prepare pages again.
-The run also ends once it has imported the rest of the chapter shown, of which only [the start](chapter-import.md#the-start-of-a-chapter) was imported (`ForRestOf()`).
-The viewer needs its page memory back at that point, because it could prepare no page past the start before.
+- **The viewer** decides when to import, and manages the screen and its own memory.
+- **[`ImportAheadChooser`](import-ahead-chooser.md)** chooses the chapters.
+  First comes the *chapter shown*, the chapter of the page on the panel, which needs an import if only [its start](chapter-import.md#the-start-of-a-chapter) is imported.
+  Then come the chapters after it, and then the chapters before it.
+- **[`ShelfImporter`](shelf-importer.md)** imports a chapter in steps.
+  The viewer has only one, and also uses it for a chapter that the reader is waiting for ([Foreground imports](foreground-import.md)).
+- **`ImportAhead`** connects the other three, and decides how a press affects the run.
 
-## A press
+## Constraints
 
-The viewer decides whether the press needs the spare page, advances a chapter, or asks for something else.
-`Press()` decides what the importer can do.
+A run must delay the reader's next press as little as possible.
+Two things make that difficult:
 
-- A commit or a reopen has exclusive use of the bundle.
-  The request waits.
-- With its page memory available the viewer can navigate while the import pauses.
-  A search that reaches the same chapter takes over the importer.
-- With its memory on loan the viewer can still show a page that it has written ahead.
-  It can also take over the chapter being imported when the chooser identifies it as the next chapter from the one shown.
-  While the run imports the rest of the chapter shown, Down past the page written ahead takes over that import too, because the page that it shows needs the whole chapter.
-  Other requests need the page memory back.
+- **Memory.**
+  A device without PSRAM, such as the X4, has too little memory for both the importer and the buffers with which the viewer lays out and draws pages ([Sharing page memory with the importer](import-memory.md)).
+  During a run on such a device, the importer has that memory, and the viewer can show only one other page, the *kept page*.
+  This is the next page, if the viewer has already drawn it and written it into the memory of the panel's controller ([Writing a page ahead](glyph-panel.md#writing-a-page-ahead)).
+  A page with a [picture box](page-pictures.md#boxes-and-bitmaps) cannot be the kept page, because the viewer has to read the rows of a box again while the panel shows the page, through buffers that the importer now has.
+  A device with PSRAM has enough memory for both, so the viewer can show any page during a run.
+- **The bundle.**
+  The importer adds chapters to the bundle from which the viewer reads the pages.
+  The viewer can read the bundle between two steps of the importer, except while the importer commits a chapter, which takes a few steps for most books ([Adding a chapter](bundle.md#adding-a-chapter)).
 
-`HandOver()` leaves the importer with the viewer.
-A chapter that finishes in the foreground counts as a foreground import.
+## How a run proceeds
+
+The viewer imports ahead while the panel is idle, no press is waiting, and the viewer has finished [preparing the next page](page-preparation.md).
+It also waits until the reader has stayed on the page for a moment, except to import the rest of the chapter shown, which the reader needs a page or two later ([Importing ahead](book-viewer.md#importing-ahead)).
+The viewer then calls `Step()` in each turn of its loop, and does what the result requires:
+
+| Result | The viewer |
+|---|---|
+| `kMore` | does its other work |
+| `kAllocate` | allocates the importer, after it frees the memory of the pages on a device without PSRAM. If the importer does not fit, the viewer records the failure (`Failed()`) and calls `End()` |
+| `kEnd` | calls `End()` |
+| `kReopened`, `kUnreadable`, `kReseat` | goes on after a run ([Ending a run](#ending-a-run)) |
+
+1. `Step()` reads the records of the chapters that the chooser names, until the chooser finds a chapter to import.
+   The viewer still has all of its memory.
+2. `Step()` returns `kAllocate`, and the run begins.
+3. Each call to `Step()` runs the importer until the deadline that the viewer passes.
+   In a build that parses on a second core, it returns earlier if the importer has to wait for that core ([The job executor](architecture.md#the-job-executor)).
+4. Once the chapter is imported, `Step()` looks for the next one.
+   The importer keeps the EPUB open between the two chapters.
+   If the reader has turned to another chapter, the chooser starts again from there.
+
+The run ends when no chapter is left to import, or when an import fails.
+It also ends, instead of going on to another chapter, in two cases in which the viewer has pages to prepare first:
+
+- The viewer has shown the kept page, and has no page ready for the next press.
+- The run has imported the rest of the chapter shown.
+  The [page finder](page-finder.md), which lays out the pages, still has only the start of the chapter open, and opens the whole chapter after the run.
+
+If an import fails, the viewer shows no note, because the failure does not affect the page shown.
+The chooser skips that chapter until the reader opens a book again.
+It skips every chapter if the reason applies to the whole book, such as a full card, or after more than `kMostFailed` failures.
+If the reader turns to a chapter that was skipped, the viewer still tries to import it.
+
+## A press during a run
+
+The viewer passes `Press()` the kind of page that a press requests, and does what the response requires:
+
+| Response | When | The viewer |
+|---|---|---|
+| `kWait` | The importer is committing a chapter, or the bundle is being opened again. | keeps the press, goes on calling `Step()`, and calls `Press()` again in the next turn |
+| `kPass` | The viewer has the memory for its pages, or there is no run. | handles the press as usual |
+| `kShowKept` | The press requests the kept page. | shows it |
+| `kContinue` | The press needs the chapter that the run is importing. | takes over the importer with `HandOver()`, and shows the page once enough of the chapter is imported |
+| `kRelease` | The press needs the memory that the importer has. | calls `End()`, and handles the press as usual once the bundle is open |
+
+After `kPass` and `kShowKept`, the import is paused, and the viewer continues it when the reader next stays on a page.
+
+A press needs the chapter that the run is importing in two cases:
+
+- The press turns to the next chapter, and the run is importing that chapter.
+  `ImportAhead` recognizes this case only if the chooser began its search at the chapter shown.
+  If the kept page has since led the reader into another chapter, `Press()` returns `kRelease`.
+- The press turns to a page of the chapter shown that the viewer has to lay out, and the run is importing the rest of that chapter.
+
+The importer goes on from where it is, so the reader waits only for the part that is left.
+If the page is near the beginning of a long chapter, the importer stops as soon as it has enough for the page, and a later run imports the whole chapter.
+
+On a device with PSRAM, `Press()` returns only `kWait` or `kPass`, because the viewer always has the memory for its pages.
+The page finder then looks for the page that the press requests.
+If it reaches the chapter that the run is importing, the viewer takes over the importer as it does after `kContinue`.
+If it reaches another chapter that is not imported, the viewer ends the run, because it needs its only importer for that chapter.
+
+After `kRelease`, the importer discards its work on the current chapter, and a later run imports the chapter from its beginning.
+The viewer accepts this loss, because the reader would otherwise have to wait for a chapter that the press does not need.
 
 ## Ending a run
 
-`End()` frees the importer before asking the viewer to restore page memory.
-Stopping between chapters abandons no chapter.
-Failure to restore the pages stops the viewer before it can use the missing buffers.
-After a failed commit the shelf must reopen the bundle, and presses continue to wait until that finishes.
-The viewer reconnects the page finder.
-If the finder closed the chapter shown to free its memory, the finder opens it again in steps, and the viewer then prepares the pages around the page shown.
-The finder lays out no page while it opens the chapter, so its pager is free for those pages.
+A run ends in the order below.
+The order matters on a device without PSRAM, where the importer and the pages use the same memory.
+
+1. `End()` frees the importer, which gives the bundle's file back to the [book shelf](book-shelf.md), the class that opens bundles.
+2. `End()` calls the viewer's function that allocates the memory for the pages again.
+   If that fails, the viewer stops working until the device restarts, because it can no longer show a page.
+3. If the shelf has closed the bundle, because a commit or the opening of the bundle's file failed, `End()` returns `kReopen`.
+   The viewer calls `Reopen()`, and `Step()` then opens the bundle and returns `kReopened`.
+   If it cannot open the bundle, it returns `kUnreadable`, and the viewer shows a note instead of a page.
+   This step comes after the second because opening a bundle also allocates memory.
+4. The viewer passes the bundle to the page finder again (`PageFinder::Book()`).
+5. If the page finder no longer has the chapter shown open and no press is waiting, the viewer starts a search for the page shown and calls `Reseat()`.
+   `Step()` then returns `kReseat` until the finder has opened the chapter, or has failed to, and the viewer calls `CancelSearch()`.
+   After that, the viewer can prepare the pages around the page shown.
+
+The page finder closes the chapter shown in two cases: on a device without PSRAM, to free its memory for the run, and on any device if it has only the start of the chapter open.
 
 ## Tests
 
-`tests/unit/reader/shelf_importer_test.cpp` runs the `ImportAhead` suite against a simulated card and the real shelf importer.
-It covers a paused chapter, the rest of the chapter shown, takeover, stopping between chapters, a failed commit, reopening, and a failed memory restoration.
-`tests/unit/reader/book_viewer_import_ahead_test.cpp` checks the pages shown, the records on the card, and the counts when a press, sleep, or the library interrupts the work.
+```
+./build/host/tests/reader_tests --gtest_filter='ImportAhead.*'
+```
+
+The `ImportAhead` tests in `tests/unit/reader/shelf_importer_test.cpp` use a simulated card and the real shelf importer, without a viewer.
+`tests/unit/reader/book_viewer_import_ahead_test.cpp` tests runs in the viewer: the pages that it shows and the chapters that it imports when a press, sleep, or the library interrupts a run.

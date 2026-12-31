@@ -67,10 +67,10 @@ The pages check lays out pages by the same rules.
   - That block's second line is not kept with the line before.
   - In a heading, that block's last line is kept with the line before, whether that line is in the block before or not.
 - To the made-up face, a run's style is 1 if the run is bold, 2 if it is italic, and 3 if it is both.
-- A picture among the words that does not stand on a line of its own is as high as the book shows it, since the reader's text is a book's usual 16 pixels, but no higher than the block's lines.
+- An inline picture that does not stand on a line of its own is as high as the book shows it, since the reader's text is a book's usual 16 pixels, but no higher than the block's lines.
   It is as wide as that height makes it in proportion to its own size, but no wider than the narrower of the block's first line and its other lines, or, in a row of a table laid out side by side, than its cell's room less the first line's indent.
   A drop cap replaces the first line's indent.
-  The room beside it limits the width of every picture among the block's words, because the setter receives each picture's width before it chooses the picture's line.
+  The room beside it limits the width of every inline picture of the block, because the setter receives each picture's width before it chooses the picture's line.
   The setter counts it in a style that stands for that width ([The paragraph setter](paragraph-setter.md)).
   A picture whose size the chapter does not record counts as one character of the text around it.
 - For a capital that a block's record marks as a drop cap, the made-up rules read the capital's size from its style item, as a multiple of the block's text size.
@@ -97,7 +97,7 @@ In an image's faces, a drop cap is laid out as [The face setting](face-setting.m
 
 In either case, the tool does not:
 
-- keep a line in one piece where a block specifies that its white space is preserved: such a line wraps as any other does;
+- keep a long line whole in a block that preserves white space: the line wraps like any other;
 - show a link as anything but text, or a list's marker as anything but text except on a page that `--image` draws;
 - break words unless it is given a hyphenation table; even then, it breaks only words of text in the language that the table declares, and never a heading's words.
 
@@ -151,10 +151,10 @@ Its lines follow, one to a line of output, each with:
   - `l`: the last line of its paragraph, or a line that the text forces to end;
   - a number: how many lines beside a drop cap there are from this line down;
   - `r`: in the same row of a table as the line before, so the page chooser counts the two as one line;
-  - `p`: a picture among the words that stands on a line of its own, as high as the picture;
+  - `p`: an inline picture that stands on a line of its own, as high as the picture;
   - `-`: none of these;
 - for a line of a table row laid out side by side, `cell` and then where its block's lines begin in its cell and how wide they may be (`left+width`, in quarters of a pixel);
-- for a line that begins with spaces in a block whose white space is preserved, `indent` and then how far in they move its text ([The paragraph setter](paragraph-setter.md));
+- for a line that begins with spaces in a block that preserves white space, `indent` and then the width of the indentation, in quarters of a pixel ([The paragraph setter](paragraph-setter.md));
 - after a bar, its text.
 
 This is the first page of a short chapter, on a page 250 pixels wide and 120 high (`--width 1000 --height 120`, as in all the examples that follow).
@@ -334,7 +334,7 @@ The tool names what the glyph is by the face of the image that it belongs to (ro
 - `U+` and the number of the character that the face draws the glyph for;
 - `#` and the glyph's number among the face's glyphs, for a glyph that stands for no character of the Basic Multilingual Plane in its face, such as a ligature that some fonts have for letters that no single character represents;
 - `stored`, for a glyph whose picture a separate glyph source supplied, which no desktop tool installs;
-- `own`, for a picture that the drawer made itself, such as a capital or a marker;
+- `bitmap`, for a [bitmap](page-pictures.md#boxes-and-bitmaps) in the page's memory, such as a drop cap, a marker, or a small inline picture;
 - `ink` and the level, from 1 for light gray to 3 for black, for a rectangle of ink, such as a rule or the line under a link, in pieces of at most 255 by 255 pixels;
 - `inverted`, for a piece of a rectangle that inverts what is under it.
 
@@ -365,12 +365,12 @@ Then it prints a line for each page:
 $ bn-pages glyphs alice.bundle --fonts fonts.bnfn --table american_english.bnhy --device x4
 face 0: role 0 style 0 size 22 glyphs 2063
 ...
-page 2 0: lines 12 placed 274 distinct 49 own 0 left-out 0 new: 4.41.189.72 4.49.142.80 4.53.149.84 ...
+page 2 0: lines 12 placed 274 distinct 49 bitmaps 0 left-out 0 new: 4.41.189.72 4.49.142.80 4.53.149.84 ...
 ...
 ```
 
 A page's line gives its chapter and its number in the chapter, its lines, the glyphs placed on it, and how many of those are different glyphs.
-`own` counts the pictures that the drawer made itself, such as a capital, and `left-out` what had no room.
+`bitmaps` counts the bitmaps placed on it, such as a drop cap's, and `left-out` counts the glyphs that the page's list had no room for.
 After `new:` comes each glyph that no earlier page of the book placed: its face, its number in the face, the bytes of its picture, and its character (0 for a glyph that no character of the face has).
 The lines show how many glyphs a device that drew its own glyphs would draw at each page, and how many bytes of pictures a whole book needs ([Drawing glyphs from font files on a device](render-check.md)).
 
@@ -410,11 +410,11 @@ The reader's own code draws the screen, from the lists of the book viewer's menu
 | `note` | A note whose title and text each take several lines |
 | `page-chrome` | The lines above and below a page, on a page with no text |
 | `sleep-caption`, `sleep-band` | The line under a book's cover, and the band over a page, while the device sleeps |
-| `battery-band` | The band over a page as the device switches off with its battery empty |
+| `battery-band` | The band over a page before the device switches off because its battery is empty |
 
 `--device`, `--margin`, `--size`, `--face`, `--justify`, `--table`, and `--glyphs` mean what they mean for a page, with the same defaults.
 The menu shows the alignment that `--justify` names, and the Text page's sample is aligned so, with its words broken by `--table`.
-A device with a touch panel, such as the T5, has Back in the title bar, and no mark in the menu.
+On a device with a touch panel, such as the T5, the title bar has Back, and the menu has no mark.
 A device with a row of buttons below its page, such as the X4, has what each button does at the foot of the menu and of the sliders.
 The made-up lists have the mark on every device, as after a press, except `list-full`, which has none.
 The tool prints the image's line as it does for a page, without the count of pictures.
@@ -459,7 +459,7 @@ It compares what `bn-pages` prints with a second calculation in Python of the fo
   The script works out which of the block's first characters the drop cap is, and the lines beside it, narrower by it, marked, and kept together.
   It works out the first of those lines, which begins with the capital and is as wide as the rest of its text, and a block with fewer lines than its capital stands beside, made as high as those lines.
   For a block that begins with a picture, it works out the size at which the book shows the picture, the lines that size calls for, and the picture's width beside them.
-- A picture among the words, which the script puts on a line of its own or counts in its line as wide as the made-up rules make it, in and out of cells; the test also checks that the chapters it writes have some of each.
+- An inline picture, which the script puts on a line of its own or counts in its line as wide as the made-up rules make it, in and out of cells; the test also checks that the chapters it writes have some of each.
   The test also checks how many drop caps `walk` reports as laid out, out of how many blocks whose records state that they have one.
 - Every page going down, the page above a line, and the page entered at a place (by its block, by a count of characters, by a place in the source, by an id), against pages that the script chooses by adding up the lines' heights over the whole chapter; and the same on a page of another size.
 - The page that an entry of the table of contents leads to, the page above a chapter's first line, and a saved place found again after its chapter is rewritten.

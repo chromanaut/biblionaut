@@ -158,7 +158,7 @@ void GlyphPanel::GiveBackMemory() noexcept {
   if (source_ != nullptr) {
     source_->GiveBackMemory();
   }
-  own_ = {};
+  bitmaps_ = {};
   placed_.reset();
   band_.reset();
   pictureRow_.reset();
@@ -199,12 +199,12 @@ void GlyphPanel::Place(const draw::Glyph& glyph, std::int32_t pen, std::int32_t 
   Keep(placed, pen + glyph.left, baseline - glyph.top);
 }
 
-void GlyphPanel::PlaceOwn(std::uint32_t at, std::uint8_t width, std::uint8_t height, std::int32_t left,
-                          std::int32_t top) noexcept {
+void GlyphPanel::PlaceBitmap(std::uint32_t at, std::uint8_t width, std::uint8_t height, std::int32_t left,
+                             std::int32_t top) noexcept {
   if (width == 0 || height == 0) {
     return;
   }
-  Keep(Placed{.width = width, .height = height, .kind = Placed::Kind::kOwn, .picture = at}, left, top);
+  Keep(Placed{.width = width, .height = height, .kind = Placed::Kind::kBitmap, .picture = at}, left, top);
 }
 
 std::span<std::uint8_t> GlyphPanel::TakeSpare(std::size_t bytes, std::size_t placements) noexcept {
@@ -710,11 +710,11 @@ void GlyphPanel::MakeBand(const Band& band) noexcept {
         continue;
       }
       glyph.picture = {reinterpret_cast<const std::uint8_t*>(placed_.get()) + placed.picture, pictureBytes};
-    } else if (placed.kind == Placed::Kind::kOwn) {
-      if (placed.picture > own_.size() || pictureBytes > own_.size() - placed.picture) {
+    } else if (placed.kind == Placed::Kind::kBitmap) {
+      if (placed.picture > bitmaps_.size() || pictureBytes > bitmaps_.size() - placed.picture) {
         continue;
       }
-      glyph.picture = own_.subspan(placed.picture, pictureBytes);
+      glyph.picture = bitmaps_.subspan(placed.picture, pictureBytes);
     } else {
       glyph.picture = fonts_.Bytes(placed.picture, pictureBytes);
     }

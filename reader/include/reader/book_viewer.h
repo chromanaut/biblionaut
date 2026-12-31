@@ -90,10 +90,10 @@ namespace bn::reader {
 // and Back returns one level. Select opens any references on the note page
 // or returns one level when there are none.
 //
-// Where a press for the next page or the next chapter finds nothing after the
-// page shown, the page at the end of the book covers it, which is a list of the
-// menu too (BookMenu::OpenEnd()): from it the reader opens the library, or
-// returns to the page. Before the first page, the page shown stays.
+// If a press for the next page or the next chapter finds no page, the viewer
+// opens the end of the book over the page shown (BookMenu::OpenEnd()). From this
+// list of the menu, the reader opens the library or returns to the page. A press
+// for a page before the first page changes nothing.
 //
 // The menu (reader/book_menu.h) is a separate page, drawn as a page of text is
 // and shown with a fast refresh: a row for each item of the list shown, under
@@ -181,13 +181,13 @@ namespace bn::reader {
 // viewer then frees the memory it lays out and draws pages in (the
 // finder's, the painter's and the pictures'), which no note needs, and
 // allocates the importer beside the rest: the panel's list and bands, and
-// the letters for a page's own pictures. Since it can still draw, it shows
+// the memory for a page's bitmaps. Since it can still draw, it shows
 // the note only once the import has taken kImportNoteAfterUs, as on a
 // device with PSRAM. Where the importer does not fit even so, or the panel
 // is still busy with the page shown, whose pictures are in the memory it
 // would free, the viewer shows the note at once, waits until the panel has
-// started the note's refresh, and releases the panel buffers and letters
-// too. After the import it restores the page buffers.
+// started the note's refresh, and releases the panel buffers and the memory
+// for bitmaps too. After the import it restores the page buffers.
 //
 // For a chapter that the viewer cannot import, because the EPUB is missing,
 // there is not enough free memory, or importing it failed, the viewer shows a
@@ -359,7 +359,7 @@ namespace bn::reader {
 //
 // On the X4 and X3, Start() tries to reserve about 172 KiB of heap for the
 // finder, painter, picture buffers and EPUB check. The importer uses those
-// same blocks between pages. The glyph list, band and page's own pictures
+// same blocks between pages. The glyph list, the band, and the page's bitmaps
 // stay separate. If the reservation fails or leaves too little room to
 // start, the viewer uses individual heap allocations (docs/import-memory.md).
 class BookViewer final : public ui::Screen, private BookMenu::Owner, private DeviceSettings::ClockListener {
@@ -397,8 +397,8 @@ class BookViewer final : public ui::Screen, private BookMenu::Owner, private Dev
   // When a page begins with more faces than this held, the finder releases them
   // all.
   static constexpr std::size_t kKeptFaces = PageFinder::kKeptFaces;
-  // Bytes for a page's own pictures (PageMemory::kLetterBytes).
-  static constexpr std::size_t kLetterBytes = PageMemory::kLetterBytes;
+  // Bytes for a page's bitmaps (PageMemory::kBitmapBytes).
+  static constexpr std::size_t kBitmapBytes = PageMemory::kBitmapBytes;
   // How long Tick() works before it returns.
   static constexpr std::uint64_t kSliceUs = WorkPolicy::kForegroundUs;
   // Total time across turns to look up saved counts for the other
@@ -444,8 +444,8 @@ class BookViewer final : public ui::Screen, private BookMenu::Owner, private Dev
   // settings session and default language must outlast the viewer. The viewer
   // uses `defaultLanguage` for a book that names none. `margin` is the space
   // around the page's text, in pixels, on every side, which Start() limits to
-  // TextChoices::MostMargin(). `budget` is the memory budget that the importer imports a
-  // chapter with: the device's (epub/memory_budget.h).
+  // TextChoices::MostMargin(). `budget` is the memory budget that the importer
+  // imports a chapter with: the device's (epub/memory_budget.h).
   BookViewer(ui::Desk& desk, BookShelf& shelf, SettingsSession& settings, core::Clock& clock, core::Storage& storage,
              core::TraceStream& stream, std::string_view defaultLanguage, std::uint16_t margin,
              const epub::MemoryBudget& budget = epub::kBudgetWithoutPsram);
@@ -508,7 +508,10 @@ class BookViewer final : public ui::Screen, private BookMenu::Owner, private Dev
   // title, page number and book percentage. Call before
   // Start(). This is for tests that place a page's text from the margin.
   void ShowPageChrome(bool on) noexcept { chrome_.Show(on); }
-  // Borrow the application's queue for early returns to input dispatch.
+  // Where the application receives presses. While the viewer opens a book, finds
+  // or draws a page, or imports a chapter that the reader waits for, a press
+  // that waits there ends the turn's work early, between two steps, so that the
+  // application can pass the press on. `input` must outlive the viewer.
   void WatchInput(const core::Input& input) noexcept { pendingInput_ = &input; }
   // The battery's level that the line above each page shows; none without
   // this, or while the level has no percentage. `level` must outlive the
@@ -682,12 +685,12 @@ class BookViewer final : public ui::Screen, private BookMenu::Owner, private Dev
     const std::optional<std::size_t> entry = displayed_.CanReturn(shelf_.Book()) ? displayed_.Entry() : std::nullopt;
     return entry ? contents_.Label(*entry) : std::string();
   }
-  // The pictures of the open book, and the bytes for a page's own. While the
-  // library shows, the viewer uses neither, and the library makes the covers of its
-  // rows with them, whichever books those are of. Resume() gives the pictures the
-  // open book again.
+  // The pictures of the open book, and the memory for a page's bitmaps. While
+  // the library shows, the viewer uses neither, and the library makes the covers
+  // of its rows with them, whichever books those are of. Resume() gives the
+  // pictures the open book again.
   PagePictures& Pictures() noexcept { return memory_.Pictures(); }
-  std::span<std::uint8_t> OwnPictureBytes() noexcept { return memory_.Letters(); }
+  std::span<std::uint8_t> BitmapBytes() noexcept { return memory_.BitmapBytes(); }
   bool CardBlocked() const noexcept { return storage_.Blocked(); }
   bool SleepPending() const noexcept { return sleep_.Requested(); }
   void StopForCard() noexcept;
@@ -788,12 +791,15 @@ class BookViewer final : public ui::Screen, private BookMenu::Owner, private Dev
   // Passes every press that waits to the menu, in order, and shows the menu
   // once after them, unless one of them closed it.
   void TakeMenuPresses() noexcept;
-  // Footnotes. The stack (books/footnote_stack.h) decides where each leads, and
-  // the viewer finds, draws, and shows its pages.
+  // Footnotes. FootnoteStack (books/footnote_stack.h) decides which page of a
+  // note to find, and where a press leads. The viewer finds, draws, and shows
+  // that page.
   void BeginFootnote(std::size_t index) noexcept;
-  // The finder found a page for the note on top.
+  // Handles the page that the finder found for the note on top, as the stack
+  // decides (FootnoteStack::Next).
   void FootnoteFound() noexcept;
-  // Shows again the page of the note on top that was drawn last.
+  // Goes back to the page that the note on top showed last, after the menu or a
+  // note over it closes.
   void ResumeFootnote() noexcept;
   void MissingFootnote() noexcept;
   void TakeFootnotePress() noexcept;
@@ -986,13 +992,16 @@ class BookViewer final : public ui::Screen, private BookMenu::Owner, private Dev
   // before it again, unless the reader chose a book or an entry in it.
   void OpenMenu() noexcept;
   void ShowMenu() noexcept;
-  // Begins to read the book's contents, for the menu that is about to open, in
-  // turns while the panel shows it.
+  // Begins to read where the entries of the table of contents are in the bundle,
+  // for a menu that is about to open. Tick() continues in turns while the panel
+  // shows the menu.
   void BeginContents() noexcept;
-  // Whether a search that found nothing leaves the reader at the end of the book,
-  // on the page that a press forward was made on; and the page of the menu that
-  // says so (BookMenu::OpenEnd()), in place of that page.
+  // Returns whether the viewer opens the end of the book after a search that
+  // found no page. A press for the next page or the next chapter must have begun
+  // the search. A skipped page, another kind of press, a request for sleep, and a
+  // tour each prevent it.
   bool AtEndOfBook() const noexcept;
+  // Opens the end of the book over the page shown (BookMenu::OpenEnd()).
   void ShowEnd() noexcept;
   void CloseMenu() noexcept;
   // What the menu shows, and what choosing in it does (BookMenu::Owner).
@@ -1019,8 +1028,9 @@ class BookViewer final : public ui::Screen, private BookMenu::Owner, private Dev
   std::string MenuEntryLabel(std::size_t index) noexcept override { return contents_.Label(index); }
   std::size_t MenuEntryDepth(std::size_t index) noexcept override { return contents_.Depth(index); }
   bool MenuChooseEntry(std::size_t index) noexcept override;
-  // A choice in the menu had the result `change`: discards the pages laid out
-  // before it, where they no longer stand.
+  // Handles the result of a choice in the menu. If the choice changed the
+  // layout, discards the pages laid out ahead, the page history, and the
+  // chapter's page count.
   void TextChosen(TextChoices::Change change) noexcept;
 
   // What the viewer draws with. The references below to the faces, the panel
@@ -1058,7 +1068,8 @@ class BookViewer final : public ui::Screen, private BookMenu::Owner, private Dev
   // The open book's table of contents, which the menu lists.
   MenuContents contents_{clock_, stream_};
 
-  // The footnotes open over the page, and the references of what is shown.
+  // The footnotes open over the page, and the references of the page or the note
+  // on the panel.
   FootnoteStack footnotes_;
 
   // The faces, and the reading choices.
@@ -1072,8 +1083,8 @@ class BookViewer final : public ui::Screen, private BookMenu::Owner, private Dev
   layout::BodyClass displayedBody_ = layout::BodyClass::kUndetermined;
 
   BookShelf& shelf_;
-  // The lines above and below the text of a book's page, and the choices that
-  // lay out the text between them.
+  // The lines above and below the text of a book's page, and the reader's
+  // choices for the text between them.
   PageChrome chrome_{shelf_, storage_, desk_.drawer};
   TextChoices text_;
   ReadingStats stats_;
@@ -1091,7 +1102,7 @@ class BookViewer final : public ui::Screen, private BookMenu::Owner, private Dev
   bool asShown_ = false;
 
   // The memory that the viewer lays out and draws pages in, the page's
-  // pictures and its own pictures' bytes among it, which it lends to an
+  // pictures and the memory for its bitmaps among it, which it lends to an
   // import where the device has no PSRAM.
 #ifdef BN_PICTURE_JOBS
   core::JobExecutor* jobs_ = nullptr;
@@ -1108,8 +1119,8 @@ class BookViewer final : public ui::Screen, private BookMenu::Owner, private Dev
   ui::MenuDrawer& menuDrawer_;
   ViewerSleep sleep_{desk_, finder_, stream_};
   bool lastDrawn_ = false;
-  // Whether the line below the page drawn ahead shows an estimate of the book's
-  // share.
+  // Whether the line below the page drawn ahead shows an estimate of how much of
+  // the book has been read.
   bool estimatedAhead_ = false;
   PagePreparation preparation_{finder_, setting_, clock_, stream_, storage_};
 

@@ -15,7 +15,7 @@ page chapter 1 from 16+0 to 17+300 lines 12 height 767 down
 image kafka-dropped-capital.png: 480x800, x4, margin 8, 4 levels: glyphs 254, pictures 0 of 0, checksum 97e1d14d
 glyph 229 217 11 27 serif regular 38 U+0049
 glyph 243 238 6 6 serif regular 38 U+002E
-glyph 8 334 56 63 own
+glyph 8 334 56 63 bitmap
 glyph 76 334 13 22 serif regular 30 U+004C
 glyph 90 334 15 22 serif regular 30 U+0053
 glyph 140 334 19 22 serif regular 30 U+0047

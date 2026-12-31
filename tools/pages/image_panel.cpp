@@ -291,9 +291,9 @@ std::string NameOfOther(const ui::GlyphPanel::Placed& placed) {
       break;
     case Kind::kStored:
       return "stored";
-    case Kind::kOwn:
+    case Kind::kBitmap:
     case Kind::kSpare:
-      return "own";
+      return "bitmap";
     case Kind::kInk:
       return "ink " + std::to_string(placed.ink);
     case Kind::kInvert:

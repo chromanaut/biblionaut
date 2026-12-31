@@ -93,7 +93,7 @@ TEST(PictureStandsAlone, ForAPictureAsHighAsATwoLineDropCapOrWiderThanTenTimesTh
   EXPECT_TRUE(PictureStandsAlone({.width = 10, .height = 4000000}));
   EXPECT_FALSE(PictureStandsAlone({.width = 160, .height = 10}));
   EXPECT_TRUE(PictureStandsAlone({.width = 161, .height = 10}));
-  // A picture of no size stays among the words.
+  // A picture of no size stays in its line of text.
   EXPECT_FALSE(PictureStandsAlone({.width = 0, .height = 0}));
   EXPECT_FALSE(PictureStandsAlone({.width = 0, .height = 300}));
 }

@@ -272,7 +272,7 @@ std::int32_t PageParts::PlaceRow(const PageRow& row, std::int32_t top, bool mark
     const PicturePlaces picture(look_, row, room.left, places.contentTop);
     const RowPictureSize size = row.picture->size;
     if (!size.Empty()) {
-      panel_.PlaceOwn(row.picture->at, size.width, size.height, picture.picture.left, picture.picture.top);
+      panel_.PlaceBitmap(row.picture->at, size.width, size.height, picture.picture.left, picture.picture.top);
     }
     if (!row.picture->blank) {
       // Around a picture too, whose own edges may be as white as the page.

@@ -65,8 +65,8 @@ std::vector<std::uint8_t> Faces() {
 constexpr std::uint16_t kSerif = 0;
 constexpr std::uint16_t kItalic = 1;
 
-// What the placer reports of a line: each glyph's picture and advance, its pen
-// position, and how far above the baseline it stands.
+// A glyph that the placer reports: its bitmap, its advance, its pen position,
+// and its distance above the baseline.
 struct Told {
   int width = 0;
   int height = 0;
@@ -119,7 +119,7 @@ class Teller final : public bn::layout::GlyphSink {
   }
   std::vector<Told> told;
   std::vector<Step> steps;
-  // Each picture among the words: its pen position and its width.
+  // Each inline picture: its pen position and its width.
   std::vector<std::pair<int, int>> pictures;
 };
 
@@ -446,10 +446,10 @@ TEST_F(LinePlacerTest, ReportsAGlyphWithTheMarksOfTheFirstByteItStandsFor) {
   EXPECT_EQ(teller_.Steps(), "0-6:3");
 }
 
-// A style that stands for a picture among the words, `pixels` wide.
+// A style that stands for an inline picture, `pixels` wide.
 std::uint16_t Picture(int pixels) { return bn::layout::PictureStyle(static_cast<std::uint16_t>(4 * pixels)); }
 
-TEST_F(LinePlacerTest, ReportsAPictureAmongTheWordsWhereItsLeftEdgeGoesAndMovesThePenPastIt) {
+TEST_F(LinePlacerTest, ReportsAnInlinePictureWhereItsLeftEdgeGoesAndMovesThePenPastIt) {
   Begin();
   placer_.Add("bc", kSerif);
   placer_.Add("\x1A", Picture(23));
@@ -545,8 +545,8 @@ TEST_F(LinePlacerTest, ReportsTheMovementOverAPictureWithItsMarks) {
   EXPECT_FALSE(teller_.steps[1].space);
 }
 
-// The rows and columns that a glyph's picture covers, from its first column and
-// its lowest row to those after its last.
+// The columns and rows that a glyph's bitmap covers. `right` and `top` are one
+// past the last column and the highest row.
 struct Area {
   int left = 0;
   int right = 0;
@@ -560,8 +560,9 @@ std::ostream& operator<<(std::ostream& out, const Area& area) {
   return out << "columns " << area.left << " to " << area.right << ", rows " << area.bottom << " to " << area.top;
 }
 
-// A glyph whose picture starts `left` columns after the pen and reaches up to the
-// row `top` above the baseline. A mark has no advance.
+// Returns a glyph whose bitmap begins `left` pixels after the pen, with its top
+// `top` pixels above the baseline. The default advance, 0, makes the glyph a
+// combining mark.
 ImageGlyph Picture(std::uint8_t width, std::uint8_t height, int left, int top, std::uint16_t advance = 0) {
   ImageGlyph glyph = Block(advance, width, height);
   glyph.left = static_cast<std::int8_t>(left);
@@ -569,14 +570,14 @@ ImageGlyph Picture(std::uint8_t width, std::uint8_t height, int left, int top, s
   return glyph;
 }
 
-// Faces with combining marks. In the serif an x covers the columns 1 to 9 of
-// its 10 and the rows from the baseline to the x-height, which is 10; an l is as
-// wide and reaches 16, and a t 12; a p reaches 4 below the baseline, and a y 1;
-// and a w is 15 wide. An f and an l form a ligature 20 wide, and an o and a v
-// are 2 pixels nearer than their widths. Most of the marks are drawn around the
-// pen, as most fonts have them, and the acute wholly before it. The italic has
-// the same letters and marks. The fallback has a mark that they lack, and in the
-// monospace face the macron has a width of its own.
+// Faces with combining marks. An x covers columns 1 to 9 of its advance, which
+// is 10, and the rows from the baseline to the x-height, which is also 10. An l
+// and a t are taller than an x, and a p and a y extend below the baseline. In
+// the serif, an f and an l form a ligature, and kerning moves a v 2 pixels
+// closer to an o. The font draws the acute wholly before the pen, and most
+// other marks around the pen, as most fonts do. The italic has the same letters
+// and marks as the serif. The fallback has a mark that both of them lack, and
+// in the monospace face, the macron has an advance.
 class MarkPlacerTest : public testing::Test {
  protected:
   static constexpr std::uint16_t kRegular = 0;
@@ -621,8 +622,8 @@ class MarkPlacerTest : public testing::Test {
     measure_.SetFallback(fonts_.FaceAt(3));
   }
 
-  // Places `text` with the pen starting at 100, and returns where each glyph's
-  // picture is.
+  // Places `text` from pen position 100, and returns the area of each glyph's
+  // bitmap.
   std::vector<Area> Place(std::string_view text, std::uint16_t style = kRegular, std::uint32_t spread = 0,
                           std::uint16_t spaces = 0, bool hyphen = false) {
     teller_ = {};
@@ -657,23 +658,26 @@ TEST_F(MarkPlacerTest, CentersAMarkOnTheColumnsOfItsLetterWhereverTheFontDrawsIt
   EXPECT_EQ(Place("x\u0301"), (std::vector<Area>{{101, 109, 0, 10}, {103, 106, 12, 16}}));
   EXPECT_EQ(Place("x\u0323"), (std::vector<Area>{{101, 109, 0, 10}, {104, 106, -3, -1}}));
   EXPECT_EQ(Place("w\u0304"), (std::vector<Area>{{100, 115, 0, 10}, {105, 111, 12, 14}}));
-  // On the second of two letters, and in the middle of a line.
+  // On a letter that does not begin the line.
   EXPECT_EQ(Place("w x\u0304").back(), (Area{122, 128, 12, 14}));
 }
 
 TEST_F(MarkPlacerTest, PutsAMarkClearOfALetterThatIsTallOrGoesBelowTheBaseline) {
-  // As far above the l as it is above an x, and as far below the p.
+  // The macron is as far above an l as above an x, and the dot is as far below
+  // a p as below an x.
   EXPECT_EQ(Place("l\u0304"), (std::vector<Area>{{101, 109, 0, 16}, {102, 108, 18, 20}}));
   EXPECT_EQ(Place("p\u0323"), (std::vector<Area>{{101, 109, -4, 10}, {104, 106, -7, -5}}));
-  // The other way, they are where the font has them.
+  // A macron above a p and a dot below an l stay in the rows where the font
+  // draws them.
   EXPECT_EQ(Place("p\u0304").back(), (Area{102, 108, 12, 14}));
   EXPECT_EQ(Place("l\u0323").back(), (Area{104, 106, -3, -1}));
-  // A t as tall as the macron is high would touch it, and a y that goes as low as
-  // the top of the dot.
+  // In the rows where the font draws them, the macron would touch a t, and the
+  // dot would touch a y.
   EXPECT_EQ(Place("t\u0304"), (std::vector<Area>{{101, 109, 0, 12}, {102, 108, 14, 16}}));
   EXPECT_EQ(Place("y\u0323"), (std::vector<Area>{{101, 109, -1, 10}, {104, 106, -4, -2}}));
-  // A comma above that the font draws into the rows of an x stands on them, and
-  // a cedilla stays joined to its letter.
+  // The font draws the comma above partly in the rows of an x, so the placer
+  // raises it until it only touches the letter. A cedilla stays joined to its
+  // letter.
   EXPECT_EQ(Place("x\u0313").back(), (Area{104, 106, 10, 16}));
   EXPECT_EQ(Place("x\u0327").back(), (Area{103, 107, -4, 1}));
   EXPECT_EQ(Place("p\u0327").back(), (Area{103, 107, -8, -3}));
@@ -689,16 +693,17 @@ TEST_F(MarkPlacerTest, StacksTheMarksOfOneLetter) {
   EXPECT_EQ(Place("x\u0304\u0301"), (std::vector<Area>{{101, 109, 0, 10}, {102, 108, 12, 14}, {103, 106, 16, 20}}));
   EXPECT_EQ(Place("l\u0304\u0301"), (std::vector<Area>{{101, 109, 0, 16}, {102, 108, 18, 20}, {103, 106, 22, 26}}));
   EXPECT_EQ(Place("p\u0323\u0323"), (std::vector<Area>{{101, 109, -4, 10}, {104, 106, -7, -5}, {104, 106, -10, -8}}));
-  // One on each side of the letter, neither in the way of the other.
+  // Marks on opposite sides of a letter do not move each other.
   EXPECT_EQ(Place("l\u0323\u0301"), (std::vector<Area>{{101, 109, 0, 16}, {104, 106, -3, -1}, {103, 106, 18, 22}}));
-  // The next letter's mark is on that letter alone.
+  // The marks of one letter do not move the marks of the next.
   EXPECT_EQ(Place("l\u0304x\u0304").back(), (Area{112, 118, 12, 14}));
 }
 
 TEST_F(MarkPlacerTest, MovesAMarkWithTheSlantOfAnItalicLetter) {
-  // The middle of the macron is 8 rows above that of the x, and 11 above that of
-  // the l, and the middle of the dot is 7 below that of the x: a pixel to the side
-  // for each five rows, rounded to a whole one.
+  // A mark moves sideways by a pixel for every five rows between its middle and
+  // the letter's, rounded to a whole pixel. The middle of the macron is 8 rows
+  // above the middle of the x, and 11 above the middle of the l. The middle of
+  // the dot is 7 rows below the middle of the x.
   EXPECT_EQ(Place("x\u0304", kSlanted).back(), (Area{104, 110, 12, 14}));
   EXPECT_EQ(Place("l\u0304", kSlanted).back(), (Area{104, 110, 18, 20}));
   EXPECT_EQ(Place("x\u0323", kSlanted).back(), (Area{103, 105, -3, -1}));
@@ -706,8 +711,8 @@ TEST_F(MarkPlacerTest, MovesAMarkWithTheSlantOfAnItalicLetter) {
 }
 
 TEST_F(MarkPlacerTest, MovesNoGlyphButTheMark) {
-  // Every letter of a line, and its end, is where it is with the marks drawn at
-  // the pen, whose steps have no width.
+  // The letters and the line's end are at the same positions with marks as
+  // without them.
   Place("xlo vp-x", kRegular, 7, 1);
   const std::vector<int> pens = teller_.Pens();
   const int end = end_;
@@ -720,15 +725,15 @@ TEST_F(MarkPlacerTest, MovesNoGlyphButTheMark) {
   }
   EXPECT_EQ(letters, pens);
   EXPECT_EQ(end_, end);
-  // The pen's movements are the letters' too: a mark's movement goes nowhere.
+  // A mark does not move the pen, so its movement has no length.
   EXPECT_EQ(teller_.Steps(),
             "100-110 110-110 110-120 120-120 120-120 120-130 130-130 130-142s 142-152 152-152 "
             "152-162 162-162 162-168 168-178 178-178");
 }
 
 TEST_F(MarkPlacerTest, PutsAMarkOnItsLetterWhateverMovesThePenBetweenThem) {
-  // The v is 2 pixels nearer the o. The font moves the pen 3 pixels more between a
-  // v and a macron, which moves the x after them and not the macron.
+  // Kerning moves the v 2 pixels closer to the o. Kerning between the v and the
+  // macron adds 3 pixels, which move the x but not the macron.
   EXPECT_EQ(Place("ov\u0304x"),
             (std::vector<Area>{{101, 109, 0, 10}, {109, 117, 0, 10}, {110, 116, 12, 14}, {122, 130, 0, 10}}));
   // Letter spacing goes after the mark.
@@ -737,15 +742,15 @@ TEST_F(MarkPlacerTest, PutsAMarkOnItsLetterWhateverMovesThePenBetweenThem) {
 }
 
 TEST_F(MarkPlacerTest, PutsAMarkOnTheLastLetterOfALigature) {
-  // The l is the right half of the 20 columns.
+  // The l's share is the right half of the ligature's 20 columns.
   EXPECT_EQ(Place("fl\u0304"), (std::vector<Area>{{100, 120, 0, 16}, {112, 118, 18, 20}}));
   EXPECT_EQ(Place("fl\u0323").back(), (Area{114, 116, -3, -1}));
-  // A mark on the f keeps the two apart.
+  // A mark on the f prevents the ligature.
   EXPECT_EQ(Place("f\u0304l"), (std::vector<Area>{{101, 109, 0, 16}, {102, 108, 18, 20}, {111, 119, 0, 16}}));
 }
 
 TEST_F(MarkPlacerTest, PutsAMarkOnTheAdvanceOfANoBreakSpace) {
-  // The space covers no column, and moves the pen 6.
+  // The no-break space has no bitmap, and its advance is 6 pixels.
   EXPECT_EQ(Place("x\u00A0\u0304x"),
             (std::vector<Area>{{101, 109, 0, 10}, {110, 110, 0, 0}, {110, 116, 12, 14}, {117, 125, 0, 10}}));
 }
@@ -754,7 +759,7 @@ TEST_F(MarkPlacerTest, LeavesAMarkWithNoLetterBeforeItAtThePen) {
   const Area atTheStart{97, 103, 12, 14};
   EXPECT_EQ(Place("\u0304"), (std::vector<Area>{atTheStart}));
   EXPECT_EQ(Place("\u0304x"), (std::vector<Area>{atTheStart, {101, 109, 0, 10}}));
-  // After a space, a character that is not drawn, and a picture.
+  // After a space, a character that is not drawn, and an inline picture.
   EXPECT_EQ(Place("x \u0304").back(), (Area{112, 118, 12, 14}));
   EXPECT_EQ(Place("x\u200B\u0304").back(), (Area{107, 113, 12, 14}));
   placer_.Begin(teller_ = {}, 100, 0, 0);
@@ -763,25 +768,27 @@ TEST_F(MarkPlacerTest, LeavesAMarkWithNoLetterBeforeItAtThePen) {
   placer_.Add("\u0304", kRegular);
   placer_.End(false);
   EXPECT_EQ(Areas().back(), (Area{137, 143, 12, 14}));
-  // In another style than the letter's.
+  // In a different style from the letter's.
   placer_.Begin(teller_ = {}, 100, 0, 0);
   placer_.Add("x", kRegular);
   placer_.Add("\u0304", kSlanted);
   placer_.End(false);
   EXPECT_EQ(Areas().back(), (Area{107, 113, 12, 14}));
-  // Where a mark before it had a letter.
+  // After a space or a character that is not drawn, even if an earlier mark had
+  // a letter.
   EXPECT_EQ(Place("l\u0304 \u0304").back(), (Area{112, 118, 12, 14}));
   EXPECT_EQ(Place("l\u0304\u200B\u0304").back(), (Area{107, 113, 12, 14}));
-  // A line that begins with a mark after one that ended with a letter.
+  // At the start of a line, even if the previous line ended with a letter.
   Place("l", kRegular, 0, 0, true);
   EXPECT_EQ(Place("\u0304").back(), atTheStart);
 }
 
 TEST_F(MarkPlacerTest, LeavesAMarkThatDoesNotGoOnItsLetterAlone) {
-  // The dot above right, and the tie that Unicode calls a punctuation mark.
+  // U+0358 belongs at the letter's upper right, and Unicode classes the tie
+  // U+203F as punctuation.
   EXPECT_EQ(Place("l\u0358").back(), (Area{112, 114, 12, 14}));
   EXPECT_EQ(Place("p\u203Fx"), (std::vector<Area>{{101, 109, -4, 10}, {103, 117, -4, -1}, {111, 119, 0, 10}}));
-  // A mark over two letters stays between them, clear of the first.
+  // A mark over two letters stays between them, and clears the first.
   EXPECT_EQ(Place("x\u0361x"), (std::vector<Area>{{101, 109, 0, 10}, {103, 117, 13, 16}, {111, 119, 0, 10}}));
   EXPECT_EQ(Place("l\u0361x").back(), (Area{111, 119, 0, 10}));
   EXPECT_EQ(Areas()[1], (Area{103, 117, 19, 22}));
@@ -795,7 +802,8 @@ TEST_F(MarkPlacerTest, PutsAMarkFromTheFallbackOnALetterOfTheFaceAndTheOtherWayA
   EXPECT_EQ(Place("x\u030A").back(), (Area{103, 107, 12, 16}));
   EXPECT_EQ(Place("l\u030A").back(), (Area{103, 107, 18, 22}));
   EXPECT_EQ(Place("\u03B1\u0304").back(), (Area{102, 108, 12, 14}));
-  // And a mark that neither has is the box of a missing character.
+  // Neither face has U+0302, so the placer draws the box of a missing
+  // character.
   EXPECT_EQ(Place("x\u0302").back(), (Area{110, 118, 0, 12}));
 }
 
@@ -880,7 +888,7 @@ TEST_F(LinePlacerTest, EndsEveryLineOfALaidOutParagraphAtTheWidthTheSetterReport
       }
       text += word;
       if (Roll(dice, 6) == 0) {
-        // A picture among the words, 3 to 42 pixels wide: a word of its own,
+        // An inline picture, 3 to 42 pixels wide: a word of its own,
         // or at the end of a word, which it is then part of.
         const std::uint16_t around = styles.back().second;
         if (Roll(dice, 2) == 0) {

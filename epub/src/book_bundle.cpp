@@ -18,8 +18,8 @@ namespace bn::epub {
 
 namespace {
 
-// The longest string of the first table, and the longest fragment and
-// label of the contents: what the readers that provide them keep.
+// The longest string of the strings table, and the longest label of the
+// contents. The readers that provide them keep no more.
 constexpr std::size_t kMostString = 256;
 constexpr std::size_t kContentsEntryBytes = 6;
 
@@ -187,7 +187,7 @@ void BookBundler::BeginSpinePage() noexcept {
     }
     return;
   }
-  // Each document has a record without its entry until a step reads it.
+  // The records have no entries until ReadSpineEntries() adds them.
   for (std::size_t i = 0; i < passCount_; ++i) {
     const SpineItem& document = spine[passFirst_ + i];
     BundleFile file;
@@ -201,11 +201,14 @@ void BookBundler::BeginSpinePage() noexcept {
 }
 
 void BookBundler::ReadSpineEntries() noexcept {
+  // The package keeps where each document's record is in the ZIP directory, but
+  // not the document's entry. Read the entries in the directory's order,
+  // whatever the spine's order is, so that a page costs at most one pass over
+  // the directory.
   constexpr std::uint32_t kNone = 0xFFFFFFFFU;  // No record begins there: its 46 bytes would not fit in the file.
   const std::span<const SpineItem> page = package_->Spine().subspan(passFirst_, passCount_);
   std::uint32_t first = 0;
   for (std::uint32_t read = 0; read < kEntriesPerStep; ++read) {
-    // The next of the page's entries in the directory's order.
     std::uint32_t next = kNone;
     for (const SpineItem& document : page) {
       if (document.present && document.record >= nextRecord_) {
@@ -370,14 +373,14 @@ void BookBundler::ReadContents() noexcept {
     Wrote(maker_.Status() == BundleStatus::kOk ? BundleStatus::kStoreFailed : maker_.Status());
     return;
   }
-  // A storage failure is not the book's fault, so BookBundler does not
-  // build the bundle.
+  // A storage failure is not the book's fault, and another attempt may read all
+  // of the contents, so BookBundler fails instead of leaving entries out.
   if (entriesWereSound_ && entries_->LastStatus() != core::StorageStatus::kOk) {
     End(BookBundleStatus::kUnreadable);
     return;
   }
-  // However else reading the contents ended, the entries read before the
-  // end stay.
+  // If reading the contents stopped early for another reason, the bundle keeps
+  // the entries that came before.
   if (tocBegun_ && (toc_.Status() != TocStatus::kOk || toc_.CutShort())) {
     book_.amiss |= kBundleContentsNotWhole;
   }
@@ -389,7 +392,7 @@ void BookBundler::ReadContents() noexcept {
 }
 
 void BookBundler::WritePaths() noexcept {
-  // The page of the files' records holds a part of the table at a time.
+  // The page for the files' records holds one part of the table at a time.
   const std::size_t part = BookPaths::CopyTable(*package_, pathsWritten_, records_);
   if (part != 0) {
     pathsWritten_ += part;

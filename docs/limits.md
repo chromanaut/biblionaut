@@ -14,19 +14,19 @@ Each piece's own document explains its limits and the reasons for them; this one
 
 These are the limits that change what a reader sees most, the most visible first.
 
-1. **The default font pack omits Chinese, Japanese, and Korean** ([Text and fonts](#text-and-fonts)).
-   A character unavailable from the pack or another font appears as a missing-character mark.
+1. **The built-in fonts have no Chinese, Japanese, or Korean characters** ([Text and fonts](#text-and-fonts)).
+   The reader sees the mark for a missing character in place of each one, unless the book has a font with the character that the viewer can use, or the card has [the optional font file](fonts.md#chinese-japanese-and-korean-text).
    Of the 4,380 characters that the Chinese novel in `corpus/` draws, 4,282 are in no face of the default image (measured on the desktop).
 2. **The viewer draws no SVG written in a chapter itself, and places at most eight picture boxes on a page** ([Pictures](#pictures)).
    It draws an SVG file, without its text.
-   It can also place up to 32 distinct small pictures among the words if they fit in the 16 KB shared with drop caps and markers.
+   It can also place up to 32 distinct small inline pictures if they fit in the memory that they share with drop caps and markers.
    Pictures that do not fit need a box, and the viewer leaves them blank if all eight boxes are in use.
 3. **A table has its cells side by side only while its columns fit** ([Tables, lists, and drop caps](#tables-lists-and-drop-caps)): six columns on an X4 at the Medium size.
 4. **A chapter ends at a mistake in its XML that the reader does not repair** ([A chapter](#a-chapter)).
    The reader repairs the mistakes that books commonly make, as a browser reads past them; at another, the chapter ends, with a note.
 5. **A chapter can use about 470 style rules without PSRAM** ([Style sheets](#style-sheets)).
    Past that, it loses its last rules, which are the ones that CSS lets win.
-6. **Without PSRAM, a book has at most 2,112 distinct chapters**, or fewer where it has many other files ([A book](#a-book)).
+6. **Without PSRAM, a book has at most about 2,100 distinct chapters**, or fewer where it has many other files ([A book](#a-book)).
    The device does not open a larger book.
 
 ## What the reader is told
@@ -75,11 +75,11 @@ The rest leave one of these traces:
 
 | What | Without PSRAM | With PSRAM | Past it |
 |---|---|---|---|
-| The package reader's memory | 50,704 bytes | 157,200 bytes | The book does not open |
-| Distinct chapters, with no other files | 2,112 | 6,550 | The same |
-| Other files, in a book of 20 chapters | 3,139 | 9,795 | The same |
+| The package reader's memory | about 50 KB | about 154 KB | The book does not open |
+| Distinct chapters, with no other files | about 2,100 | about 6,500 | The same |
+| Other files, in a book of 20 chapters | about 3,100 | about 9,800 | The same |
 
-The memory is the package reader's budget and 26,128 bytes that the importer lends it ([Import memory budgets](memory-budgets.md)).
+The memory is the package reader's budget and the chapter importer's working memory (`ChapterImporter::kWorkBytes`), which the book importer lends it ([Import memory budgets](memory-budgets.md)).
 The package reader uses 8 bytes for each document of the spine and 16 for each file that the manifest lists, and a chapter is both ([The package](package.md)).
 Where the spine lists each chapter once, the package needs 24 bytes per chapter and 16 per other file.
 Each repeat in the spine costs another 8 bytes.
@@ -198,9 +198,9 @@ If a book's paths leave too little room for the size reader in the [reader works
 | What | At most | Past it | Set by |
 |---|---|---|---|
 | Pictures placed as boxes on a page | 8 | The later ones are not shown | `draw::kMostPagePictures` |
-| Small pictures among the words on a page that differ | 32, in 16 KB shared with the page's drop caps and markers | The later ones count toward the eight | `PagePictures::kMostOwn` |
-| Large pictures among a block's words, each on a line of its own | 8 | The later ones stay among the words, no higher than the line | `ChapterPager::kMostLonePictures` |
-| A picture that stays among the words | As high as its line, and as wide as the block's narrowest line | It is drawn smaller, in proportion | `FitInline()` |
+| Different small inline pictures on a page | 32, in 16 KB shared with the page's drop caps and markers | The later ones count toward the eight | `PagePictures::kMostBitmaps` |
+| Large inline pictures of a block, each on a line of its own | 8 | The later ones stay in their lines of text, no higher than the line | `ChapterPager::kMostLonePictures` |
+| An inline picture that stays in its line of text | As high as its line, and as wide as the block's narrowest line | It is drawn smaller, in proportion | `FitInline()` |
 | A picture's rows as they are read | 16,384 bytes, or more on a wider page | A PNG or a GIF is not shown, and a JPEG is read smaller | `PagePictures::RowBytesFor()` |
 | A picture's pixels | 16,777,216 (4096 by 4096) | It is not shown | `PictureMaker::kMostPixels` |
 | A picture's rows | 65,535 | It is not shown | `PictureMaker::kMostRows` |
@@ -226,12 +226,12 @@ Each distinct picture and size also takes space in the book's file of pictures o
 
 It shows an SVG file that an `img` names, but not the text, the pictures, and the effects in it that the renderer leaves out ([A whole file](svg.md#a-whole-file)).
 It shows the first image of an animated GIF.
-It shows a progressive JPEG as sharp as any other, from a copy of the file that it writes to the card and removes again ([Page pictures](page-pictures.md#where-a-picture-comes-from)).
+It shows a progressive JPEG as sharp as any other, from a copy of the file that it writes to the card and removes again ([Page pictures](page-pictures.md#progressive-jpegs)).
 Where it cannot write the copy, as on a full card, it shows the picture soft, because it then reads the file's first scan alone, at an eighth of the picture's size.
 It tries the copy again each time the picture's page is shown.
 
 **The room for rows is a limit on a PNG's width**, because the PNG reader holds a row at its full width, and 1 KB more (calculated from `PngReader::RowBytesFor()`).
-These are the widths on an X4, and a wider page has more room: 3% more on an X3, 7% on a T5 ([Page pictures](page-pictures.md#memory-and-work)).
+These are the widths on an X4, and a wider page has more room: 3% more on an X3, 7% on a T5 ([Page pictures](page-pictures.md#memory)).
 
 | PNG | Widest shown, in pixels |
 |---|---|
@@ -259,19 +259,22 @@ The cache spares the reader that the second time ([The picture cache](picture-ca
 | A glyph's bitmap | 255 pixels each way | `bn-font` reports an error | `tools/font/build.cpp` |
 | Kerning classes in a face | 255 first and 255 second | `bn-font` builds the face without kerning, and warns | `tools/font/kerning.cpp` |
 | Ligatures in a face | 255, of 3 characters each | `bn-font` leaves out the rest, and counts them | `tools/font/ligatures.cpp` |
-| Book viewer body sizes on a device | 22 to 38 pixels in single pixels | The menu stops at the endpoints | `kRuntimeBodySizes` |
-| Raster preset text sizes | 16, from 6 to 96 pixels | The menu does not offer the rest | `FaceSetting::kMostSteps`, `tools/font/preset.cpp` |
+| Sizes of body text on a device | Every whole size from 22 to 38 pixels | The menu offers no other size | `fonts::kRuntimeBodySizes` |
+| Sizes of text in the desktop's raster image | 16, from 6 to 96 pixels | The menu does not offer the rest | `FaceSetting::kMostSteps`, `tools/font/preset.cpp` |
 | Faces in one paragraph | 8 | The text is in the paragraph's own face | `FaceMeasure::kMostStyles` |
 | Faces held at once | 16 | The same | `FontImage::kMostHeld` |
-| How far in the spaces that begin a line move its text, where the book keeps them | Half the paragraph's narrowest line, less where the first word needs the room | The text begins less far in | `ParagraphSetter::kIndentShare` |
+| The indentation from spaces at the start of a line, in a block that preserves white space | Half of the paragraph's narrowest line, or less if the first word needs the room | The line is indented by less | `ParagraphSetter::kIndentShare` |
 | A word that can be hyphenated | 63 letters | It breaks with no hyphen | `Hyphenator::kMaxLetters` |
 
-- The [reader partition](fonts.md#built-in-font-partition) stores each TrueType file once and reserves the final MiB for cached pictures.
-  The desktop raster image holds every selected glyph once for each size and style.
-- **The device reader** covers Latin, Greek, Cyrillic, punctuation, and symbols, plus [fifteen script fonts](fonts.md#built-in-font-partition) including Arabic, Hebrew, and Devanagari.
-  The desktop viewer still uses its raster preset.
-- **Shaping and direction** work a word and a line at a time.
-  Joining across styles, paragraph-wide direction, and reordering lines with inline pictures or hyphenated endings have [limits](fonts.md#embedded-fonts-in-the-book-viewer).
+- **Font files take the same room at every size.**
+  A device's [fonts partition](fonts.md#built-in-font-partition) holds each TrueType file once, and keeps its last MiB for cached glyphs.
+  The desktop's raster image holds every glyph once for each size and style.
+- **The characters** that a device can draw from its built-in fonts are Latin, Greek, Cyrillic, punctuation, and symbols, and those of [fifteen other scripts](fonts.md#built-in-font-partition), such as Arabic, Hebrew, and Devanagari.
+  The desktop viewer draws only the characters in its raster image.
+- **Shaping and direction** ([Embedded fonts in the book viewer](fonts.md#embedded-fonts-in-the-book-viewer)): the viewer shapes each word by itself, and orders the words of one line at a time.
+  So letters do not join across a change of style.
+  A line runs from right to left if its block does, or if the line's first letter that has a direction belongs to a right-to-left script, whatever the rest of the paragraph holds.
+  Where a line has an inline picture, or ends in a hyphen that the viewer adds, its words stay in the order of the book's text.
 - **Hyphenation** has a table for American English only, 38 KB of flash, and text in another language is not hyphenated.
   A table for German would take 234 KB ([Hyphenation](hyphenation.md)).
 - **Not shown**: mathematics (MathML) and ruby annotations, which the importer leaves out, with the base text of a ruby kept ([Computed element styles](element-styles.md)).
@@ -282,12 +285,12 @@ The cache spares the reader that the second time ([The picture cache](picture-ca
 |---|---|---|---|
 | Pages in a chapter that have numbers | 15,360, beginning in its first 262,144 blocks | The line below the page has no number in that chapter, nor in the rest of a section that the chapter is part of | `PageCount::kMostPages` |
 | Chapters of one section whose pages the viewer keeps | 128 | After a jump within the section, the number can appear a page later | `SectionPages::kMostKept` |
-| Glyphs on a page | 3,072, or 2,048 in the [interactive font trial](render-check.md#interactive-reader-on-x4) without PSRAM | The rest are not drawn | `GlyphPanel::kMostGlyphs` |
+| Glyphs on a page | 3,072, or at most 2,048 without PSRAM | The rest are not drawn | `GlyphPanel::kMostGlyphs`, `FontBudget::kSmallReaderPlacements` |
 | Lines on a page, counting each cell's | 128 | The page ends early, and the rest is on the next | `PageFinder::kMostLines` |
-| Room for drop caps and markers on a page | 16,384 bytes | The rest are not drawn | `BookViewer::kLetterBytes` |
+| Memory for a page's bitmaps: drop caps, markers, and small inline pictures | 16,384 bytes, or 4,096 without PSRAM | A marker is not drawn, an inline picture takes one of the eight boxes, and a drop cap needs room in the list of glyphs | `BookViewer::kBitmapBytes` |
 | Pages that Up shows exactly as they were | 32 | Up fills the page from its end, so its top can differ | `BookViewer::kPagesRemembered` |
 | Presses that wait | 16 | The press is lost | `BookViewer::kMostWaiting` |
-| A title in the line above or below a page, and the book's at its end | 160 bytes | It ends with an ellipsis, as it does where the line is too short | `ScreenText::kMostShortenedBytes` |
+| A title above or below a page, and the book's title at the end of a book | 160 bytes | It ends with an ellipsis, as it does if the line is too short | `ScreenText::kMostShortenedBytes` |
 | Levels that the contents indent | 5 | A deeper entry is indented as the fifth | `MenuDrawer::kMostIndent` |
 | Tabs at the top of a page | 4 | The drawer leaves out the rest | `PartSpots::kMostTabs` |
 | Entries searched under a heading that leads nowhere | 16 | Choosing the heading does nothing | `MenuContents::kMostUnderHeading` |
@@ -299,6 +302,7 @@ The cache spares the reader that the second time ([The picture cache](picture-ca
   The viewer spreads this work over page turns, pausing after two seconds of counting per displayed page.
   Until it finishes, the footer leaves the number blank.
 - **The glyphs** are not a limit for prose: a page of it at the Smallest size has about 840 characters on an X4, and 1,140 on a T5.
+  Without PSRAM, [shaped words](fonts.md#memory-for-shaped-words) use part of the list's memory, and the glyphs of ordinary text use 12 KB of the memory for bitmaps.
 - **The contents** have no limit of their own: the menu reads only the entries that it shows ([The index of the contents](contents-index.md)).
   Up and Down move one entry for each press, and Right and Left one page, so a long list costs presses.
 - **Footnotes** open from the [book menu](book-viewer.md#read-a-footnote).
@@ -335,7 +339,7 @@ What holds a limit where it is decides what raising it costs.
   No piece that the importer allocates is larger than 32 KB, the inflater's window, and the heap must have a free block as large as each piece.
 - **The table of rules** holds its places in 16 bits, so it cannot exceed 65,535 bytes.
 - **A nested element** costs 78 bytes while a chapter is imported, and the cascade's 2,048 bytes hold 32 elements where a book's selectors test 255 conditions.
-- **A picture's rows** are allocated with about 90 KB of other memory while the viewer makes a picture ([Page pictures](page-pictures.md#memory-and-work)).
+- **A picture's rows** are allocated with about 90 KB of other memory while the viewer makes a picture ([Page pictures](page-pictures.md#memory)).
 - **The length of a block** also bounds how much text the pager lays out above a page that begins partway down a paragraph, about an eighth of a second on an X4 for 8,192 characters ([Segments](segment.md)).
   `PageCount` stores a place in a block in 14 bits, so a block of more than 16,383 characters needs a change there too.
 

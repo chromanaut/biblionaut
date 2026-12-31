@@ -30,7 +30,7 @@ Check the decoder warnings and the `trace_dropped` and `stream_lost` metrics.
 | `open_book` | Opening a book after clearing pictures from the previous one |
 | `before_release_pages`, `after_release_pages` | Lending the layout, drawing, and picture memory |
 | `importer_allocated`, `importer_failed` | First attempt to allocate the importer |
-| `before_release_all`, `after_release_all` | Giving up the panel storage and letters too |
+| `before_release_all`, `after_release_all` | Giving up the panel storage and the memory for bitmaps too |
 | `retry_failed` | The importer still did not fit |
 | `before_restore`, `restored`, `restore_failed` | Taking back page memory after import or cancellation |
 | `before_sleep` | After abandoning work ahead, before saving the place and drawing the sleep screen |

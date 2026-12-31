@@ -50,7 +50,7 @@ constexpr std::size_t kImportFirst =
     Room<BookImporter>() + Piece(kBudget.xmlBytes) + Piece(epub::ChapterImporter::kWorkBytes);
 constexpr std::size_t kImportSecond =
     Piece(core::Inflater::kWindowBytes) + Piece(std::max(kBudget.packageBytes, kBudget.rulesBytes));
-// Leave room for the page's letters beside the second block. Both
+// Leave room for the page's bitmaps beside the second block. Both
 // uses of this smaller allocation fit in a separate part of the heap.
 constexpr std::size_t kAuxiliary =
     std::max(Piece(epub::kCharacterSetBytes), BookEpub::kBlockBytes + alignof(std::uint32_t) - 1);

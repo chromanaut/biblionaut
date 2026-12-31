@@ -68,8 +68,8 @@ struct DeclaredPicture {
   // block's lines be (ChapterLine::room, in the measure's unit); 0 elsewhere.
   std::uint16_t cellRoom = 0;
   // In a block whose drop cap is dropped, how wide the lines beside the
-  // capital are, in the measure's unit; 0 in any other block. A picture
-  // among the block's words is no wider than that.
+  // capital are, in the measure's unit; 0 in any other block. An inline
+  // picture of the block is no wider than that.
   std::uint16_t besideRoom = 0;
 };
 
@@ -80,8 +80,8 @@ struct PictureMeasures {
   bool widerThanCell = false;
 };
 
-// A picture among the words that does not stand on a line of its own, as it is
-// drawn in its line (BlockSetting::MeasureInline()).
+// How an inline picture that does not stand on a line of its own is drawn in
+// its line (BlockSetting::MeasureInline()).
 struct InlinePicture {
   // Whether it is drawn. It is not where the chapter records no size for it,
   // and its byte then stays in the style of the text around it.
@@ -171,11 +171,11 @@ inline constexpr std::uint32_t kWidestDroppedPicture = 10 * kBookTextPixels;
 // than kWidestDroppedPicture, or of no size.
 std::uint8_t DroppedPictureLines(const BookPicture& shown) noexcept;
 
-// Whether a picture among the words stands on a line of its own, by the size
-// at which the book shows it (BookPictureSize()): where it is at least 1.8
-// times as high as the book's text, as a drop cap of two lines is
-// (DroppedPictureLines()), or wider than kWidestDroppedPicture. A smaller
-// picture stays among the words, and so does a picture of no size.
+// Whether an inline picture stands on a line of its own, by the size at which
+// the book shows it (BookPictureSize()): where it is at least 1.8 times as high
+// as the book's text, as a drop cap of two lines is (DroppedPictureLines()), or
+// wider than kWidestDroppedPicture. A smaller picture stays in its line of
+// text, and so does a picture of no size.
 bool PictureStandsAlone(const BookPicture& shown) noexcept;
 
 // How many lines a drop cap stands beside, whichever kind it is, by the two
@@ -298,11 +298,11 @@ class BlockSetting {
                               DroppedMeasures& measures) noexcept = 0;
   // The picture's height on the page and its fit in the proposed cell.
   virtual PictureMeasures MeasurePicture(const epub::SegmentBlock& block, const DeclaredPicture& picture) noexcept = 0;
-  // A picture among the words that does not stand on a line of its own: the
-  // style that the setter measures its byte in, and how it is drawn in its
-  // line. `style` is the measure's number for the text around it, which
-  // MeasureRun() gave. The code that draws the page makes the same requests
-  // of the block before this one, and so receives the same answer.
+  // An inline picture that does not stand on a line of its own: the style that
+  // the setter measures its byte in, and how the picture is drawn in its line.
+  // `style` is the measure's number for the text around it, which MeasureRun()
+  // gave. The code that draws the page makes the same requests of the block
+  // before this one, and so receives the same answer.
   virtual InlinePicture MeasureInline(const epub::SegmentBlock& block, const DeclaredPicture& picture,
                                       std::uint16_t style) noexcept = 0;
   std::uint16_t PictureHeight(const epub::SegmentBlock& block, const DeclaredPicture& picture) noexcept {

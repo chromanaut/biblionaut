@@ -4,66 +4,69 @@
 # file only if it must be longer. docs/checks.md (Documents and header
 # comments) explains the limits.
 
-# Documents:
+# The project as a whole:
 CLAUDE.md
 THIRD_PARTY.md
 docs/architecture.md
-docs/book-importer.md
-docs/book-menu.md
-docs/book-viewer.md
 docs/building.md
-docs/bundle.md
-docs/chapter-import.md
-docs/chapter-pager.md
 docs/checks.md
-docs/eegoreada4.md
-docs/face-setting.md
-docs/fonts.md
-docs/fuzzing.md
 docs/limits.md
-docs/menus.md
-docs/metalio4.md
-docs/metalio4plus.md
-docs/page-pictures.md
-docs/pages.md
-docs/panel-and-buttons.md
-docs/pictures.md
-docs/power.md
-docs/render-check.md
-docs/screens.md
-docs/segment.md
-docs/storage.md
-docs/svg.md
-docs/t5.md
 
-# Headers with a long comment:
-app/firmware/main/gray_check.h
-app/firmware/main/partition_check.h
-app/firmware/main/render_check.h
-books/include/books/book_importer.h
-books/include/books/book_shelf.h
-books/include/books/chapter_titles.h
-books/include/books/library_index.h
-books/include/books/page_count.h
-books/include/books/page_finder.h
-books/include/books/page_pictures.h
-books/include/books/shelf_importer.h
-checks/include/checks/book_check.h
-checks/include/checks/import_check.h
-checks/include/checks/layout_check.h
-checks/include/checks/pages_check.h
-checks/include/checks/power_check.h
-checks/include/checks/storage_check.h
+# The core:
+docs/storage.md
 core/include/core/block_file.h
 core/include/core/file_replacement.h
 core/include/core/inflate.h
 core/include/core/region_heap.h
 core/include/core/slot_file.h
+
+# Reading an EPUB:
+epub/include/epub/character_set.h
+epub/include/epub/css.h
+epub/include/epub/css_rules.h
+epub/include/epub/document_blocks.h
+epub/include/epub/document_sheets.h
+epub/include/epub/package.h
+epub/include/epub/package_digest.h
+epub/include/epub/style_stack.h
+epub/include/epub/xml.h
+epub/include/epub/xml_repair.h
+epub/include/epub/xml_token_limit.h
+
+# Importing a book:
+docs/chapter-import.md
+docs/segment.md
+epub/include/epub/chapter_import.h
+epub/include/epub/mark_composer.h
+epub/include/epub/place_file.h
+epub/include/epub/segment.h
+epub/include/epub/text_caser.h
+tools/bundle/chapter.h
+
+# Lines of text:
+docs/face-setting.md
+layout/include/layout/chapter_hyphenators.h
+layout/include/layout/face_measure.h
+layout/include/layout/face_setting.h
+layout/include/layout/hyphenator.h
+layout/include/layout/line_breaker.h
+layout/include/layout/line_placer.h
+layout/include/layout/paragraph_setter.h
+
+# Pages:
+docs/chapter-pager.md
+docs/pages.md
+layout/include/layout/chapter_pager.h
+layout/include/layout/made_up_setting.h
+layout/include/layout/page_chooser.h
+layout/include/layout/table_columns.h
+
+# Pictures:
+docs/pictures.md
+docs/svg.md
 draw/include/draw/drawing_maker.h
 draw/include/draw/fill.h
-draw/include/draw/font.h
 draw/include/draw/gif.h
-draw/include/draw/glyph_store.h
 draw/include/draw/jpeg.h
 draw/include/draw/letter.h
 draw/include/draw/outline.h
@@ -77,57 +80,14 @@ draw/include/draw/stroke.h
 draw/include/draw/svg_path.h
 draw/include/draw/svg_render.h
 draw/include/draw/svg_tags.h
-epub/include/epub/book_bundle.h
-epub/include/epub/bundle.h
-epub/include/epub/chapter_import.h
-epub/include/epub/character_set.h
-epub/include/epub/css.h
-epub/include/epub/css_rules.h
-epub/include/epub/document_blocks.h
-epub/include/epub/document_sheets.h
-epub/include/epub/mark_composer.h
-epub/include/epub/package.h
-epub/include/epub/package_digest.h
-epub/include/epub/place_file.h
-epub/include/epub/segment.h
-epub/include/epub/style_stack.h
-epub/include/epub/text_caser.h
-epub/include/epub/xml.h
-epub/include/epub/xml_repair.h
-epub/include/epub/xml_token_limit.h
+
+# Fonts:
+docs/fonts.md
+docs/render-check.md
+app/firmware/main/render_check.h
+draw/include/draw/font.h
+draw/include/draw/glyph_store.h
 fonts/include/fonts/stems.h
-hw/desktop/sim_display.h
-hw/include/hw/desktop.h
-hw/include/hw/level_panel.h
-hw/include/hw/plane_controller.h
-hw/include/hw/plane_panel.h
-hw/metalio4/board.h
-hw/metalio4plus/board.h
-hw/metalio4plus/panel.h
-hw/parts/tps65185.h
-hw/parts/uc82xx.h
-hw/s3panel/panel_bus.h
-hw/s3panel/panel_controller.h
-layout/include/layout/chapter_hyphenators.h
-layout/include/layout/chapter_pager.h
-layout/include/layout/face_measure.h
-layout/include/layout/face_setting.h
-layout/include/layout/hyphenator.h
-layout/include/layout/line_breaker.h
-layout/include/layout/line_placer.h
-layout/include/layout/made_up_setting.h
-layout/include/layout/page_chooser.h
-layout/include/layout/paragraph_setter.h
-layout/include/layout/table_columns.h
-library/include/library/library_covers.h
-library/include/library/library_screen.h
-reader/include/reader/book_menu.h
-reader/include/reader/book_viewer.h
-reader/include/reader/page_drawer.h
-settings/include/settings/battery_level.h
-settings/include/settings/settings_file.h
-tests/support/sheets_reference.h
-tools/bundle/chapter.h
 tools/font/build.h
 tools/font/kerning.h
 tools/font/ligatures.h
@@ -135,6 +95,10 @@ tools/font/preset.h
 tools/font/render_check.h
 tools/font/sizes.h
 tools/font/small_capitals.h
+
+# Screens and menus:
+docs/menus.md
+docs/screens.md
 trials/include/trials/controls_viewer.h
 trials/include/trials/drawing_viewer.h
 trials/include/trials/pattern_viewer.h
@@ -143,3 +107,62 @@ ui/include/ui/glyph_panel.h
 ui/include/ui/menu.h
 ui/include/ui/menu_drawer.h
 ui/include/ui/screen_text.h
+
+# Books:
+docs/book-importer.md
+books/include/books/book_importer.h
+books/include/books/book_shelf.h
+books/include/books/chapter_titles.h
+books/include/books/page_count.h
+books/include/books/page_finder.h
+books/include/books/shelf_importer.h
+
+# The library and the settings:
+books/include/books/library_index.h
+library/include/library/library_covers.h
+library/include/library/library_screen.h
+settings/include/settings/battery_level.h
+settings/include/settings/settings_file.h
+
+# The book viewer:
+docs/book-menu.md
+docs/book-viewer.md
+reader/include/reader/book_menu.h
+reader/include/reader/book_viewer.h
+reader/include/reader/page_drawer.h
+
+# Boards:
+docs/eegoreada4.md
+docs/metalio4.md
+docs/metalio4plus.md
+docs/t5.md
+hw/metalio4/board.h
+hw/metalio4plus/board.h
+hw/metalio4plus/panel.h
+hw/s3panel/panel_bus.h
+hw/s3panel/panel_controller.h
+
+# The hardware layer and the firmware:
+docs/panel-and-buttons.md
+docs/power.md
+app/firmware/main/gray_check.h
+app/firmware/main/partition_check.h
+hw/desktop/sim_display.h
+hw/include/hw/desktop.h
+hw/include/hw/level_panel.h
+hw/include/hw/plane_controller.h
+hw/include/hw/plane_panel.h
+hw/parts/tps65185.h
+hw/parts/uc82xx.h
+
+# Device checks:
+checks/include/checks/book_check.h
+checks/include/checks/import_check.h
+checks/include/checks/layout_check.h
+checks/include/checks/pages_check.h
+checks/include/checks/power_check.h
+checks/include/checks/storage_check.h
+
+# Fuzzing:
+docs/fuzzing.md
+tests/support/sheets_reference.h

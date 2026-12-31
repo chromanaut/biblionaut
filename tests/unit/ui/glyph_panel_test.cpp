@@ -512,21 +512,21 @@ TEST(GlyphPanel, TimesEachPageSeparately) {
   EXPECT_EQ(panel.RefreshUs(), refresh);
 }
 
-TEST(GlyphPanel, DrawsAPictureFromTheOwnersBytesTheWayItDrawsAGlyph) {
+TEST(GlyphPanel, DrawsABitmapTheWayItDrawsAGlyph) {
   Fixture fixture;
   GlyphPanel& panel = fixture.panel;
-  // A picture 4 pixels wide and 2 high, one byte into the bytes. Its top row is
+  // A bitmap 4 pixels wide and 2 high, one byte into the memory. Its top row is
   // in full ink, and so are the first and last pixels of its second row.
-  const std::array<std::uint8_t, 3> pictures{0x55, 0xFF, 0xC3};
-  panel.UseOwnPictures(pictures);
-  panel.PlaceOwn(1, 4, 2, 10, 20);
-  // The panel does not draw a picture that runs past the end of the bytes.
-  panel.PlaceOwn(2, 4, 2, 30, 20);
-  // The panel keeps no picture with nothing to draw, and none off the page.
-  panel.PlaceOwn(1, 0, 2, 40, 20);
-  panel.PlaceOwn(1, 4, 2, panel.PageWidth(), 20);
+  const std::array<std::uint8_t, 3> bitmaps{0x55, 0xFF, 0xC3};
+  panel.UseBitmaps(bitmaps);
+  panel.PlaceBitmap(1, 4, 2, 10, 20);
+  // The panel does not draw a bitmap that runs past the end of the memory.
+  panel.PlaceBitmap(2, 4, 2, 30, 20);
+  // The panel keeps no bitmap with nothing to draw, and none off the page.
+  panel.PlaceBitmap(1, 0, 2, 40, 20);
+  panel.PlaceBitmap(1, 4, 2, panel.PageWidth(), 20);
   ASSERT_EQ(panel.Glyphs().size(), 2U);
-  EXPECT_EQ(panel.Glyphs()[0].kind, GlyphPanel::Placed::Kind::kOwn);
+  EXPECT_EQ(panel.Glyphs()[0].kind, GlyphPanel::Placed::Kind::kBitmap);
   EXPECT_EQ(panel.Glyphs()[0].x, 10);
   EXPECT_EQ(panel.Glyphs()[0].y, 20);
   EXPECT_EQ(panel.Glyphs()[0].width, 4);
@@ -1553,13 +1553,13 @@ TEST(GlyphPanel, LeavesOutWhatReachesARowAndBelowAndCutsAPictureShortThere) {
   GlyphPanel& panel = fixture.panel;
   Pictures pictures;
   panel.UsePictureRows(&pictures);
-  const std::vector<std::uint8_t> own(64, 0xFF);
-  panel.UseOwnPictures(own);
-  // Own pictures stand in for glyphs: one wholly above row 20, one that ends
-  // on row 20, and one below it.
-  panel.PlaceOwn(0, 4, 4, 0, 10);
-  panel.PlaceOwn(0, 4, 6, 10, 15);
-  panel.PlaceOwn(0, 4, 4, 20, 30);
+  const std::vector<std::uint8_t> bitmaps(64, 0xFF);
+  panel.UseBitmaps(bitmaps);
+  // Bitmaps stand in for glyphs: one wholly above row 20, one that ends on row
+  // 20, and one below it.
+  panel.PlaceBitmap(0, 4, 4, 0, 10);
+  panel.PlaceBitmap(0, 4, 6, 10, 15);
+  panel.PlaceBitmap(0, 4, 4, 20, 30);
   // A picture across the row, and one below it.
   ASSERT_TRUE(panel.PlacePicture(0, 2, 12, 10, 20));
   ASSERT_TRUE(panel.PlacePicture(1, 2, 25, 10, 5));
@@ -1588,9 +1588,9 @@ TEST(GlyphPanel, LeavesOutOnlyTheGlyphsLastMarkedAsPassing) {
     }
     return found;
   };
-  const std::vector<std::uint8_t> own(64, 0xFF);
-  panel.UseOwnPictures(own);
-  const auto place = [&panel](std::int32_t left) { panel.PlaceOwn(0, 4, 4, left, 10); };
+  const std::vector<std::uint8_t> bitmaps(64, 0xFF);
+  panel.UseBitmaps(bitmaps);
+  const auto place = [&panel](std::int32_t left) { panel.PlaceBitmap(0, 4, 4, left, 10); };
   place(0);
   place(5);
   place(10);

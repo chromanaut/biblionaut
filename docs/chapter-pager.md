@@ -14,7 +14,8 @@ A setting includes it instead of the pager's header.
 Code that reads a block again to draw it includes that header to find the same capital, as the page drawer does ([The page drawer](page-drawer.md)).
 
 The pager identifies a line by its block and by the character of the block that the line begins with, and a page by its first line.
-A place in a chapter is a block and a count of characters into it, counted as the segment counts them: a byte of text counts as one, and so does a picture among the words.
+A place in a chapter is a block and a count of characters into it, counted as the segment counts them: a byte of text counts as one, and so does an inline picture.
+An inline picture is a picture in a block's text, such as an `<img>` inside a `<p>`.
 
 ## What it does
 
@@ -33,7 +34,7 @@ A place in a chapter is a block and a count of characters into it, counted as th
   Each record holds:
   - the block;
   - the characters of the block that are on the line, and how wide they are;
-  - how far in the line's text begins, where the block keeps its spaces as written and the line begins with some (`ChapterLine::indent`, [The paragraph setter](paragraph-setter.md));
+  - the line's indentation, if the block keeps its white space as written (`ChapterLine::indent`, [The paragraph setter](paragraph-setter.md));
   - where the line stands on the page, and its height;
   - the space that belongs above it;
   - how many spaces between words it has;
@@ -88,26 +89,26 @@ A place in a chapter is a block and a count of characters into it, counted as th
   - A cut can still show in the lines near it.
     The setter chooses the lines on either side of the cut separately, so a line or two near the cut may end at a different word from where the cheapest breaking of the whole paragraph would end it, as can also happen where a long paragraph outgrows the breaker's nodes ([The line breaker](line-breaker.md)).
     In text with spaces, the importer never cuts a word there, and the line ends where it would anyway.
-- **A picture among the words is one byte to the setter.**
+- **An inline picture is one byte to the setter.**
   The setter puts nothing but text in a line, and this byte stands in for the picture there.
-  The pager looks up the size that the chapter records for each picture among the words, in a step of its own.
+  The pager looks up the size that the chapter records for each inline picture, in a step of its own.
   A picture that does not stand on a line of its own (below) is in a style that stands for it, which the setting returns (`MeasureInline()`) and the measure counts as the picture's width (`PictureStyle()`, [The paragraph setter](paragraph-setter.md)).
   So the line the setter lays out has room for the picture, and the page drawer draws the picture there ([The page drawer](page-drawer.md)).
   The setting returns the same style to the page drawer, which asks for it with the same request.
   A picture whose size the chapter does not record is in the style of the text around it, and the page drawer draws it as the mark a face has for a character it lacks.
   In a block that is a picture, where the picture comes before any text, the lines are as high as the setting returns for the picture, unless the picture is the block's drop cap (below).
-- **A large picture among the words stands on a line of its own.**
+- **A large inline picture stands on a line of its own.**
   Where the book shows the picture as high as a drop cap of two lines, or wider than a drop cap may be (`PictureStandsAlone()`, below), the pager gives it a line that holds nothing else and is as high as the setting returns for the picture (`MeasurePicture()`), as in a block that is a picture.
   It has the setter end the line before the picture where anything is on that line (`ParagraphSetter::EndLine()`, `AtLineStart()`), and end the picture's line before the next byte that is neither a space nor a line feed, so the text after it begins a line, and no empty line comes before or after it.
   Neither line end adds a byte, so every place in the chapter is where it would be without them.
   The line before the picture and the picture's line both end at a forced line end, so neither is justified, and the picture's line is marked as one (`kLinePicture`), so that code that draws the page draws the picture there.
   The pager keeps the first line of text after a picture with the picture, even when the paragraph begins with several lines of text.
   It also keeps the paragraph's last line with the one before it, so a caption of one or two lines at the end of the paragraph stays with the picture when they fit on a page.
-  A small picture stays among the words, in its line, and so does a picture whose size the chapter does not record.
+  A small picture stays in its line of text, and so does a picture whose size the chapter does not record.
   - At most eight pictures of a block stand on lines of their own (`kMostLonePictures`), because the pager remembers where each one is and how high its line is until the setter returns that line.
-    The pictures after the eighth stay among the words, where the setting holds them to the line's height.
+    The pictures after the eighth stay in their lines of text, where the setting holds them to the line's height.
   - No picture stands on a line of its own in a block whose drop cap is dropped, since the lines beside a capital are as high as the block's other lines.
-    Such a picture stays among the words too.
+    Such a picture stays in its line of text too.
 - **A drop cap stands beside the block's first lines.**
   Where a block's record states that a number of its first characters form one (`kBreakDropped`), the pager sets aside those characters at the start of the block's text and has the setting measure them (`MeasureDropped()`): how many of the block's lines stand beside the capital, and how much narrower the capital makes them.
   - The pager then does not pass the capital to the setter.
@@ -116,7 +117,7 @@ A place in a chapter is a block and a count of characters into it, counted as th
     The pager records the block's first line as beginning with the capital's characters, so that every character of the block is still on a line, and a place among the capital's characters is on the first line.
     That line's width covers only the rest of its text.
     The setter leaves out any spaces between the capital and the next word, as it does at the start of every paragraph, so code that draws the line skips them too.
-    In a block that keeps its spaces as written, those spaces are the first line's indentation beside the capital.
+    In a block that keeps its white space as written, these spaces indent the first line from the capital (`ChapterLine::indent`).
   - Each line beside the capital records how many such lines there are from it down (`ChapterLine::beside`).
     Each of them except the first is kept with the line above it, so a page holds all of them or none, going down and going up, and a chapter opened at one of them is shown from the first.
   - If a block has fewer lines than its capital stands beside, the pager makes the block's last line higher by one line for each line it lacks, with its text at the top, so that the next block begins below the capital.
@@ -129,13 +130,13 @@ A place in a chapter is a block and a count of characters into it, counted as th
     The pager looks up the size that the chapter records for the picture, in a step of its own, and has the setting measure it, as it does letters, from that size and the size that the document declares.
     The picture is one character of the block, which the pager does not pass to the setter, and the lines beside it are narrower, are kept together, and are counted as they are beside letters.
     A style item before the picture changes nothing.
-    Where the setting does not drop the picture, the pager lays it out as any other picture: on a line of its own or among the words, by its size, or, in a block that is a picture, in lines as high as the picture.
+    Where the setting does not drop the picture, the pager lays it out as any other picture: on a line of its own or in a line of text, by its size, or, in a block that is a picture, in lines as high as the picture.
   - The settings share one rule for how many lines a picture stands beside (`BookPictureSize()`, `DroppedPictureLines()`).
     They also share the arithmetic that scales a picture and keeps its shape, with the page drawer (`layout/picture_shape.h`, `PictureShape`): the width for a height, the height for a width, each rounded to the nearest pixel and at least 1, and the height that a declared width and height give.
     It goes by the size at which the book shows the picture, in CSS pixels: the size that the document declares, with an em counted as a book's usual 16 pixels and a percentage as nothing, or else the picture's own pixels.
     A picture stands beside as many lines as a letter as large as the picture is high: two from 1.8 times those 16 pixels (29 pixels), three above four times (64 pixels), and none below 1.8 times, which is a small picture in its line.
     A picture wider than ten times those 16 pixels is an illustration that the book sets text beside, and is not dropped, and neither is a picture whose size the chapter does not record.
-    The same size decides whether a picture among the words stands on a line of its own (`PictureStandsAlone()`): where it is at least 1.8 times those 16 pixels high, as a drop cap of two lines is, or wider than ten times them.
+    The same size decides whether an inline picture stands on a line of its own (`PictureStandsAlone()`): where it is at least 1.8 times those 16 pixels high, as a drop cap of two lines is, or wider than ten times them.
   - The pager does not drop the capital where the setting returns no lines beside it, or where the capital is as wide as the block's lines after the first.
     The setter then lays it out in the line with the rest, as the block's text has it.
     No more than eight lines stand beside a capital, which is as many first lines as the breaker accepts widths for.
@@ -204,7 +205,7 @@ A place in a chapter is a block and a count of characters into it, counted as th
     So the pager finds that a row is higher than the page, or has more lines than a page has records for, at the line that makes it so, and stops laying the row out side by side there, however much of the row is left.
     It finds a cell too narrow for a word at the first line that cuts a word (`TextLine::cut`, [The paragraph setter](paragraph-setter.md)), if the block's lines are wider on the page than in the cell, and stops there too.
     So the reader never sees a number in two pieces in a table's cell when the page is wide enough for it, and the rows around that one stay side by side.
-    It finds a picture wider than its cell where it sizes the picture: in a block that is a picture, or among the words on a line of its own.
+    It finds a picture wider than its cell when it sizes the picture, both in a block that is a picture and where an inline picture stands on a line of its own.
     The setting measures the picture once at page width and compares its width at the final line height, rounded to whole pixels, with the room in its cell (`DeclaredPicture::cellRoom`).
     The pager stops laying out the row side by side if the picture would be wider.
   - In a row laid out in order, a picture that begins a block after the row's first, as a block that is a picture or on a line of its own, is kept with the line before it.
@@ -298,7 +299,7 @@ A place in a chapter is a block and a count of characters into it, counted as th
   A cell that spans rows is in its first row only, and the cells below it leave its column empty.
   The pager keeps no row with the rows after it, and does not keep a row of header cells with the first row below it.
 - **What a drop cap lacks.**
-  A picture that is not dropped at the start of a paragraph is laid out as any picture among the words is: a large one on a line of its own above the paragraph's text, and a small one in its line.
+  A picture that is not dropped at the start of a paragraph is laid out as any other inline picture: a large one on a line of its own above the paragraph's text, and a small one in its line of text.
   This includes a floated picture that the importer made a paragraph's first character ([Importing a chapter](chapter-import.md#drop-caps)), because the importer does so before it reads the picture's size.
   Where the setting does not drop such a picture because it is too small, the page drawer draws it in its line ([The page drawer](page-drawer.md)).
   The pager does not set the paragraph's text beside a picture that is too wide to be dropped, as a book that floats it beside the text asks: the picture stands above the text.
@@ -333,8 +334,8 @@ Other tests check the pager against the behavior described above:
 - a capital dropped beside three lines, beside more lines than its block has, and beside more lines than the limit allows;
 - a capital left in its line;
 - a picture dropped beside its block's first lines, under a style item and in a block that is a picture, and a picture that the setting does not drop, laid out as any other picture;
-- a large picture among the words on a line of its own, as high as the picture: between words, at a paragraph's start and at its end, before a line feed, straight after another such picture, and inside a word, each with the lines that the second implementation works out; a small picture among the words, also straight after a large one; no more than eight in a block; and none in a block whose capital is dropped;
-- a small picture among the words as wide as the setting returns for it, in the style of the text around it, two side by side inside a word, a picture whose size the chapter does not record, one in a cell measured against the cell's room, and a large picture after the eighth and one beside a drop cap, each measured in its line;
+- a large inline picture on a line of its own, as high as the picture: between words, at a paragraph's start and at its end, before a line feed, straight after another such picture, and inside a word, each with the lines that the second implementation works out; a small inline picture, also straight after a large one; no more than eight in a block; and none in a block whose capital is dropped;
+- a small inline picture as wide as the setting returns for it, in the style of the text around it, two side by side inside a word, a picture whose size the chapter does not record, one in a cell measured against the cell's room, and a large picture after the eighth and one beside a drop cap, each measured in its line;
 - the size at which a book shows a picture, and the lines that size calls for;
 - which of a block's first characters the pager treats as its capital, in whatever items they arrive;
 - a block that has a capital and cannot be read to its end, or that the setter rejects;
@@ -358,7 +359,7 @@ Other tests check the pager on:
 - a page that breaks only between rows;
 - a row laid out in order for each of the six reasons;
 - a word one letter too wide for its cell, whose row the pager lays out in order from whichever block it reaches the row, and three that leave their rows side by side: a word that just fits, Chinese text, and a word too wide for the page in a cell as wide as the page;
-- a picture that fits its cell, which stays side by side and as high as on the page, and one wider than its cell, among the words or as a block that is a picture, whose row the pager lays out in order;
+- a picture that fits its cell, which stays side by side and as high as on the page, and one wider than its cell, inline or as a block that is a picture, whose row the pager lays out in order;
 - such a picture that goes to the next page together with its caption in either order;
 - a cell that does not record where its row begins;
 - twenty rows walked down and up, with only the table's first row read through;

@@ -559,7 +559,7 @@ TEST(MadeUpSetting, FitsAPictureToThePageOrUsesItsDeclaredHeight) {
   EXPECT_EQ(setting.PictureHeight(block, {.height = less}), 100);
 }
 
-TEST(MadeUpSetting, SizesAPictureAmongTheWordsAsTheBookShowsItWithinItsLineAndItsRoom) {
+TEST(MadeUpSetting, SizesAnInlinePictureAsTheBookShowsItWithinItsLineAndItsRoom) {
   MadeUpSetting setting({}, kNoSpacingLimits);  // A page 440 pixels wide, and lines 20 high.
   SegmentBlock block;
   // As high as the book shows it, whatever the run's style, and as wide as

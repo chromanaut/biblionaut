@@ -14,10 +14,10 @@ namespace bn::reader {
 
 // Makes one book's cover at the size that its row in the library shows
 // (library/library_screen.h), with the book viewer's pictures
-// (books/page_pictures.h), which know the book and which the viewer does not use
-// while the library shows. The cover becomes one of the page's own pictures, so
-// drawing the page again reads nothing from the card. LibraryCovers
-// (library/library_covers.h) makes those of a whole page, one after another.
+// (books/page_pictures.h), which know the book and which the viewer does not
+// use while the library shows. The cover becomes a bitmap, so drawing the page
+// again reads nothing from the card. LibraryCovers (library/library_covers.h)
+// makes the covers of a whole page, one after another.
 //
 // PagePictures makes the cover from the EPUB at the first visit, and stores it in the
 // picture cache. At a later visit it finds the cover there, and the EPUB stays

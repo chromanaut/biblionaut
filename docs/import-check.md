@@ -34,7 +34,7 @@ For each book:
    The check opens the bundle for adding, and imports and commits each document of the spine, in order.
 4. **Read back.**
    The check closes the bundle, opens it again as code that only reads it would, and reads it.
-   It checks the bundle's four tables against their checksums, checks that every chapter's record is the record that the check committed, and then reads every byte after the bundle's first page.
+   It checks the bundle's tables against their checksums, checks that every chapter's record is the record that the check committed, and then reads every byte after the bundle's first page.
 5. **Characters.**
    The check gathers the characters that the chapters use from each imported chapter's page of characters ([Segments](segment.md)).
    Where the device has a fonts image, the check compares those characters with the image: of the characters a page draws, it finds those that no face of the image has (`layout/font_coverage.h`).
@@ -46,7 +46,7 @@ The check does the first three steps, and reopens the bundle, through the [book 
 
 The check's importer provides the parser, the table of a book's rules, and the package reader with the memory that the device's budget sets ([Import memory budgets](memory-budgets.md)).
 That is 24,576 bytes each on a device without PSRAM, such as the X4 and the X3, and more on a device whose heap has PSRAM, such as the T5.
-The package reader also has the 26,128 bytes that the importer lends it, and the check's first line reports the two together.
+The package reader also has the memory that the importer lends it (`ChapterImporter::kWorkBytes`), and the check's first line reports the two together.
 `bn-bundle import` provides the same amounts when `BN_DEVICE` names the device, so the device and the tool reject the same documents for lack of memory.
 
 The check reports what it finds as log text.
@@ -134,8 +134,8 @@ characters: 91 in 3 rows.
 
 Where the two checksums agree, the device's bundle matches the computer's in every byte except its first page.
 The lines that `bn-bundle import` prints report each chapter's drop caps, steps, and pictures, and the memory used: `parser_used`, which depends on the size of a pointer and is smaller on a device, and `rules_used`.
-Both the check and the tool count the parser's memory only for the documents that the importer could open, so a book with no such document used none of it.
-An empty table of rules still uses 2 bytes.
+The check and the tool count the parser's memory only for documents that the importer can open, so the figure is 0 for a book without such a document.
+An empty table of rules counts as 2 bytes.
 
 The run passes if there was at least one book, and the check opened every book it found, built its bundle, committed every chapter, and read the bundle back as it was written.
 The check attributes a document that is cut short or refused to the book itself, as `bn-bundle import` does, and does not fail the run for it.

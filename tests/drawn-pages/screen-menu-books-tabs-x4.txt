@@ -14,7 +14,7 @@ text 366 96 460 sans regular 22 |48 books
 area 0 120 480 122 ink 3
 area 20 140 87 142 ink 1
 area 20 140 22 229 ink 1
-area 20 140 87 229 own
+area 20 140 87 229 bitmap
 area 85 140 87 229 ink 1
 text 101 152 388 sans bold 22 |Alice's Adventures in…
 text 100 188 210 sans italic 22 |An Author
@@ -29,7 +29,7 @@ text 342 282 460 sans regular 22 |Recent ﬁrst
 area 0 306 480 308 ink 3
 area 20 320 60 322 ink 1
 area 20 320 22 380 ink 1
-area 20 320 60 380 own
+area 20 320 60 380 bitmap
 area 58 320 60 380 ink 1
 text 77 344 207 sans regular 22 |Frankenstein
 text 417 359 460 sans regular 22 |~8%

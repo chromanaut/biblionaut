@@ -26,9 +26,9 @@ using layout::ChapterLine;
 // pager passes it to the paragraph setter.
 constexpr char kPictureByte = layout::ChapterPager::kPictureByte;
 
-// How many pixels in from where its line begins the line's text does, in a
-// block that keeps its spaces as written. It narrows the line on the side
-// where lines start.
+// Returns the indentation, in pixels, of a line that begins with spaces in a
+// block that preserves white space (ChapterLine::indent). It narrows the line on
+// the side where lines start.
 std::int32_t WrittenIndent(const ChapterLine& line) noexcept {
   return line.indent / layout::FaceMeasure::kUnitsToAPixel;
 }
@@ -68,7 +68,7 @@ void PageDrawer::Begin(epub::SegmentReader& reader, std::size_t chapter, std::sp
   chapter_ = chapter;
   lines_ = lines;
   panel_ = &target.panel;
-  own_ = target.own;
+  bitmaps_ = target.bitmaps;
   pictures_ = &target.pictures;
   margin_ = margin;
   top_ = top;
@@ -86,7 +86,7 @@ void PageDrawer::Begin(epub::SegmentReader& reader, std::size_t chapter, std::sp
   readStatus_ = SegmentStatus::kOk;
   text_ = {};
   draw_ = Draw::kGo;
-  ownAt_ = 0;
+  bitmapBytesUsed_ = 0;
 }
 
 bool PageDrawer::Failed(SegmentStatus status) noexcept {
@@ -229,7 +229,7 @@ bool PageDrawer::Step() noexcept {
           }
           // As the pager laid it out: as high as the picture in a picture block
           // where it comes first, or on a line of its own that is as high as
-          // the picture, and among the words otherwise.
+          // the picture, and in a line of text otherwise.
           if ((head_.kind == std::to_underlying(epub::SegmentBlockKind::kPicture) && !blockSeen_) ||
               (lineAt_ < lines_.size() && lines_[lineAt_].block == block_ && lines_[lineAt_].Is(layout::kLinePicture) &&
                lines_[lineAt_].begin == characters_)) {
@@ -308,8 +308,8 @@ void PageDrawer::BlockBegun() noexcept {
   characters_ = 0;
   lineOpen_ = false;
   blockSeen_ = false;
-  // Even on a later page, the capital sets how wide the pager let each picture
-  // among the block's words be. A row laid out side by side drops none.
+  // Even on a later page, the capital sets how wide the pager let each inline
+  // picture of the block be. A row laid out side by side drops none.
   dropped_ = layout::DroppedCapital{};
   capital_.Begin(head_);
   if (lineAt_ >= lines_.size() || lines_[lineAt_].block != block_ || lines_[lineAt_].room != 0 ||
@@ -389,9 +389,10 @@ bool PageDrawer::FillFileCapital() noexcept {
   for (const auto& letter : letters) {
     bytes += draw::PictureBytes(letter.ink.width, letter.ink.height);
   }
-  // On a small reader the ordinary glyphs may already occupy most of
-  // the page's picture buffer. Keep a large initial with the placements.
-  auto room = own_.subspan(ownAt_);
+  // Without PSRAM, the glyphs that the font worker draws have most of the page's
+  // memory for bitmaps, and the rest may be too small for a large drop cap. The
+  // capital then goes in the unused end of the placement list.
+  auto room = bitmaps_.subspan(bitmapBytesUsed_);
   const bool spare = bytes > room.size();
   if (spare) {
     room = panel_->TakeSpare(bytes, letters.size());
@@ -407,8 +408,8 @@ bool PageDrawer::FillFileCapital() noexcept {
     if (spare) {
       panel_->PlaceSpare(room.first(length), ink.width, ink.height, left, top);
     } else {
-      panel_->PlaceOwn(ownAt_, ink.width, ink.height, left, top);
-      ownAt_ += static_cast<std::uint32_t>(length);
+      panel_->PlaceBitmap(bitmapBytesUsed_, ink.width, ink.height, left, top);
+      bitmapBytesUsed_ += static_cast<std::uint32_t>(length);
     }
     room = room.subspan(length);
   }
@@ -441,7 +442,7 @@ void PageDrawer::FillStep() noexcept {
     return;
   }
   if (!filling_) {
-    const std::span<std::uint8_t> room(own_.data() + ownAt_, own_.size() - ownAt_);
+    const std::span<std::uint8_t> room(bitmaps_.data() + bitmapBytesUsed_, bitmaps_.size() - bitmapBytesUsed_);
     const draw::LetterStatus status =
         painter_->Begin(dropped_.glyph[letterGlyph_], dropped_.face.Units(), dropped_.size, room);
     if (status != draw::LetterStatus::kOk) {
@@ -456,9 +457,9 @@ void PageDrawer::FillStep() noexcept {
     filling_ = false;
     const draw::LetterMeasures& measures = painter_->Measures();
     if (painter_->Status() == draw::LetterStatus::kOk) {
-      panel_->PlaceOwn(ownAt_, measures.width, measures.height,
-                       letterLeft_ + dropped_.pen[letterGlyph_] + measures.left, letterBaseline_ - measures.top);
-      ownAt_ += static_cast<std::uint32_t>(draw::PictureBytes(measures.width, measures.height));
+      panel_->PlaceBitmap(bitmapBytesUsed_, measures.width, measures.height,
+                          letterLeft_ + dropped_.pen[letterGlyph_] + measures.left, letterBaseline_ - measures.top);
+      bitmapBytesUsed_ += static_cast<std::uint32_t>(draw::PictureBytes(measures.width, measures.height));
     }
     ++letterGlyph_;
   }
@@ -628,13 +629,13 @@ void PageDrawer::PlaceMarker(const layout::ListMarker& marker) noexcept {
     return;
   }
   const std::size_t bytes = draw::PictureBytes(marker.width, marker.height);
-  if (ownAt_ + bytes > own_.size()) {
+  if (bitmapBytesUsed_ + bytes > bitmaps_.size()) {
     ++left_.markers;
     return;
   }
-  if (draw::PaintMarker(marker.shape, marker.width, marker.height, {own_.data() + ownAt_, bytes})) {
-    panel_->PlaceOwn(ownAt_, marker.width, marker.height, pen + marker.left, baseline_ - marker.top);
-    ownAt_ += static_cast<std::uint32_t>(bytes);
+  if (draw::PaintMarker(marker.shape, marker.width, marker.height, {bitmaps_.data() + bitmapBytesUsed_, bytes})) {
+    panel_->PlaceBitmap(bitmapBytesUsed_, marker.width, marker.height, pen + marker.left, baseline_ - marker.top);
+    bitmapBytesUsed_ += static_cast<std::uint32_t>(bytes);
   }
 }
 
@@ -733,11 +734,11 @@ void PageDrawer::OnPicture(std::int32_t pen, std::uint16_t width) noexcept {
   }
   // Its foot is as far below the line's baseline as the setting placed it.
   const std::int32_t top = baseline_ + inline_.below - inline_.height;
-  // One of the page's own pictures, which take none of its boxes; or a box,
-  // where PagePictures does not add it so.
-  const std::uint32_t at = pictures_->AddOwn(inlineNumber_, width, inline_.height, own_, ownAt_);
+  // Add the picture as a bitmap, which takes none of the page's boxes, or as a
+  // box if PagePictures rejects the bitmap.
+  const std::uint32_t at = pictures_->AddBitmap(inlineNumber_, width, inline_.height, bitmaps_, bitmapBytesUsed_);
   if (at != PagePictures::kNone) {
-    panel_->PlaceOwn(at, static_cast<std::uint8_t>(width), static_cast<std::uint8_t>(inline_.height), pen, top);
+    panel_->PlaceBitmap(at, static_cast<std::uint8_t>(width), static_cast<std::uint8_t>(inline_.height), pen, top);
     return;
   }
   const std::uint32_t index = pictures_->Add(inlineNumber_, width, inline_.height);
@@ -791,7 +792,7 @@ void PageDrawer::PlacePicture(const epub::SegmentItem& item) noexcept {
   } else {
     // Aligned across as the block's lines are. In a justified block, the drawer
     // places it where the lines start.
-    // An indentation gives way to a wide picture, as it does to a long word.
+    // A wide picture reduces the indentation, as a long first word does.
     const std::int32_t room = available - static_cast<std::int32_t>(width);
     const std::int32_t written = std::min(WrittenIndent(line), room);
     const std::int32_t over = room - written;

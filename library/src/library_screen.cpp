@@ -101,7 +101,7 @@ void LibraryScreen::Enter(bool open, std::uint16_t margin, bool hints, const Las
     drawDue_ = true;
     return;
   }
-  desk_.panel.UseOwnPictures(covers_.Bytes());
+  desk_.panel.UseBitmaps(covers_.Bytes());
   order_.Begin(first);
   index_.BeginOrder(order_);
   orderDue_ = true;
@@ -281,8 +281,9 @@ bool LibraryScreen::TitleStep() noexcept {
     if (title_.Step()) {
       return true;
     }
-    // Let the loop collect presses and follow the panel before starting
-    // a write and sync, even when the last read was fast.
+    // Saving the title writes to the card and syncs it, which can take long. So
+    // the save waits for a later turn, after the loop has collected presses and
+    // checked the panel.
     titles_ = Titles::kSave;
     return false;
   }
@@ -566,8 +567,8 @@ void LibraryScreen::BackgroundTurn(Background work, std::uint64_t now) noexcept 
         const bool visible = titleAt_ < rowsCount_;
         titles_ = Titles::kFind;
         TitleRead();
-        // Shaping the visible titles and making covers both borrow the title
-        // reader's workspace. Return it before yielding to the page.
+        // That was the last title the page needed. The text shaper and the
+        // covers work in the title reader's memory, so free it for them.
         if (visible && !PageNeedsTitles()) {
           title_.Release();
         }
@@ -680,8 +681,9 @@ void LibraryScreen::Tick() noexcept {
     return;
   }
   if (cycle_.SleepAsked() && cardWarning_ && (drawDue_ || !desk_.batteryEmpty)) {
-    // Leave the warning visible through sleep, even if sleep was already pending.
-    // Only the band of an empty battery goes over it, once the panel has shown it.
+    // Leave the warning visible through sleep, even if sleep was already
+    // pending. If the battery is empty, SleepStep() adds the band that says so,
+    // but only after the panel has shown the warning.
     if (drawDue_) {
       drawDue_ = false;
       Draw();

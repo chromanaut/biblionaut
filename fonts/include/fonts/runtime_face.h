@@ -302,7 +302,7 @@ class RunFaces final : public layout::RunFaceSource {
   bool Placeholder(draw::FaceId id, std::uint16_t pixels, draw::Glyph& glyph) noexcept override;
   // Before measuring any runs. The default borrows the three small
   // control slots and the viewer's page allocation. Larger profiles
-  // own their storage and leave the viewer's own pictures intact.
+  // own their storage and leave the viewer's memory for bitmaps alone.
   void Configure(std::size_t heapPsramBytes) noexcept;
   FontBudget Budget() const noexcept { return extra_ ? extra_->budget : FontBudget{}; }
   std::size_t PageBytes() const noexcept { return extra_ ? 0 : PageGlyphs::kBytes; }

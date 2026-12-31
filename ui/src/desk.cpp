@@ -53,7 +53,7 @@ bool Desk::ChooseFaces(std::uint16_t margin) noexcept {
 void Desk::Release() noexcept {
   panel.Clear();
   panel.UsePictureRows(nullptr);
-  panel.UseOwnPictures({});
+  panel.UseBitmaps({});
   fonts.ReleaseFaces();
   setting.Forget();
 }

@@ -74,7 +74,8 @@ For each target, the list below names the code that reads its input, and then wh
   The third reads the title, the author, and the cover alone, in no memory for the book's files.
   Where the first read the whole package file, the third succeeds, and each name that it gives is the first's.
   A cover that it finds is the first's too: the same entry of the ZIP file, with the same type and the same number among as many pictures.
-  Where the target builds the ZIP file, the third finds a cover wherever the first did, unless the package file has a `meta` after its first `item`: the metadata may then name the cover after the third has passed its picture.
+  If the target built the ZIP file and the first reading found a cover, the third reading finds a cover too, except in two kinds of package file.
+  A `meta` after the first `item` can name the cover after the third reading has passed its picture, and the target cannot search a file in UTF-16 for such a `meta`.
 
 - `toc` feeds its input to `epub::TocReader` one step at a time, twice, with a handler that may request no more entries.
 
@@ -96,7 +97,8 @@ For each target, the list below names the code that reads its input, and then wh
   `white-space` is one of its keywords, and those keywords, apart from `normal`, mean nothing else.
   `text-transform` is `none` or one of its keywords, and those keywords mean nothing else.
   `letter-spacing` is `normal` or a length that is not a percentage.
-  `visibility` is one of its keywords, of which `hidden` is also a border's line style and the others mean nothing else, and an `opacity` is 0 or 1.
+  `visibility` is one of its keywords, and those keywords mean nothing else, except that `hidden` is also a border's line style.
+  `CssReader` reports an `opacity` as 0 or 1.
   No declaration sets a property that only a cascade sets.
   A list of font families receives the family class of the first name in it that has one; the target finds that name by classifying each name separately.
   `CssReader`'s counts match what it reported.
@@ -126,7 +128,8 @@ For each target, the list below names the code that reads its input, and then wh
   - assigns a line height an amount of its own kind (a multiple or a length) and none of the other kind;
   - reports a first letter exactly where a rule sets something for one;
   - reports no quote for an element that is not shown or that it does not keep;
-  - hides an element by its `visibility` and its `opacity` exactly where the target's own computation does, and reports no mark for an element whose text is hidden and no line along one whose pictures are;
+  - hides an element with `visibility` or `opacity` exactly where the target's own computation does;
+  - reports no quotation mark for an element whose text is hidden, and no border line for an element whose pictures are hidden;
   - reports that an open element passes on to the elements inside it the same style that the stack reported for the element when it opened, and generates after its content the quote that the stack reported then;
   - reports the same for the document on the second walk.
 
@@ -135,15 +138,16 @@ For each target, the list below names the code that reads its input, and then wh
 
   - reports for each element what the style stack reports;
   - ends a block only where one is open and an element opens or closes, and begins one only where none is open;
-  - begins no block for white space, and always makes other text and a picture part of a block, unless they are inside an element whose display is `none` or the target finds that the book hides them in another way, where they are part of none;
-  - begins no block at a hidden `br`, but ends a line of an open block there;
+  - begins no block for white space;
+  - puts all other text and every picture in a block, except what is hidden, which it leaves out;
+  - begins no block at a hidden `br`, but ends the line there if a block is open;
   - assigns each block a record of a kind that exists, assigns every heading a level from 1 to 6 and no other block a level, and assigns no marker or first letter to a horizontal rule;
   - assigns outer items' markers only to a block with a marker of its own, at most three of them, and none that is none;
   - begins and ends an empty item's block as the item closes, where no block is open, as a list item's or a heading's block with a marker that is not none;
   - ends floated text only in a block that began with it;
   - assigns a block in a table cell spans of 1 to 255 and a table depth of 1 to 4, and assigns a block outside any cell no cell information;
   - shows no text inside a drawing (an `svg`), and lets no line end or rule inside one begin a block or end a line, while it shows a picture there as anywhere else;
-  - counts as left out exactly the drawings that the target finds had text that is more than white space, a line end, or a rule in them, or no picture, apart from what the book hides, where the target tells a drawing by its name itself, not through `IsDrawing()`;
+  - counts as left out exactly the drawings that contain text, a line end, or a rule, or that contain no picture (the target ignores white space and everything that the book hides, and recognizes an `svg` by its name, not with `IsDrawing()`);
   - marks a block as a note's text exactly where it begins inside a kept element that the target itself finds marked as a note;
   - does no more work in a call than `MostWorkFor()` allows.
 
@@ -319,8 +323,9 @@ For each target, the list below names the code that reads its input, and then wh
   Each step makes at most one read, of at most eight records, and reading writes nothing and leaves no file open.
   A row is known if and only if its book is the open one or a whole record names it, and then it shows what the first such record holds, which the target works out itself, with zlib's CRC-32.
   Where the listing's EPUB has another size, the row shows nothing of the record.
-  The index asks for a title if and only if the book has no record, or one of another EPUB, or one without a cover that other rules than the firmware's looked for, and it replaces such a record.
+  The index requests the title of a book, other than the open one, if and only if the book has no record, its record is from another EPUB, or its record has no cover and names another version of the cover rules (`epub::kCoverRules`).
   That holds from the moment that the index reports the rows as known.
+  When the target adds the title, the index replaces the old record.
   A row has a cover if and only if a record written from the same EPUB names a file that a row can show, and reading where it is costs one read and gives what the record holds.
   Each write changes one record or adds one, and afterward nothing is left to save.
   The new index also tells an order when each book was read, in one pass of eight records to a step, and each listed book has the latest number of the records with its name and its size.
@@ -385,7 +390,7 @@ For each target, the list below names the code that reads its input, and then wh
   The target queries at most 16 words, and none after the words before have cost 200,000 units of the hyphenator's work, because a table can make one word cost a million.
 
 - `paragraph` feeds its input to `layout::ParagraphSetter`: a paragraph's text in runs of up to eight styles, with line ends requested in it, on lines from 1 to 30,000 wide, measured in four ways.
-  The input can also have three of the styles stand for pictures among the words, whose text is then the byte that the pager passes for a picture (`ChapterPager::kPictureByte`), and can have a hyphen, and the end of a line inside a word, add more width the further into a piece of text they come.
+  The input can also have three of the styles stand for inline pictures, whose text is then the byte that the pager passes for a picture (`ChapterPager::kPictureByte`), and can have a hyphen, and the end of a line inside a word, add more width the further into a piece of text they come.
 
   A line that is said to cut a word shows no hyphen, has more of the word after it, and comes only from a paragraph in which the setter ended a line as a last resort.
   The setter finishes a paragraph in a number of calls that depends only on the paragraph's length.
@@ -409,8 +414,10 @@ For each target, the list below names the code that reads its input, and then wh
   The checks from here on apply to every input.
   No line that ends inside an address shows a hyphen, except at a soft hyphen.
   The lines are the same when the target offers the text all at once.
-  The target then lays out the paragraph once more with its indentation kept, and checks those lines in the same way.
-  An indentation is as wide as the spaces that the text has there or half the narrowest line, whichever is less, wherever the line's first word fits after it, and never wider.
+  The target then lays out the paragraph again with `ParagraphSettings::keepsIndent` set.
+  It repeats all of these checks except two: that a line cuts a word only as a last resort, and that the lines are the same when the target offers the text all at once.
+  An indentation is never wider than the spaces that the text has there, or than half the narrowest line.
+  It is exactly as wide as the smaller of the two if the line's first word fits after it.
 
 - `face_measure` feeds its input to `layout::FaceMeasure` and `layout::GlyphRun`, in faces built for the target that kern and form ligatures.
   The input is a stretch of text in one of four styles, and the target cuts it into pieces at each zero byte in the input.
@@ -435,11 +442,11 @@ For each target, the list below names the code that reads its input, and then wh
   Every width is a whole number of pixels, and nothing is written past the pieces that were requested.
   A caller that requests no line ends receives the same widths and hyphens, and the last piece's line end is 0.
   The widths of a stretch's pieces add up to the whole when the stretch is cut only between its glyphs.
-  The target also measures the text in a style that stands for a picture among the words, as wide as the input's first byte makes it.
+  The target also measures the text in a style that stands for an inline picture, as wide as the input's first byte makes it.
   Each piece is then as wide as one picture for each of its bytes that does not continue a character, up to the widest width there is, with no hyphen and nothing added at a line's end.
 
 - `line_placer` feeds its input to `layout::LinePlacer`, in faces built for the target that kern and form ligatures.
-  The input is a line's text in three styles, each with or without letter spacing, and in styles that stand for pictures among the words, which the target passes to the placer in pieces, with marks that change every few bytes.
+  The input is a line's text in three styles, each with or without letter spacing, and in styles that stand for inline pictures, which the target passes to the placer in pieces, with marks that change every few bytes.
   The input also decides whether the line is justified, whether it shows a hyphen, and whether the faces include the fallback face.
 
   The line ends where the widths that the measure finds for its parts add up to:
@@ -451,11 +458,13 @@ For each target, the list below names the code that reads its input, and then wh
 
   The pen never moves back, and no glyph with an advance lies past the line's end.
   The placer reports each glyph with an advance at the pen and at its style's vertical position.
-  The faces have combining marks with no advance: above, below, and through a letter, and over two.
-  The placer reports such a mark at the pen too, or with its middle within the columns of the letter right before it in its style, give or take the slant of an italic, and, unless the mark goes through the letter, clear of the letter's rows and of those of the marks already on it.
+  The faces also have combining marks with no advance, which go above, below, or through a letter, or over two letters.
+  The placer reports such a mark at the pen, or moves it onto the letter directly before it in the same style.
+  If the placer moves the mark sideways, the middle of the mark is within the letter's columns, allowing for the slant of an italic.
+  A moved mark clears the rows of the letter and of the marks already on it, unless it goes through the letter.
   The placer reports the same glyphs at the same positions however the text is cut into pieces.
   The placer reports every pen move, from the line's start to its end, each starting where the previous one ended.
-  A glyph's move comes after the glyph, from the position where the placer reported the pen if the glyph has an advance.
+  A glyph's move comes after the glyph, and starts at the pen position that the placer reported for it if the glyph has an advance.
   A picture's move comes after the picture, from the position where the placer reported it, and is as far as the picture is wide.
   The moves over spaces add up to the spaces and the extra width.
   Each move has its style's rise, none for a picture, and the moves and the pictures are the same however the text is cut.
@@ -529,7 +538,7 @@ For each target, the list below names the code that reads its input, and then wh
 
 - `chapter_pager` feeds its input to `layout::ChapterPager`.
   Either the target writes a chapter from what the input describes and lays it out in pages, or it reads the input's own bytes as a segment and lays them out in pages.
-  A chapter that the target writes has blocks with their own page-break requests and lengths, drop caps, text, styles, pictures, and runs of small blocks, and blocks that keep their spaces as written.
+  A chapter that the target writes has blocks with their own page-break requests and lengths, blocks that keep their white space as written, drop caps, text, styles, pictures, and runs of small blocks.
   The target lays it out with as few records for a page's lines, entries for the page chooser, and nodes for the line breaker as the input specifies.
   It lends some of the paragraphs that the pager offers a second measure with the same widths, which must change no line and no page.
 
@@ -537,10 +546,10 @@ For each target, the list below names the code that reads its input, and then wh
   For a chapter that the target wrote:
 
   - every piece of work ends `kOk`;
-  - a block's lines are the lines that the setter produces from the block's whole text, each with the height, the space above, and the marks that its block and the previous block assign it, and with its indentation where the block keeps its spaces as written;
+  - a block's lines are the lines that the setter produces from the block's whole text, with the same indentation, and each with the height, the space above, and the marks that its block and the previous block assign it;
   - where the target's rules assign a block a drop cap, the lines are those of the rest of its text, and the lines beside the drop cap are narrower, marked, and kept together;
   - a picture that comes first in a block whose record states a drop cap is that drop cap where the target's rules drop it, and is laid out as any other picture where they do not;
-  - a large picture among the words stands on a line of its own, as high as the target's rules make it, with the line before it ended, and a small one stays among the words, as wide as the target's rules make it;
+  - a large inline picture stands on a line of its own, as high as the target's rules make it, with the line before it ended, and a small one stays in its line of text, as wide as the target's rules make it;
   - the page down from a line, the page up to a line, and the page around a position consist of the lines that summing heights over the whole chapter selects, each at the position that the sum yields;
   - a page with more lines than there are records ends, or begins, where the records run out, and reports that it did;
   - paging down from the first line, each page begins where the previous one ended;

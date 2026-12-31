@@ -142,7 +142,7 @@
 // The hyphen shown where a line ends inside a word is the style's U+2010,
 // or its hyphen-minus if it has none.
 //
-// A style that stands for a picture among the words (PictureStyle(),
+// A style that stands for an inline picture (PictureStyle(),
 // layout/paragraph_setter.h) has no face and no rise. The measure counts its
 // text as pictures as wide as the style states, which the caller makes a whole
 // number of pixels, with no kerning on either side, no hyphen and nothing added

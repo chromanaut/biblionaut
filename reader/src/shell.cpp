@@ -15,6 +15,7 @@
 #include "reader/library_index.h"
 #include "reader/library_stats.h"
 #include "reader/library_tabs.h"
+#include "reader/reading_stats.h"
 #include "reader/settings_screen.h"
 #include "ui/screen_input.h"
 
@@ -125,8 +126,19 @@ void Shell::EnterTab(LibraryTab tab, bool touch) noexcept {
     return;
   }
   view_ = View::kSettings;
-  const auto stats = tab == LibraryTab::kStats ? book_.LibraryStatistics() : LibraryStats{};
+  const auto stats = tab == LibraryTab::kStats ? LoadLibraryStats() : LibraryStats{};
   settingsScreen_->Enter(book_.MenuMargin(), touch, book_.ButtonRow(), tab, stats);
+}
+
+LibraryStats Shell::LoadLibraryStats() noexcept {
+  ReadingStats* const stats = book_.SharedStatistics();
+  if (stats == nullptr) {
+    return {};
+  }
+  if (!shelf_.ReadStats(*stats)) {
+    return LibraryStats::ReadFailed();
+  }
+  return {*stats, clock_.NowUs(), &shelf_};
 }
 
 void Shell::TellLibraryOpenBook() noexcept {

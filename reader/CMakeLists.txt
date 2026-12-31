@@ -10,11 +10,12 @@
 #
 # The reader is two libraries, and both have their headers in include/reader.
 # bn_reader_base holds the pieces that need no screen: the importer, the book
-# shelf and the library's index, the search for a page, the settings and the
-# reading statistics. It does not link ui, so a file of it that includes a
-# header of ui, or a header of a screen, does not compile. A file that needs
-# one belongs in bn_reader, below. A few headers of bn_reader include nothing
-# of ui, so tests/CMakeLists.txt also links bn_reader_base without bn_reader.
+# shelf and the library's index, the search for a page, a page's pictures, the
+# settings, and the reading statistics. It does not link ui, so a file of it
+# that includes a header of ui, or a header of a screen, does not compile. A
+# file that needs one belongs in bn_reader, below. A few headers of bn_reader
+# include nothing of ui, so tests/CMakeLists.txt also links bn_reader_base
+# without bn_reader.
 add_library(bn_reader_base STATIC
   src/battery_level.cpp
   src/card_paths.cpp
@@ -44,6 +45,7 @@ add_library(bn_reader_base STATIC
   src/page_index.cpp
   src/page_finder.cpp
   src/page_history.cpp
+  src/page_pictures.cpp
   src/workspace.cpp
   src/section_pages.cpp
   src/page_route.cpp
@@ -119,12 +121,12 @@ add_library(bn_reader STATIC
   src/library_cover.cpp
   src/library_covers.cpp
   src/library_screen.cpp
+  src/library_stats.cpp
   src/license_page.cpp
   src/page_chrome.cpp
   src/page_drawer.cpp
   src/page_memory.cpp
   src/workspace_sizes.cpp
-  src/page_pictures.cpp
   src/page_preparation.cpp
   src/panel_recovery.cpp
   src/pattern_viewer.cpp
@@ -133,6 +135,7 @@ add_library(bn_reader STATIC
   src/settings_screen.cpp
   src/shell.cpp
   src/sleep_drawer.cpp
+  src/stats_rows.cpp
   src/version.cpp
   src/viewer_diagnostics.cpp
   src/viewer_menu.cpp

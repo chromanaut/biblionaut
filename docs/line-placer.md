@@ -16,8 +16,8 @@ The book viewer draws its pages and its menus with it ([The book viewer](book-vi
   Everything is in whole pixels.
   So two letters are the same distance apart here as anywhere else, and a line of words ends where the measure told the setter it would end.
 - **Nothing is kerned across** a space, a change of style, or a character that is not drawn, just as the measure kerns nothing across them.
-- **A space, a tab or a carriage return** advances the pen by the width of a space in its own style, and a run of them is one place between words, as the setter counts it.
-- **Text with letter spacing** (`FaceMeasure::SetLetterSpacing()`) has it after each character, each space and the hyphen, as the measure counts it ([The face setting](face-setting.md#letter-spacing)).
+- **A space, a tab, or a carriage return** advances the pen by the width of a space in its own style, and a run of them is one place between words, as the setter counts it.
+- **Text with letter spacing** (`FaceMeasure::SetLetterSpacing()`) has it after each character, each space, and the hyphen, as the measure counts it ([The face setting](face-setting.md#letter-spacing)).
   The last character of a line has it too, so a justified line of such text ends that far short of the right edge.
 - **The extra width that justifies a line goes to those places.**
   Each place receives the same amount, and as many places as there are pixels still left over receive one more pixel each.
@@ -64,7 +64,7 @@ The book viewer draws its pages and its menus with it ([The book viewer](book-vi
 The unit tests pass the placer faces written for them, with letters that are kerned and that form ligatures.
 They check that the pen goes where the faces put it:
 - for each glyph;
-- across spaces, styles and characters that are not drawn;
+- across spaces, styles, and characters that are not drawn;
 - with the text in pieces;
 - with a hyphen;
 - with every amount of justification spread over every number of places;
@@ -72,7 +72,7 @@ They check that the pen goes where the faces put it:
 - in a stretch too long to be one;
 - past a picture among the words, alone, two side by side, after letters it is not kerned with, with justification before it, with marks, at a line's end with no hyphen, and with bytes after it that continue a character.
 
-They also check that the movements the placer reports match where the pen goes, with their styles, rises and marks, including a ligature's movements and the hyphen's.
-One test lays out four hundred paragraphs of words that are kerned, form ligatures and are hyphenated, in two styles, half of them with letter spacing and with pictures among the words, with the paragraph setter, and checks that every line's glyphs and pictures end where the setter computed that the line would end.
+They also check that the movements the placer reports match where the pen goes, with their styles, rises, and marks, including a ligature's movements and the hyphen's.
+One test lays out four hundred paragraphs of words that are kerned, form ligatures, and are hyphenated, in two styles, half of them with letter spacing and with pictures among the words, with the paragraph setter, and checks that every line's glyphs and pictures end where the setter computed that the line would end.
 Some of the words have a hyphen-minus that the face kerns with the letter after it, so that some lines end after it with nothing shown.
 The fuzz target `line_placer` ([Fuzzing](fuzzing.md)) checks the placer against the measure for any bytes at all.

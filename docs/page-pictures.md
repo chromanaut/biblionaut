@@ -11,8 +11,8 @@ It records only where each picture is in the book's EPUB ([The bundle](bundle.md
 So `PagePictures` reads a picture that the cache does not have from the EPUB.
 The viewer gives it the path of the book's EPUB, which the [book shelf](book-shelf.md) listed.
 `PagePictures` uses the file at that path as the EPUB if its length is the EPUB length that the bundle records, and its ZIP directory has the checksum that the bundle records; otherwise it does not show the pictures that the cache does not have.
-`PagePictures` does not check the file's last-modified time: a bundle made on a computer records the computer's time for its EPUB, which a card's file system stores in another form, and the directory's checksum covers the name, size and checksum of every file in the EPUB.
-With a reserved [reader workspace](import-memory.md), finishing or abandoning a page releases the ZIP window, entry reader and maker for use by the section counter.
+`PagePictures` does not check the file's last-modified time: a bundle made on a computer records the computer's time for its EPUB, which a card's file system stores in another form, and the directory's checksum covers the name, size, and checksum of every file in the EPUB.
+With a reserved [reader workspace](import-memory.md), finishing or abandoning a page releases the ZIP window, entry reader, and maker for use by the section counter.
 The drawing maker can also use the ZIP window until decoding finishes.
 It checks the file once, a step at a time, and lists no folder.
 For the [library](library-cover.md), `PagePictures` can also make the cover of a book that has no bundle: `Book()` then takes an `EpubCover` (`reader/epub_cover.h`), which holds what a bundle would record of that one picture and of the EPUB.
@@ -108,13 +108,13 @@ If `PagePictures` cannot open that file, it leaves the drawing blank.
   - a file that is not a picture, or is not in the book;
   - a picture whose EPUB it cannot find;
   - a picture with more pixels than the picture maker accepts, which would take minutes ([Making a picture](pictures.md#making-a-picture));
-  - a picture that the JPEG, PNG or GIF reader stops on, among them an interlaced PNG or GIF;
+  - a picture that the JPEG, PNG, or GIF reader stops on, among them an interlaced PNG or GIF;
   - a picture that the cache rejects.
 
   For each of these, `PagePictures` returns no rows, so the glyph panel leaves the picture's space blank, and `Note()` returns what happened to the picture, in the words that the book viewer's log line for each picture uses ([How it works a turn at a time](book-viewer.md#how-it-works-a-turn-at-a-time)).
 - **Abandoned pages**: if the viewer abandons a page while `PagePictures` is making its pictures, the picture in progress stays unfinished in the cache.
   No search finds it, so `PagePictures` makes it again when a page next needs it.
-- **The book's file of pictures**: the cache keeps the file open from page to page, and `PagePictures` closes it when another book opens, when no book is open and when it frees its memory.
+- **The book's file of pictures**: the cache keeps the file open from page to page, and `PagePictures` closes it when another book opens, when no book is open, and when it frees its memory.
   When a page's pictures are done with, `PagePictures` also closes a file that the cache has open for writing, because a card can jump about in a large file quickly only while it is open for reading ([The picture cache](picture-cache.md#the-open-file)).
 
 ## Memory and work
@@ -123,7 +123,7 @@ If `PagePictures` cannot open that file, it leaves the drawing blank.
 It stops at the deadline or when the worker has a batch and the next buffer is full or the image has ended.
 A busy executor leaves the caller to advance the batch locally.
 The viewer can wait for a wakeup only when the executor accepted the batch and promises to wake it.
-The current page, a page drawn ahead and the sleep cover all use the same rule.
+The current page, a page drawn ahead, and the sleep cover all use the same rule.
 
 Reading a page's pictures from the cache allocates about 4.5 KB: the buffer in which the cache gathers its sectors into 4 KB reads, and one row in the cache's format.
 Making a picture that the cache does not have allocates about 106 KB more:
@@ -140,7 +140,7 @@ The [reader workspace](import-memory.md) reserves the buffers for both reading a
 The 4 KiB EPUB file block shares a separate allocation with the character set that the importer needs while the picture buffers are free.
 Other callers allocate the buffers on the heap.
 On a device where the importer's memory does not fit beside these buffers, the viewer has `PagePictures` free them while it imports a chapter or makes a book's bundle, and `PagePictures` allocates them again when it next needs them.
-The room for rows is enough for a 4:2:0 JPEG twice as wide as the page, and at least 16 KB: 16,384 bytes on an X4, 16,896 on an X3, 17,408 on a T5 and 27,136 on a page 684 pixels wide.
+The room for rows is enough for a 4:2:0 JPEG twice as wide as the page, and at least 16 KB: 16,384 bytes on an X4, 16,896 on an X3, 17,408 on a T5, and 27,136 on a page 684 pixels wide.
 On that last page a drawing as high as the page determines the size, and on the others the JPEG does.
 A wider JPEG is at least as wide as the page at half its size, so the picture maker never has to read a 4:2:0 JPEG smaller than the page shows it.
 It reads any other JPEG whose rows do not fit at a smaller size, and enlarges it ([Making a picture](pictures.md#making-a-picture)).
@@ -158,7 +158,7 @@ A step does one of these:
 
 The copy uses memory that `PagePictures` already has, and costs a read of the whole entry and a write of the whole file before the picture maker begins.
 For a picture made from a copy, the viewer reports on a separate line how long the copying took and how many scans the JPEG reader decoded and left out ([The book viewer](book-viewer.md)).
-The step that finishes reading a picture's header also begins storing the picture, for which the cache opens the book's file for writing and searches it: a read of the file's header, one of a list's entry and at most eight of a picture's header ([The picture cache](picture-cache.md#the-file)).
+The step that finishes reading a picture's header also begins storing the picture, for which the cache opens the book's file for writing and searches it: a read of the file's header, one of a list's entry, and at most eight of a picture's header ([The picture cache](picture-cache.md#the-file)).
 For the first picture of a book, it makes the file in that step instead, which writes 1 KB, or up to 16.5 KB for a book of thousands of pictures.
 
 The object occupies 2,600 bytes on the device, 240 of them the picture cache and 176 the record that the page's own pictures share while it makes each one, and its code 15.5 KB.
@@ -166,7 +166,7 @@ The record of each of the page's own pictures takes 20 bytes at the end of the p
 
 ## Tests
 
-The unit tests build books whose pictures are PNG, GIF, JPEG and SVG files in an EPUB, with their bundles, and check:
+The unit tests build books whose pictures are PNG, GIF, JPEG, and SVG files in an EPUB, with their bundles, and check:
 
 - that `PagePictures` makes a picture from its book's EPUB and returns it row by row as the levels it was made from, for a PNG and for a GIF;
 - that it uses the EPUB even though the EPUB's file was written at another time;
@@ -198,7 +198,7 @@ The unit tests build books whose pictures are PNG, GIF, JPEG and SVG files in an
 - that it searches the cache for a picture once, however often the panel reads it;
 - that it makes a drawing, in memory or from a recording, with the ink of the drawing rendered in one strip, stores it, and makes a small one among the words in the page's own bytes;
 - that it removes a drawing's recording when the drawing is made or its caller abandons the page, and stores no drawing whose entry has the wrong checksum;
-- that the first scan suffices when the copy cannot be opened or written, the cache takes the last file handle or the JPEG is too large to copy;
+- that the first scan suffices when the copy cannot be opened or written, the cache takes the last file handle, or the JPEG is too large to copy;
 - that a box or an own picture whose copy failed is made again on the next visit, from every scan once the card takes the copy, and that the cache keeps a JPEG too large to copy.
 
 ```

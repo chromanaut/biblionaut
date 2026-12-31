@@ -1,6 +1,6 @@
 # The library's index
 
-`reader::LibraryIndex` (`reader/library_index.h`) keeps what the [library](screens.md#the-library) shows of each book: its title, its author and how much of it has been read.
+`reader::LibraryIndex` (`reader/library_index.h`) keeps what the [library](screens.md#the-library) shows of each book: its title, its author, and how much of it has been read.
 It keeps them in one file on the card, `/.biblionaut/library`, so that the library can fill a page of rows without opening each book's own files.
 A book has a record once the library has shown it.
 The first time, the library reads the title and the author of a book that has never been opened from its EPUB, and finds its cover there ([The title of a book that has not been opened](title-reader.md)).
@@ -105,7 +105,7 @@ Each is a slot (`core/slot_file.h`, [Storage](storage.md)), so a power loss whil
 
 Numbers are little-endian.
 A record that is not whole, or that holds a length or a percentage out of range, is a free place, and the next new book takes it.
-The 32 bytes for the cover are zeros where the book has none that a row can show, and the index ignores them where they name no JPEG, PNG or GIF file of the EPUB.
+The 32 bytes for the cover are zeros where the book has none that a row can show, and the index ignores them where they name no JPEG, PNG, or GIF file of the EPUB.
 The index finds a book by its file name, and takes no account of the case of ASCII letters, as the card does not.
 Where two records name one book, it uses the first.
 

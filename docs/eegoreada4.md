@@ -1,11 +1,11 @@
 # The Eegoread A4 and A4 Lite
 
-Eegoread's A4 and A4 Lite are readers with a 768 by 552 panel, an ESP32-S3 with 16 MB of flash and 8 MB of PSRAM, a battery, a card slot, a touch panel and three keys.
+Eegoread's A4 and A4 Lite are readers with a 768 by 552 panel, an ESP32-S3 with 16 MB of flash and 8 MB of PSRAM, a battery, a card slot, a touch panel, and three keys.
 The two are one board: the A4 has a front light, and the Lite has none.
 One firmware, built as a separate board, runs on both: `tools/idf --board eegoreada4` ([Other boards](building.md#other-boards)).
 Its code is in `hw/eegoreada4`.
 
-The firmware drives the panel, the card, the three keys, the battery as its gauge measures it, switching off, the diagnostic stream, crash reports and the fonts partition.
+The firmware drives the panel, the card, the three keys, the battery as its gauge measures it, switching off, the diagnostic stream, crash reports, and the fonts partition.
 Both models support [single-finger touch and the Home sensor](#touch) alongside the three keys.
 
 The maker publishes no schematic.
@@ -20,7 +20,7 @@ BN_DEVICE=a4 ./build/window/app/desktop/biblionaut-desktop --window
 BN_DEVICE=a4lite ./build/window/app/desktop/biblionaut-desktop --window
 ```
 
-Click or drag on the page to simulate a finger, or click Up, Down and Power on the edges.
+Click or drag on the page to simulate a finger, or click Up, Down, and Power on the edges.
 The window shows the whole 552 by 768 rectangle, including the corners the housing covers.
 The reader uses the same 64-pixel corner radius for layout as the hardware.
 The desktop omits the Home sensor and the A4's front light.
@@ -44,12 +44,12 @@ On other pins:
 | 5, 7 | Up and Down, low while the key is down |
 | 8 | Power, high while the key is down |
 | 6 | The card's power, on while low; on an older unit, the battery's divider ([Two kinds of unit](#two-kinds-of-unit)) |
-| 38, 39, 40, 47 | The card's SPI bus: MOSI, the clock, MISO and select |
+| 38, 39, 40, 47 | The card's SPI bus: MOSI, the clock, MISO, and select |
 | 10 | The battery's voltage, divided, on a unit without a gauge |
 | 11 | High while the battery charges |
 | 12 | High enables the light's driver |
 | 3, 9 | The touch controller's reset and its interrupt |
-| 42, 45, 21, 14, 13, 41 | The panel's SPI bus: the clock, data, select, data or command, reset and BUSY |
+| 42, 45, 21, 14, 13, 41 | The panel's SPI bus: the clock, data, select, data or command, reset, and BUSY |
 
 ## Two kinds of unit
 
@@ -96,7 +96,7 @@ tools/idf --board eegoreada4 -DBN_BOOK_VIEWER=ON build
 The [usual setup for fonts and books](book-viewer.md) still applies.
 
 The build downloads `gslx680-a4-v0.2.1.tar.gz` from [gslx680-lab v0.2.1](https://github.com/chromanaut/gslx680-lab/releases/tag/v0.2.1) through the shared download cache.
-It verifies the archive, assembles `combined.s` and packs the instructions into 22 pages (`app/firmware/pack_gslx680.py`).
+It verifies the archive, assembles `combined.s`, and packs the instructions into 22 pages (`app/firmware/pack_gslx680.py`).
 The build checks the SHA-256 hash of the 2,838 packed bytes against the hash published with the release (`app/firmware/gslx680.cmake`).
 The program goes in the application image.
 No manufacturer backup or separate flash partition is needed.
@@ -131,7 +131,7 @@ The Lite senses the same spot without a mark and opens the menu on release even 
 The program reports up to two screen contacts and Home independently.
 The reader follows one finger and maps the upright 640 by 896 sensor grid to thousandths of the page.
 This mapping is provisional, especially near the edges.
-If a second finger joins, the ID changes, the controller cancels tracking or a finger slides between the screen and bezel, the reader cancels any pending tap or hold and waits for all contacts to clear.
+If a second finger joins, the ID changes, the controller cancels tracking, or a finger slides between the screen and bezel, the reader cancels any pending tap or hold and waits for all contacts to clear.
 Page turns that already started when the first finger landed still finish.
 
 ## Power
@@ -190,7 +190,7 @@ It differs in these:
 - **The controller's memory has 600 rows,** of which the glass shows the first 552.
   When it starts the panel, the driver fills all 600 rows of both planes with white; it writes only the first 552 after that.
 - **A fast refresh** lasts 18 frames.
-  For 16 frames it drives changed pixels toward their new color, reinforces black and leaves white alone.
+  For 16 frames it drives changed pixels toward their new color, reinforces black, and leaves white alone.
   The final two frames let the panel rest.
 - **A half refresh** lasts 62 frames, which drive every pixel away from its new color and then back toward it.
   Its tables are the maker's for a pixel that keeps its color, applied to every pixel, so it depends on the new image alone, as `PlanePanel` requires of a half refresh.
@@ -198,7 +198,7 @@ It differs in these:
   Where a page of text was before, a large black area drawn by a half refresh shows the text faintly.
 - **A full refresh** lasts 118 frames: before the half refresh's frames, it drives every pixel to the other color and back, 24 frames each way.
   On an A4 Lite, it left no trace of a page of text in a large black area.
-- **The gray pass** follows a fast, half or full refresh that needs grays, and lasts six frames.
+- **The gray pass** follows a fast, half, or full refresh that needs grays, and lasts six frames.
   The refresh before it draws both grays as black.
   The pass drives light gray toward white for all six frames and dark gray for the first three ([The grays](#the-grays)), and leaves other pixels alone.
 - **The edge around the picture** is driven by a half or a full refresh as a pixel that goes from black to white, and left alone by a fast refresh and the gray pass.
@@ -229,7 +229,7 @@ The driver sets each gray by how long it drives a black pixel toward white: 3 fr
 
 The counts come from photographs of an A4 and an A4 Lite that showed patches driven for different numbers of frames.
 Each patch was drawn as a page turn draws it, with a fast refresh to black and the gray pass 72 ms later.
-Beside them were patches of black and white pixels, a quarter, half and three quarters of them white, which show how much the camera and the layers over the panel change the brightness.
+Beside them were patches of black and white pixels, a quarter, half, and three quarters of them white, which show how much the camera and the layers over the panel change the brightness.
 Compared with those, on a scale from the reader's own black (0%) to its white (100%):
 
 | Gray | Frames | A4 | A4 Lite |
@@ -295,7 +295,7 @@ The [interrupt status register](https://www.ti.com/lit/ds/symlink/lm3630a.pdf#pa
 On the A4 it can report overvoltage on waking with both outputs off, then overvoltage or overcurrent when both banks start.
 The firmware checks the first event before enabling the banks and waits 35 ms to check the second because the dimmest setting can take longer to start.
 Each flag must clear on the next read, and a further check 15 ms later must still be clear.
-A repeated flag, any other fault, a failed transfer or an unexpected readback cuts power to the light.
+A repeated flag, any other fault, a failed transfer, or an unexpected readback cuts power to the light.
 Turning the light off or putting the reader to sleep lowers GPIO12 even when USB power keeps the board awake.
 
 ## Light sleep while reading
@@ -316,7 +316,7 @@ The keys' timer, which is due as soon as the chip wakes, then has the touch task
 It does so too where a pulse began as the chip woke, whose edge the chip did not see.
 The authors of the controller's program [woke an A4 Lite from light sleep](https://github.com/chromanaut/gslx680-lab/blob/v0.2.1/REVERSE_ENGINEERING.md#light-sleep-and-gpio9) with this pin, in a firmware that did nothing else.
 
-A finger on the glass, a key that is down or changing, and the loading of the controller's program keep the chip awake, so the readings of a swipe, a drag or a hold come as often as before.
+A finger on the glass, a key that is down or changing, and the loading of the controller's program keep the chip awake, so the readings of a swipe, a drag, or a hold come as often as before.
 
 While the chip sleeps, ESP-IDF switches its pins off, apart from those that the firmware keeps as they are:
 
@@ -328,8 +328,8 @@ While the chip sleeps, ESP-IDF switches its pins off, apart from those that the 
 - GPIO9, which wakes the chip.
 - GPIO12, the front light's enable.
   The LM3630A keeps the light as it was set for as long as the line stays high, so the light stays on through light sleep and needs nothing else from the chip.
-- The card's select, data-out and clock lines.
-- The panel's select, data-out, clock, data-or-command and reset lines.
+- The card's select, data-out, and clock lines.
+- The panel's select, data-out, clock, data-or-command, and reset lines.
 
 An input left on can restart the chip as it wakes, so the firmware switches the keys and GPIO11 off like the other pins, but keeps their pull-ups and pull-downs on.
 
@@ -347,7 +347,7 @@ Switch the device off and on in that case: it stays awake for the first minute a
 ## The startup report
 
 After the line that names the firmware, it prints on the console what it found on the board (`SayEegoreadA4Board()`, `hw/eegoreada4/board.h`).
-The lines that every board's report has (the addresses that answer, the clock and the PSRAM) come from `hw/esp32/bring_up.h` and `hw/esp32/board_clock.h`.
+The lines that every board's report has (the addresses that answer, the clock, and the PSRAM) come from `hw/esp32/bring_up.h` and `hw/esp32/board_clock.h`.
 It prints:
 
 - which addresses answer on I2C;

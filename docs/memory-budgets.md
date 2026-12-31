@@ -1,6 +1,6 @@
 # Import memory budgets
 
-`epub/memory_budget.h` sets how much memory an import provides to each of the three readers that a book can outgrow: the package reader, the XML parser and the table of a book's rules.
+`epub/memory_budget.h` sets how much memory an import provides to each of the three readers that a book can outgrow: the package reader, the XML parser, and the table of a book's rules.
 A device with PSRAM has far more memory to spare than a device without it, so each kind of device has its own budget.
 A book that is too big for one budget may still import whole under the other.
 A book with more rules than its table holds still imports whole under either, as long as the table holds the rules that each chapter can use ([Importing a chapter](chapter-import.md#more-rules-than-the-table-has-room-for)).
@@ -37,7 +37,7 @@ A device's budget depends on the memory it has, not on its name or its chip: an 
   A new board with PSRAM receives the larger budget with no change to `BudgetForPsram()`, once its build configures PSRAM as the S3's build does.
 - **In the desktop application**, the amount is the PSRAM of the simulated device (`heapPsramBytes` in `hw/desktop/device_profile.h`): none on the X4 or the X3, and 8 MB on the T5, both A4 models and the Metalio E-Ink 4 ([The panel and the buttons](panel-and-buttons.md)).
 - **In `bn-bundle` and `bn-epub`**, the amount is the PSRAM of the device that `BN_DEVICE` names, which the tools look up in their own table (`tools/support/device_budget.h`).
-  The T5, both A4 models and the Metalio E-Ink 4 have 8 MB, and the X4, the X3 and any unknown name have none.
+  The T5, both A4 models and the Metalio E-Ink 4 have 8 MB, and the X4, the X3, and any unknown name have none.
   So `bn-bundle` rejects what that device rejects, and `bn-epub` provides its package reader with as much memory as the device's importer does, the lent memory included:
 
 ```

@@ -38,6 +38,6 @@ Check the decoder warnings and stream loss counters too.
 A lost turn record can hide a slow turn.
 
 Add `--out run.json` and locate the same boot and start time to inspect the timeline.
-Use that view for work on other tasks, panel refreshes spanning several turns and time from a button press to the visible page.
+Use that view for work on other tasks, panel refreshes spanning several turns, and time from a button press to the visible page.
 The report measures elapsed time and cannot establish which operation caused a delay.
 It can run alongside [timing summaries](trace-summary.md) and [page memory reports](trace-memory.md).

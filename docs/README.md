@@ -5,26 +5,26 @@ New to Biblionaut?
 To change the code, start with the [architecture](architecture.md) and the [local checks](checks.md#run-checks-locally).
 
 Each guide covers one part of Biblionaut: what it does, what it cannot do and why, and how to run its tool or check.
-The example output in a guide comes from one run, so your timings, counts and checksums can differ.
+The example output in a guide comes from one run, so your timings, counts, and checksums can differ.
 
 ## Reading
 
 <img src="images/brand/reader.svg" width="112" align="right" alt="An astronaut reading on a stack of books">
 
-How to use the reader, and how it lays out, draws and turns pages.
+How to use the reader, and how it lays out, draws, and turns pages.
 
 ### Using the reader
 
-- [Opening books, controls and troubleshooting](book-viewer.md)
-- [Contents, text settings, lighting and sleep options](book-menu.md)
+- [Opening books, controls, and troubleshooting](book-viewer.md)
+- [Contents, text settings, lighting, and sleep options](book-menu.md)
 - [The table of contents in the book's menu](menu-contents.md)
 - [Saved settings](settings.md)
 - [Reading positions](place-file.md)
 - [Reading limits and error messages](limits.md)
 
-### Typography, layout and pagination
+### Typography, layout, and pagination
 
-- [Fonts, presets and the fonts partition](fonts.md)
+- [Fonts, presets, and the fonts partition](fonts.md)
 - [Drawing glyphs from font files on a device](render-check.md)
 - [The glyph store, drawn glyphs kept in flash](glyph-store.md)
 - [Choosing a typeface for each run of text](face-setting.md)
@@ -36,10 +36,10 @@ How to use the reader, and how it lays out, draws and turns pages.
 - [Glyph placement](line-placer.md)
 - [Inspecting and rendering pages with `bn-pages`](pages.md)
 
-### Input, menus and page turns
+### Input, menus, and page turns
 
 - [Button mappings and menus](menus.md)
-- [Presses, taps and swipes](screen-input.md)
+- [Presses, taps, and swipes](screen-input.md)
 - [Sliders and options](controls.md)
 - [Text on interface screens](screen-text.md)
 - [The parts of interface screens and their sizes](page-parts.md)
@@ -60,12 +60,12 @@ How to use the reader, and how it lays out, draws and turns pages.
 - [Putting the reader to sleep](viewer-sleep.md)
 - [The tour of the books](book-tour.md)
 
-### Drawing pages, text and illustrations
+### Drawing pages, text, and illustrations
 
 - [Page drawing](page-drawer.md)
 - [Pictures on a page](page-pictures.md)
 - [Sleep screen drawing](sleep-drawer.md)
-- [PNG, JPEG and GIF decoding, scaling and dithering](pictures.md)
+- [PNG, JPEG, and GIF decoding, scaling, and dithering](pictures.md)
 - [Picture cache](picture-cache.md)
 - [SVG drawing](svg.md)
 - [Drawing spool](drawing-spool.md)
@@ -80,7 +80,7 @@ How the library lists the books on the card, and how the reader prepares an EPUB
 ### The library screen
 
 - [Library and screens](screens.md)
-- [Titles, authors and progress in the library](library-index.md)
+- [Titles, authors, and progress in the library](library-index.md)
 - [The title of a book that has not been opened](title-reader.md)
 - [Covers in the library](library-cover.md)
 - [Book shelf and file lookup](book-shelf.md)
@@ -123,13 +123,13 @@ How the library lists the books on the card, and how the reader prepares an EPUB
 
 How to build and install Biblionaut, what works on each device, and how to test a change.
 
-### Development, tools and testing
+### Development, tools, and testing
 
-- [Building the simulator, host tools and firmware](building.md)
+- [Building the simulator, host tools, and firmware](building.md)
 - [Architecture and source tree](architecture.md)
 - [Command-line tools and scripts](tools.md)
 - [Local checks and CI](checks.md)
-- [Diagnostics, traces and crash reports](diagnostics.md)
+- [Diagnostics, traces, and crash reports](diagnostics.md)
 - [Measuring application turns](turn-timing.md)
 - [Measuring responsiveness on the X4](x4-responsiveness.md)
 - [Timing work in the book viewer](viewer-work-timing.md)
@@ -144,12 +144,12 @@ How to build and install Biblionaut, what works on each device, and how to test 
 - [Import and layout costs](costs.md)
 - [Rendered pages and screen comparisons](drawn-pages.md)
 
-### Devices, hardware and simulation
+### Devices, hardware, and simulation
 
 - [Device comparison and unsupported models](devices.md)
-- [Display, buttons and desktop simulation](panel-and-buttons.md)
-- [SD card, file access and storage checks](storage.md)
-- [Battery, sleep and power checks](power.md)
+- [Display, buttons, and desktop simulation](panel-and-buttons.md)
+- [SD card, file access, and storage checks](storage.md)
+- [Battery, sleep, and power checks](power.md)
 - [Calibrating the battery gauges](battery-calibration.md)
 - [The clock that keeps the date](wall-clock.md)
 - [LilyGo T5 S3 Pro Lite](t5.md)
@@ -168,4 +168,4 @@ How to build and install Biblionaut, what works on each device, and how to test 
 
 ## Name and logos
 
-- [Name, logos and colors](brand.md)
+- [Name, logos, and colors](brand.md)

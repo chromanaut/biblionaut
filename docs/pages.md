@@ -11,12 +11,12 @@ The tool adds three things:
 - The text of each line, which the pager does not return, so the tool reads it a second time.
 - The printing.
 
-With it, the project tests the segment format, the segment reader and the layout together on the desktop, and counts how many pages a book takes in real faces.
+With it, the project tests the segment format, the segment reader, and the layout together on the desktop, and counts how many pages a book takes in real faces.
 
 ## What it does
 
 - **It reads a chapter only in the ways a device can**, because it reads the chapter with the same code a device uses.
-- **It checks the pager against itself as it goes**: every line of a page must match a line of its block as the pager returns that block's lines when the tool requests them alone, with the same width, height, space above and marks.
+- **It checks the pager against itself as it goes**: every line of a page must match a line of its block as the pager returns that block's lines when the tool requests them alone, with the same width, height, space above, and marks.
 - **The tool identifies a page by its first line**, and a line by its block and the character of the block that the line begins with.
   So a place in a chapter is a block and a number of characters into it, in whichever form the command names the place: as a block and characters, as a count of the chapter's characters, as a place in the source document and a number of characters after it (the form of a saved position), or as an id.
 - **There are three ways to reach a page**, and the page chooser provides each of them:
@@ -89,7 +89,7 @@ The pages check lays out pages by the same rules.
   The pager also lays out a row in order if a picture's width at its page height, rounded to the nearest pixel, exceeds the width of its cell, or if a cell is too narrow for a word.
   In a row laid out in order, a picture that begins a block after the row's first is kept with the line before it.
 
-With `--fonts`, a block's widths, heights and spaces and each run's face come from `layout::FaceSetting`, in real pixels at the reader's text size.
+With `--fonts`, a block's widths, heights, and spaces and each run's face come from `layout::FaceSetting`, in real pixels at the reader's text size.
 `layout::FaceMeasure` measures the text in the image's faces, with kerning and with letters joined ([Fonts](fonts.md)).
 The page's width is still in quarters of a pixel and its height in pixels.
 The pager uses those answers (the space above a block, what starts a page, what is kept with what) as described above.
@@ -136,7 +136,7 @@ Each limit is a number of thousandths, or `none`:
 
 Without `--spacing`, the tool uses the application's default limits ([The face setting](face-setting.md), "A book's spacing on a small page").
 
-The tool prints a page as a line that shows the chapter, where the page begins and where it ends (a block and a character in it, or `end`), how many lines the page has, how far down the page they reach, whether the page was filled `down` or `up`, and `cut-short` where it ended early because it had as many lines as a page of the viewer may hold.
+The tool prints a page as a line that shows the chapter, where the page begins, and where it ends (a block and a character in it, or `end`), how many lines the page has, how far down the page they reach, whether the page was filled `down` or `up`, and `cut-short` where it ended early because it had as many lines as a page of the viewer may hold.
 Its lines follow, one to a line of output, each with:
 
 - the block;
@@ -170,10 +170,10 @@ page chapter 0 from 0+0 to 1+127 lines 5 height 112 down
 ```
 
 This is a table of two rows of three cells, on the page going down from its first row (`forward book.bundle 0 2 0`).
-The tool lays out each row side by side, in three columns with 32 quarters between them, each at least as wide as its longest word: 312, 288 and 336 quarters.
+The tool lays out each row side by side, in three columns with 32 quarters between them, each at least as wide as its longest word: 312, 288, and 336 quarters.
 The first column receives the little width that is left over, because its longest cell is by far the longest.
 The second row is as high as its first cell, which has three lines; the cells beside it have one line each.
-The chapter's first page holds the heading, the paragraph and the first row, and ends there (`to 5+0`).
+The chapter's first page holds the heading, the paragraph, and the first row, and ends there (`to 5+0`).
 The second row does not fit below them, and a page breaks between rows, never inside one.
 
 ```
@@ -301,20 +301,20 @@ checksum of where the pages begin 46da9937
 
 ## Drawing a page
 
-With `--image FILE`, the commands `page`, `forward`, `back` and `contents` also draw the page they print, as the book viewer draws it on a device ([The book viewer](book-viewer.md)), and write it to FILE as a PNG.
+With `--image FILE`, the commands `page`, `forward`, `back`, and `contents` also draw the page they print, as the book viewer draws it on a device ([The book viewer](book-viewer.md)), and write it to FILE as a PNG.
 The drawing uses the viewer's own code.
 The page drawer places the page's glyphs, capitals, markers, rules, lines under and through text, and pictures in the glyph panel.
 The glyph panel hands over the page in strips, and the tool keeps each strip where a device would send it to its panel.
 So `--image` needs `--fonts`.
-The page is the device's panel in the orientation for reading a book, less the margin around the text on every side, so the tool rejects `--width`, `--height` and `--most-lines` with `--image`.
+The page is the device's panel in the orientation for reading a book, less the margin around the text on every side, so the tool rejects `--width`, `--height`, and `--most-lines` with `--image`.
 The tool draws neither the line above the page's text nor the line below it, and its page has the room that those lines would take ([The lines above and below a page](page-chrome.md#the-room-for-the-lines)).
 So its pages are the ones that the viewer shows with the lines left out (`BN_BOOK_CHROME=off` on the desktop), and they are taller than the pages that the viewer shows with them.
 Use `--device` to select a [simulated device](panel-and-buttons.md#desktop-simulation).
-The page measures 480 by 800 on `x4` (the default) and `metalio4`, 528 by 792 on `x3`, 540 by 960 on `t5` and 552 by 768 on `a4` and `a4lite`.
+The page measures 480 by 800 on `x4` (the default) and `metalio4`, 528 by 792 on `x3`, 540 by 960 on `t5`, and 552 by 768 on `a4` and `a4lite`.
 `--margin` sets the room left around the text, in pixels.
 It is 8 by default, which is the margin that the application leaves by default, and at most a quarter of the panel's narrower side, as the viewer limits it.
 The image is in as many levels of gray as the device's panel shows, which is four on all six devices; on a panel with two levels, the darker two would be black and the lighter two white.
-`--justify`, with `--fonts`, sets how the tool lays out the lines that the book aligns to the start (the side where lines begin) or spreads to both sides: `ragged`, `book` (as the book specifies, the tool's default) or `justified`.
+`--justify`, with `--fonts`, sets how the tool lays out the lines that the book aligns to the start (the side where lines begin) or spreads to both sides: `ragged`, `book` (as the book specifies, the tool's default), or `justified`.
 The book viewer's default is `ragged`.
 `--hyphens H,R,L`, with `--fonts`, sets what ending lines that are not justified with hyphens costs, and `--justified-hyphens H,R,L` sets what it costs in justified lines.
 Each value is a gap at a line's end that costs as much, in thousandths of the text's size: for a hyphen, for a hyphen on the line after one, and for a hyphen on the line before a paragraph's last line ([The face setting](face-setting.md#what-hyphens-cost)).
@@ -328,7 +328,7 @@ After the page, the tool prints a line for the image: its file, its size, the de
 The checksum is the CRC-32 of each pixel's level as a byte (0 black to 3 white), row after row.
 Then, if there are any, it prints a line for what had no room (`left out:`) and a line for each picture not shown.
 With `--glyphs`, it also prints a line for each glyph placed: where the top left corner of the glyph's picture is on the panel, how wide and high it is, and what it is.
-The tool names what the glyph is by the face of the image that it belongs to (role, style and size), followed by one of these:
+The tool names what the glyph is by the face of the image that it belongs to (role, style, and size), followed by one of these:
 
 - `U+` and the number of the character that the face draws the glyph for;
 - `#` and the glyph's number among the face's glyphs, for a glyph that stands for no character of the Basic Multilingual Plane in its face, such as a ligature that some fonts have for letters that no single character represents;
@@ -357,7 +357,7 @@ picture 7, 71x75: not shown, the viewer did not find its EPUB
 
 `bn-pages glyphs BUNDLE --fonts IMAGE` draws every page of every imported chapter as a device draws it, from the book's first page to its last, and counts the glyphs.
 It takes the options of a drawn page (`--device`, `--margin`, `--size`, `--face`, `--table`), and shows no pictures unless the book's EPUB is beside the bundle.
-It first prints a line for each face of the image: its number, its role (0 serif, 1 sans, 2 mono, 3 fallback), its style, its size and how many glyphs it has.
+It first prints a line for each face of the image: its number, its role (0 serif, 1 sans, 2 mono, 3 fallback), its style, its size, and how many glyphs it has.
 Then it prints a line for each page:
 
 ```
@@ -404,12 +404,12 @@ The reader's own code draws the screen, from the lists of the book viewer's menu
 | `list-full`, `list-last` | A made-up list that just fills its one page, and the second page of a list with one row more |
 | `list-group` | The second page of a made-up list in groups, with the heading of the group it continues |
 | `tabs-list`, `tabs-only` | A made-up list in groups under tabs, with a title bar and a foot, and a short one under tabs alone |
-| `controls` | A page of three sliders, an option and a sample of text ([Controls](controls.md)) |
+| `controls` | A page of three sliders, an option, and a sample of text ([Controls](controls.md)) |
 | `note` | A note whose title and text each take several lines |
 | `page-chrome` | The lines above and below a page, on a page with no text |
 | `sleep-caption`, `sleep-band` | The line under a book's cover, and the band over a page, while the device sleeps |
 
-`--device`, `--margin`, `--size`, `--face`, `--justify`, `--table` and `--glyphs` mean what they mean for a page, with the same defaults.
+`--device`, `--margin`, `--size`, `--face`, `--justify`, `--table`, and `--glyphs` mean what they mean for a page, with the same defaults.
 The menu shows the alignment that `--justify` names, and the Text page's sample is aligned so, with its words broken by `--table`.
 A device with a touch panel, such as the T5, has the screens as they are once a finger has touched it, with Back in the title bar, and no mark in the menu.
 A device with a row of buttons below its page, such as the X4, has what each button does at the foot of the menu and of the sliders.
@@ -434,11 +434,11 @@ tap 270 0 540 67 back
 ...
 ```
 
-- `text` is a run of glyphs in one face on one baseline: its left edge, its baseline and its right edge, its face, and its characters.
-- `area` is a rectangle of ink: its left, top, right and bottom edges, and its level of ink.
+- `text` is a run of glyphs in one face on one baseline: its left edge, its baseline, and its right edge, its face, and its characters.
+- `area` is a rectangle of ink: its left, top, right, and bottom edges, and its level of ink.
 - `tap` is an area where a tap does something: its edges, and what the tap does.
   The tool asks the reader's code about every pixel of the page, and joins the pixels with the same answer.
-  It prints these for the made-up lists, the library and the page of controls, on a device with a touch panel.
+  It prints these for the made-up lists, the library, and the page of controls, on a device with a touch panel.
   The book viewer's menu does not report where its parts are, so its own screens have none.
 
 The right and bottom edges are the first pixels outside.
@@ -453,7 +453,7 @@ It compares what `bn-pages` prints with a second calculation in Python of the fo
   The script adds up their widths in the made-up face, in each character's own style.
   It works out their heights, the spaces above them, and what is kept and what starts a page from the block's record by the rules above, including for blocks that continue a paragraph into the next block and for blocks that continue one from an earlier block.
 - A drop cap, which the script works out from the block's characters and those rules.
-  The script works out which of the block's first characters the drop cap is, and the lines beside it, narrower by it, marked and kept together.
+  The script works out which of the block's first characters the drop cap is, and the lines beside it, narrower by it, marked, and kept together.
   It works out the first of those lines, which begins with the capital and is as wide as the rest of its text, and a block with fewer lines than its capital stands beside, made as high as those lines.
   For a block that begins with a picture, it works out the size at which the book shows the picture, the lines that size calls for, and the picture's width beside them.
 - A picture among the words, which the script puts on a line of its own or counts in its line as wide as the made-up rules make it, in and out of cells; the test also checks that the chapters it writes have some of each.
@@ -468,7 +468,7 @@ The test does not check whether a paragraph's lines are the best possible: `e2e.
 They are Noto Sans as the serif's regular face, Noto Serif Italic as its italic, and Courier Prime as the sans, so that no two faces of one size have the same widths.
 Its second calculation covers:
 
-- The face each run of a block is in, from the book's body class, the reader's choice, the run's class, the run's italic and its size; and the block's own face for a run that would be the block's ninth face.
+- The face each run of a block is in, from the book's body class, the reader's choice, the run's class, the run's italic, and its size; and the block's own face for a run that would be the block's ninth face.
   This shows in the width of each line: its characters added up, each by how far `bn-font info` reports that its face moves the pen, to the nearest pixel.
   The text uses only letters that no face of the image kerns or joins, which the test checks first.
 - What each block's record amounts to in pixels at the reader's text size, and the pages chosen by adding up the lines' heights.
@@ -476,7 +476,7 @@ Its second calculation covers:
   The test lays out the book with a chapter that has not been imported twice: with `--body-after` one character above the text that the book has imported, where the class is undetermined, and with exactly that much, where the class is known.
 - Words broken with a hyphenation table, where a line that ends inside a word is as wide as its letters plus the face's hyphen.
   The tool breaks words in the book's own English, and in English written as another country's English or by its three-letter code, and does not break them in German or in Middle English, which the table is not for.
-- With `--image`, a page of plain paragraphs drawn for the X4 at two margins and for the X3, T5, A4 and A4 Lite, and read back from the PNG with Python's `zlib`.
+- With `--image`, a page of plain paragraphs drawn for the X4 at two margins and for the X3, T5, A4, and A4 Lite, and read back from the PNG with Python's `zlib`.
   The test checks that the image is as large as the device's panel.
   It checks that there is a glyph for each character of the page's lines and for each hyphen, in the order of the text, each named as that character in the text's face and inside the margin.
   It checks that there is ink only in glyphs' boxes, and in every one of them; that the same character looks the same wherever it stands; and that the printed checksum is that of the image's pixels.

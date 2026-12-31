@@ -13,18 +13,18 @@ For board-specific options, see [Other boards](building.md#other-boards).
    Once you have opened a book, the library also shows how much of it you have read.
    The book that is open comes first, under "Continue", and then the others that you have read, with the last one first.
    The first time you open a book, the reader prepares it on the card.
-3. Open the menu to choose a chapter under **Contents**, adjust the typeface, size or alignment under **Text**, or return to the library with **Books**.
+3. Open the menu to choose a chapter under **Contents**, adjust the typeface, size, or alignment under **Text**, or return to the library with **Books**.
 
 The next time you start the reader, it reopens your last book if the EPUB is still there.
 It saves [your place in each book](place-file.md) separately from [your reading preferences](settings.md).
 It also prepares [upcoming chapters](#importing-ahead) while you read.
 
-The optional [interactive font trial](render-check.md#interactive-reader-on-x4) opens the same EPUBs and keeps its own library, settings and reading positions.
+The optional [interactive font trial](render-check.md#interactive-reader-on-x4) opens the same EPUBs and keeps its own library, settings, and reading positions.
 
 ## Controls
 
 Use the following buttons on an X4 or X3.
-In the [desktop window](panel-and-buttons.md#a-window-on-the-desktop), use the arrow keys, **Return** for Confirm and **Escape** or **Backspace** for Back.
+In the [desktop window](panel-and-buttons.md#a-window-on-the-desktop), use the arrow keys, **Return** for Confirm, and **Escape** or **Backspace** for Back.
 
 | Button | Action | On a page | In the menu |
 |---|---|---|---|
@@ -41,7 +41,7 @@ The T5's two side buttons act as Right and Left.
 
 ### Touch controls
 
-The T5, PaperS3, Metalio E-Ink 4 Plus, Metalio E-Ink 4 and both Eegoread A4 models support taps and swipes.
+The T5, PaperS3, Metalio E-Ink 4 Plus, Metalio E-Ink 4, and both Eegoread A4 models support taps and swipes.
 Swipe down from the top edge to open the menu.
 On the [A4 and A4 Lite](eegoreada4.md#touch), you can also tap the center of the bottom bezel.
 Tap the [T5 face button](t5.md#the-buttons-and-touch) or the [Metalio Menu button](metalio4plus.md#the-keys-and-the-touch-panel) to open the menu on release.
@@ -93,7 +93,7 @@ When you first open a book, the viewer builds a [bundle](bundle.md) for the EPUB
 It imports chapters into the bundle as needed.
 Keep the EPUB in place because the viewer reads [pictures](page-pictures.md) from it and uses it to [rebuild a missing or unusable bundle](#books-without-a-usable-bundle).
 
-The [book shelf](book-shelf.md) derives the bundle name from the start of the EPUB filename, a tilde and a CRC-32 of the path with ASCII letters in lowercase.
+The [book shelf](book-shelf.md) derives the bundle name from the start of the EPUB filename, a tilde, and a CRC-32 of the path with ASCII letters in lowercase.
 For example, `/books/Dune.epub` maps to `Dune~5dc9a6b3.bundle`.
 This keeps names short and distinguishes identical filenames in different folders.
 Changing the path can leave an unused bundle on the card until you delete it.
@@ -143,9 +143,9 @@ It uses the [screen text](screen-text.md) face and sizes independently of the bo
 It shows the list's title in bold with a line under it, and below that a row for each item, with an outline around the marked row and the option in force in bold.
 When a list is too long for the page, the menu shows one page of items at a time: the page that holds the mark.
 On the X4 and the X3, a strip at the page's foot says what each of the four buttons below it does.
-`reader::BookMenu` holds the menu's lists, what each item says and its page for the text, and passes each choice to the viewer ([The book viewer's menu](book-menu.md)).
+`reader::BookMenu` holds the menu's lists, what each item says, and its page for the text, and passes each choice to the viewer ([The book viewer's menu](book-menu.md)).
 It shows the device's settings, such as the sleep screen and the light, as every screen's menu can ([The device's settings in a menu](settings.md#the-devices-settings-in-a-menu)).
-The viewer applies a chosen option at once, and shows the menu again with the new choice: one list up, or, after a typeface, a size or an alignment, the Text page again, with its sample paragraph in that choice.
+The viewer applies a chosen option at once, and shows the menu again with the new choice: one list up, or, after a typeface, a size, or an alignment, the Text page again, with its sample paragraph in that choice.
 It lays out the book's pages in what was chosen only once the menu closes.
 Books closes the menu and opens the [library](screens.md#the-library).
 Back from the library returns to the page shown, and choosing a book opens it where it was left.
@@ -156,7 +156,7 @@ If the reader opens the menu while the viewer is still preparing a page, the men
 
 Where the settings keep no alignment, the initial alignment is left: the viewer aligns left a paragraph that the book justifies, as it does one for which the book specifies no alignment ([The face setting](face-setting.md)).
 With "As in the book", the viewer justifies a paragraph that the book justifies; with "Justified", it also justifies a paragraph that the book aligns left.
-On the desktop, setting `BN_BOOK_JUSTIFY` to `ragged`, `book` or `justified` chooses the initial alignment, whatever the settings keep, and the settings go on keeping their own until the reader chooses an alignment in the menu.
+On the desktop, setting `BN_BOOK_JUSTIFY` to `ragged`, `book`, or `justified` chooses the initial alignment, whatever the settings keep, and the settings go on keeping their own until the reader chooses an alignment in the menu.
 The [settings session](settings.md#responsibilities) supplies the text choices and the sleep screen.
 The viewer applies the text choices to the available fonts and panel.
 The session restores the [light](book-menu.md#the-light) and [vibration](book-menu.md#the-vibration) through `DeviceSettings`.
@@ -178,7 +178,7 @@ The desktop rejects a value that is not a number.
 
 Each page of a book has a line above its text and a line below it, drawn in the smallest interface size or, without an interface face, the smallest size of the reader's typeface ([Drawing a menu](menus.md#drawing-a-menu)).
 The header centers the book's title and shows the battery charge at the right, such as "55%".
-The footer shows the [section's page number and count](section-pages.md) at the left, such as "12/34", centers the section title and shows the [book percentage](book-progress.md) at the right.
+The footer shows the [section's page number and count](section-pages.md) at the left, such as "12/34", centers the section title, and shows the [book percentage](book-progress.md) at the right.
 A tilde marks an estimate such as "~37%" until the viewer finishes importing the book.
 The next page then shows the exact percentage, even if the viewer had already drawn it ahead with an estimate.
 If both numbers cannot fit in the footer with a gap between them, the viewer keeps the chapter page number.
@@ -186,13 +186,13 @@ The viewer shortens a title that exceeds its available width and ends it with an
 On a display with rounded corners, the drawer moves the ends of each line inward as needed to keep the whole line visible.
 This changes neither the book's text margins nor its page breaks.
 Notes and the menu have neither line.
-[The lines have their own document](page-chrome.md), which describes the room that they take from the text, the title that each page has and where the charge comes from.
+[The lines have their own document](page-chrome.md), which describes the room that they take from the text, the title that each page has, and where the charge comes from.
 
 The viewer looks for a [saved count](page-index.md) before drawing the first footer in a spine document.
 Each count covers one document, the same unit as the chapter buttons.
 The footer uses the starts from as many documents as the section spans.
 On a hit the viewer allows [30 ms in total](page-preparation.md#sections-that-span-documents) to look up saved counts in the other documents before drawing the footer.
-Returning to a chapter, restarting the reader or switching back to a previous text size can restore the number on the first page shown.
+Returning to a chapter, restarting the reader, or switching back to a previous text size can restore the number on the first page shown.
 The count applies only to the matching [chapter and layout](pagination-key.md).
 On a miss the viewer first shows the requested page and prepares the next one.
 It then counts from the chapter's first line, page by page as Down shows them, and records each page start (`reader/page_count.h`).
@@ -212,7 +212,7 @@ A jump or several quick presses can reach a page before the viewer knows its num
 The footer then leaves the number blank until the next time the viewer draws that page.
 
 The viewer keeps every page start for up to 1,024 pages in 4 KB (`PageCount::kMostKept`).
-For longer chapters it keeps every second, fourth, eighth or sixteenth start, up to 15,360 pages (`PageCount::kMostPages`).
+For longer chapters it keeps every second, fourth, eighth, or sixteenth start, up to 15,360 pages (`PageCount::kMostPages`).
 The pages from one kept start to the next form a stretch.
 After the first compaction, the last 64 words of the same array hold the starts within four nearby stretches.
 When Down fills a page from a known start, its end supplies the next start without another layout.
@@ -222,7 +222,7 @@ Each takes at most 15 layouts.
 A successful lookup logs a line such as `book: chapter 2: restored 7 pages`.
 The viewer logs the initial count and its total time, for example `book: chapter 2: 7 pages, counted in 9 ms`.
 It reports the time spent finding missing starts separately, in microseconds.
-The viewer logs an unsuccessful initial count and leaves numbers blank if the chapter is too long, the pager cannot lay out a page or the fonts image cannot hold every face the chapter uses at once.
+The viewer logs an unsuccessful initial count and leaves numbers blank if the chapter is too long, the pager cannot lay out a page, or the fonts image cannot hold every face the chapter uses at once.
 In that last case, the count uses a different face for some text than Down does, so its lines could break elsewhere.
 Once the count is complete, a failed lookup of nearby starts [pauses until the next page](page-preparation.md#counting).
 
@@ -257,7 +257,7 @@ The check uses separate book files because the saved settings and page count key
   That is the case while the book is being opened, and while the panel shows the menu or a note in place of the page that the viewer was laying out again; the second note is titled "This page cannot be shown".
   Closing the menu on either note opens the book again where it was left.
   On each of these notes, the buttons that move through a book do nothing, and closing the menu tries again; a log line states the reason in the code's terms.
-  The library offers a retry for an empty folder, a missing card or a folder read error.
+  The library offers a retry for an empty folder, a missing card, or a folder read error.
   If the [shared bus check](storage.md#cards-sharing-the-display-bus) blocks the card, the reader stops importing and saving and shows "Memory card incompatible" instead.
   The warning stays on the panel through sleep and asks the reader to replace the card and restart.
 - **Closing the menu on a note that shows no page of a book looks for the card again** before it does anything else: the viewer starts storage again (`Storage::Start()`), which finds a card that someone has put in, or taken out to copy books to it and put back ([Storage](storage.md)).
@@ -284,7 +284,7 @@ The check uses separate book files because the saved settings and page count key
   Going forward, it fills the page down from the line after the page shown.
   Going back, it uses the page shown before, with the lines it had (below).
   Where there was none, it uses the counted page that holds the line before the page shown, or fills the page up to that line if the viewer has no count of the chapter.
-  Where the size, the face or the margin has changed, it finds the counted page that holds the line at the top of the page shown, for which it counts up to that line first, for a second at most ([The page that holds a line](page-preparation.md#the-page-that-holds-a-line)).
+  Where the size, the face, or the margin has changed, it finds the counted page that holds the line at the top of the page shown, for which it counts up to that line first, for a second at most ([The page that holds a line](page-preparation.md#the-page-that-holds-a-line)).
   It lays out each block as the block's record specifies ([The face setting](face-setting.md)), and hyphenates a run's words with the built-in table of the run's language.
   At either end of the book, the page shown stays, and the viewer logs a line that there is nothing further.
 - **Up shows the page shown before, as it was shown.**
@@ -292,7 +292,7 @@ The check uses separate book files because the saved settings and page count key
   The page before the one shown is the kept page that ended where the page shown begins, and the finder lays it out again the same way, which produces the same lines.
   From a chapter's start, the page before is the page that ended the previous chapter, if that chapter was imported whole, so that the reader still reaches the note after a chapter that was cut short.
   If the finder filled that page upward anew, the page could hold a line or two more at its top, because the page shown there on the way forward ended early to keep lines together ([The page chooser](page-chooser.md)).
-  Opening another book, or choosing another size, typeface or alignment, empties the history, and the viewer keeps none of it across sleep.
+  Opening another book, or choosing another size, typeface, or alignment, empties the history, and the viewer keeps none of it across sleep.
   Where the history holds no page before the one shown, the previous page is the counted page that holds the line above, and without a count the finder fills the page upward.
   The page's text is inset by the margin from each edge of the panel (above): 464 by 784 pixels on an X4, with a margin of 8 pixels.
 - **A note shows where the importer could not import all of a chapter**, and why, as the chapter's record in the bundle states it ([Importing a chapter](chapter-import.md)).
@@ -333,16 +333,16 @@ The check uses separate book files because the saved settings and page count key
 - **The viewer lays out a book's text by the book's body class**, which decides the faces of text that the book sets in a serif or a sans ([The face setting](face-setting.md)).
   The bundle's counts give the class when the viewer opens the book, and a book with too little text imported has none yet: all its text is then in the typeface that the reader chose.
   A chapter that the viewer imports at a press contributes to the class before the viewer lays out its first page.
-  Background imports update the bundle totals while the page on the panel, its layout and its count stay together.
+  Background imports update the bundle totals while the page on the panel, its layout, and its count stay together.
   The viewer checks the latest totals when it can change faces, once the importer has returned any memory it borrowed.
   Several imports can change the class and change it back without any work on the count.
   On Down, the viewer can change faces if the next page starts at the beginning of a block (`page_.next.into == 0`).
   On Up, the current page must start at a block boundary instead.
   The viewer then fills the previous page upward, since replaying an earlier page in different faces could change where it ends.
   In either direction the viewer checks that the pages meet at exactly the requested place, and retries in the old faces if they overlap or leave a gap.
-  A chapter jump, a contents selection or a reflow such as a change of text size can use the new class immediately.
+  A chapter jump, a contents selection, or a reflow such as a change of text size can use the new class immediately.
   When the viewer tries the new faces it discards pages prepared in the old ones but keeps the page history until it accepts the new layout.
-  It then clears the history, switches to the [pagination key](pagination-key.md) for those faces and looks for a matching saved count before counting again.
+  It then clears the history, switches to the [pagination key](pagination-key.md) for those faces, and looks for a matching saved count before counting again.
   A press that reverses the turn before the panel refreshes restores the class of the page still on the panel.
   It logs the change (`book: its body serif: the viewer lays its text out by that`).
 - **The viewer makes a bundle for a book that has no bundle it can use when the book is opened** ([Books without a usable bundle](#books-without-a-usable-bundle)), and then opens the book like any other: at the place where it was left, if one was saved for the same EPUB, and from its start otherwise.
@@ -374,8 +374,8 @@ The drawer's own document lists what it does not draw ([The page drawer](page-dr
 
 The viewer measures [reading time and characters](reading-stats.md) from the pages that reach the panel.
 It pauses timing at the press that requests another page or opens the menu.
-Choose [Reading statistics](book-menu.md#reading-statistics) to see the session and book totals, reading speed and estimated time left in the chapter and book.
-When the device knows the local date, [Daily reading](book-menu.md#daily-reading) shows the last week, offers 30 days of history and lets the reader choose a daily time goal.
+Choose [Reading statistics](book-menu.md#reading-statistics) to see the session and book totals, reading speed, and estimated time left in the chapter and book.
+When the device knows the local date, [Daily reading](book-menu.md#daily-reading) shows the last week, offers 30 days of history, and lets the reader choose a daily time goal.
 
 ## Where a book was left
 
@@ -410,10 +410,10 @@ On a tour the viewer neither reads nor saves a place or its settings, so that ev
 The reader can hold [Power](panel-and-buttons.md#sleep) or choose Sleep on the T5 or PaperS3.
 The application also puts the device to sleep [after ten minutes without input](power.md#sleep-when-nobody-uses-the-device).
 In each case, the viewer saves the reading position and settings and shows the picture chosen in the Sleep screen list before the panel sleeps.
-[`reader::ViewerSleep`](viewer-sleep.md) manages this final screen, waits for its refresh and puts the display to sleep.
+[`reader::ViewerSleep`](viewer-sleep.md) manages this final screen, waits for its refresh, and puts the display to sleep.
 `reader::SleepDrawer` draws each screen, which says how to wake the device ([The sleep drawer](sleep-drawer.md)).
 The device sleeps on the page shown: the viewer drops any press that it has not acted on yet.
-The desktop's simulated devices, the X4, the T5, the PaperS3, the Metalio E-Ink 4 Plus, the Eegoread A4 and the Metalio E-Ink 4 can sleep and show these screens ([The Metalio E-Ink 4 Plus](metalio4plus.md#power), [The Metalio E-Ink 4](metalio4.md#power)).
+The desktop's simulated devices, the X4, the T5, the PaperS3, the Metalio E-Ink 4 Plus, the Eegoread A4, and the Metalio E-Ink 4 can sleep and show these screens ([The Metalio E-Ink 4 Plus](metalio4plus.md#power), [The Metalio E-Ink 4](metalio4.md#power)).
 
 - **The book's cover**, which the viewer shows unless another screen is chosen, as large as fits above the line that says how to wake the device.
   For a book with no cover, a cover that it cannot show, or no book with pictures open, it shows the plain page instead, and logs why.
@@ -468,7 +468,7 @@ An import at the press makes the reader wait at a chapter's start for as long as
 So the viewer imports chapters while the reader reads:
 
 - **When**: once the page shown has rested.
-  The panel is at rest, the menu is closed, nothing else is left to do ahead for the page (the page after is laid out, drawn and written, and the page before laid out), and no press has come for two seconds since the last press or the last page shown (`kImportAheadAfterUs`).
+  The panel is at rest, the menu is closed, nothing else is left to do ahead for the page (the page after is laid out, drawn, and written, and the page before laid out), and no press has come for two seconds since the last press or the last page shown (`kImportAheadAfterUs`).
   The wait keeps a reader who turns pages quickly from setting off imports that the next press would abandon.
   The rest of a chapter of which only the start is imported does not wait for the two seconds, because the reader needs it a page or two later.
   A tour does not wait: it presses nothing until the import is over, and requests its next page only then.
@@ -481,10 +481,10 @@ So the viewer imports chapters while the reader reads:
   With PSRAM, the importer fits beside the viewer's memory, and the viewer frees nothing.
   Without PSRAM, the viewer frees its pages' memory first, as for an import at the press, and so stops the finder.
   It keeps what Down needs without the finder: the page after, which the panel wrote ahead into its spare plane, and where the chapter shown ends.
-  After the import, it allocates its pages' memory again, and the finder opens the chapter shown again, so that the viewer can lay out, draw and write the pages around the page shown ahead as before.
+  After the import, it allocates its pages' memory again, and the finder opens the chapter shown again, so that the viewer can lay out, draw, and write the pages around the page shown ahead as before.
   The finder does not lay out the page shown again, since the panel shows it and nothing reads its lines.
   `reader::ImportAhead` tracks the run from the first search through any recovery.
-  It keeps the importer while it works on a chapter, while a press pauses that work and while it looks for the next chapter.
+  It keeps the importer while it works on a chapter, while a press pauses that work, and while it looks for the next chapter.
   Sleep releases the importer in all three states, but counts an abandoned chapter only in the first two.
 - **A press during the import pauses it, continues it, or abandons it.**
   The viewer identifies the requested destination and `ImportAhead::Press()` decides how the run responds.
@@ -495,7 +495,7 @@ So the viewer imports chapters while the reader reads:
     The viewer lets nothing read the bundle while the importer commits a chapter, so a press made then waits for the commit, which takes a few steps.
   - Without PSRAM, Down also pauses the import if the panel wrote the next page ahead and the page has no picture boxes.
     The panel shows that page from its spare plane with the memory that the viewer kept, and the viewer continues the import at the next rest.
-    Once that chapter is imported, the viewer frees the importer, allocates its pages' memory again and lays out the pages around the page shown ahead, and imports the next chapter at the next rest.
+    Once that chapter is imported, the viewer frees the importer, allocates its pages' memory again, and lays out the pages around the page shown ahead, and imports the next chapter at the next rest.
     The viewer keeps the page's own pictures with the letters and reports them and their preparation time when Down shows the page.
     A picture box still needs the buffers the viewer freed, so Down onto a page with a box abandons the import.
   - Down from the chapter's last page or its note, or Right, where it reaches the chapter being imported, continues the import at the press, as an import at the press.
@@ -505,7 +505,7 @@ So the viewer imports chapters while the reader reads:
     If a second Down arrives before the import resumes, it continues the import when the prepared page ended the chapter and the importer is working on the next chapter.
     If the current chapter has another page, the viewer releases the importer so the finder can lay out that page.
     A chapter that was cut short still has a note after its last page.
-  - Without PSRAM, other presses that need the finder's memory abandon the import, including Up, a request for a different chapter, the menu and Down onto a page with a picture box.
+  - Without PSRAM, other presses that need the finder's memory abandon the import, including Up, a request for a different chapter, the menu, and Down onto a page with a picture box.
     The viewer frees the importer, commits nothing of the chapter, allocates its pages' memory again, and handles the press as a request with nothing laid out ahead.
   - With PSRAM, a search that reaches another chapter that has not been imported abandons the import, since the viewer has one importer.
   - On every device, another book and sleep abandon it.
@@ -536,14 +536,14 @@ A drawing that waits for the panel keeps its turn, even though the loop can paus
 A pending save keeps the device awake until the viewer saves the place or settings.
 During the delay before an import, the device can sleep lightly.
 
-**The viewer lays out, draws and writes the next page ahead.**
+**The viewer lays out, draws, and writes the next page ahead.**
 [Page preparation](page-preparation.md) keeps the drawing in progress and the chapter count together so that a new page number can invalidate the drawing.
 While nothing else is requested, and the panel is refreshing or showing the page, the finder lays out the page after the one shown, in turns of 5 ms ([The page finder](page-finder.md#laying-out-the-next-page-ahead)).
 Once that page is laid out and the panel has released the page shown, the viewer draws the next page in the same turns, into the glyph list that the page shown no longer needs ([The page drawer](page-drawer.md)), and makes its pictures.
 Once the panel is at rest, the viewer has the panel write the next page into its new-image plane before it is shown ([The glyph panel](glyph-panel.md#writing-a-page-ahead)).
 Down then only has to start the refresh, or to continue the work on the page after from where that work stopped.
-Laying out the page, which in a long paragraph is the longest part of the work, drawing it, making its pictures and writing its planes all happen while the reader reads the page shown.
-A press waits behind at most one 5 ms turn of this work and one step of the pager, the drawer or the picture maker, or one band of the panel.
+Laying out the page, which in a long paragraph is the longest part of the work, drawing it, making its pictures, and writing its planes all happen while the reader reads the page shown.
+A press waits behind at most one 5 ms turn of this work and one step of the pager, the drawer, or the picture maker, or one band of the panel.
 If laying out the page ahead would release the faces held, the viewer waits until the panel has released the page shown, whose glyphs are in those faces.
 The viewer does all of this for every fifteenth page turned too, which it shows with a half refresh.
 Any other request, and any change to how pages are laid out, discards what was laid out or drawn ahead.
@@ -560,7 +560,7 @@ A press abandons the page being counted, and the count goes on from that page on
 The viewer checks the time spent counting between turns.
 After two seconds of work on the same displayed page (`BookViewer::kCountPerPageUs`), it pauses until it shows another page.
 The same budget covers finding missing starts in a long chapter.
-The viewer can then prepare the previous page, import ahead, continue a tour or [sleep lightly](power.md#light-sleep-while-reading).
+The viewer can then prepare the previous page, import ahead, continue a tour, or [sleep lightly](power.md#light-sleep-while-reading).
 It resumes at the first page it has yet to count.
 
 **On a chapter's last page, the viewer prepares the first page of the next chapter.**
@@ -572,7 +572,7 @@ The finder keeps one chapter open, so it closes the chapter shown for this.
 Up on a chapter's last page therefore opens that chapter again, and lays out the page before after the press.
 
 **The viewer lays out the page before ahead too.**
-Once the viewer has laid out, drawn and written the page after ahead, or where there is no page after to lay out, and has finished or paused counting, the finder lays out the page before the one shown in the same turns ([The page finder](page-finder.md#laying-out-the-previous-page-ahead)).
+Once the viewer has laid out, drawn, and written the page after ahead, or where there is no page after to lay out, and has finished or paused counting, the finder lays out the page before the one shown in the same turns ([The page finder](page-finder.md#laying-out-the-previous-page-ahead)).
 It lays out the page that Up would request: the page as it was shown, where the history has it, and otherwise the counted page that holds the line above, or without a count the page filled up to the top of the page shown.
 Up then uses that page, as Down uses the page after, and the viewer only draws it and writes its planes.
 The page's log line reports how long laying it out took before the press (`laid out ahead in`), as it does for the page after.
@@ -602,10 +602,10 @@ While a page is pending, the viewer handles a press as soon as it can:
 - As the device starts, only the keys on the case can press anything before the first page is shown: the input ignores the glass until then ([Touches as the device starts](panel-and-buttons.md#touches-as-the-device-starts)).
 
 So presses made during a refresh end where the reader expects them to.
-Down three times shows the third page on, Down and Up show nothing new, and Down, Down and Up show the page after the one shown.
+Down three times shows the third page on, Down and Up show nothing new, and Down, Down, and Up show the page after the one shown.
 [The page route](page-route.md) translates turns into finder goals and decides when another press can supersede a pending turn.
 The viewer keeps a route of up to 16 requests, one for the pending page and up to 15 for pages skipped on the way.
-Each request keeps the goal the finder used, what the reader asked for and whether the page was to match one shown before.
+Each request keeps the goal the finder used, what the reader asked for, and whether the page was to match one shown before.
 A press that would extend a full route waits until the pending page is shown, even while a book is opening.
 A press that reverses a turn from a page on the panel can still go back along the full route.
 
@@ -629,7 +629,7 @@ The viewer keeps the page in a glyph panel (`ui/glyph_panel.h`), as every screen
 The page is a list of its glyphs, 12 bytes each and at most 3,072, from which the glyph panel makes the panel's bands, 16 rows at a time, as the panel requests them: once for the black-and-white refresh, and on a panel with four levels once more for the gray pass ([The glyph panel](glyph-panel.md) explains more).
 The faces of a page's glyphs stay held until the page is shown.
 The reader and the panel take their refresh settings from `hw::SystemRefreshPolicy()`.
-Only the X4 uses the queued turn wait, fast book selection and fast chapters by default.
+Only the X4 uses the queued turn wait, fast book selection, and fast chapters by default.
 For the desktop simulator, set `BN_REFRESH_TRIAL` in the environment to compare policies.
 On test firmware, use `-DBN_REFRESH_TRIAL=` with one of the values below when building with `BN_BOOK_RESPONSIVENESS`.
 Clear the cached setting with `-DBN_REFRESH_TRIAL=` before building regular firmware.
@@ -642,7 +642,7 @@ Clear the cached setting with `-DBN_REFRESH_TRIAL=` before building regular firm
 | `both` | 200 ms | On |
 
 No trial shows another chapter with a fast refresh, so `both` on the X4 differs from its default in that alone.
-The trials apply to the X4, X3, Metalio E-Ink 4, A4 and A4 Lite.
+The trials apply to the X4, X3, Metalio E-Ink 4, A4, and A4 Lite.
 The X3 and A4 controllers copy the displayed image to the old plane and retain it across power-off.
 Their next turn can still use a fast refresh after the wait expires.
 The X4 and Metalio E-Ink 4 swap planes and can need a half refresh after the wait expires.
@@ -658,7 +658,7 @@ The viewer shows a page on the panel with:
   A turn from a page of one chapter to a page of another, in either direction, uses the fast refresh of a page turned within a chapter (`UseFastChapters()`).
   A chapter chosen in the menu keeps the half refresh, because the menu covers the page.
   When reading a page, choosing a book from Books can use the same fast refresh as returning from a menu.
-  For both, an intervening preparation notice, a note before the page or a destination that is itself a note keeps the half refresh.
+  For both, an intervening preparation notice, a note before the page, or a destination that is itself a note keeps the half refresh.
   The fifteenth refresh and a panel without the correct old image still require a half refresh;
 - a full refresh for the first page of all, or on an X4 a half refresh, where the run before ended in order ([Sleep](panel-and-buttons.md#sleep)).
 
@@ -670,17 +670,17 @@ When a page has no picture boxes, the glyph panel makes bands of the panel's row
 If the panel requests the page again, the glyph panel reads the boxes from the cache again.
 
 For each note shown, the viewer logs a line that states the chapter, the note, the reason that the chapter's record holds, as `bn-bundle` names it, and how long finding the chapter took: `book: chapter 2: the note that it is refused (no memory), made in`, followed by the milliseconds.
-For each chapter it imports, the viewer logs that the chapter is not imported, which EPUB it imports the chapter from, and how long importing took and the result (`book: chapter 2 imported in`, the milliseconds, `whole` and its blocks, or `book: chapter 2: its start imported in`, the milliseconds, `started` and its blocks), or why it could not import the chapter.
+For each chapter it imports, the viewer logs that the chapter is not imported, which EPUB it imports the chapter from, and how long importing took and the result (`book: chapter 2 imported in`, the milliseconds, `whole`, and its blocks, or `book: chapter 2: its start imported in`, the milliseconds, `started`, and its blocks), or why it could not import the chapter.
 It logs that the importer began a chapter again after the card failed a read (`book: chapter 2: the card failed a read, and the importer began the chapter again`).
 It logs that the panel failed (`book: the panel failed: the next press starts it again`), whether a press then started it again (`book: the panel started again`) or it did not start, and that the device went to sleep while the panel was down.
 It also logs whether it freed all the memory it could for the import, and whether a press or sleep canceled the import.
-For the import ahead, it logs each chapter that it imports ahead, and what a press, another book or sleep did to the import ([Importing ahead](#importing-ahead)).
+For the import ahead, it logs each chapter that it imports ahead, and what a press, another book, or sleep did to the import ([Importing ahead](#importing-ahead)).
 For each book whose bundle it makes, the viewer logs why (`book: book.epub: no bundle yet: the viewer makes a bundle from its EPUB`), which EPUB it makes the bundle from, and how long making it took and from how many documents (`its bundle made in`, the milliseconds, `of 3 documents, none imported yet`), or why it could not make the bundle, and that it removed a bundle it had begun.
 
 [Book viewer diagnostics](viewer-diagnostics.md) describes when these reports are made.
 For each page shown, the viewer logs two lines, since the two together would be more than a line of log text holds (192 bytes):
 
-- The first line reports where the page is and how long making it took: opening its chapter, paging it and drawing it.
+- The first line reports where the page is and how long making it took: opening its chapter, paging it, and drawing it.
   For a page shown before and laid out again as it was, the line reports that.
   When the viewer shows the page on the panel again, in place of an import's note or the menu, the line reports only what showing it again took.
   For a page laid out ahead, the line reports the paging time that remained once the page was requested, followed by how long laying it out took before it was requested; for a page drawn ahead, it reports the same for drawing.
@@ -731,7 +731,7 @@ book: laid out in the serif at 34 px
 ...
 ```
 
-The viewer laid out, drew and wrote the next chapter's first page ahead while the book's first page was shown, and that page's lines report it: once Down came, the panel only had to refresh it, with the fast refresh of a page turn.
+The viewer laid out, drew, and wrote the next chapter's first page ahead while the book's first page was shown, and that page's lines report it: once Down came, the panel only had to refresh it, with the fast refresh of a page turn.
 The page after it came in the same way.
 
 The next run, with nothing pressed, reads the settings and opens the book that was open, the second, where it was left, in the size chosen in the menu ([The reader's settings](settings.md)):
@@ -789,7 +789,7 @@ book: from the tour's request, 0 ms to the refresh and 503 ms to the page
 The pages are the ones the desktop shows for the same bundle, and so are the refreshes, except the first: on the desktop that page is the first page of all, which the viewer shows with the refresh for a start.
 Over the tour's 16 pages of Alice and of Pride and Prejudice, the work took these times:
 
-- Once a page was requested, opening a chapter, choosing a page and placing its glyphs took 0 to 71 ms together, and no time for the seven pages turned forward in a chapter, which the viewer had laid out, drawn and written ahead.
+- Once a page was requested, opening a chapter, choosing a page, and placing its glyphs took 0 to 71 ms together, and no time for the seven pages turned forward in a chapter, which the viewer had laid out, drawn, and written ahead.
 - Once a page was requested, the panel took 37 to 86 ms to write a page of text into its planes; writing one ahead took 28 to 46 ms.
 - For a page of text, the panel took 58 to 89 ms for the marks of its grays, and 34 to 64 ms for the old-image plane after them.
 
@@ -807,7 +807,7 @@ When the finder fills a page up anew, it lays the page out twice, up from its en
 The finder lays out a page up that was shown before only once, the way it was shown.
 Every page up on the tour was one that the viewer had shown before, and once the tour requested it, the pager took 0 to 21 ms for it.
 
-With somebody at the buttons, on an X4, the viewer had laid out, drawn and written ahead each page that the reader turned forward in a chapter while the panel was at rest.
+With somebody at the buttons, on an X4, the viewer had laid out, drawn, and written ahead each page that the reader turned forward in a chapter while the panel was at rest.
 Where the viewer had finished writing the page ahead, its refresh began 5 to 7 ms after the press (10 presses), and the page was on the panel in black and white 509 or 510 ms after the press.
 Where the press came before the viewer had finished writing the page ahead, the refresh began 58 and 81 ms after the press (2 presses).
 For a page up with the panel at rest, the viewer had laid out the page ahead, and its refresh began 74 to 92 ms after the press (10 presses), with the page on the panel 577 to 596 ms after the press.
@@ -850,10 +850,10 @@ python tools/clear-tour-cache.py COM3 --all
 
 The first command takes the exact filename of one visible EPUB in `/books`, including its extension and case.
 The second visits every visible EPUB at the top of that folder.
-Each command removes the matching bundles, saved contents locations, page counts for every layout and [files of pictures](picture-cache.md).
-The EPUBs, saved reading positions, settings and unrelated files stay in place.
+Each command removes the matching bundles, saved contents locations, page counts for every layout, and [files of pictures](picture-cache.md).
+The EPUBs, saved reading positions, settings, and unrelated files stay in place.
 
-The tool resets the reader, waits for the tour firmware to identify itself and asks it to clear the selected cache.
+The tool resets the reader, waits for the tour firmware to identify itself, and asks it to clear the selected cache.
 A successful request prints `Cache cleared` and leaves the reader idle.
 Start a new capture with [bn-trace](diagnostics.md) to reset the reader and record the cold run.
 Reset again without clearing to measure a warm run.
@@ -873,7 +873,7 @@ The clearing work runs in a separate boot and does not enter the measured trace.
   A press that needs the importer's memory abandons the import unless it reaches the chapter being imported.
   The viewer may have to import the chapter when the reader reaches it.
 - **The lines above and below a page**:
-  - A first visit, a jump between retained starts or a quick turn during a save can leave the first footer blank.
+  - A first visit, a jump between retained starts, or a quick turn during a save can leave the first footer blank.
     The number appears the next time the viewer draws that page with a known number.
   - The viewer keeps the current document's count and can restore other completed counts from the card.
     It uses one temporary count at a time for a [section spanning several documents](section-pages.md), or for a gap at a section boundary.
@@ -888,29 +888,29 @@ The clearing work runs in a separate boot and does not enter the measured trace.
     If a read fails while the viewer fills a gap, it keeps the total and the numbers it already knows.
   - A chapter that uses more faces than the fonts image holds at once shows no number: more than sixteen, or fewer at large sizes on a device, where they fill its room for mapping the image ([Fonts on a device](fonts.md#fonts-on-a-device)).
 - **Memory**: the viewer occupies about 30 KB on the device, with the desk that it draws at, which is about 2.5 KB of that ([Screens](screens.md)).
-  Most of that is the three page buffers through which it reads a bundle's file, its records and a chapter: the first two are the shelf's ([The book shelf](book-shelf.md)) and the third is the finder's.
+  Most of that is the three page buffers through which it reads a bundle's file, its records, and a chapter: the first two are the shelf's ([The book shelf](book-shelf.md)) and the third is the finder's.
   About 1.2 KB is the file through which the shelf reads and saves a book's place, about 1.4 KB the settings file and the settings last saved, about 0.8 KB holds the pages shown that the viewer keeps for going back, and about 0.8 KB holds the presses that wait and the route of pages that the viewer skipped.
   About 1.5 KB holds what the [lines above and below a page](page-chrome.md) show.
   4 KB holds where each page of the chapter shown begins, for the pages' numbers, and about 0.6 KB holds the index of the contents for the menu ([The contents in the book's menu](menu-contents.md)).
   `SectionPages` keeps the contributions of up to 16 documents.
   Its [temporary allocations](section-pages.md#when-the-number-is-available) depend on the section's boundaries.
   On the X4 and X3, the shell reserves about 172 KB for the [reader workspace](import-memory.md#reader-workspace) at startup, which occupies 178,432 bytes of heap.
-  It keeps all three blocks while reading text, showing pictures and browsing the library.
+  It keeps all three blocks while reading text, showing pictures, and browsing the library.
   While reading, the [finder](page-finder.md) uses about 24 KB for layout and the [drawer](page-drawer.md) uses 12 KB for its painter.
   [Page pictures](page-pictures.md) use about 4.5 KB to read pictures and about 106 KB more to make them on the X4.
   The shelf can use about 8 KB to check a book's EPUB at the same time.
   These buffers all fit in the reservation.
-  Outside it, the X4 uses about 40 KB for the glyph list and a band, 16 KB for drop caps, markers and small pictures among the words, and about 2.2 KB for the page's picture records plus a row as wide as the page.
-  The [mixed-family font trial](render-check.md#page-pictures-across-four-sizes-on-x4) reserves the last 12 KiB of that 16 KiB for runtime glyphs, leaving 4 KiB for drop caps, markers and small inline pictures.
+  Outside it, the X4 uses about 40 KB for the glyph list and a band, 16 KB for drop caps, markers, and small pictures among the words, and about 2.2 KB for the page's picture records plus a row as wide as the page.
+  The [mixed-family font trial](render-check.md#page-pictures-across-four-sizes-on-x4) reserves the last 12 KiB of that 16 KiB for runtime glyphs, leaving 4 KiB for drop caps, markers, and small inline pictures.
   [Large glyph pictures](render-check.md#large-glyph-pictures-on-x4) and [extra handles](render-check.md#pages-with-many-distinct-glyphs) can also use spare bytes at the end of the panel’s placement list until the page clears.
   The panel releases the glyph references before the viewer returns this allocation.
   The [larger font budgets](render-check.md#font-memory-budgets) on devices with PSRAM give the trial its own cache and leave the viewer all 16 KiB.
   Each built-in hyphenation table also needs about 0.5 KB for its hyphenator.
 
   The application calls `GiveUpMemoryToImport()` on a device without PSRAM.
-  Once the panel stops reading the page, the viewer releases the finder, painter and picture buffers so the [importer](book-importer.md) can use the same blocks.
-  It keeps the glyph list, band and 16 KB of the page's own pictures so it can draw a note.
-  If the panel is busy or the importer does not fit, a foreground import shows a preparation note, waits for its refresh to begin, releases those remaining buffers and tries again.
+  Once the panel stops reading the page, the viewer releases the finder, painter, and picture buffers so the [importer](book-importer.md) can use the same blocks.
+  It keeps the glyph list, band, and 16 KB of the page's own pictures so it can draw a note.
+  If the panel is busy or the importer does not fit, a foreground import shows a preparation note, waits for its refresh to begin, releases those remaining buffers, and tries again.
   An import ahead keeps the panel buffers and stops if the importer does not fit beside them.
   The viewer restores the page buffers after the importer finishes or the reader cancels it.
 
@@ -926,10 +926,10 @@ The clearing work runs in a separate boot and does not enter the measured trace.
   - about 8 KB for finding its pages ([The page finder](page-finder.md));
   - about 1 KB for reading the entries of the contents ([The index of the contents](contents-index.md));
   - about 7 KB for drawing its pages, plus the code that fills a drop cap ([The page drawer](page-drawer.md));
-  - about 13 KB for the menu, its drawing, its controls, the text of a screen and the actions ([Actions and menus](menus.md), [The text of a screen](screen-text.md));
+  - about 13 KB for the menu, its drawing, its controls, the text of a screen, and the actions ([Actions and menus](menus.md), [The text of a screen](screen-text.md));
   - about 6 KB for the screen that the device shows while it sleeps ([The sleep drawer](sleep-drawer.md));
   - about 6 KB for the glyph panel;
-  - about 9 KB for a page's pictures, including the picture maker, the picture readers, the scaler and the ditherer that it combines, and the ZIP entry reader.
+  - about 9 KB for a page's pictures, including the picture maker, the picture readers, the scaler, and the ditherer that it combines, and the ZIP entry reader.
 
   The X4 firmware built with the viewer is about 1,090 KiB.
 - **What a book can do to it**: make it show the book wrongly, and nothing worse.
@@ -945,28 +945,28 @@ They are in `tests/unit/reader/`, a file for each area, and share the viewer and
 
 - `book_viewer_test.cpp`: turning pages, notes, books and chapters, the size and the typeface, and a tour;
 - `book_viewer_page_chrome_test.cpp` and `book_viewer_page_numbers_test.cpp` cover the lines above and below a page and counting a chapter's pages;
-- `book_viewer_text_test.cpp`: placing a page's text, with its markers, rules and underlines;
+- `book_viewer_text_test.cpp`: placing a page's text, with its markers, rules, and underlines;
 - `book_viewer_pictures_test.cpp`: pictures and drop caps;
-- `book_viewer_presses_test.cpp`: presses, touches and the menu;
+- `book_viewer_presses_test.cpp`: presses, touches, and the menu;
 - `book_viewer_contents_test.cpp`: the table of contents in the menu, and the pages that its entries lead to;
 - `book_viewer_footnotes_test.cpp` checks which references appear, where notes end, and how the viewer returns from nested notes.
 - `book_viewer_places_test.cpp`: the place where a book was left, and the pages shown before;
-- `book_viewer_draw_ahead_test.cpp`: pages laid out, drawn and written ahead;
+- `book_viewer_draw_ahead_test.cpp`: pages laid out, drawn, and written ahead;
 - `book_viewer_import_test.cpp`: chapters imported at the press, and making bundles;
 - `book_viewer_import_ahead_test.cpp`: chapters imported ahead;
 - `book_viewer_body_class_test.cpp`: the body class of a book that the viewer is still importing;
 - `book_viewer_failures_test.cpp`: a card or a panel that fails;
-- `book_viewer_settings_test.cpp`: the settings, the light, its warmth and the vibration;
+- `book_viewer_settings_test.cpp`: the settings, the light, its warmth, and the vibration;
 - `book_viewer_sleep_test.cpp`: the screen for sleep.
 
 Every one of them belongs to the suite `BookViewer`, so `--gtest_filter='BookViewer.*'` runs them all.
 
 The tests of the suite `BookViewer` check:
 
-- that each line's glyphs are where its block's margin, indent and alignment and the line's top put them, at pen positions that the test works out;
-- pages laid out with a margin of 24, of 8 and of none, and a margin limited to a quarter of the panel's narrower side;
+- that each line's glyphs are where its block's margin, indent, and alignment and the line's top put them, at pen positions that the test works out;
+- pages laid out with a margin of 24, of 8, and of none, and a margin limited to a quarter of the panel's narrower side;
 - the lines above and below a page:
-  - the centered titles, battery charge at the top right and book percentage at the bottom right, all in the smaller size, and the space they take from the text;
+  - the centered titles, battery charge at the top right, and book percentage at the bottom right, all in the smaller size, and the space they take from the text;
   - the book percentage alone when the book lacks titles and the battery level is unknown;
   - 100% on the last page of a book whose last line ends before the chapter does;
   - a page written into the panel ahead of the last import: Down after that import shows the exact percentage;
@@ -976,7 +976,7 @@ The tests of the suite `BookViewer` check:
   - no extra refresh after counting or jumping, the next page drawn ahead with its number, and a page that begins inside a counted page numbered as the one that holds its last line, up to the chapter's last;
   - the counted pages, each with its own number, where Up enters a chapter counted before, after a change of size and back, where a book was left between counted pages, and where Up leaves the page of an entry of the contents;
   - the page after a change of size begins with the line that was at the top, where counting up to that line takes longer than the viewer waits;
-  - numbering through a section that crosses document boundaries, including partial documents at both ends, headings within a page and a continuation awaiting import;
+  - numbering through a section that crosses document boundaries, including partial documents at both ends, headings within a page, and a continuation awaiting import;
   - the correct numbers on forward and backward turns, and either the correct number or a blank after rapid presses;
   - no extra layouts for numbering while turning forward through long paragraphs after the count;
   - recovery of page numbers without recounting a long chapter after a card read fails while the viewer fills a gap;
@@ -991,11 +991,11 @@ The tests of the suite `BookViewer` check:
 - that each run is in the face that its style specifies;
 - a page that begins part of the way down a block;
 - paging forward and back across chapters and over documents with nothing to show;
-- cycling through the chapters, the sizes, the typefaces and the books;
+- cycling through the chapters, the sizes, the typefaces, and the books;
 - that a refused chapter shows as its note, and a chapter that was cut short as its pages and then its note; each note's words for its reason; that the reader can page to each note and past it in either direction; that the note is shown again when the menu is closed on it and after a change of size; that its words are on lines between the margins; and that no place is saved on it;
 - that repeated visits to a menu and a footnote restore every pixel of the original page with drawing ahead enabled;
 - that a page of the chapter is shown with a fast refresh, and the first page of another chapter or book normally with a half refresh;
-- that with fast chapters, a page turned into another chapter is shown with a fast refresh, and a chapter chosen in the menu, a page after a note and a page after an import's notice with a half refresh;
+- that with fast chapters, a page turned into another chapter is shown with a fast refresh, and a chapter chosen in the menu, a page after a note, and a page after an import's notice with a half refresh;
 - that the X4 can switch books directly from the library with a fast refresh and still clears the screen for a refusal or the next chapter;
 - the times from a press, and none on a tour;
 - a page that the viewer abandons for a request that arrives meanwhile, and shows again when that request leads nowhere;
@@ -1018,7 +1018,7 @@ They check that:
 - told to give up its memory to import, as the application tells it on a device without PSRAM, the viewer frees its pages' memory for each chapter and keeps the panel's, shows no note for a quick import and the note once a slow one has lasted a second, allocates the memory again afterward, and lays out and draws pages as usual;
 - where the importer does not fit beside the panel's memory, the viewer shows the note at once, then frees all the memory it can, and shows the note that there is not enough memory where the importer does not fit even then;
 - the viewer shows the note that it is preparing a chapter once the import has lasted a second;
-- a press in the other direction cancels a chapter's import, and the viewer draws the current page again; sleep also cancels the import, and the band then goes over the page shown, whether the panel shows that page, the import's note or the menu;
+- a press in the other direction cancels a chapter's import, and the viewer draws the current page again; sleep also cancels the import, and the band then goes over the page shown, whether the panel shows that page, the import's note, or the menu;
 - a press in the other direction after a chapter's import abandons the chapter's first page, and the viewer shows the current page again in place of the note, with a log line that reports only what showing it again took;
 - the band goes over the page shown, with its pictures, after the viewer has drawn the page after ahead or abandoned another page, and the viewer does not draw the page again where it has drawn nothing since;
 - where a slow import ends in a chapter with nothing to show, the viewer shows the page before again in place of the import's note: where no chapter follows, and where a press cancels the import of the next one;
@@ -1034,7 +1034,7 @@ The tests of chapters imported ahead turn the import ahead on, which the other t
 - with the importer beside the viewer's memory, the presses that pause an import ahead that has written part of the chapter turn pages in the chapter shown, and the pages and the panel after each press, through the chapter imported ahead and back, are the same as with no import ahead;
 - without PSRAM, where opening the chapter shown again after an import takes several turns, Down and Up each show a page laid out ahead;
 - without PSRAM, after such an import, where the pages around the page shown need more faces than the finder keeps, Down shows the page drawn ahead with its header and footer in gray, and the next Down leaves nothing of the old page number on the panel;
-- without PSRAM, Up abandons the import, commits nothing and leaves only the bundle open, and the viewer begins the import again at the next rest;
+- without PSRAM, Up abandons the import, commits nothing, and leaves only the bundle open, and the viewer begins the import again at the next rest;
 - during an import of a later chapter, Down from a chapter's last page shows the next chapter's prepared first page;
 - the viewer prepares the first page of a chapter that it has just imported ahead;
 - after Down shows the prepared page, a second Down continues the import at the chapter boundary or releases the importer to lay out another page of the same chapter, and restarting opens the book at the page shown in either case;
@@ -1045,7 +1045,7 @@ The tests of chapters imported ahead turn the import ahead on, which the other t
 - where a commit ahead fails, a press waits until the shelf has opened the bundle again, the viewer imports the chapter at that press, and it imports the next chapter ahead at the next rest;
 - after an import ahead fails because the book is too large for the importer's memory, the viewer tries no other chapter ahead;
 - sleep during a chapter abandons the import and leaves only the bundle open;
-- sleep between chapters releases the importer, preserves the committed chapter and leaves the next chapter untouched;
+- sleep between chapters releases the importer, preserves the committed chapter, and leaves the next chapter untouched;
 - the viewer is idle while a page rests before an import ahead, is not idle while it imports ahead, and is idle again once every chapter is imported, with the importer beside its memory and without PSRAM ([Light sleep while reading](power.md#light-sleep-while-reading));
 - with the importer beside the viewer's memory, opening the library abandons a paused import ahead, and the first book's bundle counts nothing that the importer wrote;
 - with the importer beside the viewer's memory, a press that reaches another chapter that has not been imported abandons the import ahead and imports that chapter at the press, and the viewer imports the abandoned chapter ahead again from its start at the next rest;
@@ -1062,7 +1062,7 @@ They check the following behavior.
 - After Down adopts the new class, Up fills the previous page anew, and that page ends where the page on the panel begins.
 - If a table row fits on one page in the new faces, the viewer retries a turn inside it in the original faces.
 - A reversal keeps the displayed page and its layout, and changing the text size applies the new class immediately.
-- The viewer reuses saved counts, fills gaps in a sparse count using the matching layout and avoids recounting for intermediate classes during import.
+- The viewer reuses saved counts, fills gaps in a sparse count using the matching layout, and avoids recounting for intermediate classes during import.
 
 The tests of pages up check that:
 
@@ -1108,7 +1108,7 @@ The tests of presses while a page is pending check that:
 - when it abandons the note that such an import ends in, and the current page is a note too, the viewer shows the current note again with its own words, and logs its own reason, also where the shelf could not open the bundle again;
 - Right while a page is pending goes to the chapter after that page, and waits until the viewer has laid out that page;
 - Down three times during a refresh shows only the third page on, and Down and Up during a refresh show nothing new;
-- Down, Down and Up during a refresh show the page after the one shown, and Up, Up and Down the page before, as it was shown;
+- Down, Down, and Up during a refresh show the page after the one shown, and Up, Up, and Down the page before, as it was shown;
 - the viewer drops a press that arrives while 16 wait, and shows the pending page once it has skipped 15 pages;
 - with a full route while a book opens, Down past the last page leaves that page on the panel and saves its place;
 - with a full route from a page already shown, Up after Down shows and saves the last page skipped;
@@ -1116,11 +1116,11 @@ The tests of presses while a page is pending check that:
 - the menu handles each press made before it is on the panel, in order, and the viewer shows the menu once after them; a press after the one that closes the menu turns the page;
 - a press made while the panel shows the menu leaves the viewer no work until the panel is at rest, and is then work for the next turn;
 - the menu, requested while a book's first page is pending, opens once that page is shown;
-- the viewer handles Up, Right and Left pressed while it has laid out part of the page after the one shown, and Left pressed while it opens the next chapter or lays out its first page, and turns pages as usual afterward.
+- the viewer handles Up, Right, and Left pressed while it has laid out part of the page after the one shown, and Left pressed while it opens the next chapter or lays out its first page, and turns pages as usual afterward.
 
 The tests of the menu check that:
 
-- the reader can open each of its lists and pages and choose sizes, typefaces, alignments and books in them, and the viewer lays out the page again with each choice;
+- the reader can open each of its lists and pages and choose sizes, typefaces, alignments, and books in them, and the viewer lays out the page again with each choice;
 - where the image has one typeface and one size, the Text page has no other to choose;
 - choices made on the Text page while the panel refreshes are laid out once, when the page is drawn again, and none is lost when the reader leaves the menu or the device goes to sleep before that;
 - the Text page's sample is laid out as a page is, with its lines justified where the reader chose that, and the pages turn as before once it has been;
@@ -1142,21 +1142,21 @@ The tests of the menu check that:
 - a touch in the menu chooses what it lands on; a touch made before the panel shows the list that the touch before it opened lands on that list; and Back goes up a list, and from the top closes the menu;
 - a finger on the Text page's slider chooses the size where it lifts, and each touch on a typeface goes on to the next;
 - the sample on the Text page is in the typeface that the reader chose, as the page is, in a book whose body is in a serif and in one whose body is in a sans;
-- the menu, a chapter's note, the note that a chapter is being prepared, and the plain page, the cover's line and the band for sleep are drawn in their own faces after a chapter that leaves the image holding every face it can;
-- a device without a light has no Light in the menu; on one with a light, Light shows the light's position, its page opens at the light's position as it is, Up, Down and Left step the light at once and draw the page again, and Back returns to the top list;
+- the menu, a chapter's note, the note that a chapter is being prepared, and the plain page, the cover's line, and the band for sleep are drawn in their own faces after a chapter that leaves the image holding every face it can;
+- a device without a light has no Light in the menu; on one with a light, Light shows the light's position, its page opens at the light's position as it is, Up, Down, and Left step the light at once and draw the page again, and Back returns to the top list;
 - a shortcut updates the light in the top list and on the brightness slider, and the next button press steps from the new level;
 - a finger that slides along the light's slider sets the light at each move, and the viewer logs and draws the page only once the finger lifts; a touch on Light in the menu opens the page, with Back for a touch screen;
 - the settings keep the light's position the reader set, a new start sets the light to it, and a start on a device without a light still keeps it;
 - on a light of two colors, the page has Warmth under Brightness, a button sets the warmth and leaves the brightness alone, the settings keep it, a new start sets it, and a start on a device whose light has one color still keeps it;
 - the settings keep the vibration the reader chose, a new start turns the vibration on or off as kept, and a start on a device without a motor still keeps it;
-- Back on a page, a held button and a released button request nothing.
+- Back on a page, a held button, and a released button request nothing.
 
 The tests of notes in place of a page check that:
 
 - a file named as an EPUB that is not a ZIP file, and a book with nothing in it, each show a note that names the book and states that it cannot be opened, with the reason;
 - the shell yields after 16 entries including skipped files, or earlier when a read uses the time budget;
 - a menu press during a listing waits for the complete list, and sleep cancels a listing without opening a book;
-- the library reports a missing card, an empty folder or a failed folder read and retries on Confirm or a tap.
+- the library reports a missing card, an empty folder, or a failed folder read and retries on Confirm or a tap.
 - a card taken out while the menu is open, so that the page cannot be laid out again, and then put back, has its book opened where it was left when the menu closes on the note.
 
 The tests of books that have no bundle the viewer can use check that:
@@ -1201,11 +1201,11 @@ The tests of a panel that fails check that:
 - a panel that does not start again stays down until a later press starts it;
 - while the panel is down, the viewer saves the place of the page shown when it is due, and Power puts the viewer to sleep;
 - when the panel fails to show the note that a chapter is being imported, the import continues, and the next press shows the chapter's page;
-- a panel that does not start, a fonts image that is not valid and one with no serif or sans stop the viewer at its start.
+- a panel that does not start, a fonts image that is not valid, and one with no serif or sans stop the viewer at its start.
 
 The tests of pictures use books whose pictures are PNG files in their EPUBs, and check that:
 
-- a picture that stands by itself is shown pixel for pixel in its line, in the middle, at the right and at the left as its block is aligned, with nothing beside it;
+- a picture that stands by itself is shown pixel for pixel in its line, in the middle, at the right, and at the left as its block is aligned, with nothing beside it;
 - a picture wider than the page is scaled to the page's width;
 - the viewer makes a picture once and shows it from the cache after that;
 - the viewer does not show a picture whose EPUB it cannot find, and the text after it is where it would be;
@@ -1220,7 +1220,7 @@ One run shows the lines: its first page has as many lines as `bn-pages` puts on 
 The ink in each picture that the simulated panel saves, added up, is the ink that `bn-font info` reports for every character that `bn-pages` prints for that page, in the regular or the bold as its block is, plus a hyphen for each line that ends with one, and nothing else.
 A heading stands in the middle, a justified paragraph reaches the right margin on every line but its last, and a paragraph with a margin and an indent begins where they put it.
 On a simulated T5, taps on the right and in the middle both turn forward and a tap on the left after each turns back.
-A drag down from the top opens a menu with seven items, including Light, Turn light on and Sleep.
+A drag down from the top opens a menu with seven items, including Light, Turn light on, and Sleep.
 A tap on Back closes it.
 Choosing Sleep on battery and waking the simulated T5 opens the book on the page shown before sleep.
 Choosing an entry of the contents that points to an id in the first chapter, and then one that points to the third document, shows the pages that `bn-pages contents` prints for those entries.

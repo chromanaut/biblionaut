@@ -1,6 +1,6 @@
 # Architecture
 
-The desktop simulator and the firmware use the same code to import, lay out and display books.
+The desktop simulator and the firmware use the same code to import, lay out, and display books.
 Start with [how a book is read](#how-a-book-is-read) to follow an EPUB from the card to the screen.
 For changes to the code, check the [library dependencies](#the-parts) and [memory rules](#the-rules-of-the-portable-parts).
 
@@ -8,19 +8,19 @@ For changes to the code, check the [library dependencies](#the-parts) and [memor
 
 | Directory | Responsibility |
 |---|---|
-| [`app/`](../app/) | Desktop and ESP-IDF entry points, shared setup and build options |
-| [`reader/`](../reader/) | Library, the book's menu, page turns, saved settings and the other viewer screens |
-| [`ui/`](../ui/) | What every screen is made with: the glyph panel, the parts of a page, menus, controls and the queue of presses |
-| [`epub/`](../epub/) | ZIP, XML, metadata, CSS, chapter import and the bundle format |
-| [`layout/`](../layout/) | Hyphenation, line breaks, pagination and glyph positions |
-| [`draw/`](../draw/) | Fonts, glyphs, SVG and raster images |
-| [`core/`](../core/) | Storage and display interfaces, memory management, decompression, metrics and traces |
-| [`hw/`](../hw/) | Desktop simulation, shared ESP32 drivers, panels and board-specific hardware |
-| [`checks/`](../checks/) | Device tests for storage, books, import, layout, pages and power |
-| [`tools/`](../tools/) | [Command-line tools and scripts](tools.md) for builds, inspection and checks |
-| [`tests/`](../tests/) | Unit tests, end-to-end tests, fuzz targets and regression baselines |
+| [`app/`](../app/) | Desktop and ESP-IDF entry points, shared setup, and build options |
+| [`reader/`](../reader/) | Library, the book's menu, page turns, saved settings, and the other viewer screens |
+| [`ui/`](../ui/) | What every screen is made with: the glyph panel, the parts of a page, menus, controls, and the queue of presses |
+| [`epub/`](../epub/) | ZIP, XML, metadata, CSS, chapter import, and the bundle format |
+| [`layout/`](../layout/) | Hyphenation, line breaks, pagination, and glyph positions |
+| [`draw/`](../draw/) | Fonts, glyphs, SVG, and raster images |
+| [`core/`](../core/) | Storage and display interfaces, memory management, decompression, metrics, and traces |
+| [`hw/`](../hw/) | Desktop simulation, shared ESP32 drivers, panels, and board-specific hardware |
+| [`checks/`](../checks/) | Device tests for storage, books, import, layout, pages, and power |
+| [`tools/`](../tools/) | [Command-line tools and scripts](tools.md) for builds, inspection, and checks |
+| [`tests/`](../tests/) | Unit tests, end-to-end tests, fuzz targets, and regression baselines |
 | [`corpus/`](../corpus/) | Test EPUBs and their [sources and licenses](../corpus/README.md) |
-| [`cmake/`](../cmake/) | Shared build rules, compiler options, versions and downloads |
+| [`cmake/`](../cmake/) | Shared build rules, compiler options, versions, and downloads |
 | [`third_party/`](../third_party/) | Build configuration for [external dependencies](../THIRD_PARTY.md), and the license texts that no download brings |
 | [`docs/`](../docs/) | [Guides and reference documentation](README.md) |
 
@@ -45,19 +45,19 @@ Only code under `hw/` and `app/firmware` may include ESP-IDF or FreeRTOS headers
 
 - The host build: the root `CMakeLists.txt`, with `hw/desktop` and `hw/panel`.
 - The firmware: `app/firmware`, an ESP-IDF project.
-  It adds `hw/esp32`, `hw/panel` and the board's own code through its component `app/firmware/components/bn_hw`: `hw/xteink`, `hw/x4` and `hw/x3` for the X4 and the X3, `hw/t5` for the T5, `hw/papers3` for the PaperS3, `hw/metalio4plus` for the Metalio E-Ink 4 Plus, `hw/eegoreada4` for the Eegoread A4 and A4 Lite, or `hw/metalio4` for the Metalio E-Ink 4.
-  The T5, the PaperS3 and the Metalio E-Ink 4 Plus share the code that drives their panels (`hw/s3panel`).
+  It adds `hw/esp32`, `hw/panel`, and the board's own code through its component `app/firmware/components/bn_hw`: `hw/xteink`, `hw/x4`, and `hw/x3` for the X4 and the X3, `hw/t5` for the T5, `hw/papers3` for the PaperS3, `hw/metalio4plus` for the Metalio E-Ink 4 Plus, `hw/eegoreada4` for the Eegoread A4 and A4 Lite, or `hw/metalio4` for the Metalio E-Ink 4.
+  The T5, the PaperS3, and the Metalio E-Ink 4 Plus share the code that drives their panels (`hw/s3panel`).
   Those three and the Eegoread A4 share the bus of a card that has one to itself (`hw/esp32/card_bus.h`), and their I2C bus and the common lines of their startup reports (`hw/esp32/bring_up.h`).
   The drivers of parts that more than one board has are in `hw/parts`, and a firmware includes a driver only if its board reads the part: the BQ27220 battery gauge, the GT911 touch controller, the TCA9555 expander, the TPS65185 that makes the panel's voltages on the T5 and the Metalio E-Ink 4 Plus, the SSD1677 panel controller of the X4 and the Metalio E-Ink 4, the UC82xx panel controllers of the X3 and the Eegoread A4, and the touch controllers of the two Metalio boards, which report alike (`hw/parts/point_touch.h`).
   The two panel controllers' drivers send over one SPI link, which also watches BUSY (`hw/parts/spi_panel_link.h`).
-  The X4, the Eegoread A4 and the Metalio E-Ink 4, which sleep by switching off, share the wait that keeps the chip awake instead while USB power is present (`hw/esp32/usb_wait.h`), and the check that Power was held to start the device (`hw/esp32/start_press.h`).
+  The X4, the Eegoread A4, and the Metalio E-Ink 4, which sleep by switching off, share the wait that keeps the chip awake instead while USB power is present (`hw/esp32/usb_wait.h`), and the check that Power was held to start the device (`hw/esp32/start_press.h`).
 
 Each hardware port and desktop profile selects a configuration from `hw/devices.h`.
-It holds the name that the menu shows for the device, and pairs the physical traits in `hw/device_traits.h` (panel kind, density, button row and power controls) with separate refresh defaults and settings for the responsiveness workload.
+It holds the name that the menu shows for the device, and pairs the physical traits in `hw/device_traits.h` (panel kind, density, button row, and power controls) with separate refresh defaults and settings for the responsiveness workload.
 The X3 and X4 share those traits and use different defaults.
 The common power implementation reads the selected controls, while each port decides at run time whether it can sleep or switch off.
 The reader gets the settings it uses through its services and the interfaces in `core`.
-It gets a light, a motor or a clock only when the hardware port provides one.
+It gets a light, a motor, or a clock only when the hardware port provides one.
 The [responsiveness workload](x4-responsiveness.md) gets a profile name for its report and the experiments the port supports.
 
 The entry points use only headers in `hw/include/hw`, including `hw/desktop.h` for the simulator.
@@ -82,9 +82,9 @@ The reader links no hardware layer, so its code reaches the hardware only throug
 The device checks are a part of their own (`checks/`), which uses the reader: the application runs a check only through `reader::DeviceCheck`, and an entry point gives it the checks that a build switch or the environment requests (`checks/setup.h`).
 So the reader names no check.
 The screens are made with the interface's own part, `ui`: the panel that a page is drawn on ([The glyph panel](glyph-panel.md)), the text of a screen ([The text of a screen](screen-text.md)), the parts of a page ([The parts of a page](page-parts.md)), menus ([Actions and menus](menus.md)), controls ([Controls](controls.md)), and the presses that wait for the panel ([Screen input](screen-input.md)).
-It knows no screen, no book and no setting, and it does not link the reader, so the build rejects a part of a page that depends on one of them.
+It knows no screen, no book, and no setting, and it does not link the reader, so the build rejects a part of a page that depends on one of them.
 The reader itself is two libraries (`reader/CMakeLists.txt`), which share the directory `reader/include/reader`.
-`bn_reader_base` holds the pieces that need no screen, such as the importer, the book shelf, the library's index, the search for a page and the settings, and `bn_reader` holds the screens and what draws them.
+`bn_reader_base` holds the pieces that need no screen, such as the importer, the book shelf, the library's index, the search for a page, and the settings, and `bn_reader` holds the screens and what draws them.
 `bn_reader_base` does not link `ui`, so a file of it that includes one of `ui`'s headers, or a screen's, does not compile.
 The host build also links it without `bn_reader` (`reader_base_alone` in `tests/CMakeLists.txt`), and that link fails if one of its files calls a function of a screen.
 Each check's source file defines the function that sets the check up, so a firmware built without a check's switch contains none of that check's code, nor its metrics.
@@ -92,7 +92,7 @@ Each check's source file defines the function that sets the check up, so a firmw
 `core` also holds the small helpers that the other parts share, so that each is written once:
 
 - UTF-8 that is read a character at a time, cut between two characters, and written, and which code points text can hold (`core/utf8.h`);
-- ASCII's classes of characters, its case, its hexadecimal digits and its white space, the parts of a text, and text seen as bytes (`core/text.h`);
+- ASCII's classes of characters, its case, its hexadecimal digits, and its white space, the parts of a text, and text seen as bytes (`core/text.h`);
 - a search for one text in another, whose time stays proportional to their length for any input (`core/text_search.h`);
 - numbers written as decimal or hexadecimal digits (`core/number_text.h`), and a line of log text built piece by piece (`core/log_line.h`);
 - little-endian and big-endian integers in buffers (`core/endian.h`);
@@ -111,9 +111,9 @@ CI's builds show which features they have: a feature that one compiler lacks fai
 
 The portable parts (`core`, `epub`, `draw`, `layout`) follow stricter rules.
 They allocate from arenas, not from the general heap, and they call nothing that can throw, so every failure reaches their caller as a return value.
-`ui`, `reader`, `checks`, `hw`, the tools and the tests may use the general heap and the standard library's allocating types where that is simpler.
+`ui`, `reader`, `checks`, `hw`, the tools, and the tests may use the general heap and the standard library's allocating types where that is simpler.
 
-- **No general heap**: no `std::string`, `std::vector`, `std::function`, `std::shared_ptr` or other standard type that allocates, no `new` or `malloc`, no iostreams and no C stdio streams (placement new into the caller's memory and `snprintf` into a caller's buffer are fine).
+- **No general heap**: no `std::string`, `std::vector`, `std::function`, `std::shared_ptr`, or other standard type that allocates, no `new` or `malloc`, no iostreams, and no C stdio streams (placement new into the caller's memory and `snprintf` into a caller's buffer are fine).
   `tools/check-banned.py` enforces this in the portable parts ([Banned constructs](checks.md#banned-constructs)).
 - **Nothing that can throw**, which rules out more than it seems: `string_view::substr`, `.at()`, `optional::value()`.
   `tools/check-firmware-symbols.sh` finds any call into exception support in the firmware's build of these parts.
@@ -162,10 +162,10 @@ On the device a watchdog monitors the loop: if no turn runs for five seconds, th
 ### Sharing work between tasks
 
 On the device, an ESP-IDF timer reads the buttons outside the application loop (`hw/esp32/polled_input.h`).
-A FreeRTOS queue or semaphore, a lock or an atomic operation with the required memory ordering protects data shared with the loop.
+A FreeRTOS queue or semaphore, a lock, or an atomic operation with the required memory ordering protects data shared with the loop.
 `volatile` does not order accesses across cores.
 Critical sections use ESP-IDF's spinlock (`portENTER_CRITICAL` on a `portMUX_TYPE`).
-Masking interrupts, suspending the scheduler or choosing task priorities cannot exclude work on another core.
+Masking interrupts, suspending the scheduler, or choosing task priorities cannot exclude work on another core.
 
 [core::Handoff](../core/include/core/handoff.h) transfers a request and its buffers between one producer and one worker.
 The producer finishes writing the buffers before calling `Give()`.
@@ -203,7 +203,7 @@ The worker sleeps between jobs and wakes the loop on completion.
 Cancellation can wait for the current step, so a job needs short steps and must never wait for the task that submitted it.
 On S3 and S31 book viewer builds, `-DBN_PICTURE_JOBS=ON` enables the worker for [dithering pictures](pictures.md#dithering-on-the-second-core).
 The viewer and the import check can also use it to [parse chapter text](book-importer.md#parsing-chapter-text-on-the-second-core) with `-DBN_IMPORT_JOBS=ON`.
-The reader keeps control of navigation, storage and display requests.
+The reader keeps control of navigation, storage, and display requests.
 
 Use [JobRun](../core/include/core/job_run.h) for a job that can also run on the application task.
 Declare it after the job and buffers it borrows so that it cancels before they go away.
@@ -218,17 +218,17 @@ The caller passes the turn's absolute deadline and the result that means another
 For nested work that can yield safely, pass the same `Deadline` into each step, as an [import ahead](import-ahead.md) does between XML events.
 The callee checks the deadline during the call and keeps no pointer to it.
 The first step always runs.
-A different result, the deadline or a limit of 4,096 steps ends the slice.
+A different result, the deadline, or a limit of 4,096 steps ends the slice.
 Keep state in the caller and choose a unit of work small enough for input to wait through it.
 The deadline is checked between steps.
 It cannot interrupt a slow read or a long callback.
 
 The desktop defaults to a single thread.
-With `BN_PICTURE_JOBS=1`, `BN_IMPORT_JOBS=1` or both, the [desktop worker](../hw/desktop/job_worker.cpp) runs jobs on a second thread and the main loop keeps its usual turn interval.
+With `BN_PICTURE_JOBS=1`, `BN_IMPORT_JOBS=1`, or both, the [desktop worker](../hw/desktop/job_worker.cpp) runs jobs on a second thread and the main loop keeps its usual turn interval.
 
 ### Panel interrupts and other shared state
 
-The panel drivers of the X4, X3, Metalio E-Ink 4, Eegoread A4 and A4 Lite pass the end of each busy period of the BUSY line through `hw::BusyWatch` (`hw/busy_watch.h`).
+The panel drivers of the X4, X3, Metalio E-Ink 4, Eegoread A4, and A4 Lite pass the end of each busy period of the BUSY line through `hw::BusyWatch` (`hw/busy_watch.h`).
 Before a busy period starts, the driver announces it, together with what the BUSY interrupt handler should record of it; when the period ends, the handler claims the end.
 The driver may give up waiting at the same moment the handler claims the end, and only one of the two succeeds.
 The SSD1677 driver on the X4 and Metalio E-Ink 4 also waits for each refresh to begin, and gives up a refresh that never does (`BusyWatch::AwaitBegin()`).
@@ -240,7 +240,7 @@ Each record names the task that made it by a small number.
 A task looks its number up without the lock in `hw::TaskNumbers` (`hw/task_numbers.h`), and acquires the lock only the first time, to add itself.
 Any task may add to a counter or set a gauge while the loop formats the metrics line (`core/metrics.h`); all of their values are atomics.
 On the X4 and the X3, the task that reads the buttons shares the chip's analog converter with the loop, which reads the X4's battery with it, and a FreeRTOS mutex admits one reading at a time (`hw/xteink/adc.h`).
-The input task queues taps and holds of the T5 face button, the Metalio Menu button and the A4 Home sensor.
+The input task queues taps and holds of the T5 face button, the Metalio Menu button, and the A4 Home sensor.
 The loop handles the [light shortcut](panel-and-buttons.md#front-light-shortcuts) and the menu through the same light port.
 Each port holds a FreeRTOS mutex while driving the light and recording its level.
 The T5 and Metalio share `hw::LightLevel` (`hw/light_level.h`).
@@ -248,14 +248,14 @@ The A4 records zero if its driver cuts power after a fault and keeps the last wo
 On the two Metalio boards, the task that reads the buttons buzzes the vibration motor while the loop turns the buzz on or off from the menu.
 They share one `hw::MotorPulse` (`hw/motor_pulse.h`), whose switch is an atomic and whose buzz only the task that reads the buttons times.
 On every board with a touch panel, the loop opens an `hw::TouchGate` (`hw/touch_gate.h`) once the first page is shown, while the task that follows the finger asks the gate whether to act on it; what they share is one atomic.
-On the X4, the Eegoread A4 and the E-Ink 4, the timer that reads the buttons and the loop both look at the Power button after a start from power-off, and one `hw::PowerOnHold` (`hw/power_on_hold.h`) settles for both whether it was held long enough; what they share is one atomic.
+On the X4, the Eegoread A4, and the E-Ink 4, the timer that reads the buttons and the loop both look at the Power button after a start from power-off, and one `hw::PowerOnHold` (`hw/power_on_hold.h`) settles for both whether it was held long enough; what they share is one atomic.
 On the E-Ink 4 Plus, the device's sleep stops the timers that read the input and ask the charger, waits for a callback under way, and only then ends a buzz and asks the charger from the loop's task ([Power](metalio4plus.md#power)).
 On the E-Ink 4 Plus, the motor's line shares a port of the board's expander with the panel's power lines and the lines that a sleep parks, so every change to that port holds one FreeRTOS mutex from its read of the port to its write ([The vibration motor](metalio4plus.md#the-vibration-motor)).
 On the E-Ink 4, each buzz switches the motor's rail on and off through the expander, and the switch-off needs that rail on, so both hold the expander's mutex, and an atomic that the switch-off sets first keeps the motor off from then on ([The vibration motor](metalio4.md#the-vibration-motor)).
 
 ### Testing shared state
 
-`thread_tests` runs `core::JobWorker`, `core::Handoff`, `hw::BusyWatch`, `hw::LightLevel`, `hw::MotorPulse`, `hw::PowerOnHold`, `hw::TouchGate` and `checks::TimedInput` on two threads, and the tracer, `hw::TaskNumbers`, a counter and a gauge on several threads, thousands of times each.
+`thread_tests` runs `core::JobWorker`, `core::Handoff`, `hw::BusyWatch`, `hw::LightLevel`, `hw::MotorPulse`, `hw::PowerOnHold`, `hw::TouchGate`, and `checks::TimedInput` on two threads, and the tracer, `hw::TaskNumbers`, a counter, and a gauge on several threads, thousands of times each.
 ThreadSanitizer reports any access to shared memory that nothing orders ([Two tasks at once](checks.md#two-tasks-at-once)).
 
 A portable object is used by one task at a time.
@@ -263,5 +263,5 @@ Where two tasks need the same object, the object's owner provides the lock, and 
 
 ## Naming
 
-Namespaces are `snake_case`; classes, structs and functions are `PascalCase`; variables, parameters and members are `camelCase`, with a trailing underscore on private members; constants are `kPascalCase`.
+Namespaces are `snake_case`; classes, structs, and functions are `PascalCase`; variables, parameters, and members are `camelCase`, with a trailing underscore on private members; constants are `kPascalCase`.
 The clang-tidy check enforces these rules.

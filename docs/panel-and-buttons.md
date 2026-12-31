@@ -9,14 +9,14 @@ See [reader controls](book-viewer.md#controls) for page turns and menus.
 Drawing code supplies one strip at a time through `core::Display` and keeps the data it needs to draw each strip (`core/display.h`).
 The drawing code names the kind of refresh it wants, and keeps the picture unchanged until the panel reports that it has finished with it.
 A picture that is produced as it is read or drawn, over many turns of the loop, makes its strips ready one at a time (`PanelPicture::StripReady()`), and the panel waits for each one.
-On the X4, X3, Metalio E-Ink 4 and both Eegoread A4 models, the panel controller stores two full images in its own RAM.
+On the X4, X3, Metalio E-Ink 4, and both Eegoread A4 models, the panel controller stores two full images in its own RAM.
 `hw::PlanePanel` (`hw/plane_panel.h`, in `hw/panel`) writes each picture into them, as whole rows or as windows narrower than a row ("Windows of a plane", below), and starts the refreshes, through the controller's own interface (`hw/plane_controller.h`).
 `hw/parts/ssd1677.h` drives the controller of the X4's panel and of the Metalio E-Ink 4's, an SSD1677.
-Each of the two boards states its panel's wiring, the values that set it up and its waveforms (`hw/x4/display.cpp`, `hw/metalio4/display.cpp`, [The Metalio E-Ink 4's panel](metalio4.md#the-panel)).
+Each of the two boards states its panel's wiring, the values that set it up, and its waveforms (`hw/x4/display.cpp`, `hw/metalio4/display.cpp`, [The Metalio E-Ink 4's panel](metalio4.md#the-panel)).
 `hw/parts/uc82xx.h` drives the controllers of the X3's panel and of the Eegoread A4's, a UC8253 and a UC8279C, which are relatives.
 Each of these two boards supplies its panel's wiring, the values that set it up, its waveforms, and the steps that its controller needs done differently (`hw/x3/display.cpp`, "The X3's panel", below; `hw/eegoreada4/display.cpp`, [The panel](eegoreada4.md#the-panel)).
 The drivers of both kinds of controller send through one SPI link (`hw/parts/spi_panel_link.h`), which has the bus, the controller's pins, the buffer for data that DMA cannot read in place, and the interrupt of BUSY.
-The [T5, PaperS3 and Metalio E-Ink 4 Plus](#panels-driven-by-the-processor) use `hw::LevelPanel` and keep both images in PSRAM.
+The [T5, PaperS3, and Metalio E-Ink 4 Plus](#panels-driven-by-the-processor) use `hw::LevelPanel` and keep both images in PSRAM.
 One firmware runs on both the X4 and the X3: at startup it detects which of the two it is running on ([Which device](building.md#which-device)), and `hw/xteink` provides that device's panel.
 
 Both panels use read-only tables built at compile time to convert a packed byte of pixels to the panel's levels.
@@ -25,9 +25,9 @@ A `LevelPanel` copies four-level pixels directly and looks up two- and sixteen-l
 Each panel saves 768 bytes of writable memory previously used for its tables.
 
 The X4 and the X3 have seven buttons, wired the same way on both.
-Six of them share two analog pins and cannot raise an interrupt, so `hw/xteink` reads them every 5 ms, debounces the readings and turns them into events: pressed, released, held (`core/input.h`).
+Six of them share two analog pins and cannot raise an interrupt, so `hw/xteink` reads them every 5 ms, debounces the readings, and turns them into events: pressed, released, held (`core/input.h`).
 An event carries the time at which the hardware layer first saw the change.
-Every board's input shares the timer, the queue of events and the counts that the metrics report (`hw/esp32/polled_input.h`), and adds only what it reads.
+Every board's input shares the timer, the queue of events, and the counts that the metrics report (`hw/esp32/polled_input.h`), and adds only what it reads.
 A button that is already down when the first readings settle produces no event, not even its release, until it has been released: the Power button that starts or wakes the device is usually still down then, and its hold would otherwise put the device straight back to sleep.
 
 The default application shows a test pattern with four pictures (`reader/pattern_viewer.h`).
@@ -77,20 +77,20 @@ BN_DISPLAY_OUT=panel BN_INPUT=4000:down,5000:down,6000:confirm \
 
 Open `panel-001.png` in an image viewer to inspect the first refresh.
 
-- `BN_DISPLAY_OUT=prefix` saves what the panel shows at every refresh, as `prefix-001.png`, `prefix-002.png` and so on.
+- `BN_DISPLAY_OUT=prefix` saves what the panel shows at every refresh, as `prefix-001.png`, `prefix-002.png`, and so on.
 - `BN_DISPLAY_GHOSTS=1` adds to those pictures the traces that earlier pictures leave ([Ghosts](#ghosts)), and saves them at 8 bits per pixel.
 - `BN_INPUT` presses buttons: each entry is `milliseconds:button`, with an optional third field for how long the button is held (`5000:power:1500`).
-  The buttons are `back`, `confirm`, `left`, `right`, `up`, `down` and `power`.
+  The buttons are `back`, `confirm`, `left`, `right`, `up`, `down`, and `power`.
   On a device with a touch panel, `touch/ACROSS/DOWN` in place of a button is a finger that lands on the page in reading orientation, ACROSS thousandths of the way across the page and DOWN thousandths of the way down it.
   It is a touch event there, as on the device (`4000:touch/800/500` is the next page in the book viewer, and Down in the test pattern), and a lift event there 80 ms later, or as many milliseconds later as a third field gives.
   A finger that lands before the first page is shown does nothing, as on a device ([Touches as the device starts](#touches-as-the-device-starts)).
   `drag/ACROSS/DOWN/ACROSS/DOWN` is a finger that lands at the first place and slides in a straight line to the second, where it lifts: a move event every 20 ms, the last of them at the second place when the finger lifts, 400 ms after it landed or as many milliseconds as a third field gives (`1000:drag/500/200/1000/200:300`).
 - `BN_DISPLAY_SPEED=20` makes the simulated panel twenty times faster than a real one.
-  A real panel's full refresh takes 3.6 s on an X4, 1.4 s on an X3, 0.9 s on a T5, 1.6 s on an A4, 1.5 s on an A4 Lite and 0.9 s on a Metalio E-Ink 4.
-- Set `BN_DEVICE` to `x4` (the default), `x3`, `t5`, `a4`, `a4lite` or `metalio4`.
+  A real panel's full refresh takes 3.6 s on an X4, 1.4 s on an X3, 0.9 s on a T5, 1.6 s on an A4, 1.5 s on an A4 Lite, and 0.9 s on a Metalio E-Ink 4.
+- Set `BN_DEVICE` to `x4` (the default), `x3`, `t5`, `a4`, `a4lite`, or `metalio4`.
   The import check uses the memory budget of that device: the X4 and the X3 have no PSRAM, and the T5, both A4 models and the Metalio E-Ink 4 have 8 MB ([Import memory budgets](memory-budgets.md)).
 
-The desktop profile (`hw/desktop/device_profile.h`) and the firmware select the same [device configuration](architecture.md) (`hw/devices.h`), with physical traits, refresh defaults and workload settings.
+The desktop profile (`hw/desktop/device_profile.h`) and the firmware select the same [device configuration](architecture.md) (`hw/devices.h`), with physical traits, refresh defaults, and workload settings.
 The desktop profile also records which parts the simulator drives and how they behave.
 
 - the panel's size and corner radius for layout;
@@ -100,7 +100,7 @@ The desktop profile also records which parts the simulator drives and how they b
 - how strongly earlier pictures show through ([Ghosts](#ghosts));
 - which buttons the device has, on which edges, and where along them, and whether four of them stand in a row below the page, which the reader's menu labels (`hw::HasButtonRow()`);
 - whether a touch panel lies over the panel;
-- whether the device has a front light, which on the desktop has one color, keeps the level it is set to and lights nothing (`hw::SystemLight()`);
+- whether the device has a front light, which on the desktop has one color, keeps the level it is set to, and lights nothing (`hw::SystemLight()`);
 - whether the device has a vibration motor, which on the desktop keeps whether its buzz is on and buzzes nothing (`hw::SystemHaptics()`);
 - whether the device has a [clock that keeps the date](wall-clock.md#on-the-desktop) (`hw::SystemWallClock()`);
 - how much of a fonts image the device can map at once;
@@ -188,12 +188,12 @@ sudo apt install -y pkg-config libx11-dev libxext-dev libxrandr-dev libxcursor-d
 If you install a package after configuring the build without it, configure again from scratch so that CMake finds it: `cmake --fresh --preset window`.
 
 The window places the buttons where the device's profile puts them.
-On an X4 held for reading, Back, Confirm, Left and Right are in a row under the panel, and Power, Up and Down run down the right edge (`hw/desktop/device_layout.h`).
+On an X4 held for reading, Back, Confirm, Left, and Right are in a row under the panel, and Power, Up, and Down run down the right edge (`hw/desktop/device_layout.h`).
 An X3 has the same four buttons under its panel, Power on the top edge at the right, and one button on each side near the top: Up on the left edge, Down on the right.
 A T5 has the two buttons that its firmware reads on its left edge near the bottom: BOOT, which acts as Right, above the user key, which acts as Left.
 On both A4 models, Up and Down are near the top of the right edge, with Up above Down, and Power is near the right end of the top edge.
 Clicking a button presses it, and holding the mouse button down holds it.
-On the T5, A4 and A4 Lite, pressing the mouse button on the page is a finger that lands there, dragging the mouse slides it, and releasing the button lifts it, with the move events a device's finger has ([The buttons and touch](t5.md#the-buttons-and-touch)).
+On the T5, A4, and A4 Lite, pressing the mouse button on the page is a finger that lands there, dragging the mouse slides it, and releasing the button lifts it, with the move events a device's finger has ([The buttons and touch](t5.md#the-buttons-and-touch)).
 Dragged off the panel, the finger stays at the nearest place on it.
 The keyboard presses the buttons too, for the buttons the device has:
 
@@ -205,7 +205,7 @@ The keyboard presses the buttons too, for the buttons the device has:
 | Escape, Backspace | Back |
 | P | Power |
 
-The window draws a button lit while the application treats it as down, whether a key, a click or the `BN_INPUT` script pressed it.
+The window draws a button lit while the application treats it as down, whether a key, a click, or the `BN_INPUT` script pressed it.
 R rotates the device between reading orientation, in which the window opens, and the panel's own orientation, a quarter-turn counterclockwise, in which `BN_DISPLAY_OUT` saves the picture.
 G hides the [ghosts](#ghosts), and shows them again.
 You can resize the window to any size, and the device keeps its aspect ratio.
@@ -232,7 +232,7 @@ The test checks that the panel received the same pictures both times.
 
 ## Front light shortcuts
 
-The [T5 face button](t5.md#the-buttons-and-touch), [Metalio Menu button](metalio4plus.md#the-keys-and-the-touch-panel) and [A4 Home sensor](eegoreada4.md#touch) work the same way.
+The [T5 face button](t5.md#the-buttons-and-touch), [Metalio Menu button](metalio4plus.md#the-keys-and-the-touch-panel), and [A4 Home sensor](eegoreada4.md#touch) work the same way.
 A short press opens the book menu as soon as you release the button.
 Hold it for 0.6 s to [toggle the front light](book-menu.md#the-light) once, even with the menu open.
 Releasing the button after a hold leaves the menu alone.
@@ -263,22 +263,22 @@ The Eegoread A4's touch controller has a program of its own that decides when a 
 
 ## Sleep
 
-On a device that can sleep and read its power key, Power held for 0.6 s puts the device to sleep (`core/power.h`), unless the storage check, the book check, the layout check, the pages check, the import check or the power check is built in.
+On a device that can sleep and read its power key, Power held for 0.6 s puts the device to sleep (`core/power.h`), unless the storage check, the book check, the layout check, the pages check, the import check, or the power check is built in.
 The application waits for the hold (`core::kHoldUs`, the same as for any button's hold), so that a bump of the button, in a bag or as the device is held, does not put the device to sleep.
-The first five of these checks run again at each press of Power instead (see [Storage](storage.md), [Reading the books on a card](book-check.md), [Timing layout on a device](layout-check.md), [Timing pages on a device](pages-check.md) and [Importing books on a device](import-check.md)), and the power check keeps its record ([Power](power.md)).
+The first five of these checks run again at each press of Power instead (see [Storage](storage.md), [Reading the books on a card](book-check.md), [Timing layout on a device](layout-check.md), [Timing pages on a device](pages-check.md), and [Importing books on a device](import-check.md)), and the power check keeps its record ([Power](power.md)).
 The T5 and PaperS3 firmware cannot read the power key, so the [book menu](book-menu.md#its-lists) offers Sleep on battery.
 While the device shows a book or the library, the application also puts the device to sleep by itself ten minutes after the last press or touch, unless USB power is present ([Power](power.md#sleep-when-nobody-uses-the-device)).
 When the application begins putting the device to sleep, it turns off vibration for the rest of the run without changing the saved setting.
 It waits for the refresh in progress to finish and puts the panel to sleep (`Display::Sleep()`).
-The book viewer first shows the screen chosen for sleep, the book's cover, a band over the page or a plain page, each with a line that says how to wake the device ([The book viewer](book-viewer.md#going-to-sleep)).
+The book viewer first shows the screen chosen for sleep, the book's cover, a band over the page, or a plain page, each with a line that says how to wake the device ([The book viewer](book-viewer.md#going-to-sleep)).
 The panel switches off its drive voltages, puts its controller to sleep, and leaves the picture on the panel.
 The application then sends the trace and puts the device to sleep.
 Waking starts the application again.
 The first message in the diagnostic stream reports how the device started.
 
-The desktop's simulated devices, the X4, the T5, the PaperS3, the Metalio E-Ink 4 Plus, the Eegoread A4 and the Metalio E-Ink 4 can sleep ([The Metalio E-Ink 4 Plus](metalio4plus.md#power), [The Eegoread A4 and A4 Lite](eegoreada4.md#power), [The Metalio E-Ink 4](metalio4.md#power)).
+The desktop's simulated devices, the X4, the T5, the PaperS3, the Metalio E-Ink 4 Plus, the Eegoread A4, and the Metalio E-Ink 4 can sleep ([The Metalio E-Ink 4 Plus](metalio4plus.md#power), [The Eegoread A4 and A4 Lite](eegoreada4.md#power), [The Metalio E-Ink 4](metalio4.md#power)).
 On the X3, `Power::CanSleep()` returns false.
-The X4, the T5, the PaperS3, the Eegoread A4 and the Metalio E-Ink 4 sleep by switching off ([Power](power.md)), so the stream reports a power-on start when they wake.
+The X4, the T5, the PaperS3, the Eegoread A4, and the Metalio E-Ink 4 sleep by switching off ([Power](power.md)), so the stream reports a power-on start when they wake.
 Press Power briefly on the PaperS3 and hold it on the others.
 The Metalio E-Ink 4 Plus wakes by restarting its chip, so the stream reports a software restart.
 
@@ -286,7 +286,7 @@ The desktop simulates sleep.
 While awake, the simulator ignores Power on a device whose power controller alone reads the key, such as the T5.
 Choose Sleep in the book menu on that device.
 Sleep ends the run, and the selected wake gesture on Power starts a new run from deep sleep.
-The window, keyboard and `BN_INPUT` all use that gesture, a hold of 0.6 s or a press as shown in the console.
+The window, keyboard, and `BN_INPUT` all use that gesture, a hold of 0.6 s or a press as shown in the console.
 The new run ignores the rest of the waking press, even if a script keeps the key down.
 In between, the desktop ignores every other button, and the window's title shows that the device is asleep.
 The desktop keeps what a device would lose while asleep: the panel's simulation, the presses still to come in the script, and the counters in the metrics, which continue from where they were.
@@ -312,16 +312,16 @@ Where the application put the device to sleep by itself, the span begins when th
 The second run shows its first picture with a full refresh, as the test pattern does at every start.
 The X4 shows the first page of a book or of the library with a half refresh when it wakes, because its full refresh takes 3.6 to 4.7 s and its half refresh 1.6 s (measured on the device).
 A full refresh loads the waveform for the temperature that the panel's sensor reads, and its time varies from one start to another; a half refresh always loads the waveform for the same temperature.
-A run after a crash, a watchdog's reset or a computer's reset still begins with a full refresh, because the run before may have ended in the middle of one (`core::EndedInOrder()`).
+A run after a crash, a watchdog's reset, or a computer's reset still begins with a full refresh, because the run before may have ended in the middle of one (`core::EndedInOrder()`).
 The other devices keep the full refresh at every start: theirs take 1.6 s or less.
 The end-to-end test `e2e.PowerSleep` makes this run and checks the two runs in the trace.
 It also checks that the panel received four pictures in order: the first picture, the next picture (which the Down press steps to), the first picture again on waking, and the next picture again.
 
 ## Panels driven by the processor
 
-The [T5](t5.md#the-panel), [PaperS3](papers3.md#the-panel) and [Metalio E-Ink 4 Plus](metalio4plus.md#the-panel) have no panel controller chip.
+The [T5](t5.md#the-panel), [PaperS3](papers3.md#the-panel), and [Metalio E-Ink 4 Plus](metalio4plus.md#the-panel) have no panel controller chip.
 Their firmware uses [S3PanelController](../hw/s3panel/panel_controller.h), an implementation of `hw::LevelController`, under [LevelPanel](../hw/include/hw/level_panel.h).
-Each board supplies its pins, orientation, power sequence and panel settings (`S3PanelShape`).
+Each board supplies its pins, orientation, power sequence, and panel settings (`S3PanelShape`).
 See the board guides for the build switches and precautions before flashing a device.
 
 The controller keeps the current and next images in PSRAM at two bits per pixel, enough for four gray levels.
@@ -336,12 +336,12 @@ If the caller uses `Display::Abandon()`, the panel stops preparing the image and
 The loop [hands both images to the refresh task](architecture.md#sharing-work-between-tasks) on core 1.
 The loop leaves the images untouched until the task returns them.
 This task runs independently of the optional [job executor](architecture.md#the-job-executor).
-The task powers the panel, sends the frames, disables the drivers and releases the panel lines.
+The task powers the panel, sends the frames, disables the drivers, and releases the panel lines.
 On success it copies the next image over the current one.
 It returns both images with the result and wakes the loop.
 `Busy()` stays true until the task returns the images.
 
-[LevelPhasesFor](../hw/panel/level_frames.cpp) selects a sequence of tables that map each pixel's old and new levels to a drive toward black, toward white or neither.
+[LevelPhasesFor](../hw/panel/level_frames.cpp) selects a sequence of tables that map each pixel's old and new levels to a drive toward black, toward white, or neither.
 To draw the new image, all three panels use four frames to drive pixels destined for black or gray toward black and pixels destined for white toward white.
 They then drive the grays toward white for the number of frames in the table.
 The light gray count includes the frames that both grays receive.
@@ -370,7 +370,7 @@ Two trace counters distinguish a missed drive deadline from a transfer problem.
 
 - `hw/panel_late_rows` counts rows that stayed driven past their deadline while the controller started a transfer or prepared codes.
   A longer drive can move those pixels further toward black or white.
-  At trace level 3 the controller samples the clock before waiting for the deadline, updates the totals after lowering the gate clock and reports [timing details](x4-responsiveness.md#layout-during-refresh) once per refresh.
+  At trace level 3 the controller samples the clock before waiting for the deadline, updates the totals after lowering the gate clock, and reports [timing details](x4-responsiveness.md#layout-during-refresh) once per refresh.
 - `hw/panel_rows_lost` reports refused transfers and waits that expired before the bus confirmed a row had shifted in.
   The driver counts one timeout per millisecond of waiting, even when the same transfer holds up the bus.
   The source driver may reuse the preceding row's codes.
@@ -392,7 +392,7 @@ ESP-IDF can wait indefinitely when accepting a third row or freeing the bus.
 To avoid blocking with the voltages up, [S3PanelBus](../hw/s3panel/panel_bus.cpp) limits outstanding rows to two and retains the bus if a transfer is still pending at shutdown.
 It makes the lines inputs so the LCD unit cannot drive unpowered logic.
 The chip has only one LCD unit.
-[DrivePanel](../hw/s3panel/drive_panel.h) calls `S3PanelBus::Reclaim()` before applying power for a refresh, [T5 first light](t5.md#first-light) or [VCOM measurement](metalio4plus.md#measuring-vcom).
+[DrivePanel](../hw/s3panel/drive_panel.h) calls `S3PanelBus::Reclaim()` before applying power for a refresh, [T5 first light](t5.md#first-light), or [VCOM measurement](metalio4plus.md#measuring-vcom).
 If the outstanding transfer has finished, the firmware frees the bus.
 Otherwise it leaves the voltages off until the transfer completes or the device restarts.
 
@@ -427,7 +427,7 @@ The write takes about 1 ms when the expander answers and at most about 20 ms eve
 A [desktop test](../tests/unit/hw/bare_i2c_test.cpp) interrupts a transfer after each line change and checks that the handler's write still reaches the expander without raising any output.
 
 Resets that bypass the crash handler can leave the rails up until the firmware detects the board again.
-These include the reset button, a USB reset, a brownout and a hardware watchdog reset.
+These include the reset button, a USB reset, a brownout, and a hardware watchdog reset.
 The PaperS3 uses processor pins for power, so a reset releases those pins directly.
 
 ## The panel's two planes
@@ -474,7 +474,7 @@ The simulated panel keeps its planes the way its device's controller does, so th
 
 A controller can stop answering: it never begins a refresh, its BUSY line never reports the end of one, or it rejects a write.
 `PlanePanel` waits 31 seconds for a refresh or a switch-off, a second longer than any driver waits for a refresh (`hw::kLongestBusyUs`), and then treats the operation as failed (`Display::Failed()`).
-On the X4 and the Metalio E-Ink 4, the driver also checks that the controller begins each refresh, each gray pass and each switch-off.
+On the X4 and the Metalio E-Ink 4, the driver also checks that the controller begins each refresh, each gray pass, and each switch-off.
 A controller that works raises BUSY as it begins the command: an X4 does so within 2 ms at each step of its set-up.
 One that has no power, or is asleep, never raises it.
 If BUSY has not risen after 20 ms, the driver reports that the operation did not start, and `PlanePanel` fails at once.

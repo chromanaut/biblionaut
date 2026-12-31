@@ -6,7 +6,7 @@
 Nothing else in the firmware uses it.
 
 Three headers hold what code can use without the pager, and `layout/chapter_pager.h` includes all three.
-`layout/chapter_lines.h` holds the records in which the pager returns its work (`ChapterPlace`, `ChapterLine` and `ChapterPage`), and includes nothing of the project.
+`layout/chapter_lines.h` holds the records in which the pager returns its work (`ChapterPlace`, `ChapterLine`, and `ChapterPage`), and includes nothing of the project.
 Code that needs only those records includes it instead of the pager's header.
 `layout/block_setting.h` holds the interface through which the pager queries a setting (`BlockSetting`), the measures in which a setting answers, and the rules that every setting shares.
 A setting includes it instead of the pager's header.
@@ -125,7 +125,7 @@ A place in a chapter is a block and a count of characters into it, counted as th
     A style item after the first character, a picture after it, or the block's end ends the capital early.
   - A picture that comes before any character of such a block is the capital: a decorated initial.
     The pager looks up the size that the chapter records for the picture, in a step of its own, and has the setting measure it, as it does letters, from that size and the size that the document declares.
-    The picture is one character of the block, which the pager does not pass to the setter, and the lines beside it are narrower, are kept together and are counted as they are beside letters.
+    The picture is one character of the block, which the pager does not pass to the setter, and the lines beside it are narrower, are kept together, and are counted as they are beside letters.
     A style item before the picture changes nothing.
     Where the setting does not drop the picture, the pager lays it out as any other picture: on a line of its own or among the words, by its size, or, in a block that is a picture, in lines as high as the picture.
   - The settings share one rule for how many lines a picture stands beside (`BookPictureSize()`, `DroppedPictureLines()`).
@@ -138,7 +138,7 @@ A place in a chapter is a block and a count of characters into it, counted as th
     The setter then lays it out in the line with the rest, as the block's text has it.
     No more than eight lines stand beside a capital, which is as many first lines as the breaker accepts widths for.
 - **The pager lays out a row of a table side by side.**
-  A block in a cell records which table, row and column it is in, how many columns it spans, how deeply it is nested in tables, how many blocks back its row of the outermost table begins and where that table begins, and, after the table's first row, how many columns that row reaches ([A document's blocks](document-blocks.md), [Segments](segment.md)).
+  A block in a cell records which table, row, and column it is in, how many columns it spans, how deeply it is nested in tables, how many blocks back its row of the outermost table begins, and where that table begins, and, after the table's first row, how many columns that row reaches ([A document's blocks](document-blocks.md), [Segments](segment.md)).
   - A row is the consecutive blocks that record that their row begins at the same block, including the blocks of tables inside its cells.
     From any block of a row, the pager goes to the row's first block by the index and lays out the row from there.
     It knows the row has ended when a block's head records that the block is in no cell or in another row, so it reads nothing twice to find a row.
@@ -223,12 +223,12 @@ A place in a chapter is a block and a count of characters into it, counted as th
 - A caller can supply a `ParagraphSource` to choose a measure for a whole paragraph before the setter receives any text.
   For a paragraph that begins with text and has no preceding continuation, the pager [gathers adjacent text items](segment.md) in the reader's existing buffer, one item per step.
   It offers the text and style only if the paragraph fits in 4,088 bytes and ends without a continuation.
-  A change of style after the text begins, a picture, a link between items or too much text leaves the whole paragraph with the usual measure.
+  A change of style after the text begins, a picture, a link between items, or too much text leaves the whole paragraph with the usual measure.
   The setter receives the gathered bytes first and then the remaining items in order.
   Rows laid out side by side and drop caps also keep the usual measure.
   The source can decline by returning null or lend a measure until the next request or the end of the job.
   A [face setting](face-setting.md) with an extra paragraph face uses the same check and requires the first item to be text.
-  If it accepts the paragraph, the pager uses the new style, line height and hyphen costs from the first line onward and skips the separate measure source.
+  If it accepts the paragraph, the pager uses the new style, line height, and hyphen costs from the first line onward and skips the separate measure source.
   Without either source the pager reads items as usual and skips the check.
 - **The pager remembers four entries from the chapter's picture directory**, replacing the oldest entry first.
   Reading the directory displaces the text in the reader's buffer, so remembering the entries saves both reads when an icon appears again.
@@ -258,7 +258,7 @@ A place in a chapter is a block and a count of characters into it, counted as th
 - **Memory**: the caller provides all of it.
   It provides three things: the setter with its nodes and records, the entries for the chooser that fills a page up (at least `PageFromBottom::kMinEntries`), and the records for a page's lines (at least eight).
   The pager itself is about 2.3 KB on the device, including four tables' columns.
-  With the setter and its usual memory (256 nodes and 768 records, about 12 KB), 128 entries (about 1.5 KB) and records for 64 lines (about 2 KB), the total is about 18 KB, not counting the segment reader and its page.
+  With the setter and its usual memory (256 nodes and 768 records, about 12 KB), 128 entries (about 1.5 KB), and records for 64 lines (about 2 KB), the total is about 18 KB, not counting the segment reader and its page.
 - **Flash**: about 18 KB, as compiled for the device.
 - **What a page lays out but does not show** is bounded, however long a paragraph is.
   The pager lays out a block from its start and only as far as a page needs, and a block has 8,192 characters at the most (`epub::kSegmentMostBlockCharacters`), a limit that the segment reader enforces on every segment.
@@ -324,12 +324,12 @@ Other tests check the pager against the behavior described above:
 - a heading's lines kept together, and the first two lines under it, for a heading by its kind and for a title marked only by being kept with the next block;
 - a large picture kept with the line above it, and with both lines of its caption;
 - a paragraph continued across three blocks, with the seam between each two laid out and kept as inside a paragraph;
-- a paragraph of 120,000 characters opened at every fifth line, going down, going up and about, with each page checked against the bound on what it may lay out and not show;
+- a paragraph of 120,000 characters opened at every fifth line, going down, going up, and about, with each page checked against the bound on what it may lay out and not show;
 - a page with more lines than there are records, going down and going up;
 - a capital dropped beside three lines, beside more lines than its block has, and beside more lines than the limit allows;
 - a capital left in its line;
 - a picture dropped beside its block's first lines, under a style item and in a block that is a picture, and a picture that the setting does not drop, laid out as any other picture;
-- a large picture among the words on a line of its own, as high as the picture: between words, at a paragraph's start and at its end, before a line feed, straight after another such picture and inside a word, each with the lines that the second implementation works out; a small picture among the words, also straight after a large one; no more than eight in a block; and none in a block whose capital is dropped;
+- a large picture among the words on a line of its own, as high as the picture: between words, at a paragraph's start and at its end, before a line feed, straight after another such picture, and inside a word, each with the lines that the second implementation works out; a small picture among the words, also straight after a large one; no more than eight in a block; and none in a block whose capital is dropped;
 - a small picture among the words as wide as the setting returns for it, in the style of the text around it, two side by side inside a word, a picture whose size the chapter does not record, one in a cell measured against the cell's room, and a large picture after the eighth and one beside a drop cap, each measured in its line;
 - the size at which a book shows a picture, and the lines that size calls for;
 - which of a block's first characters the pager treats as its capital, in whatever items they arrive;
@@ -364,7 +364,7 @@ Other tests check the pager on:
 - the columns of tables whose cells past the first column all span several, reached from each cell of the first row;
 - a caption that stays with a plate where only such a cell, further on in the row, shows that the plate is wider than its own cell;
 - a row of sixty blocks started again in order with no lookup in the index;
-- and a row of two hundred blocks, reached going down, going up and at a place inside it, laid out side by side only until it is higher than the page.
+- and a row of two hundred blocks, reached going down, going up, and at a place inside it, laid out side by side only until it is higher than the page.
 
 The tests check how the pager shares out the columns of three tables against shares worked out by hand: one with a column at its narrowest and the other column taking what is left over, one with both columns fitting at their widest, and one with a word whose narrowest width is more than the page has.
 With a setting that returns no width for a character, the pager shares the columns evenly.
@@ -373,7 +373,7 @@ Where the narrowest widths do not fit, they check columns whose words fit, colum
 They check where a cell goes in a row that reads from the right, and where a cell further over than the last column or with a span past the row's end goes.
 For a block's margins and indent, they check:
 - margins that fit in the cell beside the longest word;
-- margins that need part of the word's width, all of it or more than the cell, in a column that has its narrowest width and in columns that are narrower than their words;
+- margins that need part of the word's width, all of it, or more than the cell, in a column that has its narrowest width and in columns that are narrower than their words;
 - a margin around the table, counted at the row's two ends, in a row that reads from the left and in one that reads from the right;
 - and a cell that spans columns.
 

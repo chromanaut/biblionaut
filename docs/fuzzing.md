@@ -4,7 +4,7 @@ Every reader of a book's own files, from the inflater to the table of contents, 
 So do these other pieces:
 
 - the heap that the XML parser allocates its memory from;
-- the hyphenator, the paragraph setter and the code that measures text in a fonts image's faces, which all receive a book's words;
+- the hyphenator, the paragraph setter, and the code that measures text in a fonts image's faces, which all receive a book's words;
 - the pager, which receives a chapter's bytes from the card;
 - `epub::PlaceFile`, which reads the file that stores a book's place, since the card can hold anything in that file;
 - `reader::SettingsFile`, which reads the file that keeps the reader's settings, for the same reason;
@@ -28,7 +28,7 @@ For each target, the list below names the code that reads its input, and then wh
   Those bytes are the bytes that zlib produces from the same stream, and the inflater reports a stream complete if and only if zlib does.
   The exception is a stream with more than `kMaxEmptyBlocksInARow` blocks in a row that produce nothing, which the target counts with zlib: the inflater rejects it as bad data.
 
-- `zip` feeds its input to `epub::ZipArchive`, `ZipEntryReader` and `ZipBookFiles`.
+- `zip` feeds its input to `epub::ZipArchive`, `ZipEntryReader`, and `ZipBookFiles`.
   It walks the directory from end to end, looks up and reads the first few entries, and then opens those entries the way the code opens a book's files: by their places and by their names.
 
   Each call reads no more from storage than it is allowed: 20 reads to open a file, 2 for an entry of the directory, and, for a call on an entry, the inflater's bound converted to blocks.
@@ -67,11 +67,11 @@ For each target, the list below names the code that reads its input, and then wh
   The package reports nothing about the book until the reading has finished.
   A book that was read has documents, and each document can be found again by its entry's name, and by that name with the case of each ASCII letter swapped.
   The package finds every document whose path is the name of an entry of the ZIP file, and the cover, each as the first entry of that name.
-  Where the target builds the ZIP file, the package finds the same documents, cover and tables of contents with the file's entries in the reverse order.
+  Where the target builds the ZIP file, the package finds the same documents, cover, and tables of contents with the file's entries in the reverse order.
   `BookPaths`, over a table of exactly the size that `BundlePathsBytes()` states, gives the name of each entry of the ZIP file the chapter and the picture that the package gave it, once the package has forgotten the book's files and the target has overwritten its memory.
   The package then answers for no path, and keeps the title and the cover.
   The second reading, in as much memory divided into two blocks, reports what the first reported, uses as much memory, and gives each path the same chapter and picture.
-  The third reads the title, the author and the cover alone, in no memory for the book's files.
+  The third reads the title, the author, and the cover alone, in no memory for the book's files.
   Where the first read the whole package file, the third succeeds, and each name that it gives is the first's.
   A cover that it finds is the first's too: the same entry of the ZIP file, with the same type and the same number among as many pictures.
 
@@ -91,7 +91,7 @@ For each target, the list below names the code that reads its input, and then wh
   A number is within its bounds, and is not negative where the property cannot be.
   A list item's marker type is one of the keywords for marker types, and those keywords mean nothing else.
   The same holds for a border's line style, and a border's width is a length that is not a percentage.
-  `content` is a quote, `none` or `normal`, the words for quotes mean nothing else, and `quotes` is `none` or `auto`.
+  `content` is a quote, `none`, or `normal`, the words for quotes mean nothing else, and `quotes` is `none` or `auto`.
   `white-space` is one of its keywords, and those keywords, apart from `normal`, mean nothing else.
   `text-transform` is `none` or one of its keywords, and those keywords mean nothing else.
   `letter-spacing` is `normal` or a length that is not a percentage.
@@ -100,7 +100,7 @@ For each target, the list below names the code that reads its input, and then wh
   `CssReader`'s counts match what it reported.
   Both readings report the same things.
 
-- `css_rules` feeds its input to `epub::CssRules`, `epub::CssCascade`, `epub::StyleStack` and `epub::DocumentBlocks`.
+- `css_rules` feeds its input to `epub::CssRules`, `epub::CssCascade`, `epub::StyleStack`, and `epub::DocumentBlocks`.
   It reads up to four sheets into a rule table of one of four sizes, and walks a document with a cascade that has one of four amounts of memory.
   It then rolls the table back to its state before the last sheet, and walks the document again.
 
@@ -139,17 +139,17 @@ For each target, the list below names the code that reads its input, and then wh
   - ends floated text only in a block that began with it;
   - assigns a block in a table cell spans of 1 to 255 and a table depth of 1 to 4, and assigns a block outside any cell no cell information;
   - shows no text inside a drawing (an `svg`), and lets no line end or rule inside one begin a block or end a line, while it shows a picture there as anywhere else;
-  - counts as left out exactly the drawings that the target finds had text that is more than white space, a line end or a rule in them, or no picture, where the target tells a drawing by its name itself, not through `IsDrawing()`;
+  - counts as left out exactly the drawings that the target finds had text that is more than white space, a line end, or a rule in them, or no picture, where the target tells a drawing by its name itself, not through `IsDrawing()`;
   - marks a block as a note's text exactly where it begins inside a kept element that the target itself finds marked as a note;
   - does no more work in a call than `MostWorkFor()` allows.
 
   Where a reversed list needs a second walk through the document (`NeedsAgain()`), the target walks it again from `BeginAgain()`, with the same checks.
   No call of that second walk needs a third walk.
-  The second walk begins and ends blocks, lines and floated text where the first did, and leaves out the same lists.
+  The second walk begins and ends blocks, lines, and floated text where the first did, and leaves out the same lists.
 
 - `document_sheets` feeds its input to `epub::DocumentSheets`.
   The input is a book of up to eight files held in memory.
-  The target provides one of four amounts of memory each to the sheets' names, to a document's `<style>` text and to the rule table, and reads files in pieces of one of four sizes.
+  The target provides one of four amounts of memory each to the sheets' names, to a document's `<style>` text, and to the rule table, and reads files in pieces of one of four sizes.
   One file may fail part way through.
   Of the files whose paths differ only in the case of ASCII letters, the book has the first.
   The target finds the sheets of each document, and hands every other document over already open.
@@ -179,7 +179,7 @@ For each target, the list below names the code that reads its input, and then wh
   A step does at most one step of opening a file or reads at most `kMostBytesPerStep` bytes of the book, never both, and writes at most `kMostPagesPerStep` pages.
   The cascade's work in a step is less than `kCascadeWorkPerStep` and the work of the costliest element.
   Once the import has ended, a step does nothing.
-  Unless storage failed, the import ends successfully, with a chapter that is whole, cut short or refused, or started where the target asked for the chapter's start.
+  Unless storage failed, the import ends successfully, with a chapter that is whole, cut short, or refused, or started where the target asked for the chapter's start.
   A chapter is whole only if the importer read the document to its end.
   A refused chapter has no segment, and a chapter that is cut short or refused has a valid reason.
 
@@ -202,7 +202,7 @@ For each target, the list below names the code that reads its input, and then wh
   It compares them only if the larger table held every rule, the smaller one held every rule the chapter could use, neither cascade ran out of room for open elements, and both made every test of every element's attributes.
   Even the largest table can run out of nodes for selectors.
 
-  A link starts inside no other link, has text, a style item or a picture after its start, and ends before its block does.
+  A link starts inside no other link, has text, a style item, or a picture after its start, and ends before its block does.
   A link out of the book records no destination.
   Any other link leads to a chapter number that `BookChapters` returned when the importer passed it a path, and names its place with a name no longer than the importer keeps.
 
@@ -213,9 +213,9 @@ For each target, the list below names the code that reads its input, and then wh
   Where the parser has enough memory both times, a document that is well-formed XML to its end is well-formed whatever size of pieces the target reads it in, and produces the same chapter.
   Where storage does not fail and the chapter has text, the target also imports the start of the chapter: so many characters from its beginning or from one of its ids, both decided by the document's bytes.
   It states that the document is far longer than it is, so that the importer may stop at the end of any block.
-  The start's languages, blocks and ids are the first of the whole chapter's, and it has at least the characters requested after the place; or the importer went on to the end, and the chapter is the whole one.
+  The start's languages, blocks, and ids are the first of the whole chapter's, and it has at least the characters requested after the place; or the importer went on to the end, and the chapter is the whole one.
 
-  Where the input has a second document, the target also imports the first one after it, with the same importer, sheets and parser, and the first produces the same chapter as by itself.
+  Where the input has a second document, the target also imports the first one after it, with the same importer, sheets, and parser, and the first produces the same chapter as by itself.
   It compares the two only if storage does not fail, the parser has the most memory it can have, and neither the rule table nor the cascade ran out of room.
 
 - `mark_composer` feeds its input to `epub::MarkComposer`.
@@ -250,7 +250,7 @@ For each target, the list below names the code that reads its input, and then wh
   A file that does not begin as a bundle is not a bundle, and a file that does not open leaves nothing to query.
   In a bundle that opens, the tables follow one another before the slots, and the segments end on a sector boundary within the file.
   Every chapter's record has its segment among the segments, and its directory inside that segment.
-  The slot in force is the one that passes its checksum, holds valid values and has the higher sequence number, or the first slot where the two have the same number.
+  The slot in force is the one that passes its checksum, holds valid values, and has the higher sequence number, or the first slot where the two have the same number.
   The bundle reports that slot's sequence number, end of the segments and records, and the totals of those records, as the target reads and adds them up itself.
   Each of the book's strings matches what the string table holds, truncated to the room available, or the bundle reports it damaged where a length before it runs past the table's end.
   Reading a string takes at most ten reads from storage.
@@ -268,7 +268,7 @@ For each target, the list below names the code that reads its input, and then wh
   A file that opens has a header page and a slot that pass their checksums, which the target computes itself.
 
 - `book_bundle` feeds its input to `epub::BookBundler`, which reads a book's package and builds its bundle one step at a time, twice.
-  The book is either a valid ZIP file that the target builds around the package, the NCX and the nav that the input provides, with a few documents and pictures for them to name, or the input itself.
+  The book is either a valid ZIP file that the target builds around the package, the NCX, and the nav that the input provides, with a few documents and pictures for them to name, or the input itself.
 
   The bundler writes nothing for a book whose package it could not read.
   A step reads at most five blocks of the book and writes at most two whole pages of the bundle.
@@ -285,7 +285,7 @@ For each target, the list below names the code that reads its input, and then wh
 - `place_file` feeds its input to `epub::PlaceFile`.
   The target reads the file that stores a book's place, saves a place over it, and reads it again.
   It then fits the place it read to a chapter with the number of blocks that the input specifies, in two ways: by the place's own rules, and by looking up the place's source position, where the input decides what the lookup finds.
-  The input also chooses whether the target repairs or leaves each slot's magic, version and checksum.
+  The input also chooses whether the target repairs or leaves each slot's magic, version, and checksum.
 
   Reading writes nothing, reads each slot that the file is long enough to hold, with one read per slot, and leaves no file open.
   Reading returns a place if and only if a slot is whole.
@@ -299,7 +299,7 @@ For each target, the list below names the code that reads its input, and then wh
 
 - `page_index` feeds a file to `reader::PageIndex`, optionally repairing the sector checksums.
 
-  A step makes at most one read, one write or one sync, of at most two sectors.
+  A step makes at most one read, one write, or one sync, of at most two sectors.
   Loading writes nothing, and finds a count if and only if a plain reading of the file by its format finds one.
   The count then has the same pages and the same starts.
   A summary of the same file writes nothing, and succeeds exactly where loading does.
@@ -307,7 +307,7 @@ For each target, the list below names the code that reads its input, and then wh
   Saving a count just loaded writes nothing.
   A fresh count survives a power cycle even when the old file was damaged.
 
-- `library_index` feeds a file to `reader::LibraryIndex`, optionally repairing each record's magic, version and checksum.
+- `library_index` feeds a file to `reader::LibraryIndex`, optionally repairing each record's magic, version, and checksum.
   The target reads the rows of a page, with or without an open book, sometimes after a few steps for another page.
   The listing that it gives the index can have another EPUB in the place of either of two books, of another time or of another size, and the open book's bundle can record another EPUB too.
   It then saves the open book's record and adds the record of each book whose title the index asks for, in either order, and reads the rows again with the same index and with a new one.
@@ -322,8 +322,8 @@ For each target, the list below names the code that reads its input, and then wh
 
 - `settings_file` feeds its input to `reader::SettingsFile`.
   The target reads the file that keeps the reader's settings, saves other settings over it, and reads them again.
-  It checks the settings it read against the format, read at its offsets, including how a slot that names an unknown typeface, an invalid family name, alignment, sleep screen or vibration, too long a path, or a light, warmth or margin above its limit, reads.
-  The input chooses whether the target repairs or leaves each slot's magic, version and checksum.
+  It checks the settings it read against the format, read at its offsets, including how a slot that names an unknown typeface, an invalid family name, alignment, sleep screen, or vibration, too long a path, or a light, warmth, or margin above its limit, reads.
+  The input chooses whether the target repairs or leaves each slot's magic, version, and checksum.
 
   Reading writes nothing, reads each slot that the file is long enough to hold, with one read per slot, and leaves no file open.
   Reading returns settings if and only if a slot is whole, and they come from the whole slot with the later sequence number, which the target works out itself, with zlib's CRC-32.
@@ -340,7 +340,7 @@ For each target, the list below names the code that reads its input, and then wh
   - the chapter's record matches what the target passed, and counts as left out each id past the last that the directory has room for, and each table past the last that may have a columns page;
   - every block reads back as the target passed it, including whether its end marks that the next block continues it;
   - no text item is longer than a kilobyte or cut part way through a character;
-  - each block, character count, source position and id is found where it is;
+  - each block, character count, source position, and id is found where it is;
   - each table that has a columns page has the columns that the target measures in the blocks that it passed, and no other block has any;
   - with one byte changed, every query either ends in a status other than `kOk` or returns what the chapter held;
   - the segment's page of characters holds the characters of the given text, or, where it reports that some had no room, as many rows of them as it may have;
@@ -351,7 +351,7 @@ For each target, the list below names the code that reads its input, and then wh
   - opening and every query end in a status, in no more steps than the format allows, and no call requests more than a page of data from the file;
   - walking from block to block ends;
   - looking for a block's end before each item agrees with the item that follows, and leaves the text before it unchanged;
-  - no item, name or language exceeds its limit, and no block that is read to its end has more characters than a block may have;
+  - no item, name, or language exceeds its limit, and no block that is read to its end has more characters than a block may have;
   - a place that is found belongs to a block before the directory;
   - a page of characters that is read has as many rows as the directory records, in order of their numbers, each a valid row with a character in it.
 
@@ -368,7 +368,7 @@ For each target, the list below names the code that reads its input, and then wh
 - `hyphenator` feeds its input to `layout::Hyphenator`: either a language's table as the input holds it, or a table that the target builds from patterns that the input writes out, and then words.
 
   The hyphenator either opens a table or rejects it.
-  A table that opens consists of a header, its language tag and its three pieces, and nothing more, and the hyphenator reports the tag from where it lies in the table.
+  A table that opens consists of a header, its language tag, and its three pieces, and nothing more, and the hyphenator reports the tag from where it lies in the table.
   A table that begins as a table of another version is reported as such, and a rejected table has no language.
   No word needs more work than `MostWorkFor()` allows for a word of that many characters.
   A word's hyphenation points are in order, each at the start of a character, with enough letters directly on each side of it by the target's own reading of the word.
@@ -395,9 +395,9 @@ For each target, the list below names the code that reads its input, and then wh
   A character takes the style of its first byte.
 
   The next three checks apply only where the setter takes every word whole and ends no line at a place where nothing allows a break.
-  No line ends after a hyphen or dash that is followed by a word joiner, U+FEFF or punctuation that no line may begin with, unless the text requests a line end there or an address allows a break before that punctuation.
+  No line ends after a hyphen or dash that is followed by a word joiner, U+FEFF, or punctuation that no line may begin with, unless the text requests a line end there or an address allows a break before that punctuation.
   A line ends inside an address only where the Chicago Manual of Style allows an address to break (`tests/support/address_reading.h`), after a dash that is not a hyphen-minus, or at a soft hyphen or a zero width space.
-  The Chicago rule breaks after a colon or a double slash, before a single slash, a dot or another of the marks that `layout/paragraph_setter.h` lists when more of the address follows, and before or after an equals sign or an ampersand.
+  The Chicago rule breaks after a colon or a double slash, before a single slash, a dot, or another of the marks that `layout/paragraph_setter.h` lists when more of the address follows, and before or after an equals sign or an ampersand.
   A line that ends inside a word that is not an address ends with a hyphen shown, at a soft hyphen or a zero width space, or after a hyphen or a dash.
   The target recognizes addresses with a reading that shares no code with the setter (`tests/support/address_reading.h`).
 
@@ -467,7 +467,7 @@ For each target, the list below names the code that reads its input, and then wh
   The input holds records of blocks and run styles with arbitrary contents, and the target queries them in the order that the pager does.
   The target also sets up:
 
-  - two hyphenators whose tables name languages, and the application's default language, the book's language and a chapter's languages, each a tag of arbitrary bytes;
+  - two hyphenators whose tables name languages, and the application's default language, the book's language, and a chapter's languages, each a tag of arbitrary bytes;
   - one of four fonts images built for the target: one with every kind of face; one with no regular serif, which records the underline and strike-through lines of its faces, some of zero thickness and some far too thick or too far from the baseline; one with more sizes than the setting keeps as steps; and one with only a fallback face;
   - the image, which the target either holds whole or reads one face at a time with limited room;
   - a reader who chose the serif or the sans;
@@ -490,7 +490,7 @@ For each target, the list below names the code that reads its input, and then wh
   The number's vertical position is where the rules place raised and lowered text.
   A face at two heights counts as two of the block's faces, and so does a face that the block uses both in small capitals and not, both with old-style figures and not, or with two amounts of letter spacing.
   The number is in small capitals and has old-style figures as the run's style specifies.
-  Its letter spacing is the run's, in proportion to the step that the run is laid out at, clamped to its limits and rounded to a whole pixel.
+  Its letter spacing is the run's, in proportion to the step that the run is laid out at, clamped to its limits, and rounded to a whole pixel.
   `FaceSetting` counts the runs that fell back to the block's own face this way (`RunsGivenUp()`), and the target checks the count.
 
   A block has a marker where its record specifies a known marker, and one for each of its outer items' markers that is known, in the record's order.
@@ -520,19 +520,19 @@ For each target, the list below names the code that reads its input, and then wh
 
 - `chapter_pager` feeds its input to `layout::ChapterPager`.
   Either the target writes a chapter from what the input describes and lays it out in pages, or it reads the input's own bytes as a segment and lays them out in pages.
-  A chapter that the target writes has blocks with their own page-break requests and lengths, drop caps, text, styles, pictures and runs of small blocks.
-  The target lays it out with as few records for a page's lines, entries for the page chooser and nodes for the line breaker as the input specifies.
+  A chapter that the target writes has blocks with their own page-break requests and lengths, drop caps, text, styles, pictures, and runs of small blocks.
+  The target lays it out with as few records for a page's lines, entries for the page chooser, and nodes for the line breaker as the input specifies.
   It lends some of the paragraphs that the pager offers a second measure with the same widths, which must change no line and no page.
 
   The target compares the lines and pages of a chapter that it wrote with those of the second implementation that the pager's unit tests use (`tests/support/pager_reference.h`), which holds the whole chapter in memory.
   For a chapter that the target wrote:
 
   - every piece of work ends `kOk`;
-  - a block's lines are the lines that the setter produces from the block's whole text, each with the height, the space above and the marks that its block and the previous block assign it;
+  - a block's lines are the lines that the setter produces from the block's whole text, each with the height, the space above, and the marks that its block and the previous block assign it;
   - where the target's rules assign a block a drop cap, the lines are those of the rest of its text, and the lines beside the drop cap are narrower, marked, and kept together;
   - a picture that comes first in a block whose record states a drop cap is that drop cap where the target's rules drop it, and is laid out as any other picture where they do not;
   - a large picture among the words stands on a line of its own, as high as the target's rules make it, with the line before it ended, and a small one stays among the words, as wide as the target's rules make it;
-  - the page down from a line, the page up to a line and the page around a position consist of the lines that summing heights over the whole chapter selects, each at the position that the sum yields;
+  - the page down from a line, the page up to a line, and the page around a position consist of the lines that summing heights over the whole chapter selects, each at the position that the sum yields;
   - a page with more lines than there are records ends, or begins, where the records run out, and reports that it did;
   - paging down from the first line, each page begins where the previous one ended;
   - where the target changes one bit of the chapter, the pager either returns no lines for a block, or returns the lines it returned before, except for what the first two lines take from the previous block.
@@ -564,10 +564,10 @@ For each target, the list below names the code that reads its input, and then wh
 - `svg_sheet` feeds its input to `draw::SvgSheetReader` twice: the whole sheet, and the sheet cut into pieces of one of eight sizes.
 
   Each call either consumes a byte or reports something.
-  `SvgSheetReader` reports a rule as its selectors, the properties it sets and its end, in that order.
+  `SvgSheetReader` reports a rule as its selectors, the properties it sets, and its end, in that order.
   A selector is a class or an element's name, made of the characters that a name may contain.
   A property's name is lowercase with no spaces.
-  No selector, property name or value is longer than its limit.
+  No selector, property name, or value is longer than its limit.
   Both readings report the same things, and report the same about what they dropped.
   The target also passes the input to `draw::SvgDeclarationReader` as the text of a `style` attribute, and to `SvgSheetReader` after the `{` of a rule.
   Both report the same declarations.
@@ -579,7 +579,7 @@ For each target, the list below names the code that reads its input, and then wh
   A list of lengths has at least one length and no more than it has room for, and text that parses as a length parses as a list of one.
   A fitted view box lies where SVG places it, as the target computes again in floating point.
 
-- `svg_path` feeds its input to `draw::SvgPathReader`, `PathFlattener` and `Filler`: it draws a shape whole, and again in strips with its path data cut into pieces.
+- `svg_path` feeds its input to `draw::SvgPathReader`, `PathFlattener`, and `Filler`: it draws a shape whole, and again in strips with its path data cut into pieces.
 
   A call returns at most one command more than the caller requested.
   A curve becomes at most 1,024 lines, and an arc at most 32,768.
@@ -630,7 +630,7 @@ For each target, the list below names the code that reads its input, and then wh
   An image can be far wider than its screen, so for an image of more than 200,000 pixels to decode, the target takes no more steps than `GifReader` needs to decode that many.
   It also stops once the rows produced hold 262,144 pixels.
 
-- `jpeg` feeds its input to `draw::JpegReader` in four ways: for the header alone with no memory, with the reduction, the room and the pieces that the input chooses, with all the room that `JpegReader` needs in pieces of 4 KB, and at an eighth of the size.
+- `jpeg` feeds its input to `draw::JpegReader` in four ways: for the header alone with no memory, with the reduction, the room, and the pieces that the input chooses, with all the room that `JpegReader` needs in pieces of 4 KB, and at an eighth of the size.
 
   No step reads more from its source than `MostInputPerStep()`, or produces more than one row.
   Rows arrive in order, each as wide as the picture is read, and a picture is complete only with all of them.
@@ -694,7 +694,7 @@ For each target, the list below names the code that reads its input, and then wh
   Every new pixel is within one gray level of the value computed in real numbers, and a picture of one gray stays that gray.
 
 - `picture_maker` feeds its input to `draw::PictureMaker`.
-  The target reads a file as a PNG, a JPEG or a GIF, as the input specifies, reads its header, and then makes the picture at a size from 0 to 96 pixels in each direction.
+  The target reads a file as a PNG, a JPEG, or a GIF, as the input specifies, reads its header, and then makes the picture at a size from 0 to 96 pixels in each direction.
   The picture has one of eight numbers of gray levels from 2 to 256, and one of four amounts of room for its rows, and the target feeds it pieces of the size that the input specifies.
   Where the input specifies it, the maker makes the picture from a file that it reads at any offset, as it makes a progressive JPEG from every scan.
 
@@ -718,7 +718,7 @@ For each target, the list below names the code that reads its input, and then wh
   The input chooses the number of gray levels, how much of the file the maker reads at a time, how much memory a band has, and whether the store of the recording fails.
 
   The maker rejects a picture that it cannot make, and reads nothing for it.
-  No step reads the source more than once, produces more than one row or appends more than eight chunks to the recording.
+  No step reads the source more than once, produces more than one row, or appends more than eight chunks to the recording.
   No row comes before the source's end.
   If the store refuses a chunk, the maker reports a store failure.
   The maker never runs out of room for a picture that it began, and within the lines that the target lets it draw (below), it stops at a drawing as too large only once the recording holds 2 MB.
@@ -733,7 +733,7 @@ For each target, the list below names the code that reads its input, and then wh
   It looks up in each face the code points at the edges of its ranges and four code points that the input names.
 
   Opening ends the same way both times, and a rejected image has no faces.
-  A search by a face's own family, style and size finds a matching face, using the family numbers read from the image bytes.
+  A search by a face's own family, style, and size finds a matching face, using the family numbers read from the image bytes.
   An image has records of underline and strike-through lines for all its faces or for none.
   A face's lines match a simple reading of its record's bytes, or the face has none.
   Finding a glyph takes no more steps than a binary search of the face's ranges.
@@ -756,18 +756,18 @@ For each target, the list below names the code that reads its input, and then wh
   Through a map, the face has no glyph until the image holds it, and then it has the glyphs that the whole image has.
 
 - `face_plan` reads a built-in face plan and compares its binary character lookup with a linear search.
-  The target supplies every checksum but the font's, so changes to the characters, glyph numbers and ligatures reach the rules that check them.
+  The target supplies every checksum but the font's, so changes to the characters, glyph numbers, and ligatures reach the rules that check them.
   The target checks each glyph number, the reverse mapping to a character or no character, and the order and indices of all ligatures.
   A plan that opens must include a usable kerning table.
 
 - `kerning_table` reads an index for a built-in face and prepares nine glyphs at a size the input selects.
   The target supplies the checksum so changes to the index reach the reader.
   It checks the workspace bound and the dimensions of the resulting class table.
-  It compares every pair with a linear search of the original rows and columns, including rounding, clipping and the size mask.
+  It compares every pair with a linear search of the original rows and columns, including rounding, clipping, and the size mask.
 
 - `glyph_store` sends `draw::GlyphStore` requests that the target generates from its input: values to store and keys to find, sectors to erase, losses of power during a write, and restarts.
   The flash is erased at the start, or every group begins with bytes of the input, with or without the header of the group's shape before them.
-  Thirty-two of the target's keys are pairs that share a tag, a group and a first slot, so that only the key in a record tells the two apart.
+  Thirty-two of the target's keys are pairs that share a tag, a group, and a first slot, so that only the key in a record tells the two apart.
 
   The store reads nothing outside the flash, and a value that it finds lies among the records of one group.
   It writes only what flash can store without an erase.
@@ -810,8 +810,8 @@ The hyphenator's bound is a single figure for a whole word, and most tables stay
 So some of its seeds are tables that declare the least a table can (patterns of one letter, states of one edge) but contain more.
 With those tables, work that follows what the table actually contains exceeds the bound at once.
 
-`tests/fuzz/targets.txt` lists the targets, one on each line, with the longest input that the engine may make for each, its dictionary and the libraries it links.
-The build, `tools/fuzz.py` and the script that makes the seeds all read their targets from it.
+`tests/fuzz/targets.txt` lists the targets, one on each line, with the longest input that the engine may make for each, its dictionary, and the libraries it links.
+The build, `tools/fuzz.py`, and the script that makes the seeds all read their targets from it.
 So a new target needs a source file, `tests/fuzz/<target>_fuzz.cpp`, a module that makes its seeds (below), a line in that list, and an entry in this document that says what it covers.
 `e2e.FuzzSeeds` fails while the list leaves out a target that has a source file or kept inputs.
 
@@ -823,7 +823,7 @@ Each target is built in two ways.
   `tests/fuzz/make_seeds.py` generates the seeds from text written for the purpose: a stream of each kind, a book of each kind, a table of contents with entries in it, a language's table and words for it, paragraphs of text, and a drawing that uses a little of everything.
   It runs a module for each target, named after the target, in `tests/fuzz/seeds/`: the module describes the target's input and makes its seeds.
   The modules write their seeds with `tests/fuzz/seeds/registry.py`, and take what more than one target's seeds hold from `builders.py` and `texts.py` there.
-  The script runs the modules in the order of `targets.txt`, because the seeds of `picture_size` and `picture_maker` are made from those of `png`, `jpeg` and `jpeg_scans`.
+  The script runs the modules in the order of `targets.txt`, because the seeds of `picture_size` and `picture_maker` are made from those of `png`, `jpeg`, and `jpeg_scans`.
   A developer reduces an input that ever found a fault to the smallest input that shows the fault (`tools/fuzz.py --shrink`), and names it `found-` followed by what it found.
   Where a seed must carry the current version of a format for the code to read it (of a bundle, of a place file, or of the settings), `tests/fuzz/make_seeds.py` reads that version from the header that declares it (`kBundleFormat`, `kPlaceFormat`, `kSettingsFormat`).
   So once someone runs the script again, a change to the format leaves no seed rejected for its version.
@@ -873,7 +873,7 @@ Fuzzing is not one of the checks that a pull request must pass.
 A minute per target finds only problems that lie near the seeds, and it takes hours, starting from a set of inputs kept between runs, to find the rest.
 So fuzzing has its own workflow, `.github/workflows/fuzz.yml`, which runs `tools/fuzz.py` on GitHub's Linux machines, with the targets split four to a job and all the jobs running at once:
 
-- for a pull request that changes anything a target is built from (the portable parts, the reader's code for the settings file, the page index and the library's index, `tests/fuzz`, `third_party`, the build's own files), five minutes per target in each build;
+- for a pull request that changes anything a target is built from (the portable parts, the reader's code for the settings file, the page index, and the library's index, `tests/fuzz`, `third_party`, the build's own files), five minutes per target in each build;
 - for main, every night, half an hour;
 - when someone starts it by hand, for as long as requested, on the named targets, for example an hour per target before anyone considers a set of readers finished: `gh workflow run fuzz.yml -f seconds=3600 -f targets='svg png'`.
 

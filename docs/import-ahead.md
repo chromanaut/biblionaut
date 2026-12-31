@@ -6,13 +6,13 @@ One importer can keep the EPUB open between chapters, and a page turn can take o
 
 ## A turn
 
-The viewer decides when the panel, page preparation and waiting presses leave time to import.
+The viewer decides when the panel, page preparation, and waiting presses leave time to import.
 It gives `Step()` the chapter shown, whether the reader has used the spare page and a deadline.
 The run reads the chapter records that the [chooser](import-ahead-chooser.md) requests, with a check of the deadline between records.
 It starts the first chapter and returns `kAllocate` so the viewer can [lend the importer its page memory](import-memory.md) if necessary.
 The viewer remembers any page that the panel can show without that memory.
 
-Later turns advance the importer until the deadline, a failure or a completed chapter.
+Later turns advance the importer until the deadline, a failure, or a completed chapter.
 The importer and the reopening of the bundle both use the [shared loop for a turn](architecture.md#the-job-executor).
 The viewer gives the importer that same deadline so it can yield between XML events.
 A wait for a parser job ends the turn, leaving the worker to wake the loop.
@@ -24,7 +24,7 @@ The viewer needs its page memory back at that point, because it could prepare no
 
 ## A press
 
-The viewer decides whether the press needs the spare page, advances a chapter or asks for something else.
+The viewer decides whether the press needs the spare page, advances a chapter, or asks for something else.
 `Press()` decides what the importer can do.
 
 - A commit or a reopen has exclusive use of the bundle.
@@ -52,5 +52,5 @@ The finder lays out no page while it opens the chapter, so its pager is free for
 ## Tests
 
 `tests/unit/reader/shelf_importer_test.cpp` runs the `ImportAhead` suite against a simulated card and the real shelf importer.
-It covers a paused chapter, the rest of the chapter shown, takeover, stopping between chapters, a failed commit, reopening and a failed memory restoration.
-`tests/unit/reader/book_viewer_import_ahead_test.cpp` checks the pages shown, the records on the card and the counts when a press, sleep or the library interrupts the work.
+It covers a paused chapter, the rest of the chapter shown, takeover, stopping between chapters, a failed commit, reopening, and a failed memory restoration.
+`tests/unit/reader/book_viewer_import_ahead_test.cpp` checks the pages shown, the records on the card, and the counts when a press, sleep, or the library interrupts the work.

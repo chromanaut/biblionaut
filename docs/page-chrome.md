@@ -83,7 +83,7 @@ The progress needs no such call, because it checks each time that the bundle is 
   In *Ulysses*' longest document, of 64 entries, it reads the card 6 times where every location is saved, and 7 times where none is: about 25 ms on an X4, calculated from that count on the desktop and the 3.5 ms that a read takes on the device ([Storage](storage.md)).
 - **A line shows at most the first 160 bytes of a title**, and ends a longer title with an ellipsis.
 - **Memory**: about 1.5 KB on the device, of which the window of titles is 1 KB.
-  While `ChapterTitles` finds locations that are not saved, it uses about 7.2 KB more for a segment reader, its page and the ids that it looks for, and frees them afterward.
+  While `ChapterTitles` finds locations that are not saved, it uses about 7.2 KB more for a segment reader, its page, and the ids that it looks for, and frees them afterward.
 - **Flash**: about 0.8 KB for `PageChrome` itself, as compiled for the device.
 
 ## Checks
@@ -91,7 +91,7 @@ The progress needs no such call, because it checks each time that the bundle is 
 The `PageChrome` tests in `tests/unit/reader/page_chrome_test.cpp` open books on a shelf, read the characters of the glyphs placed on the page, and check that:
 
 - the lines take room until the text would have less than half the panel, and none when they are turned off;
-- they show the titles, the battery's charge, the page's number and the share of the book, which has a tilde while a chapter is left to import;
+- they show the titles, the battery's charge, the page's number, and the share of the book, which has a tilde while a chapter is left to import;
 - they leave out what is not known, such as the charge while the battery charges, or the book's title after a failed read, and keep nothing of the page before;
 - without room they read and draw nothing, but still record what is known of the page;
 - a second page of a chapter reads nothing from the card, and after `ForgetTitles()` only the titles are read again;
@@ -100,7 +100,7 @@ The `PageChrome` tests in `tests/unit/reader/page_chrome_test.cpp` open books on
 
 `chapter_titles_test.cpp`, whose suite is `ChapterTitles`, tests finding the titles of a chapter's pages:
 
-- in generated chapters, it compares every title with one that the test finds by searching for each entry's id by itself, for ids that repeat, are missing, are in any order or lie in several anchor pages;
+- in generated chapters, it compares every title with one that the test finds by searching for each entry's id by itself, for ids that repeat, are missing, are in any order, or lie in several anchor pages;
 - it checks that the search reads the card as often for 36 entries as for one, that it reads no anchor page past the last that it needs and each page once, and that no step reads more than two blocks;
 - it checks that the titles serve no page after a failed read or where an anchor page is damaged, and that the damage costs only the entries whose ids are in that page or after it;
 - it checks the locations that the search saves for the importer, and that a page's search looks only for those that are not saved ([Saved contents locations](contents-places.md)).

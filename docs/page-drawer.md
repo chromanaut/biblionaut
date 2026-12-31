@@ -22,9 +22,9 @@ When it returns from a [nested note](book-viewer.md#read-a-footnote), it draws t
   With an optional paragraph face the drawer [gathers adjacent text items](segment.md) one per step, using the same buffer limit and end check as the pager before placing any glyphs.
   It checks the entire paragraph even when the page starts halfway through it, so a missing character on an earlier line still determines the face.
   It passes each line's text to the line placer ([The line placer](line-placer.md)), with the pen at the block's margin, the baseline where the line's top and the block's line height put it, and, for a justified line, the extra space it has to spread.
-  The drawer aligns a line left, right or center as its block specifies.
+  The drawer aligns a line left, right, or center as its block specifies.
 - **The drawer draws a row of a table laid out side by side** as the pager placed it.
-  It draws each line in its cell, at its own top, with the pen where its block's lines begin in that cell and with as much room as its block's lines may be wide in the cell.
+  It draws each line in its cell, at its own top, with the pen where its block's lines begin in that cell, and with as much room as its block's lines may be wide in the cell.
   The drawer makes the block's first line narrower by its indent and, in a left-to-right block, moves it further in by the indent.
   It draws a picture in such a row within its cell's columns.
   The pager lays out in order a row that holds a picture wider than its cell ([The chapter pager](chapter-pager.md)), so a picture in a row laid out side by side fits its columns at its line's height.
@@ -66,7 +66,7 @@ When it returns from a [nested note](book-viewer.md#read-a-footnote), it draws t
   The position is the face's font's own line, as the fonts image records it, or a line computed from the face where the image records none.
   The line placer reports where the text goes ([The line placer](line-placer.md)).
   The drawer draws one line of that kind for each stretch of a line of text that is underlined, or struck through.
-  That line runs from the stretch's first glyph to the end of its last glyph, and covers the stretch's kerning, its spaces and the justification spread among them.
+  That line runs from the stretch's first glyph to the end of its last glyph, and covers the stretch's kerning, its spaces, and the justification spread among them.
   It does not cover the space after the last glyph, so a line under or through text ends at the stretch's last word.
   For text in two faces within one stretch, the drawer draws one line, at the height and thickness that the face of the stretch's first text specifies, raised or lowered as that text is.
   The drawer follows what the book's style sheets specify: Project Gutenberg's newer books underline every link, including their tables of contents and their web addresses, as a browser shows them.
@@ -133,4 +133,4 @@ A read failure clears the result.
 Its unit tests write bundles, have the pager lay out pages from them, and draw those pages into a glyph panel over a simulated panel.
 They check that every letter of a page's lines is placed and nothing else is, that the drawer passes the line placer no more than 512 bytes of a block's text in a step, and that it reports where the page's first block began in the source.
 They fail each read that drawing a page makes in turn, that of a picture's record included, and check that the drawer reports each one and draws the page whole once the file is open again.
-The book viewer's tests, which draw through the drawer, check every kind of page it draws, with capitals, markers, rules, lines under text, pictures and tables ([The book viewer](book-viewer.md#tests)).
+The book viewer's tests, which draw through the drawer, check every kind of page it draws, with capitals, markers, rules, lines under text, pictures, and tables ([The book viewer](book-viewer.md#tests)).

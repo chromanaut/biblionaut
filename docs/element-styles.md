@@ -7,7 +7,7 @@ A `StyleStack` walks a document alongside the cascade and, as each element opens
 - **what the element inherits from its parent**: the size of its text and how the text is styled, its language, how its lines are aligned and spaced, how far its first line is indented, what becomes of its white space, and the marker before the items of a list;
 - **what HTML's user-agent style sheet sets for its element type**: an `h1` is large and bold, a `blockquote` is indented on both sides, `i` is italic, a `pre` preserves its white space;
 - **the book's values resolved to amounts**: a font size as thousandths of the reader's own text size, and a length as the sum of three amounts, so that lengths in different units can be added together.
-  The three amounts are a fraction of the reader's text size (in 64ths), a number of pixels (in 8ths) and a fraction of the page's text width (in 64ths of a percent).
+  The three amounts are a fraction of the reader's text size (in 64ths), a number of pixels (in 8ths), and a fraction of the page's text width (in 64ths of a percent).
 
 Each value carries a flag that records whether the book declared it or the element type supplied it, so that the reader's own settings can override the book's styles without reading the book again.
 `DocumentBlocks` walks a document alongside the stack and turns these computed styles into blocks of text ([A document's blocks](document-blocks.md)).
@@ -16,14 +16,14 @@ It decides which elements' text goes into which paragraph, and the space between
 **The rules the stack follows.**
 
 - **Block, inline, or `display: none`.**
-  The book's `display` decides when its value is `block`, `inline`, `list-item` or `none`.
+  The book's `display` decides when its value is `block`, `inline`, `list-item`, or `none`.
   Otherwise the element type decides, as HTML's user-agent style sheet lists it.
   `inline-block` changes nothing, and `initial` means inline, which is the property's initial value.
-  The stack also hides an absolutely positioned element whose `left` offset is at or beyond 100 em, 100 rem or 2,048 CSS pixels to the left.
+  The stack also hides an absolutely positioned element whose `left` offset is at or beyond 100 em, 100 rem, or 2,048 CSS pixels to the left.
   Some books put fallback text there so it does not repeat the title and author in an illustration.
-  Smaller offsets, percentages and relative positioning do not trigger this rule.
+  Smaller offsets, percentages, and relative positioning do not trigger this rule.
   An element with the `hidden` attribute is `display: none`, and so is everything inside an element that is `display: none`.
-  `head`, `script`, `style` and similar elements that HTML does not display are `display: none` too.
+  `head`, `script`, `style`, and similar elements that HTML does not display are `display: none` too.
   Mathematics (`math`) and ruby annotations (`rt`) are `display: none` as well, because a page of text cannot show them, and the stack counts each one.
   The stack keeps the base text of a `ruby`.
   The options of a `select` (`option`) and their groups (`optgroup`) are blocks, so each option is on a line of its own, as a list box shows them: a page cannot open the drop-down list that a browser shows by default.
@@ -32,21 +32,21 @@ It decides which elements' text goes into which paragraph, and the space between
   An em and a percentage are relative to the parent's font size, a rem to the font size of the document's root element, and a pixel is a sixteenth of the reader's text size.
   `smaller` and `larger` scale by a factor of 1.2.
   The named sizes are CSS's, with `medium` equal to the reader's text size: `small` is 813 thousandths, and `x-large` is 1,500.
-  The user-agent sizes of a heading and of `small`, `big`, `sup` and `sub` are relative to the parent's font size, and so is a size that the book declares for such an element.
+  The user-agent sizes of a heading and of `small`, `big`, `sup`, and `sub` are relative to the parent's font size, and so is a size that the book declares for such an element.
 - **Text styles.**
   Bold is a weight of 600 or more, or `bolder`.
   Underline and line-through accumulate through the elements that contain a piece of text, and no descendant can remove a line that an ancestor draws.
   Figures are old-style where the book declares `font-variant-numeric: oldstyle-nums`, as Standard Ebooks does on a book's `body`.
   Descendants inherit old-style figures until another declaration overrides them.
   `font` and `font-variant` override them, as in CSS.
-  `vertical-align` on an inline element raises or lowers its text: `super`, `top`, `text-top` or a positive length raise it, and `sub`, `bottom`, `text-bottom` or a negative length lower it.
-  Any other value, such as `baseline`, `middle` or a length of zero, leaves the text where the text around the element is: CSS aligns an element with the baseline of its parent, not of the line, so a link in a `sup` stays raised.
+  `vertical-align` on an inline element raises or lowers its text: `super`, `top`, `text-top`, or a positive length raise it, and `sub`, `bottom`, `text-bottom`, or a negative length lower it.
+  Any other value, such as `baseline`, `middle`, or a length of zero, leaves the text where the text around the element is: CSS aligns an element with the baseline of its parent, not of the line, so a link in a `sup` stays raised.
   `position: relative` on an inline element then moves its text a step, as its `top` says, or its `bottom` where `top` is `auto`: up raises text that is not lowered, and brings lowered text back to the baseline, and down does the reverse.
   That is how normalize.css, which some books include, raises a `sup` and lowers a `sub`: it sets their `vertical-align` to `baseline` and moves them with `top` and `bottom`.
   A percentage of `top` or `bottom` counts as `auto`, as in a browser, because it is of the height of the block that holds the line, which the block's content decides.
   So with `top: 10%; bottom: 1em`, `bottom` moves the text up.
   The text inside stays raised or lowered up to the next block.
-  The font family class is the book's ([Font family classes](css-families.md)) or the element type's: `pre`, `code`, `kbd`, `samp` and `tt` are monospace.
+  The font family class is the book's ([Font family classes](css-families.md)) or the element type's: `pre`, `code`, `kbd`, `samp`, and `tt` are monospace.
 - **Language.**
   An element's language is the one declared by the nearest element, itself included, that declares one.
   On a single element, `xml:lang` takes precedence over `lang`.
@@ -57,10 +57,10 @@ It decides which elements' text goes into which paragraph, and the space between
   So is a `th`, but only where the alignment around it is the initial one (`start`), as HTML's user-agent style sheet specifies: in a table or a row that the book aligns, a header cell has that alignment.
   Once a rule declares a first-line indent, the stack resolves it to an amount, and descendants inherit that amount.
   A `table` does not inherit it, by HTML's default (`text-indent: initial`), so nothing in a table has the indent of the text around the table.
-  The line height is a multiple of the font size (given as a plain number, an em or a percentage) or a length.
+  The line height is a multiple of the font size (given as a plain number, an em, or a percentage) or a length.
 - **White space** (`white-space`) is inherited.
-  `pre`, `listing`, `plaintext` and `xmp` keep their white space as written until the book declares otherwise.
-  `pre`, `pre-wrap` and `break-spaces` keep white space as written, and `pre-line` keeps only line ends and collapses each run of other white space.
+  `pre`, `listing`, `plaintext`, and `xmp` keep their white space as written until the book declares otherwise.
+  `pre`, `pre-wrap`, and `break-spaces` keep white space as written, and `pre-line` keeps only line ends and collapses each run of other white space.
   `normal` collapses all of it, and so does `nowrap`, which the stack counts: a page is too narrow for lines that do not wrap, so the lines of every value wrap.
   The importer applies this to the text ([Importing a chapter](chapter-import.md)).
 - **The case of letters** (`text-transform`) is inherited, and `none` stops it.
@@ -71,11 +71,11 @@ It decides which elements' text goes into which paragraph, and the space between
   Descendants inherit the amount, as CSS specifies, whatever their own font size is, until another declaration overrides it; `normal` is none.
   The stack limits the amount only to what its two bytes hold: the face setting limits what a page shows ([The face setting](face-setting.md#letter-spacing)).
 - **Lists.**
-  The list sets the marker before each item: a disc, a circle or a square for a `ul`, according to how deeply it is nested among lists, and a number for an `ol`.
+  The list sets the marker before each item: a disc, a circle, or a square for a `ul`, according to how deeply it is nested among lists, and a number for an `ol`.
   The `type` attribute overrides that, and the book's `list-style-type` overrides both.
 - **Margins and padding** are not inherited.
   The stack converts the book's lengths into the three amounts, resolving an em against the element's own font size.
-  The defaults are those of HTML's user-agent style sheet: a paragraph has 1em above and below, a heading has its own margins, a `blockquote` has 40 pixels on each side, a `ul`, an `ol` and the other lists except `dl` have 40 pixels of padding on the left, and a list inside a list, including a `dl`, has no margin above or below.
+  The defaults are those of HTML's user-agent style sheet: a paragraph has 1em above and below, a heading has its own margins, a `blockquote` has 40 pixels on each side, a `ul`, an `ol`, and the other lists except `dl` have 40 pixels of padding on the left, and a list inside a list, including a `dl`, has no margin above or below.
 - **The lines along the top and bottom of an element.**
   The stack reports a line along a side where the element's border on that side has a style that shows (not `none` or `hidden`) and a width greater than zero, as in CSS.
   An `hr` has a one-pixel `inset` line along both, as HTML's user-agent style sheet specifies, until the book removes it.
@@ -94,14 +94,14 @@ It decides which elements' text goes into which paragraph, and the space between
   `quotes: none` makes the quotes of the element and of everything inside it show no marks, and `quotes: auto` shows them again.
   The stack reports what each element generates before and after its content, and whether its quotes show marks; the importer turns that into quotation marks ([Importing a chapter](chapter-import.md#quotation-marks)).
   An element that is not shown generates nothing.
-  A `::before` or an `::after` generates only quotation marks, never text, a counter or a picture, because the CSS reader drops every other value of `content` ([Style sheets](css.md)).
+  A `::before` or an `::after` generates only quotation marks, never text, a counter, or a picture, because the CSS reader drops every other value of `content` ([Style sheets](css.md)).
   So a `q` for which a book declares its own marks as a string (`q::before { content: "\00AB" }`) shows the marks of its language instead.
 - **`inherit`** uses the parent's value for the properties that are inherited.
-  For a property that is not inherited (margins and padding, width and height, borders, `display`, `float`, page breaks, `position`, `top`, `bottom` and `left`, what a `::before` or an `::after` generates), the stack treats `inherit` as if nothing were declared, and counts it.
+  For a property that is not inherited (margins and padding, width and height, borders, `display`, `float`, page breaks, `position`, `top`, `bottom`, and `left`, what a `::before` or an `::after` generates), the stack treats `inherit` as if nothing were declared, and counts it.
   `initial` is the property's initial value.
 
 **Where this differs from a browser.**
-Besides the treatment of mathematics, ruby annotations and `inherit` described above, there are these differences, each deliberate:
+Besides the treatment of mathematics, ruby annotations, and `inherit` described above, there are these differences, each deliberate:
 
 - `body` has no default margin, where a browser sets 8 pixels.
 - The stack ignores the margins and padding that the book sets for `html` and `body`, and counts them.
@@ -111,7 +111,7 @@ Besides the treatment of mathematics, ruby annotations and `inherit` described a
 - The stack keeps a heading with the element that follows it.
 - A line height given in em or as a percentage stays a multiple of the font size for descendants, as a plain number does.
   A browser instead computes it to a length at the element and passes that length down.
-- Text is raised, lowered or on the baseline, and nowhere in between, because its style records only whether it is raised or lowered.
+- Text is raised, lowered, or on the baseline, and nowhere in between, because its style records only whether it is raised or lowered.
   So only the direction of a `vertical-align` length or of a `position: relative` move counts.
   A move of a pixel raises text as far as `super` does, and a `sub` moved up half an em comes to the baseline, not above it.
 
@@ -181,12 +181,12 @@ C indent: 0 book
 >
 ```
 
-The tool prints a line for each value that differs from what an element would have with no parent, no declarations and no defaults for its element type, and adds `book` after each value the book declared.
+The tool prints a line for each value that differs from what an element would have with no parent, no declarations, and no defaults for its element type, and adds `book` after each value the book declared.
 The heading's size is 1,500 thousandths of the reader's text size because it is an `h2`, so its `margin-top: 2em` resolves to 3 em of the reader's text size.
 The font family class is the book's at every level, inherited from the `body`.
 The stack ignores the `body`'s own side margins, 5% each.
 `F` lines describe a first letter: here, three times its paragraph's font size.
-`C break-before`, `C break-after`, `C keep-with-previous`, `C keep-with-next` and `C keep-together` are where a page may break.
+`C break-before`, `C break-after`, `C keep-with-previous`, `C keep-with-next`, and `C keep-together` are where a page may break.
 `C before` and `C after` lines name what an element generates before and after its content, and `C quotes: none` marks an element whose quotes show no marks.
 `C spaces-as-written` marks an element whose white space is kept as written, and `C line-ends-as-written` one whose line ends are kept.
 `C transform: uppercase` names the case that an element's letters are written in, and so do `lowercase` and `capitalize`.

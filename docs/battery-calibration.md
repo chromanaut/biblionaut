@@ -35,7 +35,7 @@ The voltage of each model at each tenth of the charge, in millivolts:
 The T5's battery gave 1,462 mAh, which is 97% of the 1,500 mAh published for the T5 S3 Pro.
 This project has found no rating published for the T5 S3 Pro Lite itself, so the 97% is itself an assumption.
 
-**The PaperS3's and the Eegoread's voltages** follow the curve that FreeInk's SDK uses for a battery charged to 4.2 V: 3450, 3680, 3740, 3770, 3790, 3820, 3870, 3920, 3980, 4060 and 4200 mV.
+**The PaperS3's and the Eegoread's voltages** follow the curve that FreeInk's SDK uses for a battery charged to 4.2 V: 3450, 3680, 3740, 3770, 3790, 3820, 3870, 3920, 3980, 4060, and 4200 mV.
 That curve describes a battery at rest, so the table is 15 mV lower, an assumed allowance for the load of a device that is awake.
 It is then stretched to reach 3,400 mV at 0%, on the assumption that 1% of the charge lies below the curve's end.
 Its 100% is a PaperS3's reading, 4,130 mV, with a full battery and USB power present.
@@ -46,7 +46,7 @@ That run did not reach the end of the battery, so its place on the scale is an a
 The 100% is what an X4 with a full battery read on its cable, 4,107 to 4,112 mV.
 No X3 has been measured; it has the X4's table because it has the same maker and a battery of the same rating.
 
-**The Metalios' voltages** come from a table in the maker's firmware for the E-Ink 4 Plus: 3300, 3481, 3565, 3624, 3663, 3702, 3757, 3828, 3919, 4021 and 4211 mV.
+**The Metalios' voltages** come from a table in the maker's firmware for the E-Ink 4 Plus: 3300, 3481, 3565, 3624, 3663, 3702, 3757, 3828, 3919, 4021, and 4211 mV.
 The maker measured it on the Plus's battery, after a charge to 4.3 V, at about 1,000 mA.
 The model adds 95 mV, for a load of about 50 mA in place of 1,000 and an assumed resistance of 0.1 Ω, and stretches the table to a charge of 4.4 V, as the maker's firmware charges the Plus.
 An E-Ink 4 has read 4,383 mV while it charged.
@@ -79,7 +79,7 @@ So every device but the Eegoread needs a measured table, and the X4 and the Pape
 | [3. The full discharge](#3-the-full-discharge) | All | 10 to 24 hours, by calculation | The model |
 | [4. Checking the new model](#4-checking-the-new-model) | All | A second discharge | How far off the level still is |
 
-One night is enough for the third test on the E-Ink 4; the X4, the X3, the PaperS3 and the Eegoread need up to a day, and the Plus's time is not known ([the table below](#how-long-a-discharge-takes)).
+One night is enough for the third test on the E-Ink 4; the X4, the X3, the PaperS3, and the Eegoread need up to a day, and the Plus's time is not known ([the table below](#how-long-a-discharge-takes)).
 
 All four use the [power check](power.md#keeping-a-record-of-the-battery), built with `-DBN_POWER_CHECK=awake`.
 It keeps the device awake, and writes a line a minute to a new file in `/biblionaut-power` on the card.
@@ -97,9 +97,9 @@ tools/idf --board metalio4 -B "$PWD/build/fw-metalio4-power" \
 ```
 
 The first command serves the X4 and the X3.
-The second serves the E-Ink 4; for another board, put `t5`, `papers3`, `metalio4plus` or `eegoreada4` in place of `metalio4`.
+The second serves the E-Ink 4; for another board, put `t5`, `papers3`, `metalio4plus`, or `eegoreada4` in place of `metalio4`.
 To flash the check, add `--device NAME` before those options and `flash` after `build` ([Which device](building.md#which-device)), and flash the reader again after the last test.
-Leave out the option that builds the T5's, the PaperS3's or the Plus's panel in, because nobody watches the panel during these runs.
+Leave out the option that builds the T5's, the PaperS3's, or the Plus's panel in, because nobody watches the panel during these runs.
 
 ### 1. Switching off
 
@@ -175,7 +175,7 @@ That number changes neither the table nor the level, which on those devices come
 
 A busy processor lowers the battery's voltage, so the script takes the voltages from the five minutes of every half hour in which the processor is idle.
 The table then holds for a device in normal use.
-In a simulation of these models, with 45 mA while the processor is idle, 105 mA while it is busy and a battery of 0.1 to 0.2 Ω, the level from the resulting table was at most 1.5% off where a gauge counts the charge, and 2.6% where nothing does.
+In a simulation of these models, with 45 mA while the processor is idle, 105 mA while it is busy, and a battery of 0.1 to 0.2 Ω, the level from the resulting table was at most 1.5% off where a gauge counts the charge, and 2.6% where nothing does.
 Without the busy processor it was at most 1.1% off.
 
 [Measuring a battery](power.md#measuring-a-battery) describes what else the script checks.
@@ -224,7 +224,7 @@ With a full battery it should read 4,100 to 4,200 mV; if it does not, correct th
 1. Replace the port's `capacityMah` and `millivoltsAtTenths` (`hw/*/power.cpp`) with what the script printed.
    Change the comment beside them, and the tables above, to say that they were measured, and at which load.
 2. Build the check again, and run the full discharge a second time.
-   For the X4, the PaperS3 and an Eegoread without a gauge, build it with `-DBN_POWER_CHECK_BUSY=OFF`, and allow for the longer run.
+   For the X4, the PaperS3, and an Eegoread without a gauge, build it with `-DBN_POWER_CHECK_BUSY=OFF`, and allow for the longer run.
    Their level comes from the voltage alone, which a busy processor lowers, so the script does not compare it in a run with one.
 3. Give the script the new record.
    It prints how far the level was from the charge left, at worst.

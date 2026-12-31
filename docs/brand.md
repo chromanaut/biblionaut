@@ -1,6 +1,6 @@
-# Name, logos and colors
+# Name, logos, and colors
 
-Use this guide when you put Biblionaut's name or logos on a page, an icon or a picture.
+Use this guide when you put Biblionaut's name or logos on a page, an icon, or a picture.
 The files are in [`docs/images/brand/`](images/brand/).
 
 ## The name
@@ -16,7 +16,7 @@ The banner stores both as outlines, so it looks the same on a computer without t
 |---|---|---|
 | <img src="images/brand/reader.svg" width="96" alt="An astronaut reading on a stack of books"> | `reader.svg` | Biblionaut as a whole, and anything about reading |
 | <img src="images/brand/among-the-books.svg" width="96" alt="An astronaut standing among books on a shelf"> | `among-the-books.svg` | The library, and the books on the card |
-| <img src="images/brand/lift-off.svg" width="96" alt="A rocket lifting off from an open book"> | `lift-off.svg` | Installing the firmware, devices and development |
+| <img src="images/brand/lift-off.svg" width="96" alt="A rocket lifting off from an open book"> | `lift-off.svg` | Installing the firmware, devices, and development |
 
 If there is room for only one logo, use the reader.
 
@@ -30,7 +30,7 @@ If there is room for only one logo, use the reader.
 The astronaut and the rainbow come from Chromanaut, the GitHub organization that Biblionaut belongs to.
 A new drawing belongs with the others if it follows the same rules:
 
-- The astronaut has the same helmet, visor and suit, and faces the viewer.
+- The astronaut has the same helmet, visor, and suit, and faces the viewer.
 - The six colors appear together, in order from red to violet.
 - Every shape has the same heavy, dark outline with round corners.
 - A square logo has a Night background with a few four-pointed stars.

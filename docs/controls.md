@@ -38,7 +38,7 @@ A finger that lands on an option's row marks the option and goes on to its next 
 A finger that lands on Back in the title bar leaves the page.
 A drag that starts on the track can reach either end by sliding over the adjacent button.
 
-The touch panels of the T5, PaperS3, Metalio E-Ink 4 Plus, Metalio E-Ink 4, Eegoread A4 and A4 Lite report a finger's landing, its moves and its lift ([The buttons and touch](t5.md#the-buttons-and-touch)).
+The touch panels of the T5, PaperS3, Metalio E-Ink 4 Plus, Metalio E-Ink 4, Eegoread A4, and A4 Lite report a finger's landing, its moves, and its lift ([The buttons and touch](t5.md#the-buttons-and-touch)).
 The application passes these events to the active screen.
 
 ## How the page is drawn
@@ -142,6 +142,6 @@ A touch on Back logs `controls: back, to nothing`: the viewer has nothing to go 
 `tests/unit/ui/control_session_test.cpp` draws a page of two sliders and an option on a simulated panel, and passes it presses and a finger's events.
 It checks that the page takes events only once the panel has shown it, that a drag is due to be drawn only once the finger lifts, and that the slider under a finger is the one that changes where a button marks another.
 It checks that a touch that waited lifts where it landed, that Back leaves the page, that a swipe does so only where Back is drawn, and that a page of one control has no mark and no hint to move it.
-`tests/unit/ui/control_menu_test.cpp` gives a menu of three items two pages of controls, and passes it presses, taps and a finger's events.
+`tests/unit/ui/control_menu_test.cpp` gives a menu of three items two pages of controls, and passes it presses, taps, and a finger's events.
 It checks that each goes to the page or the list that is open, that the screen learns what a press did and on which page even where the press closed it, that a change is due to be drawn only once no finger holds a slider, and that the menu draws a page as `ControlSession` draws the same words.
 `tests/unit/reader/controls_viewer_test.cpp` checks that the viewer logs a button's change at once while a finger holds a slider and draws it only once the finger lifts, that Confirm changes the marked slider on a device without a row of buttons and marks the next one on a device with them, that it abandons a page whose refresh has not begun for one with the newer values, that once asleep it ignores presses and fingers, and that it draws with an image that has no serif.

@@ -23,10 +23,10 @@ The classifier skips a name that has no class and tries the next, and a value in
 
 **A name has a class in one of two ways.**
 
-- It is one of CSS's generic family keywords: `serif`, `sans-serif`, `monospace`, `cursive`, `fantasy` (which is `other`), and the newer `ui-serif`, `ui-sans-serif`, `ui-monospace`, `system-ui` and `math`.
+- It is one of CSS's generic family keywords: `serif`, `sans-serif`, `monospace`, `cursive`, `fantasy` (which is `other`), and the newer `ui-serif`, `ui-sans-serif`, `ui-monospace`, `system-ui`, and `math`.
 - It contains a known name.
   Books write one face's name in many ways (`Palatino`, `"Palatino LT Std"`, `PalatinoLTStd-Medium`).
-  So the classifier lowercases a name and ignores the spaces, digits and punctuation between its letters, and a known name matches wherever it appears among those letters: `garamond` matches `AGaramondPro-Italic-0855`.
+  So the classifier lowercases a name and ignores the spaces, digits, and punctuation between its letters, and a known name matches wherever it appears among those letters: `garamond` matches `AGaramondPro-Italic-0855`.
   The words for a class match the same way (`sans` in `DejaVuSans`, `mono` in `FreeFontMono`).
 
 Three rules keep that matching from going wrong:
@@ -34,7 +34,7 @@ Three rules keep that matching from going wrong:
 - **The longest name found wins**, and of two names of equal length, the one found later in the name wins.
   So `Ubuntu` is `sans` and `Ubuntu Mono` is `mono`, `Century Schoolbook` is `serif` and `Century Gothic` is `sans`, and `Sans Serif` is `sans`.
 - **A short name matches only as a whole word.**
-  `arial` matches `Arial`, `Arial-R` and `Arial Narrow`, but not `Aerial` or `Material Icons`.
+  `arial` matches `Arial`, `Arial-R`, and `Arial Narrow`, but not `Aerial` or `Material Icons`.
 - **A foundry's name has no class, and hides any known name inside it.**
   The classifier does not match `mono` in `Monotype Corsiva`, which is `script` because of `corsiva`, and `Monotype Sorts` has no class at all.
 
@@ -113,6 +113,6 @@ Family classes: 61 font-family values in the sheets of 20 books:
 The unit tests check the class of names written in every way that books write them, and check that every known name is found on its own.
 An end-to-end test (`tests/e2e/css_tool.py`) compares them with a second computation of the classes, in Python, by a different method (`tests/e2e/reference/css.py`).
 That computation reads the known names from the tool, which are a list of facts, and shares nothing else with the tool.
-The two must agree on 1,500 random values built from known names, from unknown names and from strings that are not names at all, and on the counts of a book's values.
+The two must agree on 1,500 random values built from known names, from unknown names, and from strings that are not names at all, and on the counts of a book's values.
 `tools/check-books.py` compares the two on the sheets of real books.
 The CSS reader's fuzz target classifies each value one name at a time, and checks that `CssReader` reports the class of the first name that has one.

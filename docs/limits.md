@@ -1,11 +1,11 @@
 # Limits
 
-This document lists the limits that a card, a book or a page can reach in the [book viewer](book-viewer.md), and what someone reading the book sees past each one.
+This document lists the limits that a card, a book, or a page can reach in the [book viewer](book-viewer.md), and what someone reading the book sees past each one.
 Each piece's own document explains its limits and the reasons for them; this one shows them side by side, so that it is clear which of them affect reading.
 
 - **It leaves out the limits on one step's work**, such as how many tags the importer reads before it returns.
   They keep the buttons answering ([Architecture](architecture.md)), and no page shows them.
-- **A device without PSRAM** is the X4 or the X3, and a device with PSRAM is the T5, the PaperS3, the Metalio E-Ink 4 Plus, the Eegoread A4 or the Metalio E-Ink 4.
+- **A device without PSRAM** is the X4 or the X3, and a device with PSRAM is the T5, the PaperS3, the Metalio E-Ink 4 Plus, the Eegoread A4, or the Metalio E-Ink 4.
 - **A character** is a byte of text, as everywhere in a bundle ([Segments](segment.md)), so a Chinese character counts as three.
 - **The figures** are the constants in the code, except where the text says that a figure was measured or calculated.
   Figures measured on the desktop come from the tools and the desktop application, with an X4 simulated unless the text names another device.
@@ -14,14 +14,14 @@ Each piece's own document explains its limits and the reasons for them; this one
 
 These are the limits that change what a reader sees most, the most visible first.
 
-1. **The fonts image has no Chinese, Japanese, Korean, Arabic or Hebrew characters** ([Text and fonts](#text-and-fonts)).
+1. **The fonts image has no Chinese, Japanese, Korean, Arabic, or Hebrew characters** ([Text and fonts](#text-and-fonts)).
    The reader sees the mark for a missing character in place of each one.
    Of the 4,380 characters that the Chinese novel in `corpus/` draws, 4,282 are in no face of the default image (measured on the desktop).
 2. **The viewer draws no SVG written in a chapter itself, and places at most eight picture boxes on a page** ([Pictures](#pictures)).
    It draws an SVG file, without its text.
    It can also place up to 32 distinct small pictures among the words if they fit in the 16 KB shared with drop caps and markers.
    Pictures that do not fit need a box, and the viewer leaves them blank if all eight boxes are in use.
-3. **A table has its cells side by side only while its columns fit** ([Tables, lists and drop caps](#tables-lists-and-drop-caps)): six columns on an X4 at the Medium size.
+3. **A table has its cells side by side only while its columns fit** ([Tables, lists, and drop caps](#tables-lists-and-drop-caps)): six columns on an X4 at the Medium size.
 4. **A chapter ends at a mistake in its XML that the reader does not repair** ([A chapter](#a-chapter)).
    The reader repairs the mistakes that books commonly make, as a browser reads past them; at another, the chapter ends, with a note.
 5. **A chapter can use about 470 style rules without PSRAM** ([Style sheets](#style-sheets)).
@@ -62,7 +62,7 @@ The rest leave one of these traces:
 - The library lists every book in `/books`, however many there are.
   It keeps the names of a page of them at a time, and reads the whole folder again for each page that it has not kept, so a page of the list takes longer to appear on a card of more books ([The library](screens.md#the-library)).
 - The library lists the 512 books read last in the order in which they were read, and every other book by name ([The order of the books](library-index.md#the-order-of-the-books)).
-- The library's index holds the title, the author and the progress of 4,096 books ([The library's index](library-index.md#its-limits)).
+- The library's index holds the title, the author, and the progress of 4,096 books ([The library's index](library-index.md#its-limits)).
   Past that, a book that the reader opens replaces one that was never opened, or else the one read longest ago.
   The library shows a book without a record as new, and reads its title from the EPUB each time it shows the page.
 - A folder on a FAT card holds at most 65,536 entries.
@@ -158,7 +158,7 @@ So the size of a book's sheets has no limit of its own.
 - **The viewer also limits what a book's styles may do**: a margin to 15% of the page's width on each side, the space between blocks to a quarter of its height, and others ([The face setting](face-setting.md#a-books-spacing-on-a-small-page)).
   Those limits are choices about small pages, not room that runs out.
 
-## Tables, lists and drop caps
+## Tables, lists, and drop caps
 
 | What | At most | Past it | Set by |
 |---|---|---|---|
@@ -224,7 +224,7 @@ Each distinct picture and size also takes space in the book's file of pictures o
 - an interlaced PNG or GIF;
 - a JPEG in CMYK, with 12 bits a sample, or with arithmetic coding ([Pictures](pictures.md)).
 
-It shows an SVG file that an `img` names, but not the text, the pictures and the effects in it that the renderer leaves out ([A whole file](svg.md#a-whole-file)).
+It shows an SVG file that an `img` names, but not the text, the pictures, and the effects in it that the renderer leaves out ([A whole file](svg.md#a-whole-file)).
 It shows the first image of an animated GIF.
 It shows a progressive JPEG as sharp as any other, from a copy of the file that it writes to the card and removes again ([Page pictures](page-pictures.md#where-a-picture-comes-from)).
 Where it cannot write the copy, as on a full card, it shows the picture soft, because it then reads the file's first scan alone, at an eighth of the picture's size.
@@ -243,7 +243,7 @@ These are the widths on an X4, and a wider page has more room: 3% more on an X3,
 | RGB with transparency, 16 bits | 1,920 |
 
 **The room for rows does not limit a JPEG's width.**
-The JPEG reader can read a picture at a half, a quarter or an eighth of its size, and the picture maker chooses the smallest of those that is still at least as large as the picture is shown.
+The JPEG reader can read a picture at a half, a quarter, or an eighth of its size, and the picture maker chooses the smallest of those that is still at least as large as the picture is shown.
 The room grows with the page's width so that the rows of a 4:2:0 JPEG always fit at that size.
 Where those of another JPEG do not, such as one whose color is sampled once for every four rows, the maker chooses the next smaller size and enlarges the result, which is softer.
 
@@ -267,7 +267,7 @@ The cache spares the reader that the second time ([The picture cache](picture-ca
 - **A face's glyphs have no limit of their own**: the image counts them in 32 bits, and a font file has at most 65,535.
   The partition is the limit that counts, because an image holds every glyph once for each size and style.
   The default image has about 2,060 glyphs in each serif face, 55 faces in five sizes, and leaves 2.75 MB of the partition free ([Fonts](fonts.md)).
-- **The characters** are Latin, Greek, Cyrillic, the phonetic alphabet, punctuation and symbols.
+- **The characters** are Latin, Greek, Cyrillic, the phonetic alphabet, punctuation, and symbols.
 - **The scripts**: the viewer does not join Arabic letters or reorder text that is read from right to left, so such a book would need more than glyphs.
 - **Hyphenation** has a table for American English only, 38 KB of flash, and text in another language is not hyphenated.
   A table for German would take 234 KB ([Hyphenation](hyphenation.md)).
@@ -315,7 +315,7 @@ What holds a limit where it is decides what raising it costs.
 
 | What holds it | The limits |
 |---|---|
-| Memory while the viewer is open | Glyphs, lines and pictures on a page |
+| Memory while the viewer is open | Glyphs, lines, and pictures on a page |
 | Memory while an import runs | The package, the parser, the table of rules, nested elements, sheets |
 | Memory while a picture is made | A picture's rows |
 | The bundle's format | Tables' columns, the length of a block |

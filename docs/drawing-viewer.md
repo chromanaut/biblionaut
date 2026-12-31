@@ -1,6 +1,6 @@
 # Drawings and pictures on the panel
 
-In place of the test pattern ([The panel and the buttons](panel-and-buttons.md)), the application can show the SVG, PNG, JPEG and GIF files in the card's `drawings` folder (`reader/drawing_viewer.h`).
+In place of the test pattern ([The panel and the buttons](panel-and-buttons.md)), the application can show the SVG, PNG, JPEG, and GIF files in the card's `drawings` folder (`reader/drawing_viewer.h`).
 It draws a drawing with the SVG renderer (`draw/svg_render.h`, [Drawings](svg.md)), and it reads a picture (`draw/png.h`, `draw/jpeg.h`, `draw/gif.h`) and scales it (`draw/scale.h`).
 It decodes a JPEG at the smallest size that is still at least as large as the size at which the viewer shows it.
 It reads a progressive JPEG by every scan that holds Y, each through its own place in the file, for which it opens the file a second time ([JPEG](pictures.md#jpeg)).
@@ -26,7 +26,7 @@ The menu uses built-in lettering so it works even without a fonts image.
 Tap **Back** at the top right or swipe right from the left edge to return to the picture.
 
 The viewer lists the folder at startup and continues on later turns if needed.
-Each turn reads at most 16 entries, including hidden files, folders and files the viewer skips.
+Each turn reads at most 16 entries, including hidden files, folders, and files the viewer skips.
 The viewer checks its 20 ms budget after opening the folder and between reads.
 A single storage call can take longer.
 The viewer sorts the first 256 matching files the card lists by name.
@@ -95,7 +95,7 @@ It stores a drawing in the panel's orientation, and a picture in the page's orie
 When the viewer shows one again, and its file still has the same size and last-modified time, it reads it from the cache a strip at a time as the panel requests it, and draws nothing.
 It draws what the cache does not have, and stores it as it passes the strips to the panel.
 It draws and stores again a drawing or picture that the cache finds damaged, or half written because a press abandoned it.
-It does not store a drawing if any read of its file failed, for its size, for the recording or for any band, or a picture that it did not read in full.
+It does not store a drawing if any read of its file failed, for its size, for the recording, or for any band, or a picture that it did not read in full.
 
 The viewer passes a dithered row to the panel and to the cache as levels (`reader/gray_rows.h`).
 Most of a page is white, and much of the rest is black, so each conversion handles four or eight pixels at once and skips groups that are all white or all black without examining each pixel; the result is the same as examining every pixel.
@@ -133,7 +133,7 @@ A strip is eight of the page's rows.
 On a panel rotated a quarter turn, that is eight of the panel's columns over the panel's full height, which the X4's panel writes as one window a byte wide ([Windows of a plane](panel-and-buttons.md#windows-of-a-plane)); otherwise it is eight of the panel's rows.
 The strips above and below the picture are white.
 So the viewer keeps none of what the panel shows except the strip it is filling.
-The viewer does not show a picture whose rows would need more than 16 KB of the PNG, JPEG or GIF reader's memory (for a JPEG, at an eighth of its size), one with more pixels than the picture maker accepts ([Making a picture](pictures.md#making-a-picture)), an interlaced PNG, a JPEG of a kind it does not read, or a file that is not a picture; for each, it logs a line that states why.
+The viewer does not show a picture whose rows would need more than 16 KB of the PNG, JPEG, or GIF reader's memory (for a JPEG, at an eighth of its size), one with more pixels than the picture maker accepts ([Making a picture](pictures.md#making-a-picture)), an interlaced PNG, a JPEG of a kind it does not read, or a file that is not a picture; for each, it logs a line that states why.
 A GIF's header does not record whether the GIF is interlaced: the viewer finds an interlaced one only when its rows begin, and then shows the page white and logs a line that states why.
 
 The viewer dithers a picture to as many levels as the panel shows (`core::Display::Levels()`): four on the X4 and on the desktop's X4, with the grays shown by a gray pass ([Grays](panel-and-buttons.md#grays)).
@@ -143,7 +143,7 @@ The panel requests the strips once more after that, which the viewer again reads
 A picture with no grays has no gray pass, and a drawing or picture that the viewer could not store stays black and white.
 A press for another drawing or picture during the first refresh does not wait for the grays.
 
-For each picture shown, the viewer logs a line that states what it was, the size it was shown at, how long the reading, the scaling, the dithering (including setting the strips' levels) and passing the strips to the panel took, and then the time from the press to its refresh.
+For each picture shown, the viewer logs a line that states what it was, the size it was shown at, how long the reading, the scaling, the dithering (including setting the strips' levels), and passing the strips to the panel took, and then the time from the press to its refresh.
 Once the panel is done, a second line reports how long the refresh took, and the gray pass: writing its planes and the pass itself, or why there was none:
 
 ```
@@ -152,11 +152,11 @@ picture 3 timed: refreshing 1577 ms; gray planes 4 ms, gray pass 209 ms
 ```
 
 That is an illustration from a Project Gutenberg book in `corpus/`, scaled up to fill the page, on the optimized desktop application, where the refresh and the gray pass take as long as on the X4.
-The picture maker ([Making a picture](pictures.md#making-a-picture)) reads, scales and dithers a picture, and it makes the book viewer's pictures too.
+The picture maker ([Making a picture](pictures.md#making-a-picture)) reads, scales, and dithers a picture, and it makes the book viewer's pictures too.
 The first time the viewer shows a picture, it allocates about 46 KB for pictures, and keeps it:
 
 - 32 KB for PNG's window, which also holds the tables the GIF reader decodes with, and what the JPEG reader records of a progressive picture's scans;
-- 13.6 KB for the maker, which holds the JPEG, PNG and GIF readers, the scaler and the ditherer;
+- 13.6 KB for the maker, which holds the JPEG, PNG, and GIF readers, the scaler, and the ditherer;
 - 0.8 KB for a row at the size shown.
 
 The viewer needs the rest of a picture's memory only while it reads the picture.

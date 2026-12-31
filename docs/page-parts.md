@@ -1,6 +1,6 @@
 # The parts of a page
 
-The reader's own pages, such as a menu's lists, a page of controls and a note, are made of a few parts: tabs, a title bar, headings, rows, sliders, the foot of a long list, and the hints over a row of buttons.
+The reader's own pages, such as a menu's lists, a page of controls, and a note, are made of a few parts: tabs, a title bar, headings, rows, sliders, the foot of a long list, and the hints over a row of buttons.
 `ui::PageParts` (`ui/page_parts.h`) draws those parts, `ui::PageLook` (`ui/page_look.h`) states every size and gap in them, and the menu drawer stacks them into pages ([Drawing a menu](menus.md#drawing-a-menu)).
 A book's page is not made of them: the page drawer draws it ([The page drawer](page-drawer.md)).
 
@@ -10,10 +10,10 @@ Each layer uses only those above it in this table.
 
 | Layer | Where | What it does |
 |---|---|---|
-| Pixels | `GlyphPanel` | Draws glyphs, rectangles of ink and pictures on the panel ([The glyph panel](glyph-panel.md)) |
-| Shapes and text | `ui/shapes.h`, `ScreenText` | Lines, outlines, a minus and a plus, as rectangles; and lines of text ([The text of a screen](screen-text.md)) |
+| Pixels | `GlyphPanel` | Draws glyphs, rectangles of ink, and pictures on the panel ([The glyph panel](glyph-panel.md)) |
+| Shapes and text | `ui/shapes.h`, `ScreenText` | Lines, outlines, a minus, and a plus, as rectangles; and lines of text ([The text of a screen](screen-text.md)) |
 | Look | `PageLook` | The styles of a page's text, and every size and gap, each with a name |
-| Parts | `PageParts` | Tabs, a title bar, a heading, a row with its picture, its bar and its slider, a foot, the hints |
+| Parts | `PageParts` | Tabs, a title bar, a heading, a row with its picture, its bar, and its slider, a foot, the hints |
 | Pages | `MenuDrawer` | A list, a page of controls, a note, a caption, a band, the lines around a book's page |
 
 There is no tree of objects that outlives a drawing.
@@ -23,7 +23,7 @@ A page is drawn in one call, and again as a whole after each change, so such a t
 
 `PageLook` works out a page's measures once, from the height of a line of the page's text and of its title.
 Those two follow from the page's width, so the pages look alike on every panel.
-It is the one place that states a measure: `rowPad`, the space above and below a row's text, is the same in a list, on a page of controls and in the count of rows that fit on a page.
+It is the one place that states a measure: `rowPad`, the space above and below a row's text, is the same in a list, on a page of controls, and in the count of rows that fit on a page.
 
 To change a size or a gap everywhere, change its line in `ui/src/page_look.cpp`.
 `e2e.DrawnPages` then shows every page that moves, on five devices ([Drawn pages and screens](drawn-pages.md)), and the same change rewrites that baseline.
@@ -31,7 +31,7 @@ Two gaps that happen to be equal, such as those above a note's text and above a 
 
 ## Places
 
-Each part has a struct of places: `TabPlaces`, `TitlePlaces` (of a title bar and of a heading), `RowPlaces`, `PicturePlaces`, `BarPlaces`, `SliderPlaces`, `FootPlaces` and `HintPlaces`.
+Each part has a struct of places: `TabPlaces`, `TitlePlaces` (of a title bar and of a heading), `RowPlaces`, `PicturePlaces`, `BarPlaces`, `SliderPlaces`, `FootPlaces`, and `HintPlaces`.
 It works out once where each piece of the part goes, from the look and from where the part itself goes.
 
 - The part's **height** comes from it, such as `RowPlaces::Height()`, by which the drawer divides a list into pages before it has any row's text.
@@ -40,7 +40,7 @@ It works out once where each piece of the part goes, from the look and from wher
 
 So the three cannot disagree, and a part that grows takes its room and its touch area with it.
 
-## Tabs, titles and headings
+## Tabs, titles, and headings
 
 **The tabs** name the screens that a page is one of, across the top of the page, each in an equal part of its width.
 The tab of the screen shown is white on black: its name is placed in bold, and the whole tab is then inverted (`GlyphPanel::Invert()`).
@@ -101,13 +101,13 @@ No two areas of a page overlap.
 A finger's place comes in thousandths of the page, from 0 up to and including 1000, since a panel whose coordinates run the other way reports its first pixel as 1000.
 `PixelUnder()` turns it into a pixel, and keeps 1000 on the page's last pixel.
 
-A page has room for 24 rows and 8 other areas (`PartSpots::kMostRows`, `kMostAreas`): 4 tabs, Back, Previous, Next and the detail of one heading.
+A page has room for 24 rows and 8 other areas (`PartSpots::kMostRows`, `kMostAreas`): 4 tabs, Back, Previous, Next, and the detail of one heading.
 A detail that comes after the areas are full is drawn as one that a finger does not act on, with no line under it.
 
 ## Adding a part
 
 1. Name each of its sizes and gaps in `PageLook`.
-2. Give it a struct of places that works out its pieces, its height and its touch area from the look.
+2. Give it a struct of places that works out its pieces, its height, and its touch area from the look.
 3. Draw it in `PageParts` with the shapes and the text of a screen, at those places.
    Add a shape to `ui/shapes.h` where two parts would place the same rectangles.
 4. Test the places in `page_parts_test.cpp`, and draw the part in each of its states on one of the screens that `e2e.DrawnPages` compares ([Drawn pages and screens](drawn-pages.md)).
@@ -117,7 +117,7 @@ A detail that comes after the areas are full is drawn as one that a finger does 
 - **RAM**: none outside a drawing.
   `PageParts` takes 208 bytes of the stack while a page is drawn, 200 of them the look.
   A screen keeps the areas of the page that it shows, 328 bytes.
-- **Flash**: about 5.4 KB for the parts, the look, the shapes and the areas, as compiled for the device.
+- **Flash**: about 5.4 KB for the parts, the look, the shapes, and the areas, as compiled for the device.
 - **Work**: a part is drawn at once, with no steps.
   Its rectangles are few and small beside the glyphs of a page of text.
 

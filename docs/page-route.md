@@ -31,5 +31,5 @@ Opening another book or changing the layout clears the history too.
 
 ## Tests
 
-`tests/unit/reader/page_route_test.cpp` checks the bounds, reversal, menu and first-page rules, notes and reuse of history.
-The viewer tests check that rapid presses, recovery and cancellation show and save the expected page.
+`tests/unit/reader/page_route_test.cpp` checks the bounds, reversal, menu and first-page rules, notes, and reuse of history.
+The viewer tests check that rapid presses, recovery, and cancellation show and save the expected page.

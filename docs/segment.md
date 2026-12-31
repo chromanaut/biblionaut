@@ -21,7 +21,7 @@ A block holds its kind, a heading's level, a **style record**, and then **items*
 
 A style item holds:
 
-- bits for bold, italic, underline, line-through, small capitals, raised, lowered and old-style figures;
+- bits for bold, italic, underline, line-through, small capitals, raised, lowered, and old-style figures;
 - the same bits again, recording which of them the book's own style sheets specified;
 - the class of the font family, and whether the book named the family;
 - which of the chapter's languages the text is in;
@@ -47,7 +47,7 @@ The fields are:
 
 A **length** is the sum of three amounts: an amount of the reader's text size, an amount of CSS pixels, and an amount of the page's width.
 It is the same length that a document's computed styles use ([Computed element styles](element-styles.md)), and the bits that describe how text is laid out are the same bits too (`epub/style_values.h` defines both), so the chapter importer passes them to the writer unchanged.
-The marker's first byte holds the marker in its low six bits and how many outer markers follow its number in its high two, and each outer marker takes 11 bytes: its marker, its number and its length.
+The marker's first byte holds the marker in its low six bits and how many outer markers follow its number in its high two, and each outer marker takes 11 bytes: its marker, its number, and its length.
 A record with every field and no outer markers is 82 bytes, and one with three outer markers, the most it may hold (`kMostOuterMarkers`), is 115 bytes (`kBlockStyleMostBytes`).
 The writer writes no record for a block with no fields.
 
@@ -76,7 +76,7 @@ the directory
 ```
 
 Everything before the directory is a sequence of records, and each record begins with four bytes: a kind, a byte that the kind may use, and a length.
-A block's head, an item and a page all begin this way.
+A block's head, an item, and a page all begin this way.
 A page lies between two blocks, or, if it is an anchor page, between two items of one block, and is not part of the block or of its checksum.
 A reader that moves from block to block skips a page by its length, and needs no index to do so.
 
@@ -112,7 +112,7 @@ A reader that moves from block to block skips a page by its length, and needs no
   - how many rows the page of characters has, with a bit that is set if some characters had no room in it (and set with no rows if the characters were not kept);
   - the tags of the languages that the text names, at most 15 tags of at most 23 bytes each.
 
-  The directory is 56 bytes for a chapter with one index page, one anchor page and a page of characters, and about 10 KB with every limit reached at once.
+  The directory is 56 bytes for a chapter with one index page, one anchor page, and a page of characters, and about 10 KB with every limit reached at once.
 
 **`SegmentReader` checks everything it reads against something it checked before**, with no pass over the whole segment.
 The chapter's record in the bundle holds the directory's checksum, the directory holds each page's checksum, and each block ends with its own checksum.
@@ -179,7 +179,7 @@ bundle.Commit(chapter, writer.Chapter())
 - **The writer measures each table's columns** from the blocks' style records, and needs nothing from the caller to do so.
   A table is the run of blocks from a block that is in a cell and begins its table (`kBlockTableStart`, a table start of 0) to the next block that is in no cell or begins another table.
   The writer measures a column over the table's blocks that are one table deep and span one column, and counts a column past the sixteenth as the last.
-  It measures the column's longest word, which is a run of characters with no space, tab or line end in it, and its longest block.
+  It measures the column's longest word, which is a run of characters with no space, tab, or line end in it, and its longest block.
   Here a character is a byte that does not continue the one before it, and a picture counts as one character.
   These are counts of characters, not widths measured in a face, so they are the same whatever face the book is laid out in.
   The page has as many columns as the measured columns reach, and a column with no block measured holds nothing.
@@ -210,7 +210,7 @@ to read: Seek(place) or SeekStart(); then, for each block,
 - **`SegmentReader`'s memory is one page**, which the caller provides, and 1,640 bytes in the object itself in a desktop build (1,532 on the device).
   Of those bytes, 768 hold the directory's entries for the tables, 360 the languages' tags, and 8 the entry of the page of characters: `SegmentReader` keeps all of these as it reads the directory when it opens the segment.
   Another 64 hold the columns of the last table read.
-  A `Step()`, a `ReadBlock()` and a `NextItem()` each request at most a page's worth of bytes from the file, which is two reads of storage where those bytes lie across two of the file's blocks.
+  A `Step()`, a `ReadBlock()`, and a `NextItem()` each request at most a page's worth of bytes from the file, which is two reads of storage where those bytes lie across two of the file's blocks.
 - **`SegmentReader` returns a block's items as it reads them**, before it can know the block's checksum.
   It returns the block's end only if the block passes its checksum and has the number of characters that its end records; otherwise it reports the block as damaged, and reading ends there.
   It returns text as the bytes that the segment has, without looking at them, so a caller that lays out the text must accept any bytes.
@@ -218,7 +218,7 @@ to read: Seek(place) or SeekStart(); then, for each block,
   It reads at most four bytes without advancing or overwriting the current text.
   The caller still uses `NextItem()` to read and check the end.
   After a text item, `GatherText()` can append the next text item to the same buffer without crossing a record of another kind.
-  Each call reads at most one header and one text payload, checks the block limit and includes each consumed record in the checksum.
+  Each call reads at most one header and one text payload, checks the block limit, and includes each consumed record in the checksum.
   It returns `kMore` after each append and stops at 4,088 bytes or before a record that would exceed that limit.
   On `kOk` the caller has the gathered prefix and knows whether an end without a continuation follows it.
   The next record still belongs to `NextItem()`, even when the rest of the text did not fit.
@@ -302,7 +302,7 @@ A chapter with tables also has a `#` line for each table's columns page, after t
 blocks=3 characters=37 bytes=321 directory=55 left_out=0 pictures=1
 ```
 
-`find` accepts `block`, `characters`, `source` or `id` and a number or a name, and prints where that place is.
+`find` accepts `block`, `characters`, `source`, or `id` and a number or a name, and prints where that place is.
 It prints the block, where the block begins in the segment, the characters before it, where it began in the source, its kind and breaking bits as the index records them, and how far into the block the place is.
 Here `find` looks for the thirteenth character, the id `mid`, the place 200 bytes into the source, the id after the last block, and an id that the chapter does not have:
 
@@ -344,4 +344,4 @@ chapter 0: whole, 3 blocks, 37 characters, 0 left out, 321 bytes at 16384, direc
   It checks that the page of characters holds the characters that the script works out from the text, and that a chapter with a character in each of 125 rows keeps the first 120 rows' characters and no more.
   It checks that `chapter` prints those characters, and that `find` prints what the script works out.
 - The fuzz target `segment` writes what the input describes and reads it back, including its page of characters and its tables' columns, and also reads the input's own bytes as a segment ([Fuzzing](fuzzing.md)).
-- `tests/unit/epub/character_set_test.cpp` checks that the set in which the writer keeps the characters holds its rows in order, keeps to its limit, and adds, removes and counts characters correctly.
+- `tests/unit/epub/character_set_test.cpp` checks that the set in which the writer keeps the characters holds its rows in order, keeps to its limit, and adds, removes, and counts characters correctly.

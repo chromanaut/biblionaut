@@ -1,6 +1,6 @@
 # Timing layout on a device
 
-The breaker, the hyphenator and the setter each state a bound on the work that one call does, in nodes, edges or bytes.
+The breaker, the hyphenator, and the setter each state a bound on the work that one call does, in nodes, edges, or bytes.
 A firmware built with `-DBN_LAYOUT_CHECK=ON` measures what that work costs in time on the device.
 It also lays out the text of real books on the device, to show that the device produces the same lines as the desktop.
 It runs once at start and again at each press of the Power button.
@@ -9,7 +9,7 @@ It writes nothing to the card, and cannot be combined with the other device chec
 
 The text is a file of paragraphs at `/layout/paragraphs.txt`, which `tools/layout-text.py` makes from books on a computer.
 The script reads each book's documents in spine order and treats the text of each block element (`p`, `div`, a heading, a list item, a table cell) as a paragraph.
-It writes the paragraphs in the form `bn-lines` reads: a `br` becomes a line end inside a paragraph, and `i`, `em`, `b`, `strong` and `cite` become the second style.
+It writes the paragraphs in the form `bn-lines` reads: a `br` becomes a line end inside a paragraph, and `i`, `em`, `b`, `strong`, and `cite` become the second style.
 Its reading of a book's text is a plain one, not the importer's.
 Unless the card holds a table, the check hyphenates the text with the table that the application passes to it: the built-in table for the application's default language, the language that the application assumes for plain text.
 If the card holds a table at `/layout/hyphenation.bnhy`, in the form that `bn-hyphen pack --language` writes ([Hyphenation](hyphenation.md)), the check uses that table instead, whatever language the table names.
@@ -27,7 +27,7 @@ The check does the following, in order (`checks/layout_check.h`):
 
 1. It times the made-up face alone over 64 KB of text held in memory, as the book check times its checksum.
    The check measures the text in that face.
-2. It breaks the paragraph that pushes one of the breaker's calls closest to its bound, with 64, 256 and 1,024 nodes, and times every call.
+2. It breaks the paragraph that pushes one of the breaker's calls closest to its bound, with 64, 256, and 1,024 nodes, and times every call.
    The longest call expresses the bound in time.
 3. It reads the table on the card, if there is one; otherwise it uses the built-in table.
 4. It lays out text built to be hard for the setter (5,000 letters with no space, soft hyphens end to end, line feeds by the hundred, and hyphens and spaces by the thousand) at two widths, and times every call.
@@ -35,7 +35,7 @@ The check does the following, in order (`checks/layout_check.h`):
 5. If it opened a table, it lays out the text on the card three times: hyphenated, then unhyphenated, then hyphenated again with every call timed.
    If it opened none, it lays out the text twice, unhyphenated, the second time with every call timed.
    Timing every call finds the longest call, at the cost of reading the clock around each one.
-   The lines are 1,760 quarter pixels wide (440 pixels), with 256 nodes, 768 records and a hyphen penalty of 12,100, which are the defaults of `bn-lines`.
+   The lines are 1,760 quarter pixels wide (440 pixels), with 256 nodes, 768 records, and a hyphen penalty of 12,100, which are the defaults of `bn-lines`.
 
 The check logs what it finds as lines of text.
 This run was on a desktop, over the text of the 28 books in `corpus/` (`tools/layout-text.py corpus`), with no table on the card, so the check used the built-in table:
@@ -68,7 +68,7 @@ The lines for each pass over the text report:
 - the counts that `bn-lines --figures` prints;
 - how many calls the pass made.
 
-For the same file and table, `bn-lines` with its defaults prints the same paragraphs, bytes, lines, hyphens, words asked about, bytes measured and checksum, so a device's lines can be shown to match the desktop's.
+For the same file and table, `bn-lines` with its defaults prints the same paragraphs, bytes, lines, hyphens, words asked about, bytes measured, and checksum, so a device's lines can be shown to match the desktop's.
 The run passes if the check could lay out the text in every way and the first and last passes produced the same lines.
 Those two passes differ only in that the last one times every call.
 If the table on the card cannot be used, the check logs that and uses the built-in table.

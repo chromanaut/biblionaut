@@ -26,7 +26,7 @@ For each boot and heap the last line reports the following values.
 
 The tool keeps internal RAM and PSRAM separate.
 The same failure can appear for both heaps.
-A new boot, a trace loss marker or a malformed reading can break a pair.
+A new boot, a trace loss marker, or a malformed reading can break a pair.
 Check the loss counters before trusting the differences because the stream can lose whole messages.
 The desktop reports that it has no samples when the capture has no readings.
 

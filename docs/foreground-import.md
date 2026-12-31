@@ -33,10 +33,10 @@ Failure here stops the viewer before it can use missing buffers.
 An interrupted commit can leave the chapter records uncertain.
 The shelf reopens the bundle in steps before the viewer uses it again.
 Cancellation at this point changes what happens after recovery and lets the reopen finish.
-The viewer decides whether to resume the search, return to a skipped or displayed page, show a failure note or sleep.
+The viewer decides whether to resume the search, return to a skipped or displayed page, show a failure note, or sleep.
 A newly made bundle follows the usual book opening path.
 
 ## Checks
 
 The `ForegroundImport` tests in `tests/unit/reader/shelf_importer_test.cpp` interrupt a failed commit during recovery and simulate a failed restoration after cancellation.
-The viewer's import tests exercise real page turns, bundle creation and notes.
+The viewer's import tests exercise real page turns, bundle creation, and notes.

@@ -65,8 +65,8 @@ What powers the clock while the device is off decides whether it keeps the time:
 - **The X3.**
   The firmware cannot switch it off, so the clock runs for as long as the battery lasts.
 
-This project has no schematic for the X3, the Eegoreads or the Metalio boards.
-It has not measured the T5, the PaperS3 or either Metalio while they were switched off; [the clock check](#the-clock-check) finds out.
+This project has no schematic for the X3, the Eegoreads, or the Metalio boards.
+It has not measured the T5, the PaperS3, or either Metalio while they were switched off; [the clock check](#the-clock-check) finds out.
 
 A clock drifts, as its crystal's rate differs a little from its nominal one: a T5's gained about 3 seconds in 35 hours.
 A Metalio E-Ink 4 Plus's gains far more, about 23 seconds a day (measured over two hours on one device).
@@ -120,7 +120,7 @@ It accepts any time from the start of 2000 on, so that a test that sets a fixed 
 ## The clock check
 
 A firmware built with `-DBN_CLOCK_CHECK=ON` lets a computer read and set the clock over USB at start, before the application (`app/firmware/main/clock_check.h`).
-The switch goes with any other, so the firmware can also show books, sleep and switch off as usual.
+The switch goes with any other, so the firmware can also show books, sleep, and switch off as usual.
 Its companion on the computer is `tools/clock-check.py`, which needs Python's `pyserial`:
 
 ```

@@ -15,9 +15,9 @@ So code that only records a choice, such as the reader's settings ([Settings](se
   The caller passes the book's body class in with these choices.
   `Choose()` uses the family number in the reading choices, zero by default, within the chosen role in the [font catalog](fonts.md#reading-the-image).
   `Family()` reports the selected family.
-  `Choices()` reports its role, the body size and width the setting actually uses along with the other choices.
+  `Choices()` reports its role, the body size, and width the setting actually uses along with the other choices.
 - **The hyphenator of a run's language breaks the run's words**, and no hyphenator ever breaks a heading's words.
-  The code that opens a chapter (the book viewer, the pages check or `bn-pages`) works out which hyphenator, if any, serves each of the chapter's languages and the book's language, and passes that to the setting (`HyphenateIn()`).
+  The code that opens a chapter (the book viewer, the pages check, or `bn-pages`) works out which hyphenator, if any, serves each of the chapter's languages and the book's language, and passes that to the setting (`HyphenateIn()`).
   The setting assigns no hyphenator to a run in a language that no hyphenator serves ([Choosing a table by language](hyphenation.md#choosing-a-table-by-language)).
   A setting has no hyphenator for any language until that code passes it a chapter's hyphenators, and the setting keeps them when the reader makes new choices.
   `Hyphenators()` exposes this selection to the [pagination key](pagination-key.md).
@@ -59,7 +59,7 @@ So code that only records a choice, such as the reader's settings ([Settings](se
   If none applies, it tries the reader's family at the same step.
   Each number's fallback is the image's fallback face at the same step, where the image has one and the setting can hold it.
 - **A run that the book sets in small capitals uses its face's small capitals**, where the fonts image has them ([Fonts](fonts.md)).
-  `FaceMeasure` measures the run's lowercase letters a to z as the face's small capitals and supplies those glyphs for drawing, and leaves its capitals, figures and other letters as they are written.
+  `FaceMeasure` measures the run's lowercase letters a to z as the face's small capitals and supplies those glyphs for drawing, and leaves its capitals, figures, and other letters as they are written.
   In a face that has small capitals of other letters, a letter without one stays as it is written, because a font leaves out the small capital of a letter that its small capitals do not change.
   In a face with no small capitals at all, such as a monospace face or IBM Plex, `FaceMeasure` draws the run's lowercase letters a to z as their capitals, from the face or else from its fallback, and never uses the fallback face's small capitals.
   Capitals are the nearest form to small capitals that such a face has, and a book that lowercases a name to set it in small capitals (CSS `text-transform`, [Element styles](element-styles.md)) then shows the name in capitals, not in lowercase.
@@ -68,22 +68,22 @@ So code that only records a choice, such as the reader's settings ([Settings](se
   `FaceMeasure` measures the run's figures 0 to 9 as the face's old-style figures and supplies those glyphs for drawing, as it does for small capitals, and leaves them as they are written in a face without them, such as a monospace face.
 - **A run whose letters the book spaces** (`letter-spacing`) has the space after each of its characters, in whole pixels, as described [below](#letter-spacing).
 - **An optional paragraph face** can replace the regular face for a complete paragraph with normal line height.
-  The [pager](chapter-pager.md) and [drawer](page-drawer.md) offer consecutive plain text items together, with no style changes, links, pictures, marker, table, drop cap or continuation.
+  The [pager](chapter-pager.md) and [drawer](page-drawer.md) offer consecutive plain text items together, with no style changes, links, pictures, marker, table, drop cap, or continuation.
   By default, the source multiplies the reading size by the block's CSS scale and rounds once to the nearest whole pixel, rounding a half up.
   It can choose a fixed size for a particular scale or decline a scale with zero.
   It must supply a held regular face of the chosen family class at the requested pixel size.
   If the size is unavailable or its fixed selection cannot cover the text, the entire paragraph uses the installed faces.
   The setting limits the experiment to the default family of that class.
-  The extra face supplies the line height, baseline, widths and size for hyphen costs.
+  The extra face supplies the line height, baseline, widths, and size for hyphen costs.
   Margins and paragraph spacing still use the reading size.
   The setting distinguishes the extra face from an installed face at the same size and keeps it out of the catalog and the size steps.
-- **A line of screen text** such as a menu label names its own family, style and size (`LineIn()`).
+- **A line of screen text** such as a menu label names its own family, style, and size (`LineIn()`).
   The catalog selects the nearest size in that family with an applicable style, preferring the smaller size on a tie.
   Only if the family has no such face does the setting try the reader's family at the nearest reading step.
   If the image cannot hold the face, the setting uses the face and line height of a book's unstyled text.
   It takes one of the numbers below, as a run does, and reports how high the face's lines are and where the baseline is ([The text of a screen](screen-text.md)).
 - **A block uses at most eight faces**, because the measure has eight numbers and one word may be in at most eight styles.
-  A run receives the number of a face that already has one only where everything about the face matches the run: its family, style and size, how far it is raised or lowered (see below), its letter spacing in pixels, and whether it uses small capitals and old-style figures.
+  A run receives the number of a face that already has one only where everything about the face matches the run: its family, style, and size, how far it is raised or lowered (see below), its letter spacing in pixels, and whether it uses small capitals and old-style figures.
   The setting assigns any other run a number that no run of the block holds yet, the least recently used one, so that the faces most of a book uses keep their numbers from block to block.
   A run that would be the block's ninth face is laid out in the block's own face, which is the face of the block's text whose style specifies nothing, and the setting counts it (`RunsGivenUp()`).
 - **The setting holds a face when it first assigns the face a number** (`draw::FontImage::Hold()`), as an image that is read one face at a time requires.
@@ -140,7 +140,7 @@ So code that only records a choice, such as the reader's settings ([Settings](se
   A line begins the block's left margin away from the left edge of the page's text.
   The first line begins further in by its indent, or further out by a negative indent, but never beyond that edge.
   In a block read from right to left, the indent is at the first line's right, and the first line's left is where the other lines begin.
-  Lines are aligned left, aligned right, centered or justified as the block's record specifies.
+  Lines are aligned left, aligned right, centered, or justified as the block's record specifies.
   Where the record specifies the start side, or nothing, lines are aligned left, or right in a block read from right to left.
 - **The reader chooses how lines are justified** (`ReadingChoices::justification`), with three options.
   "As in the book" keeps the book's alignment.
@@ -156,8 +156,8 @@ So code that only records a choice, such as the reader's settings ([Settings](se
   Blink, Chromium's engine, moves `vertical-align: super` and `sub` by these amounts of the size of the text that contains the run.
   Here they are amounts of the block's step, because a run's record does not record which text contains the run.
   The run is laid out at the step nearest its own size.
-  Its number stands for its face, how far it is raised or lowered (`FaceMeasure::SetRise()`), whether it is in small capitals (`FaceMeasure::SetSmallCapitals()`), whether it has old-style figures (`FaceMeasure::SetOldstyleFigures()`) and its letter spacing (`FaceMeasure::SetLetterSpacing()`).
-  So raised text, and text in small capitals, with old-style figures or with letter spacing, has its own number even where it uses the same face as the text beside it, and is never kerned against that text or joined with it.
+  Its number stands for its face, how far it is raised or lowered (`FaceMeasure::SetRise()`), whether it is in small capitals (`FaceMeasure::SetSmallCapitals()`), whether it has old-style figures (`FaceMeasure::SetOldstyleFigures()`), and its letter spacing (`FaceMeasure::SetLetterSpacing()`).
+  So raised text, and text in small capitals, with old-style figures, or with letter spacing, has its own number even where it uses the same face as the text beside it, and is never kerned against that text or joined with it.
   Raised and lowered text leaves the height and spacing of lines as they would be without it.
   The line placer reports to its caller how far up each glyph stands ([The line placer](line-placer.md)).
 
@@ -172,8 +172,8 @@ The [mixed-family X4 trial](render-check.md#mixed-reading-families-on-x4) attach
 It multiplies the body size by both the block and run scales before rounding once to a whole pixel.
 The body can be 22 through 38 px for either serif or sans.
 The [built-in files](fonts.md#built-in-font-partition) supply line metrics at 18 through 47 px, including sizes with no installed rasters.
-The block uses the reader's family at the block scale for its baseline, line height, hyphen costs and vertical shifts.
-The run uses its own family, style and size for space width, letter spacing and decoration metrics.
+The block uses the reader's family at the block scale for its baseline, line height, hyphen costs, and vertical shifts.
+The run uses its own family, style, and size for space width, letter spacing, and decoration metrics.
 A missing row leaves the installed step in use.
 The first family of each kind can supply runtime faces for book text.
 The file must match the resolved style and cover the requested forms, including small capitals and old-style figures where applicable.
@@ -204,9 +204,9 @@ A run's record holds the amount as a proportion of the reader's size ([Segments]
   A heading at three times the reader's size is laid out at the top step, which may be half of that, and its letters then have half the space between them.
 - **The amount is a whole number of pixels**, rounded to the nearest, with halves rounded up.
   So any two letters are the same distance apart wherever they appear in the run.
-  An amount of less than half a pixel comes to nothing, and the run then has the number, the kerning and the ligatures of text with no letter spacing.
+  An amount of less than half a pixel comes to nothing, and the run then has the number, the kerning, and the ligatures of text with no letter spacing.
 - **The amount is limited** by two of the reader's limits ([below](#a-books-spacing-on-a-small-page)), because a book may space a few words by several ems, and letters moved closer together by more than a few hundredths of an em touch.
-- **The space comes after each character**, the last one of a word, of a run and of a line included, as in browsers, and after each space and a hyphen at a line's end (`FaceMeasure::PenStep()`).
+- **The space comes after each character**, the last one of a word, of a run, and of a line included, as in browsers, and after each space and a hyphen at a line's end (`FaceMeasure::PenStep()`).
   So the paragraph setter can measure a word in parts, and the parts add up to the word.
   A centered line therefore stands half of the space to the left of the center, and a line aligned to the right, or justified, ends that space short of the edge.
 - **A letter and the mark drawn on it have no space between them.**
@@ -298,7 +298,7 @@ Where the block is also the first block of items around the item, as in a list n
 `bn-pages lines` prints their text ([A chapter in pages](pages.md)).
 
 - **Its text** (`layout/list_marker.h`, `MarkerText()`) is what CSS's predefined counter styles write (CSS Counter Styles Level 3):
-  - `disc`, `circle` and `square` write the characters •, ◦ and ▪.
+  - `disc`, `circle`, and `square` write the characters •, ◦, and ▪.
   - `decimal` writes the number in digits, and `decimal-leading-zero` writes it in at least two digits.
   - `lower-alpha` and `upper-alpha` write letters, starting from 1, with z followed by aa.
   - `lower-roman` and `upper-roman` write roman numerals from 1 to 3999.
@@ -322,10 +322,10 @@ Where the block is also the first block of items around the item, as in a list n
   The setting works this out when the pager requests the block's record (`MeasureBlock()`).
   It measures the marker in the block's own face, and assigns that face its number at that point, one step before the run whose style specifies nothing would.
   It does not know yet whether the block's drop cap can be dropped, so where the record marks one, it moves the lines in far enough for the marker both beside the capital and before the first line.
-  The block's line positions (`PlaceOf()`), its drop cap and its marker then reflect the move.
+  The block's line positions (`PlaceOf()`), its drop cap, and its marker then reflect the move.
   A page that does not specify the room beside it, such as a page that `bn-pages --fonts` lays out, has room for any marker, and an item's lines stay where the book puts them.
-- **It is drawn as its text** in the block's own face, which is the face of the block's text whose style specifies nothing: a number or letters, and a disc, a circle or a square where that face itself has the character.
-  Noto Serif, Noto Sans, Noto Sans Mono and Courier Prime have the bullet; of them only Noto Sans Mono has ◦ and ▪.
+- **It is drawn as its text** in the block's own face, which is the face of the block's text whose style specifies nothing: a number or letters, and a disc, a circle, or a square where that face itself has the character.
+  Noto Serif, Noto Sans, Noto Sans Mono, and Courier Prime have the bullet; of them only Noto Sans Mono has ◦ and ▪.
 - **A shape that the face has no character for is drawn** (`draw/marker.h`, `PaintMarker()`), even where the face's fallback has the character, so that the shape is as large as the face's bullet and not as large as another font drew it.
   The shape goes in the box of the face's bullet: a disc or a circle as large as the bullet, the circle a ring a fifth of its width thick, and the square seven eighths of the bullet's size, centered in the box.
   Each advances as far as the bullet does.
@@ -421,7 +421,7 @@ A drop cap that is a picture, a decorated initial that the block begins with, st
 
 Its unit tests pass it fonts images written for them, with a serif in four styles at three sizes, a sans in two styles, and a monospace face at two of the sizes.
 Each face draws a letter at its own width, so the measured width of text shows which face the setting assigned a run.
-A separate image has two serifs at the same size and tests that the setting keeps their widths, styles and size steps separate.
+A separate image has two serifs at the same size and tests that the setting keeps their widths, styles, and size steps separate.
 The tests check each behavior described above:
 
 - the steps, and choosing the nearest one
@@ -434,11 +434,11 @@ The tests check each behavior described above:
 - an image read one face at a time, with room for one face, for none, and for a face without its fallback
 - lengths at their largest and below zero
 - the hyphenator of a run's language given to the run, none to a run in a language that no hyphenator serves, and none to a heading
-- the widths, heights, spaces and pictures of blocks
+- the widths, heights, spaces, and pictures of blocks
 - the width of a character for a block in a cell, the same for blocks of two sizes, whichever faces are held, and with no room to hold one
 - a picture's declared width and height in each unit, alone and together, larger and smaller than the picture, and in a block with margins and an indent
 - a small picture among the words, sized by the face of the text around it, standing on the baseline or reaching down from the line's top, held to the line's height, to the narrower of the block's first line and its other lines, and to its cell's room less the indent
-- each margin, an indent, a hanging indent, the margins of nested blocks, the spaces and a line's height limited to their limits, or not limited, in a block read from either side, and a line height of zero taken as normal
+- each margin, an indent, a hanging indent, the margins of nested blocks, the spaces, and a line's height limited to their limits, or not limited, in a block read from either side, and a line height of zero taken as normal
 - letter spacing in proportion to a run's step, rounded, limited, and with a number of its own only where it comes to a pixel
 
 For a drop cap, they add outlines of boxes to the image, and check the number of lines that its size calls for, the lines that a tail of each depth adds, its height against the lines and the text's capitals, its ink and the space after it, the pen position of each character, its face, each reason for it not to be dropped, and that the measure's numbers stay unchanged.
@@ -450,5 +450,5 @@ The image has no small capitals, so the calculation measures the letters of a ru
 Its fuzz target (`fuzz_face_setting`, [Fuzzing](fuzzing.md)) queries the setting with records and styles of arbitrary contents, in the pager's order, in four images.
 It passes the setting a chapter's languages and the languages of two hyphenators as tags of arbitrary bytes.
 It uses a page with room beside it for any marker, for none, or for 8 or 24 pixels, and checks every answer against a plain calculation of the rules.
-It also has the setting measure capitals made of arbitrary bytes, in an image with outlines for a few of them, and checks the lines, ink and glyphs that `Dropped()` reports for each drop cap against the rules, and that `MeasureDropped()` returns the same to the pager.
-It asks whether the setting drops each picture that it passes, and checks the lines, the size and the width that `Dropped()` reports for one against the rules.
+It also has the setting measure capitals made of arbitrary bytes, in an image with outlines for a few of them, and checks the lines, ink, and glyphs that `Dropped()` reports for each drop cap against the rules, and that `MeasureDropped()` returns the same to the pager.
+It asks whether the setting drops each picture that it passes, and checks the lines, the size, and the width that `Dropped()` reports for one against the rules.

@@ -25,7 +25,7 @@ Any change to what a bundle or a segment holds, byte for byte, raises it.
 Opening a bundle of another version fails with `kOtherVersion`, and the bundle has to be rebuilt from its EPUB: no code reads an older version.
 
 - **The header page and the tables**: the container writes them when it creates the bundle, and never again.
-  The header page records which EPUB the bundle was built from (its size, when it was last written, and the checksum of its ZIP directory), how many documents and pictures the book has, where the tables, the slots and the segments are, and each table's checksum.
+  The header page records which EPUB the bundle was built from (its size, when it was last written, and the checksum of its ZIP directory), how many documents and pictures the book has, where the tables, the slots, and the segments are, and each table's checksum.
   Its last four bytes are the checksum of the rest of the page.
   The spine table and the pictures table hold a 24-byte record for each file: where the file is in the EPUB, as `ZipEntry` describes it, and two bytes whose meaning the code that fills the table defines.
   The paths table holds 6 bytes for each document and each picture, and a bit for each document (`BundlePathsBytes()`), and a header that gives it any other size is damaged.
@@ -85,7 +85,7 @@ Opening a bundle of another version fails with `kOtherVersion`, and the bundle h
   `BundleMaker` writes both slots with no chapter imported, then the header page, and then syncs.
   Until `BundleMaker` writes that last page, the file does not begin the way a bundle does, and opening it reports that: a bundle whose creation was interrupted is rebuilt.
 - **A piece at a time.**
-  Opening, committing and checking a table each start with a call that begins the work, and then the caller calls `Step()` until it reports that there is no more to do.
+  Opening, committing, and checking a table each start with a call that begins the work, and then the caller calls `Step()` until it reports that there is no more to do.
   A step reads at most one page of the file, writes at most one, and syncs at most once, however many documents the book has.
   A slot is 4 KB for a book of up to 46 documents and 180 KB for a book of 2,014.
   The bundle reads the whole slot when it opens, and writes the whole slot at the first commit after that and at most six pages of it at each later one.
@@ -97,7 +97,7 @@ Opening a bundle of another version fails with `kOtherVersion`, and the bundle h
 - **The book's strings**: `ReadString()` reads them one at a time, into a buffer the caller provides, as much of each string as the buffer holds.
   `ReadString()` reads the length of each string before the requested one, and then its bytes: at most five records.
   A length that runs past the table's end makes the read return `kDamaged`.
-  The book viewer, the pages check and `bn-pages` read the book's language this way, and the language decides which of its text is hyphenated ([Choosing a table by language](hyphenation.md#choosing-a-table-by-language)).
+  The book viewer, the pages check, and `bn-pages` read the book's language this way, and the language decides which of its text is hyphenated ([Choosing a table by language](hyphenation.md#choosing-a-table-by-language)).
 - **What opening checks, and what it does not.**
   Opening checks the header page and the chosen slot against their checksums, and then against what a header and a slot can validly hold: tables that follow one another, slots whose length matches their records, segments that lie within the segments area, and a directory inside its segment.
   Opening also totals the chapters' figures (`Totals()`), since it reads every record anyway.
@@ -141,20 +141,20 @@ The fuzz target `bundle` opens a file, checks that the slot in force is the righ
 `epub/book_bundle.h` (`BookBundler`) fills a new bundle from an EPUB whose package has been read: it writes the five tables, and what the header page records about the EPUB.
 It imports no chapter.
 
-- **The strings**: the title, the first author, the language and the identifier, as the package provides them ([The package](package.md)), each stored as a two-byte length followed by its bytes.
+- **The strings**: the title, the first author, the language, and the identifier, as the package provides them ([The package](package.md)), each stored as a two-byte length followed by its bytes.
 - **The spine**: a record for each document, in reading order, with where its file is in the EPUB, its kind, and flag bits for "in the book's linear reading order" and "the file is in the EPUB".
-- **The pictures**: a record for each file in the manifest that is a picture (JPEG, PNG, GIF or SVG by its media type), in the manifest's order.
+- **The pictures**: a record for each file in the manifest that is a picture (JPEG, PNG, GIF, or SVG by its media type), in the manifest's order.
   Everywhere else, a picture is identified by its index in this table, which `Package::PictureOf()` computes from a path.
 - **The paths**: which document and which picture each path in the book is, as hashes of the paths (`BookPaths`, [Importing a chapter](chapter-import.md#where-a-path-leads)).
   The [book importer](book-importer.md) looks up there what a chapter's links and pictures name, so it does not read the EPUB's package again to import a chapter.
   The table takes 101 bytes at the median of the books in `corpus/`, and 931 at the most.
-  The record holds where the file is, its kind, a bit for "the file is in the EPUB" and a bit for the cover.
+  The record holds where the file is, its kind, a bit for "the file is in the EPUB", and a bit for the cover.
 - **The contents**: the entries of the table of contents the book uses, one after another: the entry's depth, the document it points into, the place within that document, and the entry's title.
   A book without a table of contents has no entries.
   `epub::ContentsIndex` reads an entry by its number ([The index of the contents](contents-index.md)).
   For a book whose table cannot be read, fails partway, or has more than 65,535 entries, the table holds the entries that `BookBundler` could read, and the header page records that they are not all of the book's entries (`amiss`): `BookBundler` still creates the bundle.
 - **Which EPUB it is built from**: the EPUB's size, when it was last written, and the checksum of its ZIP directory, computed over the bytes as they are in the file (`ZipDirectorySum`, [ZIP files](zip.md)).
-  The directory holds every entry's name, size and checksum, so any change to the file changes the directory's checksum.
+  The directory holds every entry's name, size, and checksum, so any change to the file changes the directory's checksum.
   `Bundle::IsOf()` compares the three values with a file's.
 
 **The spine's records need the entries that the package reader did not keep.**
@@ -238,11 +238,11 @@ tables: ok ok ok ok ok
 It checks that:
 
 - each record of the spine and of the pictures opens the file it describes;
-- the spine's records are right for books of one to four pages of them, with the files of the ZIP file in three orders, a file that the spine lists three times and one that the ZIP file lacks;
+- the spine's records are right for books of one to four pages of them, with the files of the ZIP file in three orders, a file that the spine lists three times, and one that the ZIP file lacks;
 - `BookBundler` reads the directory at most once for each of those pages;
 - `BookBundler` puts 400 pictures, which the test adds to the ZIP file in reverse order, in the manifest's order, in three passes;
 - the table of paths gives each path the document and the picture that the package gives it;
-- `BookBundler` still makes a bundle for a book whose table of contents is missing, is not a table, fails partway or is too long;
+- `BookBundler` still makes a bundle for a book whose table of contents is missing, is not a table, fails partway, or is too long;
 - storage that fails before any step, or that fails the reads of any one step, ends the work in a status and leaves no bundle;
 - and every step stays within what it may read and write, also where the documents' records are far apart in the directory.
 

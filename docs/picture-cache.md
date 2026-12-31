@@ -10,7 +10,7 @@ The drawing viewer has one file for all its drawings, `/.biblionaut/drawing-pict
 
 ## What it stores
 
-The cache stores a picture at the size it is shown and in the panel's levels, with each pixel's level packed into 1, 2, 4 or 8 bits, row after row.
+The cache stores a picture at the size it is shown and in the panel's levels, with each pixel's level packed into 1, 2, 4, or 8 bits, row after row.
 It finds a picture by its key: the path of the file it was made from, that file's size and last-modified time, the picture's own width and height, the levels, the picture's orientation on the panel, and the number of its list (below).
 If the file has changed since, its key no longer matches.
 
@@ -36,7 +36,7 @@ So a picture's key records that the picture is not rotated, whichever way the pa
   In a book with more pictures, some share a list.
 - **A picture** is a header of one sector, then its rows, then zeros to the end of the last sector.
   The header uses 52 bytes of its sector.
-  It records what the picture is, the size of the original that it was made from, the position of the picture before it in its list and a checksum of the rows, and carries a checksum of itself.
+  It records what the picture is, the size of the original that it was made from, the position of the picture before it in its list, and a checksum of the rows, and carries a checksum of itself.
 
 A search reads the entry of the picture's list, and then a header for each picture in the list, from the newest, until it finds the picture.
 It looks at the eight newest and no further (`kLooks`), so that no file can make it read more, and an older one is made again.
@@ -128,7 +128,7 @@ The checksum of the rows read before the read stopped carries over, so the check
 
 ## Bad input
 
-Whatever a file holds, reading it ends in a status: `kMissing`, `kOther` (only other pictures, or a file of another owner), `kDamaged` or `kStoreFailed`; and the cache never returns a row that is not complete.
+Whatever a file holds, reading it ends in a status: `kMissing`, `kOther` (only other pictures, or a file of another owner), `kDamaged`, or `kStoreFailed`; and the cache never returns a row that is not complete.
 Each picture ends before the next one in its list begins.
 So a list that leads forward, or in which one picture runs into the next, is damaged, and the search stops there.
 A viewer makes any picture that it finds damaged again, and stores it again: the [drawing viewer](drawing-viewer.md) at once, and the book viewer as [Page pictures](page-pictures.md#what-it-does) describes.
@@ -138,13 +138,13 @@ A viewer makes any picture that it finds damaged again, and stores it again: the
 The unit tests (`tests/unit/draw/picture_cache_test.cpp`) use a simulated card and check these things:
 
 - **Storing and finding**: pictures at every number of bits per pixel, read back in pieces; a search with each part of the key changed; 200 pictures in one file, each found with the same few reads.
-- **The file**: that the cache makes it with the folders above it, keeps it open between pictures, opens it again once the card has finished it, and starts it over for another owner, for another number of lists and when it is full.
+- **The file**: that the cache makes it with the folders above it, keeps it open between pictures, opens it again once the card has finished it, and starts it over for another owner, for another number of lists, and when it is full.
 - **Lists**: that a search looks at the eight newest pictures and no further, and follows no list that leads forward or whose pictures overlap.
 - **Boxes**: that a search for a box finds the picture that fits it, in width or in height, with as few reads as any search; that it finds none that would fit larger or smaller, that was made from another file or without the original's size, or that is unlisted; and that the cache keeps the original's size when it unlists a picture.
 - **Places**: that a picture stored again takes its own place, that the next picture is written over an unfinished one, and that no picture is written over one that the caller keeps.
 - **Power loss**: that a loss at any write costs at most the pictures whose lists' entries the card was writing, and that no search finds a copy that is half written over.
 - **Damage**: a byte changed in each part of a file, and a file cut short; that no search finds a picture once the cache has found its rows damaged, that a mark still reads the same rows, and that the damage is found once more where the write that unlists the picture fails.
-- **Resumed reads**: two pictures read 16 rows at a time each in turn, with one read for each return, of the whole sectors that hold those rows; and marks of pictures that have since been stored again, cut short or changed.
+- **Resumed reads**: two pictures read 16 rows at a time each in turn, with one read for each return, of the whole sectors that hold those rows; and marks of pictures that have since been stored again, cut short, or changed.
 - **Whole sectors**: that every read and write begins and ends at a sector boundary, and that the rest of each last sector is zero.
 
 The fuzz target `picture_cache` reads files of any bytes ([Fuzzing](fuzzing.md)).

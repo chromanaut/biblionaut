@@ -2,7 +2,7 @@
 
 `reader::ImportAheadChooser` (`reader/import_ahead_chooser.h`) chooses which chapter the [book viewer](book-viewer.md) imports next while the reader reads the page shown.
 The viewer decides when it imports ahead.
-[ImportAhead](import-ahead.md) reads the records for the chooser, steps the [shelf importer](shelf-importer.md) and decides how a press interrupts the run.
+[ImportAhead](import-ahead.md) reads the records for the chooser, steps the [shelf importer](shelf-importer.md), and decides how a press interrupts the run.
 
 ## Which chapter
 
@@ -46,7 +46,7 @@ It checks that:
 
 - the chooser names the chapters after the chapter shown and then those before it, nearest first;
 - it chooses the chapter shown before any other where only its start is imported, and does not take it for the chapter that Down reaches;
-- in every book of up to five chapters, each of which has a page, has not been imported or has nothing to show, and from each of its chapters, it chooses every chapter that has not been imported once, in that order, and finds the chapter that Down reaches;
+- in every book of up to five chapters, each of which has a page, has not been imported, or has nothing to show, and from each of its chapters, it chooses every chapter that has not been imported once, in that order, and finds the chapter that Down reaches;
 - once a chapter is imported, it goes on from that chapter's record and reads none before it again;
 - with the reach of the next chapter, it goes no further than the chapter that Down reaches, whether that chapter was imported or failed;
 - it passes over a chapter that failed until a book is opened;

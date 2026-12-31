@@ -9,8 +9,8 @@ It keeps no extra copy of the allocation state.
 
 On a device without PSRAM, the shell owns a `ReaderWorkspace` that outlives the shelf and book viewer.
 After the panel starts, `PageMemory` allocates 16 KiB for the page's own pictures (the letters), then tries to reserve three blocks for the smaller import budget.
-On the X4 and X3 it requests about 110.6, 57.4 and 4.3 KB, including alignment padding, as calculated with the ESP32-C3 compiler.
-ESP-IDF's heap rounds each request up to one of its size classes, so the blocks occupy 114,688, 59,392 and 4,352 bytes.
+On the X4 and X3 it requests about 110.6, 57.4, and 4.3 KB, including alignment padding, as calculated with the ESP32-C3 compiler.
+ESP-IDF's heap rounds each request up to one of its size classes, so the blocks occupy 114,688, 59,392, and 4,352 bytes.
 The letters fill a size class exactly.
 The device cannot supply their combined size in one block.
 Keeping the smallest block separate lets it fit in a gap that would be too small for the letters.
@@ -21,11 +21,11 @@ A device with PSRAM keeps its separate page and import allocations.
 
 | Use | First block | Second block | Small block |
 | --- | --- | --- | --- |
-| Reading | Picture decoding | Layout, painter, picture buffers, scaling sums and a separate EPUB check | EPUB file block for pictures |
-| Importing | Importer, XML, chapter work, paths and picture sizes | Inflate window, package and rules | Character set |
+| Reading | Picture decoding | Layout, painter, picture buffers, scaling sums, and a separate EPUB check | EPUB file block for pictures |
+| Importing | Importer, XML, chapter work, paths, and picture sizes | Inflate window, package, and rules | Character set |
 
 Until the first picture, the glyph source can borrow the first block when it is free.
-For the first picture, `PrepareDecoder` splits off the ZIP window, entry reader and picture or drawing maker as a scratch region.
+For the first picture, `PrepareDecoder` splits off the ZIP window, entry reader, and picture or drawing maker as a scratch region.
 [Section numbering](section-pages.md) borrows this space between decodes.
 Neither the decoder nor the importer can take the space while a borrower is live.
 Switching back from an import restores the original unsplit region.
@@ -37,7 +37,7 @@ The next decode splits the first block again.
 Each block fits the larger of its two layouts, including alignment padding.
 The page width determines how much space the decoder and scaler need.
 `WorkspaceSizesFor()` (`reader/workspace_sizes.h`) adds up what every borrower needs, and `PageMemory` passes the sizes to `ReaderWorkspace::Reserve()`.
-The workspace itself includes none of its borrowers, so the importer, the shelf and the library's index can use it without depending on the pieces that draw pages.
+The workspace itself includes none of its borrowers, so the importer, the shelf, and the library's index can use it without depending on the pieces that draw pages.
 A borrower must not include `workspace_sizes.h`, which includes all of them.
 While importing, the paths and the picture-size reader share 18,975 bytes of the first block, which hold the largest table of paths ([Importing a book](book-importer.md)).
 On the X4 and the X3 that makes the import layout of the first block about 8 KB larger than the picture decoder's, so the import layout sets the size of the block.
@@ -50,7 +50,7 @@ Switching to import discards the grant and restores the full block to the import
 The reservation size stays the same.
 
 On the X4 the 3 KiB snapshot leaves 107,732 bytes in the joined first block.
-A font request reserves a 28 KiB stack, a 96-byte task control block and 11,776 bytes for layout and outlines, leaving at least 64 KiB for FreeType after alignment.
+A font request reserves a 28 KiB stack, a 96-byte task control block, and 11,776 bytes for layout and outlines, leaving at least 64 KiB for FreeType after alignment.
 When the cache can supply measurements, the worker first uses 8 KiB of the same stack to try layout.
 If the reader needs the SD snapshot, it releases the worker before reading the file and retries layout in the same space.
 Only a remaining miss needs the full task, which reuses the stack and control block after the probe stops.
@@ -58,7 +58,7 @@ The 8 KiB used for kerning and layout scratch becomes the pixel buffer during dr
 An SD glyph transfer uses the idle first block too, releasing its 5,632 bytes before a drawing task can start.
 The reader keeps the page’s glyph handles and ink outside this block because the panel may still need them during a decode.
 
-The panel, letters and small pictures already on the page stay outside the workspace.
+The panel, letters, and small pictures already on the page stay outside the workspace.
 The workspace keeps the EPUB check separate so the shelf can repeat the check while the page buffers stay live.
 While the library shows, no book opens, so its [index](library-index.md) borrows that space for the rows of a page.
 The library also reads the titles of new books in the first block ([The title of a book that has not been opened](title-reader.md)), so the viewer frees its picture buffers as it leaves for the library.
@@ -76,10 +76,10 @@ If the picture-size reader cannot fit beside them, it uses the XML parser's memo
 
 When the importer fits beside the viewer, both keep their buffers.
 On a device without enough memory, the viewer first checks that the panel has stopped reading the page.
-It can then release the finder, drawer and picture buffers while keeping the panel and letters for a note.
+It can then release the finder, drawer, and picture buffers while keeping the panel and letters for a note.
 
 If the first attempt fails or the panel still needs the page, an import ahead stops.
-A foreground import can show a note, wait for the panel to finish reading it, release the remaining buffers and retry once.
+A foreground import can show a note, wait for the panel to finish reading it, release the remaining buffers, and retry once.
 The viewer owns the note and decides when the panel has finished with it.
 
 ## Returning to the page
@@ -90,7 +90,7 @@ Otherwise `PageMemory` restores the letters and panel before restarting the find
 The viewer stops if any of these allocations fail.
 It loads picture buffers on demand.
 
-The `BookViewer` tests exercise both allocation paths, cancellation, sleep and a failure while restoring the drawer.
+The `BookViewer` tests exercise both allocation paths, cancellation, sleep, and a failure while restoring the drawer.
 The `ReaderWorkspace` tests check how the workspace divides its blocks, and that it rejects sizes that do not fit in them.
-They also force a startup failure before and after the reservation, reopen illustrated books and decode a new picture after each of several imports.
+They also force a startup failure before and after the reservation, reopen illustrated books, and decode a new picture after each of several imports.
 [Measuring page memory on the X4](memory-transitions.md) describes the reports for each step.

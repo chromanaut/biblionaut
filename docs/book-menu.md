@@ -13,15 +13,15 @@ The device's settings are not the menu's own: it shows them as `DeviceMenu` stat
   Inside a note, **Confirm** opens the reference list directly when the current page has any references.
   **Back** closes this list and restores the same note page.
 - **Contents**, for a book that has a table of contents: its entries ([The contents](#the-contents)).
-- **Text**: a page where the reader chooses the typeface, size, alignment and margins of a book ([The Text page](#the-text-page)).
+- **Text**: a page where the reader chooses the typeface, size, alignment, and margins of a book ([The Text page](#the-text-page)).
 - **Sleep screen**: the book's cover, a band over the page, or a plain page ([Going to sleep](book-viewer.md#going-to-sleep)).
 - **Light**, on a device with a front light that the firmware drives: a page with a slider for its brightness, and one for its warmth where the light has two colors ([The light](#the-light)).
 - **Turn light on** or **Turn light off** switches the front light and returns to the book.
   Like Light, this action appears only on devices whose front light the firmware drives.
 - **Vibration**, on a device with a vibration motor that the firmware drives: On or Off ([The vibration](#the-vibration)).
 - **Reading statistics** shows how long the reader has read and estimates how much time remains ([Reading statistics](#reading-statistics)).
-- **Daily reading** shows a week of reading, a 30-day history and a time goal when the [clock](wall-clock.md) has a date.
-- **About**: the version, the commit, the device and the credits ([About](#about)).
+- **Daily reading** shows a week of reading, a 30-day history, and a time goal when the [clock](wall-clock.md) has a date.
+- **About**: the version, the commit, the device, and the credits ([About](#about)).
 - **Books** closes the menu and asks the shell to show the [library](screens.md#the-library).
   The list names each book as its EPUB is named, without the `.epub` ending.
 - **Sleep** appears on the T5 and PaperS3 because the firmware cannot read their power keys.
@@ -40,7 +40,7 @@ A list of options opens with its mark on the option in force.
 
 Open **Date and time** in a book to check or set the device's [clock](wall-clock.md).
 The X4 has no clock and omits this item.
-Choose **Year**, **Month**, **Day**, **Hour** or **Minute** to open a list of numbers.
+Choose **Year**, **Month**, **Day**, **Hour**, or **Minute** to open a list of numbers.
 Tap a number or mark it and press Select.
 The hour runs from 00 to 23.
 Changing the month or year moves the day to the last day of the new month if necessary.
@@ -62,20 +62,20 @@ Check the values and choose **Set clock** again to retry.
 
 ## Reading statistics
 
-Open **Reading statistics** in a book to see the reading time and number of pages for this session, the open book and all books on the card.
+Open **Reading statistics** in a book to see the reading time and number of pages for this session, the open book, and all books on the card.
 **Lifetime** also counts books finished since lifetime tracking began.
 The book also has a progress bar and a speed in characters per minute.
 **Time left** estimates the time to finish this chapter and the book from the end of the displayed page.
 The [reading statistics](reading-stats.md#speed-and-time-left) give more weight to recent forward turns in this book.
-Back, Done or tapping a figure returns to the same item in the top list.
+Back, Done, or tapping a figure returns to the same item in the top list.
 
 ### Manage statistics
 
 At the end of **Reading statistics**, choose **Manage statistics**.
-**This book** resets its time, pages and pace.
-The session, daily history and lifetime figures keep their counts.
-**All history** starts a new session and clears the figures for every book on the card, including lifetime totals, streaks and daily history.
-Both choices keep reading positions, the daily goal and the clock.
+**This book** resets its time, pages, and pace.
+The session, daily history, and lifetime figures keep their counts.
+**All history** starts a new session and clears the figures for every book on the card, including lifetime totals, streaks, and daily history.
+Both choices keep reading positions, the daily goal, and the clock.
 Choose **Cancel** or Back to leave the figures alone.
 To confirm, choose **Reset this book** or **Clear all history**.
 The menu shows **Reset** or **Cleared** when the save succeeds.
@@ -86,7 +86,7 @@ Their bytes can remain on the card.
 ## Daily reading
 
 On a device with a [clock](wall-clock.md) that has been set, choose **Daily reading** in a book.
-The list shows today, yesterday and the five preceding dates, including days with no recorded reading.
+The list shows today, yesterday, and the five preceding dates, including days with no recorded reading.
 The times cover all books on the card.
 Choose **Last 30 days** to see total time and days read for today and the preceding 29 dates, followed by each date in order from newest to oldest.
 Use the page controls to browse older dates.
@@ -95,12 +95,12 @@ Back or selecting a row returns to **Daily reading**.
 **Reading streaks** shows the current and longest runs of consecutive dates with any credited reading.
 The current streak stays active through today if you read yesterday.
 Changing the goal leaves streaks intact.
-Choose **Daily goal** to set a target of 5, 10, 15, 20, 30, 45 or 60 minutes.
+Choose **Daily goal** to set a target of 5, 10, 15, 20, 30, 45, or 60 minutes.
 Each bar compares that day's reading with the chosen goal, and **Today (goal met)** appears once the reader reaches it.
 Choosing **Off**, the default, hides the bars and keeps the history.
 Back or selecting a day returns to the top list.
 
-The X4 has no clock, so it offers the session, book and lifetime figures under **Reading statistics** alone.
+The X4 has no clock, so it offers the session, book, and lifetime figures under **Reading statistics** alone.
 The same applies when a clock has lost its time or does not answer at startup.
 
 ## The Text page
@@ -120,13 +120,13 @@ Tap Typeface or Alignment to advance to its next choice.
 If the frame covers letters near the edges, increase Margins until the sample is easy to read.
 The sample follows the new reading width while the controls stay in place.
 The [reader saves the margin](settings.md) for all books.
-On the X4 and the X3, the strip at the page's foot says so: "Done", "Next", "− Less" and "More +".
+On the X4 and the X3, the strip at the page's foot says so: "Done", "Next", "− Less", and "More +".
 Back, or a touch on Back in the title bar, returns to the top list.
 Where the image has faces of one typeface only, Typeface shows that one with "The only one on this device" under it, and nothing changes it.
 
 The installed faces use the start of Herman Melville's *Moby-Dick*, which is in the public domain.
 The [runtime trial](render-check.md#several-sizes-on-one-page) uses a shorter paragraph covered by its limited glyph selection.
-It is in the typeface, the size and the alignment chosen, and laid out as a page is, with the same line breaks and hyphens ([The text of a screen](screen-text.md)), so it shows how a page will read.
+It is in the typeface, the size, and the alignment chosen, and laid out as a page is, with the same line breaks and hyphens ([The text of a screen](screen-text.md)), so it shows how a page will read.
 Where the alignment is the book's own, the sample is aligned left, as a paragraph is whose alignment its book does not state.
 
 - **The page takes each press and each event of a finger as it comes** (`TakeEvent()`), once the panel has shown it, so that presses made while the panel refreshes count.
@@ -164,11 +164,11 @@ It names a size that the image lacks as the nearest size the image has.
 
 The menu gets the current text layout and contents from `BookMenu::Owner`, which the book viewer implements.
 It asks the owner to apply text choices and navigate the book.
-`DeviceMenu` reaches the clock, sleep screen, light and vibration through [`DeviceSettings`](settings.md#responsibilities).
+`DeviceMenu` reaches the clock, sleep screen, light, and vibration through [`DeviceSettings`](settings.md#responsibilities).
 
 | Chosen | The menu then |
 |---|---|
-| A typeface, size, alignment or margin | Stays on the Text page, which the screen draws again with its sample in that choice |
+| A typeface, size, alignment, or margin | Stays on the Text page, which the screen draws again with its sample in that choice |
 | A sleep screen, or On or Off for the vibration | Goes up a list |
 | A book | Closes |
 | An entry of the contents | Closes, or stays on the list if the entry leads to no page |
@@ -217,13 +217,13 @@ The menu logs the landing coordinates in thousandths of the page width and heigh
 
 Once the screen reports that a finger has touched the panel (`NoteTouch()`), the menu is drawn for a touch screen, with Back in the title bar, and with no mark.
 A button's press shows the mark again, which is where a tap or the list's option in force left it, and acts as it does on any device; the next touch hides it.
-On the X4 and the X3, a strip at the foot of each list says what Back, Confirm, Left and Right do there (`UseButtonRow()`): Confirm is "Open" on a list whose items open something, "Go" on the contents, and "Choose" on a list of options.
+On the X4 and the X3, a strip at the foot of each list says what Back, Confirm, Left, and Right do there (`UseButtonRow()`): Confirm is "Open" on a list whose items open something, "Go" on the contents, and "Choose" on a list of options.
 
 ## The light
 
 On a device with a front light, the top list has Light, with the light's position from 0 to 100, and choosing it opens a page of controls in place of the list ([Controls](controls.md)).
 The application connects the light (`core/light.h`) to the settings session through the shell.
-The T5, Metalio E-Ink 4 Plus and Eegoread A4 support the light controls.
+The T5, Metalio E-Ink 4 Plus, and Eegoread A4 support the light controls.
 The desktop’s simulated T5 keeps the level it is set to.
 Choose **Turn light on** or **Turn light off** just below Light to switch the light in one tap.
 The [button shortcuts](panel-and-buttons.md#front-light-shortcuts) work with the menu open or closed.
@@ -233,7 +233,7 @@ The [settings](settings.md#when-the-viewer-reads-and-saves-them) keep whether th
 
 The Brightness slider starts at the current light level.
 When several positions map to the same level, the slider and the top list show the saved position if it still matches.
-For example, positions 1, 2 and 3 all request one thousandth of full current, so the light can look the same at adjacent positions.
+For example, positions 1, 2, and 3 all request one thousandth of full current, so the light can look the same at adjacent positions.
 When a shortcut changes the light, `SyncLight()` updates the top list or the slider and requests a redraw.
 The position maps to the light's current by its square, so position 10 gives 1% of the full current and position 50 gives 25%, and the dim end, where the eye tells more levels apart, takes up more of the slider.
 
@@ -271,7 +271,7 @@ About (`reader/about.h`) identifies the build and the device, and credits other 
 The row of a project whose code or tables ship opens that project's license text ([License texts](#license-texts)).
 Every other row ignores select and taps.
 The [settings beside the library](screens.md#the-settings-beside-the-library) show the same list and open the same texts.
-The first rows identify the build, the device and its fonts:
+The first rows identify the build, the device, and its fonts:
 
 - **Version**: the release, such as `0.1.0-dev`.
 - **Commit**: the short hash of the commit, such as `5e068ca`.
@@ -281,7 +281,7 @@ The first rows identify the build, the device and its fonts:
   The chip reports the same number over USB, so it is the number that [`tools/device-port`](building.md#device-build) finds a device by.
   Only this row shows it: the firmware does not send it in the diagnostic stream, because people share captures.
 - **Fonts**: the smallest and the largest size in the [fonts image](fonts.md), and an ID.
-  The ID is the image's layout checksum, so it changes with the characters, their widths, the sizes and the typefaces' names, but not with the pixels alone.
+  The ID is the image's layout checksum, so it changes with the characters, their widths, the sizes, and the typefaces' names, but not with the pixels alone.
 
 A row whose value the device does not report is left out: the desktop has no serial number, and a fonts image without a layout checksum has no ID.
 `Services` passes the name and the serial number to the book viewer, which adds its fonts image (`AboutDevice`), and the shell gives the settings' screen the same values.
@@ -289,10 +289,10 @@ A row whose value the device does not report is left out: the desktop has no ser
 The other rows credit other projects, under two headings:
 
 - **Included in Biblionaut**: projects whose code or tables ship in a firmware.
-  Each row shows the project's name, its purpose, its license and its copyright holder, and the mark `›` at its right, because it opens the license text.
+  Each row shows the project's name, its purpose, its license, and its copyright holder, and the mark `›` at its right, because it opens the license text.
   While the mark is on such a row, the strip over the buttons says "License" for select.
 - **With thanks to**: projects that taught us only a method or a value, such as how to drive a panel.
-  Each row shows the project's name, what we learned and its authors.
+  Each row shows the project's name, what we learned, and its authors.
   It shows no license, because no code from these projects ships.
 
 The headings are white on black, so that they stand apart from the bold first lines of the rows.
@@ -307,9 +307,9 @@ Each firmware build writes the full notices in a file beside the firmware ([The 
 About comes before Books, so one press of Up from the first row reaches Books on a device with no clock and no Sleep row, such as the X4.
 On an X3, which has a clock, the first press reaches Date and time and the second reaches Books.
 
-`cmake/write_version.cmake` reads the commit at every build, not when CMake configures it, so the hash stays correct after a commit, a pull or an edit.
+`cmake/write_version.cmake` reads the commit at every build, not when CMake configures it, so the hash stays correct after a commit, a pull, or an edit.
 The script rewrites its header only when the version changes, and only `reader/src/version.cpp` includes that header, so a new commit recompiles one file.
-The [diagnostic stream](diagnostics.md), crash reports and the power check report the version as one string, such as `0.1.0-dev+5e068ca` or `0.1.0-dev+5e068ca.changed` (`reader/version.h`).
+The [diagnostic stream](diagnostics.md), crash reports, and the power check report the version as one string, such as `0.1.0-dev+5e068ca` or `0.1.0-dev+5e068ca.changed` (`reader/version.h`).
 
 ## License texts
 
@@ -336,20 +336,20 @@ The screen gives it a range of list numbers, one for each credit, and forwards t
 The book's menu gives it the numbers from `BookMenu::kLicenses` on, and the settings beside the library those from `SettingsMenu::kLicenses` on.
 
 A device has room for about half as many characters on a line as a license file has, so `LicensePage` breaks each paragraph into lines for the page that the menu is drawn on (`ui/prose_lines.h`).
-It breaks a text when the menu first draws it, and again only if the page, the margin or the frame changes.
+It breaks a text when the menu first draws it, and again only if the page, the margin, or the frame changes.
 It keeps where each line begins and ends, not the text, and frees the lines when the menu leaves the text.
 A text has no lines, and so no pages to turn, until the menu has drawn it.
 
 ## Drawing
 
 `Draw()` draws the list that the menu shows, or its page of controls, into the viewer's panel with the viewer's menu drawer ([Drawing a menu](menus.md#drawing-a-menu)), and keeps where it drew each part, which a tap lands on, and how much room the rows have, by which Right and Left turn a long list's pages.
-`LogShown()` logs what was drawn: a list's title, how many items it has and where its mark is (`book: menu: Menu, 4 items, the mark on 1`), what the Text page is set to (`book: menu: Text: Serif, Medium, Left, margin 8 px, the mark on 2`), or the light's position, and its warmth where it has one (`book: menu: Light, at 55, warmth 50`).
+`LogShown()` logs what was drawn: a list's title, how many items it has, and where its mark is (`book: menu: Menu, 4 items, the mark on 1`), what the Text page is set to (`book: menu: Text: Serif, Medium, Left, margin 8 px, the mark on 2`), or the light's position, and its warmth where it has one (`book: menu: Light, at 55, warmth 50`).
 For a license text it logs the project, how many lines the text has on this page, and the first line shown (`book: menu: the license of ESP-IDF, 310 lines, from line 21`).
 
 ## Its limits
 
 - **The lists are fixed**: the menu has the lists above and no way to add one from outside.
-  A new list for books needs an entry in `BookMenu::List`, labels and a handler for the choice, which goes to `BookMenu::Owner`.
+  A new list for books needs an entry in `BookMenu::List`, labels, and a handler for the choice, which goes to `BookMenu::Owner`.
   A new setting of the device goes in `DeviceMenu`, so that every screen has it.
 - **Flash**: about 25 KB, as compiled for the device, of which the sample paragraph and the names of the sizes are about 600 bytes.
   The About list adds less than 8 KB, of which about half is text.
@@ -369,10 +369,10 @@ For a license text it logs the project, how many lines the text has on this page
 `tests/unit/reader/book_menu_test.cpp` pairs a screen that records layout and navigation requests with `DeviceSettings` and simulated hardware.
 The tests check the following behavior.
 
-- The top list reflects the active choices and offers Light, Vibration and Date and time only when the device supports them.
-- Buttons and taps can set the clock, Back discards edits and a failed write leaves the draft available for another attempt.
-- The editor handles leap days, rounds the earliest allowed time up to a whole minute and prevents an earlier setting.
-- Toggling the light closes the menu, records the switch and restores the exact level without changing warmth.
+- The top list reflects the active choices and offers Light, Vibration, and Date and time only when the device supports them.
+- Buttons and taps can set the clock, Back discards edits, and a failed write leaves the draft available for another attempt.
+- The editor handles leap days, rounds the earliest allowed time up to a whole minute, and prevents an earlier setting.
+- Toggling the light closes the menu, records the switch, and restores the exact level without changing warmth.
 - The vibration list marks the active choice and applies each selection immediately, including a repeated choice.
 - A size that a finger sets reaches the viewer even if a button marks another row during the drag.
 - The Text page opens with the current layout and cycles through the available choices.
@@ -382,18 +382,18 @@ The tests check the following behavior.
 - Size labels reflect the number of available sizes, with numbers for more than seven and the nearest label for a missing size.
 - The Text page draws a sample below the controls, as far in from the side as the margin chosen, and keeps the rows in place at every size.
 - A single available typeface leaves no alternative on its row.
-- Reading statistics groups the three sets of totals, shows when it is learning the speed and distinguishes missing progress from the end of the book.
+- Reading statistics groups the three sets of totals, shows when it is learning the speed, and distinguishes missing progress from the end of the book.
 - Choosing Books closes the menu and requests the library.
 - One press of Up from the first row reaches Books on a device without a clock.
 - Date and time comes last, after Sleep, and keeps the mark when setting the clock adds Daily reading above it.
-- About shows the version, the commit, the device and both headings, and the rows about the build and the device ignore select and taps.
+- About shows the version, the commit, the device, and both headings, and the rows about the build and the device ignore select and taps.
 - Select on the row of an included project opens its license text, which has lines once it is drawn; both pairs of buttons turn its pages, select does nothing in it, and Back returns to the project's row.
 - A tap on such a row opens the text, taps on the foot turn its pages, a tap on the text does nothing, and the row of a project under "With thanks to" opens nothing.
 - Every included project's row opens a text with a title and lines, and no other row opens one.
 - Contents appears first for books with a table of contents and stays in place while the menu is open.
-- The contents list marks the current entry without reading a label, shows each entry's depth and closes only if a selection leads to a page.
+- The contents list marks the current entry without reading a label, shows each entry's depth, and closes only if a selection leads to a page.
 - Turning a page of five thousand entries visits only the entries that it shows.
-- The menu declares as single-line lists exactly those whose rows have no second line, no bar, no heading and no figure.
+- The menu declares as single-line lists exactly those whose rows have no second line, no bar, no heading, and no figure.
 - Back closes the top list and the menu action closes any list.
 - The menu ignores and logs swipes that started on the reading page.
 - A swipe from the left edge leaves a page of controls, and the menu logs it.
@@ -402,7 +402,7 @@ The tests check the following behavior.
 - A touch that waited behind a press leaves the mark that the press showed.
 - Devices with a physical button row show the button labels at the foot of the list.
 - The screen draws changes from presses without a separate redraw request from the menu.
-- The light page opens at the current brightness, responds to each press and returns to the list on Back.
+- The light page opens at the current brightness, responds to each press, and returns to the list on Back.
 - Dragging previews each movement and records the final value and requests a redraw only when the finger lifts.
 - A touch that waited for the light page acts as a tap.
 - A press steps the light from where a key left it, and a switched light redraws only the top list and the light page.
@@ -412,12 +412,12 @@ The tests check the following behavior.
 
 `tests/unit/reader/about_test.cpp` compares the credits with `THIRD_PARTY.md`: every licensed project that ships has a row, every row has an entry, and Included lists exactly the projects whose code or tables ship.
 It also checks the device's rows with and without each value.
-It checks that exactly the included projects name license texts, that the build has each text named and that a row names each text that the build has, and that a project's page shows its texts in order and its closing note last.
+It checks that exactly the included projects name license texts, that the build has each text named, and that a row names each text that the build has, and that a project's page shows its texts in order and its closing note last.
 `tests/unit/reader/license_page_test.cpp` checks that `LicensePage` has a list for each credit from its first number, that it changes the rows of the included projects and no others, and that it shows a text from the press that entered its list until the menu shows another.
 `tests/unit/reader/license_texts_test.cpp` compares each compiled-in text with its file in `third_party/licenses/about`, paragraph for paragraph, and checks the form of the kept texts and that two texts share the paragraphs they have alike.
 `e2e.FirmwareNotices` checks that each row names the texts of its project in the table of `tools/firmware-notices.py` ([The tools](tools.md)).
 `tests/unit/reader/app_test.cpp` checks that the application's services reach the list and that the serial number stays out of the stream, and `tests/unit/hw/serial_number_test.cpp` checks the number's form.
-`e2e.WriteVersion` runs the version script on a temporary repository after a commit, an edit, a second commit and an untracked file, and checks that it rewrites the header only when the version changes.
+`e2e.WriteVersion` runs the version script on a temporary repository after a commit, an edit, a second commit, and an untracked file, and checks that it rewrites the header only when the version changes.
 
 `e2e.BookViewer` changes the month on a simulated X3 and opens the editor again to check that the clock kept the change.
 The book viewer's tests show the menu on a panel, and check what each choice changes on the page ([The book viewer](book-viewer.md#tests)).

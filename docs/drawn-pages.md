@@ -5,7 +5,7 @@ It also draws the reader's own screens, such as the lists of its menu, with `bn-
 `bn-pages` leaves out the lines above and below a page's text, so the baseline does not cover where the viewer breaks pages with them; those lines are one of the screens.
 It compares what `bn-pages` reports about each page and screen with a baseline kept in the repository, `tests/drawn-pages/`.
 CTest runs it as `e2e.DrawnPages`, so a change that draws any of them differently fails the tests until it rewrites the baseline.
-Drawing a page differently means changing its lines, a glyph's position, face or character, or any pixel.
+Drawing a page differently means changing its lines, a glyph's position, face, or character, or any pixel.
 For a screen, it also means changing where a tap does something, or what the tap does.
 Reviewers then read the baseline's diff.
 
@@ -19,10 +19,10 @@ Reviewers then read the baseline's diff.
   The tests' fonts have no regular serif, so Noto Sans stands in for one.
   A second image, for the screens, holds Noto Sans and Courier Prime's bold as the sans's regular and bold, and Noto Serif Italic as the sans's italic and the serif's regular, so that a screen's bold and italic text, and text in the reader's typeface, stand out in the baseline.
 - **The firmware's built-in table for American English breaks words.**
-- **The pages are the same in every build that CI makes**: the debug build with sanitizers, the optimized build, GCC's on Linux and MSVC's on Windows.
+- **The pages are the same in every build that CI makes**: the debug build with sanitizers, the optimized build, GCC's on Linux, and MSVC's on Windows.
   The pager lays out a page in whole quarter pixels, the page drawer draws it on whole pixels, and the picture maker makes its pictures in fixed point.
   FreeType draws a glyph in fixed point.
-  The font builder's floating-point arithmetic consists of a product, a quotient and a rounding, which come out the same everywhere.
+  The font builder's floating-point arithmetic consists of a product, a quotient, and a rounding, which come out the same everywhere.
 
 The pages:
 
@@ -47,16 +47,16 @@ The screens, whose names [Drawing a screen](pages.md#drawing-a-screen) explains:
 | `list-group` | Each device, size 30 | The second page of a list in groups, which repeats the heading of the group it continues, white on black, over the marked first row |
 | `tabs-list` | Each device, size 30 | The first of three tabs shown, a title bar with a detail, headings, one of them with a detail that a finger acts on, and a foot |
 | `tabs-only` | Each device, size 30 | The last tab shown, with a name that is cut short, no title bar, and a heading over the marked first row |
-| `controls` | Each device, size 30, justified | Sliders at their least, between and at their most, an option, the mark, and a sample of text |
+| `controls` | Each device, size 30, justified | Sliders at their least, between, and at their most, an option, the mark, and a sample of text |
 | `note` | Each device, size 38 | A title and a text that each take several lines |
 | `page-chrome` | Each device, size 30 | The smallest size, and a title that ends with an ellipsis |
 | `sleep-caption` | Each device, size 30 | Centered lines at the page's foot |
 | `sleep-band` | Each device, size 22 | What the band leaves out of the page under it |
 | `menu` | X4, size 30, ragged | The menu's top list |
 | `menu-contents` | X4, size 30 | Nested entries, and the entry in force |
-| `menu-text` | X4, size 30, justified | The Text page: its options, its sliders and its sample |
-| `menu-clock` | X3, margin 24, size 30 | The local date and time, the proposed setting and the button hints |
-| `menu-statistics` | X4, size 30, ragged | Session and book totals, estimated progress, speed and time left |
+| `menu-text` | X4, size 30, justified | The Text page: its options, its sliders, and its sample |
+| `menu-clock` | X3, margin 24, size 30 | The local date and time, the proposed setting, and the button hints |
+| `menu-statistics` | X4, size 30, ragged | Session and book totals, estimated progress, speed, and time left |
 | `menu-daily` | X3, size 30, ragged | A daily goal and seven days of reading |
 | `menu-reset` | X4, size 30, ragged | Confirmation before clearing all reading history |
 | `menu-history` | X3, size 30, ragged | The first page of the 30-day history, with totals and daily goal bars |
@@ -68,39 +68,39 @@ The screens, whose names [Drawing a screen](pages.md#drawing-a-screen) explains:
 | `menu-no-books` | Each device, size 34 | A note under tabs, and what the reader can do about it: a hint over a button, or a row to tap |
 | `menu-library-stats` | X4 and T5, size 30 | Lifetime and session totals on the X4 and daily goal progress on the T5 |
 | `menu-settings` | Each device, size 34 | The settings beside the library, with the rows that each device has, About and no title bar |
-| `menu-books` | Each device, size 34 | The library under its tabs: the open book with a white cover, its part and its bar, and a book of every other kind, one with a cover and one with an empty frame |
+| `menu-books` | Each device, size 34 | The library under its tabs: the open book with a white cover, its part, and its bar, and a book of every other kind, one with a cover and one with an empty frame |
 | `menu-light` | T5, size 30 | One slider, with no mark |
 
 The first twelve have every part that the [menu drawer](menus.md#drawing-a-menu) draws but prose, in every state, and the script draws them, and the prose of `menu-license`, on five devices:
 
 - the X4 and the X3, which have a row of buttons below the page, and so a strip that says what each button does;
-- the T5, the A4 and the Metalio E-Ink 4, which have a touch panel, and so Back, a foot to tap, and buttons beside a slider.
+- the T5, the A4, and the Metalio E-Ink 4, which have a touch panel, and so Back, a foot to tap, and buttons beside a slider.
 
 The A4's page has rounded corners.
 The X3's margin is 24, which is wider than the space that the drawer leaves beside a row at the others' margin, 8.
 The A4 Lite's page is the A4's, so the script leaves it out.
-The remaining screens show the book viewer's menu, the library and its Settings and Stats tabs.
+The remaining screens show the book viewer's menu, the library, and its Settings and Stats tabs.
 
-The script lists the pages in `PAGES`, each with its purpose, the devices in `DEVICES` and the screens in `SCREENS`.
+The script lists the pages in `PAGES`, each with its purpose, the devices in `DEVICES`, and the screens in `SCREENS`.
 A new part, or a new state of one, goes on one of the first twelve screens, or on a new screen drawn on each device.
 Otherwise, add a page or a screen only for something that none of the others draws.
 `--rewrite` writes the new file, and removes the file of any page or screen that the script no longer lists.
 
 ## The baseline
 
-`tests/drawn-pages/` has one file for each page, named after the page, and one for each screen on each device, named `screen-`, the screen's name and the device.
+`tests/drawn-pages/` has one file for each page, named after the page, and one for each screen on each device, named `screen-`, the screen's name, and the device.
 The file's first line identifies the page: the book's path under `corpus/`, and the arguments the script passes `bn-pages` to reach the page and to draw it.
 The rest of the file holds what `bn-pages` prints about the page:
 
 - the page and its lines;
 - the line that describes the resulting image, with the checksum of its pixels;
-- a line for each glyph, with its position, its size, its face and the character it stands for, and for each piece of a line or a block of ink.
+- a line for each glyph, with its position, its size, its face, and the character it stands for, and for each piece of a line or a block of ink.
 
 A screen's file has the arguments that draw it on its first line, and then what `bn-pages screen` prints with `--parts` ([Drawing a screen](pages.md#drawing-a-screen)):
 
 - the image's line, with the checksum of its pixels;
 - a line for each piece of text and each rectangle, from the top of the page down, whatever order the drawer placed them in;
-- a line for each area where a tap does something, for the made-up lists, the library and the page of controls on a device with a touch panel.
+- a line for each area where a tap does something, for the made-up lists, the library, and the page of controls on a device with a touch panel.
 
 So a change to the size or the place of a part shows in the diff as one line for each piece of text or rectangle that moved.
 Where only one glyph inside a piece of text moved, only the checksum differs: draw the screen with `--glyphs` before and after the change to see which.
@@ -159,9 +159,9 @@ tools/check-drawn-pages.py --rewrite
 tools/check-drawn-pages.py --tools build/host --work drawn
 ```
 
-It uses the tools, the fonts that the tests download and the table for American English from `build/host-release` if `bn-pages` is built there, and otherwise from `build/host`.
-`--tools` names another build, and `--pages`, `--bundle`, `--font`, `--noto`, `--courier` and `--table` each name one of those things.
-It creates the bundles, the fonts image and the pages in a temporary folder, which it deletes if every page matches the baseline, or in the folder that `--work` names, which it empties first.
+It uses the tools, the fonts that the tests download, and the table for American English from `build/host-release` if `bn-pages` is built there, and otherwise from `build/host`.
+`--tools` names another build, and `--pages`, `--bundle`, `--font`, `--noto`, `--courier`, and `--table` each name one of those things.
+It creates the bundles, the fonts image, and the pages in a temporary folder, which it deletes if every page matches the baseline, or in the folder that `--work` names, which it empties first.
 It draws four screens at a time.
 In the debug build with sanitizers, a run takes about half a minute on an M-series Mac, most of it for the pages of the books, and in the optimized build a few seconds.
 

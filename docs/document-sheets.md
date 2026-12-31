@@ -67,7 +67,7 @@ It does not read one linked for `(min-device-width: 0px)` either, which some boo
 | An `@import` inside a `<style>`, which is not followed | `import in a style` |
 | A head that could not be parsed to the end, because the document has a mistake that the parser does not repair or its file failed; the sheets named before the failure are still returned | `head read only in part` |
 
-For each document, `DocumentSheets` counts an import that is too deep, circular or not of a file in the book once, however many chains of imports lead to the sheet that names it.
+For each document, `DocumentSheets` counts an import that is too deep, circular, or not of a file in the book once, however many chains of imports lead to the sheet that names it.
 The shortest of those chains decides whether the import is too deep or circular, and, of several of the same length, the last named.
 
 `DocumentSheets` does not count a file that fails in a step after the one that reads its `<body>` tag as `head read only in part`, because the parser reports a tag in the same step that reads the tag's last byte.
@@ -88,9 +88,9 @@ Its caller provides two buffers.
 The first holds the paths of the book's sheets, and 2 KB is recommended: in each book of `corpus/`, the documents request at most 4 sheets between them, and the names of the book's sheets occupy at most 50 bytes ("On real books", below).
 The second holds one document's `<style>` text, plus one byte after each `<style>` element's text to terminate it, and 4 KB is recommended.
 Between two searches `DocumentSheets` keeps nothing in the second buffer, and `SpareMemory()` returns it for the caller to use: the importer has the parser keep its batches there ([XML](xml.md)).
-`DocumentSheets` reads through the XML parser, the CSS reader and the rule table, all of which its caller already has.
+`DocumentSheets` reads through the XML parser, the CSS reader, and the rule table, all of which its caller already has.
 
-`bn-css sheets` runs `DocumentSheets` over every document of a book (every file whose name ends in `.xhtml`, `.html` or `.htm`), in the order of the ZIP file:
+`bn-css sheets` runs `DocumentSheets` over every document of a book (every file whose name ends in `.xhtml`, `.html`, or `.htm`), in the order of the ZIP file:
 
 ```
 ./build/host/tools/css/bn-css sheets book.epub --dropped
@@ -115,7 +115,7 @@ and the second has this one,
 and where `book.css` imports `fonts.css`, and `poems.css` imports `book.css`.
 For each document, the tool prints the document (`D`), the sheets it gets in the order their rules apply (`S`), and, with `--dropped`, what was left out for it (`X`).
 Then it prints the totals, the checksum of what each document received, the file reads it made to find the sheets, and the count of each kind of thing left out.
-Last it prints the memory that the book's rule table uses, with its counts of names, nodes, rules and selectors and of the rules it left out:
+Last it prints the memory that the book's rule table uses, with its counts of names, nodes, rules, and selectors and of the rules it left out:
 
 ```
 D OEBPS/text/one.xhtml
@@ -210,7 +210,7 @@ The books name some of their sheets in another case than the files have.
 `e2e.SheetsTool` compares `bn-css sheets` with a third implementation, in Python (`tests/e2e/reference/sheets.py`), on books that the test generates.
 That implementation parses the head with Python's expat, and reads a sheet's imports with the Python CSS reader of `tests/e2e/reference/css.py`.
 The test also compares `bn-css document` with the Python cascade of `tests/e2e/reference/css_cascade.py`, given the sheets that the Python implementation found, so that the path from a document's bytes to an element's style is checked end to end.
-It also writes into each of its books a package whose spine lists the documents in another order, leaves some out and names one that does not exist, and it checks that `bn-css sheets --spine` follows that order both ways, by place and by name.
+It also writes into each of its books a package whose spine lists the documents in another order, leaves some out, and names one that does not exist, and it checks that `bn-css sheets --spine` follows that order both ways, by place and by name.
 The checksum is computed three separate ways: by the unit tests from lines written out by hand, by the fuzz target from the reference implementation's result, and by that end-to-end test from the Python implementation's result, never from anything the tool printed.
 `tools/check-books.py` runs these comparisons on real books ([Real books](real-books.md)).
 
@@ -244,9 +244,9 @@ So a caller that finds the table too small can have `DocumentSheets` keep only t
 
 1. `Overflowed()` returns true from the step in which something first had no room, and for the rest of the book.
    The caller need not finish the search.
-2. The caller reads the whole document with a `DocumentNames` (`epub/document_names.h`) as the parser's handler, which records the name of each element, its id and its classes.
+2. The caller reads the whole document with a `DocumentNames` (`epub/document_names.h`) as the parser's handler, which records the name of each element, its id, and its classes.
 3. The caller begins the document again, open and with those names.
-   `DocumentSheets` forgets every sheet of the book, reads the ones that this document requests, and passes the table only the selectors whose every element, id and class the document has (`MayMatch()`).
+   `DocumentSheets` forgets every sheet of the book, reads the ones that this document requests, and passes the table only the selectors whose every element, id, and class the document has (`MayMatch()`).
 
 - **What the table leaves out this way changes nothing.**
   A selector that names something that the document does not have matches none of its elements.
@@ -255,7 +255,7 @@ So a caller that finds the table too small can have `DocumentSheets` keep only t
   It needs the same memory for any document, and never misses a name that the document has.
   It can take another name for one of the document's, and the table then keeps a rule of no use: for one name in about 11,000 where the document has 1,000 different names, and for one in 20 where it has 10,000 (calculated).
 - **`RulesLeftOut()`** returns how many rules had no room even so.
-- **The other limits on a book's sheets** become limits on one document's: 64 sheets, 64 imports and the memory for their paths.
+- **The other limits on a book's sheets** become limits on one document's: 64 sheets, 64 imports, and the memory for their paths.
   `Overflowed()` is also true where one of those was reached, and beginning again forgets the sheets of the book's other documents.
 - **Each document costs a reading of its names and of its sheets**, since the table holds nothing for the next one: any `Begin()` after one with names reads the sheets again.
 

@@ -15,7 +15,7 @@ Configure the matching preset once before using a build command below, for examp
 | The fuzz targets, run over the inputs kept for them | Part of each of the three above; `ctest --preset host -R '^fuzz'` runs them alone |
 | The cost of importing the books in `corpus/` and laying them out in pages, compared with the baseline | Part of each of the three above (`e2e.CorpusCosts`); `tools/check-costs.py --rewrite` rewrites the baseline when a change moves a count ([What the real books cost](costs.md)) |
 | A handful of pages of the books in `corpus/`, and the reader's screens, drawn as on a device, compared with the baseline | Part of each of the three above (`e2e.DrawnPages`); `tools/check-drawn-pages.py --rewrite` rewrites it when a change draws one differently ([Drawn pages and screens](drawn-pages.md)) |
-| The desktop application with its window, and its end-to-end test (CI runs it on macOS, Linux and Windows) | `cmake --preset window && cmake --build --preset window && ctest --preset window` |
+| The desktop application with its window, and its end-to-end test (CI runs it on macOS, Linux, and Windows) | `cmake --preset window && cmake --build --preset window && ctest --preset window` |
 | The tests that start threads, with ThreadSanitizer ([Two tasks at once](#two-tasks-at-once)) | `cmake --preset threads && cmake --build --preset threads && ctest --preset threads` |
 | Formatting | `tools/check-format.sh` (`--fix` rewrites files) |
 | [Hardware includes](#hardware-includes) | `python3 tools/check-hardware.py` |
@@ -35,11 +35,11 @@ CI (`.github/workflows/ci.yml`) runs all checks on every push to `main` and when
 Each group runs on its own temporary commit, which combines the pull request with the latest `main` and any changes ahead of it in the queue.
 The queue waits for `CI passed` on that commit, even for a pull request that changed only documents.
 For pull requests, the **What changed** job queries GitHub for the changed paths and checks both names of each renamed file.
-If every path ends in `.md` or names a `.png` file under `docs/images/`, CI runs the **Documents** job (`tools/check-docs.py`) and skips lint, builds and tests.
+If every path ends in `.md` or names a `.png` file under `docs/images/`, CI runs the **Documents** job (`tools/check-docs.py`) and skips lint, builds, and tests.
 Any other path triggers the full suite.
 A pull request needs one check to pass before it can be merged: `CI passed`.
 That is the last job; it waits for all the others, and fails if any of them failed, was canceled, or was skipped for any reason other than a documents-only pull request.
-So a change can add, rename or skip a job without changing the rules for `main`.
+So a change can add, rename, or skip a job without changing the rules for `main`.
 A new job goes in the `needs` of `CI passed`; otherwise nothing waits for it.
 Every job of every workflow has a limit (`timeout-minutes`), several times as long as the job takes, so a job that hangs ends at its limit and not at GitHub's six hours.
 A new job states its own limit.
@@ -60,10 +60,10 @@ CI builds the firmware in twelve parallel jobs: each board's firmware with no bu
 - `Metalio E-Ink 4 Plus`: the firmware for the Metalio E-Ink 4 Plus (`tools/idf --board metalio4plus build`).
 - `Eegoread A4`: the firmware for the Eegoread A4 and A4 Lite (`tools/idf --board eegoreada4 build`).
 - `Metalio E-Ink 4`: the firmware for the Metalio E-Ink 4 (`tools/idf --board metalio4 build`).
-- `T5, book viewer`, `PaperS3, book viewer`, `Metalio E-Ink 4 Plus, book viewer`, `Eegoread A4, book viewer` and `Metalio E-Ink 4, book viewer`: the same five boards with `-DBN_BOOK_VIEWER=ON`.
-  The T5's, the PaperS3's and the Metalio E-Ink 4 Plus's also have the switch that makes the firmware drive the panel (`-DBN_T5_PANEL=ON`, `-DBN_PAPERS3_PANEL=ON` and `-DBN_METALIO4PLUS_PANEL=ON`), so CI compiles and links those display drivers too.
+- `T5, book viewer`, `PaperS3, book viewer`, `Metalio E-Ink 4 Plus, book viewer`, `Eegoread A4, book viewer`, and `Metalio E-Ink 4, book viewer`: the same five boards with `-DBN_BOOK_VIEWER=ON`.
+  The T5's, the PaperS3's, and the Metalio E-Ink 4 Plus's also have the switch that makes the firmware drive the panel (`-DBN_T5_PANEL=ON`, `-DBN_PAPERS3_PANEL=ON`, and `-DBN_METALIO4PLUS_PANEL=ON`), so CI compiles and links those display drivers too.
 
-Each job tests the patched FatFS and the card's driver on the host, checks the symbols, code and size of the build listed above and reports the size in its summary.
+Each job tests the patched FatFS and the card's driver on the host, checks the symbols, code, and size of the build listed above, and reports the size in its summary.
 Both Eegoread jobs assemble the [touch controller program](eegoreada4.md#touch) from source and verify its hash before linking it into the firmware.
 The firmware job is a matrix of these twelve builds, so an entry added to the matrix makes CI build a firmware with another build switch ([Building](building.md)), or for another board, as well.
 Each entry needs [limits for its size](#the-firmwares-size).
@@ -78,7 +78,7 @@ Whoever maintains the project's own Mac installs LLVM there by hand before `tool
 The reader and the other portable libraries reach hardware through `core`.
 The application and public hardware headers can include only the public interface of `hw`.
 A new port directory is private by default.
-Shared drivers in `esp32`, `panel`, `parts` and `s3panel` can serve multiple ports.
+Shared drivers in `esp32`, `panel`, `parts`, and `s3panel` can serve multiple ports.
 Only port selection and the desktop profile table can include `devices.h`, which names individual configurations.
 Tests exercise private implementations, and the host tools use a short list of desktop simulation and file headers.
 `e2e.CheckHardware` checks the rule against examples of allowed and rejected includes.
@@ -87,8 +87,8 @@ Tests exercise private implementations, and the host tools use a short list of d
 
 `tools/check-banned.py` reads every source file of the portable parts (`core`, `epub`, `draw`, `layout`) as text and rejects what those parts must not use ([Architecture](architecture.md)):
 
-- the standard types and functions that allocate from the general heap: `std::string`, `std::vector`, `std::function`, `std::shared_ptr`, `std::make_unique`, `std::map`, `std::set`, `std::list`, `std::deque` and the other node containers, `std::any`, `std::regex`, `std::to_string`, `std::stoi` and `std::format`;
-- the general heap itself: `new`, `new (std::nothrow)`, `delete`, `malloc`, `free` and the rest of the C library's allocator;
+- the standard types and functions that allocate from the general heap: `std::string`, `std::vector`, `std::function`, `std::shared_ptr`, `std::make_unique`, `std::map`, `std::set`, `std::list`, `std::deque` and the other node containers, `std::any`, `std::regex`, `std::to_string`, `std::stoi`, and `std::format`;
+- the general heap itself: `new`, `new (std::nothrow)`, `delete`, `malloc`, `free`, and the rest of the C library's allocator;
 - iostreams, `std::print`, and C stdio streams such as `printf` and `FILE*`;
 - `.value()`, `std::visit`, and `std::get` in a file that names `std::variant`, each of which aborts where it would throw;
 - `using namespace std`, which lets code name any of these without the `std::` that the check looks for.
@@ -122,11 +122,11 @@ epub/src/banned.cpp:42: using namespace std hides the names this check looks for
 
 ## The standard library's checks
 
-Every build that has a sanitizer or the fuzzing engine also turns on the standard library's own checks: the `host`, `window`, `threads`, `fuzz` and `fuzz-noasan` presets, with any compiler but MSVC (the root `CMakeLists.txt`).
+Every build that has a sanitizer or the fuzzing engine also turns on the standard library's own checks: the `host`, `window`, `threads`, `fuzz`, and `fuzz-noasan` presets, with any compiler but MSVC (the root `CMakeLists.txt`).
 With them, the library stops the program when code:
 
-- indexes a `std::array`, a `std::span` or a `std::string_view` past its end;
-- makes a span longer than its memory, with `first`, `last` or `subspan`;
+- indexes a `std::array`, a `std::span`, or a `std::string_view` past its end;
+- makes a span longer than its memory, with `first`, `last`, or `subspan`;
 - reads an empty `std::optional`, or the value of a `std::expected` that holds an error, with `*` or `->`.
 
 No sanitizer reports the second or the third.
@@ -139,7 +139,7 @@ LLVM's library reads `_LIBCPP_HARDENING_MODE`, which the build sets to the libra
 GCC's library reads `_GLIBCXX_ASSERTIONS`.
 From GCC 15, that library makes these checks by itself in a build that is not optimized, as `host` is.
 With GCC's library, the definition therefore changes only the optimized builds: `threads` and the two fuzz builds.
-The optimized build (`host-release`), the clang-tidy build and the firmware have no such checks, so only the tests and the fuzz targets of the builds above find these mistakes.
+The optimized build (`host-release`), the clang-tidy build, and the firmware have no such checks, so only the tests and the fuzz targets of the builds above find these mistakes.
 With Apple's clang, the test programs of the `host` preset use about 7% more processor time with the checks than without (measured on the desktop).
 
 `tests/unit/core/library_checks_test.cpp` makes each mistake and expects the library's report.
@@ -176,7 +176,7 @@ Four checks use every processor for minutes: the Linux check, the two clang-tidy
 When two of them start together from two checkouts of the repository on one machine, each takes twice as long, and when several people or programs work on one machine, that happens all the time.
 So each of the four waits for its turn before it starts.
 `tools/queued` grants the machine to one command at a time, in the order the commands arrived, whichever checkout each was started from.
-`tools/linux-check.sh`, `tools/check-tidy.sh`, `tools/check-firmware-tidy.py` and `tools/fuzz.py` all run through it.
+`tools/linux-check.sh`, `tools/check-tidy.sh`, `tools/check-firmware-tidy.py`, and `tools/fuzz.py` all run through it.
 
 A command that uses only a few processors does not need the machine to itself.
 It states how many it uses, `tools/queued --cores 2 COMMAND`, and shares the machine with other commands that state theirs, as long as their total is no more than the machine has.
@@ -321,17 +321,17 @@ A developer also runs it on their own computer for a minute after such a change.
 ## Two clang-tidy runs
 
 There are two clang-tidy runs because no single build compiles everything.
-The host run covers the portable parts, the desktop port with its window, the tools and the tests, and it leaves out the Clang Static Analyzer for the tests (`tests/.clang-tidy` explains why).
+The host run covers the portable parts, the desktop port with its window, the tools, and the tests, and it leaves out the Clang Static Analyzer for the tests (`tests/.clang-tidy` explains why).
 The firmware run covers the device code under `hw/` and `app/firmware`, which nothing else checks, by translating the firmware's GCC compile commands into ones clang can use.
 
 The firmware run examines what one build compiles: the code of that build's board, which is why CI runs the check on a build for each board.
 Builds for one chip compile the portable parts with the same options.
-So CI's run examines those parts in one build for each chip (the X4 and X3's, the T5's and the Metalio E-Ink 4 Plus's), and passes `--device-only` for the other four, which examines the device code alone.
+So CI's run examines those parts in one build for each chip (the X4 and X3's, the T5's, and the Metalio E-Ink 4 Plus's), and passes `--device-only` for the other four, which examines the device code alone.
 With that option, the script fails if a portable file is compiled with a definition of the project's own that the other builds may not have, such as one for a board or a switch.
 Some files of `app/firmware/main` are only in a build with a switch that CI does not build ([Building](building.md)).
-The script examines six of them in every build, as if the build compiled them: the crash test, the partition, window and gray checks, the book tour's commands and the responsiveness measurements.
-When the script supplies a compile command for the responsiveness test, it removes the illustrated, runtime and mixed reader trials' card path overrides so that the test checks its own isolated paths.
-It cannot do so for `font_stream.cpp`, `glyph_trial.cpp`, `paragraph_check.cpp` and `render_check.cpp`, which need FreeType's headers, because only the builds with their switches download FreeType.
+The script examines six of them in every build, as if the build compiled them: the crash test, the partition, window, and gray checks, the book tour's commands, and the responsiveness measurements.
+When the script supplies a compile command for the responsiveness test, it removes the illustrated, runtime, and mixed reader trials' card path overrides so that the test checks its own isolated paths.
+It cannot do so for `font_stream.cpp`, `glyph_trial.cpp`, `paragraph_check.cpp`, and `render_check.cpp`, which need FreeType's headers, because only the builds with their switches download FreeType.
 Its last lines name every file of that folder that it did not examine.
 No CI job compiles any of these ten files, and no CI job compiles or examines the lines that such a switch selects inside another file.
 So after a change to that code, build the firmware with the switch, and run the script on that build.
@@ -350,7 +350,7 @@ A file that needs an include although it names nothing from it marks the line `/
 
 ## The panels' drivers
 
-`panel_tests` compiles the drivers that switch a panel's high voltages as the firmware does, and runs them on the desktop: the T5's, the PaperS3's, the Metalio E-Ink 4 Plus's, the Eegoread A4's and the X3's, the driver that the last two share, and the refresh task that the first three share.
+`panel_tests` compiles the drivers that switch a panel's high voltages as the firmware does, and runs them on the desktop: the T5's, the PaperS3's, the Metalio E-Ink 4 Plus's, the Eegoread A4's, and the X3's, the driver that the last two share, and the refresh task that the first three share.
 It also runs the T5's first light and the Metalio's measurement of VCOM.
 `panel_tests` also compiles the PaperS3's power port, and checks that it holds the power-off line through light sleep, when it measures USB power and what it answers after a measurement that fails, and the pulses that switch the board off.
 It compiles the power ports and front lights of the T5 and the Metalio E-Ink 4 Plus too, and checks that the light goes on while the chip sleeps, and that it leaves nothing on in sleep once it is off.
@@ -361,7 +361,7 @@ It also checks that the Metalio E-Ink 4's port confirms that the device is on it
 It compiles the driver of the BQ27220 battery gauge and the X3's power port, and checks each value that the driver reads, and that it reports no current or charge when one of the values is missing.
 It runs the Eegoread A4's input over a model of its touch controller, and checks that a finger wakes the chip from light sleep, reaches the application, and keeps the chip awake until it lifts.
 Small headers stand in for the parts of ESP-IDF that these drivers call (`tests/support/panel_idf/`).
-Behind them is a model of a clock, pins, buses and tasks (`idf_model.h`), and each test puts a model of the panel's power chip or controller behind that.
+Behind them is a model of a clock, pins, buses, and tasks (`idf_model.h`), and each test puts a model of the panel's power chip or controller behind that.
 Time in the model is a number, and one task runs at a time until it waits, so every run goes the same way, and the tests show nothing about two cores.
 They show the order of what a driver sends and what it does when a part does not answer, and not what the parts then do.
 They are a separate test program because the stand-ins define functions that the desktop port defines as well.
@@ -369,9 +369,9 @@ No firmware is built with MSVC, so MSVC does not build them.
 
 ## The inputs, and sleep on the Metalio E-Ink 4 Plus
 
-`port_tests` compiles the inputs of the Metalio E-Ink 4 Plus, the PaperS3 and the T5, and the power port of the Metalio E-Ink 4 Plus, as the firmware compiles them, and runs them on the desktop.
+`port_tests` compiles the inputs of the Metalio E-Ink 4 Plus, the PaperS3, and the T5, and the power port of the Metalio E-Ink 4 Plus, as the firmware compiles them, and runs them on the desktop.
 Small headers stand in for the parts of ESP-IDF that this code calls (`tests/support/port_idf/`).
-Behind them is a model of a board: the parts on its I2C bus, its pins, its timers and its clock (`port_model.h`).
+Behind them is a model of a board: the parts on its I2C bus, its pins, its timers, and its clock (`port_model.h`).
 A test makes a part stop answering, or start late, and checks what the port or the input then does.
 On a device, a wake from sleep restarts the chip, so the tests of the Metalio E-Ink 4 Plus's sleep are GoogleTest death tests: the restart ends the program, and the test reads what led to it.
 The model runs the timers in the test's own thread, so it shows nothing about two cores.
@@ -435,7 +435,7 @@ The firmware with no switches must have a limit for each figure.
 For a build with switches that has no limits in the file, such as a device check, the script prints its figures, and the build passes.
 With `--require-limits`, such a build fails, and so does one that has a limit for only one of the figures.
 CI passes that option for every build of its matrix, so each of them needs its limits in the file.
-Without it, renaming a switch, changing a setting's default or misspelling a limit's switch would turn the check off for a build and fail nothing.
+Without it, renaming a switch, changing a setting's default, or misspelling a limit's switch would turn the check off for a build and fail nothing.
 
 A limit is the size rounded up to a whole step, plus one more step: 32 KB for the image and 2 KB for RAM.
 So a build has between one and two steps of room to grow before a change has to raise its limit again.
@@ -464,7 +464,7 @@ If the change needs more, raise the limit there, in the same pull request, so th
 ```
 
 `--report FILE` reads an existing report, and `--limits FILE` reads other limits.
-CTest's `e2e.CheckFirmwareSize` passes the script builds, reports and limits that the test makes itself, and needs no ESP-IDF.
+CTest's `e2e.CheckFirmwareSize` passes the script builds, reports, and limits that the test makes itself, and needs no ESP-IDF.
 
 ### The size of a class or a file's code
 
@@ -504,8 +504,8 @@ The function that sets up a check or a viewer (`checks/setup.h`, `reader/viewers
 `app/firmware/main/app_main.cpp` limits every class that those functions allocate this way to 128 KiB (`kMostInOnePiece`) with a `static_assert`, which the firmware's own compiler evaluates.
 Every firmware that CI builds compiles the bound, whichever build switch creates the class, so a class that grows past it fails the build before any device has to reject it.
 A check or a viewer that needs more allocates the rest from the heap in separate blocks.
-The book viewer allocates its glyphs, its paragraph setter's memory and the rest this way.
-The import check allocates its inflater's window and the working memory of its parser, its package reader, its table of rules and its importer.
+The book viewer allocates its glyphs, its paragraph setter's memory, and the rest this way.
+The import check allocates its inflater's window and the working memory of its parser, its package reader, its table of rules, and its importer.
 
 ## CI's Macs
 
@@ -521,7 +521,7 @@ Approve such a run only after reading what the pull request changes under `.gith
 
 The project's Mac runs one job at a time, while GitHub can run the four jobs in parallel when runners are available.
 Each job starts from a clean checkout, as on GitHub's runners.
-Whoever maintains the Mac installs its tools (CMake, Ninja, Python 3 and the LLVM that `tools/llvm-version` names), and a job cannot install them, because it runs as an account that cannot change Homebrew.
+Whoever maintains the Mac installs its tools (CMake, Ninja, Python 3, and the LLVM that `tools/llvm-version` names), and a job cannot install them, because it runs as an account that cannot change Homebrew.
 So a change to `tools/llvm-version` needs that LLVM installed there first, or the lint job fails and reports which one is missing.
 
 GitHub's runners are sometimes unavailable for long enough that a job waiting for one is canceled, and the run fails with it.
@@ -535,7 +535,7 @@ A pull request's run tests the merge of the pull request into `main` as `main` w
 When a push to `main` makes the pull request conflict, GitHub tells that run nothing, and the run would go on to the end, on the project's Mac among other runners, although the pull request cannot merge until someone pushes to it again.
 While a pull request conflicts, a push to it starts no run, so only a run that started before the conflict goes on.
 On every push to `main`, `.github/workflows/conflicts.yml` runs `tools/stop-conflicting-runs.py` on GitHub's own runner.
-The script cancels every unfinished run of each open pull request into `main` that conflicts with it, of `ci.yml`, `fuzz.yml` or any other workflow.
+The script cancels every unfinished run of each open pull request into `main` that conflicts with it, of `ci.yml`, `fuzz.yml`, or any other workflow.
 GitHub works out whether a pull request conflicts only when something asks (the pull request's page, `gh`, the API), and answers that it does not know until it has.
 So the script asks about every open pull request, then asks again every six seconds about each one that GitHub has not answered, for at most 20 rounds, about two minutes.
 It leaves alone a pull request that GitHub has still not answered then.
@@ -562,7 +562,7 @@ This is the output of one run:
 
 ## CI's compiler cache
 
-The host, window, threads and firmware builds in `ci.yml` use `ccache` (see [Building](building.md#reusing-compiled-files)).
+The host, window, threads, and firmware builds in `ci.yml` use `ccache` (see [Building](building.md#reusing-compiled-files)).
 The lint job still checks every source file, and every build runs its usual tests and checks.
 On the project's Mac, the account that maintains Homebrew can install `ccache` once with `brew install ccache`.
 All presets on that runner share a 20 GB cache in `~/Library/Caches/biblionaut/ccache` across clean checkouts.
@@ -572,7 +572,7 @@ On GitHub's runners, each preset or board configuration saves under a distinct k
 A job looks for today's snapshot, then the newest one for that configuration on the same system and processor architecture.
 If neither exists, `host` and `window` can start with one another's debug objects.
 Firmware jobs try the other configuration for the same board, then any board with the same chip.
-Each job restores at most one snapshot, and `ccache` checks the compiler, flags and inputs of each compilation before reusing it.
+Each job restores at most one snapshot, and `ccache` checks the compiler, flags, and inputs of each compilation before reusing it.
 The limits are 512 MB per host preset and 192 MB per firmware configuration.
 
 Pushes to `main` refresh the snapshots at most once per UTC day.
@@ -584,7 +584,7 @@ Forks and merge groups restore snapshots only.
 1. Open a pull request from a branch in this repository and let CI finish.
 2. In Actions, rerun all jobs on that same commit, or run `gh run rerun RUN_ID`.
 3. Compare each build's `ccache` section in the two job summaries.
-   Check which snapshot it started with, how many compiler calls were cacheable and how many hit.
+   Check which snapshot it started with, how many compiler calls were cacheable, and how many hit.
    Compare the total time including restore and save with a similar uncached run.
    A snapshot match alone does not show that any object was reused.
 4. Push a small change to one source file and check that the affected builds compile it while reusing unchanged objects.
@@ -620,19 +620,19 @@ On an Apple silicon Mac, emulation affects the timings, so measure speed on GitH
 
 A pull request changing the image inputs builds the image and checks the Eegoread A4, which exercises the SPARC assembler as well as the device compiler.
 It publishes nothing.
-After merging, run `gh workflow run firmware-image.yml --ref main` to build, check and publish a trial under `ghcr.io/OWNER/biblionaut-ci-firmware:trial`.
+After merging, run `gh workflow run firmware-image.yml --ref main` to build, check, and publish a trial under `ghcr.io/OWNER/biblionaut-ci-firmware:trial`.
 The workflow needs permission to write GitHub Packages.
 To also refresh it when its inputs change on main and every Monday, set the repository variable `PUBLISH_FIRMWARE_IMAGE` to `true`.
 Leave it unset for manual publication only.
 
-Three fresh runners pull the published digest, one for the X4 and X3 pair, one for the Eegoread A4 and one for the Metalio E-Ink 4 Plus.
-Each runs the corresponding default build and its FatFS, exception, clang-tidy and size checks.
+Three fresh runners pull the published digest, one for the X4 and X3 pair, one for the Eegoread A4, and one for the Metalio E-Ink 4 Plus.
+Each runs the corresponding default build and its FatFS, exception, clang-tidy, and size checks.
 The job summary gives pull time and total time including the build and checks, alongside the corresponding successful `ci.yml` job for the same commit on main when available.
 A missing or unfinished baseline leaves just the trial measurements.
 Rerun just the benchmark jobs to sample more runners with the same digest.
 The summary subtracts the cold pull time, including registry login, from the existing setup time.
 A negative saving means the runner took longer to fetch the image.
-The baseline adds the durations of the firmware prerequisite, SDK restore and installation, assembler and clang-tidy installation steps.
+The baseline adds the durations of the firmware prerequisite, SDK restore and installation, assembler, and clang-tidy installation steps.
 Compare the totals from setup through the last size check as well, excluding queue time and the project downloads common to both.
 The trial starts with an empty compiler cache.
 If the existing job reuses compiled objects, compare the setup times separately and treat the totals as different workloads.
@@ -653,7 +653,7 @@ ESP-IDF, which `tools/setup-idf.sh` clones, is pinned by its release and by the 
 A tag can be moved to another commit, so the script checks the commit of what it cloned before it fetches the submodules or runs anything from the clone, and installs nothing from any other commit.
 CTest's `e2e.SetupIdf` runs the script against a repository that the test makes in place of ESP-IDF's.
 FreeType's pin is in `third_party/freetype/version.cmake`, which the host build and the render check's firmware build both read.
-`tools/check-deps.py` compares the pins for expat, FreeType, SDL, zlib, GoogleTest, ESP-IDF, Windows ccache and the GSLX680 touch program with their newest releases on GitHub.
+`tools/check-deps.py` compares the pins for expat, FreeType, SDL, zlib, GoogleTest, ESP-IDF, Windows ccache, and the GSLX680 touch program with their newest releases on GitHub.
 The one that matters most is expat, since the firmware parses every book's XML with it, and its releases fix faults that a file can trigger.
 The newest release is the highest version among a project's releases that are neither drafts nor pre-releases.
 It is not the one GitHub calls latest, because a project such as ESP-IDF publishes releases of an older line after those of a newer one.
@@ -694,7 +694,7 @@ The rest are scripts for the macOS and Linux shells, and run in WSL, in a separa
 | Both builds as CI's Linux jobs run them | WSL, where they run directly, not in Docker: `cmake --preset host && cmake --build --preset host && ctest --preset host`, and the same with `host-release` |
 | Constructs the portable parts may not use, and the checks of the documents | Either: `python tools/check-banned.py`, `python tools/check-docs.py` |
 | Formatting, and clang-tidy on the host build | WSL: `tools/check-format.sh`, `tools/check-tidy.sh` |
-| The firmware build and its checks | WSL: `tools/idf build`, then `tools/check-fatfs.py`, `tools/check-firmware-symbols.sh`, `tools/check-firmware-tidy.py` and `tools/check-firmware-size.py` |
+| The firmware build and its checks | WSL: `tools/idf build`, then `tools/check-fatfs.py`, `tools/check-firmware-symbols.sh`, `tools/check-firmware-tidy.py`, and `tools/check-firmware-size.py` |
 | Fuzzing | WSL: `tools/fuzz.py` |
 
 To check a change in the other clone, commit it in the clone where you made it and bring the commit across ([In WSL](building.md#in-wsl)).

@@ -1,7 +1,7 @@
 # The line breaker
 
 `layout/line_breaker.h` chooses where the lines of a paragraph end.
-It uses no other piece of `layout`, and it does not work with text, fonts or pixels.
+It uses no other piece of `layout`, and it does not work with text, fonts, or pixels.
 The caller passes a paragraph as a sequence of items, each with a width in whatever unit the caller measures in:
 
 - boxes, which the breaker never breaks;
@@ -62,5 +62,5 @@ Every call in those tests must stay within the work one call may do.
 The tests build one paragraph for that check alone: a first line that is exactly full, followed by more break points than there are nodes, all within one line's width.
 With 256 nodes, its most expensive call visits 33,154 nodes, which is within an eighth of the bound.
 The most expensive call for a generated paragraph of ordinary shape visits 2,600 to 10,400 nodes.
-The tests generate another 400 paragraphs to be awkward, with boxes of zero width, boxes wider than any line, spaces of zero width and breaks at every penalty, in 32 to 300 nodes.
+The tests generate another 400 paragraphs to be awkward, with boxes of zero width, boxes wider than any line, spaces of zero width, and breaks at every penalty, in 32 to 300 nodes.
 Half of them have a caller that requests lines early.

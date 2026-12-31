@@ -37,7 +37,7 @@ The index has no entries until it is complete.
 
 The unit tests (`tests/unit/epub/contents_index_test.cpp`) write bundles with tables of contents and check that:
 
-- an entry's depth, document, id and label are the ones written, and a label longer than the caller's memory is read as far as it fits;
+- an entry's depth, document, id, and label are the ones written, and a label longer than the caller's memory is read as far as it fits;
 - in tables of as many entries as the index keeps positions for, of one more, and of 2,000, every entry reads as written: in order, backward, and in an order that jumps about the table;
 - `Read()` reads the starts of no more entries than `MostEntriesFor()` states, counted as reads of storage;
 - `Nearest()` finds the right entry for a document with entries, for one with none, for one before every entry, and for one that the contents list out of order;

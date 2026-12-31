@@ -1,23 +1,23 @@
 # Reading statistics
 
-`BookViewer::Statistics()` reports estimated reading time in microseconds, pages and characters for the open book and the session.
+`BookViewer::Statistics()` reports estimated reading time in microseconds, pages, and characters for the open book and the session.
 It includes the time so far on the current page.
 Asking twice leaves the counters unchanged.
 The viewer saves book and lifetime totals on the card and keeps the session in memory.
-The [book menu](book-menu.md#reading-statistics) shows reading time and pages for each, along with the open book's progress, speed and estimated time left.
+The [book menu](book-menu.md#reading-statistics) shows reading time and pages for each, along with the open book's progress, speed, and estimated time left.
 
 The [Stats tab](screens.md#library-statistics) beside the library shows the lifetime and session totals without requiring an open book.
-It also shows daily history, the goal and streaks when the device has a valid local date.
+It also shows daily history, the goal, and streaks when the device has a valid local date.
 Opening the tab loads any missing shared records through the shelf, including the usual recovery of an interrupted finish.
 It never scans the book files to add their totals.
 Browsing the rows uses the same paused counters as the book menu.
 
 ## Where the work happens
 
-- `ReadingStats` tracks page visits, book totals and the session.
+- `ReadingStats` tracks page visits, book totals, and the session.
   It gives `ReadingCalendar` the same capped interval when displaying a running visit and when crediting it.
 - `ReadingCalendar` assigns intervals to local dates and tracks the daily goal and streaks.
-- `StatsStore` reads the generation, coordinates recovery and writes all three record types using one shared buffer.
+- `StatsStore` reads the generation, coordinates recovery, and writes all three record types using one shared buffer.
   The shelf supplies the card and the current book name.
 - `reader/src/book_menu_stats.cpp` formats rows for both menus and handles the book menu’s goal and reset choices.
 
@@ -26,7 +26,7 @@ Browsing the rows uses the same paused counters as the book menu.
 A visit begins when the panel finishes showing a book page.
 A page drawn ahead or skipped on the way to another page earns no time.
 The viewer pauses the visit at the press that requests a turn or opens the menu.
-This excludes time spent preparing the next page, waiting for a refresh, using menus or browsing the library.
+This excludes time spent preparing the next page, waiting for a refresh, using menus, or browsing the library.
 A canceled turn or a redraw of the same chapter and page boundaries resumes the visit with the time already spent.
 A return after reading another page starts a new visit.
 Sleep ends the visit.
@@ -45,7 +45,7 @@ The upper limit bounds the time a page can earn when someone sets the device dow
 Neither limit needs a timer to wake the device.
 The viewer uses the monotonic clock and writes nothing just because time passes.
 
-## Pages, characters and pace
+## Pages, characters, and pace
 
 Each visit that earns time counts as one page, including a reread.
 The [page drawer](page-drawer.md) supplies the characters in the page's lines even when the viewer hides the footer.
@@ -53,7 +53,7 @@ The totals describe the text shown and can count the same passage more than once
 
 The pace counters pair characters with time for completed visits that meet both limits and end with a [single turn forward](page-route.md) to another book page.
 A turn from the last page of one chapter to the first page of the next qualifies.
-A backward turn, a chapter or contents jump, skipped pages and a page without characters supply no sample.
+A backward turn, a chapter or contents jump, skipped pages, and a page without characters supply no sample.
 Until a qualifying turn, both pace counters are zero.
 
 ## Speed and time left
@@ -79,7 +79,7 @@ The menu rounds time left to the nearest minute, shows **<1 min** for a shorter 
 ## Daily reading
 
 With a [wall clock](wall-clock.md) that knows the local date, the [book menu](book-menu.md#daily-reading) offers a daily time goal and a weekly view of reading across books.
-Choose **Last 30 days** there or in the library’s **Stats** tab to see total time, days read and a row for each date.
+Choose **Last 30 days** there or in the library’s **Stats** tab to see total time, days read, and a row for each date.
 The rolling period includes today and the previous 29 local dates, stopping at 1 January 2000.
 Dates without a recorded time show zero, including dates missing from an older card.
 The reader can change the goal or turn it off without changing the recorded times.
@@ -108,7 +108,7 @@ The last seven days include today and the six dates before it.
 Any credited time on a date counts as a day read, independently of the goal.
 The current streak ends on today or yesterday.
 A full missed day breaks it.
-The viewer keeps the last date read, the run ending on that date and the longest run.
+The viewer keeps the last date read, the run ending on that date, and the longest run.
 On older cards the seven saved dates seed these figures.
 Moving the clock back within a run keeps the part through today, even when it spans more than a week.
 Moving it back before that run starts a new count from the available dates through today.
@@ -131,12 +131,12 @@ Saving another book excludes that pending finish.
 
 ## Memory
 
-On the X3 and X4, `ReadingStats` takes 1,000 bytes in the viewer, including the lifetime totals, 30 dates and four books.
-The [shelf](book-shelf.md) uses the same space for the daily file, the lifetime file, a book's statistics and its reading position.
-The session covers all books since startup, the last card retry or the last reset of all history.
+On the X3 and X4, `ReadingStats` takes 1,000 bytes in the viewer, including the lifetime totals, 30 dates, and four books.
+The [shelf](book-shelf.md) uses the same space for the daily file, the lifetime file, a book's statistics, and its reading position.
+The session covers all books since startup, the last card retry, or the last reset of all history.
 Past sessions can contribute to book totals and daily history.
 The viewer keeps totals for the four most recently opened books in memory and reads the others from the card when they open.
-It matches a book in memory by the hash of its filename, its EPUB size and the checksum of its ZIP directory.
+It matches a book in memory by the hash of its filename, its EPUB size, and the checksum of its ZIP directory.
 Renaming the EPUB can start a separate count.
 Replacing an EPUB with another of a different size or directory checksum starts a new count.
 
@@ -147,7 +147,7 @@ The viewer writes the place and settings first.
 Statistics have no deadline of their own and never keep an idle reader awake.
 If power fails, any reading since the last successful save can be lost.
 
-Leaving for the library, changing books and going to sleep also save changed totals.
+Leaving for the library, changing books, and going to sleep also save changed totals.
 These saves include the current visit even if the reading position stayed the same.
 Returning from the library resumes the visit.
 The next save replaces the earlier snapshot, so the visit counts once.
@@ -156,7 +156,7 @@ A tour neither reads nor writes statistics.
 After a read error, the viewer keeps new activity in memory and tries to read the file again before saving.
 Only once it knows the previous totals can it add the new activity and write the result.
 A failed write leaves the totals in memory for the next save attempt.
-A restart, a card retry or opening enough other books to evict the book discards any unsaved activity.
+A restart, a card retry, or opening enough other books to evict the book discards any unsaved activity.
 The shelf logs errors and lets reading and sleep continue.
 
 ## Resetting statistics
@@ -168,7 +168,7 @@ This partial page supplies no pace sample.
 The session and lifetime totals keep the whole visit.
 
 Clearing all history writes a new lifetime slot with zero totals and the next generation number.
-The first successful write commits the reset and clears the cached books, session, current visit time, dates and streaks.
+The first successful write commits the reset and clears the cached books, session, current visit time, dates, and streaks.
 The viewer then writes the same generation to the other slot so either sector can recover the reset.
 If the second write fails, the reset has already taken effect and the menu offers a retry before reporting success.
 It reads the generation before using any book or daily figures and ignores figures from older generations.
@@ -211,7 +211,7 @@ The table gives the byte offsets of the little-endian fields in each slot.
 ### The lifetime file
 
 The file `lifetime` uses the same two slots with magic `BNRL` and version 1.
-Offsets 12, 20 and 28 hold eight bytes each for credited microseconds, pages and books finished.
+Offsets 12, 20, and 28 hold eight bytes each for credited microseconds, pages, and books finished.
 A slot that adds a finish stores the EPUB size and directory checksum as four bytes each at 36 and 40.
 Byte 44 gives the length of the EPUB filename at 92, up to 255 bytes.
 A zero length, including on older cards, means no finish to check.
@@ -252,13 +252,13 @@ Each save also writes the newest date for each of the seven old positions in the
 If older firmware saves the daily file, its new slot retains only the shorter history.
 
 Day 1 is 1 January 2000 and day 0 marks an empty record.
-The reader skips records with an invalid day, a day in the wrong position or more than 24 hours of reading.
+The reader skips records with an invalid day, a day in the wrong position, or more than 24 hours of reading.
 A goal outside the choices defaults to Off.
 
 ## Tests
 
 After a host build, run `build/host/tests/reader_tests --gtest_filter='ReadingStats.*:BookViewer.ReadingStat*:BookMenu.*:BookProgress.*'`.
-The tests advance a simulated clock and check both time limits, repeated reads, navigation, redraws, menus, sleep, tours and book changes.
+The tests advance a simulated clock and check both time limits, repeated reads, navigation, redraws, menus, sleep, tours, and book changes.
 They check the figures on screen after a restart and while the next page is being prepared.
-They split a capped visit at midnight, pause before a visit qualifies, change a goal without turning a page and simulate a missing or unset clock.
-They also check restarts, a replaced EPUB, eviction, read and sync failures and a simulated loss of power during a sector write.
+They split a capped visit at midnight, pause before a visit qualifies, change a goal without turning a page, and simulate a missing or unset clock.
+They also check restarts, a replaced EPUB, eviction, read and sync failures, and a simulated loss of power during a sector write.

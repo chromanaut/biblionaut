@@ -6,13 +6,13 @@ Look inside it for these spans.
 
 | Span | Work measured |
 | --- | --- |
-| `viewer_open`, `viewer_seek`, `viewer_page` | Opening, finding a place and laying out a page |
+| `viewer_open`, `viewer_seek`, `viewer_page` | Opening, finding a place, and laying out a page |
 | `viewer_draw`, `viewer_pictures` | Drawing the page and decoding its pictures |
 | `viewer_panel` | A call to advance the panel, including a poll that finds it busy |
 | `viewer_layout_ahead`, `viewer_layout_before`, `viewer_draw_ahead`, `viewer_count` | Preparing nearby pages and counting pages |
 | `viewer_load_count`, `viewer_save_count` | One step of a chapter count lookup or save |
 | `viewer_import`, `viewer_import_ahead` | Foreground and background import work |
-| `viewer_save`, `viewer_sleep`, `viewer_contents` | Saving a place, preparing for sleep and reading the contents |
+| `viewer_save`, `viewer_sleep`, `viewer_contents` | Saving a place, preparing for sleep, and reading the contents |
 
 A span covers one visit, including any work to finish that phase.
 For example, several calls to lay out the page can fit into one visit.
@@ -22,7 +22,7 @@ Compare their positions on the timeline before adding times together.
 A panel poll can return quickly even when the display takes a long time to refresh.
 Use `press_to_refresh` and `press_to_shown` to measure what a reader experiences across turns.
 Compare a first visit and a return to the same chapter under the same reading choices.
-A one-sector hit takes three `viewer_load_count` visits to open the file, read the directory pair and read the record.
+A one-sector hit takes three `viewer_load_count` visits to open the file, read the directory pair, and read the record.
 A dense hit needs no `viewer_count` or `viewer_save_count` work.
 A sparse hit can still use `viewer_count` to find nearby starts.
 When a press interrupts a save, follow its remaining `viewer_save_count` spans across the screen change.
@@ -36,7 +36,7 @@ At trace level 3 the [page index](page-index.md) records the following spans.
 
 | Span | Work measured |
 | --- | --- |
-| `page_index_validate` | Check that the count is complete, belongs to the chapter and has valid starts |
+| `page_index_validate` | Check that the count is complete, belongs to the chapter, and has valid starts |
 | `page_index_open_update` | Try to open the index for update |
 | `page_index_make_directories` | Ensure the index folder exists, including any missing parents |
 | `page_index_create` | Create the index file |
@@ -49,7 +49,7 @@ The directory span alone does not tell you whether the directory already existed
 Use a known initial state to distinguish the two cases.
 The enclosing step also includes work such as building the path.
 
-Later steps can contain `sd_read`, `sd_write` or `sd_sync`.
+Later steps can contain `sd_read`, `sd_write`, or `sd_sync`.
 Sum the `viewer_save_count` durations to measure save work.
 Adding the nested durations again would count the same work twice.
 Check the enclosing `app_turn` for how long the loop went without another input poll.
@@ -61,7 +61,7 @@ Opening another book or changing the layout reuses that folder.
 
 These are median times in milliseconds from ten rounds on one X4, with a 20 MHz SD clock and 32 KiB clusters.
 The last column gives the range of first turns.
-The first turn includes the nested operations, path construction and other work in `app_turn`.
+The first turn includes the nested operations, path construction, and other work in `app_turn`.
 Validation took a median of 21 microseconds in each case.
 
 | Starting state | Open for update | Ensure folder | Create file | First turn | First turn range |
@@ -72,9 +72,9 @@ Validation took a median of 21 microseconds in each case.
 
 A temporary device check ran all three cases in order in one optimized (`-O2`) trace level 3 build.
 It used `PageIndex` with a separate folder under the existing `/.biblionaut` directory.
-Each round started without that folder, saved one chapter, saved the same chapter under another layout key and then saved the next chapter under the second key.
+Each round started without that folder, saved one chapter, saved the same chapter under another layout key, and then saved the next chapter under the second key.
 Each count had 13 page starts in a 51-chapter spine.
-The check looked up each missing count, saved it one step per turn, reloaded it and checked the total.
+The check looked up each missing count, saved it one step per turn, reloaded it, and checked the total.
 It removed both test files and the test folder after each round.
 All 30 counts reloaded and the trace reported no losses.
 
@@ -86,8 +86,8 @@ They do not measure button latency.
 
 ### Repeating the comparison
 
-Use a scratch card with the reader folder already present, a font image with a [layout checksum](fonts.md) and a book with several short chapters.
-Keep the firmware, book, card and text settings fixed except for the layout change below.
+Use a scratch card with the reader folder already present, a font image with a [layout checksum](fonts.md), and a book with several short chapters.
+Keep the firmware, book, card, and text settings fixed except for the layout change below.
 Let each chapter finish counting and saving before moving on.
 
 1. Start with no `/.biblionaut/page-counts` folder on the scratch card and open a chapter.

@@ -5,7 +5,7 @@ The test expects the first two visible EPUBs in `/books` to be `01a.epub` and `0
 The 20-cycle card also works.
 Use the default Noto fonts and an 8 px margin.
 The firmware checks both filenames and sizes before preparing the card.
-It uses `/.biblionaut/test-places`, `/.biblionaut/test-stats` and `/.biblionaut/test-settings` for reading positions, statistics and settings.
+It uses `/.biblionaut/test-places`, `/.biblionaut/test-stats`, and `/.biblionaut/test-settings` for reading positions, statistics, and settings.
 
 Follow the [X4 installation instructions](building.md#install-the-reader-on-an-x4-or-x3) for the toolchain and fonts.
 This command replaces the application on the registered X4.
@@ -16,9 +16,9 @@ tools/idf --device x4 -DBN_BOOK_VIEWER=ON -DBN_BOOK_TOUR=OFF -DBN_BOOK_RESPONSIV
 
 ## Comparing devices
 
-The same runner works on the X4, X3, T5, PaperS3, Metalio E-Ink 4, Eegoread A4 and A4 Lite.
+The same runner works on the X4, X3, T5, PaperS3, Metalio E-Ink 4, Eegoread A4, and A4 Lite.
 The command and file names still accept the original X4 workflow.
-The firmware announces the board, queued turn wait and fast book selection setting before it accepts a request.
+The firmware announces the board, queued turn wait, and fast book selection setting before it accepts a request.
 The runner checks the banner and device profile before sending any cache command.
 It records the settings in each trial and rejects mixed profiles in one report.
 Old plans without a device identify X4 captures.
@@ -49,13 +49,13 @@ tools/idf --board metalio4 -DBN_BOOK_VIEWER=ON -DBN_BOOK_TOUR=OFF -DBN_BOOK_RESP
 python tools/x4-responsiveness.py run COM9 --device metalio4 --case burst advance boundary switch --delay-us 120000 --out build/metalio-control
 ```
 
-Repeat with `-DBN_REFRESH_TRIAL=both`, a fresh output directory and the same card, fonts and delay.
+Repeat with `-DBN_REFRESH_TRIAL=both`, a fresh output directory, and the same card, fonts, and delay.
 The `turns` and `books` settings isolate the two effects.
 With an empty setting, only the X4 enables them by default, and it alone also shows a page turned into another chapter with a fast refresh.
 The report calls that policy `default`.
 To measure what the fast refresh saves at a chapter, compare the `boundary` case of an X4 firmware built with an empty setting with one built with `both`.
 Clear the cached trial with `-DBN_REFRESH_TRIAL=` when returning to regular firmware.
-Compare the reported refresh sequences, pictures, power-offs and final action times.
+Compare the reported refresh sequences, pictures, power-offs, and final action times.
 Inspect residual images after returning from the library and check idle power on each physical panel before changing a default.
 
 ### T5 baseline
@@ -103,7 +103,7 @@ Only this build replaces physical input with timed events.
 A USB reset opens a command window before the reader starts.
 After `BN-RESP ready`, the host sends a line such as `BN-RESP cold reverse 50000` ending in LF.
 No command leaves the device idle.
-A cold request clears the first book's bundle, counts and pictures, plus the second book's for a switch.
+A cold request clears the first book's bundle, counts, and pictures, plus the second book's for a switch.
 Identical copies share pictures.
 A warm request reuses existing caches.
 Both start with fresh test settings and positions except for the paired wake check.
@@ -123,7 +123,7 @@ The firmware reports its largest timer delay separately from [application dispat
 | `reverse` | Advance once more before arming, then return to the first text page. |
 | `burst` | Press Down twice and Up twice at 40 ms intervals, ending where the burst began. |
 | `switch` | Open the menu, select Books, then choose the second book. |
-| `reflow` | Open Text through the menu, decrease the size and return to the same text. |
+| `reflow` | Open Text through the menu, decrease the size, and return to the same text. |
 | `sleep` | Hold Power and verify the saved position on the next boot. |
 
 For menu scenarios the opening press is the interruption.
@@ -143,25 +143,25 @@ python tools/x4-responsiveness.py run COM3 --out build/responses
 python tools/x4-responsiveness.py check build/responses
 ```
 
-The runner resets the reader for each trial and pairs a cold trial with a warm one at 50, 120 and 200 ms.
-Use `--case reverse burst`, `--delay-us 50000`, `--repeat 5` or `--state cold` to change the plan.
+The runner resets the reader for each trial and pairs a cold trial with a warm one at 50, 120, and 200 ms.
+Use `--case reverse burst`, `--delay-us 50000`, `--repeat 5`, or `--state cold` to change the plan.
 Use `--state warm` only after priming the corresponding books.
 The runner checks that the requested bundles were present or missing.
 A warm bundle can still have chapters left to import.
 Use `--decoder PATH` with either command to select a different host build.
 
-The directory contains the plan, one subdirectory per reset, a Markdown report and a JSON summary.
-Each capture includes the serial bytes, the selected boot, the decoded timeline and text, decoder diagnostics, slow turns and heap transitions.
+The directory contains the plan, one subdirectory per reset, a Markdown report, and a JSON summary.
+Each capture includes the serial bytes, the selected boot, the decoded timeline and text, decoder diagnostics, slow turns, and heap transitions.
 The check command rebuilds the report from captured boots without opening a port.
 A failed trial stops the run and leaves its evidence on disk.
-Missing presses, unexpected page sequences, lost trace records and incomplete memory recovery invalidate a trial.
+Missing presses, unexpected page sequences, lost trace records, and incomplete memory recovery invalidate a trial.
 The test firmware samples trace and stream losses at completion, or before arming sleep, so a warm run can finish before the first five-second metrics report.
-The fixed page offsets are specific to the fixture, fonts, settings and layout.
+The fixed page offsets are specific to the fixture, fonts, settings, and layout.
 
 ## Queued page turns
 
 The navigation cases are opt-in so earlier run plans and the default seven scenarios still work.
-Use the same two books, fonts and settings as above.
+Use the same two books, fonts, and settings as above.
 
 ```sh
 python tools/x4-responsiveness.py run COM9 --case advance retreat rock paced boundary cover --delay-us 120000 --out build/turns
@@ -170,7 +170,7 @@ python tools/x4-responsiveness.py check build/turns
 
 | Case | Presses and expected result |
 | --- | --- |
-| `advance` | Down reaches the last text page in chapter 2 after five presses on the T5, PaperS3 or either A4, or six on the other readers. |
+| `advance` | Down reaches the last text page in chapter 2 after five presses on the T5, PaperS3, or either A4, or six on the other readers. |
 | `retreat` | Visit each page first, then press Up from rest the same number of times to return to the first. |
 | `rock` | Down, Up, Down, Up at 40 ms intervals return to the first text page. |
 | `paced` | The same presses at 300 ms intervals. On the X4 the last pair cancels while the first return refresh is running. |
@@ -178,7 +178,7 @@ python tools/x4-responsiveness.py check build/turns
 | `follow` | Down, Up, then Down 30 ms after the return page is shown. Checks the cost of preparing the next page after a reversal. |
 | `cover` | Down, Up, Up returns to the illustrated cover and checks that its picture came from the cache. |
 
-Each case checks every dispatch, the intervening pages and the final position.
+Each case checks every dispatch, the intervening pages, and the final position.
 On the X4 only the last press of `retreat` has its own refresh.
 Faster panels can show more intermediate pages.
 Each shown page must match the position reached by the presses up to that point.
@@ -225,16 +225,16 @@ It holds the remaining 24 until reset.
 This puts small live allocations on the heap during normal use.
 It does not control the addresses the allocator chooses or simulate a failed reservation.
 
-A pressure trial requires a workspace reservation, a successful EPUB directory check for each fixture and no rejected heap requests or failed importer allocations.
+A pressure trial requires a workspace reservation, a successful EPUB directory check for each fixture, and no rejected heap requests or failed importer allocations.
 The runner reads the decoded serial text as well as the timeline because the allocator reports individual failures directly to the console.
 It rejects any reported flash mapping pool refusal.
 Each trial needs a pool sample except the short wake boot, which can finish before the first periodic metrics report.
-On the T5, PaperS3, Metalio E-Ink 4 and both A4s, the importer can pause beside the reader in PSRAM.
+On the T5, PaperS3, Metalio E-Ink 4, and both A4s, the importer can pause beside the reader in PSRAM.
 A pause can leave page memory in place, so there may be no restoration time.
 The runner checks the heap and PSRAM summaries separately and rejects any incomplete restoration.
 These devices do not have the C3 mapping pool, so the runner rejects `--pressure` for them.
 
-The plan preserves pressure mode for replay, and the report lists the reserved bytes, held blocks and checks for each boot.
+The plan preserves pressure mode for replay, and the report lists the reserved bytes, held blocks, and checks for each boot.
 Regular runs still report recovered allocation failures so that comparisons with older firmware remain possible.
 
 ## Reading the results
@@ -262,7 +262,7 @@ Compare trials with the same picture source and check the refresh mode.
 For a burst, the final Up has its own table in the report and a `reversal` object in the JSON.
 Dispatch ends when the application receives Up.
 Forward left measures the remaining wait for the first Down's shown marker.
-From then until the return refresh begins, the report separates panel power-off, restoring the old plane, page layout, drawing and writing the return picture.
+From then until the return refresh begins, the report separates panel power-off, restoring the old plane, page layout, drawing, and writing the return picture.
 A whole picture pass includes its strip writes.
 If spans overlap, the earlier span gets the shared time.
 On the T5 and PaperS3, the Power off column counts only the wait after the return refresh request.

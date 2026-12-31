@@ -1,10 +1,10 @@
 # Screen input
 
-`ui::ScreenInput` (`ui/screen_input.h`) tracks gestures on reading pages and menus and queues up to sixteen presses, taps or swipes in arrival order.
+`ui::ScreenInput` (`ui/screen_input.h`) tracks gestures on reading pages and menus and queues up to sixteen presses, taps, or swipes in arrival order.
 The [book viewer](book-viewer.md) decides when to take them and which page a press requests.
 The [menu](book-menu.md) interprets a touch using the controls it has shown.
 A screen names itself as it logs a touch (`ui::LogTouch()`), so each line says which screen took it.
-The [library](screens.md#the-library) has a `ScreenInput` of its own, in which its presses, taps and swipes wait for the panel.
+The [library](screens.md#the-library) has a `ScreenInput` of its own, in which its presses, taps, and swipes wait for the panel.
 It has no page to turn, so it uses neither `FollowEdge()` nor the taps of a reading page.
 
 ## Following a finger
@@ -37,11 +37,11 @@ A tap on a failed panel asks the viewer to restart it immediately.
 ## Waiting for the panel
 
 A full queue keeps its oldest presses and rejects the new one.
-A queued tap retains its coordinates until the viewer takes it for a page, passes it to the menu or hands it to the library.
+A queued tap retains its coordinates until the viewer takes it for a page, passes it to the menu, or hands it to the library.
 When a menu choice changes the items on the screen, the next tap waits for the new items to be shown.
 
 A swipe can reach the application as two contacts if tracking briefly breaks.
-When a swipe opens the menu, changes the list or goes Back, `ScreenInput` ignores a tap that landed before the new picture appeared.
+When a swipe opens the menu, changes the list, or goes Back, `ScreenInput` ignores a tap that landed before the new picture appeared.
 It compares the original landing time with `shownAtUs` from the first refresh, even if the finger lifted later.
 A tap at that instant or during the gray pass counts.
 Button presses and additional swipes still queue.
@@ -51,5 +51,5 @@ Clearing queued presses after a panel failure leaves a finger already on the edg
 
 ## Tests
 
-`tests/unit/ui/screen_input_test.cpp` covers wraparound, overflow, a swipe that ends in the menu, a missing lift and a finger still down during a panel failure.
-The viewer, library and shell tests check the resulting page, menu and library actions.
+`tests/unit/ui/screen_input_test.cpp` covers wraparound, overflow, a swipe that ends in the menu, a missing lift, and a finger still down during a panel failure.
+The viewer, library, and shell tests check the resulting page, menu, and library actions.

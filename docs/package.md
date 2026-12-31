@@ -6,21 +6,21 @@ The package file (the OPF) lists every file of the book and the order in which i
 `Package` reads them a piece at a time: the caller calls `Package::Begin`, then calls `Package::Step` until there is no more to do (`Package::Read` does both, for a tool or a test).
 When the reading is over, `Package` holds:
 
-- the title, the author and the language: for each, the first one that is not empty.
-  `Package` removes its leading and trailing spaces, tabs and line ends, and collapses each run of them inside it to one space;
+- the title, the author, and the language: for each, the first one that is not empty.
+  `Package` removes its leading and trailing spaces, tabs, and line ends, and collapses each run of them inside it to one space;
 - the identifier: the `dc:identifier` that the package names as its unique one (`unique-identifier`), if that one is not empty, and otherwise the first one that is not empty.
   It is the identifier that the world knows the book by, such as an ISBN or a UUID.
   Two books can have the same one, and a book need not have one;
 - the spine, which lists the documents in reading order, each with where the ZIP file's directory describes it, its kind, and whether the book counts it as part of the main flow of the text (`linear="no"` marks one that is not);
-- the entries of the cover picture, of the EPUB 3 table of contents (the nav document) and of the EPUB 2 table of contents (the NCX), where the book has them.
+- the entries of the cover picture, of the EPUB 3 table of contents (the nav document), and of the EPUB 2 table of contents (the NCX), where the book has them.
   `Package` finds the tables of contents, and `TocReader` reads them ([The table of contents](toc.md));
-- how many of the manifest's files are pictures (JPEG, PNG, GIF or SVG, by the media type that the manifest declares for them), and which of them a path is (`PictureOf()`): `Package` identifies a picture by its index among the pictures, in the manifest's order.
+- how many of the manifest's files are pictures (JPEG, PNG, GIF, or SVG, by the media type that the manifest declares for them), and which of them a path is (`PictureOf()`): `Package` identifies a picture by its index among the pictures, in the manifest's order.
   `Package` stores nothing more for this: `PictureOf()` computes the index when it is called, from the manifest's 16-byte records.
   Where the manifest lists a file more than once, `Package` counts the first of those entries that is a picture.
 
 A file's kind comes from the media type that the manifest declares for it (`MediaTypeOf()`).
 `Package` compares the type in any letter case, without the spaces around it and without parameters after it (`; charset=utf-8`), and knows the Open eBook types that EPUB 2 allows (`text/x-oeb1-document`, `text/x-oeb1-css`).
-An item that declares no media type has the kind that its file's name ends in (`MediaTypeOfPath()`: `.xhtml`, `.html` and `.htm` for a document), so that a chapter of such a book is still imported.
+An item that declares no media type has the kind that its file's name ends in (`MediaTypeOfPath()`: `.xhtml`, `.html`, and `.htm` for a document), so that a chapter of such a book is still imported.
 An item that declares any other type is of kind `other`, whatever its name ends in, and the importer imports nothing for a spine item of that kind.
 
 How it works:
@@ -34,7 +34,7 @@ How it works:
   Code that needs the entry reads it again with `ZipArchive::ReadEntry()` ([ZIP files](zip.md)), as the code that builds a book's bundle does ([The bundle](bundle.md#a-bundle-made-from-a-book)).
   From then on, the bundle holds each document's entry.
 - **It reads the ZIP directory once.**
-  After it has read the package, it reads every entry of the ZIP file in the file's own order, hashes the entry's name in the same way, and looks the hash up among the files it wants: the documents of the spine, the cover and the tables of contents.
+  After it has read the package, it reads every entry of the ZIP file in the file's own order, hashes the entry's name in the same way, and looks the hash up among the files it wants: the documents of the spine, the cover, and the tables of contents.
   For each entry, it compares the hash with the path of each document of the spine, and with those of the cover and the tables of contents, so an entry costs one walk of the spine, however many ids the manifest gives a file and however often the spine lists it.
   It stops when it has found them all.
   Looking each file up by name instead would read the directory again for every file, because a ZIP file's order is seldom the package's.
@@ -54,7 +54,7 @@ How it works:
   The tests check every step of every reading against the limit.
   `Package` also finds `container.xml` and the package file by walking the directory in such steps, and the second search starts where the first one stopped.
   It does not use the ZIP reader's `Find`, which keeps going until it has an answer.
-  Until the last step, the book's documents, cover and tables of contents are not available: the spine is empty.
+  Until the last step, the book's documents, cover, and tables of contents are not available: the spine is empty.
 - **Paths**: `Package` resolves a path in the package with `ResolveBookPath`, the function that resolves a link in the book.
   `ResolveBookPath` starts from the folder that holds the package file, or from the top of the book for a reference that begins with `/`, follows `..` and `.` (never above the top of the book), decodes `%20` and other percent escapes into bytes, and drops anything after a `#` or a `?`.
   A reference to something outside the book, such as an internet address, is not a file of the book, and `Package` leaves it out.
@@ -69,7 +69,7 @@ How it works:
   `Package` rejects a book that needs more than it has (`kNoMemory`).
   The caller also provides the parser's memory (`XmlParser`).
   Once the reading is over, the caller can have `Package` forget the records (`ForgetFiles()`).
-  Both blocks are then free for another use, and `Package` keeps what it holds in itself, such as the title, the language and the cover.
+  Both blocks are then free for another use, and `Package` keeps what it holds in itself, such as the title, the language, and the cover.
   `UseMemory()` gives `Package` memory to read the next book in.
   A caller that needs to look paths up without the package copies their hashes first (`CopyPathHashes()`), 6 bytes for each document and each picture, as `BookBundler` does for the bundle's table of paths ([Importing a chapter](chapter-import.md#where-a-path-leads)).
 - **Speed**: on an X4, opening a book and reading its package takes 26 to 301 ms a book, with a median of 43 ms (measured on the device).
@@ -95,19 +95,19 @@ How it works:
   After any of those, the spine is empty.
   The tests read every book in steps and check that each step makes at most five reads from storage, both for the books built to be awkward (five thousand entries, a megabyte of package file, a directory whose records lie 40 KB apart) and for the damaged ones.
 
-## The title, the author and the cover alone
+## The title, the author, and the cover alone
 
-`Begin()` with `PackageExtent::kNamesAndCover` reads only the title, the author and which file is the cover, for the [library's row](title-reader.md) of a book that has not been opened.
+`Begin()` with `PackageExtent::kNamesAndCover` reads only the title, the author, and which file is the cover, for the [library's row](title-reader.md) of a book that has not been opened.
 The reading keeps no file of the manifest.
 It counts the pictures as it passes them, keeps a hash of the cover's path, and then searches the ZIP directory for that one path, a bounded number of entries in each step.
-Each name is the one that a reading of the whole package gives, and so are the cover, its number among the pictures (`CoverPicture()`) and how many pictures there are.
+Each name is the one that a reading of the whole package gives, and so are the cover, its number among the pictures (`CoverPicture()`), and how many pictures there are.
 
 Such a reading needs no memory for the book's files, and the caller can pass the ZIP archive's own file for the entries, because the reading opens only two of them.
 It ends well for some files that a whole reading rejects: a package without a spine, and one that stops being valid XML after the metadata.
 Such a book has its title and its author, but may have no cover.
 It also has no cover where only the metadata names it and comes after the manifest, because the reading has then passed the file.
 The reading returns `kNotPackage` where the XML goes wrong before the end of the metadata, and `kUnreadable` where the storage fails.
-The language, the identifier and everything else that `Package` reports are not complete after it.
+The language, the identifier, and everything else that `Package` reports are not complete after it.
 
 ## On the desktop
 
@@ -141,7 +141,7 @@ memory: 224
 cost: packages_read=1 packages_failed=0 xml_documents=2 xml_failures=0 xml_stops=0 zip_finds=0 zip_records=16 sd_reads=2 sd_read_bytes=2504 sd_writes=0 sd_write_bytes=0 sd_syncs=0 sd_seeks=0 xml_memory=9536[8752..9536]
 ```
 
-A `-` for the author, the cover or any of the first lines means that the book has none.
+A `-` for the author, the cover, or any of the first lines means that the book has none.
 Each line of the spine starts with `+` for a document in the main flow of the text or `-` for a non-linear one, then shows its kind, then the name of its entry in the ZIP file, or `?` where the ZIP file has no such file.
 `unknown` (printed only when it is not zero) counts the documents that the spine named and the manifest lacks.
 `checksum` covers everything above it (`epub/package_digest.h`), and identifies each file by its entry rather than by its name.
@@ -151,10 +151,10 @@ A device's book check reports the same checksum for the same book, so the two ca
 (`zip_finds` counts searches by the ZIP reader's `Find`, which reading a package does not use: `Package` looks for its two files itself, a piece at a time.)
 `--memory` limits it to a block of that many bytes, as a device would.
 Without it, `bn-epub` uses the package memory of the device that `BN_DEVICE` names, in two blocks as the importer provides it, or a default when `BN_DEVICE` is not set ([Import memory budgets](memory-budgets.md)).
-`names` reads the title, the author and the cover alone, and prints those three lines and the cost.
+`names` reads the title, the author, and the cover alone, and prints those three lines and the cost.
 For a file that it cannot read as a book, `bn-epub` prints the reason and exits with 1.
 
 The unit tests state what `Package` should return for books written for them, in either version of EPUB and with their files in any order in the ZIP file, and for a package file with any one of its bits flipped or cut to any length.
 They read a book with its memory divided into two blocks at every place between two files, each block exactly as large as its records: the reading must be the same as in one block, and must fail with four bytes less in either.
 They also check that `BookPaths`, over a table at any alignment, gives each path the chapter and the picture that `Package` gave it, once `Package` has forgotten the files and its block is overwritten; that `Package` keeps everything else when it forgets them; and that it reads the next book in the memory that `UseMemory()` gives it.
-An end-to-end test (`tests/e2e/epub_tool.py`) builds books and compares `bn-epub` with a reading of them by Python's own XML parser and ZIP reader (`tests/e2e/reference/package.py`): the title, author, cover, tables of contents and every document of the spine must agree, and so must the title, the author and the cover read alone.
+An end-to-end test (`tests/e2e/epub_tool.py`) builds books and compares `bn-epub` with a reading of them by Python's own XML parser and ZIP reader (`tests/e2e/reference/package.py`): the title, author, cover, tables of contents, and every document of the spine must agree, and so must the title, the author, and the cover read alone.

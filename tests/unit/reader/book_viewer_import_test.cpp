@@ -17,6 +17,7 @@
 #include "epub/bundle.h"
 #include "epub/chapter_import.h"
 #include "epub/memory_budget.h"
+#include "job_fakes.h"
 #include "memory_fakes.h"
 #include "reader/book_importer.h"
 #include "reader/book_viewer.h"
@@ -41,6 +42,35 @@ using bn::test::viewer::SteppingClock;
 using State = BookViewer::State;
 
 // ---- Chapters not imported yet ----
+
+TEST(BookViewer, WaitsForTheImportWorkerAndCancelsItToSleep) {
+  bn::test::ControlledJobs worker;
+  worker.held = true;
+  worker.wakes = true;
+  Fixture fixture;
+  fixture.EpubBook("book", "/books/book.epub", 2, 1000, {0});
+  fixture.Start();
+  fixture.Settle();
+  fixture.viewer->UseImportJobs(worker);
+  fixture.Press(Button::kRight);
+  for (int turn = 0; turn < 1000 && worker.polls == 0; ++turn) {
+    fixture.display.busy = false;
+    fixture.viewer->Tick();
+  }
+  ASSERT_EQ(worker.polls, 1U) << fixture.AllLines();
+  EXPECT_FALSE(fixture.viewer->WorkWaiting());
+  EXPECT_FALSE(fixture.viewer->Idle());
+  worker.wakes = false;
+  EXPECT_TRUE(fixture.viewer->WorkWaiting());
+  fixture.viewer->Tick();
+  EXPECT_EQ(worker.polls, 2U);
+  fixture.viewer->Sleep();
+  fixture.Settle();
+  EXPECT_EQ(fixture.viewer->CurrentState(), State::kAsleep);
+  EXPECT_EQ(worker.canceled, 1U);
+  EXPECT_EQ(worker.pending, nullptr);
+  EXPECT_EQ(fixture.StateOf("book", 1), ChapterState::kNotImported);
+}
 
 TEST(BookViewer, ImportsAChapterWhenItReachesIt) {
   Fixture fixture;

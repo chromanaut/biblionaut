@@ -292,6 +292,18 @@ class ZipEntryReader final : public core::ByteSource {
   // Bytes of the entry not yet read.
   std::uint32_t Remaining() const noexcept { return remaining_; }
 
+  // On a freshly opened deflated entry, take the compressed bytes from
+  // `staged` instead. The caller copies them there from the returned
+  // source before each Read, keeping storage on the caller's task.
+  // Returns null for a stored entry, leaving it unchanged.
+  [[nodiscard]] core::ByteSource* StageInput(core::ByteSource& staged) noexcept {
+    if (!deflated_) {
+      return nullptr;
+    }
+    inflater_.Reset(staged);
+    return &raw_;
+  }
+
  private:
   // The entry's bytes as they are in the file: a source that ends where
   // they do.

@@ -9,6 +9,7 @@
 
 #include "core/block_file.h"
 #include "core/picture_size.h"
+#include "core/work_slice.h"
 #include "epub/book_path.h"
 #include "epub/bundle.h"
 #include "epub/css_rules.h"
@@ -22,6 +23,9 @@
 #include "epub/style_stack.h"
 #include "epub/text_caser.h"
 #include "epub/xml.h"
+#ifdef BN_IMPORT_JOBS
+#include "epub/xml_jobs.h"
+#endif
 
 // Importing a chapter: the importer turns a document of a book into a chapter's
 // segment (segment.h) at the end of the book's bundle.
@@ -477,8 +481,17 @@ class ChapterImporter final : private XmlHandler {
   // Does the next piece of work. Returns true if there is more to do, and false
   // once the import is over: Status() then reports how it ended, and if that is
   // kOk, Chapter() is the chapter's record.
-  [[nodiscard]] bool Step() noexcept;
+  [[nodiscard]] bool Step(const core::Deadline* deadline = nullptr) noexcept;
   ImportStatus Status() const noexcept { return status_; }
+
+#ifdef BN_IMPORT_JOBS
+  // Only the content pass can read ahead. Other passes share the ZIP window.
+  void UseJobs(XmlJobs* jobs) noexcept { jobs_ = jobs; }
+  bool ReadingText() const noexcept { return stage_ == Stage::kDocument; }
+#endif
+
+  // Yield after parsing a batch, before delivering its events.
+  void SplitBatches() noexcept { splitBatches_ = true; }
 
   // A caller that passed no sizer can supply one once the document has
   // ended, before the next Step() would skip its pictures. The sizer can
@@ -835,7 +848,7 @@ class ChapterImporter final : private XmlHandler {
   bool StepSheets() noexcept;
   bool StepNames() noexcept;
   bool StepOpen() noexcept;
-  bool StepDocument() noexcept;
+  bool StepDocument(const core::Deadline* deadline) noexcept;
   // Ends the chapter's text, in the state that state_ gives.
   bool EndText() noexcept;
   bool StepEndBlocks() noexcept;
@@ -864,6 +877,11 @@ class ChapterImporter final : private XmlHandler {
   ChapterDocument* document_ = nullptr;
   DocumentSheets* sheets_ = nullptr;
   XmlParser* parser_ = nullptr;
+  bool splitBatches_ = false;
+#ifdef BN_IMPORT_JOBS
+  XmlJobs* jobs_ = nullptr;
+#endif
+  std::uint32_t TagOffset() const noexcept;
   core::BlockFile* file_ = nullptr;
   std::uint32_t offset_ = 0;
 

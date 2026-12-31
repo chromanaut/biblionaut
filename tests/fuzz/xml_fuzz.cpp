@@ -78,6 +78,7 @@
 
 #include "core/byte_source.h"
 #include "epub/xml.h"
+#include "epub/xml_batch.h"
 #include "epub/xml_token_limit.h"
 #include "fuzz_support.h"
 
@@ -248,6 +249,44 @@ void CheckMemory(const XmlParser& parser) {
                 "the parser has more memory in use than it was given");
 }
 
+// Compare the two ways the chapter importer reads repaired XHTML. A
+// worker cannot call the handler, even on malformed or oversized input.
+void CheckCapture(XmlParser& parser, std::span<const std::uint8_t> document, std::span<std::uint8_t> batch) {
+  bn::core::MemoryByteSource serial(document);
+  Recorder expected;
+  if (parser.Begin(serial, expected, 16, bn::epub::XmlRepairs::kHtml, batch) != XmlStatus::kOk) {
+    return;
+  }
+  while (parser.Step()) {
+  }
+  const auto status = parser.Status();
+  const auto offset = parser.ByteOffset();
+  bn::core::MemoryByteSource source(document);
+  Recorder direct;
+  Recorder actual;
+  BN_FUZZ_CHECK(parser.Begin(source, direct, 16, bn::epub::XmlRepairs::kHtml, batch) == XmlStatus::kOk,
+                "the same document could not start twice");
+  for (;;) {
+    bn::epub::XmlBatch events;
+    const auto result = parser.CaptureBatch(batch, events);
+    BN_FUZZ_CHECK(direct.events.empty(), "a worker called the chapter handler");
+    CheckMemory(parser);
+    if (result == XmlParser::Capture::kReplay) {
+      BN_FUZZ_CHECK(expected.events.starts_with(actual.events), "capture changed the chapter before replay");
+      return;
+    }
+    while (!events.Empty()) {
+      const auto event = events.Take();
+      actual.DispatchEvent(event.kind, event.text, XmlAttributes(event));
+    }
+    if (result == XmlParser::Capture::kEnd) {
+      break;
+    }
+  }
+  BN_FUZZ_CHECK(actual.events == expected.events && parser.Status() == status && parser.ByteOffset() == offset,
+                "capturing events changed the chapter or its end");
+}
+
 // How one parse of the document ended.
 struct Reading {
   XmlStatus status = XmlStatus::kNotStarted;
@@ -281,7 +320,7 @@ Reading Read(XmlParser& parser, std::span<const std::uint8_t> document, std::siz
     const std::size_t begunBefore = listener.begun;
     const std::size_t tagsBefore = listener.tags;
     listener.BeginStep();
-    more = parser.Step();
+    more = parser.Step(!batch.empty());
     ++steps;
     BN_FUZZ_CHECK(source.Calls() - callsBefore <= 1 && source.Taken() - takenBefore <= XmlParser::kChunkBytes,
                   "a step took more from its source than one piece");
@@ -487,6 +526,8 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   BN_FUZZ_CHECK(std::equal(batched.offsets.begin(), batched.offsets.begin() + static_cast<std::ptrdiff_t>(both),
                            limited.offsets.begin()),
                 "a call from a batch came with the parser somewhere else");
+
+  CheckCapture(parser, document, batch);
 
   // Whatever that document did to the parser, the parser reads the next
   // one correctly, if it has the memory to read anything.

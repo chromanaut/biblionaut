@@ -7,6 +7,9 @@ Each is an interface, with what implements it for a book that is a ZIP file with
 A `ChapterImporter` normally reads the document twice from the start.
 The first pass reads only the document's head, to find the style sheets the document references ([A document's style sheets](document-sheets.md)).
 The second pass reads the whole document with a cascade over those sheets ([The rules table and the cascade](css-cascade.md)) and a `DocumentBlocks`, which reports where each block of text begins and ends and what record it has ([A document's blocks](document-blocks.md)).
+With [read-ahead](book-importer.md#parsing-chapter-text-on-the-second-core) the application receives batches from the worker during this pass.
+The importer uses the offset recorded with each event, since the parser can already be working on another batch.
+A request to pause or stop applies to delivery on the application task.
 The importer passes what they report, together with the text, to a `SegmentWriter` ([Segments](segment.md)).
 Each pass has the parser repair the mistakes that books commonly make in XHTML, such as a tag closed out of turn or a `<br>` without its slash, so that a chapter with one reads on where a browser would ([XML](xml.md#repairs)).
 A document with a reversed list that has no `start` (`<ol reversed>`) needs another pass over the content, because the list's first number is the count of its items, which `DocumentBlocks` learns only at the list's end.

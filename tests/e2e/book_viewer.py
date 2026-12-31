@@ -240,8 +240,10 @@ def picture_book(path: Path) -> None:
                '<item id="d" href="one.xhtml" media-type="application/xhtml+xml"/>'
                '<item id="p" href="levels.png" media-type="image/png"/></manifest>'
                '<spine><itemref idref="d"/></spine></package>')
+    # Reach the 8 KiB threshold for parsing on the worker without adding any ink.
+    comments = "<!--x-->" * 1024
     document = ('<?xml version="1.0" encoding="UTF-8"?><html xmlns="http://www.w3.org/1999/xhtml"><head>'
-                '<title>t</title></head><body><div style="text-align: center"><img src="levels.png" alt=""/></div>'
+                f'{comments}<title>t</title></head><body><div style="text-align: center"><img src="levels.png" alt=""/></div>'
                 '</body></html>')
     with zipfile.ZipFile(path, "w") as book:
         book.writestr(zipfile.ZipInfo("mimetype"), "application/epub+zip")
@@ -304,6 +306,7 @@ def check_picture(app: str, bn_bundle: str, bn_trace: str, image: Path, work: Pa
                 old.unlink()
             choose = {"BN_INPUT": "500:confirm"} if time == "first" else {}
             if epub_alone:
+                choose["BN_IMPORT_JOBS"] = "1"
                 choose["BN_PICTURE_JOBS"] = "1"
             done = run_viewer(app, seconds * 1000, card, image, **choose, BN_DISPLAY_OUT=work / f"{name}-panel",
                               BN_SERIAL_OUT=work / f"{name}.bin", BN_BOOK_MARGIN=PICTURE_MARGIN)

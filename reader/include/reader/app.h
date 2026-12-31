@@ -59,6 +59,10 @@ struct Services {
   // Optional shared executor. It outlives the app. When supplied, the
   // clock must also be readable by the worker.
   core::JobExecutor* jobs = nullptr;
+#ifdef BN_IMPORT_JOBS
+  // The same worker, independently enabled for chapter imports.
+  core::JobExecutor* importJobs = nullptr;
+#endif
   // Whether the device has a row of four buttons below the page
   // (hw::HasButtonRow()), which a menu labels.
   bool buttonRow = false;

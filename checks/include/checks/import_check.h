@@ -8,6 +8,9 @@
 #include "checks/book_walk.h"
 #include "core/byte_map.h"
 #include "core/clock.h"
+#ifdef BN_IMPORT_JOBS
+#include "core/job.h"
+#endif
 #include "core/storage.h"
 #include "core/trace_stream.h"
 #include "draw/font.h"
@@ -211,6 +214,9 @@ class ImportCheck final : public reader::DeviceCheck {
   // heap besides itself, in blocks of at most 32 KB without PSRAM. Without
   // that memory, the check must not run.
   bool HasMemory() const noexcept { return importer_.HasMemory(); }
+#ifdef BN_IMPORT_JOBS
+  void UseJobs(core::JobExecutor& jobs) noexcept { importer_.UseJobs(jobs); }
+#endif
 
   // Starts a run from the beginning, unless one is under way.
   void Begin() noexcept override;
@@ -221,7 +227,7 @@ class ImportCheck final : public reader::DeviceCheck {
   bool Working() const noexcept override { return state_ == State::kRunning; }
   // False after a turn that ended early for the serial line, so that the
   // loop's pause gives the line time to send what the check logged.
-  bool WorkWaiting() const noexcept override { return Working() && !yield_; }
+  bool WorkWaiting() const noexcept override { return Working() && !yield_ && !importer_.JobWillWake(); }
 
   State CurrentState() const noexcept { return state_; }
 

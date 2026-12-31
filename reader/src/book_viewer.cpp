@@ -839,6 +839,9 @@ bool BookViewer::HasWork(bool includeWaiting) const noexcept {
       }
       Goal before;
       const RestWork work = NextRestWork(before, display_.Busy());
+      if (work == RestWork::kImport) {
+        return includeWaiting || !importer_.JobWillWake();
+      }
       if (work == RestWork::kDrawAfter) {
         return (includeWaiting || !memory_.PictureJobWillWake()) && preparation_.DrawReady(panel_, display_);
       }
@@ -853,7 +856,7 @@ bool BookViewer::HasWork(bool includeWaiting) const noexcept {
     case Phase::kPicturing:
       return includeWaiting || !memory_.PictureJobWillWake();
     case Phase::kImporting:
-      return true;
+      return includeWaiting || !importer_.JobWillWake() || panel_.WorkWaiting();
     case Phase::kShowing:
       return panel_.WorkWaiting() || AheadWanted();
     case Phase::kFootnote:
@@ -1246,7 +1249,7 @@ void BookViewer::Tick() noexcept {
       // stops, and the panel writes the note in the turns after.
       (void)core::RunSlice({clock_, until}, true, [this] {
         ImportStep();
-        return state_ == State::kReady && phase_ == Phase::kImporting &&
+        return state_ == State::kReady && phase_ == Phase::kImporting && !importer_.WaitingForJob() &&
                (!foreground_.WaitingForRoom() || !panel_.Writing());
       });
       if (state_ != State::kReady) {

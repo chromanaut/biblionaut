@@ -40,6 +40,9 @@ inline reader::Services DefaultServices(core::Input& input, core::StartCause sta
                           .haptics = hw::SystemHaptics(),
                           .wallClock = hw::SystemWallClock(),
                           .jobs = hw::SystemJobs(),
+#ifdef BN_IMPORT_JOBS
+                          .importJobs = hw::SystemJobs(hw::JobUse::kImports),
+#endif
                           .buttonRow = hw::HasButtonRow(),
                           .deviceName = hw::DeviceName(),
                           .serialNumber = hw::SerialNumber(),

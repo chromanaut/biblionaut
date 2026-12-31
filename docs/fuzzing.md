@@ -40,8 +40,10 @@ For each target, the list below names the code that reads its input, and then wh
   A deflated entry of a few kilobytes can produce megabytes, so the target stops after 512 KB of one file's entries, and makes no more than 4,096 calls that ask for as few bytes as the input chooses.
 
 - `xml` feeds its input to `epub::XmlParser`, with more or less memory, and with a handler that may stop the parser or try to call it from inside a callback.
-  It parses each input three times: whole, with a limit on the tags in a step, and in batches with a handler that asks for pauses.
+  It parses each input whole, with a limit on the tags in a step, and in batches with a handler that asks for pauses.
   The handler must receive the same calls each time.
+  It also compares repaired XHTML parsed directly and captured in batches for later delivery.
+  Capture must never call the handler and must preserve the same events up to any request for replay.
   It also gives the input to the limiter that the parser shortens long tokens with (`epub::XmlTokenLimiter`), with each of four limits from 64 to 928 bytes, so that a short input reaches every cut.
   The limiter must keep the same bytes however the input is divided into pieces, and must leave an input unchanged if it shortens no token of it.
   Where the input is well-formed, what the limiter keeps must be well-formed too, with the same tags and text, and with the start of each attribute's value.

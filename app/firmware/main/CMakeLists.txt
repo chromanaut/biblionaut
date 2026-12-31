@@ -33,6 +33,9 @@ if(NOT CMAKE_BUILD_EARLY_EXPANSION AND (BN_RENDER_CHECK_STEMS_IN_RAM OR BN_RENDE
   set(bn_main_fragments LDFRAGMENTS "${CMAKE_BINARY_DIR}/render_check_ram.lf")
 endif()
 set(bn_entry app_main.cpp)
+if(BN_IMPORT_JOB_CHECK)
+  set(bn_entry import_job_check.cpp)
+endif()
 if(BN_PICTURE_JOB_CHECK)
   set(bn_entry picture_job_check.cpp)
 endif()
@@ -62,6 +65,15 @@ target_include_directories(${COMPONENT_LIB} PRIVATE "${BN_ROOT}/app/include")
 # The operator new / delete replacements go into this component as objects,
 # and app_main() references them, so they are always part of the image.
 target_sources(${COMPONENT_LIB} PRIVATE $<TARGET_OBJECTS:bn_core_runtime>)
+
+if(BN_IMPORT_JOB_CHECK)
+  foreach(sample IN ITEMS "pg11;alice" "pg22367;kafka" "pg2229;faust")
+    list(GET sample 0 book)
+    list(GET sample 1 name)
+    configure_file("${BN_ROOT}/corpus/gutenberg/${book}-images-3.epub" "${CMAKE_BINARY_DIR}/${name}.epub" COPYONLY)
+    target_add_binary_data(${COMPONENT_LIB} "${CMAKE_BINARY_DIR}/${name}.epub" BINARY)
+  endforeach()
+endif()
 
 if(BN_PICTURE_JOB_CHECK)
   # Two real covers, including the exact compressed bytes the reader sees.

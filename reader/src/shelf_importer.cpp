@@ -89,13 +89,19 @@ bool ShelfImporter::Allocate() noexcept {
   }
   importer_ = MakeIn<BookImporter>(workspace ? &workspace->Primary() : nullptr, storage_, budget_, workspace);
   if (importer_ && importer_->HasMemory()) {
+    importer_->SplitBatches();
+#ifdef BN_IMPORT_JOBS
+    if (jobs_) {
+      importer_->UseJobs(*jobs_);
+    }
+#endif
     return true;
   }
   importer_.reset();
   return false;
 }
 
-ShelfImporter::Result ShelfImporter::Step() noexcept {
+ShelfImporter::Result ShelfImporter::Step(const core::Deadline* deadline) noexcept {
   switch (state_) {
     case State::kLooking:
       return LookStep();
@@ -104,7 +110,7 @@ ShelfImporter::Result ShelfImporter::Step() noexcept {
     case State::kLending:
       return LendStep();
     case State::kChapter:
-      return ChapterStep();
+      return ChapterStep(deadline);
     case State::kPaths:
       return PathsStep();
     case State::kHeadings:
@@ -217,8 +223,8 @@ ShelfImporter::Result ShelfImporter::PathsStep() noexcept {
   return Result::kWorking;
 }
 
-ShelfImporter::Result ShelfImporter::ChapterStep() noexcept {
-  if (importer_->Step()) {
+ShelfImporter::Result ShelfImporter::ChapterStep(const core::Deadline* deadline) noexcept {
+  if (importer_->Step(deadline)) {
     return Result::kWorking;
   }
   if (importer_->CurrentState() != BookImporter::State::kAdding) {

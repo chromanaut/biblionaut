@@ -3,13 +3,18 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string_view>
 
 #include "core/block_file.h"
 #include "core/inflate.h"
+#ifdef BN_IMPORT_JOBS
+#include "core/job.h"
+#endif
 #include "core/storage.h"
+#include "core/work_slice.h"
 #include "draw/picture_size.h"
 #include "epub/book_bundle.h"
 #include "epub/book_files.h"
@@ -19,6 +24,9 @@
 #include "epub/css_rules.h"
 #include "epub/document_sheets.h"
 #include "epub/import_sources.h"
+#ifdef BN_IMPORT_JOBS
+#include "epub/xml_jobs.h"
+#endif
 #include "epub/memory_budget.h"
 #include "epub/package.h"
 #include "epub/xml.h"
@@ -148,6 +156,28 @@ class BookImporter {
   BookImporter(const BookImporter&) = delete;
   BookImporter& operator=(const BookImporter&) = delete;
   ~BookImporter() = default;
+  void SplitBatches() noexcept { importer_.SplitBatches(); }
+  // End this slice when the worker still owns the next batch. The loop
+  // may sleep only if the executor will signal completion.
+  bool WaitingForJob() const noexcept {
+#ifdef BN_IMPORT_JOBS
+    return waiting_;
+#else
+    return false;
+#endif
+  }
+  bool JobWillWake() const noexcept {
+#ifdef BN_IMPORT_JOBS
+    return waiting_ && jobs_->WillWake();
+#else
+    return false;
+#endif
+  }
+
+#ifdef BN_IMPORT_JOBS
+  // Before opening a book. The executor must outlive the importer.
+  void UseJobs(core::JobExecutor& executor) noexcept;
+#endif
 
   // Whether it allocated the memory it needs besides itself.
   // Without that memory, the caller must not use the importer.
@@ -223,7 +253,8 @@ class BookImporter {
   // Does the next piece of whatever was begun. Returns true if there is more
   // to do; false once the work is over, and then CurrentState() reports
   // whether it succeeded.
-  [[nodiscard]] bool Step() noexcept;
+  // An import ahead can also yield between events in a parser batch.
+  [[nodiscard]] bool Step(const core::Deadline* deadline = nullptr) noexcept;
 
   // Closes the bundle and abandons whatever work was under way on it; the
   // book stays open.
@@ -285,6 +316,7 @@ class BookImporter {
   // The chapter importer, the parser, the table of the book's rules and the
   // code that finds a document's style sheets, for the use they report.
   const epub::ChapterImporter& Importer() const noexcept { return importer_; }
+  // Inspect only between chapters. The worker can own it during an import.
   const epub::XmlParser& Parser() const noexcept { return xml_; }
   const epub::CssRules& Rules() const noexcept { return rules_; }
   const epub::DocumentSheets& Sheets() const noexcept { return sheets_; }
@@ -331,7 +363,7 @@ class BookImporter {
   // are kept: opens pictures through that bundle, and forgets the sheets of any
   // book before.
   void BeginAddingChapters() noexcept;
-  bool Import() noexcept;
+  bool Import(const core::Deadline* deadline) noexcept;
   bool Commit() noexcept;
 
   // A piece of memory that the importer allocates separately.
@@ -373,6 +405,12 @@ class BookImporter {
   std::uint32_t chapterSteps_ = 0;
   std::uint32_t failedReads_ = 0;  // FailedReads() when the chapter's import began.
   bool begunAgain_ = false;        // The importer began the chapter again after the card failed a read.
+
+#ifdef BN_IMPORT_JOBS
+  bool waiting_ = false;
+  bool readingAhead_ = false;
+  bool replay_ = false;
+#endif
 
   // Aligned, and a multiple of four bytes long, so that a device's card
   // driver uses them as they are. The importer opens the book twice, once
@@ -444,6 +482,11 @@ class BookImporter {
   epub::DocumentSheets sheets_;
   epub::ChapterImporter importer_;
   std::optional<epub::ZipChapterDocument> document_;  // The document of the chapter being imported.
+#ifdef BN_IMPORT_JOBS
+  // Destroy before the entry reader and its window.
+  std::unique_ptr<epub::XmlJobs> jobs_;
+  void StopJobs() noexcept;
+#endif
 };
 
 }  // namespace bn::reader

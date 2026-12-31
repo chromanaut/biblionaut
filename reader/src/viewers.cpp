@@ -108,6 +108,11 @@ Shell* ViewBookShell(App& app, bool tour, std::string_view justify, std::optiona
     viewer->UseJobs(*device.jobs);
   }
 #endif
+#ifdef BN_IMPORT_JOBS
+  if (device.importJobs) {
+    viewer->UseImportJobs(*device.importJobs);
+  }
+#endif
   viewer->SetPowerControls(device.power.Controls());
   viewer->UseButtonRow(device.buttonRow);
   viewer->NameDevice(device.deviceName, device.serialNumber);

@@ -16,9 +16,11 @@
 #include <utility>
 #include <vector>
 
+#include "clock_fakes.h"
 #include "core/byte_source.h"
 #include "core/checksum.h"
 #include "core/metrics.h"
+#include "core/work_slice.h"
 #include "epub/xml_digest.h"
 #include "source_fakes.h"
 
@@ -830,6 +832,29 @@ TEST(XmlParser, CanBeStoppedOrRestartedWhilePausedPartwayThroughAPiece) {
 }
 
 // ---- Batches ----
+
+TEST(XmlParser, SplitBatchResumesAfterEveryEventWithAnExpiredDeadline) {
+  XmlFixture f;
+  TagCounter counter;
+  counter.parser = &f.parser;
+  PieceSource source("<a>one<b/>two</a>", 4096);
+  std::array<std::uint8_t, 4096> batch{};
+  bn::test::SteppingClock clock;
+  const bn::core::Deadline deadline{clock, 0};
+  ASSERT_EQ(f.parser.Begin(source, counter, 16, XmlRepairs::kNone, batch), XmlStatus::kOk);
+  ASSERT_TRUE(f.parser.Step(true, &deadline));
+  EXPECT_TRUE(counter.offsets.empty());
+  for (std::size_t event = 1; event <= 6; ++event) {
+    const bool more = f.parser.Step(true, &deadline);
+    ASSERT_EQ(counter.offsets.size(), event);
+    if (event < 6) {
+      ASSERT_TRUE(more);
+    }
+  }
+  EXPECT_FALSE(f.parser.Step(true, &deadline));
+  EXPECT_TRUE(f.parser.Finished());
+  EXPECT_EQ(counter.recorder.Events(), f.Parse("<a>one<b/>two</a>"));
+}
 
 // Documents whose events fill a batch in different ways, each with a name for
 // the messages of a test that fails.

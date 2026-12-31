@@ -144,3 +144,118 @@ They check that the package has forgotten the book's files once a bundle is open
 A chapter of a book of 1,000 chapters and 1,660 pictures, whose package fills the package reader's memory without PSRAM, must have its link and its picture lead where the package had them, and must be the same when the importer opens the book and imports the chapter again.
 A book of two pictures more must fail for memory.
 In the reader workspace, a book of one chapter whose other files are all pictures, as many as the package reader has room for, must import its chapter, and a book whose table of paths is larger than the workspace's region must fail for memory.
+
+## Parsing chapter text on the second core
+
+For an ESP32-S3 or ESP32-S31 book viewer or [import check](import-check.md), add `-DBN_IMPORT_JOBS=ON` to the build.
+The desktop equivalent is the environment variable `BN_IMPORT_JOBS=1`.
+This option is off by default.
+It covers reading a chapter on demand and importing ahead.
+It shares the [job executor](architecture.md#the-job-executor) with pictures, with each use enabled independently.
+
+[XmlJobs](../epub/src/xml_jobs.cpp) runs only during the content pass of a deflated document of at least 8 KiB uncompressed.
+The application reads at most 4 KiB of compressed data per step.
+It stages enough for the inflater's [worst case](../core/include/core/inflate.h) and the ZIP reader's final length check.
+The worker inflates, checks the CRC, repairs markup, limits tokens and runs Expat for one parser step.
+It records each event and its byte offset in one of two buffers.
+The application can handle the previous buffer while the worker fills the next.
+Only the application touches storage, applies styles, composes text, sizes pictures, writes segments and commits chapters.
+
+The viewer splits serial parsing from delivery so the loop can check its deadline between the two.
+With read-ahead it also returns after the event that reaches eight tags or 512 bytes of event text.
+A single event can be longer.
+A costly style match can ask for an earlier pause.
+An import ahead also checks its deadline between events, whether the worker or the application parsed them.
+At a press the reader omits those extra clock reads.
+Waiting for a worker ends the current slice in both foreground and background imports.
+The importer joins an outstanding job before reusing the parser or ZIP window, including on early stop, retry and close.
+
+The importer borrows its usual 32 KiB ZIP window.
+The optional allocation holds 20 KiB of compressed input and two 4 KiB event buffers, 28,800 bytes including bookkeeping on the T5.
+A build with import jobs reserves a 12 KiB stack for the shared worker.
+If either allocation fails the ordinary reader still works.
+If another client owns the slot, the importer runs one batch locally.
+A token that cannot be batched or a DTD with default attributes requires direct callbacks.
+The application restarts that uncommitted chapter serially from its original offset, preserving the separate retry for a card read failure.
+
+### Standalone comparison
+
+Use a separate build directory so that ESP-IDF picks up the per-core idle counters.
+
+```sh
+tools/idf --board t5 -B "$PWD/app/firmware/build-t5-import-jobs" -DBN_IMPORT_JOB_CHECK=ON build
+```
+
+The [check](../app/firmware/main/import_job_check.cpp) reads three embedded EPUBs from flash and writes each bundle in RAM.
+It times importing and committing every chapter after opening the book and building an empty bundle.
+Each of four rounds runs serial and worker imports, each with and without split delivery, reversing the order every round.
+The split runs include the deadline checks used for an import ahead.
+Every chapter must be whole, every worker run must submit work and every bundle must match that book's first length and CRC.
+The log includes elapsed time, per-core idle time, the longest application step, steps over 2 ms and waits for the worker.
+It also reports the number and maximum duration of slices with a 5 ms budget, including the last step that can carry a slice past its deadline.
+A wait ends the slice, so the duration excludes time asleep waiting for the worker.
+These are importer measurements.
+They exclude the card, viewer scheduling, input handling and panel refresh.
+
+The following measurements are from one optimized LilyGo T5 image (ESP32-S3).
+Elapsed times are medians of four runs per mode.
+The last two columns compare the longest step and the longest slice in any round of serial import and split worker import.
+
+| Book | Serial | Split serial | Worker | Split worker | Longest step | Longest slice |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Alice | 893.7 ms | 907.9 ms | 809.1 ms | 823.6 ms | 4.59 → 2.97 ms | 8.96 → 6.37 ms |
+| Kafka | 491.7 ms | 499.3 ms | 401.4 ms | 408.8 ms | 4.68 → 2.84 ms | 8.66 → 5.95 ms |
+| Faust | 1,667.3 ms | 1,699.9 ms | 1,623.1 ms | 1,655.5 ms | 4.33 → 2.88 ms | 8.03 → 6.62 ms |
+
+In the split worker runs, core 1 was busy for about 41%, 53% and 27% of the elapsed time respectively.
+All 49 chapters imported whole in every mode.
+The CRC-32 values were `21b81e3b`, `7e5f2276` and `b93ff084` respectively.
+Compared with the worker alone, splitting delivery and checking the deadline added 1.8–2.0% to elapsed time.
+The median counts of application steps over 2 ms fell from 211 to 63.5, 115 to 17 and 162.5 to 60 respectively.
+Check card contention, input latency, panel timing and energy on each board before enabling import jobs by default.
+
+On the desktop, the [import check](import-check.md) read all 28 EPUBs in `corpus`.
+Of 840 spine items, 834 imported whole and six were not documents.
+The serial and threaded runs produced byte-for-byte identical bundles, including the header pages.
+Each run made 4,121 reads, 8,238 writes and 1,674 syncs on the simulated card.
+
+### Scheduling on one core
+
+A separate optimized X4 check used one image, a bundle in RAM and a single chapter excerpt from each of the three books.
+Each mode ran four times in rotating order with a 5 ms slice budget and produced the same bundle length and CRC as the serial run.
+The check used the import-ahead budget for all modes to isolate the effect of splitting the work.
+The viewer normally allows 20 ms for foreground work and 5 ms for work ahead.
+The times below are medians of the longest slice in each run.
+The last column gives the extra elapsed time for the chapter compared with serial import.
+
+| Excerpt | Serial | Split at a press | Split with a deadline during import ahead | Extra time at a press / ahead |
+| --- | ---: | ---: | ---: | ---: |
+| Alice | 11.56 ms | 9.27 ms | 6.24 ms | 0.6% / 2.7% |
+| Kafka | 12.85 ms | 11.48 ms | 6.43 ms | 0.7% / 2.4% |
+| Faust | 12.55 ms | 11.18 ms | 6.84 ms | 0.6% / 5.0% |
+
+Checking the time between events costs more on the single core, so the viewer does it only while importing ahead, when a press can interrupt the work.
+The clock cannot interrupt one event, a call into the parser or a storage operation.
+The measurements exclude card and panel activity and do not measure the delay from a press to a visible page.
+
+### Choosing work for the second core
+
+In a separate Alice experiment on the T5, one image compared these boundaries with the same 889 ms serial import.
+Inflating alone took 872 ms, inflating and repairing markup took 844 ms, and capturing XML events took 795 ms.
+That experiment could stage an entire compressed entry and use larger event buffers.
+The implementation above bounds both and needs no knowledge of the book.
+
+A separate instrumented run spent about 49 ms in 1,490 style matches, 79 ms in 7,829 composition and casing calls, and 99 ms in 12,280 segment operations.
+The counters add overhead.
+The cascade depends on its ancestor stack, composition carries text between calls and the segment writer owns the order and offsets of writes.
+The application can do all three while the worker parses the next batch.
+A handoff per call would add thousands of dependencies.
+
+Two independent copies of Alice took 1,741 ms in sequence and 999 ms concurrently on the same T5 image.
+That increased throughput by 74%, but an individual import took about 15% longer and the longest application step rose from 4.49 to 5.15 ms.
+The copies had separate importers and separate bundles in RAM.
+This trial did not share a card or combine chapters into one bundle.
+
+In another comparison, halving a serial parser input piece to 512 bytes cost 16% on Alice.
+Halving the tag limit from 16 to eight cost 7%.
+Checking the deadline between parsing and delivery instead cost about 0.2% and reduced the longest step from 4.48 to 3.05 ms.

@@ -10,6 +10,7 @@
 
 #include "core/byte_source.h"
 #include "core/region_heap.h"
+#include "core/work_slice.h"
 #include "epub/xml_batch.h"
 #include "epub/xml_repair.h"
 #include "epub/xml_token_limit.h"
@@ -155,6 +156,9 @@ class XmlHandler {
   // when the parser calls this.
   virtual void OnEntity(std::string_view name) noexcept = 0;
 
+  // Dispatch one event on the task that owns the handler.
+  void DispatchEvent(XmlBatch::Kind kind, std::string_view text, const XmlAttributes& attributes) noexcept;
+
  protected:
   ~XmlHandler() = default;  // Never destroyed through the interface.
 };
@@ -265,7 +269,25 @@ class XmlParser {
   // A step passes its piece to expat without the bytes that the parser
   // removes from a long token, so a step in the middle of one can pass
   // nothing.
-  [[nodiscard]] bool Step() noexcept;
+  // With splitBatch, yield after reading a nonempty batch. The next step
+  // delivers the same events, with the same pause points.
+  // An optional deadline lets delivery yield between events. A direct
+  // callback from Expat still has to finish before the parser can yield.
+  [[nodiscard]] bool Step(bool splitBatch = false, const core::Deadline* deadline = nullptr) noexcept;
+
+#ifdef BN_IMPORT_JOBS
+  // Only a fresh, batched XHTML pass can lend its source to a worker.
+  bool CanCapture(const core::ByteSource& source) const noexcept {
+    return source_ == &source && repairing_ && batching_ && batch_.Empty() && byteOffset_ == 0 &&
+           status_ == XmlStatus::kOk && !finished_ && !paused_ && !inHandler_;
+  }
+
+  // Run the producer half of a step without calling the document handler.
+  // A caller that sees kReplay must discard the partial pass and start it
+  // again with Step. Some documents require a direct callback from expat.
+  enum class Capture : std::uint8_t { kMore, kEnd, kReplay };
+  [[nodiscard]] Capture CaptureBatch(std::span<std::uint8_t> memory, XmlBatch& events) noexcept;
+#endif
 
   // Calls Begin(), then Step() until it returns false.
   [[nodiscard]] XmlStatus Parse(core::ByteSource& source, XmlHandler& handler) noexcept;
@@ -339,7 +361,7 @@ class XmlParser {
   void Receive(XmlBatch::Kind kind, std::string_view text, const char* const* pairs = nullptr) noexcept;
   // Reports the events in the batch, up to where the handler stops the parser
   // or, unless `all` is true, asks for a pause.
-  void ReportBatch(bool all) noexcept;
+  void ReportBatch(bool all, const core::Deadline* deadline = nullptr) noexcept;
   // Calls the handler with one event.
   void Report(XmlBatch::Kind kind, std::string_view text, const XmlAttributes& attributes) noexcept;
 
@@ -372,6 +394,10 @@ class XmlParser {
   std::size_t tagsTold_ = 0;
   // What expat has found in the current step and the handler has not received.
   XmlBatch batch_;
+#ifdef BN_IMPORT_JOBS
+  bool capturing_ = false;
+  bool replay_ = false;
+#endif
   bool batching_ = false;         // The parser reports the document in batches.
   bool reportingBatch_ = false;   // The handler is receiving an event of the batch, which is at
   std::uint32_t reportedAt_ = 0;  // this byte offset.

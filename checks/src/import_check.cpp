@@ -253,7 +253,7 @@ void ImportCheck::Tick() noexcept {
       book_.longestStepUs = std::max(book_.longestStepUs, took);
     }
     now = after;
-  } while (state_ == State::kRunning && !yield_ && now < sliceEnds);
+  } while (state_ == State::kRunning && !yield_ && !importer_.WaitingForJob() && now < sliceEnds);
 }
 
 void ImportCheck::DoStep() noexcept {
@@ -1099,6 +1099,11 @@ const ImportCheck* CheckImport(reader::App& app, std::string_view folder) noexce
     delete check;
     return nullptr;
   }
+#ifdef BN_IMPORT_JOBS
+  if (check && device.importJobs) {
+    check->UseJobs(*device.importJobs);
+  }
+#endif
   return Added(app, check);
 }
 

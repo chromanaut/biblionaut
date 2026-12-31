@@ -5,6 +5,8 @@ The importer builds the bundle from the EPUB once, and then adds chapters to it 
 A firmware built with `-DBN_IMPORT_CHECK=ON` does this to every book on the card, at start and again at each press of the Power button.
 For each book it reports what the import cost on the device, and enough about the bundle to show that it is the same bundle a computer builds from the same book.
 (On the desktop, set `BN_IMPORT_CHECK`, and set `BN_STORAGE` to the folder that stands for the card.)
+For [parallel parsing](book-importer.md#parsing-chapter-text-on-the-second-core) add `-DBN_IMPORT_JOBS=ON` on a dual-core board or set `BN_IMPORT_JOBS=1` on the desktop.
+The check yields as soon as it has no work until the worker finishes.
 The import check cannot be combined with the other device checks, only with the power check, and it is the only check that writes books' worth of data to the card: a bundle for each book.
 
 ```

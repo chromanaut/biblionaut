@@ -1,6 +1,6 @@
 #include "hw/platform.h"
 
-#ifdef BN_JOB_WORKER
+#if defined(BN_DITHER_WORKER) || defined(BN_XML_WORKER)
 
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
@@ -20,13 +20,20 @@ namespace {
 
 static_assert(configNUMBER_OF_CORES == 2);
 
+#ifdef BN_XML_WORKER
+// Expat callbacks and the inflater run on this stack.
+constexpr unsigned kWorkerStack = 12288;
+#else
+constexpr unsigned kWorkerStack = 4096;
+#endif
+
 // Below touch and panel refresh. Block on every handoff when idle.
 class DeviceWorker final : public core::JobWorker {
  public:
   bool WakesLoop() const noexcept override { return true; }
   bool Start() noexcept {
     return task_ != nullptr ||
-           xTaskCreatePinnedToCore(Run, "bn_jobs", 4096, this, tskIDLE_PRIORITY + 1, &task_, 1) == pdPASS;
+           xTaskCreatePinnedToCore(Run, "bn_jobs", kWorkerStack, this, tskIDLE_PRIORITY + 1, &task_, 1) == pdPASS;
   }
 
  private:
@@ -64,7 +71,17 @@ class DeviceWorker final : public core::JobWorker {
 
 }  // namespace
 
-core::JobExecutor* SystemJobs() noexcept {
+core::JobExecutor* SystemJobs([[maybe_unused]] JobUse use) noexcept {
+#ifndef BN_DITHER_WORKER
+  if (use == JobUse::kPictures) {
+    return nullptr;
+  }
+#endif
+#ifndef BN_XML_WORKER
+  if (use == JobUse::kImports) {
+    return nullptr;
+  }
+#endif
   static DeviceWorker worker;
   return worker.Start() ? &worker : nullptr;
 }
@@ -74,7 +91,7 @@ core::JobExecutor* SystemJobs() noexcept {
 #else
 
 namespace bn::hw {
-core::JobExecutor* SystemJobs() noexcept { return nullptr; }
+core::JobExecutor* SystemJobs(JobUse) noexcept { return nullptr; }
 }  // namespace bn::hw
 
 #endif

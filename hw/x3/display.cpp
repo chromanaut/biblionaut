@@ -46,15 +46,16 @@ namespace bn::hw {
 namespace {
 
 constexpr Uc82xxPanel kPanel = {
-    .host = kSharedSpiHost,
-    .select = kPinPanelSelect,
-    .dataNotCommand = GPIO_NUM_4,
-    .reset = GPIO_NUM_5,
-    .busy = GPIO_NUM_6,
-    // 80 MHz divided by 3: the fastest clock the chip provides below 40 MHz. At
-    // 40 MHz the controller accepts neither commands nor data.
-    .clockHz = 26'666'667,
-    .keptThroughSleep = {},
+    .wiring = {.host = kSharedSpiHost,
+               .select = kPinPanelSelect,
+               .dataNotCommand = GPIO_NUM_4,
+               .reset = GPIO_NUM_5,
+               .busy = GPIO_NUM_6,
+               // 80 MHz divided by 3: the fastest clock the chip provides below
+               // 40 MHz. At 40 MHz the controller accepts neither commands nor
+               // data.
+               .clockHz = 26'666'667,
+               .mostTransferBytes = kSpiMaxTransferBytes},
     .size = {.width = 792, .height = 528},
     .resetUs = 2'000,
     // The SDK's pause after a reset.

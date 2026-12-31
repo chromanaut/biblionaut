@@ -55,13 +55,13 @@ bool Ready() noexcept {
 }
 
 constexpr Ssd1677Panel kPanel = {
-    .host = kSharedSpiHost,
-    .select = kPinPanelSelect,
-    .dataNotCommand = GPIO_NUM_4,
-    .reset = GPIO_NUM_5,
-    .busy = GPIO_NUM_6,
-    .clockHz = 40'000'000,
-    .mostTransferBytes = kSpiMaxTransferBytes,
+    .wiring = {.host = kSharedSpiHost,
+               .select = kPinPanelSelect,
+               .dataNotCommand = GPIO_NUM_4,
+               .reset = GPIO_NUM_5,
+               .busy = GPIO_NUM_6,
+               .clockHz = 40'000'000,
+               .mostTransferBytes = kSpiMaxTransferBytes},
     .ready = &Ready,
     // A bump of Power must not change what the panel shows.
     .beforeRefresh = []() noexcept { X4StartPress().Confirm(X4Power()); },

@@ -204,12 +204,13 @@ constexpr Ssd1677Waveform kWaveform = {
 
 constexpr Ssd1677Panel PanelWith(const Ssd1677Waveform* full, const Ssd1677Waveform* fast) {
   Ssd1677Panel panel;
-  panel.select = kSelect;
-  panel.dataNotCommand = kDataNotCommand;
-  panel.reset = kReset;
-  panel.busy = kBusy;
-  panel.clockHz = 20'000'000;
-  panel.mostTransferBytes = 1000;
+  panel.wiring = {.host = SPI2_HOST,
+                  .select = kSelect,
+                  .dataNotCommand = kDataNotCommand,
+                  .reset = kReset,
+                  .busy = kBusy,
+                  .clockHz = 20'000'000,
+                  .mostTransferBytes = 1000};
   panel.ready = &AlwaysReady;
   panel.size = kSize;
   panel.full = full;
@@ -252,6 +253,14 @@ class Ssd1677Test : public ::testing::TestWithParam<Waveforms> {
   Ssd1677 driver{GetParam() == Waveforms::kStored ? kStoredWaveforms : kSentWaveforms};
   PlanePanel panel{driver, clock};
 };
+
+TEST_P(Ssd1677Test, WakesAControllerThatIsAsleepWhenItStarts) {
+  controller.deaf = true;
+  EXPECT_TRUE(driver.Start());
+  EXPECT_EQ(controller.resets, 1);
+  EXPECT_TRUE(driver.StartRefresh(core::RefreshMode::kFull, AfterRefresh::kPowerOff));
+  EXPECT_EQ(controller.refreshes, 1);
+}
 
 TEST_P(Ssd1677Test, RejectsARefreshThatTheControllerNeverBegins) {
   controller.wakesOnReset = false;
@@ -425,7 +434,7 @@ using bn::hw::wired;
 bool esp_ptr_dma_capable(const void* pointer) { return pointer != nullptr; }
 void esp_rom_delay_us(std::uint32_t us) { wired->Advance(us); }
 std::int64_t esp_timer_get_time() { return wired->now; }
-void vTaskDelay(TickType_t ticks) { wired->Advance(std::int64_t{ticks} * 1'000); }
+void vTaskDelay(TickType_t ticks) { wired->Advance(std::int64_t{ticks} * portTICK_PERIOD_MS * 1'000); }
 
 SemaphoreHandle_t xSemaphoreCreateBinaryStatic(StaticSemaphore_t* storage) {
   storage->given = false;
@@ -433,7 +442,8 @@ SemaphoreHandle_t xSemaphoreCreateBinaryStatic(StaticSemaphore_t* storage) {
 }
 
 BaseType_t xSemaphoreTake(SemaphoreHandle_t semaphore, TickType_t ticks) {
-  for (TickType_t waited = 0; !semaphore->given && waited < ticks; ++waited) {
+  const std::int64_t mostMs = std::int64_t{ticks} * portTICK_PERIOD_MS;
+  for (std::int64_t waitedMs = 0; !semaphore->given && waitedMs < mostMs; ++waitedMs) {
     wired->Advance(1'000);
   }
   const bool taken = semaphore->given;

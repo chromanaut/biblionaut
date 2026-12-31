@@ -49,6 +49,7 @@ Only code under `hw/` and `app/firmware` may include ESP-IDF or FreeRTOS headers
   The T5, the PaperS3 and the Metalio E-Ink 4 Plus share the code that drives their panels (`hw/s3panel`).
   Those three and the Eegoread A4 share the bus of a card that has one to itself (`hw/esp32/card_bus.h`), and their I2C bus and the common lines of their startup reports (`hw/esp32/bring_up.h`).
   The drivers of parts that more than one board has are in `hw/parts`, and a firmware includes a driver only if its board reads the part: the BQ27220 battery gauge, the GT911 touch controller, the TCA9555 expander, the TPS65185 that makes the panel's voltages on the T5 and the Metalio E-Ink 4 Plus, the SSD1677 panel controller of the X4 and the Metalio E-Ink 4, the UC82xx panel controllers of the X3 and the Eegoread A4, and the touch controllers of the two Metalio boards, which report alike (`hw/parts/point_touch.h`).
+  The two panel controllers' drivers send over one SPI link, which also watches BUSY (`hw/parts/spi_panel_link.h`).
   The X4, the Eegoread A4 and the Metalio E-Ink 4, which sleep by switching off, share the wait that keeps the chip awake instead while USB power is present (`hw/esp32/usb_wait.h`), and the check that Power was held to start the device (`hw/esp32/start_press.h`).
 
 Each hardware port and desktop profile selects a configuration from `hw/devices.h`.
@@ -227,7 +228,7 @@ Before a busy period starts, the driver announces it, together with what the BUS
 The driver may give up waiting at the same moment the handler claims the end, and only one of the two succeeds.
 The SSD1677 driver on the X4 and Metalio E-Ink 4 also waits for each refresh to begin, and gives up a refresh that never does (`BusyWatch::AwaitBegin()`).
 The handler that claims the end also wakes the loop, which continues with the panel at once instead of at the end of its pause.
-The interrupt handlers call one function for this (`hw/esp32/busy_end.h`), so none can leave out a step that another takes.
+All of these drivers use one handler, that of the SPI link they share (`hw/parts/spi_panel_link.h`), so none can leave out a step that another takes.
 
 Every task, and an interrupt handler too, records trace spans into one ring (`core/trace.h`), and every access to the ring holds one lock: on the device, the ESP-IDF spinlock that `core::TraceSync` wraps.
 Each record names the task that made it by a small number.

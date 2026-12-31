@@ -15,6 +15,7 @@
 #include "eegoreada4/busy.h"
 #include "eegoreada4/power.h"
 #include "eegoreada4/waveforms.h"
+#include "esp32/loop.h"
 #include "esp32/start_press.h"
 #include "hw/busy_watch.h"
 #include "hw/plane_controller.h"
@@ -46,22 +47,15 @@ namespace {
 
 constexpr gpio_num_t kPinClock = GPIO_NUM_42;
 constexpr gpio_num_t kPinDataOut = GPIO_NUM_45;
-constexpr gpio_num_t kPinSelect = GPIO_NUM_21;
-constexpr gpio_num_t kPinDataNotCommand = GPIO_NUM_14;
-constexpr gpio_num_t kPinReset = GPIO_NUM_13;
-
-// The controller has power and is still listening while the chip sleeps
-// lightly, so none of its lines may float.
-constexpr std::array kKeptThroughSleep = {kPinClock, kPinDataOut, kPinSelect, kPinDataNotCommand, kPinReset};
 
 constexpr Uc82xxPanel kPanel = {
-    .host = SPI3_HOST,
-    .select = kPinSelect,
-    .dataNotCommand = kPinDataNotCommand,
-    .reset = kPinReset,
-    .busy = GPIO_NUM_41,
-    .clockHz = 20'000'000,
-    .keptThroughSleep = kKeptThroughSleep,
+    .wiring = {.host = SPI3_HOST,
+               .select = GPIO_NUM_21,
+               .dataNotCommand = GPIO_NUM_14,
+               .reset = GPIO_NUM_13,
+               .busy = GPIO_NUM_41,
+               .clockHz = 20'000'000,
+               .mostTransferBytes = Uc82xx::kBufferBytes},
     // A bump of Power must not change what the panel shows.
     .beforeRefresh = []() noexcept { EegoreadA4StartPress().Confirm(EegoreadA4PowerPort()); },
     // Both models have rounded corners. This estimate leaves 34 pixels clear
@@ -165,8 +159,12 @@ class EegoreadA4Display final : public Uc82xx {
     bus.sclk_io_num = kPinClock;
     bus.quadwp_io_num = -1;
     bus.quadhd_io_num = -1;
-    bus.max_transfer_sz = static_cast<int>(kBufferBytes);
-    busUp_ = spi_bus_initialize(kPanel.host, &bus, SPI_DMA_CH_AUTO) == ESP_OK;
+    bus.max_transfer_sz = static_cast<int>(kPanel.wiring.mostTransferBytes);
+    busUp_ = spi_bus_initialize(kPanel.wiring.host, &bus, SPI_DMA_CH_AUTO) == ESP_OK;
+    // The controller has power and is still listening while the chip sleeps
+    // lightly, so none of its lines may float. The driver keeps the others.
+    KeepPinThroughSleep(kPinClock);
+    KeepPinThroughSleep(kPinDataOut);
     return busUp_;
   }
 

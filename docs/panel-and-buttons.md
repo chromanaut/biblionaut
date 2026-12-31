@@ -15,6 +15,7 @@ On the X4, X3, Metalio E-Ink 4 and both Eegoread A4 models, the panel controller
 Each of the two boards states its panel's wiring, the values that set it up and its waveforms (`hw/x4/display.cpp`, `hw/metalio4/display.cpp`, [The Metalio E-Ink 4's panel](metalio4.md#the-panel)).
 `hw/parts/uc82xx.h` drives the controllers of the X3's panel and of the Eegoread A4's, a UC8253 and a UC8279C, which are relatives.
 Each of these two boards supplies its panel's wiring, the values that set it up, its waveforms, and the steps that its controller needs done differently (`hw/x3/display.cpp`, "The X3's panel", below; `hw/eegoreada4/display.cpp`, [The panel](eegoreada4.md#the-panel)).
+The drivers of both kinds of controller send through one SPI link (`hw/parts/spi_panel_link.h`), which has the bus, the controller's pins, the buffer for data that DMA cannot read in place, and the interrupt of BUSY.
 The [T5, PaperS3 and Metalio E-Ink 4 Plus](#panels-driven-by-the-processor) use `hw::LevelPanel` and keep both images in PSRAM.
 One firmware runs on both the X4 and the X3: at startup it detects which of the two it is running on ([Which device](building.md#which-device)), and `hw/xteink` provides that device's panel.
 
@@ -479,6 +480,7 @@ One that has no power, or is asleep, never raises it.
 If BUSY has not risen after 20 ms, the driver reports that the operation did not start, and `PlanePanel` fails at once.
 Nothing but the start of BUSY counts for this check, so it never rejects a refresh for being slow.
 The driver's test (`tests/unit/hw/ssd1677_test.cpp`) runs the driver on the desktop against a simulated controller, with stand-ins for the part of ESP-IDF that the driver calls (`tests/support/esp_idf/`).
+The SPI link has a test of its own (`tests/unit/hw/spi_panel_link_test.cpp`), which covers a set-up that fails and is tried again, a transfer that fails, and both levels of BUSY.
 On the X3 and the Eegoread A4, the driver sends some commands after the refresh has started.
 If it cannot send one of them, it reports the failure through `PlaneController::Failed()` as soon as `Busy()` returns false.
 `PlanePanel` also treats a rejected sleep command as a failure.

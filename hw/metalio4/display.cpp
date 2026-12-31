@@ -480,15 +480,15 @@ constexpr Ssd1677Waveform kFast = {
 };
 
 constexpr Ssd1677Panel kPanel = {
-    .host = kHost,
-    .select = GPIO_NUM_45,
-    .dataNotCommand = GPIO_NUM_13,
-    .reset = GPIO_NUM_18,
-    .busy = GPIO_NUM_9,
-    // The fastest that the controller takes what is written to it, by its
-    // datasheet, and twice the rate of the maker's firmware.
-    .clockHz = 20'000'000,
-    .mostTransferBytes = kMostTransferBytes,
+    .wiring = {.host = kHost,
+               .select = GPIO_NUM_45,
+               .dataNotCommand = GPIO_NUM_13,
+               .reset = GPIO_NUM_18,
+               .busy = GPIO_NUM_9,
+               // The fastest that the controller takes what is written to it, by
+               // its datasheet, and twice the rate of the maker's firmware.
+               .clockHz = 20'000'000,
+               .mostTransferBytes = kMostTransferBytes},
     .ready = &Ready,
     // A bump of the power key must not change what the panel shows.
     .beforeRefresh = []() noexcept { Metalio4StartPress().Confirm(Metalio4PowerPort()); },

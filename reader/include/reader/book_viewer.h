@@ -531,7 +531,7 @@ class BookViewer final : public ui::Screen, private BookMenu::Owner, private Dev
     menu_.DescribeDevice({.name = name, .serialNumber = serialNumber, .fonts = &desk_.fonts});
   }
   // The same for the settings beside the library, which show About too.
-  const AboutDevice& DeviceNamed() const noexcept { return menu_.DeviceDescribed(); }
+  AboutDevice DeviceNamed() const noexcept { return menu_.DeviceDescribed(); }
   void SetPowerControls(core::PowerControls controls) noexcept {
     menu_.OfferSleep(controls.key == core::PowerKey::kWakeOnly);
     desk_.wake = controls.wake;
@@ -760,7 +760,7 @@ class BookViewer final : public ui::Screen, private BookMenu::Owner, private Dev
   void StartCard() noexcept;
   void OpenBook(std::string_view name, bool fastSelection = false) noexcept;
   // The bundle is open, or failed to open.
-  void BookOpened() noexcept;
+  void BookOpened(std::uint64_t until) noexcept;
   // Saves where the book was left and the settings, and begins showing the
   // screen that the reader chose for sleep (SleepScreenChosen()), once the
   // panel is at rest. For the band, where the list does not hold the page

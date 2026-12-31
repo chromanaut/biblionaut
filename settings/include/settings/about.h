@@ -7,6 +7,7 @@
 #include <string_view>
 
 #include "draw/font.h"
+#include "layout/reading_choices.h"
 #include "settings/license_texts.h"
 #include "ui/menu.h"
 
@@ -33,9 +34,9 @@ struct Acknowledgement {
   // The two members below have an initializer that they do not need: without
   // one, GCC warns about each credit that leaves the member out.
   // NOLINTBEGIN(readability-redundant-member-init)
-  // The names of its license texts (settings/license_texts.h), separated by
-  // spaces, in the order that its page shows them. Empty for a project that we
-  // only learned from. A test compares them with the table of
+  // The names of its license texts (settings/license_texts.h), separated by spaces,
+  // in the order that its page shows them. Empty for a project that we only
+  // learned from. A test compares them with the table of
   // tools/firmware-notices.py.
   std::string_view texts = {};
   // What its page says after the texts, where they are only part of the
@@ -80,6 +81,7 @@ struct AboutDevice {
   std::string_view name;          // Services::deviceName
   std::string_view serialNumber;  // Services::serialNumber
   const draw::FontImage* fonts = nullptr;
+  layout::BodyRange bodySizes = {};  // Empty when the raster image supplies the reading sizes.
 };
 
 std::size_t AboutCount(const AboutDevice& device) noexcept;

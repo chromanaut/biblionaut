@@ -129,6 +129,9 @@ class LinePlacer {
   // places, the pixels go nowhere. The placer reports the glyphs to `sink`,
   // which stays alive until End().
   void Begin(GlyphSink& sink, std::int32_t pen, std::uint32_t spread, std::uint16_t spaces) noexcept;
+  // Only the book drawer opts in. Other placers can use the same
+  // measure while the drawer holds a partially collected line.
+  void OrderLine(bool rightToLeft) noexcept;
   // Adds more of the line's text, in the style `style`, with `marks` (of
   // which the placer keeps only the bits in kMarks).
   void Add(std::string_view text, std::uint16_t style, std::uint8_t marks = 0) noexcept;
@@ -159,6 +162,9 @@ class LinePlacer {
   void SetMarks(std::size_t at, std::uint8_t marks) noexcept;
 
   const FaceMeasure* measure_;
+  void Replay(bool reorder) noexcept;
+  void PlaceText(std::string_view text, std::uint16_t style, std::uint8_t marks) noexcept;
+  BookShaper* ordering_ = nullptr;
   GlyphSink* sink_ = nullptr;
   std::int32_t pen_ = 0;
   // The justification: the pixels each place receives, how many places

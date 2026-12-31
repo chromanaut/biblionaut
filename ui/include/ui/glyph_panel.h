@@ -150,6 +150,7 @@ class GlyphPanel {
       kGlyph,   // A glyph of the fonts image.
       kStored,  // A glyph supplied by a separate source.
       kOwn,     // A picture that its owner keeps.
+      kSpare,   // A picture in the unused end of this page's placement list.
       kInk,     // A piece of a rectangle of ink.
       kInvert,  // A piece of an inverted rectangle.
     };
@@ -205,6 +206,9 @@ class GlyphPanel {
   };
   // Set once before the first page. The source outlives the panel.
   void UseGlyphSource(GlyphSource& source) noexcept { source_ = &source; }
+  // A shaper can need pictures before the first Handle of a word.
+  // Reserve placements for that word and close the loan before Place.
+  void OfferSpare(std::size_t reserved) noexcept;
 
   // Mark the end of the page content before adding the interface.
   void EndPageText() noexcept {
@@ -281,6 +285,11 @@ class GlyphPanel {
   // with nothing to draw, or with none of it on the page.
   void PlaceOwn(std::uint32_t at, std::uint8_t width, std::uint8_t height, std::int32_t left,
                 std::int32_t top) noexcept;
+  // Borrow space for large two-bit pictures until Clear(), leaving room
+  // for their placements. PlaceSpare takes a slice of those bytes.
+  std::span<std::uint8_t> TakeSpare(std::size_t bytes, std::size_t placements) noexcept;
+  void PlaceSpare(std::span<const std::uint8_t> picture, std::uint8_t width, std::uint8_t height, std::int32_t left,
+                  std::int32_t top) noexcept;
   // Fills `area` with `ink`, a level from 1 to kBlack, where what is there is
   // not darker. Does not keep a part of it that is off the page.
   void PlaceInk(const Area& area, std::uint8_t ink = kBlack) noexcept;
@@ -422,7 +431,6 @@ class GlyphPanel {
 
   // Keeps a picture or a piece of a rectangle in the list, if any of it is on
   // the page.
-  void OfferSpare(std::size_t reserved) noexcept;
   void Keep(Placed placed, std::int32_t left, std::int32_t top) noexcept;
   // Keeps the part of `area` that is on the page, in as many pieces as it
   // takes, none of which overlap.

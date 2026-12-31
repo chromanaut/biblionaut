@@ -96,7 +96,7 @@ The package reader and the table of rules never work at the same time.
 The package reader fills its memory while the importer opens the book, and the table of rules holds a chapter's rules only while the importer imports a chapter.
 So the two share one piece, as large as the larger of their two budgets ([Import memory budgets](memory-budgets.md)).
 The chapter importer does not work then either, so the importer lends the package reader the chapter importer's working memory as well.
-Without PSRAM, the package reader then has 50,576 bytes, enough for a book of 2,107 chapters, or of 20 chapters and 3,131 other files ([Limits](limits.md#a-book)).
+Without PSRAM, the package reader then has 50,704 bytes, enough for a book of 2,112 chapters, or of 20 chapters and 3,139 other files ([Limits](limits.md#a-book)).
 The importer builds the bundle from the package where the package reader left it.
 Once a bundle is open for adding chapters, the importer has the package forget the book's files (`Package::ForgetFiles()`), and both pieces are free for the code that imports a chapter.
 From then on, as after `OpenBookOf()`, the importer cannot build the bundle of that book until the caller opens the book with `OpenBook()`.

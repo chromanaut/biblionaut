@@ -1,6 +1,5 @@
-# FreeType as a device's render check builds it (BN_RENDER_CHECK in
-# app/firmware/CMakeLists.txt): the same release that bn-font uses, compiled
-# for the device with only what the check needs.
+# FreeType for the book viewer and the render checks. Compile the same
+# release that bn-font uses, with only the modules needed on the device.
 #
 # None of FreeType is in this repository. This file downloads the release
 # that version.cmake names, and compiles FreeType's own files with two

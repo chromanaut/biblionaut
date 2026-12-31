@@ -8,9 +8,11 @@
 #include <string_view>
 #include <utility>
 
+#include "core/utf8.h"
 #include "draw/font.h"
 #include "epub/css.h"
 #include "epub/segment.h"
+#include "layout/book_shaper.h"
 
 namespace bn::ui {
 
@@ -85,12 +87,64 @@ ScreenText::Style ScreenText::ReadingStyleAt(std::uint16_t size) noexcept {
           .baseline = setting_.Baseline(head, measures.lineHeight)};
 }
 
+void ScreenText::Label(std::string_view text, const Style& style, std::int32_t pen) noexcept {
+  auto* shaper = measure_.Shaper();
+  const auto parts = shaper ? shaper->InterfaceLine(text) : std::span<const layout::BookShaper::Fragment>{};
+  const auto place = [&](std::string_view run) {
+    placer_.Begin(*this, pen, 0, 0);
+    placer_.Add(run, style.number);
+    pen = placer_.End(false);
+  };
+  const auto plain = [&](std::string_view run) {
+    const auto face = measure_.FaceOf(style.number);
+    if (!measure_.RunFaces() || face.Role() != draw::FaceRole::kUi || measure_.FallbackOf(style.number).Valid()) {
+      place(run);
+      return;
+    }
+    std::size_t begin = 0;
+    bool missing = false;
+    for (std::size_t at = 0; at < run.size();) {
+      const auto ch = core::CharacterAt(run, at);
+      draw::Glyph glyph;
+      const bool other = ch.codePoint >= 128 && !face.Find(ch.codePoint, glyph);
+      if (other != missing) {
+        if (at != begin) {
+          place(run.substr(begin, at - begin));
+        }
+        begin = at;
+        missing = other;
+      }
+      at += ch.bytes;
+    }
+    place(run.substr(begin));
+  };
+  if (parts.empty()) {
+    plain(text);
+    return;
+  }
+  // Keep Barlow for ordinary text, spaces, digits and the ellipsis.
+  // Use the same visual order and advances for measuring and drawing.
+  const auto size = measure_.FaceOf(style.number).Size();
+  for (const auto& part : parts) {
+    if (part.style != 0) {
+      const auto word = shaper->Shape(part.text, 0, {kInterface}, size, panel_ != nullptr);
+      if (word.ready && (!panel_ || !word.ink.empty())) {
+        for (const auto& placed : word.ink) {
+          OnGlyph(placed.glyph, pen + placed.x, placed.y);
+        }
+        pen += word.pixels;
+        reach_ = std::max(reach_, pen);
+        continue;
+      }
+    }
+    plain(part.text);
+  }
+}
+
 std::int32_t ScreenText::Width(std::string_view text, const Style& style) noexcept {
   panel_ = nullptr;
   reach_ = 0;
-  placer_.Begin(*this, 0, 0, 0);
-  placer_.Add(text, style.number);
-  placer_.End(false);
+  Label(text, style, 0);
   return reach_;
 }
 
@@ -105,9 +159,7 @@ ScreenText::Room ScreenText::Place(GlyphPanel& panel, std::string_view text, con
   baseline_ = top + style.baseline;
   right_ = room.right;
   reach_ = pen;
-  placer_.Begin(*this, pen, 0, 0);
-  placer_.Add(text, style.number);
-  placer_.End(false);
+  Label(text, style, pen);
   panel_ = nullptr;
   return {.left = pen, .right = reach_};
 }

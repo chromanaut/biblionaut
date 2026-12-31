@@ -14,6 +14,7 @@
 #include "layout/block_setting.h"
 #include "layout/chapter_hyphenators.h"
 #include "layout/face_measure.h"
+#include "layout/file_capital.h"
 #include "layout/list_marker.h"
 #include "layout/reading_choices.h"
 
@@ -190,11 +191,11 @@
 //
 // A drop cap, which a block's record marks as dropped (Dropped(), and so
 // MeasureDropped()), is as tall as the number of the block's first lines that
-// its size calls for (DroppedLines()). It is drawn from the image's outlines
-// (draw/letter.h), in the outline face of its run's family nearest to its style.
+// its size calls for (DroppedLines()). The file reader uses the selected
+// font directly. Bitmap images can supply a separate outline face.
 // Its size is the one at which its capitals are as tall as the block's line
 // height times one less than that number of lines, plus the height of the
-// text's capitals: the capitals of the regular outline face of the reader's
+// text's capitals: the capitals of the regular face of the reader's
 // family, at the block's step. So its top is level with the tops of the first
 // line's capitals, and it stands on the baseline of the last of those lines.
 // It stands beside those lines, and beside more where it has a tail, as a Q
@@ -209,7 +210,7 @@
 // lines after its first, minus the width of its ink and a gap of a third of the
 // block's step, in whole pixels; the first line loses its indent. It is not
 // dropped, and is laid out in its line at the step nearest to its size, where a
-// character of it has no outline, the setting cannot hold its outline face, its
+// character of it has no outline, the setting cannot open its face, its
 // picture would be more than 255 pixels wide or tall, or the lines beside it
 // would be narrower than a tenth of the page's text.
 //
@@ -285,9 +286,8 @@
 // the capitals of a smaller size), center a block that is narrower than its
 // place, or reorder text read from right to left.
 //
-// Measuring a drop cap reads the outline of each of its characters once: at
-// most kMostDroppedGlyphs characters, of at most
-// draw::OutlineReader::kMostPoints points each. No other call does much work:
+// Measuring a drop cap opens the selected font or reads the image's
+// outlines for at most kMostDroppedGlyphs characters. For ordinary text,
 // measuring a block or a run looks at each step and each number once, and
 // each exact lookup scans at most draw::FontImage::kMostFaces records.
 // Choose() scans the records once per size it looks for. Used by one task.
@@ -356,9 +356,6 @@ struct RuleLine {
   std::uint8_t thickness = 0;
 };
 
-// The most characters a drop cap has.
-inline constexpr std::size_t kMostDroppedGlyphs = 3;
-
 // A drop cap, as it is drawn: its letters, or its picture.
 struct DroppedCapital {
   // How many of the block's first lines it stands beside; 0 if it is not
@@ -379,8 +376,9 @@ struct DroppedCapital {
   // A picture: how high it is drawn, in pixels. 0 for letters.
   std::uint16_t down = 0;
 
-  // Letters: their outline face, which the setting holds, and their size in
-  // pixels per em.
+  // Runtime font selection and ink, or the legacy image's outline face.
+  // Both paths record the size in pixels per em.
+  FileCapital file{};
   draw::OutlineFace face;
   draw::Fixed size = 0;
   // Their glyphs, none for a picture, and the pen position for each: pixels
@@ -411,6 +409,7 @@ class ParagraphFace {
 
 class FaceSetting final : public BlockSetting {
  public:
+  bool HasOutlineFaces() const noexcept { return image_.OutlineFaces() != 0; }
   // The most sizes that text is laid out at.
   static constexpr std::size_t kMostSteps = 16;
   // The most faces a block is laid out in.
@@ -431,6 +430,7 @@ class FaceSetting final : public BlockSetting {
 
     // The installed step stays available if a stretch needs fallback.
     std::uint16_t runSize = 0;
+    std::uint32_t familyKey = 0;
     std::uint16_t Pixels() const noexcept { return runSize != 0 ? runSize : size; }
     bool operator==(const Which&) const noexcept = default;
   };
@@ -457,10 +457,16 @@ class FaceSetting final : public BlockSetting {
     if (!runs || !image) {
       return image;
     }
+    // A book's external faces are outside the partition checksum. Never
+    // reuse counts made with other font bytes or persist a fallback count.
+    if (measure_.Shaper() && measure_.Shaper()->Active()) {
+      return std::nullopt;
+    }
     if (!fileReading_ || runs->Unavailable() != 0) {
       return std::nullopt;
     }
-    return runs->LayoutChecksum(*image);
+    const auto scripts = measure_.Shaper() ? measure_.Shaper()->ScriptChecksum() : 0U;
+    return runs->LayoutChecksum(*image ^ scripts);
   }
   const draw::FontCatalog& Catalog() const noexcept { return catalog_; }
 
@@ -520,10 +526,11 @@ class FaceSetting final : public BlockSetting {
 
   // Measures a block's drop cap, and places its glyphs if it is of letters.
   // Returns false, with the capital beside no line, if it is not dropped. It
-  // does not use the measure's numbers, so it can be called at any time. For
-  // letters it holds their outline face, and the text's; for a picture it
-  // queries the image only for the metrics of the text's faces.
+  // returns the file selection or holds the image's outline face for drawing.
   [[nodiscard]] bool Dropped(const epub::SegmentBlock& block, const Capital& capital, DroppedCapital& dropped) noexcept;
+
+  // Render the measured file glyphs in order, packed at two bits per pixel.
+  [[nodiscard]] bool PaintCapital(FileCapital& capital, std::span<std::uint8_t> picture) noexcept;
 
   // The markers before the first line of a block that is the first block of a
   // list item, and where each goes: the item's own, then those of the items
@@ -630,6 +637,8 @@ class FaceSetting final : public BlockSetting {
   // within the page's margin, in pixels: 0 for a block with no marker. Assigns
   // the block's own face its number.
   std::uint16_t ItemIn(const epub::SegmentBlock& block) noexcept;
+  // Reuse the body cap height (26.6 pixels) between pagination and drawing.
+  std::uint32_t FileCapHeight(std::uint16_t step) noexcept;
   // The parts of Dropped() that differ between letters and a picture. Each
   // sizes the capital, whose `lines` and `below` are those that its size calls
   // for, beside a block whose text is laid out at `step` in lines `lineHeight`
@@ -638,7 +647,7 @@ class FaceSetting final : public BlockSetting {
   // into; DropPicture() sets the picture's height.
   std::int64_t DropLetters(const epub::SegmentBlock& block, const Capital& capital, std::uint16_t step,
                            std::uint16_t lineHeight, DroppedCapital& dropped) noexcept;
-  std::int64_t DropPicture(const DeclaredPicture& picture, std::uint16_t step, DroppedCapital& dropped) const noexcept;
+  std::int64_t DropPicture(const DeclaredPicture& picture, std::uint16_t step, DroppedCapital& dropped) noexcept;
   // How high a block's lines are, in pixels, and a pixel at the least.
   std::uint16_t LineHeightOf(const epub::BlockStyle& said) const noexcept;
   // The approximate width of a character at the reader's size, in the
@@ -671,6 +680,8 @@ class FaceSetting final : public BlockSetting {
   std::array<std::uint16_t, kMostSteps> steps_{};
   std::size_t stepCount_ = 0;
   bool fileReading_ = false;
+  std::uint16_t capStep_ = 0;
+  std::uint32_t capHeight_ = 0;
   std::uint16_t size_ = 0;
   std::array<Number, kMostFaces> numbers_{};
   // How far the lines of the block that MeasureBlock() measured last are moved

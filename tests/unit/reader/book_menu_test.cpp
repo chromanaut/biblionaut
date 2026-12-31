@@ -1097,6 +1097,12 @@ TEST(BookMenu, ShowsTheBuildAndTheDeviceInItsAboutListBeforeBooks) {
   EXPECT_EQ(rows[2], "Device / Xteink X4");
   EXPECT_EQ(rows[3], "Serial number / 00:00:5E:00:53:01");
   EXPECT_EQ(rows[4], "Fonts / 20 to 30 pixels");
+  fixture.owner.range = {22, 38};
+  EXPECT_EQ(fixture.Rows().at(4), "Fonts / 22 to 38 pixels");
+  // The library settings use this same description for their About list.
+  const auto described = fixture.menu.DeviceDescribed();
+  EXPECT_EQ(described.bodySizes.first, 22);
+  EXPECT_EQ(described.bodySizes.last, 38);
   fixture.menu.LogShown();
   EXPECT_EQ(fixture.Lines().back(), "book: menu: About, " + std::to_string(rows.size()) + " items, the mark on 1");
   // These rows ignore select and taps, so the menu does not redraw.

@@ -108,7 +108,10 @@ void GlyphPanel::LetGo() noexcept {
 }
 
 void GlyphPanel::OfferSpare(std::size_t reserved) noexcept {
-  if (!placed_ || placedCount_ + reserved >= placementLimit_) {
+  if (!source_) {
+    return;
+  }
+  if (!placed_ || reserved >= placementLimit_ - placedCount_) {
     source_->spare_.Offer({});
     return;
   }
@@ -202,6 +205,31 @@ void GlyphPanel::PlaceOwn(std::uint32_t at, std::uint8_t width, std::uint8_t hei
     return;
   }
   Keep(Placed{.width = width, .height = height, .kind = Placed::Kind::kOwn, .picture = at}, left, top);
+}
+
+std::span<std::uint8_t> GlyphPanel::TakeSpare(std::size_t bytes, std::size_t placements) noexcept {
+  if (!source_) {
+    return {};
+  }
+  OfferSpare(placements);
+  const auto picture = source_->spare_.Take(bytes);
+  source_->spare_.Offer({});
+  return picture;
+}
+
+void GlyphPanel::PlaceSpare(std::span<const std::uint8_t> picture, std::uint8_t width, std::uint8_t height,
+                            std::int32_t left, std::int32_t top) noexcept {
+  if (!source_ || picture.empty() || picture.size() != draw::PictureBytes(width, height)) {
+    return;
+  }
+  const auto at = reinterpret_cast<std::uintptr_t>(picture.data()) - reinterpret_cast<std::uintptr_t>(placed_.get());
+  const auto end = placementLimit_ * sizeof(Placed);
+  if (at < end - source_->spare_.Used() || at > end || picture.size() > end - at) {
+    return;
+  }
+  Keep(
+      Placed{.width = width, .height = height, .kind = Placed::Kind::kSpare, .picture = static_cast<std::uint32_t>(at)},
+      left, top);
 }
 
 void GlyphPanel::PlaceInk(const Area& area, std::uint8_t ink) noexcept {
@@ -675,6 +703,13 @@ void GlyphPanel::MakeBand(const Band& band) noexcept {
         continue;
       }
       glyph.picture = pictures.first(pictureBytes);
+    } else if (placed.kind == Placed::Kind::kSpare) {
+      const auto end = placementLimit_ * sizeof(Placed);
+      if (!source_ || placed.picture < end - source_->spare_.Used() || placed.picture > end ||
+          pictureBytes > end - placed.picture) {
+        continue;
+      }
+      glyph.picture = {reinterpret_cast<const std::uint8_t*>(placed_.get()) + placed.picture, pictureBytes};
     } else if (placed.kind == Placed::Kind::kOwn) {
       if (placed.picture > own_.size() || pictureBytes > own_.size() - placed.picture) {
         continue;

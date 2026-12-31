@@ -126,7 +126,7 @@ Back, or a touch on Back in the title bar, returns to the top list.
 Where the image has faces of one typeface only, Typeface shows that one with "The only one on this device" under it, and nothing changes it.
 
 The installed faces use the start of Herman Melville's *Moby-Dick*, which is in the public domain.
-The [runtime trial](render-check.md#several-sizes-on-one-page) uses a shorter paragraph covered by its limited glyph selection.
+The device reader uses a shorter paragraph for quick previews across the whole range of sizes.
 It is in the typeface, the size, and the alignment chosen, and laid out as a page is, with the same line breaks and hyphens ([The text of a screen](screen-text.md)), so it shows how a page will read.
 Where the alignment is the book's own, the sample is aligned left, as a paragraph is whose alignment its book does not state.
 
@@ -157,7 +157,8 @@ The names depend on how many sizes the image has:
 | 6 | Smallest, Smaller, Small, Large, Larger, Largest |
 | 7 | Smallest, Smaller, Small, Medium, Large, Larger, Largest |
 
-The images that `tools/font/presets/ladder.preset` makes have five sizes.
+The device book viewer offers every body size from 22 through 38 px.
+The desktop images that `tools/font/presets/ladder.preset` makes have five sizes.
 The menu numbers the sizes of an image with more than seven from 1, and shows the size in force as "3 of 8" on the Text page and "Serif, size 3 of 8, left" in the top list.
 It names a size that the image lacks as the nearest size the image has.
 
@@ -281,7 +282,7 @@ The first rows identify the build, the device, and its fonts:
 - **Serial number**: the MAC address that the chip's maker wrote into the chip (`hw::SerialNumber()`), which tells two devices of a model apart.
   The chip reports the same number over USB, so it is the number that [`tools/device-port`](building.md#device-build) finds a device by.
   Only this row shows it: the firmware does not send it in the diagnostic stream, because people share captures.
-- **Fonts**: the smallest and the largest size in the [fonts image](fonts.md), and an ID.
+- **Fonts**: the active reading range, or the sizes in the [raster image](fonts.md) if there is no range, and an ID.
   The ID is the image's layout checksum, so it changes with the characters, their widths, the sizes, and the typefaces' names, but not with the pixels alone.
 
 A row whose value the device does not report is left out: the desktop has no serial number, and a fonts image without a layout checksum has no ID.

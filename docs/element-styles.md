@@ -125,7 +125,7 @@ Besides the treatment of mathematics, ruby annotations, and `inherit` described 
 - `white-space: nowrap`, whose lines still wrap.
 
 **Memory.**
-The stack works in memory that its caller provides: 360 bytes for the language tags, then 30 bytes for each open element.
+The stack works in memory that its caller provides: 360 bytes for the language tags, then 34 bytes for each open element.
 An element nested deeper than there is room for receives the styles that the deepest stored element passes down, as if it were a direct child of that element.
 Such an element generates nothing before or after its content, because the stack keeps what an element generates after its content with the element, until the element closes (`After()`), and has no room to keep it.
 One call loops once over the element's attributes, and once over the stored languages if the element names a language, and does a fixed amount of other work.

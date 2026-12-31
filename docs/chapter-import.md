@@ -420,7 +420,7 @@ The chapter's record holds one count, which stops at 65,535, of everything that 
 A bundle's header page records which import rules built it (`kImportTextRules`, `kImportVersion`).
 A change that can move text within a paragraph, or change which paragraphs there are, raises the first.
 A change that improves importing without moving any text raises the second.
-The text rules are at version 16 and the importer is at version 17.
+The text rules are at version 16 and the importer is at version 18.
 `epub/chapter_import.h` lists the change that raised each.
 The book viewer rebuilds a bundle that records another value of either, with none of its chapters imported, when the book is next chosen ([The book shelf](book-shelf.md)).
 So a change that raises either one has every book on every card imported again, each chapter as the reader reaches it, and the book opens where it was left ([Where a book was left](place-file.md)).
@@ -437,7 +437,7 @@ The first row's own blocks record 0, because the row is not finished when the im
 ## What it costs
 
 **Memory.**
-The caller provides the importer with 26,000 bytes, and none of it grows with the chapter or with a paragraph: 20,072 bytes for the segment's writer, 2,048 for the cascade, 2,856 for the blocks (32 open elements), 512 for the document's path, and 512 for the path that a picture or a link names.
+The caller provides the importer with 26,128 bytes, and none of it grows with the chapter or with a paragraph: 20,072 bytes for the segment's writer, 2,048 for the cascade, 2,984 for the blocks (32 open elements), 512 for the document's path, and 512 for the path that a picture or a link names.
 The caller provides a separate 4,336 bytes in which the writer keeps the characters the text uses ([Segments](segment.md)).
 `bn-bundle import` and the [book importer](book-importer.md) provide it, and an importer that has none writes chapters whose characters it did not keep.
 Besides the importer's memory, reading any file of a book needs the parser's memory, the table of the book's style rules, the inflater's 32 KB window, a 4 KB buffer for each of the book's two open files and for the bundle, the sheet finder's 6 KB, and the bundle's page.
@@ -466,15 +466,15 @@ The cascade's work in one step is therefore less than that budget and the most t
 With the memory that an X4 gives an import, the costliest step that we could construct does 1.12 million units of work (counted on the desktop), which take 0.13 seconds at one instruction a cycle (calculated).
 No step of a book in `corpus/` does more than 2,500 units of work, so the budget ends none of their steps.
 The importer writes the same chapter wherever its steps end.
-The bound of twelve pages per step (below) is worked out from what a piece can hold, so it still holds with these limits, which only make each step write less.
+The bound of thirteen pages per step (below) is worked out from what a piece can hold, so it still holds with these limits, which only make each step write less.
 
 **A step.**
 One `Step()` does no more than one of these things: it opens the document, runs one step of the sheet finder, or has the parser read one piece of the document.
 So it reads at most 1,024 bytes of the book.
 After the document is finished, a step either opens one picture's file or runs one step of the sizer, which reads at most what its `MostBytesPerStep()` returns: 1,540 bytes for `draw::PictureSizes`.
-A step writes at most twelve pages of the bundle.
+A step writes at most thirteen pages of the bundle.
 
-The twelve pages are worked out as follows.
+The thirteen pages are worked out as follows.
 In one step, the parser reports the step's own piece of the document, and the one tag that an earlier piece began and this piece finishes ([XML](xml.md)).
 That text can begin a block every three bytes (`<hr/>a` is two blocks), which makes about 170 pairs of a rule and a one-character block.
 With the longest records the two blocks may have without the markers of outer items (a rule's record has no marker at all), each pair occupies about 210 bytes of the segment.
@@ -489,9 +489,9 @@ A picture alone on its line writes at most two blocks, its own with its picture 
 A table that was open when the step began can end in the step, and its end writes a page of its columns ([Segments](segment.md)) of at most 68 bytes.
 Any other table that the step ends also began in the step.
 The block and the page of such a table occupy fewer bytes of the segment than a rule and a one-character block do, and more of the document: its block and the end of its cell occupy at least eight bytes, where `<hr/>a` occupies six.
-In all, that is under 48 KB.
-The segment writer writes a page when the page is full, so, counting what the step before left of a page, a step writes at most twelve pages.
-`epub/src/chapter_import.cpp` computes these figures from the sizes of the segment's records, and the build fails if they exceed twelve pages or reach 48 KB.
+In all, that is under 49 KB.
+The segment writer writes a page when the page is full, so, counting what the step before left of a page, a step writes at most thirteen pages.
+`epub/src/chapter_import.cpp` computes these figures from the sizes of the segment's records, and the build fails if they exceed thirteen pages or reach 49 KB.
 For a chapter of ordinary prose, the importer writes about one page for every four pieces it reads.
 
 **In the trace.**

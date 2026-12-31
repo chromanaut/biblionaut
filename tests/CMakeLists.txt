@@ -148,6 +148,11 @@ bn_add_unit_test(draw_tests
 # and computes the checksums.
 target_link_libraries(draw_tests PRIVATE ZLIB::ZLIB)
 
+if(TARGET bn-shape)
+  add_test(NAME font-shaping COMMAND bn-shape "${CMAKE_BINARY_DIR}/arabic.bin" "${CMAKE_BINARY_DIR}/indic.bin"
+                                     "${BN_ROOT}/corpus/idpf-epub3-samples/israelsailing.epub")
+endif()
+
 # The ZIP reader's tests make their ZIP files with zlib, which compresses
 # them and computes the checksums.
 bn_add_unit_test(epub_tests
@@ -630,13 +635,14 @@ if(BN_FONT_TOOL)
     DEPENDS bn-reader-book VERBATIM)
   add_custom_target(reader-book DEPENDS "${bn_reader_book}" "${bn_runtime_book}" "${bn_mixed_book}" "${bn_control_book}"
     "${bn_sizes_book}" "${bn_range_book}" "${bn_menu_book}" "${bn_runs_book}" "${bn_styles_book}" "${bn_symbols_book}" "${bn_edges_book}" "${bn_scaled_book}" "${bn_pictures_book}" "${bn_handles_book}")
-  # Use the same builder as builtin-fonts with only a few installed letters.
+  # Use the same builder as fonts with only a few installed letters.
   set(bn_test_pack "${CMAKE_BINARY_DIR}/builtin-test.bin")
   set(bn_test_preset "${CMAKE_CURRENT_SOURCE_DIR}/builtin.preset")
   set(bn_test_files "${BN_FONTS_DIR}/noto/NotoSerif-Regular.ttf" "${BN_FONTS_DIR}/noto/NotoSans-Regular.ttf"
                     "${BN_FONTS_DIR}/noto/NotoSansMono-Regular.ttf" "${BN_FONTS_DIR}/noto/NotoSansMono-Bold.ttf")
   set(bn_test_symbols "${BN_FONTS_DIR}/noto/NotoSansMath-Regular.ttf" "${BN_FONTS_DIR}/noto/NotoSansSymbols-Regular.ttf"
-                      "${BN_FONTS_DIR}/noto/NotoSansSymbols2-Regular.ttf")
+                      "${BN_FONTS_DIR}/noto/NotoSansSymbols2-Regular.ttf"
+                      "${BN_FONTS_DIR}/noto/NotoSansHebrew-Regular.ttf" "${BN_FONTS_DIR}/noto/NotoNaskhArabic-Regular.ttf")
   set(bn_test_styles)
   foreach(family IN ITEMS Serif Sans)
     foreach(style IN ITEMS Bold Italic BoldItalic)
@@ -647,7 +653,7 @@ if(BN_FONT_TOOL)
     BYPRODUCTS "${CMAKE_BINARY_DIR}/builtin-test.bnfn"
     COMMAND bn-font build "${bn_test_preset}" --fonts "${BN_FONTS_DIR}" --out "${CMAKE_BINARY_DIR}/builtin-test.bnfn"
     COMMAND bn-builtin-pack "${CMAKE_BINARY_DIR}/builtin-test.bnfn" "${BN_FONTS_DIR}/noto" "${bn_test_pack}"
-    DEPENDS bn-font bn-builtin-pack "${bn_test_preset}" ${bn_test_files} ${bn_test_styles} ${bn_test_symbols} "${BN_FONTS_DIR}/barlow/Barlow-Regular.ttf"
+    DEPENDS bn-font bn-builtin-pack "${bn_test_preset}" ${bn_test_files} ${bn_test_styles} ${bn_test_symbols} ${BN_FONT_FILES_noto} "${BN_FONTS_DIR}/barlow/Barlow-Regular.ttf"
     VERBATIM)
   set(bn_scaled_image "${CMAKE_BINARY_DIR}/scaled-control.bnfn")
   add_custom_command(OUTPUT "${bn_scaled_image}"
@@ -689,17 +695,22 @@ if(BN_FONT_TOOL)
   target_compile_definitions(font_reader_tests PRIVATE "BN_TEST_PACK=\"${bn_test_pack}\"")
   target_compile_definitions(font_reader_tests PRIVATE "BN_RUNTIME_PACK=\"${CMAKE_BINARY_DIR}/builtin/fonts.bin\"")
   target_compile_definitions(font_reader_tests PRIVATE "BN_RUNTIME_UPDATE=\"${CMAKE_BINARY_DIR}/builtin/fonts-update.bin\"")
-  add_dependencies(font_reader_tests reader-plan reader-book test-font-pack builtin-fonts)
+  if(TARGET bn_book_fonts)
+    target_link_libraries(font_reader_tests PRIVATE bn_book_fonts)
+    target_compile_definitions(font_reader_tests PRIVATE
+      "BN_TEST_ARABIC=\"${CMAKE_BINARY_DIR}/arabic.bin\""
+      "BN_TEST_INDIC=\"${CMAKE_BINARY_DIR}/indic.bin\""
+      "BN_TEST_HEBREW_BOOK=\"${BN_ROOT}/corpus/idpf-epub3-samples/israelsailing.epub\""
+      "BN_TEST_EMBEDDED_FACE=\"${CMAKE_BINARY_DIR}/hebrew.bin\"")
+  endif()
+  add_dependencies(font_reader_tests reader-plan reader-book test-font-pack fonts)
   foreach(image IN ITEMS fonts.bin fonts-update.bin installed.bnfn)
     add_test(NAME e2e.RuntimeImage.${image} COMMAND ${CMAKE_COMMAND}
       "-DIMAGE=${CMAKE_BINARY_DIR}/builtin/${image}" "-DOUT=${CMAKE_CURRENT_BINARY_DIR}/check-${image}"
       -DPARTITION_BYTES=0xe00000 -DREQUIRE_BUILTINS=ON -P "${PROJECT_SOURCE_DIR}/app/firmware/fonts_image.cmake")
   endforeach()
   set_tests_properties(e2e.RuntimeImage.installed.bnfn PROPERTIES WILL_FAIL TRUE)
-  # The corpus comparison needs the complete default image. Keep it
-  # separate from the unit tests, which build just the faces they use.
-  # Every build compiles it, so that a change to the viewer cannot break
-  # it unnoticed. Only a run needs the image, from the `fonts` target.
+  # Comparing with the desktop raster faces also requires raster-fonts at run time.
   if(BN_FONTS STREQUAL "noto" AND BN_FONTS_MONO STREQUAL "courier-prime")
     add_executable(bn-reader-coverage reader_coverage.cpp reader_eligibility.cpp)
     target_include_directories(bn-reader-coverage PRIVATE support)
@@ -709,7 +720,18 @@ if(BN_FONT_TOOL)
       "BN_TEST_CORPUS=\"${PROJECT_SOURCE_DIR}/corpus\""
       "BN_TEST_BUILD=\"${CMAKE_BINARY_DIR}\""
       "BN_TEST_NOTO_DIR=\"${BN_FONTS_DIR}/noto\"")
-    add_dependencies(bn-reader-coverage reader-plan builtin-fonts)
+    if(TARGET bn_book_fonts)
+      target_link_libraries(bn-reader-coverage PRIVATE bn_book_fonts)
+      target_compile_definitions(bn-reader-coverage PRIVATE BN_TEST_BOOK_FONTS=1)
+    endif()
+    add_dependencies(bn-reader-coverage reader-plan fonts)
+    # Exercise the production pack on both memory budgets, without the
+    # cost of thousands of page turns in every sanitizer configuration.
+    if(CMAKE_BUILD_TYPE MATCHES "^(Release|RelWithDebInfo)$")
+      add_test(NAME RuntimeCoverage.TurnsAndResumesWithFileFaces
+        COMMAND bn-reader-coverage --gtest_filter=RuntimeCoverage.TurnsAndResumesWithFileFaces)
+      set_tests_properties(RuntimeCoverage.TurnsAndResumesWithFileFaces PROPERTIES TIMEOUT 300)
+    endif()
   endif()
   # Compare the three X4 preparation paths before embedding their results.
   add_test(NAME e2e.FontParagraph

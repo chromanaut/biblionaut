@@ -5,7 +5,7 @@
 - **`CssRules`** is the table of rules.
   A `CssReader` reports to it as its handler, one sheet at a time, and the table keeps every sheet of a book in one block of memory that the caller provides.
   It stores each name once, a selector in about 12 bytes and a declaration in about 4.
-  For a `font-family` list it stores only the family class, in one byte, and none of the names ([Font family classes](css-families.md)).
+  For a `font-family` list it stores a one-byte class and an optional four-byte name key ([Font family classes](css-families.md)).
   When a rule sets a property more than once, the table keeps only the declaration that would win.
   It keeps `content` only from a rule that has a `::before` or an `::after` selector, the only rules from which the cascade reads it.
   It keeps a rule's other declarations only if the rule has a selector for an element or its first letter.
@@ -38,7 +38,7 @@
 - **The cascade returns values as the sheets wrote them.**
   It returns `inherit`, an em length, and `larger` unchanged.
   After the cascade, `StyleStack` computes inheritance from the parent element and the computed values that those values resolve to ([Computed element styles](element-styles.md)).
-  The one exception is a `font-family` list, which the cascade returns as its family class.
+  The one exception is a `font-family` list, which the cascade returns as a family class and an optional name key.
   In the document below, the sheet sets the `font-family` of `body` to `Georgia, "Times New Roman", serif`, and the cascade returns `font-family: serif`.
 - **The work is bounded.**
   The table finds a name by binary search.

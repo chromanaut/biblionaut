@@ -366,7 +366,7 @@ ui::MenuText BookMenu::MenuTextAt(std::uint16_t list, std::size_t index) const {
     case kContents:
       return {.label = owner_.MenuEntryLabel(index), .indent = owner_.MenuEntryDepth(index)};
     case kAbout:
-      return license_.AboutTextAt(aboutDevice_, index);
+      return license_.AboutTextAt(DeviceDescribed(), index);
     default:
       break;
   }

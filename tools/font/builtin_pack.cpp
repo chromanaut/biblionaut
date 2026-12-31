@@ -19,6 +19,7 @@
 #include "draw/font.h"
 #include "draw/glyph_store.h"
 #include "font/preset.h"
+#include "font/script_faces.h"
 #include "font/size_metrics.h"
 #include "hw/read_file.h"
 
@@ -143,6 +144,19 @@ bool Add(std::span<std::uint8_t> pack, std::size_t index, const char* path, std:
   std::printf("%s: %zu font bytes, %zu plan bytes\n", path, file.size(), plan.size());
   return true;
 }
+bool AddScript(std::span<std::uint8_t> slot, const std::string& path) {
+  std::vector<std::uint8_t> file;
+  if (!bn::hw::host::ReadWholeFile(path.c_str(), file) || file.empty() ||
+      file.size() > slot.size() - BuiltinFace::kScriptHeader) {
+    std::fprintf(stderr, "Cannot install interface fallback %s.\n", path.c_str());
+    return false;
+  }
+  bn::core::StoreLe32(slot, 0, BuiltinFace::kScriptMagic);
+  bn::core::StoreLe32(slot, 4, static_cast<std::uint32_t>(file.size()));
+  bn::core::StoreLe32(slot, 8, bn::core::Crc32(file));
+  std::ranges::copy(file, slot.subspan(BuiltinFace::kScriptHeader).begin());
+  return true;
+}
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -152,7 +166,7 @@ int main(int argc, char** argv) {
   }
   std::vector<std::uint8_t> pack;
   bn::draw::FontImage image;
-  if (!bn::hw::host::ReadWholeFile(argv[1], pack) || pack.size() > BuiltinFace::kImageLimit ||
+  if (!bn::hw::host::ReadWholeFile(argv[1], pack) || pack.size() > BuiltinFace::kScriptsAt ||
       image.Open(pack) != bn::draw::FontStatus::kOk || bn::core::LoadLe32(pack, 8) != pack.size() ||
       bn::draw::FontCatalog(image).NearestSize({{FaceRole::kUi}, 0}, 1) == 0) {
     std::fprintf(stderr, "Expected a complete raster image with an interface face before the file directory.\n");
@@ -160,6 +174,16 @@ int main(int argc, char** argv) {
   }
   image.Close();
   pack.resize(BuiltinFace::kPartitionBytes, 0xFF);
+  std::size_t offset = BuiltinFace::kScriptsAt;
+  for (const auto& script : bn::font_tool::kScripts) {
+    const auto length = std::size_t{4096} * script.sectors;
+    if (length > BuiltinFace::kSourcesAt - offset ||
+        !AddScript(std::span(pack).subspan(offset, length),
+                   std::string(argv[2]) + "/" + std::string(script.name) + "-Regular.ttf")) {
+      return 1;
+    }
+    offset += length;
+  }
   const auto directory = std::span(pack).subspan(BuiltinFace::kImageLimit, BuiltinFace::kDirectoryBytes);
   bn::core::StoreLe32(directory, 0, BuiltinFace::kMagic);
   std::size_t page = BuiltinFace::kFirstPage;

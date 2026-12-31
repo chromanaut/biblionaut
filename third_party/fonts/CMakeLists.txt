@@ -83,6 +83,36 @@ bn_font_file(noto "${bn_noto_url}/fonts/NotoSansSymbols/unhinted/ttf/NotoSansSym
              6eea9cb4cd39269ea9f95ba5c2735f80ae74049dfc9e1a7c932a5cfc8f0c3030)
 bn_font_file(noto "${bn_noto_url}/fonts/NotoSansSymbols2/unhinted/ttf/NotoSansSymbols2-Regular.ttf"
              c4a0a80f0041ce4be81e2478faad22776d23edb98ae3f0d19bd37044820ecf9d)
+bn_font_file(noto "${bn_noto_url}/fonts/NotoSansHebrew/unhinted/ttf/NotoSansHebrew-Regular.ttf"
+             04272f5600d0ec816d31d0df73b23aa8d3501ea359ebe820da31c11ffcf00853)
+bn_font_file(noto "${bn_noto_url}/fonts/NotoNaskhArabic/unhinted/ttf/NotoNaskhArabic-Regular.ttf"
+             c34fdbd98af4dbc45ca192a23d2eeb77032add83086f5fe32957d23b3f36b221)
+bn_font_file(noto "${bn_noto_url}/fonts/NotoSansDevanagari/unhinted/ttf/NotoSansDevanagari-Regular.ttf"
+             9c7d935139ea6a1e6ad9dbac4f6d27ece1e04bca8123c8888d00a0f9df4724cd)
+bn_font_file(noto "${bn_noto_url}/fonts/NotoSansBengali/unhinted/ttf/NotoSansBengali-Regular.ttf"
+             5dceda02816fece18ea6796f474f5d3170f1d862f21b1e809cdc94b1caa4b6ec)
+bn_font_file(noto "${bn_noto_url}/fonts/NotoSansGurmukhi/unhinted/ttf/NotoSansGurmukhi-Regular.ttf"
+             2454c944fda799d2861f11c03e492c453e33083dd1e8d99bd6baac8de71ad0f0)
+bn_font_file(noto "${bn_noto_url}/fonts/NotoSansGujarati/unhinted/ttf/NotoSansGujarati-Regular.ttf"
+             18727143b8eadade0a59dca80959ef784bf8d55e07285d1b4096594dbf829f0a)
+bn_font_file(noto "${bn_noto_url}/fonts/NotoSansTamil/unhinted/ttf/NotoSansTamil-Regular.ttf"
+             6634d9cc97a726e670df41281dd32b167a6b9b71f2036e19671ff08fdde0c292)
+bn_font_file(noto "${bn_noto_url}/fonts/NotoSansTelugu/unhinted/ttf/NotoSansTelugu-Regular.ttf"
+             dcb86a5da09365a2d73d725e429403dca988e6d50c1b1d564579a25dbc18bd29)
+bn_font_file(noto "${bn_noto_url}/fonts/NotoSansKannada/unhinted/ttf/NotoSansKannada-Regular.ttf"
+             2870274619c2a4abe5d6b11fcb7c4a372eba765b6b7881d459b0eb0a609a68eb)
+bn_font_file(noto "${bn_noto_url}/fonts/NotoSansMalayalam/unhinted/ttf/NotoSansMalayalam-Regular.ttf"
+             cc39bb1f7d63b582a2aec1abf2469a43b805a3523a27e0a0eee8cd32702541d5)
+bn_font_file(noto "${bn_noto_url}/fonts/NotoSansThai/unhinted/ttf/NotoSansThai-Regular.ttf"
+             d4303fe9c63ebb72759ca8b6d2040c8ae81689f7d08d7b91c656154382b49313)
+bn_font_file(noto "${bn_noto_url}/fonts/NotoSansLao/unhinted/ttf/NotoSansLao-Regular.ttf"
+             d3976b0ac08702c54999ff42eae295d1597fd73b44e0c57d7f4917524e18afbe)
+bn_font_file(noto "${bn_noto_url}/fonts/NotoSansKhmer/unhinted/ttf/NotoSansKhmer-Regular.ttf"
+             60c10dbfae33a44f1897cd939789bd173aedb7c7dc0a9af389a737e33cb7e548)
+bn_font_file(noto "${bn_noto_url}/fonts/NotoSansArmenian/unhinted/ttf/NotoSansArmenian-Regular.ttf"
+             73bde9f3c63aa5ed39236e8a2837224605210a98b54d65724676c0119fcaa24c)
+bn_font_file(noto "${bn_noto_url}/fonts/NotoSansGeorgian/unhinted/ttf/NotoSansGeorgian-Regular.ttf"
+             f4b229b126859725b75031dd8c051335d20c85e4eb6d525af28f3e83e471baa4)
 bn_font_license(noto noto-license.txt "${bn_noto_url}/fonts/LICENSE"
                 f2095b08bed08b23a6fe26112fcd679a2bee3f002eef077eb05d215ed1051bd8)
 

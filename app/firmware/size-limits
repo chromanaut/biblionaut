@@ -21,15 +21,11 @@ image 393216
 dram 79872
 
 # With the book viewer, which is how a book is read on a device, and which
-# imports each chapter when reading reaches it.
-image 1277952 -DBN_BOOK_VIEWER=ON
+# imports chapters, shapes text with HarfBuzz and SheenBidi, and draws
+# glyphs from TrueType files with FreeType.
+image 1867776 -DBN_BOOK_VIEWER=ON
 
-dram 79872 -DBN_BOOK_VIEWER=ON
-
-# X4 and X3 with the reader using the built-in TrueType files.
-image 1572864 -DBN_BOOK_VIEWER=ON -DBN_RUNTIME_FONTS=ON
-
-dram 83968 -DBN_BOOK_VIEWER=ON -DBN_RUNTIME_FONTS=ON
+dram 90112 -DBN_BOOK_VIEWER=ON
 
 # The T5's firmware (tools/idf --board t5), for a different chip, the
 # ESP32-S3. That chip's instruction cache is 16384 bytes larger than
@@ -40,13 +36,13 @@ image 360448 -DBN_BOARD=t5
 dram 94208 -DBN_BOARD=t5
 
 # The T5's firmware with the book viewer and its panel.
-image 1245184 -DBN_BOARD=t5 -DBN_BOOK_VIEWER=ON -DBN_T5_PANEL=ON
+image 1769472 -DBN_BOARD=t5 -DBN_BOOK_VIEWER=ON -DBN_T5_PANEL=ON
 
-image 1245184 -DBN_BOARD=t5 -DBN_BOOK_VIEWER=ON -DBN_T5_PANEL=ON -DBN_PICTURE_JOBS=ON -DBN_IMPORT_JOBS=ON
+image 1769472 -DBN_BOARD=t5 -DBN_BOOK_VIEWER=ON -DBN_T5_PANEL=ON -DBN_PICTURE_JOBS=ON -DBN_IMPORT_JOBS=ON
 
-dram 96256 -DBN_BOARD=t5 -DBN_BOOK_VIEWER=ON -DBN_T5_PANEL=ON
+dram 133120 -DBN_BOARD=t5 -DBN_BOOK_VIEWER=ON -DBN_T5_PANEL=ON
 
-dram 96256 -DBN_BOARD=t5 -DBN_BOOK_VIEWER=ON -DBN_T5_PANEL=ON -DBN_PICTURE_JOBS=ON -DBN_IMPORT_JOBS=ON
+dram 133120 -DBN_BOARD=t5 -DBN_BOOK_VIEWER=ON -DBN_T5_PANEL=ON -DBN_PICTURE_JOBS=ON -DBN_IMPORT_JOBS=ON
 
 # The PaperS3's firmware (tools/idf --board papers3), for the same chip as the T5's.
 image 393216 -DBN_BOARD=papers3
@@ -54,9 +50,9 @@ image 393216 -DBN_BOARD=papers3
 dram 94208 -DBN_BOARD=papers3
 
 # The PaperS3's firmware with the book viewer and its panel.
-image 1179648 -DBN_BOARD=papers3 -DBN_BOOK_VIEWER=ON -DBN_PAPERS3_PANEL=ON
+image 1769472 -DBN_BOARD=papers3 -DBN_BOOK_VIEWER=ON -DBN_PAPERS3_PANEL=ON
 
-dram 94208 -DBN_BOARD=papers3 -DBN_BOOK_VIEWER=ON -DBN_PAPERS3_PANEL=ON
+dram 133120 -DBN_BOARD=papers3 -DBN_BOOK_VIEWER=ON -DBN_PAPERS3_PANEL=ON
 
 # The Eegoread A4's firmware (tools/idf --board eegoreada4), for the same chip
 # as the T5's.
@@ -65,9 +61,9 @@ image 393216 -DBN_BOARD=eegoreada4
 dram 100352 -DBN_BOARD=eegoreada4
 
 # The Eegoread A4's firmware with the book viewer.
-image 1245184 -DBN_BOARD=eegoreada4 -DBN_BOOK_VIEWER=ON
+image 1769472 -DBN_BOARD=eegoreada4 -DBN_BOOK_VIEWER=ON
 
-dram 100352 -DBN_BOARD=eegoreada4 -DBN_BOOK_VIEWER=ON
+dram 139264 -DBN_BOARD=eegoreada4 -DBN_BOOK_VIEWER=ON
 
 # The Metalio E-Ink 4's firmware (tools/idf --board metalio4), for the same
 # chip as the T5's.
@@ -76,9 +72,9 @@ image 393216 -DBN_BOARD=metalio4
 dram 100352 -DBN_BOARD=metalio4
 
 # The Metalio E-Ink 4's firmware with the book viewer.
-image 1212416 -DBN_BOARD=metalio4 -DBN_BOOK_VIEWER=ON
+image 1736704 -DBN_BOARD=metalio4 -DBN_BOOK_VIEWER=ON
 
-dram 98304 -DBN_BOARD=metalio4 -DBN_BOOK_VIEWER=ON
+dram 137216 -DBN_BOARD=metalio4 -DBN_BOOK_VIEWER=ON
 
 # The Metalio E-Ink 4 Plus's firmware (tools/idf --board metalio4plus), for
 # the ESP32-S31, which lays out its RAM differently.
@@ -87,10 +83,10 @@ image 458752 -DBN_BOARD=metalio4plus
 dram 102400 -DBN_BOARD=metalio4plus
 
 # The Metalio E-Ink 4 Plus's firmware with the book viewer and its panel.
-image 1376256 -DBN_BOARD=metalio4plus -DBN_BOOK_VIEWER=ON -DBN_METALIO4PLUS_PANEL=ON
+image 1900544 -DBN_BOARD=metalio4plus -DBN_BOOK_VIEWER=ON -DBN_METALIO4PLUS_PANEL=ON
 
-image 1376256 -DBN_BOARD=metalio4plus -DBN_BOOK_VIEWER=ON -DBN_METALIO4PLUS_PANEL=ON -DBN_PICTURE_JOBS=ON -DBN_IMPORT_JOBS=ON
+image 1900544 -DBN_BOARD=metalio4plus -DBN_BOOK_VIEWER=ON -DBN_METALIO4PLUS_PANEL=ON -DBN_PICTURE_JOBS=ON -DBN_IMPORT_JOBS=ON
 
-dram 108544 -DBN_BOARD=metalio4plus -DBN_BOOK_VIEWER=ON -DBN_METALIO4PLUS_PANEL=ON
+dram 147456 -DBN_BOARD=metalio4plus -DBN_BOOK_VIEWER=ON -DBN_METALIO4PLUS_PANEL=ON
 
-dram 108544 -DBN_BOARD=metalio4plus -DBN_BOOK_VIEWER=ON -DBN_METALIO4PLUS_PANEL=ON -DBN_PICTURE_JOBS=ON -DBN_IMPORT_JOBS=ON
+dram 147456 -DBN_BOARD=metalio4plus -DBN_BOOK_VIEWER=ON -DBN_METALIO4PLUS_PANEL=ON -DBN_PICTURE_JOBS=ON -DBN_IMPORT_JOBS=ON

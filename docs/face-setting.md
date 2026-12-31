@@ -176,7 +176,7 @@ The setting assigns a heading's runs no hyphenator: a line of a heading ends onl
 
 ## Measuring and placing a run with a runtime face
 
-The [mixed-family X4 trial](render-check.md#mixed-reading-families-on-x4) attaches a `RunFaceSource` to the book viewer.
+The [device reader](render-check.md#mixed-reading-families-on-x4) attaches a `RunFaceSource` to the book viewer.
 `FaceSetting` resolves the reader's preference and the book's CSS and keeps the installed step for fallback.
 It multiplies the body size by both the block and run scales before rounding once to a whole pixel.
 The body can be 22 through 38 px for either serif or sans.
@@ -204,7 +204,7 @@ The next request can replace the temporary view, so placed glyphs use stable pic
 
 The pager offers the measure a preview of each text item.
 The drawer repeats the preview from the first visible text in each chunk because later runs may have replaced the [measurement slots](render-check.md#page-pictures-across-four-sizes-on-x4).
-The trial can gather up to 128 bytes in advance to amortize a font open across several words.
+The reader can gather up to 128 bytes in advance to amortize a font open across several words.
 The measure sends this preview to the source separately from requests for a usable face.
 When a preview exceeds the layout table, the source can [measure the missing glyphs together](render-check.md#batching-measurements-on-x4) and leave the current face in place.
 A declined preview still allows shorter stretches to use the source.
@@ -372,8 +372,9 @@ A run's style records whether the book underlines the run's text and whether it 
 
 ## Drop caps
 
-A drop cap, which a block's record marks as dropped ([The chapter pager](chapter-pager.md)), is too large for any face of the image: one beside two lines of text is nearly three times the text's size, and one beside three lines nearly five times.
-So it is drawn from the image's outlines ([Fonts](fonts.md), "Outlines, for letters larger than text"), at whatever size it needs.
+A [dropped initial](chapter-pager.md) can be several times the body size.
+The file reader measures its glyphs directly at that size and retains the file selection, glyph numbers and ink bounds for drawing.
+An image with bitmap reading faces can supply [separate outlines](fonts.md#outlines-for-letters-larger-than-text).
 `Dropped()` returns its measurements and where its glyphs go, and `MeasureDropped()`, which the pager calls, returns the same answer to the pager.
 Both take the drop cap as one type (`Capital`), which is either the block's first characters and the style they stand under, or a picture.
 `Dropped()` describes either kind in the same terms (`DroppedCapital`): how many lines stand beside it, how much narrower it makes them, how wide it is, and how far below the first line's baseline it stands.
@@ -383,19 +384,20 @@ For letters:
 - **How many lines tall it is** depends on its size relative to its block's size (`DroppedLines()`, which the made-up rules use as well).
   Under 1.8 times, it is an enlarged first letter and is not dropped; up to four times, it is two lines tall; above that, three.
   A book chose that size for its own face and its own line spacing, which the reader's choices replace, so the setting reads the size as a count of lines and not as a size.
-- **How large it is**: its capitals are as tall as (that number of lines, less one) times the block's line height, plus the height of the text's capitals, which are those of the regular outline face in the family the reader chose, at the block's step.
+- **How large it is**: its capitals are as tall as (that number of lines, less one) times the block's line height, plus the height of the text's capitals, which are those of the regular face in the family the reader chose, at the block's step.
   So its top is level with the tops of the first line's capitals, and it stands on the baseline of the last of those lines, whatever the size and the spacing of the lines.
 - **How many lines it stands beside**: the lines that its size calls for, and more where it has a tail, as a Q or a J has.
   Its ink may reach below its baseline as far as the next line's text leaves room: the line height less the ascent of the text's face, which is where `Baseline()` puts that text, and at least that face's descent, which the text's own descenders reach.
   Where the ink reaches further, one more line stands beside the capital for each line that the ink reaches into.
   So the pager lays out no text over the tail, and the capital itself stays the size and in the place that its size calls for.
-- **Its face** is the outline face in its run's family nearest its style.
-  An italic capital uses the italic outline, and a capital that the book sets in the other family class uses the contrasting family.
+- **Its face** follows the run's family and style.
+  A named initial can select an embedded font, with the built-in family as a fallback.
+  The reader caches the regular body face's capital height for the current step and resets it when the choices change.
 - **How wide it is**: its ink begins at the block's start side, as a book's floated first letter does.
   It has at most three characters, such as an opening quotation mark and a letter, and each begins a whole number of pixels after the one before it, by the previous character's advance.
   The lines beside it, including the block's first line, are as wide as the block's lines after them, minus the width of its ink and a gap of a third of the block's step, in whole pixels.
   The first line loses its indent, and the capital stands where that line would have begun.
-- **It is not dropped** where it has more than three characters or is not valid UTF-8, where a character of it has no outline (a monospace face has none), the setting cannot hold its outline face, its picture would be more than 255 pixels wide or tall, or the lines beside it would be narrower than a tenth of the page's text.
+- **It is not dropped** where it has more than three characters or is not valid UTF-8, where a character has no usable outline, the setting cannot open the face, its picture would be more than 255 pixels wide or tall, or the lines beside it would be narrower than a tenth of the page's text.
   It is then laid out in its line at the step nearest its size, which for most such capitals is the top step.
 
 A drop cap that is a picture, a decorated initial that the block begins with, stands where a letter would, at a letter's height:
@@ -405,7 +407,7 @@ A drop cap that is a picture, a decorated initial that the block begins with, st
   A smaller picture, a picture wider than a drop cap is, and a picture whose size the chapter does not record are not dropped.
 - **How large it is**: as tall as a letter's capitals beside those lines, which is (that number of lines, less one) times the block's line height, plus the height of the text's capitals, and as wide as its own shape makes it at that height, to the nearest pixel.
   So its top is level with the tops of the first line's capitals, and it stands on the baseline of the last line beside it, at whatever size the reader reads.
-  Where the image has no outline face in the family the reader chose, the setting uses the ascent of the text's face for the height of the text's capitals.
+  Where neither a file nor an outline face provides a capital height, the setting uses the ascent of the text face.
 - **How wide the lines beside it are**: as wide as the block's lines after them, minus the picture's width and the same gap of a third of the block's step.
 - **It is not dropped** where the lines beside it would be narrower than a tenth of the page's text.
   The pager then lays it out as any other picture.
@@ -424,7 +426,8 @@ A drop cap that is a picture, a decorated initial that the block begins with, st
   Choosing the reader's size steps scans the records once for each size it looks for.
   Finding the nearest screen size takes one scan.
   The setting checks each style number once when it looks for a match.
-  Measuring a drop cap reads the outline of each of its characters once: at most three characters, of at most 1,024 points each.
+  A drop cap has at most three characters.
+  The bitmap reader limits each stored outline to 1,024 points, while the file reader uses the font worker's bounded memory.
 - **The setting relies on the pager's order.**
   The pager requests a block's record before it queries any of the block's runs, queries the run whose style specifies nothing first, and queries no other block until it has laid out the block (it may request the previous block's record first, for the space after that block).
   So a block's runs receive the same numbers each time a caller reads the block from its start, as the pager does to lay the block out and the page drawer does to draw it.

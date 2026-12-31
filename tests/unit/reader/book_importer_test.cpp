@@ -432,9 +432,9 @@ TEST(BookImporter, HasThePackageForgetTheBooksFilesOnceChaptersAreAdded) {
 }
 
 TEST(BookImporter, ImportsAChapterOfABookThatFillsThePackagesMemory) {
-  // 1,000 chapters and 1,661 pictures fill all 50,576 bytes of the budget
+  // 1,000 chapters and 1,669 pictures fill all 50,704 bytes of the budget
   // and the chapter importer's working memory.
-  Card card(BookOfManyFiles(1000, 1661));
+  Card card(BookOfManyFiles(1000, 1669));
   BookImporter importer(card.storage, kBudgetWithoutPsram);
   EXPECT_EQ(importer.PackageBytes(), kBudgetWithoutPsram.packageBytes + bn::epub::ChapterImporter::kWorkBytes);
   MakeBundle(importer);
@@ -458,9 +458,9 @@ TEST(BookImporter, ImportsAChapterOfABookThatFillsThePackagesMemory) {
 }
 
 TEST(BookImporter, KeepsPathsBeforeOptionalPictureSizesInTheWorkspace) {
-  // The largest package in the preceding test needs 16,091 bytes of paths.
+  // The largest package in the preceding test needs at least 16,091 bytes of paths.
   // Open it again after a chapter has overwritten the package buffers.
-  Card card(BookOfManyFiles(1000, 1661));
+  Card card(BookOfManyFiles(1000, 1669));
   bn::reader::ReaderWorkspace workspace;
   using Use = bn::reader::ReaderWorkspace::Use;
   ASSERT_TRUE(workspace.Reserve(bn::reader::WorkspaceSizesFor(480)));
@@ -532,7 +532,7 @@ TEST(BookImporter, ReportsThatATableOfPathsTooLargeForTheWorkspaceNeedsMoreMemor
 
 TEST(BookImporter, ReportsThatABookOfTooManyFilesNeedsMoreMemory) {
   // With one picture less, this book would fill the memory exactly.
-  Card card(BookOfManyFiles(1000, 1662));
+  Card card(BookOfManyFiles(1000, 1670));
   BookImporter importer(card.storage, kBudgetWithoutPsram);
   ASSERT_TRUE(importer.OpenBook(kBook));
   StepThrough(importer);

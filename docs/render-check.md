@@ -1,7 +1,7 @@
 # Drawing glyphs from font files on a device
 
-The firmware draws text from a fonts image, which `bn-font` makes on the build computer ([Fonts](fonts.md)).
-The render check finds out what a device would pay to draw the same glyphs itself, from font files in flash.
+The book viewer draws reading glyphs from the [built-in font files](fonts.md#built-in-font-partition).
+The render check measures the cost of drawing individual glyphs.
 It draws glyphs exactly as `bn-font build` draws them, on a device and on a desktop, and reports what each glyph costs and a checksum of each picture.
 The X4 glyph trial below also draws a subset of a book's glyphs this way.
 The standalone paragraph check times the preparation and drawing of three passages.
@@ -82,7 +82,7 @@ A firmware built with `-DBN_RENDER_CHECK=ON` runs the check at start, before the
 tools/idf --device x4 -DBN_RENDER_CHECK=ON "-DBN_RENDER_CHECK_FONTS=/a/Serif.ttf;/a/Sans.otf" build flash
 ./build/host/tools/trace/bn-trace | tee render.log
 tools/idf --device x4 -DBN_RENDER_CHECK=OFF build flash          # back to the normal firmware
-tools/idf --device x4 -DBN_FONTS_IMAGE=fonts.bnfn fonts-flash    # and its fonts image
+tools/idf --device x4 -DBN_FONTS_IMAGE="$PWD/build/host-release/builtin/fonts.bin" fonts-flash
 ```
 
 Flashing the check writes the font files to the start of the fonts partition, in place of any fonts image (`app/firmware/render_check_fonts.py` packs them).
@@ -285,168 +285,9 @@ The reader does not run during this check, so the test cannot show whether it ca
 
 ## The X4 viewer through the glyph store
 
-The trial draws printable ASCII (U+0021 through U+007E) in Noto Serif Regular at the preset's five sizes (22 through 38 px).
-It keeps the ordinary image for measurement, comparison, fallback, and an image-only control run in the same firmware.
-This measures the price of replacing pictures while keeping the existing line breaks, kerning, and ligatures.
-It saves no flash yet.
-Other glyphs, including ligatures with their own pictures and accented letters, come from the image.
-FreeType's memory for a wider set of glyphs can exceed the reader's first workspace block.
-
-### Preparing the trial
-
-Use the X4 with its books on the card and the default serif selected.
-The following makes a separate file for the trial, leaving the original image alone.
-The packer refuses to overwrite an existing output.
-
-```sh
-cmake --preset host-release -DBN_FONTS=noto
-cmake --build --preset host-release --target fonts
-python3 app/firmware/glyph_trial_fonts.py build/host-release/fonts/fonts.bnfn \
-    build/host-release/_deps/fonts/noto/NotoSerif-Regular.ttf build/trial.bin
-tools/idf -DBN_BOOK_VIEWER=ON -DBN_BOOK_TOUR=ON -DBN_GLYPH_TRIAL=ON \
-    -DBN_FONTS_IMAGE="$PWD/build/trial.bin" build
-```
-
-Flashing replaces the firmware, bootloader, and fonts partition and starts an automatic book tour.
-Use the attached reader's registered name in place of `x4` if different.
-
-```sh
-tools/idf --device x4 flash fonts-flash
-```
-
-The trial pack keeps the image in the first 12 MiB, a `BNGT` marker and the pinned font file in the next MiB, and an erased [glyph store](glyph-store.md) in the last MiB.
-Flashing the pack again clears the glyph store.
-Restarting preserves it, so the next tour can use the glyphs that the first one drew.
-The tour uses the card's ordinary reader files and can import chapters.
-To return to the reader, turn off `BN_BUILTIN_FONTS`, clear `BN_RUNTIME_BOOK`, `BN_READER_BOOK`, `BN_READER_PLAN`, and `BN_READER_SEED`, turn off `BN_GLYPH_TRIAL` and `BN_BOOK_TOUR`, and select the ordinary image again before flashing.
-
-### Comparing runs
-
-At the [tour's USB prompt](book-viewer.md#clearing-the-cache-for-a-cold-tour) (`BN-CACHE ready`), send one command followed by a newline.
-The choice lasts for one boot.
-If the one-second wait ends without a command, or the firmware does not recognize the command, the trial runs `BN-STORE`.
-The `glyph trial:` line at the start of the trace names the mode that runs.
-Both `BN-STORE` and `BN-REGION` report `region`.
-It says `no trial pack` if the fonts partition does not hold the trial's pack, and then every glyph comes from the image.
-Check that line before you compare a run, because a mistyped command gives no error.
-
-| Command | When the trial opens a face | How it frees memory at close | How it draws |
-| --- | --- | --- | --- |
-| `BN-IMAGE` | Never | — | From the original image |
-| `BN-SIZE` | Once per size with misses on the page | One allocation at a time | One glyph at a time |
-| `BN-PAGE` | Once per page with misses | One allocation at a time | One glyph at a time |
-| `BN-REGION` or `BN-STORE` | Once per page with misses | The whole region at once | One glyph at a time |
-| `BN-BATCH` | Once per page with misses | The whole region at once | Up to four glyphs of one size at a time |
-| `BN-DEFER` | Once per page with misses | The whole region at once | One glyph at a time, with writes during refresh |
-| `BN-CARRY` | As for `BN-DEFER` | The whole region at once | As for `BN-DEFER`, reusing pending pictures on the next page |
-| `BN-CUT` | As for `BN-DEFER` | The whole region at once | As for `BN-DEFER`, with at most eight write attempts per page |
-
-All store modes use the same records.
-Start each cold run with an empty glyph store and restart without clearing it for a warm run.
-Save each serial stream and decode it with `bn-trace`.
-Compare the same book, chapter, position, and glyph count with the card's page and picture caches in the same state.
-Compare the tour's request-to-refresh times separately from the panel's refresh duration.
-A page prepared ahead can need work long before the request.
-A run with `workspace 0` has fallen back to separate heap allocations and cannot measure drawing misses.
-
-### Measuring paragraphs in the viewer
-
-With the same trial pack on the X4, build the plan and optional metric seed from the pinned Noto Serif Regular file and embed them in the application.
-The firmware checks the plan against the file in the fonts partition.
-Leave the fonts partition in place to preserve the glyph store.
-
-```sh
-cmake --build --preset host-release --target reader-plan
-tools/idf -DBN_BOOK_VIEWER=ON -DBN_BOOK_TOUR=ON -DBN_GLYPH_TRIAL=ON \
-    -DBN_READER_PLAN="$PWD/build/host-release/serif.plan" -DBN_FREETYPE_RENDER_POOL=4096 \
-    -DBN_READER_SEED="$PWD/build/host-release/serif.seed" build
-```
-
-Select the default 30 px serif and resume the same saved page on separate boots.
-Send `BN-IMAGE RESUME` for the installed image, `BN-REGION RESUME` to replace eligible pictures, `BN-PARAGRAPH RESUME` to measure each paragraph afresh, and `BN-REUSE RESUME` to reuse measurements.
-The last two commands report `paragraph` and `reuse` respectively.
-Both bind the plan once, check the verified font checksum against the trial pack, and keep the file mapped for the run.
-With the seed embedded, send `BN-METRICS RESUME` on another boot for the same reuse policy starting with the sample's metrics.
-Compare the count and CRC in `glyph placements` for the same page across all runs.
-They cover the ordered list of positions, sizes, and picture references before substitution.
-The trial checks replacement glyphs against the image separately.
-Neither check covers the final panel strips.
-Without an embedded plan the firmware recognizes none of the paragraph commands.
-
-The [pager](chapter-pager.md#how-a-chapter-is-read) offers a whole paragraph of up to 4,088 bytes across consecutive text items.
-The trial accepts upright Noto Serif at 30 px with ordinary spacing and capitals.
-It accepts a paragraph whose style has old-style figures only if the paragraph has no digits.
-It accepts printable ASCII, curly quotes, en and em dashes, and the ellipsis.
-A line feed forces a break and needs no glyph.
-In `BN-REUSE` the reader looks for a selection that covers the whole paragraph, including the hyphen and every ligature that could occur at a line cut.
-On a hit it can break lines even while the picture decoder holds the workspace.
-On a miss the worker opens the face, copies the metrics of glyphs already in the active selection, and measures the rest.
-It rebuilds the kerning and ligature tables for the combined selection.
-If the union exceeds the glyph or table limit, it tries just the new paragraph, still reusing metrics by plan index.
-`BN-PARAGRAPH` discards the selection before every offer.
-
-The optional `BN-METRICS` mode preloads the first selection before the pager offers any text.
-The host measures a fixed sample of lowercase letters, selected capitals, punctuation, and the words “office” and “flight” at 30 px.
-It writes the layout image with one blank picture area, followed by a four-byte little-endian CRC covering the bound plan, sample, and image.
-The reader checks the CRC, face, size, and glyph count and reconstructs the sample's indices in plan order.
-It copies the tables into the usual slot and can extend or replace them on a miss.
-The sample has 63 glyphs of the 64 that a selection can hold, so on the X4 the first paragraph that needs two more replaces it.
-The seed lives in the application and adds no writes to the card or glyph store.
-In `paragraph seed`, `glyphs` counts loaded entries, `bytes` gives the embedded length, and `load-us` times the check and load in microseconds.
-Zero glyphs means the seed was rejected and measurement starts with an empty selection.
-The seed covered every eligible paragraph so far if `ready` and `checks` are positive, `opens` is zero, and `skipped` equals `ineligible`.
-Zero `opens` alone does not show that: while the picture decoder holds the workspace, a paragraph that the seed does not cover adds to `skipped` and no worker starts.
-Keep the glyph store warm when you compare it with `BN-REUSE`, which starts with no metrics on every boot.
-
-The X4 retains one selection for the trial's single plan and size.
-The ESP32-C3 build uses 3,600 bytes for `ReaderMeasure`, including 2,600 bytes for that selection.
-The host also tests the policy for a heap with at least 2 MiB of PSRAM.
-It allows eight selections, falling back to one if the extra allocation fails.
-On a replacement the next slot after the active selection receives the new tables.
-The firmware trial still requires the Xteink build and trial pack.
-
-The worker borrows the idle picture workspace for its stack, FreeType, and scratch buffers.
-If the viewer reserved its workspace but the decoder still holds it, the trial declines a paragraph that needs the worker.
-If the viewer had to start with separate heap allocations (`workspace 0`), the paragraph trial instead requests a temporary block of 108 KiB for one paragraph.
-This path can measure text on a page with cached pictures but cannot measure drawing misses.
-Both paths require at least 64 KiB for FreeType after reserving the worker stack, task, and scratch buffers.
-It releases the workspace before the setter breaks lines.
-Each selection keeps up to 2 KiB of tables for up to 64 glyphs including ligatures and the hyphen.
-If selection, memory, or preparation falls short, the installed image supplies all measures for that paragraph.
-
-The trial checks each space, word piece, hyphen, and line ending against the image and uses the image's values on disagreement.
-Placement still uses the installed glyph numbers and the drawing comparison works as in `BN-REGION`.
-The trace reports cumulative `paragraph totals` each time the viewer resolves a page's glyphs.
-`ready` and `skipped` count accepted and declined offers, and `measured` counts glyphs across accepted offers.
-`checks` counts measurement calls and `differ` counts calls that used the installed widths after a mismatch.
-Check that both `ready` and `checks` are positive before interpreting a zero difference count.
-`failed` counts worker errors, `us` sums worker time in microseconds, and `peak` and `stack` give the largest FreeType region use and stack use in bytes.
-Worker time excludes binding the plan, allocating the temporary block, comparing widths, and refreshing the panel.
-The `paragraph cache` line reports the number of slots, paragraphs served without a worker (`reused`), and successful paragraph face opens (`opens`).
-`bind-us` measures the one-time mapping and plan verification.
-`lookup-us` sums time spent checking resident selections, outside the worker.
-`open-us` sums the part of worker time spent setting up FreeType through opening the face, before setting the size or loading a glyph.
-
-Each successful paragraph worker sends one `paragraph work` line after it stops.
-A hit that uses the retained tables sends none.
-The times are in microseconds for this worker alone, including any retry with a smaller selection.
-Other tasks can interrupt the worker, so a stage can vary by half a millisecond or more between identical runs.
-
-- `loads` counts newly measured glyphs, excluding copied metrics.
-- `open` covers FreeType setup through opening the face, `select` finds the required glyphs, and `size` sets the pixel size.
-- `first` times the first call to `FT_Load_Glyph` with light hinting and `later` sums the remaining calls.
-  `slowest` is the longest of those same loads and `at` gives its position starting at one.
-  A load of glyph zero counts.
-- `stems` sums stem alignment after loading.
-- `tables` covers preparing the glyph numbers, kerning, character ranges, and ligatures and writing the layout image and checksum.
-- `total` covers the whole worker, including overhead such as copying retained metrics, checking the image, and closing FreeType.
-  When you compare it with the sum of the stages, leave out `slowest`, which `first` or `later` already includes.
-
-The `paragraph memory` line reports available primary bytes at page resolution, the cumulative number of temporary blocks acquired, and the number of offers excluded by style or text.
-It also reports the lowest free heap in bytes since boot.
-While the primary workspace is occupied, `busy-hits` counts paragraphs served from retained measurements and `busy-misses` counts those that need a worker and fall back to the installed image.
-Both counts are cumulative and exclude ineligible offers.
-Separate the runs that use temporary blocks from runs that borrow the reader's workspace.
+The [ordinary reader](building.md#install-the-reader-on-an-x4-or-x3) uses all three cache levels.
+Use the [interactive build](#interactive-reader-on-x4) for private data or the [scripted build](#built-in-fonts-on-x4) for controlled comparisons.
+The following host checks also keep older raster controls for comparison.
 
 ### Comparing pages on the host
 
@@ -615,198 +456,13 @@ The test compares every page to an offline control, including a restart inside t
 With an unsupported é in the last item, the installed 30 px face must supply every glyph from the first page onward.
 The [segment reader](segment.md) and [pager](chapter-pager.md) tests check the exact buffer limit and fallback when a style or continuation follows the gathered text.
 
-### Reading the same 31 px book on X4
-
-Use the X4 trial pack described above with its pinned Noto Serif Regular TrueType file and writable last MiB.
-Give this build its own directory and leave the installed pack in place.
-
-```sh
-cmake --build --preset host-release --target reader-plan reader-book font_reader_tests
-build/host-release/tests/font_reader_tests --gtest_output=xml:build/runtime.xml
-tools/idf -B "$PWD/build/x4" -DSDKCONFIG="$PWD/build/x4/sdkconfig" \
-    -DBN_BOOK_VIEWER=ON -DBN_BOOK_TOUR=ON -DBN_GLYPH_TRIAL=ON \
-    -DBN_READER_PLAN="$PWD/build/host-release/serif.plan" -DBN_FREETYPE_RENDER_POOL=4096 \
-    -DBN_RUNTIME_BOOK="$PWD/build/host-release/runtime.epub" build
-```
-
-Do not set `BN_READER_BOOK` or `BN_READER_SEED` in this build.
-Send `BN-RUNTIME` at the tour prompt to install the test book under `/.bn-runtime` on the card, clear its settings, place, and generated files, and turn forward twice and back once.
-On a separate boot, send `BN-RUNTIME RESUME` to open that saved passage.
-The trial stops after checking the saved place.
-Without a selection it stops before starting the viewer.
-Both runs use the same flash glyph store as the other trials.
-For a cold comparison start with that store empty.
-
-FreeType reads the outlines from the original font file in the fonts partition.
-The size-independent plan in the application supplies character and glyph indices, ligatures, and kerning.
-At each start the worker verifies the file and plan and measures a fixed selection of 40 glyphs at 31 px.
-The application supplies those newly measured tables to the reader as its only face.
-The selection lives in RTC RAM so the two large viewer allocations remain contiguous.
-The worker releases its temporary 108 KiB before the viewer starts.
-On a picture miss it borrows the viewer's primary workspace, opens the file once for the page, and draws the missing glyphs.
-The glyph handles select pictures in mapped flash for both panel passes.
-This check requires space to write every missing picture and does not reclaim groups.
-It exercises one alphabet without header or footer and cannot display arbitrary books or the regular interface.
-
-Check `runtime face` for startup time, table bytes, and worker memory use.
-`runtime page` reports the number of distinct hits, misses, and new pictures, the picture CRC, resolution time in microseconds without the checksum, peak region and stack bytes, and failures.
-Require zero failures, a nonzero workspace, and `saved place matches`.
-Compare each `glyph placements` CRC and `runtime page` CRC in hex with the corresponding decimal XML properties and the ones ending in `_pictures`.
-The picture checksum covers the ordered raster bytes of every placed glyph, including repeats.
-Neither checksum measures panel output.
-Time the start of the full refresh and the end of its gray pass separately.
-
-### Mixed pages on X4
-
-Use the same trial pack and build the [desktop comparison](#mixing-a-runtime-face-with-installed-glyphs) first.
-Keep the prose build separate.
-
-```sh
-tools/idf -B "$PWD/build/x4-mixed" -DSDKCONFIG="$PWD/build/x4-mixed/sdkconfig" \
-    -DBN_BOOK_VIEWER=ON -DBN_BOOK_TOUR=ON -DBN_GLYPH_TRIAL=ON \
-    -DBN_READER_PLAN="$PWD/build/host-release/serif.plan" -DBN_FREETYPE_RENDER_POOL=4096 \
-    -DBN_RUNTIME_BOOK="$PWD/build/host-release/mixed.epub" -DBN_RUNTIME_MIXED=ON build
-```
-
-Send `BN-MIXED` at the tour prompt to reset only the fixture under `/.bn-mixed` and visit pages 1, 2, 1, and 2.
-On a separate boot, send `BN-MIXED RESUME` to check the saved passage.
-A cold glyph run needs an empty experimental glyph store.
-The resume command preserves the book and its picture cache.
-The stock image supplies the installed glyphs, and the same 31 px selection as the prose trial supplies the runtime glyphs.
-
-The worker asks [page pictures](page-pictures.md) for the full decoder block only on a glyph miss.
-`mixed page` reports how many glyphs came from each source, two CRCs, available primary bytes after resolution, and a failure count.
-The placement CRC includes the source and runtime handles but clears image offsets because the desktop installs a smaller image.
-The picture CRC includes the ordered bytes of both installed and runtime glyphs.
-After refresh, `picture trial` reads the 40 by 30 PNG from the cache through the panel's row interface and reports the CRC of the ink bytes, or zero for a text page.
-These checks cover the panel inputs, without reading the physical display.
-Require zero failures and a matching saved place.
-Compare the hex CRCs to the decimal `first_` and `second_` properties of `FallsBackForOneParagraphAndResumesAt31Pixels` in the desktop XML.
-
-### Three sizes on X4
-
-Build the [desktop comparison](#several-sizes-on-one-page) and use the same X4 trial pack as for [mixed pages](#mixed-pages-on-x4).
-Give this build its own directory and leave `BN_RUNTIME_MIXED` off.
-
-```sh
-cmake --build --preset host-release --target reader-plan reader-book font_reader_tests
-build/host-release/tests/font_reader_tests --gtest_filter=FontReader.ReadsThreeSizesOnOnePage:FontReader.MeasuresOnlyTheSavedSizeUntilTurningBack:FontReader.UsesTheBodySeedWithoutMeasuringOrCopyingTheMiddleSize --gtest_output=xml:build/sizes.xml
-tools/idf -B "$PWD/build/x4-sizes" -DSDKCONFIG="$PWD/build/x4-sizes/sdkconfig" \
-    -DBN_BOOK_VIEWER=ON -DBN_BOOK_TOUR=ON -DBN_GLYPH_TRIAL=ON \
-    -DBN_READER_PLAN="$PWD/build/host-release/serif.plan" -DBN_FREETYPE_RENDER_POOL=4096 \
-    -DBN_READER_SEED="$PWD/build/host-release/body.seed" \
-    -DBN_RUNTIME_BOOK="$PWD/build/host-release/sizes.epub" -DBN_RUNTIME_SIZES=ON build
-```
-
-Send `BN-SIZES` at the tour prompt to reset the test files under `/.bn-sizes` and visit pages 1, 2, 1, and 2.
-Send `BN-SIZES RESUME` on separate boots to compare a cold and warm start inside the small paragraph.
-Each resume checks the saved place, turns back to the illustrated page, then goes forward and checks the saved place again.
-Repeat both commands with `BN-DEMAND` and then `BN-BODY` in place of `BN-SIZES` in the same firmware.
-Omit `BN_READER_SEED` to build only the first two modes.
-For a cold run clear only the trial pack's last MiB, which holds the experimental glyph store.
-Leave the store intact between the cold and warm resumes.
-
-The 30 px body setting gives the same 25, 30, and 37 px selections as the desktop check.
-With `BN-SIZES` the worker opens the TrueType file once at startup and packs the three metric tables consecutively into 3,904 bytes of RTC RAM.
-The three sizes share one sorted list of up to 40 glyph indices from the fixed sample, including its ligatures.
-Each size keeps its own metrics, picture references, and pending requests.
-The X4 build limits the shared list, three faces, and table storage together to 6,116 bytes.
-The firmware uses a 30 px body for all three modes.
-If any selection exceeds the remaining space, the trial stops before opening the viewer.
-On a page with misses the worker opens the font once and draws the missing pictures in size order.
-On a warm page it skips the worker.
-Startup still measures all three sizes, even when the saved page uses only one.
-
-With `BN-DEMAND` startup verifies the same font, plan, and store but skips the temporary 108 KiB allocation.
-The first request for a covered paragraph at each size borrows the [decoder memory](page-pictures.md) and opens the font to measure just that size.
-The worker packs tables into the same space in request order and keeps handles in ascending size order.
-If the decoder cannot release the workspace or a table does not fit, that size keeps the installed fallback for the rest of the run so layout and drawing agree.
-An unsupported paragraph uses the installed face without preventing a later paragraph from requesting the same size.
-`BN-BODY` starts with the same policy as `BN-DEMAND` and loads the 30 px metrics from `body.seed` in the application.
-The `reader-plan` target builds this file alongside `serif.seed`, which uses a different selection for the paragraph trial.
-The body seed holds a layout image and a four-byte CRC-32 covering the plan checksum, drawing rules, ordered glyph indices, and image.
-The reader verifies the checksum, face count, family class, style, pixel size, and glyph count before using the tables directly in flash.
-A rejected seed leaves the slot available for ordinary measurement.
-The seeded face keeps the same handle and store keys as a measured face.
-All modes share the page worker for missing pictures and turn off drawing and importing ahead.
-
-Check `runtime face` for startup time and RTC bytes reserved for the shared selection, faces, and tables.
-The startup control also reports total glyphs and used table bytes.
-For the on-demand modes each `runtime size` reports the requested pixels, pages shown so far, table bytes, elapsed microseconds, decoder release, available primary bytes, font opens, peak region and stack bytes, and failures.
-On resume expect only a 25 px measurement before the first refresh.
-On the turn back `BN-DEMAND` measures 30 and 37 px in either order.
-In `BN-BODY` check `runtime seed` for the size, file length, load result, and microseconds.
-With `loaded 1` only 37 px needs measurement on the turn back.
-The saved page uses only 25 px, so compare the illustrated opening and the turn back as well as the resume.
-Compare the first full refresh and the first fast refresh after the saved place check separately.
-Require zero failures, a nonzero viewer workspace, and `saved place matches`.
-Compare the `mixed page` and `picture trial` records with the desktop XML as for mixed pages.
-The first page includes the installed fallback paragraph and the PNG.
-Only runtime glyphs appear on the second page.
-
-#### Body size range on X4
-
-Use a fresh build directory and replace `sizes.epub` with `range.epub` in the build above.
-Keep the same trial pack with installed steps of 22, 26, 30, 34, and 38 px.
-Generate the [desktop results](#several-sizes-on-one-page) with `build/host-release/tests/font_reader_tests --gtest_filter='Reader/RuntimeBodySize.*' --gtest_output=xml:build/range.xml`.
-Compare these three commands on the same firmware with the corresponding `value_param` cases in the XML.
-
-| Command | Body, px | Sizes on the opening, px | Size on resume, px |
-| --- | ---: | --- | ---: |
-| `BN-DEMAND-22` | 22 | 18, 22, 27 | 18 |
-| `BN-DEMAND` | 30 | 25, 30, 37 | 25 |
-| `BN-DEMAND-38` | 38 | 32, 38, 47 | 32 |
-
-For each row start a fresh tour, then append ` RESUME` to the same command for separate cold and warm boots.
-Clear the experimental store before the fresh tour and the cold resume only.
-A fresh tour writes the requested body size and panel density under `/.bn-sizes`.
-A resume checks the saved book, size, and density before opening the viewer.
-Check `body` on every page and compare both `at` and `next` against `first_next` and `second_next` as well as the glyph and illustration checks above.
-The first page starts at `0+0` and the second starts at `first_next`.
-Check the sum of the three `tables` lengths against `table_bytes`.
-Only the smallest size should need measurement before the first refresh on resume.
-
-In `runtime size`, `loads` counts glyph loads during measurement.
-`first` and `later` give the hinting microseconds for the first load and all remaining loads combined.
-In `runtime page`, `written` counts bytes written to the glyph store during resolution, including record overhead.
-`largest` gives the largest runtime glyph picture on the page in bytes.
-A warm resume and both following turns should have zero misses and zero bytes written.
-
-#### Live size changes on X4
-
-Build [the three-size trial](#three-sizes-on-x4) in a fresh build directory with `menu.epub` in place of `sizes.epub`.
-Omit `BN_READER_SEED`.
-Use the same trial font pack.
-For the desktop reference run `build/host-release/tests/font_reader_tests --gtest_filter=FontReader.ReflowsAtAdjacentPreferredSizesWithOnlyOneInstalledSize --gtest_output=xml:build/menu.xml`.
-
-Send `BN-MENU` at the tour prompt.
-It resets the test book and settings under `/.bn-sizes`, starts at 30 px with 24 px margins, and presses buttons through the ordinary Text menu.
-The opening page includes 83%, 123%, and body text.
-The trial chooses 29, 31, and 30 px on this page, then turns forward and chooses 31 px on a continuation.
-A return to 30 px should reproduce the opening without rasterizing any more glyphs.
-Send `BN-MENU RESUME` on another boot to check the saved book, size, panel density, and place.
-The continuation should need only 31 px metrics.
-
-Compare the six `picture trial` and `mixed page` pairs with `page1` through `page6` in the desktop XML.
-Compare the resume pair with `page7`.
-Check the body size, first and next positions, runtime count, placements, and pictures.
-The trace prints the two checksums in hexadecimal and the XML uses decimal.
-Each book page should use only runtime glyphs.
-Each `menu trial: preview` should include both runtime text and installed labels.
-The menu has different installed faces on the two systems, so compare full glyph checksums only for the book.
-
-Time the first refresh start after `menu trial: change size` for the preview and after `menu trial: return to book` for the reflowed page.
-Compare a tour starting with a cleared experimental glyph store with a second tour that keeps it.
-Likewise compare a cold and warm resume after the tour.
-Check for zero failures and `saved place matches` in each trace.
-
 ### Interactive reader on X4
 
 Use a fresh build directory and the [version 7 built-in partition](fonts.md#built-in-font-partition).
 This is a book viewer with buttons, the library, page chrome, and normal sleep and resume.
 Leave tour and fixture options off.
 There is no USB prompt.
-Use `BN_RUNTIME_FONTS` **instead of** `BN_LIVE_FONTS` to use the normal library, reading positions, settings and cache folder under `/.biblionaut`.
+Leave `BN_LIVE_FONTS` off for the normal settings, positions, library and caches under `/.biblionaut`.
 Both builds read the same partition and run the same renderer.
 On switching from installed reading sizes, the reader reuses the book and saved place but counts pages again.
 The first opening can start with the saved line before the count is ready.
@@ -815,7 +471,7 @@ The instructions below use the isolated folder.
 
 ```sh
 cmake --preset host-release
-cmake --build --preset host-release --target builtin-fonts
+cmake --build --preset host-release --target fonts
 tools/idf -B "$PWD/build/x4-live" -DSDKCONFIG="$PWD/build/x4-live/sdkconfig" \
     -DBN_BOOK_VIEWER=ON -DBN_LIVE_FONTS=ON \
     -DBN_FONTS_IMAGE="$PWD/build/host-release/builtin/fonts.bin" build
@@ -877,14 +533,13 @@ These events count requests, not the number of installed glyphs on screen.
 ### Built-in fonts on X4
 
 Use a fresh build directory for the [14 MiB partition](fonts.md#built-in-font-partition).
-This version of the size trial reads the plan from the partition, so leave `BN_READER_PLAN` empty.
+The sample book is embedded in the application and uses its own folder on the card.
 
 ```sh
 cmake --preset host-release
-cmake --build --preset host-release --target builtin-fonts reader-book font_reader_tests
+cmake --build --preset host-release --target fonts reader-book font_reader_tests
 tools/idf -B "$PWD/build/x4-builtin" -DSDKCONFIG="$PWD/build/x4-builtin/sdkconfig" \
-    -DBN_BOOK_VIEWER=ON -DBN_BOOK_TOUR=ON -DBN_GLYPH_TRIAL=ON -DBN_BUILTIN_FONTS=ON \
-    -DBN_RUNTIME_SIZES=ON -DBN_FREETYPE_RENDER_POOL=4096 \
+    -DBN_BOOK_VIEWER=ON -DBN_BOOK_TOUR=ON -DBN_GLYPH_TRIAL=ON \
     -DBN_FONTS_IMAGE="$PWD/build/host-release/builtin/fonts.bin" \
     -DBN_RUNTIME_BOOK="$PWD/build/host-release/menu.epub" build
 ```
@@ -905,8 +560,13 @@ The time for each family and style includes binding the plan, measuring the samp
 With the card inserted, use `BN-RUNS-SD-MENU` and `BN-RUNS-SD-MENU RESUME` for the mixed-family menu book.
 The trial uses `/.bn-sizes` and shares the flash store with `BN-FACES`.
 The menu labels and the page chrome use the installed Barlow faces.
-Use the run commands with this pack.
-The older paragraph-only comparisons require an image with installed reading faces.
+#### Live size changes on X4
+
+With `menu.epub`, send `BN-RUNS-SD-MENU` within one second of the USB prompt.
+The script changes the family and selects 29, 31 and 30 px through the Text menu.
+It turns the page and selects 31 px on the continuation.
+Send `BN-RUNS-SD-MENU RESUME` on a separate boot to check the saved book, size and place.
+Compare the positions and glyph checksums with the [mixed reading families check](#mixed-reading-families-on-x4).
 
 ### Symbol coverage on the device
 
@@ -921,7 +581,12 @@ Use the same scripted build with `tools/idf --board t5`, its own build directory
 Only the scripted size trial substitutes two in-memory frames for the absent T5 controller.
 The reader writes its normal strips in portrait orientation.
 It never starts panel power or scans the frames.
-Compare cache counts, rendered glyphs and saved positions, excluding physical refresh timing.
+After copying a frame, the simulated controller reports busy for 250 ms.
+This gives the reader time to save pending glyphs and measurements on the card during the simulated refresh.
+An immediate completion skips that work, so a second run can still find an empty cache.
+Check the `card glyphs: save` records and the next run's load hits when testing SD reuse.
+Compare cache counts, rendered glyphs and saved positions.
+Use the time to the start of refresh for page turns, since the simulated interval says nothing about physical refresh time.
 For a warm comparison run the same menu command twice, then compare every `mixed page` placement and picture checksum and the `runtime page` lines.
 The resumed page must match the last book view.
 A firmware-only flash preserves the warm flash store.
@@ -1522,7 +1187,7 @@ For `-FIFO` it clears `metrics.bin` and leaves the size paths alone.
 Build the version 7 image and run the viewer with both the X4 and 8 MiB PSRAM budgets.
 
 ```sh
-cmake --preset host-release
+cmake --preset host-release -DBN_SHAPING_CHECK=ON
 tools/queued cmake --build --preset host-release --target bn-reader-coverage
 tools/queued --cores 1 build/host-release/tests/bn-reader-coverage --gtest_filter='RuntimeCoverage.*'
 ```
@@ -1530,10 +1195,41 @@ tools/queued --cores 1 build/host-release/tests/bn-reader-coverage --gtest_filte
 Each EPUB starts with a fresh simulated card and empty flash store.
 The test turns up to 100 pages with chrome enabled and checks that every stored picture is readable.
 It saves the final page, discards the in-memory caches, reopens the book and compares the position and all screen pixels.
-It reports runtime and fallback glyphs separately and checks for unexpected fallback.
-The bundled files have limited coverage of Chinese, Hebrew and Arabic.
-The two editions of *Moby-Dick* also contain Hebrew.
+Runtime counts include shaped body glyphs, which are also reported separately.
+The test counts emergency Barlow placements in book text as fallback and excludes page chrome.
+With shaping enabled it requires the Hebrew and Arabic books to use shaped body glyphs and allows emergency fallback only for the Chinese book.
+With shaping disabled it also allows Hebrew and Arabic fallback, including the short Hebrew passages in both editions of *Moby-Dick*.
+The shaper also reports requests that preserved the word width but supplied no ink.
+The default run requires zero such requests.
+The two runs vary the simulated display, file storage and picture budget.
+The compiled word and line limits apply to both runs.
+Set `BN_COMPACT_BOOK_FONTS=ON` to exercise the smaller limits.
+Set `BN_CJK_PACK` to the [optional card image](fonts.md#optional-cjk-experiment) to include a separate turn and resume check with that image on the simulated card.
 The all-SVG spine has no readable chapter in this viewer.
+
+The December 2026 release builds checked 27 readable books, 2,611 pages at the smaller budget and 2,584 at the larger one.
+The compact and larger word and line limits gave the same placement counts for every book at each budget.
+All saved positions and final page pixels matched after a restart.
+The Arabic book placed 33,263 shaped body glyphs under each budget.
+In the small-budget simulation, reserving space for the actual number of placements in single-face words reduced its unpainted count from 48 to 7.
+Smaller picture records brought that count to zero.
+The default pack still needs the emergency face for Chinese.
+
+The optional card test turns 100 pages of *Dream of the Red Chamber* in each configuration.
+A control gives the small display a separate 256 KiB picture area while keeping its layout and placement limit.
+The peaks below count packed pixels alone, excluding picture records and placement storage.
+An unpainted request can cover several characters.
+
+| Simulation | Peak picture bytes | Shaped body glyphs placed | Unpainted requests |
+| --- | ---: | ---: | ---: |
+| Small display, shared placement space | 15,177 | 11,077 | 1,155 |
+| Small display, separate storage (control) | 34,371 | 23,582 | 0 |
+| Large display, 8 MiB PSRAM budget | 42,464 | 30,587 | 0 |
+
+The small profile offers at most 1,536 placements of 12 bytes each, including space for pixels.
+Even an empty list cannot lend 34,371 bytes.
+Caching more widths or opening the font faster cannot close this gap.
+A next experiment could store overflow pictures in one page file on the card and read them back in display order, measuring the cost of both panel passes.
 
 ### Measuring metric seed coverage across books
 
@@ -1543,7 +1239,7 @@ Build it with the default font and test options.
 
 ```sh
 cmake --preset host-release
-cmake --build --preset host-release --target fonts bn-reader-coverage
+cmake --build --preset host-release --target raster-fonts bn-reader-coverage
 build/host-release/tests/bn-reader-coverage --gtest_filter='ReaderCoverage.*'
 ```
 
@@ -1596,166 +1292,3 @@ It builds one selection for all eligible requests, including lookahead, and veri
 `indexed` adds two bytes per plan index, with `gained` and `lost` relative to the fixed seed.
 This is an upper bound for this encoding.
 It excludes record metadata, validation, writes, and loading time and saves nothing on the device.
-
-### Checking the illustrated book on the X4
-
-Build the host test book alongside the plan and seed.
-The X4 reads the same EPUB as the desktop test.
-
-```sh
-cmake --build --preset host-release --target reader-plan reader-book
-tools/idf -DBN_BOOK_VIEWER=ON -DBN_BOOK_TOUR=ON -DBN_GLYPH_TRIAL=ON \
-    -DBN_READER_PLAN="$PWD/build/host-release/serif.plan" -DBN_FREETYPE_RENDER_POOL=4096 \
-    -DBN_READER_SEED="$PWD/build/host-release/serif.seed" \
-    -DBN_READER_BOOK="$PWD/build/host-release/reader.epub" build
-```
-
-This firmware reserves `/.bn-pictures` on the card for its test book, settings, places, reading statistics, and caches.
-Use the same trial pack and leave the glyph store in place.
-On separate USB resets, send `BN-IMAGE`, `BN-IMAGE RESUME`, `BN-METRICS`, and `BN-METRICS RESUME` at the tour prompt, in that order.
-A fresh run writes the embedded EPUB and clears its generated files, settings, and place.
-The viewer turns four pages and waits for each save.
-If a turn shows no new page, the run stops with `picture trial: missing page`.
-It disables drawing ahead, layout during refresh, and background import to keep the chapter transition under the control of the test.
-The pager can still look past a page break or offer a paragraph twice, so count requests separately from distinct paragraphs.
-A resume run opens the saved page without turning.
-Without a selection the firmware stops before opening the viewer.
-
-Compare each `picture trial` chapter, start, and next position and each `glyph placements` count and CRC between modes.
-Check for `saved place matches` on both boots of each pair and compare the resumed page with the last page before restart.
-After the PNG, look for a busy hit on “office” and busy misses on two pages containing the unseeded “ffl” ligature.
-Check that the next chapter import returns the workspace and the worker can measure that ligature.
-The placement CRC covers glyphs before substitution.
-Use the host test for the final pixel comparison.
-
-### Preparing glyphs before a restart
-
-Use separate boots to measure the work of preparing glyphs and the time the preparation saves.
-Two commands write a seed to the same store that `BN-STORE` reads.
-The trial uses the worker and bulk cleanup of `BN-REGION` to draw and check the missing keys.
-Only the first call to resolve a page can add records, even if it finds no eligible glyphs.
-The image supplies every picture during that boot, and pages prepared ahead add nothing to the seed.
-
-| Command | What the trial prepares |
-| --- | --- |
-| `BN-SEED-ASCII` | All 94 visible ASCII characters, including punctuation, in the regular serif at 30 px |
-| `BN-SEED-PAGE` | The distinct eligible characters and sizes that the viewer placed on the first page |
-
-The fixed seed needs the 30 px face held on that page.
-Check for `keys 94` before using its result.
-The page seed follows the same picture offsets as the viewer, so it excludes glyphs that the trial leaves to the image.
-The `glyph seed:` line reports how many keys the trial requested, how many it found, how many it added, and any differences, failures, or skipped sizes.
-`wrote` counts bytes successfully programmed, including group headers and slots.
-`total` measures the preparation in microseconds, including `put` for inserting records.
-
-Append ` RESUME` to a command to start the ordinary reader with the card's settings and saved place for that boot.
-The start line ends in `resume`.
-The reader can update its usual files on the card.
-If it starts in the library, the trace reports `no saved book` and the trial leaves the store alone.
-Check the saved place and the chapter, position, line count, and glyph count of the page shown.
-
-1. Record `BN-IMAGE RESUME` as the image control and `BN-STORE RESUME` with an empty glyph store as the cold run.
-2. Start with an empty store again and send `BN-SEED-ASCII RESUME`.
-   Wait for the seed line and the first page.
-   Restart with `BN-STORE RESUME` without clearing the store.
-3. Repeat the pair from an empty store with `BN-SEED-PAGE RESUME` followed by `BN-STORE RESUME`.
-   With an unchanged page and a complete seed, the first resolution should draw no glyphs.
-
-Omit the suffix throughout to compare automatic tours.
-For the first page compare the time from `reader/app_start` to the start of `hw/refresh_full`.
-Compare the times to its end and to the viewer's page log only between runs whose full refreshes took the same time.
-The same full refresh has taken 3.65 s in some runs and 4.45 s in others on one X4, whatever the trial did.
-For later requests use the viewer's times to refresh and to the page.
-Count face openings on the same sequence of resolutions, since a tour can prepare a page it never shows.
-
-### Writing during refresh
-
-`BN-DEFER` keeps newly drawn glyphs in up to 4 KiB of general heap memory for one page.
-The buffer holds each picture with its metrics, character, pixel size, and length.
-The trial requests it only on a miss.
-If the buffer is unavailable or full, the image supplies the remaining pictures and `glyph buffer:` reports the count.
-Hits in flash need no copy.
-
-The panel starts the refresh before it gives the source time to write.
-Each turn that has time left while the display waits can insert one record.
-The panel keeps reading the same bytes from RAM through the gray pass, even if a write fails.
-In `BN-DEFER` and `BN-CUT`, clearing the page releases the buffer and discards outstanding work.
-Preparing a page ahead does not start any writes.
-An abandoned page can therefore leave misses for a later request.
-
-1. Compare `BN-STORE RESUME` and `BN-DEFER RESUME`, each from an empty store, on the same saved page.
-   Compare refresh start, completion, and the number of face openings.
-   Restart without clearing the store to check that the saved glyphs now hit.
-2. Start with an empty store and send `BN-CUT RESUME` on a page with more than eight misses.
-   Wait for the first page, then restart with `BN-DEFER RESUME`.
-   The records that the trial saved should hit and the worker should redraw the rest.
-   This simulates stopping between records, without interrupting a flash operation.
-3. Compare `BN-DEFER` and `BN-CARRY` on automatic tours, starting each with an empty store.
-   Compare the same sequence of displayed pages and pages prepared ahead.
-   Count the glyphs drawn and face openings, and compare time to refresh, time to the page, and minimum free heap.
-
-`BN-CARRY` keeps the same 4 KiB allocation across a page change if the old page has pending records.
-Once the viewer clears the glyph list, the panel no longer uses its handles.
-Before assigning handles to the next list, the trial packs just the unattempted records that match visible glyphs of the same face and size into the front of the buffer.
-The usual checks against the image still apply.
-Repeated clears between lists do not trigger writes.
-The trial frees the buffer when no records match or the viewer gives back the panel's memory for import.
-
-A `glyph carry:` line reports how many records were pending, how many the next page kept, the bytes they occupy, and the time to filter them in microseconds.
-The hits for that page include the records it reused from RAM.
-A retained record can appear in more than one page's queue before the trial writes it.
-Count successful saves with `saved`.
-
-In these three modes `drew` counts pictures added to RAM and the page's `put` stays zero.
-A tour can draw more glyphs and open more faces than with `BN-STORE` if it has to draw a discarded page's unsaved glyphs again.
-In `BN-DEFER` and `BN-CUT` this happens, for example, when the viewer finishes counting a chapter's pages and composes the prepared page again to show the count.
-In `BN-CARRY` it happens only to glyphs that the next page does not need.
-Use the request-to-refresh times to compare how long the reader waits in each mode.
-A separate `glyph writes:` line reports queued records, verified saves, failures, unattempted records, and bytes used in RAM.
-The trial sends it after the last attempt or when the viewer clears a list with pending writes.
-`put` and `longest` give the total and longest insertion times in microseconds.
-The trial checks each successful insertion against the staged value.
-
-### Reading the trace
-
-The trial resolves a page's pictures before its first strip, including when the panel prepares the page ahead.
-For each held regular serif size it matches placed picture offsets to the face's printable characters.
-It looks up each distinct key, replaces hits, and collects misses across the sizes of this one font file.
-The worker sets each size in turn on the open face.
-After the worker finishes, the trial looks up the missing keys in flash or the page buffer.
-It verifies all eight metric bytes and every picture byte against the image before it writes or uses a record.
-The key uses the file checksum, character, pixel size, and trial rules version.
-In this one file each character in the trial identifies a glyph.
-On a match the panel reads the picture in place on every pass.
-No group is erased while the trial runs.
-A mismatch, unavailable workspace, or store failure leaves the original picture in use.
-
-A `glyph trial: placed` line counts eligible placements, distinct hits, new records, differences, failures, and sizes skipped for lack of workspace.
-One line can include several sizes and a page prepared ahead can be abandoned.
-`total` is the time in microseconds for the whole substitution, including validation.
-`put` is the part spent inserting records and `draw` covers the worker and its setup apart from those insertions.
-Within that work, `first` sums the time from mapping the file through drawing the first glyph of each face opening.
-For a batch this includes hinting and aligning the first group of outlines.
-The first miss after boot includes checking the file's CRC.
-`region` and `stack` are peak bytes used by FreeType's region and the worker stack on that page.
-The worker borrows the idle picture decoder's workspace until the panel needs the strips.
-On boards with PSRAM the worker stack stays in internal RAM.
-Each job starts a private ESP-IDF `multi_heap` in the space left for FreeType.
-The peak includes the heap's own tables and block overhead.
-If an allocation fails, the worker counts the failure without trying the system heap.
-The shared drawing functions still use the general heap for their temporary vectors.
-
-A `glyph work` line follows when the worker opened a face.
-It counts face openings and sizes set on that page.
-The times below are in microseconds.
-
-- `hint` sums the time to load and hint the outlines, including copying them into a batch.
-  `first-hint` counts just the first hint of each opening, which also contributes to `first`.
-- `paint` sums stem alignment, rasterization, and reduction to four levels.
-- `close` on the preceding line times closing the face and library.
-  Every mode runs FreeType's destructors.
-  In the modes that free the region at once, the allocator ignores individual frees during destruction and the worker discards the entire heap when the job ends.
-- `reset` times initializing the private heap at the start of each job.
-
-`batch` gives the peak bytes that the batch held for outlines and grays.
-`heap-low` gives the fewest bytes free on the general heap since boot.

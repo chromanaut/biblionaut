@@ -254,8 +254,9 @@ inline constexpr std::size_t kImportLeftOutKinds = 2;
 // compute as CSS does the baseline of text inside a raised or lowered element,
 // the lines of a header cell, the indent of what is in a table, the height of
 // an empty element that has it in percent, and the sides of the blocks inside a
-// centered element. It is 17 since the importer records note boundaries
-// and distinguishes explicit note references and backlinks from inferred notes.
+// centered element. Version 17 records note boundaries and distinguishes
+// explicit note references and backlinks from inferred notes. Version 18
+// retains named families for embedded font selection.
 // The first was 2 when a paragraph longer than a block may be
 // was continued in blocks after it; 3 when a letter and the marks after it were
 // composed (epub/mark_composer.h); 4 when a quotation (`q`) had the quotation
@@ -282,7 +283,7 @@ inline constexpr std::size_t kImportLeftOutKinds = 2;
 // comment in a `style` attribute (epub/css.h), either of which can hide
 // paragraphs and change their text.
 inline constexpr std::uint16_t kImportTextRules = 16;
-inline constexpr std::uint16_t kImportVersion = 17;
+inline constexpr std::uint16_t kImportVersion = 18;
 
 // The record of a document of the spine that the importer does not import at
 // all, from its entry in the bundle's table. A document whose file the book
@@ -362,9 +363,9 @@ struct ChapterStart {
 // the step, with a page of its columns of at most 68 bytes. Any other table
 // that the step ends also began in the step, and its block and its page use
 // fewer bytes of the segment than a rule and a character do, from more bytes of
-// the document. In all, the step writes under 48 KB. The writer writes a page
+// the document. In all, the step writes under 49 KB. The writer writes a page
 // when the page is full, so, counting what the step before left of a page, a
-// step writes at most twelve pages. (chapter_import.cpp computes these figures
+// step writes at most thirteen pages. (chapter_import.cpp computes these figures
 // from the sizes of the segment's records, and the build fails if they exceed
 // the bound.)
 //
@@ -409,7 +410,7 @@ class ChapterImporter final : private XmlHandler {
   // of a picture that may be a drop cap.
   static constexpr std::size_t kMostFirst = 64;
   static constexpr std::size_t kMostBytesPerStep = DocumentSheets::kMostBytesPerStep;
-  static constexpr std::size_t kMostPagesPerStep = 12;
+  static constexpr std::size_t kMostPagesPerStep = 13;
   static constexpr std::size_t kMostTagsPerStep = 16;
   // Forty times the most work that a step does for any book in corpus/, so that
   // it ends no step of an ordinary book.

@@ -24,6 +24,16 @@ class BuiltinFace {
   static constexpr std::size_t kMiB = std::size_t{1024} * 1024;
   static constexpr std::size_t kPageBytes = 65536;
   static constexpr std::size_t kImageLimit = 80 * kPageBytes;
+  // Optional read-only script faces in the padding before book storage.
+  // Offsets are fixed so an older image without them is still readable.
+  static constexpr std::size_t kScriptsAt = 12 * kPageBytes;
+  static constexpr std::uint32_t kScriptMagic = 0x01554942U;
+  static constexpr std::size_t kScriptHeader = 12;
+  // A v7 pack can lend its unused UI padding to the current book.
+  // Check the actual image length before enabling any writes.
+  static constexpr std::size_t kSourcesAt = 2 * kMiB;
+  static constexpr std::size_t kSourceBytes = kImageLimit - kSourcesAt;
+  static bool CanStoreSources(core::ByteMap& partition) noexcept;
   static constexpr std::size_t kFirstPage = kImageLimit / kPageBytes + 1;
   static constexpr std::size_t kMaxPages = 12;
   static constexpr std::array<FaceId, 10> kFaces{{
@@ -127,8 +137,8 @@ class BuiltinFace {
   const FacePlan& Plan() const noexcept { return plan_; }
 
  private:
-  static FontStatus Locate(core::ByteMap& partition, std::size_t index, FileChecks* checks,
-                           Location& location) noexcept;
+  static FontStatus Locate(core::ByteMap& partition, std::size_t index, FileChecks* checks, Location& location,
+                           std::size_t imageLimit = kImageLimit) noexcept;
   FontStatus OpenImpl(core::ByteMap& partition, FaceId id, FileChecks* checks,
                       std::optional<std::uint32_t> expected) noexcept;
   FileChecks* checks_ = nullptr;

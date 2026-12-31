@@ -396,6 +396,7 @@ struct ImportFixture {
             }
             break;
           case ItemKind::kStyle:
+            familyKeys.push_back(item.style.familyKey);
             read.items += "{" + std::to_string(item.style.bits) + "/" + std::to_string(item.style.fromBook) + "/" +
                           std::to_string(item.style.familyClass) + (item.style.familyFromBook ? "*" : "") + "/" +
                           std::to_string(item.style.language) + "/" + std::to_string(item.style.size) +
@@ -485,6 +486,7 @@ struct ImportFixture {
   std::optional<ChapterStart> start;                 // How much of the chapter to import, if not all of it,
   std::size_t startAtStep = 0;                       // and after how many steps the test asks for that.
   BundleChapter chapter;
+  std::vector<std::uint32_t> familyKeys;
   std::vector<GotBlock> blocks;
   std::vector<std::string> anchors;  // "name block characters-into-it"
   std::vector<std::string> languages;
@@ -1259,6 +1261,17 @@ TEST(ChapterImport, TellsAnOrnamentFromACharacterOfAWord) {
         0x2C00U, 0x3001U, 0x5B57U, 0xFDFFU, 0xFE10U, 0xFEFEU, 0xFF00U, 0x1F600U}) {
     EXPECT_TRUE(imported(character).starts_with("*{0/0/0/0/1000/100}")) << std::hex << character;
   }
+}
+
+TEST(ChapterImport, PreservesNamedFamiliesAcrossInheritanceAndGenericResets) {
+  ImportFixture f;
+  ASSERT_EQ(f.Import(Page("<p>One<b>two</b><i>three</i><span>four</span>five</p>"),
+                     "p {font-family:'DejaVu Sans', sans-serif} i {font-family: Other, sans-serif}"
+                     "span {font-family:sans-serif}"),
+            ImportStatus::kOk);
+  const auto key = bn::epub::CssFamilyKey("dejavu sans");
+  ASSERT_NE(key, 0U);
+  EXPECT_EQ(f.familyKeys, (std::vector<std::uint32_t>{key, key, bn::epub::CssFamilyKey("other"), 0, key}));
 }
 
 TEST(ChapterImport, WritesAStyleItemWhereTheStyleOfTheTextChanges) {

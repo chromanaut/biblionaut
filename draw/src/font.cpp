@@ -110,10 +110,12 @@ bool FamiliesGood(std::span<const std::uint8_t> head, std::size_t faces, std::si
   const auto table = head.last(FamilyBytes(head[5], faces, outlines));
   const auto names = table.subspan(faces + outlines);
   std::array<std::size_t, 2> counts{};
+  std::array<std::array<bool, kMostFontFamilies>, 2> regular{};
   for (std::size_t at = 0; at < names.size(); at += kFamilyRecordBytes) {
     const auto record = names.subspan(at, kFamilyRecordBytes);
     const auto name = NameOf(record);
-    if (record[0] >= counts.size() || !ValidFamilyName(name)) {
+    const auto kind = record[0] & 0x7fU;
+    if (kind >= counts.size() || !ValidFamilyName(name)) {
       return false;
     }
     for (std::size_t prev = 0; prev < at; prev += kFamilyRecordBytes) {
@@ -121,11 +123,10 @@ bool FamiliesGood(std::span<const std::uint8_t> head, std::size_t faces, std::si
         return false;
       }
     }
-    ++counts[record[0]];
+    regular[kind][counts[kind]++] = (record[0] & kFileFamily) != 0;
   }
   // A regular bitmap face carries a pixel size here, a regular outline
-  // face its units per em. A file-backed family can have only the latter.
-  std::array<std::array<bool, kMostFontFamilies>, 2> regular{};
+  // face its units per em.
   for (std::size_t i = 0; i < faces + outlines; ++i) {
     const auto at = i < faces ? kHeaderBytes + i * kFaceBytes : HeadBytes(faces, i - faces);
     const auto kind = head[at];
@@ -670,7 +671,7 @@ std::uint8_t FontCatalog::Count(FaceRole kind) const noexcept {
   if (families_.empty() && !image_.familyTable_.empty()) {
     for (std::size_t at = image_.Faces() + image_.OutlineFaces(); at < image_.familyTable_.size();
          at += kFamilyRecordBytes) {
-      if (image_.familyTable_[at] == std::to_underlying(kind)) {
+      if ((image_.familyTable_[at] & 0x7fU) == std::to_underlying(kind)) {
         ++count;
       }
     }
@@ -686,7 +687,7 @@ std::string_view FontCatalog::Name(FamilyId family) const noexcept {
     for (std::size_t at = image_.Faces() + image_.OutlineFaces(); at < image_.familyTable_.size();
          at += kFamilyRecordBytes) {
       const auto record = image_.familyTable_.subspan(at, kFamilyRecordBytes);
-      if (record[0] == std::to_underlying(family.kind)) {
+      if ((record[0] & 0x7fU) == std::to_underlying(family.kind)) {
         if (family.number == 0) {
           return NameOf(record);
         }

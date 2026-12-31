@@ -784,7 +784,8 @@ struct FaceLayout {
 
 // Writes the faces into an image, followed by the faces of outlines.
 bool Write(std::span<const NamedFamily> families, const std::vector<DrawnFace>& faces,
-           std::vector<OutlinedFace>& outlines, std::vector<std::uint8_t>& image, std::string& error) {
+           std::vector<OutlinedFace>& outlines, std::vector<std::uint8_t>& image, std::string& error,
+           bool fileFamilies = false) {
   if (faces.size() > draw::FontImage::kMostFaces) {
     error = "there are " + std::to_string(faces.size()) + " faces, and an image holds " +
             std::to_string(draw::FontImage::kMostFaces);
@@ -811,7 +812,8 @@ bool Write(std::span<const NamedFamily> families, const std::vector<DrawnFace>& 
     }
     for (const auto& family : families) {
       const auto at = image.size();
-      image.push_back(std::to_underlying(family.id.kind));
+      image.push_back(
+          static_cast<std::uint8_t>(std::to_underlying(family.id.kind) | (fileFamilies ? draw::kFileFamily : 0U)));
       image.push_back(static_cast<std::uint8_t>(family.name.size()));
       image.insert(image.end(), family.name.begin(), family.name.end());
       image.resize(at + draw::kFamilyRecordBytes, 0);
@@ -1284,23 +1286,21 @@ Built BuildImage(const Preset& preset) {
     }
   }
   if (preset.runtimeReading) {
-    for (const auto role : {draw::FaceRole::kUi, draw::FaceRole::kFallback}) {
-      if (std::ranges::none_of(faces,
-                               [role](const auto& face) { return face.built.role == role && face.built.style == 0; })) {
-        built.error = "runtime-reading needs regular interface and fallback faces";
-        return built;
-      }
+    if (std::ranges::none_of(
+            faces, [](const auto& face) { return face.built.role == draw::FaceRole::kUi && face.built.style == 0; })) {
+      built.error = "runtime-reading needs a regular interface face";
+      return built;
     }
     for (const auto& family : preset.families) {
-      if (std::ranges::none_of(outlines, [&](const auto& face) {
-            return face.built.role == family.id.kind && face.family == family.id.number && face.built.style == 0;
+      if (std::ranges::none_of(preset.faces, [&](const auto& face) {
+            return face.role == family.id.kind && face.family == family.id.number && face.style == 0;
           })) {
-        built.error = family.name + " needs regular drop-cap outlines for runtime-reading";
+        built.error = family.name + " needs a regular font file for runtime-reading";
         return built;
       }
     }
   }
-  if (!Write(preset.families, faces, outlines, built.image, built.error)) {
+  if (!Write(preset.families, faces, outlines, built.image, built.error, preset.runtimeReading)) {
     return built;
   }
   for (const OutlinedFace& outlined : outlines) {

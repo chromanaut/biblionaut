@@ -43,12 +43,10 @@ bool RunTourCommand() noexcept {
     if (line[used] == '\n') {
       const std::string_view request(line.data(), used);
 #ifdef BN_GLYPH_TRIAL
-#ifdef BN_BUILTIN_FONTS
       if (request == "BN-FACES") {
         esp_rom_printf("BN-FACES %s\n", CheckBuiltinFonts() ? "ok" : "failed");
         return true;
       }
-#endif
       if (SelectGlyphTrial(request)) {
         return false;
       }

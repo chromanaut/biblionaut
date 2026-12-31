@@ -62,19 +62,44 @@ void FaceMeasure::SetFace(std::uint16_t style, draw::Face face) noexcept {
   }
 }
 
-void FaceMeasure::SetRunFace(std::uint16_t style, draw::FaceId id, std::uint16_t pixels) noexcept {
+void FaceMeasure::SetRunFace(std::uint16_t style, draw::FaceId id, std::uint16_t pixels,
+                             std::uint32_t family) noexcept {
   if (source_ && style < kMostStyles) {
+    source_->families_[style] = family;
     source_->ids_[style] = id;
     source_->pixels_[style] = pixels;
   }
 }
 
+BookShaper* FaceMeasure::Shaper() const noexcept { return source_ ? source_->shaper_ : nullptr; }
+
+ShapedWord FaceMeasure::Shape(std::uint16_t style, std::string_view text, bool draw) const noexcept {
+  auto* shaper = Shaper();
+  if (!shaper || !shaper->Available() || style >= kMostStyles || source_->pixels_[style] == 0 ||
+      LetterSpacingOf(style) != 0 || text.empty()) {
+    return {};
+  }
+  return shaper->Shape(text, source_->families_[style], source_->ids_[style], source_->pixels_[style], draw);
+}
+
 const FaceMeasure& FaceMeasure::ForText(std::uint16_t style, std::string_view text) const noexcept {
-  if (!source_ || style >= kMostStyles || source_->pixels_[style] == 0 || text.empty()) {
+  if (!source_ || style >= kMostStyles || text.empty()) {
     return *this;
   }
-  const auto id = source_->ids_[style];
-  const auto pixels = source_->pixels_[style];
+  auto id = source_->ids_[style];
+  auto pixels = source_->pixels_[style];
+  if (pixels == 0) {
+    // ScreenText isolates stretches that the installed UI face lacks.
+    // Use the ordinary file plans, worker and picture caches for these too.
+    const auto face = FaceOf(style);
+    draw::Glyph glyph;
+    if (!face.Valid() || face.Role() != draw::FaceRole::kUi || FallbackOf(style).Valid() ||
+        face.Find(core::CharacterAt(text, 0).codePoint, glyph)) {
+      return *this;
+    }
+    id = {{draw::FaceRole::kSans}};
+    pixels = face.Size();
+  }
   const auto forms = Forms(style);
   draw::Face fallback;
   const auto face = source_->ForRun(id, pixels, text, forms, &fallback);
@@ -351,6 +376,30 @@ void FaceMeasure::Measure(std::string_view text, std::uint16_t style, std::span<
   }
   const std::string_view stretch = core::Part(text, 0, furthest);
 
+  if (pieces != 0 && Shaper()) {
+    // Measure each possible line ending afresh. A cut can change the
+    // preceding glyphs, including their advances and joining forms.
+    std::uint32_t given = 0;
+    bool complete = true;
+    for (std::size_t i = 0; i < pieces; ++i) {
+      const auto shaped = Shape(style, core::First(stretch, cutOf(i)), false);
+      if (!shaped.ready || shaped.pixels < given) {
+        complete = false;
+        break;
+      }
+      widths[i] = Width(shaped.pixels - given);
+      given = shaped.pixels;
+    }
+    if (complete) {
+      std::ranges::fill(lineEnds, std::uint16_t{0});
+      if (!hyphens.empty()) {
+        draw::Glyph mark;
+        const auto& face = ForText(style, "-");
+        std::ranges::fill(hyphens, face.HyphenGlyph(style, mark) ? Width(face.PenStep(style, mark)) : 0);
+      }
+      return;
+    }
+  }
   ForText(style, stretch).MeasureStretch(stretch, style, ends.first(pieces), widths, hyphens, lineEnds);
 }
 
@@ -446,6 +495,12 @@ std::uint16_t FaceMeasure::SpaceWidth(std::uint16_t style) noexcept {
 std::uint16_t FaceMeasure::SpaceStep(std::uint16_t style) const noexcept {
   draw::Glyph glyph;
   if (source_ && style < kMostStyles && source_->pixels_[style] != 0) {
+    if (source_->families_[style] != 0) {
+      const auto space = Shape(style, " ", false);
+      if (space.ready) {
+        return space.pixels;
+      }
+    }
     const auto metrics = source_->Metrics(source_->ids_[style], source_->pixels_[style]);
     if (metrics.height != 0) {
       glyph.advance = metrics.spaceAdvance;

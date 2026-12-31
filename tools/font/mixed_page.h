@@ -37,7 +37,9 @@ struct PageCoverage {
         const auto face = fonts.FaceForPicture(placed.picture, draw::PictureBytes(placed.width, placed.height));
         if (!face.Valid()) {
           ++unknown;
-        } else if (face.Role() == draw::FaceRole::kFallback) {
+        } else if (face.Role() == draw::FaceRole::kFallback || face.Role() == draw::FaceRole::kUi) {
+          // On a file-only reader the emergency body face is Barlow.
+          // Actual interface placements were excluded above.
           ++fallback;
         } else {
           ++styles[face.Style()];

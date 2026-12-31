@@ -46,7 +46,7 @@ The check does the first three steps, and reopens the bundle, through the [book 
 
 The check's importer provides the parser, the table of a book's rules, and the package reader with the memory that the device's budget sets ([Import memory budgets](memory-budgets.md)).
 That is 24,576 bytes each on a device without PSRAM, such as the X4 and the X3, and more on a device whose heap has PSRAM, such as the T5.
-The package reader also has the 26,000 bytes that the importer lends it, and the check's first line reports the two together.
+The package reader also has the 26,128 bytes that the importer lends it, and the check's first line reports the two together.
 `bn-bundle import` provides the same amounts when `BN_DEVICE` names the device, so the device and the tool reject the same documents for lack of memory.
 
 The check reports what it finds as log text.

@@ -162,9 +162,8 @@ option(BN_DRAWING_TOUR "With BN_DRAWING_VIEWER: go round the drawings twice by i
 option(BN_CONTROLS_VIEWER "Show a page of sliders drawn in the fonts partition's faces, in place of the test pattern" OFF)
 
 # The firmware for reading books: it shows the books in /books on the SD
-# card, a page at a time, set in the faces of the fonts image in the fonts
-# partition, in place of the test pattern (reader/book_viewer.h describes
-# how):
+# card. It draws reading glyphs from the built-in TrueType files and
+# uses the installed UI glyphs for menus and page chrome:
 #
 #   tools/idf -DBN_BOOK_VIEWER=ON build flash    (back to normal: -DBN_BOOK_VIEWER=OFF)
 #
@@ -180,18 +179,14 @@ option(BN_CONTROLS_VIEWER "Show a page of sliders drawn in the fonts partition's
 # time them with nobody at the buttons:
 #
 #   tools/idf -DBN_BOOK_VIEWER=ON -DBN_BOOK_TOUR=ON build flash
-option(BN_RUNTIME_FONTS "Use built-in TrueType files in the ordinary book viewer" OFF)
 option(BN_LIVE_FONTS "Read books on the card with the built-in TrueType files and separate reader data" OFF)
 option(BN_BOOK_VIEWER "Show the books in the bundles on the SD card set in the fonts partition's faces, in place of the test pattern" OFF)
 set(BN_RUNTIME_BOOK "" CACHE FILEPATH "Run the isolated TrueType reader with a sample EPUB")
-option(BN_BUILTIN_FONTS "Read the size trial's font and plan from the fonts partition" OFF)
-option(BN_RUNTIME_SIZES "Measure three sizes alongside the installed image for sizes.epub, range.epub or menu.epub" OFF)
-option(BN_RUNTIME_MIXED "Use the installed image alongside the runtime face for mixed.epub" OFF)
-set(BN_READER_BOOK "" CACHE FILEPATH "Run the isolated illustrated reader trial with the host reader.epub")
-set(BN_READER_SEED "" CACHE FILEPATH "Embed the optional 30 px reader metric seed")
-set(BN_READER_PLAN "" CACHE FILEPATH "Embed the Noto Serif plan for the X4 glyph trial")
+option(BN_SHAPING_CHECK "Run the standalone multilingual font check" OFF)
+option(BN_SHAPING_STRESS "Exercise the installed script fonts without the panel or card" OFF)
+option(BN_SHAPING_PANEL "Show the verified samples once on a supervised X4 or T5" OFF)
 set(BN_PARAGRAPH_CHECK "" CACHE FILEPATH "Embed the host paragraph.bin and run the standalone X4 font check")
-option(BN_GLYPH_TRIAL "Try drawing Noto Serif from the fonts partition during an X4 book tour" OFF)
+option(BN_GLYPH_TRIAL "Run scripted font comparisons on the isolated sample book" OFF)
 option(BN_BOOK_TOUR "With BN_BOOK_VIEWER: go through some pages of each book by itself" OFF)
 option(BN_BOOK_RESPONSIVENESS "Run USB-selected book input scenarios instead of the automatic tour" OFF)
 set(BN_REFRESH_TRIAL "" CACHE STRING "Test refresh policy for BN_BOOK_RESPONSIVENESS: baseline, turns, books or both")
@@ -204,10 +199,10 @@ if(BN_BOOK_RESPONSIVENESS AND (NOT BN_BOOK_VIEWER OR BN_BOOK_TOUR OR NOT BN_TRAC
 endif()
 
 # The fonts image that `fonts-flash` writes to the fonts partition: a file
-# that bn-font makes, as the host build's `fonts` target does
+# made by `fonts` for a book viewer or `raster-fonts` for a raster viewer
 # (docs/fonts.md).
 #
-#   tools/idf -DBN_FONTS_IMAGE=/a/path/fonts.bnfn fonts-flash
+#   tools/idf -DBN_FONTS_IMAGE=/a/path/builtin/fonts.bin fonts-flash
 #
 # Flashing a firmware does not write the image: an image occupies megabytes,
 # and stays in the partition from one firmware to the next.
@@ -461,18 +456,31 @@ endif()
 set(COMPONENTS main)
 
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
-if(BN_RUNTIME_FONTS AND BN_LIVE_FONTS)
-  message(FATAL_ERROR "Choose ordinary reader data (BN_RUNTIME_FONTS) or isolated data (BN_LIVE_FONTS).")
+if(BN_LIVE_FONTS AND (NOT BN_BOOK_VIEWER OR BN_BOOK_TOUR OR BN_BOOK_RESPONSIVENESS))
+  message(FATAL_ERROR "BN_LIVE_FONTS needs an interactive book viewer with no scripted input.")
 endif()
-if(BN_RUNTIME_FONTS OR BN_LIVE_FONTS)
-  set(BN_INTERACTIVE_FONTS ON)
-  if(NOT BN_BOOK_VIEWER OR BN_BOOK_TOUR OR BN_BOOK_RESPONSIVENESS OR BN_GLYPH_TRIAL OR
-     BN_READER_BOOK OR BN_READER_PLAN OR BN_READER_SEED OR BN_RUNTIME_BOOK OR BN_RUNTIME_MIXED OR
-     BN_RUNTIME_SIZES OR BN_BUILTIN_FONTS OR BN_PARAGRAPH_CHECK OR BN_PARTITION_CHECK OR BN_RENDER_CHECK)
-    message(FATAL_ERROR "Use interactive fonts with BN_BOOK_VIEWER and without a scripted book or font check.")
+if(BN_GLYPH_TRIAL)
+  if(NOT BN_BOOK_VIEWER OR NOT BN_BOOK_TOUR OR NOT BN_RUNTIME_BOOK OR NOT EXISTS "${BN_RUNTIME_BOOK}")
+    message(FATAL_ERROR "BN_GLYPH_TRIAL needs the book viewer, a tour and a sample EPUB in BN_RUNTIME_BOOK.")
+  endif()
+elseif(BN_RUNTIME_BOOK)
+  message(FATAL_ERROR "BN_RUNTIME_BOOK is reserved for BN_GLYPH_TRIAL.")
+endif()
+# Ordinary readers shape text and select book fonts. Keep the isolated
+# font comparisons on their original built-in faces.
+# Drop the old opt-in from existing builds so the size check sees the same
+# switches as a fresh viewer build.
+unset(BN_BOOK_SHAPING CACHE)
+set(bn_book_shaping OFF)
+if(BN_BOOK_VIEWER AND NOT BN_GLYPH_TRIAL AND NOT BN_LIVE_FONTS)
+  set(bn_book_shaping ON)
+endif()
+if(BN_BOOK_VIEWER)
+  if(BN_PARTITION_CHECK OR BN_RENDER_CHECK)
+    message(FATAL_ERROR "The book viewer needs the built-in pack. A partition or render check overwrites it.")
   endif()
   if(BN_FREETYPE_RENDER_POOL AND NOT BN_FREETYPE_RENDER_POOL STREQUAL "4096")
-    message(FATAL_ERROR "Interactive fonts need a 4096-byte render pool.")
+    message(FATAL_ERROR "The book viewer needs a 4096-byte render pool.")
   endif()
   set(BN_FREETYPE_RENDER_POOL "4096")
 endif()
@@ -539,36 +547,6 @@ set(BN_HYPHEN "${bn_host_tools}/tools/hyphen/bn-hyphen")
 set(BN_HYPHEN_DEPENDS bn_host_tools)
 bn_add_portable_parts("${CMAKE_BINARY_DIR}/bn")
 
-# The render check draws with FreeType, compiled for the device.
-if(BN_RUNTIME_SIZES AND BN_RUNTIME_MIXED)
-  message(FATAL_ERROR "Choose either BN_RUNTIME_SIZES or BN_RUNTIME_MIXED.")
-endif()
-if((BN_RUNTIME_MIXED OR BN_RUNTIME_SIZES) AND NOT BN_RUNTIME_BOOK)
-  message(FATAL_ERROR "Set BN_RUNTIME_BOOK to mixed.epub for BN_RUNTIME_MIXED or sizes.epub / range.epub / menu.epub for BN_RUNTIME_SIZES.")
-endif()
-if(BN_BUILTIN_FONTS AND (NOT BN_RUNTIME_SIZES OR BN_READER_PLAN OR NOT BN_GLYPH_TRIAL OR
-                          NOT BN_FREETYPE_RENDER_POOL STREQUAL "4096"))
-  message(FATAL_ERROR "BN_BUILTIN_FONTS needs BN_RUNTIME_SIZES, BN_GLYPH_TRIAL and BN_FREETYPE_RENDER_POOL=4096. Leave BN_READER_PLAN empty.")
-endif()
-if(BN_RUNTIME_BOOK AND ((NOT BN_READER_PLAN AND NOT BN_BUILTIN_FONTS) OR BN_READER_BOOK OR NOT EXISTS "${BN_RUNTIME_BOOK}"))
-  message(FATAL_ERROR "BN_RUNTIME_BOOK needs a sample EPUB and BN_READER_PLAN or BN_BUILTIN_FONTS, without BN_READER_BOOK.")
-endif()
-if(BN_RUNTIME_BOOK AND BN_READER_SEED AND NOT BN_RUNTIME_SIZES)
-  message(FATAL_ERROR "Only the BN_RUNTIME_SIZES book trial accepts BN_READER_SEED. Use the host body.seed.")
-endif()
-if(BN_READER_BOOK AND (NOT BN_READER_SEED OR NOT EXISTS "${BN_READER_BOOK}"))
-  message(FATAL_ERROR "BN_READER_BOOK needs the host reader.epub and BN_READER_SEED.")
-endif()
-if(BN_READER_SEED AND ((NOT BN_READER_PLAN AND NOT BN_BUILTIN_FONTS) OR NOT EXISTS "${BN_READER_SEED}"))
-  message(FATAL_ERROR "BN_READER_SEED needs a host seed file and BN_READER_PLAN or BN_BUILTIN_FONTS.")
-endif()
-if(BN_READER_PLAN AND (NOT BN_GLYPH_TRIAL OR NOT EXISTS "${BN_READER_PLAN}" OR NOT BN_FREETYPE_RENDER_POOL STREQUAL "4096"))
-  message(FATAL_ERROR "BN_READER_PLAN needs the host serif.plan, BN_GLYPH_TRIAL and BN_FREETYPE_RENDER_POOL=4096.")
-endif()
-if(BN_GLYPH_TRIAL AND ((NOT BN_BOARD STREQUAL "xteink" AND NOT BN_BUILTIN_FONTS) OR NOT BN_BOOK_TOUR OR NOT BN_BOOK_VIEWER
-                        OR BN_RENDER_CHECK OR BN_PARTITION_CHECK))
-  message(FATAL_ERROR "BN_GLYPH_TRIAL needs the book viewer and tour without another partition check. Outside X4 use BN_BUILTIN_FONTS.")
-endif()
 if(BN_PARAGRAPH_CHECK AND (NOT BN_BOARD STREQUAL "xteink" OR NOT EXISTS "${BN_PARAGRAPH_CHECK}" OR
                            BN_GLYPH_TRIAL OR BN_PARTITION_CHECK OR BN_RENDER_CHECK OR BN_BOOK_VIEWER))
   message(FATAL_ERROR "BN_PARAGRAPH_CHECK needs a host paragraph.bin and a standalone X4 build.")
@@ -583,7 +561,22 @@ if(BN_PARAGRAPH_CHECK)
     endif()
   endforeach()
 endif()
-if(BN_RENDER_CHECK OR BN_GLYPH_TRIAL OR BN_INTERACTIVE_FONTS OR BN_PARAGRAPH_CHECK)
+if(BN_SHAPING_STRESS AND (NOT BN_SHAPING_CHECK OR BN_SHAPING_PANEL OR BN_T5_PANEL))
+  message(FATAL_ERROR "BN_SHAPING_STRESS requires the standalone shaping check with the panel disabled.")
+endif()
+if(BN_SHAPING_PANEL AND (NOT BN_SHAPING_CHECK OR
+    NOT (BN_BOARD STREQUAL "xteink" OR (BN_BOARD STREQUAL "t5" AND BN_T5_PANEL))))
+  message(FATAL_ERROR "BN_SHAPING_PANEL needs BN_SHAPING_CHECK and an X4 or supervised T5 with its panel enabled.")
+endif()
+if(BN_SHAPING_CHECK)
+  if(BN_BOOK_VIEWER OR (BN_T5_PANEL AND NOT BN_SHAPING_PANEL) OR BN_RENDER_CHECK OR BN_PICTURE_JOB_CHECK OR BN_PARAGRAPH_CHECK)
+    message(FATAL_ERROR "BN_SHAPING_CHECK requires a standalone build. Only BN_SHAPING_PANEL uses a panel.")
+  endif()
+endif()
+if(BN_SHAPING_CHECK OR bn_book_shaping)
+  include("${BN_ROOT}/third_party/shaping.cmake")
+endif()
+if(BN_RENDER_CHECK OR BN_BOOK_VIEWER OR BN_PARAGRAPH_CHECK OR BN_SHAPING_CHECK)
   include("${BN_ROOT}/third_party/freetype/device.cmake")
   target_sources(bn_freetype_device PRIVATE main/font_stream.cpp)
 endif()
@@ -673,15 +666,11 @@ if(BN_FONTS_IMAGE)
     message(FATAL_ERROR "BN_FONTS_IMAGE: there is no file ${BN_FONTS_IMAGE}")
   endif()
   partition_table_get_partition_info(bn_fonts_partition_size "--partition-name fonts" "size")
-  set(bn_require_builtins OFF)
-  if(BN_INTERACTIVE_FONTS OR BN_BUILTIN_FONTS)
-    set(bn_require_builtins ON)
-  endif()
   set(bn_fonts_image "${CMAKE_BINARY_DIR}/fonts.bnfn")
   add_custom_command(
     OUTPUT "${bn_fonts_image}"
     COMMAND ${CMAKE_COMMAND} "-DIMAGE=${BN_FONTS_IMAGE}" "-DOUT=${bn_fonts_image}"
-            "-DPARTITION_BYTES=${bn_fonts_partition_size}" "-DREQUIRE_BUILTINS=${bn_require_builtins}"
+            "-DPARTITION_BYTES=${bn_fonts_partition_size}" "-DREQUIRE_BUILTINS=${BN_BOOK_VIEWER}"
             -P "${CMAKE_CURRENT_LIST_DIR}/fonts_image.cmake"
     DEPENDS "${BN_FONTS_IMAGE}" "${CMAKE_CURRENT_LIST_DIR}/fonts_image.cmake"
             "${CMAKE_CURRENT_LIST_DIR}/partitions.csv"

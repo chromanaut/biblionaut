@@ -71,8 +71,8 @@ HOST_ONLY_DIRS = (ROOT / "hw" / "desktop",)
 # that a build that includes them compiles them with. The script checks them
 # as if the build included them, with the options of a neighboring file.
 # The files that need FreeType's headers are not here (font_stream.cpp,
-# glyph_trial.cpp, paragraph_check.cpp and render_check.cpp), because only
-# the builds with their switches download it.
+# glyph_trial.cpp, reader_fonts.cpp, paragraph_check.cpp and render_check.cpp),
+# because only the builds with their switches download it.
 OPTIONAL_SOURCES = {
     FIRMWARE_MAIN / "clock_check.cpp": ["-DBN_CLOCK_CHECK=1"],
     FIRMWARE_MAIN / "crash_test.cpp": ["-DBN_CRASH_TEST=0", '-DBN_CRASH_TEST_NAME="fault"'],
@@ -81,9 +81,7 @@ OPTIONAL_SOURCES = {
     # A synthetic responsiveness build uses its own test paths even if
     # the neighbouring file came from one of the isolated reader trials.
     FIRMWARE_MAIN / "responsiveness.cpp": [
-        "-DBN_BOOK_VIEWER=1", "-DBN_BOOK_RESPONSIVENESS=1", "-UBN_READER_PICTURES", "-UBN_RUNTIME_BOOK",
-        "-UBN_RUNTIME_MIXED", "-UBN_RUNTIME_SIZES", "-UBN_LIVE_FONTS",
-        "-UBN_INTERACTIVE_FONTS", "-UBN_RUNTIME_FONTS"
+        "-DBN_BOOK_VIEWER=1", "-DBN_BOOK_RESPONSIVENESS=1", "-UBN_GLYPH_TRIAL", "-UBN_LIVE_FONTS"
     ],
     FIRMWARE_MAIN / "tour_command.cpp": ["-DBN_BOOK_VIEWER=1", "-DBN_BOOK_TOUR=1"],
     FIRMWARE_MAIN / "window_check.cpp": ["-DBN_WINDOW_CHECK=1"],
@@ -290,7 +288,10 @@ def main() -> int:
     cache: dict = {}
     # Every source file of the project that goes into the firmware.
     ours = {path: entry for path, entry in sorted(entries.items()) if is_ours(path, build)}
-    portable = {path: entry for path, entry in ours.items() if not is_device_source(path)}
+    # Only the viewer builds the font tools. Check them in those builds,
+    # with the full portable rules even under --device-only.
+    portable = {path: entry for path, entry in ours.items()
+                if not is_device_source(path) and not path.is_relative_to(ROOT / "tools" / "font")}
     if options.device_only:
         for path, entry in portable.items():
             if own := own_definitions(entry):
@@ -305,7 +306,10 @@ def main() -> int:
         neighbours = [entry for path, entry in sorted(entries.items()) if path.parent == source.parent]
         if not neighbours:
             sys.exit(f"error: {database} compiles no file in {source.parent}, so the script has no options to check {source.name} with")
-        translated.append(translate(neighbours[0], build, cache, definitions, source))
+        # A standalone check may have no app_main.cpp. font_stream.cpp
+        # belongs to FreeType and its command lacks the platform headers.
+        neighbour = next((entry for entry in neighbours if "-DESP_PLATFORM" in arguments_of(entry)), neighbours[0])
+        translated.append(translate(neighbour, build, cache, definitions, source))
     device_count = sum(1 for entry in translated if is_device_source(Path(entry["file"])))
     if device_count == 0:
         sys.exit(f"error: {database} lists no device sources. Is it the firmware's build directory?")

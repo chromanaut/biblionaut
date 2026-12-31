@@ -242,10 +242,23 @@ PARTS = (
         texts=(Whole("build:_deps/expat-src/COPYING", shown_as="expat"),),
     ),
     Part(
+        entry="HarfBuzz",
+        license="Old MIT License",
+        files=("build:_deps/harfbuzz-src/*",),
+        texts=(Whole("build:_deps/harfbuzz-src/COPYING", shown_as="harfbuzz"),),
+    ),
+    Part(
+        entry="SheenBidi",
+        license="Apache License 2.0",
+        files=("build:_deps/sheenbidi-src/*",),
+        texts=(Whole("build:_deps/sheenbidi-src/LICENSE", shown_as="sheenbidi"),),
+        note="Copyright 2014-2025 Muhammad Tayyab Akram.",
+    ),
+    Part(
         entry="FreeType",
         license="FreeType License",
         files=("build:_deps/freetype-src/*",),
-        texts=(Whole("build:_deps/freetype-src/docs/FTL.TXT"),),
+        texts=(Whole("build:_deps/freetype-src/docs/FTL.TXT", shown_as="freetype"),),
         note="Portions of this software are copyright The FreeType Project (https://freetype.org). All rights reserved.",
     ),
     Part(
@@ -633,11 +646,20 @@ def shown_from(build: Build, text: Whole | Comment | Excerpt) -> str:
     return shown_form(excerpt_of(build, text) if isinstance(text, Excerpt) else text_of(build, text))
 
 
+def available_texts(build: Build):
+    # Optional libraries are only downloaded for builds that use them.
+    # The notices still require the original text of every linked library.
+    for name, text in shown_texts().items():
+        if name in ("freetype", "harfbuzz", "sheenbidi") and not (build.folder / "_deps" / f"{name}-src").is_dir():
+            continue
+        yield name, text
+
+
 def write_shown(build: Build, folder: Path) -> list[str]:
     """Writes each text that a device shows, from the build's files. Returns the names of those that changed."""
     folder.mkdir(parents=True, exist_ok=True)
     changed = []
-    for name, text in shown_texts().items():
+    for name, text in available_texts(build):
         kept = folder / f"{name}.txt"
         now = shown_from(build, text)
         if not kept.is_file() or kept.read_text(encoding="utf-8") != now:
@@ -648,7 +670,7 @@ def write_shown(build: Build, folder: Path) -> list[str]:
 
 def check_shown(build: Build, folder: Path) -> None:
     """Fails if a text that a device shows is not what the build's files give."""
-    for name, text in shown_texts().items():
+    for name, text in available_texts(build):
         kept = folder / f"{name}.txt"
         if not kept.is_file() or kept.read_text(encoding="utf-8") != shown_from(build, text):
             raise Failed(
@@ -700,7 +722,7 @@ def main(argv: list[str]) -> int:
         build = Build(args.build)
         if args.shown:
             changed = write_shown(build, args.shown_in)
-            print(f"{from_root(args.shown_in)}: {len(shown_texts())} texts, {len(changed)} written" + (f": {', '.join(changed)}" if changed else ""))
+            print(f"{from_root(args.shown_in)}: {len(dict(available_texts(build)))} texts, {len(changed)} written" + (f": {', '.join(changed)}" if changed else ""))
             return 0
         files = linked_files(build.folder, build.app) | linked_files(build.folder / "bootloader", "bootloader")
         linked, unknown = sort_files(build, files)

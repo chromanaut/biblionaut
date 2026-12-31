@@ -13,6 +13,7 @@
 #include <utility>
 
 #include "draw/font.h"
+#include "layout/reading_choices.h"
 #include "settings/license_texts.h"
 #include "settings/version.h"
 #include "ui/menu.h"
@@ -59,6 +60,21 @@ constexpr std::array kAcknowledgements = {
                     .texts = "openbsd-sdmmc"},
     Acknowledgement{
         .name = "TLSF", .use = "Memory", .license = "BSD 3-Clause License", .holder = "Matthew Conte", .texts = "tlsf"},
+    Acknowledgement{.name = "FreeType",
+                    .use = "Drawing book text",
+                    .license = "FreeType License",
+                    .holder = "The FreeType Project",
+                    .texts = "freetype"},
+    Acknowledgement{.name = "HarfBuzz",
+                    .use = "Text shaping",
+                    .license = "Old MIT License",
+                    .holder = "The HarfBuzz contributors",
+                    .texts = "harfbuzz"},
+    Acknowledgement{.name = "SheenBidi",
+                    .use = "Bidirectional text",
+                    .license = kApache,
+                    .holder = "Muhammad Tayyab Akram",
+                    .texts = "sheenbidi"},
     Acknowledgement{.name = "Mbed TLS",
                     .use = "Checksums",
                     .license = kApache,
@@ -171,20 +187,21 @@ std::optional<OwnRow> OwnRowAt(const AboutDevice& device, std::size_t index) noe
   return std::nullopt;
 }
 
-// The sizes that the image has, such as "22 to 38 pixels".
-std::string FontSizes(const draw::FontImage& fonts) {
-  std::uint16_t least = fonts.FaceAt(0).Size();
-  std::uint16_t most = least;
-  for (std::size_t index = 1; index < fonts.Faces(); ++index) {
-    const std::uint16_t size = fonts.FaceAt(index).Size();
-    least = std::min(least, size);
-    most = std::max(most, size);
+// When the reader supplies a range, the installed sizes describe the UI.
+std::string FontSizes(const draw::FontImage& fonts, layout::BodyRange range) {
+  if (!range.Valid()) {
+    range = {fonts.FaceAt(0).Size(), fonts.FaceAt(0).Size()};
+    for (std::size_t index = 1; index < fonts.Faces(); ++index) {
+      const std::uint16_t size = fonts.FaceAt(index).Size();
+      range.first = std::min(range.first, size);
+      range.last = std::max(range.last, size);
+    }
   }
   std::array<char, 24> text{};
-  if (most == least) {
-    std::snprintf(text.data(), text.size(), "%u pixels", unsigned{least});
+  if (range.last == range.first) {
+    std::snprintf(text.data(), text.size(), "%u pixels", unsigned{range.first});
   } else {
-    std::snprintf(text.data(), text.size(), "%u to %u pixels", unsigned{least}, unsigned{most});
+    std::snprintf(text.data(), text.size(), "%u to %u pixels", unsigned{range.first}, unsigned{range.last});
   }
   return text.data();
 }
@@ -285,7 +302,7 @@ ui::MenuText AboutTextAt(const AboutDevice& device, std::size_t index) {
         break;
       case OwnRow::kFonts:
         label = "Fonts";
-        second = FontSizes(*device.fonts);
+        second = FontSizes(*device.fonts, device.bodySizes);
         third = FontsId(*device.fonts);
         break;
     }

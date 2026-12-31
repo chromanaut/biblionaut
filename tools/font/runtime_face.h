@@ -283,6 +283,7 @@ class RunFaces final : public layout::RunFaceSource {
                           std::string_view text, draw::LetterForms forms) noexcept = 0;
     virtual SizeMetrics::Preparation Measure(const draw::BuiltinFace& file,
                                              const RuntimeFace::Update& update) noexcept = 0;
+    virtual bool CapitalWork(const draw::BuiltinFace& file, layout::CapitalJob& job) noexcept = 0;
     virtual void Declined(Fallback why) noexcept = 0;
 
    protected:
@@ -306,6 +307,7 @@ class RunFaces final : public layout::RunFaceSource {
   // The returned file is borrowed until the next file request.
   const draw::BuiltinFace* FileFor(draw::FaceId id) noexcept;
   draw::LineMetrics Metrics(draw::FaceId id, std::uint16_t pixels) noexcept override;
+  bool CapitalWork(layout::CapitalJob& job) noexcept override;
   bool Placeholder(draw::FaceId id, std::uint16_t pixels, draw::Glyph& glyph) noexcept override;
   // Before measuring any runs. The default borrows the three small
   // control slots and the viewer's page allocation. Larger profiles

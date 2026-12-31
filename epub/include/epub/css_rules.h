@@ -325,8 +325,7 @@ class CssCascade final {
   // for its first letter ("p::first-letter"). Of the rules for its
   // `::before` and `::after`, it reads only `content`, which it returns in
   // `style` as CssProperty::kBeforeContent and kAfterContent. For a list of
-  // font families, it returns the family class that the list resolves to,
-  // not the names.
+  // font families, it returns the class and optional first-family key.
   void Open(std::string_view name, const XmlAttributes& attributes, CssStyle& style, CssStyle& firstLetter) noexcept;
   // Closes the element that opened last and has not closed yet.
   void Close() noexcept;

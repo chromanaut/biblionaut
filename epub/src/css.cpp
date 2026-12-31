@@ -218,6 +218,7 @@ CssValue FamiliesValue(std::string_view families) noexcept {
   value.kind = CssValue::Kind::kFamilies;
   value.families = families;
   value.familyClass = CssClassOfFamilies(families);
+  value.number = static_cast<std::int32_t>(CssFamilyKey(families));
   return value;
 }
 
@@ -1909,6 +1910,20 @@ bool CssMediaApplies(std::string_view query) noexcept {
   return false;
 }
 
+std::uint32_t CssFamilyKey(std::string_view families) noexcept {
+  std::array<char, 128> buffer{};
+  const auto name = CssNextFamily(families, buffer);
+  if (name.empty() || name.size() == buffer.size() || name == "serif" || name == "sans-serif" || name == "monospace" ||
+      name == "cursive" || name == "fantasy" || name == "system-ui") {
+    return 0;
+  }
+  std::uint32_t key = 2166136261U;
+  for (const char ch : name) {
+    key = (key ^ static_cast<std::uint8_t>(ch)) * 16777619U;
+  }
+  return key & 0x7fffffffU;
+}
+
 std::string_view CssNextFamily(std::string_view& rest, std::span<char> name) noexcept {
   std::size_t length = 0;
   const auto add = [&name, &length](char ch) {
@@ -2026,7 +2041,7 @@ void CssReader::ClearText() noexcept {
 }
 
 void CssReader::Keep(char ch) noexcept {
-  const std::size_t room = place_ == Place::kDeclarations ? kMaxDeclaration : kMaxPrelude;
+  const std::size_t room = place_ == Place::kPrelude ? kMaxPrelude : kMaxDeclaration;
   if (length_ < room) {
     text_[length_++] = ch;
   } else {
@@ -2086,6 +2101,7 @@ void CssReader::TakeText(char ch) noexcept {
     case Place::kPrelude:
       TakePrelude(ch);
       break;
+    case Place::kFontFace:
     case Place::kDeclarations:
       TakeDeclarations(ch);
       break;
@@ -2191,6 +2207,10 @@ void CssReader::EndAtRule(std::span<char> text, bool block) noexcept {
   const std::string_view name = TakeName(text, at);
   LowerInPlace(text.subspan(1, name.size()));
   const std::string_view rest = Trimmed(ViewOf(text.subspan(std::min(at, text.size()))));
+  if (name == "font-face" && block && rest.empty() && handler_->OnFontFaceBegin()) {
+    place_ = Place::kFontFace;
+    return;
+  }
   if (name == "media" && block) {
     if (CssMediaApplies(rest)) {
       ++mediaDepth_;  // CssReader reads its rules like any others, and its `}` closes it.
@@ -2258,13 +2278,30 @@ void CssReader::EndDeclaration() noexcept {
   const bool tooLong = tooLong_;
   ClearText();
   if (tooLong) {
+    if (place_ == Place::kFontFace) {
+      handler_->OnFontDescriptor({}, {});
+    }
     Drop(CssDropped::kTooLong, text);
+    return;
+  }
+  if (place_ == Place::kFontFace) {
+    if (!text.empty()) {
+      const auto colon = text.find(':');
+      if (colon == std::string_view::npos) {
+        handler_->OnFontDescriptor({}, {});
+      } else {
+        handler_->OnFontDescriptor(Trimmed(First(text, colon)), Trimmed(After(text, colon + 1)));
+      }
+    }
     return;
   }
   Declare(Sink{.handler = *handler_, .declarations = &declarations_, .dropped = &dropped_}, text);
 }
 
 void CssReader::EndRule() noexcept {
+  if (place_ == Place::kFontFace) {
+    handler_->OnFontFaceEnd();
+  }
   if (ruleTold_) {
     handler_->OnRuleEnd();
     ++rules_;
@@ -2283,6 +2320,7 @@ void CssReader::End() noexcept {
   quote_ = 0;
   escaped_ = false;
   switch (place_) {
+    case Place::kFontFace:
     case Place::kDeclarations:
       // A sheet that ends inside a rule ends the rule.
       EndDeclaration();

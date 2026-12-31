@@ -176,7 +176,7 @@ Run these commands from the repository root to reproduce the images with the def
 
 ```sh
 cmake --preset window
-cmake --build build/window --target fonts bn-bundle bn-pages
+cmake --build build/window --target raster-fonts bn-bundle bn-pages
 mkdir -p build/previews
 cp corpus/gutenberg/pg28885-images-3.epub build/previews/Alice.epub
 bundle=./build/window/tools/bundle/bn-bundle

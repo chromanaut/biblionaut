@@ -190,21 +190,39 @@ libstdc++ and GCC's own headers, from [GCC](https://gcc.gnu.org) 15.2.0 as Espre
   Not in this repository.
 - **Shipped in firmware**: No.
 
+### HarfBuzz
+
+[HarfBuzz](https://github.com/harfbuzz/harfbuzz) 13.0.1.
+
+- **Used for**: OpenType glyph substitution and positioning in the multilingual shaping check and the ordinary book reader.
+- **License**: Old MIT License, in `COPYING`.
+- **How it is obtained**: CMake verifies the release against the SHA-256 in `third_party/shaping.cmake`.
+- **Shipped in firmware**: Yes, in the ordinary book viewer and the standalone shaping check.
+
+### SheenBidi
+
+[SheenBidi](https://github.com/Tehreer/SheenBidi) 2.9.0.
+
+- **Used for**: Unicode bidirectional ordering and script boundaries in the multilingual shaping check and the ordinary book reader.
+- **License**: Apache License 2.0, in `LICENSE`.
+- **How it is obtained**: CMake verifies the release against the SHA-256 in `third_party/shaping.cmake`.
+- **Shipped in firmware**: Yes, in the ordinary book viewer and the standalone shaping check.
+
 ### FreeType
 
 [FreeType](https://freetype.org) 2.15.0.
 
 - **Used for**: Rendering the glyphs of font files for `bn-font` (`tools/font`), the program that makes the fonts image on the build computer.
-  The render check and X4 glyph trial draw with it on a device (`BN_RENDER_CHECK` and `BN_GLYPH_TRIAL`, `docs/render-check.md`).
+  The book viewer and the [render checks](docs/render-check.md) draw with it on a device.
 - **License**: The FreeType License (`docs/FTL.TXT`), which this project chose of the two licenses that FreeType's `LICENSE.TXT` offers: BSD-like, with a clause that a product's documentation credits the FreeType Project.
   Copyright 1996-2002, 2006 by David Turner, Robert Wilhelm, and Werner Lemberg.
 - **How it is obtained**: CMake downloads it from FreeType's own releases when a host build is configured, and checks it against the SHA-256 in `third_party/freetype/version.cmake`.
   Its own CMake files build it as a static library, without any of the other libraries it can use.
   Not in this repository.
-- **Shipped in firmware**: Only in the render check and X4 glyph trial.
+- **Shipped in firmware**: Yes (linked in the book viewer and render checks).
   A fonts image holds the glyphs that FreeType rendered, and none of FreeType's code.
-  `third_party/freetype/device.cmake` compiles FreeType for both experiments from the same download.
-  Anyone who distributes either firmware has to credit the FreeType Project in its documentation.
+  `third_party/freetype/device.cmake` compiles FreeType for the device from the same download.
+  Anyone who distributes firmware linked with FreeType has to credit the FreeType Project in its documentation.
   If `bn-font` itself is ever distributed as a program, its documentation has to say that it uses FreeType.
 
 ### Courier Prime
@@ -217,7 +235,7 @@ libstdc++ and GCC's own headers, from [GCC](https://gcc.gnu.org) 15.2.0 as Espre
   Copyright 2015 The Courier Prime Project Authors.
   No reserved font name.
 - **How it is obtained**: For the tests, CMake downloads it when the tests are configured, and checks each file against the SHA-256 in `third_party/courier-prime/CMakeLists.txt`.
-  For a fonts image, CMake downloads it from the typeface's repository on GitHub when the `fonts` target is built with that preset, and checks each file against the SHA-256 in `third_party/fonts/CMakeLists.txt`.
+  For a fonts image, CMake downloads it from the typeface's repository on GitHub when the `raster-fonts` target is built with that preset, and checks each file against the SHA-256 in `third_party/fonts/CMakeLists.txt`.
   Not in this repository.
 - **Shipped in firmware**: In a fonts image made with that preset, as images of its glyphs and their metrics, and so in any firmware distributed with that image: see Fonts in a firmware, below.
 
@@ -226,24 +244,28 @@ libstdc++ and GCC's own headers, from [GCC](https://gcc.gnu.org) 15.2.0 as Espre
 [Noto Serif, Noto Sans](https://notofonts.github.io) 2.015, and Noto Sans Mono 2.014, at commit `d14cc173` of [notofonts/notofonts.github.io](https://github.com/notofonts/notofonts.github.io): the unhinted TrueType files, four styles of the serif and the sans and two of the monospace; and from the same commit the regular of Noto Sans Math 3.000, Noto Sans Symbols 2.003, and Noto Sans Symbols 2 2.008.
 
 - **Used for**: The preset that a fonts image is made from unless another is requested (`tools/font/presets/noto.preset`, `mono-noto.preset`).
+  The built-in pack also includes Noto Sans Hebrew 3.001, Noto Naskh Arabic 2.021 and thirteen further Noto Sans script fonts from the same commit for shaped interface labels and reading fallback.
+  The full list and individual copyright notices appear in `tools/font/notices.cmake` and the generated `fonts-notices.txt`.
+  The optional SD experiment uses [Noto Sans CJK JP 2.004](https://github.com/notofonts/noto-cjk/tree/Sans2.004/Sans), © 2014–2021 Adobe, under the [SIL Open Font License 1.1](https://github.com/notofonts/noto-cjk/blob/Sans2.004/Sans/LICENSE) with reserved font name “Source”.
+  The script `tools/font/cjk.py` checks its input hash and produces static subsets for horizontal text outside the firmware build.
   Noto Sans is the fallback face of the other presets, and Noto Sans Math, Noto Sans Symbols, and Noto Sans Symbols 2 are the fallback for symbols in every preset (`symbols.preset`).
   In the host tests, Noto Serif Italic and Noto Sans Regular are the real fonts on which the tests check how the font builder reads kerning, ligatures, and small capitals (`tests/e2e/font_kerning.py`, `font_ligatures.py`, `font_small_capitals.py`).
   The unit tests also use Noto Sans Regular, with Courier Prime, to test a fallback drawn from two files (`tests/unit/tools/font_tool_test.cpp`).
 - **License**: SIL Open Font License 1.1, read from `fonts/LICENSE` at that commit and from the font files themselves.
-  Copyright 2022 The Noto Project Authors; Noto Sans Math's file says Copyright 2022 Google LLC.
+  Copyright 2022 The Noto Project Authors; Noto Sans Hebrew credits the same authors in 2024, Noto Sans Bengali in 2025 and Noto Sans Math's file says Copyright 2022 Google LLC.
   No reserved font name.
-- **How it is obtained**: CMake downloads the files from the typeface's repository on GitHub: all of them when the `fonts` target is built with any of the build's presets, and the four Noto files that the tests use when a build with tests is built.
+- **How it is obtained**: CMake downloads the files from the typeface's repository on GitHub: the `fonts` target and the reader tests use the complete Noto set.
   It checks each file against the SHA-256 in `third_party/fonts/CMakeLists.txt`.
   Not in this repository.
 - **Shipped in firmware**: In a fonts image made with that preset, or with another of the build's presets that falls back to it, as images of its glyphs and their metrics, and so in any firmware distributed with that image: see Fonts in a firmware, below.
 
-The optional `builtin-fonts` partition also includes the original Noto Serif, Noto Sans, and Noto Sans Mono Regular files and their measurement plans.
+The `fonts` partition includes the original Noto Serif, Noto Sans, Noto Sans Mono, and symbol files and their measurement plans.
 
 ### Barlow
 
 [Barlow](https://github.com/google/fonts/tree/6d63f9ffb47704699f74fed2aa77f378bd908081/ofl/barlow) Regular, Bold, and Italic at commit `6d63f9ff` of Google Fonts.
 
-- The optional `builtin-fonts` target rasterizes the three styles for the interface and includes the license in `builtin/fonts-notices.txt`.
+- The `fonts` target rasterizes the three styles for the interface and includes the license in `builtin/fonts-notices.txt`.
   The host partition test uses Regular.
 - **License** is the SIL Open Font License 1.1 from `ofl/barlow/OFL.txt` at that commit.
   Copyright 2017 The Barlow Project Authors (https://github.com/jpt/barlow).
@@ -257,7 +279,7 @@ The optional `builtin-fonts` partition also includes the original Noto Serif, No
 - **Used for**: The `plex` preset (`tools/font/presets/plex.preset`, `mono-plex.preset`).
 - **License**: SIL Open Font License 1.1, read from `LICENSE.txt` at that commit and from the font files themselves.
   Copyright © 2017 IBM Corp. with Reserved Font Name "Plex".
-- **How it is obtained**: CMake downloads the files from the typeface's repository on GitHub when the `fonts` target is built with that preset, and checks each file against the SHA-256 in `third_party/fonts/CMakeLists.txt`.
+- **How it is obtained**: CMake downloads the files from the typeface's repository on GitHub when the `raster-fonts` target is built with that preset, and checks each file against the SHA-256 in `third_party/fonts/CMakeLists.txt`.
   Not in this repository.
 - **Shipped in firmware**: In a fonts image made with that preset, as images of its glyphs and their metrics, and so in any firmware distributed with that image: see Fonts in a firmware, below.
 
@@ -269,7 +291,7 @@ The optional `builtin-fonts` partition also includes the original Noto Serif, No
 - **License**: SIL Open Font License 1.1, read from each repository's `LICENSE.md` at that commit and from the font files themselves.
   Copyright Adobe (http://www.adobe.com/): 2014 - 2023 for the serif, 2010-2024 for the sans, and 2023 for the monospace, each with Reserved Font Name 'Source'.
   Source is a trademark of Adobe.
-- **How it is obtained**: CMake downloads the files from the typeface's repository on GitHub when the `fonts` target is built with that preset, and checks each file against the SHA-256 in `third_party/fonts/CMakeLists.txt`.
+- **How it is obtained**: CMake downloads the files from the typeface's repository on GitHub when the `raster-fonts` target is built with that preset, and checks each file against the SHA-256 in `third_party/fonts/CMakeLists.txt`.
   Not in this repository.
 - **Shipped in firmware**: In a fonts image made with that preset, as images of its glyphs and their metrics, and so in any firmware distributed with that image: see Fonts in a firmware, below.
 
@@ -747,7 +769,8 @@ So each build writes them in a text file for whoever distributes what it made:
 
 - A firmware build writes `biblionaut-notices.txt` beside the firmware.
   `tools/firmware-notices.py` reads what the firmware and its bootloader link, and writes the notices of those projects only.
-- The `fonts` target writes `fonts-notices.txt` beside the fonts image: the licenses of the preset's typefaces and of Noto's.
+- The `fonts` target writes `fonts-notices.txt` beside the reader partition image with the licenses for Noto and Barlow.
+  The `raster-fonts` target writes the licenses for the selected raster preset beside its image.
 
 Give both files to whoever you give a firmware and its fonts to ([Give someone a firmware](docs/building.md#give-someone-a-firmware)).
 

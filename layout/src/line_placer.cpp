@@ -7,6 +7,7 @@
 namespace bn::layout {
 
 void LinePlacer::Begin(GlyphSink& sink, std::int32_t pen, std::uint32_t spread, std::uint16_t spaces) noexcept {
+  ordering_ = nullptr;
   sink_ = &sink;
   pen_ = pen;
   spaces_ = spaces;
@@ -26,11 +27,40 @@ void LinePlacer::Begin(GlyphSink& sink, std::int32_t pen, std::uint32_t spread, 
   afterPicture_ = false;
 }
 
+void LinePlacer::OrderLine(bool rightToLeft) noexcept {
+  auto* shaper = measure_->Shaper();
+  if (shaper && shaper->Available()) {
+    ordering_ = shaper;
+    ordering_->BeginLine(rightToLeft);
+  }
+}
+
+void LinePlacer::Replay(bool reorder) noexcept {
+  if (!ordering_) {
+    return;
+  }
+  const auto fragments = ordering_->FinishLine(reorder);
+  ordering_ = nullptr;
+  for (const auto& fragment : fragments) {
+    PlaceText(fragment.text, fragment.style, fragment.marks);
+  }
+}
+
 void LinePlacer::Add(std::string_view text, std::uint16_t style, std::uint8_t marks) noexcept {
   if (sink_ == nullptr) {
     return;
   }
   marks &= kMarks;
+  if (ordering_) {
+    if (!IsPictureStyle(style) && ordering_->Append({text, style, marks})) {
+      return;
+    }
+    Replay(false);
+  }
+  PlaceText(text, style, marks);
+}
+
+void LinePlacer::PlaceText(std::string_view text, std::uint16_t style, std::uint8_t marks) noexcept {
   for (const char ch : text) {
     if (ParagraphSetter::IsSpace(ch) || ch == '\n') {
       afterPicture_ = false;
@@ -100,6 +130,7 @@ std::int32_t LinePlacer::End(bool hyphen) noexcept {
   if (sink_ == nullptr) {
     return pen_;
   }
+  Replay(!hyphen);
   const auto& measure = Flush(false);
   // The last glyph of a line that ends inside a word, where a hyphen is
   // shown, has the hyphen after it, and is kerned with the hyphen.
@@ -120,6 +151,26 @@ const FaceMeasure& LinePlacer::Flush(bool more) noexcept {
     return *measure_;  // Nothing has come since the previous stretch, whose last glyph has been reported.
   }
   const std::string_view text(stretch_.data(), stretchSize_);
+  const auto shaped = measure_->Shape(style_, text, true);
+  if (shaped.ready) {
+    const auto rise = measure_->RiseOf(style_);
+    const auto origin = pen_;
+    if (shaped.ink.empty() && shaped.pixels != 0) {
+      // The page may run out of picture space after measuring the
+      // word. Keep the line's geometry and show one missing glyph.
+      draw::Glyph placeholder;
+      if (measure_->FaceOf(style_).Find(0xfffd, placeholder)) {
+        sink_->OnGlyph(placeholder, origin, rise);
+      }
+      Move(shaped.pixels, style_, MarksAt(0), false);
+    }
+    for (const auto& placed : shaped.ink) {
+      sink_->OnGlyph(placed.glyph, origin + placed.x, rise + placed.y);
+      Move(origin + placed.advance - pen_, style_, MarksAt(placed.cluster < stretchSize_ ? placed.cluster : 0), false);
+    }
+    stretchSize_ = 0;
+    return more ? *measure_ : measure_->ForText(style_, "-");
+  }
   const auto& measure = measure_->ForText(style_, text);
   GlyphRun run(measure, text, style_);
   draw::Glyph glyph;

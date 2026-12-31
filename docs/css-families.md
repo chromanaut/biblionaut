@@ -1,7 +1,7 @@
 # Font family classes
 
-A book names its fonts, but the device has only its own.
-So the rules table keeps only one thing from a `font-family` value: the class of face that the value requests, called its family class.
+The family class describes the kind of face a book requests.
+The reader can use the class to preserve contrast even when the book's font is unavailable.
 `epub/css.h` defines the family class as `CssFamilyClass`, and every `font-family` value resolves to one of these five values:
 
 | Class | What it is |
@@ -47,8 +47,11 @@ The work for a value is proportional to its length times the number of known nam
 
 **Where the class is stored.**
 The CSS reader reports a `font-family` declaration with its names and its family class.
-The table of a book's rules stores the class, in one byte, and none of the names.
-So a cascade returns the class for an element, whether it comes from a rule or from the element's own `style` attribute ([The rules table and the cascade](css-cascade.md)).
+The table stores the class in one byte.
+When the first family is a name shorter than 128 bytes, `CssFamilyKey` also stores a four-byte key derived from the normalized name.
+Generic families use key zero and take no extra space.
+The key is a matching hint within a book and two names can collide.
+The cascade returns the class and key for an element, whether they come from a rule or from the element's own `style` attribute ([The rules table and the cascade](css-cascade.md)).
 
 `bn-css family` prints the class of a value, name by name:
 

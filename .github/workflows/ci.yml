@@ -198,9 +198,11 @@ jobs:
           # differently with a sanitizer and without one shows up here: the
           # heap inside a block (core/region_heap.h) has a different layout
           # in the two builds.
+          # Exercise the two sets of shaping limits in the normal CTest jobs.
           - name: macOS, Apple Clang, optimised
             os: macos-latest
             preset: host-release
+            shaping: -DBN_SHAPING_CHECK=ON -DBN_COMPACT_BOOK_FONTS=OFF
             window: true
           # GCC 15, because it is the major version of the firmware's compiler
           # too. Ubuntu 24.04, which the other Linux jobs run on, packages
@@ -208,6 +210,7 @@ jobs:
           - name: Linux, GCC 15, sanitizers
             os: ubuntu-26.04
             preset: host
+            shaping: -DBN_SHAPING_CHECK=ON -DBN_COMPACT_BOOK_FONTS=ON
             cc: gcc-15
             cxx: g++-15
           - name: Linux, GCC 15, optimised
@@ -293,7 +296,7 @@ jobs:
             libxi-dev libxss-dev libxtst-dev libxkbcommon-dev libwayland-dev wayland-protocols libegl-dev
 
       - name: Configure
-        run: cmake --preset ${{ matrix.preset }}
+        run: cmake --preset ${{ matrix.preset }} ${{ matrix.shaping }}
 
       - name: Build
         uses: ./.github/actions/build
@@ -435,9 +438,8 @@ jobs:
       matrix:
         # clang-tidy examines the portable parts in one build for each chip:
         # the X4 and X3's ESP32-C3, the T5's ESP32-S3 and the Metalio E-Ink
-        # 4 Plus's ESP32-S31. The runtime font build and the two builds
-        # with both worker clients change the portable code, so each gets
-        # a full pass. The remaining builds share their chip's options.
+        # 4 Plus's ESP32-S31. Both builds with worker clients also get a
+        # full pass. Each viewer checks the font sources used for reading.
         include:
           - name: X4 and X3
             options: ""
@@ -447,11 +449,6 @@ jobs:
             options: -DBN_BOOK_VIEWER=ON
             board: ""
             tidy: --device-only
-          - name: X4 and X3, runtime fonts
-            options: -DBN_BOOK_VIEWER=ON -DBN_RUNTIME_FONTS=ON
-            board: ""
-            variant: runtime
-            tidy: ""
           - name: T5
             options: ""
             board: t5
@@ -558,7 +555,7 @@ jobs:
       - name: Check FatFS and the card's driver on the host
         run: tools/check-fatfs.py "$BUILD"
 
-      - name: Portable parts call nothing that throws
+      - name: Check portable code for throws and reader firmware for linked font libraries
         run: tools/check-firmware-symbols.sh "$BUILD"
 
       # clang-tidy for our code as this build compiles it: the device code,

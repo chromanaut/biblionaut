@@ -1134,12 +1134,14 @@ SegmentStatus SegmentReader::NextItem(SegmentItem& item) noexcept {
   switch (kind) {
     case std::to_underlying(ItemKind::kStyle):
       item.kind = ItemKind::kStyle;
-      sound = length == segment_format::kStyleBytes;
+      sound = length == segment_format::kStyleBytes || length == segment_format::kNamedStyleBytes;
       if (sound) {
         item.style.bits = LoadLe16(bytes, 0);
         item.style.fromBook = LoadLe16(bytes, 2);
         item.style.familyClass = bytes[4] & kFamilyClassBits;
         item.style.familyFromBook = (bytes[4] & kFamilyFromBook) != 0;
+        item.style.familyKey =
+            length == segment_format::kNamedStyleBytes ? LoadLe32(bytes, segment_format::kStyleBytes) : 0;
         item.style.language = bytes[5];
         item.style.size = LoadLe16(bytes, 6);
         item.style.letterSpacing = static_cast<std::int16_t>(LoadLe16(bytes, 8));

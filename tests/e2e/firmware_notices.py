@@ -386,6 +386,14 @@ def check_shown(repository: Path, work: Path, tool) -> None:
     firmware = Firmware(work)
     firmware.write()
     advice = f"Run tools/firmware-notices.py --shown {tool.from_root(firmware.build)}"
+    write(
+        firmware.build,
+        {
+            "_deps/freetype-src/docs/FTL.TXT": "The FreeType Project LICENSE.\n",
+            "_deps/harfbuzz-src/COPYING": "HarfBuzz license.\n",
+            "_deps/sheenbidi-src/LICENSE": "SheenBidi license.\n",
+        },
+    )
     first = next(iter(tool.shown_texts()))
     firmware.refused(repository, "a build with no kept texts", f"{first}.txt is not what", advice)
 
@@ -400,6 +408,9 @@ def check_shown(repository: Path, work: Path, tool) -> None:
     shown = {name: (firmware.shown / f"{name}.txt").read_bytes().decode("utf-8") for name in names}
     for name, expected in {
         # A whole file, a comment without its marks, and paragraphs of a file in Debian's format.
+        "freetype": "The FreeType Project LICENSE.\n",
+        "harfbuzz": "HarfBuzz license.\n",
+        "sheenbidi": "SheenBidi license.\n",
         "apache-2.0": "The Apache License's text.\n\nIts second paragraph, which someone broke by hand into two lines.\n",
         "riscv-csr": "Copyright (c) 2010 A University\n\nRedistribution and use: the first header's terms.\n",
         "fatfs": "FatFs - its name\n\nCopyright (C) 2025, ChaN, all right reserved.\n\nFatFs module is an open source software: its terms.\n",

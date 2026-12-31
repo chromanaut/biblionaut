@@ -50,12 +50,12 @@ GitHub keeps at most one run waiting, and cancels it before it starts when a new
 When a push to `main` makes an open pull request conflict, `.github/workflows/conflicts.yml` cancels that pull request's runs that have not finished ([Pull requests that conflict with main](#pull-requests-that-conflict-with-main)).
 
 CI builds each board's firmware with no build switch and with the book viewer.
-It also builds the X4 and X3 viewer with runtime fonts and the T5 and Metalio E-Ink 4 Plus viewers with both worker clients.
+Every book viewer uses the [built-in files](fonts.md#built-in-font-partition).
+CI also builds the T5 and Metalio E-Ink 4 Plus viewers with both worker clients.
 
 - `X4 and X3`: the firmware for the X4 and the X3, with no build switch.
 - `X4 and X3, book viewer`: the same with the book viewer (`tools/idf -DBN_BOOK_VIEWER=ON build`).
   This builds the firmware for reading books on those devices.
-- `X4 and X3, runtime fonts` builds the ordinary library with the [built-in files](fonts.md#built-in-font-partition) using `tools/idf -DBN_BOOK_VIEWER=ON -DBN_RUNTIME_FONTS=ON build`.
 - `T5`: the firmware for the T5 (`tools/idf --board t5 build`, [Other boards](building.md#other-boards)).
 - `PaperS3`: the firmware for the PaperS3 (`tools/idf --board papers3 build`).
 - `Metalio E-Ink 4 Plus`: the firmware for the Metalio E-Ink 4 Plus (`tools/idf --board metalio4plus build`).
@@ -69,7 +69,8 @@ It also builds the X4 and X3 viewer with runtime fonts and the T5 and Metalio E-
 
 Each job tests the patched FatFS and the card's driver on the host, checks the symbols, code, and size of the build listed above, and reports the size in its summary.
 Both Eegoread jobs assemble the [touch controller program](eegoreada4.md#touch) from source and verify its hash before linking it into the firmware.
-The firmware job is a matrix of these fifteen builds, so an entry added to the matrix makes CI build a firmware with another build switch ([Building](building.md)), or for another board, as well.
+The firmware job is a matrix of these fourteen builds.
+Adding an entry lets CI check another build switch ([Building](building.md)) or another board.
 Each entry needs [limits for its size](#the-firmwares-size).
 
 The formatting check and both clang-tidy runs need the LLVM major version named in `tools/llvm-version`.
@@ -337,6 +338,9 @@ None of this changes CI: each CI job has a machine to itself, with nothing to wa
 
 CI runs each host build in its own job, so that the builds run at the same time, except the two macOS builds on the project's own Mac, which take turns.
 It runs the tests one per core, as `tools/linux-check.sh --tests` does.
+The optimized Mac job enables `BN_SHAPING_CHECK` for the larger memory profile.
+The Linux sanitizer job also sets `BN_COMPACT_BOOK_FONTS=ON` for the limits used without PSRAM.
+Both run the [shaping check](fonts.md#embedded-fonts-in-the-book-viewer) and the embedded font tests through CTest.
 A local run is much the same: the `host` and `host-release` test presets run as many tests at a time as the machine has processors, where ctest by default runs one.
 `-j N` on the command line, or `CTEST_PARALLEL_LEVEL` in the environment, sets another number.
 On a Mac with ten cores, `ctest --preset host` takes about a minute, and the same tests run one at a time take six.
@@ -362,15 +366,15 @@ The host run covers the portable parts, the desktop port with its window, the to
 The firmware run covers the device code under `hw/` and `app/firmware`, which nothing else checks, by translating the firmware's GCC compile commands into ones clang can use.
 
 The firmware run examines what one build compiles: the code of that build's board, which is why CI runs the check on a build for each board.
-CI examines the portable parts in one build per chip and in the runtime reader, which adds FreeType and changes the reader's compile definitions.
-Other builds for those chips share their portable options, so CI passes `--device-only` to examine just the device code.
-With that option, the script fails if a portable file is compiled with a definition of the project's own that the other builds may not have, such as one for a board or a switch.
+CI examines the shared portable parts in one build per chip.
+The other builds use `--device-only`, which rejects any unshared project definition in the skipped sources.
+Viewer builds also check `tools/font` with the portable rules because the test-pattern firmware omits those sources.
 Some files of `app/firmware/main` are only in a build with a switch that CI does not build ([Building](building.md)).
 The script also examines the clock, crash, partition, window, and gray checks, the book tour's commands, and the responsiveness measurements in every build.
-When the script supplies a compile command for the responsiveness test, it removes the illustrated, runtime, and mixed reader trials' card path overrides so that the test checks its own isolated paths.
-It cannot do so for `font_stream.cpp`, `glyph_trial.cpp`, `paragraph_check.cpp`, and `render_check.cpp`, which need FreeType's headers, because only the builds with their switches download FreeType.
-Its last lines name every file of that folder that it did not examine.
-The runtime reader job compiles and checks `font_stream.cpp` and `glyph_trial.cpp` with the interactive reader options.
+For the responsiveness test the script removes the live and scripted readers’ card path overrides.
+Every viewer job checks `font_stream.cpp` and `reader_fonts.cpp`.
+The firmware symbol check also verifies that the ordinary reader executable links FreeType, HarfBuzz, and SheenBidi.
+The script names the files it did not examine, including the FreeType checks absent from the current build.
 The scripted trials still need their own builds.
 So after a change to that code, build the firmware with the switch, and run the script on that build.
 CTest's `e2e.CheckFirmwareTidy` checks which files the script examines and names, with stand-ins for the compiler and clang-tidy.
@@ -694,7 +698,7 @@ Each library a build downloads is pinned in the file that fetches it, by its ver
 ESP-IDF, which `tools/setup-idf.sh` clones, is pinned by its release and by the commit that the release's tag named when the pin was made.
 A tag can be moved to another commit, so the script checks the commit of what it cloned before it fetches the submodules or runs anything from the clone, and installs nothing from any other commit.
 CTest's `e2e.SetupIdf` runs the script against a repository that the test makes in place of ESP-IDF's.
-FreeType's pin is in `third_party/freetype/version.cmake`, which the host build and the render check's firmware build both read.
+FreeType's pin is in `third_party/freetype/version.cmake`, which the host tools, book viewer and render checks all read.
 `tools/check-deps.py` compares the pins for expat, FreeType, SDL, zlib, GoogleTest, ESP-IDF, Windows ccache, and the GSLX680 touch program with their newest releases on GitHub.
 The one that matters most is expat, since the firmware parses every book's XML with it, and its releases fix faults that a file can trigger.
 The newest release is the highest version among a project's releases that are neither drafts nor pre-releases.

@@ -586,7 +586,9 @@ void CssRules::OnRuleEnd() noexcept {
     const Setting& setting = settings_[property];
     ++set;
     bytes += 2;
-    if (setting.kind == CssValue::Kind::kKeyword || setting.kind == CssValue::Kind::kFamilies) {
+    if (setting.kind == CssValue::Kind::kFamilies) {
+      bytes += setting.number == 0 ? 1 : 5;
+    } else if (setting.kind == CssValue::Kind::kKeyword) {
       bytes += 1;
     } else if (setting.number != 0) {
       bytes += setting.number >= -32768 && setting.number <= 32767 ? 2 : 4;
@@ -625,9 +627,13 @@ void CssRules::OnRuleEnd() noexcept {
         Push8(std::to_underlying(setting.keyword));
         break;
       case CssValue::Kind::kFamilies:
-        // The family class, and none of the names.
         Push8(form);
-        Push8(std::to_underlying(setting.familyClass));
+        Push8(static_cast<std::uint8_t>(std::to_underlying(setting.familyClass) | (setting.number != 0 ? 128U : 0U)));
+        if (setting.number != 0) {
+          const auto key = static_cast<std::uint32_t>(setting.number);
+          Push16(static_cast<std::uint16_t>(key));
+          Push16(static_cast<std::uint16_t>(key >> 16U));
+        }
         break;
       case CssValue::Kind::kLength: {
         const std::uint8_t unit = static_cast<std::uint8_t>(std::to_underlying(setting.unit) << kUnitShift);
@@ -814,7 +820,11 @@ void CssCascade::Apply(std::uint16_t declarations, Rank rank, CssPseudoElement p
         value.keyword = static_cast<CssKeyword>(memory[at++]);
         break;
       case CssValue::Kind::kFamilies:
-        value.familyClass = static_cast<CssFamilyClass>(memory[at++]);
+        value.familyClass = static_cast<CssFamilyClass>(memory[at] & 127U);
+        if ((memory[at++] & 128U) != 0) {
+          value.number = static_cast<std::int32_t>(rules_.Load(at) | (std::uint32_t{rules_.Load(at + 2)} << 16U));
+          at += 4;
+        }
         break;
       case CssValue::Kind::kLength: {
         value.unit = static_cast<CssUnit>((static_cast<unsigned>(form) >> kUnitShift) & kUnitMask);
@@ -993,8 +1003,8 @@ void CssCascade::Open(std::string_view name, const XmlAttributes& attributes, Cs
         const Rank mine = (declaration.important ? Rank{1} << kRankImportant : Rank{0}) | (Rank{1} << kRankOwn);
         if (!style_.Has(declaration.property) || mine >= ranks_.of[property]) {
           style_.values[property] = declaration.value;
-          // For a list of families, the cascade returns the family class,
-          // as for a rule's, and not the names.
+          // For a list of families, keep only the class and the key,
+          // as for a stylesheet rule.
           style_.values[property].families = {};
           style_.set |= std::uint64_t{1} << property;
           ranks_.of[property] = mine;

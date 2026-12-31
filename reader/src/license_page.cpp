@@ -6,6 +6,7 @@
 #include <string>
 #include <string_view>
 
+#include "core/log_line.h"
 #include "reader/about.h"
 #include "ui/glyph_panel.h"
 #include "ui/menu.h"
@@ -71,6 +72,16 @@ void LicensePage::Prepare(ui::MenuDrawer& drawer, ui::GlyphPanel& panel, std::ui
 std::string LicensePage::LineAt(std::size_t index) const {
   const ui::ProseLines::Line line = lines_.At(index);
   return std::string(ui::ProseLines::In(text_.ParagraphAt(line.paragraph), line));
+}
+
+void LicensePage::AddShown(core::LogLine& line, std::size_t first) const noexcept {
+  line.Text("the license of ")
+      .Text(Title())
+      .Text(", ")
+      .Count(Lines(), " line", " lines")
+      .Text(Cut() ? ", cut short for lack of memory" : "")
+      .Text(", from line ")
+      .Number(first + 1);
 }
 
 }  // namespace bn::reader

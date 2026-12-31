@@ -117,7 +117,7 @@ void Shell::EnterTab(LibraryTab tab, bool touch) noexcept {
     EnterLibrary(touch);
     return;
   }
-  settingsScreen_.reset(new (std::nothrow) SettingsScreen(desk_, settings_, clock_, stream_));
+  settingsScreen_.reset(new (std::nothrow) SettingsScreen(desk_, settings_, book_.DeviceNamed(), clock_, stream_));
   if (!settingsScreen_) {
     stream_.SendText("settings: cannot allocate memory for the screen");
     EnterLibrary(touch);

@@ -6,6 +6,7 @@
 #include "core/clock.h"
 #include "core/input.h"
 #include "core/trace_stream.h"
+#include "reader/about.h"
 #include "reader/library_tabs.h"
 #include "reader/reading_stats.h"
 #include "reader/settings_menu.h"
@@ -16,8 +17,10 @@
 
 namespace bn::reader {
 
-// The Settings and Stats tabs share a screen beside the library. It has the panel
-// while it shows, and draws at the shell's desk (docs/screens.md).
+// The Settings and Stats tabs share a screen beside the library: the device's
+// settings, which are the same for every book, with About, and the reading
+// statistics. It has the panel while it shows, and draws at the shell's desk
+// (docs/screens.md).
 //
 // It writes what the reader chose to the card while the panel refreshes to show the
 // choice, so the reader does not wait for the write. A slider can take many values
@@ -27,13 +30,14 @@ namespace bn::reader {
 // The shell makes one each time the reader comes here, and deletes it afterward.
 class SettingsScreen final {
  public:
-  // All four outlast it. The desk has started.
-  SettingsScreen(ui::Desk& desk, SettingsSession& settings, core::Clock& clock, core::TraceStream& stream) noexcept
+  // All of them, and what `about` points to, outlast it. The desk has started.
+  SettingsScreen(ui::Desk& desk, SettingsSession& settings, const AboutDevice& about, core::Clock& clock,
+                 core::TraceStream& stream) noexcept
       : desk_(desk),
         settings_(settings),
         clock_(clock),
         stream_(stream),
-        menu_(settings.Device(), stream),
+        menu_(settings.Device(), about, stream),
         cycle_(desk, clock, stream, "settings") {}
   SettingsScreen(const SettingsScreen&) = delete;
   SettingsScreen& operator=(const SettingsScreen&) = delete;

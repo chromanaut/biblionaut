@@ -1,5 +1,5 @@
 screen menu-settings --device x4 --margin 8 --size 34
-image screen-menu-settings-x4.png: 480x800, x4, margin 8, 4 levels: glyphs 81, checksum c5d4fc9a
+image screen-menu-settings-x4.png: 480x800, x4, margin 8, 4 levels: glyphs 89, checksum 52511999
 area 160 0 320 60 inverted
 text 45 39 116 sans regular 22 |Library
 text 189 39 291 sans bold 22 |Settings
@@ -13,6 +13,9 @@ text 454 114 460 sans regular 22 |›
 text 20 129 194 sans regular 22 |The book's cover
 area 0 146 480 149 ink 3
 area 0 147 480 149 ink 1
+text 20 185 83 sans regular 22 |About
+text 454 185 460 sans regular 22 |›
+area 0 203 480 205 ink 1
 area 0 755 480 758 ink 3
 area 120 755 122 800 ink 2
 area 240 755 242 800 ink 2

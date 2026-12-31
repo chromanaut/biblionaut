@@ -6,6 +6,7 @@
 #include <string>
 #include <string_view>
 
+#include "core/log_line.h"
 #include "reader/about.h"
 #include "ui/glyph_panel.h"
 #include "ui/menu.h"
@@ -73,6 +74,9 @@ class LicensePage final {
   std::string LineAt(std::size_t index) const;
   // Whether the heap had no room for every line, so that the text ends early.
   bool Cut() const noexcept { return lines_.Cut(); }
+  // Adds to `line` what the menu shows of the text: the project, how many lines
+  // the text has, and `first`, the first of them on the page.
+  void AddShown(core::LogLine& line, std::size_t first) const noexcept;
 
  private:
   // What the lines depend on besides the text.

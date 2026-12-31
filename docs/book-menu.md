@@ -267,6 +267,7 @@ Until the reader chooses, the settings keep none, and the motor buzzes as the de
 About (`reader/about.h`) identifies the build and the device, and credits other projects.
 The row of a project whose code or tables ship opens that project's license text ([License texts](#license-texts)).
 Every other row ignores select and taps.
+The [settings beside the library](screens.md#the-settings-beside-the-library) show the same list and open the same texts.
 The first rows identify the build, the device and its fonts:
 
 - **Version**: the release, such as `0.1.0-dev`.
@@ -280,7 +281,7 @@ The first rows identify the build, the device and its fonts:
   The ID is the image's layout checksum, so it changes with the characters, their widths, the sizes and the typefaces' names, but not with the pixels alone.
 
 A row whose value the device does not report is left out: the desktop has no serial number, and a fonts image without a layout checksum has no ID.
-`Services` passes the name and the serial number to the book viewer, which adds its fonts image (`AboutDevice`).
+`Services` passes the name and the serial number to the book viewer, which adds its fonts image (`AboutDevice`), and the shell gives the settings' screen the same values.
 
 The other rows credit other projects, under two headings:
 
@@ -328,7 +329,7 @@ The build compiles the texts into the reader (`third_party/licenses/texts.cmake`
 `LicensePage` (`reader/license_page.h`) holds the texts' lists for a screen that has About in its menu.
 The screen gives it a range of list numbers, one for each credit, and forwards the menu's questions about those lists and about About's rows.
 `LicensePage` makes the row of an included project an item that opens the project's list, with `›` at its right, and answers each question about that list from the text's lines.
-The book's menu gives it the numbers from `BookMenu::kLicenses` on.
+The book's menu gives it the numbers from `BookMenu::kLicenses` on, and the settings beside the library those from `SettingsMenu::kLicenses` on.
 
 A device has room for about half as many characters on a line as a license file has, so `LicensePage` breaks each paragraph into lines for the page that the menu is drawn on (`ui/prose_lines.h`).
 It breaks a text when the menu first draws it, and again only if the page, the margin or the frame changes.

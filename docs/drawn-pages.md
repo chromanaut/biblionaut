@@ -67,7 +67,7 @@ The screens, whose names [Drawing a screen](pages.md#drawing-a-screen) explains:
 | `menu-books-tabs` | X4, size 34 | The library with the mark on its tabs, and what the buttons then do |
 | `menu-no-books` | Each device, size 34 | A note under tabs, and what the reader can do about it: a hint over a button, or a row to tap |
 | `menu-library-stats` | X4 and T5, size 30 | Lifetime and session totals on the X4 and daily goal progress on the T5 |
-| `menu-settings` | Each device, size 34 | The settings beside the library, with the rows that each device has and no title bar |
+| `menu-settings` | Each device, size 34 | The settings beside the library, with the rows that each device has, About and no title bar |
 | `menu-books` | Each device, size 34 | The library under its tabs: the open book with a white cover, its part and its bar, and a book of every other kind, one with a cover and one with an empty frame |
 | `menu-light` | T5, size 30 | One slider, with no mark |
 

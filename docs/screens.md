@@ -4,7 +4,7 @@ A screen has the panel and the buttons: it draws what the device shows, and hand
 `ui::Screen` (`ui/screen.h`) is the interface through which the application (`reader::App`) runs one.
 The test pattern is what the application shows when an entry point gives it no screen.
 
-This document describes the two pieces that let several screens share one panel: the shell, which is the screen that the application runs for reading books, and the desk, which holds what a screen draws with.
+This document describes the two pieces that let several screens share one panel: the screen switcher, which is the screen that the application runs for reading books, and the desk, which holds what a screen draws with.
 It also describes the library and its Settings and Stats tabs.
 
 ## The desk
@@ -33,34 +33,34 @@ With eight or fewer, this call leaves them in place.
 The controls viewer ([Controls](controls.md)) is a screen by itself, so it has a desk of its own.
 The drawing viewer has no desk, since it does not use the fonts image.
 
-## The shell
+## The screen switcher
 
-`reader::Shell` (`app/shell.h`) is the screen that a firmware with the book viewer gives the application (`ViewBook()`, `app/viewers.h`).
-The shell owns the desk, the [book shelf](book-shelf.md), the [settings session](settings.md#responsibilities), and the screens that use them.
+`reader::ScreenSwitcher` (`app/screen_switcher.h`) is the screen that a firmware with the book viewer gives the application (`ViewBook()`, `app/viewers.h`).
+The switcher owns the desk, the [book shelf](book-shelf.md), the [settings session](settings.md#responsibilities), and the screens that use them.
 The shelf lists the books and holds the open bundle, and the session holds the saved choices, including the path of the last book.
 Both outlive the screens that use them.
-The shell routes input to the screen that has the panel.
-At startup the shell opens the saved book at its saved place where the card holds its EPUB at the saved path (`BookShelf::FindBook()`), without listing the folder.
+The switcher routes input to the screen that has the panel.
+At startup the switcher opens the saved book at its saved place where the card holds its EPUB at the saved path (`BookShelf::FindBook()`), without listing the folder.
 Otherwise it starts in the library and waits for a choice.
 A tour, and a test that asks for it, starts at the first book instead, and a tour ignores the saved settings.
-On a tour, once the viewer has shown its pages of a book, the shell opens the book after it, and the tour is done where there is none.
+On a tour, once the viewer has shown its pages of a book, the switcher opens the book after it, and the tour is done where there is none.
 If a listing fails, the tour stops and logs the storage error.
-To find the first book, or the book after the open one, the shell lists the folder in turns of at most 16 entries, including skipped files, and checks the 20 ms deadline between reads.
+To find the first book, or the book after the open one, the switcher lists the folder in turns of at most 16 entries, including skipped files, and checks the 20 ms deadline between reads.
 A sleep request cancels the listing and closes the directory.
 
 The [book viewer](book-viewer.md) keeps the panel until the reader chooses Books in its menu.
-While the book has the panel, the shell passes each Sleep menu request to the application once (`Screen::TakeSleepRequest()`).
+While the book has the panel, the switcher passes each Sleep menu request to the application once (`Screen::TakeSleepRequest()`).
 It is ready for a touch once the panel has shown the first page, a note, or the library, or has failed (`Screen::ReadyForTouch()`, [Touches as the device starts](panel-and-buttons.md#touches-as-the-device-starts)).
-When the reader chooses Books, the shell routes input, work, and sleep to the library, and from there to [Settings](#the-settings-beside-the-library) or [Stats](#library-statistics).
+When the reader chooses Books, the switcher routes input, work, and sleep to the library, and from there to [Settings](#the-settings-beside-the-library) or [Stats](#library-statistics).
 It passes any presses queued after a screen change to the incoming screen.
-While any of the three tabs waits for input, the shell gives any pending [page count save](page-preparation.md#saved-counts) one step per turn.
+While any of the three tabs waits for input, the switcher gives any pending [page count save](page-preparation.md#saved-counts) one step per turn.
 The save uses the book viewer’s memory and needs no access to the panel.
-The shell finishes the save before putting the panel to sleep.
+The switcher finishes the save before putting the panel to sleep.
 
-The shell and all that it owns, except the screen shared by Settings and Stats, are one block of the heap, which `app/firmware/main/app_main.cpp` limits to 128 KiB ([The largest block the heap can allocate](checks.md#the-largest-block-the-heap-can-allocate)).
+The switcher and all that it owns, except the screen shared by Settings and Stats, are one block of the heap, which `app/firmware/main/app_main.cpp` limits to 128 KiB ([The largest block the heap can allocate](checks.md#the-largest-block-the-heap-can-allocate)).
 Its screens allocate the rest of their memory when they start.
 On a device without PSRAM the viewer allocates its hyphenators first, starts the desk, allocates the letters, and then tries to reserve the three blocks of the [reader workspace](import-memory.md).
-The shell keeps those blocks while either screen is active.
+The switcher keeps those blocks while either screen is active.
 If the viewer cannot start with the reservation, it releases the letters and the reservation and tries individual allocations.
 
 ## The library
@@ -124,7 +124,7 @@ A book whose name differs from the open book's only in ASCII case is the open bo
 On a computer, a folder can hold both, and the exact name then comes first.
 A page with headings has room for fewer rows, so the menu looks at each book to divide the list into pages.
 Only an open book gives the library somewhere to go back to.
-The library lists the folder while the panel refreshes, in turns of at most 16 entries and 20 ms, as the shell does.
+The library lists the folder while the panel refreshes, in turns of at most 16 entries and 20 ms, as the switcher does.
 It logs how long the order took to read, and each listing: which books it kept, of how many, and how long the listing took.
 Each listing reads the whole folder, so a page whose names the library has not kept takes longer to appear on a card of more books.
 When a listing finds no books, the library explains whether the folder is empty or missing, the card is absent, or a read failed.
@@ -132,7 +132,7 @@ This note is under the tabs, so the reader can still open Settings and Stats.
 It has "Look again" over Confirm, and in a row to tap on a touch screen.
 Confirm, or a tap anywhere but on the tabs, closes the previous book and starts storage again.
 Back does nothing there, because the card does not have the open book either.
-The viewer reads the inserted card's settings, and the shell resumes its saved book or opens the library as at startup.
+The viewer reads the inserted card's settings, and the switcher resumes its saved book or opens the library as at startup.
 
 In a library with multiple pages, swipe up for the next page or down for the previous page.
 To return to the open book, tap its row, press Back, or swipe right from the left edge.
@@ -196,10 +196,10 @@ The library then lists the books again and puts the mark on its first row.
 
 The screen writes a choice to the card while the panel refreshes to show it, so the reader does not wait for the write.
 On the light's page, where a slider can take many values, it waits until the reader has left the page.
-The shell saves anything left over before the device sleeps, such as a switch of the light by its key ([When the viewer reads and saves them](settings.md#when-the-viewer-reads-and-saves-them)).
+The switcher saves anything left over before the device sleeps, such as a switch of the light by its key ([When the viewer reads and saves them](settings.md#when-the-viewer-reads-and-saves-them)).
 
-The shell allocates a `SettingsScreen` when opening Settings or Stats and frees it when leaving that tab.
-If the allocation fails, the shell logs that and shows the library again.
+The switcher allocates a `SettingsScreen` when opening Settings or Stats and frees it when leaving that tab.
+If the allocation fails, the switcher logs that and shows the library again.
 
 ## Following the panel
 
@@ -265,10 +265,10 @@ It checks each way back to the library, sleep, and a panel that fails.
 `tests/unit/ui/panel_cycle_test.cpp` checks the cycle by itself.
 
 `tests/unit/ui/desk_test.cpp` starts a desk over a simulated panel, draws a note at it and shows the note, and checks what a desk logs when it has no valid fonts image or no panel, and which faces it chooses from images without a serif.
-`tests/unit/reader/shell_test.cpp` runs a shell over a book and compares each of its answers to the application with the book viewer's, from the first page to sleep.
-It also checks that the shell opens the saved book at startup when that book is the last of a hundred, and that the library then lists it first.
+`tests/unit/reader/screen_switcher_test.cpp` runs a switcher over a book and compares each of its answers to the application with the book viewer's, from the first page to sleep.
+It also checks that the switcher opens the saved book at startup when that book is the last of a hundred, and that the library then lists it first.
 It checks that the library shows the percentage of the page on the panel when the viewer has already prepared the next page.
 It goes from a book to the library, to the settings, and back to the same page, with presses that come early and with touches, and checks that a choice made before any book is open lasts through a restart.
 It checks that About in the settings names the same device as the book's menu.
-The viewer fixture (`tests/support/viewer_fixture.h`) asks the shell to open the first book automatically for tests of page behavior.
-They destroy the shell to close the shelf's files before replacing a book on the simulated card.
+The viewer fixture (`tests/support/viewer_fixture.h`) asks the switcher to open the first book automatically for tests of page behavior.
+They destroy the switcher to close the shelf's files before replacing a book on the simulated card.

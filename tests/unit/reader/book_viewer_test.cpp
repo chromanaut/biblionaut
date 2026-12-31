@@ -660,20 +660,20 @@ TEST(BookViewer, ReportsWhenTheCardHasNoBooks) {
   fixture.Start();
   fixture.Settle();
   EXPECT_EQ(fixture.viewer->CurrentState(), State::kReady);
-  ASSERT_NE(fixture.shell->Library(), nullptr);
+  ASSERT_NE(fixture.switcher->Library(), nullptr);
   EXPECT_TRUE(fixture.Said("library: No books"));
   EXPECT_FALSE(fixture.viewer->Glyphs().empty());
   fixture.Go(Button::kDown);
   fixture.Go(Button::kBack);
   EXPECT_FALSE(fixture.viewer->HasPage());
-  ASSERT_NE(fixture.shell->Library(), nullptr);
+  ASSERT_NE(fixture.switcher->Library(), nullptr);
   // The settings can be reached all the same.
   fixture.Go(Button::kRight);
-  ASSERT_NE(fixture.shell->Settings(), nullptr);
+  ASSERT_NE(fixture.switcher->Settings(), nullptr);
   fixture.Go(Button::kLeft);
-  ASSERT_NE(fixture.shell->Library(), nullptr);
+  ASSERT_NE(fixture.switcher->Library(), nullptr);
   fixture.Go(Button::kConfirm);
-  ASSERT_NE(fixture.shell->Library(), nullptr);
+  ASSERT_NE(fixture.switcher->Library(), nullptr);
   fixture.Book("book", {Short(1)});
   fixture.Go(Button::kConfirm);
   EXPECT_TRUE(fixture.viewer->HasPage()) << fixture.AllLines();
@@ -690,14 +690,14 @@ TEST(BookViewer, YieldsWhileListingAndCountsFilesItSkipsAgainstTheLimit) {
   fixture.storage.failListingAfter = 40;
   fixture.Start();
   EXPECT_EQ(fixture.storage.failListingAfter, 24);
-  EXPECT_TRUE(fixture.shell->WorkWaiting());
-  EXPECT_FALSE(fixture.shell->Idle());
+  EXPECT_TRUE(fixture.switcher->WorkWaiting());
+  EXPECT_FALSE(fixture.switcher->Idle());
   EXPECT_TRUE(fixture.viewer->BookName().empty());
 
   // One slow read uses the time budget before the entry limit.
   const auto step = fixture.clock.step;
   fixture.clock.step = BookViewer::kSliceUs;
-  fixture.shell->Tick();
+  fixture.switcher->Tick();
   fixture.clock.step = step;
   EXPECT_EQ(fixture.storage.failListingAfter, 23);
   EXPECT_TRUE(fixture.viewer->BookName().empty());
@@ -730,7 +730,7 @@ TEST(BookViewer, SleepCancelsAnUnfinishedListingWithoutOpeningABook) {
   fixture.Start();
   ASSERT_EQ(fixture.storage.directoryOpens, 1);
   ASSERT_EQ(fixture.storage.directoryCloses, 0);
-  fixture.shell->Sleep();
+  fixture.switcher->Sleep();
   fixture.Settle();
   EXPECT_EQ(fixture.viewer->CurrentState(), State::kAsleep);
   EXPECT_EQ(fixture.storage.directoryCloses, 1);
@@ -749,7 +749,7 @@ TEST(BookViewer, ReportsAFailedFolderReadAndRetriesOnConfirm) {
   fixture.Settle();
   EXPECT_TRUE(fixture.CardBooks().empty());
   EXPECT_FALSE(fixture.viewer->HasPage());
-  ASSERT_NE(fixture.shell->Library(), nullptr);
+  ASSERT_NE(fixture.switcher->Library(), nullptr);
   EXPECT_TRUE(fixture.Said("library: Cannot read books folder")) << fixture.AllLines();
   fixture.storage.failListingAfter = -1;
   fixture.Go(Button::kConfirm);
@@ -765,13 +765,13 @@ TEST(BookViewer, ReportsWhenThereIsNoCardAndFindsOnePutInLater) {
   fixture.Start();
   fixture.Settle();
   EXPECT_EQ(fixture.viewer->CurrentState(), State::kReady);
-  ASSERT_NE(fixture.shell->Library(), nullptr);
+  ASSERT_NE(fixture.switcher->Library(), nullptr);
   EXPECT_TRUE(fixture.Said("library: No memory card"));
   EXPECT_FALSE(fixture.viewer->Glyphs().empty());
   fixture.Touch(500, 500);
   fixture.Touch(500, 500, InputEventKind::kTouchLift);
   fixture.Settle();
-  ASSERT_NE(fixture.shell->Library(), nullptr);
+  ASSERT_NE(fixture.switcher->Library(), nullptr);
   EXPECT_TRUE(fixture.Said("book: found no memory card (absent)"));
   EXPECT_FALSE(fixture.viewer->HasPage());
   fixture.storage.PutBack();
@@ -785,7 +785,7 @@ TEST(BookViewer, FindsTheBooksCopiedToTheCardWhileItWasOut) {
   Fixture fixture;
   fixture.Start();
   fixture.Settle();
-  ASSERT_NE(fixture.shell->Library(), nullptr);
+  ASSERT_NE(fixture.switcher->Library(), nullptr);
   // Someone takes the card out, copies a book to it, and puts it back. Until
   // storage starts again, the card answers nothing.
   fixture.Book("book", {Short(1)});
@@ -818,7 +818,7 @@ TEST(BookViewer, RebuildsThePageAfterTheLibraryOnBothSidesOfTheMenuFaceLimit) {
     ASSERT_TRUE(fixture.Said(styles == 2 ? "book: 8 faces held" : "book: 9 faces held")) << fixture.AllLines();
     const auto glyphs = fixture.viewer->Glyphs().size();
     ASSERT_TRUE(fixture.Choose({"Books"}, true));
-    ASSERT_NE(fixture.shell->Library(), nullptr);
+    ASSERT_NE(fixture.switcher->Library(), nullptr);
     fixture.Go(Button::kBack);
     EXPECT_EQ(fixture.viewer->Glyphs().size(), glyphs);
     EXPECT_EQ(fixture.viewer->Setting().RunsNotHeld(), 0U);

@@ -15,7 +15,7 @@
 #include <utility>
 #include <vector>
 
-#include "app/shell.h"
+#include "app/screen_switcher.h"
 #include "books/book_importer.h"
 #include "books/card_paths.h"
 #include "bundle_builder.h"
@@ -362,7 +362,7 @@ struct Fixture {
   // Close the shelf's files before a test replaces a book on the card.
   void Stop() {
     viewer = nullptr;
-    shell.reset();
+    switcher.reset();
   }
   // A new viewer, as at a new start, over the same card.
   void StartAgain() {
@@ -374,10 +374,10 @@ struct Fixture {
     Stop();
     map = pages == 0 ? std::make_unique<bn::core::MemoryByteMap>(image)
                      : std::make_unique<bn::core::MemoryByteMap>(image, kPageBytes, pages);
-    shell = std::make_unique<bn::reader::Shell>(planes, clock, storage, stream, *map, defaultLanguage, margin,
-                                                budget ? *budget : bn::epub::kBudgetWithoutPsram);
-    viewer = &shell->Book();
-    shell->Device().UseWallClock(wallClock);
+    switcher = std::make_unique<bn::reader::ScreenSwitcher>(planes, clock, storage, stream, *map, defaultLanguage,
+                                                            margin, budget ? *budget : bn::epub::kBudgetWithoutPsram);
+    viewer = &switcher->Book();
+    switcher->Device().UseWallClock(wallClock);
     if (tour) {
       viewer->Tour();
     }
@@ -392,7 +392,7 @@ struct Fixture {
     // other tests count what an import at the press does.
     viewer->ImportAhead(importAhead);
     if (placementLimit != 0) {
-      shell->LimitPlacements(placementLimit);
+      switcher->LimitPlacements(placementLimit);
     }
     // The viewer draws the lines above and below a page only where a test
     // requests it. The other tests place the page's text from the margin.
@@ -400,13 +400,13 @@ struct Fixture {
     if (battery != nullptr) {
       viewer->ShowBattery(battery);
     }
-    shell->Device().UseLight(light);
-    shell->Device().UseHaptics(haptics);
+    switcher->Device().UseLight(light);
+    switcher->Device().UseHaptics(haptics);
     if (justification) {
       viewer->Justify(*justification);
     }
     if (openFirst) {
-      shell->OpenFirstIfMissing();
+      switcher->OpenFirstIfMissing();
     }
     viewer->UseSizeDensity(pixelsPerInch);
     if (runFaces != nullptr) {
@@ -415,7 +415,7 @@ struct Fixture {
     if (paragraphFace != nullptr) {
       viewer->UseParagraphFace(*paragraphFace);
     }
-    shell->Start();
+    switcher->Start();
   }
   // Runs turns of the loop until the viewer requests nothing more of the panel
   // and has no work waiting. The panel finishes at once whatever the viewer
@@ -425,11 +425,11 @@ struct Fixture {
     for (int turn = 0; turn < most; ++turn) {
       display.busy = false;
       const std::size_t calls = display.calls.size();
-      shell->Tick();
+      switcher->Tick();
       if (viewer->CurrentState() != State::kReady) {
         return turn;
       }
-      quiet = display.calls.size() == calls && !display.busy && !shell->WorkWaiting() ? quiet + 1 : 0;
+      quiet = display.calls.size() == calls && !display.busy && !switcher->WorkWaiting() ? quiet + 1 : 0;
       if (quiet > 5) {
         return turn;
       }
@@ -438,7 +438,7 @@ struct Fixture {
     return most;
   }
   void Send(Button button, InputEventKind kind) {
-    shell->OnInput(InputEvent{.timeUs = clock.now, .button = button, .kind = kind});
+    switcher->OnInput(InputEvent{.timeUs = clock.now, .button = button, .kind = kind});
   }
   // A button pressed and released, and one held before it is released.
   void Press(Button button) {
@@ -457,7 +457,7 @@ struct Fixture {
   // A finger that lands at `across` and `down`, in thousandths of the page;
   // or, with `kind`, that slides or lifts there.
   void Touch(std::uint16_t across, std::uint16_t down, InputEventKind kind = InputEventKind::kTouch) {
-    shell->OnInput(
+    switcher->OnInput(
         InputEvent{.timeUs = clock.now, .button = Button::kConfirm, .kind = kind, .across = across, .down = down});
   }
   void SwipeDown() {
@@ -468,7 +468,8 @@ struct Fixture {
   // A tap in the middle of the row of item `index` of the menu
   // shown, which must show it; or on Back.
   void TouchItem(std::size_t index) {
-    const bn::ui::MenuDrawer::Spots& spots = shell->Library() ? shell->Library()->Spots() : viewer->ShownMenuSpots();
+    const bn::ui::MenuDrawer::Spots& spots =
+        switcher->Library() ? switcher->Library()->Spots() : viewer->ShownMenuSpots();
     const bn::ui::PartSpots::Row& row = spots.parts.rows.at(index - spots.first);
     TouchAt(viewer->PageWidth() / 2, (row.top + row.bottom) / 2);
   }
@@ -490,7 +491,7 @@ struct Fixture {
   bool Choose(const std::vector<std::string>& path, bool leaveOpen = false) {
     Go(Button::kConfirm);
     for (const std::string& wanted : path) {
-      if (const auto* library = shell->Library()) {
+      if (const auto* library = switcher->Library()) {
         // The row shows the book's title: its file is what a test names.
         const auto& list = library->List();
         const std::size_t books = library->Books().MenuCount(0);
@@ -555,7 +556,7 @@ struct Fixture {
     const std::size_t shown = viewer->Shown();
     for (int turn = 0; turn < 200000 && viewer->Shown() == shown; ++turn) {
       display.busy = false;
-      shell->Tick();
+      switcher->Tick();
     }
   }
   // Runs turns of the loop until the panel begins another refresh. The fake
@@ -563,13 +564,13 @@ struct Fixture {
   void TickUntilRefreshing() const {
     const std::size_t refreshes = display.Count(Op::kRefresh);
     for (int turn = 0; turn < 200000 && display.Count(Op::kRefresh) == refreshes; ++turn) {
-      shell->Tick();
+      switcher->Tick();
     }
   }
   // Runs turns of the loop while the panel stays busy.
   void TickWhileBusy() const {
     for (int turn = 0; turn < 50; ++turn) {
-      shell->Tick();
+      switcher->Tick();
     }
   }
   // Runs turns of the loop, one band of the panel to a turn, until the panel is
@@ -579,7 +580,7 @@ struct Fixture {
     clock.step = 30000;
     const std::size_t written = display.Count(Op::kWrite);
     for (int turn = 0; turn < 1000 && display.Count(Op::kWrite) == written; ++turn) {
-      shell->Tick();
+      switcher->Tick();
     }
     clock.step = step;
   }
@@ -692,7 +693,7 @@ struct Fixture {
   SteppingClock clock;
   FakeDisplay display;
   bn::hw::PlanePanel planes;
-  std::unique_ptr<bn::reader::Shell> shell;
+  std::unique_ptr<bn::reader::ScreenSwitcher> switcher;
   BookViewer* viewer = nullptr;
 };
 

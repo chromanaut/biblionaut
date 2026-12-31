@@ -585,7 +585,7 @@ struct CoverLibrary : TitledLibrary {
       }
     };
   }
-  // Comes to the library from the open book, as the shell does.
+  // Comes to the library from the open book, as the screen switcher does.
   void Visit() { Visit(pictures); }
   void Visit(bn::reader::PagePictures& with) {
     opened.clear();

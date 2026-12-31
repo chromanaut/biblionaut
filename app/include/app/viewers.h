@@ -8,7 +8,7 @@ namespace bn::reader {
 
 class App;
 class BookViewer;
-class Shell;
+class ScreenSwitcher;
 class ControlsViewer;
 class DrawingViewer;
 
@@ -68,7 +68,7 @@ const BookViewer* ViewBook(App& app, bool tour = false, std::string_view justify
                            std::optional<std::uint64_t> sleepAfterUs = {}) noexcept;
 
 // Same setup, with access to both screens for scripted input.
-Shell* ViewBookShell(App& app, bool tour, std::string_view justify, std::optional<std::uint32_t> margin, bool chrome,
-                     std::optional<std::uint64_t> sleepAfterUs) noexcept;
+ScreenSwitcher* ViewBookSwitcher(App& app, bool tour, std::string_view justify, std::optional<std::uint32_t> margin,
+                                 bool chrome, std::optional<std::uint64_t> sleepAfterUs) noexcept;
 
 }  // namespace bn::reader

@@ -398,7 +398,7 @@ TEST(BookViewer, OpensTheLibraryWhenTheSavedBookIsGone) {
   ASSERT_EQ(fixture.storage.Remove(Fixture::EpubOf("b")), bn::core::StorageStatus::kOk);
   fixture.openFirst = false;
   fixture.StartAgain();
-  EXPECT_NE(fixture.shell->Library(), nullptr);
+  EXPECT_NE(fixture.switcher->Library(), nullptr);
   EXPECT_FALSE(fixture.viewer->HasPage());
   fixture.Wait(BookViewer::kSaveAfterUs + 1000);
   EXPECT_FALSE(fixture.Said("book: its settings are saved"));
@@ -487,7 +487,7 @@ TEST(BookViewer, OpensTheSavedBookWithoutListingTheFolder) {
   fixture.openFirst = false;
   const int listings = fixture.storage.directoryOpens;
   fixture.StartAgain();
-  EXPECT_EQ(fixture.shell->Library(), nullptr);
+  EXPECT_EQ(fixture.switcher->Library(), nullptr);
   ASSERT_TRUE(fixture.viewer->HasPage()) << fixture.AllLines();
   EXPECT_EQ(fixture.viewer->BookName(), "b.epub");
   EXPECT_EQ(fixture.storage.directoryOpens, listings);
@@ -515,7 +515,7 @@ TEST(BookViewer, ReadsItsSettingsOnceTheCardIsPutBackAfterAStartWithoutIt) {
   fixture.storage.TakeOut();
   fixture.openFirst = false;
   fixture.StartAgain();
-  ASSERT_NE(fixture.shell->Library(), nullptr);
+  ASSERT_NE(fixture.switcher->Library(), nullptr);
   fixture.storage.PutBack();
   fixture.Go(Button::kConfirm);
   EXPECT_TRUE(fixture.Said("book: its settings are read: 20 px at 217 ppi, the sans, ragged")) << fixture.AllLines();
@@ -926,7 +926,7 @@ TEST(BookViewer, LeavesTheLightOffWhereTheReaderSwitchedItOffAndTurnsItOnAgainAt
   ASSERT_TRUE(fixture.Choose({"Turn light off"})) << fixture.AllLines();
   EXPECT_EQ(light.level, 0);
   fixture.Wait(BookViewer::kSaveAfterUs + 1000);
-  fixture.shell->Sleep();
+  fixture.switcher->Sleep();
   fixture.Settle();
   {
     bn::reader::SettingsFile file(fixture.storage);
@@ -949,9 +949,9 @@ TEST(BookViewer, LeavesTheLightOffWhereTheReaderSwitchedItOffAndTurnsItOnAgainAt
   fixture.Go(Button::kConfirm);
   EXPECT_EQ(fixture.viewer->ShownMenuLabel(3), "Turn light on");
   fixture.Go(Button::kBack);
-  fixture.shell->LightSwitched(next.Toggle());
+  fixture.switcher->LightSwitched(next.Toggle());
   EXPECT_EQ(next.Level(), bn::core::LightAt(45));
-  fixture.shell->Sleep();
+  fixture.switcher->Sleep();
   fixture.Settle();
 
   // Switched on again, it starts on.
@@ -975,9 +975,9 @@ TEST(BookViewer, KeepsALightSwitchedOffWhileTheLibraryShowsWhenTheDeviceSleepsTh
   fixture.Go(Button::kBack);
   fixture.Go(Button::kBack);
   ASSERT_TRUE(fixture.Choose({"Books"}, true)) << fixture.AllLines();
-  ASSERT_NE(fixture.shell->Library(), nullptr);
-  fixture.shell->LightSwitched(light.Toggle());
-  fixture.shell->Sleep();
+  ASSERT_NE(fixture.switcher->Library(), nullptr);
+  fixture.switcher->LightSwitched(light.Toggle());
+  fixture.switcher->Sleep();
   fixture.Settle();
 
   bn::test::FakeLight next;
@@ -994,17 +994,17 @@ TEST(BookViewer, RetriesASwitchThatFailedToSaveOnTheWayToTheLibrary) {
   fixture.Book("book", {Short(12)});
   fixture.Start();
   fixture.Settle();
-  fixture.shell->LightSwitched(light.Toggle());
+  fixture.switcher->LightSwitched(light.Toggle());
   fixture.Wait(BookViewer::kSaveAfterUs + 1000);
   ASSERT_TRUE(fixture.Said("book: its settings are saved"));
 
-  fixture.shell->LightSwitched(light.Toggle());
+  fixture.switcher->LightSwitched(light.Toggle());
   fixture.storage.failWrites = bn::core::StorageStatus::kFailed;
   ASSERT_TRUE(fixture.Choose({"Books"}, true));
-  ASSERT_NE(fixture.shell->Library(), nullptr);
+  ASSERT_NE(fixture.switcher->Library(), nullptr);
   ASSERT_TRUE(fixture.Said("could not save its settings"));
   fixture.storage.failWrites = bn::core::StorageStatus::kOk;
-  fixture.shell->Sleep();
+  fixture.switcher->Sleep();
   fixture.Settle();
 
   bn::test::FakeLight next;
@@ -1033,7 +1033,7 @@ TEST(BookViewer, AFailedWarmthChangeDoesNotSwitchOffTheSavedLight) {
   light.level = 0;
   fixture.Go(Button::kBack);
   fixture.Go(Button::kBack);
-  fixture.shell->Sleep();
+  fixture.switcher->Sleep();
   fixture.Settle();
 
   bn::test::FakeLight next;

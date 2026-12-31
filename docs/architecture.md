@@ -99,7 +99,7 @@ Six parts make up the application, and share the namespace `bn::reader`:
 - `settings` holds what the library and the book viewer both show or save, such as the settings file, the device's menu, and the rows of reading statistics.
 - `library` holds the list of books and the tabs beside it, `reader` the book viewer and its menu, and `trials` the test pattern and the viewers of drawings and controls.
   None of the three links another, so an include from one to another does not compile.
-- `app` holds `App`, which runs the screen or the check that it is given, and `Shell`, which shows the library or the book ([Screens](screens.md)).
+- `app` holds `App`, which runs the screen or the check that it is given, and `ScreenSwitcher`, which shows the library or the book ([Screens](screens.md)).
 
 A new piece belongs in the lowest of these parts that it can work in.
 Their tests are one program, `reader_tests`.

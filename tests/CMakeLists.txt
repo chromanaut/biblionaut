@@ -508,11 +508,11 @@ bn_add_unit_test(reader_tests
     unit/reader/pattern_viewer_test.cpp
     unit/reader/reading_order_test.cpp
     unit/reader/reading_stats_test.cpp
+    unit/reader/screen_switcher_test.cpp
     unit/reader/settings_file_test.cpp
     unit/reader/settings_screen_test.cpp
     unit/reader/settings_session_test.cpp
     unit/reader/shelf_importer_test.cpp
-    unit/reader/shell_test.cpp
     unit/reader/sleep_drawer_test.cpp
   LIBS bn_app bn_hw)
 # about_test.cpp compares the About list with THIRD_PARTY.md.

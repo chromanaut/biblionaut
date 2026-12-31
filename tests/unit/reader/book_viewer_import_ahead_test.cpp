@@ -9,7 +9,7 @@
 #include <string_view>
 #include <vector>
 
-#include "app/shell.h"
+#include "app/screen_switcher.h"
 #include "books/card_paths.h"
 #include "bundle_builder.h"
 #include "epub/bundle.h"
@@ -979,23 +979,23 @@ TEST(BookViewer, ImportsNothingMoreAheadForABookTooLargeForTheImportersMemory) {
   EXPECT_EQ(fixture.LinesThatBegin("book: chapter 4 has not been imported").size(), 0U) << fixture.AllLines();
 }
 
-// Failure after the finder has restarted must stop both the original turn
-// and any queued work. The shell must never give the desk to the library.
+// Failure after the finder has restarted must stop both the original turn and
+// any queued work. The screen switcher must never give the desk to the library.
 void CheckFailedRestore(Fixture& fixture, ChapterState chapter) {
   ASSERT_EQ(fixture.viewer->CurrentState(), State::kFailed) << fixture.AllLines();
-  EXPECT_TRUE(fixture.shell->Resting());
-  EXPECT_EQ(fixture.shell->Library(), nullptr);
+  EXPECT_TRUE(fixture.switcher->Resting());
+  EXPECT_EQ(fixture.switcher->Library(), nullptr);
   EXPECT_EQ(fixture.storage.OpenCount(), 0);
   EXPECT_EQ(fixture.StateOf("book", 1), chapter);
   const auto calls = fixture.display.calls.size();
   fixture.Press(Button::kConfirm);
   fixture.Press(Button::kConfirm);
-  fixture.shell->Sleep();
+  fixture.switcher->Sleep();
   for (int turn = 0; turn < 5; ++turn) {
-    fixture.shell->Tick();
+    fixture.switcher->Tick();
   }
   EXPECT_EQ(fixture.display.calls.size(), calls);
-  EXPECT_EQ(fixture.shell->Library(), nullptr);
+  EXPECT_EQ(fixture.switcher->Library(), nullptr);
   EXPECT_EQ(fixture.viewer->CurrentState(), State::kFailed);
   EXPECT_EQ(fixture.storage.OpenCount(), 0);
 }
@@ -1011,7 +1011,7 @@ TEST(BookViewer, StopsWhenPageRestorationFailsAfterForegroundImportOrCancellatio
     fixture.viewer->FailDrawerRestore();
     fixture.Press(Button::kDown);
     for (int turn = 0; turn < 1000 && !fixture.viewer->Importing(); ++turn) {
-      fixture.shell->Tick();
+      fixture.switcher->Tick();
     }
     ASSERT_TRUE(fixture.viewer->Importing());
     ASSERT_EQ(fixture.viewer->PagesGivenUp(), 1U);
@@ -1040,7 +1040,7 @@ TEST(BookViewer, StopsWhenPageRestorationFailsAfterImportAheadOrAnInterruption) 
     ASSERT_TRUE(fixture.viewer->ImportingAhead());
     ASSERT_EQ(fixture.viewer->PagesGivenUp(), 1U);
     if (request == Request::kSleep) {
-      fixture.shell->Sleep();
+      fixture.switcher->Sleep();
     } else if (request == Request::kBooks) {
       // The menu needs the same buffers as the library it would open.
       fixture.Press(Button::kConfirm);

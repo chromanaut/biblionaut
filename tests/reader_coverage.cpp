@@ -87,8 +87,8 @@ class Probe final : public bn::layout::ParagraphSource, public bn::ui::GlyphPane
     pending_ = {};
     book_ = viewer.viewer;
     installed_ = &book_->UseParagraphSource(*this);
-    workspace_ = &viewer.shell->UseGlyphSource(*this);
-    ASSERT_GT(viewer.shell->WorkspaceBytes(), 0U);
+    workspace_ = &viewer.switcher->UseGlyphSource(*this);
+    ASSERT_GT(viewer.switcher->WorkspaceBytes(), 0U);
   }
 
   bn::layout::TextMeasure* Prepare(std::string_view text, std::uint16_t style) noexcept override {

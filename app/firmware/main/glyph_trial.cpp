@@ -63,7 +63,7 @@
 #include "font/reader_measure.h"
 #include "layout/chapter_pager.h"
 #endif
-#include "app/shell.h"
+#include "app/screen_switcher.h"
 #include "books/workspace.h"
 #include "ui/glyph_panel.h"
 
@@ -950,20 +950,20 @@ class Trial final : public ui::GlyphPanel::GlyphSource {
       policy = Policy::kFifo;
     }
     std::span<std::uint8_t> bytes;
-    if (metricShell_) {
+    if (metricSwitcher_) {
 #ifdef CONFIG_SPIRAM
       bytes = std::span(scratch_->memory).last(MetricBytes());
 #else
       // Keep the worker stack, its control block, measurement scratch
       // and the full FreeType arena available on the small profile.
       constexpr auto kMinimum = kStack + sizeof(StaticTask_t) + sizeof(font_tool::RuntimeFace::Work) + 65536 + 64;
-      bytes = metricShell_->PageCache(MetricBytes(), kMinimum);
+      bytes = metricSwitcher_->PageCache(MetricBytes(), kMinimum);
       if (bytes.empty() && MetricBytes() > font_tool::MetricCache::kBytes) {
-        bytes = metricShell_->PageCache(font_tool::MetricCache::kBytes, kMinimum);
+        bytes = metricSwitcher_->PageCache(font_tool::MetricCache::kBytes, kMinimum);
       }
 #endif
     }
-    if (metricShell_ && BySize()) {
+    if (metricSwitcher_ && BySize()) {
       // Keep every CSS run under the reader's current body size.
       const auto body = book_->Size();
       constexpr auto kSizes = font_tool::kRuntimeBodySizes;
@@ -1209,7 +1209,7 @@ class Trial final : public ui::GlyphPanel::GlyphSource {
     }
 #endif
     // The viewer has not allocated its decoder workspace yet. Release
-    // this temporary block before creating the shell.
+    // this temporary block before creating the screen switcher.
     constexpr std::size_t kTemporary = 108 * 1024;
     const std::unique_ptr<std::byte[]> bytes(new (std::nothrow) std::byte[kTemporary]);
     if (!bytes) {
@@ -1240,19 +1240,19 @@ class Trial final : public ui::GlyphPanel::GlyphSource {
   }
 
 #ifdef BN_RUNTIME_SIZES
-  void AttachSizeMenu(reader::Shell& shell, [[maybe_unused]] std::size_t heapPsramBytes) noexcept {
+  void AttachSizeMenu(reader::ScreenSwitcher& switcher, [[maybe_unused]] std::size_t heapPsramBytes) noexcept {
 #ifdef BN_BUILTIN_FONTS
     if (UsesRuns()) {
       // Keep headroom for the library window and its titles on the X4.
       if (kLive && heapPsramBytes == 0) {
-        shell.LimitPlacements(font_tool::FontBudget::kSmallReaderPlacements);
+        switcher.LimitPlacements(font_tool::FontBudget::kSmallReaderPlacements);
       }
       runs_.Configure(heapPsramBytes);
-      shell.Book().UseRunFaces(runs_, runs_.PageBytes());
+      switcher.Book().UseRunFaces(runs_, runs_.PageBytes());
       return;
     }
 #endif
-    shell.Book().UseParagraphFace(demand_);
+    switcher.Book().UseParagraphFace(demand_);
   }
 
   void MeasureSize(font_tool::RuntimeFace& face, std::uint16_t pixels,
@@ -1426,13 +1426,14 @@ class Trial final : public ui::GlyphPanel::GlyphSource {
   }
 #endif
 
-  bool Start(reader::Shell& shell, core::TraceStream& stream, [[maybe_unused]] std::size_t heapPsramBytes) noexcept {
+  bool Start(reader::ScreenSwitcher& switcher, core::TraceStream& stream,
+             [[maybe_unused]] std::size_t heapPsramBytes) noexcept {
 #ifndef BN_RUNTIME_BOOK
     if (selected->mode == Mode::kImage) {
 #ifdef BN_READER_PLAN
       // Include the placement checksum in the control without mapping the store.
       stream_ = &stream;
-      shell.UseGlyphSource(*this);
+      switcher.UseGlyphSource(*this);
 #endif
       return true;
     }
@@ -1465,12 +1466,12 @@ class Trial final : public ui::GlyphPanel::GlyphSource {
       }
 #endif
       flash_.PinFont(plan_);
-      independent_ = shell.WorkspaceBytes() == 0;
-      installed_ = &shell.Book().UseParagraphSource(*this);
+      independent_ = switcher.WorkspaceBytes() == 0;
+      installed_ = &switcher.Book().UseParagraphSource(*this);
     }
 #endif
 #elif defined(BN_RUNTIME_MIXED)
-    book_ = &shell.Book();
+    book_ = &switcher.Book();
 #ifdef BN_RUNTIME_SIZES
     if (!UsesDemandSizes()) {
       book_->UseParagraphFace(runtime);
@@ -1487,7 +1488,7 @@ class Trial final : public ui::GlyphPanel::GlyphSource {
       const auto budget = runs_.Budget();
       if (UsesCard()) {
         if (UsesMetrics()) {
-          metricShell_ = &shell;
+          metricSwitcher_ = &switcher;
         }
         cardIndex_.Configure(budget.CardIndexPages());
       }
@@ -1499,7 +1500,7 @@ class Trial final : public ui::GlyphPanel::GlyphSource {
       stream.SendText(line.data());
     }
 #endif
-    workspace_ = &shell.UseGlyphSource(*this);
+    workspace_ = &switcher.UseGlyphSource(*this);
 #ifdef CONFIG_SPIRAM
     workspace_ = &scratch_->region;
 #endif
@@ -2063,7 +2064,7 @@ class Trial final : public ui::GlyphPanel::GlyphSource {
 #endif
 #ifdef BN_RUNTIME_SIZES
 #ifdef BN_BUILTIN_FONTS
-  reader::Shell* metricShell_ = nullptr;
+  reader::ScreenSwitcher* metricSwitcher_ = nullptr;
   bool saveMetrics_ = false;
   unsigned cachedRuns_ = 0;
   font_tool::CardGlyphs::IndexCache cardIndex_;
@@ -2150,9 +2151,9 @@ std::string_view GlyphTrialCommand() noexcept { return selected->command; }
 #ifdef BN_RUNTIME_SIZES
 bool UsesSizeMenu() noexcept { return selected->command == "BN-MENU" || selected->command == "BN-RUNS-SD-MENU"; }
 
-void AttachSizeMenu(reader::Shell& shell, [[maybe_unused]] std::size_t heapPsramBytes) noexcept {
+void AttachSizeMenu(reader::ScreenSwitcher& switcher, [[maybe_unused]] std::size_t heapPsramBytes) noexcept {
   if (UsesSizeMenu() || UsesRuns()) {
-    CurrentTrial().AttachSizeMenu(shell, heapPsramBytes);
+    CurrentTrial().AttachSizeMenu(switcher, heapPsramBytes);
   }
 }
 
@@ -2193,17 +2194,17 @@ bool GlyphTrialResumes() noexcept { return resume; }
 core::ByteMap* PrepareRuntimeFonts() noexcept { return CurrentTrial().MeasureRuntime(); }
 #endif
 
-void StartGlyphTrial(reader::Shell& shell, core::TraceStream& stream, std::size_t heapPsramBytes) noexcept {
+void StartGlyphTrial(reader::ScreenSwitcher& switcher, core::TraceStream& stream, std::size_t heapPsramBytes) noexcept {
   auto& trial = CurrentTrial();
   const char* name = selected->name;
-  if (resume && shell.Library() != nullptr) {
+  if (resume && switcher.Library() != nullptr) {
     name = "no saved book";
-  } else if (!trial.Start(shell, stream, heapPsramBytes)) {
+  } else if (!trial.Start(switcher, stream, heapPsramBytes)) {
     name = "no trial pack";
   }
   std::array<char, 96> line{};
   std::snprintf(line.data(), line.size(), "glyph trial: %s workspace %u%s", name,
-                static_cast<unsigned>(shell.WorkspaceBytes()), resume ? " resume" : "");
+                static_cast<unsigned>(switcher.WorkspaceBytes()), resume ? " resume" : "");
   stream.SendText(line.data());
 }
 

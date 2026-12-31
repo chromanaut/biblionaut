@@ -126,8 +126,9 @@ struct WorkspaceSizes {
   }
 };
 
-// The shell owns the workspace blocks. The viewer can change their use only
-// between page and import lifetimes, after every borrower has returned.
+// The screen switcher owns the workspace blocks. The viewer can change their
+// use only between page and import lifetimes, after every borrower has
+// returned.
 class ReaderWorkspace final {
  public:
   enum class Use : std::uint8_t { kPages, kImport };

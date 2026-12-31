@@ -30,7 +30,7 @@
 #include "picture_trial.h"
 #endif
 #include "app/app.h"
-#include "app/shell.h"
+#include "app/screen_switcher.h"
 #include "app/viewers.h"
 #include "render_check.h"
 #include "settings/version.h"
@@ -70,8 +70,8 @@ static_assert(sizeof(bn::checks::StorageCheck) <= kMostInOnePiece,
               "the storage check is larger than the largest block the heap can allocate");
 static_assert(sizeof(bn::checks::PowerCheck) <= kMostInOnePiece,
               "the power check is larger than the largest block the heap can allocate");
-static_assert(sizeof(bn::reader::Shell) <= kMostInOnePiece,
-              "the shell with the book viewer is larger than the largest block the heap can allocate");
+static_assert(sizeof(bn::reader::ScreenSwitcher) <= kMostInOnePiece,
+              "the screen switcher with the book viewer is larger than the largest block the heap can allocate");
 static_assert(sizeof(bn::reader::ControlsViewer) <= kMostInOnePiece,
               "the controls viewer is larger than the largest block the heap can allocate");
 static_assert(sizeof(bn::reader::DrawingViewer) <= kMostInOnePiece,
@@ -254,27 +254,27 @@ extern "C" void app_main() {
   constexpr bool kBookTour = false;
 #endif
 #ifdef BN_BOOK_RESPONSIVENESS
-  if (!workload.Attach(app, bn::reader::ViewBookShell(app, kBookTour, "", std::nullopt, true, 0))) {
+  if (!workload.Attach(app, bn::reader::ViewBookSwitcher(app, kBookTour, "", std::nullopt, true, 0))) {
     return;
   }
 #elif defined(BN_GLYPH_TRIAL)
-  auto* shell = bn::reader::ViewBookShell(app, kBookTour, "", std::nullopt, true, {});
-  if (shell == nullptr) {
+  auto* switcher = bn::reader::ViewBookSwitcher(app, kBookTour, "", std::nullopt, true, {});
+  if (switcher == nullptr) {
     esp_rom_printf("glyph trial: no room for the viewer.\n");
     return;
   }
 #ifdef BN_RUNTIME_SIZES
-  bn::firmware::AttachSizeMenu(*shell, app.Device().heapPsramBytes);
+  bn::firmware::AttachSizeMenu(*switcher, app.Device().heapPsramBytes);
 #endif
 #ifdef BN_READER_PICTURES
   // Leave the next page and import for the next scripted press.
 #ifdef BN_RUNTIME_BOOK
-  shell->Book().ShowPageChrome(false);
+  switcher->Book().ShowPageChrome(false);
 #endif
-  shell->OpenFirstIfMissing();
-  shell->Book().DrawAhead(false);
-  shell->Book().LayoutDuringRefresh([]() noexcept { return false; });
-  shell->Book().ImportAhead(bn::reader::BookViewer::ImportReach::kNothing);
+  switcher->OpenFirstIfMissing();
+  switcher->Book().DrawAhead(false);
+  switcher->Book().LayoutDuringRefresh([]() noexcept { return false; });
+  switcher->Book().ImportAhead(bn::reader::BookViewer::ImportReach::kNothing);
 #endif
 #else
   if (bn::reader::ViewBook(app, kBookTour) == nullptr) {
@@ -303,13 +303,13 @@ extern "C" void app_main() {
 #ifdef BN_GLYPH_TRIAL
   // Give the reader first choice of the heap's large blocks.
 #if defined(BN_RUNTIME_BOOK) && !defined(CONFIG_SPIRAM) && !defined(BN_LIVE_FONTS)
-  if (shell->WorkspaceBytes() == 0) {
+  if (switcher->WorkspaceBytes() == 0) {
     app.Stream().SendText("runtime trial: no workspace");
     app.Flush();
     return;
   }
 #endif
-  bn::firmware::StartGlyphTrial(*shell, app.Stream(), app.Device().heapPsramBytes);
+  bn::firmware::StartGlyphTrial(*switcher, app.Stream(), app.Device().heapPsramBytes);
 #endif
 #ifdef BN_BOOK_RESPONSIVENESS
   if (!workload.ApplyPressure(app)) {
@@ -345,7 +345,7 @@ extern "C" void app_main() {
     app.Tick();
 #if defined(BN_BOOK_RESPONSIVENESS) || defined(BN_READER_PICTURES)
 #ifdef BN_READER_PICTURES
-    if (bn::firmware::PictureTrialFinished(app, *shell)) {
+    if (bn::firmware::PictureTrialFinished(app, *switcher)) {
 #else
     if (workload.Finished(app)) {
 #endif

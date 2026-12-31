@@ -22,7 +22,7 @@
 #include "font/mixed_page.h"
 #endif
 #include "app/app.h"
-#include "app/shell.h"
+#include "app/screen_switcher.h"
 #include "books/card_paths.h"
 #include "books/tour_cache.h"
 #include "glyph_trial.h"
@@ -140,17 +140,17 @@ bool StartBook(core::Storage& card) noexcept {
          reader::ClearTourCache(card, "BOOK reader.epub") == StorageStatus::kOk;
 }
 
-void Press(const reader::App& app, reader::Shell& shell, core::Button button) noexcept {
+void Press(const reader::App& app, reader::ScreenSwitcher& switcher, core::Button button) noexcept {
   const auto now = app.Device().clock.NowUs();
-  shell.OnInput({.timeUs = now, .button = button, .kind = core::InputEventKind::kPress});
-  shell.OnInput({.timeUs = now, .button = button, .kind = core::InputEventKind::kRelease});
+  switcher.OnInput({.timeUs = now, .button = button, .kind = core::InputEventKind::kPress});
+  switcher.OnInput({.timeUs = now, .button = button, .kind = core::InputEventKind::kRelease});
 }
 
 #ifdef BN_RUNTIME_SIZES
 // Drive one idle screen at a time. Send adjacent steps together to exercise
 // the same coalescing as a reader pressing twice during a refresh.
-bool MenuStep(reader::App& app, reader::Shell& shell) noexcept {
-  const auto& book = shell.Book();
+bool MenuStep(reader::App& app, reader::ScreenSwitcher& switcher) noexcept {
+  const auto& book = switcher.Book();
   if (book.Shown() == 0 || book.Shown() >= kBodies.size() || GlyphTrialResumes()) {
     return false;
   }
@@ -165,7 +165,7 @@ bool MenuStep(reader::App& app, reader::Shell& shell) noexcept {
     }
     const bool leaving = book.Size() == to;
     app.Stream().SendText(leaving ? "menu trial: return to book" : "menu trial: open Text");
-    Press(app, shell, leaving ? core::Button::kBack : core::Button::kConfirm);
+    Press(app, switcher, leaving ? core::Button::kBack : core::Button::kConfirm);
     return true;
   }
   // Switch the real typeface control on the first preview. A failed
@@ -177,11 +177,11 @@ bool MenuStep(reader::App& app, reader::Shell& shell) noexcept {
     }
     asked = true;
     app.Stream().SendText("menu trial: change family");
-    Press(app, shell, core::Button::kRight);
+    Press(app, switcher, core::Button::kRight);
     return true;
   }
   if (book.ShownMenuMark() == 0) {
-    Press(app, shell, core::Button::kDown);
+    Press(app, switcher, core::Button::kDown);
     return true;
   }
   if (book.ShownMenuText(book.ShownMenuMark()).label != "Size") {
@@ -204,12 +204,12 @@ bool MenuStep(reader::App& app, reader::Shell& shell) noexcept {
     core::LogLine line;
     line.Text("menu trial: preview ").Number(to).Text(" runtime ").Number(sample).Text(" installed ").Number(labels);
     app.Stream().SendText(line.View());
-    Press(app, shell, core::Button::kBack);
+    Press(app, switcher, core::Button::kBack);
     return true;
   }
   app.Stream().SendText("menu trial: change size");
   for (auto size = from; size != to;) {
-    Press(app, shell, size < to ? core::Button::kRight : core::Button::kLeft);
+    Press(app, switcher, size < to ? core::Button::kRight : core::Button::kLeft);
     size = size < to ? size + 1 : size - 1;
   }
   return true;
@@ -261,14 +261,14 @@ bool PreparePictureTrial() noexcept {
   return true;
 }
 
-bool PictureTrialFinished(reader::App& app, reader::Shell& shell) noexcept {
-  const auto& book = shell.Book();
+bool PictureTrialFinished(reader::App& app, reader::ScreenSwitcher& switcher) noexcept {
+  const auto& book = switcher.Book();
   if (!book.Idle()) {
     return false;
   }
 #ifdef BN_RUNTIME_SIZES
   if (UsesSizeMenu() && book.MenuOpen()) {
-    if (MenuStep(app, shell)) {
+    if (MenuStep(app, switcher)) {
       return false;
     }
     app.Stream().SendText("picture trial: wrong menu or preview");
@@ -300,7 +300,7 @@ bool PictureTrialFinished(reader::App& app, reader::Shell& shell) noexcept {
       .Text(" imports ")
       .Number(book.ChaptersImported());
 #ifdef BN_RUNTIME_MIXED
-  const auto picture = font_tool::MixedPage::Illustration(shell.Book().Pictures());
+  const auto picture = font_tool::MixedPage::Illustration(switcher.Book().Pictures());
   if (!picture) {
     app.Stream().SendText("picture trial: could not read the illustration");
     return true;
@@ -346,7 +346,7 @@ bool PictureTrialFinished(reader::App& app, reader::Shell& shell) noexcept {
   }
 #ifdef BN_RUNTIME_SIZES
   if (changing) {
-    Press(app, shell, book.Size() == kBodies[book.Shown()] ? core::Button::kDown : core::Button::kConfirm);
+    Press(app, switcher, book.Size() == kBodies[book.Shown()] ? core::Button::kDown : core::Button::kConfirm);
     return false;
   }
 #endif
@@ -356,7 +356,7 @@ bool PictureTrialFinished(reader::App& app, reader::Shell& shell) noexcept {
     button = core::Button::kUp;
   }
 #endif
-  Press(app, shell, button);
+  Press(app, switcher, button);
   return false;
 }
 

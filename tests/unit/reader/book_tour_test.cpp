@@ -62,7 +62,7 @@ TEST(BookTour, KeepsARequestUntilTheViewerActsOnItOrThePanelFails) {
   EXPECT_TRUE(tour.Running());
 }
 
-TEST(BookTour, PassesEachRequestForABookToTheShellOnce) {
+TEST(BookTour, PassesEachRequestForABookToTheScreenSwitcherOnce) {
   BookTour tour;
   tour.Begin();
   EXPECT_FALSE(tour.TakeBookAsked());

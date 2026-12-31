@@ -177,10 +177,10 @@ class LibraryScreen final {
   // that the shelf has open, if any. Without an open book there is no Back
   // action.
   void Enter(bool open, std::uint16_t margin, bool touch, bool hints) noexcept;
-  // What the rows show of each book. The shell tells it which book is open
-  // before the library enters.
+  // What the rows show of each book. The screen switcher tells it which book is
+  // open before the library enters.
   LibraryIndex& Index() noexcept { return index_; }
-  // The covers, which the shell tells of the open book too.
+  // The covers, which the switcher tells of the open book too.
   LibraryCovers& Covers() noexcept { return covers_; }
   const LibraryCovers& Covers() const noexcept { return covers_; }
   // Replaces any listing or refresh with a warning until restart.

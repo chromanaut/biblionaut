@@ -23,7 +23,7 @@ Browsing the rows uses the same paused counters as the book menu.
 - `settings/stats_rows.h` holds the rows that both menus show.
 - `reader/src/book_menu_stats.cpp` arranges the rows of the book menu and handles its goal and reset choices.
 - `LibraryStats` arranges the rows of the Stats tab and handles the same choices there.
-  `Shell` makes it from the viewer's `ReadingStats`, so the viewer and the tab do not depend on each other.
+  `ScreenSwitcher` makes it from the viewer's `ReadingStats`, so the viewer and the tab do not depend on each other.
 
 ## Timing a page
 
@@ -263,7 +263,7 @@ A goal outside the choices defaults to Off.
 
 ## Tests
 
-After a host build, run `build/host/tests/reader_tests --gtest_filter='ReadingStats.*:Shell.LibraryStats*:Shell.StatsTab*:BookViewer.ReadingStat*:BookMenu.*:BookProgress.*'`.
+After a host build, run `build/host/tests/reader_tests --gtest_filter='ReadingStats.*:ScreenSwitcher.LibraryStats*:ScreenSwitcher.StatsTab*:BookViewer.ReadingStat*:BookMenu.*:BookProgress.*'`.
 The tests advance a simulated clock and check both time limits, repeated reads, navigation, redraws, menus, sleep, tours, and book changes.
 They check the figures on screen after a restart and while the next page is being prepared.
 They split a capped visit at midnight, pause before a visit qualifies, change a goal without turning a page, and simulate a missing or unset clock.

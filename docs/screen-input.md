@@ -52,4 +52,4 @@ Clearing queued presses after a panel failure leaves a finger already on the edg
 ## Tests
 
 `tests/unit/ui/screen_input_test.cpp` covers wraparound, overflow, a swipe that ends in the menu, a missing lift, and a finger still down during a panel failure.
-The viewer, library, and shell tests check the resulting page, menu, and library actions.
+The viewer, library, and screen switcher tests check the resulting page, menu, and library actions.

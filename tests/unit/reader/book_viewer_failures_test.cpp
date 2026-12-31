@@ -244,7 +244,7 @@ TEST(BookViewer, KeepsThePageShownWhereTheCardFailsToDrawAnotherTwice) {
       fixture.Press(Button::kDown);
       for (int turn = 0; turn < 1000 && fixture.storage.readsFailed == 0 && fixture.viewer->Shown() == shown; ++turn) {
         fixture.display.busy = false;
-        fixture.shell->Tick();
+        fixture.switcher->Tick();
       }
       fixture.storage.failReadAfter = NotDrawn(fixture) == 0 ? -1 : between;
       fixture.Settle();
@@ -285,7 +285,7 @@ TEST(BookViewer, ShowsANoteWhereTheCardFailsToDrawTheFirstPageOfABook) {
   // Until the viewer has found the page, which it then draws.
   for (int turn = 0; turn < 100000 && !fixture.viewer->HasPage(); ++turn) {
     fixture.display.busy = false;
-    fixture.shell->Tick();
+    fixture.switcher->Tick();
   }
   ASSERT_TRUE(fixture.viewer->HasPage());
   ASSERT_EQ(fixture.viewer->Shown(), 0U);

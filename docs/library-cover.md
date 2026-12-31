@@ -142,5 +142,5 @@ It checks that a press or sleep that comes just before the end of the pause is a
 It checks that the page does not wait for a cover, that the page's titles come before the making and those of the other books after it, and that a press, sleep, and a failed panel end it.
 It also turns the page after every number of turns, and checks that each page shows its own covers.
 It checks that pages of new books show their titles first and then their covers, that titles which take long do not wait for a cover, and that the library makes no bundle.
-`tests/unit/reader/shell_test.cpp` goes from a book to the library and back several times, and checks that the book's own pictures still show.
+`tests/unit/reader/screen_switcher_test.cpp` goes from a book to the library and back several times, and checks that the book's own pictures still show.
 It also checks that titles and covers share the workspace.

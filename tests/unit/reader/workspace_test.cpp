@@ -444,7 +444,7 @@ TEST(ReaderWorkspace, DecodesPicturesAgainAfterEachImportAndRestore) {
   fixture.storage.Put(Fixture::EpubOf("book"), IllustratedBook(3, 200));
   fixture.Start();
   fixture.Settle();
-  ASSERT_GT(fixture.shell->WorkspaceBytes(), 0U);
+  ASSERT_GT(fixture.switcher->WorkspaceBytes(), 0U);
   for (std::size_t chapter = 0; chapter < 3; ++chapter) {
     if (chapter != 0) {
       fixture.Go(bn::core::Button::kRight);
@@ -471,9 +471,9 @@ TEST(ReaderWorkspace, ShowsPicturesAgainAfterEachVisitToTheLibrary) {
   for (int visit = 0; visit < 4; ++visit) {
     SCOPED_TRACE(visit);
     ASSERT_TRUE(fixture.Choose({"Books"}, true));
-    ASSERT_NE(fixture.shell->Library(), nullptr);
+    ASSERT_NE(fixture.switcher->Library(), nullptr);
     fixture.Go(bn::core::Button::kBack);
-    ASSERT_EQ(fixture.shell->Library(), nullptr);
+    ASSERT_EQ(fixture.switcher->Library(), nullptr);
     fixture.Go(visit % 2 == 0 ? bn::core::Button::kLeft : bn::core::Button::kRight);
     EXPECT_EQ(fixture.viewer->ChaptersImported(), 3U);
     EXPECT_GE(bn::test::viewer::PictureTop(fixture, bn::test::viewer::kMargin, 40, 30), 0) << fixture.AllLines();

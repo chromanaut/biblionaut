@@ -11,7 +11,7 @@
 #include <string_view>
 #include <vector>
 
-#include "app/shell.h"
+#include "app/screen_switcher.h"
 #include "app/viewers.h"
 #include "app_fixture.h"
 #include "books/card_paths.h"
@@ -148,11 +148,11 @@ TEST(PagePictures, UsesTheAppExecutorAndReturnsItWhenTheReaderCloses) {
     fixture.fonts = bn::core::MemoryByteMap(image);
     fixture.display.present = true;
     fixture.display.Resize({.width = 240, .height = 400});
-    auto* shell = bn::reader::ViewBookShell(fixture.app, false, {}, {}, true, {});
-    ASSERT_NE(shell, nullptr);
+    auto* switcher = bn::reader::ViewBookSwitcher(fixture.app, false, {}, {}, true, {});
+    ASSERT_NE(switcher, nullptr);
     fixture.app.Start();
-    ASSERT_EQ(shell->Book().CurrentState(), bn::reader::BookViewer::State::kReady);
-    auto& pictures = shell->Book().Pictures();
+    ASSERT_EQ(switcher->Book().CurrentState(), bn::reader::BookViewer::State::kReady);
+    auto& pictures = switcher->Book().Pictures();
     const std::vector<PictureFile> files = {{.name = "cover.png", .bytes = LevelsPng(100, 100), .cover = true}};
     fixture.storage.Put("/book.epub", bn::test::PictureEpub(files));
     bn::epub::BundleBook book;

@@ -80,7 +80,7 @@ class Source final : public layout::ParagraphSource, public ui::GlyphPanel::Glyp
 
   void Attach(Fixture& fixture) {
     installed_ = &fixture.viewer->UseParagraphSource(*this);
-    workspace_ = &fixture.shell->UseGlyphSource(*this);
+    workspace_ = &fixture.switcher->UseGlyphSource(*this);
   }
 
   layout::TextMeasure* Prepare(std::string_view text, std::uint16_t style) noexcept override {
@@ -405,7 +405,7 @@ TEST(FontReader, ReadsAt31PixelsWithoutInstalledGlyphs) {
     ASSERT_GT(metrics.LastMeasured(), 0U);
     trial.image.assign(tables.begin(), tables.end());
     trial.Start();
-    trial.shell->UseGlyphSource(source);
+    trial.switcher->UseGlyphSource(source);
     trial.Settle();
   };
   control.StartAgain();
@@ -2549,7 +2549,7 @@ void OpenRuntimeBook(Fixture& trial, BookRuns& source, const std::vector<std::ui
   trial.runPictureBytes = source.runs.PageBytes();
   trial.Start();
   source.viewer = trial.viewer;
-  trial.shell->UseGlyphSource(source);
+  trial.switcher->UseGlyphSource(source);
   trial.Settle();
   ASSERT_EQ(trial.viewer->Size(), size);
 }
@@ -2612,7 +2612,7 @@ TEST(FontReader, MatchesInstalledFiguresAndSmallCapitalsAcrossStyleChanges) {
     trial.runPictureBytes = source.runs.PageBytes();
     trial.Start();
     source.viewer = trial.viewer;
-    trial.shell->UseGlyphSource(source);
+    trial.switcher->UseGlyphSource(source);
     trial.Settle();
     ASSERT_NO_FATAL_FAILURE(CompareRuntimePage(control, trial, source));
     EXPECT_FALSE(source.declined);
@@ -2697,7 +2697,7 @@ TEST(FontReader, PaginatesAlternatingAlphabetsLikeOneWideTable) {
     trial.runPictureBytes = source.runs.PageBytes();
     trial.Start();
     source.viewer = trial.viewer;
-    trial.shell->UseGlyphSource(source);
+    trial.switcher->UseGlyphSource(source);
     trial.Settle();
     const auto built = source.attempts;
     ASSERT_GT(built, 0U);
@@ -2767,7 +2767,7 @@ TEST(FontReader, KeepsDensePagesAtTheSmallReaderLimitAcrossTurnsAndResume) {
     trial.runPictureBytes = source->runs.PageBytes();
     trial.Start();
     source->viewer = trial.viewer;
-    trial.shell->UseGlyphSource(*source);
+    trial.switcher->UseGlyphSource(*source);
     trial.Settle();
     ASSERT_TRUE(trial.viewer->HasPage()) << trial.AllLines();
     ASSERT_EQ(trial.viewer->Size(), 22);
@@ -2855,7 +2855,7 @@ TEST(FontReader, KeepsFourStylesOnOnePageAcrossMappingChangesAndWarmRestarts) {
       trial.runPictureBytes = source.runs.PageBytes();
       trial.Start();
       source.viewer = trial.viewer;
-      trial.shell->UseGlyphSource(source);
+      trial.switcher->UseGlyphSource(source);
       trial.Settle();
       ASSERT_TRUE(trial.viewer->HasPage()) << trial.AllLines();
       ASSERT_NO_FATAL_FAILURE(CompareRuntimePage(control, trial, source));
@@ -2900,7 +2900,7 @@ TEST(FontReader, SeparatesInstalledEmphasisFromPageChrome) {
   trial.runPictureBytes = source.runs.PageBytes();
   trial.Start();
   source.viewer = trial.viewer;
-  trial.shell->UseGlyphSource(source);
+  trial.switcher->UseGlyphSource(source);
   trial.Settle();
   ASSERT_TRUE(trial.viewer->HasPage()) << trial.AllLines();
   const auto& counts = source.coverage;
@@ -2940,7 +2940,7 @@ TEST(FontReader, OpensFromLibraryAndResumesWithRuntimeTextAndInstalledChrome) {
     trial.runPictureBytes = source->runs.PageBytes();
     trial.Start();
     source->viewer = trial.viewer;
-    trial.shell->UseGlyphSource(*source);
+    trial.switcher->UseGlyphSource(*source);
     trial.Settle();
   };
   const auto check = [&] {
@@ -2967,7 +2967,7 @@ TEST(FontReader, OpensFromLibraryAndResumesWithRuntimeTextAndInstalledChrome) {
     EXPECT_EQ(source->coverage.interface, installed);
   };
   boot();
-  ASSERT_NE(trial.shell->Library(), nullptr);
+  ASSERT_NE(trial.switcher->Library(), nullptr);
   EXPECT_EQ(source->opens, 0U);
   trial.Go(core::Button::kConfirm);
   ASSERT_TRUE(trial.viewer->HasPage()) << trial.AllLines();
@@ -3354,7 +3354,7 @@ void CompareBookRuns(RunBook sample, std::size_t psram = 0,
       trial.Start();
       source->viewer = trial.viewer;
       EXPECT_EQ(trial.viewer->OwnPictureBytes().size(), reader::BookViewer::kLetterBytes - trial.runPictureBytes);
-      trial.shell->UseGlyphSource(*source);
+      trial.switcher->UseGlyphSource(*source);
       trial.Settle();
     };
     draw::FontImage fonts;
@@ -3580,7 +3580,7 @@ TEST(FontReader, KeepsInstalledFallbackBetweenRuntimeRunsAtBothSizeLimits) {
         trial.runPictureBytes = source.runs.PageBytes();
         trial.Start();
         source.viewer = trial.viewer;
-        trial.shell->UseGlyphSource(source);
+        trial.switcher->UseGlyphSource(source);
         trial.Settle();
         if (resume) {
           ASSERT_EQ(trial.Where(), saved);
@@ -3788,7 +3788,7 @@ void ComparePageSeed(Fixture& control, Fixture& trial, MixedSource& source, draw
     trial.Start();
     ASSERT_EQ(trial.viewer->Size(), body);
     source.decoder = &trial.viewer->Pictures();
-    trial.shell->UseGlyphSource(source);
+    trial.switcher->UseGlyphSource(source);
     std::vector<std::uint16_t> missing{demand.SizeFor(body, 830), body, demand.SizeFor(body, 1230)};
     ASSERT_EQ(demand.RestorePageSeed(policy.page), policy.hit);
     if (policy.hit) {
@@ -3930,7 +3930,7 @@ void CheckMixedBook(std::uint16_t body, std::span<const std::uint16_t> pixels, b
     EXPECT_TRUE(source->runtime.PictureAt(0xffffffffU).empty());
     trial.Start();
     if (source->demand) {
-      ASSERT_GT(trial.shell->WorkspaceBytes(), 0U);
+      ASSERT_GT(trial.switcher->WorkspaceBytes(), 0U);
       source->decoder = &trial.viewer->Pictures();
       trial.viewer->UseParagraphFace(*source->demand);
     } else if (scaled) {
@@ -3938,7 +3938,7 @@ void CheckMixedBook(std::uint16_t body, std::span<const std::uint16_t> pixels, b
     } else {
       trial.viewer->UseParagraphFace(source->faces.front());
     }
-    trial.shell->UseGlyphSource(*source);
+    trial.switcher->UseGlyphSource(*source);
     trial.Settle();
     EXPECT_EQ(control.viewer->Size(), body);
     EXPECT_EQ(trial.viewer->Size(), body);
@@ -4159,7 +4159,7 @@ TEST(FontReader, ReflowsAtAdjacentPreferredSizesWithOnlyOneInstalledSize) {
         &source.demand.emplace(source, source.sample, std::span(source.faces).first<kCount>(), source.storage);
     trial.Start();
     source.decoder = &trial.viewer->Pictures();
-    trial.shell->UseGlyphSource(source);
+    trial.switcher->UseGlyphSource(source);
     trial.Settle();
     ASSERT_EQ(trial.viewer->Setting().Steps().size(), 1U);
     EXPECT_EQ(trial.viewer->Setting().Steps().front(), 30);
@@ -4404,7 +4404,7 @@ TEST(FontReader, ChoosesOneFaceAcrossTextItemsAndForcedBreaksEvenAfterResume) {
       control.StartAgain();
       trial.Start();
       trial.viewer->UseParagraphFace(source.runtime);
-      trial.shell->UseGlyphSource(source);
+      trial.switcher->UseGlyphSource(source);
       trial.Settle();
       check();
     };

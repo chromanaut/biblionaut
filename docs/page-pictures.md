@@ -121,6 +121,7 @@ If `PagePictures` cannot open that file, it leaves the drawing blank.
 
 `MakeUntil()` advances at least one step and returns whether the picture needs another turn.
 It stops at the deadline or when the worker has a batch and the next buffer is full or the image has ended.
+`WaitingForJob()` reports that wait so that the [library](library-cover.md) can end its turn even though it calls `Step()` directly.
 A busy executor leaves the caller to advance the batch locally.
 The viewer can wait for a wakeup only when the executor accepted the batch and promises to wake it.
 The current page, a page drawn ahead, and the sleep cover all use the same rule.

@@ -20,6 +20,8 @@ So as the library enters, the screen switcher passes it the open book (`SetOpen(
 - `BeginRead()` and `ReadStep()` fill in the rows of a page.
   `RowsKnown()` returns true once every row of the page has its record, and the library then draws the page.
 - For each page, the index reads only the records whose numbers match the page's books, one sector for each.
+  Each step checks at most 128 of the saved numbers against the page (`LibraryIndex::kTagsPerStep`).
+  If none matches and more remain, the next step continues where it stopped, without reading the card in between.
   So a page costs about as many reads as it has rows, however many books the index holds.
   A match can be another book's, because about one name in 65,535 has any given number; the index compares the name in the record, so that costs a read and nothing else.
 - `Save()` writes the open book's record and syncs, once the library has drawn its page.

@@ -11,6 +11,7 @@
 #include "books/trace_ids.h"
 #include "core/log_line.h"
 #include "core/trace.h"
+#include "core/work_slice.h"
 #include "epub/bundle.h"
 #include "epub/contents_index.h"
 
@@ -33,8 +34,7 @@ void MenuContents::ReadUntil(std::uint64_t until) noexcept {
     return;
   }
   BN_TRACE_PROFILE_SCOPE(kSpanViewerContents);
-  while (index_.Step() && clock_.NowUs() < until) {
-  }
+  (void)core::RunSlice({clock_, until}, true, [this] { return index_.Step(); });
   if (!Reading() && index_.Status() != epub::BundleStatus::kOk) {
     core::LogLine line;
     line.Text("book: the menu has ")

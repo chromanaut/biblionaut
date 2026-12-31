@@ -7,6 +7,7 @@ The viewer decides when it reads them, and goes to the place that the reader cho
 ## Reading the entries
 
 - **The viewer builds the index again each time the menu opens**, with `Begin()`, and then calls `ReadUntil()` in its turns until `Reading()` returns false.
+  Each call runs at least one index step while entries remain and checks the viewer's deadline between steps with `core::RunSlice`.
   It does so while the panel shows the menu, and the menu takes no press before the index is complete.
 - **`Count()` is known at once**: until the index is complete, it is the number that the bundle's header states.
   The menu needs it as it opens, because only a book with a table of contents has Contents in its top list.

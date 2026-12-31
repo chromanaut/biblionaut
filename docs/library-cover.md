@@ -81,7 +81,10 @@ The library draws with a fast refresh, which does not clear what the panel showe
 After the first drawing there is only paper in the frame.
 When the mark moves on a page that has its covers, the library draws the page once, with the covers.
 
-The library works on the covers while the panel refreshes and afterward, for at most 20 ms in a turn but for the end of the last step.
+The library works on the covers while the panel refreshes and afterward, with the same [time per turn as for titles](screens.md#titles-of-new-books).
+When a cover needs rows from the [picture worker](page-pictures.md), the turn ends at once.
+If the worker wakes the loop, the application can pause until then unless the panel, input or other work needs a turn.
+The library keeps the picture memory until it collects the rows or cancels the job.
 A press comes first, and the library goes on with the covers after it.
 Another page, a choice, sleep, and a failure of the panel end the making.
 The library begins the page's covers again when it next shows the page, or when the panel works again, and finds those that it had made.

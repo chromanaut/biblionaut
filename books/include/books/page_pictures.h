@@ -301,6 +301,15 @@ class PagePictures final : public draw::PictureRows {
   [[nodiscard]] bool Step() noexcept;
   // Run a slice. True if another turn is needed, including a worker wait.
   [[nodiscard]] bool MakeUntil(std::uint64_t until) noexcept;
+  // End the slice while the worker has the rows we need. Only an executor
+  // that wakes the loop lets the application pause between polls.
+  bool WaitingForJob() const noexcept {
+#ifdef BN_PICTURE_JOBS
+    return jobs_ && jobs_->Waiting();
+#else
+    return false;
+#endif
+  }
   bool JobWillWake() const noexcept {
 #ifdef BN_PICTURE_JOBS
     return jobs_ && jobs_->WillWake();

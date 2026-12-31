@@ -140,7 +140,7 @@
 //   and in a face that stores its moves:
 //     left moved      how far `bn-font` moved the glyph's left side
 //                     horizontally to align its stems with the pixel grid,
-//                     in signed 64ths of a pixel (tools/font/stems.h): 0 for
+//                     in signed 64ths of a pixel (fonts/stems.h): 0 for
 //                     a glyph whose stems it did not align
 //     right moved     and its right side, likewise
 //   A face of a monospaced font stores no moves, so its letters keep their

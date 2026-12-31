@@ -33,7 +33,7 @@ The X4 and the X3 have their seven buttons in the same places, except for Up, Do
 |---|---|---|---|---|---|---| --- |
 | The panel, in black, white, and two grays | Yes | Yes | Yes, in a firmware built with `-DBN_T5_PANEL=ON` | Yes, in a firmware built with `-DBN_PAPERS3_PANEL=ON` | Yes, in a firmware built with `-DBN_METALIO4PLUS_PANEL=ON` | Yes | Yes |
 | Buttons | All seven | All seven | Two, and touch, which turns pages and opens the menu | Touch, as on the T5 | Four side keys and touch | Three keys and touch | Four keys and touch |
-| Front light | The device has none | The device has none | Yes, from the menu or by [holding the face button](t5.md#the-light) | The device has none | Yes, brightness and warmth in the menu. Hold [Menu](metalio4plus.md#the-keys-and-the-touch-panel) to toggle it | [Brightness and warmth](eegoreada4.md#the-front-light) on the A4, none on the Lite | None that its maker's firmware drives |
+| Front light | The device has none | The device has none | Yes, from the menu or by [holding the face button](t5.md#the-light) | The device has none | [Brightness and warmth](metalio4plus.md#the-front-light), if the device has a light | [Brightness and warmth](eegoreada4.md#the-front-light) on the A4, none on the Lite | None that its maker's firmware drives |
 | The card | Yes | Yes | Yes | Yes | Yes, in SPI mode on its SDMMC wires | Yes | Yes, in SPI mode on its SDMMC wires |
 | The fonts image in flash | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
 | The battery | Its voltage | Its voltage and current, from its gauge | Its voltage and current, from its gauge | Its voltage | Its voltage and current, from its gauge | Its voltage, and the charge left in the startup report, from its gauge | Its voltage and current, from its gauge |

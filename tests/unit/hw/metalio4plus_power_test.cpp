@@ -107,7 +107,7 @@ class Metalio4PlusLightTest : public ::testing::Test {
  protected:
   void SetUp() override {
     idf::InMetalio4Plus() = true;
-    ASSERT_TRUE(StartMetalio4PlusLight());
+    ASSERT_TRUE(StartMetalio4PlusLight(/*fitted=*/true));
     light = Metalio4PlusLight();
     ASSERT_NE(light, nullptr);
     light->SetWarmth(core::kWarmthMost / 2);
@@ -195,6 +195,23 @@ TEST_F(Metalio4PlusLightTest, LeavesNothingOnInTheDevicesOwnSleep) {
   EXPECT_EQ(idf::PwmDuty(kWarm), 0U);
   EXPECT_FALSE(idf::CrystalStaysOn());
   EXPECT_FALSE(idf::LowPowerPinsStayOn());
+}
+
+TEST(Metalio4PlusWithoutALight, ReportsNoLightAndDrivesItsPinsLow) {
+  idf::InMetalio4Plus() = true;
+  // As a restart leaves the port, whatever tests ran before this one.
+  HoldMetalio4PlusLightLow();
+  gpio_set_level(GPIO_NUM_6, 1);
+  gpio_set_level(GPIO_NUM_7, 1);
+  int lowered = 0;
+  idf::Hw().pinChanged = [&lowered](int pin, bool high) { lowered += !high && (pin == kPinCool || pin == kPinWarm); };
+  EXPECT_FALSE(StartMetalio4PlusLight(/*fitted=*/false));
+  EXPECT_EQ(Metalio4PlusLight(), nullptr);
+  EXPECT_EQ(lowered, 2);
+  EXPECT_FALSE(idf::CrystalStaysOn());
+  EXPECT_FALSE(idf::LowPowerPinsStayOn());
+  idf::Hw() = {};
+  idf::InMetalio4Plus() = false;
 }
 
 }  // namespace

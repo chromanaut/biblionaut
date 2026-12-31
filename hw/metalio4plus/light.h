@@ -14,13 +14,19 @@
 // application's task sets it, and the power port's Sleep() turns it off in
 // the same task, but each change holds a FreeRTOS mutex all the same
 // (hw/light_level.h), so that a second task could use the light safely.
+//
+// Metalio also sells the E-Ink 4 Plus without a front light, and no way for
+// the firmware to tell the two apart is known: the LED drivers are on no bus,
+// and their pins measured the same on one device of each kind. So the build
+// says which one it is for (-DBN_METALIO4PLUS_LIGHT=OFF, docs/metalio4plus.md).
 
 namespace bn::hw {
 
-// Sets up the PWM with the light off. Call it once, at start, before
-// anything uses the light. Returns false on another board, or if the PWM
-// could not be set up: the light's pins are then left alone, or held low.
-bool StartMetalio4PlusLight() noexcept;
+// Sets up the PWM with the light off. `fitted` is whether the device has a
+// light. Call it once, at start, before anything uses the light. Returns
+// false on another board, whose pins it leaves alone, and, with the light's
+// pins held low, on a device without a light or if the PWM could not be set up.
+bool StartMetalio4PlusLight(bool fitted) noexcept;
 
 // The light, for a screen to set; null before StartMetalio4PlusLight() has
 // succeeded.

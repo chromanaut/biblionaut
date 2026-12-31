@@ -113,7 +113,7 @@ Light light;
 
 }  // namespace
 
-bool StartMetalio4PlusLight() noexcept {
+bool StartMetalio4PlusLight(bool fitted) noexcept {
   // On another board these pins serve other purposes.
   if (!kMetalio4PlusBoard.Found()) {
     return false;
@@ -122,8 +122,8 @@ bool StartMetalio4PlusLight() noexcept {
   for (const gpio_num_t pin : kPins) {
     gpio_hold_dis(pin);
   }
-  if (!lock.Make() || !pwm.Start()) {
-    // If the PWM cannot be set up, the light stays off.
+  if (!fitted || !lock.Make() || !pwm.Start()) {
+    // With no light, or no PWM to dim it, the drivers stay off.
     HoldPinsLow();
     return false;
   }

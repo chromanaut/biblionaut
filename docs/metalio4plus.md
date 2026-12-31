@@ -5,7 +5,7 @@ The processor generates each frame for the E0470A14-AF panel, which has no built
 A TPS65185 supplies the panel's voltages.
 The firmware is built for it as a separate board, `tools/idf --board metalio4plus` ([Other boards](building.md#other-boards)), for its own chip, and its code is in `hw/metalio4plus`.
 
-The firmware drives the panel (in a build with `-DBN_METALIO4PLUS_PANEL=ON`, [The panel](#the-panel)), the keys and the touch panel, the vibration motor, the front light, the card, the battery as its gauge measures it, the diagnostic stream, crash reports, and the fonts partition.
+The firmware drives the panel (in a build with `-DBN_METALIO4PLUS_PANEL=ON`, [The panel](#the-panel)), the keys and the touch panel, the vibration motor, [the front light](#the-front-light) of a device that has one, the card, the battery as its gauge measures it, the diagnostic stream, crash reports, and the fonts partition.
 Nobody has yet tried a crash report on the device ([Crash reports](diagnostics.md#crash-reports)).
 In a build without that option, drawing code finds a panel that fails to start.
 The pins and parts in this document are those of the maker's own firmware for the board's hardware version 1.4 (`THIRD_PARTY.md`), except where the board was measured to differ; the maker publishes no schematic.
@@ -61,7 +61,7 @@ The firmware reads the side buttons separately from the three touch keys below t
 
 | Input | Button | On a page of a book |
 |---|---|---|
-| The top right key (GPIO61) | Menu | Click to open the menu or hold for 0.6 s to toggle the light |
+| The top right key (GPIO61) | Menu | Click to open the menu, or hold for 0.6 s to toggle [the light](#the-front-light) on a device that has one |
 | The upper volume key | Up | The previous page |
 | The lower volume key | Down | The next page |
 | The power key | Power | Hold to sleep |
@@ -114,6 +114,21 @@ The port's sleep then stops the timer and lowers P03, on USB power as well ([Pow
 On battery power, parking the board also lowers P03, and the board code refuses to raise it until the port restores the lines, with P03 low.
 
 ## The front light
+
+Metalio sells the E-Ink 4 Plus with a front light and without one, and the firmware cannot tell which it runs on.
+For a device without a light, build the firmware with `-DBN_METALIO4PLUS_LIGHT=OFF`, in a directory of its own, because a build directory keeps its options:
+
+```
+tools/idf --board metalio4plus -B "$PWD/build/fw-metalio4plus-no-light" -DBN_METALIO4PLUS_LIGHT=OFF \
+  -DBN_METALIO4PLUS_PANEL=ON -DBN_BOOK_VIEWER=ON build
+```
+
+In that firmware, the menu has no Light and no Turn light on, and Menu opens the menu however long it is held.
+The firmware holds the pins of both LED drivers low, and the [startup report](#the-startup-report) has a line for the missing light.
+
+No difference between the two that the firmware could read is known.
+The LED drivers are on no bus, and the maker's firmware treats every E-Ink 4 Plus as having a light.
+The drivers' pins measured the same on one device of each kind: a pin driven high and released fell within 2.2 µs on both, so something on both boards pulls it low, where GPIO61, which has no pull on the board, was still high after 200 µs.
 
 The front light has two colors, cool and warm, and each has its own YX6016N LED driver, whose enable pin the chip dims with a PWM: GPIO 6 for the cool color, and GPIO 7 for the warm one (`hw/metalio4plus/light.h`).
 The firmware drives both pins from the chip's LED PWM unit at 19.5 kHz, a rate above what most ears hear, with a period of 2,048 steps.
@@ -434,6 +449,7 @@ It prints:
 - the motion sensor's and the touch controller's IDs, of which the second is missing while the controller starts after a wake;
 - the battery as the gauge measures it, the charger's part and status, and whether the port's setup of the charger succeeded;
 - where the port has recorded a sleep since the battery or USB power was last cut: how many starts ago it ended, what it cost, how many light sleeps the port tried in it, how many of them did not sleep, what woke the chip from the last, which of the expander's inputs had changed at each wake, and, where the port parked the board, what the park did;
+- that there is no front light, in a firmware built for a device without one or where the light's PWM did not start;
 - the level of BOOT;
 - and the PSRAM, of which it writes and reads back a quarter of a megabyte.
 

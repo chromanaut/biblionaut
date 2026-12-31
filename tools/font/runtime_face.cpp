@@ -908,7 +908,7 @@ RunFaces::Prepared RunFaces::WithSymbols(draw::FaceId id, std::uint16_t pixels, 
   // independent of size and body family. Avoid evicting the primary
   // plan just to rediscover the same preceding misses.
   constexpr auto& kSources = draw::BuiltinFace::kSymbols;
-  constexpr std::uint32_t kChoices = 1 + kSources.size();
+  constexpr auto kChoices = static_cast<std::uint32_t>(1 + kSources.size());
   std::uint32_t first = 0;
   if (single != 0) {
     for (const auto entry : symbols_) {

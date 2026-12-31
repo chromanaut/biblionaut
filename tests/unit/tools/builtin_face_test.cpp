@@ -265,7 +265,7 @@ TEST_F(BuiltinPack, RejectsBadDirectoryEvenWhenOpeningADifferentFace) {
   for (std::size_t i = 0; i < BuiltinFace::kFiles.size(); ++i) {
     core::StoreLe16(dir, 4 + i * 4, page);
     core::StoreLe16(dir, 6 + i * 4, BuiltinFace::kMaxPages);
-    page += BuiltinFace::kMaxPages;
+    page = static_cast<std::uint16_t>(page + BuiltinFace::kMaxPages);
   }
   reject();
 }

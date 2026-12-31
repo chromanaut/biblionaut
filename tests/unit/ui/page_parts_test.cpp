@@ -210,6 +210,29 @@ TEST(PageParts, MakesARowAsHighAsItsPiecesWhereverItIs) {
   EXPECT_EQ(places.knobTop + look.knobHeight, places.contentTop + places.contentHeight);
 }
 
+TEST(PageParts, MakesALowRowHigherForAFingerWithWhatItShowsInTheMiddle) {
+  const PageLook look = LookWith(24, 30);
+  PageRow plain{.label = "a", .value = "b"};
+  EXPECT_LT(RowPlaces(look, plain, 0).Height(), look.touchRow);
+  plain.touch = true;
+  const RowPlaces places(look, plain, 100);
+  EXPECT_EQ(places.Height(), look.touchRow);
+  EXPECT_EQ(places.lineTop + look.thin, places.bottom);
+  EXPECT_EQ(places.contentTop - places.top, places.lineTop - (places.contentTop + look.text));
+  EXPECT_EQ(places.labelTop, places.contentTop);
+  EXPECT_EQ(places.valueTop, places.contentTop);
+  // A row that is higher than that already stays as it is.
+  PageRow two{.label = "a", .second = "b"};
+  PageRow slider{.label = "a", .control = Control{}};
+  for (PageRow* const row : {&two, &slider}) {
+    const std::int32_t height = RowPlaces(look, *row, 0).Height();
+    EXPECT_GT(height, look.touchRow);
+    row->touch = true;
+    EXPECT_EQ(RowPlaces(look, *row, 0).Height(), height);
+    EXPECT_EQ(RowPlaces(look, *row, 0).labelTop, look.rowPad);
+  }
+}
+
 TEST(PageParts, CentersALabelAndAValueInTheRoomForTwoLines) {
   const PageLook look = LookWith(24, 30);
   const RowPlaces two(look, {.label = "a", .second = "b", .value = "c"}, 100);

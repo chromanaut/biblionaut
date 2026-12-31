@@ -706,12 +706,12 @@ TEST(BookViewer, ChoosesWhatATouchLandsOnInTheMenuThePanelShows) {
   ASSERT_TRUE(fixture.viewer->MenuOpen());
   // A touch on the second item opens the list of sleep screens. A touch made
   // at once in the same place waits until the panel shows that list, and then
-  // lands on the item that is there now, the third, whose rows have no second
-  // line. It is chosen, and the menu goes up again.
+  // lands on the item that is there now, the second, whose row is where that of
+  // the menu's second item was. It is chosen, and the menu goes up again.
   fixture.TouchItem(1);
   fixture.TouchItem(1);
   fixture.Settle();
-  EXPECT_EQ(fixture.viewer->SleepScreenChosen(), bn::reader::SleepScreen::kPlain) << fixture.AllLines();
+  EXPECT_EQ(fixture.viewer->SleepScreenChosen(), bn::reader::SleepScreen::kBand) << fixture.AllLines();
   EXPECT_EQ(fixture.viewer->ShownMenuTitle(), "Menu");
   // Back, twice before the panel shows the first: up from that list, and then
   // out of the menu, which shows the page again.
@@ -1186,17 +1186,16 @@ TEST(BookViewer, ShowsTheMenuAsASeparatePageAndThePageAgainWhenTheMenuCloses) {
   EXPECT_EQ(fixture.viewer->ShownMenuTitle(), "Menu");
   ASSERT_EQ(fixture.viewer->ShownMenuCount(), 5U);
   EXPECT_EQ(fixture.viewer->ShownMenuLabel(0), "Text");
-  EXPECT_EQ(fixture.viewer->ShownMenuText(0).second, "Serif, large, left");
+  EXPECT_EQ(fixture.viewer->ShownMenuText(0).value, "Serif, large, left");
   EXPECT_EQ(fixture.viewer->ShownMenuLabel(1), "Sleep screen");
-  EXPECT_EQ(fixture.viewer->ShownMenuText(1).second, "The book's cover");
+  EXPECT_EQ(fixture.viewer->ShownMenuText(1).value, "The book's cover");
   EXPECT_EQ(fixture.viewer->ShownMenuLabel(2), "Reading statistics");
   EXPECT_EQ(fixture.viewer->ShownMenuLabel(3), "About");
   EXPECT_EQ(fixture.viewer->ShownMenuLabel(4), "Books");
   EXPECT_TRUE(fixture.Said("book: menu: Menu, 5 items, the mark on 1"));
   EXPECT_EQ(fixture.Refreshes().back(), RefreshMode::kFast);
   // The panel shows its title and items, in the sans, and not the page's text:
-  // eight lines of glyphs, the title's, the five items' and the second lines of
-  // the first two.
+  // six lines of glyphs, the title's and the five items'.
   const std::span<const BookViewer::Placed> menu = fixture.viewer->Glyphs();
   ASSERT_FALSE(menu.empty());
   std::vector<int> tops;
@@ -1207,7 +1206,7 @@ TEST(BookViewer, ShowsTheMenuAsASeparatePageAndThePageAgainWhenTheMenuCloses) {
   }
   std::ranges::sort(tops);
   tops.erase(std::ranges::unique(tops).begin(), tops.end());
-  EXPECT_EQ(tops.size(), 8U);
+  EXPECT_EQ(tops.size(), 6U);
 
   // Down moves the mark, and the viewer shows the menu again with the mark
   // there. A list inside opens at the option in force, and back leaves it.

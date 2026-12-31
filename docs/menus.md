@@ -31,8 +31,8 @@ It is the same for every screen, and it knows nothing about drawing.
 The menu and its drawer request a list's contents from the screen (`ui::MenuSource`) whenever they need them:
 
 - the list's title, and how many items it has;
-- what each item is (`MenuItemAt()`): its kind, whether it is in force, and whether its row has a second line;
-- the text of each item's row (`MenuTextAt()`): a label, a second line, a value at the right, and how many levels the item is nested under other items;
+- what each item is (`MenuItemAt()`): its kind, whether it is in force, whether its row has a second line, and whether it only shows a figure;
+- the text of each item's row (`MenuTextAt()`): a label, a second line, a value at the right, whether the item opens something, and how many levels it is nested under other items;
 - what select does to the list's items (`MenuVerb()`), such as "Open" or "Choose", and what Back does (`MenuLeave()`), which is "Back" unless the screen says where it leads.
 
 An item opens another list, is one of its list's options (and reports whether it is the one in force), is an action, or is plain text.
@@ -158,7 +158,8 @@ From the top of the page down, a list has:
 - **The title bar**: the title in bold, with a line under it across the page, and at its right what the list gives there (`MenuSource::MenuDetail()`), such as how many books it has.
   A page with tabs may do without a title bar (`Frame::title`), and then has no Back in it either.
 - **The rows**, one for each item, each with a light line under it.
-  A row has its label at the left, a second line under the label where the item has one, and a value at the right, such as the mark `›` of an item that opens a list.
+  A row has its label at the left, a second line under the label where the item has one, and a value at the right.
+  The row of an item that opens a list or a page ends with the mark `›` (`MenuText::opens`), after its value if it has one.
   The second line is in italics where the item asks for that (`MenuText::secondItalic`), as the library does for a book's author.
   An item can also have a third line, in the style of the second (`MenuItem::third`), and a bar under its text that shows a percentage (`MenuItem::bar`, `MenuText::percent`), as the library's row for the open book does.
   A picture can come before an item's text (`MenuText::picture`), as a book's cover does in the library; it makes the row no higher.
@@ -169,7 +170,7 @@ From the top of the page down, a list has:
   A list can ask for each page that continues a group to repeat the group's heading over its first row (`MenuSource::MenuRepeatsHeadings()`), as About does.
   The page leaves the heading out if it has no room for both the heading and a row.
   A list can also ask for headings that are white on black (`MenuSource::MenuInvertsHeadings()`), as About does because its rows have bold labels, which a plain heading would look like.
-  A list with headings visits each of its items to divide itself into pages, so it returns false from `MenuSingleLine()` and `MenuAllSecond()`.
+  The menu visits each item of a list with headings to divide it into pages, so such a list returns false from `MenuSingleLine()` and `MenuAllSecond()`, as does a list with figures (below).
 - **The foot**, on a list of several pages: which page it shows, such as "Page 2 of 5".
 - **What each button does**, on a device with a row of buttons below the page: a strip over the four buttons with "Back", the list's verb, and, on a list of several pages, "‹ Page" and "Page ›".
   On a page with tabs the last two are "‹ Tab" and "Tab ›", unless the list has several pages and the mark is on a row.
@@ -179,6 +180,12 @@ The marked row has an outline, and an option in force is in bold.
 A row can also ask for a bold label (`MenuText::labelBold`), as a title over its other lines.
 The drawer indents an item that is nested under others by half a line height for each level, up to 5 levels (`kMostIndent`), so that a deeper item still has room for its text.
 It cuts a label, a second line or a title that is too long for its room short at a character, and ends it with an ellipsis, as it does a part of a page's chrome (below).
+A value stays whole if it fits in half of the row or beside the whole label, and is otherwise cut short in the same way.
+
+On a device without a row of buttons below the page, every row that a finger chooses is at least 2.4 times as high as a line of text (`PageLook::touchRow`), with its text in the middle.
+That is a third higher than a row of one line would otherwise be: about 9 mm and not 7 on a T5 or an Eegoread A4 with the fonts of the `noto` preset.
+The rows are as high before the first touch as after it, so none of them moves when a finger lands.
+A row that only shows a figure (`MenuItem::figure`), such as a reading statistic, stays as low as its text: a tap does the same on each of them, and more of them fit on a page.
 
 For a touch screen, which the book viewer asks for once a touch has come, the page differs:
 
@@ -246,13 +253,14 @@ A text that fills one page past where its foot would be has no foot and reaches 
 `tests/unit/ui/actions_test.cpp` checks that each of the X4's buttons produces its action, that a release, a hold and a touch produce none, and which action a touch produces on each part of a page.
 `tests/unit/ui/menu_test.cpp` walks a menu of the kind that a reading screen has: a font list containing lists of sizes and typefaces, an action, an empty list, and a list that opens itself.
 It covers moving the mark around a list in either direction, opening a list at the option in force, choosing an option and going up a list, an action that keeps the menu open or closes it, going back up to the top and out, closing the menu from any list, an empty list, lists at the greatest depth, and a list that gets shorter.
-It divides a list into pages, of rows with one line and with two, of rows with a third line and a bar and of rows under headings, and turns the pages around the list in either direction.
+It divides a list into pages, of rows with one line and with two, of rows with a third line and a bar, of rows under headings and of figures, and turns the pages around the list in either direction.
 It checks which pages repeat a group's heading, and that a page with too little room for it does not.
 It also taps items, Back and the foot, and taps on nothing, on items the list no longer has, on a list that is no longer shown, and on a list too deep to open, and checks that a tap on a tab or on a heading's detail leaves the menu as it was.
 It divides prose into pages of the lines that fit, more than a page may have rows, and checks that every action that moves turns a page of it and that select and a tap on a line do nothing.
 `tests/unit/ui/menu_session_test.cpp` draws a list on a simulated panel and checks that a tap chooses the row it lands on only while the panel shows the list, that a swipe turns a page of the list last drawn and chooses nothing, that a press shows the mark and a touch leaves it to the screen to hide it, and that Back leaves a list open that has no screen to go back to.
 It goes from tab to tab over a list of one page and a list of several, with the buttons and with taps, and checks that a list opened from the first has no tabs.
 `tests/unit/ui/menu_drawer_test.cpp` draws lists, and checks where each row and its text are, a row's second line and its value, the outline of the marked row, the option in force in bold, how far a nested item is indented, and that a label too long for its room is cut short before the row's value or edge.
+It checks how high a row is for a finger, on a device with a row of buttons and for a figure, that the mark of a row that opens something comes after its value, and what a long value leaves its label.
 It draws a list for a touch screen, and checks Back, where the title stops before it, and how a long list's foot moves from page to page; and for a row of buttons, the strip that says what each does, and the page's number above it.
 It checks where a tap lands across a row, in the title bar, on the foot and below the last row.
 It draws a list whose headings are white on black, and one that repeats a heading on its next page.

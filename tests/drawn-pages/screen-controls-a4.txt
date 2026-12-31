@@ -1,5 +1,5 @@
 screen controls --device a4 --margin 8 --size 30 --justify justified
-image screen-controls-a4.png: 552x768, a4, margin 8, 4 levels: glyphs 302, checksum cd0504b4
+image screen-controls-a4.png: 552x768, a4, margin 8, 4 levels: glyphs 277, checksum 0c5fc103
 text 24 41 165 sans bold 30 |Controls
 text 470 41 526 sans regular 26 |Back
 area 467 45 526 47 ink 3
@@ -60,15 +60,14 @@ area 86 370 466 372 ink 3
 area 23 387 69 389 ink 3
 area 483 387 529 389 ink 3
 area 0 397 552 399 ink 1
-text 23 441 131 sans regular 26 |Typeface
-text 474 441 529 sans regular 26 |Sans
-area 0 462 552 464 ink 1
-text 14 531 537 serif regular 30 |It is a truth universally acknowl‐
-text 16 572 537 serif regular 30 |edged, that a single man in posses‐
-text 15 613 537 serif regular 30 |sion of a good fortune, must be in
-text 16 654 537 serif regular 30 |want of a wife. However little known
-text 17 695 537 serif regular 30 |the feelings or views of such a man
-text 16 736 537 serif regular 30 |may be on his ﬁrst entering a neigh‐
+text 23 450 131 sans regular 26 |Typeface
+text 474 450 529 sans regular 26 |Sans
+area 0 481 552 483 ink 1
+text 7 550 541 serif regular 30 |It is a truth universally acknowledged,
+text 10 591 545 serif regular 30 |that a single man in possession of a
+text 6 632 545 serif regular 30 |good fortune, must be in want of a
+text 9 673 544 serif regular 30 |wife. However little known the feel‐
+text 9 714 544 serif regular 30 |ings or views of such a man may be
 tap 276 0 552 67 back
 tap 0 67 78 166 row 0 nothing
 tap 78 67 475 166 row 0 slides
@@ -79,4 +78,4 @@ tap 475 166 552 300 row 1 more
 tap 0 300 78 399 row 2 less
 tap 78 300 475 399 row 2 slides
 tap 475 300 552 399 row 2 nothing
-tap 0 399 552 464 row 3 next choice
+tap 0 399 552 483 row 3 next choice

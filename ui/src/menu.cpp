@@ -9,6 +9,11 @@
 
 namespace bn::ui {
 
+std::int32_t MenuRoom::RowHeight(const MenuItem& item) const noexcept {
+  const std::int32_t height = row + (item.second ? second : 0) + (item.third ? second : 0) + (item.bar ? bar : 0);
+  return item.figure ? height : std::max(height, least);
+}
+
 void Menu::Open(std::uint16_t top) noexcept {
   depth_ = 0;
   Enter(top);
@@ -184,7 +189,7 @@ Menu::Page Menu::PageIn(const MenuRoom& room) const noexcept {
   if (count != 0 && (prose ? room.line > 0 : room.row > 0 && (allSecond || source_.MenuSingleLine(list)))) {
     // Prose has no rows for a finger to land on, so no limit to how many lines
     // a page has but its room.
-    const std::int32_t row = prose ? room.line : room.row + (allSecond ? room.second : 0);
+    const std::int32_t row = prose ? room.line : room.RowHeight({.second = allSecond});
     const std::int32_t space = prose ? room.proseSpace : 0;
     const std::size_t most = prose ? SIZE_MAX : room.most;
     const auto rows = [row, space, most](std::int32_t height) {
@@ -211,8 +216,7 @@ Menu::Page Menu::PageIn(const MenuRoom& room) const noexcept {
     if (item.heading) {
       group = index;
     }
-    return room.row + (item.second ? room.second : 0) + (item.third ? room.second : 0) + (item.bar ? room.bar : 0) +
-           (item.heading ? room.heading : 0);
+    return room.RowHeight(item) + (item.heading ? room.heading : 0);
   };
   // One page without a foot, where every row fits in it.
   std::int64_t all = 0;

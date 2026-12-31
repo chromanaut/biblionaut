@@ -123,13 +123,12 @@ ui::MenuItem DeviceMenu::ItemAt(std::uint16_t list, std::size_t index) const noe
     case kSettings:
       switch (SettingAt(index)) {
         case Setting::kSleepScreen:
-          return {.kind = ui::MenuItem::Kind::kList, .list = kSleepScreens, .second = true};
+          return {.kind = ui::MenuItem::Kind::kList, .list = kSleepScreens};
         case Setting::kLight:
-          return {.kind = ui::MenuItem::Kind::kAction, .second = true};
         case Setting::kToggleLight:
           return {.kind = ui::MenuItem::Kind::kAction};
         case Setting::kVibration:
-          return {.kind = ui::MenuItem::Kind::kList, .list = kVibration, .second = true};
+          return {.kind = ui::MenuItem::Kind::kList, .list = kVibration};
         case Setting::kClock:
           return {.kind = ui::MenuItem::Kind::kList, .list = ClockMenu::kSetup};
       }
@@ -155,20 +154,17 @@ ui::MenuText DeviceMenu::TextAt(std::uint16_t list, std::size_t index) const {
     case kSettings:
       switch (SettingAt(index)) {
         case Setting::kSleepScreen:
-          return {.label = "Sleep screen",
-                  .second = ScreenLabel(settings_.SleepScreenChosen()),
-                  .value = ui::MenuText::kOpens};
+          return {.label = "Sleep screen", .value = ScreenLabel(settings_.SleepScreenChosen()), .opens = true};
         case Setting::kLight:
           return {.label = std::string(kLightTitle),
-                  .second = std::to_string(settings_.LightPosition(lightLevel_)),
-                  .value = ui::MenuText::kOpens};
+                  .value = std::to_string(settings_.LightPosition(lightLevel_)),
+                  .opens = true};
         case Setting::kToggleLight:
           return {.label = lightLevel_ == 0 ? "Turn light on" : "Turn light off"};
         case Setting::kVibration:
-          return {.label = "Vibration", .second = VibrationLabel(settings_.Vibration()), .value = ui::MenuText::kOpens};
+          return {.label = "Vibration", .value = VibrationLabel(settings_.Vibration()), .opens = true};
         case Setting::kClock:
-          return {.label = ClockMenu::Title(ClockMenu::kSetup),
-                  .value = clockSet_ ? "Clock set" : ui::MenuText::kOpens};
+          return {.label = ClockMenu::Title(ClockMenu::kSetup), .value = clockSet_ ? "Clock set" : "", .opens = true};
       }
       break;
     case kSleepScreens:

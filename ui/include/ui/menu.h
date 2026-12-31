@@ -73,17 +73,19 @@ struct MenuItem {
   bool third = false;      // a third one, under the second (MenuText::third),
   bool bar = false;        // and a bar under its text (MenuText::percent).
   bool heading = false;    // Its row has a heading over it (MenuSource::MenuHeadingAt()).
+  // Its row shows a figure, such as a statistic, and select or a tap does the same
+  // on every row like it. So the row stays as low as its text on a touch screen,
+  // where the rows that a finger chooses between are higher (MenuRoom::least).
+  bool figure = false;
 };
 
 // The text that an item's row shows.
 struct MenuText {
-  // The value of a row that opens a list or a page: U+203A.
-  static constexpr const char* kOpens = "\xE2\x80\xBA";
-
   std::string label;
   std::string second = "";  // A line under the label, where MenuItem::second is set.
   std::string third = "";   // And one under that, where MenuItem::third is set.
   std::string value = "";   // At the right of the row.
+  bool opens = false;       // The row opens a list or a page, and has a mark at its right end that says so.
   // How many levels the item is nested under the items before it, in a list
   // that shows a tree, such as a table of contents.
   std::size_t indent = 0;
@@ -115,12 +117,16 @@ struct MenuRoom {
   std::int32_t row = 1;      // A row with one line,
   std::int32_t second = 0;   // how much higher a second line or a third makes it,
   std::int32_t bar = 0;      // and how much higher a bar does.
+  std::int32_t least = 0;    // The least height of a row that a finger chooses: every row but a figure's.
   std::int32_t heading = 0;  // The heading over a row.
   std::size_t most = 1;      // The most rows on a page.
   // A list of prose: how high a line is, and the space above and below the
   // lines together, which comes off the room.
   std::int32_t line = 1;
   std::int32_t proseSpace = 0;
+
+  // How high the row of `item` is, without a heading over it.
+  std::int32_t RowHeight(const MenuItem& item) const noexcept;
 };
 
 // What a tap on a list that MenuDrawer drew landed on
@@ -152,10 +158,10 @@ class MenuSource {
   virtual std::size_t MenuCount(std::uint16_t list) const = 0;
   // The initial mark, by default the first current option or the first row.
   virtual std::size_t MenuMark(std::uint16_t list) const;
-  // A list of single-line rows with no headings can be divided into pages
-  // without visiting its items.
+  // A list of single-line rows with no headings and no figures can be divided
+  // into pages without visiting its items.
   virtual bool MenuSingleLine(std::uint16_t /*list*/) const { return false; }
-  // So can a list with no headings whose rows all have room for a second line.
+  // So can such a list whose rows all have room for a second line.
   virtual bool MenuAllSecond(std::uint16_t /*list*/) const { return false; }
   // What an item is, and the text of a row the drawer shows.
   virtual MenuItem MenuItemAt(std::uint16_t list, std::size_t index) const = 0;

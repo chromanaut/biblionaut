@@ -163,7 +163,13 @@ BookMenu::Took BookMenu::Take(const ui::ScreenPress& press) noexcept {
     ui::LogTouch(stream_, "book", press, "in the menu", TapName(tap.kind),
                  tap.kind == ui::MenuTap::Kind::kItem ? tap.index + 1 : 0);
   }
+  const bool hadDaily = hasDaily_;
   const auto result = menu_.Take(press);
+  if (hasDaily_ && !hadDaily) {
+    // Setting the clock added Daily reading above Date and time, the last row,
+    // which keeps the mark.
+    menu_.Lists().TheMenu().MarkAt(MenuCount(kTop) - 1);
+  }
   if (result == ui::Menu::Result::kEntered) {
     resetResult_ = ResetResult::kNone;
     deviceMenu_.Entered(TheMenu().List());
@@ -332,32 +338,31 @@ ui::MenuText BookMenu::MenuTextAt(std::uint16_t list, std::size_t index) const {
           const std::string size = Lower(SizeLabel(chosen, SizeIndex(chosen)));
           const std::string kind = FamilyLabel(chosen.family);
           return {.label = "Text",
-                  .second = kind + (numbered ? ", size " : ", ") + size + ", " +
-                            Lower(kJustificationLabels[JustificationIndex(chosen.justification)]),
-                  .value = ui::MenuText::kOpens};
+                  .value = kind + (numbered ? ", size " : ", ") + size + ", " +
+                           Lower(kJustificationLabels[JustificationIndex(chosen.justification)]),
+                  .opens = true};
         }
         case TopItem::kSetting:
           return deviceMenu_.TextAt(DeviceMenu::kSettings, row.setting);
         case TopItem::kSleepNow:
-          return {.label = "Sleep", .second = "On battery only"};
+          return {.label = "Sleep", .value = "On battery only"};
         case TopItem::kDaily:
-          return {.label = StatsTitle(kDaily), .value = ui::MenuText::kOpens};
+          return {.label = StatsTitle(kDaily), .opens = true};
         case TopItem::kStatistics:
-          return {.label = StatsTitle(kStatistics), .value = ui::MenuText::kOpens};
+          return {.label = StatsTitle(kStatistics), .opens = true};
         case TopItem::kBooks:
-          return {.label = "Books", .value = ui::MenuText::kOpens};
+          return {.label = "Books", .opens = true};
         case TopItem::kFootnotes:
-          return {.label = footnotes_.size() == 1 ? footnotes_.front().Title() : "Footnotes",
-                  .value = ui::MenuText::kOpens};
+          return {.label = footnotes_.size() == 1 ? footnotes_.front().Title() : "Footnotes", .opens = true};
         case TopItem::kContents:
-          return {.label = "Contents", .value = ui::MenuText::kOpens};
+          return {.label = "Contents", .opens = true};
         case TopItem::kAbout:
-          return {.label = "About", .value = ui::MenuText::kOpens};
+          return {.label = "About", .opens = true};
       }
       return {};
     }
     case kFootnotes:
-      return {.label = footnotes_[index].Title(), .value = ui::MenuText::kOpens};
+      return {.label = footnotes_[index].Title(), .opens = true};
     case kContents:
       return {.label = owner_.MenuEntryLabel(index), .indent = owner_.MenuEntryDepth(index)};
     case kAbout:
@@ -410,9 +415,6 @@ ui::MenuItem BookMenu::MenuItemAt(std::uint16_t list, std::size_t index) const {
     case kTop: {
       const TopRow row = TopRowAt(index);
       switch (row.item) {
-        case TopItem::kText:
-        case TopItem::kSleepNow:
-          return {.kind = ui::MenuItem::Kind::kAction, .second = true};
         case TopItem::kSetting:
           return deviceMenu_.ItemAt(DeviceMenu::kSettings, row.setting);
         case TopItem::kFootnotes:
@@ -420,7 +422,9 @@ ui::MenuItem BookMenu::MenuItemAt(std::uint16_t list, std::size_t index) const {
             return {.kind = ui::MenuItem::Kind::kList, .list = kFootnotes};
           }
           [[fallthrough]];
+        case TopItem::kText:
         case TopItem::kBooks:
+        case TopItem::kSleepNow:
           return {.kind = ui::MenuItem::Kind::kAction};
         case TopItem::kDaily:
           return {.kind = ui::MenuItem::Kind::kList, .list = kDaily};
@@ -511,7 +515,9 @@ BookMenu::TopRow BookMenu::TopRowAt(std::size_t index) const noexcept {
     return {.item = TopItem::kText};
   }
   --index;
-  const std::size_t settings = deviceMenu_.Count(DeviceMenu::kSettings);
+  // Date and time, the last of the settings, is the last row of all.
+  const bool hasClock = deviceMenu_.HasClock();
+  const std::size_t settings = deviceMenu_.Count(DeviceMenu::kSettings) - (hasClock ? 1 : 0);
   if (index < settings) {
     return {.item = TopItem::kSetting, .setting = index};
   }
@@ -528,7 +534,13 @@ BookMenu::TopRow BookMenu::TopRowAt(std::size_t index) const noexcept {
   if (index == 1) {
     return {.item = TopItem::kAbout};
   }
-  return {.item = offerSleep_ && index == 3 ? TopItem::kSleepNow : TopItem::kBooks};
+  if (offerSleep_ && index == 3) {
+    return {.item = TopItem::kSleepNow};
+  }
+  if (hasClock && index > 2) {
+    return {.item = TopItem::kSetting, .setting = settings};
+  }
+  return {.item = TopItem::kBooks};
 }
 
 // ---- The pages of controls ----

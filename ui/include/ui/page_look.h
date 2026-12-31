@@ -81,10 +81,14 @@ struct PageLook {
   std::int32_t besideDetail;
   std::int32_t belowDetail;
 
-  // A row: the space above and below its text; the least space from its label
-  // to its value; and what each level of nesting indents it by.
+  // A row: the space above and below its text; the least height of one that a
+  // finger chooses, with the line under it; the least space from its label to its
+  // value, and from its value to the mark of a row that opens something; and what
+  // each level of nesting indents it by.
   std::int32_t rowPad;
+  std::int32_t touchRow;
   std::int32_t besideValue;
+  std::int32_t besideOpens;
   std::int32_t indent;
   // The bar under a row's text: the space from the text to it, and its height.
   std::int32_t aboveBar;

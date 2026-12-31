@@ -54,11 +54,15 @@ struct TextSample {
 //     group can repeat its heading (Menu::Page::heading).
 //   - A row (PageRow) runs across the page, with a light line under it. It has its
 //     label at the left, a second line under the label where it has one, a value
-//     at the right, and a slider's track below them where it has a slider. The
-//     marked row has an outline, and an option in force is bold. A nested row is
-//     indented by half a line for each level, up to kMostIndent. A label, a
-//     second line or a title too long for its room is cut short at a character
-//     and ends with an ellipsis.
+//     at the right, a mark after that where it opens a list or a page, and a
+//     slider's track below them where it has a slider. The marked row has an
+//     outline, and an option in force is bold. A nested row is indented by half a
+//     line for each level, up to kMostIndent. A label, a second line, a value or a
+//     title too long for its room is cut short at a character and ends with an
+//     ellipsis.
+//   - On a device without a row of buttons below the page, a row that a finger
+//     chooses is at least PageLook::touchRow high, before the first touch too. A
+//     row that only shows a figure (MenuItem::figure) stays lower.
 //   - A list longer than the page has room for is shown a page at a time
 //     (Menu::PageIn()), with a foot under its rows that says which page it is.
 //   - For a finger (Frame::touch), the title bar has Back at its right, in place

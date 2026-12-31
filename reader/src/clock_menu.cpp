@@ -97,7 +97,7 @@ std::size_t ClockMenu::Count(std::uint16_t list) const noexcept {
 ui::MenuItem ClockMenu::ItemAt(std::uint16_t list, std::size_t index) const noexcept {
   if (list == kSetup) {
     if (index == kSave) {
-      return {.kind = draft_ < earliest_ ? ui::MenuItem::Kind::kText : ui::MenuItem::Kind::kAction, .second = true};
+      return {.kind = draft_ < earliest_ ? ui::MenuItem::Kind::kText : ui::MenuItem::Kind::kAction};
     }
     return {.kind = ui::MenuItem::Kind::kList, .list = static_cast<std::uint16_t>(kYear + index)};
   }
@@ -110,12 +110,13 @@ ui::MenuText ClockMenu::TextAt(std::uint16_t list, std::size_t index) const {
   }
   if (index != kSave) {
     const auto field = static_cast<std::uint16_t>(kYear + index);
-    return {.label = Title(field), .value = Number(Value(field)) + " " + ui::MenuText::kOpens};
+    return {.label = Title(field), .value = Number(Value(field)), .opens = true};
   }
   if (draft_ < earliest_) {
-    return {.label = "Time too early", .second = "Earliest " + ToMinute(earliest_)};
+    return {.label = "Time too early", .value = "Earliest " + ToMinute(earliest_)};
   }
-  ui::MenuText row{.label = "Set clock", .second = ToMinute(draft_)};
+  // What went wrong takes the place of the time, which the rows above show too.
+  ui::MenuText row{.label = "Set clock", .value = ToMinute(draft_)};
   if (status_ == core::WallClockStatus::kBadTime) {
     row.value = "Invalid time";
   } else if (status_ == core::WallClockStatus::kNoAnswer) {

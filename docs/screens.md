@@ -172,8 +172,9 @@ To change the daily goal or reset statistics, use the [book menu](book-menu.md#r
 ## The settings beside the library
 
 `reader::SettingsScreen` (`reader/settings_screen.h`) shows the settings that are the same for every book: those of the [device](settings.md#the-devices-settings-in-a-menu).
-The last row opens [About](book-menu.md#about), so the reader can find the version, the serial number and the [license texts](book-menu.md#license-texts) without opening a book.
-The book viewer's menu has the same settings and About among its own rows, so the reader can also reach them without leaving the page.
+After them, a row opens [About](book-menu.md#about), so the reader can find the version, the serial number and the [license texts](book-menu.md#license-texts) without opening a book.
+Date and time, on a device with a clock, comes last, after About, because it is rarely used.
+The book viewer's menu has the same settings and About among its own rows, in the same order, so the reader can also reach them without leaving the page.
 `reader::SettingsMenu` (`reader/settings_menu.h`) holds the menu, which the desktop tool draws too ([Drawing a screen](pages.md#drawing-a-screen)).
 
 A setting applies at once, and the screen stays open: switching the light, which closes the book's menu, here changes the row to say what the light does next.
@@ -246,7 +247,7 @@ It checks that the library leaves for the settings at their tab, from a long lis
 
 `tests/unit/reader/reading_stats_test.cpp` checks the Stats tab before opening a book, while a page is paused, after a card read fails and when the device sleeps.
 
-`tests/unit/reader/settings_screen_test.cpp` checks what the settings list, that the last row opens About and writes nothing to the card, that a project's row there opens its license text and buttons and taps turn its pages, that a choice reaches the card during the refresh that shows it, and that a slider follows presses and a finger while the panel refreshes and is saved once its page closes.
+`tests/unit/reader/settings_screen_test.cpp` checks what the settings list, that Date and time comes last and sets the clock, that About opens and writes nothing to the card, that a project's row there opens its license text and buttons and taps turn its pages, that a choice reaches the card during the refresh that shows it, and that a slider follows presses and a finger while the panel refreshes and is saved once its page closes.
 It checks each way back to the library, sleep, and a panel that fails.
 `tests/unit/ui/panel_cycle_test.cpp` checks the cycle by itself.
 

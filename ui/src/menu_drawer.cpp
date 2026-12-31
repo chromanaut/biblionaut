@@ -53,6 +53,11 @@ std::int32_t RowsBottom(const PageLook& look, const MenuDrawer::Frame& frame) no
   return frame.hints ? HintPlaces(look).top : look.height;
 }
 
+// Whether a finger may choose the page's rows: every device without a row of
+// buttons below the page has a touch screen. Its rows are as high before the first
+// touch as after it, so that a finger can hit them and none of them moves.
+bool ForFinger(const MenuDrawer::Frame& frame) noexcept { return frame.touch || !frame.hints; }
+
 // The row of an item, without its text.
 PageRow RowOf(const MenuItem& item) noexcept {
   return {.label = {},
@@ -72,6 +77,7 @@ MenuRoom RoomOn(const PageLook& look, const MenuDrawer::Frame& frame, bool inver
           .row = row,
           .second = RowPlaces(look, {.label = {}, .lines = 2}, 0).Height() - row,
           .bar = RowPlaces(look, {.label = {}, .bar = true}, 0).Height() - row,
+          .least = ForFinger(frame) ? look.touchRow : 0,
           .heading = TitlePlaces::OfHeading(look, 0, inverted).Height(),
           .most = PartSpots::kMostRows,
           .line = look.text,
@@ -186,11 +192,13 @@ MenuDrawer::Spots MenuDrawer::Draw(const Menu& menu, GlyphPanel& panel, std::uin
     row.second = item.second ? std::string_view(text.second) : std::string_view{};
     row.third = item.third ? std::string_view(text.third) : std::string_view{};
     row.value = text.value;
+    row.opens = text.opens;
     row.indent = text.indent;
     row.bold = row.bold || text.labelBold;
     row.secondItalic = text.secondItalic;
     row.percent = text.percent;
     row.picture = text.picture;
+    row.touch = ForFinger(frame) && !item.figure;
     top = parts.PlaceRow(row, top, frame.mark && !tabsMarked && index == menu.Mark(), false, spots.parts);
   }
   return spots;
@@ -239,12 +247,14 @@ PartSpots MenuDrawer::DrawRows(std::string_view title, std::span<const Row> rows
   std::int32_t top = PlaceTop(parts, frame, {.text = title}, frame.touch, spots);
   const std::int32_t bottom = frame.hints ? parts.PlaceHints(hints) : look.height;
   for (std::size_t index = 0; index < rows.size() && index < PartSpots::kMostRows; ++index) {
-    if (RowPlaces(look, rows[index], top).bottom > bottom) {
+    PageRow row = rows[index];
+    row.touch = ForFinger(frame);
+    if (RowPlaces(look, row, top).bottom > bottom) {
       break;
     }
     // Devices without a physical button row need the buttons even before
     // the first touch brings up Back.
-    top = parts.PlaceRow(rows[index], top, frame.mark && index == mark, !frame.hints, spots);
+    top = parts.PlaceRow(row, top, frame.mark && index == mark, !frame.hints, spots);
   }
   if (!sample.text.empty()) {
     const Room room = sample.margin ? Room{.left = *sample.margin, .right = look.width - *sample.margin} : look.across;
@@ -316,8 +326,8 @@ PartSpots MenuDrawer::DrawNote(const Note& note, GlyphPanel& panel, std::uint16_
     bottom = parts.PlaceHints(hints);
   }
   // The row's room comes first, so that a long note cannot push it off the page.
-  const bool row = !note.action.empty() && (frame.touch || !frame.hints);
-  const PageRow action = {.label = note.action};
+  const bool row = !note.action.empty() && ForFinger(frame);
+  const PageRow action = {.label = note.action, .touch = true};
   const std::int32_t rowRoom = row ? look.aboveNoteText + look.thin + RowPlaces(look, action, 0).Height() : 0;
   const std::int32_t textBottom = bottom - look.footSpace - rowRoom;
   top = parts.PlaceTitleLines(note.title, top, textBottom) + look.aboveNoteText;

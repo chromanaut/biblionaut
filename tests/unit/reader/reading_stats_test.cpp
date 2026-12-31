@@ -465,7 +465,7 @@ TEST(BookViewer, ReadingStatsApplyClockSetupAndCorrectionsWhileTheBookIsOpen) {
   fixture.StartAgain();
   fixture.Wait(65'000'000);
   ASSERT_TRUE(fixture.Choose({"Date and time", "Set clock"}, true));
-  EXPECT_EQ(fixture.viewer->ShownMenuLabel(4), "Daily reading");
+  EXPECT_EQ(fixture.viewer->ShownMenuLabel(3), "Daily reading");
   fixture.Go(Button::kBack);
   fixture.Wait(45'000'000);
   ASSERT_TRUE(fixture.Choose({"Date and time", "Day", "02", "Set clock"}));
@@ -601,7 +601,8 @@ void SetClockFromLibrary(Fixture& fixture) {
   ASSERT_NE(fixture.shell->Library(), nullptr);
   fixture.Go(Button::kRight);
   ASSERT_NE(fixture.shell->Settings(), nullptr);
-  fixture.Go(Button::kDown);
+  // Up from the first row wraps to Date and time, the last.
+  fixture.Go(Button::kUp);
   fixture.Go(Button::kConfirm);
   ASSERT_EQ(fixture.shell->Settings()->Menu().Title(), "Date and time");
   for (int i = 0; i < 5; ++i) {
@@ -671,7 +672,7 @@ TEST(BookViewer, ReadingStatsLeaveDailyReadingAloneWithoutAValidDate) {
     fixture.Wait(5'000'000);
     fixture.Go(Button::kConfirm);
     EXPECT_EQ(fixture.viewer->ShownMenuCount(), 6U);
-    EXPECT_EQ(fixture.viewer->ShownMenuLabel(3), "Reading statistics");
+    EXPECT_EQ(fixture.viewer->ShownMenuLabel(2), "Reading statistics");
     fixture.viewer->Sleep();
     fixture.Settle();
     EXPECT_FALSE(fixture.storage.Has(DailyPath()));

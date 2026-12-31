@@ -1,24 +1,24 @@
 screen menu-settings --device x3 --margin 24 --size 34
-image screen-menu-settings-x3.png: 528x792, x3, margin 24, 4 levels: glyphs 110, checksum 1ce187c5
+image screen-menu-settings-x3.png: 528x792, x3, margin 24, 4 levels: glyphs 110, checksum f5b09ef5
 area 176 0 352 60 inverted
 text 53 39 124 sans regular 22 |Library
 text 213 39 315 sans bold 22 |Settings
 text 415 39 465 sans regular 22 |Stats
 area 0 60 528 63 ink 3
 area 0 61 528 64 ink 3
-area 0 61 3 149 ink 3
-area 525 61 528 149 ink 3
+area 0 61 3 119 ink 3
+area 525 61 528 119 ink 3
 text 25 99 154 sans regular 22 |Sleep screen
-text 498 114 504 sans regular 22 |›
-text 24 129 198 sans regular 22 |The book's cover
-area 0 146 528 149 ink 3
-area 0 147 528 149 ink 1
-text 26 185 172 sans regular 22 |Date and time
-text 498 185 504 sans regular 22 |›
-area 0 203 528 205 ink 1
-text 24 241 87 sans regular 22 |About
-text 498 241 504 sans regular 22 |›
-area 0 259 528 261 ink 1
+text 317 99 491 sans regular 22 |The book's cover
+text 498 99 504 sans regular 22 |›
+area 0 116 528 119 ink 3
+area 0 117 528 119 ink 1
+text 24 155 87 sans regular 22 |About
+text 498 155 504 sans regular 22 |›
+area 0 173 528 175 ink 1
+text 26 211 172 sans regular 22 |Date and time
+text 498 211 504 sans regular 22 |›
+area 0 229 528 231 ink 1
 area 0 747 528 750 ink 3
 area 132 747 134 792 ink 2
 area 264 747 266 792 ink 2

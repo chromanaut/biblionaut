@@ -673,7 +673,7 @@ TEST(BookViewer, StepsTheLightWithTheButtonsOnItsPageAndGoesBackToTheMenu) {
   fixture.Go(Button::kConfirm);
   ASSERT_EQ(fixture.viewer->ShownMenuCount(), 7U);
   EXPECT_EQ(fixture.viewer->ShownMenuLabel(2), "Light");
-  EXPECT_EQ(fixture.viewer->ShownMenuText(2).second, "50");
+  EXPECT_EQ(fixture.viewer->ShownMenuText(2).value, "50");
   EXPECT_EQ(fixture.viewer->ShownMenuLabel(3), "Turn light off");
   EXPECT_EQ(fixture.viewer->ShownMenuLabel(6), "Books");
   fixture.Go(Button::kBack);
@@ -700,7 +700,7 @@ TEST(BookViewer, StepsTheLightWithTheButtonsOnItsPageAndGoesBackToTheMenu) {
   ASSERT_TRUE(fixture.viewer->MenuOpen());
   EXPECT_EQ(fixture.viewer->ShownMenuTitle(), "Menu");
   EXPECT_EQ(fixture.viewer->ShownMenuLabel(2), "Light");
-  EXPECT_EQ(fixture.viewer->ShownMenuText(2).second, "45");
+  EXPECT_EQ(fixture.viewer->ShownMenuText(2).value, "45");
 
   // The page opens where the light is, which the T5's key may have changed.
   light.level = 0;
@@ -734,7 +734,7 @@ TEST(BookViewer, StepsThroughTheDimmestPositionsAndRestoresTheExactChoice) {
   EXPECT_EQ(fixture.viewer->LightShown(), 3);
   EXPECT_EQ(light.level, bn::core::LightAt(3));
   fixture.Go(Button::kBack);
-  EXPECT_EQ(fixture.viewer->ShownMenuText(2).second, "3");
+  EXPECT_EQ(fixture.viewer->ShownMenuText(2).value, "3");
   fixture.Go(Button::kBack);
   fixture.Wait(BookViewer::kSaveAfterUs + 1000);
   fixture.StartAgain();
@@ -760,7 +760,7 @@ TEST(BookViewer, FollowsTheLightShortcutInTheTopListAndOnTheBrightnessSlider) {
   light.Toggle();
   fixture.Settle();
   EXPECT_EQ(fixture.viewer->ShownMenuLabel(3), "Turn light on");
-  EXPECT_EQ(fixture.viewer->ShownMenuText(2).second, "0");
+  EXPECT_EQ(fixture.viewer->ShownMenuText(2).value, "0");
   fixture.Go(Button::kBack);
   OpenLight(fixture);
   light.Toggle();
@@ -866,7 +866,7 @@ TEST(BookViewer, SwipingBackAcrossBrightnessDoesNotPressMinusOrDragTheSlider) {
   fixture.Settle();
   ASSERT_EQ(fixture.viewer->ShownMenuTitle(), "Menu");
   EXPECT_EQ(light.sets.size(), sets);
-  EXPECT_EQ(fixture.viewer->ShownMenuText(2).second, "39");
+  EXPECT_EQ(fixture.viewer->ShownMenuText(2).value, "39");
 }
 
 TEST(BookViewer, KeepsTheLightInItsSettingsAndSetsItAsItStarts) {

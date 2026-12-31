@@ -57,10 +57,10 @@ struct PageTitle {
 };
 
 // A row of a page: its label, with a second and a third line under it where it
-// has them; its value at the right; how many levels it is nested under other
-// rows; a bar under its text; a picture before its text; and a control, whose
-// track is below all of that where it is a slider. A row in force has its label in
-// bold.
+// has them; its value at the right, and after that a mark where it opens a list or a
+// page; how many levels it is nested under other rows; a bar under its text; a
+// picture before its text; and a control, whose track is below all of that where it
+// is a slider. A row in force has its label in bold.
 struct PageRow {
   // The most levels that a row is indented by.
   static constexpr std::size_t kMostIndent = 5;
@@ -69,6 +69,7 @@ struct PageRow {
   std::string_view second = "";
   std::string_view third = "";
   std::string_view value = "";
+  bool opens = false;
   std::size_t indent = 0;
   bool bold = false;
   std::optional<Control> control = std::nullopt;
@@ -84,6 +85,9 @@ struct PageRow {
   // The row's picture, in the middle of the room for one (PicturePlaces). It does
   // not make the row higher.
   std::optional<RowPicture> picture = std::nullopt;
+  // A finger chooses the row, which is then at least PageLook::touchRow high, with
+  // what it shows in the middle.
+  bool touch = false;
 
   // The row's control where that is a slider, or null.
   const Control* Slider() const noexcept {
@@ -143,18 +147,18 @@ struct RowPlaces {
   std::int32_t Height() const noexcept { return bottom - top; }
 
   std::int32_t top = 0;
+  std::int32_t bottom = 0;
+  std::int32_t lineTop = 0;  // The line under the row.
+  // The band that holds all of what follows, which the page's corners must leave
+  // clear.
+  std::int32_t contentHeight = 0;
+  std::int32_t contentTop = 0;
   std::int32_t labelTop = 0;
   std::int32_t secondTop = 0;
   std::int32_t thirdTop = 0;
   std::int32_t valueTop = 0;
   std::int32_t barTop = 0;
   std::int32_t knobTop = 0;  // A slider's knob, the highest piece of the slider.
-  // The band that holds all of those, which the page's corners must leave
-  // clear.
-  std::int32_t contentTop = 0;
-  std::int32_t contentHeight = 0;
-  std::int32_t lineTop = 0;  // The line under the row.
-  std::int32_t bottom = 0;
 };
 
 // Where the pieces of a row's bar go, in the room `across` the page and with its

@@ -1,28 +1,28 @@
 screen menu-settings --device metalio4 --margin 8 --size 34
-image screen-menu-settings-metalio4.png: 480x800, metalio4, margin 8, 4 levels: glyphs 87, checksum 21020dd3
+image screen-menu-settings-metalio4.png: 480x800, metalio4, margin 8, 4 levels: glyphs 87, checksum d72c0dc1
 area 160 0 320 60 inverted
 text 45 39 116 sans regular 22 |Library
 text 189 39 291 sans bold 22 |Settings
 text 375 39 425 sans regular 22 |Stats
 area 0 60 480 63 ink 3
-text 21 99 150 sans regular 22 |Sleep screen
-text 454 114 460 sans regular 22 |›
-text 20 129 194 sans regular 22 |The book's cover
-area 0 147 480 149 ink 1
-text 20 185 113 sans regular 22 |Vibration
-text 454 200 460 sans regular 22 |›
-text 21 215 49 sans regular 22 |On
-area 0 233 480 235 ink 1
-text 22 271 168 sans regular 22 |Date and time
-text 454 271 460 sans regular 22 |›
-area 0 289 480 291 ink 1
-text 20 327 83 sans regular 22 |About
-text 454 327 460 sans regular 22 |›
-area 0 345 480 347 ink 1
+text 21 107 150 sans regular 22 |Sleep screen
+text 273 107 447 sans regular 22 |The book's cover
+text 454 107 460 sans regular 22 |›
+area 0 133 480 135 ink 1
+text 20 179 113 sans regular 22 |Vibration
+text 419 179 447 sans regular 22 |On
+text 454 179 460 sans regular 22 |›
+area 0 205 480 207 ink 1
+text 20 251 83 sans regular 22 |About
+text 454 251 460 sans regular 22 |›
+area 0 277 480 279 ink 1
+text 22 323 168 sans regular 22 |Date and time
+text 454 323 460 sans regular 22 |›
+area 0 349 480 351 ink 1
 tap 0 0 160 63 tab 0
 tap 160 0 320 63 tab 1
 tap 320 0 480 63 tab 2
-tap 0 63 480 149 item 0
-tap 0 149 480 235 item 1
-tap 0 235 480 291 item 2
-tap 0 291 480 347 item 3
+tap 0 63 480 135 item 0
+tap 0 135 480 207 item 1
+tap 0 207 480 279 item 2
+tap 0 279 480 351 item 3

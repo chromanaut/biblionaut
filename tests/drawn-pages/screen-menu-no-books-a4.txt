@@ -1,5 +1,5 @@
 screen menu-no-books --device a4 --margin 8 --size 34
-image screen-menu-no-books-a4.png: 552x768, a4, margin 8, 4 levels: glyphs 93, checksum 04cbe054
+image screen-menu-no-books-a4.png: 552x768, a4, margin 8, 4 levels: glyphs 93, checksum 5c9a67b7
 area 0 0 184 69 inverted
 text 39 45 151 sans bold 26 |Library
 text 228 45 325 sans regular 26 |Settings
@@ -10,9 +10,9 @@ area 0 136 552 139 ink 3
 text 24 202 494 sans regular 26 |Copy EPUB ﬁles to the books folder on
 text 23 237 240 sans regular 26 |the memory card.
 area 0 279 552 281 ink 1
-text 25 323 156 sans regular 26 |Look again
-area 0 344 552 346 ink 1
+text 25 332 156 sans regular 26 |Look again
+area 0 363 552 365 ink 1
 tap 0 0 184 72 tab 0
 tap 184 0 368 72 tab 1
 tap 368 0 552 72 tab 2
-tap 0 281 552 346 item 0
+tap 0 281 552 365 item 0

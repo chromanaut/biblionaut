@@ -1,5 +1,5 @@
 screen tabs-list --device metalio4 --margin 8 --size 30
-image screen-tabs-list-metalio4.png: 480x800, metalio4, margin 8, 4 levels: glyphs 233, checksum 47673db6
+image screen-tabs-list-metalio4.png: 480x800, metalio4, margin 8, 4 levels: glyphs 222, checksum 7ff5a268
 area 0 0 160 60 inverted
 text 34 39 125 sans bold 22 |Library
 text 215 39 265 sans regular 22 |Stats
@@ -31,20 +31,17 @@ area 0 435 480 437 ink 1
 text 19 470 358 sans bold 22 |A heading that is too lon…
 text 392 470 460 sans regular 22 |3 rows
 area 0 494 480 496 ink 3
-text 22 532 82 sans regular 22 |Row 3
-text 403 532 460 sans regular 22 |Value
-area 0 550 480 552 ink 1
-text 22 588 83 sans regular 22 |Row 4
-text 403 588 460 sans regular 22 |Value
-area 0 606 480 608 ink 1
-text 22 644 82 sans regular 22 |Row 5
-text 403 644 460 sans regular 22 |Value
-area 0 662 480 664 ink 1
-text 22 700 82 sans regular 22 |Row 6
-text 403 700 460 sans regular 22 |Value
-area 0 718 480 720 ink 1
+text 22 540 82 sans regular 22 |Row 3
+text 403 540 460 sans regular 22 |Value
+area 0 566 480 568 ink 1
+text 22 612 83 sans regular 22 |Row 4
+text 403 612 460 sans regular 22 |Value
+area 0 638 480 640 ink 1
+text 22 684 82 sans regular 22 |Row 5
+text 403 684 460 sans regular 22 |Value
+area 0 710 480 712 ink 1
 area 0 728 480 730 ink 3
-text 213 774 269 sans regular 22 |1 of 6
+text 213 774 269 sans regular 22 |1 of 7
 text 401 774 460 sans regular 22 |Next ›
 tap 0 0 160 63 tab 0
 tap 160 0 320 63 tab 1
@@ -53,8 +50,7 @@ tap 0 120 480 206 item 0
 tap 240 206 480 265 detail, item 1
 tap 0 265 480 351 item 1
 tap 0 351 480 437 item 2
-tap 0 496 480 552 item 3
-tap 0 552 480 608 item 4
-tap 0 608 480 664 item 5
-tap 0 664 480 720 item 6
-tap 240 728 480 800 next, item 7
+tap 0 496 480 568 item 3
+tap 0 568 480 640 item 4
+tap 0 640 480 712 item 5
+tap 240 728 480 800 next, item 6

@@ -19,6 +19,8 @@ using Room = ScreenText::Room;
 // The words of a foot.
 constexpr std::string_view kEarlierLabel = "\xE2\x80\xB9 Previous";
 constexpr std::string_view kLaterLabel = "Next \xE2\x80\xBA";
+// The mark of a row that opens a list or a page: U+203A.
+constexpr std::string_view kOpensMark = "\xE2\x80\xBA";
 
 // The height of the room for a row's lines of text, and of that with the row's
 // bar.
@@ -30,6 +32,12 @@ std::int32_t BarredHeight(const PageLook& look, const PageRow& row) noexcept {
 // The height of everything in a row between the spaces above and below.
 std::int32_t ContentHeight(const PageLook& look, const PageRow& row) noexcept {
   return BarredHeight(look, row) + (row.Slider() != nullptr ? look.aboveKnob + look.knobHeight : 0);
+}
+
+// The height of a row, with the line under it.
+std::int32_t RowHeight(const PageLook& look, const PageRow& row) noexcept {
+  const std::int32_t height = ContentHeight(look, row) + (2 * look.rowPad) + look.thin;
+  return row.touch ? std::max(height, look.touchRow) : height;
 }
 
 // The column `which` of the `count` that a page `pageWidth` wide is divided
@@ -91,18 +99,18 @@ TitlePlaces TitlePlaces::OfHeading(const PageLook& look, std::int32_t top, bool 
 
 RowPlaces::RowPlaces(const PageLook& look, const PageRow& row, std::int32_t rowTop) noexcept
     : top(rowTop),
+      bottom(top + RowHeight(look, row)),
+      lineTop(bottom - look.thin),
+      contentHeight(ContentHeight(look, row)),
+      contentTop(top + ((lineTop - top - contentHeight) / 2)),
       // The row's lines are in the middle of the room for them, and so is the
       // value.
-      labelTop(top + look.rowPad + (((row.RoomLines() - row.TextLines()) * look.text) / 2)),
+      labelTop(contentTop + (((row.RoomLines() - row.TextLines()) * look.text) / 2)),
       secondTop(labelTop + look.text),
       thirdTop(row.second.empty() ? secondTop : secondTop + look.text),
-      valueTop(top + look.rowPad + ((TextHeight(look, row) - look.text) / 2)),
-      barTop(top + look.rowPad + TextHeight(look, row) + look.aboveBar),
-      knobTop(top + look.rowPad + BarredHeight(look, row) + look.aboveKnob),
-      contentTop(top + look.rowPad),
-      contentHeight(ContentHeight(look, row)),
-      lineTop(contentTop + contentHeight + look.rowPad),
-      bottom(lineTop + look.thin) {}
+      valueTop(contentTop + ((TextHeight(look, row) - look.text) / 2)),
+      barTop(contentTop + TextHeight(look, row) + look.aboveBar),
+      knobTop(contentTop + BarredHeight(look, row) + look.aboveKnob) {}
 
 BarPlaces::BarPlaces(const PageLook& look, std::uint8_t percent, ScreenText::Room across, std::int32_t top) noexcept {
   const std::int32_t width = across.right - across.left;
@@ -239,13 +247,27 @@ std::int32_t PageParts::PlaceRow(const PageRow& row, std::int32_t top, bool mark
   const RowPlaces places(look_, row, top);
   PartSpots::Row spot{.top = static_cast<std::int16_t>(places.top), .bottom = static_cast<std::int16_t>(places.bottom)};
   const Room across = look_.across.InBand(panel_, places.contentTop, places.contentHeight);
-  // The value at the right, and the label in the room before it.
+  // The mark at the right, the value before it, and the label in the room before
+  // both.
+  const ScreenText::Style& labelStyle = row.bold ? look_.styles.bold : look_.styles.plain;
   Room room = across;
-  if (!row.value.empty()) {
-    const Room value = text_.Place(panel_, row.value, look_.styles.plain, across, places.valueTop, Align::kRight);
-    room.right = std::max<std::int32_t>(value.left - look_.besideValue, room.left);
-  }
   room.left += static_cast<std::int32_t>(std::min(row.indent, PageRow::kMostIndent)) * look_.indent;
+  if (row.opens) {
+    const Room mark = text_.Place(panel_, kOpensMark, look_.styles.plain, room, places.valueTop, Align::kRight);
+    room.right = std::max(mark.left - (row.value.empty() ? look_.besideValue : look_.besideOpens), room.left);
+  }
+  if (!row.value.empty()) {
+    // A value longer than half of the room is cut short where the label would
+    // otherwise be, and leaves the label half of the room at the most.
+    const std::int32_t middle = room.left + ((room.right - room.left) / 2);
+    Room valueRoom{.left = middle, .right = room.right};
+    if (text_.Width(row.value, look_.styles.plain) > valueRoom.right - valueRoom.left) {
+      valueRoom.left = std::min(middle, room.left + text_.Width(row.label, labelStyle) + look_.besideValue);
+    }
+    const Room value =
+        text_.PlaceShortened(panel_, row.value, look_.styles.plain, valueRoom, places.valueTop, Align::kRight);
+    room.right = std::max(value.left - look_.besideValue, room.left);
+  }
   if (row.picture) {
     const PicturePlaces picture(look_, row, room.left, places.contentTop);
     const RowPictureSize size = row.picture->size;
@@ -258,7 +280,7 @@ std::int32_t PageParts::PlaceRow(const PageRow& row, std::int32_t top, bool mark
     }
     room.left = std::min(picture.textLeft, room.right);
   }
-  text_.PlaceShortened(panel_, row.label, row.bold ? look_.styles.bold : look_.styles.plain, room, places.labelTop);
+  text_.PlaceShortened(panel_, row.label, labelStyle, room, places.labelTop);
   if (row.TextLines() > 1) {
     // Only a row that needs the italic asks for it, so that a menu without one
     // holds no face for it. Its baseline is where the regular's would be.

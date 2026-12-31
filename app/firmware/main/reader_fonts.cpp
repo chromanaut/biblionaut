@@ -383,13 +383,7 @@ struct Misses {
   }
 };
 
-class ReaderFonts final : public ui::GlyphPanel::GlyphSource,
-                          public font_tool::RunFaces::Worker
-#ifdef BN_BOOK_SHAPING
-    ,
-                          public font_tool::BookFonts::Worker
-#endif
-{
+class ReaderFonts final : public ui::GlyphPanel::GlyphSource, public font_tool::RunFaces::Worker {
  public:
   void Load(font_tool::PageGlyphs&) noexcept override {
     if (ReaderFontPolicy().card) {
@@ -960,7 +954,8 @@ class ReaderFonts final : public ui::GlyphPanel::GlyphSource,
    private:
     const esp_partition_t* partition_ = nullptr;
   } sources_;
-  struct BookMemory {
+  struct BookMemory final : public font_tool::BookFonts::Worker {
+    ReaderFonts& owner;
 #ifdef BN_COMPACT_BOOK_FONTS
     std::span<std::uint8_t> files, pictures;
 #else
@@ -968,58 +963,58 @@ class ReaderFonts final : public ui::GlyphPanel::GlyphSource,
     std::array<std::uint8_t, 256 * 1024> pictures{};
 #endif
     font_tool::BookFonts fonts;
-    explicit BookMemory(ReaderFonts& owner) : fonts(owner, hw::SystemStorage(), files, pictures) {}
+    explicit BookMemory(ReaderFonts& reader) : owner(reader), fonts(*this, hw::SystemStorage(), files, pictures) {}
+
+    bool OpenCommon(draw::BuiltinFace& file, core::ByteMap&) noexcept override {
+      return owner.flash_.OpenFile(file, {{ draw::FaceRole::kSans }}, font_tool::RunFaces::Access::kFile).has_value();
+    }
+    void Execute(font_tool::BookFonts& job) noexcept override {
+      if (!owner.workspace_ || owner.request_ || !owner.PrepareWorker()) {
+        return;
+      }
+      Counts counts;
+      owner.request_ = &job;
+      owner.RunWorker(owner.workspace_, counts, nullptr);
+      owner.request_ = nullptr;
+#ifdef BN_COMPACT_BOOK_FONTS
+      owner.SpareInk().Offer({});
+#endif
+    }
+#ifdef BN_COMPACT_BOOK_FONTS
+    void OfferGlyphSpace(std::size_t placements) noexcept override {
+      owner.shapingSwitcher_->OfferGlyphSpace(placements);
+    }
+#endif
+
+    using Loader = font_tool::BookFonts::Loader;
+    static_assert(sizeof(Loader) <= 64 * 1024);
+    Loader* BorrowLoader() noexcept override {
+      if (owner.workspace_ && owner.PrepareWorker() && owner.workspace_->Empty()) {
+        openStart_ = Now();
+        loading_ = reader::MakeIn<Loader>(owner.workspace_);
+      }
+      return loading_.get();
+    }
+    void ReleaseLoader() noexcept override {
+      loading_.reset();
+      if (owner.stream_) {
+        std::array<char, 112> line{};
+        std::snprintf(line.data(), line.size(), "book fonts: faces %u flash_bytes %u open_us %u",
+                      static_cast<unsigned>(fonts.FaceCount()), static_cast<unsigned>(fonts.FlashBytes()),
+                      static_cast<unsigned>(Now() - openStart_));
+        owner.stream_->SendText(line.data());
+      }
+    }
+
+   private:
+    reader::WorkspacePtr<Loader> loading_;
+    std::uint64_t openStart_ = 0;
   };
   std::unique_ptr<BookMemory> embedded_;
   font_tool::BookFonts* request_ = nullptr;
 #ifdef BN_COMPACT_BOOK_FONTS
   reader::ScreenSwitcher* shapingSwitcher_ = nullptr;
 #endif
-
- public:
-  bool OpenCommon(draw::BuiltinFace& file, core::ByteMap&) noexcept override {
-    return flash_.OpenFile(file, {{ draw::FaceRole::kSans }}, font_tool::RunFaces::Access::kFile).has_value();
-  }
-  void Execute(font_tool::BookFonts& job) noexcept override {
-    if (!workspace_ || request_ || !PrepareWorker()) {
-      return;
-    }
-    Counts counts;
-    request_ = &job;
-    RunWorker(workspace_, counts, nullptr);
-    request_ = nullptr;
-#ifdef BN_COMPACT_BOOK_FONTS
-    SpareInk().Offer({});
-#endif
-  }
-#ifdef BN_COMPACT_BOOK_FONTS
-  void OfferGlyphSpace(std::size_t placements) noexcept override { shapingSwitcher_->OfferGlyphSpace(placements); }
-#endif
-
-  using Loader = font_tool::BookFonts::Loader;
-  static_assert(sizeof(Loader) <= 64 * 1024);
-  Loader* BorrowLoader() noexcept override {
-    if (workspace_ && PrepareWorker() && workspace_->Empty()) {
-      openStart_ = Now();
-      loading_ = reader::MakeIn<Loader>(workspace_);
-    }
-    return loading_.get();
-  }
-  void ReleaseLoader() noexcept override {
-    loading_.reset();
-    if (stream_) {
-      const auto& fonts = embedded_->fonts;
-      std::array<char, 112> line{};
-      std::snprintf(line.data(), line.size(), "book fonts: faces %u flash_bytes %u open_us %u",
-                    static_cast<unsigned>(fonts.FaceCount()), static_cast<unsigned>(fonts.FlashBytes()),
-                    static_cast<unsigned>(Now() - openStart_));
-      stream_->SendText(line.data());
-    }
-  }
-
- private:
-  reader::WorkspacePtr<Loader> loading_;
-  std::uint64_t openStart_ = 0;
 #endif
 
   bool PrepareWorker() noexcept {

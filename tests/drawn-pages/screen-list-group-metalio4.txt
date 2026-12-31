@@ -1,5 +1,5 @@
 screen list-group --device metalio4 --margin 8 --size 30
-image screen-list-group-metalio4.png: 480x800, metalio4, margin 8, 4 levels: glyphs 198, checksum 577878e1
+image screen-list-group-metalio4.png: 480x800, metalio4, margin 8, 4 levels: glyphs 173, checksum 22f11602
 text 20 35 371 sans bold 26 |Go on with the book t…
 text 413 35 460 sans regular 22 |Back
 area 411 39 460 41 ink 3
@@ -9,53 +9,45 @@ text 19 87 358 sans bold 22 |A heading that is too lon…
 text 392 87 460 sans regular 22 |3 rows
 area 0 111 480 113 ink 3
 area 0 111 480 114 ink 3
-area 0 111 3 169 ink 3
-area 477 111 480 169 ink 3
-text 22 149 82 sans regular 22 |Row 8
-text 403 149 460 sans regular 22 |Value
-area 0 166 480 169 ink 3
-area 0 167 480 169 ink 1
-text 22 205 82 sans regular 22 |Row 9
-text 403 205 460 sans regular 22 |Value
-area 0 223 480 225 ink 1
-text 22 261 95 sans regular 22 |Row 10
-text 403 261 460 sans regular 22 |Value
-area 0 279 480 281 ink 1
-text 22 317 91 sans regular 22 |Row 11
-text 403 317 460 sans regular 22 |Value
-area 0 335 480 337 ink 1
-text 22 373 95 sans regular 22 |Row 12
+area 0 111 3 185 ink 3
+area 477 111 480 185 ink 3
+text 22 157 82 sans regular 22 |Row 7
+text 403 157 460 sans regular 22 |Value
+area 0 182 480 185 ink 3
+area 0 183 480 185 ink 1
+text 22 229 82 sans regular 22 |Row 8
+text 403 229 460 sans regular 22 |Value
+area 0 255 480 257 ink 1
+text 22 301 82 sans regular 22 |Row 9
+text 403 301 460 sans regular 22 |Value
+area 0 327 480 329 ink 1
+text 22 373 95 sans regular 22 |Row 10
 text 403 373 460 sans regular 22 |Value
-area 0 391 480 393 ink 1
-text 22 429 95 sans regular 22 |Row 13
-text 403 429 460 sans regular 22 |Value
-area 0 447 480 449 ink 1
-text 22 485 96 sans regular 22 |Row 14
-text 403 485 460 sans regular 22 |Value
-area 0 503 480 505 ink 1
-text 22 541 95 sans regular 22 |Row 15
-text 403 541 460 sans regular 22 |Value
-area 0 559 480 561 ink 1
-text 22 597 95 sans regular 22 |Row 16
-text 403 597 460 sans regular 22 |Value
+area 0 399 480 401 ink 1
+text 22 445 91 sans regular 22 |Row 11
+text 403 445 460 sans regular 22 |Value
+area 0 471 480 473 ink 1
+text 22 517 95 sans regular 22 |Row 12
+text 403 517 460 sans regular 22 |Value
+area 0 543 480 545 ink 1
+text 22 589 95 sans regular 22 |Row 13
+text 403 589 460 sans regular 22 |Value
 area 0 615 480 617 ink 1
-text 22 653 95 sans regular 22 |Row 17
-text 403 653 460 sans regular 22 |Value
-area 0 671 480 673 ink 1
+text 22 661 96 sans regular 22 |Row 14
+text 403 661 460 sans regular 22 |Value
+area 0 687 480 689 ink 1
 area 0 728 480 730 ink 3
 text 20 774 121 sans regular 22 |‹ Previous
-text 212 774 269 sans regular 22 |2 of 5
+text 212 774 269 sans regular 22 |2 of 7
 text 401 774 460 sans regular 22 |Next ›
 tap 240 0 480 57 back
-tap 0 113 480 169 item 8
-tap 0 169 480 225 item 9
-tap 0 225 480 281 item 10
-tap 0 281 480 337 item 11
-tap 0 337 480 393 item 12
-tap 0 393 480 449 item 13
-tap 0 449 480 505 item 14
-tap 0 505 480 561 item 15
-tap 0 561 480 617 item 16
-tap 0 617 480 673 item 17
+tap 0 113 480 185 item 7
+tap 0 185 480 257 item 8
+tap 0 257 480 329 item 9
+tap 0 329 480 401 item 10
+tap 0 401 480 473 item 11
+tap 0 473 480 545 item 12
+tap 0 545 480 617 item 13
+tap 0 617 480 689 item 14
 tap 0 728 240 800 previous, item 0
-tap 240 728 480 800 next, item 18
+tap 240 728 480 800 next, item 15

@@ -19,7 +19,6 @@ The device's settings are not the menu's own: it shows them as `DeviceMenu` stat
 - **Turn light on** or **Turn light off** switches the front light and returns to the book.
   Like Light, this action appears only on devices whose front light the firmware drives.
 - **Vibration**, on a device with a vibration motor that the firmware drives: On or Off ([The vibration](#the-vibration)).
-- **Date and time** sets the [local clock](#date-and-time) on devices that have one.
 - **Reading statistics** shows how long the reader has read and estimates how much time remains ([Reading statistics](#reading-statistics)).
 - **Daily reading** shows a week of reading, a 30-day history and a time goal when the [clock](wall-clock.md) has a date.
 - **About**: the version, the commit, the device and the credits ([About](#about)).
@@ -29,9 +28,12 @@ The device's settings are not the menu's own: it shows them as `DeviceMenu` stat
   Choosing it closes the menu and asks the application to put the device to sleep.
   If the application cannot confirm battery power, it returns to the book.
   The reader can choose Sleep again after unplugging USB.
+- **Date and time** sets the [local clock](#date-and-time) on devices that have one.
+  It is the last item, because it is rarely used.
 
-The top list shows what is in force on a second line under each name: "Serif, medium, left" under Text, "The book's cover" under Sleep screen, "55" under Light, and "On" under Vibration.
-An item that opens a list or a page has `›` at the right of its row.
+The top list shows what is in force at the right of each name: "Serif, medium, left" beside Text, "The book's cover" beside Sleep screen, "55" beside Light, and "On" beside Vibration.
+So every row has one line, and all of them are as high as each other.
+An item that opens a list or a page has `›` at the right end of its row.
 A list of options opens with its mark on the option in force.
 
 ## Date and time
@@ -43,7 +45,7 @@ Tap a number or mark it and press Select.
 The hour runs from 00 to 23.
 Changing the month or year moves the day to the last day of the new month if necessary.
 
-Check the local date and time under **Set clock**.
+Check the local date and time beside **Set clock**.
 The values stay still while you edit them.
 Choose **Set clock** at the start of the minute to set the seconds to zero.
 The menu returns to **Date and time** and shows **Clock set**.
@@ -52,6 +54,7 @@ Back from the editor discards your changes.
 
 **Not set** means the clock has no reliable time.
 The editor starts at the earliest whole minute the firmware accepts.
+While **Set clock** shows **Not set**, or why it failed, the rows above it show the time that it would set.
 If you choose an earlier time, the last row shows that limit and you must change the date or time before saving.
 **No answer** means the clock did not respond.
 **Save failed** means the clock responded but did not keep the time.
@@ -301,7 +304,8 @@ Every board's firmware has the same credits.
 The list does not replace the notices that the licenses require: it leaves out the fonts, which the firmware cannot identify, each file's own copyright years, and all of picolibc's terms but the main ones.
 Each firmware build writes the full notices in a file beside the firmware ([The notices](building.md#the-notices)).
 
-About comes before Books, so one press of Up from the first row still reaches Books on a device with buttons and no Sleep row.
+About comes before Books, so one press of Up from the first row reaches Books on a device with no clock and no Sleep row, such as the X4.
+On an X3, which has a clock, the first press reaches Date and time and the second reaches Books.
 
 `cmake/write_version.cmake` reads the commit at every build, not when CMake configures it, so the hash stays correct after a commit, a pull or an edit.
 The script rewrites its header only when the version changes, and only `reader/src/version.cpp` includes that header, so a new commit recompiles one file.
@@ -380,7 +384,8 @@ The tests check the following behavior.
 - A single available typeface leaves no alternative on its row.
 - Reading statistics groups the three sets of totals, shows when it is learning the speed and distinguishes missing progress from the end of the book.
 - Choosing Books closes the menu and requests the library.
-- One press of Up from the first row reaches Books.
+- One press of Up from the first row reaches Books on a device without a clock.
+- Date and time comes last, after Sleep, and keeps the mark when setting the clock adds Daily reading above it.
 - About shows the version, the commit, the device and both headings, and the rows about the build and the device ignore select and taps.
 - Select on the row of an included project opens its license text, which has lines once it is drawn; both pairs of buttons turn its pages, select does nothing in it, and Back returns to the project's row.
 - A tap on such a row opens the text, taps on the foot turn its pages, a tap on the text does nothing, and the row of a project under "With thanks to" opens nothing.
@@ -388,7 +393,7 @@ The tests check the following behavior.
 - Contents appears first for books with a table of contents and stays in place while the menu is open.
 - The contents list marks the current entry without reading a label, shows each entry's depth and closes only if a selection leads to a page.
 - Turning a page of five thousand entries visits only the entries that it shows.
-- The menu declares as single-line lists exactly those whose rows have no second line.
+- The menu declares as single-line lists exactly those whose rows have no second line, no bar, no heading and no figure.
 - Back closes the top list and the menu action closes any list.
 - The menu ignores and logs swipes that started on the reading page.
 - A swipe from the left edge leaves a page of controls, and the menu logs it.

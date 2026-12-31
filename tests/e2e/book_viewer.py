@@ -702,8 +702,8 @@ def main() -> int:
         # On the X3, change January to February, set the clock, then read it
         # back through the menu. The simulated clock runs between presses.
         shutil.copytree(work / "card", work / "clock-card")
-        clock_buttons = ["confirm", "up", "up", "up", "up", "up", "confirm", "down", "confirm", "down", "confirm",
-                         "up", "up", "confirm", "confirm", "down", "confirm"]
+        clock_buttons = ["confirm", "up", "confirm", "down", "confirm", "down", "confirm", "up", "up", "confirm",
+                         "confirm", "down", "confirm"]
         for apart in (1500, 5000, 20000):
             presses = ",".join(f"{apart * (step + 1)}:{button}" for step, button in enumerate(clock_buttons))
             done = run_viewer(app, apart * (len(clock_buttons) + 1), work / "clock-card", image, BN_DEVICE="x3",
@@ -750,10 +750,11 @@ def main() -> int:
                f"a touch on Back did not close the menu: {touch_lines}")
 
         # Give the T5 a date on battery. The desktop's Up wraps to the last
-        # action, Sleep. Wake after the sleep screen and compare the pages.
+        # item, Date and time, and a second one reaches Sleep. Wake after the
+        # sleep screen and compare the pages.
         for apart in (1500, 5000, 20000):
             presses = (f"{apart}:touch/900/500,{2 * apart}:drag/500/30/500/400,"
-                       f"{3 * apart}:up,{3 * apart + 200}:confirm,{4 * apart}:power:800")
+                       f"{3 * apart}:up,{3 * apart + 200}:up,{3 * apart + 400}:confirm,{4 * apart}:power:800")
             done = run_viewer(app, 6 * apart, work / "touch-card", image, BN_DEVICE="t5", BN_ON_BATTERY=1,
                               BN_CLOCK="2028-01-01 09:00:00", BN_SERIAL_OUT=work / "menu-sleep.bin", BN_INPUT=presses)
             expect(done.returncode == 0, f"the T5 sleep run exited with {done.returncode}: {done.stderr!r}")

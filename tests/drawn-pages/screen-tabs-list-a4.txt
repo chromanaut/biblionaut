@@ -1,5 +1,5 @@
 screen tabs-list --device a4 --margin 8 --size 30
-image screen-tabs-list-a4.png: 552x768, a4, margin 8, 4 levels: glyphs 210, checksum c6d0796a
+image screen-tabs-list-a4.png: 552x768, a4, margin 8, 4 levels: glyphs 210, checksum abe59cb7
 area 0 0 184 69 inverted
 text 39 45 151 sans bold 26 |Library
 text 247 45 306 sans regular 26 |Stats
@@ -31,11 +31,11 @@ area 0 505 552 507 ink 1
 text 22 545 406 sans bold 26 |A heading that is too l…
 text 450 545 529 sans regular 26 |3 rows
 area 0 573 552 575 ink 3
-text 25 617 96 sans regular 26 |Row 3
-text 462 617 529 sans regular 26 |Value
-area 0 638 552 640 ink 1
+text 25 626 96 sans regular 26 |Row 3
+text 462 626 529 sans regular 26 |Value
+area 0 657 552 659 ink 1
 area 0 685 552 687 ink 3
-text 244 738 310 sans regular 26 |1 of 7
+text 244 738 310 sans regular 26 |1 of 9
 text 459 738 529 sans regular 26 |Next ›
 tap 0 0 184 72 tab 0
 tap 184 0 368 72 tab 1
@@ -44,5 +44,5 @@ tap 0 139 552 239 item 0
 tap 276 239 552 307 detail, item 1
 tap 0 307 552 407 item 1
 tap 0 407 552 507 item 2
-tap 0 575 552 640 item 3
+tap 0 575 552 659 item 3
 tap 276 685 552 768 next, item 4

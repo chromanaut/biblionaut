@@ -112,9 +112,9 @@ ScreenText::Room ScreenText::Place(GlyphPanel& panel, std::string_view text, con
   return {.left = pen, .right = reach_};
 }
 
-void ScreenText::PlaceShortened(GlyphPanel& panel, std::string_view text, const Style& style, Room room,
-                                std::int32_t top, Align align) noexcept {
-  static_cast<void>(Place(panel, Shortened(text, style, room.right - room.left), style, room, top, align));
+ScreenText::Room ScreenText::PlaceShortened(GlyphPanel& panel, std::string_view text, const Style& style, Room room,
+                                            std::int32_t top, Align align) noexcept {
+  return Place(panel, Shortened(text, style, room.right - room.left), style, room, top, align);
 }
 
 std::int32_t ScreenText::PlaceLines(GlyphPanel& panel, std::string_view text, const Style& style, Room room,

@@ -47,7 +47,11 @@ PageLook::PageLook(const Styles& pageStyles, std::int32_t pageWidth, std::int32_
       besideDetail(text),
       belowDetail(2 * thin),
       rowPad((text * 2) / 5),
+      // A third higher than a row of one line is otherwise, so that a finger hits it
+      // with ease. A higher row would leave room for fewer rows on a page.
+      touchRow((text * 12) / 5),
       besideValue(text / 2),
+      besideOpens(text / 4),
       indent(text / 2),
       aboveBar(text / 5),
       barHeight(text / 6),

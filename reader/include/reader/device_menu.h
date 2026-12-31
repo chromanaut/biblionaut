@@ -57,13 +57,15 @@ class DeviceMenu final {
   void Entered(std::uint16_t list) noexcept;
 
   // What the lists hold (MenuSource). The screen gives kSettings a title itself.
+  // Every row has one line, with what is in force at its right
+  // (MenuSource::MenuSingleLine()).
   std::string Title(std::uint16_t list) const;
   std::size_t Count(std::uint16_t list) const noexcept;
   ui::MenuItem ItemAt(std::uint16_t list, std::size_t index) const noexcept;
   ui::MenuText TextAt(std::uint16_t list, std::size_t index) const;
-  static constexpr bool SingleLine(std::uint16_t list) noexcept {
-    return Has(list) && list != kSettings && list != ClockMenu::kSetup;
-  }
+  // Whether kSettings has Date and time, which is then its last row. A screen
+  // that shows the settings among its own rows may put that one elsewhere.
+  bool HasClock() const noexcept { return Offers(Setting::kClock); }
   // What select does with the mark on the item `mark`, for the hint over its
   // button.
   std::string_view Verb(std::uint16_t list, std::size_t mark) const noexcept;

@@ -1,5 +1,5 @@
 screen controls --device t5 --margin 8 --size 30 --justify justified
-image screen-controls-t5.png: 540x960, t5, margin 8, 4 levels: glyphs 417, checksum 14ea89a3
+image screen-controls-t5.png: 540x960, t5, margin 8, 4 levels: glyphs 417, checksum 06c7d3b4
 text 24 41 165 sans bold 30 |Controls
 text 461 41 517 sans regular 26 |Back
 area 458 45 517 47 ink 3
@@ -60,19 +60,19 @@ area 86 370 454 372 ink 3
 area 23 387 69 389 ink 3
 area 471 387 517 389 ink 3
 area 0 397 540 399 ink 1
-text 23 441 131 sans regular 26 |Typeface
-text 462 441 517 sans regular 26 |Sans
-area 0 462 540 464 ink 1
-text 7 531 532 serif regular 30 |It is a truth universally acknowl‐
-text 9 572 532 serif regular 30 |edged, that a single man in posses‐
-text 8 613 532 serif regular 30 |sion of a good fortune, must be in
-text 9 654 532 serif regular 30 |want of a wife. However little known
-text 10 695 532 serif regular 30 |the feelings or views of such a man
-text 9 736 532 serif regular 30 |may be on his ﬁrst entering a neigh‐
-text 8 777 532 serif regular 30 |borhood, this truth is so well ﬁxed in
-text 10 818 532 serif regular 30 |the minds of the surrounding fam‐
-text 9 859 532 serif regular 30 |ilies, that he is considered as the
-text 9 900 533 serif regular 30 |rightful property of some one or
+text 23 450 131 sans regular 26 |Typeface
+text 462 450 517 sans regular 26 |Sans
+area 0 481 540 483 ink 1
+text 7 550 532 serif regular 30 |It is a truth universally acknowl‐
+text 9 591 532 serif regular 30 |edged, that a single man in posses‐
+text 8 632 532 serif regular 30 |sion of a good fortune, must be in
+text 9 673 532 serif regular 30 |want of a wife. However little known
+text 10 714 532 serif regular 30 |the feelings or views of such a man
+text 9 755 532 serif regular 30 |may be on his ﬁrst entering a neigh‐
+text 8 796 532 serif regular 30 |borhood, this truth is so well ﬁxed in
+text 10 837 532 serif regular 30 |the minds of the surrounding fam‐
+text 9 878 532 serif regular 30 |ilies, that he is considered as the
+text 9 919 533 serif regular 30 |rightful property of some one or
 tap 270 0 540 67 back
 tap 0 67 78 166 row 0 nothing
 tap 78 67 463 166 row 0 slides
@@ -83,4 +83,4 @@ tap 463 166 540 300 row 1 more
 tap 0 300 78 399 row 2 less
 tap 78 300 463 399 row 2 slides
 tap 463 300 540 399 row 2 nothing
-tap 0 399 540 464 row 3 next choice
+tap 0 399 540 483 row 3 next choice

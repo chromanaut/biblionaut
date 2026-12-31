@@ -10,6 +10,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "clock_fakes.h"
@@ -165,7 +166,7 @@ struct Fixture {
       const bn::ui::MenuText text = menu.ShownText(i);
       std::string row = text.label;
       for (const std::string& more : {text.second, text.value}) {
-        row += more.empty() || more == "\xE2\x80\xBA" ? "" : " / " + more;
+        row += more.empty() ? "" : " / " + more;
       }
       rows.push_back(row);
     }
@@ -301,17 +302,18 @@ TEST(BookMenu, ReadsTheClockOnlyOnEntryAndDiscardsEditsOnBack) {
   LocalClock clock;
   fixture.device.UseWallClock(&clock);
   fixture.menu.Open();
-  EXPECT_EQ(fixture.menu.ShownLabel(2), "Date and time");
+  EXPECT_EQ(fixture.Labels(), (std::vector<std::string>{"Text", "Sleep screen", "Reading statistics", "About", "Books",
+                                                        "Date and time"}));
   EXPECT_EQ(clock.reads, 0);
-  ASSERT_EQ(fixture.Select(2), Took::kChanged);
+  ASSERT_EQ(fixture.Select(5), Took::kChanged);
   EXPECT_EQ(fixture.menu.ShownTitle(), "Date and time");
-  EXPECT_EQ(fixture.menu.ShownText(5).second, "2028-02-29 23:59");
+  EXPECT_EQ(fixture.menu.ShownText(5).value, "2028-02-29 23:59");
   ASSERT_EQ(fixture.Select(0), Took::kChanged);
   EXPECT_EQ(fixture.menu.ShownMark(), 1U);
   EXPECT_EQ(fixture.menu.ShownLabel(0), "2027");
   EXPECT_EQ(fixture.menu.ShownLabel(fixture.menu.ShownCount() - 1), "2099");
   fixture.Select(1);  // 2029, no February 29.
-  EXPECT_EQ(fixture.menu.ShownText(5).second, "2029-02-28 23:59");
+  EXPECT_EQ(fixture.menu.ShownText(5).value, "2029-02-28 23:59");
   fixture.Select(2);
   EXPECT_EQ(fixture.menu.ShownCount(), 28U);
   fixture.Press(Action::kBack);
@@ -319,7 +321,7 @@ TEST(BookMenu, ReadsTheClockOnlyOnEntryAndDiscardsEditsOnBack) {
   EXPECT_EQ(clock.reads, 1);
   EXPECT_EQ(clock.writes, 0);
   fixture.Select(0);
-  EXPECT_EQ(fixture.menu.ShownText(5).second, "2028-02-29 23:59");
+  EXPECT_EQ(fixture.menu.ShownText(5).value, "2028-02-29 23:59");
   EXPECT_EQ(clock.reads, 2);
 }
 
@@ -329,9 +331,9 @@ TEST(BookMenu, SetsAnUnsetClockOnlyOnConfirmationAndUsesTheFirstAllowedMinute) {
   clock.now = std::unexpected(LocalClock::Status::kNotSet);
   fixture.device.UseWallClock(&clock);
   fixture.menu.Open();
-  fixture.Select(2);
-  EXPECT_EQ(fixture.menu.ShownText(5).value, "Not set");
-  EXPECT_EQ(fixture.menu.ShownText(5).second, "2027-01-01 00:00");
+  fixture.Select(5);
+  EXPECT_EQ(fixture.Rows(), (std::vector<std::string>{"Year / 2027", "Month / 01", "Day / 01", "Hour (24-hour) / 00",
+                                                      "Minute / 00", "Set clock / Not set"}));
   fixture.Select(1);  // Month
   EXPECT_EQ(fixture.menu.ShownCount(), 12U);
   fixture.Select(3);  // April
@@ -345,14 +347,15 @@ TEST(BookMenu, SetsAnUnsetClockOnlyOnConfirmationAndUsesTheFirstAllowedMinute) {
   fixture.Select(1);  // Minute
   EXPECT_EQ(fixture.menu.ShownCount(), 60U);
   fixture.Select(5);
-  EXPECT_EQ(fixture.menu.ShownText(5).second, "2027-04-30 14:05");
+  EXPECT_EQ(fixture.Rows(), (std::vector<std::string>{"Year / 2027", "Month / 04", "Day / 30", "Hour (24-hour) / 14",
+                                                      "Minute / 05", "Set clock / Not set"}));
   EXPECT_EQ(clock.writes, 0);
   fixture.Select(1);
   EXPECT_EQ(clock.writes, 1);
   ASSERT_TRUE(clock.now);
   EXPECT_EQ(*clock.now, (bn::core::DateTime{.year = 2027, .month = 4, .day = 30, .hour = 14, .minute = 5}));
   EXPECT_EQ(fixture.menu.ShownTitle(), "Menu");
-  EXPECT_EQ(fixture.menu.ShownText(2).value, "Clock set");
+  EXPECT_EQ(fixture.menu.ShownText(5).value, "Clock set");
   EXPECT_FALSE(fixture.device.Chosen());
 }
 
@@ -362,13 +365,13 @@ TEST(BookMenu, RejectsEarlierTimesAndKeepsTheDraftForRetry) {
   clock.earliest = {.year = 2028, .month = 2, .day = 29, .hour = 23, .minute = 58, .second = 1};
   fixture.device.UseWallClock(&clock);
   fixture.menu.Open();
-  fixture.Select(2);
+  fixture.Select(5);
   fixture.Select(4);
   EXPECT_EQ(fixture.menu.ShownMark(), 59U);
   fixture.Select(1);                             // Wrap to minute zero.
   EXPECT_EQ(fixture.Select(1), Took::kNothing);  // Try to set 23:00.
   EXPECT_EQ(clock.writes, 0);
-  EXPECT_EQ(fixture.menu.ShownText(5).second, "Earliest 2028-02-29 23:59");
+  EXPECT_EQ(fixture.menu.ShownText(5).value, "Earliest 2028-02-29 23:59");
   fixture.Press(Action::kPrevious);
   fixture.Select(0);
   fixture.Press(Action::kPrevious);
@@ -381,8 +384,8 @@ TEST(BookMenu, RejectsEarlierTimesAndKeepsTheDraftForRetry) {
   EXPECT_EQ(fixture.menu.ShownText(5).value, "No answer");
   clock.result = LocalClock::Status::kNotSet;
   fixture.Select(0);
-  EXPECT_EQ(fixture.menu.ShownText(5).value, "Save failed");
-  EXPECT_EQ(fixture.menu.ShownText(5).second, "2028-02-29 23:59");
+  EXPECT_EQ(fixture.Rows(), (std::vector<std::string>{"Year / 2028", "Month / 02", "Day / 29", "Hour (24-hour) / 23",
+                                                      "Minute / 59", "Set clock / Save failed"}));
   clock.result = LocalClock::Status::kOk;
   fixture.Select(0);
   EXPECT_EQ(clock.writes, 4);
@@ -404,7 +407,7 @@ TEST(BookMenu, CanSetTheClockEntirelyByTouch) {
     ASSERT_LT(row, parts.count);
     EXPECT_EQ(fixture.menu.Take(TouchAt(200, parts.rows[row].top + 4)), Took::kChanged);
   };
-  tap(2);
+  tap(5);
   EXPECT_EQ(fixture.menu.ShownText(5).value, "No answer");
   tap(4);
   EXPECT_EQ(fixture.menu.ShownTitle(), "Minute");
@@ -415,6 +418,31 @@ TEST(BookMenu, CanSetTheClockEntirelyByTouch) {
   ASSERT_TRUE(clock.now);
   EXPECT_EQ(clock.now->minute, 3);
   EXPECT_EQ(fixture.menu.ShownTitle(), "Menu");
+}
+
+TEST(BookMenu, HasDateAndTimeLastAndKeepsTheMarkOnItWhenSettingTheClockAddsDailyReading) {
+  Fixture fixture;
+  LocalClock clock;
+  clock.now = std::unexpected(LocalClock::Status::kNotSet);
+  fixture.device.UseWallClock(&clock);
+  fixture.device.UseLight(&fixture.light);
+  fixture.menu.OfferSleep(true);
+  fixture.menu.Open();
+  std::vector<std::string> labels = {"Text",  "Sleep screen", "Light", "Turn light on", "Reading statistics",
+                                     "About", "Books",        "Sleep", "Date and time"};
+  EXPECT_EQ(fixture.Labels(), labels);
+  EXPECT_EQ(fixture.Press(Action::kPrevious), Took::kChanged);
+  EXPECT_EQ(fixture.menu.ShownMark(), 8U);
+  ASSERT_EQ(fixture.Select(0), Took::kChanged);
+  ASSERT_EQ(fixture.menu.ShownTitle(), "Date and time");
+  // The date is known once the clock is set.
+  fixture.owner.today = {.timeUs = 600'000'000, .number = 9000};
+  ASSERT_EQ(fixture.Select(5), Took::kChanged);
+  labels.insert(labels.begin() + 5, "Daily reading");
+  EXPECT_EQ(fixture.Labels(), labels);
+  EXPECT_EQ(fixture.menu.ShownMark(), 9U);
+  EXPECT_EQ(fixture.menu.ShownText(9).value, "Clock set");
+  EXPECT_TRUE(fixture.owner.calls.empty());
 }
 
 TEST(BookMenu, ShowsInItsTopListWhatTheReaderChose) {
@@ -1473,15 +1501,36 @@ TEST(BookMenu, SaysWhichOfItsListsHaveOneLineToARow) {
   fixture.device.UseHaptics(&fixture.haptics);
   fixture.menu.Open();
   const bn::ui::MenuSource& lists = fixture.menu.TheMenu().Source();
-  for (const std::uint16_t list : {std::uint16_t{BookMenu::kTop}, std::uint16_t{BookMenu::kContents},
-                                   std::uint16_t{BookMenu::kStatistics}, std::uint16_t{BookMenu::kAbout},
-                                   std::uint16_t{DeviceMenu::kSleepScreens}, std::uint16_t{DeviceMenu::kVibration}}) {
+  for (const std::uint16_t list :
+       {std::uint16_t{BookMenu::kTop}, std::uint16_t{BookMenu::kContents}, std::uint16_t{BookMenu::kStatistics},
+        std::uint16_t{BookMenu::kAbout}, std::uint16_t{DeviceMenu::kSettings}, std::uint16_t{DeviceMenu::kSleepScreens},
+        std::uint16_t{DeviceMenu::kVibration}}) {
     bool single = true;
     for (std::size_t index = 0; index < lists.MenuCount(list); ++index) {
       const auto item = lists.MenuItemAt(list, index);
-      single = single && !item.second && !item.heading && !item.bar;
+      single = single && !item.second && !item.heading && !item.bar && !item.figure;
     }
     EXPECT_EQ(lists.MenuSingleLine(list), single) << lists.MenuTitle(list);
+  }
+}
+
+TEST(BookMenu, ShowsAFigureInEachRowOfItsStatisticsThatOpensNoList) {
+  Fixture fixture;
+  fixture.owner.today = {.timeUs = 600'000'000, .number = 9000};
+  fixture.menu.Open();
+  const bn::ui::MenuSource& lists = fixture.menu.TheMenu().Source();
+  // Manage statistics; the goal and the last 30 days; and nothing.
+  for (const auto& [list, openings] : std::vector<std::pair<std::uint16_t, std::size_t>>{
+           {BookMenu::kStatistics, 1}, {BookMenu::kDaily, 2}, {BookMenu::kHistory, 0}}) {
+    std::size_t opening = 0;
+    for (std::size_t index = 0; index < lists.MenuCount(list); ++index) {
+      const auto item = lists.MenuItemAt(list, index);
+      const bool opens = item.kind == bn::ui::MenuItem::Kind::kList;
+      EXPECT_EQ(item.figure, !opens) << lists.MenuTextAt(list, index).label;
+      EXPECT_EQ(lists.MenuTextAt(list, index).opens, opens) << lists.MenuTextAt(list, index).label;
+      opening += opens ? 1U : 0U;
+    }
+    EXPECT_EQ(opening, openings) << lists.MenuTitle(list);
   }
 }
 

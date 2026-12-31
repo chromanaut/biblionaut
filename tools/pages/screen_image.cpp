@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <initializer_list>
 #include <optional>
 #include <span>
 #include <string>
@@ -353,49 +354,42 @@ void DrawContents(const Drawing& drawing) {
   DrawMenu(drawing, kActions);
 }
 
-// Date and time is the last device setting, just before Reading statistics.
+// Date and time, the last item on a device with a clock.
 void DrawClock(const Drawing& drawing) {
-  constexpr std::array<Action, 5> kActions = {Action::kPrevious, Action::kPrevious, Action::kPrevious,
-                                              Action::kPrevious, Action::kSelect};
+  constexpr std::array<Action, 2> kActions = {Action::kPrevious, Action::kSelect};
   DrawMenu(drawing, kActions);
 }
 
-// Reading statistics, two items before Books, the last item here.
-void DrawStatistics(const Drawing& drawing) {
-  constexpr std::array<Action, 4> kActions = {Action::kPrevious, Action::kPrevious, Action::kPrevious, Action::kSelect};
-  DrawMenu(drawing, kActions);
+// Opens the item `before` items before Books, going back from the first item
+// around the list, and then does `then`. Only Date and time comes after Books here.
+std::vector<Action> OpenBeforeBooks(const Drawing& drawing, std::size_t before,
+                                    std::initializer_list<Action> then = {}) {
+  std::vector<Action> actions(before + (drawing.source.wallClock ? 2U : 1U), Action::kPrevious);
+  actions.push_back(Action::kSelect);
+  actions.insert(actions.end(), then);
+  return actions;
 }
+
+// Reading statistics, two items before Books.
+void DrawStatistics(const Drawing& drawing) { DrawMenu(drawing, OpenBeforeBooks(drawing, 2)); }
 
 // Wrap to the last item to show the second page of each list.
-void DrawLifetime(const Drawing& drawing) {
-  constexpr std::array<Action, 5> kActions = {Action::kPrevious, Action::kPrevious, Action::kPrevious, Action::kSelect,
-                                              Action::kPrevious};
-  DrawMenu(drawing, kActions);
-}
+void DrawLifetime(const Drawing& drawing) { DrawMenu(drawing, OpenBeforeBooks(drawing, 2, {Action::kPrevious})); }
 
-void DrawStreaks(const Drawing& drawing) {
-  constexpr std::array<Action, 5> kActions = {Action::kPrevious, Action::kPrevious, Action::kPrevious, Action::kSelect,
-                                              Action::kPrevious};
-  DrawMenu(drawing, kActions, true);
-}
+void DrawStreaks(const Drawing& drawing) { DrawMenu(drawing, OpenBeforeBooks(drawing, 2, {Action::kPrevious}), true); }
 
 void DrawReset(const Drawing& drawing) {
-  constexpr std::array<Action, 8> kActions = {Action::kPrevious, Action::kPrevious, Action::kPrevious, Action::kSelect,
-                                              Action::kPrevious, Action::kSelect,   Action::kNext,     Action::kSelect};
-  DrawMenu(drawing, kActions);
+  DrawMenu(drawing, OpenBeforeBooks(drawing, 2, {Action::kPrevious, Action::kSelect, Action::kNext, Action::kSelect}));
 }
 
 // About, the item before Books.
-void DrawAbout(const Drawing& drawing) {
-  constexpr std::array<Action, 3> kActions = {Action::kPrevious, Action::kPrevious, Action::kSelect};
-  DrawMenu(drawing, kActions);
-}
+void DrawAbout(const Drawing& drawing) { DrawMenu(drawing, OpenBeforeBooks(drawing, 1)); }
 
 // The license text of ESP-IDF, the first project in the About list, which
 // fills several pages: its first page, or its last if `last`. The rows about the
 // firmware and the device come before the projects.
 void DrawLicense(const Drawing& drawing, bool last) {
-  std::vector<Action> actions = {Action::kPrevious, Action::kPrevious, Action::kSelect};
+  std::vector<Action> actions = OpenBeforeBooks(drawing, 1);
   const std::size_t credits = reader::Acknowledgements().size();
   actions.insert(actions.end(), reader::AboutCount(AboutDeviceOf(drawing)) - credits, Action::kNext);
   actions.push_back(Action::kSelect);
@@ -405,15 +399,10 @@ void DrawLicense(const Drawing& drawing, bool last) {
 }
 
 // Daily reading comes just before About when the clock has a date.
-void DrawDaily(const Drawing& drawing) {
-  constexpr std::array<Action, 4> kActions = {Action::kPrevious, Action::kPrevious, Action::kPrevious, Action::kSelect};
-  DrawMenu(drawing, kActions, true);
-}
+void DrawDaily(const Drawing& drawing) { DrawMenu(drawing, OpenBeforeBooks(drawing, 2), true); }
 
 void DrawHistory(const Drawing& drawing) {
-  constexpr std::array<Action, 6> kActions = {Action::kPrevious, Action::kPrevious, Action::kPrevious,
-                                              Action::kSelect,   Action::kNext,     Action::kSelect};
-  DrawMenu(drawing, kActions, true);
+  DrawMenu(drawing, OpenBeforeBooks(drawing, 2, {Action::kNext, Action::kSelect}), true);
 }
 
 // The Text page, with Size marked: Text, the second item of the top list.
@@ -535,19 +524,22 @@ struct ListRow {
   std::string_view label;
   std::string_view second = "";
   std::string_view value = "";
+  bool opens = false;
   std::size_t indent = 0;
   bool italic = false;
 };
 constexpr ui::MenuItem kOneLine{};
 constexpr ui::MenuItem kTwoLines{.second = true};
+constexpr ui::MenuItem kFigure{.figure = true};
 constexpr ui::MenuItem kInForce{.kind = ui::MenuItem::Kind::kOption, .current = true};
-// Everything that a row can have: a value; a second line, upright and italic;
-// room for a second line without one; texts too long for their room, with and
-// without a value beside them; the option in force, in bold; and nesting, one
-// level and deeper than the drawer indents. Together they fit on a page of each
+// Everything that a row can have: a value, and the mark of a row that opens
+// something; a second line, upright and italic; room for a second line without
+// one; texts too long for their room, with and without a value beside them, and
+// such a value; the option in force, in bold; nesting, one level and deeper than
+// the drawer indents; and a figure, whose row is lower for a finger. Together they fit on a page of each
 // device that the desktop simulates.
 constexpr std::array<ListRow, 7> kEveryRow = {
-    ListRow{.item = kTwoLines, .label = "Two lines", .second = "The second", .value = "Value"},
+    ListRow{.item = kTwoLines, .label = "Two lines", .second = "The second", .value = "Value", .opens = true},
     ListRow{.item = kTwoLines,
             .label = "Two lines, and both of them too long for the row",
             .second = "The second, in italics, runs as far as the value beside it",
@@ -556,8 +548,12 @@ constexpr std::array<ListRow, 7> kEveryRow = {
     ListRow{.item = kTwoLines, .label = "Room for a second line", .value = "New"},
     ListRow{.item = kInForce, .label = "In force, too long to fit before its value", .value = "Value"},
     ListRow{.item = kOneLine, .label = "Too long to fit in a row that has no value at its right"},
-    ListRow{.item = kOneLine, .label = "Nested once", .value = "Value", .indent = 1},
-    ListRow{.item = kOneLine, .label = "Nested deeper", .indent = MenuDrawer::kMostIndent + 1}};
+    ListRow{.item = kOneLine,
+            .label = "Nested once",
+            .value = "A value too long for the room that the label leaves",
+            .opens = true,
+            .indent = 1},
+    ListRow{.item = kFigure, .label = "Nested deeper", .value = "12", .indent = MenuDrawer::kMostIndent + 1}};
 
 // A list with a title too long for its bar and the rows of kEveryRow, with
 // rows that have only a label before and after them.
@@ -581,6 +577,7 @@ class EveryRow final : public ui::MenuSource {
     return {.label = std::string(row.label),
             .second = std::string(row.second),
             .value = std::string(row.value),
+            .opens = row.opens,
             .indent = row.indent,
             .secondItalic = row.italic};
   }
@@ -629,7 +626,9 @@ void DrawPageWith(const Drawing& drawing, ui::MenuSource& list, std::size_t mark
 
 // How many plain rows fill the first page of the list EveryRow, however tall
 // the panel is, so that the other rows begin its second page.
-std::size_t PlainRowsOnAPage(const ui::MenuRoom& room) { return static_cast<std::size_t>(room.footed / room.row); }
+std::size_t PlainRowsOnAPage(const ui::MenuRoom& room) {
+  return static_cast<std::size_t>(room.footed / room.RowHeight(kOneLine));
+}
 
 // The first page of two, with its first row marked, in a list with no screen to
 // go back to.
@@ -651,7 +650,7 @@ void DrawListMiddle(const Drawing& drawing) {
 
 // How many rows of two lines fill a page that has no foot.
 std::size_t RowsOnAFullPage(const ui::MenuRoom& room) {
-  return static_cast<std::size_t>(room.whole / (room.row + room.second));
+  return static_cast<std::size_t>(room.whole / room.RowHeight(kTwoLines));
 }
 
 // A list that fills its one page, down to the panel's lower corners, with no

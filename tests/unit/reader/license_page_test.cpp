@@ -53,7 +53,7 @@ TEST(LicensePage, MakesTheRowOfEachIncludedProjectOpenItsListAndLeavesTheOthersA
         EXPECT_EQ(item.kind, bn::ui::MenuItem::Kind::kList) << text.label;
         EXPECT_EQ(item.list, kFirst + *credit) << text.label;
         EXPECT_TRUE(page.Has(item.list)) << text.label;
-        EXPECT_EQ(text.value, bn::ui::MenuText::kOpens) << text.label;
+        EXPECT_TRUE(text.opens) << text.label;
         EXPECT_EQ(LicensePage::AboutVerb(device, index), "License") << text.label;
         ++opened;
       } else {

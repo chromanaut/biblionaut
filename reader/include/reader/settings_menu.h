@@ -25,8 +25,9 @@ namespace bn::reader {
 
 // The menu of the Settings and Stats tabs beside the library, with the tabs over
 // the first list of each. Settings has the device's settings
-// (reader/device_menu.h) and then About (reader/about.h), whose projects open
-// their license texts (reader/license_page.h). Stats (reader/library_stats.h) is
+// (reader/device_menu.h) and About (reader/about.h), whose projects open their
+// license texts (reader/license_page.h). Date and time comes last, after About, as
+// in the book's menu (reader/book_menu.h). Stats (reader/library_stats.h) is
 // read-only. The settings' screen (reader/settings_screen.h) shows it, and so does
 // the desktop's preview.
 //
@@ -72,9 +73,15 @@ class SettingsMenu final : private ui::ControlMenuSource {
   static constexpr std::uint16_t kAbout = 0;
   static constexpr std::uint16_t kLicenses = 0x40;
   static_assert(!LibraryStats::Has(kAbout) && LibraryStats::kHistory < kLicenses && kLicenses < DeviceMenu::kSettings);
-  // Whether the item is About, the last of the first list.
+  // Where About is in the first list: after the device's settings, except for Date
+  // and time, the last of them, which comes after it.
+  std::size_t AboutRow() const noexcept { return device_.Count(DeviceMenu::kSettings) - (device_.HasClock() ? 1 : 0); }
   bool IsAbout(std::uint16_t list, std::size_t index) const noexcept {
-    return list == DeviceMenu::kSettings && index == device_.Count(list);
+    return list == DeviceMenu::kSettings && index == AboutRow();
+  }
+  // Which item of the device's list the item `index`, which is not About, is.
+  std::size_t DeviceIndex(std::uint16_t list, std::size_t index) const noexcept {
+    return list == DeviceMenu::kSettings && index > AboutRow() ? index - 1 : index;
   }
 
   // The lists and the page of controls.
@@ -86,7 +93,7 @@ class SettingsMenu final : private ui::ControlMenuSource {
   bool MenuRepeatsHeadings(std::uint16_t list) const override { return list == kAbout || list == LibraryStats::kStats; }
   bool MenuInvertsHeadings(std::uint16_t list) const override { return list == kAbout; }
   bool MenuProse(std::uint16_t list) const override { return license_.Has(list); }
-  bool MenuSingleLine(std::uint16_t list) const override { return DeviceMenu::SingleLine(list); }
+  bool MenuSingleLine(std::uint16_t list) const override { return DeviceMenu::Has(list); }
   std::string_view MenuLeave(std::uint16_t list) const override;
   std::string_view MenuVerb(std::uint16_t list) const override;
   ui::MenuAfter MenuChoose(std::uint16_t list, std::size_t index) override;

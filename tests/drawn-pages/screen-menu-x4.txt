@@ -1,5 +1,5 @@
 screen menu --device x4 --margin 8 --size 30 --justify ragged
-image screen-menu-x4.png: 480x800, x4, margin 8, 4 levels: glyphs 124, checksum b61e3972
+image screen-menu-x4.png: 480x800, x4, margin 8, 4 levels: glyphs 124, checksum 4700cef7
 text 20 35 83 sans bold 26 |Menu
 area 0 54 480 57 ink 3
 area 0 55 480 58 ink 3
@@ -10,22 +10,22 @@ text 454 93 460 sans regular 22 |›
 area 0 110 480 113 ink 3
 area 0 111 480 113 ink 1
 text 20 149 63 sans regular 22 |Text
-text 454 164 460 sans regular 22 |›
-text 21 179 213 sans regular 22 |Serif, medium, left
-area 0 197 480 199 ink 1
-text 21 235 150 sans regular 22 |Sleep screen
-text 454 250 460 sans regular 22 |›
-text 20 265 194 sans regular 22 |The book's cover
-area 0 283 480 285 ink 1
-text 22 321 203 sans regular 22 |Reading statistics
-text 454 321 460 sans regular 22 |›
-area 0 339 480 341 ink 1
-text 20 377 83 sans regular 22 |About
-text 454 377 460 sans regular 22 |›
-area 0 395 480 397 ink 1
-text 22 433 82 sans regular 22 |Books
-text 454 433 460 sans regular 22 |›
-area 0 451 480 453 ink 1
+text 255 149 447 sans regular 22 |Serif, medium, left
+text 454 149 460 sans regular 22 |›
+area 0 167 480 169 ink 1
+text 21 205 150 sans regular 22 |Sleep screen
+text 273 205 447 sans regular 22 |The book's cover
+text 454 205 460 sans regular 22 |›
+area 0 223 480 225 ink 1
+text 22 261 203 sans regular 22 |Reading statistics
+text 454 261 460 sans regular 22 |›
+area 0 279 480 281 ink 1
+text 20 317 83 sans regular 22 |About
+text 454 317 460 sans regular 22 |›
+area 0 335 480 337 ink 1
+text 22 373 82 sans regular 22 |Books
+text 454 373 460 sans regular 22 |›
+area 0 391 480 393 ink 1
 area 0 755 480 758 ink 3
 area 120 755 122 800 ink 2
 area 240 755 242 800 ink 2

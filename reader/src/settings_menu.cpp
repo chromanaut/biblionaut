@@ -120,7 +120,7 @@ ui::MenuItem SettingsMenu::MenuItemAt(std::uint16_t list, std::size_t index) con
   if (IsAbout(list, index)) {
     return {.kind = ui::MenuItem::Kind::kList, .list = kAbout};
   }
-  return device_.ItemAt(list, index);
+  return device_.ItemAt(list, DeviceIndex(list, index));
 }
 
 ui::MenuText SettingsMenu::MenuTextAt(std::uint16_t list, std::size_t index) const {
@@ -134,9 +134,9 @@ ui::MenuText SettingsMenu::MenuTextAt(std::uint16_t list, std::size_t index) con
     return {.label = license_.LineAt(index)};
   }
   if (IsAbout(list, index)) {
-    return {.label = MenuTitle(kAbout), .value = ui::MenuText::kOpens};
+    return {.label = MenuTitle(kAbout), .opens = true};
   }
-  return device_.TextAt(list, index);
+  return device_.TextAt(list, DeviceIndex(list, index));
 }
 
 ui::MenuHeading SettingsMenu::MenuHeadingAt(std::uint16_t list, std::size_t index) const {
@@ -170,7 +170,7 @@ ui::MenuAfter SettingsMenu::MenuChoose(std::uint16_t list, std::size_t index) {
   if (list == LibraryStats::kHistory) {
     return ui::MenuAfter::kUp;
   }
-  const ui::MenuAfter after = device_.Choose(list, index);
+  const ui::MenuAfter after = device_.Choose(list, DeviceIndex(list, index));
   choiceMade_ = true;
   // In a book, switching the light returns to the page. Here it returns to the
   // list, whose row then says what the light does next.

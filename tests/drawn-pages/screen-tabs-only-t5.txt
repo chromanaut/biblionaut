@@ -1,5 +1,5 @@
 screen tabs-only --device t5 --margin 8 --size 30
-image screen-tabs-only-t5.png: 540x960, t5, margin 8, 4 levels: glyphs 168, checksum 12785887
+image screen-tabs-only-t5.png: 540x960, t5, margin 8, 4 levels: glyphs 168, checksum 28b05125
 area 360 0 540 69 inverted
 text 49 45 133 sans regular 26 |Library
 text 241 45 300 sans regular 26 |Stats
@@ -24,21 +24,21 @@ area 0 338 540 340 ink 1
 text 22 378 374 sans bold 26 |A heading that is too…
 text 438 378 517 sans regular 26 |3 rows
 area 0 406 540 408 ink 3
-text 25 450 96 sans regular 26 |Row 2
-text 450 450 517 sans regular 26 |Value
-area 0 471 540 473 ink 1
-text 25 515 96 sans regular 26 |Row 3
-text 450 515 517 sans regular 26 |Value
-area 0 536 540 538 ink 1
-text 25 580 96 sans regular 26 |Row 4
-text 450 580 517 sans regular 26 |Value
-area 0 601 540 603 ink 1
+text 25 459 96 sans regular 26 |Row 2
+text 450 459 517 sans regular 26 |Value
+area 0 490 540 492 ink 1
+text 25 543 96 sans regular 26 |Row 3
+text 450 543 517 sans regular 26 |Value
+area 0 574 540 576 ink 1
+text 25 627 96 sans regular 26 |Row 4
+text 450 627 517 sans regular 26 |Value
+area 0 658 540 660 ink 1
 tap 0 0 180 72 tab 0
 tap 180 0 360 72 tab 1
 tap 360 0 540 72 tab 2
 tap 270 72 540 140 detail, item 0
 tap 0 140 540 240 item 0
 tap 0 240 540 340 item 1
-tap 0 408 540 473 item 2
-tap 0 473 540 538 item 3
-tap 0 538 540 603 item 4
+tap 0 408 540 492 item 2
+tap 0 492 540 576 item 3
+tap 0 576 540 660 item 4

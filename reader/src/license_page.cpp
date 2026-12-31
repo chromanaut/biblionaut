@@ -27,7 +27,7 @@ ui::MenuItem LicensePage::AboutItemAt(const AboutDevice& device, std::size_t ind
 ui::MenuText LicensePage::AboutTextAt(const AboutDevice& device, std::size_t index) const {
   ui::MenuText text = reader::AboutTextAt(device, index);
   if (AboutLicenseAt(device, index)) {
-    text.value = ui::MenuText::kOpens;
+    text.opens = true;
   }
   return text;
 }

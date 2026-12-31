@@ -10,9 +10,11 @@
 #include <vector>
 
 #include "core/byte_map.h"
+#include "core/date_time.h"
 #include "core/input.h"
 #include "core/light.h"
 #include "core/slot_file.h"
+#include "core/wall_clock.h"
 #include "display_fakes.h"
 #include "haptics_fakes.h"
 #include "light_fakes.h"
@@ -113,7 +115,7 @@ struct Settings {
       const bn::ui::MenuText text = screen.Menu().TextAt(row);
       std::string line = text.label;
       for (const std::string& more : {text.second, text.value}) {
-        line += more.empty() || more == bn::ui::MenuText::kOpens ? "" : " / " + more;
+        line += more.empty() ? "" : " / " + more;
       }
       rows.push_back(line);
     }
@@ -160,7 +162,50 @@ TEST(SettingsScreen, ListsTheDevicesSettingsUnderTheTabs) {
   EXPECT_FALSE(at.device.storage.Has(std::string(bn::reader::kSettingsPath))) << "the reader has chosen nothing";
 }
 
-TEST(SettingsScreen, OpensAboutFromTheLastRowAndWritesNothing) {
+// A clock that keeps the time it is given.
+class KeptClock final : public bn::core::WallClock {
+ public:
+  bn::core::DateTime now{.year = 2028, .month = 2, .day = 29, .hour = 23, .minute = 59, .second = 31};
+  int writes = 0;
+
+  bn::core::DateTime Earliest() noexcept override { return {.year = 2026, .month = 12, .day = 31}; }
+  std::expected<bn::core::DateTime, bn::core::WallClockStatus> Read() noexcept override { return now; }
+  bn::core::WallClockStatus Set(const bn::core::DateTime& time) noexcept override {
+    ++writes;
+    now = time;
+    return bn::core::WallClockStatus::kOk;
+  }
+};
+
+TEST(SettingsScreen, HasDateAndTimeLastAfterAboutAsTheBooksMenuDoes) {
+  Settings at;
+  KeptClock clock;
+  at.session.Device().UseWallClock(&clock);
+  at.Enter();
+  EXPECT_EQ(at.Rows(), (std::vector<std::string>{"Sleep screen / The book's cover", "Light / 40", "Turn light off",
+                                                 "Vibration / On", "About", "Date and time"}));
+
+  // One press of Up reaches it, and setting the clock returns to it.
+  at.Go(Button::kUp);
+  at.Go(Button::kConfirm);
+  ASSERT_EQ(at.screen.Menu().Title(), "Date and time");
+  at.Go(Button::kUp);
+  at.Go(Button::kConfirm);
+  EXPECT_EQ(clock.writes, 1);
+  EXPECT_EQ(at.screen.Menu().Title(), "Settings");
+  EXPECT_EQ(at.screen.Menu().Mark(), 5U);
+  EXPECT_EQ(at.Rows().back(), "Date and time / Clock set");
+
+  // The row above it opens About, and Back returns to that row.
+  at.Go(Button::kUp);
+  at.Go(Button::kConfirm);
+  EXPECT_EQ(at.screen.Menu().Title(), "About");
+  at.Go(Button::kBack);
+  EXPECT_EQ(at.screen.Menu().Title(), "Settings");
+  EXPECT_EQ(at.screen.Menu().Mark(), 4U);
+}
+
+TEST(SettingsScreen, OpensAboutFromTheLastRowWithoutAClockAndWritesNothing) {
   Settings at;
   at.Enter();
   at.Go(Button::kUp);
@@ -186,7 +231,7 @@ TEST(SettingsScreen, OpensAboutFromTheLastRowAndWritesNothing) {
     EXPECT_EQ(text.third, same.third);
     const bool opens = bn::reader::AboutLicenseAt(at.about, row).has_value();
     EXPECT_EQ(source.MenuItemAt(list, row).kind, opens ? bn::ui::MenuItem::Kind::kList : bn::ui::MenuItem::Kind::kText);
-    EXPECT_EQ(text.value, opens ? bn::ui::MenuText::kOpens : "");
+    EXPECT_EQ(text.opens, opens) << text.label;
     EXPECT_EQ(source.MenuProse(source.MenuItemAt(list, row).list), opens) << text.label;
     licenses += opens ? 1 : 0;
     EXPECT_EQ(source.MenuItemAt(list, row).heading, !source.MenuHeadingAt(list, row).text.empty());

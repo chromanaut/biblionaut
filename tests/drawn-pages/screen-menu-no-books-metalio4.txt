@@ -1,5 +1,5 @@
 screen menu-no-books --device metalio4 --margin 8 --size 34
-image screen-menu-no-books-metalio4.png: 480x800, metalio4, margin 8, 4 levels: glyphs 89, checksum 8ddfb312
+image screen-menu-no-books-metalio4.png: 480x800, metalio4, margin 8, 4 levels: glyphs 89, checksum b6985b3d
 area 0 0 160 60 inverted
 text 34 39 125 sans bold 22 |Library
 text 199 39 282 sans regular 22 |Settings
@@ -10,9 +10,9 @@ area 0 117 480 120 ink 3
 text 21 174 460 sans regular 22 |Copy EPUB ﬁles to the books folder on the
 text 22 204 163 sans regular 22 |memory card.
 area 0 240 480 242 ink 1
-text 22 278 131 sans regular 22 |Look again
-area 0 296 480 298 ink 1
+text 22 286 131 sans regular 22 |Look again
+area 0 312 480 314 ink 1
 tap 0 0 160 63 tab 0
 tap 160 0 320 63 tab 1
 tap 320 0 480 63 tab 2
-tap 0 242 480 298 item 0
+tap 0 242 480 314 item 0

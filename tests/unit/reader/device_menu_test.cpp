@@ -98,16 +98,14 @@ class SettingsScreen final : public bn::ui::MenuSource {
 
 TEST(DeviceMenu, HasARowForEachSettingThatTheDeviceHas) {
   SettingsScreen screen;
-  EXPECT_EQ(screen.Rows(), std::vector<std::string>{"Sleep screen / The book's cover / \xE2\x80\xBA"});
+  EXPECT_EQ(screen.Rows(), std::vector<std::string>{"Sleep screen / The book's cover"});
   screen.device.UseHaptics(&screen.haptics);
-  EXPECT_EQ(screen.Rows(), (std::vector<std::string>{"Sleep screen / The book's cover / \xE2\x80\xBA",
-                                                     "Vibration / On / \xE2\x80\xBA"}));
+  EXPECT_EQ(screen.Rows(), (std::vector<std::string>{"Sleep screen / The book's cover", "Vibration / On"}));
   screen.light.level = LightAt(40);
   screen.device.UseLight(&screen.light);
   EXPECT_TRUE(screen.settings.SyncLight());
-  EXPECT_EQ(screen.Rows(),
-            (std::vector<std::string>{"Sleep screen / The book's cover / \xE2\x80\xBA", "Light / 40 / \xE2\x80\xBA",
-                                      "Turn light off", "Vibration / On / \xE2\x80\xBA"}));
+  EXPECT_EQ(screen.Rows(), (std::vector<std::string>{"Sleep screen / The book's cover", "Light / 40", "Turn light off",
+                                                     "Vibration / On"}));
   screen.device.UseHaptics(nullptr);
   EXPECT_EQ(screen.Rows().back(), "Turn light off");
   EXPECT_EQ(screen.settings.Count(DeviceMenu::kSettings), 3U);
@@ -146,7 +144,7 @@ TEST(DeviceMenu, SetsTheSleepScreenAndTheVibrationFromAnyScreensMenu) {
   EXPECT_EQ(screen.Kept().sleepScreen, SleepScreen::kPlain);
   EXPECT_TRUE(screen.device.Chosen());
   EXPECT_EQ(screen.session.TheMenu().List(), DeviceMenu::kSettings);
-  EXPECT_EQ(screen.settings.TextAt(DeviceMenu::kSettings, 0).second, "A plain page");
+  EXPECT_EQ(screen.settings.TextAt(DeviceMenu::kSettings, 0).value, "A plain page");
   screen.Press(Action::kSelect);
   EXPECT_EQ(screen.session.TheMenu().Mark(), 2U);
   screen.Press(Action::kBack);
@@ -193,7 +191,7 @@ TEST(DeviceMenu, SetsTheLightFromAnyScreensPageOfControls) {
             (std::vector<std::string>{"book: light set to 55 by a button", "book: warmth set to 25 by a button"}));
   screen.Press(Action::kBack);
   EXPECT_FALSE(screen.settings.LightOpen());
-  EXPECT_EQ(screen.settings.TextAt(DeviceMenu::kSettings, 1).second, "55");
+  EXPECT_EQ(screen.settings.TextAt(DeviceMenu::kSettings, 1).value, "55");
 
   // A light of one color has no Warmth.
   screen.light.warm = false;
@@ -240,7 +238,7 @@ TEST(DeviceMenu, FollowsAKeyThatSwitchesTheLightInItsRowsAndOnItsPage) {
   static_cast<void>(screen.light.Toggle());
   EXPECT_TRUE(screen.settings.SyncLight());
   EXPECT_FALSE(screen.settings.SyncLight());
-  EXPECT_EQ(screen.Rows()[1], "Light / 0 / \xE2\x80\xBA");
+  EXPECT_EQ(screen.Rows()[1], "Light / 0");
   EXPECT_EQ(screen.Rows()[2], "Turn light on");
 
   // Its row switches it too, and closes the menu.

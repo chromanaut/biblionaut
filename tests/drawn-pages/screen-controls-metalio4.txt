@@ -1,5 +1,5 @@
 screen controls --device metalio4 --margin 8 --size 30 --justify justified
-image screen-controls-metalio4.png: 480x800, metalio4, margin 8, 4 levels: glyphs 334, checksum cfbafc41
+image screen-controls-metalio4.png: 480x800, metalio4, margin 8, 4 levels: glyphs 334, checksum 73c19a19
 text 21 35 146 sans bold 26 |Controls
 text 413 35 460 sans regular 22 |Back
 area 411 39 460 41 ink 3
@@ -60,17 +60,17 @@ area 75 320 405 322 ink 3
 area 20 334 60 336 ink 3
 area 420 334 460 336 ink 3
 area 0 343 480 345 ink 1
-text 20 381 113 sans regular 22 |Typeface
-text 412 381 460 sans regular 22 |Sans
-area 0 399 480 401 ink 1
-text 7 463 472 serif regular 30 |It is a truth universally acknowl‐
-text 9 504 472 serif regular 30 |edged, that a single man in pos‐
-text 8 545 473 serif regular 30 |session of a good fortune, must
-text 8 586 472 serif regular 30 |be in want of a wife. However lit‐
-text 10 627 472 serif regular 30 |tle known the feelings or views
-text 9 668 473 serif regular 30 |of such a man may be on his ﬁrst
-text 9 709 472 serif regular 30 |entering a neighborhood, this
-text 10 750 472 serif regular 30 |truth is so well ﬁxed in the minds
+text 20 389 113 sans regular 22 |Typeface
+text 412 389 460 sans regular 22 |Sans
+area 0 415 480 417 ink 1
+text 7 479 472 serif regular 30 |It is a truth universally acknowl‐
+text 9 520 472 serif regular 30 |edged, that a single man in pos‐
+text 8 561 473 serif regular 30 |session of a good fortune, must
+text 8 602 472 serif regular 30 |be in want of a wife. However lit‐
+text 10 643 472 serif regular 30 |tle known the feelings or views
+text 9 684 473 serif regular 30 |of such a man may be on his ﬁrst
+text 9 725 472 serif regular 30 |entering a neighborhood, this
+text 10 766 472 serif regular 30 |truth is so well ﬁxed in the minds
 tap 240 0 480 57 back
 tap 0 57 68 143 row 0 nothing
 tap 68 57 413 143 row 0 slides
@@ -81,4 +81,4 @@ tap 413 143 480 259 row 1 more
 tap 0 259 68 345 row 2 less
 tap 68 259 413 345 row 2 slides
 tap 413 259 480 345 row 2 nothing
-tap 0 345 480 401 row 3 next choice
+tap 0 345 480 417 row 3 next choice

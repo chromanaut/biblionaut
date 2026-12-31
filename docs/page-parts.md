@@ -61,6 +61,8 @@ So a line under a detail always means that a tap on it does something.
 ## Rows
 
 **A row** has a label, up to two more lines under it, and a value at its right (`PageRow`).
+After the value comes the mark `›`, on a row that opens a list or a page (`PageRow::opens`).
+A row that a finger chooses (`PageRow::touch`) is at least as high as `PageLook::touchRow`, with everything that it shows in the middle.
 It can be as high as a row with more lines than it has (`PageRow::lines`).
 Its lines are then next to each other in the middle of that room, whichever of them are missing, and the value is in the middle too.
 
@@ -123,7 +125,7 @@ A detail that comes after the areas are full is drawn as one that a finger does 
 
 `tests/unit/ui/page_parts_test.cpp` checks the shapes pixel by pixel, and the look's limits on margins and on the thickness of lines.
 It checks that the names of the tabs are as far from the page's top as from their line, and that a detail is on its title's baseline.
-It checks that each part ends where its pieces do, that a row is as high wherever it is, that a row's lines and its value are in the middle of the room for them, whichever lines it has, that a bar is divided at its percentage, that a picture is in the middle of its room, that a slider's knob stays within its track, and that a slider leaves out its buttons where they do not fit.
+It checks that each part ends where its pieces do, that a row is as high wherever it is, that a row for a finger is no lower than its least height, that a row's lines and its value are in the middle of the room for them, whichever lines it has, that a bar is divided at its percentage, that a picture is in the middle of its room, that a slider's knob stays within its track, and that a slider leaves out its buttons where they do not fit.
 The menu drawer's tests check the pages made of the parts ([Actions and menus](menus.md#tests)).
 `tests/unit/ui/controls_test.cpp` checks the areas by themselves: their edges, an area over a row, a page with more areas than there is room for, and a finger at the page's far edge.
 `e2e.DrawnPages` compares every part, in every state, with a baseline on five devices' panels ([Drawn pages and screens](drawn-pages.md)).

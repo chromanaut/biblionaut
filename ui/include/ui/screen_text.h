@@ -118,7 +118,7 @@ class ScreenText final : private layout::GlyphSink, private layout::TextLineSink
   // The same, but a text that does not fit is cut short at a character, loses
   // the spaces before the cut, and ends with an ellipsis. Places nothing where
   // not even the ellipsis fits.
-  void PlaceShortened(GlyphPanel& panel, std::string_view text, const Style& style, Room room, std::int32_t top,
+  Room PlaceShortened(GlyphPanel& panel, std::string_view text, const Style& style, Room room, std::int32_t top,
                       Align align = Align::kLeft) noexcept;
   // Places `text` broken into lines, each in `room`, the first line's top at
   // `top` and each line under the one before: as many lines as end at `bottom`

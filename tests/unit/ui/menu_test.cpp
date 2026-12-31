@@ -116,6 +116,7 @@ TEST(Menu, SingleLinePagesMatchMeasuredPagesWithoutReadingItems) {
   for (const MenuRoom room : {MenuRoom{.whole = 50, .footed = 20, .row = 10, .most = 5},
                               MenuRoom{.whole = 49, .footed = 20, .row = 10, .most = 5},
                               MenuRoom{.whole = 90, .footed = 60, .row = 10, .most = 3},
+                              MenuRoom{.whole = 69, .footed = 42, .row = 10, .least = 14, .most = 5},
                               MenuRoom{.whole = 5, .footed = -5, .row = 10, .most = 4}}) {
     for (std::size_t mark = 0; mark < 5; ++mark) {
       menu.MarkAt(mark);
@@ -144,6 +145,8 @@ TEST(Menu, PagesOfRowsWithSecondLinesMatchMeasuredPagesWithoutReadingItems) {
   menu.Open(FakeSource::kSize);
   for (const MenuRoom room : {MenuRoom{.whole = 80, .footed = 50, .row = 10, .second = 6, .most = 5},
                               MenuRoom{.whole = 79, .footed = 47, .row = 10, .second = 6, .most = 5},
+                              MenuRoom{.whole = 79, .footed = 47, .row = 10, .second = 6, .least = 14, .most = 5},
+                              MenuRoom{.whole = 99, .footed = 60, .row = 10, .second = 6, .least = 20, .most = 5},
                               MenuRoom{.whole = 15, .footed = 5, .row = 10, .second = 6, .most = 5}}) {
     for (std::size_t mark = 0; mark < 5; ++mark) {
       menu.MarkAt(mark);
@@ -159,6 +162,32 @@ TEST(Menu, PagesOfRowsWithSecondLinesMatchMeasuredPagesWithoutReadingItems) {
       EXPECT_EQ(page.number, measured.number);
     }
   }
+}
+
+TEST(Menu, MakesARowThatAFingerChoosesAtLeastAsHighAsTheRoomAsksForAndAFigureAsLowAsItsText) {
+  const MenuRoom room{.row = 10, .second = 6, .bar = 3, .least = 17};
+  EXPECT_EQ(room.RowHeight({}), 17);
+  EXPECT_EQ(room.RowHeight({.second = true}), 17);
+  EXPECT_EQ(room.RowHeight({.second = true, .third = true}), 22);
+  EXPECT_EQ(room.RowHeight({.second = true, .bar = true}), 19);
+  EXPECT_EQ(room.RowHeight({.figure = true}), 10);
+  EXPECT_EQ(room.RowHeight({.bar = true, .figure = true}), 13);
+}
+
+TEST(Menu, FitsMoreFiguresThanRowsToChooseOnAPage) {
+  FakeSource source;
+  Menu menu(source);
+  menu.Open(FakeSource::kSize);
+  ASSERT_EQ(source.lists[FakeSource::kSize].size(), 5U);
+  // Five figures take 50 pixels, and five rows for a finger take 85.
+  const MenuRoom room{.whole = 60, .footed = 45, .row = 10, .least = 17, .most = 9};
+  EXPECT_EQ(menu.PageIn(room).count, 2U);
+  EXPECT_EQ(menu.PageIn(room).pages, 3U);
+  for (auto& entry : source.lists[FakeSource::kSize]) {
+    entry.item.figure = true;
+  }
+  EXPECT_EQ(menu.PageIn(room).count, 5U);
+  EXPECT_EQ(menu.PageIn(room).pages, 1U);
 }
 
 // Room for 13 lines of prose on a page without a foot and 10 on a page with

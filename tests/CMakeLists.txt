@@ -269,6 +269,7 @@ bn_add_unit_test(hw_tests
     unit/hw/scripted_input_test.cpp
     unit/hw/sim_display_test.cpp
     unit/hw/sim_wall_clock_test.cpp
+    unit/hw/t5_detection_test.cpp
     unit/hw/t5_expander_start_test.cpp
     unit/hw/touch_contact_test.cpp
     unit/hw/touch_turns_test.cpp

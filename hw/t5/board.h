@@ -21,11 +21,11 @@ namespace bn::hw {
 
 // Whether this processor is in a T5. It detects the board on the first call
 // and returns the same result on every later call. It looks twice, 2 ms
-// apart, for the expander, the gauge and the charger, each of which must
-// return a plausible value, and the board is a T5 if the expander and one of
-// the others do so both times. It drives nothing else until it has looked:
-// on another board the two pins may be anything (on a PaperS3, its card's
-// clock and data-in).
+// apart, for the expander and a plausible battery reading. If neither
+// voltage nor percentage identifies the gauge, the charger's part number
+// can confirm the board instead. Both checks must pass before the firmware
+// drives anything else. On a PaperS3 these pins carry the card's clock
+// and data-in.
 //
 // When it detects a T5, it sets the expander's outputs to the state they
 // keep while the panel is not in use: the panel's power chip asleep (WAKEUP,

@@ -18,6 +18,7 @@
 #include "hw/platform.h"
 #include "parts/bare_i2c.h"
 #include "parts/gt911.h"
+#include "t5/detection.h"
 #include "t5/expander_start.h"
 
 namespace bn::hw {
@@ -31,17 +32,16 @@ constexpr gpio_num_t kPinClock = GPIO_NUM_40;
 constexpr const char* kBoard = "T5";
 
 // The expander, whose registers and settings are in t5/expander_start.h.
-constexpr std::uint8_t kExpander = 0x20;
-using t5::kExpanderConfig0;
+using t5::kExpander;
 using t5::kExpanderInput0;
 using t5::kExpanderOutput0;
 
 // TI's BQ27220, as the X3 has. Its standard commands each read two bytes
 // (SLUUBD4A, chapter 2), and the gauge answers them whether or not it is
 // sealed.
-constexpr std::uint8_t kGauge = 0x55;
+using t5::kGauge;
 constexpr std::uint8_t kGaugeTemperature = 0x06;    // Tenths of a kelvin.
-constexpr std::uint8_t kGaugeVoltage = 0x08;        // Millivolts.
+using t5::kGaugeVoltage;                            // Millivolts.
 constexpr std::uint8_t kGaugeBatteryStatus = 0x0A;  // Flags (table 2-6).
 constexpr std::uint8_t kGaugeCurrent = 0x0C;        // Milliamps, signed.
 constexpr std::uint8_t kGaugeRemaining = 0x10;      // Milliamp hours.
@@ -51,7 +51,7 @@ constexpr std::uint8_t kGaugeFull = 0x12;           // Milliamp hours.
 // the battery full. Signed (parts/bq27220.h).
 constexpr std::uint8_t kGaugeCountedOut = 0x22;
 constexpr std::uint8_t kGaugeCycles = 0x2A;
-constexpr std::uint8_t kGaugeCharge = 0x2C;     // Percent of the full charge.
+using t5::kGaugeCharge;                         // Percent of the full charge.
 constexpr std::uint8_t kGaugeHealth = 0x2E;     // The full charge as a percent of the design capacity.
 constexpr std::uint8_t kGaugeOperation = 0x3A;  // Flags (table 2-7).
 // The capacity that the gauge's settings give the battery. TI's default is
@@ -64,9 +64,9 @@ constexpr unsigned kGaugeAccessShift = 1U;
 constexpr unsigned kGaugeAccessMask = 0x3U;
 constexpr unsigned kGaugeInitialized = 0x20U;
 
-constexpr std::uint8_t kCharger = 0x6B;  // TI's BQ25896.
+using t5::kCharger;  // TI's BQ25896.
 constexpr std::uint8_t kChargerStatus = 0x0B;
-constexpr std::uint8_t kChargerPart = 0x14;  // Bits 5 to 3: the part, 000 for a BQ25896.
+using t5::kChargerPart;  // Bits 5 to 3: the part, 000 for a BQ25896.
 
 constexpr std::uint8_t kPowerChip = 0x68;  // TI's TPS65185: no answer while asleep.
 
@@ -101,27 +101,24 @@ bool WriteExpander(std::uint8_t reg, std::uint8_t value) noexcept {
   return i2c_master_transmit(expander, bytes.data(), bytes.size(), kBoardI2cTimeoutMs) == ESP_OK;
 }
 
-// Whether the expander answers and its configuration registers can be read.
-bool ExpanderAnswers() noexcept {
-  std::array<std::uint8_t, 2> config{};
-  return Read(kExpander, kExpanderConfig0, config.data(), config.size());
+void SayFailure(const t5::Detection& failure) noexcept {
+  esp_rom_printf("T5: board check %u of 2 failed\n", failure.failedPass);
+  const auto report = [](const char* name, const t5::Reading& reading) {
+    if (reading.status != ESP_OK) {
+      esp_rom_printf("T5: %s read failed (%s, 0x%X)\n", name, esp_err_to_name(reading.status),
+                     static_cast<unsigned>(reading.status));
+    } else {
+      esp_rom_printf("T5: %s returned %u\n", name, reading.value);
+    }
+  };
+  if (failure.expander.status != ESP_OK) {
+    report("expander 0x20 configuration", failure.expander);
+    return;
+  }
+  report("gauge 0x55 millivolts", failure.millivolts);
+  report("gauge 0x55 percent", failure.percent);
+  report("charger 0x6B part register", failure.charger);
 }
-
-// Whether the gauge returns a battery's voltage, or its charge in percent.
-bool GaugeAnswers() noexcept {
-  std::uint16_t millivolts = 0;
-  std::uint16_t percent = 0;
-  return (ReadWord(kGauge, kGaugeVoltage, millivolts) && millivolts >= 2500 && millivolts <= 4500) ||
-         (ReadWord(kGauge, kGaugeCharge, percent) && percent <= 100);
-}
-
-// Whether the charger reports that it is a BQ25896.
-bool ChargerAnswers() noexcept {
-  std::uint8_t part = 0xFF;
-  return Read(kCharger, kChargerPart, &part, 1) && ((static_cast<unsigned>(part) >> 3U) & 0x7U) == 0;
-}
-
-bool LooksLikeT5() noexcept { return ExpanderAnswers() && (GaugeAnswers() || ChargerAnswers()); }
 
 // Sets the expander's outputs to the state they keep while the panel is not
 // in use.
@@ -146,15 +143,17 @@ void LowerPanelOutputsInCrash() noexcept {
 i2c_master_bus_handle_t Look() noexcept {
   bus = NewBoardI2cBus(kPinData, kPinClock);
   if (bus == nullptr) {
+    esp_rom_printf("T5: cannot create the I2C bus\n");
     return nullptr;
   }
-  bool t5 = LooksLikeT5();
-  esp_rom_delay_us(2000);
-  t5 = t5 && LooksLikeT5();
-  if (!t5) {
-    // Not a T5: release the pins, and do nothing more with them.
+  const auto result = t5::Detect([](std::uint8_t address, std::uint8_t reg, std::uint8_t* bytes,
+                                    unsigned count) { return ReadI2cPartStatus(bus, address, reg, bytes, count); },
+                                 [] { esp_rom_delay_us(2000); });
+  if (result.failedPass != 0) {
+    // The identity is uncertain. Release the pins before reporting it.
     i2c_del_master_bus(bus);
     bus = nullptr;
+    SayFailure(result);
     return nullptr;
   }
   if (!HoldPanelOff()) {
@@ -302,7 +301,7 @@ bool SetT5PanelOutputs(unsigned outputs) noexcept {
 
 void SayT5Board() noexcept {
   if (!kT5Board.Found()) {
-    esp_rom_printf("T5: this is not a T5 (no expander at 0x20 with a gauge or charger beside it)\n");
+    esp_rom_printf("T5: board not identified\n");
     return;
   }
   SayI2cAnswering(kBoard, bus);

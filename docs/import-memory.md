@@ -7,7 +7,7 @@ It keeps no extra copy of the allocation state.
 
 ## Reader workspace
 
-On a device without PSRAM, the shell owns a `ReaderWorkspace` that outlives the shelf and book viewer.
+On a device without PSRAM, the screen switcher owns a `ReaderWorkspace` that outlives the shelf and book viewer.
 After the panel starts, `PageMemory` allocates 16 KiB for the page's own pictures (the letters), then tries to reserve three blocks for the smaller import budget.
 On the X4 and X3 it requests about 110.6, 57.4, and 4.3 KB, including alignment padding, as calculated with the ESP32-C3 compiler.
 ESP-IDF's heap rounds each request up to one of its size classes, so the blocks occupy 114,688, 59,392, and 4,352 bytes.

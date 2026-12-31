@@ -255,7 +255,7 @@ TEST(BookViewer, ShowsThePageWholeWhereTheCardFailsAReadForItsSectionsCount) {
     fixture.Start();
     for (int turn = 0; turn < 100000 && !fixture.viewer->HasPage(); ++turn) {
       fixture.display.busy = false;
-      fixture.shell->Tick();
+      fixture.switcher->Tick();
     }
     ASSERT_TRUE(fixture.viewer->HasPage());
     ASSERT_EQ(fixture.viewer->Shown(), 0U);
@@ -751,7 +751,7 @@ TEST(BookViewer, ALongSectionReleasesTheWorkspaceForAnIllustratedPage) {
   fixture.TickUntilShown();
   fixture.clock.step = 10'000;
   fixture.Settle();
-  ASSERT_NE(fixture.shell->WorkspaceBytes(), 0U);
+  ASSERT_NE(fixture.switcher->WorkspaceBytes(), 0U);
   fixture.clock.step = 0;
   fixture.Go(Button::kDown);
   fixture.Press(Button::kDown);
@@ -1001,7 +1001,7 @@ TEST(BookViewer, PageIndexReadFailureFallsBackAndSaveFailureKeepsTheLiveCount) {
   fixture.Start();
   for (int i = 0; i < 2000 && Transfers(fixture.storage.reads) == 0; ++i) {
     fixture.display.busy = false;
-    fixture.shell->Tick();
+    fixture.switcher->Tick();
   }
   ASSERT_EQ(Transfers(fixture.storage.reads), 1U);
   fixture.storage.failReadAfter = 0;
@@ -1030,7 +1030,7 @@ TEST(BookViewer, PageIndexLetsAPressAndADuePlaceSaveGoFirst) {
   fixture.Start();
   for (int i = 0; i < 2000 && Transfers(fixture.storage.written) == 0; ++i) {
     fixture.display.busy = false;
-    fixture.shell->Tick();
+    fixture.switcher->Tick();
   }
   ASSERT_EQ(Transfers(fixture.storage.written), 1U);
   fixture.Press(Button::kRight);
@@ -1039,7 +1039,7 @@ TEST(BookViewer, PageIndexLetsAPressAndADuePlaceSaveGoFirst) {
   EXPECT_EQ(Transfers(fixture.storage.written), 1U);
   fixture.clock.now += bn::reader::BookViewer::kSaveAfterUs + 1000;
   fixture.display.busy = false;
-  fixture.shell->Tick();
+  fixture.switcher->Tick();
   EXPECT_EQ(fixture.viewer->PlacesSaved(), 1U);
   fixture.Settle();
   EXPECT_TRUE(fixture.Said("3 pages, counted in"));
@@ -1051,7 +1051,7 @@ void StartWithPendingCount(Fixture& fixture) {
   fixture.Start();
   for (int i = 0; i < 2000 && !fixture.Said("10 pages, counted in"); ++i) {
     fixture.display.busy = false;
-    fixture.shell->Tick();
+    fixture.switcher->Tick();
   }
   ASSERT_TRUE(fixture.Said("10 pages, counted in"));
   ASSERT_EQ(Transfers(fixture.storage.written), 0U);
@@ -1133,7 +1133,7 @@ TEST(BookViewer, PageIndexFinishesAnOpenSaveAcrossASizeChange) {
   fixture.Book("book", {OneLineAPage(10)});
   StartWithPendingCount(fixture);
   for (int turn = 0; turn < 100 && Transfers(fixture.storage.written) == 0; ++turn) {
-    fixture.shell->Tick();
+    fixture.switcher->Tick();
   }
   ASSERT_EQ(Transfers(fixture.storage.written), 1U);
   // Open Text, move to Size and choose Small before the next idle turn.
@@ -1164,7 +1164,7 @@ TEST(BookViewer, ShowsThePageBeforeAChapterWithoutWaitingForASave) {
   fixture.Press(Button::kRight);
   for (int turn = 0; turn < 2000 && Transfers(fixture.storage.written) == 0; ++turn) {
     fixture.display.busy = false;
-    fixture.shell->Tick();
+    fixture.switcher->Tick();
   }
   ASSERT_TRUE(fixture.Said("10 pages, counted in")) << fixture.AllLines();
   ASSERT_EQ(Transfers(fixture.storage.written), 1U);
@@ -1190,25 +1190,25 @@ TEST(BookViewer, PageIndexFinishesInTheLibraryAndItsSettingsBeforeSleep) {
       fixture.Press(Button::kRight);
     }
     const auto there = [&fixture, settings] {
-      return settings ? fixture.shell->Settings() != nullptr : fixture.shell->Library() != nullptr;
+      return settings ? fixture.switcher->Settings() != nullptr : fixture.switcher->Library() != nullptr;
     };
     for (int turn = 0; turn < 2000 && !there(); ++turn) {
       fixture.display.busy = false;
-      fixture.shell->Tick();
+      fixture.switcher->Tick();
     }
     ASSERT_TRUE(there());
     ASSERT_EQ(Transfers(fixture.storage.written), 0U);
     for (int turn = 0; turn < 2000 && Transfers(fixture.storage.written) == 0; ++turn) {
       fixture.display.busy = false;
-      fixture.shell->Tick();
+      fixture.switcher->Tick();
     }
     ASSERT_EQ(Transfers(fixture.storage.written), 1U);
     EXPECT_TRUE(there());
-    EXPECT_TRUE(fixture.shell->WorkWaiting());
-    EXPECT_FALSE(fixture.shell->Idle());
-    fixture.shell->Sleep();
+    EXPECT_TRUE(fixture.switcher->WorkWaiting());
+    EXPECT_FALSE(fixture.switcher->Idle());
+    fixture.switcher->Sleep();
     fixture.Settle();
-    ASSERT_TRUE(fixture.shell->Resting());
+    ASSERT_TRUE(fixture.switcher->Resting());
     fixture.Stop();
     fixture.storage.PowerOff();
     fixture.storage.PowerOn();
@@ -1250,7 +1250,7 @@ TEST(BookViewer, PageIndexDropsAPartialLookupOnAChapterChange) {
   fixture.Press(Button::kLeft);
   for (int i = 0; i < 2000 && Transfers(fixture.storage.reads) < 2; ++i) {
     fixture.display.busy = false;
-    fixture.shell->Tick();
+    fixture.switcher->Tick();
   }
   ASSERT_EQ(Transfers(fixture.storage.reads), 2U);
   fixture.Go(Button::kRight);

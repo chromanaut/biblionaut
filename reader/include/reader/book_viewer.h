@@ -78,7 +78,7 @@ namespace bn::reader {
 //
 // The actions (ui/actions.h) move through it:
 //
-//   at start            the shell resumes a saved book or opens the library
+//   at start            the switcher resumes a saved book or opens the library
 //   next                the next page, by a half refresh
 //   previous            the page before
 //   next chapter        the next chapter, from its start
@@ -100,7 +100,7 @@ namespace bn::reader {
 // choice. The menu passes on what the reader chooses on the Text page only
 // while the panel is at rest (BookMenu::Apply()), because the panel may be
 // drawing from the faces of the previous choice until then. Books closes the
-// menu and asks the shell to open the library.
+// menu and asks the screen switcher to open the library.
 //
 // Choosing an entry of the table of contents closes the menu and shows the
 // page where the entry begins. Contents has its mark on the entry that gives
@@ -132,7 +132,7 @@ namespace bn::reader {
 // page shown by then. The viewer opens a book where it was left, if its place
 // belongs to the same book's EPUB, and from its start otherwise.
 //
-// The shell shares a settings session between books and the library.
+// The switcher shares a settings session between books and the library.
 // The viewer applies its text choices to the available fonts and panel.
 // ReadingProgress requests a save whenever the viewer saves a place.
 // On a tour, the viewer neither reads nor saves a place or its settings.
@@ -657,19 +657,19 @@ class BookViewer final : public ui::Screen, private BookMenu::Owner, private Dev
 
   // The face setting, for its counts.
   const layout::FaceSetting& Setting() const noexcept { return setting_; }
-  // The shell calls LeaveForLibrary after a turn. Once it succeeds, only
-  // the library draws until the shell returns the desk with Resume().
+  // The switcher calls LeaveForLibrary after a turn. Once it succeeds, only
+  // the library draws until the switcher returns the desk with Resume().
   bool LeaveForLibrary() noexcept;
-  // While the library has the desk, the shell can finish a save without it.
+  // While the library has the desk, the switcher can finish a save without it.
   bool SavingCount() const noexcept { return preparation_.Saving(); }
   void SaveCountStep() noexcept;
-  // The shell starts the viewer once and then chooses a book, by its EPUB's
+  // The switcher starts the viewer once and then chooses a book, by its EPUB's
   // name.
   bool Touring() const noexcept { return tour_.On(); }
   void BeginReading(std::string_view name) noexcept { OpenBook(name); }
-  // On a tour, once the viewer has shown its pages of a book: the shell lists
-  // the book after it, and opens it with BeginReading(), or ends the tour with
-  // EndTour() where there is none. True once for each request.
+  // On a tour, once the viewer has shown its pages of a book: the switcher
+  // lists the book after it, and opens it with BeginReading(), or ends the tour
+  // with EndTour() where there is none. True once for each request.
   bool NextBookAsked() noexcept { return tour_.TakeBookAsked(); }
   // A failed listing stops the tour and logs the storage error.
   void EndTour(core::StorageStatus status) noexcept { tour_.End(status, stream_); }

@@ -7,7 +7,7 @@
 #include <string_view>
 
 #include "app/app.h"
-#include "app/shell.h"
+#include "app/screen_switcher.h"
 #include "books/built_in_tables.h"
 #include "epub/memory_budget.h"
 #include "layout/reading_choices.h"
@@ -51,12 +51,12 @@ const ControlsViewer* ViewControls(App& app) noexcept {
 
 const BookViewer* ViewBook(App& app, bool tour, std::string_view justify, std::optional<std::uint32_t> margin,
                            bool chrome, std::optional<std::uint64_t> sleepAfterUs) noexcept {
-  Shell* shell = ViewBookShell(app, tour, justify, margin, chrome, sleepAfterUs);
-  return shell == nullptr ? nullptr : &shell->Book();
+  ScreenSwitcher* switcher = ViewBookSwitcher(app, tour, justify, margin, chrome, sleepAfterUs);
+  return switcher == nullptr ? nullptr : &switcher->Book();
 }
 
-Shell* ViewBookShell(App& app, bool tour, std::string_view justify, std::optional<std::uint32_t> margin, bool chrome,
-                     std::optional<std::uint64_t> sleepAfterUs) noexcept {
+ScreenSwitcher* ViewBookSwitcher(App& app, bool tour, std::string_view justify, std::optional<std::uint32_t> margin,
+                                 bool chrome, std::optional<std::uint64_t> sleepAfterUs) noexcept {
   layout::Justification justification = layout::Justification::kRagged;
   if (justify == "book") {
     justification = layout::Justification::kAsTheBook;
@@ -67,13 +67,13 @@ Shell* ViewBookShell(App& app, bool tour, std::string_view justify, std::optiona
   }
   const Services& device = app.Device();
   const auto pixels = static_cast<std::uint16_t>(std::min<std::uint32_t>(margin.value_or(kBookMargin), 65535));
-  Shell* shell =
-      Shown(app, new (std::nothrow) Shell(device.display, device.clock, device.storage, app.Stream(), device.fonts,
-                                          kDefaultLanguage, pixels, epub::BudgetForPsram(device.heapPsramBytes)));
-  if (shell == nullptr) {
+  ScreenSwitcher* switcher = Shown(
+      app, new (std::nothrow) ScreenSwitcher(device.display, device.clock, device.storage, app.Stream(), device.fonts,
+                                             kDefaultLanguage, pixels, epub::BudgetForPsram(device.heapPsramBytes)));
+  if (switcher == nullptr) {
     return nullptr;
   }
-  BookViewer* const viewer = &shell->Book();
+  BookViewer* const viewer = &switcher->Book();
   if (tour) {
     viewer->Tour();
   }
@@ -85,12 +85,12 @@ Shell* ViewBookShell(App& app, bool tour, std::string_view justify, std::optiona
   viewer->UseFastBookSelection(device.fastBookSelection);
   viewer->UseFastChapters(device.fastChapters);
   if (device.halfAtStart) {
-    shell->StartWithHalfRefresh();
+    switcher->StartWithHalfRefresh();
   }
   viewer->ShowBattery(&app.Battery());
-  shell->Device().UseWallClock(device.wallClock);
-  shell->Device().UseLight(device.light);
-  shell->Device().UseHaptics(device.haptics);
+  switcher->Device().UseWallClock(device.wallClock);
+  switcher->Device().UseLight(device.light);
+  switcher->Device().UseHaptics(device.haptics);
   viewer->ObserveMemory(device.memory);
 #ifdef BN_PICTURE_JOBS
   if (device.jobs) {
@@ -114,7 +114,7 @@ Shell* ViewBookShell(App& app, bool tour, std::string_view justify, std::optiona
   if (device.heapPsramBytes < epub::kLeastPsramBytes) {
     viewer->GiveUpMemoryToImport();
   }
-  return shell;
+  return switcher;
 }
 
 }  // namespace bn::reader

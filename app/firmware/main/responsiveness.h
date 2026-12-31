@@ -11,7 +11,7 @@
 #include <string_view>
 
 #include "app/app.h"
-#include "app/shell.h"
+#include "app/screen_switcher.h"
 #include "checks/timed_input.h"
 
 namespace bn::firmware {
@@ -22,7 +22,7 @@ class Responsiveness {
  public:
   bool Prepare() noexcept;
   core::Input& Input() noexcept { return input_; }
-  bool Attach(reader::App& app, reader::Shell* shell) noexcept;
+  bool Attach(reader::App& app, reader::ScreenSwitcher* switcher) noexcept;
   bool ApplyPressure(reader::App& app) noexcept;
   bool Finished(reader::App& app) noexcept;
 
@@ -35,7 +35,7 @@ class Responsiveness {
   checks::TimedInput input_;
   esp_timer_handle_t timer_ = nullptr;
   TaskHandle_t loop_ = nullptr;
-  reader::Shell* shell_ = nullptr;
+  reader::ScreenSwitcher* switcher_ = nullptr;
   std::string_view scenario_;
   std::string_view sequence_;
   std::uint32_t delayUs_ = 0;

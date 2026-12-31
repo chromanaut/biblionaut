@@ -1,4 +1,4 @@
-#include "app/shell.h"
+#include "app/screen_switcher.h"
 
 #include <array>
 #include <cstddef>
@@ -32,9 +32,9 @@ bool FitsWorkspace(const epub::MemoryBudget& budget) noexcept {
 
 }  // namespace
 
-Shell::Shell(core::Display& display, core::Clock& clock, core::Storage& storage, core::TraceStream& stream,
-             core::ByteMap& fonts, std::string_view defaultLanguage, std::uint16_t margin,
-             const epub::MemoryBudget& budget)
+ScreenSwitcher::ScreenSwitcher(core::Display& display, core::Clock& clock, core::Storage& storage,
+                               core::TraceStream& stream, core::ByteMap& fonts, std::string_view defaultLanguage,
+                               std::uint16_t margin, const epub::MemoryBudget& budget)
     : clock_(clock),
       stream_(stream),
       desk_(display, clock, fonts),
@@ -43,9 +43,9 @@ Shell::Shell(core::Display& display, core::Clock& clock, core::Storage& storage,
       book_(desk_, shelf_, settings_, clock, storage, stream, defaultLanguage, margin, budget),
       library_(desk_, shelf_, storage, clock, stream) {}
 
-Shell::~Shell() = default;
+ScreenSwitcher::~ScreenSwitcher() = default;
 
-void Shell::Start() noexcept {
+void ScreenSwitcher::Start() noexcept {
   if (book_.CurrentState() != BookViewer::State::kNotStarted) {
     return;
   }
@@ -59,7 +59,7 @@ void Shell::Start() noexcept {
   }
 }
 
-void Shell::Begin() noexcept {
+void ScreenSwitcher::Begin() noexcept {
   view_ = View::kBook;
   if (const std::optional<std::string_view> saved = shelf_.FindBook(settings_.SavedBook())) {
     book_.BeginReading(*saved);
@@ -73,7 +73,7 @@ void Shell::Begin() noexcept {
   EnterLibrary(book_.Touched());
 }
 
-void Shell::BeginListing(bool next) noexcept {
+void ScreenSwitcher::BeginListing(bool next) noexcept {
   using From = BookShelf::Window::From;
   listingNext_ = next;
   if (next) {
@@ -85,7 +85,7 @@ void Shell::BeginListing(bool next) noexcept {
   ListBooks();
 }
 
-void Shell::ListBooks() noexcept {
+void ScreenSwitcher::ListBooks() noexcept {
   const auto status = shelf_.ListTurn();
   if (!status) {
     return;
@@ -105,7 +105,7 @@ void Shell::ListBooks() noexcept {
   }
 }
 
-void Shell::EnterLibrary(bool touch) noexcept {
+void ScreenSwitcher::EnterLibrary(bool touch) noexcept {
   view_ = View::kLibrary;
   TellLibraryOpenBook();
   library_.Enter(!shelf_.Name().empty(), book_.MenuMargin(), touch, book_.ButtonRow());
@@ -114,7 +114,7 @@ void Shell::EnterLibrary(bool touch) noexcept {
   }
 }
 
-void Shell::EnterTab(LibraryTab tab, bool touch) noexcept {
+void ScreenSwitcher::EnterTab(LibraryTab tab, bool touch) noexcept {
   if (tab == LibraryTab::kLibrary) {
     EnterLibrary(touch);
     return;
@@ -130,7 +130,7 @@ void Shell::EnterTab(LibraryTab tab, bool touch) noexcept {
   settingsScreen_->Enter(book_.MenuMargin(), touch, book_.ButtonRow(), tab, stats);
 }
 
-LibraryStats Shell::LoadLibraryStats() noexcept {
+LibraryStats ScreenSwitcher::LoadLibraryStats() noexcept {
   ReadingStats* const stats = book_.SharedStatistics();
   if (stats == nullptr) {
     return {};
@@ -141,7 +141,7 @@ LibraryStats Shell::LoadLibraryStats() noexcept {
   return {*stats, clock_.NowUs(), &shelf_};
 }
 
-void Shell::TellLibraryOpenBook() noexcept {
+void ScreenSwitcher::TellLibraryOpenBook() noexcept {
   LibraryIndex& index = library_.Index();
   index.ForgetOpen();
   library_.Covers().Use(book_.Pictures(), book_.OwnPictureBytes());
@@ -174,7 +174,7 @@ void Shell::TellLibraryOpenBook() noexcept {
   library_.Covers().UseOpen(bundle, shelf_.EpubPath());
 }
 
-void Shell::OnInput(const core::InputEvent& event) noexcept {
+void ScreenSwitcher::OnInput(const core::InputEvent& event) noexcept {
   if (view_ == View::kLibrary) {
     library_.OnInput(event);
   } else if (view_ == View::kSettings) {
@@ -184,7 +184,7 @@ void Shell::OnInput(const core::InputEvent& event) noexcept {
   }
 }
 
-bool Shell::Resting() const noexcept {
+bool ScreenSwitcher::Resting() const noexcept {
   if (view_ == View::kLibrary) {
     return library_.Resting() && !book_.SavingCount();
   }
@@ -194,7 +194,7 @@ bool Shell::Resting() const noexcept {
   return book_.Resting();
 }
 
-bool Shell::WorkWaiting() const noexcept {
+bool ScreenSwitcher::WorkWaiting() const noexcept {
   if (WarningDue() || view_ == View::kListing) {
     return true;
   }
@@ -207,7 +207,7 @@ bool Shell::WorkWaiting() const noexcept {
   return book_.WorkWaiting();
 }
 
-bool Shell::Idle() const noexcept {
+bool ScreenSwitcher::Idle() const noexcept {
   if (WarningDue() || view_ == View::kListing) {
     return false;
   }
@@ -220,7 +220,7 @@ bool Shell::Idle() const noexcept {
   return book_.Idle();
 }
 
-bool Shell::CountSaveDue() const noexcept {
+bool ScreenSwitcher::CountSaveDue() const noexcept {
   if (!book_.SavingCount()) {
     return false;
   }
@@ -228,7 +228,7 @@ bool Shell::CountSaveDue() const noexcept {
                                   : library_.Idle() || library_.Sleeping();
 }
 
-void Shell::Sleep() noexcept {
+void ScreenSwitcher::Sleep() noexcept {
   if (view_ == View::kLibrary) {
     // The viewer saves nothing while the library shows.
     settings_.SavePending();
@@ -245,7 +245,7 @@ void Shell::Sleep() noexcept {
   }
 }
 
-void Shell::ShowCardWarning() noexcept {
+void ScreenSwitcher::ShowCardWarning() noexcept {
   const bool sleeping = view_ == View::kLibrary    ? library_.Sleeping()
                         : view_ == View::kSettings ? settingsScreen_->Sleeping()
                                                    : book_.SleepPending();
@@ -259,7 +259,7 @@ void Shell::ShowCardWarning() noexcept {
   }
 }
 
-void Shell::Tick() noexcept {
+void ScreenSwitcher::Tick() noexcept {
   if (WarningDue()) {
     ShowCardWarning();
   }
@@ -287,7 +287,7 @@ void Shell::Tick() noexcept {
   }
 }
 
-void Shell::LibraryTurn() noexcept {
+void ScreenSwitcher::LibraryTurn() noexcept {
   library_.Tick();
   if (!library_.Done()) {
     return;
@@ -315,7 +315,7 @@ void Shell::LibraryTurn() noexcept {
   }
 }
 
-void Shell::SettingsTurn() noexcept {
+void ScreenSwitcher::SettingsTurn() noexcept {
   settingsScreen_->Tick();
   if (!settingsScreen_->Done()) {
     return;

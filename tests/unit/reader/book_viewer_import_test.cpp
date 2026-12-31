@@ -522,7 +522,7 @@ TEST(BookViewer, KeepsSeparateAllocationsWhenTheImportBudgetExceedsTheWorkspace)
   fixture.EpubBook("book", "/books/book.epub", 2, 12);
   fixture.Start();
   fixture.Settle();
-  EXPECT_EQ(fixture.shell->WorkspaceBytes(), 0U);
+  EXPECT_EQ(fixture.switcher->WorkspaceBytes(), 0U);
   EXPECT_EQ(fixture.Where(), "chapter 1 at 0+0") << fixture.AllLines();
   EXPECT_EQ(fixture.viewer->PagesGivenUp(), 1U);
 }
@@ -536,7 +536,7 @@ TEST(BookViewer, FreesItsPagesMemoryToImportWhenToldToGiveItUpAndShowsNoNoteForA
   fixture.Start();
   fixture.Settle();
   EXPECT_EQ(fixture.Where(), "chapter 1 at 0+0") << fixture.AllLines();
-  EXPECT_GT(fixture.shell->WorkspaceBytes(), 0U);
+  EXPECT_GT(fixture.switcher->WorkspaceBytes(), 0U);
   // The viewer frees its pages' memory, keeps the panel's, and imports the
   // chapter beside it. The import takes less than a second, so the viewer
   // shows no note before the page.
@@ -1177,7 +1177,7 @@ TEST(BookViewer, ReportsThatABookIsBeingImportedOnceMakingItsBundleHasTakenASeco
   fixture.Start();
   for (int turn = 0; turn < 10000 && fixture.viewer->ImportTitle().empty(); ++turn) {
     fixture.display.busy = false;
-    fixture.shell->Tick();
+    fixture.switcher->Tick();
   }
   const std::string title = fixture.viewer->ImportTitle();
   // The book's title, once the importer has read its package.
@@ -1197,7 +1197,7 @@ TEST(BookViewer, CancelsMakingABundleToSleepAndLeavesNoneHalfMade) {
   fixture.Start();
   for (int turn = 0; turn < 10000 && !fixture.storage.Has(Fixture::BundleOf("book")); ++turn) {
     fixture.display.busy = false;
-    fixture.shell->Tick();
+    fixture.switcher->Tick();
   }
   ASSERT_TRUE(fixture.viewer->Importing());
   ASSERT_TRUE(fixture.storage.Has(Fixture::BundleOf("book")));

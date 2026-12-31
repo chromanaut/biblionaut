@@ -210,7 +210,7 @@ TEST(BookViewer, DropsAPercentageWrittenAheadOnceTheLastChapterIsImported) {
     fixture.clock.now += BookViewer::kImportAheadAfterUs;
     for (int turn = 0; turn < 200000 && fixture.viewer->ChaptersImportedAhead() < imports; ++turn) {
       fixture.display.busy = false;
-      fixture.shell->Tick();
+      fixture.switcher->Tick();
     }
     ASSERT_EQ(fixture.viewer->ChaptersImportedAhead(), imports) << fixture.AllLines();
     const std::size_t shown = fixture.viewer->Shown();

@@ -297,7 +297,7 @@ The X3 stays awake.
 
 The screen that the application shows says how long to wait (`Screen::SleepAfterUs()`), and the application counts (`App::SleepIfUnused()`).
 Every event from the buttons or the touch panel starts the count again, including a tap or hold on the T5 face button or Metalio Menu button.
-The shell reports the book viewer's timeout while reading and in the library.
+The screen switcher reports the book viewer's timeout while reading and in the library.
 The test pattern, other viewers, and a firmware running a check stay awake.
 On a tour, which presses nothing, the book viewer names no time until the tour is done.
 

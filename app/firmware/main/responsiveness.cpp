@@ -179,7 +179,7 @@ bool Responsiveness::ApplyPressure(reader::App& app) noexcept {
   if (!pressure_) {
     return true;
   }
-  if (shell_->WorkspaceBytes() == 0) {
+  if (switcher_->WorkspaceBytes() == 0) {
     app.Stream().SendText("response: workspace unavailable");
     return false;
   }
@@ -192,7 +192,7 @@ bool Responsiveness::ApplyPressure(reader::App& app) noexcept {
     }
   }
   core::LogLine line;
-  line.Text("response: workspace bytes=").Number(shell_->WorkspaceBytes()).Text(" held=").Number(kHeld);
+  line.Text("response: workspace bytes=").Number(switcher_->WorkspaceBytes()).Text(" held=").Number(kHeld);
   app.Stream().SendText(line.View());
   return true;
 }
@@ -204,12 +204,12 @@ void Responsiveness::Sample(void* argument) noexcept {
   }
 }
 
-bool Responsiveness::Attach(reader::App& app, reader::Shell* shell) noexcept {
-  if (shell == nullptr) {
+bool Responsiveness::Attach(reader::App& app, reader::ScreenSwitcher* switcher) noexcept {
+  if (switcher == nullptr) {
     return false;
   }
-  shell_ = shell;
-  shell_->OpenFirstIfMissing();
+  switcher_ = switcher;
+  switcher_->OpenFirstIfMissing();
   loop_ = xTaskGetCurrentTaskHandle();
   esp_timer_create_args_t timer{};
   timer.callback = &Sample;
@@ -255,7 +255,7 @@ bool Responsiveness::Arm(std::string_view buttons, std::uint32_t delayUs, std::u
 
 bool Responsiveness::Finished(reader::App& app) noexcept {
   const auto now = app.Device().clock.NowUs();
-  const auto& book = shell_->Book();
+  const auto& book = switcher_->Book();
   const auto fail = [&]() {
     (void)esp_timer_stop(timer_);
     app.Stream().SendText("response: failed");
@@ -305,13 +305,13 @@ bool Responsiveness::Finished(reader::App& app) noexcept {
       // Visit the remaining text pages individually to populate the
       // history before measuring the trip back.
       if (scenario_ == "retreat" && book.Shown() < (sixPages_ ? 7U : 8U)) {
-        if (shell_->Idle() && !Arm("D", 100'000)) {
+        if (switcher_->Idle() && !Arm("D", 100'000)) {
           return fail();
         }
         return false;
       }
       const bool interrupt = cold_ && scenario_ != "idle" && scenario_ != "retreat";
-      if (interrupt ? !book.ImportingAhead() : !shell_->Idle()) {
+      if (interrupt ? !book.ImportingAhead() : !switcher_->Idle()) {
         return false;
       }
       core::LogLine line;
@@ -363,14 +363,14 @@ bool Responsiveness::Finished(reader::App& app) noexcept {
       phase_ = Phase::kResult;
       return Arm("D", 30'000) ? false : fail();
     case Phase::kSequence:
-      if (!shell_->Idle()) {
+      if (!switcher_->Idle()) {
         return false;
       }
       break;
     case Phase::kResult: {
       // A forward turn can show the prepared page and leave the importer
       // paused. Capture its resumption and the eventual memory restoration.
-      if (book.ImportingAhead() || !shell_->Idle() || book.MenuOpen() || shell_->Library() != nullptr ||
+      if (book.ImportingAhead() || !switcher_->Idle() || book.MenuOpen() || switcher_->Library() != nullptr ||
           book.Shown() <= before_) {
         return false;
       }

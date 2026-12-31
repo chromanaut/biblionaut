@@ -259,7 +259,7 @@ The Eegoread A4's touch controller has a program of its own that decides when a 
 
 `tests/unit/hw/touch_contact_test.cpp` follows a finger that flickers, and a hand on the glass through a start.
 `tests/unit/hw/touch_gate_test.cpp` opens the gate from one thread while another follows a finger.
-`tests/unit/reader/shell_test.cpp` checks when the screen is ready, and `e2e.BookViewer` that touches before the first page leave the book where it was.
+`tests/unit/reader/screen_switcher_test.cpp` checks when the screen is ready, and `e2e.BookViewer` that touches before the first page leave the book where it was.
 
 ## Sleep
 

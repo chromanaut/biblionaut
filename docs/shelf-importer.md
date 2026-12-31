@@ -53,7 +53,7 @@ The viewer decides when to import, frees and allocates its own memory around the
   A step that returns `kLending` or `kNeedsImporter` does no more, so that the viewer can act before the next step, which it makes in the same turn of the loop.
 - **Memory**: the shelf importer occupies 256 bytes on the device, as part of the viewer.
   Without PSRAM the [book importer](book-importer.md) needs about 150 KB plus the paths and picture-size reader.
-  It uses the [reader workspace](import-memory.md) when the shell has reserved it and individual heap allocations otherwise.
+  It uses the [reader workspace](import-memory.md) when the screen switcher has reserved it and individual heap allocations otherwise.
 - **Flash**: about 7.5 KB, as compiled for the device.
 - **What a book can do to it**: make an import fail, and nothing worse; the shelf's bundle keeps every chapter that the importer committed ([The bundle](bundle.md)).
 

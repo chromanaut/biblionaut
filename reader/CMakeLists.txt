@@ -1,7 +1,7 @@
 # reader: the book viewer, its menu, and what prepares and draws a book's pages.
 #
 # It does not link the library, nor the library it: app shows one or the other
-# (app/shell.h).
+# (app/screen_switcher.h).
 add_library(bn_reader STATIC
   src/book_menu.cpp
   src/book_menu_stats.cpp

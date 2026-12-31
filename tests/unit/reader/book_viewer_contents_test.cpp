@@ -166,10 +166,10 @@ TEST(BookViewer, TellsTheLibraryWhichPartOfTheBookThePageShownIsIn) {
     fixture.Settle();
     const auto part = [&fixture] {
       EXPECT_TRUE(fixture.Choose({"Books"}, true)) << fixture.AllLines();
-      if (fixture.shell->Library() == nullptr) {
+      if (fixture.switcher->Library() == nullptr) {
         return std::string("no library");
       }
-      std::string shown = fixture.shell->Library()->List().Source().MenuTextAt(0, 0).third;
+      std::string shown = fixture.switcher->Library()->List().Source().MenuTextAt(0, 0).third;
       fixture.Go(Button::kBack);
       return shown;
     };

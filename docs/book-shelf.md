@@ -1,6 +1,6 @@
 # The book shelf
 
-The [shell](screens.md) owns one `reader::BookShelf` (`books/book_shelf.h`) for the [book viewer](book-viewer.md).
+The [screen switcher](screens.md) owns one `reader::BookShelf` (`books/book_shelf.h`) for the [book viewer](book-viewer.md).
 It lists the EPUBs in the card's `/books` folder, opens the book that the viewer requests from its bundle, reports whether that book's bundle must be rebuilt, and keeps where each book was left.
 
 ## What it does
@@ -14,10 +14,10 @@ It lists the EPUBs in the card's `/books` folder, opens the book that the viewer
   The library gives its listings an order in which the open book and the books read last come before the others ([The order of the books](library-index.md#the-order-of-the-books)), and names decide only among the others.
   A listing reads the whole folder and keeps a window of the books in its order (`BookShelf::Window`), whatever order the card lists its files in.
   The window starts before the first book, at a book's name, just after a book's name, or after the last book, and holds the last of the books before its start and the first of the books from there on, 48 at most (`kMostListed`).
-  The [library](screens.md#the-library) lists the folder for each page of books whose names it has not kept, and the [shell](screens.md#the-shell) lists it for the first book, and on a tour for the book after the open one.
+  The [library](screens.md#the-library) lists the folder for each page of books whose names it has not kept, and the [screen switcher](screens.md#the-screen-switcher) lists it for the first book, and on a tour for the book after the open one.
   `BeginList()` discards what the last listing kept, and the first call to `ListStep()` opens the folder.
   Each call asks storage for at most one entry, even when the shelf skips that entry.
-  The library and shell call `ListTurn()` to examine up to 16 entries, including skipped names, with a 20 ms deadline checked between reads.
+  The library and switcher call `ListTurn()` to examine up to 16 entries, including skipped names, with a 20 ms deadline checked between reads.
   A single storage call may run past the deadline.
   While the listing continues, `ListStep()` returns no status and `Listed()` stays empty.
   At the end of the folder the shelf closes the directory and returns `kOk`.

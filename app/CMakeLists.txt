@@ -1,6 +1,6 @@
 # app: the application. It holds App, which runs the screen or the check that it
 # is given; the functions that set up each viewer in it (app/viewers.h); and
-# Shell, which shows the library or the book.
+# ScreenSwitcher, which shows the library or the book.
 #
 # It does not link the hardware layer: it reaches the hardware through the
 # interfaces of core that an entry point passes it (reader::Services). It names
@@ -10,7 +10,7 @@
 # includes the hardware layer's headers.
 add_library(bn_app STATIC
   src/app.cpp
-  src/shell.cpp
+  src/screen_switcher.cpp
   src/viewers.cpp)
 target_include_directories(bn_app PUBLIC include)
 target_link_libraries(bn_app

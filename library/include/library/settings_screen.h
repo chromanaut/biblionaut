@@ -19,15 +19,16 @@ namespace bn::reader {
 
 // The Settings and Stats tabs share a screen beside the library: the device's
 // settings, which are the same for every book, with About, and the reading
-// statistics. It has the panel while it shows, and draws at the shell's desk
-// (docs/screens.md).
+// statistics. It has the panel while it shows, and draws at the screen
+// switcher's desk (docs/screens.md).
 //
 // Stats saves each change before reporting success. Settings writes the choice
 // while the panel refreshes to show it. A slider can take many values
 // on the light's page, so it writes those once the reader has left that page. The
-// shell saves whatever is not saved yet before the device sleeps.
+// switcher saves whatever is not saved yet before the device sleeps.
 //
-// The shell makes one each time the reader comes here, and deletes it afterward.
+// The switcher makes one each time the reader comes here, and deletes it
+// afterward.
 class SettingsScreen final {
  public:
   // All of them, and what `about` points to, outlast it. The desk has started.
@@ -54,7 +55,7 @@ class SettingsScreen final {
   bool Idle() const noexcept;
   bool WorkWaiting() const noexcept;
 
-  // Once Done(), the desk is free, and the shell switches tabs.
+  // Once Done(), the desk is free, and the switcher changes tabs.
   bool Done() const noexcept { return done_; }
   LibraryTab TabAsked() const noexcept { return tabAsked_; }
   // Presses after the one that left belong to the next tab.

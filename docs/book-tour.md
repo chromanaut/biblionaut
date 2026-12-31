@@ -37,13 +37,13 @@ All of this holds until the next start, also once the tour is done.
 
 ## How it ends
 
-The tour begins with the first book, and the [shell](screens.md#the-shell) lists the folder for the book after each one.
+The tour begins with the first book, and the [screen switcher](screens.md#the-screen-switcher) lists the folder for the book after each one.
 Where there is none, the tour is done, and the viewer logs that (`book: the tour is done.`).
-If the shell cannot list the books, the tour stops, and the viewer logs why: `book: the tour stopped: cannot list the books (failed)`.
+If the switcher cannot list the books, the tour stops, and the viewer logs why: `book: the tour stopped: cannot list the books (failed)`.
 From then on, only presses turn pages.
 
 ## Checks
 
 The `BookTour` tests check the order of the requests, when one waits, and what the tour logs as it ends.
-The `BookViewer` and `Shell` tests run whole tours: over short books, past a book that the viewer cannot open, with imports ahead, with places and settings on the card, with a card that fails to read a page, and with a listing that fails.
+The `BookViewer` and `ScreenSwitcher` tests run whole tours: over short books, past a book that the viewer cannot open, with imports ahead, with places and settings on the card, with a card that fails to read a page, and with a listing that fails.
 `e2e.BookViewer` runs one in the desktop application.

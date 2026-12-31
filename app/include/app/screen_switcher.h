@@ -28,8 +28,8 @@
 namespace bn::reader {
 
 // The screens that the application shows for reading books, as the one Screen
-// that App::Show() takes (docs/screens.md). The shell owns the desk, the
-// shelf and the settings session that its screens use. It passes each call
+// that App::Show() takes (docs/screens.md). The screen switcher owns the desk,
+// the shelf and the settings session that its screens use. It passes each call
 // from the application to the screen that has the panel.
 //
 // The desk, the book viewer and the library are one block of the heap. On a device
@@ -37,15 +37,16 @@ namespace bn::reader {
 // decides how the heap is split up, and so which chapters can be imported
 // (reader/page_memory.h). The settings' screen has a block of its own, only while
 // it shows, so that reading a book never pays for it.
-class Shell final : public ui::Screen {
+class ScreenSwitcher final : public ui::Screen {
  public:
   // The parameters are the book viewer's (reader/book_viewer.h), and the display
   // and the fonts image's bytes are the desk's.
-  Shell(core::Display& display, core::Clock& clock, core::Storage& storage, core::TraceStream& stream,
-        core::ByteMap& fonts, std::string_view defaultLanguage, std::uint16_t margin, const epub::MemoryBudget& budget);
-  ~Shell() override;
-  Shell(const Shell&) = delete;
-  Shell& operator=(const Shell&) = delete;
+  ScreenSwitcher(core::Display& display, core::Clock& clock, core::Storage& storage, core::TraceStream& stream,
+                 core::ByteMap& fonts, std::string_view defaultLanguage, std::uint16_t margin,
+                 const epub::MemoryBudget& budget);
+  ~ScreenSwitcher() override;
+  ScreenSwitcher(const ScreenSwitcher&) = delete;
+  ScreenSwitcher& operator=(const ScreenSwitcher&) = delete;
 
   // Zero when the viewer uses individual heap allocations.
   std::size_t WorkspaceBytes() const noexcept { return workspace_.Bytes(); }

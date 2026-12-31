@@ -242,8 +242,8 @@ The check uses separate book files because the saved settings and page count key
 [The words of the notes](book-notes.md) describes what each note says.
 
 - **The books** are the EPUBs at the top of the books folder, in the order of their names, and the viewer opens one by its EPUB's name through the shelf ([The book shelf](book-shelf.md)).
-  At startup the shell opens the [saved book](settings.md) where the card holds it, and the [library](screens.md#the-library) otherwise ([The shell](screens.md#the-shell)).
-  Presses wait while the shell lists the folder for a book, but a request to sleep cancels the listing and closes the directory.
+  At startup the screen switcher opens the [saved book](settings.md) where the card holds it, and the [library](screens.md#the-library) otherwise ([The screen switcher](screens.md#the-screen-switcher)).
+  Presses wait while the switcher lists the folder for a book, but a request to sleep cancels the listing and closes the directory.
   When the viewer opens a book that has no bundle it can use, it first makes a bundle for the book (below).
   A file named as an EPUB that is not a ZIP file shows a note that it cannot be opened: "This file is not a book the device can read".
   A book whose bundle the viewer cannot read from the card, or whose chapters have nothing to show, also shows a note that it cannot be opened, and each note states the reason in a sentence.
@@ -320,7 +320,7 @@ The check uses separate book files because the saved settings and page count key
   Where the importer does not fit even so, the viewer shows the note at once with a fast refresh, as for a page turn, and then frees the rest of its memory to import the chapter.
   The viewer then shows the chapter's page with a half refresh, which clears what the fast refresh left.
   `PageMemory` (`reader/page_memory.h`) holds the memory that the viewer lays out and draws pages in, frees it for an import, and allocates it again afterward.
-  On a device without PSRAM, the viewer and importer reuse the [reader workspace](import-memory.md) when the shell can reserve it.
+  On a device without PSRAM, the viewer and importer reuse the [reader workspace](import-memory.md) when the switcher can reserve it.
   If the viewer cannot import a chapter, because its EPUB is not on the card, the memory is not free, the card is full, the book is too large for the importer's memory, or the import fails, it shows a note that states this and the reason ("Chapter 2 of 3 cannot be opened").
   Where the EPUB is not on the card, the note asks the reader to copy it back, and where the card is full, to delete files from it.
   If the card now finds an EPUB it could not find when the book opened, and the bundle was made under other import rules, the note asks the reader to reopen the book from the library so the viewer can rebuild the bundle.
@@ -894,7 +894,7 @@ The clearing work runs in a separate boot and does not enter the measured trace.
   4 KB holds where each page of the chapter shown begins, for the pages' numbers, and about 0.6 KB holds the index of the contents for the menu ([The contents in the book's menu](menu-contents.md)).
   `SectionPages` keeps the contributions of up to 16 documents.
   Its [temporary allocations](section-pages.md#when-the-number-is-available) depend on the section's boundaries.
-  On the X4 and X3, the shell reserves about 172 KB for the [reader workspace](import-memory.md#reader-workspace) at startup, which occupies 178,432 bytes of heap.
+  On the X4 and X3, the switcher reserves about 172 KB for the [reader workspace](import-memory.md#reader-workspace) at startup, which occupies 178,432 bytes of heap.
   It keeps all three blocks while reading text, showing pictures, and browsing the library.
   While reading, the [finder](page-finder.md) uses about 24 KB for layout and the [drawer](page-drawer.md) uses 12 KB for its painter.
   [Page pictures](page-pictures.md) use about 4.5 KB to read pictures and about 106 KB more to make them on the X4.
@@ -1154,7 +1154,7 @@ The tests of the menu check that:
 The tests of notes in place of a page check that:
 
 - a file named as an EPUB that is not a ZIP file, and a book with nothing in it, each show a note that names the book and states that it cannot be opened, with the reason;
-- the shell yields after 16 entries including skipped files, or earlier when a read uses the time budget;
+- the switcher yields after 16 entries including skipped files, or earlier when a read uses the time budget;
 - a menu press during a listing waits for the complete list, and sleep cancels a listing without opening a book;
 - the library reports a missing card, an empty folder, or a failed folder read and retries on Confirm or a tap.
 - a card taken out while the menu is open, so that the page cannot be laid out again, and then put back, has its book opened where it was left when the menu closes on the note.

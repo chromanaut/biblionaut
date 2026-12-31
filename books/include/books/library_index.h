@@ -79,11 +79,11 @@ void StoreLibraryRecord(const LibraryRecord& record, std::uint32_t read, core::S
 // author and how much of it has been read without opening the book's own files.
 //
 // Only the open book's progress can change between two visits to the library.
-// So the viewer writes nothing here as pages turn: the shell passes the open
-// book to SetOpen() as the library enters, and the index writes its record once
-// the library has drawn its first page. The library passes each book that has
-// never been opened to Add(), once, after it has read the title from the EPUB and
-// found the cover there.
+// So the viewer writes nothing here as pages turn: the screen switcher passes
+// the open book to SetOpen() as the library enters, and the index writes its
+// record once the library has drawn its first page. The library passes each
+// book that has never been opened to Add(), once, after it has read the title
+// from the EPUB and found the cover there.
 //
 // Each record keeps the size and the time of the EPUB that it was written from,
 // and the index compares them with the listing's as it reads a page's rows. An

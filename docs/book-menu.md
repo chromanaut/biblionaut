@@ -22,7 +22,7 @@ The device's settings are not the menu's own: it shows them as `DeviceMenu` stat
 - **Reading statistics** shows how long the reader has read and estimates how much time remains ([Reading statistics](#reading-statistics)).
 - **Daily reading** shows a week of reading, a 30-day history, and a time goal when the [clock](wall-clock.md) has a date.
 - **About**: the version, the commit, the device, and the credits ([About](#about)).
-- **Books** closes the menu and asks the shell to show the [library](screens.md#the-library).
+- **Books** closes the menu and asks the screen switcher to show the [library](screens.md#the-library).
   The list names each book as its EPUB is named, without the `.epub` ending.
 - **Sleep** appears on the T5 and PaperS3 because the firmware cannot read their power keys.
   Choosing it closes the menu and asks the application to put the device to sleep.
@@ -223,7 +223,7 @@ On the X4 and the X3, a strip at the foot of each list says what Back, Confirm, 
 ## The light
 
 On a device with a front light, the top list has Light, with the light's position from 0 to 100, and choosing it opens a page of controls in place of the list ([Controls](controls.md)).
-The application connects the light (`core/light.h`) to the settings session through the shell.
+The application connects the light (`core/light.h`) to the settings session through the switcher.
 The T5, Metalio E-Ink 4 Plus, and Eegoread A4 support the light controls.
 The desktop’s simulated T5 keeps the level it is set to.
 Choose **Turn light on** or **Turn light off** just below Light to switch the light in one tap.
@@ -259,7 +259,7 @@ It calls `ChooseLight()` or `ChooseWarmth()` to keep the completed adjustment fo
 ## The vibration
 
 On a device with a vibration motor, the top list has Vibration, which offers On and Off.
-The application connects the motor (`core/haptics.h`) to the settings session through the shell.
+The application connects the motor (`core/haptics.h`) to the settings session through the switcher.
 The [Metalio E-Ink 4 Plus](metalio4plus.md#the-vibration-motor) and the [Metalio E-Ink 4](metalio4.md#the-vibration-motor) each drive a motor.
 The desktop's simulated E-Ink 4 keeps whether the buzz is on and buzzes nothing ([Try the desktop simulator](metalio4.md#try-the-desktop-simulator)).
 The device decides when to buzz as a finger lands on a control.
@@ -285,7 +285,7 @@ The first rows identify the build, the device, and its fonts:
   The ID is the image's layout checksum, so it changes with the characters, their widths, the sizes, and the typefaces' names, but not with the pixels alone.
 
 A row whose value the device does not report is left out: the desktop has no serial number, and a fonts image without a layout checksum has no ID.
-`Services` passes the name and the serial number to the book viewer, which adds its fonts image (`AboutDevice`), and the shell gives the settings' screen the same values.
+`Services` passes the name and the serial number to the book viewer, which adds its fonts image (`AboutDevice`), and the switcher gives the settings' screen the same values.
 
 The other rows credit other projects, under two headings:
 

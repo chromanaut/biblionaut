@@ -30,7 +30,7 @@ namespace bn::reader {
 // too (GiveUpAll()). TakeBack() allocates again what either freed, except the
 // pictures' memory, which PagePictures allocates as it needs it.
 //
-// The shell can lend the viewer a workspace for its page and import
+// The screen switcher can lend the viewer a workspace for its page and import
 // buffers. If it leaves too little room to start, the viewer returns the
 // workspace and tries again with individual heap allocations.
 class PageMemory {

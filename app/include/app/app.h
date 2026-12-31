@@ -189,11 +189,11 @@ class App {
   // device stays until it starts again. Where sleep returns (on the
   // desktop), this returns true and Tick() does nothing more: the run is over.
   //
-  // The application puts the device to sleep by itself, in the same way,
-  // once nobody has pressed a button or touched the panel for as long as the
-  // screen says (Screen::SleepAfterUs(), which the shell gets from the book viewer).
-  // It does not while USB power is present, so that a computer can reach the
-  // device, and the count begins again once the power goes.
+  // The application puts the device to sleep by itself, in the same way, once
+  // nobody has pressed a button or touched the panel for as long as the screen
+  // says (Screen::SleepAfterUs(), which the screen switcher gets from the book
+  // viewer). It does not while USB power is present, so that a computer can
+  // reach the device, and the count begins again once the power goes.
   //
   // The application also switches the device off by itself, on a device
   // whose port names a voltage for it (core::Power::SwitchOffUnderMv()),

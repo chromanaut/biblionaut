@@ -9,11 +9,11 @@ The first time, the library reads the title and the author of a book that has ne
 
 **A page turn writes nothing here.**
 Only the open book's progress can change between two visits to the library.
-So as the library enters, the shell passes it the open book (`SetOpen()`): the title and the author from the book's bundle, and the [percentage](book-progress.md) of the page that the panel shows.
+So as the library enters, the screen switcher passes it the open book (`SetOpen()`): the title and the author from the book's bundle, and the [percentage](book-progress.md) of the page that the panel shows.
 
-- The open book's row shows what the shell passed, so it does not wait for the card.
-- The shell also passes the title of the part of the book that the reader is in, such as a chapter, which the index keeps for the row (`OpenPart()`) and does not write to the file.
-- The shell first opens the bundle's file again if the card failed a call on it (`BookShelf::MendFile()`), because storage may refuse every later call on that file ([Storage](storage.md)).
+- The open book's row shows what the switcher passed, so it does not wait for the card.
+- The switcher also passes the title of the part of the book that the reader is in, such as a chapter, which the index keeps for the row (`OpenPart()`) and does not write to the file.
+- The switcher first opens the bundle's file again if the card failed a call on it (`BookShelf::MendFile()`), because storage may refuse every later call on that file ([Storage](storage.md)).
 - `BeginOrder()` and `ReadStep()` then make one pass over the file, eight records in each step, before the library lists the books.
   The pass tells the library when each book was read ([The order of the books](#the-order-of-the-books)).
   It also finds the place of the open book's record and a free place for a new one, and keeps a number of 16 bits for the name in each record.
@@ -144,5 +144,5 @@ It checks that the index keeps the title of the open book's part until it forget
 `tests/unit/reader/reading_order_test.cpp` checks the numbers that the order gives: the open book's, those of books that another EPUB has replaced, and which books it keeps where there are more than it has room for.
 `tests/unit/reader/library_screen_test.cpp` checks what the rows show, that the library reads the title of a replaced EPUB once, and that it saves the open book's record before it sleeps.
 It also checks how many reads come before the first drawing.
-`tests/unit/reader/shell_test.cpp` checks that the library opens no EPUB again whose file has not changed.
+`tests/unit/reader/screen_switcher_test.cpp` checks that the library opens no EPUB again whose file has not changed.
 The fuzz target `library_index` ([Fuzzing](fuzzing.md)) reads arbitrary bytes as the file, writes records into it, reads it again, and checks the order that it gives.

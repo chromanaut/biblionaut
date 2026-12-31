@@ -15,7 +15,7 @@ Waking the device starts a new run, so these settings let the [book viewer](book
 | `DeviceSettings` in `settings/device_settings.h` | Provides access to the clock, drives the light and vibration motor, remembers completed adjustments, and supplies the sleep screen. |
 | [Book viewer](book-viewer.md) | Selects fonts, lays out pages, and draws the chosen sleep screen. |
 
-The [shell](screens.md#the-shell) owns one session across books and the library.
+The [screen switcher](screens.md#the-screen-switcher) owns one session across books and the library.
 The menu needs no access to the card to change a device setting.
 Only the session combines those choices with a book path and text settings for a save.
 
@@ -80,7 +80,7 @@ The menu generates each row as the drawer requests it, so even the list of years
 The viewer asks the session to read the card at startup and again on a retry.
 [Reading progress](reading-progress.md) schedules saves and the viewer can request one immediately.
 
-At startup the shell passes `SavedBook()` to [the shelf](book-shelf.md), which finds the book where the card holds its EPUB at that path, without listing the folder or reading the settings again.
+At startup the switcher passes `SavedBook()` to [the shelf](book-shelf.md), which finds the book where the card holds its EPUB at that path, without listing the folder or reading the settings again.
 A retry from the library follows the same steps, even if the previous card's settings were readable.
 
 The viewer looks up the saved family by its exact name within its role.
@@ -99,14 +99,14 @@ It then restores brightness, unless the reader left the light switched off.
 In that case it turns off a light that started on and sets the level for the next switch on with `core::Light::SetToggleLevel()`.
 It restores the vibration setting on devices with a motor.
 
-Where the card has no settings, or neither of the file's slots is whole, the shell opens the library.
+Where the card has no settings, or neither of the file's slots is whole, the switcher opens the library.
 The viewer defaults to the serif, left alignment, and the size nearest 30 pixels.
 It logs the settings it read: `book: its settings are read: 22 px at 217 ppi, the sans, justified; asleep, the cover`, followed by `; margin 20 px` when a margin is set, `; the light at 50` where they keep the light, with `, switched off` after it where the reader left the light off, `; the light's warmth at 30` where they keep its warmth, and `; vibration off` or `; vibration on` where they keep the vibration.
 
 Where the viewer cannot read the settings as it starts, because the card is out or fails to read them, it starts in the same way and logs why: `book: the viewer could not read its settings (failed)`.
 It waits to save settings until it can read them, the reader chooses a book in the library, or the reader changes a setting in the menu.
 Once the reader puts the card back and presses Confirm or taps the retry note, the viewer tries to read the settings again.
-The shell then opens the saved book if it finds it, or shows the library.
+The switcher then opens the saved book if it finds it, or shows the library.
 
 The menu and the device's key report each successful switch to `DeviceSettings`.
 A hardware fault can leave the light at zero, so the session never infers a switch from the level at save time.
@@ -117,7 +117,7 @@ Once the settings keep a switch, moving the brightness slider to zero sets it to
 The viewer saves the settings when it saves the open book's place ([Where a book was left](book-viewer.md#where-a-book-was-left)), half a second after a page has been shown, before the panel goes to sleep, and before another book opens.
 Switching the light takes effect immediately and schedules no extra save.
 The [settings beside the library](screens.md#the-settings-beside-the-library) call `SettingsSession::SavePending()` while the panel shows a choice made there.
-The shell calls it before the library or those settings sleep, to save a switch made there or retry a failed write, including the first save of a book.
+The switcher calls it before the library or those settings sleep, to save a switch made there or retry a failed write, including the first save of a book.
 The session uses the book and text settings the keeper last read or tried to save on this card.
 On a card without settings it saves nothing until the reader makes a choice.
 It then saves a record that names no book and has the text settings that a start without a record has, so the next start opens the library with that choice in force.

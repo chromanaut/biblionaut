@@ -41,12 +41,12 @@ class BookTour final {
   // The panel failed, so the request leads to no page.
   void Drop() noexcept { asks_ = Asked::kNothing; }
 
-  // The viewer has left the open book, and the shell opens the one after it.
-  // TakeBookAsked() returns true once for each AskForBook().
+  // The viewer has left the open book, and the screen switcher opens the one
+  // after it. TakeBookAsked() returns true once for each AskForBook().
   void AskForBook() noexcept { bookAsked_ = true; }
   bool TakeBookAsked() noexcept { return std::exchange(bookAsked_, false); }
 
-  // Ends the tour and logs it. A `listed` other than kOk is why the shell
+  // Ends the tour and logs it. A `listed` other than kOk is why the switcher
   // could not list the books.
   void End(core::StorageStatus listed, core::TraceStream& stream) noexcept;
 

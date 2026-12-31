@@ -23,8 +23,10 @@ class T5Touch {
                                                      std::uint64_t now) noexcept {
     using enum core::InputEventKind;
     if (!report.fresh && key_.IsDown() && !contact_.Lifting()) {
-      // A quiet poll alone proves neither a key release nor a hold.
-      return std::nullopt;
+      // The controller may report the key only twice, as it goes down and as
+      // it comes up. It keeps a report until the firmware has read it, so
+      // without a new one the key is still down.
+      return key_.Read(true, now);
     }
     const TouchReading reading = !report.fresh                      ? TouchReading::kNoAnswer
                                  : report.key || report.points != 0 ? TouchReading::kDown

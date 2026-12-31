@@ -92,6 +92,7 @@ TEST(T5Touch, SendsTheMenuTapOnlyOnReleaseBeforeAHold) {
   EXPECT_FALSE(touch.Read(key, {}, 0));
   EXPECT_FALSE(touch.Read({}, {}, 5'000));
   EXPECT_FALSE(touch.Read(key, {}, 200'000));
+  EXPECT_FALSE(touch.Read({}, {}, bn::core::kHoldUs - 2));
   // The controller reports the release once. It settles after the hold's
   // time, and still counts from when it came.
   constexpr auto kReleased = bn::core::kHoldUs - 1;
@@ -118,10 +119,42 @@ TEST(T5Touch, SendsOneHoldAndNoTapEvenWhenTheKeyStaysDown) {
   EXPECT_FALSE(touch.Read(up, {}, 4 * kHold));
   EXPECT_FALSE(touch.Read({}, {}, (4 * kHold) + TouchContact::kLiftUs));
   EXPECT_FALSE(touch.Read(key, {}, 5 * kHold));
-  // A controller that only reports the two edges still distinguishes a hold.
+  // A hold counts even if nothing was read between the press and the release.
   EXPECT_FALSE(touch.Read(up, {}, 6 * kHold));
   EXPECT_EQ(touch.Read({}, {}, (6 * kHold) + TouchContact::kLiftUs).value_or(InputEvent{}).kind,
             InputEventKind::kBezelHold);
+}
+
+TEST(T5Touch, SendsTheHoldBeforeTheReleaseWhenTheControllerReportsOnlyThePress) {
+  TouchGate gate;
+  gate.Open();
+  bn::hw::T5Touch touch(gate);
+  const TouchReport key{.fresh = true, .key = true};
+  const TouchReport up{.fresh = true};
+  constexpr auto kHold = bn::core::kHoldUs;
+  EXPECT_FALSE(touch.Read(key, {}, 0));
+  EXPECT_FALSE(touch.Read({}, {}, kHold - 1));
+  const InputEvent hold = touch.Read({}, {}, kHold).value_or(InputEvent{});
+  EXPECT_EQ(hold.kind, InputEventKind::kBezelHold);
+  EXPECT_EQ(hold.timeUs, kHold);
+  EXPECT_FALSE(touch.Read({}, {}, 2 * kHold));
+  EXPECT_FALSE(touch.Read(up, {}, 3 * kHold));
+  EXPECT_FALSE(touch.Read({}, {}, (3 * kHold) + TouchContact::kLiftUs));
+  // The next press is a gesture of its own.
+  EXPECT_FALSE(touch.Read(key, {}, 4 * kHold));
+  EXPECT_FALSE(touch.Read(up, {}, (4 * kHold) + 100'000));
+  EXPECT_EQ(touch.Read({}, {}, (4 * kHold) + 100'000 + TouchContact::kLiftUs).value_or(InputEvent{}).kind,
+            InputEventKind::kBezelTap);
+}
+
+TEST(T5Touch, SendsNoHoldAfterAFingerSlidesFromTheKeyToThePage) {
+  TouchGate gate;
+  gate.Open();
+  bn::hw::T5Touch touch(gate);
+  const TouchFrame frame{.xMax = 400, .yMax = 800};
+  EXPECT_FALSE(touch.Read({.fresh = true, .key = true}, frame, 0));
+  EXPECT_FALSE(touch.Read({.fresh = true, .points = 1, .x = 100, .y = 200}, frame, 20'000));
+  EXPECT_FALSE(touch.Read({}, frame, 2 * bn::core::kHoldUs));
 }
 
 TEST(T5Touch, CrossingBetweenPageAndKeyDoesNotStartAnotherGesture) {

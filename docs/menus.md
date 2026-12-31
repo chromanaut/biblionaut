@@ -139,7 +139,7 @@ The drawer then omits both the Back button hint and the touch target in the titl
 The drawer stacks the parts of a page, such as its title bar and its rows, whose sizes and gaps are stated in one place ([The parts of a page](page-parts.md)).
 The labels use the [interface face](screen-text.md) if installed, then the default sans or the reader's typeface.
 The page width determines the requested sizes.
-On an X4 the drawer asks for 22 px labels and a 26 px title, and on a T5 for 26 and 30 px.
+On an X4 the drawer asks for 22 px labels and a 26 px title, and on a T5 for 25 and 29 px.
 The closest available size wins, with ties going to the smaller size.
 So a menu looks the same at every size that the reader chooses to read in, and choosing one moves none of its rows.
 

@@ -2,7 +2,7 @@
 
 On a device the book viewer draws text at the requested sizes from TrueType files in the [built-in partition](#built-in-font-partition).
 It looks for glyph pictures in RAM, flash and on the SD card before asking FreeType to draw them.
-Barlow at 22 and 30 px supplies the interface, including menus and page chrome.
+Barlow supplies the interface, including menus and page chrome, at 22, 26, and 30 px, so that text is about as large on a T5 as on an X4 ([Drawing a menu](menus.md#drawing-a-menu)).
 The desktop reader and the text and controls viewers use a raster image with a fixed set of sizes.
 The desktop and the command-line tools use the file size to read a regular file into its destination in one operation.
 If the size is unavailable, they read blocks until the end of the file.
@@ -71,8 +71,8 @@ For desktop use, `raster-fonts` builds `fonts/fonts.bnfn` from the [selected pre
 
 | Offset in the 14 MiB partition | Contents |
 | --- | --- |
-| Pages 0–3 | Barlow at 22 and 30 px and the reading family names |
-| Pages 4–11 | Unused space before the script slots |
+| Pages 0–5 | Barlow at 22, 26, and 30 px and the reading family names |
+| Pages 6–11 | Unused space before the script slots |
 | Pages 12–31 | Fifteen regular Noto script fonts in fixed slots |
 | Pages 32–79 | 3 MiB of writable space for book and card font files |
 | Page 80 | A directory of the thirteen file spans |

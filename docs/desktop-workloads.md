@@ -46,6 +46,19 @@ The script records timings, counts, and available memory samples by boot.
 Check the sample counts before comparing percentiles.
 The host does not model a device's card latency, contention with the panel task, or energy use.
 
+### Library storage
+
+The library workload requires all 24 titles to be read, a move down and back, and the first book to open.
+Check `library_title_save` separately from the open book's required progress save.
+A turn can also sync other files, including covers and imported chapters.
+
+An optimized desktop pass in all four job modes recorded 39 syncs per run, both before and after giving each title update a turn.
+The busiest turn went from 17 syncs to two or three across all files.
+Each new run contained 24 title saves.
+The log reported 21–22 ms for all titles before and 21–23 ms after, including time spent on covers.
+These single passes on a local filesystem demonstrate the change in batching.
+They do not predict elapsed time on a card.
+
 ## What each pass does
 
 The script runs the cases one at a time on a simulated X4 with the display sped up tenfold.

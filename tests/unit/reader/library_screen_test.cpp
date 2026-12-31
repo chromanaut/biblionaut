@@ -33,6 +33,7 @@
 #include "core/storage.h"
 #include "core/trace.h"
 #include "epub/bundle.h"
+#include "input_fakes.h"
 #include "job_fakes.h"
 #include "library/library_tabs.h"
 #include "picture_books.h"
@@ -590,6 +591,58 @@ TEST(LibraryScreen, DrawsThePageBeforeReadingAheadAndYieldsBetweenBackgroundBook
   EXPECT_EQ(opened.size(), LibraryScreen::kMostListed);
 }
 
+TEST(LibraryScreen, SavesAtMostOneTitleInItsOwnTurnEvenOnAFastCard) {
+  TitledLibrary library(0);
+  const auto& storage = library.device.storage;
+  library.screen.Enter(false, 8, false, true);
+  const int start = storage.syncs;
+  for (int turn = 0; turn < 1000; ++turn) {
+    const int before = storage.syncs;
+    const auto reads = storage.reads.size();
+    library.Turn();
+    if (storage.syncs != before) {
+      EXPECT_EQ(storage.syncs - before, 1);
+      EXPECT_EQ(storage.reads.size(), reads);
+      EXPECT_EQ(storage.OpenCount(), 0);
+    }
+    if (library.screen.Idle()) {
+      break;
+    }
+  }
+  EXPECT_TRUE(library.screen.Idle());
+  EXPECT_EQ(storage.syncs - start, static_cast<int>(LibraryScreen::kMostListed));
+  EXPECT_EQ(library.Rows(), library.Titles(0, library.Rows().size()));
+}
+
+TEST(LibraryScreen, LetsAnIncomingPressOrSleepPrecedeEvenAFastTitleSave) {
+  bn::test::FakeInput input;
+  Library library;
+  auto& storage = library.device.storage;
+  storage.Put("/books/Emma.epub", std::vector<std::uint8_t>(512));
+  ASSERT_TRUE(library.desk.Start(library.device.stream, "library"));
+  library.screen.WatchInput(input);
+  library.screen.Enter(false, 8, false, true);
+  storage.onRead = [&](const auto& call) {
+    if (call.path == "/books/Emma.epub") {
+      input.Press(Button::kPower, library.device.clock.now);
+    }
+  };
+  const int writes = storage.writes;
+  for (int turn = 0; turn < 100 && !input.Pending(); ++turn) {
+    library.Turn();
+  }
+  ASSERT_TRUE(input.Pending());
+  EXPECT_EQ(storage.writes, writes);
+  library.Turn();
+  EXPECT_EQ(storage.writes, writes);
+  bn::core::InputEvent event{};
+  ASSERT_TRUE(input.Next(event));
+  library.screen.Sleep();
+  library.Settle();
+  EXPECT_EQ(storage.writes, writes);
+  EXPECT_EQ(storage.OpenCount(), 0);
+}
+
 TEST(LibraryScreen, CanSleepBetweenASlowLastReadAndSavingTheTitle) {
   for (const bool sleep : {false, true}) {
     Library library;
@@ -843,8 +896,9 @@ TEST(LibraryScreen, ProfilesTheShelfIndexSaveTitlesAndCoversOnlyAtLevelThree) {
   library.Settle();
   std::array<bn::core::TraceRecord, 1024> records{};
   const auto events = std::span{records}.first(trace.tracer.Drain(records));
-  for (const auto id : {bn::reader::kSpanShelfList, bn::reader::kSpanLibraryIndex, bn::reader::kSpanLibrarySave,
-                        bn::reader::kSpanLibraryTitles, bn::reader::kSpanLibraryCovers}) {
+  for (const auto id :
+       {bn::reader::kSpanShelfList, bn::reader::kSpanLibraryIndex, bn::reader::kSpanLibrarySave,
+        bn::reader::kSpanLibraryTitles, bn::reader::kSpanLibraryTitleSave, bn::reader::kSpanLibraryCovers}) {
     EXPECT_EQ(std::ranges::count(events, id, &bn::core::TraceRecord::id) > 0, BN_TRACE_LEVEL >= 3);
   }
 }

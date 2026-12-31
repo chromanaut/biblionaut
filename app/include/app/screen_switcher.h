@@ -57,6 +57,11 @@ class ScreenSwitcher final : public ui::Screen {
   // The book viewer, to set it up before Start().
   BookViewer& Book() noexcept { return book_; }
 
+  void WatchInput(const core::Input& input) noexcept {
+    book_.WatchInput(input);
+    library_.WatchInput(input);
+  }
+
   void OfferGlyphSpace(std::size_t reserved) noexcept { desk_.panel.OfferSpare(reserved); }
   void LimitPlacements(std::size_t count) noexcept { desk_.panel.LimitPlacements(count); }
 

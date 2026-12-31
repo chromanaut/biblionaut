@@ -56,6 +56,24 @@ class ReaderWorkloads(unittest.TestCase):
         self.assertEqual(scheduling.distribution(range(1, 101))["p95"], 95)
         self.assertIn("picture", "\n".join(scheduling.table([("fixture", sample)])))
 
+    def test_card_calls_by_turn_and_task(self):
+        scheduling = suite["scheduling"]
+
+        def span(name, ts, dur, tid=1):
+            return dict(ph="X", cat="hw" if name.startswith("sd_") else "reader",
+                        tid=tid, name=name, ts=ts, dur=dur)
+
+        sample = scheduling.summarize([
+            span("sd_read", 2, 8), span("sd_sync", 10, 3), span("sd_sync", 15, 4),
+            span("sd_sync", 12, 2, tid=2), span("app_turn", 1, 19),
+            span("sd_sync", 20, 7), span("library_title_save", 20, 8), span("app_turn", 20, 10),
+            span("app_turn", 31, 10)])
+        self.assertEqual(sample["syncs_per_turn"]["max"], 2)
+        self.assertEqual(sample["syncs_per_turn"]["total"], 3)
+        self.assertEqual(sample["syncs_per_turn"]["n"], 3)
+        self.assertEqual(sample["timings_us"]["sd_sync"]["max"], 7)
+        self.assertIn("| card | 8 | - | 7 | 8 | 2 |", scheduling.table([("card", sample)]))
+
     def test_turns_by_boot(self):
         tables = suite["summaries"](SUMMARY + SUMMARY.replace("boot 1", "boot 2"))
         turns = suite["slow_turns"](TURN + "\n" + TURN.replace("boot=1", "boot=2"), tables)
@@ -70,10 +88,10 @@ class ReaderWorkloads(unittest.TestCase):
 
     def test_library_requires_navigation_and_persistence(self):
         logs = ["library: 24 books, the mark on 2", "library: 24 books, the mark on 1",
-                "book: 0.epub: 3 chapters,", COVER]
+                "library: read 24 titles in 23 ms", "book: 0.epub: 3 chapters,", COVER]
         check = suite["check_path"]
         check("library", [logs])
-        for bad in (logs[1:], logs + ["library: could not keep a title (card)"]):
+        for bad in (logs[1:], logs[:2] + logs[3:], logs + ["library: could not keep a title (card)"]):
             with self.assertRaises(Failure):
                 check("library", [bad])
 

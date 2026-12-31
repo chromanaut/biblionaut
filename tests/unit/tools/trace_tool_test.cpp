@@ -682,6 +682,7 @@ TEST(Names, DescribesKnownIdsAndNumbersUnknownOnes) {
 
   EXPECT_EQ(bn::trace_tool::Describe(bn::core::kSpanSliceDeadline).argument, "steps");
   EXPECT_EQ(bn::trace_tool::Describe(bn::hw::kSpanJobRun).argument, "steps");
+  EXPECT_EQ(bn::trace_tool::Describe(bn::reader::kSpanLibraryTitleSave).name, "library_title_save");
   EXPECT_EQ(bn::trace_tool::Describe(bn::reader::kSpanLibraryCovers).name, "library_covers");
   EXPECT_GE(bn::trace_tool::KnownSpanCount(), 12u);
 }

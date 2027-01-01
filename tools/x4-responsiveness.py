@@ -378,6 +378,21 @@ def book_switch(events, last):
     return result
 
 
+def completed_before_press(events, ts):
+    # The importer may index headings after it commits a chapter.
+    # Match the last attempt because retries can reuse a chapter number.
+    start = max((e for e in events if e["name"].endswith("imports it ahead") and e["ts"] <= ts),
+                key=lambda e: e["ts"], default=None)
+    if start is None:
+        return None
+    match = re.fullmatch(r"book: chapter (\d+) has not been imported: the viewer imports it ahead", start["name"])
+    if match:
+        done = re.compile(rf"book: chapter {match[1]} imported in \d+ ms: whole, ")
+        if any(done.match(e["name"]) and start["ts"] < e["ts"] < ts for e in events):
+            return int(match[1])
+    return None
+
+
 def interruption(events, ts, device="x4"):
     active = [e for e in events if e["ph"] == "X" and e["ts"] <= ts < e["ts"] + e["dur"]
               and e["name"] != "app_turn" and not e["name"].startswith(("press_to_", "hold_to_"))]
@@ -388,6 +403,10 @@ def interruption(events, ts, device="x4"):
     cancel = next((e["ts"] for e in later if "abandons its import ahead" in e["name"]
                    or "abandons the import ahead" in e["name"]), None)
     result = dict(overlap=hit, operation=operation, paused=paused)
+    if hit and device not in C3:
+        chapter = completed_before_press(events, ts)
+        if chapter is not None:
+            result.update(overlap=False, completed_chapter=chapter)
     if cancel is not None:
         start = max((e["ts"] for e in events if "imports it ahead" in e["name"] and e["ts"] <= cancel),
                     default=None)
@@ -524,7 +543,10 @@ def report(folder, trials):
     for t in trials:
         key = f"{t['case']} {t['state']}"
         if t["state"] == "cold" and t["case"] not in ("idle", "retreat"):
-            key += " overlap" if t["overlap"] else " gap"
+            if "completed_chapter" in t:
+                key += " after import"
+            else:
+                key += " overlap" if t["overlap"] else " gap"
         groups.setdefault(key, []).append(t)
     profile = trials[0].get("profile", {"device": "x4", "policy": "legacy"})
     require(all(t.get("profile", profile) == profile for t in trials), "mixed device profiles or refresh policies")

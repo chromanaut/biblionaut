@@ -114,6 +114,33 @@ class Responsiveness(unittest.TestCase):
         with self.assertRaises(ValueError):
             suite["memory_summary"](HEAP, "a4lite")
 
+    def test_press_after_commit_keeps_its_timing_without_claiming_an_interruption(self):
+        events = [dict(e, name=e["name"].replace("1+204", "1+384")) for e in trial()
+                  if "the import ahead waits" not in e["name"] and "memory restored" not in e["name"]]
+        memory = HEAP + "\n" + HEAP.replace("heap", "psram")
+
+        def replay(*extra):
+            return suite["analyze"](events + list(extra), memory, "forward", "cold", 5, "t5")
+
+        done = "book: chapter 3 imported in 123 ms: whole, 27 blocks"
+        # A span arrives after its children. Use timestamps, not record order.
+        row = replay(log(9, done))
+        self.assertFalse(row["paused"] or row["overlap"])
+        self.assertEqual(row["completed_chapter"], 3)
+        self.assertEqual(row["operation"], "sd_read")
+        self.assertEqual(row["actions"][0]["dispatch_us"], 9)
+        with tempfile.TemporaryDirectory() as tmp:
+            suite["report"](Path(tmp), [dict(row, path="after")])
+            groups = json.loads((Path(tmp) / "summary.json").read_text())["stats"]
+            self.assertEqual(set(groups), {"forward cold after import"})
+
+        retry = log(10, "book: chapter 3 has not been imported: the viewer imports it ahead")
+        for extra in ([], [log(9, done.replace("chapter 3", "chapter 2"))],
+                      [log(9, done.replace("whole", "refused"))], [log(4, done)], [log(12, done)],
+                      [log(9, done), retry]):
+            with self.subTest(events=extra), self.assertRaisesRegex(ValueError, "missing importer response"):
+                replay(*extra)
+
     def test_sleep_accepts_one_announced_software_restart_on_the_expected_device(self):
         boot = suite["trial_boot"]
         first = b"ESP-ROM:esp32s3\nBiblionaut test (t5)\n"

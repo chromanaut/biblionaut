@@ -69,6 +69,11 @@ In a cold trial that interrupts an import, the delay begins while the viewer is 
 In the other trials, it begins when the application is idle.
 If the timer task runs late, the report shows its largest delay as `late`, separately from the time that a press [waits in the application's queue](turn-timing.md).
 
+On devices with PSRAM, the importer can still index headings or look for work after it commits a chapter.
+If the trace shows that the importer finished the last requested chapter before the press, the report groups the step under `after import`.
+The JSON field `completed_chapter` gives its chapter number.
+The press may leave the import running.
+
 The presses are logical buttons, even on a touch device.
 The trial therefore leaves out the debouncing of a button and the sampling of the touch panel.
 

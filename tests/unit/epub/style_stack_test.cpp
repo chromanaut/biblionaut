@@ -18,8 +18,6 @@
 #include "epub/xml.h"
 #include "style_text.h"
 
-// The computed style of each element of a document (epub/style_stack.h).
-
 namespace {
 
 using bn::epub::ElementStyle;
@@ -33,7 +31,7 @@ using bn::test::LengthText;
 using bn::test::StyleSetting;
 
 std::span<const std::uint8_t> Bytes(std::string_view text) {
-  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): characters, as the bytes they are.
+  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): reads the characters as bytes.
   return {reinterpret_cast<const std::uint8_t*>(text.data()), text.size()};
 }
 
@@ -51,8 +49,8 @@ std::string Bits(std::uint16_t bits) {
 
 const char* Book(bool fromBook) { return fromBook ? " book" : ""; }
 
-// How text is styled, as the parts of its style that differ from the style of
-// text inside no element, each under a name.
+// The parts of a style that differ from the style of an element without parent,
+// declarations, and defaults. Each part has a name and a value.
 using Parts = std::vector<std::pair<std::string, std::string>>;
 
 void TextParts(const TextStyle& text, const StyleStack& stack, Parts& parts) {
@@ -79,9 +77,9 @@ void TextParts(const TextStyle& text, const StyleStack& stack, Parts& parts) {
   }
 }
 
-// The four sides of a margin or a padding, top, right, bottom and left, with a
-// `*` after each side that the book declared; empty if every side is zero and
-// undeclared.
+// Returns the top, right, bottom, and left sides of a margin or a padding, with
+// a `*` after each side that the book declared. Empty if the book declared
+// none, and all are zero.
 std::string Sides(const std::array<StyleLength, 4>& sides, std::uint8_t fromBook, bool leftAuto, bool rightAuto) {
   std::string out;
   bool any = false;
@@ -94,8 +92,6 @@ std::string Sides(const std::array<StyleLength, 4>& sides, std::uint8_t fromBook
   return any ? out : "";
 }
 
-// An element's computed style, as the parts of it that differ from the style of
-// an element that declares nothing and is inside no element, each under a name.
 Parts ComesTo(const ElementStyle& said, const StyleStack& stack) {
   Parts parts;
   if (said.display != StyleDisplay::kInline) {
@@ -211,17 +207,16 @@ Parts ComesTo(const ElementStyle& said, const StyleStack& stack) {
 
 // The result of walking through a document.
 struct Walked {
-  // A line for each element: a space for each element that contains it, its
-  // name, and then ": " and the requested parts of its computed style, each as
-  // its name and its value, with "; " between them.
+  // A line for each element: a space for each ancestor, the element's name,
+  // ": ", and the requested parts of its style, with "; " between them.
   std::string lines;
   std::array<std::uint32_t, bn::epub::kStyleLeftOutKinds> leftOut{};
   std::vector<std::string> languages;
 };
 
-// Walks through `document` with a cascade over the rules of `sheet` and a
-// StyleStack that keeps `levels` open elements. `only` names the parts to
-// report, with spaces between them; an empty `only` reports every part.
+// Walks through `document` with a cascade over the rules of `sheet`, and a
+// StyleStack that can store `levels` open elements. `only` names the parts to
+// report, with spaces between them. If it is empty, Walk() reports every part.
 Walked Walk(std::string_view only, std::string_view sheet, std::string_view document, std::size_t levels = 32) {
   class Walker final : public bn::epub::XmlHandler {
    public:
@@ -236,7 +231,6 @@ Walked Walk(std::string_view only, std::string_view sheet, std::string_view docu
       ElementStyle said;
       stack_.Open(name, attributes, style, firstLetter, said);
       EXPECT_EQ(stack_.Depth(), depth + 1);
-      // The stack recalls what is shown, of an element that it keeps.
       if (depth < levels_) {
         EXPECT_EQ(stack_.ShowsText(depth), said.ShowsText());
         EXPECT_EQ(stack_.ShowsPictures(depth), said.ShowsPictures());
@@ -254,7 +248,6 @@ Walked Walk(std::string_view only, std::string_view sheet, std::string_view docu
       afters_.push_back(said.after);
     }
     void OnEndElement(std::string_view /*name*/) noexcept override {
-      // At its end, the stack recalls what the element generates there.
       EXPECT_EQ(stack_.After(stack_.Depth() - 1), afters_.back());
       afters_.pop_back();
       cascade_.Close();
@@ -358,7 +351,7 @@ TEST(StyleStack, SetsEveryHtmlElementsDisplayAsHtmlSpecifies) {
     EXPECT_EQ(Styles("display", "", "<" + std::string(name) + "/>"), std::string(name) + "\n");
   }
   EXPECT_EQ(Styles("display", "", "<li/>"), "li: display list-item\n");
-  // A name longer than any in the list, and one that sorts after the last of them, are inline.
+  // A name longer than every name in kKinds, and a name that sorts after them.
   EXPECT_EQ(Styles("", "", "<blockquotes><zz/></blockquotes>"), "blockquotes\n zz\n");
 }
 
@@ -375,15 +368,14 @@ TEST(StyleStack, UsesTheBooksDisplayWhenItIsOneOfFourValues) {
             " p\n"
             " i: display list-item\n"
             " p: display none\n"
-            // `inline-block` changes nothing: each element keeps its element type's display.
+            // For `inline-block`, the display of the element's type applies.
             " div: display block\n"
             " span\n"
-            // `initial` is the property's initial value, which is inline.
+            // The initial value is `inline`.
             " p\n"
-            // And `inherit` counts as no declaration.
+            // The stack ignores `inherit`.
             " p: display block\n"
             " li: display block\n");
-  // An element's display is its own, and it does not inherit it.
   EXPECT_EQ(LeftOut(walked, StyleLeftOut::kInheritOfOwn), 1U);
 }
 
@@ -409,7 +401,6 @@ TEST(StyleStack, HidesAllInsideAHiddenElement) {
   EXPECT_EQ(Styles("", ".n { display: none } b { display: block; font-size: 2em }",
                    "<d><p class='n'><b>x<i/></b></p><p hidden=''><b/></p><p hidden='hidden'/><i><b/></i></d>"),
             "d\n"
-            // And the stack reports nothing else about it.
             " p: display none\n"
             "  b: display none\n"
             "   i: display none\n"
@@ -429,12 +420,12 @@ TEST(StyleStack, CountsTheMathematicsAndRubyAnnotationsItLeavesOut) {
             " math: display none\n"
             "  mi: display none\n"
             "  math: display none\n"
-            // The stack keeps a ruby's base text.
+            // The base text of the ruby stays.
             " ruby\n"
             "  b\n"
             "  rt: display none\n"
             "  rp: display none\n"
-            // The stack shows what the book declares shown.
+            // The book's `display` overrides the default.
             " rt: display block\n"
             " p: display none\n"
             "  math: display none\n"
@@ -442,9 +433,9 @@ TEST(StyleStack, CountsTheMathematicsAndRubyAnnotationsItLeavesOut) {
             " p: display none\n"
             "  rt: display none\n"
             " MATH: display none\n");
-  // The stack counts the first and the last, and the ruby's annotation: not
-  // what is inside an element that is already hidden, and not the brackets
-  // meant for software that cannot show annotations, which nothing shows.
+  // The first and the last `math`, and the `rt` in the ruby. The stack counts
+  // nothing inside an element that is not displayed. It does not count `rp`
+  // either, which HTML hides.
   EXPECT_EQ(LeftOut(walked, StyleLeftOut::kNotShown), 3U);
   EXPECT_EQ(LeftOut(Walk("", "", "<p><i/></p>"), StyleLeftOut::kNotShown), 0U);
 }
@@ -461,7 +452,8 @@ TEST(StyleStack, ResolvesAFontSizeToThousandthsOfTheReadersSize) {
             "d\n"
             " a: size 1500 book\n"
             " a: size 800 book\n"
-            // A pixel is a sixteenth of the reader's size, and a point four thirds of a pixel.
+            // A pixel is a sixteenth of the reader's size, and a point is four
+            // thirds of a pixel.
             " a: size 750 book\n"
             " a: size 1000 book\n"
             " a: size 813 book\n"
@@ -489,16 +481,16 @@ TEST(StyleStack, ResolvesEmsAndPercentagesAgainstTheParentAndRemsAgainstTheRoot)
             "   b: size 1350 book\n"
             "   b: size 2400 book\n"
             "   b: size 2700 book\n"
-            // Each step is a factor of 1.2: five sixths, and six fifths.
+            // `smaller` and `larger` scale by five sixths and by six fifths.
             "   b: size 2250 book\n"
             "   b: size 3240 book\n"
             "   b: size 1000 book\n"
-            // An element inside inherits the size around it, still marked as the book's.
+            // An inherited size is still the book's.
             "   u: size 2700 book\n");
-  // The document's own element has its rem of the reader's size.
+  // On the root element, a rem is relative to the reader's size.
   EXPECT_EQ(Styles("size", "html { font-size: 2rem }", "<html><i/></html>"),
             "html: size 2000 book\n i: size 2000 book\n");
-  // The stack clamps a size to the largest that it stores.
+  // The stack stores a size in 16 bits.
   EXPECT_EQ(Styles("size", "p { font-size: 20em }", "<p><p><p><p/></p></p></p>"),
             "p: size 20000 book\n p: size 65535 book\n  p: size 65535 book\n   p: size 65535 book\n");
   // Sizes round to the nearest thousandth, and a half rounds up: one and a half
@@ -527,9 +519,9 @@ TEST(StyleStack, SizesHeadingsSmallAndBigByTheirElementType) {
             " h1: size 2000\n"
             "  small: size 1667\n"
             "   small: size 1389\n");
-  // A size that the book declares for a heading is relative to the size outside
-  // it, not to the size the heading would have had. Inside a size that the book
-  // set, an element's own step is relative to the book's size.
+  // The book's size for an `h1` is relative to the parent's size, and not to
+  // the default size of an `h1`. The default step of a `big` is relative to the
+  // parent's size, even if the book declared that size.
   EXPECT_EQ(Styles("size", "h1 { font-size: 1.5em } div { font-size: 80% }", "<d><h1/><div><h2><big/></h2></div></d>"),
             "d\n h1: size 1500 book\n div: size 800 book\n  h2: size 1200 book\n   big: size 1440 book\n");
 }
@@ -553,7 +545,7 @@ TEST(StyleStack, MakesTextBoldAtAWeightOfSixHundredOrMore) {
             " a: text bold; book bold\n"
             " a: book bold\n"
             " a: text bold; book bold\n"
-            // Bold because of the element type, which is not the book's declaration.
+            // These are bold by default.
             " b: text bold\n"
             " strong: text bold\n"
             " th: text bold\n"
@@ -582,7 +574,7 @@ TEST(StyleStack, SetsItalicAndSmallCapsFromTheBookOrTheElementType) {
             " dfn: text italic\n"
             " address: text italic\n"
             " em: book italic\n"
-            // An element's own slant comes from its element type, whatever was declared outside it.
+            // The default of an `i` overrides the inherited `normal`.
             "  i: text italic\n");
 }
 
@@ -594,13 +586,11 @@ TEST(StyleStack, UsesOldStyleFiguresAsTheBookDeclaresUntilAFontPropertyOverrides
                    "<body><p><a class='t'><a class='same'/><a class='o'/></a><a class='sc'/><a class='f'/>"
                    "<a class='same'/></p></body>"),
             "body: text oldstyle-nums; book oldstyle-nums\n"
-            // Inherited by the elements inside it, as the book's declaration.
             " p: text oldstyle-nums; book oldstyle-nums\n"
-            // The book declares that the figures of these are not old-style.
             "  a: book oldstyle-nums\n"
             "   a: book oldstyle-nums\n"
             "   a: text oldstyle-nums; book oldstyle-nums\n"
-            // A value of `font-variant`, or of `font`, sets figures to normal.
+            // `font-variant` and `font` reset the figures to normal.
             "  a: text small-caps; book small-caps oldstyle-nums\n"
             "  a: book bold italic small-caps oldstyle-nums\n"
             "  a: text oldstyle-nums; book oldstyle-nums\n");
@@ -615,7 +605,7 @@ TEST(StyleStack, AccumulatesUnderlineAndLineThroughFromEveryElementAroundText) {
             "d\n"
             " a: text underline; book underline\n"
             "  a: text underline line-through; book underline line-through\n"
-            // Nothing removes a line that an element outside draws.
+            // No descendant removes a line that an ancestor draws.
             "   a: text underline line-through; book underline line-through\n"
             "   a: text underline line-through; book underline line-through\n"
             "   a: text underline line-through; book underline line-through\n"
@@ -624,12 +614,11 @@ TEST(StyleStack, AccumulatesUnderlineAndLineThroughFromEveryElementAroundText) {
             " s: text line-through\n"
             " strike: text line-through\n"
             " del: text line-through\n"
-            // What the book declares for the element itself replaces the element's own line.
+            // The book's declaration for the element replaces its default line.
             " u\n"
             " u: text line-through; book line-through\n"
             " u: text underline\n"
             "  s: text underline\n"
-            // And a block's line continues into the elements inside it.
             " p: text underline; book underline\n"
             "  b: text bold underline; book underline\n");
 }
@@ -662,18 +651,17 @@ TEST(StyleStack, RaisesOrLowersTextOnlyWithinALine) {
       " a: book raised lowered\n"
       " a: book raised lowered\n"
       " sup: text raised\n"
-      // Raised text stays raised through the elements inside, which are part of the same line.
       "  i: text italic raised\n"
       "   a: text italic raised; book raised lowered\n"
-      // On the baseline of the raised text around it, not of the line.
+      // `baseline` is the baseline of the parent, whose text is raised.
       "   a: text italic raised; book raised lowered\n"
       "   a: text italic lowered; book raised lowered\n"
-      // And ends at a block.
+      // A block begins with text on the baseline.
       "   a: display block; text italic\n"
       " sub: text lowered\n"
       " sup: book raised lowered\n"
       " sub: text raised; book raised lowered\n"
-      // On an element that is not inline, `vertical-align` does not affect text.
+      // `vertical-align` does not affect the text of a block.
       " td: display block\n"
       " p: display block\n"
       "  i: text italic\n"
@@ -702,7 +690,7 @@ TEST(StyleStack, KeepsTextRaisedOrLoweredInsideAnElementThatIsNeitherRaisedNorLo
             "  a: text lowered\n"
             "  a: text lowered\n"
             "  a: text raised\n"
-            // The element's own default is what the declaration removes.
+            // Here `baseline` overrides the default of the `sup` itself.
             " sup\n"
             "  a\n");
 }
@@ -714,7 +702,7 @@ TEST(StyleStack, RaisesOrLowersTextThatPositionRelativeMovesWithinALine) {
       ".bdown { bottom: -1px } .both { top: 1em; bottom: 1em } .zero { top: 0; bottom: 1em } .pc { top: -50% } "
       ".pcb { top: 10%; bottom: 1em } .auto { top: auto; bottom: 1em } .static { position: static } "
       ".abs { position: absolute } .same { position: inherit; top: inherit; bottom: inherit } .b { display: block } "
-      // As normalize.css has them.
+      // These rules are from normalize.css.
       "sub.n, sup.n { vertical-align: baseline; position: relative } sup.n { top: -0.5em } sub.n { bottom: -0.25em }",
       "<d><a class='rel up'/><a class='rel down'/><a class='rel bup'/><a class='rel bdown'/><a class='rel both'/>"
       "<a class='rel zero'/><a class='rel pc'/><a class='rel pcb'/><a class='rel auto'/><a class='static up'/>"
@@ -724,31 +712,35 @@ TEST(StyleStack, RaisesOrLowersTextThatPositionRelativeMovesWithinALine) {
       "<a class='rel up'><a class='b'/></a><p class='rel up'/></d>");
   EXPECT_EQ(walked.lines,
             "d\n"
-            // `top` moves the text down, and `bottom` up.
+            // A positive `top` moves the text down, and a positive `bottom`
+            // moves it up.
             " a: text raised; book raised\n"
             " a: text lowered; book lowered\n"
             " a: text raised; book raised\n"
             " a: text lowered; book lowered\n"
-            // `top` decides where it is not `auto`, and a percentage counts as `auto`.
+            // `bottom` counts only if `top` is `auto`, and a percentage counts
+            // as `auto`.
             " a: text lowered; book lowered\n"
             " a\n"
             " a\n"
             " a: text raised; book raised\n"
             " a: text raised; book raised\n"
-            // Only `relative` moves the text, and `inherit` is the initial value.
+            // Only `relative` moves the text. `inherit` counts as the initial
+            // value.
             " a\n"
             " a\n"
             " a\n"
             " a\n"
             " sup: text raised; book raised lowered\n"
             " sub: text lowered; book raised lowered\n"
-            // A move down brings raised text back to the baseline, and a move up lowered text.
+            // A move down brings raised text back to the baseline, and a move
+            // up brings lowered text back.
             " sup: book raised\n"
             " sub: book lowered\n"
             " sup: text raised; book raised\n"
             "  i: text italic; book raised\n"
             "   a: text italic lowered; book raised lowered\n"
-            // The move ends at a block, and moves no block's text.
+            // A move does not affect a block.
             " a: text raised; book raised\n"
             "  a: display block\n"
             " p: display block\n");
@@ -768,7 +760,7 @@ TEST(StyleStack, ResolvesTheFontFamilyClassFromTheBookOrTheElementType) {
             "  a: family sans book\n"
             "  a: family serif book\n"
             "  a: family unset book\n"
-            // The element type's own kind of face wins over the element around it.
+            // The default of `code` overrides the inherited family.
             "  code: family mono\n"
             "  code: family sans book\n"
             " a: family other book\n"
@@ -794,9 +786,10 @@ TEST(StyleStack, UsesTheNearestDeclaredLanguagePreferringXmlLangOverLang) {
             " p: language de\n"
             "  i: language de\n"
             "  b: language de-CH\n"
-            // A tag in a different case is the same language, kept as it was first written.
+            // The case of a tag does not matter. The stack stores the tag as
+            // the document first writes it.
             "  b: language de\n"
-            // And an empty tag names no language.
+            // An empty tag removes the language.
             "  b\n"
             "   i\n"
             " p: language en-GB\n"
@@ -816,16 +809,16 @@ TEST(StyleStack, KeepsLanguageTagsUpToItsLimitsOnCountAndLengthAndCountsTheRest)
   EXPECT_EQ(walked.languages.size(), StyleStack::kMaxLanguages);
   EXPECT_EQ(walked.languages.back(), "l14");
   EXPECT_EQ(LeftOut(walked, StyleLeftOut::kLanguage), 3U);
-  // An element whose language the stack does not keep has the language outside
-  // it.
+  // An element whose language does not fit inherits its parent's language.
   EXPECT_NE(walked.lines.find(" p: language l14\n p\n p\n p: language l0\n  i: language l0\n"), std::string::npos)
       << walked.lines;
 
-  // A tag of exactly the most bytes is kept.
+  // The longest tag that fits.
   walked = Walk("language", "", "<p lang='" + longest + "'/>");
   EXPECT_EQ(walked.languages, std::vector<std::string>{longest});
   EXPECT_EQ(LeftOut(walked, StyleLeftOut::kLanguage), 0U);
-  // And one a byte longer is not, though there is room for a language.
+  // A tag one byte longer does not fit, although the stack has room for another
+  // language.
   walked = Walk("language", "", "<p lang='en'><i lang='" + longest + "y'/></p>");
   EXPECT_EQ(walked.languages, std::vector<std::string>{"en"});
   EXPECT_EQ(walked.lines, "p: language en\n i: language en\n");
@@ -849,7 +842,7 @@ TEST(StyleStack, AlignsABlocksLinesByTheBookTheAlignAttributeOrTheElementType) {
             "  div: align left book\n"
             "  div: align justify book\n"
             "  div: align unset book\n"
-            // The element type's alignment wins over the element around it.
+            // The default of `center` overrides the inherited alignment.
             "  center: align center\n"
             " div: align right book\n"
             " div: align center book\n"
@@ -861,14 +854,16 @@ TEST(StyleStack, AlignsABlocksLinesByTheBookTheAlignAttributeOrTheElementType) {
             "  p: align left book\n"
             " th: align center\n"
             " caption: align center\n"
-            // `align`, in any letter case, counts as the book's; a value other than the four is ignored.
+            // `align` counts as the book's, in any case. The stack ignores an
+            // unknown value.
             " div: align right book\n"
             "  p: align right book\n"
             "  p: align justify book\n"
             "  p: align right book\n"
-            // And a rule's value wins over the attribute's.
+            // A rule overrides the attribute.
             "  p: align left book\n"
-            // `align` aligns no lines on a table, a caption or a rule, nor on an inline element.
+            // `align` does not align the lines of a table, a caption, an `hr`,
+            // or an inline element.
             " table\n"
             " caption: align center\n"
             " hr\n"
@@ -886,10 +881,10 @@ TEST(StyleStack, CentersAHeaderCellOnlyWhereTheElementAroundItHasTheInitialAlign
             "d\n"
             " tr\n"
             "  th: align center\n"
-            // `start` is the initial value, whether or not the book declares it.
+            // `start` is the initial value, even if the book declares it.
             " tr: align start book\n"
             "  th: align center\n"
-            // Any other alignment around it is inherited, as it is by every other element.
+            // The cell inherits any other alignment.
             " tr: align left book\n"
             "  th: align left book\n"
             "  th: align right book\n"
@@ -915,12 +910,12 @@ TEST(StyleStack, GivesNothingInsideATableTheFirstLineIndentAroundIt) {
             "   td\n"
             "   td: indent 1em book\n"
             "    p: indent 1em book\n"
-            // Unless the book gives the table one.
+            // The book can declare an indent for the table.
             " table: indent 2em book\n"
             "  tr: indent 2em book\n"
             " table: indent 1em book\n"
             "  tr: indent 1em book\n"
-            // Only a `table` element: a row that is in none inherits.
+            // A row outside a table inherits the indent.
             " tr: indent 2em book\n");
 }
 
@@ -934,9 +929,10 @@ TEST(StyleStack, ResolvesAFirstLineIndentToAnAmountThatDescendantsInherit) {
                    "<a class='neg'/><a class='pc'/><a class='px'/><a class='rem'/><a class='same'/><a class='mm'/>"
                    "<a/></d>"),
             "d\n"
-            // An em of the element's own size: 1.5 of twice the reader's.
+            // An em is relative to the element's own size: 1.5 em of twice the
+            // reader's size.
             " a: size 2000 book; indent 3em book\n"
-            // The elements inside inherit that amount, whatever their own size.
+            // The children inherit that amount, whatever their own sizes are.
             "  a: size 6000 book; indent 3em book\n"
             "  a: size 2000 book; indent 3em book\n"
             "  a: size 2000 book; indent 0 book\n"
@@ -987,7 +983,7 @@ TEST(StyleStack, SetsAnItemsMarkerByItsListThenByTypeThenByTheBook) {
              "<ol class='none'><li/><li class='roman'/><li class='init'/><ol><li class='same'/></ol></ol>"
              "<ol type='a' class='roman'><li/></ol><p type='a' class='item'/><p type='a'/></d>"),
       "d\n"
-      // A bulleted list's marker depends on how deeply it is nested among lists.
+      // The default bullet depends on how deeply the list is nested.
       " ul\n"
       "  li: marker disc\n"
       "  ul\n"
@@ -1006,10 +1002,10 @@ TEST(StyleStack, SetsAnItemsMarkerByItsListThenByTypeThenByTheBook) {
       "  li: marker disc\n"
       " dir\n"
       "  li: marker disc\n"
-      // An item in no list has a disc.
+      // An item outside a list.
       " li: marker disc\n"
-      // `type`, on the list or the item, counts as the book's: a numbered list's letters are case-sensitive, and a
-      // bullet's name is not.
+      // `type` counts as the book's, on the list and on the item. Case matters
+      // for the letters of a numbered list, and not for the names of bullets.
       " ol\n"
       "  li: marker lower-alpha book\n"
       "  li: marker upper-roman book\n"
@@ -1025,14 +1021,15 @@ TEST(StyleStack, SetsAnItemsMarkerByItsListThenByTypeThenByTheBook) {
       "  li: marker square book\n"
       " ul\n"
       "  li: marker lower-alpha book\n"
-      // What a rule declares passes to the items, until a nested list starts over.
+      // The items inherit the marker that a rule declares, and a nested list
+      // has its default again.
       " ol\n"
       "  li: marker none book\n"
       "  li: marker upper-roman book\n"
       "  li: marker disc book\n"
       "  ol\n"
       "   li: marker decimal book\n"
-      // And it wins over `type`.
+      // A rule overrides `type`.
       " ol\n"
       "  li: marker upper-roman book\n"
       " p: marker lower-alpha book\n"
@@ -1073,7 +1070,7 @@ TEST(StyleStack, SetsRightToLeftTextAndPreservedWhiteSpaceWhereTheDocumentDeclar
             "  i: direction right-to-left\n"
             "  b\n"
             "   i\n"
-            // A value that is neither leaves the direction unchanged.
+            // The stack ignores an unknown `dir`.
             "  b: direction right-to-left\n"
             " p\n"
             " pre: spaces as written\n"
@@ -1085,8 +1082,6 @@ TEST(StyleStack, SetsRightToLeftTextAndPreservedWhiteSpaceWhereTheDocumentDeclar
 }
 
 TEST(StyleStack, KeepsWhiteSpaceOrLineEndsAsTheBooksWhiteSpaceDeclares) {
-  // `pre-wrap` and `break-spaces` keep white space as `pre` does, and
-  // `pre-line` keeps only line ends; children inherit what their parent keeps.
   EXPECT_EQ(Styles("spaces",
                    ".pw { white-space: pre-wrap } .bs { white-space: break-spaces } .pl { white-space: pre-line } "
                    ".n { white-space: normal } .i { white-space: inherit } .x { white-space: initial } "
@@ -1102,7 +1097,7 @@ TEST(StyleStack, KeepsWhiteSpaceOrLineEndsAsTheBooksWhiteSpaceDeclares) {
             "   u: spaces line ends as written\n"
             " p: spaces as written\n"
             " p: spaces as written\n"
-            // A `pre` keeps white space until the book declares otherwise.
+            // The book can override the default of `pre`.
             " pre\n"
             "  i\n"
             "  b\n"
@@ -1129,17 +1124,16 @@ TEST(StyleStack, CasesLettersAsTheBooksTextTransformDeclaresAndChildrenInheritIt
             "   span: text bold; transform lowercase\n"
             "  span: text bold\n"
             "  span: text bold\n"
-            // A first letter has the transform of its element until its own
-            // rule declares another.
+            // A first letter has its element's transform, unless its own rule
+            // declares another.
             " p: transform capitalize; letter set, text bold, book bold, transform capitalize\n"
             "  span: transform capitalize\n"
             " p: transform capitalize; letter set, transform lowercase\n");
 }
 
 TEST(StyleStack, SpacesLettersByAnAmountThatChildrenInheritWhateverTheirOwnSize) {
-  // An em is of the element's own size, whichever of the two its rule declares
-  // first, and what the elements inside inherit is the amount. A pixel is a
-  // sixteenth of the reader's size, and a rem is of the root's size.
+  // An em is relative to the element's own size, even if the rule declares the
+  // size after the spacing.
   EXPECT_EQ(
       Styles("text spacing letter",
              "d { font-size: 1.5em } .e { letter-spacing: 0.1em; font-size: 2em } .s { font-size: 0.5em } "
@@ -1156,8 +1150,8 @@ TEST(StyleStack, SpacesLettersByAnAmountThatChildrenInheritWhateverTheirOwnSize)
       " p: spacing 125\n"
       " p: spacing -60\n"
       " p: spacing 300\n");
-  // A first letter has its element's amount until its own rule declares
-  // another. An amount too large for the record is the largest that fits.
+  // A first letter has its element's amount, unless its own rule declares
+  // another. The stack clamps an amount to 16 bits.
   EXPECT_EQ(Styles("spacing letter",
                    "p { letter-spacing: 0.1em } .a::first-letter { font-size: 3em } "
                    ".b::first-letter { font-size: 3em; letter-spacing: 0.1em } .w { letter-spacing: 999em } "
@@ -1171,8 +1165,6 @@ TEST(StyleStack, SpacesLettersByAnAmountThatChildrenInheritWhateverTheirOwnSize)
 }
 
 TEST(StyleStack, CollapsesTheWhiteSpaceOfNowrapAndCountsIt) {
-  // A page is too narrow for lines that do not wrap: `nowrap` collapses white
-  // space as `normal` does, and its lines wrap.
   const Walked walked = Walk("spaces", ".nw { white-space: nowrap } .pw { white-space: pre-wrap }",
                              "<d><p class='nw'><i/><b class='pw'/></p><pre class='nw'/><i class='nw'/></d>");
   EXPECT_EQ(walked.lines,
@@ -1204,14 +1196,16 @@ TEST(StyleStack, SetsEachElementTypesDefaultMarginsAndPadding) {
             " hr: margin 0.5em 0 0.5em 0\n"
             " ul: margin 1em 0 1em 0; padding 0 0 0 40px\n"
             "  li\n"
-            // A list inside a list has no space above or below, including a list of terms.
+            // A list inside another list, including a `dl`, has no top or
+            // bottom margin.
             "  ul: padding 0 0 0 40px\n"
             "  ol: padding 0 0 0 40px\n"
             "  dl\n"
             " ol: margin 1em 0 1em 0; padding 0 0 0 40px\n"
             " menu: margin 1em 0 1em 0; padding 0 0 0 40px\n"
             " dir: margin 1em 0 1em 0; padding 0 0 0 40px\n"
-            // A heading's ems are relative to its own size: 0.67 of twice the reader's, and so on.
+            // The ems of a heading are relative to its own size: 0.67 em of
+            // twice the reader's size for an `h1`.
             " h1: margin 1.34375em 0 1.34375em 0\n"
             " h2: margin 1.25em 0 1.25em 0\n"
             " h3: margin 1.171875em 0 1.171875em 0\n"
@@ -1239,21 +1233,24 @@ TEST(StyleStack, ResolvesTheBooksMarginsAndPaddingAgainstTheElementsOwnSize) {
   EXPECT_EQ(walked.lines,
             "html\n"
             " p: margin 1em* 2px* 3%* 0*\n"
-            // An em is relative to the element's own size, and a rem to the document's.
+            // An em is relative to the element's own size, and a rem to the
+            // root element's.
             " p: margin 2em* 2em* 2em* 2em*; padding 1em* 1em* 1em* 1em*\n"
             " p: margin -1.5em* 0* 0* -10px*\n"
             " p: margin 0* auto* 0* auto*\n"
             " p: margin 1em 0 1em auto*\n"
             " p: margin 0* 0* 0* 0*; padding 0* 0* 0* 0*\n"
-            // `inherit` for a property that is not inherited counts as no declaration: the element type's.
+            // The stack ignores `inherit` here, so the defaults apply.
             " blockquote: margin 1em 40px 1em 40px\n"
-            // An inline element has them as declared, for the code that lays it out to use or ignore.
+            // The stack reports the margins of an inline element too. Its
+            // caller decides whether to use them.
             " i: margin 1em* 2px* 3%* 0*\n"
             " p: margin 1em 0 1em 96px*; padding 0 0 0 96px*\n"
-            // The stack clamps each amount to what sixteen bits hold.
+            // The stack clamps each amount to 16 bits.
             " p: margin 4095.875px* 0 1em -4096px*\n"
-            // And rounds it to the nearest unit that it stores, a 64th of an em or of a percent and an 8th of a pixel:
-            // just over half a unit rounds to one, and just under rounds to zero.
+            // The stack rounds to the nearest unit: a 64th of an em or of a
+            // percent, or an 8th of a pixel. The first lengths are just over
+            // half a unit, and the others are just under it.
             " i: margin 0.015625em* 0 0 0.5%*; padding 0.125px* 0 0 0\n"
             " i: margin 0* 0 0 0; padding 0* 0 0 0\n");
   EXPECT_EQ(LeftOut(walked, StyleLeftOut::kInheritOfOwn), 5U);
@@ -1265,9 +1262,9 @@ TEST(StyleStack, LeavesOutAndCountsTheMarginsAndPaddingOfThePage) {
                              "div { margin: 5% }",
                              "<html><body><div/></body></html>");
   EXPECT_EQ(walked.lines, "html\n body\n  div: margin 5%* 5%* 5%* 5%*\n");
-  // Four sides of `html`'s margin, the three sides of `body`'s that are not zero, and one padding.
+  // The stack counts the four margins of `html`, the three margins of `body`
+  // that are not zero, and one padding.
   EXPECT_EQ(LeftOut(walked, StyleLeftOut::kPageMargin), 8U);
-  // A page that sets them all to zero leaves nothing out.
   EXPECT_EQ(
       LeftOut(Walk("", "html, body { margin: 0; padding: 0 }", "<html><body/></html>"), StyleLeftOut::kPageMargin), 0U);
 }
@@ -1300,8 +1297,6 @@ TEST(StyleStack, ReportsALineAlongATopOrBottomWhoseBorderShows) {
       ".start { border-top-style: initial } .medium { border-top-width: initial } .thin { border-bottom: 0.1em solid }",
       "<d><hr/><p/><hr class='none'/><hr class='top'/><hr class='zero'/><p class='under'/><hr class='hidden'/>"
       "<hr class='same'/><hr class='start'/><hr class='medium'/><p class='thin'/><i class='top'/></d>");
-  // An `hr` has a line all around by HTML's default, until the book removes it;
-  // no other element has one until the book declares one.
   EXPECT_EQ(walked.lines,
             "d\n"
             " hr: border top bottom\n"
@@ -1316,8 +1311,6 @@ TEST(StyleStack, ReportsALineAlongATopOrBottomWhoseBorderShows) {
             " hr: border top* bottom\n"
             " p: border bottom*\n"
             " i: border top* no-bottom*\n");
-  // A border is not inherited: the stack treats `inherit` as no declaration,
-  // and counts it.
   EXPECT_EQ(LeftOut(walked, StyleLeftOut::kInheritOfOwn), 4U);
 }
 
@@ -1358,8 +1351,6 @@ TEST(StyleStack, HidesEverythingInsideAnElementOfOpacityZero) {
             "  b: hidden transparent; shows nothing\n"
             " a\n"
             " a\n");
-  // An element does not inherit its opacity: the stack counts `inherit`, which
-  // changes nothing here.
   EXPECT_EQ(LeftOut(walked, StyleLeftOut::kInheritOfOwn), 2U);
 }
 
@@ -1377,12 +1368,13 @@ TEST(StyleStack, ShowsPicturesButNoTextWhereTheFontSizeIsZero) {
             "  b: size 500 book\n"
             "   i: size 500 book\n"
             "  b: size 813 book\n"
-            // Less than half a thousandth of the reader's size is a size of zero.
+            // A size that rounds to zero thousandths also hides the text.
             " a: size 0 book; shows pictures\n");
 }
 
 TEST(StyleStack, GeneratesNoMarkAndNoLineForAHiddenElement) {
-  // Each hidden quotation still counts toward how deeply quotations are nested.
+  // `no-open-quote` and `no-close-quote` still count toward how deeply
+  // quotations are nested.
   EXPECT_EQ(
       Styles("before after border",
              ".h { visibility: hidden } .z { font-size: 0 } .v { visibility: visible } hr.b { border: 1px solid } "
@@ -1421,9 +1413,9 @@ TEST(StyleStack, ReportsPageBreaksAndKeepsAHeadingWithWhatFollows) {
             " p: breaks keep-together\n"
             " p: breaks keep-with-previous\n"
             " p: breaks not-with-next*\n"
-            // A heading is kept with what follows it, because it is a heading.
+            // A heading stays with the next element by default.
             " h1: breaks keep-with-next\n"
-            // Unless the book declares otherwise.
+            // The book can override that.
             " h2: breaks not-with-next*\n"
             " h3: breaks after not-with-next*\n"
             " h4: breaks keep-with-next*\n"
@@ -1443,10 +1435,11 @@ TEST(StyleStack, StylesAFirstLetterAsItsElementsTextThenByItsOwnRule) {
                    "p.none::first-letter { float: none; text-decoration: underline; font-size: 1rem }",
                    "<html><p class='drop'><i/></p><p class='plain'/><p class='right'/><p class='none'/><p/></html>"),
             "html\n"
-            // Three times its element's size, and its element's slant with it.
+            // The letter inherits its element's italic, and an em is relative
+            // to its element's size.
             " p: size 2000 book; text italic; letter floated, size 6000 book, text bold italic, book bold italic, "
             "family serif book\n"
-            // The first letter's style belongs to the element alone, not to the elements inside it.
+            // A child does not inherit the style of the first letter.
             "  i: size 2000 book; text italic\n"
             " p: size 2000 book; text italic; letter set, size 2000 book, text small-caps, book italic small-caps "
             "oldstyle-nums\n"
@@ -1458,14 +1451,11 @@ TEST(StyleStack, StylesAFirstLetterAsItsElementsTextThenByItsOwnRule) {
 }
 
 TEST(StyleStack, GeneratesQuotesAroundAQuotationUntilTheBooksRulesSayOtherwise) {
-  // A `q`, in any case and inside another.
   EXPECT_EQ(Styles("before after quotes", "", "<p><q/><Q><q/></Q></p>"),
             "p\n"
             " q: before open-quote; after close-quote\n"
             " Q: before open-quote; after close-quote\n"
             "  q: before open-quote; after close-quote\n");
-  // Rules that generate nothing, that generate quotes for another element,
-  // that hide the marks or show them again, and one that inherits.
   const Walked walked = Walk("before after quotes",
                              "q.n::before, q.n::after { content: none } q.e::before, q.e::after { content: '' } "
                              "q.n2::before { content: normal } "
@@ -1485,19 +1475,17 @@ TEST(StyleStack, GeneratesQuotesAroundAQuotationUntilTheBooksRulesSayOtherwise) 
             "   q: before open-quote; after close-quote\n"
             "   b: before no-open-quote; after close-quote\n"
             "  i\n");
-  // `inherit` keeps what the element generates without the rule.
   EXPECT_EQ(LeftOut(walked, StyleLeftOut::kInheritOfOwn), 1U);
 }
 
 TEST(StyleStack, GeneratesNothingForAnElementThatIsNothingOrTooDeepToKeep) {
   EXPECT_EQ(Styles("before after", "span { display: none }", "<p><q hidden=''/><span><q/></span><q/></p>"),
             "p\n q\n span\n  q\n q: before open-quote; after close-quote\n");
-  // An element that is not shown generates nothing at its end either, even
-  // inside a quotation, and nor does anything inside it.
+  // Walk() also checks After(). The `span` must not return the close quote of
+  // the `q` around it.
   EXPECT_EQ(Walk("before after", "span { display: none }", "<q><span><q/></span></q>").lines,
             "q: before open-quote; after close-quote\n span\n  q\n");
-  // The stack keeps two elements, and the third generates nothing; the walk
-  // checks that the stack recalls what each kept element generates at its end.
+  // The stack has room for only two elements.
   EXPECT_EQ(Walk("before after", "", "<q><q><q/></q></q>", 2).lines,
             "q: before open-quote; after close-quote\n"
             " q: before open-quote; after close-quote\n"
@@ -1506,8 +1494,8 @@ TEST(StyleStack, GeneratesNothingForAnElementThatIsNothingOrTooDeepToKeep) {
 }
 
 TEST(StyleStack, DistinguishesWhatTheBookDeclaresFromWhatTheElementTypeSets) {
-  // The same values from the element type alone, from the book alone, and from
-  // the book over the element type.
+  // The sheet declares values for the second element of each pair. Most of them
+  // equal the defaults, but all count as the book's.
   EXPECT_EQ(Styles("",
                    "h1.x { font-size: 2em; font-weight: bold; margin: 0.67em 0; text-align: center; "
                    "break-after: avoid } p.x { margin: 1em 0; text-indent: 0; line-height: normal } "
@@ -1528,7 +1516,6 @@ TEST(StyleStack, DistinguishesWhatTheBookDeclaresFromWhatTheElementTypeSets) {
 TEST(StyleStack, TreatsAnElementDeeperThanItKeepsAsAChildOfTheDeepestKept) {
   const std::string_view sheet = "a { font-size: 2em } q { font-style: italic } c { display: none }";
   const std::string_view document = "<a><q><a><a><i/><c><u><u/></u><b/></c><u/></a><a/></a><a/></q><q/></a>";
-  // With room for all of them.
   EXPECT_EQ(Walk("display size text", sheet, document).lines,
             "a: size 2000 book\n"
             " q: size 2000 book; text italic\n"
@@ -1543,9 +1530,8 @@ TEST(StyleStack, TreatsAnElementDeeperThanItKeepsAsAChildOfTheDeepestKept) {
             "   a: size 8000 book; text italic\n"
             "  a: size 4000 book; text italic\n"
             " q: size 2000 book; text italic\n");
-  // With room for two: the stack treats a deeper element as if it were directly
-  // inside the second, and a hidden element still hides everything inside it
-  // until it closes.
+  // The stack has room for only two elements. A deeper element that is not
+  // displayed still hides its descendants.
   const Walked two = Walk("display size text", sheet, document, 2);
   EXPECT_EQ(two.lines,
             "a: size 2000 book\n"
@@ -1561,7 +1547,7 @@ TEST(StyleStack, TreatsAnElementDeeperThanItKeepsAsAChildOfTheDeepestKept) {
             "   a: size 4000 book; text italic\n"
             "  a: size 4000 book; text italic\n"
             " q: size 2000 book; text italic\n");
-  // Ten of its thirteen elements are deeper than the second.
+  // Ten of the thirteen elements are too deep.
   EXPECT_EQ(LeftOut(two, StyleLeftOut::kTooDeep), 10U);
   EXPECT_EQ(LeftOut(Walk("", sheet, document), StyleLeftOut::kTooDeep), 0U);
 }
@@ -1576,7 +1562,6 @@ TEST(StyleStack, WithNoMemoryTreatsEveryElementAsHavingNoParent) {
   ElementStyle said;
   stack.Open("b", bn::epub::XmlAttributes(pairs.data()), nothing, nothing, said);
   EXPECT_EQ(said.text.bits, bn::epub::kTextBold);
-  // The stack keeps no language, and counts it.
   EXPECT_EQ(said.text.language, 0);
   EXPECT_EQ(stack.Languages(), 0U);
   EXPECT_EQ(stack.Language(1), "");
@@ -1590,7 +1575,7 @@ TEST(StyleStack, WithNoMemoryTreatsEveryElementAsHavingNoParent) {
   stack.Close();
   EXPECT_EQ(stack.Depth(), 0U);
 
-  // With memory for exactly one element, the stack keeps one.
+  // Exactly enough memory for one element.
   std::array<std::uint8_t, StyleStack::kLanguagesBytes + StyleStack::kLevelBytes> enough{};
   StyleStack one(enough);
   EXPECT_EQ(one.Levels(), 1U);
@@ -1612,7 +1597,7 @@ TEST(StyleStack, ResetsEverythingWhenADocumentBegins) {
   EXPECT_EQ(said.text.size, 2000);
   EXPECT_EQ(stack.Languages(), 1U);
   EXPECT_EQ(stack.LeftOut(StyleLeftOut::kInheritOfOwn), 1U);
-  // And a hidden element deeper than the stack keeps.
+  // Leaves an element open that is not displayed and is too deep to store.
   const bn::epub::CssStyle gone = StyleSetting(bn::epub::CssProperty::kDisplay, bn::epub::CssKeyword::kNone);
   stack.Open("i", bn::epub::XmlAttributes(nullptr), nothing, nothing, said);
   stack.Open("u", bn::epub::XmlAttributes(nullptr), nothing, nothing, said);
@@ -1621,12 +1606,11 @@ TEST(StyleStack, ResetsEverythingWhenADocumentBegins) {
   EXPECT_EQ(said.display, StyleDisplay::kNone);
   EXPECT_EQ(stack.Depth(), 6U);
 
-  // Another document, with those elements still open.
   stack.Begin();
   EXPECT_EQ(stack.Depth(), 0U);
   EXPECT_EQ(stack.Languages(), 0U);
   EXPECT_EQ(stack.LeftOut(StyleLeftOut::kInheritOfOwn), 0U);
-  // A rem is relative to the reader's size again, not to the last document's.
+  // A rem must not be relative to the root element of the previous document.
   const bn::epub::CssStyle rem = StyleSetting(bn::epub::CssProperty::kFontSize, 1500, bn::epub::CssUnit::kRem);
   stack.Open("p", bn::epub::XmlAttributes(nullptr), rem, nothing, said);
   EXPECT_EQ(said.display, StyleDisplay::kBlock);
@@ -1648,7 +1632,7 @@ TEST(StyleStack, ResolvesAnOutermostElementsRemAgainstTheReadersSize) {
   EXPECT_EQ(said.text.size, 3000);
   stack.Close();
   stack.Close();
-  // The same holds whatever style an earlier outermost element computed.
+  // A second element without a parent is a root element too.
   stack.Open("a", bn::epub::XmlAttributes(nullptr), rem, nothing, said);
   EXPECT_EQ(said.text.size, 1500);
   stack.Open("a", bn::epub::XmlAttributes(nullptr), rem, nothing, said);
@@ -1667,22 +1651,19 @@ TEST(StyleStack, LoopsOnceOverAnElementsAttributesAndTheLanguagesItKeeps) {
     return stack.Work();
   };
   EXPECT_EQ(open("div", {}), 0U);
-  // Three attributes, and no language kept yet to compare the tag with.
+  // Three attributes. The stack has no language yet.
   EXPECT_EQ(open("p", {"id", "a", "lang", "en", "class", "b"}), 3U);
-  // One attribute, and the one language that the stack keeps; then the stack
-  // finds that language.
+  // One attribute, and one comparison with a stored language.
   EXPECT_EQ(open("i", {"lang", "de"}), 2U);
   EXPECT_EQ(open("i", {"lang", "EN"}), 2U);
   EXPECT_EQ(open("i", {"lang", "de", "dir", "rtl"}), 4U);
-  // For an attribute that names no language, the stack examines no language.
   EXPECT_EQ(open("b", {"dir", "ltr"}), 1U);
   for (int i = 0; i < 5; ++i) {
     stack.Close();
   }
 
-  // The stack examines a hidden element's attributes, to find out that it is
-  // hidden. It does not examine the attributes of an element inside it, which
-  // names no language.
+  // The stack must examine the attributes of this element to find `hidden`. It
+  // does not examine the attributes of the element's child.
   EXPECT_EQ(open("p", {"hidden", "", "lang", "fr"}), 2U);
   EXPECT_EQ(said.display, StyleDisplay::kNone);
   EXPECT_EQ(open("b", {"lang", "it", "dir", "rtl", "align", "left"}), 0U);
@@ -1690,8 +1671,8 @@ TEST(StyleStack, LoopsOnceOverAnElementsAttributesAndTheLanguagesItKeeps) {
   stack.Close();
   stack.Close();
 
-  // The most work: every language that there is room for, and none of them the
-  // one that an element names.
+  // The stack does the most work if its list of languages is full, and does not
+  // have the element's language.
   for (std::size_t i = stack.Languages(); i < StyleStack::kMaxLanguages; ++i) {
     const std::string tag = "l" + std::to_string(i);
     open("p", {"lang", tag.c_str()});
@@ -1704,7 +1685,6 @@ TEST(StyleStack, LoopsOnceOverAnElementsAttributesAndTheLanguagesItKeeps) {
 }
 
 TEST(StyleStack, ReadsAnAttributeByItsWholeNameAsItIsWritten) {
-  // Not by the start of a name, and not in a different case.
   EXPECT_EQ(Styles("", "",
                    "<d><p langs='de' xml:language='de' dirs='rtl' aligned='right' hiddens='' LANG='de' Dir='rtl'/>"
                    "<ol types='a' TYPE='a'><li/></ol></d>"),
@@ -1715,7 +1695,7 @@ TEST(StyleStack, ReadsAnAttributeByItsWholeNameAsItIsWritten) {
 }
 
 TEST(StyleStack, UsesTheFirstOfTwoAttributesWithTheSameName) {
-  // A document cannot have them, but a caller that passes attributes might.
+  // XML does not allow this, but a caller might pass such attributes.
   std::vector<std::uint8_t> memory(StyleStack::kLanguagesBytes + (2 * StyleStack::kLevelBytes));
   StyleStack stack(memory);
   stack.Begin();
@@ -1749,7 +1729,7 @@ TEST(StyleStack, ReportsWhatAnyOpenElementPassesToItsDescendants) {
   stack.Begin();
   const bn::epub::CssStyle nothing;
   const bn::epub::CssStyle twice = StyleSetting(bn::epub::CssProperty::kFontSize, 2000, bn::epub::CssUnit::kEm);
-  // The pre is centered, and its letters are in uppercase and spaced.
+  // The `pre` has centered lines, and uppercase, spaced letters.
   bn::epub::CssStyle centred = StyleSetting(bn::epub::CssProperty::kTextAlign, bn::epub::CssKeyword::kCenter);
   const auto transform = std::size_t{std::to_underlying(bn::epub::CssProperty::kTextTransform)};
   centred.values.at(transform) =
@@ -1759,7 +1739,7 @@ TEST(StyleStack, ReportsWhatAnyOpenElementPassesToItsDescendants) {
   centred.values.at(spacing) =
       StyleSetting(bn::epub::CssProperty::kLetterSpacing, -50, bn::epub::CssUnit::kEm).values.at(spacing);
   centred.set |= std::uint64_t{1} << spacing;
-  // It is also transparent, and the b is hidden too.
+  // The `pre` is also transparent, and the `b` is invisible.
   const auto opacity = std::size_t{std::to_underlying(bn::epub::CssProperty::kOpacity)};
   centred.values.at(opacity) =
       StyleSetting(bn::epub::CssProperty::kOpacity, 0, bn::epub::CssUnit::kNumber).values.at(opacity);
@@ -1775,13 +1755,13 @@ TEST(StyleStack, ReportsWhatAnyOpenElementPassesToItsDescendants) {
   stack.Open("ol", bn::epub::XmlAttributes(pairs.data()), twice, nothing, said.at(0));
   stack.Open("pre", bn::epub::XmlAttributes(nullptr), centred, nothing, said.at(1));
   stack.Open("b", bn::epub::XmlAttributes(nullptr), indent, nothing, said.at(2));
-  // Two elements deeper than the stack keeps.
+  // These two elements are too deep to store.
   stack.Open("ul", bn::epub::XmlAttributes(nullptr), lines, nothing, said.at(3));
   stack.Open("i", bn::epub::XmlAttributes(nullptr), nothing, nothing, said.at(4));
 
   for (std::size_t index = 0; index < 5; ++index) {
-    // What Open() reported for a kept element; and for one that is not kept,
-    // what it reported for the deepest kept element.
+    // For an element that is too deep, the stack returns the values of the
+    // deepest stored element.
     const ElementStyle& was = said.at(std::min<std::size_t>(index, 2));
     ElementStyle passes;
     passes.display = StyleDisplay::kNone;
@@ -1804,12 +1784,11 @@ TEST(StyleStack, ReportsWhatAnyOpenElementPassesToItsDescendants) {
     EXPECT_EQ(passes.transparent, was.transparent) << index;
     EXPECT_EQ(stack.ShowsText(index), was.ShowsText()) << index;
     EXPECT_EQ(stack.ShowsPictures(index), was.ShowsPictures()) << index;
-    // Passes() leaves the rest unchanged.
+    // Passes() leaves the other values unchanged.
     EXPECT_EQ(passes.display, StyleDisplay::kNone);
     EXPECT_EQ(passes.margin.at(0).px, 7);
   }
-  // The check is not empty: each of the three kept elements differs from the
-  // one before.
+  // The three stored elements must differ, or the checks above prove nothing.
   EXPECT_EQ(said.at(0).text.size, 2000);
   EXPECT_EQ(said.at(0).marker, bn::epub::StyleMarker::kDecimal);
   EXPECT_TRUE(said.at(0).rightToLeft);
@@ -1827,8 +1806,8 @@ TEST(StyleStack, ReportsWhatAnyOpenElementPassesToItsDescendants) {
   EXPECT_EQ(stack.Lists(2), 1);
   EXPECT_EQ(stack.Lists(3), 1) << "the stack does not count the list that is too deep to keep";
 
-  // An element that is not open passes the style of an element inside no
-  // element.
+  // No element is open at index 5, so Passes() sets the values of an element
+  // without a parent.
   ElementStyle passes = said.at(2);
   stack.Passes(5, passes);
   EXPECT_EQ(passes.text, TextStyle{});
@@ -1850,8 +1829,7 @@ TEST(StyleStack, ReportsWhatAnyOpenElementPassesToItsDescendants) {
   EXPECT_EQ(passes.text, TextStyle{});
   EXPECT_EQ(stack.Lists(0), 0);
 
-  // With no memory, every element passes the style of an element inside no
-  // element.
+  // A stack without memory also returns those values for an open element.
   StyleStack none(std::span<std::uint8_t>{});
   none.Begin();
   none.Open("b", bn::epub::XmlAttributes(nullptr), nothing, nothing, said.at(0));

@@ -10,11 +10,12 @@ namespace bn::epub {
 
 namespace {
 
-// The longest reference that the limiter keeps whole past the limit, counted
-// from its "&". The longest name that HTML defines has 31 characters.
+// The longest reference that the limiter keeps whole after the limit. The
+// longest name in HTML has 31 characters.
 constexpr std::uint8_t kMostReferenceBytes = 40;
 
-// The values of a count of one byte, typed so that no compiler warns of a narrowing.
+// Typed values for a count of one byte, so that no compiler warns of a
+// narrowing conversion.
 constexpr std::uint8_t kNone = 0;
 constexpr std::uint8_t kOne = 1;
 
@@ -35,10 +36,9 @@ std::size_t XmlTokenLimiter::Shorten(std::span<std::uint8_t> piece) noexcept {
   std::size_t out = 0;
   while (in < size) {
     if (seen_ < 2) {
-      // The document's first two bytes show whether it is UTF-16: they are a
-      // byte order mark, or one of them is the zero byte of a "<" written
-      // in two bytes. The limiter removes nothing from the first two bytes
-      // of any document.
+      // The first two bytes show whether the document is UTF-16: they are a
+      // byte order mark, or one of them is the zero byte of a "<". The limiter
+      // always keeps both.
       if (seen_ == 0) {
         firstByte_ = bytes[in];
       } else if (firstByte_ == 0 || bytes[in] == 0 || (firstByte_ == 0xFF && bytes[in] == 0xFE) ||
@@ -69,8 +69,8 @@ std::size_t XmlTokenLimiter::Shorten(std::span<std::uint8_t> piece) noexcept {
 
 namespace {
 
-// How many bytes come before the first `mark` in `bytes`: all of them if it
-// has none.
+// Returns how many bytes come before the first `mark`, or the number of bytes
+// if there is none.
 std::size_t Before(std::span<const std::uint8_t> bytes, char mark) noexcept {
   const void* const found = std::memchr(bytes.data(), mark, bytes.size());
   return found != nullptr ? static_cast<std::size_t>(static_cast<const std::uint8_t*>(found) - bytes.data())
@@ -83,7 +83,7 @@ std::size_t XmlTokenLimiter::TakePlain(std::span<const std::uint8_t> bytes) noex
   std::size_t run = 0;
   switch (state_) {
     case State::kText:
-      // Text, and each tag that is whole in these bytes and short.
+      // Process text, and every short tag that is complete in `bytes`.
       run = Before(bytes, '<');
       while (run < bytes.size()) {
         const std::size_t tag = WholeTag(bytes.subspan(run));
@@ -101,7 +101,7 @@ std::size_t XmlTokenLimiter::TakePlain(std::span<const std::uint8_t> bytes) noex
 
     case State::kTagName:
     case State::kTagAttribute:
-      // A name, which the limiter keeps at any length.
+      // The limiter keeps a name of any length.
       while (run < bytes.size() && bytes[run] != '>' && !core::IsXmlSpace(static_cast<char>(bytes[run])) &&
              !IsQuote(bytes[run])) {
         ++run;
@@ -110,7 +110,7 @@ std::size_t XmlTokenLimiter::TakePlain(std::span<const std::uint8_t> bytes) noex
       return run;
 
     case State::kValue: {
-      // Up to either limit, and outside a reference.
+      // Stop at either limit, and at a reference.
       if (inReference_ || AtLimit() || valueBytes_ >= mostValueBytes_) {
         return 0;
       }
@@ -125,7 +125,7 @@ std::size_t XmlTokenLimiter::TakePlain(std::span<const std::uint8_t> bytes) noex
 
     case State::kComment:
     case State::kInstruction:
-      // Up to the limit, and up to a byte that may begin the token's end.
+      // Stop at the limit, and at a byte that may begin the token's end.
       if (run_ != 0 || AtLimit()) {
         return 0;
       }
@@ -140,8 +140,8 @@ std::size_t XmlTokenLimiter::TakePlain(std::span<const std::uint8_t> bytes) noex
 }
 
 std::size_t XmlTokenLimiter::WholeTag(std::span<const std::uint8_t> bytes) const noexcept {
-  // A tag shorter than the limit of a value has no value that long, and is
-  // shorter than the limit of a tag. Take() would keep every byte of it.
+  // A tag shorter than the limit of a value reaches neither limit, so Take()
+  // would keep every byte of it.
   if (bytes.size() < 2 || bytes[1] == '!' || bytes[1] == '?') {
     return 0;
   }
@@ -160,11 +160,10 @@ std::size_t XmlTokenLimiter::WholeTag(std::span<const std::uint8_t> bytes) const
   return 0;
 }
 
-// Take() keeps at most one byte for each byte it takes, so Shorten() can
-// work in place. To end a token that it has cut, the limiter therefore
-// replaces bytes that it would have removed: the first one or two after the
-// cut become the "--" of a comment's end or the "?" of an instruction's, and
-// the ">" is the token's own.
+// Take() keeps at most one byte for each byte that it receives, so that
+// Shorten() can work in place. To end a token after a cut, it replaces the next
+// one or two bytes, which it would otherwise drop, with the "--" of a comment's
+// end or the "?" of an instruction's end. The ">" is the token's own.
 bool XmlTokenLimiter::Take(std::uint8_t& byte) noexcept {
   switch (state_) {
     case State::kWhole:
@@ -178,7 +177,7 @@ bool XmlTokenLimiter::Take(std::uint8_t& byte) noexcept {
         cut_ = false;
         tail_ = 0;
       } else if (byte == ']' && state_ == State::kSubset) {
-        // The subset has ended: what follows is the end of the DOCTYPE.
+        // The subset ends here, and the DOCTYPE continues.
         inSubset_ = false;
         state_ = State::kDeclaration;
       }
@@ -186,7 +185,7 @@ bool XmlTokenLimiter::Take(std::uint8_t& byte) noexcept {
 
     case State::kOpen:
       run_ = 0;
-      // The XML declaration, where a document has one, is its first token.
+      // The XML declaration is always the first token.
       whole_ = first_ && byte == '?';
       first_ = false;
       if (byte == '!') {
@@ -197,7 +196,7 @@ bool XmlTokenLimiter::Take(std::uint8_t& byte) noexcept {
         state_ = State::kInstruction;
         return Keep();
       }
-      // A tag, whose name this byte begins.
+      // This byte begins the name of a tag.
       state_ = State::kTagName;
       [[fallthrough]];
 
@@ -232,8 +231,8 @@ bool XmlTokenLimiter::Take(std::uint8_t& byte) noexcept {
       return TakeInDeclaration(byte);
 
     case State::kComment:
-      // run_ counts the "-" that have just arrived, up to two. XML allows
-      // only ">" after two.
+      // run_ counts the last "-" bytes, up to two. After two, XML allows only
+      // ">".
       if (run_ == 2) {
         if (byte == '>') {
           End();
@@ -247,8 +246,8 @@ bool XmlTokenLimiter::Take(std::uint8_t& byte) noexcept {
         return Keep();
       }
       if (AtLimit() && !ContinuesCharacter(byte)) {
-        // Cut the comment here. A "-" that the limiter has just kept becomes
-        // the first of the two that end the comment.
+        // Cut the comment here. If the limiter has just kept a "-", that is the
+        // first "-" of the end.
         Cut();
         owed_ = static_cast<std::uint8_t>(1 - run_);
         run_ = 0;
@@ -269,8 +268,8 @@ bool XmlTokenLimiter::Take(std::uint8_t& byte) noexcept {
       } else {
         run_ = 0;
       }
-      // A comment ends with three bytes, so the second "-" is in place
-      // before the comment's own ">" arrives.
+      // The comment's own end has three bytes, so the second "-" is written
+      // before its ">" arrives.
       if (owed_ > 0) {
         --owed_;
         byte = '-';
@@ -285,8 +284,8 @@ bool XmlTokenLimiter::Take(std::uint8_t& byte) noexcept {
         return Keep();
       }
       if (AtLimit() && !whole_ && !ContinuesCharacter(byte)) {
-        // Cut the instruction here. A "?" that the limiter has just kept
-        // becomes the one that ends the instruction.
+        // Cut the instruction here. If the limiter has just kept a "?", that is
+        // the "?" of the end.
         Cut();
         const bool owed = run_ == 0;
         run_ = byte == '?' ? kOne : kNone;
@@ -306,7 +305,7 @@ bool XmlTokenLimiter::Take(std::uint8_t& byte) noexcept {
       return false;
 
     case State::kCdata:
-      // run_ counts the "]" that have just arrived, up to two.
+      // run_ counts the last "]" bytes, up to two.
       if (byte == '>' && run_ == 2) {
         End();
       } else if (byte == ']') {
@@ -329,8 +328,8 @@ bool XmlTokenLimiter::Take(std::uint8_t& byte) noexcept {
       return TakeBetweenAttributes(byte);
 
     case State::kTagAttribute:
-      // The attribute's name, the "=", and any white space around it. The
-      // limiter keeps these whatever their length.
+      // This is the attribute's name, the "=", and any white space around it.
+      // The limiter keeps them at any length.
       if (IsQuote(byte)) {
         BeginValue(byte);
       } else if (byte == '>') {
@@ -358,8 +357,8 @@ bool XmlTokenLimiter::Take(std::uint8_t& byte) noexcept {
         state_ = State::kTagDroppedValue;
         return false;
       }
-      // Outside a value, XML allows "/" only before the tag's ">". The
-      // limiter keeps the first one, so that an empty-element tag stays one.
+      // Outside a value, XML allows a "/" only before the tag's ">". Keep the
+      // first one, so that an empty-element tag remains one.
       if (byte == '/' && !slashKept_) {
         slashKept_ = true;
         return true;
@@ -400,14 +399,13 @@ bool XmlTokenLimiter::TakeBetweenAttributes(std::uint8_t byte) noexcept {
     if (!AtLimit()) {
       return Keep();
     }
-    // Past the limit, the tag needs no more white space, and a tag that
-    // loses only white space is shortened too.
+    // After the limit, drop white space too. That also counts as shortening the
+    // tag.
     Cut();
     return false;
   }
   if (AtLimit()) {
-    // An attribute begins that the tag has no room for: drop it, and every
-    // attribute after it.
+    // After the limit, drop this attribute and every later one.
     Cut();
     slashKept_ = false;
     if (IsQuote(byte)) {
@@ -439,8 +437,8 @@ bool XmlTokenLimiter::TakeInValue(std::uint8_t byte) noexcept {
     state_ = State::kTagSpace;
     return Keep();
   }
-  // Past either limit, the value ends at the next character that is not
-  // inside a reference.
+  // After either limit, end the value at the next character outside a
+  // reference.
   if ((AtLimit() || valueBytes_ >= mostValueBytes_) && !inReference_ && !ContinuesCharacter(byte)) {
     Cut();
     state_ = State::kValueDropped;
@@ -452,7 +450,8 @@ bool XmlTokenLimiter::TakeInValue(std::uint8_t byte) noexcept {
   } else if (byte == ';') {
     inReference_ = false;
   } else if (inReference_) {
-    // Nothing this long is a reference: the parser rejects it.
+    // No HTML name is this long. The limiter can cut a longer reference, and
+    // expat then rejects the document.
     ++reference_;
     inReference_ = reference_ < kMostReferenceBytes;
   }
@@ -468,9 +467,9 @@ bool XmlTokenLimiter::Keep() noexcept {
 }
 
 bool XmlTokenLimiter::ContinuesCharacter(std::uint8_t byte) noexcept {
-  // In UTF-8, a character's bytes after the first are 10xxxxxx, and a
-  // character has at most three of them. In ISO-8859-1 such a byte is a
-  // character by itself, and keeping three more of them does no harm.
+  // In UTF-8, a character has at most three bytes after the first, all
+  // 10xxxxxx. In ISO-8859-1, such a byte is a character, and keeping three of
+  // them is harmless.
   if (!core::ContinuesCharacter(byte) || tail_ >= 3) {
     return false;
   }

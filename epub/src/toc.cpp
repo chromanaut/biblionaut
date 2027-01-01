@@ -10,17 +10,17 @@ namespace bn::epub {
 
 namespace {
 
-// How many levels of a nav's lists TocReader tracks separately when it
-// decides whether a span is an entry. Books do not nest lists that deep.
+// The number of levels of a nav's lists for which TocReader tracks whether an
+// item has an entry (itemHasEntry_). Books nest lists less deeply than this.
 constexpr int kTrackedLevels = 32;
-// The greatest depth that TocReader reports for an entry.
+// The greatest depth of a TocEntry.
 constexpr int kMaxDepth = 0xFFFF;
 
 bool IsList(std::string_view local) noexcept { return local == "ol" || local == "ul"; }
 
-// Whether a nav element marks itself as the table of contents: an attribute
-// called type, with whatever prefix the document assigned to EPUB's names (it
-// is always "epub:"), has "toc" among its words.
+// Returns whether a nav element is the table of contents: an attribute named
+// type, such as epub:type, has the word "toc". A document can use another
+// prefix than "epub:", so any prefix counts.
 bool IsTocNav(const XmlAttributes& attributes) noexcept {
   for (std::size_t i = 0; i < attributes.Count(); ++i) {
     if (XmlLocalName(attributes.Name(i)) == "type" && HasWord(attributes.Value(i), "toc")) {
@@ -90,8 +90,8 @@ TocStatus TocReader::Begin(const Package& package, core::BlockFile& entries, Zip
   level_ = 0;
   captureDepth_ = 0;
   itemHasEntry_ = 0;
-  // Clear any entry left from the previous reading: a label captured there
-  // would decide whether text before this file's first entry counts as one.
+  // Clear the label of the previous read. It would otherwise affect text before
+  // the first entry of this file.
   BeginEntry(0);
   pending_ = false;
 
@@ -99,8 +99,6 @@ TocStatus TocReader::Begin(const Package& package, core::BlockFile& entries, Zip
   if (kind != TocKind::kNcx && package.Nav() != nullptr) {
     entry = package.Nav();
     kind_ = TocKind::kNav;
-    // Asked for the best of the two, TocReader reads the NCX after a nav
-    // that gives it no entry.
     ncxNext_ = kind == TocKind::kBest && package.Ncx() != nullptr;
   } else if (kind != TocKind::kNav && package.Ncx() != nullptr) {
     entry = package.Ncx();
@@ -110,23 +108,23 @@ TocStatus TocReader::Begin(const Package& package, core::BlockFile& entries, Zip
     return End(TocStatus::kNoToc);
   }
 
-  // The file's own path, which Package did not keep: TocReader resolves the
-  // file's links from the directory that holds it.
+  // Read the file's own path, which Package does not keep. Its folder is the
+  // base for the links in the file.
   std::array<char, kMaxBookPath> name{};
-  // Package found the entry by a name that fits, so a longer one is damage.
+  // Package found the entry by a name of at most kMaxBookPath bytes, so a
+  // longer name means damage.
   const std::expected<std::size_t, ZipStatus> length = ReadZipEntryName(entries, *entry, name);
   if (!length || *length > name.size() || reader.Open(entries, *entry) != ZipStatus::kOk) {
     return End(TocStatus::kUnreadable);
   }
   ownPath_.Append(std::string_view(name.data(), *length));
 
-  // SpineIndexOf() compares a link with every file of the manifest, and
-  // TocReader looks up at most one link for a start tag. So the limit on tags
-  // holds a step to as many comparisons as a step of Package makes. The parser
-  // counts a limit of 0 as 1.
+  // SpineIndexOf() compares a link with every file of the manifest, and a start
+  // tag has at most one link. So a limit on the tags of a step also limits the
+  // comparisons. The parser treats a limit of 0 as 1.
   const std::size_t tagsPerStep = Package::kComparesPerStep / std::max<std::size_t>(package.ManifestItems(), 1);
   if (xml.Begin(reader, *this, tagsPerStep) != XmlStatus::kOk) {
-    return End(TocStatus::kNoMemory);  // The only thing that can stop a parser from beginning.
+    return End(TocStatus::kNoMemory);  // Here, Begin() fails only if the parser's memory is too small.
   }
   running_ = true;
   status_ = TocStatus::kOk;
@@ -138,9 +136,7 @@ bool TocReader::Step() noexcept {
     return false;
   }
   if (beginNcx_) {
-    // The step after the nav's last: it opens the NCX and parses nothing.
-    // However the reading of the NCX begins and ends is how this reading
-    // ends.
+    // This step only opens the NCX. The NCX then determines the outcome.
     return Begin(*package_, *entriesFile_, *reader_, *xml_, *handler_, TocKind::kNcx) == TocStatus::kOk;
   }
   if (xml_->Step()) {
@@ -149,9 +145,7 @@ bool TocReader::Step() noexcept {
   const XmlStatus ended = xml_->Status();
   if (ncxNext_ && entries_ == 0 && !stopped_ && ended != XmlStatus::kStopped && ended != XmlStatus::kNoMemory &&
       ended != XmlStatus::kSourceFailed) {
-    // The nav has no table of contents, has one with no entry, or stopped
-    // being XML before its first entry. The handler has received nothing,
-    // so TocReader reads the book's NCX in its place, beginning in the next
+    // The nav has no entries, so read the NCX instead. Begin it in the next
     // step, so that no step both parses and opens a file.
     beginNcx_ = true;
     return true;
@@ -170,8 +164,7 @@ bool TocReader::Step() noexcept {
       (void)End(TocStatus::kUnreadable);
       break;
     default:
-      // The file is not XML from here on. TocReader keeps the entries that
-      // it passed before that.
+      // An XML error.
       cutShort_ = entries_ > 0;
       (void)End(cutShort_ ? TocStatus::kOk : TocStatus::kNotToc);
       break;
@@ -204,11 +197,11 @@ void TocReader::SetTarget(std::string_view reference) noexcept {
   const std::size_t length = ResolveBookPath(BookDirectory(ownPath_.View()), reference, path);
   std::string_view file(path.data(), length);
   if (length == 0 && reference.starts_with('#')) {
-    file = ownPath_.View();  // A place in the table of contents' own file.
+    file = ownPath_.View();  // The link leads to a place in this file.
   }
   document_ = file.empty() ? Package::kNotInSpine : package_->SpineIndexOf(file);
   if (document_ == Package::kNotInSpine) {
-    return;  // With no document, a place within it means nothing.
+    return;
   }
   std::array<char, kMaxFragment> fragment{};
   fragment_.Append(std::string_view(fragment.data(), ReferenceFragment(reference, fragment)));
@@ -232,7 +225,7 @@ void TocReader::Emit() noexcept {
 void TocReader::OnStartElement(std::string_view name, const XmlAttributes& attributes) noexcept {
   ++depth_;
   if (stopped_) {
-    return;  // The parser may still report the end of the element it was in.
+    return;  // The parser may still report the end of the current element.
   }
   const std::string_view local = XmlLocalName(name);
   if (kind_ == TocKind::kNcx) {
@@ -252,8 +245,7 @@ void TocReader::StartInNcx(std::string_view local, const XmlAttributes& attribut
     return;
   }
   if (local == "navPoint") {
-    // An entry goes to the handler before the entries under it: if the entry
-    // that this one is under has not gone yet, it goes now.
+    // Pass on the entry above this navPoint, if it is still pending.
     if (pending_) {
       Emit();
     }
@@ -261,9 +253,9 @@ void TocReader::StartInNcx(std::string_view local, const XmlAttributes& attribut
     ++level_;
     return;
   }
-  // The label is the entry's first text, and the target its first content.
-  // (TocReader also captures what the map holds outside every point, such as
-  // a note about the map itself, and drops it when the next entry begins.)
+  // The label is the entry's first `text` element, and the link is its first
+  // `content` element. TocReader also captures text outside the navPoints, such
+  // as a note about the map, and discards it when the next entry begins.
   if (local == "text" && !hasLabel_) {
     hasLabel_ = true;
     captureDepth_ = depth_;
@@ -277,7 +269,6 @@ void TocReader::StartInNcx(std::string_view local, const XmlAttributes& attribut
 
 void TocReader::StartInNav(std::string_view local, const XmlAttributes& attributes) noexcept {
   if (tableDepth_ == 0) {
-    // The first nav that marks itself as the table of contents.
     if (local == "nav" && !foundTable_ && IsTocNav(attributes)) {
       tableDepth_ = depth_;
       foundTable_ = true;
@@ -286,9 +277,8 @@ void TocReader::StartInNav(std::string_view local, const XmlAttributes& attribut
     return;
   }
   if (captureDepth_ != 0) {
-    // Inside a label: whatever this element is, its text belongs to the
-    // label. A link inside a heading that had no link gives the heading a
-    // target.
+    // The text of any element inside a label belongs to the label. A link
+    // inside a span gives the entry its target.
     std::string_view reference;
     if (local == "a" && pending_ && !hasTarget_ && attributes.Find("href", reference)) {
       SetTarget(reference);
@@ -300,7 +290,7 @@ void TocReader::StartInNav(std::string_view local, const XmlAttributes& attribut
     return;
   }
   if (level_ == 0) {
-    return;  // Not in the list yet: the table's heading, for example.
+    return;  // Not in a list yet, but in the table's heading, for example.
   }
   const std::uint32_t bit = level_ <= kTrackedLevels ? std::uint32_t{1} << static_cast<unsigned>(level_ - 1) : 0;
   if (local == "li") {
@@ -315,7 +305,7 @@ void TocReader::StartInNav(std::string_view local, const XmlAttributes& attribut
     }
     captureDepth_ = depth_;
   } else if (local == "span" && (itemHasEntry_ & bit) == 0) {
-    // A heading with no link, in place of a link.
+    // A heading without a link.
     BeginEntry(level_ - 1);
     captureDepth_ = depth_;
   }
@@ -325,7 +315,7 @@ void TocReader::OnEndElement(std::string_view name) noexcept {
   const std::string_view local = XmlLocalName(name);
   if (!stopped_ && tableDepth_ != 0) {
     if (captureDepth_ == depth_) {
-      // The end of a label. In a nav, that is the end of the entry.
+      // The label ends. In a nav, the entry ends with it.
       captureDepth_ = 0;
       if (kind_ == TocKind::kNav && pending_) {
         if (level_ >= 1 && level_ <= kTrackedLevels) {
@@ -336,7 +326,7 @@ void TocReader::OnEndElement(std::string_view name) noexcept {
     } else if (captureDepth_ == 0) {
       if (kind_ == TocKind::kNcx && local == "navPoint") {
         if (pending_) {
-          Emit();  // No entry under it triggered this sooner.
+          Emit();  // The entry has no entries under it.
         }
         --level_;
       } else if (kind_ == TocKind::kNav && IsList(local)) {
@@ -356,8 +346,8 @@ void TocReader::OnText(std::string_view text) noexcept {
   }
 }
 
-// An entity that the parser did not expand. The one that appears is the
-// no-break space; TocReader ignores any other.
+// Called for an entity that the parser did not expand. Tables of contents use
+// the no-break space. TocReader ignores the others.
 void TocReader::OnEntity(std::string_view name) noexcept {
   if (name == "nbsp") {
     OnText(" ");

@@ -15,14 +15,14 @@ namespace {
 
 using bn::epub::XmlRepairer;
 
-// What the repairer writes for a document, and how many mistakes it repaired.
+// The document that the repairer writes, and how many mistakes it repaired.
 struct Written {
   std::string text;
   std::uint32_t repairs = 0;
 };
 
-// The document that the repairer writes for `text`, read `piece` bytes at a
-// time and written `out` bytes at a time.
+// Repairs `text`. The repairer reads it in pieces of `piece` bytes, and writes
+// into a buffer of `out` bytes.
 Written Repair(std::string_view text, std::size_t piece = XmlRepairer::kInputBytes, std::size_t out = 1024) {
   std::vector<std::uint8_t> memory(XmlRepairer::kMemoryBytes);
   XmlRepairer repairer;
@@ -49,7 +49,7 @@ Written Repair(std::string_view text, std::size_t piece = XmlRepairer::kInputByt
 
 std::string Repaired(std::string_view text) { return Repair(text).text; }
 
-// A document of XHTML with `body` as its body's content.
+// Returns an XHTML document whose body has the content `body`.
 std::string Page(std::string_view body) { return "<html><body>" + std::string(body) + "</body></html>"; }
 
 TEST(XmlRepairer, PassesADocumentThatIsXmlByteForByte) {
@@ -95,16 +95,18 @@ TEST(XmlRepairer, PassesLongTokensAndReferencesBetweenBracketsByteForByte) {
 }
 
 TEST(XmlRepairer, ClosesTheElementsInsideOneThatAnEndTagClosesOutOfTurn) {
-  // A tag closed out of turn closes the elements inside its element first.
+  // An end tag in the wrong order first closes the elements inside its own
+  // element.
   EXPECT_EQ(Repaired(Page("<p><b>x<i>y</b>z</i></p>")), Page("<p><b>x<i>y</i></b>z</p>"));
   EXPECT_EQ(Repaired(Page("<ul><li>a<li>b</ul>")), Page("<ul><li>a<li>b</li></li></ul>"));
-  // An end tag that closes nothing open is dropped.
+  // The repairer drops an end tag that matches no open element.
   EXPECT_EQ(Repaired(Page("<p>x</span></p>")), Page("<p>x</p>"));
-  // A name in other cases closes the element, written as the element was.
+  // An end tag in another case closes the element. The repairer writes it in
+  // the case of the start tag.
   EXPECT_EQ(Repaired(Page("<P>x</p>")), Page("<P>x</P>"));
   EXPECT_EQ(Repaired(Page("<div><P>x</div>")), Page("<div><P>x</P></div>"));
-  // The nearest element written as the end tag is closes before one in other
-  // cases.
+  // The end tag closes the nearest element in the same case before one in
+  // another case.
   EXPECT_EQ(Repaired(Page("<b><B>x</b>")), Page("<b><B>x</B></b>"));
   EXPECT_EQ(Repair(Page("<p><b>x<i>y</b>z</i></p>")).repairs, 2U);
 }
@@ -113,12 +115,12 @@ TEST(XmlRepairer, ClosesTheElementsThatAreOpenAtTheDocumentsEnd) {
   EXPECT_EQ(Repaired("<html><body><p>a<b>b"), "<html><body><p>a<b>b</b></p></body></html>");
   EXPECT_EQ(Repaired("<html><body><p>a\n"), "<html><body><p>a\n</p></body></html>");
   EXPECT_EQ(Repair("<html><body><p>a").repairs, 3U);
-  // Something unfinished at the end is written as text first.
+  // The repairer writes an unfinished token at the end as text.
   EXPECT_EQ(Repaired("<html><p>a<"), "<html><p>a&lt;</p></html>");
   EXPECT_EQ(Repaired("<html><p>a&b"), "<html><p>a&amp;b</p></html>");
   EXPECT_EQ(Repaired("<html><p>a</p"), "<html><p>a&lt;/p</p></html>");
   EXPECT_EQ(Repaired("<html><p>a<br>"), "<html><p>a<br/></p></html>");
-  // Inside a tag, nothing is closed.
+  // If the document ends inside a tag, the repairer closes no element.
   EXPECT_EQ(Repaired("<html><p a=\"x"), "<html><p a=\"x");
 }
 
@@ -126,22 +128,23 @@ TEST(XmlRepairer, MakesAnEmptyElementOfHtmlEmptyWhereNoEndTagFollowsIt) {
   EXPECT_EQ(Repaired(Page("<p>a<br>b</p>")), Page("<p>a<br/>b</p>"));
   EXPECT_EQ(Repaired(Page("<p>a<BR>b<hr\n>c</p>")), Page("<p>a<BR/>b<hr\n/>c</p>"));
   EXPECT_EQ(Repaired(Page("<img src=\"a.png\" alt=\"\"><p>x</p>")), Page("<img src=\"a.png\" alt=\"\"/><p>x</p>"));
-  // White space after it stays where it was, and an end tag of its own after
-  // nothing but white space leaves it as it was.
+  // The white space after the element keeps its place. If the element's own end
+  // tag comes next, the repairer changes nothing.
   EXPECT_EQ(Repaired(Page("<br>\n  <p>x</p>")), Page("<br/>\n  <p>x</p>"));
   EXPECT_EQ(Repaired(Page("<br>\n  </br>")), Page("<br>\n  </br>"));
-  // An end tag after the repairer has closed the element is dropped, however
-  // much white space it has before its ">".
+  // Once the repairer has closed the element, it drops the end tag, however
+  // much white space comes before the tag's ">".
   const std::string gap(100, ' ');
   EXPECT_EQ(Repaired(Page("<br>" + gap + "</br" + gap + ">after")), Page("<br/>" + gap + "after"));
-  // Its content comes after it, and its end tag is dropped then.
+  // The repairer puts the content after the element, and drops the end tag.
   EXPECT_EQ(Repaired(Page("<br>text</br>")), Page("<br/>text"));
-  // Before another end tag, a comment, or the end.
+  // An end tag of another element, a comment, or the document's end can come
+  // next.
   EXPECT_EQ(Repaired(Page("<p>a<br></p>")), Page("<p>a<br/></p>"));
   EXPECT_EQ(Repaired(Page("<br><!-- c -->")), Page("<br/><!-- c -->"));
   EXPECT_EQ(Repaired("<html><head><meta charset=utf-8><link rel=stylesheet href=a.css></head></html>"),
             "<html><head><meta charset=\"utf-8\"/><link rel=\"stylesheet\" href=\"a.css\"/></head></html>");
-  // An element that HTML does not define as empty is left open.
+  // HTML does not define this element as empty, so it stays open.
   EXPECT_EQ(Repaired(Page("<p>a<span>b</p>")), Page("<p>a<span>b</span></p>"));
 }
 
@@ -149,11 +152,11 @@ TEST(XmlRepairer, WritesAnHtmlNameAsANumberWhereTheDocumentNamesNoDtd) {
   EXPECT_EQ(Repaired("<!DOCTYPE html><p>a&nbsp;b&mdash;c&hellip;</p>"),
             "<!DOCTYPE html><p>a&#160;b&#8212;c&#8230;</p>");
   EXPECT_EQ(Repaired("<p a=\"x&eacute;\">&copy;</p>"), "<p a=\"x&#233;\">&#169;</p>");
-  // A name that HTML does not define is written as text.
   EXPECT_EQ(Repaired("<p>&foo;</p>"), "<p>&amp;foo;</p>");
-  // The five that every document has pass.
+  // Every XML document has these five entities.
   EXPECT_EQ(Repaired("<p>&amp;&lt;&gt;&quot;&apos;</p>"), "<p>&amp;&lt;&gt;&quot;&apos;</p>");
-  // A document that names a DTD, or declares entities of its own, keeps them.
+  // The repairer leaves the names to the parser if the document names a DTD or
+  // declares an entity.
   const std::string external = "<!DOCTYPE html SYSTEM \"x.dtd\"><p>&nbsp;&foo;</p>";
   EXPECT_EQ(Repaired(external), external);
   const std::string declared = "<!DOCTYPE p [<!ENTITY foo \"f\">]><p>&foo;&nbsp;</p>";
@@ -167,8 +170,8 @@ TEST(XmlRepairer, ChecksTheCharacterEvenAfterPassingLeadingZeros) {
   EXPECT_NE(result.text.find("65533;"), std::string::npos);
   EXPECT_NE(result.text.find("FFFD;"), std::string::npos);
   EXPECT_TRUE(result.text.ends_with("&#" + zeros + "65;</p>"));
-  // A number with more digits than any character has is U+FFFD, with its ";"
-  // or without.
+  // No character has so many digits, so the repairer writes U+FFFD, whether or
+  // not the number has its ";".
   const std::string nines(50, '9');
   const std::string effs(50, 'F');
   EXPECT_EQ(Repaired("<p>a &#" + nines + " b &#" + nines + "; c &#x" + effs + "</p>"),
@@ -181,7 +184,8 @@ TEST(XmlRepairer, WritesAnAmpersandOrALessThanThatBeginsNothing) {
   EXPECT_EQ(Repaired("<p>a < b, 3<4, x<=y</p>"), "<p>a &lt; b, 3&lt;4, x&lt;=y</p>");
   EXPECT_EQ(Repaired("<p a=\"x<y\">]]> ]> ]]]></p>"), "<p a=\"x&lt;y\">]]&gt; ]> ]]]&gt;</p>");
   EXPECT_EQ(Repaired("<p>a</ b</p>"), "<p>a&lt;/ b</p>");
-  // A reference to a character that XML forbids, and a number with an X.
+  // These are references to characters that XML forbids, and a number with an
+  // uppercase X.
   EXPECT_EQ(Repaired("<p>&#0;&#X41;&#150;&#xD800;&#1114112;&#xFFFE;&#;</p>"),
             "<p>&#xFFFD;&#x41;&#150;&#xFFFD;&#xFFFD;&#xFFFD;&amp;#;</p>");
 }
@@ -193,11 +197,10 @@ TEST(XmlRepairer, QuotesAnAttributesValueAndGivesOneThatHasNoneAnEmptyValue) {
   EXPECT_EQ(Repaired("<td a='1'b=\"2\">x</td>"), "<td a='1' b=\"2\">x</td>");
   EXPECT_EQ(Repaired("<td a=x\"y&z>x</td>"), "<td a=\"x&quot;y&amp;z\">x</td>");
   EXPECT_EQ(Repaired("<td a=>x</td>"), "<td a=\"\">x</td>");
-  // Only the last slash in "/>" ends an unquoted value.
+  // In a value without quotation marks, a "/" ends the value only in "/>".
   EXPECT_EQ(Repair("<img src=images/cover.png/>", 1, 1).text, "<img src=\"images/cover.png\"/>");
   EXPECT_EQ(Repaired("<a href=https://example.org/ id=x/>"), "<a href=\"https://example.org/\" id=\"x\"/>");
   EXPECT_EQ(Repaired("<a href=dir/"), "<a href=\"dir/");
-  // A "/" that does not end the tag is dropped.
   EXPECT_EQ(Repaired("<td / a='1'>x</td>"), "<td  a='1'>x</td>");
 }
 
@@ -215,8 +218,8 @@ TEST(XmlRepairer, DropsWhatFollowsTheRootElementButCommentsAndWhiteSpace) {
 
 TEST(XmlRepairer, DropsControlCharactersAndReplacesWhatIsNotUtf8) {
   EXPECT_EQ(Repaired("<p a=\"\x01x\">a\x0C\x1B b\tc</p>"), "<p a=\"x\">a b\tc</p>");
-  // A byte that begins nothing, a character cut short, a form longer than
-  // needed, a surrogate, a code past U+10FFFF, and U+FFFF.
+  // These are a byte that begins no character, an incomplete character, an
+  // overlong form, a surrogate, a code above U+10FFFF, and U+FFFF.
   const std::string replacement = "\xEF\xBF\xBD";
   std::string twelve;
   for (int count = 0; count < 10; ++count) {
@@ -226,11 +229,11 @@ TEST(XmlRepairer, DropsControlCharactersAndReplacesWhatIsNotUtf8) {
   EXPECT_EQ(written.text, "<p>" + replacement + replacement + "(" + twelve + "</p>");
   EXPECT_EQ(written.repairs, 12U);
   EXPECT_EQ(Repaired("<p>a\xE2\x80"), "<p>a" + replacement + "</p>");
-  // Forms longer than needed among other text, each byte of which is replaced.
+  // The repairer replaces each byte of an overlong form.
   EXPECT_EQ(Repaired("<p>a\xE0\x80\xAF b\xF0\x80\x80\xAF</p>"), "<p>a" + replacement + replacement + replacement +
                                                                     " b" + replacement + replacement + replacement +
                                                                     replacement + "</p>");
-  // In ISO-8859-1 every byte from 0x80 up is a character.
+  // In ISO-8859-1, every byte from 0x80 is a character.
   const std::string latin = "<?xml version=\"1.0\" encoding=\"iso-8859-1\"?><p>\xC3(\xFF</p>";
   EXPECT_EQ(Repaired(latin), latin);
 }
@@ -253,8 +256,9 @@ TEST(XmlRepairer, PassesADocumentInUtf16AndOneOfOneByteUnchanged) {
 }
 
 TEST(XmlRepairer, ClosesNoElementWhoseNameItDidNotKeep) {
-  // The repairer keeps the names of the 64 outermost elements: an end tag
-  // inside those passes as it is, and closes the innermost.
+  // The repairer has the names of the outermost kMostOpen elements. In elements
+  // nested deeper than that, an end tag passes unchanged and closes the
+  // innermost element.
   std::string deep = "<html>";
   std::string closed;
   for (std::size_t level = 1; level < XmlRepairer::kMostOpen; ++level) {
@@ -263,18 +267,18 @@ TEST(XmlRepairer, ClosesNoElementWhoseNameItDidNotKeep) {
   }
   closed += "</html>";
   EXPECT_EQ(Repaired(deep + "<b>x</i>"), deep + "<b>x</i>" + closed);
-  // Deeper still, it closes nothing at the end.
+  // At the end of such a document, the repairer closes no element.
   EXPECT_EQ(Repaired(deep + "<d><b>x</i>"), deep + "<d><b>x</i>");
-  // Nor an element whose name is longer than it keeps.
+  // It also closes no element whose name is longer than kMostName.
   const std::string longName(XmlRepairer::kMostName + 1, 'n');
   EXPECT_EQ(Repaired("<html><" + longName + ">x</i>"), "<html><" + longName + ">x</i></html>");
 }
 
-// Returns one of `sides` numbers from 0, as a size: the type that the dice
-// return has the width of a size on one computer and not on another.
+// Returns a random number below `sides`. The type that `dice` returns does not
+// have the same width on every computer.
 std::size_t Roll(std::mt19937& dice, std::size_t sides) { return dice() % sides; }
 
-// A document with mistakes of every kind, and with markup that has none.
+// Returns a document with every kind of mistake, and with correct markup.
 std::string Broken(std::mt19937& dice) {
   const std::vector<std::string> pieces = {
       "<p>",
@@ -317,11 +321,12 @@ std::string Broken(std::mt19937& dice) {
 }
 
 TEST(XmlRepairer, HoldsAnEndTagThatFitsWhatItHoldsAndPassesALongerOne) {
-  // An end tag that closes nothing open is dropped where the repairer can hold
-  // all of it, "</", its name and ">", to compare.
+  // The repairer drops an end tag that matches no open element, if all of the
+  // tag ("</", the name, and ">") fits in hold_.
   const std::string fits(XmlRepairer::kHoldBytes - 3, 'a');
   EXPECT_EQ(Repaired("<div><p>x</" + fits + ">y</p></div>"), "<div><p>xy</p></div>");
-  // One a byte longer passes as it is, and closes the innermost element.
+  // An end tag that is one byte longer passes unchanged, and closes the
+  // innermost element.
   const std::string longer(XmlRepairer::kHoldBytes - 2, 'a');
   EXPECT_EQ(Repaired("<div><p>x</" + longer + ">y</p></div>"), "<div><p>x</" + longer + ">y</div>");
 }

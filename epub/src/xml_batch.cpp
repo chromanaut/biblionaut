@@ -8,7 +8,7 @@ namespace bn::epub {
 
 namespace {
 
-// Every event begins at a multiple of this, for its record.
+// The alignment of a Record, and so of each event.
 constexpr std::size_t kAlignment = 4;
 
 constexpr std::size_t Aligned(std::size_t bytes) noexcept { return (bytes + kAlignment - 1) & ~(kAlignment - 1); }
@@ -20,7 +20,7 @@ void XmlBatch::Begin(std::span<std::uint8_t> memory) noexcept {
   // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): the address, to find where records may begin.
   const std::size_t past = reinterpret_cast<std::uintptr_t>(memory.data()) % kAlignment;
   const std::size_t skipped = std::min(past == 0 ? 0 : kAlignment - past, memory.size());
-  // A record holds the length of an event in 16 bits.
+  // A record stores the length of an event in 16 bits.
   constexpr std::size_t kMost = std::numeric_limits<std::uint16_t>::max() / kAlignment * kAlignment;
   memory_ = memory.subspan(skipped, std::min(memory.size() - skipped, kMost));
   used_ = 0;
@@ -31,7 +31,7 @@ void XmlBatch::Begin(std::span<std::uint8_t> memory) noexcept {
 
 bool XmlBatch::Add(Kind kind, std::uint32_t byteOffset, std::string_view text, const char* const* pairs) noexcept {
   Record record{.byteOffset = byteOffset, .kind = kind, .sameName = kind == Kind::kEnd && afterStart_};
-  std::size_t strings = 0;  // Names and values: two for each attribute.
+  std::size_t strings = 0;  // The names and the values: two strings for each attribute.
   std::size_t bytes = sizeof(Record) + (record.sameName ? 0 : text.size());
   if (pairs != nullptr) {
     for (; pairs[strings] != nullptr; ++strings) {
@@ -82,13 +82,13 @@ XmlBatch::Event XmlBatch::Take() noexcept {
   const char* text = event.strings;
   if (strings != 0) {
     text += event.starts[strings - 1];
-    text += std::strlen(text) + 1;  // The text comes after the last value.
+    text += std::strlen(text) + 1;  // The text follows the last value.
   }
   event.text = record.sameName ? started_ : std::string_view(text, record.textBytes);
   started_ = record.kind == Kind::kStart ? event.text : std::string_view();
   taken_ += record.bytes;
   if (Empty()) {
-    // The event stays where it is until Add() writes over it.
+    // The event's bytes stay valid until the next Add() overwrites them.
     taken_ = 0;
     used_ = 0;
     afterStart_ = false;

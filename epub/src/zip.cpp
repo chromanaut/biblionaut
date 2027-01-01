@@ -16,8 +16,8 @@ namespace {
 using core::LoadLe16;
 using core::LoadLe32;
 
-// The three kinds of record, each of which begins with its own four-byte
-// signature, and the length of each before its variable-length parts.
+// The signatures of the three kinds of record, and the length of each record
+// before its variable-length fields.
 constexpr std::uint32_t kEndRecordSignature = 0x06054B50;
 constexpr std::uint32_t kDirectorySignature = 0x02014B50;
 constexpr std::uint32_t kLocalSignature = 0x04034B50;
@@ -25,23 +25,23 @@ constexpr std::size_t kEndRecordBytes = 22;
 constexpr std::size_t kDirectoryRecordBytes = 46;
 constexpr std::size_t kLocalHeaderBytes = 30;
 
-// The end record may be followed by a comment of up to this many bytes.
+// The longest comment that can follow the end record.
 constexpr std::uint32_t kMaxCommentBytes = 65535;
 
-// What a field holds when its real value is too big for it, and the file
-// stores the value elsewhere, as ZIP64 does.
+// The values that ZIP64 puts in a field whose real value is too big for it. The
+// file then stores the real value elsewhere.
 constexpr std::uint32_t kZip64Count = 0xFFFF;
 constexpr std::uint32_t kZip64Value = 0xFFFFFFFF;
 
-// The flag bits that mark an entry's data, or the directory, as encrypted.
+// The flag bits of an entry that has encrypted data, or a file that has an
+// encrypted directory.
 constexpr std::uint32_t kEncryptedFlags = 0x0001U | 0x0040U | 0x2000U;
 
 core::Counter zipFinds{"zip_finds"};      // Searches for an entry by name.
 core::Counter zipRecords{"zip_records"};  // Directory records read from the file.
 
-// Whether `record`, which is `offset` bytes into a file of `fileSize`
-// bytes, can be the end record: it begins with the end record's signature,
-// and the comment whose length it records fits in the file after it.
+// Returns whether `record`, at `offset` in a file of `fileSize` bytes, can be
+// the end record: it has the signature, and its comment fits in the file.
 bool IsEndRecord(std::span<const std::uint8_t> record, std::uint64_t offset, std::uint32_t fileSize) noexcept {
   return LoadLe32(record, 0) == kEndRecordSignature && offset + kEndRecordBytes + LoadLe16(record, 20) <= fileSize;
 }
@@ -62,18 +62,16 @@ ZipStatus FindEndRecord(core::BlockFile& file, std::span<std::uint8_t, kEndRecor
     return ZipStatus::kOk;
   }
 
-  // Otherwise a comment follows the end record, and the record lies within
-  // the last kEndRecordBytes + kMaxCommentBytes bytes of the file. The code
-  // chooses the last position in that range that could hold the end record:
-  // other ZIP readers search backward from the end of the file, so they find
-  // that position first.
+  // Otherwise a comment follows the end record. The loop chooses the last
+  // position that could hold the end record, as do other ZIP readers, which
+  // search backward from the end of the file.
   const std::uint32_t reach = static_cast<std::uint32_t>(kEndRecordBytes) + kMaxCommentBytes;
-  std::uint32_t position = fileSize > reach ? fileSize - reach : 0;  // The file offset of the first byte in `chunk`.
+  std::uint32_t position = fileSize > reach ? fileSize - reach : 0;  // Where `chunk` begins in the file.
   if (!file.Seek(position)) {
     return ZipStatus::kStorageFailed;
   }
   std::array<std::uint8_t, 256> chunk{};
-  std::size_t held = 0;  // Bytes at the start of `chunk` kept from the previous pass.
+  std::size_t held = 0;  // How many bytes `chunk` keeps from the previous pass.
   bool found = false;
   for (;;) {
     const std::ptrdiff_t read = file.Read(std::span(chunk).subspan(held));
@@ -93,8 +91,8 @@ ZipStatus FindEndRecord(core::BlockFile& file, std::span<std::uint8_t, kEndRecor
         found = true;
       }
     }
-    // Move the last bytes, too few yet to hold an end record, to the front
-    // of `chunk`, where the next read appends to them.
+    // Keep the last bytes, which are too few to hold an end record, in front of
+    // the next read.
     std::copy(chunk.begin() + static_cast<std::ptrdiff_t>(at), chunk.begin() + static_cast<std::ptrdiff_t>(have),
               chunk.begin());
     held = have - at;
@@ -116,7 +114,7 @@ ZipStatus FromInflater(core::Inflater::Status status) noexcept {
 
 }  // namespace
 
-// The size that the header states.
+// zip.h states this limit.
 static_assert(sizeof(ZipEntryReader) < 3072);
 
 const char* ZipStatusName(ZipStatus status) noexcept {
@@ -152,8 +150,8 @@ const char* ZipStatusName(ZipStatus status) noexcept {
 // One record of the directory.
 struct ZipArchive::Record {
   ZipEntry entry;
-  std::uint32_t next = 0;   // Where the record after it starts.
-  bool needsZip64 = false;  // The record stores its sizes or its offset elsewhere, as ZIP64 does.
+  std::uint32_t next = 0;   // Where the next record begins.
+  bool needsZip64 = false;  // Whether the record stores its sizes or its offset elsewhere, as ZIP64 does.
 };
 
 ZipStatus ZipArchive::Open(core::BlockFile& file) noexcept {
@@ -176,12 +174,12 @@ ZipStatus ZipArchive::Open(core::BlockFile& file) noexcept {
       directoryOffset == kZip64Value) {
     return ZipStatus::kUnsupported;
   }
-  // A file that is one of several parts.
+  // The file is one of several parts.
   if (disk != 0 || directoryDisk != 0 || entriesHere != entries) {
     return ZipStatus::kUnsupported;
   }
-  // The directory must lie before the end record, and have room for as many
-  // records as the end record counts.
+  // The directory must end before the end record, and have room for the number
+  // of records that the end record states.
   if (std::uint64_t{directoryOffset} + directorySize > recordOffset ||
       std::uint64_t{entries} * kDirectoryRecordBytes > directorySize) {
     return ZipStatus::kDamaged;
@@ -225,7 +223,8 @@ std::expected<ZipArchive::Record, ZipStatus> ZipArchive::ReadRecord(std::uint32_
   entry.size = LoadLe32(bytes, 24);
   entry.nameLength = LoadLe16(bytes, 28);
   entry.headerOffset = LoadLe32(bytes, 42);
-  // Two more variable-length fields, which this code ignores, follow the name.
+  // The record has two more variable-length fields after the name, which this
+  // code ignores.
   const std::uint64_t next =
       std::uint64_t{offset} + kDirectoryRecordBytes + entry.nameLength + LoadLe16(bytes, 30) + LoadLe16(bytes, 32);
   if (next > directoryEnd_) {
@@ -287,9 +286,8 @@ ZipStatus ZipArchive::FindStep(std::string_view name, Search& search, ZipEntry& 
       return ZipStatus::kNotFound;
     }
     if (search.index >= entryCount_) {
-      // Wrap around to the first entry, for the entries before the one where
-      // the search began. That ends a step that has read anything: the next
-      // read is from elsewhere in the file.
+      // Wrap around to the first entry. If the step has already read a record,
+      // it ends here, because the next read is elsewhere in the file.
       search.offset = directoryOffset_;
       search.index = 0;
       if (records > 0) {
@@ -376,13 +374,13 @@ std::ptrdiff_t ZipEntryReader::Raw::Read(std::span<std::uint8_t> dst) noexcept {
   if (count == 0) {
     return 0;
   }
-  // The file may have been used for something else since the last call.
+  // The caller may have used the file since the last call.
   if (file_ == nullptr || !file_->Seek(position_)) {
     return kError;
   }
   const std::ptrdiff_t read = file_->Read(dst.first(count));
   if (read <= 0) {
-    return kError;  // The file returned no bytes where its size showed data: the file has changed.
+    return kError;  // The file has changed: it ends before the size that it had.
   }
   position_ += static_cast<std::uint32_t>(read);
   left_ -= static_cast<std::uint32_t>(read);
@@ -407,8 +405,8 @@ bool ZipDirectorySum::Step() noexcept {
     return false;
   }
   if (at_ < end_) {
-    // Read up to the end of the block of the file that holds `at_`, so that
-    // a step is one read of storage.
+    // Read only to the end of the file's current block, so that a step makes
+    // one read of storage.
     const auto block = static_cast<std::uint32_t>(page_.size());
     const std::uint32_t count = std::min<std::uint32_t>(end_ - at_, block - (at_ % block));
     if (!file_->ReadAt(at_, page_.first(count))) {
@@ -456,7 +454,7 @@ ZipStatus ZipEntryReader::Open(core::BlockFile& file, const ZipEntry& entry) noe
   finished_ = false;
   remaining_ = 0;
   status_ = ZipStatus::kNotOpen;
-  // Afterward, Status() returns the status that prevented reading the entry.
+  // Status() also returns the reason.
   const auto refuse = [this](ZipStatus status) noexcept {
     status_ = status;
     return status;
@@ -475,8 +473,7 @@ ZipStatus ZipEntryReader::Open(core::BlockFile& file, const ZipEntry& entry) noe
     return refuse(ZipStatus::kNoWindow);
   }
 
-  // The entry begins with its own header, which records the header's own
-  // length, and the data follows the header.
+  // The data follows the entry's own header, which has variable-length fields.
   const std::uint32_t fileSize = file.Size();
   if (std::uint64_t{entry.headerOffset} + kLocalHeaderBytes > fileSize) {
     return refuse(ZipStatus::kDamaged);
@@ -513,9 +510,8 @@ std::ptrdiff_t ZipEntryReader::Fail(ZipStatus status) noexcept {
   return kError;
 }
 
-// Read() calls this once it has returned every byte that the directory
-// records. It checks that the data ends there too, and that the bytes have
-// the checksum that the directory records.
+// Checks the end of the entry, after Read() has returned every byte that the
+// directory records: the data must end there, and have the recorded checksum.
 void ZipEntryReader::Finish() noexcept {
   finished_ = true;
   if (deflated_) {
@@ -561,8 +557,8 @@ std::ptrdiff_t ZipEntryReader::Read(std::span<std::uint8_t> dst) noexcept {
   crc_ = core::Crc32(got, crc_);
   remaining_ -= static_cast<std::uint32_t>(read);
   if (remaining_ == 0) {
-    // Check now, so that Status() is correct as soon as the last byte has
-    // been returned. If the check fails, the next call returns kError.
+    // Check now, so that Status() is correct as soon as Read() returns the last
+    // byte. If the check fails, the next call returns kError.
     Finish();
   }
   return read;

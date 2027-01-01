@@ -12,8 +12,8 @@ namespace bn::epub {
 
 namespace {
 
-// Whether `word` is one of the words of `list`, which HTML white space
-// separates, regardless of case.
+// Returns whether `list`, whose words have white space between them, contains
+// `word` in any case.
 bool HasWord(std::string_view list, std::string_view word) noexcept {
   while (true) {
     list = core::TrimAsciiSpace(list);
@@ -33,7 +33,7 @@ bool HasWord(std::string_view list, std::string_view word) noexcept {
   }
 }
 
-// Whether a `type` names CSS, or is empty.
+// Returns whether the `type` of a link or a `<style>` is CSS, or empty.
 bool IsCss(std::string_view type) noexcept {
   type = core::TrimAsciiSpace(type);
   return type.empty() || core::SameButForCase(type, "text/css");
@@ -193,8 +193,6 @@ bool DocumentSheets::Step() noexcept {
     case Phase::kDone:
       return false;
     case Phase::kOpening: {
-      // The document that the caller opened, or else find it now by its path,
-      // which document_ keeps until the next Begin().
       core::ByteSource* source = given_;
       given_ = nullptr;
       if (source == nullptr) {
@@ -260,14 +258,14 @@ std::string_view DocumentSheets::PathOf(std::uint8_t sheet) const noexcept {
 
 void DocumentSheets::OnStartElement(std::string_view name, const XmlAttributes& attributes) noexcept {
   if (styleDepth_ > 0) {
-    // An element inside a `<style>`: its text joins the `<style>` text.
+    // The text of an element in a `<style>` is part of the `<style>` text.
     ++styleDepth_;
     return;
   }
   const std::string_view local = XmlLocalName(name);
   if (!rootSeen_) {
     rootSeen_ = true;
-    // A document that is not HTML has no head to read.
+    // Only an HTML document has a head.
     if (!core::SameButForCase(local, "html")) {
       parser_.Stop();
     }
@@ -310,8 +308,8 @@ void DocumentSheets::OnEndElement(std::string_view /*name*/) noexcept {
     styleUsed_ = styleBegan_;
     Leave(SheetLeftOut::kStyleTooLong, {});
   } else if (styleUsed_ > styleBegan_) {
-    // The terminating byte, for which OnText() left room. XML has no
-    // character zero, so the text contains none.
+    // This byte ends the text. OnText() left room for it, and XML does not
+    // allow a zero in text.
     style_[styleUsed_++] = 0;
   }
 }
@@ -337,8 +335,8 @@ void DocumentSheets::BeginHead(core::ByteSource* source) noexcept {
     BN_TRACE_SPAN_SINCE(kSpanDocumentSheets, began_, 0);
     return;
   }
-  // As the importer reads the document: repaired, so that the sheets are the
-  // ones that a page of HTML with a mistake in it names.
+  // These are the importer's repairs. With them, an unclosed `<link>` does not
+  // hide the sheets after it.
   const XmlStatus begun = parser_.Begin(*source, *this, XmlParser::kAllTags, XmlRepairs::kHtml);
   if (begun != XmlStatus::kOk) {
     Leave(SheetLeftOut::kHeadNotRead, XmlStatusName(begun));
@@ -389,7 +387,7 @@ void DocumentSheets::StepHead() noexcept {
     return;
   }
   if (styleDepth_ > 0) {
-    // The head ended inside a `<style>`: discard its text.
+    // The head ended inside a `<style>`. Discard its incomplete text.
     styleUsed_ = styleBegan_;
     styleDepth_ = 0;
   }
@@ -404,7 +402,6 @@ void DocumentSheets::StepHead() noexcept {
 
 void DocumentSheets::StepWalk() noexcept {
   if (pending_ != kNone) {
-    // A sheet to enter: read it first, if it has not been read.
     if (sheets_[pending_].known == Known::kUnread) {
       OpenSheet(pending_);
       return;
@@ -417,8 +414,6 @@ void DocumentSheets::StepWalk() noexcept {
     return;
   }
   if (depth_ == 0) {
-    // The next link; or, after the last, the list, and then the document's own
-    // rules.
     if (linkAt_ == linked_) {
       ListSheets();
       styleAt_ = 0;
@@ -439,9 +434,9 @@ void DocumentSheets::StepWalk() noexcept {
 }
 
 bool DocumentSheets::Enter(std::uint8_t index, std::span<std::uint8_t, kMaxSheets> entered) noexcept {
-  // A sheet that the book does not have, or one for which the table had no
-  // room, has no imports. From a sheet that was entered through as few imports
-  // as now, the walk has reached everything that it could reach again.
+  // A sheet that is missing, or that did not fit in the table, has no imports.
+  // If the walk entered the sheet through as few imports before, it has already
+  // reached every sheet that it can reach from here.
   if (sheets_[index].known != Known::kRead || entered[index] <= depth_) {
     return false;
   }
@@ -452,13 +447,13 @@ bool DocumentSheets::Enter(std::uint8_t index, std::span<std::uint8_t, kMaxSheet
 }
 
 void DocumentSheets::ListSheets() noexcept {
-  // A sheet's place is where it is named last, and it comes after the sheets
-  // that it imports. So the walk goes from the last link to the first, and from
-  // each sheet's last import to its first, and lists a sheet when it first
-  // enters it. The list comes out from its end to its start.
+  // A sheet belongs at the last place that names it, after the sheets that it
+  // imports. So this walk builds the list from its end to its start. It goes
+  // from the last link to the first, and from each sheet's last import to its
+  // first. It adds a sheet to the list when it first enters the sheet.
   std::array<std::uint8_t, kMaxSheets> entered{};
   entered.fill(kNone);
-  // What each import is left out as; kNone for one that is not.
+  // For each import, the SheetLeftOut that it counts as, or kNone.
   std::array<std::uint8_t, kMaxImports> left{};
   left.fill(kNone);
   const auto enter = [this, &entered](std::uint8_t index) {
@@ -486,8 +481,8 @@ void DocumentSheets::ListSheets() noexcept {
       } else if (NotInBook(target)) {
         what = std::to_underlying(SheetLeftOut::kImportNotInBook);
       }
-      // Each time the walk enters a sheet again, fewer imports lead to it. So the
-      // last time, along the shortest chain, decides.
+      // The walk enters a sheet again only through fewer imports, so the last
+      // value is from the shortest chain.
       left[at] = what;
       if (what == kNone) {
         enter(target);
@@ -495,7 +490,8 @@ void DocumentSheets::ListSheets() noexcept {
     }
   }
   std::reverse(list_.begin(), list_.begin() + static_cast<std::ptrdiff_t>(listed_));
-  // In the order in which the sheets name them.
+  // Report the imports that the list lacks in the order in which the sheets
+  // name them.
   for (std::size_t at = 0; at < imported_; ++at) {
     if (left[at] != kNone) {
       Leave(static_cast<SheetLeftOut>(left[at]), NameOf(sheets_[imports_[at]]));
@@ -514,8 +510,6 @@ bool DocumentSheets::OnTheWay(std::uint8_t index) const noexcept {
 
 void DocumentSheets::OpenSheet(std::uint8_t index) noexcept {
   Sheet& sheet = sheets_[index];
-  // Its place in the table first: if the table has no room, do not open
-  // the file.
   sheetPlace_ = rules_.Here();
   std::uint8_t number = 0;
   if (!rules_.BeginSheet(number)) {
@@ -527,7 +521,8 @@ void DocumentSheets::OpenSheet(std::uint8_t index) noexcept {
   sheet.firstImport = static_cast<std::uint8_t>(imported_);
   sheet.imports = 0;
   reading_ = index;
-  // Its name is in names_, which keeps it for the whole book.
+  // BeginOpen() requires the name to stay valid, and names_ keeps it for the
+  // whole book.
   files_.BeginOpen(NameOf(sheet));
   phase_ = Phase::kFindingSheet;
   StepFindSheet();
@@ -539,8 +534,8 @@ void DocumentSheets::StepFindSheet() noexcept {
     return;
   }
   if (source == nullptr) {
-    // The next step reports and counts it, and so does every later step
-    // that reaches it.
+    // StepWalk() counts a missing link, and ListSheets() a missing import, for
+    // each document that reaches it.
     rules_.EndSheet();
     rules_.BackTo(sheetPlace_);
     sheets_[reading_].known = Known::kMissing;
@@ -567,7 +562,7 @@ void DocumentSheets::StepSheet() noexcept {
     Leave(SheetLeftOut::kSheetNotRead, NameOf(sheet));
   }
   reading_ = kNone;
-  // It is still the pending sheet, and the next step enters it.
+  // pending_ is still this sheet, and the next step enters it.
   phase_ = Phase::kWalking;
 }
 
@@ -576,7 +571,7 @@ void DocumentSheets::DropSheetInHand() noexcept {
   rules_.BackTo(sheetPlace_);
   Sheet& sheet = sheets_[reading_];
   sheet.known = Known::kUnread;
-  // Its imports were the last remembered.
+  // The sheet's imports are the last in imports_.
   imported_ = sheet.firstImport;
   sheet.imports = 0;
   reading_ = kNone;
@@ -593,8 +588,8 @@ void DocumentSheets::StepOwnStyle() noexcept {
   if (ownStyleBegun_) {
     rules_.EndSheet();
     ownStyleBegun_ = false;
-    // There is room: the list holds no sheet twice, and the table has no more
-    // sheets than the list has places.
+    // The list has room for this sheet, because it has no sheet twice, and its
+    // array is as long as the table's limit on sheets.
     list_[listed_++] = ownStyleNumber_;
     ownStyle_ = true;
   }
@@ -606,7 +601,7 @@ bool DocumentSheets::NextOwnStyle() noexcept {
     return false;
   }
   if (!ownStyleBegun_) {
-    // The document's own sheet, which the next Begin() removes again.
+    // The next Begin() removes this sheet from the table.
     ownStylePlace_ = rules_.Here();
     if (!rules_.BeginSheet(ownStyleNumber_)) {
       Leave(SheetLeftOut::kSheetTooMany, "style");
@@ -651,9 +646,8 @@ void DocumentSheets::OnImport(std::string_view url) noexcept {
     return;
   }
   Sheet& sheet = sheets_[reading_];
-  // Resolve the import from the folder of the sheet that names it.
-  // DocumentSheets remembers an import that names no file of the book as
-  // written, and reports it for each document that reaches it.
+  // If the import names no path in the book, store it as written, because
+  // ListSheets() reports it for each document that reaches it.
   const std::size_t length = ResolveBookPath(BookDirectory(NameOf(sheet)), url, path_);
   const std::string_view name = length == 0 ? url : std::string_view(path_.data(), length);
   if (imported_ == kMaxImports) {
@@ -669,12 +663,11 @@ void DocumentSheets::OnImport(std::string_view url) noexcept {
   ++sheet.imports;
 }
 
-// ---- What is kept ----
+// ---- The sheets of the book ----
 
 std::uint8_t DocumentSheets::Know(std::string_view name, Known as) noexcept {
-  // Two paths are the same file in any case of their ASCII letters, as
-  // BookFiles finds it. A reference that names no file of the book is kept as
-  // written, and is the same only byte for byte.
+  // Compare paths without regard to the case of ASCII letters, as BookFiles
+  // does. Compare references that name no path in the book byte for byte.
   const bool nowhere = as == Known::kNowhere;
   for (std::size_t i = 0; i < known_; ++i) {
     if ((sheets_[i].known == Known::kNowhere) != nowhere) {

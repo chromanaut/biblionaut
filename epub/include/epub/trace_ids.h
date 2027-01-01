@@ -2,74 +2,74 @@
 
 #include "core/trace.h"
 
-// Trace ids of book parsing, listed once as X(index, constant, name,
-// argument), in the same form as every other part's list:
+// The trace IDs of book parsing, each listed once as X(index, constant, name,
+// argument), like every other part's list:
 //
-//   index     the id's number within this part. It is part of the trace
-//             format: add new ids at the end, and never reuse or renumber one.
-//   constant  what code passes to the trace macros.
-//   name      what tools show for it.
-//   argument  what the record's number means, or "" if it carries none.
+//   index     The ID's number within this part. It is part of the trace
+//             format: add new IDs at the end, and never reuse or renumber one.
+//   constant  What code passes to the trace macros.
+//   name      What the tools show for the ID.
+//   argument  The meaning of the record's number, or "" if it has none.
 //
-// The names are only compiled into the trace tool, never into the firmware.
-#define BN_EPUB_TRACE_IDS(X)                                                \
-  /* Reading a book's package (epub/package.h); the argument is how the  */ \
-  /* read ended, a PackageStatus, where 0 means the package was read.    */ \
-  /* Package reads it a piece at a time, and the span runs from the      */ \
-  /* start of the read to its end, whatever else ran between the pieces. */ \
-  /* The same holds for the spans of its parts.                          */ \
-  X(0, kSpanPackageRead, "package_read", "status")                          \
-  /* The four parts of that read, in the order in which they run.        */ \
-  /* Finding and reading container.xml, which names the package file.    */ \
-  X(1, kSpanPackageContainer, "package_container", "")                      \
-  /* Finding the package file and parsing it.                            */ \
-  X(2, kSpanPackageFile, "package_file", "")                                \
-  /* Matching what the spine and the metadata name to the files the      */ \
-  /* manifest lists: the argument is how many documents the spine named. */ \
-  X(3, kSpanPackageResolve, "package_resolve", "documents")                 \
-  /* Walking the ZIP file's directory for the files that the package     */ \
-  /* needs: the argument is how many files the manifest lists.           */ \
-  X(4, kSpanPackageFindFiles, "package_find_files", "files")                \
-  /* Finding the style sheets that a document requests                   */ \
-  /* (epub/document_sheets.h), from the start of the search to its end,  */ \
-  /* whatever else ran between its steps: the argument is how many       */ \
-  /* sheets the finder listed for the document.                          */ \
-  X(5, kSpanDocumentSheets, "document_sheets", "sheets")                    \
-  /* Importing a chapter (epub/chapter_import.h), from Begin() to the    */ \
-  /* end of the import, whatever else ran between its steps: the         */ \
-  /* argument is how many blocks the chapter has, or none where the      */ \
-  /* importer refused the chapter or the import failed.                  */ \
-  X(6, kSpanImportChapter, "import_chapter", "blocks")                      \
-  /* Each step of that import, named for what the step did. Opening the  */ \
-  /* document to find its style sheets, or a step of the sheet finder.   */ \
-  X(7, kSpanImportSheets, "import_sheets", "")                              \
-  /* Opening the document to read it.                                    */ \
-  X(8, kSpanImportOpen, "import_open", "")                                  \
-  /* The parser reading a piece of the document: the argument is how     */ \
-  /* many blocks the step wrote.                                         */ \
-  X(9, kSpanImportPiece, "import_piece", "blocks")                          \
-  /* A step of the segment writer ending the blocks.                     */ \
-  X(10, kSpanImportEndBlocks, "import_end_blocks", "")                      \
-  /* Opening a picture's file, or a step of reading its size; and the    */ \
-  /* step after the last of those, which begins the end of the segment.  */ \
-  X(11, kSpanImportSizes, "import_sizes", "")                               \
-  /* A step of the segment writer finishing the segment.                 */ \
-  X(12, kSpanImportFinish, "import_finish", "")                             \
-  /* Committing a chapter to its bundle (epub/bundle.h), from            */ \
-  /* BeginCommit() to its end: the argument is the chapter's number.     */ \
-  X(13, kSpanBundleCommit, "bundle_commit", "chapter")                      \
-  /* Each step of that. Filling the segment out to its last sector.      */ \
-  X(14, kSpanCommitFill, "commit_fill", "")                                 \
-  /* Syncing the file once the segment is filled out.                    */ \
-  X(15, kSpanCommitSyncSegment, "commit_sync_segment", "")                  \
-  /* Copying a page of the newer slot, with its changes, to the other    */ \
-  /* slot: the argument is the page's index in the slot, from 0.         */ \
-  X(16, kSpanCommitCopy, "commit_copy", "page")                             \
-  /* Syncing the file once the slot is written.                          */ \
-  X(17, kSpanCommitSyncSlot, "commit_sync_slot", "")                        \
-  /* Importing a chapter: opening the document, or the parser reading a  */ \
-  /* piece of it, for the names that it uses, in a book that has more    */ \
-  /* rules than the table has room for (epub/document_names.h).          */ \
+// The trace tool contains the names, but the firmware does not.
+#define BN_EPUB_TRACE_IDS(X)                                                   \
+  /* Reading a book's package (epub/package.h), from the start to the       */ \
+  /* end. Package reads in steps, and the span also covers whatever         */ \
+  /* ran between the steps, as do the spans of its four parts. The          */ \
+  /* argument is a PackageStatus, where 0 means that Package read the       */ \
+  /* book.                                                                  */ \
+  X(0, kSpanPackageRead, "package_read", "status")                             \
+  /* The first part of reading the package: finding and reading             */ \
+  /* container.xml, which names the package file.                           */ \
+  X(1, kSpanPackageContainer, "package_container", "")                         \
+  /* The second part: finding and parsing the package file.                 */ \
+  X(2, kSpanPackageFile, "package_file", "")                                   \
+  /* The third part: finding the spine's and the metadata's files in the    */ \
+  /* manifest. The argument is how many documents the spine has.            */ \
+  X(3, kSpanPackageResolve, "package_resolve", "documents")                    \
+  /* The last part: walking the ZIP file's directory for the files that the */ \
+  /* package needs. The argument is the number of files in the manifest.    */ \
+  X(4, kSpanPackageFindFiles, "package_find_files", "files")                   \
+  /* Finding the style sheets of a document                                 */ \
+  /* (epub/document_sheets.h), from the start to the end, including         */ \
+  /* whatever ran between the steps. The argument is the number of          */ \
+  /* sheets found.                                                          */ \
+  X(5, kSpanDocumentSheets, "document_sheets", "sheets")                       \
+  /* Importing a chapter (epub/chapter_import.h), from Begin() to the end,  */ \
+  /* including whatever ran between the steps. The argument is the number   */ \
+  /* of blocks in the chapter, or 0 if the importer refused the chapter or  */ \
+  /* failed.                                                                */ \
+  X(6, kSpanImportChapter, "import_chapter", "blocks")                         \
+  /* A step of an import, as are the next five and import_names: opening    */ \
+  /* the document to find its style sheets, or a step of that search.       */ \
+  X(7, kSpanImportSheets, "import_sheets", "")                                 \
+  /* Opening the document to read it.                                       */ \
+  X(8, kSpanImportOpen, "import_open", "")                                     \
+  /* Parsing a piece of the document. The argument is the number of blocks  */ \
+  /* that the step wrote.                                                   */ \
+  X(9, kSpanImportPiece, "import_piece", "blocks")                             \
+  /* Ending the blocks in the segment writer.                               */ \
+  X(10, kSpanImportEndBlocks, "import_end_blocks", "")                         \
+  /* Opening a picture's file, or reading its size. The step after the last */ \
+  /* picture begins to finish the segment.                                  */ \
+  X(11, kSpanImportSizes, "import_sizes", "")                                  \
+  /* Finishing the segment in the segment writer.                           */ \
+  X(12, kSpanImportFinish, "import_finish", "")                                \
+  /* Committing a chapter to its bundle (epub/bundle.h), from BeginCommit() */ \
+  /* to the end. The argument is the chapter's number.                      */ \
+  X(13, kSpanBundleCommit, "bundle_commit", "chapter")                         \
+  /* A step of a commit, as are the next three: padding the last sector.    */ \
+  X(14, kSpanCommitFill, "commit_fill", "")                                    \
+  /* Syncing the file after the segment is padded.                          */ \
+  X(15, kSpanCommitSyncSegment, "commit_sync_segment", "")                     \
+  /* Copying a page of the newer slot, with its changes, to the other slot. */ \
+  /* The argument is the page's index in the slot.                          */ \
+  X(16, kSpanCommitCopy, "commit_copy", "page")                                \
+  /* Syncing the file after the slot is written.                            */ \
+  X(17, kSpanCommitSyncSlot, "commit_sync_slot", "")                           \
+  /* Reading the names that a document uses, in a book with more rules than */ \
+  /* the table has room for (epub/document_names.h): opening the document,  */ \
+  /* or parsing a piece of it.                                              */ \
   X(18, kSpanImportNames, "import_names", "")
 
 namespace bn::epub {

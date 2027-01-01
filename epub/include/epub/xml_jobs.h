@@ -15,9 +15,16 @@
 
 namespace bn::epub {
 
-// One document's content pass. Only the loop touches storage or the
-// document handler. The worker owns the parser, ZIP reader and its window
-// until collection. The loop can deliver the previous batch meanwhile.
+// Parses the text of one chapter on a worker task, while the application's task
+// passes the previous batch of events to the handler (docs/book-importer.md,
+// Parsing chapter text on the second core).
+//
+// Call Start(), and then Prepare() in each turn of the loop. On kReady, call
+// Report(). When Report() returns false, or on kReplay, call Stop().
+//
+// Only the application's task calls these functions, reads storage, and runs
+// the handler. While a job runs, only the worker may use the parser, the ZIP
+// reader, and the ZIP reader's window.
 class XmlJobs {
  public:
   explicit XmlJobs(core::JobExecutor& executor) noexcept : run_(executor, job_) {}
@@ -25,18 +32,31 @@ class XmlJobs {
   XmlJobs& operator=(const XmlJobs&) = delete;
   ~XmlJobs() = default;
 
-  // Call after Begin on a freshly opened ZIP entry and before the first
-  // parser step. All borrowed objects must remain alive until Stop.
+  // Prepares to parse `entry`. Call Start() after XmlParser::Begin(), with an
+  // entry that ZipEntryReader has just opened, and before the first Step().
+  // Returns false, and leaves `entry` as it was, if the parser cannot use
+  // CaptureBatch(), or if the entry is not compressed or is too short to gain
+  // from a worker. Otherwise, `entry` and `parser` must stay valid until
+  // Stop().
   [[nodiscard]] bool Start(ZipEntryReader& entry, XmlParser& parser) noexcept;
   void Stop() noexcept;
 
-  // A visit either fills at most one block, polls once, or supplies one
-  // batch for Report. On kReplay, reopen the chapter with the serial parser.
+  // Prepare() does one part of the work: it reads at most one block from
+  // storage, polls the worker once, or provides one batch. It returns:
+  //
+  //   kMore     if there is more to do. Call it again.
+  //   kWaiting  if the worker has not finished.
+  //   kReady    if a batch is ready for Report().
+  //   kReplay   if it failed. Parse the chapter again from its start, with
+  //             XmlParser::Step().
   enum class Next : std::uint8_t { kMore, kWaiting, kReady, kReplay };
   [[nodiscard]] Next Prepare() noexcept;
   bool WillWake() const noexcept { return run_.WillWake(); }
-  // Short delivery yields after the event that reaches either limit.
-  // Never split an event or change the size of a parser input piece.
+  // Passes the events of the ready batch to `handler`. With `split`, Report()
+  // returns after the event that reaches one of these limits. With `deadline`,
+  // it returns after an event if the deadline has passed. Call it again for the
+  // rest of the batch. Report() returns false after the last event of the
+  // document.
   static constexpr std::size_t kDeliveryTags = 8;
   static constexpr std::size_t kDeliveryBytes = 512;
   [[nodiscard]] bool Report(XmlHandler& handler, bool split = false, const core::Deadline* deadline = nullptr) noexcept;
@@ -73,7 +93,7 @@ class XmlJobs {
   bool pause_ = false;
   std::uint32_t offset_ = 0;
   Batch job_;
-  core::JobRun run_;  // Destroy first, before the job or any of its memory.
+  core::JobRun run_;  // The last member, so that its destructor ends the job first.
 };
 
 }  // namespace bn::epub

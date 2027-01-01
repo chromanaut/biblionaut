@@ -9,7 +9,7 @@
 #include "core/byte_source.h"
 #include "epub/css.h"
 
-// The kind of face a font-family value requests (epub/css.h).
+// Tests the family classes of font-family values (epub/css.h).
 
 namespace {
 
@@ -18,11 +18,11 @@ using bn::epub::CssClassOfFamily;
 using bn::epub::CssFamilyClass;
 using bn::epub::CssFamilyHow;
 
-// Returns the name of the kind of face that a whole value resolves to.
+// Returns the name of the family class of a value.
 std::string Class(std::string_view families) { return bn::epub::CssFamilyClassName(CssClassOfFamilies(families)); }
 
-// Returns the kind of face of one name, written as a book might write it, and
-// what decided it: "serif name", "mono keyword", or "-" if nothing decides.
+// Returns the family class of one name, as a book might write it, and what
+// decided it: "serif name", "mono keyword", or "-" for an unknown name.
 std::string One(std::string_view written) {
   std::vector<char> name(bn::epub::kCssMostFamilyName);
   std::string_view rest = written;
@@ -41,23 +41,22 @@ std::string One(std::string_view written) {
 TEST(CssFamilyClass, IsTheClassOfTheFirstNameThatHasOne) {
   EXPECT_EQ(Class("Georgia, serif"), "serif");
   EXPECT_EQ(Class("\"Helvetica Neue\", Arial"), "sans");
-  // The first name wins, as a reading system uses the first face that it has.
+  // A reading system uses the first font in the list that it has, so the later
+  // `serif` does not count.
   EXPECT_EQ(Class("\"Courier New\", serif"), "mono");
   EXPECT_EQ(Class("cursive"), "script");
-  // An unknown name is skipped in favor of the next.
   EXPECT_EQ(Class("\"No Such Face\", sans-serif"), "sans");
   EXPECT_EQ(Class("\"No Such Face\", 'Nor This', \"Letter Gothic\", Georgia"), "mono");
 }
 
 TEST(CssFamilyClass, IsOtherWhenNoNameHasAClass) {
-  // The book did name something, so the result differs from no declaration at
-  // all.
+  // The value is not kUnset, because the book did name a family.
   EXPECT_EQ(Class("\"No Such Face\""), "other");
   EXPECT_EQ(Class("Foo, Bar Baz, \"q\""), "other");
   EXPECT_EQ(Class(""), "other");
   EXPECT_EQ(Class(" , ,"), "other");
-  // A face of pictures, or a decorative face, is another kind, and the names
-  // after it are ignored.
+  // `other` is also the class of some known names, and then the later names do
+  // not count.
   EXPECT_EQ(Class("FontAwesome, sans-serif"), "other");
   EXPECT_EQ(Class("fantasy, serif"), "other");
 }
@@ -73,9 +72,9 @@ TEST(CssFamilyClass, RecognizesEachGenericFamilyKeyword) {
   EXPECT_EQ(One("ui-monospace"), "mono keyword");
   EXPECT_EQ(One("cursive"), "script keyword");
   EXPECT_EQ(One("fantasy"), "other keyword");
-  // In any case, since CssNextFamily returns a name in lowercase.
+  // CssNextFamily() returns a name in lowercase.
   EXPECT_EQ(One("Sans-Serif"), "sans keyword");
-  // The keywords that do not distinguish a kind are not kinds of face.
+  // These keywords do not select a kind of typeface.
   EXPECT_EQ(One("emoji"), "-");
   EXPECT_EQ(One("normal"), "-");
 }
@@ -115,7 +114,7 @@ TEST(CssFamilyClass, MatchesAWordForAClassAnywhereInAName) {
 }
 
 TEST(CssFamilyClass, ChoosesTheLongestNameItFinds) {
-  // A family with members of several kinds is distinguished by the longer name.
+  // A longer name identifies a member of a family that has several classes.
   EXPECT_EQ(One("Ubuntu"), "sans name");
   EXPECT_EQ(One("\"Ubuntu Mono\""), "mono name");
   EXPECT_EQ(One("Roboto"), "sans name");
@@ -130,7 +129,6 @@ TEST(CssFamilyClass, ChoosesTheLongestNameItFinds) {
   EXPECT_EQ(One("Century_Gothic"), "sans name");
   EXPECT_EQ(One("\"Letter Gothic\""), "mono name");
   EXPECT_EQ(One("\"Merriweather Sans\""), "sans name");
-  // "Sans serif" is without serifs, and a monospaced sans is monospaced.
   EXPECT_EQ(One("\"Sans Serif\""), "sans name");
   EXPECT_EQ(One("\"Microsoft Sans Serif\""), "sans name");
   EXPECT_EQ(One("\"DejaVu Sans Mono\""), "mono name");
@@ -142,12 +140,12 @@ TEST(CssFamilyClass, ChoosesTheLongestNameItFinds) {
 TEST(CssFamilyClass, ChoosesTheLaterOfTwoNamesOfEqualLength) {
   EXPECT_EQ(One("\"Verdana Courier\""), "mono name");
   EXPECT_EQ(One("\"Courier Verdana\""), "sans name");
-  // Decided by where each name occurs last, for a name that counts only as a
-  // whole word as for any other.
+  // The last match of each name counts, also for a name that matches only as a
+  // whole word.
   EXPECT_EQ(One("\"Arial Times Arial\""), "sans name");
   EXPECT_EQ(One("\"Times Arial Times\""), "serif name");
   EXPECT_EQ(One("\"Verdana Courier Verdana\""), "sans name");
-  // And of the same name found twice, either one: it is one kind.
+  // Two matches of the same name.
   EXPECT_EQ(One("\"Courier Courier\""), "mono name");
 }
 
@@ -164,12 +162,12 @@ TEST(CssFamilyClass, MatchesAShortNameOnlyAsAWholeWord) {
   EXPECT_EQ(One("Latona"), "-");
   EXPECT_EQ(One("\"DIN Next LT Pro\""), "sans name");
   EXPECT_EQ(One("Dinner"), "-");
-  // Written as one word with something else, a short name is known only where
-  // the known names include that spelling.
+  // A short name does not match in a longer word, unless the longer word is a
+  // known name itself.
   EXPECT_EQ(One("ArialMT"), "sans name");
   EXPECT_EQ(One("TimesLTStd"), "serif name");
   EXPECT_EQ(One("ArialFoo"), "-");
-  // A short name inside a known longer name counts as the longer name.
+  // "Material" contains "arial", but the longer known name is "materialicons".
   EXPECT_EQ(One("\"Material Icons\""), "other name");
 }
 
@@ -181,8 +179,8 @@ TEST(CssFamilyClass, IgnoresAFoundrysName) {
   EXPECT_EQ(One("Handel"), "-");
   EXPECT_EQ(One("\"Handel Gothic\""), "sans name");
   EXPECT_EQ(Class("\"Monotype Sorts\", Georgia"), "serif");
-  // Only what is inside the maker's name is hidden: the same word standing
-  // alone still decides.
+  // A foundry's name hides only the known name inside it, and not the same word
+  // next to it.
   EXPECT_EQ(One("\"Mono Monotype\""), "mono name");
   EXPECT_EQ(One("\"Monotype Mono\""), "mono name");
   EXPECT_EQ(One("\"Monotype Monotype\""), "-");
@@ -190,38 +188,36 @@ TEST(CssFamilyClass, IgnoresAFoundrysName) {
 }
 
 TEST(CssFamilyClass, IgnoresWhatIsNotALatinLetter) {
-  // Digits and punctuation separate words and count for nothing themselves.
+  // Digits and punctuation only separate words.
   EXPECT_EQ(One("\"Garamond 3 LT Std\""), "serif name");
   EXPECT_EQ(One("G4a5r6a7m8o9n0d"), "serif name");
   EXPECT_EQ(One("\"M+ 1mn\""), "-");
   EXPECT_EQ(One("\"123\""), "-");
-  // Letters of other alphabets are ignored.
+  // Letters outside ASCII also separate words.
   EXPECT_EQ(One("\"\xE3\x83\x92\xE3\x83\xA9\xE3\x82\xAE\xE3\x83\x8E\xE6\x98\x8E\xE6\x9C\x9D Pro W3\""), "-");
   EXPECT_EQ(One("\"Caf\xC3\xA9 Sans\""), "sans name");
   EXPECT_EQ(One("G\xC3\xA5ramond"), "-");
 }
 
 TEST(CssFamilyClass, ReadsANameOnlyUpToFixedLimits) {
-  // The letters after the first kCssMostFamilyLetters are ignored.
   const std::string within = std::string(bn::epub::kCssMostFamilyLetters - 8, 'x') + "garamond";
   const std::string beyond = std::string(bn::epub::kCssMostFamilyLetters - 7, 'x') + "garamond";
   EXPECT_EQ(One(within), "serif name");
   EXPECT_EQ(One(beyond), "-");
-  // More words than CssClassOfFamily distinguishes: a short name among the
-  // later ones is not found, and a name that counts anywhere is.
+  // CssClassOfFamily() stores only the first words of a name. It finds a
+  // whole-word name only among those, and any other name everywhere.
   std::string words;
   for (int i = 0; i < 20; ++i) {
     words += "q ";
   }
   EXPECT_EQ(One("\"" + words + "arial\""), "-");
   EXPECT_EQ(One("\"" + words + "garamond\""), "serif name");
-  // CssClassOfFamily distinguishes only so many words: the sixteenth is one of
-  // them, and the seventeenth is not.
+  // It stores sixteen words.
   const std::string fifteen = "a b c d e f g h i j k l m n o ";
   EXPECT_EQ(One("\"" + fifteen + "arial\""), "sans name");
   EXPECT_EQ(One("\"" + fifteen + "p arial\""), "-");
-  // CssNextFamily removes a name from a list and keeps up to kCssMostFamilyName
-  // bytes of it, and finds the next name after it.
+  // CssNextFamily() cuts a name at kCssMostFamilyName bytes, and still finds the
+  // next name.
   std::string spaced;
   while (spaced.size() < bn::epub::kCssMostFamilyName) {
     spaced += "1 ";
@@ -257,8 +253,7 @@ TEST(CssFamilyClass, HasEveryKnownNameOnceInOrderAndClassifiesEachOnItsOwn) {
     EXPECT_EQ(CssClassOfFamily(name, how), known[i].familyClass) << name;
     EXPECT_EQ(how == CssFamilyHow::kNothing, known[i].familyClass == CssFamilyClass::kUnset) << name;
     EXPECT_FALSE(known[i].familyClass == CssFamilyClass::kUnset && known[i].wholeWord) << name;
-    // With letters before and after it, a name that counts anywhere is
-    // still found, and one that counts as a whole word is not.
+    // Inside a longer word, only a name that is not a whole-word name matches.
     const CssFamilyClass inside = CssClassOfFamily("zq" + name + "qz", how);
     if (known[i].wholeWord) {
       ++wholeWords;
@@ -280,7 +275,7 @@ TEST(CssFamilyClass, HasANameForEachClass) {
   EXPECT_EQ(bn::epub::kCssFamilyClasses, 6U);
 }
 
-// What a CssReader reports for each font-family that it reads.
+// Records what CssReader reports for each font-family declaration.
 class Families final : public bn::epub::CssHandler {
  public:
   void OnRuleBegin() noexcept override {}
@@ -314,8 +309,7 @@ TEST(CssFamilyClass, IsReportedWithTheNamesByCssReader) {
   bn::epub::CssReader reader;
   Families families;
   EXPECT_EQ(reader.Read(source, families), bn::epub::CssStatus::kOk);
-  // A keyword that every property accepts, such as `inherit`, is not a list of
-  // families.
+  // `inherit` is a keyword, and not a list of families.
   EXPECT_EQ(families.said,
             "mono[Foo, \"Courier New\", serif] sans['Gill Sans', sans-serif] other[\"No Such Face\"] inherit ");
 

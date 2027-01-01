@@ -9,56 +9,31 @@
 
 #include "core/byte_source.h"
 
-// Parses CSS: a book's style sheets, the `<style>` elements of its
-// documents and the `style` attributes of their elements.
+// Parses CSS: a book's style sheets, the `<style>` elements of its documents,
+// and the `style` attributes of their elements.
 //
-// CssReader reads a sheet from a ByteSource a piece at a time and never
-// holds the whole sheet in memory. It reports what it finds to a
-// CssHandler as it finds it: a rule's selectors, then each property that
-// the rule sets.
+// CssReader reads a sheet from a ByteSource in steps, and never holds the whole
+// sheet in memory. It reports each selector, declaration, and `@import` to a
+// CssHandler. It does not decide which rules apply to an element: CssCascade
+// does (epub/css_rules.h).
 //
-// CssReader handles only part of CSS. It skips the rest and counts what it
-// skips, by name, so that a tool can show what a collection of books loses:
+// CssReader supports only a part of CSS: the selectors that CssSelector can
+// hold, the properties of CssProperty, and the `@media` blocks that
+// CssMediaApplies() accepts. It reports what it skips (CssDropped).
+// docs/css.md describes what it supports.
 //
-//   - Selectors by element, class, id and attribute ("[hidden]",
-//     "[epub|type~='chapter']"), joined by the descendant combinator
-//     ("div p"), the child combinator ("div > p") or the next-sibling
-//     combinator ("h2 + p"), with `*` for any element, `:first-child`, and
-//     `:link` read as `[href]`. It reads `::first-letter`, for drop caps,
-//     and `::before` and `::after`, for the quotation marks they generate.
-//     It drops a selector that contains anything else (any other
-//     pseudo-class or pseudo-element, `~`, a namespace prefix on an element
-//     name), and drops a rule whose selectors were all dropped.
-//   - The properties of CssProperty. It expands `margin`, `padding`,
-//     `font`, `list-style`, `border`, `border-top`, `border-bottom`,
-//     `border-style`, `border-width`, `page-break-*` and `break-*` into
-//     those properties. Of a border, it keeps only the style and the width
-//     of the top and of the bottom. It drops any other property, and any
-//     value that it does not understand.
-//   - `@media`: it reads the rules in a block if the block is for `all` or
-//     `screen`, or for "not" some other kind of device, and has no
-//     condition in parentheses. It does not query the screen's size,
-//     because what a device builds from a book must not depend on which
-//     device built it.
-//   - It reports `@import` to the handler, which may read that sheet. It
-//     skips every other at-rule, with its block if it has one.
-//
-// CssReader does not trust the sheet, and no error in the sheet stops it.
-// Whatever the sheet's bytes are, it continues to the end, as CSS's own
-// error-handling rules specify, and drops whatever it cannot parse. It
-// drops a selector list or a declaration longer than its buffer allows
-// (kMaxPrelude, kMaxDeclaration). It treats text as UTF-8.
-//
-// It uses only its own memory, about 2 KB.
+// An error in a sheet never stops CssReader. It drops what it cannot parse, and
+// continues to the end of the sheet. It treats text as UTF-8.
 
 namespace bn::epub {
 
-// The properties that a rule can set.
+// The properties that a rule can set, with the values that CssReader reports
+// for each. Every property can also be `inherit` or `initial`.
 enum class CssProperty : std::uint8_t {
   kFontStyle,       // normal, italic, oblique
   kFontWeight,      // normal, bold, bolder, lighter, or a number from 1 to 1000
   kFontVariant,     // normal, small-caps
-  kFontFamily,      // a list of names: see CssNextFamily()
+  kFontFamily,      // a list of names: see CssValue::families
   kFontSize,        // a length, or one of the sizes by name
   kLineHeight,      // normal, a length, or a plain number
   kTextAlign,       // left, right, center, justify, start, end
@@ -80,80 +55,63 @@ enum class CssProperty : std::uint8_t {
   kBreakInside,  // auto, avoid
   kWidth,        // a length, or auto
   kHeight,
-  // The marker before a list item: none, disc, circle, square, decimal,
-  // decimal-leading-zero, lower-alpha, upper-alpha, lower-roman,
-  // upper-roman.
+  // The marker of a list item: none, disc, circle, square, decimal,
+  // decimal-leading-zero, lower-alpha, upper-alpha, lower-roman, upper-roman.
   kListStyleType,
-  // The border line along a box's top and along its bottom: none, hidden,
+  // The style of the line along the top and the bottom of a box: none, hidden,
   // solid, dotted, dashed, double, groove, ridge, inset, outset.
   kBorderTopStyle,
   kBorderBottomStyle,
-  // The width of that line: a length, never a percentage. CssReader
-  // reports `thin`, `medium` and `thick` as 1, 3 and 5 pixels, as CSS
-  // defines them.
+  // The width of that line: a length, never a percentage. CssReader reports
+  // `thin`, `medium`, and `thick` as 1, 3, and 5 pixels, as CSS defines them.
   kBorderTopWidth,
   kBorderBottomWidth,
-  // How figures are drawn: oldstyle-nums, or normal for any other value
-  // that CSS allows, because such a value does not request old-style
-  // figures. `font` and `font-variant` set it to normal, because CSS makes
-  // it part of each.
+  // The style of figures: oldstyle-nums, or normal for every other valid value.
+  // `font` and `font-variant` also set it, because CSS makes it part of both.
   kFontVariantNumeric,
-  // Which quotation marks an open quote and a close quote show: none, or
-  // auto for those of the element's language. CssReader drops a value that
-  // lists the marks.
+  // The quotation marks that open-quote and close-quote generate: none, or auto
+  // for the marks of the element's language.
   kQuotes,
-  // How the element's white space is laid out: normal, nowrap, pre,
-  // pre-wrap, pre-line or break-spaces.
+  // normal, nowrap, pre, pre-wrap, pre-line, break-spaces
   kWhiteSpace,
-  // How the element is placed: static, relative, absolute, fixed or
-  // sticky. With relative, `top` and `bottom` move it up or down from where
-  // it would be: a length, or auto.
+  // static, relative, absolute, fixed, sticky
   kPosition,
-  kTop,
+  kTop,  // a length, or auto
   kBottom,
   kLeft,  // A large negative offset can place fallback text off the page.
-  // How the element's letters are cased: none, capitalize, uppercase or
-  // lowercase. CssReader drops full-width, full-size-kana and math-auto,
-  // which change the width of characters, not their case, and drops a value
-  // of more than one word.
+  // none, capitalize, uppercase, lowercase
   kTextTransform,
-  // How much space is added after each character: a length, which may be
-  // below zero, or normal, which adds none. CssReader drops a percentage,
-  // which few browsers accept.
+  // The space added after each character: normal, or a length, which may be
+  // negative.
   kLetterSpacing,
-  // Whether the element's own text and pictures are shown: visible, hidden
-  // or collapse.
+  // visible, hidden, collapse
   kVisibility,
-  // How opaque the element is, with everything inside it: a plain number,
-  // which CssReader reports as 0 where the value is 0 or less, and as 1 for
-  // any other value, because only an element of opacity 0 shows nothing.
+  // A plain number: 0 if the value is 0 or less, and 1 for any other value,
+  // because only an opacity of 0 hides the element.
   kOpacity,
-  // What a `::before` or `::after` rule generates: none, normal,
-  // open-quote, close-quote, no-open-quote or no-close-quote. CssReader
-  // reports an empty string as none, which generates nothing either, and
-  // drops any other value. A cascade reads it only from a rule for one of
-  // those two pseudo-elements, and returns it as one of the next two.
+  // What a `::before` or an `::after` generates: none, normal, open-quote,
+  // close-quote, no-open-quote, no-close-quote. CssReader reports an empty
+  // string as none. CssCascade returns this property as one of the next two.
   kContent,
-  // What the element's `::before` and `::after` generate: the `content`
-  // that the rules for them set. Only a cascade sets these; CssReader
-  // never reports them.
+  // The `content` of the element's `::before` and of its `::after`. Only
+  // CssCascade sets these, and CssReader never reports them.
   kBeforeContent,
   kAfterContent,
 };
 
-// How many properties there are. CssStyle (epub/css_rules.h) keeps a bit
-// for each property in 64 bits, and asserts that they suffice.
+// The number of properties. CssStyle (epub/css_rules.h) has a 64-bit set with a
+// bit for each property.
 inline constexpr std::size_t kCssProperties = std::size_t{std::to_underlying(CssProperty::kAfterContent)} + 1;
 
-// The name of a property as CSS writes it: "font-style", "margin-top", ...;
-// "::before content" and "::after content" for the two that only a cascade
+// Returns the name of a property in CSS, such as "font-style", or
+// "::before content" and "::after content" for the two that only CssCascade
 // sets.
 const char* CssPropertyName(CssProperty property) noexcept;
 
 // The keywords that a value can be.
 enum class CssKeyword : std::uint8_t {
   kNone = 0,
-  kInherit,  // Also for `unset`, which is the same as `inherit` for every property here that inherits.
+  kInherit,  // Also for `unset`, which means `inherit` for a property that inherits.
   kInitial,
   kNormal,
   kAuto,
@@ -235,237 +193,227 @@ enum class CssKeyword : std::uint8_t {
   kCollapse,
 };
 
-// How many keywords there are.
+// The number of keywords.
 inline constexpr std::size_t kCssKeywords = std::size_t{std::to_underlying(CssKeyword::kCollapse)} + 1;
 
-// The keyword in CSS: "inherit", "small-caps", ... ("none" for kNone).
+// Returns the keyword in CSS, such as "small-caps" ("none" for kNone).
 const char* CssKeywordName(CssKeyword keyword) noexcept;
 
 // The unit of a number in a value.
 enum class CssUnit : std::uint8_t {
   kNumber,   // No unit: a line height of 1.5, a weight of 700.
-  kPx,       // CSS pixels. CssReader converts the absolute units (pt, in, cm, mm, pc, Q) to these.
-  kEm,       // The font's size. CssReader treats `ex` and `ch` as half an em.
+  kPx,       // CSS pixels. CssReader converts pt, pc, in, cm, mm, and Q to pixels.
+  kEm,       // The font size. CssReader converts `ex` and `ch` to half an em.
   kRem,      // The font size of the document's root element.
-  kPercent,  // Of whatever the property defines a percentage of.
+  kPercent,  // Each property defines what the percentage refers to.
 };
 
-// "", "px", "em", "rem" or "%".
+// Returns "", "px", "em", "rem", or "%".
 const char* CssUnitName(CssUnit unit) noexcept;
 
-// The class of face that a font-family value requests, its family class:
-// see CssClassOfFamilies().
+// The family class of a font-family value: the kind of typeface that the value
+// requests (CssClassOfFamilies()).
 enum class CssFamilyClass : std::uint8_t {
-  kUnset = 0,  // No family was named. No value resolves to this.
+  kUnset = 0,  // The book names no family. CssClassOfFamilies() never returns this.
   kSerif,
   kSans,
   kMono,
-  kScript,  // Handwriting, or a face drawn to imitate it.
-  kOther,   // A family was named, but nothing known about it says which of the above it is.
+  kScript,  // Handwriting, or a typeface that imitates it.
+  kOther,   // A family of another kind, or an unknown family.
 };
 
 inline constexpr std::size_t kCssFamilyClasses = std::size_t{std::to_underlying(CssFamilyClass::kOther)} + 1;
 
-// "unset", "serif", "sans", "mono", "script" or "other".
+// Returns "unset", "serif", "sans", "mono", "script", or "other".
 const char* CssFamilyClassName(CssFamilyClass familyClass) noexcept;
 
-// The value that a declaration sets a property to: a keyword, a length, or
-// (for font-family) the list of names as written and the family class that
-// they resolve to.
+// The value of a declaration: a keyword, a length, or a list of font families.
 struct CssValue {
   enum class Kind : std::uint8_t { kKeyword, kLength, kFamilies };
 
-  // For kFamilies, as CssReader reports it: the names as written, with
-  // their commas and quotes. Valid only while the handler call that
-  // receives it is running. Empty in a value that a cascade returns,
-  // because the cascade keeps the family class and optional key.
+  // For kFamilies: the names as the sheet wrote them, with their commas and
+  // quotes. CssNextFamily() separates them. Valid only during the handler call.
+  // Empty in a value from CssCascade, which keeps only the class and the key.
   std::string_view families;
-  // For kLength: a number of thousandths of `unit`. 1.5em is 1500 of kEm.
-  // Never further from zero than kCssMaxNumber.
-  // For kFamilies this slot holds the nonnegative ID of the first
-  // named family. Keep the rule table independent of the name's lifetime.
+  // For kLength: the length in thousandths of `unit`, so 1.5em is 1500 of kEm.
+  // Its magnitude is at most kCssMaxNumber.
+  // For kFamilies: the CssFamilyKey() of the names.
   std::int32_t number = 0;
   Kind kind = Kind::kKeyword;
   CssKeyword keyword = CssKeyword::kNone;  // For kKeyword.
   CssUnit unit = CssUnit::kNumber;
-  // For kFamilies: the family class that the names resolve to, which is
-  // never kUnset.
+  // For kFamilies: the family class of the names, never kUnset.
   CssFamilyClass familyClass = CssFamilyClass::kUnset;
 };
-// The widest member comes first and the four one-byte members come
-// together, so that the struct has no padding between them: 16 bytes where
-// a pointer is four.
+// The order of the members leaves no padding, so the struct has 16 bytes where a
+// pointer has four.
 static_assert(sizeof(CssValue) == sizeof(std::string_view) + 8);
 
-// The furthest from zero that a number in a value can be, in thousandths:
-// CssReader clamps a number further from zero than this to it.
+// The largest magnitude of a number in a value, in thousandths. CssReader clamps
+// larger numbers to it.
 inline constexpr std::int32_t kCssMaxNumber = 100'000'000;
 
-// One property that a rule sets, with its value.
+// One property that a declaration sets, and its value.
 struct CssDeclaration {
   CssProperty property = CssProperty::kFontStyle;
   CssValue value;
-  bool important = false;  // It was marked `!important`.
+  bool important = false;  // Whether the declaration has `!important`.
 };
 
-// How one part of a selector relates to the part before it.
+// The relation of one part of a selector to the previous part.
 enum class CssCombinator : std::uint8_t {
-  kFirst,       // It is the first part.
-  kDescendant,  // "a b": inside it, at any depth.
-  kChild,       // "a > b": directly inside it.
-  kAdjacent,    // "a + b": the element immediately after it, with the same parent.
+  kFirst,       // This is the first part.
+  kDescendant,  // "a b": b is inside a, at any depth.
+  kChild,       // "a > b": b is a child of a.
+  kAdjacent,    // "a + b": b is the next sibling of a.
 };
 
-// How a selector tests an attribute's value.
+// The test that a selector makes of an attribute's value.
 enum class CssAttributeTest : std::uint8_t {
-  kPresent,   // "[a]": no test of the value; the element has the attribute.
-  kEquals,    // "[a=v]": it is v.
-  kWord,      // "[a~=v]": one of its space-separated words is v.
-  kDash,      // "[a|=v]": it is v, or begins with v and a `-`.
-  kBegins,    // "[a^=v]": it begins with v.
-  kEnds,      // "[a$=v]": it ends with v.
-  kContains,  // "[a*=v]": v is somewhere in it.
+  kPresent,   // "[a]": the element has the attribute, with any value.
+  kEquals,    // "[a=v]": the value is v.
+  kWord,      // "[a~=v]": one of the value's space-separated words is v.
+  kDash,      // "[a|=v]": the value is v, or begins with v and a `-`.
+  kBegins,    // "[a^=v]": the value begins with v.
+  kEnds,      // "[a$=v]": the value ends with v.
+  kContains,  // "[a*=v]": the value contains v.
 };
 
-// "", "=", "~=", "|=", "^=", "$=" or "*=".
+// Returns "", "=", "~=", "|=", "^=", "$=", or "*=".
 const char* CssAttributeTestName(CssAttributeTest test) noexcept;
 
 // One test of an attribute in a part of a selector.
 struct CssAttribute {
-  // The attribute's name as a document writes it, in lowercase. A
-  // namespace is identified by its prefix, as XmlParser reports it:
-  // `epub|type` in a sheet is "epub:type" here. CssReader ignores what the
-  // sheet's `@namespace` maps the prefix to.
+  // The attribute's name in lowercase, with its prefix as a document writes it:
+  // `epub|type` in a sheet is "epub:type" here. XmlParser reports names in the
+  // same form. CssReader ignores the sheet's `@namespace` rules.
   std::string_view name;
-  // The value that the test compares with, without its quotes and
-  // backslashes. Empty for kPresent. It may be empty for the other tests
-  // too, and then, by CSS's rules, kWord, kBegins, kEnds and kContains
-  // match nothing.
+  // The value to compare with, without quotes and escapes. Empty for kPresent.
+  // If it is empty for kWord, kBegins, kEnds, or kContains, the test matches
+  // nothing, as CSS specifies.
   std::string_view value;
   CssAttributeTest test = CssAttributeTest::kPresent;
-  // "[*|type]": the name may have any prefix in a document, or none.
+  // "[*|type]": the attribute's name may have any prefix, or none.
   bool anyPrefix = false;
-  // "[a=v i]": the test ignores the case of English letters.
+  // "[a=v i]": the comparison ignores the case of ASCII letters.
   bool anyCase = false;
 };
 
-// One part of a selector: the conditions an element must meet to match it.
+// One part of a selector: the conditions that one element must meet.
 struct CssCompound {
   CssCombinator combinator = CssCombinator::kFirst;
-  std::string_view element;                   // The element's name, in lowercase; empty for any.
-  std::string_view id;                        // Its id; empty for any.
-  std::span<const std::string_view> classes;  // Classes it must have, all of them.
-  std::span<const CssAttribute> attributes;   // What its attributes must be, all of them.
-  bool firstChild = false;                    // `:first-child`: no element comes before it in its parent.
+  std::string_view element;                   // The element's name, in lowercase. Empty for any element.
+  std::string_view id;                        // The element's ID. Empty for any ID, or none.
+  std::span<const std::string_view> classes;  // The element must have all of these classes.
+  std::span<const CssAttribute> attributes;   // The element must pass all of these tests.
+  bool firstChild = false;                    // `:first-child`: the element is the first in its parent.
 };
 
-// The pseudo-element that a selector ends in, which says what part of the
-// element the rule styles.
+// The pseudo-element at the end of a selector: the part of the element that the
+// rule styles.
 enum class CssPseudoElement : std::uint8_t {
   kNone,         // The element itself.
-  kFirstLetter,  // `::first-letter`: its first letter.
-  kBefore,       // `::before`: what CSS generates before its content.
-  kAfter,        // `::after`: what CSS generates after its content.
+  kFirstLetter,  // `::first-letter`
+  kBefore,       // `::before`: the text that CSS generates before the content.
+  kAfter,        // `::after`: the text that CSS generates after the content.
 };
 
-// "", "::first-letter", "::before" or "::after".
+// Returns "", "::first-letter", "::before", or "::after".
 const char* CssPseudoElementName(CssPseudoElement pseudoElement) noexcept;
 
-// One selector: its parts, from the outermost to the one that the rule
-// styles. Its text is valid only while the handler call that receives it
-// is running.
+// One selector. Its parts are in the order in which the sheet wrote them, so the
+// last one describes the element that the rule styles. Its text is valid only
+// during the handler call.
 struct CssSelector {
   std::span<const CssCompound> compounds;
-  // The part of the element that the rule styles.
   CssPseudoElement pseudoElement = CssPseudoElement::kNone;
-  // Its specificity, by which CSS ranks it against other selectors, the
-  // greater winning: the count of ids, then of classes (and attributes,
-  // `:link` and `:first-child`), then of element names (and the
-  // pseudo-element), eight bits each.
+  // The specificity. The higher of two values wins. Its three low bytes count,
+  // from the most significant: IDs; classes, attribute tests, `:link`, and
+  // `:first-child`; and element names and the pseudo-element.
   std::uint32_t specificity = 0;
 };
 
-// The kinds of thing that CssReader skips, for the counts.
+// The kinds of item that CssReader skips, and the text that OnDropped()
+// receives for each.
 enum class CssDropped : std::uint8_t {
-  kSelectorAttribute,      // A selector whose brackets hold no valid attribute test. The text is the selector.
-  kSelectorPseudoClass,    // One with a pseudo-class that CssReader does not handle. The text is the pseudo-class.
-  kSelectorPseudoElement,  // One with a pseudo-element that CssReader does not handle. The text is the pseudo-element.
-  kSelectorCombinator,     // One with `~`. The text is the selector.
-  kSelectorOther,          // Not a selector, or one with more parts, classes or attributes than CssReader has room for.
-  kRule,                   // A rule with no selector that CssReader could read. No text.
+  kSelectorAttribute,      // A selector with an invalid attribute test. The text is the selector.
+  kSelectorPseudoClass,    // A selector with an unsupported pseudo-class. The text is the pseudo-class.
+  kSelectorPseudoElement,  // A selector with an unsupported pseudo-element. The text is the pseudo-element.
+  kSelectorCombinator,     // A selector with `~`. The text is the selector.
+  kSelectorOther,          // Any other invalid or unsupported selector, or one over a limit. The text is the selector.
+  kRule,                   // A rule with no selector left. The text is empty.
   kProperty,               // A declaration of an unsupported property. The text is the property's name.
-  kValue,                  // A value that was not understood. The text is the declaration.
-  kDeclaration,            // Text where a declaration should be that is not one. The text is what was there.
+  kValue,                  // A declaration with an unsupported or invalid value. The text is the declaration.
+  kDeclaration,            // Text in a rule that is not a declaration. The text is that text.
   kAtRule,                 // An at-rule that CssReader skips. The text is its name, without the @.
-  kMedia,                  // An `@media` block that is not for this kind of device. The text is its media query.
-  kTooLong,                // A selector list or a declaration too long for the buffer. The text is its start.
+  kMedia,                  // An `@media` block that CssMediaApplies() rejects. The text is the media query.
+  kTooLong,                // A selector list, an at-rule, or a declaration that is too long. The text is its start.
 };
 inline constexpr std::size_t kCssDroppedKinds = 12;
 
-// "attribute selector", "property", ...
+// Returns the name of a kind, such as "attribute selector".
 const char* CssDroppedName(CssDropped dropped) noexcept;
 
-// Receives what CssReader finds in a sheet, as CssReader reads it.
+// Receives what CssReader finds in a sheet. The views that it receives are valid
+// only during the call.
 class CssHandler {
  public:
-  // A rule begins. Then come each of its selectors that CssReader could
-  // read, its declarations, and OnRuleEnd(). CssReader does not report a
-  // rule that has no selector it could read.
+  // Begins a rule. CssReader then reports the rule's selectors, its
+  // declarations, and OnRuleEnd(). It does not report a rule if it dropped all
+  // of the rule's selectors.
   virtual void OnRuleBegin() noexcept = 0;
   virtual void OnSelector(const CssSelector& selector) noexcept = 0;
-  // One property that a declaration sets. A declaration that sets several
-  // at once (`margin`, `font`) arrives as one call for each. A `style`
-  // attribute has no rule, so it produces only these calls.
+  // Receives one property. CssReader expands a shorthand, such as `margin`, and
+  // calls this for each property in it. ReadCssDeclarations() makes only these
+  // calls and OnDropped(), because a `style` attribute has no rule.
   virtual void OnDeclaration(const CssDeclaration& declaration) noexcept = 0;
   virtual void OnRuleEnd() noexcept = 0;
 
-  // Opt in to @font-face descriptors separately from the cascade. The
-  // views last only through the call. A malformed or oversized descriptor
-  // passes two empty views, so the consumer can reject the whole face.
+  // Return true from OnFontFaceBegin() to receive the descriptors of an
+  // `@font-face` rule. Otherwise CssReader skips the rule. A malformed or
+  // oversized descriptor arrives as two empty views, so that the handler can
+  // reject the whole rule.
   virtual bool OnFontFaceBegin() noexcept { return false; }
   virtual void OnFontDescriptor(std::string_view, std::string_view) noexcept {}
   virtual void OnFontFaceEnd() noexcept {}
 
-  // `@import`: the sheet names another sheet whose rules come before its
-  // own. `url` is as written, to be resolved relative to this sheet.
+  // Receives the URL of an `@import` as the sheet wrote it, relative to this
+  // sheet. The rules of the imported sheet come before the rules of this sheet.
   virtual void OnImport(std::string_view url) noexcept = 0;
 
-  // CssReader skipped something. `text` is the text that CssDropped
-  // describes for the kind, and may be truncated.
+  // Reports an item that CssReader skipped. CssDropped describes `text`.
   virtual void OnDropped(CssDropped dropped, std::string_view text) noexcept = 0;
 
  protected:
-  ~CssHandler() = default;  // Never destroyed through the interface.
+  ~CssHandler() = default;  // Nothing destroys a handler through this interface.
 };
 
-// The state of reading a sheet.
+// The state of a CssReader.
 enum class CssStatus : std::uint8_t {
-  kOk = 0,        // Nothing wrong so far; at the end, the sheet was read.
-  kNotStarted,    // Begin() has not been called.
-  kSourceFailed,  // The source it was being read from failed.
+  kOk = 0,        // No failure so far. See CssReader::Finished() for the end of the sheet.
+  kNotStarted,    // The caller has not called Begin().
+  kSourceFailed,  // The ByteSource failed.
 };
 
-// "ok", "not started" or "source failed".
+// Returns "ok", "not started", or "source failed".
 const char* CssStatusName(CssStatus status) noexcept;
 
-// Reads one sheet at a time, and can read one sheet after another.
-//
-// A step reads at most kChunkBytes from the source, and reports to the
-// handler whatever those bytes complete.
+// Reads one sheet after another. Call Begin(), and then Step() until it returns
+// false, or call Read() to do both. CssReader allocates nothing: the object is
+// less than 2 KB, and holds the selector list or the declaration that it is
+// reading.
 //
 // Used by one task at a time.
 class CssReader {
  public:
-  // How many bytes of the sheet each Step() reads.
+  // The most bytes that a Step() reads.
   static constexpr std::size_t kChunkBytes = 1024;
-  // The longest selector list before a rule, and the longest declaration,
-  // that CssReader reads, in bytes. The longest in 520 books: 649 and 179.
+  // The longest selector list or at-rule, up to its `{` or `;`, and the longest
+  // declaration, in bytes. CssReader drops a longer one.
   static constexpr std::size_t kMaxPrelude = 1024;
   static constexpr std::size_t kMaxDeclaration = 512;
-  // The most parts a selector can have, and the most classes and the most
-  // attribute tests among those parts. In 520 books, five selectors have
-  // more parts, each of them styling a table of contents. No part has more
-  // than 6 classes, and no selector has more than 3 attribute tests.
+  // The most parts in a selector, and the most classes and attribute tests in
+  // all of its parts together. CssReader drops a selector with more.
   static constexpr std::size_t kMaxCompounds = 8;
   static constexpr std::size_t kMaxClasses = 12;
   static constexpr std::size_t kMaxAttributes = 8;
@@ -476,49 +424,47 @@ class CssReader {
   CssReader& operator=(const CssReader&) = delete;
   ~CssReader() = default;
 
-  // Prepares to read a sheet from `source` and report it to `handler`.
-  // Both must stay alive until CssReader is finished with the sheet. Reads
-  // nothing yet.
+  // Prepares to read a sheet. `source` and `handler` must stay alive until the
+  // last Step(). Reads nothing yet.
   void Begin(core::ByteSource& source, CssHandler& handler) noexcept;
 
-  // Reads the next piece of the sheet. Returns true if there is more to
-  // do, and false once the sheet has ended or the source has failed:
-  // Status() distinguishes the two.
+  // Reads and parses at most kChunkBytes. Returns false at the end of the sheet
+  // or if the source fails: Status() distinguishes the two.
   [[nodiscard]] bool Step() noexcept;
 
-  // Begin(), and Step() until there is no more.
+  // Calls Begin(), and then Step() until the end.
   CssStatus Read(core::ByteSource& source, CssHandler& handler) noexcept;
 
   CssStatus Status() const noexcept { return status_; }
-  // The sheet was read to its end.
+  // Returns whether CssReader has read the sheet to its end.
   bool Finished() const noexcept { return finished_; }
 
-  // How many rules CssReader reported to the handler, and how many
-  // declarations they held.
+  // The number of rules that CssReader reported in this sheet, and the number
+  // of OnDeclaration() calls for them.
   std::uint32_t Rules() const noexcept { return rules_; }
   std::uint32_t Declarations() const noexcept { return declarations_; }
-  // How many things of each kind CssReader skipped.
+  // The number of items of a kind that CssReader skipped in this sheet.
   std::uint32_t Dropped(CssDropped dropped) const noexcept { return dropped_[std::to_underlying(dropped)]; }
 
  private:
-  // Where in a sheet CssReader is.
+  // The part of the sheet that CssReader is in.
   enum class Place : std::uint8_t {
-    kPrelude,       // Before a rule's `{`, or in an at-rule up to its `;` or `{`.
-    kFontFace,      // Descriptors, never ordinary declarations.
-    kDeclarations,  // Inside a rule's block.
-    kSkippedBlock,  // Inside a block that CssReader is skipping.
+    kPrelude,       // Before a rule's `{`, or in an at-rule before its `;` or `{`.
+    kFontFace,      // In an `@font-face` block that the handler accepted.
+    kDeclarations,  // In a rule's block.
+    kSkippedBlock,  // In a block that CssReader skips.
   };
 
   void Take(char ch) noexcept;
-  // A byte that is not part of a comment.
+  // Processes a byte that is not part of a comment.
   void TakeText(char ch) noexcept;
   void TakePrelude(char ch) noexcept;
   void TakeDeclarations(char ch) noexcept;
   void TakeSkipped(char ch) noexcept;
-  // The prelude has ended at a `{` (`block`), or at a `;` or the end of
+  // Ends the prelude: at a `{` if `block`, and otherwise at a `;` or the end of
   // the sheet.
   void EndPrelude(bool block) noexcept;
-  // Whether the prelude gathered so far is an at-rule's.
+  // Returns whether the prelude so far is an at-rule.
   bool IsAtRule() noexcept;
   void EndAtRule(std::span<char> text, bool block) noexcept;
   void BeginRule(std::span<char> selectors) noexcept;
@@ -526,10 +472,10 @@ class CssReader {
   void EndRule() noexcept;
   void SkipBlock() noexcept;
   void Drop(CssDropped dropped, std::string_view text) noexcept;
-  // Adds a byte to the text being gathered, if there is room for it.
+  // Adds a byte to `text_`, or sets `tooLong_` if `text_` is full.
   void Keep(char ch) noexcept;
   void ClearText() noexcept;
-  // The sheet has ended: closes whatever is open.
+  // Ends the sheet, and the rule or the at-rule that is still open.
   void End() noexcept;
 
   core::ByteSource* source_ = nullptr;
@@ -539,102 +485,87 @@ class CssReader {
 
   Place place_ = Place::kPrelude;
   bool inComment_ = false;
-  bool slash_ = false;            // The last byte was a `/` that may open a comment, and is not processed yet.
+  bool slash_ = false;            // The last byte was a `/` that may open a comment. TakeText() has not received it.
   bool star_ = false;             // In a comment, the last byte was a `*`.
-  char quote_ = 0;                // The quote a string was opened with, while inside one.
+  char quote_ = 0;                // The opening quote of the current string, or 0 outside strings.
   bool escaped_ = false;          // The last byte was a backslash that escapes the next byte.
-  bool ruleTold_ = false;         // CssReader reported the rule whose block it is reading.
-  std::uint32_t skipDepth_ = 0;   // How many blocks deep CssReader is inside the block it is skipping.
-  std::uint32_t mediaDepth_ = 0;  // How many `@media` blocks that CssReader is reading are open.
-  std::uint32_t parens_ = 0;      // How many parentheses and square brackets are open in the text being gathered,
-  std::uint32_t braces_ = 0;      // and, in a declaration, how many braces.
+  bool ruleTold_ = false;         // CssReader reported the current rule.
+  std::uint32_t skipDepth_ = 0;   // The number of open blocks, in a block that CssReader skips.
+  std::uint32_t mediaDepth_ = 0;  // The number of open `@media` blocks that CssReader reads.
+  std::uint32_t parens_ = 0;      // The number of open parentheses and square brackets in `text_`.
+  std::uint32_t braces_ = 0;      // The number of open braces in the current declaration.
 
   std::uint32_t rules_ = 0;
   std::uint32_t declarations_ = 0;
   std::array<std::uint32_t, kCssDroppedKinds> dropped_{};
 
-  // The text being gathered: a prelude, or one declaration.
+  // The current prelude or declaration.
   std::size_t length_ = 0;
   bool tooLong_ = false;
   std::array<char, kMaxPrelude> text_{};
 };
 
-// Reads the declarations of a `style` attribute, and reports each to
-// `handler` (OnDeclaration and OnDropped only). It removes the comments
-// among them, and drops a declaration that has a comment inside it and is
-// longer than CssReader::kMaxDeclaration without it.
+// Reads the declarations of a `style` attribute, and reports them to `handler`.
+// A declaration with a comment inside or beside it can be at most
+// CssReader::kMaxDeclaration bytes long without the comment. Any other
+// declaration can have any length.
 void ReadCssDeclarations(std::string_view text, CssHandler& handler) noexcept;
 
-// Whether an `@media` block or an `@import` whose media query is `query`
-// is for a reading device: see the top of this file. An empty query is.
+// Returns whether a media query is for a reading device: an empty query, `all`,
+// `screen`, or `not` with any other device. Returns false for a query with a
+// condition in parentheses. A list applies if any query in it does.
 bool CssMediaApplies(std::string_view query) noexcept;
 
-// Stable book-local match for a family, normalized as by CssNextFamily.
-// Zero means that the reader should supply the face.
+// Returns a hash of the first name in a font-family value, by which the book
+// viewer finds the book's own font. Two names can have the same key. Returns 0
+// for `serif`, `sans-serif`, `monospace`, `cursive`, `fantasy`, and `system-ui`,
+// and for a name that is too long.
 std::uint32_t CssFamilyKey(std::string_view families) noexcept;
 
-// Removes the next name from the front of a font-family value: moves
-// `rest` past it, and writes the name into `name` without its quotes, in
-// lowercase, with each run of spaces collapsed to one, and truncated to
-// fit `name`. Returns the name, or an empty name when there are no more.
+// Removes the next name from the front of `rest`, a font-family value. Writes
+// the name into `name` in lowercase, without quotes, and with one space for
+// each run of spaces. Truncates the name if it does not fit in `name`. Returns
+// the name, or an empty view if there are no more.
 std::string_view CssNextFamily(std::string_view& rest, std::span<char> name) noexcept;
 
-// How much of one name of a font-family value the classifier reads to
-// decide its family class: this many of its bytes, as CssNextFamily()
-// returns them, and this many of the letters among those bytes.
+// The most bytes of a name that CssClassOfFamilies() reads, and the most
+// letters that CssClassOfFamily() reads.
 inline constexpr std::size_t kCssMostFamilyName = 128;
 inline constexpr std::size_t kCssMostFamilyLetters = 64;
 
-// What decided a name's family class.
+// What decided the family class of a name.
 enum class CssFamilyHow : std::uint8_t {
-  kNothing,  // Nothing did: the name is not known.
-  kKeyword,  // It is one of CSS's generic family keywords ("serif", "monospace").
-  kName,     // It contains a known name ("garamond" in "agaramondpro-italic").
+  kNothing,  // The name is unknown.
+  kKeyword,  // The name is one of CSS's generic family keywords, such as "monospace".
+  kName,     // The name contains a known name: "garamond" in "agaramondpro-italic".
 };
 
-// Returns the family class of one name of a font-family value, with the
-// name as CssNextFamily() returns it, in lowercase (an uppercase letter
-// does not count as a letter here). Returns kUnset if nothing decides the
-// class. Sets `how` to what decided it.
+// Returns the family class of one name, or kUnset if the name is unknown. Sets
+// `how` to what decided it. `name` must be in lowercase, as CssNextFamily()
+// returns it, because the function ignores uppercase letters.
 //
-// A name is either one of CSS's generic family keywords, or the function
-// compares it with the known names (CssKnownFamilies()). Books write a
-// face's name in many ways ("Palatino", "Palatino LT Std",
-// "PalatinoLTStd-Medium"), so a known name matches wherever it appears
-// among the name's letters, ignoring the spaces, digits and punctuation
-// between them. A few short known names, which could be part of some other
-// word, match only as a whole word. Where more than one matches, the
-// longest wins, and of two of equal length, the later one. A few known
-// words do not describe a face, such as a foundry's name. Such a word
-// never wins, and neither does a known name inside it ("mono" in "Monotype
-// Corsiva", which is a script because of "corsiva"). The function skips
-// letters outside the Latin alphabet, and a name's letters after its first
-// kCssMostFamilyLetters.
+// The function looks for a generic family keyword, and then for the longest
+// known name (CssKnownFamilies()) among the letters of `name`.
+// docs/css-families.md describes the rules for a match.
 CssFamilyClass CssClassOfFamily(std::string_view name, CssFamilyHow& how) noexcept;
 
-// Returns the family class of a whole font-family value: the class of the
-// first of its names that has one, just as a reading system uses the first
-// face in the list that it has. `"Courier New", serif` is kMono. If no name
-// has a class, returns kOther, because the book did name something, so the
-// result is never kUnset. Sets `how` to what decided it. The function
-// reads each name from the list as CssNextFamily() returns it, up to
-// kCssMostFamilyName bytes.
-//
-// The work is proportional to the length of the value times the number of
-// known names.
+// Returns the family class of a font-family value: the class of the first name
+// that has one, or kOther if no name has one. Sets `how` to what decided it.
+// The time is proportional to the length of the value times the number of known
+// names.
 CssFamilyClass CssClassOfFamilies(std::string_view families, CssFamilyHow& how) noexcept;
 CssFamilyClass CssClassOfFamilies(std::string_view families) noexcept;
 
-// One known name, for printing the list of known names.
+// A known name.
 struct CssKnownFamily {
-  std::string_view name;  // In lowercase, with nothing between the letters.
-  // kUnset for a word that does not describe a face (a foundry's name)
-  // and hides the known names inside it.
+  std::string_view name;  // Lowercase letters only.
+  // kUnset for a word that does not describe a typeface, such as a foundry's
+  // name. Such a word hides the known names inside it.
   CssFamilyClass familyClass;
-  bool wholeWord;  // It matches only as a whole word of a name. Never true for a word that describes no face.
+  bool wholeWord;  // The name matches only a whole word. Never true if the class is kUnset.
 };
 
-// The known names, in alphabetical order.
+// Returns the known names, in alphabetical order.
 std::span<const CssKnownFamily> CssKnownFamilies() noexcept;
 
 }  // namespace bn::epub

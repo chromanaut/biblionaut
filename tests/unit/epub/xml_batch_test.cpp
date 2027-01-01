@@ -18,8 +18,8 @@ using bn::epub::XmlAttributes;
 using bn::epub::XmlBatch;
 using Kind = XmlBatch::Kind;
 
-// Returns an event as text: "(name a=b c=d", ")name", "-text" or "&name", with
-// its byte offset in front.
+// Returns an event as text, such as "(name a=b c=d", ")name", "-text", or
+// "&name", with its byte offset in front.
 std::string Written(const XmlBatch::Event& event) {
   constexpr std::string_view kMarks = "()-&";
   std::string out = std::to_string(event.byteOffset) + kMarks.at(static_cast<std::size_t>(event.kind));
@@ -78,7 +78,7 @@ TEST(XmlBatch, KeepsNothingOfAnEventThatHasNoRoomAndHasAllItsRoomAgainOnceItIsEm
   XmlBatch batch;
   batch.Begin(memory);
   EXPECT_EQ(batch.Room(), 64U);
-  const std::string longest(52, 'x');  // With its record, all of the memory.
+  const std::string longest(52, 'x');  // The text and its record fill the memory.
   EXPECT_FALSE(batch.Add(Kind::kText, 1, longest + "x", nullptr));
   EXPECT_TRUE(batch.Empty());
   for (int round = 0; round < 3; ++round) {
@@ -88,10 +88,10 @@ TEST(XmlBatch, KeepsNothingOfAnEventThatHasNoRoomAndHasAllItsRoomAgainOnceItIsEm
     EXPECT_EQ(TakeAll(batch), std::vector<std::string>{"2-" + longest});
     EXPECT_EQ(batch.Room(), 64U);
   }
-  // An event leaves room for the next at a multiple of four.
+  // The next event begins at a multiple of four bytes.
   EXPECT_TRUE(batch.Add(Kind::kText, 4, "x", nullptr));
   EXPECT_EQ(batch.Room(), 48U);
-  // Another document begins with none of it.
+  // Begin() empties the batch.
   batch.Begin(memory);
   EXPECT_TRUE(batch.Empty());
   EXPECT_EQ(batch.Room(), 64U);
@@ -100,7 +100,7 @@ TEST(XmlBatch, KeepsNothingOfAnEventThatHasNoRoomAndHasAllItsRoomAgainOnceItIsEm
 }
 
 TEST(XmlBatch, NamesAnElementsEndAfterItsStartHoweverItsEventsAreTaken) {
-  // The end that follows its element's start takes no memory for its name.
+  // The end tag that follows its own start tag does not store the name again.
   alignas(4) std::array<std::uint8_t, 256> memory{};
   XmlBatch batch;
   batch.Begin(memory);
@@ -111,7 +111,8 @@ TEST(XmlBatch, NamesAnElementsEndAfterItsStartHoweverItsEventsAreTaken) {
   EXPECT_EQ(room - batch.Room(), 12U);
   EXPECT_EQ(TakeAll(batch), (std::vector<std::string>{"0(" + name, "1)" + name}));
 
-  // The start was taken before the end was kept.
+  // The batch returned the start tag before it stored the end tag, so the end
+  // tag has its own name.
   ASSERT_TRUE(batch.Add(Kind::kStart, 2, "first", nullptr));
   EXPECT_EQ(Written(batch.Take()), "2(first");
   ASSERT_TRUE(batch.Add(Kind::kEnd, 3, "first", nullptr));
@@ -130,7 +131,7 @@ TEST(XmlBatch, KeepsEventsInMemoryThatBeginsAnywhere) {
     EXPECT_TRUE(batch.Add(Kind::kStart, 8, "p", pairs.data())) << skip;
     EXPECT_EQ(TakeAll(batch), (std::vector<std::string>{"5-xyz", "8(p a=b"})) << skip;
   }
-  // Fewer bytes than it takes to reach a multiple of four.
+  // Memory too small to contain a multiple of four.
   XmlBatch batch;
   batch.Begin(std::span<std::uint8_t>(memory).subspan(1, 1));
   EXPECT_FALSE(batch.Add(Kind::kText, 0, "", nullptr));

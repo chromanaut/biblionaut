@@ -13,30 +13,30 @@ namespace bn::epub {
 
 namespace {
 
-// How the table stores things in the block. A place is an offset in bytes
-// from the block's start, and 0 means no place. A two-byte number stores
-// its low byte first. The table adds things at the top and never moves
-// them. It stores the places of the names, in name order, at the block's
-// end, growing down to meet them.
+// The format of the table. A reference to an item is its offset in bytes from
+// the start of the block, and 0 means none. Two-byte numbers store the low byte
+// first. The table adds items at the top and never moves them. It stores the
+// offsets of the names, in name order, at the end of the block, and this list
+// grows down toward the items.
 //
 //   a name       [selectors 2] [length 2] [its bytes]
-//                `selectors` is the place of the newest selector indexed
-//                under this name.
+//                `selectors` is the newest selector indexed under the name.
 //   a node       [older 2] [number 1] [before 1] [a compound]
-//                `older` is the place of the node added before it, and
-//                `before` is the number of the node that the element
-//                before it must match, or kNoNode.
+//                `older` is the previous node. `before` is the number of the
+//                node that the previous sibling must match, or kNoNode.
 //   a rule       [declarations 2] [sheet 1]
 //   a selector   [next 2] [rule 2] [rank 2] [shape 1] [before 1]
 //                [a compound] [steps: kind 1, node 1]...
-//                `next` is the place of the next older selector indexed
-//                under the same name. The compound is what the element
-//                it styles must match, `before` is as for a node, and
-//                the steps go outward from that element.
+//                `next` is the next older selector indexed under the same
+//                name. `rank` is the specificity. The compound describes the
+//                element that the selector styles, `before` is as for a node,
+//                and the steps go outward from the element.
 //   a compound   [what 1] [counts 1] [element 2]? [id 2]? [class 2]...
 //                [attribute: name 2, value 2, how 1]...
-//   declarations [how many 1] then for each [property 1] [form 1]
-//                [value: 0, 1, 2 or 4 bytes]
+//   declarations [how many 1] then for each [property 1] [form 1] [value]
+//                A keyword has 1 byte, and a length 0, 2, or 4. A font-family
+//                has 1 byte for its class, and 4 more for its key if the high
+//                bit of the class is set.
 
 constexpr std::size_t kFirstPlace = 2;
 constexpr std::uint8_t kNoNode = 0xFF;
@@ -50,38 +50,38 @@ constexpr std::size_t kAttributeBytes = 5;
 constexpr std::size_t kMaxCompoundBytes =
     6 + (2 * CssReader::kMaxClasses) + (kAttributeBytes * CssReader::kMaxAttributes);
 
-// A compound's first byte: which of an element's name and an id it has, and
-// whether it is only for the first element in its parent.
+// A compound's first byte: whether it has an element's name, an ID, and
+// `:first-child`.
 constexpr std::uint8_t kHasElement = 1;
 constexpr std::uint8_t kHasId = 2;
 constexpr std::uint8_t kFirstChild = 4;
 
-// An attribute's last byte: the test, then these flags.
+// An attribute's last byte: the test (CssAttributeTest), and these flags.
 constexpr std::uint8_t kTestMask = 7;
 constexpr std::uint8_t kAnyPrefix = 8;
 constexpr std::uint8_t kAnyCase = 16;
 
-// A selector's shape: its pseudo-element (CssPseudoElement), then how many
-// steps it has.
+// A selector's shape: its pseudo-element (CssPseudoElement), and its number of
+// steps.
 constexpr std::uint8_t kPseudoElementMask = 3;
 constexpr unsigned kStepsShift = 2;
 static_assert(std::to_underlying(CssPseudoElement::kAfter) <= kPseudoElementMask);
 static_assert((CssReader::kMaxCompounds << kStepsShift) <= 0xFFU);
 
-// A step's kind.
+// The kinds of step.
 constexpr std::uint8_t kParent = 0;    // The node must match the parent.
 constexpr std::uint8_t kAncestor = 1;  // The node must match an ancestor, at any depth.
 
-// A declaration's form: what kind of value, whether it was important, the
-// unit of a length, and how many bytes its number takes.
+// A declaration's form: the kind of its value, whether it is important, the unit
+// of a length, and the size of a length's number.
 constexpr std::uint8_t kKindMask = 3;
 constexpr std::uint8_t kImportant = 4;
 constexpr unsigned kUnitShift = 3;
 constexpr std::uint8_t kUnitMask = 7;
-constexpr unsigned kSizeShift = 6;  // 0: the number is zero. 1: two bytes. 2: four.
+constexpr unsigned kSizeShift = 6;  // 0: no bytes, because the number is zero. 1: two bytes. 2: four bytes.
 
-// What decides between declarations, from what matters most: see the top
-// of the header.
+// The bits of a declaration's rank, from the most significant. The rule's offset
+// is in the lowest bits, so a later rule in a sheet wins.
 constexpr unsigned kRankImportant = 62;
 constexpr unsigned kRankOwn = 61;
 constexpr unsigned kRankSelector = 40;
@@ -99,9 +99,9 @@ bool TestBit(std::span<const std::uint8_t> bits, std::size_t number) noexcept {
   return (number / 8) < bits.size() && ((static_cast<unsigned>(bits[number / 8]) >> (number % 8)) & 1U) != 0;
 }
 
-// Compares `text` with `table` in the order of the table's names, and
-// treats uppercase letters in `text` as lowercase if `lowered`. Adds to `work`
-// the number of bytes of `text` that it compared, as the functions below do.
+// Compares `text` with `table` in the order of the table's names. If `lowered`,
+// reads `text` as lowercase. Adds to `work` the number of bytes of `text` that
+// it compares, as the functions below do.
 int Compare(std::string_view text, bool lowered, std::string_view table, std::uint64_t& work) noexcept {
   const std::size_t shared = std::min(text.size(), table.size());
   for (std::size_t i = 0; i < shared; ++i) {
@@ -131,9 +131,9 @@ bool Same(std::string_view a, std::string_view b, bool anyCase, std::uint64_t& w
   return alike == a.size();
 }
 
-// Whether the attribute's value `is` passes the test against `asked`. Compares
-// each byte of `is` at most core::kMostComparedPerByte times, however long
-// `asked` is.
+// Returns whether the attribute's value `is` passes the test against `asked`.
+// Compares each byte of `is` at most core::kMostComparedPerByte times, for any
+// length of `asked`.
 bool Holds(CssAttributeTest test, std::string_view is, std::string_view asked, bool anyCase,
            std::uint64_t& work) noexcept {
   switch (test) {
@@ -145,7 +145,7 @@ bool Holds(CssAttributeTest test, std::string_view is, std::string_view asked, b
       if (asked.empty() || asked.size() > is.size()) {
         return false;
       }
-      // Each byte of the two, to find the white space.
+      // The search for white space reads each byte of both.
       work += asked.size() + is.size();
       if (std::ranges::any_of(asked, core::IsAsciiSpace)) {
         return false;
@@ -266,7 +266,7 @@ std::uint16_t CssRules::Find(std::string_view text, bool lowered, std::size_t& i
 
 std::uint16_t CssRules::Intern(std::string_view text) noexcept {
   std::size_t index = 0;
-  std::uint64_t work = 0;  // Counted only for the cascade.
+  std::uint64_t work = 0;  // Only the cascade needs this count.
   if (const std::uint16_t name = Find(text, false, index, work); name != 0) {
     return name;
   }
@@ -278,7 +278,7 @@ std::uint16_t CssRules::Intern(std::string_view text) noexcept {
   Push16(static_cast<std::uint16_t>(text.size()));
   std::ranges::copy(text, memory_ + top_);
   top_ = static_cast<std::uint16_t>(top_ + text.size());
-  // Its place goes among the others in order, and those before it move down.
+  // Inserts the offset in name order. The offsets before it move down.
   const std::size_t start = IndexAt(0);
   std::memmove(memory_ + start - 2, memory_ + start, 2 * index);
   ++names_;
@@ -321,7 +321,7 @@ std::size_t CssRules::Encode(const CssCompound& compound, std::span<std::uint8_t
   for (std::size_t i = 0; i < attributes; ++i) {
     const CssAttribute& attribute = compound.attributes[i];
     const std::uint16_t name = Intern(attribute.name);
-    // An empty value has no place, and needs none.
+    // An empty value needs no name, so 0 is not a failure for it.
     const std::uint16_t value = attribute.value.empty() ? std::uint16_t{0} : Intern(attribute.value);
     if (name == 0 || (value == 0 && !attribute.value.empty())) {
       return 0;
@@ -345,7 +345,7 @@ bool CssRules::NodeFor(const CssCompound& compound, std::uint8_t prev, std::uint
     LeaveOut(LeftOut::kRoom);
     return false;
   }
-  // The same compound after the same node is the same node.
+  // Uses an existing node with the same compound and the same `prev`.
   for (std::uint16_t place = newestNode_; place != 0; place = Older(place)) {
     if (memory_[place + 3U] == prev && CompoundBytes(memory_[place + 4U], memory_[place + 5U]) == length &&
         std::equal(encoded.begin(), encoded.begin() + static_cast<std::ptrdiff_t>(length),
@@ -408,9 +408,9 @@ void CssRules::BackTo(const Place& place) noexcept {
   if (place.top > top_ || place.top < kFirstPlace) {
     return;
   }
-  // Removes the names added since, and closes up the places of the rest
-  // at the block's end, still in order. For each name that stays, removes
-  // the selectors added since from the front of those indexed under it.
+  // Removes the newer names, and moves the offsets of the others together at the
+  // end of the block. Also removes the newer selectors from the list of each
+  // name that stays. The newest selectors are first in each list.
   std::size_t kept = 0;
   for (std::size_t i = names_; i > 0; --i) {
     const std::uint16_t name = Load(IndexAt(i - 1));
@@ -468,11 +468,11 @@ void CssRules::OnSelector(const CssSelector& selector) noexcept {
   }
   const std::span<const CssCompound> parts = selector.compounds;
 
-  // The parts fall into runs joined by `+`, each run a sequence of
-  // elements, one after another, with the same parent. Each run before the
-  // last is one node, built from a node for each of its parts in turn. The
-  // last run is the same except for its last part, which is the element
-  // that the selector styles.
+  // Splits the parts into runs joined by `+`. The elements of a run are
+  // consecutive siblings. NodeFor() makes a node for each part of a run, which
+  // includes the condition on the part before it, so the run's last node
+  // describes the whole run. In the last run, the last part has no node: it is
+  // the element that the selector styles.
   std::array<std::uint8_t, CssReader::kMaxCompounds> kinds{};
   std::array<std::uint8_t, CssReader::kMaxCompounds> nodes{};
   std::size_t steps = 0;
@@ -486,7 +486,7 @@ void CssRules::OnSelector(const CssSelector& selector) noexcept {
       before = node;
       continue;
     }
-    // The run ends here: everything to its right is inside it.
+    // The run ends here, because the next part is inside this one.
     kinds[steps] = parts[i + 1].combinator == CssCombinator::kChild ? kParent : kAncestor;
     nodes[steps] = node;
     ++steps;
@@ -501,14 +501,14 @@ void CssRules::OnSelector(const CssSelector& selector) noexcept {
     return;
   }
 
-  // The table indexes the selector under its id, or failing that its first
-  // class, or failing that its element's name. With none of them, it goes
-  // among the selectors that the cascade tries on every element.
+  // The table indexes the selector under its ID, or else its first class, or
+  // else its element's name. If it has none of these, it joins the selectors
+  // that the cascade tries on every element.
   const std::uint8_t what = subject[0];
   const std::size_t classes = subject[1] & 0x0FU;
   std::size_t key = 0;
   if ((what & kHasId) != 0 || classes != 0) {
-    key = (what & kHasElement) != 0 ? 4 : 2;  // The id, or the first class, comes after the element's name.
+    key = (what & kHasElement) != 0 ? 4 : 2;  // The ID or the first class follows the element's name.
   } else if ((what & kHasElement) != 0) {
     key = 2;
   }
@@ -527,8 +527,7 @@ void CssRules::OnSelector(const CssSelector& selector) noexcept {
   Push8(before);
   std::copy_n(subject.begin(), length, memory_ + top_);
   top_ = static_cast<std::uint16_t>(top_ + length);
-  // The steps go outward from the element: the last run found is the
-  // first step.
+  // The steps go outward from the element, so the last run is the first step.
   for (std::size_t i = steps; i > 0; --i) {
     Push8(kinds[i - 1]);
     Push8(nodes[i - 1]);
@@ -552,7 +551,7 @@ void CssRules::OnDeclaration(const CssDeclaration& declaration) noexcept {
   }
   Setting& setting = settings_[property];
   if (setting.set && setting.important && !declaration.important) {
-    return;  // An important declaration stays, whatever comes after it.
+    return;  // A later declaration does not replace an important one.
   }
   setting = {.set = true,
              .important = declaration.important,
@@ -568,15 +567,14 @@ void CssRules::OnRuleEnd() noexcept {
     return;
   }
   inRule_ = false;
-  // The table keeps `content` only for a rule that has a selector for a
-  // `::before` or an `::after`, the only rules from which the cascade reads
-  // it, and keeps nothing else for a rule that has no other selector.
+  // The table keeps `content` only if the rule has a selector for a `::before`
+  // or an `::after`, because the cascade reads it only there. It keeps the other
+  // properties only if the rule has another selector.
   const auto keeps = [this](std::size_t property) {
     return settings_[property].set &&
            (property == std::to_underlying(CssProperty::kContent) ? ruleGenerates_ : ruleStyles_);
   };
-  // How many properties it sets, and how many bytes storing them takes:
-  // for each, its property, its form and its value.
+  // The number of properties to store, and their size in bytes.
   std::size_t set = 0;
   std::size_t bytes = 1;
   for (std::size_t property = 0; property < kCssProperties; ++property) {
@@ -598,9 +596,8 @@ void CssRules::OnRuleEnd() noexcept {
     LeaveOut(LeftOut::kRoom);
   }
   if (leftOut_ != LeftOut::kNo || ruleSelectors_ == 0 || set == 0) {
-    // The table does not keep a rule with no selector that it could keep,
-    // or one that sets nothing that the cascade reads, and does not count
-    // either as left out.
+    // The table also discards a rule without a usable selector or property, but
+    // does not count it as left out.
     if (leftOut_ == LeftOut::kRoom && ruleOffered_) {
       ++leftOutForRoom_;
       cssRulesLeftOut.Add();
@@ -669,8 +666,8 @@ void CssCascade::Begin(std::span<const std::uint8_t> sheets) noexcept {
   order_ = {};
   std::uint8_t place = 0;
   for (const std::uint8_t sheet : sheets) {
-    // A sheet listed twice counts at its last position, as it would if it
-    // had been read twice. There are no more positions than sheets.
+    // A sheet that is twice in the list gets its last position, as if the
+    // document had read it twice.
     if (sheet < rules_.Sheets() && place < CssRules::kMaxSheets) {
       order_[sheet] = ++place;
     }
@@ -707,7 +704,7 @@ bool CssCascade::Asks(std::size_t at, const XmlAttributes& attributes) noexcept 
   const auto test = static_cast<CssAttributeTest>(how & kTestMask);
   const bool anyPrefix = (how & kAnyPrefix) != 0;
   for (std::size_t i = 0; i < attributes.Count(); ++i) {
-    // Finding where a name or a value ends reads each of its bytes.
+    // XmlAttributes reads each byte of a name or a value to find its end.
     const std::string_view written = attributes.Name(i);
     testWork_ += 1 + written.size();
     if (!Same(written, name, true, testWork_) && !(anyPrefix && Same(XmlLocalName(written), name, true, testWork_))) {
@@ -757,14 +754,14 @@ bool CssCascade::Matches(std::size_t at, const Element& element, std::size_t& le
 }
 
 bool CssCascade::StepsMatch(std::size_t at, std::size_t count) noexcept {
-  // The steps go outward from the element that is opening, which is not
-  // yet among the open elements: the innermost open element is its parent.
+  // The steps go outward from the element that is opening. That element is not
+  // open yet, so the innermost open element is its parent.
   //
-  // A step that requires the parent leaves no choice. A step that requires
-  // an ancestor at any depth takes the nearest ancestor that matches, for
-  // itself and for the parent steps after it. A nearer match leaves more
-  // ancestors above it for the steps that come later, so if those steps
-  // fail above the nearest match, they fail above any other.
+  // A parent step can match only one element. An ancestor step can match
+  // several, and the loop chooses the nearest element that matches the step and
+  // the parent steps directly after it. That choice is always right: it leaves
+  // the most ancestors for the later steps, so if they fail there, they also
+  // fail with a more distant element.
   std::ptrdiff_t level = static_cast<std::ptrdiff_t>(depth_) - 1;
   std::size_t step = 0;
   while (step < count) {
@@ -803,8 +800,8 @@ bool CssCascade::StepsMatch(std::size_t at, std::size_t count) noexcept {
 
 void CssCascade::Apply(std::uint16_t declarations, Rank rank, CssPseudoElement pseudoElement, CssStyle& style,
                        Ranks& ranks) const noexcept {
-  // A rule for a `::before` or an `::after` sets only what it generates, and
-  // a rule for the element or its first letter sets everything else.
+  // A selector for a `::before` or an `::after` applies only `content`, and any
+  // other selector applies everything else.
   const bool generated = pseudoElement == CssPseudoElement::kBefore || pseudoElement == CssPseudoElement::kAfter;
   const std::size_t content = std::to_underlying(CssProperty::kContent);
   const std::uint8_t* memory = rules_.memory_;
@@ -862,7 +859,7 @@ void CssCascade::Try(std::uint16_t chain, const Element& element, CssStyle& styl
   const bool parentKept = depth_ > 0 && depth_ - 1 < levels_;
   for (std::uint16_t place = chain; place != 0; place = rules_.Older(place)) {
     if (place >= top_) {
-      continue;  // Added since the document began.
+      continue;  // The caller added it after Begin().
     }
     ++work_;
     const std::uint16_t rule = rules_.Load(place + 2U);
@@ -903,8 +900,8 @@ void CssCascade::Open(std::string_view name, const XmlAttributes& attributes, Cs
   testWork_ = 0;
   testsLeftOut_ = false;
 
-  // The element's name, its id and its classes, as the places of those
-  // names in the table: a name that the table does not have is in no rule.
+  // Looks up the element's name, its ID, and its classes. The table has every
+  // name that a rule uses, so the cascade can ignore any other.
   Element element;
   element.attributes = &attributes;
   std::size_t index = 0;
@@ -935,9 +932,8 @@ void CssCascade::Open(std::string_view name, const XmlAttributes& attributes, Cs
     }
   }
 
-  // The selectors that could apply to it: those indexed under its id, each
-  // of its classes and its name, each of those names once, and those
-  // indexed under none.
+  // Tries the selectors indexed under the ID, each class, and the name, and then
+  // those without any of these. `under` has each name only once.
   Ranks ranks;
   Ranks firstLetterRanks;
   std::array<std::uint16_t, kMaxClasses + 2> under{};
@@ -958,10 +954,9 @@ void CssCascade::Open(std::string_view name, const XmlAttributes& attributes, Cs
   }
   Try(rules_.keyless_, element, style, ranks, firstLetter, firstLetterRanks);
 
-  // Which nodes the element matches: each one whose compound matches it,
-  // where the element before it matched the node's `before` node. The cascade
-  // tests them after the selectors, so that whether it keeps the element does
-  // not change how many of the selectors' tests kMostTestWork allows.
+  // Records which nodes the element matches. The cascade does this after it
+  // tries the selectors, so the element's depth does not change how many of the
+  // selectors' tests fit in kMostTestWork.
   const bool kept = depth_ < levels_;
   const bool parentKept = depth_ > 0 && depth_ - 1 < levels_;
   if (kept && maskBytes_ != 0) {
@@ -972,7 +967,7 @@ void CssCascade::Open(std::string_view name, const XmlAttributes& attributes, Cs
     for (std::uint16_t place = rules_.newestNode_; place != 0; place = rules_.Older(place)) {
       const std::size_t number = rules_.memory_[place + 2U];
       if (place >= top_ || number >= nodes_) {
-        continue;  // Added since the document began.
+        continue;  // The caller added it after Begin().
       }
       ++work_;
       const std::uint8_t before = rules_.memory_[place + 3U];
@@ -986,8 +981,8 @@ void CssCascade::Open(std::string_view name, const XmlAttributes& attributes, Cs
     ++tooDeep_;
   }
 
-  // Its own `style` attribute, which wins over all of those except their
-  // important declarations.
+  // Applies the element's own `style` attribute, which wins over every rule
+  // except an important declaration.
   if (attributes.Find("style", value)) {
     class Own final : public CssHandler {
      public:
@@ -996,15 +991,14 @@ void CssCascade::Open(std::string_view name, const XmlAttributes& attributes, Cs
       void OnSelector(const CssSelector& /*selector*/) noexcept override {}
       void OnDeclaration(const CssDeclaration& declaration) noexcept override {
         const auto property = std::size_t{std::to_underlying(declaration.property)};
-        // An element's own style has no `::before` or `::after`.
+        // `content` applies only to a `::before` or an `::after`.
         if (property >= kCssProperties || declaration.property == CssProperty::kContent) {
           return;
         }
         const Rank mine = (declaration.important ? Rank{1} << kRankImportant : Rank{0}) | (Rank{1} << kRankOwn);
         if (!style_.Has(declaration.property) || mine >= ranks_.of[property]) {
           style_.values[property] = declaration.value;
-          // For a list of families, keep only the class and the key,
-          // as for a stylesheet rule.
+          // Keeps only the class and the key, as the table does for a rule.
           style_.values[property].families = {};
           style_.set |= std::uint64_t{1} << property;
           ranks_.of[property] = mine;
@@ -1038,11 +1032,10 @@ void CssCascade::Close() noexcept {
   if (maskBytes_ == 0 || depth_ == 0 || depth_ >= levels_) {
     return;
   }
-  // The element that closed is now the element before whatever opens next
-  // inside its parent. An element too deep to keep leaves nothing there,
-  // and nothing is already there: no element at its depth was kept before
-  // it, and Open() cleared the parent's record of its last child when the
-  // parent opened.
+  // Records the closed element as the last child of its parent. If the element
+  // is too deep to keep, it has no record to copy, and the function has already
+  // returned. The parent's last-child record is then still empty, as Open() left
+  // it, because every other child of the parent is too deep as well.
   const std::span<std::uint8_t> self = Self(depth_);
   std::ranges::copy(self, LastChild(depth_ - 1).begin());
 }

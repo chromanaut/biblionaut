@@ -1,18 +1,18 @@
-// bn-xml: reads XML with the same parser that the firmware uses, in the
-// same bounded memory, and prints what it found: every event of one file,
-// or a line for each XML file of an EPUB.
+// bn-xml: parses XML with the firmware's parser, and prints each event of one
+// file, or a line for each XML file in an EPUB (docs/xml.md, The tool and the
+// tests).
 //
-// It writes events one to a line, in a form designed for comparison with
-// another parser's reading of the same document:
+// Each event is a line, in a form that the tests compare with the events of
+// another parser:
 //
-//   (name          an element begins
-//   Aname value    one of its attributes, in the order they were written
-//   )name          an element ends
-//   -text          text, all that comes between two other events as one line
-//   &name          a reference to an entity that was not expanded
+//   (name          the start of an element
+//   Aname value    an attribute, in the order of the document
+//   )name          the end of an element
+//   -text          text: everything between two other events, as one line
+//   &name          a reference to an entity that the parser did not expand
 //
-// with a backslash, a line end, a tab and a carriage return in text and
-// values written as \\, \n, \t and \r.
+// In text and values, a backslash, a line end, a tab, and a carriage return are
+// \\, \n, \t, and \r.
 
 #include <algorithm>
 #include <chrono>
@@ -41,10 +41,10 @@ using bn::epub::ZipStatus;
 using bn::tools::OpenZip;
 using bn::tools::Printable;
 
-// Far more than a device would provide the parser, so that the memory a
-// document uses is the memory it needs, not a limit it reached, and so that
-// the parser shortens no token of a megabyte or less. --memory sets a
-// smaller amount.
+// Much more memory than the importer gives the parser, so that the tool reports
+// how much a document needs, and the parser shortens only tokens longer than
+// about a megabyte, and attribute values longer than a third of that. --memory
+// sets another amount.
 constexpr std::size_t kDefaultMemoryBytes = 8UL * 1024UL * 1024UL;
 
 void PrintUsage(const char* program) {
@@ -81,8 +81,8 @@ void PrintUsage(const char* program) {
                program, program, kDefaultMemoryBytes);
 }
 
-// Receives the events and writes them out as lines, or only counts them
-// and computes their checksum.
+// Prints each event as a line, or only counts the lines and computes their
+// checksum.
 class EventWriter final : public bn::epub::XmlHandler {
  public:
   explicit EventWriter(bool print) : print_(print) {}
@@ -114,7 +114,7 @@ class EventWriter final : public bn::epub::XmlHandler {
     Emit();
   }
 
-  // Call when the document ends: text may still be pending.
+  // Call this at the document's end, to write the last text.
   void Finish() noexcept { FlushText(); }
 
   std::uint32_t Checksum() const noexcept { return checksum_; }
@@ -167,8 +167,8 @@ class EventWriter final : public bn::epub::XmlHandler {
   std::uint32_t events_ = 0;
 };
 
-// Passes every event to two digests: one for the current document, and one
-// for all the documents of a book.
+// Passes each event to two digests: that of the current document, and that of
+// the whole book.
 struct Both final : public bn::epub::XmlHandler {
   void OnStartElement(std::string_view name, const bn::epub::XmlAttributes& attributes) noexcept override {
     one.OnStartElement(name, attributes);
@@ -190,7 +190,7 @@ struct Both final : public bn::epub::XmlHandler {
   bn::epub::XmlEventDigest all;
 };
 
-// A whole file on the computer, as a source of bytes.
+// A file on the computer, as a source of bytes.
 class FileSource final : public bn::core::ByteSource {
  public:
   explicit FileSource(std::FILE* file) : file_(file) {}
@@ -203,8 +203,8 @@ class FileSource final : public bn::core::ByteSource {
   std::FILE* file_;
 };
 
-// Another source, with a count of the bytes that were read from it: the
-// parser reads no further than the place where it stops.
+// Counts the bytes that the parser reads from another source. The parser stops
+// reading where it stops parsing.
 class CountedSource final : public bn::core::ByteSource {
  public:
   explicit CountedSource(bn::core::ByteSource& source) noexcept : source_(source) {}
@@ -224,8 +224,8 @@ class CountedSource final : public bn::core::ByteSource {
   std::uint64_t given_ = 0;
 };
 
-// Reports on stderr that the parser shortened tokens of the document it has
-// just parsed, if it did.
+// Prints on stderr how many tokens of the last document the parser shortened,
+// if any.
 void ReportShortened(const XmlParser& parser, const std::string& name) {
   if (parser.TokensShortened() > 0) {
     std::fprintf(stderr, "note: %s: %u tokens shortened to the %zu bytes that the parser's memory has room for\n",
@@ -233,7 +233,7 @@ void ReportShortened(const XmlParser& parser, const std::string& name) {
   }
 }
 
-// Reads a whole document, repaired as `repairs` says.
+// Parses a whole document.
 XmlStatus Parse(XmlParser& parser, bn::core::ByteSource& source, bn::epub::XmlHandler& handler,
                 bn::epub::XmlRepairs repairs) {
   if (const XmlStatus begun = parser.Begin(source, handler, XmlParser::kAllTags, repairs); begun != XmlStatus::kOk) {
@@ -244,8 +244,8 @@ XmlStatus Parse(XmlParser& parser, bn::core::ByteSource& source, bn::epub::XmlHa
   return parser.Status();
 }
 
-// Reports on stderr how many mistakes the parser repaired in the document it
-// has just parsed, if any.
+// Prints on stderr how many mistakes of the last document the parser repaired,
+// if any.
 void ReportRepaired(const XmlParser& parser, const std::string& name) {
   if (parser.Repairs() > 0) {
     std::fprintf(stderr, "note: %s: %u mistakes repaired\n", name.c_str(), static_cast<unsigned>(parser.Repairs()));
@@ -295,7 +295,7 @@ int Book(const std::string& path, std::size_t memoryBytes, bool repair) {
   std::uint32_t shortened = 0;
   std::uint64_t bytes = 0;
   std::size_t mostMemory = 0;
-  // The events of every document, one after another.
+  // The digests of each document and of all of them.
   Both both;
   for (;;) {
     bn::epub::ZipEntry entry;
@@ -326,12 +326,12 @@ int Book(const std::string& path, std::size_t memoryBytes, bool repair) {
     both.one.EndDocument();
     both.all.EndDocument();
     const bn::epub::XmlEventDigest& writer = both.one;
-    // A document that the parser accepted may still have failed to read
-    // correctly from the ZIP file.
+    // The parser can accept a document even though the ZIP reader found an
+    // error in the entry.
     const bool readWell = status != XmlStatus::kOk || zip.reader.Status() == ZipStatus::kOk;
     bytes += source.Given();
     shortened += parser.TokensShortened();
-    // Each document starts with all of the parser's memory free again.
+    // The most memory that the parser used for this document.
     const std::size_t used = parser.Memory().HighWaterSinceReset();
     mostMemory = std::max(mostMemory, used);
     std::string how = bn::epub::XmlStatusName(status);

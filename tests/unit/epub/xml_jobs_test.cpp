@@ -196,8 +196,8 @@ TEST(XmlJobs, WaitingDoesNotPollAgainOrReadTheCard) {
   EXPECT_EQ(worker.canceled, 1U);
 }
 
-// Keep a real batch in the slot, even when the worker has already finished.
-// The other client must never wait for it, collect it or cancel it.
+// Keeps a real job in the slot, even after the worker has finished it. The
+// other client must not wait for that job, collect it, or cancel it.
 class SharedWorker final : public bn::core::JobExecutor {
  public:
   bool Submit(bn::core::Job& job) noexcept override {
@@ -266,7 +266,8 @@ TEST(XmlJobs, SharesOneWorkerWithPicturesThroughRejectionCancellationAndReuse) {
     };
 
     if (round % 3 == 0) {
-      // The whole XML read, including a bad CRC, must finish locally.
+      // The pictures have the slot, so every batch must run on this task, even
+      // the one with the bad checksum.
       fill();
       book.Read(worker, bad, true);
       ASSERT_GT(worker.refused, refused);
@@ -275,7 +276,7 @@ TEST(XmlJobs, SharesOneWorkerWithPicturesThroughRejectionCancellationAndReuse) {
     } else {
       XmlJobs xml(worker);
       ASSERT_TRUE(xml.Start(book.reader, book.parser));
-      // Stop at submission. Polling again could release the slot.
+      // Stop after the submission, because another poll could release the slot.
       for (unsigned calls = 0; calls < 8 && worker.accepted == accepted; ++calls) {
         ASSERT_EQ(xml.Prepare(), XmlJobs::Next::kMore);
       }

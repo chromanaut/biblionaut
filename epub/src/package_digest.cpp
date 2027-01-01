@@ -12,8 +12,7 @@ namespace bn::epub {
 
 namespace {
 
-// Checksums the lines as they are written, after those whose checksum is
-// `checksum`, and keeps none of them.
+// Continues the checksum `checksum` with more text. Does not store the text.
 class Lines {
  public:
   explicit Lines(std::uint32_t checksum) noexcept : checksum_(checksum) {}
@@ -24,12 +23,12 @@ class Lines {
   }
   Lines& Number(std::uint32_t value) noexcept { return Text(core::DecimalText(value).View()); }
   Lines& Hex8(std::uint32_t value) noexcept { return Text(core::HexText<8>(value).View()); }
-  // The text that the book gave for one of its names, or "-".
+  // Adds `text`, or "-" if it is empty.
   Lines& Said(std::string_view text) noexcept { return Text(text.empty() ? std::string_view("-") : text); }
   Lines& Entry(const ZipEntry& entry) noexcept {
     return Number(entry.headerOffset).Text(" ").Number(entry.size).Text(" ").Hex8(entry.crc32);
   }
-  // An entry that may not be there, written as `none` if it is not.
+  // Adds `entry`, or `none` if it is null.
   Lines& EntryOr(const ZipEntry* entry, std::string_view none) noexcept {
     return entry != nullptr ? Entry(*entry) : Text(none);
   }

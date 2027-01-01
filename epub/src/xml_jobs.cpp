@@ -39,8 +39,9 @@ void XmlJobs::Stop() noexcept {
 }
 
 bool XmlJobs::NeedsInput() const noexcept {
-  // A read can finish the entry, in which case the ZIP reader asks for
-  // one extra byte to verify its length. Never expose a temporary EOF.
+  // The worker must never find the input empty before the entry ends, because
+  // it would treat that as the end of the data. A read that finishes the entry
+  // makes the ZIP reader inflate one more byte, to check the length.
   constexpr auto kPiece = XmlRepairer::kInputBytes;
   constexpr auto kWorst = core::Inflater::MostInputFor(kPiece);
   constexpr auto kFinish = core::Inflater::MostInputFor(1);
@@ -49,7 +50,8 @@ bool XmlJobs::NeedsInput() const noexcept {
 }
 
 void XmlJobs::Submit() noexcept {
-  // Match the serial parser's batch capacity, including its pause points.
+  // The same size as the importer's batch without a worker, so that the parser
+  // pauses at the same places.
   static_assert(kEvents == DocumentSheets::kStyleBytes);
   job_.memory = &buffers_[filling_];
   filling_ ^= 1U;
@@ -61,7 +63,7 @@ XmlJobs::Next XmlJobs::Prepare() noexcept {
     return Next::kReplay;
   }
   if (!delivery_.Empty()) {
-    return Next::kReady;  // The cascade paused during this batch.
+    return Next::kReady;  // The last call to Report() left events in this batch.
   }
   if (run_.Active()) {
     if (run_.Advance()) {
@@ -90,7 +92,7 @@ XmlJobs::Next XmlJobs::Prepare() noexcept {
     const auto count = static_cast<std::size_t>(n);
     compressed_ = core::MemoryByteSource(std::span(input_).subspan(end_ - left, left + count));
     end_ += count;
-    // A short read is allowed before EOF.
+    // Only an empty read means the end, because a read may be short.
     eof_ = count == 0;
     if (NeedsInput()) {
       return Next::kMore;

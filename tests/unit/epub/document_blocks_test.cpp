@@ -18,8 +18,6 @@
 #include "epub/xml.h"
 #include "style_text.h"
 
-// A document's blocks (epub/document_blocks.h).
-
 namespace {
 
 using bn::epub::BlockChange;
@@ -41,8 +39,8 @@ std::span<const std::uint8_t> Bytes(std::string_view text) {
 // Appends `*` to what the book declared.
 std::string Mark(const std::string& what, bool fromBook) { return fromBook ? what + "*" : what; }
 
-// Describes how text is styled: "plain", or each way in which it is not plain,
-// with spaces between and a `*` after what the book declared.
+// Describes a text style: "plain", or each property that differs from plain
+// text, separated by spaces, with a `*` after what the book declared.
 std::string Style(const TextStyle& text, const StyleStack& stack) {
   constexpr std::array<const char*, 7> kNames = {"bold",       "italic", "underline", "line-through",
                                                  "small-caps", "raised", "lowered"};
@@ -68,8 +66,7 @@ std::string Style(const TextStyle& text, const StyleStack& stack) {
   return out.empty() ? "plain" : out;
 }
 
-// A block's record, as the parts of it that differ from the record of a block
-// that declares nothing, each under a name.
+// The parts of a block's record that differ from the default, each with a name.
 using Parts = std::vector<std::pair<std::string, std::string>>;
 
 Parts Record(const BlockRecord& record, const StyleStack& stack) {
@@ -141,7 +138,7 @@ Parts Record(const BlockRecord& record, const StyleStack& stack) {
     parts.emplace_back("lists", std::to_string(record.listDepth));
   }
   if (record.hasMarker) {
-    // Then each outer marker, with its offset.
+    // The item's own marker, and then each outer marker with its offset.
     std::string marker =
         Mark(bn::epub::StyleMarkerName(record.marker), record.markerFromBook) + " " + std::to_string(record.number);
     for (std::size_t i = 0; i < record.outerMarkers; ++i) {
@@ -170,12 +167,16 @@ Parts Record(const BlockRecord& record, const StyleStack& stack) {
 
 // The result of walking through a document.
 struct Walked {
-  // A line for each block as it begins: "kind" or "heading N", then ": " and
-  // the requested parts of its record, each as its name and its value, with
-  // "; " between them. Then, on the same line and in order, what the block
-  // holds: `[style]` where text in another style begins, if styles were
-  // requested; `/` for a line's end; `#` for a picture; `<` where the floated
-  // text that the block began with ends; and `.` where the block ends.
+  // A line for each block. It begins with the block's kind, the level of a
+  // heading, and ":". The requested parts of the block's record follow, each as a
+  // name and a value, separated by "; ", and then " |". The contents of the block
+  // follow, in order:
+  //   [style]  text in another style begins, if the test requested styles
+  //   /        a line ends
+  //   ~        a line may end
+  //   #        a picture
+  //   <        the floated text that began the block ends
+  //   .        the block ends
   std::string lines;
   std::uint32_t mostWork = 0;
   bool withinWork = true;
@@ -184,15 +185,15 @@ struct Walked {
   std::uint32_t listsLeftOut = 0;
   std::uint32_t drawingsLeftOut = 0;
   std::uint32_t markersLeftOut = 0;
-  int walks = 0;  // Walks through the document: 2 where DocumentBlocks needed a second.
+  int walks = 0;  // The number of walks: 2 if DocumentBlocks needed a second.
 };
 
 // Walks through `document` with a cascade over the rules of `sheet` and a
-// DocumentBlocks that keeps `levels` open elements, and walks through it again
-// if DocumentBlocks needs that (NeedsAgain()); then reports the last walk.
-// `only` names the parts to report, with spaces between them, and "style"
-// among them for how text is styled; an empty `only` reports every part.
-// `first`, where it is not empty, is the document of the first walk instead.
+// DocumentBlocks that keeps `levels` open elements. Walks through it a second time
+// if NeedsAgain() returns true. Returns the result of the last walk.
+// `only` names the parts of the records to report, separated by spaces, and
+// "style" for the styles of text. If it is empty, the result has every part.
+// If `first` is not empty, the first walk reads it instead of `document`.
 Walked Walk(std::string_view only, std::string_view sheet, std::string_view document, std::size_t levels = 32,
             std::string_view first = {}) {
   class Walker final : public bn::epub::XmlHandler {
@@ -224,7 +225,8 @@ Walked Walk(std::string_view only, std::string_view sheet, std::string_view docu
       return only_ == "  " || only_.find(" " + part + " ") != std::string::npos;
     }
 
-    // The block that began: its kind, and the requested parts of its record.
+    // Returns the kind of the block that began, and the requested parts of its
+    // record.
     std::string Begun() const {
       const BlockRecord& record = blocks_.Record();
       std::string out = bn::epub::BlockKindName(record.kind);
@@ -254,7 +256,7 @@ Walked Walk(std::string_view only, std::string_view sheet, std::string_view docu
         open_ = false;
       }
       if (change.empty) {
-        // A block of one empty line, which is not open after the call.
+        // The call began and ended a block of one empty line.
         EXPECT_FALSE(open_);
         EXPECT_FALSE(blocks_.HasBlock());
         ++walked_.blocks;
@@ -358,9 +360,6 @@ std::string Blocks(std::string_view only, std::string_view sheet, std::string_vi
 }
 
 TEST(DocumentBlocks, MakesABlockFromItsContentNotFromAnElement) {
-  // Text directly inside a division is a block, and so are the text before a
-  // block inside it and the text after. An element that holds only blocks makes
-  // no block itself, and an empty element makes none.
   EXPECT_EQ(Blocks("none", "",
                    "<html><body><div>one</div><div><p>two</p><p>three</p></div><div>four<p>five</p>six</div>"
                    "<div></div><p> </p><div><p/><p>seven</p></div></body></html>"),
@@ -376,7 +375,7 @@ TEST(DocumentBlocks, MakesABlockFromItsContentNotFromAnElement) {
 TEST(DocumentBlocks, BeginsAndEndsNoBlockAtAnInlineElement) {
   EXPECT_EQ(Blocks("style", "", "<body><p>one <i>two <b>three</b></i> four<span/> five</p> <i>six</i> seven</body>"),
             "paragraph: | [plain] [italic] [bold italic] [plain].\n"
-            // White space between blocks begins nothing, and the text after it does.
+            // The white space before the `i` begins no block.
             "paragraph: | [italic] [plain].\n");
 }
 
@@ -387,7 +386,7 @@ TEST(DocumentBlocks, EndsAndBeginsBlocksAtAnElementTheBookMakesABlock) {
             "paragraph: |.\n"
             "paragraph: |.\n"
             "paragraph: |.\n"
-            // An element that the book makes inline is part of a line: one block with what follows.
+            // The `div` is inline, so its text and the text after it are one block.
             "paragraph: |.\n");
 }
 
@@ -407,7 +406,7 @@ TEST(DocumentBlocks, SetsABlocksKindFromTheNearestEnclosingElementThatNamesOne) 
             "heading 4: |.\n"
             "heading 5: |.\n"
             "heading 6: |.\n"
-            // There is no h7 and no h0: they are unknown elements, and so parts of a line.
+            // `h7` and `h0` are unknown elements, and therefore inline.
             "paragraph: |.\n"
             // Every block inside a heading is a heading.
             "heading 2: |.\n"
@@ -426,20 +425,19 @@ TEST(DocumentBlocks, MakesTheFirstBlockInsideAnItemAListItemWithTheItemsMarker) 
             "list-item: marker disc 2 |.\n"
             // The later blocks of an item are paragraphs.
             "paragraph: |.\n"
-            // However deep in the item the first block begins.
+            // The first block can be at any depth in the item.
             "list-item: marker disc 3 |.\n"
             "paragraph: |.\n"
-            // The first block of an item nested in an item is the first of both: it has the nearer item's marker,
-            // and then the outer item's, whose side is the inner list's padding further out.
+            // This is the first block of two items. The offset of the outer
+            // marker is the inner list's padding.
             "list-item: marker circle 1, disc 4 out 40px |.\n"
             "paragraph: |.\n"
-            // A heading is nearer than the item that holds it, and has the item's marker.
+            // The heading is nearer than the item, and still has the item's marker.
             "heading 3: marker disc 5 |.\n"
             "paragraph: |.\n"
-            // A rule has no marker: the text after it has the marker.
+            // A rule has no marker, so the text after it has the item's.
             "rule: |.\n"
             "list-item: marker disc 6 |.\n"
-            // An empty item is a block of one empty line, with its marker.
             "list-item: marker disc 7 | /.\n"
             "list-item: marker disc 8 | /.\n"
             "list-item: marker disc 9 |.\n");
@@ -450,13 +448,13 @@ TEST(DocumentBlocks, GivesTheFirstBlockOfNestedItemsTheMarkersOfTheItemsAroundIt
                    "<body><ol><li><ul><li><ol start='4'><li>deep</li></ol></li></ul>after</li>"
                    "<li class='none'><ul><li>none outside</li></ul></li>"
                    "<li><ul class='none'><li>none inside</li></ul></li></ol></body>"),
-            // From the nearest outward, each item's side as far out from the block's as the margins and paddings
-            // between them reach.
+            // Each offset is the sum of the margins and paddings between the
+            // item and the block.
             "list-item: marker decimal 4, circle 1 out 2em+8px, decimal 1 out 2em+56px |.\n"
             "paragraph: |.\n"
-            // An outer marker that is none is left out.
+            // The record leaves out an outer marker that is none.
             "list-item: marker circle 1 |.\n"
-            // The item's own marker is none, and the outer one is still there.
+            // If the item's own marker is none, the record still has the outer marker.
             "list-item: marker none* 1, decimal 3 out 48px |.\n");
 }
 
@@ -483,13 +481,13 @@ TEST(DocumentBlocks, MakesAnItemWithNothingInItABlockOfOneEmptyLine) {
                    "</body>"),
             "list-item: marker disc 1 |.\n"
             "list-item: marker disc 2 | /.\n"
-            // White space and empty inline elements are nothing.
+            // An item with only white space and empty inline elements is empty.
             "list-item: marker disc 3 | /.\n"
-            // An item whose marker is none makes no block, nor does a hidden one, nor one in a drawing.
-            // A rule in an item is nothing,
+            // The items with no marker, with `display: none`, and in the
+            // drawing make no block. An item with only a rule is empty,
             "rule: |.\n"
             "list-item: marker disc 5 | /.\n"
-            // but an item that is itself a rule is that rule.
+            // but an item that is itself a rule is not.
             "rule: |.\n"
             // An empty item nested directly in an item has the outer item's marker too.
             "list-item: marker circle 1, disc 7 out 40px | /.\n"
@@ -505,10 +503,10 @@ TEST(DocumentBlocks, MakesTheFirstBlockInsideACellATableCell) {
             "table-cell: |.\n"
             "paragraph: |.\n"
             "paragraph: |.\n"
-            // An item in a cell is nearer than the cell.
+            // The item is nearer than the cell.
             "list-item: marker disc 1 |.\n"
             "heading 2: |.\n"
-            // A cell that the book makes inline is not a cell: its text is in the row.
+            // An inline `td` is not a cell.
             "paragraph: |.\n");
 }
 
@@ -519,8 +517,6 @@ TEST(DocumentBlocks, KeepsTheMarkerInItsCellWhenTheOnlyTextIsOffPage) {
 }
 
 TEST(DocumentBlocks, RecordsForABlockInACellWhereTheCellIsInItsTable) {
-  // A cell's column is the first column of its row that no cell of a row above
-  // occupies through its rowspan.
   EXPECT_EQ(Blocks("cell", "",
                    "<body><table><tr><th colspan='2'>a</th><th rowspan='3'>b</th><td>c</td></tr>"
                    "<tr><td rowspan='2'>d</td><td>e</td><td>f</td></tr>"
@@ -532,7 +528,7 @@ TEST(DocumentBlocks, RecordsForABlockInACellWhereTheCellIsInItsTable) {
             "table-cell: cell 0 1 1 1x1 d1 |.\n"
             "table-cell: cell 0 1 3 1x1 d1 |.\n"
             "table-cell: cell 0 2 1 1x1 d1 |.\n"
-            // Every block in a cell records where the cell is, not only the first.
+            // The later blocks of a cell record the cell too.
             "paragraph: cell 0 2 1 1x1 d1 |.\n"
             "table-cell: cell 0 2 3 1x1 d1 |.\n");
 }
@@ -548,9 +544,9 @@ TEST(DocumentBlocks, NumbersTablesAndEndsRowspansWhereARowGroupOpensOrCloses) {
             "table-cell: cell 1 0 0 1x1 d1 |.\n"
             "table-cell: cell 1 1 0 5x1 d1 |.\n"
             "table-cell: cell 1 1 1 1x1 d1 |.\n"
-            // Opening a row group ends the spans of the rows before it,
+            // When a row group opens, it ends the rowspans of earlier rows,
             "table-cell: cell 1 2 0 5x1 d1 |.\n"
-            // and closing it ends its own, though no other group opens.
+            // and when it closes, it ends its own.
             "table-cell: cell 1 3 0 1x1 d1 |.\n");
 }
 
@@ -583,11 +579,12 @@ TEST(DocumentBlocks, TreatsACellInsideACellOfItsTableAsPartOfThatCellAndAnInline
                    "<body><table><tr><td>a<td>b</td>c</td><td>d</td><td class='inline'>e</td></tr></table>"
                    "<td>no table</td></body>"),
             "table-cell: cell 0 0 0 1x1 d1 |.\n"
-            // Its kind is a cell's, by its name, but its place is the outer cell's.
+            // Its name makes it a table cell, but it records the position of
+            // the outer cell.
             "table-cell: cell 0 0 0 1x1 d1 |.\n"
             "paragraph: cell 0 0 0 1x1 d1 |.\n"
             "table-cell: cell 0 0 1 1x1 d1 |.\n"
-            // A cell that is part of a line opens no cell.
+            // An inline `td` opens no cell.
             "paragraph: |.\n"
             "table-cell: |.\n");
 }
@@ -600,8 +597,7 @@ TEST(DocumentBlocks, TreatsATableDeeperThanItTracksAsNoTableAndCountsIt) {
   for (int depth = 1; depth <= 6; ++depth) {
     document += "</td></tr></table>";
   }
-  // A rowspan past the columns that DocumentBlocks follows occupies nothing in
-  // the row below.
+  // DocumentBlocks ignores a rowspan beyond the columns that it tracks.
   document += "<table><tr><td colspan='64'>w</td><td rowspan='2'>x</td></tr><tr><td>y</td></tr></table></body>";
   const Walked walked = Walk("cell", "", document);
   EXPECT_EQ(walked.lines,
@@ -614,8 +610,8 @@ TEST(DocumentBlocks, TreatsATableDeeperThanItTracksAsNoTableAndCountsIt) {
             "table-cell: cell 4 0 0 1x64 d1 |.\n"
             "table-cell: cell 4 0 64 2x1 d1 |.\n"
             "table-cell: cell 4 1 0 1x1 d1 |.\n");
-  // DocumentBlocks counts the fifth table deep and the rowspan past the
-  // columns, but not the sixth table, inside one that it does not follow.
+  // DocumentBlocks counts the fifth nested table and the rowspan, but not the
+  // sixth table, which is inside a table that it ignores.
   EXPECT_EQ(walked.tablesLeftOut, 2U);
   std::vector<std::uint8_t> memory(StyleStack::kLanguagesBytes + (32 * DocumentBlocks::kLevelBytes));
   DocumentBlocks blocks(memory);
@@ -635,10 +631,9 @@ TEST(DocumentBlocks, MakesARuleABlockByItself) {
             "rule: above 1em |.\n"
             "paragraph: above 1em |.\n"
             "paragraph: above 1em |.\n"
-            // A rule is a rule whatever display the book sets for it, unless the book hides it.
+            // An inline `hr` is still a rule, but one of `display: none` is not.
             "rule: above 0.5em |.\n"
             "paragraph: above 0.5em |.\n"
-            // In capitals too.
             "rule: above 0.5em |.\n");
 }
 
@@ -648,14 +643,14 @@ TEST(DocumentBlocks, RecordsALineForARuleWhoseBorderShowsAlongItsTopOrBottom) {
                    "hr.under { border: none; border-bottom: 1px solid } p { border-top: 1px solid }",
                    "<body><hr/><hr class='none'/><hr class='top'/><hr class='zero'/><hr class='under'/><HR/>"
                    "<p>one</p></body>"),
-            // By HTML's default, an `hr` has a line, which the book may remove.
+            // By HTML's default, an `hr` has a line.
             "rule: line yes |.\n"
             "rule: line no* |.\n"
             "rule: line yes* |.\n"
             "rule: line no* |.\n"
             "rule: line yes* |.\n"
             "rule: line yes |.\n"
-            // A paragraph's line is not a rule's.
+            // Only a rule records a line.
             "paragraph: |.\n");
 }
 
@@ -674,14 +669,14 @@ TEST(DocumentBlocks, NumbersEachItemNextInItsListUnlessItsValueSetsAnother) {
       "list-item: marker decimal 2 |.\n"
       "list-item: marker decimal 7 |.\n"
       "list-item: marker decimal 8 |.\n"
-      // A value that is not a whole number is ignored.
+      // DocumentBlocks ignores a value that is not a whole number.
       "list-item: marker decimal 9 |.\n"
-      // A hidden item takes no number.
+      // An item of `display: none` has no number.
       "list-item: marker decimal -3 |.\n"
       "list-item: marker decimal -2 |.\n"
-      // An item belongs to its list however deep in the list it is.
+      // An item can be at any depth in its list.
       "list-item: marker decimal -1 |.\n"
-      // A nested list counts on its own, and the list around it continues.
+      // A nested list has its own numbers, and then the outer list continues.
       "list-item: marker decimal 1 |.\n"
       "list-item: marker decimal 0 |.\n"
       "list-item: marker decimal 5 |.\n"
@@ -701,10 +696,10 @@ TEST(DocumentBlocks, NumbersEachItemNextInItsListUnlessItsValueSetsAnother) {
       "list-item: marker decimal 2 |.\n"
       "list-item: marker decimal 3 |.\n"
       "list-item: marker decimal 4 |.\n"
-      // An item in no list is the first, unless its value specifies another number.
+      // An item outside any list has the number 1, or its own value.
       "list-item: marker disc 1 |.\n"
       "list-item: marker disc 4 |.\n"
-      // An element that the book makes a list item is one.
+      // An element of `display: list-item` is a list item.
       "list-item: marker disc 2 |.\n"
       "list-item: marker decimal 1 |.\n");
 }
@@ -723,30 +718,33 @@ TEST(DocumentBlocks, NumbersTheItemsOfAReversedListDownFromItsStartOrFromHowMany
             "list-item: marker decimal 3 |.\n"
             "list-item: marker decimal 2 |.\n"
             "list-item: marker decimal 1 |.\n"
-            // From its start, when it has one.
+            // This list has a start.
             "list-item: marker decimal 10 |.\n"
             "list-item: marker decimal 9 |.\n"
-            // An item's value counts as an item, and the items after it count down from it.
+            // An item with a value counts as an item, and the next items count
+            // down from the value.
             "list-item: marker decimal 4 |.\n"
             "list-item: marker decimal 7 |.\n"
             "list-item: marker decimal 6 |.\n"
             "list-item: marker decimal 5 |.\n"
-            // A list nested in an item counts its own items, which the list around it does not count.
+            // The outer list does not count the items of the nested lists.
             "list-item: marker decimal 2 |.\n"
             "list-item: marker decimal 1 |.\n"
             "list-item: marker decimal 2 |.\n"
             "list-item: marker decimal 1 |.\n"
             "list-item: marker decimal 1 |.\n"
-            // A hidden item is not counted; an item deeper in the list is.
+            // The list does not count an item of `display: none`, and counts an
+            // item that is deeper in the list.
             "list-item: marker decimal 2 |.\n"
             "list-item: marker decimal 1 |.\n"
-            // A start that is not a whole number counts as none.
+            // DocumentBlocks ignores a start that is not a whole number.
             "list-item: marker decimal 2 |.\n"
             "list-item: marker decimal 1 |.\n"
             "list-item: marker decimal 1 |.\n"
             "list-item: marker decimal 0 |.\n"
             "list-item: marker decimal -1 |.\n"
-            // A list with no items has a count of its own, and the list after it another.
+            // The list before this one has no items, and its count of 0 does
+            // not affect this list.
             "list-item: marker decimal 1 |.\n"
             // A `ul` is not reversed.
             "list-item: marker disc 1 |.\n"
@@ -758,7 +756,7 @@ TEST(DocumentBlocks, NumbersTheItemsOfAReversedListDownFromItsStartOrFromHowMany
 TEST(DocumentBlocks, NeedsASecondWalkOnlyForAReversedListWithNoStart) {
   EXPECT_EQ(Walk("marker", "", "<body><ol><li>a</li></ol><ol reversed='' start='3'><li>b</li></ol></body>").walks, 1);
   EXPECT_EQ(Walk("marker", "", "<body><ol><li>a</li></ol><div><ol reversed=''><li>b</li></ol></div></body>").walks, 2);
-  // A list too deep to keep is not numbered, so it needs no second walk.
+  // DocumentBlocks does not number a list that is too deep to keep.
   EXPECT_EQ(Walk("marker", "", "<body><div><ol reversed=''><li>a</li></ol></div></body>", 2).walks, 1);
 }
 
@@ -791,11 +789,11 @@ TEST(DocumentBlocks, EndsALineAtABrAndBeginsABlockAtOneWhereNoneIsOpen) {
                    "<body><p>one<br/>two<br/><br/>three</p><p><br/>four</p><div><br/></div><br/>"
                    "<p>five<br class='none'/>six<br class='block'/>seven</p><p><br class='none'/></p></body>"),
             "paragraph: | / / /.\n"
-            // An empty line, and the text after it in the same block.
+            // The `br` begins the block, and the text after it is in the same block.
             "paragraph: | /.\n"
             "paragraph: | /.\n"
             "paragraph: | /.\n"
-            // A `br` that the book hides is ignored, and any other ends a line whatever display the book sets for it.
+            // Only the `br` of `display: none` ends no line.
             "paragraph: | /.\n");
 }
 
@@ -804,10 +802,10 @@ TEST(DocumentBlocks, MarksWhereALineMayEndAtAWbrInAnOpenBlockOnly) {
                    "<body><p><wbr/>one<wbr/>two <b>three<wbr/></b><wbr class='block'/>four<wbr class='none'/></p>"
                    "<div><wbr/></div><p>five<svg><text>six<wbr/>seven</text></svg>eight</p>"
                    "<p style='display: none'>nine<wbr/></p></body>"),
-            // A `wbr` before the block's first text begins no block, and one that the book hides is ignored; any
-            // other is a place where a line may end, whatever display the book sets for it.
+            // DocumentBlocks ignores the `wbr` before the first text and the
+            // `wbr` of `display: none`.
             "paragraph: | ~ ~ ~.\n"
-            // Nor does a `wbr` alone begin one, and in a drawing it is nothing.
+            // It also ignores a `wbr` with no open block and one in a drawing.
             "paragraph: |.\n");
 }
 
@@ -818,13 +816,13 @@ TEST(DocumentBlocks, SetsABlocksLinesFromTheNearestEnclosingBlockElement) {
                    "p { text-align: left }",
                    "<body><div>one <span>two</span><p>three</p></div><div><span>four</span></div>"
                    "<pre>five <b>six</b></pre><p dir='rtl'>seven</p><span>eight</span></body>"),
-            // What an inline element sets for lines does not apply to the block.
+            // The `span` does not change the block's lines.
             "paragraph: align center*; size 2000*; lines x1500*; indent 4em* | [2000*] [1000*].\n"
             "paragraph: align left*; size 2000*; lines x1500*; indent 4em* | [2000*].\n"
             "paragraph: align center*; size 2000*; lines x1500*; indent 4em* | [1000*].\n"
             "paragraph: spaces as-written | [mono] [bold mono].\n"
             "paragraph: align left*; direction right-to-left | [plain].\n"
-            // With no block around it but the page, its lines follow the page's.
+            // Only the body contains this block, so its lines are those of the body.
             "paragraph: | [500*].\n");
 }
 
@@ -837,20 +835,20 @@ TEST(DocumentBlocks, AddsTheMarginsAndPaddingOfEveryEnclosingBlockToEachSide) {
                    "<blockquote>five<ul><li>six</li></ul></blockquote><div class='c'>seven</div>"
                    "<div class='z'>eight<p>nine</p></div><span>ten</span>"
                    "<div class='big'><div class='big'>eleven<div class='small'>twelve</div></div></div></body></html>"),
-            // The page's own margins are left out.
+            // The StyleStack ignores the margins of the body.
             "paragraph: |.\n"
             "paragraph: left 2em+5px*; right 1em+3px* |.\n"
-            // Margins add up in their three units, and an inline element adds nothing.
+            // The sum has an amount for each unit, and an inline element adds nothing.
             "paragraph: left 2em+5px+5%*; right 1em+3px* |.\n"
             "paragraph: left 40px; right 40px |.\n"
             "list-item: left 80px; right 40px |.\n"
-            // `auto` counts as zero, marked as the book's, and a negative margin subtracts.
+            // `auto` counts as a zero that the book set.
             "paragraph: left 0*; right -1em* |.\n"
-            // A zero that the book declares is the book's, and stays so for the blocks inside.
+            // A zero that the book declares is the book's, also for the blocks inside.
             "paragraph: left 0*; right 0* |.\n"
             "paragraph: left 0*; right 0* |.\n"
             "paragraph: |.\n"
-            // DocumentBlocks clamps each amount to what sixteen bits hold as it adds them up.
+            // DocumentBlocks clamps each amount to 16 bits after each addition.
             "paragraph: left 511.984375em* |.\n"
             "paragraph: left -0.015625em* |.\n");
 }
@@ -863,22 +861,22 @@ TEST(DocumentBlocks, SpacesABlockByTheLargestOfTheMarginsThatMeetAboveIt) {
                    "<div class='two'>four</div><p class='px'>five</p><p class='pc'>six</p><p class='px'>seven</p>"
                    "<p class='none'>eight</p><p class='none'>nine</p><div>ten</div><div>eleven<span>twelve</span>"
                    "</div></body></html>"),
-            // An element's top margin and that of the first element inside it meet, at a document's start as anywhere
-            // else.
+            // The top margins of an element and of the first element inside it
+            // meet, also at the document's start.
             "paragraph: above 3em* |.\n"
-            // The bottom margins of the elements that closed and the top margin of the element that opened: the
-            // largest, not their sum.
+            // The largest of the bottom margins of the elements that closed and
+            // the next top margin.
             "paragraph: above 2em* |.\n"
             "paragraph: above 1em |.\n"
             "paragraph: above 2em* |.\n"
             "paragraph: above 2em* |.\n"
-            // DocumentBlocks compares margins with 16 pixels to the em and a page 30 em wide: 20 pixels are more than 4
-            // hundredths of the page, which are 19.2. It reports the largest as the book wrote it.
+            // For a page 30 em wide and 16 pixels to the em, 4% is 19.2 pixels,
+            // which is less than 20 pixels.
             "paragraph: above 20px* |.\n"
             "paragraph: above 20px* |.\n"
             "paragraph: above 20px* |.\n"
-            // Where only zero margins meet, the space is the book's if the book declared any of them, as it is after
-            // the last paragraph that the book gave a zero margin.
+            // If only zero margins meet, the space is the book's if the book
+            // declared any of them.
             "paragraph: above 0* |.\n"
             "paragraph: above 0* |.\n"
             "paragraph: |.\n");
@@ -890,11 +888,11 @@ TEST(DocumentBlocks, AddsANegativeMarginToTheLargestPositiveOneAboveABlock) {
                    "<p class='up'>three</p></div>"
                    "<div class='down'><p class='down'>four</p></div><div class='far'><div class='up'>five</div></div>"
                    "</body>"),
-            // With no positive margin beside it, the negative margin is the space.
+            // No positive margin meets this negative margin.
             "paragraph: above -1em* |.\n"
             "paragraph: above 1em |.\n"
             "paragraph: above 0* |.\n"
-            // Of two negative margins, the more negative one.
+            // Two negative margins meet here, and the more negative counts.
             "paragraph: above -2em* |.\n"
             "paragraph: above 1em |.\n"
             "paragraph: above -1em* |.\n");
@@ -908,7 +906,8 @@ TEST(DocumentBlocks, AddsPaddingAndKeepsTheMarginsOnEitherSideOfItApart) {
                    "<div class='zero'><p class='in'>three</p></div><span><p class='in'>four</p></span></body>"),
             "paragraph: above 5em+5px* |.\n"
             "paragraph: above 5em+7px* |.\n"
-            // A zero padding keeps nothing apart, and neither does an inline element's padding.
+            // A zero padding, or the padding of an inline element, does not
+            // separate margins.
             "paragraph: above 3em* |.\n"
             "paragraph: above 3em* |.\n");
 }
@@ -924,21 +923,22 @@ TEST(DocumentBlocks, MakesNoBlockForAnEmptyElementButLetsItsMarginsMeetThoseArou
             "paragraph: above 1em |.\n"
             "paragraph: above 3em* |.\n"
             "paragraph: above 3em* |.\n"
-            // A height that the book gave an empty element is added, as padding is: the margins above it, the height,
-            // and the margins below.
+            // The height of an empty element separates margins: 1em above it,
+            // 2em of height, and 1em below.
             "paragraph: above 4em* |.\n"
-            // A height on an element that is not empty adds no space. Of two equal margins, DocumentBlocks reports the
-            // first: the paragraph's own before, and the book's after.
+            // The height of an element that is not empty adds no space. If two
+            // margins are equal, the first counts, which is the previous
+            // paragraph's default here, and the book's in the next block.
             "paragraph: above 1em |.\n"
             "paragraph: above 1em* |.\n"
-            // An element that holds only an element with a height is not empty.
+            // An element is not empty if an element inside it has a height.
             "paragraph: above 2em+10px* |.\n"
             "paragraph: above 4em* |.\n");
-  // A height is the book's, whatever the margins beside it are.
+  // The space is the book's because the height is.
   EXPECT_EQ(Blocks("above", ".in { height: 10px }", "<body><div>one</div><div class='in'/><div>two</div></body>"),
             "paragraph: |.\nparagraph: above 10px* |.\n");
-  // A height in percent is of a height that the document does not state, so CSS computes it as `auto`, and the
-  // margins on either side of the element meet.
+  // DocumentBlocks ignores a height in percent, so the margins on the two sides
+  // of the element meet.
   EXPECT_EQ(Blocks("above", ".in { height: 50%; margin: 1em 0 2em }",
                    "<body><div>one</div><div class='in'/><div>two</div></body>"),
             "paragraph: |.\nparagraph: above 2em* |.\n");
@@ -952,15 +952,17 @@ TEST(DocumentBlocks, RecordsAPageBreakAfterAnElementAsOneBeforeTheBlockThatFollo
                    "<p class='after'>four</p><div><div><p>five</p></div></div><div class='after'><p>six</p>"
                    "<p>seven</p></div><div class='after'></div><hr/><p>eight <span>nine</span></p></body>"),
             "paragraph: |.\n"
-            // Before the first block inside it, however deep.
+            // The break is before the element's first block, at any depth.
             "paragraph: breaks page-before |.\n"
             "paragraph: |.\n"
-            // The block that a page ends after records only that it is not kept with what follows, as the book's.
+            // `page-break-after: always` also sets keepWithNext to false, as
+            // the book's value.
             "paragraph: breaks not-with-next* |.\n"
             "paragraph: breaks page-before |.\n"
             "paragraph: |.\n"
             "paragraph: |.\n"
-            // After an empty element too, and a rule counts as the block that follows.
+            // The break after an empty element counts too, and a rule can be
+            // the next block.
             "rule: breaks page-before |.\n"
             "paragraph: |.\n");
 }
@@ -972,7 +974,7 @@ TEST(DocumentBlocks, KeepsABlockWithTheNextAsItsOwnElementIsAndTogetherAsAnyArou
             "heading 2: breaks with-next |.\n"
             "heading 3: breaks not-with-next* |.\n"
             "paragraph: breaks with-next* together |.\n"
-            // Every block inside an element that is kept together, and none after it.
+            // Every block inside the element is kept together.
             "paragraph: breaks together |.\n"
             "paragraph: breaks with-previous* together |.\n"
             "paragraph: breaks with-next* |.\n");
@@ -982,24 +984,26 @@ TEST(DocumentBlocks, KeepsABlockWithTheOneBeforeWhereAnElementAroundOneOfThemIsK
   const std::string_view sheet =
       ".after { break-after: avoid } .before { page-break-before: avoid } .together { break-inside: avoid } "
       "h3 { break-after: auto }";
-  // The last block inside an element is kept with what follows the element, whichever element that block is in: a
-  // heading's second line, a title in a division of its own, a group of two headings.
+  // The last block inside an element with `break-after: avoid` is kept with the
+  // next block, at any depth.
   EXPECT_EQ(Blocks("breaks", ".line { display: block } .after { break-after: avoid } h3 { break-after: auto }",
                    "<body><h2><span class='line'>one</span><span class='line'>two</span></h2><p>three</p>"
                    "<div class='after'><p>four</p><p>five</p></div><p>six</p><h3><p>seven</p></h3><p>eight</p>"
                    "<div class='after'><div><p>nine</p></div>ten</div><hr/></body>"),
             "heading 2: |.\n"
             "heading 2: |.\n"
-            // A heading is kept with what follows because it is a heading.
+            // A heading is kept with the next block by default, so this is not
+            // the book's.
             "paragraph: breaks with-previous |.\n"
             "paragraph: |.\n"
             "paragraph: |.\n"
             "paragraph: breaks with-previous* |.\n"
-            // Unless the book declares otherwise.
+            // The book can override the default.
             "heading 3: |.\n"
             "paragraph: |.\n"
             "paragraph: |.\n"
-            // The block that is directly inside the element says so itself, and the block after it does not repeat it.
+            // A block directly inside the element records `with-next`, and the
+            // next block does not repeat it.
             "paragraph: breaks with-next* |.\n"
             "rule: |.\n");
   // The first block inside an element is kept with what precedes the element.
@@ -1007,17 +1011,18 @@ TEST(DocumentBlocks, KeepsABlockWithTheOneBeforeWhereAnElementAroundOneOfThemIsK
                    "<body><p class='before'>one</p><p class='before'>two</p><div class='before'><div><p>three</p>"
                    "</div><p>four</p></div><h2>five</h2><p class='before'>six</p><div class='before'></div><p>seven</p>"
                    "<span class='before'>eight</span></body>"),
-            // No block comes before the document's first.
             "paragraph: |.\n"
             "paragraph: breaks with-previous* |.\n"
             "paragraph: breaks with-previous* |.\n"
             "paragraph: |.\n"
             "heading 2: breaks with-next |.\n"
             "paragraph: |.\n"
-            // An empty element has no block to keep, and an inline element's breaks do not count.
+            // An empty element keeps nothing, and the breaks of an inline
+            // element do not count.
             "paragraph: |.\n"
             "paragraph: |.\n");
-  // Two blocks are kept with each other where one element that is kept together is around both, however deep each is.
+  // Two blocks inside one element with `break-inside: avoid` are kept with each
+  // other, at any depth.
   EXPECT_EQ(Blocks("breaks", sheet,
                    "<body><p>one</p><div class='together'>two<div><p>three</p></div><ul><li>four</li><li>five</li></ul>"
                    "</div><p>six</p><div class='together'><p>seven</p></div><div class='together'><p>eight</p></div>"
@@ -1031,7 +1036,8 @@ TEST(DocumentBlocks, KeepsABlockWithTheOneBeforeWhereAnElementAroundOneOfThemIsK
             // Two such elements side by side are not kept with each other.
             "paragraph: breaks together |.\n"
             "paragraph: breaks together |.\n");
-  // An empty element between two blocks does not part them, and an element that holds no block keeps nothing.
+  // An empty element between two blocks does not separate them, and an element
+  // without a block keeps nothing.
   EXPECT_EQ(Blocks("breaks", sheet,
                    "<body><div class='after'><p>one</p></div><div></div><p>two</p><div class='after'></div><p>three</p>"
                    "</body>"),
@@ -1046,14 +1052,14 @@ TEST(DocumentBlocks, ReportsWhatIsFloatedAndWhatIsCenteredByItsMargins) {
                    ".wide { margin: 0 auto } .narrow { width: 60% }",
                    "<body><div class='side'>one<p>two</p></div><p class='mid'>three</p><div class='mid'><p>four</p>five"
                    "</div><p class='left'>six</p><p class='wide'>seven</p><p class='narrow'>eight</p></body>"),
-            // Every block inside a floated element.
             "paragraph: floated yes |.\n"
             "paragraph: floated yes |.\n"
             "paragraph: centred 60% |.\n"
-            // Of what is inside a centered element, only its own text has the width.
+            // Only a block directly inside a centered element has the width.
             "paragraph: |.\n"
             "paragraph: centred 60% |.\n"
-            // `auto` on one side only, no width, or a width alone centers nothing.
+            // The next three elements lack, in this order, an `auto` margin,
+            // the width, and both `auto` margins.
             "paragraph: |.\n"
             "paragraph: |.\n"
             "paragraph: |.\n");
@@ -1070,23 +1076,27 @@ TEST(DocumentBlocks, PlacesTheBlocksInsideACenteredElementInItsColumn) {
              "<div class='pad'><p>seven</p></div><div class='half'><div class='half'><p>eight</p></div></div>"
              "<div class='half'><table><tr><td><p>nine</p></td></tr></table></div>"
              "<table class='half'><tr><td>ten</td></tr></table></body>"),
-      // A block directly inside the element has the element's width instead.
+      // A block directly inside the element records the element's width, and
+      // has no added margins.
       "paragraph: left 0*; right 0*; centred 60% |.\n"
-      // Two fifths of the page's width are left beside a width of three fifths: half of that is on each side.
+      // A width of 60% leaves 40%, half of it on each side.
       "paragraph: left 20%*; right 20%* |.\n"
       "paragraph: left 2em+20%*; right 1em+20%* |.\n"
       "paragraph: |.\n"
-      // How much is left beside a width in ems depends on the page, and beside the whole width nothing is.
+      // A width in ems adds nothing, because the free width depends on the
+      // page. A width of 100% leaves nothing.
       "paragraph: left 0*; right 0* |.\n"
       "paragraph: left 0*; right 0* |.\n"
-      // The padding is there already, and is part of what is beside the text.
+      // The padding is part of the 25% on each side.
       "paragraph: left 25%*; right 25%* |.\n"
-      // Inside another, the percentage is still of the page, so nothing more is left beside it.
+      // The inner percentage is also of the page's width, so the inner element
+      // leaves nothing more.
       "paragraph: left 25%*; right 25%* |.\n"
-      // A table, and what is inside it, stay as they are.
+      // DocumentBlocks adds nothing to blocks in a table.
       "table-cell: left 0*; right 0* |.\n"
       "table-cell: left 0*; right 0* |.\n");
-  // The page's own margins are the reader's, so a centered `body` narrows nothing.
+  // The reader sets the page's margins, so the StyleStack ignores those of a
+  // centered `body`.
   EXPECT_EQ(
       Blocks("left right centred", "body { width: 80%; margin: 0 auto }", "<html><body>one<p>two</p></body></html>"),
       "paragraph: |.\nparagraph: |.\n");
@@ -1102,38 +1112,34 @@ TEST(DocumentBlocks, MarksEachBlockThatBeginsInsideANoteAsANotesText) {
                    "<div><br epub:type='footnote'/>eight</div></body>"),
             // The reference is not a note's text.
             "paragraph: |.\n"
-            // Every block inside a note, however deeply nested, is a note's text.
             "paragraph: note yes |.\n"
             "paragraph: note yes |.\n"
             // A list of notes is not a note, and its heading is not a note's text.
             "heading 2: |.\n"
             "list-item: note yes |.\n"
-            // A note by each of its roles, a `type` with another prefix, and an
-            // inline note.
+            // Each role, a `type` with another prefix, and an inline note.
             "paragraph: note yes |.\n"
             "paragraph: note yes |.\n"
             "paragraph: note yes |.\n"
             "paragraph: note yes |.\n"
-            // A `br` that is a note begins a block inside itself, which is a
-            // note's text.
+            // The `br` is the note, and the block begins inside it.
             "paragraph: note yes | /.\n");
   EXPECT_EQ(Blocks("note", "",
                    "<body><div epub:type='Footnote noteref footnotes' role='note doc-endnotes'>one</div>"
                    "<ol type='footnote'><li>two</li></ol><div epub:type='footnote-x'>three</div>"
                    "<section epub:type='note'><h2>A note on sources</h2></section>"
                    "<p>A paragraph <span epub:type='footnote'>with a note inside</span> after it began.</p></body>"),
-            // The words of a note are compared as written, and a `type` with no
-            // prefix is no note.
+            // The comparison is case-sensitive, and a `type` without a prefix
+            // does not mark a note.
             "paragraph: |.\n"
             "list-item: |.\n"
             "paragraph: |.\n"
-            // The bare word `note` is no note: books mark callout boxes and
-            // sections about their sources with it.
+            // The word `note` does not mark a note.
             "heading 2: |.\n"
             // A block that began before the note opened is not a note's text.
             "paragraph: |.\n");
-  // An element nested deeper than the levels kept has the values of the
-  // deepest kept element, and is a note only if that one is.
+  // A block in an element too deep to keep is a note's text only if a kept
+  // element is a note.
   EXPECT_EQ(Walk("note", "", "<body><aside epub:type='footnote'><div><p>one</p></div></aside></body>", 2).lines,
             "paragraph: note yes |.\n");
   EXPECT_EQ(Walk("note", "", "<body><div><aside epub:type='footnote'><p>one</p></aside></div></body>", 2).lines,
@@ -1150,7 +1156,7 @@ TEST(DocumentBlocks, ReportsHowDeeplyABlockIsNestedInQuotationsAndLists) {
             "list-item: quotes 1; lists 1 |.\n"
             "list-item: quotes 1; lists 2 |.\n"
             "paragraph: |.\n"
-            // A quotation that the book makes inline is not a quotation.
+            // An inline `blockquote` does not count.
             "paragraph: |.\n"
             "paragraph: quotes 1 |.\n");
 }
@@ -1166,20 +1172,21 @@ TEST(DocumentBlocks, AppliesAnElementsFirstLetterStyleToItsFirstBlock) {
                    "<p><span>eleven</span></p></body>"),
             "paragraph: letter floated 3000* bold* | /.\n"
             "paragraph: |.\n"
-            // The first letter of an element around it, if it is the first block in that element.
+            // The style of an enclosing element applies to the first block in
+            // that element.
             "paragraph: letter small-caps* |.\n"
             "paragraph: |.\n"
-            // Not of an element that closed empty.
+            // The empty element's style does not apply to the next block.
             "paragraph: |.\n"
-            // Of the nearest element that has one.
+            // The nearest element with a style decides.
             "paragraph: letter floated 3000* bold* |.\n"
             "paragraph: |.\n"
-            // The nearer element closed empty, and DocumentBlocks does not keep the outer element's alongside it.
+            // The inner, empty element discarded the style of the outer one.
             "paragraph: |.\n"
-            // A rule has no letter; the text after it has the element's.
+            // A rule has no first letter, so the style applies to the text after it.
             "rule: |.\n"
             "paragraph: letter small-caps* |.\n"
-            // An inline element has no first letter of its own.
+            // A first-letter style on an inline element has no effect.
             "paragraph: |.\n");
 }
 
@@ -1191,26 +1198,26 @@ TEST(DocumentBlocks, RecordsThatABlockBeginsFloatedIfItsFirstTextIsInAFloatedInl
                    "<p><span class='drop'></span>Seventh.</p><p><span class='drop'><p>E</p></span>ighth.</p>"
                    "<p><span class='drop'><br/>N</span>inth.</p><div class='drop'>Tenth.</div>"
                    "<p><span class='drop'><span class='drop'>E</span>l</span>eventh.</p><p><br/>Twelfth.</p></body>"),
-            // `<` is where the floated text ends.
             "paragraph: begins floated | <.\n"
-            // Not where a block is open already.
+            // A block was already open.
             "paragraph: |.\n"
             "paragraph: begins floated | <.\n"
             "paragraph: begins floated | <.\n"
-            // A picture in floated text, and a picture that is floated itself.
+            // A picture in a floated element, and a floated picture.
             "paragraph: begins floated | # <.\n"
             "paragraph: begins floated | # <.\n"
-            // An empty floated element floats nothing.
+            // The floated element is empty.
             "paragraph: |.\n"
-            // A block inside floated text begins floated, and ends before the floated text does.
+            // A block inside the floated element ends before that element does,
+            // so nothing reports `<`.
             "paragraph: begins floated |.\n"
             "paragraph: |.\n"
             "paragraph: begins floated | / <.\n"
-            // A floated block element is a floated block, not floated text at the start of a block.
+            // A floated block element makes a floated block instead.
             "paragraph: |.\n"
-            // Floated text ends where the outermost floated element ends.
+            // The floated text ends where the outermost floated element ends.
             "paragraph: begins floated | <.\n"
-            // A `br` is a line's end, floated or not.
+            // `float` has no effect on a `br`.
             "paragraph: | /.\n");
 }
 
@@ -1218,7 +1225,8 @@ TEST(DocumentBlocks, ReportsWhetherTextIsPartOfABlockAndHowItIsStyled) {
   EXPECT_EQ(Blocks("style", ".gone { display: none } i { font-size: 2em }",
                    "<html lang='en'><body> <p> one <b> </b><i>two</i> <span class='gone'>three <b>four</b></span>"
                    " five&#160;</p> <p class='gone'>six</p><p lang='fr'><b>seven</b></p></body></html>"),
-            // White space in a block is part of it, and may have its own style; hidden text is no part of it.
+            // White space in a block has a style too, and text of `display:
+            // none` is not part of the block.
             "paragraph: | [in-en] [bold in-en] [2000* italic in-en] [in-en].\n"
             "paragraph: | [bold in-fr].\n");
 }
@@ -1230,7 +1238,7 @@ TEST(DocumentBlocks, TreatsAPictureAsTextThatIsMoreThanWhiteSpace) {
             "paragraph: | #.\n"
             "paragraph: | #.\n"
             "paragraph: | # #.\n"
-            // A picture that the book makes a block is a separate block.
+            // A picture of `display: block` is a separate block.
             "paragraph: | #.\n");
 }
 
@@ -1242,29 +1250,29 @@ TEST(DocumentBlocks, ShowsOnlyThePicturesOfADrawing) {
       "<svg class='gone'><text>Hidden</text></svg><svg> <svg><image/></svg> </svg>"
       "<div><svg><svg><path/></svg><text>After the drawing in it</text></svg></div><p>five</p></body>");
   EXPECT_EQ(walked.lines,
-            // The text of the drawing is not part of the paragraph; its picture is.
+            // Only the drawing's picture is part of the paragraph.
             "paragraph: | #.\n"
-            // A drawing with nothing but shapes makes no block. A line end in a
-            // drawing ends no line, and its `hr` is no rule, though it is still a
-            // block element and so ends the block around the drawing.
+            // A drawing that contains only shapes makes no block. DocumentBlocks
+            // leaves out the `br` and the `hr` in the next drawing, but the `hr`
+            // is a block element, and ends the paragraph's first block.
             "paragraph: |.\n"
             "paragraph: |.\n"
-            // Drawings in a drawing are part of it, and its picture is shown;
-            // the drawing goes on after a drawing in it closes.
+            // DocumentBlocks shows the picture of a nested drawing. The outer
+            // drawing continues after an inner drawing closes.
             "paragraph: | #.\n"
             "paragraph: |.\n");
-  // The drawings with text, a line end or a rule in them, or no picture, each
-  // counted once with the drawings in it; not the hidden one, nor the one that
-  // holds a picture and white space.
+  // DocumentBlocks counts an outer drawing once with its inner drawings. It does
+  // not count the hidden drawing, or the drawing that contains only a picture and
+  // white space.
   EXPECT_EQ(walked.drawingsLeftOut, 4U);
-  // A drawing nested deeper than the kept levels is a drawing too.
+  // DocumentBlocks recognizes a drawing that is too deep to keep.
   const Walked deep = Walk("none", "", "<body><div><svg><text>t</text></svg></div></body>", 2);
   EXPECT_EQ(deep.lines, "");
   EXPECT_EQ(deep.drawingsLeftOut, 1U);
 }
 
-// The rules by which these tests hide an element, each in one of the ways a
-// book can and still have the element take part in the document's blocks.
+// The ways in which a book can hide the text of an element while the element
+// still affects the blocks. Each test hides the class `gone`.
 constexpr std::array<std::string_view, 3> kHidingRules = {".gone { visibility: hidden } ", ".gone { opacity: 0 } ",
                                                           ".gone { font-size: 0 } "};
 
@@ -1285,7 +1293,7 @@ TEST(DocumentBlocks, EndsBlocksAndKeepsTheSpaceAndThePageBreaksOfAHiddenElement)
     const std::string sheet = std::string(rule) +
                               ".space { margin: 20px 0; padding-top: 4px; height: 100px } .page { page-break-before: "
                               "always } p { margin: 8px 0 }";
-    // An element with nothing in it does the same.
+    // A hidden element must act as an empty one.
     const std::string_view hidden =
         "<body>one<p class='gone space'>two</p>three<p class='gone page'>four</p><p>five</p></body>";
     const std::string_view empty =
@@ -1301,8 +1309,8 @@ TEST(DocumentBlocks, EndsBlocksAndKeepsTheSpaceAndThePageBreaksOfAHiddenElement)
 
 TEST(DocumentBlocks, EndsNoLineAndBeginsNoBlockAtAHiddenLineEndOutsideAnOpenBlock) {
   for (const std::string_view rule : kHidingRules) {
-    // A browser still ends the line at a hidden `br`, because the element takes
-    // the space that it would take if it were shown.
+    // The first `br` ends a line, as in a browser, where a hidden element keeps
+    // its space.
     EXPECT_EQ(Blocks("none", rule,
                      "<body><p>one<br class='gone'/>two<wbr class='gone'/>three</p>"
                      "<p class='gone'>four<br/></p><p><br class='gone'/>five</p></body>"),
@@ -1326,8 +1334,8 @@ TEST(DocumentBlocks, ShowsNoPictureOfAHiddenElementButEachOneInTextOfSizeZero) {
 }
 
 TEST(DocumentBlocks, MakesAHiddenRuleARuleWithNoLine) {
-  // As `border: none` does. A browser draws the line of a rule whose text size
-  // is zero.
+  // A hidden `hr` has the same record as an `hr` of `border: none`. A browser
+  // draws the line of an `hr` whose text size is zero.
   constexpr std::string_view kDocument = "<body>one<hr class='gone'/>two<div class='gone'><hr/></div>three</body>";
   constexpr std::string_view kNoLine =
       "paragraph: |.\n"
@@ -1353,13 +1361,13 @@ TEST(DocumentBlocks, CountsAHiddenItemInItsListAndShowsNoMarkerForIt) {
                "<body><ol><li>one</li><li class='gone'>two</li><li class='gone'/><li><i class='gone'>four</i></li>"
                "<li>five</li></ol></body>"),
         "list-item: marker decimal 1 |.\n"
-        // An item that is shown and has only hidden text in it is an empty item.
+        // A visible item that contains only hidden text is empty.
         "list-item: marker decimal 4 | /.\n"
         "list-item: marker decimal 5 |.\n")
         << rule;
   }
-  // Visible text inside a hidden item is the item's first block, and neither
-  // the item nor the hidden item around it shows its marker.
+  // Visible text inside a hidden item is the item's first block. The marker of a
+  // hidden item, inner or outer, does not show.
   EXPECT_EQ(Blocks("marker", ".gone { visibility: hidden } .seen { visibility: visible }",
                    "<body><ol><li class='gone'>one <b class='seen'>two</b></li><li class='gone'><ul><li class='seen'>"
                    "three</li></ul></li><li><ul><li class='gone'><b class='seen'>four</b></li></ul></li></ol></body>"),
@@ -1384,8 +1392,6 @@ TEST(DocumentBlocks, KeepsThePlaceOfAHiddenCellInItsTable) {
 }
 
 TEST(DocumentBlocks, GivesADropCapToTheFirstTextShown) {
-  // A floated letter that is hidden is no drop cap, and a rule for the first
-  // letter is for the first letter shown.
   EXPECT_EQ(Blocks("begins", ".gone { visibility: hidden } .cap { float: left }",
                    "<body><p><span class='cap gone'>O</span>ne</p><p><span class='cap'>T</span>wo</p></body>"),
             "paragraph: |.\n"
@@ -1416,7 +1422,7 @@ TEST(DocumentBlocks, CountsADrawingAsLeftOutOnlyWhereSomethingInItWouldBeShown) 
 
 TEST(DocumentBlocks, StillEndsBlocksAndAppliesTheTopMarginOfAnElementDeeperThanItKeeps) {
   const std::string_view sheet = "div { margin: 2em 0; padding: 0 1em } p { margin: 3em 0 }";
-  // The `i` is as deep as the `p` that closed before it, and is part of a line.
+  // The `i` is at the depth of the `p` that closed before it, but is inline.
   const std::string_view document =
       "<a><div><div>one<p>two</p>three<i>four</i> more<h2>five</h2></div>six</div>seven</a>";
   EXPECT_EQ(Walk("above left", sheet, document).lines,
@@ -1426,10 +1432,10 @@ TEST(DocumentBlocks, StillEndsBlocksAndAppliesTheTopMarginOfAnElementDeeperThanI
             "heading 2: left 2em*; above 1.25em |.\n"
             "paragraph: left 1em*; above 2em* |.\n"
             "paragraph: above 2em* |");
-  // With room for two, DocumentBlocks does not keep the second `div` and what
-  // is inside it. They still end blocks, and an element that opens still has
-  // its top margin, but DocumentBlocks has no record of them when they close,
-  // and treats a block inside them as one directly inside the first `div`.
+  // With room for two elements, DocumentBlocks does not keep the second `div` or
+  // the elements inside it. They still end blocks, and their top margins count.
+  // Their sides and bottom margins do not, so a block inside them has the sides
+  // of the first `div`.
   EXPECT_EQ(Walk("above left", sheet, document, 2).lines,
             "paragraph: left 1em*; above 2em* |.\n"
             "paragraph: left 1em*; above 3em* |.\n"
@@ -1451,9 +1457,9 @@ TEST(DocumentBlocks, EndsABlockOnlyAsABlockElementOpensMoreThan64LevelsDeeperTha
     }
     return text + "</a>";
   };
-  // DocumentBlocks keeps one element. The `div` is the 64th element beyond it,
-  // and then the 65th, which DocumentBlocks does not know to be a block when it
-  // closes, so the text after it is in the block that began inside it.
+  // DocumentBlocks keeps one element. In the first document, the `div` is the
+  // 64th element beyond it. In the second it is the 65th, and does not end the
+  // block when it closes, so the text after it is in the same block.
   EXPECT_EQ(Walk("none", "", document(63), 1).lines, "paragraph: |.\nparagraph: |.\nparagraph: |");
   EXPECT_EQ(Walk("none", "", document(64), 1).lines, "paragraph: |.\nparagraph: |");
 }
@@ -1462,9 +1468,9 @@ TEST(DocumentBlocks, WithNoMemoryStillBeginsAndEndsBlocksButRecordsOnlyTheSpaceA
   const Walked walked = Walk("", "p { margin: 1em 2em; text-align: center } li { font-weight: bold }",
                              "<body><p>one</p><ul><li>two<br/>three</li></ul><hr/><h2>four</h2></body>", 0);
   EXPECT_EQ(walked.lines,
-            // The first paragraph's top margin; the list's, because the paragraph's bottom margin is not kept; the
-            // rule's, with its line, which the rule has as it opens; and the heading's, though DocumentBlocks does not
-            // know that it is a heading.
+            // Each space is a top margin, because DocumentBlocks keeps no
+            // bottom margins. The `h2` is a paragraph, because DocumentBlocks
+            // keeps no kinds.
             "paragraph: above 1em* | [plain].\n"
             "paragraph: above 1em | [plain] /.\n"
             "rule: above 0.5em; line yes |.\n"
@@ -1496,8 +1502,8 @@ TEST(DocumentBlocks, ResetsEverythingWhenADocumentBegins) {
   const auto open = [&](std::string_view name) {
     return blocks.Open(name, bn::epub::XmlAttributes(nullptr), nothing, nothing, said);
   };
-  // A list, an item, an open block, a block element deeper than DocumentBlocks
-  // keeps, and margins waiting.
+  // Leave a list, an item, a block element that is too deep to keep, and margins
+  // that wait for the next block.
   open("ol");
   open("li");
   open("blockquote");
@@ -1507,9 +1513,8 @@ TEST(DocumentBlocks, ResetsEverythingWhenADocumentBegins) {
   EXPECT_TRUE(blocks.Close().ends);
   open("p");
 
-  // And with other state waiting: a gathered space, a margin that has met no
-  // other yet, a page to end, a first letter's style, floated text, a hidden
-  // element, and an open cell in a table.
+  // Leave other state: a space, a margin, a page break, a first-letter style, a
+  // floated element, a hidden element, and an open table cell.
   blocks.Begin();
   for (const std::string_view name : {"table", "tr", "td"}) {
     open(name);
@@ -1525,9 +1530,8 @@ TEST(DocumentBlocks, ResetsEverythingWhenADocumentBegins) {
               StyleSetting(bn::epub::CssProperty::kDisplay, bn::epub::CssKeyword::kNone), nothing, said);
   EXPECT_FALSE(blocks.Text("x").shown);
 
-  // And with what keeps the next block with the one before waiting: a block in
-  // an element that is kept with what follows it, and an open element that is
-  // kept with what precedes it.
+  // Leave both reasons to keep the next block with the previous block: a closed
+  // heading that contains a block, and an open element of `break-before: avoid`.
   blocks.Begin();
   for (const std::string_view name : {"h1", "p"}) {
     open(name);
@@ -1547,8 +1551,7 @@ TEST(DocumentBlocks, ResetsEverythingWhenADocumentBegins) {
   const BlockChange change = blocks.Text("x");
   EXPECT_TRUE(change.begins);
   EXPECT_TRUE(change.shown);
-  // The paragraph's own margin above it, and nothing left from the last
-  // document.
+  // Only the paragraph's own margin is above it.
   EXPECT_EQ(blocks.Record().spaceBefore, (StyleLength{.em = 64, .px = 0, .percent = 0}));
   EXPECT_FALSE(blocks.Record().hasMarker);
   EXPECT_FALSE(blocks.Record().breakBefore);
@@ -1557,8 +1560,8 @@ TEST(DocumentBlocks, ResetsEverythingWhenADocumentBegins) {
   EXPECT_FALSE(blocks.Record().beginsFloated);
   EXPECT_FALSE(blocks.Record().inCell);
   EXPECT_EQ(blocks.Record().kind, BlockKind::kParagraph);
-  // The third element is part of a line, and closing it ends nothing,
-  // though the last document had a block that deep.
+  // The third element is inline, so it ends no block when it closes, although an
+  // earlier document had a block element at that depth.
   EXPECT_FALSE(blocks.Close().ends);
   EXPECT_TRUE(blocks.HasBlock());
 }
@@ -1571,7 +1574,7 @@ TEST(DocumentBlocks, IgnoresClosingAnElementThatIsNotOpen) {
   EXPECT_FALSE(change.ends || change.begins || change.lineEnds || change.mayEnd || change.floatEnds || change.shown);
   EXPECT_EQ(blocks.Depth(), 0U);
   EXPECT_EQ(blocks.TextNow(), TextStyle{});
-  // Text where no element is open is a block all the same.
+  // Text outside any element also begins a block.
   EXPECT_TRUE(blocks.Text("x").begins);
   EXPECT_EQ(blocks.Record().kind, BlockKind::kParagraph);
 }
@@ -1597,35 +1600,33 @@ TEST(DocumentBlocks, DoesNoMoreWorkThanMostWorkForReturns) {
     blocks.Open(name, bn::epub::XmlAttributes(pairs.data()), nothing, nothing, said);
     return blocks.Work();
   };
-  // DocumentBlocks reads an element's attributes once for its style and once
-  // for whether it is a note, and a list's or an item's once more for its
-  // number: an `ol`'s as far as both its `start` and its `reversed`.
+  // DocumentBlocks reads an element's attributes once for its style and once to
+  // find a note. For a list or an item, it reads them again to find the number. For
+  // an `ol`, it stops when it has found both `start` and `reversed`.
   EXPECT_EQ(open("div", {"id", "a", "class", "b"}), 4U);
   EXPECT_EQ(open("ol", {"id", "a", "start", "3", "class", "b"}), 9U);
   EXPECT_EQ(open("li", {"id", "a", "class", "b", "value", "3"}), 9U);
   // It stops reading for a note at the attribute that marks one.
   EXPECT_EQ(open("div", {"role", "doc-footnote", "id", "a", "class", "b"}), 3U + 1U);
   blocks.Close();
-  // DocumentBlocks examines white space to its end, and other text as far as
-  // its first character that is not white space. Then it examines each open
-  // element that it keeps, for the block that begins.
+  // DocumentBlocks reads text up to the first character that is not white space.
+  // If a block begins, it also examines each open element that it keeps.
   blocks.Text("   ");
   EXPECT_EQ(blocks.Work(), 3U);
   blocks.Text("  x  yz");
   EXPECT_EQ(blocks.Work(), 3U + 3U);
-  // In an open block, DocumentBlocks examines no element.
+  // In an open block, it examines no element.
   blocks.Text("  x  yz");
   EXPECT_EQ(blocks.Work(), 3U);
   blocks.Close();
   EXPECT_EQ(blocks.Work(), 0U);
-  // The block before is inside one of the two open elements too, and
-  // DocumentBlocks looks at the innermost such element once more.
+  // The two open elements also contain the previous block, and DocumentBlocks
+  // examines the inner one again.
   blocks.Picture();
   EXPECT_EQ(blocks.Work(), 2U + 1U);
-  // In a table, the work counts a row group's columns, the columns that a cell
-  // skips and those it holds, and one for each span; and where a block
-  // begins, each open table. A cell's attributes are read for its style, for
-  // a note and for its spans.
+  // In a table, the work also includes all the columns for a row group, the
+  // columns that a cell skips or occupies, and one for each span. If a block
+  // begins, it includes each open table.
   blocks.Begin();
   open("table", {});
   EXPECT_EQ(open("tbody", {}), DocumentBlocks::kMostTableColumns);

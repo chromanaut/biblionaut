@@ -12,12 +12,12 @@ namespace bn::epub {
 
 namespace {
 
-// Adds `text` to a checksum.
+// Returns `checksum` continued with `text`.
 std::uint32_t Add(std::uint32_t checksum, std::string_view text) noexcept {
   return core::Crc32(core::BytesOf(text), checksum);
 }
 
-// Adds a number, written in decimal.
+// Returns `checksum` continued with a number in decimal.
 std::uint32_t AddNumber(std::uint32_t checksum, std::size_t value) noexcept {
   return Add(checksum, core::DecimalText(value).View());
 }

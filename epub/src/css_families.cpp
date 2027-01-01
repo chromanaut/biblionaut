@@ -8,11 +8,15 @@
 #include "core/text.h"
 #include "epub/css.h"
 
-// Classifies the names in a font-family value (docs/css-families.md).
+// Separates and classifies the names in a font-family value
+// (docs/css-families.md).
 
 namespace bn::epub {
 
 namespace {
+
+using core::After;
+using core::AsciiLower;
 
 // The most words of a name that can match a whole-word known name.
 constexpr std::size_t kMostWords = 16;
@@ -318,6 +322,60 @@ std::string_view Part(std::string_view text, std::size_t at, std::size_t length)
 }
 
 }  // namespace
+
+std::uint32_t CssFamilyKey(std::string_view families) noexcept {
+  std::array<char, 128> buffer{};
+  const auto name = CssNextFamily(families, buffer);
+  if (name.empty() || name.size() == buffer.size() || name == "serif" || name == "sans-serif" || name == "monospace" ||
+      name == "cursive" || name == "fantasy" || name == "system-ui") {
+    return 0;
+  }
+  const std::uint64_t hash = core::TextHash(name);
+  return static_cast<std::uint32_t>(hash ^ (hash >> 32U)) & 0x7FFFFFFFU;
+}
+
+std::string_view CssNextFamily(std::string_view& rest, std::span<char> name) noexcept {
+  std::size_t length = 0;
+  const auto add = [&name, &length](char ch) {
+    if (length < name.size()) {
+      name[length++] = AsciiLower(ch);
+    }
+  };
+  while (!rest.empty() && length == 0) {
+    // One name ends at a comma outside quotes.
+    char quote = 0;
+    bool space = false;
+    std::size_t at = 0;
+    for (; at < rest.size(); ++at) {
+      const char ch = rest[at];
+      if (quote != 0) {
+        if (ch == quote) {
+          quote = 0;
+          continue;
+        }
+        if (ch == '\\' && at + 1 < rest.size()) {
+          ++at;
+        }
+      } else if (ch == '"' || ch == '\'') {
+        quote = ch;
+        continue;
+      } else if (ch == ',') {
+        break;
+      }
+      if (core::IsAsciiSpace(rest[at])) {
+        space = length != 0;
+        continue;
+      }
+      if (space) {
+        add(' ');
+        space = false;
+      }
+      add(rest[at]);
+    }
+    rest = After(rest, at + 1);
+  }
+  return {name.data(), length};
+}
 
 const char* CssFamilyClassName(CssFamilyClass familyClass) noexcept {
   switch (familyClass) {

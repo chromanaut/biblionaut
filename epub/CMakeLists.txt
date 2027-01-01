@@ -14,8 +14,11 @@ add_library(bn_epub STATIC
   src/character_set.cpp
   src/contents_index.cpp
   src/css.cpp
+  src/css_declarations.cpp
   src/css_families.cpp
+  src/css_names.cpp
   src/css_rules.cpp
+  src/css_selectors.cpp
   src/document_blocks.cpp
   src/document_names.cpp
   src/document_sheets.cpp

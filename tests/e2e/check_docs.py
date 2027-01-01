@@ -166,6 +166,42 @@ BROKEN_LINKS = {
     '<img src="missing.png">': "links to missing.png, which does not exist",
 }
 
+# Headings and table cells that check-docs.py accepts. It does not check prose or code.
+NOUNS = """\
+# Contents
+
+## How it works
+
+## `where`, a command
+
+Where a file is missing, the check fails.
+
+| Item | Whereabouts |
+|---|---|
+| The whole file | It is where the index begins |
+| `which` | \\| What follows an escaped border |
+
+```
+# What is code
+| What | Where |
+```
+"""
+
+# Headings and table cells that are clauses, and the message that check-docs.py prints for each.
+CLAUSES = {
+    "## What it does": 'the heading "What it does" begins with "What"',
+    "#### Which file is the cover ####": 'the heading "Which file is the cover" begins with "Which"',
+    "# *Where* a note ends": 'the heading "*Where* a note ends" begins with "Where"',
+    "| What it holds | Bytes |": 'the table cell "What it holds" begins with "What"',
+    "| Bytes | Which file |": 'the table cell "Which file" begins with "Which"',
+    "  | 4 | where the text begins | Yes |": 'the table cell "where the text begins" begins with "where"',
+    "| 4 | **Where** the text begins |": 'the table cell "**Where** the text begins" begins with "Where"',
+    "| _What_ it holds | 4 |": 'the table cell "_What_ it holds" begins with "What"',
+    '| "What it holds" | 4 |': 'the table cell ""What it holds"" begins with "What"',
+    "| [Where it begins](#clauses) | 4 |": 'the table cell "[Where it begins](#clauses)" begins with "Where"',
+    "| What's new | 4 |": 'the table cell "What\'s new" begins with "What"',
+}
+
 
 def run(tool: Path, *arguments: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run([sys.executable, str(tool), *arguments], capture_output=True, text=True, check=False)
@@ -235,6 +271,22 @@ def check_links(tool: Path, work: Path, failures: list[str]) -> None:
         checked = run(tool, str(broken))
         if checked.returncode != 1 or f"broken.md:3: {expected}\n" not in checked.stdout:
             failures.append(f"{link} did not fail with {expected!r}: {checked.returncode} {checked.stdout}")
+
+
+def check_clauses(tool: Path, work: Path, failures: list[str]) -> None:
+    nouns = work / "nouns.md"
+    nouns.write_text(NOUNS, encoding="utf-8")
+    checked = run(tool, str(nouns))
+    if checked.returncode != 0:
+        failures.append(f"headings and table cells without a clause failed: {checked.stdout}{checked.stderr}")
+
+    clauses = work / "clauses.md"
+    for line, expected in CLAUSES.items():
+        clauses.write_text(f"# Clauses\n\n{line}\n", encoding="utf-8")
+        for arguments in ([str(clauses)], ["--fix", str(clauses)]):
+            checked = run(tool, *arguments)
+            if checked.returncode != 1 or not checked.stdout.endswith(f"clauses.md:3: {expected}\n"):
+                failures.append(f"{line} did not fail with {expected!r}: {checked.returncode} {checked.stdout}")
 
 
 def check_sizes(tools: Path, work: Path, failures: list[str]) -> None:
@@ -384,6 +436,7 @@ def main() -> int:
     if fixed.returncode != 1 or long.read_text(encoding="utf-8") != LONG_ROW:
         failures.append(f"--fix changed a long row, or passed it: {fixed.returncode} {fixed.stdout}")
 
+    check_clauses(tool, work, failures)
     check_links(tool, work, failures)
     check_sizes(tools, work, failures)
     check_documents_listed(tools, work, failures)

@@ -38,6 +38,7 @@ Write each fact in one place:
 Update this file only when a rule, a command, or a check changes.
 
 `tools/check-docs.py` requires one sentence per line in Markdown (`--fix` rewrites the lines), short table rows, and links that work.
+It rejects a heading or a table cell that begins with "What", "Which", or "Where".
 It requires `docs/README.md` and the table below to list every document.
 It also limits the length of each document and of each comment in a header.
 Shorten a file that is over its limit, and add it to `docs/size-exceptions` only if it must be longer.

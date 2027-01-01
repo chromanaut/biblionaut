@@ -5,6 +5,7 @@ It fails if:
 
   - a Markdown file does not have one sentence per line;
   - a row of a table is too long;
+  - a heading or a table cell begins with "What", "Which", or "Where";
   - a link leads to a file or a section that does not exist;
   - a Markdown file or a header's comment is over its size limit, and
     docs/size-exceptions does not list the file;
@@ -55,6 +56,11 @@ LINK = re.compile(r"""\]\(([^)]*)\)|\b(?:href|src|srcset)="([^"]*)\"""")
 # An address with a protocol, such as https, which points outside the
 # repository.
 OUTSIDE = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*:")
+
+# The start of a heading or a table cell that is a clause, such as "What a page
+# shows". Emphasis, a quotation mark, or a link can begin before the word.
+CLAUSE = re.compile(r"[*_\[(\"'“‘]*(What|Which|Where)(?![a-z])", re.IGNORECASE)
+CELL_BORDER = re.compile(r"(?<!\\)\|")
 
 # The most characters in a row of a table, without the addresses of links.
 MOST_IN_A_ROW = 300
@@ -340,6 +346,22 @@ def long_rows(text: str) -> list[tuple[int, int]]:
     return found
 
 
+def clauses(text: str) -> list[tuple[int, str]]:
+    """Returns the headings and the table cells that are clauses, each as its line number and a message."""
+    found = []
+    for number, line in outside_code(text):
+        heading = HEADING_TEXT.match(line)
+        if heading:
+            labels = [heading.group(1)]
+        else:
+            labels = CELL_BORDER.split(line) if TABLE.match(line) else []
+        for label in map(str.strip, labels):
+            clause = CLAUSE.match(label)
+            if clause:
+                found.append((number, f'{"the heading" if heading else "the table cell"} "{label}" begins with "{clause.group(1)}"'))
+    return found
+
+
 @functools.cache
 def sections(document: Path) -> frozenset[str]:
     """Returns the names that links use for a document's sections.
@@ -467,6 +489,7 @@ def main(arguments: list[str]) -> int:
 
     lines: list[str] = []
     rows: list[str] = []
+    labels: list[str] = []
     links: list[str] = []
     sizes: list[str] = []
     over: set[str] = set()
@@ -480,6 +503,7 @@ def main(arguments: list[str]) -> int:
             words = len(text.split())
             long = [f"{name}: {words} words, over the limit of {MOST_WORDS}"] if words > MOST_WORDS else []
             rows += [f"{name}:{line}: a table row of {length} characters, over the limit of {MOST_IN_A_ROW}" for line, length in long_rows(text)]
+            labels += [f"{name}:{line}: {wrong}" for line, wrong in clauses(text)]
             links += [f"{name}:{line}: {wrong}" for line, wrong in broken_links(path, text)]
             written = reformat(text)
             if written != text:
@@ -502,6 +526,7 @@ def main(arguments: list[str]) -> int:
     for problems, advice in (
         (lines, "" if fix else "tools/check-docs.py --fix rewrites them."),
         (rows, "Keep table entries short: put a longer explanation after the table, one sentence per line, or turn the table into a list."),
+        (labels, 'Name a thing with a noun in a heading or a table: "Contents", not "What the file holds".'),
         (links, "To link to a section, write its heading in lower case, without punctuation, and with a hyphen for each space."),
         (sizes, f"Shorten a file that is over its limit, or add it to {EXCEPTIONS} if it must be longer. "
                 "Remove a file from that list once it is within its limit."),
@@ -511,7 +536,7 @@ def main(arguments: list[str]) -> int:
             print(problem, flush=True)
         if problems and advice:
             print(advice, file=sys.stderr)
-    return 1 if rows or links or sizes or lists or (lines and not fix) else 0
+    return 1 if rows or labels or links or sizes or lists or (lines and not fix) else 0
 
 
 if __name__ == "__main__":

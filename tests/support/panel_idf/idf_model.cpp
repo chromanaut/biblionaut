@@ -603,9 +603,9 @@ esp_err_t adc_oneshot_new_unit(const adc_oneshot_unit_init_cfg_t* /*config*/, ad
   *unit = reinterpret_cast<adc_oneshot_unit_handle_t>(&made);
   return ESP_OK;
 }
-esp_err_t adc_oneshot_config_channel(adc_oneshot_unit_handle_t /*unit*/, adc_channel_t /*channel*/,
+esp_err_t adc_oneshot_config_channel(adc_oneshot_unit_handle_t /*unit*/, adc_channel_t channel,
                                      const adc_oneshot_chan_cfg_t* /*config*/) {
-  return ESP_OK;
+  return Get().hardware.takesChannel && !Get().hardware.takesChannel(channel) ? ESP_FAIL : ESP_OK;
 }
 esp_err_t adc_oneshot_read(adc_oneshot_unit_handle_t /*unit*/, adc_channel_t channel, int* reading) {
   *reading = Get().hardware.converter ? Get().hardware.converter(channel) : 0;
@@ -613,6 +613,9 @@ esp_err_t adc_oneshot_read(adc_oneshot_unit_handle_t /*unit*/, adc_channel_t cha
 }
 esp_err_t adc_cali_create_scheme_curve_fitting(const adc_cali_curve_fitting_config_t* /*config*/,
                                                adc_cali_handle_t* scheme) {
+  if (!Get().hardware.calibrated) {
+    return ESP_FAIL;
+  }
   static std::byte made{};
   *scheme = reinterpret_cast<adc_cali_handle_t>(&made);
   return ESP_OK;

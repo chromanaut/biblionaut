@@ -61,6 +61,7 @@ if(BN_BOARD STREQUAL "t5")
 elseif(BN_BOARD STREQUAL "papers3")
   list(APPEND bn_hw_sources
     ${bn_hw_level_sources}
+    "${bn_root}/hw/esp32/analog_pin.cpp"
     "${bn_root}/hw/papers3/board.cpp"
     "${bn_root}/hw/papers3/card_bus.cpp"
     "${bn_root}/hw/papers3/input.cpp"
@@ -93,6 +94,7 @@ elseif(BN_BOARD STREQUAL "eegoreada4")
     "${bn_root}/hw/eegoreada4/platform.cpp"
     "${bn_root}/hw/eegoreada4/power.cpp"
     "${bn_root}/hw/eegoreada4/touch.cpp"
+    "${bn_root}/hw/esp32/analog_pin.cpp"
     "${bn_root}/hw/esp32/card_bus.cpp"
     "${bn_root}/hw/esp32/start_press.cpp"
     "${bn_root}/hw/esp32/usb_wait.cpp"
@@ -116,6 +118,7 @@ elseif(BN_BOARD STREQUAL "metalio4")
 else()
   # One image for the X4 and the X3.
   list(APPEND bn_hw_sources
+    "${bn_root}/hw/esp32/analog_pin.cpp"
     "${bn_root}/hw/esp32/start_press.cpp"
     "${bn_root}/hw/esp32/usb_wait.cpp"
     "${bn_root}/hw/panel/plane_panel.cpp"
@@ -125,7 +128,6 @@ else()
     "${bn_root}/hw/x3/wall_clock.cpp"
     "${bn_root}/hw/x4/display.cpp"
     "${bn_root}/hw/x4/power.cpp"
-    "${bn_root}/hw/xteink/adc.cpp"
     "${bn_root}/hw/xteink/board.cpp"
     "${bn_root}/hw/xteink/card_bus.cpp"
     "${bn_root}/hw/xteink/display.cpp"

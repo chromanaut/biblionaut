@@ -296,6 +296,7 @@ if(NOT MSVC)
   bn_add_unit_test(panel_tests
     SOURCES
       support/panel_idf/idf_model.cpp
+      unit/hw/analog_pin_test.cpp
       unit/hw/bq27220_test.cpp
       unit/hw/eegoreada4_display_test.cpp
       unit/hw/eegoreada4_power_test.cpp
@@ -318,6 +319,7 @@ if(NOT MSVC)
       ${PROJECT_SOURCE_DIR}/hw/eegoreada4/lm3630a.cpp
       ${PROJECT_SOURCE_DIR}/hw/eegoreada4/power.cpp
       ${PROJECT_SOURCE_DIR}/hw/eegoreada4/touch.cpp
+      ${PROJECT_SOURCE_DIR}/hw/esp32/analog_pin.cpp
       ${PROJECT_SOURCE_DIR}/hw/esp32/light_pwm.cpp
       ${PROJECT_SOURCE_DIR}/hw/esp32/light_sleep.cpp
       ${PROJECT_SOURCE_DIR}/hw/esp32/polled_input.cpp

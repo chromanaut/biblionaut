@@ -12,9 +12,9 @@
 namespace bn::hw {
 
 // Detects the board by the parts on its I2C bus, and keeps the bus open
-// (docs/building.md, Which device). Drivers may use the bus and the board's
-// other pins only after a probe has succeeded. Call it first at start, from one
-// task, before the drivers start.
+// (docs/building.md, Selecting a device). Drivers may use the bus and the
+// board's other pins only after a probe has succeeded. Call it first at start,
+// from one task, before the drivers start.
 class I2cBoard {
  public:
   // Opens the bus, looks for the board's parts, and prepares the board if it

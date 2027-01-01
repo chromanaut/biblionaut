@@ -52,7 +52,7 @@ constexpr int kLowSpeedMhz = 10;
 // The time for the card to finish its last command before the power goes off.
 constexpr TickType_t kBeforeOff = pdMS_TO_TICKS(200);
 
-// An estimate (docs/battery-calibration.md, Where the models come from). The
+// An estimate (docs/battery-calibration.md, The source of each model). The
 // capacity is 97% of the rated 650 mAh.
 constexpr core::BatteryModel kX4Battery = {
     .capacityMah = 630,

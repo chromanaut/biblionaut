@@ -43,7 +43,7 @@ constexpr unsigned kChargeStateMask = 0x18U;
 constexpr unsigned kChargeTerminated = 0x18U;
 
 // The T5's battery, as measured in one discharge of a T5 from full to
-// kSwitchOffUnderMv (docs/battery-calibration.md, Where the models come from).
+// kSwitchOffUnderMv (docs/battery-calibration.md, The source of each model).
 constexpr core::BatteryModel kT5Battery = {
     .capacityMah = 1460,
     .millivoltsAtTenths = {3398, 3484, 3542, 3577, 3603, 3636, 3698, 3776, 3865, 3963, 4098},

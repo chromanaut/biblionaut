@@ -6,7 +6,7 @@ It prepares the next page while the reader reads the page shown, so that a page 
 This document has three parts:
 
 - How to read a book on a device or a desktop: [opening a book](#open-a-book), the [controls](#controls), the [menu](#the-menu), [troubleshooting](#troubleshooting), and the [files on the card](#files-on-the-card).
-- How the viewer works, from [what it does](#what-it-does) to [clearing the cache](#clearing-the-cache-for-a-cold-tour).
+- How the viewer works, from its [responsibilities](#responsibilities) to [clearing the cache](#clearing-the-cache-for-a-cold-tour).
 - [Its limits](#its-limits) and its [tests](#tests).
 
 ## Open a book
@@ -86,7 +86,7 @@ Turning past either end of a note also closes it.
 On a note page without references, **Confirm** or a swipe down from the top edge closes the note.
 Reading notes leaves your saved position and page count unchanged.
 
-A note can have [several paragraphs](footnotes.md#where-a-note-ends) and can be in a separate chapter.
+A note can have [several paragraphs](footnotes.md#the-end-of-a-note) and can be in a separate chapter.
 The first time you open such a note, preparing its chapter can take a moment.
 
 ## The menu
@@ -115,7 +115,7 @@ The variables do not change the saved values.
 
 ## Troubleshooting
 
-| Symptom | What to check |
+| Symptom | Solution |
 |---|---|
 | The desktop prints a version and quits | Launch the demo with `--window` from the repository root using the [Windows](building.md#open-the-reader) or [macOS and Linux](../README.md#try-it-on-your-desktop) commands. |
 | The display shows a test pattern | On the desktop, set `BN_BOOK` to the fonts image file. On hardware, build with `-DBN_BOOK_VIEWER=ON` and [flash the fonts](fonts.md#fonts-on-a-device). |
@@ -123,7 +123,7 @@ The variables do not change the saved values.
 | A book is missing | Check that the filename ends in `.epub` and has no leading dot. The library skips subfolders. On the desktop, point `BN_STORAGE` at the folder **containing** `books`. |
 | A book opens at the beginning | If you rename or move the file, the viewer may not find its saved position. Restore the original path to use that position. |
 | A message says that the card could not be read | Put the card back, and then open and close the menu. |
-| A chapter ends early or characters are missing | Check [messages and limits](limits.md#what-the-reader-is-told) and [font coverage](limits.md#text-and-fonts). |
+| A chapter ends early or characters are missing | Check [messages and limits](limits.md#notes-and-diagnostics) and [font coverage](limits.md#text-and-fonts). |
 
 ## Files on the card
 
@@ -133,7 +133,7 @@ These are the main ones:
 | Path | Contents |
 |---|---|
 | `bundles` | A [bundle](bundle.md) for each book, which holds its imported chapters |
-| `places` | [Where each book was left](place-file.md) |
+| `places` | [The saved place in each book](place-file.md) |
 | `stats` | The [reading statistics](reading-stats.md#files-on-the-card) of each book |
 | `settings` | The [settings](settings.md), and which book is open |
 | `pictures` | The [pictures](picture-cache.md) that the viewer has drawn or scaled for the panel |
@@ -164,7 +164,7 @@ mkdir -p "$(dirname "$bundle")"
 
 For batch imports on the device, build the [import check](import-check.md) with `-DBN_IMPORT_CHECK_FOLDER=/.biblionaut/bundles`.
 
-## What it does
+## Responsibilities
 
 The [screen switcher](screens.md#the-screen-switcher) creates the viewer, starts it, and chooses the book that it opens.
 The viewer and the library share three of the switcher's objects:
@@ -245,14 +245,14 @@ A page that the reader requests moves through these phases:
 
 The other phases open a book, show the menu, a footnote, or the screen for sleep, and find where a footnote ends.
 
-### What the viewer does in kIdle
+### The order of work in `kIdle`
 
 In each turn, `Tick()` does the first of these that applies:
 
 1. It handles a panel failure.
 2. It begins to put the panel to sleep, if the application has requested that.
 3. It handles the reader's oldest press.
-4. It saves the place and the settings, if [the save is due](#where-a-book-was-left).
+4. It saves the place and the settings, if [the save is due](#saving-the-place).
 5. It does one slice of work ahead, which `NextRestWork()` chooses in this order:
    1. Lay out the next page.
       The finder can begin this during the refresh.
@@ -292,7 +292,7 @@ The panel skips this pass if a press is waiting before the pass begins.
 On an X4, the panel also keeps its drive voltages on while another page turn is waiting, for up to `hw::kTurnWaitUs`.
 The next turn can then use a fast refresh ([Queued page turns](x4-responsiveness.md#queued-page-turns)).
 
-### Which refresh shows the page
+### The choice of refresh
 
 A fast refresh is about three times as quick as a half refresh on an X4, but it leaves faint traces of the previous image.
 The glyph panel chooses the refresh from what the viewer tells it about the change:
@@ -320,7 +320,7 @@ When the reader closes the menu on that note, the viewer starts storage again, w
 It restarts the panel only after a press, because each attempt can leave the drive voltages on until the driver stops waiting.
 The next press of any button shows the page again with a full refresh ([Panel recovery](panel-recovery.md)).
 
-### What a page costs
+### The cost of a page
 
 For each page, the viewer logs where the page begins, what it holds, and how long each step took.
 These lines are from a [tour](book-tour.md) on an X4:
@@ -380,7 +380,7 @@ A page reached by a jump or by several quick presses can have no number until th
 Until a count is complete, it holds every face that the chapter uses, because releasing a face could change where lines break.
 If the fonts image cannot hold them all, the viewer stops the count, and the chapter's pages have no numbers.
 
-## Where a book was left
+## Saving the place
 
 The viewer saves the place where the page shown begins, and the settings if they changed:
 
@@ -490,7 +490,7 @@ The firmware clears the cache in a separate boot, so the trace of the measured r
 
 ## Its limits
 
-[Biblionaut's limits](limits.md#pages-and-the-menu) lists what a reader can notice.
+[Biblionaut's limits](limits.md#pages-and-the-menu) lists the limits that a reader can notice.
 These limits come from the viewer's design:
 
 - **Another chapter's first page** uses a slow half refresh on every device except the X4, even if the viewer prepared it ahead.

@@ -17,8 +17,8 @@
 namespace bn::firmware {
 
 // The responsiveness workload: opens a sample book, presses buttons as the
-// computer requests, and reports when it is done (docs/x4-responsiveness.md, What
-// runs on the device). If a function returns false, except Finished(), do not
+// computer requests, and reports when it is done (docs/x4-responsiveness.md,
+// Trials on the device). If a function returns false, except Finished(), do not
 // continue with the workload.
 //
 // The timer's task calls Sample(), which delivers the presses on time even during

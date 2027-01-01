@@ -17,7 +17,7 @@ struct ShapedGlyph {
   std::int32_t x = 0;
   std::int32_t y = 0;
   std::uint16_t cluster = 0;  // The byte of the word at which the glyph's characters begin.
-  std::int32_t advance = 0;   // Where the glyph ends, in whole pixels from the word's start.
+  std::int32_t advance = 0;   // The glyph's end, in whole pixels from the word's start.
 };
 
 // A word in a font of the shaper.

@@ -62,7 +62,7 @@ Flashing the check replaces the fonts image with the font files, so flash the fo
 
 `-DBN_RENDER_CHECK_SIZES=22;30;38` sets the sizes, and `-DBN_RENDER_CHECK_RUNS=check;writes` selects the runs:
 
-| Run | On a desktop | What it does |
+| Run | On a desktop | Action |
 |---|---|---|
 | `check` | no option | Draws ASCII in several passes, as described above |
 | `sets` | `--sets` | Draws ASCII and other Latin characters, in order and shuffled |
@@ -218,7 +218,7 @@ Only `BN-RUNS-SD-MENU` and the commands that begin with `BN-GLYPHS-RAM-SD` accep
 
 Most commands have a form that ends in `-SANS`, which sets the body text in sans (`kComparisons` in `app/firmware/main/glyph_trial.cpp`).
 
-| Command | Sample | What it tests |
+| Command | Sample | Test |
 |---|---|---|
 | `BN-FACES` | none | Ten faces against checksums from `bn-font` |
 | `BN-RUNS` | `runs`, `styles` | Three families, or every style, on one page |
@@ -502,7 +502,7 @@ The second test reads the Chinese book with the [font file for Chinese](fonts.md
 It needs `BN_SHAPING_CHECK`, and the path of that file in the environment variable `BN_CJK_PACK`.
 On an X4 the glyphs of a dense page may not fit, so there the test does not require ink for every word.
 
-### Which characters a fixed table covers
+### The coverage of a fixed table
 
 The `ReaderCoverage` tests of the same program count the pages of `corpus/` whose text a fixed table of measurements would cover.
 The tests compare the fixed table with a table chosen by frequency in the other collections (folders) of `corpus/`.

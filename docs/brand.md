@@ -37,7 +37,7 @@ To make a new logo match the others, follow these rules:
 
 ## Colors
 
-| Name | Value | Where it appears |
+| Name | Value | Use |
 |---|---|---|
 | Red | `#e8413e` | The first book |
 | Orange | `#f27b35` | The second book |

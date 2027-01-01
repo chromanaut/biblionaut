@@ -1351,7 +1351,7 @@ TEST_F(FaceMeasureTest, CountsEveryLineAWordCanBeBrokenIntoAsItIsDrawn) {
       }
     }
     const Measured measured = Pieces(word, cuts);
-    // Where each piece begins and ends.
+    // The boundaries of the pieces.
     std::vector<std::size_t> edges = {0};
     edges.insert(edges.end(), cuts.begin(), cuts.end());
     edges.push_back(length);

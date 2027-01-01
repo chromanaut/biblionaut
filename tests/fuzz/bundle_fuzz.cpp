@@ -421,7 +421,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   // The book's strings. The table stores each as a two-byte length and its
   // bytes, and the target reads each into a buffer that may be too small.
   const Bundle::Place strings = bundle.Table(BundleTable::kStrings);
-  std::uint64_t stringAt = 0;  // Where the next string's length is.
+  std::uint64_t stringAt = 0;  // The offset of the next string's length.
   bool past = false;           // Whether a length ran past the table's end.
   for (std::size_t which = 0; which < bn::epub::kBundleStrings; ++which) {
     std::uint64_t length = 0;

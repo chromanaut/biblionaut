@@ -194,7 +194,7 @@ class Uc82xx : public PlaneController {
   }
 
  private:
-  // ---- What each board's class supplies ----
+  // ---- Functions that each board's class supplies ----
 
   // Sets up the panel's SPI bus, unless it has already done so. The driver
   // calls this at every start.

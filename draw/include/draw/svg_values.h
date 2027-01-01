@@ -109,7 +109,7 @@ struct SvgBox {
 struct SvgFit {
   enum class Align : std::uint8_t { kMin, kMid, kMax };
 
-  // Where the box is on each axis if it does not fill the space.
+  // The alignment of the box on each axis, if it does not fill the space.
   Align x = Align::kMid;
   Align y = Align::kMid;
   // Whether to stretch the box to fill the space, and ignore its aspect ratio

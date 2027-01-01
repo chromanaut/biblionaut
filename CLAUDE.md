@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 It covers the rules, the commands, and the common pitfalls.
 Each piece's own document in `docs/` explains how that piece works.
 
-## What this is
+## Overview
 
 Biblionaut is EPUB reader firmware for small e-ink devices, written from scratch in C++23 with exceptions and RTTI disabled.
 Each row of this table is one firmware:
@@ -47,12 +47,12 @@ Where to start:
 
 | To work on | Read |
 |---|---|
-| The parts, what each may use, the loop | `docs/architecture.md` |
-| Building, flashing, how a firmware detects its device | `docs/building.md` |
+| The parts, their dependencies, and the loop | `docs/architecture.md` |
+| Building, flashing, and how a firmware detects its device | `docs/building.md` |
 | The devices Biblionaut runs on, their power, and their clocks | `docs/devices.md`, `docs/power.md`, `docs/battery-calibration.md`, `docs/wall-clock.md` |
 | The T5, the PaperS3, the Metalio E-Ink 4 Plus, the Eegoread A4, and the Metalio E-Ink 4, separate boards | `docs/t5.md`, `docs/papers3.md`, `docs/metalio4plus.md`, `docs/eegoreada4.md`, `docs/metalio4.md` |
 | The checks, CI, and the tools | `docs/checks.md`, `docs/tools.md`, `docs/fuzzing.md` |
-| How much a card, a book, or a page can hold, and what the reader sees past it | `docs/limits.md` |
+| The limits on a card, a book, and a page | `docs/limits.md` |
 | Storage, ZIP, decompression, XML, the package, the table of contents | `docs/storage.md`, `docs/zip.md`, `docs/inflater.md`, `docs/xml.md`, `docs/package.md`, `docs/toc.md` |
 | Style sheets and the styles each element resolves to | `docs/css.md`, `docs/css-cascade.md`, `docs/css-families.md`, `docs/document-sheets.md`, `docs/element-styles.md`, `docs/document-blocks.md` |
 | Importing a book, and the files on the card | `docs/book-importer.md`, `docs/chapter-import.md`, `docs/mark-composer.md`, `docs/text-caser.md`, `docs/memory-budgets.md`, `docs/bundle.md`, `docs/contents-index.md`, `docs/segment.md`, `docs/place-file.md`, `docs/settings.md` |
@@ -69,7 +69,7 @@ Where to start:
 | Traces, metrics, the diagnostic stream, crash reports | `docs/diagnostics.md`, `docs/turn-timing.md`, `docs/viewer-work-timing.md`, `docs/trace-summary.md`, `docs/memory-transitions.md`, `docs/trace-memory.md`, `docs/slow-turns.md`, `docs/x4-responsiveness.md` |
 | Scripted desktop reading workloads and their timing reports | `docs/desktop-workloads.md` |
 | The tour, which pages through the books by itself | `docs/book-tour.md` |
-| The real books the tests read, what they cost, and pages of them drawn | `docs/real-books.md`, `docs/costs.md`, `docs/drawn-pages.md` |
+| The real books that the tests read, their import and layout costs, and drawings of their pages | `docs/real-books.md`, `docs/costs.md`, `docs/drawn-pages.md` |
 | The name, the logos, and their colors | `docs/brand.md` |
 
 ## Writing
@@ -97,6 +97,8 @@ In all text, including commit messages:
   Repeat the noun where "it", "they", or "the one before" could mean two things.
 - **Name a thing before you call it "the"**: "This script checks `docs/README.md`", not "The tool checks the list".
 - **Begin with the subject**: "Only a device shows what the panel does", not "What the panel does, only a device shows".
+- **Name a thing with a noun, not a clause**, in headings, table labels, and comments: "The definitions of an SVG file", not "What an SVG file defines for later use", and "The entry's offset in the file", not "Where the entry begins in the file".
+  A heading can begin with "How" if its section explains a process.
 - **Tell the developer what to do**: "Remove a file from the list when you shorten it", not "A change that shortens a file removes it from the list".
 - Use the standard term for a thing: "allocates" and "frees", not "takes" and "lets go"; "logs", not "says"; "returns", "fails", "rejects", "caches".
 - Write full clauses rather than chains of participles: "a chapter that has not been imported yet", not "a chapter not imported yet".
@@ -165,7 +167,7 @@ Explain or fix every difference that you did not intend.
 
 | Test | Baseline | How to update the baseline |
 |---|---|---|
-| `e2e.Corpus`: what the chapters lack, and what the script did not compare | `corpus/NOT-COMPARED` | Edit the count's line |
+| `e2e.Corpus`: content missing from the chapters, and content that the script did not compare | `corpus/NOT-COMPARED` | Edit the count's line |
 | `e2e.CorpusCosts`: the cost of importing and paging (`docs/costs.md`) | `tests/corpus-costs.txt` | `tools/check-costs.py --rewrite` |
 | `e2e.DrawnPages`: pages and screens as a device draws them (`docs/drawn-pages.md`) | `tests/drawn-pages/` | `tools/check-drawn-pages.py --rewrite` |
 
@@ -259,7 +261,7 @@ The script keeps its inputs, failures, and logs in `.fuzz/`, which git ignores.
 **Flashing overwrites the firmware on the device, the bootloader included: do not flash unless asked.**
 
 - Flash a device by its name: `tools/idf --device x4 flash`.
-  `tools/device-port` finds the port by the MAC address in `~/.config/biblionaut/devices`, and `tools/device-port --list` shows what is attached (`docs/building.md`, Which device).
+  `tools/device-port` finds the port by the MAC address in `~/.config/biblionaut/devices`, and `tools/device-port --list` shows what is attached (`docs/building.md`, Selecting a device).
   While more than one device is attached, `tools/idf` refuses to flash, monitor, or erase without `--device` or `-p`.
 - Reset or flash a device only while its firmware is idle, never during a refresh, a tour, or a check.
   The reset can leave the panel's high voltages on (`docs/building.md`, When to reset or flash).
@@ -314,7 +316,7 @@ Each part is a library with its own include directory (`<part>/include/<part>/`,
   `reader::App` receives them in a `Services` struct (`app/include/app/app.h`).
   The entry points pass the hardware layer's implementations (`app::DefaultServices()`), and tests pass the fakes in `tests/support/`.
 - Put a new piece of the application in the lowest part that it can work in, which is `books` unless the piece needs `ui` or a setting.
-  `ui` holds what every screen is made with, such as menus and controls, so nothing in it may depend on a particular screen, a book, or a setting.
+  `ui` holds the building blocks of every screen, such as menus and controls, so nothing in it may depend on a particular screen, a book, or a setting.
   `settings` holds what the library and the book viewer both show or save.
 - `app`, `library`, `reader`, `trials`, `settings`, and `books` share the namespace `bn::reader`.
 - Never name a device check in `app`.

@@ -103,7 +103,7 @@ The folder `build\demo-card` also holds your reading positions and settings, so 
 
 #### If something goes wrong
 
-| Symptom | What to do |
+| Symptom | Solution |
 |---|---|
 | `cmake`, `cl`, or `ninja` is missing | Check the [installed components](#install-the-tools), then open a new Native Tools prompt. |
 | CMake reports a 32-bit compiler | Open the matching x64 or ARM64 prompt and repeat the configure command with `--fresh` after `cmake`. |
@@ -212,7 +212,7 @@ All rights reserved.
 ### Flash the firmware and fonts
 
 Connect the device over USB and run `tools/device-port --list`.
-Replace `PORT` in both commands with the serial port from the third column, or use a [device name](#which-device).
+Replace `PORT` in both commands with the serial port from the third column, or use a [device name](#selecting-a-device).
 
 ```sh
 tools/idf -p PORT -DBN_BOOK_VIEWER=ON flash
@@ -255,13 +255,13 @@ tools/idf build
 Without a [build option](#firmwares-that-check-one-thing), the firmware shows a test pattern.
 CMake keeps the options for viewers and checks in the build directory, so turn an option off explicitly: `tools/idf -DBN_BOOK_VIEWER=OFF build`.
 
-To flash this build and open the monitor, first [give the device a name](#which-device):
+To flash this build and open the monitor, first [give the device a name](#selecting-a-device):
 
 ```sh
 tools/idf --device x4 flash monitor
 ```
 
-`tools/idf` runs `idf.py` on `app/firmware` and passes its arguments through, except `--device` ([Which device](#which-device)) and `--board` ([Other boards](#other-boards)).
+`tools/idf` runs `idf.py` on `app/firmware` and passes its arguments through, except `--device` ([Selecting a device](#selecting-a-device)) and `--board` ([Other boards](#other-boards)).
 
 The firmware build also needs the computer's own C and C++ compilers, for a tool that makes the hyphenation table.
 It applies `app/firmware/fatfs.patch` to a private copy of FatFS for [faster directory writes](storage.md#creating-and-growing-directories).
@@ -289,7 +289,7 @@ These affect performance most:
   An import runs more code than the default instruction cache holds, and the larger caches cut the time of imports by about a quarter on an Eegoread A4.
 - **The ESP32-S3 does not run its code from PSRAM** (`CONFIG_SPIRAM_XIP_FROM_PSRAM`).
   The copy into PSRAM would lengthen every start, and a device with this chip switches off to sleep and starts again when it wakes.
-- **The bootloader does not verify the firmware after a power-on, and ESP-IDF does not test the PSRAM**, so that a device wakes sooner ([How a start is kept short](power.md#how-a-start-is-kept-short)).
+- **The bootloader does not verify the firmware after a power-on, and ESP-IDF does not test the PSRAM**, so that a device wakes sooner ([Startup time](power.md#startup-time)).
 
 ### The notices
 
@@ -309,7 +309,7 @@ Each firmware build also compares the license texts that the [About list](book-m
 If one differs, the build fails.
 Then run `tools/firmware-notices.py --shown BUILD`, read what changed, and commit it.
 
-### What flashing writes
+### Flashed partitions
 
 `flash` replaces the bootloader, the partition table, and the firmware.
 The partition table (`app/firmware/partitions.csv`) reserves nearly 2 MB for the firmware and the next 14 MB for the fonts partition.
@@ -330,7 +330,7 @@ An expander then keeps the voltages on until a firmware runs and finds the board
 No firmware runs while you flash the chip, so the voltages stay on for the whole flash.
 On the Eegoread A4 and A4 Lite, the panel's controller does not restart with the processor, and leaves its voltages on after it finishes the refresh.
 
-### Which device
+### Selecting a device
 
 One firmware runs on both the X4 and the X3, but their panel controllers interpret commands differently.
 
@@ -431,7 +431,7 @@ A watchdog reset makes the ROM read the pin again:
 
 A build option makes a firmware that checks one thing on a device, or that shows something other than the test pattern.
 
-| Option | What the firmware does | Described in |
+| Option | Effect | Described in |
 |---|---|---|
 | `-DBN_BOOK_CHECK=ON`, plus `-DBN_BOOK_CHECK_BRIEF=ON` for a brief run | Reads every book on the card, and reports the results and their cost | [Book check](book-check.md) |
 | `-DBN_STORAGE_CHECK=ON` | Reads and writes files on the card | [Storage](storage.md#the-storage-check) |

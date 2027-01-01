@@ -21,7 +21,7 @@ Three end-to-end tests use these books:
 
 - `e2e.Corpus` runs `tools/check-books.py`, which this document describes.
   It compares what the tools report about each book with Python's reading of the book.
-- `e2e.CorpusCosts` compares the work that a device does to import the books and lay them out with a baseline ([What the real books cost](costs.md)).
+- `e2e.CorpusCosts` compares the work that a device does to import the books and lay them out with a baseline ([Import and layout costs](costs.md)).
 - `e2e.DrawnPages` compares a few of their pages, drawn as a device draws them, with a baseline ([Drawn pages and screens](drawn-pages.md)).
 
 ## Running the script
@@ -55,7 +55,7 @@ bn-pages walked 61 of the chapters, in 121 pages of 2204 lines: it reached every
 The tools and Python agree about every book.
 ```
 
-## What the script compares
+## Comparisons
 
 Except for the pages, the script compares each tool with a second implementation in Python, which has none of the firmware's code.
 Most of these implementations are modules in `tests/e2e/reference/`, which the end-to-end tests use too.
@@ -118,7 +118,7 @@ The script therefore makes each bundle again with the memory of an X4, and lists
 An X4 cannot open those books.
 That is a limit of the device, so it does not make the script fail.
 
-## What the script cannot compare
+## Content that the script cannot compare
 
 A style sheet can hide a picture or a cell, and the importer then leaves it out of the chapter.
 Python's reading does not apply style sheets, so the script cannot distinguish hidden content from content that the importer lost.

@@ -49,7 +49,7 @@ inline constexpr std::uint16_t kZipDeflated = 8;  // Compressed with DEFLATE.
 // it in memory or in a file, and read the entry later without finding it again.
 // It stays valid until the ZIP file changes.
 struct ZipEntry {
-  std::uint32_t headerOffset = 0;    // Where the entry begins in the file.
+  std::uint32_t headerOffset = 0;    // The entry's offset in the file.
   std::uint32_t compressedSize = 0;  // The length of its data in the file.
   std::uint32_t size = 0;            // The length of its data once inflated.
   std::uint32_t crc32 = 0;           // The checksum of the inflated data.
@@ -116,7 +116,7 @@ class ZipArchive {
 
   // The progress of a search for one name. A new Search begins a search.
   struct Search {
-    std::uint32_t offset = 0;    // Where the next record to examine begins.
+    std::uint32_t offset = 0;    // The offset of the next record to examine.
     std::uint32_t index = 0;     // The number of that record in the directory.
     std::uint32_t examined = 0;  // How many records the search has examined.
   };
@@ -165,10 +165,10 @@ class ZipArchive {
   ZipStatus NameIs(std::uint32_t offset, std::string_view name) noexcept;
 
   core::BlockFile* file_ = nullptr;
-  std::uint32_t directoryOffset_ = 0;  // Where the directory begins in the file.
-  std::uint32_t directoryEnd_ = 0;     // Where the directory ends in the file.
+  std::uint32_t directoryOffset_ = 0;  // The directory's offset in the file.
+  std::uint32_t directoryEnd_ = 0;     // The offset of the directory's end.
   std::uint32_t entryCount_ = 0;
-  // Where the next search begins: after the last entry found.
+  // The offset at which the next search begins: after the last entry found.
   std::uint32_t searchOffset_ = 0;
   std::uint32_t searchIndex_ = 0;
 };

@@ -19,7 +19,7 @@ After `Package` has read a book, it provides:
   The package marks a document outside the main flow, such as a page of notes, with `linear="no"`.
 - **The ZIP entries** of the cover, the EPUB 3 table of contents (the *nav*), and the EPUB 2 table of contents (the *NCX*).
   `TocReader` reads the tables of contents ([The table of contents](toc.md)).
-- **The pictures**: how many of the manifest's files are JPEG, PNG, GIF, or SVG files, and the number of the picture at a given path (`PictureOf()`).
+- **The pictures**: the count of JPEG, PNG, GIF, and SVG files in the manifest, and the number of the picture at a given path (`PictureOf()`).
   `Package` numbers the pictures in the order of the manifest.
 
 ## How Package reads a book
@@ -78,7 +78,7 @@ If the manifest and the spine do not fit, `Package` rejects the book with `kNoMe
 After a read, `ForgetFiles()` makes `Package` stop using both blocks, so that the caller can use them for something else.
 `Package` keeps the values that it stores in the object itself, such as the title, the language, and the cover.
 If the caller needs to look up paths after that, it must first copy their hashes with `CopyPathHashes()`.
-`BookBundler` does this for the bundle, the file on the card that holds the imported book ([Where a path leads](chapter-import.md#where-a-path-leads)).
+`BookBundler` does this for the bundle, the file on the card that holds the imported book ([Resolving a path](chapter-import.md#resolving-a-path)).
 
 `Package` cannot detect two different names that have the same hash, and would mistake one for the other.
 For a book of a thousand files, the probability is below one in a hundred million.
@@ -111,7 +111,7 @@ If the manifest gives an unknown media type, the kind is `other` even if the nam
 If a fault stops the read, `Status()` describes the fault (`PackageStatus`), and the spine is empty.
 The spine is also empty until the last step, so that a caller cannot use a part of a book by mistake.
 
-## Which file is the cover
+## Finding the cover
 
 EPUB 2 and EPUB 3 identify the cover in different ways, and some books follow neither.
 `Package` therefore looks for four clues (`CoverClue`), the strongest first:

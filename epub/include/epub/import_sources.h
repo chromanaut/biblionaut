@@ -79,8 +79,8 @@ inline constexpr std::uint16_t kNoChapterNumber = 0xFFFF;
 // The table holds the hash of each chapter's path, and then the hash of each
 // picture's path (Package::CopyPathHashes()). After the hashes, it holds a bit
 // for each chapter, which is set if the chapter is not linear. The first
-// chapter has the lowest bit of the first byte. docs/chapter-import.md (Where a
-// path leads) explains the design.
+// chapter has the lowest bit of the first byte. docs/chapter-import.md
+// (Resolving a path) explains the design.
 //
 // Only one task may use a BookPaths.
 class BookPaths final : public BookChapters {

@@ -12,7 +12,7 @@ The X4 shows the same engraving in 14 seconds.
 
 `DrawingMaker` makes the larger drawings in a book this way ([Making a drawing](svg.md#making-a-drawing)), and so does the [drawing viewer](drawing-viewer.md).
 
-## What the writer records
+## The contents of a recording
 
 `Begin()` divides the picture into *bands*, strips of equal height, except that the last band may be shorter.
 The writer records each line once for every band that the line crosses.

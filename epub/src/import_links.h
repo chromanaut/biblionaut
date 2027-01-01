@@ -24,7 +24,7 @@ bool FindHref(const XmlAttributes& attributes, std::string_view& value) noexcept
 // a link.
 bool LinkHref(const XmlAttributes& attributes, std::string_view& href) noexcept;
 
-// Where a link leads.
+// The target of a link.
 struct LinkTarget {
   LinkKind kind = LinkKind::kOutside;
   bool placeTooLong = false;  // The place's name did not fit, so the link leads to the chapter's start.

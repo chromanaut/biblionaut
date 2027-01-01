@@ -10,7 +10,7 @@ So a page of controls acts on each event immediately, and the screen draws the p
 
 These classes share the work:
 
-| Class | What it does |
+| Class | Responsibility |
 |---|---|
 | `ui::ControlPage` (`ui/controls.h`) | Changes the values of the controls, and moves the mark |
 | `ui::ControlSession` (`ui/control_session.h`) | Opens a page, draws it, and passes it the reader's presses and touches |
@@ -62,7 +62,7 @@ A page can have a sample paragraph below its rows, which shows the effect of the
 The drawer places as many of its lines as fit.
 It omits a control's row that does not fit on the page.
 
-`DrawRows()` returns the positions of the rows and the tracks (`PartSpots`, [Where a finger acts](page-parts.md#where-a-finger-acts)).
+`DrawRows()` returns the positions of the rows and the tracks (`PartSpots`, [Touch areas](page-parts.md#touch-areas)).
 `ControlPage::Finger()` uses them to find the control under a finger, and its value.
 
 ## A page of controls on a screen

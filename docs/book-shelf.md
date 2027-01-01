@@ -8,7 +8,7 @@ A book consists of two files on the card: the EPUB in `/books`, and the [bundle]
 The shelf opens the bundle, and checks whether it still belongs to the EPUB.
 If not, the viewer makes the bundle again with the [shelf importer](shelf-importer.md).
 
-## What it does
+## Responsibilities
 
 ### Listing the books
 
@@ -86,7 +86,7 @@ Before the viewer tries again, it calls `MendFile()`, which opens the file again
 
 ### Keeping the place
 
-The shelf saves one place for each book, in a file in `/.biblionaut/places` with the name of the book's bundle ([Where a book was left](place-file.md)).
+The shelf saves one place for each book, in a file in `/.biblionaut/places` with the name of the book's bundle ([Saved places](place-file.md)).
 
 `ReadPlace()` reads it when a book opens.
 The book opens at its start if the place belongs to another EPUB or to a chapter that the bundle does not have.
@@ -94,7 +94,7 @@ The book also opens at its start if the card fails two reads of the file.
 The file may still hold a good place in that case, so the shelf does not overwrite it until the reader turns to another page.
 
 `KeepPlace()` records the place of the page shown in memory, and `SavePlace()` writes it if it differs from the saved place.
-The viewer decides when to save ([Where a book was left](book-viewer.md#where-a-book-was-left)).
+The viewer decides when to save ([Saving the place](book-viewer.md#saving-the-place)).
 After a failed write, the shelf tries again at the next `SavePlace()`, and makes at most `kMostPlaceTries` attempts for one place.
 Opening another book discards a place that is not saved, so the viewer saves it first.
 

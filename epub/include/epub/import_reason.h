@@ -3,11 +3,11 @@
 #include <cstddef>
 #include <cstdint>
 
-// Why the importer cut a chapter short or refused it (epub/chapter_import.h). A
-// chapter's record in the bundle stores the reason as a number
-// (BundleChapter::reason, epub/bundle.h). This header includes no other header
-// of the project, so that code can report a record's reason without including
-// the importer.
+// The reason that the importer cut a chapter short or refused it
+// (epub/chapter_import.h). A chapter's record in the bundle stores the reason
+// as a number (BundleChapter::reason, epub/bundle.h). This header includes no
+// other header of the project, so that code can report a record's reason
+// without including the importer.
 
 namespace bn::epub {
 

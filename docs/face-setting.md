@@ -193,7 +193,7 @@ Books space the letters of titles and capitals (`letter-spacing: 0.12em`), or mo
 List markers and drop caps have no letter spacing.
 The importer also removes letter spacing from the ornaments at the start of a block ([Importing a chapter](chapter-import.md#how-text-is-styled)).
 
-## What hyphens cost
+## The cost of a hyphen
 
 The [line breaker](line-breaker.md) charges each line the square of the gap at its end.
 A hyphen must cost something too, or the breaker would divide a word whenever that makes a gap smaller.

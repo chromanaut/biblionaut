@@ -67,7 +67,7 @@ class Reading:
     passed: int = 0
     scans: int = 0
     junk: int = 0
-    header_bytes: int = 0  # Where the header ends in the file.
+    header_bytes: int = 0  # The offset of the header's end in the file.
     frame: Header | None = None  # The whole frame header, after it is read.
     # For a progressive JPEG read by every scan: the scans decoded, and the
     # scans left out although they hold Y.
@@ -254,7 +254,7 @@ class Bits:
 @dataclass
 class Scan:
     """One scan of a progressive JPEG that is read by every scan."""
-    pos: int  # Where its coded data begins.
+    pos: int  # The offset of its coded data.
     chosen: list[int]  # Its components.
     start: int
     end: int

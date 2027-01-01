@@ -53,7 +53,7 @@ It does not pass the parts to the hyphenator.
 The caller passes an inline picture as one byte in a special style, which contains the picture's width (`PictureStyle()`).
 The setter treats the byte as a letter, so a picture beside letters is part of their word.
 
-### Where a line may end inside a word
+### Line breaks inside a word
 
 | Place | The line shows | Cost |
 |---|---|---|

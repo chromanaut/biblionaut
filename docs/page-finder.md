@@ -27,16 +27,16 @@ The finder then finds the id in the chapter, and uses its place.
 If the id is after all of the chapter's text, the finder returns the chapter's last page.
 If the chapter does not have the id, the finder logs this, and uses the goal's own place.
 
-`GoWhereLeft()` finds the page where the reader left the book ([Where a book was left](place-file.md)).
+`GoWhereLeft()` finds the page where the reader left the book ([Saved places](place-file.md)).
 If the importer has remade the bundle under other text rules, the finder looks for the place by its position in the source document.
 
-## Which chapter
+## Finding the chapter
 
 The finder searches through the book's documents in the goal's direction:
 
 - **It skips a document with nothing to show**: an empty one, or one that is not a chapter.
   The next page after a chapter's last page is therefore the first page of the next chapter that has something to show.
-  `PageFinder::HoldsOf()` states this rule, and [`ImportAheadChooser`](import-ahead-chooser.md#which-chapter) uses it too.
+  `PageFinder::HoldsOf()` states this rule, and [`ImportAheadChooser`](import-ahead-chooser.md#choosing-a-chapter) uses it too.
 - **It stops at a chapter that is not imported** (`kNotImported`).
   The viewer imports the chapter and calls `Again()`, which continues the same search.
 - **It stops at a chapter that the importer refused** (`kRefused`).
@@ -69,7 +69,7 @@ The finder shows a page of a start only if the page ends before the start does.
 The pager stops at the first line that does not fit, so this page has the same lines as in the whole chapter.
 Otherwise, the finder returns `kNotImported`, and `StartWanted()` then requests the whole chapter.
 The finder does the same if the start does not have the id, or if the place where the reader left the book is after the start.
-The viewer itself calls `NeedsWhole()` if it cannot find the end of a [footnote](footnotes.md#where-a-note-ends) in the start.
+The viewer itself calls `NeedsWhole()` if it cannot find the end of a [footnote](footnotes.md#the-end-of-a-note) in the start.
 
 While only a start is open, the finder lays out ahead only pages that end before the start does.
 It does not count the pages of a start, and `CountKey()` returns no [pagination key](pagination-key.md) for it.

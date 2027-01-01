@@ -17,7 +17,7 @@ The first entry points to the start of the first file, and the second points to 
 
 The chapter buttons move between documents, not between sections, and the [book percentage](book-progress.md) does not use the sections.
 
-## Which pages belong to a section
+## The pages of a section
 
 The page number uses the same entry as [the title](page-chrome.md#the-title-of-a-pages-part).
 `ChapterTitles::SectionAt()` returns the section of the page's first line.

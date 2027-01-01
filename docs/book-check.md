@@ -32,7 +32,7 @@ A brief run takes seconds instead of minutes, because it reads no book to its en
 It also does not find style sheets, because the check would have to read the head of every document.
 On the desktop, set `BN_BOOK_CHECK_BRIEF` as well as `BN_BOOK_CHECK`.
 
-## What the check does
+## Procedure
 
 The check first times a checksum of 256 KB in memory, so that you can work out how much of the other times is checksumming.
 Then it reads each book in two parts.
@@ -105,7 +105,7 @@ It includes the check's own work of counting and checksumming the parser's event
 Some figures need an explanation:
 
 - **`sheets given`** counts a sheet once for each document that uses it, and **`read`** counts it once for the book.
-- **`opened`** is how often the check opened the book's file: twice for each part, because it reads the ZIP directory through one open file and the entries through another.
+- **`opened`** is the number of times that the check opened the book's file: twice for each part, because it reads the ZIP directory through one open file and the entries through another.
   To open a file, the card's driver reads past the names listed before the file in its folder, so the line also reports the file's position in that listing.
 - **`places`** can have fewer reads than places, because two places of a small file can be in the same block.
 - **`the longest step`** shows whether the calls are short enough for an application.

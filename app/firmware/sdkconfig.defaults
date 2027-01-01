@@ -11,8 +11,8 @@ CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
 
 # After a power-on, the bootloader starts the firmware without first reading all
 # of it to verify it. Most devices power on at each wake on battery, so this
-# shortens the wake (docs/power.md, How a start is kept short). After a crash or a
-# restart, the bootloader still verifies the firmware.
+# shortens the wake (docs/power.md, Startup time). After a crash or a restart,
+# the bootloader still verifies the firmware.
 CONFIG_BOOTLOADER_SKIP_VALIDATE_ON_POWER_ON=y
 
 # The console uses the chip's built-in USB Serial/JTAG port.

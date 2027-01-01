@@ -114,7 +114,7 @@ def made_up_book(path: Path, seed: int) -> None:
     write_book(path, documents, [name for name, _ in documents])
 
 
-# ---- What the check and bn-lines report ----
+# ---- The reports of the check and of bn-lines ----
 
 def run_layout_check(app: Path, trace_tool: Path, card: Path, capture: Path) -> list[str]:
     """Runs the check, for longer each time, until it has logged its last line."""

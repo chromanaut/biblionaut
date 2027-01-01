@@ -15,8 +15,8 @@
 # --device NAME selects the device for a command that reaches one (flashing,
 # erasing, the monitor). tools/device-port finds its port. -p PORT or ESPPORT
 # selects a port directly. Without any of these, the command goes to the only
-# attached device. This script rejects the command (docs/building.md, Which
-# device):
+# attached device. This script rejects the command (docs/building.md,
+# Selecting a device):
 #
 #   - if nothing selects a device, and several devices are attached or
 #     device-port cannot list them;

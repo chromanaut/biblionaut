@@ -9,7 +9,7 @@ namespace bn::ui {
 
 // The touch areas of a page's parts (ui/page_parts.h), in the page's pixels.
 // PageParts adds the areas of each part as it draws the part.
-// docs/page-parts.md (Where a finger acts) lists them.
+// docs/page-parts.md (Touch areas) lists them.
 //
 // The rows are separate from the other areas, because each row extends across
 // the whole page and can have a slider.

@@ -608,8 +608,8 @@ void ParagraphSetter::NextCut(std::size_t from, std::size_t& end, std::size_t& n
     if (past > stop) {
       break;
     }
-    // docs/paragraph-setter.md (Where a line may end inside a word) gives the
-    // reasons for these conditions.
+    // docs/paragraph-setter.md (Line breaks inside a word) gives the reasons
+    // for these conditions.
     const bool minusBeforeFigure = dash == 1 && past < wordSize_ && word[past] >= '0' && word[past] <= '9';
     const std::string_view rest = core::Part(word, past, wordSize_);
     const bool follows = past < wordSize_ && DashAt(rest) == 0 && !JoinerAt(rest) && ClosingAt(rest) == 0;

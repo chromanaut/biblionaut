@@ -107,7 +107,7 @@ If its pictures are hidden, the stack also reports no line along its borders.
 Any opacity above zero shows the content in full.
 An element whose text is hidden this way generates no quotation marks, but its quotes still count toward the nesting of quotations.
 
-### What the stack does not hide
+### Unsupported ways to hide text
 
 A book can hide text in ways that the stack does not recognize, and the page then shows the text:
 

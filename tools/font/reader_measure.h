@@ -47,8 +47,8 @@ class ReaderMeasure final : public layout::TextMeasure {
   explicit ReaderMeasure(const draw::FacePlan& plan, std::size_t heapPsramBytes = 0) noexcept;
   std::size_t Slots() const noexcept { return extra_ ? kMore + 1 : 1; }
 
-  // Why a paragraph has to use the installed face: the first reason that
-  // applies.
+  // The first reason that a paragraph has to use the installed face, or
+  // kEligible.
   enum class Eligibility : std::uint8_t {
     kEligible,
     kEmpty,

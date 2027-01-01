@@ -322,8 +322,8 @@ class PagePictures final : public draw::PictureRows {
     std::uint32_t scans = 0;
     std::uint32_t scansLeftOut = 0;
     Drawn drawn;
-    // Where a box is in the file of pictures, and how far PagePictures had read
-    // it when the glyph panel last moved on to another box.
+    // The picture's offset in the cache's file, and the number of rows that
+    // PagePictures had read when the glyph panel last moved on to another box.
     draw::PictureCache::Mark mark;
   };
 

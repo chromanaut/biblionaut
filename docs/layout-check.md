@@ -33,7 +33,7 @@ To time another table, put it at `/layout/hyphenation.bnhy` on the card, in the 
 The check uses that table regardless of the language that the table names.
 If the check cannot use the table on the card, it logs why, and uses the built-in table.
 
-## What the check does
+## Procedure
 
 1. **The face.**
    It measures 64 KB of text in memory with the made-up face (`layout/made_up_face.h`), which it uses for all the text.

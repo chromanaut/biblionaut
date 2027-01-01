@@ -4,7 +4,7 @@ New to Biblionaut?
 [Try Biblionaut on your desktop](../README.md#try-it-on-your-desktop), [install it on an X4 or X3](building.md#install-the-reader-on-an-x4-or-x3), or learn [its controls](book-viewer.md#controls).
 To change the code, start with the [architecture](architecture.md) and the [local checks](checks.md#run-checks-locally).
 
-Each guide covers one part of Biblionaut: what it does, what it cannot do and why, and how to run its tool or check.
+Each guide explains the purpose, the design, and the limits of one part of Biblionaut, and how to run its tool or check.
 The example output in a guide comes from one run, so your timings, counts, and checksums can differ.
 
 ## Reading
@@ -19,7 +19,7 @@ How to read books with Biblionaut, and how it lays out, draws, and turns pages.
 - [Contents, text settings, lighting, and sleep options](book-menu.md)
 - [The table of contents in the book's menu](menu-contents.md)
 - [Saved settings](settings.md)
-- [Reading positions](place-file.md)
+- [Saved places](place-file.md)
 - [Reading limits and error messages](limits.md)
 
 ### Typography, layout, and pagination

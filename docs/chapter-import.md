@@ -131,14 +131,14 @@ It leaves out everything else in the drawing, and counts the drawing if it has t
 For each picture, the importer records:
 
 - **The picture's number in the book.**
-  The importer resolves the address to a path in the book, and the caller's `BookPictures` returns the number ([Where a path leads](#where-a-path-leads)).
+  The importer resolves the address to a path in the book, and the caller's `BookPictures` returns the number ([Resolving a path](#resolving-a-path)).
   A picture outside the book, or one that the package does not list, has the number `kSegmentNoPicture`.
 - **The declared size**, from the style sheets or the `style` attribute, and otherwise from the `width` and `height` attributes.
 - **The size in pixels**, from the picture's file.
   `BookPictures` opens the file, and a `core::PictureSizer` reads the size ([Pictures](pictures.md#a-pictures-size)).
   The importer does this after the end of the document, so that it has only one file of the book open at a time.
 - **The alternative text** (`alt`), at most `kSegmentMostName` bytes.
-- **Whether the picture stands alone**, in a separate block of the picture kind, or is inline.
+- **The placement**: inline, or alone in a separate block of the picture kind.
 
 ### Pictures that stand alone
 
@@ -165,23 +165,23 @@ The [pager](chapter-pager.md) puts a large inline picture on a separate line.
 The `id` of an element, or the `name` of an `a` without an `id`, becomes an anchor at the place where the element opens.
 Between two blocks, the place is the start of the next block.
 
-If the importer reads an id while it [holds back](#what-the-importer-holds-back) the first characters or the first picture of a block, the anchor is at the start of that block.
+If the importer reads an id while it [holds back](#deferred-content) the first characters or the first picture of a block, the anchor is at the start of that block.
 If a picture is alone on a later line of its block, an id on the picture is at the end of the text before it, because the importer reads the id before it knows that the picture is alone.
 
 ## Links
 
 A link is an `a` with an `href` or an `xlink:href` that is not empty.
 
-- **Where it begins and ends.**
+- **The start and the end.**
   A link begins at the first text or picture in its element, after any white space.
   It ends with its element, or with the block in which it began, so a link around two paragraphs is a link only in the first.
-- **Where it leads.**
-  The importer resolves the `href` to a path in the book, and the caller's `BookChapters` returns the chapter ([Where a path leads](#where-a-path-leads)).
+- **The target.**
+  The importer resolves the `href` to a path in the book, and the caller's `BookChapters` returns the chapter ([Resolving a path](#resolving-a-path)).
   The fragment after the `#` names the place in the chapter.
   If the fragment is longer than `kSegmentMostName` bytes, the importer counts it as left out, and the link leads to the chapter's start.
   An `href` that names no file (`#n1`) leads to the document itself.
   If the `href` leads to anything that is not a chapter, the link leads out of the book, and the segment does not record the target.
-- **Whether it is a note reference.**
+- **Note references and backlinks.**
   A link is a note reference if its `epub:type` contains `noteref` or its `role` contains `doc-noteref`.
   Many books do not declare their note references.
   The importer therefore also infers one if the link's first text is raised, as in a `sup`, or if the spine marks the target chapter as not linear (`linear="no"`).
@@ -190,7 +190,7 @@ A link is an `a` with an `href` or an `xlink:href` that is not empty.
 The importer also marks each block of a note's text (`kBreakNote`), and the first block of each note (`kBreakNoteStart`) ([Footnotes](footnotes.md)).
 The note's text stays where the book puts it.
 
-## Where a path leads
+## Resolving a path
 
 `BookPaths` (`epub/import_sources.h`) finds the chapter or the picture at a path, and returns the same number as the book's [package](package.md).
 It reads a table in the [bundle](bundle.md#making-a-bundle-from-a-book), so an import needs neither the package nor its memory.
@@ -222,20 +222,20 @@ In the third way, the picture stays a separate block if it is in a link, if eith
 The block records how many of its first characters are the drop cap (`kBreakDropped`).
 A letter here is Latin, Greek, or Cyrillic (`IsLetter()`), or a digit if a `::first-letter` rule applies.
 
-## What the importer holds back
+## Deferred content
 
 The importer can sometimes decide how to write a block's first characters, or a picture, only after it has read what follows.
 It then holds them, and records what it waits for (`Waiting`):
 
-| State | Where | What it holds | What it waits for |
+| State | Position | Holds | Waits for |
 |---|---|---|---|
 | `kLetter` | In a block with a `::first-letter` rule | The quotation marks before the letter | The letter |
 | `kFloated` | In a block that begins with floated text | The characters or the picture of that text | The end of the floated text |
 | `kAlone` | In a paragraph or a heading | Nothing, or the picture that begins it | Anything else in the block |
 | `kNextBlock` | Between two blocks | The picture that was all of a floated block | The next block |
-| `kRestOfLine` | In a paragraph or a heading, on a line after its first | The picture that begins the line | What follows the picture on the line |
+| `kRestOfLine` | In a paragraph or a heading, on a line after its first | The picture that begins the line | The next content on the line |
 
-## Where a block begins
+## The place of a block
 
 Each block records its place in the document: the offset of the last tag before its first text.
 The book viewer uses this offset to find the [saved place](place-file.md) after a change to the importer.
@@ -268,7 +268,7 @@ The importer imports the whole chapter in these cases:
 
 If the block at which the importer would stop is in a table, the importer stops after the table, because the pager needs the whole table to lay out any of it.
 
-## What goes wrong
+## Failures
 
 - If the importer cannot read or parse the document to its end, it keeps what came before the failure, and the chapter is **cut short** (`kCutShort`).
 - If the importer cannot open the document, or the failure comes before the first block, the chapter is **refused** (`kRefused`), and has no segment.
@@ -293,8 +293,8 @@ The caller does not import a spine item whose file is missing, or that is not a 
 The import itself fails only if storage fails, or if the segment would not fit in a file.
 Nothing that the importer writes is part of the bundle until the caller commits the chapter.
 
-**What the importer leaves out.**
-The chapter's record has a single count of what the importer leaves out: everything that exceeds a [limit](limits.md#a-chapter), the unknown character names, and the drawings.
+**Omitted content.**
+The chapter's record has a single count of the content that the importer leaves out: everything that exceeds a [limit](limits.md#a-chapter), unknown character names, and drawings.
 
 ### The versions
 
@@ -308,7 +308,7 @@ When you change what the importer writes but not the format of the bytes, raise 
 
 When the reader next opens a book whose bundle has another value of either number, the book viewer builds the bundle again from the EPUB ([The book shelf](book-shelf.md)).
 
-## What it costs
+## Cost
 
 **Memory.**
 The caller provides `ChapterImporter::kWorkBytes`, about 26 KB, most of it for the segment writer.

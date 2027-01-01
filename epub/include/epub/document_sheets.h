@@ -352,9 +352,9 @@ class DocumentSheets final : private XmlHandler, private CssHandler {
   std::size_t styleUsed_ = 0;   // The bytes of style_ in use.
   std::size_t styleDepth_ = 0;  // How many elements are open, from the current `<style>` on.
   bool styleTaken_ = false;     // Whether the current `<style>` applies.
-  std::size_t styleBegan_ = 0;  // Where the text of the current `<style>` begins.
+  std::size_t styleBegan_ = 0;  // The offset of the current `<style>`'s text.
   bool styleFits_ = true;       // Whether that text fits.
-  std::size_t styleAt_ = 0;     // Where the next text to read begins.
+  std::size_t styleAt_ = 0;     // The offset of the next text to read.
   bool styleReading_ = false;   // Whether the CSS reader is reading a text.
   core::MemoryByteSource styleSource_{{}};
   // The sheet of the document's own rules.

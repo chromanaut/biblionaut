@@ -1,9 +1,9 @@
-# Where a book was left
+# Saved places
 
 When someone opens a book again, the [book viewer](book-viewer.md) shows the page at which they left it.
 `PlaceFile` (`epub/place_file.h`) saves that place on the card, in a separate file for each book.
 
-## What a place is
+## The definition of a place
 
 A place is a block of a chapter, such as a paragraph, and a number of characters into that block.
 It is where the page shown begins.
@@ -19,7 +19,7 @@ So the file records enough to find the place in any bundle of the same book:
 - **The text rules** under which the importer made the bundle (`BundleBook::textRules`).
 - **The chapter**: the document's index in the book's spine, which is the same in every bundle of the book.
 - **The block, and the number of characters into it.**
-- **The source position**: where the block began in the chapter's XHTML document, from the segment's index ([Segments](segment.md)).
+- **The source position**: the block's offset in the chapter's XHTML document, from the segment's index ([Segments](segment.md)).
 
 A bundle made under the same text rules has the same blocks, so `PlaceUnderItsRules()` returns the saved block.
 For a bundle made under other rules, the caller searches the chapter for the source position (`SegmentReader::FindSource()`), and `PlaceFromSource()` converts the result to a place:

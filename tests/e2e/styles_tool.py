@@ -25,7 +25,7 @@ from reference.css import checksum, known_families  # noqa: E402
 from reference.styles import styles_lines  # noqa: E402
 from support import Failure, expect  # noqa: E402
 
-# ---- What the test makes.
+# ---- The style sheet and the document.
 
 SHEET = rb"""html { font-size: 110%; margin: 1em; padding: 0 } body { margin: 0 5% 2em; padding: 1px; line-height: 1.4 }
 h1 { font-size: 2.5rem; margin: 2em 0 1em; text-align: center; page-break-before: always; page-break-after: auto }

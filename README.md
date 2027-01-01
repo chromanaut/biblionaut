@@ -25,7 +25,7 @@
   <sub><a href="docs/drawn-pages.md#readme-previews">X4 previews</a> of <i>Alice’s Adventures in Wonderland</i> and the Text menu.</sub>
 </p>
 
-## What it does
+## Features
 
 <table>
   <tr>
@@ -66,7 +66,7 @@
   </tr>
 </table>
 
-### What to know first
+### Before you begin
 
 Biblionaut is in development, and there is no ready-made download yet.
 To install it, you build the firmware and its fonts yourself.
@@ -77,7 +77,7 @@ To install it, you build the firmware and its fonts yourself.
   The default fonts omit Chinese, Japanese, and Korean.
 - It leaves out some SVG illustrations, and the text inside others.
 
-[Reading limits](docs/limits.md#the-limits-that-show-most) has the details.
+[Reading limits](docs/limits.md#the-most-visible-limits) has the details.
 
 ## Try it on your desktop
 
@@ -117,7 +117,7 @@ See [the book viewer](docs/book-viewer.md) for controls and troubleshooting.
 
 ## Device support
 
-| Device | What to check before building |
+| Device | Before you build |
 |---|---|
 | [Xteink X4](docs/devices.md#the-x4) | The original ESP32-C3 model only. The X4 Classic and Pro need different firmware. |
 | [Xteink X3](docs/devices.md#the-x3) | Shares the X4 firmware. Supports the UC8253 panel controller, but lacks sleep support. |

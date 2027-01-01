@@ -19,8 +19,8 @@ from . import css
 from .styles import BITS, BULLETED, NUMBERED, Styles, Text, as_part, book, length_text
 
 BLANK = " \t\n\r\f"
-# These elements end a line or mark where a line may end. Whatever `display` a
-# book sets for them, they are not blocks, list items, or floated.
+# These elements end a line or mark where a line may end. They are never blocks,
+# list items, or floated, even if a book sets another `display` for them.
 BREAKS = {"br", "wbr"}
 KINDS = ("paragraphs", "headings", "list_items", "rules", "cells")
 KIND_NAMES = ("paragraph", "heading", "list-item", "rule", "table-cell")

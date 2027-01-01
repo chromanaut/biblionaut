@@ -21,7 +21,7 @@ If the application [switches the device off because its battery is empty](power.
 
 The cover can take many turns, so the viewer calls `Step()` in each turn:
 
-1. `CoverSearch` looks for the cover in the bundle's records of pictures, a few records in each step ([Covers in the library](library-cover.md#where-it-comes-from)).
+1. `CoverSearch` looks for the cover in the bundle's records of pictures, a few records in each step ([Covers in the library](library-cover.md#the-source-of-a-cover)).
 2. The drawer places the line at the bottom of the page.
 3. [`PagePictures`](page-pictures.md) makes the cover.
 

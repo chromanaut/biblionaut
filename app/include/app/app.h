@@ -67,7 +67,7 @@ struct Services {
   // has no row for an empty text.
   const char* deviceName = "";
   const char* serialNumber = "";
-  // Why this run began. Start() sends it in the stream's hello.
+  // The cause of this start. Start() sends it in the stream's hello.
   core::StartCause startCause = core::StartCause::kUnknown;
   // More detail about the start from the hardware (hw::StartDetail()). Start()
   // logs it, unless it is empty.

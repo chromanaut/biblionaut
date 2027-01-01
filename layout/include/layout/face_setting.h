@@ -28,7 +28,7 @@ std::uint32_t GapCost(std::uint16_t thousandths, std::uint16_t size) noexcept;
 // How a block's lines are aligned.
 enum class LineAlign : std::uint8_t { kLeft = 0, kRight, kCentre, kJustified };
 
-// Where a block's lines go on a page, in pixels.
+// The position of a block's lines on a page, in pixels.
 struct BlockPlace {
   // The left edge and the width of the first line, and of every later line. The
   // edge is measured from the left edge of the page's text.
@@ -55,8 +55,8 @@ struct ListMarker {
   std::array<char, kMostMarkerBytes> bytes{};
   std::uint8_t size = 0;
   std::uint16_t style = 0;
-  // Where the pen begins, in pixels from the left edge of the page's text, and
-  // how far it advances. `pen` is negative if the marker begins in the margin.
+  // The pen's start, in pixels from the left edge of the page's text, and its
+  // advance. `pen` is negative if the marker begins in the margin.
   std::int32_t pen = 0;
   std::uint16_t advance = 0;
   // The size of the shape, and its top left corner relative to the pen and the

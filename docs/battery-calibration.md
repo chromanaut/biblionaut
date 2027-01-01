@@ -1,6 +1,6 @@
 # Calibrating the battery gauges
 
-Every device shows the charge left in its battery, as a percentage ([Power](power.md#how-much-charge-is-left)).
+Every device shows the charge left in its battery, as a percentage ([Power](power.md#battery-level)).
 To calculate the percentage, each device's port has a model of its battery (`core::BatteryModel`, in `hw/*/power.cpp`).
 The model states the charge that a full battery gives until its voltage is 3,400 mV, and the voltage at each tenth of that charge.
 Only the T5's model was measured on the device.
@@ -28,7 +28,7 @@ Each model's voltage at each tenth of the charge, in millivolts (`millivoltsAtTe
 | PaperS3 and Eegoread | 3400 | 3645 | 3720 | 3755 | 3775 | 3805 | 3855 | 3905 | 3965 | 4045 | 4130 |
 | Both Metalios | 3400 | 3580 | 3665 | 3725 | 3765 | 3810 | 3870 | 3950 | 4050 | 4190 | 4370 |
 
-## Where the models come from
+## The source of each model
 
 `THIRD_PARTY.md` lists the published sources.
 
@@ -60,7 +60,7 @@ This firmware does not set the voltage in either charger.
 If a charger loses the maker's setting, it charges to a lower voltage, and the table is then too high ([The end of a charge](#2-the-end-of-a-charge)).
 The E-Ink 4 has a smaller battery, for which this project has found no table.
 
-## How far off an estimate can be
+## The accuracy of an estimate
 
 Two batteries that charge to the same voltage can have very different curves.
 At 3,750 mV, the T5's measured model gives 67%, and the PaperS3's estimate 29%.
@@ -78,11 +78,11 @@ The X4 and the PaperS3 therefore need a measured table the most.
 
 ## The tests, in order
 
-| Test | Devices | How long | Result |
+| Test | Devices | Duration | Result |
 |---|---|---|---|
 | [1. Switching off](#1-switching-off) | E-Ink 4, E-Ink 4 Plus | 5 minutes | You can leave a run alone |
 | [2. The end of a charge](#2-the-end-of-a-charge) | All but the T5, where it works | One charge | The firmware detects a full battery |
-| [3. The full discharge](#3-the-full-discharge) | All | [10 hours to 2 days](#how-long-a-discharge-takes) | The model |
+| [3. The full discharge](#3-the-full-discharge) | All | [10 hours to 2 days](#the-duration-of-a-discharge) | The model |
 | [4. Checking the new model](#4-checking-the-new-model) | All | A second discharge | The remaining error |
 
 All four use the [power check](power.md#keeping-a-record-of-the-battery), which keeps the device awake and writes a line a minute to a new file in `/biblionaut-power` on the card.
@@ -100,7 +100,7 @@ tools/idf --board metalio4 -B "$PWD/build/fw-metalio4-power" \
 
 The first command is for the X4 and the X3.
 The second is for the E-Ink 4; for another board, replace `metalio4` with `t5`, `papers3`, `metalio4plus`, or `eegoreada4`.
-To flash the check, add `--device NAME` before those options and `flash` after `build` ([Which device](building.md#which-device)).
+To flash the check, add `--device NAME` before those options and `flash` after `build` ([Selecting a device](building.md#selecting-a-device)).
 Flash the usual firmware again after the last test.
 
 **Do not build in the panel of the T5, the PaperS3, or the E-Ink 4 Plus**, because nobody watches the panel during these runs.
@@ -184,7 +184,7 @@ The run also shows whether the application can switch the device off at 3,400 mV
 If the record reaches that voltage without a restart, and the check then switched the device off, make `SwitchOffUnderMv()` return 3,400 in the port of the X4, the Eegoread, or the E-Ink 4.
 If the device stops or restarts earlier, use a limit above the voltage at which that happened.
 
-#### How long a discharge takes
+#### The duration of a discharge
 
 These times are calculated: the model's capacity divided by an assumed current.
 

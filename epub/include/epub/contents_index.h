@@ -108,7 +108,7 @@ class ContentsIndex {
   bool hasLast_ = false;  // Whether `last_` holds an entry.
   BundleStatus status_ = BundleStatus::kOk;
   bool reading_ = false;
-  // Where every `apart_`-th entry begins.
+  // The offset of every `apart_`-th entry.
   std::array<std::uint32_t, kPositions> positions_{};
 };
 

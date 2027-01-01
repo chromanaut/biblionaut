@@ -10,7 +10,7 @@ The [chapter importer](chapter-import.md) reports each opening and closing eleme
 It does not store the text.
 The importer reads the text, the links, and the pictures itself, and writes the blocks into the chapter's [segment](segment.md).
 
-## Where a block begins and ends
+## The start and the end of a block
 
 Content begins a block, and an element alone does not:
 
@@ -178,7 +178,7 @@ Every block that begins inside a `td` or a `th` records the position of the cell
 - the row, from 0, in the order in which the table's `tr` elements open, across all row groups;
 - the column, from 0: the first free column in the row, because a `rowspan` in an earlier row can occupy columns;
 - the `rowspan` and the `colspan`, each at most 255 (a value that is not a whole number, is less than 1, or has more than nine digits counts as 1);
-- whether the cell is a `th`;
+- a flag that is set for a `th`;
 - the nesting depth of its table, 1 for a table that is in no other.
 
 The record also names the outermost table that has an open cell, and that cell's row, so that the importer can find where the row begins.

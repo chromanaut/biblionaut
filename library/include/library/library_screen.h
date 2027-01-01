@@ -163,7 +163,7 @@ class LibraryScreen final {
   // cache in less time, so those appear together.
   static constexpr std::uint64_t kCoverShowUs = 3'000'000;
   // How long the panel must show a page before the library draws it again with
-  // its covers (docs/library-cover.md, When the library makes them).
+  // its covers (docs/library-cover.md, When the library makes covers).
   static constexpr std::uint64_t kCoverPauseUs = 700'000;
 
   // The most books that the library lists at once.

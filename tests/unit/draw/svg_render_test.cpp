@@ -187,7 +187,7 @@ std::vector<std::uint8_t> Filled(std::string_view data, std::string_view transfo
   return picture;
 }
 
-// ---- Where a drawing goes ----
+// ---- The position of a drawing ----
 
 TEST(SvgRender, DrawsAShapeAtItsPositionInItsGray) {
   const Drawing drawing = DrawBody("<rect x='2' y='3' width='5' height='4' fill='#808080'/>", 20, 10);
@@ -1038,7 +1038,7 @@ TEST(SvgRender, ResolvesAPercentageAgainstTheViewBoxOrTheDrawingsSize) {
   EXPECT_NEAR(DrawBody("<circle cx='50%' cy='50%' r='25%'/>").Covered(), std::numbers::pi * radius * radius, 1.5);
 }
 
-// ---- What is left out ----
+// ---- Omissions ----
 
 TEST(SvgRender, ReportsWhatItLeftOut) {
   struct Case {
@@ -1474,7 +1474,7 @@ TEST(SvgRender, DrawsTheSameInAnyStripsAndAnyPieces) {
   }
 }
 
-// ---- What is defined in one place and used in another ----
+// ---- Definitions and `use` ----
 
 constexpr std::string_view kBlock = "<defs><rect id='a' width='4' height='3'/></defs>";
 
@@ -3745,7 +3745,7 @@ TEST(SvgRender, DrawsTheLastWholeShapeOfAFileThatEndsAtItsTag) {
   EXPECT_FALSE(renderer.Pending());
 }
 
-// ---- How much one call does ----
+// ---- The work of one call ----
 
 TEST(SvgRender, ACallDoesNoMoreThanItsBound) {
   // The file has an outline of thousands of short commands, an outline that the

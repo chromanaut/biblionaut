@@ -72,7 +72,7 @@ Without `--window` or `--run-ms`, the application starts and exits immediately.
 - `BN_INPUT` scripts presses and touches, separated by commas.
   Each entry begins with its time in milliseconds after the start:
 
-| Entry | What it does |
+| Entry | Action |
 |---|---|
 | `5000:down` | Presses a button for 80 ms |
 | `5000:power:1500` | Holds a button for 1,500 ms |

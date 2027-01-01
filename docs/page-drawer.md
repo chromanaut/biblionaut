@@ -103,7 +103,7 @@ The drawer also reports these values:
 
 - `Through()`: the last character that the page reaches, for the [book's percentage](book-progress.md).
 - `PageCharacters()`: the number of characters on the page, for the [reading statistics](reading-stats.md).
-- `Source()`: the place of the page's first block in the source document, which the viewer saves with the [reading position](book-viewer.md#where-a-book-was-left).
+- `Source()`: the place of the page's first block in the source document, which the viewer saves with the [reading position](book-viewer.md#saving-the-place).
 
 ## Steps
 

@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <vector>
@@ -16,6 +17,7 @@
 #include "display_fakes.h"
 #include "epub/memory_budget.h"
 #include "library/library_screen.h"
+#include "library/library_tabs.h"
 #include "library/settings_screen.h"
 #include "light_fakes.h"
 #include "picture_books.h"
@@ -34,6 +36,7 @@ using bn::core::Button;
 using bn::core::InputEventKind;
 using bn::reader::BookViewer;
 using bn::reader::LibraryScreen;
+using bn::reader::LibraryTab;
 using bn::reader::ReaderSettings;
 using bn::reader::ScreenSwitcher;
 using bn::reader::SettingsScreen;
@@ -876,6 +879,15 @@ void LeaveABookForTheLibrary(Fixture& fixture, const std::string& part = "The Se
   fixture.Wait(LibraryScreen::kCoverPauseUs);
 }
 
+// Opens Settings or Stats from the library with a tap on its tab. In a library
+// of several pages, Right turns the page instead.
+void TapTab(Fixture& fixture, LibraryTab tab) {
+  const std::int32_t width = fixture.viewer->PageWidth();
+  fixture.TouchAt(tab == LibraryTab::kSettings ? width / 2 : width * 5 / 6, 5);
+  fixture.Settle();
+  ASSERT_NE(fixture.switcher->Settings(), nullptr);
+}
+
 void SleepAndWake(Fixture& fixture) {
   fixture.switcher->Sleep();
   fixture.Settle();
@@ -1026,6 +1038,47 @@ TEST(ScreenSwitcher, WakesInALongLibraryWithNextForAFingerOnADeviceWithoutARowOf
   EXPECT_TRUE(library->Spots().parts.Has(Part::kEarlier));
 }
 
+TEST(ScreenSwitcher, ReturnsToTheLibrarysPageAfterSleepOrAnotherTabButNotAfterABook) {
+  Fixture fixture;
+  for (int book = 10; book < 50; ++book) {
+    fixture.storage.Put("/books/more " + std::to_string(book) + ".epub",
+                        bn::test::Epub(bn::test::BookOfChapters(1, 1)));
+  }
+  ASSERT_NO_FATAL_FAILURE(LeaveABookForTheLibrary(fixture));
+  fixture.Go(Button::kRight);
+  fixture.Go(Button::kRight);
+  fixture.Go(Button::kDown);
+  const auto shown = [&fixture]() { return fixture.switcher->Library()->List().ShownPage(); };
+  const std::size_t mark = fixture.switcher->Library()->List().Mark();
+  const std::string first(fixture.switcher->Library()->Books().NameAt(shown().first));
+  ASSERT_EQ(shown().number, 2U);
+  const auto expectThePage = [&] {
+    ASSERT_NE(fixture.switcher->Library(), nullptr) << fixture.AllLines();
+    EXPECT_EQ(shown().number, 2U);
+    EXPECT_EQ(fixture.switcher->Library()->List().Mark(), mark);
+    EXPECT_EQ(fixture.switcher->Library()->Books().NameAt(shown().first), first);
+    EXPECT_TRUE(fixture.switcher->Library()->Books().OpenFirst());
+  };
+
+  ASSERT_NO_FATAL_FAILURE(SleepAndWake(fixture));
+  ASSERT_NO_FATAL_FAILURE(expectThePage());
+  ASSERT_NO_FATAL_FAILURE(TapTab(fixture, LibraryTab::kSettings));
+  fixture.Go(Button::kBack);
+  ASSERT_NO_FATAL_FAILURE(expectThePage());
+  ASSERT_NO_FATAL_FAILURE(TapTab(fixture, LibraryTab::kSettings));
+  ASSERT_NO_FATAL_FAILURE(SleepAndWake(fixture));
+  ASSERT_NO_FATAL_FAILURE(expectThePage());
+
+  // After a book, the library starts at its first page.
+  fixture.Go(Button::kBack);
+  ASSERT_EQ(fixture.viewer->BookName(), "b.epub");
+  fixture.Go(Button::kBack);
+  ASSERT_NE(fixture.switcher->Library(), nullptr);
+  EXPECT_EQ(shown().number, 0U);
+  EXPECT_EQ(fixture.switcher->Library()->List().Mark(), 0U);
+  EXPECT_EQ(fixture.switcher->Library()->Books().NameAt(0), "b.epub");
+}
+
 TEST(ScreenSwitcher, OpensAnotherBookAfterItWakesInTheLibrary) {
   Fixture fixture;
   ASSERT_NO_FATAL_FAILURE(LeaveABookForTheLibrary(fixture));
@@ -1046,22 +1099,17 @@ TEST(ScreenSwitcher, OpensAnotherBookAfterItWakesInTheLibrary) {
 }
 
 TEST(ScreenSwitcher, WakesInTheLibraryAfterSleepInTheSettingsOrTheStatistics) {
-  for (const Button tab : {Button::kRight, Button::kLeft}) {
+  for (const LibraryTab tab : {LibraryTab::kSettings, LibraryTab::kStats}) {
     Fixture fixture;
     ASSERT_NO_FATAL_FAILURE(LeaveABookForTheLibrary(fixture));
     const bn::ui::MenuText before = RowOf(fixture, 0);
-    // The mark moves from the first row to the tabs.
-    fixture.Go(Button::kUp);
-    fixture.Go(tab);
-    ASSERT_NE(fixture.switcher->Settings(), nullptr);
+    ASSERT_NO_FATAL_FAILURE(TapTab(fixture, tab));
     ASSERT_NO_FATAL_FAILURE(SleepAndWake(fixture));
     ASSERT_NO_FATAL_FAILURE(ExpectTheLastBookFirst(fixture));
     ASSERT_NO_FATAL_FAILURE(ExpectTheSameRow(fixture, before));
 
     // The other tabs do not change the last book, even after a choice there.
-    fixture.Go(Button::kUp);
-    fixture.Go(Button::kRight);
-    ASSERT_NE(fixture.switcher->Settings(), nullptr);
+    ASSERT_NO_FATAL_FAILURE(TapTab(fixture, LibraryTab::kSettings));
     fixture.Go(Button::kConfirm);
     fixture.Go(Button::kDown);
     fixture.Go(Button::kConfirm);

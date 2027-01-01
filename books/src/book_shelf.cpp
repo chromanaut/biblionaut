@@ -133,6 +133,7 @@ void BookShelf::BeginList(const Window& window, const ReadingOrder* order) noexc
   Free(listed_);
   listedFirst_ = 0;
   books_ = 0;
+  firstRead_ = 0;
   order_ = order;
   window_ = window;
   window_.name = from_;
@@ -184,6 +185,7 @@ std::optional<core::StorageStatus> BookShelf::ListStep() noexcept {
   }
   ++found_;
   const Key book{.read = order_ == nullptr ? 0 : order_->ReadOf(found, info.size), .name = found};
+  firstRead_ = std::max(firstRead_, book.read);
   const Key start{.read = window_.read, .name = window_.name};
   bool before = false;
   switch (window_.from) {

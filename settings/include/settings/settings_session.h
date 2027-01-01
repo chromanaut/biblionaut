@@ -4,6 +4,7 @@
 #include <optional>
 #include <string_view>
 
+#include "books/library_place.h"
 #include "core/clock.h"
 #include "core/storage.h"
 #include "core/trace_stream.h"
@@ -50,6 +51,12 @@ class SettingsSession {
     const auto& latest = keeper_.Latest();
     return latest ? latest->Part() : std::string_view{};
   }
+  // Returns the page that the library must show at this start: the first page,
+  // unless the device went to sleep in the library.
+  LibraryPlace SavedLibraryPlace() const noexcept {
+    const auto& latest = keeper_.Latest();
+    return latest ? latest->libraryPlace : LibraryPlace{};
+  }
 
   std::string_view SavedFamily() const noexcept {
     const auto& latest = keeper_.Latest();
@@ -87,9 +94,10 @@ class SettingsSession {
     Chosen();
   }
 
-  // Saves the open book at `path` with `choices`, and clears SleptInLibrary()
-  // and SavedPart(). Saves the typeface, which is the role in `choices` and
-  // `family`, only after ChooseFamily(). Otherwise the saved typeface stays.
+  // Saves the open book at `path` with `choices`, and clears SleptInLibrary(),
+  // SavedPart(), and SavedLibraryPlace(). Saves the typeface, which is the role
+  // in `choices` and `family`, only after ChooseFamily(). Otherwise the saved
+  // typeface stays.
   void SaveBook(std::string_view path, const layout::ReadingChoices& choices, std::string_view family = {}) noexcept;
   // Saves the device's settings, and keeps the rest of the record. Call this
   // while no book is on the panel. If the card has no settings, saves nothing
@@ -97,8 +105,9 @@ class SettingsSession {
   void SavePending() noexcept;
   // Does the same as SavePending(), before the device sleeps in the library. If
   // the record names a book, also sets SleptInLibrary(), and saves `part`, the
-  // title of the part of the book that the reader is in.
-  void SaveAsleepInLibrary(std::string_view part) noexcept;
+  // title of the part of the book that the reader is in, and `place`, the
+  // library's page.
+  void SaveAsleepInLibrary(std::string_view part, const LibraryPlace& place) noexcept;
 
  private:
   void Save(ReaderSettings& now) noexcept;

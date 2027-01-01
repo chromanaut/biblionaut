@@ -83,7 +83,7 @@ If the battery is empty, the library adds the message at the foot of the warning
 It is a [menu](menus.md#a-menu-on-a-screen) with [tabs](#the-tabs) above it.
 
 If a book is open, it is the first row, under the heading "Continue".
-The [mark](menus.md#a-menu) starts on that row, so that one press returns to the book.
+When the reader leaves a book, the [mark](menus.md#a-menu) starts on that row, so that one press returns to the book.
 The other books are under "All books": first the books that have been read, the most recent first, and then the rest in the [shelf's order](book-shelf.md#responsibilities) of names.
 Without an open book, the list has the same order but no headings.
 
@@ -155,7 +155,21 @@ The row looks the same as before the sleep:
 - its cover comes from the book's bundle;
 - the title of the part comes from the settings, where the switcher saved it.
 
-The list starts at its first page, even if it showed another page before the sleep.
+The list returns to [the page that it showed before the sleep](#returning-to-a-page).
+
+### Returning to a page
+
+After Settings, Stats, or a sleep, the library returns to the page that it showed before, with the mark on the same row.
+After a book, it starts at its first page, which has the open book in its first row.
+Before a sleep in Settings or Stats, the switcher saves the library's last page, so the device wakes on that page of the library.
+
+The reader can add and remove books while the library is not open, so a page's number does not identify the page.
+The library instead stores the first book of the page, and the row of the mark (`LibraryPlace`, `books/library_place.h`).
+To return to the page, it lists the books from that book on, which reads the folder only once.
+If the card no longer holds the book, the library shows the page with the next book in the list, or its last page if no book follows.
+
+The [settings](settings.md#the-file) have room for only the first bytes of the book's name, and the volumes of a series can share those bytes.
+The place therefore also has a checksum of the whole name, which the library compares with the names that it listed.
 
 ### Titles of new books
 
@@ -244,7 +258,7 @@ On the light's page, where a slider passes through many values, it waits until t
 Before the device sleeps, the switcher saves anything that is still unsaved, such as a change that the light's key made ([When the viewer reads and saves them](settings.md#when-the-viewer-reads-and-saves-them)).
 
 Back, the Library tab, or a swipe right from the left edge returns to the library.
-The library then lists the books again, with the mark on the first row.
+The library then lists the books again, and returns to [the page that it showed before](#returning-to-a-page).
 
 ## Following the panel
 

@@ -5,6 +5,7 @@
 #include <optional>
 #include <string_view>
 
+#include "books/library_place.h"
 #include "layout/reading_choices.h"
 #include "settings/reader_settings.h"
 
@@ -77,7 +78,7 @@ void SettingsSession::Save(ReaderSettings& now) noexcept {
   keeper_.Save(now);
 }
 
-void SettingsSession::SaveAsleepInLibrary(std::string_view part) noexcept {
+void SettingsSession::SaveAsleepInLibrary(std::string_view part, const LibraryPlace& place) noexcept {
   const auto& latest = keeper_.Latest();
   if (!latest || latest->Book().empty()) {
     SavePending();
@@ -86,6 +87,7 @@ void SettingsSession::SaveAsleepInLibrary(std::string_view part) noexcept {
   ReaderSettings now = *latest;
   now.inLibrary = true;
   now.SetPart(part);
+  now.libraryPlace = place;
   Save(now);
 }
 

@@ -10,6 +10,7 @@
 
 #include "books/book_shelf.h"
 #include "books/library_index.h"
+#include "books/library_place.h"
 #include "books/listed_book.h"
 #include "books/reading_order.h"
 #include "books/title_reader.h"
@@ -180,13 +181,17 @@ class LibraryScreen final {
   // must outlast this object.
   void WatchInput(const core::Input& input) noexcept { pendingInput_ = &input; }
 
-  // Begins to show the library. The desk must have started. The first row, with
-  // the mark, is the book that the shelf has open if `open` is true, and
-  // otherwise `last` if it has a name. Without either, there is no Back action.
-  // `hints` is whether the device has a row of buttons. The texts of `last`
-  // must stay valid until Done(). Before this call, pass the open book to
-  // Index() and Covers().
-  void Enter(bool open, std::uint16_t margin, bool hints, const LastBook& last = {}) noexcept;
+  // Begins to show the library. The desk must have started. The first book is
+  // the one that the shelf has open if `open` is true, and otherwise `last` if
+  // it has a name. Without either, there is no Back action. `hints` is whether
+  // the device has a row of buttons. The texts of `last` must stay valid until
+  // Done(). The library opens on the page and the row of `place`. Before this
+  // call, pass the open book to Index() and Covers().
+  void Enter(bool open, std::uint16_t margin, bool hints, const LastBook& last = {},
+             const LibraryPlace& place = {}) noexcept;
+  // Returns the page shown and the row of the mark, for a later Enter(). The
+  // place stays valid after Done() and during sleep.
+  const LibraryPlace& Place() const noexcept { return place_; }
   LibraryIndex& Index() noexcept { return index_; }
   LibraryCovers& Covers() noexcept { return covers_; }
   const LibraryCovers& Covers() const noexcept { return covers_; }
@@ -233,6 +238,9 @@ class LibraryScreen final {
   // Prepares to draw the page with the mark. Lists the books folder first if
   // the list does not hold the page's books.
   void ShowMark() noexcept;
+  // Sets place_ to `page`, which contains the mark. The list must hold the books
+  // of the page.
+  void KeepPlace(const ui::Menu::Page& page) noexcept;
   // Prepares to draw the note that there are no books to show.
   void ShowNote() noexcept;
   // Begins the first listing, once the index has filled in order_.
@@ -320,9 +328,10 @@ class LibraryScreen final {
   // so that this is allocated only once.
   std::string name_;
   std::string_view lastPart_;       // LastBook::part.
+  LibraryPlace place_;              // Place().
   bool orderDue_ = false;           // Whether index_ is filling in order_.
   bool listing_ = false;            // Whether the shelf is listing the books folder.
-  bool entering_ = false;           // Whether this is the first listing. The mark is then on the first row.
+  bool entering_ = false;           // Whether this is the first listing. Listed() then moves the mark to place_.
   std::uint64_t listingSince_ = 0;  // When the library began to read the order or to list the folder.
   std::size_t listings_ = 0;
   bool rowsDue_ = false;  // Whether index_ is reading the rows of the page.

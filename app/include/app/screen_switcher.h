@@ -126,7 +126,8 @@ class ScreenSwitcher final : public ui::Screen {
   // book that it finds.
   void BeginListing(bool next) noexcept;
   void ListBooks() noexcept;
-  void EnterLibrary() noexcept;
+  // Shows the library at `place`. An empty place is the library's first page.
+  void EnterLibrary(const LibraryPlace& place = {}) noexcept;
   void EnterTab(LibraryTab tab) noexcept;
   // Loads the viewer's statistics from the card for the Stats tab. If the card
   // fails, the tab shows a message instead.
@@ -140,8 +141,8 @@ class ScreenSwitcher final : public ui::Screen {
   void TellLibraryOpenBook() noexcept;
   bool WarningDue() const noexcept { return !library_.CardWarning() && book_.CardBlocked(); }
   void ShowCardWarning() noexcept;
-  // Saves two things for the next start: that it must show the library, and the
-  // title of the book's part that the last book's row shows.
+  // Saves three things for the next start: a flag to show the library, the
+  // library's place, and the title of the book's part for the last book's row.
   void SaveAsleepInLibrary() noexcept;
   // Returns whether to save the next part of the open book's page count in this
   // turn: the screen that has the panel is idle, or waits to sleep.

@@ -81,7 +81,7 @@ void ScreenSwitcher::Begin() noexcept {
     return;
   }
   book_.ReleaseDesk();
-  EnterLibrary();
+  EnterLibrary(settings_.SavedLibraryPlace());
 }
 
 void ScreenSwitcher::BeginListing(bool next) noexcept {
@@ -116,10 +116,10 @@ void ScreenSwitcher::ListBooks() noexcept {
   }
 }
 
-void ScreenSwitcher::EnterLibrary() noexcept {
+void ScreenSwitcher::EnterLibrary(const LibraryPlace& place) noexcept {
   view_ = View::kLibrary;
   TellLibraryOpenBook();
-  library_.Enter(!shelf_.Name().empty(), book_.MenuMargin(), book_.ButtonRow(), lastBook_);
+  library_.Enter(!shelf_.Name().empty(), book_.MenuMargin(), book_.ButtonRow(), lastBook_, place);
   while (const auto event = book_.NextInput()) {
     library_.OnInput(*event);
   }
@@ -127,14 +127,14 @@ void ScreenSwitcher::EnterLibrary() noexcept {
 
 void ScreenSwitcher::EnterTab(LibraryTab tab) noexcept {
   if (tab == LibraryTab::kLibrary) {
-    EnterLibrary();
+    EnterLibrary(library_.Place());
     return;
   }
   device_.bodySizes = book_.BodySizes();
   settingsScreen_.reset(new (std::nothrow) SettingsScreen(desk_, settings_, device_, clock_, stream_));
   if (!settingsScreen_) {
     stream_.SendText("settings: cannot allocate memory for the screen");
-    EnterLibrary();
+    EnterLibrary(library_.Place());
     return;
   }
   view_ = View::kSettings;
@@ -269,9 +269,9 @@ void ScreenSwitcher::SleepOnEmptyBattery() noexcept {
 void ScreenSwitcher::SaveAsleepInLibrary() noexcept {
   if (shelf_.Name().empty()) {
     // No book has opened since the start, so the saved part is still right.
-    settings_.SaveAsleepInLibrary(settings_.SavedPart());
+    settings_.SaveAsleepInLibrary(settings_.SavedPart(), library_.Place());
   } else {
-    settings_.SaveAsleepInLibrary(book_.ShownPart());
+    settings_.SaveAsleepInLibrary(book_.ShownPart(), library_.Place());
   }
 }
 

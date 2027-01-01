@@ -30,6 +30,7 @@ on:
       - "books/include/books/card_paths.h"
       - "books/include/books/epub_cover.h"
       - "books/include/books/library_index.h"
+      - "books/include/books/library_place.h"
       - "books/include/books/listed_book.h"
       - "books/include/books/page_count.h"
       - "books/include/books/page_index.h"

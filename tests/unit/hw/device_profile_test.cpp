@@ -207,6 +207,14 @@ TEST(DeviceProfile, DescribesTheT5WithTheWaitForEachRefresh) {
   EXPECT_GE(t5.fontPages * bn::hw::kFontPageBytes, 14680064u);
 }
 
+// The menus draw what a finger needs on each device without the row
+// (ui::MenuDrawer::Frame::ForFinger()).
+TEST(DeviceProfile, EachDeviceHasEitherARowOfButtonsOrATouchScreen) {
+  for (const DeviceProfile& device : bn::hw::Devices()) {
+    EXPECT_NE(device.config.traits.buttonRow, device.touch) << device.name;
+  }
+}
+
 TEST(DeviceProfile, DescribesTheEegoreadButtonsAndMemory) {
   for (const DeviceProfile* device : {&bn::hw::A4(), &bn::hw::A4Lite()}) {
     SCOPED_TRACE(device->name);

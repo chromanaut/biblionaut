@@ -623,19 +623,18 @@ TEST(BookViewer, DoesNothingWithASwipeThatReachesTheMenuThatASwipeBeforeItOpened
   EXPECT_FALSE(fixture.Said("book: the menu is closed")) << fixture.AllLines();
 }
 
-TEST(BookViewer, DrawsTheMenuForATouchScreenOnlyOnceATouchHasCome) {
-  Fixture fixture;
-  fixture.Book("book", {Short(12)});
-  fixture.Start();
-  fixture.Settle();
-  fixture.Go(Button::kConfirm);
-  ASSERT_TRUE(fixture.viewer->MenuOpen());
-  EXPECT_FALSE(fixture.viewer->ShownMenuSpots().parts.Has(bn::ui::PartSpots::Part::kBack));
-  // A touch on the second item opens its list, drawn with Back.
-  fixture.TouchItem(1);
-  fixture.Settle();
-  EXPECT_EQ(fixture.viewer->ShownMenuTitle(), "Sleep screen");
-  EXPECT_TRUE(fixture.viewer->ShownMenuSpots().parts.Has(bn::ui::PartSpots::Part::kBack));
+TEST(BookViewer, DrawsTheMenuForAFingerBeforeTheFirstTouchOnADeviceWithoutARowOfButtons) {
+  for (const bool buttons : {false, true}) {
+    SCOPED_TRACE(buttons);
+    Fixture fixture;
+    fixture.buttonRow = buttons;
+    fixture.Book("book", {Short(12)});
+    fixture.Start();
+    fixture.Settle();
+    fixture.Go(Button::kConfirm);
+    ASSERT_TRUE(fixture.viewer->MenuOpen());
+    EXPECT_EQ(fixture.viewer->ShownMenuSpots().parts.Has(bn::ui::PartSpots::Part::kBack), !buttons);
+  }
 }
 
 TEST(BookViewer, SinglePageMenuIgnoresDragsAcrossRowsAndTakesATapOnLift) {

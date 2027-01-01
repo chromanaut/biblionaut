@@ -43,10 +43,9 @@ class MenuSession final {
   Menu& TheMenu() noexcept { return menu_; }
   const Menu& TheMenu() const noexcept { return menu_; }
 
-  // How the page is used: whether a finger has touched the panel, whether the
-  // device has a row of buttons to label, whether the marked row shows, and
-  // whether the top list has a screen to go back to. Without one, Back and Menu
-  // do no more than show the mark.
+  // How the page is used: whether the device has a row of buttons to label,
+  // whether the marked row shows, and whether the top list has a screen to go back
+  // to. Without one, Back and Menu do no more than show the mark.
   const MenuDrawer::Frame& Frame() const noexcept { return frame_; }
   void UseFrame(const MenuDrawer::Frame& frame) noexcept { frame_ = frame; }
   // The tabs over the top list, whose names outlast the session. The mark is on a
@@ -63,14 +62,16 @@ class MenuSession final {
   // The tab that the last press or tap asked for, if any, which is not the one
   // shown. Returns it once.
   std::optional<std::size_t> TakeTab() noexcept { return std::exchange(tab_, std::nullopt); }
-  // Whether the device has a row of buttons.
-  void UseButtonRow(bool has) noexcept { frame_.hints = has; }
-  // Records that a finger has touched the panel: from then on the page is drawn
-  // for a touch screen, and without the mark until a button is pressed. Returns
-  // whether the mark showed until then. A screen calls it when a finger lands,
-  // or when it acts on the touch: Take() does not.
+  // Whether the device has a row of buttons. Without one the page is drawn for a
+  // finger, and the mark does not show until a button is pressed.
+  void UseButtonRow(bool has) noexcept {
+    frame_.hints = has;
+    frame_.mark = has;
+  }
+  // Records that a finger has touched the panel, which hides the mark until a
+  // button is pressed. Returns whether the mark showed until then. A screen calls
+  // it when a finger lands, or when it acts on the touch: Take() does not.
   bool NoteTouch() noexcept {
-    frame_.touch = true;
     tabs_.marked = false;
     return std::exchange(frame_.mark, false);
   }

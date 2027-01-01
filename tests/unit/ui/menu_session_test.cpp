@@ -115,19 +115,30 @@ TEST(MenuSession, ShowsTheMarkAtAPressAndLeavesItToItsScreenToHideItAtATouch) {
   Session at;
   at.Draw();
   EXPECT_TRUE(at.session.Frame().mark);
-  EXPECT_FALSE(at.session.Frame().touch);
   EXPECT_EQ(at.session.Take(at.TapOn(1)), Menu::Result::kChosen);
   EXPECT_TRUE(at.session.Frame().mark);
 
   EXPECT_TRUE(at.session.NoteTouch());
   EXPECT_FALSE(at.session.NoteTouch());
   EXPECT_FALSE(at.session.Frame().mark);
-  EXPECT_TRUE(at.session.Frame().touch);
   // Right has no page to turn to, and still shows the mark, once.
   EXPECT_EQ(at.session.Take({.action = Action::kNextChapter}), Menu::Result::kMoved);
   EXPECT_TRUE(at.session.Frame().mark);
-  EXPECT_TRUE(at.session.Frame().touch);
   EXPECT_EQ(at.session.Take({.action = Action::kNextChapter}), Menu::Result::kNothing);
+}
+
+TEST(MenuSession, DrawsForAFingerBeforeTheFirstTouchOnADeviceWithoutARowOfButtons) {
+  using Part = bn::ui::PartSpots::Part;
+  for (const bool buttons : {false, true}) {
+    SCOPED_TRACE(buttons);
+    Session at;
+    at.rows.count = 100;
+    at.session.UseButtonRow(buttons);
+    at.Draw();
+    EXPECT_EQ(at.session.Frame().mark, buttons);
+    EXPECT_EQ(at.session.Spots().parts.Has(Part::kBack), !buttons);
+    EXPECT_EQ(at.session.Spots().parts.Has(Part::kLater), !buttons);
+  }
 }
 
 TEST(MenuSession, StaysOpenAtBackWhereThereIsNoScreenToGoBackTo) {
@@ -243,7 +254,7 @@ TEST(MenuSession, TakesTheMarkOffTheTabsAtATouch) {
 TEST(MenuSession, HasTabsOnlyOverTheFirstListAndATitleBarOverTheOthers) {
   Session at;
   at.rows.opens = 1;
-  at.session.UseFrame({.touch = true, .mark = false, .back = true});
+  at.session.UseFrame({.mark = false, .back = true});
   at.session.UseTabs({.names = kTabs, .shown = 0});
   at.Draw();
   EXPECT_FALSE(at.session.ListFrame().title);
@@ -269,7 +280,6 @@ TEST(MenuSession, HasTabsOnlyOverTheFirstListAndATitleBarOverTheOthers) {
 TEST(MenuSession, ShowsANoteUnderTheTabsInPlaceOfAListWithoutRows) {
   Session at;
   at.rows.count = 0;
-  at.session.UseFrame({.touch = true});
   at.session.UseTabs({.names = kTabs, .shown = 0});
   at.session.DrawNote(at.desk.drawer, {.title = "none", .text = "copy some", .action = "again"}, at.desk.panel, 8);
   EXPECT_EQ(at.session.TapOf(at.TapOn(0)).kind, bn::ui::MenuTap::Kind::kItem);
@@ -283,7 +293,7 @@ TEST(MenuSession, ShowsANoteUnderTheTabsInPlaceOfAListWithoutRows) {
   EXPECT_FALSE(at.session.OnTabs());
   // A swipe goes back only where the screen has somewhere to go.
   const auto swipe = [&at](bool back) {
-    at.session.UseFrame({.touch = true, .back = back});
+    at.session.UseFrame({.back = back});
     at.session.DrawNote(at.desk.drawer, {.title = "none", .text = "copy some", .action = "again"}, at.desk.panel, 8);
     return at.session.Take({.touch = true, .swipe = Swipe::kRight});
   };

@@ -2566,9 +2566,6 @@ void BookViewer::Resume(std::optional<std::string_view> chosen, const core::Inpu
     Fail();
     return;
   }
-  if (event.kind == core::InputEventKind::kTouch) {
-    menu_.NoteTouch();
-  }
   const ui::GlyphPanel::Press press{.atUs = event.timeUs, .button = event.button};
   if (chosen) {
     settings_.Chosen();

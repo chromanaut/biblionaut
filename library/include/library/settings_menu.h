@@ -40,9 +40,9 @@ class SettingsMenu final : private ui::ControlMenuSource {
   SettingsMenu(DeviceSettings& settings, const AboutDevice& about, core::TraceStream& stream) noexcept
       : device_(settings, menu_.Page(), stream), about_(about) {}
 
-  // Opens the menu at its first row. `touch` is whether the reader last used the
-  // screen, and not a button, and `hints` whether the device has a row of buttons.
-  void Open(bool touch, bool hints, LibraryTab tab = LibraryTab::kSettings, LibraryStats stats = {}) noexcept;
+  // Opens the menu at its first row. `hints` is whether the device has a row of
+  // buttons.
+  void Open(bool hints, LibraryTab tab = LibraryTab::kSettings, LibraryStats stats = {}) noexcept;
   // The menu, to ask what it shows. Draw(), Take() and TakeEvent() draw it and
   // act on presses and events.
   ui::ControlMenu& Shown() noexcept { return menu_; }

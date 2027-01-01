@@ -58,8 +58,7 @@ void LicensePage::Prepare(ui::MenuDrawer& drawer, ui::GlyphPanel& panel, std::ui
                      .margin = margin,
                      .hints = frame.hints,
                      .title = frame.title,
-                     .tabs = !frame.tabs.names.empty(),
-                     .touch = frame.touch};
+                     .tabs = !frame.tabs.names.empty()};
   if (prepared_ && page == page_) {
     return;
   }

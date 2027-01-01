@@ -13,9 +13,9 @@
 
 namespace bn::reader {
 
-void SettingsScreen::Enter(std::uint16_t margin, bool touch, bool hints, LibraryTab tab, LibraryStats stats) noexcept {
+void SettingsScreen::Enter(std::uint16_t margin, bool hints, LibraryTab tab, LibraryStats stats) noexcept {
   margin_ = margin;
-  menu_.Open(touch, hints, tab, stats);
+  menu_.Open(hints, tab, stats);
   drawDue_ = true;
   if (!desk_.ChooseFaces(margin)) {
     stream_.SendText("settings: no regular serif or sans face");

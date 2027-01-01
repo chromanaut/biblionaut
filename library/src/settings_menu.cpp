@@ -22,9 +22,9 @@
 
 namespace bn::reader {
 
-void SettingsMenu::Open(bool touch, bool hints, LibraryTab tab, LibraryStats stats) noexcept {
+void SettingsMenu::Open(bool hints, LibraryTab tab, LibraryStats stats) noexcept {
   ui::MenuSession& lists = menu_.Lists();
-  lists.UseFrame({.touch = touch, .hints = hints, .mark = !touch, .back = true});
+  lists.UseButtonRow(hints);
   lists.UseTabs(TabsOver(tab));
   if (tab == LibraryTab::kStats) {
     stats_ = stats;

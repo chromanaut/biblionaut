@@ -414,7 +414,7 @@ The reader's own code draws the screen, from the lists of the book viewer's menu
 
 `--device`, `--margin`, `--size`, `--face`, `--justify`, `--table`, and `--glyphs` mean what they mean for a page, with the same defaults.
 The menu shows the alignment that `--justify` names, and the Text page's sample is aligned so, with its words broken by `--table`.
-A device with a touch panel, such as the T5, has the screens as they are once a finger has touched it, with Back in the title bar, and no mark in the menu.
+A device with a touch panel, such as the T5, has Back in the title bar, and no mark in the menu.
 A device with a row of buttons below its page, such as the X4, has what each button does at the foot of the menu and of the sliders.
 The made-up lists have the mark on every device, as after a press, except `list-full`, which has none.
 The tool prints the image's line as it does for a page, without the count of pictures.

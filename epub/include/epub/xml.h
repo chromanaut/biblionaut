@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <span>
 #include <string_view>
+#include <utility>
 
 #include "core/byte_source.h"
 #include "core/region_heap.h"
@@ -213,11 +214,13 @@ class XmlParser {
   XmlParser& operator=(const XmlParser&) = delete;
   ~XmlParser();
 
-  // Sets the salt for the parser's tables of names. With a salt that a
+  // Sets the salt for every parser's tables of names, from that parser's next
+  // Begin(), and returns the salt that it replaces. With a salt that a
   // document's author cannot guess, nobody can write a document that makes
-  // those tables slow. Until a caller sets a salt, the parser uses a fixed
-  // one. The salt takes effect at the next Begin().
-  void SetSalt(const std::array<std::uint8_t, 16>& salt) noexcept { salt_ = salt; }
+  // those tables slow (docs/xml.md). Until a caller sets a salt, the parsers
+  // use a fixed one. Call it while no other task uses a parser.
+  using Salt = std::array<std::uint8_t, 16>;
+  static Salt SetSalt(const Salt& salt) noexcept { return std::exchange(SaltInUse(), salt); }
 
   // Prepares to read a document from `source` and report it to `handler`,
   // and drops whatever document the parser was reading. Both must stay alive
@@ -373,6 +376,16 @@ class XmlParser {
   static void HandleDeclaredAttribute(void* self, const char* element, const char* name, const char* type,
                                       const char* value, int isRequired) noexcept;
 
+  // The salt of every parser. It begins as a fixed one, which is no secret, so
+  // it provides no protection, but it produces the same tables every time. It
+  // is in this header so that a firmware that reads no XML can set it without
+  // linking the parser.
+  static Salt& SaltInUse() noexcept {
+    static constinit Salt salt = {0x42, 0x69, 0x62, 0x6C, 0x69, 0x6F, 0x6E, 0x61,
+                                  0x75, 0x74, 0x2D, 0x78, 0x6D, 0x6C, 0x2D, 0x31};
+    return salt;
+  }
+
   core::RegionHeap heap_;
   std::size_t mostTokenBytes_;
   XmlTokenLimiter limiter_;
@@ -406,7 +419,6 @@ class XmlParser {
   int errorCode_ = 0;
   std::uint32_t line_ = 0;
   std::uint32_t byteOffset_ = 0;
-  std::array<std::uint8_t, 16> salt_;
 };
 
 }  // namespace bn::epub

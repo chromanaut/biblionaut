@@ -1437,13 +1437,17 @@ TEST(XmlParser, ReportsTheSameEventsWithAnySalt) {
   XmlFixture f;
   const std::string document = "<a one=\"1\" two=\"2\" three=\"3\"><b/><c/><d/><e/><f/><g/></a>";
   const std::string plain = f.Parse(document);
-  std::array<std::uint8_t, 16> salt{};
+  XmlParser::Salt salt{};
   for (std::size_t i = 0; i < salt.size(); ++i) {
     salt[i] = static_cast<std::uint8_t>(0xA5U ^ (i * 37U));
   }
-  f.parser.SetSalt(salt);
+  const XmlParser::Salt fixed = XmlParser::SetSalt(salt);
+  EXPECT_NE(fixed, salt);
   EXPECT_EQ(f.Parse(document), plain);
   EXPECT_EQ(f.status, XmlStatus::kOk);
+  // Every parser of this program has the salt, so the next test needs the
+  // fixed one again.
+  EXPECT_EQ(XmlParser::SetSalt(fixed), salt);
 }
 
 TEST(XmlParser, CountsStopsSeparatelyFromParseFailures) {

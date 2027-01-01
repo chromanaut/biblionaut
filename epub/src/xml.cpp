@@ -19,11 +19,6 @@ core::Counter xmlStops{"xml_stops"};
 // The most memory that any parser has used for one document, in bytes.
 core::Gauge xmlMemory{"xml_memory"};
 
-// The salt that a parser uses until a caller sets another. It is no secret,
-// so it provides no protection, but it produces the same tables every time.
-constexpr std::array<std::uint8_t, 16> kFixedSalt = {0x42, 0x69, 0x62, 0x6C, 0x69, 0x6F, 0x6E, 0x61,
-                                                     0x75, 0x74, 0x2D, 0x78, 0x6D, 0x6C, 0x2D, 0x31};
-
 // expat allocates memory through three plain functions that receive no
 // indication of which parser is calling. So this variable holds the heap of
 // the parser that is working, while it works, separately for each task:
@@ -130,7 +125,7 @@ bool XmlAttributes::Find(std::string_view name, std::string_view& value) const n
 }
 
 XmlParser::XmlParser(std::span<std::uint8_t> memory) noexcept
-    : heap_(memory), mostTokenBytes_(MostTokenBytesFor(memory.size())), salt_(kFixedSalt) {}
+    : heap_(memory), mostTokenBytes_(MostTokenBytesFor(memory.size())) {}
 
 XmlParser::~XmlParser() { End(); }
 
@@ -191,7 +186,7 @@ XmlStatus XmlParser::Begin(core::ByteSource& source, XmlHandler& handler, std::s
     Fail(XmlStatus::kNoMemory);
     return status_;
   }
-  XML_SetHashSalt16Bytes(parser_, salt_.data());
+  XML_SetHashSalt16Bytes(parser_, SaltInUse().data());
   // expat keeps an item that it could not finish, such as a tag or a comment
   // longer than the piece it was given, and parses the item again with the
   // next piece. By default it then waits until twice as much input has

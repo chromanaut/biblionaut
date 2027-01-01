@@ -72,6 +72,12 @@
   The parser does not shorten an element's name or an attribute's name, the declarations of a DOCTYPE, the XML declaration, or anything in a UTF-16 document.
   Where a DOCTYPE declares a default for an attribute, an element whose attribute the parser dropped gets the default.
   On the desktop, finding where the tokens end takes about a tenth of the parser's time (measured over the chapters of the books in `corpus/`).
+- **Tables of names**: expat keeps the names of a document's elements and attributes in hash tables, and mixes a salt into each hash.
+  Someone who knows the salt can write a book whose names all collide, so that expat compares each tag's name with every other name.
+  Such a document took about five times as long to parse with 24,576 bytes of memory, and up to ten times with 65,536 (measured on the desktop); the parser's memory limits the number of names.
+  So the firmware sets a random salt at each start, for every parser (`XmlParser::SetSalt()`).
+  The desktop programs and the tests keep a fixed salt, so that each run does the same work.
+  The handler receives the same calls with any salt.
 - **Speed**: on an X4, the parser read about 960 KB a second, with every event counted and checksummed (measured on the device).
   Book by book, the rate ranged from 640 KB a second, for a book dense with markup, to 1,890 KB a second, for Chinese prose with few tags, with a median of 940 KB a second.
 - **Bad input**: the parser does not trust the document.
@@ -134,7 +140,7 @@ The parser reads a package, a table of contents, and every other document as XML
 - **Memory**: the repairer takes 1,696 bytes of the parser's memory for each document it repairs (`XmlRepairer::kMemoryBytes`): a kilobyte of the document, the names of the open elements, and what it holds while it decides what some bytes are.
   It keeps the names of the 64 outermost open elements, up to 384 bytes of them, none longer than 64 bytes; past those it closes no element whose name it did not keep, and passes each end tag there as it is.
   Over the 945 documents of `corpus/`, the most memory that the parser used with 24,576 bytes was 17,192 bytes without repairs and 18,904 with them (measured on the desktop).
-  An `XmlParser` takes 288 bytes, of which its repairer takes 112 and its batch 28; the repairer's code takes 11,476 bytes of the firmware's flash, and the parser's own 520 bytes more (measured with the firmware compiler).
+  An `XmlParser` takes 272 bytes, of which its repairer takes 112 and its batch 28; the repairer's code takes 11,476 bytes of the firmware's flash, and the parser's own 520 bytes more (measured with the firmware compiler).
 - **Work**: the repairer reads each byte once.
   It passes runs of text, of quoted values, and of the names in tags straight through, and examines the rest byte by byte.
   A step of the parser reads at most one piece of the document into the repairer, and gives expat at most a kilobyte of the repaired document, as it would without repairs.

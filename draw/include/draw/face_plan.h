@@ -67,6 +67,7 @@ class FacePlan {
   std::span<const std::uint8_t> hints_;
   std::uint32_t checksum_ = 0;
   std::uint32_t imageChecksum_ = 0;
+  std::uint32_t space_ = 0;  // The space's index, or 0 if the plan has no space.
   KerningTable kerning_;
 };
 

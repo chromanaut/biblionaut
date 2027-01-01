@@ -52,8 +52,25 @@ class RuntimeSelection {
   std::uint32_t FontGlyph(std::size_t index) const noexcept { return Plan().FontGlyph(indices_[index]); }
 
  private:
+  // A CommonSet has a bit for each printable ASCII character and for each
+  // character from U+2010 to U+202F, such as dashes and quotation marks.
+  // Covers() checks most words against these sets alone, without reading the
+  // plan from flash.
+  static constexpr std::size_t kCommon = 128;
+  using CommonSet = std::bitset<kCommon>;
+  // Returns the bit for `code`, or kCommon if a CommonSet has no bit for it.
+  static constexpr std::size_t CommonBit(std::uint32_t code) noexcept {
+    if (code >= ' ' && code <= '~') {
+      return code - ' ';
+    }
+    return code >= 0x2010 && code <= 0x202F ? 96 + (code - 0x2010) : kCommon;
+  }
+
   std::array<std::uint32_t, kSelectionLimit> indices_{};
   const draw::FacePlan* plan_ = nullptr;
+  CommonSet held_;        // The characters in this selection.
+  CommonSet joinFirst_;   // The first characters of the plan's ligatures.
+  CommonSet joinSecond_;  // The second characters of the plan's ligatures.
   static_assert(kSelectionLimit <= UINT8_MAX);
   std::uint8_t count_ = 0;
   draw::FaceId id_{};

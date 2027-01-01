@@ -714,6 +714,7 @@ More than one slot can hold glyphs for the same family, style, and size.
 Each stretch uses a complete table for its letters so that kerning and ligatures work across them.
 A second table can supply [missing symbols](face-setting.md) at the same size.
 The reader checks all matching slots for coverage before trying to extend the one with the fewest entries.
+Each slot keeps a set of the common characters that it holds, so this check reads the plan only for an uncommon character or for a pair that could begin a ligature.
 The kerning and glyph tables can fill a slot before the selection reaches its entry limit.
 If the combined table will not fit, the reader builds the new stretch alone in a free slot or the least recently used one.
 The first two tables for a face and size can each be built from a whole preview.

@@ -129,6 +129,9 @@ The runtime reader requires a version 2 plan for each built-in file.
 The plan maps every Unicode scalar value that the file supports and supplies kerning and ligatures.
 The raster preset limits only the installed faces.
 Looking up a character in the plan costs no file open or raster storage.
+The plan lists characters in code order, so in a font that has all of printable ASCII, those characters directly follow the space.
+`draw::FacePlan` records the position of the space, and finds each of them with one read.
+It finds every other character with a binary search.
 The serif and sans plans include the same small capitals and old-style figures as the installed faces.
 The pack builder reads the substitutions from the font once, before it computes kerning and ligatures.
 FreeType reads the outlines from the file.

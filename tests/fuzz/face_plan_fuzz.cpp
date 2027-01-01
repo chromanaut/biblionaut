@@ -1,6 +1,6 @@
 // The first four bytes select a character. The rest is a face plan for
-// a one-byte stand-in font. Compare binary search with the records in
-// order, including aliases and ligature outputs without a character.
+// a one-byte stand-in font. Compare each lookup with a linear search of the
+// records, including aliases and ligature outputs without a character.
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -76,7 +76,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
       BN_FUZZ_CHECK(plan.Character(i) == FacePlan::kUnencoded, "an unencoded glyph has no character");
     }
   }
-  BN_FUZZ_CHECK(plan.Index(query) == found, "binary search agrees with a linear search");
+  BN_FUZZ_CHECK(plan.Index(query) == found, "the lookup agrees with a linear search");
   for (std::size_t i = 0; i < joins; ++i) {
     const auto row = plan.LigatureAt(i);
     const auto at = ligatures + 8 * i;

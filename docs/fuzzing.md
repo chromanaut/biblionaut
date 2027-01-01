@@ -764,7 +764,7 @@ For each target, the list below names the code that reads its input, and then wh
   A glyph that it returns has an outline as long as its record states, within the face's own outlines.
   Through a map, the face has no glyph until the image holds it, and then it has the glyphs that the whole image has.
 
-- `face_plan` reads a built-in face plan and compares its binary character lookup with a linear search.
+- `face_plan` reads a built-in face plan and compares its character lookup with a linear search.
   The target supplies every checksum but the font's, so changes to the characters, glyph numbers, and ligatures reach the rules that check them.
   The target checks each glyph number, the reverse mapping to a character or no character, and the order and indices of all ligatures.
   A plan that opens must include a usable kerning table.

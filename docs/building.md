@@ -418,7 +418,7 @@ A firmware build ends by writing `biblionaut-notices.txt` in the build directory
 The linker's map names each object file that the program holds something of, `compile_commands.json` names its source, and Ninja's log names the headers that the source includes.
 The table `PARTS` in the script gives, for each project, its files, its copyright holders, and where its license text is.
 
-The build fails if a file of ESP-IDF's names a copyright holder that the table does not have, or if the firmware links a library that belongs to no project:
+The build fails if a file of ESP-IDF's or of this repository names a copyright holder that the table does not have, or if the firmware links a library that belongs to no project:
 
 ```
 error: the firmware links files whose license no part of PARTS in tools/firmware-notices.py accounts for:
@@ -426,7 +426,9 @@ error: the firmware links files whose license no part of PARTS in tools/firmware
 ```
 
 Read that file's license, then add its project to the table and to `THIRD_PARTY.md`, and a row to the About list (`settings/src/about.cpp`) that names the project's license texts.
-An update of ESP-IDF, or a driver that a board did not use before, can bring this about.
+An update of ESP-IDF, a driver that a board did not use before, or a file copied into the repository can bring this about.
+Every file that ESP-IDF's component manager downloads into `app/firmware/managed_components` needs a project in the table, whether or not the file names its holder.
+The build also fails if the script reads no linked object from the linker's map of the firmware or of the bootloader: every program links some, so the script cannot read that map.
 
 The About list shows the license text of each project that a firmware includes ([License texts](book-menu.md#license-texts)).
 The repository keeps those texts in `third_party/licenses/about`, in the form that a device shows, so that the desktop build has them without ESP-IDF.

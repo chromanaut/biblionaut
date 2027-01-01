@@ -64,8 +64,11 @@ void PrintUsage(const char* program) {
                "          (CRC-32) of its events as `events` would print them, the number of\n"
                "          events, the most memory the parser used, the line where the parser\n"
                "          stopped, and the file's name; and at the end the totals for all the\n"
-               "          files, with the number and the checksum of all their events\n"
-               "          concatenated, which is what the firmware's book check reports\n"
+               "          files: the number and the checksum of all their events concatenated,\n"
+               "          the bytes that the parser was given, which end where it stopped, and,\n"
+               "          if there are any, the tokens that it shortened. The firmware's book\n"
+               "          check reports the same. A file that cannot be opened in the EPUB is\n"
+               "          not one of the documents, and is counted at the end\n"
                "\n"
                "  --memory BYTES  the memory for the parser (default: %zu)\n"
                "  --repair        repairs the mistakes that books commonly make in XHTML, as\n"
@@ -200,6 +203,27 @@ class FileSource final : public bn::core::ByteSource {
   std::FILE* file_;
 };
 
+// Another source, with a count of the bytes that were read from it: the
+// parser reads no further than the place where it stops.
+class CountedSource final : public bn::core::ByteSource {
+ public:
+  explicit CountedSource(bn::core::ByteSource& source) noexcept : source_(source) {}
+
+  [[nodiscard]] std::ptrdiff_t Read(std::span<std::uint8_t> dst) noexcept override {
+    const std::ptrdiff_t read = source_.Read(dst);
+    if (read > 0) {
+      given_ += static_cast<std::uint64_t>(read);
+    }
+    return read;
+  }
+
+  std::uint64_t Given() const noexcept { return given_; }
+
+ private:
+  bn::core::ByteSource& source_;
+  std::uint64_t given_ = 0;
+};
+
 // Reports on stderr that the parser shortened tokens of the document it has
 // just parsed, if it did.
 void ReportShortened(const XmlParser& parser, const std::string& name) {
@@ -267,6 +291,8 @@ int Book(const std::string& path, std::size_t memoryBytes, bool repair) {
   bn::epub::ZipArchive::Cursor cursor;
   std::uint32_t documents = 0;
   std::uint32_t failed = 0;
+  std::uint32_t notOpened = 0;
+  std::uint32_t shortened = 0;
   std::uint64_t bytes = 0;
   std::size_t mostMemory = 0;
   // The events of every document, one after another.
@@ -286,23 +312,25 @@ int Book(const std::string& path, std::size_t memoryBytes, bool repair) {
     if (!bn::epub::HasXmlFileEnding(entryName)) {
       continue;
     }
-    ++documents;
     if (next != ZipStatus::kOk || zip.reader.Open(zip.entries, entry) != ZipStatus::kOk) {
       std::printf("unreadable -------- %8u %8u %6u %s\n", 0U, 0U, 0U, Printable(entryName).c_str());
-      ++failed;
+      ++notOpened;
       continue;
     }
+    ++documents;
     both.one.Reset();
     const bool page = entryName.ends_with(".xhtml") || entryName.ends_with(".html") || entryName.ends_with(".htm");
+    CountedSource source(zip.reader);
     const XmlStatus status =
-        Parse(parser, zip.reader, both, repair && page ? bn::epub::XmlRepairs::kHtml : bn::epub::XmlRepairs::kNone);
+        Parse(parser, source, both, repair && page ? bn::epub::XmlRepairs::kHtml : bn::epub::XmlRepairs::kNone);
     both.one.EndDocument();
     both.all.EndDocument();
     const bn::epub::XmlEventDigest& writer = both.one;
     // A document that the parser accepted may still have failed to read
     // correctly from the ZIP file.
     const bool readWell = status != XmlStatus::kOk || zip.reader.Status() == ZipStatus::kOk;
-    bytes += entry.size;
+    bytes += source.Given();
+    shortened += parser.TokensShortened();
     // Each document starts with all of the parser's memory free again.
     const std::size_t used = parser.Memory().HighWaterSinceReset();
     mostMemory = std::max(mostMemory, used);
@@ -326,10 +354,17 @@ int Book(const std::string& path, std::size_t memoryBytes, bool repair) {
       std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
   std::printf(
       "%u documents, %u failed; %u events, checksum of all %08x; %llu bytes of XML in %.1f ms; "
-      "most memory used by one: %zu\n",
+      "most memory used by one: %zu",
       static_cast<unsigned>(documents), static_cast<unsigned>(failed), static_cast<unsigned>(both.all.Events()),
       static_cast<unsigned>(both.all.Checksum()), static_cast<unsigned long long>(bytes), milliseconds, mostMemory);
-  return failed == 0 ? 0 : 1;
+  if (shortened != 0) {
+    std::printf("; tokens shortened: %u", static_cast<unsigned>(shortened));
+  }
+  if (notOpened != 0) {
+    std::printf("; not opened: %u", static_cast<unsigned>(notOpened));
+  }
+  std::printf("\n");
+  return failed == 0 && notOpened == 0 ? 0 : 1;
 }
 
 }  // namespace

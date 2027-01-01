@@ -8,8 +8,9 @@ over a folder that stands in for the card, and the test compares the
 figures that the check reports for each way it lays out the text with what
 `bn-lines --figures` prints for the same file and table: the same
 paragraphs, bytes and lines, the same hyphens, the same words asked about
-and bytes measured, and the same checksum of the lines. A run on a device
-is compared with the desktop in the same way.
+and bytes measured, the same calls of the setter and the most work in one
+of them, and the same checksum of the lines. A run on a device is compared
+with the desktop in the same way.
 
 tools/layout-text.py makes the text on the card from books that the test
 generates, and the test checks what the script makes of one of them against
@@ -149,6 +150,14 @@ def settings_in(lines: list[str]) -> dict[str, dict[str, int]]:
                 words_asked=int(match.group(2)), last_resort=int(match.group(3)), early=int(match.group(4)),
                 early_paragraphs=int(match.group(5)), cut_short=int(match.group(6)), nodes=int(match.group(7)),
                 measured=int(match.group(8)))
+        match = re.match(r"layout check: ((?:not )?hyphenated(?:, every call timed)?): the longest paragraph .*; the most "
+                         r"work in a call: setter (\d+), breaker (\d+), hyphenator \d+\.$", line)
+        if match:
+            found.setdefault(match.group(1), {}).update(setter_work=int(match.group(2)), breaker_work=int(match.group(3)))
+        match = re.match(r"layout check: ((?:not )?hyphenated(?:, every call timed)?): (\d+) calls?"
+                         r"(?:, the longest \d+ us)?\.$", line)
+        if match:
+            found.setdefault(match.group(1), {}).update(calls=int(match.group(2)))
     return found
 
 
@@ -162,12 +171,12 @@ def figures_of(lines_tool: Path, text: Path, table: Path | None) -> dict[str, in
                r"words the hyphenator was asked about (\d+), last-resort breaks (\d+)\n"
                r"lines settled early (\d+), in (\d+) paragraphs; lines cut short when the records ran out (\d+)\n"
                r"most nodes in use at once (\d+) of \d+\n"
-               r"calls \d+; the most work in a call: setter \d+ of \d+, breaker \d+ of \d+\n"
+               r"calls (\d+); the most work in a call: setter (\d+) of \d+, breaker (\d+) of \d+\n"
                r"bytes measured (\d+); checksum of the lines ([0-9a-f]{8})\n$")
     match = re.match(pattern, printed)
     expect(match is not None, f"bn-lines printed figures that the test cannot parse:\n{printed}")
     names = ["paragraphs", "bytes", "lines", "hyphens", "too_wide", "words_asked", "last_resort", "early",
-             "early_paragraphs", "cut_short", "nodes", "measured"]
+             "early_paragraphs", "cut_short", "nodes", "calls", "setter_work", "breaker_work", "measured"]
     figures = {name: int(match.group(number + 1)) for number, name in enumerate(names)}
     figures["checksum"] = int(match.group(len(names) + 1), 16)
     return figures
@@ -270,7 +279,33 @@ def main() -> int:
         compare(said, "not hyphenated", plain, everything)
         compare(said, "hyphenated, every call timed", english, everything)
 
-        # Without the text, the check fails, and reports how to make it.
+        # Text whose ends of lines, paragraphs and runs fall in other places of the pieces that the check lays out in a
+        # step: line ends of two bytes or one, carriage returns inside a line, empty lines in a row, an asterisk every
+        # few words, and a paragraph longer than the check reads at once.
+        # It begins with empty lines in a row, and an asterisk 1,024 bytes after the first of them: the check begins its
+        # next step after the empty line that ends a paragraph, so this step ends at that asterisk.
+        rng = random.Random(9)
+        first = "one paragraph\n\n"
+        pieces = [first, "\n\n", ("a word " * 150)[:1_022], "*styled* words\n\n"]
+        for _ in range(4_000):
+            pieces.append(rng.choice(["harbour ", "lamp ", "a ", "*", "evening\r", "abab ", "\n", "\r\n"]))
+            if rng.randrange(60) == 0:
+                pieces.append(rng.choice(["\n\n", "\r\n\r\n", "\n\n\n\r\n"]))
+        text.write_bytes(("".join(pieces) + "\n\n" + "one long paragraph " * 700 + "\r\n\r\nand its end\r").encode())
+        lines = run_layout_check(app, trace_tool, card, capture)
+        everything = "\n".join(lines)
+        expect("layout check: passed." in lines, f"the layout check should pass:\n{everything}")
+        said = settings_in(lines)
+        compare(said, "hyphenated", figures_of(lines_tool, text, built_in), everything)
+        compare(said, "not hyphenated", figures_of(lines_tool, text, None), everything)
+
+        # With a file that holds no text, or without the file, the check fails, and reports how to make it.
+        text.write_bytes(b"")
+        lines = run_layout_check(app, trace_tool, card, capture)
+        everything = "\n".join(lines)
+        expect("layout check: FAILED. The file /layout/paragraphs.txt holds no text: make it again with "
+               "tools/layout-text.py." in lines and "layout check: passed." not in lines,
+               f"with an empty file, the layout check should fail:\n{everything}")
         text.unlink()
         lines = run_layout_check(app, trace_tool, card, capture)
         everything = "\n".join(lines)

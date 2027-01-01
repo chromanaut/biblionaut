@@ -1,9 +1,64 @@
 """Exercise the hardware include check on a small source tree."""
 
+import shutil
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
+
+
+PARTS = (
+    "app",
+    "books",
+    "checks",
+    "core",
+    "draw",
+    "epub",
+    "hw",
+    "layout",
+    "library",
+    "reader",
+    "settings",
+    "tools",
+    "trials",
+    "ui",
+)
+
+
+def run(tool: Path, root: Path) -> subprocess.CompletedProcess[str]:
+    return subprocess.run([sys.executable, str(tool), str(root)], capture_output=True, text=True, check=False)
+
+
+def write(root: Path, name: str, text: str) -> None:
+    path = root / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+
+
+def check_missing_parts(tool: Path, root: Path) -> None:
+    """A part with no sources: the tool checked less than it claims to, so it fails and names the part."""
+    # What is left of the part: nothing, or files that are not sources of the project.
+    cases: list[tuple[str, str | None]] = [(part, None) for part in PARTS]
+    cases += [("reader", "reader/README.md"), ("app", "app/firmware/managed_components/other/source.h")]
+    for part, left in cases:
+        shutil.rmtree(root, ignore_errors=True)
+        for other in PARTS:
+            if other != part:
+                write(root, f"{other}/one/source.h", '#include "core/input.h"\n')
+        if left:
+            write(root, left, "")
+        result = run(tool, root)
+        if result.returncode != 2 or f"no source files in {root / part}\n" not in result.stderr:
+            raise AssertionError(f"{part} with {left}: {result.returncode} {result.stdout}\n{result.stderr}")
+    # The same tree with the part in it.
+    write(root, f"{part}/one/source.h", "")
+    result = run(tool, root)
+    if result.returncode != 0 or result.stdout != f"{len(PARTS)} files checked, every hardware include is allowed.\n":
+        raise AssertionError(f"a tree with every part: {result.returncode} {result.stdout}\n{result.stderr}")
+    shutil.rmtree(root)
+    result = run(tool, root)
+    if result.returncode != 2 or "no source files in" not in result.stderr:
+        raise AssertionError(f"a folder that does not exist: {result.returncode} {result.stdout}\n{result.stderr}")
 
 
 def main() -> None:
@@ -35,13 +90,15 @@ def main() -> None:
         "tools/pages/main.cpp": '#include "other/board.h"',
     }
     with tempfile.TemporaryDirectory() as temp:
+        check_missing_parts(tool, Path(temp) / "missing")
+        root = Path(temp) / "includes"
+        for part in PARTS:
+            write(root, f"{part}/include/{part}/none.h", "")
         for files, status in [(allowed, 0), (rejected, 1)]:
             for name, text in files.items():
-                path = Path(temp) / name
-                path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_text(text, encoding="utf-8")
-            result = subprocess.run([sys.executable, str(tool), temp], capture_output=True, text=True)
-            errors = {line.split(":")[0] for line in result.stdout.splitlines()}
+                write(root, name, text)
+            result = run(tool, root)
+            errors = {line.split(":")[0] for line in result.stdout.splitlines() if ": " in line}
             if result.returncode != status or errors != (set(rejected) if status else set()):
                 raise AssertionError(f"unexpected findings: {result.stdout}\n{result.stderr}")
 

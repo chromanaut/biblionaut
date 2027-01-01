@@ -268,6 +268,7 @@ TEST(LayoutCheck, ReadsTheFileAsBnLinesDoes) {
   // or one, a carriage return that is not at a line's end, a line that holds
   // nothing but one, asterisks that change the style across a line end or that
   // are all a line has, empty lines in a row, and no line end at the very end.
+  // The last one is a text of one letter.
   const std::vector<std::string> files = {
       "one paragraph\r\nand a line ended in it\r\n\r\nand another\r\n",
       "a carriage\rreturn inside a line\n\r\nafter a line of one\r",
@@ -275,8 +276,7 @@ TEST(LayoutCheck, ReadsTheFileAsBnLinesDoes) {
       "\n\n\nnothing before this but line ends\n\n",
       "ends with a carriage return\r",
       "two\r\r\nat the end of a line\r\r",
-      "",
-      "*",
+      "a",
   };
   for (std::size_t which = 0; which < files.size(); ++which) {
     CheckFixture fixture;
@@ -464,6 +464,26 @@ TEST(LayoutCheck, FailsWithNoTextToSet) {
   EXPECT_NE(fixture.LineWith("layout check: setter, awkward text: "), "");
   EXPECT_NE(fixture.LineWith("layout check: the longest step: "), "");
   EXPECT_EQ(fixture.LineWith("layout check: passed."), "");
+}
+
+TEST(LayoutCheck, FailsWhenTheFileHoldsNoText) {
+  // An empty file, as a copy that was cut short leaves; line ends alone; and
+  // an asterisk, which is not part of a text.
+  for (const std::string& file : {std::string(), std::string("\n\r\n\n\n"), std::string("*")}) {
+    CheckFixture fixture;
+    fixture.PutText(file);
+    fixture.PutTable(BetweenAAndB());
+    fixture.check->Begin();
+    fixture.RunToTheEnd();
+    EXPECT_EQ(fixture.check->CurrentState(), State::kFailed) << fixture.AllLines();
+    EXPECT_EQ(fixture.check->Passes(), 1U) << "the check does not lay out nothing again";
+    ExpectSetAs(fixture.check->PassFigures(0), SetPlainly(file, nullptr), "a file of " + std::to_string(file.size()));
+    EXPECT_EQ(fixture.LineWith("FAILED"),
+              "layout check: FAILED. The file /layout/paragraphs.txt holds no text: make it again with "
+              "tools/layout-text.py.");
+    EXPECT_EQ(fixture.LineWith("layout check: passed."), "");
+    EXPECT_NE(fixture.LineWith("hyphenator, "), "") << "the check did what needs no text";
+  }
 }
 
 TEST(LayoutCheck, FailsWhenTheTextCannotBeRead) {

@@ -1539,6 +1539,37 @@ TEST(BookCheck, CountsADocumentThatNeedsMoreMemoryThanTheParserHas) {
   EXPECT_EQ(totals.xmlEvents, events + 1) << "and the one event the long tag came after";
 }
 
+TEST(BookCheck, LogsHowManyTokensTheParserShortened) {
+  // Two attributes that are longer than the parser has room for, in two
+  // documents of one book, and none in the other book.
+  const std::string tooLong = "<html><p title=\"" + std::string(60'000, 'x') + "\">A word.</p></html>";
+  CheckFixture fixture;
+  ZipBuilder builder;
+  builder.Add("one.xhtml", BytesOf(tooLong), {.deflate = true});
+  builder.Add("two.xhtml", BytesOf(tooLong), {.deflate = true});
+  fixture.storage.Put("/books/a.epub", builder.Finish());
+  fixture.storage.Put("/books/b.epub", Book().file);
+  fixture.check->Begin();
+  fixture.RunToTheEnd();
+  ASSERT_EQ(fixture.check->CurrentState(), State::kPassed) << fixture.AllLines();
+
+  const std::string room = std::to_string(bn::epub::XmlParser::MostTokenBytesFor(BookCheck::kXmlMemoryBytes));
+  EXPECT_EQ(fixture.check->Totals().xmlShortened, 2u);
+  EXPECT_EQ(fixture.LineWith("book 1: XML: 2 tokens "),
+            "book 1: XML: 2 tokens shortened to the " + room + " bytes that the parser's memory has room for.")
+      << fixture.AllLines();
+  EXPECT_EQ(fixture.LineWith("book 2: XML: 0 tokens"), "") << "a book with none has no line about them";
+  EXPECT_EQ(fixture.LineWith("book check: XML: 2 tokens "),
+            "book check: XML: 2 tokens shortened to the " + room + " bytes that the parser's memory has room for.")
+      << fixture.AllLines();
+
+  CheckFixture none;
+  none.storage.Put("/books/b.epub", Book().file);
+  none.check->Begin();
+  none.RunToTheEnd();
+  EXPECT_EQ(none.LineWith("shortened"), "") << "nor has a run with none";
+}
+
 TEST(BookCheck, CountsItsTimeInThreeParts) {
   CheckFixture fixture;
   fixture.storage.Put("/books/a.epub", Book().file);

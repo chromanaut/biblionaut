@@ -8,6 +8,7 @@
 // and reports these same figures.
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -95,16 +96,46 @@ struct Run {
   std::uint16_t style = 0;
 };
 
-// Splits a paragraph, as it is written in the file, into runs at its
-// asterisks.
-std::vector<Run> RunsOf(const std::string& written) {
+// How the device's layout check divides the text that it gives the setter:
+// it reads the file in blocks of this many bytes, and lays out at most this
+// much of a block in one step (kChunkBytes and kStepBytes in
+// checks/layout_check.h). This tool gives the setter the same pieces, so that
+// both count the same calls.
+constexpr std::size_t kBlockBytes = 4096;
+constexpr std::size_t kStepBytes = 1024;
+
+// A paragraph as it is written in the file, asterisks included.
+struct Paragraph {
+  std::string written;
+  // The offsets in `written` where a step of the layout check begins.
+  std::vector<std::size_t> steps;
+};
+
+// Splits a paragraph into the runs that the layout check gives the setter:
+// it begins a new one at an asterisk, where a step begins, and before and
+// after a line end or a carriage return.
+std::vector<Run> RunsOf(const Paragraph& paragraph) {
   std::vector<Run> runs(1);
-  for (const char ch : written) {
+  const auto begin = [&runs](std::uint16_t style) { runs.push_back({.text = "", .style = style}); };
+  auto step = paragraph.steps.begin();
+  bool afterLineEnd = false;
+  for (std::size_t i = 0; i < paragraph.written.size(); ++i) {
+    const char ch = paragraph.written[i];
+    const std::uint16_t style = runs.back().style;
+    const bool lineEnd = ch == '\n' || ch == '\r';
+    const bool stepBegins = step != paragraph.steps.end() && *step == i;
+    if (stepBegins) {
+      ++step;
+    }
     if (ch == '*') {
-      runs.push_back({.text = "", .style = static_cast<std::uint16_t>(runs.back().style == 0 ? 1 : 0)});
+      begin(style == 0 ? 1 : 0);
     } else {
+      if (lineEnd || afterLineEnd || stepBegins) {
+        begin(style);
+      }
       runs.back().text += ch;
     }
+    afterLineEnd = lineEnd;
   }
   return runs;
 }
@@ -220,10 +251,13 @@ bool Parse(const std::vector<std::string>& arguments, Options& options) {
 }
 
 // The paragraphs of a file: what is between its empty lines.
-std::vector<std::string> ParagraphsOf(const std::string& contents) {
-  std::vector<std::string> paragraphs;
-  std::string paragraph;
+std::vector<Paragraph> ParagraphsOf(const std::string& contents) {
+  std::vector<Paragraph> paragraphs;
+  Paragraph paragraph;
   std::size_t from = 0;
+  // Where the text after the last paragraph begins. The layout check ends a
+  // step at the end of a paragraph, and begins the next one there.
+  std::size_t resumed = 0;
   while (from <= contents.size()) {
     std::size_t end = contents.find('\n', from);
     end = end == std::string::npos ? contents.size() : end;
@@ -232,16 +266,24 @@ std::vector<std::string> ParagraphsOf(const std::string& contents) {
       line.pop_back();
     }
     if (line.empty()) {
-      if (!paragraph.empty()) {
+      if (!paragraph.written.empty()) {
         paragraphs.push_back(paragraph);
+        resumed = end + 1;
       }
-      paragraph.clear();
+      paragraph = {};
     } else {
-      paragraph += (paragraph.empty() ? "" : "\n") + line;
+      paragraph.written += paragraph.written.empty() ? "" : "\n";
+      for (std::size_t i = 0; i < line.size(); ++i) {
+        const std::size_t block = (from + i) / kBlockBytes * kBlockBytes;
+        if ((from + i - std::max(block, resumed)) % kStepBytes == 0) {
+          paragraph.steps.push_back(paragraph.written.size() + i);
+        }
+      }
+      paragraph.written += line;
     }
     from = end + 1;
   }
-  if (!paragraph.empty()) {
+  if (!paragraph.written.empty()) {
     paragraphs.push_back(paragraph);
   }
   return paragraphs;
@@ -281,8 +323,8 @@ int SetFile(const Options& options) {
   const ParagraphSettings settings{
       .widths = {.first = options.first, .rest = options.width}, .hyphenPenalty = options.penalty, .hyphenCosts = {}};
 
-  for (const std::string& written : ParagraphsOf(contents)) {
-    const std::vector<Run> runs = RunsOf(written);
+  for (const Paragraph& paragraph : ParagraphsOf(contents)) {
+    const std::vector<Run> runs = RunsOf(paragraph);
     std::string text;
     for (const Run& run : runs) {
       text += run.text;

@@ -21,6 +21,7 @@ usage: xml_tool.py BN_XML WORK_DIR
 from __future__ import annotations
 
 import random
+import re
 import shutil
 import subprocess
 import sys
@@ -285,6 +286,35 @@ def main() -> int:
         expect(lines[-1].startswith(f"{len(wanted)} documents, 0 failed; {len(everything)} events, "
                                     f"checksum of all {checksum(everything):08x}; "),
                f"book.epub: bn-xml printed an unexpected last line: {lines[-1]!r}")
+
+        # The bytes of all the documents, which the last line reports too.
+        whole = sum(info.file_size for info in wanted)
+        expect(f"; {whole} bytes of XML in " in lines[-1] and "tokens shortened" not in lines[-1] and
+               "not opened" not in lines[-1], f"book.epub: bn-xml should report {whole} bytes of XML: {lines[-1]!r}")
+
+        # An EPUB with a document that bn-xml cannot open, since it does not know how the document is compressed; one in
+        # which the parser stops at the first tag, a long way before the end; and one with a tag too long for the memory.
+        with zipfile.ZipFile(work / "odd.epub", "w", zipfile.ZIP_DEFLATED) as archive:
+            archive.writestr("packed.xhtml", good["short.xhtml"], zipfile.ZIP_BZIP2)
+            archive.writestr("stops.xhtml", b"<a></b>" + b"x" * 200_000)
+            archive.writestr("long.xhtml", b'<a b="' + b"x" * 50_000 + b'"/>')
+        result = subprocess.run([tool, "book", str(work / "odd.epub"), "--memory", "32768"], capture_output=True, check=False)
+        lines = result.stdout.decode("utf-8").splitlines()
+        expect(result.returncode == 1 and len(lines) == 4 and lines[0].startswith("unreadable ") and
+               lines[0].endswith(" packed.xhtml") and lines[1].startswith("not-well-formed ") and lines[2].startswith("ok "),
+               f"odd.epub: bn-xml exited with {result.returncode} and printed {result.stdout!r}")
+        last = re.fullmatch(r"2 documents, 1 failed; \d+ events, checksum of all [0-9a-f]{8}; (\d+) bytes of XML in [\d.]+ ms; "
+                            r"most memory used by one: \d+; tokens shortened: 1; not opened: 1", lines[3])
+        expect(last is not None and len(b'<a b=""/>') + 50_000 < int(last[1]) <= len(b'<a b=""/>') + 50_000 + 4_096,
+               f"odd.epub: bn-xml printed an unexpected last line: {lines[3]!r}")
+
+        # A file that cannot be opened is a failure by itself.
+        with zipfile.ZipFile(work / "packed.epub", "w", zipfile.ZIP_BZIP2) as archive:
+            archive.writestr("packed.xhtml", good["short.xhtml"])
+        result = subprocess.run([tool, "book", str(work / "packed.epub")], capture_output=True, check=False)
+        expect(result.returncode == 1 and b"\n0 documents, 0 failed; " in result.stdout and
+               result.stdout.endswith(b"; not opened: 1\n"),
+               f"packed.epub: bn-xml exited with {result.returncode} and printed {result.stdout!r}")
 
         # And an EPUB with a document in it that is not XML.
         with zipfile.ZipFile(work / "bad.epub", "w", zipfile.ZIP_DEFLATED) as archive:

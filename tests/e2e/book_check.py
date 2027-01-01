@@ -16,7 +16,9 @@ Those tools are how a run on a device is compared with the desktop. The
 test also computes that checksum itself, from what it put in each
 chapter's head. A brief check of the same card should report the same
 packages and tables of contents, read no book through, and find no
-sheets.
+sheets. On a second card are books with a document that stops the parser,
+that the ZIP reader cannot open, or that has a tag longer than the parser
+has room for, and the check should report the same of their XML as bn-xml.
 
 usage: book_check.py APP BN_TRACE BN_ZIP BN_XML BN_EPUB BN_CSS WORK_DIR
 """
@@ -157,6 +159,30 @@ def make_book(path: Path, seed: int, chapters: int) -> None:
             archive.writestr("OEBPS/nav.xhtml", nav, zipfile.ZIP_DEFLATED)
 
 
+def make_odd_books(books: Path) -> dict[str, dict[str, int]]:
+    """Books whose XML ends in ways that make_book()'s does not, and what the check should count in each: the documents,
+    those that needed more memory than the parser has, the tokens it shortened, and the entries that did not open."""
+    good = xhtml(6_000, 700)
+    deep = b"<html><body>" + b"".join(b'<div class="level%d">' % level for level in range(4_000)) + text(50_000, 701)
+    long_tag = b'<html><body><p title="' + b"x" * 60_000 + b'">A word.</p>' + text(5_000, 702) + b"</body></html>"
+    made = {
+        # Too deep for the parser's memory, so it stops, and most of the document is left.
+        "deep.epub": ([("good.xhtml", good, zipfile.ZIP_DEFLATED), ("deep.xhtml", deep, zipfile.ZIP_DEFLATED)],
+                      {"documents": 2, "refused": 1, "shortened": 0, "not_opened": 0}),
+        "long.epub": ([("long.xhtml", long_tag, zipfile.ZIP_DEFLATED), ("good.xhtml", good, zipfile.ZIP_STORED)],
+                      {"documents": 2, "refused": 0, "shortened": 1, "not_opened": 0}),
+        # Compressed by a method that the ZIP reader does not know.
+        "packed.epub": ([("packed.xhtml", good, zipfile.ZIP_BZIP2), ("good.xhtml", good, zipfile.ZIP_DEFLATED)],
+                        {"documents": 1, "refused": 0, "shortened": 0, "not_opened": 1}),
+    }
+    books.mkdir(parents=True)
+    for name, (documents, _) in made.items():
+        with zipfile.ZipFile(books / name, "w") as archive:
+            for document, contents, method in documents:
+                archive.writestr(document, contents, method)
+    return {name: counts for name, (_, counts) in made.items()}
+
+
 def run_book_check(app: str, card: Path, capture: Path, milliseconds: int, **settings: object) -> None:
     result = run_application(app, milliseconds, BN_SERIAL_OUT=capture, BN_STORAGE=card, BN_BOOK_CHECK=1,
                              BN_DISPLAY_SPEED=20, **settings)
@@ -180,14 +206,29 @@ def zip_check(zip_tool: str, path: Path) -> dict[str, int]:
             "reads": int(reads[1]), "read_bytes": int(reads[2])}
 
 
+# The memory that the check gives the parser (BookCheck::kXmlMemoryBytes).
+XML_MEMORY_BYTES = 32_768
+
+
 def xml_check(xml_tool: str, path: Path) -> dict[str, int]:
-    """The totals that `bn-xml book` reports for all the XML in a file."""
-    result = run(xml_tool, "book", path)
+    """The totals that `bn-xml book` reports for all the XML in a file, with the memory that the check has."""
+    result = run(xml_tool, "book", path, "--memory", XML_MEMORY_BYTES)
     out = result.stdout.decode("utf-8", "replace")
-    totals = re.search(r"(\d+) documents, (\d+) failed; (\d+) events, checksum of all ([0-9a-f]{8}); ", out)
+    totals = re.search(r"\n(\d+) documents, (\d+) failed; (\d+) events, checksum of all ([0-9a-f]{8}); (\d+) bytes of XML "
+                       r"in [\d.]+ ms; most memory used by one: \d+(?:; tokens shortened: (\d+))?(?:; not opened: (\d+))?\n$",
+                       out)
     expect(totals is not None, f"bn-xml book {path.name} printed {out[-300:]!r}")
     return {"documents": int(totals[1]), "failed": int(totals[2]), "events": int(totals[3]),
-            "checksum": int(totals[4], 16)}
+            "checksum": int(totals[4], 16), "bytes": int(totals[5]), "shortened": int(totals[6] or 0),
+            "not_opened": int(totals[7] or 0)}
+
+
+def compare_xml(name: str, book: dict, theirs: dict[str, int], said: str) -> None:
+    """Compares the XML that the check found in a book with what bn-xml found there."""
+    mine = {"documents": book["xml_documents"], "bytes": book["xml_bytes"], "events": book["xml_events"],
+            "checksum": book["xml_checksum"], "shortened": book.get("xml_shortened", 0)}
+    for key, value in mine.items():
+        expect(value == theirs[key], f"{name}: the book check has the XML's {key} = {value}, bn-xml has {theirs[key]}:\n{said}")
 
 
 def epub_info(epub_tool: str, path: Path) -> dict:
@@ -265,6 +306,9 @@ def reported(lines: list[str]) -> dict[str, dict]:
             book.update(xml_documents=int(xml[1]), xml_bytes=int(xml[2]), xml_events=int(xml[3]),
                         xml_checksum=int(xml[4], 16), xml_memory=int(xml[5]), xml_not=int(xml[6] or 0),
                         xml_refused=int(xml[7] or 0))
+        elif shortened := re.match(r"XML: (\d+) tokens? shortened to the \d+ bytes that the parser's memory has room for\.$",
+                                   rest):
+            book.update(xml_shortened=int(shortened[1]))
         elif opened := re.match(r"opened (\d+) times? in (\d+) us, the longest (\d+) us; position (\d+) in the "
                                 r"listing of its folder\.$", rest):
             book.update(opens=int(opened[1]), open_us=int(opened[2]), open_longest=int(opened[3]),
@@ -405,10 +449,8 @@ def main() -> int:
             xml_total["documents"] += book["xml_documents"]
             xml_total["events"] += book["xml_events"]
             xml_total["not"] += book["xml_not"]
+            compare_xml(name, book, theirs_xml, said)
             if name != "/books/damaged.epub":
-                expect((book["xml_events"], book["xml_checksum"]) == (theirs_xml["events"], theirs_xml["checksum"]),
-                       f"{name}: the book check found {book['xml_events']} events, checksum "
-                       f"{book['xml_checksum']:08x}; bn-xml {theirs_xml['events']}, {theirs_xml['checksum']:08x}:\n{said}")
                 expect(book["xml_not"] == theirs_xml["failed"] == 1,
                        f"{name}: the book check and bn-xml should each find one file that is not XML:\n{said}")
             # Its package against bn-epub, which opens the book and reads
@@ -611,6 +653,27 @@ def main() -> int:
                f"the book check should read only the book in the top directory:\n{said}")
         expect(any(line.startswith("book check: passed. 1 book, ") for line in lines),
                f"the book check should pass:\n{said}")
+
+        # Books whose XML the parser does not read to its end, or not at all, or not whole.
+        odd = work / "odd"
+        expected_odd = make_odd_books(odd / "books")
+        for milliseconds in (1_500, 6_000, 30_000):
+            run_book_check(app, odd, capture, milliseconds)
+            lines = log_lines(trace_tool, capture)
+            if any(line.startswith("book check: card ") for line in lines):
+                break
+        said = "\n".join(lines)
+        found = reported(lines)
+        for name, counts in expected_odd.items():
+            book = found["/books/" + name]
+            theirs_xml = xml_check(xml_tool, odd / "books" / name)
+            compare_xml(name, book, theirs_xml, said)
+            mine = {"documents": book["xml_documents"], "refused": book["xml_refused"],
+                    "shortened": book.get("xml_shortened", 0), "not_opened": book["failed"]}
+            expect(mine == counts and theirs_xml["not_opened"] == counts["not_opened"],
+                   f"{name}: the book check counted {mine}, bn-xml {theirs_xml}, and the test wrote {counts}:\n{said}")
+        expect(any(re.match(r"book check: XML: 1 token shortened to the \d+ bytes that the parser's memory has room for\.$", line)
+                   for line in lines), f"the check should log the shortened tokens of all the books:\n{said}")
     except Failure as failure:
         print(f"FAILED: {failure}", file=sys.stderr)
         return 1

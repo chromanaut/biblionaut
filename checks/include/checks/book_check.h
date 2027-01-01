@@ -124,6 +124,7 @@ class BookCheck final : public reader::DeviceCheck {
     std::uint32_t xmlDocuments = 0;
     std::uint32_t xmlNotXml = 0;      // Of them, those the parser stopped in: not XML, or not in an encoding it knows.
     std::uint32_t xmlRefused = 0;     // And those that needed more memory than the parser has.
+    std::uint32_t xmlShortened = 0;   // The tokens that the parser shortened to fit its memory (epub/xml.h).
     std::uint64_t xmlBytes = 0;       // The bytes the check gave the parser.
     std::uint32_t xmlEvents = 0;      // The events the parser found there (epub/xml_digest.h),
     std::uint64_t xmlEventBytes = 0;  // and how many bytes of them the check checksummed.

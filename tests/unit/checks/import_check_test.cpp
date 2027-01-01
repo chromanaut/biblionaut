@@ -44,6 +44,7 @@
 #include "job_fakes.h"
 #include "storage_fakes.h"
 #include "test_books.h"
+#include "zip_builder.h"
 
 namespace {
 
@@ -859,6 +860,60 @@ TEST(ImportCheck, ImportsEachBookWithItsOwnSheets) {
   EXPECT_EQ(fixture.check->Totals().rulesBytes, std::max(first.rulesBytes, second.rulesBytes));
   EXPECT_EQ(fixture.check->Totals().dropped, first.dropped + second.dropped);
   EXPECT_EQ(fixture.check->Totals().leftOut, first.leftOut + second.leftOut);
+}
+
+// A book with one document, which holds `contents` and is compressed by the
+// ZIP format's `method`, as the ZIP file's directory has it.
+Bytes BookOfOne(const std::string& contents, std::uint8_t method) {
+  bn::test::ZipBuilder builder;
+  const auto add = [&builder](const std::string& name, const std::string& text) {
+    builder.Add(name, {text.begin(), text.end()}, {.deflate = true});
+  };
+  add("META-INF/container.xml",
+      "<container><rootfiles><rootfile full-path=\"OPS/content.opf\" "
+      "media-type=\"application/oebps-package+xml\"/></rootfiles></container>");
+  add("OPS/content.opf",
+      "<package><metadata><title>One</title></metadata><manifest><item id=\"one\" href=\"one.xhtml\" "
+      "media-type=\"application/xhtml+xml\"/></manifest><spine><itemref idref=\"one\"/></spine></package>");
+  add("OPS/one.xhtml", contents);
+  Bytes book = builder.Finish();
+  book[builder.At(2).record + bn::test::zip_field::kRecordMethod] = method;
+  return book;
+}
+
+TEST(ImportCheck, CountsTheParsersMemoryOnlyForADocumentThatItCouldOpen) {
+  // The ZIP reader does not know the method (bzip2) of the only document. The
+  // importer's one parser has read the package by then, and what it used for
+  // the package is not what a chapter used.
+  const Bytes book = BookOfOne(bn::test::BookDocument("<p>Not read.</p>"), 12);
+  CheckFixture fixture;
+  fixture.storage.Put("/books/a.epub", book);
+  MakeByHandFolder(fixture.storage);
+  const ByHand byHand = ImportByHand(fixture.storage, "/books/a.epub", "/by-hand/a.bundle");
+  ASSERT_EQ(byHand.records.size(), 1U);
+  ASSERT_EQ(byHand.records[0].state, ChapterState::kRefused);
+  fixture.check->Begin();
+  fixture.RunToTheEnd();
+  ASSERT_EQ(fixture.check->CurrentState(), State::kPassed) << fixture.AllLines();
+  EXPECT_NE(fixture.LineWith("book 1: chapter 0: refused (no file)"), "") << fixture.AllLines();
+  EXPECT_EQ(byHand.parserBytes, 0U);
+  EXPECT_EQ(fixture.check->LastBook().parserBytes, 0U);
+  EXPECT_EQ(fixture.check->LastBook().rulesBytes, byHand.rulesBytes);
+}
+
+TEST(ImportCheck, CountsTheParsersMemoryForADocumentThatIsRefusedAfterItWasOpened) {
+  // The parser reads this document, and finds no XML there.
+  CheckFixture fixture;
+  fixture.storage.Put("/books/a.epub", BookOfOne("Not a document at all.", 8));
+  MakeByHandFolder(fixture.storage);
+  const ByHand byHand = ImportByHand(fixture.storage, "/books/a.epub", "/by-hand/a.bundle");
+  ASSERT_EQ(byHand.records.size(), 1U);
+  ASSERT_EQ(byHand.records[0].state, ChapterState::kRefused);
+  fixture.check->Begin();
+  fixture.RunToTheEnd();
+  ASSERT_EQ(fixture.check->CurrentState(), State::kPassed) << fixture.AllLines();
+  EXPECT_GT(byHand.parserBytes, 0U);
+  EXPECT_EQ(fixture.check->LastBook().parserBytes, byHand.parserBytes);
 }
 
 TEST(ImportCheck, ReportsHowManyRulesDidNotFitInTheTableOfRules) {

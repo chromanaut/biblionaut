@@ -15,7 +15,12 @@ toolchain of a few files, and checks what the tool promises:
   - values from other projects in Biblionaut's own files bring those
     projects in;
   - a source or a header by someone whom no project accounts for, and a
-    library that belongs to no project, each fail, and the tool names them;
+    library that belongs to no project, each fail, and the tool names them,
+    in ESP-IDF's folder and in Biblionaut's;
+  - so does each file of a component that ESP-IDF's component manager
+    downloaded, whoever the file is by;
+  - a map from which the tool reads no linked object fails, for the firmware
+    and for its bootloader;
   - a license text that has moved, an object whose headers are not in
     Ninja's log, a log in another version, a build whose toolchain has gone
     and a folder with no build fail; a record that Ninja has not finished
@@ -280,6 +285,23 @@ def check_notices(repository: Path, work: Path) -> None:
         expect(words not in notices, f"the notices have {words!r}, which was not linked")
 
 
+def check_own_files(repository: Path, work: Path) -> None:
+    """Biblionaut's own files may name Biblionaut's holder, or one whose project the table gives the file to."""
+    firmware = Firmware(work)
+    write(
+        firmware.project,
+        {
+            "hw/parts/own.cpp": "// Copyright (c) 2026 chromanaut\n",
+            "third_party/hyph-en-us/american_english.cpp": "// Copyright (c) 1990, 2004, 2005 Gerard D.C. Kuiken\n",
+        },
+    )
+    firmware.app.compile("bn_hw", firmware.project / "hw/parts/own.cpp", [])
+    firmware.app.compile("bn_hyph_en_us", firmware.project / "third_party/hyph-en-us/american_english.cpp", [])
+    notices = firmware.notices(repository)
+    expected = ["Biblionaut", "ESP-IDF", "FreeRTOS", "UBSan runtime", "picolibc", "TeX's hyphenation patterns for American English"]
+    expect(listed(notices) == expected, f"the projects are {listed(notices)}, not {expected}")
+
+
 def check_additions(repository: Path, work: Path) -> None:
     firmware = Firmware(work)
     # A header, a library, a changed copy of FatFs, and tables of our own.
@@ -318,6 +340,38 @@ def check_refusals(repository: Path, work: Path) -> None:
         "idf:components/log/chip/libbinary.a belongs to no project",
         "THIRD_PARTY.md",
     )
+
+    # The same in Biblionaut's own folders. The second file of the component names nobody.
+    firmware = Firmware(work)
+    component = firmware.project / "app/firmware/managed_components/vendor__codec"
+    vendor = "/*\n * Copyright (c) 2021 Some Vendor Inc.\n * SPDX-License-Identifier: BSD-3-Clause\n */\n"
+    write(firmware.project, {"hw/parts/vendor_driver.cpp": vendor, "hw/parts/vendor_driver.h": "// SPDX-FileCopyrightText: 2022 A Second Vendor\n"})
+    write(component, {"src/codec.c": vendor, "include/codec.h": "int Codec(void);\n"})
+    firmware.app.compile("bn_hw", firmware.project / "hw/parts/vendor_driver.cpp", [firmware.project / "hw/parts/vendor_driver.h"])
+    firmware.app.compile("vendor__codec", component / "src/codec.c", [component / "include/codec.h"])
+    firmware.app.link(f"{firmware.project}/hw/parts/libvendor.a(three.o)")
+    write(firmware.project, {"hw/parts/libvendor.a": "!<arch>\n"})
+    firmware.write()
+    firmware.refused(
+        repository,
+        "files in Biblionaut's folders that no project accounts for",
+        "biblionaut:hw/parts/vendor_driver.cpp is copyright 2021 Some Vendor Inc",
+        "biblionaut:hw/parts/vendor_driver.h is copyright 2022 A Second Vendor",
+        "biblionaut:hw/parts/libvendor.a belongs to no project",
+        "biblionaut:app/firmware/managed_components/vendor__codec/src/codec.c belongs to no project",
+        "biblionaut:app/firmware/managed_components/vendor__codec/include/codec.h belongs to no project",
+    )
+
+    # A linker that writes its map in another form, for one program and then for the other.
+    for program in ("biblionaut", "bootloader/bootloader"):
+        firmware = Firmware(work)
+        firmware.write()
+        link_map = firmware.build / f"{program}.map"
+        text = link_map.read_text(encoding="utf-8")
+        changed = text.replace("       0x1c ", "       28 ")
+        expect(changed != text, f"{link_map.name} has no size to write in another form")
+        link_map.write_text(changed, encoding="utf-8")
+        firmware.refused(repository, f"a map in another form, {program}", f"{link_map.name} names no object that is linked")
 
     firmware = Firmware(work)
     write(firmware.idf, {"components/freertos/FreeRTOS-Kernel/tasks.c": "/* SPDX-FileCopyrightText: 2021 Amazon.com */\n"})
@@ -555,6 +609,7 @@ def check_table(repository: Path, tool) -> None:
 def main(argv: list[str]) -> int:
     repository, cmake, work = Path(argv[1]).resolve(), argv[2], Path(argv[3]).resolve()
     check_notices(repository, work)
+    check_own_files(repository, work)
     check_additions(repository, work)
     check_refusals(repository, work)
     tool = load_tool(repository)

@@ -163,11 +163,12 @@ In the firmware, expat occupies 71 KB of flash once any code there uses it.
 With `--repair`, either command repairs a document as the importer repairs a chapter (for `book`, each file whose name ends in `.xhtml`, `.html`, or `.htm`), and reports on standard error how many mistakes it repaired.
 `book` parses every XML file in an EPUB as it reads the file out of the ZIP archive.
 For each file it prints how parsing ended, a checksum of the file's events, and the most memory the parser used.
-At the end it prints the count and the combined checksum of all the files (`epub/xml_digest.h`).
-The firmware's book check reports the same two figures for a book.
+At the end it prints the count and the combined checksum of all the files' events (`epub/xml_digest.h`), and how many bytes the parser was given, which end in each file where the parser stopped.
+The firmware's book check reports the same figures for a book ([Reading the books on a card](book-check.md#the-desktop-tools-that-match-it)).
+A file that `bn-xml` cannot open in the EPUB is not one of the documents, and the last line counts it by itself (`not opened: 1`).
 `--memory` limits the parser to that many bytes, as a device would.
 Without it, `bn-xml` gives the parser 8 MB, with which the parser shortens no token of a megabyte or less.
-When the parser shortens tokens of a document, `bn-xml` reports on standard error how many, and to what length.
+When the parser shortens tokens of a document, `bn-xml` reports on standard error how many, and to what length, and the last line of `book` counts those of all the files (`tokens shortened: 1`).
 
 The unit tests check what the parser reports for documents written for them, and for one of those documents with each of its bits flipped in turn, cut short at every length, and with a byte inserted or removed at every position.
 They parse documents whose tokens are far longer than the parser's memory, and tokens of exactly the limit, with each of several amounts of memory, and check that the parser's memory refuses no allocation.

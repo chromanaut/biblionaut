@@ -9,9 +9,12 @@ checks what the tool promises:
     nothing on any other line;
   - a digit separator, a character literal that holds a quote, and a raw
     string that holds quotes and line ends hide nothing that follows them;
+  - it tells the forms of new that allocate from placement new, also where
+    the parentheses hold others or end on a later line;
   - comments and string literals may name anything, and the constructs
     that resemble banned ones pass: placement new, a deleted function, a
-    declared operator, std::string_view, snprintf, std::get on a pair;
+    declared operator, a class's own operator, std::string_view, snprintf,
+    std::get on a pair;
   - the folder that defines the allocation operators may use the C
     library's allocator, and nothing else that is banned;
   - the project's own code in third_party is held to the same rules, and
@@ -59,6 +62,30 @@ BANNED: list[tuple[str, str | None]] = [
     ("int* fresh = new int(3);", "new"),
     ("auto* thing = new (std::nothrow) Thing;", "std::nothrow"),
     ("auto* placed = ::new (memory) Thing;", None),
+    ("batch = ::new (std::align(alignof(Batch), sizeof(Batch), at, room)) Batch();", None),
+    ("auto* elsewhere = ::new (memory) ::other::Thing;", None),
+    ("auto* counts = ::new(static_cast<void*>(at)) std::int16_t[count];", None),
+    ("::new (static_cast<void*>(spine + count))", None),
+    ("    SpineItem{.record = 1};", None),
+    ("int* number = new (int);", "new"),
+    ("int* three = new (int)(3);", "new"),
+    ("Make(new (int[4]), ::new (memory) Thing);", "new"),
+    ("auto* wide = new (std::align_val_t{64}) int;", "new"),
+    ("auto* wider = ::new (std::align_val_t{alignof(Thing)})", "new"),
+    ("    Thing(1);", None),
+    ("void* some = ::operator new(16);", "operator new"),
+    ("return operator new[](16, std::align_val_t{64});", "operator new"),
+    ("::operator delete(some);", "operator delete"),
+    ("else operator delete[] (some);", "operator delete"),
+    ("void* operator new(std::size_t size, Tag tag) { return ::operator new(size); }", "operator new"),
+    ("void* own = Thing::operator new(16, arena); Thing::operator delete(own, arena);", None),
+    ("std::stable_sort(first, last);", "the algorithm"),
+    ("std::ranges::stable_sort(all);", "the algorithm"),
+    ("const auto middle = std::stable_partition(first, last, IsSmall);", "the algorithm"),
+    ("std::ranges::stable_partition(all, IsSmall); std::sort(first, last);", "the algorithm"),
+    ("std::inplace_merge(first, middle, last);", "the algorithm"),
+    ("std::ranges::inplace_merge(all, middle);", "the algorithm"),
+    ("std::ranges::sort(all); std::partition(first, last, IsSmall); std::merge(a, b, c, d, e);", None),
     ("delete fresh;", "delete"),
     ("if (done) delete[] many;", "delete"),
     ("Thing(const Thing&) = delete;", None),
@@ -104,6 +131,7 @@ struct Fixed {
 void* operator new(std::size_t size, Tag tag) noexcept;
 void* operator new[](std::size_t size, Tag tag) noexcept;
 void operator delete(void* piece, Tag tag) noexcept;
+void Fixed::operator delete(void* piece, std::size_t size) {}
 template <typename T>
 T* Make(void* at) {
   return ::new (at) T;
@@ -117,6 +145,8 @@ RUNTIME = """\
 void* operator new(std::size_t size) { return std::malloc(size); }
 void* operator new(std::size_t size, const std::nothrow_t&) noexcept { return std::malloc(size); }
 void operator delete(void* piece) noexcept { std::free(piece); }
+void operator delete(void* piece, std::size_t) noexcept { ::operator delete(piece); }
+int* first = new (int);
 """
 
 
@@ -158,6 +188,9 @@ def main() -> int:
     checked = run(tool, banned)
     if checked.returncode != 1:
         failures.append(f"a file of banned constructs ended with {checked.returncode}: {checked.stderr}")
+    in_order = [int(finding.split(":")[1]) for finding in checked.stdout.splitlines() if finding.count(":") >= 2]
+    if in_order != sorted(in_order):
+        failures.append(f"a file's findings should be in the order of its lines, and are at lines {in_order}")
     found: dict[int, list[str]] = {}
     for finding in checked.stdout.splitlines():
         name, _, rest = finding.partition(":")
@@ -186,13 +219,13 @@ def main() -> int:
     clean_tree(elsewhere)
     write(elsewhere, "core/src/other/new_delete.cpp", RUNTIME)
     checked = run(tool, elsewhere)
-    if checked.returncode != 1 or checked.stdout.count("core/src/other/new_delete.cpp:") != 3:
+    if checked.returncode != 1 or checked.stdout.count("core/src/other/new_delete.cpp:") != 5:
         failures.append(f"the allocator outside the runtime folder: {checked.returncode} {checked.stdout}")
     runtime = work / "runtime"
     clean_tree(runtime)
     write(runtime, "core/src/runtime/new_delete.cpp", RUNTIME + "std::vector<int> kept;\n")
     checked = run(tool, runtime)
-    if checked.returncode != 1 or "core/src/runtime/new_delete.cpp:6: std::vector" not in checked.stdout:
+    if checked.returncode != 1 or "core/src/runtime/new_delete.cpp:8: std::vector" not in checked.stdout:
         failures.append(f"a vector in the runtime folder: {checked.returncode} {checked.stdout}")
 
     # The project's own code in third_party, and code there that is not the project's.

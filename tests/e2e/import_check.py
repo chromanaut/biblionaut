@@ -8,9 +8,10 @@ imports every chapter, and reads the bundle back. This test runs it in
 the desktop application, over a folder that stands in for the card, on
 books that the test generates: one whose documents end in each way that a
 document can (and one of them is empty), one with a style sheet, drop
-caps and languages, one with a table of contents, and one whose table of
-contents becomes invalid partway through, with two of them in a subfolder
-of the books folder.
+caps and languages, one with a table of contents, one whose table of
+contents becomes invalid partway through, one whose spine names only a
+picture, and one whose only document cannot be opened, with two of them in
+a subfolder of the books folder.
 
 The test compares what the check reports for each book with `bn-bundle`:
 the bundle that `bn-bundle make` and `bn-bundle import` make of the same
@@ -34,6 +35,7 @@ from __future__ import annotations
 import re
 import shutil
 import sys
+import zipfile
 import zlib
 from pathlib import Path
 
@@ -205,10 +207,19 @@ def main() -> int:
         package, files = epub_tool.novel(12, "2.0")
         files["OEBPS/toc.ncx"] = files["OEBPS/toc.ncx"][:len(files["OEBPS/toc.ncx"]) // 2] + b"</wrong>"
         epub_tool.write_book(books / "torn.epub", "OEBPS/content.opf", package, files, None)
+        # Two of which the parser reads no document, though it has read their packages: one whose spine names only a
+        # picture, and one whose only document is compressed by a method that the importer does not know.
+        write_book(books / "plate.epub", "Plate", [("plate", "plate.svg", "image/svg+xml")], ["plate"],
+                   {"plate.svg": b"<svg/>"})
+        write_book(work / "packed.epub", "Packed", [("one", "one.xhtml", page)], ["one"], {"one.xhtml": WHOLE})
+        with zipfile.ZipFile(work / "packed.epub") as plain, zipfile.ZipFile(books / "packed.epub", "w") as packed:
+            for info in plain.infolist():
+                packed.writestr(info.filename, plain.read(info),
+                                zipfile.ZIP_BZIP2 if info.filename.endswith("one.xhtml") else info.compress_type)
         # And files that are not books, which the check skips.
         (books / "notes.txt").write_text("not a book\n")
         (books / "._five-ways.epub").write_bytes(b"what a Mac leaves beside a file")
-        made = ["five-ways.epub", "shelf/styled.epub", "shelf/novel.epub", "torn.epub"]
+        made = ["five-ways.epub", "shelf/styled.epub", "shelf/novel.epub", "torn.epub", "plate.epub", "packed.epub"]
 
         lines = run_import_check(app, trace_tool, card, work / "capture.bin")
         expect("import check: passed." in lines, "the import check did not pass:\n" + "\n".join(lines))
@@ -222,8 +233,14 @@ def main() -> int:
             check_book(bundle_tool, card, "/imported", book, of_books["/books/" + book], work)
         expect(sorted(path.name for path in (card / "imported").iterdir()) == sorted(bundle_name(book) for book in made),
                f"the import check's folder contains {sorted(path.name for path in (card / 'imported').iterdir())}")
-        expect(any(re.fullmatch(r"import check: 4 books, \d+ documents: .*", line) for line in lines),
-               "the import check did not log the totals for four books:\n" + "\n".join(lines))
+        expect(any(re.fullmatch(r"import check: 6 books, \d+ documents: .*", line) for line in lines),
+               "the import check did not log the totals for six books:\n" + "\n".join(lines))
+        for book, outcome in (("plate.epub", "chapter 0: no document;"), ("packed.epub", "chapter 0: refused (no file);")):
+            said_of_it = of_books["/books/" + book]
+            expect(any(line.startswith(outcome) for line in said_of_it) and
+                   any(line.startswith("memory: the parser 0 bytes at the most, ") for line in said_of_it),
+                   f"the import check should log {outcome!r} for {book}, and that the parser used nothing:\n" +
+                   "\n".join(said_of_it))
         torn = [line for line in of_books["/books/torn.epub"] if line.startswith("bundle: ")]
         expect(len(torn) == 1 and torn[0].endswith(" Amiss: 1."),
                f"for the book whose table of contents is invalid, the import check logged {torn}")
@@ -269,9 +286,9 @@ def main() -> int:
         (books / "none.epub").write_bytes(b"not a ZIP file at all " * 100)
         lines = run_import_check(app, trace_tool, card, work / "capture.bin")
         expect("import check: passed." not in lines, "the import check passed with a file that is not a book")
-        expect("import check: FAILED: 1 of 5 books failed: the check could not import it, or could not read its "
+        expect("import check: FAILED: 1 of 7 books failed: the check could not import it, or could not read its "
                "bundle back as written." in lines,
-               "the import check did not log that one book of five failed:\n" + "\n".join(lines))
+               "the import check did not log that one book of seven failed:\n" + "\n".join(lines))
         expect(any(re.fullmatch(r"book \d+: FAILED\. the importer cannot read the EPUB as a ZIP file: .*\.", line)
                    for line in lines), "the import check did not log which book failed, or how:\n" + "\n".join(lines))
         of_books = said_of_books(lines)
@@ -290,7 +307,7 @@ def main() -> int:
     except Failure as failure:
         print(f"FAILED: {failure}", file=sys.stderr)
         return 1
-    print("the import check, in the desktop application: 4 books imported three times, each compared with "
+    print("the import check, in the desktop application: 6 books imported three times, each compared with "
           "bn-bundle; a folder given to it; a file that is not a book; no book")
     return 0
 

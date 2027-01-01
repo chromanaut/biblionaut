@@ -362,7 +362,8 @@ A board's configurations share 512 MB.
 Each build reports its own cache hits and misses.
 
 Each push to `main` saves a cache once all its configurations compile and link, even if tests fail.
-After CI, `compiler-caches.yml` removes older copies only where it finds a replacement.
+After each upload, `tools/retire-ccache.py` confirms the new cache on GitHub before deleting older copies for that target.
+Only builds on `main` have permission to delete caches.
 Pull requests from this repository save only missing caches.
 Forks and merge groups save none.
 

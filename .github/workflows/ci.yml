@@ -171,10 +171,10 @@ jobs:
   host:
     name: Host build and tests (${{ matrix.name }})
     needs: changes
-    if: needs.changes.outputs.code == 'true'
-    runs-on: ${{ matrix.os == 'macos-latest' && needs.changes.outputs.mac || matrix.os }}
+    if: &review needs.changes.outputs.code == 'true' && github.event_name != 'push'
+    runs-on: &host-runner ${{ matrix.os == 'macos-latest' && needs.changes.outputs.mac || matrix.os }}
     timeout-minutes: 90
-    strategy:
+    strategy: &host-strategy
       fail-fast: false
       matrix:
         include:
@@ -214,11 +214,13 @@ jobs:
             os: windows-latest
             preset: host-release
             window: true
-    env:
+    env: &brew
       HOMEBREW_NO_AUTO_UPDATE: 1
       HOMEBREW_NO_INSTALL_CLEANUP: 1
-    steps:
+    steps: &host-steps
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Restore downloads from cache
         id: downloads
@@ -358,14 +360,14 @@ jobs:
   threads:
     name: Threads, with ThreadSanitizer
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: *review
     runs-on: ${{ needs.changes.outputs.mac }}
     timeout-minutes: 15
-    env:
-      HOMEBREW_NO_AUTO_UPDATE: 1
-      HOMEBREW_NO_INSTALL_CLEANUP: 1
-    steps:
+    env: *brew
+    steps: &threads-steps
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       # The host jobs save these downloads.
       - name: Restore downloads from cache
@@ -395,8 +397,8 @@ jobs:
   firmware:
     name: Firmware build (${{ matrix.name }})
     needs: changes
-    if: needs.changes.outputs.code == 'true'
-    strategy:
+    if: *review
+    strategy: &firmware-strategy
       fail-fast: false
       matrix:
         # Check the portable code once per chip, with and without workers.
@@ -425,8 +427,10 @@ jobs:
             tidy: --device-only
     runs-on: ubuntu-24.04
     timeout-minutes: 60
-    steps:
+    steps: &firmware-steps
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Restore downloads from cache
         id: downloads
@@ -530,39 +534,72 @@ jobs:
           path: .downloads
           key: downloads-${{ runner.os }}-${{ hashFiles('.downloads/**') }}
 
+  # GitHub grants permissions to jobs. Only the builds on main may
+  # delete caches. Share their matrices and steps with the read-only jobs
+  # above, and run exactly one set of builds per event.
+  main-host:
+    name: Host build and tests (${{ matrix.name }})
+    needs: changes
+    if: &main github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.changes.outputs.code == 'true'
+    permissions: &retire
+      contents: read
+      actions: write
+    runs-on: *host-runner
+    timeout-minutes: 90
+    strategy: *host-strategy
+    env: *brew
+    steps: *host-steps
+
+  main-threads:
+    name: Threads on main, with ThreadSanitizer
+    needs: changes
+    if: *main
+    permissions: *retire
+    runs-on: macos-latest
+    timeout-minutes: 15
+    env: *brew
+    steps: *threads-steps
+
+  main-firmware:
+    name: Firmware build (${{ matrix.name }})
+    needs: changes
+    if: *main
+    permissions: *retire
+    strategy: *firmware-strategy
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps: *firmware-steps
+
   # The only check that the rules for main require, so that a change to the
   # other jobs needs no change to those rules. Add each new job to `needs`, or
   # nothing waits for it.
   #
-  # This job fails if another job failed or was canceled. It also fails if
-  # another job was skipped, unless a pull request changes only documents.
+  # Require every job selected for this event, including the right set
+  # of builds. A pull request changing only documents skips both sets.
   # always() makes this job run even if another job failed, because GitHub
   # counts a skipped required check as passed.
   passed:
     name: CI passed
     if: always() && github.event.action != 'closed'
-    needs: [changes, docs, lint, host, threads, firmware]
+    needs: [changes, docs, lint, host, threads, firmware, main-host, main-threads, main-firmware]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - name: Every job passed, or was skipped for documents alone
+      - name: Check that every required job passed
+        shell: bash
         env:
-          RESULTS: ${{ join(needs.*.result, ' ') }}
+          JOBS: ${{ toJSON(needs) }}
           CODE: ${{ needs.changes.outputs.code }}
         run: |
-          echo "Results: $RESULTS"
-          for result in $RESULTS; do
-            case "$result" in
-              success) ;;
-              skipped)
-                if [ "$CODE" != false ]; then
-                  echo "A job was skipped, and not because only documents changed."
-                  exit 1
-                fi
-                ;;
-              *)
-                echo "A job ended: $result."
-                exit 1
-                ;;
+          jq -r 'to_entries[] | [.key, .value.result] | @tsv' <<< "$JOBS" |
+          while read -r job result; do
+            expected=success
+            case "$job" in
+              changes|docs) ;;
+              main-*) [[ $GITHUB_EVENT_NAME == push ]] || expected=skipped ;;
+              host|threads|firmware) [[ $GITHUB_EVENT_NAME != push && $CODE == true ]] || expected=skipped ;;
+              *) [[ $CODE == true ]] || expected=skipped ;;
             esac
+            echo "$job: $result (expected $expected)"
+            if [[ $result != "$expected" ]]; then exit 1; fi
           done

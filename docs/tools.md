@@ -39,6 +39,7 @@ These scripts are in `tools/`, and `tests/e2e/` has tests of most of them:
 | `tools/check-costs.py` | Counts the work of importing and paging the books in `corpus/`, and compares the counts with the baseline | [Import and layout costs](costs.md) |
 | `tools/check-drawn-pages.py` | Draws some pages of the books in `corpus/`, and the reader's screens, and compares them with the baseline | [Drawn pages and screens](drawn-pages.md) |
 | `tools/check-deps.py` | Compares most of the pinned dependencies with their projects' newest releases, and fails if one is behind | [Checks](checks.md#dependencies) |
+| `tools/retire-ccache.py` | Removes older compiler caches after a build on `main` saves a replacement | [Checks](checks.md#cis-compiler-cache) |
 | `tools/stop-conflicting-runs.py` | Cancels the unfinished runs of each open pull request that conflicts with `main` | [Checks](checks.md#pull-requests-that-conflict-with-main) |
 | `tools/layout-text.py` | Writes the paragraphs of books to a file for the layout check | [Timing layout on a device](layout-check.md) |
 | `tools/fuzz.py` | Builds the fuzz targets with a fuzzing engine, and runs them | [Fuzzing](fuzzing.md) |

@@ -202,6 +202,7 @@ At startup the firmware logs `book shaping: ready`, or `unavailable` if the devi
 ### Finding a book's fonts
 
 When the viewer opens a book, it looks for `@font-face` rules in the book's style sheets, in small steps (`fonts::FaceScan`).
+The viewer can [yield to input](architecture.md#time-budgets) between scan steps and between transfers of font data.
 It uses a rule only if:
 
 - its source is a single TrueType file in the book;

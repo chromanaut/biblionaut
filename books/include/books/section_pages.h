@@ -11,6 +11,7 @@
 #include "books/workspace.h"
 #include "core/storage.h"
 #include "core/trace_stream.h"
+#include "core/work_slice.h"
 
 namespace bn::reader {
 
@@ -70,9 +71,9 @@ class SectionPages final {
   // Does one step of reading the saved counts of other documents. Returns
   // false, and does nothing, if the work has to lay out pages first, waits for
   // an import, or is over.
-  bool RestoreStep(PageFinder& finder) noexcept;
-  // Does one step of the work, and lays out lines until the time `until`.
-  void Step(PageFinder& finder, const PageCount& count, std::uint64_t until) noexcept;
+  bool RestoreStep(PageFinder& finder, const core::Deadline& deadline) noexcept;
+  // Advances the section count. Yields during layout on input or timeout.
+  void Step(PageFinder& finder, const PageCount& count, const core::Deadline& deadline) noexcept;
 
  private:
   enum class State : std::uint8_t {
@@ -114,7 +115,7 @@ class SectionPages final {
   std::optional<std::size_t> PagesOf(std::size_t document) const noexcept;
   bool Uncountable() const noexcept;
   bool Move() noexcept;
-  void ReadOther(PageFinder& finder, std::uint64_t until) noexcept;
+  void ReadOther(PageFinder& finder, const core::Deadline& deadline) noexcept;
   void Finish(std::size_t pages) noexcept;
 
   core::Storage& storage_;

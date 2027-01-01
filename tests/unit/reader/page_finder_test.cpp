@@ -17,6 +17,7 @@
 #include "clock_fakes.h"
 #include "core/block_file.h"
 #include "core/byte_map.h"
+#include "core/input.h"
 #include "core/storage.h"
 #include "display_fakes.h"
 #include "draw/font.h"
@@ -26,6 +27,7 @@
 #include "finder_fixture.h"
 #include "font_image.h"
 #include "hw/plane_panel.h"
+#include "input_fakes.h"
 #include "layout/chapter_lines.h"
 #include "layout/face_setting.h"
 #include "reader/page_preparation.h"
@@ -200,7 +202,7 @@ TEST(PageFinder, ShowsAPageOfAChaptersStartOnlyWhereTheStartGoesOnPastIt) {
   // look in the next chapter.
   EXPECT_FALSE(fixture.finder.CanCount(0));
   EXPECT_FALSE(fixture.finder.CountKey(0));
-  fixture.finder.AheadStep(0, next, UINT64_MAX);
+  fixture.finder.AheadStep(0, next, {fixture.clock, UINT64_MAX});
   EXPECT_FALSE(fixture.finder.AheadSet(0, next));
   EXPECT_FALSE(fixture.finder.CanFindNext(0));
 
@@ -229,7 +231,7 @@ TEST(PageFinder, LaysOutAheadThePagesThatEndBeforeAChaptersStartDoes) {
   fixture.finder.Go({.chapter = 0, .entry = Entry::kStart, .place = {}, .direction = 1});
   ASSERT_EQ(fixture.Look(), Found::kPage);
   const ChapterPlace second = fixture.finder.Page().next;
-  fixture.finder.AheadStep(0, second, UINT64_MAX);
+  fixture.finder.AheadStep(0, second, {fixture.clock, UINT64_MAX});
   EXPECT_TRUE(fixture.finder.AheadSet(0, second));
 }
 
@@ -243,7 +245,7 @@ TEST(PageFinder, CountsNoPagesOfAChaptersStart) {
     fixture.Open({started ? Started(11) : Paragraphs(11)});
     fixture.finder.Go({.chapter = 0, .entry = Entry::kStart, .place = {}, .direction = 1});
     ASSERT_EQ(fixture.Look(), Found::kPage);
-    fixture.finder.AheadStep(0, fixture.finder.Page().next, UINT64_MAX);
+    fixture.finder.AheadStep(0, fixture.finder.Page().next, {fixture.clock, UINT64_MAX});
     fixture.finder.CopyAhead();
     EXPECT_EQ(fixture.finder.CanCount(0), !started);
     EXPECT_EQ(fixture.finder.CountKey(0).has_value(), !started);
@@ -547,6 +549,21 @@ TEST(PageFinder, FindsTheNoteAfterTheLastPageOfAChapterThatWasCutShort) {
   EXPECT_EQ(fixture.Look(), Found::kCutShort);
 }
 
+TEST(PageFinder, ResumesCountingTheSamePageAfterYieldingToInput) {
+  Fixture fixture;
+  fixture.Open({Paragraphs(12)});
+  fixture.finder.Go({.chapter = 0, .entry = Entry::kStart, .place = {}, .direction = 1});
+  ASSERT_EQ(fixture.Look(), Found::kPage);
+  const auto next = fixture.finder.Page().next;
+  bn::test::FakeInput input;
+  input.Press(bn::core::Button::kUp, 0);
+  ASSERT_EQ(fixture.finder.CountStep({}, {fixture.clock, UINT64_MAX, &input}), PageFinder::Counted::kMore);
+  bn::core::InputEvent event{};
+  ASSERT_TRUE(input.Next(event));
+  ASSERT_EQ(fixture.finder.CountStep({}, {fixture.clock, UINT64_MAX, &input}), PageFinder::Counted::kPage);
+  EXPECT_EQ(fixture.finder.CountedPage().next, next);
+}
+
 TEST(PagePreparation, PausesCountingAtTheBudgetAndKeepsThePreparedLayout) {
   Fixture fixture;
   fixture.Open({Paragraphs(12)});
@@ -556,18 +573,18 @@ TEST(PagePreparation, PausesCountingAtTheBudgetAndKeepsThePreparedLayout) {
   bn::reader::PagePreparation preparation(fixture.finder, fixture.setting, fixture.clock, fixture.stream,
                                           fixture.storage);
   EXPECT_FALSE(preparation.CanCount(0, page.next, 1));
-  fixture.finder.AheadStep(0, page.next, UINT64_MAX);
+  fixture.finder.AheadStep(0, page.next, {fixture.clock, UINT64_MAX});
   ASSERT_TRUE(preparation.NeedsDrawing(0, page.next));
   fixture.finder.CopyAhead();
 
   ASSERT_TRUE(preparation.CanCount(0, page.next, 1));
-  preparation.CountStep(0, page, UINT64_MAX);
+  preparation.CountStep(0, page, {fixture.clock, UINT64_MAX});
   EXPECT_FALSE(preparation.CanCount(0, page.next, 1));
   EXPECT_FALSE(preparation.NumberOf(0, fixture.finder.AheadPage()));
   preparation.PageShown();
   ASSERT_TRUE(preparation.CanCount(0, page.next, 1));
   for (int turn = 0; turn < 10 && preparation.CanCount(0, page.next, UINT64_MAX); ++turn) {
-    preparation.CountStep(0, page, UINT64_MAX);
+    preparation.CountStep(0, page, {fixture.clock, UINT64_MAX});
   }
   const auto number = preparation.NumberOf(0, fixture.finder.AheadPage()).value_or(bn::reader::PageCount::Number{});
   EXPECT_EQ(number.page, 2U);
@@ -589,7 +606,8 @@ TEST(PagePreparation, WaitsForNoCountToAlignAPageOfAChaptersStart) {
     preparation.BeginAligning();
     // The goal of the page shown after a change of the text size.
     const auto aligning = preparation.AlignStep(
-        shelf, {.chapter = 0, .entry = Entry::kAbout, .place = {.block = 7, .into = 0}, .direction = 0}, false, 0);
+        shelf, {.chapter = 0, .entry = Entry::kAbout, .place = {.block = 7, .into = 0}, .direction = 0}, false,
+        {fixture.clock, 0});
     EXPECT_EQ(aligning == bn::reader::PagePreparation::Aligning::kDone, started);
   }
 }
@@ -617,7 +635,7 @@ TEST(PagePreparation, ReturnsACountedPageOnlyForARequestThatCouldBeginBetweenTwo
   };
   EXPECT_FALSE(counted(Entry::kUp, 12, -1)) << "before the count";
   for (int turn = 0; turn < 10 && !preparation.NumberOf(0, page); ++turn) {
-    preparation.CountStep(0, page, UINT64_MAX);
+    preparation.CountStep(0, page, {fixture.clock, UINT64_MAX});
   }
   ASSERT_TRUE(preparation.NumberOf(0, page));
   EXPECT_EQ(counted(Entry::kUp, 12, -1), 10U);
@@ -659,7 +677,7 @@ TEST(PagePreparation, KeepsTheFacesThatAPageDrawnAheadIsInUntilItsDrawingIsTaken
   fixture.finder.Go({.chapter = 0, .entry = Entry::kDown, .place = {.block = 5, .into = 0}, .direction = 1});
   ASSERT_EQ(fixture.Look(), Found::kPage);
   const bn::layout::ChapterPage page = fixture.finder.Page();
-  fixture.finder.AheadStep(0, page.next, UINT64_MAX);
+  fixture.finder.AheadStep(0, page.next, {fixture.clock, UINT64_MAX});
   bn::reader::PagePreparation preparation(fixture.finder, fixture.setting, fixture.clock, fixture.stream,
                                           fixture.storage);
   ASSERT_TRUE(preparation.NeedsDrawing(0, page.next));
@@ -669,10 +687,23 @@ TEST(PagePreparation, KeepsTheFacesThatAPageDrawnAheadIsInUntilItsDrawingIsTaken
   bn::hw::PlanePanel planes{display, fixture.clock};
   bn::ui::GlyphPanel panel{planes, fixture.clock, fixture.fonts};
   bn::reader::PagePictures pictures{fixture.storage, fixture.clock, "/cache", 4, 400};
-  ASSERT_TRUE(preparation.DrawStep(UINT64_MAX, pictures, panel, planes, [&holdEveryFace](bool) {
+  bn::test::FakeInput input;
+  input.Press(bn::core::Button::kDown, 0);
+  int steps = 0;
+  const auto draw = [&holdEveryFace, &steps](bool first) {
+    EXPECT_EQ(first, steps == 0);
+    if (++steps == 1) {
+      return bn::reader::PagePreparation::Drawing::kMore;
+    }
     holdEveryFace();
     return bn::reader::PagePreparation::Drawing::kDone;
-  }));
+  };
+  ASSERT_TRUE(preparation.DrawStep({fixture.clock, UINT64_MAX, &input}, pictures, panel, planes, draw));
+  ASSERT_EQ(steps, 1);
+  bn::core::InputEvent event{};
+  ASSERT_TRUE(input.Next(event));
+  ASSERT_TRUE(preparation.DrawStep({fixture.clock, UINT64_MAX, &input}, pictures, panel, planes, draw));
+  ASSERT_EQ(steps, 2);
   ASSERT_GT(fixture.fonts.Held(), PageFinder::kKeptFaces);
   const std::size_t held = fixture.fonts.Held();
 
@@ -680,13 +711,13 @@ TEST(PagePreparation, KeepsTheFacesThatAPageDrawnAheadIsInUntilItsDrawingIsTaken
   // lay out the next page again.
   const PageFinder::Goal up{.chapter = 0, .entry = Entry::kUp, .place = page.first, .direction = -1};
   ASSERT_TRUE(fixture.finder.CanSetBefore(up));
-  fixture.finder.BeforeStep(up, UINT64_MAX);
+  fixture.finder.BeforeStep(up, {fixture.clock, UINT64_MAX});
   EXPECT_EQ(fixture.fonts.Held(), held);
   EXPECT_FALSE(fixture.finder.CanSetBefore(up));
   EXPECT_FALSE(fixture.finder.CanTakeAhead(up));
   fixture.finder.Forget();
   ASSERT_TRUE(fixture.finder.CanSetAhead(0));
-  fixture.finder.AheadStep(0, page.next, UINT64_MAX);
+  fixture.finder.AheadStep(0, page.next, {fixture.clock, UINT64_MAX});
   EXPECT_EQ(fixture.fonts.Held(), held);
   EXPECT_FALSE(fixture.finder.CanSetAhead(0));
   EXPECT_FALSE(fixture.finder.AheadSet(0, page.next));
@@ -695,9 +726,26 @@ TEST(PagePreparation, KeepsTheFacesThatAPageDrawnAheadIsInUntilItsDrawingIsTaken
   // the next page.
   preparation.Discard();
   fixture.finder.Forget();
-  fixture.finder.AheadStep(0, page.next, UINT64_MAX);
+  fixture.finder.AheadStep(0, page.next, {fixture.clock, UINT64_MAX});
   EXPECT_LE(fixture.fonts.Held(), PageFinder::kKeptFaces);
   EXPECT_TRUE(fixture.finder.AheadSet(0, page.next));
+}
+
+TEST(PageFinder, LaysOutOneStepAtATimeWhileAPressWaits) {
+  Fixture fixture;
+  fixture.Open({Paragraphs(12)});
+  fixture.finder.Go({.chapter = 0, .entry = Entry::kStart, .place = {}, .direction = 1});
+  ASSERT_EQ(fixture.Look(), Found::kPage);
+  const ChapterPlace next = fixture.finder.Page().next;
+  bn::test::FakeInput input;
+  input.Press(bn::core::Button::kDown, 0);
+  fixture.finder.AheadStep(0, next, {fixture.clock, UINT64_MAX, &input});
+  ASSERT_TRUE(fixture.finder.SettingAhead());
+  for (int i = 0; i < 1000 && fixture.finder.SettingAhead(); ++i) {
+    fixture.finder.AheadStep(0, next, {fixture.clock, UINT64_MAX, &input});
+  }
+  EXPECT_TRUE(input.Pending());
+  EXPECT_TRUE(fixture.finder.AheadSet(0, next));
 }
 
 TEST(PageFinder, TakesAPageLaidOutAheadThatMatchesTheOneLaidOutOnRequest) {
@@ -712,7 +760,7 @@ TEST(PageFinder, TakesAPageLaidOutAheadThatMatchesTheOneLaidOutOnRequest) {
   EXPECT_FALSE(fixture.finder.CanSetAhead(1));
   int turns = 0;
   do {
-    fixture.finder.AheadStep(0, next, fixture.clock.now + 50);
+    fixture.finder.AheadStep(0, next, {fixture.clock, fixture.clock.now + 50});
     ++turns;
   } while (fixture.finder.SettingAhead() && turns < 10000);
   const PageFinder::Goal down{.chapter = 0, .entry = Entry::kDown, .place = next, .direction = 1};
@@ -780,7 +828,7 @@ void ShowLastPage(Fixture& fixture, ChapterPlace& end) {
   ASSERT_EQ(end, fixture.finder.End());
   EXPECT_FALSE(fixture.finder.CanFindNext(0));
   ASSERT_TRUE(fixture.finder.CanSetAhead(0));
-  fixture.finder.AheadStep(0, end, UINT64_MAX);
+  fixture.finder.AheadStep(0, end, {fixture.clock, UINT64_MAX});
   EXPECT_FALSE(fixture.finder.CanSetAhead(0));
   EXPECT_FALSE(fixture.finder.AheadSet(0, end));
 }
@@ -814,7 +862,7 @@ TEST(PageFinder, FindsTheFirstPageOfTheNextChapterAheadAndTakesItAtAnyStep) {
     const PageFinder::Goal down{.chapter = 0, .entry = Entry::kDown, .place = end, .direction = 1};
     EXPECT_FALSE(fixture.finder.CanTakeAhead(down));
     for (int step = 0; step < steps && fixture.finder.CanFindNext(0); ++step) {
-      fixture.finder.NextChapterStep(0);
+      fixture.finder.NextChapterStep({fixture.clock, 0});
     }
     EXPECT_FALSE(fixture.finder.CanFindNext(1));
     EXPECT_FALSE(fixture.finder.CanTakeAhead({.chapter = 0, .entry = Entry::kUp, .place = end, .direction = -1}));
@@ -865,7 +913,7 @@ TEST(PageFinder, FindsAnyOtherPageAfterItHasLookedInTheNextChapterAhead) {
     ChapterPlace end;
     ShowLastPage(fixture, end);
     for (int step = 0; step < steps && fixture.finder.CanFindNext(0); ++step) {
-      fixture.finder.NextChapterStep(0);
+      fixture.finder.NextChapterStep({fixture.clock, 0});
     }
     fixture.finder.Go({.chapter = 0, .entry = Entry::kStart, .place = {}, .direction = -1});
     ASSERT_EQ(fixture.Look(), Found::kPage) << steps;
@@ -886,14 +934,14 @@ TEST(PageFinder, LooksInTheNextChapterAheadOnceItIsImportedAndNeverForANote) {
     ChapterPlace end;
     ShowLastPage(fixture, end);
     ASSERT_TRUE(fixture.finder.CanFindNext(0));
-    fixture.finder.NextChapterStep(UINT64_MAX);
+    fixture.finder.NextChapterStep({fixture.clock, UINT64_MAX});
     EXPECT_FALSE(fixture.finder.CanFindNext(0));
     EXPECT_FALSE(fixture.finder.AheadSet(0, end));
     EXPECT_TRUE(fixture.finder.HasOpen(0));
     EXPECT_TRUE(fixture.finder.CanCount(0));
     const PageFinder::Goal before{.chapter = 0, .entry = Entry::kDown, .place = {}, .direction = -1};
     ASSERT_TRUE(fixture.finder.CanSetBefore(before));
-    fixture.finder.BeforeStep(before, UINT64_MAX);
+    fixture.finder.BeforeStep(before, {fixture.clock, UINT64_MAX});
     EXPECT_TRUE(fixture.finder.CanTakeAhead(before));
 
     ASSERT_TRUE(bn::test::WriteBundle(fixture.storage, "/imported.bundle", {Paragraphs(7), Paragraphs(3)}));
@@ -904,7 +952,7 @@ TEST(PageFinder, LooksInTheNextChapterAheadOnceItIsImportedAndNeverForANote) {
     ASSERT_EQ(fixture.bundle.Open(fixture.file), bn::epub::BundleStatus::kOk);
     fixture.finder.Book(fixture.bundle, fixture.file, {});
     ASSERT_TRUE(fixture.finder.CanFindNext(0));
-    fixture.finder.NextChapterStep(UINT64_MAX);
+    fixture.finder.NextChapterStep({fixture.clock, UINT64_MAX});
     EXPECT_TRUE(fixture.finder.AheadSet(0, end));
     EXPECT_EQ(fixture.finder.AheadChapter(), 1U);
   }
@@ -924,7 +972,7 @@ TEST(PageFinder, LooksInTheNextChapterAheadOnceItIsImportedAndNeverForANote) {
     ChapterPlace end;
     ShowLastPage(fixture, end);
     if (fixture.finder.CanFindNext(0)) {
-      fixture.finder.NextChapterStep(UINT64_MAX);
+      fixture.finder.NextChapterStep({fixture.clock, UINT64_MAX});
     }
     EXPECT_FALSE(fixture.finder.CanFindNext(0)) << c.name;
     EXPECT_FALSE(fixture.finder.AheadSet(0, end)) << c.name;
@@ -942,7 +990,7 @@ TEST(PageFinder, DiscardsWhatItLaidOutAheadWhenHowPagesAreLaidOutChanges) {
   fixture.finder.Go({.chapter = 0, .entry = Entry::kStart, .place = {}, .direction = 1});
   ASSERT_EQ(fixture.Look(), Found::kPage);
   const ChapterPlace next = fixture.finder.Page().next;
-  fixture.finder.AheadStep(0, next, UINT64_MAX);
+  fixture.finder.AheadStep(0, next, {fixture.clock, UINT64_MAX});
   const PageFinder::Goal down{.chapter = 0, .entry = Entry::kDown, .place = next, .direction = 1};
   ASSERT_TRUE(fixture.finder.CanTakeAhead(down));
 
@@ -958,14 +1006,14 @@ TEST(PageFinder, AbandonsThePageItIsLayingOutAheadAsItLendsItsSetter) {
   ASSERT_EQ(fixture.Look(), Found::kPage);
   const ChapterPlace next = fixture.finder.Page().next;
   // After one step, the setter has part of the next page.
-  fixture.finder.AheadStep(0, next, 0);
+  fixture.finder.AheadStep(0, next, {fixture.clock, 0});
   ASSERT_TRUE(fixture.finder.SettingAhead());
   EXPECT_NE(fixture.finder.LendSetter(), nullptr);
   EXPECT_FALSE(fixture.finder.SettingAhead());
   // The finder lays out the page again from its beginning.
   const PageFinder::Goal down{.chapter = 0, .entry = Entry::kDown, .place = next, .direction = 1};
   EXPECT_TRUE(fixture.finder.CanSetAhead(0));
-  fixture.finder.AheadStep(0, next, UINT64_MAX);
+  fixture.finder.AheadStep(0, next, {fixture.clock, UINT64_MAX});
   EXPECT_TRUE(fixture.finder.CanTakeAhead(down));
   fixture.finder.Stop();
   EXPECT_EQ(fixture.finder.LendSetter(), nullptr);

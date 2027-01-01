@@ -11,6 +11,7 @@
 
 #include "books/library_index.h"
 #include "books/reading_stats.h"
+#include "books/work_policy.h"
 #include "core/input.h"
 #include "core/utf8.h"
 #include "epub/bundle.h"
@@ -96,7 +97,7 @@ void ScreenSwitcher::BeginListing(bool next) noexcept {
 }
 
 void ScreenSwitcher::ListBooks() noexcept {
-  const auto status = shelf_.ListTurn();
+  const auto status = shelf_.ListTurn({clock_, WorkPolicy::Foreground(clock_.NowUs()), pendingInput_});
   if (!status) {
     return;
   }

@@ -358,7 +358,7 @@ void SectionPages::Advance() noexcept {
   state_ = State::kReady;
 }
 
-bool SectionPages::RestoreStep(PageFinder& finder) noexcept {
+bool SectionPages::RestoreStep(PageFinder& finder, const core::Deadline& deadline) noexcept {
   if (state_ != State::kOther) {
     return false;
   }
@@ -369,11 +369,11 @@ bool SectionPages::RestoreStep(PageFinder& finder) noexcept {
       return false;
     }
   }
-  ReadOther(finder, 0);
+  ReadOther(finder, deadline);
   return true;
 }
 
-void SectionPages::Step(PageFinder& finder, const PageCount& count, std::uint64_t until) noexcept {
+void SectionPages::Step(PageFinder& finder, const PageCount& count, const core::Deadline& deadline) noexcept {
   if (state_ == State::kLocal) {
     Local(count);
     if (state_ != State::kLocal) {
@@ -402,7 +402,7 @@ void SectionPages::Step(PageFinder& finder, const PageCount& count, std::uint64_
       Fail();
       return;
     }
-    const auto result = finder.CountStep(next->first, until);
+    const auto result = finder.CountStep(next->first, deadline);
     if (result == PageFinder::Counted::kMore) {
       return;
     }
@@ -416,7 +416,7 @@ void SectionPages::Step(PageFinder& finder, const PageCount& count, std::uint64_
     }
     return;
   }
-  ReadOther(finder, until);
+  ReadOther(finder, deadline);
 }
 
 // Adds the pages of the document at cursor_, and continues with the next
@@ -439,7 +439,7 @@ void SectionPages::Finish(std::size_t pages) noexcept {
 // Does a step for the document at cursor_. The document shown stays open. The
 // step uses the finder's pager memory only to lay out pages: if the card has no
 // count, or if a boundary is between two saved starts.
-void SectionPages::ReadOther(PageFinder& finder, std::uint64_t until) noexcept {
+void SectionPages::ReadOther(PageFinder& finder, const core::Deadline& deadline) noexcept {
   using Stage = Other::Stage;
   const auto part = Portion(cursor_);
   auto& bundle = shelf_->Bundle();
@@ -625,7 +625,7 @@ void SectionPages::ReadOther(PageFinder& finder, std::uint64_t until) noexcept {
     return;
   }
   const auto result =
-      finder.OtherStep(work.reader, work.tables, work.layout->pager, next->first, !work.layingOut, until);
+      finder.OtherStep(work.reader, work.tables, work.layout->pager, next->first, !work.layingOut, deadline);
   work.layingOut = result == PageFinder::Counted::kMore;
   if (work.layingOut) {
     return;

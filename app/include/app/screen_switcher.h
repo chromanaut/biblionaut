@@ -62,7 +62,10 @@ class ScreenSwitcher final : public ui::Screen {
   // The book viewer, to set it up before Start().
   BookViewer& Book() noexcept { return book_; }
 
+  // The application owns the queue and drains it between ticks.
+  // The switcher and both screens can check it between steps.
   void WatchInput(const core::Input& input) noexcept {
+    pendingInput_ = &input;
     book_.WatchInput(input);
     library_.WatchInput(input);
   }
@@ -138,6 +141,7 @@ class ScreenSwitcher final : public ui::Screen {
   bool CountSaveDue() const noexcept;
 
   core::Clock& clock_;
+  const core::Input* pendingInput_ = nullptr;
   core::TraceStream& stream_;
   ui::Desk desk_;
   ReaderWorkspace workspace_;

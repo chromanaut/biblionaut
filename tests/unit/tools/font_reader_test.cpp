@@ -21,9 +21,11 @@
 
 #ifdef BN_TEST_EMBEDDED_FACE
 #include "core/block_file.h"
+#include "core/input.h"
 #include "epub/css.h"
 #include "font/shaping_trial.h"
 #include "fonts/book_fonts.h"
+#include "input_fakes.h"
 #include "shaped_book_runs.h"
 #include "test_books.h"
 #include "ui/screen_text.h"
@@ -3636,6 +3638,7 @@ void CheckEmbeddedFaces(bool compact, bool fromLibrary = false) {
   }
   Fonts fonts(worker, trial.storage, files, pictures);
   ASSERT_TRUE(fonts.UseFlash(map, area));
+  test::FakeInput pending;
   test::ShapedBookRuns standard(map, store, library, fonts);
   trial.runFaces = &standard.runs;
   trial.runPictureBytes = standard.runs.PageBytes();
@@ -3648,6 +3651,21 @@ void CheckEmbeddedFaces(bool compact, bool fromLibrary = false) {
       fonts.UsePageInk(*worker.ink);
       worker.switcher = trial.switcher.get();
       worker.region = &region;
+    }
+    if (!fromLibrary && boot == 1) {
+      // Hold a press across the start of a warm open. The font loader
+      // should yield with work left even when all the faces are cached.
+      trial.switcher->WatchInput(pending);
+      pending.Press(core::Button::kDown, trial.clock.now);
+      for (int turn = 0; turn < 1000 && !fonts.Opening() && !trial.viewer->HasPage(); ++turn) {
+        trial.display.busy = false;
+        trial.switcher->Tick();
+      }
+      ASSERT_TRUE(fonts.Opening());
+      trial.switcher->Tick();
+      EXPECT_TRUE(fonts.Opening());
+      core::InputEvent event{};
+      ASSERT_TRUE(pending.Next(event));
     }
     trial.Settle();
     if (fromLibrary && boot == 0) {

@@ -8,6 +8,9 @@ So the viewer imports the other chapters of the book while the reader reads a pa
 A run begins when the viewer allocates the importer, and imports one chapter after another.
 It ends when the viewer frees the importer, or takes the importer over because the reader is waiting for a chapter.
 
+The chooser examines one chapter record per step.
+The viewer can [yield to input](architecture.md#time-budgets) between steps as it searches, imports, reopens the bundle, and finds the chapter on screen.
+
 Four classes share the work:
 
 - **The viewer** decides when to import, and manages the screen and its own memory.

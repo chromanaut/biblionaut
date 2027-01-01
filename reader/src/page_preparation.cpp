@@ -45,11 +45,11 @@ bool PagePreparation::DrawReady(const ui::GlyphPanel& panel, const core::Display
   return drawnAhead_ != DrawnAhead::kDone;
 }
 
-bool PagePreparation::FinishDrawing(std::uint64_t began, std::uint64_t until, PagePictures& pictures,
+bool PagePreparation::FinishDrawing(std::uint64_t began, const core::Deadline& deadline, PagePictures& pictures,
                                     ui::GlyphPanel& panel, const core::Display& display) noexcept {
   switch (drawnAhead_) {
     case DrawnAhead::kPicturing: {
-      const bool more = pictures.MakeUntil(until);
+      const bool more = pictures.MakeUntil(deadline);
       ahead_.madeUs += clock_.NowUs() - began;
       if (!more) {
         // The viewer logs the pictures when it shows the page, because it may
@@ -68,7 +68,7 @@ bool PagePreparation::FinishDrawing(std::uint64_t began, std::uint64_t until, Pa
       drawnAhead_ = ahead_.written ? DrawnAhead::kWriting : DrawnAhead::kDone;
       return true;
     case DrawnAhead::kWriting:
-      switch (panel.Tick(until, false)) {
+      switch (panel.Tick(deadline.until, false)) {
         case ui::GlyphPanel::Turn::kFailed:
           return false;
         case ui::GlyphPanel::Turn::kIdle:
@@ -188,7 +188,8 @@ bool PagePreparation::RestoreSectionStep(BookShelf& shelf, std::size_t chapter, 
     restoreUntil_ = clock_.NowUs() + budget;
     static_cast<void>(SectionNumber(shelf, chapter, titles, page));
   }
-  if (clock_.NowUs() < restoreUntil_ && section_.RestoreStep(finder_)) {
+  const core::Deadline restore{clock_, restoreUntil_};
+  if (!restore.Reached() && section_.RestoreStep(finder_, restore)) {
     return true;
   }
   trySection_ = false;
@@ -282,7 +283,7 @@ std::optional<PageFinder::Goal> PagePreparation::CountedGoal(const PageFinder::G
 }
 
 PagePreparation::Aligning PagePreparation::AlignStep(const BookShelf& shelf, const PageFinder::Goal& goal, bool left,
-                                                     std::uint64_t until) noexcept {
+                                                     const core::Deadline& deadline) noexcept {
   using Entry = PageFinder::Entry;
   const bool again = goal.entry == Entry::kAbout && goal.direction == 0;
   const bool where = again || (goal.entry == Entry::kDown && left);
@@ -315,7 +316,7 @@ PagePreparation::Aligning PagePreparation::AlignStep(const BookShelf& shelf, con
     BN_TRACE_PROFILE_SCOPE(kSpanViewerCount);
     layout::ChapterPage upTo;
     upTo.next = goal.place;
-    CountStep(goal.chapter, upTo, until);
+    CountStep(goal.chapter, upTo, deadline);
     countedFirst_ = true;
     return Aligning::kMore;
   }
@@ -363,7 +364,8 @@ bool PagePreparation::CanCount(std::size_t chapter, layout::ChapterPlace next, s
          finder_.CanCount(chapter);
 }
 
-void PagePreparation::CountStep(std::size_t chapter, const layout::ChapterPage& page, std::uint64_t until) noexcept {
+void PagePreparation::CountStep(std::size_t chapter, const layout::ChapterPage& page,
+                                const core::Deadline& deadline) noexcept {
   const std::uint64_t began = clock_.NowUs();
   if (count_.Chapter() != chapter) {
     ClearDocument();
@@ -373,7 +375,7 @@ void PagePreparation::CountStep(std::size_t chapter, const layout::ChapterPage& 
   const std::optional<PageCount::Page> next = count_.Next(target);
   if (!next) {
     if (count_.Done() && section_.Pending(chapter)) {
-      section_.Step(finder_, count_, until);
+      section_.Step(finder_, count_, deadline);
       countOnPageUs_ += clock_.NowUs() - began;
       if (section_.Ready() && AheadHasNumber(chapter, page.next)) {
         Discard();
@@ -388,7 +390,7 @@ void PagePreparation::CountStep(std::size_t chapter, const layout::ChapterPage& 
   // a different face. The lines may then break at other places than on a page
   // that the viewer shows, so the count cannot use this layout.
   const std::uint32_t notHeld = setting_.RunsNotHeld();
-  const PageFinder::Counted counted = finder_.CountStep(next->first, until);
+  const PageFinder::Counted counted = finder_.CountStep(next->first, deadline);
   const std::uint64_t elapsed = clock_.NowUs() - began;
   countOnPageUs_ += elapsed;
   countUs_ += elapsed;

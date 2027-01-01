@@ -9,7 +9,7 @@ The viewer decides when to read, and goes to the place that the reader chooses.
 
 The viewer builds the index each time the menu opens.
 It calls `Begin()`, and then `ReadUntil()` until `Reading()` returns false.
-Each call does at least one step of the index, so the work ends even if no turn has time left for it.
+Each call advances the index at least once and can [yield between steps](architecture.md#time-budgets) when input arrives or time runs out.
 The viewer does this work while the panel shows the menu, and the menu handles no press until the index is complete.
 
 - **`Count()`** returns the number of entries from the bundle's header, before the viewer has read any entry.

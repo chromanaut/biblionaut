@@ -12,6 +12,7 @@
 #include "core/date_time.h"
 #include "core/display.h"
 #include "core/input.h"
+#include "core/work_slice.h"
 #if defined(BN_PICTURE_JOBS) || defined(BN_IMPORT_JOBS)
 #include "core/job.h"
 #endif
@@ -462,12 +463,12 @@ class BookViewer final : public ui::Screen, private BookMenu::Owner, private Dev
   void StartCard() noexcept;
   void OpenBook(std::string_view name, bool fastSelection = false) noexcept;
   // Continues after the shelf has opened the bundle, or failed to.
-  void BookOpened(std::uint64_t until) noexcept;
+  void BookOpened(const core::Deadline& deadline) noexcept;
   // Saves the place and settings, and begins the screen for sleep. Call once
   // the panel is at rest. For the band, the viewer first draws the page shown
   // again if the panel's list does not hold it.
   void BeginSleep() noexcept;
-  void SleepStep(std::uint64_t until) noexcept;
+  void SleepStep(const core::Deadline& deadline) noexcept;
   SleepDrawer::Page SleepPage() noexcept;
   // Saves the place, the settings, and the statistics. Without `force`, the
   // shelf saves the statistics only if their next checkpoint is due. Does
@@ -576,9 +577,9 @@ class BookViewer final : public ui::Screen, private BookMenu::Owner, private Dev
   Goal CountedGoal(const Leg& leg) const noexcept;
   // Loads or makes the count that CountedGoal() needs once the chapter is open.
   // Returns false when the pager can lay out the page.
-  bool AlignStep(std::uint64_t until) noexcept;
+  bool AlignStep(const core::Deadline& deadline) noexcept;
   bool DrawAheadWanted() const noexcept;
-  void DrawAheadStep(std::uint64_t until) noexcept;
+  void DrawAheadStep(const core::Deadline& deadline) noexcept;
   // Shows the page drawn ahead. If the page is not finished, first completes
   // the drawing.
   void TakeDrawnAhead(DrawnAhead drawn) noexcept;
@@ -634,7 +635,7 @@ class BookViewer final : public ui::Screen, private BookMenu::Owner, private Dev
   // on it. The viewer provides the memory, turns the pages, and connects the
   // finder again after a run.
   bool ImportAheadWanted(std::uint64_t now, bool busy) const noexcept;
-  void ImportAheadStep(std::uint64_t until) noexcept;
+  void ImportAheadStep(const core::Deadline& deadline) noexcept;
   void BeginImportAhead() noexcept;
   bool TakeAskedAhead() noexcept;
   void ShowKeptAhead() noexcept;
@@ -645,7 +646,7 @@ class BookViewer final : public ui::Screen, private BookMenu::Owner, private Dev
   void AfterImportAhead() noexcept;
   // Opens the chapter shown again in the finder, after an import ahead that
   // used the finder's memory.
-  void ReseatStep(std::uint64_t until) noexcept;
+  void ReseatStep(const core::Deadline& deadline) noexcept;
   void BeginDrawing(std::size_t chapter, layout::ChapterPlace first) noexcept;
   // Does one step of drawing a page: its titles and percentage, its text, and
   // then the lines above and below it.
@@ -741,7 +742,7 @@ class BookViewer final : public ui::Screen, private BookMenu::Owner, private Dev
   bool menuShown_ = false;
   bool menuChanged_ = false;
   // The open book's table of contents.
-  MenuContents contents_{clock_, stream_};
+  MenuContents contents_{stream_};
 
   // The open footnotes, and the references on the page or note shown.
   FootnoteStack footnotes_;

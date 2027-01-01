@@ -88,6 +88,7 @@ When the reader presses the button for the next page, the viewer calls `TakeAhea
 A search for any other page discards the pages laid out ahead, and so does `Forget()`, which the viewer calls when it changes how pages are laid out.
 Before each new search, the finder also abandons the pager's unfinished work, because the pager rejects new work while it has any.
 
+The finder [checks for input and elapsed time](architecture.md#time-budgets) as it prepares neighboring pages and counts pages across documents in a section.
 The viewer decides when the finder works ahead, and for how long in each turn of its loop ([How it works a turn at a time](book-viewer.md#how-it-works-a-turn-at-a-time)).
 
 ## Finding the first page of the next chapter ahead

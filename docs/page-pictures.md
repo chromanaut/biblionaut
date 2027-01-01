@@ -141,7 +141,8 @@ The steps that begin and complete a picture do a little more, because the cache 
 
 In a build with `BN_PICTURE_JOBS`, for a device with two cores, a worker on the second core dithers the rows ([Dithering on the second core](pictures.md#dithering-on-the-second-core)).
 `WaitingForJob()` returns true while `PagePictures` can do nothing until the worker finishes.
-`MakeUntil()` then returns before its deadline, so that the loop can do other work.
+`MakeUntil()` then returns so the loop can do other work.
+It also [yields between steps](architecture.md#time-budgets) when input arrives or time runs out.
 
 ## Tests
 

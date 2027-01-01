@@ -542,6 +542,7 @@ LibraryScreen::Background LibraryScreen::NextBackground() const noexcept {
 void LibraryScreen::BackgroundTurn(Background work, std::uint64_t now) noexcept {
   const auto until =
       drawDue_ && WaitsForMore(now) ? WorkPolicy::Foreground(now, waitUntil_) : WorkPolicy::Background(now);
+  const core::Deadline deadline{clock_, until, pendingInput_};
   switch (work) {
     case Background::kNone:
       return;
@@ -562,7 +563,7 @@ void LibraryScreen::BackgroundTurn(Background work, std::uint64_t now) noexcept 
       // may wait for that.
       title_.Release();
       const bool searching = covers_.Searching();
-      (void)core::RunSlice({clock_, until, pendingInput_}, true, [this, searching] {
+      (void)core::RunSlice(deadline, true, [this, searching] {
         return covers_.Step() && !covers_.WaitingForJob() && (!searching || covers_.Searching());
       });
       return;
@@ -581,7 +582,7 @@ void LibraryScreen::BackgroundTurn(Background work, std::uint64_t now) noexcept 
         return;
       }
       BN_TRACE_PROFILE_SCOPE(kSpanLibraryTitles);
-      (void)core::RunSlice({clock_, until, pendingInput_}, true, [this] { return TitleStep(); });
+      (void)core::RunSlice(deadline, true, [this] { return TitleStep(); });
       return;
     }
   }
@@ -649,7 +650,7 @@ void LibraryScreen::Tick() noexcept {
     }
   }
   if (listing_) {
-    if (const auto status = shelf_.ListTurn()) {
+    if (const auto status = shelf_.ListTurn({clock_, WorkPolicy::Foreground(now), pendingInput_})) {
       Listed(*status);
     }
     return;

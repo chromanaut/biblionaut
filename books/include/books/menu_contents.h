@@ -6,8 +6,8 @@
 #include <optional>
 #include <string>
 
-#include "core/clock.h"
 #include "core/trace_stream.h"
+#include "core/work_slice.h"
 #include "epub/bundle.h"
 #include "epub/contents_index.h"
 
@@ -35,16 +35,15 @@ class MenuContents final {
     std::string id;  // The id in the chapter. Empty for the chapter's start.
   };
 
-  // The clock and the stream must outlive this object.
-  MenuContents(core::Clock& clock, core::TraceStream& stream) noexcept : clock_(clock), stream_(stream) {}
+  // The stream must outlast the menu.
+  explicit MenuContents(core::TraceStream& stream) noexcept : stream_(stream) {}
 
   // Begins reading the entries of `bundle`, which must be open. Until Forget(),
   // keep it open and do no other work in it. `chapter` is the chapter for
   // Nearest().
   void Begin(epub::Bundle& bundle, std::size_t chapter) noexcept;
-  // Reads entries until the time `until`, and always does at least one step.
-  // Logs the reason if it cannot read all entries.
-  void ReadUntil(std::uint64_t until) noexcept;
+  // Runs at least one index step. Yields on input or timeout and logs read errors.
+  void ReadUntil(const core::Deadline& deadline) noexcept;
   // Forgets the bundle and all entries.
   void Forget() noexcept;
 
@@ -76,7 +75,6 @@ class MenuContents final {
   // under it that does. Returns the entry at `index` if there is none.
   std::expected<Entry, epub::BundleStatus> ReadLeading(std::size_t index) noexcept;
 
-  core::Clock& clock_;
   core::TraceStream& stream_;
   epub::ContentsIndex index_;
   // The numbers of entries and chapters in the bundle's header.

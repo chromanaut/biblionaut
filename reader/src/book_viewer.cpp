@@ -226,7 +226,7 @@ void BookViewer::OpenBook(std::string_view name, bool fastSelection) noexcept {
   phase_ = Phase::kOpeningBook;
 }
 
-void BookViewer::BookOpened(std::uint64_t until) noexcept {
+void BookViewer::BookOpened(const core::Deadline& deadline) noexcept {
   auto* shaper = measure_.Shaper();
   const bool continuing = shaper != nullptr && shaper->Opening();
   if (!continuing && !shelf_.Opened()) {
@@ -243,7 +243,7 @@ void BookViewer::BookOpened(std::uint64_t until) noexcept {
     if (!continuing) {
       shaper->OpenBook(shelf_.EpubPath());
     }
-    if (shaper->Opening() && core::RunSlice({clock_, until}, true, [shaper] { return shaper->StepOpen(); })) {
+    if (shaper->Opening() && core::RunSlice(deadline, true, [shaper] { return shaper->StepOpen(); })) {
       return;
     }
   }
@@ -721,11 +721,11 @@ BookViewer::Goal BookViewer::CountedGoal(const Leg& leg) const noexcept {
   return preparation_.CountedGoal(leg.goal, false).value_or(leg.goal);
 }
 
-bool BookViewer::AlignStep(std::uint64_t until) noexcept {
+bool BookViewer::AlignStep(const core::Deadline& deadline) noexcept {
   if (tour_.On() || !drawAhead_ || chrome_.Room() == 0 || sleep_.Requested() || asShown_ || text_.TryingBody()) {
     return false;
   }
-  switch (preparation_.AlignStep(shelf_, finder_.Wanted(), fromWhereLeft_, until)) {
+  switch (preparation_.AlignStep(shelf_, finder_.Wanted(), fromWhereLeft_, deadline)) {
     case PagePreparation::Aligning::kMore:
       return true;
     case PagePreparation::Aligning::kRedirected:
@@ -751,7 +751,7 @@ bool BookViewer::CountWanted() const noexcept {
   return preparation_.CanCount(page_.Chapter(), page_.Next(), kCountPerPageUs);
 }
 
-void BookViewer::DrawAheadStep(std::uint64_t until) noexcept {
+void BookViewer::DrawAheadStep(const core::Deadline& deadline) noexcept {
   const std::size_t chapter = finder_.AheadChapter();
   // The first page of the next chapter needs the count of that chapter. Loading
   // it drops the count of the chapter shown, which the viewer loads again if
@@ -769,7 +769,7 @@ void BookViewer::DrawAheadStep(std::uint64_t until) noexcept {
     }
     return DrawStep(chapter, finder_.AheadPage());
   };
-  if (!preparation_.DrawStep(until, memory_.Pictures(), panel_, display_, draw)) {
+  if (!preparation_.DrawStep(deadline, memory_.Pictures(), panel_, display_, draw)) {
     PanelFailed();
   }
 }
@@ -873,7 +873,8 @@ void BookViewer::Tick() noexcept {
     return;
   }
   const std::uint64_t now = clock_.NowUs();
-  const std::uint64_t until = WorkPolicy::Foreground(now);
+  const core::Deadline foreground{clock_, WorkPolicy::Foreground(now), pendingInput_};
+  const core::Deadline background{clock_, WorkPolicy::Background(now), pendingInput_};
   // The panel's deadline to switch off its voltages must run even during a long
   // import or picture.
   if (display_.WaitingForTurn()) {
@@ -890,7 +891,7 @@ void BookViewer::Tick() noexcept {
   // for those few steps.
   if (background_.HoldsBundle()) {
     TakeWaiting();
-    ImportAheadStep(WorkPolicy::Background(now));
+    ImportAheadStep(background);
     return;
   }
   // While the panel is down, the viewer waits for a press. An import continues.
@@ -926,10 +927,9 @@ void BookViewer::Tick() noexcept {
       TakeOver()) {
     return;
   }
-  const core::Deadline foreground{clock_, until, pendingInput_};
-  const auto tickPanel = [this, until](bool hurried) {
+  const auto tickPanel = [this, &foreground](bool hurried) {
     BN_TRACE_PROFILE_SCOPE(kSpanViewerPanel);
-    return panel_.Tick(until, hurried);
+    return panel_.Tick(foreground.until, hurried);
   };
   switch (phase_) {
     case Phase::kIdle: {
@@ -957,11 +957,11 @@ void BookViewer::Tick() noexcept {
       switch (NextRestWork(before, busy)) {
         case RestWork::kLayOutAfter: {
           BN_TRACE_PROFILE_SCOPE(kSpanViewerLayoutAhead);
-          finder_.AheadStep(page_.Chapter(), page_.Next(), WorkPolicy::Background(now));
+          finder_.AheadStep(page_.Chapter(), page_.Next(), background);
           return;
         }
         case RestWork::kDrawAfter:
-          DrawAheadStep(WorkPolicy::Background(now));
+          DrawAheadStep(background);
           return;
         case RestWork::kSaveCount:
           SaveCountStep();
@@ -971,21 +971,21 @@ void BookViewer::Tick() noexcept {
             return;
           }
           BN_TRACE_PROFILE_SCOPE(kSpanViewerCount);
-          preparation_.CountStep(page_.Chapter(), page_.Layout(), WorkPolicy::Background(now));
+          preparation_.CountStep(page_.Chapter(), page_.Layout(), background);
           return;
         }
         case RestWork::kFindNextChapter: {
           BN_TRACE_PROFILE_SCOPE(kSpanViewerLayoutAhead);
-          finder_.NextChapterStep(WorkPolicy::Background(now));
+          finder_.NextChapterStep(background);
           return;
         }
         case RestWork::kLayOutBefore: {
           BN_TRACE_PROFILE_SCOPE(kSpanViewerLayoutBefore);
-          finder_.BeforeStep(before, WorkPolicy::Background(now));
+          finder_.BeforeStep(before, background);
           return;
         }
         case RestWork::kImport:
-          ImportAheadStep(WorkPolicy::Background(now));
+          ImportAheadStep(background);
           return;
         case RestWork::kTour:
           // Time the page from this turn, as from a press.
@@ -1003,7 +1003,7 @@ void BookViewer::Tick() noexcept {
       const bool more = core::RunSlice(foreground, true, [this] { return shelf_.OpenStep(); });
       times_.openUs += clock_.NowUs() - now;
       if (!more) {
-        BookOpened(until);
+        BookOpened(foreground);
       }
       return;
     }
@@ -1019,7 +1019,7 @@ void BookViewer::Tick() noexcept {
     }
 
     case Phase::kPaging: {
-      if (!footnotes_.IsOpen() && AlignStep(until)) {
+      if (!footnotes_.IsOpen() && AlignStep(foreground)) {
         times_.pagedUs += clock_.NowUs() - now;
         return;
       }
@@ -1071,7 +1071,7 @@ void BookViewer::Tick() noexcept {
 
     case Phase::kPicturing: {
       BN_TRACE_PROFILE_SCOPE(kSpanViewerPictures);
-      const bool more = memory_.Pictures().MakeUntil(until);
+      const bool more = memory_.Pictures().MakeUntil(foreground);
       const std::uint64_t after = clock_.NowUs();
       times_.picturedUs += after - now;
       if (!more) {
@@ -1104,9 +1104,10 @@ void BookViewer::Tick() noexcept {
           // page.
           if (AheadWanted()) {
             const auto start = clock_.NowUs();
-            if (start < until) {
+            if (start < foreground.until) {
               BN_TRACE_PROFILE_SCOPE(kSpanViewerLayoutAhead);
-              finder_.AheadStep(page_.Chapter(), page_.Next(), WorkPolicy::Background(start, until));
+              finder_.AheadStep(page_.Chapter(), page_.Next(),
+                                {clock_, WorkPolicy::Background(start, foreground.until), pendingInput_});
             }
           }
           return;
@@ -1147,7 +1148,7 @@ void BookViewer::Tick() noexcept {
             return;
           case ui::GlyphPanel::Turn::kWaiting:
             // The panel needs no rows now.
-            contents_.ReadUntil(until);
+            contents_.ReadUntil(foreground);
             return;
           case ui::GlyphPanel::Turn::kIdle:
           case ui::GlyphPanel::Turn::kWorking:
@@ -1172,7 +1173,7 @@ void BookViewer::Tick() noexcept {
       if (contents_.Reading()) {
         // A press may open Contents, so presses wait until its entries are
         // read.
-        contents_.ReadUntil(until);
+        contents_.ReadUntil(foreground);
       } else if (!input_.Empty()) {
         TakeMenuPresses();
       } else if (!SaveWhenDue(now)) {
@@ -1190,7 +1191,7 @@ void BookViewer::Tick() noexcept {
         SaveCountStep();
         return;
       }
-      SleepStep(until);
+      SleepStep(foreground);
       return;
 
     case Phase::kImporting:
@@ -1276,9 +1277,9 @@ void BookViewer::BeginSleep() noexcept {
   phase_ = Phase::kSleepScreen;
 }
 
-void BookViewer::SleepStep(std::uint64_t until) noexcept {
+void BookViewer::SleepStep(const core::Deadline& deadline) noexcept {
   BN_TRACE_PROFILE_SCOPE(kSpanViewerSleep);
-  switch (sleep_.Step(SleepPage(), until)) {
+  switch (sleep_.Step(SleepPage(), deadline)) {
     case ViewerSleep::Turn::kWorking:
       return;
     case ViewerSleep::Turn::kCoverReady:
@@ -1799,10 +1800,10 @@ bool BookViewer::ImportAheadWanted(std::uint64_t now, bool busy) const noexcept 
   return now >= restSinceUs_ + (atOnce ? 0 : kImportAheadAfterUs);
 }
 
-void BookViewer::ImportAheadStep(std::uint64_t until) noexcept {
+void BookViewer::ImportAheadStep(const core::Deadline& deadline) noexcept {
   BN_TRACE_PROFILE_SCOPE(kSpanViewerImportAhead);
   using Work = reader::ImportAhead::Work;
-  const Work work = background_.Step(page_.Chapter(), keptAhead_ == KeptPage::kShown, until);
+  const Work work = background_.Step(page_.Chapter(), keptAhead_ == KeptPage::kShown, deadline);
   // The run can commit the last chapter before a press ends it. The page drawn
   // ahead then still shows an estimated percentage, so discard it.
   if (estimatedAhead_ && !background_.HoldsBundle() && shelf_.Bundle().IsOpen() &&
@@ -1829,7 +1830,7 @@ void BookViewer::ImportAheadStep(std::uint64_t until) noexcept {
       NotOpenedNote(NotOpened::kUnreadable, epub::BundleStatusName(shelf_.Bundle().Status()));
       return;
     case Work::kReseat:
-      ReseatStep(until);
+      ReseatStep(deadline);
       return;
   }
 }
@@ -1997,14 +1998,14 @@ void BookViewer::AfterImportAhead() noexcept {
   }
 }
 
-void BookViewer::ReseatStep(std::uint64_t until) noexcept {
+void BookViewer::ReseatStep(const core::Deadline& deadline) noexcept {
   // Stop when the chapter is open. The panel already shows the page, so its
   // lines are not needed, and the pager stays free for other pages.
-  do {
+  (void)core::RunSlice(deadline, true, [this] {
     const PageFinder::Found found = finder_.SeekStep();
     if (finder_.HasOpen(page_.Chapter())) {
       background_.CancelSearch();
-      return;
+      return false;
     }
     if (found != PageFinder::Found::kSeeking) {
       // Lay out nothing ahead. The next press searches for its page as usual.
@@ -2014,9 +2015,10 @@ void BookViewer::ReseatStep(std::uint64_t until) noexcept {
           .Number(page_.Chapter() + 1)
           .Text(": the finder could not open it again after the import ahead");
       stream_.SendText(line.View());
-      return;
+      return false;
     }
-  } while (clock_.NowUs() < until);
+    return true;
+  });
 }
 
 void BookViewer::PageFound() noexcept {

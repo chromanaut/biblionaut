@@ -8,10 +8,10 @@
 #include <limits>
 #include <string>
 
+#include "books/book_epub.h"
 #include "books/book_importer.h"
 #include "books/book_shelf.h"
 #include "books/card_paths.h"
-#include "books/page_pictures.h"
 #include "books/shelf_importer.h"
 #include "draw/picture_size.h"
 #include "epub/character_set.h"
@@ -268,7 +268,7 @@ TEST(ReaderWorkspace, ReusesThePictureFileBlockForTheImportersCharacterSet) {
   auto& small = workspace.Auxiliary();
   EXPECT_EQ(total, workspace.Primary().Available() + workspace.Secondary().Available() +
                        workspace.PictureBuffers().Available() + workspace.Check().Available() + small.Available());
-  auto file = ArrayIn<std::uint8_t, alignof(std::uint32_t)>(&small, bn::reader::PagePictures::kBlockBytes);
+  auto file = ArrayIn<std::uint8_t, alignof(std::uint32_t)>(&small, bn::reader::BookEpub::kBlockBytes);
   ASSERT_NE(file, nullptr);
   const auto* address = file.get();
   EXPECT_FALSE(workspace.SwitchTo(Use::kImport));

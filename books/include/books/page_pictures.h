@@ -11,13 +11,13 @@
 #include <string_view>
 #include <variant>
 
-#include "core/block_file.h"
 #include "core/byte_store.h"
 #include "core/clock.h"
 #ifdef BN_PICTURE_JOBS
 #include "core/job.h"
 #include "draw/dither_jobs.h"
 #endif
+#include "books/book_epub.h"
 #include "books/card_paths.h"
 #include "books/epub_cover.h"
 #include "books/workspace.h"
@@ -41,10 +41,9 @@ namespace bn::reader {
 //
 // A bundle holds no pictures, only where each one is in the book's EPUB
 // (epub/bundle.h), so PagePictures reads a picture that the cache does not
-// have from the EPUB. It reads the EPUB at the path it is given if the file
-// has the length the bundle records for its EPUB, and its ZIP directory has
-// the checksum the bundle records (epub::ZipDirectorySum). PagePictures does
-// not open the EPUB for a book whose pictures the cache has.
+// have from the EPUB, once it has checked that the file is that EPUB
+// (BookEpub). PagePictures does not open the EPUB for a book whose pictures the
+// cache has.
 //
 // Each book's pictures are in a file of their own (PicturesPath()), which
 // keeps every one that PagePictures has made for the book. The file belongs to
@@ -225,7 +224,6 @@ class PagePictures final : public draw::PictureRows {
   // Recording a drawing can fill at most one gather buffer per step.
   static_assert(kGatherBytes % draw::SpoolWriter::kChunkBytes == 0);
   static_assert(draw::DrawingMaker::kChunksPerStep * draw::SpoolWriter::kChunkBytes <= kGatherBytes);
-  static constexpr std::size_t kBlockBytes = 4096;
 
   PagePictures(const PagePictures&) = delete;
   PagePictures& operator=(const PagePictures&) = delete;
@@ -362,26 +360,15 @@ class PagePictures final : public draw::PictureRows {
   bool IsDrawing(std::uint32_t index) const noexcept { return pictures_[index].fileKind == core::PictureKind::kSvg; }
   const Drawn& Drawing(std::uint32_t index) const noexcept { return pictures_[index].drawn; }
 
-  // Whether the book's EPUB has been found, and its path; or why it was
-  // not, once it has been looked for.
-  bool EpubFound() const noexcept { return epub_ == Epub::kFound || epub_ == Epub::kClosed; }
-  const std::string& EpubPath() const noexcept { return epubPath_; }
+  // Whether the book's EPUB has been found, and its path if it has.
+  bool EpubFound() const noexcept { return epub_.Found(); }
+  std::string_view EpubPath() const noexcept { return epub_.Path(); }
 
   // draw::PictureRows: reads a row of a stored picture from the
   // cache, and writes its levels into `ink` as ink.
   [[nodiscard]] bool Row(std::uint32_t index, std::uint32_t y, std::span<std::uint8_t> ink) noexcept override;
 
  private:
-  // How far the search for the book's EPUB has progressed.
-  enum class Epub : std::uint8_t {
-    kUnknown,  // Not looked for.
-    kLooking,  // The EPUB is to be checked.
-    kSumming,  // A file of the right length is open, and its directory's checksum is being computed.
-    kFound,
-    kClosed,  // Found for the retained page, but the decoder released the file.
-    kAbsent,  // The file at the path is missing, or is not the EPUB.
-  };
-
   // How far making the current picture has progressed.
   enum class Making : std::uint8_t {
     kRecord,   // Next: read its record from the bundle, and look in the cache.
@@ -465,16 +452,13 @@ class PagePictures final : public draw::PictureRows {
   draw::DrawingMaker& Drawings() noexcept;
   // Which EPUB the book is, and how many pictures it has.
   struct Source {
-    std::uint32_t bytes = 0;
-    std::uint32_t directoryChecksum = 0;
+    BookEpub::Identity epub;
     std::uint16_t pictures = 0;
   };
   Source BookSource() const noexcept;
   void SetBook(epub::Bundle* bundle, const EpubCover* cover, std::string_view epubPath);
   // Finds the file of the book's picture `number`. False if the book has none.
   bool FindFile(std::uint16_t number, epub::BundleFile& file) noexcept;
-  // One step of looking for the EPUB.
-  void LookStep() noexcept;
   // Goes on to make the current picture from the EPUB, or finishes it if there
   // is no memory for that.
   void BeginEpub() noexcept;
@@ -482,7 +466,7 @@ class PagePictures final : public draw::PictureRows {
   void Done(const char* why) noexcept;
   // Opens the current picture's entry from its start, for the picture's
   // reader. False if it cannot.
-  bool OpenEntry() noexcept;
+  bool OpenEntry() noexcept { return epub_.OpenEntry(Current().entry, *entry_); }
   // Sets a fitted picture's size, and its key's, from its own size `width`
   // by `height`, within the box that its size holds until then.
   static void Fit(Picture& picture, draw::PictureSize size) noexcept;
@@ -551,10 +535,7 @@ class PagePictures final : public draw::PictureRows {
   // The book: its bundle, or only its cover, or neither.
   epub::Bundle* bundle_ = nullptr;
   const EpubCover* cover_ = nullptr;
-  std::string bookEpub_;  // The path of the book's EPUB.
-  Epub epub_ = Epub::kUnknown;
-  std::string epubPath_;  // The same, once it has been checked.
-  const char* epubNote_ = nullptr;
+  BookEpub epub_;
 
   std::array<Picture, kMostPictures> pictures_{};
   // How many own pictures the page has; the bytes they are made in, as long as
@@ -582,7 +563,6 @@ class PagePictures final : public draw::PictureRows {
   WorkspacePtr<std::uint8_t[]> gather_;
   WorkspacePtr<std::uint8_t[]> kept_;
   // For making.
-  WorkspacePtr<std::uint8_t[]> block_;
   WorkspacePtr<std::uint8_t[]> zipWindow_;
   WorkspacePtr<std::uint8_t[]> pictureWindow_;
   WorkspacePtr<std::uint8_t[]> rows_;
@@ -590,9 +570,6 @@ class PagePictures final : public draw::PictureRows {
   WorkspacePtr<std::uint8_t[]> scaled_;
   WorkspacePtr<std::uint8_t[]> row_;
   WorkspacePtr<std::int16_t[]> errors_;
-  WorkspacePtr<core::BlockFile> epubFile_;
-  WorkspacePtr<epub::ZipArchive> archive_;
-  WorkspacePtr<epub::ZipDirectorySum> sum_;
   WorkspacePtr<epub::ZipEntryReader> entry_;
 #ifdef BN_PICTURE_JOBS
   // The maker must stop its last job before its scratch is destroyed.

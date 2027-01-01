@@ -20,6 +20,7 @@ add_library(bn_books STATIC
   src/cover_search.cpp
   src/displayed_page.cpp
   src/footnote_range.cpp
+  src/footnote_stack.cpp
   src/foreground_import.cpp
   src/gray_rows.cpp
   src/import_ahead.cpp

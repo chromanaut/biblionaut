@@ -51,6 +51,7 @@ How to use the reader, and how it lays out, draws, and turns pages.
 - [When a chapter's page count still applies](pagination-key.md)
 - [Saving and recovering chapter counts](page-index.md)
 - [Pending destinations and reversing a turn](page-route.md)
+- [Footnotes over a page](footnotes.md)
 - [Page history](page-history.md)
 - [Tracking the displayed page](displayed-page.md)
 - [The words of the notes](book-notes.md)

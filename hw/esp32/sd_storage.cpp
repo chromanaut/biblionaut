@@ -433,6 +433,7 @@ class SdCardStorage final : public core::Storage {
   [[nodiscard]] std::expected<core::FileHandle, StorageStatus> Open(std::string_view path,
                                                                     core::OpenMode mode) noexcept override {
     const MutexLock lock(mutex_);
+    BN_TRACE_PROFILE_SCOPE_ARG(kSpanSdOpen, static_cast<std::uint32_t>(mode));
     if (const StorageStatus status = Check(path); status != StorageStatus::kOk) {
       return std::unexpected(status);
     }
@@ -471,6 +472,7 @@ class SdCardStorage final : public core::Storage {
 
   void Close(core::FileHandle file) noexcept override {
     const MutexLock lock(mutex_);
+    BN_TRACE_PROFILE_SCOPE(kSpanSdClose);
     if (file < 0 || static_cast<std::size_t>(file) >= open_.size()) {
       return;
     }
@@ -585,6 +587,7 @@ class SdCardStorage final : public core::Storage {
 
   [[nodiscard]] std::expected<core::FileInfo, StorageStatus> Stat(std::string_view path) noexcept override {
     const MutexLock lock(mutex_);
+    BN_TRACE_PROFILE_SCOPE(kSpanSdStat);
     if (const StorageStatus status = Check(path); status != StorageStatus::kOk) {
       return std::unexpected(status);
     }
@@ -744,6 +747,7 @@ class SdCardStorage final : public core::Storage {
     }
     map->items[0] = static_cast<DWORD>(map->items.size());
     place.file.cltbl = map->items.data();
+    BN_TRACE_PROFILE_SCOPE(kSpanSdMap);
     const FRESULT mapped = f_lseek(&place.file, CREATE_LINKMAP);
     if (mapped == FR_OK || mapped == FR_NOT_ENOUGH_CORE) {
       // In both cases, FatFS has written the number of items that the map

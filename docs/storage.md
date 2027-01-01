@@ -144,6 +144,11 @@ The checks call `Start()` at each press of Power, and the [book viewer](book-vie
 ESP-IDF's driver leaves the line floating when it removes its device from the bus, so the firmware then drives the line high itself.
 Otherwise a card that could not be mounted might be selected while the panel's data is on the shared wires of an X4 or an X3.
 
+At [trace level 3](turn-timing.md#slices-and-jobs), the card and desktop ports time calls to `Stat`, `Open`, and `Close` after acquiring the storage lock, including calls that fail.
+The spans are `hw/sd_stat`, `hw/sd_open`, and `hw/sd_close`.
+The open span records the mode (0 for reading, 1 for creating, 2 for updating) and omits the path.
+When FatFS builds a map, `hw/sd_map` measures that part of the open.
+
 ### Writes that the card rejects
 
 The driver waits at most `kCardWaitMs` (`hw/esp32/card_writes.h`), one second, for each block that it reads and for the end of the card's busy signal after each block that it writes.

@@ -107,6 +107,7 @@ std::size_t FolderStorage::OpenCount() const noexcept {
 std::expected<core::FileHandle, StorageStatus> FolderStorage::Open(std::string_view path,
                                                                    core::OpenMode mode) noexcept {
   const std::lock_guard lock(mutex_);
+  BN_TRACE_PROFILE_SCOPE_ARG(kSpanSdOpen, static_cast<std::uint32_t>(mode));
   std::string hostPath;
   if (const StorageStatus status = Locate(path, hostPath); status != StorageStatus::kOk) {
     return std::unexpected(status);
@@ -152,6 +153,7 @@ std::expected<core::FileHandle, StorageStatus> FolderStorage::Open(std::string_v
 
 void FolderStorage::Close(core::FileHandle file) noexcept {
   const std::lock_guard lock(mutex_);
+  BN_TRACE_PROFILE_SCOPE(kSpanSdClose);
   if (OpenFile* found = Find(file); found != nullptr) {
     host::Close(found->descriptor);
     *found = OpenFile{};
@@ -226,6 +228,7 @@ StorageStatus FolderStorage::Sync(core::FileHandle file) noexcept {
 
 std::expected<core::FileInfo, StorageStatus> FolderStorage::Stat(std::string_view path) noexcept {
   const std::lock_guard lock(mutex_);
+  BN_TRACE_PROFILE_SCOPE(kSpanSdStat);
   std::string hostPath;
   if (const StorageStatus status = Locate(path, hostPath); status != StorageStatus::kOk) {
     return std::unexpected(status);

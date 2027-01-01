@@ -72,9 +72,24 @@ This count includes the syncs of every file, such as a book's bundle and the sav
 A title save can contain a sync, so do not add their durations.
 A desktop run measures the host's file system, not a card.
 
+### Storage calls
+
+The report lists the longest read, write, sync, [path lookup, file open, close, and map construction](storage.md#file-access).
+It also reports the most syncs the loop task started in one turn.
+
+For each press, the report lists file calls on the same task that overlap the wait for dispatch.
+A negative start means the call began before the input port timestamped the press.
+A positive start means it began later, possibly before the port queued the event.
+Overlap counts only the time between the press and dispatch.
+Several presses can wait on the same call.
+The JSON field `dispatch_storage` also gives each call's full duration.
+A trace without these spans cannot rule out a storage delay.
+
 ### Document import steps
 
-For each `epub/import_piece` span, the report measures how much time the same task spent in `hw/sd_read`, `hw/sd_write`, and `hw/sd_sync`.
+For each `epub/import_piece` span, the report measures how much time the same task spent in traced file calls.
+These include reads, writes, syncs, path lookups, opens, closes, and directory creation.
+An open includes map construction, and a write or sync can include block transfers.
 It clips calls to the step and counts overlapping intervals once.
 The totals cover document steps since boot, including setup, and exclude other phases such as opening the document and finishing the segment.
 Compare the same work across runs because the deadline can change the step count.

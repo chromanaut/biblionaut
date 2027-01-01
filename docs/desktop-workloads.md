@@ -75,6 +75,8 @@ Other files, such as covers and imported chapters, can still add syncs to a turn
 
 ## Reading the results
 
+The [file timings](turn-timing.md#storage-calls) show when the desktop opens files and which calls overlap a queued press.
+
 `report.md` has a [timing summary](trace-summary.md) for each boot, with links to the captures:
 
 - The turn percentiles include idle turns and startup.

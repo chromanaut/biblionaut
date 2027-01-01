@@ -145,7 +145,12 @@
   /* reuses its number.                                                    */ \
   X(49, kInstantPanelFirstFrame, "panel_first_frame", "offset_us")            \
   X(50, kSpanJobQueue, "job_queue", "source")                                 \
-  X(51, kSpanJobRun, "job_run", "steps")
+  X(51, kSpanJobRun, "job_run", "steps")                                      \
+  /* Level 3. Open mode is 0 for read, 1 for create, 2 for update. */         \
+  X(52, kSpanSdOpen, "sd_open", "mode")                                       \
+  X(53, kSpanSdClose, "sd_close", "")                                         \
+  X(54, kSpanSdStat, "sd_stat", "")                                           \
+  X(55, kSpanSdMap, "sd_map", "")
 
 namespace bn::hw {
 

@@ -8,6 +8,10 @@ SOURCES = {2: "import", 3: "picture"}
 CLIENTS = {"serial": set(), "picture": {"picture"}, "import": {"import"}, "both": {"picture", "import"}}
 MODES = tuple(CLIENTS)
 
+# sd_map is part of sd_open and sd_write_blocks can occur inside several calls.
+FILE_CALLS = ("sd_read", "sd_write", "sd_sync", "sd_stat", "sd_open", "sd_close", "sd_make_directory")
+OPEN_MODES = {0: "read", 1: "create", 2: "update"}
+
 
 def distribution(values):
     if not values:
@@ -18,23 +22,28 @@ def distribution(values):
             **{f"p{p}": ordered[(n * p - 1) // 100] for p in (50, 95, 99)}}
 
 
-def piece_times(pieces, storage):
-    """Intersect successive document steps with storage calls on the same task."""
-    for task, steps in pieces.items():
-        calls = sorted(storage[task])
+def storage_during(windows, storage):
+    """Match calls by task and time. Several queued presses can share a call."""
+    for task, periods in windows.items():
+        calls = storage[task]
         i = 0
-        for start, end in sorted(steps):
-            inside = 0
-            cursor = start
-            while i < len(calls) and calls[i][0] < end:
-                begin, finish = calls[i]
-                # Clamp to this step and count overlapping calls only once.
-                inside += max(0, min(end, finish) - max(cursor, begin))
-                cursor = max(cursor, finish)
-                if finish > end:
-                    break
+        for period in sorted(periods, key=lambda p: p[0]):
+            start, end = period[:2]
+            while i < len(calls) and calls[i][1] <= start:
                 i += 1
-            yield end - start, inside
+            j = i
+            while j < len(calls) and calls[j][0] < end:
+                j += 1
+            yield period, calls[i:j]
+
+
+def dispatch_storage(presses, storage):
+    for (start, end, button), calls in storage_during(presses, storage):
+        for begin, finish, name, mode in calls:
+            overlap = min(end, finish) - max(start, begin)
+            if overlap > 0:
+                yield dict(ts=start, button=button, dispatch_us=end - start, call=name, mode=mode,
+                           start_us=begin - start, duration_us=finish - begin, overlap_us=overlap)
 
 
 def summarize(events):
@@ -48,6 +57,7 @@ def summarize(events):
     gauges = {}
     turns = defaultdict(list)
     syncs = defaultdict(list)
+    presses = defaultdict(list)
     pieces = defaultdict(list)
     storage = defaultdict(list)
     # There is one worker, and it has one slot. On the worker's task, each
@@ -62,10 +72,15 @@ def summarize(events):
         cat = event.get("cat")
         if cat == "reader" and name in ("press_to_dispatch", "press_to_refresh", "press_to_shown", "app_turn"):
             timings[name].append(event["dur"])
+        if cat == "reader" and name == "press_to_dispatch":
+            presses[event["tid"]].append((event["ts"], event["ts"] + event["dur"], event["args"]["button"]))
         if cat == "epub" and name == "import_piece":
             pieces[event["tid"]].append((event["ts"], event["ts"] + event["dur"]))
-        if cat == "hw" and name in ("sd_read", "sd_write", "sd_sync"):
-            storage[event["tid"]].append((event["ts"], event["ts"] + event["dur"]))
+        if cat == "hw" and name == "sd_map":
+            timings[name].append(event["dur"])
+        if cat == "hw" and name in FILE_CALLS:
+            mode = OPEN_MODES.get(event.get("args", {}).get("mode")) if name == "sd_open" else None
+            storage[event["tid"]].append((event["ts"], event["ts"] + event["dur"], name, mode))
             timings[name].append(event["dur"])
             if name == "sd_sync":
                 syncs[event["tid"]].append(event["ts"])
@@ -91,7 +106,16 @@ def summarize(events):
             batches[source][name[4:]].append(event["dur"])
     jobs = {key: {k: distribution(v) if isinstance(v, list) else v for k, v in values.items()}
             for key, values in batches.items()}
-    for duration, inside in piece_times(pieces, storage):
+    for calls in storage.values():
+        calls.sort(key=lambda call: call[0])
+    for (start, end), calls in storage_during(pieces, storage):
+        duration = end - start
+        inside = 0
+        cursor = start
+        for begin, finish, _, _ in calls:
+            # Clamp to this step and count overlapping calls only once.
+            inside += max(0, min(end, finish) - max(cursor, begin))
+            cursor = max(cursor, finish)
         timings["import_piece"].append(duration)
         timings["import_piece_storage"].append(inside)
         timings["import_piece_other"].append(duration - inside)
@@ -102,6 +126,7 @@ def summarize(events):
         starts = sorted(syncs[task])
         counts.extend(bisect_left(starts, end) - bisect_left(starts, start) for start, end in periods)
     return {"jobs": jobs, "metrics": gauges, "syncs_per_turn": distribution(counts),
+            "dispatch_storage": list(dispatch_storage(presses, storage)),
             "timings_us": {k: distribution(v) for k, v in timings.items()}}
 
 
@@ -114,6 +139,8 @@ def table(samples):
              "| --- | ---: | ---: | ---: | ---: | ---: | ---: |"]
     jobs = []
     storage = []
+    metadata = []
+    waits = []
     pieces = []
     for label, sample in samples:
         times = sample["timings_us"]
@@ -129,6 +156,14 @@ def table(samples):
                      ("sd_read", "sd_write", "sd_sync", "library_title_save")]
             count = sample.get("syncs_per_turn", {}).get("max", "-")
             storage.append(f"| {label} | " + " | ".join(peaks) + f" | {count} |")
+        fields = ("sd_stat", "sd_open", "sd_close", "sd_map")
+        if any(k in times for k in fields):
+            peaks = [str(times.get(k, {}).get("max", "-")) for k in fields]
+            metadata.append(f"| {label} | " + " | ".join(peaks) + " |")
+        for row in sample.get("dispatch_storage", []):
+            call = row["call"] + (f" ({row['mode']})" if row["mode"] else "")
+            waits.append(f"| {label} | {row['ts']} | {row['button']} | {row['dispatch_us']} | "
+                         f"{call} | {row['start_us']:+} | {row['overlap_us']} |")
         if "import_piece" in times:
             step = times["import_piece"]
             pieces.append(f"| {label} | {step['n']} | {step['p95']} | {step['total']} | "
@@ -144,8 +179,15 @@ def table(samples):
     if storage:
         lines.extend(["", "| Run | Read max | Write max | Sync max | Title save max | Most syncs in a turn |",
                       "| --- | ---: | ---: | ---: | ---: | ---: |", *storage])
+    if metadata:
+        lines.extend(["", "| Run | Stat max | Open max | Close max | Map within open max |",
+                      "| --- | ---: | ---: | ---: | ---: |", *metadata])
+    if waits:
+        lines.extend(["", "Storage calls on the dispatch task while a press waited. Start is relative to the press.", "",
+                      "| Run | Press time | Button | Dispatch | Call | Start | Overlap |",
+                      "| --- | ---: | ---: | ---: | --- | ---: | ---: |", *waits])
     if pieces:
-        lines.extend(["", "Storage counts traced reads, writes and syncs on the task running each import piece.", "",
+        lines.extend(["", "Storage counts traced file calls on the task running each import piece.", "",
                       "| Run | Import pieces | Piece p95 | Piece total | In storage | Outside storage |",
                       "| --- | ---: | ---: | ---: | ---: | ---: |", *pieces])
     return lines

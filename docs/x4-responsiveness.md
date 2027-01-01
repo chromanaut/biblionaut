@@ -278,6 +278,9 @@ The other devices have no mapping pool, so the script rejects `--pressure` for t
 
 ## Reading the results
 
+Use the [storage timings](turn-timing.md#storage-calls) to see whether a read began before or after a press.
+Match the timestamp and button to the action in `summary.json` because the scheduling table includes setup presses.
+
 The *shown marker* is the end of a `press_to_shown` span, when the page is on the panel in black and white.
 It leaves out any later gray pass, and the time that the ink takes to settle.
 

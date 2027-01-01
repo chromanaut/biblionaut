@@ -2,6 +2,8 @@
 
 #include <gtest/gtest.h>
 
+#include <array>
+#include <cstddef>
 #include <cstdint>
 #include <expected>
 #include <filesystem>
@@ -15,6 +17,7 @@ namespace {
 
 using bn::core::StorageStatus;
 using bn::tools::OneFile;
+using bn::tools::OneNewFile;
 
 // A separate folder for each test, removed afterward.
 struct FolderFixture {
@@ -74,6 +77,32 @@ TEST(OneFile, OpensNothingUntilAStartSucceeds) {
   file = storage.Open("/book", bn::core::OpenMode::kRead).value_or(bn::core::kNoFile);
   EXPECT_NE(file, bn::core::kNoFile);
   EXPECT_EQ(SizeOf(storage), 3U);
+}
+
+// Expects every call for a folder, or for a file by its name, to fail.
+void ExpectOnlyItsFile(bn::core::Storage& storage) {
+  EXPECT_EQ(storage.Stat("/book"), std::unexpected(StorageStatus::kFailed));
+  EXPECT_EQ(storage.Remove("/book"), StorageStatus::kFailed);
+  EXPECT_EQ(storage.Rename("/book", "/other"), StorageStatus::kFailed);
+  EXPECT_EQ(storage.MakeDirectory("/folder"), StorageStatus::kFailed);
+  EXPECT_EQ(storage.OpenDirectory("/"), std::unexpected(StorageStatus::kFailed));
+  std::array<char, 16> name{};
+  std::size_t length = 0;
+  bn::core::FileInfo info;
+  EXPECT_EQ(storage.NextInDirectory(0, name, length, info), StorageStatus::kFailed);
+}
+
+TEST(OneFile, HasNoFoldersAndChangesNoFileByName) {
+  const FolderFixture fixture;
+  const std::filesystem::path path = fixture.folder / "book";
+  fixture.Append("book", "abc");
+  OneFile read(path.string());
+  ASSERT_EQ(read.Start(), StorageStatus::kOk);
+  ExpectOnlyItsFile(read);
+  OneNewFile changed(path.string());
+  ASSERT_TRUE(changed.Open("/book", bn::core::OpenMode::kUpdate).has_value());
+  ExpectOnlyItsFile(changed);
+  EXPECT_EQ(std::filesystem::file_size(path), 3U);
 }
 
 }  // namespace

@@ -32,16 +32,16 @@ there is one. Set CLANG_TIDY to use another.
 from __future__ import annotations
 
 import argparse
-import concurrent.futures
 import json
 import os
-import re
 import shlex
-import shutil
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
+
+sys.dont_write_bytecode = True  # Keeps Python from writing a compiled copy of the module.
+import clang_tidy  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_BUILD = ROOT / "build" / "tidy"
@@ -70,31 +70,6 @@ def configured_clang_tidy(build: Path) -> str:
             if line.startswith("BN_CLANG_TIDY_EXE:"):
                 return line.split("=", 1)[1]
     return ""
-
-
-def find_clang_tidy(build: Path) -> str:
-    major = (ROOT / "tools" / "llvm-version").read_text().strip()
-    candidates = [
-        os.environ.get("CLANG_TIDY", ""),
-        configured_clang_tidy(build),
-        f"clang-tidy-{major}",
-        f"/opt/homebrew/opt/llvm@{major}/bin/clang-tidy",
-        "/opt/homebrew/opt/llvm/bin/clang-tidy",
-        f"/usr/local/opt/llvm@{major}/bin/clang-tidy",
-        "clang-tidy",
-    ]
-    found = []
-    for candidate in candidates:
-        path = shutil.which(candidate) if candidate else None
-        if path is None:
-            continue
-        version = subprocess.run([path, "--version"], capture_output=True, text=True, check=False).stdout
-        match = re.search(r"version (\d+)\.", version)
-        if match and match.group(1) == major:
-            return path
-        found.append(f"{candidate} ({match.group(1) if match else 'unknown version'})")
-    detail = f" Found: {', '.join(found)}." if found else ""
-    sys.exit(f"error: clang-tidy {major} is required (tools/llvm-version).{detail}")
 
 
 def part_of(path: Path) -> str:
@@ -160,11 +135,7 @@ def main() -> int:
     parser.add_argument("build", nargs="?", type=Path, default=DEFAULT_BUILD, help="a host build that has been built")
     parser.add_argument("-j", "--jobs", type=int, default=os.cpu_count() or 1, help="the number of headers to check in parallel")
     options = parser.parse_args()
-    # Wait for a turn among the machine's heavy checks (docs/checks.md). The
-    # script starts again from the top when it gets one.
-    if "heavy" not in os.environ.get("BN_QUEUE_HELD", "").split(":"):
-        here = Path(__file__).resolve()
-        os.execv(sys.executable, [sys.executable, str(here.parent / "queued"), sys.executable, str(here), *sys.argv[1:]])
+    clang_tidy.wait_for_turn(__file__)
 
     build = options.build.resolve()
     database = build / "compile_commands.json"
@@ -173,7 +144,7 @@ def main() -> int:
             f"error: {database} does not exist. Give the directory of a host build that has been built and that "
             "writes compile commands: the host, window or tidy preset's build."
         )
-    clang_tidy = find_clang_tidy(build)
+    executable = clang_tidy.find_clang_tidy(configured_clang_tidy(build))
 
     # The command that compiles each object file of the build.
     entries = {Path(entry["directory"], entry["output"]).resolve(): entry for entry in json.loads(database.read_text())}
@@ -203,21 +174,9 @@ def main() -> int:
     with tempfile.TemporaryDirectory(prefix="bn-header-includes-") as directory:
         (Path(directory) / "compile_commands.json").write_text(json.dumps(commands))
 
-        def check(entry: dict) -> tuple[int, str]:
-            # Turn off every check that .clang-tidy lists, except this one.
-            command = [clang_tidy, "-p", directory, "--quiet", "--checks=-*,misc-include-cleaner", entry["file"]]
-            result = subprocess.run(command, capture_output=True, text=True, check=False)
-            # clang-tidy prints findings to standard output. Standard error has
-            # only counts, unless clang-tidy could not read the file.
-            output = result.stdout if result.stdout.strip() else (result.stderr if result.returncode != 0 else "")
-            return result.returncode, output
-
-        failed = 0
-        with concurrent.futures.ThreadPoolExecutor(max_workers=max(options.jobs, 1)) as pool:
-            for status, output in pool.map(check, commands):
-                if status != 0 or output.strip():
-                    failed += 1
-                    print(output.replace(str(ROOT) + os.sep, "").rstrip())
+        # Turn off every check that .clang-tidy lists, except this one.
+        command = [executable, "-p", directory, "--quiet", "--checks=-*,misc-include-cleaner"]
+        failed = clang_tidy.examine([[*command, entry["file"]] for entry in commands], options.jobs)
 
     if unread:
         folders: dict[Path, int] = {}

@@ -1,125 +1,174 @@
 # The paragraph setter
 
-`layout/paragraph_setter.h` sits between a paragraph's text and the line breaker.
-It accepts the text as it arrives, in runs that each have a style.
-It finds the words, queries the hyphenator for where each word may be broken, and queries a measure for the widths of the word's pieces.
-It passes the breaker its items, and for each line the breaker passes back, it reports which bytes of the paragraph's text are on that line.
-It does not work with fonts.
-It measures text with a `TextMeasure` that the caller provides, in whatever unit the lines' widths are in.
+`ParagraphSetter` (`layout/paragraph_setter.h`) lays out a paragraph's text in lines.
+The [line breaker](line-breaker.md) chooses where lines end, but knows only widths.
+The setter converts the text to items for the breaker, which are boxes of text, spaces, and breaks.
+It then converts each line from the breaker back to a range of the text.
 
-- **Spaces** are where a line may end.
-  Several spaces in a row count as one space as wide as all of them together.
-  The setter drops the spaces at the start of a paragraph and the spaces after a line end that the text forces.
-  A line feed is such a line end, and so is a call to `EndLine()`, which adds no byte to the text.
-  At the start of a line, `EndLine()` ends an empty line, as a second line feed in a row does, so a caller that wants no empty line first asks `AtLineStart()`, which is true until a word comes after the paragraph's start or a line end.
-  `AtParagraphStart()` stays true through leading spaces, and becomes false with the first word or line end, even before the setter emits a line.
-- **The setter can indent a line by the spaces and tabs at its start**, if the caller sets `ParagraphSettings::keepsIndent`.
-  The pager sets it for a block that keeps its white space as written, such as a code listing or a poem in a `pre`.
-  `TextLine::indent` states how far the spaces move the line's text.
-  The spaces are still on no line, so `TextLine::width` and `TextLine::spaces` do not include them.
-  The breaker does count the indentation toward the width of the line.
-  - Each space is as wide as a space in its own style.
-    A tab reaches the next multiple of `kTabStop` spaces, which is the default of CSS's `tab-size`.
-    Between two words, a tab is as wide as one space.
-  - Only the paragraph's first line and a line after a line feed can have an indentation.
-    A line that the breaker begins has none, and neither does a line after a call to `EndLine()`.
-  - A line of only spaces is an empty line, and spaces after the paragraph's last line feed add no line.
-  - An indentation is at most 1/`kIndentShare` of the paragraph's narrowest line, so that a deeply indented line still has room for its text on a narrow page.
-  - The setter narrows an indentation further if the line's first word, or the part of it before its first break without a penalty, would not fit after the indentation.
-    If that text is wider than a line by itself, the setter leaves room only for the text before the word's first break of any kind.
-- **Words** are everything else, including a no-break space.
-  A word may change style partway through and still be one word: the setter passes the hyphenator the whole word, and measures each part in its own style.
-  A character is in the style its first byte arrived in.
-  If a run ends partway through a character, the setter puts the bytes that complete the character in that style.
-  So a word changes style only where a character begins.
-  The setter splits a word in more than eight styles into parts, as it does a run of bytes too long to be one word, and splits it only where a character begins.
-- **An inline picture** reaches the setter as a byte in a style that stands for the picture (`PictureStyle()`), whose number states the picture's width.
-  The measure counts each such byte as that wide, with no hyphen after it and nothing added at a line's end ([The chapter pager](chapter-pager.md)).
-  The setter treats the style as any other, so a picture beside letters is part of their word, and a line ends beside it only where a line could end beside a letter.
-- **Where a line may end inside a word**:
-  - Where the hyphenator allows a break, at a penalty the caller sets, with a hyphen shown.
-  - At a soft hyphen, in the same way.
-    A word that contains a soft hyphen may break at its soft hyphens, and never where the hyphenator would have chosen.
-    At either of these two kinds of break, the hyphen is as wide as the measure reports for a hyphen at that place.
-    For each piece of a word, the measure returns the piece's width and also what a hyphen shown after the piece adds to the line's width.
-    So a measure whose face draws a word's letters differently where a line ends among them (kerned with the hyphen, or with no ligature across the line end) lets the setter count the line's width as the line will be drawn.
-    A line shows a hyphen only at these two kinds of break, so only they count for the costs that the caller sets for hyphens in a row and before a paragraph's last line (`ParagraphSettings::hyphenCosts`, [The line breaker](line-breaker.md)).
-  - After a hyphen or a dash written in the word, with no penalty and nothing extra shown.
-    The exceptions are a hyphen or dash that the word begins with, a place between two of them, a place between a minus and a figure, a place before punctuation that no line may begin with, and a place where a word joiner (U+2060) or U+FEFF follows immediately.
-    That punctuation ends a sentence or closes a bracket or a quotation (`. , ; : ! ? ) ] } > " '` and U+2019, U+201D, U+00BB).
-    So a question mark after a dash, or the quotation mark that closes interrupted speech, stays on the line with the dash.
-    A book puts a word joiner where no line may end, for example on either side of the dash between two years.
-    A word joiner prevents a line break only after a dash: a word joiner beside a space does not keep the words on either side of the space together.
-    The measure also returns, for each piece, what ending a line after the piece with nothing shown adds to the line's width, and the setter counts it at a break after a hyphen or a dash and inside addresses (below).
-    In a face that kerns the dash with the letter after it, the dash at the end of a line moves the pen by its own step, which may be wider than its kerned step.
-    Where its own step is narrower, the measure returns 0, so the setter counts the line as wide as its pieces, and the line is drawn that much narrower than counted, never wider.
-  - At a zero width space.
-- **Addresses** on the web and for e-mail are never broken with a hyphen shown, except at a soft hyphen that the book put in one, and the setter does not pass them to the hyphenator.
-  A line may end inside an address where the Chicago Manual of Style allows a URL or an e-mail address to be broken, with nothing extra shown, at the penalty of a hyphen.
-  To the breaker, an address is a word whose breaks are at those places, and the breaker breaks an address no more readily than it hyphenates a word.
-  The break points are:
-  - after a colon, but not inside `://`;
-  - after a double slash;
-  - before a single slash, a dot, a hyphen-minus, an underscore, a tilde, a question mark, a number sign, a percent sign, a comma, or an at sign, so that the next line begins with that character and plainly continues the address;
-  - before or after an equals sign or an ampersand.
+The caller passes the text in runs, each with a *style*, which is a number that the setter passes to the measure.
+For each word, the setter:
 
-  So `(www.gutenberg.org),` may break into `(www.gutenberg` and `.org),`, and `www.gutenberg.org/contact` into `www.gutenberg.org` and `/contact`.
-  An e-mail address may break before its `@`, and `http://` may end a line before the rest of its address.
-  A line never ends at either end of an address: every break has part of the address on both sides, and a character that a line may end before is always followed by more of the address.
-  An address begins after the brackets and quotation marks that open its word.
-  It ends before the punctuation at the end of its word that closes a bracket or a quotation or ends a sentence (`. , ; : ! ? ) ] } > " '`, and `’`, `”`, and `»`).
+1. finds the places where a line may end inside the word, some of which come from the [hyphenator](hyphenation.md);
+2. gets the widths of the pieces between those places from a `TextMeasure`, which the caller provides;
+3. adds the pieces to the breaker, one item at a time.
 
-  The setter treats a word as an address if it is one of these:
-  - a word that contains `://` with a letter before it;
-  - a word that begins with `www.` followed by a letter or a figure;
-  - a word with an `@` that has a letter or a figure on either side, and after the `@`, a dot followed by a letter;
-  - a domain name, from the word's start to its end or to a slash (`standardebooks.org`, `gutenberg.org/ebooks/11`).
+The setter does not use fonts or pixels: widths are in the unit of the measure.
+The [line placer](line-placer.md) justifies the lines.
+The setter does not know the rules for line breaks in scripts without spaces between words.
 
-  A domain name is a sequence of labels of letters, figures, and hyphens, with a dot between each two.
-  The next-to-last label is two bytes or longer, and the last label is two to six letters, either all lowercase or all uppercase.
-  Letters and figures are ASCII ones, and everywhere but in the last label of a domain name, either case is allowed.
-  Brackets and quotation marks may open the word before an address that has to be at the word's start.
-  Punctuation that contains no letter or figure may follow a domain name, including a period that ends a sentence.
-  The rules for a domain's last two labels keep out abbreviations run into a word, such as `e.g.`, `A.B.ish`, or `St.John`.
-  A name with a letter after it (`Example.com’s`) is not treated as an address.
-  When the setter splits a run of bytes too long to be one word into parts, a later part is an address if the part before it was.
-  The same rules decide whether a line may end where the later part begins, using the last bytes of the part before.
-- **What the setter reports for a line**: where the line's text begins and ends in the paragraph, how wide the line is, and how many places between words it has (the count that justifying it to the full width needs).
-  It also reports whether to show a hyphen after the line, and whether the line ends the paragraph or ends where the text forces a line end.
-  A line's text begins with the first character of its first word and ends with the last character of its last word.
-- **A paragraph that continues**: when a paragraph continues after the text that the caller passed to the setter, to be laid out separately from that point (one of the blocks that a paragraph too long for one block was cut into), the caller finishes it with `Finish(true)`.
-  The breaker then chooses its last line and charges its cost as it does for any other line, instead of letting it run short as a paragraph's last line may.
-  The setter does not report that line as ending the paragraph, so the line is justified as the others are.
-  A line that the text forces to end is still a last line.
-- **Nothing runs past the end of a line.**
-  Where a stretch has nowhere to end a line and is wider than the paragraph's narrowest line, a line may end between any two of its characters, as a last resort.
-  The setter then fills the lines the stretch runs over as it fills lines of words.
-  It does the same with a run of bytes too long for it to accept as one word (252 bytes), which is how text in a script written without spaces comes out as full lines.
-  A line may also end without a hyphen at a place where a word could be broken, if the narrowest line has no room for the hyphen.
-  Only a character that is itself wider than a line makes a line too wide.
-- **A line that cuts a word.**
-  The setter reports whether a line that ended as a last resort shows the reader a word or a number in two pieces (`TextLine::cut`).
-  The pager uses this to find a table's cell that is too narrow for a word ([The chapter pager](chapter-pager.md)).
-  A line that ends beside a picture cuts no word, and neither does one that ends beside a character of a script whose lines may end between any two characters: Chinese, Japanese, Korean, Yi, Thai, Lao, Tibetan, Burmese, Khmer, or Javanese.
-- **Memory** is the caller's.
-  The setter uses the breaker's nodes, and a 4-byte record for each item that is not yet on a line that the setter has passed to the caller's `TextLineSink`.
-  768 records (3 KB) are a sensible number for 256 nodes.
-  When the records run out, the setter has the breaker settle lines early and pass them on.
-  Most of the setter object holds the current word and its pieces.
-- **One call's work**: a paragraph needs many calls, and a call need not accept all the text it is offered.
-  Each call looks at no more than a word's worth of bytes (255), passes the hyphenator one word at most, has the measure read a word's worth of bytes at most, and passes the breaker one item at most (`ParagraphSetter::MostWorkFor`).
-  The setter scans a word once, a byte at a time, for soft hyphens and for whether it is an address, in the call that first cuts the word into pieces.
-  The hyphenator and the breaker bound their own work.
-- **Not done**:
-  - anything on a line that is not text, but for an inline picture, which the caller passes as a byte in a style that stands for it;
-  - the line-breaking rules of scripts written without spaces between words;
-  - justifying a line, which the line placer does when the caller draws the line ([The line placer](line-placer.md)).
+## Spaces and line ends
+
+- Spaces, tabs, and carriage returns separate words.
+  Several in a row form one space, as wide as all of them together.
+  The setter drops spaces at the start and the end of a line.
+- A no-break space (U+00A0) is part of its word.
+- A line feed ends the line, and so does a call to `EndLine()`, which adds nothing to the text.
+  At the start of a line, each of them creates an empty line.
+  To avoid the empty line, call `EndLine()` only if `AtLineStart()` returns false.
+
+### Indentation
+
+With `ParagraphSettings::keepsIndent`, the spaces at the start of a line indent the line.
+The [pager](chapter-pager.md) sets it for a block that keeps its white space as written, such as a code listing or a poem in a `pre`.
+`TextLine::indent` contains the indentation, which `TextLine::width` does not include.
+
+- The setter indents only the first line of the paragraph and a line after a line feed, not a line after `EndLine()`.
+- The style of a space determines its width.
+  A tab extends to the next multiple of `kTabStop` spaces, the default of CSS's `tab-size`.
+  Between words, a tab is as wide as a space.
+- An indentation is at most 1/`kIndentShare` of the narrowest line, so that deeply indented text fits on a narrow page.
+- The setter reduces an indentation further if the line's first word would not fit after it.
+  Only the part of the word before its first break without a penalty has to fit.
+  If even that part is wider than a line, only the part before the first break of any kind has to fit.
+
+## Words
+
+A word is any text between spaces.
+The style can change inside a word, and the hyphenator still gets the whole word.
+The style can change only between characters: if a run ends inside a character, the whole character has the style of its first byte.
+
+The setter splits a word that is longer than `kMaxWordBytes` or has more than `kMaxStyles` stretches of one style.
+It does not pass the parts to the hyphenator.
+
+The caller passes an inline picture as one byte in a special style, which contains the picture's width (`PictureStyle()`).
+The setter treats the byte as a letter, so a picture beside letters is part of their word.
+
+### Where a line may end inside a word
+
+| Place | The line shows | Cost |
+|---|---|---|
+| A hyphenation point | A hyphen | The hyphen penalty |
+| A soft hyphen (U+00AD) | A hyphen | The hyphen penalty |
+| After a hyphen or a dash in the text | Nothing extra | None |
+| At a zero width space (U+200B) | Nothing extra | None |
+| Inside an [address](#addresses) | Nothing extra | The hyphen penalty |
+| Between any two characters, in a [stretch that is too wide](#stretches-that-are-too-wide) | Nothing extra | `kLastResortPenalty` |
+
+`ParagraphSettings` contains the hyphen penalty, and the additional costs for lines that end at hyphens in a row or before a last line.
+Those additional costs apply only if the line shows a hyphen.
+
+If a word contains a soft hyphen, the setter does not pass it to the hyphenator, because the book has already marked its breaks.
+Soft hyphens and zero width spaces are never visible in a line, and the setter does not measure them.
+
+After a hyphen or a dash, a line may not end in these cases:
+
+- The word has only hyphens and dashes up to this point.
+- Another hyphen or dash follows.
+- The character is a hyphen-minus and a digit follows, because it may be a minus sign.
+- The character is a hyphen-minus in an address, where a line may end before it instead.
+- Punctuation that may not begin a line follows: `. , ; : ! ? ) ] } > " '`, U+2019, U+201D, or U+00BB.
+  For example, the quotation mark that closes interrupted speech stays with its dash.
+- A word joiner (U+2060) or U+FEFF follows.
+  Books use these characters to prevent a line break, for example at the dash between two years.
+  The setter respects them only after a hyphen or a dash, so a line can still end at a space beside them.
+
+### Addresses
+
+The setter never adds a hyphen to a web address or an email address, except at a soft hyphen in the text.
+A line may end inside an address where the *Chicago Manual of Style* allows it:
+
+- after a colon, but not inside `://`;
+- after a double slash;
+- before a single slash, or before any of `. - _ ~ ? # % , @`, so that the next line clearly continues the address;
+- before or after `=` or `&`.
+
+Each side of a break must contain a part of the address.
+A line may end before one of the listed characters only if more of the address follows the character.
+For example, `(www.gutenberg.org),` can break into `(www.gutenberg` and `.org),`.
+
+A word is an address in any of these cases:
+
+- It contains `://` after a letter.
+- It begins with `www.`, in uppercase or lowercase, and then a letter or digit.
+- It contains an `@` between two letters or digits, and later a dot before a letter.
+- It begins with a domain name, and either a slash directly follows the name or no letter or digit follows it (`gutenberg.org/ebooks/11`).
+
+In these rules, letters and digits are only those of ASCII.
+A *domain name* is a sequence of labels with dots between them.
+Labels contain letters, digits, and hyphens.
+The last label must have two to six letters, all lowercase or all uppercase, and the label before it at least two characters.
+These limits exclude abbreviations such as `e.g.`, and some words with a missing space after a period, such as `St.John`.
+
+Brackets and quotation marks may come before the address.
+The punctuation that may not begin a line can follow the address, and is not part of it.
+`Example.com’s` is not an address, because a letter follows the name.
+
+If the setter splits a very long word into parts, every part after an address is an address too.
+
+### Stretches that are too wide
+
+A stretch of text with no place where a line may end can be wider than the paragraph's narrowest line.
+The setter then allows a line to end between any two characters of the stretch.
+If the style changes in the stretch, and the text in the next style fits on a line by itself, the setter allows a line to end only at the change.
+In a word that it splits into parts, it also allows a line to end between any two characters.
+Text in a script without spaces therefore fills its lines.
+If the narrowest line has no room for the hyphen at a hyphenation point or a soft hyphen, a line may end there without a hyphen.
+
+A line is therefore too wide only if a single character is wider than the line, or if the line has no room for the additional width of its end ([Measuring](#measuring)).
+
+`TextLine::cut` is true if such a line end divides a word or a number.
+The pager uses it to find table cells that are too narrow ([The chapter pager](chapter-pager.md)).
+The flag is false if the line ends beside a picture.
+It is also false beside a character of a script in which lines may end anywhere, such as Chinese, or that has no spaces between words, such as Thai.
+
+## Measuring
+
+`TextMeasure::Measure()` gets a stretch of text in one style and the places where a line may end in it.
+For each piece between those places, it returns three widths:
+
+- the width of the piece;
+- the additional width of a line that ends after the piece with a hyphen;
+- the additional width of a line that ends after the piece without a hyphen.
+
+The last two are necessary because a line end can change the glyphs beside it.
+For example, a font can kern a dash with the next letter, or combine two letters into a ligature, but only if both are on the same line.
+If a line end without a hyphen makes the text before it narrower, the third width is 0, so the setter counts the line as slightly wider than it is drawn.
+In a few other cases, the drawn line can be narrower or wider than the setter's width ([The line placer](line-placer.md#limits)).
+`FaceMeasure` (`layout/face_measure.h`) implements the interface for real fonts.
+
+## Long paragraphs
+
+A paragraph can have any number of lines in a fixed amount of memory.
+The caller provides an array of nodes for the breaker and an array of `Record`s for the setter.
+The setter uses one record of 4 bytes for each item on the lines that it has not emitted.
+If the records run out, the setter makes the breaker *settle* lines: choose and emit them without the text that follows (`LineBreaker::Settle()`).
+If all the records belong to one line, the setter ends that line.
+
+The importer divides a very long paragraph into blocks, and the pager ends each block except the last with `Finish(true)`.
+The setter then lays out the block's final line like any other line, and `TextLine::last` is false for it.
+
+One call does a limited amount of work (`ParagraphSetter::MostWorkFor()`), so `AddText()` can return before it has accepted all the text.
+A call handles at most one word, and adds at most one item to the breaker or makes it settle lines once.
+
+## Trying it
 
 `bn-lines` (`tools/lines`) lays out a file of paragraphs with this code.
-It measures in a made-up face whose widths it documents (`layout/made_up_face.h`: a lowercase letter is 36 quarter pixels wide, an `i` 18, an `m` 54), so a person can add up a line's width by hand.
-Laying out text in a fonts image's faces uses `layout/face_measure.h` instead, as `bn-pages --fonts` does ([A chapter in pages](pages.md)).
-Text between two asterisks is in a second style, a little wider.
-Here it runs with the table made in [Hyphenation](hyphenation.md) from the nine patterns that "hyphenation" matches:
+It uses an artificial face (`layout/made_up_face.h`), in which the width of each character depends only on its first byte.
+You can therefore add up the width of a line by hand.
+Text between two asterisks is in a second, wider style.
+To lay out text in real fonts, use `bn-pages --fonts` ([A chapter in pages](pages.md)).
+
+This example uses the table from [Hyphenation](hyphenation.md#building-and-trying-a-table):
 
 ```
 $ cat text.txt
@@ -133,8 +182,11 @@ $ ./build/host/tools/lines/bn-lines text.txt --table table.bnhy --width 640
 86	99	432	1	l	anyone asked.
 ```
 
-Each line shows where it begins and ends in the paragraph's text, its width, its number of places between words, its flags (`h`: a hyphen is shown; `l`: it is a last line; `w`: it is too wide), and its text.
-`--figures` prints instead the cost of laying out the paragraphs, with a checksum of all the lines (`layout/line_digest.h`: each line's start and end, width, number, places between words, and flags):
+The columns are the start and end of the line in the text, its width, the number of spaces between words, its flags, and its text.
+The flag `h` marks a line that shows a hyphen, and `w` a line that is too wide.
+The flag `l` marks a line that ends at a line feed or at the end of the paragraph.
+
+`--figures` prints the cost of the layout and a checksum of the lines (`layout/line_digest.h`), for comparison with the [layout check](layout-check.md) on a device:
 
 ```
 $ ./build/host/tools/lines/bn-lines text.txt --table table.bnhy --width 640 --figures
@@ -147,16 +199,13 @@ calls 98; the most work in a call: setter 36 of 1533, breaker 17 of 37888
 bytes measured 82; checksum of the lines 65aeed32
 ```
 
-The tests lay out paragraphs written by hand for each rule.
-They also compare the setter with a second way of making a paragraph's items, written for the tests, which handles the whole paragraph at once: it finds, cuts, and measures every word before it passes the breaker anything.
-The comparison runs on 600 made-up paragraphs, half of them with addresses among their words, and on 600 more made mostly of addresses and address-like words, on lines that hold one or two of them.
-The second way recognizes an address with its own parser (`tests/support/address_reading.h`), which splits a word with the standard library's search functions and shares nothing with the setter's single scan over the bytes.
-Another 400 paragraphs, with lines as narrow as a letter, little memory, and text offered a byte or a few bytes at a time, must come out as lines that hold all the text exactly once and whose widths add up.
-The tests check which lines cut a word: beside letters of several scripts, beside characters whose lines may end anywhere, beside a picture, and where the setter splits a run too long to be one word.
-For a paragraph that continues, the tests check that its last line is balanced against the line before it and is not reported as the last line.
-The tests check that every call stays within the bound on one call's work, including on text made to be awkward: one run of 5,000 letters with every letter wider than the line, 500 soft hyphens in a row, 700 line feeds, and a word that changes style at every other letter.
+## Tests
 
-An end-to-end test (`tests/e2e/lines_tool.py`) compares `bn-lines` with a second implementation in Python that lays out the same paragraphs and shares none of its code.
-The Python implementation splits each paragraph into the stretches that no line ends inside and the places between them, using a made-up language's hyphenation.
-It finds the cost of the cheapest way to end the lines by trying, for every place, every place where a line ending there could have begun.
-Over 480 paragraphs, the lines that `bn-lines` prints cost exactly that.
+```
+./build/host/tests/layout_tests --gtest_filter='ParagraphSetter.*'
+ctest --preset host -R 'e2e.LinesTool|fuzz.Paragraph'
+```
+
+The unit tests compare the setter, on generated paragraphs, with a simple implementation that handles a whole paragraph at once.
+That implementation recognizes addresses with a separate parser (`tests/support/address_reading.h`).
+The end-to-end test (`tests/e2e/lines_tool.py`) compares the cost of the lines from `bn-lines` with the lowest possible cost, which a Python implementation calculates.

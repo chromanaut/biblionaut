@@ -21,13 +21,6 @@ tools/bundle/chapter.h
 
 # Lines of text:
 docs/face-setting.md
-layout/include/layout/chapter_hyphenators.h
-layout/include/layout/face_measure.h
-layout/include/layout/face_setting.h
-layout/include/layout/hyphenator.h
-layout/include/layout/line_breaker.h
-layout/include/layout/line_placer.h
-layout/include/layout/paragraph_setter.h
 
 # Pages:
 docs/chapter-pager.md

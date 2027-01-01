@@ -64,20 +64,20 @@ constexpr std::uint8_t kRegular = 0;
 constexpr std::uint8_t kBold = bn::draw::kBold;
 constexpr std::uint8_t kItalic = bn::draw::kItalic;
 constexpr std::uint8_t kBoldItalic = kBold | kItalic;
-// Every bit that a run's style may have except the two for bold and italic.
+// All bits of a run's style except bold and italic.
 constexpr std::uint16_t kNeitherBoldNorItalic = 0x7CU;
 
-// The width in pixels of an a in a face of the test image. No two faces have
-// the same width, so a width identifies the face that text was measured in.
+// The width, in pixels, of the letter a in a face of the test image. It is
+// different in every face, so the width of a text shows its face.
 constexpr std::uint32_t WidthIn(std::uint8_t role, std::uint8_t style, std::uint16_t size) {
   return size + (40U * role) + (100U * style);
 }
 
-// A character that only a fallback face has, and the face's width for it.
+// A character that only the fallback face has, and its width there.
 constexpr std::string_view kAlpha = "\xCE\xB1";
 constexpr std::uint32_t FallbackWidth(std::uint16_t size) { return 500U + size; }
 
-// The distance between baselines that a face of the test image specifies.
+// The line height of a face of the test image.
 constexpr std::uint16_t LineOf(std::uint8_t role, std::uint16_t size) {
   return static_cast<std::uint16_t>(size + 10 + role);
 }
@@ -93,9 +93,9 @@ ImageFace MadeFace(std::uint8_t role, std::uint8_t style, std::uint16_t size) {
   return face;
 }
 
-// An image with a serif in four styles at 20, 24 and 30 pixels; a sans in
-// regular and bold at 20 and 30; a monospace face at 20 and 30; and a
-// fallback face at 20 and 30.
+// An image with a serif in four styles at 20, 24, and 30 pixels. At 20 and 30,
+// it also has a sans in regular and bold, a monospace face, and a fallback
+// face.
 std::vector<std::uint8_t> TestImage() {
   std::vector<ImageFace> faces;
   faces.reserve(20);
@@ -138,8 +138,8 @@ class FaceSettingTest : public testing::Test {
  protected:
   void SetUp() override { ASSERT_EQ(fonts_.Open(image_), FontStatus::kOk); }
 
-  // A page of 400 by 600, with no limits on a book's spacing: the tests of the
-  // limits pass their own (Limited()).
+  // A page of 400 by 600 pixels, without limits on the book's spacing. Tests of
+  // the limits use Limited().
   ReadingChoices Choices(FaceRole kind, std::uint16_t size, BodyClass body = BodyClass::kSerif) {
     return {.kind = kind,
             .size = size,
@@ -151,11 +151,10 @@ class FaceSettingTest : public testing::Test {
             .justifiedHyphens = bn::layout::kJustifiedHyphens};
   }
 
-  // Limits for these tests only, none of them the reader's defaults. On the
-  // page of 400 by 600, margins are at most 80, indents 20 and spaces 180.
-  // Lines of text laid out at 20 are between 18 and 30 apart, and at 30 between
-  // 27 and 45. Letter spacing is between -2 and 6 at 20, and between -3 and 9
-  // at 30.
+  // Limits that differ from the defaults. On the page of 400 by 600, a margin
+  // is at most 80, an indent 20, and a space 180. The line height is between 18
+  // and 30 for text of 20 pixels, and between 27 and 45 for text of 30. Letter
+  // spacing is between -2 and 6 at 20, and between -3 and 9 at 30.
   static constexpr bn::layout::SpacingLimits kLimits{.mostMargin = 200,
                                                      .mostIndent = 50,
                                                      .mostSpace = 300,
@@ -170,7 +169,7 @@ class FaceSettingTest : public testing::Test {
     return choices;
   }
 
-  // The width that the measure returns for `text` in a style number, in pixels.
+  // Returns the width of `text` in a style number, in pixels.
   std::uint32_t Measured(std::uint16_t style, std::string_view text = "a") {
     const std::array<std::uint8_t, 1> ends{static_cast<std::uint8_t>(text.size())};
     std::array<std::uint16_t, 1> widths{};
@@ -179,15 +178,15 @@ class FaceSettingTest : public testing::Test {
     return widths[0] / FaceMeasure::kUnitsToAPixel;
   }
 
-  // The style number that the setting assigns a run of a block.
+  // Returns the style number of a run of a block.
   std::uint16_t NumberFor(const SegmentBlock& block, const RunStyle& run) {
     RunMeasures measures;
     setting_.MeasureRun(block, run, measures);
     return measures.style;
   }
 
-  // The measured width of an a in a run, with the setting queried as the pager
-  // queries it: for the block first, and then for the run.
+  // Returns the measured width of an a in a run. Like the pager, it first calls
+  // MeasureBlock(), and then MeasureRun().
   std::uint32_t RunWidth(const RunStyle& run, std::uint16_t blockSize = 1000) {
     const SegmentBlock block = BlockOfSize(blockSize);
     BlockMeasures measures;
@@ -303,7 +302,7 @@ TEST_F(FaceSettingTest, SetsNothingInAnImageWithNoRegularFaceInTheReadersRole) {
   EXPECT_EQ(setting.FacesSet(), 0U);
   EXPECT_EQ(setting.FaceFor(block, RunStyle{}).size, 0);
 
-  // Choosing the other kind of the same image succeeds.
+  // The image does have a regular sans.
   EXPECT_TRUE(setting.Choose(Choices(FaceRole::kSans, 20)));
 }
 
@@ -314,7 +313,8 @@ TEST_F(FaceSettingTest, SetsARunAtTheStepNearestTheReadersSizeScaledByItsBlocksS
     std::uint16_t run;
     std::uint16_t step;
   };
-  // 24 pixels, multiplied by the block's thousandths and by the run's.
+  // The relative sizes of the block and the run, and the step for a reader's
+  // size of 24.
   const std::vector<Case> cases = {{1000, 1000, 24},
                                    {1250, 1000, 30},
                                    {1000, 1250, 30},
@@ -325,11 +325,12 @@ TEST_F(FaceSettingTest, SetsARunAtTheStepNearestTheReadersSizeScaledByItsBlocksS
                                    {0, 1000, 20},
                                    {1000, 0, 20},
                                    {1250, 800, 24},
-                                   // 22 pixels is as near 20 as 24, and is laid out at 20; a little more is 24.
+                                   // 22 pixels is as near to 20 as to 24, and
+                                   // the setting uses 20.
                                    {1000, 917, 24},
                                    {1000, 916, 20},
                                    {916, 1000, 20},
-                                   // 27 pixels is as near 24 as 30.
+                                   // 27 pixels is as near to 24 as to 30.
                                    {1125, 1000, 24},
                                    {1126, 1000, 30},
                                    {1000, 1124, 24}};
@@ -346,8 +347,8 @@ TEST_F(FaceSettingTest, SetsTheBooksBodyInTheReadersRoleAndTheOtherClassInTheOth
   struct Case {
     BodyClass body;
     FaceRole reader;
-    std::uint8_t unnamed;  // The face of text that names no face or a serif,
-    std::uint8_t sans;     // and the face of text in a sans.
+    std::uint8_t unnamed;  // The typeface of text with no family, or in a serif,
+    std::uint8_t sans;     // and of text in a sans.
   };
   const std::vector<Case> cases = {{BodyClass::kSerif, FaceRole::kSerif, kSerif, kSans},
                                    {BodyClass::kSerif, FaceRole::kSans, kSans, kSerif},
@@ -377,8 +378,7 @@ TEST_F(FaceSettingTest, SetsMonospaceTextInTheMonospaceFaceWhicheverRoleTheReade
     for (const BodyClass body : {BodyClass::kSerif, BodyClass::kSans}) {
       ASSERT_TRUE(setting_.Choose(Choices(reader, 30, body)));
       EXPECT_EQ(RunWidth(RunOf(CssFamilyClass::kMono)), WidthIn(kMono, kRegular, 30));
-      // The image has no bold or italic monospace face: the regular is the
-      // nearest.
+      // The only monospace style in the image is regular.
       EXPECT_EQ(RunWidth(RunOf(CssFamilyClass::kMono, bn::epub::kTextBold | bn::epub::kTextItalic)),
                 WidthIn(kMono, kRegular, 30));
     }
@@ -397,7 +397,7 @@ TEST_F(FaceSettingTest, SetsScriptTextInTheReadersRoleWithItalicAndUprightSwappe
 TEST_F(FaceSettingTest, SetsTextInAnUnknownFaceInTheReadersRole) {
   ASSERT_TRUE(setting_.Choose(Choices(FaceRole::kSerif, 20, BodyClass::kSans)));
   EXPECT_EQ(RunWidth(RunOf(CssFamilyClass::kOther)), WidthIn(kSerif, kRegular, 20));
-  // A class number that does not exist is treated the same way.
+  // An invalid class number has the same result.
   RunStyle run;
   run.familyClass = 6;
   EXPECT_EQ(RunWidth(run), WidthIn(kSerif, kRegular, 20));
@@ -411,17 +411,16 @@ TEST_F(FaceSettingTest, SetsARunBoldOrItalicAsItsStyleSpecifiesInTheNearestStyle
   EXPECT_EQ(RunWidth(RunOf(CssFamilyClass::kUnset, bn::epub::kTextItalic)), WidthIn(kSerif, kItalic, 24));
   EXPECT_EQ(RunWidth(RunOf(CssFamilyClass::kUnset, bn::epub::kTextBold | bn::epub::kTextItalic)),
             WidthIn(kSerif, kBoldItalic, 24));
-  // Nothing else that a style specifies changes the face.
+  // The other bits do not change the face.
   EXPECT_EQ(RunWidth(RunOf(CssFamilyClass::kUnset, kNeitherBoldNorItalic)), WidthIn(kSerif, kRegular, 24));
-  // The sans has a bold and no italic: bold italic falls back to bold, and
-  // italic to regular.
+  // The sans has bold but no italic.
   EXPECT_EQ(RunWidth(RunOf(CssFamilyClass::kSans, bn::epub::kTextBold | bn::epub::kTextItalic), 1250),
             WidthIn(kSans, kBold, 30));
   EXPECT_EQ(RunWidth(RunOf(CssFamilyClass::kSans, bn::epub::kTextItalic), 1250), WidthIn(kSans, kRegular, 30));
 }
 
 TEST_F(FaceSettingTest, UsesTheReadersRoleWhereTheImageHasNoFaceOfARunsRoleAtAStep) {
-  // Neither the sans nor the monospace face is in the image at 24 pixels.
+  // The image has no sans and no monospace face at 24 pixels.
   ASSERT_TRUE(setting_.Choose(Choices(FaceRole::kSerif, 24)));
   EXPECT_EQ(RunWidth(RunOf(CssFamilyClass::kSans)), WidthIn(kSerif, kRegular, 24));
   EXPECT_EQ(RunWidth(RunOf(CssFamilyClass::kMono, bn::epub::kTextBold)), WidthIn(kSerif, kBold, 24));
@@ -430,7 +429,7 @@ TEST_F(FaceSettingTest, UsesTheReadersRoleWhereTheImageHasNoFaceOfARunsRoleAtASt
   EXPECT_EQ(which, (FaceSetting::Which{.face = {{FaceRole::kSerif}, kRegular}, .size = 24}));
 }
 
-// ---- A line of text of no book's ----
+// ---- A line of text on a screen ----
 
 TEST_F(FaceSettingTest, SetsALineInTheFaceItsCallerNamesWhateverTheReaderChoseAndTheBookIsIn) {
   for (const BodyClass body : {BodyClass::kUndetermined, BodyClass::kSerif, BodyClass::kSans}) {
@@ -439,12 +438,11 @@ TEST_F(FaceSettingTest, SetsALineInTheFaceItsCallerNamesWhateverTheReaderChoseAn
       const FaceSetting::FaceLine plain = setting_.LineIn({FaceRole::kSans}, kRegular, 20);
       const FaceSetting::FaceLine bold = setting_.LineIn({FaceRole::kSans}, kBold, 29);
       const FaceSetting::FaceLine mono = setting_.LineIn({FaceRole::kMono}, kRegular, 20);
-      // Each keeps its number while the others are asked for.
+      // Each keeps its number while the setting assigns the others.
       EXPECT_EQ(Measured(plain.style), WidthIn(kSans, kRegular, 20));
       EXPECT_EQ(Measured(bold.style), WidthIn(kSans, kBold, 30));
       EXPECT_EQ(Measured(mono.style), WidthIn(kMono, kRegular, 20));
-      // As high as the face's lines are apart, with its ascent of 16 and its
-      // descent of 5 in the middle of that.
+      // The ascent is 16 and the descent is 5, in the middle of the line.
       EXPECT_EQ(plain.lineHeight, LineOf(kSans, 20));
       EXPECT_EQ(plain.baseline, 16 + ((LineOf(kSans, 20) - 21) / 2));
     }
@@ -456,12 +454,12 @@ TEST_F(FaceSettingTest, ChoosesAScreenSizeWithinItsFamilyAndFallsBackOnlyWhenItI
   EXPECT_EQ(Measured(setting_.LineIn({FaceRole::kSans}, kBold, 24).style), WidthIn(kSans, kBold, 20));
   EXPECT_EQ(Measured(setting_.LineIn({FaceRole::kSans}, kBold, 25).style), WidthIn(kSans, kBold, 20));
   EXPECT_EQ(Measured(setting_.LineIn({FaceRole::kSans, 1}, kBold, 24).style), WidthIn(kSerif, kBold, 24));
-  // The monospace face has no bold.
+  // The image has no bold monospace face.
   EXPECT_EQ(Measured(setting_.LineIn({FaceRole::kMono}, kBold, 30).style), WidthIn(kMono, kRegular, 30));
 }
 
 TEST_F(FaceSettingTest, AssignsALineNoFaceWhereTheImageHasNone) {
-  // No regular face in the reader's role, so no steps.
+  // Without a regular face in the reader's typeface, there are no steps.
   const std::vector<std::uint8_t> bytes = bn::test::FontImageBytes({MadeFace(kSerif, kBold, 20)});
   FontImage image;
   ASSERT_EQ(image.Open(bytes), FontStatus::kOk);
@@ -513,8 +511,8 @@ TEST_F(FaceSettingTest, DistinguishesTwoSerifsAtTheSameSizeAndKeepsTheirStylesSe
   EXPECT_TRUE(setting.Steps().empty());
 }
 
-// Deliberately returns its face even for a different requested size.
-// The setting must reject a mismatch before assigning a style number.
+// Returns its face for any size, although it has only one. The setting must
+// reject a face of the wrong size before it assigns a style number.
 class ExtraFace final : public bn::layout::ParagraphFace {
  public:
   bn::draw::Face For(std::string_view text, std::uint16_t) const noexcept override {
@@ -643,7 +641,7 @@ TEST_F(FaceSettingTest, AssignsRunsInOneFaceOneNumberAndKeepsItFromBlockToBlock)
   const std::uint16_t plain = NumberFor(block, RunOf(CssFamilyClass::kUnset));
   const std::uint16_t bold = NumberFor(block, RunOf(CssFamilyClass::kUnset, bn::epub::kTextBold));
   EXPECT_NE(plain, bold);
-  // Runs that resolve to the same face, however they specify it.
+  // These runs specify their style differently, but use the same face.
   EXPECT_EQ(NumberFor(block, RunOf(CssFamilyClass::kSerif)), plain);
   EXPECT_EQ(NumberFor(block, RunOf(CssFamilyClass::kOther, bn::epub::kTextUnderline)), plain);
   EXPECT_EQ(NumberFor(block, RunOf(CssFamilyClass::kScript, bn::epub::kTextBold | bn::epub::kTextItalic)), bold);
@@ -659,8 +657,8 @@ TEST_F(FaceSettingTest, AssignsRunsInOneFaceOneNumberAndKeepsItFromBlockToBlock)
   EXPECT_EQ(setting_.RunsNotHeld(), 0U);
 }
 
-// One run in each of the test image's faces that a block can use when the
-// reader chose serif: 17 of them, the first in the block's own face.
+// Runs in 17 different faces that a block can use if the reader chose a serif.
+// The first is in the block's own face.
 std::vector<RunStyle> EveryFace() {
   std::vector<RunStyle> runs;
   runs.reserve(17);
@@ -695,13 +693,12 @@ TEST_F(FaceSettingTest, SetsARunInABlocksNinthFaceInTheBlocksOwnFaceAndCountsIt)
   EXPECT_EQ(setting_.FacesSet(), FaceSetting::kMostFaces);
   EXPECT_EQ(setting_.RunsGivenUp(), 0U);
 
-  // The ninth and the tenth runs are each laid out in the block's own face,
-  // which is the first.
+  // The ninth and the tenth run get the block's own face, which is the first.
   EXPECT_EQ(NumberFor(block, runs[8]), numbers[0]);
   EXPECT_EQ(NumberFor(block, runs[9]), numbers[0]);
   EXPECT_EQ(setting_.RunsGivenUp(), 2U);
   EXPECT_EQ(setting_.FacesSet(), FaceSetting::kMostFaces);
-  // Every face that a run of the block received keeps its number.
+  // The other runs of the block keep their numbers.
   for (std::size_t i = 0; i < FaceSetting::kMostFaces; ++i) {
     EXPECT_EQ(NumberFor(block, runs[i]), numbers[i]);
     const FaceSetting::Which which = setting_.FaceFor(block, runs[i]);
@@ -720,13 +717,12 @@ TEST_F(FaceSettingTest, AssignsANewFaceTheLeastRecentlyUsedNumberNoRunOfTheBlock
   for (std::size_t i = 0; i < FaceSetting::kMostFaces; ++i) {
     numbers.push_back(NumberFor(block, runs[i]));
   }
-  // The second and the third are used again, so that they are not the least
-  // recently used.
+  // This makes the first number the least recently used, and not the second or
+  // the third.
   EXPECT_EQ(NumberFor(block, runs[1]), numbers[1]);
   EXPECT_EQ(NumberFor(block, runs[2]), numbers[2]);
-  // In the next block, the runs use faces 3 and then 0 first. A new face then
-  // receives the number of the least recently used of the rest, which is 4's,
-  // and the next new face receives 5's.
+  // The next block uses faces 3 and 0. Of the other numbers, those of faces 4
+  // and 5 are the least recently used, so the two new faces get them.
   BlockOf(block);
   EXPECT_EQ(NumberFor(block, runs[3]), numbers[3]);
   EXPECT_EQ(NumberFor(block, runs[0]), numbers[0]);
@@ -736,8 +732,8 @@ TEST_F(FaceSettingTest, AssignsANewFaceTheLeastRecentlyUsedNumberNoRunOfTheBlock
   EXPECT_EQ(setting_.RunsGivenUp(), 0U);
   const FaceSetting::Which which = setting_.FaceFor(block, runs[8]);
   EXPECT_EQ(Measured(numbers[4]), WidthIn(std::to_underlying(which.face.family.kind), which.face.style, which.size));
-  // The face that lost its number receives another when a run needs it again:
-  // the least recently used of those left, which is 6's.
+  // Face 8 replaced face 4, so face 4 needs another number. It gets the number
+  // of face 6, the least recently used.
   const std::uint16_t again = NumberFor(block, runs[4]);
   EXPECT_EQ(again, numbers[6]);
   EXPECT_EQ(Measured(again), WidthIn(kSerif, kRegular, 24));
@@ -751,19 +747,17 @@ TEST_F(FaceSettingTest, SetsARunGivenUpInItsBlocksOwnFaceWhicheverNumberThatFace
   for (std::size_t i = 0; i < FaceSetting::kMostFaces; ++i) {
     NumberFor(block, runs[i]);
   }
-  // The first is used again, so that the least recently used number is not
-  // number 0.
+  // This makes the least recently used number a number other than 0.
   const std::uint16_t first = NumberFor(block, runs[0]);
 
-  // A block of text one and a half times as large, whose own face is none of
-  // those.
+  // The own face of this block is not one of the faces so far.
   const SegmentBlock large = BlockOfSize(1500);
   BlockOf(large);
   const std::uint16_t own = NumberFor(large, RunOf(CssFamilyClass::kUnset));
   EXPECT_NE(own, first);
   EXPECT_NE(own, 0);
   EXPECT_EQ(Measured(own), WidthIn(kSerif, kRegular, 30));
-  // Seven more faces, at 30 pixels and at 24, and a ninth, at 20.
+  // Seven more faces at 30 and at 24 pixels, and then a ninth face at 20.
   for (const std::uint16_t size : {std::uint16_t{1000}, std::uint16_t{800}}) {
     for (const std::uint16_t bits : {std::uint16_t{0}, bn::epub::kTextItalic, bn::epub::kTextBold,
                                      static_cast<std::uint16_t>(bn::epub::kTextBold | bn::epub::kTextItalic)}) {
@@ -808,13 +802,12 @@ TEST_F(FaceSettingTest, SetsTextInSmallCapitalsInItsFaceWithANumberOfItsOwn) {
   EXPECT_FALSE(measure_.SmallCapitalsOf(plain));
   EXPECT_TRUE(measure_.SmallCapitalsOf(small));
   EXPECT_TRUE(measure_.SmallCapitalsOf(smallBold));
-  // The same face as text that is not in small capitals: its lowercase letters
-  // are drawn as the face's small capitals, and since this image has none, as
-  // they are written.
+  // The image has no small capitals and no capital A, so the measure uses the
+  // lowercase a.
   EXPECT_EQ(measure_.FaceOf(small).Style(), measure_.FaceOf(plain).Style());
   EXPECT_EQ(measure_.FaceOf(smallBold).Style(), kBold);
   EXPECT_EQ(Measured(small), Measured(plain));
-  // Another run in small capitals takes the same number.
+  // Another run in small capitals gets the same number.
   EXPECT_EQ(NumberFor(block, RunOf(CssFamilyClass::kUnset, bn::epub::kTextSmallCaps)), small);
   EXPECT_TRUE(setting_.FaceFor(block, RunOf(CssFamilyClass::kUnset, bn::epub::kTextSmallCaps)).smallCapitals);
   EXPECT_FALSE(setting_.FaceFor(block, RunOf(CssFamilyClass::kUnset)).smallCapitals);
@@ -835,9 +828,8 @@ TEST_F(FaceSettingTest, SetsTextWithOldStyleFiguresInItsFaceWithANumberOfItsOwn)
   EXPECT_FALSE(measure_.SmallCapitalsOf(oldstyle));
   EXPECT_TRUE(measure_.OldstyleFiguresOf(both));
   EXPECT_TRUE(measure_.SmallCapitalsOf(both));
-  // The same face as text without old-style figures: its figures are drawn as
-  // the face's old-style figures, and since this image has none, as they are
-  // written.
+  // The image has no old-style figures, so the measure uses the ordinary
+  // glyphs.
   EXPECT_EQ(measure_.FaceOf(oldstyle).Style(), measure_.FaceOf(plain).Style());
   EXPECT_EQ(Measured(oldstyle), Measured(plain));
   EXPECT_EQ(NumberFor(block, RunOf(CssFamilyClass::kUnset, bn::epub::kTextOldstyleFigures)), oldstyle);
@@ -855,22 +847,22 @@ TEST_F(FaceSettingTest, SpacesTextInWholePixelsWithANumberOfItsOwn) {
     return run;
   };
   const std::uint16_t plain = NumberFor(block, RunOf(CssFamilyClass::kUnset));
-  // 3.6 pixels are 4.
+  // The amount is 3.6 pixels.
   const std::uint16_t apart = NumberFor(block, spaced(120));
   EXPECT_NE(apart, plain);
   EXPECT_EQ(measure_.LetterSpacingOf(plain), 0);
   EXPECT_EQ(measure_.LetterSpacingOf(apart), 4);
   EXPECT_EQ(Measured(apart), Measured(plain) + 4);
-  // An amount that comes to as many pixels takes the same number, and one that
-  // comes to none takes that of text with no spacing.
+  // An amount that rounds to the same number of pixels gets the same number. An
+  // amount that rounds to 0 gets the number of text without letter spacing.
   EXPECT_EQ(NumberFor(block, spaced(140)), apart);
   EXPECT_EQ(NumberFor(block, spaced(16)), plain);
   EXPECT_EQ(NumberFor(block, spaced(-16)), plain);
-  // Half a pixel rounds up: 1.5 to 2, and -1.5 to -1.
+  // Halves round up: 1.5 to 2, and -1.5 to -1.
   EXPECT_EQ(setting_.FaceFor(block, spaced(50)).letterSpacing, 2);
   EXPECT_EQ(setting_.FaceFor(block, spaced(-50)).letterSpacing, -1);
   EXPECT_EQ(setting_.FaceFor(block, spaced(-60)).letterSpacing, -2);
-  // Text has no spacing in its block's own face, whose style specifies nothing.
+  // The block's own face never has letter spacing.
   EXPECT_EQ(setting_.FaceFor(block, RunStyle{}).letterSpacing, 0);
 }
 
@@ -881,20 +873,19 @@ TEST_F(FaceSettingTest, SpacesTextInProportionToTheStepItIsLaidOutAt) {
     run.letterSpacing = thousandths;
     return setting_.FaceFor(BlockOfSize(blockSize), run).letterSpacing;
   };
-  // A heading of three times the reader's size with a tenth of an em is laid
-  // out at the top step, 30, where a tenth of an em is 3 pixels and not 6.
+  // The book requests three times the reader's size and a tenth of an em. The
+  // largest step is 30, where a tenth of an em is 3 pixels, and not 6.
   EXPECT_EQ(spacing(3000, 1000, 300), 3);
   EXPECT_EQ(spacing(1500, 2000, 300), 3);
-  // Text of half the reader's size is laid out at 20, the lowest step, where
-  // its tenth of an em is 2 pixels.
+  // The book requests half the reader's size. The smallest step is 20, where a
+  // tenth of an em is 2 pixels.
   EXPECT_EQ(spacing(1000, 500, 50), 2);
-  // Text laid out at the size it asks for has the spacing as it is written: a
-  // tenth of the reader's size is 2 pixels, and a tenth of an em of text half
-  // again as large is 3.
+  // If a step has the requested size, the spacing is as the book specifies: a
+  // tenth of 20 is 2 pixels, and a tenth of 30 is 3.
   EXPECT_EQ(spacing(1000, 1000, 100), 2);
   EXPECT_EQ(spacing(1500, 1000, 100), 2);
   EXPECT_EQ(spacing(1500, 1000, 150), 3);
-  // Text of no size does not divide by it.
+  // A size of 0 must not cause a division by 0.
   EXPECT_EQ(spacing(0, 1000, 100), INT16_MAX);
   EXPECT_EQ(spacing(1000, 0, -100), -INT16_MAX);
   EXPECT_EQ(spacing(1000, 0, 0), 0);
@@ -914,9 +905,8 @@ TEST_F(FaceSettingTest, LimitsLetterSpacingInProportionToItsStep) {
 }
 
 TEST_F(FaceSettingTest, RaisesTextAThirdOfItsBlocksStepPlusAPixelAndLowersItAFifthPlusAPixel) {
-  // The reader's size is 20, and the block's step 30. How far text is raised
-  // or lowered is a fraction of the block's step, and the text is laid out at
-  // the step nearest its own size.
+  // The reader's size is 20, and the block's step is 30. The rise is a fraction
+  // of the block's step, and not of the run's.
   ASSERT_TRUE(setting_.Choose(Choices(FaceRole::kSerif, 20)));
   const SegmentBlock block = BlockOfSize(1500);
   BlockOf(block);
@@ -932,16 +922,16 @@ TEST_F(FaceSettingTest, RaisesTextAThirdOfItsBlocksStepPlusAPixelAndLowersItAFif
   EXPECT_EQ(measure_.FaceOf(raised).Size(), 24);
   EXPECT_EQ(measure_.FaceOf(plain).Size(), 30);
   EXPECT_EQ(setting_.RiseOf(block, RunOf(CssFamilyClass::kUnset, bn::epub::kTextRaised)), 11);
-  // In a block of the reader's size, 20: 8 pixels up, and 5 down.
+  // At the block size 20, the amounts are 8 pixels up and 5 down.
   EXPECT_EQ(setting_.RiseOf(BlockOfSize(1000), RunOf(CssFamilyClass::kUnset, bn::epub::kTextRaised)), 8);
   EXPECT_EQ(setting_.RiseOf(BlockOfSize(1000), RunOf(CssFamilyClass::kUnset, bn::epub::kTextLowered)), -5);
-  // And at 24, where a fifth is 4.8, the nearest pixel is 5.
+  // At 24, a fifth is 4.8, which rounds to 5.
   EXPECT_EQ(setting_.RiseOf(BlockOfSize(1200), RunOf(CssFamilyClass::kUnset, bn::epub::kTextLowered)), -6);
 }
 
 TEST_F(FaceSettingTest, AssignsRaisedTextANumberOfItsOwnEvenInTheFaceOfTheTextBesideIt) {
-  // At the smallest step, smaller raised text is laid out at that step too, in
-  // the same face as the text around it.
+  // Text of the reader's size already uses the smallest step, so the smaller
+  // raised text has the same face.
   ASSERT_TRUE(setting_.Choose(Choices(FaceRole::kSerif, 20)));
   const SegmentBlock block = BlockOfSize(1000);
   BlockOf(block);
@@ -951,7 +941,8 @@ TEST_F(FaceSettingTest, AssignsRaisedTextANumberOfItsOwnEvenInTheFaceOfTheTextBe
   EXPECT_EQ(measure_.FaceOf(raised).Size(), measure_.FaceOf(plain).Size());
   EXPECT_EQ(measure_.FaceOf(raised).Style(), measure_.FaceOf(plain).Style());
   EXPECT_EQ(measure_.FaceOf(raised).Role(), measure_.FaceOf(plain).Role());
-  // Raised text of that face shares the number, and lowered text does not.
+  // Other raised text in this face shares the number, but lowered text does
+  // not.
   EXPECT_EQ(NumberFor(block, RunOf(CssFamilyClass::kSerif, bn::epub::kTextRaised, 900)), raised);
   const std::uint16_t lowered = NumberFor(block, RunOf(CssFamilyClass::kUnset, bn::epub::kTextLowered, 800));
   EXPECT_NE(lowered, raised);
@@ -972,7 +963,7 @@ TEST_F(FaceSettingTest, LeavesNoNumberWithAFaceAfterForgetting) {
     EXPECT_FALSE(measure_.FallbackOf(number).Valid());
   }
   EXPECT_EQ(Measured(plain), 0U);
-  // The setting then assigns a run its face again.
+  // The setting assigns the face again when a run needs it.
   BlockOf(block);
   EXPECT_EQ(Measured(NumberFor(block, RunOf(CssFamilyClass::kUnset, bn::epub::kTextBold))), WidthIn(kSerif, kBold, 20));
   EXPECT_EQ(setting_.FacesSet(), 3U);
@@ -988,7 +979,7 @@ TEST_F(FaceSettingTest, ForgetsThePreviousChoicesFacesWhenChoosingAgain) {
   EXPECT_EQ(RunWidth(RunOf(CssFamilyClass::kUnset)), WidthIn(kSans, kRegular, 30));
 }
 
-// A block in a cell of a table, in text of `size` thousandths of the reader's.
+// A block in a cell of a table, with a relative size of `size` thousandths.
 SegmentBlock CellOfSize(std::uint16_t size) {
   SegmentBlock block = BlockOfSize(size);
   block.style.has = static_cast<std::uint16_t>(block.style.has | bn::epub::kBlockTable);
@@ -998,9 +989,9 @@ SegmentBlock CellOfSize(std::uint16_t size) {
 
 TEST_F(FaceSettingTest, GivesTheRowsOfATableTheSameColumnsWhateverTheSizeOfTheirText) {
   ASSERT_TRUE(setting_.Choose(Choices(FaceRole::kSerif, 20)));
-  // An a of the reader's face, the only letter of the test's image that counts.
+  // Of the letters that the setting averages, the test image has only the a.
   const auto letter = static_cast<std::uint16_t>(WidthIn(kSerif, kRegular, 20) * 4);
-  // A row in the reader's size, and one that begins with a cell in larger text.
+  // The first cells of two rows, one in larger text.
   const BlockMeasures plain = BlockOf(CellOfSize(1000));
   const BlockMeasures large = BlockOf(CellOfSize(1500));
   EXPECT_EQ(plain.characterWidth, letter);
@@ -1013,16 +1004,16 @@ TEST_F(FaceSettingTest, GivesTheRowsOfATableTheSameColumnsWhateverTheSizeOfTheir
   ASSERT_TRUE(bn::layout::ShareColumns(2, large, needs, largeRow));
   EXPECT_TRUE(plainRow.shared);
   EXPECT_TRUE(plainRow == largeRow);
-  // A block in no cell has no such width.
+  // A block outside a table has no character width.
   EXPECT_EQ(BlockOf(BlockOfSize(1000)).characterWidth, 0);
-  // The width is that of the reader's choices.
+  // The width follows the reader's choices.
   ASSERT_TRUE(setting_.Choose(Choices(FaceRole::kSans, 30)));
   EXPECT_EQ(BlockOf(CellOfSize(1000)).characterWidth, WidthIn(kSans, kRegular, 30) * 4);
 }
 
-// ---- Faces of an image that is read a face at a time ----
+// ---- An image that holds only some faces in memory ----
 
-// How many bytes a map uses to hold the test image's header and the faces in
+// Returns how many bytes a map needs to hold the header of the test image and
 // `faces`.
 std::size_t RoomFor(const std::vector<std::uint8_t>& image, const std::vector<FaceSetting::Which>& faces) {
   bn::test::CopyingByteMap map(image);
@@ -1043,18 +1034,18 @@ TEST_F(FaceSettingTest, MeasuresATablesCharactersTheSameWhicheverFacesAreHeld) {
   FaceSetting setting(fonts, measure);
   ASSERT_TRUE(setting.Choose(Choices(FaceRole::kSerif, 20)));
   const std::uint32_t letter = WidthIn(kSerif, kRegular, 20) * 4;
-  // Nothing is held when the chapter's first block is in a cell.
+  // The image holds no face yet.
   BlockMeasures first;
   setting.MeasureBlock(CellOfSize(1000), first);
   EXPECT_EQ(first.characterWidth, letter);
-  // Nor is anything held after the image's faces are released.
+  // The image holds no face here either.
   fonts.ReleaseFaces();
   setting.Forget();
   BlockMeasures later;
   setting.MeasureBlock(CellOfSize(1000), later);
   EXPECT_EQ(later.characterWidth, letter);
 
-  // An image with no room for a face: half the reader's size, for every block.
+  // If the image cannot hold the face, the width is half the reader's size.
   bn::test::CopyingByteMap full(image_, RoomFor(image_, {}));
   FontImage none;
   ASSERT_EQ(none.Open(full), FontStatus::kOk);
@@ -1069,7 +1060,7 @@ TEST_F(FaceSettingTest, MeasuresATablesCharactersTheSameWhicheverFacesAreHeld) {
 }
 
 TEST_F(FaceSettingTest, SetsARunWhoseFaceItCannotHoldInTheBlocksOwnFaceAndCountsIt) {
-  // Room for the serif's regular and its fallback face, and no more.
+  // The map has room only for the regular serif and the fallback face.
   const std::size_t room = RoomFor(image_, {{.face = {{FaceRole::kSerif}, kRegular}, .size = 20},
                                             {.face = {{FaceRole::kFallback}, kRegular}, .size = 20}});
   bn::test::CopyingByteMap map(image_, room);
@@ -1092,14 +1083,15 @@ TEST_F(FaceSettingTest, SetsARunWhoseFaceItCannotHoldInTheBlocksOwnFaceAndCounts
   EXPECT_EQ(fonts.Held(), 2U);
   EXPECT_TRUE(measure.FaceOf(plain.style).Held());
   EXPECT_EQ(measure.FaceOf(plain.style).Style(), kRegular);
-  // The setting tries to hold the face again each time, and holds it once there
-  // is room.
+  // The setting tries to hold the face again for every run, so a later run gets
+  // its face if the image has room for it by then.
   setting.MeasureRun(block, RunOf(CssFamilyClass::kUnset, bn::epub::kTextBold), bold);
   EXPECT_EQ(setting.RunsNotHeld(), 2U);
 }
 
 TEST_F(FaceSettingTest, SetsALineWhoseFaceItCannotHoldInTheBooksFaceAtThatFacesHeight) {
-  // Room for the serif's regular at 30 and its fallback face, and no more.
+  // The map has room only for the regular serif and the fallback face, both at
+  // 30.
   const std::size_t room = RoomFor(image_, {{.face = {{FaceRole::kSerif}, kRegular}, .size = 30},
                                             {.face = {{FaceRole::kFallback}, kRegular}, .size = 30}});
   bn::test::CopyingByteMap map(image_, room);
@@ -1138,8 +1130,9 @@ TEST_F(FaceSettingTest, DoesWithoutAFallbackFaceThatItCannotHold) {
 }
 
 TEST_F(FaceSettingTest, UsesTheLastFaceUsedWhereItCannotHoldTheBlocksOwnFace) {
-  // Room for the serif at 30 pixels, its italic and their fallback, which the
-  // first block uses. The second block's own face, at 20, cannot be held.
+  // The map has room only for the faces of the first block: the serif at 30
+  // pixels in regular and italic, and the fallback face. It cannot hold the
+  // second block's own face, which is at 20.
   const std::size_t room = RoomFor(image_, {{.face = {{FaceRole::kSerif}, kRegular}, .size = 30},
                                             {.face = {{FaceRole::kFallback}, kRegular}, .size = 30},
                                             {.face = {{FaceRole::kSerif}, kItalic}, .size = 30}});
@@ -1170,7 +1163,7 @@ TEST_F(FaceSettingTest, UsesTheLastFaceUsedWhereItCannotHoldTheBlocksOwnFace) {
 }
 
 TEST_F(FaceSettingTest, MeasuresTextAtZeroWidthWhenItCanHoldNoFace) {
-  // Room for the image's header and its table of faces, and for no face.
+  // The map has room for the image's header, but not for a face.
   const std::size_t room = RoomFor(image_, {});
   bn::test::CopyingByteMap map(image_, room);
   FontImage fonts;
@@ -1181,7 +1174,7 @@ TEST_F(FaceSettingTest, MeasuresTextAtZeroWidthWhenItCanHoldNoFace) {
   const SegmentBlock block = BlockOfSize(1000);
   BlockMeasures measures;
   setting.MeasureBlock(block, measures);
-  // The setting reads a face's metrics without holding the face.
+  // The setting reads the metrics of a face without holding it.
   EXPECT_EQ(measures.lineHeight, LineOf(kSerif, 20));
   RunMeasures run;
   run.style = 7;
@@ -1197,19 +1190,19 @@ TEST_F(FaceSettingTest, MeasuresTextAtZeroWidthWhenItCanHoldNoFace) {
   EXPECT_EQ(widths[0], 0);
 }
 
-// ---- Lengths, widths and heights ----
+// ---- Lengths, widths, and heights ----
 
 TEST_F(FaceSettingTest, ConvertsAnEmToTheReadersSizeAndABooksPixelToASixteenthOfIt) {
   ASSERT_TRUE(setting_.Choose(Choices(FaceRole::kSerif, 24)));
   EXPECT_EQ(setting_.Pixels(Em(64)), 24);
   EXPECT_EQ(setting_.Pixels(Em(32)), 12);
-  EXPECT_EQ(setting_.Pixels(Em(1)), 0);  // Three eighths of a pixel.
-  EXPECT_EQ(setting_.Pixels(Em(2)), 1);  // Three quarters.
+  EXPECT_EQ(setting_.Pixels(Em(1)), 0);  // 0.375 pixels.
+  EXPECT_EQ(setting_.Pixels(Em(2)), 1);  // 0.75.
   EXPECT_EQ(setting_.Pixels(Em(-64)), -24);
   EXPECT_EQ(setting_.Pixels(Em(-2)), -1);
   EXPECT_EQ(setting_.Pixels(Px(8 * 16)), 24);
-  EXPECT_EQ(setting_.Pixels(Px(8)), 2);    // One and a half: a half rounds up,
-  EXPECT_EQ(setting_.Pixels(Px(-8)), -1);  // below zero as above it.
+  EXPECT_EQ(setting_.Pixels(Px(8)), 2);    // 1.5. Halves round up,
+  EXPECT_EQ(setting_.Pixels(Px(-8)), -1);  // also for negative lengths.
   EXPECT_EQ(setting_.Pixels(Px(-24)), -4);
   EXPECT_EQ(setting_.Pixels(Percent(100)), 400);
   EXPECT_EQ(setting_.Pixels(Percent(25)), 100);
@@ -1217,7 +1210,7 @@ TEST_F(FaceSettingTest, ConvertsAnEmToTheReadersSizeAndABooksPixelToASixteenthOf
   EXPECT_EQ(setting_.Pixels({.em = 64, .px = 16, .percent = 640}), 24 + 3 + 40);
   EXPECT_EQ(setting_.Pixels({.em = 32767, .px = 32767, .percent = 32767}), 20479);
   EXPECT_EQ(setting_.Pixels({.em = -32768, .px = -32768, .percent = -32768}), -20480);
-  // At another size, and on another page.
+  // A different size and a different page width.
   ReadingChoices choices = Choices(FaceRole::kSerif, 30);
   choices.pageWidth = 200;
   ASSERT_TRUE(setting_.Choose(choices));
@@ -1240,8 +1233,8 @@ TEST_F(FaceSettingTest, MakesABlocksLinesThePagesWidthLessItsMarginsAndItsFirstL
   EXPECT_EQ(measures.restWidth, 340 * 4);
   EXPECT_EQ(measures.firstWidth, 310 * 4);
 
-  // A first line with a hanging indent is wider than the rest, and reaches no
-  // further than the page's edge.
+  // A negative indent makes the first line wider, but only up to the edge of
+  // the page.
   block.style.indent = Em(-64);
   measures = BlockOf(block);
   EXPECT_EQ(measures.restWidth, 340 * 4);
@@ -1249,9 +1242,9 @@ TEST_F(FaceSettingTest, MakesABlocksLinesThePagesWidthLessItsMarginsAndItsFirstL
   block.style.indent = Em(-640);
   EXPECT_EQ(BlockOf(block).firstWidth, 360 * 4);
 
-  // A negative margin becomes zero: it makes no line wider than the page, and
-  // takes no width from the other side's margin. And no margin makes a line
-  // narrower than a tenth of the page.
+  // A negative margin counts as zero. It neither makes a line wider than the
+  // page nor reduces the other margin. Every line keeps at least a tenth of the
+  // page's width.
   block.style.marginLeft = Em(-640);
   block.style.indent = {};
   measures = BlockOf(block);
@@ -1265,7 +1258,7 @@ TEST_F(FaceSettingTest, MakesABlocksLinesThePagesWidthLessItsMarginsAndItsFirstL
 }
 
 TEST_F(FaceSettingTest, LimitsAMarginToAFractionOfThePagesWidth) {
-  // The limit is a fifth of the page's 400 pixels, 80, on either side.
+  // The limit is a fifth of the page, or 80 pixels, on each side.
   ASSERT_TRUE(setting_.Choose(Limited(FaceRole::kSerif, 20)));
   SegmentBlock block;
   block.style.marginLeft = Percent(30);
@@ -1274,7 +1267,7 @@ TEST_F(FaceSettingTest, LimitsAMarginToAFractionOfThePagesWidth) {
   EXPECT_EQ(measures.restWidth, 240 * 4);
   EXPECT_EQ(measures.firstWidth, 240 * 4);
   EXPECT_EQ(measures.left, 80 * 4);
-  // A margin of 80 stays as it is, and so does a smaller one.
+  // The limit does not change a margin of 80 or less.
   block.style.marginLeft = Em(256);      // 80.
   block.style.marginRight = Percent(5);  // 20.
   measures = BlockOf(block);
@@ -1290,9 +1283,9 @@ TEST_F(FaceSettingTest, LimitsAMarginToAFractionOfThePagesWidth) {
 }
 
 TEST_F(FaceSettingTest, LimitsTheCombinedMarginsOfNestedBlocks) {
-  // At 20 pixels, a browser indents a quotation 40 of a book's pixels, 50 here,
-  // from each side. Two quotations, one inside the other, would be 100 in and
-  // are limited to 80, and three are no further in than two.
+  // A browser indents a quotation by 40 CSS pixels on each side, which is 50
+  // pixels here. Two nested quotations would have margins of 100, and the limit
+  // is 80.
   ASSERT_TRUE(setting_.Choose(Limited(FaceRole::kSerif, 20)));
   SegmentBlock block;
   for (const auto& [deep, left] : {std::pair{1, 50}, std::pair{2, 80}, std::pair{3, 80}}) {
@@ -1305,8 +1298,8 @@ TEST_F(FaceSettingTest, LimitsTheCombinedMarginsOfNestedBlocks) {
   }
 }
 
-// A block that the book centers at `width`: its element has the width and
-// `auto` for both side margins.
+// A block that the book centers: its element has the width `width`, and `auto`
+// for both side margins.
 SegmentBlock CenteredAt(const StyleLength& width) {
   SegmentBlock block;
   block.style.has = bn::epub::kBlockWidth;
@@ -1317,8 +1310,8 @@ SegmentBlock CenteredAt(const StyleLength& width) {
 
 TEST_F(FaceSettingTest, SetsACenteredBlockAtItsWidthInTheMiddleOfTheRoom) {
   ASSERT_TRUE(setting_.Choose(Choices(FaceRole::kSerif, 20)));
-  // At 60% of the page's 400 pixels, the block is 240 wide with 80 on each
-  // side. Its first line keeps its indent.
+  // The block is 240 pixels wide, with 80 on each side. Its first line keeps
+  // its indent.
   SegmentBlock block = CenteredAt(Percent(60));
   block.style.indent = Em(32);  // 10.
   bn::layout::BlockPlace place = setting_.PlaceOf(block);
@@ -1330,29 +1323,30 @@ TEST_F(FaceSettingTest, SetsACenteredBlockAtItsWidthInTheMiddleOfTheRoom) {
   EXPECT_EQ(measures.left, 80 * 4);
   EXPECT_EQ(measures.restWidth, 240 * 4);
   EXPECT_EQ(measures.firstWidth, 230 * 4);
-  // Inside margins of 20 and 60, it is in the middle of the 320 they leave.
+  // The margins of 20 and 60 leave 320 pixels, and the block is in the middle
+  // of them.
   block.style.indent = {};
   block.style.marginLeft = Em(64);        // 20.
   block.style.marginRight = Percent(15);  // 60.
   place = setting_.PlaceOf(block);
   EXPECT_EQ(place.restLeft, 60);
   EXPECT_EQ(place.restWidth, 240);
-  // A width wider than the room leaves the block as wide as its margins
-  // allow.
+  // If the width is more than the margins leave, the block fills the space
+  // between them.
   block.style.width = Em(64 * 30);  // 600.
   place = setting_.PlaceOf(block);
   EXPECT_EQ(place.restLeft, 20);
   EXPECT_EQ(place.restWidth, 320);
-  // A width without the bit for `auto` margins is not centered.
+  // Without the bit for `auto` margins, the setting ignores the width.
   block.style.width = Percent(60);
   block.style.breaking = 0;
   EXPECT_EQ(setting_.PlaceOf(block).restWidth, 320);
 }
 
 TEST_F(FaceSettingTest, LimitsHowNarrowACenteredBlockCanGet) {
-  // The margin limit is a fifth of the page, 80 pixels, on each side. A
-  // block centered at 40% would be 120 in from each side, so it is 240 wide
-  // instead of 160. One at 70% is 280 wide, as the book specifies.
+  // The limit for a margin is 80 pixels. A width of 40% would need margins of
+  // 120, so the block is 240 pixels wide and not 160. A width of 70%, or 280
+  // pixels, needs only 60.
   ASSERT_TRUE(setting_.Choose(Limited(FaceRole::kSerif, 20)));
   bn::layout::BlockPlace place = setting_.PlaceOf(CenteredAt(Percent(40)));
   EXPECT_EQ(place.restLeft, 80);
@@ -1364,7 +1358,7 @@ TEST_F(FaceSettingTest, LimitsHowNarrowACenteredBlockCanGet) {
 
 TEST_F(FaceSettingTest, LimitsTheFirstLinesIndentByItselfAndAddsItToTheMargin) {
   ASSERT_TRUE(setting_.Choose(Limited(FaceRole::kSerif, 20)));
-  // An indent of up to 20 stays as it is, and a larger one becomes 20.
+  // The limit for an indent is 20.
   SegmentBlock block;
   block.style.marginLeft = Em(64);  // 20.
   block.style.indent = Em(32);      // 10.
@@ -1375,8 +1369,7 @@ TEST_F(FaceSettingTest, LimitsTheFirstLinesIndentByItselfAndAddsItToTheMargin) {
   place = setting_.PlaceOf(block);
   EXPECT_EQ(place.firstLeft, 40);
   EXPECT_EQ(place.firstWidth, 360);
-  // In a block whose margin is limited, such as a paragraph in a quotation, the
-  // indent stays, added to the limited margin.
+  // The setting adds the indent to the limited margin.
   block.style.marginLeft = Percent(30);
   block.style.indent = Em(32);
   place = setting_.PlaceOf(block);
@@ -1389,8 +1382,8 @@ TEST_F(FaceSettingTest, LimitsTheFirstLinesIndentByItselfAndAddsItToTheMargin) {
 
 TEST_F(FaceSettingTest, LimitsAHangingIndentByItselfAndToTheEdgeOfThePage) {
   ASSERT_TRUE(setting_.Choose(Limited(FaceRole::kSerif, 20)));
-  // A first line with a hanging indent begins as far left as its indent
-  // specifies, 20 at the most, and no further left than the page's edge.
+  // A negative indent moves the first line to the left by at most 20, and never
+  // past the edge of the page.
   SegmentBlock block;
   block.style.marginLeft = Em(128);  // 40.
   block.style.indent = Em(-32);      // 10.
@@ -1403,7 +1396,7 @@ TEST_F(FaceSettingTest, LimitsAHangingIndentByItselfAndToTheEdgeOfThePage) {
   EXPECT_EQ(place.firstWidth, 380);
   block.style.marginLeft = Em(32);
   EXPECT_EQ(setting_.PlaceOf(block).firstLeft, 0);
-  // With a limited margin, the first line hangs left of the margin as limited.
+  // The indent starts from the limited margin.
   block.style.marginLeft = Percent(30);
   block.style.indent = Em(-32);
   place = setting_.PlaceOf(block);
@@ -1433,7 +1426,7 @@ TEST_F(FaceSettingTest, KeepsABooksSpacingAsWrittenWithNoLimits) {
 
 TEST_F(FaceSettingTest, AppliesTheDefaultLimitsUnlessTheReaderChoosesOthers) {
   EXPECT_EQ(ReadingChoices{}.spacing, bn::layout::SpacingLimits{});
-  // Choosing again with other limits produces other measures.
+  // Choose() applies new limits.
   SegmentBlock block;
   block.style.marginLeft = Percent(30);
   ASSERT_TRUE(setting_.Choose(Limited(FaceRole::kSerif, 20)));
@@ -1452,26 +1445,25 @@ TEST_F(FaceSettingTest, LimitsAPageTooWideForTheMeasureToTheWidestItCanRepresent
   choices.pageWidth = 40000;
   ASSERT_TRUE(setting_.Choose(choices));
   EXPECT_EQ(BlockOf(SegmentBlock{}).restWidth, FaceMeasure::kMostPixels * FaceMeasure::kUnitsToAPixel);
-  // A percentage is of the page's width as limited.
+  // A percentage refers to the limited width.
   EXPECT_EQ(setting_.Pixels(Percent(100)), FaceMeasure::kMostPixels);
 }
 
 TEST_F(FaceSettingTest, SetsALinesHeightAsItsBlockSpecifiesOrByTheReadersFaceAtItsStep) {
   ASSERT_TRUE(setting_.Choose(Choices(FaceRole::kSans, 20, BodyClass::kSerif)));
-  // Where the block specifies nothing: the line height of the reader's kind of
-  // face, at the step of the block's text, though the block's own text is in
-  // the other kind.
+  // Without a line height in the book, the setting uses that of the reader's
+  // typeface at the block's step, although this block is in the other typeface.
   EXPECT_EQ(BlockOf(BlockOfSize(1000)).lineHeight, LineOf(kSans, 20));
   EXPECT_EQ(BlockOf(BlockOfSize(1400)).lineHeight, LineOf(kSans, 30));
 
-  // A multiple of the step, to the nearest pixel.
+  // A multiple of the step, rounded.
   SegmentBlock block = BlockOfSize(1000);
   block.style.has |= bn::epub::kBlockLineHeight;
   block.style.lineMultiple = 1200;
   EXPECT_EQ(BlockOf(block).lineHeight, 24);
   block.style.lineMultiple = 1225;  // 24.5 pixels.
   EXPECT_EQ(BlockOf(block).lineHeight, 25);
-  block.style.size = 1400;  // Laid out at 30.
+  block.style.size = 1400;  // The step is 30.
   block.style.lineMultiple = 1500;
   EXPECT_EQ(BlockOf(block).lineHeight, 45);
   block.style.lineMultiple = 1;
@@ -1479,25 +1471,24 @@ TEST_F(FaceSettingTest, SetsALinesHeightAsItsBlockSpecifiesOrByTheReadersFaceAtI
   block.style.lineMultiple = 65535;
   EXPECT_EQ(BlockOf(block).lineHeight, 1966);
 
-  // A length, where the multiple is zero. A negative length still produces a
-  // line a pixel high.
+  // If the multiple is 0, the record has a length. The result is at least 1,
+  // even for a negative length.
   block.style.lineMultiple = 0;
   block.style.lineHeight = Em(96);
   EXPECT_EQ(BlockOf(block).lineHeight, 30);
   block.style.lineHeight = Em(-96);
   EXPECT_EQ(BlockOf(block).lineHeight, 1);
 
-  // The setting does not read a height that the record holds without the bit
-  // that marks it as present.
+  // Without its bit in `has`, the setting ignores the line height.
   block.style.has = bn::epub::kBlockSize;
   block.style.lineMultiple = 3000;
   EXPECT_EQ(BlockOf(block).lineHeight, LineOf(kSans, 30));
 }
 
 TEST_F(FaceSettingTest, ReadsALineHeightOfZeroAsNormalWhichIsTheReadersFacesOwn) {
-  // This is how the importer writes `line-height: normal`. The setting does not
-  // limit it, though the limits would keep lines at 20 no further apart than
-  // 30.
+  // The importer writes `line-height: normal` as 0. The setting does not limit
+  // the typeface's own line height, although it is more than 30, the limit at
+  // 20 pixels.
   ASSERT_TRUE(setting_.Choose(Limited(FaceRole::kSans, 20, BodyClass::kSerif)));
   SegmentBlock block = BlockOfSize(1000);
   block.style.has |= bn::epub::kBlockLineHeight;
@@ -1508,7 +1499,7 @@ TEST_F(FaceSettingTest, ReadsALineHeightOfZeroAsNormalWhichIsTheReadersFacesOwn)
 
 TEST_F(FaceSettingTest, LimitsALineHeightInProportionToItsStep) {
   ASSERT_TRUE(setting_.Choose(Limited(FaceRole::kSans, 20, BodyClass::kSerif)));
-  // At 20, 18 apart at the least and 30 at the most.
+  // At 20 pixels, the limits are 18 and 30.
   SegmentBlock block = BlockOfSize(1000);
   block.style.has |= bn::epub::kBlockLineHeight;
   for (const auto& [multiple, high] :
@@ -1516,7 +1507,7 @@ TEST_F(FaceSettingTest, LimitsALineHeightInProportionToItsStep) {
     block.style.lineMultiple = multiple;
     EXPECT_EQ(BlockOf(block).lineHeight, high) << multiple;
   }
-  // At 30, 27 and 45, and a length is limited the same way.
+  // At 30 pixels, the limits are 27 and 45. They also apply to a length.
   block.style.size = 1400;
   block.style.lineMultiple = 1;
   EXPECT_EQ(BlockOf(block).lineHeight, 27);
@@ -1545,19 +1536,20 @@ TEST_F(FaceSettingTest, SetsTheSpacesAboveAndBelowABlockToItsLengthsAndNeverBelo
 }
 
 TEST_F(FaceSettingTest, ChargesForHyphensTheSquaresOfGapsAtTheBlocksStep) {
-  // Gaps of an em, two ems and half an em: at 20 pixels, 80, 160 and 40
-  // quarters of a pixel, and at 30, 120, 240 and 60.
+  // The gaps are one em, two ems, and half an em. In quarters of a pixel, they
+  // are 80, 160, and 40 at 20 pixels, and 120, 240, and 60 at 30.
   ReadingChoices choices = Choices(FaceRole::kSerif, 20);
   choices.raggedHyphens = {.hyphen = 1000, .inARow = 2000, .beforeLastLine = 500};
   ASSERT_TRUE(setting_.Choose(choices));
   BlockMeasures measures = BlockOf(BlockOfSize(1000));
   EXPECT_EQ(measures.hyphenPenalty, 6400U);
   EXPECT_EQ(measures.hyphenCosts, (HyphenCosts{.inARow = 25600, .beforeLastLine = 1600}));
-  measures = BlockOf(BlockOfSize(1500));  // Laid out at 30.
+  measures = BlockOf(BlockOfSize(1500));  // The step is 30.
   EXPECT_EQ(measures.hyphenPenalty, 14400U);
   EXPECT_EQ(measures.hyphenCosts, (HyphenCosts{.inARow = 57600, .beforeLastLine = 3600}));
 
-  // A gap of 0 costs nothing, and a cost stops at the most that 32 bits hold.
+  // A gap of 0 costs nothing. The largest cost is the largest number of 32
+  // bits.
   choices.raggedHyphens = {.hyphen = 0, .inARow = 0, .beforeLastLine = 0};
   ASSERT_TRUE(setting_.Choose(choices));
   measures = BlockOf(BlockOfSize(1000));
@@ -1575,17 +1567,17 @@ TEST_F(FaceSettingTest, ChargesForHyphensAsTheBlocksLinesAreAligned) {
   justified.style.align = bn::epub::AlignNumber(bn::epub::StyleAlign::kJustify);
   const SegmentBlock unaligned = BlockOfSize(1000);
 
-  // As in the book: an em for the block without an alignment, half an em for
-  // the justified one.
+  // With the book's alignment, a hyphen costs one em in the block without an
+  // alignment, and half an em in the justified block.
   ASSERT_TRUE(setting_.Choose(choices));
   EXPECT_EQ(BlockOf(unaligned).hyphenPenalty, 6400U);
   EXPECT_EQ(BlockOf(justified).hyphenPenalty, 1600U);
-  // Ragged: both are ragged.
+  // Both blocks are ragged.
   choices.justification = bn::layout::Justification::kRagged;
   ASSERT_TRUE(setting_.Choose(choices));
   EXPECT_EQ(BlockOf(unaligned).hyphenPenalty, 6400U);
   EXPECT_EQ(BlockOf(justified).hyphenPenalty, 6400U);
-  // Justified: both are justified.
+  // Both blocks are justified.
   choices.justification = bn::layout::Justification::kJustified;
   ASSERT_TRUE(setting_.Choose(choices));
   EXPECT_EQ(BlockOf(unaligned).hyphenPenalty, 1600U);
@@ -1593,9 +1585,9 @@ TEST_F(FaceSettingTest, ChargesForHyphensAsTheBlocksLinesAreAligned) {
 }
 
 TEST_F(FaceSettingTest, LimitsTheSpacesAboveAndBelowABlockToAFractionOfThePagesHeight) {
-  // The limit is 180 of the page's 600 pixels. Seven ems at 20, 140, stay as
-  // they are, and so does 30% of the page's width, 120. Ten ems, and the page's
-  // width, become 180.
+  // The limit is 180 pixels. Seven ems at 20 are 140, and 30% of the page's
+  // width is 120, so the limit does not change them. It reduces ten ems, and
+  // 100% of the width.
   ASSERT_TRUE(setting_.Choose(Limited(FaceRole::kSerif, 20)));
   SegmentBlock block;
   block.style.spaceBefore = Em(64 * 7);
@@ -1608,7 +1600,7 @@ TEST_F(FaceSettingTest, LimitsTheSpacesAboveAndBelowABlockToAFractionOfThePagesH
   measures = BlockOf(block);
   EXPECT_EQ(measures.spaceBefore, 180);
   EXPECT_EQ(measures.spaceAfter, 180);
-  // On a page 300 high, the limit is 90.
+  // On a page that is 300 pixels high, the limit is 90.
   ReadingChoices choices = Limited(FaceRole::kSerif, 20);
   choices.pageHeight = 300;
   ASSERT_TRUE(setting_.Choose(choices));
@@ -1621,8 +1613,8 @@ TEST_F(FaceSettingTest, FitsAPictureToThePage) {
   ASSERT_TRUE(setting_.Choose(Choices(FaceRole::kSerif, 20)));
   const SegmentBlock block;
   SegmentPicture picture{.number = 0, .width = 200, .height = 150, .sized = true};
-  // A picture keeps its size where it fits, is scaled down to the page's width,
-  // and is never higher than the page.
+  // A picture that fits keeps its size. The setting reduces a picture that is
+  // wider or higher than the page.
   EXPECT_EQ(setting_.PictureHeight(block, {.file = &picture}), 150);
   picture = {.number = 0, .width = 800, .height = 300, .sized = true};
   EXPECT_EQ(setting_.PictureHeight(block, {.file = &picture}), 150);
@@ -1633,8 +1625,8 @@ TEST_F(FaceSettingTest, FitsAPictureToThePage) {
   picture = {.number = 0, .width = 65535, .height = 65535, .sized = true};
   EXPECT_EQ(setting_.PictureHeight(block, {.file = &picture}), 400);
 
-  // A picture whose size is not known is as high as the document declares it,
-  // or as high as a picture about which nothing is known.
+  // If the chapter does not record the size of the picture's file, the line has
+  // the declared height, or else kUnknownPicture.
   picture.sized = false;
   EXPECT_EQ(setting_.PictureHeight(block, {.height = Em(128), .file = &picture}), 40);
   EXPECT_EQ(setting_.PictureHeight(block, {.height = Em(128)}), 40);
@@ -1648,7 +1640,7 @@ TEST_F(FaceSettingTest, FitsAPictureToThePage) {
   picture = {.number = 0, .width = 150, .height = 0, .sized = true};
   EXPECT_EQ(setting_.PictureHeight(block, {.file = &picture}), FaceSetting::kUnknownPicture);
 
-  // On a page of no height, a picture is a pixel high.
+  // On a page without height, a picture is one pixel high.
   ReadingChoices choices = Choices(FaceRole::kSerif, 20);
   choices.pageHeight = 0;
   ASSERT_TRUE(setting_.Choose(choices));
@@ -1660,37 +1652,36 @@ TEST_F(FaceSettingTest, SizesAPictureAsTheBookDeclaresItAndKeepsItsShape) {
   SegmentBlock block;
   const SegmentPicture picture{.number = 0, .width = 200, .height = 150, .sized = true};
   // A picture that the book declares at its own size, in CSS pixels, is as high
-  // as one that declares nothing, whatever the reader's size.
+  // as one without a declared size.
   EXPECT_EQ(setting_.PictureHeight(block, {.file = &picture}), 150);
   EXPECT_EQ(setting_.PictureHeight(block, {.width = Px(1600), .file = &picture}), 150);
   EXPECT_EQ(setting_.PictureHeight(block, {.width = Px(1600), .height = Px(1200), .file = &picture}), 150);
-  // A declared width sets the height in proportion, and a declared height is
-  // the height.
+  // If the book declares only the width or only the height, the picture keeps
+  // its shape.
   EXPECT_EQ(setting_.PictureHeight(block, {.width = Px(800), .file = &picture}), 75);
   EXPECT_EQ(setting_.PictureHeight(block, {.height = Px(800), .file = &picture}), 100);
   EXPECT_EQ(setting_.PictureHeight(block, {.width = Em(320), .file = &picture}), 75);  // 5em, 100 pixels.
   EXPECT_EQ(setting_.PictureHeight(block, {.height = Em(64), .file = &picture}), 20);
-  // Where the book declares both, the picture keeps its shape within them.
+  // If the book declares both sides, the picture fits within them.
   EXPECT_EQ(setting_.PictureHeight(block, {.width = Px(800), .height = Px(800), .file = &picture}), 75);
   EXPECT_EQ(setting_.PictureHeight(block, {.width = Px(1600), .height = Px(400), .file = &picture}), 50);
-  // A percentage of the width is of the block's lines; one of the height
-  // counts for nothing.
+  // A percentage of the width refers to the block's lines. A percentage of the
+  // height has no effect.
   EXPECT_EQ(setting_.PictureHeight(block, {.width = Percent(50), .file = &picture}), 150);
   EXPECT_EQ(setting_.PictureHeight(block, {.width = Percent(100), .file = &picture}), 300);
   EXPECT_EQ(setting_.PictureHeight(block, {.height = Percent(50), .file = &picture}), 150);
   EXPECT_EQ(setting_.PictureHeight(block, {.width = Px(800), .height = Percent(100), .file = &picture}), 75);
-  // A length that is not positive declares nothing.
+  // A length that is zero or negative counts as not declared.
   EXPECT_EQ(setting_.PictureHeight(block, {.width = Px(-800), .file = &picture}), 150);
   EXPECT_EQ(setting_.PictureHeight(block, {.height = Em(-64), .file = &picture}), 150);
-  // A picture declared wider than its own pixels is enlarged, up to the width
-  // of the block's lines, and a declared height that would make it wider than
-  // them gives way to them.
+  // The book can enlarge a picture, but only to the width of the block's lines,
+  // even if it declares a height that needs more.
   EXPECT_EQ(setting_.PictureHeight(block, {.width = Px(3200), .file = &picture}), 300);
   EXPECT_EQ(setting_.PictureHeight(block, {.width = Px(4800), .file = &picture}), 300);
   EXPECT_EQ(setting_.PictureHeight(block, {.height = Px(8000), .file = &picture}), 300);
 
-  // In a block with margins, the picture fits within its first line, and a
-  // percentage is of the width of its lines: here 340 pixels, and the first 310.
+  // With margins, the picture fits in the first line, here 310 pixels wide. A
+  // percentage refers to the other lines, here 340.
   block.style.marginLeft = Em(64);        // 20 pixels.
   block.style.marginRight = Percent(10);  // 40.
   block.style.indent = Em(96);            // 30.
@@ -1699,7 +1690,7 @@ TEST_F(FaceSettingTest, SizesAPictureAsTheBookDeclaresItAndKeepsItsShape) {
   EXPECT_EQ(setting_.PictureHeight(block, {.width = Percent(50), .file = &wide}), 27);  // 170 wide.
   EXPECT_EQ(setting_.PictureHeight(block, {.file = &picture}), 150);
 
-  // Nothing but the width of the block's lines and the page's height limits it.
+  // The page's height is the only other limit.
   ReadingChoices choices = Choices(FaceRole::kSerif, 20);
   choices.pageHeight = 120;
   ASSERT_TRUE(setting_.Choose(choices));
@@ -1710,16 +1701,17 @@ TEST_F(FaceSettingTest, FitsAPictureInACellWithinTheCellLessTheFirstLinesIndent)
   ASSERT_TRUE(setting_.Choose(Choices(FaceRole::kSerif, 20)));
   SegmentBlock block;
   const SegmentPicture picture{.number = 0, .width = 200, .height = 150, .sized = true};
-  // A cell's room is in quarters of a pixel. The line keeps its page
-  // height even when the picture is too wide for the proposed cell.
+  // `cellRoom` is in quarters of a pixel. The line keeps the height that it has
+  // on the page, even if the picture is too wide for the cell.
   const auto narrow = setting_.MeasurePicture(block, {.file = &picture, .cellRoom = 400});
   EXPECT_EQ(narrow.height, 150);
   EXPECT_TRUE(narrow.widerThanCell);
   EXPECT_FALSE(setting_.MeasurePicture(block, {.file = &picture, .cellRoom = 800}).widerThanCell);
-  // A percentage of the width is still of the block's lines: half of 400.
+  // A percentage of the width still refers to the block's lines, which are 400
+  // pixels wide.
   EXPECT_TRUE(setting_.MeasurePicture(block, {.width = Percent(50), .file = &picture, .cellRoom = 400}).widerThanCell);
   EXPECT_FALSE(setting_.MeasurePicture(block, {.width = Percent(50), .file = &picture, .cellRoom = 800}).widerThanCell);
-  // The first line's indent of 30 pixels comes off a cell 200 wide.
+  // The cell is 200 pixels wide, and the indent of the first line leaves 170.
   block.style.indent = Em(96);
   EXPECT_TRUE(setting_.MeasurePicture(block, {.file = &picture, .cellRoom = 800}).widerThanCell);
   EXPECT_FALSE(setting_.MeasurePicture(block, {.file = &picture, .firstLine = false, .cellRoom = 800}).widerThanCell);
@@ -1730,13 +1722,13 @@ TEST_F(FaceSettingTest, SizesAnInlinePictureByTheTextAroundItAndHoldsItToItsLine
   ASSERT_TRUE(setting_.Choose(Choices(FaceRole::kSerif, 20)));
   SegmentBlock block;
   BlockOf(block);
-  // Lines of the serif at 20 are 30 apart, with the baseline 20 below the top:
-  // its ascent of 16 and half of what is left over beside its descent of 5.
+  // The lines are 30 pixels high. The ascent of 16 and half of the extra 9
+  // pixels put the baseline 20 below the top.
   ASSERT_EQ(setting_.Baseline(block, 30), 20);
   const std::uint16_t text = NumberFor(block, RunOf(CssFamilyClass::kSerif));
   const std::uint16_t larger = NumberFor(block, RunOf(CssFamilyClass::kSerif, 0, 1500));
-  // A cross a book shows 14 CSS pixels high beside its 16: 18 pixels beside
-  // text of 20, which stands on the baseline.
+  // 14 CSS pixels beside text of 16 become 18 pixels beside text of 20, and the
+  // picture is on the baseline.
   const SegmentPicture cross{.number = 3, .width = 14, .height = 14, .sized = true};
   bn::layout::InlinePicture fitted = setting_.MeasureInline(block, {.file = &cross}, text);
   EXPECT_TRUE(fitted.drawn);
@@ -1745,35 +1737,37 @@ TEST_F(FaceSettingTest, SizesAnInlinePictureByTheTextAroundItAndHoldsItToItsLine
   EXPECT_EQ(fitted.below, 0);
   EXPECT_EQ(fitted.style, bn::layout::PictureStyle(4 * 18));
   EXPECT_EQ(Measured(fitted.style, "\x1A"), 18U);
-  // Beside text of 30, 26 pixels, which reach down from the line's top.
+  // Beside text of 30, the picture is 26 pixels high, and extends down from the
+  // top of the line.
   fitted = setting_.MeasureInline(block, {.file = &cross}, larger);
   EXPECT_EQ(fitted.height, 26);
   EXPECT_EQ(fitted.below, 6);
-  // As the book declares it, in ems of its text.
+  // The book can declare the size in ems.
   fitted = setting_.MeasureInline(block, {.height = Em(32), .file = &cross}, text);
   EXPECT_EQ(fitted.height, 10);
-  // No higher than the line, and as wide as that leaves it.
+  // The picture is no higher than the line, and keeps its shape.
   const SegmentPicture tall{.number = 4, .width = 14, .height = 28, .sized = true};
   fitted = setting_.MeasureInline(block, {.file = &tall}, larger);
   EXPECT_EQ(fitted.height, 30);
   EXPECT_EQ(fitted.width, 15);
   EXPECT_EQ(fitted.below, 10);
-  // A picture whose size the chapter does not record is not drawn.
+  // If the chapter does not record the size of the file, the picture is not
+  // drawn.
   EXPECT_FALSE(setting_.MeasureInline(block, {.height = Em(64)}, text).drawn);
 }
 
 TEST_F(FaceSettingTest, HoldsAnInlinePictureToTheNarrowerOfABlocksLinesOrToItsCell) {
   ASSERT_TRUE(setting_.Choose(Choices(FaceRole::kSerif, 20)));
   SegmentBlock block;
-  // A band 160 CSS pixels wide and 10 high: 13 pixels high beside text of 20,
-  // and 208 wide, where the lines are 400.
+  // Beside text of 20, the band is 13 pixels high and 208 wide. The lines are
+  // 400 wide.
   const SegmentPicture band{.number = 5, .width = 160, .height = 10, .sized = true};
   BlockOf(block);
   std::uint16_t text = NumberFor(block, RunOf(CssFamilyClass::kSerif));
   bn::layout::InlinePicture fitted = setting_.MeasureInline(block, {.file = &band}, text);
   EXPECT_EQ(fitted.width, 208);
   EXPECT_EQ(fitted.height, 13);
-  // Lines of 340, and a first line of 190 with its indent of 150.
+  // The lines are 340 pixels wide, and the first line is 190.
   block.style.marginLeft = Em(64);        // 20 pixels.
   block.style.marginRight = Percent(10);  // 40.
   block.style.indent = Em(480);           // 150.
@@ -1782,8 +1776,8 @@ TEST_F(FaceSettingTest, HoldsAnInlinePictureToTheNarrowerOfABlocksLinesOrToItsCe
   fitted = setting_.MeasureInline(block, {.file = &band}, text);
   EXPECT_EQ(fitted.width, 190);
   EXPECT_EQ(fitted.height, 12);
-  // In a cell 100 pixels wide, less the indent where the first line is
-  // narrower, but never less than a pixel.
+  // The cell is 100 pixels wide, and the indent reduces it, but never to less
+  // than one pixel.
   block.style.indent = Em(32);  // 10.
   BlockOf(block);
   text = NumberFor(block, RunOf(CssFamilyClass::kSerif));
@@ -1808,18 +1802,18 @@ TEST_F(FaceSettingTest, DropsNoCapitalInAnImageWithNoOutlines) {
   EXPECT_EQ(letter.lines, 0);
 }
 
-// ---- A capital that is dropped ----
+// ---- Drop caps of letters ----
 
-// An outline of a box, in units.
+// The outline of a box, in font units.
 std::vector<std::uint8_t> BoxOutline(int left, int bottom, int right, int top) {
   return bn::test::OutlineOf({bn::test::BoxContour(left, bottom, right, top)});
 }
 
-// The test image, with outlines for the serif in regular and italic and for the
-// sans in regular: a T and an opening quotation mark, each a box, with each
-// face's T a different width. Capitals are 700 units of 1,000 high. The serif
-// in regular also has a C, a J, a Q and a Y whose boxes reach 100, 200, 300 and
-// 750 units below the baseline, as a letter's tail does.
+// The test image, with outlines for the serif in regular and italic, and for
+// the sans in regular. Every outline is a box. Each face has a T of a different
+// width. Capitals are 700 of 1,000 units high. The regular serif also has an
+// opening quotation mark, and a C, a J, a Q, and a Y with tails that extend
+// 100, 200, 300, and 750 units below the baseline.
 std::vector<std::uint8_t> ImageWithOutlines() {
   bn::test::ImageOutlines serif;
   serif.role = kSerif;
@@ -1841,9 +1835,9 @@ std::vector<std::uint8_t> ImageWithOutlines() {
   return bn::test::WithOutlines(TestImage(), {serif, italic, sans});
 }
 
-// A left margin of `pixels` of the page's pixels, at the size of 20 that these
-// tests use: a pixel as a book writes one is 20/16 of the page's pixels, and a
-// length holds a book's pixels in eighths.
+// Returns a margin of `pixels` pixels of the panel at the reader's size of 20,
+// where a CSS pixel is 20/16 of a pixel. The record stores eighths of a CSS
+// pixel.
 StyleLength MarginOf(std::int32_t pixels) {
   return {.em = 0, .px = static_cast<std::int16_t>(pixels * 8 * 16 / 20), .percent = 0};
 }
@@ -1852,7 +1846,7 @@ class DroppedCapitalTest : public testing::Test {
  protected:
   void SetUp() override {
     ASSERT_EQ(fonts_.Open(image_), FontStatus::kOk);
-    // The serif at 20: lines 30 apart.
+    // The lines of the serif at 20 are 30 pixels high.
     ASSERT_TRUE(setting_.Choose({.kind = FaceRole::kSerif,
                                  .size = 20,
                                  .body = BodyClass::kSerif,
@@ -1868,8 +1862,8 @@ class DroppedCapitalTest : public testing::Test {
     return RunOf(familyClass, bits, size);
   }
 
-  // The measures of `codePoint` in the outline face of `role` and `style`, at
-  // the letter's size.
+  // Returns the measures of `codePoint` in an outline face, at the size of
+  // `letter`.
   LetterMeasures MeasuredIn(std::uint8_t role, std::uint8_t style, std::uint32_t codePoint,
                             const DroppedCapital& letter) const {
     const bn::draw::OutlineFace face = fonts_.FindOutlines(static_cast<FaceRole>(role), style);
@@ -1895,15 +1889,14 @@ TEST_F(DroppedCapitalTest, StandsBesideTwoOrThreeLinesByItsSizeRelativeToItsBloc
   for (const auto& [size, lines] : {std::pair<std::uint16_t, int>{1800, 2}, {3000, 2}, {4000, 2}, {4001, 3}}) {
     ASSERT_TRUE(setting_.Dropped(block_, {.letters = "T", .run = Sized(size)}, letter)) << size;
     EXPECT_EQ(letter.lines, lines) << size;
-    // It stands on the baseline of the last line beside it.
+    // The letter's foot is on the baseline of the last line beside it.
     EXPECT_EQ(letter.below, 30 * (lines - 1)) << size;
   }
 }
 
 TEST_F(DroppedCapitalTest, StandsBesideOneMoreLineForEachLineItsTailReachesInto) {
-  // The lines are 30 pixels apart, in a face with an ascent of 16 and a
-  // descent of 5. So the next line's text begins 14 pixels below the
-  // baseline that the capital stands on.
+  // The lines are 30 pixels high, and the ascent is 16. The text of the next
+  // line therefore begins 14 pixels below the capital's baseline.
   DroppedCapital plain;
   ASSERT_TRUE(setting_.Dropped(block_, {.letters = "T", .run = Sized(3000)}, plain));
   ASSERT_EQ(plain.lines, 2);
@@ -1914,12 +1907,11 @@ TEST_F(DroppedCapitalTest, StandsBesideOneMoreLineForEachLineItsTailReachesInto)
     const LetterMeasures measures = MeasuredIn(kSerif, kRegular, static_cast<std::uint8_t>(capital), letter);
     const int tail = measures.height - measures.top;
     EXPECT_EQ(letter.lines, lines) << capital;
-    // Its tail reaches into every line beside it after the second, and no
-    // further.
+    // The tail extends into every line beside the capital after the second, but
+    // not into the next one.
     EXPECT_GT(tail, 14 + (30 * (lines - 3))) << capital;
     EXPECT_LE(tail, 14 + (30 * (lines - 2))) << capital;
-    // It is as large as a capital with no tail, and stands on the same
-    // baseline: the second line's.
+    // The letter has the size and the baseline of a capital without a tail.
     EXPECT_EQ(letter.size, plain.size) << capital;
     EXPECT_EQ(letter.below, 30) << capital;
     bn::layout::DroppedMeasures dropped;
@@ -1929,9 +1921,9 @@ TEST_F(DroppedCapitalTest, StandsBesideOneMoreLineForEachLineItsTailReachesInto)
 }
 
 TEST_F(DroppedCapitalTest, LetsATailReachAsFarAsTheTextsDescentHoweverCloseTheLinesAre) {
-  // Lines 18 pixels apart leave 2 pixels between a baseline and the top of
-  // the face's ascent on the next line. The text's own descenders reach 5
-  // pixels below the baseline, so a tail may reach that far too.
+  // Lines of 18 pixels leave only 2 pixels between a baseline and the ascent of
+  // the next line. The letters of the text extend 5 pixels below the baseline,
+  // so a tail may do so too.
   SegmentBlock close = block_;
   close.style.has |= bn::epub::kBlockLineHeight;
   close.style.lineMultiple = 900;
@@ -1942,14 +1934,14 @@ TEST_F(DroppedCapitalTest, LetsATailReachAsFarAsTheTextsDescentHoweverCloseTheLi
   ASSERT_GT(tail, 2);
   ASSERT_LE(tail, 5);
   EXPECT_EQ(letter.lines, 2);
-  // A tail that reaches further adds a line.
+  // A longer tail adds a line.
   ASSERT_TRUE(setting_.Dropped(close, {.letters = "J", .run = Sized(3000)}, letter));
   EXPECT_EQ(letter.lines, 3);
   EXPECT_EQ(letter.below, 18);
 }
 
 TEST_F(DroppedCapitalTest, IsAsHighAsTheLinesItStandsBesideLessOneAndTheTextsCapitals) {
-  // The text's capitals at 20 are 14 pixels high, 896 sixty-fourths.
+  // The text's capitals at 20 are 14 pixels high, which is 896 sixty-fourths.
   const bn::draw::OutlineFace serif = fonts_.FindOutlines(FaceRole::kSerif, kRegular);
   for (const auto& [size, lines] : {std::pair<std::uint16_t, int>{3000, 2}, {5000, 3}}) {
     DroppedCapital letter;
@@ -1958,7 +1950,7 @@ TEST_F(DroppedCapitalTest, IsAsHighAsTheLinesItStandsBesideLessOneAndTheTextsCap
     const auto wanted = static_cast<std::uint32_t>((30 * 64 * (lines - 1)) + 896);
     EXPECT_EQ(letter.size, LetterPainter::SizeForCapitals(serif, wanted));
     EXPECT_NEAR(static_cast<double>(LetterPainter::CapitalsAt(serif, letter.size)), wanted, 1.0) << lines;
-    // So its picture is as high as its capitals, to a pixel.
+    // The letter's bitmap has this height, to within a pixel.
     const LetterMeasures measures = MeasuredIn(kSerif, kRegular, 'T', letter);
     EXPECT_NEAR(measures.height, wanted / 64.0, 1.0);
   }
@@ -1969,7 +1961,7 @@ TEST_F(DroppedCapitalTest, NarrowsTheLinesBesideItByItsInkAndAThirdOfTheStep) {
   ASSERT_TRUE(setting_.Dropped(block_, {.letters = "T", .run = Sized(3000)}, letter));
   const LetterMeasures measures = MeasuredIn(kSerif, kRegular, 'T', letter);
   ASSERT_GT(measures.width, 0);
-  // Its ink begins where it stands.
+  // The ink begins at the left edge of the capital.
   ASSERT_EQ(letter.glyphs, 1);
   EXPECT_EQ(letter.pen[0] + measures.left, 0);
   EXPECT_EQ(letter.across, measures.width);
@@ -1986,8 +1978,8 @@ TEST_F(DroppedCapitalTest, PlacesEachCharacterByThePreviousOnesAdvanceRoundedToA
   ASSERT_EQ(letter.glyphs, 2);
   const LetterMeasures quote = MeasuredIn(kSerif, kRegular, 0x201C, letter);
   const LetterMeasures tee = MeasuredIn(kSerif, kRegular, 'T', letter);
-  // The mark's advance is nearer to the whole pixel above it, and the pen moves
-  // to that pixel.
+  // The advance of the quotation mark rounds up, and the pen moves by the
+  // rounded advance.
   ASSERT_GE(quote.advance % 4, 2);
   EXPECT_EQ(letter.pen[0], -quote.left);
   EXPECT_EQ(letter.pen[1], letter.pen[0] + ((quote.advance + 2) / 4));
@@ -2001,11 +1993,10 @@ TEST_F(DroppedCapitalTest, UsesTheOutlinesOfItsRunsFace) {
   EXPECT_EQ(letter.face.Role(), FaceRole::kSerif);
   EXPECT_EQ(letter.face.Style(), kItalic);
   EXPECT_EQ(letter.across, MeasuredIn(kSerif, kItalic, 'T', letter).width);
-  // Bold has no outlines of its own, so the letter uses the nearest style,
-  // regular.
+  // The image has no bold outlines, so the letter uses regular.
   ASSERT_TRUE(setting_.Dropped(block_, {.letters = "T", .run = Sized(3000, bn::epub::kTextBold)}, letter));
   EXPECT_EQ(letter.face.Style(), kRegular);
-  // The sans, in a book whose text is in the serif.
+  // A capital in the sans, in a book with a serif.
   ASSERT_TRUE(setting_.Dropped(block_, {.letters = "T", .run = Sized(3000, 0, CssFamilyClass::kSans)}, letter));
   EXPECT_EQ(letter.face.Role(), FaceRole::kSans);
   EXPECT_EQ(letter.across, MeasuredIn(kSans, kRegular, 'T', letter).width);
@@ -2016,17 +2007,17 @@ TEST_F(DroppedCapitalTest, IsNotDroppedWithoutAnOutlineForEveryCharacterOrRoomBe
   EXPECT_FALSE(setting_.Dropped(block_, {.letters = "A", .run = Sized(3000)}, letter));
   EXPECT_FALSE(setting_.Dropped(block_, {.letters = "TA", .run = Sized(3000)}, letter));
   EXPECT_FALSE(setting_.Dropped(block_, {.letters = "", .run = Sized(3000)}, letter));
-  EXPECT_FALSE(setting_.Dropped(block_, {.letters = "\xE2\x80", .run = Sized(3000)}, letter));  // Cut short.
-  EXPECT_FALSE(setting_.Dropped(block_, {.letters = "TTTT", .run = Sized(3000)}, letter));  // More than there may be.
-  // The monospace face has no outlines.
+  EXPECT_FALSE(setting_.Dropped(block_, {.letters = "\xE2\x80", .run = Sized(3000)}, letter));  // Truncated.
+  EXPECT_FALSE(setting_.Dropped(block_, {.letters = "TTTT", .run = Sized(3000)}, letter));      // Too many.
+  // The image has no monospace outlines.
   EXPECT_FALSE(setting_.Dropped(block_, {.letters = "T", .run = Sized(3000, 0, CssFamilyClass::kMono)}, letter));
   bn::layout::DroppedMeasures dropped{.lines = 3, .width = 77};
   setting_.MeasureDropped(block_, {.letters = "A", .run = Sized(3000)}, dropped);
   EXPECT_EQ(dropped.lines, 0);
   EXPECT_EQ(dropped.width, 0);
 
-  // The lines beside it must not be narrower than a tenth of the page's text,
-  // 40 pixels.
+  // The lines beside the capital must not be narrower than a tenth of the
+  // page's text, 40 pixels.
   ASSERT_TRUE(setting_.Dropped(block_, {.letters = "T", .run = Sized(5000)}, letter));
   const std::int32_t room = 400 - 40 - letter.width;
   SegmentBlock narrow = block_;
@@ -2054,17 +2045,17 @@ TEST_F(DroppedCapitalTest, LeavesTheMeasuresNumbersUnchanged) {
   EXPECT_EQ(again.style, run.style);
 }
 
-// ---- A picture that is dropped ----
+// ---- Drop caps that are pictures ----
 
-// A picture of a book whose size the chapter records.
+// A picture with a recorded size.
 SegmentPicture PictureOf(std::uint16_t width, std::uint16_t height) {
   return {.number = 0, .width = width, .height = height, .sized = true};
 }
 
 TEST_F(DroppedCapitalTest, SizesAPictureAsALetterBesideTheLinesThatItsSizeInTheBookCallsFor) {
-  // The lines are 30 apart, the text's capitals are 14 pixels high, and a
-  // third of the step of 20 is 7. A picture of 71 by 75 is more than four
-  // times a book's 16 pixels high: three lines, so 74 high and 70 wide.
+  // The lines are 30 pixels high, the text's capitals are 14, and the gap is 7.
+  // A picture of 71 by 75 is more than four times as high as text of 16 pixels,
+  // so it has three lines. It is then 74 pixels high and 70 wide.
   const SegmentPicture large = PictureOf(71, 75);
   DroppedCapital dropped;
   ASSERT_TRUE(setting_.Dropped(block_, {.picture = DeclaredPicture{.file = &large}}, dropped));
@@ -2074,7 +2065,8 @@ TEST_F(DroppedCapitalTest, SizesAPictureAsALetterBesideTheLinesThatItsSizeInTheB
   EXPECT_EQ(dropped.width, 77);
   EXPECT_EQ(dropped.below, 60);
   EXPECT_EQ(dropped.glyphs, 0);
-  // One of 40 by 40 is two and a half times: two lines, so 44 each way.
+  // A picture of 40 by 40 is two and a half times as high, so it has two lines
+  // and is 44 pixels high and wide.
   const SegmentPicture small = PictureOf(40, 40);
   ASSERT_TRUE(setting_.Dropped(block_, {.picture = DeclaredPicture{.file = &small}}, dropped));
   EXPECT_EQ(dropped.lines, 2);
@@ -2082,14 +2074,14 @@ TEST_F(DroppedCapitalTest, SizesAPictureAsALetterBesideTheLinesThatItsSizeInTheB
   EXPECT_EQ(dropped.across, 44);
   EXPECT_EQ(dropped.width, 51);
   EXPECT_EQ(dropped.below, 30);
-  // The size that the document declares decides the lines, and the picture's
-  // own shape decides its width: 2 em high is two lines.
+  // The declared height, 2 em, decides the number of lines. The shape of the
+  // picture decides its width.
   ASSERT_TRUE(setting_.Dropped(
       block_, {.picture = DeclaredPicture{.height = {.em = 128, .px = 0, .percent = 0}, .file = &large}}, dropped));
   EXPECT_EQ(dropped.lines, 2);
   EXPECT_EQ(dropped.down, 44);
   EXPECT_EQ(dropped.across, 42);
-  // The pager's measures are the same, in the measure's units.
+  // The pager gets the same size, in the measure's unit.
   bn::layout::DroppedMeasures measures;
   setting_.MeasureDropped(block_, {.picture = DeclaredPicture{.file = &large}}, measures);
   EXPECT_EQ(measures.lines, 3);
@@ -2097,9 +2089,8 @@ TEST_F(DroppedCapitalTest, SizesAPictureAsALetterBesideTheLinesThatItsSizeInTheB
 }
 
 TEST_F(DroppedCapitalTest, SizesAPictureByItsBlocksTextAndLineHeight) {
-  // A block of larger text has lines further apart and higher capitals. The
-  // picture is as high as one of those lines and those capitals, whatever the
-  // size of the block of 20 before it.
+  // A block with larger text has higher lines and higher capitals. The size of
+  // the previous block, 20, must not affect the picture.
   const SegmentBlock larger = BlockOfSize(1500);
   BlockMeasures of;
   setting_.MeasureBlock(larger, of);
@@ -2108,8 +2099,8 @@ TEST_F(DroppedCapitalTest, SizesAPictureByItsBlocksTextAndLineHeight) {
   DroppedCapital dropped;
   ASSERT_TRUE(setting_.Dropped(larger, {.picture = DeclaredPicture{.file = &picture}}, dropped));
   EXPECT_EQ(dropped.lines, 2);
-  // It stands on the second line's baseline, and its top is above the first
-  // line's by the height of the capitals.
+  // The picture's foot is on the baseline of the second line, and its top is
+  // level with the capitals of the first line.
   EXPECT_EQ(dropped.below, of.lineHeight);
   EXPECT_GT(dropped.down - dropped.below, 14);
   EXPECT_LT(dropped.down - dropped.below, of.lineHeight);
@@ -2132,8 +2123,8 @@ TEST_F(DroppedCapitalTest, DropsNoPictureThatIsTooSmallOrTooWideOrOfNoSizeOrHasN
   setting_.MeasureDropped(block_, {.picture = DeclaredPicture{.file = &wide}}, measures);
   EXPECT_EQ(measures.lines, 0);
   EXPECT_EQ(measures.width, 0);
-  // The lines beside it must not be narrower than a tenth of the page's text,
-  // 40 pixels. The picture is 70 wide, and 77 with its gap.
+  // The lines beside the picture must not be narrower than a tenth of the
+  // page's text, 40 pixels. The picture is 70 wide, and 77 with its gap.
   const SegmentPicture picture = PictureOf(71, 75);
   const std::int32_t room = 400 - 40 - 77;
   SegmentBlock narrow = block_;
@@ -2160,7 +2151,7 @@ TEST_F(FaceSettingTest, DropsAPictureInAnImageWithNoOutlinesByTheAscentOfTheText
   EXPECT_EQ(dropped.across, dropped.down);
 }
 
-// Hyphenators for two languages, each with a table that names its language.
+// Hyphenators for two languages.
 struct TwoLanguages {
   TwoLanguages() {
     EXPECT_EQ(hyphenators[0].Open(english), bn::layout::HyphenStatus::kOk);
@@ -2204,7 +2195,7 @@ TEST_F(FaceSettingTest, AssignsTheRunsOfAHeadingNoHyphenator) {
     setting_.MeasureRun(heading, RunOf(CssFamilyClass::kSerif, bn::epub::kTextItalic), run);
     EXPECT_EQ(run.hyphenator, nullptr) << int{level};
   }
-  // Every other kind of block receives the hyphenator.
+  // All other blocks get the hyphenator.
   for (const auto kind : {bn::epub::SegmentBlockKind::kParagraph, bn::epub::SegmentBlockKind::kListItem,
                           bn::epub::SegmentBlockKind::kTableCell}) {
     SegmentBlock block = BlockOfSize(1000);
@@ -2237,8 +2228,8 @@ TEST_F(FaceSettingTest, AssignsEachRunTheHyphenatorOfItsLanguage) {
     return measures.hyphenator;
   };
 
-  // An English book with a passage in German, one in British English, and one
-  // in French, for which there is no table.
+  // An English book with passages in German, British English, and French. There
+  // is no table for French.
   const std::array<std::string_view, 3> tags = {"de", "en-GB", "fr"};
   setting_.HyphenateIn(ChapterHyphenators(two.hyphenators, "en", "en", tags));
   EXPECT_EQ(given(block, own), &two.hyphenators[0]);
@@ -2246,13 +2237,13 @@ TEST_F(FaceSettingTest, AssignsEachRunTheHyphenatorOfItsLanguage) {
   EXPECT_EQ(given(block, english), &two.hyphenators[0]);
   EXPECT_EQ(given(block, french), nullptr);
   EXPECT_EQ(given(heading, german), nullptr);
-  // Choosing again leaves the hyphenators as they were.
+  // Choose() does not change the hyphenators.
   ASSERT_TRUE(setting_.Choose(Choices(FaceRole::kSans, 20)));
   EXPECT_EQ(given(block, german), &two.hyphenators[1]);
   EXPECT_EQ(given(block, english), &two.hyphenators[0]);
 
-  // A German book, whose language is given by its three-letter code, with the
-  // same passages in it.
+  // A German book with the same passages. It states its language as a
+  // three-letter code.
   setting_.HyphenateIn(ChapterHyphenators(two.hyphenators, "en", "ger", tags));
   EXPECT_EQ(given(block, own), &two.hyphenators[1]);
   EXPECT_EQ(given(block, english), &two.hyphenators[0]);
@@ -2260,8 +2251,8 @@ TEST_F(FaceSettingTest, AssignsEachRunTheHyphenatorOfItsLanguage) {
 
 // ---- A rule's line ----
 
-// A rule that the book shows as a line, with a left margin of 20 pixels at 20
-// and a first-line indent of 30, which a rule does not use.
+// A rule that the book shows as a line. It has a left margin of 20 pixels at
+// the reader's size of 20, and an indent of 30, which does not affect it.
 SegmentBlock RuleShownAsALine() {
   SegmentBlock block;
   block.kind = std::to_underlying(bn::epub::SegmentBlockKind::kRule);
@@ -2277,10 +2268,9 @@ TEST_F(FaceSettingTest, MakesARulesLineAQuarterOfTheBlocksWidthAcrossTheMiddleOf
   ASSERT_TRUE(setting_.Choose(Choices(FaceRole::kSerif, 20)));
   bn::layout::RuleLine rule;
   ASSERT_TRUE(setting_.Rule(RuleShownAsALine(), 30, 0, 0, rule));
-  // The block's lines are 380 pixels wide, with no indent. The rule is a
-  // quarter of that width, centered in it. It is a CSS pixel thick, which at 20
-  // is a pixel and a quarter, so one pixel. It stands in the middle of the
-  // line, with the odd pixel below.
+  // The block is 380 pixels wide, and the rule is a quarter of that, in the
+  // middle. A CSS pixel is 1.25 pixels here, which rounds to 1. The rule is in
+  // the middle of its empty line, with the odd pixel below.
   EXPECT_EQ(rule.width, 95);
   EXPECT_EQ(rule.left, 20 + 142);
   EXPECT_EQ(rule.thickness, 1);
@@ -2288,8 +2278,7 @@ TEST_F(FaceSettingTest, MakesARulesLineAQuarterOfTheBlocksWidthAcrossTheMiddleOf
 }
 
 TEST_F(FaceSettingTest, MakesARulesLineACssPixelThickAtTheReadersSize) {
-  // A sixteenth of 20, 24 and 30, rounded to the nearest pixel, with a half
-  // rounded up.
+  // A sixteenth of 20, 24, and 30 pixels, rounded, with halves up.
   for (const auto& [size, thick] : {std::pair{20, 1}, std::pair{24, 2}, std::pair{30, 2}}) {
     ASSERT_TRUE(setting_.Choose(Choices(FaceRole::kSerif, static_cast<std::uint16_t>(size))));
     ASSERT_EQ(setting_.Size(), size);
@@ -2307,22 +2296,21 @@ TEST_F(FaceSettingTest, MakesARulesLineAsWideAsTheBookCentersIt) {
   block.style.breaking = static_cast<std::uint16_t>(std::uint32_t{bn::epub::kBreakRuleLine} | bn::epub::kBreakCentred);
   block.style.width = Percent(25);
   bn::layout::RuleLine rule;
-  // A quarter of the page's 400, in the middle of the 380 to the right of
-  // the margin.
+  // A quarter of the page's 400 pixels, in the middle of the block, which is
+  // 380 pixels wide.
   ASSERT_TRUE(setting_.Rule(block, 30, 0, 0, rule));
   EXPECT_EQ(rule.width, 100);
   EXPECT_EQ(rule.left, 20 + 140);
-  // No wider than the block's lines.
+  // The rule is no wider than the block.
   block.style.width = Percent(150);
   ASSERT_TRUE(setting_.Rule(block, 30, 0, 0, rule));
   EXPECT_EQ(rule.width, 380);
   EXPECT_EQ(rule.left, 20);
-  // A width that the book does not center the block by does not apply to the
-  // rule.
+  // If the book does not center the rule, the setting ignores its width.
   block.style.breaking = bn::epub::kBreakRuleLine;
   ASSERT_TRUE(setting_.Rule(block, 30, 0, 0, rule));
   EXPECT_EQ(rule.width, 95);
-  // A width of zero produces no line.
+  // Without width, there is no line.
   block.style.breaking = static_cast<std::uint16_t>(std::uint32_t{bn::epub::kBreakRuleLine} | bn::epub::kBreakCentred);
   block.style.width = Percent(0);
   EXPECT_FALSE(setting_.Rule(block, 30, 0, 0, rule));
@@ -2332,15 +2320,15 @@ TEST_F(FaceSettingTest, PlacesARulesLineInARowOfATableInItsCellsColumns) {
   ASSERT_TRUE(setting_.Choose(Choices(FaceRole::kSerif, 20)));
   constexpr std::uint16_t kUnit = bn::layout::FaceMeasure::kUnitsToAPixel;
   bn::layout::RuleLine rule;
-  // Columns 200 wide, 150 from the left of the page's text: the rule is a
-  // quarter of their width, centered in them, and the block's margins and
-  // indent are ignored.
+  // The cell is 200 pixels wide, and begins 150 from the left. The rule is a
+  // quarter of that width, in the middle. The block's margins and indent have
+  // no effect.
   ASSERT_TRUE(setting_.Rule(RuleShownAsALine(), 30, 150 * kUnit, 200 * kUnit, rule));
   EXPECT_EQ(rule.width, 50);
   EXPECT_EQ(rule.left, 150 + 75);
   EXPECT_EQ(rule.top, 14);
-  // As wide as the book centers it, as a fraction of the page's text, centered
-  // in the columns, and no wider than they are.
+  // If the book centers the rule, its width is a fraction of the page's width,
+  // but no more than the cell's.
   SegmentBlock block = RuleShownAsALine();
   block.style.has = static_cast<std::uint16_t>(block.style.has | bn::epub::kBlockWidth);
   block.style.breaking = static_cast<std::uint16_t>(std::uint32_t{bn::epub::kBreakRuleLine} | bn::epub::kBreakCentred);
@@ -2352,7 +2340,7 @@ TEST_F(FaceSettingTest, PlacesARulesLineInARowOfATableInItsCellsColumns) {
   ASSERT_TRUE(setting_.Rule(block, 30, 150 * kUnit, 200 * kUnit, rule));
   EXPECT_EQ(rule.width, 200);
   EXPECT_EQ(rule.left, 150);
-  // Columns of less than a pixel have no room for a line.
+  // A cell narrower than a pixel has no space for a line.
   EXPECT_FALSE(setting_.Rule(RuleShownAsALine(), 30, 150 * kUnit, kUnit - 1, rule));
 }
 
@@ -2369,9 +2357,9 @@ TEST_F(FaceSettingTest, ReturnsNoLineForARuleShownAsSpaceOrABlockThatIsNoRule) {
 
 // ---- Lines under and through text ----
 
-// The test image with lines for its 20 faces. The serif at 30 has lines of its
-// own in its regular and its bold, the serif's regular at 20 has an underline
-// and no line through, and the rest have the same lines.
+// The test image with underlines and strike-throughs for its 20 faces. The
+// serif at 30 pixels has its own in regular and in bold. The regular serif at
+// 20 has no strike-through. All other faces have the same lines.
 std::vector<std::uint8_t> ImageWithLines() {
   std::vector<bn::test::ImageLines> lines(
       20, {.underline = -2, .underlineThickness = 1, .strikeout = 5, .strikeoutThickness = 1});
@@ -2397,8 +2385,8 @@ TEST_F(FaceSettingTest, PlacesUnderlinesAndStrikeoutsWhereTheFacesFontDoes) {
   EXPECT_EQ(bold.underlineThickness, 3);
   EXPECT_EQ(bold.strikeout, 11);
 
-  // At 20 the font specifies no line through, so the line is three fifths of
-  // the x-height of 10 up, and a CSS pixel thick, which at 20 is a pixel.
+  // The font has no strike-through at 20. The setting puts it at three fifths
+  // of the x-height of 10, one CSS pixel thick, which rounds to one pixel.
   ASSERT_TRUE(setting_.Choose(Choices(FaceRole::kSerif, 20)));
   static_cast<void>(BlockOf(block));
   const bn::draw::FaceLines small = setting_.Lines(NumberFor(block, RunOf(CssFamilyClass::kUnset)));
@@ -2409,8 +2397,9 @@ TEST_F(FaceSettingTest, PlacesUnderlinesAndStrikeoutsWhereTheFacesFontDoes) {
 }
 
 TEST_F(FaceSettingTest, WorksOutUnderlinesAndStrikeoutsFromTheFaceWhereTheImageRecordsNone) {
-  // A tenth of the size below the baseline, three fifths of the x-height of
-  // 10 up, and a sixteenth of the size thick, to the nearest pixel.
+  // The underline is a tenth of the size below the baseline, and the
+  // strike-through is at three fifths of the x-height of 10. Both are a
+  // sixteenth of the size thick.
   const SegmentBlock block = BlockOfSize(1000);
   for (const auto& [size, under, thick] : {std::tuple{30, -3, 2}, std::tuple{24, -2, 2}, std::tuple{20, -2, 1}}) {
     ASSERT_TRUE(setting_.Choose(Choices(FaceRole::kSerif, static_cast<std::uint16_t>(size))));
@@ -2421,7 +2410,7 @@ TEST_F(FaceSettingTest, WorksOutUnderlinesAndStrikeoutsFromTheFaceWhereTheImageR
     EXPECT_EQ(lines.strikeout, 6) << size;
     EXPECT_EQ(lines.strikeoutThickness, thick) << size;
   }
-  // A style with no face has no lines.
+  // A style without a face has no lines.
   FaceMeasure measure;
   const FaceSetting unchosen(fonts_, measure);
   EXPECT_EQ(unchosen.Lines(0).underlineThickness, 0);
@@ -2436,8 +2425,8 @@ TEST_F(FaceSettingTest, LimitsUnderlinesAndStrikeoutsToTheirFacesSize) {
   ASSERT_TRUE(setting_.Choose(Choices(FaceRole::kSerif, 30)));
   const SegmentBlock block = BlockOfSize(1000);
   static_cast<void>(BlockOf(block));
-  // No further from the baseline than the size, and a quarter of it thick
-  // at the most.
+  // The distance from the baseline is at most the size, and the thickness is at
+  // most a quarter of the size.
   const bn::draw::FaceLines held = setting_.Lines(NumberFor(block, RunOf(CssFamilyClass::kUnset)));
   EXPECT_EQ(held.underline, -30);
   EXPECT_EQ(held.underlineThickness, 7);
@@ -2445,7 +2434,7 @@ TEST_F(FaceSettingTest, LimitsUnderlinesAndStrikeoutsToTheirFacesSize) {
   EXPECT_EQ(held.strikeoutThickness, 7);
 }
 
-// ---- Where a block's lines stand ----
+// ---- The position of a block's lines ----
 
 TEST_F(FaceSettingTest, PlacesABlocksLinesAtItsLeftMarginAndItsFirstLineAtItsIndentFromThere) {
   ASSERT_TRUE(setting_.Choose(Choices(FaceRole::kSerif, 20)));
@@ -2464,18 +2453,18 @@ TEST_F(FaceSettingTest, PlacesABlocksLinesAtItsLeftMarginAndItsFirstLineAtItsInd
   EXPECT_EQ(place.firstLeft, 50);
   EXPECT_EQ(place.restWidth, 340);
   EXPECT_EQ(place.firstWidth, 310);
-  // The pager receives these widths, and where the lines begin.
+  // The pager gets the same widths and the same left edge.
   const BlockMeasures measures = BlockOf(block);
   EXPECT_EQ(measures.restWidth, place.restWidth * 4);
   EXPECT_EQ(measures.firstWidth, place.firstWidth * 4);
   EXPECT_EQ(measures.left, place.restLeft * 4);
-  // In a row of a table, columns are half the reader's 20 apart, and none is
-  // narrower than twice 20.
+  // The gap between columns is half the reader's size, and the narrowest column
+  // is twice the reader's size.
   EXPECT_EQ(measures.columnGap, 10 * 4);
   EXPECT_EQ(measures.narrowestColumn, 40 * 4);
 
-  // A first line with a hanging indent begins to the left of the rest, and no
-  // further left than the page's edge.
+  // With a negative indent, the first line begins further left, but never past
+  // the edge of the page.
   block.style.indent = Em(-32);
   place = setting_.PlaceOf(block);
   EXPECT_EQ(place.restLeft, 20);
@@ -2486,8 +2475,8 @@ TEST_F(FaceSettingTest, PlacesABlocksLinesAtItsLeftMarginAndItsFirstLineAtItsInd
   EXPECT_EQ(place.firstLeft, 0);
   EXPECT_EQ(place.firstWidth, 360);
 
-  // A negative margin begins the lines at the edge. Lines kept a tenth of the
-  // page wide begin no further right than leaves room for them.
+  // A negative margin counts as zero. A very large margin leaves a tenth of the
+  // page's width for the lines.
   block.style.marginLeft = Em(-640);
   block.style.indent = {};
   EXPECT_EQ(setting_.PlaceOf(block).restLeft, 0);
@@ -2520,22 +2509,23 @@ TEST_F(FaceSettingTest, JustifiesLinesAsTheReaderChooses) {
     block.style.direction = direction;
     return setting_.PlaceOf(block).align;
   };
-  // Ragged: a block that the book justifies is aligned to the start side.
+  // The reader chose ragged lines, so justified blocks are aligned to the start
+  // side.
   EXPECT_EQ(alignOf(Justification::kRagged, StyleAlign::kJustify, 0), LineAlign::kLeft);
   EXPECT_EQ(alignOf(Justification::kRagged, StyleAlign::kJustify, 1), LineAlign::kRight);
   EXPECT_EQ(alignOf(Justification::kRagged, StyleAlign::kStart, 0), LineAlign::kLeft);
-  // As in the book.
+  // The reader chose the book's alignment.
   EXPECT_EQ(alignOf(Justification::kAsTheBook, StyleAlign::kJustify, 0), LineAlign::kJustified);
   EXPECT_EQ(alignOf(Justification::kAsTheBook, StyleAlign::kStart, 0, false), LineAlign::kLeft);
-  // Justified: a block aligned to the start side, whether the book specifies
-  // that side or specifies nothing, is justified.
+  // The reader chose justified lines. This affects blocks that are aligned to
+  // the start side, or that have no alignment.
   EXPECT_EQ(alignOf(Justification::kJustified, StyleAlign::kStart, 0, false), LineAlign::kJustified);
   EXPECT_EQ(alignOf(Justification::kJustified, StyleAlign::kStart, 0), LineAlign::kJustified);
   EXPECT_EQ(alignOf(Justification::kJustified, StyleAlign::kLeft, 0), LineAlign::kJustified);
   EXPECT_EQ(alignOf(Justification::kJustified, StyleAlign::kStart, 1), LineAlign::kJustified);
   EXPECT_EQ(alignOf(Justification::kJustified, StyleAlign::kJustify, 0), LineAlign::kJustified);
-  // Under all three options, centered, right and end alignment stay. The
-  // reader's choice never justifies a heading, though the book may justify one.
+  // The reader's choice never changes center, right, or end alignment, and
+  // never justifies a heading. Only the book can justify a heading.
   for (const Justification justification :
        {Justification::kRagged, Justification::kAsTheBook, Justification::kJustified}) {
     EXPECT_EQ(alignOf(justification, StyleAlign::kCenter, 0), LineAlign::kCentre);
@@ -2557,12 +2547,13 @@ TEST_F(FaceSettingTest, PlacesTheFirstLinesIndentAtItsRightInABlockReadFromRight
   EXPECT_EQ(place.restLeft, 20);
   EXPECT_EQ(place.firstLeft, 20);
   EXPECT_EQ(place.firstWidth, 350);
-  // A hanging indent reaches no further than the page's right edge.
+  // A negative indent does not extend past the right edge of the page.
   block.style.indent = Em(-640);
   place = setting_.PlaceOf(block);
   EXPECT_EQ(place.firstWidth, 380);
   EXPECT_EQ(place.firstLeft, 20);
-  // The indent is limited by itself, and added to the right margin as limited.
+  // The setting limits the indent separately, and adds it to the limited right
+  // margin.
   ASSERT_TRUE(setting_.Choose(Limited(FaceRole::kSerif, 20)));
   block.style.marginRight = Percent(30);
   block.style.indent = Em(96);
@@ -2594,11 +2585,10 @@ TEST_F(FaceSettingTest, AlignsABlocksLinesAsItsRecordSpecifiesAndToTheStartSideW
   EXPECT_EQ(alignOf(StyleAlign::kEnd, 1), LineAlign::kLeft);
   EXPECT_EQ(alignOf(StyleAlign::kLeft, 1), LineAlign::kLeft);
   EXPECT_EQ(alignOf(StyleAlign::kJustify, 1), LineAlign::kJustified);
-  // A record that does not specify an alignment holds nothing in its place for
-  // it: the setting ignores whatever is there.
+  // Without its bit in `has`, the setting ignores the alignment.
   EXPECT_EQ(alignOf(StyleAlign::kCenter, 0, false), LineAlign::kLeft);
   EXPECT_EQ(alignOf(StyleAlign::kCenter, 1, false), LineAlign::kRight);
-  // A number that is no alignment counts as specifying nothing.
+  // An invalid number counts as no alignment.
   SegmentBlock block;
   block.style.has = bn::epub::kBlockAlign;
   block.style.align = 200;
@@ -2609,20 +2599,20 @@ TEST_F(FaceSettingTest, PlacesALinesBaselineWhereTheReadersFaceAtTheBlocksStepWo
   // Every face of the image has an ascent of 16 and a descent of 5.
   ASSERT_TRUE(setting_.Choose(Choices(FaceRole::kSerif, 20)));
   const SegmentBlock block;
-  // A line of 30: half of the 9 extra pixels is above the ascent, with the odd
-  // pixel below.
+  // In a line of 30 pixels, half of the 9 extra pixels are above the text, and
+  // the odd pixel is below.
   EXPECT_EQ(setting_.Baseline(block, 30), 20);
   EXPECT_EQ(setting_.Baseline(block, 21), 16);
   EXPECT_EQ(setting_.Baseline(block, 22), 16);
   EXPECT_EQ(setting_.Baseline(block, 23), 17);
-  // A line shorter than the face is high: the letters reach above its top by
-  // half of the shortfall, with the odd pixel above.
+  // If the line is too low for the face, the letters extend above it by half of
+  // the difference, with the odd pixel above.
   EXPECT_EQ(setting_.Baseline(block, 18), 14);
   EXPECT_EQ(setting_.Baseline(block, 17), 14);
   EXPECT_EQ(setting_.Baseline(block, 1), 6);
-  // As far down as the result can hold.
+  // The largest result.
   EXPECT_EQ(setting_.Baseline(block, 65535), 32767);
-  // With no face to lay out text in, there is no baseline.
+  // Without a face, the baseline is 0.
   FontImage none;
   FaceMeasure measure;
   FaceSetting empty(none, measure);
@@ -2632,13 +2622,14 @@ TEST_F(FaceSettingTest, PlacesALinesBaselineWhereTheReadersFaceAtTheBlocksStepWo
 
 // ---- A list's marker ----
 
-// An image with one face, a serif at 20 pixels: a space of 5 pixels, a period
-// of 3, figures of 10, and the letters of roman numerals of 7. If `bullet`, the
-// face has a bullet whose ink is `across` pixels square, a pixel right of its
-// pen and 3 more than `across` up from the baseline, with an advance 2 more
-// than `across`. If `circle`, it has a white bullet with an advance of 9. If
-// `lent`, the image also has a fallback face at 20, with a bullet, a white
-// bullet and a small black square, each 12 pixels square with an advance of 14.
+// An image with a serif at 20 pixels. Its space is 5 pixels wide, its period 3,
+// its figures 10, and the letters of roman numerals 7. With `bullet`, it has a
+// bullet with a square of ink, `across` pixels wide. The ink begins a pixel
+// right of the pen, its top is 3 pixels more than `across` above the baseline,
+// and its advance is 2 more than `across`. With `circle`, it has a white bullet
+// with an advance of 9. With `lent`, the image also has a fallback face with a
+// bullet, a white bullet, and a small black square, each 12 pixels wide and
+// high with an advance of 14.
 std::vector<std::uint8_t> MarkerImage(bool bullet, bool circle = false, std::uint8_t across = 6, bool lent = false) {
   ImageFace face = bn::test::EmptyFace(kSerif, kRegular, 20);
   face.lineHeight = LineOf(kSerif, 20);
@@ -2685,8 +2676,8 @@ class MarkerTest : public testing::Test {
                                  .justifiedHyphens = bn::layout::kJustifiedHyphens}));
   }
 
-  // The first block of a list item, with `marker` and the item's number, and a
-  // left margin of 40 of a book's pixels: 50 here.
+  // Returns the first block of a list item, with a left margin of 40 CSS
+  // pixels, which is 50 pixels here.
   static SegmentBlock Item(StyleMarker marker, std::uint32_t number, bool rightToLeft = false) {
     SegmentBlock block;
     block.style.has = static_cast<std::uint16_t>(std::uint32_t{bn::epub::kBlockSize} | bn::epub::kBlockMarginLeft |
@@ -2699,9 +2690,8 @@ class MarkerTest : public testing::Test {
     return block;
   }
 
-  // The markers of a block, as the viewer requests them: in the number of the
-  // block's own face, which the setting assigns a run that specifies nothing,
-  // and beside the block's drop cap or not.
+  // Returns the markers of a block. Like the page drawer, it measures the block
+  // and the run without any style first.
   std::vector<ListMarker> MarkersOf(const SegmentBlock& block, bool besideCapital = false) {
     BlockMeasures measures;
     setting_.MeasureBlock(block, measures);
@@ -2713,16 +2703,15 @@ class MarkerTest : public testing::Test {
     return {markers.begin(), markers.begin() + static_cast<std::ptrdiff_t>(count)};
   }
 
-  // The marker of a block with one marker at most.
+  // Returns the marker of a block that has at most one.
   ListMarker MarkerOf(const SegmentBlock& block, bool expected = true) {
     const std::vector<ListMarker> markers = MarkersOf(block);
     EXPECT_EQ(markers.size(), expected ? 1U : 0U);
     return markers.empty() ? ListMarker{} : markers.front();
   }
 
-  // Gives a block the marker of an item around its own: `marker`, numbered
-  // `number`, whose start side is `out` of a book's pixels out from the
-  // block's.
+  // Adds the marker of an item around the block. The start side of that item is
+  // `out` eighths of a CSS pixel further out than the block's.
   static void AddOuter(SegmentBlock& block, StyleMarker marker, std::uint32_t number, std::int16_t out) {
     block.style.outer.at(block.style.outerMarkers) = {
         .marker = std::to_underlying(marker), .number = number, .offset = {.em = 0, .px = out, .percent = 0}};
@@ -2746,7 +2735,7 @@ TEST_F(MarkerTest, ShowsANumberAsTextInTheBlocksOwnFaceEndingASpaceBeforeTheFirs
   EXPECT_EQ(marker.advance, 10 + 10 + 3);
   EXPECT_EQ(setting_.PlaceOf(block).firstLeft, 50);
   EXPECT_EQ(marker.pen, 50 - 5 - 23);
-  // Roman numerals the same way.
+  // A roman numeral is text too.
   const ListMarker roman = MarkerOf(Item(StyleMarker::kLowerRoman, 14));
   EXPECT_EQ(roman.Text(), "xiv.");
   EXPECT_EQ(roman.advance, 7 + 7 + 7 + 3);
@@ -2781,14 +2770,13 @@ TEST_F(MarkerTest, ShowsTheFacesOwnCircleWhereItHasOne) {
   EXPECT_EQ(marker.Text(), "\xE2\x97\xA6");
   EXPECT_EQ(marker.advance, 9);
   EXPECT_EQ(marker.pen, 50 - 5 - 9);
-  // The square it has no glyph for is still drawn.
+  // The face has no square.
   EXPECT_TRUE(MarkerOf(Item(StyleMarker::kSquare, 1)).picture);
 }
 
 TEST_F(MarkerTest, DrawsAShapeThatOnlyTheFallbackHasAsTheFacesOwnWouldBe) {
-  // The fallback has a circle and a square, twice the size of the face's
-  // bullet. The setting still places them in the bullet's box, as it does
-  // where there is no fallback.
+  // The circle and the square of the fallback face are twice as large as the
+  // bullet of the block's face. The setting does not use them.
   Open(true, false, 6, true);
   const ListMarker circle = MarkerOf(Item(StyleMarker::kCircle, 1));
   ASSERT_TRUE(measure_.FallbackOf(own_).Valid());
@@ -2801,21 +2789,21 @@ TEST_F(MarkerTest, DrawsAShapeThatOnlyTheFallbackHasAsTheFacesOwnWouldBe) {
   EXPECT_TRUE(square.picture);
   EXPECT_EQ((std::array<int, 4>{square.width, square.height, square.left, square.top}),
             (std::array<int, 4>{5, 5, 1, 9}));
-  // The disc is the face's own bullet, not the fallback's.
+  // The disc is the bullet of the block's face, and not the bullet of the
+  // fallback face.
   const ListMarker disc = MarkerOf(Item(StyleMarker::kDisc, 1));
   EXPECT_FALSE(disc.picture);
   EXPECT_EQ(disc.advance, 8);
 
-  // A face with no bullet of its own has its disc drawn to the size of its
-  // x-height, even though its fallback has a bullet.
+  // Without a bullet in the block's face, the disc has a size based on the
+  // x-height, although the fallback face has a bullet.
   Open(false, false, 6, true);
   const ListMarker drawn = MarkerOf(Item(StyleMarker::kDisc, 1));
   EXPECT_TRUE(drawn.picture);
   EXPECT_EQ((std::array<int, 4>{drawn.width, drawn.height, drawn.left, drawn.top}), (std::array<int, 4>{6, 6, 2, 8}));
   EXPECT_EQ(drawn.advance, 10);
 
-  // A face that has the circle itself shows it as text, whatever its fallback
-  // has.
+  // If the block's face has the circle, the marker is text.
   Open(true, true, 6, true);
   const ListMarker own = MarkerOf(Item(StyleMarker::kCircle, 1));
   EXPECT_FALSE(own.picture);
@@ -2827,14 +2815,15 @@ TEST_F(MarkerTest, DrawsASquareSevenEighthsTheSizeOfTheBulletsBoxCenteredInIt) {
   const ListMarker marker = MarkerOf(Item(StyleMarker::kSquare, 1));
   EXPECT_TRUE(marker.picture);
   EXPECT_EQ(marker.shape, bn::draw::MarkerShape::kSquare);
-  // Five pixels of six, with the pixel left over at its right and its bottom.
+  // The square is five pixels wide in a box of six, with the odd pixel on the
+  // right and at the bottom.
   EXPECT_EQ((std::array<int, 4>{marker.width, marker.height, marker.left, marker.top}),
             (std::array<int, 4>{5, 5, 1, 9}));
   EXPECT_EQ(marker.advance, 8);
 }
 
 TEST_F(MarkerTest, CentersASquareInALargerBullet) {
-  // Fourteen of sixteen, a pixel in from each side.
+  // The square is 14 pixels wide in a box of 16.
   Open(true, false, 16);
   const ListMarker marker = MarkerOf(Item(StyleMarker::kSquare, 1));
   EXPECT_EQ((std::array<int, 4>{marker.width, marker.height, marker.left, marker.top}),
@@ -2846,8 +2835,8 @@ TEST_F(MarkerTest, DrawsADiscByTheXHeightOfAFaceWithNoBullet) {
   const ListMarker marker = MarkerOf(Item(StyleMarker::kDisc, 1));
   EXPECT_TRUE(marker.picture);
   EXPECT_EQ(marker.shape, bn::draw::MarkerShape::kDisc);
-  // The test faces' x-height is 10: a disc 6 across, its middle 5 up, with 2
-  // on either side.
+  // The x-height is 10. The disc is 6 pixels wide, its middle is 5 above the
+  // baseline, and it has 2 on each side.
   EXPECT_EQ((std::array<int, 4>{marker.width, marker.height, marker.left, marker.top}),
             (std::array<int, 4>{6, 6, 2, 8}));
   EXPECT_EQ(marker.advance, 10);
@@ -2864,16 +2853,16 @@ TEST_F(MarkerTest, BeginsASpaceAfterTheFirstLineEndsInABlockReadFromRightToLeft)
 
 TEST_F(MarkerTest, ExtendsPastThePagesTextAsFarAsTheRoomBesideItAndMovesTheItemInByTheShortfall) {
   Open(true);
-  // "12." and a space are 28 pixels, and an item for which the book sets no
-  // margin has no room for them. Where the choices state no room beside the
-  // page's text, the marker reaches past the text by all 28.
+  // "12." and a space are 28 pixels wide, and this item has no margin. Without
+  // a limit for the margin beside the page's text, the whole marker is in that
+  // margin.
   SegmentBlock item = Item(StyleMarker::kDecimal, 12);
   item.style.marginLeft = {};
   EXPECT_EQ(MarkerOf(item).pen, -28);
   EXPECT_EQ(setting_.PlaceOf(item).firstLeft, 0);
 
-  // With 8 pixels beside the page's text, the setting moves the item's lines in
-  // by the other 20, and each is 20 narrower.
+  // The margin beside the page's text is 8 pixels wide. The setting moves the
+  // item's lines in by the missing 20.
   ASSERT_TRUE(setting_.Choose({.kind = FaceRole::kSerif,
                                .size = 20,
                                .body = BodyClass::kSerif,
@@ -2892,13 +2881,12 @@ TEST_F(MarkerTest, ExtendsPastThePagesTextAsFarAsTheRoomBesideItAndMovesTheItemI
   bn::layout::BlockPlace place = setting_.PlaceOf(item);
   EXPECT_EQ((std::array<int, 4>{place.firstLeft, place.restLeft, place.firstWidth, place.restWidth}),
             (std::array<int, 4>{20, 20, 380, 380}));
-  // An item whose margin leaves its marker room is not moved.
+  // If the item's own margin has space for the marker, the lines do not move.
   EXPECT_EQ(MarkerOf(Item(StyleMarker::kDecimal, 12)).pen, 50 - 28);
   EXPECT_EQ(setting_.PlaceOf(Item(StyleMarker::kDecimal, 12)).firstLeft, 50);
 
-  // In a block read from right to left, the marker begins a space after the
-  // first line ends, and would end 20 past the 8 beside the page. So the lines
-  // end 20 short of the right, and begin where they did.
+  // In a block read from right to left, the marker is on the right. The lines
+  // end 20 pixels further left, and begin at the same place.
   SegmentBlock fromRight = Item(StyleMarker::kDecimal, 12, true);
   fromRight.style.marginLeft = {};
   const ListMarker marker = MarkerOf(fromRight);
@@ -2907,8 +2895,8 @@ TEST_F(MarkerTest, ExtendsPastThePagesTextAsFarAsTheRoomBesideItAndMovesTheItemI
             (std::array<int, 4>{0, 0, 380, 380}));
   EXPECT_EQ(marker.pen + marker.advance, 400 + 8);
 
-  // Lines keep a tenth of the page's text: an item 50 wide is moved in by 10,
-  // and its marker still reaches 10 past the room beside the page.
+  // This item is 50 pixels wide and must keep 40, a tenth of the page's width.
+  // It moves in by only 10, and the marker extends 10 pixels past the margin.
   SegmentBlock narrow = Item(StyleMarker::kDecimal, 12);
   narrow.style.has = static_cast<std::uint16_t>(narrow.style.has | bn::epub::kBlockMarginRight);
   narrow.style.marginLeft = {};
@@ -2946,8 +2934,8 @@ TEST_F(MarkerTest, ReturnsNoMarkerWithoutSteps) {
 
 TEST_F(MarkerTest, PlacesTheMarkerOfAnOuterItemOnTheSameLineASpaceOutsideThatItem) {
   Open(true);
-  // A disc ends a space before the line, at 37. The outer item's side is 40
-  // of a book's pixels further out, at 0, and its "3." ends a space before it.
+  // The disc begins at 37. The outer item begins 40 CSS pixels further out than
+  // the block, at 0, and its "3." ends one space before that.
   SegmentBlock block = Item(StyleMarker::kDisc, 1);
   AddOuter(block, StyleMarker::kDecimal, 3, 320);
   const std::vector<ListMarker> markers = MarkersOf(block);
@@ -2958,8 +2946,8 @@ TEST_F(MarkerTest, PlacesTheMarkerOfAnOuterItemOnTheSameLineASpaceOutsideThatIte
   EXPECT_EQ(markers[1].style, own_);
   EXPECT_EQ(markers[1].advance, 13);
   EXPECT_EQ(markers[1].pen, 0 - 5 - 13);
-  // The side of an item further out would be left of the page's text, where
-  // no margin reaches, so its marker ends a space before the "3.".
+  // The third item would begin left of the page's text, where a margin cannot
+  // be. Its marker therefore ends one space before the "3.".
   AddOuter(block, StyleMarker::kUpperAlpha, 2, 480);
   const std::vector<ListMarker> three = MarkersOf(block);
   ASSERT_EQ(three.size(), 3U);
@@ -2969,22 +2957,22 @@ TEST_F(MarkerTest, PlacesTheMarkerOfAnOuterItemOnTheSameLineASpaceOutsideThatIte
 
 TEST_F(MarkerTest, KeepsAnOuterMarkerASpaceOutsideTheMarkerInsideIt) {
   Open(true);
-  // The outer item's side, at 40, is inside the disc, which begins at 37: the
-  // "3." ends a space before the disc instead, so that they do not overlap.
+  // The outer item begins at 40, which is right of the disc at 37. To avoid an
+  // overlap, the "3." ends one space before the disc.
   SegmentBlock block = Item(StyleMarker::kDisc, 1);
   AddOuter(block, StyleMarker::kDecimal, 3, 64);
   const std::vector<ListMarker> markers = MarkersOf(block);
   ASSERT_EQ(markers.size(), 2U);
   EXPECT_EQ(markers[1].pen, 37 - 5 - 13);
-  // Where the item's own marker is none, the outer one ends a space before
-  // the line or its item, whichever is further out.
+  // If the block's own item has no marker, the outer marker ends one space
+  // before the line or before its item, whichever is further out.
   SegmentBlock none = Item(StyleMarker::kNone, 1);
   AddOuter(none, StyleMarker::kDecimal, 3, 64);
   const std::vector<ListMarker> alone = MarkersOf(none);
   ASSERT_EQ(alone.size(), 1U);
   EXPECT_EQ(alone[0].Text(), "3.");
   EXPECT_EQ(alone[0].pen, 40 - 5 - 13);
-  // An outer marker that is none is left out.
+  // An outer item can have no marker.
   SegmentBlock blank = Item(StyleMarker::kDisc, 1);
   AddOuter(blank, StyleMarker::kNone, 3, 320);
   EXPECT_EQ(MarkersOf(blank).size(), 1U);
@@ -3000,8 +2988,9 @@ TEST_F(MarkerTest, HoldsAnOuterItemsMarginAsItHoldsTheBlocks) {
                                .spacing = bn::layout::SpacingLimits{},
                                .raggedHyphens = bn::layout::kRaggedHyphens,
                                .justifiedHyphens = bn::layout::kJustifiedHyphens}));
-  // The block's 250 pixels are held at 60, 15% of the page. The outer item's
-  // side, 245 further out, is at 5, which needs no holding.
+  // The limit for a margin is 15% of the page, or 60 pixels, and the block's
+  // margin would be 250. The outer item begins 245 further out, at 5, which is
+  // within the limit.
   SegmentBlock block = Item(StyleMarker::kDisc, 1);
   block.style.marginLeft = {.em = 0, .px = 1600, .percent = 0};
   AddOuter(block, StyleMarker::kDecimal, 3, 1568);
@@ -3023,8 +3012,8 @@ TEST_F(MarkerTest, MovesTheItemInForTheMarkerThatReachesFurthest) {
                                .spacing = bn::layout::kNoSpacingLimits,
                                .raggedHyphens = bn::layout::kRaggedHyphens,
                                .justifiedHyphens = bn::layout::kJustifiedHyphens}));
-  // The "3." would begin 18 left of the page's text, 10 past the 8 beside it:
-  // the lines move in by 10, and both markers with them.
+  // The "3." would begin 18 pixels left of the page's text, and the margin
+  // there is 8 pixels wide. The lines and both markers move in by 10.
   SegmentBlock block = Item(StyleMarker::kDisc, 1);
   AddOuter(block, StyleMarker::kDecimal, 3, 320);
   const std::vector<ListMarker> markers = MarkersOf(block);
@@ -3036,9 +3025,9 @@ TEST_F(MarkerTest, MovesTheItemInForTheMarkerThatReachesFurthest) {
 
 TEST_F(MarkerTest, PlacesTheMarkerOfAnItemWithADropCapASpaceOutsideTheCapital) {
   Open(true);
-  // The first line is indented by 25 pixels, or reaches out by as many. A drop
-  // cap takes the place of the indent and stands at 50, where the later lines
-  // begin. A capital that is not dropped is in the first line.
+  // The indent of the first line is 25 or -25 pixels. A dropped capital removes
+  // the indent, and begins at 50 like the later lines. Otherwise the capital is
+  // in the first line.
   for (const int indent : {25, -25}) {
     SegmentBlock block = Item(StyleMarker::kDecimal, 3);
     block.style.has =
@@ -3068,12 +3057,11 @@ TEST_F(MarkerTest, MovesAnItemThatMayHaveADropCapInForItsMarkerWhetherTheCapital
                                .spacing = bn::layout::kNoSpacingLimits,
                                .raggedHyphens = bn::layout::kRaggedHyphens,
                                .justifiedHyphens = bn::layout::kJustifiedHyphens}));
-  // An item with no margin and a first line indented by 25 pixels, or with
-  // margins of 25 and a first line that reaches out by as many. "3." and a space
-  // are 18 pixels, 10 more than the 8 beside the page's text, so the lines move
-  // in by 10. The marker then begins at the panel's edge where it stands
-  // furthest out: beside the capital where the first line is indented, and
-  // before the first line where it reaches out.
+  // The item has an indent of 25 pixels and no margin, or an indent of -25 and
+  // margins of 25. "3." and a space are 18 pixels wide, 10 more than the margin
+  // beside the page's text, so the lines move in by 10. The marker then begins
+  // at the edge of the panel in one of two cases: beside the capital if the
+  // indent is positive, or before the first line if the indent is negative.
   for (const bool fromRight : {false, true}) {
     for (const int indent : {25, -25}) {
       SegmentBlock block = Item(StyleMarker::kDecimal, 3, fromRight);
@@ -3085,7 +3073,7 @@ TEST_F(MarkerTest, MovesAnItemThatMayHaveADropCapInForItsMarkerWhetherTheCapital
       block.style.indent = {.em = 0, .px = static_cast<std::int16_t>(indent * 8 * 16 / 20), .percent = 0};
       block.style.breaking = 1U << bn::epub::kBreakDroppedShift;
       const std::string which = std::to_string(indent) + (fromRight ? " from the right" : " from the left");
-      // How far the marker is from the panel's edge.
+      // Returns the distance from the marker to the edge of the panel.
       const auto fromEdge = [&](bool besideCapital) {
         const std::vector<ListMarker> markers = MarkersOf(block, besideCapital);
         EXPECT_EQ(markers.size(), 1U) << which;
@@ -3096,8 +3084,8 @@ TEST_F(MarkerTest, MovesAnItemThatMayHaveADropCapInForItsMarkerWhetherTheCapital
       const bn::layout::BlockPlace place = setting_.PlaceOf(block);
       EXPECT_EQ(place.restWidth, 400 - (indent < 0 ? 50 : 0) - 10) << which;
       EXPECT_EQ(place.restLeft, (indent < 0 ? 25 : 0) + (fromRight ? 0 : 10)) << which;
-      // Where the record marks no drop cap, the marker of an indented line has
-      // room, and the lines do not move.
+      // Without a drop cap in the record, the marker of an indented line fits,
+      // and the lines do not move.
       block.style.breaking = 0;
       EXPECT_EQ(fromEdge(false), indent < 0 ? 0 : 15) << which;
     }
@@ -3106,8 +3094,8 @@ TEST_F(MarkerTest, MovesAnItemThatMayHaveADropCapInForItsMarkerWhetherTheCapital
 
 TEST_F(MarkerTest, PlacesAnOuterMarkerASpaceAfterItsItemInABlockReadFromRightToLeft) {
   Open(true);
-  // The block's right side is 50 in from the page's, at 350, and the outer
-  // item's is 40 of a book's pixels further right, at the page's.
+  // The block ends at 350, 50 pixels from the right edge of the page's text.
+  // The outer item ends 40 CSS pixels further right, at that edge.
   SegmentBlock block = Item(StyleMarker::kDisc, 1, true);
   block.style.has = static_cast<std::uint16_t>(block.style.has | bn::epub::kBlockMarginRight);
   block.style.marginLeft = {};

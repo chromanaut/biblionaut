@@ -17,16 +17,17 @@ constexpr std::size_t kListedBytes = 4;
 constexpr std::size_t kEdgeBytes = 5;
 
 constexpr std::uint8_t kVersion = 2;
-constexpr std::uint32_t kNoNext = 0xFFFF;    // In an edge's `next`: no pattern continues.
-constexpr std::uint32_t kLastEdge = 0x8000;  // In an edge's `value`: the last edge of its state.
+constexpr std::uint32_t kNoNext = 0xFFFF;    // The next state of an edge after which no pattern continues.
+constexpr std::uint32_t kLastEdge = 0x8000;  // The bit in an edge's value that marks the last edge of a state.
 constexpr std::uint32_t kValueMask = 0x7FFF;
 
-// Which letter a character is, besides the letters a table names:
-constexpr std::uint8_t kWordEnd = 0;      // the mark at each end of a word;
-constexpr std::uint8_t kNoLetter = 0xFF;  // not a letter in this language.
+// The symbols that are not letters of the language. A table numbers its letters
+// from 1 to 254.
+constexpr std::uint8_t kWordEnd = 0;      // An end of a word.
+constexpr std::uint8_t kNoLetter = 0xFF;  // A character that divides a word.
 
-// A number of three bytes in the table, low byte first. The caller has checked
-// that the bytes are there.
+// Reads a little-endian number of three bytes. The caller must ensure that
+// `bytes` contains them.
 std::uint32_t Read24(std::span<const std::uint8_t> bytes, std::size_t at) noexcept {
   return core::LoadLe16(bytes, at) | (std::uint32_t{bytes[at + 2]} << 16U);
 }
@@ -76,7 +77,7 @@ HyphenStatus Hyphenator::Open(std::span<const std::uint8_t> table) noexcept {
       languageBytes > kMaxLanguageBytes) {
     return status_;
   }
-  // The table must consist of its parts and nothing more.
+  // The table must contain its parts and nothing more.
   const std::size_t listedAt = kHeaderBytes + languageBytes;
   const std::size_t listedBytes = listed * kListedBytes;
   const std::size_t edgeBytes = edges * kEdgeBytes;
@@ -84,8 +85,7 @@ HyphenStatus Hyphenator::Open(std::span<const std::uint8_t> table) noexcept {
     return status_;
   }
   const std::span<const std::uint8_t> list = table.subspan(listedAt, listedBytes);
-  // The letter list must be in order, or a binary search could not find a
-  // character in it. It must also name only letters.
+  // LetterOf() needs the letter list in ascending order for its binary search.
   std::uint32_t before = 0;
   for (std::size_t i = 0; i < listed; ++i) {
     const std::uint32_t codePoint = Read24(list, i * kListedBytes);
@@ -105,13 +105,12 @@ HyphenStatus Hyphenator::Open(std::span<const std::uint8_t> table) noexcept {
   rightMin_ = right;
   deepest_ = deepest;
   widest_ = widest;
-  // Which letter each character below 128 is, found here by the same binary
-  // search that finds any other character, so that the answer is the same.
+  // LetterOf() reads listed_, so this loop must follow the assignment above.
   for (std::uint32_t codePoint = 0; codePoint < plain_.size(); ++codePoint) {
     plain_[codePoint] = LetterOf(codePoint);
   }
-  // And which edge of the first state is taken on each letter: the first
-  // edge on that letter, among as many edges as FindIn() would search.
+  // The cache must give the edge that FindIn() would find by a search, even in
+  // a table that has two edges for one letter or no edge marked last.
   first_.fill(0);
   for (std::size_t n = 0; n < widest_ && n < edges; ++n) {
     const std::size_t at = n * kEdgeBytes;
@@ -137,13 +136,13 @@ std::uint32_t Hyphenator::MostWorkFor(std::size_t letters) const noexcept {
   if (status_ != HyphenStatus::kOk) {
     return 0;
   }
-  // FindIn() starts from each letter of a stretch and from the mark at each
-  // end of it. A word of this many characters has few enough stretches that
-  // the starts number at most twice the characters plus one.
+  // FindIn() starts from each letter of a stretch, and from both of its ends.
+  // Stretches are at least one character apart, so a word of n characters has
+  // at most 2n + 1 starts.
   const auto starts = static_cast<std::uint32_t>((2 * std::min(letters, kMaxLetters)) + 1);
-  // From each start, it takes as many steps as the longest pattern has
-  // letters, and at each step it examines the edges of one state and the
-  // numbers of one pattern.
+  // A start has at most as many steps as the longest pattern has letters. Each
+  // step examines the edges of one state, and applies the numbers of at most
+  // one pattern, which has at most one more number than letters.
   return starts * deepest_ * (std::uint32_t{widest_} + deepest_ + 1U);
 }
 
@@ -170,17 +169,15 @@ std::size_t Hyphenator::Find(std::string_view word, std::span<std::uint8_t> plac
   if (status_ != HyphenStatus::kOk) {
     return 0;
   }
-  // A word with fewer bytes than the letters that a break needs around it
-  // has no places, whatever its characters are. That is half the words of a
-  // page, and Find() returns here for them before it reads any of them.
+  // Each letter has at least one byte, so this word has too few letters for a
+  // break.
   if (word.size() < std::size_t{leftMin_} + rightMin_) {
     return 0;
   }
-  // The word's characters, each as the letter it is.
   std::size_t letters = 0;
   for (std::size_t at = 0; at < word.size();) {
     if (letters == kMaxLetters) {
-      return 0;  // Too long a word to look at.
+      return 0;
     }
     const core::Character one = core::CharacterAt(word, at);
     std::uint8_t letter = kNoLetter;
@@ -193,7 +190,7 @@ std::size_t Hyphenator::Find(std::string_view word, std::span<std::uint8_t> plac
     at += one.bytes;
   }
 
-  // Each stretch of letters is a word of its own.
+  // Each stretch of letters is a separate word.
   std::size_t count = 0;
   for (std::size_t first = 0; first < letters;) {
     if (symbols_[first] == kNoLetter) {
@@ -216,9 +213,8 @@ std::size_t Hyphenator::FindIn(std::size_t first, std::size_t end, std::span<std
   if (length < std::size_t{leftMin_} + rightMin_) {
     return count;
   }
-  // The stretch with a mark at each end is `length + 2` symbols. A level
-  // belongs to the position before each of them, and one more to the
-  // position after the last.
+  // The symbols are the letters with kWordEnd at each end. There is a level for
+  // the position before each symbol, and one for the position after the last.
   const std::size_t symbols = length + 2;
   const auto symbolAt = [&](std::size_t n) noexcept {
     return n == 0 || n == length + 1 ? kWordEnd : symbols_[first + n - 1];
@@ -227,18 +223,15 @@ std::size_t Hyphenator::FindIn(std::size_t first, std::size_t end, std::span<std
 
   const std::size_t edgeCount = edges_.size() / kEdgeBytes;
   for (std::size_t from = 0; from < symbols; ++from) {
-    // Every pattern that begins here: follow the trie down for as long as
-    // the word has letters to follow.
+    // Follows the trie to apply every pattern that matches at `from`.
     std::size_t state = 0;
     const std::size_t reach = std::min<std::size_t>(symbols - from, deepest_);
     for (std::size_t step = 0; step < reach; ++step) {
       const std::uint8_t wanted = symbolAt(from + step);
-      // The edge taken on that letter: its bytes begin at `taken`.
+      // The offset in edges_ of the edge for `wanted`.
       bool found = false;
       std::size_t taken = 0;
       if (state == 0) {
-        // The first state, where every start begins and where there is an
-        // edge for nearly every letter: cached when the table was opened.
         ++work_;
         if (first_[wanted] != 0) {
           found = true;
@@ -273,8 +266,7 @@ std::size_t Hyphenator::FindIn(std::size_t first, std::size_t end, std::span<std
     }
   }
 
-  // A break may come where the level is odd, with enough letters on each
-  // side of it.
+  // A line may end where the level is odd.
   for (std::size_t before = leftMin_; before + rightMin_ <= length; ++before) {
     if ((levels[before + 1] & 1U) != 0 && count < places.size()) {
       places[count] = offsets_[first + before];
@@ -286,8 +278,8 @@ std::size_t Hyphenator::FindIn(std::size_t first, std::size_t end, std::span<std
 
 void Hyphenator::Apply(std::uint16_t value, std::size_t from, std::size_t length,
                        std::span<std::uint8_t> levels) noexcept {
-  // The hyphenator does not follow a table that points outside its values,
-  // or that assigns a pattern more numbers than the pattern has places.
+  // A damaged table may point outside its values, or give a pattern more
+  // numbers than any pattern has positions.
   const std::size_t at = value - 1U;
   if (at >= values_.size()) {
     return;

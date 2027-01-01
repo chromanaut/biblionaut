@@ -9,248 +9,113 @@
 #include "layout/hyphenator.h"
 #include "layout/line_breaker.h"
 
-// Laying out a paragraph's text in lines.
-//
-// The line breaker chooses where lines end, and sees a paragraph only as
-// widths. The setter sits between the breaker and the text. It accepts a
-// paragraph's text as it arrives and finds the words. It queries where each
-// word may be broken and how wide the word's pieces are, and passes all of
-// that to the breaker. For each line that the breaker passes back, it
-// reports which part of the paragraph's text is on the line.
-//
-// The text is UTF-8 and arrives in runs, each in a style: a number that
-// means something to the code that measures text and nothing to the setter.
-// A word may change style partway through. A character is in one style, the
-// style its first byte arrived in. Where a run ends partway through a
-// character, the setter puts the bytes that complete the character in that
-// style, whatever the next run's style is. Places in the text are counted in
-// bytes from the start of the paragraph, across all its runs.
-//
-// The setter queries a TextMeasure for how wide text is, in whatever unit the
-// lines' widths are in. Nothing here knows about fonts or pixels.
-//
-// How the setter treats the text:
-//
-//   - A space or a tab is a place where a line may end. Several in a row
-//     count as one space as wide as all of them together. The setter drops
-//     the spaces at the start of the paragraph and the spaces after a forced
-//     line end.
-//   - If the caller sets ParagraphSettings::keepsIndent, the spaces at the
-//     start of the paragraph, and the spaces after a line feed, indent the line
-//     by TextLine::indent. They are still on no line. docs/paragraph-setter.md
-//     states how wide a tab is, and how the setter limits an indentation.
-//   - A line feed is a forced line end. A carriage return is a space.
-//   - Everything else is words: any other character, including a no-break
-//     space, is part of the word it is in.
-//   - A line may end inside a word where the hyphenator allows a break, at a
-//     penalty, with a hyphen shown at the end of the line.
-//   - A soft hyphen (U+00AD), which the book puts in the text, is such a
-//     place as well. Except as that hyphen, it is never shown: it is on no
-//     line, and the setter does not measure it. A word that has soft hyphens
-//     is broken at them, and not where the hyphenator would have broken it.
-//   - A line may end after a hyphen or a dash written in a word (U+002D,
-//     U+2010, U+2012, U+2013, U+2014), with no penalty and nothing extra
-//     shown. It may not end there after the hyphens and dashes that come
-//     before the word's first other character, between two hyphens or
-//     dashes, between a hyphen-minus and a figure, or where a word joiner
-//     (U+2060) or U+FEFF follows immediately. Nor may it end there before
-//     punctuation that ends a sentence or closes a bracket or a quotation
-//     (. , ; : ! ? ) ] } > " ' and U+2019, U+201D, U+00BB), because no line
-//     may begin with that punctuation (a question mark after a dash, or the
-//     quotation mark that closes interrupted speech). A book puts a word
-//     joiner where no line may end, for example on either side of the dash
-//     between two years. A joiner prevents no other line end: a line may
-//     still end at a space beside it.
-//   - A line may end at a zero width space (U+200B) in the same way. The
-//     zero width space is on no line either.
-//   - The setter never breaks an address on the web or for e-mail with a
-//     hyphen shown, except at a soft hyphen that the book put in it, and it
-//     does not pass an address to the hyphenator. A line may end inside an
-//     address where the Chicago Manual of Style states that a URL or an e-mail
-//     address may be broken, at the penalty of a hyphen, with nothing extra
-//     shown: after a colon, but not inside "://", and after a double slash;
-//     before a single slash, a dot, a hyphen-minus, an underscore, a tilde,
-//     a question mark, a number sign, a percent sign, a comma or an at sign,
-//     so that the next line begins with that character and plainly
-//     continues the address; and before or after an equals sign or an
-//     ampersand. A line never ends at either end of the address: every break
-//     has part of the address on both sides, and a line ends before a
-//     character only if more of the address follows that character. An
-//     address begins after the brackets and quotation marks that open its
-//     word. It ends before the punctuation at the end of its word that
-//     closes a bracket or a quotation or ends a sentence
-//     (. , ; : ! ? ) ] } > " ' and U+2019, U+201D, U+00BB).
-//     A word is an address if it has "://" with a letter before it; if it
-//     begins with "www." followed by a letter or a figure; if it has an @
-//     with a letter or a figure on either side and, after the @, a dot
-//     followed by a letter; or if it is a domain name, from its start to its
-//     end or to a slash. A domain name is a sequence of labels of letters,
-//     figures and hyphens, with a dot between each two. Its next-to-last
-//     label is two bytes or longer, and its last label is two to six
-//     letters, either all lowercase or all uppercase. Letters and figures
-//     are ASCII ones, and everywhere but in the last label, either case is
-//     allowed. Brackets and quotation marks may open the word before an
-//     address that has to be at the word's start. Punctuation that contains
-//     no letter or figure may follow a domain name, including a period that
-//     ends a sentence. When the setter splits a run of bytes too long to be
-//     one word into parts, a later part is an address if the part before it
-//     was. The same rule decides whether a line may end where the later part
-//     begins, using the last bytes of the part before.
-//   - Where a stretch with nowhere to end a line is wider than the
-//     paragraph's narrowest line, a line may end between any two of its
-//     characters, as a last resort. The setter then fills the lines that the
-//     stretch runs over as it fills lines of words. It does the same where a
-//     word may be broken and the narrowest line has no room for the hyphen:
-//     a line may end there without one. So no line is too wide unless one
-//     character is wider than a line.
-//
-// Bytes that are not UTF-8 are part of their word, and the setter passes
-// them to the measure unchanged.
-//
-// An inline picture reaches the setter as a byte of text in a style that stands
-// for the picture (PictureStyle(), below), which the measure counts as the
-// picture's width. The setter treats that style as any other: a picture beside
-// letters is part of their word, and a line ends beside it only where a line
-// could end beside a letter.
-//
-// The setter does not know the line-breaking rules of scripts that are written
-// without spaces between words. It does not justify a line either, but reports
-// how many places between words the line has (TextLine::spaces) for the code
-// that does.
-//
-// Its memory is the caller's: the breaker's nodes, and a 4-byte record for
-// each of the paragraph's items that is not yet on a line passed to the
-// sink. When the records run out, the setter calls the breaker's Settle() to
-// emit lines early. If that frees no records, because one line holds more
-// items than there are records, the setter ends the line at the current
-// point in the text, as it ends a line at a forced line end.
-//
-// No call does much work, whatever the text. Each call looks at no more than
-// a word's worth of bytes, passes the hyphenator one word at most, has the
-// measure read no more than a word's worth of bytes, and passes the
-// breaker one item at most, which may make the breaker emit lines:
-// MostWorkFor(). So a paragraph takes many calls, and AddText() need not
-// accept all the text it is offered.
-
 namespace bn::layout {
 
-// How wide text is.
+// Measures text for ParagraphSetter, in any unit. docs/paragraph-setter.md
+// (Measuring) explains why Measure() returns three widths for each piece.
 class TextMeasure {
  public:
-  // Optional lookahead for batching measurements. The caller still
-  // submits every word to Measure and can end the page before this text.
+  // Announces text that the caller may measure soon, so that an implementation
+  // can prepare its measurements in batches. The caller still passes every word
+  // that it measures to Measure(), and may never measure this text.
   virtual void Prefetch(std::string_view, std::uint16_t) noexcept {}
 
-  // Measures a stretch of text in one style: a word, or the part of a word
-  // that is in that style. `ends` holds where the stretch is cut into
-  // pieces: for each piece, in order, how many bytes of the stretch come
-  // before the piece's end, so the last is the whole stretch. The measure
-  // writes the width of each piece into `widths`, how much a hyphen shown
-  // after each piece adds into `hyphens`, and how much ending a line after
-  // each piece with nothing shown adds into `lineEnds`. The first two are as
-  // long as `ends`; `lineEnds` is too, or empty where the caller needs none.
+  // Measures `text`, a word or a part of a word in one style, in pieces. `ends`
+  // contains the offset of the end of each piece, in order, and the last is the
+  // size of `text`. No piece ends inside a UTF-8 character. For each piece,
+  // Measure() writes:
   //
-  // The setter adds up the widths of the pieces that are on one line. A
-  // stretch need not be as wide in two parts on two lines as it is whole: a
-  // measure may move two letters closer together, or draw two letters as one
-  // glyph, and can do neither with a line end between them. So the widths
-  // must be those of the text from each cut onward: the widths of the pieces
-  // from any one piece to the last add up to the width of the stretch from
-  // that piece on, laid out by itself, which from the first piece is the
-  // whole stretch. A piece's value in `hyphens` is how much wider a line
-  // that ends after the piece, with a hyphen shown, is than the widths of the
-  // pieces on it: the hyphen, plus whatever the text before the cut gains or
-  // loses by being laid out with a hyphen after it instead of the text that
-  // follows. A piece's value in `lineEnds` is the same for a line that ends
-  // after the piece with nothing shown, as one may after a dash or inside an
-  // address: whatever the text before the cut gains by being laid out with
-  // nothing after it instead of the text that follows. It is never below
-  // zero, so where the text would lose width, the setter counts such a line
-  // as a little wider than it is drawn, and never as narrower. The value is 0
-  // for the last piece. Every cut comes before the first byte of a character,
-  // if the text is UTF-8.
+  //   - `widths`: the width of the piece. The widths of any piece and all the
+  //     pieces after it must add up to the width of their text by itself.
+  //   - `hyphens`: how much wider a line is than the pieces on it if the line
+  //     ends after this piece with a hyphen. This is the hyphen's width, plus
+  //     any change in the width of the text before the hyphen.
+  //   - `lineEnds`: how much wider the line is if it ends after this piece
+  //     without a hyphen. The value is 0 if the line would be narrower than its
+  //     pieces, and for the last piece.
+  //
+  // `widths` and `hyphens` are as long as `ends`. `lineEnds` is as long or
+  // empty.
   virtual void Measure(std::string_view text, std::uint16_t style, std::span<const std::uint8_t> ends,
                        std::span<std::uint16_t> widths, std::span<std::uint16_t> hyphens,
                        std::span<std::uint16_t> lineEnds) noexcept = 0;
-  // Measures as above, for a caller that needs no `lineEnds`.
+  // The same without `lineEnds`.
   void Measure(std::string_view text, std::uint16_t style, std::span<const std::uint8_t> ends,
                std::span<std::uint16_t> widths, std::span<std::uint16_t> hyphens) noexcept {
     Measure(text, style, ends, widths, hyphens, {});
   }
-  // How wide a space between two words is.
+  // Returns the width of a space between two words.
   virtual std::uint16_t SpaceWidth(std::uint16_t style) noexcept = 0;
 
  protected:
   ~TextMeasure() = default;  // Never destroyed through the interface.
 };
 
-// The style numbers from kPictureStyle up stand for an inline picture, and
-// each carries the picture's width in the measure's unit: no more than
-// kWidestPicture. In such a style, a measure counts every byte that does
-// not continue a character as a picture that wide, and a byte that continues
-// one as no width; a hyphen shown after a picture, or a line's end after it,
-// adds nothing; and a space is as wide as in style 0. A measure's own styles
-// are numbered below kPictureStyle.
+// A style of kPictureStyle or more represents an inline picture, and contains
+// the picture's width in the measure's unit. A measure must use lower numbers
+// for its own styles, and must treat a picture style as follows:
+//
+//   - Each byte is as wide as the picture, except a UTF-8 continuation byte,
+//     which has no width.
+//   - A hyphen or a line end after the picture adds nothing.
+//   - A space is as wide as in style 0.
 inline constexpr std::uint16_t kPictureStyle = 0x8000;
 inline constexpr std::uint16_t kWidestPicture = 0x7FFF;
 
-// Whether `style` stands for a picture.
+// Returns whether `style` represents a picture.
 constexpr bool IsPictureStyle(std::uint16_t style) noexcept { return style >= kPictureStyle; }
-// The style that stands for a picture `width` wide, or kWidestPicture wide
-// where it is wider.
+// Returns the style for a picture of this width, or of kWidestPicture if it is
+// wider.
 constexpr std::uint16_t PictureStyle(std::uint16_t width) noexcept {
   return static_cast<std::uint16_t>(kPictureStyle | (width < kWidestPicture ? width : kWidestPicture));
 }
-// The width that a style stands for: 0 for a style that is not a picture's.
+// Returns the width of the picture that a style represents, or 0 for another
+// style.
 constexpr std::uint16_t PictureWidth(std::uint16_t style) noexcept {
   return IsPictureStyle(style) ? static_cast<std::uint16_t>(style - kPictureStyle) : std::uint16_t{0};
 }
 
-// One line of a paragraph, as text.
+// One line of a paragraph. Offsets are in bytes from the start of the
+// paragraph's text, across all its runs.
 struct TextLine {
-  // The text on the line: from `begin` bytes into the paragraph up to, but
-  // not including, `end`. It begins with the first character of its first
-  // word and ends with the last character of its last word, so whatever the
-  // line ended at (a space, a line feed, a soft hyphen) is not on it. A soft
-  // hyphen or a zero width space inside the line is among its bytes, and the
-  // code that draws the line must not show it. An empty line, which two line
-  // feeds in a row make, has `begin` equal to `end`.
+  // The text on the line is [begin, end), from the first character of its first
+  // word to the last character of its last word. It can contain soft hyphens
+  // and zero width spaces, which the code that draws the line must not show. In
+  // an empty line, `begin` equals `end`.
   std::uint32_t begin = 0;
   std::uint32_t end = 0;
-  // How wide the line's contents are, as the measure reports: its words, the
-  // spaces between them, and the hyphen if one is shown, as wide as the
-  // measure reported a hyphen to be at that place. It does not include the
-  // indentation.
+  // The width of the line's words and spaces, and of what the measure adds for
+  // the line's end, such as a hyphen. It does not include `indent`.
   std::uint32_t width = 0;
-  // Which line of the paragraph: 0 for the first.
+  // The number of the line in the paragraph, from 0.
   std::uint32_t number = 0;
-  // How many places between words the line has: the places where it can be
-  // stretched to make it as wide as the others. A run of spaces counts as one.
+  // The number of gaps between words, which can be widened to justify the line.
+  // Several spaces in a row count as one gap.
   std::uint16_t spaces = 0;
-  // A hyphen is shown after the last character: the line ends where the
-  // hyphenator, or a soft hyphen, allowed the word to be broken.
+  // Whether the line shows a hyphen that is not in its text, because it ends at
+  // a hyphenation point or a soft hyphen.
   bool hyphen = false;
-  // It ends with the paragraph or at a forced line end.
-  // Such a line is not justified to the full width when the others are.
+  // Whether the line ends at a forced line end or at the end of a paragraph
+  // that does not continue (ParagraphSetter::Finish()). Do not justify such a
+  // line.
   bool last = false;
-  // It is wider than the line allows.
+  // Whether the line is wider than allowed.
   bool overfull = false;
-  // It ends inside a word, with no hyphen shown, because the word was too wide
-  // for the paragraph's narrowest line and had no better place to end a line
-  // there: the reader sees a word or a number in two pieces. A line that ends
-  // beside a picture, or beside a character of a script whose lines may end
-  // between any two characters, such as Chinese or Thai, cuts no word.
+  // Whether the line ends inside a word or a number without a hyphen, because
+  // the text was too wide. It is false beside a picture, and beside a character
+  // of a script such as Chinese or Thai (docs/paragraph-setter.md, Stretches
+  // that are too wide).
   bool cut = false;
-  // The distance from the line's start to its text, or 0 if the paragraph does
-  // not keep its indentation (ParagraphSettings::keepsIndent). It can be less
-  // than the width of the spaces there (ParagraphSetter::kIndentShare).
+  // The distance from the start of the line to its text
+  // (ParagraphSettings::keepsIndent). It can be less than the width of the
+  // spaces there.
   std::uint16_t indent = 0;
 };
 
 // Receives a paragraph's lines as the setter emits them.
 class TextLineSink {
  public:
-  // Called for each line, in order. It must not call the setter.
+  // Receives the next line. It must not call the setter.
   virtual void OnLine(const TextLine& line) noexcept = 0;
 
  protected:
@@ -261,269 +126,261 @@ class TextLineSink {
 enum class ParagraphStatus : std::uint8_t {
   kOk = 0,
   kNotStarted,  // Begin() has not been called, or the paragraph is finished.
-  kNoMemory,    // Fewer nodes than the breaker works with, or fewer records than kMinRecords.
+  kNoMemory,    // There are too few nodes (LineBreaker::kMinNodes) or records (kMinRecords).
   kBadWidths,   // The breaker rejected the lines' widths.
 };
 
-// The name of a status, for diagnostics: "ok", "not started", ...
+// Returns the name of a status, for diagnostics: "ok", "not started", ...
 const char* ParagraphStatusName(ParagraphStatus status) noexcept;
 
-// The settings that a paragraph is laid out with.
+// The settings for one paragraph.
 struct ParagraphSettings {
-  // How wide its lines may be.
+  // The maximum widths of the lines.
   LineWidths widths;
-  // What it costs to end a line inside a word with a hyphen, or inside an
-  // address. A line costs the square of the space left on it, so this is the
-  // square of the gap at the end of a line that is as bad as a hyphen. With
-  // 0, the breaker breaks a word wherever that leaves the lines more even.
-  // The larger the penalty, the wider a gap the breaker leaves rather than
-  // break a word.
+  // The additional cost of a line that ends with a hyphen, or inside an
+  // address. To make a hyphen cost as much as a gap of a certain width at the
+  // end of a line, use the square of that width.
   std::uint32_t hyphenPenalty = 0;
-  // What lines cost more where they end with hyphens in a row, or where the
-  // line before a last line ends with a hyphen. Only a break where the setter
-  // shows a hyphen counts: one that the hyphenator allows, or a soft hyphen.
+  // The additional costs of hyphens in a row and of a hyphen before a last
+  // line. They apply only to lines with TextLine::hyphen.
   HyphenCosts hyphenCosts;
-  // Whether the spaces that begin the paragraph, or follow a line feed, indent
+  // Whether spaces at the start of the paragraph or after a line feed indent
   // the line (TextLine::indent). Otherwise the setter drops them.
   bool keepsIndent = false;
 };
 
-// Lays out one paragraph after another.
+// Lays out a paragraph's text in lines: finds the words, their hyphenation
+// points, and their widths, and passes them to a LineBreaker.
+// docs/paragraph-setter.md explains where a line may end.
+//
+// The text is UTF-8, in runs that each have a style. A style is a number that
+// the setter passes to the TextMeasure. Only a picture style (kPictureStyle)
+// has a meaning for the setter. Invalid UTF-8 is part of a word, and the setter
+// passes it to the measure unchanged.
+//
+// For each paragraph, call Begin(), then AddText() until it has accepted all
+// the text, and then Finish() until it returns true. Each call does a limited
+// amount of work (MostWorkFor()). Any of them except Begin() can emit lines.
+//
+// The caller provides the memory. A paragraph can have any length, but if the
+// memory runs out, the setter emits lines early, and they may be less even.
 //
 // Used by one task.
 class ParagraphSetter final : private LineSink {
  public:
-  // What the setter stores about an item until it emits the line that the
-  // item is on. Only the setter uses it: the caller only provides an
-  // array of them.
+  // The data of one of the breaker's items, which the setter keeps until it
+  // emits the item's line. The caller provides an array, and only the setter
+  // uses its contents.
   struct Record {
     std::uint32_t value = 0;
   };
 
-  // kMinRecords is the fewest records the setter works with, and
-  // kUsualRecords a sensible number to use with LineBreaker::kUsualNodes:
-  // each place where a line could end uses two items or more, the place
-  // itself and what lies between it and the place before.
+  // The fewest records that the setter accepts, and a good number to use with
+  // LineBreaker::kUsualNodes. The setter needs more records than nodes, because
+  // each place where a line could end comes with at least one box.
   static constexpr std::size_t kMinRecords = 64;
   static constexpr std::size_t kUsualRecords = 768;
-  // The most bytes of a word that the setter handles as one word. It splits
-  // a longer run of bytes with no space in it into parts of this many bytes.
-  // It passes none of the parts to the hyphenator, and a line may end
-  // between any two of their characters as a last resort. (The setter first
-  // finishes a character that is in progress at this many bytes.) It equals
-  // the most bytes that the hyphenator's longest word can have.
+  // The most bytes in a word: enough for the longest word that the hyphenator
+  // accepts, with four bytes for each letter. The setter splits a longer word
+  // into parts. Each part ends at the first character boundary at or after this
+  // size.
   static constexpr std::size_t kMaxWordBytes = 4 * Hyphenator::kMaxLetters;
-  // The most styles one word may be in. The setter splits a word in more
-  // styles into parts, as it splits a word that is too long.
+  // The most stretches of one style in a word. A style that occurs again counts
+  // again. The setter also splits a word with more stretches.
   static constexpr std::size_t kMaxStyles = 8;
-  // The most text a paragraph may have, in bytes. The setter drops any text
-  // after that.
+  // The most bytes in a paragraph. The setter drops the rest of the text.
   static constexpr std::uint32_t kMaxText = (1U << 29U) - 1U;
-  // The cost of ending a line at a place made as a last resort: more than
-  // the square of any gap on a line 4,000 wide.
+  // The penalty of a line end between two characters of a stretch that is too
+  // wide. It is more than the square of a gap of 4,000.
   static constexpr std::uint32_t kLastResortPenalty = 1U << 24U;
-  // The distance between the tab stops of an indentation, in spaces: the
-  // default of CSS's `tab-size`.
+  // The distance between the tab stops in an indentation, in spaces. This is
+  // the default of CSS's `tab-size`.
   static constexpr std::uint32_t kTabStop = 8;
-  // An indentation is at most 1/kIndentShare of the paragraph's narrowest line,
-  // so that a deeply indented line still has room for its text.
+  // An indentation is at most 1/kIndentShare of the paragraph's narrowest line.
   static constexpr std::uint32_t kIndentShare = 2;
 
-  // Whether the setter treats `ch` as a space between words: a space, a tab
-  // or a carriage return. No line begins with one. Code that passes a line's
-  // text to something else, such as LinePlacer, uses this to agree with the
-  // setter.
+  // Returns whether the setter treats `ch` as a space between words. Code that
+  // reads a line's text, such as LinePlacer, must use the same rule.
   static constexpr bool IsSpace(char ch) noexcept { return ch == ' ' || ch == '\t' || ch == '\r'; }
 
-  // The most work one call does with `records` records, whatever the text.
-  // Work is counted in bytes of text looked at, bytes passed to the measure,
-  // and records visited for the lines that the setter emits. A call
-  // looks at a word's worth of bytes twice at most and has the measure read
-  // as many bytes once. It visits no more records than there are.
+  // Returns the most work that one call can do with `records` records, for any
+  // text. Work is the number of bytes that the setter reads, bytes that it
+  // passes to the measure, and records that it reads to emit lines. A call
+  // reads a word at most twice, and passes it to the measure at most once.
   //
-  // This does not count the work of the hyphenator and the breaker, which
-  // bound their own work: a call passes the hyphenator one word at most,
-  // and either passes the breaker one item at most or has it settle lines once.
+  // The work of the hyphenator and the breaker is not included. A call passes
+  // at most one word to the hyphenator, and at most one item to the breaker, or
+  // makes the breaker settle lines once.
   static constexpr std::uint32_t MostWorkFor(std::size_t records) noexcept {
     return static_cast<std::uint32_t>((3 * kWordBufferBytes) + records);
   }
 
-  // `nodes` is the breaker's working memory and `records` is the setter's.
-  // The caller provides both.
+  // `nodes` is the working memory of the breaker, and `records` that of the
+  // setter. Both must outlast this object.
   ParagraphSetter(std::span<LineBreaker::Node> nodes, std::span<Record> records) noexcept;
 
   ParagraphSetter(const ParagraphSetter&) = delete;
   ParagraphSetter& operator=(const ParagraphSetter&) = delete;
   ~ParagraphSetter() = default;
 
-  // Starts a paragraph. The setter measures its text with `measure` and
-  // passes its lines to `sink`. Both must stay alive until Finish() has
-  // returned true. The setter abandons a paragraph that was in progress. The
-  // hyphenator in use stays in use.
+  // Starts a paragraph, and discards an unfinished one. `measure` and `sink`
+  // must exist until Finish() returns true. The setter keeps the hyphenator
+  // from UseHyphenator().
   [[nodiscard]] ParagraphStatus Begin(const ParagraphSettings& settings, TextMeasure& measure,
                                       TextLineSink& sink) noexcept;
 
-  // The hyphenator for the words that end from now on: null for none. It
-  // may be changed in the middle of a paragraph, where the text changes
-  // language. It must stay alive while it is in use.
+  // Sets the hyphenator for the words that end after this call, or null for
+  // none. Call this inside a paragraph if the language changes. The hyphenator
+  // must exist until the setter no longer uses it.
   void UseHyphenator(Hyphenator* hyphenator) noexcept { hyphenator_ = hyphenator; }
 
-  // Passes the paragraph more text, in the style `style`. Returns how many
-  // bytes of it the setter accepted, from its start. The caller must offer
-  // the rest again. The setter may accept none, when it has work left over
-  // from text it accepted before. It has accepted everything after a number
-  // of calls that depends only on how much text there is. With no paragraph
-  // begun, it accepts everything it is offered and does nothing with it.
+  // Adds text in one style. Returns how many bytes the setter accepted. The
+  // caller must pass the other bytes again. The result can be 0 while the
+  // setter still works on earlier text. If no paragraph is in progress, the
+  // setter ignores the text and returns its size.
   [[nodiscard]] std::size_t AddText(std::string_view text, std::uint16_t style) noexcept;
 
-  // Ends the line at the current point in the text, as a line feed in the
-  // text does, but without adding a byte to the text. Returns true when the
-  // line is ended, and false if the caller must call again. At the start of a
-  // line, it ends an empty line, as a second line feed in a row does.
+  // Ends the line, as a line feed does, but adds nothing to the text. Returns
+  // false if the caller must call it again. At the start of a line, this
+  // creates an empty line.
   [[nodiscard]] bool EndLine() noexcept;
-  // Whether nothing but spaces has come since the paragraph began or a line
-  // was ended, so that EndLine() would end an empty line. True with no
-  // paragraph begun.
+  // Returns whether only spaces follow the last line end or the start of the
+  // paragraph, so that EndLine() would create an empty line. Returns true if no
+  // paragraph is in progress.
   bool AtLineStart() const noexcept { return status_ != ParagraphStatus::kOk || (lineStart_ && wordSize_ == 0); }
 
-  // Leading spaces leave the first line free. A line feed counts even
-  // before the breaker has returned the line it ends.
+  // Returns whether the paragraph has only spaces so far. A line end makes this
+  // false, even if the setter has not emitted the line yet.
   bool AtParagraphStart() const noexcept { return AtLineStart() && breaker_.Items() == 0; }
 
-  // Ends the paragraph and emits every line not yet emitted. Returns true
-  // when the paragraph is finished, and false if the caller must call again.
-  // Pass `goesOn` when the paragraph continues after this text, to be laid
-  // out separately (LineBreaker::Finish()): the breaker then chooses its last
-  // line and emits it as it does any other line, and does not mark it last.
+  // Ends the paragraph, and emits the remaining lines. Returns false if the
+  // caller must call it again. Set `goesOn` if this text is only a part of a
+  // longer paragraph, so that its final line is not a last line
+  // (LineBreaker::Finish()).
   [[nodiscard]] bool Finish(bool goesOn = false) noexcept;
 
   ParagraphStatus Status() const noexcept { return status_; }
-  // How many bytes of the paragraph's text the setter has accepted so far.
+  // Returns how many bytes of text the setter has accepted for this paragraph.
   std::uint32_t Text() const noexcept { return at_; }
-  // How many lines of this paragraph the setter has emitted.
+  // Returns the number of lines of this paragraph that the setter has emitted.
   std::uint32_t Lines() const noexcept { return breaker_.Lines(); }
-  // How many of them the setter ended at the current point in the text
-  // because the records ran out.
+  // Returns how many lines the setter ended only because one line used all the
+  // records.
   std::uint32_t LinesCutShort() const noexcept { return linesCutShort_; }
-  // How many places to end a line the setter made as a last resort, whether
-  // or not a line ended at them.
+  // Returns how many breaks with kLastResortPenalty the setter added. A line
+  // need not end at any of them.
   std::uint32_t LastResortCuts() const noexcept { return lastResortCuts_; }
-  // How many words the setter passed to the hyphenator.
+  // Returns how many words the setter passed to the hyphenator.
   std::uint32_t WordsAsked() const noexcept { return wordsAsked_; }
-  // The most work one call has done on this paragraph, counted as
-  // MostWorkFor() counts it, and never more than MostWorkFor() returns.
+  // Returns the most work that one call has done on this paragraph
+  // (MostWorkFor()).
   std::uint32_t MostWork() const noexcept { return mostWork_; }
-  // The breaker, for what it reports about the paragraph: how many nodes it
-  // used, and how many lines it emitted early or found too wide.
+  // Returns the breaker, for its figures about the paragraph.
   const LineBreaker& Breaker() const noexcept { return breaker_; }
 
  private:
-  // Room for a word, plus the rest of the character that was in progress
-  // when the word reached kMaxWordBytes.
+  // A word, and the rest of a character that begins before kMaxWordBytes.
   static constexpr std::size_t kWordBufferBytes = kMaxWordBytes + 3;
-  // The most pieces of a word that the setter measures and holds at once. It
-  // processes a word with more pieces this many at a time.
+  // The most pieces of a word that the setter measures at once. It handles a
+  // word with more pieces in several steps.
   static constexpr std::size_t kMaxPieces = 64;
 
-  // What follows a piece of a word.
+  // The kind of place after a piece of a word.
   enum class After : std::uint8_t {
-    kNothing,     // The next piece, or the end of the word: no line ends here.
-    kHyphen,      // A line may end here, at a penalty, and shows a hyphen if it does.
-    kFree,        // A line may end here with no penalty and nothing extra shown.
-    kAddress,     // A line may end here at a hyphen's penalty, with nothing extra shown.
-    kLastResort,  // A line may end here if there is no other choice.
+    kNothing,     // No line may end here. The style changes, or the word ends.
+    kHyphen,      // A line that ends here shows a hyphen, at the hyphen penalty.
+    kFree,        // A line may end here without a penalty.
+    kAddress,     // A line may end here, without a hyphen but at the hyphen penalty.
+    kLastResort,  // A line may end here at kLastResortPenalty.
   };
 
-  // The kind of item that a record is for. A kIndent record holds the width of
-  // an indentation instead of a place in the text. The breaker receives the
-  // indentation as a box, and the next item is always a box of the line's first
-  // word.
+  // The kind of item that a record describes. kCut is a break at which a line
+  // would cut a word (TextLine::cut). A kIndent record contains the width of an
+  // indentation instead of an offset in the text. An indentation is a box for
+  // the breaker, and the next item is always a box of the line's first word.
   enum class Kind : std::uint8_t { kBox = 0, kSpace = 1, kHyphen = 2, kOther = 3, kCut = 4, kIndent = 5 };
 
-  // What the setter does when the records have run out, one step per call.
+  // The steps of Ready() when the records have run out, one in each call.
   enum class Room : std::uint8_t { kSettle, kEndLine, kGiveOut };
 
-  // One piece of a word: bytes `begin` up to `end` of it.
+  // A piece of the current word: its bytes [begin, end), and its measurements
+  // (TextMeasure::Measure()).
   struct Piece {
     std::uint8_t begin = 0;
     std::uint8_t end = 0;
     After after = After::kNothing;
     std::uint16_t width = 0;
-    std::uint16_t hyphen = 0;   // How much a hyphen shown after it adds.
-    std::uint16_t lineEnd = 0;  // How much ending a line after it, with nothing shown, adds.
+    std::uint16_t hyphen = 0;
+    std::uint16_t lineEnd = 0;
   };
 
   void OnLine(const Line& line) noexcept override;
 
-  // Does one step of the work left over from text already accepted. Returns
-  // false if there was none.
+  // Does one step of the work on a complete word. Returns false if there is
+  // none.
   bool Step() noexcept;
-  // Called when a call that did work ends: records its work if it is the
-  // most so far.
+  // Updates mostWork_ at the end of a call.
   void CallDone() noexcept;
-  // Accepts bytes from the front of `text` until a word is complete or a
-  // line has ended, and returns how many.
+  // Accepts bytes from `text` until a word is complete or a line ends. Returns
+  // how many.
   std::size_t Gather(std::string_view text, std::uint16_t style) noexcept;
-  // Marks the current word complete: nothing more is added to it. `cut` is
-  // true if that is because it could hold no more, and not because it ended.
+  // Marks the current word as complete. `cut` is whether the word has reached a
+  // limit and its next part follows.
   void WordIsWhole(bool cut) noexcept;
-  // Scans the current word to find whether it is an address, and passes it
-  // to the hyphenator if it is a word to hyphenate.
+  // Determines whether the current word is an address, and passes the word to
+  // the hyphenator if it may be hyphenated.
   void AskHyphenator() noexcept;
   // Finds and measures the next pieces of the current word.
   void PreparePieces() noexcept;
-  // Where the piece that begins at byte `from` of the word ends, where the
-  // next begins, and what comes between.
+  // Finds the end of the piece that begins at byte `from` of the word, the
+  // start of the next piece, and the kind of place between them.
   void NextCut(std::size_t from, std::size_t& end, std::size_t& next, After& after) noexcept;
-  // Whether the current word is an address in which a line may end before
-  // its byte `at`, by the Chicago Manual of Style's rule (see above).
+  // Returns whether the current word is an address in which a line may end
+  // before byte `at` (docs/paragraph-setter.md, Addresses).
   bool AddressBreakAt(std::size_t at) const noexcept;
-  // Has the measure write the widths of pieces `first` up to `end`, which
-  // form one stretch of the word in one style.
+  // Measures the pieces [first, end), which must be adjacent and in one style.
   void MeasurePieces(std::size_t first, std::size_t end) noexcept;
-  // Passes the breaker the next item of the current word, if there is one.
+  // Adds the next item of the current word to the breaker.
   void FeedWord() noexcept;
-  // Passes the breaker the first character of `piece`, or a place to end a
-  // line before it if it is wider than `room` and anything has come since
-  // the latest such place.
+  // Adds the first character of `piece` to the breaker, or only a break if the
+  // character is wider than `room` and a box of text follows the latest break.
   void FeedCharacterOf(Piece& piece, std::uint32_t room) noexcept;
-  // Measures the first character of `piece` together with the combining marks
-  // after it, and writes the width into `width`. Returns the offset in the word
-  // at which they end.
+  // Measures the first character of `piece` with its combining marks, and sets
+  // `width`. Returns the offset in the word at which they end.
   std::size_t MeasureCharacterOf(const Piece& piece, std::uint16_t& width) noexcept;
-  // Returns the width that an indentation must leave for the current word, the
-  // first word of its line. This is the first of these widths that fits on the
-  // narrowest line:
+  // Returns the width that an indentation must leave for the current word, which
+  // is the first word of its line. This is the first of these widths that fits
+  // on the narrowest line:
   //   - the word, or only its text before the first free break (After::kFree);
   //   - the text before its first break of any kind;
   //   - its first piece.
-  // If none of them fits, or if the setter passes the word on a character at a
-  // time, the width is at least that of the first character. The function
-  // examines only the pieces in pieces_.
+  // If none of them fits, or if the setter has split the word, the result is at
+  // least the width of the first character. The function considers only the
+  // pieces in pieces_.
   std::uint32_t FirstWordNeeds() noexcept;
-  // The style of byte `at` of the current word.
+  // Returns the style of byte `at` of the current word.
   std::uint16_t StyleAt(std::size_t at) const noexcept;
-  // Whether a line that ends before byte `at` of the current word cuts a word
-  // (TextLine::cut).
+  // Returns whether a line that ends before byte `at` of the current word cuts
+  // a word (TextLine::cut).
   bool CutsWordAt(std::size_t at) const noexcept;
-  // Whether the character that begins at byte `at` of the current word, and
-  // whether the one that ends before it, is a picture or belongs to a script
-  // whose lines may end between any two characters: a line that ends on either
-  // side of such a character cuts no word.
+  // Return whether a character is a picture or belongs to a script in
+  // kBlocksWithoutSpaces. LinesEndFreelyAt() examines the character that begins
+  // at byte `at` of the current word, and LinesEndFreelyBefore() the character
+  // that ends there. A line that ends beside such a character cuts no word.
   bool LinesEndFreelyAt(std::size_t at) const noexcept;
   bool LinesEndFreelyBefore(std::size_t at) const noexcept;
-  // Whether there is a record free for one more item, with one to spare. If
-  // not, does one step of making room and returns false.
+  // Returns whether there are free records for one more item and for a line end
+  // after it. If not, does one step to free records, and returns false.
   bool Ready() noexcept;
 
+  // The Give functions add one item to the breaker, and its record. `at` is the
+  // item's offset in the text.
   void GiveBox(std::uint16_t width, std::uint32_t at, std::uint32_t endAt) noexcept;
   void GiveSpace() noexcept;
-  // Passes the breaker the line's indentation, limited by kIndentShare and by
+  // Adds the line's indentation, within the limits of kIndentShare and
   // FirstWordNeeds().
   void GiveIndent() noexcept;
-  // `hyphen` is how much a hyphen shown there adds, for a place that shows one,
-  // and `lineEnd` how much ending a line there adds, for a place that shows
-  // nothing.
+  // `hyphen` and `lineEnd` are the values of the piece before the break.
   void GiveBreak(After after, std::uint16_t hyphen, std::uint16_t lineEnd, std::uint32_t at) noexcept;
   void GiveLineEnd(std::uint32_t at) noexcept;
   void Remember(Kind kind, std::uint32_t at) noexcept;
@@ -546,63 +403,61 @@ class ParagraphSetter final : private LineSink {
   std::uint32_t lastResortCuts_ = 0;
   std::uint32_t wordsAsked_ = 0;
 
-  // The state of the paragraph, as far as the setter has passed it to the
-  // breaker.
-  std::uint32_t run_ = 0;      // The width of what has come since the latest place a line could end.
-  std::uint32_t boxEnd_ = 0;   // Where in the text the latest box ends.
-  bool afterBox_ = false;      // The latest item was a box.
-  bool lineStart_ = true;      // Nothing has come since the paragraph began or a line was ended.
-  bool boxOnLine_ = false;     // A box has come since then.
+  // The state of the paragraph after the latest item for the breaker.
+  std::uint32_t run_ = 0;      // The width since the latest place where a line could end.
+  std::uint32_t boxEnd_ = 0;   // The offset in the text at which the latest box ends.
+  bool afterBox_ = false;      // Whether the latest item is a box of text.
+  bool lineStart_ = true;      // Whether no box of text follows the start or the latest line end.
+  bool boxOnLine_ = false;     // The opposite of lineStart_.
   bool keepsIndent_ = false;   // ParagraphSettings::keepsIndent.
-  bool indenting_ = false;     // Spaces at the start of the current line indent it.
-  std::uint32_t indent_ = 0;   // The indentation's width so far, or 0 once the breaker has it.
-  Room room_ = Room::kSettle;  // The next step, if the records run out.
+  bool indenting_ = false;     // Whether spaces at the start of the current line indent it.
+  std::uint32_t indent_ = 0;   // The width of the indentation so far, or 0 after GiveIndent().
+  Room room_ = Room::kSettle;  // The next step of Ready() if the records run out.
 
-  // Spaces that the setter has accepted and not yet passed to the breaker.
-  // They form one item, which the setter passes only once a word follows them.
+  // Spaces that the breaker does not have yet. The setter adds them as one item
+  // when a word follows.
   bool spaceWaiting_ = false;
   std::uint32_t spaceWidth_ = 0;
 
   // The current word.
   std::array<char, kWordBufferBytes> word_{};
   std::size_t wordSize_ = 0;
-  std::uint32_t wordAt_ = 0;  // Where in the text it begins.
-  bool wordWhole_ = false;    // It is complete: nothing more will be added to it.
-  bool wordCut_ = false;      // It is complete only because it could hold no more.
-  bool wordGoesOn_ = false;   // It is what follows such a cut: part of a longer run.
-  bool wordAsked_ = false;    // AskHyphenator() has run on it.
-  bool letterSeen_ = false;   // It has had a character that is neither a hyphen nor a dash.
-  bool address_ = false;      // It is an address, or the rest of one that was cut.
-  bool breakFirst_ = false;   // It is the rest of an address, and a line may end before it.
-  // Where the address begins and ends in the word: after what opens the
-  // word, and before the punctuation that ends a sentence after it. The end
-  // is past the word's end if more of the run follows.
+  std::uint32_t wordAt_ = 0;  // The offset in the text at which it begins.
+  bool wordWhole_ = false;    // Whether it is complete.
+  bool wordCut_ = false;      // Whether it is a part of a split word, and another part follows.
+  bool wordGoesOn_ = false;   // Whether it is a later part of a split word.
+  bool wordAsked_ = false;    // Whether AskHyphenator() has run.
+  bool letterSeen_ = false;   // Whether NextCut() has passed a character that is not a hyphen or a dash.
+  bool address_ = false;      // Whether it is an address or a later part of one.
+  bool breakFirst_ = false;   // Whether it is a later part of an address, and a line may end before it.
+  // The range of the address in the word, without the punctuation around it. If
+  // another part follows, the end is past the end of the word.
   std::size_t addressStart_ = 0;
   std::size_t addressEnd_ = 0;
-  // The last two bytes of the part before, if the word is the rest of a run
-  // cut into parts.
+  // The last two bytes of the previous part of a split word.
   char partLast_ = 0;
   char partBeforeLast_ = 0;
-  bool partEndsFreely_ = false;  // LinesEndFreelyBefore() the end of that part.
-  // Where its styles change: the first byte in each, and which style.
+  bool partEndsFreely_ = false;  // LinesEndFreelyBefore() for the end of that part.
+  // The first byte of each style in the word, and the style.
   std::array<std::uint8_t, kMaxStyles> styleFrom_{};
   std::array<std::uint16_t, kMaxStyles> styles_{};
   std::size_t styleCount_ = 0;
-  // The style that the last byte of a word was accepted in. A byte that
-  // continues that byte's character is in the same style.
+  // The style of the latest byte of a word. A continuation byte after it gets
+  // the same style.
   std::uint16_t styleBefore_ = 0;
-  // Where the hyphenator would break it, as bytes before each break.
+  // The word's hyphenation points (Hyphenator::Find()).
   std::array<std::uint8_t, Hyphenator::kMaxLetters> breaks_{};
   std::size_t breakCount_ = 0;
   std::size_t breakNext_ = 0;
-  // The pieces that the setter has measured and not yet passed to the breaker.
+  // The pieces that the setter has measured. Those from pieceNext_ are not with
+  // the breaker yet.
   std::array<Piece, kMaxPieces> pieces_{};
   std::size_t pieceCount_ = 0;
   std::size_t pieceNext_ = 0;
-  std::size_t piecesEnd_ = 0;     // The byte of the word the pieces after these begin at.
-  bool pieceBoxed_ = false;       // The next piece has gone to the breaker, and what follows it has not.
-  bool byCharacters_ = false;     // It is going to the breaker a character at a time.
-  bool breakBeforeRest_ = false;  // One of its characters has gone, and a break comes before the next.
+  std::size_t piecesEnd_ = 0;     // The byte of the word at which the following pieces begin.
+  bool pieceBoxed_ = false;       // Whether the breaker has the next piece, but not the break after it.
+  bool byCharacters_ = false;     // Whether the setter adds the next piece one character at a time.
+  bool breakBeforeRest_ = false;  // Whether a break must come before the rest of that piece.
 };
 
 }  // namespace bn::layout

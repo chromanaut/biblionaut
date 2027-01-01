@@ -1,6 +1,6 @@
-// bn-hyphen: builds the table of a language's hyphenation patterns that the
-// firmware reads, and hyphenates words with such a table, using the code
-// that the firmware hyphenates with.
+// bn-hyphen builds the firmware's table of a language's hyphenation patterns,
+// and hyphenates words with the firmware's code. docs/hyphenation.md shows how
+// to run it.
 
 #include <algorithm>
 #include <array>
@@ -68,8 +68,8 @@ void PrintUsage(const char* program) {
                program, program, program);
 }
 
-// Reads an option's number, from 1 to 255. Returns false if the text is not
-// such a number.
+// Reads an option's number. Returns false if the text is not a number from 1 to
+// 255.
 bool SmallNumber(const std::string& text, std::uint8_t& number) {
   char* end = nullptr;
   const long value = std::strtol(text.c_str(), &end, 10);

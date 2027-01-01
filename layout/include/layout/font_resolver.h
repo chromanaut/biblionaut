@@ -9,15 +9,20 @@
 
 namespace bn::layout {
 
-// Resolve a specific request (including screen text) without applying book
-// substitutions. Try every applicable style in the requested family before
-// falling back to the reader's family. Neither lookup holds any glyphs.
+// Returns the face at `size` that best matches `request`, or nothing if the
+// catalog has none. Tries the nearest styles in the requested family first
+// (draw::FontCatalog::Nearest()), and then those in the family `reader`. It
+// does not hold the face.
 std::optional<draw::FaceId> ResolveFace(const draw::FontCatalog& catalog, draw::FamilyId reader, draw::FaceId request,
                                         std::uint16_t size) noexcept;
 
-// Preserve the book's contrast between family classes when the reader
-// substitutes a different family for the body.
+// Returns the family and style in which to draw a run of a book's text, for a
+// reader who chose the family `reader`. Text in the class of the book's body
+// uses `reader`. If the body is in a serif, text in a sans uses the other kind
+// of typeface, and the reverse (docs/face-setting.md, The face of a run). The
+// fonts may not have the face.
 draw::FaceId RequestRun(draw::FamilyId reader, BodyClass body, const epub::RunStyle& run) noexcept;
+// Returns the face at `size` for a run: RequestRun(), and then ResolveFace().
 std::optional<draw::FaceId> ResolveRun(const draw::FontCatalog& catalog, draw::FamilyId reader, BodyClass body,
                                        const epub::RunStyle& run, std::uint16_t size) noexcept;
 

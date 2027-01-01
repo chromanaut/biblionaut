@@ -1,11 +1,7 @@
-// bn-lines: lays out paragraphs of text in lines with the code that the
-// firmware uses, and prints what is on each line or what the layout cost.
-//
-// The tool has no fonts to measure text with. A made-up face stands in for
-// one (layout/made_up_face.h): every character has a width that depends
-// only on its first byte, so that anyone who reads the output can add up a
-// line's width. The device's layout check lays out text in the same face,
-// and reports these same figures.
+// bn-lines: lays out paragraphs of text in lines with the firmware's code, and
+// prints the lines or the cost of the layout (docs/paragraph-setter.md, Trying
+// it). It measures text with the artificial face of the device's layout check
+// (layout/made_up_face.h), and --figures prints the same figures as that check.
 
 #include <algorithm>
 #include <cstddef>
@@ -90,30 +86,28 @@ void PrintUsage(const char* program) {
                program);
 }
 
-// Some text in one style.
 struct Run {
   std::string text;
   std::uint16_t style = 0;
 };
 
-// How the device's layout check divides the text that it gives the setter:
-// it reads the file in blocks of this many bytes, and lays out at most this
-// much of a block in one step (kChunkBytes and kStepBytes in
-// checks/layout_check.h). This tool gives the setter the same pieces, so that
-// both count the same calls.
+// The size of a block that the device's layout check reads from the file, and the
+// most bytes of it that the check lays out in one step. They must equal
+// kChunkBytes and kStepBytes in checks/layout_check.h, so that this tool divides
+// the text in the same way and counts the same calls.
 constexpr std::size_t kBlockBytes = 4096;
 constexpr std::size_t kStepBytes = 1024;
 
-// A paragraph as it is written in the file, asterisks included.
+// A paragraph of the file, with its asterisks.
 struct Paragraph {
   std::string written;
-  // The offsets in `written` where a step of the layout check begins.
+  // The offsets in `written` at which a step of the layout check begins.
   std::vector<std::size_t> steps;
 };
 
-// Splits a paragraph into the runs that the layout check gives the setter:
-// it begins a new one at an asterisk, where a step begins, and before and
-// after a line end or a carriage return.
+// Divides a paragraph into the same runs as the layout check. A run begins at an
+// asterisk, at the start of a step, and before and after a line feed or a carriage
+// return.
 std::vector<Run> RunsOf(const Paragraph& paragraph) {
   std::vector<Run> runs(1);
   const auto begin = [&runs](std::uint16_t style) { runs.push_back({.text = "", .style = style}); };
@@ -140,8 +134,8 @@ std::vector<Run> RunsOf(const Paragraph& paragraph) {
   return runs;
 }
 
-// What laying out all the paragraphs cost: totals, and the largest values
-// for one paragraph or call.
+// The figures for all the paragraphs: totals, and the largest values for one
+// paragraph or one call.
 struct Figures {
   std::uint64_t paragraphs = 0;
   std::uint64_t bytes = 0;
@@ -164,7 +158,7 @@ class Printer final : public bn::layout::TextLineSink {
  public:
   Printer(bool print, Figures& figures) noexcept : print_(print), figures_(figures) {}
 
-  // Sets the text that the following lines come from.
+  // Sets the paragraph's text for the lines that follow.
   void Of(const std::string* text) noexcept { text_ = text; }
 
   const LineDigest& Digest() const noexcept { return digest_; }
@@ -195,8 +189,8 @@ class Printer final : public bn::layout::TextLineSink {
   LineDigest digest_;
 };
 
-// Reads the number given to an option, from 0 to `most`. Returns false if
-// the text is not such a number.
+// Reads the value of an option. Returns false if it is not a number from 0 to
+// `most`.
 bool Number(const std::string& text, unsigned long most, unsigned long& number) {
   char* end = nullptr;
   number = std::strtoul(text.c_str(), &end, 10);
@@ -250,13 +244,13 @@ bool Parse(const std::vector<std::string>& arguments, Options& options) {
   return true;
 }
 
-// The paragraphs of a file: what is between its empty lines.
+// Returns the paragraphs of a file, which empty lines separate.
 std::vector<Paragraph> ParagraphsOf(const std::string& contents) {
   std::vector<Paragraph> paragraphs;
   Paragraph paragraph;
   std::size_t from = 0;
-  // Where the text after the last paragraph begins. The layout check ends a
-  // step at the end of a paragraph, and begins the next one there.
+  // The offset after the previous paragraph, where the layout check begins a new
+  // step.
   std::size_t resumed = 0;
   while (from <= contents.size()) {
     std::size_t end = contents.find('\n', from);

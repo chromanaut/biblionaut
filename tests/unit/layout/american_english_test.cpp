@@ -18,13 +18,13 @@ namespace {
 using bn::layout::Hyphenator;
 using bn::layout::HyphenStatus;
 
-// The built-in table for American English, which is the only built-in table.
+// Returns the table for American English, the only built-in table.
 const bn::hyphenation::Patterns& AmericanEnglish() {
   EXPECT_EQ(bn::hyphenation::BuiltIn().size(), 1U);
   return bn::hyphenation::BuiltIn().front();
 }
 
-// Returns `word` with a - at every place where the table allows a break.
+// Returns `word` with a `-` at every hyphenation point.
 std::string Broken(Hyphenator& hyphenator, std::string_view word) {
   std::array<std::uint8_t, Hyphenator::kMaxLetters> places{};
   const std::size_t count = hyphenator.Find(word, places);
@@ -41,8 +41,6 @@ std::string Broken(Hyphenator& hyphenator, std::string_view word) {
 }
 
 TEST(AmericanEnglish, MatchesTheTableBnHyphenWritesByteForByte) {
-  // The build packs the patterns into a file and then writes that file's bytes
-  // out for the compiler, so the compiled table is the packed file.
   std::ifstream file(BN_AMERICAN_ENGLISH_TABLE, std::ios::binary);
   ASSERT_TRUE(file) << BN_AMERICAN_ENGLISH_TABLE;
   const std::vector<std::uint8_t> packed((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
@@ -60,8 +58,7 @@ TEST(AmericanEnglish, BreaksWordsAsTeXDoes) {
   EXPECT_EQ(Broken(hyphenator, "typography"), "ty-pog-ra-phy");
   EXPECT_EQ(Broken(hyphenator, "Typography"), "Ty-pog-ra-phy");
   EXPECT_EQ(Broken(hyphenator, "supercalifragilisticexpialidocious"), "su-per-cal-ifrag-ilis-tic-ex-pi-ali-do-cious");
-  // Three of the words that the patterns' file lists with their breaks written
-  // out. No pattern changes those breaks.
+  // Three of the exceptions, whose hyphenation points no pattern changes.
   EXPECT_EQ(Broken(hyphenator, "associate"), "as-so-ciate");
   EXPECT_EQ(Broken(hyphenator, "table"), "ta-ble");
   EXPECT_EQ(Broken(hyphenator, "present"), "present");

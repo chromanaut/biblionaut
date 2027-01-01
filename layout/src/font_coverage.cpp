@@ -53,7 +53,7 @@ bool FontCoverage::Step() noexcept {
     ++row_;
     return true;
   }
-  // Every row is done: move on to the next face, releasing this one.
+  // Every row is done, so continue with the next face.
   row_ = 0;
   if (!sifted_) {
     sifted_ = true;

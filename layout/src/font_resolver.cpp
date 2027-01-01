@@ -30,7 +30,7 @@ draw::FaceId RequestRun(draw::FamilyId reader, BodyClass body, const epub::RunSt
   } else if (run.familyClass == std::to_underlying(CssFamilyClass::kScript)) {
     italic = !italic;
   } else if (body != BodyClass::kUndetermined && run.familyClass <= std::to_underlying(CssFamilyClass::kSans)) {
-    // Unnamed text counts as serif. Only the opposite class needs a substitute.
+    // Text with no named family (kUnset) counts as serif.
     const bool sans = run.familyClass == std::to_underlying(CssFamilyClass::kSans);
     if (sans != (body == BodyClass::kSans)) {
       family = {reader.kind == FaceRole::kSans ? FaceRole::kSerif : FaceRole::kSans};

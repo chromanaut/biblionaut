@@ -14,7 +14,7 @@ using bn::epub::RunStyle;
 using bn::epub::SegmentBlock;
 using bn::layout::CapitalGatherer;
 
-// The head of a block whose record declares a drop cap of `characters`
+// Returns the head of a block whose record has a drop cap of `characters`
 // characters.
 SegmentBlock HeadDropping(unsigned characters) {
   SegmentBlock head;
@@ -38,7 +38,7 @@ TEST(CapitalGatherer, GathersAsManyCharactersAsTheRecordDeclaresWithTheirContinu
   gatherer.Begin(HeadDropping(2));
   EXPECT_TRUE(gatherer.Gathering());
   EXPECT_FALSE(gatherer.Started());
-  // An opening quotation mark, in a text item of its own, and a T.
+  // An opening quotation mark, in a separate text item, and a T.
   std::string_view text = "\xE2\x80\x9C";
   gatherer.Take(text);
   EXPECT_TRUE(text.empty());
@@ -49,7 +49,7 @@ TEST(CapitalGatherer, GathersAsManyCharactersAsTheRecordDeclaresWithTheirContinu
   EXPECT_EQ(text, "om");
   EXPECT_FALSE(gatherer.Gathering());
   EXPECT_EQ(gatherer.Letters().letters, "\xE2\x80\x9CT");
-  // After Begin() again, it holds nothing of the block before.
+  // Begin() removes the letters of the previous block.
   gatherer.Begin(HeadDropping(1));
   EXPECT_TRUE(gatherer.Letters().letters.empty());
 }
@@ -103,10 +103,10 @@ TEST(CapitalGatherer, RecordsTheStyleTheCapitalStandsUnderAndEndsOnRequest) {
 
 TEST(CapitalGatherer, TakesAPictureOnlyBeforeTheCapitalsFirstCharacter) {
   CapitalGatherer gatherer;
-  // A block with no drop cap takes no picture as one.
+  // In a block without a drop cap, a picture is never the capital.
   gatherer.Begin(HeadDropping(0));
   EXPECT_FALSE(gatherer.TakesPicture());
-  // A style item before the picture leaves it the capital.
+  // A picture after a style item can be the capital.
   gatherer.Begin(HeadDropping(2));
   gatherer.Under(RunStyle{});
   EXPECT_TRUE(gatherer.TakesPicture());
@@ -115,7 +115,7 @@ TEST(CapitalGatherer, TakesAPictureOnlyBeforeTheCapitalsFirstCharacter) {
   gatherer.Take(text);
   EXPECT_TRUE(gatherer.Gathering());
   EXPECT_FALSE(gatherer.TakesPicture());
-  // Nor is a picture after the capital ended.
+  // A picture after the end of the capital is not part of it.
   gatherer.Begin(HeadDropping(1));
   gatherer.End();
   EXPECT_FALSE(gatherer.TakesPicture());

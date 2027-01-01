@@ -26,7 +26,7 @@ using bn::layout::LineSink;
 using bn::layout::LineWidths;
 using bn::test::Dice;
 
-// ---- A paragraph, as the tests write one down ----
+// ---- Paragraphs as the tests write them ----
 
 enum class Kind : std::uint8_t { kBox, kSpace, kBreak, kForced };
 
@@ -34,8 +34,8 @@ struct Item {
   Kind kind = Kind::kBox;
   std::uint16_t width = 0;
   std::uint32_t penalty = 0;
-  bool hyphen = false;  // A break that is a hyphen (LineBreaker::AddBreak()).
-  std::string text;     // What it looks like, for the tests that read their lines back as text.
+  bool hyphen = false;  // Whether a break shows a hyphen (LineBreaker::AddBreak()).
+  std::string text;     // The item's characters, for AsText().
 };
 
 Item Box(std::uint16_t width) {
@@ -52,10 +52,9 @@ Item Forced() { return {.kind = Kind::kForced, .width = 0, .penalty = 0, .hyphen
 using Items = std::vector<Item>;
 using Widths = std::vector<std::uint16_t>;
 
-// Returns a paragraph made from a line of text, with every character one unit
-// wide. A run of letters is a box and a space is a space. '~' is a place inside
-// a word where a line may end at `penalty`, showing a hyphen one unit wide: a
-// break that is a hyphen. '|' is a forced break.
+// Converts a text to items. Every character is one unit wide. A run of letters
+// is a box, and a space is a space. '~' is a break with the penalty `penalty`
+// that shows a hyphen, and '|' is a forced break.
 Items FromText(std::string_view text, std::uint32_t penalty = 0) {
   Items items;
   std::string word;
@@ -92,7 +91,6 @@ class Collector final : public LineSink {
   std::vector<Line> lines;
 };
 
-// The result of breaking a paragraph.
 struct Broken {
   BreakStatus begun = BreakStatus::kNotStarted;
   BreakStatus finished = BreakStatus::kNotStarted;
@@ -100,9 +98,9 @@ struct Broken {
   std::uint32_t settledEarly = 0;
   std::uint32_t overfullLines = 0;
   std::size_t mostNodes = 0;
-  std::uint32_t mostWork = 0;        // The most nodes that one call visited.
-  std::uint32_t furthestBehind = 0;  // The most items at any time that were not yet on an emitted line.
-  bool pendingInOrder = true;        // Pending() never decreased, and never exceeded the items added.
+  std::uint32_t mostWork = 0;
+  std::uint32_t furthestBehind = 0;  // The most items that were pending at once.
+  bool pendingInOrder = true;        // Whether Pending() never decreased and never exceeded Items().
 };
 
 void Add(LineBreaker& breaker, const Item& item) {
@@ -122,13 +120,10 @@ void Add(LineBreaker& breaker, const Item& item) {
   }
 }
 
-// Breaks a paragraph in `nodeCount` nodes. If `held` is not 0, the caller has
-// room for only that many items: whenever more than that many are not yet on an
-// emitted line, it requests lines until only half as many are. With `goesOn`,
-// the paragraph continues after these items (LineBreaker::Finish()). Lines that
-// end at hyphens cost what `costs` specifies.
-//
-// Every call must stay within the work that the breaker states one call may do.
+// Breaks a paragraph with `nodeCount` nodes, and checks that every call stays
+// within MostWorkFor(). If `held` is not 0, it simulates a caller with memory
+// for only that many items, which calls Settle() for half of them when they run
+// out.
 Broken BreakWith(const Items& items, const Widths& first, std::uint16_t rest, std::size_t nodeCount = 16384,
                  std::uint32_t held = 0, bool goesOn = false, const HyphenCosts& costs = {}) {
   std::vector<LineBreaker::Node> nodes(nodeCount);
@@ -158,8 +153,8 @@ Broken BreakWith(const Items& items, const Widths& first, std::uint16_t rest, st
   return broken;
 }
 
-// Returns the lines of a paragraph made by FromText() as text, with a hyphen
-// where a line ends inside a word.
+// Returns the lines of a paragraph from FromText() as text, with a hyphen after
+// a line that ends inside a word.
 std::vector<std::string> AsText(const Items& items, const std::vector<Line>& lines) {
   std::vector<std::string> out;
   for (const Line& line : lines) {
@@ -183,13 +178,13 @@ std::vector<std::string> LinesOf(std::string_view text, const Widths& first, std
 
 using Text = std::vector<std::string>;
 
-// ---- What every breaking of a paragraph must satisfy ----
+// ---- Checks for the lines of any paragraph ----
 
 std::uint16_t Allowed(const Widths& first, std::uint16_t rest, std::size_t line) {
   return line < first.size() ? first[line] : rest;
 }
 
-// The width of what is on a line, worked out from the items themselves.
+// Computes the width of a line from its items.
 std::uint32_t WidthOn(const Items& items, const Line& line) {
   std::uint32_t width = 0;
   for (std::uint32_t i = line.firstItem; i < line.endItem; ++i) {
@@ -203,9 +198,9 @@ std::uint32_t WidthOn(const Items& items, const Line& line) {
   return width;
 }
 
-// Checks that the lines hold every box once, in order, that each line reports
-// its width and its ending correctly, and that each line fits unless it reports
-// that it does not.
+// Checks that the lines contain every box once and in order, that each line
+// reports the correct width and ending, and that only lines marked as overfull
+// are too wide.
 void ExpectSound(const Items& items, const std::vector<Line>& lines, const Widths& first, std::uint16_t rest,
                  bool goesOn = false) {
   std::uint32_t at = 0;
@@ -226,7 +221,6 @@ void ExpectSound(const Items& items, const std::vector<Line>& lines, const Width
       EXPECT_LE(line.width, allowed) << "line " << n;
     }
     if (line.last || (goesOn && n + 1 == lines.size() && line.endItem == items.size())) {
-      // The paragraph's end, or where it continues.
       EXPECT_FALSE(line.hyphenated);
     } else {
       ASSERT_LT(line.endItem, items.size());
@@ -242,13 +236,14 @@ void ExpectSound(const Items& items, const std::vector<Line>& lines, const Width
   }
 }
 
-// Whether a line ends at a break that is a hyphen.
+// Returns whether a line ends at a break that shows a hyphen.
 bool EndsAtAHyphen(const Items& items, const Line& line) {
   return line.hyphenated && items[line.endItem].kind == Kind::kBreak && items[line.endItem].hyphen;
 }
 
-// What a line costs because of hyphens, where the line before it ends at a
-// hyphen or not, as the header states.
+// Returns the part of HyphenCosts that applies to a line. `afterHyphen` is
+// whether the previous line ends at a hyphen, and `atHyphen` whether this line
+// does.
 std::uint64_t HyphensCost(bool afterHyphen, bool atHyphen, bool last, const HyphenCosts& costs) {
   if (!afterHyphen) {
     return 0;
@@ -256,7 +251,7 @@ std::uint64_t HyphensCost(bool afterHyphen, bool atHyphen, bool last, const Hyph
   return (atHyphen ? std::uint64_t{costs.inARow} : 0) + (last ? std::uint64_t{costs.beforeLastLine} : 0);
 }
 
-// Returns what a set of lines costs, by the rule that the header states.
+// Returns the cost of a paragraph's lines (docs/line-breaker.md).
 std::uint64_t CostOf(const Items& items, const std::vector<Line>& lines, const Widths& first, std::uint16_t rest,
                      const HyphenCosts& costs = {}) {
   std::uint64_t cost = 0;
@@ -278,13 +273,11 @@ std::uint64_t CostOf(const Items& items, const std::vector<Line>& lines, const W
   return cost;
 }
 
-// ---- Paragraphs that the tests make up, and other ways of breaking them ----
+// ---- Generated paragraphs, and two slower ways to break them ----
 //
-// The paragraphs have a plain form: boxes with one space, one break or one
-// forced break between each two, and a box at each end. So a line can end at
-// every space and every break, must end at every forced break, and holds just
-// the items between two of those. Every word is narrow enough for every line,
-// so there is always a way that fits.
+// A generated paragraph begins and ends with a box, and has exactly one space,
+// break, or forced break between two boxes. So the breaker ignores and merges
+// nothing. Every word fits on every line, so no line has to be overfull.
 
 Items MadeUp(Dice& dice, std::size_t words, std::uint32_t widestWord, bool withForcedBreaks) {
   Items items;
@@ -300,9 +293,7 @@ Items MadeUp(Dice& dice, std::size_t words, std::uint32_t widestWord, bool withF
     const std::uint32_t pieces = std::min(left, dice.Between(1, 3));
     for (std::uint32_t piece = 0; piece < pieces; ++piece) {
       if (piece > 0) {
-        // Which breaks are hyphens follows from their penalties, so it takes
-        // no draw of its own: a break with a penalty that is a multiple of
-        // three, 0 among them, is not a hyphen.
+        // A break shows a hyphen unless its penalty is a multiple of 3.
         const std::uint32_t penalty = dice.Below(4) == 0 ? 0 : dice.Between(1, 300);
         items.push_back(Break(static_cast<std::uint16_t>(dice.Below(3)), penalty, penalty % 3 != 0));
       }
@@ -325,10 +316,8 @@ Widths MadeUpWidths(Dice& dice, std::uint32_t narrowest, std::uint32_t widest) {
 
 bool EndsALine(const Item& item) { return item.kind != Kind::kBox; }
 
-// The costs of hyphens in round `round` of a test that makes up paragraphs:
-// none in even rounds, and in odd rounds costs that vary with the round, up
-// to about `most`. They take no draws, so the paragraphs are the same either
-// way.
+// Returns the hyphen costs for a round of a test: none in even rounds, and up
+// to `most` in odd ones.
 HyphenCosts CostsFor(int round, std::uint32_t most) {
   if (round % 2 == 0) {
     return {};
@@ -337,8 +326,8 @@ HyphenCosts CostsFor(int round, std::uint32_t most) {
   return {.inARow = (most * share) / 10, .beforeLastLine = (most * (10 - share)) / 10};
 }
 
-// Returns the least that any breaking can cost, found by trying every breaking:
-// each space and each break either ends a line or does not.
+// Returns the cost of the cheapest lines, which it finds by trying every
+// combination of spaces and breaks at which lines could end.
 std::optional<std::uint64_t> CheapestOfEveryWay(const Items& items, const Widths& first, std::uint16_t rest,
                                                 bool goesOn = false, const HyphenCosts& costs = {}) {
   std::vector<std::size_t> optional;
@@ -366,8 +355,7 @@ std::optional<std::uint64_t> CheapestOfEveryWay(const Items& items, const Widths
     bool afterHyphen = false;
     for (std::size_t i = 0; i <= items.size() && fits; ++i) {
       if (!ends[i]) {
-        // A box, or a space or a break where no line ends. Such a break shows
-        // nothing.
+        // A break inside a line shows nothing, so it has no width.
         if (items[i].kind != Kind::kBreak) {
           width += items[i].width;
         }
@@ -399,22 +387,21 @@ std::optional<std::uint64_t> CheapestOfEveryWay(const Items& items, const Widths
   return cheapest;
 }
 
-// The same, for paragraphs too long to try every way. It works forwards from
-// each place where a line could begin to every place where that line could end,
-// and keeps, for each place and each count of lines before it, the least cost
-// of reaching it.
+// Returns the cost of the cheapest lines of a long paragraph. From each item at
+// which a line can begin, it tries every end of that line. It stores the lowest
+// cost for each item and each number of lines before it.
 std::uint64_t CheapestWorkedForwards(const Items& items, const Widths& first, std::uint16_t rest,
                                      const HyphenCosts& hyphens = {}) {
   constexpr std::uint64_t kNever = std::numeric_limits<std::uint64_t>::max();
   const std::size_t counts = first.size() + 1;
-  // costs[i][c]: the least cost of having a line begin at item i with c lines
-  // before it (c stops counting once the first widths are used up).
+  // costs[i][c] is the lowest cost at which a line begins at item i after c
+  // lines. c stops at the number of first widths.
   std::vector<std::vector<std::uint64_t>> costs(items.size() + 2, std::vector<std::uint64_t>(counts, kNever));
   costs[0][0] = 0;
   std::vector<std::uint64_t> atEnd(counts, kNever);
   for (std::size_t begin = 0; begin < items.size(); ++begin) {
     if (begin > 0 && !EndsALine(items[begin - 1])) {
-      continue;  // No line begins here.
+      continue;  // No line can begin here.
     }
     const bool afterHyphen = begin > 0 && items[begin - 1].kind == Kind::kBreak && items[begin - 1].hyphen;
     for (std::size_t count = 0; count < counts; ++count) {
@@ -483,7 +470,6 @@ TEST(LineBreaker, EndsLinesAtSpacesAndLeavesThoseSpacesOut) {
 
   EXPECT_EQ(AsText(items, broken.lines), (Text{"aaaa bbbb", "cccc dddd"}));
   ASSERT_EQ(broken.lines.size(), 2U);
-  // The space where the first line ends is item 3, and it is on neither line.
   EXPECT_EQ(broken.lines[0].endItem, 3U);
   EXPECT_EQ(broken.lines[1].firstItem, 4U);
   EXPECT_EQ(broken.lines[0].width, 9U);
@@ -492,22 +478,18 @@ TEST(LineBreaker, EndsLinesAtSpacesAndLeavesThoseSpacesOut) {
 }
 
 TEST(LineBreaker, MovesAWordDownEarlyToEvenOutTheLines) {
-  // Filling each line as full as it will go produces "aaa bb", "cc", "ddddd",
-  // with a gap of four after "cc". Moving "bb" down leaves gaps of three and
-  // one.
+  // Lines that are as full as possible would be "aaa bb", "cc", and "ddddd",
+  // with a gap of 4 after "cc". With "bb" on the second line, the gaps are 3
+  // and 1.
   EXPECT_EQ(LinesOf("aaa bb cc ddddd", {}, 6), (Text{"aaa", "bb cc", "ddddd"}));
 }
 
 TEST(LineBreaker, LetsTheLastLineBeShort) {
-  // "aaaaaa bbb" fills a line exactly and leaves one letter for the last line.
-  // That costs nothing, but evening out the two lines would cost more.
+  // "aaaaaa bbb" fills the first line exactly, so these lines cost nothing.
   EXPECT_EQ(LinesOf("aaaaaa bbb c", {}, 10), (Text{"aaaaaa bbb", "c"}));
 }
 
 TEST(LineBreaker, ChargesTheLastLineOfAParagraphThatContinues) {
-  // Where the paragraph continues after these items, the line that would be
-  // their last line by themselves is not a last line here. The breaker evens
-  // out the two lines, and neither reports that it ends the paragraph.
   const Items items = FromText("aaaaaa bbb c");
   const Broken broken = BreakWith(items, {}, 10, 16384, 0, true);
   ASSERT_EQ(broken.finished, BreakStatus::kOk);
@@ -515,23 +497,23 @@ TEST(LineBreaker, ChargesTheLastLineOfAParagraphThatContinues) {
   ASSERT_EQ(broken.lines.size(), 2U);
   EXPECT_FALSE(broken.lines[0].last);
   EXPECT_FALSE(broken.lines[1].last);
-  // A line that a forced break ends is still a last line.
+  // A line that ends at a forced break is still a last line.
   const Items ended = FromText("aaaaaa bbb c|");
   EXPECT_TRUE(BreakWith(ended, {}, 10, 16384, 0, true).lines.back().last);
 }
 
 TEST(LineBreaker, BreaksEachOfTheFirstLinesToItsOwnWidth) {
-  // Two narrow lines, as beside a drop cap, and then the full width.
+  // Two narrow lines, as beside a drop cap.
   EXPECT_EQ(LinesOf("aa bb cc dd ee ff gg", {4, 4}, 10), (Text{"aa", "bb", "cc dd ee", "ff gg"}));
-  // A first line that is shorter, as with an indent.
+  // A narrower first line, as with an indent.
   EXPECT_EQ(LinesOf("aaa bbb ccc ddd eee", {5}, 7), (Text{"aaa", "bbb ccc", "ddd eee"}));
-  // And one that is longer than the rest.
+  // A wider first line.
   EXPECT_EQ(LinesOf("aaa bbb ccc ddd eee", {11}, 7), (Text{"aaa bbb ccc", "ddd eee"}));
 }
 
 TEST(LineBreaker, EndsALineInsideAWordOnlyWhenThatIsWorthItsPenalty) {
-  // Ending the first line inside the second word fills it exactly. Not ending
-  // it there leaves a gap of six, which costs 36.
+  // With the break, the first line is exactly full and costs only the penalty.
+  // Without it, the gap of 6 costs 36.
   EXPECT_EQ(LinesOf("aaaa bbbb~cccc", {}, 10, 10), (Text{"aaaa bbbb-", "cccc"}));
   EXPECT_EQ(LinesOf("aaaa bbbb~cccc", {}, 10, 100), (Text{"aaaa", "bbbbcccc"}));
 }
@@ -543,18 +525,17 @@ TEST(LineBreaker, ShowsTheHyphenAndCountsItsWidth) {
   ASSERT_EQ(broken.lines.size(), 2U);
   EXPECT_TRUE(broken.lines[0].hyphenated);
   EXPECT_EQ(broken.lines[0].endItem, 3U);  // The break.
-  EXPECT_EQ(broken.lines[0].width, 10U);   // Nine units of letters and a space, and the hyphen.
+  EXPECT_EQ(broken.lines[0].width, 10U);   // Eight letters, a space, and the hyphen.
   EXPECT_EQ(broken.lines[1].firstItem, 4U);
   EXPECT_FALSE(broken.lines[1].hyphenated);
 
-  // With no room for the hyphen the line cannot end there.
+  // The hyphen does not fit on a line of 9, so the line cannot end there.
   EXPECT_EQ(LinesOf("aaaa bbbb~cccc", {}, 9, 0), (Text{"aaaa", "bbbbcccc"}));
 }
 
 TEST(LineBreaker, ChargesMoreForAHyphenOnTheLineAfterAHyphen) {
-  // The first line can only end at its hyphen. Ending the second at a hyphen
-  // too leaves a gap of one, which costs 1; ending it at the space leaves a
-  // gap of five, which costs 25.
+  // The first line can end only at its hyphen. The second line costs 1 if it
+  // ends at a hyphen (a gap of 1), and 25 if it ends at the space (a gap of 5).
   constexpr std::string_view kText = "aaaaaaaaa~bbbbb cc~ccc dddd";
   EXPECT_EQ(LinesOf(kText, {}, 10), (Text{"aaaaaaaaa-", "bbbbb cc-", "ccc dddd"}));
   EXPECT_EQ(LinesOf(kText, {}, 10, 0, {.inARow = 24, .beforeLastLine = 0}),
@@ -564,15 +545,15 @@ TEST(LineBreaker, ChargesMoreForAHyphenOnTheLineAfterAHyphen) {
 }
 
 TEST(LineBreaker, ChargesMoreForAHyphenOnTheLineBeforeALastLine) {
-  // The hyphen fills the first line; without it the line has a gap of six,
-  // which costs 36. A forced break ends a last line as the paragraph's end
-  // does.
+  // With the hyphen, the first line is full. Without it, the gap of 6 costs 36.
+  // A line that ends at a forced break is also a last line.
   EXPECT_EQ(LinesOf("aaaa bbbb~cc", {}, 10, 0, {.inARow = 0, .beforeLastLine = 35}), (Text{"aaaa bbbb-", "cc"}));
   EXPECT_EQ(LinesOf("aaaa bbbb~cc", {}, 10, 0, {.inARow = 0, .beforeLastLine = 37}), (Text{"aaaa", "bbbbcc"}));
   EXPECT_EQ(LinesOf("aaaa bbbb~cc|dd", {}, 10, 0, {.inARow = 0, .beforeLastLine = 37}), (Text{"aaaa", "bbbbcc", "dd"}));
 
-  // A paragraph that continues has no last line. Its lines after the hyphen
-  // cost 0 and 25, against 36 and 1 without it.
+  // A paragraph that continues has no last line, so beforeLastLine does not
+  // apply. The two lines cost 0 and 25 with the hyphen, and 36 and 1 without
+  // it.
   const Items items = FromText("aaaa bbbb~ccccc");
   const Broken broken = BreakWith(items, {}, 10, 16384, 0, true, {.inARow = 0, .beforeLastLine = 1000});
   EXPECT_EQ(AsText(items, broken.lines), (Text{"aaaa bbbb-", "ccccc"}));
@@ -580,7 +561,7 @@ TEST(LineBreaker, ChargesMoreForAHyphenOnTheLineBeforeALastLine) {
 }
 
 TEST(LineBreaker, ChargesNothingMoreForABreakThatIsNotAHyphen) {
-  // A break after a dash, which shows nothing.
+  // Like a break after a dash, this break adds nothing to the line.
   const Items items = {Box(4), Space(1), Box(4), Break(0, 0), Box(2)};
   const Broken broken = BreakWith(items, {}, 10, 16384, 0, false, {.inARow = 1000, .beforeLastLine = 1000});
   ASSERT_EQ(broken.lines.size(), 2U);
@@ -589,9 +570,9 @@ TEST(LineBreaker, ChargesNothingMoreForABreakThatIsNotAHyphen) {
 }
 
 TEST(LineBreaker, KeepsChargingForAHyphenInARowAfterSettlingTheLineBefore) {
-  // As in ChargesMoreForAHyphenOnTheLineAfterAHyphen, with the caller
-  // requesting the first line before the paragraph ends, so the breaker starts
-  // again from the hyphen that ends it.
+  // The same paragraph as in ChargesMoreForAHyphenOnTheLineAfterAHyphen, but
+  // the breaker emits the first line early, and computes the rest from its
+  // hyphen.
   const Items items = FromText("aaaaaaaaa~bbbbb cc~ccc dddd");
   std::vector<LineBreaker::Node> nodes(LineBreaker::kUsualNodes);
   LineBreaker breaker(nodes);
@@ -614,7 +595,7 @@ TEST(LineBreaker, KeepsABreakWhereNoLineEndsAmongTheItemsOfItsLine) {
   ASSERT_EQ(broken.lines.size(), 1U);
   EXPECT_EQ(broken.lines[0].firstItem, 0U);
   EXPECT_EQ(broken.lines[0].endItem, 7U);
-  EXPECT_EQ(broken.lines[0].width, 9U);  // No hyphen is counted where none is shown.
+  EXPECT_EQ(broken.lines[0].width, 9U);  // The breaks add no width.
   EXPECT_EQ(AsText(items, broken.lines), (Text{"aabb ccdd"}));
 }
 
@@ -624,14 +605,12 @@ TEST(LineBreaker, EndsALineAtAForcedBreak) {
 
   EXPECT_EQ(AsText(items, broken.lines), (Text{"aa bb", "cc dd"}));
   ASSERT_EQ(broken.lines.size(), 2U);
-  EXPECT_TRUE(broken.lines[0].last);  // It is not justified, though the paragraph continues.
+  EXPECT_TRUE(broken.lines[0].last);  // Even though text follows.
   EXPECT_EQ(broken.lines[0].endItem, 3U);
   EXPECT_EQ(broken.lines[1].firstItem, 4U);
 }
 
 TEST(LineBreaker, DoesNotCountTheGapBeforeAForcedBreak) {
-  // The line that ends at the forced break is seven short, and that costs
-  // nothing: it is a last line.
   EXPECT_EQ(LinesOf("aa|bbbb cccc dddd", {}, 9), (Text{"aa", "bbbb cccc", "dddd"}));
 }
 
@@ -657,11 +636,11 @@ TEST(LineBreaker, DropsSpacesAtTheStartAfterAForcedBreakAndAtTheEnd) {
 
   EXPECT_EQ(AsText(items, broken.lines), (Text{"aa bb", "cc"}));
   ASSERT_EQ(broken.lines.size(), 2U);
-  EXPECT_EQ(broken.lines[0].firstItem, 2U);  // After the two spaces.
+  EXPECT_EQ(broken.lines[0].firstItem, 2U);  // After the two leading spaces.
   EXPECT_EQ(broken.lines[0].endItem, 5U);    // The space before the forced break.
   EXPECT_EQ(broken.lines[0].width, 5U);
-  EXPECT_EQ(broken.lines[1].firstItem, 8U);  // After the space that follows it.
-  EXPECT_EQ(broken.lines[1].endItem, 9U);    // The first of the spaces at the end.
+  EXPECT_EQ(broken.lines[1].firstItem, 8U);  // After the forced break and a space.
+  EXPECT_EQ(broken.lines[1].endItem, 9U);    // The first trailing space.
   EXPECT_EQ(broken.lines[1].width, 2U);
   EXPECT_TRUE(broken.pendingInOrder);
 }
@@ -671,10 +650,10 @@ TEST(LineBreaker, MergesSpacesInARowIntoOne) {
   const Broken broken = BreakWith(apart, {}, 4);
   EXPECT_EQ(AsText(apart, broken.lines), (Text{"aa", "bb"}));
   ASSERT_EQ(broken.lines.size(), 2U);
-  EXPECT_EQ(broken.lines[0].endItem, 1U);    // The first of the three.
-  EXPECT_EQ(broken.lines[1].firstItem, 4U);  // After the last of them.
+  EXPECT_EQ(broken.lines[0].endItem, 1U);    // The first space.
+  EXPECT_EQ(broken.lines[1].firstItem, 4U);  // After the last space.
 
-  // On one line they are as wide as all three.
+  // If the boxes are on one line, the merged space is as wide as all three.
   const Broken together = BreakWith(apart, {}, 7);
   ASSERT_EQ(together.lines.size(), 1U);
   EXPECT_EQ(together.lines[0].width, 7U);
@@ -695,10 +674,9 @@ TEST(LineBreaker, PutsAStretchTooWideForAnyLineOnALineOfItsOwn) {
 }
 
 TEST(LineBreaker, BreaksAStretchThatIsTooWideWhereItCan) {
-  // The long word has two places to end a line, and each piece fits.
   EXPECT_EQ(LinesOf("aaaaa~bbbbb~ccccc", {}, 6), (Text{"aaaaa-", "bbbbb-", "ccccc"}));
-  // The first piece does not fit with its hyphen, so its line is too wide, and
-  // that line ends as early as it can.
+  // The first piece does not fit with its hyphen. Its line is too wide, and
+  // ends at the first place.
   const Items items = FromText("aaaaaaa~bbb");
   const Broken broken = BreakWith(items, {}, 6);
   EXPECT_EQ(AsText(items, broken.lines), (Text{"aaaaaaa-", "bbb"}));
@@ -716,8 +694,9 @@ TEST(LineBreaker, EmitsAParagraphThatIsAllOneStretchTooWideAsOneLine) {
 }
 
 TEST(LineBreaker, IgnoresABreakWithNoBoxBeforeItOrAfterIt) {
-  // At the start, before a space, after a space, twice in a row, and at the
-  // end: a line ends at none of them.
+  // The breaks are at the start, before a space, after a space, two in a row,
+  // and at the end. Of these breaks, a line can end only at the first of the
+  // two in a row.
   const Items items = FromText("~aa~ ~bb~~cc~");
   const Broken broken = BreakWith(items, {}, 3);
 
@@ -767,7 +746,7 @@ TEST(LineBreaker, RejectsTooFewNodesAndWidthsItCannotUse) {
   EXPECT_EQ(breaker.Begin(LineWidths{.first = tooMany, .rest = 10}, collector), BreakStatus::kBadWidths);
   EXPECT_EQ(breaker.Status(), BreakStatus::kBadWidths);
 
-  // Once it rejects the widths, the breaker ignores the items passed to it.
+  // After Begin() fails, the breaker ignores items.
   breaker.AddBox(3);
   EXPECT_EQ(breaker.Items(), 0U);
   EXPECT_EQ(breaker.Finish(), BreakStatus::kNotStarted);
@@ -892,8 +871,6 @@ TEST(LineBreaker, FindsACheapestWayForAParagraphThatContinuesWhereEveryWayCanBeT
 }
 
 TEST(CheapestWorkedForwards, AgreesWithTryingEveryBreakingOnShortParagraphs) {
-  // So that the check used for long paragraphs is itself checked against
-  // trying every way.
   Dice dice(77);
   for (int round = 0; round < 300; ++round) {
     const Items items = MadeUp(dice, dice.Between(1, 7), 8, round % 2 == 0);
@@ -930,9 +907,8 @@ TEST(LineBreaker, FindsACheapestWayThroughLongParagraphs) {
 }
 
 TEST(LineBreaker, BreaksAParagraphThatFitsItsNodesTheCheapestWay) {
-  // Paragraphs of a size that mostly fits in the usual nodes. The breaker emits
-  // no line of a paragraph that fits before the paragraph's end, and breaks it
-  // the cheapest way there is.
+  // Most of these paragraphs fit in the nodes, and their lines must be the
+  // cheapest.
   Dice dice(5);
   int fitted = 0;
   for (int round = 0; round < 120; ++round) {
@@ -973,8 +949,7 @@ TEST(LineBreaker, StaysNearTheCheapestWayWhenAParagraphOutgrowsItsNodes) {
     EXPECT_GT(broken.settledEarly, 0U) << "round " << round;
     EXPECT_TRUE(broken.pendingInOrder) << "round " << round;
     EXPECT_LE(broken.mostNodes, LineBreaker::kUsualNodes);
-    // Lines settled before the end cannot always be the ones the whole
-    // paragraph would have chosen. They are not far off.
+    // Lines that the breaker settles early are not always the cheapest.
     const std::uint64_t cheapest = CheapestWorkedForwards(items, first, rest, costs);
     const std::uint64_t cost = CostOf(items, broken.lines, first, rest, costs);
     EXPECT_GE(cost, cheapest) << "round " << round;
@@ -989,8 +964,7 @@ TEST(LineBreaker, StillEmitsLinesThatFitWithTheFewestNodes) {
   Dice dice(3);
   std::uint32_t forced = 0;
   for (int round = 0; round < 60; ++round) {
-    // Short words on wide lines, so that a line could begin at more places
-    // than there are nodes.
+    // Short words on wide lines give one line more places than there are nodes.
     const Items items = MadeUp(dice, dice.Between(100, 600), 6, round % 2 == 0);
     const Widths first = MadeUpWidths(dice, 100, 300);
     const auto rest = static_cast<std::uint16_t>(dice.Between(100, 300));
@@ -1009,14 +983,11 @@ TEST(LineBreaker, StillEmitsLinesThatFitWithTheFewestNodes) {
       return;
     }
   }
-  // The test is of what happens when there are too few nodes, so check that
-  // there were too few.
+  // The nodes must have run out, or the test proves nothing.
   EXPECT_GT(forced, 0U);
 }
 
 TEST(LineBreaker, BreaksAParagraphOfAnyLengthInTheSameMemory) {
-  // A paragraph of sixty thousand words, several times the longest seen in any
-  // book, in the nodes that an ordinary paragraph gets.
   Dice dice(1);
   const Items items = MadeUp(dice, 60000, 40, false);
   const Broken broken = BreakWith(items, {150}, 200, LineBreaker::kUsualNodes);
@@ -1026,9 +997,8 @@ TEST(LineBreaker, BreaksAParagraphOfAnyLengthInTheSameMemory) {
   EXPECT_EQ(broken.overfullLines, 0U);
   EXPECT_TRUE(broken.pendingInOrder);
   EXPECT_LE(broken.mostNodes, LineBreaker::kUsualNodes);
-  // A node is a place where a line could end, and here each such place accounts
-  // for a box and the space or break after it. So the emitted lines never fall
-  // further behind the items than two items per node.
+  // Here each node represents two items: a box, and the space or break after
+  // it.
   EXPECT_LE(broken.furthestBehind, (2 * LineBreaker::kUsualNodes) + 2);
   const std::uint64_t cheapest = CheapestWorkedForwards(items, {150}, 200);
   const std::uint64_t cost = CostOf(items, broken.lines, {150}, 200);
@@ -1037,8 +1007,6 @@ TEST(LineBreaker, BreaksAParagraphOfAnyLengthInTheSameMemory) {
 }
 
 TEST(LineBreaker, BreaksAParagraphWhoseWidthsAddUpToMoreThan32BitsCanHold) {
-  // Boxes as wide as a box can usefully be, and enough of them that their
-  // widths add up to more than 32 bits can hold.
   std::vector<LineBreaker::Node> nodes(LineBreaker::kUsualNodes);
   LineBreaker breaker(nodes);
   Collector collector;
@@ -1050,7 +1018,7 @@ TEST(LineBreaker, BreaksAParagraphWhoseWidthsAddUpToMoreThan32BitsCanHold) {
   }
   ASSERT_EQ(breaker.Finish(), BreakStatus::kOk);
 
-  // One box fits on a line and two do not.
+  // Only one box fits on a line.
   ASSERT_EQ(collector.lines.size(), kBoxes);
   for (const Line& line : collector.lines) {
     ASSERT_EQ(line.width, 29000U);
@@ -1060,9 +1028,8 @@ TEST(LineBreaker, BreaksAParagraphWhoseWidthsAddUpToMoreThan32BitsCanHold) {
 }
 
 TEST(LineBreaker, SaturatesTheWidthOfAStretchWiderThan32BitsCanHold) {
-  // Nowhere to end a line, and widths that add up to more than 32 bits can
-  // hold. The result is one line that is too wide, and its width stops at the
-  // largest value that it can hold.
+  // There are only boxes, so the breaker cannot settle lines to reduce the
+  // width.
   std::vector<LineBreaker::Node> nodes(LineBreaker::kMinNodes);
   LineBreaker breaker(nodes);
   Collector collector;
@@ -1082,8 +1049,6 @@ TEST(LineBreaker, SaturatesTheWidthOfAStretchWiderThan32BitsCanHold) {
 }
 
 TEST(LineBreaker, EmitsNoLinesBeforeTheEndWhileNothingForcesItTo) {
-  // The nodes have room for every place in the paragraph, and the caller does
-  // not call Settle().
   const Items items = FromText("aa bb cc dd ee ff gg hh ii jj");
   std::array<LineBreaker::Node, LineBreaker::kMinNodes> nodes{};
   LineBreaker breaker(nodes);
@@ -1110,12 +1075,10 @@ TEST(LineBreaker, SettlesOnlyAsManyLinesAsTheCallerRequests) {
     Add(breaker, item);
   }
 
-  // Settle(0) requests nothing that the breaker has not already emitted.
   breaker.Settle(0);
   EXPECT_TRUE(collector.lines.empty());
 
-  // Settle(1) requests that the first item be on an emitted line, so the
-  // breaker emits the first line.
+  // Settle(1) requests the line with the first item.
   breaker.Settle(1);
   EXPECT_EQ(AsText(items, collector.lines), (Text{"aa bb"}));
   EXPECT_EQ(breaker.Pending(), 4U);
@@ -1123,8 +1086,8 @@ TEST(LineBreaker, SettlesOnlyAsManyLinesAsTheCallerRequests) {
   breaker.Settle(4);
   EXPECT_EQ(collector.lines.size(), 1U);
 
-  // Now the caller requests every item. The breaker can emit the second line,
-  // but the third line is still growing, and the breaker keeps it.
+  // Settle(1000) requests every line, but the third line can still grow, so the
+  // breaker keeps it.
   breaker.Settle(1000);
   EXPECT_EQ(AsText(items, collector.lines), (Text{"aa bb", "cc dd"}));
   EXPECT_EQ(breaker.Pending(), 8U);
@@ -1155,9 +1118,9 @@ TEST(LineBreaker, SettlesNothingWhileAllThatIsLeftWouldGoOnOneLine) {
 }
 
 TEST(LineBreaker, LetsACallerHoldALimitedNumberOfItems) {
-  // The breaker has nodes to spare, so the only lines that it emits early are
-  // the ones the caller requests. The caller requests them whenever it holds
-  // more items than it wants to. There are no forced breaks to make it easy.
+  // There are enough nodes, so the breaker emits lines early only when the
+  // caller calls Settle(). The paragraph has no forced breaks, because Settle()
+  // can always emit the lines before one.
   Dice dice(21);
   const Items items = MadeUp(dice, 20000, 40, false);
   const Widths first = {150};
@@ -1181,7 +1144,6 @@ TEST(LineBreaker, LetsACallerHoldALimitedNumberOfItems) {
   ExpectSound(items, collector.lines, first, kRest);
   EXPECT_EQ(breaker.OverfullLines(), 0U);
   EXPECT_GT(breaker.SettledEarly(), 0U);
-  // After its first request, the caller never holds more items than it wants.
   EXPECT_LE(furthestBehind, kHeld);
   const std::uint64_t cheapest = CheapestWorkedForwards(items, first, kRest);
   const std::uint64_t cost = CostOf(items, collector.lines, first, kRest);
@@ -1191,11 +1153,10 @@ TEST(LineBreaker, LetsACallerHoldALimitedNumberOfItems) {
 
 // ---- One call's work ----
 
-// Returns the paragraph that costs one call the most. Its first line is exactly
-// full, so a last line would begin there when the nodes run out, and it is the
-// only line that the breaker settles. After it come more places where a line
-// could end than there are nodes, all within the width of one line, so the
-// breaker recomputes each of them, looking back over every place before it.
+// Returns a paragraph with the most work for one call. Its first line is
+// exactly full, and all the later places are within the second line. When the
+// nodes run out, the breaker can settle only the first line. For each later
+// place, it then considers every place before it.
 Items DearestToSettle(std::size_t places) {
   Items items = {Box(LineBreaker::kMaxWidth), Space(1)};
   for (std::size_t place = 0; place < places; ++place) {
@@ -1217,8 +1178,7 @@ TEST(LineBreaker, DoesNoMoreWorkInOneCallThanItsStatedBound) {
     EXPECT_EQ(broken.overfullLines, 0U);
     EXPECT_LE(broken.mostNodes, nodeCount);
     EXPECT_LE(broken.mostWork, LineBreaker::MostWorkFor(nodeCount)) << nodeCount;
-    // The bound is tight: with the usual number of nodes or more, one call on
-    // this paragraph comes within an eighth of it.
+    // The bound is not much higher than the real work.
     if (nodeCount >= LineBreaker::kUsualNodes) {
       EXPECT_GT(broken.mostWork, LineBreaker::MostWorkFor(nodeCount) / 8 * 7) << nodeCount;
     }
@@ -1226,11 +1186,9 @@ TEST(LineBreaker, DoesNoMoreWorkInOneCallThanItsStatedBound) {
 }
 
 TEST(LineBreaker, EndsALineEarlyWhenOneLineHasMorePlacesThanThereAreNodes) {
-  // The first eight lines have their own widths, so one place can need nine
-  // nodes. The first line is exactly full, and everything after it would go on
-  // the second, with a place to end a line after every box. When the nodes run
-  // out, the only line that the breaker can settle is the first, and that frees
-  // one node. So the breaker ends the second line where it has reached.
+  // With all the first widths in use, one place can need kMaxFirstLines + 1
+  // nodes. When the nodes run out, the breaker can settle only the first line,
+  // which frees one node. So it must also end the second line early.
   const Widths first(LineBreaker::kMaxFirstLines, LineBreaker::kMaxWidth);
   const Items items = DearestToSettle(500);
   const Broken broken = BreakWith(items, first, LineBreaker::kMaxWidth, LineBreaker::kMinNodes);
@@ -1245,10 +1203,9 @@ TEST(LineBreaker, EndsALineEarlyWhenOneLineHasMorePlacesThanThereAreNodes) {
   EXPECT_LT(broken.lines[1].width, LineBreaker::kMinNodes);
 }
 
-// A paragraph built to be awkward rather than realistic: boxes of no width and
-// boxes wider than any line, spaces of no width, breaks that cost nothing and
-// breaks that cost the most a break can. It has the plain form of the other
-// made-up paragraphs.
+// Generates a paragraph with extreme values: boxes and spaces without width,
+// boxes wider than any line, and breaks with a penalty of 0 or kMaxPenalty. It
+// has the same structure as the paragraphs of MadeUp().
 Items Awkward(Dice& dice, std::size_t words, std::uint32_t lineWidth) {
   Items items;
   for (std::size_t word = 0; word < words; ++word) {
@@ -1303,7 +1260,7 @@ TEST(LineBreaker, KeepsEachCallWithinItsBoundOnAwkwardParagraphs) {
       return;
     }
   }
-  // Check that the paragraphs were awkward.
+  // The extreme cases must have occurred.
   EXPECT_GT(settledEarly, 0U);
   EXPECT_GT(overfull, 0U);
 }

@@ -27,9 +27,8 @@ bool PageMemory::Allocate(ui::GlyphPanel& panel, PageFinder& finder, PageDrawer&
       return false;
     }
 #endif
-    // Allocate the memory for bitmaps before the small workspace block can
-    // split the last free span that is big enough for it. Keep the heap
-    // fallback's order.
+    // Allocate the memory for bitmaps first. The small block of the workspace
+    // could split the last free block that is large enough for it.
     bitmaps_.reset(new (std::nothrow) std::uint8_t[kBitmapBytes]);
     if (!bitmaps_ || !workspace->Reserve(WorkspaceSizesFor(panel.PageWidth()))) {
       bitmaps_.reset();
@@ -61,8 +60,8 @@ bool PageMemory::Allocate(ui::GlyphPanel& panel, PageFinder& finder, PageDrawer&
   if (givesUp_ && workspace && reserve()) {
     workspace_ = workspace;
     if (!start()) {
-      // The reservation can leave too little room for the page pictures.
-      // Return every borrower before the heap can reuse any block.
+      // The workspace may leave too little memory for the rest. Unreserve()
+      // fails while a borrower still has storage, so stop the borrowers first.
       drawer.Stop();
       finder.Stop();
       bitmaps_.reset();
@@ -103,8 +102,8 @@ bool PageMemory::TakeBack(ui::GlyphPanel& panel, PageFinder& finder, PageDrawer&
     return false;
   }
   out_ = false;
-  // The memory for bitmaps and the list first, from the memory that the
-  // importer used, as at the viewer's Start(), where the viewer freed them.
+  // Allocate the memory for bitmaps and the panel's memory first, before the
+  // finder and the drawer can split the space that the importer has freed.
   if (!bitmaps_) {
     bitmaps_.reset(new (std::nothrow) std::uint8_t[kBitmapBytes]);
     PassBitmapBytes(panel);
@@ -112,8 +111,7 @@ bool PageMemory::TakeBack(ui::GlyphPanel& panel, PageFinder& finder, PageDrawer&
   const bool panelBack = panel.TakeMemoryBack();
   const bool finderStarted = finder.Start(hyphenators_, workspace_ ? &workspace_->Secondary() : nullptr);
 #ifdef BN_TEST_PAGE_RESTORE
-  // Leave the drawer stopped to simulate a partial restoration without
-  // exhausting the host heap or changing any other allocation.
+  // Simulates a failure to allocate the drawer's memory.
   if (failDrawerRestore_) {
     return false;
   }

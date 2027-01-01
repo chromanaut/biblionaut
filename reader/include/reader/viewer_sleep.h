@@ -10,33 +10,51 @@
 
 namespace bn::reader {
 
-// The viewer settles the reading session and saves the displayed place.
-// ViewerSleep then owns the sleep screen through the last panel refresh
-// and power-down. See docs/viewer-sleep.md.
+// Shows the sleep screen, and then puts the panel to sleep.
+// docs/viewer-sleep.md explains the design.
+//
+// Call Request() when the application requests sleep. When the viewer has ended
+// its other work and saved the reading position, call Begin(). If Redrawing()
+// is then true, draw the page shown again and call Redrawn(). After that, call
+// Step() until it returns kAsleep or kPanelFailed. Used by one task.
 class ViewerSleep final {
  public:
   ViewerSleep(ui::Desk& desk, PageFinder& finder, core::TraceStream& stream) noexcept
       : desk_(desk), finder_(finder), stream_(stream), drawer_(stream, desk.drawer, desk.panel) {}
 
-  // Repeated requests cannot restart a redraw or a refresh.
+  // Requests sleep. A second request has no effect.
   void Request() noexcept {
     if (!Requested()) {
       stage_ = Stage::kRequested;
     }
   }
   bool Requested() const noexcept { return stage_ != Stage::kAwake; }
+  // Returns whether the viewer must draw the page shown again, for the band.
   bool Redrawing() const noexcept { return stage_ == Stage::kRedrawing; }
+  // Returns whether to call Step() again without waiting for the panel.
   bool WorkWaiting() const noexcept;
 
-  // A band can use the existing glyphs only when they still describe
-  // the page shown. Otherwise ask the viewer to redraw that page once.
-  enum class Page : std::uint8_t { kMissing, kStale, kCurrent };
+  // The contents of the glyph panel's list.
+  enum class Page : std::uint8_t {
+    kMissing,  // No page of text is open.
+    kStale,    // The list does not hold the page shown.
+    kCurrent,  // The list holds the page shown.
+  };
+  // Begins to draw `screen`, or the plain page if it cannot draw `screen`.
   void Begin(SleepScreen screen, const SleepDrawer::Page& page, Page contents) noexcept;
+  // Draws the band over the page that the viewer has drawn again, or the plain
+  // page if `success` is false.
   void Redrawn(const SleepDrawer::Page& page, bool success) noexcept;
 
-  enum class Turn : std::uint8_t { kWorking, kCoverReady, kAsleep, kPanelFailed };
+  enum class Turn : std::uint8_t {
+    kWorking,
+    kCoverReady,  // Call PlaceCover(), and then continue with Step().
+    kAsleep,
+    kPanelFailed,
+  };
   [[nodiscard]] Turn Step(const SleepDrawer::Page& page, std::uint64_t until) noexcept;
-  // On kCoverReady the viewer logs the picture before it is placed.
+  // Places the cover and shows it. Log the cover's picture before this call,
+  // because the call can clear it.
   void PlaceCover(const SleepDrawer::Page& page) noexcept;
 
  private:

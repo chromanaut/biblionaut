@@ -13,8 +13,8 @@
 #include "test_books.h"
 #include "viewer_fixture.h"
 
-// The body class of a book that the book viewer is still importing: when the
-// viewer takes it up, and what it lays out by it.
+// The body class of a book that the viewer is still importing: when the viewer
+// applies it, and which pages it lays out with it.
 
 namespace {
 
@@ -30,7 +30,7 @@ using ImportReach = BookViewer::ImportReach;
 const std::string kEpub = "/books/book.epub";
 const std::string kSettled = "book: its body serif: the viewer lays its text out by that";
 
-// A paragraph of fifty characters, in no face that the book names.
+// Returns a paragraph of fifty characters that names no typeface.
 std::string Fifty() {
   std::string text;
   for (int word = 0; word < 17; ++word) {
@@ -39,7 +39,7 @@ std::string Fifty() {
   return text;
 }
 
-// How many such paragraphs hold the text that settles a book's body class.
+// How many such paragraphs have enough text to determine a book's body class.
 constexpr std::size_t kEnough = (bn::layout::kBodyClassCharacters / 50) + 1;
 
 std::vector<std::uint8_t> BookWithBodies(const std::array<std::string, 3>& bodies) {
@@ -64,10 +64,10 @@ std::string Paragraphs(std::size_t count, bool sans = false) {
   return body;
 }
 
-// A book of three documents. Each begins with a paragraph "xx" that the book
-// sets in a sans face, and document n then has `rest[n]` paragraphs of fifty
-// characters in no named face. So the book's body is serif, and the face of a
-// page's first glyph shows whether the viewer laid the page out knowing that.
+// Returns a book of three documents. Each begins with a paragraph "xx" in a
+// sans, and document n then has `rest[n]` paragraphs of fifty characters that
+// name no typeface. So the body class is serif. The face of a page's first
+// glyph shows whether the viewer used that class for the page.
 std::vector<std::uint8_t> BookWithSansOpenings(const std::array<std::size_t, 3>& rest) {
   std::array<std::string, 3> bodies;
   for (std::size_t chapter = 0; chapter < rest.size(); ++chapter) {
@@ -76,8 +76,7 @@ std::vector<std::uint8_t> BookWithSansOpenings(const std::array<std::size_t, 3>&
   return BookWithBodies(bodies);
 }
 
-// A viewer on the first page of that book, of which only the first document is
-// imported.
+// Opens that book at its first page, with only the first document imported.
 void OpenAtTheFirstChapter(Fixture& fixture, const std::array<std::size_t, 3>& rest) {
   fixture.storage.Put(kEpub, BookWithSansOpenings(rest));
   fixture.EpubBook("book", kEpub, rest.size(), 1, {0});
@@ -87,8 +86,8 @@ void OpenAtTheFirstChapter(Fixture& fixture, const std::array<std::size_t, 3>& r
   ASSERT_FALSE(fixture.viewer->Glyphs().empty());
 }
 
-// The height of the first glyph of the page shown: that of the serif's letters,
-// which the reader reads in, or of the sans's, a pixel taller.
+// Returns the height of the first glyph on the page shown. It is the height of
+// the serif, the reader's typeface, or of the sans, which is a pixel taller.
 int FirstHeight(const Fixture& fixture) {
   return fixture.viewer->Glyphs().empty() ? 0 : fixture.viewer->Glyphs()[0].height;
 }
@@ -96,17 +95,18 @@ int FirstHeight(const Fixture& fixture) {
 TEST(BookViewer, LaysAChapterOutByTheBodyClassThatItsImportSettles) {
   Fixture fixture;
   OpenAtTheFirstChapter(fixture, {1, kEnough, 1});
-  // Too little text is imported to tell: the sans paragraph is in the reader's
-  // face.
+  // The imported text is too short to determine the class, so the viewer sets
+  // the sans paragraph in the reader's typeface.
   EXPECT_TRUE(fixture.Said("its body undetermined")) << fixture.AllLines();
   EXPECT_EQ(FirstHeight(fixture), HeightIn(kSerif, fixture.viewer->Size()));
-  // The second chapter has the text that settles the class, with the third
-  // still to import, and its own first page is laid out by it.
+  // The second chapter has enough text to determine the class, although the
+  // third is not imported. The viewer lays out the second chapter's first page
+  // with that class.
   fixture.Go(Button::kDown);
   ASSERT_EQ(fixture.Where(), "chapter 2 at 0+0") << fixture.AllLines();
   EXPECT_TRUE(fixture.Said(kSettled)) << fixture.AllLines();
   EXPECT_EQ(FirstHeight(fixture), HeightIn(kSans, fixture.viewer->Size()));
-  // So is the page before, when the reader returns to it.
+  // Up lays out the first chapter's page with the class too.
   fixture.Go(Button::kUp);
   ASSERT_EQ(fixture.Where(), "chapter 1 at 0+0") << fixture.AllLines();
   EXPECT_EQ(FirstHeight(fixture), HeightIn(kSans, fixture.viewer->Size()));
@@ -129,14 +129,14 @@ TEST(BookViewer, TakesUpTheBodyClassThatAnImportAheadSettlesAndLeavesThePageShow
   EXPECT_EQ(FirstHeight(fixture), HeightIn(kSerif, fixture.viewer->Size()));
   fixture.Wait(BookViewer::kImportAheadAfterUs);
   ASSERT_EQ(fixture.viewer->ChaptersImportedAhead(), 1U) << fixture.AllLines();
-  // The panel and the layout stay as they were until the next turn.
+  // The viewer changes nothing until the next page turn.
   EXPECT_FALSE(fixture.Said(kSettled)) << fixture.AllLines();
   EXPECT_EQ(fixture.Refreshes().size(), 1U);
   EXPECT_EQ(fixture.Where(), "chapter 1 at 0+0");
   EXPECT_EQ(FirstHeight(fixture), HeightIn(kSerif, fixture.viewer->Size()));
   EXPECT_FALSE(fixture.viewer->WorkWaiting());
-  // The next page is laid out by it, and so is this one once the reader
-  // returns to it.
+  // The viewer lays out the next page with the class, and also this page when
+  // the reader returns to it.
   fixture.Go(Button::kDown);
   ASSERT_EQ(fixture.Where(), "chapter 2 at 0+0") << fixture.AllLines();
   EXPECT_TRUE(fixture.Said(kSettled)) << fixture.AllLines();
@@ -150,8 +150,8 @@ TEST(BookViewer, LaysOutThePageOfAPressByABodyClassSettledSinceTheLastTurnAtRest
   Fixture fixture;
   fixture.importAhead = ImportReach::kNextChapter;
   OpenAtTheFirstChapter(fixture, {1, kEnough, 1});
-  // Turns of the loop, with the panel at rest, up to the one in which the
-  // import ahead commits the second chapter.
+  // Runs the loop, with the panel at rest, until the import ahead commits the
+  // second chapter.
   fixture.clock.now += BookViewer::kImportAheadAfterUs;
   for (int turn = 0; turn < 100000 && fixture.viewer->ChaptersImportedAhead() == 0; ++turn) {
     fixture.display.busy = false;
@@ -159,8 +159,8 @@ TEST(BookViewer, LaysOutThePageOfAPressByABodyClassSettledSinceTheLastTurnAtRest
   }
   ASSERT_EQ(fixture.viewer->ChaptersImportedAhead(), 1U) << fixture.AllLines();
   ASSERT_FALSE(fixture.Said(kSettled)) << fixture.AllLines();
-  // A press arrives before the viewer has had a turn at rest: the page that it
-  // requests is laid out by the class all the same.
+  // The press comes before the viewer has had another turn at rest. The viewer
+  // still uses the class for the requested page.
   fixture.Go(Button::kDown);
   ASSERT_EQ(fixture.Where(), "chapter 2 at 0+0") << fixture.AllLines();
   EXPECT_TRUE(fixture.Said(kSettled)) << fixture.AllLines();
@@ -173,8 +173,8 @@ TEST(BookViewer, TakesUpTheBodyClassOnATurnAfterAnImportReturnsItsMemory) {
   fixture.giveUpMemory = true;
   OpenAtTheFirstChapter(fixture, {1, kEnough, 1});
   fixture.Wait(BookViewer::kImportAheadAfterUs);
-  // The run imports the rest of the book with the pages' memory on loan, and
-  // the viewer waits for a turn even after it has its memory back.
+  // The run imports the rest of the book in the memory of the pages. After the
+  // viewer gets the memory back, it still waits for a page turn.
   ASSERT_EQ(fixture.viewer->ChaptersImportedAhead(), 2U) << fixture.AllLines();
   EXPECT_FALSE(fixture.viewer->ImportingAhead());
   EXPECT_FALSE(fixture.Said(kSettled)) << fixture.AllLines();
@@ -189,8 +189,9 @@ TEST(BookViewer, TakesUpTheBodyClassOnATurnAfterAnImportReturnsItsMemory) {
   EXPECT_EQ(FirstHeight(fixture), HeightIn(kSans, fixture.viewer->Size()));
 }
 
-// Different letter widths break the lines at different words. Chapter two
-// makes the book's body sans, so the first chapter switches faces too.
+// The sans gets letters of another width, so that it breaks lines at other
+// words. Chapter 2 makes the book's body class sans, which also changes the
+// face of chapter 1.
 const std::string kChanged = "book: its body sans: the viewer lays its text out by that";
 
 void OpenWithPageCounts(Fixture& fixture, const std::string& first = Paragraphs(30), std::size_t last = 1,
@@ -215,7 +216,8 @@ TEST(BookViewer, ChangesBodyClassOnlyWhereTheNextPageStartsABlockAndReusesItsSav
   OpenWithPageCounts(fixture);
   for (int pass = 0; pass < 2; ++pass) {
     if (pass != 0) {
-      // Start with just chapter one again, keeping both saved counts.
+      // Start again with only chapter 1 imported. Both saved counts stay on the
+      // card.
       fixture.Stop();
       fixture.EpubBook("book", kEpub, 3, 1, {0});
       fixture.StartAgain();
@@ -270,8 +272,8 @@ TEST(BookViewer, FillsThePageBeforeAnewAfterDownHasChangedTheBodyClass) {
   OpenWithPageCounts(fixture);
   fixture.Wait(BookViewer::kImportAheadAfterUs);
   ASSERT_EQ(fixture.viewer->ChaptersImportedAhead(), 1U);
-  // The second page begins inside a block, in the old faces, and ends where a
-  // block does. Down from it changes the class.
+  // The second page begins inside a block, in the old faces, and ends at the
+  // end of a block. Down from it changes the class.
   fixture.Go(Button::kDown);
   ASSERT_NE(fixture.viewer->First().into, 0U);
   const auto boundary = fixture.viewer->Next();
@@ -279,9 +281,9 @@ TEST(BookViewer, FillsThePageBeforeAnewAfterDownHasChangedTheBodyClass) {
   fixture.Go(Button::kDown);
   ASSERT_EQ(fixture.viewer->First(), boundary);
   ASSERT_TRUE(fixture.Said(kChanged)) << fixture.AllLines();
-  // The second page as the viewer remembers it would end elsewhere in the new
-  // faces. Up shows the page that holds the line above the page shown: it ends
-  // where that page begins, or further on where the counted pages do.
+  // In the new faces, the remembered second page would end elsewhere. So Up
+  // shows the page that holds the line above the page shown. That page ends
+  // where the page shown begins, or later if it is a counted page.
   fixture.sink.received.clear();
   fixture.Go(Button::kUp);
   EXPECT_LT(fixture.viewer->First(), boundary) << fixture.AllLines();
@@ -292,9 +294,9 @@ TEST(BookViewer, FillsThePageBeforeAnewAfterDownHasChangedTheBodyClass) {
 TEST(BookViewer, RetriesInTheOldBodyClassWhenTheNewFacesFitTheWholeTableRow) {
   Fixture fixture;
   fixture.importAhead = ImportReach::kNextChapter;
-  // The row is too tall for one page in the original faces, and its first page
-  // ends between two paragraphs, since each stays whole. With the narrower
-  // letters it fits, so the pager keeps all four blocks together.
+  // In the original faces, the row is too tall for one page. Its first page
+  // ends between two paragraphs, because each paragraph stays whole. In the
+  // narrower letters the row fits, so the pager keeps all four blocks together.
   std::string first = "<table><tr><td>";
   for (int i = 0; i < 4; ++i) {
     first += "<p style=\"page-break-inside:avoid\">xx xx xx xx xx xx</p>";
@@ -329,8 +331,8 @@ TEST(BookViewer, KeepsTheDisplayedBodyClassWhenTheTurnLeadsNowhereOrIsReversed) 
   const auto boundary = fixture.viewer->Next();
   ASSERT_NE(first.into, 0U);
   ASSERT_EQ(boundary.into, 0U);
-  // Reverse after the viewer has laid out and drawn the new page, but
-  // before the panel can show it.
+  // Up comes after the viewer has laid out and drawn the new page, but before
+  // the panel can show it.
   fixture.Press(Button::kDown);
   fixture.TickUntilWritten();
   fixture.Go(Button::kUp);
@@ -382,8 +384,8 @@ TEST(BookViewer, FillsSparsePageNumbersOnlyFromPagesInTheNewBodyClass) {
   OpenWithPageCounts(fixture, first, 1, 160);
   ASSERT_TRUE(fixture.Said("1051 pages, counted")) << fixture.AllLines();
   fixture.Wait(BookViewer::kImportAheadAfterUs);
-  // The opening paragraph takes two pages in the new faces. The old first
-  // page would put the next block at page two instead of page three.
+  // In the new faces, the opening paragraph fills two pages. If the viewer kept
+  // the old first page, the next block would be on page 2 instead of page 3.
   fixture.Go(Button::kDown);
   EXPECT_EQ(fixture.Where(), "chapter 1 at 1+0");
   EXPECT_TRUE(fixture.Said("1052 pages, counted")) << fixture.AllLines();

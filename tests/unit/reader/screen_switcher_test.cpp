@@ -45,9 +45,9 @@ using bn::test::viewer::Short;
 using bn::ui::Screen;
 using Op = bn::test::FakeDisplay::Op;
 
-// Runs turns of the loop until `switcher` has nothing more to do. Through each
-// turn, the screen switcher must answer the application as the book viewer,
-// which has the panel, would.
+// Runs turns of the loop until `switcher` has nothing more to do. In each turn,
+// checks that `switcher` gives the application the same answers as the book
+// viewer, which has the panel.
 void Settle(Fixture& fixture, ScreenSwitcher& switcher) {
   const Screen& screen = switcher;
   const BookViewer& book = switcher.Book();
@@ -136,7 +136,7 @@ TEST(ScreenSwitcher, BlockedDuringListingKeepsTheWarningWhenSleepIsPending) {
 }
 
 // Runs turns until the switcher is ready for a touch, and checks that it is not
-// while the panel still refreshes what it shows first.
+// ready during the panel's first refresh.
 void ExpectReadyForTouchOnlyOnceShown(Fixture& fixture) {
   ScreenSwitcher& switcher = *fixture.switcher;
   EXPECT_FALSE(switcher.ReadyForTouch());
@@ -165,7 +165,7 @@ TEST(ScreenSwitcher, IsReadyForATouchOnceThePanelHasShownABooksPage) {
   EXPECT_TRUE(fixture.switcher->ReadyForTouch());
 }
 
-// The note that a chapter is being prepared is on the panel first.
+// The panel first shows the note that the chapter is being prepared.
 TEST(ScreenSwitcher, IsNotReadyForATouchWhileTheFirstChapterIsStillBeingPrepared) {
   Fixture fixture;
   fixture.EpubBook("book", "/books/book.epub", 2, 12, {});
@@ -189,7 +189,7 @@ TEST(ScreenSwitcher, IsReadyForATouchOnceThePanelHasShownTheLibrary) {
   EXPECT_EQ(fixture.viewer->Shown(), 0U);
 }
 
-// A touch is what starts a failed panel again, and some devices have no key.
+// On a device without buttons, only a touch can start a failed panel again.
 TEST(ScreenSwitcher, IsReadyForATouchWhenThePanelFailsBeforeItHasShownAnything) {
   for (const bool library : {false, true}) {
     Fixture fixture;
@@ -261,7 +261,7 @@ TEST(ScreenSwitcher, BackFromBooksRestoresTheShownPageAndSavesItsPendingPlace) {
 TEST(ScreenSwitcher, TheLibraryShowsHowMuchOfTheOpenBookThePageShownReaches) {
   Fixture fixture;
   fixture.pageChrome = true;
-  fixture.drawAhead = true;  // So that the viewer has also worked out the next page's share.
+  fixture.drawAhead = true;  // Makes the viewer also calculate the next page's share.
   fixture.Book("book", {Short(1), Short(1), Short(1), Short(1)});
   fixture.Start();
   fixture.Settle();
@@ -291,7 +291,7 @@ TEST(ScreenSwitcher, TheLibraryOpensNoBookAgainWhoseEpubIsStillTheOneThatWasRead
   fixture.Book("b", {Short(1), Short(1)});
   fixture.Start();
   fixture.Settle();
-  // The first book, then the second, each left for the library.
+  // Leave the first book, and then the second, for the library.
   for (const bool second : {false, true}) {
     if (second) {
       fixture.Go(Button::kDown);
@@ -365,7 +365,8 @@ TEST(ScreenSwitcher, TheLibraryShowsTheCoversOfOtherBooksAndGivesTheViewerItsPic
     }
     fixture.Start();
     fixture.Settle();
-    // The library records the first book as the reader leaves it for the second.
+    // The library records the first book when the reader leaves it for the
+    // second.
     ASSERT_TRUE(fixture.Choose({"Books", "b"}));
     for (int visit = 0; visit < 3; ++visit) {
       SCOPED_TRACE(visit);
@@ -380,7 +381,7 @@ TEST(ScreenSwitcher, TheLibraryShowsTheCoversOfOtherBooksAndGivesTheViewerItsPic
       }
       fixture.Go(Button::kBack);
       ASSERT_EQ(fixture.switcher->Library(), nullptr);
-      // A page of the open book that has a picture of its own.
+      // Go to another page of the open book. Each page has a picture.
       fixture.Go(visit % 2 == 0 ? Button::kRight : Button::kLeft);
       EXPECT_GE(bn::test::viewer::PictureTop(fixture, kMargin, 40, 30), 0) << fixture.AllLines();
     }
@@ -395,7 +396,8 @@ TEST(ScreenSwitcher, TheLibraryReadsTitlesAndMakesTheCoverInTheSameMemory) {
       {.name = "OEBPS/cover.png", .bytes = bn::test::viewer::LevelsPng(200, 300), .cover = true}};
   const std::vector<bn::test::BookChapter> chapters = {Short(1)};
   ASSERT_TRUE(bn::test::PutPictureBook(fixture.storage, "/books/a.epub", Fixture::BundleOf("a"), files, chapters));
-  // One new book on the first page, which has a cover too, and another after it.
+  // The new book on the first page of the library also has a cover. The other
+  // new book comes after it.
   fixture.storage.Put("/books/b.epub", bn::test::PackagedEpub("The Second", "Its Author", files));
   fixture.storage.Put("/books/c.epub", bn::test::EpubNamed("The Third", "Its Author"));
   fixture.Start();
@@ -417,8 +419,8 @@ TEST(ScreenSwitcher, TheLibraryReadsTitlesAndMakesTheCoverInTheSameMemory) {
   };
   check("The Second");
 
-  // The library knows the cover's size now, but the cache has lost the cover, and
-  // another file has taken the second book's place.
+  // The library now knows the cover's size, but the cache has lost the cover,
+  // and another file has replaced the second book.
   fixture.Stop();
   std::erase_if(fixture.storage.entries,
                 [](const auto& entry) { return entry.first.starts_with(bn::reader::kPicturesFolder); });
@@ -430,8 +432,9 @@ TEST(ScreenSwitcher, TheLibraryReadsTitlesAndMakesTheCoverInTheSameMemory) {
 }
 
 TEST(ScreenSwitcher, TheLibraryShowsTheOpenBooksProgressAfterTheCardRejectedAWrite) {
-  // The card rejects the write of the place as the reader leaves the book. The
-  // row's title and author come from the bundle, whose file is open then.
+  // The card rejects the write of the place when the reader leaves the book.
+  // The row's title and author come from the bundle, whose file is open at that
+  // time.
   Fixture fixture;
   fixture.pageChrome = true;
   fixture.Book("book", {Short(1), Short(1), Short(1), Short(1)});
@@ -503,7 +506,7 @@ TEST(ScreenSwitcher, StartsInTheLibraryThenResumesTheFirstBookEvenAtIndexZero) {
 TEST(ScreenSwitcher, OpensTheSavedBookAndPutsItFirstInTheLibrary) {
   Fixture fixture;
   fixture.openFirst = false;
-  // A hundred books, the last of which is the one read.
+  // The card has a hundred books, and the reader reads the last one.
   for (int book = 100; book < 199; ++book) {
     fixture.storage.Put(Fixture::EpubOf("book " + std::to_string(book)), {1});
   }
@@ -531,7 +534,9 @@ TEST(ScreenSwitcher, OpensTheSavedBookAndPutsItFirstInTheLibrary) {
   EXPECT_EQ(fixture.switcher->Library()->Books().NameAt(0), "book 199.epub");
 }
 
-// Remove a card with a saved book when the library needs a new window.
+// Opens the library on a card with a saved book, and removes the card. Then
+// goes through the list until the library must read the card again and loses
+// the list.
 void LoseCardInLibrary(Fixture& fixture) {
   fixture.openFirst = false;
   fixture.Book("a", {LongChapter()});
@@ -625,7 +630,7 @@ TEST(ScreenSwitcher, ShowsTheBooksFoundOnRetryAndWaitsForAnExplicitChoice) {
   EXPECT_TRUE(fixture.viewer->HasPage());
 }
 
-// The settings that the card has.
+// Returns the settings on the card.
 ReaderSettings SettingsOnCard(Fixture& fixture) {
   bn::reader::SettingsFile file(fixture.storage);
   const auto read = file.Read(bn::reader::kSettingsPath);
@@ -658,7 +663,8 @@ TEST(ScreenSwitcher, GoesFromABookToTheLibraryItsSettingsAndBackToThePage) {
   EXPECT_FALSE(fixture.switcher->Resting());
   EXPECT_FALSE(fixture.switcher->WorkWaiting());
   EXPECT_EQ(fixture.switcher->SleepAfterUs(), fixture.viewer->SleepAfterUs());
-  // A choice there is the book's too, and the card has it at once.
+  // A choice in the settings also applies to the open book, and the card has it
+  // at once.
   fixture.Go(Button::kConfirm);
   fixture.Go(Button::kDown);
   fixture.Go(Button::kConfirm);
@@ -675,7 +681,7 @@ TEST(ScreenSwitcher, GoesFromABookToTheLibraryItsSettingsAndBackToThePage) {
   EXPECT_EQ(fixture.switcher->Library(), nullptr);
   EXPECT_EQ(fixture.Where(), place);
   EXPECT_EQ(fixture.display.shownLevels, page);
-  // It sleeps as chosen.
+  // The device sleeps with the sleep screen that the reader chose.
   fixture.switcher->Sleep();
   fixture.Settle();
   EXPECT_NE(fixture.display.shownLevels, page);
@@ -691,7 +697,7 @@ TEST(ScreenSwitcher, NamesTheDeviceInTheSettingsAsInTheBooksMenu) {
   ASSERT_TRUE(fixture.Choose({"Books"}, true));
   fixture.Go(Button::kRight);
   ASSERT_NE(fixture.switcher->Settings(), nullptr);
-  // Down past Sleep screen, the only setting of this device.
+  // Down moves past Sleep screen, the only setting of this device.
   fixture.Go(Button::kDown);
   fixture.Go(Button::kConfirm);
   const bn::ui::ControlMenu& menu = fixture.switcher->Settings()->Menu();
@@ -708,7 +714,8 @@ TEST(ScreenSwitcher, HandsPressesFromTheLibraryToTheSettingsAndBack) {
   fixture.Start();
   fixture.Settle();
   ASSERT_TRUE(fixture.Choose({"Books"}, true));
-  // Right, to the settings; Confirm, into the sleep screens; Down, to the second.
+  // Right opens the settings, Confirm opens the list of sleep screens, and Down
+  // marks the second.
   fixture.Press(Button::kRight);
   fixture.Press(Button::kConfirm);
   fixture.Press(Button::kDown);
@@ -716,7 +723,7 @@ TEST(ScreenSwitcher, HandsPressesFromTheLibraryToTheSettingsAndBack) {
   ASSERT_NE(fixture.switcher->Settings(), nullptr);
   EXPECT_EQ(fixture.switcher->Settings()->Menu().Title(), "Sleep screen");
   EXPECT_EQ(fixture.switcher->Settings()->Menu().Mark(), 1U);
-  // Back twice, to the library, and once more, to the book.
+  // Back twice leads to the library, and once more to the book.
   fixture.Press(Button::kBack);
   fixture.Press(Button::kBack);
   fixture.Press(Button::kBack);
@@ -791,9 +798,9 @@ TEST(ScreenSwitcher, SavesASwitchOfTheLightWhenItSleepsInTheSettings) {
   EXPECT_EQ(fixture.display.Count(Op::kSleep), 1U);
 }
 
-// A card of three books, each with a title for each of its chapters. The reader has
-// read the second for a page, into the chapter titled `part`, and has left it for the
-// library.
+// Puts three books on the card, each with titles for its first three chapters.
+// The reader opens the second book, goes to the chapter titled `part`, and
+// leaves the book for the library.
 void LeaveABookForTheLibrary(Fixture& fixture, const std::string& part = "The Second Part") {
   fixture.openFirst = false;
   fixture.pageChrome = true;
@@ -833,7 +840,8 @@ bn::ui::MenuText RowOf(const Fixture& fixture, std::size_t at) {
   return fixture.switcher->Library()->List().Source().MenuTextAt(0, at);
 }
 
-// The row of the last book is as it was before the sleep, once its cover is there.
+// Checks that the row of the last book, with its cover, is as it was before the
+// sleep.
 void ExpectTheSameRow(Fixture& fixture, const bn::ui::MenuText& before) {
   fixture.Wait(LibraryScreen::kCoverPauseUs);
   ASSERT_NE(fixture.switcher->Library(), nullptr);
@@ -846,7 +854,8 @@ void ExpectTheSameRow(Fixture& fixture, const bn::ui::MenuText& before) {
   EXPECT_EQ(after.picture, before.picture);
 }
 
-// The library shows the book "b" under its heading, with the mark on it.
+// Checks that the library shows the book "b" first, under its heading, with the
+// mark on it.
 void ExpectTheLastBookFirst(const Fixture& fixture) {
   const LibraryScreen* library = fixture.switcher->Library();
   ASSERT_NE(library, nullptr) << fixture.AllLines();
@@ -859,7 +868,7 @@ void ExpectTheLastBookFirst(const Fixture& fixture) {
 }
 
 TEST(ScreenSwitcher, WakesInTheLibraryWhereItSleptAndGoesOnWithTheLastBook) {
-  // The reader goes on with the book by its row, or by Back.
+  // The reader returns to the book with Confirm on its row, or with Back.
   for (const Button button : {Button::kConfirm, Button::kBack}) {
     Fixture fixture;
     ASSERT_NO_FATAL_FAILURE(LeaveABookForTheLibrary(fixture));
@@ -878,7 +887,7 @@ TEST(ScreenSwitcher, WakesInTheLibraryWhereItSleptAndGoesOnWithTheLastBook) {
     EXPECT_EQ(fixture.switcher->Library(), nullptr);
     EXPECT_EQ(fixture.viewer->BookName(), "b.epub");
     EXPECT_EQ(fixture.Where(), place);
-    // Back in the book, the device wakes in the book.
+    // After the reader returns to the book, the device wakes in the book.
     fixture.Wait(BookViewer::kSaveAfterUs + 1000);
     EXPECT_FALSE(SettingsOnCard(fixture).inLibrary);
     EXPECT_EQ(SettingsOnCard(fixture).Part(), "");
@@ -905,7 +914,8 @@ TEST(ScreenSwitcher, WakesInTheLibraryAsOftenAsItSleepsThere) {
 }
 
 TEST(ScreenSwitcher, WakesWithTheSameRowWhereItsPartHasALongTitleOrNone) {
-  // The most that the row keeps of a title ends within a character here.
+  // The row keeps only the start of a long title. Here, the limit falls inside
+  // a character.
   const std::string longTitle = std::string(ReaderSettings::kMostPartBytes - 1, 'n') + "\xC3\xA9 and more";
   for (const std::string& part : {longTitle, std::string()}) {
     SCOPED_TRACE(part);
@@ -923,8 +933,9 @@ TEST(ScreenSwitcher, WakesWithTheSameRowWhereItSleepsAsTheLibraryOpens) {
   for (const bool atOnce : {false, true}) {
     Fixture fixture;
     ASSERT_NO_FATAL_FAILURE(LeaveABookForTheLibrary(fixture));
-    // The reader goes back to the book, reads on into its next part, and leaves it
-    // again. The device goes to sleep then, or before the library has shown a page.
+    // The reader returns to the book, reads on into its next part, and leaves
+    // it again. The device goes to sleep after the library has shown a page, or
+    // before.
     fixture.Go(Button::kBack);
     fixture.Go(Button::kDown);
     fixture.Wait(BookViewer::kSaveAfterUs + 1000);
@@ -982,7 +993,7 @@ TEST(ScreenSwitcher, OpensAnotherBookAfterItWakesInTheLibrary) {
   fixture.Go(Button::kConfirm);
   ASSERT_TRUE(fixture.viewer->HasPage());
   EXPECT_EQ(fixture.viewer->BookName(), "a.epub");
-  // Back in the library, that book comes first, and Back leads to it.
+  // In the library, that book now comes first, and Back leads to it.
   ASSERT_TRUE(fixture.Choose({"Books"}, true));
   ASSERT_NE(fixture.switcher->Library(), nullptr);
   EXPECT_EQ(fixture.switcher->Library()->Books().NameAt(0), "a.epub");
@@ -998,7 +1009,7 @@ TEST(ScreenSwitcher, WakesInTheLibraryAfterSleepInTheSettingsOrTheStatistics) {
     Fixture fixture;
     ASSERT_NO_FATAL_FAILURE(LeaveABookForTheLibrary(fixture));
     const bn::ui::MenuText before = RowOf(fixture, 0);
-    // The mark goes from the first row to the tabs.
+    // The mark moves from the first row to the tabs.
     fixture.Go(Button::kUp);
     fixture.Go(tab);
     ASSERT_NE(fixture.switcher->Settings(), nullptr);
@@ -1006,7 +1017,7 @@ TEST(ScreenSwitcher, WakesInTheLibraryAfterSleepInTheSettingsOrTheStatistics) {
     ASSERT_NO_FATAL_FAILURE(ExpectTheLastBookFirst(fixture));
     ASSERT_NO_FATAL_FAILURE(ExpectTheSameRow(fixture, before));
 
-    // The other tabs leave the last book as it is, also after a choice there.
+    // The other tabs do not change the last book, even after a choice there.
     fixture.Go(Button::kUp);
     fixture.Go(Button::kRight);
     ASSERT_NE(fixture.switcher->Settings(), nullptr);

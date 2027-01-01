@@ -16,43 +16,38 @@
 
 namespace bn::reader {
 
-// The memory that the book viewer (reader/book_viewer.h) lays out and draws
-// pages in, and how the viewer lends it to an import on a device without PSRAM
-// (docs/book-viewer.md, What it does).
+// Allocates the memory with which the book viewer lays out and draws pages, and
+// frees it for an import on a device without PSRAM. docs/import-memory.md
+// explains the design.
 //
-// The memory is the finder's and the drawer's, the page's pictures', the
-// panel's, and the memory for a page's bitmaps (BitmapBytes()). The viewer
-// passes the panel, the finder, and the drawer to each call, and this class
-// owns the rest. An import that does not fit beside all of it fits beside the
-// panel's memory and the memory for bitmaps, which the viewer keeps so that it
-// can still draw the note that it is preparing the chapter: GivePagesUp() frees
-// the rest. An import that does not fit beside those either has them freed
-// too (GiveUpAll()). TakeBack() allocates again what either freed, except the
-// pictures' memory, which PagePictures allocates as it needs it.
+// This class owns the page's pictures and the memory for a page's bitmaps. It
+// also starts and stops the page finder, the page drawer, and the panel's
+// memory, which the viewer owns and passes to each call.
 //
-// The screen switcher can lend the viewer a workspace for its page and import
-// buffers. If it leaves too little room to start, the viewer returns the
-// workspace and tries again with individual heap allocations.
+// For an import, the viewer calls GivePagesUp(), or GiveUpAll() if the importer
+// needs more, and calls TakeBack() afterward. ImportMemory makes these calls.
 class PageMemory {
  public:
-  // Bytes for a page's bitmaps (PageDrawer::Target::bitmaps): its drop caps,
-  // either one as large as a letter's bitmap can be, 255 pixels each way, or
-  // several smaller ones, its markers, and its small inline pictures.
+  // The size of the memory for a page's bitmaps (PageDrawer::Target::bitmaps):
+  // its drop caps, its list markers, and its small inline pictures. One drop
+  // cap of the largest size, 255 by 255 pixels, fits.
   static constexpr std::size_t kBitmapBytes = 16384;
 
-  // Allocates the memory once the panel has started: the finder's, with
-  // `hyphenators`, which outlast this; the drawer's; the memory for bitmaps;
-  // and the page's pictures, with what PagePictures takes. Returns false if any
-  // of it could not be allocated.
+  // Allocates the memory, and starts the finder and the drawer. Call it once
+  // the panel has started. `hyphenators` must outlast this object.
+  // `picturesFolder` and `levels` are for PagePictures. After GiveUpToImport(),
+  // it first tries to use `workspace`, and then separate allocations. Returns
+  // false if an allocation fails.
   [[nodiscard]] bool Allocate(ui::GlyphPanel& panel, PageFinder& finder, PageDrawer& drawer,
                               std::span<layout::Hyphenator> hyphenators, core::Storage& storage, core::Clock& clock,
                               std::string_view picturesFolder, std::uint32_t levels,
                               ReaderWorkspace* workspace = nullptr) noexcept;
 
-  // Whether the viewer frees its memory for an import, which a device without
-  // PSRAM needs; and whether it has freed some of it.
+  // Makes the viewer free its memory for each import, for a device without
+  // PSRAM. Call it before Allocate().
   void GiveUpToImport() noexcept { givesUp_ = true; }
   bool GivesUp() const noexcept { return givesUp_; }
+  // Returns whether the viewer has freed memory that TakeBack() must restore.
   bool Out() const noexcept { return out_; }
 #ifdef BN_TEST_PAGE_RESTORE
   enum class StartupFailure : std::uint8_t { kNone, kBitmaps, kPictures };
@@ -60,30 +55,33 @@ class PageMemory {
   void FailDrawerRestore() noexcept { failDrawerRestore_ = true; }
 #endif
 
-  // GivePagesUp() frees the memory of the finder, the drawer, and the page's
-  // pictures. GiveUpAll() also frees the panel's memory and the memory for
-  // bitmaps. Each stops the finder and the drawer.
+  // Stops the finder and the drawer, and frees their memory and the buffers of
+  // the page's pictures. The panel must have finished with the page's pictures.
   void GivePagesUp(PageFinder& finder, PageDrawer& drawer) noexcept;
+  // Also frees the panel's memory and the memory for bitmaps. The panel must
+  // have finished with the page.
   void GiveUpAll(ui::GlyphPanel& panel, PageFinder& finder, PageDrawer& drawer) noexcept;
-  // Allocates again what GivePagesUp() or GiveUpAll() freed, the memory for
-  // bitmaps first, from the memory that the importer used, and starts the
-  // finder and the drawer. The pictures' memory waits until a picture needs it.
-  // Returns false if any of the rest could not be allocated.
+  // Allocates again the memory that GivePagesUp() or GiveUpAll() freed, and
+  // starts the finder and the drawer. Free the importer first. PagePictures
+  // allocates its buffers when it next needs them. Returns false if an
+  // allocation fails.
   [[nodiscard]] bool TakeBack(ui::GlyphPanel& panel, PageFinder& finder, PageDrawer& drawer) noexcept;
 
-  // The page's pictures, and the memory for its bitmaps, once Allocate() has
-  // succeeded.
+  // Returns PagePictures::JobWillWake(), or false before Allocate().
   bool PictureJobWillWake() const noexcept { return pictures_ && pictures_->JobWillWake(); }
+  // Call only after Allocate() has succeeded.
   PagePictures& Pictures() noexcept { return *pictures_; }
-  // Before startup only. Share the existing allocation with a page
-  // glyph source. Both spans expire when the panel returns its memory.
+  // Reserves the last `bytes` bytes of the memory for bitmaps for a source of
+  // glyphs. GlyphBytes() returns these bytes, and BitmapBytes() returns the
+  // rest. Reserves nothing if `bytes` is more than kBitmapBytes. Call it before
+  // Allocate(). GiveUpAll() invalidates both spans.
   void ReserveGlyphBytes(std::size_t bytes) noexcept { glyphBytes_ = bytes <= kBitmapBytes ? bytes : 0; }
   std::span<std::uint8_t> BitmapBytes() noexcept { return {bitmaps_.get(), bitmaps_ ? kBitmapBytes - glyphBytes_ : 0}; }
   std::span<std::uint8_t> GlyphBytes() noexcept {
     return bitmaps_ ? std::span(bitmaps_.get(), kBitmapBytes).last(glyphBytes_) : std::span<std::uint8_t>{};
   }
 
-  // How many times the viewer freed its pages' memory, and all of its memory.
+  // The numbers of calls to GivePagesUp() and GiveUpAll().
   std::size_t PagesGivenUp() const noexcept { return pagesGivenUp_; }
   std::size_t MemoryGivenUp() const noexcept { return memoryGivenUp_; }
 

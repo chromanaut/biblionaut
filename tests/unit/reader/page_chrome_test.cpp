@@ -25,9 +25,9 @@
 #include "ui/glyph_panel.h"
 #include "viewer_fixture.h"
 
-// The lines above and below a page without the viewer: how much room they take,
-// what they show, and when working that out reads the card. The BookViewer
-// tests in book_viewer_page_chrome_test.cpp check them on the viewer's pages.
+// PageChrome without the viewer: the height that its lines take, what they
+// show, and when it reads the card. The BookViewer tests in
+// book_viewer_page_chrome_test.cpp check the lines on the viewer's pages.
 
 namespace {
 
@@ -39,25 +39,26 @@ using bn::test::viewer::kMargin;
 using bn::test::viewer::Short;
 
 constexpr std::int32_t kPanelHeight = 400;
-// The two lines are in the smaller of the image's two sizes, 20, whose lines
-// are 24 pixels high. Each takes that and a third of it from the page's text.
+// The two lines use the smaller of the image's two sizes, 20, whose lines are
+// 24 pixels high. Each takes that height and a third of it from the page's
+// text.
 constexpr std::int32_t kRoom = 32;
-// Where the two lines leave the text exactly half the panel.
+// The height at which the two lines leave the text exactly half of the panel.
 constexpr std::int32_t kLeastHeight = (kPanelHeight / 2) + (2 * kRoom);
 
 constexpr bn::core::BatteryModel kBatteryModel = {
     .capacityMah = 1000,
     .millivoltsAtTenths = {4000, 4010, 4020, 4030, 4040, 4050, 4060, 4070, 4080, 4090, 4100},
 };
-// A battery whose voltage reads as 55% left. It has no percentage while it
-// charges.
+// Returns a battery whose voltage reads as 55% left. It has no percentage while
+// it charges.
 BatteryLevel Battery(bool charging) {
   BatteryLevel level(&kBatteryModel);
   level.Update({.countedOutMah = 0, .millivolts = 4055, .charging = charging, .chargeDone = false});
   return level;
 }
 
-// A shelf and a desk over the device of the viewer's tests, and the chrome.
+// A PageChrome over a shelf, a desk, and the device of the viewer's tests.
 struct Fixture {
   Fixture() {
     EXPECT_TRUE(desk.Start(device.stream, "test"));
@@ -88,8 +89,8 @@ struct Fixture {
     chrome.BookOpened();
   }
 
-  // Works out what the chrome of the page of `chapter` at `block` shows. Returns
-  // how many reads of the card that took.
+  // Runs PageChrome's steps for the page of `chapter` that begins at `block`.
+  // Returns the number of reads of the card.
   std::size_t WorkOut(std::size_t chapter, std::uint32_t block = 0) {
     const std::expected<bn::epub::BundleChapter, bn::epub::BundleStatus> record = shelf.Bundle().ReadChapter(chapter);
     if (!record) {
@@ -108,8 +109,8 @@ struct Fixture {
     chrome.Draw(page, desk.panel, kMargin);
   }
 
-  // The characters placed in the upper half of the page, or in the lower half,
-  // from left to right. A space places none.
+  // Returns the characters in the upper or lower half of the page, from left to
+  // right, without spaces.
   std::string Text(bool upper) const {
     std::vector<bn::ui::GlyphPanel::Placed> placed;
     for (const auto& glyph : desk.panel.Glyphs()) {
@@ -127,7 +128,8 @@ struct Fixture {
   std::string Head() const { return Text(true); }
   std::string Foot() const { return Text(false); }
 
-  // The character whose picture in the face of the lines is at `picture`.
+  // Returns the character whose bitmap is at `picture` in the face of the two
+  // lines.
   static constexpr std::string_view kLetters = "abcdefghijklmnopqrstuvwxyz0123456789~%/";
   char LetterOf(std::uint32_t picture) const {
     for (const char letter : kLetters) {
@@ -139,7 +141,7 @@ struct Fixture {
     return '?';
   }
 
-  // Gives `device` the faces that have the digits, and returns their image.
+  // Gives `device` an image whose faces have digits, and returns the image.
   static std::span<const std::uint8_t> WithDigits(bn::test::viewer::Fixture& device) {
     device.image = bn::test::viewer::ImageWithDigits();
     return device.image;
@@ -192,7 +194,7 @@ TEST(PageChrome, LeavesOutWhatIsNotKnown) {
   fixture.chrome.UseBattery(&battery);
   fixture.chrome.TakeRoom(kLeastHeight, kPanelHeight);
   fixture.WorkOut(0);
-  // What the page before showed does not stay.
+  // Draw() does not keep values from the previous page.
   fixture.Draw({.first = {}, .through = 10, .left = 10, .number = {{.page = 1, .pages = 2}}});
   EXPECT_EQ(fixture.Foot(), "1/2one50%");
   fixture.Draw({.first = {}});
@@ -228,7 +230,8 @@ TEST(PageChrome, WithoutRoomReadsAndDrawsNothingButRecordsWhatIsKnownOfThePage) 
   EXPECT_FALSE(fixture.chrome.DrawnEntry());
   EXPECT_EQ(fixture.chrome.DrawnProgress().chapterLeft, 8U);
 
-  // Once the titles are known, the page still has its entry without the lines.
+  // Once the titles are known, PageChrome records the page's entry even without
+  // room for the lines.
   fixture.chrome.TakeRoom(kLeastHeight, kPanelHeight);
   EXPECT_GT(fixture.WorkOut(0), 0U);
   fixture.chrome.TakeRoom(kLeastHeight - 1, kPanelHeight);
@@ -260,7 +263,7 @@ TEST(PageChrome, UsesThePlacesSavedForTheEntriesOfAChapter) {
   fixture.device.Book("book", {chapter}, 700, {}, {},
                       {.title = "a book", .contents = {{.depth = 0, .document = 0, .id = "part", .label = "one"}}});
   fixture.Open("book");
-  // The importer saves the entry's place, as it does after an import.
+  // ChapterTitles saves the entry's place, as it does after an import.
   const std::expected<bn::epub::BundleChapter, bn::epub::BundleStatus> record = fixture.shelf.Bundle().ReadChapter(0);
   ASSERT_TRUE(record.has_value());
   bn::reader::ChapterTitles importers;
@@ -269,9 +272,10 @@ TEST(PageChrome, UsesThePlacesSavedForTheEntriesOfAChapter) {
   while (importers.Step()) {
   }
 
-  // From here the card returns a wrong byte of the id in the chapter, which is
-  // after the one in the contents. An entry whose id is not found goes at the
-  // chapter's start.
+  // From here on, the card returns a wrong byte in the chapter's id. The search
+  // takes the last "part" in the bundle, because the contents hold the same id
+  // before it. Without the saved place, an entry whose id is not found would be
+  // at the chapter's start.
   const auto& bytes = fixture.device.storage.Contents(bn::test::viewer::Fixture::BundleOf("book"));
   const auto id = std::ranges::find_end(bytes, std::string_view("part"), {}, {},
                                         [](char letter) { return static_cast<std::uint8_t>(letter); });
@@ -303,7 +307,7 @@ TEST(PageChrome, ReadsTheCardForAChapterOnceUntilTheTitlesAreForgotten) {
   EXPECT_GT(fixture.WorkOut(1), 0U);
   fixture.Draw({.first = {}, .through = 10});
   EXPECT_EQ(fixture.Foot(), "one75%");
-  // The share needed no new reads.
+  // PageChrome reads no records again for the percentage.
   EXPECT_EQ(fixture.chrome.Progress().RecordsRead(), records);
 }
 
@@ -315,7 +319,8 @@ TEST(PageChrome, ForgetsTheBookBeforeWhenAnotherIsOpened) {
   fixture.chrome.TakeRoom(kLeastHeight, kPanelHeight);
   fixture.WorkOut(0);
   fixture.Open("second");
-  // Nothing of the first book is left before the second is worked out.
+  // No text of the first book is left before PageChrome has worked on the
+  // second.
   fixture.Draw({.first = {}, .through = 10});
   EXPECT_EQ(fixture.Head(), "other");
   EXPECT_EQ(fixture.Foot(), "");
@@ -331,7 +336,8 @@ TEST(PageChrome, HasNoBookTitleWhereTheCardFailsToReadIt) {
   fixture.Open("first");
   fixture.chrome.TakeRoom(kLeastHeight, kPanelHeight);
   fixture.OnShelf("second");
-  // A read of another page, so that the title's page has to be read again.
+  // Reads another page of the bundle, so that the title's page has to be read
+  // again.
   const std::expected<bn::epub::BundleChapter, bn::epub::BundleStatus> record = fixture.shelf.Bundle().ReadChapter(0);
   ASSERT_TRUE(record.has_value());
   fixture.device.storage.failReads = true;

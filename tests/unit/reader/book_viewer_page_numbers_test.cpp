@@ -46,12 +46,13 @@ using bn::test::viewer::ImageWithDigits;
 using bn::test::viewer::kMargin;
 using State = bn::reader::BookViewer::State;
 
-// The footer glyphs in the test image begin seven pixels into the line.
+// In the test image, the bitmaps of the digits begin seven pixels below the top
+// of their line.
 constexpr int kFootTop = 400 - kMargin - 24 + 7;
 
-// A chapter of `pages` pages of one line each, every one after a page break, so
-// that the page with the number n begins at block n - 1. The page at block
-// `part` holds the id "part".
+// Returns a chapter of `pages` pages of one line each. Each page follows a page
+// break, so page n begins at block n - 1. The page at block `part` has the id
+// "part".
 BookChapter OneLineAPage(std::size_t pages, std::size_t part = 0) {
   bn::epub::BlockStyle breaking;
   breaking.has = bn::epub::kBlockBreaking;
@@ -64,9 +65,9 @@ BookChapter OneLineAPage(std::size_t pages, std::size_t part = 0) {
   return chapter;
 }
 
-// Reads the number below the page that a fixture shows, whose image is
-// ImageWithDigits(). It learns which picture each digit has from the ten pages
-// of a chapter, from "2/10" to "9/10".
+// Reads the number below the page that a fixture shows, if its image is
+// ImageWithDigits(). The constructor shows the ten pages of a chapter, and
+// learns the bitmap of each digit from the numbers "2/10" to "9/10".
 class NumberReader {
  public:
   explicit NumberReader(bool checksum = false) {
@@ -94,8 +95,8 @@ class NumberReader {
     }
   }
 
-  // The number at the left of the line below the page last drawn, up to a
-  // glyph that no number has, such as a title's letter.
+  // Returns the number at the left of the line below the page last drawn. It
+  // ends at the first glyph that no number has, such as a letter of a title.
   std::string Read(const Fixture& fixture) const {
     std::string number;
     const int top = kFootTop + kMargin - fixture.viewer->Margin();
@@ -108,9 +109,10 @@ class NumberReader {
     }
     return number;
   }
-  // Runs turns of the loop until the viewer settles, and returns the number of
-  // the page last shown, or `before` if it shows none. It reads each page as it
-  // is shown, before the viewer draws the page after into the same list.
+  // Runs the loop until the viewer settles. Returns the number of the page last
+  // shown, or `before` if the viewer showed no page. It reads the number as
+  // soon as a page is shown, before the viewer draws the next page ahead into
+  // the same list of glyphs.
   std::string Settle(Fixture& fixture, std::string before) const {
     std::size_t shown = fixture.viewer->Shown();
     int quiet = 0;
@@ -151,8 +153,8 @@ std::size_t Transfers(const std::vector<bn::test::FakeStorage::ReadCall>& calls)
       calls, [](const auto& call) { return call.path.starts_with(bn::reader::kPageIndexFolder); }));
 }
 
-// A TOC chapter spans the tail of one document and the whole of
-// the next. The named entries also split the first document in two.
+// The second section of the contents covers the end of one document and the
+// whole of the next. Its entry leads to an id inside the first document.
 TEST(BookViewer, NumbersTheSectionAcrossAnAnchorAndADocumentBoundary) {
   const NumberReader reader(true);
   Fixture fixture;
@@ -185,8 +187,9 @@ TEST(BookViewer, NumbersTheSectionAcrossAnAnchorAndADocumentBoundary) {
   turn(Button::kUp, "1/5");
   turn(Button::kUp, "2/2");
   turn(Button::kUp, "1/2");
-  // The same index still describes each document in full. A fresh
-  // viewer can recover the starting offset from the preceding file.
+  // The saved counts still describe each document in full. After a new start,
+  // the viewer finds the number of earlier pages in the section from the count
+  // of the previous document.
   fixture.Go(Button::kRight);
   fixture.Wait(bn::reader::BookViewer::kSaveAfterUs + 20000);
   fixture.storage.written.clear();
@@ -211,8 +214,8 @@ TEST(BookViewer, GivesSavedSectionCountsThirtyMillisecondsBeforeTheFirstFooter) 
   fixture.Start();
   fixture.Settle();
 
-  // Delay the index directory read. The neighboring document still needs
-  // a record read after that, possibly on a later turn of the viewer.
+  // Delay the read of the page index's directory. The viewer must still read a
+  // record for the other document after that, possibly in a later turn.
   fixture.clock.step = 0;
   for (const auto delay : {25'000U, 30'000U}) {
     SCOPED_TRACE(delay);
@@ -233,9 +236,10 @@ TEST(BookViewer, GivesSavedSectionCountsThirtyMillisecondsBeforeTheFirstFooter) 
   }
 }
 
-// The number of a page can need the counts of other documents, which the viewer
-// looks up through the file from which it then draws the page. A read that
-// fails there must not cost the reader the page, or leave a wrong number.
+// A page's number can need the counts of other documents. To look them up, the
+// viewer also reads from the bundle's file, from which it then draws the page.
+// If one of those reads fails, the viewer must still show the page, and must
+// not show a wrong number.
 TEST(BookViewer, ShowsThePageWholeWhereTheCardFailsAReadForItsSectionsCount) {
   const NumberReader reader(true);
   const auto text = [](const Fixture& fixture) {
@@ -254,7 +258,7 @@ TEST(BookViewer, ShowsThePageWholeWhereTheCardFailsAReadForItsSectionsCount) {
                                {.depth = 0, .document = 0, .id = "part", .label = "two"}}});
     fixture.Start();
     fixture.Settle();
-    // Counts both documents, and leaves the book in the second.
+    // The viewer counts both documents, and the book is left in the second.
     fixture.Go(Button::kRight);
     fixture.Wait(bn::reader::BookViewer::kSaveAfterUs + 20000);
     fixture.Start();
@@ -264,7 +268,7 @@ TEST(BookViewer, ShowsThePageWholeWhereTheCardFailsAReadForItsSectionsCount) {
     }
     ASSERT_TRUE(fixture.viewer->HasPage());
     ASSERT_EQ(fixture.viewer->Shown(), 0U);
-    // The page is found, and not drawn yet.
+    // The viewer has found the page, and has not drawn it yet.
     fixture.storage.readsFailed = 0;
     fixture.storage.failReadAfter = read;
     fixture.TickUntilShown();
@@ -281,7 +285,7 @@ TEST(BookViewer, ShowsThePageWholeWhereTheCardFailsAReadForItsSectionsCount) {
       ++withoutNumber;
     }
     again += fixture.Said("it searches for the page once more") ? 1 : 0;
-    // The pages after it have their numbers again.
+    // The next pages have their numbers again.
     fixture.Settle();
     fixture.Go(Button::kDown);
     fixture.Press(Button::kDown);
@@ -290,8 +294,8 @@ TEST(BookViewer, ShowsThePageWholeWhereTheCardFailsAReadForItsSectionsCount) {
     EXPECT_EQ(text(fixture), 2) << "read " << read;
     EXPECT_EQ(reader.Read(fixture), "5/6") << "read " << read << "\n" << fixture.AllLines();
   }
-  // Some of the reads were those of the section's count, and none of those
-  // failures reached the drawing of the page.
+  // Some of the failed reads were for the section's count, and none of those
+  // affected the drawing of the page.
   EXPECT_GE(withoutNumber, 1);
   EXPECT_EQ(again, 0);
 }
@@ -331,8 +335,8 @@ TEST(BookViewer, CountsThroughNestedAndCoincidentHeadingsByTheFirstLineOfEachPag
                              {.depth = 1, .document = 0, .id = "part", .label = "sub"}}});
   fixture.Start();
   fixture.Settle();
-  // The second page begins at block 8. The new entry at 12 first
-  // titles the third page, which begins at 16.
+  // The second page begins at block 8. The entry at block 12 first titles the
+  // third page, which begins at 16.
   for (const auto* expected : {"2/2", "1/2", "2/2"}) {
     fixture.Press(Button::kDown);
     fixture.TickUntilShown();
@@ -342,8 +346,9 @@ TEST(BookViewer, CountsThroughNestedAndCoincidentHeadingsByTheFirstLineOfEachPag
 }
 
 TEST(BookViewer, NumbersAPageThatRunsPastTheNextHeadingAsTheLastOfItsOwnSection) {
-  // Pages counted from paragraphs 0, 8 and 16. Section two runs from paragraph
-  // 4 to 13, where one counted page begins, so it has one page.
+  // The counted pages begin at paragraphs 0, 8, and 16. Section two covers
+  // paragraphs 4 to 13. One counted page begins there, so the section has one
+  // page.
   const NumberReader reader;
   Fixture fixture;
   fixture.pageChrome = true;
@@ -359,8 +364,9 @@ TEST(BookViewer, NumbersAPageThatRunsPastTheNextHeadingAsTheLastOfItsOwnSection)
                              {.depth = 0, .document = 0, .id = "three", .label = "three"}}});
   fixture.Start();
   fixture.Settle();
-  // The page of an entry begins with its heading, and the next at paragraph 12.
-  // That page ends on the third page counted, which is section three's.
+  // The entry's page begins with its heading, and the next page begins at
+  // paragraph 12. That page ends on the third counted page, which belongs to
+  // section three.
   ASSERT_TRUE(fixture.Choose({"Contents", "two"})) << fixture.AllLines();
   ASSERT_EQ(fixture.Where(), "chapter 1 at 4+0");
   fixture.Press(Button::kDown);
@@ -369,8 +375,8 @@ TEST(BookViewer, NumbersAPageThatRunsPastTheNextHeadingAsTheLastOfItsOwnSection)
   EXPECT_EQ(reader.Read(fixture), "1/1") << fixture.AllLines();
 }
 
-// The first paragraph of each page of the chapter shown and the number below it,
-// from the page shown to the chapter's last, as Down shows them.
+// For each page that Down shows from the page shown to the chapter's last: its
+// first paragraph, and the number below it.
 using ShownPages = std::vector<std::pair<std::uint32_t, std::string>>;
 ShownPages ReadOn(const NumberReader& reader, Fixture& fixture) {
   ShownPages pages;
@@ -388,7 +394,7 @@ ShownPages ReadOn(const NumberReader& reader, Fixture& fixture) {
   return pages;
 }
 
-// Chooses a size, and stops once the page is shown again in it.
+// Chooses a size, and returns when the viewer shows the page again in it.
 void ShowInSize(Fixture& fixture, const std::string& size) {
   ASSERT_TRUE(fixture.ChooseText("Size", size, true)) << fixture.AllLines();
   fixture.Go(Button::kBack);
@@ -398,8 +404,9 @@ void ShowInSize(Fixture& fixture, const std::string& size) {
 }
 
 TEST(BookViewer, ShowsTheLastCountedPageWhereUpEntersAChapterItHasCounted) {
-  // Pages counted from paragraphs 0, 8 and 16, the last of them half empty.
-  // Filled from the chapter's end, its last page would begin at paragraph 12.
+  // The counted pages begin at paragraphs 0, 8, and 16, and the last is half
+  // empty. If the viewer filled the last page from the chapter's end, the page
+  // would begin at paragraph 12.
   const NumberReader reader(true);
   Fixture fixture;
   EnablePageIndex(fixture);
@@ -433,7 +440,7 @@ TEST(BookViewer, ShowsACountedPageInAnotherSizeAndKeepsTheLineThroughSeveralSize
     fixture.Start();
     fixture.Settle();
   };
-  // The chapter read from its start in the small size.
+  // Read the chapter from its start in the small size.
   Fixture whole;
   start(whole);
   ShowInSize(whole, "Small");
@@ -454,20 +461,21 @@ TEST(BookViewer, ShowsACountedPageInAnotherSizeAndKeepsTheLineThroughSeveralSize
     }
     const std::uint32_t line = turns * 8;
     ASSERT_EQ(fixture.viewer->First().block, line);
-    // The page of those read above that holds the line.
+    // The page of those read above that contains the line.
     const auto holds = std::ranges::upper_bound(pages, line, {}, &ShownPages::value_type::first) - 1;
     ShowInSize(fixture, "Small");
     EXPECT_EQ(fixture.viewer->First().block, holds->first);
     EXPECT_EQ(reader.Read(fixture), holds->second);
     fixture.Settle();
-    // Back in the first size, the page is the one it was, and so it is again.
+    // In the first size again, the page is the same as before. The same is true
+    // of the small size.
     ShowInSize(fixture, "Large");
     EXPECT_EQ(fixture.viewer->First().block, line);
     fixture.Settle();
     ShowInSize(fixture, "Small");
     EXPECT_EQ(fixture.viewer->First().block, holds->first);
     fixture.Settle();
-    // The pages after it are the rest of those, to the chapter's last.
+    // The next pages are the rest of those read above.
     EXPECT_EQ(ReadOn(reader, fixture), ShownPages(holds + 1, pages.end()));
   }
 }
@@ -487,7 +495,8 @@ TEST(BookViewer, KeepsNoLineInAnotherSizeOnceTheReaderHasTurnedThePage) {
   fixture.Settle();
   fixture.Go(Button::kDown);
   fixture.Go(Button::kDown);
-  // The page that holds the line at the top now, of those of eight paragraphs.
+  // The page shown in the large size must contain the line that is now at the
+  // top. In that size, each page has eight paragraphs.
   const std::uint32_t line = fixture.viewer->First().block;
   ASSERT_GE(line, 48U);
   ShowInSize(fixture, "Large");
@@ -495,8 +504,8 @@ TEST(BookViewer, KeepsNoLineInAnotherSizeOnceTheReaderHasTurnedThePage) {
 }
 
 TEST(BookViewer, NumbersThePageShownFirstInAnotherSizeWhereTheNextDocumentBeginsASection) {
-  // The first section ends where the second document's heading is, which the
-  // viewer has to find in that document.
+  // The first section ends at the heading in the second document, so the viewer
+  // must find that heading.
   const NumberReader reader;
   Fixture fixture;
   fixture.pageChrome = true;
@@ -519,9 +528,9 @@ TEST(BookViewer, NumbersThePageShownFirstInAnotherSizeWhereTheNextDocumentBegins
   EXPECT_TRUE(number.starts_with("1/")) << number << "\n" << fixture.AllLines();
 }
 
-// Opens a book of one chapter at its entry "part", and closes the menu in the
-// small size with a clock that moves on by `step` at each reading. Returns how
-// long it took to show the page.
+// Opens a book of one chapter at its entry "part". Then closes the menu in the
+// small size, with a clock that advances by `step` at each reading. Returns the
+// time until the page was shown.
 std::uint64_t ShowPartInSmall(Fixture& fixture, const bn::test::BookChapter& chapter, std::uint64_t step) {
   fixture.pageChrome = true;
   fixture.drawAhead = true;
@@ -543,8 +552,9 @@ std::uint64_t ShowPartInSmall(Fixture& fixture, const bn::test::BookChapter& cha
 }
 
 TEST(BookViewer, WaitsInAnotherSizeOnlyForACountThatWillFinishInTime) {
-  // A chapter of 500 pages, entered on its third page, its twelfth, which the
-  // count reaches after more than kJudgeCountUs, or its 301st.
+  // A chapter of 500 pages. The reader enters it on its third page, on its
+  // twelfth, which the count reaches after more than kJudgeCountUs, or on its
+  // 301st.
   struct Case {
     std::uint32_t part;
     std::uint64_t step;
@@ -566,7 +576,8 @@ TEST(BookViewer, WaitsInAnotherSizeOnlyForACountThatWillFinishInTime) {
     if (one.counted) {
       EXPECT_LT(fixture.viewer->First().block, one.part);
     } else {
-      // The page begins with the line, as if it had not waited.
+      // The page begins with the line, as it would without the wait for the
+      // count.
       EXPECT_EQ(fixture.viewer->First().block, one.part);
     }
     EXPECT_EQ(fixture.Said("pages, counted in"), one.whole);
@@ -575,8 +586,8 @@ TEST(BookViewer, WaitsInAnotherSizeOnlyForACountThatWillFinishInTime) {
 }
 
 TEST(BookViewer, StopsWaitingInALongParagraphThatGivesNoSignOfHowFarTheCountIs) {
-  // One paragraph of many pages, nearly as long as a block may be: no block
-  // says how much of it is left.
+  // One paragraph of many pages, nearly as long as a block may be. The count
+  // cannot tell from the blocks how much is left.
   std::string half;
   for (int word = 0; word < 800; ++word) {
     half += "abcd ";
@@ -587,15 +598,15 @@ TEST(BookViewer, StopsWaitingInALongParagraphThatGivesNoSignOfHowFarTheCountIs) 
   chapter.blocks[0].pieces.push_back(bn::test::BookText(half));
   Fixture fixture;
   static_cast<void>(ShowPartInSmall(fixture, chapter, 20'000));
-  // The page begins with the line that holds the place.
+  // The page begins with the line that contains the place.
   EXPECT_LE(fixture.viewer->First().into, half.size());
   EXPECT_GT(fixture.viewer->First().into + 60, half.size());
   EXPECT_FALSE(fixture.Said("pages, counted in"));
 }
 
 TEST(BookViewer, ReturnsToTheCountedPagesFromAPageThatBeginsBetweenThem) {
-  // The entry's page begins with its heading, at paragraph 11, between the pages
-  // counted from 8 and 16.
+  // The entry's page begins with its heading, at paragraph 11, between the
+  // counted pages that begin at 8 and 16.
   const NumberReader reader(true);
   Fixture fixture;
   EnablePageIndex(fixture);
@@ -609,10 +620,11 @@ TEST(BookViewer, ReturnsToTheCountedPagesFromAPageThatBeginsBetweenThem) {
   fixture.Settle();
   ASSERT_TRUE(fixture.Choose({"Contents", "two"})) << fixture.AllLines();
   ASSERT_EQ(fixture.Where(), "chapter 1 at 11+0");
-  // Up shows the counted page that holds the paragraph above.
+  // Up shows the counted page that contains the previous paragraph.
   fixture.Go(Button::kUp);
   EXPECT_EQ(fixture.Where(), "chapter 1 at 8+0");
-  // So does opening the book again where it was left between counted pages.
+  // The book was left between counted pages. After a new start, the viewer also
+  // shows a counted page.
   ASSERT_TRUE(fixture.Choose({"Contents", "two"})) << fixture.AllLines();
   ASSERT_EQ(fixture.Where(), "chapter 1 at 11+0");
   fixture.Wait(bn::reader::BookViewer::kSaveAfterUs + 20000);
@@ -626,8 +638,8 @@ TEST(BookViewer, UsesTheLastHeadingInReadingOrderAcrossAnUntitledFile) {
   const NumberReader reader(true);
   Fixture fixture;
   EnablePageIndex(fixture);
-  // The TOC lists the later anchor first. A missing anchor cannot
-  // displace a placed entry at the start of the document.
+  // The contents list the later id first. An entry whose id the document lacks
+  // does not replace an entry at the start of the document.
   fixture.Book("book", {OneLineAPage(4, 2), OneLineAPage(2)}, 700, {}, {},
                {.title = "",
                 .contents = {{.depth = 0, .document = 0, .id = "part", .label = "two"},
@@ -642,7 +654,7 @@ TEST(BookViewer, UsesTheLastHeadingInReadingOrderAcrossAnUntitledFile) {
   fixture.TickUntilShown();
   ASSERT_EQ(fixture.viewer->Chapter(), 1U);
   EXPECT_EQ(reader.Read(fixture), "3/4");
-  // The three glyphs of "3/4" followed by "two".
+  // The three glyphs of "3/4", and then "two".
   EXPECT_EQ(fixture.PicturesAt(kFootTop, 150).size(), 6U);
 }
 
@@ -671,8 +683,8 @@ TEST(BookViewer, WaitsForAnUnimportedContinuationBeforeShowingASectionTotal) {
       EnablePageIndex(fixture);
       fixture.giveUpMemory = lend;
       fixture.importAhead = bn::reader::BookViewer::ImportReach::kRestOfBook;
-      // Four paragraphs per page. 600 of the longer paragraphs also
-      // settle the body class before the remaining document arrives.
+      // Each page has four paragraphs. 600 of the longer paragraphs also
+      // determine the body class before the viewer imports the other document.
       const std::size_t paragraphs = settled ? 600 : 24;
       auto files = bn::test::BookOfChapters(2, paragraphs, settled ? "xx xx xx xx" : "xx");
       bn::test::AddContents(files, {{.label = "one", .target = "text/c0.xhtml"}});
@@ -693,8 +705,8 @@ TEST(BookViewer, WaitsForAnUnimportedContinuationBeforeShowingASectionTotal) {
       if (settled) {
         EXPECT_EQ(reader.Read(fixture), "3/300") << fixture.AllLines();
       } else {
-        // Changing from an undetermined body class to serif invalidates
-        // both counts. Neither number may come from the old layout.
+        // When the body class changes from undetermined to serif, both counts
+        // become invalid. No number may come from the old layout.
         EXPECT_TRUE(reader.Read(fixture).empty());
         fixture.Settle();
         fixture.Press(Button::kDown);
@@ -709,8 +721,8 @@ TEST(BookViewer, ShowsNoSectionTotalWhereOnlyTheStartOfTheNextDocumentIsImported
   const NumberReader reader(true);
   Fixture fixture;
   EnablePageIndex(fixture);
-  // The section has a document of 600 paragraphs, which settles the body class,
-  // and a long one.
+  // The section has a document of 600 paragraphs, which determines the body
+  // class, and a long one.
   auto files = bn::test::BookOfChapters(2, 600, "xx xx xx xx");
   bn::test::AddContents(files, {{.label = "one", .target = "text/c0.xhtml"}});
   for (auto& file : files) {
@@ -807,9 +819,9 @@ TEST(BookViewer, CountsASectionLongerThanTheCacheOfDocumentTotals) {
   EXPECT_EQ(reader.Read(fixture), "2/23") << fixture.AllLines();
 }
 
-// `documents` documents of 2, 3 and 4 pages in turn, each of them counted and
-// its count saved, in a viewer that has just started: one section over them all,
-// or a section for each.
+// A book of `documents` documents, which have 2, 3, and 4 pages in turn. The
+// viewer has counted each of them and saved its count, and has then started
+// again. The contents have one section for all documents, or one for each.
 struct CountedBook {
   CountedBook(std::size_t documents, bool oneSection) : one(oneSection) {
     fixture.giveUpMemory = true;
@@ -840,18 +852,19 @@ struct CountedBook {
     fixture.StartAgain();
   }
   static std::size_t Pages(std::size_t document) { return 2 + document % 3; }
-  // The number of page `page` of a document, from 0.
+  // Returns the number of page `page` of a document, counted from 0.
   std::string NumberOf(std::size_t document, std::size_t page) const {
     return std::to_string((one ? before[document] : 0) + page + 1) + "/" +
            std::to_string(one ? total : Pages(document));
   }
-  // Reads of the card until the page is shown, and reads of the saved counts
-  // until the viewer is idle.
+  // The reads of the card until the page is shown, and the reads of the saved
+  // counts until the viewer is idle.
   struct Reads {
     std::size_t toShow = 0;
     std::size_t counts = 0;
   };
-  // Presses a button, and checks the number of the page that it leads to.
+  // Presses a button, and checks the number of the page that the viewer then
+  // shows.
   Reads Go(const NumberReader& reader, Button button) {
     Reads reads;
     fixture.storage.reads.clear();
@@ -876,7 +889,8 @@ TEST(BookViewer, ReadsNoOtherDocumentsCountToMoveWithinALongSection) {
   for (const std::size_t documents : {std::size_t{30}, bn::reader::SectionPages::kMostKept + 20}) {
     SCOPED_TRACE(documents);
     CountedBook book(documents, true);
-    // A section of one document needs no other count.
+    // In a book with a section for each document, no page needs the count of
+    // another document.
     CountedBook apart(documents, false);
     const auto go = [&](Button button) {
       const auto reads = book.Go(reader, button);
@@ -903,7 +917,8 @@ TEST(BookViewer, KeepsASectionsTotalsWhenAPressCutsALookupShort) {
   const NumberReader reader(true);
   CountedBook book(30, true);
   Fixture& fixture = book.fixture;
-  // A second press after each number of the loop's turns, in both directions.
+  // Press the button a second time after each number of the loop's turns, in
+  // both directions.
   for (int turns = 1; turns <= 24; ++turns) {
     SCOPED_TRACE(turns);
     const Button button = turns <= 12 ? Button::kRight : Button::kLeft;
@@ -916,13 +931,13 @@ TEST(BookViewer, KeepsASectionsTotalsWhenAPressCutsALookupShort) {
     fixture.Press(button);
     const std::string number = reader.Settle(fixture, "");
     EXPECT_EQ(number, book.NumberOf(fixture.viewer->Chapter(), fixture.viewer->First().block));
-    // Two reads for the count of each of the two documents, if not for both
-    // again after the press.
+    // The count of each of the two documents takes two reads. The press may
+    // cause one of them to be read again.
     EXPECT_LE(Transfers(fixture.storage.reads), 6U);
   }
 }
 
-// Documents kMostKept apart use the same place in what the viewer keeps.
+// Documents kMostKept apart use the same slot in what the viewer keeps.
 TEST(BookViewer, NumbersTwoSectionsFartherApartThanTheDocumentsItKeeps) {
   constexpr std::size_t kLong = 20;
   constexpr std::size_t kSecond = bn::reader::SectionPages::kMostKept;
@@ -962,9 +977,9 @@ TEST(BookViewer, OpensTheFileOfCountsOnceForAWholeSection) {
   EXPECT_EQ(opens(30), opens(10));
 }
 
-// A heading at the start of its document can have an id. The document is then
-// whole in its section, and all the same for the documents after it, which have
-// to look for its last heading.
+// A heading at the start of its document can have an id. The section then
+// contains the whole document. The viewer must still search that document for
+// its last heading to number the later documents.
 TEST(BookViewer, ReadsNoOtherDocumentsCountWhereASectionBeginsWithAnId) {
   const NumberReader reader(true);
   Fixture fixture;
@@ -981,10 +996,10 @@ TEST(BookViewer, ReadsNoOtherDocumentsCountWhereASectionBeginsWithAnId) {
     fixture.TickUntilShown();
     EXPECT_EQ(reader.Read(fixture), number) << fixture.Where();
     fixture.Settle();
-    // Two reads for the count of each document that the viewer prepares.
+    // The count of each document that the viewer prepares takes two reads.
     EXPECT_EQ(Transfers(fixture.storage.reads), 2 * counts) << fixture.Where();
   };
-  // Every document is counted on the way to the end.
+  // The viewer counts every document on the way to the end.
   for (int page = 0; page < 10; ++page) {
     fixture.Go(Button::kDown);
   }
@@ -997,17 +1012,21 @@ TEST(BookViewer, ReadsNoOtherDocumentsCountWhereASectionBeginsWithAnId) {
   go(Button::kLeft, "4/7", 1);
   go(Button::kLeft, "1/7", 1);
   go(Button::kRight, "4/7", 1);
-  go(Button::kDown, "5/7", 1);  // The first page of the next document, drawn ahead.
+  go(Button::kDown, "5/7", 1);  // The viewer draws the first page of the next document ahead.
   go(Button::kDown, "6/7", 0);
   go(Button::kDown, "7/7", 0);
   go(Button::kDown, "1/4", 0);
-  // The other section is new to the viewer, and it keeps this one's pages.
+  // The viewer loads the next document's count to draw that document's first
+  // page ahead, and loads this document's count again when the reader turns
+  // back. It keeps the page totals of the first section, so the last step reads
+  // no count.
   go(Button::kDown, "2/4", 1);
   go(Button::kUp, "1/4", 1);
   go(Button::kUp, "7/7", 0);
 }
 
-// A document that no count can cover, in one section with a short one.
+// A book whose one section has two documents. The document `neighbor` has
+// `pages` pages, and the other document has nine.
 struct UncountedNeighbor {
   explicit UncountedNeighbor(std::size_t pages, std::size_t neighbor = 1) {
     fixture.giveUpMemory = true;
@@ -1030,7 +1049,8 @@ struct UncountedNeighbor {
     EXPECT_EQ(bundle.Open(file), bn::epub::BundleStatus::kOk);
     return bundle.ReadChapter(chapter).value_or(bn::epub::BundleChapter{});
   }
-  // Whether a read is of the neighbor's text, which only a count reads.
+  // Returns whether a read is of the document's text. While the viewer shows
+  // the other document, it reads this text only to count it.
   bool OfItsText(const bn::test::FakeStorage::ReadCall& call) const {
     return call.path == Fixture::BundleOf("book") && call.offset >= segment.segmentOffset &&
            call.offset < segment.segmentOffset + segment.directoryOffset;
@@ -1062,7 +1082,7 @@ TEST(BookViewer, CountsADocumentTooLongToCountOnceForItsSection) {
   }
   EXPECT_EQ(book.ReadsOfItsText(), 0U);
   EXPECT_EQ(fixture.LinesThatBegin(book.said).size(), 1U) << fixture.AllLines();
-  // The viewer forgets it with the layout.
+  // The viewer forgets that result when the layout changes.
   ASSERT_TRUE(fixture.ChooseText("Size", "Small")) << fixture.AllLines();
   EXPECT_EQ(fixture.LinesThatBegin(book.said).size(), 2U) << fixture.AllLines();
 }
@@ -1073,7 +1093,8 @@ TEST(BookViewer, CountsADocumentTooLongToCountOnceWhereItIsShownFirst) {
   fixture.Start();
   fixture.Settle();
   EXPECT_EQ(fixture.LinesThatBegin(book.said).size(), 1U) << fixture.AllLines();
-  // The next document leaves its number out without another count.
+  // The next document's pages have no number, and the viewer does not count
+  // again.
   fixture.Go(Button::kRight);
   fixture.storage.reads.clear();
   fixture.Go(Button::kDown);
@@ -1096,8 +1117,8 @@ TEST(BookViewer, TriesADocumentThatFailsToCountForItsSectionOnceMore) {
     };
     fixture.Start();
     fixture.Settle();
-    // The page after the first is drawn before the viewer counts the document,
-    // so the page after that is the first to try again.
+    // The viewer draws the second page before it counts the document, so the
+    // third page is the first for which it tries again.
     fixture.Go(Button::kDown);
     fixture.Go(Button::kDown);
     fixture.storage.reads.clear();
@@ -1108,7 +1129,8 @@ TEST(BookViewer, TriesADocumentThatFailsToCountForItsSectionOnceMore) {
     EXPECT_EQ(failed, failures);
     EXPECT_EQ(book.ReadsOfItsText(), 0U);
     EXPECT_EQ(fixture.LinesThatBegin(book.said).size(), failures < 2 ? 0U : 1U) << fixture.AllLines();
-    // Its own count speaks for the document once the reader is in it.
+    // Once the reader is in the document, the viewer uses the document's own
+    // count.
     fixture.Go(Button::kRight);
     fixture.Press(Button::kDown);
     fixture.TickUntilShown();
@@ -1120,12 +1142,11 @@ TEST(BookViewer, TriesADocumentThatFailsToCountForItsSectionOnceMore) {
   }
 }
 
-// The places where the pages of a book begin, in order: each a document and a
-// place in it.
+// The start of a page or a section: a document, and a place in it.
 using PageStart = std::pair<std::size_t, bn::layout::ChapterPlace>;
 
-// The number of the page that begins at `page`, worked out from where all the
-// pages and the sections begin.
+// Returns the number of the page that begins at `page`, calculated from the
+// starts of all pages and sections.
 std::string NumberBySections(const std::vector<PageStart>& pages, const std::vector<PageStart>& sections,
                              const PageStart& page) {
   const auto after = std::ranges::upper_bound(sections, page);
@@ -1145,8 +1166,8 @@ TEST(BookViewer, NumbersEverySectionRightThroughMovesLayoutsAndRestarts) {
     documents.push_back(bn::test::viewer::Short(20 + draw(20)));
   }
   documents[5] = BookChapter{};
-  // Sections that begin at the start of a document, with an id and without, and
-  // partway down one, once twice in the same document.
+  // The sections begin at the start of a document, with an id and without, and
+  // inside a document. Two begin inside the same document.
   std::vector<PageStart> sections;
   std::vector<bn::test::BookContentsEntry> contents;
   const auto begin = [&](std::uint16_t document, std::uint32_t block, const std::string& id) {
@@ -1165,7 +1186,8 @@ TEST(BookViewer, NumbersEverySectionRightThroughMovesLayoutsAndRestarts) {
   begin(8, 17, "d");
   begin(12, 0, "");
   Fixture fixture;
-  // The same book with a section for each document shows where pages begin.
+  // The same book with a section for each document, which shows where the pages
+  // begin.
   Fixture apart;
   std::vector<bn::test::BookContentsEntry> each;
   each.reserve(documents.size());
@@ -1191,7 +1213,7 @@ TEST(BookViewer, NumbersEverySectionRightThroughMovesLayoutsAndRestarts) {
       pages.push_back(place(apart));
       apart.Go(Button::kDown);
     } while (place(apart) != pages.back());
-    // The end of the book covers its last page, until the next press back.
+    // The end of the book covers the last page, until Up.
     apart.Go(Button::kUp);
   };
   walk();
@@ -1226,15 +1248,16 @@ TEST(BookViewer, NumbersEverySectionRightThroughMovesLayoutsAndRestarts) {
         fixture.Press(Button::kUp);
         number = reader.Settle(fixture, number);
       }
-      // Every count that a section needs is done by the time that the viewer
-      // has settled on a page of it.
+      // When the viewer has settled on a page, it has finished every count that
+      // the page's section needs.
       const PageStart to = place(fixture);
       if (to.first == from.first &&
           std::ranges::upper_bound(sections, to) == std::ranges::upper_bound(sections, from)) {
         ASSERT_FALSE(number.empty()) << fixture.Where();
       }
     }
-    // After a change of layout, the page shown can begin between two others.
+    // After a change of layout, the page shown can begin between two of these
+    // pages.
     if (!number.empty() && std::ranges::find(pages, place(fixture)) != pages.end()) {
       ++numbered;
       ASSERT_EQ(number, NumberBySections(pages, sections, place(fixture))) << fixture.Where();
@@ -1244,10 +1267,10 @@ TEST(BookViewer, NumbersEverySectionRightThroughMovesLayoutsAndRestarts) {
 }
 
 TEST(BookViewer, SavesAHeadingsRankInAFileOfPlacesTooShortToHoldIt) {
-  // The places of 20 entries fill a sector. The entry that ends the first
-  // section, or begins the second, is in the next one, and the file does not
-  // exist before the viewer looks for the heading in a stretch of pages whose
-  // starts the saved count leaves out.
+  // The places of 20 entries fill a sector, and the entry that ends the first
+  // section or begins the second is in the next sector. The file of places does
+  // not exist before the viewer looks for that heading. The heading is among
+  // pages whose starts the saved count leaves out.
   const NumberReader reader(true);
   for (const bool neighbor : {false, true}) {
     for (const bool full : {false, true}) {
@@ -1271,7 +1294,7 @@ TEST(BookViewer, SavesAHeadingsRankInAFileOfPlacesTooShortToHoldIt) {
       fixture.Settle();
       ASSERT_EQ(fixture.storage.Contents(path).size(), 1024U) << fixture.AllLines();
       if (full) {
-        // The count is saved, and nothing else can be.
+        // The count is saved, and the card has no room for anything else.
         fixture.storage.entries.erase(path);
         fixture.storage.failCreates = bn::core::StorageStatus::kNoSpace;
         fixture.storage.failWrites = bn::core::StorageStatus::kNoSpace;
@@ -1435,8 +1458,8 @@ TEST(BookViewer, PageIndexRejectsContradictoryBoundariesAndReplacesOnlyTheBadCou
   const auto paths = IndexFiles(fixture);
   ASSERT_EQ(paths.size(), 1U);
   auto& bytes = fixture.storage.entries.at(paths.front()).data;
-  // Keep a valid checksum and increasing starts but move the start of
-  // page two a character forward. The first Down page exposes the error.
+  // Move the start of page two by one character, with a valid checksum and
+  // increasing starts. The first Down finds the error.
   constexpr std::size_t kRecord = 1024;
   ASSERT_GE(bytes.size(), kRecord + 512);
   bytes[kRecord + 32] += 1;
@@ -1605,7 +1628,8 @@ TEST(BookViewer, PageIndexDropsThePreviousCardsSaveWhenRetryingABook) {
   replacement.Book("b", {OneLineAPage(3)});
   fixture.storage.entries.swap(replacement.storage.entries);
   fixture.storage.PutBack();
-  // Close the menu on the note before the next idle turn to retry the card.
+  // Open and close the menu on the note before the next idle turn, so that the
+  // viewer tries the card again.
   fixture.Press(Button::kConfirm);
   fixture.Press(Button::kBack);
   fixture.Settle();
@@ -1622,7 +1646,7 @@ TEST(BookViewer, PageIndexFinishesAnOpenSaveAcrossASizeChange) {
     fixture.switcher->Tick();
   }
   ASSERT_EQ(Transfers(fixture.storage.written), 1U);
-  // Open Text, move to Size and choose Small before the next idle turn.
+  // Open Text, move to Size, and choose Small before the next idle turn.
   fixture.Press(Button::kConfirm);
   fixture.Press(Button::kConfirm);
   fixture.Press(Button::kDown);
@@ -1631,7 +1655,8 @@ TEST(BookViewer, PageIndexFinishesAnOpenSaveAcrossASizeChange) {
   fixture.Press(Button::kBack);
   fixture.TickUntilShown();
   ASSERT_EQ(fixture.viewer->Size(), 20U) << fixture.AllLines();
-  // The page waits for the save, to count in the memory that the save holds.
+  // The viewer finishes the save before it shows the page, because the count
+  // needs the memory that the save uses.
   EXPECT_GT(Transfers(fixture.storage.written), 1U);
   EXPECT_EQ(IndexFiles(fixture).size(), 1U);
   fixture.Settle();
@@ -1658,7 +1683,7 @@ TEST(BookViewer, ShowsThePageBeforeAChapterWithoutWaitingForASave) {
   fixture.TickUntilShown();
   EXPECT_EQ(fixture.Where(), "chapter 1 at 2+0") << fixture.AllLines();
   EXPECT_EQ(Transfers(fixture.storage.written), 1U);
-  // The save goes on once the page is shown.
+  // The save continues after the page is shown.
   fixture.Settle();
   fixture.Go(Button::kRight);
   EXPECT_TRUE(fixture.Said("restored 10 pages")) << fixture.AllLines();
@@ -1765,7 +1790,8 @@ TEST(BookViewer, PageIndexProfilesTheLookupAndSaveSeparatelyFromCounting) {
             BN_TRACE_LEVEL >= 3);
   fixture.StartAgain();
   const auto warm = drain();
-  // Open, directory, record. No further visits for the next page.
+  // The lookup takes three steps: it opens the file, and reads the directory
+  // and the record. The next page needs no further lookup.
   EXPECT_EQ(std::ranges::count(warm, bn::reader::kSpanViewerLoadCount, &bn::core::TraceRecord::id),
             BN_TRACE_LEVEL >= 3 ? 3 : 0);
   EXPECT_EQ(std::ranges::count(warm, bn::reader::kSpanViewerSaveCount, &bn::core::TraceRecord::id), 0);
@@ -1773,9 +1799,9 @@ TEST(BookViewer, PageIndexProfilesTheLookupAndSaveSeparatelyFromCounting) {
 }
 
 TEST(BookViewer, NumbersThePagesOfAChapterOfMoreThanItKeepsTheBeginningOf) {
-  // A chapter of 2,000 pages, of which the count keeps where every fourth
-  // begins, and an entry of the contents that leads to its page 1,502, which is
-  // not one of those.
+  // A chapter of 2,000 pages, for which the count keeps the start of every
+  // fourth page. An entry of the contents leads to page 1,502, whose start the
+  // count does not keep.
   const NumberReader reader;
   Fixture fixture;
   fixture.pageChrome = true;
@@ -1787,8 +1813,8 @@ TEST(BookViewer, NumbersThePagesOfAChapterOfMoreThanItKeepsTheBeginningOf) {
   EXPECT_EQ(reader.Settle(fixture, "none"), "");
   EXPECT_EQ(fixture.LinesThatBegin("book: chapter 1: 2000 pages, counted in").size(), 1U);
   EXPECT_EQ(fixture.Refreshes().size(), 1U);
-  // Each page turned has its number when it is first shown, over several of the
-  // stretches whose pages the viewer lays out again.
+  // Each page has its number when the viewer first shows it. The pages cross
+  // several of the stretches that the viewer lays out again.
   for (std::uint32_t page = 1; page < 30; ++page) {
     fixture.Press(Button::kDown);
     fixture.TickUntilShown();
@@ -1805,8 +1831,9 @@ TEST(BookViewer, NumbersThePagesOfAChapterOfMoreThanItKeepsTheBeginningOf) {
   }
   EXPECT_EQ(fixture.Refreshes().size(), 48U);
   EXPECT_EQ(fixture.LinesThatBegin("book: chapter 1: 2000 pages").size(), 1U);
-  // The jump lands between kept starts. Only the menu and the requested
-  // page refresh the panel. The page after it is ready with its number.
+  // The entry leads to a page between kept starts. The panel refreshes only for
+  // the menu and the requested page. The next page is then ready with its
+  // number.
   const std::size_t before = fixture.Refreshes().size();
   ASSERT_TRUE(fixture.Choose({"Contents", "part"})) << fixture.AllLines();
   EXPECT_EQ(fixture.viewer->First().block, 1501U);
@@ -1823,9 +1850,10 @@ TEST(BookViewer, NumbersThePagesOfAChapterOfMoreThanItKeepsTheBeginningOf) {
 }
 
 TEST(BookViewer, NumbersThePagesOfALongChapterThatBeginBetweenCountedPages) {
-  // 1,500 counted pages of eight paragraphs, of which the count keeps every
-  // second start. The entry leads to the fourth paragraph of page 1,201, and
-  // every page from there on begins between two counted pages.
+  // The chapter has 1,500 counted pages of eight paragraphs, and the count
+  // keeps the start of every second page. The entry leads to the fourth
+  // paragraph of page 1,201. Each page from there on begins between two counted
+  // pages.
   const NumberReader reader;
   Fixture fixture;
   fixture.pageChrome = true;
@@ -1841,7 +1869,7 @@ TEST(BookViewer, NumbersThePagesOfALongChapterThatBeginBetweenCountedPages) {
   ASSERT_TRUE(fixture.Said("1500 pages, counted in")) << fixture.AllLines();
   ASSERT_TRUE(fixture.Choose({"Contents", "part"})) << fixture.AllLines();
   ASSERT_EQ(fixture.viewer->First().block, kPart);
-  // Each page has its number when it is first shown.
+  // Each page has its number when the viewer first shows it.
   for (std::uint32_t page = 2; page <= 20; ++page) {
     fixture.Press(Button::kDown);
     fixture.TickUntilShown();
@@ -1859,12 +1887,13 @@ TEST(BookViewer, NumbersThePagesOfALongChapterThatBeginBetweenCountedPages) {
 }
 
 TEST(BookViewer, NeverShowsAWrongNumberHoweverFastThePagesTurn) {
-  // Presses with any number of the loop's turns between them, so that they
-  // come while the viewer is at each part of its work ahead: the pages around
-  // the page shown laid out again in part, or the page after drawn without its
-  // number. A press can outrun the count and leave the number blank. The
-  // chapters are short enough to reach their ends, and the longer keeps where
-  // every fourth page begins.
+  // Press with any number of the loop's turns between the presses, so that they
+  // come during each part of the work ahead. For example, the viewer may have
+  // laid out only some of the pages around the page shown again, or have drawn
+  // the next page without its number. A press can come before the count ends
+  // and leave the number blank. The chapters are short enough for the presses
+  // to reach their ends. For the longer one, the count keeps the start of every
+  // fourth page.
   const NumberReader reader;
   // NOLINTNEXTLINE(bugprone-random-generator-seed): the same presses every run, so that a failure can be found again.
   std::mt19937 random(4);
@@ -1884,7 +1913,7 @@ TEST(BookViewer, NeverShowsAWrongNumberHoweverFastThePagesTurn) {
     int numbered = 0;
     for (int round = 0; round < 120; ++round) {
       if (round == 60) {
-        // From the chapter's start to its end.
+        // Go from the chapter's start to its end.
         ASSERT_TRUE(fixture.Choose({"Contents", "part"})) << fixture.AllLines();
         number.clear();
       }
@@ -1895,7 +1924,7 @@ TEST(BookViewer, NeverShowsAWrongNumberHoweverFastThePagesTurn) {
         const std::size_t turns = draw(40);
         for (std::size_t turn = 0; turn < turns; ++turn) {
           const std::size_t shown = fixture.viewer->Shown();
-          // A refresh lasts a few turns.
+          // A refresh takes a few turns.
           fixture.display.busy = fixture.display.busy && draw(4) != 0;
           fixture.viewer->Tick();
           if (fixture.viewer->Shown() != shown) {
@@ -1917,8 +1946,8 @@ TEST(BookViewer, NeverShowsAWrongNumberHoweverFastThePagesTurn) {
 }
 
 void CheckRecoveryAfterReadFailure(bool restore) {
-  // On the way back the count must recover earlier page starts. Fail only
-  // its reads so a press can still reach the next page.
+  // On the way back, the count must find the starts of earlier pages again.
+  // Fail only the count's reads, so that a press can still reach the next page.
   const NumberReader reader(restore);
   Fixture fixture;
   fixture.pageChrome = true;
@@ -1949,12 +1978,14 @@ void CheckRecoveryAfterReadFailure(bool restore) {
   fixture.storage.failReads = false;
   ASSERT_TRUE(fixture.Said(failed)) << fixture.AllLines();
   ASSERT_EQ(fixture.viewer->CurrentState(), State::kReady);
-  // Even with a stopped clock, the failed lookup lets the viewer rest.
+  // Even with a stopped clock, the viewer stops working after the failed
+  // lookup.
   EXPECT_FALSE(fixture.viewer->Counting());
   EXPECT_FALSE(fixture.viewer->WorkWaiting());
   EXPECT_EQ(fixture.LinesThatBegin(failed).size(), 1U);
   EXPECT_FALSE(fixture.Said("its pages are not counted"));
-  // A turn lets the viewer fill gaps again, without counting from the start.
+  // After a page turn, the viewer tries again to find the missing starts,
+  // without a count from the chapter's start.
   const std::uint32_t block = fixture.viewer->First().block;
   fixture.Go(Button::kDown);
   fixture.Press(Button::kDown);

@@ -153,7 +153,8 @@ TEST(BookViewer, FollowsNestedFootnotesAndRestoresEachPage) {
   for (const auto* label : {"Footnote a", "Footnote b"}) {
     ASSERT_TRUE(fixture.Choose({label}));
     EXPECT_NE(fixture.display.shownLevels, parent);
-    // Neither the raised return link nor the cycle offers another menu.
+    // Neither the raised return link nor the link back to the parent note opens
+    // a menu.
     fixture.Go(Button::kConfirm);
     EXPECT_FALSE(fixture.viewer->MenuOpen());
     EXPECT_EQ(fixture.display.shownLevels, parent);
@@ -266,7 +267,7 @@ TEST(BookViewer, LimitsTheDepthOfNestedFootnotesAndReturnsOneLevelAtATime) {
     ASSERT_TRUE(fixture.Choose({"Footnote " + std::to_string(level)}));
     ASSERT_EQ(fixture.viewer->Lines().front().block, level - 1);
   }
-  // At the limit Select returns, just as it does in a note without links.
+  // At the limit, Confirm returns, as it does in a note without links.
   fixture.Go(Button::kConfirm);
   ASSERT_FALSE(fixture.viewer->MenuOpen());
   for (unsigned level = 7; level > 0; --level) {

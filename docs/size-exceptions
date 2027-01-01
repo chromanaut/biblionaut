@@ -64,11 +64,7 @@ ui/include/ui/screen_text.h
 # The library and the settings:
 
 # The book viewer:
-docs/book-menu.md
 docs/book-viewer.md
-reader/include/reader/book_menu.h
-reader/include/reader/book_viewer.h
-reader/include/reader/page_drawer.h
 
 # Boards:
 docs/eegoreada4.md

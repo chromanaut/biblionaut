@@ -12,32 +12,27 @@
 #include "stream_fakes.h"
 #include "trace_fakes.h"
 
-// What the tests of the interface (tests/unit/ui) and of the book viewer
-// (viewer_fixture.h) draw with: the faces of a fonts image written for the
-// tests, a clock, and what a desk (ui/desk.h) needs of a device.
+// The faces, the clock, and the simulated device with which the tests of the
+// interface (tests/unit/ui) and of the book viewer (viewer_fixture.h) draw.
 
 namespace bn::test {
 
-// The kinds and the style of the faces, as a fonts image numbers them.
+// The kinds and the styles of the faces, as numbered in a fonts image.
 inline constexpr std::uint8_t kSerif = 0;
 inline constexpr std::uint8_t kSans = 1;
 inline constexpr std::uint8_t kMono = 2;
 inline constexpr std::uint8_t kFallback = 3;
 inline constexpr std::uint8_t kRegular = 0;
 
-// How wide and high a letter's picture is in a face. It is two fifths of the
-// size wide, plus a pixel for each style in turn, and half the size high, plus
-// a pixel in the sans and two in the monospace face. So a glyph on a page shows
-// which face it belongs to.
+// Return the width and the height of a letter's bitmap. Both depend on the
+// face, so that a test can tell from a glyph which face it belongs to.
 inline int WidthIn(std::uint8_t style, int size) { return (size * 2 / 5) + style; }
 inline int HeightIn(std::uint8_t role, int size) { return (size / 2) + role; }
 
-// A face with the letters a to z, each advancing the pen half the size; a y
-// three pixels taller than the rest; a space of a quarter of the size; a
-// hyphen; an ascent of four fifths of the size, a descent of a quarter, and a
-// line height of one and a fifth times the size. A face of the serif or the
-// sans also has a small capital x, four pixels wider than its x, which advances
-// the pen as far.
+// Returns a face with the letters a to z, a space, and a hyphen. Each letter
+// advances the pen by half the size, and a space by a quarter. The y is three
+// pixels taller than the other letters. A serif or sans face also has a small
+// capital x, four pixels wider than its x, with the same advance.
 inline ImageFace TestFace(std::uint8_t role, std::uint8_t style, std::uint16_t size) {
   ImageFace face = EmptyFace(role, style, size);
   face.ascent = static_cast<std::int16_t>(size * 4 / 5);
@@ -58,7 +53,7 @@ inline ImageFace TestFace(std::uint8_t role, std::uint8_t style, std::uint16_t s
   return face;
 }
 
-// The serif in its four styles, the sans, the monospace face and the
+// Returns the serif in its four styles, the sans, the monospace face, and the
 // fallback, each at 20 and 30.
 inline std::vector<ImageFace> TestFaces() {
   std::vector<ImageFace> faces;
@@ -75,8 +70,9 @@ inline std::vector<ImageFace> TestFaces() {
   return faces;
 }
 
-// A device for a desk: a simulated panel of 240 by 400, a clock, a stream whose
-// bytes the test can read, and the bytes of a fonts image of the faces above.
+// What a desk (ui/desk.h) needs of a device: a simulated panel of 240 by 400, a
+// clock, a stream whose bytes the test can read, and a fonts image of
+// TestFaces().
 struct DeskFixture {
   DeskFixture() {
     display.present = true;

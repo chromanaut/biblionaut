@@ -45,7 +45,7 @@ using bn::ui::GlyphPanel;
 using Drawn = SleepDrawer::Drawn;
 using Placed = GlyphPanel::Placed;
 
-// A PNG `width` by `height`, all of it black.
+// Returns a black PNG of `width` by `height`.
 std::vector<std::uint8_t> BlackPng(std::uint32_t width, std::uint32_t height) {
   bn::test::PngPicture picture;
   picture.width = width;
@@ -55,7 +55,8 @@ std::vector<std::uint8_t> BlackPng(std::uint32_t width, std::uint32_t height) {
   return bn::test::PngFor(picture, filters);
 }
 
-// A book's pictures: `others` that are not its cover, and then the cover.
+// Returns a book's pictures: `others` pictures that are not its cover, and then
+// the cover.
 std::vector<PictureFile> CoverAfter(std::size_t others, std::vector<std::uint8_t> cover) {
   std::vector<PictureFile> files;
   files.reserve(others + 1);
@@ -66,14 +67,14 @@ std::vector<PictureFile> CoverAfter(std::size_t others, std::vector<std::uint8_t
   return files;
 }
 
-// How many characters of `text` are drawn as a glyph: all but the spaces.
+// Returns how many characters of `text` have a glyph: all but the spaces.
 std::size_t Letters(std::string_view text) {
   return static_cast<std::size_t>(std::ranges::count_if(text, [](char letter) { return letter != ' '; }));
 }
 
-// A page 400 by 600 pixels with a margin of 10, in a face at size 20, plain
-// and bold, whose every character but the space has a glyph; a card; and the
-// book's bundle, once Open() opens it.
+// A drawer over a card and a page of 400 by 600 pixels with a margin of 10. The
+// face, at size 20, has a regular and a bold style, and a glyph for every
+// character except the space. Open() opens the book's bundle.
 struct Fixture {
   static constexpr std::uint16_t kMargin = 10;
   static constexpr std::uint16_t kWidth = 400;
@@ -133,7 +134,7 @@ struct Fixture {
     return {.bundle = bundle, .chapter = chapter, .pictures = pictures, .margin = margin};
   }
 
-  // Steps until the drawer is done, each step with no time to spare, and
+  // Steps the drawer until it is done, with no time left in any step, and
   // counts the steps.
   Drawn Run(std::uint16_t margin = kMargin) {
     for (steps = 1; steps < 100'000; ++steps) {
@@ -145,29 +146,29 @@ struct Fixture {
     return Drawn::kWorking;
   }
 
-  // Whether the drawer logged `line`.
+  // Returns whether the drawer logged `line`.
   bool Said(std::string_view line) const {
     return std::ranges::any_of(bn::test::ParseStream(sink.received), [line](const bn::test::StreamItem& item) {
       return item.isFrame && item.type == bn::core::FrameType::kText && item.Text() == line;
     });
   }
 
-  // How many of the panel's glyphs are characters of a font, and not the
-  // lines that the menu drawer draws.
+  // Returns how many of the placed items are glyphs of a font, and not rules
+  // that the menu drawer draws.
   std::size_t Glyphs() const {
     return static_cast<std::size_t>(std::ranges::count(panel.Glyphs(), Placed::Kind::kGlyph, &Placed::kind));
   }
 
-  // Whether the list holds, glyph for glyph, the note titled "Asleep" whose text
-  // is `text`. It draws that note to compare, which the list holds afterward.
+  // Returns whether the panel's list is identical to that of a note titled
+  // "Asleep" with the text `text`. The list holds that note afterward.
   bool HoldsPlainPage(std::string_view text) {
     const std::vector<Placed> drawn(panel.Glyphs().begin(), panel.Glyphs().end());
     menuDrawer.DrawNote("Asleep", text, panel, kMargin);
     return std::ranges::equal(drawn, panel.Glyphs());
   }
 
-  // Shows on the display what the list holds, and finishes each refresh at
-  // once. False if the panel does not show it.
+  // Shows the panel's list on the display, which finishes each refresh at once.
+  // Returns false if the panel fails to show it.
   bool Show() {
     panel.Show(GlyphPanel::Change::kAnew);
     for (int turn = 0; turn < 100'000; ++turn) {
@@ -180,8 +181,8 @@ struct Fixture {
     return false;
   }
 
-  // The box that holds every pixel above row `below` of the display that is
-  // not paper: its left, top, width and height, all 0 if there is none.
+  // Returns the left, the top, the width, and the height of the box around
+  // every pixel above row `below` that is not white, or zeros if there is none.
   std::array<std::int32_t, 4> InkedBox(std::int32_t below) const {
     std::int32_t left = kWidth;
     std::int32_t top = kHeight;
@@ -224,7 +225,7 @@ struct Fixture {
   int steps = 0;
 };
 
-// What the plain page says with no book open.
+// The text of the plain page if no book is open.
 constexpr std::string_view kPlainWords = "Asleep Hold the power button to wake.";
 
 TEST(SleepDrawer, MakesTheCoverAsLargeAsFitsAndPlacesItAboveTheLine) {
@@ -233,7 +234,8 @@ TEST(SleepDrawer, MakesTheCoverAsLargeAsFitsAndPlacesItAboveTheLine) {
   ASSERT_TRUE(fixture.drawer.BeginCover(fixture.bundle));
   ASSERT_EQ(fixture.Run(), Drawn::kMade);
   ASSERT_TRUE(fixture.drawer.PlaceCover(fixture.Page()));
-  // The second picture, as wide as the 380 pixels between the margins.
+  // The second picture is the cover. It is as wide as the 380 pixels between
+  // the margins.
   ASSERT_EQ(fixture.pictures.Count(), 1U);
   EXPECT_EQ(fixture.pictures.Number(0), 1U);
   EXPECT_EQ(fixture.pictures.Width(0), 380U);
@@ -243,8 +245,8 @@ TEST(SleepDrawer, MakesTheCoverAsLargeAsFitsAndPlacesItAboveTheLine) {
 }
 
 TEST(SleepDrawer, CentersTheCoverInTheRoomAboveTheLineAndKeepsItOffTheLine) {
-  // Where the line begins, and the height for the cover: from the margin to a
-  // gap above the line.
+  // `line` is the top of the line of text. `room` is the height for the cover,
+  // from the margin to a gap above that line.
   Fixture caption;
   const std::int32_t line = caption.menuDrawer.DrawCaption(bn::reader::kAsleepLine, caption.panel, Fixture::kMargin);
   const std::int32_t room = line - (line / 32) - Fixture::kMargin;
@@ -254,8 +256,8 @@ TEST(SleepDrawer, CentersTheCoverInTheRoomAboveTheLineAndKeepsItOffTheLine) {
     std::uint32_t height;
     bool fillsTheHeight;
   };
-  // A wide cover, as wide as the page's text, and a tall one, as high as the
-  // room.
+  // A wide cover fills the width of the page's text. A tall cover fills the
+  // height.
   for (const Cover& cover : {Cover{.width = 95, .height = 50, .fillsTheHeight = false},
                              Cover{.width = 10, .height = 100, .fillsTheHeight = true}}) {
     Fixture fixture;
@@ -280,7 +282,7 @@ TEST(SleepDrawer, FindsTheCoverOfAnEarlierSleepWithoutTheEpub) {
     return std::ranges::count_if(fixture.storage.reads,
                                  [](const auto& read) { return read.path == "/pages/book.epub"; });
   };
-  // Each margin leaves a room of its own, and the cache keeps the cover for both.
+  // Each margin gives the cover another size, and the cache keeps both.
   constexpr std::uint16_t kWider = 30;
   for (const bool again : {false, true}) {
     for (const std::uint16_t margin : {Fixture::kMargin, kWider}) {
@@ -305,7 +307,6 @@ TEST(SleepDrawer, ReadsABoundedNumberOfPicturesRecordsInAStep) {
     EXPECT_EQ(fixture.drawer.Step(fixture.Page(), 0), Drawn::kWorking);
     EXPECT_EQ(fixture.pictures.Count(), 0U) << step;
   }
-  // The third step reaches the cover.
   EXPECT_EQ(fixture.drawer.Step(fixture.Page(), 0), Drawn::kWorking);
   ASSERT_EQ(fixture.pictures.Count(), 1U);
   EXPECT_EQ(fixture.pictures.Number(0), kOthers);
@@ -365,7 +366,7 @@ TEST(SleepDrawer, DrawsThePlainPageWhereThePageHasNoRoomForTheCover) {
   Fixture fixture;
   ASSERT_NO_FATAL_FAILURE(fixture.Open(CoverAfter(0, BlackPng(40, 40))));
   ASSERT_TRUE(fixture.drawer.BeginCover(fixture.bundle));
-  // Margins that meet in the middle of the page.
+  // The two margins meet in the middle of the page.
   EXPECT_EQ(fixture.Run(Fixture::kWidth / 2), Drawn::kPlain);
   EXPECT_TRUE(fixture.Said("book: asleep: the page has no room for the cover, so the screen shows a plain page"));
   EXPECT_EQ(fixture.pictures.Count(), 0U);
@@ -373,8 +374,8 @@ TEST(SleepDrawer, DrawsThePlainPageWhereThePageHasNoRoomForTheCover) {
 
 TEST(SleepDrawer, LooksForTheCoverAgainFromTheFirstPictureEachTime) {
   Fixture fixture;
-  // Two books, one after the other: the cover is the first one's third
-  // picture, and the second one's only picture.
+  // Opens two books. The cover is the third picture of the first book and the
+  // only picture of the second.
   for (const std::size_t others : {std::size_t{2}, std::size_t{0}}) {
     fixture.file.Close();
     ASSERT_NO_FATAL_FAILURE(fixture.Open(CoverAfter(others, BlackPng(40, 40))));
@@ -402,7 +403,7 @@ TEST(SleepDrawer, SaysOnThePlainPageWhichBookAndChapterAreOpen) {
   fixture.drawer.DrawPlain(fixture.Page());
   EXPECT_EQ(fixture.Glyphs(), Letters(kPlainWords));
   EXPECT_TRUE(fixture.HoldsPlainPage("Hold the power button to wake."));
-  // A chapter counts only in an open book.
+  // The drawer uses the chapter only if a book is open.
   fixture.chapter = 1;
   fixture.drawer.DrawPlain(fixture.Page());
   EXPECT_TRUE(fixture.HoldsPlainPage("Hold the power button to wake."));

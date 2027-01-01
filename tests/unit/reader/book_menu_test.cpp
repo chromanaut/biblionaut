@@ -53,9 +53,8 @@ using bn::ui::Action;
 using bn::ui::ScreenPress;
 using Took = BookMenu::Took;
 
-// A screen that keeps what the menu chooses, as the book viewer does, and
-// records each call that chooses. It can lay out text in the sans only
-// where `hasSans` is set.
+// Keeps the choices of the menu, as the book viewer does, and records each call
+// that makes one. It can lay out text in the sans only if `hasSans` is true.
 class KeepingOwner final : public BookMenu::Owner {
  public:
   bn::reader::ReadingStats::Day today;
@@ -122,14 +121,14 @@ class KeepingOwner final : public BookMenu::Owner {
   bn::layout::BodyRange range;
   std::vector<std::uint16_t> sizes = {24, 30, 36};
   bool hasSans = true;
-  std::vector<std::uint16_t> sansSizes;  // Where the sans comes in sizes of its own.
+  std::vector<std::uint16_t> sansSizes;  // The sizes of the sans, if they differ from `sizes`.
   Justification justification = Justification::kRagged;
   std::uint16_t margin = 8;
-  // The table of contents, which a book may not have.
+  // The table of contents. Empty for a book that has none.
   struct Entry {
     std::string label;
     std::size_t depth = 0;
-    bool leads = true;  // To a page.
+    bool leads = true;  // Whether the entry leads to a page.
   };
   std::vector<Entry> entries;
   std::size_t entry = 0;
@@ -138,9 +137,8 @@ class KeepingOwner final : public BookMenu::Owner {
   std::vector<std::string> calls;
 };
 
-// A menu over a keeping owner, with the lines it logs.
+// A menu over a KeepingOwner.
 struct Fixture {
-  // Passes the menu a press that asks for `action`, and returns what it did.
   Took Press(Action action) { return menu.Take(ScreenPress{.action = action}); }
   // Presses next `times` times, and then select.
   Took Select(std::size_t times) {
@@ -149,7 +147,7 @@ struct Fixture {
     }
     return Press(Action::kSelect);
   }
-  // The labels of the list shown.
+  // Returns the labels of the list shown.
   std::vector<std::string> Labels() const {
     std::vector<std::string> labels;
     labels.reserve(menu.ShownCount());
@@ -158,8 +156,9 @@ struct Fixture {
     }
     return labels;
   }
-  // The rows of the list or the page shown, each its label and, after a slash,
-  // its second line and its value where it has them.
+  // Returns the rows of the list or the page of controls shown: the label of
+  // each, and its second line and its value if it has them, separated by
+  // slashes.
   std::vector<std::string> Rows() const {
     std::vector<std::string> rows;
     for (std::size_t i = 0; i < menu.ShownCount(); ++i) {
@@ -172,7 +171,7 @@ struct Fixture {
     }
     return rows;
   }
-  // The lines of text logged so far.
+  // Returns the lines of text logged so far.
   std::vector<std::string> Lines() const { return bn::test::TextLines(sink.received); }
 
   bn::test::TraceFixture<64> trace;
@@ -191,11 +190,10 @@ struct Fixture {
   }
 };
 
-// A page 400 by 600 pixels to draw the menu in, with a margin of 10, in a
-// face at size 20, plain and bold, whose lines are 24 pixels tall. The face
-// also comes at size 30, whose lines are 36 tall, at which the reader may read
-// (UseSize()). The menu's own text is at size 20 in either case: the size
-// nearest 46 thousandths of the page's width.
+// A page of 400 by 600 pixels for the menu, with a margin of 10. Its face comes
+// in sizes 20 and 30, regular and bold, with lines of 24 and 36 pixels.
+// UseSize() sets the size of the book's text. The menu's text always has size
+// 20, which is the size nearest to 46 thousandths of the page's width.
 struct Page {
   static constexpr std::uint16_t kMargin = 10;
   static constexpr std::uint16_t kWidth = 400;
@@ -225,7 +223,7 @@ struct Page {
     EXPECT_TRUE(panel.Start());
   }
 
-  // Has the reader read at `size` from now on.
+  // Sets the size of the book's text.
   void UseSize(std::uint16_t size) {
     bn::layout::ReadingChoices choices;
     choices.size = size;
@@ -237,9 +235,9 @@ struct Page {
 
   void Draw(BookMenu& menu) { menu.Draw(drawer, panel, kMargin); }
 
-  // A point of the page, `x` across and `y` down in pixels, in thousandths
-  // of the page, as a touch reports it: the least thousandths that come back
-  // to that pixel.
+  // Return a point of the page, in pixels, as the thousandths of the page that
+  // a touch reports. They round up, so that the menu converts them back to the
+  // same pixel.
   static std::uint16_t Across(std::int32_t x) { return static_cast<std::uint16_t>(((x * 1000) + kWidth - 1) / kWidth); }
   static std::uint16_t Down(std::int32_t y) { return static_cast<std::uint16_t>(((y * 1000) + kHeight - 1) / kHeight); }
 
@@ -254,14 +252,13 @@ struct Page {
   bn::ui::MenuDrawer drawer{setting, measure};
 };
 
-// A touch at `x` across and `y` down of the page, in pixels.
+// Returns a tap at `x` and `y`, in pixels.
 ScreenPress TouchAt(std::int32_t x, std::int32_t y) {
   return {.touch = true, .across = Page::Across(x), .down = Page::Down(y)};
 }
 
-// How many pieces of black ink the page holds that are as wide as it is: the
-// line under the title, and, where a row is marked, the top and the bottom of
-// its outline.
+// Returns how many lines of black ink go across the whole page: the line under
+// the title, and the top and the bottom of the outline if a row is marked.
 std::size_t WideLines(const Page& page) {
   std::int32_t wide = 0;
   for (const bn::ui::GlyphPanel::Placed& placed : page.panel.Glyphs()) {
@@ -312,7 +309,7 @@ TEST(BookMenu, ReadsTheClockOnlyOnEntryAndDiscardsEditsOnBack) {
   EXPECT_EQ(fixture.menu.ShownMark(), 1U);
   EXPECT_EQ(fixture.menu.ShownLabel(0), "2027");
   EXPECT_EQ(fixture.menu.ShownLabel(fixture.menu.ShownCount() - 1), "2099");
-  fixture.Select(1);  // 2029, no February 29.
+  fixture.Select(1);  // 2029 has no February 29.
   EXPECT_EQ(fixture.menu.ShownText(5).value, "2029-02-28 23:59");
   fixture.Select(2);
   EXPECT_EQ(fixture.menu.ShownCount(), 28U);
@@ -368,7 +365,7 @@ TEST(BookMenu, RejectsEarlierTimesAndKeepsTheDraftForRetry) {
   fixture.Select(5);
   fixture.Select(4);
   EXPECT_EQ(fixture.menu.ShownMark(), 59U);
-  fixture.Select(1);                             // Wrap to minute zero.
+  fixture.Select(1);                             // Minute 0, after the last minute.
   EXPECT_EQ(fixture.Select(1), Took::kNothing);  // Try to set 23:00.
   EXPECT_EQ(clock.writes, 0);
   EXPECT_EQ(fixture.menu.ShownText(5).value, "Earliest 2028-02-29 23:59");
@@ -435,7 +432,7 @@ TEST(BookMenu, HasDateAndTimeLastAndKeepsTheMarkOnItWhenSettingTheClockAddsDaily
   EXPECT_EQ(fixture.menu.ShownMark(), 8U);
   ASSERT_EQ(fixture.Select(0), Took::kChanged);
   ASSERT_EQ(fixture.menu.ShownTitle(), "Date and time");
-  // The date is known once the clock is set.
+  // Once the clock is set, the owner knows the date.
   fixture.owner.today = {.timeUs = 600'000'000, .number = 9000};
   ASSERT_EQ(fixture.Select(5), Took::kChanged);
   labels.insert(labels.begin() + 5, "Daily reading");
@@ -469,7 +466,7 @@ TEST(BookMenu, HasLightInItsTopListOnlyOnADeviceWithALight) {
   EXPECT_EQ(fixture.Rows(),
             (std::vector<std::string>{"Text / Serif, medium, left", "Sleep screen / The book's cover", "Light / 40",
                                       "Turn light off", "Reading statistics", "About", "Books"}));
-  // Reading statistics, About and Books follow both light actions.
+  // Reading statistics, About, and Books follow both items for the light.
   EXPECT_EQ(fixture.Select(6), Took::kClosed);
   EXPECT_EQ(fixture.owner.calls.back(), "library");
   fixture.device.UseLight(nullptr);
@@ -490,7 +487,7 @@ TEST(BookMenu, TogglesTheLightAndKeepsTheResult) {
   EXPECT_EQ(fixture.light.level, bn::core::kFirstLightLevel);
   EXPECT_EQ(fixture.Choices().lightOn, true);
 
-  // Preserve even a level between slider positions.
+  // The menu restores a level that is between two positions of the slider.
   fixture.light.Set(317);
   fixture.menu.Open();
   EXPECT_EQ(fixture.menu.ShownLabel(3), "Turn light off");
@@ -530,7 +527,6 @@ TEST(BookMenu, HasVibrationInItsTopListOnlyOnADeviceWithAMotor) {
   EXPECT_EQ(fixture.Rows(),
             (std::vector<std::string>{"Text / Serif, medium, left", "Sleep screen / The book's cover", "Light / 40",
                                       "Turn light off", "Vibration / On", "Reading statistics", "About", "Books"}));
-  // Books is last with or without the motor.
   EXPECT_EQ(fixture.Select(7), Took::kClosed);
   EXPECT_EQ(fixture.owner.calls.back(), "library");
   fixture.device.UseHaptics(nullptr);
@@ -553,14 +549,14 @@ TEST(BookMenu, TurnsTheVibrationOnOrOffAtOnceAndKeepsTheChoice) {
   EXPECT_EQ(fixture.Select(2), Took::kChanged);
   EXPECT_EQ(fixture.menu.ShownTitle(), "Vibration");
   EXPECT_EQ(fixture.Labels(), (std::vector<std::string>{"On", "Off"}));
-  // The mark is on the choice in force.
+  // The mark is on the current choice.
   EXPECT_EQ(fixture.menu.TheMenu().Mark(), 0U);
   EXPECT_EQ(fixture.Select(1), Took::kChanged);
   EXPECT_FALSE(fixture.haptics.on);
   EXPECT_EQ(fixture.Choices().vibration, false);
   EXPECT_EQ(fixture.menu.ShownTitle(), "Menu");
   EXPECT_EQ(fixture.Rows()[2], "Vibration / Off");
-  // Choosing Off again still records an explicit choice.
+  // Choosing Off again still records a choice.
   EXPECT_EQ(fixture.Press(Action::kSelect), Took::kChanged);
   EXPECT_EQ(fixture.menu.TheMenu().Mark(), 1U);
   EXPECT_EQ(fixture.Press(Action::kSelect), Took::kChanged);
@@ -588,7 +584,6 @@ TEST(BookMenu, OpensTheTextPageWithWhatItsOwnerHas) {
   fixture.menu.LogShown();
   EXPECT_EQ(fixture.Lines(),
             std::vector<std::string>{"book: menu: Text: Serif, Medium, Left, margin 8 px, the mark on 1"});
-  // Back goes up to the top list, with nothing chosen.
   EXPECT_EQ(fixture.Press(Action::kBack), Took::kChanged);
   EXPECT_FALSE(fixture.menu.TextOpen());
   EXPECT_EQ(fixture.menu.ShownTitle(), "Menu");
@@ -600,26 +595,27 @@ TEST(BookMenu, PassesItsOwnerWhatEachRowOfTheTextPageIsSetTo) {
   fixture.menu.UseButtonRow(true);
   fixture.menu.Open();
   EXPECT_EQ(fixture.Select(0), Took::kChanged);
-  // Right goes on to the next choice, and Left back, around an option.
+  // Right shows the next option and Left the previous one. After the last
+  // option, Right shows the first.
   EXPECT_EQ(fixture.Press(Action::kNextChapter), Took::kChanged);
   EXPECT_EQ(fixture.Rows()[0], "Typeface / Sans");
   EXPECT_EQ(fixture.Press(Action::kNextChapter), Took::kChanged);
   EXPECT_EQ(fixture.owner.calls, (std::vector<std::string>{"kind sans", "kind serif"}));
   fixture.owner.calls.clear();
-  // Down marks Size, a slider, which stops at its ends.
+  // Down marks Size, a slider, which does not go past its ends.
   EXPECT_EQ(fixture.Press(Action::kNext), Took::kChanged);
   EXPECT_EQ(fixture.Press(Action::kNextChapter), Took::kChanged);
   EXPECT_EQ(fixture.Rows()[1], "Size / Large");
   EXPECT_EQ(fixture.Press(Action::kNextChapter), Took::kNothing);
   EXPECT_EQ(fixture.owner.calls, std::vector<std::string>{"size 36"});
   fixture.owner.calls.clear();
-  // Confirm marks the next, Alignment, and Left goes around to its last choice.
+  // Confirm marks the next row, Alignment. Left from its first option shows its
+  // last.
   EXPECT_EQ(fixture.Press(Action::kSelect), Took::kChanged);
   EXPECT_EQ(fixture.menu.ShownMark(), 2U);
   EXPECT_EQ(fixture.Press(Action::kPreviousChapter), Took::kChanged);
   EXPECT_EQ(fixture.Press(Action::kPreviousChapter), Took::kChanged);
   EXPECT_EQ(fixture.owner.calls, (std::vector<std::string>{"justification justified", "justification as in the book"}));
-  // The top list shows it all.
   EXPECT_EQ(fixture.Press(Action::kBack), Took::kChanged);
   EXPECT_EQ(fixture.Rows()[0], "Text / Serif, large, as in the book");
 }
@@ -631,7 +627,8 @@ TEST(BookMenu, ChangesTheMarkedRowAtSelectOnADeviceWithoutTheRowOfButtons) {
   EXPECT_EQ(fixture.Press(Action::kSelect), Took::kChanged);
   EXPECT_EQ(fixture.Rows()[0], "Typeface / Sans");
   EXPECT_EQ(fixture.menu.ShownMark(), 0U);
-  // Size, from Medium: the largest, and then around to the smallest.
+  // Select changes Size from Medium to the largest size, and then to the
+  // smallest.
   EXPECT_EQ(fixture.Press(Action::kNext), Took::kChanged);
   EXPECT_EQ(fixture.Press(Action::kSelect), Took::kChanged);
   EXPECT_EQ(fixture.Press(Action::kSelect), Took::kChanged);
@@ -641,7 +638,7 @@ TEST(BookMenu, ChangesTheMarkedRowAtSelectOnADeviceWithoutTheRowOfButtons) {
 
 TEST(BookMenu, NamesAnImagesSizesByHowManyItHasAndNumbersMoreThanSeven) {
   Fixture fixture;
-  // The names that Size goes through from the smallest.
+  // Returns the names of the sizes, from the smallest.
   const auto sizes = [&fixture] {
     fixture.owner.size = fixture.owner.sizes.front();
     fixture.menu.Open();
@@ -669,7 +666,8 @@ TEST(BookMenu, NamesAnImagesSizesByHowManyItHasAndNumbersMoreThanSeven) {
     }
     EXPECT_EQ(sizes(), named);
   }
-  // Eight sizes are numbered, on the page and in the top list.
+  // The menu numbers the sizes if there are eight, on the page and in the top
+  // list.
   fixture.owner.sizes = {20, 22, 24, 26, 28, 30, 32, 34};
   EXPECT_EQ(sizes(),
             (std::vector<std::string>{"1 of 8", "2 of 8", "3 of 8", "4 of 8", "5 of 8", "6 of 8", "7 of 8", "8 of 8"}));
@@ -709,7 +707,7 @@ TEST(BookMenu, NamesASizeThatTheImageLacksAsTheNearestItHas) {
   EXPECT_EQ(fixture.Rows()[0], "Text / Serif, small, left");
 }
 
-// The glyphs of text from the bottom of the Text page's last row down.
+// Returns the glyphs below the last row of the Text page.
 std::vector<bn::ui::GlyphPanel::Placed> SampleOn(const Page& page, const BookMenu& menu) {
   const bn::ui::PartSpots& rows = menu.PageSpots();
   const std::int32_t from = rows.rows.at(rows.count - 1).bottom;
@@ -731,16 +729,15 @@ TEST(BookMenu, ShowsASampleBelowTheTextPagesRowsInWhatTheyAreSetTo) {
   const std::vector<bn::ui::GlyphPanel::Placed> small = SampleOn(page, fixture.menu);
   ASSERT_FALSE(small.empty());
   const std::int32_t end = fixture.menu.PageSpots().rows[2].bottom;
-  // The sample is in the size that the reader reads in, and the rows are not:
-  // at a larger one, they end where they did, and the sample, whose lines are
-  // higher, reaches further down.
+  // The size of the book's text changes the sample but not the rows. In a
+  // larger size, the sample ends further down.
   page.UseSize(30);
   page.Draw(fixture.menu);
   EXPECT_EQ(fixture.menu.PageSpots().rows[2].bottom, end);
   const std::vector<bn::ui::GlyphPanel::Placed> large = SampleOn(page, fixture.menu);
   ASSERT_FALSE(large.empty());
   EXPECT_GT(large.back().y, small.back().y);
-  // It is as far in from the side as the margin chosen, and the rows stay.
+  // The chosen margin moves the sample but not the rows.
   const auto left = [&page, &fixture] {
     std::int32_t least = Page::kWidth;
     for (const bn::ui::GlyphPanel::Placed& glyph : SampleOn(page, fixture.menu)) {
@@ -764,7 +761,7 @@ TEST(BookMenu, ShowsASampleBelowTheTextPagesRowsInWhatTheyAreSetTo) {
 TEST(BookMenu, RecordsAChoiceEvenWhenItIsTheOneInForce) {
   Fixture fixture;
   fixture.menu.Open();
-  // Sleep screen, whose mark is on the cover, the one in force.
+  // The mark is on the cover, which is the current choice.
   EXPECT_EQ(fixture.Select(1), Took::kChanged);
   EXPECT_EQ(fixture.menu.ShownTitle(), "Sleep screen");
   EXPECT_EQ(fixture.Labels(), (std::vector<std::string>{"The book's cover", "A band over the page", "A plain page"}));
@@ -772,7 +769,7 @@ TEST(BookMenu, RecordsAChoiceEvenWhenItIsTheOneInForce) {
   EXPECT_TRUE(fixture.device.Chosen());
   EXPECT_EQ(fixture.Choices().sleepScreen, SleepScreen::kCover);
   EXPECT_EQ(fixture.menu.ShownTitle(), "Menu");
-  // From the cover, two items on is a plain page.
+  // A plain page is two items after the cover.
   EXPECT_EQ(fixture.Press(Action::kSelect), Took::kChanged);
   EXPECT_EQ(fixture.Select(2), Took::kChanged);
   EXPECT_EQ(fixture.Choices().sleepScreen, SleepScreen::kPlain);
@@ -790,7 +787,8 @@ TEST(BookMenu, HasNothingToChooseInTypefaceWhereTheImageHasOne) {
   EXPECT_TRUE(fixture.owner.calls.empty());
 }
 
-// The Text page of a menu that a finger has touched, as the panel shows it.
+// Opens the Text page after a touch, draws it, and reports to the menu that the
+// panel has shown it.
 void ShowTextPage(Fixture& fixture, Page& page) {
   fixture.menu.NoteTouch();
   fixture.menu.Open();
@@ -841,8 +839,8 @@ TEST(BookMenu, PassesItsOwnerAChoiceThatCameAsThePanelRefreshedOnlyOnceItIsDrawn
   Fixture fixture;
   Page page;
   ShowTextPage(fixture, page);
-  // A finger drags Size from the middle to its end and back a little, and
-  // lifts; and then touches Typeface twice.
+  // A finger drags Size from the middle to its largest value and back to the
+  // smallest, and lifts. Another touch then taps Typeface.
   const bn::ui::PartSpots::Row size = fixture.menu.PageSpots().rows[1];
   const std::uint16_t down = Page::Down((size.top + size.bottom) / 2);
   const auto finger = [&fixture](Kind kind, std::int32_t x, std::uint16_t y) {
@@ -860,7 +858,8 @@ TEST(BookMenu, PassesItsOwnerAChoiceThatCameAsThePanelRefreshedOnlyOnceItIsDrawn
   finger(Kind::kTouchLift, 200, typeface);
   EXPECT_EQ(fixture.Rows(),
             (std::vector<std::string>{"Typeface / Sans", "Size / Small", "Alignment / Left", "Margins / 8 px"}));
-  // The panel may still be refreshing, so the owner has heard of none of it.
+  // The menu passes nothing to the owner yet, because the panel may still be
+  // refreshing.
   EXPECT_TRUE(fixture.owner.calls.empty());
   page.Draw(fixture.menu);
   EXPECT_EQ(fixture.owner.calls, (std::vector<std::string>{"size 24", "kind sans"}));
@@ -895,7 +894,7 @@ TEST(BookMenu, OffersTheSizesOfTheTypefaceChosen) {
   fixture.menu.Open();
   EXPECT_EQ(fixture.Select(0), Took::kChanged);
   EXPECT_EQ(fixture.Rows()[1], "Size / Medium");
-  // The size in force, 30, is the fourth of the sans's five.
+  // The current size, 30, is the fourth of the sans's five sizes.
   EXPECT_EQ(fixture.Press(Action::kNextChapter), Took::kChanged);
   EXPECT_EQ(fixture.Rows()[1], "Size / Large");
   EXPECT_EQ(fixture.Press(Action::kNext), Took::kChanged);
@@ -908,8 +907,8 @@ TEST(BookMenu, PassesItsOwnerAChoiceBeforeThePressThatComesAfterIt) {
   Fixture fixture;
   Page page;
   ShowTextPage(fixture, page);
-  // Right, as the panel refreshes; Back, which leaves the page; and then, from
-  // the presses that wait for the panel, Back out of the menu.
+  // Right and Back come during the refresh, and Back leaves the page. A second
+  // Back waits for the panel and closes the menu.
   fixture.menu.TakeEvent({.button = bn::core::Button::kRight, .kind = bn::core::InputEventKind::kPress});
   fixture.menu.TakeEvent({.button = bn::core::Button::kBack, .kind = bn::core::InputEventKind::kPress});
   EXPECT_FALSE(fixture.menu.TextOpen());
@@ -925,13 +924,11 @@ TEST(BookMenu, ShowsItsMarkOnTheTextPageOnlyOnceAButtonIsPressed) {
   Page page;
   ShowTextPage(fixture, page);
   EXPECT_EQ(WideLines(page), 1U);
-  // Right at the size's end would do nothing else; here it marks the row that
-  // it changes.
   fixture.menu.TakeEvent({.button = bn::core::Button::kDown, .kind = bn::core::InputEventKind::kPress});
   EXPECT_TRUE(fixture.menu.RedrawDue());
   page.Draw(fixture.menu);
   EXPECT_EQ(WideLines(page), 3U);
-  // A finger hides it again, even where it lands on nothing.
+  // A touch hides the mark again, even if it lands on no control.
   fixture.menu.TakeEvent({.kind = bn::core::InputEventKind::kTouch, .across = 500, .down = 990});
   EXPECT_TRUE(fixture.menu.RedrawDue());
   page.Draw(fixture.menu);
@@ -1042,7 +1039,7 @@ TEST(BookMenu, ClosesAndRequestsTheLibraryWhenBooksIsChosen) {
   EXPECT_EQ(fixture.Select(4), Took::kClosed);
   EXPECT_FALSE(fixture.menu.IsOpen());
   EXPECT_EQ(fixture.owner.calls, std::vector<std::string>{"library"});
-  // One press of Up from the first row also reaches Books.
+  // Up from the first row also reaches Books.
   fixture.menu.Open();
   EXPECT_EQ(fixture.Press(Action::kPrevious), Took::kChanged);
   EXPECT_EQ(fixture.Press(Action::kSelect), Took::kClosed);
@@ -1055,7 +1052,7 @@ TEST(BookMenu, HasContentsFirstInItsTopListOnlyForABookThatHasThem) {
   fixture.menu.Open();
   EXPECT_EQ(fixture.Labels(),
             (std::vector<std::string>{"Contents", "Text", "Sleep screen", "Reading statistics", "About", "Books"}));
-  // The last item is still Books, with the light before it or not.
+  // Books is the last item with and without the light.
   EXPECT_EQ(fixture.Select(5), Took::kClosed);
   EXPECT_EQ(fixture.owner.calls.back(), "library");
   fixture.device.UseLight(&fixture.light);
@@ -1063,8 +1060,8 @@ TEST(BookMenu, HasContentsFirstInItsTopListOnlyForABookThatHasThem) {
   EXPECT_EQ(fixture.menu.ShownCount(), 8U);
   EXPECT_EQ(fixture.Select(7), Took::kClosed);
   EXPECT_EQ(fixture.owner.calls.back(), "library");
-  // The list keeps its items while the menu is open, whatever becomes of the
-  // contents.
+  // The list keeps its items while the menu is open, even if the contents are
+  // lost.
   fixture.menu.Open();
   fixture.owner.entries.clear();
   EXPECT_EQ(fixture.menu.ShownCount(), 8U);
@@ -1099,19 +1096,19 @@ TEST(BookMenu, ShowsTheBuildAndTheDeviceInItsAboutListBeforeBooks) {
   EXPECT_EQ(rows[4], "Fonts / 20 to 30 pixels");
   fixture.owner.range = {22, 38};
   EXPECT_EQ(fixture.Rows().at(4), "Fonts / 22 to 38 pixels");
-  // The library settings use this same description for their About list.
+  // The library's settings use this description for their About list.
   const auto described = fixture.menu.DeviceDescribed();
   EXPECT_EQ(described.bodySizes.first, 22);
   EXPECT_EQ(described.bodySizes.last, 38);
   fixture.menu.LogShown();
   EXPECT_EQ(fixture.Lines().back(), "book: menu: About, " + std::to_string(rows.size()) + " items, the mark on 1");
-  // These rows ignore select and taps, so the menu does not redraw.
+  // These rows ignore select and taps, so the menu does not need to be drawn
+  // again.
   EXPECT_EQ(fixture.Press(Action::kSelect), Took::kNothing);
   page.Draw(fixture.menu);
   const std::int32_t commit = fixture.menu.Spots().parts.rows[1].top + 4;
   EXPECT_EQ(fixture.menu.Take(TouchAt(200, commit)), Took::kNothing);
   EXPECT_EQ(fixture.menu.ShownMark(), 0U);
-  // The menu forwards the list's headings.
   const bn::ui::MenuSource& lists = fixture.menu.TheMenu().Source();
   for (std::size_t index = 0; index < rows.size(); ++index) {
     EXPECT_EQ(lists.MenuHeadingAt(BookMenu::kAbout, index).text, bn::reader::AboutHeadingAt(device, index).text)
@@ -1119,7 +1116,6 @@ TEST(BookMenu, ShowsTheBuildAndTheDeviceInItsAboutListBeforeBooks) {
   }
   EXPECT_EQ(lists.MenuHeadingAt(BookMenu::kAbout, 5).text, "Included in Biblionaut");
   EXPECT_EQ(lists.MenuHeadingAt(BookMenu::kTop, 2).text, "");
-  // Its pages turn like those of any long list.
   EXPECT_EQ(fixture.Press(Action::kNextChapter), Took::kChanged);
   EXPECT_GT(fixture.menu.ShownMark(), 1U);
   EXPECT_EQ(fixture.Press(Action::kBack), Took::kChanged);
@@ -1127,8 +1123,9 @@ TEST(BookMenu, ShowsTheBuildAndTheDeviceInItsAboutListBeforeBooks) {
   EXPECT_TRUE(fixture.owner.calls.empty());
 }
 
-// Opens About, the item before Books, in a menu just opened. Returns the row of
-// its first credit, ESP-IDF, on a device that reports nothing of itself.
+// Opens About, the item before Books, in a menu that has just opened. Returns
+// the row of the first credit, ESP-IDF, for a device that describes nothing of
+// itself.
 std::size_t OpenAbout(Fixture& fixture) {
   EXPECT_EQ(fixture.Press(Action::kPrevious), Took::kChanged);
   EXPECT_EQ(fixture.Press(Action::kPrevious), Took::kChanged);
@@ -1144,7 +1141,7 @@ TEST(BookMenu, OpensAnIncludedProjectsLicenseTextAtSelectAndReturnsToItsRowAtBac
   fixture.menu.Open();
   const std::size_t first = OpenAbout(fixture);
   const bn::ui::MenuSource& lists = fixture.menu.TheMenu().Source();
-  // The row of buttons says what select does only on a row that opens a text.
+  // The label of the select button is empty unless the marked row opens a text.
   EXPECT_EQ(lists.MenuVerb(BookMenu::kAbout), "");
   for (std::size_t press = 0; press < first; ++press) {
     EXPECT_EQ(fixture.Press(Action::kNext), Took::kChanged);
@@ -1155,8 +1152,8 @@ TEST(BookMenu, OpensAnIncludedProjectsLicenseTextAtSelectAndReturnsToItsRowAtBac
   EXPECT_EQ(fixture.menu.ShownTitle(), "ESP-IDF");
   EXPECT_TRUE(lists.MenuProse(fixture.menu.TheMenu().List()));
   EXPECT_EQ(lists.MenuVerb(fixture.menu.TheMenu().List()), "");
-  // The text has lines once the menu has drawn it: 36 characters to a line of
-  // the page, 19 lines to a page.
+  // The text has no lines until the menu has drawn it. A line has 36
+  // characters, and a page 19 lines.
   EXPECT_EQ(fixture.menu.ShownCount(), 0U);
   page.Draw(fixture.menu);
   const std::size_t lines = fixture.menu.ShownCount();
@@ -1169,7 +1166,7 @@ TEST(BookMenu, OpensAnIncludedProjectsLicenseTextAtSelectAndReturnsToItsRowAtBac
   fixture.menu.LogShown();
   EXPECT_EQ(fixture.Lines().back(),
             "book: menu: the license of ESP-IDF, " + std::to_string(lines) + " lines, from line 1");
-  // Both pairs of buttons turn its pages, and select does nothing.
+  // Both pairs of buttons turn the pages of the text, and select does nothing.
   EXPECT_EQ(fixture.Press(Action::kNext), Took::kChanged);
   EXPECT_EQ(fixture.menu.ShownMark(), 19U);
   EXPECT_EQ(fixture.Press(Action::kNextChapter), Took::kChanged);
@@ -1182,11 +1179,9 @@ TEST(BookMenu, OpensAnIncludedProjectsLicenseTextAtSelectAndReturnsToItsRowAtBac
   page.Draw(fixture.menu);
   EXPECT_EQ(fixture.menu.ShownCount(), lines);
 
-  // Back returns to the row that opened the text.
   EXPECT_EQ(fixture.Press(Action::kBack), Took::kChanged);
   EXPECT_EQ(fixture.menu.ShownTitle(), "About");
   EXPECT_EQ(fixture.menu.ShownMark(), first);
-  // The next project's text begins at its first line.
   EXPECT_EQ(fixture.Press(Action::kNext), Took::kChanged);
   EXPECT_EQ(fixture.Press(Action::kSelect), Took::kChanged);
   EXPECT_EQ(fixture.menu.ShownTitle(), "FreeRTOS");
@@ -1195,7 +1190,7 @@ TEST(BookMenu, OpensAnIncludedProjectsLicenseTextAtSelectAndReturnsToItsRowAtBac
   EXPECT_EQ(fixture.menu.ShownMark(), 0U);
   EXPECT_LT(fixture.menu.ShownCount(), 60U);
   EXPECT_TRUE(fixture.menu.ShownLabel(0).starts_with("FreeRTOS Kernel"));
-  // In a wider margin the same text has more lines.
+  // The same text has more lines in a wider margin.
   const std::size_t narrow = fixture.menu.ShownCount();
   fixture.menu.Draw(page.drawer, page.panel, 100);
   EXPECT_GT(fixture.menu.ShownCount(), narrow);
@@ -1215,7 +1210,8 @@ TEST(BookMenu, OpensALicenseTextAtATapOnItsRowAndTurnsItsPagesAtTapsOnItsFoot) {
   EXPECT_EQ(fixture.menu.Take(TouchAt(200, rowAt(first))), Took::kChanged);
   EXPECT_EQ(fixture.menu.ShownTitle(), "ESP-IDF");
   page.Draw(fixture.menu);
-  // A tap on the text does nothing. A tap at the right of the foot turns the page.
+  // A tap on the text does nothing. A tap at the right of the foot turns the
+  // page.
   EXPECT_EQ(fixture.menu.Take(TouchAt(200, 200)), Took::kNothing);
   EXPECT_EQ(fixture.menu.ShownMark(), 0U);
   EXPECT_EQ(fixture.menu.Take(TouchAt(390, Page::kHeight - 12)), Took::kChanged);
@@ -1229,7 +1225,8 @@ TEST(BookMenu, OpensALicenseTextAtATapOnItsRowAndTurnsItsPagesAtTapsOnItsFoot) {
   EXPECT_EQ(fixture.menu.ShownTitle(), "About");
   EXPECT_EQ(fixture.menu.ShownMark(), first);
 
-  // The last page has projects that we learned from, whose rows open nothing.
+  // The last page of About lists projects without a license text, and their
+  // rows open nothing.
   EXPECT_EQ(fixture.Press(Action::kPreviousChapter), Took::kChanged);
   page.Draw(fixture.menu);
   ASSERT_GT(fixture.menu.Spots().parts.count, 0U);
@@ -1260,7 +1257,6 @@ TEST(BookMenu, HasALicenseTextForEachIncludedProjectAndForNoOtherRow) {
     } else {
       EXPECT_EQ(item.list, BookMenu::kLicenses + (index - first));
       EXPECT_TRUE(lists.MenuProse(item.list));
-      // Its text has a title and lines, the first of them with words.
       EXPECT_EQ(fixture.Press(Action::kSelect), Took::kChanged) << index;
       EXPECT_EQ(fixture.menu.ShownTitle(), credits[index - first].name);
       page.Draw(fixture.menu);
@@ -1273,7 +1269,7 @@ TEST(BookMenu, HasALicenseTextForEachIncludedProjectAndForNoOtherRow) {
     static_cast<void>(fixture.Press(Action::kNext));
   }
   EXPECT_GT(opened, 15U);
-  // No list just past the credits'.
+  // The number after the last credit's is not a license text.
   EXPECT_FALSE(lists.MenuProse(static_cast<std::uint16_t>(BookMenu::kLicenses + credits.size())));
 }
 
@@ -1288,19 +1284,19 @@ TEST(BookMenu, OpensTheContentsWithTheMarkOnTheEntryOfThePageAndClosesWhenOneIsC
   EXPECT_EQ(fixture.Select(0), Took::kChanged);
   EXPECT_EQ(fixture.menu.ShownTitle(), "Contents");
   EXPECT_EQ(fixture.menu.TheMenu().Mark(), 2U);
-  // Opening the list reads no label: the mark comes from its owner.
+  // Opening the list reads no label, because the owner supplies the position of
+  // the mark.
   EXPECT_EQ(fixture.owner.labelsRead, 0U);
   EXPECT_EQ(fixture.Labels(), (std::vector<std::string>{"Part One", "Chapter 1", "Chapter 2", "Notes"}));
   EXPECT_EQ(fixture.menu.ShownText(0).indent, 0U);
   EXPECT_EQ(fixture.menu.ShownText(1).indent, 1U);
-  // An entry that leads to no page leaves the menu on the list: two up from
-  // the mark.
+  // An entry that leads to no page leaves the menu on the list. It is two
+  // entries above the mark.
   EXPECT_EQ(fixture.Press(Action::kPrevious), Took::kChanged);
   EXPECT_EQ(fixture.Press(Action::kPrevious), Took::kChanged);
   static_cast<void>(fixture.Press(Action::kSelect));
   EXPECT_TRUE(fixture.menu.IsOpen());
   EXPECT_EQ(fixture.menu.ShownTitle(), "Contents");
-  // Any other closes it.
   EXPECT_EQ(fixture.Select(3), Took::kClosed);
   EXPECT_FALSE(fixture.menu.IsOpen());
   EXPECT_EQ(fixture.owner.calls, (std::vector<std::string>{"entry 0", "entry 3"}));
@@ -1338,8 +1334,8 @@ TEST(BookMenu, NamesTheKindOfCreditsAtTheTopOfEachPageOfAbout) {
     page.Draw(fixture.menu);
   }
   EXPECT_TRUE(repeated.contains("Included in Biblionaut"));
-  // The rows' names are bold, as a plain heading is, so the headings are white on
-  // black. Statistics has plain names and plain headings.
+  // Plain headings would look like the bold names of the rows, so About inverts
+  // its headings. Statistics has plain names and plain headings.
   EXPECT_TRUE(menu.Source().MenuTextAt(BookMenu::kAbout, 0).labelBold);
   EXPECT_TRUE(menu.Source().MenuInvertsHeadings(BookMenu::kAbout));
   EXPECT_FALSE(menu.Source().MenuInvertsHeadings(BookMenu::kStatistics));
@@ -1379,7 +1375,7 @@ TEST(BookMenu, TurnsNoPageOfAListAtTheSwipeThatOpenedIt) {
       .action = Action::kMenu, .touch = true, .swipe = bn::ui::Swipe::kUp, .across = 500, .down = 500};
   EXPECT_EQ(fixture.menu.Take(opened), Took::kNothing);
   EXPECT_EQ(fixture.menu.ShownMark(), 0U);
-  // Another swipe does turn it.
+  // Another swipe does turn the page.
   EXPECT_EQ(fixture.menu.Take({.touch = true, .swipe = bn::ui::Swipe::kUp, .across = 500, .down = 500}),
             Took::kChanged);
   EXPECT_GT(fixture.menu.ShownMark(), 0U);
@@ -1417,13 +1413,13 @@ TEST(BookMenu, ActsOnATapOnWhatItDrew) {
   fixture.menu.NoteTouch();
   page.Draw(fixture.menu);
   EXPECT_TRUE(fixture.menu.Spots().parts.Has(bn::ui::PartSpots::Part::kBack));
-  // The second row, Sleep screen. The second row of the list that it opens, which
-  // has no second lines, is in the same place.
+  // The second row is Sleep screen. The list that it opens has its second row
+  // at the same height.
   const std::int32_t secondRow = fixture.menu.Spots().parts.rows[1].top + 4;
   EXPECT_EQ(fixture.menu.Take(TouchAt(200, secondRow)), Took::kChanged);
   EXPECT_EQ(fixture.menu.ShownTitle(), "Sleep screen");
-  // The menu has not drawn that list yet, so a tap where its rows will be
-  // lands on the list that the panel still shows, and does nothing.
+  // The menu has not drawn that list yet. A tap at its second row lands on the
+  // list that the panel still shows, and does nothing.
   EXPECT_EQ(fixture.menu.Take(TouchAt(200, secondRow)), Took::kNothing);
   EXPECT_FALSE(fixture.device.Chosen());
   page.Draw(fixture.menu);
@@ -1446,13 +1442,13 @@ TEST(BookMenu, ShowsItsMarkOnATouchScreenOnlyOnceAButtonIsPressed) {
   fixture.menu.Open();
   page.Draw(fixture.menu);
   EXPECT_EQ(WideLines(page), 3U);
-  // Opened with a finger, the menu has no mark.
+  // A menu that a finger opened has no mark.
   fixture.menu.NoteTouch();
   fixture.menu.Open();
   page.Draw(fixture.menu);
   EXPECT_EQ(WideLines(page), 1U);
-  // A press shows it, even one that does nothing else: the list is one page,
-  // which Right has no page after.
+  // Any press shows the mark, even Right in a list of one page, which has no
+  // next page.
   EXPECT_EQ(fixture.Press(Action::kNextChapter), Took::kChanged);
   page.Draw(fixture.menu);
   EXPECT_EQ(WideLines(page), 3U);
@@ -1467,7 +1463,7 @@ TEST(BookMenu, KeepsTheMarkThatAPressShowedWhereATouchWaitedBehindIt) {
   Page page;
   fixture.menu.Open();
   page.Draw(fixture.menu);
-  // The finger lands while the press before it still waits for the panel.
+  // The finger lands while an earlier press still waits for the panel.
   fixture.menu.NoteTouch();
   EXPECT_EQ(fixture.Press(Action::kNext), Took::kChanged);
   EXPECT_EQ(fixture.menu.Take(TouchAt(20, 590)), Took::kNothing);
@@ -1492,7 +1488,8 @@ TEST(BookMenu, TurnsAPageOfTheContentsWithoutVisitingEveryEntry) {
     page.Draw(fixture.menu);
     EXPECT_EQ(fixture.menu.ShownMark(), turn * rows);
     EXPECT_EQ(fixture.menu.Spots().first, turn * rows);
-    // What each row is and what it says, and a few questions about the list.
+    // The menu reads each row's item and text, and asks a few questions about
+    // the list.
     EXPECT_LE(fixture.owner.chosenReads, (2 * rows) + 20);
   }
 }
@@ -1522,7 +1519,8 @@ TEST(BookMenu, ShowsAFigureInEachRowOfItsStatisticsThatOpensNoList) {
   fixture.owner.today = {.timeUs = 600'000'000, .number = 9000};
   fixture.menu.Open();
   const bn::ui::MenuSource& lists = fixture.menu.TheMenu().Source();
-  // Manage statistics; the goal and the last 30 days; and nothing.
+  // The rows that open a list are Manage in Statistics, and the goal and the
+  // last 30 days in Daily reading. History has none.
   for (const auto& [list, openings] : std::vector<std::pair<std::uint16_t, std::size_t>>{
            {BookMenu::kStatistics, 1}, {BookMenu::kDaily, 2}, {BookMenu::kHistory, 0}}) {
     std::size_t opening = 0;
@@ -1569,7 +1567,7 @@ TEST(BookMenu, EndsALongTitleOfTheBookThatHasEndedWithAnEllipsisAfterAWholeChara
   const std::string split = std::string(kMost - 1, 'a') + "\xC3\xA9";
   fixture.menu.OpenEnd(split, true);
   EXPECT_EQ(fixture.menu.ShownTitle(), "End of " + std::string(kMost - 1, 'a') + "\xE2\x80\xA6");
-  // The spaces before the cut go too.
+  // The menu also removes the spaces before the cut.
   const std::string words = std::string(kMost - 2, 'a') + "  bcd";
   fixture.menu.OpenEnd(words, true);
   EXPECT_EQ(fixture.menu.ShownTitle(), "End of " + std::string(kMost - 2, 'a') + "\xE2\x80\xA6");
@@ -1591,7 +1589,7 @@ TEST(BookMenu, OpensTheLibraryOrReturnsToThePageFromTheEndOfTheBook) {
     EXPECT_FALSE(fixture.menu.IsOpen());
   }
   EXPECT_TRUE(fixture.owner.calls.empty());
-  // The next page and the next chapter only move the mark.
+  // Next page and next chapter only move the mark.
   fixture.menu.OpenEnd("Moby-Dick", true);
   for (const std::size_t mark : {std::size_t{1}, std::size_t{0}, std::size_t{1}}) {
     EXPECT_EQ(fixture.Press(mark == 0 ? Action::kNext : Action::kNextChapter), Took::kChanged);
@@ -1608,7 +1606,8 @@ TEST(BookMenu, ActsOnATapAtTheEndOfTheBookByRowAndOnTheLeftAsThePageBefore) {
     page.Draw(fixture.menu);
   };
   open();
-  // A tap acts as the finger lands, and a swipe from the top edge is the page's.
+  // A tap acts when the finger lands. The viewer handles a swipe from the top
+  // edge as on a page of the book.
   EXPECT_FALSE(fixture.menu.Gestures().list);
   EXPECT_FALSE(fixture.menu.Gestures().paged);
   EXPECT_TRUE(fixture.menu.Gestures().leftEdge);
@@ -1617,7 +1616,7 @@ TEST(BookMenu, ActsOnATapAtTheEndOfTheBookByRowAndOnTheLeftAsThePageBefore) {
   EXPECT_EQ(fixture.menu.Take(TouchAt(200, 500)), Took::kNothing);
   EXPECT_EQ(fixture.menu.Take(TouchAt(10, 500)), Took::kClosed);
   open();
-  // On a row, it is the row's, on the left too.
+  // A tap on a row selects that row, even at the left.
   EXPECT_EQ(fixture.menu.Take(TouchAt(10, rows[1].top + 4)), Took::kClosed);
   EXPECT_TRUE(fixture.owner.calls.empty());
   open();
@@ -1641,7 +1640,8 @@ TEST(BookMenu, SaysWhatEachButtonDoesOnADeviceWithARowOfThemBelowThePage) {
   fixture.owner.entries.resize(40, {.label = "Chapter"});
   fixture.menu.Open();
   page.Draw(fixture.menu);
-  // The letters in the last line of the page: none without the row.
+  // Returns the number of letters at the foot of the page. Without the row of
+  // buttons there are none.
   const auto letters = [&page] {
     std::size_t found = 0;
     for (const bn::ui::GlyphPanel::Placed& placed : page.panel.Glyphs()) {
@@ -1653,8 +1653,8 @@ TEST(BookMenu, SaysWhatEachButtonDoesOnADeviceWithARowOfThemBelowThePage) {
   fixture.menu.UseButtonRow(true);
   page.Draw(fixture.menu);
   EXPECT_EQ(letters(), std::string_view("BackOpen").size());
-  // A long list's pages turn with the other two buttons. The face has no mark
-  // for the arrows, so each is its missing glyph.
+  // In a long list, the other two buttons turn pages. The face has no arrows,
+  // so each label shows the mark for a missing glyph.
   EXPECT_EQ(fixture.Select(0), Took::kChanged);
   ASSERT_EQ(fixture.menu.ShownTitle(), "Contents");
   page.Draw(fixture.menu);
@@ -1666,7 +1666,7 @@ TEST(BookMenu, HasDoneForBackOnTheTextPageAlone) {
   Page page;
   fixture.device.UseLight(&fixture.light);
   fixture.menu.UseButtonRow(true);
-  // The first letter of the strip at the page's foot.
+  // Returns the bitmap of the first letter at the foot of the page.
   const auto first = [&page] {
     bn::ui::GlyphPanel::Placed found{.x = Page::kWidth};
     for (const bn::ui::GlyphPanel::Placed& placed : page.panel.Glyphs()) {
@@ -1699,8 +1699,8 @@ TEST(BookMenu, LeavesItsScreenToDrawAChangeThatAPressReturns) {
   EXPECT_FALSE(fixture.menu.RedrawDue());
   EXPECT_FALSE(fixture.menu.TakesEvents());
 
-  // Take() returns the change, and the screen draws the menu after it, so
-  // the menu does not report the change again.
+  // Take() reports the change, and the viewer then draws the menu. So the menu
+  // does not report the change again.
   EXPECT_EQ(fixture.Press(Action::kNext), Took::kChanged);
   EXPECT_FALSE(fixture.menu.Dirty());
   EXPECT_FALSE(fixture.menu.RedrawDue());
@@ -1725,9 +1725,8 @@ TEST(BookMenu, OpensTheLightsPageWhereTheLightIsAndStepsItAtEachPress) {
   EXPECT_EQ(fixture.Press(Action::kNext), Took::kChanged);
   EXPECT_EQ(fixture.light.level, bn::core::LightAt(45));
   EXPECT_EQ(fixture.Choices().light, 45);
-  // Select has no other slider to go to.
+  // Select does nothing, because there is no other slider.
   EXPECT_EQ(fixture.Press(Action::kSelect), Took::kNothing);
-  // Back returns to the list, which shows where the light is.
   EXPECT_EQ(fixture.Press(Action::kBack), Took::kChanged);
   EXPECT_FALSE(fixture.menu.LightOpen());
   ASSERT_TRUE(fixture.menu.IsOpen());
@@ -1746,8 +1745,8 @@ TEST(BookMenu, StepsTheLightFromWhereAKeyLeftIt) {
   EXPECT_EQ(fixture.Select(2), Took::kChanged);
   page.Draw(fixture.menu);
   fixture.menu.PanelShowed();
-  // The key switches the light off, and on again at another level, each before
-  // the screen has asked the menu to follow it.
+  // The key switches the light off, and then on at another level. Each time,
+  // the viewer has not yet called SyncLight().
   static_cast<void>(fixture.light.Toggle());
   EXPECT_EQ(fixture.Press(Action::kNextChapter), Took::kChanged);
   EXPECT_EQ(fixture.light.level, bn::core::LightAt(5));
@@ -1770,7 +1769,7 @@ TEST(BookMenu, IsDrawnAgainForTheLightOnlyWhereItSaysWhereTheLightIs) {
     static_cast<void>(fixture.light.Toggle());
     fixture.menu.SyncLight();
     const bool dirty = fixture.menu.Dirty();
-    // It stays due until the menu is drawn.
+    // The change stays due until the menu is drawn.
     fixture.menu.SyncLight();
     EXPECT_EQ(fixture.menu.Dirty(), dirty);
     return dirty;
@@ -1805,7 +1804,7 @@ TEST(BookMenu, KeepsTheLightThatAFingerLeftWhereItsLiftWasLost) {
                             .across = Page::Across(row.to),
                             .down = Page::Down((row.top + row.bottom) / 2)});
     EXPECT_FALSE(fixture.Choices().light.has_value());
-    // The next touch is on Back, as it comes or from the presses that waited.
+    // The next touch is on Back. It is a new event, or a press that waited.
     if (waited) {
       EXPECT_EQ(fixture.menu.Take(TouchAt(390, 12)), Took::kChanged);
     } else {
@@ -1825,13 +1824,13 @@ TEST(BookMenu, FollowsAFingerOnTheLightsSliderAndIsDueOnlyOnceTheFingerLifts) {
   fixture.menu.Open();
   EXPECT_EQ(fixture.Select(2), Took::kChanged);
   page.Draw(fixture.menu);
-  // The page takes events as they come only once the panel has shown it.
+  // The page takes events only after the panel has shown it.
   EXPECT_FALSE(fixture.menu.TakesEvents());
   fixture.menu.PanelShowed();
   ASSERT_TRUE(fixture.menu.TakesEvents());
   const bn::ui::PartSpots::Row row = fixture.menu.PageSpots().rows[0];
   const std::uint16_t down = Page::Down((row.top + row.bottom) / 2);
-  // A finger lands past the end of the track, and slides to before its start.
+  // The finger lands past the end of the track, and slides to before its start.
   fixture.menu.TakeEvent({.kind = bn::core::InputEventKind::kTouch, .across = Page::Across(row.to + 2), .down = down});
   EXPECT_EQ(fixture.menu.LightAt(), bn::core::kLightMost);
   EXPECT_EQ(fixture.light.level, bn::core::kLightWhole);
@@ -1847,8 +1846,7 @@ TEST(BookMenu, FollowsAFingerOnTheLightsSliderAndIsDueOnlyOnceTheFingerLifts) {
   EXPECT_TRUE(fixture.menu.RedrawDue());
   EXPECT_EQ(fixture.Choices().light, 0);
   EXPECT_EQ(fixture.Lines(), std::vector<std::string>{"book: light set to 0 by a finger"});
-  // The page drawn again has Back, since a finger has touched the panel, and
-  // a touch on it returns to the list.
+  // After a touch, the page has Back. A tap on Back returns to the list.
   page.Draw(fixture.menu);
   EXPECT_FALSE(fixture.menu.RedrawDue());
   EXPECT_TRUE(fixture.menu.PageSpots().Has(bn::ui::PartSpots::Part::kBack));
@@ -1867,7 +1865,7 @@ TEST(BookMenu, TakesATouchThatWaitedForTheLightsPageAsATap) {
   EXPECT_EQ(fixture.Select(2), Took::kChanged);
   page.Draw(fixture.menu);
   const bn::ui::PartSpots::Row row = fixture.menu.PageSpots().rows[0];
-  // The finger has lifted since, so the tap sets the slider and lets it go.
+  // The finger has already lifted, so the tap sets the slider and releases it.
   EXPECT_EQ(fixture.menu.Take(TouchAt(row.to + 2, (row.top + row.bottom) / 2)), Took::kChanged);
   EXPECT_EQ(fixture.menu.LightAt(), bn::core::kLightMost);
   EXPECT_EQ(fixture.Choices().light, 100);
@@ -1924,8 +1922,7 @@ TEST(BookMenu, SetsTheLightsWarmthFromItsSliderAndLeavesTheBrightnessAsItIs) {
   fixture.menu.Open();
   EXPECT_EQ(fixture.Select(2), Took::kChanged);
   ASSERT_TRUE(fixture.menu.LightOpen());
-  // Next marks the Warmth slider, and the next chapter's button raises it by
-  // 5.
+  // Next marks the Warmth slider, and next chapter raises it by 5.
   EXPECT_EQ(fixture.Press(Action::kNext), Took::kChanged);
   EXPECT_EQ(fixture.Press(Action::kNextChapter), Took::kChanged);
   EXPECT_EQ(fixture.menu.WarmthAt(), 55);
@@ -1955,7 +1952,7 @@ TEST(BookMenu, FollowsAFingerOnTheWarmthSliderAndPassesTheWarmthOnceTheFingerLif
   ASSERT_EQ(fixture.menu.ShownCount(), 2U);
   const bn::ui::PartSpots::Row row = fixture.menu.PageSpots().rows[1];
   const std::uint16_t down = Page::Down((row.top + row.bottom) / 2);
-  // A finger lands before the start of the track.
+  // The finger lands before the start of the track.
   fixture.menu.TakeEvent(
       {.kind = bn::core::InputEventKind::kTouch, .across = Page::Across(row.from - 2), .down = down});
   EXPECT_EQ(fixture.menu.WarmthAt(), 0);

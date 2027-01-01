@@ -53,9 +53,10 @@
 #include "trace_fakes.h"
 #include "ui/menu_drawer.h"
 
-// What the book viewer's tests share (tests/unit/reader/book_viewer*_test.cpp):
-// a viewer over a simulated panel, a card in memory and a fonts image written
-// for the tests, with the books that the tests give it.
+// The fixture of the book viewer's tests
+// (tests/unit/reader/book_viewer*_test.cpp): a viewer over a simulated panel, a
+// card in memory, and a fonts image written for the tests. The tests write the
+// books.
 
 namespace bn::test::viewer {
 
@@ -86,21 +87,19 @@ using bn::test::WidthIn;
 using Op = FakeDisplay::Op;
 using State = BookViewer::State;
 
-// The margin that most tests pass to the viewer, which the places that they
-// look for assume. The application passes the viewer a margin that it chooses.
+// The margin that most tests pass to the viewer. The places that they expect
+// depend on it.
 inline constexpr int kMargin = 24;
-// How far the spacing limits, at the defaults that the person reading can
-// change, let a book's spacing reach on the page of 192 by 352 that most of
-// these tests read on. Some tests rely on their page's spacing being within
-// these limits.
+// The widest margins, indents, and spaces that the default spacing limits allow
+// on a page of 192 by 352, which most of these tests use. Some tests need the
+// spacing of their page to be within these limits.
 inline constexpr bn::layout::SpacingLimits kSpacing{};
 inline constexpr int kMostMargin = (192 * kSpacing.mostMargin) / 1000;
 inline constexpr int kMostIndent = (192 * kSpacing.mostIndent) / 1000;
 inline constexpr int kMostSpace = (352 * kSpacing.mostSpace) / 1000;
-// The same faces, where each of the serif's and the sans's also has the
-// digits, a tilde and a percent sign, as wide as a letter, and an ellipsis two pixels
-// wider, for the lines above and below a page. In the other faces, a list's
-// marker that is a number has nothing to draw.
+// Returns an image of TestFaces() in which the serif and the sans also have the
+// digits, a tilde, a percent sign, a slash, and an ellipsis, for the lines
+// above and below a page. The other faces have no digits.
 inline std::vector<std::uint8_t> ImageWithDigits() {
   std::vector<ImageFace> faces = TestFaces();
   for (ImageFace& face : faces) {
@@ -121,7 +120,7 @@ inline std::vector<std::uint8_t> ImageWithDigits() {
   return bn::test::FontImageBytes(faces);
 }
 
-// Lengths as a block's record has them.
+// Returns a length of `sixtyFourths` / 64 em, as a block's record holds it.
 inline bn::epub::StyleLength Ems(int sixtyFourths) {
   bn::epub::StyleLength length;
   length.em = static_cast<std::int16_t>(sixtyFourths);
@@ -135,9 +134,9 @@ inline BlockStyle Aligned(bn::epub::StyleAlign align) {
   return style;
 }
 
-// A style that puts its block in a cell of a table of two columns at the start
-// of a chapter, one block to each cell. The blocks at which its row and its
-// table begin follow from that.
+// Returns a style that puts its block in a cell of a table with two columns.
+// Every cell must have exactly one block, because the style records how many
+// blocks back the row and the table begin.
 inline BlockStyle InCell(std::uint16_t row, std::uint16_t column, BlockStyle style = {}) {
   style.has = static_cast<std::uint16_t>(std::uint32_t{style.has} | std::uint32_t{bn::epub::kBlockTable} |
                                          std::uint32_t{bn::epub::kBlockTableStart});
@@ -159,7 +158,7 @@ inline RunStyle RunOf(std::uint16_t bits, bn::epub::CssFamilyClass family = bn::
   return run;
 }
 
-// A chapter of `count` paragraphs of one line each: "xx".
+// Returns a chapter of `count` paragraphs of one line each: "xx".
 inline BookChapter Short(std::size_t count) {
   BookChapter chapter;
   for (std::size_t i = 0; i < count; ++i) {
@@ -168,10 +167,10 @@ inline BookChapter Short(std::size_t count) {
   return chapter;
 }
 
-// A chapter whose second page ends early. Nine paragraphs of one line fill a
-// page. Four more follow, then a block of six lines that requests to be kept
-// together, for which the four leave no room, and then twenty more paragraphs
-// of one line each.
+// Returns a chapter whose second page ends early. Nine paragraphs of one line
+// fill the first page. Four more follow, and then a block of six lines that
+// must stay together and does not fit below them. Twenty more paragraphs of one
+// line follow.
 inline BookChapter EndsEarly() {
   BlockStyle keep;
   keep.has = bn::epub::kBlockBreaking;
@@ -189,7 +188,7 @@ inline BookChapter EndsEarly() {
   return chapter;
 }
 
-// A chapter of which the importer could import nothing, for `reason`.
+// Returns a chapter that the importer refused for `reason`.
 inline BookChapter Refused(ImportReason reason) {
   BookChapter chapter;
   chapter.state = ChapterState::kRefused;
@@ -197,8 +196,8 @@ inline BookChapter Refused(ImportReason reason) {
   return chapter;
 }
 
-// A chapter of `count` paragraphs as Short() has, cut short after them for
-// `reason`.
+// Returns a chapter of `count` paragraphs as in Short(), which the importer cut
+// short after them for `reason`.
 inline BookChapter CutShort(std::size_t count, ImportReason reason) {
   BookChapter chapter = Short(count);
   chapter.state = ChapterState::kCutShort;
@@ -211,16 +210,16 @@ struct Fixture {
     image = bn::test::FontImageBytes(TestFaces());
     display.present = true;
     display.levels = 4;
-    // A page of 192 by 352 for the text inside the margin of 24: nine lines of
-    // the serif at 30.
+    // Inside a margin of 24, this leaves the text 192 by 352: nine lines of the
+    // serif at 30.
     display.Resize({.width = 240, .height = 400});
     EXPECT_EQ(storage.Start(), bn::core::StorageStatus::kOk);
     EXPECT_EQ(storage.MakeDirectory("/books"), bn::core::StorageStatus::kOk);
     EXPECT_EQ(bn::core::MakeDirectories(storage, bn::reader::kBundleFolder), bn::core::StorageStatus::kOk);
   }
 
-  // The paths of the EPUB, the bundle and the place of the book `name`: its
-  // EPUB is NAME.epub in the books folder.
+  // Return the paths of the EPUB, the bundle, and the place of the book `name`.
+  // Its EPUB is NAME.epub in the books folder.
   static std::string EpubOf(const std::string& name) { return "/books/" + name + ".epub"; }
   static std::string BundleOf(const std::string& name) {
     return std::string(bn::reader::kBundleFolder) + "/" + bn::reader::BundleName(EpubOf(name));
@@ -229,11 +228,11 @@ struct Fixture {
     return std::string(bn::reader::kPlaceFolder) + "/" + bn::reader::BundleName(EpubOf(name));
   }
 
-  // The book `name`: a bundle of `chapters`, and an EPUB in the books folder
-  // that the bundle records as the one it was built from. The EPUB is a book
-  // of one chapter that the bundle does not reflect, unless the test has put
-  // another there already. Without `about`, the bundle records the importer's
-  // own rules, so that the viewer does not make it again from that EPUB.
+  // Writes a bundle of `chapters` for the book `name`, and an EPUB in the books
+  // folder that the bundle records as its source. The EPUB has one short
+  // chapter, whatever `chapters` holds, unless the test has already put another
+  // EPUB there. Without `about`, the bundle records the importer's current
+  // rules, so that the viewer does not rebuild it from that EPUB.
   void Book(const std::string& name, const std::vector<BookChapter>& chapters, std::size_t cut = 700,
             const std::optional<bn::epub::BundleBook>& about = {}, std::string_view language = {},
             const bn::test::BookTables& tables = {}) {
@@ -249,9 +248,9 @@ struct Fixture {
     book.epubDirectoryChecksum = described.epubDirectoryChecksum;
     ASSERT_TRUE(bn::test::WriteBundle(storage, BundleOf(name), chapters, cut, book, {}, language, tables));
   }
-  // A book of `chapters` chapters of `lines` lines "xx" each. Puts its EPUB at
-  // `epub` unless one is there already, and has the book importer build its
-  // bundle and import only the chapters in `imported`.
+  // Writes a book of `chapters` chapters of `lines` lines "xx" each. Puts its
+  // EPUB at `epub` if there is none, makes its bundle with the book importer,
+  // and imports only the chapters in `imported`.
   void EpubBook(const std::string& name, const std::string& epub, std::size_t chapters, std::size_t lines,
                 const std::vector<std::size_t>& imported = {}) {
     ASSERT_EQ(epub, EpubOf(name));
@@ -279,7 +278,7 @@ struct Fixture {
       ASSERT_EQ(importer.CurrentState(), bn::reader::BookImporter::State::kAdding);
     }
   }
-  // What the bundle of the book `name` records about its book.
+  // Returns what the bundle of the book `name` records about its book.
   bn::epub::BundleBook AboutOf(const std::string& name) {
     alignas(4) std::array<std::uint8_t, 4096> fileBuffer{};
     alignas(4) std::array<std::uint8_t, 4096> page{};
@@ -291,14 +290,14 @@ struct Fixture {
     }
     return bundle.Book();
   }
-  // Makes the bundle of the book `name` one of another version of the format.
+  // Gives the bundle of the book `name` another version of the format.
   void OtherVersion(const std::string& name) {
     std::vector<std::uint8_t> bytes = storage.Contents(BundleOf(name));
     ASSERT_GT(bytes.size(), 4U);
     bytes[4] = static_cast<std::uint8_t>(bytes[4] + 1);  // The format's number.
     storage.Put(BundleOf(name), bytes);
   }
-  // The state that the bundle of the book `name` records for chapter `chapter`.
+  // Returns the state that the bundle of the book `name` records for `chapter`.
   bn::epub::ChapterState StateOf(const std::string& name, std::size_t chapter) {
     alignas(4) std::array<std::uint8_t, 4096> fileBuffer{};
     alignas(4) std::array<std::uint8_t, 4096> page{};
@@ -313,12 +312,13 @@ struct Fixture {
     ADD_FAILURE() << "the bundle could not be read";
     return bn::epub::ChapterState::kNotImported;
   }
-  // Advances the clock by `us`, then runs the loop until it settles (Settle()).
+  // Advances the clock by `us`, and then runs the loop until it settles
+  // (Settle()).
   void Wait(std::uint64_t us) {
     clock.now += us;
     Settle();
   }
-  // Where a book was left, as its place file records it.
+  // Returns the saved place of the book `name`.
   std::expected<SavedPlace, bn::epub::PlaceStatus> Left(const std::string& name) {
     bn::epub::PlaceFile file(storage);
     return file.Read(PlaceOf(name));
@@ -331,8 +331,8 @@ struct Fixture {
     return "chapter " + std::to_string(place->chapter + 1) + " at " + std::to_string(place->block) + "+" +
            std::to_string(place->into);
   }
-  // The books on the card, in the order of their names, as the library lists
-  // them: none where the card cannot be read.
+  // Returns the names of the books on the card in alphabetical order, or
+  // nothing if the card cannot be read.
   std::vector<std::string> CardBooks() {
     std::vector<std::string> books;
     const bn::core::DirectoryHandle directory =
@@ -353,18 +353,19 @@ struct Fixture {
     std::ranges::sort(books);
     return books;
   }
-  // The place of the viewer's book among CardBooks(), or how many there are
-  // where the card does not hold it.
+  // Returns the index of the viewer's book in CardBooks(), or the number of
+  // books if the card does not have it.
   std::size_t BookPlace() {
     const std::vector<std::string> books = CardBooks();
     return static_cast<std::size_t>(std::ranges::find(books, viewer->BookName()) - books.begin());
   }
-  // Close the shelf's files before a test replaces a book on the card.
+  // Destroys the viewer, which closes the shelf's files. Call this before a
+  // test replaces a book on the card.
   void Stop() {
     viewer = nullptr;
     switcher.reset();
   }
-  // A new viewer, as at a new start, over the same card.
+  // Starts a new viewer over the same card, as after a restart.
   void StartAgain() {
     sink.received.clear();
     Start();
@@ -384,18 +385,18 @@ struct Fixture {
     if (giveUpMemory) {
       viewer->GiveUpMemoryToImport();
     }
-    // The viewer draws the page after ahead into the list only where a test
-    // requests it. The other tests read the list as it holds the page shown.
+    // By default the viewer does not draw ahead, so that its list holds the
+    // page shown, which most tests read.
     viewer->DrawAhead(drawAhead);
     viewer->LayoutDuringRefresh(layoutDuringRefresh);
-    // The viewer imports chapters ahead only where a test requests it. The
-    // other tests count what an import at the press does.
+    // By default the viewer does not import ahead, because most tests count
+    // what an import after a press does.
     viewer->ImportAhead(importAhead);
     if (placementLimit != 0) {
       switcher->LimitPlacements(placementLimit);
     }
-    // The viewer draws the lines above and below a page only where a test
-    // requests it. The other tests place the page's text from the margin.
+    // By default a page has no lines above and below it, because most tests
+    // expect the text to begin at the margin.
     viewer->ShowPageChrome(pageChrome);
     if (battery != nullptr) {
       viewer->ShowBattery(battery);
@@ -420,9 +421,9 @@ struct Fixture {
     }
     switcher->Start();
   }
-  // Runs turns of the loop until the viewer requests nothing more of the panel
-  // and has no work waiting. The panel finishes at once whatever the viewer
-  // passes it.
+  // Runs the loop until the viewer requests nothing more of the panel and has
+  // no work waiting. The panel finishes each refresh at once. Returns the
+  // number of turns.
   int Settle(int most = 200000) {
     int quiet = 0;
     for (int turn = 0; turn < most; ++turn) {
@@ -443,7 +444,7 @@ struct Fixture {
   void Send(Button button, InputEventKind kind) {
     switcher->OnInput(InputEvent{.timeUs = clock.now, .button = button, .kind = kind});
   }
-  // A button pressed and released, and one held before it is released.
+  // Presses and releases `button`.
   void Press(Button button) {
     Send(button, InputEventKind::kPress);
     Send(button, InputEventKind::kRelease);
@@ -457,8 +458,8 @@ struct Fixture {
     Press(button);
     Settle();
   }
-  // A finger that lands at `across` and `down`, in thousandths of the page;
-  // or, with `kind`, that slides or lifts there.
+  // Sends a touch at `across` and `down`, in thousandths of the page. `kind`
+  // can make it a move or a lift instead of a landing.
   void Touch(std::uint16_t across, std::uint16_t down, InputEventKind kind = InputEventKind::kTouch) {
     switcher->OnInput(
         InputEvent{.timeUs = clock.now, .button = Button::kConfirm, .kind = kind, .across = across, .down = down});
@@ -468,8 +469,8 @@ struct Fixture {
     Touch(500, 400, InputEventKind::kTouchMove);
     Touch(500, 400, InputEventKind::kTouchLift);
   }
-  // A tap in the middle of the row of item `index` of the menu
-  // shown, which must show it; or on Back.
+  // Taps the middle of the row of item `index` in the menu or the library,
+  // which must show that row.
   void TouchItem(std::size_t index) {
     const bn::ui::MenuDrawer::Spots& spots =
         switcher->Library() ? switcher->Library()->Spots() : viewer->ShownMenuSpots();
@@ -477,8 +478,8 @@ struct Fixture {
     TouchAt(viewer->PageWidth() / 2, (row.top + row.bottom) / 2);
   }
   void TouchBack() { TouchAt(viewer->PageWidth() - 1, 1); }
-  // A tap on the pixel at `x` and `y`, rounded up to the next
-  // thousandth of the page.
+  // Taps the pixel at `x` and `y`, rounded up to the next thousandth of the
+  // page.
   void TouchAt(std::int32_t x, std::int32_t y) {
     const std::int32_t width = viewer->PageWidth();
     const std::int32_t height = viewer->PageHeight();
@@ -487,15 +488,15 @@ struct Fixture {
     Touch(across, down);
     Touch(across, down, InputEventKind::kTouchLift);
   }
-  // Opens the menu and, in each list shown in turn, moves the mark down to the
-  // item whose text begins with the next string of `path` and chooses it. Then,
-  // unless `leaveOpen`, closes the menu with back if it is still open. Returns
-  // false if an item was not found.
+  // Opens the menu. In each list, moves the mark down to the item whose text
+  // begins with the next string of `path`, and chooses the item. Then closes
+  // the menu if it is still open, unless `leaveOpen`. Returns false if an item
+  // was not found.
   bool Choose(const std::vector<std::string>& path, bool leaveOpen = false) {
     Go(Button::kConfirm);
     for (const std::string& wanted : path) {
       if (const auto* library = switcher->Library()) {
-        // The row shows the book's title: its file is what a test names.
+        // The row shows the book's title, but the test names its file.
         const auto& list = library->List();
         const std::size_t books = library->Books().MenuCount(0);
         std::size_t tries = 0;
@@ -530,10 +531,10 @@ struct Fixture {
     }
     return true;
   }
-  // Opens the menu's Text page, sets the row labeled `row` to `value` there,
-  // and, unless `leaveOpen`, closes the menu. The presses that change the row
-  // come at once, so the viewer lays text out only in the value they end at.
-  // Returns false if the page has no such row or the row no such value.
+  // Opens the menu's Text page, sets the row labeled `row` to `value`, and
+  // closes the menu unless `leaveOpen`. Runs no turn between the presses that
+  // change the row, so the viewer lays out text only for the last value.
+  // Returns false if the page has no such row, or the row has no such value.
   bool ChooseText(const std::string& row, const std::string& value, bool leaveOpen = false) {
     if (!Choose({"Text"}, true) || !viewer->TextOpen()) {
       return false;
@@ -554,7 +555,7 @@ struct Fixture {
     }
     return set;
   }
-  // Runs turns of the loop until another page has been shown, and no more.
+  // Runs the loop until the panel has shown another page, and then stops.
   void TickUntilShown() {
     const std::size_t shown = viewer->Shown();
     for (int turn = 0; turn < 200000 && viewer->Shown() == shown; ++turn) {
@@ -562,22 +563,22 @@ struct Fixture {
       switcher->Tick();
     }
   }
-  // Runs turns of the loop until the panel begins another refresh. The fake
-  // panel is then busy with it until the test clears `display.busy`.
+  // Runs the loop until the panel begins another refresh. The fake panel is
+  // then busy until the test clears `display.busy`.
   void TickUntilRefreshing() const {
     const std::size_t refreshes = display.Count(Op::kRefresh);
     for (int turn = 0; turn < 200000 && display.Count(Op::kRefresh) == refreshes; ++turn) {
       switcher->Tick();
     }
   }
-  // Runs turns of the loop while the panel stays busy.
+  // Runs 50 turns without ending the panel's refresh.
   void TickWhileBusy() const {
     for (int turn = 0; turn < 50; ++turn) {
       switcher->Tick();
     }
   }
-  // Runs turns of the loop, one band of the panel to a turn, until the panel is
-  // writing rows of a page.
+  // Runs the loop until the viewer writes rows of a page to the panel. The
+  // clock's step lets each turn write only one band.
   void TickUntilWritten() {
     const std::uint64_t step = clock.step;
     clock.step = 30000;
@@ -609,7 +610,7 @@ struct Fixture {
     return std::ranges::any_of(lines,
                                [&part](const std::string& line) { return line.find(part) != std::string::npos; });
   }
-  // The pages shown, each as "chapter 1 at 0+0".
+  // Returns the pages shown, each as "chapter 1 at 0+0".
   std::vector<std::string> PagesSaid() const {
     std::vector<std::string> said;
     for (const std::string& line : LinesThatBegin("book: chapter ")) {
@@ -619,7 +620,7 @@ struct Fixture {
     }
     return said;
   }
-  // The refreshes that showed pages in black and white, in turn.
+  // Returns the refreshes that showed pages in black and white, in order.
   std::vector<RefreshMode> Refreshes() const {
     std::vector<RefreshMode> modes;
     for (const FakeDisplay::Call& call : display.calls) {
@@ -633,8 +634,8 @@ struct Fixture {
     return "chapter " + std::to_string(viewer->Chapter() + 1) + " at " + std::to_string(viewer->First().block) + "+" +
            std::to_string(viewer->First().into);
   }
-  // Where in the image the pictures of the glyphs whose tops are at `top`
-  // are, from the left: each character has its own.
+  // Returns where in the image the bitmaps are of the glyphs whose tops are at
+  // `top`, from left to right. Each character has its own bitmap.
   std::vector<std::uint32_t> PicturesAt(int top, int before = INT32_MAX) const {
     std::vector<std::pair<int, std::uint32_t>> placed;
     for (const BookViewer::Placed& glyph : viewer->Glyphs()) {
@@ -650,8 +651,8 @@ struct Fixture {
     }
     return pictures;
   }
-  // The left edges of the page's glyphs whose pictures begin `top` pixels
-  // down, in the order they were placed.
+  // Returns the left edges of the glyphs whose tops are at `top`, in the order
+  // in which the viewer placed them.
   std::vector<int> LeftsAt(int top, int before = INT32_MAX) const {
     std::vector<int> lefts;
     for (const BookViewer::Placed& placed : viewer->Glyphs()) {
@@ -667,27 +668,29 @@ struct Fixture {
   std::vector<std::uint8_t> image;
   std::size_t pages = 0;
   bool tour = false;
-  bool giveUpMemory = false;  // The viewer frees its pages' memory, or all it can, for each chapter it imports.
-  std::optional<bn::epub::MemoryBudget> budget;  // The importer's, if not the budget without PSRAM.
-  bool openFirst = true;                         // Viewer tests supply the first book as their selection.
-  std::optional<bool> buttonRow;                 // If a test sets it, the fixture passes it to UseButtonRow().
+  // Frees the memory of the pages, or all that the viewer can free, before each
+  // import.
+  bool giveUpMemory = false;
+  std::optional<bn::epub::MemoryBudget> budget;  // The importer's budget. By default, the budget without PSRAM.
+  bool openFirst = true;                         // Whether the switcher opens the first book if it finds no saved one.
+  std::optional<bool> buttonRow;                 // The argument of UseButtonRow(), if a test sets it.
   bool drawAhead = false;
   BookViewer::LayoutReady layoutDuringRefresh = nullptr;
   BookViewer::ImportReach importAhead = BookViewer::ImportReach::kNothing;
   bool pageChrome = false;
-  const bn::reader::BatteryLevel* battery = nullptr;  // The level the line below a page shows, if any.
+  const bn::reader::BatteryLevel* battery = nullptr;  // The level that the line above a page shows, if any.
   bn::core::WallClock* wallClock = nullptr;
   bn::core::Light* light = nullptr;                        // The front light, if any.
-  bn::core::Haptics* haptics = nullptr;                    // The vibration motor's buzz, if any.
-  std::optional<bn::layout::Justification> justification;  // How the viewer justifies lines, if not as it starts.
-  // The application's default language, as the application passes it.
+  bn::core::Haptics* haptics = nullptr;                    // The vibration motor, if any.
+  std::optional<bn::layout::Justification> justification;  // The argument of Justify(), if a test sets it.
+  // The language that the viewer uses for a book that names none.
   std::string_view defaultLanguage = "en";
   std::uint16_t pixelsPerInch = 217;
   std::size_t placementLimit = 0;
   std::size_t runPictureBytes = 0;
   bn::layout::RunFaceSource* runFaces = nullptr;
   bn::layout::ParagraphFace* paragraphFace = nullptr;
-  // The space left around the page's text.
+  // The space around the page's text.
   std::uint16_t margin = kMargin;
   std::unique_ptr<bn::core::MemoryByteMap> map;
   bn::test::TraceFixture<64> trace;
@@ -701,18 +704,19 @@ struct Fixture {
   BookViewer* viewer = nullptr;
 };
 
-// Where the top of a letter's picture is on line `line` of a page of the serif
-// at 30 with `margin` around it. Each line is 36 pixels high. The baseline is
-// 26 pixels below the line's top: the ascent of 24, plus half of the 5 by which
-// a line is higher than the ascent and the descent of 7. The picture is 15
-// pixels high above the baseline.
+// Returns the top of a letter's bitmap on line `line` of a page in the serif at
+// 30 with `margin` around it. Each line is 36 pixels high. The baseline is 26
+// pixels below the line's top: the ascent of 24, plus half of the 5 pixels by
+// which the line is higher than the ascent and the descent of 7. The bitmap is
+// the 15 pixels above the baseline.
 inline int TopOfLine(int line, int margin = kMargin) { return margin + (36 * line) + 26 - 15; }
 
 using bn::test::LevelsPng;
 using bn::test::PictureLevel;
 
-// Searches down the page for a test picture `width` by `height` with its left
-// edge at `left`, and returns the panel row of its top, or -1 if it is nowhere.
+// Searches down the page for a test picture of `width` by `height` whose left
+// edge is at `left`. Returns the panel row of its top, or -1 if the panel does
+// not show it.
 inline int PictureTop(const Fixture& fixture, std::uint32_t left, std::uint32_t width, std::uint32_t height) {
   for (std::uint32_t top = 0; top + height <= fixture.display.size.height; ++top) {
     bool all = true;
@@ -728,8 +732,8 @@ inline int PictureTop(const Fixture& fixture, std::uint32_t left, std::uint32_t 
   return -1;
 }
 
-// A chapter long enough that the viewer has read none of the chapter after it
-// when it shows this chapter's first page.
+// Returns a chapter so long that the viewer has read nothing of the next
+// chapter when it shows this chapter's first page.
 inline BookChapter LongChapter() {
   std::string text;
   for (int word = 0; word < 60; ++word) {
@@ -742,7 +746,8 @@ inline BookChapter LongChapter() {
   return chapter;
 }
 
-// The first bitmap on a page, such as a drop cap's or a small inline picture's.
+// Returns the first bitmap on a page, such as that of a drop cap or a small
+// inline picture.
 inline const BookViewer::Placed* FirstBitmap(const BookViewer& viewer) {
   for (const BookViewer::Placed& placed : viewer.Glyphs()) {
     if (placed.kind == BookViewer::Placed::Kind::kBitmap) {
@@ -761,7 +766,8 @@ inline std::size_t SaidAt(const Fixture& fixture, const std::string& begins) {
       lines.begin());
 }
 
-// Saves settings that choose `screen` for sleep, before the viewer starts.
+// Saves settings that choose `screen` for sleep. Call this before the viewer
+// starts.
 inline void ChooseSleepScreen(Fixture& fixture, reader::SleepScreen screen) {
   const core::StorageStatus made = core::MakeDirectories(fixture.storage, reader::kReaderFolder);
   ASSERT_TRUE(made == core::StorageStatus::kOk || made == core::StorageStatus::kExists);

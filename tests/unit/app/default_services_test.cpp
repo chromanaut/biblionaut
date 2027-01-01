@@ -20,30 +20,24 @@ TEST(DefaultServices, AreThoseOfTheLinkedHardwareLayer) {
   EXPECT_TRUE(services.serial.Write({}));
   services.traceSync.Lock();
   services.traceSync.Unlock();
-  // The desktop port has no fixed heap or task stacks to report on.
+  // The desktop has no fixed heap or task stacks to report.
   EXPECT_FALSE(services.memory.Heap().has_value());
   EXPECT_FALSE(services.memory.Psram().has_value());
   EXPECT_FALSE(services.memory.StackHeadroom().has_value());
-  // And, unless asked to invent one, no crash to report.
+  // The desktop reports a crash only if the environment requests one.
   EXPECT_EQ(services.crash.Saved(), nullptr);
-  // Its panel is a simulation of the X4's.
+  // The desktop simulates the X4's panel.
   EXPECT_EQ(services.pixelsPerInch, 217);
   EXPECT_EQ(services.display.Size().width, 800u);
-  // And it can sleep, in its way: the desktop application ends the run.
+  // On the desktop, sleep ends the run.
   EXPECT_TRUE(services.power.CanSleep());
-  // And its battery can run low, which switches it off.
   EXPECT_EQ(services.power.SwitchOffUnderMv(), 3400);
   EXPECT_EQ(services.display.Size().height, 480u);
-  // And below its page there are four buttons in a row, as on the X4.
   EXPECT_TRUE(services.buttonRow);
   EXPECT_STREQ(services.deviceName, "Xteink X4");
-  // And the simulated device has no chip with a serial number.
   EXPECT_STREQ(services.serialNumber, "");
-  // And no device it simulates has a vibration motor.
   EXPECT_EQ(services.haptics, nullptr);
-  // And an X4 has no clock that keeps the date.
   EXPECT_EQ(services.wallClock, nullptr);
-  // And nobody is pressing its buttons, unless a script says so.
   bn::core::InputEvent event{};
   EXPECT_TRUE(services.input.Start());
   EXPECT_FALSE(services.input.Next(event));
@@ -54,8 +48,8 @@ TEST(DefaultServices, TakeTheButtonsAndStartCauseGivenAndEveryOtherServiceOfTheH
   EXPECT_EQ(&own.input, &bn::hw::SystemInput());
   EXPECT_EQ(own.startCause, bn::hw::WhyStarted());
 
-  // The desktop's window has buttons of its own, and a run after a sleep
-  // begins as a wake.
+  // The desktop's window provides its own buttons. A run after a sleep starts
+  // with the cause kDeepSleep.
   bn::test::FakeInput buttons;
   const bn::reader::Services given = bn::app::DefaultServices(buttons, bn::core::StartCause::kDeepSleep);
   EXPECT_EQ(&given.input, &buttons);
@@ -86,8 +80,9 @@ TEST(DefaultServices, TakeTheButtonsAndStartCauseGivenAndEveryOtherServiceOfTheH
 TEST(DefaultServices, StartWithAHalfRefreshOnlyAfterARunThatEndedInOrder) {
   using bn::core::StartCause;
   bn::test::FakeInput buttons;
-  // The desktop simulates an X4, whose policy asks for it. An X4 that wakes on
-  // its battery reports a power-on, and on USB power a software restart.
+  // The desktop simulates an X4, whose refresh policy allows a half refresh at
+  // the start. An X4 that wakes on battery power reports a power-on, and one
+  // that wakes on USB power reports a software restart.
   for (const StartCause cause : {StartCause::kPowerOn, StartCause::kSoftware, StartCause::kDeepSleep}) {
     EXPECT_TRUE(bn::app::DefaultServices(buttons, cause).halfAtStart) << bn::core::StartCauseName(cause);
   }

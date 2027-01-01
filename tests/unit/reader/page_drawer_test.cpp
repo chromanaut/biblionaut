@@ -48,10 +48,10 @@ using bn::test::BookChapter;
 using bn::test::BookParagraph;
 using bn::test::SteppingClock;
 
-// A page 400 by 600 pixels with no margin, and a serif face at size 20 whose
-// letters a to z are each a block of ink that advances the pen 10 pixels, and
-// whose space advances it 5. The fixture writes a book onto a card, opens its
-// first chapter, and holds the pager that lays out its pages.
+// A page 400 by 600 pixels with no margin, and a serif face at size 20. Each
+// letter from a to z is a block of ink that advances the pen 10 pixels, and a
+// space advances it 5. The fixture writes a book to a card, opens its first
+// chapter, and has the pager that lays out its pages.
 struct Fixture {
   Fixture() {
     bn::test::ImageFace face = bn::test::EmptyFace(0, 0, 20);
@@ -77,8 +77,9 @@ struct Fixture {
     EXPECT_TRUE(drawer.Start());
   }
 
-  // Writes a book of `chapters`, passing its text to the writer `cut` bytes at
-  // a time, opens its first chapter, and lays out that chapter's first page.
+  // Writes a book of `chapters`, and passes its text to the writer `cut` bytes
+  // at a time. Then opens its first chapter, and lays out that chapter's first
+  // page.
   void Open(const std::vector<BookChapter>& chapters, std::size_t cut) {
     ASSERT_TRUE(bn::test::WriteBundle(storage, "/book.bundle", chapters, cut, {}, pictureFiles));
     ASSERT_EQ(file.Open(storage, "/book.bundle", bn::core::OpenMode::kRead), bn::core::StorageStatus::kOk);
@@ -139,7 +140,7 @@ struct Fixture {
   PageDrawer drawer{clock, stream, setting, measure};
 };
 
-// `count` words of four letters, with a space between each two.
+// Returns `count` words of four letters, with a space between each two.
 std::string Words(std::size_t count) {
   std::string text;
   for (std::size_t i = 0; i < count; ++i) {
@@ -150,8 +151,8 @@ std::string Words(std::size_t count) {
 
 TEST(PageDrawer, PassesTheLinePlacerAtMostAFeedOfTextAStep) {
   Fixture fixture;
-  // One paragraph of 800 words, more than a page, whose text the chapter holds
-  // as an item of 4000 bytes.
+  // One paragraph of 800 words, which is more than a page. The chapter holds
+  // its text as one item.
   const std::string text = Words(800);
   BookChapter chapter;
   chapter.blocks.push_back(BookParagraph(text));
@@ -170,8 +171,7 @@ TEST(PageDrawer, PassesTheLinePlacerAtMostAFeedOfTextAStep) {
   }
   ASSERT_TRUE(done);
   // Each letter is one glyph, and every five bytes of text hold four letters.
-  // That yields the most glyphs a feed can hold, and a step that passed the
-  // placer one byte more could exceed it.
+  // So this is the most glyphs that a step can place.
   constexpr std::size_t kMostLetters =
       ((PageDrawer::kFeedBytes / 5) * 4) + std::min<std::size_t>(PageDrawer::kFeedBytes % 5, 4);
   EXPECT_LE(most, kMostLetters);
@@ -237,8 +237,8 @@ TEST(PageDrawer, ReadsThePagesBlocksInOrderOnceItHasFoundTheFirst) {
   for (int block = 0; block < 20; ++block) {
     chapter.blocks.push_back(BookParagraph("abcd"));
   }
-  // Text enough that the index is not in the page of the segment that holds the
-  // page's blocks, so that each lookup costs a read.
+  // With this much text, the index and the page's blocks are in different pages
+  // of the segment, so each lookup in the index costs a read.
   for (int more = 0; more < 4; ++more) {
     chapter.blocks.push_back(BookParagraph(Words(1000)));
   }
@@ -248,13 +248,14 @@ TEST(PageDrawer, ReadsThePagesBlocksInOrderOnceItHasFoundTheFirst) {
   fixture.Begin();
   while (!fixture.drawer.Step()) {
   }
-  // The index and the page's text, which may lie across two blocks of the file.
+  // The drawer reads the index once, and the page's text, which can span two
+  // blocks of the file.
   EXPECT_LE(fixture.storage.reads.size() - before, 4U);
 }
 
 TEST(PageDrawer, ReportsAReadOfTheChapterThatTheCardFailsAndDrawsThePageWholeTheNextTime) {
-  // A page of text, and a picture, whose record the drawer reads from the
-  // chapter's directory.
+  // A page of text and a picture. The drawer reads the picture's record from
+  // the chapter's directory.
   bn::epub::BundleFile picture;
   picture.kind = std::to_underlying(bn::epub::MediaType::kPng);
   std::size_t failed = 0;
@@ -265,8 +266,8 @@ TEST(PageDrawer, ReportsAReadOfTheChapterThatTheCardFailsAndDrawsThePageWholeThe
     chapter.blocks.push_back(BookParagraph(Words(40)));
     chapter.blocks.push_back(bn::test::BookPictureBlock(0, 40, 30));
     chapter.blocks.push_back(BookParagraph(Words(8)));
-    // Text enough that the directory is not in the page of the segment that
-    // holds the page's blocks.
+    // Enough text to keep the directory out of the page of the segment that
+    // holds these blocks.
     for (int more = 0; more < 4; ++more) {
       chapter.blocks.push_back(BookParagraph(Words(1000)));
     }
@@ -288,7 +289,7 @@ TEST(PageDrawer, ReportsAReadOfTheChapterThatTheCardFailsAndDrawsThePageWholeThe
     draw();
     fixture.storage.failReadAfter = -1;
     if (fixture.storage.readsFailed == 0) {
-      break;  // Drawing the page makes no more reads than `after`.
+      break;  // Drawing the page makes at most `after` reads.
     }
     ++failed;
     EXPECT_EQ(fixture.drawer.ReadStatus(), bn::epub::SegmentStatus::kStoreFailed) << "read " << after;
@@ -302,8 +303,8 @@ TEST(PageDrawer, ReportsAReadOfTheChapterThatTheCardFailsAndDrawsThePageWholeThe
 }
 
 TEST(PageDrawer, ReportsAPictureRecordThatTheCardFailsToReadWhereThePageEndsWithThePicture) {
-  // A line of text, and a picture that fills the rest of the page, so that the
-  // drawer reads nothing after the picture's record.
+  // A line of text and a picture fill the page, so the drawer reads nothing
+  // after the picture's record.
   bn::epub::BundleFile picture;
   picture.kind = std::to_underlying(bn::epub::MediaType::kPng);
   int after = 0;
@@ -325,7 +326,7 @@ TEST(PageDrawer, ReportsAPictureRecordThatTheCardFailsToReadWhereThePageEndsWith
     }
     if (fixture.storage.readsFailed == 0) {
       EXPECT_EQ(fixture.drawer.ReadStatus(), bn::epub::SegmentStatus::kOk);
-      break;  // Drawing the page makes no more reads than `after`.
+      break;  // Drawing the page makes at most `after` reads.
     }
     EXPECT_EQ(fixture.drawer.ReadStatus(), bn::epub::SegmentStatus::kStoreFailed) << "read " << after;
   }
@@ -333,9 +334,9 @@ TEST(PageDrawer, ReportsAPictureRecordThatTheCardFailsToReadWhereThePageEndsWith
 }
 
 TEST(PageDrawer, ReachesTheEndOfATableRowWhoseEarlierCellEndsLowerOnThePage) {
-  // A row of two cells side by side: twenty words in the first, which take
-  // several lines, and one in the second, which ends higher on the page and
-  // later in the chapter.
+  // A row of two cells side by side. The first has twenty words in several
+  // lines. The second has one word, which ends higher on the page but later in
+  // the chapter.
   const auto cell = [](std::uint16_t column) {
     bn::epub::BlockStyle style;
     style.has =
@@ -439,8 +440,8 @@ TEST(PageDrawer, IndentsALineOfARightToLeftBlockFromTheRight) {
 }
 
 TEST(PageDrawer, SpreadsAJustifiedLineOverWhatItsIndentationLeaves) {
-  // Nine words of four letters take all 400 pixels. After an indentation of 20
-  // pixels, eight words take 355 of the remaining 380.
+  // Nine words of four letters fill the 400 pixels. After an indentation of 20
+  // pixels, eight words fill 355 of the remaining 380.
   const Edges edges = LeftEdgesOf(BookParagraph("    " + Words(20), AsWritten(Aligned(kJustified))));
   ASSERT_GE(edges.size(), 3U);
   ASSERT_EQ(edges[0].size(), 32U);
@@ -523,9 +524,9 @@ class BlackRows final : public bn::draw::PictureRows {
   }
 };
 
-// Draws a line of text, and below it picture 0 of the book, on a line that begins
-// with four spaces. Returns the first column that the picture covers, and the
-// column after its last.
+// Draws a line of text, and below it picture 0 of the book, on a line that
+// begins with four spaces. Returns the first column that the picture covers,
+// and the column after its last.
 std::pair<std::size_t, std::size_t> ColumnsOfAPictureAfterSpaces(std::uint16_t width, std::uint16_t height,
                                                                  const bn::epub::BlockStyle& style) {
   using Turn = bn::ui::GlyphPanel::Turn;

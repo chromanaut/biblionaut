@@ -3,8 +3,8 @@
 namespace bn::reader {
 
 void ReadingProgress::Keep(const DisplayedPage& displayed, const PageDrawer& drawer) noexcept {
-  // The drawer needs to have reached the first block to know its position
-  // in the source. A note has no position of its own.
+  // A note has no position. SourceKnown() is false if the drawer could not read
+  // the page's first block.
   if (!displayed.HasText() || !drawer.SourceKnown() || !shelf_.Bundle().IsOpen()) {
     return;
   }

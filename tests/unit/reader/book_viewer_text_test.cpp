@@ -88,21 +88,21 @@ TEST(BookViewer, ShowsTheFirstPageOfTheFirstBookInTheFacesOfTheImage) {
   EXPECT_FALSE(fixture.viewer->GrayShown());
   EXPECT_TRUE(fixture.Said("book: a-first.epub: 1 chapter, its body serif; laid out in the serif at 30 px"));
   EXPECT_EQ(fixture.PagesSaid(), (std::vector<std::string>{"chapter 1 at 0+0"}));
-  // The ink is on the panel where the glyphs were placed: full ink at the
-  // first letter's corner, and paper beside the margin.
+  // The ink is on the panel where the viewer placed the glyphs: full ink at the
+  // first letter's corner, and white in the margin beside it.
   EXPECT_EQ(fixture.display.LevelAt(24, static_cast<std::size_t>(TopOfLine(0))), 0);
   EXPECT_EQ(fixture.display.LevelAt(23, static_cast<std::size_t>(TopOfLine(0))), 3);
 }
 
 TEST(BookViewer, InsetsItsPagesFromThePanelsEdgesByItsMargin) {
-  // "xxxx xxxx xxxx" is 196 pixels wide. It needs two lines in the 192 that a
-  // margin of 24 leaves of the panel's 240, and one line in the 224 that a
-  // margin of 8 leaves or in the 240 of no margin. A page has as many lines of
-  // 36 as fit in the panel's 400 less the margin above and below.
+  // "xxxx xxxx xxxx" is 196 pixels wide. It needs two lines in the 192 pixels
+  // that a margin of 24 leaves of the panel's 240. It needs one line with a
+  // margin of 8, which leaves 224, or with no margin. A page has as many lines
+  // of 36 as fit in the panel's 400 less the margins above and below.
   struct Wanted {
     std::uint16_t margin = 0;
-    int lines = 0;            // Of the paragraph.
-    std::size_t perPage = 0;  // Of the page.
+    int lines = 0;            // The paragraph's lines.
+    std::size_t perPage = 0;  // The first page's lines.
   };
   for (const Wanted& wanted : {Wanted{24, 2, 9}, Wanted{8, 1, 10}, Wanted{0, 1, 11}}) {
     Fixture fixture;
@@ -117,7 +117,7 @@ TEST(BookViewer, InsetsItsPagesFromThePanelsEdgesByItsMargin) {
     EXPECT_EQ(fixture.viewer->Lines().size(), wanted.perPage) << margin;
     EXPECT_EQ(fixture.LeftsAt(TopOfLine(0, margin)).front(), margin) << margin;
     EXPECT_EQ(fixture.LeftsAt(TopOfLine(wanted.lines, margin)), (std::vector<int>{margin, margin + 15})) << margin;
-    // Nothing on the panel in the margin above the text or to its left.
+    // The panel shows nothing in the margin above the text or to its left.
     for (const BookViewer::Placed& placed : fixture.viewer->Glyphs()) {
       EXPECT_GE(placed.x, margin);
       EXPECT_GE(placed.y, margin);
@@ -141,11 +141,11 @@ TEST(BookViewer, BeginsLinesAtTheBlocksMarginAndIndentsTheFirstLine) {
   BlockStyle style;
   style.has = bn::epub::kBlockMarginLeft | bn::epub::kBlockIndent;
   style.marginLeft = Ems(32);  // Half the size the reader chose: 15 pixels.
-  style.indent = Ems(26);      // 12.
+  style.indent = Ems(26);      // 12 pixels.
   ASSERT_LE(15, kMostMargin);
   ASSERT_LE(12, kMostIndent);
-  // Lines 177 pixels wide, and the first 165: each holds two words of 60 and a
-  // space of 8.
+  // The lines are 177 pixels wide, and the first is 165. Each holds two words
+  // of 60 and a space of 8.
   fixture.Book("book", {{.imported = true, .blocks = {BookParagraph("xxxx xxxx xxxx xxxx", style)}}});
   fixture.Start();
   fixture.Settle();
@@ -173,9 +173,9 @@ TEST(BookViewer, AlignsLinesLeftRightOrCenterAsTheirBlockSpecifies) {
 
 TEST(BookViewer, DrawsTheLinesOfARowOfATableInTheirCells) {
   Fixture fixture;
-  // Two columns on a page 192 wide, with half the reader's size of 30 between
-  // them: 88 pixels each, and the second 103 in from the margin. A cell's line
-  // stands in its cell where its block's alignment puts it.
+  // Two columns on a page 192 wide, with a gap of half the reader's size of 30.
+  // Each is 88 pixels wide, and the second begins 103 from the margin. A
+  // block's alignment places its line inside its cell.
   fixture.Book("book", {{.imported = true,
                          .blocks = {BookParagraph("xx", InCell(0, 0)), BookParagraph("xx", InCell(0, 1)),
                                     BookParagraph("xx", InCell(1, 0, Aligned(bn::epub::StyleAlign::kCenter))),
@@ -190,9 +190,9 @@ TEST(BookViewer, DrawsTheLinesOfARowOfATableInTheirCells) {
 
 TEST(BookViewer, JustifiesEveryLineOfAJustifiedBlockButTheLast) {
   Fixture fixture;
-  // "xx xx xx xxxx" is 174 pixels wide, with three gaps between its words, and
-  // the viewer spreads the 18 pixels left over among them. The last line stays
-  // as it is, though it has a gap between words too.
+  // "xx xx xx xxxx" is 174 pixels wide, with three gaps between its words. The
+  // viewer spreads the 18 pixels left over among them. It does not spread the
+  // last line, although that line also has a gap.
   fixture.Book("book", {{.imported = true,
                          .blocks = {BookParagraph("xx xx xx xxxx xxxx xx", Aligned(bn::epub::StyleAlign::kJustify))}}});
   fixture.justification = bn::layout::Justification::kAsTheBook;
@@ -204,20 +204,20 @@ TEST(BookViewer, JustifiesEveryLineOfAJustifiedBlockButTheLast) {
 
 TEST(BookViewer, SetsLinesRaggedUnlessTheReaderChoosesOtherwise) {
   Fixture fixture;
-  // The paragraph above, which the book justifies, and one whose alignment the
-  // book does not specify.
+  // A paragraph that the book justifies, and one whose alignment the book does
+  // not specify.
   fixture.Book("book", {{.imported = true,
                          .blocks = {BookParagraph("xx xx xx xxxx xxxx xx", Aligned(bn::epub::StyleAlign::kJustify)),
                                     BookParagraph("xx xx xx xxxx xxxx xx")}}});
   fixture.Start();
   fixture.Settle();
   EXPECT_EQ(fixture.viewer->Justification(), bn::layout::Justification::kRagged);
-  // Ragged: neither is spread.
+  // Ragged: the viewer spreads neither paragraph.
   const std::vector<int> ragged{24, 39, 62, 77, 100, 115, 138, 153, 168, 183};
   EXPECT_EQ(fixture.LeftsAt(TopOfLine(0)), ragged);
   EXPECT_EQ(fixture.LeftsAt(TopOfLine(2)), ragged);
 
-  // Justified: both are.
+  // Justified: the viewer spreads both paragraphs.
   Fixture justified;
   justified.Book("book", {{.imported = true,
                            .blocks = {BookParagraph("xx xx xx xxxx xxxx xx", Aligned(bn::epub::StyleAlign::kJustify)),
@@ -243,8 +243,7 @@ TEST(BookViewer, JustifiesLinesAsChosenInTheMenuAndOpensTheBookChosenThere) {
   const std::vector<int> spread{24, 39, 68, 83, 112, 127, 156, 171, 186, 201};
   EXPECT_EQ(fixture.LeftsAt(TopOfLine(0)), ragged);
 
-  // As the book specifies: the viewer draws the same page again once the menu
-  // is closed.
+  // As in the book: the viewer draws the page again when the menu closes.
   ASSERT_TRUE(fixture.ChooseText("Alignment", "As in the book"));
   EXPECT_EQ(fixture.viewer->Justification(), bn::layout::Justification::kAsTheBook);
   EXPECT_EQ(fixture.BookPlace(), 0U);
@@ -259,7 +258,7 @@ TEST(BookViewer, JustifiesLinesAsChosenInTheMenuAndOpensTheBookChosenThere) {
   EXPECT_TRUE(fixture.Said("book: lines justified: ragged"));
   EXPECT_EQ(fixture.LeftsAt(TopOfLine(0)), ragged);
 
-  // The viewer opens a book chosen in the menu, and justifies it as before.
+  // The viewer opens a book chosen in the menu, and keeps the alignment.
   ASSERT_TRUE(fixture.Choose({"Books", "b-book"}));
   EXPECT_EQ(fixture.BookPlace(), 1U);
   EXPECT_EQ(fixture.viewer->Justification(), bn::layout::Justification::kRagged);
@@ -267,15 +266,15 @@ TEST(BookViewer, JustifiesLinesAsChosenInTheMenuAndOpensTheBookChosenThere) {
 
 TEST(BookViewer, ShowsAHyphenWhereALineEndsInsideAWord) {
   Fixture fixture;
-  // The first line has room for a word of four letters and six more
-  // letters with a hyphen after them, and not for all eleven.
+  // The first line has room for a word of four letters, six more letters, and a
+  // hyphen, but not for all eleven letters.
   fixture.Book("book", {{.imported = true, .blocks = {BookParagraph("xxxx hyphenation")}}});
   fixture.Start();
   fixture.Settle();
   ASSERT_EQ(fixture.viewer->Lines().size(), 2U);
   EXPECT_TRUE(fixture.viewer->Lines()[0].Is(bn::layout::kLineHyphen));
-  // The hyphen is five pixels by two, after the sixth letter: 68 pixels of
-  // the first word and its space, and 90 of letters.
+  // The hyphen is five pixels by two. It follows the sixth letter, after 68
+  // pixels for the first word and its space, and 90 for the letters.
   const std::span<const BookViewer::Placed> glyphs = fixture.viewer->Glyphs();
   ASSERT_EQ(glyphs.size(), 16U);
   EXPECT_EQ(glyphs[10].width, 5);
@@ -287,10 +286,10 @@ TEST(BookViewer, ShowsAHyphenWhereALineEndsInsideAWord) {
 }
 
 TEST(BookViewer, HyphenatesOnlyTextInALanguageThatHasABuiltInTable) {
-  // Whether the first line ends inside a word, in a paragraph whose first line
-  // has room for a word of four letters and six more letters with a hyphen
-  // after them, but not for all eleven. The text is in the book's own language,
-  // or in the chapter's language `tag` where one is given.
+  // Returns whether the first line ends inside a word. The line has room for a
+  // word of four letters, six more letters, and a hyphen, but not for all
+  // eleven. The text is in the book's language, or in the chapter's language
+  // `tag` if the test gives one.
   const auto broken = [](std::string_view book, std::string_view tag, std::string_view fallback = "en") {
     Fixture fixture;
     fixture.defaultLanguage = fallback;
@@ -321,10 +320,10 @@ TEST(BookViewer, HyphenatesOnlyTextInALanguageThatHasABuiltInTable) {
 
 TEST(BookViewer, ReassignsEachRunItsFaceOnAPageWithMoreFacesThanTheSettingHasNumbers) {
   Fixture fixture;
-  // Three blocks of four faces each, where the face setting assigns at most
-  // eight face numbers at once. By the time the pager has laid out the third
-  // block, the first block's faces no longer hold their numbers, and the drawer
-  // draws the page from the first block again.
+  // The page has twelve faces, and the face setting gives at most eight faces a
+  // number at once. When the pager has laid out the last block, the first
+  // block's faces have lost their numbers. The drawer then begins at the first
+  // block, so it must assign the faces again.
   BookBlock large;
   BookBlock small;
   small.style.has = bn::epub::kBlockSize;
@@ -371,7 +370,7 @@ TEST(BookViewer, SetsEachRunInTheFaceItsStyleSpecifies) {
                   BookText("x "), BookStyle(RunOf(0, bn::epub::CssFamilyClass::kMono)),
                   BookText("x "), BookStyle(RunOf(0)),
                   BookText("x")};
-  // A heading two thirds the size: the step at 20.
+  // A block at two thirds of the size, which is 20.
   BookBlock small = BookParagraph("x");
   small.style.has = bn::epub::kBlockSize;
   small.style.size = 667;
@@ -388,9 +387,9 @@ TEST(BookViewer, SetsEachRunInTheFaceItsStyleSpecifies) {
   EXPECT_EQ(face(4), std::make_pair(WidthIn(kRegular, 30), HeightIn(kMono, 30)));
   EXPECT_EQ(face(5), std::make_pair(WidthIn(kRegular, 30), HeightIn(kSerif, 30)));
   EXPECT_EQ(face(6), std::make_pair(WidthIn(kRegular, 20), HeightIn(kSerif, 20)));
-  // Every letter stands on the first line's baseline, whatever its face. The
-  // small one stands on its own line's baseline, at 24 pixels a line: the
-  // ascent of 16 below the line's top, plus half of the 3 left over.
+  // Every letter is on the first line's baseline, whatever its face. The small
+  // letter is on its own line's baseline. That line is 24 pixels high, and the
+  // baseline is 17 down: the ascent of 16, plus half of the 3 left over.
   for (std::size_t i = 0; i < 6; ++i) {
     EXPECT_EQ(glyphs[i].y + glyphs[i].height, kMargin + 26) << i;
   }
@@ -407,9 +406,10 @@ TEST(BookViewer, DrawsLowercaseLettersOfSmallCapsTextAsTheFacesSmallCapitals) {
   fixture.Settle();
   const std::span<const BookViewer::Placed> glyphs = fixture.viewer->Glyphs();
   ASSERT_EQ(glyphs.size(), 4U);
-  // An x as written. In small capitals, the face's small capital x, and a y as
-  // written, because the face has no small capital y. In the monospace face,
-  // which has no small capitals either, an x.
+  // The first glyph is an x as written. In small capitals, the second is the
+  // face's small capital x, and the third is a y as written, because the face
+  // has no small capital y. The monospace face has no small capitals, so the
+  // last is an x.
   EXPECT_EQ(glyphs[0].width, WidthIn(kRegular, 30));
   EXPECT_EQ(glyphs[1].width, WidthIn(kRegular, 30) + 4);
   EXPECT_EQ(glyphs[2].width, WidthIn(kRegular, 30));
@@ -429,8 +429,8 @@ TEST(BookViewer, DrawsRaisedTextAboveTheBaselineAndLoweredTextBelowIt) {
   fixture.Settle();
   const std::span<const BookViewer::Placed> glyphs = fixture.viewer->Glyphs();
   ASSERT_EQ(glyphs.size(), 4U);
-  // At the step of 30, raised text is a third of the step and a pixel up, and
-  // lowered text a fifth and a pixel down. The text after them is on the
+  // At the size of 30, raised text is a third of the size and a pixel up, and
+  // lowered text is a fifth and a pixel down. The text after them is on the
   // baseline again.
   EXPECT_EQ(glyphs[0].y + glyphs[0].height, kMargin + 26);
   EXPECT_EQ(glyphs[1].y + glyphs[1].height, kMargin + 26 - 11);
@@ -438,11 +438,11 @@ TEST(BookViewer, DrawsRaisedTextAboveTheBaselineAndLoweredTextBelowIt) {
   EXPECT_EQ(glyphs[3].y + glyphs[3].height, kMargin + 26);
 }
 
-// How far in an item of a list is: 40 of a book's pixels are 75 at 30, as far
-// as the spacing limits let a margin reach.
+// How far an item of a list is indented. 40 of a book's pixels are 75 pixels at
+// size 30, but the spacing limits can make the margin narrower.
 constexpr int kItemMargin = std::min(75, kMostMargin);
 
-// The record of the first block of an item of a list, with `marker` and the
+// Returns the style of the first block of an item of a list, with `marker`, the
 // item's number, and a left margin of 40 of a book's pixels.
 BlockStyle ItemStyle(bn::epub::StyleMarker marker, std::uint32_t number) {
   BlockStyle style;
@@ -461,9 +461,9 @@ TEST(BookViewer, PlacesAnItemsMarkerASpaceBeforeItsFirstLineOnItsBaseline) {
   fixture.Settle();
   const std::span<const BookViewer::Placed> glyphs = fixture.viewer->Glyphs();
   ASSERT_EQ(glyphs.size(), 4U);
-  // "7.", for whose characters the test faces have no glyphs, so each is the
-  // faces' mark for a missing glyph, 10 pixels wide. Then a space, a quarter of
-  // 30 rounded to the nearest pixel, and then the line.
+  // The test faces have no glyphs for the characters of "7.", so each is the
+  // mark for a missing glyph, 10 pixels wide. A space follows, a quarter of 30
+  // rounded to the nearest pixel, and then the line.
   EXPECT_EQ(glyphs[2].x, kMargin + kItemMargin);
   EXPECT_EQ(glyphs[1].x, kMargin + kItemMargin - 8 - 10);
   EXPECT_EQ(glyphs[0].x, kMargin + kItemMargin - 8 - 20);
@@ -473,11 +473,12 @@ TEST(BookViewer, PlacesAnItemsMarkerASpaceBeforeItsFirstLineOnItsBaseline) {
 }
 
 TEST(BookViewer, PlacesTheMarkersOfOuterItemsOnTheSameLineEachOutsideItsOwnItem) {
-  // An item nested directly in an item, on a page of 160 with a margin of 40:
-  // its margin of 40 of a book's pixels is held at 24, and the outer item's,
-  // 40 further out, is none. "3." ends a space before the line, which begins at
-  // 64, and "1." a space before "3.", which reaches further out than the outer
-  // item's side at 40. Each mark is 10 wide, and a space is 8.
+  // An item directly inside another item, on a page of 160 with a margin of 40.
+  // The spacing limits reduce the inner item's margin of 40 of a book's pixels
+  // to 24, and the outer item, 40 further out, has no margin. "3." ends a space
+  // before the line, which begins at 64. "1." ends a space before "3.", which
+  // reaches further out than the outer item's side at 40. Each mark is 10 wide,
+  // and a space is 8.
   BlockStyle item = ItemStyle(bn::epub::StyleMarker::kDecimal, 3);
   item.outerMarkers = 1;
   item.outer[0] = {.marker = std::to_underlying(bn::epub::StyleMarker::kDecimal),
@@ -496,12 +497,12 @@ TEST(BookViewer, PlacesTheMarkersOfOuterItemsOnTheSameLineEachOutsideItsOwnItem)
 }
 
 TEST(BookViewer, MovesAnItemInWhereItsMarkerWouldOtherwisePassThePanelsEdge) {
-  // "12.", three marks of 10, and a space of 8, before an item that the book
-  // assigns no margin: 38 pixels to the left of its lines, more than either
-  // margin has. The face setting moves the item's lines in so that the marker
-  // begins at the panel's edge, whatever the margin. The lines then begin 38
-  // pixels in and are 194 or 178 wide, and the item fills two of them. The next
-  // paragraph begins at the margin.
+  // "12." is three marks of 10, with a space of 8 before an item that has no
+  // margin. That is 38 pixels to the left of the item's lines, more than either
+  // margin. The face setting moves the item's lines in, so that the marker
+  // begins at the panel's edge. The lines then begin 38 pixels in, are 194 or
+  // 178 wide, and the item fills two of them. The next paragraph begins at the
+  // margin.
   BlockStyle item;
   item.has = bn::epub::kBlockMarker;
   item.marker = std::to_underlying(bn::epub::StyleMarker::kDecimal);
@@ -548,21 +549,22 @@ TEST(BookViewer, DrawsADiscCircleOrSquareMarkerTheFaceLacksAsABitmap) {
     fixture.Settle();
     const BookViewer::Placed* bitmap = FirstBitmap(*fixture.viewer);
     ASSERT_NE(bitmap, nullptr);
-    // The test faces' x-height is 10: a disc 6 across with 2 pixels on
-    // either side, its top 8 above the baseline, going on 10; the square 5
-    // across, the pixel left over at its right and bottom.
+    // The test faces' x-height is 10. A disc or a circle is 6 pixels across,
+    // with 2 pixels on either side, and its top is 8 above the baseline. A
+    // square is 5 across, and the pixel left over is at its right and bottom.
     const int across = marker == bn::epub::StyleMarker::kSquare ? 5 : 6;
     EXPECT_EQ(bitmap->width, across);
     EXPECT_EQ(bitmap->height, across);
     EXPECT_EQ(bitmap->x, kMargin + kItemMargin - 8 - 10 + 2);
     EXPECT_EQ(bitmap->y, kMargin + 26 - 8);
-    // And the line's two letters beside it.
+    // The line also has its two letters.
     EXPECT_EQ(fixture.viewer->Glyphs().size(), 3U);
   }
 }
 
-// A rule that the book shows as a line or as space. If `centred` is not 0, the
-// book centers the rule and makes it `centred` percent wide.
+// Returns a rule that the book shows as a line if `line` is true, and otherwise
+// as space. If `centred` is not 0, the book centers the rule and makes it
+// `centred` percent wide.
 BookBlock Rule(bool line, std::int16_t centred = 0) {
   BookBlock rule;
   rule.kind = bn::epub::SegmentBlockKind::kRule;
@@ -576,7 +578,7 @@ BookBlock Rule(bool line, std::int16_t centred = 0) {
   return rule;
 }
 
-// The pieces of a page's lines of ink.
+// Returns the pieces of ink that form the lines on a page.
 std::vector<BookViewer::Placed> LinesOfInk(const BookViewer& viewer) {
   std::vector<BookViewer::Placed> ink;
   for (const BookViewer::Placed& placed : viewer.Glyphs()) {
@@ -594,21 +596,22 @@ TEST(BookViewer, DrawsARulesLineAQuarterOfTheTextWideAcrossTheMiddleOfItsLine) {
   fixture.Settle();
   const std::vector<BookViewer::Placed> ink = LinesOfInk(*fixture.viewer);
   ASSERT_EQ(ink.size(), 1U);
-  // How high the rule's line is: the paragraph after it begins where the rule
-  // ends, with its baseline 26 pixels down.
+  // Calculate the height of the rule's line. The paragraph after it begins
+  // where the rule ends, and its baseline is 26 pixels down.
   const BookViewer::Placed* letter = nullptr;
   for (const BookViewer::Placed& placed : fixture.viewer->Glyphs()) {
     letter = placed.kind == BookViewer::Placed::Kind::kGlyph ? &placed : letter;
   }
   ASSERT_NE(letter, nullptr);
   const int height = letter->y + letter->height - kMargin - 26;
-  // A quarter of the page's 192, centered, and two pixels thick at 30, in the
-  // middle of the line.
+  // The ink is a quarter of the page's 192 pixels, centered, two pixels thick
+  // at 30, and in the middle of the rule's line.
   EXPECT_EQ(ink[0].width, 48);
   EXPECT_EQ(ink[0].x, kMargin + 72);
   EXPECT_EQ(ink[0].height, 2);
   EXPECT_EQ(ink[0].y, kMargin + ((height - 2) / 2));
-  // On the panel, all of it is black, and nothing on either side is.
+  // On the panel, all of the ink is black, and the pixels on either side are
+  // not.
   const auto black = [&fixture](int x, int y) {
     const std::size_t rowBytes = fixture.display.size.RowBytes();
     return (fixture.display.shown[(static_cast<std::size_t>(y) * rowBytes) + (static_cast<std::size_t>(x) / 8)] &
@@ -634,14 +637,15 @@ TEST(BookViewer, DrawsNoLineForARuleTheBookShowsAsSpace) {
 
 TEST(BookViewer, DrawsALineWiderThanAPieceOfInkMayBeInPiecesSideBySide) {
   Fixture fixture;
-  // A page of 752 for the text, and a rule the book centers at full width.
+  // A page with 752 pixels for the text, and a rule that the book centers at
+  // full width.
   fixture.display.Resize({.width = 800, .height = 1200});
   fixture.Book("book", {{.imported = true, .blocks = {Rule(true, 100)}}});
   fixture.Start();
   fixture.Settle();
   const std::vector<BookViewer::Placed> ink = LinesOfInk(*fixture.viewer);
-  // A piece is at most 255 wide, so the line needs three, each beginning where
-  // the one before ends. All three are in one row.
+  // A piece is at most 255 pixels wide, so the line needs three. Each begins
+  // where the previous piece ends, and all three are in one row.
   ASSERT_EQ(ink.size(), 3U);
   std::int32_t from = kMargin;
   for (const BookViewer::Placed& piece : ink) {
@@ -654,15 +658,16 @@ TEST(BookViewer, DrawsALineWiderThanAPieceOfInkMayBeInPiecesSideBySide) {
 }
 
 TEST(BookViewer, DrawsARulesLineInARowOfATableInItsCell) {
-  // Where a rule's line is when it is alone on the page.
+  // Find where a rule's line is when it is alone on the page.
   Fixture alone;
   alone.Book("book", {{.imported = true, .blocks = {Rule(true)}}});
   alone.Start();
   alone.Settle();
   const std::vector<BookViewer::Placed> lone = LinesOfInk(*alone.viewer);
   ASSERT_EQ(lone.size(), 1U);
-  // Two columns of 88 pixels, the second 103 in. The line is a quarter of the
-  // second column wide, in its middle, and as far down as when it is alone.
+  // Two columns of 88 pixels, with the second 103 in. The line is a quarter of
+  // the second column wide, in its middle, and as far down as the line that is
+  // alone on a page.
   Fixture fixture;
   BookBlock rule = Rule(true);
   rule.style = InCell(0, 1, rule.style);
@@ -680,8 +685,8 @@ TEST(BookViewer, DrawsARulesLineInARowOfATableInItsCell) {
 
 // ---- Lines under and through text ----
 
-// Whether the panel shows ink at every pixel of the box from `left` to `right`
-// and from `top` to `bottom`, excluding `right` and `bottom`.
+// Returns whether the panel shows ink at every pixel of the box from `left` to
+// `right` and from `top` to `bottom`, excluding `right` and `bottom`.
 bool AllInk(const Fixture& fixture, int left, int right, int top, int bottom) {
   for (int y = top; y < bottom; ++y) {
     for (int x = left; x < right; ++x) {
@@ -701,10 +706,10 @@ TEST(BookViewer, DrawsALineUnderTheTextTheBookUnderlinesFromItsFirstGlyphToTheEn
   fixture.Book("book", {{.imported = true, .blocks = {block}}});
   fixture.Start();
   fixture.Settle();
-  // Letters are 15 apart and spaces 8, so the underlined text runs from 47 to
-  // 115, its space included. The fonts image specifies nothing about its faces'
-  // lines, so at 30 an underline is 3 pixels below the baseline, which is 26
-  // down, and 2 thick.
+  // A letter advances the pen 15 pixels and a space 8, so the underlined text,
+  // including its space, runs from 47 to 115. The fonts image gives no values
+  // for the lines of its faces. So at 30, an underline is 2 pixels thick, and
+  // is 3 below the baseline, which is 26 down.
   EXPECT_EQ(fixture.LeftsAt(TopOfLine(0)), (std::vector<int>{24, 47, 62, 85, 100, 123}));
   const std::vector<BookViewer::Placed> ink = LinesOfInk(*fixture.viewer);
   ASSERT_EQ(ink.size(), 1U);
@@ -757,8 +762,9 @@ TEST(BookViewer, UnderlinesNothingOfABlockAfterOneThatEndsUnderlined) {
 
 TEST(BookViewer, InksEveryPixelOfALineDrawnInPieces) {
   Fixture fixture;
-  // A page of 752 for the text, and a rule that the book centers as wide as the
-  // text and a CSS pixel thick, which is 2 pixels at 30.
+  // A page with 752 pixels for the text, and a rule that the book centers at
+  // the text's full width. The rule is a CSS pixel thick, which is 2 pixels at
+  // 30.
   fixture.display.Resize({.width = 800, .height = 1200});
   fixture.Book("book", {{.imported = true, .blocks = {Rule(true, 100)}}});
   fixture.Start();
@@ -777,8 +783,8 @@ TEST(BookViewer, DrawsALineThroughStruckTextAndOneUnderItTooIfItIsUnderlined) {
   fixture.Book("book", {{.imported = true, .blocks = {block}}});
   fixture.Start();
   fixture.Settle();
-  // A line through the whole stretch at three fifths of the x-height of 10, and
-  // a line under the second word alone.
+  // One line goes through both words, at three fifths of the x-height of 10.
+  // Another goes under the second word only.
   std::vector<BookViewer::Placed> ink = LinesOfInk(*fixture.viewer);
   ASSERT_EQ(ink.size(), 2U);
   std::ranges::sort(ink, [](const auto& a, const auto& b) { return a.y < b.y; });
@@ -814,8 +820,8 @@ TEST(BookViewer, DrawsASeparateUnderlineUnderEachLineOfUnderlinedText) {
   fixture.justification = bn::layout::Justification::kAsTheBook;
   fixture.Start();
   fixture.Settle();
-  // Five words on the first line, spread to its width of 192, and two on
-  // the second.
+  // The first line has five words, spread to its width of 192, and the second
+  // has two.
   const std::vector<BookViewer::Placed> ink = LinesOfInk(*fixture.viewer);
   ASSERT_EQ(ink.size(), 2U);
   EXPECT_EQ(ink[0].x, kMargin);
@@ -833,16 +839,15 @@ TEST(BookViewer, RaisesTheLineUnderRaisedTextWithIt) {
   fixture.Book("book", {{.imported = true, .blocks = {block}}});
   fixture.Start();
   fixture.Settle();
-  // Raised a third of the step and a pixel: 11.
+  // The text is raised by a third of the size and a pixel, which is 11.
   const std::vector<BookViewer::Placed> ink = LinesOfInk(*fixture.viewer);
   ASSERT_EQ(ink.size(), 1U);
   EXPECT_EQ(ink[0].y, kMargin + 26 - 11 + 3);
 }
 
 TEST(BookViewer, PlacesNoMarkerWhereAnItemsFirstLineIsNotOnThePage) {
-  // An item long enough for two pages, and the same paragraph as a plain
-  // paragraph. They differ by the marker on the first page, and not at all on
-  // the second.
+  // An item long enough for two pages, and the same text as a plain paragraph.
+  // They differ only by the marker on the first page.
   std::string text;
   for (int word = 0; word < 40; ++word) {
     text += "xxxx ";
@@ -870,14 +875,14 @@ TEST(BookViewer, PlacesNoMarkerWhereAnItemsFirstLineIsNotOnThePage) {
 
 TEST(BookViewer, DrawsAPageThatBeginsPartOfTheWayDownABlockFromTheLineItBeginsWith) {
   Fixture fixture;
-  // Thirty words, two to a line, so the first page holds nine lines. The word
+  // Thirty words, two to a line, so the first page has nine lines. The word
   // that begins the second page has taller letters.
   std::string text;
   for (int word = 0; word < 30; ++word) {
     text += word == 18 ? "yyyy " : "xxxx ";
   }
   text.pop_back();
-  // The test passes the text to the bundle a few bytes at a time, so that a
+  // The test writes the text to the bundle a few bytes at a time, so that a
   // line's text spans several of the bundle's items.
   fixture.Book("book", {{.imported = true, .blocks = {BookParagraph(text)}}}, 7);
   fixture.Start();
@@ -895,15 +900,14 @@ TEST(BookViewer, DrawsAPageThatBeginsPartOfTheWayDownABlockFromTheLineItBeginsWi
   }
   EXPECT_EQ(glyphs[0].x, 24);
   EXPECT_EQ(glyphs[0].y + glyphs[0].height, kMargin + 26);
-  // No line on this page is the block's first line, so none is spread and none
-  // is indented.
+  // The viewer neither spreads nor indents a line of this page.
   EXPECT_EQ(glyphs[47].x, 24 + 60 + 8 + 45);
 }
 
 TEST(BookViewer, DrawsABlockBeyondTheChaptersIndexByReadingOnFromTheLastIndexedBlock) {
   Fixture fixture;
   // A chapter with twenty blocks more than its index holds, the last nine with
-  // taller letters, and a chapter after it from which to come back.
+  // taller letters. The test goes to the next chapter and comes back from it.
   BookChapter chapter = Short(65536 + 20);
   for (std::size_t i = chapter.blocks.size() - 9; i < chapter.blocks.size(); ++i) {
     chapter.blocks[i] = BookParagraph("yy");
@@ -913,7 +917,7 @@ TEST(BookViewer, DrawsABlockBeyondTheChaptersIndexByReadingOnFromTheLastIndexedB
   fixture.Settle();
   fixture.Go(Button::kRight);
   ASSERT_EQ(fixture.Where(), "chapter 2 at 0+0");
-  // The last page of the first chapter: its last nine blocks.
+  // The last page of the first chapter has its last nine blocks.
   fixture.Go(Button::kUp);
   EXPECT_EQ(fixture.Where(), "chapter 1 at 65547+0");
   const std::span<const BookViewer::Placed> glyphs = fixture.viewer->Glyphs();
@@ -921,7 +925,8 @@ TEST(BookViewer, DrawsABlockBeyondTheChaptersIndexByReadingOnFromTheLastIndexedB
   for (const BookViewer::Placed& placed : glyphs) {
     EXPECT_EQ(placed.height, HeightIn(kSerif, 30) + 3);
   }
-  // And the page above it, which spans the last block that the index holds.
+  // The page above it also has only blocks after those in the index. The page
+  // above that one has the last block in the index.
   fixture.Go(Button::kUp);
   EXPECT_EQ(fixture.Where(), "chapter 1 at 65538+0");
   EXPECT_EQ(fixture.viewer->Glyphs().size(), 18U);
@@ -940,11 +945,11 @@ TEST(BookViewer, DrawsTheMenusSampleInTheTypefaceTheReaderChoseWhateverTheBooksB
     fixture.Book("book", {{.imported = true, .blocks = {block, block}}});
     fixture.Start();
     fixture.Settle();
-    // Every letter on the panel in `role` at the size that the reader reads in,
-    // a y being three pixels taller than the others. The menu's own text is
-    // smaller. The test faces have no capitals, so each of the sample's capitals
-    // is a face's missing glyph, 12 pixels tall in every face, which this leaves
-    // out.
+    // Returns how many letters on the panel are in `role` at the size that the
+    // reader reads in. A y is three pixels taller than the other letters. The
+    // menu's own text is smaller. The test faces have no capitals, so each
+    // capital of the sample is the mark for a missing glyph, 12 pixels tall in
+    // every face, which this function does not count.
     const auto lettersIn = [&fixture](std::uint8_t role) {
       const int height = HeightIn(role, 30);
       std::size_t found = 0;
@@ -958,8 +963,8 @@ TEST(BookViewer, DrawsTheMenusSampleInTheTypefaceTheReaderChoseWhateverTheBooksB
       ASSERT_TRUE(fixture.ChooseText("Typeface", sans ? "Sans" : "Serif"));
       const std::uint8_t chosen = sans ? kSans : kSerif;
       const std::uint8_t other = sans ? kSerif : kSans;
-      // The page's text, which is in the book's body class, is in the typeface
-      // chosen, and so is the sample on the Text page.
+      // The page's text, which is in the book's body class, has the chosen
+      // typeface, and so has the sample on the Text page.
       EXPECT_GT(lettersIn(chosen), 0U);
       EXPECT_EQ(lettersIn(other), 0U);
       ASSERT_TRUE(fixture.Choose({"Text"}, true));

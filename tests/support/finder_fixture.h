@@ -24,12 +24,12 @@
 #include "trace_fakes.h"
 
 // A page finder over a book on a simulated card, for the tests of the finder
-// and of the pieces that read what it finds.
+// and of the classes that read its results.
 
 namespace bn::test::finder {
 
-// A serif face at `size`, whose letters a to z each advance the pen 10 pixels
-// and whose lines are 24 pixels high.
+// Returns a serif face at `size`. Its letters a to z each advance the pen by 10
+// pixels, and its lines are 24 pixels high.
 inline ImageFace SerifFace(std::uint16_t size) {
   ImageFace face = EmptyFace(0, 0, size);
   face.ascent = 16;
@@ -42,8 +42,8 @@ inline ImageFace SerifFace(std::uint16_t size) {
   return face;
 }
 
-// A serif face at size 20, on a page 400 pixels wide and five lines high. The
-// fixture writes a book onto a card, opens it, and runs the finder over it.
+// A finder with a serif face at size 20, and a page that is 400 pixels wide and
+// five lines high. Open() writes a book onto the card and opens it.
 struct Fixture {
   using Found = reader::PageFinder::Found;
 
@@ -65,7 +65,8 @@ struct Fixture {
     finder.Book(bundle, file, {});
   }
 
-  // Steps the finder until it has found a page, or found that there is none.
+  // Steps the finder until it has laid out a page or the search has ended
+  // without one.
   Found Look() {
     Found found = finder.SeekStep();
     for (int step = 0; step < 100000; ++step) {
@@ -100,7 +101,7 @@ struct Fixture {
   reader::PageFinder finder{clock, stream, fonts, measure, setting, choices, "en"};
 };
 
-// A chapter of `count` paragraphs of one line each.
+// Returns a chapter of `count` paragraphs of one line each.
 inline BookChapter Paragraphs(std::size_t count) {
   BookChapter chapter;
   for (std::size_t i = 0; i < count; ++i) {

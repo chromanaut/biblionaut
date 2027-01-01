@@ -7,8 +7,9 @@ bool PanelRecovery::PressWaiting(bool queued, Asked pending, ui::GlyphPanel::Pre
 }
 
 void PanelRecovery::Failed(Asked afterMenu, bool pressWaiting) noexcept {
-  // A failed import notice can be followed by a second failure when
-  // the import finishes. Keep the reader's earlier selection then.
+  // If the reader made no new choice, keep the choice from an earlier failure.
+  // The panel can fail while it shows the note about an import, and again while
+  // it shows the page after the import.
   if (afterMenu == Asked::kBook || afterMenu == Asked::kEntry || afterMenu == Asked::kAgain) {
     resume_.destination = afterMenu;
   }
@@ -16,8 +17,8 @@ void PanelRecovery::Failed(Asked afterMenu, bool pressWaiting) noexcept {
     state_ = State::kWaiting;
   }
   if (pressWaiting) {
-    // The press came while the panel was failing. Do not time the new
-    // refresh from a press that the reader could not see acted on.
+    // The press came before the failure, so the time since the press would
+    // include the failure.
     Request({});
   }
 }

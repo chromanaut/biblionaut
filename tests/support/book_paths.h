@@ -8,13 +8,13 @@
 #include "epub/import_sources.h"
 #include "epub/package.h"
 
-// The table of a book's paths, for tests that make a bundle's tables by hand,
-// and for tests that look paths up without a bundle.
+// The paths table of a bundle, for tests that write a bundle's tables
+// themselves, and for tests that look up paths without a bundle.
 
 namespace bn::test {
 
-// Writes the paths table of a book of so many documents and pictures, with a
-// hash of zero for every path. The maker must have written the other tables.
+// Writes the paths table of a book with `documents` documents and `pictures`
+// pictures. Every path has the hash zero. Write the other tables first.
 inline epub::BundleStatus WriteBlankPaths(epub::BundleMaker& maker, std::size_t documents, std::size_t pictures = 0) {
   if (const epub::BundleStatus begun = maker.BeginTable(epub::BundleTable::kPaths); begun != epub::BundleStatus::kOk) {
     return begun;
@@ -22,8 +22,8 @@ inline epub::BundleStatus WriteBlankPaths(epub::BundleMaker& maker, std::size_t 
   return maker.Write(std::vector<std::uint8_t>(epub::BundlePathsBytes(documents, pictures)));
 }
 
-// The paths table of the book that `package` has read, copied `part` bytes at a
-// time. Empty if it has read none.
+// Returns the paths table of the book that `package` has read, or an empty
+// vector if it has read none. Copies the table `part` bytes at a time.
 inline std::vector<std::uint8_t> PathsOf(const epub::Package& package, std::size_t part = 4096) {
   std::vector<std::uint8_t> table;
   std::vector<std::uint8_t> out(part);

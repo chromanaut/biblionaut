@@ -27,7 +27,7 @@
 #include "ui/screen.h"
 #include "viewer_fixture.h"
 
-// What the screens show when the application switches the device off because
+// What each screen shows when the application switches the device off because
 // its battery is empty.
 
 namespace {
@@ -54,8 +54,8 @@ constexpr std::string_view kPressLine = "Battery empty. Charge the device, then 
 
 // ---- The application ----
 
-// The reader's application on a device whose battery reads under its port's
-// limit, with nothing on the card.
+// The application on a device without books whose battery voltage is below the
+// limit at which the application switches the device off.
 struct LowDevice {
   explicit LowDevice(DisplaySize size = {.width = 480, .height = 800}) {
     fixture.fonts = bn::core::MemoryByteMap(image);
@@ -67,8 +67,8 @@ struct LowDevice {
     fixture.power.battery.millivolts = 3300;
   }
 
-  // Runs the loop until the application is asleep, for at most a little longer
-  // than three readings take, with a panel that finishes each refresh at once.
+  // Runs the loop until the application is asleep, or for a little longer than
+  // three battery readings take. The panel finishes each refresh at once.
   void RunForThreeReadings() {
     for (int turn = 0; turn < 2500 && !fixture.app.Asleep(); ++turn) {
       fixture.display.busy = false;
@@ -139,7 +139,7 @@ TEST(EmptyBattery, IsNotWhatTheScreenSaysWhenPowerPutsTheDeviceToSleep) {
 
 // ---- The screens ----
 
-// Puts `fixture`'s switcher to sleep for an empty battery, and returns the words
+// Puts `fixture`'s switcher to sleep for an empty battery, and returns the text
 // that the panel then shows.
 std::string SleepOnEmptyBattery(Fixture& fixture) {
   bn::ui::Screen& screen = *fixture.switcher;
@@ -150,7 +150,7 @@ std::string SleepOnEmptyBattery(Fixture& fixture) {
   return TextOf(fixture.viewer->Glyphs(), fixture.image);
 }
 
-// Puts a book with a cover on the card, whose one page is "xx".
+// Puts a book with a cover and one page, "xx", on the card.
 void PutCoveredBook(Fixture& fixture) {
   const std::vector<bn::test::PictureFile> files = {
       {.name = "OEBPS/cover.png", .bytes = bn::test::LevelsPng(80, 40), .cover = true}};
@@ -235,8 +235,9 @@ TEST(EmptyBattery, GoesInTheBandOverTheLibraryAndItsOtherTabs) {
   EXPECT_EQ(shown.size(), 3U) << "each tab has a page of its own";
 }
 
-// Runs the loop until the switcher is at rest, awake or asleep. Fixture::Settle()
-// stops at the first turn after the viewer gives up the card.
+// Runs the loop until the switcher is at rest, awake or asleep.
+// Fixture::Settle() would stop at the turn in which the viewer fails because of
+// the card.
 void Finish(Fixture& fixture) {
   for (int turn = 0; turn < 1000; ++turn) {
     fixture.display.busy = false;
@@ -249,8 +250,8 @@ void Finish(Fixture& fixture) {
 }
 
 TEST(EmptyBattery, GoesInABandOverTheWarningAboutTheCard) {
-  // With the warning on the panel already, and with a card that fails after the
-  // application asked for sleep.
+  // The warning is on the panel already, or the card fails after the
+  // application has requested sleep.
   for (const bool shown : {true, false}) {
     Fixture fixture;
     fixture.display.Resize({.width = 480, .height = 800});

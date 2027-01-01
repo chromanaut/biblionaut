@@ -25,7 +25,7 @@
 #include "trace_fakes.h"
 #include "viewer_fixture.h"
 
-// The pages that the book viewer lays out, draws and writes ahead.
+// The pages that the viewer lays out, draws, and writes ahead.
 
 namespace {
 
@@ -50,10 +50,10 @@ using bn::test::viewer::RunOf;
 using bn::test::viewer::Short;
 using Op = FakeDisplay::Op;
 
-// ---- The page after laid out ahead ----
+// ---- The next page, laid out ahead ----
 
-// The glyphs of the page drawn, each as its position, its size, and which
-// picture it is.
+// Returns the position, the size, and the bitmap of each glyph on the page
+// drawn.
 std::vector<std::array<std::int64_t, 5>> PlacedOf(const BookViewer& viewer) {
   std::vector<std::array<std::int64_t, 5>> placed;
   for (const BookViewer::Placed& glyph : viewer.Glyphs()) {
@@ -68,7 +68,8 @@ TEST(BookViewer, CanDeferLayoutUntilTheRefreshEndsAndStillPrepareTheNextPage) {
     if (!during) {
       fixture.layoutDuringRefresh = []() noexcept { return false; };
     }
-    // Leave layout unfinished in the tick that starts the refresh.
+    // With this step, the turn that starts the refresh has no time to lay out
+    // the next page.
     fixture.clock.step = 30'000;
     fixture.drawAhead = true;
     fixture.Book("book", {Short(30)});
@@ -100,7 +101,7 @@ TEST(BookViewer, StartsLayoutWhenAllowedWhileTheRefreshIsStillBusy) {
   EXPECT_FALSE(fixture.viewer->WorkWaiting());
   ready = true;
   EXPECT_TRUE(fixture.viewer->WorkWaiting());
-  // A poll that exhausts the turn leaves even the first layout step for later.
+  // With this step, the turn's time is over before the first layout step.
   bn::test::TraceFixture<128> trace;
   fixture.viewer->Tick();
   EXPECT_TRUE(bn::test::ArgsOf(trace, bn::reader::kSpanViewerLayoutAhead).empty());
@@ -114,7 +115,7 @@ TEST(BookViewer, StartsLayoutWhenAllowedWhileTheRefreshIsStillBusy) {
 }
 
 TEST(BookViewer, LaysOutThePageAfterTheOneShownAheadAsItWouldAfterThePress) {
-  // Two paragraphs of long words, inside which lines end, over many pages.
+  // Two paragraphs of long words, which the viewer hyphenates, over many pages.
   constexpr std::array<std::string_view, 5> kWords = {"considerable", "understanding", "of", "extraordinary",
                                                       "development"};
   std::string text;
@@ -124,15 +125,14 @@ TEST(BookViewer, LaysOutThePageAfterTheOneShownAheadAsItWouldAfterThePress) {
   }
   text.pop_back();
   const std::vector<BookChapter> book = {{.imported = true, .blocks = {BookParagraph(text), BookParagraph(text)}}};
-  // Each page laid out ahead while the one before it was shown.
+  // The viewer lays out each page ahead, while it shows the previous page.
   Fixture ahead;
   ahead.Book("book", book);
   ahead.Start();
   ahead.Settle();
-  // Each page laid out after its press: Down, and Down again while the panel
-  // writes the page that the first Down requested. The second press makes the
-  // viewer abandon that page before it is shown and before the viewer lays out
-  // anything after it ahead.
+  // The viewer lays out each page after its press. The second Down comes while
+  // the viewer writes the page that the first Down requested. The viewer
+  // abandons that page before it can lay out another ahead.
   Fixture after;
   after.Book("book", book);
   after.Start();
@@ -153,8 +153,8 @@ TEST(BookViewer, LaysOutThePageAfterTheOneShownAheadAsItWouldAfterThePress) {
     }
   }
   EXPECT_TRUE(hyphens);
-  // The first viewer logs that for every page it showed after the first, and
-  // the second for none.
+  // The first viewer logs the layout ahead for every page except the first, and
+  // the second viewer for none.
   EXPECT_EQ(ahead.LinesThatBegin("book: chapter ").size(), 7U);
   for (const std::string& line : ahead.LinesThatBegin("book: chapter ")) {
     EXPECT_EQ(line.find(" (laid out ahead in ") != std::string::npos, line.find(" at 0+0,") == std::string::npos)
@@ -171,8 +171,8 @@ TEST(BookViewer, DiscardsThePageAfterPartlyLaidOutAheadForAPressOtherThanDown) {
     fixture.Settle();
     fixture.Go(Button::kDown);
     ASSERT_EQ(fixture.Where(), "chapter 1 at 9+0");
-    // Down again, with the refresh left running while the viewer lays out the
-    // page after ahead a step at a time. Part of the way through, another
+    // The refresh of the next page is still running while the viewer lays out
+    // the page after it, one step at a time. During that work comes another
     // press, which waits for the refresh.
     fixture.clock.step = 30000;
     fixture.Press(Button::kDown);
@@ -188,12 +188,11 @@ TEST(BookViewer, DiscardsThePageAfterPartlyLaidOutAheadForAPressOtherThanDown) {
     fixture.clock.step = 10;
     fixture.Settle();
     EXPECT_FALSE(fixture.Said("could not lay out")) << fixture.AllLines();
-    // Left from the first chapter has none before it to go to.
+    // Left does nothing in the first chapter, which has no chapter before it.
     EXPECT_EQ(fixture.Where(), button == Button::kUp      ? "chapter 1 at 9+0"
                                : button == Button::kRight ? "chapter 2 at 0+0"
                                                           : "chapter 1 at 18+0")
         << fixture.AllLines();
-    // And the viewer lays out pages as usual after it.
     fixture.Go(Button::kDown);
     EXPECT_FALSE(fixture.Said("could not lay out")) << fixture.AllLines();
   }
@@ -205,8 +204,8 @@ TEST(BookViewer, LaysOutPagesAsUsualAfterAbandoningOneForAPressTheOtherWay) {
     fixture.Book("book", {Short(30), Short(60)});
     fixture.Start();
     fixture.Settle();
-    // Right, and then Left while the viewer opens the next chapter or lays out
-    // its first page, a step at a time.
+    // Left comes after Right, while the viewer opens the next chapter or lays
+    // out its first page, one step at a time.
     fixture.clock.step = 30000;
     fixture.Press(Button::kRight);
     for (int turn = 0; turn < ticks; ++turn) {
@@ -226,7 +225,8 @@ TEST(BookViewer, LaysOutPagesAsUsualAfterAbandoningOneForAPressTheOtherWay) {
 
 TEST(BookViewer, LaysOutThePageAfterAheadInTurnsShorterThanASlice) {
   Fixture fixture;
-  // The longest block a segment allows, less the line end it leaves room for.
+  // The longest block that a segment allows, less the room that it leaves for a
+  // line end.
   std::string text;
   for (std::uint32_t word = 0; word < (bn::epub::kSegmentMostBlockCharacters - 1) / 5; ++word) {
     text += "xxxx ";
@@ -235,16 +235,16 @@ TEST(BookViewer, LaysOutThePageAfterAheadInTurnsShorterThanASlice) {
   fixture.clock.step = 500;
   fixture.Start();
   fixture.Settle();
-  // Far down the block, where the pager lays out the page after from the
-  // block's start.
+  // Far down the block, the pager has to begin at the block's start to lay out
+  // the next page.
   for (int page = 0; page < 5; ++page) {
     fixture.Go(Button::kDown);
   }
   fixture.Press(Button::kDown);
   fixture.TickUntilShown();
   ASSERT_EQ(fixture.viewer->Shown(), 7U);
-  // A press waits behind a turn of that work for no longer than kAheadSliceUs
-  // and a step of the pager.
+  // A press waits for one turn of that work, which takes at most kAheadSliceUs
+  // and one step of the pager.
   std::uint64_t longest = 0;
   int turns = 0;
   for (; turns < 100000 && fixture.viewer->WorkWaiting(); ++turns) {
@@ -255,7 +255,7 @@ TEST(BookViewer, LaysOutThePageAfterAheadInTurnsShorterThanASlice) {
   }
   EXPECT_GT(turns, 10);
   EXPECT_LT(longest, BookViewer::kAheadSliceUs + 5000);
-  // And the page it laid out is the page that Down shows.
+  // Down shows the page that the viewer laid out ahead.
   fixture.clock.step = 10;
   fixture.Go(Button::kDown);
   EXPECT_EQ(fixture.viewer->Shown(), 8U);
@@ -264,7 +264,7 @@ TEST(BookViewer, LaysOutThePageAfterAheadInTurnsShorterThanASlice) {
   EXPECT_NE(pages.back().find(" (laid out ahead in "), std::string::npos) << pages.back();
 }
 
-// ---- The page after drawn and written ahead ----
+// ---- The next page, drawn and written ahead ----
 
 TEST(BookViewer, DrawsAndWritesThePageAfterAheadSoThatDownOnlyStartsItsRefresh) {
   Fixture fixture;
@@ -277,7 +277,7 @@ TEST(BookViewer, DrawsAndWritesThePageAfterAheadSoThatDownOnlyStartsItsRefresh) 
   const std::size_t from = fixture.display.calls.size();
   fixture.Go(Button::kDown);
   EXPECT_EQ(fixture.Where(), "chapter 1 at 9+0");
-  // The first call that the panel received after the press was its refresh.
+  // The first call to the panel after the press is the refresh.
   ASSERT_LT(from, fixture.display.calls.size());
   EXPECT_EQ(fixture.display.calls[from].op, Op::kRefresh);
   EXPECT_EQ(fixture.display.calls[from].mode, RefreshMode::kFast);
@@ -294,8 +294,8 @@ TEST(BookViewer, DrawsAndWritesThePageAfterAheadSoThatDownOnlyStartsItsRefresh) 
 }
 
 TEST(BookViewer, ShowsThePagesItDrawsAheadAsItShowsThemDrawnAfterThePress) {
-  // The same presses, with drawing ahead and without: the same pages, and the
-  // same panel after each press, grays included.
+  // The same presses, with and without drawing ahead, show the same pages, and
+  // the panel shows the same levels after each press, including the grays.
   std::array<std::vector<std::string>, 2> where;
   std::array<std::vector<std::vector<std::uint8_t>>, 2> glass;
   for (std::size_t run = 0; run < 2; ++run) {
@@ -314,9 +314,9 @@ TEST(BookViewer, ShowsThePagesItDrawsAheadAsItShowsThemDrawnAfterThePress) {
       fixture.Go(button);
       keep();
     }
-    // Another size, chosen in the menu, in which the page drawn ahead was not
-    // laid out: the viewer shows the page about where the page shown began, in
-    // the new size.
+    // The menu changes the size after the viewer has drawn a page ahead in the
+    // old size. The viewer shows the page that holds the start of the page
+    // shown, in the new size.
     ASSERT_TRUE(fixture.ChooseText("Size", "Small"));
     fixture.Settle();
     keep();
@@ -333,7 +333,7 @@ TEST(BookViewer, ShowsThePagesItDrawsAheadAsItShowsThemDrawnAfterThePress) {
 TEST(BookViewer, DrawsAndWritesTheFirstPageOfTheNextChapterAheadSoThatDownOnlyStartsItsRefresh) {
   Fixture fixture;
   fixture.drawAhead = true;
-  // The second chapter has nothing in it.
+  // The second chapter is empty.
   fixture.Book("book", {Short(12), Short(0), Short(20)});
   fixture.Start();
   fixture.Settle();
@@ -352,21 +352,21 @@ TEST(BookViewer, DrawsAndWritesTheFirstPageOfTheNextChapterAheadSoThatDownOnlySt
   const std::string panel = fixture.LinesThatBegin("book: the panel: ").back();
   EXPECT_NE(panel.find(" (written ahead in "), std::string::npos) << panel;
 
-  // From there, the viewer works ahead as from any other page.
   from = fixture.display.calls.size();
   fixture.Go(Button::kDown);
   EXPECT_EQ(fixture.Where(), "chapter 3 at 9+0");
   EXPECT_EQ(fixture.display.calls[from].op, Op::kRefresh);
-  // Up from a chapter's first page fills the page before up from its end.
+  // Up from a chapter's first page lays out the previous page upward from the
+  // end of its chapter.
   fixture.Go(Button::kUp);
   fixture.Go(Button::kUp);
   EXPECT_EQ(fixture.Where(), "chapter 1 at 3+0");
 }
 
 TEST(BookViewer, ShowsTheSamePagesAcrossChaptersWithTheirFirstPagesDrawnAheadAndWithout) {
-  // Chapters of one page to three, each with a title, and the lines above and
-  // below each page: the chapter's title, the page's number in the chapter, and
-  // how much of the book the page ends.
+  // The chapters have one to three pages, each with a title. The line below
+  // each page shows that title, the page's number in the chapter, and the
+  // percentage of the book.
   bn::test::BookTables tables;
   for (std::uint16_t chapter = 0; chapter < 4; ++chapter) {
     tables.contents.push_back({.depth = 0,
@@ -383,7 +383,8 @@ TEST(BookViewer, ShowsTheSamePagesAcrossChaptersWithTheirFirstPagesDrawnAheadAnd
   std::array<std::size_t, 2> drawnAhead{};
   for (std::size_t run = 0; run < 2; ++run) {
     Fixture fixture;
-    // With a checksum of the fonts, the viewer keeps the chapters' page counts.
+    // The image has a checksum of the fonts, without which the viewer does not
+    // save page counts.
     fixture.image = bn::test::WithLines(bn::test::viewer::ImageWithDigits(), {}, 0);
     fixture.pageChrome = true;
     fixture.drawAhead = true;
@@ -396,8 +397,9 @@ TEST(BookViewer, ShowsTheSamePagesAcrossChaptersWithTheirFirstPagesDrawnAheadAnd
     }
     ASSERT_EQ(fixture.Where(), "chapter 1 at 0+0");
     fixture.StartAgain();
-    // The first run presses as soon as a page is shown, before the viewer has
-    // done anything for the next, and the second lets the viewer finish.
+    // The first run presses as soon as the panel shows a page, before the
+    // viewer has worked on the next one. The second run lets the viewer finish
+    // that work.
     for (const Button button : kPresses) {
       fixture.Press(button);
       fixture.TickUntilShown();
@@ -424,10 +426,10 @@ TEST(BookViewer, ShowsTheSamePagesAcrossChaptersWithTheirFirstPagesDrawnAheadAnd
   EXPECT_EQ(chapters.size(), 4U);
 }
 
-// Shows the last page of the second of three chapters, presses `button` after
-// each of several numbers of turns of the work ahead that follows, and expects
-// the page at `where`, the same however far that work got. Returns how far the
-// work on that page had got at the presses.
+// Shows the last page of the second of three chapters, and presses `button`
+// after different numbers of turns of work ahead. Expects the page at `where`,
+// with the same pixels each time. Returns the stages that the work on that page
+// had reached at the presses.
 std::set<std::string> PressWhileFindingTheNextChapter(Button button, const char* where) {
   std::vector<std::uint8_t> wanted;
   std::set<std::string> depths;
@@ -460,7 +462,7 @@ std::set<std::string> PressWhileFindingTheNextChapter(Button button, const char*
                   : page.find(" (drawn ahead in ") != std::string::npos    ? "drawn"
                   : page.find(" (laid out ahead in ") != std::string::npos ? "set"
                                                                            : "nothing");
-    // Whatever the press abandoned, the presses after it turn pages as usual.
+    // Later presses turn pages as usual, whatever work this press abandoned.
     fixture.Go(Button::kDown);
     fixture.Go(Button::kUp);
     EXPECT_EQ(fixture.Where(), where) << turns;
@@ -550,8 +552,8 @@ TEST(BookViewer, LaysOutThePageBeforeAheadWhereThePageAfterIsANoteOrThereIsNone)
   }
 }
 
-// A chapter of a page of nine lines, and after it a page that begins with a
-// picture.
+// Returns a chapter whose first page has nine lines, and whose second page
+// begins with a picture.
 BookChapter WithAPictureAfter() {
   BookChapter chapter = Short(9);
   chapter.blocks.push_back(BookPictureBlock(0, 40, 30));
@@ -581,7 +583,8 @@ TEST(BookViewer, TriesTwiceAtAPressWhateverTheCardFailedBeforeIt) {
   fixture.Start();
   fixture.Settle();
   for (int page = 0; page < 60; ++page) {
-    // The card fails a read while the page rests, and then the press's first.
+    // The card fails one read while the page rests, and then the first read
+    // after the press.
     fixture.Press(Button::kDown);
     fixture.TickUntilShown();
     fixture.storage.readsFailed = 0;
@@ -616,8 +619,8 @@ TEST(BookViewer, DiscardsThePageAfterWhereTheCardFailsAsItDrawsThePageAheadAndDr
   fixture.Start();
   fixture.Settle();
   for (int page = 0; page < 60; ++page) {
-    // The card fails one of the reads that follow the page's refresh: the
-    // first, or one of the next few.
+    // The card fails the first, the second, or the third read after the page's
+    // refresh.
     reference.Go(Button::kDown);
     fixture.Press(Button::kDown);
     fixture.TickUntilShown();
@@ -634,7 +637,7 @@ TEST(BookViewer, DiscardsThePageAfterWhereTheCardFailsAsItDrawsThePageAheadAndDr
     }
     ++failed;
     const bool drawing = fixture.LinesThatBegin("book: the drawer could not read chapter ").size() > notDrawn;
-    // The press shows the page whole, whatever had been drawn of it.
+    // The press shows the whole page, even if the viewer had drawn part of it.
     reference.Go(Button::kDown);
     fixture.Go(Button::kDown);
     ASSERT_EQ(fixture.Where(), reference.Where()) << "page " << page << "\n" << fixture.AllLines();
@@ -650,7 +653,7 @@ TEST(BookViewer, DiscardsThePageAfterWhereTheCardFailsAsItDrawsThePageAheadAndDr
 }
 
 TEST(BookViewer, ShowsThePageAfterForADownPressedAtAnyStageOfDrawingItAhead) {
-  // The page Down shows, with nothing drawn ahead.
+  // The page that Down shows without drawing ahead.
   Fixture plain;
   ASSERT_TRUE(PutWithAPictureAfter(plain));
   plain.Start();
@@ -659,11 +662,10 @@ TEST(BookViewer, ShowsThePageAfterForADownPressedAtAnyStageOfDrawingItAhead) {
   const std::vector<std::uint8_t> wanted = plain.display.shownLevels;
   ASSERT_EQ(plain.Where(), "chapter 1 at 9+0");
   ASSERT_EQ(PictureTop(plain, 24, 40, 30), 24);
-  // Down after more and more turns of the work ahead, on a clock slow enough to
-  // spread the work over many turns. The viewer lays out the page after while
-  // the page before is shown. Down comes once it has, then while the viewer
-  // draws the page, while the viewer makes its picture, while the panel writes
-  // it ahead, and once the panel has written it.
+  // Each round gives the work ahead more turns before Down. The clock is slow
+  // enough to spread the work over many turns. So Down comes after the viewer
+  // has laid out the next page, while it draws the page, while it makes the
+  // picture, while the panel writes the page, and after that.
   std::set<std::string> depths;
   for (int turns = 0; turns < 150; turns += 3) {
     Fixture fixture;
@@ -706,17 +708,17 @@ TEST(BookViewer, LogsThePicturesOfAPageDrawnAheadWhenItUsesThePageAndNotWhenItDi
   ASSERT_TRUE(PutWithAPictureAfter(fixture, {Short(1)}));
   fixture.Start();
   fixture.Settle();
-  // The viewer draws the page after ahead, picture included, and logs nothing
-  // about it. It logs nothing either when it abandons that page for the chapter
-  // after, and on the way back.
+  // The viewer draws the next page ahead with its picture, but logs nothing
+  // about the picture. It also logs nothing when it abandons that page for the
+  // next chapter, or on the way back.
   EXPECT_TRUE(fixture.LinesThatBegin("book: picture ").empty()) << fixture.AllLines();
   fixture.Go(Button::kRight);
   EXPECT_EQ(fixture.Where(), "chapter 2 at 0+0");
   fixture.Go(Button::kLeft);
   EXPECT_EQ(fixture.Where(), "chapter 1 at 0+0");
   EXPECT_TRUE(fixture.LinesThatBegin("book: picture ").empty()) << fixture.AllLines();
-  // Once the viewer uses the page, it logs the picture before the page's own
-  // line, as it logs a page's pictures made after the press.
+  // When the viewer uses the page, it logs the picture before the line about
+  // the page, as it does for a picture made after the press.
   fixture.Go(Button::kDown);
   EXPECT_EQ(fixture.Where(), "chapter 1 at 9+0");
   EXPECT_EQ(PictureTop(fixture, 24, 40, 30), 24);
@@ -734,8 +736,8 @@ TEST(BookViewer, LogsThePicturesOfAPageDrawnAheadWhenItUsesThePageAndNotWhenItDi
 TEST(BookViewer, MakesTheInlinePicturesOfAPageDrawnAheadBeforeItShowsThePage) {
   Fixture fixture;
   fixture.drawAhead = true;
-  // The page after begins with an inline picture, which is a bitmap. The page
-  // has no other picture.
+  // The next page begins with an inline picture, which the glyph panel holds as
+  // a bitmap. It is the page's only picture.
   BookChapter chapter = Short(9);
   BookBlock block;
   block.pieces = {BookText("xx"), BookPicture(0, 8, 8), BookText("xx")};
@@ -750,16 +752,17 @@ TEST(BookViewer, MakesTheInlinePicturesOfAPageDrawnAheadBeforeItShowsThePage) {
   fixture.Settle();
   fixture.Go(Button::kDown);
   EXPECT_EQ(fixture.Where(), "chapter 1 at 9+0");
-  // After the two letters of 15, on the baseline 26 below the line's top.
+  // The picture comes after two letters of 15 pixels each, on the baseline,
+  // which is 26 pixels below the line's top.
   EXPECT_EQ(PictureTop(fixture, 24 + 30, 15, 15), 24 + 26 - 15) << fixture.AllLines();
   EXPECT_EQ(fixture.LinesThatBegin("book: 1 picture on the page, ready in 0 ms (made ahead in ").size(), 1U)
       << fixture.AllLines();
 }
 
 TEST(BookViewer, LogsThatAPageWasDrawnAheadOnlyForThePageItDrewAhead) {
-  // Down, and Down again at once, after more and more turns of the work ahead.
-  // The page after the page after was not drawn ahead, whether the viewer
-  // showed the page after first or gave it up for that page while drawing it.
+  // Two Downs come after more and more turns of work ahead. The viewer did not
+  // draw the page of the second Down ahead, whether it showed the page of the
+  // first Down or abandoned that page while it drew it.
   std::size_t givenUp = 0;
   for (int turns = 0; turns < 150; turns += 3) {
     Fixture fixture;
@@ -787,7 +790,7 @@ TEST(BookViewer, LogsThatAPageWasDrawnAheadOnlyForThePageItDrewAhead) {
 }
 
 TEST(BookViewer, StopsWritingThePageAfterAheadAtOnceWhenAPressRequestsAnotherPage) {
-  // Counts the bands written from call `from` onward, before the next refresh.
+  // Counts the bands written from call `from` to the next refresh.
   const auto writtenBefore = [](const Fixture& fixture, std::size_t from) {
     std::size_t count = 0;
     for (std::size_t i = from; i < fixture.display.calls.size() && fixture.display.calls[i].op != Op::kRefresh; ++i) {
@@ -807,9 +810,9 @@ TEST(BookViewer, StopsWritingThePageAfterAheadAtOnceWhenAPressRequestsAnotherPag
   const std::size_t wanted = writtenBefore(plain, plainFrom);
   ASSERT_GT(wanted, 2U);
 
-  // Up while the panel writes ahead the page after the second, with a band or
-  // two of it written. The panel writes no more of it, and writes and shows the
-  // first page as it does with nothing written ahead.
+  // Up comes after the viewer has written one or two bands of the third page
+  // ahead. The viewer stops writing that page, and then writes and shows the
+  // first page as usual.
   Fixture fixture;
   fixture.drawAhead = true;
   fixture.Book("book", {Short(30)});
@@ -832,14 +835,14 @@ TEST(BookViewer, StopsWritingThePageAfterAheadAtOnceWhenAPressRequestsAnotherPag
   fixture.Settle();
   EXPECT_EQ(fixture.Where(), "chapter 1 at 0+0");
   EXPECT_TRUE(fixture.display.shownLevels == plain.display.shownLevels);
-  // The panel may write one band more of it in the turn in which the viewer
-  // handles the press.
+  // The panel may write one more band of the third page in the turn in which
+  // the viewer handles the press.
   EXPECT_GE(writtenBefore(fixture, from), wanted);
   EXPECT_LE(writtenBefore(fixture, from), wanted + 1);
 }
 
 TEST(BookViewer, WritesThePageAfterOnceWhenDownComesWhileThePanelWritesItAhead) {
-  // Counts the bands written from call `from` onward, before the next refresh.
+  // Counts the bands written from call `from` to the next refresh.
   const auto writtenBefore = [](const Fixture& fixture, std::size_t from) {
     std::size_t count = 0;
     for (std::size_t i = from; i < fixture.display.calls.size() && fixture.display.calls[i].op != Op::kRefresh; ++i) {
@@ -859,9 +862,8 @@ TEST(BookViewer, WritesThePageAfterOnceWhenDownComesWhileThePanelWritesItAhead) 
   const std::size_t wanted = writtenBefore(plain, plainFrom);
   ASSERT_GT(wanted, 2U);
 
-  // Down while the panel writes ahead the page after the second, with a band or
-  // two of it written. The panel writes the rest of that page, and each band
-  // of it once.
+  // Down comes after the viewer has written one or two bands of the third page
+  // ahead. The viewer writes the rest of the page, and each band only once.
   Fixture fixture;
   fixture.drawAhead = true;
   fixture.Book("book", {Short(30)});
@@ -897,9 +899,10 @@ TEST(BookViewer, LaysOutThePageBeforeAheadSoThatUpOnlyDrawsAndWritesIt) {
   fixture.Book("book", {Short(9), EndsEarly()});
   fixture.Start();
   fixture.Settle();
-  // Down into the second chapter and through three of its pages, then Up back
-  // through them. Each page up was laid out ahead, as it was shown, except the
-  // last page of the chapter before, which the viewer does not lay out ahead.
+  // Down goes into the second chapter and through three of its pages, and Up
+  // returns through them. The viewer laid out each of these pages ahead for Up,
+  // except the last page of the previous chapter, which it never lays out
+  // ahead.
   for (int page = 0; page < 3; ++page) {
     fixture.Go(Button::kDown);
   }
@@ -919,8 +922,8 @@ TEST(BookViewer, LaysOutThePageBeforeAheadSoThatUpOnlyDrawsAndWritesIt) {
   const std::string before = fixture.LinesThatBegin("book: chapter 1 at 0+0").back();
   EXPECT_NE(before.find(" (as it was shown)"), std::string::npos) << before;
   EXPECT_EQ(before.find(" (laid out ahead in "), std::string::npos) << before;
-  // With the pages shown forgotten, as after a change of justification, the
-  // viewer fills up the page up, and lays it out ahead too.
+  // A change of alignment makes the viewer forget the pages shown. It then lays
+  // out the previous page upward, and also does that ahead.
   fixture.Go(Button::kDown);
   fixture.Go(Button::kDown);
   ASSERT_EQ(fixture.Where(), "chapter 2 at 9+0");
@@ -937,10 +940,8 @@ TEST(BookViewer, LaysOutThePageBeforeAheadSoThatUpOnlyDrawsAndWritesIt) {
 }
 
 TEST(BookViewer, ShowsThePreviousPagesItLaysOutAheadAsItShowsThemLaidOutAfterThePress) {
-  // The same presses, with drawing ahead, and so laying out the page before
-  // ahead, and without: the same pages, and the same panel after each press,
-  // grays included. The list of glyphs holds the page after once the viewer
-  // draws it ahead.
+  // The same presses, with and without work ahead, show the same pages, and the
+  // panel shows the same levels after each press, including the grays.
   std::array<std::vector<std::string>, 2> where;
   std::array<std::vector<std::vector<std::uint8_t>>, 2> glass;
   for (std::size_t run = 0; run < 2; ++run) {
@@ -960,7 +961,8 @@ TEST(BookViewer, ShowsThePreviousPagesItLaysOutAheadAsItShowsThemLaidOutAfterThe
       fixture.Go(button);
       keep();
     }
-    // The viewer forgets the pages shown, and fills up the pages up.
+    // After a change of size, the viewer has forgotten the pages shown, and
+    // lays out previous pages upward.
     ASSERT_TRUE(fixture.ChooseText("Size", "Small"));
     fixture.Settle();
     keep();
@@ -977,8 +979,8 @@ TEST(BookViewer, ShowsThePreviousPagesItLaysOutAheadAsItShowsThemLaidOutAfterThe
 }
 
 TEST(BookViewer, LaysOutThePageBeforeAheadOnlyWhereItReleasesNoFaceThePageAfterIsDrawnIn) {
-  // Two pages of the serif at 30, and a page after them in its four styles
-  // at both sizes: eight faces and the two fallback faces.
+  // The first two pages use the serif at 30. The third uses the serif's four
+  // styles at both sizes: eight faces, and the two fallback faces.
   BookBlock large;
   BookBlock small;
   small.style.has = bn::epub::kBlockSize;
@@ -992,12 +994,12 @@ TEST(BookViewer, LaysOutThePageBeforeAheadOnlyWhereItReleasesNoFaceThePageAfterI
   BookChapter chapter = Short(18);
   chapter.blocks.push_back(large);
   chapter.blocks.push_back(small);
-  // The same presses, with drawing ahead and without. Once the viewer has drawn
-  // the page after the second ahead in its ten faces, laying out the page
-  // before ahead would release them, so the viewer leaves that page until the
-  // press. The page after then holds its ten faces when it is shown. On the
-  // desktop, a released face stays readable, so the faces held would show the
-  // mistake and the panel might not.
+  // The same presses, with and without drawing ahead. Once the viewer has drawn
+  // the third page ahead, a layout of the first page ahead would release the
+  // ten faces of the third. So the viewer waits for a press before it lays out
+  // the first page, and still holds the ten faces when it shows the third. The
+  // test compares the faces held, because on the desktop a released face stays
+  // readable, and the pixels might not show the mistake.
   std::array<std::vector<std::uint8_t>, 2> glass;
   std::array<std::string, 2> faces;
   for (std::size_t run = 0; run < 2; ++run) {
@@ -1024,7 +1026,7 @@ TEST(BookViewer, LaysOutThePageBeforeAheadOnlyWhereItReleasesNoFaceThePageAfterI
 }
 
 TEST(BookViewer, ShowsThePageBeforeForAnUpPressedAtAnyStageOfLayingItOutAhead) {
-  // The page Up shows, with nothing laid out ahead.
+  // The page that Up shows without layout ahead.
   Fixture plain;
   plain.Book("book", {Short(30)});
   plain.Start();
@@ -1033,9 +1035,9 @@ TEST(BookViewer, ShowsThePageBeforeForAnUpPressedAtAnyStageOfLayingItOutAhead) {
   plain.Go(Button::kUp);
   ASSERT_EQ(plain.Where(), "chapter 1 at 0+0");
   const std::vector<std::uint8_t> wanted = plain.display.shownLevels;
-  // Up after more and more turns of the work ahead, on a clock slow enough to
-  // spread the work over many turns: before the viewer begins the page before,
-  // while it lays that page out, and once it has.
+  // Each round gives the work ahead more turns before Up. The clock is slow
+  // enough to spread the work over many turns. So Up comes before the viewer
+  // begins to lay out the previous page, during that layout, and after it.
   std::set<std::string> depths;
   for (int turns = 0; turns < 150; turns += 3) {
     Fixture fixture;
@@ -1061,11 +1063,11 @@ TEST(BookViewer, ShowsThePageBeforeForAnUpPressedAtAnyStageOfLayingItOutAhead) {
 }
 
 TEST(BookViewer, WritesAheadThePageTheCadenceShowsByAHalfRefreshToo) {
-  // The first page with a full refresh, the fourteen turned after it with fast
-  // ones, the fifteenth with a half one, and the next with a fast one: first
-  // with nothing drawn ahead, and then with every page after the first written
-  // ahead. The panel shows the same after each press, whichever way it keeps
-  // its planes.
+  // The first page has a full refresh. After it, every refresh is fast except
+  // each GlyphPanel::kHalfEvery-th, which is a half refresh. The first run
+  // draws nothing ahead, and the second writes every page after the first
+  // ahead. The panel must show the same after each press, for both ways in
+  // which a controller keeps its planes.
   constexpr std::size_t kTurns = bn::ui::GlyphPanel::kHalfEvery + 1;
   for (const bn::hw::PlaneKeeping keeping : {bn::hw::PlaneKeeping::kSwapping, bn::hw::PlaneKeeping::kCopying}) {
     SCOPED_TRACE(int{std::to_underlying(keeping)});
@@ -1105,8 +1107,9 @@ TEST(BookViewer, TurnsThePagesOfATourOnceThePageAfterIsDrawnAhead) {
   touring.Start();
   touring.Settle();
   ASSERT_TRUE(touring.viewer->TourDone()) << touring.AllLines();
-  // Six pages forward from the start and two back: the viewer drew the five
-  // forward after the first ahead, and not the two back.
+  // The tour turns forward from the first page to the sixth, and then back
+  // twice. The viewer drew the five next pages ahead, but not the two previous
+  // pages.
   const std::vector<std::string> pages = touring.LinesThatBegin("book: chapter 1 at ");
   ASSERT_EQ(pages.size(), 8U) << touring.AllLines();
   for (std::size_t page = 0; page < pages.size(); ++page) {
@@ -1116,9 +1119,9 @@ TEST(BookViewer, TurnsThePagesOfATourOnceThePageAfterIsDrawnAhead) {
 }
 
 TEST(BookViewer, DrawsAheadInChaptersItImportsAsItReachesThemWithItsPageMemoryFreedForEach) {
-  // The same presses, with drawing ahead and without, through chapters of three
-  // pages each, which the viewer imports as the presses reach them: the same
-  // pages, and the same panel after each press.
+  // The same presses, with and without drawing ahead, go through chapters of
+  // three pages each. The viewer imports each chapter when a press reaches it.
+  // Both runs must show the same pages and the same levels.
   std::array<std::vector<std::string>, 2> where;
   std::array<std::vector<std::vector<std::uint8_t>>, 2> glass;
   for (std::size_t run = 0; run < 2; ++run) {

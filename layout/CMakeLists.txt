@@ -1,13 +1,11 @@
-# layout: book layout. Hyphenation, line breaking, the lines of a paragraph,
-# the measures and settings that text is laid out with (a made-up face, and a
-# fonts image's faces), the text of a list item's marker, the pages of a
-# chapter read from its segment, and where each glyph of a line goes. Its
-# output is lines and the positions of glyphs; it never touches pixels.
+# layout: lays out the text of a book. This part hyphenates words, breaks
+# paragraphs into lines, divides a chapter into pages, and positions the glyphs
+# of a line. It never draws pixels.
 #
-# Depends on core, on draw (the fonts image, and the measures of letters
-# drawn from its outlines), on epub (the segment's reader, the bundle's
-# totals, the style values and the kinds of face), and on Unicode's combining
-# classes, which third_party/unicode builds and no header of this part exposes.
+# It depends on core, on draw (the fonts image and the measures of its glyphs),
+# on epub (the segment reader and the style values), and on Unicode's combining
+# classes. third_party/unicode builds the combining classes, and no header of
+# this part exposes them.
 add_library(bn_layout STATIC
   src/block_cursor.cpp
   src/block_setting.cpp

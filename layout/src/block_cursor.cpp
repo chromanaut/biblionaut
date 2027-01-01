@@ -23,9 +23,8 @@ BlockCursor::Going BlockCursor::GoTo(std::uint32_t block) noexcept {
     return Going::kThere;
   }
   placed_ = false;
-  // Through the index; or, for a block past the last indexed block, by
-  // reading on from that one. Not through the index where the block's location
-  // is known.
+  // The index does not list the last blocks of a very long chapter. To reach
+  // such a block, the cursor reads on from the last block that the index lists.
   const std::uint32_t indexed = reader_->IndexedBlocks();
   if (indexed == 0) {
     return Fail(SegmentStatus::kDamaged);
@@ -102,9 +101,10 @@ void BlockCursor::KeepAround(const SegmentPlace& place) noexcept {
   if (known_ == nullptr) {
     return;
   }
-  // The index page is in memory, so the cursor keeps the locations of the
-  // block after this one and of the blocks before it now, the furthest
-  // last, so that the nearest are the first that other locations replace.
+  // The index page is still in memory, so the locations of the next block and
+  // the previous blocks cost no read. Keep() replaces the location that was
+  // kept first. The cursor therefore keeps the nearest locations first, so that
+  // later ones replace the nearest first.
   SegmentPlace other;
   if (reader_->PlaceInHand(place.block + 1, other)) {
     known_->Keep(other.block, other.offset, other.charactersBefore);

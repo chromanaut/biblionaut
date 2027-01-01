@@ -45,7 +45,7 @@ struct Fixture {
     EXPECT_EQ(reader.Status(), SegmentStatus::kOk);
   }
 
-  // Goes to `block`, in as many steps as that takes.
+  // Moves to `block`, in as many steps as it takes.
   static Going Go(BlockCursor& cursor, std::uint32_t block) {
     Going going = cursor.GoTo(block);
     for (int steps = 0; going == Going::kOnTheWay && steps < 1000; ++steps) {
@@ -53,8 +53,8 @@ struct Fixture {
     }
     return going;
   }
-  // Reads the head of the block that the reader is at, and returns which block
-  // that is.
+  // Reads the head of the block at the reader's position, and returns the
+  // block's number.
   std::optional<std::uint32_t> ReadHead(BlockCursor& cursor) {
     bn::epub::SegmentBlock head;
     SegmentStatus status = SegmentStatus::kMore;
@@ -99,7 +99,8 @@ TEST(BlockCursor, FindsABlockInTheIndexAndIsAtTheNextOnceTheBlockIsRead) {
   EXPECT_EQ(f.ReadHead(cursor), 6U);
   EXPECT_EQ(cursor.BlocksFound(), 1U);
 
-  // Past the head of block 6, it is at no block's head.
+  // The reader is past the head of block 6, so the cursor must look up the
+  // block again.
   ASSERT_EQ(f.Go(cursor, 6), Going::kThere);
   EXPECT_EQ(f.ReadHead(cursor), 6U);
   EXPECT_EQ(cursor.BlocksFound(), 2U);
@@ -115,14 +116,15 @@ TEST(BlockCursor, GoesToAKnownBlockWithoutTheIndex) {
   KnownBlocks known;
   BlockCursor cursor(f.reader, &known);
   ASSERT_EQ(f.Go(cursor, 100), Going::kThere);
-  // The lookup gave the locations of the block after and of those before.
+  // The lookup also gave the cursor the locations of the next block and of the
+  // previous blocks.
   for (const std::uint32_t block : {101U, 100U, 60U, 38U}) {
     EXPECT_EQ(cursor.GoTo(block), Going::kThere) << block;
     EXPECT_EQ(f.ReadHead(cursor), block);
   }
   EXPECT_EQ(cursor.BlocksFound(), 1U);
   EXPECT_EQ(cursor.BlocksKnown(), 4U);
-  // A head gives its block's location too.
+  // Reading a block's head also gives the cursor the block's location.
   f.ReadItems(cursor, 38);
   known.Forget();
   ASSERT_EQ(cursor.GoTo(39), Going::kThere);
@@ -131,7 +133,7 @@ TEST(BlockCursor, GoesToAKnownBlockWithoutTheIndex) {
   EXPECT_EQ(f.ReadHead(cursor), 39U);
   EXPECT_EQ(cursor.BlocksFound(), 1U);
 
-  // A cursor without them goes to the same blocks through the index.
+  // A cursor without a KnownBlocks reaches the same blocks through the index.
   BlockCursor without(f.reader);
   for (const std::uint32_t block : {101U, 100U, 60U, 38U}) {
     ASSERT_EQ(f.Go(without, block), Going::kThere) << block;
@@ -152,7 +154,7 @@ TEST(BlockCursor, ReadsOnFromTheLastBlockThatTheIndexLists) {
   EXPECT_EQ(cursor.Source(), kIndexed * 100U);  // Of the last block in the index.
   EXPECT_EQ(f.ReadHead(cursor), kIndexed + 2);
 
-  // It keeps the locations of the blocks that it read through.
+  // The cursor keeps the locations of the blocks that it reads on the way.
   KnownBlocks known;
   BlockCursor keeps(f.reader, &known);
   ASSERT_EQ(f.Go(keeps, kIndexed + 2), Going::kThere);
@@ -200,7 +202,7 @@ TEST(KnownBlocks, ReplacesTheOldestEntry) {
   for (std::uint32_t block = 0; block < most; ++block) {
     known.Keep(block, block * 10, block * 3);
   }
-  known.Keep(5, 51, 16);  // A block that it has takes no other's place.
+  known.Keep(5, 51, 16);  // Replaces only the block's own entry.
   ASSERT_NE(known.PlaceOf(0), nullptr);
   ASSERT_NE(known.PlaceOf(5), nullptr);
   EXPECT_EQ(known.PlaceOf(5)->offset, 51U);

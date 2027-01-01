@@ -13,12 +13,11 @@ namespace bn::layout {
 
 namespace {
 
-// A width for each column that a columns page has room for.
+// The widths of a row's columns.
 using Widths = std::array<std::uint64_t, epub::kSegmentTableColumns>;
 
-// Sets where each of the row's columns begins: each is as wide as `base`
-// has it, plus its part of `over`, which the columns share in proportion to
-// `shares`.
+// Sets RowColumns::edges. Each column has its width in `base`, plus a part of
+// `over` in proportion to its value in `shares`.
 void SetEdges(const Widths& base, const Widths& shares, std::uint64_t over, RowColumns& row) noexcept {
   const std::size_t columns = row.count;
   std::uint64_t all = 0;
@@ -35,14 +34,13 @@ void SetEdges(const Widths& base, const Widths& shares, std::uint64_t over, RowC
   row.shared = true;
 }
 
-// How wide the widest of `columns` columns may be, so that they fit in `room`
-// where each has its width in `widths` or, if that is more, this one. The
-// widths themselves come to more than the room.
+// Returns the width to which every wider column must shrink so that all columns
+// fit in `room`. The sum of `widths` must be more than `room`.
 std::uint64_t WidestThatFits(const Widths& widths, std::size_t columns, std::uint64_t room) noexcept {
   std::uint64_t widest = 0;
-  // Each round shares what the columns narrower than `widest` leave among the
-  // others. That never makes `widest` less, so there is at most a round for
-  // each column and one more.
+  // Each round divides the space that the columns narrower than `widest` leave
+  // among the other columns. `widest` never decreases, so there are at most
+  // `columns` + 1 rounds.
   for (std::size_t round = 0; round <= columns; ++round) {
     std::uint64_t left = room;
     std::uint64_t others = 0;
@@ -65,8 +63,6 @@ bool ShareColumns(std::uint32_t columns, const BlockMeasures& measures, std::spa
   if (columns == 0) {
     return false;
   }
-  // The columns share the page's text width, less the gaps between them, and
-  // must not be too narrow.
   const std::uint64_t gaps = std::uint64_t{measures.columnGap} * (columns - 1U);
   if (gaps >= measures.pageWidth) {
     return false;
@@ -86,9 +82,10 @@ bool ShareColumns(std::uint32_t columns, const BlockMeasures& measures, std::spa
     return true;
   }
 
-  // By what their cells need, measured as a character's width times their
-  // characters: each column's narrowest width, how much wider its widest is,
-  // and the width that its longest word needs with little to spare.
+  // `most`, `least`, and `word` are the widths of steps 1, 2, and 3 in the
+  // header. `least` is half as wide again as the word's characters, because a
+  // word may have capitals and wide letters, which even out only over a whole
+  // block. `wider` is how much wider than `least` the column can use.
   const std::uint64_t floor = narrowest / 2;
   Widths least{};
   Widths most{};
@@ -126,7 +123,6 @@ bool ShareColumns(std::uint32_t columns, const BlockMeasures& measures, std::spa
   if (even < narrowest) {
     return false;
   }
-  // Narrower than that, and with half the gap where they still do not fit.
   std::uint64_t tight = room;
   if (allWords > room) {
     shared.gap = static_cast<std::uint16_t>(measures.columnGap / 2);
@@ -139,6 +135,8 @@ bool ShareColumns(std::uint32_t columns, const BlockMeasures& measures, std::spa
     }
     SetEdges(word, shares, tight - allWords, shared);
   } else {
+    // Only the widest columns shrink, because the setter can usually break a
+    // long word, but not a short word or a number.
     const std::uint64_t widest = WidestThatFits(word, columns, tight);
     for (std::uint64_t& width : word) {
       width = std::min(width, widest);
@@ -157,8 +155,7 @@ CellLines PlaceCell(const RowColumns& row, const epub::BlockStyle& style, const 
       row.shared ? row.edges[column + span] - row.edges[column] - row.gap : (span * row.even) + ((span - 1) * row.gap);
   const std::uint32_t from = row.shared ? row.edges[column] : column * (std::uint32_t{row.even} + row.gap);
   const std::uint32_t cellLeft = row.fromRight ? row.width - from - cell : from;
-  // The block's margins, of which a side where another column is has only so
-  // much.
+  // `between` limits a margin that faces another column.
   const std::uint32_t both =
       measures.pageWidth > measures.restWidth ? std::uint32_t{measures.pageWidth} - measures.restWidth : 0U;
   const std::uint32_t between = kMostMarginBetweenColumns * row.gap;
@@ -172,8 +169,8 @@ CellLines PlaceCell(const RowColumns& row, const epub::BlockStyle& style, const 
   if (!(row.fromRight ? first : last)) {
     right = std::min(right, between);
   }
-  // They leave the text what its columns need at least. A row with more columns
-  // than `least` has room for has the same least width for all of them.
+  // The margins must leave the text the least width of its columns. If the row
+  // has more columns than `least` has entries, all entries are equal.
   std::uint32_t least = (span - 1) * row.gap;
   for (std::uint32_t i = column; i < column + span; ++i) {
     least += row.least[std::min<std::size_t>(i, row.least.size() - 1)];

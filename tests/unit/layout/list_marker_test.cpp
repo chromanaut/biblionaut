@@ -33,7 +33,6 @@ TEST(ListMarker, WritesANumberInDigitsFollowedByAPeriod) {
   EXPECT_EQ(Text(StyleMarker::kDecimal, 7), "7.");
   EXPECT_EQ(Text(StyleMarker::kDecimal, 1250), "1250.");
   EXPECT_EQ(Text(StyleMarker::kDecimal, UINT32_MAX), "4294967295.");
-  // With a leading zero, a number has at least two figures.
   EXPECT_EQ(Text(StyleMarker::kDecimalLeadingZero, 0), "00.");
   EXPECT_EQ(Text(StyleMarker::kDecimalLeadingZero, 7), "07.");
   EXPECT_EQ(Text(StyleMarker::kDecimalLeadingZero, 10), "10.");
@@ -54,7 +53,7 @@ TEST(ListMarker, WritesLettersFromAToZAndThenTwoAndThreeLetters) {
     EXPECT_EQ(Text(StyleMarker::kLowerAlpha, number), text) << number;
   }
   EXPECT_EQ(Text(StyleMarker::kUpperAlpha, 28), "AB.");
-  // No letter stands for 0, so MarkerText() writes it in figures.
+  // The alphabetic system has no zero, so MarkerText() writes 0 in digits.
   EXPECT_EQ(Text(StyleMarker::kLowerAlpha, 0), "0.");
   EXPECT_EQ(Text(StyleMarker::kUpperAlpha, 0), "0.");
 }
@@ -93,8 +92,7 @@ TEST(ListMarker, WritesNoTextForNoneOrForANumberThatIsNoMarker) {
 }
 
 TEST(ListMarker, NeverWritesMoreThanTheMostMarkerBytes) {
-  // The longest texts that the styles write: 3888 in roman numerals, and the
-  // largest number in figures.
+  // These are the longest texts in roman numerals and in digits.
   EXPECT_LE(Text(StyleMarker::kLowerRoman, 3888).size(), kMostMarkerBytes);
   EXPECT_LE(Text(StyleMarker::kDecimalLeadingZero, UINT32_MAX).size(), kMostMarkerBytes);
 }

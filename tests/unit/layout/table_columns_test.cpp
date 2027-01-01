@@ -19,8 +19,8 @@ using bn::layout::PlaceCell;
 using bn::layout::RowColumns;
 using bn::layout::ShareColumns;
 
-// A page whose text is 1220 wide, with a gap of 10 between two columns, none
-// narrower than 100, and characters 10 wide; a block with no margins.
+// Returns the measures of a block without margins. The page's text is 1220
+// wide, the gap between columns is 10, and a character is 10 wide.
 BlockMeasures Page() {
   BlockMeasures page;
   page.firstWidth = 1220;
@@ -39,7 +39,7 @@ BlockStyle InColumn(std::uint16_t column, std::uint8_t span = 1) {
   return style;
 }
 
-// Where the cell in `column` begins and how wide its lines are.
+// The left edge of a cell's lines, and their width.
 struct Cell {
   std::uint16_t left = 0;
   std::uint16_t width = 0;
@@ -53,9 +53,9 @@ Cell CellAt(const RowColumns& row, std::uint16_t column, std::uint8_t span = 1) 
 }
 
 TEST(TableColumns, SharesWhatIsLeftOverInProportionToTheWidestWhereEveryColumnFitsAtItsWidest) {
-  // The first column needs 100 at most: its longest block, of 2 characters, is
-  // narrower than the narrowest column. The second needs 210, its longest block
-  // of 21 characters. The 900 left over goes in proportion to those.
+  // The first column's longest block has only 2 characters, so the column gets
+  // the least width, 100. The second column needs 210 for its block of 21
+  // characters. The columns share the other 900 in proportion to these widths.
   const std::array<SegmentColumn, 2> needs = {{{.word = 2, .line = 2}, {.word = 10, .line = 21}}};
   RowColumns row;
   ASSERT_TRUE(ShareColumns(2, Page(), needs, row));
@@ -65,9 +65,9 @@ TEST(TableColumns, SharesWhatIsLeftOverInProportionToTheWidestWhereEveryColumnFi
 }
 
 TEST(TableColumns, GivesEachColumnItsNarrowestAndSharesTheRestByHowMuchWiderItsWidestIs) {
-  // A word of 12 characters counts as 180 wide, which the first column needs
-  // at least and at most. The second column needs at least the narrowest, 100,
-  // and far more than there is room for at most, so it takes all that is left.
+  // The first column needs 180 for its word of 12 characters, and can use no
+  // more. The second column needs at least 100 and can use 2400, so it gets all
+  // of the remaining width.
   const std::array<SegmentColumn, 2> needs = {{{.word = 12, .line = 12}, {.word = 5, .line = 240}}};
   RowColumns row;
   ASSERT_TRUE(ShareColumns(2, Page(), needs, row));
@@ -76,14 +76,14 @@ TEST(TableColumns, GivesEachColumnItsNarrowestAndSharesTheRestByHowMuchWiderItsW
 }
 
 TEST(TableColumns, CountsWhatTheColumnsPageHoldsPastTheLastColumnForTheLastAndNothingForAColumnItLacks) {
-  // What the page holds for a third column counts for the second, the last.
+  // The entry for a third column counts for the second, which is the last.
   const std::array<SegmentColumn, 3> more = {
       {{.word = 2, .line = 2}, {.word = 3, .line = 3}, {.word = 10, .line = 21}}};
   RowColumns row;
   ASSERT_TRUE(ShareColumns(2, Page(), more, row));
   EXPECT_EQ(CellAt(row, 1), (Cell{.left = 400, .width = 819}));
-  // A page that holds only the first column: the second needs nothing, and is
-  // at its narrowest before it shares what is left over.
+  // Only the first column has an entry, so the second has the least width plus
+  // its part of the remaining width.
   const std::array<SegmentColumn, 1> fewer = {{{.word = 10, .line = 21}}};
   ASSERT_TRUE(ShareColumns(2, Page(), fewer, row));
   EXPECT_EQ(CellAt(row, 0), (Cell{.left = 0, .width = 819}));
@@ -91,11 +91,11 @@ TEST(TableColumns, CountsWhatTheColumnsPageHoldsPastTheLastColumnForTheLastAndNo
 }
 
 TEST(TableColumns, SharesByWhatTheLongestWordsNeedWhereTheNarrowestWidthsDoNotFit) {
-  // Words of 60 characters and 6 have narrowest widths of 900 and 100, and
-  // words of 40 and 6 have 600 and 100: with four columns, 2200 for a page that
-  // has 1190. Nine characters of a word count, each an eighth wider than the
-  // setting's, 101, and six need 67. Those come to 336, and the 854 left over
-  // goes by how much wider the narrowest widths are: 799, 33, 499 and 33.
+  // The widths of step 2, 900 + 100 + 600 + 100, are more than the 1190 that
+  // the page has. In step 3, at most nine characters of a word count, each an
+  // eighth wider than the setting's: 101 for nine, and 67 for six. These widths
+  // add up to 336. The columns share the other 854 in proportion to the
+  // difference between their two widths: 799, 33, 499, and 33.
   const std::array<SegmentColumn, 4> needs = {
       {{.word = 60, .line = 60}, {.word = 6, .line = 6}, {.word = 40, .line = 90}, {.word = 6, .line = 6}}};
   RowColumns row;
@@ -108,7 +108,7 @@ TEST(TableColumns, SharesByWhatTheLongestWordsNeedWhereTheNarrowestWidthsDoNotFi
   EXPECT_EQ(CellAt(row, 3), (Cell{.left = 1131, .width = 67 + 20}));
 }
 
-// A page whose text is 660 wide, for columns that need nearly all of it.
+// Returns the measures for a page whose text is 660 wide, with a gap of 20.
 BlockMeasures NarrowPage() {
   BlockMeasures page = Page();
   page.pageWidth = 660;
@@ -119,8 +119,8 @@ BlockMeasures NarrowPage() {
 }
 
 TEST(TableColumns, HalvesTheGapWhereTheLongestWordsDoNotFitOtherwise) {
-  // Six words of nine characters need 606. With gaps of 20 the page has 560
-  // for six columns, and with gaps of 10 it has 610.
+  // Six words of nine characters need 606. The page has 560 for six columns
+  // with gaps of 20, and 610 with gaps of 10.
   BlockMeasures page = NarrowPage();
   page.narrowestColumn = 90;
   std::array<SegmentColumn, 6> needs{};
@@ -129,11 +129,12 @@ TEST(TableColumns, HalvesTheGapWhereTheLongestWordsDoNotFitOtherwise) {
   ASSERT_TRUE(ShareColumns(6, page, needs, row));
   EXPECT_TRUE(row.shared);
   EXPECT_EQ(row.gap, 10U);
-  // Each has 101, and none of the 4 left over, which six cannot share.
+  // Each column has 101. The remaining 4 are too few to divide among six
+  // columns.
   for (std::uint16_t i = 0; i < 6; ++i) {
     EXPECT_EQ(CellAt(row, i), (Cell{.left = static_cast<std::uint16_t>(i * 111), .width = 101})) << i;
   }
-  // With words of eight characters, which need 540, the gap is whole.
+  // Six words of eight characters need 540, which fits with the whole gap.
   needs.fill({.word = 8, .line = 8});
   ASSERT_TRUE(ShareColumns(6, page, needs, row));
   EXPECT_EQ(row.gap, 20U);
@@ -141,10 +142,10 @@ TEST(TableColumns, HalvesTheGapWhereTheLongestWordsDoNotFitOtherwise) {
 }
 
 TEST(TableColumns, NarrowsTheWidestColumnsWhereNotEvenTheLongestWordsFit) {
-  // With characters 14 wide, a word of nine needs 141, one of six 94 and one of
-  // four 63, and one of two has half the narrowest, 45. Three of nine and one of
-  // each other come to 625. With gaps of 10 the page has 610, so the three have
-  // 136 each, and the others what they need.
+  // With characters 14 wide, a word of nine characters needs 141, one of six
+  // needs 94, and one of four needs 63. The column with a word of two gets half
+  // the least width of a column, 45. The sum is 625, but the page has only 610
+  // with gaps of 10, so the three widest columns shrink to 136.
   BlockMeasures page = NarrowPage();
   page.narrowestColumn = 90;
   page.characterWidth = 14;
@@ -166,10 +167,10 @@ TEST(TableColumns, NarrowsTheWidestColumnsWhereNotEvenTheLongestWordsFit) {
     return all;
   };
   EXPECT_EQ(widths(), (std::array<std::uint16_t, 6>{136, 45, 136, 94, 136, 63}));
-  // The columns end where the page does.
+  // The last column ends at the edge of the page's text.
   EXPECT_EQ(row.edges[6] - row.gap, 660U);
-  // With characters 18 wide, five words of nine characters and one of six come
-  // to 1031. The five would have less than the one needs, so all six are equal.
+  // With characters 18 wide, the columns need 1031. If only the five widest
+  // shrank, they would be narrower than the sixth, so all six are equal.
   needs[1] = {.word = 9, .line = 9};
   needs[5] = {.word = 9, .line = 9};
   page.characterWidth = 18;
@@ -181,17 +182,17 @@ TEST(TableColumns, MakesTheColumnsEvenWhereNothingSaysWhatTheirCellsNeed) {
   const std::array<SegmentColumn, 2> needs = {{{.word = 2, .line = 2}, {.word = 10, .line = 21}}};
   const Cell second{.left = 615, .width = 605};
   RowColumns row;
-  // No columns page for the table.
+  // The table has no columns page.
   ASSERT_TRUE(ShareColumns(2, Page(), {}, row));
   EXPECT_FALSE(row.shared);
   EXPECT_EQ(CellAt(row, 1), second);
-  // No width of a character from the setting.
+  // The setting gives no width of a character.
   BlockMeasures noCharacters = Page();
   noCharacters.characterWidth = 0;
   ASSERT_TRUE(ShareColumns(2, noCharacters, needs, row));
   EXPECT_FALSE(row.shared);
   EXPECT_EQ(CellAt(row, 1), second);
-  // More columns than a columns page has room for.
+  // The row has more columns than a columns page can hold.
   BlockMeasures narrow = Page();
   narrow.narrowestColumn = 10;
   constexpr std::uint32_t kMany = bn::epub::kSegmentTableColumns + 1;
@@ -207,7 +208,7 @@ TEST(TableColumns, RefusesColumnsThatWouldBeTooNarrowAndLeavesTheRowAsItWas) {
   const RowColumns was = row;
   EXPECT_FALSE(ShareColumns(0, Page(), {}, row));
   EXPECT_TRUE(row == was);
-  // 123 columns have gaps that take the whole width.
+  // The gaps between 123 columns use the whole width.
   EXPECT_FALSE(ShareColumns(123, Page(), {}, row));
   EXPECT_TRUE(row == was);
   // Three even columns of 400 are narrower than 500.
@@ -215,8 +216,8 @@ TEST(TableColumns, RefusesColumnsThatWouldBeTooNarrowAndLeavesTheRowAsItWas) {
   wide.narrowestColumn = 500;
   EXPECT_FALSE(ShareColumns(3, wide, {}, row));
   EXPECT_TRUE(row == was);
-  // The same where the cells' needs are known and the narrowest widths do not
-  // fit, though the words need far less.
+  // ShareColumns() also returns false if the needs are known, even though the
+  // words need far less than the least width of a column.
   const std::array<SegmentColumn, 3> needs = {{{.word = 2, .line = 2}, {.word = 2, .line = 2}, {.word = 2, .line = 2}}};
   EXPECT_FALSE(ShareColumns(3, wide, needs, row));
   EXPECT_TRUE(row == was);
@@ -236,13 +237,13 @@ TEST(TableColumns, PutsACellFurtherOverThanTheLastColumnInTheLastAndKeepsASpanWi
   ASSERT_TRUE(ShareColumns(3, Page(), {}, row));
   EXPECT_EQ(PlaceCell(row, InColumn(5), Page()).column, 2U);
   EXPECT_EQ(CellAt(row, 5), (Cell{.left = 820, .width = 400}));
-  // Two columns and the gap between them, of the five that the cell spans.
+  // The cell spans five columns, and the row has only two from there on.
   EXPECT_EQ(CellAt(row, 1, 5), (Cell{.left = 410, .width = 810}));
   // A span of 0 is a span of 1.
   EXPECT_EQ(CellAt(row, 1, 0), (Cell{.left = 410, .width = 400}));
 }
 
-// A block on Page() with these margins.
+// Returns the measures of a block with these margins on Page().
 BlockMeasures WithMargins(std::uint16_t left, std::uint16_t right) {
   BlockMeasures block = Page();
   block.left = left;
@@ -269,35 +270,34 @@ TEST(TableColumns, KeepsABlocksMarginsAndIndentInsideItsCell) {
 }
 
 TEST(TableColumns, LeavesAColumnsLongestWordItsWidthWhateverTheMarginsOfItsCells) {
-  // The first column has the 180 that its word of 12 characters needs, and no
-  // more, so its cells have no room for margins. The second has far more than
-  // it needs, so its cells have theirs.
+  // The first column has exactly the 180 that its word of 12 characters needs,
+  // so its cells have no room for margins. The second has room to spare.
   const std::array<SegmentColumn, 2> needs = {{{.word = 12, .line = 12}, {.word = 5, .line = 240}}};
   RowColumns row;
   ASSERT_TRUE(ShareColumns(2, Page(), needs, row));
   const BlockMeasures padded = WithMargins(20, 20);
   EXPECT_EQ(Placed(row, 0, padded), (Cell{.left = 0, .width = 180}));
   EXPECT_EQ(Placed(row, 1, padded), (Cell{.left = 210, .width = 990}));
-  // Margins as wide as the column, and wider, do the same.
+  // Margins as wide as the column, or wider, give the same result.
   EXPECT_EQ(Placed(row, 0, WithMargins(179, 0)), (Cell{.left = 0, .width = 180}));
   EXPECT_EQ(Placed(row, 0, WithMargins(180, 0)), (Cell{.left = 0, .width = 180}));
   EXPECT_EQ(Placed(row, 0, WithMargins(300, 300)), (Cell{.left = 0, .width = 180}));
 }
 
 TEST(TableColumns, SharesWhatAColumnHasBeyondItsLeastBetweenMarginsThatNeedMore) {
-  // Even columns of 605, of which the first needs 505.
+  // The columns are 605 wide, and the first needs 505.
   RowColumns row;
   ASSERT_TRUE(ShareColumns(2, Page(), {}, row));
   row.least[0] = 505;
-  // 90 on the left, and 10 on the right, take all of the 100 there are.
+  // Margins of 90 and 10 fill the 100 that is left.
   EXPECT_EQ(Placed(row, 0, WithMargins(90, 10)), (Cell{.left = 90, .width = 505}));
-  // 180 and 20 are twice as much.
+  // Margins of 180 and 20 need twice as much, and shrink to half.
   EXPECT_EQ(Placed(row, 0, WithMargins(180, 20)), (Cell{.left = 90, .width = 505}));
 }
 
 TEST(TableColumns, GivesTheTextTheWholeCellWhereColumnsAreNarrowerThanTheirWords) {
-  // Words of 60 characters need 900 each, and the page has 1210 for both, so
-  // each has half of that, and margins take nothing more from them.
+  // The words need 900 each, and the page has 1210 for both. Each column
+  // therefore gets 605, and its blocks get no margins.
   const std::array<SegmentColumn, 2> needs = {{{.word = 60, .line = 60}, {.word = 60, .line = 60}}};
   RowColumns row;
   ASSERT_TRUE(ShareColumns(2, Page(), needs, row));
@@ -307,15 +307,15 @@ TEST(TableColumns, GivesTheTextTheWholeCellWhereColumnsAreNarrowerThanTheirWords
 
 TEST(TableColumns, CountsAMarginAroundTheTableOnceForTheRow) {
   // Every cell's block has the margins of the quotation around the table, 100
-  // on each side. The row begins 100 in and ends 100 in, and between two
-  // columns there are two gaps' worth of margin on each side of the gap.
+  // on each side. They count in full at the two ends of the row, and as two
+  // gaps, 20, on a side that faces another column.
   RowColumns row;
   ASSERT_TRUE(ShareColumns(3, Page(), {}, row));
   const BlockMeasures quoted = WithMargins(100, 100);
   EXPECT_EQ(Placed(row, 0, quoted), (Cell{.left = 100, .width = 280}));
   EXPECT_EQ(Placed(row, 1, quoted), (Cell{.left = 430, .width = 360}));
   EXPECT_EQ(Placed(row, 2, quoted), (Cell{.left = 840, .width = 280}));
-  // A cell that spans columns ends where they do.
+  // The first cell spans two columns, and the second cell spans all three.
   EXPECT_EQ(Placed(row, 0, quoted, 2), (Cell{.left = 100, .width = 690}));
   EXPECT_EQ(Placed(row, 0, quoted, 3), (Cell{.left = 100, .width = 1020}));
 }
@@ -331,8 +331,8 @@ TEST(TableColumns, CountsTheMarginsOfARightToLeftRowAtItsOwnEnds) {
 }
 
 TEST(TableColumns, LeavesACellThatSpansColumnsWhatAllOfThemNeed) {
-  // Columns of 400 with 10 between them, of which each needs 390: two of them
-  // and their gap have 20 for margins, and all three have 30.
+  // The columns are 400 wide, and each needs 390. A cell that spans two
+  // therefore has 20 for margins, and a cell that spans all three has 30.
   RowColumns row;
   ASSERT_TRUE(ShareColumns(3, Page(), {}, row));
   row.least.fill(390);

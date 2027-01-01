@@ -15,57 +15,49 @@
 #include "layout/face_setting.h"
 #include "reader/page_drawer.h"
 
-// A page of a chapter drawn as the book viewer draws one (reader/book_viewer.h),
-// for bn-pages --image.
-//
-// The drawing uses the viewer's own code. reader::PageDrawer places the
-// page's glyphs, capitals, markers, rules, lines under text and pictures in
-// a ui::GlyphPanel, reader::PagePictures makes the pictures from the
-// book's EPUB, and the glyph panel hands over the page in strips, as it does
-// to a device's panel. The strips go to a panel that keeps them
-// (image_panel.h).
-
 namespace bn::tools {
 
-// What the page is drawn from. `reader` has the chapter open, and `lines`
-// holds the page's lines as the pager returned them. `fonts` holds the faces
-// that the lines are laid out in, and `setting` and `measure` laid them out.
-// `bundle` is the book's open bundle, and `bundlePath` the path of its file,
-// by which the tool finds the book's EPUB for its pictures
-// (books/page_pictures.h). The page's text is `margin` in from each edge of
-// the panel, and `height` high.
+// What DrawPage() needs to draw a page.
 struct PageSource {
+  // The reader must have the chapter open.
   epub::SegmentReader& reader;
   std::size_t chapter = 0;
+  // The page's lines, as the pager returned them.
   std::span<const layout::ChapterLine> lines;
+  // The objects that laid out the lines, and the faces that they used.
   const draw::FontImage& fonts;
   layout::FaceSetting& setting;
   layout::FaceMeasure& measure;
+  // The book's open bundle, and the path of its file. The EPUB with the book's
+  // pictures must be beside it, with `.epub` in place of `.bundle`.
   epub::Bundle& bundle;
   std::string bundlePath;
+  // The distance of the text from the left and the top edge of the panel, and
+  // the height of the page's text.
   std::uint16_t margin = 0;
   std::uint16_t height = 0;
 };
 
-// A picture on the page, and whether it was shown.
+// A picture of the page.
 struct DrawnPicture {
-  std::uint16_t number = 0;  // In the book.
+  std::uint16_t number = 0;  // The picture's number in the book.
   std::uint16_t width = 0;
   std::uint16_t height = 0;
   bool shown = false;
-  std::string note;  // Why it was not shown, if it was not.
+  std::string note;  // The reason, if `shown` is false.
 };
 
-// The page, drawn.
 struct DrawnPage {
   PanelImage image;
   reader::PageDrawer::LeftOut drawerLeftOut;
   std::vector<DrawnPicture> pictures;
 };
 
-// Draws the page of `source` on `panel`. Returns false, with the reason in
-// `error`, if there was not enough memory or the panel failed. If the
-// chapter cannot be read again, DrawPage() draws the page as far as it read.
+// Draws a page for `bn-pages --image` with the book viewer's own classes, such
+// as reader::PageDrawer and reader::PagePictures (docs/pages.md). Returns false,
+// with the reason in `error`, if there is not enough memory, if it cannot open
+// the bundle's folder, or if the glyph panel fails. If reading the chapter
+// fails, DrawPage() draws the part of the page that it has read.
 bool DrawPage(const PageSource& source, const ImagePanel& panel, DrawnPage& drawn, std::string& error);
 
 }  // namespace bn::tools

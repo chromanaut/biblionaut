@@ -63,7 +63,7 @@ TEST(LineDigest, DistinguishesLinesThatDifferInAnyWay) {
   changed.spaces = 5;
   EXPECT_NE(checksumOf(changed), plain);
 
-  // And by their order.
+  // The order of the lines also changes the checksum.
   LineDigest forwards;
   forwards.Add(base);
   forwards.Add(changed);

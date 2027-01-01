@@ -35,7 +35,7 @@ void MadeUpFace::Measure(std::string_view text, std::uint16_t style, std::span<c
                          std::span<std::uint16_t> widths, std::span<std::uint16_t> hyphens,
                          std::span<std::uint16_t> lineEnds) noexcept {
   std::ranges::fill(hyphens, HyphenWidth(style));
-  // Its characters' widths add up, so a line's end changes nothing.
+  // This face has no kerning or ligatures, so ending a line changes no width.
   std::ranges::fill(lineEnds, std::uint16_t{0});
   bytesMeasured_ += text.size();
   std::size_t from = 0;

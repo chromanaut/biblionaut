@@ -26,16 +26,16 @@ namespace bn::tools {
 
 namespace {
 
-// Records the tracer keeps; nothing reads them.
+// The size of the tracer's buffer. The tool never reads the records.
 constexpr std::size_t kTraceRecords = 64;
-// A face's roles and styles by name, as a preset names them (tools/font).
+// The names of a face's roles and styles, as in a font preset (docs/fonts.md).
 constexpr std::array<std::string_view, 4> kRoleNames = {"serif", "sans", "mono", "fallback"};
 constexpr std::array<std::string_view, 4> kStyleNames = {"regular", "bold", "italic", "bold-italic"};
 constexpr std::uint8_t kStyleBits = draw::kBold | draw::kItalic;
-// The last character of the Basic Multilingual Plane, whose characters are
-// the ones that a glyph can be named by.
+// The last character of the Basic Multilingual Plane, where FindGlyphs() ends
+// its search.
 constexpr std::uint32_t kLastOfThePlane = 0xFFFF;
-// "U+" and up to six digits, and the end.
+// Room for "U+", six digits, and the terminator.
 constexpr std::size_t kCharacterBytes = 9;
 
 class SteadyClock final : public core::Clock {
@@ -55,7 +55,7 @@ class OneTask final : public core::TraceSync {
   std::uint8_t CurrentTask() noexcept override { return 0; }
 };
 
-// The drawer's log lines go nowhere: the tool itself reports what it drew.
+// Discards the drawing code's log lines, because the tool reports what it drew.
 class Discard final : public core::ByteSink {
  public:
   bool Write(std::span<const std::uint8_t> bytes) noexcept override {
@@ -64,8 +64,8 @@ class Discard final : public core::ByteSink {
   }
 };
 
-// A panel that keeps what it is shown. It is never busy: it accepts all of a
-// picture's strips at its first turn, and the picture is then on the panel.
+// A panel that keeps an image in memory. It is never busy: one Tick() copies
+// all of a page's strips.
 class KeepingDisplay final : public core::Display {
  public:
   explicit KeepingDisplay(const ImagePanel& panel)
@@ -113,13 +113,12 @@ class KeepingDisplay final : public core::Display {
   const core::ShowReport& LastShow() const noexcept override { return report_; }
   bool Sleep() noexcept override { return true; }
 
-  // What it shows: each pixel's level, 0 for black to 3 for white.
+  // Returns the level of each pixel, 0 for black to 3 for white.
   const std::vector<std::uint8_t>& Shown() const noexcept { return levels_; }
 
  private:
-  // Copies strip `index` of `picture`, with each pixel at the level the
-  // panel shows it: on a panel of two levels, the darker two of the four
-  // levels become black and the lighter two white.
+  // Copies strip `index` of `picture`. On a panel of two levels, the two darker
+  // levels become black, and the two lighter ones white.
   void Keep(core::PanelPicture& picture, std::size_t index) {
     const core::PanelRect rect = picture.StripRect(index);
     const std::uint32_t levels = picture.Levels();
@@ -156,7 +155,7 @@ class KeepingDisplay final : public core::Display {
 
 }  // namespace
 
-// The parts of a desk, in the order in which each needs those before it.
+// The order of the members matters, because each uses the members before it.
 struct ImageDesk::Parts {
   Parts(const ImagePanel& panel, const draw::FontImage& fonts)
       : imagePanel(panel), display(panel), glyphs(display, clock, fonts) {}
@@ -211,23 +210,21 @@ std::vector<std::uint8_t> PanelPng(const PanelImage& image) {
 
 namespace {
 
-// A glyph of the image that is placed on a page: its face in words, the glyph
-// itself, and the lowest character that the face draws it for, if there is one.
+// A placed glyph that belongs to the fonts image.
 struct KnownGlyph {
-  std::string face;
+  std::string face;  // The role, the style, and the size.
   std::uint32_t size = 0;
   draw::Glyph glyph;
-  std::optional<std::uint32_t> character;
+  std::optional<std::uint32_t> character;  // The lowest character that the face draws as this glyph.
 };
 
-// Which glyph of the image each of `glyphs` is, in order; none for whatever
-// else is placed, and for a glyph whose picture is not in the image.
+// Returns the glyph of the fonts image for each item of `glyphs`, or nothing
+// for an item that is not a glyph, or whose bitmap is not in the image.
 std::vector<std::optional<KnownGlyph>> FindGlyphs(const draw::FontImage& fonts,
                                                   std::span<const ui::GlyphPanel::Placed> glyphs) {
   using Kind = ui::GlyphPanel::Placed::Kind;
-  // Which glyph of which face each picture of the image belongs to, keyed
-  // by where the picture begins in the image, which is what a placed glyph
-  // records of its glyph.
+  // A placed glyph records only where its bitmap is in the image, so the map
+  // finds the face and the glyph by that position.
   struct Known {
     std::size_t face = 0;
     std::uint32_t index = 0;
@@ -242,9 +239,8 @@ std::vector<std::optional<KnownGlyph>> FindGlyphs(const draw::FontImage& fonts,
       }
     }
   }
-  // The page's glyphs that have no character yet, by face, and the lowest
-  // character that each face draws each of them for. The search of a face ends
-  // once each of its glyphs has one.
+  // The glyphs of the page for which the search has not found a character, by
+  // face. The search of a face ends once every glyph has a character.
   std::map<std::size_t, std::set<std::uint32_t>> wanted;
   for (const ui::GlyphPanel::Placed& placed : glyphs) {
     if (const auto found = byPicture.find(placed.picture); placed.kind == Kind::kGlyph && found != byPicture.end()) {
@@ -283,7 +279,7 @@ std::vector<std::optional<KnownGlyph>> FindGlyphs(const draw::FontImage& fonts,
   return known;
 }
 
-// What GlyphNames() calls something placed that is not a glyph of the image.
+// Returns the name of a placed item that is not a glyph of the image.
 std::string NameOfOther(const ui::GlyphPanel::Placed& placed) {
   using Kind = ui::GlyphPanel::Placed::Kind;
   switch (placed.kind) {
@@ -302,7 +298,7 @@ std::string NameOfOther(const ui::GlyphPanel::Placed& placed) {
   return "no glyph of the image";
 }
 
-// A character of the Basic Multilingual Plane in UTF-8.
+// Encodes a character of the Basic Multilingual Plane in UTF-8.
 std::string Utf8(std::uint32_t character) {
   const auto last = [](std::uint32_t bits) { return static_cast<char>(0x80U | (bits & 0x3FU)); };
   if (character < 0x80) {
@@ -314,20 +310,20 @@ std::string Utf8(std::uint32_t character) {
   return {static_cast<char>(0xE0U | (character >> 12U)), last(character >> 6U), last(character)};
 }
 
-// A piece of text, or a rectangle, of a screen.
+// A piece of text or a rectangle of a screen.
 struct Part {
   std::int32_t left = 0;
-  std::int32_t top = 0;  // Of a text, its baseline, and so is `bottom`.
+  std::int32_t top = 0;  // For text, `top` and `bottom` are both the baseline.
   std::int32_t right = 0;
   std::int32_t bottom = 0;
   std::string kind;
   bool text = false;
   std::string words;
-  std::int32_t pen = 0;  // Where a text's next glyph would go.
+  std::int32_t pen = 0;  // For text, the position of the next glyph.
 };
 
-// Adds `glyph`, placed as `placed`, to the piece of text that it continues,
-// the last of `parts`, or begins another with it.
+// Adds a glyph to the last piece of text if the glyph continues it, and
+// otherwise begins another piece.
 void AddGlyph(std::vector<Part>& parts, const ui::GlyphPanel::Placed& placed, const KnownGlyph& known) {
   const std::int32_t pen = placed.x - known.glyph.left;
   const std::int32_t baseline = placed.y + known.glyph.top;
@@ -355,8 +351,8 @@ void AddGlyph(std::vector<Part>& parts, const ui::GlyphPanel::Placed& placed, co
                    .pen = next});
 }
 
-// Adds a piece of a rectangle, and joins it to the pieces before it that it
-// makes a larger rectangle with.
+// Adds a piece of a rectangle. Then joins the last two pieces for as long as
+// the two together form a rectangle.
 void AddArea(std::vector<Part>& parts, const ui::GlyphPanel::Placed& placed) {
   parts.push_back({.left = placed.x,
                    .top = placed.y,

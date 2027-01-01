@@ -9,7 +9,7 @@ namespace bn::layout {
 
 namespace {
 
-// Puts numbers into bytes one after another, little-endian.
+// Writes numbers one after another, in little-endian order.
 class Packed final {
  public:
   explicit Packed(std::span<std::uint8_t> bytes) noexcept : bytes_(bytes) {}

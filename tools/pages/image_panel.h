@@ -12,17 +12,12 @@
 #include "draw/font.h"
 #include "ui/glyph_panel.h"
 
-// The panel that bn-pages --image draws on: a panel as large as a device's,
-// in the orientation for reading a book, that keeps what it receives and
-// shows it as the device's panel would, in four levels, or in two where the
-// device's panel has two. The code that draws a page of a book
-// (page_image.h) and the code that draws a screen (screen_image.h) share it.
+// bn-pages uses this file to draw a page of a book (page_image.h) and a screen
+// (screen_image.h) as a device's panel would show them.
 
 namespace bn::tools {
 
-// Where a page is drawn: a panel of the size of a device's, in the
-// orientation for reading a book, that shows as many levels as the device's
-// panel does.
+// A device's panel in the orientation for reading a book.
 struct ImagePanel {
   std::uint16_t width = 0;
   std::uint16_t height = 0;
@@ -30,24 +25,21 @@ struct ImagePanel {
   std::uint16_t cornerRadius = 0;
 };
 
-// What the panel shows, and the list that the glyph panel made it from.
+// The content of a panel, and the glyph panel's list of what it drew there.
 struct PanelImage {
   ImagePanel panel;
-  // Each pixel's level as the panel shows it, one byte per pixel from 0 for
-  // black to 3 for white, row after row.
+  // One byte for each pixel, in rows: 0 for black to 3 for white.
   std::vector<std::uint8_t> levels;
-  // What is placed on the page, as the glyph panel lists it, and how much
-  // had no room in its list.
   std::vector<ui::GlyphPanel::Placed> glyphs;
+  // The number of items that did not fit in the glyph panel's list.
   std::size_t glyphsLeftOut = 0;
 };
 
-// A glyph panel over such a panel, and what else the reader's drawing code
-// needs to run in a tool: a clock, and a stream for its log lines, which go
-// nowhere.
+// What the firmware's drawing code needs to run in a tool: a glyph panel that
+// draws to memory, a clock, and a stream that discards its log lines.
 class ImageDesk {
  public:
-  // `fonts` holds the faces of the glyphs, and outlives the desk.
+  // `fonts` holds the faces of the glyphs, and must outlast this object.
   ImageDesk(const ImagePanel& panel, const draw::FontImage& fonts);
   ~ImageDesk();
   ImageDesk(const ImageDesk&) = delete;
@@ -60,8 +52,8 @@ class ImageDesk {
   core::TraceStream& Stream();
   ui::GlyphPanel& Glyphs();
 
-  // Shows on the panel what the glyph panel lists. Returns false, with the
-  // reason in `error`, if the glyph panel failed.
+  // Draws what the glyph panel lists, and copies the result to `image`. Returns
+  // false, with the reason in `error`, if the glyph panel failed.
   bool Show(PanelImage& image, std::string& error);
 
  private:
@@ -69,38 +61,25 @@ class ImageDesk {
   std::unique_ptr<Parts> parts_;
 };
 
-// The image as the bytes of a PNG file: gray, two bits a pixel.
+// Returns the bytes of a grayscale PNG file with two bits for each pixel.
 std::vector<std::uint8_t> PanelPng(const PanelImage& image);
 
-// Names each placed glyph in words, in the order the glyphs were placed: the
-// face of `fonts` that its picture belongs to, by its role, style and size,
-// followed by the character that the face draws the glyph for, as U+ and the
-// character's number. A glyph that stands for no character of the Basic
-// Multilingual Plane in its face, such as a ligature, gets # and its number
-// among the face's glyphs instead. A glyph whose picture a separate source
-// supplied (ui/glyph_panel.h, GlyphSource) gets `stored`. A bitmap, such as a
-// drop cap's, gets `bitmap`, a piece of a rectangle of ink gets `ink` and its
-// level from 1 to 3, and a piece of an inverted rectangle gets `inverted`. A
-// picture that two of the image's glyphs share is named as the first of them,
-// and where a face draws several characters as one glyph, the name is that of
-// the lowest of them.
+// Returns a name for each placed item, in the order of `glyphs`. docs/pages.md
+// lists the forms of the names (Drawing a page).
+//
+// If several characters share a glyph, the name has the lowest of them. If
+// several glyphs of the fonts image share a bitmap, the name is that of the
+// first.
 std::vector<std::string> GlyphNames(const draw::FontImage& fonts, std::span<const ui::GlyphPanel::Placed> glyphs);
 
-// Describes what is placed on a screen in a line for each piece of text and
-// each rectangle, from the top of the page down, whatever order they were placed
-// in:
+// Describes a screen with a line for each piece of text and each rectangle,
+// sorted from the top of the page down. docs/pages.md describes the lines
+// (Drawing a screen).
 //
-//   text LEFT BASELINE RIGHT FACE |WORDS
-//   area LEFT TOP RIGHT BOTTOM ink LEVEL
-//
-// in the page's pixels, up to but not including RIGHT and BOTTOM. LEFT and
-// RIGHT of a text are the edges of its ink, and FACE is its face as
-// GlyphNames() names it. A piece of text is a run of glyphs of one face, placed
-// one after another on one baseline with no gap wider than the text is high; a
-// gap that no kerning makes is a space. The glyph panel lists a rectangle in
-// pieces of at most 255 pixels a side, which this function joins again. An
-// inverted rectangle has `inverted` in place of its ink, and a picture from
-// another source than the image has what GlyphNames() calls it.
+// A gap between two glyphs that is wider than an eighth of the text size counts
+// as a space, and a gap wider than the text size begins another piece. The
+// glyph panel lists a rectangle in pieces of at most 255 by 255 pixels, and
+// this function joins them.
 std::vector<std::string> PlacedParts(const draw::FontImage& fonts, std::span<const ui::GlyphPanel::Placed> glyphs);
 
 }  // namespace bn::tools

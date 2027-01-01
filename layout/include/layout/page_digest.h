@@ -5,31 +5,29 @@
 
 #include "layout/chapter_lines.h"
 
-// A checksum of pages, as the chapter pager returns them, so that a device's
-// pages can be shown to match the desktop's without either side keeping all
-// of them. `bn-pages figures` prints it, and so does the device check for
-// pages.
-//
-// Each page adds to a CRC-32 (core/checksum.h), in little-endian order. It
-// first adds 29 bytes for the page: the number of its chapter, the block and
-// the character that its first line begins at, the same for the line after
-// its last line, how far down its lines reach and how many lines it has (4
-// bytes each), and a byte of flags (1 if it was filled down, 2 if it was cut
-// short). It then adds 28 bytes for each of its lines: the line's block, the
-// characters that it begins and ends at, its width and where it stands on
-// the page (4 bytes each), its height, the space that belongs above it and
-// how many spaces between words it has (2 bytes each), its flags (the
-// kLine... bits), and how many lines beside a drop cap there are from it
-// down (1 byte each). Only for a line in a row of a table laid out side by
-// side, it adds 4 more bytes: where the line's cell begins and how wide it
-// is (2 bytes each). Only for a line with an indentation, it adds how far in
-// the line's text begins (2 bytes).
-
 namespace bn::layout {
 
+// A checksum of the pages that the chapter pager returns. Compare a device's
+// checksum with the desktop's to find out whether both lay out the same pages.
+// `bn-pages figures` and the pages check print it (docs/pages-check.md).
+//
+// Each page adds these values to a CRC-32 (core/checksum.h), in little-endian
+// order. First, 29 bytes for the page:
+//
+//   - the chapter's number, `first.block`, `first.into`, `next.block`,
+//     `next.into`, `height`, and the number of lines (4 bytes each);
+//   - flags (1 byte): 1 for `filledDown`, and 2 for `cutShort`.
+//
+// Then, for each ChapterLine:
+//
+//   - `block`, `begin`, `end`, `width`, and `top` (4 bytes each);
+//   - `height`, `gap`, and `spaces` (2 bytes each);
+//   - `flags` and `beside` (1 byte each);
+//   - `left` and `room` (2 bytes each), only if `room` is not 0;
+//   - `indent` (2 bytes), only if it is not 0.
 class PageDigest final {
  public:
-  // Adds a page found in the chapter with that number, and its lines.
+  // Adds a page of chapter number `chapter`, and its lines.
   void Add(std::uint32_t chapter, const ChapterPage& page, std::span<const ChapterLine> lines) noexcept;
 
   std::uint32_t Checksum() const noexcept { return crc_; }

@@ -74,6 +74,7 @@ Lists nest at most `Menu::kMostDepth` deep, and an item that would open a deeper
 | Back, in the title bar | Goes up a list, as back does |
 | Previous or Next, at the foot | Shows that page of the list, and marks its first item |
 | The detail of the title bar | The screen decides (`MenuChooseDetail()`) |
+| The switch of an item that also opens a list or a page | Marks the item and toggles its setting (`MenuSource::MenuToggle()`) |
 | A tab, or the detail of a heading | Nothing in the menu. The screen acts on it |
 
 Each tap names the list that the drawer drew.
@@ -171,6 +172,7 @@ From the top of the page down, a list has these parts:
 - **Rows**, one for each item.
   A row has a label, and can have a second and a third line, a value at its right, a picture, and a bar that shows a percentage.
   If the item opens a list or a page, the row ends with `›`.
+  If the item toggles a setting, the row ends with a [switch](page-parts.md#rows) that shows whether the setting is on.
   The marked row has an outline, and the label of the current option is bold.
   The drawer indents a nested item by at most `kMostIndent` levels, so that the item still has room for its text.
 - **Headings**, each over the first row of a group (`MenuItem::heading`).

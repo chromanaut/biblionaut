@@ -1,5 +1,5 @@
 screen list-first --device a4 --margin 8 --size 30
-image screen-list-first-a4.png: 552x768, a4, margin 8, 4 levels: glyphs 108, checksum bc53769a
+image screen-list-first-a4.png: 552x768, a4, margin 8, 4 levels: glyphs 108, checksum c4935bc3
 text 23 41 526 sans bold 30 |Every kind of row that a li…
 area 0 64 552 67 ink 3
 area 0 65 552 68 ink 3
@@ -21,7 +21,7 @@ area 0 569 552 571 ink 1
 text 26 622 104 sans regular 26 |Plain 6
 area 0 653 552 655 ink 1
 area 0 685 552 687 ink 3
-text 244 738 310 sans regular 26 |1 of 2
+text 244 738 310 sans regular 26 |1 of 3
 text 459 738 529 sans regular 26 |Next ›
 tap 0 67 552 151 item 0
 tap 0 151 552 235 item 1

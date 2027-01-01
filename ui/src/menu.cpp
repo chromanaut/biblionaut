@@ -167,6 +167,12 @@ Menu::Result Menu::Tap(MenuTap tap) noexcept {
       const Result result = ActOnMark();
       return result == Result::kNothing && tap.index != was ? Result::kMoved : result;
     }
+    case MenuTap::Kind::kSwitch:
+      if (tap.index >= count) {
+        return Result::kNothing;
+      }
+      level.mark = tap.index;
+      return Follow(source_.MenuToggle(level.list, tap.index));
     case MenuTap::Kind::kBack:
       return Up() ? Result::kClosed : Result::kLeft;
     case MenuTap::Kind::kTitleDetail:

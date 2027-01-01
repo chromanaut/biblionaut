@@ -1,5 +1,5 @@
 screen list-middle --device metalio4 --margin 8 --size 30
-image screen-list-middle-metalio4.png: 480x800, metalio4, margin 8, 4 levels: glyphs 284, checksum 04522c2b
+image screen-list-middle-metalio4.png: 480x800, metalio4, margin 8, 4 levels: glyphs 296, checksum c2e62949
 text 20 35 82 sans regular 22 |‹ Back
 text 112 35 447 sans bold 26 |Every kind of row th…
 area 20 39 82 41 ink 3
@@ -17,22 +17,31 @@ text 416 194 460 sans regular 22 |42%
 text 21 209 395 sans italic 22 |The second, in italics, runs as far a…
 area 0 226 480 229 ink 3
 area 0 227 480 229 ink 1
+area 385 229 387 313 ink 1
+area 415 260 460 282 ink 3
+area 442 264 456 278 inverted
 text 22 280 261 sans regular 22 |Room for a second line
-text 415 280 460 sans regular 22 |New
+text 312 280 357 sans regular 22 |New
+text 364 280 370 sans regular 22 |›
 area 0 313 480 315 ink 1
-text 21 353 384 sans bold 22 |In force, too long to fit b…
-text 403 359 460 sans regular 22 |Value
+area 415 339 460 341 ink 3
+area 415 339 417 361 ink 3
+area 458 339 460 361 ink 3
+area 419 343 433 357 ink 3
+text 21 359 149 sans regular 22 |Switched oﬀ
+area 415 359 460 361 ink 3
 area 0 385 480 387 ink 1
-text 20 431 457 sans regular 22 |Too long to ﬁt in a row that has no value…
+text 21 425 384 sans bold 22 |In force, too long to fit b…
+text 403 431 460 sans regular 22 |Value
 area 0 457 480 459 ink 1
-text 37 503 166 sans regular 22 |Nested once
-text 185 503 447 sans regular 22 |A value too long for the…
-text 454 503 460 sans regular 22 |›
+text 20 503 457 sans regular 22 |Too long to ﬁt in a row that has no value…
 area 0 529 480 531 ink 1
-text 97 567 250 sans regular 22 |Nested deeper
-text 437 567 460 sans regular 22 |12
-area 0 585 480 587 ink 1
-text 22 631 102 sans regular 22 |Plain 16
+text 37 575 166 sans regular 22 |Nested once
+text 185 575 447 sans regular 22 |A value too long for the…
+text 454 575 460 sans regular 22 |›
+area 0 601 480 603 ink 1
+text 97 639 250 sans regular 22 |Nested deeper
+text 437 639 460 sans regular 22 |12
 area 0 657 480 659 ink 1
 area 0 728 480 730 ink 3
 text 20 774 121 sans regular 22 |‹ Previous
@@ -41,11 +50,12 @@ text 401 774 460 sans regular 22 |Next ›
 tap 0 0 240 57 back
 tap 0 57 480 143 item 9
 tap 0 143 480 229 item 10
-tap 0 229 480 315 item 11
+tap 0 229 385 315 item 11
+tap 385 229 480 315 switch, item 11
 tap 0 315 480 387 item 12
 tap 0 387 480 459 item 13
 tap 0 459 480 531 item 14
-tap 0 531 480 587 item 15
-tap 0 587 480 659 item 16
+tap 0 531 480 603 item 15
+tap 0 603 480 659 item 16
 tap 0 728 240 800 previous, item 0
 tap 240 728 480 800 next, item 17

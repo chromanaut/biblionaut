@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -93,6 +94,9 @@ class SettingsScreen final : public bn::ui::MenuSource {
     }
     return rows;
   }
+  // Returns the state of the switch in row `index` of kSettings, or no value if
+  // the row has no switch.
+  std::optional<bool> Switch(std::size_t index) const { return settings.TextAt(DeviceMenu::kSettings, index).switchOn; }
   std::vector<std::string> Lines() const { return bn::test::TextLines(sink.received); }
   bn::reader::ReaderSettings Kept() const {
     bn::reader::ReaderSettings result;
@@ -119,11 +123,11 @@ TEST(DeviceMenu, HasARowForEachSettingThatTheDeviceHas) {
   screen.light.level = LightAt(40);
   screen.device.UseLight(&screen.light);
   EXPECT_TRUE(screen.settings.SyncLight());
-  EXPECT_EQ(screen.Rows(), (std::vector<std::string>{"Sleep screen / The book's cover", "Light / 40", "Turn light off",
-                                                     "Vibration / On"}));
+  EXPECT_EQ(screen.Rows(),
+            (std::vector<std::string>{"Sleep screen / The book's cover", "Light / 40", "Vibration / On"}));
   screen.device.UseHaptics(nullptr);
-  EXPECT_EQ(screen.Rows().back(), "Turn light off");
-  EXPECT_EQ(screen.settings.Count(DeviceMenu::kSettings), 3U);
+  EXPECT_EQ(screen.Rows().back(), "Light / 40");
+  EXPECT_EQ(screen.settings.Count(DeviceMenu::kSettings), 2U);
 }
 
 TEST(DeviceMenu, NumbersItsListsApartFromThoseOfAScreen) {
@@ -242,6 +246,33 @@ TEST(DeviceMenu, ShowsAnAdjustmentAtOnceAndKeepsItOnceTheReaderHasLeftIt) {
             (std::vector<std::string>{"book: light set to 70 by a finger", "book: warmth set to 80 by a finger"}));
 }
 
+TEST(DeviceMenu, TogglesTheLightWithTheSwitchInItsRowAndNothingInAnyOtherRow) {
+  SettingsScreen screen;
+  screen.light.level = LightAt(50);
+  screen.device.UseLight(&screen.light);
+  screen.device.UseHaptics(&screen.haptics);
+  screen.Open();
+  EXPECT_TRUE(screen.settings.Toggle(DeviceMenu::kSettings, 1));
+  EXPECT_EQ(screen.light.level, 0);
+  EXPECT_EQ(screen.Rows()[1], "Light");
+  EXPECT_EQ(screen.Switch(1), false);
+  EXPECT_FALSE(screen.settings.SyncLight()) << "Toggle() has already updated the rows";
+  EXPECT_EQ(screen.Kept().lightOn, false);
+  EXPECT_TRUE(screen.settings.Toggle(DeviceMenu::kSettings, 1));
+  EXPECT_EQ(screen.light.level, LightAt(50));
+  EXPECT_EQ(screen.Rows()[1], "Light / 50");
+  EXPECT_EQ(screen.Switch(1), true);
+
+  // Sleep screen, Vibration, and an index past the end have no switch.
+  for (const std::size_t index : {0U, 2U, 3U}) {
+    EXPECT_EQ(screen.Switch(index), std::nullopt) << index;
+    EXPECT_FALSE(screen.settings.Toggle(DeviceMenu::kSettings, index)) << index;
+  }
+  EXPECT_FALSE(screen.settings.Toggle(DeviceMenu::kVibration, 1));
+  EXPECT_EQ(screen.light.level, LightAt(50));
+  EXPECT_TRUE(screen.device.Vibration());
+}
+
 TEST(DeviceMenu, FollowsAKeyThatSwitchesTheLightInItsRowsAndOnItsPage) {
   SettingsScreen screen;
   screen.light.level = LightAt(50);
@@ -251,13 +282,12 @@ TEST(DeviceMenu, FollowsAKeyThatSwitchesTheLightInItsRowsAndOnItsPage) {
   static_cast<void>(screen.light.Toggle());
   EXPECT_TRUE(screen.settings.SyncLight());
   EXPECT_FALSE(screen.settings.SyncLight());
-  EXPECT_EQ(screen.Rows()[1], "Light / 0");
-  EXPECT_EQ(screen.Rows()[2], "Turn light on");
-
-  // The row also switches the light, and closes the menu.
-  EXPECT_EQ(screen.settings.Choose(DeviceMenu::kSettings, 2), MenuAfter::kClose);
-  EXPECT_EQ(screen.light.level, LightAt(50));
+  EXPECT_EQ(screen.Rows()[1], "Light");
+  EXPECT_EQ(screen.Switch(1), false);
+  static_cast<void>(screen.light.Toggle());
   EXPECT_TRUE(screen.settings.SyncLight());
+  EXPECT_EQ(screen.Rows()[1], "Light / 50");
+  EXPECT_EQ(screen.Switch(1), true);
 
   ASSERT_EQ(screen.settings.Choose(DeviceMenu::kSettings, 1), MenuAfter::kStay);
   EXPECT_EQ(screen.settings.LightAt(), 50);

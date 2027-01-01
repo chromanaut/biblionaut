@@ -333,7 +333,7 @@ The mark is the outline of the item that Select acts on ([Menus](menus.md)).
 | `menu-end` | The [end of a book](book-menu.md#the-end-of-a-book) with a long title |
 | `menu-light` | The front light's page, on a device that has one |
 | `list-first` | The first page of a made-up [list](menus.md), with plain rows |
-| `list-middle` | A page in the middle of a list, with values, second lines, nested rows, and labels that are too long |
+| `list-middle` | A page in the middle of a list, with values, switches, second lines, nested rows, and labels that are too long |
 | `list-full`, `list-last` | A list that fills its only page, and the last page of a list with one row more |
 | `list-group` | A page that begins inside a group of rows and repeats its heading |
 | `tabs-list`, `tabs-only` | Lists with headings under tabs, with a title bar and without one |

@@ -238,6 +238,8 @@ void FindMenuTaps(const Drawing& drawing, const On& on) {
         return "detail, item " + std::to_string(tap.index);
       case ui::MenuTap::Kind::kTitleDetail:
         return "title detail";
+      case ui::MenuTap::Kind::kSwitch:
+        return "switch, item " + std::to_string(tap.index);
     }
     return {};
   });
@@ -558,6 +560,7 @@ struct ListRow {
   std::string_view second = "";
   std::string_view value = "";
   bool opens = false;
+  std::optional<bool> switchOn = std::nullopt;
   std::size_t indent = 0;
   bool italic = false;
 };
@@ -566,22 +569,23 @@ constexpr ui::MenuItem kTwoLines{.second = true};
 constexpr ui::MenuItem kFigure{.figure = true};
 constexpr ui::MenuItem kInForce{.kind = ui::MenuItem::Kind::kOption, .current = true};
 // Rows for most of what a row can show: a value, a mark at the end of a row
-// that opens something, and a second line, which can be upright, italic, or
-// empty. Some labels and values are too long for the space that they have. One
-// row is the option in force. Two rows are nested, one of them deeper than the
-// drawer indents. The last row is a figure, which is not as high as the other
-// rows on a touch screen. No row has a third line, a bar, or a picture:
-// DrawLibrary() draws those.
+// that opens something, a switch that is on or off, and a second line, which can
+// be upright, italic, or empty. Some labels and values are too long for the space
+// that they have. One row is the option in force. Two rows are nested, one of
+// them deeper than the drawer indents. The last row is a figure, which is not as
+// high as the other rows on a touch screen. No row has a third line, a bar, or a
+// picture: DrawLibrary() draws those.
 //
 // The rows must fit on one page of each device that the desktop simulates.
-constexpr std::array<ListRow, 7> kEveryRow = {
+constexpr std::array<ListRow, 8> kEveryRow = {
     ListRow{.item = kTwoLines, .label = "Two lines", .second = "The second", .value = "Value", .opens = true},
     ListRow{.item = kTwoLines,
             .label = "Two lines, and both of them too long for the row",
             .second = "The second, in italics, runs as far as the value beside it",
             .value = "42%",
             .italic = true},
-    ListRow{.item = kTwoLines, .label = "Room for a second line", .value = "New"},
+    ListRow{.item = kTwoLines, .label = "Room for a second line", .value = "New", .opens = true, .switchOn = true},
+    ListRow{.item = kOneLine, .label = "Switched off", .switchOn = false},
     ListRow{.item = kInForce, .label = "In force, too long to fit before its value", .value = "Value"},
     ListRow{.item = kOneLine, .label = "Too long to fit in a row that has no value at its right"},
     ListRow{.item = kOneLine,
@@ -615,6 +619,7 @@ class EveryRow final : public ui::MenuSource {
             .second = std::string(row.second),
             .value = std::string(row.value),
             .opens = row.opens,
+            .switchOn = row.switchOn,
             .indent = row.indent,
             .secondItalic = row.italic};
   }

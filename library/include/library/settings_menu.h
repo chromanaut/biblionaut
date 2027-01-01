@@ -99,6 +99,7 @@ class SettingsMenu final : private ui::ControlMenuSource {
   std::string_view MenuLeave(std::uint16_t list) const override;
   std::string_view MenuVerb(std::uint16_t list) const override;
   ui::MenuAfter MenuChoose(std::uint16_t list, std::size_t index) override;
+  ui::MenuAfter MenuToggle(std::uint16_t list, std::size_t index) override;
   std::string PageTitle(std::uint16_t /*page*/) const override { return std::string(DeviceMenu::kLightTitle); }
   ui::MenuText PageTextAt(std::uint16_t /*page*/, std::size_t row) const override { return device_.LightText(row); }
   void PageDid(std::uint16_t page, const ui::ControlSession::Done& done) override;

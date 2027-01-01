@@ -37,7 +37,7 @@ A screen has a [menu with pages of controls](controls.md#a-menu-with-pages-of-co
   Only **Set clock** writes the time to the clock chip.
   `DeviceSettings` passes the new time to the book viewer, which uses it for [daily reading](reading-stats.md#daily-reading).
 - **The light's page.**
-  The Light row opens a [page of controls](controls.md#a-page-of-controls-on-a-screen).
+  The Light row opens a [page of controls](controls.md#a-page-of-controls-on-a-screen), and its switch calls `Toggle()`.
   The screen receives each change there in `ControlMenuSource::PageDid()`, and passes it to `SetLight()`.
   The light follows the reader's finger, but `DeviceSettings` keeps the new position only when the finger lifts.
 - **The key for the light.**

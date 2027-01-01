@@ -80,6 +80,12 @@ class FakeSource final : public bn::ui::MenuSource {
     return after;
   }
 
+  MenuAfter MenuToggle(std::uint16_t list, std::size_t index) override {
+    toggled.push_back(lists[list][index].label);
+    return after;
+  }
+
+  std::vector<std::string> toggled;
   bool singleLine = false;
   bool allSecond = false;
   bool repeatsHeadings = false;
@@ -383,6 +389,33 @@ TEST(Menu, LeavesATapOnATabOrOnAHeadingsDetailToItsScreen) {
   EXPECT_EQ(menu.Mark(), 2U);
   EXPECT_EQ(menu.Depth(), 1U);
   EXPECT_TRUE(source.chosen.empty());
+}
+
+TEST(Menu, TogglesAnItemInsteadOfChoosingItAtATapOnItsSwitch) {
+  FakeSource source;
+  Menu menu(source);
+  menu.Open(FakeSource::kTop);
+  source.after = MenuAfter::kStay;
+  // Font opens a list, but a tap on Font's switch does not open it.
+  EXPECT_EQ(menu.Tap(TapOn(menu, MenuTap::Kind::kSwitch, 0)), Result::kChosen);
+  EXPECT_EQ(menu.Depth(), 1U);
+  EXPECT_EQ(menu.Tap(TapOn(menu, MenuTap::Kind::kSwitch, 2)), Result::kChosen);
+  EXPECT_EQ(menu.Mark(), 2U);
+  EXPECT_EQ(source.toggled, (std::vector<std::string>{"Font", "Screenshot"}));
+  EXPECT_TRUE(source.chosen.empty());
+
+  // The menu ignores an index past the end, and a tap on a list that is no longer
+  // open.
+  EXPECT_EQ(menu.Tap(TapOn(menu, MenuTap::Kind::kSwitch, 4)), Result::kNothing);
+  MenuTap stale = TapOn(menu, MenuTap::Kind::kSwitch, 0);
+  stale.list = FakeSource::kFont;
+  EXPECT_EQ(menu.Tap(stale), Result::kNothing);
+  EXPECT_EQ(menu.Mark(), 2U);
+  EXPECT_EQ(source.toggled.size(), 2U);
+
+  source.after = MenuAfter::kClose;
+  EXPECT_EQ(menu.Tap(TapOn(menu, MenuTap::Kind::kSwitch, 1)), Result::kClosed);
+  EXPECT_FALSE(menu.IsOpen());
 }
 
 TEST(Menu, MovesTheMarkAroundTheListInEitherDirection) {

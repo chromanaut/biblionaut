@@ -706,10 +706,10 @@ def main() -> int:
                f"the touches on a T5 landed as {touched}")
         expect(any(line.startswith("book: menu: Menu, ") for line in touch_lines),
                f"a swipe down did not open the menu: {touch_lines}")
-        # The T5 adds Light, its toggle, and Sleep to the X4's items, and has
-        # Library in the title bar instead of in a row.
-        expect(any(line.startswith("book: menu: Menu, 7 items, ") for line in touch_lines),
-               f"the T5 menu did not list Light, its toggle, and Sleep: {touch_lines}")
+        # The T5 adds Light and Sleep to the X4's items, and has Library in the
+        # title bar instead of in a row.
+        expect(any(line.startswith("book: menu: Menu, 6 items, ") for line in touch_lines),
+               f"the T5 menu did not list Light and Sleep: {touch_lines}")
         expect(touch_lines.count("book: the menu is closed") == 2,
                f"touches on Back and on Library did not close the menu: {touch_lines}")
         expect(len(in_library) >= 1, f"a touch on Library did not open the library: {touch_lines}")
@@ -727,7 +727,7 @@ def main() -> int:
             asleep = [i for i, line in enumerate(lines) if line.startswith("book: asleep, the screen shows ")]
             if asleep and len(pages_said(lines[:asleep[0]])) >= 2 and pages_said(lines[asleep[0]:]):
                 break
-        expect(any(line.startswith("book: menu: Menu, 8 items, ") for line in lines),
+        expect(any(line.startswith("book: menu: Menu, 7 items, ") for line in lines),
                f"the T5 menu did not add Daily reading with a set clock: {lines}")
         expect(len(asleep) == 1 and lines.count("power: the reader chose Sleep") == 1,
                f"the T5 did not sleep from its menu: {lines}")

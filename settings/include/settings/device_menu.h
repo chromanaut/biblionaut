@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -19,10 +20,9 @@ namespace bn::reader {
 // settings in a menu):
 //
 //   Sleep screen      a list of the three sleep screens
-//   Light             if the device has a front light: a page with a slider for
-//                     its brightness, and a second slider for its warmth if
-//                     it has two colors
-//   Turn light on     if the device has a front light: switches it on or off
+//   Light             if the device has a front light: a switch that toggles it,
+//                     and a page with a slider for its brightness. If the light
+//                     has two colors, the page also has a slider for its warmth
 //   Vibration         if the device has a vibration motor: a list of on and off
 //   Date and time     if the device has a clock: a list to set the local time
 //
@@ -69,6 +69,9 @@ class DeviceMenu final {
   std::string_view Verb(std::uint16_t list, std::size_t mark) const noexcept;
   // Applies a choice. Light opens its page. Only Set clock writes the time.
   ui::MenuAfter Choose(std::uint16_t list, std::size_t index) noexcept;
+  // Toggles the setting of an item that has a switch. Only Light has a switch.
+  // For any other item, changes nothing and returns false.
+  bool Toggle(std::uint16_t list, std::size_t index) noexcept;
 
   // Returns whether the light's page is open. The next three functions apply
   // only while it is: they return the text of a row, and the positions of the
@@ -90,7 +93,9 @@ class DeviceMenu final {
   bool SyncLight() noexcept;
 
  private:
-  enum class Setting : std::uint8_t { kSleepScreen, kLight, kToggleLight, kVibration, kClock };
+  enum class Setting : std::uint8_t { kSleepScreen, kLight, kVibration, kClock };
+  // The settings in the order of their rows. A device may lack some of them.
+  static constexpr std::array kInOrder = {Setting::kSleepScreen, Setting::kLight, Setting::kVibration, Setting::kClock};
   enum LightRow : std::uint8_t { kBrightnessRow, kWarmthRow, kLightRows };
   // Counts only the settings that the device has.
   Setting SettingAt(std::size_t index) const noexcept;

@@ -237,7 +237,6 @@ The book viewer's menu also has the device's settings, except Date and time, so 
 `reader::SettingsMenu` (`library/settings_menu.h`) holds the menu, which the desktop tool draws too ([Drawing a screen](pages.md#drawing-a-screen)).
 
 A setting applies immediately, and the screen stays open.
-Switching the light closes the book's menu, but here it changes only the row.
 
 The screen writes a choice to the card while the panel refreshes, so that the reader does not wait for the write.
 On the light's page, where a slider passes through many values, it waits until the reader leaves the page.

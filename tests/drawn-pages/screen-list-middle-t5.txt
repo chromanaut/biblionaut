@@ -1,5 +1,5 @@
 screen list-middle --device t5 --margin 8 --size 30
-image screen-list-middle-t5.png: 540x960, t5, margin 8, 4 levels: glyphs 299, checksum c7b914c7
+image screen-list-middle-t5.png: 540x960, t5, margin 8, 4 levels: glyphs 311, checksum aa1d647b
 text 24 41 97 sans regular 26 |‹ Back
 text 132 41 509 sans bold 30 |Every kind of row th…
 area 23 45 97 47 ink 3
@@ -17,22 +17,31 @@ text 467 226 517 sans regular 26 |42%
 text 24 244 440 sans italic 26 |The second, in italics, runs as far…
 area 0 264 540 267 ink 3
 area 0 265 540 267 ink 1
+area 430 267 432 365 ink 1
+area 465 302 517 328 ink 3
+area 495 306 513 324 inverted
 text 25 326 305 sans regular 26 |Room for a second line
-text 464 326 517 sans regular 26 |New
+text 344 326 397 sans regular 26 |New
+text 406 326 413 sans regular 26 |›
 area 0 365 540 367 ink 1
-text 24 411 422 sans bold 26 |In force, too long to fi…
-text 450 418 517 sans regular 26 |Value
+area 465 394 517 396 ink 3
+area 465 394 467 420 ink 3
+area 515 394 517 420 ink 3
+area 469 398 487 416 ink 3
+text 24 418 175 sans regular 26 |Switched oﬀ
+area 465 418 517 420 ink 3
 area 0 449 540 451 ink 1
-text 23 502 515 sans regular 26 |Too long to ﬁt in a row that has no valu…
+text 24 495 422 sans bold 26 |In force, too long to fi…
+text 450 502 517 sans regular 26 |Value
 area 0 533 540 535 ink 1
-text 42 586 193 sans regular 26 |Nested once
-text 224 586 501 sans regular 26 |A value too long for t…
-text 510 586 517 sans regular 26 |›
+text 23 586 515 sans regular 26 |Too long to ﬁt in a row that has no valu…
 area 0 617 540 619 ink 1
-text 110 661 291 sans regular 26 |Nested deeper
-text 490 661 517 sans regular 26 |12
-area 0 682 540 684 ink 1
-text 26 735 119 sans regular 26 |Plain 16
+text 42 670 193 sans regular 26 |Nested once
+text 224 670 501 sans regular 26 |A value too long for t…
+text 510 670 517 sans regular 26 |›
+area 0 701 540 703 ink 1
+text 110 745 291 sans regular 26 |Nested deeper
+text 490 745 517 sans regular 26 |12
 area 0 766 540 768 ink 1
 text 26 819 119 sans regular 26 |Plain 17
 area 0 850 540 852 ink 1
@@ -43,12 +52,13 @@ text 447 930 517 sans regular 26 |Next ›
 tap 0 0 270 67 back
 tap 0 67 540 167 item 9
 tap 0 167 540 267 item 10
-tap 0 267 540 367 item 11
+tap 0 267 430 367 item 11
+tap 430 267 540 367 switch, item 11
 tap 0 367 540 451 item 12
 tap 0 451 540 535 item 13
 tap 0 535 540 619 item 14
-tap 0 619 540 684 item 15
-tap 0 684 540 768 item 16
+tap 0 619 540 703 item 15
+tap 0 703 540 768 item 16
 tap 0 768 540 852 item 17
 tap 0 877 270 960 previous, item 0
 tap 270 877 540 960 next, item 18

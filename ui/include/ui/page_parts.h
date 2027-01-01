@@ -15,7 +15,8 @@
 #include "ui/screen_text.h"
 
 // The parts of the reader's own pages: tabs, a title bar, headings, rows,
-// sliders, the foot of a long list, and the hints above a row of buttons.
+// switches, sliders, the foot of a long list, and the hints above a row of
+// buttons.
 // docs/page-parts.md explains them.
 //
 // For each part, a struct of places calculates the position of every piece from
@@ -58,8 +59,8 @@ struct PageTitle {
 };
 
 // A row of a page. The label can have a second and a third line below it, and a
-// value at its right. A picture comes before the text, a bar below it, and a
-// slider below everything else.
+// value or a switch at its right. A picture comes before the text, a bar below
+// it, and a slider below everything else.
 struct PageRow {
   // The most levels of indentation. PageParts draws a deeper row at this level.
   static constexpr std::size_t kMostIndent = 5;
@@ -70,6 +71,10 @@ struct PageRow {
   std::string_view value = "";
   // Whether the row opens a list or a page. A mark then follows the value.
   bool opens = false;
+  // Whether the row's switch is on. Without a value, the row has no switch. If
+  // `opens` and `touch` are also true, the switch has its own touch area, and a
+  // line separates it from the rest of the row.
+  std::optional<bool> switchOn = std::nullopt;
   std::size_t indent = 0;  // How many levels the row is nested under other rows.
   bool bold = false;       // Whether the label is bold, as for the chosen option.
   std::optional<Control> control = std::nullopt;
@@ -167,6 +172,19 @@ struct BarPlaces {
 
   GlyphPanel::Area filled;
   GlyphPanel::Area rest;
+};
+
+// The positions of the track and the knob of a row's switch. The right edge of the
+// track is at `right`. The track is centered on the line of text whose top is
+// `textTop`.
+struct SwitchPlaces {
+  SwitchPlaces(const PageLook& look, bool on, std::int32_t right, std::int32_t textTop) noexcept;
+
+  GlyphPanel::Area track;
+  GlyphPanel::Area knob;  // At the right end of the track if the switch is on, or at the left end if it is off.
+  // The left edge of the switch's touch area, if it has its own. The area extends
+  // to the right edge of the page.
+  std::int32_t touchLeft;
 };
 
 // The position of the picture at the start of a row, and of the text beside it.
@@ -269,6 +287,9 @@ class PageParts final {
   // corners.
   void PlaceInColumn(std::string_view text, const ScreenText::Style& style, ScreenText::Room column,
                      std::int32_t top) noexcept;
+  // Draws a switch. An `on` switch has a black track and a white knob. An off
+  // switch has an outlined track and a black knob.
+  void PlaceSwitch(const SwitchPlaces& places, bool on) noexcept;
   void PlaceSlider(const SliderPlaces& slider) noexcept;
 
   GlyphPanel& panel_;

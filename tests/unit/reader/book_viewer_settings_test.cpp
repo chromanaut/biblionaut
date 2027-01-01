@@ -673,11 +673,11 @@ TEST(BookViewer, StepsTheLightWithTheButtonsOnItsPageAndGoesBackToTheMenu) {
   fixture.Start();
   fixture.Settle();
   fixture.Go(Button::kConfirm);
-  ASSERT_EQ(fixture.viewer->ShownMenuCount(), 5U);
+  ASSERT_EQ(fixture.viewer->ShownMenuCount(), 4U);
   EXPECT_EQ(fixture.viewer->ShownMenuLabel(2), "Light");
   EXPECT_EQ(fixture.viewer->ShownMenuText(2).value, "50");
-  EXPECT_EQ(fixture.viewer->ShownMenuLabel(3), "Turn light off");
-  EXPECT_EQ(fixture.viewer->ShownMenuLabel(4), "Reading statistics");
+  EXPECT_EQ(fixture.viewer->ShownMenuText(2).switchOn, true);
+  EXPECT_EQ(fixture.viewer->ShownMenuLabel(3), "Reading statistics");
   fixture.Go(Button::kBack);
 
   OpenLight(fixture);
@@ -762,8 +762,8 @@ TEST(BookViewer, FollowsTheLightShortcutInTheTopListAndOnTheBrightnessSlider) {
   fixture.Go(Button::kConfirm);
   light.Toggle();
   fixture.Settle();
-  EXPECT_EQ(fixture.viewer->ShownMenuLabel(3), "Turn light on");
-  EXPECT_EQ(fixture.viewer->ShownMenuText(2).value, "0");
+  EXPECT_EQ(fixture.viewer->ShownMenuText(2).switchOn, false);
+  EXPECT_EQ(fixture.viewer->ShownMenuText(2).value, "");
   fixture.Go(Button::kBack);
   OpenLight(fixture);
   light.Toggle();
@@ -772,6 +772,27 @@ TEST(BookViewer, FollowsTheLightShortcutInTheTopListAndOnTheBrightnessSlider) {
   EXPECT_TRUE(fixture.Said("book: menu: Light, at 60")) << fixture.AllLines();
   fixture.Go(Button::kUp);
   EXPECT_EQ(light.level, bn::core::LightAt(65));
+}
+
+TEST(BookViewer, ReturnsToThePageWithOneRefreshWhenTheReaderTogglesTheLightInTheMenu) {
+  bn::test::FakeLight light;
+  light.Set(bn::core::LightAt(60));
+  Fixture fixture;
+  fixture.light = &light;
+  fixture.Book("book", {Short(12)});
+  fixture.Start();
+  fixture.Settle();
+  for (const std::uint16_t level : {std::uint16_t{0}, bn::core::LightAt(60)}) {
+    fixture.Go(Button::kConfirm);
+    ASSERT_TRUE(fixture.viewer->MenuOpen());
+    EXPECT_EQ(fixture.viewer->ShownMenuText(2).switchOn, level == 0);
+    const std::size_t refreshes = fixture.display.Count(bn::test::FakeDisplay::Op::kRefresh);
+    ASSERT_TRUE(fixture.TouchLightSwitch());
+    EXPECT_EQ(light.level, level);
+    EXPECT_FALSE(fixture.viewer->MenuOpen());
+    EXPECT_EQ(fixture.display.Count(bn::test::FakeDisplay::Op::kRefresh), refreshes + 1);
+  }
+  EXPECT_TRUE(fixture.Said("in the menu: switch 3")) << fixture.AllLines();
 }
 
 TEST(BookViewer, SetsTheLightAtEachMoveOfAFingerAndDrawsItsPageOnlyWhenTheFingerLifts) {
@@ -926,7 +947,7 @@ TEST(BookViewer, LeavesTheLightOffWhereTheReaderSwitchedItOffAndTurnsItOnAgainAt
   fixture.Go(Button::kDown);
   fixture.Go(Button::kBack);
   fixture.Go(Button::kBack);
-  ASSERT_TRUE(fixture.Choose({"Turn light off"})) << fixture.AllLines();
+  ASSERT_TRUE(fixture.TouchLightSwitch());
   EXPECT_EQ(light.level, 0);
   fixture.Wait(BookViewer::kSaveAfterUs + 1000);
   fixture.switcher->Sleep();
@@ -950,7 +971,7 @@ TEST(BookViewer, LeavesTheLightOffWhereTheReaderSwitchedItOffAndTurnsItOnAgainAt
   EXPECT_TRUE(next.sets.empty());
   EXPECT_EQ(next.level, 0);
   fixture.Go(Button::kConfirm);
-  EXPECT_EQ(fixture.viewer->ShownMenuLabel(3), "Turn light on");
+  EXPECT_EQ(fixture.viewer->ShownMenuText(2).switchOn, false);
   fixture.Go(Button::kBack);
   fixture.switcher->LightSwitched(next.Toggle());
   EXPECT_EQ(next.Level(), bn::core::LightAt(45));
@@ -1025,7 +1046,7 @@ TEST(BookViewer, AFailedWarmthChangeDoesNotSwitchOffTheSavedLight) {
   fixture.Book("book", {Short(12)});
   fixture.Start();
   fixture.Settle();
-  ASSERT_TRUE(fixture.Choose({"Turn light on"}));
+  ASSERT_TRUE(fixture.TouchLightSwitch());
   const auto level = light.Level();
   ASSERT_GT(level, 0);
   OpenLight(fixture);

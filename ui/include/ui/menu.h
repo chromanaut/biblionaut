@@ -55,6 +55,10 @@ struct MenuText {
   std::string third = "";   // A line under the second, if MenuItem::third is set.
   std::string value = "";   // At the right of the row.
   bool opens = false;       // The row ends with an arrow, which shows that it opens a list or a page.
+  // The state of the switch at the right end of the row. Without a value, the row
+  // has no switch. If `opens` is also true, a tap on the switch calls
+  // MenuSource::MenuToggle() instead of opening the list or the page.
+  std::optional<bool> switchOn = std::nullopt;
   // How many levels the item is nested, in a list that shows a tree, such as a
   // table of contents.
   std::size_t indent = 0;
@@ -111,6 +115,7 @@ struct MenuTap {
     kTab,          // Tab `index`.
     kDetail,       // The detail of the heading over item `index`.
     kTitleDetail,  // The detail of the title bar.
+    kSwitch,       // The switch of item `index`.
   };
   Kind kind = Kind::kNothing;
   std::size_t index = 0;
@@ -164,6 +169,9 @@ class MenuSource {
   virtual MenuAfter MenuChoose(std::uint16_t list, std::size_t index) = 0;
   // Acts on a tap on the title bar's detail.
   virtual MenuAfter MenuChooseDetail(std::uint16_t /*list*/) { return MenuAfter::kStay; }
+  // Toggles the setting of an item after a tap on its switch. The menu calls this
+  // only if the item's MenuText sets both `switchOn` and `opens`.
+  virtual MenuAfter MenuToggle(std::uint16_t /*list*/, std::size_t /*index*/) { return MenuAfter::kStay; }
 
  protected:
   ~MenuSource() = default;  // Never destroyed through the interface.

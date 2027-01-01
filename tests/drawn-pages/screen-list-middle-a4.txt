@@ -1,5 +1,5 @@
 screen list-middle --device a4 --margin 8 --size 30
-image screen-list-middle-a4.png: 552x768, a4, margin 8, 4 levels: glyphs 282, checksum 4ebacf15
+image screen-list-middle-a4.png: 552x768, a4, margin 8, 4 levels: glyphs 254, checksum fde197b6
 text 27 41 100 sans regular 26 |‹ Back
 text 135 41 512 sans bold 30 |Every kind of row th…
 area 26 45 100 47 ink 3
@@ -17,21 +17,25 @@ text 479 226 529 sans regular 26 |42%
 text 24 244 440 sans italic 26 |The second, in italics, runs as far…
 area 0 264 552 267 ink 3
 area 0 265 552 267 ink 1
+area 442 267 444 365 ink 1
+area 477 302 529 328 ink 3
+area 507 306 525 324 inverted
 text 25 326 305 sans regular 26 |Room for a second line
-text 476 326 529 sans regular 26 |New
+text 356 326 409 sans regular 26 |New
+text 418 326 425 sans regular 26 |›
 area 0 365 552 367 ink 1
-text 24 411 438 sans bold 26 |In force, too long to fit…
-text 462 418 529 sans regular 26 |Value
+area 477 394 529 396 ink 3
+area 477 394 479 420 ink 3
+area 527 394 529 420 ink 3
+area 481 398 499 416 ink 3
+text 24 418 175 sans regular 26 |Switched oﬀ
+area 477 418 529 420 ink 3
 area 0 449 552 451 ink 1
-text 23 502 515 sans regular 26 |Too long to ﬁt in a row that has no valu…
+text 24 495 438 sans bold 26 |In force, too long to fit…
+text 462 502 529 sans regular 26 |Value
 area 0 533 552 535 ink 1
-text 42 586 193 sans regular 26 |Nested once
-text 221 586 513 sans regular 26 |A value too long for th…
-text 522 586 529 sans regular 26 |›
+text 23 586 515 sans regular 26 |Too long to ﬁt in a row that has no valu…
 area 0 617 552 619 ink 1
-text 110 661 291 sans regular 26 |Nested deeper
-text 502 661 529 sans regular 26 |12
-area 0 682 552 684 ink 1
 area 0 685 552 687 ink 3
 text 24 738 142 sans regular 26 |‹ Previous
 text 243 738 310 sans regular 26 |2 of 6
@@ -39,10 +43,10 @@ text 459 738 529 sans regular 26 |Next ›
 tap 0 0 276 67 back
 tap 0 67 552 167 item 7
 tap 0 167 552 267 item 8
-tap 0 267 552 367 item 9
+tap 0 267 442 367 item 9
+tap 442 267 552 367 switch, item 9
 tap 0 367 552 451 item 10
 tap 0 451 552 535 item 11
 tap 0 535 552 619 item 12
-tap 0 619 552 684 item 13
 tap 0 685 276 768 previous, item 0
-tap 276 685 552 768 next, item 14
+tap 276 685 552 768 next, item 13

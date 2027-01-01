@@ -1,5 +1,5 @@
 screen menu-settings --device t5 --margin 8 --size 34
-image screen-menu-settings-t5.png: 540x960, t5, margin 8, 4 levels: glyphs 102, checksum f2159e26
+image screen-menu-settings-t5.png: 540x960, t5, margin 8, 4 levels: glyphs 91, checksum 5dacc560
 area 180 0 360 69 inverted
 text 49 45 133 sans regular 26 |Library
 text 208 45 333 sans bold 26 |Settings
@@ -9,23 +9,24 @@ text 24 123 177 sans regular 26 |Sleep screen
 text 295 123 501 sans regular 26 |The book's cover
 text 510 123 517 sans regular 26 |›
 area 0 154 540 156 ink 1
+area 430 156 432 238 ink 1
+area 465 183 517 209 ink 3
+area 495 187 513 205 inverted
 text 25 207 84 sans regular 26 |Light
-text 473 207 501 sans regular 26 |40
-text 510 207 517 sans regular 26 |›
+text 369 207 397 sans regular 26 |40
+text 406 207 413 sans regular 26 |›
 area 0 238 540 240 ink 1
-text 23 291 183 sans regular 26 |Turn light oﬀ
+text 23 291 98 sans regular 26 |About
+text 510 291 517 sans regular 26 |›
 area 0 322 540 324 ink 1
-text 23 375 98 sans regular 26 |About
+text 26 375 197 sans regular 26 |Date and time
 text 510 375 517 sans regular 26 |›
 area 0 406 540 408 ink 1
-text 26 459 197 sans regular 26 |Date and time
-text 510 459 517 sans regular 26 |›
-area 0 490 540 492 ink 1
 tap 0 0 180 72 tab 0
 tap 180 0 360 72 tab 1
 tap 360 0 540 72 tab 2
 tap 0 72 540 156 item 0
-tap 0 156 540 240 item 1
+tap 0 156 430 240 item 1
+tap 430 156 540 240 switch, item 1
 tap 0 240 540 324 item 2
 tap 0 324 540 408 item 3
-tap 0 408 540 492 item 4

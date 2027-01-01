@@ -37,6 +37,7 @@ using bn::ui::RowPictureSize;
 using bn::ui::RowPlaces;
 using bn::ui::ScreenText;
 using bn::ui::SliderPlaces;
+using bn::ui::SwitchPlaces;
 using bn::ui::TabPlaces;
 using bn::ui::TitlePlaces;
 using Pixel = std::pair<std::int32_t, std::int32_t>;
@@ -282,6 +283,39 @@ TEST(PageParts, HasABarUnderARowsTextAndASliderUnderTheBar) {
   const RowPlaces both(look, barred, 100);
   EXPECT_EQ(both.knobTop, both.barTop + look.barHeight + look.aboveKnob);
   EXPECT_EQ(both.knobTop + look.knobHeight, both.contentTop + both.contentHeight);
+}
+
+TEST(PageParts, CentersASwitchOnItsLineWithTheKnobAtTheRightIfOnAndAtTheLeftIfOff) {
+  for (const std::int32_t text : {12, 24, 31, 45, 90}) {
+    const PageLook look = LookWith(text, text + 6);
+    const SwitchPlaces on(look, true, 300, 50);
+    const SwitchPlaces off(look, false, 300, 50);
+    for (const SwitchPlaces& places : {on, off}) {
+      EXPECT_EQ(places.track.left + places.track.width, 300) << text;
+      EXPECT_EQ(places.track.width, look.switchWidth) << text;
+      EXPECT_EQ(places.touchLeft, places.track.left - text) << text;
+      // The space above the track equals the space below it, or is a pixel less.
+      const std::int32_t above = places.track.top - 50;
+      const std::int32_t below = 50 + text - (places.track.top + places.track.height);
+      EXPECT_GT(above, 0) << text;
+      EXPECT_TRUE(below == above || below == above + 1) << text;
+      // The knob is a square, centered between the top and the bottom of the track.
+      EXPECT_EQ(places.knob.width, places.knob.height) << text;
+      EXPECT_EQ(places.knob.top - places.track.top, look.aroundKnob) << text;
+      EXPECT_EQ(places.knob.height + (2 * look.aroundKnob), places.track.height) << text;
+    }
+    EXPECT_EQ(on.track.left + on.track.width - (on.knob.left + on.knob.width), look.aroundKnob) << text;
+    EXPECT_EQ(off.knob.left - off.track.left, look.aroundKnob) << text;
+    EXPECT_GT(on.knob.left, off.knob.left + off.knob.width) << "the two positions of the knob do not overlap, " << text;
+  }
+}
+
+TEST(PageParts, KeepsTheHeightOfARowThatHasASwitch) {
+  const PageLook look = LookWith(24, 30);
+  for (const bool touch : {false, true}) {
+    EXPECT_EQ(RowPlaces(look, {.label = "a", .switchOn = true, .touch = touch}, 0).Height(),
+              RowPlaces(look, {.label = "a", .touch = touch}, 0).Height());
+  }
 }
 
 TEST(PageParts, HasRoomForAPictureAsHighAsARowsContentAndTwoThirdsAsWide) {

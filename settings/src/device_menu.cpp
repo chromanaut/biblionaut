@@ -1,5 +1,6 @@
 #include "settings/device_menu.h"
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -50,7 +51,6 @@ bool DeviceMenu::Offers(Setting setting) const noexcept {
     case Setting::kSleepScreen:
       return true;
     case Setting::kLight:
-    case Setting::kToggleLight:
       return settings_.HasLight();
     case Setting::kVibration:
       return settings_.HasVibration();
@@ -61,8 +61,7 @@ bool DeviceMenu::Offers(Setting setting) const noexcept {
 }
 
 DeviceMenu::Setting DeviceMenu::SettingAt(std::size_t index) const noexcept {
-  for (const Setting setting :
-       {Setting::kSleepScreen, Setting::kLight, Setting::kToggleLight, Setting::kVibration, Setting::kClock}) {
+  for (const Setting setting : kInOrder) {
     if (!Offers(setting)) {
       continue;
     }
@@ -102,8 +101,8 @@ std::size_t DeviceMenu::Count(std::uint16_t list) const noexcept {
   }
   switch (list) {
     case kSettings:
-      return std::size_t{1} + (settings_.HasLight() ? 2 : 0) + (settings_.HasVibration() ? 1 : 0) +
-             (Offers(Setting::kClock) ? 1 : 0);
+      return static_cast<std::size_t>(
+          std::ranges::count_if(kInOrder, [this](Setting setting) { return Offers(setting); }));
     case kSleepScreens:
       return kScreens.size();
     case kVibration:
@@ -124,7 +123,6 @@ ui::MenuItem DeviceMenu::ItemAt(std::uint16_t list, std::size_t index) const noe
         case Setting::kSleepScreen:
           return {.kind = ui::MenuItem::Kind::kList, .list = kSleepScreens};
         case Setting::kLight:
-        case Setting::kToggleLight:
           return {.kind = ui::MenuItem::Kind::kAction};
         case Setting::kVibration:
           return {.kind = ui::MenuItem::Kind::kList, .list = kVibration};
@@ -155,11 +153,12 @@ ui::MenuText DeviceMenu::TextAt(std::uint16_t list, std::size_t index) const {
         case Setting::kSleepScreen:
           return {.label = "Sleep screen", .value = ScreenLabel(settings_.SleepScreenChosen()), .opens = true};
         case Setting::kLight:
+          // Leave out the brightness while the light is off, because the switch
+          // already shows that state.
           return {.label = std::string(kLightTitle),
-                  .value = std::to_string(settings_.LightPosition(lightLevel_)),
-                  .opens = true};
-        case Setting::kToggleLight:
-          return {.label = lightLevel_ == 0 ? "Turn light on" : "Turn light off"};
+                  .value = lightLevel_ == 0 ? "" : std::to_string(settings_.LightPosition(lightLevel_)),
+                  .opens = true,
+                  .switchOn = lightLevel_ != 0};
         case Setting::kVibration:
           return {.label = "Vibration", .value = VibrationLabel(settings_.Vibration()), .opens = true};
         case Setting::kClock:
@@ -203,9 +202,6 @@ ui::MenuAfter DeviceMenu::Choose(std::uint16_t list, std::size_t index) noexcept
         case Setting::kLight:
           OpenLight();
           return ui::MenuAfter::kStay;
-        case Setting::kToggleLight:
-          settings_.ToggleLight();
-          return ui::MenuAfter::kClose;
         case Setting::kSleepScreen:
         case Setting::kVibration:
         case Setting::kClock:
@@ -224,6 +220,15 @@ ui::MenuAfter DeviceMenu::Choose(std::uint16_t list, std::size_t index) noexcept
       break;
   }
   return ui::MenuAfter::kStay;
+}
+
+bool DeviceMenu::Toggle(std::uint16_t list, std::size_t index) noexcept {
+  if (list != kSettings || SettingAt(index) != Setting::kLight) {
+    return false;
+  }
+  settings_.ToggleLight();
+  static_cast<void>(SyncLight());
+  return true;
 }
 
 void DeviceMenu::OpenLight() noexcept {

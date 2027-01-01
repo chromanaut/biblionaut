@@ -118,6 +118,19 @@ BarPlaces::BarPlaces(const PageLook& look, std::uint8_t percent, ScreenText::Roo
   rest = {.left = across.left + black, .top = top, .width = width - black, .height = look.barHeight};
 }
 
+SwitchPlaces::SwitchPlaces(const PageLook& look, bool on, std::int32_t right, std::int32_t textTop) noexcept
+    : track{.left = right - look.switchWidth,
+            .top = textTop + ((look.text - look.switchHeight) / 2),
+            .width = look.switchWidth,
+            .height = look.switchHeight},
+      touchLeft(track.left - look.text) {
+  const std::int32_t side = look.switchHeight - (2 * look.aroundKnob);
+  knob = {.left = on ? right - look.aroundKnob - side : track.left + look.aroundKnob,
+          .top = track.top + look.aroundKnob,
+          .width = side,
+          .height = side};
+}
+
 RowPictureSize PicturePlaces::RoomIn(const PageLook& look, const PageRow& row) noexcept {
   constexpr std::int32_t kLargest = std::numeric_limits<std::uint8_t>::max();
   const std::int32_t height = std::min(ContentHeight(look, row), kLargest);
@@ -264,11 +277,25 @@ std::int32_t PageParts::PlaceRow(const PageRow& row, std::int32_t top, bool mark
   const RowPlaces places(look_, row, top);
   PartSpots::Row spot{.top = static_cast<std::int16_t>(places.top), .bottom = static_cast<std::int16_t>(places.bottom)};
   const Room across = look_.across.InBand(panel_, places.contentTop, places.contentHeight);
-  // From here on, `room` is the space that is left for the label. The mark and
-  // the value shorten it from the right, and the picture from the left.
+  // From here on, `room` is the space that is left for the label. The switch,
+  // the mark, and the value shorten it from the right, and the picture from the
+  // left.
   const ScreenText::Style& labelStyle = row.bold ? look_.styles.bold : look_.styles.plain;
   Room room = across;
   room.left += static_cast<std::int32_t>(std::min(row.indent, PageRow::kMostIndent)) * look_.indent;
+  if (row.switchOn) {
+    const SwitchPlaces toggle(look_, *row.switchOn, room.right, places.valueTop);
+    PlaceSwitch(toggle, *row.switchOn);
+    std::int32_t left = toggle.track.left;
+    const Room touched{.left = toggle.touchLeft, .right = look_.width};
+    if (row.opens && row.touch &&
+        spots.Add(AreaOf(PartSpots::Part::kSwitch, spots.count, touched, places.top, places.bottom))) {
+      left = touched.left;
+      panel_.PlaceInk({.left = left, .top = places.top, .width = look_.thin, .height = places.lineTop - places.top},
+                      PageLook::kRowLineInk);
+    }
+    room.right = std::max(left - look_.besideValue, room.left);
+  }
   if (row.opens) {
     const Room mark = text_.Place(panel_, kOpensMark, look_.styles.plain, room, places.valueTop, Align::kRight);
     room.right = std::max(mark.left - (row.value.empty() ? look_.besideValue : look_.besideOpens), room.left);
@@ -331,6 +358,16 @@ std::int32_t PageParts::PlaceRow(const PageRow& row, std::int32_t top, bool mark
   }
   spots.rows[spots.count++] = spot;
   return places.bottom;
+}
+
+void PageParts::PlaceSwitch(const SwitchPlaces& places, bool on) noexcept {
+  if (on) {
+    panel_.PlaceInk(places.track);
+    panel_.Invert(places.knob);
+  } else {
+    PlaceOutline(panel_, places.track, look_.thin);
+    panel_.PlaceInk(places.knob);
+  }
 }
 
 void PageParts::PlaceSlider(const SliderPlaces& slider) noexcept {

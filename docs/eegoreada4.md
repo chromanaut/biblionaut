@@ -258,7 +258,7 @@ On the A4, [Light](book-menu.md#the-light) in the book menu sets brightness and 
 At startup, the firmware switches the light on or off, as the reader last left it.
 The toggle restores the last brightness in this session, or the saved brightness if the light has been off since the start.
 
-The A4 Lite has no light, and its menu shows neither control.
+The A4 Lite has no light, and its menu has no Light row.
 To tell the two apart, the firmware raises GPIO12 at startup, checks the LM3630A's revision and reset values with the LEDs off, and lowers GPIO12 again.
 
 Bank A of the LM3630A drives the warm LEDs, and bank B the cool ones (`hw/eegoreada4/lm3630a.h`).

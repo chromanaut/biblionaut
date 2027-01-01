@@ -502,7 +502,6 @@ class Bundle {
   BundleTotals counted_;
   std::array<std::uint8_t, kBundleChapterBytes> record_{};
   std::size_t recordFilled_ = 0;
-  std::array<std::uint8_t, 4> stored_{};  // The checksum stored in the slot.
   // Checking: which table.
   std::size_t table_ = 0;
   // Committing: which chapter, its old and new records, and where the segments

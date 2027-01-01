@@ -711,7 +711,6 @@ bool Bundle::ChooseSlot() noexcept {
   checksum_ = 0;
   counted_ = {};
   recordFilled_ = 0;
-  stored_ = {};
   stage_ = Stage::kSlot;
   return true;
 }
@@ -761,19 +760,16 @@ void Bundle::OpenSlot() noexcept {
   }
   const std::span<const std::uint8_t> page = page_;
   checksum_ = Sum(page, done_, slotUsed_, checksum_);
-  // Keep the part of the slot's stored checksum that this page holds, to
-  // compare it with the computed one after the last page.
-  const std::span<const std::uint8_t> carried = PartOf(page, done_, slotUsed_ - 4, slotUsed_);
-  if (!carried.empty()) {
-    const std::size_t at = std::max(done_, slotUsed_ - 4) - (slotUsed_ - 4);
-    std::ranges::copy(carried, stored_.begin() + static_cast<std::ptrdiff_t>(at));
-  }
   bool whole = Count(PartOf(page, done_, kSlotAtFirstRecord, slotUsed_ - 4));
+  const std::uint32_t start = done_;
   done_ += kPage;
   if (whole && done_ < slotUsed_) {
     return;
   }
-  whole = whole && core::LoadLe32(stored_) == checksum_;
+  // The slot's last page holds all four bytes of the stored checksum, because
+  // the size of a page and the size of a slot are both multiples of four.
+  static_assert(kPage % 4 == 0 && kBundleSlotOtherBytes % 4 == 0 && kBundleChapterBytes % 4 == 0);
+  whole = whole && LoadLe32(page, slotUsed_ - 4 - start) == checksum_;
   if (whole) {
     current_ = slot_;
     sequence_ = heads_[slot_].sequence;

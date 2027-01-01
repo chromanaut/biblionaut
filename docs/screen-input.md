@@ -46,6 +46,7 @@ It compares the original landing time with `shownAtUs` from the first refresh, e
 A tap at that instant or during the gray pass counts.
 Button presses and additional swipes still queue.
 The same rule applies when a swipe turns a page of the library.
+It also applies when a press finds [the end of the book](book-viewer.md#the-end-of-the-book), so that a second tap for the next page cannot choose a row there.
 
 Clearing queued presses after a panel failure leaves a finger already on the edge free to request a restart when it lifts.
 

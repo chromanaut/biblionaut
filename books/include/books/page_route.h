@@ -57,6 +57,12 @@ class PageRoute final {
   bool Reverses(Asked asked) const noexcept;
   bool SinglePageForward() const noexcept { return count_ == 1 && legs_[0].asked == Asked::kNextPage; }
   bool Full() const noexcept { return count_ == legs_.size(); }
+  // What the press for the pending page requested, or kNothing without a leg.
+  Asked LastAsked() const noexcept { return count_ == 0 ? Asked::kNothing : legs_[count_ - 1].asked; }
+  // Whether a press requests what follows the page it is made on.
+  static constexpr bool Forward(Asked asked) noexcept {
+    return asked == Asked::kNextPage || asked == Asked::kNextChapter;
+  }
   void Clear() noexcept { count_ = 0; }
   void Start(const Leg& leg) noexcept {
     legs_[0] = leg;

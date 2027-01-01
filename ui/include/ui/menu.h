@@ -153,6 +153,10 @@ struct MenuTap {
 class MenuSource {
  public:
   virtual std::string MenuTitle(std::uint16_t list) const = 0;
+  // Whether the title takes several lines where it is too long for one. The title
+  // bar then has nothing at its right, so one of the list's items says how to go
+  // back.
+  virtual bool MenuWrapsTitle(std::uint16_t /*list*/) const { return false; }
   // What the title bar has at its right where it does not have Back.
   virtual std::string MenuDetail(std::uint16_t /*list*/) const { return {}; }
   virtual std::size_t MenuCount(std::uint16_t list) const = 0;

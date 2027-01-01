@@ -400,6 +400,7 @@ The reader's own code draws the screen, from the lists of the book viewer's menu
 | `menu-lifetime` | Lifetime totals and the link to manage statistics |
 | `menu-about` | The About list, with the version of the tool itself |
 | `menu-license`, `menu-license-last` | The first and the last page of the license text of the About list's first project ([License texts](book-menu.md#license-texts)) |
+| `menu-end` | The [end of a book](book-menu.md#the-end-of-a-book) with a long title |
 | `menu-light` | The page for the front light, on a device that has one |
 | `list-first`, `list-middle` | The first page of a made-up list of two pages ([Menus](menus.md)), with plain rows, and the second page of a longer one, with a row of every kind |
 | `list-full`, `list-last` | A made-up list that just fills its one page, and the second page of a list with one row more |

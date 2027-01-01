@@ -31,6 +31,7 @@ It is the same for every screen, and it knows nothing about drawing.
 The menu and its drawer request a list's contents from the screen (`ui::MenuSource`) whenever they need them:
 
 - the list's title, and how many items it has;
+- whether the title takes as many lines as it needs (`MenuWrapsTitle()`), which it does not unless the screen says so;
 - what each item is (`MenuItemAt()`): its kind, whether it is in force, whether its row has a second line, and whether it only shows a figure;
 - the text of each item's row (`MenuTextAt()`): a label, a second line, a value at the right, whether the item opens something, and how many levels it is nested under other items;
 - what select does to the list's items (`MenuVerb()`), such as "Open" or "Choose", and what Back does (`MenuLeave()`), which is "Back" unless the screen says where it leads.
@@ -157,6 +158,8 @@ From the top of the page down, a list has:
   While the mark is on the tabs, that one has an outline inside it, and no row is marked.
 - **The title bar**: the title in bold, with a line under it across the page, and at its right what the list gives there (`MenuSource::MenuDetail()`), such as how many books it has.
   A page with tabs may do without a title bar (`Frame::title`), and then has no Back in it either.
+  A list whose title takes several lines (`MenuSource::MenuWrapsTitle()`) has them down to the middle of the page at most, so that its rows keep their room, and the rows begin below them.
+  Such a title bar has nothing at its right, not even Back on a touch screen, so one of the list's items says how to go back.
 - **The rows**, one for each item, each with a light line under it.
   A row has its label at the left, a second line under the label where the item has one, and a value at the right.
   The row of an item that opens a list or a page ends with the mark `›` (`MenuText::opens`), after its value if it has one.
@@ -262,6 +265,7 @@ It goes from tab to tab over a list of one page and a list of several, with the 
 `tests/unit/ui/menu_drawer_test.cpp` draws lists, and checks where each row and its text are, a row's second line and its value, the outline of the marked row, the option in force in bold, how far a nested item is indented, and that a label too long for its room is cut short before the row's value or edge.
 It checks how high a row is for a finger, on a device with a row of buttons and for a figure, that the mark of a row that opens something comes after its value, and what a long value leaves its label.
 It draws a list for a touch screen, and checks Back, where the title stops before it, and how a long list's foot moves from page to page; and for a row of buttons, the strip that says what each does, and the page's number above it.
+It draws a title of several lines, and checks that the rows begin below it, in the lower half of the page where the title is long, and that the title bar then has no Back.
 It checks where a tap lands across a row, in the title bar, on the foot, and below the last row.
 It draws a list whose headings are white on black, and one that repeats a heading on its next page.
 It draws lists under tabs, with a title bar and without, and lists with headings, and checks how a row draws its third line and its bar and keeps its height without them, how it draws a picture or an empty frame before its text, which tab is inverted, that a mark on the tabs takes the place of one on a row, that the tabs' names are on one baseline, where a tap lands on a tab and on a heading's detail, and that only a detail that a finger acts on is underlined.

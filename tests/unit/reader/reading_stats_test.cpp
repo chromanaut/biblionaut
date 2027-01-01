@@ -995,6 +995,24 @@ TEST(ReadingStats, CountsOneVisitAcrossPausesAndRepeatedReads) {
   EXPECT_EQ(totals.pages, 1U);
 }
 
+TEST(ReadingStats, FinishesABookOnlyWhereTheReaderPassesItsLastPage) {
+  ReadingStats stats;
+  stats.PassEnd();
+  EXPECT_EQ(stats.Read(0).lifetime.finished, 0U);
+  stats.OpenBook("book", {});
+  stats.PassEnd();
+  stats.BeginPage(0, 10);
+  stats.PassEnd();
+  EXPECT_EQ(stats.Read(0).lifetime.finished, 0U);
+  stats.BeginPage(0, 10, true);
+  EXPECT_EQ(stats.Read(0).lifetime.finished, 0U);
+  stats.PassEnd();
+  EXPECT_EQ(stats.Read(0).lifetime.finished, 1U);
+  stats.PassEnd();
+  stats.EndPage(5'000'000, true);
+  EXPECT_EQ(stats.Read(5'000'000).lifetime.finished, 1U);
+}
+
 TEST(ReadingStats, KeepsSessionTotalsWhenBooksAreReplacedOrEvicted) {
   ReadingStats stats;
   bn::epub::BundleBook book;
@@ -1293,6 +1311,52 @@ TEST(BookViewer, ReadingStatsCountFinishedBooksOnceWithoutAClockOrFooter) {
   ASSERT_TRUE(fixture.Choose({"Reading statistics"}, true));
   EXPECT_EQ(fixture.viewer->ShownMenuText(9).value, "4");
   EXPECT_EQ(fixture.viewer->ShownMenuText(10).value, "2");
+}
+
+TEST(BookViewer, ReadingStatsCountABookOnceWhereTheReaderGoesPastItsLastPage) {
+  // The visit to the last page, before the press forward: long enough to count the
+  // book by itself, and too short.
+  for (const std::uint64_t visit : {std::uint64_t{4'000'000}, std::uint64_t{500'000}}) {
+    Fixture fixture;
+    fixture.Book("book", {Short(12)});
+    fixture.StartAgain();
+    fixture.Wait(4'000'000);
+    fixture.Go(Button::kDown);
+    fixture.Wait(visit);
+    const auto onLastPage = fixture.viewer->Statistics();
+    fixture.Go(Button::kDown);
+    ASSERT_TRUE(fixture.viewer->MenuOpen());
+    EXPECT_EQ(fixture.viewer->Statistics().lifetime.finished, 1U) << visit;
+    // The end of the book is no page read, and adds no reading time.
+    fixture.Wait(20'000'000);
+    EXPECT_EQ(fixture.viewer->Statistics().lifetime.pages, onLastPage.lifetime.pages);
+    EXPECT_LT(fixture.viewer->Statistics().lifetime.timeUs, onLastPage.lifetime.timeUs + 100'000);
+    // Back on the last page, the same visit goes on.
+    fixture.Go(Button::kUp);
+    fixture.Wait(4'000'000);
+    fixture.Go(Button::kDown);
+    fixture.Go(Button::kUp);
+    EXPECT_EQ(fixture.viewer->Statistics().lifetime.finished, 1U) << visit;
+    EXPECT_EQ(fixture.viewer->Statistics().lifetime.pages, 2U) << visit;
+    // Nor does a later visit count the book again.
+    fixture.viewer->Sleep();
+    fixture.Settle();
+    fixture.StartAgain();
+    fixture.Wait(4'000'000);
+    fixture.Go(Button::kDown);
+    ASSERT_TRUE(fixture.viewer->MenuOpen());
+    EXPECT_EQ(fixture.viewer->Statistics().lifetime.finished, 1U) << visit;
+  }
+}
+
+TEST(BookViewer, ReadingStatsCountNoBookWhereAnEarlierPageHasNoChapterAfterIt) {
+  Fixture fixture;
+  fixture.Book("book", {Short(12)});
+  fixture.StartAgain();
+  fixture.Wait(4'000'000);
+  fixture.Go(Button::kRight);
+  ASSERT_TRUE(fixture.viewer->MenuOpen());
+  EXPECT_EQ(fixture.viewer->Statistics().lifetime.finished, 0U);
 }
 
 TEST(BookViewer, ReadingStatsResetOnlyTheBookAndKeepTheCurrentVisitCapped) {

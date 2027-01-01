@@ -123,6 +123,7 @@ Future dates do not extend the count until they arrive, and the longest run stay
 Both devices count time and pages across books and sessions, starting with the first use of lifetime tracking.
 The viewer does not scan older book files or add their past totals.
 A qualifying visit to the final page of the last complete chapter in the book counts one finish.
+So does a shorter visit that ends with a press forward to [the end of the book](book-viewer.md#the-end-of-the-book): a last page can hold a few words, and the visit pauses while that page is shown (`PassEnd()`).
 A flag in the book record prevents counting the same book again on a reread.
 The same book identity rules apply to finishes and book totals.
 

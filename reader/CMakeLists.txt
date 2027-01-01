@@ -4,6 +4,7 @@
 # (app/screen_switcher.h).
 add_library(bn_reader STATIC
   src/book_menu.cpp
+  src/book_menu_end.cpp
   src/book_menu_stats.cpp
   src/book_viewer.cpp
   src/import_memory.cpp

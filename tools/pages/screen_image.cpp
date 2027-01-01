@@ -315,22 +315,19 @@ reader::AboutDevice AboutDeviceOf(const Drawing& drawing) {
   return {.name = drawing.source.deviceName, .serialNumber = kSerialNumber, .fonts = &drawing.source.fonts};
 }
 
-// Opens the book viewer's menu, has it take each of `actions` in turn, and
-// draws what it shows then. Where `drawn` has actions, the menu takes them after
-// that drawing, and the function draws what it shows after them instead: a
-// license text has lines, and so pages to turn, only once it is drawn.
-void DrawMenu(const Drawing& drawing, std::span<const Action> actions, bool daily = false,
-              std::span<const Action> drawn = {}) {
+// Draws what the book viewer's menu shows once `open` has opened it. Where
+// `drawn` has actions, the menu takes them after that drawing, and the function
+// draws what it shows after them instead: a license text has lines, and so pages
+// to turn, only once it is drawn.
+template <typename Open>
+void DrawOpened(const Drawing& drawing, bool daily, Open open, std::span<const Action> drawn = {}) {
   MenuOwner owner(drawing.source, drawing.desk.Glyphs());
   owner.daily = daily;
   SampleDevice device(drawing);
   reader::BookMenu menu(owner, device.settings, drawing.desk.Stream());
   menu.DescribeDevice(AboutDeviceOf(drawing));
   menu.UseButtonRow(drawing.source.buttonRow);
-  menu.Open();
-  for (const Action action : actions) {
-    static_cast<void>(menu.Take({.action = action}));
-  }
+  open(menu);
   if (drawing.source.touch) {
     menu.NoteTouch();  // After the presses, which show the mark.
   }
@@ -344,6 +341,28 @@ void DrawMenu(const Drawing& drawing, std::span<const Action> actions, bool dail
   }
   drawing.desk.Glyphs().Clear();
   menu.Draw(drawing.drawer, drawing.desk.Glyphs(), drawing.source.margin, setter.Page());
+}
+
+// Opens the book viewer's menu, has it take each of `actions` in turn, and
+// draws what it shows then, or after `drawn` (DrawOpened()).
+void DrawMenu(const Drawing& drawing, std::span<const Action> actions, bool daily = false,
+              std::span<const Action> drawn = {}) {
+  DrawOpened(
+      drawing, daily,
+      [actions](reader::BookMenu& menu) {
+        menu.Open();
+        for (const Action action : actions) {
+          static_cast<void>(menu.Take({.action = action}));
+        }
+      },
+      drawn);
+}
+
+// The page at the end of a book whose title takes several lines.
+void DrawEnd(const Drawing& drawing) {
+  DrawOpened(drawing, false, [](reader::BookMenu& menu) {
+    menu.OpenEnd("The Life and Strange Surprizing Adventures of Robinson Crusoe, of York, Mariner", true);
+  });
 }
 
 // The menu's top list.
@@ -860,6 +879,7 @@ constexpr std::array kScreens = {Screen{.name = "menu", .draw = DrawTop},
                                  Screen{.name = "menu-streaks", .draw = DrawStreaks},
                                  Screen{.name = "menu-reset", .draw = DrawReset},
                                  Screen{.name = "menu-about", .draw = DrawAbout},
+                                 Screen{.name = "menu-end", .draw = DrawEnd},
                                  Screen{.name = "menu-license", .draw = DrawLicenseFirst},
                                  Screen{.name = "menu-license-last", .draw = DrawLicenseLast},
                                  Screen{.name = "menu-books", .draw = DrawBooks},

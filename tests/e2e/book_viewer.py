@@ -484,12 +484,15 @@ def main() -> int:
         expect(any(line.startswith("book: its settings are saved") for line in library),
                f"the chosen book was not saved: {library}")
 
-        # Down to the end of the book and once more; Up; Right; Left; Down.
-        # The page shown after each press, with chapters counted from 0:
-        buttons = ["down"] * (len(down) + 1) + ["up", "right", "left", "down"]
-        wanted = [(0, page) for page in down] + [(2, last), None, (0, above), (2, last), (0, down[0]), (0, down[1])]
+        # Down to the last page and once more, which shows the end of the
+        # book; Up, which returns to the last page; Up; Right; Left; Down. The
+        # page shown after each press, with chapters counted from 0:
+        buttons = ["down"] * (len(down) + 1) + ["up", "up", "right", "left", "down"]
+        wanted = [(0, page) for page in down] + [(2, last), None, (2, last), (0, above), (2, last), (0, down[0]),
+                                                 (0, down[1])]
         shown = sum(1 for page in wanted if page is not None)
         lines: list[str] = []
+        pictures: list[Path] = []
         # The panel is ten times as fast as an X4's, so that the presses
         # need not be seconds apart.
         places = work / "card" / ".biblionaut" / "places"
@@ -504,12 +507,17 @@ def main() -> int:
             expect(done.returncode == 0, f"the desktop application exited with {done.returncode}: {done.stderr!r}")
             lines = log_lines(bn_trace, work / "serial.bin", "book: ")
             said = pages_said(lines)
-            # A press that arrives before a page's grays leaves the page without them.
-            if len(said) >= shown and all(page["grays"] for page in said):
+            # Each page takes two refreshes, and so does the end of the book. A
+            # press that arrives before their grays leaves them without those.
+            pictures = sorted(work.glob("panel-*.png"))
+            if len(pictures) >= 2 * len(wanted) and all(page["grays"] for page in said):
                 break
-        pictures = sorted(work.glob("panel-*.png"))
-        expect(len(said) == shown and len(pictures) == 2 * shown,
+        expect(len(said) == shown and len(pictures) == 2 * len(wanted),
                f"the viewer showed {len(said)} pages, not {shown}, in {len(pictures)} refreshes: {lines}")
+        end = 2 * wanted.index(None)
+        ink = sum(level != 0 for row in page_of(read_png(pictures[end])[1], 1) for level in row)
+        expect(ink > 0, "the panel shows nothing at the end of the book")
+        del pictures[end:end + 2]
         # Checked here as well as above: if the test failed to read the
         # grays from the log, it would accept no run but the slowest.
         expect(all(page["grays"] for page in said), f"the viewer logged a page shown without its grays: {lines}")
@@ -586,6 +594,8 @@ def main() -> int:
 
         expect(any("nothing after chapter 3 to show" in line for line in lines),
                f"the viewer did not log the end of the book: {lines}")
+        expect(f"book: menu: End of A Novel of {documents} Chapters & an Epilogue, 2 items, the mark on 1" in lines,
+               f"the viewer did not show the end of the book: {lines}")
         expect(not any("could not" in line or "nothing to show" in line for line in lines),
                f"the viewer logged a failure: {lines}")
 

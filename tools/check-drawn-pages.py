@@ -181,6 +181,8 @@ SCREENS = (
     # does not fill.
     *on_each("menu-license", 30),
     Screen("menu-license-last", "x4", 8, 30),
+    # The page at the end of a book.
+    *on_each("menu-end", 30),
     # The library, with the row of the open book, and with the mark on its tabs.
     *on_each("menu-books", 34),
     Screen("menu-books-tabs", "x4", 8, 34),

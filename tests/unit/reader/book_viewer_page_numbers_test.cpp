@@ -1191,6 +1191,8 @@ TEST(BookViewer, NumbersEverySectionRightThroughMovesLayoutsAndRestarts) {
       pages.push_back(place(apart));
       apart.Go(Button::kDown);
     } while (place(apart) != pages.back());
+    // The end of the book covers its last page, until the next press back.
+    apart.Go(Button::kUp);
   };
   walk();
   std::string number;
@@ -1220,6 +1222,10 @@ TEST(BookViewer, NumbersEverySectionRightThroughMovesLayoutsAndRestarts) {
       constexpr std::array kMoves{Button::kDown, Button::kDown, Button::kUp, Button::kLeft, Button::kRight};
       fixture.Press(kMoves.at(choice % kMoves.size()));
       number = reader.Settle(fixture, number);
+      if (fixture.viewer->MenuOpen()) {  // The end of the book.
+        fixture.Press(Button::kUp);
+        number = reader.Settle(fixture, number);
+      }
       // Every count that a section needs is done by the time that the viewer
       // has settled on a page of it.
       const PageStart to = place(fixture);

@@ -74,6 +74,7 @@ class ListSource final : public bn::ui::MenuSource {
   MenuHeading MenuHeadingAt(std::uint16_t /*list*/, std::size_t index) const override { return headings.at(index); }
   bool MenuRepeatsHeadings(std::uint16_t /*list*/) const override { return repeatsHeadings; }
   bool MenuInvertsHeadings(std::uint16_t /*list*/) const override { return invertsHeadings; }
+  bool MenuWrapsTitle(std::uint16_t /*list*/) const override { return wrapsTitle; }
   std::string_view MenuVerb(std::uint16_t /*list*/) const override { return "Pick"; }
   std::string_view MenuLeave(std::uint16_t list) const override {
     return leave.empty() ? MenuSource::MenuLeave(list) : leave;
@@ -88,6 +89,7 @@ class ListSource final : public bn::ui::MenuSource {
   std::map<std::size_t, MenuHeading> headings;  // By the item that each is over.
   bool repeatsHeadings = false;
   bool invertsHeadings = false;
+  bool wrapsTitle = false;
 
  private:
   std::string title_;
@@ -915,6 +917,57 @@ TEST(MenuDrawer, PutsBackAtTheRightOfTheTitleBarForAFingerAndCutsTheTitleShortBe
   EXPECT_EQ(spots.At(100, 20).kind, MenuTap::Kind::kNothing);
   // The rows begin where they do without touch.
   EXPECT_EQ(spots.parts.rows[0].top, Fixture::kRowsTop);
+}
+
+TEST(MenuDrawer, GivesATitleTheLinesItNeedsWhereTheListAsksForThem) {
+  Fixture fixture;
+  // Three words fill a line, so seven take three.
+  ListSource source(SampleOf(7), 2);
+  source.wrapsTitle = true;
+  source.detail = "detail";
+  Menu menu(source);
+  menu.Open(0);
+  const MenuDrawer::Spots spots = fixture.Draw(menu, {.touch = true, .mark = false});
+  ASSERT_EQ(spots.parts.count, 2U);
+  EXPECT_EQ(spots.parts.rows[0].top, Fixture::kRowsTop + 2 * 24);
+  EXPECT_EQ(spots.parts.rows[1].bottom, spots.parts.rows[0].top + 2 * Fixture::kRow);
+  // The title in bold has all of the page's width: no detail, and no Back.
+  const std::vector<Placed> title = fixture.TextBetween(0, spots.parts.rows[0].top);
+  EXPECT_EQ(title.size(), 7U * 9U);
+  EXPECT_TRUE(std::ranges::all_of(title, [](const Placed& glyph) { return glyph.height == Fixture::kBoldHeight; }));
+  EXPECT_FALSE(spots.parts.Has(PartSpots::Part::kBack));
+  EXPECT_TRUE(fixture.InkAlong(0, spots.parts.rows[0].top - 2, Fixture::kWidth));
+  // A tap on the title is on nothing, and one on a row is on the row.
+  EXPECT_EQ(spots.At(300, 20).kind, MenuTap::Kind::kNothing);
+  EXPECT_EQ(spots.At(300, spots.parts.rows[0].top + 4).kind, MenuTap::Kind::kItem);
+  // A finger can still swipe back to where the list was opened from.
+  EXPECT_TRUE(spots.Gestures().leftEdge);
+
+  // A title of one line has the title bar of any other list.
+  ListSource shorter("Books", 2);
+  shorter.wrapsTitle = true;
+  Menu small(shorter);
+  small.Open(0);
+  EXPECT_EQ(fixture.Draw(small).parts.rows[0].top, Fixture::kRowsTop);
+}
+
+TEST(MenuDrawer, LeavesTheRowsTheLowerHalfOfThePageBelowATitleOfManyLines) {
+  // The lowest page that a device of this project has, and a lower one.
+  for (const std::uint16_t height : {std::uint16_t{600}, std::uint16_t{300}}) {
+    Fixture fixture(height);
+    ListSource source(SampleOf(200), 2);
+    source.wrapsTitle = true;
+    Menu menu(source);
+    menu.Open(0);
+    const MenuDrawer::Spots spots = fixture.Draw(menu, {.hints = true});
+    ASSERT_EQ(spots.parts.count, 2U) << height;
+    EXPECT_LE(spots.parts.rows[1].bottom, height - Fixture::kHints);
+    // The title has as many lines of 24 pixels as end above the middle, and the
+    // rows begin 11 below the last, as they do below a title of one line.
+    const std::int32_t lines = ((height / 2) - 12) / 24;
+    EXPECT_EQ(spots.parts.rows[0].top, 12 + (lines * 24) + 11);
+    EXPECT_EQ(fixture.TextBetween(0, spots.parts.rows[0].top).size(), static_cast<std::size_t>(lines) * 27);
+  }
 }
 
 TEST(MenuDrawer, SaysWhichPageOfALongListItShowsAboveWhatEachButtonDoes) {

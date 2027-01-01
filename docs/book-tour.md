@@ -12,6 +12,7 @@ In each book, the tour shows six pages forward from the start, the first page am
 It then requests the next book.
 
 A request that leads to no page counts as a page: there is no page after the last, or the card failed to read one, and the page shown stays.
+The viewer does not show [the end of the book](book-viewer.md#the-end-of-the-book) for a tour's request.
 A note counts as a page too.
 So the tour leaves a short book, or one that the viewer cannot open, after as many requests as any other.
 

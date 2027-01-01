@@ -52,6 +52,10 @@ class PageChrome final {
   // The shelf has opened a book: forgets what it knew of the book before, and
   // reads the new book's title, which it leaves out if the card fails the read.
   void BookOpened() noexcept;
+  // The title that it read: as many of its bytes as the drawer asks for
+  // (MenuDrawer::kLinePartRoom), or none where the book has no title or the card
+  // failed. The bytes stay until the shelf opens another book.
+  std::string_view BookTitle() const noexcept { return title_; }
   // Forgets the titles of the book's parts: call it when an import has changed
   // the bundle, or after a failed read of the bundle's file.
   void ForgetTitles() noexcept { titles_.Forget(); }

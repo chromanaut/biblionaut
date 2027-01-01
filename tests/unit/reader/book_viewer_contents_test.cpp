@@ -191,6 +191,26 @@ TEST(BookViewer, TellsTheLibraryWhichPartOfTheBookThePageShownIsIn) {
   }
 }
 
+TEST(BookViewer, TellsTheLibraryThePartShownFromTheEndOfTheBookToo) {
+  Fixture fixture;
+  fixture.pageChrome = true;
+  fixture.image = ImageWithDigits();
+  fixture.drawAhead = true;
+  BookWithContents(fixture);
+  fixture.Start();
+  fixture.Settle();
+  for (int chapter = 0; chapter < 3; ++chapter) {
+    fixture.Go(Button::kRight);
+  }
+  ASSERT_EQ(fixture.Where(), "chapter 4 at 0+0");
+  // The menu has not been open, so the viewer has yet to read the contents.
+  fixture.Go(Button::kRight);
+  ASSERT_TRUE(fixture.viewer->MenuOpen());
+  fixture.Go(Button::kConfirm);
+  ASSERT_NE(fixture.switcher->Library(), nullptr);
+  EXPECT_EQ(fixture.switcher->Library()->List().Source().MenuTextAt(0, 0).third, "three");
+}
+
 TEST(BookViewer, HasNoContentsInTheMenuOfABookWithoutThem) {
   Fixture fixture;
   fixture.Book("book", {Short(20)});

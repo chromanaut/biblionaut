@@ -1509,8 +1509,8 @@ TEST(BookMenu, SaysWhichOfItsListsHaveOneLineToARow) {
   const bn::ui::MenuSource& lists = fixture.menu.TheMenu().Source();
   for (const std::uint16_t list :
        {std::uint16_t{BookMenu::kTop}, std::uint16_t{BookMenu::kContents}, std::uint16_t{BookMenu::kStatistics},
-        std::uint16_t{BookMenu::kAbout}, std::uint16_t{DeviceMenu::kSettings}, std::uint16_t{DeviceMenu::kSleepScreens},
-        std::uint16_t{DeviceMenu::kVibration}}) {
+        std::uint16_t{BookMenu::kAbout}, std::uint16_t{BookMenu::kEnd}, std::uint16_t{DeviceMenu::kSettings},
+        std::uint16_t{DeviceMenu::kSleepScreens}, std::uint16_t{DeviceMenu::kVibration}}) {
     bool single = true;
     for (std::size_t index = 0; index < lists.MenuCount(list); ++index) {
       const auto item = lists.MenuItemAt(list, index);
@@ -1538,6 +1538,105 @@ TEST(BookMenu, ShowsAFigureInEachRowOfItsStatisticsThatOpensNoList) {
     }
     EXPECT_EQ(opening, openings) << lists.MenuTitle(list);
   }
+}
+
+TEST(BookMenu, NamesTheBookThatHasEndedAndWhereItsSecondRowLeads) {
+  Fixture fixture;
+  EXPECT_FALSE(fixture.menu.AtEnd());
+  fixture.menu.OpenEnd("THE LIFE AND STRANGE SURPRIZING ADVENTURES OF ROBINSON CRUSOE", true);
+  ASSERT_TRUE(fixture.menu.IsOpen());
+  EXPECT_TRUE(fixture.menu.AtEnd());
+  EXPECT_EQ(fixture.menu.ShownTitle(), "End of THE LIFE AND STRANGE SURPRIZING ADVENTURES OF ROBINSON CRUSOE");
+  EXPECT_EQ(fixture.Labels(), (std::vector<std::string>{"Books", "Back to the last page"}));
+  EXPECT_EQ(fixture.menu.ShownMark(), 0U);
+  fixture.menu.OpenEnd({}, false);
+  EXPECT_EQ(fixture.menu.ShownTitle(), "End of the book");
+  EXPECT_EQ(fixture.Labels(), (std::vector<std::string>{"Books", "Back to where you were"}));
+  EXPECT_EQ(fixture.menu.TheMenu().Source().MenuVerb(BookMenu::kEnd), "Choose");
+  fixture.menu.Close();
+  EXPECT_FALSE(fixture.menu.AtEnd());
+  fixture.menu.Open();
+  EXPECT_FALSE(fixture.menu.AtEnd());
+}
+
+TEST(BookMenu, EndsALongTitleOfTheBookThatHasEndedWithAnEllipsisAfterAWholeCharacter) {
+  constexpr std::size_t kMost = bn::ui::MenuDrawer::kMostLineBytes;
+  Fixture fixture;
+  const std::string longest(kMost, 'a');
+  fixture.menu.OpenEnd(longest, true);
+  EXPECT_EQ(fixture.menu.ShownTitle(), "End of " + longest);
+  const std::string longer = longest + "b";
+  fixture.menu.OpenEnd(longer, true);
+  EXPECT_EQ(fixture.menu.ShownTitle(), "End of " + longest + "\xE2\x80\xA6");
+  // A letter of two bytes, of which only the first would fit.
+  const std::string split = std::string(kMost - 1, 'a') + "\xC3\xA9";
+  fixture.menu.OpenEnd(split, true);
+  EXPECT_EQ(fixture.menu.ShownTitle(), "End of " + std::string(kMost - 1, 'a') + "\xE2\x80\xA6");
+  // The spaces before the cut go too.
+  const std::string words = std::string(kMost - 2, 'a') + "  bcd";
+  fixture.menu.OpenEnd(words, true);
+  EXPECT_EQ(fixture.menu.ShownTitle(), "End of " + std::string(kMost - 2, 'a') + "\xE2\x80\xA6");
+}
+
+TEST(BookMenu, OpensTheLibraryOrReturnsToThePageFromTheEndOfTheBook) {
+  Fixture fixture;
+  fixture.menu.OpenEnd("Moby-Dick", true);
+  EXPECT_EQ(fixture.Select(0), Took::kClosed);
+  EXPECT_FALSE(fixture.menu.IsOpen());
+  EXPECT_EQ(fixture.owner.calls, std::vector<std::string>{"library"});
+  fixture.owner.calls.clear();
+  fixture.menu.OpenEnd("Moby-Dick", true);
+  EXPECT_EQ(fixture.Select(1), Took::kClosed);
+  for (const Action back : {Action::kPrevious, Action::kPreviousChapter, Action::kBack}) {
+    fixture.menu.OpenEnd("Moby-Dick", true);
+    EXPECT_EQ(fixture.Press(Action::kNext), Took::kChanged);
+    EXPECT_EQ(fixture.Press(back), Took::kClosed);
+    EXPECT_FALSE(fixture.menu.IsOpen());
+  }
+  EXPECT_TRUE(fixture.owner.calls.empty());
+  // The next page and the next chapter only move the mark.
+  fixture.menu.OpenEnd("Moby-Dick", true);
+  for (const std::size_t mark : {std::size_t{1}, std::size_t{0}, std::size_t{1}}) {
+    EXPECT_EQ(fixture.Press(mark == 0 ? Action::kNext : Action::kNextChapter), Took::kChanged);
+    EXPECT_EQ(fixture.menu.ShownMark(), mark);
+  }
+}
+
+TEST(BookMenu, ActsOnATapAtTheEndOfTheBookByRowAndOnTheLeftAsThePageBefore) {
+  Fixture fixture;
+  Page page;
+  fixture.menu.NoteTouch();
+  const auto open = [&fixture, &page] {
+    fixture.menu.OpenEnd("Moby-Dick", true);
+    page.Draw(fixture.menu);
+  };
+  open();
+  // A tap acts as the finger lands, and a swipe from the top edge is the page's.
+  EXPECT_FALSE(fixture.menu.Gestures().list);
+  EXPECT_FALSE(fixture.menu.Gestures().paged);
+  EXPECT_TRUE(fixture.menu.Gestures().leftEdge);
+  const auto rows = fixture.menu.Spots().parts.rows;
+  EXPECT_EQ(fixture.menu.Take(TouchAt(390, 500)), Took::kNothing);
+  EXPECT_EQ(fixture.menu.Take(TouchAt(200, 500)), Took::kNothing);
+  EXPECT_EQ(fixture.menu.Take(TouchAt(10, 500)), Took::kClosed);
+  EXPECT_TRUE(fixture.menu.Touched());
+  open();
+  // On a row, it is the row's, on the left too.
+  EXPECT_EQ(fixture.menu.Take(TouchAt(10, rows[1].top + 4)), Took::kClosed);
+  EXPECT_TRUE(fixture.owner.calls.empty());
+  open();
+  EXPECT_EQ(fixture.menu.Take(TouchAt(10, rows[0].top + 4)), Took::kClosed);
+  EXPECT_EQ(fixture.owner.calls, std::vector<std::string>{"library"});
+  open();
+  EXPECT_EQ(fixture.menu.Take({.touch = true, .swipe = bn::ui::Swipe::kRight, .across = 10, .down = 500}),
+            Took::kClosed);
+  std::vector<std::string> took;
+  for (const std::string& line : fixture.Lines()) {
+    took.push_back(line.substr(line.find(" at the end of the book")));
+  }
+  EXPECT_EQ(took, (std::vector<std::string>{" at the end of the book: nothing", " at the end of the book: nothing",
+                                            " at the end of the book: back", " at the end of the book: item 2",
+                                            " at the end of the book: item 1", " at the end of the book: back"}));
 }
 
 TEST(BookMenu, SaysWhatEachButtonDoesOnADeviceWithARowOfThemBelowThePage) {

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Checks that every C and C++ source file is formatted the way clang-format would
-# format it (.clang-format at the repository root).
+# Checks that clang-format would change no C or C++ source file (.clang-format
+# has the style).
 #
 #   tools/check-format.sh         report files that differ, exit 1 if any
 #   tools/check-format.sh --fix   rewrite them in place
@@ -36,8 +36,8 @@ if [ -z "$clang_format" ]; then
 fi
 
 cd "$root"
-# The list goes through a file, so that the script sees git fail: a command
-# inside <( ) can fail without the script noticing.
+# The script writes the list to a file, so that it stops if git fails. It would
+# not notice a failure inside <( ).
 listing="$(mktemp)"
 trap 'rm -f "$listing"' EXIT
 if ! git ls-files -z --cached --others --exclude-standard -- '*.h' '*.c' '*.cpp' > "$listing"; then

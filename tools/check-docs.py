@@ -42,9 +42,9 @@ LINK_DEFINITION = re.compile(r"^\s{0,3}\[[^\]]+\]:\s")
 ITEM = re.compile(r"^(\s*)([-*+]|\d{1,9}[.)])(\s+)(\S.*)$")
 QUOTE = re.compile(r"^(\s{0,3}>\s?)(.*)$")
 
-# What a line must not begin with when the script creates it by ending the
-# line before at a sentence: Markdown would read such a line as something
-# other than more of the paragraph.
+# The text that must not begin a line that the script creates when it splits a
+# paragraph. Markdown would read such a line as a list item, a heading, or
+# another element, and not as more of the paragraph.
 NOT_A_START = re.compile(r"^([-*+](\s|$)|\d{1,9}[.)](\s|$)|#{1,6}(\s|$)|>|\||`{3}|~{3}|<|=+\s*$|-+\s*$|\[[^\]]*\]:)")
 ENDS = ".?!"
 CLOSERS = ")]\"'”’*_"
@@ -52,7 +52,8 @@ OPENERS = "`*_([\"'“‘"
 LINK_ADDRESS = re.compile(r"\]\([^)]*\)")
 # The address of a link, in Markdown or in an attribute of an HTML tag.
 LINK = re.compile(r"""\]\(([^)]*)\)|\b(?:href|src|srcset)="([^"]*)\"""")
-# An address with a protocol, such as https, leads out of the repository.
+# An address with a protocol, such as https, which points outside the
+# repository.
 OUTSIDE = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*:")
 
 # The most characters in a row of a table, without the addresses of links.
@@ -72,7 +73,7 @@ CLAUDE_DOCUMENT = re.compile(r"`docs/([^`\s/]+\.md)`")
 
 
 def code_spans(text: str) -> list[tuple[int, int]]:
-    """The positions of the code spans in a line of inline text, as CommonMark defines them."""
+    """Returns the positions of the code spans in a line of text, as CommonMark defines them."""
     spans = []
     i = 0
     while i < len(text):
@@ -108,13 +109,14 @@ def code_spans(text: str) -> list[tuple[int, int]]:
 
 
 def sentences(text: str) -> list[str]:
-    """The sentences of a paragraph's text, given on one line.
+    """Splits the text of a paragraph, given on one line, into its sentences.
 
-    A sentence ends at a period, a question mark, or an exclamation mark, with
-    any closing brackets, quotation marks, and emphasis marks after it, when a
-    space follows and then something that can begin a sentence. It does not
-    end inside code, after an initial (H. G.), or where Markdown would read
-    the next line as something else, such as a list item.
+    A sentence ends at a period, a question mark, or an exclamation mark, if a
+    space and then something that can begin a sentence follow. Any closing
+    brackets, quotation marks, and emphasis marks after the mark belong to the
+    sentence. A sentence does not end inside code, after an initial (H. G.), or
+    where Markdown would read the next line as something else, such as a list
+    item.
     """
     spans = code_spans(text)
     pieces = []
@@ -161,7 +163,7 @@ def sentences(text: str) -> list[str]:
 
 
 class Paragraph:
-    """Lines of prose, with the prefix before the text of the first line and the prefix before the others."""
+    """A paragraph of prose: the prefix of its first line, the prefix of its other lines, and the text of each line."""
 
     def __init__(self, first: str, rest: str, text: str, raw: str) -> None:
         self.first = first
@@ -184,9 +186,9 @@ class Paragraph:
 
 
 def reformat(text: str) -> str:
-    """The text rewritten with one sentence per line.
+    """Returns the text with one sentence per line.
 
-    Everything that is not prose stays as it is: code, tables, headings, HTML,
+    Keeps everything that is not prose as it is: code, tables, headings, HTML,
     link definitions, and a paragraph that ends a line on purpose, with two
     spaces or a backslash.
     """
@@ -237,7 +239,7 @@ def reformat(text: str) -> str:
             continue
 
         if paragraph is None and previous_blank and indent >= container + 4:
-            # Code, indented.
+            # An indented block of code.
             while i < len(lines) and (not lines[i].strip() or len(lines[i]) - len(lines[i].lstrip(" ")) >= container + 4):
                 out.append(lines[i])
                 i += 1
@@ -245,7 +247,7 @@ def reformat(text: str) -> str:
             continue
 
         if paragraph is not None and UNDERLINE.match(line) and not ITEM.match(line):
-            # The paragraph is a heading, underlined.
+            # An underline makes the paragraph a heading.
             out.extend(paragraph.raw)
             paragraph = None
             out.append(line)
@@ -314,7 +316,7 @@ def reformat(text: str) -> str:
 
 
 def outside_code(text: str) -> Iterator[tuple[int, str]]:
-    """The lines that are not in a fenced block of code, each with its number."""
+    """Yields the lines that are not in a fenced block of code, each with its number."""
     fence = None
     for number, line in enumerate(text.split("\n"), 1):
         mark = FENCE.match(line)
@@ -328,7 +330,7 @@ def outside_code(text: str) -> Iterator[tuple[int, str]]:
 
 
 def long_rows(text: str) -> list[tuple[int, int]]:
-    """The table rows that are longer than MOST_IN_A_ROW, each as its line number and its length."""
+    """Returns the table rows that are longer than MOST_IN_A_ROW, each as its line number and its length."""
     found = []
     for number, line in outside_code(text):
         if TABLE.match(line):
@@ -340,7 +342,7 @@ def long_rows(text: str) -> list[tuple[int, int]]:
 
 @functools.cache
 def sections(document: Path) -> frozenset[str]:
-    """The names that links use for a document's sections.
+    """Returns the names that links use for a document's sections.
 
     GitHub makes each name from the section's heading: it changes the heading
     to lower case, removes the punctuation, and replaces each space with a
@@ -360,7 +362,7 @@ def sections(document: Path) -> frozenset[str]:
 
 
 def broken_links(document: Path, text: str) -> list[tuple[int, str]]:
-    """The links to a file or a section that does not exist, each as its line number and a message."""
+    """Returns the links to a file or a section that does not exist, each as its line number and a message."""
     found = []
     for number, line in outside_code(text):
         for start, end in reversed(code_spans(line)):
@@ -379,7 +381,8 @@ def broken_links(document: Path, text: str) -> list[tuple[int, str]]:
 
 
 def long_comments(text: str) -> list[tuple[int, int]]:
-    """The comments in a header that are longer than MOST_COMMENT_LINES, each as its line number and its length."""
+    """Returns the comments in a header that are longer than MOST_COMMENT_LINES, each as its line number and its
+    length."""
     found = []
     first = None
     for number, line in enumerate([*text.split("\n"), ""], 1):
@@ -393,7 +396,7 @@ def long_comments(text: str) -> list[tuple[int, int]]:
 
 
 def size_exceptions(root: Path) -> dict[str, int]:
-    """The files that docs/size-exceptions lists, each with its line number there."""
+    """Reads the files that docs/size-exceptions lists, each with its line number there."""
     path = root / EXCEPTIONS
     lines = path.read_text(encoding="utf-8").split("\n") if path.is_file() else []
     named = ((line.partition("#")[0].strip(), number) for number, line in enumerate(lines, 1))
@@ -401,12 +404,12 @@ def size_exceptions(root: Path) -> dict[str, int]:
 
 
 def index_list(lines: list[str]) -> tuple[int, int] | None:
-    """The lines of the index of the documentation: all of them, if it has any."""
+    """Returns the range of the index's lines that lists documents, which is all of them, or None if it has none."""
     return (0, len(lines)) if any(line.strip() for line in lines) else None
 
 
 def claude_table(lines: list[str]) -> tuple[int, int] | None:
-    """The rows of the table that follows "Where to start:" in CLAUDE.md."""
+    """Returns the range of the rows of the table after "Where to start:" in CLAUDE.md, or None if there is no table."""
     start = next((n for n, line in enumerate(lines) if line.rstrip() == "Where to start:"), None)
     if start is None:
         return None
@@ -420,9 +423,9 @@ def claude_table(lines: list[str]) -> tuple[int, int] | None:
 
 
 def unlisted_documents(root: Path) -> list[str]:
-    """What is wrong with the two lists of the documents in docs/: a document
-    that one of them leaves out, a name in one of them that is not a
-    document, or a list that is not there."""
+    """Checks the two lists of the documents in docs/. Returns a message for
+    each document that a list leaves out, each name in a list that is not a
+    document, and each list that is missing."""
     documents = {path.name for path in (root / "docs").glob("*.md")} - {INDEX}
     problems = []
     for name, find, where, pattern in (
@@ -448,7 +451,7 @@ def unlisted_documents(root: Path) -> list[str]:
 
 
 def tracked_files(root: Path) -> list[Path]:
-    """The Markdown files and the headers that git tracks."""
+    """Returns the Markdown files and the headers that git tracks."""
     listed = subprocess.run(
         ["git", "-C", str(root), "ls-files", "*.md", "*.h"], check=True, capture_output=True, text=True
     ).stdout.split()

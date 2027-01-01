@@ -11,17 +11,18 @@
 #include "draw/row_sink.h"
 #include "draw/scale.h"
 
-// What bn-png, bn-gif and bn-jpeg share: their commands (`read`, `header` and
-// `book`), the options that all three have, the line they print for a
-// picture, and what a picture's reader needs around it: a source for the
-// file, memory for its rows, the scaler, and a place for the rows it produces.
+// The code that bn-png, bn-gif, and bn-jpeg share (docs/pictures.md): their
+// commands (`read`, `header`, and `book`), their common options, and the line
+// that they print for a picture.
 //
-// Each tool describes its own format in a PictureFormat, and its main() calls
-// RunPictureTool().
+// Each tool implements PictureFormat for its format, and its main() calls
+// RunPictureTool(). To read a picture, a format also uses NewSize(),
+// RowMemory(), and PictureOutput.
 
 namespace bn::tools {
 
-// A size in pixels to scale a picture to; 0 for a side that was not requested.
+// The size to which a tool scales a picture, in pixels. A side is 0 if the
+// command line does not give it. If both are 0, the tool does not scale.
 struct PictureSize {
   std::uint32_t width = 0;
   std::uint32_t height = 0;
@@ -29,45 +30,47 @@ struct PictureSize {
   bool Asked() const noexcept { return width > 0 || height > 0; }
 };
 
-// How a command reads its pictures, as far as all three tools have the option.
+// The options that all three tools have for reading a picture.
 struct PictureOptions {
-  std::size_t rowBytes = 0;  // The memory for rows; 0 for as much as the picture needs.
+  std::size_t rowBytes = 0;  // The memory for rows, or 0 for as much as the picture needs.
   PictureSize size;
 };
 
-// What a reading found, from which RunPictureTool() prints the picture's line:
+// The result of reading a picture. RunPictureTool() prints it as a line:
 //
 //   STATUS CRC WIDTH HEIGHT FIELDS ROWS ROOM COUNTS
 //
-// FIELDS and COUNTS are the format's own, already as text.
+// FIELDS and COUNTS are text that each format defines and writes. The line ends
+// with `scaled WIDTH HEIGHT` if the tool scaled the picture.
 struct PictureReport {
-  bool ok = false;     // Whether the reader read the picture to its end.
-  std::string status;  // The name of the status that the reading ended with, as one word.
-  bool headerKnown = false;
-  std::uint32_t width = 0;  // As the header states it.
+  bool ok = false;           // Whether the reader read the picture to its end.
+  std::string status;        // The name of the status with which the read ended, as one word (OneWord()).
+  bool headerKnown = false;  // Whether the reader read the header.
+  std::uint32_t width = 0;   // The width in the header.
   std::uint32_t height = 0;
-  std::string fields;          // What else the header states: a hyphen for each field if it was not read.
-  std::uint32_t rowWidth = 0;  // The width of the rows that the reader produced, before any scaling.
-  std::uint32_t rows = 0;      // How many rows it produced, or the scaler did.
-  std::uint64_t room = 0;      // How much memory the picture's rows need.
+  std::string fields;          // Other values from the header, or a hyphen for each value that is not known.
+  std::uint32_t rowWidth = 0;  // The width of the reader's rows, before any scaling.
+  std::uint32_t rows = 0;      // How many rows went to the PictureRows, after any scaling.
+  std::uint64_t room = 0;      // How many bytes the reader needs for the picture's rows.
   std::string counts;
-  PictureSize scaled;  // The size that the picture was scaled to, if it was.
+  PictureSize scaled;  // The size after scaling, or no size if the tool did not scale the picture.
 };
 
-// A picture that a format's reader can read more than once.
+// A picture that a PictureFormat can read more than once.
 class PictureSource {
  public:
-  // Returns the picture's bytes from the first on, or nullptr if they cannot
-  // be read. What an earlier call returned is no longer valid.
+  // Returns a source that starts at the picture's first byte, or nullptr if the
+  // picture cannot be opened. Each call invalidates the source that the
+  // previous call returned.
   virtual core::ByteSource* Open() noexcept = 0;
 
  protected:
   ~PictureSource() = default;  // Never destroyed through the interface.
 };
 
-// Receives the rows that a reader produces, whole or a part at a time, or
-// that the scaler produces from them. Computes their checksum, and keeps
-// their pixels if asked to.
+// Receives the final rows of a picture from its reader or from the scaler,
+// either whole or in parts. Computes the CRC-32 of their pixels, and stores the
+// pixels if `keep` is true.
 class PictureRows final : public draw::RowSink, public draw::RowPieceSink {
  public:
   explicit PictureRows(bool keep) : keep_(keep) {}
@@ -84,24 +87,26 @@ class PictureRows final : public draw::RowSink, public draw::RowPieceSink {
   std::vector<std::uint8_t> pixels_;
 };
 
-// Runs a reader to its end and passes its rows to a PictureRows, through the
-// firmware's scaler where the picture is scaled.
+// Runs a reader to its end and passes its rows to a PictureRows. If the tool
+// scales the picture, the rows go through the firmware's scaler first.
 class PictureOutput {
  public:
-  // `size` is what NewSize() returned.
+  // `size` is the result of NewSize(). `rows` must outlast this object.
   PictureOutput(PictureSize size, PictureRows& rows);
 
-  // Prepares for rows of a picture of `width` by `height` pixels. If the
-  // scaler cannot scale it, prints why and returns false.
+  // Prepares for the rows of a picture of `width` by `height` pixels. If the
+  // scaler cannot scale the picture, prints the reason to standard error and
+  // returns false.
   [[nodiscard]] bool Begin(std::uint32_t width, std::uint32_t height);
 
-  // Where the reader puts its rows: whole ones, or parts of them.
+  // The sink to pass to the reader: Whole() if the reader produces whole rows,
+  // and Parts() if it produces parts of rows.
   draw::RowSink* Whole() noexcept;
   draw::RowPieceSink* Parts() noexcept;
 
-  // Runs `reader`, which has begun, to its end. After each of its steps, the
-  // last one included, has the scaler output the rows that the step made
-  // ready. Returns how many rows went to the PictureRows.
+  // Runs `reader` to its end. The caller must first call Begin() on this object
+  // and on the reader. After each step of the reader, runs the scaler until it
+  // has no more rows ready. Returns how many rows went to the PictureRows.
   template <typename Reader>
   std::uint32_t ReadToEnd(Reader& reader) {
     bool more = true;
@@ -121,27 +126,29 @@ class PictureOutput {
   draw::Scaler scaler_;
 };
 
-// What one picture format's tool adds to the commands.
+// The part of a tool that depends on the picture format.
 class PictureFormat {
  public:
   PictureFormat(const PictureFormat&) = delete;
   PictureFormat& operator=(const PictureFormat&) = delete;
 
   virtual void PrintUsage(const char* program) const = 0;
-  // The format's name as the line of totals has it: "png".
+  // The format's name in the line of totals, such as "png".
   virtual const char* Name() const = 0;
-  // Whether a file of this name in a book is a picture of this format.
+  // Returns whether a file with this name in a book is a picture of this
+  // format.
   virtual bool Has(std::string_view fileName) const = 0;
-  // Accepts an option that only this tool has, with its value. Returns false
-  // if the tool has no such option for `command`, or rejects the value.
+  // Sets an option that only this tool has. Returns false if the tool has no
+  // such option for `command`, or if the value is invalid.
   virtual bool TakeOption(std::string_view /*command*/, std::string_view /*option*/, const char* /*value*/) {
     return false;
   }
-  // Reads the picture to its end: once for its header, to learn what its rows
-  // need, and once more for its rows.
+  // Reads the picture to its end and passes its rows to `rows`. An
+  // implementation opens the picture twice: first to read its header, which
+  // determines how much memory the rows need, and then to read the rows.
   virtual PictureReport Read(PictureSource& picture, const PictureOptions& options, PictureRows& rows) = 0;
-  // Reads only the header, with no memory for rows. `header` uses the status,
-  // the size and the fields of the report.
+  // Reads only the header, without memory for rows. The `header` command prints
+  // the status, the size, and the fields of the report.
   virtual PictureReport ReadHeader(core::ByteSource& source) = 0;
 
  protected:
@@ -149,29 +156,32 @@ class PictureFormat {
   ~PictureFormat() = default;  // Never destroyed through the interface.
 };
 
-// Runs the command that the arguments give, and returns what main() returns:
-// 0 if the reader read every picture to its end; 1 if it did not, or if a file
-// cannot be read or written; 2 if the command line is invalid.
+// Runs the command in the arguments, and returns the exit code: 0 if the reader
+// read every picture to its end (for `header`, only the picture's header), 1 if
+// it did not or if a file could not be read or written, and 2 if the command
+// line is invalid.
 int RunPictureTool(int argc, char** argv, PictureFormat& format);
 
-// A name as one word: with a hyphen for each space.
+// Returns `name` with a hyphen in place of each space.
 std::string OneWord(std::string_view name);
 
-// Whether `name` ends in `ending`, in any case, after at least one character.
+// Returns whether `name` ends in `ending`, ignoring case, and has at least one
+// character before the ending.
 bool HasEnding(std::string_view name, std::string_view ending) noexcept;
 
-// Reads a whole number in decimal. Returns false if `text` is anything else.
+// Parses a whole decimal number. Returns false if `text` does not begin with a
+// number or has anything after the number.
 bool ParseNumber(const char* text, std::size_t& value) noexcept;
 
-// The size to scale the picture of `report` to: the requested size, where a
-// side that was not requested keeps the picture's shape, rounded to the
-// nearest pixel and at least one pixel. Returns no size if none was requested
-// or the header was not read.
+// Returns the size to which to scale the picture of `report`. If `asked` gives
+// only the width or only the height, NewSize() computes the other from the
+// picture's aspect ratio: rounded to the nearest pixel, and at least one pixel.
+// Returns {} if `asked` is {} or the header is not known.
 PictureSize NewSize(const PictureReport& report, PictureSize asked) noexcept;
 
-// The memory to give a reader for its rows: as much as the options say, or
-// `room`, what the picture needs. Empty if that is more than 256 MB; the
-// reader then reports that it has no room.
+// Allocates a reader's memory for rows: as much as the options request, or else
+// `room`, the amount that the picture needs. If the amount is above kMostRoom,
+// returns an empty vector, and the reader then reports that it has no room.
 std::vector<std::uint8_t> RowMemory(const PictureOptions& options, std::uint64_t room);
 
 }  // namespace bn::tools

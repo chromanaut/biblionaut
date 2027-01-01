@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Runs INSIDE the firmware image, with a clean checkout mounted read-only
-# at /checkout. Build in the container, leaving the host's checkout alone.
-# Each case corresponds to the no-switch build for that board in ci.yml.
+# Builds and checks a board's firmware inside the firmware image, with a clean
+# checkout mounted read-only at /checkout. Run it only in that container. It
+# builds in a copy of the checkout. Each case corresponds to that board's build
+# without switches in ci.yml.
 set -euo pipefail
 
 case "${1:-}" in
@@ -11,7 +12,7 @@ case "${1:-}" in
   *) echo "usage: $0 x4|eegoreada4|metalio4plus" >&2; exit 2 ;;
 esac
 
-# An older image must not silently build against a different SDK or LLVM.
+# Stop if the image has another ESP-IDF or LLVM than the checkout pins.
 for pin in setup-idf.sh llvm-version; do
   cmp "/checkout/tools/$pin" "/opt/biblionaut/tools/$pin"
 done

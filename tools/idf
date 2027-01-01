@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Runs idf.py on the firmware project (app/firmware) with the ESP-IDF that
-# tools/setup-idf.sh installed under .esp/, and passes its arguments through:
+# tools/setup-idf.sh installed in .esp/, and passes its arguments through:
 #
 #   tools/idf build
 #   tools/idf --device x4 flash monitor
@@ -8,28 +8,33 @@
 #   tools/idf --board t5 build
 #
 # --board NAME builds for a board other than the X4 and the X3 (BN_BOARD in
-# app/firmware/CMakeLists.txt) in a separate directory, either
-# app/firmware/build-NAME or the directory given with -B. That directory
-# holds the board's ESP-IDF settings as well.
+# app/firmware/CMakeLists.txt). The build directory is app/firmware/build-NAME,
+# or the directory given with -B. The board's ESP-IDF settings are in the same
+# directory (docs/building.md, Other boards).
 #
-# A command that reaches a device (flashing, erasing, the monitor, a
-# debugger) goes to the device named by --device NAME, which
-# tools/device-port finds by its MAC, or to the port given with -p. With
-# neither option it goes to the one device that is attached; if more than one
-# is attached, or if device-port cannot list them, this script rejects the
-# command. It also rejects the command if the list of devices gives the device
-# another board than the one that the command is for: one board's firmware
-# must not reach another board. That holds for the monitor too, which builds
-# and flashes at a key press.
+# --device NAME selects the device for a command that reaches one (flashing,
+# erasing, the monitor). tools/device-port finds its port. -p PORT or ESPPORT
+# selects a port directly. Without any of these, the command goes to the only
+# attached device. This script rejects the command (docs/building.md, Which
+# device):
 #
-# However the port is given, this script passes it to idf.py both with -p
-# and in ESPPORT. idf.py turns -p into ESPPORT for its own actions (flash,
-# monitor), but not for the project's own targets, such as fonts-flash.
-# ESP-IDF's serial targets read only ESPPORT, so with -p alone such a target
-# lets esptool search for a port, and esptool may choose the wrong device.
+#   - if nothing selects a device, and several devices are attached or
+#     device-port cannot list them;
+#   - if the command starts a debugger, and several devices are attached or
+#     device-port cannot list them;
+#   - if the list of devices gives the device a board other than the one that
+#     the command is for, because one board's firmware must not reach another
+#     board. This applies to the monitor too, which builds and flashes when the
+#     developer presses a key.
 #
-# With BN_IDF_SHOW=1 it prints the port and the idf.py command it would run,
-# and runs nothing (for the tests).
+# The script always passes the port to idf.py in ESPPORT, and also with -p
+# unless only ESPPORT selected it. ESP-IDF's serial targets read only ESPPORT.
+# idf.py sets it from -p for its own actions (flash, monitor), but not for the
+# project's targets, such as fonts-flash. With -p alone, such a target would let
+# esptool search for a port, and esptool could choose the wrong device.
+#
+# With BN_IDF_SHOW=1, the script only prints the port and the idf.py command
+# that it would run. The tests use this.
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
@@ -86,10 +91,8 @@ for arg in ${args[@]+"${args[@]}"}; do
   esac
 done
 
-# A board other than the X4 and the X3 gets its own build directory and
-# settings. Their options go before the other arguments, since idf.py expects
-# its options first. A build directory given with -B replaces the default
-# one, and the settings go in it.
+# Add the options for the board's build directory and settings. They go before
+# the other arguments, because idf.py expects its options first.
 if [ -n "$board" ] && [ "$board" != "xteink" ]; then
   board_given="${board_given:-$board}"
   board_args=("-DBN_BOARD=$board")
@@ -103,17 +106,17 @@ if [ -n "$board" ] && [ "$board" != "xteink" ]; then
   args=(${board_args[@]+"${board_args[@]}"} ${args[@]+"${args[@]}"})
 fi
 
-# The board that the command is for: the one its arguments give, or else the
-# one that the build directory was configured for, which idf.py keeps.
+# The board that the command is for: the board in its arguments, or else the
+# board in the CMake cache of the build directory, or else xteink.
 build_dir="${build_dir:-$root/app/firmware/build}"
 if [ -z "$board_given" ] && [ -f "$build_dir/CMakeCache.txt" ]; then
   board_given="$(sed -n 's/^BN_BOARD:[A-Z]*=//p' "$build_dir/CMakeCache.txt")"
 fi
 board_given="${board_given:-xteink}"
 
-# Find the port given with -p, in any of its forms, and whether any argument
-# is an action that reaches a device. An argument with a slash or an equals
-# sign is a path or a setting, not an action, whatever words it contains.
+# Find the port given with -p, in any of its forms, and whether any argument is
+# an action that reaches a device. An argument with a slash or an equals sign is
+# a path or a setting, even if it contains a word such as "flash".
 port=""
 port_given=0
 reaches_device=0
@@ -168,9 +171,9 @@ if [ -n "$device" ]; then
   args=(-p "$port" ${args[@]+"${args[@]}"})
 fi
 if [ $reaches_device -eq 1 ]; then
-  # OpenOCD looks for a device by its USB vendor and product, which are the
-  # same for every device here, and the debuggers talk to OpenOCD. So neither
-  # --device nor -p selects a device for them.
+  # OpenOCD finds a device by its USB vendor and product, which are the same for
+  # every device here, and the debuggers connect to OpenOCD. So neither --device
+  # nor -p can select a device for a debugger.
   if [ -z "$port" ] || [ $debugs -eq 1 ]; then
     attached="$("$root/tools/device-port" --list)" || {
       echo "error: cannot tell which device this command would reach; select its port with -p PORT" >&2
@@ -186,8 +189,8 @@ if [ $reaches_device -eq 1 ]; then
       printf '%s\n' "$attached" | sed 's/^/  /' >&2
       exit 1
     fi
-    # Name the port of the one device, so that the command reaches the device
-    # whose board is checked below.
+    # Pass the port of the only device, so that the command reaches the device
+    # whose board the next check examines.
     if [ -z "$port" ] && [ "$count" -eq 1 ]; then
       read -r _ _ port _ <<<"$attached"
       args=(-p "$port" ${args[@]+"${args[@]}"})
@@ -216,15 +219,14 @@ fi
 # Without this, ESP-IDF looks for its tools in ~/.espressif.
 export IDF_TOOLS_PATH="$root/.esp/tools"
 
-# export.sh is written to be sourced by an interactive shell and reads
-# variables that may be unset.
+# export.sh reads variables that may be unset.
 set +u
 # shellcheck disable=SC1091
 . "$idf_dir/export.sh" >/dev/null
 set -u
 
-# Let ESP-IDF put ccache on the compile commands. Its --no-ccache
-# switch and a developer's IDF_CCACHE_ENABLE still take precedence.
+# Make ESP-IDF compile through ccache. idf.py's --no-ccache option and the
+# developer's own IDF_CCACHE_ENABLE take precedence.
 if command -v ccache >/dev/null; then
   export IDF_CCACHE_ENABLE="${IDF_CCACHE_ENABLE:-1}"
 fi

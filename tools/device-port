@@ -1,48 +1,42 @@
 #!/usr/bin/env python3
 """Finds the serial port that a device is attached to, by the device's name.
 
-More than one device can be attached to the same computer, an X4 and an X3
-among them, and the port where each appears can change from one day to the
-next. A firmware built for one device and flashed to the other would drive
-a panel that it was not written for, so every tool that reaches a device
-asks for the device by name:
+Several devices can be attached to one computer, and their ports change.
+Firmware flashed to the wrong device would drive a panel that it was not
+written for, so select a device by name (docs/building.md, Which device):
 
-    tools/device-port x4        the port the X4 is attached to; if the X4 is
-                                not attached, fails and lists the attached
-                                devices
-    tools/device-port --list    the attached devices, one line per device:
-                                its name (or "?" for a device that is not in
-                                the list), its MAC address, its port, and its
-                                board if the list gives one
-    tools/device-port --count   how many devices are attached
+    tools/device-port x4        prints the X4's port; if the X4 is not
+                                attached, lists the attached devices and
+                                fails
+    tools/device-port --list    prints a line for each attached device: its
+                                name (or "?" if the list does not have it),
+                                its MAC address, its port, and its board if
+                                the list gives one
+    tools/device-port --count   prints how many devices are attached
     tools/device-port --fits PORT BOARD
-                                prints nothing; fails if the list gives the
-                                device at PORT a board other than BOARD
+                                fails if the list gives the device at PORT a
+                                board other than BOARD
 
-The names come from a list of the developer's own devices, which stays
-outside the repository because it names that developer's hardware:
-~/.config/biblionaut/devices, or the file that $BN_DEVICES names. Each line
-holds a name, the MAC address that the chip's USB serial unit reports as its
-serial number (esptool's `chip-id` reports it too), and, optionally, the
-board whose firmware the device runs, by the name that `tools/idf --board`
-takes:
+The names come from ~/.config/biblionaut/devices, or the file that $BN_DEVICES
+names. The list stays outside the repository because it describes one
+developer's hardware. Each line has a name, the MAC address that the chip's USB
+serial unit reports as its serial number (esptool's `chip-id` prints it too),
+and, optionally, the device's board, as `tools/idf --board` names it:
 
     x4 02:00:00:00:00:04 xteink
     t5 02:00:00:00:00:05 t5
 
-The script ignores everything from a `#` to the end of a line. It rejects a
-list that gives a name or an address twice, because such a list does not
-tell two devices apart.
+A `#` begins a comment. The script rejects a list that has a name or an address
+twice.
 
-The script counts only Espressif's USB serial devices, and opens none of
-them: on macOS it reads them from the I/O registry (ioreg), and on Linux
-from the names in /dev/serial/by-id. A name there holds the device's MAC
-address, so the script prints that name as the port: it stays with the
-device, while the /dev/ttyACM0 it points to goes to whichever device is
-attached first. If the script cannot list the devices, it fails instead of
-reporting that none is attached. ($BN_DEVICE_REGISTRY names a file to read in
-place of the I/O registry, and $BN_SERIAL_BY_ID a folder in place of
-/dev/serial/by-id; the tests set both.)
+The script finds only Espressif's USB serial devices, and does not open their
+ports. On macOS it reads the I/O registry (ioreg). On Linux it reads the names
+in /dev/serial/by-id, and prints such a name as the port: the name contains the
+device's MAC address, but /dev/ttyACM0 can belong to any device. If the script
+cannot list the devices, it fails, except with --fits.
+
+The tests set $BN_DEVICE_REGISTRY, a file to read instead of the I/O registry,
+and $BN_SERIAL_BY_ID, a folder to read instead of /dev/serial/by-id.
 """
 
 import glob
@@ -57,7 +51,7 @@ ESPRESSIF = 0x303A
 
 
 class CannotList(Exception):
-    """The computer did not say which devices are attached."""
+    """The script could not find out which devices are attached."""
 
 
 def ListFile():
@@ -66,8 +60,10 @@ def ListFile():
 
 
 def Named():
-    """The list of devices by name, as {mac: name}, {name: mac} and {mac: board}.
-    The last holds only the devices whose line gives a board."""
+    """Reads the list of devices. Returns three dictionaries: names by MAC
+    address, MAC addresses by name, and boards by MAC address. The last has only
+    the devices whose line gives a board. All are empty if there is no list.
+    Exits if the list is invalid."""
     by_mac = {}
     by_name = {}
     boards = {}
@@ -96,7 +92,8 @@ def Named():
 
 
 def FromRegistry(text):
-    """(mac, port) for each Espressif USB serial device in ioreg's output."""
+    """Returns (mac, port) for each Espressif USB serial device in ioreg's
+    output."""
     found = []
     vendor = None
     serial = None
@@ -117,14 +114,15 @@ def FromRegistry(text):
 
 
 def FromById(folder):
-    """(mac, port) for each Espressif USB serial device named in by-id."""
+    """Returns (mac, port) for each Espressif USB serial device in a by-id
+    folder."""
     found = []
     try:
         names = sorted(os.listdir(folder))
     except FileNotFoundError:
-        # udev makes the folder when the first serial device appears, so a
-        # computer with none attached has no such folder. If /dev has a USB
-        # serial device all the same, udev is not running, as in a container.
+        # udev creates the folder when the first serial device appears, so the
+        # folder is missing if no device is attached. If /dev has a USB serial
+        # device but there is no folder, udev is not running, as in a container.
         dev = os.path.dirname(os.path.dirname(folder))
         unnamed = sorted(glob.glob(f"{dev}/ttyACM*") + glob.glob(f"{dev}/ttyUSB*"))
         if unnamed:
@@ -140,7 +138,8 @@ def FromById(folder):
 
 
 def FromIoreg():
-    """(mac, port) for each Espressif USB serial device in the I/O registry."""
+    """Returns (mac, port) for each Espressif USB serial device in the I/O
+    registry."""
     out = subprocess.run(["ioreg", "-r", "-c", "IOUSBHostDevice", "-l", "-w0"], capture_output=True, text=True)
     if out.returncode != 0:
         raise CannotList(f"ioreg failed with status {out.returncode}: {out.stderr.strip()}")
@@ -148,8 +147,8 @@ def FromIoreg():
 
 
 def Attached():
-    """(mac, port) for each device attached; raises CannotList if the computer
-    does not say."""
+    """Returns (mac, port) for each attached device. Raises CannotList if it
+    cannot list them."""
     registry = os.environ.get("BN_DEVICE_REGISTRY")
     by_id = os.environ.get("BN_SERIAL_BY_ID")
     try:
@@ -171,16 +170,18 @@ def Describe(attached, by_mac, boards):
 
 
 def SamePort(a, b):
-    """Whether two names are of one port. A name in by-id is a link to the
-    port, and macOS gives each serial device a /dev/tty. and a /dev/cu. name."""
+    """Returns whether two names refer to the same port. A name in by-id is a
+    link to the port, and macOS gives each serial device a /dev/tty. and a
+    /dev/cu. name."""
     def Resolved(port):
         return re.sub(r"^/dev/tty\.", "/dev/cu.", os.path.realpath(port))
     return Resolved(a) == Resolved(b)
 
 
 def Fits(port, board, attached, by_mac, boards):
-    """Whether the device at `port` can be one of the board `board`: false only
-    if the list gives the device another board."""
+    """Returns false, and prints the reason, if the list gives the device at
+    `port` a board other than `board`. Returns true if the list gives no board
+    for the device."""
     for mac, where in attached:
         if SamePort(port, where) and boards.get(mac, board) != board:
             print(f"device-port: {ListFile()} gives {by_mac[mac]}, at {port}, the board '{boards[mac]}', not '{board}'", file=sys.stderr)
@@ -198,8 +199,8 @@ def main(arguments):
         attached = Attached()
     except CannotList as why:
         print(f"device-port: cannot list the attached devices: {why}", file=sys.stderr)
-        # --fits rejects only a device that it knows to be of another board,
-        # so a port given by hand still works on a computer that lists nothing.
+        # --fits succeeds here, so that `tools/idf -p PORT` works even if this
+        # script cannot list the devices.
         return 0 if fits else 1
     what = arguments[0]
     if fits:

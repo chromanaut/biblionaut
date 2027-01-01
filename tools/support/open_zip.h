@@ -15,13 +15,13 @@
 
 namespace bn::tools {
 
-// A ZIP file, such as an EPUB, that a desktop tool opens as the firmware opens
-// one: twice, once for its directory and once for the entry being read.
+// A ZIP file, such as an EPUB. Like the firmware, it opens the file twice: once
+// for the ZIP directory, and once for the entry being read.
 struct OpenZip {
   explicit OpenZip(std::string file) : path(std::move(file)), storage(path) {}
 
-  // Opens the file and finds its directory. If it cannot, it reports why on
-  // the standard error and returns false.
+  // Opens the file and finds its directory. On failure, prints the reason to
+  // standard error and returns false.
   [[nodiscard]] bool Open() {
     const core::StorageStatus started = storage.Start();
     if (started != core::StorageStatus::kOk ||
@@ -47,7 +47,7 @@ struct OpenZip {
   epub::ZipArchive archive;
   std::vector<std::uint8_t> window = std::vector<std::uint8_t>(core::Inflater::kWindowBytes);
   epub::ZipEntryReader reader{window};
-  std::vector<char> name = std::vector<char>(65536);  // Room for the longest name there can be.
+  std::vector<char> name = std::vector<char>(65536);  // Room for the longest name that a ZIP file can have.
 };
 
 }  // namespace bn::tools

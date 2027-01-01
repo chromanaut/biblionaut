@@ -11,13 +11,13 @@
 #include "core/storage.h"
 #include "desktop/host_files.h"
 
-// For the desktop tools that read one file the way the firmware reads a
-// file from its card.
+// Storage for the desktop tools, which read or write one file through the same
+// code that the firmware uses for a file on its card.
 
 namespace bn::tools {
 
-// One file on the computer that stands in for a whole card: whatever path a
-// caller requests, OneFile opens this file. It is for reading only.
+// One file on the computer, in place of a card. Open() ignores the path that it
+// receives and always opens this file, for reading only.
 class OneFile final : public core::Storage {
  public:
   explicit OneFile(std::string path) : path_(std::move(path)) {}
@@ -30,9 +30,8 @@ class OneFile final : public core::Storage {
     }
   }
 
-  // Opens the file. Once it has succeeded, a second call changes nothing, as
-  // core::Storage asks of a card that still answers. The file stays open
-  // only when Start() succeeds.
+  // Opens the file. After a call has succeeded, another call does nothing and
+  // returns kOk, as core::Storage requires.
   [[nodiscard]] core::StorageStatus Start() noexcept override {
     if (descriptor_ >= 0) {
       return core::StorageStatus::kOk;
@@ -83,15 +82,15 @@ class OneFile final : public core::Storage {
     return read;
   }
 
-  // How many reads callers have requested, and how many bytes they returned:
-  // what a device would count as reads of its card.
+  // How many calls to ReadAt() have succeeded, and how many bytes they
+  // returned.
   std::uint32_t Reads() const noexcept { return reads_; }
   std::uint64_t ReadBytes() const noexcept { return readBytes_; }
-  // When the file was last written, in seconds, as a folder that stands in
-  // for a card reports it.
+  // When the file was last written, in seconds since 1970: the value that the
+  // desktop's storage puts in core::FileInfo::modified.
   std::uint32_t Modified() const noexcept { return modified_; }
 
-  // Nothing here changes anything.
+  // OneFile cannot write, and has no folders and no other files.
   [[nodiscard]] core::StorageStatus WriteAt(core::FileHandle /*file*/, std::uint32_t /*offset*/,
                                             std::span<const std::uint8_t> /*src*/) noexcept override {
     return core::StorageStatus::kFailed;
@@ -111,7 +110,6 @@ class OneFile final : public core::Storage {
   [[nodiscard]] core::StorageStatus MakeDirectory(std::string_view /*path*/) noexcept override {
     return core::StorageStatus::kFailed;
   }
-  // There is nothing here to list.
   [[nodiscard]] std::expected<core::DirectoryHandle, core::StorageStatus> OpenDirectory(
       std::string_view /*path*/) noexcept override {
     return std::unexpected(core::StorageStatus::kFailed);
@@ -132,11 +130,10 @@ class OneFile final : public core::Storage {
   std::uint64_t readBytes_ = 0;
 };
 
-// One file on the computer that a tool creates or changes: whatever path a
-// caller requests, OneNewFile opens this file. When a caller opens it to
-// create it, the file starts new and empty; when a caller opens it to change
-// it, the file keeps its contents. The caller can then write the file and
-// read it back.
+// One file on the computer that a tool creates or changes. Open() ignores the
+// path that it receives and always opens this file. kCreate makes the file new
+// and empty, and kUpdate keeps its contents. Open() fails for kRead, and while
+// the file is already open. The caller can write the file and read it back.
 class OneNewFile final : public core::Storage {
  public:
   explicit OneNewFile(std::string path) : path_(std::move(path)) {}
@@ -201,7 +198,7 @@ class OneNewFile final : public core::Storage {
                                                                 : core::StorageStatus::kFailed;
   }
 
-  // Nothing else is available.
+  // OneNewFile has no folders and no other files.
   [[nodiscard]] std::expected<core::FileInfo, core::StorageStatus> Stat(std::string_view /*path*/) noexcept override {
     return std::unexpected(core::StorageStatus::kFailed);
   }

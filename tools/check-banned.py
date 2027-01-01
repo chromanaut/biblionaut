@@ -1,45 +1,42 @@
 #!/usr/bin/env python3
 """Fails if the portable parts use constructs that are not allowed in them.
 
-The portable parts (core, epub, draw, layout) run on a device with about
-200 KB of heap and no exceptions. They allocate from fixed-size arenas, not
-the general heap, and they reach files only through the interfaces in core.
-The compiler cannot enforce that, so this script does. It holds the
-project's own code in third_party to the same rules: the tables of
-Unicode's data and of the hyphenation patterns, which the parts use on the
-device.
+The portable parts (core, epub, draw, and layout) run on devices with little
+RAM and without exceptions. They use memory from the caller instead of the
+general heap, and reach files only through the interfaces in core. The
+compiler cannot enforce that, so this script does. It applies the same rules
+to the project's own code in third_party, which those parts use on the
+device: the tables of Unicode's data and of the hyphenation patterns.
 
   - std::string, std::vector, std::function, std::shared_ptr, the node
-    containers (std::map, std::set, std::list, std::deque and the rest),
-    std::any, std::regex, std::make_unique, std::to_string and std::format:
-    each allocates from the general heap, at sizes that are decided at run
-    time.
-  - std::stable_sort, std::stable_partition and std::inplace_merge, and
+    containers (std::map, std::set, std::list, std::deque, and the rest),
+    std::any, std::regex, std::make_unique, std::to_string, and std::format:
+    each allocates from the general heap.
+  - std::stable_sort, std::stable_partition, and std::inplace_merge, and
     their std::ranges forms: each allocates a buffer from the general heap.
   - new, delete, std::nothrow, calls of operator new and operator delete,
-    malloc and free: the general heap itself. Placement new into memory the
-    caller provides is fine, and the script does not flag it: that is a new
-    with parentheses and then a type, `new (at) T`. `new (T)` and
-    `new (std::align_val_t{64}) T` allocate, and so the script flags them.
-    core/src/runtime defines the operators and may call the C library's
+    malloc, and free: these use the general heap itself. The script allows
+    placement new into memory that the caller provides, `new (at) T`. It
+    flags `new (T)` and `new (std::align_val_t{64}) T`, which allocate.
+    core/src/runtime defines the operators, and may call the C library's
     allocator.
-  - iostreams and std::print: heap, locales and static initializers; large
-    in flash.
-  - C stdio streams (fopen, printf, FILE* and friends): file access belongs
-    to the storage interface, and the device C library's buffered stream
-    output has a bug that corrupts the heap. Formatting into a caller's
-    buffer (snprintf) is fine, and the script does not flag it.
+  - iostreams and std::print: these use the heap, locales, and static
+    initializers, and need much flash.
+  - C stdio streams (fopen, printf, FILE*, and related names): code must
+    reach files through the storage interface, and the buffered output of
+    the device's C library has a bug that corrupts the heap. The script
+    allows snprintf into a caller's buffer.
   - .value() of std::optional or std::expected, std::visit, and std::get in
-    a file that names std::variant: each throws when the object holds
-    something else, which without exceptions is an abort, and may leave no
-    symbol for tools/check-firmware-symbols.sh to find. Check first, then
-    read with * or ->, or with std::get_if.
-  - using namespace std: it lets code name any of the above without the
+    a file that names std::variant: each throws if the object holds
+    something else. Without exceptions, that is an abort, which may leave no
+    symbol for tools/check-firmware-symbols.sh to find. Check first, and then
+    read with *, ->, or std::get_if.
+  - using namespace std: code could then use any of these names without the
     std:: that this script looks for.
 
-The script ignores comments and string literals, so code may still mention
-these names. It does not check the reader application, the device checks,
-the hardware layer, the tools or the tests.
+The script ignores comments and string literals, so code may mention these
+names there. It does not check the other parts, the hardware layer, the
+tools, or the tests.
 
 Usage: tools/check-banned.py [ROOT]    (ROOT defaults to the repository)
 """
@@ -111,11 +108,11 @@ RULES: list[Rule] = [
         re.compile(r"\bstd::(?:ranges::)?(?:stable_sort|stable_partition|inplace_merge)\b"),
         ALGORITHM,
     ),
-    # A new that parentheses follow: see allocating_news() below.
+    # allocating_news() below handles a new with parentheses after it.
     Rule(re.compile(r"(?<![\w<])(?<!operator )new\b(?!\s*[(\[])"), NEW, runtime=True),
     Rule(
-        # A call, not a declaration, which names the type that the operator
-        # returns. A class's own operator may allocate from an arena.
+        # A call, not a declaration, which has the operator's return type
+        # before it. A class's own operator may allocate from an arena.
         re.compile(r"(?<!\w::)\boperator\s+(?:new|delete)\s*(?:\[\s*\]\s*)?\("),
         f"a call of operator new or operator delete {ALLOCATOR}",
         runtime=True,
@@ -149,16 +146,17 @@ RULES: list[Rule] = [
 
 NAME = frozenset(string.ascii_letters + string.digits + "_")
 DIGITS = frozenset(string.digits)
-# Where a raw string begins: its prefix, the quote, the delimiter and the parenthesis.
+# The start of a raw string: its prefix, the quote, the delimiter, and the
+# parenthesis.
 RAW = re.compile(r'(?:u8|u|U|L)?R"([^ ()\\\t\v\f\n]{0,16})\(')
 
 
 def strip_comments_and_literals(text: str) -> str:
-    """Blanks out comments and string/char literals, keeping line structure.
+    """Removes the comments, and the contents of string and character literals, and keeps the line ends.
 
-    An apostrophe inside a number separates its digits and begins no
-    character literal, so the function takes each number whole. A raw
-    string ends at its own delimiter, whatever quotes and lines it holds.
+    An apostrophe inside a number separates digits and does not begin a
+    character literal, so the function reads each number whole. A raw string
+    ends only at its own delimiter.
     """
     out: list[str] = []
     i = 0
@@ -213,21 +211,20 @@ def strip_comments_and_literals(text: str) -> str:
     return "".join(out)
 
 
-# A new that parentheses follow, up to and including the first of them.
+# A new with parentheses after it, up to the opening parenthesis.
 NEW_WITH_PARENTHESES = re.compile(r"(?<![\w<])(?<!operator )new\s*\(")
-# What placement new has after its parentheses: the type of the object.
+# The type of the object, which placement new has after its parentheses.
 TYPE = re.compile(r"\s*(?:::\s*)?[A-Za-z_]")
 
 
 def allocating_news(code: str) -> list[int]:
-    """The lines where a new that parentheses follow allocates memory.
+    """Returns the lines where a new with parentheses after it allocates memory.
 
-    `new (at) T` constructs a T in memory that exists. With nothing named
-    after the parentheses, they hold the type, `new (T)`, and the memory is
-    new. It is also new where they hold an alignment instead of an address,
-    `new (std::align_val_t{64}) T`. The rules find `new (std::nothrow) T` by
-    its std::nothrow. The parentheses may hold others, and may end on a
-    later line, so this function reads the whole file's code, not a line.
+    `new (at) T` constructs a T in existing memory. `new (T)` allocates, and
+    has no type after the parentheses. `new (std::align_val_t{64}) T`
+    allocates too. Another rule finds `new (std::nothrow) T`. The parentheses
+    may contain others and may end on a later line, so this function reads
+    the whole file, not one line at a time.
     """
     lines = []
     for begun in NEW_WITH_PARENTHESES.finditer(code):
@@ -267,7 +264,8 @@ def main() -> int:
     for part in PARTS:
         sources = [path for path in sorted((root / part).rglob("*")) if path.is_file() and path.suffix in SUFFIXES]
         if not sources:
-            # A wrong ROOT, or a part that has moved: nothing was checked, so the check cannot pass.
+            # ROOT is wrong, or the part has moved. The script checked nothing,
+            # so it must fail.
             print(f"error: no source files in {root / part}", file=sys.stderr)
             return 2
         for path in sources:

@@ -1,28 +1,28 @@
 #!/usr/bin/env python3
-"""Reports which pinned dependencies have a newer release than the pinned
-one, and fails if any does.
+"""Reports the pinned dependencies that have a newer release, and fails if
+there are any.
 
-The file that downloads each dependency pins it by version and by the
-SHA-256 of the download (cmake/BnDownload.cmake), and no service that
-watches for new releases reads that file. expat matters most: the firmware
-parses every book's XML with it, and its releases fix faults that a file
-can trigger. A workflow runs this script every day
-(.github/workflows/deps.yml).
+The file that downloads a dependency pins its version and the SHA-256 of the
+download (cmake/BnDownload.cmake). No service that watches for releases
+reads those files, so a workflow runs this script every day
+(.github/workflows/deps.yml). expat is the most important: the firmware
+parses the XML of every book with it, and its releases fix faults that a
+file can trigger.
 
-The script takes the newest release to be the highest version among a
-project's releases (or, for FreeType, its tags) that are neither drafts nor
-pre-releases, not the one GitHub calls latest: ESP-IDF, for one, publishes
-releases of an older line after those of a newer one.
+The newest release is the one with the highest version among a project's
+releases (or, for FreeType, its tags) that are neither drafts nor
+pre-releases. The one that GitHub calls latest may not be the newest:
+ESP-IDF, for example, publishes releases of an older line after those of a
+newer one.
 
-Update a pin by hand, in the file that the script names: change the
-version and the hash together, and update the dependency's entry in
-THIRD_PARTY.md.
+Update a pin by hand, in the file that the script names. Change the version
+and the hash together, and update the dependency's entry in THIRD_PARTY.md.
 
 Usage: tools/check-deps.py [--newest NAME=VERSION ...]
-  --newest sets the newest version of the project that it names, and the
-  script does not query GitHub for that project; it queries GitHub for
-  every other project. If GITHUB_TOKEN or GH_TOKEN is set, the script
-  sends it with its requests, and GitHub then allows more requests.
+  --newest gives the newest version of one project, so that the script does
+  not ask GitHub for it.
+  If GITHUB_TOKEN or GH_TOKEN is set, the script sends it with its
+  requests, and GitHub then allows more requests.
 """
 
 from __future__ import annotations
@@ -61,7 +61,7 @@ DEPENDENCIES = [
 
 
 def numbers(version: str) -> tuple[int, ...]:
-    """A version as numbers, whatever separates them, with no zeros at the end."""
+    """Splits a version into its numbers, and removes the zeros at the end."""
     parts = [int(part) for part in re.split(r"[._-]", version)]
     while len(parts) > 1 and parts[-1] == 0:
         parts.pop()
@@ -86,7 +86,7 @@ def ask(url: str) -> object:
 
 
 def newest(dependency: Dependency) -> str:
-    """The highest version among the project's last hundred releases or tags."""
+    """Returns the highest version among the project's last hundred releases or tags."""
     kind = "tags" if dependency.tags else "releases"
     listed = ask(f"https://api.github.com/repos/{dependency.repository}/{kind}?per_page=100")
     versions = []

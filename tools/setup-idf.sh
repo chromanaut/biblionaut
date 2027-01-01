@@ -1,17 +1,16 @@
 #!/usr/bin/env bash
-# Installs the pinned ESP-IDF version, and the compiler and Python environment
-# it needs, into .esp/ inside this repository. It writes nothing outside the
-# repository; delete .esp/ to remove it all.
+# Installs the pinned ESP-IDF version, with the compiler and the Python
+# environment that it needs, in .esp/ in this repository. The script writes
+# nothing outside the repository. To remove everything, delete .esp/.
 #
-# The pin is a release and the commit that the release's tag named when the
-# pin was made. Whoever controls ESP-IDF's repository can move a tag to
-# another commit, so the script checks the commit of what it cloned before it
-# fetches the submodules or runs anything from the clone, and installs
-# nothing from any other commit.
+# The pin is a release and the commit of the release's tag. Anyone who controls
+# ESP-IDF's repository can move a tag to another commit. So the script checks
+# the commit of its clone before it fetches the submodules or runs anything from
+# the clone, and it installs nothing from another commit.
 #
-# To move to another ESP-IDF version: change IDF_VERSION and IDF_COMMIT
-# together, delete .esp/esp-idf, and run this again. This prints the commit
-# that a release's tag names:
+# To change the ESP-IDF version, change IDF_VERSION and IDF_COMMIT together,
+# delete .esp/esp-idf, and run this script again. This command prints the commit
+# of a release's tag:
 #   git ls-remote https://github.com/espressif/esp-idf.git 'refs/tags/v6.1.1^{}'
 set -euo pipefail
 
@@ -31,8 +30,9 @@ if [ -d "$idf_dir/.git" ]; then
   fi
   echo "ESP-IDF $IDF_VERSION is already cloned."
 else
-  # The clone arrives beside its place and moves there once it is the pinned
-  # commit and complete, so that tools/idf never finds one that is neither.
+  # Clone into another folder, and move the clone into place only when it is
+  # complete and has the pinned commit, so that tools/idf never finds a wrong or
+  # partial clone.
   arriving="$idf_dir.arriving"
   mkdir -p "$root/.esp"
   rm -rf "$arriving"

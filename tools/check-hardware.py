@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check which hardware headers each part may include, even in inactive #if branches."""
+"""Checks that each part includes only the hardware headers that it may, in inactive #if branches too."""
 
 from __future__ import annotations
 
@@ -9,8 +9,8 @@ import re
 import sys
 from pathlib import Path
 
-# Tests deliberately exercise private ports. Build output and dependencies
-# under app/firmware are not sources of the project.
+# The parts that must not include the hardware layer. tests/ is not here,
+# because the tests include private headers of the ports.
 PORTABLE = {"books", "checks", "core", "draw", "epub", "layout", "library", "reader", "settings", "trials", "ui"}
 SHARED = {"esp32", "panel", "parts", "s3panel"}
 INCLUDE = re.compile(r'^\s*#\s*include\s*[<"]([^">]+)[">]')
@@ -18,11 +18,11 @@ SUFFIXES = {".h", ".hpp", ".c", ".cc", ".cpp", ".inc"}
 
 
 def hardware_header(source: Path, include: str, private: set[str]) -> str | None:
-    """Return a path relative to hw, accounting for the two include roots."""
+    """Returns the path in hw/ of the header that `source` includes as `include`, or None for another header."""
     name = posixpath.normpath(include.replace("\\", "/"))
     if name.startswith("../"):
-        # A quoted include can start beside the source or climb out of
-        # the public include directory supplied by the build.
+        # A quoted include can start from the source's folder, or go up from
+        # the public include directory that the build supplies.
         for base in (source.parent.as_posix(), "hw/include"):
             path = posixpath.normpath(f"{base}/{name}")
             if path.startswith("hw/"):
@@ -67,7 +67,8 @@ def violation(source: Path, header: str) -> str | None:
 
 
 def part_sources(root: Path, part: str) -> list[Path]:
-    """The project's own source files in a part's folder, in order."""
+    """Returns the project's own source files in a part's folder, in order, without the build output and the
+    dependencies under app/firmware."""
     sources = []
     for folder, dirs, files in os.walk(root / part):
         if Path(folder) == root / "app/firmware":
@@ -83,11 +84,13 @@ def main() -> int:
     for part in sorted(PORTABLE | {"app", "hw", "tools"}):
         found = part_sources(root, part)
         if not found:
-            # A wrong folder, or a part that has moved: the script would check less than it claims to.
+            # ROOT is wrong, or the part has moved. Fail, because the script
+            # would otherwise skip the part.
             print(f"error: no source files in {root / part}", file=sys.stderr)
             return 2
         sources += found
-    # New port directories are private unless explicitly shared.
+    # A header in these folders is private to its port, unless SHARED has the
+    # folder. A new port's folder is therefore private.
     private = {p.name for p in (root / "hw").iterdir() if p.name != "include"}
     failed = False
     for path in sources:

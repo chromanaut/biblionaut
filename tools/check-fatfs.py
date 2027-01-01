@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""Run a firmware build's FatFS on the host.
+"""Tests a firmware build's FatFS on the host.
 
 Usage: tools/check-fatfs.py [BUILD]
 
-The SDK targets the device. The first test compiles just dir_clear with a
-simulated disk and allocator, using the same patched source file the
-firmware compiles. The second compiles the whole of that file, ESP-IDF's SD
-commands and the card's driver (hw/esp32/sd_storage.cpp) over a simulated
-card, and fails its writes in every way that a card can.
+Both tests compile the patched source file that the firmware compiles. The
+first compiles only its function dir_clear, with a simulated disk and
+allocator. The second compiles the whole file, with ESP-IDF's SD commands
+and the card's driver (hw/esp32/sd_storage.cpp), over a simulated card whose
+writes fail in different ways.
 """
 
 import argparse
@@ -23,8 +23,8 @@ ROOT = Path(__file__).resolve().parent.parent
 
 SANITIZERS = ["-g", "-fsanitize=address,undefined", "-fno-sanitize-recover=all"]
 
-# ESP-IDF's headers that the card's driver and the SD commands include, and
-# that tests/firmware/esp_idf.h stands in for.
+# ESP-IDF's headers that the card's driver and the SD commands include.
+# tests/firmware/esp_idf.h replaces each of them.
 STAND_INS = [
     "driver/gpio.h",
     "driver/spi_master.h",
@@ -64,7 +64,7 @@ def check_card_storage(source: Path, components: Path, build: Path, folder: Path
     for path in [folder / "include", ROOT / "tests/firmware", build / "config", ROOT / "core/include", ROOT / "hw",
                  ROOT / "hw/include"]:
         options += ["-I", path]
-    # Not ours to mend, so without their warnings.
+    # ESP-IDF's headers, without their warnings.
     for name in ["esp_blockdev/include", "esp_common/include", "esp_driver_sdspi/include", "esp_hal_sd/include",
                  "fatfs/diskio", "fatfs/src", "sdmmc/include"]:
         options += ["-isystem", components / name]

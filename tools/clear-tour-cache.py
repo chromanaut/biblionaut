@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Prepare a cold book tour over USB. The next reset starts the measured run."""
+"""Resets a device that runs the tour firmware, and clears its cache over USB.
+The next reset starts the tour (docs/book-viewer.md)."""
 
 import argparse
 import sys
@@ -33,7 +34,8 @@ def wait_for(port, prefix: bytes, seconds: int) -> bytes:
 
 
 def clear(port, request: bytes) -> None:
-    # Keep DTR low during the reset so the chip runs the application.
+    # RTS resets the chip. With DTR off, the chip then starts the application
+    # and not its download mode.
     port.dtr = False
     port.rts = True
     port.dtr = False

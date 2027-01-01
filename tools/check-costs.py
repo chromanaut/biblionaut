@@ -1,34 +1,20 @@
 #!/usr/bin/env python3
 """Compares the cost of importing the books of corpus/ and laying them out in pages with the baseline.
 
-The desktop application runs two device checks over a folder that stands
-in for the card and holds the books of corpus/. First the import check
-(checks/import_check.h) builds each book's bundle and imports every chapter
-into it. Then the pages check (checks/pages_check.h) lays out the chapters
-of those bundles in pages, in each way that a reader can reach a page. The
-checks are the device's own code, and the application runs it as the
-device runs it, so what the checks count is what a device counts. Of the
-figures that the checks report about each book, this script keeps those
-that are exact and the same in every build (reads and writes of the card,
-steps, blocks set, heads read, characters set and the like, the pages and
-their checksums). It leaves out times, and the memory figures that depend
-on the size of a pointer or on a sanitizer. The script compares the lines
-it keeps with the baseline, tests/corpus-costs.txt: a line that differs is
-a cost that moved, and the run reports which lines differ and exits with 1.
+The desktop application runs the import check and then the pages check
+over a folder that represents the card and holds the books. This script
+keeps the figures that are exact and the same in every build, such as
+reads of the card and steps, and compares them with the baseline in
+tests/corpus-costs.txt. It leaves out the times, and the memory figures
+that depend on the size of a pointer or on a sanitizer.
 
-With --rewrite, it writes the baseline instead, from what the checks report.
+--rewrite writes the baseline instead.
 
-With --few, it puts only the eight books named in FEW on the card, and
-compares their lines with those books' lines in the baseline. CTest passes
---few in a build with sanitizers, which imports books more than ten times
-slower than the optimized build and lays out pages more than fifteen times
-slower: the optimized build checks every book in seconds, and the other
-build would take minutes.
+--few uses only the books that FEW names. CTest passes it in a build that
+has sanitizers or is not optimized: such a build would take minutes for all
+the books.
 
-Each line of the baseline begins with the book's path under corpus/. The
-books are sorted by path, each book's lines are in the order in which the
-checks report them, and an empty line separates two books, so that two
-changes that move different books' counts merge without a conflict.
+docs/costs.md describes the figures and the baseline.
 
 usage: tools/check-costs.py [--rewrite | --few] [--tools BUILD] [--app APP] [--trace BN_TRACE] [--work DIR]
 
@@ -55,7 +41,7 @@ from pathlib import Path
 
 REPOSITORY = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPOSITORY / "tests" / "e2e"))
-sys.dont_write_bytecode = True  # Or Python leaves compiled copies of the tests' scripts beside them.
+sys.dont_write_bytecode = True  # Otherwise Python writes compiled copies of the tests' scripts beside them.
 
 from support import Failure, run_check  # noqa: E402  (found through the path set just above)
 
@@ -63,23 +49,21 @@ CORPUS = REPOSITORY / "corpus"
 BASELINE = REPOSITORY / "tests" / "corpus-costs.txt"
 REWRITE = "tools/check-costs.py --rewrite"
 
-# The books that --few uses, each chosen for something the others have less
-# of.
+# The books that --few uses. Each has more of some feature than the others have.
 FEW = (
     "gutenberg/pg11-images-3.epub",  # A small plain novel.
     "gutenberg/pg22367-images-3.epub",  # German, in one long document, with a drop cap.
-    "gutenberg/pg28885-images-3.epub",  # Pictures, JPEG and PNG.
+    "gutenberg/pg28885-images-3.epub",  # JPEG and PNG pictures.
     "gutenberg/pg5316-images-3.epub",  # Cyrillic.
     "idpf-epub3-samples/israelsailing.epub",  # Hebrew, from right to left.
     "idpf-epub3-samples/regime-anticancer-arabic.epub",  # Arabic, from right to left.
     "idpf-epub3-samples/svg-in-spine.epub",  # No chapter of text: its pages are drawings.
     "standard-ebooks/william-shakespeare_hamlet.epub",  # A play: many short blocks.
 )
-# How the script runs each check: for this many seconds at the most, and
-# with the loop's turns back to back, because nothing that the checks count
-# depends on how long the loop waits between turns.
+# The settings for the run of each check: the most seconds that it may take, and
+# no pause between turns, because no count depends on that pause.
 HOW = {"seconds": 900, "BN_DISPLAY_SPEED": 20, "BN_TURN_PAUSE_MS": 0}
-# The most differing lines that the script shows when the run fails.
+# The most lines of the comparison that the script prints.
 MOST_SHOWN = 60
 
 
@@ -94,7 +78,7 @@ def tool(given: str | None, build: str | None, part: str, name: str) -> Path | N
     return None
 
 
-# The card's work as the checks report it, with the times removed:
+# Matches the card's work as the checks report it. card() removes the times:
 # "reading 0 ms in 79 reads of 316 KB, writing 1 ms in 94 writes of 292 KB,
 # 2 ms in 30 syncs" becomes "79 reads of 316 KB, 94 writes of 292 KB, 30
 # syncs".
@@ -106,9 +90,9 @@ def card(text: str) -> str:
     return CARD.sub(r"\1, \2, \3", text)
 
 
-# The lines that the import check logs about a book, after "book N: ", and
-# what the script keeps of each: the line as it is, a line built from it, or
-# nothing.
+# The forms of the lines that the import check logs about a book, after
+# "book N: ", and what the script keeps of each: a template or a function
+# that makes the line, or None to leave it out.
 IMPORT_LINES = [
     (re.compile(r"bundle: .*"), r"\g<0>"),
     (re.compile(r"opened in \d+ ms, reading \d+ ms in (\d+ reads? of \d+ KB); the package reader used \d+ bytes\."),
@@ -128,7 +112,7 @@ IMPORT_LINES = [
 ]
 
 # The same for the lines that the pages check logs about a bundle, after
-# "bundle N: ".
+# "pages check: bundle N: ".
 WAY = r"(down|up|entered)"
 PAGES_LINES = [
     (re.compile(r"\d+ chapters? of \d+ documents?, .*"), r"\g<0>"),
@@ -146,9 +130,9 @@ PAGES_LINES = [
 
 
 def kept(said: str, kinds: list) -> str | None:
-    """What the script keeps of a line that a check logged about a book, or None to keep nothing.
+    """Returns what the script keeps of a line that a check logged about a book, or None to leave it out.
 
-    A line in a form that this script does not know fails the run.
+    Raises Failure for a line in a form that `kinds` does not have.
     """
     for pattern, keep in kinds:
         match = pattern.fullmatch(said)
@@ -160,8 +144,8 @@ def kept(said: str, kinds: list) -> str | None:
 
 
 def import_lines(lines: list[str]) -> tuple[list[str], dict[str, list[str]], dict[str, str]]:
-    """The import check's lines: those about the run, each book's lines by the book's path under the books folder,
-    and the path of each bundle's book."""
+    """Sorts the import check's lines. Returns the lines about the run, each book's lines by the book's path under
+    the books folder, and the path of the book of each bundle."""
     run: list[str] = []
     books: dict[str, list[str]] = {}
     bundles: dict[str, str] = {}
@@ -179,7 +163,7 @@ def import_lines(lines: list[str]) -> tuple[list[str], dict[str, list[str]], dic
             raise Failure(f"the import check: {line}")
         match = re.fullmatch(r"book (\d+): (.*)", line)
         if not match:
-            continue  # A line about all the books together, which belongs to no single book.
+            continue  # A line about all the books together.
         number, rest = match.groups()
         found = re.fullmatch(r"\d+ bytes, /books/(.+)", rest)
         if found:
@@ -197,7 +181,8 @@ def import_lines(lines: list[str]) -> tuple[list[str], dict[str, list[str]], dic
 
 
 def pages_lines(lines: list[str], bundles: dict[str, str]) -> tuple[list[str], dict[str, list[str]]]:
-    """The pages check's lines: those about the run, and each book's lines by the book's path under the books folder."""
+    """Sorts the pages check's lines. Returns the lines about the run, and each book's lines by the book's path under
+    the books folder."""
     run: list[str] = []
     books: dict[str, list[str]] = {}
     names: dict[str, str] = {}
@@ -228,8 +213,8 @@ def corpus_books() -> list[str]:
 
 
 def baseline_lines(books: list[str] | None) -> list[str]:
-    """The lines of the baseline: all of them, as they are in the file; or, given some books, the run's lines and
-    then each of those books' lines, in the order that a run over those books alone would produce them."""
+    """Returns the lines of the baseline. Given some books, returns only the lines that a run over those books
+    would produce, in its order."""
     lines = BASELINE.read_text(encoding="utf-8").splitlines() if BASELINE.is_file() else []
     if books is None:
         return lines
@@ -245,7 +230,7 @@ def baseline_lines(books: list[str] | None) -> list[str]:
 
 
 def laid_out(run: list[str], books: list[tuple[str, list[str]]]) -> list[str]:
-    """The run's lines, and then each book's lines after an empty line."""
+    """Returns the run's lines, and then each book's lines after an empty line."""
     lines = list(run)
     for _, book in books:
         lines.append("")
@@ -254,7 +239,7 @@ def laid_out(run: list[str], books: list[tuple[str, list[str]]]) -> list[str]:
 
 
 def costs(app: Path, trace: Path, work: Path, books: list[str]) -> list[str]:
-    """The baseline's lines for these books, as the checks produce them now."""
+    """Runs both checks over these books in the folder `work`, and returns the lines of a baseline for them."""
     shutil.rmtree(work, ignore_errors=True)
     card_folder = work / "card"
     for place in books:
@@ -321,8 +306,7 @@ def main() -> int:
         print(f"{len(books)} books{' (--few)' if options.few else ''}, {sum(1 for line in got if line)} lines, every "
               "line matches the baseline")
         return 0
-    # Each line names its book, so the script shows the differing lines
-    # without their positions in the file.
+    # Each line names its book, so the script leaves out the positions.
     differences = [line for line in difflib.unified_diff(expected, got, n=0, lineterm="")
                    if not line.startswith(("---", "+++", "@@"))]
     print(f"The costs differ from the baseline ({BASELINE.relative_to(REPOSITORY).as_posix()}): - marks a line of "

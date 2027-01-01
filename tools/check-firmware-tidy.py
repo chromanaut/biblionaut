@@ -1,45 +1,41 @@
 #!/usr/bin/env python3
 """Runs clang-tidy on the project's code as the firmware build compiles it.
 
-The host build's clang-tidy run (`cmake --build --preset tidy`) covers the
-portable parts, the desktop port, the tools and the tests, compiled for the
-machine it runs on. This script covers what that run leaves out, with the
-same rules (.clang-tidy):
+The host build's clang-tidy run (tools/check-tidy.sh) covers the portable
+parts, the desktop port, the tools, and the tests, compiled for the computer
+that runs it. This script uses the same rules (.clang-tidy), and covers the
+rest:
 
   - the device code, which only the firmware build compiles: hw/esp32, the
-    per-device directories next to it, and the firmware's entry point under
+    directories beside it for each device, and the firmware's entry point in
     app/firmware/main;
-  - the portable parts once more, this time as the firmware compiles them:
-    for a 32-bit processor, with the device's C and C++ libraries.
+  - the portable parts again, compiled for the device's 32-bit processor with
+    its C and C++ libraries.
 
-A build switch adds some files of app/firmware/main to the build. The
-script examines those that OPTIONAL_SOURCES lists whether the build has
-them or not. Its last lines name every other file there that the build does
-not compile, since nothing examined those: run the script on a build with
-their switch.
+Some files in app/firmware/main are only in a build with a switch. The
+script examines the files that OPTIONAL_SOURCES lists in every build. At its
+end it names each other file there that the build does not compile. To
+examine such a file, run the script on a build with the file's switch.
 
-Builds for one chip compile the portable parts with the same options, so
-CI examines those parts in one build for each chip, and only the device
-code in the others (--device-only). With that option, the script fails if
-the build compiles a portable file with a definition that the chip's other
-builds may not have.
+Builds for one chip compile the portable parts with the same options. So CI
+examines those parts in one build for each chip, and only the device code in
+the others (--device-only). With that option, the script fails if the build
+compiles a portable file with a definition that the chip's other builds may
+not have.
 
-It needs a configured firmware build, for its list of the command that
-compiles each file, and the clang-tidy version that tools/llvm-version
-names:
+The script needs the clang-tidy version that tools/llvm-version names, and a
+firmware build, which lists the command that compiles each file:
 
     tools/idf build && tools/check-firmware-tidy.py
     tools/idf --board t5 build && tools/check-firmware-tidy.py app/firmware/build-t5
 
-GCC compiles the firmware, for RISC-V (the X4 and the X3, and the Metalio
-E-Ink 4 Plus) or for Xtensa (the T5 and the PaperS3), and clang-tidy is
-clang. So the script first translates each compile command: it drops the
-options that only GCC knows and the processor extensions of Espressif's own
-that GCC names, tells clang the processor (from the name of the build's
-compiler), and points clang at the C and C++ library headers that GCC uses
-(it asks GCC where they are). It
-marks ESP-IDF's and the toolchain's headers as system headers, so that
-clang-tidy reports findings only for the project's own code.
+GCC compiles the firmware, for RISC-V or for Xtensa, but clang-tidy reads
+code as clang does. So the script first translates each compile command. It
+removes the options and the names of processor extensions that clang does
+not accept, and adds the processor, which it finds from the name of the
+build's compiler. It also adds the folders of the C and C++ library headers,
+which it gets from GCC. It marks those headers and ESP-IDF's as system
+headers, so that clang-tidy reports findings only for the project's own code.
 
 Set CLANG_TIDY to use a specific clang-tidy.
 """
@@ -62,24 +58,24 @@ ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_BUILD = ROOT / "app" / "firmware" / "build"
 
 FIRMWARE_MAIN = ROOT / "app" / "firmware" / "main"
-# Where the code that only the firmware build compiles lives.
+# The folders of the code that only the firmware build compiles.
 DEVICE_SOURCE_DIRS = (ROOT / "hw", FIRMWARE_MAIN)
-# The desktop port is under hw/ too, but the host build compiles and checks it.
+# The desktop port, which is in hw/ too, but which the host build checks.
 HOST_ONLY_DIRS = (ROOT / "hw" / "desktop",)
 
-# Sources that an ordinary firmware build leaves out, and the definitions
-# that a build that includes them compiles them with. The script checks them
-# as if the build included them, with the options of a neighboring file.
-# The files that need FreeType's headers are not here (font_stream.cpp,
-# glyph_trial.cpp, reader_fonts.cpp, paragraph_check.cpp and render_check.cpp),
-# because only the builds with their switches download it.
+# Source files that only a build with a switch compiles, and the definitions
+# that such a build gives them. The script checks them in every build, with the
+# options of another file in their folder. The files that need FreeType's
+# headers are not here (font_stream.cpp, glyph_trial.cpp, reader_fonts.cpp,
+# paragraph_check.cpp, and render_check.cpp), because only the builds with
+# their switches download FreeType.
 OPTIONAL_SOURCES = {
     FIRMWARE_MAIN / "clock_check.cpp": ["-DBN_CLOCK_CHECK=1"],
     FIRMWARE_MAIN / "crash_test.cpp": ["-DBN_CRASH_TEST=0", '-DBN_CRASH_TEST_NAME="fault"'],
     FIRMWARE_MAIN / "gray_check.cpp": ["-DBN_GRAY_CHECK=1"],
     FIRMWARE_MAIN / "partition_check.cpp": ["-DBN_PARTITION_CHECK=1"],
-    # A synthetic responsiveness build uses its own test paths even if
-    # the neighbouring file came from one of the isolated reader trials.
+    # A responsiveness build never has the definitions of the font trials. The
+    # command that the script borrows from another file may have them.
     FIRMWARE_MAIN / "responsiveness.cpp": [
         "-DBN_BOOK_VIEWER=1", "-DBN_BOOK_RESPONSIVENESS=1", "-UBN_GLYPH_TRIAL", "-UBN_LIVE_FONTS"
     ],
@@ -87,13 +83,13 @@ OPTIONAL_SOURCES = {
     FIRMWARE_MAIN / "window_check.cpp": ["-DBN_WINDOW_CHECK=1"],
 }
 
-# The project's definitions that every firmware build compiles the portable
-# parts with alike. A definition that depends on the board or on a switch
-# does not belong here: it makes the portable parts differ between builds
-# for one chip, and --device-only would then leave the difference out.
+# The project's definitions that are the same in every firmware build of the
+# portable parts. Do not add a definition that depends on the board or on a
+# switch: the portable parts would then differ between builds for one chip, and
+# --device-only would hide the difference.
 SAME_IN_EVERY_BUILD = ("BN_COMMIT_TIME", "BN_UNICODE_VERSION")
 
-# Options GCC accepts and clang does not.
+# Options that GCC accepts and clang does not.
 GCC_ONLY_OPTIONS = {"-fno-shrink-wrap", "-fstrict-volatile-bitfields", "-fno-tree-switch-conversion"}
 GCC_ONLY_PREFIXES = (
     "-specs=",
@@ -103,31 +99,29 @@ GCC_ONLY_PREFIXES = (
     "-mdisable-hardware-atomics",
     "-mno-cm-popret",
 )
-# The firmware build's own choices about which compiler warnings are errors.
-# clang-tidy's rules decide that here.
+# Options that decide which compiler warnings are errors in the firmware's
+# build. The script removes them, because .clang-tidy decides which findings
+# are errors.
 WARNING_POLICY_PREFIXES = ("-Werror", "-Wno-error")
 
-# Rules that do not suit device code, which the script turns off for device
-# code only (the portable parts keep them).
+# Rules that the script turns off for device code only.
 #
-# bugprone-invalid-enum-default-initialization: ESP-IDF's configuration
-# structures are designed to be zero-initialized and then filled in. A zero
-# field means "use the default", including for enumerations that have no
-# member equal to zero, which is exactly what this rule objects to.
+# bugprone-invalid-enum-default-initialization: code zero-initializes ESP-IDF's
+# configuration structures and then fills them in, as ESP-IDF intends. A zero
+# field selects the default, even if its enumeration has no member equal to
+# zero, which this rule reports.
 #
-# misc-include-cleaner: the rule reports an include that a file does not use
-# in the build it is checked in. Device code is compiled for five boards and
-# under build switches that CI does not build, and an include that only
-# another of those needs reads as unused here; so does a header that ESP-IDF
-# requires before others (freertos/FreeRTOS.h) and the header of a setting
-# that a build leaves undefined (sdkconfig.h).
+# misc-include-cleaner: the rule reports an include that a file does not use in
+# the build that the script checks. In device code, the build for another board
+# or with another switch may need the include. The rule also reports a header
+# that ESP-IDF requires before others (freertos/FreeRTOS.h), and sdkconfig.h
+# where the build leaves a setting undefined.
 DEVICE_CODE_EXEMPTIONS = "-bugprone-invalid-enum-default-initialization,-misc-include-cleaner"
 
-# clang reads this before each source file, so that it accepts the C
-# library's headers. Those headers define __noreturn as [[noreturn]] for C++
-# and then use it after a function's parameters, where GCC accepts it and
-# clang reports an error. The attribute's other spelling means the same and
-# is valid in either place.
+# A header that clang reads before each source file, so that it accepts the C
+# library's headers. For C++, those headers define __noreturn as [[noreturn]],
+# and use it after a function's parameters, where clang rejects it and GCC does
+# not. The attribute's other spelling is valid in both places.
 PRELUDE_NAME = "bn_firmware_tidy_prelude.h"
 PRELUDE = """\
 #include <sys/cdefs.h>
@@ -161,7 +155,7 @@ def find_clang_tidy() -> str:
 
 
 def arguments_of(entry: dict) -> list[str]:
-    """The compile command of one entry, with any @file of options read in."""
+    """Returns the compile command of an entry, with the options from any @file in place of its name."""
     arguments = entry["arguments"] if "arguments" in entry else shlex.split(entry["command"])
     expanded = []
     for argument in arguments:
@@ -173,8 +167,8 @@ def arguments_of(entry: dict) -> list[str]:
 
 
 def library_include_dirs(compiler: str, arguments: list[str], cache: dict) -> list[str]:
-    """Where GCC finds the C and C++ library headers, for the options a file is compiled with."""
-    # Only these options change the answer.
+    """Returns the folders where GCC finds the C and C++ library headers for the options of a compile command."""
+    # Only these options affect the folders.
     relevant = tuple(a for a in arguments if a.startswith(("-march=", "-mabi=", "-specs=", "--specs=", "-fno-rtti")))
     key = (compiler, relevant)
     if key not in cache:
@@ -190,7 +184,7 @@ def library_include_dirs(compiler: str, arguments: list[str], cache: dict) -> li
                 break
             elif listing and line.startswith(" "):
                 path = os.path.normpath(line.strip())
-                # Leave out GCC's own built-in headers: clang has its own.
+                # Leave out GCC's built-in headers, because clang has others.
                 if "/lib/gcc/" not in path and path not in dirs:
                     dirs.append(path)
         if not dirs:
@@ -200,12 +194,13 @@ def library_include_dirs(compiler: str, arguments: list[str], cache: dict) -> li
 
 
 def translate(entry: dict, build: Path, cache: dict, extra: list[str] | None = None, source: Path | None = None) -> dict:
-    """One compile command, as clang-tidy can use it."""
+    """Translates a compile command for clang-tidy. Given `source` and `extra`, makes the command for that file
+    instead, with those options added."""
     arguments = arguments_of(entry)
     compiler = arguments[0]
     original_source = entry["file"]
-    # Without -nostdinc++, clang would add the C++ library it was installed
-    # with; the firmware uses GCC's, which this function adds below.
+    # Without -nostdinc++, clang would use the C++ library of its own
+    # installation. This function adds GCC's below.
     target = "xtensa" if "xtensa" in Path(compiler).name else "riscv32-esp-elf"
     translated = ["clang++", f"--target={target}", "-nostdinc++"]
     skip_next = False
@@ -219,8 +214,7 @@ def translate(entry: dict, build: Path, cache: dict, extra: list[str] | None = N
         elif argument.startswith("-march="):
             translated.append(standard_architecture(argument))
         elif argument.startswith("-I"):
-            # Headers that are not ours (ESP-IDF's, and what the build
-            # generated) become system headers.
+            # Make ESP-IDF's headers and the generated ones system headers.
             include = Path(argument[2:])
             translated.extend([argument] if is_ours(include, build) else ["-isystem", str(include)])
         elif source is not None and argument == original_source:
@@ -229,7 +223,7 @@ def translate(entry: dict, build: Path, cache: dict, extra: list[str] | None = N
             translated.append(argument)
     for include in library_include_dirs(compiler, arguments, cache):
         translated.extend(["-isystem", include])
-    # The remaining warning options name some warnings that clang does not
+    # Some of the other warning options are for warnings that clang does not
     # have.
     translated.extend(["-Wno-unknown-warning-option", "-Wno-unused-command-line-argument"])
     translated.extend(extra or [])
@@ -237,10 +231,10 @@ def translate(entry: dict, build: Path, cache: dict, extra: list[str] | None = N
 
 
 def standard_architecture(argument: str) -> str:
-    """A RISC-V -march= option without the vendor's own extensions, which clang does not know.
+    """Removes the vendor's extensions from a RISC-V -march= option, because clang does not accept them.
 
-    The ESP32-S31's compiler names Espressif's extensions (xesploop, xespv) among the standard ones; an
-    extension whose name begins with x is a vendor's.
+    Their names begin with x, such as Espressif's xesploop and xespv, which
+    the ESP32-S31's commands have.
     """
     name, value = argument.split("=", 1)
     parts = value.split("_")
@@ -248,7 +242,8 @@ def standard_architecture(argument: str) -> str:
 
 
 def is_ours(path: Path, build: Path) -> bool:
-    """Whether a file or directory is this project's own: in the repository, and neither ESP-IDF nor build output."""
+    """Returns whether a file or a directory is the project's own: in the repository, and not ESP-IDF's or made by
+    the build."""
     return path.is_relative_to(ROOT) and not path.is_relative_to(ROOT / ".esp") and not path.is_relative_to(build)
 
 
@@ -259,7 +254,7 @@ def is_device_source(path: Path) -> bool:
 
 
 def own_definitions(entry: dict) -> set[str]:
-    """The project's definitions that a compile command has and that builds for the same chip may not share."""
+    """Returns the project's definitions in a compile command that other builds for the same chip may not have."""
     names = {argument[2:].split("=", 1)[0] for argument in arguments_of(entry) if argument.startswith("-D")}
     return {name for name in names if name.startswith("BN_") and name not in SAME_IN_EVERY_BUILD}
 
@@ -271,9 +266,8 @@ def main() -> int:
     parser.add_argument("--device-only", action="store_true", help="leave out the portable parts, which the script examines in "
                         "another build for the same chip")
     options = parser.parse_args()
-    # One heavy check runs at a time on a machine: this script waits for its
-    # turn (tools/queued explains how), and starts again from the top when it
-    # gets it.
+    # Wait for a turn among the machine's heavy checks (docs/checks.md). The
+    # script starts again from the top when it gets one.
     if "heavy" not in os.environ.get("BN_QUEUE_HELD", "").split(":"):
         here = Path(__file__).resolve()
         os.execv(sys.executable, [sys.executable, str(here.parent / "queued"), sys.executable, str(here), *sys.argv[1:]])
@@ -286,10 +280,11 @@ def main() -> int:
 
     entries = {Path(entry["file"]).resolve(): entry for entry in json.loads(database.read_text())}
     cache: dict = {}
-    # Every source file of the project that goes into the firmware.
+    # Every source file of the project that the build compiles.
     ours = {path: entry for path, entry in sorted(entries.items()) if is_ours(path, build)}
-    # Only the viewer and font checks build the runtime font library. Check it
-    # with the full portable rules even under --device-only.
+    # The runtime font library is not in `portable`, so the script checks it
+    # even with --device-only: the build that examines the portable parts may
+    # not have it. It gets all the rules.
     portable = {path: entry for path, entry in ours.items()
                 if not is_device_source(path) and not path.is_relative_to(ROOT / "fonts")
                 and not path.is_relative_to(ROOT / "tools" / "font")}
@@ -307,8 +302,8 @@ def main() -> int:
         neighbours = [entry for path, entry in sorted(entries.items()) if path.parent == source.parent]
         if not neighbours:
             sys.exit(f"error: {database} compiles no file in {source.parent}, so the script has no options to check {source.name} with")
-        # A standalone check may have no app_main.cpp. font_stream.cpp
-        # belongs to FreeType and its command lacks the platform headers.
+        # Choose a command that has ESP-IDF's headers. font_stream.cpp is part
+        # of FreeType's library, and its command does not have them.
         neighbour = next((entry for entry in neighbours if "-DESP_PLATFORM" in arguments_of(entry)), neighbours[0])
         translated.append(translate(neighbour, build, cache, definitions, source))
     device_count = sum(1 for entry in translated if is_device_source(Path(entry["file"])))
@@ -318,8 +313,8 @@ def main() -> int:
     left_out = sorted(source.name for source in FIRMWARE_MAIN.glob("*.cpp") if source not in examined)
 
     with tempfile.TemporaryDirectory(prefix="bn-firmware-tidy-") as directory:
-        # clang finds the prelude through a system include directory, so
-        # clang-tidy reports nothing in it.
+        # Put the prelude in a system include directory, so that clang-tidy
+        # reports nothing about it.
         (Path(directory) / PRELUDE_NAME).write_text(PRELUDE)
         for entry in translated:
             entry["arguments"].extend(["-isystem", directory, "-include", PRELUDE_NAME])
@@ -330,8 +325,8 @@ def main() -> int:
             if is_device_source(Path(entry["file"])):
                 command.append(f"--checks={DEVICE_CODE_EXEMPTIONS}")
             result = subprocess.run([*command, entry["file"]], capture_output=True, text=True, check=False)
-            # Findings go to standard output; standard error holds only counts,
-            # unless clang-tidy could not read the file at all.
+            # clang-tidy prints findings to standard output. Standard error has
+            # only counts, unless clang-tidy could not read the file.
             output = result.stdout if result.stdout.strip() else (result.stderr if result.returncode != 0 else "")
             return entry["file"], result.returncode, output
 

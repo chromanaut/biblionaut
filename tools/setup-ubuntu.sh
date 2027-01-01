@@ -1,27 +1,28 @@
 #!/usr/bin/env bash
-# Installs what this repository needs on Ubuntu 26.04, the release that CI's
-# Linux builds use, either in WSL on Windows (docs/building.md, On Windows) or on a
-# computer that runs Ubuntu itself. Everything comes from Ubuntu's packages
-# except two things. LLVM comes from LLVM's own packages (apt.llvm.org), as
-# in CI, because tools/llvm-version pins its major version. ESP-IDF comes
-# afterwards from tools/setup-idf.sh, which installs it in .esp/.
+# Installs what this repository needs on Ubuntu 26.04, the release of CI's Linux
+# builds, either in WSL on Windows (docs/building.md, On Windows) or on a
+# computer that runs Ubuntu. Everything comes from Ubuntu's packages except LLVM
+# and ESP-IDF. LLVM comes from its own packages (apt.llvm.org), as in CI, because
+# tools/llvm-version pins its major version. Run tools/setup-idf.sh afterward to
+# install ESP-IDF in .esp/.
 #
-#   tools/setup-ubuntu.sh       # asks once for the password sudo needs
+#   tools/setup-ubuntu.sh       # asks once for the password that sudo needs
 #
 # It installs, for
-#   the host build    CMake, Ninja, GCC 15, Python 3, zip and zlib
+#   the host build    CMake, Ninja, GCC 15, Python 3, zip, and zlib
 #   the window        the packages that SDL builds its X11 and Wayland
 #                     drivers from (docs/panel-and-buttons.md and CI list
 #                     the same packages)
-#   the checks        LLVM's clang, clang-format and clang-tidy, and the
-#                     fuzzing engine, of the pinned version
-#   the firmware      what ESP-IDF needs before tools/setup-idf.sh, and LLVM's
-#                     assembler, for the Eegoread A4's touch controller
-#                     program (docs/eegoreada4.md)
-# and sets CC and CXX in ~/.bashrc so that CMake finds GCC 15, because the
-# package g++-15 installs no g++ or c++ command. It adds the user who runs it
-# to the group dialout, which has access to a device's serial port. Running it
-# again installs nothing twice.
+#   the checks        LLVM's clang, clang-format, clang-tidy, and fuzzing
+#                     engine, of the pinned version
+#   the firmware      the packages that tools/setup-idf.sh needs, and LLVM's
+#                     assembler, for the program of the Eegoread A4's touch
+#                     controller (docs/eegoreada4.md)
+#
+# It sets CC and CXX in ~/.bashrc so that CMake finds GCC 15, because the
+# package g++-15 installs no g++ or c++ command. It adds you to the group
+# dialout, which has access to a device's serial port. You can run it again
+# safely.
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
@@ -41,7 +42,7 @@ sudo apt-get install -y \
   libxkbcommon-dev libwayland-dev wayland-protocols libegl-dev \
   wget patch flex bison gperf python3-pip python3-venv ccache libffi-dev libssl-dev dfu-util libusb-1.0-0
 
-# LLVM's own packages of the pinned version, which Ubuntu's do not have.
+# LLVM's own packages, because Ubuntu does not have the pinned version.
 list=/etc/apt/sources.list.d/llvm-toolchain.list
 source="deb http://apt.llvm.org/$codename/ llvm-toolchain-$codename-$llvm main"
 if [ ! -f "$list" ] || ! grep -qxF "$source" "$list"; then

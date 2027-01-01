@@ -1,0 +1,61 @@
+name: Retire old compiler caches
+
+# Keep permission to delete caches out of CI. This job checks out no code
+# and reads no artifacts. A build can save its cache before a test fails,
+# so use the cache inventory even when the whole run did not pass.
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  actions: write
+
+jobs:
+  retire:
+    if: >-
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Find the caches this run replaced on main
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+        shell: bash
+        run: |
+          gh api --paginate --slurp --method GET "repos/$GITHUB_REPOSITORY/actions/caches" \
+            -f ref=refs/heads/main -f key=ccache-v2- -F per_page=100 |
+            jq -r --arg suffix "-main-$RUN_ID-$ATTEMPT" '
+              # The old firmware keys named each configuration separately.
+              # Only a complete board build can replace those entries.
+              def target:
+                sub("-(main-[0-9]+-[0-9]+|[0-9]{4}-[0-9]{2}-[0-9]{2})$"; "")
+                | if test("-esp32(s3|s31|c3)-") then
+                    sub("-(default|viewer|jobs)$"; "-all")
+                    | sub("-esp32c3-x4-all$"; "-esp32c3-xteink-all")
+                  else . end;
+              [.[].actions_caches[]
+                | select(.ref == "refs/heads/main" and (.key | startswith("ccache-v2-")))] as $caches
+              | $caches[]
+              | select((.key | endswith($suffix)) and .size_in_bytes > 0) as $new
+              | ($new.key | rtrimstr($suffix)) as $target
+              | $caches[]
+              | select(.version == $new.version and .created_at < $new.created_at)
+              | select((.key | target) == $target)
+              | .id
+            ' > "$RUNNER_TEMP/replaced-caches"
+
+      - name: Delete only the older cache IDs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          while read -r id; do
+            [[ $id =~ ^[0-9]+$ ]] || exit 1
+            echo "Deleting compiler cache $id"
+            gh api --method DELETE "repos/$GITHUB_REPOSITORY/actions/caches/$id"
+          done < "$RUNNER_TEMP/replaced-caches"

@@ -477,6 +477,7 @@ jobs:
           target: ${{ matrix.board }}
 
       - name: Build and check default firmware
+        id: default
         uses: ./.github/actions/firmware
         with:
           cache-dir: ${{ steps.cache.outputs.dir }}
@@ -487,6 +488,7 @@ jobs:
       # Once setup succeeds, try every configuration even if an earlier one
       # failed. A failure in any of them fails the board's job.
       - name: Build and check book viewer
+        id: viewer
         if: "!cancelled() && steps.cache.outcome == 'success'"
         uses: ./.github/actions/firmware
         with:
@@ -497,6 +499,7 @@ jobs:
           tidy: --device-only
 
       - name: Build and check book viewer with jobs
+        id: jobs
         if: "!cancelled() && steps.cache.outcome == 'success' && matrix.board != 'xteink'"
         uses: ./.github/actions/firmware
         with:
@@ -506,8 +509,13 @@ jobs:
           options: ${{ matrix.panel }} -DBN_BOOK_VIEWER=ON -DBN_PICTURE_JOBS=ON -DBN_IMPORT_JOBS=ON
           tidy: ${{ matrix.tidy }}
 
+      # A failed check still leaves reusable objects. Never replace the
+      # board's cache with a build missing one of its configurations.
       - name: Save the board's compiler cache
-        if: steps.cache.outputs.save-key
+        if: >-
+          !cancelled() && steps.cache.outputs.save-key &&
+          steps.default.outputs.build == 'success' && steps.viewer.outputs.build == 'success' &&
+          (matrix.board == 'xteink' || steps.jobs.outputs.build == 'success')
         uses: ./.github/actions/save-ccache
         with:
           dir: ${{ steps.cache.outputs.dir }}

@@ -55,34 +55,44 @@ runs:
           echo "dir=$RUNNER_TEMP/ccache-$group"
           echo "family=$family"
           echo "prefix=$prefix"
-          echo "key=$prefix$(date -u +%F)"
+          echo "main=${prefix}main-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
           echo "start=$(date +%s)"
         } >> "$GITHUB_OUTPUT"
 
-    - name: Restore compiler cache
-      id: restore
-      if: steps.cache.outputs.key
+    # GitHub tries every restore key in the PR before it tries main. Look
+    # for main separately so an older PR cache cannot hide a newer build.
+    - name: Restore the latest main build of this target
+      id: main
+      if: steps.cache.outputs.main
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ steps.cache.outputs.dir }}
-        key: ${{ steps.cache.outputs.key }}
+        key: ${{ steps.cache.outputs.main }}
+        restore-keys: ${{ steps.cache.outputs.prefix }}main-
+
+    - name: Try this pull request, older keys and related builds
+      id: fallback
+      if: steps.cache.outputs.main && !steps.main.outputs.cache-matched-key
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ steps.cache.outputs.dir }}
+        key: ${{ steps.cache.outputs.prefix }}pr
         restore-keys: |
           ${{ steps.cache.outputs.prefix }}
           ${{ steps.cache.outputs.legacy }}
           ${{ steps.cache.outputs.family }}
 
-    # A push to main saves each cache at most once a day. A pull request
-    # from this repository saves one only if it lacks its own preset or board.
     - name: Choose the key to save
       id: save
       if: >-
-        steps.cache.outputs.key && steps.restore.outputs.cache-hit != 'true' &&
-        (github.event_name == 'push' ||
+        steps.cache.outputs.main &&
+        ((github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.main.outputs.cache-hit != 'true') ||
          (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository &&
-          !startsWith(steps.restore.outputs.cache-matched-key, steps.cache.outputs.prefix)))
+          !steps.main.outputs.cache-matched-key &&
+          !startsWith(steps.fallback.outputs.cache-matched-key, steps.cache.outputs.prefix)))
       shell: bash
       env:
-        KEY: ${{ steps.cache.outputs.key }}
+        KEY: ${{ github.event_name == 'push' && steps.cache.outputs.main || format('{0}pr', steps.cache.outputs.prefix) }}
       run: echo "key=$KEY" >> "$GITHUB_OUTPUT"
 
     - name: Report compiler cache restore
@@ -90,7 +100,7 @@ runs:
       shell: bash
       env:
         TARGET: ${{ inputs.target }}
-        MATCH: ${{ steps.restore.outputs.cache-matched-key }}
+        MATCH: ${{ steps.main.outputs.cache-matched-key || steps.fallback.outputs.cache-matched-key }}
         START: ${{ steps.cache.outputs.start }}
       run: |
         {

@@ -52,7 +52,7 @@ runs:
             echo "Build $((SECONDS - start)) s"
             echo
             ccache --show-stats | sed 's/^/    /'
-          } >> "$GITHUB_STEP_SUMMARY"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
           # Warn if ccache could cache no compilation, as happens if a new
           # toolchain adds a flag that ccache does not support.
           if ! ccache --print-stats | awk '$1 ~ /^(direct_cache_hit|preprocessed_cache_hit|cache_miss)$/ { n += $2 } END { exit !n }'; then

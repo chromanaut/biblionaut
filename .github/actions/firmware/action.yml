@@ -16,6 +16,10 @@ inputs:
   tidy:
     description: Extra options for tools/check-firmware-tidy.py.
     default: ''
+outputs:
+  build:
+    description: Whether compilation and linking succeeded, independent of the checks.
+    value: ${{ steps.build.outcome }}
 runs:
   using: composite
   steps:
@@ -28,6 +32,7 @@ runs:
       run: echo "build=$GITHUB_WORKSPACE/app/firmware/build-$BOARD-$VARIANT" >> "$GITHUB_OUTPUT"
 
     - name: Build
+      id: build
       uses: ./.github/actions/build
       with:
         cache-dir: ${{ inputs.cache-dir }}

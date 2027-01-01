@@ -211,6 +211,46 @@ TEST(PageDrawer, ReportsWhereThePagesFirstBlockBeganInTheSource) {
   EXPECT_EQ(left.letters + left.markers + left.pictures, 0U);
 }
 
+TEST(PageDrawer, KeepsTheFirstBlocksSourceWhenItLooksUpALaterBlock) {
+  Fixture fixture;
+  BookChapter chapter;
+  for (int block = 0; block < 3; ++block) {
+    chapter.blocks.push_back(BookParagraph("abcd"));
+  }
+  fixture.Open({chapter}, 700);
+  // Without the second block's line, the drawer does not read that block, so it
+  // looks up the third as it did the first.
+  ASSERT_EQ(fixture.lines.size(), 3U);
+  fixture.lines.erase(fixture.lines.begin() + 1);
+
+  fixture.Begin();
+  while (!fixture.drawer.Step()) {
+  }
+  EXPECT_EQ(fixture.drawer.Source(), 100U);
+  EXPECT_EQ(fixture.panel.Glyphs().size(), 8U);
+}
+
+TEST(PageDrawer, ReadsThePagesBlocksInOrderOnceItHasFoundTheFirst) {
+  Fixture fixture;
+  BookChapter chapter;
+  for (int block = 0; block < 20; ++block) {
+    chapter.blocks.push_back(BookParagraph("abcd"));
+  }
+  // Text enough that the index is not in the page of the segment that holds the
+  // page's blocks, so that each lookup costs a read.
+  for (int more = 0; more < 4; ++more) {
+    chapter.blocks.push_back(BookParagraph(Words(1000)));
+  }
+  fixture.Open({chapter}, 700);
+  ASSERT_GE(fixture.lines.back().block, 19U);
+  const std::size_t before = fixture.storage.reads.size();
+  fixture.Begin();
+  while (!fixture.drawer.Step()) {
+  }
+  // The index and the page's text, which may lie across two blocks of the file.
+  EXPECT_LE(fixture.storage.reads.size() - before, 4U);
+}
+
 TEST(PageDrawer, ReportsAReadOfTheChapterThatTheCardFailsAndDrawsThePageWholeTheNextTime) {
   // A page of text, and a picture, whose record the drawer reads from the
   // chapter's directory.

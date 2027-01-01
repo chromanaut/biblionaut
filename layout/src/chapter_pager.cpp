@@ -65,7 +65,7 @@ ChapterPager::ChapterPager(epub::SegmentReader& reader, ParagraphSetter& setter,
       setting_(setting),
       lines_(lines),
       bottom_(entries),
-      cursor_(reader) {}
+      cursor_(reader, &known_) {}
 
 // ---- Beginning and ending a piece of work ----
 
@@ -133,7 +133,8 @@ void ChapterPager::Done() noexcept {
 }
 
 void ChapterPager::Forget() noexcept {
-  cursor_.Forget();
+  known_.Forget();
+  cursor_.Lost();
   pictures_ = {};
   pictureNext_ = 0;
   rows_ = {};
@@ -218,7 +219,7 @@ void ChapterPager::StartBlock(std::uint32_t block) noexcept {
     GoTo(block, Feed::kHead);
     return;
   }
-  if (const Remembered* before = cursor_.Recall(block - 1); before != nullptr) {
+  if (const Remembered* before = known_.Recall(block - 1); before != nullptr) {
     keptWithBefore_ = before->keepWithNext;
     spaceAbove_ = before->spaceAfter;
     GoTo(block, Feed::kHead);
@@ -286,7 +287,7 @@ void ChapterPager::StepBeforeHead() noexcept {
   setting_.MeasureBlock(head, measures);
   keptWithBefore_ = Has(head.style.breaking, epub::kBreakKeepWithNext);
   spaceAbove_ = measures.spaceAfter;
-  cursor_.Remember(block_ - 1, keptWithBefore_, spaceAbove_);
+  known_.Remember(block_ - 1, keptWithBefore_, spaceAbove_);
   ++headsRead_;
   if (block_ >= reader_.IndexedBlocks()) {
     // The index has no location for the block: the pager reaches it by
@@ -330,7 +331,7 @@ void ChapterPager::TakeHead() noexcept {
     feed_ = Feed::kColumns;
     return;
   }
-  cursor_.Remember(block_, Has(head_.style.breaking, epub::kBreakKeepWithNext), measures_.spaceAfter);
+  known_.Remember(block_, Has(head_.style.breaking, epub::kBreakKeepWithNext), measures_.spaceAfter);
   lineHeight_ = AtLeastOne(measures_.lineHeight);
   // With a capital that may be dropped, the pager does not know how wide the
   // block's first lines are until it knows the capital, so it begins the

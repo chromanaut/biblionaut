@@ -1,58 +1,40 @@
 #pragma once
 
-#include <array>
-#include <cstddef>
 #include <cstdint>
+#include <optional>
 
 #include "epub/segment.h"
+#include "layout/known_blocks.h"
 
 namespace bn::layout {
 
-// Where the chapter pager (layout/chapter_pager.h) is in a chapter's segment,
-// and how it goes to a block: from where the segment reader already is, to a
-// location that it kept, through the chapter's index, or by reading on through
-// the blocks before it (docs/chapter-pager.md, How a chapter is read). It also
-// remembers, for the last few blocks whose heads the pager read, what each
-// passes to the next block.
+// Goes to a block of a chapter's segment, for the chapter pager
+// (layout/chapter_pager.h) and for the code that draws a page's blocks again:
+// from where the segment reader already is, to a location that the caller's
+// KnownBlocks holds, through the chapter's index, or by reading on through the
+// blocks before it (docs/chapter-pager.md, How a chapter is read).
 //
 // Going to a block takes calls of the segment reader, one in each call of
-// Step(). The pager reads a block's head and items itself, and tells the
+// Step(). The caller reads a block's head and items itself, and tells the
 // cursor what it read (HeadRead(), Ended()), so that the cursor knows where
-// the reader is.
+// the reader is. Without KnownBlocks, the cursor looks up every block that the
+// reader is not at already.
 class BlockCursor {
  public:
-  // How many blocks' locations it keeps.
-  static constexpr std::size_t kPlacesKept = 64;
-  // For how many blocks it remembers what the next block needs.
-  static constexpr std::size_t kBlocksRemembered = 4;
-
-  // Where a block is in the chapter's segment, as its head or the index
-  // records it: 12 bytes. No chapter has a block numbered kNoBlock, which
-  // marks a slot that holds no block.
-  struct Kept {
-    static constexpr std::uint32_t kNoBlock = 0xFFFFFFFFU;
-    std::uint32_t block = kNoBlock;
-    std::uint32_t offset = 0;
-    std::uint32_t charactersBefore = 0;
-  };
-  // What a block passes to the next block.
-  struct Remembered {
-    bool known = false;
-    bool keepWithNext = false;
-    std::uint16_t spaceAfter = 0;
-    std::uint32_t block = 0;
-  };
-
   // How going to a block stands: the segment reader is at the block's head;
   // the cursor is on its way there; or a read failed (Failure()).
   enum class Going : std::uint8_t { kThere, kOnTheWay, kFailed };
 
-  explicit BlockCursor(epub::SegmentReader& reader) noexcept : reader_(reader) {}
+  // A cursor for no reader, which cannot go anywhere.
+  BlockCursor() = default;
+  // `reader` and `known` must outlive the cursor.
+  explicit BlockCursor(epub::SegmentReader& reader, KnownBlocks* known = nullptr) noexcept
+      : reader_(&reader), known_(known) {}
 
   // Begins going to `block`. The cursor is there at once where the reader is
-  // at the block's head already, or where it kept the block's location. It
-  // looks a block that it kept no location for up in the index, or, past the
-  // last block that the index lists, reads on from that one.
+  // at the block's head already, or where the block's location is known. It
+  // looks any other block up in the index, or, past the last block that the
+  // index lists, reads on from that one.
   [[nodiscard]] Going GoTo(std::uint32_t block) noexcept;
   // Goes on from `block`, whose head the reader has read, to the block after
   // it, by reading through the rest of `block`.
@@ -67,21 +49,15 @@ class BlockCursor {
   // head of the block after.
   void HeadRead(const epub::SegmentBlock& head) noexcept;
   void Ended(std::uint32_t block) noexcept;
-  // The pager no longer knows where the reader is.
+  // The caller no longer knows where the reader is.
   void Lost() noexcept { placed_ = false; }
 
-  // Keeps where a block is, and looks a block up among those kept.
-  void Keep(std::uint32_t block, std::uint32_t offset, std::uint32_t charactersBefore) noexcept;
-  const Kept* PlaceOf(std::uint32_t block) const noexcept;
-  // Remembers what a block passes to the next, and looks it up.
-  void Remember(std::uint32_t block, bool keepWithNext, std::uint16_t spaceAfter) noexcept;
-  const Remembered* Recall(std::uint32_t block) const noexcept;
-  // Forgets every location kept, every block remembered, and where the reader
-  // is.
-  void Forget() noexcept;
+  // Where in the chapter's source document the block began that the cursor last
+  // found through the index, which alone records it. None before the first.
+  std::optional<std::uint32_t> Source() const noexcept { return source_; }
 
-  // How many blocks it went to through the index, and by a location that it
-  // kept; and how many blocks it read through to reach another.
+  // How many blocks it went to through the index, and by a known location; and
+  // how many blocks it read through to reach another.
   std::uint32_t BlocksFound() const noexcept { return blocksFound_; }
   std::uint32_t BlocksKnown() const noexcept { return blocksKnown_; }
   std::uint32_t BlocksPassed() const noexcept { return blocksPassed_; }
@@ -97,8 +73,14 @@ class BlockCursor {
   Going Fail(epub::SegmentStatus status) noexcept;
   Going StepFinding() noexcept;
   Going StepPassing() noexcept;
+  // Keeps the locations of a block found in the index and of those near it, and
+  // of a block whose head was read, if the caller has KnownBlocks.
+  void KeepAround(const epub::SegmentPlace& place) noexcept;
+  void KeepHead(const epub::SegmentBlock& head) noexcept;
+  const KnownBlocks::Kept* PlaceOf(std::uint32_t block) const noexcept;
 
-  epub::SegmentReader& reader_;
+  epub::SegmentReader* reader_ = nullptr;
+  KnownBlocks* known_ = nullptr;
   // Which block the segment reader will read next, if the cursor knows; the
   // block that it is going to, and the block that it is passing on the way.
   bool placed_ = false;
@@ -107,10 +89,7 @@ class BlockCursor {
   std::uint32_t nextBlock_ = 0;
   std::uint32_t goingTo_ = 0;
   std::uint32_t passing_ = 0;
-  std::array<Remembered, kBlocksRemembered> remembered_{};
-  std::size_t rememberNext_ = 0;
-  std::array<Kept, kPlacesKept> kept_{};
-  std::size_t keepNext_ = 0;
+  std::optional<std::uint32_t> source_;
   std::uint32_t blocksFound_ = 0;
   std::uint32_t blocksKnown_ = 0;
   std::uint32_t blocksPassed_ = 0;

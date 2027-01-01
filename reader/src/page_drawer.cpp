@@ -82,7 +82,7 @@ void PageDrawer::Begin(epub::SegmentReader& reader, std::size_t chapter, std::sp
   pageCharacters_ = 0;
   lineAt_ = 0;
   lineOpen_ = false;
-  readerPlaced_ = false;
+  cursor_ = layout::BlockCursor(reader);
   readStatus_ = SegmentStatus::kOk;
   text_ = {};
   draw_ = Draw::kGo;
@@ -101,84 +101,39 @@ bool PageDrawer::Failed(SegmentStatus status) noexcept {
   return true;
 }
 
+bool PageDrawer::Went(layout::BlockCursor::Going going) noexcept {
+  const std::optional<std::uint32_t> source = cursor_.Source();
+  if (!sourceKnown_ && source) {
+    // Where the page's first block began in the source, which the viewer saves
+    // the page's place with; or, for a block past the last indexed block, where
+    // the last indexed block began.
+    source_ = *source;
+    sourceKnown_ = true;
+  }
+  switch (going) {
+    case layout::BlockCursor::Going::kThere:
+      draw_ = Draw::kHead;
+      return false;
+    case layout::BlockCursor::Going::kOnTheWay:
+      draw_ = Draw::kGoing;
+      return false;
+    case layout::BlockCursor::Going::kFailed:
+      break;
+  }
+  return Failed(cursor_.Failure());
+}
+
 bool PageDrawer::Step() noexcept {
   if (lineAt_ >= lines_.size() || readStatus_ != SegmentStatus::kOk) {
     return true;
   }
   const std::uint32_t wanted = lines_[lineAt_].block;
   switch (draw_) {
-    case Draw::kGo: {
-      if (readerPlaced_ && readerAt_ == wanted) {
-        draw_ = Draw::kHead;
-        return false;
-      }
-      // By the index, or, for a block past the last indexed block, from that
-      // block on.
-      const std::uint32_t indexed = reader_->IndexedBlocks();
-      if (indexed == 0) {
-        return Failed(SegmentStatus::kDamaged);
-      }
-      readerPlaced_ = false;
-      readerAt_ = std::min(wanted, indexed - 1);
-      if (const SegmentStatus status = reader_->BeginFindBlock(readerAt_); status != SegmentStatus::kOk) {
-        return Failed(status);
-      }
-      draw_ = Draw::kFinding;
-      return false;
-    }
+    case Draw::kGo:
+      return Went(cursor_.GoTo(wanted));
 
-    case Draw::kFinding: {
-      if (reader_->Step()) {
-        return false;
-      }
-      if (reader_->Status() != SegmentStatus::kOk) {
-        return Failed(reader_->Status());
-      }
-      const epub::SegmentPlace& place = reader_->Place();
-      if (!place.found || place.atEnd) {
-        return Failed(SegmentStatus::kDamaged);
-      }
-      if (lineAt_ == 0) {
-        // Where the page's first block began in the source, which the viewer
-        // saves the page's place with; or, for a block past the last indexed
-        // block, where that block began.
-        source_ = place.source;
-        sourceKnown_ = true;
-      }
-      if (const SegmentStatus status = reader_->Seek(place); status != SegmentStatus::kOk) {
-        return Failed(status);
-      }
-      readerPlaced_ = true;
-      draw_ = readerAt_ == wanted ? Draw::kHead : Draw::kPassHead;
-      return false;
-    }
-
-    case Draw::kPassHead: {
-      epub::SegmentBlock head;
-      const SegmentStatus status = reader_->ReadBlock(head);
-      if (status == SegmentStatus::kOk) {
-        draw_ = Draw::kPassItems;
-      } else if (status != SegmentStatus::kMore) {
-        return Failed(status);
-      }
-      return false;
-    }
-
-    case Draw::kPassItems: {
-      epub::SegmentItem item;
-      const SegmentStatus status = reader_->NextItem(item);
-      if (status == SegmentStatus::kMore) {
-        return false;
-      }
-      if (status != SegmentStatus::kOk) {
-        return Failed(status);
-      }
-      if (item.kind == ItemKind::kEnd) {
-        ++readerAt_;
-        draw_ = readerAt_ == wanted ? Draw::kHead : Draw::kPassHead;
-      }
-      return false;
-    }
+    case Draw::kGoing:
+      return Went(cursor_.Step());
 
     case Draw::kHead: {
       const SegmentStatus status = reader_->ReadBlock(head_);
@@ -188,7 +143,7 @@ bool PageDrawer::Step() noexcept {
       if (status != SegmentStatus::kOk) {
         return Failed(status);
       }
-      readerPlaced_ = false;
+      cursor_.HeadRead(head_);
       block_ = wanted;
       BlockBegun();
       draw_ = setting_.WantsParagraph(head_) ? Draw::kFirstItem : Draw::kItems;
@@ -290,8 +245,7 @@ bool PageDrawer::Step() noexcept {
             CapitalSettled();
           }
           BlockOver();
-          readerPlaced_ = true;
-          readerAt_ = block_ + 1;
+          cursor_.Ended(block_);
           GoOn(Draw::kGo);
           break;
         case ItemKind::kLinkStart: {

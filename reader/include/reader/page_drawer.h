@@ -17,6 +17,7 @@
 #include "draw/font.h"
 #include "draw/letter.h"
 #include "epub/segment.h"
+#include "layout/block_cursor.h"
 #include "layout/capital_gatherer.h"
 #include "layout/chapter_lines.h"
 #include "layout/face_measure.h"
@@ -201,10 +202,8 @@ class PageDrawer final : private layout::GlyphSink {
  private:
   // How far the drawer has progressed with the block of the next line.
   enum class Draw : std::uint8_t {
-    kGo,         // The drawer goes to the block next:
-    kFinding,    // it is looking the block up in the index,
-    kPassHead,   // or reading through a block before it.
-    kPassItems,  //
+    kGo,         // The drawer goes to the block next.
+    kGoing,      // The cursor is on its way there.
     kHead,       // The drawer reads its head next.
     kFirstItem,  // A plain paragraph may use the extra face.
     kFace,       // Gather adjacent text before choosing the face.
@@ -228,6 +227,8 @@ class PageDrawer final : private layout::GlyphSink {
     std::int16_t rise = 0;
   };
 
+  // How going to the next line's block stands. Returns what Step() does.
+  bool Went(layout::BlockCursor::Going going) noexcept;
   // The drawer has read the head of the next line's block: asks the face
   // setting what the block resolves to.
   void BlockBegun() noexcept;
@@ -300,8 +301,7 @@ class PageDrawer final : private layout::GlyphSink {
   Draw draw_ = Draw::kGo;
   std::size_t lineAt_ = 0;
   bool lineOpen_ = false;
-  bool readerPlaced_ = false;   // The drawer knows which block the segment reader reads next:
-  std::uint32_t readerAt_ = 0;  // this one.
+  layout::BlockCursor cursor_;  // Where in the chapter the segment reader is.
   // kOk, or why the drawer could not read the chapter again.
   epub::SegmentStatus readStatus_ = epub::SegmentStatus::kOk;
   std::uint32_t block_ = 0;       // The current block,

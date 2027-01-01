@@ -449,6 +449,7 @@ bn_add_unit_test(ui_tests
     unit/ui/controls_test.cpp
     unit/ui/desk_test.cpp
     unit/ui/glyph_panel_test.cpp
+    unit/ui/ink_band_test.cpp
     unit/ui/menu_test.cpp
     unit/ui/menu_drawer_test.cpp
     unit/ui/menu_session_test.cpp

@@ -457,6 +457,9 @@ bool PlanePanel::WriteNextStrip() noexcept {
   const bool fits = rect.rows > 0 && rect.columns > 0 && std::size_t{rect.firstRow} + rect.rows <= size.height &&
                     std::size_t{rect.firstColumn} + rect.columns <= size.width && rect.firstColumn % 8 == 0 &&
                     (rect.columns % 8 == 0 || std::size_t{rect.firstColumn} + rect.columns == size.width);
+  if (fits && WriteStripBits(picture, index, rect)) {
+    return pass_.next >= count;
+  }
   const std::span<const std::uint8_t> pixels = fits ? picture.Strip(index) : std::span<const std::uint8_t>{};
   if (!fits || pixels.size() != pixelRowBytes * rect.rows) {
     GiveUpPass(clock_.NowUs());
@@ -466,10 +469,7 @@ bool PlanePanel::WriteNextStrip() noexcept {
   const bool seeking = !grays && panelLevels_ == 4 && levels > 2;
   // The pixels of a two-level picture are already a plane's bits.
   if (levels == 2 && !grays) {
-    if ((pass_.toNew && !WritePlane(DisplayPlane::kNew, rect, rect.firstRow, rect.rows, pixels)) ||
-        (pass_.toOld && !WritePlane(DisplayPlane::kOld, rect, rect.firstRow, rect.rows, pixels))) {
-      Fail(Step::kWrite);
-    }
+    static_cast<void>(WritePlanes(rect, rect.firstRow, rect.rows, pixels, pixels));
     return pass_.next >= count;
   }
   const PlaneTables& tables = levels == 4 ? kFromFour : kFromSixteen;
@@ -494,13 +494,42 @@ bool PlanePanel::WriteNextStrip() noexcept {
     const auto count16 = static_cast<std::uint16_t>(rows);
     const std::span<const std::uint8_t> newPart = std::span(newBits_).first(rows * bitRowBytes);
     const std::span<const std::uint8_t> oldPart = grays ? std::span(oldBits_).first(rows * bitRowBytes) : newPart;
-    if ((pass_.toNew && !WritePlane(DisplayPlane::kNew, rect, first, count16, newPart)) ||
-        (pass_.toOld && !WritePlane(DisplayPlane::kOld, rect, first, count16, oldPart))) {
-      Fail(Step::kWrite);
+    if (!WritePlanes(rect, first, count16, newPart, oldPart)) {
       return true;
     }
   }
   return pass_.next >= count;
+}
+
+bool PlanePanel::WriteStripBits(core::PanelPicture& picture, std::size_t index, const core::PanelRect& rect) noexcept {
+  const std::size_t bytes = ((std::size_t{rect.columns} + 7) / 8) * rect.rows;
+  if (picture.Levels() != 4 || bytes > kChunkBytes) {
+    return false;
+  }
+  const bool grays = pass_.pass == Pass::kGrays;
+  const core::PlaneRule image = panelLevels_ == 4 ? core::PlaneRule::kWhite : core::PlaneRule::kLight;
+  const std::array<core::PlaneStrip, 2> planes{
+      {{.rule = grays ? core::PlaneRule::kDarkGray : image, .bits = std::span(newBits_).first(bytes)},
+       {.rule = core::PlaneRule::kEitherGray, .bits = std::span(oldBits_).first(bytes)}}};
+  const core::StripBits written = picture.WriteBits(index, std::span(planes).first(grays ? 2 : 1));
+  if (written == core::StripBits::kNotWritten) {
+    return false;
+  }
+  if (written == core::StripBits::kGrays && !grays && panelLevels_ == 4) {
+    graysSeen_ = true;
+  }
+  static_cast<void>(WritePlanes(rect, rect.firstRow, rect.rows, planes[0].bits, planes[grays ? 1 : 0].bits));
+  return true;
+}
+
+bool PlanePanel::WritePlanes(const core::PanelRect& rect, std::uint16_t firstRow, std::uint16_t rows,
+                             std::span<const std::uint8_t> newBits, std::span<const std::uint8_t> oldBits) noexcept {
+  if ((pass_.toNew && !WritePlane(DisplayPlane::kNew, rect, firstRow, rows, newBits)) ||
+      (pass_.toOld && !WritePlane(DisplayPlane::kOld, rect, firstRow, rows, oldBits))) {
+    Fail(Step::kWrite);
+    return false;
+  }
+  return true;
 }
 
 bool PlanePanel::WritePlane(DisplayPlane plane, const core::PanelRect& rect, std::uint16_t firstRow, std::uint16_t rows,

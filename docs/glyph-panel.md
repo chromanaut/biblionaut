@@ -60,6 +60,29 @@ To keep that order, it divides a page with a picture into bands of the page's ro
 If the panel is mounted a quarter turn from the reading orientation, as the X4's is, such a band is a [window](panel-and-buttons.md#windows-of-a-plane) as tall as the panel.
 A window takes slightly longer to write than whole rows, so the glyph panel divides a page without a picture into bands of the panel's own rows.
 
+## Drawing a band
+
+The panel can request the bands of a page three times, and something waits for them each time: the refresh, the grays, and then the next fast refresh ([Showing a page](#showing-a-page)).
+`ui::InkBand` (`ui/ink_band.h`) therefore draws and converts 16 pixels at a time:
+
+- **The band stores the page's rows in 32-bit words**, with two bits of ink for each pixel.
+  A glyph's bitmap also has two bits for each pixel, so the band reads up to 16 pixels at once, shifts them into place, and combines them with the ink already there.
+- **The band keeps the page's orientation until it has all the ink.**
+  Every device's panel is mounted a quarter turn from the page, so each pixel in a row of a glyph belongs to a different byte of the panel's format.
+  The band turns the finished pixels in squares of four by four, and skips blocks that hold only paper.
+- **`kBandRows` is the number of pixels in a word.**
+  On a panel mounted a quarter turn, that many rows are the same number of the page's columns, so each row of the band is one word.
+
+A panel requests a band in one of two formats:
+
+- **Levels**, with two bits for each pixel (`core::PanelPicture::Strip()`), for `hw::LevelPanel`.
+- **The bits of the controller's planes**, with one bit for each pixel (`core::PanelPicture::WriteBits()`), for `hw::PlanePanel`.
+  A `core::PlaneRule` states which levels set the bits of a plane.
+  The band makes these bits directly from the ink, so that `PlanePanel` need not convert levels.
+
+Only the desktop tools and the tests draw for a panel that is not mounted a quarter turn from the page.
+The band converts the pixels for such a panel one byte at a time, which is slower but needs little code.
+
 ## Leaving things out of a page
 
 Apart from `Invert()`, ink only darkens a page, so a caller cannot cover a glyph with paper.
@@ -122,11 +145,12 @@ The panel then writes that page into the new-image plane without showing it, and
 
 ## Its memory
 
-`Start()` allocates the list, one band, and one row of a picture.
+`Start()` allocates the list, the ink of one band, and one row of a picture.
+It also allocates the levels of one band, unless the panel requests every band as bits (`core::Display::MostPlaneStripBytes()`).
 The list is by far the largest: `kMostGlyphs` entries of 12 bytes, or the limit from `LimitPlacements()`.
 On a device without PSRAM, such as the X4, the reading firmware sets a lower limit (`fonts::FontBudget::kSmallReaderPlacements`).
 
-`GiveBackMemory()` frees all three, and `TakeMemoryBack()` allocates them again.
+`GiveBackMemory()` frees this memory, and `TakeMemoryBack()` allocates it again.
 The book viewer uses them on a device without PSRAM to make room for the importer ([Sharing page memory with the importer](import-memory.md)).
 The caller must first wait until the panel has finished writing the page (`Writing()`).
 A refresh that has started finishes without the list.
@@ -145,4 +169,5 @@ It shows the next page with a full refresh, because the panel may still show par
 
 `tests/unit/ui/glyph_panel_test.cpp` shows pages through `hw::PlanePanel` on a simulated panel.
 Like the X4's panel, the simulated panel shows wrong pixels if a plane holds the wrong contents before a refresh.
+`tests/unit/ui/ink_band_test.cpp` compares `InkBand` with a band that draws pixel by pixel, for random shapes, sizes, and turns.
 `e2e.BookViewer` adds up the ink in the images that the desktop's panel saves, and compares the sum with the ink that `bn-font info` reports for the letters of the page.

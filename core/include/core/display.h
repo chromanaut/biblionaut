@@ -83,6 +83,30 @@ constexpr std::size_t PixelRowBytes(std::uint32_t columns, std::uint32_t levels)
   return ((static_cast<std::size_t>(columns) * BitsPerPixel(levels)) + 7) / 8;
 }
 
+// The levels for which a plane of one bit per pixel sets a pixel's bit, for a
+// picture with four levels.
+enum class PlaneRule : std::uint8_t {
+  kWhite,       // Level 3.
+  kLight,       // Levels 2 and 3, for a panel that shows only black and white.
+  kDarkGray,    // Level 1.
+  kEitherGray,  // Levels 1 and 2.
+};
+
+// A strip's bits for one plane. Each row has (columns + 7) / 8 bytes, with its
+// first pixel in the top bit, and the rows follow one another. `bits` has
+// exactly the size of the strip.
+struct PlaneStrip {
+  PlaneRule rule = PlaneRule::kWhite;
+  std::span<std::uint8_t> bits;
+};
+
+// The result of PanelPicture::WriteBits().
+enum class StripBits : std::uint8_t {
+  kNotWritten,  // The picture supplies only levels.
+  kNoGrays,     // The picture wrote the bits. The strip has no gray pixel.
+  kGrays,       // The picture wrote the bits. The strip has a gray pixel.
+};
+
 // A picture that the panel reads one strip at a time.
 //
 // Each pixel holds its level, from 0 for black to Levels() - 1 for white. The
@@ -121,6 +145,16 @@ class PanelPicture {
   // span if the owner could not produce the strip. The panel then stops showing
   // the picture (ShowReport::givenUp).
   virtual std::span<const std::uint8_t> Strip(std::size_t index) noexcept = 0;
+  // Writes the bits of strip `index` for each of `planes`. A panel whose
+  // controller has planes of one bit per pixel calls this before Strip(), and
+  // calls Strip() only if this returns kNotWritten. Override this for a picture
+  // with four levels that can make the bits in less time than the panel needs to
+  // convert the levels.
+  virtual StripBits WriteBits(std::size_t index, std::span<const PlaneStrip> planes) noexcept {
+    static_cast<void>(index);
+    static_cast<void>(planes);
+    return StripBits::kNotWritten;
+  }
 
   // The panel calls these when the refresh that shows the picture starts, and
   // when the picture is on the panel. Override them to measure times, or to
@@ -174,6 +208,12 @@ class Display {
   // including black and white: 2, 4, or 16. If a picture has more levels, the
   // panel shows each pixel at its nearest level.
   virtual std::uint32_t Levels() const noexcept { return 2; }
+
+  // Returns the size of the largest strip that the panel requests as bits
+  // (PanelPicture::WriteBits()), in bytes of one plane, or 0 if it requests only
+  // levels. If a picture writes the bits of its strips and none is larger, the
+  // panel never requests levels.
+  virtual std::size_t MostPlaneStripBytes() const noexcept { return 0; }
 
   // Wakes the panel and prepares it. Call this before any other function that
   // uses the panel, and again after Sleep(). The panel keeps its picture but

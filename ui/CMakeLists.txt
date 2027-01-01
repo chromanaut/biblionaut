@@ -12,6 +12,7 @@ add_library(bn_ui STATIC
   src/controls.cpp
   src/desk.cpp
   src/glyph_panel.cpp
+  src/ink_band.cpp
   src/menu.cpp
   src/menu_drawer.cpp
   src/menu_session.cpp

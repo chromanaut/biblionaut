@@ -18,6 +18,25 @@ def distribution(values):
             **{f"p{p}": ordered[(n * p - 1) // 100] for p in (50, 95, 99)}}
 
 
+def piece_times(pieces, storage):
+    """Intersect successive document steps with storage calls on the same task."""
+    for task, steps in pieces.items():
+        calls = sorted(storage[task])
+        i = 0
+        for start, end in sorted(steps):
+            inside = 0
+            cursor = start
+            while i < len(calls) and calls[i][0] < end:
+                begin, finish = calls[i]
+                # Clamp to this step and count overlapping calls only once.
+                inside += max(0, min(end, finish) - max(cursor, begin))
+                cursor = max(cursor, finish)
+                if finish > end:
+                    break
+                i += 1
+            yield end - start, inside
+
+
 def summarize(events):
     """Returns the figures for one boot's trace events.
 
@@ -29,6 +48,8 @@ def summarize(events):
     gauges = {}
     turns = defaultdict(list)
     syncs = defaultdict(list)
+    pieces = defaultdict(list)
+    storage = defaultdict(list)
     # There is one worker, and it has one slot. On the worker's task, each
     # pickup precedes exactly one run, even if the job was canceled. A capture
     # can end during the last run.
@@ -41,7 +62,10 @@ def summarize(events):
         cat = event.get("cat")
         if cat == "reader" and name in ("press_to_dispatch", "press_to_refresh", "press_to_shown", "app_turn"):
             timings[name].append(event["dur"])
+        if cat == "epub" and name == "import_piece":
+            pieces[event["tid"]].append((event["ts"], event["ts"] + event["dur"]))
         if cat == "hw" and name in ("sd_read", "sd_write", "sd_sync"):
+            storage[event["tid"]].append((event["ts"], event["ts"] + event["dur"]))
             timings[name].append(event["dur"])
             if name == "sd_sync":
                 syncs[event["tid"]].append(event["ts"])
@@ -67,6 +91,10 @@ def summarize(events):
             batches[source][name[4:]].append(event["dur"])
     jobs = {key: {k: distribution(v) if isinstance(v, list) else v for k, v in values.items()}
             for key, values in batches.items()}
+    for duration, inside in piece_times(pieces, storage):
+        timings["import_piece"].append(duration)
+        timings["import_piece_storage"].append(inside)
+        timings["import_piece_other"].append(duration - inside)
     # For each turn, count the syncs on the turn's own task that start within
     # it. Do this last, because the trace has a turn after the spans within it.
     counts = []
@@ -86,6 +114,7 @@ def table(samples):
              "| --- | ---: | ---: | ---: | ---: | ---: | ---: |"]
     jobs = []
     storage = []
+    pieces = []
     for label, sample in samples:
         times = sample["timings_us"]
         dispatch = times.get("press_to_dispatch", {}).get("p95", "-")
@@ -100,6 +129,10 @@ def table(samples):
                      ("sd_read", "sd_write", "sd_sync", "library_title_save")]
             count = sample.get("syncs_per_turn", {}).get("max", "-")
             storage.append(f"| {label} | " + " | ".join(peaks) + f" | {count} |")
+        if "import_piece" in times:
+            step = times["import_piece"]
+            pieces.append(f"| {label} | {step['n']} | {step['p95']} | {step['total']} | "
+                          f"{times['import_piece_storage']['total']} | {times['import_piece_other']['total']} |")
         for source, item in sorted(sample["jobs"].items()):
             queue, run, wait, cancel = (item[k] for k in ("queue", "run", "wait", "cancel"))
             jobs.append(f"| {label} | {source} | {run['n']} | {item['local']} | {queue.get('p95', '-')} | "
@@ -111,4 +144,8 @@ def table(samples):
     if storage:
         lines.extend(["", "| Run | Read max | Write max | Sync max | Title save max | Most syncs in a turn |",
                       "| --- | ---: | ---: | ---: | ---: | ---: |", *storage])
+    if pieces:
+        lines.extend(["", "Storage counts traced reads, writes and syncs on the task running each import piece.", "",
+                      "| Run | Import pieces | Piece p95 | Piece total | In storage | Outside storage |",
+                      "| --- | ---: | ---: | ---: | ---: | ---: |", *pieces])
     return lines

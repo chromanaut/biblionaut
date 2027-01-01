@@ -75,6 +75,27 @@ class ReaderWorkloads(unittest.TestCase):
         self.assertEqual(sample["timings_us"]["sd_sync"]["max"], 7)
         self.assertIn("| card | 8 | - | 7 | 8 | 2 |", scheduling.table([("card", sample)]))
 
+    def test_import_piece_storage_counts_only_time_inside_the_step_on_its_task(self):
+        scheduling = suite["scheduling"]
+
+        def span(name, ts, dur, tid=1):
+            return dict(ph="X", cat="hw" if name.startswith("sd_") else "epub",
+                        tid=tid, name=name, ts=ts, dur=dur)
+
+        # Two adjacent pieces. The write crosses the boundary, the sync
+        # overlaps it and the other task's read belongs to neither.
+        calls = [span("sd_read", 10, 20, tid=2), span("sd_read", 6, 6),
+                 span("sd_sync", 22, 5), span("sd_write", 18, 6),
+                 span("sd_write_blocks", 14, 1), span("sd_read", 30, 2)]
+        steps = [span("import_piece", 20, 10), span("import_piece", 10, 10)]
+        sample = scheduling.summarize(iter(calls + steps))
+        times = sample["timings_us"]
+        self.assertEqual(times["import_piece_storage"], scheduling.distribution([4, 7]))
+        self.assertEqual(times["import_piece_other"], scheduling.distribution([6, 3]))
+        self.assertIn("| cold | 2 | 10 | 20 | 11 | 9 |", scheduling.table([("cold", sample)]))
+        self.assertNotIn("import_piece", scheduling.summarize(calls)["timings_us"])
+        self.assertEqual(scheduling.summarize(steps)["timings_us"]["import_piece_storage"]["total"], 0)
+
     def test_turns_by_boot(self):
         tables = suite["summaries"](SUMMARY + SUMMARY.replace("boot 1", "boot 2"))
         turns = suite["slow_turns"](TURN + "\n" + TURN.replace("boot=1", "boot=2"), tables)

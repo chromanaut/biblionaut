@@ -72,6 +72,14 @@ This count includes the syncs of every file, such as a book's bundle and the sav
 A title save can contain a sync, so do not add their durations.
 A desktop run measures the host's file system, not a card.
 
+### Document import steps
+
+For each `epub/import_piece` span, the report measures how much time the same task spent in `hw/sd_read`, `hw/sd_write`, and `hw/sd_sync`.
+It clips calls to the step and counts overlapping intervals once.
+The totals cover document steps since boot, including setup, and exclude other phases such as opening the document and finishing the segment.
+Compare the same work across runs because the deadline can change the step count.
+Time outside traced calls includes waits and preemption.
+
 ### Job metrics
 
 A job is work that another task can do, such as dithering a picture.

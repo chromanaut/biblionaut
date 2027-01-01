@@ -64,6 +64,7 @@ void TitleReader::Release() noexcept {
 void TitleReader::Begin(std::string_view name) noexcept {
   path_ = BookPath(name);
   cover_ = {};
+  work_->archive.Close();
   work_->file.Close();
   stage_ = Stage::kOpen;
 }
@@ -88,8 +89,12 @@ bool TitleReader::Step() noexcept {
       }
       stage_ = Stage::kFind;
       return true;
-    case Stage::kFind:
-      if (work_->archive.Open(work_->file) != epub::ZipStatus::kOk) {
+    case Stage::kFind: {
+      const auto opened = work_->archive.OpenStep(work_->file);
+      if (opened == epub::ZipStatus::kMore) {
+        return true;
+      }
+      if (opened != epub::ZipStatus::kOk) {
         return End(work_->file.Failed() ? Result::kCardFailed : Result::kUnreadable);
       }
       if (work_->package.Begin(work_->archive, work_->file, window_->reader, work_->xml,
@@ -98,6 +103,7 @@ bool TitleReader::Step() noexcept {
       }
       stage_ = Stage::kRead;
       return true;
+    }
     case Stage::kRead:
       if (work_->package.Step()) {
         return true;

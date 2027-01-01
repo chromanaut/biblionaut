@@ -311,8 +311,13 @@ TEST(ImportAhead, YieldsWithTheFileLentBeforeTheFirstReadAndCanHandItOver) {
   const auto opens = fixture.storage.opens;
   ASSERT_EQ(run.Step(0, false, {fixture.clock, 0}), Work::kMore);
   EXPECT_EQ(fixture.storage.opens, opens);
-  ASSERT_EQ(run.Step(0, false, {fixture.clock, 0}), Work::kMore);
-  ASSERT_GT(fixture.storage.opens, opens);
+  // Each handle can take a turn. Stop after finding the ZIP directory.
+  const auto beforeZip = fixture.storage.reads.size();
+  for (int step = 0; step < 10 && fixture.storage.reads.size() == beforeZip; ++step) {
+    ASSERT_EQ(run.Step(0, false, {fixture.clock, 0}), Work::kMore);
+  }
+  ASSERT_GT(fixture.storage.reads.size(), beforeZip);
+  ASSERT_EQ(fixture.storage.opens, opens + 2);
 
   // The shelf already checked the ZIP directory. The next step lends
   // the bundle to the importer. A press must defer its first read.
@@ -483,6 +488,32 @@ TEST(ShelfImporter, ImportsAChapterIntoTheShelfsBundleAndGivesTheShelfItsFileBac
   EXPECT_EQ(fixture.StateOf(0), ChapterState::kNotImported);
   EXPECT_EQ(fixture.storage.OpenCount(), 1);
   EXPECT_EQ(fixture.Said("could not"), 0U);
+}
+
+TEST(ShelfImporter, YieldsWhileOpeningAnEpubWithTheLongestComment) {
+  Fixture fixture;
+  auto book = fixture.storage.Contents(std::string(kEpub));
+  // The last two bytes of the end record give the comment length.
+  book[book.size() - 2] = 0xff;
+  book.back() = 0xff;
+  book.insert(book.end(), 65'535, 'c');
+  fixture.storage.Put(std::string(kEpub), book);
+  fixture.MakeBundle();
+  ASSERT_TRUE(fixture.Open());
+  ASSERT_TRUE(fixture.shelf.EpubChecked());
+
+  fixture.importer.BeginChapter(1, fixture.clock.NowUs());
+  ASSERT_TRUE(fixture.importer.Allocate());
+  Result result = Result::kWorking;
+  for (int step = 0; result == Result::kWorking && step < 300; ++step) {
+    const auto reads = fixture.storage.reads.size();
+    result = fixture.importer.Step();
+    EXPECT_LE(fixture.storage.reads.size() - reads, 2U);
+  }
+  ASSERT_EQ(result, Result::kLending);
+  ASSERT_EQ(fixture.Run(), Result::kDone);
+  EXPECT_FALSE(fixture.importer.End());
+  EXPECT_EQ(fixture.StateOf(1), ChapterState::kWhole);
 }
 
 TEST(ShelfImporter, ImportsTheStartOfALongChapterAndThenAllOfIt) {

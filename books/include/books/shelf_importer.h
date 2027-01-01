@@ -165,6 +165,7 @@ class ShelfImporter final {
     kLooking,   // Check the EPUB's length and the bundle's import rules.
     kOpening,   // Open the EPUB.
     kChecking,  // Verify that the EPUB matches the bundle.
+    kVerified,  // Notify the viewer before the shelf lends its file.
     kLending,   // Reopen the bundle for writing.
     kLanguage,  // Read the language from the lent file.
     kPaths,     // Read the book's paths from the bundle.
@@ -183,6 +184,7 @@ class ShelfImporter final {
   Result LookStep() noexcept;
   Result OpenStep() noexcept;
   Result CheckStep() noexcept;
+  Result VerifiedStep() noexcept;
   Result LendStep() noexcept;
   Result LanguageStep() noexcept;
   Result PathsStep() noexcept;

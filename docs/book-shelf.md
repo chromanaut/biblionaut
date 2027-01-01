@@ -58,7 +58,7 @@ If someone renames or removes an EPUB, its bundle stays on the card, and the she
 3. It compares the length of the EPUB with the length that the bundle records.
 4. It compares the import rules under which the importer made the bundle (`kImportTextRules`, `kImportVersion`) with the rules of this firmware.
    Otherwise one bundle could hold chapters imported under different rules.
-5. It computes the checksum of the EPUB's ZIP directory, and compares it with the checksum that the bundle records.
+5. It locates the [ZIP directory](zip.md), then computes its checksum in separate steps and compares it with the bundle's value.
    It does not compare the time of the EPUB, because a bundle made on a computer records the computer's time.
 
 If the bundle is missing, has another version of the format, or does not pass a check, the shelf closes the bundle, and `ToBeMade()` returns why the viewer has to make the bundle again.

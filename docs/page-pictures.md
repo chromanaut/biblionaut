@@ -32,7 +32,8 @@ A bundle holds no pictures, only the position of each picture's file in the EPUB
 `PagePictures` opens the EPUB only for a picture that the cache does not have, so it can show the cached pictures even if the EPUB is no longer on the card.
 
 The viewer passes the path of the EPUB that the [book shelf](book-shelf.md) found.
-`BookEpub` (`books/book_epub.h`) opens the file at that path only if it has the length and the ZIP directory checksum that the bundle records.
+`BookEpub` (`books/book_epub.h`) checks the length before opening the file at that path.
+Later steps locate the [ZIP directory](zip.md) and verify its checksum against the bundle one block at a time.
 It does not compare the time at which the file was written, because a bundle can be made on a computer, which records that time in another form than the device does.
 
 `BookEpub` checks the file once, and keeps it open for the book's other pictures.

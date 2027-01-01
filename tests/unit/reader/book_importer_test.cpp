@@ -820,7 +820,8 @@ TEST(BookImporter, ReportsWhatFailedAndWhy) {
   EXPECT_STREQ(BookImporter::FailureName(importer.Failed()), "the importer cannot open the EPUB");
   EXPECT_STREQ(importer.FailedStatus(), "not found");
 
-  EXPECT_FALSE(importer.OpenBook("/books/none.epub"));
+  ASSERT_TRUE(importer.OpenBook("/books/none.epub"));
+  StepThrough(importer);
   EXPECT_EQ(importer.Failed(), Failure::kNotZip);
   EXPECT_STREQ(BookImporter::FailureName(importer.Failed()), "the importer cannot read the EPUB as a ZIP file");
 
@@ -964,7 +965,7 @@ TEST(BookImporter, OpensAnEpubToAddToABundleOnlyIfTheBundleWasBuiltFromIt) {
   card.storage.Put("/books/reordered.epub", Epub(files));
   ASSERT_EQ(card.storage.Contents("/books/reordered.epub").size(), of.epubBytes);
   ASSERT_TRUE(importer.OpenBookOf("/books/reordered.epub", of));
-  EXPECT_EQ(importer.CurrentState(), State::kSumming);
+  EXPECT_EQ(importer.CurrentState(), State::kOpeningToSum);
   StepThrough(importer);
   EXPECT_EQ(importer.CurrentState(), State::kFailed);
   EXPECT_EQ(importer.Failed(), Failure::kNotTheBook);
@@ -1000,13 +1001,19 @@ TEST(BookImporter, OpensAnEpubByItsLengthAloneWhereItsCallerHasCheckedItsDirecto
   // which takes fewer reads.
   std::size_t before = card.storage.reads.size();
   ASSERT_TRUE(importer.OpenBookOf(kBook, of));
-  EXPECT_EQ(importer.CurrentState(), State::kSumming);
+  EXPECT_EQ(importer.CurrentState(), State::kOpeningToSum);
   StepThrough(importer);
   ASSERT_EQ(importer.CurrentState(), State::kBookOpen);
   const std::size_t summed = card.storage.reads.size() - before;
   importer.Close();
   before = card.storage.reads.size();
+  const int opens = card.storage.opens;
   ASSERT_TRUE(importer.OpenBookOf(kBook, of, BookImporter::Check::kLengthOnly));
+  EXPECT_EQ(card.storage.opens, opens + 1);
+  ASSERT_TRUE(importer.Step());
+  EXPECT_EQ(card.storage.opens, opens + 2);
+  EXPECT_EQ(card.storage.reads.size(), before);
+  StepThrough(importer);
   ASSERT_EQ(importer.CurrentState(), State::kBookOpen);
   EXPECT_EQ(importer.Failed(), Failure::kNone);
   EXPECT_LT(card.storage.reads.size() - before, summed);
@@ -1034,6 +1041,7 @@ TEST(BookImporter, ReadsThePackageOnlyToMakeABundle) {
 
   before = readsOfBook();
   ASSERT_TRUE(importer.OpenBookOf(kBook, of, BookImporter::Check::kLengthOnly));
+  StepThrough(importer);
   ASSERT_TRUE(importer.BeginAdding(kBundle));
   StepThrough(importer);
   ASSERT_EQ(importer.CurrentState(), State::kAdding);
@@ -1130,6 +1138,7 @@ TEST(BookImporter, ReadsTheBooksPathsAPageAtATimeAndLetsTheCallerAbandonThem) {
            importer.CurrentState() == State::kReadingPaths;
   };
   ASSERT_TRUE(importer.OpenBookOf(kBook, callers.bundle.Book(), BookImporter::Check::kLengthOnly));
+  StepThrough(importer);
   ASSERT_TRUE(begin());
   std::size_t steps = 0;
   for (bool more = true; more; ++steps) {
@@ -1150,6 +1159,7 @@ TEST(BookImporter, ReadsTheBooksPathsAPageAtATimeAndLetsTheCallerAbandonThem) {
     for (const bool close : {false, true}) {
       importer.Close();
       ASSERT_TRUE(importer.OpenBookOf(kBook, callers.bundle.Book(), BookImporter::Check::kLengthOnly));
+      StepThrough(importer);
       ASSERT_TRUE(begin());
       for (std::size_t step = 0; step < givenUpAfter; ++step) {
         ASSERT_TRUE(importer.Step());
@@ -1157,6 +1167,7 @@ TEST(BookImporter, ReadsTheBooksPathsAPageAtATimeAndLetsTheCallerAbandonThem) {
       if (close) {
         importer.Close();
         ASSERT_TRUE(importer.OpenBookOf(kBook, callers.bundle.Book(), BookImporter::Check::kLengthOnly));
+        StepThrough(importer);
       } else {
         importer.CloseBundle();
       }
@@ -1202,6 +1213,7 @@ TEST(BookImporter, TakesTheBooksLanguageFromTheBundle) {
   ASSERT_TRUE(callers.opened);
   BookImporter importer(card.storage, kBudgetWithoutPsram);
   ASSERT_TRUE(importer.OpenBookOf(kBook, callers.bundle.Book(), BookImporter::Check::kLengthOnly));
+  StepThrough(importer);
   ASSERT_TRUE(importer.BeginAddingTo(callers.bundle, callers.file, kBundle));
   StepThrough(importer);
   ImportChapter(importer, 0);
@@ -1217,6 +1229,7 @@ TEST(BookImporter, AddsNothingToABundleWhosePathsItCannotRead) {
     ASSERT_TRUE(callers.opened);
     BookImporter importer(card.storage, kBudgetWithoutPsram);
     ASSERT_TRUE(importer.OpenBookOf(kBook, callers.bundle.Book(), BookImporter::Check::kLengthOnly));
+    StepThrough(importer);
     ASSERT_TRUE(importer.BeginAddingTo(callers.bundle, callers.file, kBundle));
     if (failure == Failure::kCardNotRead) {
       card.storage.failReadAfter = 1;

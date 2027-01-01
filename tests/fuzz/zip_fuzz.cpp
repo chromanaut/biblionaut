@@ -12,9 +12,9 @@
 // book's file, by its position and by its name. The target checks that:
 //
 //   - every call returns a status that it may return;
-//   - each call stays within its bound on reads of storage: 20 to open the ZIP
-//     file, 2 for a directory entry, 2 to open an entry, 3 for a step of a
-//     search, 5 for a step of opening a file by its name, and
+//   - each call stays within its bound on reads of storage: 19 to open the ZIP
+//     file, 2 per opening step, 2 for a directory entry, 2 to open an entry,
+//     3 per search step, 5 per step when opening a file by name, and
 //     MostStorageFor() (fuzz_book.h) to read from an entry;
 //   - the directory has at most as many entries as the file states, and exactly
 //     that many if the walk reaches its end;
@@ -179,8 +179,16 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
 
   ZipArchive archive;
   std::size_t mark = book.Mark();
-  const ZipStatus opened = archive.Open(book.directory);
-  BN_FUZZ_CHECK(book.ReadsSince(mark) <= 20, "opening a ZIP file cost more than twenty reads of storage");
+  ZipStatus opened = ZipStatus::kMore;
+  for (unsigned step = 0; opened == ZipStatus::kMore; ++step) {
+    // Up to 65,536 starts, with a partial group at either end.
+    BN_FUZZ_CHECK(step < 257, "search for the ZIP end record did not finish");
+    BN_FUZZ_CHECK(!archive.IsOpen(), "archive open before its end record was found");
+    const auto before = book.Mark();
+    opened = archive.OpenStep(book.directory);
+    BN_FUZZ_CHECK(book.ReadsSince(before) <= 2, "an opening step cost more than two reads");
+  }
+  BN_FUZZ_CHECK(book.ReadsSince(mark) <= 19, "opening a ZIP file cost more than nineteen reads of storage");
   ZipArchive::Cursor cursor;
   ZipEntry entry;
   std::array<char, kLongestName> name{};

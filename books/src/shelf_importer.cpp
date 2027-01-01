@@ -108,6 +108,8 @@ ShelfImporter::Result ShelfImporter::Step(const core::Deadline* deadline) noexce
       return OpenStep();
     case State::kChecking:
       return CheckStep();
+    case State::kVerified:
+      return VerifiedStep();
     case State::kLending:
       return LendStep();
     case State::kLanguage:
@@ -187,6 +189,12 @@ ShelfImporter::Result ShelfImporter::CheckStep() noexcept {
   if (importer_->CurrentState() != BookImporter::State::kBookOpen) {
     return Failed(WhyNotRead());
   }
+  // Yield after the final EPUB read. The caller can lend the file on kLending.
+  state_ = State::kVerified;
+  return Result::kWorking;
+}
+
+ShelfImporter::Result ShelfImporter::VerifiedStep() noexcept {
   core::LogLine line;
   line.Text("book: chapter ").Number(chapter_ + 1).Text(": the viewer imports it from ").Text(epubPath_);
   stream_.SendText(line.View());

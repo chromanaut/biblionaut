@@ -17,6 +17,7 @@ These two classes decide when to import, and the viewer shows the notes and mana
    It fails if an importer with other import rules (`kImportTextRules`, `kImportVersion`) made the bundle, because a bundle must not mix chapters imported under different rules.
    The viewer makes such a bundle again only when it opens the book again.
 2. In the next step, the importer opens the EPUB and checks that it matches the bundle ([Adding chapters to an existing bundle](book-importer.md#adding-chapters-to-an-existing-bundle)).
+   The viewer can handle input after each file open and each step of the directory search.
    If the shelf has already compared the checksum of the EPUB's directory, the importer compares only the length.
    The viewer must therefore not start storage again while a book is open.
 3. `Step()` returns `kLending`.

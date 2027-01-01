@@ -521,6 +521,20 @@ TEST(ZipArchive, FindsTheEndRecordBehindAComment) {
   EXPECT_EQ(withMore.ReadNamed("only").out, contents);
 }
 
+TEST(ZipArchive, TakesTheLastRecordWithinTheLegalSearchRange) {
+  ZipBuilder builder;
+  builder.Add("only", BytesOf("x"));
+  // A second, empty directory in the first directory's comment.
+  ZipFixture two(builder.Finish(ZipBuilder().Finish(Bytes(512, 'c'))));
+  ASSERT_EQ(two.archive.Open(two.file), ZipStatus::kOk);
+  EXPECT_EQ(two.archive.EntryCount(), 0U);
+
+  Bytes beyond = ZipBuilder().Finish();
+  beyond.resize(beyond.size() + 65'536, 'c');
+  ZipFixture outside(beyond);
+  EXPECT_EQ(outside.archive.Open(outside.file), ZipStatus::kNotZip);
+}
+
 TEST(ZipArchive, FindsTheEndRecordWhereverItFalls) {
   // Open() reads the end of a file with a comment in pieces. Move the end
   // record a byte at a time, so that it crosses the boundary between two pieces
@@ -534,13 +548,11 @@ TEST(ZipArchive, FindsTheEndRecordWhereverItFalls) {
   }
 }
 
-TEST(ZipArchive, OpensAFileInAtMostTwentyReads) {
-  // Open() reads the last 22 bytes of the file, where the end record is if no
-  // comment follows it. Otherwise it searches the last 65,557 bytes, which hold
-  // the end record and the longest comment. If the file ends just after a
-  // multiple of 4,096 bytes, the 22 bytes are in two blocks, and the 65,557
-  // bytes are in eighteen. Move the end of the file across that boundary a byte
-  // at a time.
+TEST(ZipArchive, OpensAFileInAtMostNineteenReads) {
+  // The last 65,557 bytes can span eighteen blocks. Where the end
+  // straddles a block boundary, the first step can read two blocks
+  // and the next step can return to the first. Move the end of the
+  // file across that boundary a byte at a time.
   for (const bool commented : {false, true}) {
     const Bytes comment(commented ? 65'535 : 0, 'c');
     ZipBuilder plain;
@@ -555,11 +567,44 @@ TEST(ZipArchive, OpensAFileInAtMostTwentyReads) {
       ASSERT_EQ(zip.size() % 4096, past);
       ZipFixture f(zip);
       const std::size_t before = f.storage.reads.size();
-      ASSERT_EQ(f.archive.Open(f.file), ZipStatus::kOk) << past;
+      ZipStatus result = ZipStatus::kMore;
+      for (int step = 0; result == ZipStatus::kMore; ++step) {
+        ASSERT_LT(step, commented ? 257 : 1);
+        EXPECT_FALSE(f.archive.IsOpen());
+        const auto reads = f.storage.reads.size();
+        result = f.archive.OpenStep(f.file);
+        EXPECT_LE(f.storage.reads.size() - reads, 2U);
+      }
+      ASSERT_EQ(result, ZipStatus::kOk) << past;
+      EXPECT_TRUE(f.archive.IsOpen());
+      EXPECT_EQ(f.archive.EntryCount(), 1U);
       most = std::max(most, f.storage.reads.size() - before);
     }
-    EXPECT_EQ(most, commented ? 20u : 2u);
+    EXPECT_EQ(most, commented ? 19u : 2u);
   }
+}
+
+TEST(ZipArchive, AbandonsOrRetriesTheSearchAfterAReadFailure) {
+  ZipBuilder builder;
+  builder.Add("only", BytesOf("x"));
+  ZipFixture f(builder.Finish(Bytes(9000, 'c')));
+  ASSERT_EQ(f.archive.OpenStep(f.file), ZipStatus::kMore);
+  f.archive.Close();
+  ZipFixture second(ZipBuilder().Finish());
+  ASSERT_EQ(f.archive.OpenStep(second.file), ZipStatus::kOk);
+  f.archive.Close();
+  ASSERT_EQ(f.archive.OpenStep(f.file), ZipStatus::kMore);
+  f.storage.failReads = true;
+  ZipStatus result = ZipStatus::kMore;
+  for (int step = 0; result == ZipStatus::kMore && step < 20; ++step) {
+    result = f.archive.OpenStep(f.file);
+  }
+  EXPECT_EQ(result, ZipStatus::kStorageFailed);
+  EXPECT_FALSE(f.archive.IsOpen());
+  f.storage.failReads = false;
+  ASSERT_EQ(f.file.Reopen(f.storage, "/book.epub"), StorageStatus::kOk);
+  ASSERT_EQ(f.archive.Open(f.file), ZipStatus::kOk);
+  EXPECT_TRUE(f.archive.Find("only").has_value());
 }
 
 TEST(ZipArchive, ReadsAFileWithNoEntries) {

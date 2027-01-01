@@ -20,8 +20,8 @@ LogLine& LogLine::Number(std::uint64_t value) noexcept { return Text(DecimalText
 LogLine& LogLine::Signed(std::int64_t value) noexcept {
   if (value < 0) {
     Put('-');
-    // Negates it as an unsigned number, so that even the most negative value
-    // prints correctly.
+    // Negate it as an unsigned number, because the most negative value has no
+    // positive counterpart in int64_t.
     return Number(0 - static_cast<std::uint64_t>(value));
   }
   return Number(static_cast<std::uint64_t>(value));

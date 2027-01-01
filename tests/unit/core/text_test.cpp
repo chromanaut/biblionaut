@@ -19,8 +19,8 @@ TEST(Text, SortsEachByteIntoAsciisClassesAsTheCLocaleDoes) {
     EXPECT_EQ(bn::core::IsAsciiLetter(ch), std::isalpha(value) != 0) << value;
     EXPECT_EQ(bn::core::IsAsciiHexDigit(ch), std::isxdigit(value) != 0) << value;
     EXPECT_EQ(bn::core::AsciiLower(ch), static_cast<char>(std::tolower(value))) << value;
-    // The C locale's white space also has the vertical tab, which neither
-    // HTML nor XML counts; and XML does not count the form feed.
+    // The C locale's white space also includes the vertical tab, which HTML and
+    // XML do not, and the form feed, which XML does not.
     EXPECT_EQ(bn::core::IsAsciiSpace(ch), std::isspace(value) != 0 && ch != '\v') << value;
     EXPECT_EQ(bn::core::IsXmlSpace(ch), std::isspace(value) != 0 && ch != '\v' && ch != '\f') << value;
   }

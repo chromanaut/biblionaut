@@ -1,21 +1,26 @@
 # Diagnostics
 
+The application reports what it does on one serial stream, on a device and on the desktop, and a firmware that crashes saves a report for the next start.
+`bn-trace` decodes the stream, and `tools/bn-symbolize` turns the addresses in a crash report into source lines.
+
 ## Diagnostic stream
 
 The application sends trace records, log text, and metrics as binary frames (`core/frame.h`) over its serial line, which on a device is the USB port.
-On the desktop the application writes the same stream to the file that `BN_SERIAL_OUT` names:
+A trace record is either a span, which times an operation, or an instant, which marks one moment (`core/trace.h`).
+On the desktop, `BN_SERIAL_OUT` names a file that receives the same stream:
 
 ```
 BN_SERIAL_OUT=run.bin ./build/host/app/desktop/biblionaut-desktop --run-ms 5000
 ```
 
 Zero bytes delimit the frames, so the frames can share the line with plain text such as boot messages.
-In a serial monitor the frames appear as short bursts of unreadable bytes between the readable lines.
-Code in a device's hardware layer that runs outside the loop, such as a panel's refresh task, logs with `hw::SayLine()` (`hw/esp32/say_line.h`), which sends each line as one text frame.
-A line that such code wrote with the ROM's printf could land in the middle of a frame, because the ROM writes past the driver that the stream uses, and the frame would be lost.
+A serial monitor shows each frame as a short burst of unreadable bytes between the readable lines.
 
-`bn-trace` decodes the stream, and the host build builds it.
-It prints every event as a line of text, and it can write a timeline that you open at [ui.perfetto.dev](https://ui.perfetto.dev) or `chrome://tracing`:
+Code in the hardware layer that runs outside the loop, such as a panel's refresh task, must log with `hw::SayLine()` (`hw/esp32/say_line.h`), which sends each line as one text frame.
+The ROM's printf bypasses the stream's driver, so its text can land in the middle of a frame and destroy the frame.
+
+`bn-trace` is part of the host build.
+It prints each event as a line of text, and it can write a timeline to open at [ui.perfetto.dev](https://ui.perfetto.dev) or `chrome://tracing`:
 
 ```
 # A capture file from a desktop run
@@ -25,73 +30,76 @@ It prints every event as a line of text, and it can write a timeline that you op
 ./build/host/tools/trace/bn-trace --out device.json --save device.bin
 ```
 
-When you name no input, `bn-trace` finds the USB serial device itself.
-If more than one device is plugged in, name the port (for example `/dev/cu.usbmodem101`, or `COM5` on Windows).
-`bn-trace` restarts the device first, so the capture begins with the boot messages and the hello that names the firmware.
-`--no-reset` attaches without restarting the device, and `bn-trace` then shows whatever the device has buffered since something last read from it.
+If you name no input, `bn-trace` finds the USB serial device.
+If more than one device is attached, name the port, such as `/dev/cu.usbmodem101`, or `COM5` on Windows.
+`bn-trace` restarts the device first, so the capture begins with the boot messages and the hello, the frame that names the firmware.
+Never restart a device during a refresh ([When to reset or flash](building.md#when-to-reset-or-flash)).
+`--no-reset` attaches without a restart, and first shows the output that the device buffered while no program read it.
+`--save` keeps the raw bytes, so that you can decode the capture again later.
 
-The hello also reports why the device started, as the device's hardware records it (`core/start.h`).
-The reasons are: power coming on, the reset pin, a host on the USB port (which is how `bn-trace` restarts the device), the firmware itself, a crash, a watchdog, the supply voltage falling too low, waking from deep sleep, or unknown, where the hardware reports a reason that the firmware has no name for.
-With the reason in the boot line, you can distinguish a run that was cut short from a fresh start:
+In the timeline, each boot is a process and each task is a thread.
+Spans are slices, log lines are markers, and each counter or gauge has its own graph.
+
+`bn-trace` names the trace IDs from the lists in each part's `trace_ids.h`.
+If a capture comes from firmware newer than the tool, `bn-trace` shows the IDs that it does not know as numbers.
+
+### Why the device started
+
+The hello reports the cause of the start, as the hardware recorded it (`core/start.h`), so that you can tell an interrupted run from a fresh start:
 
 ```
 === boot 1: 0.1.0-dev+5e81f9e (stream protocol 3), started by power on ===
 ```
 
-`bn-trace` also reads a capture in stream protocol 2, whose hello carries no reason, and leaves the `started by` part out of that capture's boot line.
+A hello in stream protocol 2 has no cause, and `bn-trace` then omits `started by`.
 
-On a device, the application sends a line of text right after the hello, with what the hardware reports of the start beyond its cause (`hw::StartDetail()`).
-The line begins `start: chip reset`, then gives the chip's own reason for its last reset: its number, as the chip's ROM prints it at start, and what the number means, as ESP-IDF's `soc/reset_reasons.h` describes it for that chip.
-The start cause puts several of the chip's reasons under one name (every watchdog's reset is "a watchdog"), and the chip's reason tells them apart: the RTC watchdog from the main watchdogs, and which part of the chip each reset.
-The line ends `; in light sleep` or `; awake` where the firmware finds a mark that it keeps in RTC memory, which a reset leaves as it was.
-The power port of every board but the X3 sets the mark on the way into each light sleep and clears it on the way out (`hw/esp32/light_sleep.h`), so the mark shows whether a reset came while the chip slept.
-Each start clears the mark, so where no light sleep has set it since, as after power comes on or on a board that does not mark its sleeps, the line has neither ending.
-The desktop sends no such line.
+On a device, a second line gives the details (`hw::StartDetail()`).
+It begins with `start: chip reset`, then gives the number and the meaning of the chip's own reset reason.
+That reason is more precise than the start cause: for example, it separates the RTC watchdog from the other watchdogs.
 
-In the timeline, each boot of the device is a process and each task is a thread.
-Spans are slices, log lines are markers, and each counter and gauge has its own graph.
-`--save` keeps the raw bytes, so that you can decode a capture again later.
+The line ends with `; in light sleep` or `; awake` if the firmware finds a mark in RTC memory, which survives a reset.
+The firmware sets the mark before each light sleep and changes it after each wake (`hw/esp32/light_sleep.h`), so the mark shows whether the chip was asleep at the reset.
+Each start erases the mark.
+The line therefore has neither ending if the chip did not sleep lightly since the previous start.
+The X3 never sleeps lightly, so its line never has an ending.
 
-`bn-trace` turns trace ids back into names using the lists in each part's `trace_ids.h`, which the tool is built from.
-For a capture from firmware newer than the tool, `bn-trace` shows the ids it does not know as numbers.
+### Memory metrics
 
-Every five seconds the application samples how much memory is free (`core/memory_probe.h`) and sends the figures with the metrics.
-`heap_free`, `heap_largest_block`, and `heap_low_water` describe the heap in the chip's internal RAM.
+The application sends its metrics every five seconds, and samples the free memory for each report (`core/memory_probe.h`).
 
-- `heap_free` is the memory that is free now.
-- `heap_largest_block` is the largest block that could be allocated now.
-- `heap_low_water` is the least memory that has been free at any time since the start, which the system tracks between samples.
+| Metric | Value |
+| --- | --- |
+| `heap_free` | The free bytes in the internal RAM's heap |
+| `heap_largest_block` | The largest block that the heap can allocate |
+| `heap_low_water` | The fewest free bytes since the start, which the system tracks between samples |
+| `psram_free`, `psram_largest_block`, `psram_low_water` | The same values for PSRAM, or `-` on a device without PSRAM |
+| `stack_headroom` | The bytes of the application task's stack that it has never used |
 
-`psram_free`, `psram_largest_block`, and `psram_low_water` report the same figures for the heap in PSRAM on a device that has PSRAM, and show as `-` on a device that does not.
-On the X4 and the X3 (ESP32-C3, no PSRAM) the chip's internal RAM is the whole heap.
-On the T5 (ESP32-S3) the allocators place a request of more than 16 KB in PSRAM, so the internal RAM and the PSRAM run out at different rates, and the metrics report them separately.
-`stack_headroom` is the amount of stack that the application's task has never used.
+The X4 and the X3 have no PSRAM, so the internal RAM is their whole heap.
+On the other devices, `malloc` tries PSRAM first for a request larger than `CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL`.
+The two kinds of memory therefore run out at different rates.
 
-[Measuring application turns](turn-timing.md) explains the timing metrics and the extra spans at trace level 3.
+### Further reports
 
-[Timing work in the book viewer](viewer-work-timing.md) describes the spans within a turn.
-
-[Summarizing trace timings](trace-summary.md) explains the per-boot tables from `bn-trace --summary`.
-
-[Measuring page memory on the X4](memory-transitions.md) covers heap samples around imports and recovery.
-
-[Summarizing page memory](trace-memory.md) compares heap readings before and after imports.
-
-[Finding slow application turns](slow-turns.md) shows how to account for nested operations in a single turn.
+- [Measuring application turns](turn-timing.md) explains the timing metrics and the extra spans at trace level 3.
+- [Timing work in the book viewer](viewer-work-timing.md) describes the spans within a turn.
+- [Summarizing trace timings](trace-summary.md) explains the tables from `bn-trace --summary`.
+- [Finding slow application turns](slow-turns.md) divides one turn's time among its operations.
+- [Measuring page memory on the X4](memory-transitions.md) samples the heap around imports, and [Summarizing page memory](trace-memory.md) compares the samples.
 
 ## Crash reports
 
-When the firmware stops unexpectedly, ESP-IDF prints what it knows on the console and restarts the device.
-The causes are a processor fault, `abort()`, a failed assertion, running out of memory, a stack overflow, and the watchdog.
-Before ESP-IDF's handler prints anything, the firmware saves its own report: the reason, the task, the registers, the top of the stack, and the last 32 trace records.
-On the T5, PaperS3, and Metalio E-Ink 4 Plus, the handler first tries to [switch off the panel voltages](panel-and-buttons.md#crashes-during-a-refresh), which would otherwise stay up during the restart.
-A board gives the crash handler that step (`hw/esp32/crash_action.h`), which runs once at most: if it faults itself, the handler goes on to the report.
-The firmware keeps the report in RTC memory, which survives a restart.
-Every later start sends the report on the diagnostic stream, until the device loses power or crashes again.
-So after a crash, plug the device in and run `bn-trace`: the report is the first thing after the boot.
+A processor fault, `abort()`, a failed assertion, a lack of memory, a stack overflow, or the watchdog can stop the firmware.
+ESP-IDF then prints what it knows on the console and restarts the device.
+Before ESP-IDF prints anything, the firmware saves its own report: the reason, the task, the registers, the top of the stack, and the last trace records (`core/crash.h`).
 
-The report contains addresses.
-`tools/bn-symbolize` turns them into functions and source lines:
+On the T5, the PaperS3, and the Metalio E-Ink 4 Plus, the crash handler first tries to [switch off the panel voltages](panel-and-buttons.md#crashes-during-a-refresh), which would otherwise stay on during the restart.
+Each of these boards provides that step to the handler (`hw/esp32/crash_action.h`).
+The step runs at most once: if it faults, the handler continues with the report.
+
+The report stays in RTC memory, which survives a restart but not a loss of power.
+Every later start sends it on the stream, until the device loses power or crashes again.
+After a crash, attach the device and run `bn-trace`: the report follows the boot messages.
 
 ```
 ./build/host/tools/trace/bn-trace | tools/bn-symbolize
@@ -99,47 +107,61 @@ The report contains addresses.
 tools/bn-symbolize 0x4200614a
 ```
 
-Addresses only mean something for the exact build that crashed.
-Every firmware build keeps a copy of its ELF file in `.elf-archive/`, named by the file's SHA-256 hash.
-Git ignores that folder, and the build keeps the newest 40 files there.
-A report carries the start of the hash, and `bn-symbolize` uses it to pick the right file.
-If a report comes from a build that is not in the archive, `bn-symbolize` leaves its addresses unchanged; `--elf FILE` names a file to use regardless.
-`bn-symbolize` looks addresses up with the RISC-V tools, so it handles the X4's and the X3's reports only.
-For a report from the T5, `bn-trace` names the ESP32-S3's registers (`pc`, `ps`, `a0` to `a15`, `sar`, `exccause`, `excvaddr`, `lbeg`, `lend`, and `lcount`).
-Look up a T5 report's addresses by hand with `xtensa-esp32s3-elf-addr2line -pfiaC -e app/firmware/build-t5/biblionaut.elf ADDRESS`.
-For a report from the Metalio E-Ink 4 Plus, `bn-trace` names the same registers as for the X4, because both chips are RISC-V.
-Its ESP32-S31 runs code from other addresses than the X4's chip, so look them up by hand too, with `riscv32-esp-elf-addr2line -pfiaC -e app/firmware/build-metalio4plus/biblionaut.elf ADDRESS`.
-The ESP32-S31 keeps code and read-only data together in flash, so some of the values that `bn-trace` lists from the stack may point at data.
+An address is valid only for the exact build that crashed.
+Every firmware build copies its ELF file to `.elf-archive/`, which git ignores, under the file's SHA-256.
+The archive keeps the newest `ARCHIVE_LIMIT` files.
+A report holds the start of the hash, and `bn-symbolize` uses it to find the file.
+If the archive lacks the build, `bn-symbolize` leaves the addresses unchanged.
+`--elf FILE` uses one file regardless of the hash.
+
+`bn-symbolize` supports only the X4 and the X3.
+Look up addresses from another device by hand, with the ELF file of the build that crashed.
+For another ESP32-S3 board, use the T5's command with that board's build folder.
+
+| Device | Command |
+| --- | --- |
+| T5 | `xtensa-esp32s3-elf-addr2line -pfiaC -e app/firmware/build-t5/biblionaut.elf ADDRESS` |
+| Metalio E-Ink 4 Plus | `riscv32-esp-elf-addr2line -pfiaC -e app/firmware/build-metalio4plus/biblionaut.elf ADDRESS` |
+
+`bn-trace` names the registers of each kind of processor.
+The Metalio E-Ink 4 Plus's ESP32-S31 keeps code and read-only data together in flash, so some of the values that `bn-trace` lists from the stack may point to data.
+
+### Hangs
 
 The watchdog turns a hang into a crash.
-The application is one loop, and each turn of the loop reports to ESP-IDF's task watchdog.
-If no turn reports for five seconds, because something that a turn called has not returned, the firmware stops as it does for any other fatal error.
-The report's reason then names each watched task that was late, as in `watchdog: main, IDLE did not report in time`.
-`main` is the task that the loop runs on, and `IDLE` is the idle task (`IDLE0` and `IDLE1` on a chip with two cores).
-The report's task, registers, and stack are those of whatever was running when the time ran out.
-If a call kept the processor busy, that is the call that did not return, and the idle task is usually late too.
-If the loop was waiting for something that never came, the reason names `main` and the task is usually an idle one.
-The registers and the stack then show nothing of the loop, but the trace records show what the loop did last.
-On an X4, an X3, or a Metalio E-Ink 4 Plus, the last four registers of such a report, `mstatus` to `mtval`, are zero.
-They hold the machine's state at a fault, and nothing saves them when the watchdog interrupts the task.
-The T5's chip saves all of its registers in both cases.
-With ESP-IDF's default settings, the watchdog watches only the idle task, and prints a warning on the console every five seconds while the device stays hung.
-The firmware's own settings for the watchdog are in `app/firmware/sdkconfig.defaults`.
+Each turn of the application's loop reports to ESP-IDF's task watchdog.
+If no turn reports for five seconds, because a call has not returned, the watchdog stops the firmware.
+`app/firmware/sdkconfig.defaults` holds its settings.
+With ESP-IDF's own defaults, the watchdog would watch only the idle task, and would print a warning instead of stopping the firmware.
 
-Before each turn, the loop pauses for as long as the application requests (`App::PauseUs()`).
-The pause is 10 ms, which is the longest a button press waits before the application acts on it.
-When the screen has work waiting that it can do now, such as a drawing that it is reading or drawing (`Screen::WorkWaiting()`), the loop does not pause.
-Neither does it pause while a device check has work that it can do now (`DeviceCheck::WorkWaiting()`), so the pauses take little of a check's run.
-Even then, it pauses at least once every 250 ms, so that the idle task, which the watchdog also watches, can run.
-The desktop's loop does the same, with a pause of 10 ms unless `BN_TURN_PAUSE_MS` sets another length in milliseconds.
-A value of 0 runs the turns back to back, for a run that only needs the work done ([What the real books cost](costs.md)).
-A longer pause stands in for a slower machine, which runs fewer of the application's turns a second, as CI's machines do.
+The report's reason names each watched task that was late, as in `watchdog: main, IDLE did not report in time`.
+`main` runs the loop, and `IDLE` is the idle task (`IDLE0` and `IDLE1` on a chip with two cores).
+The report's task, registers, and stack belong to the code that was running when the time ran out:
 
-The hardware layer performs the pause (`hw::WaitForTurn()`).
-The pause ends early when the hardware layer has a button event for the application or the panel becomes idle.
-A firmware that can sleep makes the pause longer when the application is idle ([Power](power.md#idle-time)).
+- If a call kept the processor busy, the registers and the stack show that call, and the idle task is usually late too.
+- If the loop was waiting for an event that never came, the reason names `main`, but the task is usually an idle one.
+  The registers and the stack then show nothing about the loop, so read the trace records to see what the loop did last.
 
-To see a report without waiting for a bug, build a firmware that crashes on purpose ten seconds after it starts:
+In a watchdog report from an X4, an X3, or a Metalio E-Ink 4 Plus, the registers from `mstatus` to `mtval` are zero.
+These registers describe a fault, and a watchdog's interrupt does not save them.
+
+### Pauses between turns
+
+Before each turn, the loop pauses for as long as the application requests (`App::PauseUs()`), and the hardware layer performs the pause (`hw::WaitForTurn()`).
+The pause lasts `WorkPolicy::kPauseUs`.
+It ends early when a button event arrives or the panel becomes idle.
+If the firmware can sleep, it makes the pause longer while the application is idle ([Power](power.md#idle-time)).
+
+The loop does not pause while the screen or a device check has work that it can do immediately (`Screen::WorkWaiting()`, `DeviceCheck::WorkWaiting()`).
+Even then, it pauses at least once in each `WorkPolicy::kLongestRunUs`, so that the idle task can run and report to the watchdog.
+
+On the desktop, `BN_TURN_PAUSE_MS` sets the length of the pause in milliseconds.
+Set it to 0 for a run in which only the results matter ([What the real books cost](costs.md)).
+Set a longer pause to simulate a slow machine, such as CI's, which runs fewer turns in a second.
+
+### Producing a crash
+
+To see a report without waiting for a fault, build a firmware that crashes ten seconds after it starts:
 
 ```
 tools/idf --device x4 -DBN_CRASH_TEST=fault build flash     # or abort, oom, stack, hang
@@ -147,6 +169,6 @@ tools/idf --device x4 -DBN_CRASH_TEST=fault build flash     # or abort, oom, sta
 tools/idf --device x4 -DBN_CRASH_TEST= build flash          # back to the normal firmware
 ```
 
-`hang` does not crash by itself: the loop stops completing turns, and the watchdog ends the firmware five seconds later.
-None of these firmwares crashes again on the restart that follows a crash.
-On the desktop, `BN_FAKE_CRASH=1` makes the application start with an invented report, which exercises everything that happens after the crash itself.
+`hang` stops the loop, and the watchdog ends the firmware five seconds later.
+The run that follows the crash does not crash again.
+On the desktop, `BN_FAKE_CRASH=1` starts the application with an invented report, to exercise the code that sends and decodes reports.

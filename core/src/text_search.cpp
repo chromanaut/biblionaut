@@ -8,24 +8,25 @@ namespace bn::core {
 
 namespace {
 
-// A byte in the order in which the method compares them.
+// Returns the unsigned value of a character, by which the method orders the
+// bytes. If `anyCase`, returns the value of the lowercase letter.
 unsigned Byte(char ch, bool anyCase) noexcept { return static_cast<unsigned char>(anyCase ? AsciiLower(ch) : ch); }
 
-// The suffix of a part that comes last among its suffixes, sorted: where it
-// starts, and the shortest distance at which it repeats itself.
+// The suffix of a part that sorts last among all its suffixes: its start, and
+// its shortest period.
 struct LastSuffix {
   std::size_t start = 0;
   std::size_t period = 1;
 };
 
-// Finds that suffix, with the bytes sorted from the lowest up, or, if
-// `reversed`, from the highest down. Compares fewer than two pairs of bytes for
-// each byte of the part, because each comparison raises start + next + alike,
-// which stays below twice the part's length.
+// Finds that suffix, with bytes in ascending order, or in descending order if
+// `reversed`. Compares fewer than two pairs of bytes for each byte of the part,
+// because each comparison raises start + next + alike, which stays below twice
+// the part's length.
 LastSuffix FindLastSuffix(std::string_view part, bool anyCase, bool reversed, std::size_t& compared) noexcept {
   LastSuffix last;
-  std::size_t next = 1;   // Where the suffix starts that is compared with the last one so far,
-  std::size_t alike = 0;  // and how many bytes of the two are the same.
+  std::size_t next = 1;   // The start of the suffix to compare with `last`.
+  std::size_t alike = 0;  // How many bytes of the two suffixes are equal so far.
   while (next + alike < part.size()) {
     ++compared;
     const unsigned theirs = Byte(part[next + alike], anyCase);
@@ -37,7 +38,7 @@ LastSuffix FindLastSuffix(std::string_view part, bool anyCase, bool reversed, st
         alike = 0;
       }
     } else if ((theirs < ours) != reversed) {
-      // No suffix that starts before the difference comes after the last one.
+      // No suffix that starts before the difference sorts after `last`.
       next += alike + 1;
       alike = 0;
       last.period = next - last.start;
@@ -50,26 +51,29 @@ LastSuffix FindLastSuffix(std::string_view part, bool anyCase, bool reversed, st
   return last;
 }
 
-// Whether a part that is not empty occurs in a text that is no shorter.
+// Returns whether `part` occurs in `text`. The part must not be empty or longer
+// than the text.
 bool Search(std::string_view text, std::string_view part, bool anyCase, std::size_t& compared) noexcept {
   const auto same = [anyCase, &compared](char a, char b) {
     ++compared;
     return Byte(a, anyCase) == Byte(b, anyCase);
   };
 
-  // The search cuts the part in two where the shorter of its two last suffixes
-  // starts. It compares the right piece from left to right, and then the left
-  // piece from right to left. The cut is where a repetition across it is as
-  // long as the part's own period, so a difference in the right piece rules out
-  // every place up to the difference.
+  // The search cuts the part in two at the start of the shorter of its two last
+  // suffixes, in ascending and in descending order. It compares the right piece
+  // from left to right, and then the left piece from right to left. At this
+  // cut, the shortest repetition across the cut is as long as the part's own
+  // period. A mismatch in the right piece therefore rules out every position up
+  // to the mismatch.
   const LastSuffix up = FindLastSuffix(part, anyCase, false, compared);
   const LastSuffix down = FindLastSuffix(part, anyCase, true, compared);
   const LastSuffix& last = up.start > down.start ? up : down;
   const std::size_t cut = last.start;
 
-  // Whether the suffix's period is the whole part's. If it is, a move by the
-  // period leaves the part's first `kept` bytes on bytes already compared. If
-  // not, the part's period is longer than either piece.
+  // Find out whether the suffix's period is also the period of the whole part.
+  // If it is, the search moves by the period, and the part's first `kept` bytes
+  // then match without a new comparison. If it is not, the part's period is
+  // longer than either piece.
   std::size_t left = 0;
   while (left < cut && same(part[left], part[left + last.period])) {
     ++left;
@@ -108,7 +112,7 @@ bool ContainsText(std::string_view text, std::string_view part, bool anyCase, st
   if (part.empty() || text.size() < part.size()) {
     return part.empty();
   }
-  // Counted in a word of the processor's own, for the sake of 32-bit ones.
+  // Count in a std::size_t, which is faster on a 32-bit processor.
   std::size_t count = 0;
   const bool found = Search(text, part, anyCase, count);
   compared += count;

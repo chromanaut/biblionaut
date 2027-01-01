@@ -1,9 +1,9 @@
-"""Summarize one boot of the shared worker and the application task."""
+"""Summarizes what the shared worker and the application task did in one boot."""
 
 from bisect import bisect_left
 from collections import defaultdict
 
-# TracePart numbers are stable on the wire. Zero also covers older traces.
+# TracePart numbers, which are part of the trace format.
 SOURCES = {2: "import", 3: "picture"}
 CLIENTS = {"serial": set(), "picture": {"picture"}, "import": {"import"}, "both": {"picture", "import"}}
 MODES = tuple(CLIENTS)
@@ -19,14 +19,19 @@ def distribution(values):
 
 
 def summarize(events):
-    """Keep producer waits separate from execution. They can overlap almost completely."""
+    """Returns the figures for one boot's trace events.
+
+    Keeps the waits for a job's result apart from the job's run time, because the
+    two can overlap almost completely.
+    """
     batches = defaultdict(lambda: {"local": 0, "queue": [], "run": [], "wait": [], "cancel": [], "steps": 0})
     timings = defaultdict(list)
     gauges = {}
     turns = defaultdict(list)
     syncs = defaultdict(list)
-    # One slot, one worker. On that task each pickup precedes exactly one
-    # run, even when canceled. The last run may still be in flight at capture end.
+    # There is one worker, and it has one slot. On the worker's task, each
+    # pickup precedes exactly one run, even if the job was canceled. A capture
+    # can end during the last run.
     pending = {}
     for event in events:
         name = event["name"]
@@ -62,8 +67,8 @@ def summarize(events):
             batches[source][name[4:]].append(event["dur"])
     jobs = {key: {k: distribution(v) if isinstance(v, list) else v for k, v in values.items()}
             for key, values in batches.items()}
-    # A turn is emitted after its children. Count calls by start time,
-    # on that same task, with the end of each turn excluded.
+    # For each turn, count the syncs on the turn's own task that start within
+    # it. Do this last, because the trace has a turn after the spans within it.
     counts = []
     for task, periods in turns.items():
         starts = sorted(syncs[task])

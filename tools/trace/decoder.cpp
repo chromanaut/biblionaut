@@ -17,8 +17,8 @@ namespace bn::trace_tool {
 
 namespace {
 
-// Bytes between two delimiters beyond which the piece cannot be a frame: the
-// largest frame the device sends is a full trace frame.
+// The most bytes between two delimiters that can be a frame. The largest frame
+// is a full trace frame.
 constexpr std::size_t kMaxFramePiece =
     core::MaxEncodedFrameSize(4 + (core::kMaxRecordsPerFrame * core::kWireRecordSize)) + 64;
 
@@ -65,13 +65,14 @@ void BootFilter::Push(Event event, std::vector<Event>& shown) {
     return;
   }
 
-  // The ROM's first line. The leftover bytes can end in a frame that the
-  // restart cut short, with no line ending, so the banner may not be at the
-  // start of the line.
+  // The ROM's first line. The bytes before it can end in a frame that the
+  // restart cut short, without a line ending, so the banner may be in the
+  // middle of a line.
   constexpr std::string_view kRomBanner = "ESP-ROM:";
   const std::size_t banner = event.kind == EventKind::kRawText ? event.text.find(kRomBanner) : std::string::npos;
   if (banner != std::string::npos) {
-    // Everything so far was left over, including any run that was held.
+    // The device buffered everything so far before the restart, including the
+    // held run.
     for (const Event& held : held_) {
       skippedBoots_ += held.kind == EventKind::kHello ? 1 : 0;
     }
@@ -105,9 +106,9 @@ void StreamDecoder::Feed(std::span<const std::uint8_t> bytes) {
       continue;
     }
     piece_.push_back(byte);
-    // Before the first delimiter nothing can be a frame, and a piece longer
-    // than the longest frame is not one either: treat both as plain text and
-    // show its lines as they complete, without waiting for a delimiter.
+    // Bytes before the first delimiter are not a frame. A piece that is longer
+    // than the longest frame is not a frame either. Treat both as plain text,
+    // and emit each line when it is complete.
     if (piece_.size() > kMaxFramePiece) {
       pieceIsText_ = true;
     }
@@ -119,7 +120,7 @@ void StreamDecoder::Feed(std::span<const std::uint8_t> bytes) {
 }
 
 void StreamDecoder::Finish() {
-  // What is left has no closing delimiter, so it is not a frame.
+  // The remaining bytes have no closing delimiter, so they are not a frame.
   EmitRawText(piece_, true);
   piece_.clear();
 }
@@ -175,8 +176,8 @@ std::uint64_t StreamDecoder::Unwrap(std::uint32_t timeUs) {
     lastTime64_ = timeUs;
     return lastTime64_;
   }
-  // The difference from the latest time seen, taken as signed, is right as
-  // long as the two are within about 35 minutes of each other.
+  // The signed difference from the latest time is correct if the two times are
+  // less than about 35 minutes apart.
   const auto delta = static_cast<std::int32_t>(timeUs - lastTime32_);
   if (delta >= 0) {
     lastTime64_ += static_cast<std::uint64_t>(delta);
@@ -196,7 +197,7 @@ void StreamDecoder::HandleFrame(std::uint8_t type, std::span<const std::uint8_t>
       ++stats_.unsupportedFrames;
       return;
     }
-    // A hello means the device (re)started: its clock begins again.
+    // The device has restarted, which also restarted its clock.
     ++boot_;
     stats_.boots = boot_;
     haveTime_ = false;
@@ -204,13 +205,13 @@ void StreamDecoder::HandleFrame(std::uint8_t type, std::span<const std::uint8_t>
     lastTime64_ = 0;
     lastDropped_ = 0;
     protocolSupported_ = payload[0] >= kOldestProtocol && payload[0] <= kSupportedProtocol;
-    AbandonCrashReport();  // The restart cut it short; the new run sends it again.
+    AbandonCrashReport();  // The restart interrupted the report. The new run sends it again.
 
     Event event;
     event.kind = EventKind::kHello;
     event.boot = boot_;
     event.arg = payload[0];
-    // From version 3 on, why the device started comes before the text.
+    // From version 3 on, the start cause comes before the text.
     std::span<const std::uint8_t> text = payload.subspan(1);
     if (payload[0] >= 3 && protocolSupported_ && !text.empty()) {
       event.cause = text[0] < core::kStartCauses ? static_cast<core::StartCause>(text[0]) : core::StartCause::kUnknown;
@@ -275,8 +276,8 @@ void StreamDecoder::HandleCrashPiece(std::span<const std::uint8_t> payload) {
     AbandonCrashReport();
     crashTotal_ = total;
   }
-  // Pieces come in order. One that does not continue what is here means a
-  // piece was lost, and the rest cannot be used.
+  // The pieces arrive in order. If this piece does not continue the report, the
+  // stream lost a piece, and the decoder cannot use the rest.
   if (crashTotal_ == 0 || total != crashTotal_ || offset != crashBytes_.size() || offset + bytes.size() > total) {
     AbandonCrashReport();
     return;
@@ -334,9 +335,8 @@ void StreamDecoder::HandleTrace(std::span<const std::uint8_t> payload) {
     event.arg = core::LoadLe32(record.subspan(8).first<4>());
     event.id = static_cast<core::SpanId>(core::LoadLe16(record.subspan(12).first<2>()));
     event.task = record[14];
-    // A span is recorded when it ends, so its end is the time that follows on
-    // from the previous record. The decoder places the end, then steps back
-    // to the start.
+    // The device records a span when it ends, so the records are in the order
+    // of their end times. Unwrap the end, and compute the start from it.
     const std::uint64_t end = Unwrap(start + duration);
     event.durationUs = event.kind == EventKind::kSpan ? duration : 0;
     event.timeUs = end >= event.durationUs ? end - event.durationUs : 0;

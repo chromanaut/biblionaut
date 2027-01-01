@@ -9,8 +9,10 @@
 
 namespace bn::trace_tool {
 
-// Records arrive on completion, so the app_turn span closes the group
-// of operations to examine. Retain no history across turns or boots.
+// Reports the turns that were longer than a threshold, and the operations
+// within each (docs/slow-turns.md). The device records a span when it ends, so
+// the app_turn span arrives after the spans of its turn. This class therefore
+// keeps only the spans since the previous turn.
 class SlowTurns {
  public:
   explicit SlowTurns(std::uint32_t thresholdUs) : thresholdUs_(thresholdUs) {}

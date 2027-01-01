@@ -24,7 +24,7 @@ TEST(TraceLevel0, EveryMacroCompilesToNothing) {
   }
   fixture.clock.now = 500;
   const std::uint32_t began = BN_TRACE_NOW();
-  EXPECT_EQ(began, 0u);  // The clock is not even read.
+  EXPECT_EQ(began, 0u);  // The macro does not read the clock.
   BN_TRACE_TOP_SPAN_SINCE(kSpanOuter, began + static_cast<std::uint32_t>(++evaluations), ++evaluations);
   EXPECT_EQ(fixture.tracer.WrittenCount(), 0u);
   EXPECT_EQ(evaluations, 0);

@@ -35,9 +35,8 @@ TEST(FixedText, TruncatesWhatDoesNotFitAndThenAcceptsNoMore) {
   text.Append("ghijkl");
   EXPECT_EQ(text.View(), "abcdefgh");
   EXPECT_TRUE(text.Truncated());
-  // After a cut, FixedText appends nothing, not even text that would have fit
-  // had there been room: the end of the text is lost, and nothing may follow
-  // the place where it was.
+  // After it drops text, FixedText appends nothing, not even text that would
+  // fit. Otherwise later text would follow the cut as if nothing were missing.
   text.Clear();
   text.Append("abcdefg");
   text.Append("xyz");
@@ -45,7 +44,8 @@ TEST(FixedText, TruncatesWhatDoesNotFitAndThenAcceptsNoMore) {
   text.Append("!");
   EXPECT_EQ(text.View(), "abcdefgx");
   EXPECT_TRUE(text.Truncated());
-  // Nor does it fill the room left by a character that it dropped whole.
+  // The same applies if it dropped a whole character and left room for a
+  // shorter one.
   text.Clear();
   text.Append("abcdef");
   text.Append("\xE2\x80\x94");  // Three bytes, with room for two.
@@ -56,8 +56,8 @@ TEST(FixedText, TruncatesWhatDoesNotFitAndThenAcceptsNoMore) {
 }
 
 TEST(FixedText, NeverTruncatesInsideACharacter) {
-  // Characters of two, three and four bytes, with every amount of room
-  // from none to all of it.
+  // Characters of two, three, and four bytes, with every amount of room from
+  // none to enough.
   const std::string characters[] = {"\xC3\xA9", "\xE2\x80\x94", "\xF0\x9F\x98\x80"};
   for (const std::string& character : characters) {
     for (std::size_t before = 0; before <= 8; ++before) {
@@ -88,8 +88,8 @@ TEST(FixedText, CollapsesRunsOfSpaceToOneSpace) {
   text.RemoveTrailingSpace();
   EXPECT_EQ(text.View(), "The Book of Sand");
 
-  // Text appended in pieces produces the same result as the whole text appended
-  // at once, wherever the pieces are cut.
+  // Appending the pieces must give the same text as appending the whole,
+  // wherever the cut is.
   const std::string whole = "  A \n tale   of two\tcities \n";
   for (std::size_t cut = 0; cut <= whole.size(); ++cut) {
     FixedText<64> pieces;
@@ -107,8 +107,8 @@ TEST(FixedText, CollapsesRunsOfSpaceToOneSpace) {
 }
 
 TEST(FixedText, TruncatesCollapsedTextAtACharacterToo) {
-  // The text has room for "one two caf" and one byte more, which is half of the
-  // next character, so FixedText leaves that character off whole.
+  // FixedText has room for "one two caf" and one more byte, which is half of
+  // the next character. It drops that character whole.
   FixedText<12> text;
   text.AppendCollapsed("one  two  caf\xC3\xA9 more");
   EXPECT_EQ(text.View(), "one two caf");

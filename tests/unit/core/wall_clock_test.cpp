@@ -27,8 +27,8 @@ TEST(WallClock, BelievesNoTimeFromLongBeforeTheBuild) {
   const DateTime earliest = EarliestWallTime();
   EXPECT_TRUE(IsRealTime(earliest));
   EXPECT_GE(earliest, (DateTime{.year = 2026, .month = 1, .day = 1}));
-  // The commit came before this run, wherever the computer is, so a clock
-  // that is right is never refused.
+  // The commit is older than this run, in every time zone, so a correct clock
+  // is never rejected.
   const auto now = std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now());
   const std::chrono::sys_seconds start{std::chrono::sys_days{std::chrono::year{2000} / 1 / 1}};
   const std::int64_t furthestBehind = (now - start).count() - 43200;

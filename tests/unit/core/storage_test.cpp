@@ -79,8 +79,8 @@ TEST(StorageName, IsOnePartOfAPath) {
   }
   EXPECT_FALSE(IsStorageName(std::string_view("a\0b", 3)));
 
-  // A string that contains no '/' is a name exactly when the same string with a
-  // '/' in front of it is a path.
+  // A string without a '/' must be a valid name if and only if a '/' followed
+  // by the string is a valid path.
   const std::string longest(Storage::kMaxPath - 1, 'a');
   EXPECT_TRUE(IsStorageName(longest));
   EXPECT_TRUE(IsStoragePath("/" + longest));

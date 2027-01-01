@@ -25,10 +25,10 @@ constexpr bool IsLeapYear(std::uint32_t year) noexcept { return year % 4 == 0; }
 
 constexpr std::uint32_t DaysInYear(std::uint32_t year) noexcept { return kDaysPerYear + (IsLeapYear(year) ? 1U : 0U); }
 
-// The days from the start of 2000 to the date of a real time.
+// Returns the number of days from the start of 2000 to the date of a real time.
 std::uint32_t DaysSince2000(const DateTime& time) noexcept {
   const std::uint32_t years = std::uint32_t{time.year} - kFirstYear;
-  // A leap day for each leap year before this one.
+  // One leap day for each leap year before this one.
   std::uint32_t days = (years * kDaysPerYear) + ((years + 3) / 4);
   for (std::uint8_t month = 1; month < time.month; ++month) {
     days += DaysInMonth(time.year, month);
@@ -36,8 +36,7 @@ std::uint32_t DaysSince2000(const DateTime& time) noexcept {
   return days + time.day - 1;
 }
 
-// The fields of the text, each with where it starts and how many digits it
-// has, and the characters between them.
+// A number in the text: its position, and how many digits it has.
 struct TextField {
   std::uint8_t start;
   std::uint8_t digits;
@@ -114,7 +113,8 @@ std::optional<DateTime> ParseTime(std::string_view text) noexcept {
   if (text.size() != kPattern.size()) {
     return std::nullopt;
   }
-  // A digit where the pattern has one, and the same character elsewhere.
+  // Requires a digit at each 0 of the pattern, and the pattern's own character
+  // everywhere else.
   for (std::size_t i = 0; i < kPattern.size(); ++i) {
     if (kPattern[i] == '0' ? !IsAsciiDigit(text[i]) : text[i] != kPattern[i]) {
       return std::nullopt;
@@ -126,7 +126,7 @@ std::optional<DateTime> ParseTime(std::string_view text) noexcept {
       values[i] = (values[i] * 10) + static_cast<std::uint32_t>(text[kFields[i].start + digit] - '0');
     }
   }
-  // Two digits fit in a byte, and four in two.
+  // The casts lose nothing: two digits fit in a byte, and four in two bytes.
   const DateTime time = {.year = static_cast<std::uint16_t>(values[0]),
                          .month = static_cast<std::uint8_t>(values[1]),
                          .day = static_cast<std::uint8_t>(values[2]),

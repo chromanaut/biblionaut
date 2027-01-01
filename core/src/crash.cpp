@@ -15,14 +15,11 @@ namespace {
 constexpr std::size_t kChecksumSize = 4;
 constexpr std::size_t kWireTraceRecordSize = 16;
 
-// Receives the encoding in order and keeps only the part that falls in a
-// window: it counts and drops the bytes before `offset`, and drops the bytes
-// that arrive after the window is full.
+// Receives the whole encoding in order, and keeps only the bytes that fall in a
+// window: `out.size()` bytes from `offset` on.
 //
-// The checksum at the end of the encoding covers everything before it, so
-// computing it costs a pass over the whole report. A window that ends before
-// those last bytes does not need it; `checksum` selects whether to compute
-// it.
+// The checksum at the end covers the whole report, so computing it requires a
+// pass over all of it. Pass false for `checksum` if the window ends before it.
 class WindowWriter {
  public:
   WindowWriter(std::size_t offset, std::span<std::uint8_t> out, bool checksum) noexcept
@@ -56,14 +53,14 @@ class WindowWriter {
     Put(BytesOf(text));
   }
 
-  // Ends the encoding with the checksum of what came before.
+  // Ends the encoding with the checksum of the bytes before it.
   void PutChecksum() noexcept {
     std::array<std::uint8_t, kChecksumSize> bytes{};
     StoreLe32(bytes, crc_);
     Keep(bytes);
   }
 
-  // Bytes kept in the window.
+  // The number of bytes written to the window.
   std::size_t Written() const noexcept { return written_; }
 
  private:
@@ -85,9 +82,8 @@ class WindowWriter {
   std::uint32_t crc_ = 0;
 };
 
-// The counts of a report, limited to what its arrays hold, because this code
-// does not trust a report read from memory that survived a restart to be
-// sane.
+// The counts of a report, limited to the sizes of its arrays. A report from
+// memory that survived a restart may hold any value.
 struct Counts {
   std::size_t registers;
   std::size_t stack;
@@ -102,8 +98,8 @@ Counts CountsOf(const CrashReport& report) noexcept {
   };
 }
 
-// Reads values from the front of a byte span, and records whether it ever
-// runs short.
+// Reads values from the front of a byte span, and records whether the span was
+// too short for any of them.
 class Reader {
  public:
   explicit Reader(std::span<const std::uint8_t> bytes) noexcept : rest_(bytes) {}
@@ -123,8 +119,8 @@ class Reader {
     return bytes.empty() ? 0 : LoadLe32(bytes.first<4>());
   }
 
-  // Returns the next `count` bytes, or an empty span (and marks this Reader
-  // failed) if fewer are left.
+  // Returns the next `count` bytes. If fewer are left, returns an empty span
+  // and fails.
   std::span<const std::uint8_t> Take(std::size_t count) noexcept {
     if (count > rest_.size()) {
       failed_ = true;
@@ -136,8 +132,8 @@ class Reader {
     return bytes;
   }
 
-  // Reads a length byte and that many characters into a text field. Fails
-  // if the text would not fit in the field.
+  // Reads a length byte and that many characters into a text field. Fails if
+  // the text does not fit in the field.
   void Text(std::span<char> field) noexcept {
     const std::size_t length = U8();
     const std::span<const std::uint8_t> bytes = Take(length);
@@ -200,7 +196,7 @@ void SetCrashText(std::span<char> field, std::string_view text) noexcept {
   for (std::size_t i = 0; i < length; ++i) {
     field[i] = text[i];
   }
-  // Clearing the rest as well keeps a stored report free of stale bytes.
+  // Clear the rest too, so that a stored report holds no stale bytes.
   for (std::size_t i = length; i < field.size(); ++i) {
     field[i] = '\0';
   }
@@ -211,7 +207,7 @@ std::string_view CrashText(std::span<const char> field) noexcept {
   while (length < field.size() && field[length] != '\0') {
     ++length;
   }
-  // A field with no terminator is damaged; its last byte is not text.
+  // A field without a terminator is damaged, so its last byte is not text.
   if (length == field.size() && length > 0) {
     --length;
   }
@@ -220,7 +216,7 @@ std::string_view CrashText(std::span<const char> field) noexcept {
 
 std::size_t EncodedCrashReportSize(const CrashReport& report) noexcept {
   const Counts counts = CountsOf(report);
-  constexpr std::size_t kFixedFields = 22;  // Everything before the text fields.
+  constexpr std::size_t kFixedFields = 22;  // The fields before the texts.
   constexpr std::size_t kTextFields = 4;    // Each has a length byte.
   return kFixedFields + kTextFields + CrashText(report.reason).size() + CrashText(report.task).size() +
          CrashText(report.version).size() + CrashText(report.buildId).size() +
@@ -233,7 +229,7 @@ std::size_t EncodeCrashReport(const CrashReport& report, std::size_t offset, std
   if (offset >= total || out.empty()) {
     return 0;
   }
-  // Only the piece that holds the end of the report needs the checksum.
+  // Only a piece that reaches the last four bytes needs the checksum.
   const std::size_t end = offset + std::min(out.size(), total - offset);
   WindowWriter writer(offset, out, end > total - kChecksumSize);
   Encode(report, writer);

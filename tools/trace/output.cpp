@@ -52,7 +52,8 @@ std::string DurationLabel(std::uint64_t durationUs) {
   return buffer.data();
 }
 
-// "reader/app_start", plus the argument when it means something.
+// Returns "reader/app_start", and the argument if the id has one or it is not
+// 0.
 std::string SpanLabel(const Event& event, const SpanInfo& info) {
   std::string label = std::string(info.part) + "/" + info.name;
   if (!info.argument.empty()) {
@@ -63,7 +64,7 @@ std::string SpanLabel(const Event& event, const SpanInfo& info) {
   return label;
 }
 
-// The line for a span or an instant.
+// Returns the line for a span or an instant.
 std::string FormatTraceEvent(const Event& event) {
   std::string line =
       TimeLabel(event.timeUs) + " " + TaskLabel(event.task) + "  " + SpanLabel(event, Describe(event.id));
@@ -81,7 +82,7 @@ std::string Hex(std::uint32_t value) {
   return buffer.data();
 }
 
-// Names of the registers of a report, in the order they are stored.
+// Returns the names of a report's registers, in the report's order.
 std::span<const std::string_view> RegisterNames(core::CrashArch arch) {
   static constexpr std::array<std::string_view, 36> kRiscv = {
       "mepc", "ra", "sp",  "gp",  "tp", "t0", "t1", "t2", "s0",      "s1",    "a0",     "a1",
@@ -113,8 +114,8 @@ std::string BootsAgo(std::uint32_t boots) {
   return std::to_string(boots) + " restarts ago";
 }
 
-// The words of the saved stack that could be return addresses, with where
-// each was found.
+// Returns the words of the saved stack that could be return addresses, each
+// with its offset.
 std::vector<std::pair<std::size_t, std::uint32_t>> ReturnAddressCandidates(const core::CrashReport& report) {
   std::vector<std::pair<std::size_t, std::uint32_t>> found;
   const std::size_t size = std::min<std::size_t>(report.stackSize, report.stack.size());
@@ -127,8 +128,8 @@ std::vector<std::pair<std::size_t, std::uint32_t>> ReturnAddressCandidates(const
   return found;
 }
 
-// A trace record of a crash report as an event, with its time computed
-// backward from the time of the crash.
+// Converts a trace record of a crash report to an event. Calculates the event's
+// time back from the time of the crash.
 Event CrashTraceEvent(const core::CrashReport& report, const core::TraceRecord& record) {
   Event event;
   event.kind = record.kind == core::TraceKind::kSpan ? EventKind::kSpan : EventKind::kInstant;
@@ -137,7 +138,8 @@ Event CrashTraceEvent(const core::CrashReport& report, const core::TraceRecord& 
   event.arg = record.arg;
   event.durationUs = event.kind == EventKind::kSpan ? record.durationUs : 0;
   const std::uint32_t end = record.startUs + record.durationUs;
-  // How long before the crash it ended; 32-bit arithmetic undoes a wrap of the clock in between.
+  // The time from the record's end to the crash. 32-bit arithmetic is right
+  // even if the clock wrapped between them.
   const std::uint32_t beforeCrash = static_cast<std::uint32_t>(report.timeUs) - end;
   const std::uint64_t endUs = beforeCrash > report.timeUs ? 0 : report.timeUs - beforeCrash;
   event.timeUs = endUs >= event.durationUs ? endUs - event.durationUs : 0;
@@ -153,8 +155,9 @@ std::string FormatCrash(const Event& event) {
   const std::size_t registerCount = std::min<std::size_t>(report.registerCount, report.registers.size());
 
   std::string out = "=== crash report: " + BootsAgo(report.bootsSince) + " ended in a crash ===\n";
-  // The firmware comes first: it names the build that every address below
-  // belongs to, and the reason for an abort already holds an address.
+  // Put the firmware first, because it names the build to which all the
+  // addresses below belong. The reason for an abort already contains an
+  // address.
   out += "  firmware   " + (version.empty() ? std::string("(not recorded)") : std::string(version));
   if (!buildId.empty()) {
     out += "  (ELF " + std::string(buildId) + ")";
@@ -183,8 +186,8 @@ std::string FormatCrash(const Event& event) {
     out += "; nothing in them looks like a return address\n";
   } else {
     out += "; values in them that could be return addresses:\n";
-    // Each value's place relative to the stack pointer: the S3's stack is
-    // saved from 16 bytes below the stack pointer (hw/esp32/crash.cpp).
+    // Show each value's offset from the stack pointer. On the S3, the saved
+    // stack begins 16 bytes below the stack pointer (hw/esp32/crash.cpp).
     const std::size_t below = report.arch == core::CrashArch::kEsp32S3 ? 16 : 0;
     for (const auto& [at, address] : candidates) {
       std::array<char, 48> line{};
@@ -209,8 +212,9 @@ std::string FormatCrash(const Event& event) {
   return out;
 }
 
-// One "name=value" or "name=last[min..max]" item of a metrics line. Returns
-// false for an item with no number, such as a gauge that was never set.
+// Parses one "name=value" or "name=last[min..max]" item of a metrics line.
+// Returns false for an item without a number, such as a gauge that was never
+// set.
 bool ParseMetric(std::string_view item, std::string_view& name, std::uint64_t& value) {
   const std::size_t equals = item.find('=');
   if (equals == std::string_view::npos || equals == 0) {
@@ -258,32 +262,31 @@ std::string JsonEscape(std::string_view text) {
 bool IsCodeAddress(core::CrashArch arch, std::uint32_t address) noexcept {
   switch (arch) {
     case core::CrashArch::kEsp32C3: {
-      // The chip's ROM, code kept in RAM, and code run from flash.
+      // The chip's ROM, code in RAM, and code in flash.
       const bool rom = address >= 0x40000000 && address < 0x40060000;
       const bool ram = address >= 0x40380000 && address < 0x403E0000;
       const bool flash = address >= 0x42000000 && address < 0x42800000;
-      // Instructions are 2 or 4 bytes long, so none is at an odd address.
+      // Instructions are 2 or 4 bytes long, so their addresses are even.
       return (rom || ram || flash) && (address & 1U) == 0;
     }
     case core::CrashArch::kEsp32S3: {
-      // The same three regions, where the S3 has them. Its instructions are
-      // 2 or 3 bytes long, so any address may be an instruction's. A return
-      // address that a windowed call left in a register has the size of the
-      // call in its top two bits in place of the address's own, and this
-      // check rejects it.
+      // The same three regions on the S3. Its instructions are 2 or 3 bytes
+      // long, so an address may be odd. This check rejects a return address
+      // that a windowed call left in a register, because the call's size
+      // replaces the address's top two bits.
       const bool rom = address >= 0x40000000 && address < 0x40060000;
       const bool ram = address >= 0x40370000 && address < 0x403E0000;
       const bool flash = address >= 0x42000000 && address < 0x44000000;
       return rom || ram || flash;
     }
     case core::CrashArch::kEsp32S31: {
-      // The same three regions, where the S31 has them. This chip has code and
-      // data at the same addresses in its RAM: first the firmware's code,
-      // about 70 KB of it, then its static data, and from about 100 KB up the
-      // heap, which holds the tasks' stacks. A report does not record where
-      // the code ends, so this check accepts the first 96 KB: all of the code
-      // and no address in the heap. In flash, read-only data follows the code
-      // in the same region, and this check cannot tell the two apart.
+      // The same three regions on the S31. In its RAM, code and data share one
+      // range of addresses: about 70 KB of code, then the static data, and from
+      // about 100 KB the heap, which holds the tasks' stacks. A report does not
+      // record where the code ends. So this check accepts the first 96 KB,
+      // which include all of the code and none of the heap. In flash, read-only
+      // data follows the code in the same range, and this check cannot
+      // distinguish the two.
       const bool rom = address >= 0x2F800000 && address < 0x2F850000;
       const bool ram = address >= 0x2F000000 && address < 0x2F018000;
       const bool flash = address >= 0x40000000 && address < 0x44000000;
@@ -297,7 +300,8 @@ bool IsCodeAddress(core::CrashArch arch, std::uint32_t address) noexcept {
 
 std::uint32_t ReturnAddressOf(core::CrashArch arch, std::uint32_t value) noexcept {
   if (arch == core::CrashArch::kEsp32S3 && (value >> 30U) != 0) {
-    // The window's call size in the top two bits; the code is at 0x4...
+    // The top two bits hold the size of the call. In the address of code, they
+    // are 01.
     const std::uint32_t address = (value & 0x3FFFFFFFU) | 0x40000000U;
     return IsCodeAddress(arch, address) ? address : 0;
   }
@@ -344,7 +348,7 @@ void PerfettoWriter::Write(std::ostream& out) const {
     first = false;
   };
 
-  // Names for the processes (boots) and threads (tasks and tracks) in use.
+  // The names of the processes (boots) and the threads (tasks and tracks).
   std::map<int, std::string> processes;
   std::set<std::pair<int, int>> tasks;
   std::set<std::pair<int, int>> tracks;
@@ -416,8 +420,9 @@ void PerfettoWriter::Write(std::ostream& out) const {
         if (event.crash == nullptr) {
           break;
         }
-        // A marker at the start of the run that reported it; the details are
-        // its arguments, shown when it is selected.
+        // A marker in the later run that sent the report. Its arguments hold
+        // the details, which the timeline viewer shows when you select the
+        // marker.
         const core::CrashReport& report = *event.crash;
         begin();
         out << R"({"ph":"i","s":"p","name":")" << JsonEscape("crash report: " + event.text)

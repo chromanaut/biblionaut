@@ -9,9 +9,8 @@
 
 namespace bn::core {
 
-// A short piece of UTF-8 text, such as a title or a name, kept in a
-// dedicated buffer. It holds at most N bytes; it truncates text that does
-// not fit, always at the end of a character and never inside one.
+// A short UTF-8 text, such as a title or a name, in a buffer of N bytes. It
+// truncates text that does not fit, always at the end of a character.
 template <std::size_t N>
 class FixedText {
  public:
@@ -20,7 +19,7 @@ class FixedText {
   std::string_view View() const noexcept { return {bytes_.data(), length_}; }
   std::size_t Size() const noexcept { return length_; }
   bool Empty() const noexcept { return length_ == 0; }
-  // True if text was dropped from the end because there was no room for it.
+  // Returns whether this object has dropped text that did not fit.
   bool Truncated() const noexcept { return truncated_; }
   static constexpr std::size_t Capacity() noexcept { return N; }
 
@@ -29,8 +28,8 @@ class FixedText {
     truncated_ = false;
   }
 
-  // Appends `text`, or as many whole characters of it as fit. Once any text
-  // has been dropped, later calls append nothing.
+  // Appends `text`, or as many whole characters of it as fit. Once it has
+  // dropped any text, later calls append nothing.
   void Append(std::string_view text) noexcept {
     if (truncated_) {
       return;
@@ -43,10 +42,9 @@ class FixedText {
     length_ += fits;
   }
 
-  // Like Append(), but replaces every run of spaces, tabs and line ends in
-  // `text` with one space, and keeps none at the very start. A run at the
-  // end of `text` stays as a space: RemoveTrailingSpace() removes it when
-  // no more text is coming.
+  // Like Append(), but replaces every run of spaces, tabs, and line ends in
+  // `text` with one space, and drops a run at the very start. A run at the end
+  // of `text` stays as a space. Call RemoveTrailingSpace() after the last text.
   void AppendCollapsed(std::string_view text) noexcept {
     for (std::size_t i = 0; i < text.size() && !truncated_;) {
       if (IsXmlSpace(text[i])) {

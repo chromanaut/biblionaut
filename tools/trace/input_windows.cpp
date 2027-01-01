@@ -1,8 +1,7 @@
-// Reading the stream on Windows (trace/input.h): a capture file, standard
-// input, or a COM port.
+// Reads the stream on Windows (trace/input.h).
 
 #ifndef NOMINMAX
-#define NOMINMAX  // Windows' min and max macros would hide std::min and std::max.
+#define NOMINMAX  // The min and max macros would hide std::min and std::max.
 #endif
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -27,10 +26,11 @@ namespace bn::trace_tool {
 
 namespace {
 
-// Windows' message for one of its error codes.
+// Returns Windows' message for an error code.
 std::string MessageOf(DWORD error) { return std::system_category().message(static_cast<int>(error)); }
 
-// True for the name of a COM port: "COM" and a number, in any case.
+// Returns whether `path` is the name of a COM port: "COM" in either case, and a
+// number.
 bool IsComPort(std::string_view path) {
   if (path.size() < 4 || (path[0] != 'C' && path[0] != 'c') || (path[1] != 'O' && path[1] != 'o') ||
       (path[2] != 'M' && path[2] != 'm')) {
@@ -39,7 +39,7 @@ bool IsComPort(std::string_view path) {
   return std::all_of(path.begin() + 3, path.end(), [](char c) { return c >= '0' && c <= '9'; });
 }
 
-// `path` in UTF-16, as Windows' calls accept it; false if it is not UTF-8.
+// Converts `path` to UTF-16. Returns false if it is not valid UTF-8.
 bool Wide(const std::string& path, std::wstring& wide) {
   const int size = static_cast<int>(path.size());
   const int length = ::MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path.data(), size, nullptr, 0);
@@ -51,7 +51,7 @@ bool Wide(const std::string& path, std::wstring& wide) {
   return true;
 }
 
-// A COM port's name, which is ASCII, as a std::string.
+// Returns the name of a COM port, which is ASCII, as a std::string.
 std::string AsciiOf(const wchar_t* name) {
   std::string ascii;
   for (; *name != L'\0'; ++name) {
@@ -71,8 +71,8 @@ std::vector<std::string> FindSerialDevices() {
   SP_DEVINFO_DATA device = {};
   device.cbSize = sizeof(device);
   for (DWORD i = 0; ::SetupDiEnumDeviceInfo(devices, i, &device) != 0; ++i) {
-    // Windows drives a USB device of the CDC ACM kind, such as the
-    // ESP32-C3's own USB port, with usbser, its own driver for that kind.
+    // Windows uses its own driver, usbser, for a USB device of class CDC ACM,
+    // such as the ESP32-C3's own USB port.
     std::array<wchar_t, 64> service{};
     if (::SetupDiGetDeviceRegistryPropertyW(devices, &device, SPDRP_SERVICE, nullptr,
                                             reinterpret_cast<BYTE*>(service.data()),
@@ -101,15 +101,15 @@ std::vector<std::string> FindSerialDevices() {
 
 struct Input::Source {
   enum class Kind : std::uint8_t {
-    kFile,     // Read to its end.
-    kPipe,     // Read until the other end closes it.
-    kConsole,  // A terminal: read until the user stops.
-    kSerial,   // A COM port: read until the user stops, or the device is unplugged.
+    kFile,     // Ends at the end of the file.
+    kPipe,     // Ends when the other end closes it.
+    kConsole,  // A terminal, which has no end.
+    kSerial,   // A COM port. It ends if the device is unplugged.
   };
   HANDLE handle = INVALID_HANDLE_VALUE;
   bool owned = false;
   Kind kind = Kind::kFile;
-  int timeoutMs = -1;  // The timeout that Read() last set on a COM port.
+  int timeoutMs = -1;  // The timeout that Read() last set on the COM port.
 };
 
 Input::Input() = default;
@@ -126,9 +126,9 @@ bool Input::Open(const std::string& path, std::string& error) {
   if (path == "-") {
     source.handle = ::GetStdHandle(STD_INPUT_HANDLE);
   } else {
-    // The tool opens a COM port by its name in the device namespace, the
-    // only way to reach COM10 and the ports after it, and opens it
-    // exclusively, so that nothing else can open it at the same time.
+    // Open a COM port by its name in the device namespace, which is the only
+    // way to open COM10 and above. Open it exclusively, so that no other
+    // program reads from it at the same time.
     const bool port = IsComPort(path);
     std::wstring wide;
     if (!Wide(port ? "\\\\.\\" + path : path, wide)) {
@@ -158,11 +158,10 @@ bool Input::Open(const std::string& path, std::string& error) {
   live_ = source.kind == Source::Kind::kSerial || source.kind == Source::Kind::kConsole;
 
   if (source.kind == Source::Kind::kSerial && source.owned) {
-    // Raw mode: every byte as it arrives, with no special meaning for any
-    // byte, and no flow control. DTR and RTS are held off: on an ESP32 they
-    // reach the chip's boot-mode pin and its reset, and with DTR on, a
-    // restart would leave the chip in its download mode (ResetDevice). A USB
-    // port ignores the speed, which is set to a real serial port's speed.
+    // Raw mode, without flow control. Keep DTR and RTS off: on an ESP32, RTS
+    // resets the chip and DTR selects its boot mode. With DTR on, a restart
+    // would leave the chip in its download mode (ResetDevice()). A USB port
+    // ignores the speed.
     settings.BaudRate = CBR_115200;
     settings.ByteSize = 8;
     settings.Parity = NOPARITY;
@@ -187,14 +186,14 @@ bool Input::Open(const std::string& path, std::string& error) {
   return true;
 }
 
-// Not const: it changes the state of the device, though no field of this object.
+// Not const, because it changes the state of the device.
 // NOLINTNEXTLINE(readability-make-member-function-const)
 bool Input::ResetDevice() {
   if (!live_ || source_ == nullptr || !source_->owned || source_->kind != Source::Kind::kSerial) {
     return false;
   }
-  // As on the other systems (input_posix.cpp): hold DTR off so the chip
-  // starts the application, then pulse RTS, which is its reset.
+  // As in input_posix.cpp: keep DTR off, so that the chip starts the
+  // application, and then pulse RTS, which resets it.
   const HANDLE port = source_->handle;
   if (::EscapeCommFunction(port, CLRDTR) == 0 || ::EscapeCommFunction(port, SETRTS) == 0) {
     return false;
@@ -213,8 +212,8 @@ Input::Result Input::Read(std::span<std::uint8_t> buffer, int timeoutMs, std::si
   DWORD got = 0;
   switch (source.kind) {
     case Source::Kind::kSerial:
-      // Return whatever has arrived at once; if nothing has, return whatever
-      // arrives first within the time allowed.
+      // These values make ReadFile() return the bytes that have arrived. If
+      // there are none, it waits for the first bytes, up to the timeout.
       if (source.timeoutMs != timeoutMs) {
         COMMTIMEOUTS timeouts = {};
         timeouts.ReadIntervalTimeout = MAXDWORD;
@@ -233,8 +232,8 @@ Input::Result Input::Read(std::span<std::uint8_t> buffer, int timeoutMs, std::si
       }
       break;
     case Source::Kind::kPipe: {
-      // A pipe cannot be waited on, so Read() checks it every few
-      // milliseconds. The check fails once the other end has closed the pipe.
+      // Windows cannot wait on a pipe, so check it every few milliseconds. The
+      // check fails once the other end has closed the pipe.
       const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeoutMs);
       DWORD available = 0;
       while (available == 0) {
@@ -264,7 +263,7 @@ Input::Result Input::Read(std::span<std::uint8_t> buffer, int timeoutMs, std::si
       break;
     case Source::Kind::kFile:
       if (::ReadFile(source.handle, buffer.data(), ask, &got, nullptr) == 0 || got == 0) {
-        return Result::kEnd;  // Zero bytes from a file is its end.
+        return Result::kEnd;  // Zero bytes mean the end of the file.
       }
       break;
   }

@@ -10,8 +10,10 @@
 
 namespace bn::trace_tool {
 
-// Print each completed loan as it arrives. Retain only the current
-// baseline and the totals for each heap in this boot.
+// Summarizes the heap samples around imports (docs/trace-memory.md). Prints a
+// line as soon as the viewer has restored the page memory that it released for
+// an import. Keeps only the current baseline and the totals of each heap in the
+// current boot.
 class MemorySummary {
  public:
   void Add(const Event& event, std::ostream& out);

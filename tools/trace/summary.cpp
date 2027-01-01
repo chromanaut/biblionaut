@@ -12,7 +12,7 @@ namespace {
 
 using Durations = std::map<std::uint64_t, std::uint64_t>;
 
-// Nearest rank, counting from one. Include measurements of zero.
+// Returns a percentile by the nearest-rank method, including durations of zero.
 std::uint64_t Percentile(const Durations& samples, std::uint64_t count, std::uint64_t percent) {
   const auto rank = (count * percent + 99) / 100;
   std::uint64_t seen = 0;

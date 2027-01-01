@@ -29,7 +29,6 @@ TEST(MemoryByteMap, MapsTheRequestedBytesInPlace) {
   EXPECT_EQ(stretch[19], 69);
   EXPECT_EQ(map.Stretches(), 1U);
   EXPECT_EQ(map.MappedBytes(), 20U);
-  // The last byte, and all the bytes at once.
   EXPECT_EQ(map.Map(199, 1).size(), 1U);
   EXPECT_EQ(map.Map(0, 200).size(), 200U);
   EXPECT_EQ(map.Stretches(), 3U);
@@ -61,34 +60,31 @@ TEST(MemoryByteMap, UsesRoomInWholePagesAndOnlyALimitedNumberOfThem) {
   const std::span<const std::uint8_t> across = map.Map(199, 2);
   ASSERT_EQ(across.size(), 2U);
   EXPECT_EQ(map.MappedBytes(), 200U);
-  // The next stretch fills a page by itself. The one after it lies in a page
-  // that the first stretch already uses, and uses that page's room a second
-  // time.
+  // The second range uses one page. The third is inside a page that the first
+  // range uses, and counts that page again.
   const std::span<const std::uint8_t> whole = map.Map(500, 100);
   ASSERT_EQ(whole.size(), 100U);
   const std::span<const std::uint8_t> shared = map.Map(210, 5);
   ASSERT_EQ(shared.size(), 5U);
   EXPECT_EQ(map.MappedBytes(), 400U);
-  // There is no room for another stretch, however small, and the failed request
-  // uses none.
+  // No room is left, and the failed request uses none.
   EXPECT_TRUE(map.Map(900, 1).empty());
   EXPECT_EQ(map.Stretches(), 3U);
   EXPECT_EQ(map.Maps(), 3U);
 
-  // Unmapping a stretch frees its pages for other stretches.
+  // Unmapping a range frees its pages.
   map.Unmap(across);
   EXPECT_EQ(map.MappedBytes(), 200U);
   EXPECT_TRUE(map.Map(0, 201).empty());
   EXPECT_EQ(map.Map(0, 200).size(), 200U);
   EXPECT_EQ(map.MappedBytes(), 400U);
   EXPECT_EQ(map.Maps(), 4U);
-  // The most room ever mapped at once keeps its value when less is mapped.
+  // MostMappedBytes() keeps its value when a range is unmapped.
   map.Unmap(whole);
   map.Unmap(shared);
   EXPECT_EQ(map.MappedBytes(), 200U);
   EXPECT_EQ(map.MostMappedBytes(), 400U);
-  // It also keeps its value when more is mapped again but the total stays below
-  // that peak.
+  // Mapping another range below the peak does not change it either.
   ASSERT_EQ(map.Map(900, 1).size(), 1U);
   EXPECT_EQ(map.MappedBytes(), 300U);
   EXPECT_EQ(map.MostMappedBytes(), 400U);
@@ -101,15 +97,14 @@ TEST(MemoryByteMap, IgnoresUnmapOfASpanItDidNotReturn) {
   const std::span<const std::uint8_t> stretch = map.Map(10, 30);
   ASSERT_EQ(stretch.size(), 30U);
   map.Unmap({});
-  map.Unmap(stretch.first(29));        // The same place, another length.
-  map.Unmap(stretch.subspan(1));       // Inside it.
+  map.Unmap(stretch.first(29));        // The same start, but another length.
+  map.Unmap(stretch.subspan(1));       // Inside the range.
   map.Unmap({bytes.data() + 60, 30});  // Never mapped.
   EXPECT_EQ(map.Stretches(), 1U);
   EXPECT_EQ(map.MappedBytes(), 30U);
   map.Unmap(stretch);
   EXPECT_EQ(map.Stretches(), 0U);
   EXPECT_EQ(map.MappedBytes(), 0U);
-  // Unmapping it a second time does nothing.
   map.Unmap(stretch);
   EXPECT_EQ(map.Stretches(), 0U);
   EXPECT_EQ(map.MappedBytes(), 0U);
@@ -125,8 +120,8 @@ TEST(MemoryByteMap, LimitsTheStretchesMappedAtOnce) {
     ASSERT_EQ(stretches.back().size(), 1U) << i;
   }
   EXPECT_TRUE(map.Map(50, 1).empty());
-  // The same byte mapped twice makes two stretches: unmapping one leaves the
-  // other mapped, and makes room for one more stretch.
+  // A byte that is mapped twice counts as two ranges. Unmapping one range
+  // leaves the other range mapped, and makes room for one more.
   map.Unmap(stretches[3]);
   const std::span<const std::uint8_t> again = map.Map(4, 1);
   ASSERT_EQ(again.size(), 1U);

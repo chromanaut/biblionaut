@@ -9,17 +9,17 @@
 
 namespace bn::core {
 
-// Bytes that a caller reads at any place, in any order: a file on the card,
-// a block of memory. A ByteSource (core/byte_source.h) yields its bytes once,
-// from first to last; code that must read several places of the same bytes
-// in turn reads them through this.
+// Bytes that a caller can read at any offset, in any order, and repeatedly,
+// such as a file on the card or a block of memory. Use a ByteSource
+// (core/byte_source.h) for code that reads its input once, from start to end.
 class ByteStore {
  public:
   static constexpr std::ptrdiff_t kError = -1;
 
-  // Reads up to dst.size() bytes, starting `offset` bytes in. Returns how
-  // many it read: fewer than requested only where the bytes end, 0 at or
-  // past their end (or when dst is empty), and kError if the read failed.
+  // Reads up to dst.size() bytes, starting at `offset`. Returns the number of
+  // bytes read, which is smaller than requested only if the bytes end first.
+  // Returns 0 at or past the end, or if dst is empty, and kError if the read
+  // failed.
   [[nodiscard]] virtual std::ptrdiff_t ReadAt(std::uint32_t offset, std::span<std::uint8_t> dst) noexcept = 0;
 
  protected:
@@ -37,10 +37,9 @@ class MemoryByteStore final : public ByteStore {
   std::span<const std::uint8_t> data_;
 };
 
-// A ByteStore over an open file, which the caller keeps open and closes.
-// Each ReadAt() is one read of the storage, with no buffer between them, so
-// a caller on a card reads whole sectors where it can. It counts its reads
-// and the bytes they returned.
+// A ByteStore over an open file. The caller keeps the file open, and closes it.
+// Each ReadAt() is one read of the storage, without a buffer, so a caller
+// should read whole sectors if it can.
 class FileByteStore final : public ByteStore {
  public:
   FileByteStore(Storage& storage, FileHandle file) noexcept : storage_(storage), file_(file) {}
@@ -57,8 +56,9 @@ class FileByteStore final : public ByteStore {
   std::uint64_t bytesRead_ = 0;
 };
 
-// Reads a ByteStore from its start to its end, as a ByteSource does. Begin()
-// names the store, which the caller keeps alive, and goes back to its start.
+// Reads a ByteStore from start to end, as a ByteSource. Begin() sets the store,
+// which the caller keeps alive, and returns to its start. Until then, Read()
+// returns kError.
 class ByteStoreSource final : public ByteSource {
  public:
   ByteStoreSource() noexcept = default;

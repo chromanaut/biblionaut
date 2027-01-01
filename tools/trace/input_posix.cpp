@@ -1,4 +1,4 @@
-// Reading the stream on macOS and Linux (trace/input.h).
+// Reads the stream on macOS and Linux (trace/input.h).
 
 #include <fcntl.h>
 #include <glob.h>
@@ -58,8 +58,9 @@ bool Input::Open(const std::string& path, std::string& error) {
   if (path == "-") {
     fd = STDIN_FILENO;
   } else {
-    // O_NONBLOCK so opening a serial device does not wait for a carrier
-    // signal; O_NOCTTY so it does not become this program's terminal.
+    // O_NONBLOCK, so that open() does not wait for a carrier signal on a serial
+    // device. O_NOCTTY, so that the device does not become this program's
+    // terminal.
     fd = open(path.c_str(), O_RDONLY | O_NOCTTY | O_NONBLOCK | O_CLOEXEC);
     if (fd < 0) {
       error = "cannot open " + path + ": " + std::strerror(errno);
@@ -70,9 +71,9 @@ bool Input::Open(const std::string& path, std::string& error) {
 
   live_ = isatty(fd) != 0;
   if (live_ && source_->owned) {
-    // Raw mode: no line editing, no translation of carriage returns, no
-    // special meaning for any byte. Without it the terminal layer would
-    // alter the binary frames.
+    // Raw mode. The terminal layer would otherwise edit lines, translate
+    // carriage returns, and act on control characters, and so damage the
+    // frames.
     termios settings{};
     if (tcgetattr(fd, &settings) != 0) {
       error = "cannot read the settings of " + path + ": " + std::strerror(errno);
@@ -90,16 +91,16 @@ bool Input::Open(const std::string& path, std::string& error) {
   return true;
 }
 
-// Not const: it changes the state of the device, though no field of this object.
+// Not const, because it changes the state of the device.
 // NOLINTNEXTLINE(readability-make-member-function-const)
 bool Input::ResetDevice() {
   if (!live_ || source_ == nullptr || !source_->owned) {
     return false;
   }
   const int fd = source_->fd;
-  // On an ESP32 the serial adapter's RTS signal is wired to the chip's reset
-  // and DTR to its boot-mode pin. Hold DTR off so the chip starts the
-  // application, not its download mode, then pulse RTS.
+  // On an ESP32, the RTS signal resets the chip, and DTR selects the boot mode.
+  // Keep DTR off, so that the chip starts the application and not its download
+  // mode, and then pulse RTS.
   int dtr = TIOCM_DTR;
   int rts = TIOCM_RTS;
   if (ioctl(fd, TIOCMBIC, &dtr) != 0 || ioctl(fd, TIOCMBIS, &rts) != 0) {
@@ -132,8 +133,8 @@ Input::Result Input::Read(std::span<std::uint8_t> buffer, int timeoutMs, std::si
   if (got < 0 && (errno == EAGAIN || errno == EINTR)) {
     return Result::kTimeout;
   }
-  // Zero bytes from a file or pipe is the end. A device that has been
-  // unplugged reads as zero bytes or as an error.
+  // A read of zero bytes is the end of a file or a pipe. An unplugged device
+  // returns zero bytes or an error.
   return Result::kEnd;
 }
 

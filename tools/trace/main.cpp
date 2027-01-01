@@ -63,7 +63,7 @@ struct Options {
   double seconds = 0;  // 0: no limit.
 };
 
-// Returns false if the arguments are wrong.
+// Returns false if the arguments are invalid.
 bool ParseOptions(int argc, char** argv, Options& options) {
   for (int i = 1; i < argc; ++i) {
     const std::string argument = argv[i];
@@ -144,13 +144,14 @@ int main(int argc, char** argv) {
   }
 
   std::signal(SIGINT, OnInterrupt);
-  // Only a device the tool restarted has leftovers to filter out.
+  // Filter only if the tool restarts the device. Other input has nothing to
+  // drop.
   bn::trace_tool::BootFilter bootFilter;
   bootFilter.GiveUp();
   if (input.IsLive()) {
     if (options.reset) {
-      // Without this the capture starts wherever the device happens to be,
-      // and misses the boot messages and the hello that names the firmware.
+      // Without a restart, the capture misses the boot messages and the hello,
+      // which names the firmware.
       if (input.ResetDevice()) {
         std::fprintf(stderr, "Restarted the device.\n");
         bootFilter = bn::trace_tool::BootFilter();
@@ -194,8 +195,7 @@ int main(int argc, char** argv) {
     show(shown);
   };
 
-  // How long to wait for a restarted device to show its boot before showing
-  // whatever arrives.
+  // How long to wait for the boot ROM's line before the tool shows everything.
   constexpr double kBootWaitSeconds = 3.0;
 
   const auto started = std::chrono::steady_clock::now();
@@ -225,8 +225,7 @@ int main(int argc, char** argv) {
   }
   decoder.Finish();
   handleEvents();
-  // If the input ended while events were still being held, they are all
-  // there is.
+  // If the input ends while the filter holds events, show them.
   show(bootFilter.GiveUp());
   summary.Finish(std::cout);
   if (options.slowTurns && !slow.Seen()) {

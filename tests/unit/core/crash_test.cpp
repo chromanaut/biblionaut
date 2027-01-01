@@ -29,7 +29,7 @@ std::vector<std::uint8_t> EncodeAll(const CrashReport& report) {
   return bytes;
 }
 
-// Rewrites the checksum at the end to match the changed bytes.
+// Updates the checksum at the end after a test has changed the bytes.
 void FixChecksum(std::vector<std::uint8_t>& bytes) {
   const std::span<std::uint8_t> all(bytes);
   bn::core::StoreLe32(all.last<4>(), bn::core::Crc32(all.first(all.size() - 4)));
@@ -78,9 +78,9 @@ TEST(CrashReport, EncodesOnlyThePartsInUse) {
   report.registerCount = 2;
   report.registers[0] = 0x42001234;
   report.registers[1] = 0x42005678;
-  report.registers[2] = 0xDEADBEEF;  // Beyond the count: not part of the report.
+  report.registers[2] = 0xDEADBEEF;  // Beyond the count, so not in the report.
   report.stackSize = 8;
-  report.stack[8] = 0xEE;  // Likewise.
+  report.stack[8] = 0xEE;  // Beyond the stack size.
 
   const std::vector<std::uint8_t> bytes = EncodeAll(report);
   EXPECT_EQ(bytes.size(), 22u + (1 + 5) + 1 + 1 + 1 + 8 + 8 + 4);
@@ -112,23 +112,22 @@ TEST(CrashReport, CanBeEncodedInPiecesOfAnySize) {
     }
     EXPECT_EQ(joined, whole) << "piece size " << pieceSize;
   }
-  // Past the end, the encoder writes nothing.
   std::array<std::uint8_t, 8> extra{};
   EXPECT_EQ(EncodeCrashReport(report, whole.size(), extra), 0u);
   EXPECT_EQ(EncodeCrashReport(report, whole.size() + 100, extra), 0u);
 }
 
 TEST(CrashReport, EncodesExactlyItsStatedSizeForAnyContents) {
-  // EncodedCrashReportSize() computes the size from the counts, and
-  // EncodeCrashReport() produces the bytes. The two must agree, or pieces would
-  // be cut short or never end.
+  // EncodedCrashReportSize() computes the size from the counts, apart from the
+  // code that writes the bytes. If the two disagreed, a report sent in pieces
+  // would be cut short or would never end.
   for (const std::size_t stackSize : {std::size_t{0}, std::size_t{1}, std::size_t{640}, std::size_t{1024}}) {
     for (const std::size_t traceCount : {std::size_t{0}, std::size_t{13}, std::size_t{32}}) {
       for (const char* reason : {"", "x", "assert failed: Tick app.cpp:83 (count > 0)"}) {
         CrashReport report = SampleCrashReport();
         report.stackSize = static_cast<std::uint16_t>(stackSize);
         report.traceCount = static_cast<std::uint8_t>(traceCount);
-        report.registerCount = static_cast<std::uint8_t>(traceCount);  // 0, 13 and 32 serve here too.
+        report.registerCount = static_cast<std::uint8_t>(traceCount);  // 0, 13, and 32 are valid register counts too.
         SetCrashText(report.reason, reason);
 
         const std::size_t stated = EncodedCrashReportSize(report);
@@ -144,9 +143,8 @@ TEST(CrashReport, EncodesExactlyItsStatedSizeForAnyContents) {
 }
 
 TEST(CrashReport, EncodesTheSameBytesInAnyWindowAsInTheWhole) {
-  // A piece that stops short of the end skips computing the checksum, but a
-  // window that covers any of the checksum's four bytes must still hold the
-  // right values.
+  // A piece that ends before the checksum skips computing it. A window that
+  // covers any of the checksum's four bytes must hold the right values.
   CrashReport report = SampleCrashReport();
   report.stackSize = 40;
   report.traceCount = 2;
@@ -167,8 +165,8 @@ TEST(CrashReport, EncodesTheSameBytesInAnyWindowAsInTheWhole) {
 }
 
 TEST(CrashReport, LimitsCountsBeyondItsArraysWhenEncoding) {
-  // The encoder does not trust a report that survived a restart: a count larger
-  // than its array must not make the encoder read past the array.
+  // A report that survived a restart may hold counts larger than its arrays.
+  // The encoder must not read past the arrays.
   CrashReport report = SampleCrashReport();
   report.registerCount = 200;
   report.stackSize = 60'000;
@@ -236,7 +234,7 @@ TEST(CrashText, IsTruncatedToFitAndAlwaysTerminated) {
   field.fill('x');
   SetCrashText(field, "abc");
   EXPECT_EQ(CrashText(field), "abc");
-  EXPECT_EQ(field[7], '\0');  // The rest is cleared too.
+  EXPECT_EQ(field[7], '\0');  // SetCrashText() clears the rest of the field.
 
   SetCrashText(field, "0123456789");
   EXPECT_EQ(CrashText(field), "0123456");
@@ -245,8 +243,8 @@ TEST(CrashText, IsTruncatedToFitAndAlwaysTerminated) {
   SetCrashText(field, "");
   EXPECT_EQ(CrashText(field), "");
 
-  // A field that has lost its terminator still yields text short enough to
-  // leave room for one.
+  // If a field has lost its terminator, CrashText() leaves out the last byte,
+  // so that the text fits into a field with a terminator.
   field.fill('y');
   EXPECT_EQ(CrashText(field), "yyyyyyy");
 

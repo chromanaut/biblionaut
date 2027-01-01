@@ -1,6 +1,6 @@
 #include <stdlib.h>  // NOLINT(modernize-deprecated-headers): posix_memalign is POSIX, not part of <cstdlib>.
 #ifdef _WIN32
-#include <malloc.h>  // _aligned_malloc and _aligned_free, Windows' own.
+#include <malloc.h>  // _aligned_malloc and _aligned_free.
 #endif
 
 #include <atomic>
@@ -10,8 +10,7 @@
 
 #include "core/heap.h"
 
-// This file is the general heap's only gateway, so it is the one place that
-// calls malloc and free directly.
+// Only this file may call malloc and free directly.
 // NOLINTBEGIN(cppcoreguidelines-no-malloc)
 
 namespace {
@@ -21,21 +20,21 @@ std::atomic<std::uint32_t> failureCount{0};
 
 constexpr std::size_t kDefaultAlignment = alignof(std::max_align_t);
 
-// Which forms of new and delete allocate and free a block: the forms that
-// take an alignment (std::align_val_t), or the others. C++ pairs them, so a
-// block allocated by one form is never freed by the other.
+// The forms of new and delete: those with an alignment (std::align_val_t), and
+// the others. C++ requires a program to free a block with the same form that
+// allocated it.
 enum class Form : bool { kPlain, kAligned };
 
 void* Allocate(std::size_t size, std::size_t alignment, [[maybe_unused]] Form form) noexcept {
   if (size == 0) {
-    size = 1;  // operator new must return a unique non-null pointer.
+    size = 1;  // operator new must return a unique pointer that is not null.
   }
 #ifdef _WIN32
-  // Windows has no posix_memalign, and a block from its _aligned_malloc
-  // must be freed with _aligned_free, not free(). So the aligned forms
-  // allocate from _aligned_malloc, whatever the alignment, and the plain
-  // forms from malloc, as the C++ library's own code does: a block that the
-  // library allocated with malloc can then be freed here.
+  // Windows has no posix_memalign, and requires _aligned_free, not free(), for
+  // a block from _aligned_malloc. The aligned forms therefore use
+  // _aligned_malloc for every alignment. The plain forms use malloc, as the C++
+  // library does, so that they can also free a block that the library
+  // allocated.
   if (form == Form::kAligned) {
     return _aligned_malloc(size, alignment < kDefaultAlignment ? kDefaultAlignment : alignment);
   }
@@ -44,8 +43,8 @@ void* Allocate(std::size_t size, std::size_t alignment, [[maybe_unused]] Form fo
   if (alignment <= kDefaultAlignment) {
     return std::malloc(size);
   }
-  // posix_memalign rather than std::aligned_alloc: the device's C++ library
-  // does not expose the latter. The result is released with free().
+  // Not std::aligned_alloc, which the device's C++ library does not declare.
+  // free() frees this block.
   void* p = nullptr;
   return ::posix_memalign(&p, alignment, size) == 0 ? p : nullptr;
 #endif
@@ -89,9 +88,8 @@ std::uint32_t HeapFailureCount() noexcept { return failureCount.load(std::memory
 
 }  // namespace bn::core
 
-// Every replaceable form is defined here so allocation and release always
-// pair up (Allocate with Release, in the same Form), whichever forms the
-// caller uses.
+// This file replaces every form of new and delete, so that the Release() that
+// frees a block always matches the Allocate() that allocated it.
 
 void* operator new(std::size_t size) { return AllocateOrReport(size, kDefaultAlignment, true, Form::kPlain); }
 void* operator new[](std::size_t size) { return AllocateOrReport(size, kDefaultAlignment, true, Form::kPlain); }

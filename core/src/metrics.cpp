@@ -8,15 +8,15 @@ namespace bn::core {
 
 namespace {
 
-// Constant-initialized, so it exists before any metric in another file is
-// constructed, whatever order the files' static objects are initialized in.
+// constinit, so that the registry exists before any file's static objects are
+// constructed.
 constinit MetricRegistry defaultRegistry;
 
-// Longest single metric the line can carry, including its name.
+// The size of the buffer for one metric, with its name.
 constexpr std::size_t kMaxItemLength = 96;
 
-// Appends `item` to the line if it fits whole, with a separating space after
-// the first item. Returns false, leaving the line as it was, if it does not.
+// Appends `item` to the line, after a space if the line is not empty. If the
+// whole item does not fit, returns false and leaves the line unchanged.
 bool AppendItem(std::span<char> out, std::size_t& length, const char* item, int itemLength) noexcept {
   if (itemLength < 0 || static_cast<std::size_t>(itemLength) >= kMaxItemLength) {
     return false;
@@ -67,10 +67,9 @@ void Gauge::Set(std::uint32_t value) noexcept {
   while (value > seen && !max_.compare_exchange_weak(seen, value, std::memory_order_relaxed)) {
   }
 
-  // Store the value and the flag last, with release ordering. A task that
-  // loads either with acquire ordering then sees the lowest and highest
-  // values already updated for that value, and those values only move
-  // outward.
+  // Store the value and the flag last, with release ordering. A task that loads
+  // either with acquire ordering then sees a lowest and a highest value that
+  // include the value.
   last_.store(value, std::memory_order_release);
   hasValue_.store(true, std::memory_order_release);
 }
@@ -103,8 +102,8 @@ MetricRegistry::Formatted MetricRegistry::FormatItems(std::span<char> out, std::
     }
     int itemLength = 0;
     if (gauge->HasValue()) {
-      // The value first, so that it lies between the lowest and highest
-      // values read after it, even while another task sets the gauge.
+      // Read the value first, so that it is between the lowest and the highest
+      // value even while another task sets the gauge.
       const std::uint32_t last = gauge->Last();
       const std::uint32_t lowest = gauge->Min();
       const std::uint32_t highest = gauge->Max();

@@ -28,7 +28,6 @@ const char* StorageStatusName(StorageStatus status) noexcept {
 
 namespace {
 
-// Whether `ch` may be in the name of a file or a directory.
 bool IsNameByte(char ch) noexcept {
   constexpr std::string_view kNotInNames = "/\\:*?\"<>|";
   const auto byte = static_cast<unsigned char>(ch);
@@ -38,7 +37,7 @@ bool IsNameByte(char ch) noexcept {
 }  // namespace
 
 bool IsStorageName(std::string_view name) noexcept {
-  // A path that contains the name has at least a '/' in front of it.
+  // A path has at least a '/' before the name.
   if (name.empty() || name.size() > Storage::kMaxPath - 1 || name.back() == '.' || name.back() == ' ') {
     return false;
   }
@@ -61,8 +60,7 @@ bool IsStoragePath(std::string_view path) noexcept {
   for (std::size_t i = 1; i < path.size(); ++i) {
     const char ch = path[i];
     if (ch == '/') {
-      // What came before must be a name: not empty, and not ending in a
-      // dot or a space.
+      // The part before this '/' must be a valid name.
       if (partLength == 0 || path[i - 1] == '.' || path[i - 1] == ' ') {
         return false;
       }
@@ -74,7 +72,7 @@ bool IsStoragePath(std::string_view path) noexcept {
     }
     ++partLength;
   }
-  // And so must the last part: a path does not end in '/'.
+  // The last part must be a valid name too, so a path cannot end in '/'.
   return partLength > 0 && path.back() != '.' && path.back() != ' ';
 }
 
@@ -83,8 +81,7 @@ StorageStatus MakeDirectories(Storage& storage, std::string_view path) noexcept 
   if (made != StorageStatus::kNotFound) {
     return made;
   }
-  // A parent is missing: make each level from the top, past those that
-  // exist, then the directory itself.
+  // A parent is missing, so create each level from the top down.
   for (std::size_t at = path.find('/', 1); at != std::string_view::npos; at = path.find('/', at + 1)) {
     std::string_view parent = path;
     parent.remove_suffix(path.size() - at);

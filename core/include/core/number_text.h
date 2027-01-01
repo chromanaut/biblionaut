@@ -7,14 +7,14 @@
 #include <limits>
 #include <string_view>
 
-// Numbers written as digits in memory of their own, for text that is built
-// without the heap. The text that View() returns lasts as long as the object:
-// a caller that names no object uses it within the same expression.
+// Numbers as text, without the heap. The text that View() returns is in the
+// object. If you do not name the object, use the text within the same
+// expression.
 
 namespace bn::core {
 
-// `value` in decimal, with no zeros before it. It divides in the type of
-// `value`, so that a 32-bit number costs the device no 64-bit division.
+// A number in decimal, without leading zeros. It divides in the type of
+// `value`, so a 32-bit number costs the device no 64-bit division.
 template <std::unsigned_integral Number>
 class DecimalText {
  public:
@@ -35,8 +35,8 @@ class DecimalText {
   std::size_t first_ = kMostDigits;
 };
 
-// The lowest `Digits` hexadecimal digits of a number, the highest first, with
-// the zeros before it and with small letters.
+// The lowest `Digits` hexadecimal digits of a number, in lower case, with
+// leading zeros.
 template <std::size_t Digits>
 class HexText {
  public:

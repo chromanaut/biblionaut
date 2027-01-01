@@ -1,4 +1,4 @@
-# core: shared foundation for every other part. Depends on nothing.
+# core: the foundation that every other part uses. It depends on no other part.
 add_library(bn_core STATIC
   src/arena.cpp
   src/block_file.cpp
@@ -29,15 +29,15 @@ add_library(bn_core STATIC
   src/wall_clock.cpp)
 target_include_directories(bn_core PUBLIC include)
 target_link_libraries(bn_core PRIVATE bn_options)
-# The time of the commit, which bounds the times a clock can show
-# (core/wall_clock.h). Only this file has it, so that a new commit compiles
-# no other file of core again.
+# The time of the commit, from which wall_clock.cpp calculates the earliest time
+# that a clock can correctly show (core/wall_clock.h). Only this file has the
+# definition, so a new commit recompiles no other file of core.
 set_source_files_properties(src/wall_clock.cpp PROPERTIES COMPILE_DEFINITIONS "BN_COMMIT_TIME=${BN_COMMIT_TIME}")
 
-# Global operator new / delete replacements and the heap-failure hook. An
-# OBJECT library, because replacement operators must be linked into the final
-# executable unconditionally; a static archive member would only be pulled in
-# if something happened to reference it first. Every executable links this.
+# The replacements for the global operator new and delete, and the hook for
+# failed allocations. This is an OBJECT library, which the linker always uses
+# whole. From a static library, the linker could use the standard library's
+# operators instead. Every executable links this library.
 add_library(bn_core_runtime OBJECT
   src/runtime/new_delete.cpp)
 target_include_directories(bn_core_runtime PUBLIC include)

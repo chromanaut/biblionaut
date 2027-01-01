@@ -2,7 +2,7 @@
 
 #include "core/trace.h"
 
-// The numbers are part of the trace format. Append new ids at the end.
+// The numbers are part of the trace format. Add new ids at the end.
 #define BN_CORE_TRACE_IDS(X)                          \
   X(1, kSpanSliceStop, "slice_stop", "steps")         \
   X(2, kSpanSliceDeadline, "slice_deadline", "steps") \

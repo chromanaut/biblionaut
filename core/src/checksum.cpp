@@ -6,21 +6,13 @@ namespace bn::core {
 
 namespace {
 
-// The polynomial, as the reflected register holds it: the coefficient of
-// x^0 in the top bit and of x^31 in the bottom one, without x^32.
+// The polynomial in the reflected register: the top bit is the coefficient of
+// x^0, and the bottom bit that of x^31. The term x^32 is implicit.
 constexpr std::uint32_t kPolynomial = 0xEDB88320U;
 
-// The standard 256-entry table that holds each byte value's effect on the
-// checksum. The compiler computes it, so that each byte costs one lookup.
-// It occupies 1 KB of flash.
-//
-// Two alternatives were timed on an X4, each in isolation and while reading
-// 34 books. A 16-entry table, with two lookups per byte, occupies 64 bytes
-// and runs at seven tenths of the speed of this one. Four 256-entry tables,
-// which process four bytes at once, occupy 4 KB and run nearly twice as
-// fast as this one in isolation. With them, however, the books took a tenth
-// longer to read, and all of the extra time was in the code that runs
-// between one checksum and the next.
+// Each entry is the effect of one byte value on the checksum, so each byte of
+// data needs one lookup. docs/inflater.md explains why the table has 256
+// entries.
 constexpr std::array<std::uint32_t, 256> MakeTable() noexcept {
   std::array<std::uint32_t, 256> table{};
   for (std::uint32_t byte = 0; byte < table.size(); ++byte) {
@@ -35,13 +27,13 @@ constexpr std::array<std::uint32_t, 256> MakeTable() noexcept {
 
 constexpr std::array<std::uint32_t, 256> kTable = MakeTable();
 
-// Polynomials modulo the CRC's, held as the register holds them.
+// Polynomials modulo the CRC's polynomial, in the format of the register.
 constexpr std::uint32_t kOne = 0x80000000U;  // x^0.
 
-// The product of two polynomials.
+// Returns the product of two polynomials.
 std::uint32_t Times(std::uint32_t a, std::uint32_t b) noexcept {
   std::uint32_t product = 0;
-  // `b` times x^i for each term x^i of `a`.
+  // Add `b` times x^i for each term x^i of `a`.
   for (std::uint32_t term = kOne; term != 0; term >>= 1U) {
     if ((a & term) != 0) {
       product ^= b;
@@ -51,8 +43,8 @@ std::uint32_t Times(std::uint32_t a, std::uint32_t b) noexcept {
   return product;
 }
 
-// What `bytes` zero bytes multiply the register by: x to the power of eight
-// times `bytes`, computed by squaring.
+// Returns the factor by which `bytes` zero bytes multiply the register, x^(8 *
+// bytes), computed by repeated squaring.
 std::uint32_t ZeroBytes(std::uint64_t bytes) noexcept {
   std::uint32_t power = kOne;
   std::uint32_t square = kOne >> 8U;  // x^8, for one byte.
@@ -77,13 +69,12 @@ std::uint32_t Crc32(std::span<const std::uint8_t> data, std::uint32_t crc) noexc
 
 std::uint32_t Crc32Change(std::uint32_t crc, std::span<const std::uint8_t> difference,
                           std::uint64_t following) noexcept {
-  // Apart from its starting value and its final inversion, which two runs of
-  // the same length share, a CRC is linear in the run's bytes. So the new
-  // checksum is the old one XOR the register that a run holding the
-  // difference where the bytes changed, and zeros everywhere else, leaves
-  // when the register starts at zero. Zeros before the difference leave such
-  // a register at zero, and each zero byte after it multiplies the register
-  // by x^8.
+  // A CRC is linear in the data, apart from its initial value and its final
+  // inversion, which are the same for the old and the new data. So the new
+  // checksum is the old checksum XOR a change. The change is the register after
+  // `difference`, with zero bytes before and after it, if the register starts
+  // at zero. The zero bytes before `difference` leave the register at zero, and
+  // each zero byte after it multiplies the register by x^8.
   std::uint32_t change = 0;
   for (const std::uint8_t byte : difference) {
     change = kTable[(change ^ byte) & 0xFFU] ^ (change >> 8U);

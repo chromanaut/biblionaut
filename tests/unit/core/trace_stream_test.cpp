@@ -31,7 +31,7 @@ using bn::test::FakeSink;
 using bn::test::ParseStream;
 using bn::test::StreamItem;
 
-// A tracer, a sink and the stream between them.
+// A tracer, a sink, and the stream between them.
 template <std::size_t Capacity>
 struct StreamFixture {
   bn::test::TraceFixture<Capacity> trace;
@@ -56,7 +56,7 @@ struct WireRecord {
   std::uint8_t kind;
 };
 
-// The dropped count and records of a trace frame's payload.
+// The dropped count and the records in a trace frame's payload.
 struct TraceFrame {
   std::uint32_t dropped = 0;
   std::vector<WireRecord> records;
@@ -85,7 +85,7 @@ TraceFrame ParseTraceFrame(const StreamItem& item) {
   return frame;
 }
 
-// The `arg` of every record in every trace frame, in arrival order.
+// Returns the `arg` of every record in every trace frame, in order of arrival.
 std::vector<std::uint32_t> AllArgs(const std::vector<StreamItem>& items) {
   std::vector<std::uint32_t> args;
   for (const StreamItem& item : items) {
@@ -117,7 +117,6 @@ TEST(TraceStream, SendsAHelloWithTheProtocolVersionStartCauseAndFirmwareVersion)
   EXPECT_EQ(items[0].payload[0], bn::core::kStreamProtocolVersion);
   EXPECT_EQ(items[0].payload[1], std::to_underlying(bn::core::StartCause::kBrownout));
   EXPECT_EQ(items[0].Text(), "0.1.0-test");
-  // A hello that states no cause reports the cause as unknown.
   ASSERT_GE(items[1].payload.size(), 2u);
   EXPECT_EQ(items[1].payload[1], std::to_underlying(bn::core::StartCause::kUnknown));
 }
@@ -158,7 +157,7 @@ TEST(TraceStream, SendsALineOfTextWithTheTimeItWasSent) {
   EXPECT_EQ(items[0].type, FrameType::kText);
   EXPECT_EQ(items[0].TimeUs(), 0x2345'6789u);
   EXPECT_EQ(items[0].Text(), "page 12 laid out");
-  EXPECT_EQ(fixture.sink.writes, 1);  // One write per frame, so frames never interleave.
+  EXPECT_EQ(fixture.sink.writes, 1);  // One write for each frame, so that frames from two tasks do not mix.
 }
 
 TEST(TraceStream, TruncatesTextThatIsTooLong) {
@@ -191,7 +190,7 @@ TEST(TraceStream, SendsMetricsAsOneLine) {
 TEST(TraceStream, SendsManyMetricsAsSeveralFramesWithOneTime) {
   StreamFixture<4> fixture;
   bn::core::MetricRegistry registry;
-  // Counters cannot be copied or moved, so they are built in place.
+  // Counters cannot be copied or moved.
   std::array<char, 16> names[24]{};
   std::vector<std::unique_ptr<bn::core::Counter>> counters;
   std::string expected;
@@ -239,7 +238,7 @@ TEST(TraceStream, SkipsAMetricThatCouldNeverFitAndSendsTheRest) {
   EXPECT_EQ(joined.find(hugeName), std::string::npos);
 }
 
-// The offset, total size and bytes of a crash frame.
+// The offset, the total size, and the bytes of a crash frame.
 struct CrashPiece {
   std::size_t offset = 0;
   std::size_t total = 0;
@@ -296,7 +295,7 @@ TEST(TraceStream, CanResendACrashPieceTheSinkRejected) {
   fixture.sink.full = true;
   EXPECT_EQ(fixture.stream.SendCrashPiece(report, 0), 0u);
   EXPECT_TRUE(fixture.sink.received.empty());
-  // Nothing was lost: the caller still has the report and tries again.
+  // The caller still has the report, and tries again.
   EXPECT_EQ(fixture.stream.LostFrames(), 0u);
 
   fixture.sink.full = false;
@@ -405,7 +404,7 @@ TEST(TraceStream, LosesNoRecordsToAFullSink) {
 
 TEST(TraceStream, TraceFramesReportRecordsTheRingDropped) {
   StreamFixture<4> fixture;
-  fixture.RecordInstants(0, 6);  // The ring holds 4, so the first two are gone.
+  fixture.RecordInstants(0, 6);  // The ring holds 4, so the first two are lost.
 
   EXPECT_EQ(fixture.stream.Pump(), 4u);
   const auto items = fixture.Items();

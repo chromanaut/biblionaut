@@ -13,271 +13,260 @@ For desktop simulation, set `BN_STORAGE` to a directory with the same layout.
 
 ## File access
 
-Five parts of `core` handle file access.
+Five headers in `core` handle file access:
 
-- `core/storage.h` is the bare interface that a hardware port implements: open, read and write at an offset, sync, the few calls that work on names, and directory listing.
-  Every call except `Close()` and `CloseDirectory()` returns a `StorageStatus` that reports how it ended, and every port accepts the same paths, which are the paths an SD card can hold.
-  A caller opens a file in one of three modes: to read it (`kRead`), to write a new, empty file (`kCreate`), or to read, overwrite, and append to the file as it is (`kUpdate`).
-  `kUpdate` lets a file grow over many sessions without being rewritten each time.
-  On every port a file has either one writer or any number of readers, never both, because FatFS allows nothing else.
-  At most eight things can be open at once (`Storage::kMaxOpen`), and a directory that is being listed counts as one of them.
-  At most two of the eight can be directories.
-  Once a write or a sync of an open file has failed, the caller closes the file and opens it again before it tries again, because storage may refuse every later call on that open file although the card works again.
-  What the caller wrote since the last sync that succeeded may be lost, so the caller writes it again.
-  A failed read finishes nothing, and the caller can read again at once.
-  Code that only reads a file need not know of failed writes, because storage keeps such a file open after the card rejects a write ([below](#writes-that-the-card-rejects)).
-  `Stat()` and the listing report a file's size and the time it was last written (`FileInfo::modified`: FAT's date and time on a card, seconds on the desktop).
-  Code that derives something from a file, such as a picture in the cache, uses them to detect that what it derived is out of date.
-  `MakeDirectory()` creates a directory only where its parent exists; `MakeDirectories()` also creates each missing directory above it, and makes one call when the parent exists.
-- `core/block_file.h` declares `BlockFile`, the class that code uses to read and write files.
-  It keeps its own position and buffer, requests whole blocks from storage at multiples of the block size, and counts its requests (`sd_reads`, `sd_read_bytes`, `sd_seeks`, `sd_writes`, `sd_write_bytes`, `sd_syncs`).
-  It does not buffer writes, and a write discards the buffered block only where the write overlaps it, so a file that code reads in one place and writes in another keeps the block it read.
-  It is also a `ByteSource`, so a parser can read a file without knowing that it is one.
-  It counts the reads that storage has failed since the file was opened (`FailedReads()`), and does not count a read that ends early because the file is shorter than the caller expected.
-  So a caller can distinguish a card that failed a read from a file that is damaged.
-  `Failed()` returns whether storage has failed a call on the file since it was opened, and `Reopen()` closes the file and opens it again for what it was open for, without emptying a file that it created and without resetting that count.
-  `BlockFile` never opens a file again by itself: only the code that tries again knows what it has to read or write once more.
-- `core/byte_store.h` declares `ByteStore`, bytes that a reader reads at any offset, in any order, as often as it needs (`ReadAt()`), where a `ByteSource` yields its bytes once, in order.
-  `FileByteStore` is an open file of the storage, read with one call of the storage for each read and no buffer of its own, and it counts its reads; `MemoryByteStore` is a span of bytes.
-  `ByteStoreSource` is a `ByteSource` over a store, from its start to its end, for a reader that needs no more than that.
-  The JPEG reader reads a progressive picture's scans through a `ByteStore`, each from its own offset ([JPEG](pictures.md#jpeg)).
-- `core/file_replacement.h` writes a file so that nobody ever finds it half written, even if the power fails part way through.
-  An SD card cannot replace one file with another in a single operation, so a replacement needs several, and `RecoverReplacement()` completes or undoes any replacement that was interrupted.
-- `core/slot_file.h` saves a small record that changes from time to time, such as where a book was left ([Where a book was left](place-file.md)) or the reader's settings ([The reader's settings](settings.md)), so that a power loss while it is being saved loses that change and no other.
-  The file holds two slots of 512 bytes, each in its own sector, so that writing one cannot touch the other, and saving writes the record over the slot that is not the newer whole one, with the next sequence number, and syncs.
-  A slot begins with four bytes that mark the kind of file and the version of its format, holds its sequence number at offset 8, and ends with a CRC-32 of the 508 bytes before it; the record has the rest.
-  Reading uses the whole slot with the later number; sequence numbers wrap around from the largest value to 0, and one number is later than another if it is less than half the range of numbers ahead of it, so they never run out.
-  Saving changes one sector of the file instead of replacing the file, which would change the folder several times.
-  Reading reads each slot once, one sector each, and saving reads them and then writes one sector and syncs once; each opens the file and closes it again.
-  `SlotFile` occupies 644 bytes on the device, a slot to read into and a small buffer for the file, and 958 bytes of flash (measured with the firmware compiler).
+- **`core/storage.h`** declares `Storage`, the interface that each hardware port implements.
+  Code calls it directly to start storage, and to work with names and directories.
+- **`core/block_file.h`** declares `BlockFile`, an open file with a position and a buffer.
+  Code reads and writes files through it, and a parser can use it as a `ByteSource`.
+- **`core/byte_store.h`** declares `ByteStore`, for code that reads the same bytes at several offsets.
+  The JPEG decoder uses it to read the scans of a [progressive JPEG](pictures.md#jpeg) side by side.
+- **`core/file_replacement.h`** replaces a whole file so that, after a power loss, its recovery function restores either the old contents or the new ones.
+- **`core/slot_file.h`** saves a small record with a similar guarantee, but with fewer writes and no recovery step ([Slot files](#slot-files)).
 
-On a device, ESP-IDF's SD driver and FatFS drive the card, and the firmware calls FatFS directly (`hw/esp32/sd_storage.cpp`).
-The card is on an SPI bus that each board wires in its own way (`hw/esp32/card_bus.h`): the X4 and the X3 share the bus with the panel, the T5, the PaperS3, and the Eegoread A4 each have a bus for the card alone, and the cards of the Metalio E-Ink 4 Plus and the Metalio E-Ink 4 are wired for SDMMC, whose wires the firmware drives as an SPI bus.
-`OwnCardBus`, in the same header, sets up a bus that a card has to itself, and the T5, the PaperS3, the Metalio E-Ink 4 Plus, the Eegoread A4, and the Metalio E-Ink 4 give it their pins.
+Every port follows the same rules, which are those of an SD card and FatFS:
 
-When the firmware starts the card, before it mounts the card's file system, it logs to the console which card it is.
-It reads this from the card's identification register, as the SD specification lays it out: the manufacturer's number and its OEM's two letters, the product's name and revision, the card's serial number, the year and month of manufacture, and its size.
-`bn-trace` keeps that line with the other console lines, so a capture records which card a run used.
-This matters because only the serial number distinguishes two cards of one model, and a card's response time depends as much on the card as on the device.
+- Storage accepts only the paths that an SD card's file system can hold (`IsStoragePath()`).
+- At most eight files and directory listings can be open at the same time (`Storage::kMaxOpen`), of which two can be listings.
+- A file has either one writer or any number of readers.
+- A rename does not replace an existing file.
+- Written data is safe only after a successful `Sync()`.
 
-The driver transfers whole sectors directly between the card and the caller's memory only if that memory starts at an address that is a multiple of four.
-Otherwise it allocates a buffer as large as those sectors from the heap, copies through it, and frees it.
-That is an allocation that no code in this project requested, at a moment that no code here chose.
-FatFS passes the driver the whole sectors of a read or a write at the position where they fall in the caller's memory.
-So the copy happens when a read or write starts part way through a sector, at a position in the file that is not a multiple of four, and continues over one or more whole sectors.
-The metrics count these copies (`sd_reads_copied`, `sd_writes_copied`) and report the size of the last one and of the largest one (`sd_copied_bytes`).
-A `BlockFile` requests whole blocks, and the picture cache reads and writes whole sectors through its own memory ([The picture cache](picture-cache.md)).
+Storage reports when a file was last written (`FileInfo::modified`).
+Code that derives data from a file, such as the [library's index](library-index.md), uses this time and the file's size to detect that the data is out of date.
+
+### Failed reads and writes
+
+After a failed read, the caller can read again immediately.
+After a failed write or sync, storage may reject every later call on that open file, even if the card works again.
+To retry, the caller opens the file again and repeats everything that it wrote since the last successful sync, because the card may have lost that data.
+`BlockFile::Reopen()` opens the file again without emptying it, but only the caller knows what to write, so `BlockFile` never retries by itself.
+
+Code that only reads a file can ignore failed writes, because storage keeps such a file open ([Writes that the card rejects](#writes-that-the-card-rejects)).
+
+`BlockFile::FailedReads()` counts the reads that storage failed, and not the reads that ended early because the file is too short.
+The caller can therefore distinguish a card that failed from a file that is damaged.
+
+### Slot files
+
+A slot file holds a small record that changes from time to time, such as the [place in a book](place-file.md) or the [settings](settings.md).
+It has two slots of 512 bytes, and `core/slot_file.h` shows their layout.
+Each slot has its own sector, because a card writes whole sectors, and a power loss during a write can leave anything in the sector.
+A checksum in the slot detects this.
+A slot is *whole* if its checksum matches, and its kind and version are the expected ones.
+
+- **To save**, `SlotFile` finds the newer whole slot, writes the record over the other slot with the next sequence number, and syncs.
+  A power loss can damage only the slot that it writes, so the previous record survives.
+- **To read**, `SlotFile` uses the whole slot with the later sequence number.
+  Sequence numbers wrap around from the largest value to 0.
+  One number is later than another if it is ahead by less than half of the range.
+
+A save changes one sector of the file.
+Replacing the file instead would change its directory several times.
+
+## The card on a device
+
+ESP-IDF's SD driver and FatFS drive the card, and the firmware calls FatFS directly (`hw/esp32/sd_storage.cpp`).
+The card is always on an SPI bus, which each board sets up (`hw/esp32/card_bus.h`).
+The X4 and the X3 share this bus with the panel.
+On the other boards, the card has its own bus (`OwnCardBus`).
+The two Metalio boards wire the card for SDMMC, and the firmware uses those wires as an SPI bus.
+
+The driver runs the card at 20 MHz (`sd_clock_khz` in the metrics), although the firmware drives the X4's panel on the same wires at 40 MHz.
+A card must switch to high speed before the host can use a faster clock, and the 16 GB card that was tested in an X4 rejects that command over SPI.
+So the firmware never requests high speed.
+
+### Copies in the driver
+
+The driver transfers whole sectors directly between the card and the caller's memory only if that memory starts at a multiple of four.
+Otherwise it allocates a buffer from the heap, copies the sectors through it, and frees it.
+FatFS passes the whole sectors of a read or a write to the driver at their position in the caller's memory.
+So aligned memory is not enough.
+If the offset in the file is not a multiple of four, the driver still copies the whole sectors of the call.
+To avoid copies, use aligned memory, and start reads and writes at a multiple of the sector size.
+The metrics count these copies (`sd_reads_copied`, `sd_writes_copied`) and report their size (`sd_copied_bytes`).
+
+### Maps of large files
 
 FAT stores a file as a chain of clusters.
-To seek to a position in a file, FatFS follows the chain to that position, reading the card's allocation table as it goes, and it starts from the beginning of the file if the position is behind the current one.
-The larger the file, the longer that takes.
-On an X4, a seek from the start of a 353 MB book to its end took 67 ms.
-So when the firmware opens a large file for reading, it provides FatFS with a table, which FatFS fills with a map of the file's fragments (contiguous runs of clusters).
-FatFS then seeks by the map without reading the allocation table, so a seek in that book costs the same as in a small file: 3.5 ms, including the 4 KB read at the new position.
-Building the map follows the chain once, so the cost falls on the moment the firmware opens the file (62 ms for that book).
-Here a file is large if its chain is longer than one sector of the card's allocation table holds, which is 128 clusters (4 MB where a cluster is 32 KB).
-Following a shorter chain takes one read of the table however it is done, so the firmware opens such a file without a map.
-A table has room for a file in 63 fragments, and occupies half a kilobyte.
-There are four tables for the eight files that can be open.
-Four are enough, because a map is for a large file that is read from positions all over it, which is a book, and the other files open beside a book are small or are being written.
-FatFS cannot extend a file that has a map, so the firmware provides no map for a file that is opened for writing.
-A file in more than 63 fragments, and a file opened while all four tables are in use, gets no map and is only slower.
-The metrics report how many files received a map (`sd_maps`), how many had too many fragments for one (`sd_maps_refused`), how many found no table free (`sd_maps_none_free`), the largest number of items that any file's map needed (`sd_map_items`, two for each fragment and two more), and the card's cluster size (`sd_cluster_bytes`).
+To seek, FatFS follows the chain and reads the card's allocation table, and it starts at the beginning of the file if the target is before the current position.
+In a book of 350 MB, a seek from the start to the end took an X4 67 ms.
 
-The driver clocks the card at 20 MHz, its own default (`sd_clock_khz` in the metrics reports the clock it set), although the firmware clocks an X4's panel on the same wires at 40 MHz.
-A card may be clocked faster only after the host switches it to high speed, and the X4's 16 GB card offers no high speed over these wires.
-When the host queries which speeds it supports, the card lists only the default speed, and when the host commands it to switch, it rejects the command.
-So the firmware does not command any card to switch.
+So when the firmware opens a large file for reading, it gives FatFS a table to fill with a map of the file's fragments, which are its contiguous runs of clusters.
+FatFS can then seek without reading the allocation table, and a seek in that book takes 3.5 ms, including a read of 4 KB.
+FatFS follows the chain once to build the map, which took 62 ms for that book.
 
-On the desktop the card is a folder (`hw/desktop/folder_storage.h`), the one that the `BN_STORAGE` environment variable names.
-Without that variable there is no card.
-Where that is cheap, the folder behaves as a card does:
+A file gets a map only if all of these are true:
 
-- it rejects the same paths;
-- only eight files can be open at once (a directory that is being listed counts as one, and only two can be directories);
-- a file that is open for writing cannot be opened again, and an open file cannot be opened for writing;
-- an open file cannot be removed or renamed;
-- a rename does not replace an existing file.
+- Its chain has more than 128 clusters, which is what one sector of a FAT32 allocation table holds.
+  FatFS can follow a shorter chain with about one read of the table, and building a map would cost that read each time the file is opened.
+- It is open for reading only, because FatFS cannot extend a file that has a map.
+- One of the `kMaxMapped` tables is free.
+  There are fewer tables than files that can be open, because normally only a book is both large and read at many offsets.
+- It has at most 63 fragments, which is what a table of half a kilobyte holds.
 
-After a write that failed, the folder goes on accepting calls on the open file, which a device does not.
-The storage that the unit tests use (`tests/support/storage_fakes.h`) refuses them, so a test finds code that writes again without opening the file again.
-After a failed write or sync, unless the card was full, it also fails every other open file with anything unsynced and every directory listing, as a device does ([below](#writes-that-the-card-rejects)).
-A test can use `FakeStorage::onRead` to advance its clock for selected reads, for example the directory of a saved page index.
+Any other file works without a map, but seeks in it can be slower.
+The metrics count the maps (`sd_maps`), the files with too many fragments (`sd_maps_refused`), and the files for which no table was free (`sd_maps_none_free`).
+They also report the size that a map needed (`sd_map_items`) and the card's cluster size (`sd_cluster_bytes`).
 
-The application initializes storage at start and reports whether that succeeded (`storage_ok` in the metrics, `reader/storage_start` in the trace).
-A firmware with no build switch does nothing else with storage.
-The checks and the viewers that a build switch adds read and write the card through the same storage.
-On a device the trace also reports what the firmware found, and, if it found nothing usable, why:
+### Starting the card
+
+The application starts storage when it starts, and reports the result (`storage_ok` in the metrics, `reader/storage_start` in the trace).
+The trace also shows what the firmware found:
 
 ```
 hw/sd_card megabytes=30436          the card's size
 hw/sd_file_system kind=3            1: FAT12, 2: FAT16, 3: FAT32
 hw/sd_start status=0  312.5 ms      0: ready, 1: no card, 8: a card that cannot be used
 hw/sd_card_error code=263           the card did not answer
-hw/sd_card_restarted answered=1     so it was told to stop a transfer and started again, and answered
-hw/sd_mount_error code=13           no file system FatFS knows: exFAT, most likely
+hw/sd_card_restarted answered=1     the firmware stopped a transfer and started the card again, and it answered
+hw/sd_mount_error code=13           no file system that FatFS supports, such as exFAT
 ```
 
-A card keeps its power when the processor resets, whether from a crash, the watchdog, or flashing.
-A reset in the middle of a transfer can leave the card waiting in that transfer.
-The card then ignores the command that starts card initialization (CMD0), and the firmware never finds it again until it loses power, which on a device means removing it.
-If the firmware first sends it the command to stop the transfer (CMD12, after some clock cycles with the card selected), it responds as a card should.
-So when the first attempt to start a card fails within half a second, the firmware sends that command and starts the card once more (`hw/sd_card_restarted`: 1 if the card then answered, and 0 if not, as for an empty slot).
-The firmware does not retry a start that took longer to fail, so that a start that fails slowly is not repeated past the watchdog's five seconds.
+The firmware also logs the contents of the card's identification register to the console: the manufacturer, the product, the serial number, and the date of manufacture.
+A capture therefore records which card a run used.
+This matters because response times depend on the card as well as on the device, and only the serial number distinguishes two cards of the same model.
 
-A card that someone takes out and puts back has lost its power, and with it everything the firmware told it at the start, so it answers nothing until the firmware starts it again.
-The driver uses no line that reports whether a card is in the slot, so the firmware learns that a card has gone only when it asks.
-Code asks by starting storage again (`Storage::Start()`), which it may do at any time.
-When storage is already started, `Start()` asks the card for its status (CMD13), twice if the first answer is bad.
+**After a reset**, a card may still be in the middle of a transfer, because it keeps its power when the processor resets.
+It then ignores the command that starts its initialization (CMD0), and would otherwise need to be removed and inserted again.
+So if the first attempt fails within half a second, the firmware sends the command that stops a transfer (CMD12), and starts the card once more.
+It does not retry a slower failure, because two slow attempts could exceed the watchdog's five seconds.
+
+**If someone removes the card**, the firmware gets no signal, and a card that is inserted again does not answer until the firmware initializes it.
+Code calls `Storage::Start()` again to look for a card.
+If storage is already started, `Start()` requests the card's status (CMD13), and repeats the request once if it fails.
 If the card answers, `Start()` changes nothing.
-If it does not, the firmware gives up the card and its file system and looks for a card afresh (`hw/sd_card_lost` in the trace, with the driver's error code).
-A file or a directory listing that was open then fails every later call, because what FatFS holds for it describes a card that has gone, or that has changed since.
-Its owner closes it as usual, which frees its place among the eight.
-Storage also gives up the card and starts it again after the card rejects a write, but keeps most open files ([below](#writes-that-the-card-rejects)).
-The checks start storage again at each press of Power, and the book viewer does whenever the menu closes on a note that shows no page of a book ([The book viewer](book-viewer.md)).
+Otherwise the firmware unmounts the card, records `hw/sd_card_lost` with the driver's error, and starts from the beginning.
+Every file and listing that was open then fails all later calls, because FatFS's data about it describes a card that is gone or has changed.
+The checks call `Start()` at each press of Power, and the [book viewer](book-viewer.md) calls it when the reader closes the menu on a note that shows no page of a book.
 
-Whenever ESP-IDF's driver removes its device from the bus, it leaves the card's select line an input that nothing pulls either way.
-So when the firmware fails to start a card, or gives one up, it drives the line high itself.
-Otherwise a card that is in the slot but not in use, such as one formatted as exFAT, would be selected or not as the line happens to float, while on an X4 or an X3 the panel's data passes on the wires that the card shares.
+**The select line must stay high** while the firmware does not use the card.
+ESP-IDF's driver leaves the line floating when it removes its device from the bus, so the firmware then drives the line high itself.
+Otherwise a card that could not be mounted might be selected while the panel's data is on the shared wires of an X4 or an X3.
 
 ### Writes that the card rejects
 
-ESP-IDF's driver waits at most one second (`kCardWaitMs`, `hw/esp32/card_writes.h`) at each point where a command waits for the card: for each block that it reads, and for the end of the card's busy signal after each block that it writes.
+The driver waits at most `kCardWaitMs` (`hw/esp32/card_writes.h`), one second, for each block that it reads and for the end of the card's busy signal after each block that it writes.
 The SD specification (Physical Layer Simplified Specification, version 6.00, section 4.6.2.2) lets a card stay busy for 250 ms, and an SDXC card for 500 ms, and strongly recommends that a host allow more than 500 ms.
-ESP-IDF's own limit for a write is five seconds, which is the watchdog's too.
-The limit applies to each block, so a write of several blocks takes longer in total if the card is slow at every one of them.
+ESP-IDF's own limit for a write is five seconds, which is also the watchdog's.
+The limit applies to each block, so a write of several blocks can take longer.
 
-A write has failed if the write command fails, or if the card reports an error when the driver asks for its status afterward.
-The driver then sends no further command until the firmware has started the card again (`WriteGate`, in the same header), because neither ESP-IDF's driver nor FatFS stops by itself:
+A write has failed if the write command fails, or if the card then reports an error in its status.
+`WriteGate`, in the same header, then blocks every command until the firmware has started the card again.
+Without it, ESP-IDF's driver and FatFS would continue, and could lose the error or the access to the card.
+The comment on `WriteGate` lists how.
 
-- After a failed write of several blocks, ESP-IDF's driver asks the card how many it wrote, and reports the write as successful if the card answers.
-- ESP-IDF's driver asks for the card's status twice after a write and ignores the first answer, but a card reports an error only once.
-- FatFS keeps a sector of its tables that it could not write in its only buffer, and writes it again before it reads any other sector, so a card that rejects every write could no longer be read.
-- FatFS ignores a failed write of the second allocation table.
+After a rejected write, the card still has what each file held at its last successful `Sync()`, except where the rejected write was overwriting it.
+So each open file continues or fails as follows:
 
-The call that wrote reports `failed`.
-What a file held at its last successful `Sync()` is still on the card, except where the write that failed was replacing it.
-So what happens to each file that was open depends on whether the card holds all of it:
+- A file without unsynced data, which includes every file that is open for reading, continues to work.
+- A file that was created or written since its last successful `Sync()` fails every later call, because only its writer can write that data again.
+- A directory listing fails every later call.
 
-- A file with nothing unsynced, which includes every file open for reading, goes on as if nothing had happened.
-- A file that was created or written since its last successful `Sync()` fails every later call, because only the code that wrote it can write the rest again.
-- A directory listing fails every later call too.
+Storage mounts the card again at the start of the next call that can succeed: `Start()`, a call that names a path, or a call on a file that continues.
+Mounting makes FatFS reject every file that was open.
+So storage calls `f_resume()` for each file that continues, before any other call.
+The project's patch adds this function to FatFS (`app/firmware/fatfs.patch`).
+It makes the open file valid again without reading the card.
 
-The next call that can succeed (on a file that goes on, or one that names a path) mounts the card again before it does its work, and so does `Start()`.
-Straight after the mount, before any other call, storage lets each file with nothing unsynced go on.
-A mount makes FatFS refuse every file that was open, because it gives the volume another number and clears the files' locks.
-What FatFS holds of the file itself (its first cluster, its size, and its map) stays true, so `f_resume()`, which the project's patch adds to FatFS (`app/firmware/fatfs.patch`), gives the file the volume's new number and its lock.
-It does not compile with FatFS's dynamic buffers (`CONFIG_FATFS_USE_DYN_BUFFERS`), because a mount then moves the sector buffer that an open file points into.
-It reads nothing from the card, and storage keeps nothing more in memory for it.
-If the card that answers is not the one that rejected the write, by its identification register, every file fails.
-In the trace this is `hw/sd_card_lost code=259`, followed by the lines of a start.
-A card that rejects every write can therefore still be read.
-If the mount fails, every call reports `absent` until some code starts storage again, so the calls of one turn do not each wait for the card.
+Storage compares the card's identification register before and after it mounts the card again.
+If someone has inserted a different card, every open file fails.
+The trace shows a rejected write as `hw/sd_card_lost code=259`, followed by the lines of a start.
 
-If FatFS cannot write what is left of a file when the firmware closes it, FatFS keeps the file open, rejects every later opening of it, and loses one of its eight places.
-Only a mount makes FatFS forget such a file, so storage mounts the card again after a close that failed too.
+Because of this recovery, the firmware can still read a card that rejects every write.
+If the mount fails, every other call fails immediately until code calls `Start()`, so the calls of one turn do not each wait for the card.
 
-Starting a card resets it, and a reset may destroy what the card holds while the card is still writing (section 7.2.4 of the specification).
-So after a rejected write the firmware first tells the card to stop (CMD12), and waits up to one second for the card's busy signal to end.
-If the card is still busy then, the firmware does not reset it, and the mount fails.
-A turn of the application's loop in which a write fails therefore waits for the card twice at most.
+Storage also mounts the card again if FatFS cannot write the rest of a file when the firmware closes it.
+Otherwise FatFS would keep the file open, reject every attempt to open it again, and lose one of its eight places.
+
+**Do not reset a card that is still writing**, because this can destroy its contents (section 7.2.4 of the specification), and starting a card resets it.
+So after a rejected write, the firmware first sends the stop command (CMD12) and waits up to `kCardWaitMs` for the end of the busy signal.
+If the card is still busy, the firmware does not reset it, and the mount fails.
+A turn of the application's loop in which a write fails therefore waits for the card at most twice.
 
 ### A full card
 
-FatFS writes less than it was given when the card is full, and storage reports `no space`.
-When a directory must grow to hold one more name and the card has no room for that, FatFS returns an error (`FR_DENIED`) that it also returns for other refusals.
-Storage reports it as `no space` where nothing else can cause it, which is when it makes a directory or renames something, and when it creates a file whose name does not exist yet.
-For every other call, such as creating a file over a read-only one or removing a directory that is not empty, storage reports `failed`.
+If the card is full, FatFS writes fewer bytes than requested, and storage returns `kNoSpace`.
+If a directory has to grow for a new name and the card has no space, FatFS returns `FR_DENIED`, which it also returns for other errors.
+For this error, storage returns `kNoSpace` only if a full card is the only possible cause:
+
+- when it creates a directory or renames something;
+- when it creates a file whose name does not exist yet.
+
+For every other call, such as removing a directory that is not empty, storage returns `kFailed`.
 
 ### Cards sharing the display bus
 
-Some cards stop returning data after a particular strip of pixels passes on the SPI bus with the card deselected.
-The same card can work in a reader whose display uses different wires.
-On boards whose `CardBus` names a panel select line (the X4 and X3), the firmware checks this before each fresh mount.
-It reads sector zero twice, compares the checksums, clocks the known 960-byte strip at 20 MHz with both select lines high, then reads the sector again.
-The check sends no write command and uses no files.
-An incomplete check prevents the mount.
-The test covers one observed failure and cannot establish that every card that passes is reliable.
+Some cards stop returning data after a particular strip of pixels passes on the SPI bus, even though the card is not selected.
+The same card can work in a device whose panel uses different wires.
 
-If the contents differ, the firmware blocks card access for the rest of the boot (`hw/sd_blocked reason=2`).
-From the first read after the strip onward, a read timeout or CRC error followed by a successful status command (CMD13) also blocks access (`reason=1`).
-A missing card fails the status command too and remains retryable.
-Once blocked, the driver refuses further commands, including pending writes and attempts to start storage again.
-The [book viewer](book-viewer.md) shows "Memory card incompatible" using the firmware fonts.
-Replace the card and restart the reader.
-Changes that had not yet reached the card may be lost.
+On boards whose `CardBus` names a panel select line (the X4 and the X3), the firmware checks for this before each mount (`hw/esp32/card_compatibility.h`).
+It reads sector 0 twice and compares the checksums.
+With both select lines high, it then sends a known strip of 960 bytes at 20 MHz, and reads the sector again.
+The check writes nothing to the card.
+The check reproduces only one known failure, so a card that passes can still be unreliable.
+
+The firmware blocks the card until the device restarts in two cases:
+
+- The contents of the sector differ (`hw/sd_blocked reason=2`).
+- At any time after the strip, a read times out or has a CRC error, and the card then answers a status command (CMD13) (`reason=1`).
+  If the card is missing, the status command fails too, and the firmware can look for a card again.
+
+If the check cannot finish for another reason, the mount fails, and code can retry it.
+
+Once the card is blocked, the driver rejects every command, including pending writes and attempts to start storage again.
+Data that had not reached the card may be lost.
+The [book viewer](book-viewer.md) then shows "Memory card incompatible", using the firmware's built-in fonts.
+Replace the card and restart the device.
 
 ## Creating and growing directories
 
 FatFS clears a whole cluster when it creates a directory or extends a full one.
-With the long filename buffer on the stack, ESP-IDF's FatFS writes one sector at a time.
-The firmware keeps names on the stack and changes only how FatFS clears a cluster.
-It requests up to 4 KiB of internal DMA memory for this operation and writes up to eight 512-byte sectors per command.
-A one-sector cluster or a failed allocation uses the existing sector buffer.
-FatFS frees the temporary buffer even if a write fails.
-The change leaves the disk format and the order of metadata updates intact.
+This firmware keeps long file names on the stack, and ESP-IDF's FatFS then clears the cluster one sector at a time.
+The project's patch makes FatFS write up to eight sectors with each command, from a temporary DMA buffer of up to 4 KiB in internal memory.
+If a cluster is a single sector or the allocation fails, FatFS uses its own sector buffer as before.
+The patch does not change the format on the card or the order in which FatFS updates its tables.
 
-At trace level 3, `hw/sd_make_directory` times each call to `f_mkdir`, including a call that finds the directory already present.
-Each `hw/sd_write_blocks` span times a single SD write command (CMD24 or CMD25) and records its sector count.
-These spans include writes to filesystem metadata that happen outside `hw/sd_write`.
-A file creation that extends a directory can issue the same series of commands without a call to `f_mkdir`.
-Count the commands within the operation and avoid adding their durations to that of the enclosing span.
+On an X4, with a FAT32 card with 32 KiB clusters, FatFS creates a directory in about 110 ms without the patch and 45 ms with it.
+ESP-IDF's alternative keeps long file names on the heap and clears a cluster with one command.
+On the same card it takes 38 ms, but needs a buffer of 32 KiB, and another allocation each time it opens a file.
 
-After a firmware build, run `tools/check-fatfs.py` with the build directory as its optional argument.
-It finds the patched `ff.c` in the firmware's compile commands and compiles its `dir_clear` function on the host with AddressSanitizer and UndefinedBehaviorSanitizer.
-A simulated disk checks the sector ranges, batch sizes, and zeroed bytes for every FAT cluster size from 1 to 128 sectors.
-The test also forces allocation failure, a failed flush, and a failure at each write in turn, then checks the result and buffer cleanup.
-It needs no card and sets no timing thresholds.
+At trace level 3, `hw/sd_make_directory` times each call to `f_mkdir`, and `hw/sd_write_blocks` times each write command (CMD24 or CMD25) and records its number of sectors.
+The commands include the writes to FatFS's tables, which `hw/sd_write` does not show.
+They run inside other spans, so do not add their durations to those.
 
-The same command then tests the card's driver.
-It compiles `hw/esp32/sd_storage.cpp`, the whole of the patched `ff.c`, and ESP-IDF's SD commands on the host, with the same sanitizers, over a simulated card that answers single commands (`tests/firmware/card_storage.cpp`).
-The simulated card refuses the data of a write, accepts it and then reports an error, or stays busy.
-The test makes a book's file as an importer does and fails each write of it in turn, once or from then on, on a FAT16 and a FAT32 card, with and without the panel on the card's bus.
-It then checks that everything that storage reported as synced is on the card.
-It also checks the waits against a simulated clock, and fills the card.
-It simulates the card's answers only, so the timing of a real card and the wires remain untested.
+After a firmware build, run `tools/check-fatfs.py`, with the build directory as an optional argument.
+It needs no card, and runs two tests on the host, with AddressSanitizer and UndefinedBehaviorSanitizer:
 
-### X4 measurements
+- **Clearing a cluster**: the test runs the patched function on a simulated disk, for every cluster size from 1 to 128 sectors.
+  It also makes the allocation and each write fail.
+- **The card's driver**: the test runs `hw/esp32/sd_storage.cpp`, the patched FatFS, and ESP-IDF's SD commands on a simulated card (`tests/firmware/card_storage.cpp`).
+  It rejects writes in the ways that a card can, and checks that everything that storage reported as synced is on the card.
 
-One optimized firmware (`-O2`) ran three copies of FatFS in rotating order for six rounds on one FAT32 card with 32 KiB clusters.
-The table gives median times in milliseconds and the peak bytes that FatFS requested from the heap during directory creation.
-The command count covers just the writes that clear one cluster.
-Each creation also issued five single-sector writes for metadata.
+These tests do not cover the timing of a real card or the wires.
 
-| FatFS configuration | Clear commands | Peak bytes | Create directory | Extend directory | Create and write 4 KiB | Open and read 4 KiB |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Stack names, original | 64 | 0 | 110.72 | 243.20 | 16.64 | 5.22 |
-| Heap names, original | 1 | 33,280 | 37.86 | 175.77 | 16.70 | 5.21 |
-| Stack names, 4 KiB limit | 8 | 4,096 | 44.94 | 178.74 | 16.54 | 5.25 |
+## The desktop
 
-Each run created a new directory under the existing `/.biblionaut`, then created, wrote, synced, and closed a file there.
-It opened, read, closed, and verified the file four times and removed it.
-To force growth it created 49 empty files with distinct 255-character ASCII names.
-The extension time covers creating and closing the 49th file, including the directory search.
-The check then removed its files and directory.
-A separate run forced allocation failure and verified that both operations completed with 64 single-sector writes to clear each cluster.
+On the desktop, the card is the folder that `BN_STORAGE` names (`hw/desktop/folder_storage.h`).
+Without that variable, the desktop behaves like a device without a card.
+The folder follows the rules in [File access](#file-access), but is more forgiving than a card in two cases:
 
-The 4 KiB limit saved about 66 ms per creation on this card.
-The larger heap buffer saved another 7 ms but also required a 512-byte allocation on ordinary file opens.
-With the 4 KiB limit the X4 book viewer image grew by 152 bytes and static RAM stayed at 75,227 bytes.
-These are storage timings on one card, and the time to extend a directory also depends on its contents.
+- It accepts calls on an open file after a failed write.
+- It treats upper and lower case as different if the computer's file system does.
+
+Unit tests use `FakeStorage` (`tests/support/storage_fakes.h`), which rejects those calls as a device does.
+It can also fail chosen calls and simulate a power loss.
 
 ## The storage check
 
-A firmware built with `-DBN_STORAGE_CHECK=ON` exercises the card (on the desktop, set `BN_STORAGE_CHECK`).
-It runs at start, and again at each press of the Power button.
-Each press first starts storage again, which finds a card that someone has put in, or taken out and put back, since the last run.
-The check:
+A firmware built with `-DBN_STORAGE_CHECK=ON` tests the card (on the desktop, set `BN_STORAGE_CHECK`).
+It runs at start, and again at each press of Power, which also looks for a card that someone has inserted.
+The check (`checks/storage_check.h`) writes, reads, changes, and replaces files in a separate folder, opens as many files as storage allows, and removes everything it created.
 
-- writes a 256 KB file in 4 KB blocks, reads it back and checks every byte, and reads short pieces from all over it;
-- reopens the file as it is, checks that a second open of it then fails, overwrites one block in the middle, appends one at the end, and reads those blocks and the blocks on either side of them back;
-- opens eight different files at once and checks that storage rejects a ninth;
-- replaces a small file twice, and removes the files it created (`checks/storage_check.h`).
-
-It does a little work each turn, so the panel and the buttons keep working around it.
-It removes its files one a turn, also after a failure, so a run ends about a dozen turns after the failure that it reports.
-The loop pauses before each of its turns, so that a run lasts long enough for someone to use the panel and the buttons while the check uses the card.
-The trace records each read, write, and sync of the card with its duration (`hw/sd_read`, `hw/sd_write`, `hw/sd_sync`), and the check reports its outcome in the trace and in the metrics:
+The check does a little work in each turn of the loop, and the loop pauses between turns.
+You can therefore use the panel and the buttons while the check uses the card.
+The trace records the duration of each read, write, and sync (`hw/sd_read`, `hw/sd_write`, `hw/sd_sync`).
+The check reports its result in the trace and the metrics:
 
 ```
 reader/storage_check passed=1
@@ -285,10 +274,19 @@ reader/storage_check_failed step_and_status=307     step 3 (writing), status 7 (
 storage_check=1[1..1]
 ```
 
+To run it on an X4:
+
 ```
 tools/idf --device x4 -DBN_STORAGE_CHECK=ON build flash
 ./build/host/tools/trace/bn-trace | tee card.log
 tools/idf --device x4 -DBN_STORAGE_CHECK=OFF build flash     # back to the normal firmware
 ```
 
-The check can be combined with `-DBN_PLANE_CHECK=ON`, to see whether using the card disturbs what the panel holds.
+Add `-DBN_PLANE_CHECK=ON` to see whether using the card disturbs what the panel holds.
+
+## Tests
+
+```
+./build/host/tests/core_tests --gtest_filter='Storage*:MakeDirectories.*:BlockFile.*:*ByteStore*:FileReplacement.*:SlotFile.*'
+./build/host/tests/hw_tests --gtest_filter='FolderStorage.*:Card*:WriteGate.*'
+```

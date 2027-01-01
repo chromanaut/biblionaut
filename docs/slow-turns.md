@@ -1,45 +1,48 @@
 # Finding slow application turns
 
-Capture a short run at [trace level 3](turn-timing.md).
-Run `bn-trace run.bin --slow-turns` to list turns longer than 5 ms.
-Use `--slow-turns=20000` for turns longer than 20 ms.
-The threshold is a whole number of microseconds.
-A turn exactly at the threshold does not appear.
-Use `--slow-turns=0` for all turns with positive duration.
+`bn-trace --slow-turns` lists the turns that took too long, and divides each turn's time among the operations inside it.
+Capture a short run at [trace level 3](turn-timing.md), then choose a threshold:
+
+```sh
+bn-trace run.bin --slow-turns          # turns longer than 5 ms
+bn-trace run.bin --slow-turns=20000    # turns longer than 20 ms
+bn-trace run.bin --slow-turns=0        # every turn with a positive duration
+```
+
+The threshold is a whole number of microseconds, and a turn of exactly that length does not appear.
 
 ## Reading one line
-
-For example, a turn might produce this line.
 
 ```text
 boot=1 start_us=5000 turn_us=6000 screen_us=5200 other_us=1200 hw/sd_read=1500 reader/viewer_page=3300
 ```
 
-The application spent 6 ms in the turn.
-The screen took 5.2 ms of those 6 ms.
-Page layout included 1.5 ms of SD reads and another 3.3 ms of work.
-The remaining 1.2 ms had no matching operation.
-Add the named operations and `other_us` to recover the turn duration.
-`screen_us` overlaps those times.
+This turn took 6 ms, of which the screen used 5.2 ms.
+The layout of a page took 3.3 ms, and the card reads inside it took another 1.5 ms.
+No span covers the remaining 1.2 ms.
+The named operations and `other_us` add up to the turn's duration.
+`screen_us` overlaps them, so leave it out of the sum.
 
 ## How the tool assigns time
 
-The reader records spans when they end.
-Each `app_turn` closes the group of records for that turn.
-The tool uses only spans on the same task that fit entirely inside the turn.
-It excludes button and request latency spans, time in the job queue, and waits for job results.
-It also excludes the generic [slice spans](turn-timing.md#slices-and-jobs) so the report attributes work to the operation that called the slice.
-Time spent canceling a submitted job on the loop task counts as work.
-For overlapping spans it assigns each interval to the shortest active span.
-Ties go to the first record received.
-This gives inner calls their own time and keeps the total from counting any interval twice.
+The application records a span when it ends, so each `app_turn` follows the spans of its turn.
+The tool uses only the spans on the same task that lie entirely inside the turn.
+It assigns each interval to the shortest active span, or to the first span that it received if two are equally long.
+An inner call therefore gets its own time, and no interval counts twice.
 
-A line marked `incomplete` follows a trace loss marker or more than 4,096 candidate spans since the previous turn.
-The tool limits retained spans so a live stream without turn records cannot fill the host's memory.
-Check the decoder warnings and stream loss counters too.
-A lost turn record can hide a slow turn.
+The tool leaves out spans that do not show what occupied the loop:
 
-Add `--out run.json` and locate the same boot and start time to inspect the timeline.
-Use that view for work on other tasks, panel refreshes spanning several turns, and time from a button press to the visible page.
-The report measures elapsed time and cannot establish which operation caused a delay.
-It can run alongside [timing summaries](trace-summary.md) and [page memory reports](trace-memory.md).
+- the latency of buttons and requests;
+- the time that a job spends in the queue, and the wait for its result;
+- the generic [slice spans](turn-timing.md#slices-and-jobs), which overlap the operation that ran the slice.
+
+The time that the loop's task spends canceling a job counts as work.
+
+The tool marks a line `incomplete` if the trace lost records, or if more spans arrived since the previous turn than the tool keeps.
+That limit protects the host's memory when a live stream has no turn records.
+Check the decoder's warnings and the loss counters too, because a lost turn record can hide a slow turn.
+
+The report measures elapsed time, and cannot prove which operation caused a delay.
+To investigate further, add `--out run.json`, and find the same boot and start time on the timeline.
+The timeline also shows the work on other tasks, the refreshes that span several turns, and the time from a press to the page shown.
+You can combine the report with [timing summaries](trace-summary.md) and [page memory reports](trace-memory.md).

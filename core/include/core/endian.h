@@ -4,9 +4,9 @@
 #include <cstdint>
 #include <span>
 
-// Integers in byte buffers, read and written a byte at a time, so no code
-// depends on the processor's byte order or on a buffer being aligned. Every
-// format that Biblionaut stores or transmits is little-endian. PNG and JPEG
+// Functions that read and write integers in byte buffers. They access one byte
+// at a time, so the processor's byte order and the buffer's alignment do not
+// matter. Every format that Biblionaut defines is little-endian. PNG and JPEG
 // are big-endian.
 
 namespace bn::core {
@@ -50,8 +50,7 @@ constexpr std::uint32_t LoadBe32(std::span<const std::uint8_t, 4> in) noexcept {
          (static_cast<std::uint32_t>(in[2]) << 8U) | static_cast<std::uint32_t>(in[3]);
 }
 
-// The same, `at` bytes into a buffer, which must hold the integer's bytes
-// there.
+// The same functions at offset `at` of a buffer, which must be long enough.
 constexpr void StoreLe16(std::span<std::uint8_t> out, std::size_t at, std::uint16_t value) noexcept {
   StoreLe16(out.subspan(at).first<2>(), value);
 }

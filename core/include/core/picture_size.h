@@ -5,34 +5,34 @@
 
 #include "core/byte_source.h"
 
-// Reading a picture's size from the start of its file. Importing a chapter
-// needs this from whatever code can read pictures, without depending on how
-// that code reads them.
+// The interface through which the chapter importer reads the size of a picture,
+// so that the importer does not depend on the code that decodes pictures.
+// draw/picture_size.h implements it.
 
 namespace bn::core {
 
 // The kinds of picture a book's package can name.
 enum class PictureKind : std::uint8_t { kOther, kJpeg, kPng, kGif, kSvg };
 
-// Reads a picture's size in pixels from the start of its file, a bounded
-// piece at a time:
+// Reads a picture's size in pixels from the start of its file, in steps of
+// bounded size:
 //
 //   Begin(source, kind)
 //   Step() until it returns false
 //   Size(width, height)
 //
-// Used by one task, and for one picture at a time.
+// Only one task may use it, for one picture at a time.
 class PictureSizer {
  public:
-  // Prepares to read the size of a picture of `kind` from `source`, which
-  // must stay alive until the reading is done. Reads nothing yet.
+  // Prepares to read the size of a picture of `kind` from `source`, which must
+  // outlast the reading. Reads nothing yet.
   virtual void Begin(ByteSource& source, PictureKind kind) noexcept = 0;
-  // Does the next piece of the reading. Returns true if there is more to do.
+  // Does the next step. Returns whether there is more to do.
   [[nodiscard]] virtual bool Step() noexcept = 0;
-  // After Step() has returned false: returns whether the size was found,
-  // and if so sets the picture's width and height, each at least one pixel.
+  // Returns whether the sizer found the size, and if so sets the width and the
+  // height, each at least 1. Call this after Step() has returned false.
   [[nodiscard]] virtual bool Size(std::uint32_t& width, std::uint32_t& height) const noexcept = 0;
-  // The most bytes one Step() reads from its source, whatever the file.
+  // Returns the most bytes that one Step() reads from the source, for any file.
   virtual std::size_t MostBytesPerStep() const noexcept = 0;
 
  protected:

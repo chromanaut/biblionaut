@@ -10,34 +10,28 @@
 
 namespace bn::core {
 
-// One open file, with a current position, a known size and its own buffer.
+// An open file with a position, a known size, and a buffer. Use it to read and
+// write files on the storage (docs/storage.md).
 //
-// An SD card is slow to start a read and fast to continue one, so it works
-// best with as few reads as possible, each of whole blocks at an offset that
-// is a multiple of the block size. BlockFile reads one buffer's size at a
-// time, at offsets that are multiples of that size, and serves small reads
-// from the buffer. A read that starts on a block boundary and is at least
-// one block long goes directly into the caller's memory. A 4096-byte buffer
-// suits a card. The caller owns the buffer because it is too big for a
-// stack: give each file its own buffer, from an arena or static storage, and
-// keep it alive as long as the file.
+// An SD card is slow to start a read and fast to continue one. So BlockFile
+// reads whole blocks, each as large as the buffer, at offsets that are
+// multiples of that size, and serves small reads from the buffer. A read of at
+// least one block that starts on a block boundary goes directly into the
+// caller's memory. A 4096-byte buffer suits a card. The caller provides the
+// buffer, one for each file, and keeps it alive as long as this object.
 //
-// Writes are not buffered: each write goes to storage when it is made, so
-// write in pieces of a sensible size. No written data is safe until Sync()
-// reports success. A write discards what the buffer holds only where it
-// changes those bytes, so a file that is read in one place and written in
-// another keeps the block it read.
+// BlockFile does not buffer writes, so write in pieces of a sensible size.
+// Written data is safe only after Sync() returns true. A write discards the
+// buffered block only if it changes bytes of that block.
 //
-// BlockFile counts every read and write of storage that it makes (sd_reads,
-// sd_read_bytes, sd_writes, sd_write_bytes, sd_syncs). It also counts every
-// read or write that did not start where the previous one on this file
-// ended (sd_seeks), because on a card such an access costs more than the
-// others.
+// After a failed write or sync, storage may reject every later call until the
+// file is opened again (core/storage.h). BlockFile does not open the file again
+// by itself: to retry, check Failed(), and call Reopen() first.
 //
-// Once storage has failed a write or a sync of the open file, it may refuse
-// every later call until the file is opened again (core/storage.h). BlockFile
-// does not open it again by itself: code that tries again looks at Failed(),
-// and calls Reopen() first.
+// BlockFile counts its calls to storage in the metrics (sd_reads, sd_writes,
+// ...). It also counts seeks (sd_seeks), which take a card longer. A seek is a
+// read or a write that does not start where the previous read or write of the
+// same file ended.
 //
 // Used by one task at a time.
 class BlockFile final : public ByteSource {
@@ -48,17 +42,17 @@ class BlockFile final : public ByteSource {
   BlockFile& operator=(const BlockFile&) = delete;
   ~BlockFile() { Close(); }
 
-  // Opens `path`, closing whatever was open before. The position is the
-  // start of the file.
+  // Opens `path`, and closes the file that was open before. The position is
+  // then the start of the file.
   [[nodiscard]] StorageStatus Open(Storage& storage, std::string_view path, OpenMode mode) noexcept;
-  // Closes the file and opens it again after storage failed a call on it.
-  // `path` is the path that Open() was given. The file is opened for what it
-  // was open for, and keeps its contents even where Open() created it. The
-  // position is then the start of the file, and the size is the one that
-  // storage reports: anything written since the last successful Sync() may be
-  // lost. FailedReads() keeps its count, so that whatever else reads through
-  // this object still learns that a read failed. If storage cannot open the
-  // file, it stays closed and Failed(), and the caller can try again later.
+  // Closes the file and opens it again, after storage failed a call on it.
+  // `path` is the path that Open() received. Reopen() keeps the contents of the
+  // file, even if Open() created it. The position is then the start of the
+  // file, and the size is the one that storage reports, because data written
+  // since the last successful Sync() may be lost. FailedReads() keeps its
+  // count, so that other code that reads through this object still learns of a
+  // failed read. If storage cannot open the file, the file stays closed and
+  // Failed() stays true, and the caller can try again later.
   [[nodiscard]] StorageStatus Reopen(Storage& storage, std::string_view path) noexcept;
   void Close() noexcept;
   bool IsOpen() const noexcept { return file_ != kNoFile; }
@@ -67,48 +61,47 @@ class BlockFile final : public ByteSource {
   std::uint32_t Position() const noexcept { return position_; }
   std::uint32_t Remaining() const noexcept { return size_ - position_; }
 
-  // Moves to `position`, which may be anywhere up to the end of the file.
-  // Seeking costs nothing by itself. Returns false, and leaves the position
-  // unchanged, if `position` is past the end.
+  // Moves to `position`, without a call to storage. Returns false, and leaves
+  // the position unchanged, if `position` is past the end of the file.
   [[nodiscard]] bool Seek(std::uint32_t position) noexcept;
 
-  // Reads from the position and advances it. Fills `dst` unless the file
-  // ends first. Returns the number of bytes read, 0 at the end of the file,
-  // and kError if storage failed (LastStatus() reports how).
+  // Reads from the position and advances it. Fills `dst` unless the file ends
+  // first. Returns the number of bytes read, 0 at the end of the file, and
+  // kError if storage failed (LastStatus()).
   [[nodiscard]] std::ptrdiff_t Read(std::span<std::uint8_t> dst) noexcept override;
 
-  // Reads exactly dst.size() bytes from the position. Returns false if
-  // storage failed or the file ended first; the position is then where
-  // reading stopped.
+  // Reads exactly dst.size() bytes from the position. Returns false if storage
+  // failed or the file ended first. The position is then where reading stopped.
   [[nodiscard]] bool ReadExactly(std::span<std::uint8_t> dst) noexcept;
 
-  // The same, from `offset`: Seek() and ReadExactly() in one.
+  // Moves to `offset`, and then reads like ReadExactly().
   [[nodiscard]] bool ReadAt(std::uint32_t offset, std::span<std::uint8_t> dst) noexcept;
 
-  // Writes all of `src` at the position and advances it, overwriting the
-  // existing bytes and extending the file past its end where needed. Only
-  // for a file opened with kCreate or kUpdate.
+  // Writes all of `src` at the position and advances it. It overwrites existing
+  // bytes, and extends the file if necessary. The file must have been opened
+  // with kCreate or kUpdate.
   [[nodiscard]] bool Write(std::span<const std::uint8_t> src) noexcept;
 
-  // Returns once everything written is safely on the card.
+  // Returns true once all written data is safely on the card.
   [[nodiscard]] bool Sync() noexcept;
 
-  // The status of the last call that reported failure, or kOk if no call
-  // has failed since the file was opened.
+  // Returns the status of the last call that failed, or kOk if no call has
+  // failed since the file was opened.
   StorageStatus LastStatus() const noexcept { return lastStatus_; }
 
-  // Whether storage has failed a read, a write or a sync since the file was
-  // last opened. After a write or a sync, the next try needs Reopen() first.
+  // Returns whether storage has failed a read, a write, or a sync since the
+  // file was last opened. After a failed write or sync, call Reopen() before
+  // you retry.
   bool Failed() const noexcept { return failed_; }
 
-  // How many reads storage has failed since Open() opened the file. A read
-  // that ends early because the file is shorter than the caller expected is
-  // not counted, so a change in this count means that the card failed, and not
-  // that the file is damaged.
+  // Returns how many reads storage has failed since Open() opened the file. The
+  // count does not include a read that ended early because the file is shorter
+  // than the caller expected. So a caller can distinguish a card that fails
+  // from a file that is damaged.
   std::uint32_t FailedReads() const noexcept { return failedReads_; }
 
  private:
-  // Makes one read of storage and counts it.
+  // Reads from storage once, and counts the read.
   bool Load(std::uint32_t offset, std::span<std::uint8_t> dst, std::size_t& read) noexcept;
   bool Fail(StorageStatus status) noexcept;
 
@@ -118,8 +111,7 @@ class BlockFile final : public ByteSource {
   OpenMode mode_ = OpenMode::kRead;
   std::uint32_t size_ = 0;
   std::uint32_t position_ = 0;
-  // The buffer holds bufferLength_ bytes of the file, starting at
-  // bufferStart_.
+  // The buffer holds bufferLength_ bytes of the file, from offset bufferStart_.
   std::uint32_t bufferStart_ = 0;
   std::uint32_t bufferLength_ = 0;
   // Where the last read or write of storage ended.

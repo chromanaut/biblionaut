@@ -38,8 +38,7 @@ TEST(Crc32, CanBeComputedInPieces) {
   }
 }
 
-// Computes the checksum one bit at a time, as its definition does: slowly, but
-// too simply to contain a mistake of its own.
+// Computes the checksum one bit at a time, directly from the definition.
 std::uint32_t BitAtATime(std::span<const std::uint8_t> data, std::uint32_t crc = 0) {
   crc = ~crc;
   for (const std::uint8_t byte : data) {
@@ -52,12 +51,11 @@ std::uint32_t BitAtATime(std::span<const std::uint8_t> data, std::uint32_t crc =
 }
 
 TEST(Crc32, MatchesTheBitwiseDefinitionAtAnyOffsetAndLength) {
-  // Checks every length from zero to the end of the buffer, starting at each of
-  // eight offsets in turn, both from a fresh start and continuing a checksum
-  // already begun. However Crc32 reads the bytes, one at a time or several
-  // together, the result must match BitAtATime's wherever the bytes lie and
-  // however many there are.
-  // NOLINTNEXTLINE(bugprone-random-generator-seed): the same input every run, so that a failure can be found again.
+  // Tests every length up to the size of the buffer, at eight offsets, both
+  // from the start and as a continuation of an earlier checksum. This covers
+  // implementations that read several bytes at a time.
+  // NOLINTNEXTLINE(bugprone-random-generator-seed): a fixed seed makes a
+  // failure reproducible.
   std::mt19937 random(1988);
   alignas(8) std::array<std::uint8_t, 96> bytes{};
   for (std::uint8_t& byte : bytes) {
@@ -74,7 +72,7 @@ TEST(Crc32, MatchesTheBitwiseDefinitionAtAnyOffsetAndLength) {
 }
 
 TEST(Crc32, OfALongBufferIsTheSameInPiecesOfAnySize) {
-  // NOLINTNEXTLINE(bugprone-random-generator-seed): the same input every run, so that a failure can be found again.
+  // NOLINTNEXTLINE(bugprone-random-generator-seed): a fixed seed makes a failure reproducible.
   std::mt19937 random(1989);
   std::vector<std::uint8_t> bytes(100003);
   for (std::uint8_t& byte : bytes) {
@@ -92,14 +90,14 @@ TEST(Crc32, OfALongBufferIsTheSameInPiecesOfAnySize) {
   }
 }
 
-// A number from the generator, below `bound`, drawn in a statement of its own.
+// Returns a random number below `bound`.
 std::size_t Below(std::mt19937& random, std::size_t bound) { return static_cast<std::size_t>(random()) % bound; }
 
 TEST(Crc32Change, GivesTheChecksumOfTheChangedRunFromTheChangeAlone) {
-  // Runs of many lengths, each changed in many places, by one byte, by a few
-  // and by all of them; and a change that leaves a byte as it was, which
-  // `difference` holds as 0.
-  // NOLINTNEXTLINE(bugprone-random-generator-seed): the same input every run, so that a failure can be found again.
+  // Changes one byte, several, or all of them, at many offsets in data of many
+  // lengths. Each change also leaves one byte unchanged, for which `difference`
+  // contains 0.
+  // NOLINTNEXTLINE(bugprone-random-generator-seed): a fixed seed makes a failure reproducible.
   std::mt19937 random(1990);
   for (const std::size_t length :
        {std::size_t{1}, std::size_t{2}, std::size_t{7}, std::size_t{88}, std::size_t{4096}, std::size_t{180'220}}) {

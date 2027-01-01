@@ -1,117 +1,118 @@
 # Measuring application turns
 
-The reader measures the work in each active `App::Tick()`.
-The pause between calls and the final shutdown after the screen has gone to sleep are outside the measurement.
-The time for a screen covers its `Tick()` call, including the test pattern when there is no other screen.
+A turn is one call of `App::Tick()`.
+The application measures the work in each turn, because a long turn delays the response to a button press.
+The measurement leaves out the pause between turns and the final shutdown after the screen has gone to sleep.
+The screen's time covers only its own `Tick()` call, or the test pattern's if the application shows no other screen.
 
 ## Reading a capture
 
 [Capture the diagnostic stream](diagnostics.md) and run `bn-trace run.bin`.
 The application sends metrics every five seconds.
-Each report includes timing through the previous completed turn, since sending the report itself takes time.
+Each report covers the turns up to the previous one, because the current turn includes the sending of the report.
 
-- `turn_yields` counts pauses that the loop requests while work is runnable, after 250 ms without a pause.
-  Waiting for input, the panel, or a job does not increment it.
-- `turn_us` and `screen_us` give the last duration in microseconds and the minimum and maximum so far.
-- `turns_over_5ms` and `turns_over_20ms` count completed turns strictly longer than each threshold.
+- `turn_us` and `screen_us` give the last duration in microseconds, and the minimum and maximum so far.
+- `turns_over_5ms` and `turns_over_20ms` count the turns that took strictly longer than each threshold.
   The first count includes the second.
-  Subtract them to count turns over 5 ms through 20 ms.
-  The thresholds correspond to the viewer's work ahead and foreground slices.
-  A turn may combine several operations.
+  The thresholds match the time limits of the viewer's background and foreground slices (`books/work_policy.h`), but one turn may run several operations.
+- `turn_yields` counts the pauses that the loop makes while work is waiting, after `WorkPolicy::kLongestRunUs` without a pause.
+  A wait for input, the panel, or a job does not count.
 
-For a short detailed capture, configure the desktop with `cmake --preset host-release -DBN_TRACE_LEVEL=3` or build firmware with `tools/idf -DBN_TRACE_LEVEL=3 build`.
-The reader adds an `app_turn` span with the screen time in its `screen_us` argument.
-This includes idle polls and can produce many records.
-Watch `trace_dropped` and `stream_lost` for missing data.
-At level 3, `press_to_dispatch` measures from the input port's timestamp until the application takes the press from the queue.
-For a hold, `hold_to_dispatch` starts when the button became held.
-Match the button and start time with `press_to_refresh` and `press_to_shown` to separate queueing, preparation, and panel time.
-A superseded press may have no refresh.
-These intervals can cross application turns and do not count as work in the slow-turn breakdown.
+For a short, detailed capture, build at trace level 3:
+
+```sh
+cmake --preset host-release -DBN_TRACE_LEVEL=3
+tools/idf -DBN_TRACE_LEVEL=3 build
+```
+
+The application then records an `app_turn` span for each turn, with the screen's time in its `screen_us` argument.
+The application records idle turns too, so the capture can hold many records.
+Check `trace_dropped` and `stream_lost` for missing data.
 Return to `-DBN_TRACE_LEVEL=2` for ordinary runs.
+
+Level 3 also shows how long a press waits.
+`press_to_dispatch` runs from the input port's timestamp until the application takes the press from the queue.
+For a hold, `hold_to_dispatch` begins when the button has been down long enough to count as held.
+To separate queueing, preparation, and panel time, match a press with `press_to_refresh` and `press_to_shown` by button and start time.
+A press may have no refresh if a later press supersedes it.
+These intervals can cross several turns, so the slow-turn report does not count them as work.
 
 ## Slices and jobs
 
-The [scheduling policy](architecture.md#the-job-executor) limits work between visits to the input queue.
-Use `bn-trace run.bin --summary` on a level 3 capture to compare the number of slices and their durations.
-The timeline shows which operation ran each slice.
-Each `core::RunSlice` records one span with its step count, even for a single step.
+The [scheduling policy](architecture.md#the-job-executor) limits the work that the application does before it checks the input queue again.
+A *slice* is a series of steps of one operation.
+`core::RunSlice` runs the steps until the slice ends, and records one span with their number.
+The span's name gives the reason for the end:
 
-| Span | Why the slice ended |
+| Span | Reason |
 | --- | --- |
-| `core/slice_stop` | The operation finished, changed phase, or needed to wait. |
-| `core/slice_limit` | The last allowed step requested more work. |
-| `core/slice_deadline` | The operation could continue, but its time ran out. |
-| `core/slice_input` | Input arrived while an interactive operation could still continue. |
+| `core/slice_stop` | The operation finished, changed phase, or must wait. |
+| `core/slice_limit` | The slice ran its last allowed step, and the operation could continue. |
+| `core/slice_deadline` | The time ran out, and the operation could continue. |
+| `core/slice_input` | Input arrived, and the operation could continue. |
 
-The operation's result takes precedence over the step limit, then the clock, then input.
-A queue check can return the loop to dispatch sooner but cannot interrupt a step.
-A slow last step can run past the deadline even in a `slice_stop`.
-For the library, look for `reader/shelf_list`, `reader/library_index`, `reader/library_save`, `reader/library_titles`, `reader/library_title_save`, and `reader/library_covers`.
-The title save includes the index update, while `library_save` is for the open book.
-The scheduling report gives the longest read, write and sync, and the most syncs begun on the loop task during one turn.
-The latter includes all files, including imports and reading progress.
-A sync can be part of a title save, so their durations overlap.
-Desktop runs measure the host filesystem.
-For a book, use the [viewer spans](viewer-work-timing.md).
-The [slow-turn report](slow-turns.md) keeps the operation names.
+If several reasons apply, the span has the first matching name in this table.
+A check of the queue cannot interrupt a step, and a slow last step can pass the deadline even in a `slice_stop`.
 
-Builds that use [JobRun](../core/include/core/job_run.h) report cumulative counts in the ordinary metrics stream.
-Subtract two samples to measure an interval.
-`jobs_submitted` counts accepted submissions and `jobs_local` counts refusals that the caller handles locally.
-`jobs_completed` and `jobs_canceled` count both paths.
-Cancellation discards the result even if the worker has already finished.
-`jobs_waited` counts each submitted job at most once, when the producer first needs its result and finds it outstanding.
-Repeated polls and polls while another buffer can still be filled add nothing.
-Serial work that never asks for a slot adds nothing either.
+Run `bn-trace run.bin --summary` to compare the number of slices and their durations.
+Use the timeline or the [slow-turn report](slow-turns.md) to find the operation that ran each slice.
+For a book, look for the [viewer spans](viewer-work-timing.md).
+For the library, look for these:
 
-At level 3, the desktop and firmware use the same spans.
+| Span | Work measured |
+| --- | --- |
+| `reader/shelf_list` | Listing the books on the card |
+| `reader/library_index` | Reading the library's index |
+| `reader/library_save` | Saving the progress of the open book |
+| `reader/library_titles`, `reader/library_covers` | Reading titles and covers |
+| `reader/library_title_save` | Saving a title, including the update of the index |
+
+The workload reports also give the longest card read, write, and sync, and the most syncs that the loop's task began in one turn.
+This count includes the syncs of every file, such as a book's bundle and the saved places.
+A title save can contain a sync, so do not add their durations.
+A desktop run measures the host's file system, not a card.
+
+### Job metrics
+
+A job is work that another task can do, such as dithering a picture.
+Builds that use [JobRun](../core/include/core/job_run.h) count jobs in the metrics.
+The counts are cumulative, so subtract two samples to measure an interval.
+
+| Metric | Value |
+| --- | --- |
+| `jobs_submitted` | Jobs that the executor accepted |
+| `jobs_local` | Jobs that the executor refused, and that the caller's task ran |
+| `jobs_completed`, `jobs_canceled` | Jobs that finished, and jobs that the caller canceled, both submitted and local |
+| `jobs_waited` | Submitted jobs whose result the caller needed before it was ready |
+| `job_start_failures` | Failed attempts to create the worker's task |
+| `job_stack_free` | The fewest unused bytes on the worker's stack since it started |
+
+A canceled job counts as canceled even if the worker had finished it.
+`jobs_waited` counts each job at most once, and only if the caller has nothing else to do, such as another buffer to fill.
+The device workload reports `job_stack_free`, and the standalone checks print it as `stack_free`.
+Both sample it outside the operations that they measure.
+`stack_headroom` is a separate metric, for the stack of the loop's task.
+
+### Job spans
+
+At level 3, the desktop and the firmware record the same spans:
 
 | Span | Interval |
 | --- | --- |
-| `hw/job_queue` | Submission to pickup by the worker |
-| `hw/job_run` | Work on the worker task, with the number of steps it ran |
-| `core/job_wait` | First poll that needed the result and found it pending, through collection or cancellation |
-| `core/job_cancel` | Time the producer spent in the executor's cancellation call |
+| `hw/job_queue` | From submission until the worker starts the job |
+| `hw/job_run` | The work on the worker's task, with the number of steps |
+| `core/job_wait` | From the first poll that needed the missing result until the caller collects or cancels the job |
+| `core/job_cancel` | The time that the caller spent in the executor's cancellation call |
 
-A wait can include other application work and time asleep between turns.
-It can overlap all three other spans.
-Compare it with the worker's timeline and input latency instead of adding the durations.
-A job canceled before its first step has a step count of zero.
-Older firmware did not report the step count for `hw/job_run`.
+A wait can include other application work and sleep between turns, and it can overlap the other three spans.
+Compare it with the worker's timeline and the input latency, and do not add the durations.
+A job that the caller cancels before its first step has zero steps.
+Older firmware did not report the number of steps.
 
-The queue, wait, and cancellation spans carry the submitting part's trace number in `source`.
-It is 2 for EPUB imports and 3 for picture dithering.
-A `core/job_local` instant identifies a refused submission by the same number.
-The [desktop](desktop-workloads.md#comparing-jobs) and [device](x4-responsiveness.md#comparing-jobs) reports associate a worker run with the preceding pickup on the same task.
-There can only be one job in that slot.
-An older trace without a source or a run without its pickup has unknown attribution.
+In `source`, the queue, wait, and cancellation spans give the trace number of the part that submitted the job: 2 for an EPUB import, and 3 for dithering.
+A `core/job_local` instant gives the same number for a refused job.
+The [desktop](desktop-workloads.md#comparing-jobs) and [device](x4-responsiveness.md#comparing-jobs) reports find the source of an `hw/job_run` in the previous `hw/job_queue` on the same task, because the worker holds only one job.
+They show the source as unknown if an older trace has no source, or if the capture lacks the `hw/job_queue`.
 A capture can end before the last job finishes.
-On firmware with a worker, `job_start_failures` counts failed attempts to create its task.
-The device workload and standalone checks sample `job_stack_free` (the checks print `stack_free`) outside the measured operations.
-This is the minimum number of unused bytes on the worker stack since it started, separate from the loop task's `stack_headroom`.
 
-### T5 checks without a panel
-
-Two optimized T5 builds measured each mode against its control in the same image.
-The picture check left 3,344 bytes free on a 4,096-byte worker stack.
-Its six alternating pairs per picture returned the same 723 rows and CRC in both modes.
-Median JPEG time went from 635 to 511 ms, and PNG from 1,884 to 1,740 ms.
-
-The [import check](book-importer.md) left 10,592 bytes free on a 12,288-byte worker stack.
-All 48 imports matched the reference lengths and CRCs.
-These are medians of four runs per mode, with the longest observed 5 ms slice in the last column.
-
-| Book | Serial | Split serial | Worker | Split worker | Longest slice, serial to split worker |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| Alice | 871 ms | 890 ms | 795 ms | 818 ms | 9.11 to 6.08 ms |
-| Kafka | 487 ms | 495 ms | 402 ms | 411 ms | 8.34 to 5.97 ms |
-| Faust | 1,622 ms | 1,663 ms | 1,588 ms | 1,631 ms | 8.72 to 6.63 ms |
-
-The split worker shortened the worst slices on all three books.
-On Faust it took slightly longer overall than unsplit serial execution.
-These checks exclude the card, refresh task and input handling.
-They do not establish a safe smaller stack or the effect on page turns.
-
-The `App` tests advance a fake clock separately for the screen, checks, and the pause.
-They verify the reported times and which trace levels emit turn spans.
+The `App` tests advance a fake clock separately for the screen, the checks, and the pause, to check the reported times and the trace levels.

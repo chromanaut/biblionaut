@@ -49,7 +49,7 @@ using bn::trace_tool::Event;
 using bn::trace_tool::EventKind;
 using bn::trace_tool::StreamDecoder;
 
-// A device in miniature: a tracer and a stream writing into a byte buffer.
+// A minimal device: a tracer and a stream that writes into a byte buffer.
 template <std::size_t Capacity = 64>
 struct Device {
   bn::test::TraceFixture<Capacity> trace;
@@ -75,7 +75,7 @@ struct Device {
 
   void Raw(std::string_view text) { sink.received.insert(sink.received.end(), text.begin(), text.end()); }
 
-  // Sends all of a crash report, as the application does over several ticks.
+  // Sends a whole crash report, as the application does over several ticks.
   void SendCrash(const bn::core::CrashReport& report) {
     std::size_t offset = 0;
     while (const std::size_t sent = stream.SendCrashPiece(report, offset)) {
@@ -84,8 +84,8 @@ struct Device {
   }
 };
 
-// A crash an ESP32-C3 could have left: a fault in flash code, with a short
-// stack and two trace records leading up to it.
+// Returns the report of a fault in flash code on an ESP32-C3, with a short
+// stack and the two trace records before it.
 bn::core::CrashReport SmallCrashReport() {
   bn::core::CrashReport report{};
   report.arch = bn::core::CrashArch::kEsp32C3;
@@ -104,7 +104,7 @@ bn::core::CrashReport SmallCrashReport() {
   report.stackAddress = 0x3FC9F000;
   report.stackSize = 24;
   // A saved register, a return address into flash, a data pointer, a return
-  // address into RAM code, an odd value in the flash range, and zero.
+  // address into code in RAM, an odd value in the range of flash, and zero.
   const std::array<std::uint32_t, 6> words = {0x00000001, 0x4200C3D4, 0x3FC9F040, 0x40381234, 0x42001123, 0};
   for (std::size_t i = 0; i < words.size(); ++i) {
     bn::core::StoreLe32(std::span(report.stack).subspan(i * 4).first<4>(), words[i]);
@@ -273,7 +273,8 @@ TEST(StreamDecoder, ShowsALongCrashDumpThatNeverEndsInADelimiter) {
 
   StreamDecoder decoder;
   decoder.Feed(device.sink.received);
-  // Most of it is shown before the stream ends: it is too long to be a frame.
+  // The decoder emits most of the lines before the stream ends, because the
+  // text is too long to be a frame.
   const std::size_t beforeFinish = decoder.TakeEvents().size();
   EXPECT_GT(beforeFinish, 20u);
 
@@ -309,8 +310,8 @@ TEST(StreamDecoder, KeepsTimesGrowingWhenTheDeviceClockWraps) {
   device.Instant(kInstantHeartbeat, 0x1'0000'0100ull, 2);
   device.Span(kSpanAppStart, 0x1'0000'0200ull, 0x100, 3);
   device.PumpAll();
-  // About 27 minutes later. (Two items more than 35 minutes apart cannot be
-  // ordered from 32-bit times; the once-a-second heartbeat prevents that.)
+  // About 27 minutes later. The decoder cannot order two items more than 35
+  // minutes apart, but the device sends a heartbeat every second.
   device.trace.clock.now = 0x1'6000'0300ull;
   device.stream.SendText("much later");
 
@@ -326,7 +327,8 @@ TEST(StreamDecoder, KeepsTimesGrowingWhenTheDeviceClockWraps) {
 TEST(StreamDecoder, PlacesASpanByItsEndSoNestedSpansKeepTheirStarts) {
   Device<> device;
   device.stream.SendHello("v");
-  // Inner ends first and is recorded first; outer started earlier.
+  // The inner span ends first, so the device records it first. The outer span
+  // started earlier.
   device.Span(MakeSpanId(TracePart::kLayout, 2), 5'000, 300);
   device.Span(MakeSpanId(TracePart::kLayout, 1), 4'000, 2'000);
   device.PumpAll();
@@ -373,7 +375,7 @@ TEST(StreamDecoder, ReportsRecordsTheDeviceLost) {
   ASSERT_EQ(events.size(), 6u);
   EXPECT_EQ(events[1].kind, EventKind::kDropped);
   EXPECT_EQ(events[1].arg, 2u);
-  EXPECT_EQ(events[2].arg, 2u);  // The first record that survived.
+  EXPECT_EQ(events[2].arg, 2u);  // The first record that was not overwritten.
   EXPECT_EQ(decoder.Stats().droppedRecords, 2u);
 }
 
@@ -438,7 +440,7 @@ TEST(StreamDecoder, DoesNotShowACrashReportWithAPieceMissing) {
     }
     offset += sent;
     if (piece == 2) {
-      device.sink.received.resize(before);  // The third piece never arrives.
+      device.sink.received.resize(before);  // Loses the third piece.
     }
   }
 
@@ -455,8 +457,8 @@ TEST(StreamDecoder, StartsACrashReportAgainWhenTheDeviceRestartsPartWayThrough) 
   Device<> device;
   device.stream.SendHello("0.1.0-test");
   ASSERT_GT(device.stream.SendCrashPiece(report, 0), 0u);
-  // The device restarts and sends the report from the beginning, now one
-  // restart older.
+  // The device restarts and sends the report again, with a higher count of
+  // restarts.
   bn::core::CrashReport later = report;
   later.bootsSince = 2;
   device.stream.SendHello("0.1.0-test");
@@ -473,7 +475,7 @@ TEST(StreamDecoder, StartsACrashReportAgainWhenTheDeviceRestartsPartWayThrough) 
 }
 
 TEST(StreamDecoder, IgnoresACrashPieceThatClaimsMoreThanItsReport) {
-  // A piece whose offset and size run past the stated total is not trusted.
+  // A piece that extends past the stated total.
   std::array<std::uint8_t, 64> buffer{};
   bn::core::FrameWriter writer(bn::core::FrameType::kCrash, buffer);
   writer.PutU16(0);
@@ -489,7 +491,7 @@ TEST(StreamDecoder, IgnoresACrashPieceThatClaimsMoreThanItsReport) {
   EXPECT_EQ(decoder.Stats().damagedCrashReports, 1u);
 }
 
-// Runs events through a filter the way the tool does.
+// Passes events through a filter, as the tool does.
 std::vector<Event> Filter(bn::trace_tool::BootFilter& filter, const std::vector<Event>& events) {
   std::vector<Event> shown;
   for (const Event& event : events) {
@@ -501,8 +503,8 @@ std::vector<Event> Filter(bn::trace_tool::BootFilter& filter, const std::vector<
 constexpr std::string_view kRomBoot = "ESP-ROM:esp32c3-api1-20210207\r\nrst:0x15 (USB_UART_CHIP_RESET)\r\n";
 
 TEST(BootFilter, DropsWhatCameBeforeTheRestartedDeviceAnnouncedItself) {
-  // What the tool sees after restarting a device that had trace buffered:
-  // half a frame, old records, then the new boot.
+  // A device that had buffered trace data sends half a frame, old records, and
+  // then the new boot.
   Device<> device;
   device.Raw("\x90G\x03\x01");
   device.Instant(kInstantHeartbeat, 56'000'000, 56);
@@ -527,9 +529,9 @@ TEST(BootFilter, DropsWhatCameBeforeTheRestartedDeviceAnnouncedItself) {
 }
 
 TEST(BootFilter, DropsALeftoverRunThatBeginsWithItsOwnHello) {
-  // A device that last started with nothing reading it (after a flash, or
-  // after a crash) still has that whole run buffered, hello first. It is
-  // not the restart the tool requested.
+  // If no computer read the port after a start, such as after a flash or a
+  // crash, the device's buffer still holds that run, with its hello. That hello
+  // is not from the restart that the tool requested.
   Device<> device;
   device.stream.SendHello("old run");
   device.SendCrash(SmallCrashReport());
@@ -545,11 +547,11 @@ TEST(BootFilter, DropsALeftoverRunThatBeginsWithItsOwnHello) {
   const std::vector<Event> kept = Filter(filter, Decode(device.sink.received));
   ASSERT_EQ(kept.size(), 4u);
   EXPECT_EQ(kept[0].text, "ESP-ROM:esp32c3-api1-20210207");
-  EXPECT_EQ(kept[0].boot, 0);  // Before the first hello that counts.
+  EXPECT_EQ(kept[0].boot, 0);  // Before the first hello that the tool shows.
   EXPECT_EQ(kept[1].boot, 0);
   EXPECT_EQ(kept[2].kind, EventKind::kHello);
   EXPECT_EQ(kept[2].text, "new run");
-  EXPECT_EQ(kept[2].boot, 1);  // Not 2: the run that was dropped is not counted.
+  EXPECT_EQ(kept[2].boot, 1);  // Not 2, because the dropped run does not count.
   EXPECT_EQ(kept[3].kind, EventKind::kInstant);
   EXPECT_EQ(kept[3].boot, 1);
 
@@ -579,17 +581,17 @@ TEST(BootFilter, StartsAtTheHelloWhenTheBootRomStaysSilent) {
   bn::trace_tool::BootFilter filter;
   EXPECT_TRUE(Filter(filter, Decode(device.sink.received)).empty());
 
-  // No ROM line came, so the tool stops waiting: the hello was the boot.
+  // Without a ROM line, the filter takes the hello for that of the restart.
   const std::vector<Event> released = filter.GiveUp();
   ASSERT_EQ(released.size(), 2u);
   EXPECT_EQ(released[0].kind, EventKind::kHello);
   EXPECT_EQ(released[0].boot, 1);
   EXPECT_EQ(released[1].text, "after");
-  EXPECT_EQ(filter.Skipped(), 1u);  // The record from before the hello.
+  EXPECT_EQ(filter.Skipped(), 1u);  // The record before the hello.
   EXPECT_EQ(filter.SkippedBoots(), 0);
   EXPECT_FALSE(filter.Waiting());
 
-  // Nothing is held twice, and what comes later passes straight through.
+  // Later events pass straight through.
   EXPECT_TRUE(filter.GiveUp().empty());
   Event later;
   later.kind = EventKind::kText;
@@ -601,8 +603,8 @@ TEST(BootFilter, StartsAtTheHelloWhenTheBootRomStaysSilent) {
 }
 
 TEST(BootFilter, FindsTheRomLineStuckToTheEndOfAFrameCutShort) {
-  // The restart cut the device off in the middle of a frame, so the ROM's
-  // first line arrives on the end of those bytes with nothing between.
+  // The restart cut a frame short, so the ROM's first line follows those bytes
+  // directly.
   Device<> device;
   device.stream.SendHello("old run");
   device.Raw("\x90G\x03");
@@ -661,7 +663,6 @@ TEST(Names, DescribesKnownIdsAndNumbersUnknownOnes) {
   EXPECT_EQ(unknown.part, "draw");
   EXPECT_EQ(unknown.name, "#200");
 
-  // Describe knows every part with its own ids, the hardware layer's too.
   const bn::trace_tool::SpanInfo refresh = bn::trace_tool::Describe(bn::hw::kSpanRefreshFast);
   EXPECT_TRUE(refresh.known);
   EXPECT_EQ(refresh.part, "hw");
@@ -693,14 +694,14 @@ TEST(StreamDecoder, ReadsWhyTheDeviceStartedAndAHelloFromAnOlderProtocol) {
   bn::core::TraceStream stream(trace.tracer, sink);
   stream.SendHello("new", bn::core::StartCause::kWatchdog);
   stream.SendText("from the new");
-  // A hello as protocol 2 had it: the version byte, then the text.
+  // A hello in protocol 2: the version byte, and then the text.
   std::array<std::uint8_t, 64> buffer{};
   bn::core::FrameWriter old(bn::core::FrameType::kHello, buffer);
   old.Put(std::uint8_t{2});
   old.Put(Bytes("old"));
   ASSERT_TRUE(sink.Write(old.Finish()));
   stream.SendText("from the old");
-  // And one with a start cause that has no name.
+  // A hello with a start cause that has no name.
   bn::core::FrameWriter odd(bn::core::FrameType::kHello, buffer);
   odd.Put(bn::core::kStreamProtocolVersion);
   odd.Put(std::uint8_t{77});
@@ -932,7 +933,7 @@ TEST(FormatEvent, WritesOneReadableLinePerEvent) {
   event.arg = 5;
   EXPECT_EQ(FormatEvent(event), "[     5.017809] interrupts  reader/heartbeat uptime_s=5");
 
-  // An id the tool has no name for: its part and its number.
+  // An id without a name: the part and the number.
   event.id = MakeSpanId(TracePart::kEpub, 204);
   event.task = 2;
   EXPECT_EQ(FormatEvent(event), "[     5.017809] task 2  epub/#204 arg=5");
@@ -960,10 +961,10 @@ TEST(FormatEvent, NamesAnEsp32S3sRegistersAndFindsItsWindowedReturnAddresses) {
   report.registers[2] = 0x8200C373;  // a0
   report.registers[3] = 0x3FC9F150;  // a1
   report.registers[19] = 0x1C;       // exccause
-  report.stackAddress = 0x3FC9F140;  // 16 under a1.
+  report.stackAddress = 0x3FC9F140;  // 16 below a1.
   report.stackSize = 24;
-  // The caller's caller's return address, as a call through the window
-  // leaves it, under the stack pointer; and one at sp+4.
+  // Below the stack pointer, the return address of the caller's caller, as a
+  // windowed call stores it. Another is at sp+4.
   const std::array<std::uint32_t, 6> words = {0x82007F05, 0x3FC9F1C0, 0, 0, 0x3FC9F040, 0xC2001237};
   for (std::size_t i = 0; i < words.size(); ++i) {
     bn::core::StoreLe32(std::span(report.stack).subspan(i * 4).first<4>(), words[i]);
@@ -991,9 +992,9 @@ TEST(FormatEvent, NamesAnEsp32S31sRegistersAndFindsTheReturnAddressesInItsOwnMem
   report.registers[0] = 0x4008A1B2;  // mepc
   report.registers[2] = 0x2F03F000;  // sp
   report.stackAddress = 0x2F03F000;
-  // A return address into flash above the C3's ROM, a pointer into the heap,
-  // return addresses into RAM code and into the ROM, an odd value in the flash
-  // range, and an address in the C3's data.
+  // A return address into flash at an address above the C3's ROM, a pointer
+  // into the heap, return addresses into code in RAM and into the ROM, an odd
+  // value in the range of flash, and an address in the C3's data.
   const std::array<std::uint32_t, 6> words = {0x4008C3D4, 0x2F03F040, 0x2F001234, 0x2F801234, 0x40081123, 0x3FC9F040};
   for (std::size_t i = 0; i < words.size(); ++i) {
     bn::core::StoreLe32(std::span(report.stack).subspan(i * 4).first<4>(), words[i]);
@@ -1026,7 +1027,7 @@ TEST(FormatEvent, WritesACrashReportAsABlockOfLines) {
 
   const std::string text = bn::trace_tool::FormatEvent(events[1]);
   const auto has = [&text](std::string_view piece) { return text.find(piece) != std::string::npos; };
-  // The firmware is named before anything that holds an address.
+  // The report names the firmware before any address.
   EXPECT_TRUE(
       text.starts_with("=== crash report: the run before this one ended in a crash ===\n"
                        "  firmware   0.1.0-test  (ELF 1a2b3c4d5)\n"
@@ -1037,7 +1038,7 @@ TEST(FormatEvent, WritesACrashReportAsABlockOfLines) {
       << text;
   EXPECT_TRUE(has("mcause  0x00000005  mtval   0x00000010\n")) << text;
 
-  // Only even values in a code range are offered as return addresses.
+  // Only even values in a range of code can be return addresses.
   EXPECT_TRUE(
       has("  stack      24 bytes saved from 0x3fc9f000; values in them that could be return addresses:\n"
           "             sp+0x004  0x4200c3d4\n"
@@ -1045,7 +1046,7 @@ TEST(FormatEvent, WritesACrashReportAsABlockOfLines) {
           "  trace "))
       << text;
 
-  // The trace is placed in time by counting back from the crash.
+  // The tool calculates the times of the records back from the crash.
   EXPECT_TRUE(
       has("  trace      the last 2 records before the crash:\n"
           "             [    12.000000] task 0  reader/heartbeat uptime_s=12\n"
@@ -1074,8 +1075,8 @@ TEST(FormatEvent, WritesHowManyRestartsAgoAnOlderCrashWasAndHandlesMissingParts)
 }
 
 TEST(FormatEvent, PlacesCrashTraceCorrectlyWhenTheClockWrappedBeforeTheCrash) {
-  // The crash came 5 seconds after the 32-bit clock wrapped; the record is
-  // from 2 seconds before the wrap.
+  // The crash came 5 seconds after the 32-bit clock wrapped, and the record 2
+  // seconds before it wrapped.
   bn::core::CrashReport report{};
   report.arch = bn::core::CrashArch::kEsp32C3;
   report.bootsSince = 1;
@@ -1092,7 +1093,7 @@ TEST(FormatEvent, PlacesCrashTraceCorrectlyWhenTheClockWrappedBeforeTheCrash) {
   const std::vector<Event> events = Decode(device.sink.received);
   ASSERT_EQ(events.size(), 1u);
   const std::string text = bn::trace_tool::FormatEvent(events[0]);
-  // 2^32 us is 4294.967296 s; two seconds before that.
+  // 2^32 us is 4294.967296 s. The record is two seconds before that.
   EXPECT_NE(text.find("[  4292.967296] task 0  reader/heartbeat uptime_s=4292"), std::string::npos) << text;
 }
 
@@ -1107,12 +1108,12 @@ TEST(IsCodeAddress, KnowsWhereEachChipRunsCodeFromButNotAnUnknownOne) {
   EXPECT_FALSE(IsCodeAddress(CrashArch::kEsp32C3, 0x42800000));  // Past the end of flash.
   EXPECT_TRUE(IsCodeAddress(CrashArch::kEsp32S3, 0x42000021));   // Flash, at any byte.
   EXPECT_TRUE(IsCodeAddress(CrashArch::kEsp32S3, 0x40370000));   // Code in RAM.
-  EXPECT_TRUE(IsCodeAddress(CrashArch::kEsp32S3, 0x43FFFFFF));   // The last of flash's space.
+  EXPECT_TRUE(IsCodeAddress(CrashArch::kEsp32S3, 0x43FFFFFF));   // The end of the range of flash.
   EXPECT_FALSE(IsCodeAddress(CrashArch::kEsp32S3, 0x3FC90000));  // Data.
   EXPECT_FALSE(IsCodeAddress(CrashArch::kEsp32S3, 0x82001234));  // A windowed call's return.
 
   EXPECT_TRUE(IsCodeAddress(CrashArch::kEsp32S31, 0x40000020));   // Flash.
-  EXPECT_TRUE(IsCodeAddress(CrashArch::kEsp32S31, 0x43FFFFFE));   // The last of flash's space.
+  EXPECT_TRUE(IsCodeAddress(CrashArch::kEsp32S31, 0x43FFFFFE));   // The end of the range of flash.
   EXPECT_TRUE(IsCodeAddress(CrashArch::kEsp32S31, 0x2F000322));   // Code in RAM.
   EXPECT_TRUE(IsCodeAddress(CrashArch::kEsp32S31, 0x2F800000));   // ROM.
   EXPECT_FALSE(IsCodeAddress(CrashArch::kEsp32S31, 0x40000021));  // Odd.
@@ -1133,7 +1134,7 @@ TEST(ReturnAddressOf, RemovesTheCallSizeFromAnEsp32S3sWindowedReturnAddress) {
   EXPECT_EQ(ReturnAddressOf(CrashArch::kEsp32S3, 0x42001235), 0x42001235U);  // Unchanged.
   EXPECT_EQ(ReturnAddressOf(CrashArch::kEsp32S3, 0x3FC9F150), 0U);           // Data.
   EXPECT_EQ(ReturnAddressOf(CrashArch::kEsp32S3, 0x8FC9F150), 0U);           // Not code once its top bits are restored.
-  // Only the S3's calls do so: on the C3, such a value is not an address.
+  // Only the S3 has windowed calls. On the C3, such a value is not an address.
   EXPECT_EQ(ReturnAddressOf(CrashArch::kEsp32C3, 0x8200C372), 0U);
   EXPECT_EQ(ReturnAddressOf(CrashArch::kEsp32C3, 0x4200C372), 0x4200C372U);
 }
@@ -1176,8 +1177,9 @@ TEST(PerfettoWriter, WritesSlicesMarkersCountersAndNames) {
   EXPECT_TRUE(json.starts_with("{\"displayTimeUnit\":\"ms\",\"traceEvents\":["));
   EXPECT_TRUE(json.ends_with("\n]}\n"));
 
-  // Boot 0 holds what came before the hello; boot 1 is process 2.
-  // (These two need a raw-string delimiter: their text contains )" itself.)
+  // Process 1 is boot 0, which holds the events before the hello. Process 2 is
+  // boot 1. (These two need a raw-string delimiter, because their text contains
+  // )".)
   EXPECT_TRUE(
       has(R"j({"ph":"M","name":"process_name","pid":1,"args":{"name":"Biblionaut (before the first hello)"}})j"));
   EXPECT_TRUE(has(R"j({"ph":"M","name":"process_name","pid":2,"args":{"name":"Biblionaut 0.1.0-test (boot 1)"}})j"));
@@ -1226,7 +1228,7 @@ TEST(PerfettoWriter, WritesAValidTraceWithNoEvents) {
   EXPECT_EQ(out.str(), "{\"displayTimeUnit\":\"ms\",\"traceEvents\":[\n\n]}\n");
 }
 
-// Reads from `input` until `wanted` bytes have arrived or it gives up.
+// Reads from `input` until `wanted` bytes have arrived or a limit is reached.
 std::vector<std::uint8_t> ReadBytes(bn::trace_tool::Input& input, std::size_t wanted) {
   std::vector<std::uint8_t> received;
   std::array<std::uint8_t, 256> buffer{};
@@ -1289,9 +1291,9 @@ TEST(Input, ChoosesTheOnlyDeviceAndNamesThemAllWhenThereAreMore) {
 }
 
 #ifndef _WIN32
-// Where macOS and Linux put serial devices, and how the tool reads a terminal
-// in raw mode (input_posix.cpp). Windows' COM ports have no stand-in to test
-// them on.
+// Serial devices on macOS and Linux, and a terminal in raw mode
+// (input_posix.cpp). No test covers Windows' COM ports, which cannot be
+// simulated here.
 
 TEST(Input, FindsDevicesByPatternAndChoosesTheOnlyOne) {
   std::array<char, 64> directory{};
@@ -1341,8 +1343,8 @@ TEST(Input, ListsWhereUsbSerialDevicesAppear) {
 }
 
 TEST(Input, ReadsASerialDeviceWithoutAlteringAnyByte) {
-  // A pseudo-terminal stands in for the USB serial device: the test writes to
-  // the master end, and the tool opens the other end by name.
+  // A pseudo-terminal replaces the USB serial device. The test writes to the
+  // master end, and the tool opens the other end by its name.
   const int master = posix_openpt(O_RDWR | O_NOCTTY);
   ASSERT_GE(master, 0);
   ASSERT_EQ(grantpt(master), 0);
@@ -1355,8 +1357,8 @@ TEST(Input, ReadsASerialDeviceWithoutAlteringAnyByte) {
   ASSERT_TRUE(input.Open(deviceName, error)) << error;
   EXPECT_TRUE(input.IsLive());
 
-  // Every byte value, including the ones a terminal would normally act on:
-  // zero, carriage return, line feed, Ctrl-C, Ctrl-D, Ctrl-Q, Ctrl-S, delete.
+  // Every byte value, including those on which a terminal normally acts: zero,
+  // carriage return, line feed, Ctrl-C, Ctrl-D, Ctrl-Q, Ctrl-S, and delete.
   std::vector<std::uint8_t> sent(256);
   for (std::size_t i = 0; i < sent.size(); ++i) {
     sent[i] = static_cast<std::uint8_t>(i);

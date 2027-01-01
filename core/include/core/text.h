@@ -6,29 +6,31 @@
 #include <span>
 #include <string_view>
 
-// Text a byte at a time: ASCII's classes of characters and its case,
-// hexadecimal digits, white space, the parts of a text, and text seen as bytes
-// and bytes seen as text. Each function that changes or sorts characters
-// leaves every byte beyond ASCII as it is, so it leaves the characters of UTF-8
-// text beyond ASCII whole. Those that take a part of a text count bytes, so
-// they can split such a character.
+// Functions for text as bytes: ASCII character classes and case, hexadecimal
+// digits, white space, and parts of a text.
+//
+// They leave bytes beyond ASCII unchanged, so they are safe for UTF-8. The
+// functions that return a part of a text count bytes, and can split a
+// character.
 //
 // text.cpp defines the functions that loop, so that the compiler does not copy
 // each loop into its callers.
 
 namespace bn::core {
 
-// Whether `ch` is an ASCII digit, capital letter, small letter, or letter.
+// Return whether `ch` is an ASCII digit, a capital letter, a small letter, or a
+// letter in either case.
 constexpr bool IsAsciiDigit(char ch) noexcept { return ch >= '0' && ch <= '9'; }
 constexpr bool IsAsciiCapital(char ch) noexcept { return ch >= 'A' && ch <= 'Z'; }
 constexpr bool IsAsciiSmall(char ch) noexcept { return ch >= 'a' && ch <= 'z'; }
 constexpr bool IsAsciiLetter(char ch) noexcept { return IsAsciiCapital(ch) || IsAsciiSmall(ch); }
 
-// `ch`, small where it is an ASCII capital letter.
+// Returns `ch` in lower case if it is an ASCII capital letter, and otherwise
+// unchanged.
 constexpr char AsciiLower(char ch) noexcept { return IsAsciiCapital(ch) ? static_cast<char>(ch - 'A' + 'a') : ch; }
 
-// The value of `ch` as a hexadecimal digit of either case, or -1 where it is
-// not one.
+// Returns the value of `ch` as a hexadecimal digit in either case, or -1 if it
+// is not one.
 constexpr int AsciiHexValue(char ch) noexcept {
   if (IsAsciiDigit(ch)) {
     return ch - '0';
@@ -38,34 +40,35 @@ constexpr int AsciiHexValue(char ch) noexcept {
 }
 constexpr bool IsAsciiHexDigit(char ch) noexcept { return AsciiHexValue(ch) >= 0; }
 
-// Whether the `count` bytes at `a` and the `count` bytes at `b` are the same but
-// for the case of ASCII letters. Takes pointers and one count because two
-// views make each call larger: 3 KB more flash in the T5's book viewer.
+// Returns whether the `count` bytes at `a` and at `b` are equal, apart from the
+// case of ASCII letters. It takes two pointers and one count because two views
+// would make every call larger, by about 3 KB of flash in total in the T5's
+// book viewer.
 bool SameBytesButForCase(const char* a, const char* b, std::size_t count) noexcept;
 
-// Whether `a` and `b` are the same text but for the case of ASCII letters.
-// Compares the lengths in the caller, so texts of different lengths cost no
-// call.
+// Returns whether `a` and `b` are equal, apart from the case of ASCII letters.
+// It compares the lengths inline, so texts of different lengths cost no call.
 inline bool SameButForCase(std::string_view a, std::string_view b) noexcept {
   // NOLINTNEXTLINE(bugprone-suspicious-stringview-data-usage): `b` is as long as `a`, whose length the call passes.
   return a.size() == b.size() && SameBytesButForCase(a.data(), b.data(), a.size());
 }
 
-// Whether `text` ends with `ending`, but for the case of ASCII letters.
+// Returns whether `text` ends with `ending`, apart from the case of ASCII
+// letters.
 inline bool EndsWithButForCase(std::string_view text, std::string_view ending) noexcept {
   return text.size() >= ending.size() && SameButForCase(text.substr(text.size() - ending.size()), ending);
 }
 
-// Whether `ch` is white space as HTML, CSS and SVG count it, ASCII's white
-// space: a space, a tab, a line feed, a carriage return or a form feed.
+// Returns whether `ch` is white space in HTML, CSS, and SVG: a space, a tab, a
+// line feed, a carriage return, or a form feed.
 constexpr bool IsAsciiSpace(char ch) noexcept {
   return ch == ' ' || ch == '\t' || ch == '\n' || ch == '\r' || ch == '\f';
 }
-// Whether `ch` is white space as XML counts it: the same, but for the form
+// Returns whether `ch` is white space in XML, which does not include the form
 // feed.
 constexpr bool IsXmlSpace(char ch) noexcept { return ch == ' ' || ch == '\t' || ch == '\n' || ch == '\r'; }
 
-// `text` without the ASCII white space at either end.
+// Returns `text` without the ASCII white space at either end.
 std::string_view TrimAsciiSpace(std::string_view text) noexcept;
 
 // Returns the 64-bit FNV-1a hash of `text`. `anyCase` hashes ASCII capitals as
@@ -73,14 +76,15 @@ std::string_view TrimAsciiSpace(std::string_view text) noexcept;
 // you change the algorithm, raise the versions of those files.
 std::uint64_t TextHash(std::string_view text, bool anyCase = false) noexcept;
 
-// The bytes of `text` from `from` up to `end`, which the caller has checked
-// lie inside it: unlike substr(), it cannot throw.
+// Returns the bytes of `text` from `from` up to, but not including, `end`. The
+// caller must check that both are inside the text. Unlike substr(), this cannot
+// throw.
 constexpr std::string_view Part(std::string_view text, std::size_t from, std::size_t end) noexcept {
   return {text.data() + from, end - from};
 }
 
-// The first `count` bytes of `text`, or all of it where it is no longer than
-// that, and what follows them, or an empty view.
+// First() returns the first `count` bytes of `text`, or all of it if it is
+// shorter. After() returns the bytes that follow them, or an empty view.
 constexpr std::string_view First(std::string_view text, std::size_t count) noexcept {
   text.remove_suffix(text.size() - std::min(count, text.size()));
   return text;
@@ -90,7 +94,7 @@ constexpr std::string_view After(std::string_view text, std::size_t count) noexc
   return text;
 }
 
-// The bytes that hold `text`, and the text that `bytes` hold.
+// Convert between text and the bytes that hold it, without copying.
 inline std::span<const std::uint8_t> BytesOf(std::string_view text) noexcept {
   // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): characters as the bytes they are.
   return {reinterpret_cast<const std::uint8_t*>(text.data()), text.size()};

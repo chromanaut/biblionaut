@@ -15,7 +15,7 @@ using bn::core::HexText;
 
 TEST(NumberText, WritesADecimalNumberAsTheStandardLibraryDoes) {
   EXPECT_EQ(DecimalText(0U).View(), "0");
-  // Each power of ten, where the count of digits changes, and its neighbors.
+  // Each power of ten, where the number of digits changes, and its neighbors.
   for (std::uint64_t power = 1; power <= 1'000'000'000'000'000'000U; power *= 10) {
     for (const std::uint64_t value : {power - 1, power, power + 1}) {
       EXPECT_EQ(DecimalText(value).View(), std::to_string(value));

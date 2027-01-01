@@ -24,7 +24,7 @@ TEST(TraceLevel1, KeepsTopLevelSpansAndInstantsOnly) {
     BN_TRACE_SCOPE_ARG(kSpanInner, ++evaluations);
     BN_TRACE_INSTANT(kSpanMark, 6);
   }
-  // A span ended away from where it began is a top-level one.
+  // TOP_SPAN_SINCE is active at level 1.
   fixture.clock.now = 40;
   const std::uint32_t began = BN_TRACE_NOW();
   fixture.clock.now = 90;

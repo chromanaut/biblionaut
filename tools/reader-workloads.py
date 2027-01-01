@@ -26,10 +26,12 @@ from support import Failure, environment_with, expect, run  # noqa: E402
 ALICE = "gutenberg/pg11-images-3.epub"
 PICTURES = "gutenberg/pg28885-images-3.epub"
 MOBY = "standard-ebooks/herman-melville_moby-dick.epub"
-# Time from startup in ms. Allow the viewer to save the final page.
+# The input scripts give each press's time in milliseconds since startup. Each
+# run lasts long enough for the viewer to save the final page.
 OPEN = "500:confirm"
 TEXT = OPEN + ",1300:down"
-# Each entry gives the books in library order, the input script and the run length.
+# Each case has its books in library order, its input script, and its length in
+# milliseconds.
 CASES = {
     "library": ([ALICE, PICTURES] * 12, "800:down,1450:up,2100:confirm", 3400),
     "reading": ([ALICE], TEXT + ",1900:down,2500:down,3100:up,3700:up", 4800),
@@ -81,7 +83,8 @@ def check_path(name: str, boots: list[list[str]]) -> str:
     if name == "ahead":
         expect(pages == ["1:0+0", "2:0+0", "1:0+0"], f"chapter navigation failed: {pages}")
         expect(any("the viewer imports it ahead" in line for line in lines), "no background import observed")
-        # Which chapter is in flight at the press varies with host speed.
+        # The host's speed determines which chapter the viewer is importing when
+        # the press arrives.
         for line in lines:
             if "a press ends the import ahead" in line:
                 return "interrupted between chapters"
@@ -115,7 +118,7 @@ def check_path(name: str, boots: list[list[str]]) -> str:
 
 
 def summaries(text: str) -> dict[int, dict]:
-    """Use the tool's per-boot nearest ranks, including turns of zero duration."""
+    """Return the table that `bn-trace --summary` printed for each boot."""
     tables = {}
     for part in text.split("=== boot ")[1:]:
         title, *rows = part.splitlines()
@@ -147,8 +150,8 @@ def slow_turns(text: str, tables: dict[int, dict]) -> dict[int, list]:
 def check_jobs(name: str, mode: str, jobs: dict) -> None:
     allowed = scheduling.CLIENTS[mode]
     expect(jobs.keys() <= allowed, f"unexpected clients in {mode} mode: {sorted(jobs.keys() - allowed)}")
-    # Only require work from fixtures known to exercise a client. A warm
-    # picture, for instance, may come straight from the cache.
+    # Require worker steps only in the cases that always give the client work. A
+    # warm picture, for example, may come from the cache.
     required = {"pictures-cold": "picture", "ahead": "import"}.get(name)
     if required in allowed:
         expect(required in jobs and jobs[required]["steps"] > 0, f"no {required} worker steps in {name}")
@@ -182,7 +185,8 @@ def analyze(name: str, folder: Path, mode: str = "serial") -> dict:
     for boot in boots:
         check_jobs(name, mode, boot["scheduling"]["jobs"])
     if name in ("reading", "burst"):
-        # Both scripts start with Confirm and Down to enter the chapter.
+        # Both scripts begin with Confirm and Down, to enter the chapter. Report
+        # only the later presses.
         for metric in ("press_to_refresh", "press_to_shown"):
             responses = sorted((e["ts"], e["args"]["button"], e["dur"]) for e in events
                                if e.get("cat") == "reader" and e["name"] == metric)
@@ -226,7 +230,8 @@ def capture(build: Path, folder: Path, card: Path, name: str, inputs: str, durat
 def run_case(build: Path, output: Path, case: str, trial: int, mode: str) -> list[dict]:
     books, inputs, duration = CASES[case]
     results = []
-    # Only the two picture runs share derived files. Both start in the library.
+    # Only the warm picture run reuses derived files, which it copies from the
+    # cold run. Both runs start in the library.
     with tempfile.TemporaryDirectory() as temporary:
         for name in (["pictures-cold", "pictures-warm"] if case == "pictures" else [case]):
             label = f"{trial:02}-{name}" + ("" if mode == "serial" else f"-{mode}")

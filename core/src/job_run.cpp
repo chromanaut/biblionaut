@@ -9,7 +9,8 @@
 namespace bn::core {
 namespace {
 
-// One count per job, independent of how often the producer polls it.
+// Each counter counts a job at most once, however often the client calls
+// Advance().
 Counter submitted{"jobs_submitted"};
 Counter local{"jobs_local"};
 Counter waited{"jobs_waited"};

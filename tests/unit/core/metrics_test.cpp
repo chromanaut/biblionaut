@@ -13,7 +13,7 @@ using bn::core::Counter;
 using bn::core::Gauge;
 using bn::core::MetricRegistry;
 
-// Registers with the default registry, the way a part's own metrics do.
+// Joins the default registry, as a part's own metrics do.
 Counter defaultRegistryProbe{"metrics_test_probe"};
 
 std::string_view Line(const MetricRegistry& registry, std::span<char> buffer) {
@@ -103,7 +103,7 @@ TEST(MetricRegistry, LeavesOutWholeMetricsThatDoNotFit) {
   second.Add(22);
   third.Add(333);
 
-  // "first=1 second=22" is 17 characters; with the terminator it needs 18.
+  // "first=1 second=22" has 17 characters, and a zero byte follows them.
   std::array<char, 18> exact{};
   EXPECT_EQ(Line(registry, exact), "first=1 second=22");
 
@@ -130,7 +130,7 @@ TEST(MetricRegistry, CanWriteALongListAsSeveralLines) {
   const std::string_view full = Line(registry, whole);
   EXPECT_EQ(full, "alpha=1 beta=2 delta=4 gamma=3[3..3] epsilon=-");
 
-  // Counters come first, then gauges, whatever order they registered in.
+  // FormatItems() numbers the counters first, and then the gauges.
   std::string joined;
   std::size_t first = 0;
   int lines = 0;
@@ -163,7 +163,6 @@ TEST(MetricRegistry, ReportsNothingWrittenWhenTheNextMetricCannotFit) {
   EXPECT_EQ(formatted.length, 0u);
   EXPECT_STREQ(buffer.data(), "");
 
-  // Past the end there is nothing to write.
   formatted = registry.FormatItems(buffer, 2);
   EXPECT_EQ(formatted.count, 0u);
 }

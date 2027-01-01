@@ -13,8 +13,7 @@ namespace {
 using bn::core::Character;
 using bn::core::CharacterAt;
 
-// Encodes a code point as UTF-8 by the plain rule, whatever it is, surrogates
-// included.
+// Encodes any code point as UTF-8, including a surrogate.
 std::string Written(std::uint32_t codePoint) {
   std::string out;
   if (codePoint < 0x80U) {
@@ -65,16 +64,16 @@ TEST(Utf8, ReadsAByteThatBeginsNoCharacterAsOneInvalidByte) {
   for (const std::string_view bad : {
            "\x80z"sv,              // A continuation byte: it begins no character.
            "\xBFz"sv,              //
-           "\xC0\xAFz"sv,          // A slash in an overlong form,
+           "\xC0\xAFz"sv,          // Overlong encodings in two bytes,
            "\xC1\xBFz"sv,          //
            "\xE0\x80\xAFz"sv,      // in three bytes,
-           "\xE0\x9F\xBFz"sv,      // and the last such.
-           "\xF0\x80\x80\xAFz"sv,  // In four.
+           "\xE0\x9F\xBFz"sv,      //
+           "\xF0\x80\x80\xAFz"sv,  // and in four bytes.
            "\xF0\x8F\xBF\xBFz"sv,  //
            "\xED\xA0\x80z"sv,      // Half of a surrogate pair: the first surrogate,
            "\xED\xBF\xBFz"sv,      // and the last.
-           "\xF4\x90\x80\x80z"sv,  // Past the last code point,
-           "\xF5\x80\x80\x80z"sv,  // by a long way,
+           "\xF4\x90\x80\x80z"sv,  // Values past the last code point.
+           "\xF5\x80\x80\x80z"sv,  //
            "\xF8\x88\x80\x80\x80z"sv,
            "\xFEz"sv,
            "\xFFz"sv,
@@ -119,7 +118,7 @@ TEST(Utf8, TellsACharactersLengthFromItsFirstByte) {
 }
 
 TEST(Utf8, CutsTextBeforeTheCharacterThatTheCutWouldSplit) {
-  // One byte, two, three, and one: a, é, the euro sign and b.
+  // Characters of one, two, three, and one byte: a, é, the euro sign, and b.
   const std::string text = "a" + Written(0xE9) + Written(0x20AC) + "b";
   const std::array<std::size_t, 9> kept = {0, 1, 1, 3, 3, 3, 6, 7, 7};
   for (std::size_t most = 0; most < kept.size(); ++most) {

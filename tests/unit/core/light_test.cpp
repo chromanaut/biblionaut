@@ -27,7 +27,7 @@ TEST(Light, LeavesTheLightOnAtEveryPositionAboveZeroAndNeverDimmerAtAHigherOne) 
     EXPECT_GE(LightAt(static_cast<std::uint8_t>(position)), LightAt(static_cast<std::uint8_t>(position - 1)))
         << "position " << position;
   }
-  // The dimmest positions all give the least light.
+  // The dimmest positions share the lowest level.
   EXPECT_EQ(LightAt(1), 1);
   EXPECT_EQ(LightAt(3), 1);
   EXPECT_EQ(LightAt(4), 2);
@@ -40,10 +40,11 @@ TEST(Light, FindsThePositionOfALightAndTheLowestOfThoseThatGiveIt) {
   EXPECT_EQ(LightPosition(250), 50);
   EXPECT_EQ(LightPosition(kLightWhole), kLightMost);
   EXPECT_EQ(LightPosition(65535), kLightMost);
-  // 300 thousandths, as -DBN_T5_LIGHT=30 sets the T5's light, lies between
-  // position 55 (303) and 54 (292).
+  // -DBN_T5_LIGHT=30 sets the T5's light to 300 thousandths, between position
+  // 54 (292) and position 55 (303).
   EXPECT_EQ(LightPosition(300), 55);
-  // Every position above the dimmest few is found again from its light.
+  // LightPosition() is the exact inverse of LightAt() above the dimmest
+  // positions.
   for (std::uint32_t position = 4; position <= kLightMost; ++position) {
     EXPECT_EQ(LightPosition(LightAt(static_cast<std::uint8_t>(position))), position);
   }

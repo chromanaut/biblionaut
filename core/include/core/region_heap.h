@@ -4,8 +4,8 @@
 #include <cstdint>
 #include <span>
 
-// Defined in a build with AddressSanitizer, where the heap poisons the
-// memory it has not allocated (see below).
+// Defined in a build with AddressSanitizer, in which the heap poisons the
+// memory that is not allocated.
 #if defined(__SANITIZE_ADDRESS__)
 #define BN_REGION_HEAP_GUARDS 1
 #elif defined(__has_feature)
@@ -17,141 +17,118 @@
 namespace bn::core {
 
 // A heap inside one block of memory that the caller provides. It allocates,
-// frees and resizes pieces of that block, as malloc, free and realloc do,
-// and it never touches the general heap.
+// frees, and resizes *pieces* of that block, like malloc, free, and realloc.
+// Use it for C libraries that need those calls. It limits how much memory the
+// library can use, and keeps fragmentation out of the general heap. If the
+// block has no room, a request fails, as malloc can.
 //
-// It is for code that needs those three calls, which in practice means
-// libraries written in C. The library gets this heap in place of the
-// general heap, so the most memory it can allocate is a size chosen
-// beforehand, and any fragmentation it causes stays inside the region. When
-// the region is full, a request fails, as malloc may fail, and the library
-// handles that as it would with the real malloc.
+// Each piece costs kOverhead bytes, and the heap rounds its size up to
+// kAlignment. Allocate(), Free(), and Resize() walk the list of pieces, and
+// Allocate() uses the first free piece that is large enough. That is fast
+// enough for the hundreds of pieces that a parser keeps, but not for many more.
 //
-// A piece costs kOverhead bytes beyond its own size rounded up to
-// kAlignment. Allocation walks the pieces and uses the first fit: fast for
-// the tens or hundreds of pieces a parser keeps, and not meant for many
-// more. A freed piece merges at once with any free space next to it.
+// The heap rejects and counts an invalid pointer in Free() and Resize()
+// (MisuseCount()), such as a piece that is already free. It also stores the
+// size of each piece twice. If a stray write makes the two sizes differ, the
+// heap treats that piece as in use until Reset(), and still writes nothing
+// outside the block. It cannot detect every stray write.
 //
-// Freeing or resizing a piece also walks the pieces, up to the one the
-// pointer names: the walk is how the heap confirms that the pointer is a
-// piece. The bytes at the pointer cannot confirm it, because a piece that
-// merged into free space leaves its old header inside that space, and the
-// holder of a piece may write anything there. So the heap rejects and
-// counts a library's mistake with a pointer (freed twice, kept across a
-// reset, or pointing into the middle of something) in every build, and the
-// mistake cannot make the heap allocate memory it does not have.
+// In a build with AddressSanitizer, the heap poisons all memory that is not
+// allocated, and adds eight poisoned bytes after each piece. AddressSanitizer
+// then reports a library that writes past the end of a piece.
 //
-// Each piece's size is in its own record and in the record of the piece after
-// it. The heap allocates, frees, resizes or merges a piece only where the two
-// agree. So where a library writes past the end of its piece, or before the
-// start of it, and changes one of the two sizes, the heap treats the piece of
-// that size as in use until the next reset, and still writes nothing outside
-// the region. It cannot detect every such write: one that changes only the mark
-// that a piece is in use, for example, leaves both sizes as they were.
+// HighWater() and FailureCount() show whether the block is large enough.
 //
-// The counters let the caller check the chosen size: HighWater() reports
-// how close the heap's user came to the limit, and FailureCount() whether
-// the heap ever rejected a request.
-//
-// In a build with AddressSanitizer, the heap poisons everything in the
-// region that it has not allocated, and follows each piece with eight
-// poisoned bytes, so AddressSanitizer catches a library that runs past the
-// end of what it requested, as it would on the general heap.
-//
-// Not thread safe: a region heap belongs to one task.
+// Used by one task.
 class RegionHeap {
  public:
-  // Every piece starts at a multiple of this. It is enough for anything
-  // made of integers of up to 64 bits and pointers.
+  // Every piece starts at a multiple of this, which is enough for pointers and
+  // for integers of up to 64 bits.
   static constexpr std::size_t kAlignment = 8;
 
-  // The bytes a piece uses in the region beyond its size rounded up.
+  // How many bytes a piece uses in addition to its rounded size.
 #if defined(BN_REGION_HEAP_GUARDS)
   static constexpr std::size_t kOverhead = 16;
 #else
   static constexpr std::size_t kOverhead = 8;
 #endif
 
-  // `memory` must stay alive, and nothing else may use it, for as long as
-  // the heap exists. With less than a few dozen bytes, the heap rejects
-  // every request.
+  // `memory` must outlast the heap, and nothing else may use it. If it is
+  // smaller than a few dozen bytes, the heap rejects every request.
   explicit RegionHeap(std::span<std::uint8_t> memory) noexcept;
 
   RegionHeap(const RegionHeap&) = delete;
   RegionHeap& operator=(const RegionHeap&) = delete;
   ~RegionHeap();
 
-  // Allocates `size` bytes, or returns nullptr if they do not fit anywhere.
-  // A request for 0 bytes still returns a piece, of the smallest size.
-  // Where something has overwritten a piece's record, it searches no
-  // further than the first piece whose size is one that no piece there can
-  // have, or the first free piece that is big enough but whose size the two
-  // records do not agree on, and returns nullptr if nothing before it fits.
+  // Allocates `size` bytes. Returns nullptr if no free piece is large enough. A
+  // request for 0 bytes returns a piece of the smallest size. The search fails
+  // at a piece whose size is impossible, and at a free piece that is large
+  // enough but whose two sizes differ.
   [[nodiscard]] void* Allocate(std::size_t size) noexcept;
 
-  // Frees a piece. Does nothing for nullptr, or for anything that is not a
-  // piece in use (MisuseCount() counts those). The heap cannot distinguish
-  // one mistake from correct use: once a freed piece's place has been
-  // allocated again, the old pointer names a piece in use. A piece whose size
-  // is overwritten, in either of the two records that hold it, counts as a
-  // mistake too, and stays in use.
+  // Frees a piece. Ignores nullptr. Ignores and counts any other pointer that
+  // is not a piece in use, and a piece whose size was overwritten
+  // (MisuseCount()). It cannot detect a pointer to a freed piece if a new piece
+  // starts at the same address.
   void Free(void* piece) noexcept;
 
-  // Resizes a piece to `size` bytes, keeping its contents up to the shorter
-  // of the two lengths, and returns its new address: the same address if
-  // it could stay in place. Returns nullptr, leaving the piece unchanged,
-  // if there is no room. Given nullptr, it behaves as Allocate().
+  // Resizes a piece to `size` bytes, and keeps its contents up to the smaller
+  // of the two sizes. Returns its address, which may be new. Returns nullptr,
+  // and leaves the piece unchanged, if there is no room. If `piece` is nullptr,
+  // this is Allocate().
   [[nodiscard]] void* Resize(void* piece, std::size_t size) noexcept;
 
-  // Frees every piece at once. Pointers into the heap become invalid.
+  // Frees every piece. Pointers into the heap become invalid.
   void Reset() noexcept;
 
-  // Bytes of the region that can be allocated, overhead included.
+  // The size of the region that the heap manages, in bytes, including overhead.
   std::size_t Capacity() const noexcept { return capacity_; }
-  // Bytes used by the pieces in use, their overhead included.
+  // The size of the pieces in use, in bytes, including overhead.
   std::size_t Used() const noexcept { return used_; }
-  // The most Used() has ever been, across resets; and the most it has
-  // been since the last reset.
+  // The largest Used() since the heap was constructed, and since the last
+  // Reset().
   std::size_t HighWater() const noexcept { return highWater_; }
   std::size_t HighWaterSinceReset() const noexcept { return highWaterSinceReset_; }
-  // The largest size Allocate() would accept now.
+  // Returns the largest size that Allocate() would accept now.
   std::size_t LargestFree() const noexcept;
   std::uint32_t LivePieces() const noexcept { return livePieces_; }
-  // Requests rejected for lack of room.
+  // The number of requests that failed because there was no room.
   std::uint32_t FailureCount() const noexcept { return failureCount_; }
-  // Calls to Free() or Resize() with something that was not a piece in use.
+  // The number of calls to Free() or Resize() with a pointer that was not a
+  // piece in use, or with a piece whose size was overwritten.
   std::uint32_t MisuseCount() const noexcept { return misuseCount_; }
 
-  // Whether the heap's own records agree with one another. They always
-  // should. False means that something wrote where it should not have. For
-  // tests, and for assertions around untrusted code.
+  // Returns whether the heap's records agree with each other. If they do not,
+  // something wrote outside its memory. For tests, and for assertions after
+  // calls to untrusted code.
   bool IsConsistent() const noexcept;
 
  private:
-  // The header in front of every piece, free or in use.
+  // The header before every piece, free or in use.
   struct Header {
-    std::uint32_t size = 0;      // Of the piece with this header; the lowest bit is set if it is in use.
-    std::uint32_t previous = 0;  // Size of the piece before this one; 0 for the first.
+    std::uint32_t size = 0;      // The size of this piece. The lowest bit is set if it is in use.
+    std::uint32_t previous = 0;  // The size of the previous piece, and 0 in the first piece.
   };
 
   Header Read(std::uint32_t offset) const noexcept;
   void Write(std::uint32_t offset, Header header) noexcept;
-  // Whether the piece after the one at `offset` records `size` for it too, or
-  // the region ends there. `size` must be a size that a piece there can have.
+  // Returns whether the next piece also records `size` as the size of the piece
+  // at `offset`. Also returns true if the region ends after that piece. `size`
+  // must pass IsPieceSize() at `offset`.
   bool IsConfirmed(std::uint32_t offset, std::uint32_t size) const noexcept;
-  // The size of the free piece at `offset`. 0 if the region ends there, if the
-  // piece there is in use, and if its record has been overwritten.
+  // Returns the size of the free piece at `offset`, or 0 if the region ends
+  // there, the piece is in use, or its record was overwritten.
   std::uint32_t FreeBytesAt(std::uint32_t offset) const noexcept;
-  // The offset of the header of the piece that starts at `piece`, or
-  // kNowhere if no piece in use starts there, or its size is not confirmed.
-  // Found by walking the pieces from the first.
+  // Returns the offset of the header of the piece in use that starts at
+  // `piece`. Returns kNowhere if there is no such piece, or if its size is not
+  // confirmed.
   std::uint32_t OffsetOf(const void* piece) const noexcept;
-  // Marks the piece at `offset` in use and leaves it exactly `needed` bytes
-  // long, making the remainder a free piece if the remainder is big enough
-  // to be one. The piece must have at least `needed` bytes.
+  // Marks the piece at `offset` as in use, and shortens it to `needed` bytes if
+  // the rest is large enough for a free piece. The piece must have at least
+  // `needed` bytes.
   void Take(std::uint32_t offset, std::uint32_t needed) noexcept;
-  // Writes the size of the piece at `offset` into the header of the piece
-  // after it.
+  // Writes the size of the piece at `offset` into the header of the next piece.
   void TellNext(std::uint32_t offset) noexcept;
   void NoteUsed(std::size_t used) noexcept;
 

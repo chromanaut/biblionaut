@@ -10,7 +10,7 @@
 namespace bn::trace_tool {
 namespace {
 
-// Read one named field and leave the separator for the next field.
+// Reads one named field from the start of `text`, and removes it.
 bool Field(std::string_view& text, std::string_view prefix, std::uint32_t& value) {
   if (!text.starts_with(prefix)) {
     return false;
@@ -47,7 +47,8 @@ void MemorySummary::Heap::Record(std::string_view point, const core::HeapStats& 
     BreakPair();
     before = stats;
   } else if (point == "before_release_all") {
-    // A retry can release the panel after the pages. Keep the original baseline.
+    // If the importer still does not fit, the viewer also releases the panel's
+    // memory. Keep the sample from before the first release.
     if (releasedAll) {
       BreakPair();
     }

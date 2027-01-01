@@ -5,37 +5,34 @@
 #include <span>
 #include <string_view>
 
-// UTF-8: reading it a character at a time, strictly; finding where its
-// characters begin; and writing a character.
+// UTF-8: decoding a text strictly, finding where its characters begin, and
+// encoding a character.
 
 namespace bn::core {
 
-// The largest code point there is.
 inline constexpr std::uint32_t kLargestCodePoint = 0x10FFFF;
 
-// Whether `codePoint` is a Unicode scalar value, which is a code point that
-// text can hold: at most kLargestCodePoint, and not one of the surrogates,
-// which UTF-16 reserves to write the larger code points in two parts.
+// Returns whether `codePoint` is a Unicode scalar value, which is a code point
+// that text can hold. It must be at most kLargestCodePoint and not a surrogate.
+// UTF-16 reserves the surrogates to encode the larger code points in two parts.
 constexpr bool IsScalarValue(std::uint32_t codePoint) noexcept {
   return codePoint <= kLargestCodePoint && (codePoint < 0xD800 || codePoint > 0xDFFF);
 }
 
-// The replacement character, U+FFFD, which stands for one that cannot be read
-// or written.
+// U+FFFD, which replaces a character that code cannot decode or encode.
 inline constexpr std::uint32_t kReplacementCharacter = 0xFFFD;
 
-// One character of some text.
+// A character decoded from a text.
 struct Character {
   std::uint32_t codePoint = 0;
   std::size_t bytes = 1;
-  bool good = false;  // A valid character. If false, one byte that does not begin a valid character.
+  bool good = false;  // Whether the character is valid. If not, this is one byte that does not begin a valid character.
 };
 
-// Decodes the character that begins at `text[at]`, which must be inside
-// `text`. Decoding is strict: it rejects overlong encodings, surrogates
-// (half of a UTF-16 pair), and anything past the last code point. A byte
-// that does not begin a character that passes these checks comes back as
-// one invalid byte, and decoding continues at the byte after it.
+// Decodes the character at `text[at]`, which must be inside `text`. Rejects
+// overlong encodings, surrogates, and values past the last code point. For a
+// byte that does not begin a valid character, returns one invalid byte, so that
+// the caller can continue at the next byte.
 constexpr Character CharacterAt(std::string_view text, std::size_t at) noexcept {
   const auto lead = static_cast<std::uint8_t>(text[at]);
   if (lead < 0x80) {
@@ -75,15 +72,15 @@ constexpr Character CharacterAt(std::string_view text, std::size_t at) noexcept 
   return {.codePoint = value, .bytes = length, .good = true};
 }
 
-// Whether `byte` continues a character rather than beginning one: each byte
-// of a character after its first has the form 10xxxxxx.
+// Returns whether `byte` is a continuation byte, 10xxxxxx. Every byte of a
+// character except the first is one.
 constexpr bool ContinuesCharacter(std::uint8_t byte) noexcept { return (byte & 0xC0U) == 0x80U; }
 constexpr bool ContinuesCharacter(char byte) noexcept { return ContinuesCharacter(static_cast<std::uint8_t>(byte)); }
 
-// How many bytes the character that begins with `first` has, as that byte
-// says: 1 for ASCII, and for a byte that begins no character. It reads no
-// further, so it suits text whose characters are known to be whole; for any
-// other text, CharacterAt() checks each one.
+// Returns the number of bytes in the character that begins with `first`, or 1
+// for a continuation byte. It does not check that the character is valid, so
+// use it only for text that is known to be valid. Use CharacterAt() for any
+// other text.
 constexpr std::size_t CharacterBytes(char first) noexcept {
   const auto byte = static_cast<std::uint8_t>(first);
   if (byte >= 0xF0U) {
@@ -98,9 +95,10 @@ constexpr std::size_t CharacterBytes(char first) noexcept {
   return 1;
 }
 
-// How many bytes from the start of `text` a cut after at most `most` bytes
-// keeps: all of them where `text` is no longer than `most`, and otherwise
-// `most`, moved back to the start of the character that the cut would split.
+// Returns how many bytes of `text` to keep to cut it after at most `most` bytes
+// without splitting a character. This is the size of `text` if that is at most
+// `most`. Otherwise it is `most`, moved back to the start of the character that
+// the cut would split.
 constexpr std::size_t WholeCharacterBytes(std::string_view text, std::size_t most) noexcept {
   if (most >= text.size()) {
     return text.size();
@@ -111,13 +109,12 @@ constexpr std::size_t WholeCharacterBytes(std::string_view text, std::size_t mos
   return most;
 }
 
-// The most bytes that a character takes.
+// The most bytes in a character.
 inline constexpr std::size_t kMostCharacterBytes = 4;
 
 // Writes `codePoint`, which must be at most kLargestCodePoint, as UTF-8 at the
-// start of `out`, and returns how many bytes it wrote. It writes a surrogate
-// as it would any other code point, so a caller that may have one replaces it
-// first.
+// start of `out`, and returns the number of bytes. It encodes a surrogate like
+// any other code point, so the caller must replace surrogates first.
 constexpr std::size_t EncodeCharacter(std::uint32_t codePoint, std::span<char, kMostCharacterBytes> out) noexcept {
   const auto byte = [](std::uint32_t value) { return static_cast<char>(static_cast<std::uint8_t>(value)); };
   if (codePoint < 0x80U) {

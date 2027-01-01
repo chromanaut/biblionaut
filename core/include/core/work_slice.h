@@ -12,39 +12,42 @@
 
 namespace bn::core {
 
-// Pass the same deadline into a nested operation that has safe places
-// to yield. The operation never needs to know the caller's time budget.
+// When a slice of work must end. Pass the same deadline to a nested operation
+// that can yield safely.
 struct Deadline {
   Clock& clock;
   std::uint64_t until = 0;
-  // Interactive slices may yield to this queue. Reached() remains a
-  // time check, including inside steps that check it for each XML event.
+  // If this is not null, RunSlice() also ends a slice when the queue has input.
+  // Reached() checks only the time.
   const Input* input = nullptr;
   bool Reached() const noexcept { return clock.NowUs() >= until; }
 };
 
-// Run at least one bounded step, then check the absolute deadline between
-// steps. Return the last result. Only the caller's "more" result requests
-// another step, so waiting for input, a worker or the panel ends the slice.
-// A count limit also returns control if a clock stalls or a step does no work.
-// The caller owns all state between slices. No callbacks are retained.
+// The default and the largest limit on the steps of one slice.
 inline constexpr std::size_t kMostStepsPerSlice = 4096;
 
-// Callers with a tighter bound on steps (such as directory reads) can lower it.
+// Calls `step` repeatedly, at least once, until `step` returns a result other
+// than `more`, the deadline passes, input is waiting, or `step` has run
+// MaxSteps times. Returns the last result. Each step must be short, because
+// RunSlice() checks only between steps. Set a smaller MaxSteps for longer
+// steps, such as reads of directory entries. This limit ends the slice even if
+// the clock stops. The caller keeps all state between slices.
+// docs/architecture.md (The job executor) explains how to use this function.
 template <std::size_t MaxSteps = kMostStepsPerSlice, class Result, class Step>
 [[nodiscard]] Result RunSlice(const Deadline& deadline, Result more, Step step) noexcept {
   static_assert(MaxSteps > 0 && MaxSteps <= kMostStepsPerSlice);
 #if BN_TRACE_LEVEL >= 3
   const std::uint32_t start = TraceNow();
 #endif
-  // Check after the first step, then at most once a millisecond. Reuse
-  // the deadline clock read. A FreeRTOS queue check takes a critical section.
+  // Check for input after the first step, and then at most once per
+  // millisecond, because the check of a FreeRTOS queue enters a critical
+  // section.
   constexpr std::uint64_t kInputIntervalUs = 1'000;
   std::uint64_t nextCheck = 0;
   for (std::size_t i = 1;; ++i) {
     const Result result = step();
-    // A step that stops on the last visit still stopped of its own accord.
-    // Neither a stop nor the count limit needs another clock read.
+    // The slice ends after the last step, and after a result other than `more`,
+    // so RunSlice() does not read the clock then.
     const bool stopped = result != more;
     bool expired = false;
     if (!stopped && i < MaxSteps) {

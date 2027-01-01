@@ -23,7 +23,7 @@ InputSampler::Events InputSampler::Sample(ButtonSet reading, std::uint64_t timeU
   }
 
   if (agreeing_ >= debounceReadings_ && candidate_ != down_) {
-    // The change is dated from the first reading that showed it.
+    // Date each event from the first reading that showed the change.
     const unsigned changed = static_cast<unsigned>(candidate_) ^ down_;
     for (std::size_t button = 0; button < kButtonCount; ++button) {
       const unsigned bit = 1U << button;
@@ -31,7 +31,8 @@ InputSampler::Events InputSampler::Sample(ButtonSet reading, std::uint64_t timeU
         continue;
       }
       if ((before_ & bit) != 0) {
-        // Its release ends what began before the sampler started.
+        // The button was down before the sampler started. Its release sends no
+        // event, and the next press counts.
         before_ = static_cast<ButtonSet>(before_ & ~bit);
         continue;
       }

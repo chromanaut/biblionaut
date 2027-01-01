@@ -1,19 +1,19 @@
-"""A second reading of style sheets and `style` attributes, and of the kind of face that a font-family value names.
+"""Reads style sheets and `style` attributes a second way, and finds the kind of
+face that a font-family value names.
 
-Python has no CSS parser of its own, so this module is one. It shares no
-code with the CSS reader and works a different way: it reads the whole sheet
-at once and removes the comments first, where the CSS reader reads a byte at
-a time. Both were written from the same description of what the CSS reader
-reads and what it skips, at the top of epub/css.h. So a difference between
-them reveals a slip, not a misunderstanding.
+Python has no CSS parser, so this module has one. It shares no code with
+CssReader and uses another method: it reads the whole sheet at once and removes
+the comments first, where CssReader reads a byte at a time. Both follow the
+description in docs/css.md of what CssReader reads and skips, so a comparison
+finds mistakes in following that description.
 
-`class_of_families` works out the kind of face. It is given the known face
-names that the tool prints (`known_families`): they are a list of facts, and
-the unit tests check what is in it. It applies them differently: it finds all
-the words of a name at once, and chooses the best match at the end.
+`class_of_families` finds the kind of face. It uses the known face names that
+the tool prints (`known_families`), which the unit tests check. Unlike the
+firmware, it finds all the words of a name at once, and chooses the best match
+at the end.
 
-It handles text as str with one character to a byte (latin-1), so that what
-it cuts and counts is bytes.
+The module holds text as a str with one character for each byte (latin-1), so
+lengths are in bytes.
 """
 
 from __future__ import annotations
@@ -36,7 +36,8 @@ MOST_DROPPED_TEXT = 80
 
 
 def lower(text: str) -> str:
-    """Lowercases the capitals A to Z, and changes nothing else."""
+    """Returns `text` with A to Z in lowercase and every other character
+    unchanged."""
     return "".join(chr(ord(ch) + 32) if "A" <= ch <= "Z" else ch for ch in text)
 
 
@@ -56,7 +57,8 @@ EVERYWHERE = {"inherit": "inherit", "unset": "inherit", "initial": "initial"}
 FONT_STYLES = {"normal": "normal", "italic": "italic", "oblique": "oblique"}
 FONT_WEIGHTS = {"normal": "normal", "bold": "bold", "bolder": "bolder", "lighter": "lighter"}
 FONT_VARIANTS = {"normal": "normal", "small-caps": "small-caps"}
-# The keywords of font-variant-numeric, each with its kind: a value may not combine two of the same kind.
+# The keywords of font-variant-numeric, each with its kind. A value may not have
+# two keywords of one kind.
 NUMERIC = {"lining-nums": "figure", "oldstyle-nums": "figure", "proportional-nums": "spacing",
            "tabular-nums": "spacing", "diagonal-fractions": "fraction", "stacked-fractions": "fraction",
            "ordinal": "ordinal", "slashed-zero": "zero"}
@@ -79,21 +81,24 @@ LIST_STYLE_TYPES = {"none": "none", "disc": "disc", "circle": "circle", "square"
                     "lower-roman": "lower-roman", "upper-roman": "upper-roman"}
 BORDER_STYLES = {name: name for name in ("none", "hidden", "solid", "dotted", "dashed", "double", "groove", "ridge",
                                          "inset", "outset")}
-# CSS Backgrounds and Borders defines the named widths as 1, 3 and 5 pixels.
+# CSS Backgrounds and Borders defines the named widths as 1, 3, and 5 pixels.
 BORDER_WIDTHS = {"thin": 1000, "medium": 3000, "thick": 5000}
-# What may be a color in `border`: a hex color, a color function, or a name, which this module does not look up.
+# The possible colors in `border`: a hexadecimal color, a color function, or a
+# name. This module does not check the name.
 COLOUR = re.compile(r"#(?:[0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})|(?:rgba?|hsla?)\(.*\)|[a-z]+",
                     re.IGNORECASE | re.DOTALL | re.ASCII)
 
-# A unit: the unit it is stored as, and how many of those make one of it, as a fraction.
+# Each unit, with the unit that replaces it, and how many of that unit equal one
+# of it, as a fraction.
 UNITS = {"px": ("px", 1, 1), "em": ("em", 1, 1), "rem": ("rem", 1, 1), "%": ("%", 1, 1), "pt": ("px", 4, 3),
          "pc": ("px", 16, 1), "in": ("px", 96, 1), "cm": ("px", 9600, 254), "mm": ("px", 960, 254),
          "q": ("px", 240, 254), "ex": ("em", 1, 2), "ch": ("em", 1, 2)}
 
 
 def opacity(text: str) -> str | None:
-    """An opacity as the tool writes it: 0 for a number or a percentage that is not above zero, and 1 for any other; or
-    None if `text` is neither. An exponent does not change whether a number is zero, however large it is."""
+    """Returns an opacity as the tool writes it: 0 for a number or a percentage
+    that is not above zero, and 1 for any other. Returns None if `text` is
+    neither. An exponent does not change whether a number is zero."""
     match = re.fullmatch(r"([+-]?)([0-9]+|[0-9]*\.[0-9]+)([eE][+-]?[0-9]+)?%?", text)
     if not match:
         return None
@@ -101,7 +106,8 @@ def opacity(text: str) -> str | None:
 
 
 def length(text: str, *, negative: bool = False, number: bool = False, percent: bool = True) -> str | None:
-    """A length as the tool writes it, or None if `text` is not a length allowed here."""
+    """Returns a length as the tool writes it, or None if `text` is not a length
+    that the property allows."""
     at = 0
     below = False
     if at < len(text) and text[at] in "+-":
@@ -151,7 +157,7 @@ def length(text: str, *, negative: bool = False, number: bool = False, percent: 
 
 
 def next_piece(rest: str) -> tuple[str, str]:
-    """The next piece of a value, and what is left after it."""
+    """Returns the next piece of a value, and the text after it."""
     rest = rest.strip(SPACE)
     at = 0
     depth = 0
@@ -176,7 +182,7 @@ def next_piece(rest: str) -> tuple[str, str]:
 
 
 def family_list(text: str, most: int) -> list[str]:
-    """The names of a font-family value, each cut to `most` bytes."""
+    """Returns the names of a font-family value, each cut to `most` bytes."""
     names = []
     rest = text
     while rest:
@@ -214,17 +220,18 @@ def family_list(text: str, most: int) -> list[str]:
 
 
 def families(text: str) -> str:
-    """The names of a font-family value, as the tool writes them."""
+    """Returns the names of a font-family value, as the tool writes them."""
     return ", ".join(family_list(text, 256))
 
 
-# What a `::before` or an `::after` generates (`content`), and the marks of quotes (`quotes`).
+# The values of `content` for a `::before` or an `::after`, and of `quotes`.
 CONTENTS = {word: word for word in ("none", "normal", "open-quote", "close-quote", "no-open-quote",
                                     "no-close-quote")}
 QUOTES = {"none": "none", "auto": "auto"}
 WHITE_SPACES = {word: word for word in ("normal", "nowrap", "pre", "pre-wrap", "pre-line", "break-spaces")}
 POSITIONS = {word: word for word in ("static", "relative", "absolute", "fixed", "sticky")}
-# How letters are cased (`text-transform`): the values that change the width of characters are not read.
+# The values of `text-transform`. CssReader does not read the values that change
+# the width of characters.
 TRANSFORMS = {word: word for word in ("none", "capitalize", "uppercase", "lowercase")}
 VISIBILITIES = {word: word for word in ("visible", "hidden", "collapse")}
 FAMILY_KEYWORDS = {"serif": "serif", "ui-serif": "serif", "math": "serif", "sans-serif": "sans", "system-ui": "sans",
@@ -236,7 +243,8 @@ MOST_FAMILY_WORDS = 16
 
 
 def known_families(tool: str) -> list[tuple[str, str, bool]]:
-    """The known face names, each with its kind of face and whether it matches only as a whole word."""
+    """Returns the known face names, each with its kind of face and whether it
+    matches only a whole word."""
     result = subprocess.run([tool, "family", "--names"], capture_output=True, check=False)
     expect(result.returncode == 0, f"bn-css family --names exited with {result.returncode}: {result.stderr!r}")
     known = []
@@ -252,12 +260,14 @@ def known_families(tool: str) -> list[tuple[str, str, bool]]:
 
 
 def class_of_family(name: str, known: list[tuple[str, str, bool]]) -> tuple[str | None, str]:
-    """The kind of face that one name is, and what decided it (`keyword`, `name`); (None, `-`) if nothing does."""
+    """Returns the kind of face of one name, and how the function found it
+    (`keyword` or `name`), or (None, `-`) if it found none."""
     if name in FAMILY_KEYWORDS:
         return FAMILY_KEYWORDS[name], "keyword"
-    # Its words are the runs of Latin letters. This keeps the first MOST_FAMILY_LETTERS letters of all the
-    # words together, and records where among those letters each of the first MOST_FAMILY_WORDS words lies. A word
-    # that runs past the last letter kept is cut there.
+    # The words of the name are its runs of Latin letters. `letters` keeps the
+    # first MOST_FAMILY_LETTERS letters of all the words together, and `words`
+    # keeps the position of each of the first MOST_FAMILY_WORDS words in it. A
+    # word that extends past the last letter is cut there.
     found = re.findall(r"[a-z]+", lower(name))
     letters = "".join(found)[:MOST_FAMILY_LETTERS]
     words = []
@@ -270,7 +280,8 @@ def class_of_family(name: str, known: list[tuple[str, str, bool]]) -> tuple[str 
     def places_of(known_name: str) -> list[int]:
         return [at for at in range(len(letters)) if letters.startswith(known_name, at)]
 
-    # A known name of kind `nothing` indicates nothing about a face. It never matches, and hides any match inside it.
+    # A known name of kind `nothing` says nothing about the kind of face. It
+    # never matches, and hides any match inside it.
     nothings = [(at, at + len(known_name)) for known_name, kind, _ in known if kind == "nothing"
                 for at in places_of(known_name)]
     candidates = []
@@ -284,11 +295,12 @@ def class_of_family(name: str, known: list[tuple[str, str, bool]]) -> tuple[str 
             candidates.append((len(known_name), max(places), kind))
     if not candidates:
         return None, "-"
-    return max(candidates)[2], "name"  # The longest, and of two equally long, the later.
+    return max(candidates)[2], "name"  # The longest match, and the last of several equally long.
 
 
 def class_of_families(text: str, known: list[tuple[str, str, bool]]) -> tuple[str, str]:
-    """The kind of face that a font-family value resolves to, and what decided it."""
+    """Returns the kind of face of a font-family value, and how the function
+    found it."""
     for name in family_list(text, MOST_FAMILY_NAME):
         kind, how = class_of_family(name, known)
         if kind is not None:
@@ -304,10 +316,11 @@ def is_weight(text: str) -> str | None:
 
 
 def declare(text: str, out: list[str], known: list | None = None, faces: list[str] | None = None) -> None:
-    """One declaration: what it sets, or why it was dropped.
+    """Appends to `out` what one declaration sets, or why it was dropped.
 
-    It reports a list of font families by its names, or, if the known face names (`known`) are given, by the kind
-    of face that the list resolves to, as the cascade does. Each list that it reads is added to `faces` as written.
+    It reports a list of font families by its names. With the known face names
+    (`known`), it reports the kind of face of the list, as the cascade does. It
+    appends each list that it reads to `faces`, as written.
     """
     text = text.strip(SPACE)
     if not text:
@@ -398,7 +411,7 @@ def declare(text: str, out: list[str], known: list | None = None, faces: list[st
         size = FONT_SIZES.get(lower(size_text)) or length(size_text)
         if size is None:
             return False
-        # Spaces are allowed on either side of the slash.
+        # CSS allows spaces on either side of the slash.
         if slash < 0 and rest.strip(SPACE).startswith("/"):
             piece, rest = next_piece(rest)
             slash = 0
@@ -428,7 +441,8 @@ def declare(text: str, out: list[str], known: list | None = None, faces: list[st
         return True
 
     def list_style() -> bool:
-        # The marker's type, its position and its image, in any order: only the type is reported.
+        # The marker's type, position, and image, in any order. CssReader
+        # reports only the type.
         what = EVERYWHERE.get(lower(value))
         if what is not None:
             say("list-style-type", what)
@@ -458,8 +472,9 @@ def declare(text: str, out: list[str], known: list | None = None, faces: list[st
         return number_text(named) + "px" if named is not None else length(piece, percent=False)
 
     def border(which: tuple[str, ...]) -> bool:
-        # A width, a line style and a color, in any order, each at most once. The color is not reported. A border
-        # that leaves out the style has none, and one that leaves out the width has a medium width.
+        # A width, a line style, and a color, in any order, each at most once.
+        # CssReader does not report the color. Without a style, the border has
+        # none. Without a width, it has a medium width.
         everywhere = EVERYWHERE.get(lower(value))
         line, width = "none", number_text(BORDER_WIDTHS["medium"]) + "px"
         if everywhere:
@@ -491,8 +506,9 @@ def declare(text: str, out: list[str], known: list | None = None, faces: list[st
         return True
 
     def border_sides(kind: str) -> bool:
-        # One to four values, assigned to the sides as `margin`'s are: the top gets the first, and the bottom gets
-        # the third if there is one, or else the first.
+        # One to four values, assigned to the sides as in `margin`. The top gets
+        # the first value. The bottom gets the third, or the first if there are
+        # fewer than three.
         told_values = []
         rest = value
         while True:
@@ -520,7 +536,8 @@ def declare(text: str, out: list[str], known: list | None = None, faces: list[st
     elif prop == "font-weight":
         understood = words("font-weight", FONT_WEIGHTS, is_weight)
     elif prop == "font-variant":
-        # As CSS specifies, it also sets how figures are drawn (font-variant-numeric) to normal.
+        # CSS specifies that this property also sets font-variant-numeric to
+        # normal.
         understood = words("font-variant", FONT_VARIANTS)
         if understood:
             say("font-variant-numeric", EVERYWHERE.get(lower(value), "normal"))
@@ -587,7 +604,7 @@ def declare(text: str, out: list[str], known: list | None = None, faces: list[st
     elif prop in ("border-top-width", "border-bottom-width"):
         understood = words(prop, {}, border_width)
     elif prop == "quotes":
-        # The marks that a book lists itself are not read.
+        # CssReader does not read the marks that a book lists.
         understood = words("quotes", QUOTES)
     elif prop == "white-space":
         understood = words("white-space", WHITE_SPACES)
@@ -604,7 +621,8 @@ def declare(text: str, out: list[str], known: list | None = None, faces: list[st
     elif prop == "opacity":
         understood = words("opacity", {}, opacity)
     elif prop == "content":
-        # An empty string generates no more than `none` does; any other string is not read.
+        # An empty string generates nothing, as `none` does. CssReader does not
+        # read any other string.
         if value in ('""', "''"):
             say("content", "none")
             understood = True
@@ -618,16 +636,17 @@ def declare(text: str, out: list[str], known: list | None = None, faces: list[st
         out.extend(told)
 
 
-COMMENT = "\0"  # Where a comment was: a byte that no attribute of a document can hold.
+COMMENT = "\0"  # Replaces a comment. No attribute of a document can hold this byte.
 
 
 def without_comments(source: str) -> str:
-    """The text of a `style` attribute with COMMENT in place of each comment. A comment opens neither inside quotes nor
-    just after a backslash, and one that nothing closes runs to the end."""
+    """Returns the text of a `style` attribute with COMMENT in place of each
+    comment. A comment cannot begin inside quotes or directly after a backslash.
+    A comment that is not closed extends to the end."""
     out = ""
     at = 0
     quote = ""
-    literal = -1  # The place just after a backslash.
+    literal = -1  # The position after a backslash.
     while at < len(source):
         ch = source[at]
         if not quote and at != literal and source.startswith("/*", at):
@@ -650,13 +669,14 @@ def without_comments(source: str) -> str:
 
 
 def read_style(text: bytes, known: list | None = None) -> list[bytes]:
-    """What `bn-css style` prints for a `style` attribute; with `known`, it gives a list of families
-    as its kind of face."""
+    """Returns the lines that `bn-css style` prints for a `style` attribute.
+    With `known`, it reports a list of families as its kind of face."""
     out: list[str] = []
     source = without_comments(text.decode("latin-1"))
 
     def end_declaration(piece: str) -> None:
-        # Only a declaration that a comment interrupted has a limit: the reader has to join its parts.
+        # Only a declaration with a comment inside it has a length limit,
+        # because CssReader must join its parts.
         whole = piece.replace(COMMENT, "")
         if whole != piece and len(whole) > MAX_DECLARATION:
             out.append("X too long: " + whole[:MAX_DECLARATION].strip(SPACE)[:MOST_DROPPED_TEXT])
@@ -688,7 +708,8 @@ def read_style(text: bytes, known: list | None = None) -> list[bytes]:
 
 
 def take_escape(text: list[str], at: int, out: int) -> tuple[int, int]:
-    """Decodes the escape whose backslash is just before `at`, writing it at `out`; returns both new positions."""
+    """Decodes the escape whose backslash is just before `at`, and writes the
+    result at `out`. Returns both new positions."""
     if text[at] not in "0123456789abcdefABCDEF":
         text[out] = text[at]
         return at + 1, out + 1
@@ -708,7 +729,8 @@ def take_escape(text: list[str], at: int, out: int) -> tuple[int, int]:
 
 
 def take_name(text: list[str], at: int) -> tuple[str, int]:
-    """The name at `at`, with its escapes decoded in place, and where it ends."""
+    """Returns the name at `at` and its end. Decodes the name's escapes in
+    place."""
     start = at
     out = at
     first = at
@@ -730,7 +752,8 @@ def take_name(text: list[str], at: int) -> tuple[str, int]:
 
 
 def take_string(text: list[str], at: int) -> tuple[str | None, int]:
-    """A string whose opening quote is at `at`, without its quotes and backslashes; None if it is not closed."""
+    """Returns the string whose opening quote is at `at`, without its quotes and
+    backslashes, and its end. Returns None for a string that is not closed."""
     quote = text[at]
     at += 1
     start = out = at
@@ -757,8 +780,9 @@ ASKINGS = {"~": "~=", "|": "|=", "^": "^=", "$": "$=", "*": "*="}
 
 
 def take_attribute(text: list[str], at: int) -> tuple[str | None, int, tuple | None]:
-    """The attribute test in the brackets that open at `at`, as the tool writes it, or None if they hold no valid
-    test; where the brackets end; and the same test as (name, sign, value, any prefix, any case)."""
+    """Reads the attribute test in the brackets that open at `at`. Returns the
+    test as the tool writes it, or None if it is not valid, the end of the
+    brackets, and the test as (name, sign, value, any prefix, any case)."""
 
     def spaces(at: int) -> int:
         while at < len(text) and text[at] in SPACE:
@@ -789,9 +813,9 @@ def take_attribute(text: list[str], at: int) -> tuple[str | None, int, tuple | N
         name += ":" + local
 
     def named() -> str:
-        # Once the rest is known to be valid, this writes the lowercased name
-        # back where it stood, as the CSS reader leaves it. A test that is
-        # dropped is reported as it was written.
+        # Writes the lowercase name back into `text`, as CssReader does, after
+        # the rest of the test proves valid. The tool reports a dropped test as
+        # the book wrote it.
         text[name_start:name_start + len(name)] = list(lower(name))
         return "[" + ("*|" if any_prefix else "") + lower(name)
 
@@ -852,12 +876,15 @@ def skip_brackets(text: list[str], at: int) -> int:
 
 
 def read_selector(piece: str, out: list[str], shapes: list | None = None) -> bool:
-    """One selector: its line, or why it was dropped. False if it was.
+    """Appends to `out` the line of one selector, or why it was dropped. Returns
+    False if it was dropped.
 
-    If `shapes` is given, a selector that is read is also added to it, as what the selector matches: its parts
-    from the outermost, each as (its combinator with the part before, element, id, classes, attribute tests,
-    whether it has to be the first in its parent),
-    its pseudo-element ("", "first-letter", "before" or "after"), and its rank."""
+    If `shapes` is given, the function also appends to it what the selector
+    matches: its parts from the outermost, its pseudo-element ("",
+    "first-letter", "before", or "after"), and its rank. Each part is (its
+    combinator with the previous part, element, id, classes, attribute tests,
+    whether it must be the first child of its parent).
+    """
     text = list(piece.strip(SPACE))
 
     def drop(kind: str, what: str | None = None) -> bool:
@@ -970,7 +997,7 @@ def read_selector(piece: str, out: list[str], shapes: list | None = None) -> boo
                 pseudo = name
                 elements += 1
             elif not is_element and name == "link":
-                # A link is an element that has an `href`.
+                # CssReader reads `:link` as `[href]`.
                 if not link:
                     if attribute_total == MAX_ATTRIBUTES:
                         return drop("selector")
@@ -1080,13 +1107,15 @@ ESCAPES = str.maketrans({"\\": "\\\\", "\n": "\\n", "\t": "\\t", "\r": "\\r"})
 
 def read_css(data: bytes, rules: list | None = None, known: list | None = None,
              faces: list[str] | None = None) -> list[bytes]:
-    """What `bn-css rules` prints for a sheet, a line to an item.
+    """Returns the lines that `bn-css rules` prints for a sheet.
 
-    If `rules` is given, each rule that is reported is also added to it: its selectors as read_selector() records
-    them, and its declarations as (property, value, whether important), with the value as printed."""
+    If `rules` is given, the function also appends each reported rule to it: its
+    selectors as read_selector() records them, and its declarations as
+    (property, value, whether important), with the value as printed.
+    """
     source = data.decode("latin-1")
-    # First, the sheet without its comments, with each character marked
-    # with whether it is literal: inside quotes, or after a backslash.
+    # The sheet without its comments. Each character has a flag that is True if
+    # the character is literal: inside quotes, or after a backslash.
     plain: list[tuple[str, bool]] = []
     quote = ""
     escaped = False
@@ -1131,7 +1160,7 @@ def read_css(data: bytes, rules: list | None = None, known: list | None = None,
                     return
 
     def read_block() -> None:
-        """The declarations of a rule, up to the brace that closes it."""
+        """Reads the declarations of a rule, up to its closing brace."""
         nonlocal at
         text: list[str] = []
         too_long = False
@@ -1173,7 +1202,7 @@ def read_css(data: bytes, rules: list | None = None, known: list | None = None,
         out.append("}")
 
     while at < end:
-        # What comes before a block, or an at-rule up to its semicolon.
+        # Reads the text before a block, or an at-rule up to its semicolon.
         text: list[str] = []
         too_long = False
         parens = 0
@@ -1206,7 +1235,8 @@ def read_css(data: bytes, rules: list | None = None, known: list | None = None,
                 too_long = True
         prelude = unwrapped("".join(text))
         if block is None:
-            # The sheet ended. An at-rule that runs to the end of the sheet is complete.
+            # The sheet ended. An at-rule that extends to the end of the sheet
+            # is complete.
             if not prelude.startswith("@"):
                 break
             block = False

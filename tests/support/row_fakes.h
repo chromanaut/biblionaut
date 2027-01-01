@@ -10,8 +10,8 @@
 
 namespace bn::test {
 
-// A sink that keeps the rows a reader gives it. It expects the rows in order,
-// and each one as wide as the test set `width`.
+// A sink that stores the rows that a reader passes it. It expects them in
+// order, each `width` pixels wide.
 class OrderedRows final : public draw::RowSink {
  public:
   void Row(std::uint32_t y, std::span<const std::uint8_t> gray) noexcept override {

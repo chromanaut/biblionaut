@@ -13,10 +13,13 @@ namespace viewer {
 struct Fixture;
 }
 
-// One resume through its first glyph resolution, including pager lookahead.
+// The text that the pager offers to the trial measure (ReaderMeasure) after one
+// restart, up to the first resolution of a page's glyphs. It includes
+// paragraphs that the pager lays out ahead of the page.
 struct Restart {
   using Reason = font_tool::ReaderMeasure::Eligibility;
-  // An offer is a paragraph's only text item, so its text identifies it.
+  // The reason for each offered text. An offer is the only text item of its
+  // paragraph, so its text identifies the paragraph.
   std::map<std::string, Reason, std::less<>> offered;
   std::string eligibleText;
   void Record(Reason reason, std::string_view text);

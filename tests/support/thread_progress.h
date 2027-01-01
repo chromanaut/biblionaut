@@ -7,20 +7,18 @@
 namespace bn::test {
 
 // Counts the passes that one thread makes through its loop, so that other
-// threads can wait for it to make progress. A test needs this when it
-// checks what one thread saw while the others worked. CTest runs tests side
-// by side, and a busy computer can run the other threads' whole share of
-// the work before it runs the watching thread at all. The count is a
-// relaxed atomic, which orders no memory access, so ThreadSanitizer sees
-// the same orderings that it sees without it.
+// threads can wait for its progress. A test needs this if it checks what one
+// thread saw while the others worked: on a busy computer, the other threads may
+// otherwise finish before the watching thread runs at all. The count is a
+// relaxed atomic, which adds no ordering between threads, so it hides no race
+// from ThreadSanitizer.
 class Progress {
  public:
   // The watched thread calls this after each pass.
   void Passed() noexcept { passes_.fetch_add(1, std::memory_order_relaxed); }
 
-  // Waits until the watched thread has made a whole pass that began after
-  // this call began. The watched thread must keep making passes while any
-  // thread waits.
+  // Waits until the watched thread makes a whole pass that began after this
+  // call. The watched thread must keep making passes while any thread waits.
   void WaitForAPass() const noexcept {
     const std::uint64_t seen = passes_.load(std::memory_order_relaxed);
     // The pass in progress may have begun before the call, so the next one

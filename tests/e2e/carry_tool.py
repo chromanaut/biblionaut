@@ -1,28 +1,18 @@
 #!/usr/bin/env python3
-"""End-to-end check of how `bn-bundle import` cuts a paragraph longer than a block may be, run by CTest.
+"""End-to-end test of how `bn-bundle import` divides a paragraph that is longer
+than a block may be.
 
-A block holds at most a fixed number of characters (kSegmentMostBlockCharacters), and the importer continues a
-longer paragraph in the blocks after it (docs/chapter-import.md, "Paragraphs longer than a block"). This test makes
-a book whose chapter has paragraphs longer than that limit, of every kind that the rules cover: prose with
-sentences, prose with none, Chinese with no space, Chinese with no stop, text whose white space is as written with
-line ends and without, lines ended by `br`, lines ended by line feeds that `white-space: pre-line` keeps, a
-paragraph with a link and an id where it would be cut, one with a link longer than the stretch within kCarryNear of
-the limit, and one in a table cell; and short paragraphs among them. It
-has `bn-bundle` make the bundle and import the chapter, reads the segment with reference/segment.py's reading of the
-format, and checks what it finds against what the rules promise, using the document's own text and none of the
-importer's code:
+A block holds at most kSegmentMostBlockCharacters characters, and the importer
+continues a longer paragraph in further blocks (docs/chapter-import.md,
+"Paragraphs longer than a block"). This test imports a chapter with long
+paragraphs of every kind that the rules cover, and reads the segment with
+reference/segment.py.
 
-  - no block has more characters than the limit, and only a block that ends with a line end reaches the limit;
-  - a paragraph is a block followed by the blocks marked as continuing it, each after a block whose end recorded
-    that; and their text, with the space that a cut at a space drops put back, is the paragraph's text;
-  - a block that continues another has none of what only a paragraph's first block has, and one in a cell is in that
-    cell, with its row beginning as far back as the row's other blocks do;
-  - each cut is at the first place that the rules allow: after a line end or the end of a sentence once the block is
-    within kCarryNear of the limit, at a space once it is within kCarrySoon, and where there is none of those,
-    between two characters, leaving the block room for no more than a line end; a cut is never inside a character,
-    and a position inside a link, or where an id was placed since the last text, is not a place to cut;
-  - an id is where its element is in the paragraph's text, and not at a block's end; and a link's text is whole in
-    one block, except where a cut had to fall inside the link, and then the link ends with the block.
+The test then checks the blocks against the rules, which it applies to the text
+of the document without any of the importer's code. The blocks must together
+hold the paragraph's text. Each cut must be at the first place that the rules
+allow. Every id and link must keep its place in the text, and only a paragraph's
+first block may have the styles that belong to its start.
 
 usage: carry_tool.py BN_BUNDLE WORK_DIR
 """
@@ -47,7 +37,8 @@ REPOSITORY = Path(__file__).resolve().parent.parent.parent
 
 
 def declared(header: str, name: str) -> int:
-    """The value that a header of the repository declares for a constant: the rules as they stand."""
+    """Returns the value of a constant that a header of the repository declares,
+    so that the test uses the current limits."""
     match = re.search(r"\b" + name + r"\s*=\s*(\d+)\s*;", (REPOSITORY / header).read_text())
     expect(match is not None, f"{header} declares no {name}")
     return int(match.group(1))
@@ -56,7 +47,7 @@ def declared(header: str, name: str) -> int:
 MOST = declared("epub/include/epub/segment.h", "kSegmentMostBlockCharacters")
 NEAR = declared("epub/include/epub/chapter_import.h", "kCarryNear")
 SOON = declared("epub/include/epub/chapter_import.h", "kCarrySoon")
-CARRIES_ON = 0x80  # The breaking bit that marks a block as continuing the block before it.
+CARRIES_ON = 0x80  # The bit of `breaking` that marks a block as continuing the previous block.
 PAGE_BEFORE, DROPPED, KEPT_WITH_PREVIOUS = 0x01, 0x300, 0x800
 
 STOPS = ".!?…"
@@ -67,11 +58,13 @@ WORDS = ["lamp", "harbour", "quay", "evening", "went", "on", "with", "its", "and
 HAN = [chr(code) for code in range(0x4E00, 0x4E00 + 300)]
 
 
-# ---- The paragraphs, each as markup in the document and as text ----
+# ---- The paragraphs, each as markup and as text ----
 
 class Paragraph:
-    """A paragraph of the document: its markup, the text that the markup produces, where its links and its ids are
-    in the text, whether its white space is as written, and whether only its line ends are."""
+    """A paragraph of the document: its markup, the text that the markup
+    produces, and the positions of its links and ids in that text. `written` is
+    whether it keeps its white space as written, and `line_ends` whether it
+    keeps only its line ends."""
 
     def __init__(self, written: bool = False, cell: bool = False, line_ends: bool = False) -> None:
         self.markup = ""
@@ -94,7 +87,8 @@ class Paragraph:
         return self
 
     def mark(self, name: str, text: str) -> Paragraph:
-        # Before white space that has not yet been collapsed to a space.
+        # An id after a space belongs before the space, which the importer has
+        # not written yet.
         self.ids[name] = len(self.text.encode()) - (1 if not self.written and self.text.endswith(" ") else 0)
         self.add_markup(f"<span id='{name}'>", text, "</span>")
         return self
@@ -119,8 +113,9 @@ class Paragraph:
 
 
 def sentences(rng: random.Random, size: int, stops: bool = True) -> str:
-    """Prose of at least `size` bytes: sentences of a few words to many, some with a closing quotation mark after
-    the stop; or, without `stops`, words and no stop at all."""
+    """Returns prose of at least `size` bytes, in sentences of various lengths.
+    Some sentences end with a quotation mark after the stop. Without `stops`,
+    the prose has no stop."""
     out: list[str] = []
     length = 0
     while length < size:
@@ -135,8 +130,9 @@ def sentences(rng: random.Random, size: int, stops: bool = True) -> str:
 
 
 def chinese(rng: random.Random, size: int, stops: bool = True) -> str:
-    """Chinese of at least `size` bytes, with no space: sentences ending in one of its stops, sometimes followed by
-    a closing quotation mark; or, without `stops`, characters and nothing else."""
+    """Returns Chinese of at least `size` bytes, without spaces. Some sentences
+    end with a quotation mark after the stop. Without `stops`, the text has no
+    stop."""
     out = ""
     while len(out.encode()) < size:
         out += "".join(rng.choice(HAN) for _ in range(rng.randrange(4, 50)))
@@ -166,14 +162,15 @@ def made_paragraphs(rng: random.Random) -> list[Paragraph]:
     for line in range(900):
         kept.add(("\n" if line else "") + " ".join(rng.choice(WORDS) for _ in range(rng.randrange(1, 8))))
     paragraphs.append(kept)
-    # A link whose full stops are the first within kCarryNear of the limit, and an id after the next one.
+    # A link whose full stops are the first within kCarryNear of the limit, and
+    # an id directly after the link.
     near = Paragraph().add(sentences(rng, MOST - NEAR - 200, stops=False) + " ")
     while len(near.text.encode()) + 7 < MOST - NEAR:
         near.add("x ")
     near.link("Linked. Text. On.").add(" ").mark("mark", "Marked.").add(" " + sentences(rng, 2 * MOST))
     paragraphs.append(near)
-    # A link that extends past the stretch within kCarryNear of the limit: no other place will do, so the cut falls
-    # inside it and the link ends with its block.
+    # A link that covers every place where the rules would allow a cut. The cut
+    # must therefore be inside the link, which ends with its block.
     paragraphs.append(Paragraph().add(sentences(rng, MOST - NEAR - 300) + " ")
                       .link(sentences(rng, NEAR + 600, stops=False)).add(" " + sentences(rng, MOST)))
     paragraphs.append(Paragraph(cell=True).add(sentences(rng, 3 * MOST)))
@@ -206,24 +203,27 @@ def run_bundle(*command: object) -> None:
     expect(result.returncode == 0, f"{command[1:3]} exited with {result.returncode}: {result.stderr[-300:]!r}")
 
 
-# ---- What the rules promise ----
+# ---- The rules ----
 
 def ends_sentence(before: bytes, wide: bool) -> bool:
-    """Whether text ends with a stop and any closing marks after it: a full stop, a question mark, an exclamation
-    mark or an ellipsis, or, with `wide`, a Chinese or Japanese stop."""
+    """Returns whether text ends with a stop and any closing marks after it. The
+    stop is a period, a question mark, an exclamation mark, or an ellipsis, or
+    with `wide`, a Chinese or Japanese stop."""
     text = before[-64:].decode("utf-8", "ignore").rstrip(CLOSERS)
     return text != "" and text[-1] in (WIDE_STOPS if wide else STOPS)
 
 
 def places(text: bytes, written: bool, start: int, excluded) -> list[tuple[int, str]]:
-    """The places where the rules allow a block that begins `start` bytes into a paragraph's text to be cut: how
-    many bytes of the paragraph the block would then hold, and the kind of each place. `excluded(at)` returns
-    whether a link is open at that byte of the paragraph or an id was placed there."""
+    """Returns the places where the rules allow a cut in a block that begins
+    `start` bytes into a paragraph's text. Each place is the number of bytes
+    that the block would hold, and the kind of the place. `excluded(at)` returns
+    whether that byte is inside a link or has an id."""
     found: list[tuple[int, str]] = []
     for at in range(start + 1, min(len(text), start + MOST + 1)):
         held = at - start
         after = text[at:at + 1]
-        # Only a line end may occupy a block's last character, and no place is inside a character.
+        # Only a line end may fill the last byte of a full block, and a cut may
+        # not divide a character.
         if excluded(at) or (held == MOST and text[at - 1:at] != b"\n") or (after[0] & 0xC0) == 0x80:
             continue
         before = text[max(start, at - 64):at]
@@ -243,13 +243,13 @@ def check_paragraph(number: int, paragraph: Paragraph, blocks: list[dict], first
                     counts: dict) -> None:
     what = f"paragraph {number}"
     text = paragraph.text.encode()
-    starts = []  # Where each block's text begins in the paragraph's.
+    starts = []  # The position of each block's text in the paragraph's text.
     at = 0
     for index, block in enumerate(blocks):
         here = f"{what}, block {first + index}"
         mine = b"".join(item[1] for item in block["items"] if item[0] == "text")
-        mine.decode()  # Whole characters, or this raises.
-        # A block leaves room for a line end after its text: only a line end occupies its last character.
+        mine.decode()  # Raises an exception if the block ends inside a character.
+        # The importer reserves a block's last character for a line end.
         expect(block["characters"] <= (MOST if mine.endswith(b"\n") else MOST - 1),
                f"{here}: the block holds {block['characters']} characters, more than it may")
         expect(text[at:at + len(mine)] == mine, f"{here}: the block's text differs from the paragraph's from "
@@ -257,7 +257,8 @@ def check_paragraph(number: int, paragraph: Paragraph, blocks: list[dict], first
         starts.append(at)
         at += len(mine)
         if index + 1 < len(blocks):
-            # The space that a cut at a space drops, except where white space is as written.
+            # The importer drops the space at a cut, unless the paragraph keeps
+            # its white space as written.
             if not paragraph.written and text[at:at + 1] == b" ":
                 at += 1
                 expect(not mine.endswith(b" "), f"{here}: the block ends with a space")
@@ -275,15 +276,15 @@ def check_paragraph(number: int, paragraph: Paragraph, blocks: list[dict], first
                    f"rules allow is after {allowed[0][0]}, of the kind {allowed[0][1]}")
             counts[allowed[0][1]] = counts.get(allowed[0][1], 0) + 1
         else:
-            # Between two characters: the next character would not have fitted, because a block keeps its last
-            # character for a line end.
+            # The rules allow no place, so the cut is between two characters.
+            # The next character must not fit, because the last character of a
+            # block is only for a line end.
             following = text[start + held:].decode("utf-8")[:1]
             room = MOST if following == "\n" else MOST - 1
             expect(held + len(following.encode()) > room, f"{here}: the importer cuts between characters at {held}, "
                    f"where the next character would have fitted and the rules allow no place")
             counts["between characters"] = counts.get("between characters", 0) + 1
 
-    # Ids where their elements are, and none at a block's end.
     for name, block, into in ids:
         if name.decode() in paragraph.ids and first <= block < first + len(blocks):
             index = block - first
@@ -291,8 +292,8 @@ def check_paragraph(number: int, paragraph: Paragraph, blocks: list[dict], first
                    f"{what}: id {name!r} is {into} into block {block}, which is not where its element is")
             expect(into < blocks[index]["characters"], f"{what}: id {name!r} is at the end of block {block}")
             counts["ids"] = counts.get("ids", 0) + 1
-    # Each link is whole in one block; where a cut fell inside a link, the link runs as far as the cut, and none of
-    # the rest is a link.
+    # Each link must be whole in one block. If a cut is inside the link, the
+    # link ends at the cut, and the rest of its text is not a link.
     links = []
     for block in blocks:
         inside = None
@@ -357,7 +358,7 @@ def main() -> int:
         data = bundle.read_bytes()
         chapter = read_segment(data, record_of(data, 0))
         blocks = chapter["blocks"]
-        # The cell beside the cell that is cut is a separate paragraph.
+        # The cell beside the long one is a separate paragraph.
         expected = [paragraph for given in paragraphs
                     for paragraph in ([given, Paragraph().add("Beside.")] if given.cell else [given])]
         counts: dict = {}

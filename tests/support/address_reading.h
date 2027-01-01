@@ -7,21 +7,19 @@
 #include <string_view>
 #include <vector>
 
-// A second implementation, for the paragraph setter's tests, of how the
-// setter recognizes an address on the web or for e-mail (the rules are in
-// layout/paragraph_setter.h). It takes a word apart with the standard
-// library's search functions and splits it into its labels, and shares
-// nothing with the setter's single pass over the word's bytes.
+// Recognizes web and e-mail addresses a second way, for the tests of the
+// paragraph setter, by the rules in docs/paragraph-setter.md (Addresses). This
+// code splits a word into labels with the standard library's search functions,
+// and shares no code with the setter, which scans the word's bytes once.
 
 namespace bn::test {
 
 inline bool IsAsciiLetter(char ch) { return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z'); }
 inline bool IsAsciiLetterOrFigure(char ch) { return IsAsciiLetter(ch) || (ch >= '0' && ch <= '9'); }
 
-// Whether `name` is a domain name: labels of letters, digits and hyphens
-// with a dot between each two, where the next-to-last label has two bytes
-// or more and the last label has two to six letters, all lowercase or all
-// uppercase.
+// Returns whether `name` is a domain name: labels of letters, digits, and
+// hyphens, separated by dots. The next-to-last label has at least two bytes.
+// The last label has two to six letters, all lowercase or all uppercase.
 inline bool IsDomainName(std::string_view name) {
   std::vector<std::string> labels(1);
   for (const char ch : name) {
@@ -45,7 +43,7 @@ inline bool IsDomainName(std::string_view name) {
   return last.size() >= 2 && last.size() <= 6 && (small || capitals);
 }
 
-// `word` without the brackets and quotation marks that open it.
+// Returns `word` without the brackets and quotation marks that open it.
 inline std::string_view WithoutOpenings(std::string_view word) {
   const std::array<std::string_view, 8> openings = {
       "(", "[", "<", "\"", "'", "\xC2\xAB", "\xE2\x80\x98", "\xE2\x80\x9C",
@@ -62,8 +60,8 @@ inline std::string_view WithoutOpenings(std::string_view word) {
   return word;
 }
 
-// `word` without the punctuation that ends it: what closes a bracket or a
-// quotation, or ends a sentence.
+// Returns `word` without the punctuation that ends it, which closes a bracket,
+// a quotation, or a sentence.
 inline std::string_view WithoutClosings(std::string_view word) {
   const std::array<std::string_view, 15> closings = {
       ".", ",", ";", ":", "!", "?", ")", "]", "}", ">", "\"", "'", "\xE2\x80\x99", "\xE2\x80\x9D", "\xC2\xBB",
@@ -80,7 +78,7 @@ inline std::string_view WithoutClosings(std::string_view word) {
   return word;
 }
 
-// Whether the setter treats `word`, the bytes between two spaces, as an
+// Returns whether the setter treats `word`, the bytes between two spaces, as an
 // address.
 inline bool IsAddress(std::string_view word) {
   // "://" with a letter before it, anywhere.
@@ -131,13 +129,16 @@ inline bool IsAddress(std::string_view word) {
   return IsDomainName(name);
 }
 
-// The places where a line may end inside `word`, an address, under the
-// Chicago Manual of Style's rule for breaking one, in order, each given as
-// the number of bytes of the word before it. A line may end after a colon
-// but not inside "://", and after a double slash. It may end before a
-// single slash or any of . - _ ~ ? # % , @ when more of the address
-// follows, and before or after = and &. Every place has part of the address
-// on both sides.
+// Returns the positions where a line may end inside `word`, an address, in
+// order. Each position is the number of bytes of the word before it, and has
+// part of the address on both sides. These are the Chicago Manual of Style's
+// rules:
+//
+//   - A line may end after a colon, except inside "://", and after a double
+//     slash.
+//   - It may end before a single slash or any of . - _ ~ ? # % , @ if more of
+//     the address follows.
+//   - It may end before or after = and &.
 inline std::vector<std::size_t> AddressBreaks(std::string_view word) {
   const std::size_t start = word.size() - WithoutOpenings(word).size();
   const std::size_t end = WithoutClosings(word).size();

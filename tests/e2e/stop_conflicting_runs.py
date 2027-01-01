@@ -1,21 +1,15 @@
 #!/usr/bin/env python3
-"""End-to-end check of tools/stop-conflicting-runs.py, run by CTest.
+"""Tests tools/stop-conflicting-runs.py. CTest runs it.
 
-tools/stop-conflicting-runs.py cancels the unfinished runs of each open pull
-request that conflicts with main. This test gives it a made-up repository
-in place of GitHub, and checks what the script promises:
+The script cancels the unfinished runs of each open pull request that conflicts
+with main. The test replaces GitHub with a simulated repository that gives
+prepared answers, and checks which runs the script cancels, how often it asks
+and waits, and what it prints.
 
-  - it cancels every unfinished run of a pull request that conflicts, and
-    no run that has finished;
-  - it cancels no run of a pull request that merges cleanly;
-  - it asks again about a pull request that GitHub has not answered, and
-    about one whose test merge is with an older main, until GitHub answers
-    for main's newest commit;
-  - it leaves alone a pull request that GitHub has not answered in all its
-    rounds, and waits only between rounds that it needs;
-  - it reports a run that finished before GitHub could cancel it;
-  - with --dry-run, it cancels nothing;
-  - without a token, it refuses to run.
+GitHub may not have decided yet whether a pull request conflicts, or may report
+that it merges cleanly with an older main. The script must then ask again, and
+leave the pull request's runs alone if it never gets an answer for the newest
+main.
 
   stop_conflicting_runs.py TOOLS_FOLDER
 """
@@ -33,8 +27,9 @@ OLD = "main-old"
 
 
 class Made:
-    """A repository whose pull requests answer from lists: each question
-    takes the next answer, and the last answer repeats."""
+    """A repository that answers questions about a pull request from a list, in
+    order, and repeats the last answer.
+    """
 
     def __init__(self, module, pulls: dict[int, list[tuple]], runs: dict[str, list], finished_late: set[int]) -> None:
         self.module = module

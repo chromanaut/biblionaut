@@ -1,33 +1,20 @@
 #!/usr/bin/env python3
-"""End-to-end check of the chapters `bn-bundle` writes and reads, run by CTest.
+"""End-to-end test of how `bn-bundle` writes and reads the segments of chapters
+(epub/segment.h).
 
-A book's bundle holds each chapter of the book as a segment
-(epub/segment.h). `bn-bundle write-chapter` writes a segment from text,
-with the code the firmware writes segments with; `bn-bundle chapter`
-and `bn-bundle find` read a segment with the code the firmware reads
-segments with. This script uses a second writer and a second reader,
-written from the format and sharing none of that code
-(reference/segment.py). It makes up chapters, and checks the work of each
+`bn-bundle write-chapter` writes a segment from text, and `bn-bundle chapter`
+and `bn-bundle find` read one, all with the firmware's code.
+reference/segment.py has a second writer and a second reader, written from the
+format without any of that code. The test generates chapters, and checks each
 side with the other:
 
-  - this script reads what the tool writes: every block, with its
-    style, its items and its characters; every id, both in its block and
-    at the place where the chapter gave it; the index's record of each
-    block; the pictures' sizes and the languages; and every checksum, of
-    each block, each page and the directory. What it reads is the
-    chapter that the text described. The chapter's record in the bundle
-    agrees with what this script computes: its blocks, its characters,
-    its text by class of font family, and the rows of characters it
-    uses. Its page of characters holds the characters its text uses,
-    except those of any row met after the 120th, which are left out and
-    counted, and `bn-bundle chapter` prints them;
-  - the tool reads what this script writes: `bn-bundle chapter` prints
-    the chapter that the text described, line for line, and `bn-bundle
-    find` reports where each block, count of characters, place in the
-    source and id is, as this script computes it;
-  - the tool writes what it prints of a chapter back as the same
-    chapter;
-  - the tool reports a segment with a byte changed as damaged.
+  - the script reads what the tool wrote, with every checksum and the
+    chapter's record in the bundle, and must get the chapter back;
+  - the tool reads what the script wrote, and must print the same chapter and
+    find each place where the script computes it.
+
+The tool must also write a chapter back from its own output, and report a
+segment with a changed byte as damaged.
 
 usage: segment_tool.py BN_BUNDLE WORK_DIR
 """
@@ -52,7 +39,7 @@ WORDS = ["the ", "quick ", "brown ", "fox ", "café ", "naïve ", "— ", "漢�
          "jumps ", "αβγ ", "over ", "back\\slash ", "a\ttab "]
 
 
-# ---- A made-up chapter, in the form that reference/segment.py describes ----
+# ---- A generated chapter, in the form that reference/segment.py describes ----
 
 def words(rng: random.Random, size: int) -> bytes:
     text = ""
@@ -66,7 +53,7 @@ def length(rng: random.Random) -> tuple:
 
 
 def style_of(rng: random.Random) -> dict:
-    """Some of the fields a block may have, each with values chosen at random."""
+    """Returns some of the fields that a block may have, with random values."""
     style = {}
     if rng.random() < 0.4:
         return style
@@ -80,9 +67,10 @@ def style_of(rng: random.Random) -> dict:
                 values = (rng.choice([0, 1200, 1500]),) + length(rng)
             elif name == "marker":
                 values = (rng.randrange(10), rng.randrange(1 << 32))
-                # The outer markers come from a generator of their own, seeded from the marker's values, so that
-                # every value drawn after them is the one it would be without them, and the chapters that other
-                # tests generate keep the cases they were written to have.
+                # A separate generator, seeded from the marker's values, draws
+                # the outer markers. The values that `rng` draws later therefore
+                # do not depend on them, and the chapters that other tests
+                # generate keep their cases.
                 own = random.Random((values[0] << 32) | values[1])
                 for _ in range(own.randrange(MOST_OUTER_MARKERS + 1)):
                     values += (own.randrange(10), own.randrange(1 << 32)) + length(own)
@@ -105,10 +93,14 @@ def style_of(rng: random.Random) -> dict:
 
 
 def with_starts(chapter: dict) -> dict:
-    """Returns the chapter with each block in a cell recording how far back its row and its table begin, as the
-    importer records it, and with no other block recording it. A row is a run of consecutive blocks in the same row
-    of the same table, a table that is in no cell; a block in a table inside a cell belongs to the row it is in. A
-    table is a run of consecutive rows. A block in no cell ends both."""
+    """Returns the chapter with the `starts` field set as the importer sets it:
+    each block in a cell records how far back its row and its table begin, and
+    no other block has the field.
+
+    A row is a run of consecutive blocks in the same row of the same outermost
+    table, and includes the blocks of a table inside one of its cells. A table
+    is a run of consecutive rows. A block outside any cell ends both.
+    """
     things = chapter["things"]
     number = 0
     open_row, key, row_first, table_first, first_row = False, None, 0, 0, 0
@@ -129,7 +121,8 @@ def with_starts(chapter: dict) -> dict:
                 row_first = number
             if depth == 1:
                 key = (table, row)
-            # A block after the table's first row records how far the first row's cells of the outermost table reach.
+            # A block after the table's first row records the number of columns
+            # in the first row of the outermost table.
             if row_first == table_first and depth == 1:
                 first_row = max(first_row, style["table"][0][2] + max(style["table"][0][4], 1))
             columns = 0 if row_first == table_first else min(first_row, 255)
@@ -140,9 +133,9 @@ def with_starts(chapter: dict) -> dict:
 
 
 def with_tables(chapter: dict, seed: int) -> dict:
-    """Returns the chapter with runs of its blocks turned into the cells of tables, in rows of two to eighteen cells
-    (now and then a cell that spans two columns, or a block one table deeper), and with its blocks then marked as the
-    importer marks them."""
+    """Returns the chapter with runs of its blocks as the cells of tables. The
+    rows have from two to eighteen cells. A few cells span two columns, and a
+    few blocks are in a table inside a cell."""
     rng = random.Random(seed)
     table = left = row = column = across = 0
     for index, thing in enumerate(chapter["things"]):
@@ -165,10 +158,11 @@ def with_tables(chapter: dict, seed: int) -> dict:
 
 
 def make_chapter(seed: int, blocks: int, languages: list[bytes], long_text: bool) -> dict:
-    """Makes a chapter of `blocks` blocks, the same for the same seed, in the form that bn-bundle prints: an id comes
-    between two blocks or after text or a picture, and text never follows text directly."""
+    """Returns a chapter of `blocks` blocks, which depends only on the
+    arguments. It has the form that bn-bundle prints: an id comes between two
+    blocks, or after text or a picture, and text never directly follows text."""
     rng = random.Random(seed)
-    spacings = random.Random(seed)  # Draws the letter spacing, so that the rest of the chapter does not depend on it.
+    spacings = random.Random(seed)  # Draws only the letter spacing, so that the other values do not depend on it.
     things: list[tuple] = []
     shown: set[int] = set()
     source = 40
@@ -199,7 +193,9 @@ def make_chapter(seed: int, blocks: int, languages: list[bytes], long_text: bool
             shown.add(number)
             things.append(("picture", number, 0, length(rng), length(rng), words(rng, rng.randrange(100))))
         elif kind != 5:
-            room = MOST_BLOCK - 256  # Leaves room for the pictures, and for what words() adds past the size requested.
+            # Leaves room for the pictures, and for the bytes that words() adds
+            # beyond the requested size.
+            room = MOST_BLOCK - 256
             for _ in range(1 + rng.randrange(4)):
                 if rng.random() < 0.5:
                     things.append(("style", rng.randrange(128), rng.randrange(128), rng.randrange(6),
@@ -226,7 +222,8 @@ def make_chapter(seed: int, blocks: int, languages: list[bytes], long_text: bool
                         an_id()
                 if link:
                     things.append(("endlink",))
-        # Now and then a block records that the next block carries it on, which changes only a byte of its end item.
+        # Some blocks record that the next block continues them, which changes
+        # only a byte of the end item.
         things.append(("end", "carried-on") if rng.random() < 0.1 else ("end",))
     if rng.random() < 0.6:
         an_id()
@@ -239,8 +236,9 @@ def make_chapter(seed: int, blocks: int, languages: list[bytes], long_text: bool
 # ---- The comparisons ----
 
 def check_characters(tool: str, bundle: Path, number: int, facts: dict, read: dict, what: str) -> set[int]:
-    """Checks that a chapter's page of characters, as this script reads it, holds the characters worked out from its
-    text, and that bn-bundle chapter prints them; returns the characters."""
+    """Checks that the chapter's page of characters, as the script reads it, has
+    the characters that facts_of() computes from the chapter's text, and that
+    bn-bundle chapter prints them. Returns the characters."""
     wanted = set().union(*facts["kept"].values())
     expect(read["kept"] == wanted and read["whole"] == facts["whole"], f"{what}'s page of characters differs from the "
            "characters of its text")
@@ -253,7 +251,7 @@ def check_characters(tool: str, bundle: Path, number: int, facts: dict, read: di
 
 
 def printed(tool: str, bundle: Path, number: int) -> bytes:
-    """Returns what bn-bundle chapter prints, without the lines that describe the chapter and are not part of it."""
+    """Returns what bn-bundle chapter prints, without its comment lines."""
     ran = run(tool, "chapter", bundle, number)
     expect(ran.returncode == 0, f"bn-bundle chapter {number} exited with {ran.returncode}: {ran.stderr.decode()!r}")
     return b"".join(line + b"\n" for line in ran.stdout.split(b"\n")[:-1] if not line.startswith(b"#"))
@@ -271,8 +269,9 @@ def same_text(got: bytes, want: bytes, what: str) -> None:
 
 def check_finds(tool: str, bundle: Path, number: int, chapter: dict, offsets: list[int], seed: int,
                 many: bool) -> int:
-    """Compares bn-bundle find with where each place is according to the chapter's things: at a few places, or at
-    many if `many` is true. Returns how many places it looked for."""
+    """Compares the places that bn-bundle find returns with those that the
+    script computes from the chapter: a few places, or more if `many` is true.
+    Returns the number of places."""
     facts = facts_of(chapter)
     blocks = facts["blocks"]
     rng = random.Random(seed)
@@ -300,7 +299,8 @@ def check_finds(tool: str, bundle: Path, number: int, chapter: dict, offsets: li
         for into in {0, found["characters"] // 2, found["characters"] - 1}:
             got = said("characters", found["before"] + into)
             expect(got == place(block, into), f"find characters {found['before'] + into}: {got}")
-        # The last block that began at or before the place.
+        # The expected block is the last one that begins at or before this
+        # place.
         last = max(index for index, other in enumerate(blocks) if other["source"] <= found["source"])
         got = said("source", found["source"])
         expect(got == place(last, 0), f"find source {found['source']}: {got}, and block {last} is the last to begin "
@@ -377,7 +377,8 @@ def main() -> int:
             expect(ran.stdout.decode().startswith(f"blocks={len(facts['blocks'])} characters={facts['characters']} "
                                                   f"bytes={record['segment_bytes']} "),
                    f"bn-bundle write-chapter prints a different summary: {ran.stdout!r}")
-            # The tool writes text items of at most a kilobyte, however long the text it was given.
+            # The tool writes text items of at most a kilobyte, and joins them
+            # when it prints.
             same_text(printed(tool, bundle, 2 * number), text, f"chapter {number}, written and printed by the tool")
             if facts["blocks"]:
                 looked += check_finds(tool, bundle, 2 * number, chapter, [found["offset"] for found in read["blocks"]],
@@ -402,7 +403,7 @@ def main() -> int:
                     f"blocks, {said['characters']} characters, {said['left_out']} left out, {len(segment)} bytes at ")
             expect(line in info, f"bn-bundle info has no line beginning {line!r}")
 
-        # The tool writes a chapter that it printed back as the same chapter.
+        # The tool must write the same chapter from its own output.
         again = work / "again.txt"
         again.write_bytes(run(tool, "chapter", bundle, 7).stdout)
         ran = run(tool, "write-chapter", bundle, 11, again)
@@ -410,11 +411,11 @@ def main() -> int:
                f"{ran.returncode}")
         same_text(printed(tool, bundle, 11), to_text(chapters[3]), "a chapter written from what was printed")
 
-        # The chapters written first are unchanged after ten more chapters.
+        # The first chapter must be unchanged after the ten chapters written
+        # since.
         data = bundle.read_bytes()
         same_text(to_text(read_segment(data, record_of(data, 0))), to_text(chapters[0]), "the first chapter, at the end")
 
-        # The tool reports a segment with a byte changed as damaged, wherever the byte is.
         record = record_of(data, 3)
         heads = {place - back for place in read_segment(data, record)["pages"] for back in (1, 2, 3, 4)}
         changed = 0
@@ -430,7 +431,7 @@ def main() -> int:
                    f"byte {at} of a segment changed: bn-bundle chapter exited with {ran.returncode}, {ran.stderr!r}")
             changed += 1
 
-        # The tool reports each request that it cannot carry out.
+        # Requests that the tool must refuse.
         ran = run(tool, "chapter", bundle, 10)
         expect(ran.returncode == 1 and b"not imported" in ran.stderr, "a chapter that has not been imported: "
                f"{ran.stderr!r}")
@@ -446,7 +447,8 @@ def main() -> int:
         expect(ran.returncode == 1 and b"bad.txt:2: misused" in ran.stderr, f"text outside a block: {ran.stderr!r}")
         expect(record_of(bundle.read_bytes(), 10)["state"] == 0, "bn-bundle committed a chapter that it could not "
                "write")
-        # A block whose place in the source is not known begins where the block before it began.
+        # A block without a place in the source gets the place of the previous
+        # block.
         (work / "unplaced.txt").write_bytes(b"chapter whole 0 900\nblock paragraph 0 500\ntext a\nend\n"
                                             b"block paragraph 0 -\ntext b\nend\n")
         ran = run(tool, "write-chapter", bundle, 10, work / "unplaced.txt")
@@ -456,8 +458,8 @@ def main() -> int:
         ran = run(tool, "find", bundle, 0, "nothing", 3)
         expect(ran.returncode == 2, f"bn-bundle find with an unknown kind of place exited with {ran.returncode}")
 
-        # A character from each of 125 rows, five more than a page of characters has room for, written by the tool
-        # and by this script.
+        # This text uses five more rows of characters than a page of characters
+        # holds. The tool and then the script write it.
         crowded = {"state": "whole", "reason": 0, "source_bytes": 10, "languages": [], "sizes": {},
                    "things": [("block", 1, 0, 0, {}),
                               ("text", "".join(chr((row << 8) + 0x41) for row in range(1, 126)).encode()),

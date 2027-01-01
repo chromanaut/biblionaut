@@ -1,4 +1,6 @@
-"""A second reading of a book's package and of its tables of contents, by Python's zipfile and ElementTree."""
+"""Reads a book's package and its tables of contents a second way, with Python's
+zipfile and ElementTree.
+"""
 
 from __future__ import annotations
 
@@ -14,7 +16,8 @@ from urllib.parse import unquote, urlsplit
 KINDS = {"application/xhtml+xml": "xhtml", "text/html": "xhtml", "text/css": "css", "application/x-dtbncx+xml": "ncx",
          "image/jpeg": "jpeg", "image/jpg": "jpeg", "image/png": "png", "image/gif": "gif", "image/svg+xml": "svg",
          "text/x-oeb1-document": "xhtml", "text/x-oeb1-css": "css"}
-# The kind of an item that declares no media type, by the ending of its file's name.
+# The kind of an item that declares no media type, by the extension of its
+# file's name.
 ENDINGS = {".xhtml": "xhtml", ".html": "xhtml", ".htm": "xhtml", ".css": "css", ".ncx": "ncx", ".jpg": "jpeg",
            ".jpeg": "jpeg", ".png": "png", ".gif": "gif"}
 
@@ -25,9 +28,8 @@ def local(tag: str) -> str:
 
 def kind(media_type: str | None, href: str | None = None) -> str:
     if not media_type:
-        # The file's own name as the book's files have it, after the folders
-        # it is in and without anything after a "?" or "#": a name that is
-        # only an ending has no kind.
+        # The name of the file, without its folders or anything after a "?" or a
+        # "#". A name that is only an extension has no kind.
         name = unquote(urlsplit(href or "").path).lower().rsplit("/", 1)[-1]
         return next((ENDINGS[ending] for ending in ENDINGS if name.endswith(ending) and len(name) > len(ending)),
                     "other")
@@ -42,27 +44,30 @@ def kind_of_file(item: ET.Element) -> str:
 
 
 def entry_name(info: zipfile.ZipInfo) -> str:
-    """An entry's name as the book intends it: the bytes in the ZIP file, decoded as UTF-8.
+    """Returns an entry's name as the book intends it: the bytes in the ZIP
+    file, decoded as UTF-8.
 
-    zipfile decodes a name as UTF-8 only where the ZIP file marks it as
-    UTF-8, and as code page 437 where it does not. Some books have names in
-    UTF-8 in ZIP files that do not mark them so.
+    zipfile decodes a name as UTF-8 only if the ZIP file marks it as UTF-8, and
+    otherwise as code page 437. Some books have UTF-8 names that the ZIP file
+    does not mark.
     """
     return info.orig_filename.encode("utf-8" if info.flag_bits & 0x800 else "cp437").decode("utf-8", "surrogateescape")
 
 
 def folded(name: str | bytes) -> bytes:
-    """A name as the package reader compares it with another: its bytes, with each ASCII capital as its small letter.
+    """Returns a name as the package reader compares it with another: its bytes,
+    with the ASCII letters in lowercase.
 
-    A book made where file names ignore case can name a file in another
-    case than its ZIP file does, and the package reader finds it. bytes'
-    lower() changes ASCII letters only.
+    A book made on a system whose file names ignore case can name a file in a
+    different case from its ZIP file, and the package reader still finds the
+    file. The lower() of `bytes` changes only ASCII letters.
     """
     return (name if isinstance(name, bytes) else name.encode("utf-8", "surrogateescape")).lower()
 
 
 def first_entries(archive: zipfile.ZipFile) -> dict[bytes, zipfile.ZipInfo]:
-    """The first entry of each name, in any case of ASCII letters, by its name folded()."""
+    """Returns the first entry of each name, in any case of ASCII letters, by
+    its folded() name."""
     entries: dict[bytes, zipfile.ZipInfo] = {}
     for info in archive.infolist():
         entries.setdefault(folded(entry_name(info)), info)
@@ -74,8 +79,9 @@ def tidy(element: ET.Element | None) -> str:
 
 
 def names_cover(item: ET.Element) -> bool:
-    """Whether the names of a picture say that it is the cover: a word of its id or of its file's name begins with
-    "cover", and neither has the word "back"."""
+    """Returns whether a picture's names say that it is the cover: a word of its
+    id or of its file's name begins with "cover", and neither has the word
+    "back"."""
     names = [item.get("id") or "", unquote(urlsplit(item.get("href")).path).rsplit("/", 1)[-1]]
 
     def has(pattern: str) -> bool:
@@ -85,10 +91,13 @@ def names_cover(item: ET.Element) -> bool:
 
 
 def cover_of(items: list[ET.Element], metadata: ET.Element, full: Callable[[str], str]) -> ET.Element | None:
-    """The manifest's item that is the book's cover, or None. `full` resolves a reference of the package.
+    """Returns the manifest's item that is the book's cover, or None. `full`
+    resolves a reference of the package.
 
-    It is the item that the manifest marks, whatever its kind; or else the picture that <meta name="cover"> gives by
-    its id; or else the one that it gives by its path; or else the first picture made of pixels whose names say so.
+    The cover is the item that the manifest marks, whatever its kind. If the
+    manifest marks none, it is the picture whose id <meta name="cover"> gives,
+    or else the picture whose path it gives. Otherwise, it is the first picture,
+    other than an SVG, whose names say that it is the cover.
     """
     marked = next((e for e in items if "cover-image" in (e.get("properties") or "").split()), None)
     if marked is not None:
@@ -106,19 +115,20 @@ def cover_of(items: list[ET.Element], metadata: ET.Element, full: Callable[[str]
 
 
 def package_lines(path: Path) -> list[str]:
-    """What bn-epub info should print for the book at `path`, except its last two lines.
+    """Returns the lines that bn-epub info should print for the book at `path`,
+    except the last two.
 
-    The line before those is the checksum, which this function computes from
-    separate lines: the same items, with each file identified not by its
-    name but by its entry's offset, its size and its contents' checksum, as
-    zipfile reports them (epub/package_digest.h).
+    The last line returned is the checksum. This function computes it from
+    separate lines, which have the same items but identify each file by its
+    entry's offset, size, and checksum, as zipfile reports them, instead of by
+    its name (epub/package_digest.h).
     """
     with zipfile.ZipFile(path) as archive:
         by_name = first_entries(archive)
         container = ET.fromstring(archive.read(by_name[folded("META-INF/container.xml")]))
         package_path = next(e.get("full-path") for e in container.iter() if local(e.tag) == "rootfile")
-        # Declare to the parser the one HTML entity that occurs in titles,
-        # at which it would otherwise stop.
+        # Declare the one HTML entity that occurs in titles, because the parser
+        # would otherwise stop at it.
         parser = ET.XMLParser()
         parser.entity["nbsp"] = " "
         parser.feed(archive.read(by_name[folded(package_path)]))
@@ -135,7 +145,7 @@ def package_lines(path: Path) -> list[str]:
         return by_name.get(folded(full(item.get("href")))) if item is not None else None
 
     def where(item: ET.Element | None) -> str | None:
-        """The name of the item's file, as the ZIP file has it."""
+        """Returns the name of the item's file, as the ZIP file has it."""
         return entry_name(found(item)) if found(item) else None
 
     metadata = next(e for e in package if local(e.tag) == "metadata")
@@ -153,7 +163,7 @@ def package_lines(path: Path) -> list[str]:
     summed = list(lines)
 
     def entry(item: ET.Element | None) -> str | None:
-        """The item's file as three numbers."""
+        """Returns the offset, the size, and the checksum of the item's file."""
         info = found(item)
         return f"{info.header_offset} {info.file_size} {info.CRC:08x}" if info else None
 
@@ -180,7 +190,8 @@ def package_lines(path: Path) -> list[str]:
     unknown = sum(1 for e in spine if local(e.tag) == "itemref" and e.get("idref") and e.get("idref") not in by_id)
     if unknown:
         lines.append(f"unknown: {unknown}")
-    # The tests make no package that the firmware's package reader would cut short.
+    # No test makes a package that the firmware's package reader would cut
+    # short.
     summed += [f"unknown: {unknown}", "cut short: 0"]
     lines.append(f"checksum: {zlib.crc32(''.join(line + chr(10) for line in summed).encode()):08x}")
     return lines
@@ -190,15 +201,17 @@ SPACE = re.compile(r"[ \t\r\n]+")
 
 
 def label(element: ET.Element | None) -> str:
-    """The text of an entry, with every run of spaces and line ends made one space (not other kinds of space)."""
+    """Returns the text of an entry, with each run of spaces, tabs, and line
+    ends collapsed to one space. Other kinds of space stay as they are."""
     return SPACE.sub(" ", "".join(element.itertext())).strip(" ") if element is not None else ""
 
 
 def toc_lines(path: Path, kind: str | None) -> list[str] | str:
-    """What bn-epub toc should print for the book at `path`, except its last line; or why it should refuse the book.
+    """Returns the lines that bn-epub toc should print for the book at `path`,
+    except the last, or why it should refuse the book.
 
-    `kind` is "nav", "ncx", or None for the one that the book is read by:
-    its nav if it has one, and its NCX if it has no nav or its nav has no
+    `kind` is "nav", "ncx", or None for the table of contents that the firmware
+    uses: the book's nav, or its NCX if the book has no nav or the nav has no
     entries.
     """
     table = toc_of_kind(path, kind)
@@ -211,7 +224,8 @@ def toc_lines(path: Path, kind: str | None) -> list[str] | str:
 
 
 def toc_of_kind(path: Path, kind: str | None) -> list[str] | str:
-    """toc_lines() for one kind: for None, the nav if the book has one, and the NCX if not."""
+    """Does the work of toc_lines() for one kind. None selects the nav if the
+    book has one, and otherwise the NCX."""
     with zipfile.ZipFile(path) as archive:
         names = first_entries(archive)
         root = ET.fromstring(archive.read(names[folded("META-INF/container.xml")]))
@@ -294,6 +308,7 @@ def toc_of_kind(path: Path, kind: str | None) -> list[str] | str:
                     lists(item, depth + 1)
 
         lists(tocs[0], 0)
-    # The checksum is of the entries' lines as they are (epub/toc_digest.h).
+    # The checksum covers the entries' lines as they are printed
+    # (epub/toc_digest.h).
     checksum = zlib.crc32("".join(line + "\n" for line in lines).encode("utf-8"))
     return [f"toc: {kind}", *lines, f"entries: {len(lines)}", f"checksum: {checksum:08x}"]

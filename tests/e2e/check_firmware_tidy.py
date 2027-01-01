@@ -1,24 +1,11 @@
 #!/usr/bin/env python3
-"""End-to-end check of tools/check-firmware-tidy.py, run by CTest.
+"""Tests tools/check-firmware-tidy.py. CTest runs it.
 
 tools/check-firmware-tidy.py runs clang-tidy on the project's code with the
-compile commands of a firmware build. This test runs it in a project that
-the test writes, with a build whose compiler is a program that the test
-writes, and with a stand-in for clang-tidy that records the files it is
-given. CI runs the script with the real ones after each firmware it builds.
-The test checks which files the script examines, and what it reports:
-
-  - it examines every file of the project that the build compiles, and none
-    of ESP-IDF's;
-  - it examines the files of app/firmware/main that it lists as optional,
-    with the definitions of their switches, whether the build compiles them
-    or not, and each of them once;
-  - it names every other file of app/firmware/main that the build does not
-    compile, whether or not clang-tidy finds anything;
-  - with --device-only it examines the device code alone, reports that it
-    left the portable parts out, and fails if the build compiles one of
-    them with a definition that the chip's other builds may not have;
-  - a finding makes it fail.
+compile commands of a firmware build. This script writes a small project, its
+compile commands, and two programs in place of the compiler and clang-tidy. The
+clang-tidy program records the files that it receives, which shows what the tool
+examines. CI runs the tool with the real programs after it builds each firmware.
 
   check_firmware_tidy.py TOOLS_FOLDER WORK_FOLDER
 """
@@ -31,7 +18,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-sys.dont_write_bytecode = True  # Or Python leaves compiled copies of the tests' scripts beside them.
+sys.dont_write_bytecode = True  # Keeps Python from writing compiled copies of the tests' modules.
 
 from support import Failure, environment_with, expect  # noqa: E402
 
@@ -59,8 +46,9 @@ if "FINDING" in pathlib.Path(source).read_text(encoding="utf-8"):
     sys.exit(1)
 """
 
-# The files of app/firmware/main that a switch adds to a build and that the script examines in every build, each with
-# the definition of its switch; and the files that it examines only in a build that compiles them.
+# OPTIONAL has files of app/firmware/main that the tool examines in every build,
+# each with the definition of the switch that adds it to a build. The tool
+# examines the files in OTHERS only if the build compiles them.
 OPTIONAL = {"crash_test.cpp": "-DBN_CRASH_TEST=0", "gray_check.cpp": "-DBN_GRAY_CHECK=1",
             "partition_check.cpp": "-DBN_PARTITION_CHECK=1", "responsiveness.cpp": "-DBN_BOOK_RESPONSIVENESS=1",
             "tour_command.cpp": "-DBN_BOOK_TOUR=1", "window_check.cpp": "-DBN_WINDOW_CHECK=1"}
@@ -68,7 +56,9 @@ OTHERS = ("font_stream.cpp", "glyph_trial.cpp", "paragraph_check.cpp", "reader_f
 
 
 class Project:
-    """A project with a firmware build, and what the script did in it."""
+    """A project with a firmware build, and a record of the files that the tool
+    examined in it.
+    """
 
     def __init__(self, tools: Path, work: Path) -> None:
         self.root = work / "project"
@@ -93,9 +83,12 @@ class Project:
         return path
 
     def examine(self, *more: Path, options: tuple[str, ...] = (), portable: tuple[str, ...] = ()) -> tuple[subprocess.CompletedProcess[str], dict[Path, list[str]]]:
-        """Runs the script, with `options`, on a build that compiles ESP-IDF's file, the usual ones and `more`, and the
-        portable one with the options in `portable`. Returns the run, and the options that clang-tidy received for each
-        file of the project."""
+        """Runs the tool, with `options`, on a build that compiles a file of
+        ESP-IDF, the files in `compiled`, and the files in `more`.
+
+        The build compiles the portable file with the options in `portable`.
+        Returns the run, and the options that clang-tidy received for each file.
+        """
         entries = [{"directory": str(self.build), "file": str(source),
                     "arguments": [str(self.compiler), *(portable if source == self.compiled[0] else ()),
                                   *(["-DESP_PLATFORM"] if source.name == "shaping_check.cpp" else []), "-c", str(source)]}
@@ -112,7 +105,7 @@ class Project:
 
 
 def named(ran: subprocess.CompletedProcess[str]) -> list[str]:
-    """The files that the script says it did not examine."""
+    """Returns the files that the tool reports as not examined."""
     lines = [line for line in ran.stdout.splitlines() if line.startswith("Not examined")]
     expect(len(lines) <= 1, f"the script has several lists of files that it did not examine: {lines}")
     return lines[0].split(": ", 1)[1].removesuffix(" in app/firmware/main.").split(", ") if lines else []
@@ -139,7 +132,9 @@ def main() -> int:
                f"the responsiveness check can inherit the reader trial's card paths: {response}")
         expect(named(ran) == list(OTHERS), f"the script names {named(ran)} as not examined, and not {OTHERS}")
 
-        # The standalone shaping build compiles FreeType's font_stream.cpp first.
+        # The build of the standalone shaping check has no app_main.cpp, and it
+        # compiles font_stream.cpp with FreeType's options. The tool must not
+        # give those options to the optional files.
         shaping = project.main / "shaping_check.cpp"
         shaping.write_text("int shaping = 1;\n", encoding="utf-8")
         main_source = project.compiled[-1]
@@ -150,14 +145,17 @@ def main() -> int:
         expect(ran.returncode == 0 and "-DESP_PLATFORM" in examined[project.main / "gray_check.cpp"],
                "optional sources inherited FreeType flags instead of ESP-IDF headers")
 
-        # A build that compiles two of them itself, one that the script lists and one that it does not.
+        # This build compiles a file that the tool lists as optional, and a file
+        # that it does not list.
         ran, examined = project.examine(project.main / "window_check.cpp", project.main / "render_check.cpp")
         expect(ran.returncode == 0 and set(examined) == usual | {project.main / "render_check.cpp"},
                f"the script does not examine what the build compiles: {sorted(map(str, examined))}")
         expect(named(ran) == ["font_stream.cpp", "glyph_trial.cpp", "paragraph_check.cpp", "reader_fonts.cpp"], f"the script names {named(ran)} as not examined, in a "
                "build that compiles render_check.cpp")
 
-        # The device code alone, in a build whose definitions the chip's other builds share, and in one that has its own.
+        # With --device-only, the tool leaves the portable file out. It fails if
+        # the build compiles that file with a BN_ definition that other builds
+        # for the chip may not have.
         shared = ("-DBN_COMMIT_TIME=1", "-DBN_UNICODE_VERSION=\"17\"", "-DOTHER=1")
         ran, examined = project.examine(options=("--device-only",), portable=shared)
         expect(ran.returncode == 0 and set(examined) == usual - {project.compiled[0]}, f"with --device-only the script "
@@ -176,7 +174,8 @@ def main() -> int:
         expect(ran.returncode == 0 and set(examined) == usual and "device-only" not in ran.stdout, f"without --device-only "
                f"the script does not examine a build with a definition of its own: {ran.stdout}{ran.stderr}")
 
-        # A file that a new switch adds, which nobody has listed; and a finding, beside it.
+        # A file that the tool does not list must appear as not examined, even
+        # if clang-tidy has a finding in another file.
         (project.main / "another_check.cpp").write_text("int two = 2;\n", encoding="utf-8")
         (project.main / "gray_check.cpp").write_text("int one = 1;  // FINDING\n", encoding="utf-8")
         ran, _ = project.examine()

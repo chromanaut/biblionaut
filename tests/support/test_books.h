@@ -8,19 +8,20 @@
 
 #include "zip_builder.h"
 
-// Books that a test describes: EPUB files with a package, a table of contents,
-// a style sheet and documents. They are for tests of code that reads a whole
-// book and does not depend on how any one part of it is read.
+// EPUB files that a test describes, with a package, a table of contents, a
+// style sheet, and documents. They are for tests of code that reads a whole
+// book and does not depend on how each part is read.
 
 namespace bn::test {
 
-// A file of a book: its name in the ZIP file, and what it holds.
+// A file of a book: its name in the ZIP file, and its contents.
 struct BookFile {
   std::string name;
   std::string contents;
 };
 
-// The EPUB that holds these files, in this order, each compressed.
+// Returns an EPUB of these files, in this order, each compressed except
+// `mimetype`.
 inline std::vector<std::uint8_t> Epub(const std::vector<BookFile>& files) {
   ZipBuilder builder;
   for (const BookFile& file : files) {
@@ -29,7 +30,8 @@ inline std::vector<std::uint8_t> Epub(const std::vector<BookFile>& files) {
   return builder.Finish();
 }
 
-// An EPUB with nothing in it but a package file, `opf`.
+// Returns an EPUB that holds only a package file, `opf`, and the container file
+// that names it.
 inline std::vector<std::uint8_t> EpubOfPackage(const std::string& opf) {
   return Epub({{"META-INF/container.xml",
                 "<container><rootfiles><rootfile full-path=\"content.opf\" "
@@ -37,16 +39,16 @@ inline std::vector<std::uint8_t> EpubOfPackage(const std::string& opf) {
                {"content.opf", opf}});
 }
 
-// An EPUB that names its title and its author, and has nothing to read.
+// Returns an EPUB with a title, an author, and no documents.
 inline std::vector<std::uint8_t> EpubNamed(const std::string& title, const std::string& author) {
   return EpubOfPackage("<package><metadata><title>" + title + "</title><creator>" + author +
                        "</creator></metadata></package>");
 }
 
-// The same files with a file of 8,000 bytes after each. The filler barely
-// compresses, so no two of the book's files lie in the same 4 KB block of the
-// EPUB, and code that reads the book through a core::BlockFile reads storage
-// for each file that it opens.
+// Returns the same files with a filler file after each. The filler barely
+// compresses, so no two files of the book share a 4 KB block of the EPUB. Code
+// that reads the book through a core::BlockFile therefore reads storage for
+// each file that it opens.
 inline std::vector<BookFile> SpreadOut(const std::vector<BookFile>& book) {
   std::vector<BookFile> files;
   std::uint32_t state = 1;
@@ -62,7 +64,7 @@ inline std::vector<BookFile> SpreadOut(const std::vector<BookFile>& book) {
   return files;
 }
 
-// A document with `body` in its body, which links the book's style sheet.
+// Returns a document with this body, which links the book's style sheet.
 inline std::string BookDocument(const std::string& body) {
   return "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
          "<html xmlns=\"http://www.w3.org/1999/xhtml\"><head><title>t</title>"
@@ -70,16 +72,21 @@ inline std::string BookDocument(const std::string& body) {
          body + "</body></html>\n";
 }
 
-// A book whose five documents end in each of the ways a document can. The first
-// is imported whole, with a heading, a drop cap, a picture within a line, a
-// picture standing by itself, a picture that the book lacks, and text marked as
-// in the book's own language and in another. The second is a document that the
-// book lacks. The third stops being XML partway through, with a mistake that
-// the parser does not repair. The fourth is a
-// drawing, not a document. The fifth is set aside, with `paragraphs`
-// paragraphs. The book has a style sheet, two pictures and a table of contents
-// of three entries. The first of the notes has an id too long to be kept. The
-// function adds `moreRules` to the style sheet.
+// Returns a book whose five documents end in each of the ways that an import
+// can end:
+//
+//   1. The importer imports it whole. It has a heading, a drop cap, an inline
+//      picture, a picture in its own block, a picture that the book lacks, and
+//      text marked as in the book's language and in another language.
+//   2. The book lacks the file.
+//   3. It stops being well-formed XML partway, at a mistake that the parser
+//      does not repair.
+//   4. It is an SVG drawing.
+//   5. The spine marks it `linear="no"`. It has `paragraphs` paragraphs.
+//
+// The book has a style sheet, two pictures, and a table of contents of three
+// entries. The first note has an ID that is too long for the importer to keep.
+// The function appends `moreRules` to the style sheet.
 inline std::vector<BookFile> BookOfEveryKind(int paragraphs = 3, const std::string& title = "The Book",
                                              const std::string& moreRules = {}) {
   const std::string container =
@@ -148,8 +155,8 @@ inline std::vector<BookFile> BookOfEveryKind(int paragraphs = 3, const std::stri
   };
 }
 
-// A book of `chapters` chapters, each of which links to the last and shows
-// the last of `pictures` pictures.
+// Returns a book of `chapters` chapters. Each links to the last chapter and
+// shows the last of `pictures` pictures.
 inline std::vector<BookFile> BookOfManyFiles(std::size_t chapters, std::size_t pictures) {
   std::ostringstream manifest;
   std::ostringstream spine;
@@ -180,9 +187,9 @@ inline std::vector<BookFile> BookOfManyFiles(std::size_t chapters, std::size_t p
   return files;
 }
 
-// The same with 1,600 pictures, whose spine lists the last chapter 3,000 times
-// in all. The package's memory holds that, but the reader's workspace has no
-// room for the table of the book's paths, of more than 27,000 bytes.
+// Returns such a book with so many pictures and spine entries that the package
+// fits in its memory, but the table of the book's paths does not fit in the
+// reader's workspace.
 inline std::vector<BookFile> BookOfTooManyPaths(std::size_t chapters) {
   std::vector<BookFile> files = BookOfManyFiles(chapters, 1600);
   std::string& package = files.at(1).contents;
@@ -195,10 +202,10 @@ inline std::vector<BookFile> BookOfTooManyPaths(std::size_t chapters) {
   return files;
 }
 
-// A book of `chapters` documents, each of `paragraphs` paragraphs that hold
-// `text`, with no style sheet, picture or table of contents. With `backwards`,
-// the ZIP file holds its documents in reverse order: the same files, in a ZIP
-// file of the same length, with a different directory.
+// Returns a book of `chapters` documents, each with `paragraphs` paragraphs of
+// `text`, and with no style sheet, picture, or table of contents. With
+// `backwards`, the ZIP file holds the same documents in reverse order, so it
+// has the same length and a different directory.
 inline std::vector<BookFile> BookOfChapters(std::size_t chapters, std::size_t paragraphs,
                                             const std::string& text = "xx", bool backwards = false) {
   const std::string container =
@@ -249,8 +256,7 @@ inline std::vector<BookFile> BookOfChapters(std::size_t chapters, std::size_t pa
   return files;
 }
 
-// Empties a chapter of a book that BookOfChapters() made, the first of them 0,
-// so that it has nothing to show.
+// Empties a chapter of a book that BookOfChapters() returned, counted from 0.
 inline void EmptyChapter(std::vector<BookFile>& files, std::size_t chapter) {
   const std::string name = "OPS/text/c" + std::to_string(chapter) + ".xhtml";
   for (BookFile& file : files) {
@@ -261,15 +267,15 @@ inline void EmptyChapter(std::vector<BookFile>& files, std::size_t chapter) {
   }
 }
 
-// An entry of a table of contents: its label, and where it points to from the
+// An entry of a table of contents: its label, and its target relative to the
 // package's folder, such as "text/c1.xhtml#part".
 struct ContentsPoint {
   std::string label;
   std::string target;
 };
 
-// Gives a book that BookOfChapters() made a table of contents, an NCX with
-// `entries` in one list.
+// Adds a table of contents, an NCX with `entries` in one list, to a book that
+// BookOfChapters() returned.
 inline void AddContents(std::vector<BookFile>& files, const std::vector<ContentsPoint>& entries) {
   for (BookFile& file : files) {
     if (file.name == "OPS/content.opf") {

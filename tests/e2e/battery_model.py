@@ -1,28 +1,12 @@
 #!/usr/bin/env python3
-"""End-to-end check of tools/battery-model.py, run by CTest.
+"""Tests tools/battery-model.py. CTest runs it.
 
-tools/battery-model.py works out a battery's model from a power check's
-record. This test writes records of made-up batteries, in the form that
-checks/src/power_check.cpp writes them, and checks what the tool promises:
-
-  - a discharge from the charge done to the stop voltage gives the battery's
-    capacity, and its voltage at each tenth of it, whatever came before the
-    charge was done, across a restart of the device, and where the gauge's
-    count wraps;
-  - with --from-start, a record with no charge done gives the same;
-  - on a device that cannot tell whether USB power is present, the run
-    begins when the current turns, and a current into the battery ends it;
-  - with --capacity, a record without a gauge's count gives the voltage at
-    each tenth of the time;
-  - where the check kept the processor busy for part of the time, the tool
-    gives the voltages of the idle phases, with a count and without, and
-    across a restart, and leaves out a level that came from the voltage;
-  - the tool prints how far the firmware's level was from the charge left;
-  - a record that does not show such a run fails, and the tool reports why:
-    no charge done, USB power during the run, an end above the stop
-    voltage, a voltage that does not fall, a count that disagrees with the
-    currents, too short a run, a device that slept, a record that needs
-    --capacity or does not, and no file.
+tools/battery-model.py calculates a battery's model from the record of a power
+check. This script simulates batteries whose voltage at each tenth of their
+charge is known, and writes their records in the format of
+checks/src/power_check.cpp. It compares the tool's model with the known
+voltages. It also checks that the tool rejects a record that does not show a
+complete discharge, and reports why.
 
   battery_model.py TOOLS_FOLDER WORK_FOLDER
 """
@@ -36,12 +20,13 @@ from pathlib import Path
 
 FIRST = "power check: version 0.1.0-dev, build awake, started by power on, a line every 60 s, off under 3400 mV\n"
 DONE = "t=240 the charger reports the charge done\n"
-# The battery: 60 mA for 1,000 minutes, 1 mAh a line, from 4,100 mV to 3,399 mV.
+# The simulated battery gives 60 mA for this many minutes, which is 1 mAh in
+# each interval. Its voltage falls from 4,100 mV to 3,399 mV.
 MINUTES = 1000
 
 
 def lines(minute: int, usb: bool, millivolts: int, milliamps: int, counted: int) -> str:
-    """One interval's two lines."""
+    """Returns the two lines that a power check writes for one interval."""
     count = (counted + 32768) % 65536 - 32768
     return (
         f"t={minute * 60} usb={int(usb)} mv={millivolts} lo={millivolts} hi={millivolts} asleep_ms=0 "
@@ -53,12 +38,16 @@ def lines(minute: int, usb: bool, millivolts: int, milliamps: int, counted: int)
 
 
 def charging() -> str:
-    """Four minutes on USB power, at a voltage that must not count."""
+    """Returns the lines of four minutes on USB power, at a voltage that the
+    tool must ignore.
+    """
     return "".join(lines(minute, True, 4190, 200, 500) for minute in range(1, 5))
 
 
 def falling(first: int, last: int, milliamps: int = -60, count_from: int = 500) -> str:
-    """The battery's minutes from `first` to `last` since it was full."""
+    """Returns the battery's intervals from `first` to `last`, in minutes since
+    the battery was full.
+    """
     return "".join(
         lines(5 + minute, False, 4100 - round(minute * 701 / MINUTES), milliamps, count_from + minute)
         for minute in range(first, last + 1)
@@ -66,7 +55,8 @@ def falling(first: int, last: int, milliamps: int = -60, count_from: int = 500) 
 
 
 def bare(minute: int, usb: bool, millivolts: int, level: str = "-", asleep: int = 0) -> str:
-    """One interval's lines on a device whose gauge counts no charge."""
+    """Returns one interval's lines from a device whose gauge counts no charge.
+    """
     return (
         f"t={minute * 60} usb={int(usb)} mv={millivolts} lo={millivolts - 5} hi={millivolts + 5} asleep_ms={asleep} "
         f"awake_ms={60000 - asleep} sleeps=0 turns=6000 turn_gap_us=10500 reads=6000 read_gap_us=10500 unsettled=0 "
@@ -76,8 +66,10 @@ def bare(minute: int, usb: bool, millivolts: int, level: str = "-", asleep: int 
 
 
 def bare_falling(first: int, last: int, start: int = 5, asleep: int = 0) -> str:
-    """The same battery's minutes on such a device. Its level reads 10
-    percent too much from 60% to 41%, and is right otherwise."""
+    """Returns the same battery's intervals from a device whose gauge counts no
+    charge. The level is 10 percentage points too high while 41% to 60% of the
+    charge is left, and correct otherwise.
+    """
     out = []
     for minute in range(first, last + 1):
         left = round(100 * (1 - minute / MINUTES))
@@ -86,11 +78,12 @@ def bare_falling(first: int, last: int, start: int = 5, asleep: int = 0) -> str:
     return "".join(out)
 
 
-# The same battery under a check that keeps the processor busy for 25 lines
-# of every 30: 40 mA with the processor idle and 100 mA with it busy, for
-# which the battery reads `sag` mV less, and a third of that less for the
-# first minute after it. Its level is right while the processor is idle, and
-# 20 percent too low while it is busy.
+# busy_run() simulates the same battery during a check that keeps the processor
+# busy for BUSY_LINES of every 30 lines. The battery gives 40 mA while the
+# processor is idle, and 100 mA while it is busy. The busy processor lowers the
+# voltage by `sag` mV, and by a third of `sag` for the first minute afterward.
+# The level is correct while the processor is idle, and 20 percentage points too
+# low while it is busy.
 IDLE_LINES, BUSY_LINES = 5, 25
 
 
@@ -151,8 +144,9 @@ def main() -> int:
 
     full = FIRST + charging() + DONE
     whole = full + falling(0, MINUTES)
-    # The voltage falls by 70.1 mV a tenth. At the two ends, the median of
-    # the last five lines is two lines in from the end.
+    # The voltage falls by 70.1 mV with each tenth of the charge. At each end,
+    # the tool takes the median of five lines, which is the voltage two lines in
+    # from the end.
     expected = [3400, 3469, 3539, 3609, 3679, 3750, 3820, 3890, 3960, 4030, 4099]
 
     def check_model(name: str, records: list[str], *options: str,
@@ -170,13 +164,14 @@ def main() -> int:
     check_model("a count that wraps", [full + falling(0, MINUTES, count_from=32500)])
     check_model("from the start", [FIRST + falling(0, MINUTES)], "--from-start")
 
-    # A device that cannot tell whether USB power is present: usb=0 throughout.
-    # It charges, rests on the cable once the charge is done, and is unplugged.
+    # This device cannot tell whether USB power is present, so it always records
+    # usb=0. It charges, stays on the cable after the charge is done, and is
+    # then unplugged.
     unseen = FIRST + "".join(lines(minute, False, 4190, 200, 500) for minute in range(1, 4)) + DONE
     unseen += "".join(lines(minute, False, 4180, 0, 500) for minute in range(4, 5))
     check_model("USB power that the device cannot see", [unseen + falling(0, MINUTES)])
 
-    # A device whose gauge counts nothing, which needs its capacity given.
+    # The gauge of this device counts no charge, so the tool needs --capacity.
     bare_full = FIRST + "".join(bare(minute, True, 4190) for minute in range(1, 5)) + DONE
     check_model("a run without a count", [bare_full + bare_falling(0, MINUTES)], "--capacity", "1000")
     check_model("a run without a count from the start", [FIRST + bare_falling(0, MINUTES)],
@@ -190,8 +185,10 @@ def main() -> int:
     result = run("no level", [whole])
     check("level was" not in result.stdout, "a record without levels", result)
 
-    # A check that keeps the processor busy for most of the time. Without a count, the last minutes with the processor
-    # idle count for more than the charge they use, which puts the voltages out by up to 2 percent of the charge, 14 mV.
+    # The check keeps the processor busy for most of the time. Without a count,
+    # the tool assumes that the charge falls evenly with time. The processor is
+    # idle in the last minutes and uses less than that, so a voltage can be
+    # wrong by up to its fall over 2 percent of the charge, which is 14 mV.
     begin, *_ = busy_run(True, 60)
     result = check_model("a busy processor", [full + begin])
     check("level was at most 0 percent away" in result.stdout, "the level of a count, with a busy processor", result)

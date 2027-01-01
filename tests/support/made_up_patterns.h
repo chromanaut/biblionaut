@@ -6,12 +6,12 @@
 
 #include "dice.h"
 
-// Made-up words and hyphenation patterns, for tests that compare two ways of
-// hyphenating over many patterns that nobody chose.
+// Random words and hyphenation patterns, for tests that compare two
+// implementations of hyphenation over many patterns.
 
 namespace bn::test {
 
-// A word of `length` letters from the first `letters` of the alphabet.
+// Returns a word of `length` letters from the first `letters` of the alphabet.
 inline std::string MadeUpWord(Dice& dice, std::size_t length, std::uint32_t letters) {
   std::string word;
   for (std::size_t i = 0; i < length; ++i) {
@@ -20,8 +20,8 @@ inline std::string MadeUpWord(Dice& dice, std::size_t length, std::uint32_t lett
   return word;
 }
 
-// A pattern of up to six of those letters, with a number at some positions, and
-// sometimes a word's end at either end of it.
+// Returns a pattern of up to six of those letters, with a number at some
+// positions, and sometimes a `.` at either end.
 inline std::string MadeUpPattern(Dice& dice, std::uint32_t letters) {
   std::string pattern;
   if (dice.Below(6) == 0) {

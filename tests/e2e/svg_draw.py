@@ -1,31 +1,26 @@
 #!/usr/bin/env python3
-"""End-to-end check of `bn-svg draw`, and through it of how the renderer draws a whole SVG file, run by CTest.
+"""Tests `bn-svg draw`, and through it how the renderer draws a whole SVG file.
+CTest runs it.
 
-The unit tests state what the renderer should draw for files written for
-them. This test generates drawings at random: nested groups, every kind of
-shape, transforms, paint set by attributes, by `style` and by the rules of
-a style sheet (in some drawings inside `defs`), hidden elements, an `svg`
-inside another that clips its contents, elements defined in `defs` and
-drawn by `use`, shapes filled with linear gradients, stroked shapes, and a
-few things that bn-svg does not draw. The test writes each drawing out as
-a file in one of the many forms that SVG allows for the same drawing, and
-bn-svg draws it.
+The test generates drawings at random, writes each as a file in one of the many
+forms that SVG allows, and draws the file with bn-svg. It computes the expected
+picture from the drawing, not from the file, with code that bn-svg does not
+share:
 
-The test computes the expected picture from the drawing itself, not from
-the file, so that it parses nothing in the file a second time. It places
-each shape by multiplying out its matrices, flattens the shape's outline
-finely, and finds the pixels inside by running lines through each row. It
-draws the element that a `use` refers to again where the `use` stands, and
-finds which rule of the sheet wins for each shape. It finds a gradient's
-gray at the center of each pixel by mapping the center back through the
-matrices into the gradient's own space. It computes a stroke as every
-point within half the stroke's width of the outline in the shape's own
-space (its joins and caps are round), and composites each shape over
-those before it by its opacity. None of this shares code with bn-svg.
-The two pictures must agree, the picture must be the same however it is
-divided into strips and however the file is divided into pieces, and what
-bn-svg reports that it left out must be what the drawing contains that
-bn-svg does not draw.
+- It multiplies out each shape's matrices, flattens the outline finely, and
+  finds the pixels inside by running lines through each row.
+- It draws the element that a `use` refers to again at the position of the
+  `use`, and finds which rule of the style sheet wins for each shape.
+- It finds a gradient's gray at the center of each pixel by mapping the center
+  back into the gradient's own space.
+- It computes a stroke as every point within half the stroke's width of the
+  outline, in the shape's own space. Every stroke has round joins and caps, so
+  this is exact.
+- It composites each shape over the earlier shapes by its opacity.
+
+The two pictures must agree. The result must not depend on the strips in which
+bn-svg draws the picture, or on the pieces in which it reads the file. bn-svg
+must also report exactly which parts of the drawing it left out.
 
 usage: svg_draw.py BN_SVG WORK_DIR
 """
@@ -40,7 +35,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-sys.dont_write_bytecode = True  # Or Python leaves compiled copies of the tests' scripts beside them.
+sys.dont_write_bytecode = True  # Keeps Python from writing compiled copies of the tests' modules.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from support import Failure, expect  # noqa: E402
 from svg_tool import counted, curve_of, multiplied, outlines_of, reference_commands, traced  # noqa: E402
@@ -52,13 +47,15 @@ IDENTITY = (1.0, 0.0, 0.0, 1.0, 0.0, 0.0)
 
 
 def number(value: float) -> str:
-    """A multiple of a quarter, written in its shortest form."""
+    """Returns a multiple of a quarter in its shortest form."""
     text = repr(float(value))
     return text[:-2] if text.endswith(".0") else text
 
 
 def a_gray(rng: random.Random) -> tuple[str, float]:
-    """A color as the file writes it, and the gray that bn-svg should draw it in."""
+    """Returns a color as the file writes it, and the gray that bn-svg should
+    draw it in.
+    """
     if rng.random() < 0.2:
         red, green, blue = rng.randrange(256), rng.randrange(256), rng.randrange(256)
         gray = 0.299 * red + 0.587 * green + 0.114 * blue
@@ -73,7 +70,9 @@ def a_gray(rng: random.Random) -> tuple[str, float]:
 
 
 def a_transform(rng: random.Random) -> tuple[str, tuple]:
-    """A transform as SVG writes one, mild enough to keep a shape in the picture, and its matrix."""
+    """Returns a transform as SVG writes it, and its matrix. The transform is
+    mild enough to keep a shape in the picture.
+    """
     text, matrix = [], IDENTITY
     for _ in range(rng.randrange(1, 3)):
         kind = rng.randrange(5)
@@ -103,14 +102,16 @@ def a_transform(rng: random.Random) -> tuple[str, tuple]:
 
 
 def paint_of(rng: random.Random, group: bool) -> dict:
-    """The paint properties an element sets. It inherits every property it does not set from its parent."""
+    """Returns the paint properties that an element sets. The element inherits
+    the others from its parent.
+    """
     paint: dict = {}
     if rng.random() < (0.3 if group else 0.6):
         paint["fill"] = ("none", None) if rng.random() < 0.1 else a_gray(rng)
     if rng.random() < 0.25:
         paint["fill-opacity"] = rng.choice([0.25, 0.5, 0.75])
     if rng.random() < 0.2:
-        # Never so low that a few nested opacities together leave nothing visible.
+        # Never so low that a few nested opacities leave nothing visible.
         paint["opacity"] = rng.choice([0.5, 0.75])
     if rng.random() < 0.3:
         paint["fill-rule"] = rng.choice(["evenodd", "nonzero"])
@@ -120,8 +121,9 @@ def paint_of(rng: random.Random, group: bool) -> dict:
 
 
 def a_shape(rng: random.Random, across: float, down: float) -> dict:
-    """A shape somewhere in a space `across` wide and `down` high: its element and attributes, and its outlines in that
-    space."""
+    """Returns a shape in a space `across` wide and `down` high: its element and
+    attributes, and its outlines in that space.
+    """
     def x() -> float:
         return rng.randrange(0, int(across * 4)) / 4
 
@@ -136,7 +138,8 @@ def a_shape(rng: random.Random, across: float, down: float) -> dict:
         left, top = round(left * 4) / 4, round(top * 4) / 4
         attributes = {"x": number(left), "y": number(top), "width": number(width), "height": number(height)}
         if rng.random() < 0.2:
-            # Sometimes as a percentage of the space, where a multiple of a quarter percent states the width exactly.
+            # Sometimes write the width as a percentage of the space, if a
+            # multiple of a quarter percent states it exactly.
             attributes["width"] = number(100 * width / across) + "%" if (400 * width / across).is_integer() else number(width)
         data = f"M{left} {top}H{left + width}V{top + height}H{left}Z"
         if kind == "round":
@@ -169,8 +172,9 @@ def a_shape(rng: random.Random, across: float, down: float) -> dict:
         bounds = (min(px for px, _ in points), min(py for _, py in points), max(px for px, _ in points),
                   max(py for _, py in points))
     else:
-        # The box that bn-svg lays a gradient over encloses a curve's control points, and only an arc's ends. This
-        # test does not compute that box for a path, so it fills a path only with gradients in user space.
+        # bn-svg lays a gradient over a box that encloses a curve's control
+        # points, but only the ends of an arc. This test does not compute that
+        # box for a path, so it fills paths only with gradients in user space.
         bounds = None
         data = f"M{number(x())} {number(y())}"
         for _ in range(rng.randrange(2, 6)):
@@ -193,15 +197,17 @@ def a_shape(rng: random.Random, across: float, down: float) -> dict:
     if rng.random() < 0.3:
         shape["transform"] = a_transform(rng)
     if rng.random() < 0.3:
-        # Round joins and caps, which make the stroke exactly the points within half its width of the outline.
+        # Round joins and caps make the stroke exactly the points within half
+        # its width of the outline.
         shape["stroke"] = {"paint": a_gray(rng), "width": rng.choice([0.5, 1.0, 2.0, 3.0, 4.5, 6.0]),
                            "opacity": rng.choice([1.0, 1.0, 0.5, 0.75])}
     return shape
 
 
 def a_use(rng: random.Random, definitions: list) -> dict:
-    """A `use` of one of the elements a drawing defines: which element, where the `use` places it, and the paint
-    properties the `use` sets."""
+    """Returns a `use` of one of the drawing's definitions, with its position
+    and the paint properties that it sets.
+    """
     target = rng.choice(definitions)
     use: dict = {"name": "use", "paint": paint_of(rng, True), "target": target,
                  "attributes": {rng.choice(["href", "xlink:href"]): "#" + target["attributes"]["id"]}}
@@ -215,17 +221,21 @@ def a_use(rng: random.Random, definitions: list) -> dict:
 
 def a_group(rng: random.Random, across: float, down: float, depth: int, definitions: list | None = None,
             inner: bool = False) -> dict:
-    """A group, or an `svg` with its own position and view box, and its contents. With `inner`, always an `svg`,
-    with something inside it that extends beyond its edges."""
+    """Returns a group, or an `svg` with its own position and view box, and its
+    contents. With `inner`, returns an `svg` with a shape that extends beyond
+    its edges.
+    """
     group: dict = {"name": "g", "paint": paint_of(rng, True), "children": []}
     inner_across, inner_down = across, down
     if inner or rng.random() < 0.25:
-        # A nested svg: its position, its size, and perhaps its own view box and how that box fits.
+        # A nested svg: its position, its size, and sometimes its own view box
+        # and how that box fits.
         place = (rng.randrange(0, int(across / 2)), rng.randrange(0, int(down / 2)), rng.randrange(8, max(int(across), 9)),
                  rng.randrange(8, max(int(down), 9)))
         group.update({"name": "svg", "place": place})
         if rng.random() < 0.4:
-            # bn-svg clips its contents to its edges unless `overflow` allows them to show beyond them.
+            # bn-svg clips the contents to the edges unless `overflow` lets them
+            # show beyond the edges.
             group["overflow"] = rng.choice(["visible", "auto", "hidden", "scroll"])
         inner_across, inner_down = float(place[2]), float(place[3])
         if rng.random() < 0.7:
@@ -242,7 +252,7 @@ def a_group(rng: random.Random, across: float, down: float, depth: int, definiti
         else:
             group["children"].append(a_shape(rng, inner_across, inner_down))
     if group["name"] == "svg" and (inner or rng.random() < 0.7):
-        # A shape scaled by one and a half and translated, so that part of it lies beyond the edges.
+        # A shape scaled and translated so that part of it is beyond the edges.
         x, y = -rng.randrange(0, int(inner_across)) / 4, -rng.randrange(0, int(inner_down)) / 4
         group["children"].append({"name": "g", "paint": {}, "children": [a_shape(rng, inner_across, inner_down)],
                                   "transform": (f"translate({number(x)} {number(y)}) scale(1.5)", (1.5, 0.0, 0.0, 1.5, x, y))})
@@ -250,7 +260,9 @@ def a_group(rng: random.Random, across: float, down: float, depth: int, definiti
 
 
 def a_fit(rng: random.Random) -> tuple[str, str, str] | None:
-    """How a view box fits: its alignment across and down, and "meet", "slice" or "none"; or None, if not set."""
+    """Returns how a view box fits: its alignment across and down, and "meet",
+    "slice", or "none". Returns None if the drawing does not set this.
+    """
     if rng.random() < 0.3:
         return None
     if rng.random() < 0.2:
@@ -259,9 +271,11 @@ def a_fit(rng: random.Random) -> tuple[str, str, str] | None:
 
 
 def a_gradient(rng: random.Random, name: str, across: float, down: float, base: dict | None) -> dict:
-    """A linear gradient: whether it is in the shape's bounding box or in user space, its endpoints, its transform,
-    its spread method, and its stops. With `base`, a gradient that refers to `base` with `href`, sets a few
-    attributes itself, and inherits the rest."""
+    """Returns a linear gradient: whether it is in the shape's bounding box or
+    in user space, its endpoints, its transform, its spread method, and its
+    stops. With `base`, the gradient refers to `base` with `href`, sets a few
+    attributes, and inherits the rest.
+    """
     user = rng.random() < 0.4
     gradient: dict = {"name": "linearGradient", "id": name, "user": user, "set": {}, "paint": {}}
     if base is not None:
@@ -297,7 +311,9 @@ def a_gradient(rng: random.Random, name: str, across: float, down: float, base: 
 
 
 def resolved(gradient: dict) -> dict:
-    """A gradient's attributes, with those it inherits from the gradient its `href` refers to filled in."""
+    """Returns a gradient's attributes, including those that it inherits through
+    its `href`.
+    """
     base = resolved(gradient["base"]) if "base" in gradient else {"set": {}, "spread": "pad", "transform": None}
     ends = dict(base["set"])
     ends.update(gradient["set"])
@@ -315,8 +331,10 @@ def inverted(matrix: tuple) -> tuple | None:
 
 
 def a_drawing(rng: random.Random, sheet_inside: bool = False, base_last: bool = False) -> dict:
-    """A whole drawing: its size or view box, and its contents. With `base_last`, a gradient that inherits from another
-    comes before it in the file."""
+    """Returns a whole drawing: its size or view box, and its contents. With
+    `base_last`, a gradient that inherits from another gradient comes before it
+    in the file.
+    """
     drawing: dict = {"name": "svg", "paint": {}, "children": [], "root": True}
     across, down = float(rng.randrange(30, 80)), float(rng.randrange(20, 60))
     if rng.random() < 0.7:
@@ -327,8 +345,9 @@ def a_drawing(rng: random.Random, sheet_inside: bool = False, base_last: bool = 
     else:
         drawing["size"] = (number(across), number(down))
     drawing["across"], drawing["down"] = across, down
-    # Definitions, which bn-svg draws only where they are used: shapes, groups, and groups that use an earlier
-    # definition. The file holds them first, in one or two `defs` elements.
+    # Definitions, which bn-svg draws only where a `use` refers to them: shapes,
+    # groups, and groups that use an earlier definition. The file has them
+    # before the shapes, in one or two `defs` elements.
     definitions: list[dict] = []
     if rng.random() < 0.7:
         names = rng.sample(["a", "glyph0", "MJMAIN-31", "E1-MJMATHI-78", "b_2", "leaf.1", "a1"], 3)
@@ -346,7 +365,8 @@ def a_drawing(rng: random.Random, sheet_inside: bool = False, base_last: bool = 
         for some in (definitions[:split], definitions[split:]):
             if some:
                 drawing["children"].append({"name": "defs", "paint": {}, "children": some})
-    # Gradients, in `defs` or not, and perhaps one that inherits from another what it does not set itself.
+    # Gradients, in `defs` or not. One may inherit from another what it does not
+    # set.
     gradients: list[dict] = []
     if rng.random() < 0.6:
         gradients.append(a_gradient(rng, "g0", across, down, None))
@@ -357,7 +377,7 @@ def a_drawing(rng: random.Random, sheet_inside: bool = False, base_last: bool = 
             drawing["children"].insert(0, {"name": "defs", "paint": {}, "children": list(in_order)})
         else:
             drawing["children"][0:0] = in_order
-    # A style sheet, before everything else: rules for classes and for element names.
+    # A style sheet, with rules for classes and for element names.
     if rng.random() < 0.6:
         rules = []
         for number_of in range(rng.randrange(1, 4)):
@@ -377,8 +397,8 @@ def a_drawing(rng: random.Random, sheet_inside: bool = False, base_last: bool = 
         sheet = {"name": "style", "paint": {}, "rules": rules}
         holding = next((child for child in drawing["children"] if child["name"] == "defs"), None)
         if sheet_inside and holding is not None:
-            # Inside the first `defs`, before its other contents: bn-svg keeps the sheet's text with the other
-            # definitions, and still applies it as a sheet.
+            # Put the sheet first in the first `defs`. bn-svg stores the tags
+            # inside `defs` as definitions, and must still apply the sheet.
             holding["children"].insert(0, sheet)
             drawing["sheet_inside"] = True
         else:
@@ -388,12 +408,12 @@ def a_drawing(rng: random.Random, sheet_inside: bool = False, base_last: bool = 
         if definitions and kind < 0.3:
             drawing["children"].append(a_use(rng, definitions))
         elif kind < 0.4:
-            # An svg whose `overflow` allows its contents to show beyond its edges.
+            # An svg whose `overflow` lets its contents show beyond its edges.
             showing = a_group(rng, across, down, 1, definitions, True)
             showing["overflow"] = rng.choice(["visible", "auto"])
             drawing["children"].append(showing)
         elif kind < 0.5:
-            # An svg in a group that rotates it, so that bn-svg draws it unclipped.
+            # An svg in a rotated group, which bn-svg draws unclipped.
             degrees = rng.choice([-30, 15, 45])
             cos, sin = math.cos(math.radians(degrees)), math.sin(math.radians(degrees))
             drawing["children"].append({"name": "g", "paint": {}, "transform": (f"rotate({degrees})", (cos, sin, -sin, cos, 0.0, 0.0)),
@@ -402,7 +422,7 @@ def a_drawing(rng: random.Random, sheet_inside: bool = False, base_last: bool = 
             drawing["children"].append(a_group(rng, across, down, 1, definitions))
         else:
             drawing["children"].append(a_shape(rng, across, down))
-    # Classes, and fills of gradients, for some of the shapes.
+    # Give some of the shapes classes and gradient fills.
     classes = [name for kind, name, _ in drawing.get("sheet", []) if kind == "class"] + ["unknown"]
 
     def dress(element: dict) -> None:
@@ -421,7 +441,8 @@ def a_drawing(rng: random.Random, sheet_inside: bool = False, base_last: bool = 
         dress(child)
     for thing in definitions:
         dress(thing)
-    # Elements that bn-svg does not draw: it must report each as left out, or the element must have no effect.
+    # Elements that bn-svg does not draw. It must report the left-out kind given
+    # here, or, with None, the element must have no effect.
     drawing["extras"] = [extra for extra in (
         ("<text x='5' y='9'>Words</text>", "text"),
         ("<use href='#nothing' x='3'/>", "a use of an undefined element"),
@@ -440,7 +461,7 @@ def a_drawing(rng: random.Random, sheet_inside: bool = False, base_last: bool = 
 
 
 def written_rules(rng: random.Random, rules: list) -> str:
-    """A style sheet's rules, in one of the ways they can be written."""
+    """Returns a style sheet's rules, written in one of the possible ways."""
     text = rng.choice(["", "<![CDATA[", "\n  /* made up */ "])
     closing = "]]>" if text == "<![CDATA[" else ""
     for kind, name, setting in rules:
@@ -485,8 +506,10 @@ def written_gradient(rng: random.Random, gradient: dict, indent: str) -> str:
 
 
 def written(rng: random.Random, element: dict, indent: str = "", long_data: bool = False) -> str:
-    """An element and its contents, written in one of the many forms SVG allows. With `long_data`, most path data has so
-    much space in it that bn-svg cannot hold it inside its renderer."""
+    """Returns an element and its contents, written in one of the many forms
+    that SVG allows. With `long_data`, most path data has so much space in it
+    that bn-svg cannot hold it inside its renderer.
+    """
     if element["name"] == "style":
         return indent + "<style type='text/css'>" + written_rules(rng, element["rules"]) + "</style>\n"
     if element["name"] == "linearGradient":
@@ -510,8 +533,8 @@ def written(rng: random.Random, element: dict, indent: str = "", long_data: bool
     if "transform" in element:
         attributes.append(("transform", element["transform"][0]))
 
-    # Paint properties go in attributes, in `style`, or some in each, and `style` overrides an attribute that
-    # sets a different value.
+    # Each paint property goes in an attribute, in `style`, or in both. `style`
+    # overrides an attribute with a different value.
     paint = element["paint"]
     said: dict[str, str] = {}
     if "fill" in paint:
@@ -572,7 +595,9 @@ def written(rng: random.Random, element: dict, indent: str = "", long_data: bool
 
 
 def fitted(box, space, fit) -> tuple:
-    """The matrix that fits a view box into a space, as SVG specifies for `preserveAspectRatio`."""
+    """Returns the matrix that fits a view box into a space, as SVG specifies
+    for `preserveAspectRatio`.
+    """
     across, down, mode = fit or ("Mid", "Mid", "meet")
     scale_x, scale_y = space[2] / box[2], space[3] / box[3]
     if mode != "none":
@@ -595,27 +620,32 @@ class Picture:
         self.shapes = 0
         self.strokes = 0
         self.uses = 0
-        self.cut = 0  # Pixels in which something was clipped, wholly or partly,
-        self.uncut = 0  # and those in which something showed beyond the edges of an svg that allows it.
+        self.cut = 0  # Pixels in which something was clipped, wholly or partly.
+        self.uncut = 0  # Pixels in which something showed beyond the edges of an svg that allows it.
         self.turned = 0  # Nested svgs drawn unclipped because they are rotated or skewed.
-        self.styled = 0  # Shapes that a rule of a sheet styled,
-        self.graded = 0  # and pixels in which a gradient was drawn,
-        self.stroked = 0  # and pixels wholly inside a stroke.
+        self.styled = 0  # Shapes that a rule of a sheet styled.
+        self.graded = 0  # Pixels in which a gradient was drawn.
+        self.stroked = 0  # Pixels wholly inside a stroke.
         self.sheet: list = []
-        # Whether bn-svg's arithmetic could legitimately produce different results for this drawing from these.
+        # Whether bn-svg's arithmetic could correctly give a different result
+        # for this drawing.
         self.doubtful = False
 
     def draw(self, element: dict, matrix: tuple, handed: dict, box: tuple | None = None,
              beyond: tuple | None = None) -> None:
-        """Draws an element and its contents over the picture. `handed` holds what the element inherits from its
-        parent, and `box` the edges it is clipped to, in pixels, if it is inside an `svg` that clips. `beyond` holds
-        the edges of an `svg` around it that does not clip, kept only to count what shows beyond them."""
+        """Draws an element and its contents over the picture. `handed` holds
+        what the element inherits from its parent. `box` holds the edges that
+        clip the element, in pixels, if it is inside an `svg` that clips.
+        `beyond` holds the edges of an `svg` around it that does not clip, only
+        to count what shows beyond them.
+        """
         paint = element["paint"]
         if paint.get("hidden") == "display" or element["name"] in ("defs", "style", "linearGradient"):
             return
         if "outlines" in element and self.sheet:
-            # What the sheet's rules set, where `style` sets nothing different: a class overrides an element name,
-            # and a later rule overrides an earlier one.
+            # Apply the sheet's rules, except to properties that `style` sets. A
+            # class overrides an element name, and a later rule overrides an
+            # earlier rule.
             classes = element["attributes"].get("class", "").split()
             won: dict = {}
             for counts in (0, 1):
@@ -642,8 +672,9 @@ class Picture:
         state["opacity"] = handed["opacity"] * paint.get("opacity", 1.0)
 
         if element["name"] == "use":
-            # Draws the element it refers to as if that element stood here: the matrix applies the use's transform
-            # and then the move to the use's x and y, and the element uses the use's paint wherever it sets none.
+            # Draw the target as if it were here. The matrix applies the use's
+            # transform, and then the move to the use's x and y. The target
+            # inherits the paint of the `use`.
             if "transform" in element:
                 matrix = multiplied(matrix, element["transform"][1])
             if "at" in element:
@@ -657,7 +688,7 @@ class Picture:
         if "children" in element:
             if "place" in element:
                 place = tuple(float(value) for value in element["place"])
-                # The size that a percentage inside it refers to.
+                # The size that percentages inside it refer to.
                 state["view"] = (float(element["box"][2]), float(element["box"][3])) if "box" in element else (place[2], place[3])
                 if element.get("overflow") in ("visible", "auto"):
                     if (matrix[1] == 0.0 and matrix[2] == 0.0) or (matrix[0] == 0.0 and matrix[3] == 0.0):
@@ -666,16 +697,18 @@ class Picture:
                         beyond = (min(one[0], other[0]), min(one[1], other[1]), max(one[0], other[0]), max(one[1], other[1]))
                 else:
                     if (matrix[1] == 0.0 and matrix[2] == 0.0) or (matrix[0] == 0.0 and matrix[3] == 0.0):
-                        # Its edges run along the rows and columns of pixels: bn-svg clips its contents to
-                        # them, and to the edges of whatever contains it.
+                        # Its edges run along the rows and columns of pixels, so
+                        # bn-svg clips its contents to them, and to the edges of
+                        # whatever contains it.
                         one = moved((place[0], place[1]), matrix)
                         other = moved((place[0] + place[2], place[1] + place[3]), matrix)
                         edges = (min(one[0], other[0]), min(one[1], other[1]), max(one[0], other[0]), max(one[1], other[1]))
                         box = edges if box is None else (max(box[0], edges[0]), max(box[1], edges[1]),
                                                          min(box[2], edges[2]), min(box[3], edges[3]))
                     else:
-                        # Rotated or skewed, it is drawn unclipped, and bn-svg reports that. Rotations that
-                        # nearly cancel each other could come out as no rotation at all in bn-svg's arithmetic.
+                        # bn-svg draws a rotated or skewed svg unclipped, and
+                        # reports that. Rotations that nearly cancel each other
+                        # may give no rotation at all in bn-svg's arithmetic.
                         self.left_out.add("the edges of a rotated or skewed nested svg")
                         self.doubtful = self.doubtful or (abs(matrix[1]) < 1e-6 and abs(matrix[2]) < 1e-6)
                         self.turned += 1
@@ -701,7 +734,9 @@ class Picture:
         if state["fill"] is None:
             return
         shade = None
-        unknown = False  # A gradient over a box this test does not compute: it compares no pixel the shape covers.
+        # Whether the gradient covers a box that this test does not compute. The
+        # test then compares no pixel that the shape covers.
+        unknown = False
         if isinstance(state["fill"], tuple):
             gradient = resolved(state["fill"][1])
             unknown = not gradient["user"] and element["bounds"] is None and bool(gradient["stops"])
@@ -716,7 +751,7 @@ class Picture:
         self.shapes += 1
         for row in range(self.height):
             for pixel in range(self.width):
-                # The share of the pixel that lies inside the edges it is clipped to.
+                # The share of the pixel that is inside the clipping edges.
                 share = 1.0
                 if box is not None:
                     share = (max(0.0, min(pixel + 1.0, box[2]) - max(float(pixel), box[0])) *
@@ -732,9 +767,9 @@ class Picture:
                     self.sure[row][pixel] = False
                 elif cover[row][pixel] > 0:
                     if share < 1.0 and cover[row][pixel] < 0.999:
-                        # An edge of the shape and an edge it is clipped to, in one pixel: how much of the
-                        # pixel the shape covers does not determine how much of the shape lies on the inner side of
-                        # the clip.
+                        # An edge of the shape and a clipping edge are both in
+                        # this pixel. The pixel's coverage does not determine
+                        # how much of the covered part is inside the clip.
                         self.sure[row][pixel] = False
                     elif shade is not None:
                         gray, alpha = shade(pixel + 0.5, row + 0.5)
@@ -745,9 +780,11 @@ class Picture:
 
 
     def stroke(self, element: dict, matrix: tuple, state: dict, box: tuple | None) -> None:
-        """Draws a shape's stroke over the picture: every point within half the stroke's width of the outline, in the
-        shape's own space. The test compares a pixel only if all its sample points lie on one side of the stroke's
-        edge, with room to spare."""
+        """Draws a shape's stroke over the picture: every point within half the
+        stroke's width of the outline, in the shape's own space. The test
+        compares a pixel only if all its sample points are clearly on one side
+        of the stroke's edge.
+        """
         stroke = element["stroke"]
         back = inverted(matrix)
         if back is None:
@@ -760,8 +797,9 @@ class Picture:
         def size(m: tuple) -> float:
             return math.sqrt(m[0] ** 2 + m[1] ** 2 + m[2] ** 2 + m[3] ** 2)
 
-        # The farthest apart that two points of one pixel can be in the shape's space, and the farthest that the
-        # stroke's half-width reaches in pixels.
+        # `margin` is how far the sample points of a compared pixel must be from
+        # the stroke's edge, in the shape's space. `reach` is a bound on how far
+        # the stroke extends from the outline, in pixels.
         margin = 0.75 * size(back)
         reach = half * size(matrix) + 2
         tries = [((i + 0.5) / 4, (j + 0.5) / 4) for j in range(4) for i in range(4)]
@@ -794,7 +832,9 @@ class Picture:
 
 
 def stroke_parts(element: dict) -> list[tuple[list, bool]]:
-    """The parts of a shape's outline in its own space, flattened finely, and whether each part is closed."""
+    """Returns the parts of a shape's outline in its own space, flattened
+    finely, and whether each part is closed.
+    """
     kind, what = element["outlines"]
     if kind == "points":
         return [(list(points), element["name"] != "polyline") for points in what]
@@ -816,7 +856,9 @@ def stroke_parts(element: dict) -> list[tuple[list, bool]]:
 
 
 def from_line(point: tuple, a: tuple, b: tuple) -> float:
-    """The distance from a point to the segment from `a` to `b`, which may be a single point."""
+    """Returns the distance from a point to the segment from `a` to `b`, which
+    may be a single point.
+    """
     dx, dy = b[0] - a[0], b[1] - a[1]
     length = dx * dx + dy * dy
     along = 0.0 if length == 0 else max(0.0, min(1.0, ((point[0] - a[0]) * dx + (point[1] - a[1]) * dy) / length))
@@ -824,8 +866,10 @@ def from_line(point: tuple, a: tuple, b: tuple) -> float:
 
 
 def shade_of(gradient: dict, matrix: tuple, bounds: tuple | None, view: tuple):
-    """A function that returns a gradient's gray and opacity at any point of the picture, for a shape drawn by
-    `matrix` whose bounding box is `bounds`; or None, if the gradient draws nothing for the shape."""
+    """Returns a function that computes a gradient's gray and opacity at any
+    point of the picture, for a shape drawn by `matrix` whose bounding box is
+    `bounds`. Returns None if the gradient draws nothing for the shape.
+    """
     stops = gradient["stops"] or []
     if not stops:
         return None
@@ -894,7 +938,9 @@ SUMMARY = re.compile(rb"a drawing of (\S+) by (\S+), as (\d+) by (\d+) in (\d+) 
 
 
 def draw(tool: str, work: Path, file: str | bytes, *options: str):
-    """Runs bn-svg on a file. Returns its exit status and output, its summary, what it left out, and the pixels."""
+    """Runs bn-svg on a file. Returns its result, its summary, what it left out,
+    and the pixels.
+    """
     (work / "drawing.svg").write_bytes(file.encode("utf-8") if isinstance(file, str) else file)
     out = work / "picture.pgm"
     out.unlink(missing_ok=True)
@@ -915,18 +961,24 @@ def draw(tool: str, work: Path, file: str | bytes, *options: str):
 
 def check_drawing(tool: str, work: Path, rng: random.Random, number_of: int, sheet_inside: bool = False,
                   long_data: bool = False) -> tuple:
-    """Checks one drawing. Returns how many of its pixels the test compared, how many it left out, the largest
-    difference, and how much the drawing exercised what the test is for: uses, pixels with something clipped, pixels
-    with something showing beyond the edges of an `svg` that allows it, `svg` elements that are rotated or skewed,
-    shapes styled by a sheet, pixels of gradients, pixels of strokes, and shapes styled by a sheet inside `defs`.
-    With `sheet_inside`, a drawing that has both a sheet and a `defs` puts the sheet inside the `defs`. With
-    `long_data`, the file writes path data at a length that bn-svg holds in its memory for definitions, and a gradient
-    before the one it inherits from."""
+    """Checks one drawing. Returns how many pixels the test compared, how many
+    it left out, the largest difference, and how much the drawing exercised each
+    feature. The features are uses, clipped pixels, pixels that show beyond an
+    `svg` that allows it, rotated or skewed `svg` elements, shapes styled by a
+    sheet, pixels of gradients, pixels of strokes, and shapes styled by a sheet
+    inside `defs`.
+
+    With `sheet_inside`, a drawing that has both a sheet and a `defs` puts the
+    sheet inside the `defs`. With `long_data`, the file has path data so long
+    that bn-svg holds it in its memory for definitions, and a gradient may come
+    before the gradient that it inherits from.
+    """
     drawing = a_drawing(rng, sheet_inside, base_last=long_data)
     file = (("<?xml version='1.0' encoding='UTF-8'?>\n" if number_of % 2 else "")
             + written(rng, drawing, long_data=long_data))
     width, height = rng.randrange(30, 49), rng.randrange(24, 37)
-    # bn-svg flattens curves finely, so that the comparison tests where things are placed and how they are painted.
+    # bn-svg flattens curves finely here, so that the comparison tests the
+    # placement and the painting.
     options = ["--width", str(width), "--height", str(height), "--tolerance", "0.02"]
     result, summary, left_out, drawn = draw(tool, work, file, *options)
     expect(result.returncode == 0 and drawn is not None,
@@ -962,13 +1014,16 @@ def check_drawing(tool: str, work: Path, rng: random.Random, number_of: int, she
 
 
 def check_the_tool(tool: str, work: Path) -> None:
-    """Checks what `bn-svg draw` does with a size, with a file that has an error, and with what it cannot do."""
+    """Checks how `bn-svg draw` handles a size, a file with an error, and
+    options and files that it must reject.
+    """
     square = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 30 20'><rect x='3' y='2' width='6' height='4' fill='#808080'/></svg>"
 
     def gray_at(pixels: bytes, width: int, x: int, y: int) -> int:
         return pixels[y * width + x]
 
-    # By default the picture has the size the drawing specifies; given a width or a height, it keeps its aspect ratio.
+    # By default, the picture has the size that the drawing specifies. With only
+    # a width or a height, it keeps its aspect ratio.
     for options, size in (([], (30, 20)), (["--width", "60"], (60, 40)), (["--height", "10"], (15, 10)),
                           (["--width", "60", "--height", "60"], (60, 60))):
         result, summary, left_out, pixels = draw(tool, work, square, *options)
@@ -984,7 +1039,8 @@ def check_the_tool(tool: str, work: Path) -> None:
     result, summary, _, _ = draw(tool, work, square, "--rows", "7")
     expect(summary.group(5, 6) == (b"3", b"7") and int(summary.group(12)) == (30 + 2) * 7 * 2, f"strips of 7 rows: {result.stderr!r}")
 
-    # A file that is not a drawing, and files with an error partway through: bn-svg draws everything before it.
+    # A file that is not a drawing, and files with an error partway through.
+    # bn-svg must draw everything before the error.
     for file, said in ((b"", b"not svg"), (b"<html><svg/></html>", b"not svg"), (b"\x89PNG\r\n", b"not svg")):
         result, _, _, _ = draw(tool, work, file)
         expect(result.returncode == 1 and said in result.stderr,
@@ -1005,8 +1061,9 @@ def check_the_tool(tool: str, work: Path) -> None:
     result, _, _, _ = draw(tool, work, "<svg width='20000' height='5'/>")
     expect(result.returncode == 1 and b"too large" in result.stderr, f"a drawing too large: {result.stderr!r}")
 
-    # bn-svg keeps what a file defines and uses in the memory given for definitions, and reports how much. With
-    # too little memory, it does not draw what did not fit, and reports that.
+    # bn-svg stores the contents of `defs` in the memory given for definitions,
+    # and reports how many bytes it stored. If the memory is too small, bn-svg
+    # does not draw what did not fit, and reports that.
     defined = square.replace("</svg>", "<defs><rect id='dot' width='4' height='4'/></defs><use href='#dot' x='20' y='10'/></svg>")
     result, _, left_out, pixels = draw(tool, work, defined)
     kept = len("<rect id='dot' width='4' height='4'/></defs>")
@@ -1026,7 +1083,7 @@ def check_the_tool(tool: str, work: Path) -> None:
     expect(result.returncode == 0 and left_out == {"text", "a stroke", "a paint other than an earlier linear gradient"} and gray_at(pixels, 30, 5, 3) == 128,
            f"things left out: {result.stderr!r}")
 
-    # What it will not do.
+    # Options and files that bn-svg must reject.
     (work / "drawing.svg").write_text(square)
     for options in (["--width", "0"], ["--height", "x"], ["--width", "99999"], ["--rows", "0"], ["--size", "10x10"],
                     ["--transform", "scale(2)"], ["--count"], ["--tolerance", "0"], ["--pieces", "0"], ["--out"],
@@ -1055,8 +1112,8 @@ def main() -> int:
         rng = random.Random(20261116)
         drawings, compared, unsure, worst = 0, 0, 0, 0.0
         uses, cut, uncut, turned, styled, graded, stroked, from_inside = 0, 0, 0, 0, 0, 0, 0, 0
-        # Forty drawings, twenty more in which the sheet is inside `defs` wherever a drawing has both, and twenty with
-        # long path data.
+        # Forty drawings, twenty more that put the sheet inside `defs` if a
+        # drawing has both, and twenty with long path data.
         inside_rng = random.Random(20261125)
         long_rng = random.Random(20261231)
         for number_of in range(80):

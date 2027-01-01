@@ -1,63 +1,32 @@
 #!/usr/bin/env python3
-"""End-to-end check of `bn-pages --fonts`, run by CTest.
+"""End-to-end test of `bn-pages --fonts`, which lays out chapters in the faces
+of a fonts image.
 
-With a fonts image, `bn-pages` lays out a chapter in the image's faces:
-the firmware itself works out what a block amounts to on a page
-(layout/face_setting.h), and measures the block's text in the faces
-themselves (layout/face_measure.h). This script compares the result with
-a second calculation that shares none of the code, for chapters that the
-script makes up, in an image that `bn-font` makes of three fonts the build
-downloads for its tests: Noto Sans as the serif's regular face and Noto
-Serif Italic as its italic, so that no two faces of one size have the
-same widths, and Courier Prime as the sans. The image has no bold, no
-italic for the sans and no monospace face, so the tool uses the nearest
-style and the role the reader chose in their place. The script compares:
+The test generates chapters, and makes an image with `bn-font` from fonts that
+the build downloads for its tests. The tool computes the measures of each block
+and chooses the face of each run with the firmware's code
+(layout/face_setting.h), and measures the text in the faces
+(layout/face_measure.h). This script computes the same figures a second time,
+with none of that code. It adds up the advances that `bn-font info` prints, and
+chooses the pages by adding up the heights of the lines, as pages_tool.py does
+for the made-up face.
 
-  - the face each run of a block is in: the role that the book's body
-    class, the reader's choice and the run's class amount to, upright or
-    italic, at the step nearest the run's size; and the block's own face
-    for a run that would be the block's ninth face, as a run in a face of
-    the block with letter spacing of its own also counts. The face shows in a
-    line's width: its characters added up, each by how far `bn-font info`
-    says its face moves the pen, to the nearest pixel, and the run's letter
-    spacing. The text uses only
-    letters that no face of the image kerns or joins, which the script
-    checks first;
-  - what a block's record amounts to: how wide its lines may be, how high
-    they are, and the spaces above and below, in pixels at the reader's
-    size;
-  - every page, the page above a line and the page entered at a place,
-    against pages chosen by adding up the lines' heights, as pages_tool.py
-    does for the made-up face;
-  - all of these for a reader of the serif and a reader of the sans, at
-    three sizes, in a book whose body is serif, one whose body is sans,
-    and one with a chapter that has not been imported, whose body class
-    is not known while its imported chapters have less text than settles
-    it (`--body-after`) and is known once they have as much; and the body
-    class that `bn-pages walk` reports, against a count made here;
-  - with the hyphenation table TABLE, the tool breaks words, and a line
-    that ends inside a word is as wide as its letters plus the face's
-    hyphen. It breaks words in the book's own English, and in English
-    written as another country's English or by its three-letter code, and
-    does not break them in German or in Middle English, which the table is
-    not for;
-  - with --image, a page of plain paragraphs drawn for each simulated device
-    and read back from the PNG with zlib. The page must be as large
-    as the device's panel, with a glyph for each character of the page's
-    lines and for each hyphen, each named as that character in the text's
-    face and inside the margin; ink only in glyphs' boxes, and in every one
-    of them; and a printed checksum that is that of its pixels. The script
-    also checks what the tool refuses.
+The three fonts have different widths, so a line's width shows which faces the
+line is in. The image has no bold, no italic for the sans, and no monospace
+face, so the tool must use the nearest style, and the role that the reader
+chose, in their place.
 
-It also reads a book through a glyph store (`bn-pages glyphs --store`,
-draw/glyph_store.h) and checks the store's file with a second reader of its
-layout (reference/glyph_store.py): each glyph that the tool reports as new
-to the book is in the store under its key, with a picture of the size
-reported, the store holds nothing else, and the figures that the tool
-prints are those that the file shows. A second image read through the same
-store finds its own glyphs, a stored glyph whose metrics differ from the
-image's fails the tool, and the tool refuses a file that is not a store of
-the current format.
+The test also covers:
+
+  - the class of the book's body text (serif or sans), which is unknown while
+    a book with a chapter that has not been imported has too little text
+    (`--body-after`);
+  - the hyphens that the table TABLE adds, in the languages that it is for and
+    in no others;
+  - a page that `--image` draws for each simulated device, which the script
+    reads back from the PNG with zlib;
+  - the file of a glyph store (`bn-pages glyphs --store`, draw/glyph_store.h),
+    which the script reads with a second reader, reference/glyph_store.py.
 
 usage: pages_in_faces.py BN_PAGES BN_BUNDLE BN_FONT NOTO_DIR COURIER_DIR TABLE WORK_DIR
 """
@@ -87,10 +56,10 @@ SIZES = (20, 26, 34)
 LETTERS = "abdehimnou"
 MARKS = ".,"
 SMALL_CAPITALS = 16  # The style bit of text in small capitals.
-# The letters of a run in small capitals: the faces, which have no small
-# capitals, draw them as capitals, and kern none of these capitals.
+# The letters of the runs in small capitals. No face has small capitals, so the
+# tool draws these letters as capitals, which no face kerns.
 CAPITAL_LETTERS = "ehim"
-PAGE = (1600, 600)  # How wide a page's text is, in quarters of a pixel, and how high, in pixels.
+PAGE = (1600, 600)  # The width of a page's text in quarters of a pixel, and its height in pixels.
 MOST_FACES = 8
 UNSET, SERIF, SANS, MONO, SCRIPT, OTHER = range(6)
 HEADING, PICTURE_BLOCK = 2, 4
@@ -101,8 +70,10 @@ GLYPH = re.compile(r"^  U\+([0-9A-F]+): glyph \d+, advance (\d+),.* sides moved 
 # ---- The image ----
 
 def make_image(bn_font: str, noto: Path, courier: Path, work: Path) -> tuple[Path, dict, str]:
-    """Returns the image; each of its faces by role, style and size, with how far apart its baselines are and how
-    many quarters of a pixel each character moves the pen; and the letters that the text is made of."""
+    """Returns the image; its faces by role, style, and size; and the letters
+    that the text uses. Each face has the distance between its baselines, the
+    advance of each character in quarters of a pixel, and how far `bn-font`
+    moved each character's sides, in 64ths."""
     preset = work / "faces.preset"
     preset.write_text(f"sizes {' '.join(str(size) for size in SIZES)}\n"
                       f"serif regular {noto / 'NotoSans-Regular.ttf'}\n"
@@ -113,10 +84,9 @@ def make_image(bn_font: str, noto: Path, courier: Path, work: Path) -> tuple[Pat
     done = run(bn_font, "build", preset, "--out", image)
     expect(done.returncode == 0, f"bn-font build exited with {done.returncode}: {done.stderr!r}")
     asked = [f"U+{ord(character):04X}" for character in " " + LETTERS + CAPITAL_LETTERS.upper() + MARKS]
-    # The second calculation adds up a line's characters one at a time, so
-    # the text must use only characters that are neither kerned nor joined:
-    # its letters, and the capitals that the faces, having no small
-    # capitals, draw for the letters of a run in small capitals.
+    # This script adds up a line's characters one at a time, so the text must
+    # have only characters that no face kerns or joins. They include the
+    # capitals that the tool draws for small capitals.
     for what in ("--kerning", "--ligatures"):
         done = run(bn_font, "info", image, what, *asked)
         expect(done.returncode == 0, f"bn-font info {what} exited with {done.returncode}: {done.stderr!r}")
@@ -137,8 +107,8 @@ def make_image(bn_font: str, noto: Path, courier: Path, work: Path) -> tuple[Pat
     expect(len(faces) == 3 * len(SIZES), f"the image has {len(faces)} faces")
     for which, face in faces.items():
         expect(len(face["advance"]) == 95, f"{which} has {len(face['advance'])} of the image's characters")
-    # The text uses only the letters that no two faces of one size draw
-    # equally wide, so that a width shows which face a run was laid out in.
+    # The text uses only letters that have a different width in each face of the
+    # same size, so that a line's width shows which face it is in.
     kinds = (("serif", "regular"), ("serif", "italic"), ("sans", "regular"))
     letters = "".join(letter for letter in LETTERS if all(
         len({(faces[(kind, style, size)]["advance"][ord(letter)] + 2) // 4 for kind, style in kinds}) == 3
@@ -150,8 +120,8 @@ def make_image(bn_font: str, noto: Path, courier: Path, work: Path) -> tuple[Pat
 # ---- The rules, calculated a second time ----
 
 def step_for(reader: int, block: int, own: int) -> int:
-    """The step at which text is laid out when its wanted size is the reader's size scaled by two factors, each in
-    thousandths."""
+    """Returns the step for text whose size is the reader's size scaled by two
+    factors, each in thousandths."""
     wanted = reader * block * own // 1000
     return min(SIZES, key=lambda size: (abs(size * 1000 - wanted), size))
 
@@ -176,14 +146,16 @@ def face_for(faces: dict, reader: str, body: str | None, family: int, bits: int,
 
 
 def pixels(length: tuple, reader: int, page: int) -> int:
-    """A length in pixels, rounded to the nearest: an em is the reader's size, and a book's pixel a sixteenth of it."""
+    """Returns a length in pixels, rounded to the nearest. An em is the reader's
+    size, and a book's pixel is a sixteenth of it."""
     return (length[0] * reader * 100 + length[1] * reader * 50 + length[2] * page + 3200) // 6400
 
 
 def picture_pixels(length: tuple, reader: int, across: int) -> int:
-    """A length that a book declares for a picture, in pixels, rounded to the nearest: an em is the reader's size, a
-    book's pixel is one of the panel's, as the picture's own pixels are, and a percentage is of `across`. A length
-    that is not positive is 0, which declares nothing."""
+    """Returns a length that a book declares for a picture, in pixels, rounded
+    to the nearest. An em is the reader's size, a book's pixel is a pixel of the
+    panel, and a percentage is of `across`. Returns 0, which declares nothing,
+    for a length that is not positive."""
     return max((length[0] * reader * 100 + length[1] * 800 + length[2] * across + 3200) // 6400, 0)
 
 
@@ -192,8 +164,9 @@ def held(value: int, least: int, most: int) -> int:
 
 
 def blocks_of(chapter: dict, faces: dict, reader: str, size: int, body: str | None, limits: tuple) -> list[dict]:
-    """Each block of a chapter as pages_tool.py has it, with what its record amounts to in the image's faces, and
-    the face each of its characters is in."""
+    """Returns each block of a chapter as pages_tool.blocks_of() does, with the
+    block's measures in the image's faces and the face of each of its
+    characters."""
     blocks = pages_tool.blocks_of(chapter, *PAGE, limits=limits)
     page = PAGE[0] // 4
     number = -1
@@ -209,8 +182,8 @@ def blocks_of(chapter: dict, faces: dict, reader: str, size: int, body: str | No
             block["faces"] = []
             block["small"] = []
             block["spacing"] = []
-            # The face setting first asks about the run whose style
-            # specifies nothing, and that run's face is the block's own.
+            # The pager first requests the measures of a run without any style,
+            # so the face of that run is the block's own.
             face = face_for(faces, reader, body, UNSET, 0, step_for(size, block["size"], 1000))
             taken = [(face, 0)]
             small = False
@@ -238,9 +211,10 @@ def blocks_of(chapter: dict, faces: dict, reader: str, size: int, body: str | No
     for block in blocks:
         said = block["style"]
         length = lambda name: pixels(said[name][0], size, page) if name in said else 0  # noqa: E731
-        # Each margin is held between zero and its limit. The indent is held to its own limit and added to the margin
-        # on the side where lines start, reaching back at most to the page's edge. No line may be narrower than a
-        # tenth of the page.
+        # Each margin is between zero and its limit. The indent is within its
+        # own limit, and is added to the margin on the side where lines start,
+        # but the line does not start past the page's edge. No line may be
+        # narrower than a tenth of the page.
         most_margin, most_indent, most_space, least_line, most_line, _, _ = limits
         room = page - page // 10
         most = min(pages_tool.share(most_margin, page, page), room)
@@ -253,10 +227,12 @@ def blocks_of(chapter: dict, faces: dict, reader: str, size: int, body: str | No
         start = held((right if from_right else left) + indent, 0, room - (left if from_right else right))
         block["rest"] = (page - left - right) * 4
         block["first"] = (page - start - (left if from_right else right)) * 4
-        # Where the block specifies no line height, or zero, which is `line-height: normal`, lines are as far apart
-        # as the baselines of the regular face of the role that the reader chose, at the step. Otherwise they are as
-        # far apart as the block specifies, held to their limits in terms of the step, with the least winning where
-        # the two cross.
+        # If the block specifies no line height, or zero (`line-height:
+        # normal`), its lines are as far apart as the baselines of the regular
+        # face of the reader's role at the step. Otherwise they are as far apart
+        # as the block specifies, within limits that are in proportion to the
+        # step. If the lower limit is above the upper one, the lower one
+        # applies.
         step = step_for(size, block["size"], 1000)
         of_step = lambda thousandths: (step * thousandths + 500) // 1000  # noqa: E731
         line = faces[(reader, "regular", step)]["line"]
@@ -266,8 +242,10 @@ def blocks_of(chapter: dict, faces: dict, reader: str, size: int, body: str | No
             line = max(line if most_line is None else min(line, of_step(most_line)), of_step(least_line or 0))
         if block["kind"] == PICTURE_BLOCK and block["pictures"] and block["pictures"][0][2] == 0:
             picture, declared_height, _, declared_width = block["pictures"][0]
-            # A percentage of the width is of the block's lines, and one of the height counts for nothing. The
-            # picture keeps its shape within what the book declares, and is no wider than the block's first line.
+            # A percentage of the width is of the block's lines, and a
+            # percentage of the height has no effect. The picture keeps its
+            # proportions within the size that the book declares, and is no
+            # wider than the block's first line.
             across = max(block["first"] // 4, 1)
             wide_as = picture_pixels(declared_width, size, block["rest"] // 4)
             high_as = picture_pixels((declared_height[0], declared_height[1], 0), size, 0)
@@ -289,20 +267,30 @@ def blocks_of(chapter: dict, faces: dict, reader: str, size: int, body: str | No
 
 
 def spacing_for(spacing: int, block: int, own: int, step: int, limits: tuple) -> int:
-    """The pixels that letter spacing adds after each character of a run laid out at `step`, or takes away where they
-    are negative. The spacing and the run's wanted size are both in thousandths of the reader's size, and the run's
-    size is its block's scaled by `own`; the spacing is in the same proportion to the step as to the wanted size. It is
-    held to the limits in terms of the step, and each is rounded to the nearest pixel."""
+    """Returns the pixels that letter spacing adds after each character of a run
+    laid out at `step`, or removes if it is negative.
+
+    The spacing is in thousandths of the reader's size, and so is the run's
+    wanted size, which is its block's size scaled by `own`. The spacing is in
+    the same proportion to the step as to the wanted size. Its limits are in
+    proportion to the step. The function rounds the spacing and the limits to
+    the nearest pixel.
+    """
     widest, tightest = ((limit * step + 500) // 1000 if limit is not None else 32767 for limit in limits[5:])
     return held(math.floor(Fraction(spacing * 1000 * step, max(block * own, 1)) + Fraction(1, 2)), -tightest, widest)
 
 
 def step(face: dict, character: int, following: int | None, spacing: int) -> int:
-    """How far the pen moves after `character` in `face`, in quarters of a pixel but always a whole number of
-    pixels. It is the character's advance, less how much nearer `bn-font` moved its right side and the left side
-    of `following` (the character after it in the same stretch of a word, or None), in 64ths of a pixel. The result
-    is rounded to the nearest pixel, with a half rounding up, and is never below zero; nor is its sum with the run's
-    letter spacing, in pixels."""
+    """Returns how far the pen moves after `character` in `face`: a whole number
+    of pixels, in quarters of a pixel.
+
+    The distance is the character's advance, plus how far right `bn-font` moved
+    its right side, less how far right it moved the left side of `following`.
+    `following` is the next character in the same stretch of a word, or None.
+    The function rounds the distance to the nearest pixel, and a half up.
+    Neither the distance nor its sum with the run's letter spacing, in pixels,
+    is below zero.
+    """
     sixty_fourths = face["advance"][character] * 16 + face["right"][character]
     if following is not None:
         sixty_fourths -= face["left"][following]
@@ -310,12 +298,18 @@ def step(face: dict, character: int, following: int | None, spacing: int) -> int
 
 
 def width_in(faces: dict):
-    """Returns a function that works out how wide a line is: its characters added up, each in its own face and
-    each measured with the one after it in the same word and face. A word wider than the block's narrowest line is
-    laid out a character at a time, so each of its characters is then measured by itself. The function returns
-    None for a line with a picture on it, which is drawn as a character that the face lacks."""
+    """Returns a function that returns the width of a line: the sum of its
+    characters, each in its own face and measured with the next character of the
+    same word and face.
+
+    The tool lays out a word wider than the block's narrowest line one character
+    at a time, so the function then measures each of its characters alone. It
+    returns None for a line with a picture, because no face has the character
+    that represents a picture.
+    """
     def width_of(block: dict, line: dict) -> int | None:
-        # A lowercase letter in small capitals is drawn as its capital, since no face has small capitals.
+        # No face has small capitals, so the tool draws a lowercase letter in
+        # small capitals as its capital.
         characters = [c - 32 if small and ord("a") <= c <= ord("z") else c
                       for c, small in zip(block["characters"], block["small"])]
         of = block["faces"]
@@ -350,7 +344,8 @@ def width_in(faces: dict):
 
 
 def text_by_class(chapters: dict) -> list[int]:
-    """How many characters of the imported chapters' text, headings aside, are in each class of face."""
+    """Returns the number of characters in each class of face, in the text of
+    the imported chapters without their headings."""
     count = [0] * 8
     for chapter in chapters.values():
         if chapter is None:
@@ -367,9 +362,10 @@ def text_by_class(chapters: dict) -> list[int]:
 
 
 def body_of(chapters: dict, enough: int) -> str | None:
-    """The book's body class: sans where more of the text of its imported chapters, headings aside, is in a sans
-    face than in a serif face and in no named face together; and None while a chapter has not been imported and the
-    others have fewer than `enough` characters in those three kinds of face."""
+    """Returns the class of the book's body text. It is sans if more of the
+    imported chapters' text, without headings, names a sans face than names a
+    serif face or no face. Returns None if a chapter has not been imported and
+    the others have fewer than `enough` characters of those three kinds."""
     count = text_by_class(chapters)
     if any(chapter is None for chapter in chapters.values()) and count[UNSET] + count[SERIF] + count[SANS] < enough:
         return None
@@ -389,21 +385,24 @@ def some_words(rng: random.Random, size: int, letters: str) -> bytes:
 
 
 def make_chapter(seed: int, blocks: int, sans: bool, letters: str) -> dict:
-    """A chapter as segment_tool.py makes one up, with its text made of the letters that the image neither kerns
-    nor joins, no inline picture, no block in a cell, and sizes near the reader's. In a book whose body is
-    to be sans, most of the text is in a style that names a sans face."""
+    """Returns a chapter from segment_tool.make_chapter() with text of letters
+    that the image neither kerns nor joins, without inline pictures or cells,
+    and with sizes near the reader's. If `sans` is true, most of the text is in
+    a style that names a sans face."""
     rng = random.Random(seed)
     spacings = random.Random(seed)
     chapter = segment_tool.make_chapter(seed, blocks, [], False)
     things: list[tuple] = []
-    # A run in small capitals is written in the letters whose capitals the faces do not kern.
+    # The runs in small capitals use the letters whose capitals the faces do not
+    # kern.
     capitals = "".join(letter for letter in letters if letter in CAPITAL_LETTERS) or CAPITAL_LETTERS
     small = False
     for thing in chapter["things"]:
         what = thing[0]
         if what == "block":
             small = False
-            # No block is in a cell: e2e.PagesTool checks rows laid out side by side, in the made-up face.
+            # This chapter has no cells. e2e.PagesTool checks rows laid out side
+            # by side, in the made-up face.
             style = {name: value for name, value in thing[4].items() if name not in ("table", "starts")}
             if "size" in style:
                 wanted = rng.choice([500, 700, 800, 1000, 1100, 1150, 1300, 1310, 1500, 2000])
@@ -421,9 +420,9 @@ def make_chapter(seed: int, blocks: int, sans: bool, letters: str) -> dict:
             family = thing[3]
             if sans and family in (UNSET, SERIF) and rng.random() < 0.9:
                 family = SANS
-            # Now and then, more faces in a block than the measure has
-            # numbers for: style bits and sizes that amount to many faces.
-            # And letter spacing of every kind: none, some that comes to less than a pixel, and some past each limit.
+            # Some blocks have more faces than the measure has numbers for,
+            # because of their style bits and sizes. The letter spacing is none,
+            # less than a pixel, or past a limit, among others.
             spacing = spacings.choice([0, 0, 0, 10, 50, 120, 200, 600, 4000, -20, -50, -100, -300])
             things.append((what, thing[1], thing[2], family, *thing[4:7], spacing))
             small = bool(thing[1] & SMALL_CAPITALS)
@@ -437,10 +436,11 @@ def make_chapter(seed: int, blocks: int, sans: bool, letters: str) -> dict:
 
 
 def many_faces_chapter(letters: str) -> dict:
-    """A block whose runs amount to more faces than the measure has numbers for, and a block after it that uses all
-    the numbers again."""
+    """Returns a chapter with a block whose runs have more faces than the
+    measure has numbers for, and then a block that uses all of the numbers
+    again."""
     things: list[tuple] = [("block", 1, 0, 10, {})]
-    # Sizes that reach every step, whichever step the reader's size is.
+    # These sizes reach every step, whichever step the reader's size is.
     runs = [(bits, family, size) for size in (600, 770, 1000, 1300, 1700) for family in (UNSET, SANS)
             for bits in (0, 2)]
     for bits, family, size in runs:
@@ -451,7 +451,8 @@ def many_faces_chapter(letters: str) -> dict:
         things += [("style", bits, 0, family, True, 0, size, 0),
                    ("text", some_words(random.Random(size + family), 30, letters))]
     things += [("end",), ("block", 1, 0, 30, {})]
-    # And a block of one face in more amounts of letter spacing than there are numbers.
+    # A block with one face, and more amounts of letter spacing than there are
+    # numbers.
     for spacing in (60, 120, 180, 240, 300, 360, 420, 480, 540, 0, -60, 120):
         things += [("style", 0, 0, 0, False, 0, 1000, spacing),
                    ("text", some_words(random.Random(spacing), 30, letters))]
@@ -466,8 +467,9 @@ def tiny_chapter(sans: bool) -> dict:
 
 
 def plain_chapter(letters: str) -> dict:
-    """Paragraphs of words made of the letters that the image neither kerns nor joins, and nothing else: no marker,
-    rule, underline, drop cap or picture, so that every glyph drawn is a character of a line's text."""
+    """Returns a chapter of paragraphs without markers, rules, underlines, drop
+    caps, or pictures, so that every glyph drawn is a character of a line's
+    text. Its letters are those that the image neither kerns nor joins."""
     rng = random.Random(30)
     things: list[tuple] = []
     for _ in range(8):
@@ -477,9 +479,10 @@ def plain_chapter(letters: str) -> dict:
 
 
 def read_png(path: Path) -> tuple[int, int, list[int]]:
-    """A PNG of 2-bit gray, as bn-pages --image writes one: its width, its height and each pixel's level, from 0 for
-    black to 3 for white, row by row. The function reads it with none of the tool's code: with zlib, undoing the
-    five filters itself."""
+    """Reads a PNG of 2-bit gray, as bn-pages --image writes it. Returns its
+    width, its height, and the level of each pixel, row by row, from 0 for black
+    to 3 for white. The function uses zlib and its own code for the five
+    filters, and none of the tool's code."""
     data = path.read_bytes()
     expect(data[:8] == b"\x89PNG\r\n\x1a\n", f"{path.name} is not a PNG")
     at, idat, header = 8, b"", None
@@ -520,11 +523,15 @@ def read_png(path: Path) -> tuple[int, int, list[int]]:
 
 
 def check_image(tool: str, bundle: Path, image: Path, work: Path) -> int:
-    """Checks `bn-pages --image` on a chapter of plain paragraphs. The page is as large as the device's panel, and
-    each glyph lies on the panel inside the margin. There is one glyph for each character of the page's lines and
-    for the hyphen of a line that ends inside a word, each named as that character in the text's face. Every pixel
-    with ink lies in a glyph's box, every box has ink, and the checksum that the tool prints is that of the pixels
-    the PNG holds. Then the function checks what the tool refuses."""
+    """Checks `bn-pages --image` on a chapter of plain paragraphs, for each
+    simulated device, and the requests that the tool must refuse. Returns the
+    number of pages drawn.
+
+    Each character of the page's lines, and each hyphen at a line's end, must
+    have one glyph, inside the margin and with the name of that character. All
+    ink must be inside the glyphs' boxes, and every box must have ink. The
+    tool's checksum must be that of the pixels in the PNG.
+    """
     drawn = 0
     for device, panel, margin in (("x4", (480, 800), 8), ("x4", (480, 800), 40), ("x3", (528, 792), 24),
                                   ("t5", (540, 960), 24), ("a4", (552, 768), 8), ("a4lite", (552, 768), 8),
@@ -550,7 +557,7 @@ def check_image(tool: str, bundle: Path, image: Path, work: Path) -> int:
         characters = sum(len(line.split("|", 1)[1].replace(" ", "")) + ("h" in line.split()[6]) for line in lines)
         expect(len(boxes) == int(shown.group(6)) == characters,
                f"{what}: {len(boxes)} glyphs listed, {shown.group(6)} reported, {characters} characters on its lines")
-        # A glyph may stand a pixel or two past its line, as its picture does past the pen.
+        # A glyph's bitmap may extend a pixel or two past its line.
         slack = 3
         inside = [margin - slack <= x and x + w <= width - margin + slack and margin - slack <= y and
                   y + h <= height - margin + slack for x, y, w, h in boxes]
@@ -567,13 +574,13 @@ def check_image(tool: str, bundle: Path, image: Path, work: Path) -> int:
         expect(inked == len(boxes), f"{what}: {len(boxes) - inked} glyphs' boxes have no ink")
         stray = sum(1 for i, level in enumerate(levels) if level < 3 and not covered[i])
         expect(stray == 0, f"{what}: {stray} pixels of ink in no glyph's box")
-        # The tool places the glyphs in the order of the text, so each is a character of a line, or the line's
-        # hyphen. The text is in one face, on whole pixels, so a character looks the same wherever it stands, in a
-        # box that no other box overlaps.
+        # The tool places the glyphs in the order of the text. The text is in
+        # one face and on whole pixels, so a character must look the same
+        # everywhere, if no other box overlaps its box.
         order = "".join(line.split("|", 1)[1].replace(" ", "") + ("-" if "h" in line.split()[6] else "")
                         for line in lines)
-        # Each glyph is named as the character of the text that it stands for, in the text's face; a line's hyphen
-        # is named U+002D, because the image has no U+2010.
+        # Each name has the text's face and the character. A hyphen at a line's
+        # end is U+002D, because the image has no U+2010.
         named = [f"serif regular 26 U+{ord(character):04X}" for character in order]
         wrong = [(k, name, should) for k, (name, should) in enumerate(zip(names, named)) if name != should]
         expect(len(names) == len(named) and not wrong, f"{what}: glyphs whose names differ from the text: {wrong[:3]}")
@@ -604,10 +611,14 @@ def check_image(tool: str, bundle: Path, image: Path, work: Path) -> int:
 
 def check_hyphens(tool: str, bundle_tool: str, bundle: Path, number: int, image: Path, table: str, faces: dict,
                   work: Path, spacing: int) -> int:
-    """A chapter of long words in the sans, which kerns nothing, on a narrow page, with `spacing` thousandths of the
-    reader's size after each letter. With a table, the tool breaks words, and a line that ends inside a word is as wide
-    as its letters plus the hyphen; without a table, the tool breaks no word. Returns how many lines ended inside a
-    word."""
+    """Checks a chapter of long words on a narrow page, in the sans, which kerns
+    nothing. `spacing` is the letter spacing in thousandths of the reader's
+    size. Returns the number of lines that end with a hyphen.
+
+    With a table, the tool must break words, and a line that ends inside a word
+    must be as wide as its letters and the hyphen. Without a table, the tool
+    must add no hyphen.
+    """
     words = b"international understanding representation hyphenation characteristically considerable " * 12
     chapter = {"state": "whole", "reason": 0, "source_bytes": 100, "languages": [], "sizes": {},
                "things": [("block", 1, 0, 10, {}), ("style", 0, 0, 0, False, 0, 1000, spacing), ("text", words),
@@ -626,8 +637,9 @@ def check_hyphens(tool: str, bundle_tool: str, bundle: Path, number: int, image:
         lines = printed[0][1]
         expect(b"".join(line["text"] for line in lines).replace(b" ", b"") == words.replace(b" ", b""),
                "the words are not all on the lines, in order")
-        # Without the table, the tool cuts a word wider than the line anywhere, and lays out its characters by
-        # themselves; with the table, every piece between the places where a line may end fits on a line.
+        # Without the table, the tool divides a word wider than the line
+        # anywhere, and lays out its characters one at a time. With the table,
+        # every piece between two places where a line may end fits on a line.
         narrowest = 800 if not with_table else 0xFFFF
         block = {"characters": words, "faces": [("sans", "regular", 26)] * len(words), "small": [False] * len(words),
                  "spacing": [apart] * len(words), "first": narrowest, "rest": narrowest}
@@ -636,7 +648,8 @@ def check_hyphens(tool: str, bundle_tool: str, bundle: Path, number: int, image:
                    f"line {index} of the long words does not match its text")
             width = width_in(faces)(block, line)
             if line["hyphen"]:
-                # The last letter is measured with the hyphen after it, and the hyphen by itself.
+                # The last letter is measured with the hyphen as the next
+                # character, and the hyphen alone.
                 last = words[line["end"] - 1]
                 width += step(face, last, ord("-"), apart) - step(face, last, None, apart) + \
                     step(face, ord("-"), None, apart)
@@ -647,8 +660,8 @@ def check_hyphens(tool: str, bundle_tool: str, bundle: Path, number: int, image:
         expect((broken > 5) == with_table, f"{broken} lines end inside a word, {'with' if with_table else 'without'} "
                "a table")
 
-    # The same words in one of the chapter's languages: the tool breaks them
-    # where that is the table's language, whichever tag names it.
+    # The same words in one of the chapter's languages. The tool must break them
+    # only if the table is for that language, whichever tag names it.
     for tag, wanted in ((b"de", False), (b"EN-gb", True), (b"enm", False), (b"eng", True)):
         chapter = {"state": "whole", "reason": 0, "source_bytes": 100, "languages": [tag], "sizes": {},
                    "things": [("block", 1, 0, 10, {}), ("style", 0, 0, 0, False, 1, 1000, 0), ("text", words), ("end",)]}
@@ -663,13 +676,19 @@ def check_hyphens(tool: str, bundle_tool: str, bundle: Path, number: int, image:
 
 
 def check_store(tool: str, bundle: Path, image: Path, work: Path, bn_font: str, courier: Path) -> int:
-    """Reads a book through a glyph store with `bn-pages glyphs --store`, twice, and checks the store's file with a
-    second reader of its layout: every glyph that the tool reports as new to the book is in the store under its key,
-    with eight bytes of metrics and a picture of the size reported, and the store holds nothing else. Then reads the
-    book in a second fonts image through the same store, and checks that each image finds its own glyphs; that the
-    tool fails, and leaves the file alone, when a stored glyph's metrics differ from the image's although its record
-    is whole; and that it refuses a file that is not a store, and a store of another format. Returns how many
-    glyphs the first image's reading stored."""
+    """Checks the file of a glyph store that `bn-pages glyphs --store` fills,
+    with a second reader of its layout. Returns the number of glyphs that the
+    first image stored.
+
+    The store must hold exactly the glyphs that the tool reports as new to the
+    book, each with its metrics and a bitmap of the reported size. A second
+    reading must find every glyph and write nothing. A second fonts image must
+    find its own glyphs in the same store.
+
+    The tool must fail, and leave the file unchanged, if a stored glyph's
+    metrics differ from the image's, and if the file is not a store of the
+    current format.
+    """
     store = work / "store.bin"
     store.unlink(missing_ok=True)
     arguments = (tool, "glyphs", bundle, "--fonts", image, "--device", "x4", "--store", store, "--store-kb", 256)
@@ -713,13 +732,15 @@ def check_store(tool: str, bundle: Path, image: Path, work: Path, bn_font: str, 
                             f"{filled} of {8 * (read.group_bytes - read.table_end)} bytes"),
            f"the tool reported {lines!r}; the second reader finds {len(fresh)} glyphs in {opened} groups, "
            f"{filled} bytes of records, for {placed} glyphs placed")
-    # The bytes that the tool reports writing: a header for each group, and a record and a slot for each glyph.
+    # The tool must report the bytes of a header for each group, and of a record
+    # and a slot for each glyph.
     wrote = opened * 16 + sum(19 + len(value) + 8 for _, _, value in held)
     writes = opened + sum(1 + (19 + len(value) + 255) // 256 for _, _, value in held)
     expect(f"store: wrote {wrote} bytes in {writes} writes; " in lines[2],
            f"the tool reported {lines[2]!r}, and the store's file holds {wrote} written bytes")
 
-    # Read again, the book finds every glyph, and the store's file is unchanged.
+    # In the second reading, the tool must find every glyph, and leave the file
+    # unchanged.
     before = store.read_bytes()
     again = run(*arguments)
     expect(again.returncode == 0, f"glyphs --store exited with {again.returncode} the second time")
@@ -733,8 +754,9 @@ def check_store(tool: str, bundle: Path, image: Path, work: Path, bn_font: str, 
     expect(len(fresh) <= examined <= len(fresh) * glyph_store.MOST_PROBES,
            f"the second reader examined {examined} slots for {len(fresh)} glyphs")
 
-    # Keep the same roles, styles and sizes but change the regular serif font.
-    # Both images should then hit their own glyphs on the same flash.
+    # A second image with the same roles, styles, and sizes, but another font
+    # for the regular serif. Each image must find its own glyphs in the same
+    # store.
     preset = work / "custom.preset"
     preset.write_text(re.sub(r"^serif regular .*", lambda _: f"serif regular {courier / 'CourierPrime-Regular.ttf'}",
                              (work / "faces.preset").read_text(), flags=re.MULTILINE))
@@ -750,8 +772,10 @@ def check_store(tool: str, bundle: Path, image: Path, work: Path, bn_font: str, 
         expect(repeated.returncode == 0 and b"store: stored 0," in repeated.stdout,
                f"reading the shared store with {trial[4]}: {repeated.stdout[-300:]!r}")
 
-    # Swap the dimensions without changing the picture length, or alter a side
-    # movement. Recompute the CRC so the trial itself must catch the mismatch.
+    # Changes the metrics of a stored glyph: swaps its width and height, which
+    # keeps the bitmap's length, or changes how far a side moved. The record
+    # gets a correct CRC, so the tool can detect the change only by comparing
+    # the metrics.
     group, key, value = next(item for item in held if item[2][2] != item[2][3])
     record = before.index(key + len(value).to_bytes(2, "little") + value, group * read.group_bytes)
     at = record + 14
@@ -768,7 +792,8 @@ def check_store(tool: str, bundle: Path, image: Path, work: Path, bn_font: str, 
         expect(checked.returncode == 1 and re.search(rb"glyphs that differ from the image's [1-9]", checked.stdout)
                and store.read_bytes() == damaged, f"the trial missed changed metrics at byte {field}")
 
-    # Neither unrelated data nor a store with another version may be reclaimed.
+    # The tool must refuse unrelated data and a store of another format version,
+    # and must not overwrite them.
     old = bytearray(before)
     old[group * read.group_bytes + 4] = 1
     old[group * read.group_bytes + 12] = 254
@@ -778,7 +803,7 @@ def check_store(tool: str, bundle: Path, image: Path, work: Path, bn_font: str, 
         expect(refused.returncode == 1 and b"not a recognized glyph store" in refused.stderr
                and store.read_bytes() == contents, f"unrecognized store: {refused.returncode} {refused.stderr!r}")
 
-    # A store too small for a group.
+    # A store that is too small for one group.
     small = run(tool, "glyphs", bundle, "--fonts", image, "--device", "x4", "--store", work / "small.bin",
                 "--store-kb", 16)
     expect(small.returncode == 1 and b"a glyph store needs at least 32768 bytes" in small.stderr,
@@ -800,8 +825,8 @@ def main() -> int:
         checked = set_lines = 0
         given_up = 0
         # A book whose body is serif, one whose body is sans, and one with a
-        # chapter that has not been imported, whose body class is known only
-        # where its imported chapters have the text that settles it.
+        # chapter that has not been imported, whose body class is known only if
+        # its imported chapters have enough text.
         for name, sans, whole in (("serif", False, True), ("sans", True, True), ("part", True, False)):
             bundle = work / f"{name}.bundle"
             ran = run(bundle_tool, "make", book, bundle, "--written", 1_795_000_000)
@@ -818,16 +843,16 @@ def main() -> int:
                 if chapter is None:
                     continue
                 described = work / f"{name}-{number}.txt"
-                # Its cells, if any, record where their rows and tables begin, as the importer would write them.
+                # Adds the field that the importer writes for blocks in cells.
                 described.write_bytes(to_text(segment_tool.with_starts(chapter)))
                 wrote = run(bundle_tool, "write-chapter", bundle, number, described)
                 expect(wrote.returncode == 0, f"write-chapter {number} exited with {wrote.returncode}: "
                        f"{wrote.stderr.decode()!r}")
-            # How much text settles the body class of a book with a chapter
-            # that has not been imported is the test's own choice: one
-            # character more than the book has imported, which leaves the class
-            # unknown, and then exactly as much, which settles it. A book with
-            # every chapter imported has its class whatever is asked for.
+            # The test passes the number of characters that settles the body
+            # class of a book with a chapter that has not been imported. First
+            # it passes one more than the book has, so the class is unknown, and
+            # then exactly as many. If every chapter is imported, the class is
+            # known whatever the number.
             counted = text_by_class(chapters)
             counted = counted[UNSET] + counted[SERIF] + counted[SANS]
             expect(counted > 0, f"the {name} book has no text to tell its body by")
@@ -839,7 +864,8 @@ def main() -> int:
                 known = whole or enough <= counted
                 expect(body == (("sans" if sans else "serif") if known else None),
                        f"the {name} book's body is {body} where {enough} characters settle it")
-                # The test's own limits, and none at size 20.
+                # Size 20 has no limits, and the other sizes have the test's
+                # own.
                 limits = pages_tool.NO_LIMITS if size == 20 else pages_tool.LIMITS
                 geometry = ["--fonts", image, "--face", reader, "--size", size, "--width", PAGE[0], "--height",
                             PAGE[1], "--body-after", enough, *pages_tool.spacing(limits)]
@@ -850,13 +876,14 @@ def main() -> int:
                     lines = pages_tool.check_lines(what, pages_tool.lines_printed(tool, bundle, number, geometry),
                                                    blocks, width_in(faces))
                     set_lines += len(lines)
-                    # The pages of two chapters; the third's lines are enough.
+                    # Checks the pages of two chapters. The lines of the third
+                    # are enough.
                     if number != 2:
                         checked += pages_tool.check_pages(tool, bundle, number, chapters[number],
                                                           pages_tool.units_of(lines, blocks), blocks, geometry, PAGE[1],
                                                           number, 2)
-                # The faces that a walk of the chapter of many faces reports
-                # the text was laid out in.
+                # The walk of the chapter with many faces reports the faces that
+                # the tool used.
                 ran = run(tool, "walk", bundle, 1, *geometry)
                 said = ran.stdout.decode().splitlines()
                 expect(ran.returncode == 0 and len(said) == 6, f"walking the {name} book failed: {ran.returncode} "
@@ -868,8 +895,8 @@ def main() -> int:
                 expect(first is not None and second is not None, f"walking the {name} book printed {said[:2]!r}")
                 expect((first.group(1), int(first.group(2)), first.group(3)) == (reader, size, body or "undetermined"),
                        f"walking the {name} book printed {said[0]!r}")
-                # With the body class known, the second chapter's first block
-                # is in nine faces, which is one more than there are numbers.
+                # If the body class is known, the chapter's first block has nine
+                # faces, one more than there are numbers.
                 expect((int(second.group(1)) > 0) == (body is not None) and int(second.group(2)) == 0,
                        f"walking the {name} book printed {said[1]!r}")
                 given_up += int(second.group(1))
@@ -886,8 +913,8 @@ def main() -> int:
         drawn = check_image(tool, plain, image, work)
         stored = check_store(tool, work / "serif.bundle", image, work, bn_font, courier)
 
-        # A size equally near two steps rounds to the smaller, and the tool
-        # reports a file that is not an image.
+        # A size equally near two steps gets the smaller step. The tool must
+        # also report a file that is not an image.
         for asked, step in ((30, 26), (31, 34), (1, 20), (500, 34)):
             ran = run(tool, "walk", work / "serif.bundle", 3, "--fonts", image, "--size", asked)
             expect(ran.returncode == 0 and ran.stdout.startswith(b"set in the serif at %d px, the book's body serif"

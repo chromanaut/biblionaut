@@ -10,20 +10,20 @@
 
 namespace bn::test {
 
-// A picture in a file of the picture cache (draw/picture_cache.h), as the file
-// has it, whether or not a list leads to it.
+// A picture in a file of the picture cache (draw/picture_cache.h).
+// StoredPictures() finds it even if no list in the file points to it.
 struct StoredPicture {
-  std::size_t at = 0;        // Where its header begins,
-  std::size_t rowsAt = 0;    // and its rows,
-  std::size_t rowBytes = 0;  // how many bytes a row has,
-  std::uint16_t width = 0;   // its size,
+  std::size_t at = 0;        // The offset of its header.
+  std::size_t rowsAt = 0;    // The offset of its rows.
+  std::size_t rowBytes = 0;  // The bytes in a row.
+  std::uint16_t width = 0;   // Its size, in pixels.
   std::uint16_t height = 0;
-  std::uint16_t levels = 0;  // and the panel's levels.
+  std::uint16_t levels = 0;  // The panel's levels.
 
   std::size_t RowsEnd() const { return rowsAt + (rowBytes * height); }
 };
 
-// The pictures in `file`, in the order in which they are there.
+// Returns the pictures in `file`, in order.
 inline std::vector<StoredPicture> StoredPictures(const std::vector<std::uint8_t>& file) {
   constexpr std::size_t kSector = draw::PictureCache::kSectorBytes;
   constexpr std::string_view kMagic = "BNPC";

@@ -16,8 +16,8 @@ class FakeClock final : public core::Clock {
   std::uint64_t now = 0;
 };
 
-// Counts locking so tests can check that every ring access is guarded and
-// that locks are released.
+// Counts the locks, and how many of them are held, so that tests can check that
+// the tracer guards every access to the ring and releases each lock.
 class FakeSync final : public core::TraceSync {
  public:
   void Lock() noexcept override {
@@ -36,8 +36,8 @@ class FakeSync final : public core::TraceSync {
   std::uint8_t task = 0;
 };
 
-// A tracer over its own storage, installed as the active tracer for the
-// lifetime of the object.
+// A tracer with its own storage, which is the active tracer while the object
+// exists.
 template <std::size_t Capacity>
 struct TraceFixture {
   TraceFixture() noexcept { core::SetActiveTracer(&tracer); }
@@ -52,8 +52,8 @@ struct TraceFixture {
   core::Tracer tracer{storage, clock, sync};
 };
 
-// Drains the records from `trace`, and returns the argument of each record of
-// `id` among them, in order.
+// Drains the records from `trace`, and returns the arguments of the records of
+// `id`, in order.
 template <std::size_t Capacity>
 std::vector<std::uint32_t> ArgsOf(TraceFixture<Capacity>& trace, core::SpanId id) {
   std::array<core::TraceRecord, Capacity> records{};

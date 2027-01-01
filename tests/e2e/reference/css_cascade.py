@@ -1,12 +1,12 @@
-"""A second computation of what a document's style sheets assign each of its elements (epub/css_rules.h).
+"""Computes, a second way, what a document's style sheets assign to each of its
+elements (epub/css_rules.h).
 
-It takes the rules from the second CSS parser (css.py), keeps the whole
-document as a tree, tries every selector of every rule against every element
-by backtracking over each choice that a selector leaves open, and sorts the
+It takes the rules from the second CSS parser (css.py) and keeps the whole
+document as a tree. It tries every selector of every rule against every element,
+and backtracks over each choice that a selector leaves open. It then sorts the
 declarations of the matching selectors into the order that CSS defines. The
-firmware's cascade keeps no tree and tries a selector only where it could
-match, so the two share an understanding of what CSS means but no code for
-computing it.
+firmware's cascade keeps no tree, and tries a selector only where it could
+match. So the two follow the same rules of CSS but share no code.
 """
 
 from __future__ import annotations
@@ -20,7 +20,7 @@ from . import css
 SPACE = " \t\n\r\f"
 MAX_CLASSES = 16
 
-# The properties, in the order the tool writes them.
+# The properties, in the order in which the tool prints them.
 PROPERTIES = ["font-style", "font-weight", "font-variant", "font-family", "font-size", "line-height", "text-align",
               "text-indent", "text-decoration", "vertical-align", "margin-top", "margin-right", "margin-bottom",
               "margin-left", "padding-top", "padding-right", "padding-bottom", "padding-left", "display", "float",
@@ -31,14 +31,14 @@ PROPERTIES = ["font-style", "font-weight", "font-variant", "font-family", "font-
 
 
 class Element:
-    """One element of a document, with what a selector can ask of it."""
+    """One element of a document, with what a selector tests."""
 
     def __init__(self, name: str, attributes: list[tuple[str, str]], parent: "Element | None") -> None:
         self.name = name
         self.attributes = attributes
         self.parent = parent
-        self.before = parent.last if parent is not None else None  # The element before it in the same parent.
-        self.last: Element | None = None                           # The last element to have closed inside it.
+        self.before = parent.last if parent is not None else None  # The previous element in the same parent.
+        self.last: Element | None = None                           # The last child to end so far.
 
     def attribute(self, name: str) -> str | None:
         for written, value in self.attributes:
@@ -48,7 +48,8 @@ class Element:
 
 
 def answers(value: str, sign: str, asked: str, any_case: bool) -> bool:
-    """Whether an attribute whose value is `value` matches the operator `sign` with the value `asked`."""
+    """Returns whether an attribute whose value is `value` matches the operator
+    `sign` with the value `asked`."""
     if any_case:
         value = css.lower(value)
         asked = css.lower(asked)
@@ -86,7 +87,7 @@ def split_words(text: str) -> list[str]:
 
 
 def is_part(part: tuple, element: Element) -> bool:
-    """Whether one part of a selector is true of an element, by itself."""
+    """Returns whether one part of a selector, by itself, matches an element."""
     _, name, part_id, classes, asked, first_child = part
     if first_child and element.before is not None:
         return False
@@ -111,7 +112,8 @@ def is_part(part: tuple, element: Element) -> bool:
 
 
 def holds(parts: list[tuple], index: int, element: Element) -> bool:
-    """Whether the selector's parts up to `index` hold, with that part being `element`."""
+    """Returns whether the selector matches as far as the part `index`, with
+    `element` matching that part."""
     if not is_part(parts[index], element):
         return False
     if index == 0:
@@ -130,15 +132,18 @@ def holds(parts: list[tuple], index: int, element: Element) -> bool:
 
 
 def bytes_as_text(text: str) -> str:
-    """Text from a document in the form that the second CSS parser uses: one character for each byte of its UTF-8."""
+    """Returns text from a document in the form that the second CSS parser uses:
+    one character for each byte of its UTF-8."""
     return text.encode("utf-8").decode("latin-1")
 
 
 def cascade_lines(sheets: list[bytes], document: bytes, known: list) -> tuple[list[bytes], int]:
-    """What `bn-css cascade` prints for a document with these sheets, one line per item; and how many elements.
+    """Returns the lines that `bn-css cascade` prints for a document with these
+    sheets, and the number of elements.
 
-    `known` holds the names of the known faces (css.known_families): a list of font families is printed as the
-    kind of face that it resolves to, as the second CSS parser determines it.
+    `known` holds the names of the known faces (css.known_families). A list of
+    font families is printed as the kind of face that it resolves to, as the
+    second CSS parser determines it.
     """
     rules: list[tuple[int, int, dict]] = []
     for order, sheet in enumerate(sheets):
@@ -170,8 +175,8 @@ def cascade_lines(sheets: list[bytes], document: bytes, known: list) -> tuple[li
             for selector in rule["selectors"]:
                 if not holds(selector["parts"], len(selector["parts"]) - 1, element):
                     continue
-                # A `::before` or an `::after` sets only what it generates, and any other selector sets only the
-                # rest.
+                # A rule for `::before` or `::after` sets only `content`, and a
+                # rule for any other selector sets everything else.
                 pseudo = selector["pseudo"]
                 into = generated[pseudo] if pseudo in generated else first_letter if pseudo else own
                 for position, (name_set, value, important) in enumerate(rule["declarations"]):
@@ -185,9 +190,10 @@ def cascade_lines(sheets: list[bytes], document: bytes, known: list) -> tuple[li
                 if text.startswith("D "):
                     name_set, _, value = text[2:].partition(": ")
                     if name_set == "content":
-                        continue  # An element's own style has no `::before` or `::after`.
+                        continue  # A `style` attribute cannot set a `::before` or an `::after`.
                     important = value.endswith(" !important")
-                    # The line is escaped as the tool prints it; `settle` needs the value without that escaping.
+                    # The line has the escapes that the tool prints, and
+                    # `settle` needs the value without them.
                     own.append(((important, True, (0, 0, 0), 0, 0, position), name_set,
                                 unescaped(value[:-len(" !important")] if important else value)))
                     position += 1
@@ -212,7 +218,8 @@ def cascade_lines(sheets: list[bytes], document: bytes, known: list) -> tuple[li
 
 
 def unescaped(text: str) -> str:
-    """A value without the escaping that the tool applies when it prints a backslash and a line end."""
+    """Returns a value without the escapes that the tool prints for a backslash,
+    a tab, and a line end."""
     out = ""
     at = 0
     while at < len(text):

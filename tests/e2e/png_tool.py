@@ -1,44 +1,22 @@
 #!/usr/bin/env python3
-"""End-to-end check of bn-png, and through it of the PNG reader, run by CTest.
+"""Tests bn-png. CTest runs it.
 
-This test compares bn-png with an independent Python decoder of the same
-pictures that shares none of its code (reference/png.py).
+The test generates PNG pictures of every color type and depth, damages some of
+them, and compares what bn-png reads with what a Python decoder reads
+(reference/png.py), which shares no code with bn-png. The two must report the
+same status and the same rows.
 
-The test generates random pictures of every color type and depth that PNG
-has, with palettes, transparency of each kind, chunks for the decoder to
-skip (some with wrong checksums), and data split into chunks of many sizes.
-For each:
+With some damaged files, where decoding stops depends on how far the inflater
+has read ahead. For those, the test compares only the rows that both decoders
+return. If the data before a faulty chunk holds every row, bn-png must also
+report that chunk's fault, because it reads the rest of the data after the last
+row. Its inflater may instead reject a long run of empty blocks before that row,
+even if zlib accepts the run.
 
-  - `bn-png read` must report what the Python decoder reports: how decoding
-    ended, the checksum of the gray output, the header, the rows, the room
-    that the rows need, and the chunks skipped; given the file in pieces of
-    one byte or of seven, it must report the same;
-  - `bn-png read --out` must write the rows as the Python decoder has them;
-  - `bn-png header` must read the header, and nothing beyond it.
-
-Then the same pictures damaged: cut short anywhere, with a byte changed and
-the checksums corrected afterward, with a chunk's checksum wrong, and with
-the data corrupted. Where decoding can fail in only one way, bn-png must fail
-that way, with the same rows before the failure. Where the point at which it
-stops depends on how far the inflater has read ahead (a wrong checksum on a
-chunk of data, data that zlib refuses), the rows that it produced must be the
-Python decoder's, as far as they go. Where the data before a faulty chunk
-holds every row, bn-png must also end in that chunk's fault, because it
-reads the rest of the data after the last row. Its inflater may reject a
-long run of empty blocks before it reaches that row, even where zlib accepts
-the stream.
-
-It also reads an EPUB-like ZIP file of pictures with `bn-png book`.
-
-It also reads some of the undamaged pictures scaled up, down, or both at
-once (`--width`, `--height`), through the firmware's scaler: every new pixel
-must be within one gray level of a computation in real numbers from the
-Python decoder's rows, which takes one axis at a time and makes each new
-pixel the average of the old pixels that it covers or a blend of the two
-nearest its center.
-
-tools/check-books.py also compares bn-png with this Python decoder on real
-books (read_png).
+The test also scales pictures with bn-png, which uses the firmware's scaler.
+Each new pixel must be within one gray level of a floating-point scaling of the
+Python decoder's rows. tools/check-books.py compares the two decoders on real
+books.
 
 usage: png_tool.py BN_PNG WORK_DIR
 """
@@ -55,7 +33,7 @@ import zlib
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-sys.dont_write_bytecode = True  # Or Python leaves compiled copies of the tests' scripts beside them.
+sys.dont_write_bytecode = True  # Keeps Python from writing compiled copies of the tests' modules.
 
 from reference.png import DEPTHS, SAMPLES, SIGNATURE, Reading, read_png, samples  # noqa: E402
 from support import Failure, expect  # noqa: E402
@@ -76,7 +54,9 @@ def paeth(left: int, up: int, corner: int) -> int:
 
 
 def filtered(rows: list[bytes], back: int, kinds: list[int]) -> bytes:
-    """The rows as PNG stores them: each with its filter byte, filtered."""
+    """Returns the rows as PNG stores them: each filtered, after its filter
+    byte.
+    """
     out = bytearray()
     above = bytes(len(rows[0]))
     for y, row in enumerate(rows):
@@ -92,7 +72,9 @@ def filtered(rows: list[bytes], back: int, kinds: list[int]) -> bytes:
 
 
 def data_chunks(stream: bytes, piece: int, empty: int) -> bytes:
-    """`stream` in IDAT chunks of `piece` bytes, with `empty` empty ones between."""
+    """Returns `stream` in IDAT chunks of `piece` bytes, with `empty` empty
+    chunks between them.
+    """
     out = bytearray()
     at = 0
     while True:
@@ -105,8 +87,9 @@ def data_chunks(stream: bytes, piece: int, empty: int) -> bytes:
 
 
 def made_up(rng: random.Random) -> bytes:
-    """A picture of a randomly chosen color type and depth, with the chunks that
-    may come with it."""
+    """Returns a picture of a random color type and depth, with some of the
+    chunks that may come with it.
+    """
     colour = rng.choice(list(DEPTHS))
     depth = rng.choice(DEPTHS[colour])
     width = rng.choice((1, 2, 3, 5, 8, 9, rng.randint(1, 70)))
@@ -114,7 +97,7 @@ def made_up(rng: random.Random) -> bytes:
     stride = (width * SAMPLES[colour] * depth + 7) // 8
     rows = [rng.randbytes(stride) for _ in range(height)]
     if rng.random() < 0.3 and depth == 8:
-        # A few values repeated, so that pixels match transparency keys and
+        # Repeat a few values, so that pixels match transparency keys and
         # palette entries.
         rows = [bytes(rng.choice((0, 7, 200, 255)) for _ in range(stride)) for _ in range(height)]
     back = max(1, SAMPLES[colour] * depth // 8)
@@ -135,7 +118,8 @@ def made_up(rng: random.Random) -> bytes:
     elif colour in (0, 2) and rng.random() < 0.6:
         count = SAMPLES[colour]
         if rng.random() < 0.7:
-            # The first pixel's samples, so that some pixel is transparent ("none").
+            # Use the first pixel's samples, so that at least one pixel is
+            # transparent.
             if depth < 8:
                 key = samples(rows[0], depth, 1)
             elif depth == 8:
@@ -162,7 +146,7 @@ def made_up(rng: random.Random) -> bytes:
 
 
 def chunks_of(data: bytes) -> list[tuple[int, int]]:
-    """Where each whole chunk of a file is: its start, and its length."""
+    """Returns the start and length of each whole chunk of a file."""
     found = []
     pos = 8
     while pos + 12 <= len(data):
@@ -175,7 +159,7 @@ def chunks_of(data: bytes) -> list[tuple[int, int]]:
 
 
 def spoiled(rng: random.Random, data: bytes) -> bytes:
-    """`data` with one thing wrong with it."""
+    """Returns `data` with one fault."""
     how = rng.randrange(5)
     places = chunks_of(data)
     if how == 0 or not places:
@@ -183,19 +167,18 @@ def spoiled(rng: random.Random, data: bytes) -> bytes:
     pos, length = rng.choice(places)
     changed = bytearray(data)
     if how == 1 or length == 0:
-        # A bit flipped in the chunk's start or its body, without correcting its
-        # checksum.
+        # Flip a bit in the chunk's length, name, or body, without correcting
+        # its checksum.
         at = pos + rng.randrange(8 + length)
         changed[at] ^= 1 << rng.randrange(8)
         return bytes(changed)
     if how == 4:
-        # A bit flipped in the chunk's checksum, which leaves its data as it
-        # was.
+        # Flip a bit in the chunk's checksum, without changing its data.
         at = pos + 8 + length + rng.randrange(4)
         changed[at] ^= 1 << rng.randrange(8)
         return bytes(changed)
-    # A byte of its body changed, with its checksum corrected, so that
-    # PngReader goes on to decode what the byte holds.
+    # Change a byte of the chunk's body and correct its checksum, so that
+    # PngReader decodes the changed byte.
     at = pos + 8 + rng.randrange(length)
     changed[at] = rng.randrange(256) if how == 2 else changed[at] ^ (1 << rng.randrange(8))
     crc = zlib.crc32(bytes(changed[pos + 4:pos + 8 + length]))
@@ -234,9 +217,9 @@ def check_one(tool: str, work: Path, name: str, data: bytes, *, pieces: str | No
         expect(said == expected.line(), f"{name}: bn-png prints {said!r}; the Python decoder reports "
                                         f"{expected.line()!r}; bn-png's standard error: {result.stderr[-200:]!r}")
     else:
-        # bn-png may have read further, or not as far: the rows must agree
-        # as far as both go, and bn-png may report the picture whole only if
-        # it produced every row.
+        # bn-png may have read further than the Python decoder, or less far. The
+        # rows that both returned must agree, and bn-png may report the picture
+        # whole only if it returned every row.
         width = expected.header[0] if expected.header else 0
         given = pgm_rows(out, width) if out.exists() and expected.header else []
         common = min(len(given), len(expected.rows))
@@ -269,8 +252,10 @@ def check_header(tool: str, work: Path, name: str, data: bytes) -> None:
 
 
 def plain_line(old: list[float], size: int) -> list[float]:
-    """One axis of the computation in real numbers: `old` scaled to `size`
-    samples."""
+    """Scales `old` to `size` samples in floating point, along one axis. Each
+    new sample is the average of the old samples that it covers, or a blend of
+    the two that are nearest its center.
+    """
     count = len(old)
     out = []
     for at in range(size):
@@ -309,7 +294,7 @@ def check_scaled(tool: str, work: Path, name: str, data: bytes, width: int | Non
     old_width, old_height = expected.header[0], expected.header[1]
     out = work / f"{name}-scaled.pgm"
     command = [tool, "read", str(path), "--out", str(out)]
-    # Only the sides requested: when a side is left out, bn-png keeps the
+    # Pass only the requested sides: bn-png computes a missing side from the
     # picture's aspect ratio.
     if width is not None:
         command += ["--width", str(width)]
@@ -401,19 +386,20 @@ def main() -> int:
             reading = check_one(tool, work, f"empty{empty}", data)
             expect(reading.status_known and reading.status == "bad-checksum",
                    f"empty{empty}: the Python decoder did not reach the faulty CRC")
-        # Interlaced: bn-png reads the header and rejects the rows.
+        # An interlaced picture: bn-png reads the header and rejects the rows.
         interlaced = (SIGNATURE + chunk(b"IHDR", struct.pack(">IIBBBBB", 4, 4, 8, 0, 0, 0, 1)) +
                       data_chunks(zlib.compress(bytes(20)), 100, 0) + chunk(b"IEND", b""))
         check_one(tool, work, "interlaced", interlaced)
         check_header(tool, work, "interlaced", interlaced)
-        # Less room for rows than the picture needs.
+        # One byte less memory than the picture's rows need.
         expected = read_png(good[0])
         result = run(tool, "read", str(work / "made0.png"), "--rows", str(expected.room - 1))
         width, height, kind, depth = expected.header
         wanted = f"no-room 00000000 {width} {height} {kind} {depth} 0 {expected.room} 0 0"
         expect(result.stdout.decode().strip() == wanted, f"rows: bn-png prints {result.stdout!r}, expected {wanted!r}")
         books = check_book(tool, work, good[:30] + [spoiled(random.Random(7), good[3]), b"not a picture"])
-        # Scaled: smaller, larger, both at once, and one side requested.
+        # Pictures scaled down, up, both at once, and with only one side
+        # requested.
         scaled = 0
         for seed in range(0, 400, 5):
             rng = random.Random(20000 + seed)

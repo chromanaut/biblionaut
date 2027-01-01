@@ -1,4 +1,6 @@
-// Explain which source text reached the X4 trial on the restored page.
+// Counts the visible characters of a restored page. It groups them by whether
+// the trial measure (ReaderMeasure) accepts their paragraph, or by why the
+// measure rejects it or the pager never offers it.
 #include "reader_eligibility.h"
 
 #include <gtest/gtest.h>
@@ -45,7 +47,8 @@ std::string_view Label(Reason reason) {
   return "unknown";
 }
 
-// Keep the pager's byte offsets, including one placeholder per picture.
+// A block's text, with one byte for each picture, so that the pager's byte
+// offsets apply to it.
 struct SourceBlock {
   std::string bytes;
   bool text = false;
@@ -82,7 +85,8 @@ struct SourceBlock {
     }
   }
 
-  // Why the pager would not offer this block, or nothing for a plain paragraph.
+  // Returns why the pager would not offer this block, or an empty string for a
+  // plain paragraph.
   std::string_view Exclusion(const epub::SegmentBlock& head) const {
     if (head.kind != std::to_underlying(epub::SegmentBlockKind::kParagraph)) {
       return epub::SegmentBlockKindName(head.kind);
@@ -179,8 +183,8 @@ void EligibilityReport::Add(viewer::Fixture& viewer, const Restart& restart) {
       } while (item.kind != ItemKind::kEnd);
       auto reason = block.Exclusion(head);
       if (reason.empty()) {
-        // Only a plain paragraph is ever offered. The pager never offers
-        // the cells of a table row that it lays out side by side.
+        // The pager offers only plain paragraphs, and never the cells of a
+        // table row that it lays out side by side.
         if (const auto found = restart.offered.find(block.bytes); found != restart.offered.end()) {
           reason = Label(found->second);
         } else {

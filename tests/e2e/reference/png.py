@@ -1,8 +1,9 @@
-"""A second PNG decoder, which shares none of the code of the firmware's (draw/png.h).
+"""Decodes PNG files a second way, and shares no code with the firmware's
+decoder (draw/png.h).
 
-It parses the whole file at once, decompresses its data with Python's zlib,
-and undoes its filters and converts its pixels to gray a row at a time, by the
-rules that draw/png.h states.
+It parses the whole file at once, decompresses its data with Python's zlib, and
+undoes its filters and converts its pixels to gray a row at a time, by the rules
+in docs/pictures.md (PNG).
 """
 
 from __future__ import annotations
@@ -14,10 +15,10 @@ from dataclasses import dataclass, field
 SIGNATURE = b"\x89PNG\r\n\x1a\x0a"
 LONGEST_CHUNK = 0x7FFFFFFF
 MOST_EMPTY_IN_A_ROW = 2
-# The most bytes of a row that PngReader reads at a time: besides a row, its
-# memory for rows holds as many.
+# The most bytes of a row that PngReader reads at a time. Its memory for rows
+# holds one row and this many bytes more.
 ROW_PIECE = 1024
-# The most memory that bn-png provides PngReader for rows: a picture that needs
+# The most memory that bn-png provides PngReader for rows. A bitmap that needs
 # more ends with no-room.
 MOST_ROOM = 268435456
 SAMPLES = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}
@@ -42,24 +43,25 @@ class Reading:
     room: int = 0
     passed: int = 0
     bad: int = 0
-    # Whether the point where decoding stops is certain. When it is not,
-    # PngReader may stop at the same place or later, with more rows.
+    # Whether the point where decoding stops is certain. If it is not, PngReader
+    # may stop at the same point or later, with more rows.
     exact: bool = True
-    # Whether the status is certain where the point is not. After its last row,
-    # PngReader reads the rest of the data, so where the data before a faulty
-    # chunk holds every row, the reading ends in that chunk's fault unless
-    # the firmware's inflater rejects the stream earlier.
+    # Whether the status is certain although the point is not. After its last
+    # row, PngReader reads the rest of the data. So if the data before a faulty
+    # chunk holds every row, PngReader reports that chunk's fault, unless the
+    # firmware's inflater rejects the stream earlier.
     status_known: bool = False
-    header_bytes: int = 0  # How much of the file the header occupies.
+    header_bytes: int = 0  # The size of the header in the file.
 
     def agrees_with_chunk_failure(self, line: str) -> bool:
-        """Check a known chunk failure against a line from bn-png."""
+        """Returns whether a line from bn-png agrees with a known chunk
+        failure."""
         if not self.status_known:
             return True
         fields = line.split()
-        # The firmware's inflater may reject a long run of empty blocks
-        # before reaching the last row. Once every row is out, the reader
-        # must report the chunk's fault.
+        # The firmware's inflater may reject a long run of empty blocks before
+        # the last row. Once PngReader has returned every row, it must report
+        # the chunk's fault.
         return fields[0] == self.status or (fields[0] == "bad-data" and int(fields[6]) < len(self.rows))
 
     def crc(self) -> int:
@@ -69,7 +71,7 @@ class Reading:
         return crc
 
     def line(self) -> str:
-        """The line `bn-png read` prints for this reading."""
+        """Returns the line that `bn-png read` prints for this reading."""
         if self.header is None:
             return f"{self.status} {self.crc():08x} - - - - 0 0 {self.passed} {self.bad}"
         width, height, kind, depth = self.header
@@ -85,10 +87,13 @@ _MASKS: dict[int, tuple[int, int]] = {}
 
 
 def add_bytes(row: bytes, above: bytes) -> bytes:
-    """Each byte of `row` plus the corresponding byte of `above`, modulo 256,
-    computed on the rows as two integers. The function adds the low seven bits
-    of each byte with room for their carry, and handles the top bit separately,
-    so that nothing carries from one byte into the next."""
+    """Returns each byte of `row` plus the corresponding byte of `above`, modulo
+    256.
+
+    It adds the rows as two integers. It adds the low seven bits of each byte,
+    which leaves room for their carry, and handles the top bit separately, so
+    that nothing carries from one byte into the next.
+    """
     size = len(row)
     if size not in _MASKS:
         _MASKS[size] = (int.from_bytes(b"\x7f" * size, "big"), int.from_bytes(b"\x80" * size, "big"))
@@ -130,7 +135,8 @@ def unfilter(kind: int, row: bytes, above: bytes, back: int) -> bytes:
 
 
 def samples(row: bytes, depth: int, count: int) -> list[int]:
-    """The first `count` samples of a row of samples of fewer than 8 bits."""
+    """Returns the first `count` samples of a row whose samples have fewer than
+    8 bits."""
     per_byte = 8 // depth
     mask = (1 << depth) - 1
     shifts = [8 - depth * (i + 1) for i in range(per_byte)]
@@ -139,7 +145,8 @@ def samples(row: bytes, depth: int, count: int) -> list[int]:
 
 
 class Picture:
-    """What the Python decoder knows about a picture once it has read the header."""
+    """What the decoder knows about a PNG after its header, and the palette and
+    the transparent color from later chunks."""
 
     def __init__(self, width: int, height: int, depth: int, colour: int):
         self.width, self.height, self.depth, self.colour = width, height, depth, colour
@@ -191,8 +198,8 @@ class Picture:
 
 
 def read_png(data: bytes, *, rows_wanted: bool = True) -> Reading:
-    """What PngReader should produce from `data`, by the rules that its header
-    states."""
+    """Returns what PngReader should produce from `data`, by the rules that its
+    header states."""
     reading = Reading()
     if len(data) < 8 or data[:8] != SIGNATURE:
         reading.status = "not-png"
@@ -293,8 +300,8 @@ def read_png(data: bytes, *, rows_wanted: bool = True) -> Reading:
 
 
 def read_data(data: bytes, pos: int, picture: Picture, reading: Reading) -> Reading:
-    # The data of consecutive IDAT chunks, up to where they end or the file
-    # does, or to where a chunk is faulty.
+    # The data of consecutive IDAT chunks, up to the last of them, the end of
+    # the file, or a faulty chunk.
     stream = bytearray()
     failure = None
     length = struct.unpack(">I", data[pos:pos + 4])[0]
@@ -323,9 +330,9 @@ def read_data(data: bytes, pos: int, picture: Picture, reading: Reading) -> Read
 
 
 def decompress(stream: bytes, failure: str | None, picture: Picture, reading: Reading) -> Reading:
-    # Past the end of the gathered data, decoding fails as the chunk did, or
-    # finds the data cut short. When it fails depends on how far ahead the
-    # inflater has read, so a failure makes the result inexact.
+    # Past the end of the gathered data, decoding fails with the chunk's fault,
+    # or with `truncated`. The point where it fails depends on how far ahead the
+    # firmware's inflater has read, so a chunk's fault makes the result inexact.
     ended = failure or "truncated"
     if failure:
         reading.exact = False
@@ -336,8 +343,8 @@ def decompress(stream: bytes, failure: str | None, picture: Picture, reading: Re
     if (method & 15) != 8 or (method >> 4) > 7 or ((method << 8) | flags) % 31 or flags & 0x20:
         reading.status = "bad-data"
         return reading
-    # Raw DEFLATE: the code above read the two bytes in front of it, and
-    # this code ignores the Adler-32 after it.
+    # The rest is raw DEFLATE: the code above read the two bytes of the zlib
+    # header, and this function ignores the Adler-32 at the end.
     inflater = zlib.decompressobj(-15)
     row_bytes = picture.stride + 1
     wanted = row_bytes * picture.height
@@ -355,8 +362,8 @@ def decompress(stream: bytes, failure: str | None, picture: Picture, reading: Re
                 break
             out += inflater.decompress(piece, wanted - len(out))
     except zlib.error:
-        # Python's zlib loses what the last piece produced before the fault,
-        # but PngReader returns those rows, so the result is inexact.
+        # Python's zlib loses what the last piece produced before the fault, but
+        # PngReader returns those rows, so the result is inexact.
         zlib_failed = True
         reading.exact = False
     above = bytes(picture.stride)

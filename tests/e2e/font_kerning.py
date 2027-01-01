@@ -1,32 +1,16 @@
 #!/usr/bin/env python3
-"""End-to-end check of the kerning bn-font puts in a fonts image, run by CTest.
+"""Tests the kerning that bn-font stores in a fonts image. CTest runs it.
 
-The unit tests run the code that reads a font's kerning tables on tables
-written for them. Here bn-font is compared with a second parser, which
-shares none of its code, on two real fonts that kern, which the build
-downloads: Noto Serif Italic, which kerns Greek with different lookups from
-Latin and Cyrillic, and Noto Sans Regular, which has a kerning rule that
-looks at more than two glyphs.
+This script compares bn-font with a second parser of the font's kerning tables,
+written from the OpenType specification (GPOS and GDEF), which shares no code
+with bn-font. It uses two fonts that the build downloads: Noto Serif Italic,
+which kerns Greek with other lookups than Latin and Cyrillic, and Noto Sans
+Regular, which has a kerning rule for more than two glyphs.
 
-  - `bn-font build` makes an image of the two fonts at two sizes, and
-    reports for each face how many pairs it kerns and how many classes its
-    glyphs fall into.
-  - This test reads the fonts' own tables from the description of their
-    layout (GPOS and GDEF in the OpenType specification): the `kern` lookups
-    for the default language of every script, the pair adjustments among
-    them, a lookup's subtables in order, and the adjustments that several
-    lookups give a pair, added together; no pair that contains a glyph that
-    its lookup skips.
-  - This test parses the image from the description of its layout
-    (font_tool.py's reading of it): for every pair of characters of a face,
-    the face's classes and table must give the font's units converted to the
-    face's size in quarters of a pixel, rounding halves away from zero; and
-    nothing for a pair that the font does not kern.
-  - The test names a few pairs that the fonts are known to kern, with their
-    kerning, so that this test's own reading is checked too.
-  - `bn-font info --kerning` and `--glyphs`, which read the image with the
-    code that the firmware reads it with, must report the same pairs and the
-    same classes.
+For every pair of characters, the kerning in the image must equal the font's,
+converted to the face's size. `bn-font info`, which reads the image with the
+firmware's code, must report the same pairs and classes. The test also checks
+its own parser, on pairs whose kerning is known.
 
 usage: font_kerning.py BN_FONT FONT_DIR WORK_DIR
 """
@@ -39,28 +23,28 @@ import struct
 import sys
 from pathlib import Path
 
-# This test uses font_tool.py's code that reads a font file and an image,
-# and must leave no compiled copy of that code in the source tree.
+# Keeps Python from writing a compiled copy of font_tool.py, which this test
+# imports for its readers of a font file and an image.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.dont_write_bytecode = True
 from font_tool import FontFile, read_image  # noqa: E402
 from support import Failure, expect, run  # noqa: E402
 
 SIZES = (22, 30)
-# Latin with its first extension, Greek, Cyrillic, the punctuation, and the
-# ligatures; and marks, which the fonts' kerning skips.
+# Latin and its first extension, Greek, Cyrillic, punctuation, and ligatures.
+# The third range has marks, which the fonts' kerning skips.
 CHARACTERS = ((0x20, 0x7E), (0xA0, 0x17F), (0x300, 0x30F), (0x391, 0x3C9), (0x410, 0x44F), (0x2010, 0x2026),
               (0xFB00, 0xFB04))
-# The faces of the image, in the order an image stores them: role, style,
-# the names that bn-font uses for the role and the style, and the file.
+# The faces in the order in which an image stores them: the role, the style,
+# bn-font's names for both, and the file.
 FACES = ((0, 2, "serif", "italic", "NotoSerif-Italic.ttf"), (1, 0, "sans", "regular", "NotoSans-Regular.ttf"))
-# Pairs that the fonts kern, in font units of a thousand to the em, which a
-# shaping engine, HarfBuzz, read from the fonts when this was written.
+# The kerning of a few pairs, in font units of a thousand to the em, as HarfBuzz
+# reads it from the fonts. The fonts do not kern the pairs with 0.
 KNOWN = {
     "NotoSerif-Italic.ttf": {("r", ","): -170, ("r", "e"): -20, ("y", ","): -90, ("o", "o"): 0, ("e", "r"): 0},
     "NotoSans-Regular.ttf": {("r", ","): -160, ("r", "e"): -20, ("y", ","): -40, ("o", "o"): 0, ("e", "r"): 0},
 }
-# How many lookups of `kern` each has that are not pair adjustments.
+# The number of each font's `kern` lookups that are not pair adjustments.
 LEFT_OUT = {"NotoSerif-Italic.ttf": 0, "NotoSans-Regular.ttf": 1}
 
 BUILD_LINE = re.compile(r"^(\S+) +(\S+) +(\d+) px: .*; kerning (\d+) pairs, (\d+) by (\d+)"
@@ -81,7 +65,7 @@ def s16(data: bytes, at: int) -> int:
 
 
 def coverage(data: bytes, at: int) -> list[int]:
-    """The glyphs a coverage table covers, in its order."""
+    """Returns the glyphs that a coverage table covers, in its order."""
     form, count = u16(data, at), u16(data, at + 2)
     if form == 1:
         return [u16(data, at + 4 + 2 * i) for i in range(count)]
@@ -95,7 +79,7 @@ def coverage(data: bytes, at: int) -> list[int]:
 
 
 def classes(data: bytes, at: int) -> dict[int, int]:
-    """The class of each glyph a table of classes names."""
+    """Returns the class of each glyph that a class table lists."""
     form = u16(data, at)
     if form == 1:
         first, count = u16(data, at + 2), u16(data, at + 4)
@@ -114,14 +98,14 @@ def value_size(form: int) -> int:
 
 
 def x_advance(data: bytes, at: int, form: int) -> int:
-    """The advance in a value record, which comes after the placements."""
+    """Returns the advance in a value record, which follows the placements."""
     if not form & 4:
         return 0
     return s16(data, at + 2 * bin(form & 3).count("1"))
 
 
 class Kerning:
-    """A font's pair adjustments, read by a plain parser."""
+    """A font's pair adjustments, read by a second parser."""
 
     def __init__(self, font: FontFile):
         gpos = font.tables["GPOS"]
@@ -166,8 +150,12 @@ class Kerning:
 
     @staticmethod
     def pairs(gpos: bytes, at: int):
-        """A subtable of pair adjustments: a list of pairs as ("list", {first: {second: units}}), a table of
-        classes as ("classes", the glyphs covered, the classes of first and of second glyphs, the table)."""
+        """Returns a subtable of pair adjustments.
+
+        A list of pairs is ("list", {first: {second: units}}). A table of
+        classes is ("classes", the glyphs covered, the classes of first glyphs,
+        the classes of second glyphs, the table).
+        """
         form, covered_at, form1, form2 = struct.unpack_from(">HHHH", gpos, at)
         covered = coverage(gpos, at + covered_at)
         if form == 1:
@@ -190,7 +178,9 @@ class Kerning:
         return ("classes", set(covered), classes(gpos, at + class1_at), classes(gpos, at + class2_at), table)
 
     def after(self, first: int, glyphs: list[int]) -> dict[int, int]:
-        """How far each of `glyphs` moves after `first`, in the font's units, for those that move."""
+        """Returns how far each of `glyphs` moves after `first`, in the font's
+        units, without those that do not move.
+        """
         moved: dict[int, int] = {}
         for passes_marks, subtables in self.lookups:
             if passes_marks and first in self.marks:
@@ -216,7 +206,9 @@ class Kerning:
 
 
 def quarters(units: int, size: int, units_per_em: int) -> int:
-    """Font units at `size` pixels to the em, in quarters of a pixel, rounding halves away from zero."""
+    """Converts font units to quarters of a pixel at `size` pixels to the em,
+    and rounds halves away from zero.
+    """
     whole = (abs(units) * 8 * size + units_per_em) // (2 * units_per_em)
     return whole if units >= 0 else -whole
 
@@ -238,8 +230,8 @@ def main() -> int:
         image_path = work / "kerned.bnfn"
         result = run(tool, "build", str(preset), "--out", str(image_path))
         expect(result.returncode == 0, f"build exited with {result.returncode} and printed {result.stderr!r}")
-        # It warns about the styles that the preset does not name, and about
-        # nothing to do with kerning.
+        # The tool warns about the styles that the preset does not name, but
+        # must not warn about the kerning.
         expect(b"kern" not in result.stderr, f"build printed a warning about the kerning: {result.stderr!r}")
         said = result.stdout.decode("utf-8").splitlines()
         image = image_path.read_bytes()
@@ -277,7 +269,8 @@ def main() -> int:
                 what = f"{role_name} {style_name} at {size}"
                 expect((face.role, face.style, face.size) == (role, style, size), f"face {number} is not {what}")
                 expect(sorted(face.by_code) == codes, f"{what}: the image's characters differ from the font's")
-                # Every pair of characters, from the image's bytes.
+                # Compares every pair of characters, read from the image's
+                # bytes.
                 kerned = 0
                 for first in codes:
                     first_glyph = face.by_code[first]
@@ -295,15 +288,16 @@ def main() -> int:
                        f"{what}: the glyph for missing characters is kerned")
                 kerning_bytes += len(face.kerning)
 
-                # What build reported about it.
+                # The line that build printed for the face.
                 line = BUILD_LINE.match(said[number])
                 expect(line is not None, f"{what}: build printed an unexpected line: {said[number]!r}")
                 expect(line.group(1, 2) == (role_name, style_name) and
                        [int(n) for n in line.group(3, 4, 5, 6)] == [size, kerned, face.kern_firsts, face.kern_seconds]
                        and int(line.group(7) or 0) == LEFT_OUT[file], f"{what}: build printed {said[number]!r}")
 
-                # What `bn-font info` reports: the face's line, the classes
-                # of the letters, and the pairs among the characters named.
+                # The lines that `bn-font info` printed: the face, the classes
+                # of the letters, and the kerned pairs of the characters
+                # that --kerning names.
                 line = INFO_LINE.match(info[0])
                 expect(line is not None and line.group(1, 2) == (role_name, style_name) and
                        [int(n) for n in line.group(3, 4, 5)] == [size, face.kern_firsts, face.kern_seconds],
@@ -336,15 +330,14 @@ def main() -> int:
                             rf"image {len(image)} bytes", said[-1]) is not None,
                f"build printed an unexpected last line: {said[-1]!r}")
 
-        # A pair kerned by less than an eighth of a pixel at a size is not
-        # kerned there: re, 20 units, is 1.76 quarters at 22 and 2.4 at 30.
+        # bn-font rounds a pair's kerning at each size. For r and e, 20 units
+        # are 1.76 quarters at 22 pixels and 2.4 at 30, and both round to 2.
         sans = [face for face in faces if face.role == 1]
         expect([face.kern(face.by_code[ord("r")], face.by_code[ord("e")]) for face in sans] == [-2, -2],
                "the sans does not kern re by two quarters at both sizes")
         expect([face.kern(face.by_code[ord("r")], face.by_code[ord(",")]) for face in sans] == [-14, -19],
                "the sans does not kern a comma after an r by 14 and 19 quarters")
 
-        # What info rejects.
         expect(run(tool, "info", str(image_path), "--kerning").returncode == 1,
                "info --kerning with no characters does not exit with 1")
         expect(run(tool, "info", str(image_path), "--kerning", "--glyphs", "U+0041").returncode == 1,

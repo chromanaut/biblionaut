@@ -7,16 +7,15 @@
 
 #include "font_image.h"
 
-// Builds outlines for tests in the plainest way, from the descriptions in
-// draw/outline.h and draw/font.h: an outline written from its points, and a
-// fonts image's faces of outlines, added to an image that FontImageBytes()
-// built. Nothing here shares code with the font builder or with the code that
-// reads the image.
+// Builds outlines for tests from the formats in draw/outline.h and draw/font.h.
+// It writes an outline from its points, and adds faces of outlines to an image
+// that FontImageBytes() built. This code shares nothing with the font builder
+// or with the code that reads the image.
 
 namespace bn::test {
 
-// A point of an outline: its position in the font's units, and its kind: 0 on
-// the outline, 1 a quadratic control point, 2 a cubic control point.
+// A point of an outline: its position in the font's units, and its kind, which
+// is 0 on the outline, 1 for a quadratic control point, and 2 for a cubic one.
 struct OutlinePoint {
   int x = 0;
   int y = 0;
@@ -24,7 +23,7 @@ struct OutlinePoint {
 };
 using OutlineContour = std::vector<OutlinePoint>;
 
-// A number as an outline stores it.
+// Appends a number as an outline stores it.
 inline void PutOutlineNumber(std::vector<std::uint8_t>& out, std::uint32_t value) {
   while (value > 0x7FU) {
     out.push_back(static_cast<std::uint8_t>(0x80U | (value & 0x7FU)));
@@ -33,12 +32,12 @@ inline void PutOutlineNumber(std::vector<std::uint8_t>& out, std::uint32_t value
   out.push_back(static_cast<std::uint8_t>(value));
 }
 
-// A number that may be negative, folded.
+// Folds a number that may be negative, as draw/outline.h describes.
 inline std::uint32_t FoldedNumber(int value) {
   return value >= 0 ? static_cast<std::uint32_t>(value) * 2U : (static_cast<std::uint32_t>(-value) * 2U) - 1U;
 }
 
-// The bytes of an outline of these contours.
+// Returns the bytes of an outline with these contours.
 inline std::vector<std::uint8_t> OutlineOf(const std::vector<OutlineContour>& contours) {
   std::vector<std::uint8_t> out;
   PutOutlineNumber(out, static_cast<std::uint32_t>(contours.size()));
@@ -56,15 +55,15 @@ inline std::vector<std::uint8_t> OutlineOf(const std::vector<OutlineContour>& co
   return out;
 }
 
-// A box with its corners on the outline, from (left, bottom) to (right, top),
-// traced in the direction in which a font traces the outside of a letter.
+// Returns a rectangle from (left, bottom) to (right, top) with its corners on
+// the outline, traced in the direction of a letter's outer contour.
 inline OutlineContour BoxContour(int left, int bottom, int right, int top) {
   return {{left, bottom, 0}, {left, top, 0}, {right, top, 0}, {right, bottom, 0}};
 }
 
 struct ImageOutlineGlyph {
   std::uint16_t advance = 0;        // Units.
-  std::vector<std::uint8_t> bytes;  // Its outline, as OutlineOf() writes one or as a test corrupts one.
+  std::vector<std::uint8_t> bytes;  // The outline that OutlineOf() returned, which a test may corrupt.
 };
 
 struct ImageOutlines {
@@ -78,7 +77,7 @@ struct ImageOutlines {
   std::map<std::uint32_t, ImageOutlineGlyph> glyphs;  // By code point.
 };
 
-// The offsets of the parts of a face of outlines that WithOutlines() writes.
+// The offsets at which WithOutlines() writes the parts of a face of outlines.
 struct ImageOutlinePlaces {
   std::size_t record = 0;
   std::size_t ranges = 0;
@@ -90,9 +89,9 @@ struct ImageOutlinePlaces {
 };
 
 // Returns `image`, which FontImageBytes() built, with these faces of outlines
-// added. Their records follow the faces' records, everything that belongs to
-// the faces moves on by the size of those records, and their tables and
-// outlines go at the end.
+// added. Their records follow the records of the image's faces. The function
+// shifts everything after those by the size of the new records, and puts the
+// new tables and outlines at the end.
 inline std::vector<std::uint8_t> WithOutlines(std::vector<std::uint8_t> image,
                                               const std::vector<ImageOutlines>& outlines,
                                               std::vector<ImageOutlinePlaces>* places = nullptr) {

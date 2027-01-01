@@ -78,8 +78,9 @@ struct BookWorker final : fonts::BookFonts::Worker {
   }
 };
 
-// Both picture sources must borrow the same placement tail. Splitting the
-// page between separate panels would give only one of them the loan.
+// Supplies one panel with the glyphs of both the book fonts and the runtime
+// faces. Both keep bitmaps in the unused end of that panel's placement list
+// (SpareInk()), which a second panel would not share.
 class ShapedBookRuns final : public BookRuns {
  public:
   using Fonts = fonts::BookFonts;

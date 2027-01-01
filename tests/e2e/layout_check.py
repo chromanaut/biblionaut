@@ -1,23 +1,20 @@
 #!/usr/bin/env python3
-"""End-to-end check of the layout check, run by CTest.
+"""End-to-end test of the layout check (checks/layout_check.h).
 
-A device runs the layout check (checks/layout_check.h) to measure how long
-the layout code takes there, and whether it lays out the text on its card
-in the same lines as the desktop does. Here the desktop application runs it
-over a folder that stands in for the card, and the test compares the
-figures that the check reports for each way it lays out the text with what
-`bn-lines --figures` prints for the same file and table: the same
-paragraphs, bytes and lines, the same hyphens, the same words asked about
-and bytes measured, the same calls of the setter and the most work in one
-of them, and the same checksum of the lines. A run on a device is compared
-with the desktop in the same way.
+The desktop application runs the check over a folder that represents the card.
+The test compares the figures that the check logs for each way of laying out the
+text with those of `bn-lines --figures` for the same text and table. Both run
+the same layout code, and a developer compares a run on a device with the
+desktop in the same way. lines_tool.py compares bn-lines with a second
+implementation.
 
-tools/layout-text.py makes the text on the card from books that the test
-generates, and the test checks what the script makes of one of them against
-a reading of that book written out by hand. With no table on the card, the
-application gives the check the table for American English that the build
-made, and the test passes bn-lines the same table from the file that the
-build wrote it to (BUILT_IN_TABLE).
+tools/layout-text.py makes the text on the card from books that this test
+generates. The test also compares the script's output for one book with text
+written by hand.
+
+If the card has no hyphenation table, the check uses the application's built-in
+table. BUILT_IN_TABLE is a file with the same table, which the test passes to
+bn-lines.
 
 usage: layout_check.py APP BN_TRACE BN_LINES BN_HYPHEN LAYOUT_TEXT BUILT_IN_TABLE WORK_DIR
 """
@@ -40,7 +37,7 @@ from support import Failure, expect, log_lines, run, run_application  # noqa: E4
 # ---- Books ----
 
 def write_book(path: Path, documents: list[tuple[str, str]], spine: list[str], package: bool = True) -> None:
-    """An EPUB of `documents` (name, XHTML), read in the order of `spine`."""
+    """Writes an EPUB of `documents` (name, XHTML), with the reading order `spine`."""
     manifest = "".join(f'<item id="d{number}" href="{name}" media-type="application/xhtml+xml"/>'
                        for number, (name, _) in enumerate(documents))
     ids = {name: f"d{number}" for number, (name, _) in enumerate(documents)}
@@ -63,8 +60,8 @@ def xhtml(body: str, head: str = "") -> str:
             f"<head>{head}</head>\n<body>\n{body}\n</body></html>\n")
 
 
-# A book whose paragraphs are known: its documents are in the ZIP file in a
-# different order from its spine's, and one is not in the spine at all.
+# A book with known paragraphs. The ZIP file has the documents in another order
+# than the spine, and one document that the spine does not name.
 KNOWN_FIRST = xhtml(
     "<h1>Chapter   One</h1>\n"
     "<p>The lamp was <i>lit</i> before\n  anyone had asked for it.</p>\n"
@@ -98,7 +95,7 @@ PATTERNS = "a1b e1l 1ti n1n o1r 2st s1t 1mu r1d 1ce i1o"
 
 
 def made_up_book(path: Path, seed: int) -> None:
-    """A long book of made-up words, some long enough to need breaking."""
+    """Writes a long book of random words, some of which are long enough to need breaks."""
     rng = random.Random(seed)
     documents = []
     for chapter in range(4):
@@ -120,7 +117,7 @@ def made_up_book(path: Path, seed: int) -> None:
 # ---- What the check and bn-lines report ----
 
 def run_layout_check(app: Path, trace_tool: Path, card: Path, capture: Path) -> list[str]:
-    """Runs the check until it has logged its last line, giving it more time after each run in which it has not."""
+    """Runs the check, for longer each time, until it has logged its last line."""
     lines: list[str] = []
     for milliseconds in (3_000, 12_000, 60_000):
         result = run_application(app, milliseconds, BN_SERIAL_OUT=capture, BN_STORAGE=card, BN_LAYOUT_CHECK=1,
@@ -133,7 +130,7 @@ def run_layout_check(app: Path, trace_tool: Path, card: Path, capture: Path) -> 
 
 
 def settings_in(lines: list[str]) -> dict[str, dict[str, int]]:
-    """What the check reported for each way of laying out the text, by its name."""
+    """Returns what the check logged for each way of laying out the text, by its name."""
     found: dict[str, dict[str, int]] = {}
     for line in lines:
         match = re.match(r"layout check: ((?:not )?hyphenated(?:, every call timed)?): (\d+) paragraphs?, (\d+) bytes, "
@@ -162,7 +159,7 @@ def settings_in(lines: list[str]) -> dict[str, dict[str, int]]:
 
 
 def figures_of(lines_tool: Path, text: Path, table: Path | None) -> dict[str, int]:
-    """What bn-lines --figures prints for the file, in the check's terms."""
+    """Returns what bn-lines --figures prints for the file, by the names that settings_in() uses."""
     result = run(lines_tool, text, "--figures", *(["--table", table] if table else []))
     expect(result.returncode == 0, f"bn-lines exited with {result.returncode}: {result.stderr!r}")
     printed = result.stdout.decode()
@@ -205,7 +202,6 @@ def main() -> int:
     layout.mkdir(parents=True)
     capture = work / "capture.bin"
     try:
-        # What the script makes of a book whose paragraphs are known.
         known = books / "a-known.epub"
         write_book(known, [("notes.xhtml", KNOWN_NOTES), ("second.xhtml", KNOWN_SECOND), ("first.xhtml", KNOWN_FIRST)],
                    ["first.xhtml", "second.xhtml"])
@@ -214,7 +210,8 @@ def main() -> int:
         expect(made.stdout.decode("utf-8") == KNOWN_TEXT,
                f"layout-text.py wrote the known book as:\n{made.stdout.decode('utf-8')!r}\ninstead of:\n"
                f"{KNOWN_TEXT!r}")
-        # A book with no package is read in the order of its ZIP file.
+        # The script reads a book without a package in the order of its ZIP
+        # file.
         unpackaged = work / "unpackaged.epub"
         write_book(unpackaged, [("b.xhtml", xhtml("<p>Bee.</p>")), ("a.xhtml", xhtml("<p>Ay.</p>"))], [],
                    package=False)
@@ -222,7 +219,7 @@ def main() -> int:
         expect(made.stdout.decode() == "Bee.\n\nAy.\n",
                f"layout-text.py wrote a book with no package as {made.stdout.decode()!r}")
 
-        # The card: the text of some books, and a table for their words.
+        # The card has the text of several books, and a table for their words.
         for seed in range(1, 4):
             made_up_book(books / f"made-up-{seed}.epub", seed)
         text = layout / "paragraphs.txt"
@@ -261,7 +258,6 @@ def main() -> int:
             expect(any(re.fullmatch(expected_line, line) for line in lines),
                    f"the layout check logged no line like {expected_line!r}:\n{everything}")
 
-        # Without a table on the card, the check uses the built-in one.
         table.unlink()
         lines = run_layout_check(app, trace_tool, card, capture)
         everything = "\n".join(lines)
@@ -279,11 +275,14 @@ def main() -> int:
         compare(said, "not hyphenated", plain, everything)
         compare(said, "hyphenated, every call timed", english, everything)
 
-        # Text whose ends of lines, paragraphs and runs fall in other places of the pieces that the check lays out in a
-        # step: line ends of two bytes or one, carriage returns inside a line, empty lines in a row, an asterisk every
-        # few words, and a paragraph longer than the check reads at once.
-        # It begins with empty lines in a row, and an asterisk 1,024 bytes after the first of them: the check begins its
-        # next step after the empty line that ends a paragraph, so this step ends at that asterisk.
+        # This text has awkward boundaries for the pieces that the check lays
+        # out in a step: line ends of one and two bytes, carriage returns inside
+        # lines, runs of empty lines, many asterisks, and a paragraph longer
+        # than the check reads at once.
+        #
+        # The text begins with a short paragraph and a run of empty lines. The
+        # check begins a step after the first empty line, and that step ends
+        # kStepBytes later, at an asterisk.
         rng = random.Random(9)
         first = "one paragraph\n\n"
         pieces = [first, "\n\n", ("a word " * 150)[:1_022], "*styled* words\n\n"]
@@ -299,7 +298,6 @@ def main() -> int:
         compare(said, "hyphenated", figures_of(lines_tool, text, built_in), everything)
         compare(said, "not hyphenated", figures_of(lines_tool, text, None), everything)
 
-        # With a file that holds no text, or without the file, the check fails, and reports how to make it.
         text.write_bytes(b"")
         lines = run_layout_check(app, trace_tool, card, capture)
         everything = "\n".join(lines)

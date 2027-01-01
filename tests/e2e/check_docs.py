@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Tests tools/check-docs.py on files that this script writes. CTest runs it.
 
-Without file names, check-docs.py checks a whole repository, and also checks
-that docs/README.md and CLAUDE.md list every document and that
-docs/size-exceptions lists only files that need it. This script tests that in
-a small repository that it creates.
+Without file names, check-docs.py checks a whole repository. It then also checks
+that docs/README.md and CLAUDE.md list every document, and that
+docs/size-exceptions lists only files that need it. This script tests those
+checks in a small repository that it creates.
 
   check_docs.py TOOLS_FOLDER WORK_FOLDER
 """
@@ -100,8 +100,9 @@ Are left. As they are.
 
 
 def row(characters: int) -> str:
-    """A table row of `characters` characters, counting a link's text but
-    not its long address."""
+    """Returns a table row of `characters` characters. The count includes a
+    link's text, but not its address, which is long.
+    """
     return f"| {'x' * (characters - 10)} | [a](https://{'y' * 200}) |"
 
 
@@ -196,8 +197,9 @@ More about `docs/beta.md`.
 
 
 def check_lists(tool: Path, repository: Path, index: str | None, claude: str) -> subprocess.CompletedProcess[str]:
-    """Writes `index` to docs/README.md and `claude` to CLAUDE.md, and runs check-docs.py. If `index` is None, removes
-    docs/README.md."""
+    """Writes `index` to docs/README.md and `claude` to CLAUDE.md, and runs
+    check-docs.py. If `index` is None, removes docs/README.md.
+    """
     path = repository / "docs" / "README.md"
     if index is None:
         path.unlink(missing_ok=True)

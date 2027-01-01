@@ -17,28 +17,27 @@
 #include "epub/segment.h"
 #include "storage_fakes.h"
 
-// Bundles that a test describes as chapters of plain paragraphs, written with
-// `BundleMaker` and a `SegmentWriter` for each chapter's segment. They are for
-// tests of code that reads a bundle and does not depend on how a bundle is
-// made.
+// Bundles whose chapters are plain paragraphs, written with `BundleMaker` and a
+// `SegmentWriter` for each chapter. They are for tests of code that reads a
+// bundle and does not depend on how the importer makes it.
 
 namespace bn::test {
 
-// A chapter is its paragraphs' text, or, with `imported` false, a spine
-// document that was never imported. PutBundle() writes a paragraph as a block,
-// or, where it is longer than a block may be, in blocks that carry it on, as
-// the importer writes it (CutIntoBlocks()).
+// A chapter: the text of its paragraphs, or, with `imported` false, a spine
+// document that was never imported. PutBundle() writes each paragraph as one
+// block. It writes a paragraph that is longer than a block may be as several
+// blocks, as the importer does (CutIntoBlocks()).
 struct TestChapter {
   std::vector<std::string> paragraphs;
   bool imported = true;
 };
 
-// A paragraph's text cut into the blocks that hold it, where it is longer than
-// a block may be (epub::kSegmentMostBlockCharacters). It cuts at the last space
-// before the limit and leaves the space out, or, where there is no space, at
-// the limit, counting each byte as a character. The importer chooses where to
-// cut by its own rules (epub/chapter_import.h), which a test of code that reads
-// a bundle does not need.
+// Returns a paragraph's text cut into pieces that fit in a block
+// (epub::kSegmentMostBlockCharacters). It cuts at the last space before the
+// limit and drops the space. Without a space it cuts at the limit, and it
+// counts each byte as a character. The importer has its own rules for where to
+// cut (docs/chapter-import.md, Paragraphs longer than a block), which these
+// tests do not need.
 inline std::vector<std::string_view> CutIntoBlocks(std::string_view text) {
   // A block leaves room for a line end after its text.
   constexpr std::size_t kMost = epub::kSegmentMostBlockCharacters - 1;
@@ -55,7 +54,7 @@ inline std::vector<std::string_view> CutIntoBlocks(std::string_view text) {
   return parts;
 }
 
-// Paragraphs of made-up words, some of them long.
+// Returns paragraphs of made-up words, some of them long.
 inline TestChapter MadeUpChapter(unsigned seed, int paragraphs) {
   static const std::array<std::string, 12> kWords = {"the",     "harbour", "lamp",         "abababababab",
                                                      "evening", "was",     "ababbaababab", "lit",
@@ -78,7 +77,7 @@ inline TestChapter MadeUpChapter(unsigned seed, int paragraphs) {
   return chapter;
 }
 
-// One paragraph of very many words.
+// Returns one paragraph: `words` words, and then "lit.".
 inline TestChapter OneLongParagraph(unsigned words) {
   TestChapter chapter;
   std::string text;
@@ -130,8 +129,8 @@ inline void PutBundle(FakeStorage& storage, const std::string& path, const std::
       source += 100;
       const std::vector<std::string_view> parts = CutIntoBlocks(paragraph);
       for (std::size_t part = 0; part < parts.size(); ++part) {
-        // A block that carries on the one before it records that it does, and
-        // has no indent, as the importer writes it.
+        // A block that continues a paragraph records that it does, and has no
+        // indent, as in the importer's output.
         epub::BlockStyle style;
         if (part > 0) {
           style.has = static_cast<std::uint16_t>(epub::kBlockIndent | epub::kBlockBreaking);

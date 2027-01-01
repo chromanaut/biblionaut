@@ -1,4 +1,6 @@
-// Opt-in desktop measurement of paragraph offers before the first refresh.
+// Measures, on the desktop, how much of the corpus the runtime faces can draw,
+// and which glyphs the paragraphs need that the pager offers before a page's
+// first refresh. CTest runs one of these tests, in optimized builds only.
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -91,9 +93,10 @@ struct Coverage {
   std::size_t unpainted = 0;
 };
 
-// Keep the files and flash, but discard every borrowed table and RAM
-// picture at restart. The viewer must recreate both the position and
-// the whole screen, including the interface and any inline pictures.
+// Opens a book twice. The second time it keeps the files and the flash, and
+// discards every borrowed table and every bitmap in RAM. The viewer must then
+// restore the position and the whole screen, with the interface and any inline
+// pictures.
 void CheckBook(const fs::path& path, std::vector<std::uint8_t>& pack, FT_Library library, std::size_t psram,
                Coverage& total, const std::vector<std::uint8_t>& cjk = {}, [[maybe_unused]] bool separateInk = false) {
   SCOPED_TRACE(path.filename().string());
@@ -129,7 +132,7 @@ void CheckBook(const fs::path& path, std::vector<std::uint8_t>& pack, FT_Library
   std::size_t peakBytes = 0;
   bn::test::SourceArea area(pack);
   if (psram == 0) {
-    trial.placementLimit -= 512;  // Upper bound on the compact shaper's placement cost.
+    trial.placementLimit -= 512;  // The most placements that the compact shaper costs.
   }
 #endif
   for (const bool resume : {false, true}) {
@@ -202,7 +205,8 @@ void CheckBook(const fs::path& path, std::vector<std::uint8_t>& pack, FT_Library
         sample.shaped += source.shapedText;
         sample.unpainted += fonts.Unpainted();
         if (!cjk.empty()) {
-          // Count the actual packed ink, excluding record and placement overhead.
+          // The bytes of the packed bitmaps, without their records and
+          // placements.
           std::size_t pictureBytes = 0;
           for (std::uint32_t i = 0; i < fonts.PageGlyphs(); ++i) {
             pictureBytes += fonts.Picture(bn::fonts::BookFonts::kHandle | i).size();
@@ -234,14 +238,14 @@ void CheckBook(const fs::path& path, std::vector<std::uint8_t>& pack, FT_Library
   if (name == "israelsailing.epub" || name == "regime-anticancer-arabic.epub") {
     EXPECT_GT(sample.shaped, 0U);
   }
-  // Only the Chinese book requires an optional card pack. No other
-  // corpus text should reach the emergency installed face.
+  // Only the Chinese book needs the optional font pack on the card. No other
+  // text of the corpus may fall back to the installed face.
   if (name != "pg24264-images-3.epub") {
     EXPECT_EQ(sample.fallback, 0U);
   }
 #else
-  // Without the shaper, the default files lack Chinese, Hebrew and Arabic.
-  // Both editions of Moby-Dick include a short passage in Hebrew.
+  // Without the shaper, the default files lack Chinese, Hebrew, and Arabic.
+  // Both editions of Moby-Dick have a short passage in Hebrew.
   if (name == "pg2701-images-3.epub" || name == "herman-melville_moby-dick.epub") {
     EXPECT_LE(sample.fallback, 3U);
   } else if (name != "pg24264-images-3.epub" && name != "israelsailing.epub" &&
@@ -294,8 +298,8 @@ TEST(RuntimeCoverage, TurnsAndResumesWithCardCjk) {
   const auto books = Books();
   const auto book = std::ranges::find(books, "pg24264-images-3.epub", &fs::path::filename);
   ASSERT_NE(book, books.end());
-  // Keep resolution and placement count fixed for a control with a
-  // separate picture area. The X4 does not actually have this extra RAM.
+  // The control has the same resolution and number of placements, and a
+  // separate area for bitmaps. The X4 does not have the RAM for that area.
   Coverage compact, control, large;
   ASSERT_NO_FATAL_FAILURE(CheckBook(*book, pack, library, 0, compact, cjk));
   ASSERT_NO_FATAL_FAILURE(CheckBook(*book, pack, library, 0, control, cjk, true));
@@ -324,9 +328,10 @@ struct Page {
   bool resolved = false;
 };
 
-// Replay the installed layout. Until the first worker runs, the selection
-// never changes. A miss can start that first worker only on an offer made
-// while the workspace is free. Record both sets to separate fallback.
+// Lays out every page with the installed face, and records the glyphs that each
+// offer needs. The selection does not change until the first font worker runs.
+// Only an offer made while the workspace is free can start that worker, so the
+// probe also records those offers separately.
 class Probe final : public bn::layout::ParagraphSource, public bn::ui::GlyphPanel::GlyphSource {
  public:
   Probe(const FacePlan& plan, ReaderMeasure& measure, const Glyphs& fixed)
@@ -346,8 +351,8 @@ class Probe final : public bn::layout::ParagraphSource, public bn::ui::GlyphPane
     const auto reason = ReaderMeasure::Check(*installed_, style, text);
     if (restart_) {
       if (reason == Restart::Reason::kCharacter && !restart_->offered.contains(text)) {
-        // Report the first failing code point from the whole paragraph,
-        // even if that character falls beyond the last visible line.
+        // Reports the first unsupported code point of the whole paragraph, even
+        // if it is below the last visible line.
         for (std::size_t at = 0; at < text.size();) {
           const auto ch = bn::core::CharacterAt(text, at);
           if (!ch.good || ReaderMeasure::Check(*installed_, style, text.substr(at, ch.bytes)) == reason) {
@@ -374,8 +379,8 @@ class Probe final : public bn::layout::ParagraphSource, public bn::ui::GlyphPane
   }
 
   void Resolve(const bn::draw::FontImage&, std::span<Placed> glyphs) noexcept override {
-    // The idle viewer can start laying out the following page before
-    // the next button press. Keep those offers for its own resolution.
+    // The idle viewer may lay out the next page before the next button press.
+    // `pending_` keeps those offers for that page's own resolution.
     restart_ = nullptr;
     page = std::exchange(pending_, Page{});
     const int room = book_->PageChromeRoom();
@@ -410,8 +415,9 @@ struct Sample {
 
 std::size_t SeedBytes(const FacePlan& plan, std::string_view text);
 
-// An optimistic bound: suppose we knew every request at save time and
-// could store the whole selection, even for text below the page break.
+// An optimistic bound. It assumes that the viewer knew every offer when it
+// saved the position, and could store the whole selection, even for text below
+// the page's end.
 struct ResumeReport {
   const FacePlan& plan;
   const Glyphs& fixed;
@@ -530,8 +536,9 @@ void Walk(const fs::path& path, const std::vector<std::uint8_t>& image, Probe& p
   }
 }
 
-// A ligature needs its input letters and shorter substitutions too.
-// Use the input sequence as its name in the report and in training.
+// Returns the characters that produce a glyph. For a ligature, these are its
+// letters, which the font also needs for shorter substitutions. The report and
+// the training use them as the glyph's name.
 std::string Token(const FacePlan& plan, std::uint32_t glyph) {
   const auto letter = [&](std::uint32_t index) {
     std::array<char, bn::core::kMostCharacterBytes> bytes{};
@@ -551,8 +558,9 @@ std::string Token(const FacePlan& plan, std::uint32_t glyph) {
   return letter(glyph);
 }
 
-// Measure the actual image, including kerning, instead of assigning a
-// fixed byte cost per glyph. Add the same trailing CRC as the seed file.
+// Returns the size of the actual image, with its kerning and the seed file's
+// checksum, because the cost per glyph varies. Returns 0 if it cannot build the
+// image for `text`.
 std::size_t SeedBytes(const FacePlan& plan, std::string_view text) {
   ReaderMeasure::Work work;
   std::array<std::uint8_t, ReaderMeasure::kTableBytes> tables{};
@@ -577,8 +585,8 @@ Ranked Rank(const Votes& votes) {
 Glyphs Learn(const FacePlan& plan, const std::vector<Sample>& samples, const std::string& heldOut, std::size_t budget) {
   Votes votes;
   for (const auto& sample : samples) {
-    // A text or dense landmark can duplicate an opening. Only boots
-    // contribute training votes, one per distinct index on each boot.
+    // The samples "text" and "dense" can repeat an opening page. Only the
+    // samples after a start vote, and each votes once for each glyph.
     if (sample.collection != heldOut && sample.kind != "text" && sample.kind != "dense") {
       for (const auto index : sample.page.all) {
         ++votes[index];
@@ -595,7 +603,8 @@ Glyphs Learn(const FacePlan& plan, const std::vector<Sample>& samples, const std
     auto candidate = text + token;
     auto glyphs = Required(plan, token);
     glyphs.insert(chosen.begin(), chosen.end());
-    // Separate tokens only if joining them adds another substitution.
+    // A space separates two tokens only if joining them would add a
+    // substitution.
     if (Required(plan, candidate) != glyphs) {
       candidate.insert(text.size(), 1, ' ');
     }

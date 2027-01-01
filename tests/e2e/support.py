@@ -1,7 +1,8 @@
-"""What the end-to-end tests share: how a test reports what is wrong, and how it runs a tool or the desktop application.
+"""Helpers with which the end-to-end tests report faults, and run a tool or the
+desktop application.
 
-A script that imports this module sets sys.dont_write_bytecode first, or
-Python leaves a compiled copy of the module beside it.
+A script must set sys.dont_write_bytecode before it imports this module.
+Otherwise Python writes a compiled copy of the module beside it.
 """
 
 from __future__ import annotations
@@ -16,7 +17,7 @@ LOG_LINE = re.compile(r"\[\s*[\d.]+\] log  (.*)$")
 
 
 class Failure(Exception):
-    """Something that a test found wrong, which the message describes."""
+    """A fault that a test found. The message describes it."""
 
 
 def expect(condition: bool, message: str) -> None:
@@ -25,11 +26,14 @@ def expect(condition: bool, message: str) -> None:
 
 
 def run(*command: object, **options) -> subprocess.CompletedProcess:
-    """Runs a program until it exits, and returns its exit code and the bytes it printed. `options` are those of
-    subprocess.run. Unless the caller supplies an environment, the program inherits no BN_* variables.
+    """Runs a program until it exits, and returns its exit code and the bytes
+    that it printed.
 
-    An argument may be a path or a number. One of bytes, such as the name of
-    a file in a book, which may not be UTF-8, reaches the program unchanged.
+    `options` are those of subprocess.run. Unless they include an environment,
+    the program inherits no BN_* variables.
+
+    An argument may be a path or a number. An argument of bytes reaches the
+    program unchanged, because the name of a file in a book may not be UTF-8.
     """
     if options.get("env") is None:
         options["env"] = environment_with({})
@@ -38,21 +42,23 @@ def run(*command: object, **options) -> subprocess.CompletedProcess:
 
 
 def environment_with(settings: dict[str, object]) -> dict[str, str]:
-    """This process's environment, in which the only variables with names that begin with BN_ are those in `settings`.
+    """Returns this process's environment, with `settings` as its only BN_*
+    variables.
 
-    The desktop application and the tools take their settings from such
-    variables. So one that the person running the tests has set changes no
-    test, and a run has no check or viewer that its test did not ask for.
+    The desktop application and the tools read their settings from BN_*
+    variables. A variable that the person who runs the tests has set must not
+    change a test.
     """
     others = {name: value for name, value in os.environ.items() if not name.startswith("BN_")}
     return others | {name: str(value) for name, value in settings.items()}
 
 
 def run_application(app: str | Path, milliseconds: int, **settings: object) -> subprocess.CompletedProcess:
-    """Runs the desktop application for `milliseconds`, with `settings` in its environment (environment_with).
+    """Runs the desktop application for `milliseconds`, with `settings` in its
+    environment (environment_with).
 
-    Deletes the file that BN_SERIAL_OUT names first, so that after the run the
-    file holds that run's capture or does not exist.
+    Deletes the file that BN_SERIAL_OUT names first. After the run, the file
+    holds that run's capture or does not exist.
     """
     if "BN_SERIAL_OUT" in settings:
         Path(str(settings["BN_SERIAL_OUT"])).unlink(missing_ok=True)
@@ -60,7 +66,9 @@ def run_application(app: str | Path, milliseconds: int, **settings: object) -> s
 
 
 def log_lines(trace_tool: str | Path, capture: Path, start: str = "") -> list[str]:
-    """The log lines in a capture that begin with `start`, as bn-trace prints them, without their times."""
+    """Returns the log lines in a capture that begin with `start`, as bn-trace
+    prints them but without their times.
+    """
     result = run(trace_tool, capture)
     expect(result.returncode == 0, f"bn-trace exited with {result.returncode} and printed {result.stderr!r}")
     matches = (LOG_LINE.match(line) for line in result.stdout.decode("utf-8", "replace").splitlines())
@@ -68,19 +76,21 @@ def log_lines(trace_tool: str | Path, capture: Path, start: str = "") -> list[st
 
 
 def without_battery(lines: list[str]) -> list[str]:
-    """The log lines but for those of the battery's level, which the application logs itself in every run, beside what
-    a check or a viewer logs."""
+    """Returns `lines` without those that report the battery's level. The
+    application logs them in every run, among the lines of a check or a viewer.
+    """
     return [line for line in lines if not line.startswith("battery: ")]
 
 
 def run_check(app: str | Path, trace_tool: str | Path, capture: Path, last: str, seconds: int = 600,
               **settings: object) -> list[str]:
-    """Runs a device check in the desktop application, and returns the lines it logged.
+    """Runs a device check in the desktop application, and returns the lines
+    that the check logged.
 
-    `settings` turn the check on, as run_application takes them, and `last`
-    begins the last line that the check logs. The function looks for that line
-    in what the application has sent so far, and stops the application once it
-    is there. It fails if the check has not logged it within `seconds`.
+    `settings` turn the check on, as in run_application. `last` is the beginning
+    of the last line that the check logs. The function stops the application
+    once the capture contains that text, and fails if the check does not log it
+    within `seconds`.
     """
     capture.unlink(missing_ok=True)
     application = subprocess.Popen([str(app), "--run-ms", str(seconds * 1000)],

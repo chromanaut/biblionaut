@@ -29,8 +29,9 @@
 
 namespace bn::test {
 
-// The host does a worker's job synchronously. Borrow each file only for
-// the duration of the call, just as the device does.
+// Supplies a glyph panel with the glyphs of the runtime faces, and does the
+// font worker's work at once on the calling thread. It opens a font file only
+// for the length of one call, as the device does.
 class BookRuns : public ui::GlyphPanel::GlyphSource, public fonts::RunFaces::Worker {
   using Placed = ui::GlyphPanel::Placed;
   draw::BuiltinFace::FileChecks checks_;

@@ -1,21 +1,22 @@
-"""A second writer and a second reader of a chapter's segment (epub/segment.h), and the facts that a segment records.
+"""Writes and reads a chapter's segment (epub/segment.h) a second way, and
+computes the facts that a segment records.
 
-Both are written from the format, and share none of the code that the
-firmware writes and reads segments with. They also read the chapter's record
-in the bundle's slot that is in force, and put a segment and its record into a
-bundle as the format requires.
+The writer and the reader follow the format, and share no code with the
+firmware's. This module also reads a chapter's record from the bundle's slot
+that is in force, and adds a segment and its record to a bundle as the format
+requires.
 
-A chapter is what it records about itself (its state, the reason, the
-length of its source, its languages, the sizes of its pictures) and a list
-of things in the order a document has them:
+A chapter holds what it records about itself (its state, the reason, the
+length of its source, its languages, and the sizes of its pictures) and a list
+of things, in the document's order:
 
   ("block", kind, level, source, {field: (values, from_book)})
   ("text", bytes)
   ("style", bits, book_bits, family, family_from_book, language, size, letter_spacing)
   ("link", kind, chapter, fragment)        ("endlink",)
   ("picture", number, bits, width, height, alt)
-  ("id", name)                             ("end",), or ("end", "carried-on") where the next block carries
-                                           the block on
+  ("id", name)                             ("end",), or ("end", "carried-on") if the next block
+                                           continues this one
 """
 
 from __future__ import annotations
@@ -29,23 +30,23 @@ from support import Failure, expect
 PAGE = 4096
 SECTOR = 512
 MOST_ITEM = 4088
-MOST_BLOCK = 8192  # The most characters a block has.
-CARRIED_ON = 1  # The byte of a block's end item when the next block carries the block on.
+MOST_BLOCK = 8192  # The most characters that a block holds.
+CARRIED_ON = 1  # The byte of a block's end item if the next block continues this one.
 KINDS = ["paragraph", "heading", "list-item", "picture", "rule", "table-cell"]
 LINKS = ["inside", "note", "outside", "inferred-note", "backlink"]
 TEXT, STYLE, LINK, ENDLINK, PICTURE, END = 1, 2, 3, 4, 5, 6
 INDEX_PAGE, ANCHOR_PAGE, COLUMNS_PAGE, CHARACTERS_PAGE = 0xF0, 0xF1, 0xF2, 0xF3
-# The most rows of 256 characters that a page of characters holds, and the
-# bit that the directory sets in its count of rows when some characters had
-# no room.
+# The most rows of 256 characters that a page of characters holds, and the bit
+# that the directory sets in its count of rows if some characters had no room.
 MOST_ROWS, ROWS_LEFT_OUT = 120, 0x8000
 NO_PICTURE = 0xFFFF
 MOST_TABLES, MOST_COLUMNS = 64, 16
-# A block's fields, in the order of their bits: the name that bn-bundle
-# prints for each, and how its values are packed. The marker's first byte
-# holds the marker in its low six bits, and in its high two how many outer
-# markers follow the number: each a marker, a number and an offset, packed as
-# OUTER_MARKER, and bn-bundle prints their values after the number's.
+# A block's fields, in the order of their bits: the name that bn-bundle prints
+# for each, and the packing of its values. The low six bits of the marker's
+# first byte hold the marker, and its high two bits hold the number of outer
+# markers. The outer markers follow the marker's number: each is a marker, a
+# number, and an offset, packed as OUTER_MARKER. bn-bundle prints their values
+# after the marker's number.
 FIELDS = [("align", "<B"), ("direction", "<B"), ("size", "<H"), ("line", "<Hhhh"), ("indent", "<hhh"),
           ("left", "<hhh"), ("right", "<hhh"), ("before", "<hhh"), ("after", "<hhh"), ("breaking", "<H"),
           ("depths", "<BB"), ("marker", "<BI"), ("table", "<HHHBBBB"), ("width", "<hhh"), ("height", "<hhh"),
@@ -55,12 +56,14 @@ RECORD = "<BBHIIIIIII6I32s"  # A chapter's record in a slot.
 
 
 def printable(text: bytes) -> bytes:
-    """Returns text as bn-bundle prints it, with control characters and the backslash written as their numbers."""
+    """Returns text as bn-bundle prints it, with control characters and the
+    backslash written as their numbers."""
     return b"".join(b"\\x%02X" % byte if byte < 0x20 or byte == 0x5C else bytes([byte]) for byte in text)
 
 
 def to_text(chapter: dict) -> bytes:
-    """Returns the chapter as text in the form that bn-bundle prints and reads, without the lines that begin with #."""
+    """Returns the chapter as text in the form that bn-bundle prints and reads,
+    without the lines that begin with #."""
     lines = [b"chapter %s %d %d" % (chapter["state"].encode(), chapter["reason"], chapter["source_bytes"])]
     lines += [b"language " + tag for tag in chapter["languages"]]
     lines += [b"size %d %d %d" % (number, *size) for number, size in sorted(chapter["sizes"].items())]
@@ -97,19 +100,31 @@ def to_text(chapter: dict) -> bytes:
 
 
 def facts_of(chapter: dict) -> dict:
-    """Works out the facts of a chapter from the things it is made of: for each block, where it began, its kind,
-    its breaking bits, and the characters before it and in it; each id's block and place; the characters by class of
-    font family, and the rows of characters used; the characters its text uses, by rows of 256, keeping those of the
-    first 120 rows met and not those of any later row, which counts as one thing left out; and its tables' columns.
+    """Returns the facts of a chapter, computed from its things.
 
-    A table is the run of blocks from a block whose style has the fields "table" and "starts", where "starts"
-    records that its table begins with that block, to the next block that has no such fields or begins another
-    table. Each column holds its longest word (a run of characters with no space, tab or line end) and its longest
-    block, in characters (bytes that are not 10xxxxxx, with a picture counted as one). They are measured over the
-    blocks that are one table deep and span one column, and a column past the sixteenth counts as the last. A table
-    whose measured columns reach past its first column has a columns page with as many columns as they reach, after
-    its last block: before the block that follows it, or before the chapter's last pages. "after" holds the block
-    before which the page comes, or None for the end."""
+    For each block, they are where the block began, its kind, its breaking bits,
+    and the characters before it and in it. For each id, they are its block and
+    its place there. The facts also include the characters by class of font
+    family, the rows of 256 characters used, the characters that the text uses,
+    and the columns of the chapter's tables. The characters that the text uses
+    are kept for the first MOST_ROWS rows met. All later rows together count as
+    one thing left out.
+
+    A table begins with a block whose style has the fields "table" and "starts",
+    where "starts" records that the table begins with that block. It ends before
+    the next block that lacks either field or begins another table. Each column
+    holds its longest word (a run of characters with no space, tab, or line end)
+    and its longest block. Both are in characters: bytes that are not 10xxxxxx,
+    with a picture counted as one. They are measured over the blocks that are
+    one table deep and span one column, and a column past the last that the
+    format allows counts as the last.
+
+    A table has a columns page only if its measured columns reach past the
+    first, and the page has as many columns as they reach. The page follows the
+    table's last block, before the next block or the chapter's last pages.
+    "before" holds the block that the page comes before, or None at the
+    chapter's end.
+    """
     blocks: list[dict] = []
     ids: list[tuple] = []
     classes = [0] * 6
@@ -120,8 +135,8 @@ def facts_of(chapter: dict) -> dict:
     tables: list[dict] = []
     left_out = 0
     table = None
-    measured = None  # The current block's column, its characters, its longest word, and the current word.
-    kept: dict[int, set[int]] = {}  # The characters kept, by row, in the order the rows were met.
+    measured = None  # The current block's column, characters, longest word, and current word.
+    kept: dict[int, set[int]] = {}  # The characters kept, by row, in the order in which the text uses the rows.
     whole = True
 
     def end_table(before) -> None:
@@ -199,8 +214,8 @@ def facts_of(chapter: dict) -> dict:
 
 
 def characters_page(kept: dict[int, set[int]]) -> bytes:
-    """Returns a page of characters: for each row, in the order of the rows' numbers, the row's number and a bit for
-    each of its 256 characters."""
+    """Returns a page of characters: for each row, in the order of the rows'
+    numbers, its number and a bit for each of its 256 characters."""
     page = bytearray()
     for row in sorted(kept):
         bits = bytearray(32)
@@ -211,8 +226,8 @@ def characters_page(kept: dict[int, set[int]]) -> bytes:
 
 
 def runs_of(characters: set[int]) -> str:
-    """Returns characters as bn-bundle lists them: U+ and the number, with a run of more than one character given as
-    its first and last."""
+    """Returns characters as bn-bundle lists them: U+ and the number, with a run
+    of several characters given as its first and last."""
     runs: list[str] = []
     ordered = sorted(characters)
     first = 0
@@ -247,14 +262,15 @@ def pack_style(style: dict) -> bytes:
 
 
 def cut_text(text: bytes, rng: random.Random) -> list[bytes]:
-    """Cuts text into items of assorted lengths, each ending at the end of a character."""
+    """Returns the text cut into items of assorted lengths, each ending at the
+    end of a character."""
     pieces = []
     at = 0
     while at < len(text):
         end = min(len(text), at + rng.choice([1, 7, 200, 1020, MOST_ITEM, MOST_ITEM]))
         while end > at and end < len(text) and (text[end] & 0xC0) == 0x80:
             end -= 1
-        if end == at:  # Less than a character was requested: take the whole character.
+        if end == at:  # The length is less than one character: take the whole character.
             end = at + 1
             while end < len(text) and (text[end] & 0xC0) == 0x80:
                 end += 1
@@ -264,15 +280,15 @@ def cut_text(text: bytes, rng: random.Random) -> list[bytes]:
 
 
 def write_segment(chapter: dict, seed: int) -> tuple[bytes, dict]:
-    """Writes the chapter's segment, and returns it with what the chapter's record in a slot must hold, apart from
-    where the segment is."""
+    """Writes the chapter's segment. Returns it with what the chapter's record
+    in a slot must hold, except where the segment is."""
     rng = random.Random(seed)
     facts = facts_of(chapter)
     out = bytearray()
-    index = bytearray()  # The index page being filled, and the directory's entries for the index pages.
+    index = bytearray()  # The index page being filled. Its entries in the directory are in index_entries.
     index_first = 0
     index_entries = []
-    anchors = bytearray()  # The same for the anchor page.
+    anchors = bytearray()  # The anchor page being filled.
     anchor_ids = 0
     anchor_entries = []
     block_at = block_crc = blocks = ids = 0
@@ -285,7 +301,8 @@ def write_segment(chapter: dict, seed: int) -> tuple[bytes, dict]:
         out.extend(whole)
 
     def page(kind: int, data: bytes, byte: int = 0) -> int:
-        """Writes a page, which is not part of any block, and returns where it is."""
+        """Writes a page, which is not part of any block, and returns its
+        position."""
         out.extend(struct.pack("<BBH", kind, byte, len(data)))
         out.extend(data)
         return len(out) - len(data)
@@ -293,7 +310,8 @@ def write_segment(chapter: dict, seed: int) -> tuple[bytes, dict]:
     table_entries = []
 
     def columns_pages(before) -> None:
-        """Writes the columns page of a table that ends before this block, or before the chapter's last pages."""
+        """Writes the columns page of each table that ends before this block, or
+        before the chapter's last pages if it is None."""
         for table in facts["tables"]:
             if table["before"] == before:
                 data = b"".join(struct.pack("<HH", *column) for column in table["columns"])
@@ -328,7 +346,7 @@ def write_segment(chapter: dict, seed: int) -> tuple[bytes, dict]:
             ids += 1
             entry = bytes([len(name)]) + name + struct.pack("<HI", block, into)
             if len(anchors) + len(entry) > PAGE:
-                where = page(ANCHOR_PAGE, anchors)  # Between two items, or two blocks: wherever this id is.
+                where = page(ANCHOR_PAGE, anchors)  # The page lies where this id is: between two items or two blocks.
                 anchor_entries.append(struct.pack("<IHHI", where, len(anchors), anchor_ids, zlib.crc32(anchors)))
                 anchors, anchor_ids = bytearray(), 0
             anchors.extend(entry)
@@ -374,7 +392,8 @@ def write_segment(chapter: dict, seed: int) -> tuple[bytes, dict]:
 # ---- A bundle's slots, at the offsets that the format specifies ----
 
 def slots_of(data: bytes) -> dict:
-    """Returns where a bundle's slots are, which slot is in force, and that slot's bytes."""
+    """Returns the positions of a bundle's slots, the slot in force, and that
+    slot's bytes."""
     expect(data[:4] == b"BNBK" and struct.unpack_from("<I", data, 4092)[0] == zlib.crc32(data[:4092]),
            "the file's first page is not a bundle's header page")
     documents = struct.unpack_from("<H", data, 28)[0]
@@ -395,7 +414,7 @@ def slots_of(data: bytes) -> dict:
 
 
 def record_of(data: bytes, number: int) -> dict:
-    """A chapter's record, from the slot in force."""
+    """Returns a chapter's record from the slot in force."""
     fields = struct.unpack_from(RECORD, slots_of(data)["bytes"], 20 + 88 * number)
     return {"state": fields[0], "reason": fields[1], "left_out": fields[2], "segment_offset": fields[3],
             "segment_bytes": fields[4], "directory_offset": fields[5], "directory_bytes": fields[6],
@@ -404,8 +423,8 @@ def record_of(data: bytes, number: int) -> dict:
 
 
 def commit(data: bytes, number: int, segment: bytes, said: dict) -> bytes:
-    """Returns the bundle with a segment appended where its segments end, and with the chapter's record in the other
-    slot."""
+    """Returns the bundle with a segment added after its last segment, and with
+    the chapter's record in the other slot."""
     slots = slots_of(data)
     begin = slots["data_end"]
     expect(begin % SECTOR == 0 and begin <= len(data), f"the segments end at {begin}, off a sector boundary or past "
@@ -451,8 +470,9 @@ def unpack_style(data: bytes) -> dict:
 
 
 def read_segment(data: bytes, record: dict) -> dict:
-    """Reads the chapter a segment holds, as the things it is made of, with where each block was found. Raises
-    Failure where the bytes do not follow the format, or a checksum fails."""
+    """Returns the chapter that a segment holds, as a list of its things, with
+    the position of each block. Raises Failure if the bytes do not follow the
+    format or a checksum fails."""
     expect(record["state"] in (1, 2), f"the chapter's state is {record['state']}")
     segment = data[record["segment_offset"]:record["segment_offset"] + record["segment_bytes"]]
     expect(len(segment) == record["segment_bytes"], "the segment runs past the end of the file")
@@ -463,7 +483,8 @@ def read_segment(data: bytes, record: dict) -> dict:
     index_pages, anchor_pages, pictures, languages, blocks, characters, source_bytes, table_count, row_count = \
         struct.unpack_from("<HHHHIIIHH", directory, 0)
     expect((blocks, characters) == (record["blocks"], record["characters"]), "the record and the directory differ")
-    # A count of no rows with ROWS_LEFT_OUT set means that the writer did not keep the chapter's characters.
+    # If ROWS_LEFT_OUT is set and the count of rows is 0, the writer did not
+    # keep the chapter's characters.
     whole = not row_count & ROWS_LEFT_OUT
     row_count &= ~ROWS_LEFT_OUT
     expect(table_count <= MOST_TABLES and row_count <= MOST_ROWS,
@@ -550,7 +571,7 @@ def read_segment(data: bytes, record: dict) -> dict:
         at += 1 + directory[at]
     expect(at == len(directory), "the directory's length differs from the length of its entries")
 
-    # The records, from the first to the directory.
+    # The records, as far as the directory.
     blocks_read: list[dict] = []
     block = None
     crc = 0
@@ -603,14 +624,15 @@ def read_segment(data: bytes, record: dict) -> dict:
         expect(size <= MOST_ITEM, "an item is longer than an item may be")
         if kind == TEXT:
             expect(size > 0 and (body[0] & 0xC0) != 0x80, "a text item begins inside a character")
-            body.decode()  # Whole characters, or this raises.
+            body.decode()  # Raises unless the item holds whole characters.
             if block["items"] and block["items"][-1][0] == "text":
                 block["items"][-1] = ("text", block["items"][-1][1] + body)
             else:
                 block["items"].append(("text", body))
             block["characters"] += size
         elif kind == STYLE:
-            # A style that names a font family ends with the family's key, which this reading only validates.
+            # A style that names a font family ends with the family's key, which
+            # this function only validates.
             expect(size in (10, 14), "a style item has a wrong size")
             bits, book, family, language, run_size, spacing = struct.unpack_from("<HHBBHh", body, 0)
             expect(size == 10 or 0 < struct.unpack_from("<I", body, 10)[0] < 1 << 31, "a style item's key is invalid")
@@ -644,7 +666,7 @@ def read_segment(data: bytes, record: dict) -> dict:
                f"the index's record of block {number} is {entry}")
         found["source"] = entry[2]
 
-    # The things the chapter is made of, with each id in its place.
+    # The chapter's things, with each id in its place.
     things: list[tuple] = []
     waiting = list(ids)
 

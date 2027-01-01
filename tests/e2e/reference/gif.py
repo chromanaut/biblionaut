@@ -1,8 +1,9 @@
-"""A second GIF decoder, which shares none of the code of the firmware's (draw/gif.h).
+"""Decodes GIF files a second way, and shares no code with the firmware's
+decoder (draw/gif.h).
 
 It parses the whole file at once, decodes its codes with a table of whole
-strings, and builds the screen a row at a time, by the rules that draw/gif.h
-states.
+strings, and builds the screen a row at a time, by the rules in
+docs/pictures.md (GIF).
 """
 
 from __future__ import annotations
@@ -21,11 +22,11 @@ def gray_of(red: int, green: int, blue: int) -> int:
 @dataclass
 class Reading:
     status: str = "ok"
-    header: tuple[int, int, str, int] | None = None  # Width, height, version, the global table's entries.
+    header: tuple[int, int, str, int] | None = None  # Width, height, version, and entries of the global table.
     rows: list[bytes] = field(default_factory=list)
     room: int = 0
     passed: int = 0
-    header_bytes: int = 0  # How much of the file the header alone occupies.
+    header_bytes: int = 0  # The size of the header in the file.
 
     def crc(self) -> int:
         crc = 0
@@ -34,7 +35,7 @@ class Reading:
         return crc
 
     def line(self) -> str:
-        """The line `bn-gif read` prints for this reading."""
+        """Returns the line that `bn-gif read` prints for this reading."""
         if self.header is None:
             return f"{self.status} {self.crc():08x} - - - - 0 0 {self.passed}"
         width, height, version, colours = self.header
@@ -43,12 +44,13 @@ class Reading:
 
 
 class Ended(Exception):
-    """The file ends where decoding needs more of it."""
+    """The file ends before decoding does."""
 
 
 def read_gif(data: bytes, *, rows_wanted: bool = True, room: int | None = None) -> Reading:
-    """What GifReader should produce from `data`: with `rows_wanted`, given `room` bytes for its row (by default,
-    what the picture needs) and whole tables; without it, the header alone."""
+    """Returns what GifReader should produce from `data`. With `rows_wanted`,
+    GifReader has `room` bytes for its row (by default, what the picture needs)
+    and whole tables. Without it, GifReader reads the header alone."""
     reading = Reading()
     pos = 0
 
@@ -86,7 +88,8 @@ def read_gif(data: bytes, *, rows_wanted: bool = True, room: int | None = None) 
     row = bytearray(b"\xff" * width)
 
     def give() -> bool:
-        """The current row is complete: returns True while the screen has more rows."""
+        """Ends the current row, and returns whether the screen has more
+        rows."""
         reading.rows.append(bytes(row))
         row[:] = b"\xff" * width
         return len(reading.rows) < height
@@ -147,9 +150,10 @@ def read_gif(data: bytes, *, rows_wanted: bool = True, room: int | None = None) 
 
 def undo(take, size: int, left: int, image_width: int, pixels: int, grays: list[int], row: bytearray, give,
          reading: Reading) -> bool:
-    """Decodes the image's codes into the screen's rows: returns True if every pixel arrived, and False if decoding
-    ended (with its status set) or the screen did. It converts each row of the image to gray as a whole, through a
-    table of 256 grays."""
+    """Decodes the image's codes into the screen's rows. Returns True if every
+    pixel arrived, and False if decoding failed, which sets the status, or the
+    screen was complete first. It converts a whole row of the image to gray in
+    one step, through a table of 256 grays."""
     block = b""
     at = 0
     bits = 0
@@ -179,8 +183,8 @@ def undo(take, size: int, left: int, image_width: int, pixels: int, grays: list[
 
     reset()
     gray = bytes(grays)
-    shown = max(0, min(image_width, len(row) - left))  # How much of a row of the image is on the screen.
-    pending = bytearray()  # Indices of the current row of the image.
+    shown = max(0, min(image_width, len(row) - left))  # How many pixels of a row of the image are on the screen.
+    pending = bytearray()  # The indices of the current row of the image.
     width = size + 1
     previous: bytes | None = None
     done = 0

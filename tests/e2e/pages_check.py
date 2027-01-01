@@ -1,25 +1,16 @@
 #!/usr/bin/env python3
-"""End-to-end check of the pages check, run by CTest.
+"""End-to-end test of the pages check (checks/pages_check.h,
+docs/pages-check.md).
 
-A device runs the pages check (checks/pages_check.h) to measure how long
-it takes to lay out the pages of a book: the check lays out every
-chapter of the bundles in the book viewer's folder of bundles on the
-card in pages, in each of the ways that someone reading can reach a page. This test runs it in the
-desktop application, over a folder that stands in for the card, on
-bundles that the test makes: one whose chapters `bn-bundle
-write-chapter` writes from chapters generated here, and one that
-`bn-bundle import` makes of a book. The test compares what the check
-reports for each way (pages, lines and the checksum of the pages) with
-what `bn-pages figures` prints for the same bundle and the same
-hyphenation table, which is how a device's pages are shown to match the
-desktop's; and pages_tool.py checks `bn-pages` itself against a second
-implementation of pagination.
+The desktop application runs the check over a folder that represents the card,
+with bundles that this test makes. The test compares the pages, the lines, and
+the checksum that the check logs for each way of reaching a page with those of
+`bn-pages figures` for the same bundle and hyphenation table. Both run the same
+pager, and a developer compares a run on a device with the desktop in the same
+way. pages_tool.py compares bn-pages with a second implementation.
 
-Then what is not a bundle: a file in the folder that is not a bundle
-fails the run while the check still goes through the others, the check
-skips the files and folders that a computer leaves beside the real ones,
-and a card with no such folder, or with a bundle of which no chapter has
-been imported and no other, fails the run.
+Further runs cover a file that is not a bundle, a card whose only bundle has no
+imported chapter, and a card without the folder.
 
 usage: pages_check.py APP BN_TRACE BN_PAGES BN_BUNDLE BUILT_IN_TABLE WORK_DIR
 """
@@ -48,7 +39,7 @@ def run_pages_check(app: Path, trace_tool: Path, card: Path, capture: Path) -> l
 
 
 def said_of_bundles(lines: list[str]) -> dict[str, dict]:
-    """What the check reported for each bundle that it went through, by the bundle's name."""
+    """Returns what the check logged about each bundle, by the bundle's name."""
     numbers: dict[str, str] = {}
     found: dict[str, dict] = {}
     for line in lines:
@@ -77,7 +68,8 @@ def said_of_bundles(lines: list[str]) -> dict[str, dict]:
 
 
 def figures_of(pages_tool: Path, bundle: Path, table: Path) -> dict:
-    """What bn-pages figures prints for the bundle, in the check's terms."""
+    """Returns what bn-pages figures prints for the bundle, by the names that
+    said_of_bundles() uses."""
     result = run(pages_tool, "figures", bundle, "--table", table)
     expect(result.returncode == 0, f"bn-pages figures exited with {result.returncode} and printed {result.stderr!r}")
     printed = result.stdout.decode()
@@ -117,10 +109,9 @@ def main() -> int:
     try:
         books = epub_tool.books(work)
 
-        # A bundle with chapters written from chapters generated here: one
-        # with long text and runs in another language, and one with more
-        # blocks than an index page holds; the bundle's other documents
-        # are not imported.
+        # A bundle with two generated chapters. The first has long text and a
+        # second language, and the second has more blocks than an index page
+        # holds. The other documents are not imported.
         written = pages / "written.bundle"
         made = run(bundle_tool, "make", books[0], written, "--written", 1_795_000_000)
         expect(made.returncode == 0, f"bn-bundle make exited with {made.returncode} and printed {made.stderr!r}")
@@ -132,15 +123,14 @@ def main() -> int:
             expect(wrote.returncode == 0,
                    f"write-chapter {number} exited with {wrote.returncode} and printed {wrote.stderr!r}")
 
-        # A bundle of a book, as importing makes one.
+        # A bundle of a book that bn-bundle imports.
         imported = pages / "imported.bundle"
         for command in (["make", books[1], imported, "--written", 1_795_000_000], ["import", books[1], imported, "all"]):
             made = run(bundle_tool, *command)
             expect(made.returncode == 0,
                    f"bn-bundle {command[0]} exited with {made.returncode} and printed {made.stderr!r}")
 
-        # What a computer leaves beside the files it copies, and a folder:
-        # none of them is a bundle that the check should open.
+        # The check must skip hidden files, such as a Mac writes, and folders.
         (pages / "._written.bundle").write_bytes(b"\x00\x05\x16\x07")
         (pages / ".hidden").write_bytes(b"nothing")
         (pages / "a-folder").mkdir()
@@ -174,8 +164,8 @@ def main() -> int:
             expect(len(line) < 192 and line.endswith("."),
                    f"the pages check logged a line that is too long or does not end with a period: {line!r}")
 
-        # A file that is not a bundle fails the run; the check still goes
-        # through a bundle beside it, with the same result as before.
+        # A file that is not a bundle fails the run, but the check still lays
+        # out the other bundle, with the same result as before.
         (pages / "not-one.bundle").write_bytes(bytes(range(256)) * 40)
         written.unlink()
         lines = run_pages_check(app, trace_tool, card, capture)
@@ -192,7 +182,8 @@ def main() -> int:
                f"the pages check reports imported.bundle differently from before:\n"
                f"{everything}")
 
-        # Only a bundle of which no chapter has been imported: a book just made, as the book viewer makes it.
+        # The only bundle has no imported chapter, as when the book viewer has
+        # just made it.
         (pages / "not-one.bundle").unlink()
         imported.unlink()
         made = run(bundle_tool, "make", books[1], imported)
@@ -202,7 +193,6 @@ def main() -> int:
                "import or the import check." in lines and "pages check: passed." not in lines,
                "with no imported chapter, the pages check should fail and say why:\n" + "\n".join(lines))
 
-        # No folder of bundles at all.
         shutil.rmtree(pages)
         lines = run_pages_check(app, trace_tool, card, capture)
         expect(any(line.startswith("pages check: FAILED. The check cannot list /.biblionaut/bundles: ") for line in lines)

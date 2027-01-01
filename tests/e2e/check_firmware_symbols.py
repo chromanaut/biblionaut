@@ -1,25 +1,12 @@
 #!/usr/bin/env python3
-"""End-to-end check of tools/check-firmware-symbols.sh, run by CTest.
+"""Tests tools/check-firmware-symbols.sh. CTest runs it.
 
-tools/check-firmware-symbols.sh reads the libraries that a firmware build
-made of the portable parts, and fails if one calls something that can
-throw. This test gives it build directories that the test writes, whose
-libraries are text and whose nm is a stand-in that prints that text, and
-checks what the script promises:
-
-  - a build whose libraries call nothing that can throw passes, and the
-    script names what it checked;
-  - a call into exception support, in any of the libraries, fails, and the
-    script names the library and the symbol;
-  - a build with no library for any one of the portable parts, or for the
-    project's own code in third_party, fails, and the script names what is
-    missing;
-  - an ordinary viewer must link all three font libraries, while the
-    two isolated font trials can omit the shaping libraries;
-  - a build directory with no build, and a library that nm cannot read,
-    fail.
-
-CI runs the script on the firmwares that it builds.
+tools/check-firmware-symbols.sh reads the libraries of the portable parts in a
+firmware build, and fails if one of them calls something that can throw. It also
+fails if a part has no library, or if an ordinary book viewer does not link the
+three font libraries. This script writes build directories whose libraries are
+text files, and a program in place of nm that prints that text. CI runs the tool
+on the firmwares that it builds.
 
   check_firmware_symbols.py TOOLS_FOLDER WORK_FOLDER
 """
@@ -31,7 +18,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-# The library of each part, where the firmware's build puts it.
+# The library that the firmware build makes for each part.
 LIBRARIES = {
     "core": "libbn_core.a",
     "epub": "libbn_epub.a",
@@ -41,7 +28,7 @@ LIBRARIES = {
     "third_party/hyph-en-us": "libbn_hyph_en_us.a",
 }
 
-# Prints each library's lines as nm -A does, after the library's name.
+# Prints the lines of each library after the library's name, as nm -A does.
 NM = """\
 #!{python}
 import pathlib, sys
@@ -60,7 +47,9 @@ THROWS = "two.cpp.obj:         U std::__throw_out_of_range_fmt(char const*, ...)
 
 
 def write_build(build: Path, nm: Path) -> None:
-    """A build directory in which every part has a library that calls nothing that can throw."""
+    """Writes a build directory in which every part has a library, and no
+    library calls anything that can throw.
+    """
     shutil.rmtree(build, ignore_errors=True)
     for part, name in LIBRARIES.items():
         (build / "bn" / part).mkdir(parents=True)

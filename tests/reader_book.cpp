@@ -1,4 +1,5 @@
-// Build the illustrated EPUB and the plain text book for the runtime face.
+// Writes the EPUBs that the tests of the runtime faces read, on the desktop and
+// on a device.
 #include <cstdint>
 #include <fstream>
 #include <string>
@@ -10,8 +11,9 @@
 namespace {
 namespace test = bn::test;
 
-// The first paragraph crosses a page boundary on the X4. Keep the
-// vocabulary within the trial face and exercise AV, ffi, fl and ffl.
+// A book whose first paragraph crosses a page boundary on the X4. Its text has
+// only characters of the trial face, and includes the kerning pair AV and the
+// letters of the ligatures ffi, fl, and ffl.
 auto ProseBook() {
   auto files = test::BookOfChapters(1, 0);
   files.back().contents =
@@ -35,8 +37,8 @@ auto ProseBook() {
   return test::Epub(files);
 }
 
-// Same text and CSS for the desktop menu test and the X4. All three
-// sizes occur on the opening page, only body text on the continuation.
+// The book of the desktop's menu test and of the X4's menu check. Its first
+// page shows all three sizes, and its second page shows only the body size.
 auto MenuBook() {
   auto files = test::BookOfChapters(1, 0);
   auto& html = files.back().contents;
@@ -52,16 +54,18 @@ auto MenuBook() {
 auto EdgeBook(bool symbols) {
   auto files = test::BookOfChapters(1, 0);
   auto& html = files.back().contents;
-  // At 22 and 38 px the inner pair reaches 18 and 47 px. One of
-  // the outer runs always falls outside the range of the file plans.
+  // At body sizes of 22 and 38 px, the inner two runs reach 18 and 47 px. At
+  // each body size, one of the outer two runs is outside the range of the file
+  // plans.
   html = R"(<html xmlns="http://www.w3.org/1999/xhtml"><body>)"
          R"(<p><span style="font-size:70%">ab</span> <i style="font-size:82%">cd</i> )"
          R"(<b style="font-size:123%">ef</b> <span style="font-size:140%">gh</span></p>)"
          R"(<p><span style="font-family:monospace">12 <b>ZX</b> 34</span> )"
          R"(<span style="font-family:sans-serif">AV</span> ЖΩ²ᴀᵃꝎ₃𐞀 A→B ≤∞ office</p><p>)";
   if (symbols) {
-    // Each file contributes to the same page. Include a supplementary
-    // symbol and one adjacent to an ordinary letter.
+    // The symbols come from several font files on one page. They include a
+    // character outside the Basic Multilingual Plane, and a symbol next to a
+    // letter.
     html += "A∑ B♈ C☞ D🂡 <b>✓</b> ★ ⚠\uFE0F ☺\uFE0E ";
   }
   for (int i = 0; i < 20; ++i) {
@@ -71,20 +75,22 @@ auto EdgeBook(bool symbols) {
   return test::Epub(files);
 }
 
-// The first paragraph switches family twice on a single line. Use
-// numbers and capitals outside the vocabulary of the size trial.
+// A book whose first paragraph changes its family twice on one line. The runs
+// use digits and capitals that the seed of the size trial lacks
+// (ReaderMeasure::kSeedText).
 auto RunsBook(bool scaled, bool pictures, bool handles, bool styles) {
   auto files = pictures ? test::BookOfManyFiles(1, 1) : test::BookOfChapters(1, 0);
   auto& html = pictures ? files.at(2).contents : files.back().contents;
   html = R"(<html xmlns="http://www.w3.org/1999/xhtml"><body>)";
-  // At 31 px this block has a 34 px line box and 26 and 37 px runs.
+  // At a body size of 31 px, this paragraph is at 34 px, and its runs are at 26
+  // and 37 px.
   html += scaled ? R"(<p style="font-size:110%"><span style="font-family:sans-serif;font-size:75%">Gate B7</span> )"
                    R"(<span style="font-family:monospace;font-size:108%">ZX-204</span></p><p>)"
                  : R"(<p><span style="font-family:sans-serif">Gate B7</span> )"
                    R"(<span style="font-family:monospace">ZX-204</span></p><p>)";
   if (styles) {
-    // Together with the opening line and body, exercise all nine files.
-    // The second group uses the family opposite the body.
+    // If the body is serif, these runs, the first line, and the body use all
+    // nine faces, because the second group is sans-serif.
     constexpr auto kEmphasis = "<b>AV</b> <i>AV</i> <b><i>AV</i></b>";
     html += kEmphasis;
     html += R"( <span style="font-family:sans-serif">)";
@@ -92,8 +98,8 @@ auto RunsBook(bool scaled, bool pictures, bool handles, bool styles) {
     html += "</span></p><p>";
   }
   if (handles) {
-    // Repeat a type specimen across three families. All of it must
-    // fit on page one, followed by the start of a long paragraph.
+    // A specimen in three families. All of it must fit on the first page,
+    // before a long paragraph begins.
     html += R"(<img src="p0.png" alt=""/></p>)";
     for (const auto* family : {"serif", "sans-serif", "monospace"}) {
       html += std::string(R"(<p style="font-family:)") + family +
@@ -101,7 +107,8 @@ auto RunsBook(bool scaled, bool pictures, bool handles, bool styles) {
     }
     html += "<p>";
   } else if (pictures) {
-    // Four sizes and more body letters than fit in one measurement slot.
+    // Four sizes, and more letters of the body size than one measurement slot
+    // holds.
     html += R"(<img src="p0.png" alt=""/></p><p style="font-size:0.8em">AV office</p>)"
             "<p>ABCDEF GHIJKL MNOPQR STUVWX</p><p>";
   }
@@ -116,19 +123,19 @@ auto RunsBook(bool scaled, bool pictures, bool handles, bool styles) {
   return test::Epub(files);
 }
 
-// The control asks for the same sizes through CSS. The trial must
-// choose them from the text alone, including after a mid-paragraph start.
+// kControl sets the sizes with CSS. With kMixed, the trial must choose the same
+// sizes from the text alone, even if a page begins inside a paragraph.
 enum class Page : std::uint8_t { kMixed, kControl, kSizes };
 
 auto MixedBook(Page page, bool range) {
   auto files = test::BookOfManyFiles(1, 1);
-  // Use CSS pixels for vertical margins in both books. The default
-  // one-em margins would also scale with the control's font size.
+  // Both books give vertical margins in CSS pixels, because the default margins
+  // of one em would scale with the control's font size.
   const std::string start =
       page == Page::kControl ? R"(<p style="margin:8px 0;font-size:103.33%">)" : R"(<p style="margin:8px 0">)";
   std::string text;
-  // The small paragraph must continue on a second full X4 screen
-  // even at 18 px. Keep the original three-size control unchanged.
+  // With a range of sizes, the small paragraph must continue on a second X4
+  // page even at 18 px.
   const int repeats = range ? 16 : 8;
   for (int i = 0; i < repeats; ++i) {
     text += "The office was still dark when the first flight came in. A soft wind ruffled the flags on the roof. ";
@@ -152,8 +159,9 @@ auto IllustratedBook() {
                          R"(<p><img src="p0.png" alt=""/></p>)"
                          R"(<p style="page-break-before: always">AV office</p><p>The office is full of waffles.</p>)"
                          R"(<p style="page-break-before: always">The wind ruffled the sail.</p></body></html>)";
-  // The seed covers "office" but lacks the ffl ligature. Ask for it
-  // again after import in a paragraph long enough to resume mid-block.
+  // The seed covers "office" but lacks the ffl ligature. This chapter needs the
+  // ligature after the import, in a paragraph long enough for a resume inside
+  // it.
   std::string text;
   for (int i = 0; i < 6; ++i) {
     text +=

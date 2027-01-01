@@ -1,19 +1,21 @@
 #!/usr/bin/env python3
-"""End-to-end check of the power check, run by CTest.
+"""Tests the power check (checks/power_check.h) in the desktop application.
+CTest runs it.
 
-A device runs the power check (checks/power_check.h) to keep a record of
-what its battery is used for. Here the desktop application runs it over a
-folder that stands in for the card, with a battery that reads whatever the
-environment sets, and a gauge that measures what the environment sets. The
-test reads back the record that the check leaves with code that shares
-none of the check's: it parses the file's lines with regular expressions,
-and compares what the stream carried with them.
+On a device, the power check records how the device uses its battery. Here it
+runs with a simulated battery and gauge, whose readings the test sets, and
+writes its record into a folder that represents the card. The test parses the
+record with its own regular expressions, which share no code with the check, and
+compares the record with the diagnostic stream.
 
-Four runs on the same card: a run with buttons pressed, which makes the
-first file; a second run, which makes the next file and sends the end of
-the first on the stream; one with page turns in every other phase and a
-battery that reads low, which shows a black screen and switches itself off;
-and one that alternates lines with the processor idle and busy.
+Four runs share the card:
+
+- The first has button presses, and writes the first file.
+- The second writes the next file, and sends the end of the first file on the
+  stream.
+- The third turns pages in every other phase, with a battery that reads low, so
+  the check shows a black screen and switches the device off.
+- The fourth keeps the processor idle and busy for alternate lines.
 
 usage: power_check.py APP BN_TRACE WORK_DIR
 """
@@ -27,7 +29,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-sys.dont_write_bytecode = True  # Or Python leaves compiled copies of the tests' scripts beside them.
+sys.dont_write_bytecode = True  # Keeps Python from writing compiled copies of the tests' modules.
 
 from support import Failure, expect, log_lines, run_application  # noqa: E402
 
@@ -45,8 +47,9 @@ PHASE = re.compile(r"t=(\d+) the check turns (a page every 250 ms|no pages) from
 
 def run_power_check(app: str, card: Path, capture: Path, milliseconds: int,
                     **settings: object) -> tuple[int, float, str]:
-    """Runs the desktop application with the power check on. Returns how it ended, how long it took, and what it
-    printed."""
+    """Runs the desktop application with the power check. Returns its exit
+    status, its running time in seconds, and its output.
+    """
     began = time.monotonic()
     result = run_application(app, milliseconds, BN_SERIAL_OUT=capture, BN_STORAGE=card, BN_DISPLAY_SPEED=20,
                              BN_POWER_CHECK_LINE_MS=1000, BN_POWER_CHECK_AWAKE_MS=0, **settings)
@@ -72,8 +75,9 @@ def main() -> int:
     folder = card / "biblionaut-power"
 
     try:
-        # The first run, on battery, with two buttons pressed, and one line a second. How fast the application's
-        # turns come depends on the computer, so the test gives the run more time if it has not written its lines.
+        # The first run: on battery, with two button presses and a line every
+        # second. The rate of the application's turns depends on the computer,
+        # so the test gives the run more time if it has not written its lines.
         lines: list[str] = []
         version = ""
         for milliseconds in (4_500, 12_000, 40_000):
@@ -99,7 +103,7 @@ def main() -> int:
         for line in intervals:
             expect(line[2] == "0" and line[3] == line[4] == line[5] == "3987",
                    f"the line should report battery power at the voltage the test set: {line[0]}")
-            # The desktop does not sleep and reads no buttons of its own; its loop does turn.
+            # The desktop does not sleep, but its loop does turn.
             expect(line[6] == "0" and line[8] == "0" and int(line[7]) > 0 and int(line[9]) > 0 and int(line[10]) > 0,
                    f"the line should report no sleep and some turns of the loop: {line[0]}")
 
@@ -113,8 +117,8 @@ def main() -> int:
         expect(len(refreshes) >= 2 and [int(r[2]) for r in refreshes] == list(range(1, len(refreshes) + 1)) and
                all(int(r[3]) > 0 for r in refreshes),
                f"the power check did not log the refresh of the first picture and of each press:\n{said}")
-        # After each interval line, what the gauge measured since the last one: the check queries it once a second, as
-        # often as the lines come here.
+        # A gauge line must follow each interval line. The check reads the gauge
+        # once a second, as often as it writes interval lines here.
         for at, line in enumerate(lines):
             if INTERVAL.match(line):
                 gauge = GAUGE.match(lines[at + 1]) if at + 1 < len(lines) else None
@@ -129,13 +133,14 @@ def main() -> int:
             expect(bool(INTERVAL.match(line) or GAUGE.match(line) or EVENT.match(line) or REFRESH.match(line)),
                    f"the power check wrote a line that this test does not recognize: {line!r}")
 
-        # The stream carried the same lines, marked.
+        # The stream carries the file's lines, each timed line after `power: `.
         streamed = log_lines(trace_tool, capture)
         expect(streamed[0] == lines[0], f"the stream's first line differs from the file's: {streamed[:2]}")
         expect([line[len("power: "):] for line in streamed if line.startswith("power: t=")] == lines[1:],
                "the stream should carry every line of the file")
 
-        # The second run makes the next file, and sends the end of the first on the stream.
+        # The second run writes the next file, and sends the end of the first
+        # file on the stream.
         code, _, _ = run_power_check(app, card, capture, 1_500, BN_POWER_CHECK="awake", BN_BATTERY_MV="4100")
         expect(code == 0, f"the second run exited with {code}")
         expect(sorted(path.name for path in folder.iterdir()) == ["0001.log", "0002.log"],
@@ -151,9 +156,10 @@ def main() -> int:
         expect(len(kept) >= 3 and kept == lines[len(lines) - len(kept):],
                f"the stream should carry the end of the first file, whole lines only:\n{kept}\nof\n{said}")
 
-        # Page turns in every other phase of a second, and a battery that reads low: after three lines the check logs
-        # that, shows a black screen and switches off, which on the desktop ends the program, long before the time it
-        # was given.
+        # The third run turns pages in every other phase of a second, and its
+        # battery reads low. After three lines, the check logs the low battery,
+        # shows a black screen, and switches off. On the desktop, that ends the
+        # program long before its time limit.
         code, took, _ = run_power_check(app, card, capture, 60_000, BN_POWER_CHECK="clock", BN_BATTERY_MV="3350",
                                         BN_ON_BATTERY="1", BN_POWER_CHECK_TURN_MS="250", BN_POWER_CHECK_PHASE_MS="1000")
         expect(code == 0, f"the run that switches itself off exited with {code}")
@@ -164,7 +170,8 @@ def main() -> int:
         low = [line for line in third if INTERVAL.match(line)]
         expect(len(low) == 3 and all(INTERVAL.match(line)[3] == "3350" for line in low),
                f"the third file should have three interval lines at 3350 mV:\n{third}")
-        # Without a gauge, the level comes from the voltage alone, which is under the model's lowest here.
+        # Without a gauge, the check finds the level from the voltage alone,
+        # which is below the lowest voltage of the battery's model here.
         for line in low:
             after = third[third.index(line) + 1]
             expect(after == f"t={INTERVAL.match(line)[1]} battery level=0",
@@ -182,7 +189,8 @@ def main() -> int:
                         r"switches the device off$", third[-1]) is not None,
                f"the third file's last line should report the black screen and the switch-off: {third[-1]!r}")
 
-        # A line with the processor idle, and one with it busy, in turn. The desktop only records them.
+        # The fourth run alternates a line with the processor idle and a line
+        # with it busy. The desktop only records the two loads.
         fourth: list[str] = []
         for milliseconds in (3_500, 12_000, 40_000):
             (folder / "0004.log").unlink(missing_ok=True)
@@ -201,7 +209,8 @@ def main() -> int:
                    for at, change in enumerate(changes)),
                f"the fourth file should record a change of the load at each interval line:\n{fourth}")
 
-        # The check rejects settings that it cannot parse, before it does anything.
+        # The application must reject settings that it cannot parse, before the
+        # check writes a file.
         code, _, _ = run_power_check(app, card, capture, 100, BN_POWER_CHECK="asleep")
         expect(code == 2, f"the application should exit with 2 for an unknown mode, not {code}")
         code, _, _ = run_power_check(app, card, capture, 100, BN_POWER_CHECK="light", BN_POWER_CHECK_STOP_MV="low")

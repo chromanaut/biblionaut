@@ -19,8 +19,8 @@ namespace bn::test {
 // The panel that the pictures fill.
 inline constexpr core::DisplaySize kMadeUpPanel{.width = 64, .height = 40};
 
-// A picture in `levels` levels, with each pixel's level given by `level(x, y)`,
-// returned in strips `across` rows high, or `across` columns wide.
+// A picture in `levels` levels. `level(x, y)` returns the level of each pixel.
+// Each strip is `across` rows high, or, with `columns`, `across` columns wide.
 class MadeUpPicture final : public core::PanelPicture {
  public:
   using Level = std::function<std::uint32_t(std::size_t, std::size_t)>;
@@ -72,7 +72,7 @@ class MadeUpPicture final : public core::PanelPicture {
   int asked = 0;                   // Strips requested.
   std::vector<std::size_t> order;  // The index of each strip requested, in order.
   int refreshes = 0;               // Refreshes started.
-  int shown = 0;                   // Times it was on the panel.
+  int shown = 0;                   // Calls to OnThePanel().
   std::size_t failAt = std::numeric_limits<std::size_t>::max();
   std::size_t ready = std::numeric_limits<std::size_t>::max();  // Strips below this are ready.
 
@@ -84,7 +84,8 @@ class MadeUpPicture final : public core::PanelPicture {
   std::vector<std::uint8_t> pixels_;
 };
 
-// Squares in two levels, and each of four levels in a band of 16 columns.
+// Squares() draws squares in two levels. Bands() draws each of four levels in a
+// band of 16 columns.
 inline std::uint32_t Squares(std::size_t x, std::size_t y) { return ((x / 8) + (y / 8)) % 2; }
 inline std::uint32_t Bands(std::size_t x, std::size_t /*y*/) { return static_cast<std::uint32_t>(x / 16); }
 

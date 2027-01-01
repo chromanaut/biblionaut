@@ -1,8 +1,9 @@
-"""A second reader of a book's bundle (epub/bundle.h), and a second reading of what a new bundle of a book should hold.
+"""Reads a book's bundle (epub/bundle.h) a second way, and computes what a new
+bundle of a book should hold.
 
-`read_bundle` reads a bundle's bytes at the offsets that the format defines,
-and `book_says` reads the book with Python's zipfile and ElementTree. Neither
-shares any code with the firmware's (epub/book_bundle.h).
+`read_bundle` reads a bundle's bytes at the offsets that the format defines, and
+`book_says` reads the book with Python's zipfile and ElementTree. Neither shares
+any code with the firmware's bundler (epub/book_bundle.h).
 """
 
 from __future__ import annotations
@@ -20,9 +21,10 @@ from support import expect
 from .package import cover_of, entry_name, first_entries, folded, kind_of_file, local, package_lines, tidy
 
 PAGE = 4096
-# The version of the format this reads.
+# The version of the format that this module reads.
 FORMAT = 12
-# A file's kind, as a bundle stores it: the number that the package reader assigns it.
+# The number that a bundle stores for each kind of file, which is the package
+# reader's.
 KIND_NUMBERS = {"other": 0, "xhtml": 1, "css": 2, "ncx": 3, "jpeg": 4, "png": 5, "gif": 6, "svg": 7, "font": 8}
 KIND_NAMES = {number: name for name, number in KIND_NUMBERS.items()}
 PICTURES = ("jpeg", "png", "gif", "svg")
@@ -32,7 +34,8 @@ NO_CHAPTER = 0xFFFF
 
 
 def cut(text: str, most: int) -> bytes:
-    """Text as the package reader keeps it: no more than `most` bytes, cut at a character boundary."""
+    """Returns text as the package reader keeps it: at most `most` bytes, cut at
+    a character boundary."""
     data = text.encode("utf-8")
     if len(data) <= most:
         return data
@@ -43,7 +46,8 @@ def cut(text: str, most: int) -> bytes:
 
 
 def printable(text: bytes) -> str:
-    """A name as bn-bundle prints it: control characters and the backslash as their numbers."""
+    """Returns a name as bn-bundle prints it, with control characters and the
+    backslash written as their numbers."""
     return b"".join(b"\\x%02X" % byte if byte < 0x20 or byte == 0x5C else bytes([byte])
                     for byte in text).decode("utf-8", "replace")
 
@@ -51,7 +55,8 @@ def printable(text: bytes) -> str:
 # ---- A bundle, read at the offsets that the format defines ----
 
 def read_bundle(data: bytes) -> dict:
-    """What a new bundle's bytes hold. Raises Failure where they are not laid out as a new bundle's are."""
+    """Returns what a new bundle's bytes hold. Raises Failure if their layout is
+    not that of a new bundle."""
     expect(len(data) >= PAGE and data[:4] == b"BNBK", "the file does not begin as a bundle's header does")
     version, text_rules, importer = struct.unpack_from("<HHH", data, 4)
     expect(version == FORMAT, f"the format's version is {version}")
@@ -116,7 +121,8 @@ def read_bundle(data: bytes) -> dict:
 # ---- The book, read by Python ----
 
 def path_hash(path: bytes) -> bytes:
-    """The hash of a path, folded(), as the paths table holds it: FNV-1a of 64 bits, folded to 48, low byte first."""
+    """Returns the hash of a folded() path as the paths table holds it: FNV-1a
+    of 64 bits, folded to 48, low byte first."""
     value = 0xCBF29CE484222325
     for byte in path:
         value = (value ^ byte) * 0x100000001B3 & 0xFFFFFFFFFFFFFFFF
@@ -124,7 +130,8 @@ def path_hash(path: bytes) -> bytes:
 
 
 def directory_checksum(path: Path) -> int:
-    """The CRC-32 of the ZIP file's directory, at the position that its end record gives."""
+    """Returns the CRC-32 of the ZIP file's directory, which it finds from the
+    end record."""
     data = path.read_bytes()
     end = data.rfind(b"PK\x05\x06")
     length, offset = struct.unpack_from("<II", data, end + 12)
@@ -132,9 +139,11 @@ def directory_checksum(path: Path) -> int:
 
 
 def book_says(path: Path) -> dict:
-    """What a bundle of the book at `path` should hold, except its contents."""
+    """Returns what a bundle of the book at `path` should hold, except its table
+    of contents."""
     with zipfile.ZipFile(path) as archive:
-        # The first entry of each name, in any case of ASCII letters, as the package reader finds a book's files.
+        # The first entry of each name, in any case of ASCII letters: the
+        # package reader finds a book's files the same way.
         names = first_entries(archive)
         container = ET.fromstring(archive.read(names[folded("META-INF/container.xml")]))
         package_path = next(e.get("full-path") for e in container.iter() if local(e.tag) == "rootfile")
@@ -160,8 +169,8 @@ def book_says(path: Path) -> dict:
     def first(tag: str) -> str:
         return next((tidy(e) for e in metadata.iter() if local(e.tag).lower() == tag and tidy(e)), "")
 
-    # The identifier that the package names as its unique identifier, if
-    # that is not empty; otherwise the first identifier that is not empty.
+    # The identifier that the package names as its unique identifier, or the
+    # first identifier with text if that one is missing or empty.
     identifiers = [e for e in metadata.iter() if local(e.tag).lower() == "identifier"]
     unique = package.get("unique-identifier")
     identifier = next((tidy(e) for e in identifiers if unique and e.get("id") == unique and tidy(e)), "") or \
@@ -175,9 +184,10 @@ def book_says(path: Path) -> dict:
     cover = cover_of(items, metadata, full)
 
     spine = []
-    # The paths table: each document's path, except that a file that the spine
-    # lists again has the first document's there; each picture's; and a bit for
-    # each document, set for one that is not linear.
+    # The paths table holds a hash of each document's path, then a hash of each
+    # picture's path, then a bit for each document, set if the document is not
+    # linear. A document that the spine lists again has the hash of the spine's
+    # first document.
     document_paths: list[bytes] = []
     listed: list[ET.Element] = []
     aside = 0
@@ -190,12 +200,14 @@ def book_says(path: Path) -> dict:
             listed.append(item)
             spine.append(record(full(item.get("href")), KIND_NUMBERS[kind_of_file(item)],
                                 0 if reference.get("linear") == "no" else IN_RUN))
-    # A picture has its file if it is the first of the manifest's pictures
-    # with that path, in any case of ASCII letters, and the EPUB has the file.
+    # A picture's record has its file only if the EPUB has the file and no
+    # earlier picture of the manifest has the same path, in any case of ASCII
+    # letters.
     pictures = []
     picture_paths: list[bytes] = []
     seen = set()
-    # Each picture's index by its path, folded(): the first, for one listed twice.
+    # Each picture's index by its folded() path. A picture listed twice has the
+    # first index.
     numbers: dict[bytes, int] = {}
     picture_files: dict[int, tuple[str, str]] = {}  # The file and kind of each picture that the EPUB has.
     for item in items:
@@ -223,7 +235,8 @@ def book_says(path: Path) -> dict:
 
 
 def info_lines(bundle: dict) -> list[str]:
-    """What `bn-bundle info` should print of a bundle read as read_bundle() reads one."""
+    """Returns the lines that `bn-bundle info` should print for a bundle in the
+    form that read_bundle() returns."""
     def place(file: tuple) -> str:
         return f"{file[0]} {file[2]} {file[3]:08x}" if file[8] & PRESENT else "?"
 

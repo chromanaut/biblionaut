@@ -1,20 +1,21 @@
-# End-to-end check of the diagnostic stream, run by CTest:
+# Tests the diagnostic stream from the desktop application to bn-trace. CTest
+# runs it.
 #
-#   1. run the desktop application with its serial line captured to a file;
-#   2. decode the capture with bn-trace;
-#   3. check the output, including the pictures that the simulated panel
-#      shows and what a scripted button press caused;
-#   4. do it again with the application holding an invented crash report
-#      from an earlier run, and check that the report arrives.
+# The application writes its stream to a file, and bn-trace decodes the file.
+# The test checks the decoded output, the pictures that the simulated panel
+# saves, and what a scripted press of Down causes. It then runs the application
+# with an invented crash report from an earlier run, which must arrive in the
+# stream.
 #
-# Needs -DAPP=<biblionaut-desktop> -DTOOL=<bn-trace> -DWORK_DIR=<scratch directory>.
+# Needs -DAPP=<biblionaut-desktop> -DTOOL=<bn-trace> -DWORK_DIR=<scratch
+# directory>.
 set(capture "${WORK_DIR}/trace_roundtrip.bin")
 set(timeline "${WORK_DIR}/trace_roundtrip.json")
 set(panel "${WORK_DIR}/trace_roundtrip_panel")
 file(REMOVE "${capture}" "${timeline}" "${panel}-001.png" "${panel}-002.png")
 
-# The simulated panel works twenty times faster than a real one, so its
-# first refresh ends well before the scripted press of Down at 0.4 s.
+# The simulated panel works twenty times faster than a real panel, so its first
+# refresh ends well before the press of Down at 0.4 s.
 execute_process(
   COMMAND "${CMAKE_COMMAND}" -E env "BN_SERIAL_OUT=${capture}" "BN_DISPLAY_OUT=${panel}" "BN_DISPLAY_SPEED=20"
           "BN_INPUT=400:down" "BN_STORAGE=${WORK_DIR}" "${APP}" --run-ms 1300
@@ -61,7 +62,8 @@ if(NOT result EQUAL 0 OR NOT summary MATCHES "=== boot 1 timings ===" OR
   message(FATAL_ERROR "bn-trace did not summarize the captured spans correctly: ${summary}")
 endif()
 
-# The desktop has no heap probe. Keep the sample count distinct from zero bytes free.
+# The desktop has no heap probe, so bn-trace must report that there are no
+# samples, not that no memory is free.
 execute_process(
   COMMAND "${TOOL}" "${capture}" --memory-summary
   RESULT_VARIABLE result
@@ -94,10 +96,10 @@ if(result EQUAL 0)
   message(FATAL_ERROR "bn-trace accepted a threshold with trailing characters")
 endif()
 
-# One picture for each refresh: the first picture of the test pattern, and
-# the one the button press moved on to. Each is a PNG of the panel's size,
-# one bit per pixel. (Signature, then the header chunk: width 800, height
-# 480, depth 1.)
+# One picture for each refresh: the first page of the test pattern, and the page
+# that the press shows. Each is a PNG of the panel's size with one bit per
+# pixel. (The bytes are the signature, and then the header chunk: width 800,
+# height 480, depth 1.)
 foreach(number 001 002)
   if(NOT EXISTS "${panel}-${number}.png")
     message(FATAL_ERROR "the simulated panel did not save its picture as ${panel}-${number}.png")
@@ -113,7 +115,7 @@ if(first_picture STREQUAL second_picture)
   message(FATAL_ERROR "the button press did not change what the panel shows")
 endif()
 
-# The timeline must be valid JSON with the start span in it.
+# The timeline must be valid JSON that contains the start span.
 file(READ "${timeline}" json)
 string(JSON event_count ERROR_VARIABLE json_error LENGTH "${json}" traceEvents)
 if(json_error)
@@ -133,7 +135,7 @@ if(NOT found_start)
 endif()
 message(STATUS "trace round trip: ${event_count} timeline events")
 
-# A run that starts with a crash report to pass on.
+# A run that starts with a crash report to send.
 set(crash_capture "${WORK_DIR}/trace_roundtrip_crash.bin")
 file(REMOVE "${crash_capture}")
 execute_process(

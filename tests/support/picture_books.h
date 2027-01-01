@@ -18,15 +18,14 @@
 #include "zip_builder.h"
 
 // Books with pictures for a test: an EPUB that holds picture files, and a
-// bundle of chapters described as blocks. The bundle's pictures table records
-// where each file is in that EPUB, and its header page records which EPUB the
-// bundle was built from.
+// bundle with chapters that the test describes as blocks. The bundle's pictures
+// table records where each file is in the EPUB. Its header page identifies the
+// EPUB.
 
 namespace bn::test {
 
-// A picture file of the book: its name in the ZIP file, its bytes, its kind
-// as the package would record it, and whether the package names it as the
-// book's cover.
+// A picture file of the book: its name in the ZIP file, its bytes, its kind as
+// the package records it, and whether the package names it as the cover.
 struct PictureFile {
   std::string name;
   std::vector<std::uint8_t> bytes;
@@ -34,7 +33,7 @@ struct PictureFile {
   bool cover = false;
 };
 
-// The EPUB that holds a `mimetype` entry followed by `files`, each compressed
+// Returns an EPUB with a `mimetype` entry followed by `files`, each compressed
 // if `deflate` is true.
 inline std::vector<std::uint8_t> PictureEpub(const std::vector<PictureFile>& files, bool deflate = true) {
   ZipBuilder builder;
@@ -46,8 +45,8 @@ inline std::vector<std::uint8_t> PictureEpub(const std::vector<PictureFile>& fil
   return builder.Finish();
 }
 
-// The same EPUB with a package, which names the title and the author, lists `files`
-// and marks the cover among them, and has nothing to read.
+// Returns the same EPUB with a package that names the title and the author,
+// lists `files`, and marks the cover among them. The package has no spine.
 inline std::vector<std::uint8_t> PackagedEpub(const std::string& title, const std::string& author,
                                               const std::vector<PictureFile>& files) {
   std::string items;
@@ -71,11 +70,10 @@ inline std::vector<std::uint8_t> PackagedEpub(const std::string& title, const st
   return PictureEpub(all);
 }
 
-// Fills `book` with what a bundle built from the EPUB at `path` in `storage`
-// records about the EPUB and about the importer's rules, and `records` with
-// the records of its pictures, one
-// for each of `files` in that order, found by name in the EPUB's directory.
-// Returns false if the EPUB cannot be read.
+// Fills `book` with what a bundle records about the EPUB at `path` and about
+// the importer's rules. Fills `records` with a picture record for each of
+// `files`, in order, which it finds by name in the EPUB's directory. Returns
+// false if it cannot read the EPUB.
 inline bool DescribeEpub(core::Storage& storage, const std::string& path, const std::vector<PictureFile>& files,
                          epub::BundleBook& book, std::vector<epub::BundleFile>& records) {
   std::array<std::uint8_t, 4096> buffer{};
@@ -117,9 +115,9 @@ inline bool DescribeEpub(core::Storage& storage, const std::string& path, const 
   return true;
 }
 
-// Writes a bundle of `chapters` at `bundlePath` for the EPUB at `epubPath`, which
-// holds `files`. `tables` holds the book's title and its contents. Returns false
-// if any call fails.
+// Writes a bundle of `chapters` at `bundlePath` for the EPUB at `epubPath`,
+// which holds `files`. `tables` holds the book's title and its table of
+// contents. Returns false if any call fails.
 inline bool PutBundleFor(FakeStorage& storage, const std::string& epubPath, const std::string& bundlePath,
                          const std::vector<PictureFile>& files, const std::vector<BookChapter>& chapters,
                          const BookTables& tables = {}) {
@@ -129,8 +127,8 @@ inline bool PutBundleFor(FakeStorage& storage, const std::string& epubPath, cons
          WriteBundle(storage, bundlePath, chapters, 700, book, records, {}, tables);
 }
 
-// Stores the EPUB of `files` at `epubPath`, and writes a bundle of `chapters`
-// for it at `bundlePath`. Returns false if any call fails.
+// Stores the EPUB of `files` at `epubPath`, and writes its bundle of `chapters`
+// at `bundlePath`. Returns false if any call fails.
 inline bool PutPictureBook(FakeStorage& storage, const std::string& epubPath, const std::string& bundlePath,
                            const std::vector<PictureFile>& files, const std::vector<BookChapter>& chapters,
                            bool deflate = true, const BookTables& tables = {}) {

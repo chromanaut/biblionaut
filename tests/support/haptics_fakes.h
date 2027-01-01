@@ -6,8 +6,8 @@
 
 namespace bn::test {
 
-// A vibration motor's buzz that records each time it is turned on or off.
-// It starts on, as a device's does.
+// A vibration setting that records each call to SetOn(). It starts on, as a
+// device's does.
 class FakeHaptics final : public core::Haptics {
  public:
   bool On() noexcept override { return on; }

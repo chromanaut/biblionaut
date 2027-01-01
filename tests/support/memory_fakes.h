@@ -7,7 +7,8 @@
 
 namespace bn::test {
 
-// Reports whatever the test sets; nothing by default, like the desktop port.
+// Reports the values that the test sets. By default it reports none, as the
+// desktop port does.
 class FakeMemoryProbe final : public core::MemoryProbe {
  public:
   std::optional<core::HeapStats> Heap() noexcept override {

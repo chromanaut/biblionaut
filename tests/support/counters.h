@@ -12,9 +12,8 @@
 
 namespace bn::test {
 
-// The current value of one of the counters that register themselves
-// (core/metrics.h), read from the metrics line. A test fails if no counter has
-// the name.
+// Returns the value that the metrics line shows for a counter (core/metrics.h).
+// Fails the test if no counter has that name.
 inline std::uint32_t CounterNow(const std::string& name) {
   std::array<char, 2048> line{};
   core::DefaultMetrics().FormatLine(line);

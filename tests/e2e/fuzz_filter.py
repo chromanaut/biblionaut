@@ -1,22 +1,20 @@
 #!/usr/bin/env python3
-"""End-to-end check of which changes the fuzz workflow fuzzes, run by CTest.
+"""Compares the path filter of the fuzz workflow with the files that the fuzz
+targets are built from. CTest runs it.
 
-.github/workflows/fuzz.yml runs for a pull request that changes a path in
-its filter. A file that a fuzz target is built from and that the filter
-leaves out can change without any target running, and nothing would say so.
-This test compares the two:
+.github/workflows/fuzz.yml runs for a pull request only if the pull request
+changes a path in the workflow's filter. If the filter omits a file of a fuzz
+target, the workflow does not run for a pull request that changes only that
+file, and nothing reports it.
 
-  - the filter covers every file that a target is built from. The test
-    starts at the target's own source (tests/fuzz/<target>_fuzz.cpp) and
-    follows each include of a file of the repository, and, from a part's
-    header, goes on to the source of the same name, which defines what the
-    header declares;
-  - every path that the filter names exists;
-  - every source or header that the filter names by itself is one that a
-    target is built from, so that the list does not grow stale.
+For each target, the script starts at tests/fuzz/<target>_fuzz.cpp and follows
+every include of a file in the repository. From a part's header, it continues to
+the source file of the same name. The filter must cover every file that the
+script finds, and may not name a path that does not exist, or a source file or
+header that no target uses.
 
-Then it takes each path out of a copy of the filter, one at a time, and
-adds a path that no target uses, and checks that the comparison notices.
+The script then tests its own comparison with filters that each lack one path or
+have one path too many.
 
   fuzz_filter.py REPOSITORY
 """
@@ -33,23 +31,25 @@ CODE = (".h", ".cpp")
 
 
 class Unreadable(Exception):
-    """What the test could not follow or read, described in a sentence."""
+    """A file that the test cannot follow or read. The message describes it."""
 
 
 class Repository:
-    """The repository's sources, as the fuzz targets include them."""
+    """The repository's sources, and the files that each one leads to."""
 
     def __init__(self, root: Path) -> None:
         self.root = root
-        # The folders that an include names a file from: each part's own, the
-        # third-party code's, and the tests' support.
+        # The folders in which an include can find a file: those of the parts,
+        # the third-party code, and the tests' support.
         self.folders = sorted(root.glob("*/include")) + sorted(root.glob("third_party/*/include"))
         self.folders.append(root / "tests" / "support")
-        # What each file leads to, by its path, worked out once.
+        # The result of leads_to() for each file.
         self.known: dict[Path, list[Path]] = {}
 
     def leads_to(self, file: Path) -> list[Path]:
-        """The files that a file includes and, for a part's header, the source of the same name."""
+        """Returns the files that a file includes and, for a part's header, the
+        source file of the same name.
+        """
         if file in self.known:
             return self.known[file]
         found = []
@@ -71,7 +71,7 @@ class Repository:
         return file.relative_to(self.root).as_posix()
 
     def built_from(self, target: str) -> set[str]:
-        """The files of the repository that a target is built from."""
+        """Returns the files of the repository that a target is built from."""
         waiting = [self.root / "tests" / "fuzz" / f"{target}_fuzz.cpp"]
         found: set[Path] = set()
         while waiting:
@@ -88,7 +88,9 @@ def targets_of(root: Path) -> list[str]:
 
 
 def filter_of(workflow: str) -> list[str]:
-    """The paths of the workflow's filter: the list under the one line `paths:`."""
+    """Returns the paths of the workflow's filter, which are the list under its
+    only `paths:` line.
+    """
     lines = workflow.splitlines()
     begin = [number for number, line in enumerate(lines) if line.strip() == "paths:"]
     if len(begin) != 1:
@@ -108,13 +110,17 @@ def filter_of(workflow: str) -> list[str]:
 
 
 def covers(path: str, file: str) -> bool:
-    """Whether a path of the filter covers a file. The filter uses two of the forms that GitHub allows: a folder with
-    everything below it, and one file."""
+    """Returns whether a path of the filter covers a file. The filter uses two
+    of the forms that GitHub allows: a folder with everything below it, and a
+    single file.
+    """
     return file.startswith(path[:-2]) if path.endswith("/**") else path == file
 
 
 def problems_of(root: Path, paths: list[str], built_from: dict[str, set[str]]) -> list[str]:
-    """Where the filter and the files that the targets are built from disagree."""
+    """Returns the differences between the filter and the files that the targets
+    are built from.
+    """
     problems = []
     for path in paths:
         alone = path.removesuffix("/**")
@@ -134,7 +140,9 @@ def problems_of(root: Path, paths: list[str], built_from: dict[str, set[str]]) -
 
 
 def unnoticed(root: Path, paths: list[str], built_from: dict[str, set[str]]) -> list[str]:
-    """What problems_of() does not notice about a right filter that is then made wrong, in one way at a time."""
+    """Makes a correct filter wrong in one way at a time, and returns the faults
+    that problems_of() does not find.
+    """
 
     def notices(changed: list[str], words: str) -> bool:
         return any(words in problem for problem in problems_of(root, changed, built_from))
@@ -163,7 +171,7 @@ def main() -> int:
     except Unreadable as error:
         print(f"FAILED: {error}", file=sys.stderr)
         return 1
-    # The trials mean nothing while the filter itself is wrong.
+    # Tests the comparison only if the filter itself is correct.
     failures = problems_of(root, paths, built_from)
     failures = failures or unnoticed(root, paths, built_from)
     for failure in failures:

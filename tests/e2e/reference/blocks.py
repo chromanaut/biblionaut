@@ -1,12 +1,13 @@
-"""A second way of finding a document's blocks (epub/document_blocks.h).
+"""Finds a document's blocks a second way (epub/document_blocks.h).
 
-The firmware's code walks through a document once, keeps a little of each open element, and reports what it knows
-about each block when the block begins. This module instead keeps the whole document, with each element's style as the
-second computation of element styles has it (styles.py). It flattens the document into one list of positions (each
-element's opening and closing, each piece of text, each line end, rule and picture) and answers every question from
-that list. Two things are in one block if no block element opens or closes between them. The space above a block is
-computed from the margins between it and the block before. An item's first block is found by searching all of the
-blocks.
+The firmware reads a document once, keeps a little about each open element, and
+reports a block's properties when the block begins. This module keeps the whole
+document, with each element's style from styles.py. It puts the document in one
+list of positions: the start and end of each element, each piece of text, each
+line end, each rule, and each picture. It computes every result from that list.
+Two contents are in one block if no block element starts or ends between them.
+The space above a block comes from the margins between it and the previous
+block.
 """
 
 from __future__ import annotations
@@ -18,16 +19,16 @@ from . import css
 from .styles import BITS, BULLETED, NUMBERED, Styles, Text, as_part, book, length_text
 
 BLANK = " \t\n\r\f"
-# The elements that end a line or mark where one may end: whatever display a book sets for them, they are neither
-# blocks, list items nor floated.
+# These elements end a line or mark where a line may end. Whatever `display` a
+# book sets for them, they are not blocks, list items, or floated.
 BREAKS = {"br", "wbr"}
 KINDS = ("paragraphs", "headings", "list_items", "rules", "cells")
 KIND_NAMES = ("paragraph", "heading", "list-item", "rule", "table-cell")
 WHOLE_NUMBER = re.compile(r"^[+-]?[0-9]{1,9}$")
-MOST_OPEN_TABLES = 4      # Nested tables that are tracked,
-MOST_TABLE_COLUMNS = 64   # and the columns of each over which rowspans are tracked.
+MOST_OPEN_TABLES = 4      # Nested tables whose cells are tracked.
+MOST_TABLE_COLUMNS = 64   # The columns of each in which rowspans are tracked.
 MOST_COUNTED_LISTS = 16   # Reversed lists with no `start` whose items are counted.
-MOST_OUTER_MARKERS = 3    # The markers of outer items that a block keeps.
+MOST_OUTER_MARKERS = 3    # The markers of outer items that a block records.
 NOTHING = (0, 0, 0)
 
 
@@ -36,18 +37,21 @@ def name_of(element) -> str:
 
 
 def is_picture(element) -> bool:
-    """Whether an element is a picture: an `img`, or an SVG `image` with or without a prefix, ignoring case."""
+    """Returns whether an element is a picture: an `img`, or an SVG `image` with
+    or without a prefix. Case does not matter."""
     return name_of(element) == "img" or css.lower(element.name.rpartition(":")[2]) == "image"
 
 
 def is_drawing(element) -> bool:
-    """Whether an element is a drawing: an `svg`, with or without a prefix, ignoring case."""
+    """Returns whether an element is a drawing: an `svg`, with or without a
+    prefix. Case does not matter."""
     return css.lower(element.name.rpartition(":")[2]) == "svg"
 
 
 def is_note(element) -> bool:
-    """Whether the book marks an element as a note: a prefixed `type` with the word `footnote`, `endnote` or
-    `rearnote`, or a `role` with the word `doc-footnote` or `doc-endnote`, words compared as written."""
+    """Returns whether the book marks an element as a note: a prefixed `type`
+    with the word `footnote`, `endnote`, or `rearnote`, or a `role` with the
+    word `doc-footnote` or `doc-endnote`. Case matters."""
     for name, value in element.attributes.items():
         words = set(re.split("[ \t\n\r]+", value))
         if ":" in name and name.rpartition(":")[2] == "type" and words & {"footnote", "endnote", "rearnote"}:
@@ -58,13 +62,15 @@ def is_note(element) -> bool:
 
 
 def blockish(element) -> bool:
-    """Whether an element begins and ends blocks: a `br` or a `wbr` never does, and an `hr` always."""
+    """Returns whether an element starts and ends blocks. An `hr` always does,
+    and a `br` or a `wbr` never does."""
     name = name_of(element)
     return name not in BREAKS and (element.came["display"] != "inline" or name == "hr")
 
 
 def marker_of(item) -> tuple[str, bool]:
-    """The marker of an item, and whether it is the book's: none where the book hides the item's text."""
+    """Returns an item's marker and whether it is the book's. The marker is
+    "none" if the book hides the item's text."""
     lines = item.came["lines"]
     return (lines.marker, lines.marker_from_book) if item.came["shows_text"] else ("none", True)
 
@@ -78,19 +84,22 @@ def minus(a: tuple, b: tuple) -> tuple:
 
 
 def measure(length: tuple) -> int:
-    """A length's value with 16 pixels to the em and a page 30 em wide, in 320ths of a pixel."""
+    """Returns a length for comparison, in 320ths of a pixel, with an em of 16
+    pixels and a page 30 ems wide."""
     return length[0] * 80 + length[1] * 40 + length[2] * 24
 
 
 def added_height(element) -> tuple | None:
-    """The height that an element adds to the space where it closes with nothing in it, or None. A percentage adds
-    none: it is `auto`, as the element is in nothing whose height is known."""
+    """Returns the height that an empty element adds to the space where it ends,
+    or None. A percentage adds no height: it means `auto`, because no element
+    around it has a known height."""
     height = element.came["sizes"].get("height")
     return None if height is None or height[2] else height
 
 
 def is_centred(element) -> bool:
-    """Whether an element has a width, and `auto` for both side margins."""
+    """Returns whether an element has a width, and `auto` for both side
+    margins."""
     return "width" in element.came["sizes"] and element.came["auto"][1] and element.came["auto"][3]
 
 
@@ -119,7 +128,8 @@ def style_text(text, languages: list[str]) -> str:
 
 
 class Space:
-    """The space between one block and the next: the margins that adjoin there, and what separates them."""
+    """The space between two blocks: the margins that adjoin there, and the
+    heights and padding that separate them."""
 
     def __init__(self) -> None:
         self.total, self.from_book = NOTHING, False
@@ -152,20 +162,28 @@ class Space:
 
 
 class Blocks:
-    """The blocks of a document, as the lines the tool prints."""
+    """The blocks of a document, as the lines that `bn-css cascade --blocks`
+    prints."""
 
     def __init__(self, sheets: list[bytes], document: bytes, known: list, entity=None,
                  language: str | None = None, closed_at: int | None = None) -> None:
-        # Given the book's language, the quotation marks that elements generate are text (Styles).
+        # If the caller gives the book's language, generated quotation marks are
+        # text (Styles).
         self.styles = Styles(sheets, document, known, entity, language, closed_at)
-        # Each block's record as values, in the blocks' order, for the tests that build on them.
+        # Each block's record as values, in order, for the modules that build on
+        # them.
         self.facts: list[dict] = []
-        # Every position in the document, in order: (its kind, the element or None, the elements open there from the
-        # outermost in, the text or None). An element whose display is none, and everything inside it, is left out,
-        # and so are the text and the pictures that the book hides in another way, and the text, the line ends and
-        # the rules inside a drawing. A `br` that is hidden is a `hidden br`, which begins no block. An item with
-        # nothing in it has an `empty` place just before it closes, unless its marker is none or it is inside a
-        # drawing.
+        # Every position in the document, in order: (its kind, the element or
+        # None, the elements open there from the outermost in, the text or
+        # None). The list leaves out:
+        #
+        #   - an element whose display is none, with its contents;
+        #   - text and pictures that the book hides in another way;
+        #   - text, line ends, and rules inside a drawing.
+        #
+        # A hidden `br` is a `hidden br`, which begins no block. An empty item
+        # has an `empty` position just before it ends, unless its marker is none
+        # or it is inside a drawing.
         self.places: list[tuple] = []
         self.opens_at: dict[int, int] = {}
         self.closes_at: dict[int, int] = {}
@@ -178,7 +196,8 @@ class Blocks:
         leaves = [at for at, place in enumerate(places)
                   if place[0] in ("br", "rule", "picture", "empty") or (place[0] == "text" and place[3].strip(BLANK))]
         self.leaves = leaves
-        # The blocks, each as the positions of its content: two are in one block if no bound lies between them.
+        # The blocks, each as the positions of its contents. Two contents are in
+        # one block if no bound is between them.
         self.blocks: list[list[int]] = []
         self.first_of_stretch: dict[int, int] = {}
         for at in leaves:
@@ -202,8 +221,10 @@ class Blocks:
         self.lines = self.tell()
 
     def lay_out(self, element, around: tuple, drawing: dict | None = None) -> None:
-        """Appends the places of an element and of everything inside it. `drawing` is the outermost drawing the
-        element is in: whether something inside it was left out, and whether a picture was shown."""
+        """Appends the positions of an element and its contents. `drawing`
+        describes the outermost drawing around the element: whether the list
+        leaves out something inside it, and whether it has a picture that
+        shows."""
         if element.came["display"] == "none":
             return
         inside = around + (element,)
@@ -234,8 +255,10 @@ class Blocks:
                     own["left out"] = True
             else:
                 self.lay_out(part, inside, own)
-        # An item in which no block other than a rule began is a block of one empty line, to show its marker; but an
-        # `hr` that is itself an item is a rule. A drawing that is itself an item has ended where it closes.
+        # An item in which no block except a rule began becomes a block of one
+        # empty line, which shows its marker. An `hr` that is an item is a rule.
+        # A drawing that is an item can have such a block, because the drawing
+        # ends here.
         if drawing is None and self.is_item(element) and name_of(element) != "hr" and \
                 marker_of(element)[0] != "none" and not self.text_begins_after(self.opens_at[id(element)]):
             self.places.append(("empty", element, inside, None))
@@ -245,8 +268,9 @@ class Blocks:
             self.drawings_left_out += 1
 
     def text_begins_after(self, opened: int) -> bool:
-        """Whether a block other than a rule begins among the places after `opened`: whether the first of them in
-        some stretch between bounds is not a rule. What follows a rule in its stretch is part of the rule."""
+        """Returns whether a block other than a rule begins after the position
+        `opened`. Such a block begins between two bounds if the first content
+        there is not a rule. Content after a rule belongs to the rule."""
         first = None
         for what, element, _, text in self.places[opened + 1:]:
             if what in ("open", "close") and blockish(element):
@@ -259,18 +283,20 @@ class Blocks:
         return False
 
     def stretch(self, at: int) -> int:
-        """Which stretch between bounds a place is in."""
+        """Returns the number of the stretch between bounds that holds a
+        position."""
         return bisect.bisect_left(self.bounds, at)
 
     def block_open_at(self, at: int) -> bool:
-        """Whether a block has begun, and not ended, where this place is."""
+        """Returns whether a block is open at a position."""
         first = self.first_of_stretch.get(self.stretch(at))
         return first is not None and first < at
 
     def number_items(self) -> None:
-        """Each item's number: the next number in its list, or its own `value`. A reversed `ol` counts down, from its
-        `start`, or from how many items it has; but of those with no `start`, only the first MOST_COUNTED_LISTS have
-        that count, and the others count up from 1."""
+        """Numbers each item: its own `value`, or the next number in its list. A
+        reversed `ol` counts down from its `start`, or from its number of items.
+        Of the reversed lists without a `start`, only the first
+        MOST_COUNTED_LISTS count down, and the others count up from 1."""
         self.numbers: dict[int, int] = {}
         next_of: dict[int, int] = {}
         counting_down: set[int] = set()
@@ -278,7 +304,7 @@ class Blocks:
         counted = 0
 
         def list_of(around: tuple):
-            """The list that an item belongs to: the innermost one around it."""
+            """Returns the innermost list around an item."""
             lists = [outer for outer in around if name_of(outer) in BULLETED | NUMBERED]
             return lists[-1] if lists else None
 
@@ -317,10 +343,15 @@ class Blocks:
                     next_of[id(owner)] = max(min(following, 2**31 - 1), -2**31)
 
     def place_cells(self) -> None:
-        """Where each cell is in its table, as HTML lays out a table. Tables are numbered in the order they open,
-        and so are the rows of each. A cell's column is the first in its row that no rowspan of a cell in a row
-        above occupies, and a row group ends the rowspans before it. Records (table, row, column, rowspan, colspan,
-        header, depth) for each cell (a `td` or `th` that is a block) of a table that is tracked."""
+        """Places each cell in its table, as HTML lays out a table. It numbers
+        tables, and the rows of each, in the order in which they open. A cell's
+        column is the first in its row that no rowspan from a row above covers.
+        A row group ends the earlier rowspans.
+
+        For each cell of a tracked table, it records (table, row, column,
+        rowspan, colspan, header, depth). A cell is a `td` or a `th` that is a
+        block.
+        """
         self.cells: dict[int, tuple] = {}
         self.tables_left_out = 0
         tables: list[dict] = []
@@ -392,15 +423,16 @@ class Blocks:
                                            name == "th", len(tables))
 
     def is_item(self, element) -> bool:
-        """Whether an element is a list item: by its display, whatever its name, but neither a list, a `br` nor a
-        `wbr`."""
+        """Returns whether an element's display makes it a list item. A list, a
+        `br`, and a `wbr` are never list items."""
         return element.came["display"] == "list-item" and name_of(element) not in BULLETED | NUMBERED | BREAKS
 
     def is_cell(self, element) -> bool:
         return name_of(element) in ("td", "th") and blockish(element)
 
     def has_something_in_it(self, element) -> bool:
-        """Whether a block began inside an element, or a height was added inside it for an empty element."""
+        """Returns whether a block began inside an element, or an empty element
+        inside it added a height."""
         opened, closed = self.opens_at[id(element)], self.closes_at[id(element)]
         at = bisect.bisect_right(self.leaves, opened)
         if at < len(self.leaves) and self.leaves[at] < closed:
@@ -428,10 +460,15 @@ class Blocks:
         return space
 
     def reaches(self, blocks_around: list) -> list[tuple]:
-        """For each of the block elements around a block, from the outermost: how far in from the page's sides its
-        content stands, as {"left": (length, whether any of it is the book's), "right": ...}. That is the margins and
-        the padding of it and of every one outside it; and, for what is inside a centered element whose width is a
-        percentage, half of what the page has left beside that width. Nothing in a table has the last."""
+        """Returns the distances from the page's sides to the contents of each
+        block element around a block, from the outermost in, as {"left":
+        (length, whether the book sets any of it), "right": ...}.
+
+        A distance is the sum of the margins and the padding of the element and
+        of every element outside it. Inside a centered element whose width is a
+        percentage, it includes half of the page's remaining width, except in a
+        table.
+        """
         total = {"left": (NOTHING, False), "right": (NOTHING, False)}
         out = []
         in_table = False
@@ -455,9 +492,10 @@ class Blocks:
         return out
 
     def kept_with_previous(self, before: int, first: int) -> tuple[bool, bool]:
-        """Whether no page may end between the block that begins at `first` and the one before it, which began at
-        `before`, and whether the book says so. The record of the block before says it itself where the innermost
-        block element around that block is kept with what follows."""
+        """Returns whether no page may end between the block at `first` and the
+        previous block, which began at `before`, and whether the book causes
+        this. Returns False if the previous block's own record keeps it with the
+        next block, through its innermost block element."""
         if before < 0:
             return False, False
         around, around_before = ([element for element in self.places[at][2] if blockish(element)]
@@ -473,8 +511,10 @@ class Blocks:
         return bool(reasons), any(reasons)
 
     def record(self, number: int, last_begun: int, last_of_text: int) -> tuple[list[str], object]:
-        """The lines for a block as it begins, and the floated element its text begins in, if any. `last_begun`
-        is where the block before it began, and `last_of_text` where the last one that is not a rule did."""
+        """Returns a block's lines at its start, and the floated element in
+        which its text begins, if any. `last_begun` is the start of the previous
+        block, and `last_of_text` is the start of the last block that is not a
+        rule."""
         places, counts = self.places, self.counts
         first = self.blocks[number][0]
         what, _, around, _ = places[first]
@@ -482,8 +522,9 @@ class Blocks:
         blocks_around = [element for element in around if blockish(element)]
         container = blocks_around[-1] if blocks_around else None
 
-        # Its kind, and the item whose marker it carries, from every item and cell whose first block it is; and,
-        # from the nearest outward, the other such items whose marker is not none.
+        # The block's kind, and the item whose marker it shows, from the items
+        # and cells whose first block it is. `outer_items` holds the other such
+        # items with a marker, from the nearest outward.
         kind, level, item, outer_items = "paragraph", 0, None, []
         if rule:
             kind = "rule"
@@ -506,8 +547,8 @@ class Blocks:
         counts[KINDS[KIND_NAMES.index(kind)]] += 1
         out = [f"B {kind}" + (f" {level}" if level else "")]
 
-        # Its text's size is its container's, or where that is zero, which hides the container's own text, that of
-        # what begins the block.
+        # The block's text size is its container's. If that is zero, which hides
+        # the container's own text, it is the size of the block's first content.
         size = Text()
         if container is not None:
             lines = container.came["lines"]
@@ -529,7 +570,6 @@ class Blocks:
             if lines.indent is not None:
                 out.append(f"R indent: {length_text(lines.indent)}{book(lines.indent_from_book)}")
 
-        # At its sides.
         reaches = self.reaches(blocks_around)
         sides = reaches[-1] if reaches else {"left": (NOTHING, False), "right": (NOTHING, False)}
         for word in ("left", "right"):
@@ -559,7 +599,8 @@ class Blocks:
         if floated:
             out.append("R floated")
             counts["floated"] += 1
-        # A note's text: a block that begins inside an element marked as a note, inline elements among them.
+        # The block is a note's text if it begins inside an element that the
+        # book marks as a note. That element may be inline.
         owner = next((element for element in reversed(around) if is_note(element)), None)
         note = owner is not None
         note_start = note and (not self.facts or self.facts[-1]["note_owner"] is not owner)
@@ -571,7 +612,8 @@ class Blocks:
             out.append("R centered: " + length_text(container.came["sizes"]["width"]))
             counts["centered"] += 1
         if rule:
-            # A line for it if its `hr` has one along its top or its bottom.
+            # The rule has a line if its `hr` has a border along its top or its
+            # bottom.
             along = container.came["borders"]
             line, line_book = along["top"][0] or along["bottom"][0], along["top"][1] or along["bottom"][1]
             if line or line_book:
@@ -586,8 +628,9 @@ class Blocks:
             marker, marker_from_book = marker_of(item)
             out.append(f"R marker: {marker} {self.numbers[id(item)]}{book(marker_from_book)}")
             counts["markers"] += 1
-            # Each outer item's start side is as far out from the block's as the block elements inside that item
-            # reach: the right side where the block's lines run from right to left.
+            # The distance from each outer item's start side to this block's,
+            # which is the right side if the block's lines run from right to
+            # left.
             word = "right" if container.came["lines"].right_to_left else "left"
             for outer in outer_items[:MOST_OUTER_MARKERS]:
                 reach = next(reach[word][0] for element, reach in zip(blocks_around, reaches) if element is outer)
@@ -601,8 +644,9 @@ class Blocks:
         holder = None
         letter = None
         if not rule:
-            # The first-letter style of the last element that has one and that opened after the previous block of
-            # text began, if this block is inside that element.
+            # The first-letter style comes from the last element that has one
+            # and that opened after the previous block of text began, if this
+            # block is inside it.
             with_letter = [element for opening, element, _, _ in places[last_of_text + 1:first]
                            if opening == "open" and blockish(element) and element.came["letter"] is not None]
             if with_letter and self.closes_at[id(with_letter[-1])] > first:
@@ -612,8 +656,8 @@ class Blocks:
                            style_text(came["letter"], self.styles.languages))
                 counts["first_letters"] += 1
                 counts["floated_letters"] += 1 if came["letter_floated"] else 0
-            # It begins floated if it begins inside an inline element that is floated and that opened where no block
-            # was open.
+            # The block begins floated if it begins inside a floated inline
+            # element that opened while no block was open.
             floats = [element for element in around
                       if not blockish(element) and name_of(element) not in BREAKS and element.came["floated"] and
                       not self.block_open_at(self.opens_at[id(element)])]
@@ -621,9 +665,10 @@ class Blocks:
                 out.append("R begins-floated")
                 counts["begin_floated"] += 1
                 holder = floats[0]
-        # The cell it is in: the innermost tracked cell around it.
+        # The innermost tracked cell around the block.
         cell = next((self.cells[id(element)] for element in reversed(around) if id(element) in self.cells), None)
-        # And the outermost tracked cell's table and row, which determine where the block's row begins.
+        # The table and row of the outermost tracked cell, which determine where
+        # the block's row begins.
         outer = next((self.cells[id(element)][:2] for element in around if id(element) in self.cells), None)
         if cell is not None:
             table, row, column, rows, columns, header, depth = cell
@@ -644,7 +689,7 @@ class Blocks:
 
     def tell(self) -> list[str]:
         places = self.places
-        # For each item and cell, the first block of text that begins inside it.
+        # The first block of text inside each item and cell.
         self.first_blocks: dict[int, int] = {}
         for number, block in enumerate(self.blocks):
             if places[block[0]][0] != "rule":
@@ -658,8 +703,8 @@ class Blocks:
             if at < len(self.bounds):
                 ends.add(self.bounds[at])
         float_ends = set()
-        # Where each block begins, where blocks end, and where the floated text that a block began with ends, for
-        # the tests that build on them.
+        # The starts of blocks, the ends of blocks, and the ends of the floated
+        # text that began a block, for the modules that build on them.
         self.begins, self.ends, self.float_ends = begins, ends, float_ends
         out: list[str] = []
         last_begun = last_of_text = -1
@@ -673,7 +718,8 @@ class Blocks:
                 last_begun = at
                 if what != "rule":
                     last_of_text = at
-                # The floated text ends where its element closes, if the block is still open there.
+                # The floated text ends with its element, if the block is still
+                # open there.
                 if holder is not None and self.stretch(self.closes_at[id(holder)]) == self.stretch(at):
                     float_ends.add(self.closes_at[id(holder)])
                 style = None
@@ -692,8 +738,10 @@ class Blocks:
 
 
 def blocks_lines(sheets: list[bytes], document: bytes, known: list) -> tuple[list[bytes], int, dict, dict, int]:
-    """What `bn-css cascade --blocks` prints for a document with these sheets; how many elements it has; the counts
-    of its blocks and what was left out, by the names in the tool's summary line; and how many languages."""
+    """Returns the lines that `bn-css cascade --blocks` prints for a document
+    with these sheets, the number of its elements, the counts of its blocks and
+    of what was left out, by the names in the tool's summary line, and the
+    number of languages."""
     blocks = Blocks(sheets, document, known)
     lines = [line.translate(css.ESCAPES).encode("latin-1") for line in blocks.lines]
     return lines, blocks.styles.elements, blocks.counts, blocks.styles.left_out, len(blocks.styles.languages)

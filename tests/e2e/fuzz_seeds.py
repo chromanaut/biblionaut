@@ -1,30 +1,24 @@
 #!/usr/bin/env python3
-"""Checks the fuzz targets' kept seeds, and the check itself, run by CTest.
+"""Checks the seeds that the repository keeps for the fuzz targets, and tests
+the script that makes them. CTest runs it.
 
-tests/fuzz/make_seeds.py makes every seed in tests/fuzz/inputs/, and with
---check compares the kept ones with the ones it makes. A change to what a
-target reads, or to a version that the seeds carry, is complete only once
-someone has run the script and committed what it wrote. This test runs the
-check on the repository's seeds, and then on a copy of them, to see that
-the script does what it promises:
+`tests/fuzz/make_seeds.py --check` compares the seeds in tests/fuzz/inputs/ with
+those that it would write. They differ if someone changed what a target reads,
+or a version that the seeds carry, and did not run the script again. This test
+runs the check on the repository's seeds. It then damages a copy of them, and
+checks that the script reports and repairs the damage, and leaves found-* inputs
+alone.
 
-  - the check fails for a seed that is missing, one with other bytes, and
-    one that the script no longer makes, and names each;
-  - the script puts all three right, and touches no found-* input;
-  - with a zlib that compresses in another way, the check still compares
-    every target without compressed seeds, and the names of the rest, and
-    the script writes only the targets without compressed seeds.
+It also checks tests/fuzz/targets.txt. The list must name every target, and may
+name only dictionaries that exist. No input in the repository may be longer than
+the list allows for its target, because the engine would read only its start.
 
-It also checks the list of the targets, tests/fuzz/targets.txt, as
-tools/fuzz.py reads it: it has every target that has a source file or kept
-inputs, and names only dictionaries that exist. And no kept input, seed or
-found-*, is longer than the list lets the engine make for its target: the
-engine would read only the start of it.
-
-Where this Python's own zlib compresses in another way, so that the check
-compared some of the repository's seeds only by name, and nothing failed,
-the exit status is 77. CTest then lists the test as skipped: it hides what a
-test that passes prints, so nobody would see that seeds were not compared.
+Some versions of zlib compress differently. With such a version, the script
+compares the seeds of each target that has compressed seeds only by name, and
+does not write them. This test also runs the script with a simulated zlib of
+that kind. If this Python's own zlib is one, the test exits with 77 after it
+passes, and CTest lists it as skipped. CTest hides what a passing test prints,
+so nobody would otherwise see that the seeds were not compared.
 
   fuzz_seeds.py FUZZ_FOLDER FUZZ_TOOL WORK_FOLDER
 """
@@ -37,7 +31,8 @@ import subprocess
 import sys
 from pathlib import Path
 
-# Runs the script with a zlib that finds fewer repeats than it was asked to.
+# Runs the script with a zlib that finds fewer repeats than the script requests,
+# and so compresses differently.
 OTHER_ZLIB = """\
 import runpy, sys, zlib
 real = zlib.compressobj
@@ -46,19 +41,20 @@ sys.argv = sys.argv[1:]
 runpy.run_path(sys.argv[0], run_name="__main__")
 """
 
-# The exit status that CTest takes for a skipped test (SKIP_RETURN_CODE in
+# The exit status that CTest treats as a skipped test (SKIP_RETURN_CODE in
 # tests/CMakeLists.txt).
 SKIPPED = 77
 
-# A target whose seeds zlib compresses, and one whose seeds it does not.
+# A target with compressed seeds, and a target without.
 COMPRESSED = "zip"
 PLAIN = "list_marker"
 
 
 def unlisted_or_too_long(fuzz: Path, tool: Path) -> list[str]:
-    """What is wrong with the list of the targets in `fuzz`, as `tool` reads it: each target with a source file or
-    kept inputs that it leaves out, each dictionary that does not exist, and each kept input that is longer than the
-    list lets the engine make."""
+    """Returns the faults in the list of the targets in `fuzz`, as `tool` reads
+    it: a target that the list omits, a dictionary that does not exist, and an
+    input that is longer than the list allows.
+    """
     listed = runpy.run_path(str(tool))
     lengths = listed["TARGETS"]
     folders = sorted(path for path in (fuzz / "inputs").iterdir() if path.is_dir())
@@ -94,15 +90,14 @@ def main() -> int:
         start = [sys.executable, "-c", OTHER_ZLIB] if other_zlib else [sys.executable]
         return subprocess.run([*start, str(script), *arguments], capture_output=True, text=True, check=False)
 
-    # The repository's own seeds. Nothing else is worth checking if they are
-    # out of date.
+    # The repository's own seeds. If they are out of date, the other checks
+    # prove nothing.
     result = run("--check")
     if result.returncode != 0:
         print("\n\n".join([f"{result.stdout}{result.stderr}", *failures]), file=sys.stderr)
         return 1
     print(result.stdout, end="")
-    # Whether this Python's zlib compresses as the one the seeds were made
-    # with.
+    # Whether this Python's zlib compresses as the script expects.
     same_zlib = "Compared only by name" not in result.stdout
 
     def expect(what: str, says: list[str], *arguments: str, passes: bool = False, other_zlib: bool = False) -> None:
@@ -118,7 +113,9 @@ def main() -> int:
         return {path.relative_to(folder).as_posix(): path.read_bytes() for path in folder.glob("*/*")}
 
     def spoil(target: str) -> list[str]:
-        """Changes a target's first seed, removes its second and adds one. Returns what the check says of them."""
+        """Changes a target's first seed, removes its second, and adds one.
+        Returns what the check must report for them.
+        """
         first, second = sorted((inputs / target).glob("seed-*"))[:2]
         first.write_bytes(first.read_bytes() + b"more")
         second.unlink()

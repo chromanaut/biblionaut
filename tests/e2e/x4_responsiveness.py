@@ -1,4 +1,6 @@
-"""Exercise the X4 report offline, without pyserial or an attached reader."""
+"""Tests tools/x4-responsiveness.py offline, without pyserial or an attached
+device.
+"""
 
 import json
 import runpy
@@ -224,7 +226,7 @@ class Responsiveness(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             suite["report"](Path(tmp), [dict(path="burst", **result)])
             self.assertIn("Final Up", (Path(tmp) / "report.md").read_text())
-#The old plane already holds the forward page on a continued turn.
+        # On a continued turn, the old plane already holds the forward page.
         times = suite["reversal"]([], result["actions"][0], result["actions"][-1])
         self.assertEqual(times["power_off_us"] + times["settle_us"], 0)
         self.assertEqual(sum(times.values()), 120)

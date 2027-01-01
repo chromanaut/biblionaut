@@ -1,15 +1,12 @@
 #!/usr/bin/env python3
-"""End-to-end check of `bn-css cascade`, and through it of the table of rules and the cascade, run by CTest.
+"""Tests `bn-css cascade`, which prints the styles that the rule table and the
+cascade give each element. CTest runs it.
 
-The unit tests state what the cascade should produce for style sheets and
-documents written for them. This test compares, line for line, what the
-tool produces for a document with what a second implementation of the same
-thing produces (`cascade_lines` in reference/css_cascade.py), which shares
-none of its code.
-
-They are compared on style sheets and documents written here, on randomly
-generated ones, and on a document read out of an EPUB.
-tools/check-books.py compares them on real books.
+This script compares the tool's output, line by line, with that of a second
+implementation of the cascade in Python (`cascade_lines` in
+reference/css_cascade.py), which shares no code with the tool. It uses style
+sheets and documents written here, random ones, and a book. tools/check-books.py
+makes the same comparison on real books.
 
 usage: css_cascade_tool.py BN_CSS WORK_DIR
 """
@@ -29,7 +26,7 @@ from reference.css import checksum, known_families  # noqa: E402
 from reference.css_cascade import cascade_lines  # noqa: E402
 from support import Failure, expect  # noqa: E402
 
-# ---- What the test makes.
+# ---- The style sheets and the documents.
 
 SHEET = rb"""body { margin: 0 5%; font-family: Georgia, "Times New Roman", serif }
 h1, h2 { text-align: center; page-break-before: always; margin: 2em 0 1em; font-weight: bold }
@@ -147,7 +144,9 @@ def random_document(rng: random.Random) -> bytes:
 
 
 def compare(tool: str, work: Path, sheets: list[bytes], document: bytes, what: str, known: list) -> int:
-    """Runs `bn-css cascade` on the document and the sheets; returns how many lines agreed."""
+    """Runs `bn-css cascade` on the document and the sheets, and returns the
+    number of lines. Fails if a line differs from the second implementation's.
+    """
     names = []
     for index, sheet in enumerate(sheets):
         names.append(str(work / f"sheet-{index}.css"))
@@ -180,7 +179,6 @@ def main() -> int:
 
     try:
         known = known_families(tool)
-        # The document with one sheet, with two in either order, with the same one twice, and with none.
         lines = 0
         for what, sheets in (("one sheet", [SHEET]), ("two sheets", [SHEET, SECOND_SHEET]),
                              ("two sheets, the other way", [SECOND_SHEET, SHEET]),
@@ -189,8 +187,8 @@ def main() -> int:
         expected, elements = cascade_lines([SHEET, SECOND_SHEET], DOCUMENT, known)
         styled = sum(1 for line in expected if line[:2] in (b"P ", b"F "))
         expect(elements >= 50 and styled > 200, f"only {elements} elements and {styled} things set: not much of a test")
-        # The test's own implementation does not simply agree with everything: what it produces for a few elements is
-        # known.
+        # Checks the second implementation itself on a few elements whose styles
+        # are known.
         text = b"\n".join(expected).decode("latin-1")
         expect("< p\nP line-height: 1.2\nP text-align: left\nP text-indent: 4em\nP margin-top: 1em\nP margin-right: 0px\n"
                "P margin-bottom: 0px\nP margin-left: 9em\nP break-inside: avoid\n>" in text,
@@ -198,7 +196,6 @@ def main() -> int:
         expect("< d\nP break-inside: avoid\nP width: 50%\nP height: auto\n>" not in text and
                text.count("P width: 50%") == 2, "`a > b c` and `a > b > c d` do not match the elements they should")
 
-        # Randomly generated style sheets and documents.
         rng = random.Random(20261116)
         rounds = 0
         for _ in range(120):
@@ -207,7 +204,8 @@ def main() -> int:
                 lines += compare(tool, work, sheets, random_document(rng), f"made at random (round {rounds})", known)
                 rounds += 1
 
-        # The --sum line, in place of all the lines.
+        # With --sum, the tool prints a checksum of the lines, and counts, in
+        # place of the lines.
         result = subprocess.run([tool, "cascade", "--sum", str(work / "document.xhtml"), str(work / "sheet-0.css")],
                                 capture_output=True, check=False)
         last_sheets = [(work / "sheet-0.css").read_bytes()]
@@ -224,7 +222,7 @@ def main() -> int:
                figures["too_deep"] == "0" and figures["too_many_tests"] == "0",
                f"--sum: the figures are {figures}")
 
-        # In an EPUB: the sheets and the document read out of the ZIP file.
+        # With --in, the tool reads the sheets and the document from a ZIP file.
         book = work / "book.epub"
         with zipfile.ZipFile(book, "w") as archive:
             archive.writestr(zipfile.ZipInfo("mimetype"), "application/epub+zip")
@@ -238,7 +236,6 @@ def main() -> int:
                f"book.epub: bn-css prints other lines than the second computation; it exited with "
                f"{result.returncode}, {result.stderr!r}")
 
-        # The tool rejects what it cannot read, and reports an error.
         for what, arguments in (("a missing document", ["cascade", str(work / "none.xhtml")]),
                                 ("a missing sheet", ["cascade", str(work / "document.xhtml"), str(work / "none.css")]),
                                 ("a missing book", ["cascade", "--in", str(work / "none.epub"), "a"]),

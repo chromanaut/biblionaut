@@ -1,28 +1,18 @@
 #!/usr/bin/env python3
-"""End-to-end check of the controls viewer in the desktop application, run by CTest.
+"""End-to-end test of the controls viewer in the desktop application.
 
-`bn-font` makes a fonts image of Courier Prime, which the build downloads. The
-test runs the desktop application with BN_CONTROLS naming that image, first as
-an X4, whose buttons step the sliders, and then as a T5, whose touch panel
-sets them with a finger. It checks what the viewer logs:
+The test runs the application with a fonts image of Courier Prime, first as an
+X4, whose buttons step the sliders, and then as a T5, whose touch panel sets
+them. It compares the values and the pages that the viewer logs with those that
+the presses and the gestures should produce. The viewer shows no page while a
+finger holds a slider, so each gesture that changes a value must show exactly
+one page.
 
-  - Right raises the marked slider by its step, Left lowers it, and Up, Down
-    and Confirm each mark the other slider; a slider stays within 0 and its
-    most however often a button presses past them;
-  - on the T5, a finger that lands on a slider's row and slides past the end
-    of its track sets the slider to its most, and one that slides past its
-    start sets it to 0. Tapping minus or plus changes the value by one.
-    A touch on Back in the title bar leaves the page, which has nothing
-    to go back to;
-  - after each run, the last page shown shows the values the buttons and the
-    finger left; and while a finger holds a slider, the viewer shows no
-    page, so each drag and each button tap shows one page.
+The viewer logs the positions of the sliders' rows after its first page. The
+test reads them from a first run on the T5, and aims the touches at them.
 
-The viewer logs where the sliders' rows run down the page after its first
-page, so the test runs it once on the T5 to read them and aims the finger
-from them. It times the presses by the clock, not by the application's turns,
-and runs the application again with more time if a run has not shown
-everything in time.
+The test schedules presses by the clock, not by the application's turns. It
+repeats a run with more time if the run has not logged everything.
 
 usage: controls_viewer.py APP BN_FONT BN_TRACE FONT_DIR WORK_DIR
 """
@@ -47,7 +37,9 @@ SHOWN = re.compile(r"^controls: page shown, Light (\d+), Warmth (\d+): ")
 
 def run_viewer(app: str, bn_trace: str, image: Path, work: Path, name: str, device: str, presses: str,
                wanted: int) -> list[str]:
-    """Runs the viewer with `presses`, longer each time, until it has logged `wanted` lines of what it set."""
+    """Runs the viewer with `presses`, each time for longer, until it has logged
+    `wanted` lines about values set or Back. Returns the lines that it
+    logged."""
     lines: list[str] = []
     for seconds in (4, 8, 16):
         done = run_application(app, seconds * 1000, BN_CONTROLS=image, BN_DEVICE=device, BN_DISPLAY_SPEED=10,
@@ -81,8 +73,10 @@ def main() -> int:
         done = run(bn_font, "build", preset, "--out", image)
         expect(done.returncode == 0, f"bn-font build exited with {done.returncode}: {done.stderr!r}")
 
-        # The buttons, on an X4. Light starts at 50, in steps of 5 to 100, and
-        # Warmth at 5, in steps of 1 to 10.
+        # The buttons, on an X4. Light starts at 50, and goes up to 100 in steps
+        # of 5. Warmth starts at 5, and goes up to 10 in steps of 1. Right and
+        # Left step the marked slider, and Up, Down, and Confirm each mark the
+        # other slider.
         presses = ",".join(f"{1000 + (index * 300)}:{button}" for index, button in enumerate(
             ["right", "right", "right", "left", "down", "left", "confirm", "up", "left"] + ["right"] * 8))
         lines = run_viewer(app, bn_trace, image, work, "buttons", "x4", presses, 13)
@@ -93,7 +87,7 @@ def main() -> int:
                "the buttons set:\n" + "\n".join(set_lines))
         expect(last_shown(lines) == (60, 10), "the last page shown:\n" + "\n".join(lines))
 
-        # Where the rows are on the T5's page, from a run with no finger.
+        # A run without touches logs where the rows are on the T5's page.
         lines = run_viewer(app, bn_trace, image, work, "rows", "t5", "", 0)
         rows = [ROWS.match(line) for line in lines]
         rows = [match for match in rows if match]
@@ -105,7 +99,9 @@ def main() -> int:
                f"the rows are not one below the other on the page: {rows[0].group(0)}")
         light, warmth = ((1000 * (top + bottom) // 2) // height for top, bottom in zip(tops, bottoms))
 
-        # Drag across both buttons, then tap them to adjust by one.
+        # Drags along Light's track past each end, taps its plus and its minus,
+        # taps Warmth's plus, taps Back, and swipes right from the left edge,
+        # which also means Back. The viewer has no page to go back to.
         presses = (f"1000:drag/500/{light}/1000/{light}:300,2000:drag/500/{light}/0/{light}:300,"
                    f"3000:touch/900/{light},3600:touch/100/{light},4200:touch/900/{warmth},4800:touch/990/10,"
                    f"5400:drag/20/{warmth}/500/{warmth}:200")

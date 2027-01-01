@@ -1,19 +1,16 @@
 #!/usr/bin/env python3
-"""End-to-end check of bn-xml, and through it of the XML parser, run by CTest.
+"""Tests bn-xml, and through it the XML parser. CTest runs it.
 
-The unit tests state what the parser should produce from documents written
-for them. Here the test compares what the parser produces from a document
-with what another parser produces from the same one: the expat that comes
-with Python, which is a separate build of the library, of a different
-version, configured differently, and driven by different code
-(reference/xml_events.py). Every event must agree: each element, each attribute in order, all the text, and each
-entity left unexpanded.
+The test compares what bn-xml reports for a document with what Python's expat
+reports for it (reference/xml_events.py). Python has a separate build of the
+same library, of a different version, configured differently, and driven by
+different code. The elements, the attributes in order, the text, and the
+entities left unexpanded must all agree, for a document in a file and for a
+document in an EPUB.
 
-It also checks the documents that an EPUB holds, read out of the ZIP file
-as the firmware reads them, and that bn-xml refuses what is not XML. And it
-breaks chapters in each of the ways that the parser repairs, and checks that
-bn-xml, repairing them, reports what Python's expat reports for the chapters
-before they were broken.
+The test also breaks chapters in each of the ways that the parser repairs.
+bn-xml must then report what Python's expat reports for the chapters before they
+were broken.
 
 usage: xml_tool.py BN_XML WORK_DIR
 """
@@ -29,7 +26,7 @@ import zipfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-sys.dont_write_bytecode = True  # Or Python leaves compiled copies of the tests' scripts beside them.
+sys.dont_write_bytecode = True  # Keeps Python from writing compiled copies of the tests' modules.
 
 from reference.xml_events import checksum, expat_events  # noqa: E402
 from support import Failure, expect  # noqa: E402
@@ -45,7 +42,9 @@ def words(rng: random.Random, count: int) -> str:
 
 
 def chapter(seed: int, paragraphs: int) -> str:
-    """XHTML as in a chapter of an EPUB 2 book, with a little of everything."""
+    """Returns XHTML like a chapter of an EPUB 2 book, with a little of
+    everything.
+    """
     rng = random.Random(seed)
     parts = ['<?xml version="1.0" encoding="utf-8"?>\n', XHTML_DOCTYPE, "\n",
              '<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" xml:lang="en">\n',
@@ -73,7 +72,7 @@ def chapter(seed: int, paragraphs: int) -> str:
 
 
 def package(items: int) -> str:
-    """An OPF file, the way a book lists what it holds."""
+    """Returns an OPF file, which lists what a book holds."""
     lines = ['<?xml version="1.0" encoding="UTF-8"?>',
              '<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="uid">',
              '<metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>A &amp; B</dc:title>'
@@ -87,7 +86,7 @@ def package(items: int) -> str:
 
 
 def documents() -> dict[str, bytes]:
-    """The documents that are XML, by file name."""
+    """Returns the documents that are XML, by file name."""
     long_tag = '<p><img alt="' + "long " * 900 + '" src="data:image/png;base64,' + "QUJD" * 1200 + '"/></p>'
     deep = "".join(f"<d{n % 7}>" for n in range(300)) + "x" + "".join(f"</d{n % 7}>" for n in reversed(range(300)))
     made = {
@@ -111,7 +110,9 @@ def documents() -> dict[str, bytes]:
 
 
 def bad_documents() -> dict[str, bytes]:
-    """Documents that are not XML, each in its own way."""
+    """Returns documents that are not XML, each with a different mistake, by
+    file name.
+    """
     good = chapter(7, 20)
     return {
         "bad-mismatch.xml": b"<a><b>text</c></a>",
@@ -126,7 +127,9 @@ def bad_documents() -> dict[str, bytes]:
 
 
 def broken_documents() -> dict[str, tuple[bytes, bytes]]:
-    """Chapters that are XML, each with a copy broken in ways that the parser repairs back, by file name."""
+    """Returns chapters that are XML, each with a copy whose mistakes the parser
+    repairs, by file name.
+    """
     def plain(seed: int, paragraphs: int) -> str:
         return (chapter(seed, paragraphs).replace(XHTML_DOCTYPE, "").replace("&nbsp;", "&#160;")
                 .replace("&mdash;", "&#8212;").replace("&hellip;", "&#8230;"))
@@ -195,7 +198,8 @@ def main() -> int:
                    f"{name}: bn-xml printed the summary {result.stderr!r}")
             events += len(got)
 
-        # bn-xml rejects what is not XML, and still reports the events before the error.
+        # bn-xml must reject what is not XML, and report the events before the
+        # error.
         for name, data in bad.items():
             path = work / name
             path.write_bytes(data)
@@ -207,8 +211,8 @@ def main() -> int:
             got = result.stdout.decode("utf-8", "replace").split("\n")[:-1]
             expect(got == expected, f"{name}: before the error bn-xml reports {got!r}, and Python's expat {expected!r}")
 
-        # Repaired, a broken chapter reads as it did before it was broken, and
-        # a chapter that is XML has nothing to repair.
+        # After its repairs, a broken chapter must read as it did before it was
+        # broken. A chapter that is XML needs no repairs.
         for name, (good_data, bad_data) in broken_documents().items():
             path = work / name
             path.write_bytes(bad_data)
@@ -230,10 +234,10 @@ def main() -> int:
                    and result.stdout.decode("utf-8").split("\n")[:-1] == expected,
                    f"{name}: bn-xml --repair changes the chapter before it was broken: {result.stderr!r}")
 
-        # The same parser in little memory: enough for an ordinary chapter.
-        # It has no room for a tag of 9 KB, and shortens the tag: with 16 KB,
-        # to 928 bytes, and each of its values to a third of that. Everything
-        # else arrives as Python's expat reports it.
+        # 16 KB is enough memory for an ordinary chapter, but not for the long
+        # tag of 9 KB. The parser shortens that tag to 928 bytes, and each of
+        # its values to a third of that. Everything else must arrive as Python's
+        # expat reports it.
         result = events_of(tool, work / "chapter.xhtml", "--memory", "16384")
         expect(result.returncode == 0 and b"shortened" not in result.stderr,
                f"bn-xml fails or shortens a token in a chapter in 16 KB: {result.stderr!r}")
@@ -250,7 +254,8 @@ def main() -> int:
                f"bn-xml does not report no memory for 300 levels in 12 KB: {result.stderr!r}")
         expect(events_of(tool, work / "no-such-file.xml").returncode == 1, "bn-xml should reject a missing file")
 
-        # In an EPUB: read out of the ZIP file, inflated and parsed in one go.
+        # In an EPUB, bn-xml reads each document from the ZIP file, and inflates
+        # and parses it in one pass.
         book = work / "book.epub"
         with zipfile.ZipFile(book, "w") as archive:
             archive.writestr(zipfile.ZipInfo("mimetype"), "application/epub+zip")
@@ -279,7 +284,8 @@ def main() -> int:
                 expect(said[info.filename] == ("ok", checksum(expected), len(expected)),
                        f"book.epub: {info.filename}: bn-xml reports {said[info.filename]}, "
                        f"and Python's expat ok, {checksum(expected):08x}, {len(expected)}")
-            # And all of them run together, which is what a device's book check reports.
+            # The checksum of all the documents together, which a device's book
+            # check also reports.
             everything: list[str] = []
             for info in wanted:
                 everything += expat_events(archive.read(info))[1]
@@ -287,13 +293,15 @@ def main() -> int:
                                     f"checksum of all {checksum(everything):08x}; "),
                f"book.epub: bn-xml printed an unexpected last line: {lines[-1]!r}")
 
-        # The bytes of all the documents, which the last line reports too.
+        # The last line also reports the total size of the documents.
         whole = sum(info.file_size for info in wanted)
         expect(f"; {whole} bytes of XML in " in lines[-1] and "tokens shortened" not in lines[-1] and
                "not opened" not in lines[-1], f"book.epub: bn-xml should report {whole} bytes of XML: {lines[-1]!r}")
 
-        # An EPUB with a document that bn-xml cannot open, since it does not know how the document is compressed; one in
-        # which the parser stops at the first tag, a long way before the end; and one with a tag too long for the memory.
+        # An EPUB with three unusual documents. The first uses a compression
+        # method that bn-xml does not support. In the second, the parser stops
+        # at the first tags, long before the end. The third has a tag that is
+        # too long for the memory.
         with zipfile.ZipFile(work / "odd.epub", "w", zipfile.ZIP_DEFLATED) as archive:
             archive.writestr("packed.xhtml", good["short.xhtml"], zipfile.ZIP_BZIP2)
             archive.writestr("stops.xhtml", b"<a></b>" + b"x" * 200_000)
@@ -308,7 +316,8 @@ def main() -> int:
         expect(last is not None and len(b'<a b=""/>') + 50_000 < int(last[1]) <= len(b'<a b=""/>') + 50_000 + 4_096,
                f"odd.epub: bn-xml printed an unexpected last line: {lines[3]!r}")
 
-        # A file that cannot be opened is a failure by itself.
+        # A document that bn-xml cannot open is a failure, even if no other
+        # document fails.
         with zipfile.ZipFile(work / "packed.epub", "w", zipfile.ZIP_BZIP2) as archive:
             archive.writestr("packed.xhtml", good["short.xhtml"])
         result = subprocess.run([tool, "book", str(work / "packed.epub")], capture_output=True, check=False)
@@ -316,7 +325,7 @@ def main() -> int:
                result.stdout.endswith(b"; not opened: 1\n"),
                f"packed.epub: bn-xml exited with {result.returncode} and printed {result.stdout!r}")
 
-        # And an EPUB with a document in it that is not XML.
+        # An EPUB in which one document is not XML.
         with zipfile.ZipFile(work / "bad.epub", "w", zipfile.ZIP_DEFLATED) as archive:
             archive.writestr("good.xhtml", good["short.xhtml"])
             archive.writestr("bad.xhtml", bad["bad-cut-short.xhtml"])

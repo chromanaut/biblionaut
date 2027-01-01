@@ -1,22 +1,15 @@
 #!/usr/bin/env python3
-"""End-to-end check of tools/setup-idf.sh, run by CTest.
+"""Tests tools/setup-idf.sh. CTest runs it.
 
-tools/setup-idf.sh installs the pinned ESP-IDF: a release, and the commit
-that the release's tag named when the pin was made. This test downloads
-nothing. It gives git a repository that the test makes in place of
-ESP-IDF's, with a submodule, a tag of the pinned release's name and an
-install.sh that only records that it ran, and it runs a copy of the script
-in a folder of its own. It checks what the script promises:
+The script installs the pinned ESP-IDF: a release, and the commit that the
+release's tag named when the pin was made. The test downloads nothing. It writes
+a git repository that replaces ESP-IDF's, with a submodule, a tag named after
+the release, and an install.sh that only records that it ran. It then runs a
+copy of the script in a separate folder.
 
-  - when the release's tag names another commit than the pinned one, the
-    script fails, says both commits, runs nothing from the clone, and
-    leaves no ESP-IDF where tools/idf looks for one;
-  - when the tag names the pinned commit, the script puts that commit in
-    .esp/esp-idf with its submodules, and runs its install.sh for the
-    chips the firmwares are built for;
-  - an ESP-IDF that is already there at the pinned commit is installed
-    from again, and one at any other commit is refused and left as it is;
-  - what an interrupted run left behind does not get in the way.
+If the tag names another commit, the script must fail without running anything
+from the clone. It must also refuse an installed ESP-IDF at another commit, and
+leave it unchanged.
 
   setup_idf.py TOOLS_FOLDER WORK_DIR
 """
@@ -62,9 +55,9 @@ def main() -> int:
     if version is None or commit is None:
         return 1
 
-    # git reads nobody's settings, and takes the test's repository for
-    # ESP-IDF's. It may clone a submodule from a file, which it refuses by
-    # default.
+    # These settings make git ignore the user's configuration and use the test's
+    # repository in place of ESP-IDF's. They also let git clone a submodule from
+    # a file, which it refuses by default.
     upstream, part = work / "upstream", work / "part"
     settings = {
         f"url.file://{upstream}.insteadOf": URL,
@@ -95,13 +88,15 @@ def main() -> int:
     git(upstream, "add", "install.sh")
     git(upstream, "submodule", "--quiet", "add", f"file://{part}", "components/part")
     git(upstream, "commit", "--quiet", "-m", "A stand-in for ESP-IDF")
-    # An annotated tag, as ESP-IDF's releases have: the tag is not the commit.
+    # ESP-IDF's releases have annotated tags, whose own hash is not the
+    # commit's.
     git(upstream, "tag", "-a", version.group(1), "-m", "A release")
     made = git(upstream, "rev-parse", "HEAD")
 
     def root(name: str, pinned: str) -> Path:
-        """A folder that stands for a checkout, with the script in its
-        tools/, pinned to a commit."""
+        """Returns a new folder that represents a checkout, with the script in
+        its tools/, pinned to a commit.
+        """
         there = work / name
         (there / "tools").mkdir(parents=True)
         copy = there / "tools" / "setup-idf.sh"
@@ -118,7 +113,8 @@ def main() -> int:
         except OSError:
             return []
 
-    # The script as it is: the tag in the test's repository names another commit than its pin.
+    # The unchanged script: the tag in the test's repository names another
+    # commit than the script's pin.
     moved = root("moved", commit.group(1))
     done = run(moved)
     check(done.returncode != 0, "the script fails when the release's tag names another commit than the pinned one")
@@ -127,7 +123,8 @@ def main() -> int:
           f"it leaves no ESP-IDF behind ({sorted(path.name for path in (moved / '.esp').iterdir())})")
     check(installed(moved) == [], "it runs nothing from the clone")
 
-    # Pinned to the commit that the tag names, with what an interrupted run left.
+    # Pinned to the commit that the tag names, with files that an interrupted
+    # run left.
     pinned = root("pinned", made)
     (pinned / ".esp" / "esp-idf.arriving").mkdir(parents=True)
     (pinned / ".esp" / "esp-idf.arriving" / "half").write_text("half a clone\n")
@@ -144,7 +141,7 @@ def main() -> int:
     check(done.returncode == 0 and "already cloned" in done.stdout, f"a second run finds the ESP-IDF that is there ({done.returncode})")
     check(installed(pinned) == ["esp32c3,esp32s3,esp32s31"] * 2, f"and installs from it again ({installed(pinned)})")
 
-    # An ESP-IDF that is there at another commit than the pinned one.
+    # An installed ESP-IDF at another commit than the pinned commit.
     (pinned / "tools" / "setup-idf.sh").write_text(text)
     done = run(pinned)
     check(done.returncode != 0 and made in done.stderr and commit.group(1) in done.stderr,

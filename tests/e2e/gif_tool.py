@@ -1,35 +1,17 @@
 #!/usr/bin/env python3
-"""End-to-end check of bn-gif, and through it of the GIF reader, run by CTest.
+"""Tests bn-gif, and with it the GIF reader. CTest runs it.
 
-This test compares bn-gif with an independent Python decoder of the same
-pictures that shares none of its code (reference/gif.py).
+This script compares bn-gif with a second GIF decoder in Python
+(reference/gif.py), which shares no code with bn-gif. Both must report the same
+status, checksum, header, and rows for every picture, whether bn-gif receives
+the file whole or in small pieces.
 
-The test's own encoder generates random pictures: of every code size, with a
-global color table, a local one or none, a color that marks transparent
-pixels ("none"), extensions for the decoder to skip, an image that fills the
-screen or lies anywhere on it or past it, clear codes where encoders put
-them and elsewhere, a code table left full, no end code, and data in blocks
-of every length. For each:
-
-  - `bn-gif read` must report what the Python decoder reports: how decoding
-    ended, the checksum of the gray output, the header, the rows, the room
-    that the rows need, and the extensions skipped; given the file in pieces
-    of one byte or of seven, it must report the same;
-  - `bn-gif read --out` must write the rows as the Python decoder has them;
-  - `bn-gif header` must read the header, and nothing beyond it.
-
-Then the same pictures damaged: cut short anywhere, with a byte changed,
-with the image marked interlaced, with a code size that GIF does not have,
-and with codes that cannot occur. bn-gif must end each as the Python decoder
-does, with the same rows.
-
-The test also reads an EPUB-like ZIP file of pictures with `bn-gif book`,
-and scales some of the pictures up and down through the firmware's scaler,
-with every new pixel within one gray level of the PNG test's computation in
-real numbers.
-
-tools/check-books.py also compares bn-gif with this Python decoder on real
-books (read_gif).
+The script's own encoder writes random pictures with many variations that GIF
+allows, such as local color tables, extensions, images that lie partly outside
+the screen, and clear codes in unusual positions. The script also damages
+pictures, reads a ZIP file of pictures with `bn-gif book`, and compares the
+firmware's scaler with a computation in real numbers. tools/check-books.py
+compares bn-gif with the same decoder on real books.
 
 usage: gif_tool.py BN_GIF WORK_DIR
 """
@@ -45,7 +27,7 @@ import zipfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-sys.dont_write_bytecode = True  # Or Python leaves compiled copies of the tests' scripts beside them.
+sys.dont_write_bytecode = True  # Keeps Python from writing compiled copies of the tests' modules.
 
 import png_tool  # noqa: E402
 from reference.gif import MOST_CODES, Reading, read_gif  # noqa: E402
@@ -54,7 +36,9 @@ from support import Failure, expect  # noqa: E402
 # ---- Generated pictures, and damaged ones ----
 
 def lzw(indices: bytes, size: int, rng: random.Random) -> bytes:
-    """GIF's LZW, with clear codes and the end code where `rng` chooses to put them or leave them out."""
+    """Returns `indices` compressed with GIF's LZW. `rng` chooses where the
+    clear codes are, and whether there is an end code.
+    """
     clear_first = rng.random() < 0.9
     clear_when_full = rng.random() < 0.7
     clear_after = rng.choice((0, 0, 0, 1, 2, 5, 50, 1000))
@@ -107,7 +91,9 @@ def lzw(indices: bytes, size: int, rng: random.Random) -> bytes:
 
 
 def blocks(data: bytes, rng: random.Random) -> bytes:
-    """`data` in blocks of lengths `rng` chooses, and the block of nothing that ends them."""
+    """Returns `data` in blocks of random lengths, with the empty block that
+    ends them.
+    """
     out = bytearray()
     at = 0
     most = rng.choice((1, 2, 7, 64, 200, 255, 255))
@@ -181,7 +167,9 @@ def made_up(rng: random.Random) -> bytes:
 
 
 def spoiled(rng: random.Random, data: bytes) -> bytes:
-    """`data` damaged in one way. The screen's size stays as it is, so that no decoder has to produce gigabytes."""
+    """Returns `data` with one kind of damage. The screen's size stays the same,
+    so that no decoder has to write gigabytes.
+    """
     way = rng.randrange(6)
     if way == 0:
         return data[:rng.randint(0, len(data) - 1)]
@@ -199,14 +187,16 @@ def spoiled(rng: random.Random, data: bytes) -> bytes:
     code_size = image + 10 + ((6 << (data[image + 9] & 7)) if data[image + 9] & 0x80 else 0)
     if way == 4:
         return data[:code_size] + bytes([rng.choice((0, 1, 9, 12, 255))]) + data[code_size + 1:]
-    # Codes at random in place of the image's.
+    # Replaces the image's codes with random ones.
     size = data[code_size]
     noise = rng.randbytes(rng.randint(1, 300))
     return data[:code_size + 1] + bytes([min(255, len(noise))]) + noise[:255] + b"\x00\x3b"
 
 
 def image_at(data: bytes) -> int | None:
-    """Where the first image's descriptor begins, walking through the blocks before it as a decoder does."""
+    """Returns the offset of the first image's descriptor, or None. Skips the
+    blocks before the image as a decoder does.
+    """
     pos = 13 + ((6 << (data[10] & 7)) if data[10] & 0x80 else 0)
     while pos < len(data):
         if data[pos] == 0x2C:
@@ -332,13 +322,13 @@ def main() -> int:
             if seed % 5 == 0:
                 check_header(tool, work, f"spoiled{seed}", data)
             endings[reading.status] = endings.get(reading.status, 0) + 1
-        # Less room for its row than the picture needs.
+        # --rows gives the reader less memory for its rows than the picture
+        # needs.
         expected = read_gif(good[0])
         result = run(tool, "read", str(work / "made0.gif"), "--rows", str(expected.room - 1))
         wanted = read_gif(good[0], room=expected.room - 1).line()
         expect(result.stdout.decode().strip() == wanted, f"rows: bn-gif prints {result.stdout!r}, expected {wanted!r}")
         books = check_book(tool, work, good[:30] + [spoiled(random.Random(7), good[3]), b"not a picture"])
-        # Scaled: smaller, larger, and both at once.
         scaled = 0
         for seed in range(0, 300, 7):
             if read_gif(good[seed]).status != "ok":

@@ -1,19 +1,10 @@
 #!/usr/bin/env python3
-"""End-to-end check of tools/check-sdkconfig.py, run by CTest.
+"""Tests tools/check-sdkconfig.py. CTest runs it.
 
-tools/check-sdkconfig.py stops a firmware build whose ESP-IDF settings
-(sdkconfig) differ from what its defaults files set. This test passes it
-files that the test writes in the form that ESP-IDF writes them, and checks
-what the tool promises:
-
-  - settings that agree pass, and so do settings the defaults do not name;
-  - a setting that the defaults name and that sdkconfig sets differently,
-    or does not have, fails, and the tool names it with the file that set
-    it; `n` is `# CONFIG_X is not set` in sdkconfig, and a setting that is
-    not set where the defaults say y fails;
-  - where two defaults files name a setting, the last file's value wins;
-  - a sdkconfig written by another version of ESP-IDF, or one that does not
-    say which version wrote it, fails.
+tools/check-sdkconfig.py stops a firmware build if its ESP-IDF settings
+(sdkconfig) differ from the values in its defaults files, or if another version
+of ESP-IDF wrote them. This script writes both kinds of file in ESP-IDF's
+format, and passes them to the tool.
 
   check_sdkconfig.py TOOLS_FOLDER WORK_FOLDER
 """
@@ -36,13 +27,15 @@ CONFIG_FATFS_FS_LOCK=8
 CONFIG_PM_ENABLE=n
 """
 
-# A second defaults file, like sdkconfig.power: its values win.
+# A second defaults file, such as sdkconfig.power. Its values override those of
+# the first file.
 MORE = """\
 CONFIG_PM_ENABLE=y
 CONFIG_FREERTOS_IDLE_TIME_BEFORE_SLEEP=2
 """
 
-# A sdkconfig as ESP-IDF 6.1.1 writes it from DEFAULTS alone.
+# An sdkconfig that agrees with DEFAULTS, in the form in which ESP-IDF 6.1.1
+# writes it. DEFAULTS does not name its last setting.
 AGREES = """\
 #
 # Automatically generated file. DO NOT EDIT.

@@ -1,24 +1,23 @@
-# Host tests: unit tests, end-to-end tests and the fuzz targets.
+# Host tests: unit tests, end-to-end tests, and the fuzz targets.
 
-# The options the sanitizer runtime receives when a test runs. The heap
-# tests request impossible sizes on purpose; without this option the runtime
+# The options that the tests pass to the sanitizer runtime. The heap tests
+# request impossible sizes on purpose, and without this option the runtime
 # aborts instead of letting malloc return null.
 set(bn_test_asan_options "allocator_may_return_null=1")
 
-# zlib, which the tests use, as does bn-font (tools/font): the tests check
-# the inflater's output against it, and make their ZIP files with it. On
-# Windows it is the copy that third_party/zlib fetches.
+# zlib, which the tests and bn-font (tools/font) use. The tests compare the
+# inflater's output with zlib's, and make their ZIP files with it. On Windows,
+# it is the copy that third_party/zlib downloads.
 if(NOT TARGET ZLIB::ZLIB)
   find_package(ZLIB REQUIRED)
 endif()
 if(BN_FUZZ AND APPLE AND ZLIB_INCLUDE_DIRS MATCHES "\\.sdk/usr/include$")
-  # CMake found zlib's header in a macOS SDK, and LLVM's clang may be using
-  # a different SDK. Each SDK has the header, and the compiler searches its
-  # own without help. If the compile line named the other SDK's directory,
-  # that SDK's C headers would come ahead of the C++ library's headers, and
-  # the C++ library would then fail to compile. So this tells CMake that the
-  # compiler already searches that directory, which keeps the directory off
-  # the compile line.
+  # CMake found zlib's header in a macOS SDK, and LLVM's clang may use a
+  # different SDK. If the compile line named the first SDK's directory, that
+  # SDK's C headers would come before the C++ library's headers, and the C++
+  # library would not compile. So these lines tell CMake that the compiler
+  # already searches that directory, and CMake then leaves it off the compile
+  # line. The compiler finds zlib's header in its own SDK.
   list(APPEND CMAKE_C_IMPLICIT_INCLUDE_DIRECTORIES ${ZLIB_INCLUDE_DIRS})
   list(APPEND CMAKE_CXX_IMPLICIT_INCLUDE_DIRECTORIES ${ZLIB_INCLUDE_DIRS})
 endif()
@@ -29,7 +28,7 @@ if(BN_FUZZ)
   return()
 endif()
 
-# GoogleTest's release, which the build downloads when it is configured
+# GoogleTest's release, which the build downloads at configure time
 # (cmake/BnDownload.cmake) and checks against the hash.
 include(BnDownload)
 include(FetchContent)
@@ -53,8 +52,8 @@ FetchContent_MakeAvailable(googletest)
 set(CMAKE_CXX_CLANG_TIDY "${_bn_clang_tidy}")
 include(GoogleTest)
 
-# One executable per part, linked against that part only, so a test cannot
-# reach further than the code it tests.
+# One program for each part, linked with that part only, so a test cannot use
+# code above the part that it tests.
 function(bn_add_unit_test name)
   cmake_parse_arguments(arg "" "" "SOURCES;LIBS;LABELS" ${ARGN})
   add_executable(${name} ${arg_SOURCES})
@@ -62,8 +61,8 @@ function(bn_add_unit_test name)
   target_link_libraries(${name} PRIVATE ${arg_LIBS} bn_core_runtime bn_options GTest::gtest_main)
   if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
     # When GCC 15 optimizes a test that fills a vector and then resizes it, it
-    # can report, wrongly, that the vector's own code writes past the end of
-    # the memory. AddressSanitizer finds any real write past an end when the
+    # can wrongly report that the vector's own code writes past the end of the
+    # memory. AddressSanitizer finds any real write past an end when the
     # sanitizer build runs the same tests.
     target_compile_options(${name} PRIVATE -Wno-array-bounds -Wno-stringop-overflow)
   endif()
@@ -106,7 +105,7 @@ bn_add_unit_test(core_tests
     unit/core/wall_clock_test.cpp
   LIBS bn_core)
 
-# The inflater is checked against zlib.
+# The tests compare the inflater with zlib.
 target_link_libraries(core_tests PRIVATE ZLIB::ZLIB)
 
 bn_add_unit_test(draw_tests
@@ -190,26 +189,26 @@ bn_add_unit_test(epub_tests
     unit/epub/zip_test.cpp
   LIBS bn_epub bn_unicode)
 target_link_libraries(epub_tests PRIVATE ZLIB::ZLIB)
-# Unicode's own tests of normalization, against which the tests check the
-# composer (third_party/unicode).
+# Unicode's own tests of normalization, which the tests run on the composer
+# (third_party/unicode).
 target_compile_definitions(epub_tests
   PRIVATE "BN_TEST_NORMALIZATION_FILE=\"$<TARGET_PROPERTY:bn_unicode,BN_NORMALIZATION_TEST>\"")
-# The files that Unicode's case mappings are made from, against which the
-# tests check the case tables (third_party/unicode).
+# The files that Unicode's case mappings come from, with which the tests check
+# the case tables (third_party/unicode).
 target_compile_definitions(epub_tests
   PRIVATE "BN_TEST_UNICODE_DATA_FILE=\"$<TARGET_PROPERTY:bn_unicode,BN_UNICODE_DATA>\""
           "BN_TEST_SPECIAL_CASING_FILE=\"$<TARGET_PROPERTY:bn_unicode,BN_SPECIAL_CASING>\"")
 
-# The tests pass paragraphs that they make up to the line breaker, and check
-# it against trying every way of breaking them. They pass tables that they
-# write themselves to the hyphenator, and check it against applying every
-# pattern at every position in a word. They pass runs of lines that they
-# make up to the page chooser, and check it against adding up the lines'
-# heights over the whole run. They check the American English table that
-# the build generates against the file it was generated from, and against
-# words whose breaks TeX reports. The measure in the faces of a fonts image
-# (FaceMeasure) and the code that assigns faces to a book's blocks and runs
-# (FaceSetting) receive images that the tests write.
+# These tests compare three pieces with simpler code. They compare the line
+# breaker with a search of every way to break a paragraph, and the hyphenator
+# with a search that applies every pattern at every position in a word. They
+# compare the page chooser with sums of the lines' heights over the whole run of
+# lines. The tests make up the paragraphs, the tables, and the lines.
+#
+# They also check the American English table that the build generates, against
+# the file it comes from and against words whose breaks TeX reports. The tests
+# write the fonts images for FaceMeasure, which measures text in the faces of an
+# image, and for FaceSetting, which assigns faces to a book's blocks and runs.
 bn_add_unit_test(layout_tests
   SOURCES
     unit/layout/american_english_test.cpp
@@ -288,12 +287,11 @@ bn_add_unit_test(hw_tests
   LIBS bn_hw)
 
 # The panel drivers that switch a panel's high voltages, the power ports and
-# front lights of the boards that sleep lightly, and the Eegoread A4's input,
-# each compiled as the firmware compiles it, over stand-ins for the parts of
-# ESP-IDF that it calls (support/panel_idf/idf_model.h). They are
-# a program of their own because the stand-ins define functions that the
-# desktop port defines as well. No firmware is built with MSVC, so these
-# drivers are not either.
+# front lights of the boards that sleep lightly, and the Eegoread A4's input.
+# The tests compile each as the firmware does, with stand-ins for the parts of
+# ESP-IDF that it calls (support/panel_idf/idf_model.h). They are a separate
+# program because the stand-ins define functions that the desktop port also
+# defines. MSVC builds no firmware, so it does not build these drivers.
 if(NOT MSVC)
   bn_add_unit_test(panel_tests
     SOURCES
@@ -356,20 +354,20 @@ if(NOT MSVC)
     LIBS bn_core)
   target_include_directories(panel_tests PRIVATE ${PROJECT_SOURCE_DIR}/hw ${PROJECT_SOURCE_DIR}/hw/include)
   target_include_directories(panel_tests SYSTEM PRIVATE support/panel_idf)
-  # A board looks for its parts once, and the tests are in one board after
-  # another, so most of them stand in for kPaperS3Board
-  # (unit/hw/panel_power_order_test.cpp).
+  # A firmware looks for its board's parts once, but these tests run on one
+  # board after another. So most of them provide their own kPaperS3Board, and
+  # the real one has another name here (unit/hw/panel_power_order_test.cpp).
   set_source_files_properties(${PROJECT_SOURCE_DIR}/hw/papers3/board.cpp PROPERTIES
     COMPILE_DEFINITIONS kPaperS3Board=kBuiltPaperS3Board)
 endif()
 
-# The inputs of the T5, the PaperS3 and the Metalio E-Ink 4 Plus, that last
-# board's power port, and how the Metalio E-Ink 4 finds its board and sets its
-# expander as it starts, each compiled as the firmware compiles it, over
-# stand-ins for the parts of ESP-IDF that it calls and a model of the board
-# (support/port_idf/port_model.h). They are a program of their own because the
-# stand-ins define functions that the desktop port defines as well. No
-# firmware is built with MSVC, so these are not either.
+# The inputs of the T5, the PaperS3, and the Metalio E-Ink 4 Plus, the power
+# port of the Metalio E-Ink 4 Plus, and the code with which the Metalio E-Ink 4
+# finds its board and sets its expander at startup. The tests compile each as
+# the firmware does, with a model of the board and stand-ins for the parts of
+# ESP-IDF that it calls (support/port_idf/port_model.h). They are a separate
+# program because the stand-ins define functions that the desktop port also
+# defines. MSVC builds no firmware, so it does not build these files.
 if(NOT MSVC)
   bn_add_unit_test(port_tests
     SOURCES
@@ -407,9 +405,9 @@ if(NOT MSVC)
   endforeach()
 endif()
 
-# The tests that start threads, each a test of something two tasks share.
-# Every build runs them; the threads preset builds and runs them alone,
-# with ThreadSanitizer watching (docs/checks.md).
+# The tests that start threads. Each tests something that two tasks share. Every
+# build runs them, and the threads preset builds and runs them alone, with
+# ThreadSanitizer (docs/checks.md).
 bn_add_unit_test(thread_tests
   SOURCES
     unit/checks/timed_input_threads_test.cpp
@@ -428,13 +426,13 @@ bn_add_unit_test(thread_tests
     unit/hw/touch_gate_test.cpp
   LIBS bn_hw bn_draw bn_epub ZLIB::ZLIB
   LABELS threads)
-# The checks' scripted input, without the rest of the checks: the threads
-# preset then builds neither them nor the reader.
+# These tests use the checks' scripted input without the rest of the checks, so
+# that the threads preset builds neither the checks nor the reader.
 target_include_directories(thread_tests PRIVATE ${PROJECT_SOURCE_DIR}/checks/include ${PROJECT_SOURCE_DIR}/hw)
 target_include_directories(hw_tests PRIVATE ${PROJECT_SOURCE_DIR}/hw)
-# The SSD1677's driver calls ESP-IDF. Its test compiles it with stand-ins for
-# ESP-IDF's headers, against a simulated controller. No firmware is built with
-# MSVC, so the driver need not compile with it.
+# The test of the SSD1677's driver compiles the driver with stand-ins for
+# ESP-IDF's headers, and runs it on a simulated controller. MSVC builds no
+# firmware, so it does not build the driver.
 if(NOT MSVC)
   target_sources(hw_tests PRIVATE
     unit/hw/ssd1677_test.cpp
@@ -465,7 +463,8 @@ bn_add_unit_test(ui_tests
 # built-in hyphenation table.
 target_link_libraries(ui_tests PRIVATE bn_hyph_en_us)
 
-# Keep the failure local to one viewer and out of firmware builds.
+# Lets a test make one viewer fail to allocate or restore its page memory
+# (reader/page_memory.h). No firmware defines this.
 target_compile_definitions(bn_books PUBLIC BN_TEST_PAGE_RESTORE)
 # The tests of the six parts of the application: books, settings, library,
 # reader, trials, and app.
@@ -544,20 +543,22 @@ bn_add_unit_test(reader_tests
 # about_test.cpp compares the About list with THIRD_PARTY.md.
 set_source_files_properties(unit/reader/about_test.cpp PROPERTIES
   COMPILE_DEFINITIONS "BN_TEST_THIRD_PARTY=\"${PROJECT_SOURCE_DIR}/THIRD_PARTY.md\"")
-# license_texts_test.cpp compares the texts compiled in with the kept files.
+# license_texts_test.cpp compares the license texts compiled into the
+# application with the files that they come from.
 set_source_files_properties(unit/reader/license_texts_test.cpp PROPERTIES
   COMPILE_DEFINITIONS "BN_TEST_LICENSE_TEXTS=\"${PROJECT_SOURCE_DIR}/third_party/licenses/about\"")
-# The screens' tests show what they draw through the hardware layer's panel
-# of two planes (hw::PlanePanel), over the fake controller; bn_app does
-# not link the hardware layer, so the tests link it themselves. The test of
-# the services that the entry points pass the application includes the
-# header that the entry points share (app/include), and needs the hardware
-# layer too. The tests also use draw, epub and layout directly, all of which
-# bn_app passes on: the pattern viewer's tests compare what reaches the
-# panel with the picture from draw, and the book viewer's tests use epub's
-# writers of a bundle and of a chapter's segment. The tests that make a ZIP
-# file or a PNG, and the settings file's tests, use zlib. The tests of a
-# screen's text break words with the built-in hyphenation table.
+# The screens' tests show what they draw through the hardware layer's panel of
+# two planes (hw::PlanePanel), over the fake controller. The test of the
+# services that the entry points pass to the application includes the entry
+# points' shared header (app/include), and also needs the hardware layer. bn_app
+# does not link that layer, so the tests link it themselves.
+#
+# The tests also use draw, epub, and layout directly, which bn_app passes on.
+# The pattern viewer's tests compare what reaches the panel with the image from
+# draw, and the book viewer's tests use epub's writers of a bundle and of a
+# chapter's segment. The settings file's tests, and the tests that make a ZIP
+# file or a PNG, use zlib. The tests of a screen's text break words with the
+# built-in hyphenation table.
 target_include_directories(reader_tests PRIVATE ${PROJECT_SOURCE_DIR}/app/include)
 
 target_link_libraries(reader_tests PRIVATE ZLIB::ZLIB bn_hyph_en_us)
@@ -574,14 +575,15 @@ bn_add_unit_test(checks_tests
     unit/checks/storage_check_test.cpp
     unit/checks/timed_input_test.cpp
   LIBS bn_checks bn_hw)
-# The tests of the checks' setup run each check in the application, over the
-# fixture that the application's own tests use (support/app_fixture.h),
-# whose panel is the hardware layer's. The tests also use epub, layout and
-# the built-in hyphenation tables directly, all of which bn_checks passes
-# on: the book check's tests use epub's ZIP reader, the layout check's tests
-# lay out the text a second time with layout's paragraph setter, and the
-# pages check's tests pass it tables in the form of the built-in tables. The
-# book check's tests make their ZIP files with zlib.
+# The tests of the checks' setup run each check in the application, with the
+# fixture that the application's own tests use (support/app_fixture.h), whose
+# panel is the hardware layer's.
+#
+# The tests also use epub, layout, and the built-in hyphenation tables directly,
+# which bn_checks passes on. The book check's tests use epub's ZIP reader, and
+# make their ZIP files with zlib. The layout check's tests lay out the text a
+# second time with layout's paragraph setter. The pages check's tests pass it
+# tables in the form of the built-in tables.
 target_link_libraries(checks_tests PRIVATE ZLIB::ZLIB)
 
 bn_add_unit_test(tools_tests
@@ -592,19 +594,18 @@ bn_add_unit_test(tools_tests
   LIBS bn_hyphen_tool bn_trace_tool bn_host_files)
 # The tests include the tools' shared headers as "support/<file>.h".
 target_include_directories(tools_tests PRIVATE ${PROJECT_SOURCE_DIR}/tools)
-# In a build that has the font builder (BN_FONT_TOOL), the tests try it on a
-# real font: Courier Prime, which the build downloads for the tests and
-# nothing else. They also try a fallback that draws from two files, Courier
-# Prime and Noto Sans, one of the three Noto files that a build with tests
-# downloads (third_party/fonts).
+# In a build that has the font builder (BN_FONT_TOOL), the tests run it on a
+# real font, Courier Prime, which the build downloads only for the tests. They
+# also build a fallback face from two files: Courier Prime, and Noto Sans, one
+# of the three Noto files that a build with tests downloads (third_party/fonts).
 if(BN_FONT_TOOL)
   add_subdirectory(${PROJECT_SOURCE_DIR}/third_party/courier-prime ${CMAKE_BINARY_DIR}/third_party/courier-prime)
   target_sources(tools_tests PRIVATE unit/tools/font_kerning_test.cpp unit/tools/font_ligatures_test.cpp
                                      unit/tools/font_small_capitals_test.cpp unit/tools/font_size_metrics_test.cpp
                                      unit/tools/font_resident_face_test.cpp unit/tools/font_stems_test.cpp
                                      unit/tools/font_tool_test.cpp)
-  # The tests check with zlib what bn-font compresses pictures to, and load
-  # glyphs with FreeType to compare the stem alignment with a second one.
+  # The tests use zlib to check the bitmaps that bn-font compresses, and
+  # FreeType to load glyphs and align their stems a second way.
   target_link_libraries(tools_tests PRIVATE bn_font_tool freetype ZLIB::ZLIB)
   target_compile_definitions(tools_tests PRIVATE "BN_COURIER_PRIME_DIR=\"${BN_COURIER_PRIME_DIR}\"")
   add_dependencies(tools_tests bn_font_files_tests bn-paragraph-sample)
@@ -649,7 +650,8 @@ if(BN_FONT_TOOL)
     DEPENDS bn-reader-book VERBATIM)
   add_custom_target(reader-book DEPENDS "${bn_reader_book}" "${bn_runtime_book}" "${bn_mixed_book}" "${bn_control_book}"
     "${bn_sizes_book}" "${bn_range_book}" "${bn_menu_book}" "${bn_runs_book}" "${bn_styles_book}" "${bn_symbols_book}" "${bn_edges_book}" "${bn_scaled_book}" "${bn_pictures_book}" "${bn_handles_book}")
-  # Use the same builder as fonts with only a few installed letters.
+  # A small fonts partition, which the builder of the `fonts` target makes with
+  # only a few letters.
   set(bn_test_pack "${CMAKE_BINARY_DIR}/builtin-test.bin")
   set(bn_test_preset "${CMAKE_CURRENT_SOURCE_DIR}/builtin.preset")
   set(bn_test_files "${BN_FONTS_DIR}/noto/NotoSerif-Regular.ttf" "${BN_FONTS_DIR}/noto/NotoSans-Regular.ttf"
@@ -683,7 +685,8 @@ if(BN_FONT_TOOL)
       "${BN_FONTS_DIR}/noto/NotoSansMono-Bold.ttf" "${BN_FONTS_DIR}/barlow/Barlow-Regular.ttf"
     VERBATIM)
   add_custom_target(test-font-pack DEPENDS "${bn_edges_image}" "${bn_test_pack}" "${bn_scaled_image}")
-  # Exercise the real viewer with the runtime font tools only in this test.
+  # These tests run the real viewer with the runtime font tools, which no other
+  # test links.
   bn_add_unit_test(font_reader_tests
     SOURCES unit/tools/font_reader_test.cpp unit/tools/builtin_face_test.cpp
     LIBS bn_app bn_hw bn_font_tool bn_font_trials freetype ZLIB::ZLIB bn_hyph_en_us)
@@ -723,7 +726,8 @@ if(BN_FONT_TOOL)
       -DPARTITION_BYTES=0xe00000 -DREQUIRE_BUILTINS=ON -P "${PROJECT_SOURCE_DIR}/app/firmware/fonts_image.cmake")
   endforeach()
   set_tests_properties(e2e.RuntimeImage.installed.bnfn PROPERTIES WILL_FAIL TRUE)
-  # Comparing with the desktop raster faces also requires raster-fonts at run time.
+  # This program also compares the faces with the desktop's raster faces, so
+  # build raster-fonts before you run that comparison.
   if(BN_FONTS STREQUAL "noto" AND BN_FONTS_MONO STREQUAL "courier-prime")
     add_executable(bn-reader-coverage reader_coverage.cpp reader_eligibility.cpp)
     target_include_directories(bn-reader-coverage PRIVATE support)
@@ -737,27 +741,28 @@ if(BN_FONT_TOOL)
       target_compile_definitions(bn-reader-coverage PRIVATE BN_TEST_BOOK_FONTS=1)
     endif()
     add_dependencies(bn-reader-coverage reader-plan builtin-fonts)
-    # Exercise the production pack on both memory budgets, without the
-    # cost of thousands of page turns in every sanitizer configuration.
+    # Run the real fonts partition with both memory budgets, in optimized builds
+    # only: the thousands of page turns would take too long with the sanitizers.
     if(CMAKE_BUILD_TYPE MATCHES "^(Release|RelWithDebInfo)$")
       add_test(NAME RuntimeCoverage.TurnsAndResumesWithFileFaces
         COMMAND bn-reader-coverage --gtest_filter=RuntimeCoverage.TurnsAndResumesWithFileFaces)
       set_tests_properties(RuntimeCoverage.TurnsAndResumesWithFileFaces PROPERTIES TIMEOUT 300)
     endif()
   endif()
-  # Compare the three X4 preparation paths before embedding their results.
+  # Measures a sample in the three ways that the X4's paragraph check does, and
+  # writes the check's input only if their results agree.
   add_test(NAME e2e.FontParagraph
     COMMAND bn-paragraph-sample "${BN_FONTS_DIR}/noto/NotoSans-Regular.ttf" "${CMAKE_CURRENT_BINARY_DIR}/paragraph.bin")
   set_tests_properties(e2e.FontParagraph PROPERTIES ENVIRONMENT "ASAN_OPTIONS=${bn_test_asan_options}")
   target_compile_definitions(tools_tests PRIVATE "BN_TEST_NOTO_DIR=\"${BN_FONTS_DIR}/noto\"")
-  # The tests also read the repository's own presets, each with either
-  # monospace face.
+  # The tests also read the repository's own presets, each with both monospace
+  # faces.
   target_compile_definitions(tools_tests PRIVATE
     "BN_FONT_PRESETS_DIR=\"${PROJECT_SOURCE_DIR}/tools/font/presets\"")
 endif()
 
-# The whole diagnostic path on the desktop: application -> capture file ->
-# bn-trace -> timeline.
+# The whole diagnostic path on the desktop: the application, its capture file,
+# bn-trace, and the timeline.
 add_test(
   NAME e2e.TraceRoundTrip
   COMMAND ${CMAKE_COMMAND}
@@ -766,8 +771,8 @@ add_test(
     -DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}
     -P ${CMAKE_CURRENT_SOURCE_DIR}/e2e/trace_roundtrip.cmake)
 
-# The application, the simulated panel and the scripted buttons together,
-# through a switch-off of the panel's drive voltages.
+# Runs the application with the simulated panel and the scripted buttons while
+# the panel's drive voltages switch off.
 add_test(
   NAME e2e.PanelSwitchOff
   COMMAND ${CMAKE_COMMAND}
@@ -776,8 +781,8 @@ add_test(
     -DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}
     -P ${CMAKE_CURRENT_SOURCE_DIR}/e2e/panel_switch_off.cmake)
 
-# The same on the X3, whose panel copies its planes and does not restore
-# them at a switch-off.
+# The same test on the X3. Its controller copies its planes, and does not
+# restore them when the voltages switch off.
 add_test(
   NAME e2e.PanelSwitchOffX3
   COMMAND ${CMAKE_COMMAND}
@@ -787,7 +792,7 @@ add_test(
     -DDEVICE=x3
     -P ${CMAKE_CURRENT_SOURCE_DIR}/e2e/panel_switch_off.cmake)
 
-# Check page turns, the swipe menu and a redraw on each touch panel.
+# Tests page turns, the swipe menu, and a redraw on each touch panel.
 function(add_touch_test name device png_size)
   add_test(
     NAME e2e.${name}Touch
@@ -799,13 +804,13 @@ function(add_touch_test name device png_size)
       -DPNG_SIZE=${png_size}
       -P ${CMAKE_CURRENT_SOURCE_DIR}/e2e/panel_touch.cmake)
 endfunction()
-# Width and height as two big-endian integers in the PNG header.
+# The width and the height, as two big-endian integers in the PNG header.
 add_touch_test(T5 t5 000003c00000021c)  # 960 by 540
 add_touch_test(A4 a4 0000030000000228)  # 768 by 552
 add_touch_test(A4Lite a4lite 0000030000000228)
 add_touch_test(Metalio4 metalio4 00000320000001e0)  # 800 by 480
 
-# The Power button on the desktop: the device goes to sleep, and wakes into
+# Tests the Power button on the desktop: the device goes to sleep, and wakes in
 # a new run.
 add_test(
   NAME e2e.PowerSleep
@@ -815,9 +820,9 @@ add_test(
     -DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}
     -P ${CMAKE_CURRENT_SOURCE_DIR}/e2e/power_sleep.cmake)
 
-# The application with its window, on SDL's dummy video driver, against the
-# same application without a window: the same scripted presses must put the
-# same pictures on the panel. Only a build with a window has this test.
+# Compares the application with its window, on SDL's dummy video driver, with
+# the application without a window: the same scripted presses must put the same
+# images on the panel. Only a build with a window has this test.
 if(BN_DESKTOP_WINDOW)
   add_test(
     NAME e2e.Window
@@ -834,15 +839,15 @@ if(Python3_Interpreter_FOUND AND TARGET font_reader_tests)
     COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/e2e/reading_fonts.py"
             $<TARGET_FILE:bn-builtin-pack> "${BN_FONTS_DIR}" "${CMAKE_BINARY_DIR}/builtin" "${CMAKE_COMMAND}")
 endif()
-# The scripts for the device and the heavy checks, which run on macOS and
-# Linux: bn-symbolize runs ESP-IDF's tools, tools/queued makes those checks
-# take turns with a computer's processors, tools/device-port finds a device
-# where macOS and Linux list devices, and tools/measure-size.py and
+# The tests of the scripts for the device and for the heavy checks, which run on
+# macOS and Linux. bn-symbolize runs ESP-IDF's tools. tools/queued makes the
+# heavy checks take turns with a computer's processors. tools/device-port finds
+# a device where macOS and Linux list devices. tools/measure-size.py and
 # tools/check-firmware-symbols.sh run programs of the firmware's compiler. On
-# Windows, developers run all of them in WSL, where they build the firmware
-# (docs/building.md).
+# Windows, run all of them in WSL, where the firmware builds (docs/building.md).
 if(Python3_Interpreter_FOUND AND NOT WIN32)
-  # tools/bn-symbolize against a stand-in ELF archive and addr2line.
+  # Tests tools/bn-symbolize with a stand-in ELF archive and a stand-in
+  # addr2line.
   add_test(
     NAME e2e.Symbolize
     COMMAND ${CMAKE_COMMAND}
@@ -851,28 +856,28 @@ if(Python3_Interpreter_FOUND AND NOT WIN32)
       -DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}
       -P ${CMAKE_CURRENT_SOURCE_DIR}/e2e/symbolize.cmake)
 
-  # tools/queued, which makes the heavy checks take turns: the test starts
-  # jobs that end when it lets them, and checks that they run one at a time
-  # and in the order they arrived, and what happens to the queue when one is
-  # killed.
+  # Tests tools/queued, which makes the heavy checks take turns. The test starts
+  # jobs that run until it ends them. It checks that they run one at a time, in
+  # the order in which they arrived. It also kills a job, and checks what the
+  # queue does.
   add_test(
     NAME e2e.Queued
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/e2e/queued.py
       ${PROJECT_SOURCE_DIR}/tools/queued ${CMAKE_CURRENT_BINARY_DIR}/queued)
 
-  # What tools/fuzz.py decides before it fuzzes: the groups that the fuzz
-  # workflow fuzzes the targets in, which the workflow's own plan step
-  # prints, and how many processors a build uses inside a turn of
-  # tools/queued. The test gives it stand-ins for cmake, clang and the
-  # targets, and builds and fuzzes nothing.
+  # Tests what tools/fuzz.py decides before it fuzzes: the groups in which the
+  # fuzz workflow fuzzes the targets, as the workflow's plan step prints them,
+  # and how many processors a build uses inside a turn of tools/queued. The test
+  # has stand-ins for cmake, clang, and the targets, so it builds and fuzzes
+  # nothing.
   add_test(
     NAME e2e.FuzzTool
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/e2e/fuzz_tool.py
       ${PROJECT_SOURCE_DIR}/tools ${CMAKE_CURRENT_BINARY_DIR}/fuzz_tool)
 
-  # tools/setup-idf.sh, which installs the pinned ESP-IDF, given a repository
-  # that the test makes in place of ESP-IDF's: the test downloads nothing.
-  # It needs git, which a machine that builds the firmware has.
+  # Tests tools/setup-idf.sh, which installs the pinned ESP-IDF, with a
+  # repository that the test makes in place of ESP-IDF's, so the test downloads
+  # nothing. It needs git, which every machine that builds the firmware has.
   find_program(BN_GIT git)
   if(BN_GIT)
     add_test(
@@ -881,34 +886,34 @@ if(Python3_Interpreter_FOUND AND NOT WIN32)
         ${PROJECT_SOURCE_DIR}/tools ${CMAKE_CURRENT_BINARY_DIR}/setup_idf)
   endif()
 
-  # tools/device-port, which finds a device's serial port by its name, and
-  # the checks in tools/idf that use it to reject a command, given a registry
-  # of devices that the test writes, in macOS's form and Linux's. The test
-  # flashes nothing.
+  # Tests tools/device-port, which finds a device's serial port by the device's
+  # name, and the checks in tools/idf that use it to reject a command. The test
+  # writes a registry of devices in macOS's form and in Linux's, and flashes
+  # nothing.
   add_test(
     NAME e2e.DevicePort
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/e2e/device_port.py
       ${PROJECT_SOURCE_DIR}/tools ${CMAKE_CURRENT_BINARY_DIR}/device_port)
 
-  # tools/measure-size.py, which measures a class or a source file's code
-  # with a firmware build's compiler, in a project that the test writes with
-  # stand-ins for the compiler, nm and readelf.
+  # Tests tools/measure-size.py, which measures a class or a source file's code
+  # with the compiler of a firmware build. The test writes a project with
+  # stand-ins for the compiler, nm, and readelf.
   add_test(
     NAME e2e.MeasureSize
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/e2e/measure_size.py
       ${PROJECT_SOURCE_DIR}/tools ${CMAKE_CURRENT_BINARY_DIR}/measure_size)
 
-  # tools/check-firmware-tidy.py, which runs clang-tidy on what a firmware
-  # build compiles, in a project that the test writes with stand-ins for the
-  # compiler and clang-tidy.
+  # Tests tools/check-firmware-tidy.py, which runs clang-tidy on what a firmware
+  # build compiles. The test writes a project with stand-ins for the compiler
+  # and clang-tidy.
   add_test(
     NAME e2e.CheckFirmwareTidy
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/e2e/check_firmware_tidy.py
       ${PROJECT_SOURCE_DIR}/tools ${CMAKE_CURRENT_BINARY_DIR}/check_firmware_tidy)
 
-  # tools/check-firmware-symbols.sh, which fails a firmware build whose
-  # portable parts call something that can throw, on builds that the test
-  # writes, with a stand-in for nm.
+  # Tests tools/check-firmware-symbols.sh, which fails a firmware build whose
+  # portable parts call something that can throw. The test writes the builds,
+  # with a stand-in for nm.
   add_test(
     NAME e2e.CheckFirmwareSymbols
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/e2e/check_firmware_symbols.py
@@ -928,19 +933,20 @@ if(Python3_Interpreter_FOUND)
     NAME e2e.X4Responsiveness
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/e2e/x4_responsiveness.py)
 
-  # Check workload analysis on synthetic traces. Real book timings are opt-in.
+  # Tests the analysis of a workload on synthetic traces. The timings of real
+  # books are opt-in.
   add_test(
     NAME e2e.ReaderWorkloads
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/e2e/reader_workloads.py)
 
-  # tools/check-docs.py, which checks the documents and the comments in
+  # Tests tools/check-docs.py, which checks the documents and the comments in
   # headers, on files that the test writes.
   add_test(
     NAME e2e.CheckDocs
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/e2e/check_docs.py
       ${PROJECT_SOURCE_DIR}/tools ${CMAKE_CURRENT_BINARY_DIR}/check_docs)
 
-  # cmake/write_version.cmake, which writes the version header, on a Git
+  # Tests cmake/write_version.cmake, which writes the version header, in a Git
   # repository that the test makes.
   if(GIT_FOUND)
     add_test(
@@ -954,202 +960,200 @@ if(Python3_Interpreter_FOUND)
     NAME e2e.CheckHardware
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/e2e/check_hardware.py)
 
-  # tools/check-banned.py, which rejects constructs that the portable parts
-  # must not use, on sources the test writes.
+  # Tests tools/check-banned.py, which rejects constructs that the portable
+  # parts must not use, on sources that the test writes.
   add_test(
     NAME e2e.CheckBanned
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/e2e/check_banned.py
       ${PROJECT_SOURCE_DIR}/tools ${CMAKE_CURRENT_BINARY_DIR}/check_banned)
 
-  # tests/fuzz/make_seeds.py, which makes the fuzz targets' seed inputs: the
-  # kept ones must be the ones it makes. And tests/fuzz/targets.txt must list
-  # every target, with a length that each of its kept inputs fits. CTest lists
-  # the test as skipped where this Python's zlib let it compare some of the
-  # seeds only by name.
+  # Checks that tests/fuzz/make_seeds.py makes exactly the seed inputs that the
+  # repository keeps. Also checks that tests/fuzz/targets.txt lists every
+  # target, with a length that none of its kept inputs exceeds. CTest lists the
+  # test as skipped if this Python's zlib let the test compare some of the seeds
+  # only by name.
   add_test(
     NAME e2e.FuzzSeeds
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/e2e/fuzz_seeds.py
       ${CMAKE_CURRENT_SOURCE_DIR}/fuzz ${PROJECT_SOURCE_DIR}/tools/fuzz.py ${CMAKE_CURRENT_BINARY_DIR}/fuzz_seeds)
   set_tests_properties(e2e.FuzzSeeds PROPERTIES SKIP_RETURN_CODE 77)
 
-  # The fuzz workflow's path filter, which decides which pull requests are
-  # fuzzed: it must cover every file that a fuzz target is built from.
+  # Checks the fuzz workflow's path filter, which selects the pull requests to
+  # fuzz: it must cover every file that a fuzz target is built from.
   add_test(
     NAME e2e.FuzzFilter
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/e2e/fuzz_filter.py ${PROJECT_SOURCE_DIR})
 
-  # tools/check-deps.py, which reports which pinned dependency has a newer
-  # release. The test passes it the newest versions instead of letting it
+  # Tests tools/check-deps.py, which reports the pinned dependencies that have a
+  # newer release. The test passes it the newest versions, so that it does not
   # query GitHub.
   add_test(
     NAME e2e.CheckDeps
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/e2e/check_deps.py
       ${PROJECT_SOURCE_DIR}/tools)
 
-  # tools/stop-conflicting-runs.py, which cancels the runs of pull requests
-  # that conflict with main. The test gives it a made-up repository in place
-  # of GitHub.
+  # Tests tools/stop-conflicting-runs.py, which cancels the runs of pull
+  # requests that conflict with main. The test gives it a made-up repository in
+  # place of GitHub.
   add_test(
     NAME e2e.StopConflictingRuns
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/e2e/stop_conflicting_runs.py
       ${PROJECT_SOURCE_DIR}/tools)
 
-  # tools/check-sdkconfig.py, which stops a firmware build whose ESP-IDF
-  # settings differ from its defaults, on files the test writes.
+  # Tests tools/check-sdkconfig.py, which stops a firmware build whose ESP-IDF
+  # settings differ from its defaults, on files that the test writes.
   add_test(
     NAME e2e.CheckSdkconfig
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/e2e/check_sdkconfig.py
       ${PROJECT_SOURCE_DIR}/tools ${CMAKE_CURRENT_BINARY_DIR}/check_sdkconfig)
 
-  # tools/check-firmware-size.py, which fails a firmware build that uses more
-  # flash or RAM than its limits allow, on builds, size reports and limits
+  # Tests tools/check-firmware-size.py, which fails a firmware build that uses
+  # more flash or RAM than its limits allow, on builds, size reports, and limits
   # that the test writes.
   add_test(
     NAME e2e.CheckFirmwareSize
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/e2e/check_firmware_size.py
       ${PROJECT_SOURCE_DIR}/tools ${CMAKE_CURRENT_BINARY_DIR}/check_firmware_size)
 
-  # tools/firmware-notices.py, which writes the notices that go with a
-  # firmware from what its build linked, on builds that the test writes, and
-  # its table of projects, against THIRD_PARTY.md.
+  # Tests tools/firmware-notices.py, which writes a firmware's notices from what
+  # its build linked, on builds that the test writes. Also compares the script's
+  # table of projects with THIRD_PARTY.md.
   add_test(
     NAME e2e.FirmwareNotices
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/e2e/firmware_notices.py
       ${PROJECT_SOURCE_DIR} ${CMAKE_COMMAND} ${CMAKE_CURRENT_BINARY_DIR}/firmware_notices)
 
-  # tools/battery-model.py, which works out a battery's model from a power
+  # Tests tools/battery-model.py, which computes a battery's model from a power
   # check's record, on records that the test writes.
   add_test(
     NAME e2e.BatteryModel
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/e2e/battery_model.py
       ${PROJECT_SOURCE_DIR}/tools ${CMAKE_CURRENT_BINARY_DIR}/battery_model)
 
-  # bn-zip, and through it the ZIP reader, against ZIP files made by
-  # something else: Python's zipfile module, and the zip command where
-  # there is one.
+  # Tests bn-zip, and so the ZIP reader, on ZIP files that other programs make:
+  # Python's zipfile module, and the zip command if the machine has it.
   add_test(
     NAME e2e.ZipTool
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/e2e/zip_tool.py
       $<TARGET_FILE:bn-zip> ${CMAKE_CURRENT_BINARY_DIR}/zip_tool)
   set_tests_properties(e2e.ZipTool PROPERTIES ENVIRONMENT "ASAN_OPTIONS=${bn_test_asan_options}")
 
-  # bn-epub, and through it the package reader, against Python's reading of
-  # the same books. Run with isolated Python to check the script finds its
-  # helpers, and set a device whose budget the largest book exceeds to check
-  # that only a device the test requests reaches bn-epub.
+  # Compares bn-epub, and so the package reader, with Python's reading of the
+  # same books. The test runs in isolated Python, to check that the script finds
+  # its helpers. It also runs with BN_DEVICE set to a device whose budget the
+  # largest book exceeds, to check that bn-epub receives only a device that the
+  # test requests.
   add_test(
     NAME e2e.EpubTool
     COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_CURRENT_SOURCE_DIR}/e2e/epub_tool.py
       $<TARGET_FILE:bn-epub> ${CMAKE_CURRENT_BINARY_DIR}/epub_tool)
   set_tests_properties(e2e.EpubTool PROPERTIES ENVIRONMENT "ASAN_OPTIONS=${bn_test_asan_options};BN_DEVICE=x4")
 
-  # bn-xml, and through it the XML parser, against Python's own expat on
-  # the same documents, event for event.
+  # Compares bn-xml, and so the XML parser, with Python's own expat on the same
+  # documents, event for event.
   add_test(
     NAME e2e.XmlTool
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/e2e/xml_tool.py
       $<TARGET_FILE:bn-xml> ${CMAKE_CURRENT_BINARY_DIR}/xml_tool)
   set_tests_properties(e2e.XmlTool PROPERTIES ENVIRONMENT "ASAN_OPTIONS=${bn_test_asan_options}")
 
-  # bn-css, and through it the CSS reader, against the test's own second
-  # reading of the same style sheets, line for line.
+  # Compares bn-css, and so the CSS reader, with the test's own reading of the
+  # same style sheets, line for line.
   add_test(
     NAME e2e.CssTool
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/e2e/css_tool.py
       $<TARGET_FILE:bn-css> ${CMAKE_CURRENT_BINARY_DIR}/css_tool)
   set_tests_properties(e2e.CssTool PROPERTIES ENVIRONMENT "ASAN_OPTIONS=${bn_test_asan_options}")
 
-  # bn-css cascade, and through it the table of rules and the cascade,
-  # against a second computation of what the rules produce for each element
-  # of a document, which keeps the whole document and tries everything.
+  # Compares bn-css cascade, and so the table of rules and the cascade, with a
+  # second computation of what the rules assign to each element. That
+  # computation keeps the whole document and tries every rule on every element.
   add_test(
     NAME e2e.CssCascade
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/e2e/css_cascade_tool.py
       $<TARGET_FILE:bn-css> ${CMAKE_CURRENT_BINARY_DIR}/css_cascade_tool)
   set_tests_properties(e2e.CssCascade PROPERTIES ENVIRONMENT "ASAN_OPTIONS=${bn_test_asan_options}")
 
-  # bn-css cascade --styles, and through it the styles each element of a
-  # document resolves to, against a second computation that keeps the
-  # document as a tree and has its own list of the styles that HTML assigns
-  # to its elements.
+  # Compares bn-css cascade --styles, and so each element's styles, with a
+  # second computation. That computation keeps the document as a tree, and has
+  # its own list of the styles that HTML assigns to its elements.
   add_test(
     NAME e2e.Styles
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/e2e/styles_tool.py
       $<TARGET_FILE:bn-css> ${CMAKE_CURRENT_BINARY_DIR}/styles_tool)
   set_tests_properties(e2e.Styles PROPERTIES ENVIRONMENT "ASAN_OPTIONS=${bn_test_asan_options}")
 
-  # bn-css cascade --blocks, and through it the code that finds a document's
-  # blocks, against a second computation that turns the whole document into
-  # one list of places and answers every question from that list.
+  # Compares bn-css cascade --blocks, and so the code that finds a document's
+  # blocks, with a second computation that turns the whole document into one
+  # list of places and finds every answer in that list.
   add_test(
     NAME e2e.Blocks
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/e2e/blocks_tool.py
       $<TARGET_FILE:bn-css> ${CMAKE_CURRENT_BINARY_DIR}/blocks_tool)
   set_tests_properties(e2e.Blocks PROPERTIES ENVIRONMENT "ASAN_OPTIONS=${bn_test_asan_options}")
 
-  # bn-bundle, and through it the code that makes a book's bundle, against a
-  # second reading of the bundle's bytes, compared with a reading of the
-  # book by zipfile and ElementTree.
+  # Tests bn-bundle, and so the code that makes a book's bundle. The test reads
+  # the bundle's bytes a second way, and compares them with what zipfile and
+  # ElementTree read from the book.
   add_test(
     NAME e2e.BundleTool
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/e2e/bundle_tool.py
       $<TARGET_FILE:bn-bundle> ${CMAKE_CURRENT_BINARY_DIR}/bundle_tool)
   set_tests_properties(e2e.BundleTool PROPERTIES ENVIRONMENT "ASAN_OPTIONS=${bn_test_asan_options}")
 
-  # bn-bundle write-chapter, chapter and find, and through them the segment
-  # writer and the segment reader, each against the test's own writer and
-  # reader: what one writes, the other reads, for chapters the test makes
-  # up.
+  # Tests bn-bundle write-chapter, chapter, and find, and so the segment writer
+  # and the segment reader. For made-up chapters, the test's own reader must
+  # read what the tool writes, and the tool must read what the test's own writer
+  # writes.
   add_test(
     NAME e2e.SegmentTool
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/e2e/segment_tool.py
       $<TARGET_FILE:bn-bundle> ${CMAKE_CURRENT_BINARY_DIR}/segment_tool)
   set_tests_properties(e2e.SegmentTool PROPERTIES ENVIRONMENT "ASAN_OPTIONS=${bn_test_asan_options}")
 
-  # bn-bundle import, and through it the chapter importer, against a second
-  # computation that keeps the whole document and gathers the contents of
-  # each block into one list. The test runs it on a book it makes, of
-  # documents written for the test and documents generated at random.
+  # Compares bn-bundle import, and so the chapter importer, with a second
+  # computation that keeps the whole document and collects the contents of each
+  # block in a list. The test makes the book, from documents written for the
+  # test and documents generated at random.
   add_test(
     NAME e2e.ImportTool
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/e2e/import_tool.py
       $<TARGET_FILE:bn-bundle> $<TARGET_FILE:bn-css> ${CMAKE_CURRENT_BINARY_DIR}/import_tool)
   set_tests_properties(e2e.ImportTool PROPERTIES ENVIRONMENT "ASAN_OPTIONS=${bn_test_asan_options}")
 
-  # bn-bundle import, and through it how the importer carries a paragraph
-  # longer than a block may be on in the blocks after it. The test reads the
-  # bundle with its own reader of the format and checks it against what the
-  # rules promise, from the document's own text.
+  # Tests how bn-bundle import, and so the importer, divides a paragraph that is
+  # longer than a block may be. The test reads the bundle with its own reader of
+  # the format, and checks it against the rules and the document's own text.
   add_test(
     NAME e2e.CarryTool
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/e2e/carry_tool.py
       $<TARGET_FILE:bn-bundle> ${CMAKE_CURRENT_BINARY_DIR}/carry_tool)
   set_tests_properties(e2e.CarryTool PROPERTIES ENVIRONMENT "ASAN_OPTIONS=${bn_test_asan_options}")
 
-  # bn-pages, and through it a chapter that the segment reader reads and
-  # that the paragraph setter and the page chooser lay out in pages: the
-  # lines of each block against the test's own copy of the block, and the
-  # pages against pages that the test chooses by adding up the lines'
-  # heights over the whole chapter.
+  # Tests bn-pages, and so a chapter that the segment reader reads and that the
+  # paragraph setter and the page chooser lay out in pages. The test compares
+  # the lines of each block with its own copy of the block, and the pages with
+  # pages that it chooses from the sums of the lines' heights over the whole
+  # chapter.
   add_test(
     NAME e2e.PagesTool
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/e2e/pages_tool.py
       $<TARGET_FILE:bn-pages> $<TARGET_FILE:bn-bundle> ${CMAKE_CURRENT_BINARY_DIR}/pages_tool)
   set_tests_properties(e2e.PagesTool PROPERTIES ENVIRONMENT "ASAN_OPTIONS=${bn_test_asan_options}")
 
-  # bn-css sheets and bn-css document, and through them the code that finds
-  # the style sheets a document requests, against a second computation in
-  # the test, for books it makes: each document's list, how many things of
-  # each kind were left out, and what the rules then produce.
+  # Compares bn-css sheets and bn-css document, and so the code that finds a
+  # document's style sheets, with a second computation, on books that the test
+  # makes. It compares each document's list, the number of things of each kind
+  # left out, and what the rules then assign.
   add_test(
     NAME e2e.SheetsTool
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/e2e/sheets_tool.py
       $<TARGET_FILE:bn-css> ${CMAKE_CURRENT_BINARY_DIR}/sheets_tool)
   set_tests_properties(e2e.SheetsTool PROPERTIES ENVIRONMENT "ASAN_OPTIONS=${bn_test_asan_options}")
 
-  # bn-svg, and through it the code that reads and flattens SVG path data,
-  # against a second reading of the same paths that computes their curves in
-  # floating point; and the pictures bn-svg fills against a second way of
+  # Compares bn-svg, and so the code that reads and flattens SVG path data, with
+  # a second reading of the same paths that computes their curves in floating
+  # point. Also compares the bitmaps that bn-svg fills with a second way of
   # filling the same shapes.
   add_test(
     NAME e2e.SvgTool
@@ -1157,58 +1161,56 @@ if(Python3_Interpreter_FOUND)
       $<TARGET_FILE:bn-svg> ${CMAKE_CURRENT_BINARY_DIR}/svg_tool)
   set_tests_properties(e2e.SvgTool PROPERTIES ENVIRONMENT "ASAN_OPTIONS=${bn_test_asan_options}")
 
-  # bn-svg again, drawing whole files: drawings generated at random and
-  # written out as SVG, against the picture each should produce, computed
-  # from the drawing and not from the file.
+  # Tests bn-svg on whole files. The test generates drawings at random and
+  # writes them as SVG. It compares each result with the bitmap that it computes
+  # from the drawing itself, not from the file.
   add_test(
     NAME e2e.SvgDraw
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/e2e/svg_draw.py
       $<TARGET_FILE:bn-svg> ${CMAKE_CURRENT_BINARY_DIR}/svg_draw)
   set_tests_properties(e2e.SvgDraw PROPERTIES ENVIRONMENT "ASAN_OPTIONS=${bn_test_asan_options}")
 
-  # bn-png, and through it the PNG reader, against a second reading of the
-  # same pictures: the test parses the whole file at once, decompresses its
-  # data with Python's zlib, and converts each pixel to gray the simple way.
+  # Compares bn-png, and so the PNG reader, with a second decoder on the same
+  # files. That decoder parses the whole file at once, decompresses its data
+  # with Python's zlib, and converts each pixel to gray in the simplest way.
   add_test(
     NAME e2e.PngTool
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/e2e/png_tool.py
       $<TARGET_FILE:bn-png> ${CMAKE_CURRENT_BINARY_DIR}/png_tool)
   set_tests_properties(e2e.PngTool PROPERTIES ENVIRONMENT "ASAN_OPTIONS=${bn_test_asan_options}")
 
-  # bn-gif, and through it the GIF reader, against a second reading of the
-  # same pictures: the test parses the whole file at once, decodes its codes
-  # with a table of whole strings, and builds the screen a row at a time. An
-  # encoder of the test's own makes the pictures.
+  # Compares bn-gif, and so the GIF reader, with a second decoder on files that
+  # the test's own encoder makes. The decoder parses the whole file at once,
+  # decodes its codes with a table of whole strings, and builds the screen a row
+  # at a time.
   add_test(
     NAME e2e.GifTool
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/e2e/gif_tool.py
       $<TARGET_FILE:bn-gif> ${CMAKE_CURRENT_BINARY_DIR}/gif_tool)
   set_tests_properties(e2e.GifTool PROPERTIES ENVIRONMENT "ASAN_OPTIONS=${bn_test_asan_options}")
 
-  # bn-jpeg, and through it the JPEG reader, against a second reading of the
-  # same pictures: the test parses the whole file at once, decodes its codes
-  # a symbol at a time, and turns its blocks into pixels in whole numbers at
-  # an eighth of the size and in real numbers at the other sizes. An encoder
-  # of the test's own makes the pictures.
+  # Compares bn-jpeg, and so the JPEG reader, with a second decoder on files
+  # that the test's own encoder makes. The decoder parses the whole file at once
+  # and decodes its codes a symbol at a time. It computes pixels in integers at
+  # an eighth of the size, and in floating point at the other sizes.
   add_test(
     NAME e2e.JpegTool
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/e2e/jpeg_tool.py
       $<TARGET_FILE:bn-jpeg> ${CMAKE_CURRENT_BINARY_DIR}/jpeg_tool)
   set_tests_properties(e2e.JpegTool PROPERTIES ENVIRONMENT "ASAN_OPTIONS=${bn_test_asan_options}")
 
-  # bn-hyphen, and through it the hyphenator and the tables it reads,
-  # against a second way of breaking the same words: the test keeps the
-  # patterns as they were written and looks up every piece of a word among
-  # them.
+  # Compares bn-hyphen, and so the hyphenator and the tables that it reads, with
+  # a second way of breaking the same words. The test keeps the patterns as
+  # their file has them, and looks up every piece of a word among them.
   add_test(
     NAME e2e.HyphenTool
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/e2e/hyphen_tool.py
       $<TARGET_FILE:bn-hyphen> ${CMAKE_CURRENT_BINARY_DIR}/hyphen_tool)
   set_tests_properties(e2e.HyphenTool PROPERTIES ENVIRONMENT "ASAN_OPTIONS=${bn_test_asan_options}")
 
-  # bn-font, and through it the font builder and the code that reads the
-  # fonts image, against a second reading of the image it makes of a real
-  # font, and of that font's own tables of characters and widths.
+  # Compares bn-font, and so the font builder and the code that reads a fonts
+  # image, with a second reading of an image of a real font and of that font's
+  # own tables of characters and widths.
   if(BN_FONT_TOOL)
     add_test(
       NAME e2e.FontTool
@@ -1217,19 +1219,20 @@ if(Python3_Interpreter_FOUND)
         ${PROJECT_SOURCE_DIR})
     set_tests_properties(e2e.FontTool PROPERTIES ENVIRONMENT "ASAN_OPTIONS=${bn_test_asan_options}")
 
-    # The kerning bn-font reads from a font and writes into an image, against
-    # a second reading of the tables of two real fonts that kern, which the
-    # build downloads (third_party/fonts, the target bn_font_files_tests).
+    # Compares the kerning that bn-font reads from a font and writes into an
+    # image with a second reading of the tables of two real fonts that kern. The
+    # build downloads the fonts (third_party/fonts, the target
+    # bn_font_files_tests).
     add_test(
       NAME e2e.FontKerning
       COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/e2e/font_kerning.py
         $<TARGET_FILE:bn-font> ${BN_FONTS_DIR}/noto ${CMAKE_CURRENT_BINARY_DIR}/font_kerning)
     set_tests_properties(e2e.FontKerning PROPERTIES ENVIRONMENT "ASAN_OPTIONS=${bn_test_asan_options}")
 
-    # The outlines of capitals that bn-font keeps, against a second reading
-    # of the outlines of three real fonts; and letters filled from those
-    # outlines as the firmware fills one, against FreeType's own drawing of
-    # each.
+    # Compares the outlines of capitals that bn-font keeps with a second reading
+    # of the outlines of three real fonts. Also fills letters from those
+    # outlines as the firmware does, and compares each with FreeType's own
+    # bitmap.
     add_test(
       NAME e2e.FontOutlines
       COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/e2e/font_outlines.py
@@ -1237,9 +1240,9 @@ if(Python3_Interpreter_FOUND)
         ${CMAKE_CURRENT_BINARY_DIR}/font_outlines)
     set_tests_properties(e2e.FontOutlines PROPERTIES ENVIRONMENT "ASAN_OPTIONS=${bn_test_asan_options}")
 
-    # bn-pages --fonts: chapters laid out in the faces of an image made of
-    # the same two fonts and Courier Prime, against a second computation of
-    # each run's face, of what each block measures, and of the pages.
+    # Compares the chapters that bn-pages --fonts lays out with a second
+    # computation of each run's face, each block's measurements, and the pages.
+    # The image has the same two fonts and Courier Prime.
     add_test(
       NAME e2e.PagesInFaces
       COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/e2e/pages_in_faces.py
@@ -1248,9 +1251,10 @@ if(Python3_Interpreter_FOUND)
         ${CMAKE_CURRENT_BINARY_DIR}/pages_in_faces)
     set_tests_properties(e2e.PagesInFaces PROPERTIES ENVIRONMENT "ASAN_OPTIONS=${bn_test_asan_options}")
 
-    # bn-bundle figures and characters: the characters of chapters written
-    # into two bundles, and which of them an image of the same fonts lacks,
-    # against a second computation from the text and the fonts' own tables.
+    # Tests the characters that `bn-bundle figures` and `bn-bundle characters`
+    # report for the chapters of two bundles, and which of them an image of the
+    # same fonts lacks. The test compares them with a second computation from
+    # the text and the fonts' own tables.
     add_test(
       NAME e2e.BookCharacters
       COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/e2e/book_characters.py
@@ -1258,10 +1262,10 @@ if(Python3_Interpreter_FOUND)
         ${CMAKE_CURRENT_BINARY_DIR}/book_characters)
     set_tests_properties(e2e.BookCharacters PROPERTIES ENVIRONMENT "ASAN_OPTIONS=${bn_test_asan_options}")
 
-    # A handful of pages of the books in corpus/, and the reader's screens,
-    # drawn by bn-pages in images of the same fonts, against the baseline in
-    # tests/drawn-pages/: their lines, their glyphs and a checksum of their
-    # pixels (docs/drawn-pages.md).
+    # Compares a few pages of the books in corpus/, and the reader's screens,
+    # with the baseline in tests/drawn-pages/. bn-pages draws them with images
+    # of the same fonts. The test compares their lines, their glyphs, and a
+    # checksum of their pixels (docs/drawn-pages.md).
     add_test(
       NAME e2e.DrawnPages
       COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/check-drawn-pages.py
@@ -1270,25 +1274,26 @@ if(Python3_Interpreter_FOUND)
         --table $<TARGET_PROPERTY:bn_hyph_en_us,BN_TABLE_FILE> --work ${CMAKE_CURRENT_BINARY_DIR}/drawn_pages)
     set_tests_properties(e2e.DrawnPages PROPERTIES ENVIRONMENT "ASAN_OPTIONS=${bn_test_asan_options}")
 
-    # The ligatures bn-font reads from a font, against a second reading of
-    # the same two fonts' tables.
+    # Compares the ligatures that bn-font reads from a font with a second
+    # reading of the same two fonts' tables.
     add_test(
       NAME e2e.FontLigatures
       COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/e2e/font_ligatures.py
         $<TARGET_FILE:bn-font> ${BN_FONTS_DIR}/noto ${CMAKE_CURRENT_BINARY_DIR}/font_ligatures)
     set_tests_properties(e2e.FontLigatures PROPERTIES ENVIRONMENT "ASAN_OPTIONS=${bn_test_asan_options}")
 
-    # The small capitals bn-font draws for a to z, against a second reading
-    # of the same two fonts' tables, and Courier Prime, which has none.
+    # Compares the small capitals and the old-style figures that bn-font stores
+    # with a second reading of the same two fonts' tables, and of Courier Prime,
+    # which has neither.
     add_test(
       NAME e2e.FontSmallCapitals
       COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/e2e/font_small_capitals.py
         $<TARGET_FILE:bn-font> ${BN_COURIER_PRIME_DIR} ${BN_FONTS_DIR}/noto ${CMAKE_CURRENT_BINARY_DIR}/font_small_capitals)
     set_tests_properties(e2e.FontSmallCapitals PROPERTIES ENVIRONMENT "ASAN_OPTIONS=${bn_test_asan_options}")
 
-    # The controls viewer, run by the desktop application with an image of
-    # Courier Prime: the buttons of an X4 and the finger of a T5 set its
-    # sliders, and its last page shows what they set.
+    # Tests the controls viewer in the desktop application, with an image of
+    # Courier Prime. The buttons of an X4 and a finger on a T5 set its sliders,
+    # and its last page shows the values.
     add_test(
       NAME e2e.ControlsViewer
       COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/e2e/controls_viewer.py
@@ -1296,10 +1301,10 @@ if(Python3_Interpreter_FOUND)
         ${CMAKE_CURRENT_BINARY_DIR}/controls_viewer)
     set_tests_properties(e2e.ControlsViewer PROPERTIES ENVIRONMENT "ASAN_OPTIONS=${bn_test_asan_options}")
 
-    # The book viewer, run by the desktop application with an image of
-    # Courier Prime over a bundle bn-bundle makes: its pages against bn-pages'
-    # for the same bundle, and the ink on the panel against the ink bn-font
-    # renders for each letter of a page's text.
+    # Tests the book viewer in the desktop application, with an image of Courier
+    # Prime and a bundle that bn-bundle makes. The test compares the viewer's
+    # pages with bn-pages' for the same bundle, and the ink on the panel with
+    # the ink that bn-font renders for each letter of a page's text.
     add_test(
       NAME e2e.BookViewer
       COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/e2e/book_viewer.py
@@ -1309,19 +1314,18 @@ if(Python3_Interpreter_FOUND)
     set_tests_properties(e2e.BookViewer PROPERTIES ENVIRONMENT "ASAN_OPTIONS=${bn_test_asan_options}")
   endif()
 
-  # bn-lines, and through it the paragraph setter, against a second reading
-  # of the same paragraphs: the test parses each one whole, and finds the
-  # cheapest way of ending its lines by trying them all.
+  # Compares bn-lines, and so the paragraph setter, with a second reading of the
+  # same paragraphs. The test parses each paragraph whole, and tries every way
+  # to end its lines to find the cheapest.
   add_test(
     NAME e2e.LinesTool
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/e2e/lines_tool.py
       $<TARGET_FILE:bn-lines> $<TARGET_FILE:bn-hyphen> ${CMAKE_CURRENT_BINARY_DIR}/lines_tool)
   set_tests_properties(e2e.LinesTool PROPERTIES ENVIRONMENT "ASAN_OPTIONS=${bn_test_asan_options}")
 
-  # The layout check, run by the desktop application over a folder that
-  # stands in for the card, against bn-lines on the same text and table; and
-  # the script that makes the text, against a book whose paragraphs are
-  # known.
+  # Compares the layout check, which the desktop application runs on a folder in
+  # place of the card, with bn-lines on the same text and table. Also tests the
+  # script that makes the text, on a book whose paragraphs are known.
   add_test(
     NAME e2e.LayoutCheck
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/e2e/layout_check.py
@@ -1330,8 +1334,8 @@ if(Python3_Interpreter_FOUND)
       ${CMAKE_CURRENT_BINARY_DIR}/layout_check)
   set_tests_properties(e2e.LayoutCheck PROPERTIES ENVIRONMENT "ASAN_OPTIONS=${bn_test_asan_options}")
 
-  # The pages check, run by the desktop application over bundles the test
-  # makes, against bn-pages figures on the same bundles and table.
+  # Compares the pages check, which the desktop application runs on bundles that
+  # the test makes, with bn-pages figures on the same bundles and table.
   add_test(
     NAME e2e.PagesCheck
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/e2e/pages_check.py
@@ -1339,9 +1343,9 @@ if(Python3_Interpreter_FOUND)
       $<TARGET_PROPERTY:bn_hyph_en_us,BN_TABLE_FILE> ${CMAKE_CURRENT_BINARY_DIR}/pages_check)
   set_tests_properties(e2e.PagesCheck PROPERTIES ENVIRONMENT "ASAN_OPTIONS=${bn_test_asan_options}")
 
-  # The import check, run by the desktop application over books the test
-  # makes, against the bundles bn-bundle makes of the same books and what
-  # bn-bundle figures reports for them.
+  # Compares the import check, which the desktop application runs on books that
+  # the test makes, with the bundles that bn-bundle makes of the same books and
+  # with what bn-bundle figures reports for them.
   add_test(
     NAME e2e.ImportCheck
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/e2e/import_check.py
@@ -1349,9 +1353,9 @@ if(Python3_Interpreter_FOUND)
       ${CMAKE_CURRENT_BINARY_DIR}/import_check)
   set_tests_properties(e2e.ImportCheck PROPERTIES ENVIRONMENT "ASAN_OPTIONS=${bn_test_asan_options}")
 
-  # The drawing viewer, run by the desktop application over a folder of
-  # drawings and pictures, against bn-svg's drawing of each drawing and
-  # bn-png's and bn-jpeg's reading of each picture, turned onto the panel.
+  # Tests the drawing viewer, which the desktop application runs on a folder of
+  # drawings and bitmaps. The test compares the panel with what bn-svg draws and
+  # with what bn-png, bn-jpeg, and bn-gif read, turned as the panel is.
   add_test(
     NAME e2e.DrawingViewer
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/e2e/drawing_viewer.py
@@ -1359,8 +1363,8 @@ if(Python3_Interpreter_FOUND)
       $<TARGET_FILE:bn-gif> $<TARGET_FILE:bn-trace> ${CMAKE_CURRENT_BINARY_DIR}/drawing_viewer)
   set_tests_properties(e2e.DrawingViewer PROPERTIES ENVIRONMENT "ASAN_OPTIONS=${bn_test_asan_options}")
 
-  # The book check, run by the desktop application over a folder of books,
-  # against bn-zip, bn-xml, bn-epub, bn-css and zipfile on the same files.
+  # Compares the book check, which the desktop application runs on a folder of
+  # books, with bn-zip, bn-xml, bn-epub, bn-css, and zipfile on the same files.
   add_test(
     NAME e2e.BookCheck
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/e2e/book_check.py
@@ -1368,21 +1372,20 @@ if(Python3_Interpreter_FOUND)
       $<TARGET_FILE:bn-epub> $<TARGET_FILE:bn-css> ${CMAKE_CURRENT_BINARY_DIR}/book_check)
   set_tests_properties(e2e.BookCheck PROPERTIES ENVIRONMENT "ASAN_OPTIONS=${bn_test_asan_options}")
 
-  # The power check, run by the desktop application over a folder that
-  # stands in for the card, with a battery that reads whatever the test
-  # sets: the record it keeps, the part of the previous record that it
-  # sends, and how it switches off.
+  # Tests the power check, which the desktop application runs on a folder in
+  # place of the card, with a battery whose readings the test sets. It checks
+  # the record that the power check keeps, the part of the previous record that
+  # it sends, and how it switches off.
   add_test(
     NAME e2e.PowerCheck
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/e2e/power_check.py
       $<TARGET_FILE:biblionaut-desktop> $<TARGET_FILE:bn-trace> ${CMAKE_CURRENT_BINARY_DIR}/power_check)
   set_tests_properties(e2e.PowerCheck PROPERTIES ENVIRONMENT "ASAN_OPTIONS=${bn_test_asan_options}")
 
-  # bn-zip, bn-xml, bn-epub, bn-css, bn-png, bn-gif, bn-jpeg and bn-bundle
-  # over the real books in corpus/, each against Python's reading of the
-  # same book; what the script could not compare against the counts in
-  # corpus/NOT-COMPARED; and the books themselves against the list of what
-  # they should be.
+  # Compares bn-zip, bn-xml, bn-epub, bn-css, bn-png, bn-gif, bn-jpeg, and
+  # bn-bundle with Python's reading of the real books in corpus/. Also compares
+  # what the script could not compare with the counts in corpus/NOT-COMPARED,
+  # and the books themselves with corpus/SHA256SUMS.
   add_test(
     NAME e2e.Corpus
     COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/check-books.py
@@ -1392,11 +1395,11 @@ if(Python3_Interpreter_FOUND)
       ${PROJECT_SOURCE_DIR}/corpus)
   set_tests_properties(e2e.Corpus PROPERTIES ENVIRONMENT "ASAN_OPTIONS=${bn_test_asan_options}")
 
-  # What importing the books in corpus/ and laying them out in pages costs,
-  # as the import check and the pages check count it in the desktop
-  # application, against the baseline in tests/corpus-costs.txt: every book
-  # in an optimized build, and the few books the script names in any other
-  # build, which lays out pages many times slower.
+  # Compares the cost of importing and paging the books in corpus/ with the
+  # baseline in tests/corpus-costs.txt. The import check and the pages check
+  # count the cost in the desktop application. An optimized build reads every
+  # book. Any other build lays out pages many times slower, so it reads only the
+  # few books that the script names.
   if(BN_SANITIZE OR NOT CMAKE_BUILD_TYPE MATCHES "^Rel")
     set(bn_costs_books --few)
   else()
@@ -1409,9 +1412,9 @@ if(Python3_Interpreter_FOUND)
       --work ${CMAKE_CURRENT_BINARY_DIR}/corpus_costs)
   set_tests_properties(e2e.CorpusCosts PROPERTIES ENVIRONMENT "ASAN_OPTIONS=${bn_test_asan_options}")
 
-  # What tools/check-books.py counts in the documents of a spine, their
-  # paragraphs and their ids, which it compares with no tool: against two
-  # books that the test makes, counted by hand when they were written.
+  # Tests what tools/check-books.py counts in the documents of a spine: their
+  # paragraphs and their ids, which the script compares with no tool. The test
+  # makes two books, whose counts were made by hand.
   add_test(
     NAME e2e.DocumentCount
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/e2e/document_count.py
@@ -1420,11 +1423,11 @@ if(Python3_Interpreter_FOUND)
       $<TARGET_FILE:bn-pages> ${CMAKE_CURRENT_BINARY_DIR}/document_count)
   set_tests_properties(e2e.DocumentCount PROPERTIES ENVIRONMENT "ASAN_OPTIONS=${bn_test_asan_options}")
 
-  # What tools/check-books.py reports about a book's chapters: how the
-  # import of each document of the spine ends, and a walk of the pages of
-  # the first. The test runs it on a book it makes, whose documents end in
-  # every possible way, and with tools that report something wrong, which
-  # the script must notice.
+  # Tests what tools/check-books.py reports about a book's chapters: how the
+  # import of each document of the spine ends, and a walk of the first one's
+  # pages. The test makes a book whose documents end in every possible way. It
+  # also runs the script with tools that report something wrong, which the
+  # script must notice.
   add_test(
     NAME e2e.BookChapters
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/e2e/book_chapters.py
@@ -1433,10 +1436,11 @@ if(Python3_Interpreter_FOUND)
       $<TARGET_FILE:bn-pages> ${CMAKE_CURRENT_BINARY_DIR}/book_chapters)
   set_tests_properties(e2e.BookChapters PROPERTIES ENVIRONMENT "ASAN_OPTIONS=${bn_test_asan_options}")
 
-  # What tools/check-books.py makes of what it cannot compare in a book: the
-  # counts that a file beside the books states, on a book that the test
-  # makes, with a bn-bundle that imports its chapter wrongly in one way at a
-  # time; and which books it says that an X4 refuses.
+  # Tests how tools/check-books.py counts what it cannot compare in a book, and
+  # how it checks those counts against a file beside the books. The test makes a
+  # book, and runs the script with a bn-bundle that imports the chapter wrongly
+  # in one way at a time. It also checks which books the script reports as too
+  # large for an X4.
   add_test(
     NAME e2e.BookCounts
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/e2e/book_counts.py

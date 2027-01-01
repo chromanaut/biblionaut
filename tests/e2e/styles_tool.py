@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""End-to-end check of `bn-css cascade --styles`, and through it of element styles (epub/style_stack.h), run by CTest.
+"""Tests `bn-css cascade --styles`, and through it the computed styles of
+elements (epub/style_stack.h). CTest runs it.
 
-The unit tests state the computed style that an element should have for style sheets and documents written for them.
-Here the test compares, line for line, what the tool reports for every element of a document with what a second
-implementation of the same thing computes (`styles_lines` in reference/styles.py), which shares none of its code.
-
-They are compared on a style sheet and a document written here to exercise every rule, and on randomly generated
-ones. tools/check-books.py compares them on real books.
+The test compares, line for line, what the tool reports for every element of a
+document with what a second implementation computes (`styles_lines` in
+reference/styles.py), which shares no code with the tool. It compares them on a
+style sheet and a document written to exercise every rule, and on random ones.
+tools/check-books.py compares them on real books.
 
 usage: styles_tool.py BN_CSS WORK_DIR
 """
@@ -248,8 +248,9 @@ def random_document(rng: random.Random, deep: bool = False) -> bytes:
 
 
 def compare(tool: str, work: Path, sheets: list[bytes], document: bytes, what: str, known: list) -> tuple[int, dict]:
-    """Runs `bn-css cascade --styles` on the document and the sheets; returns how many lines agreed, and what
-    was left out."""
+    """Compares the two implementations on a document and its sheets. Returns
+    how many lines agreed, and what was left out.
+    """
     names = []
     for index, sheet in enumerate(sheets):
         names.append(str(work / f"sheet-{index}.css"))
@@ -271,7 +272,8 @@ def compare(tool: str, work: Path, sheets: list[bytes], document: bytes, what: s
     expect(len(got) == len(expected),
            f"{what}: bn-css prints {len(got)} lines, the second computation has {len(expected)}")
 
-    # The summary line: the same checksum, and the same things left out.
+    # The summary line must have the same checksum, and report the same things
+    # left out.
     result = subprocess.run([tool, "cascade", "--styles", "--sum", str(work / "document.xhtml")] + names,
                             capture_output=True, check=False)
     said = result.stdout.decode().split()
@@ -301,14 +303,15 @@ def main() -> int:
         expected, elements, _, languages = styles_lines([SHEET], DOCUMENT, known)
         text = b"\n".join(expected).decode("latin-1")
         expect(elements > 140 and lines > 900, f"only {elements} elements and {lines} lines: too few to test much")
-        # The test's own implementation does not simply agree with everything: the computed styles of a few elements
-        # are known.
+        # Also check the styles of a few elements against known values, because
+        # both implementations could make the same mistake.
         expect("< h1\nC display: block\nC size: 2750 book\nC text: bold\nC language: en-GB\n"
                "C align: center book\nC line-height: x1400 book\nC margin-top: 5.5em book\nC margin-right: 0 book\n"
                "C margin-bottom: 2.75em book\nC margin-left: 0 book\nC break-before\nC keep-with-next: no book\n" in text,
                "the first heading does not have the expected styles")
-        # `pre-line` keeps line ends, `nowrap` and what inherits it collapse, and a `pre` collapses where the book
-        # says `normal`.
+        # `pre-line` keeps line ends. `nowrap` collapses them, also for an
+        # element that inherits it, and so does a `pre` for which the book sets
+        # `normal`.
         expect("C line-ends-as-written\n< i\nC size: 1100 book\nC text: italic\nC family: sans book\n"
                "C language: en-GB\nC align: justify book\nC indent: 1.65625em book\nC line-height: x1200 book\n"
                "< b\n" in text and "C line-height: 20px book\nC margin-top: 1.09375em\n" in text,
@@ -317,11 +320,13 @@ def main() -> int:
         expect("< sup\nC size: 917 book\nC text: raised\nC text-book: raised lowered\n" in text and
                "< sub\nC size: 917 book\nC text: lowered\nC text-book: raised lowered\n" in text,
                "position: relative did not raise or lower the text as expected")
-        # What is inside raised or lowered text and is neither itself stands where that text stands.
+        # Inside raised or lowered text, text with a `vertical-align` of
+        # `baseline` or `middle` is at the height of the text around it.
         expect(text.count("< span\nC size: 917 book\nC text: raised\nC text-book: raised lowered\n") == 3 and
                text.count("< span\nC size: 917 book\nC text: lowered\nC text-book: raised lowered\n") == 2,
                "text on the baseline of raised or lowered text does not stand where that text stands")
-        # A header cell is centered only where the row's alignment is the initial one, and a table passes on no indent.
+        # A header cell is centered only if its row has the initial alignment,
+        # and a table does not pass an indent on to its cells.
         cell = "< th\nC display: block\nC size: 1100 book\nC text: bold\nC language: en-GB\nC align: "
         expect(cell + "right book\nC line-height: x1400 book\n>" in text and
                cell + "center\nC line-height: x1400 book\n>" in text and
@@ -337,8 +342,8 @@ def main() -> int:
                f"with {languages} languages")
         lines += compare(tool, work, [], DOCUMENT, "the document with no sheet", known)[0]
 
-        # Randomly generated style sheets and documents; and some nested deeper than the tool keeps, with more
-        # languages than it has room for.
+        # Compare random style sheets and documents. Some documents nest deeper
+        # than the tool keeps, and have more languages than it has room for.
         rng = random.Random(20261125)
         rounds = 0
         seen = {key: 0 for key in left_out}
@@ -352,7 +357,7 @@ def main() -> int:
                 seen[key] += value
         expect(all(seen.values()), f"the random documents leave out {seen}: some kind never occurs")
 
-        # The tool rejects what it cannot read.
+        # The tool rejects a file that it cannot read.
         expect(subprocess.run([tool, "cascade", "--styles", str(work / "no-such-file.xhtml")], capture_output=True,
                               check=False).returncode == 1, "a missing file should be rejected")
     except Failure as failure:

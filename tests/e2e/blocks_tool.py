@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""End-to-end check of bn-css cascade --blocks, and through it of how a document's blocks are found, run by CTest.
+"""End-to-end test of bn-css cascade --blocks, which prints the blocks of a
+document (epub/document_blocks.h).
 
-The unit tests state the blocks that documents written for them should have. Here the test compares the tool with a
-second implementation, in Python, that uses a different method (`blocks_lines` in reference/blocks.py).
-
-The two must agree line for line, on a document written to exercise every rule and on randomly generated documents
-and style sheets.
+The test compares the tool, line for line, with a second implementation in
+Python. DocumentBlocks keeps a little about each open element as it reads, while
+reference/blocks.py keeps the whole document and searches it. The documents are
+one written to exercise every rule, and random ones with random style sheets.
 
 usage: blocks_tool.py BN_CSS WORK_DIR
 """
@@ -26,7 +26,7 @@ from reference.blocks import MOST_COUNTED_LISTS, blocks_lines  # noqa: E402
 from reference.css import checksum, known_families  # noqa: E402
 from support import Failure, expect  # noqa: E402
 
-# ---- What the test makes.
+# ---- The documents and the style sheet.
 
 SHEET = b"""body { margin: 0 5%; font-family: Georgia, serif; line-height: 1.4 }
 h1 { margin: 2em 0 1em; text-align: center; page-break-before: always }
@@ -130,7 +130,8 @@ class="gone">Hidden.</p></div>
 <h4>A <small>small</small> heading</h4><H5>Capitals</H5><h6 class="inl">In line</h6> beside it.
 </body></html>
 """
-# More reversed lists than DocumentBlocks counts the items of: it numbers the last of them up from 1.
+# DocumentBlocks counts the items of only the first MOST_COUNTED_LISTS reversed
+# lists without a `start`. It numbers the items of later ones up from 1.
 DOCUMENT = DOCUMENT.replace(b"</body>", b'<ol reversed=""><li>Two</li><li>One</li></ol>' * (MOST_COUNTED_LISTS - 1) +
                             b"</body>")
 
@@ -193,8 +194,9 @@ def random_document(rng: random.Random) -> bytes:
 
 
 def compare(tool: str, work: Path, sheets: list[bytes], document: bytes, what: str, known: list) -> tuple[int, dict]:
-    """Runs `bn-css cascade --blocks` on the document and the sheets; returns how many lines agreed, and what
-    was counted."""
+    """Compares `bn-css cascade --blocks` on the document and the sheets with
+    the second implementation. Returns the number of lines, and the counts of
+    each kind of block."""
     names = []
     for index, sheet in enumerate(sheets):
         names.append(str(work / f"sheet-{index}.css"))
@@ -217,7 +219,8 @@ def compare(tool: str, work: Path, sheets: list[bytes], document: bytes, what: s
            f"bn-css continues {got[len(expected):][:6]!r} and the second computation "
            f"{expected[len(got):][:6]!r}")
 
-    # The summary line: the same checksum, the same counts, and no call that did too much work.
+    # The summary line must have the same checksum and counts, and report no
+    # call that did too much work.
     result = subprocess.run([tool, "cascade", "--blocks", "--sum", str(work / "document.xhtml")] + names,
                             capture_output=True, check=False)
     said = result.stdout.decode().split()
@@ -247,7 +250,8 @@ def main() -> int:
         expect(lines > 500, f"only {lines} lines: too few to test much")
         expect(all(counts.values()), f"the document written for it lacks some kind of block: {counts}")
         lines += compare(tool, work, [], DOCUMENT, "the document with no sheet", known)[0]
-        # The two do not simply agree with each other: some records of the document written for the test are known.
+        # Checks a few known records, in case both implementations have the same
+        # fault.
         text = b"\n".join(blocks_lines([SHEET], DOCUMENT, known)[0]).decode("latin-1")
         expect(text.count("R keep-with-previous\n") == 1 and text.count("R keep-with-previous book\n") >= 9 and
                text.count("R keep-together\n") >= 7,
@@ -264,8 +268,9 @@ def main() -> int:
             rounds += 1
             for key, value in counted.items():
                 seen[key] += value
-        # The random documents need not have tables nested five deep, a rowspan past column 64, more reversed
-        # lists than are counted or items nested five deep: the document written for the test has them.
+        # Random documents may lack tables or items nested five deep, a rowspan
+        # past column 64, or more reversed lists than DocumentBlocks counts. The
+        # written document has them all.
         expect(all(value for key, value in seen.items()
                    if key not in ("tables_left_out", "lists_left_out", "markers_left_out")),
                f"the random documents lack some kind of block: {seen}")

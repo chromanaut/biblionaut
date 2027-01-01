@@ -1,25 +1,12 @@
 #!/usr/bin/env python3
-"""End-to-end check of tools/check-banned.py, run by CTest.
+"""Tests tools/check-banned.py on folders of sources that this script writes.
+CTest runs it.
 
-tools/check-banned.py rejects constructs that the portable parts must not
-use. This test passes it folders of sources that the test writes, and
-checks what the tool promises:
-
-  - it names each banned construct with its file and line, and reports
-    nothing on any other line;
-  - a digit separator, a character literal that holds a quote, and a raw
-    string that holds quotes and line ends hide nothing that follows them;
-  - it tells the forms of new that allocate from placement new, also where
-    the parentheses hold others or end on a later line;
-  - comments and string literals may name anything, and the constructs
-    that resemble banned ones pass: placement new, a deleted function, a
-    declared operator, a class's own operator, std::string_view, snprintf,
-    std::get on a pair;
-  - the folder that defines the allocation operators may use the C
-    library's allocator, and nothing else that is banned;
-  - the project's own code in third_party is held to the same rules, and
-    other third-party code is not read;
-  - a part, or one of those folders, with no source files fails the check.
+tools/check-banned.py rejects constructs that the portable parts must not use.
+BANNED lists lines of source, each with the message that the tool must report
+for it. Some of its lines must pass although they resemble a banned construct,
+such as placement new. The script also checks which folders the tool reads, and
+that the tool fails if a part has no source files.
 
   check_banned.py TOOLS_FOLDER WORK_FOLDER
 """
@@ -33,7 +20,9 @@ from pathlib import Path
 
 PARTS = ("core", "epub", "draw", "layout", "third_party/unicode", "third_party/hyph-en-us")
 
-# Each line of a source, and a piece of the message the tool reports for it, or None if the line passes.
+# The lines of a source file, each with a part of the message that the tool must
+# report for it, or None if the line must pass. A digit separator, a character
+# literal with a quote, or a raw string must not hide the code after it.
 BANNED: list[tuple[str, str | None]] = [
     ("#include <string>", "<string>"),
     ("#include <string_view>", None),
@@ -109,7 +98,8 @@ BANNED: list[tuple[str, str | None]] = [
     ('const char* text = "std::string, new int, printf(\\"x\\")";', None),
 ]
 
-# A file that names std::variant: std::get and std::visit abort when it holds something else.
+# The tool rejects std::visit, and rejects std::get in a file that names
+# std::variant, because both can abort. It accepts std::get_if.
 VARIANT = """\
 #include <variant>
 std::variant<int, char> either;
@@ -118,7 +108,8 @@ int second = std::visit(Reader{}, either);
 const int* third = std::get_if<int>(&either);
 """
 
-# Nothing here is banned: std::get on a pair, in a file with no variant.
+# The tool must accept every line here. Its std::get reads a pair, and the file
+# names no variant.
 ALLOWED = """\
 #include <new>
 #include <utility>
@@ -138,7 +129,8 @@ T* Make(void* at) {
 }
 """
 
-# The folder that defines the operators may call the C library's allocator.
+# Only the folder that defines the allocation operators may call the C library's
+# allocator.
 RUNTIME = """\
 #include <cstdlib>
 #include <new>
@@ -161,7 +153,9 @@ def write(root: Path, name: str, text: str) -> None:
 
 
 def clean_tree(root: Path) -> None:
-    """A tree in which every part has one source, and nothing is banned."""
+    """Writes a tree in which every part has a source file, and no file has a
+    banned construct.
+    """
     shutil.rmtree(root, ignore_errors=True)
     for part in PARTS:
         write(root, f"{part}/src/allowed.cpp", ALLOWED)
@@ -214,7 +208,8 @@ def main() -> int:
     if checked.returncode != 1 or lines != ["3", "4"]:
         failures.append(f"std::get and std::visit on a variant: {checked.returncode} {checked.stdout}")
 
-    # What the runtime folder may use, no other folder may, and the runtime folder may use nothing else.
+    # The tool must reject the runtime folder's code in any other folder, and
+    # must reject other banned constructs in the runtime folder.
     elsewhere = work / "elsewhere"
     clean_tree(elsewhere)
     write(elsewhere, "core/src/other/new_delete.cpp", RUNTIME)
@@ -228,7 +223,8 @@ def main() -> int:
     if checked.returncode != 1 or "core/src/runtime/new_delete.cpp:8: std::vector" not in checked.stdout:
         failures.append(f"a vector in the runtime folder: {checked.returncode} {checked.stdout}")
 
-    # The project's own code in third_party, and code there that is not the project's.
+    # The tool reads the project's own code in third_party, and ignores other
+    # code there.
     third_party = work / "third-party"
     clean_tree(third_party)
     write(third_party, "third_party/unicode/case.cpp", "std::vector<int> kept;\n")
@@ -240,7 +236,8 @@ def main() -> int:
                                                   "third_party/unicode/case.cpp:1"]:
         failures.append(f"banned constructs in third_party: {checked.returncode} {checked.stdout}")
 
-    # A part with no sources: the tool checked less than it claims to, so it fails.
+    # The tool must fail if a part has no sources, because it checked less than
+    # it reports.
     for part in PARTS:
         missing = work / "missing"
         clean_tree(missing)

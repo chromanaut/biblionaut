@@ -1,27 +1,18 @@
 #!/usr/bin/env python3
-"""End-to-end check of what tools/check-books.py makes of what it cannot compare, run by CTest.
+"""End-to-end test of how tools/check-books.py counts what it cannot compare.
 
-Python's reading of a document finds cells and pictures that a style sheet
-hides, and that a chapter rightly lacks, so the script counts what a
-chapter lacks and the chapters whose cells it did not compare, and a count
-fails nothing by itself. A file named NOT-COMPARED beside the books states
-those counts, and then a count that differs fails. This test checks that:
+A chapter rightly lacks the cells and pictures that a style sheet hides, but
+Python's reading of the document includes them. So the script only counts what a
+chapter lacks, and the chapters whose cells it did not compare. If a file named
+NOT-COMPARED beside the books states those counts, a count that differs is a
+failure.
 
-  - on a book generated here, with a table and three pictures, of which one
-    cell is empty and one picture is hidden, the script passes where the
-    file states those two;
-  - with a bn-bundle that imports a chapter with one thing wrong (a cell
-    that is a header cell, or is in another row, column or table, or spans
-    one column where the book has two, or is lost; every cell lost; a
-    picture lost), the script fails, and names the count that differs;
-  - without the file, the same wrong chapter is only counted;
-  - a file that states a count that the book does not have, or that has a
-    line that states nothing, fails.
+This test runs the script on a generated book whose counts it knows. It then
+replaces bn-bundle with programs that import a chapter with one thing wrong,
+which must change a count, and tries faulty NOT-COMPARED files.
 
-And it checks which books the script says that an X4 refuses: one whose
-package lists more files than an X4's memory holds, and not the book above.
-The script passes both, and fails where bn-bundle ends in any other way
-with an X4's memory.
+The test also checks which books the script reports as too large for the memory
+of an X4.
 
 usage: book_counts.py CHECK_BOOKS BN_ZIP BN_XML BN_EPUB BN_CSS BN_PNG BN_GIF BN_JPEG BN_BUNDLE BN_PAGES WORK_DIR
 """
@@ -55,8 +46,8 @@ DOCUMENT = xhtml(
     head="<title>None of this is text</title><style>.gone { display: none }</style>")
 RIGHT = "# What the book's chapters lack.\n\n1  cells-not-written  table.epub\n1  pictures-not-written  table.epub\n"
 
-# What an importer might get wrong: the document that would give its chapter, as pairs of what to replace and with
-# what, and what the script must say.
+# Faults of an importer. Each has the replacements that turn DOCUMENT into a
+# document whose correct import has that fault, and what the script must print.
 WRONG_TABLE = "1 chapters-with-cells-not-compared, and NOT-COMPARED states 0"
 WRONG = [
     ("a cell that is a header cell", [("<td>One</td>", "<th>One</th>")], WRONG_TABLE),
@@ -77,8 +68,8 @@ def write_table_book(path: Path, document: bytes) -> None:
 
 
 def importer_of(path: Path, bundle: str, book: Path) -> str:
-    """A bn-bundle that imports the chapters of `book` whatever book it is given, and does everything else as the
-    real one does. So it leaves a bundle whose chapters are wrong in the way that `book` differs."""
+    """Writes a stand-in for bn-bundle that imports the chapters of `book`
+    instead of the book that it is given, and otherwise runs the real tool."""
     return stand_in_program(path, "\n".join([
         "import subprocess",
         "import sys",
@@ -143,7 +134,8 @@ def main() -> int:
             stated.write_text(text, encoding="utf-8")
             must(f"{what} in NOT-COMPARED", 1, [words], check(bundle))
 
-        # A book that lists more files than an X4's memory holds, of which it has only one.
+        # The package of this book lists more files than fit in an X4's memory.
+        # The EPUB has only one of them, the chapter.
         large = work / "large"
         large.mkdir()
         write_book(large / "many-files.epub", "Many Files",

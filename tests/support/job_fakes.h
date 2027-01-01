@@ -4,8 +4,9 @@
 
 namespace bn::test {
 
-// The test controls when the worker may run and whether it wakes the loop.
-// Each poll after release runs one step, like the cooperative executor.
+// A job executor that the test controls. Advance() runs one step of the job, as
+// the cooperative executor does, except while the test sets `held`. The test
+// also sets whether the executor wakes the loop.
 class ControlledJobs final : public core::JobExecutor {
  public:
   bool Submit(core::Job& job) noexcept override {

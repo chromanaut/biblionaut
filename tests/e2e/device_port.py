@@ -1,42 +1,20 @@
 #!/usr/bin/env python3
-"""End-to-end check of tools/device-port, and of tools/idf's use of it, run by
-CTest.
+"""Tests tools/device-port, and how tools/idf uses it. CTest runs it.
 
-tools/device-port finds the serial port that a device is attached at by the
-device's name, from a list of names and MAC addresses, so that a firmware for
-one device is not flashed to another device attached beside it. This test
-passes it a list and, in place of the computer's own USB devices, a registry
-or a folder of names that the test writes in the forms that macOS and Linux
-use, and checks what the tool promises:
+tools/device-port finds the serial port of a device by the device's name, so
+that a developer does not flash one device with another device's firmware. This
+script writes the list of names and MAC addresses. In place of the computer's
+USB devices, it writes a registry in macOS's format or a folder in the format of
+Linux's /dev/serial/by-id.
 
-  - it finds a device by its name, in either form, and counts only
-    Espressif's USB serial devices whose serial number is a MAC address;
-  - `--list` and `--count` report what is attached, named or not;
-  - a name that is not attached, or not in the list, fails, and the tool
-    reports what is attached; it refuses a line of the list that is not a
-    name, a MAC address and optionally a board, and a list that gives a name
-    or an address twice; a list that does not exist names nothing;
-  - it fails, and does not report that nothing is attached, when the computer
-    does not say what is;
-  - tools/idf refuses a command that would reach a device while two are
-    attached and neither is named, or while device-port cannot list them,
-    refuses a device and a port given together, and refuses a name that is
-    not in the list; and it leaves alone a command that reaches no device;
-  - tools/idf refuses a device whose line gives another board than the one
-    the command is for, however the device is selected, and a debugger while
-    two devices are attached, whichever is named;
-  - a port, named by --device or given with -p in any of its forms, goes to
-    idf.py in ESPPORT as well as -p, because ESP-IDF's serial targets read
-    only ESPPORT and idf.py sets it only for its own actions: given -p alone,
-    the project's fonts-flash let esptool search for a port, and it took the
-    wrong device. tools/idf refuses a -p and an ESPPORT that disagree.
+The test never flashes a device or opens a port, even if tools/idf fails to
+reject a command. Two precautions ensure this:
 
-The test flashes nothing and opens no port, even if tools/idf fails to refuse
-a command that it should. Two things see to that, and neither needs the
-refusals to work: every command that names an action which reaches a
-device runs with BN_IDF_SHOW=1, with which tools/idf prints what it would run
-and runs nothing; and the test runs a copy of the scripts in a folder of its
-own that has no ESP-IDF, so that there is nothing for the copy to start.
+- Every command that names an action that reaches a device runs with
+  BN_IDF_SHOW=1, with which tools/idf prints the command that it would run, and
+  runs nothing.
+- The test runs copies of the two scripts in a folder without an ESP-IDF, so the
+  copies have nothing to start.
 
   device_port.py TOOLS_FOLDER WORK_FOLDER
 """
@@ -65,8 +43,9 @@ def check(condition: bool, what: str) -> None:
 
 
 def device(location: str, vendor: int, serial: str, port: str) -> str:
-    """One device as `ioreg -r -c IOUSBHostDevice -l` prints it, with the
-    entries under it cut down to the lines that matter."""
+    """Returns one device as `ioreg -r -c IOUSBHostDevice -l` prints it, with
+    only the lines that matter to tools/device-port.
+    """
     return (
         f"+-o USB JTAG/serial debug unit@{location}  <class IOUSBHostDevice, id 0x1, registered>\n"
         f'  |   "USB Serial Number" = "{serial}"\n'
@@ -79,8 +58,9 @@ def device(location: str, vendor: int, serial: str, port: str) -> str:
 
 
 class Bench:
-    """A list of devices, a registry of what is attached, and a copy of the
-    two scripts in a tree with no ESP-IDF."""
+    """A list of devices, a registry of the attached devices, and a copy of the
+    two scripts in a folder without an ESP-IDF.
+    """
 
     def __init__(self, tools: Path, work: Path, name: str):
         self.folder = work / name
@@ -132,8 +112,9 @@ def finds_a_device_by_name_as_macos_gives_them(tools: Path, work: Path) -> None:
 
 
 def linux(bench: Bench) -> tuple[Path, dict]:
-    """The folder that stands in for /dev/serial/by-id, not made yet, and the
-    environment in which device-port reads it."""
+    """Returns the path of a folder that replaces /dev/serial/by-id, and the
+    environment in which device-port reads it. The caller creates the folder.
+    """
     by_id = bench.folder / "dev" / "serial" / "by-id"
     by_id.parent.mkdir(parents=True)
     return by_id, {"BN_SERIAL_BY_ID": str(by_id), "BN_DEVICE_REGISTRY": ""}
@@ -280,7 +261,7 @@ def idf_refuses_to_reach_a_device_with_two_attached_and_none_named(tools: Path, 
     bench = Bench(tools, work, "idf-two")
     bench.attach(device("00100000", ESPRESSIF, X4, "/dev/cu.usbmodem101"),
                  device("01100000", ESPRESSIF, X3, "/dev/cu.usbmodem1101"))
-    # A project's own target can have any name, such as erase-fonts here.
+    # A target of the project can have any name, such as erase-fonts.
     for words in (["flash"], ["-DBN_BOOK_CHECK=ON", "build", "flash"], ["monitor"], ["erase-flash"], ["fonts-flash"],
                   ["erase-fonts"], ["read-otadata"], ["efuse-burn", "A", "1"], ["efuse-summary"], ["coredump-info"],
                   ["coredump-debug"]):
@@ -309,7 +290,7 @@ def idf_refuses_a_device_of_another_board(tools: Path, work: Path) -> None:
     port = "/dev/cu.usbmodem101"
     t5 = device("00100000", ESPRESSIF, T5, port)
     bench.attach(t5)
-    # The builds of two boards, as CMake records them.
+    # The build directories of two boards, with the board that CMake records.
     for board in ("t5", "papers3"):
         build = bench.folder / f"build-{board}"
         build.mkdir()
@@ -326,7 +307,7 @@ def idf_refuses_a_device_of_another_board(tools: Path, work: Path) -> None:
         result = bench.idf(*words)
         check(result.returncode == 0, f"tools/idf {' '.join(words)} reaches a T5: {result.stderr!r}")
 
-    # Each way to name the board of a command.
+    # Each way to state the board of a command.
     for built_for, board in (("xteink", []), ("xteink", ["--board", "xteink"]), ("papers3", ["--board", "papers3"]),
                              ("papers3", ["-DBN_BOARD=papers3"]), ("papers3", ["-D", "BN_BOARD=papers3"]),
                              ("papers3", ["-B", papers3_build]), ("papers3", ["--board", "papers3", "-B", t5_build])):
@@ -334,7 +315,6 @@ def idf_refuses_a_device_of_another_board(tools: Path, work: Path) -> None:
     for board in (["--board", "t5"], ["-DBN_BOARD=t5"], ["-D", "BN_BOARD=t5"], ["-B", t5_build],
                   ["--board", "t5", "-B", papers3_build]):
         accepted(*board, "flash")
-    # Each way to select the device.
     for select in (["--device", "t5"], ["-p", port], ["-p", port.replace("cu.", "tty.")]):
         refused("papers3", *select, "--board", "papers3", "flash")
         accepted(*select, "--board", "t5", "flash")
@@ -363,7 +343,7 @@ def idf_gives_the_port_of_the_one_device_attached(tools: Path, work: Path) -> No
 
 
 def idf_refuses_an_empty_device_or_port(tools: Path, work: Path) -> None:
-    # What a shell passes for "$PORT" when PORT is not set.
+    # A shell passes an empty argument for "$PORT" if PORT is not set.
     bench = Bench(tools, work, "idf-empty")
     bench.attach(device("00100000", ESPRESSIF, X4, "/dev/cu.usbmodem101"),
                  device("01100000", ESPRESSIF, X3, "/dev/cu.usbmodem1101"))
@@ -447,9 +427,10 @@ def idf_builds_another_board_in_a_directory_of_its_own(tools: Path, work: Path) 
 
 
 def idf_leaves_alone_what_reaches_no_device(tools: Path, work: Path) -> None:
-    # With two devices attached, tools/idf does not reject a command that
-    # reaches no device, even if a path or a setting in it has a word such as
-    # flash: it passes the command on to ESP-IDF, which the test's tree lacks.
+    # With two devices attached, tools/idf must accept a command that reaches no
+    # device, even if a path or a setting in it contains a word such as flash.
+    # Without BN_IDF_SHOW, tools/idf then fails only because the folder has no
+    # ESP-IDF.
     bench = Bench(tools, work, "idf-build")
     bench.attach(device("00100000", ESPRESSIF, X4, "/dev/cu.usbmodem101"),
                  device("01100000", ESPRESSIF, X3, "/dev/cu.usbmodem1101"))

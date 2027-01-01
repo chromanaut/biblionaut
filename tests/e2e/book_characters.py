@@ -1,27 +1,17 @@
 #!/usr/bin/env python3
-"""End-to-end check of the characters that `bn-bundle` reports a book's chapters use, run by CTest.
+"""End-to-end test of the characters that `bn-bundle` reports for the chapters
+of a book.
 
-Each chapter's segment has a page of characters, which records the
-characters that its text uses. `bn-bundle figures` and `bn-bundle
-characters` collect them for a book and compare them with a fonts image:
-how many of them a page draws, and how many of those no face of the
-image has. This test writes chapters of text that it chooses into two
-bundles with `bn-bundle write-chapter`. It computes the characters a
-second way, from that text, and computes what an image lacks from the
-font files' own tables of characters, which a plain parser
-(font_tool.FontFile) reads without the image or the code that reads it:
+`bn-bundle figures` and `bn-bundle characters` collect the characters that each
+chapter's segment records, and count those that no face of a fonts image has.
+This test writes chapters of known text into two bundles with `bn-bundle
+write-chapter`, and computes the same counts from that text. It reads the
+characters of each font from the font file itself, with a separate parser
+(font_tool.FontFile) that uses neither the image nor the firmware's code.
 
-  - `bn-bundle figures --fonts` reports for each bundle how many
-    characters its chapters use, in how many rows of 256, how many of
-    them a page draws (not a control character, a soft hyphen or a zero
-    width space, which are never drawn), and how many of those are in no
-    face: those of the text that no font file of the image has, or that
-    the preset did not ask to draw;
-  - `bn-bundle characters` reports the same for both bundles together,
-    names the missing characters, and writes a preset of the characters
-    drawn and the characters that the firmware draws itself; an image
-    built from that preset with the same fonts lacks only what no font
-    file has.
+`bn-bundle characters` also prints a preset for bn-font. The test builds an
+image from that preset, which must lack only the characters that no font file
+has.
 
 usage: book_characters.py BN_BUNDLE BN_FONT NOTO_DIR COURIER_DIR WORK_DIR
 """
@@ -41,17 +31,17 @@ from font_tool import FontFile  # noqa: E402
 from reference.segment import runs_of, to_text  # noqa: E402
 from support import Failure, expect, run  # noqa: E402
 
-# The text of each chapter of each bundle. Latin with punctuation; Greek
-# with polytonic accents; Cyrillic; Chinese, and a mathematical letter
-# past the first 65,536 characters, which none of the fonts has; a soft
-# hyphen and a zero width space, which are never drawn; and a line end
-# and a tab, which are not characters that a page draws.
+# The text of each chapter of each bundle. It includes a character above U+FFFF
+# that none of the fonts has, a soft hyphen and a zero width space, which the
+# firmware never draws, and a line end and a tab, which do not count as
+# characters that a page draws.
 FIRST = ["Plain words, with “quotes” — and a dash.", "Ελληνικἀ "
          "ἄρχή", "soft­hyphen and zero​width"]
 SECOND = ["Кириллица", "中文 \U0001d400 bold",
           "a line\nended\tand tabbed"]
 NEVER_DRAWN = {0x00AD, 0x200B}
-# The characters that the firmware draws itself (layout/font_coverage.h).
+# The characters that the firmware draws itself (kReaderCharacters in
+# layout/font_coverage.h).
 READERS_OWN = set(range(0x20, 0x7F)) | {0x2010, 0x2022, 0x25AA, 0x25E6, 0xFFFD}
 # The characters that the first image's preset requests.
 ASKED = "U+0020-U+007E U+0370-U+03FF U+0400-U+04FF U+1F00-U+1FFF U+2010-U+2027"
@@ -75,7 +65,8 @@ def rows_said(characters: set[int]) -> str:
 
 
 def write_bundle(bundle_tool: str, book: Path, bundle: Path, texts: list[str], work: Path) -> set[int]:
-    """Makes a bundle of the book, writes a chapter of each text into it, and returns the characters of the texts."""
+    """Makes a bundle of the book, writes each text into it as a chapter, and
+    returns the characters of the texts."""
     ran = run(bundle_tool, "make", book, bundle, "--written", 1_795_000_000)
     expect(ran.returncode == 0, f"bn-bundle make of {bundle.name} exited with {ran.returncode}")
     characters: set[int] = set()
@@ -136,7 +127,7 @@ def main() -> int:
                    f"figures of {bundle.name} with no fonts prints the wrong characters line: "
                    f"{ran.stdout.decode()[-200:]!r}")
 
-        # Both bundles together, as a preset.
+        # Both bundles together. The output is also a preset.
         both = used[0] | used[1]
         lacking = {c for c in drawn(both) if c not in asked or not in_fonts(c)}
         ran = run(bundle_tool, "characters", *bundles, "--fonts", image)
@@ -150,7 +141,8 @@ def main() -> int:
         expect(said == want, f"bn-bundle characters prints\n  " + "\n  ".join(said) + "\nand should print\n  " +
                "\n  ".join(want))
 
-        # An image of exactly those characters lacks only what no font file has.
+        # An image with exactly those characters lacks only what no font file
+        # has.
         library = work / "library.preset"
         library.write_text("\n".join(said) + "\n")
         made = work / "library.bnfn"

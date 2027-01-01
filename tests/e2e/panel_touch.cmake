@@ -1,22 +1,21 @@
-# End-to-end check of the desktop with a touch panel, run by CTest:
+# Tests the desktop application with a touch panel. CTest runs it.
 #
-#   1. run the desktop application with the selected device, with the
-#      simulated panel saving its pictures. Tap the right and then the
-#      middle to advance twice. Swipe down and tap Half refresh.
-#   2. check that the touches reached the test pattern as Down, that the
-#      pictures are the size of the chosen panel, and that the second step,
-#      made with a fast refresh, left the panel showing exactly what the
-#      half refresh then showed. A fast refresh drives only the pixels whose
-#      level changes, so it is correct only while the image that the panel's
-#      controller holds as shown is what the panel actually shows.
+# The application runs as the selected device, with the simulated panel, which
+# saves a picture after each refresh. The test taps the right of the page and
+# then its middle, to step twice, and then swipes down and taps Half refresh.
+#
+# Both taps must reach the test pattern as Down, and each picture must have the
+# size of the device's panel. The second step uses a fast refresh, which drives
+# only the pixels whose level changes. Its picture is correct only if the
+# controller's copy of the image shown matches the panel. So the picture must be
+# the same as the half refresh's.
 #
 # Needs -DAPP=<biblionaut-desktop> -DTOOL=<bn-trace> -DWORK_DIR=<scratch
 # directory> -DDEVICE=<name> -DPNG_SIZE=<width and height in hex>.
 #
-# Everything here depends on the clock, not on how often the application
-# gets a turn: the panel works twenty times faster than a real one, and the
-# touches are far enough apart for each refresh to finish before the next.
-#
+# The test depends on the clock, not on the number of turns. The panel works
+# twenty times faster than a real panel, and the touches are far enough apart
+# for each refresh to finish before the next touch.
 set(capture "${WORK_DIR}/${DEVICE}_touch.bin")
 set(panel "${WORK_DIR}/${DEVICE}_touch_panel")
 file(REMOVE "${capture}" "${panel}-001.png" "${panel}-002.png" "${panel}-003.png" "${panel}-004.png" "${panel}-005.png")
@@ -46,8 +45,8 @@ if(first_step EQUAL -1 OR first_step EQUAL second_step)
   message(FATAL_ERROR "the touches did not both turn the page. bn-trace printed:\n${tool_output}")
 endif()
 
-# Five pictures: the first, two steps, the menu and the half refresh, each
-# the size of the raw panel in the PNG header.
+# Five pictures: the first page, the two steps, the menu, and the half refresh.
+# Each PNG header must state the size of the raw panel.
 foreach(number 001 002 003 004 005)
   if(NOT EXISTS "${panel}-${number}.png")
     message(FATAL_ERROR "the simulated panel did not save its picture as ${panel}-${number}.png")

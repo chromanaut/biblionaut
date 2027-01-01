@@ -12,11 +12,10 @@
 namespace bn::test {
 
 // A ByteMap that returns each stretch as a copy, in an allocation of exactly
-// the stretch's size, and frees the copy when the caller unmaps the stretch. So
-// the sanitizer catches a read of a byte outside a stretch, even where that
-// byte is inside the bytes being mapped, and a read after the caller unmapped
-// the stretch. A test can limit the room to a number of bytes, and the map
-// counts that room in the stretches' own bytes.
+// the stretch's size, and frees the copy when the caller unmaps the stretch.
+// AddressSanitizer therefore catches a read outside a stretch, even inside the
+// mapped bytes, and a read after Unmap(). A test can limit how many bytes the
+// map holds at once.
 class CopyingByteMap final : public core::ByteMap {
  public:
   explicit CopyingByteMap(std::span<const std::uint8_t> bytes, std::size_t room = SIZE_MAX)

@@ -9,8 +9,8 @@
 #include "epub/css_rules.h"
 #include "epub/style_values.h"
 
-// How the tests of style sheets and styles write a value as text, and the
-// one-property styles they give to the code that takes a cascade's result.
+// Writes values as text for the tests of style sheets and styles, and builds
+// styles of one property for the code that reads a cascade's result.
 
 namespace bn::test {
 

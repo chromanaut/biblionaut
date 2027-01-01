@@ -1,12 +1,13 @@
-"""A second working-out of the chapter that the importer makes of a document (epub/chapter_import.h).
+"""Computes, a second way, the chapter that the importer makes of a document
+(epub/chapter_import.h).
 
-The firmware's code reads a document once. It passes the segment writer each piece of text as it arrives, and
-holds back only a space, a few bytes of white space and a block's first characters. This module instead keeps the
-whole document, as the second workings-out of each element's styles and of where its blocks are leave it
-(styles.py, blocks.py). It gathers everything that lies in a block into one list, and answers each question from the
-list. What lies on either side of a run of white space in its line settles whether it becomes a space. A block's
-first things settle whether it begins with a drop cap. What was written before an id settles where the id stands. The
-first thing written inside a link settles where the link begins.
+The firmware reads a document once. It passes each piece of text to the segment
+writer as it arrives, and holds back only a space, a little white space as
+written, and a block's first characters. This module keeps the whole document,
+with the results of the second implementations of element styles and blocks
+(styles.py, blocks.py). It collects the contents of each block in a list, and
+finds from that list which white space becomes a space, whether the block begins
+with a drop cap, and where each id and link belongs.
 """
 
 from __future__ import annotations
@@ -26,22 +27,24 @@ from .styles import ALIGNS, BITS, MARKERS, Generated, composed
 
 BLANK = " \t\n\r\f"
 FAMILIES = ("unset", "serif", "sans", "mono", "script", "other")
-MOST_HELD = 64       # The most white space as written that the importer keeps from before a block's first text.
-MOST_FIRST = 64      # The longest text that may stand for a picture that is a drop cap.
-MOST_NAME = 255      # The longest id, and the longest text that stands for a picture.
+MOST_HELD = 64       # The most white space as written that the importer keeps before a block's first text.
+MOST_FIRST = 64      # The longest `alt` of a picture that can be a drop cap.
+MOST_NAME = 255      # The longest id, and the longest `alt` of a picture.
 MOST_LANGUAGE = 23   # The longest language tag that a segment keeps.
 NO_PICTURE = 65535
 PICTURE_TYPES = ("image/png", "image/jpeg", "image/gif", "image/svg+xml")
 NO_SIZE = (0, 0, 0)
-# Characters that stay inside a word between two of its characters, for `capitalize`: apostrophes, periods and
-# middle dots. Between anything else, each ends the word.
+# Characters that do not end a word for `capitalize` if they are between two
+# characters of it: apostrophes, periods, and middle dots. Elsewhere, each of
+# them ends the word.
 JOINERS = set("'.\u00b7\u2018\u2019\u2024\u2027\uff07\uff0e")
 
 
 def word_role(ch: str) -> str:
-    """What a character is to a word, by its Unicode category: part of one (a letter, a digit or a spacing mark), a
-    joiner, a separator (white space, punctuation, a symbol, and the zero width space, where a line may end), or
-    nothing (a combining mark, and the soft hyphen and other characters that format text)."""
+    """Returns a character's role in a word, by its Unicode category: "word" (a
+    letter, a digit, or a spacing mark), "joiner", "separator" (white space,
+    punctuation, a symbol, or the zero width space), or "nothing" (a combining
+    mark, the soft hyphen, or another character that formats text)."""
     category = unicodedata.category(ch)
     if ch in JOINERS:
         return "joiner"
@@ -53,16 +56,18 @@ def word_role(ch: str) -> str:
 
 
 def word_after(word: str, role: str) -> str:
-    """Where text is with respect to words after a character: outside one, inside one, or after a word's character
-    and a joiner."""
+    """Returns where the text is after a character: "outside" a word, "inside"
+    one, or "joined", which is after a word's character and a joiner."""
     return {"word": "inside", "separator": "outside", "nothing": word,
             "joiner": "joined" if word == "inside" else "outside"}[role]
 
 
 def in_case(text: str, transform: str, word: str) -> tuple[str, str]:
-    """Text in the case that `text-transform` asks for, by Python's own case mappings of each character alone, and
-    where the text ends with respect to words. `capitalize` puts in titlecase each letter that begins a word and
-    changes in uppercase."""
+    """Returns `text` in the case that `text-transform` specifies, and the
+    result of word_after() for its last character. `word` is that result for the
+    text before it. It uses Python's case mapping of each character alone.
+    `capitalize` changes to titlecase each letter that begins a word, if its
+    uppercase form differs."""
     out = []
     for ch in text:
         role = word_role(ch)
@@ -75,12 +80,14 @@ def in_case(text: str, transform: str, word: str) -> tuple[str, str]:
         else:
             out.append(ch)
         word = word_after(word, role)
-    # The importer composes the text after it cases it: a letter that becomes a letter and marks may compose again.
+    # The importer composes the text after it changes the case, because a letter
+    # that becomes a letter and marks may compose again.
     return composed("".join(out)) if transform != "none" else text, word
 PLAIN = (0, 0, 0, False, 0, 1000, 0)  # The style of a block's text before any style item.
 MARKS = {0x22, 0x27, 0xA1, 0xAB, 0xBB, 0xBF, 0x2018, 0x2019, 0x201A, 0x201C, 0x201D, 0x201E, 0x2039, 0x203A}
-# The blanks, and the signs that books set in rows as ornaments: the characters that have no letter spacing before a
-# block's first other character, and what may stand among them with no width.
+# White space, and the signs that books set in rows as ornaments, with the
+# characters of no width that may be among them. Before a block's first other
+# character, these have no letter spacing.
 ORNAMENTS = {*range(0x21), *map(ord, "*+-=_~"), 0xA0, 0xAD, 0xB7, *range(0x2000, 0x2016), *range(0x2020, 0x2030),
              0x2042, 0x2043, *range(0x204E, 0x2054), *range(0x2055, 0x2070), *range(0x2190, 0x2C00), 0x3000,
              *range(0xFE00, 0xFE10), 0xFEFF}
@@ -88,7 +95,8 @@ REASONS = ("none", "no-file", "unreadable", "not-XML", "no-memory")
 
 
 def is_letter(ch: str) -> bool:
-    """Whether a character is a letter of the Latin, Greek or Cyrillic alphabets, as the importer counts them."""
+    """Returns whether the importer counts a character as a letter of the Latin,
+    Greek, or Cyrillic alphabet."""
     code = ord(ch)
     return ("A" <= ch <= "Z" or "a" <= ch <= "z" or (0xC0 <= code <= 0x24F and code not in (0xD7, 0xF7)) or
             (0x370 <= code <= 0x3FF and code not in (0x37E, 0x387)) or
@@ -100,7 +108,8 @@ def printable(data: bytes) -> str:
 
 
 def cut(data: bytes, most: int) -> bytes:
-    """Returns as much of some text as the importer keeps, ending at the end of a character."""
+    """Returns as much of `data` as the importer keeps, without cutting a
+    character."""
     if len(data) <= most:
         return data
     at = most
@@ -114,8 +123,9 @@ def numbers(length: tuple) -> str:
 
 
 def attribute_length(value: str) -> tuple[int, int, int]:
-    """Reads a picture's `width` or `height` as a length: a number of CSS pixels with or without `px` after it, or a
-    percentage, either one whole or with a fraction; no size for anything else."""
+    """Reads a picture's `width` or `height` attribute: a number of CSS pixels,
+    with or without `px`, or a percentage. Either may have a fraction. Returns
+    NO_SIZE for anything else."""
     value = value.strip(" \t\n\r")
     at = whole = thousandths = 0
     digits = False
@@ -140,16 +150,18 @@ def attribute_length(value: str) -> tuple[int, int, int]:
 
 
 def picture_size(data: bytes | None, kind: str) -> tuple[int, int] | None:
-    """Reads a picture's size in pixels in Python: a PNG's header and a JPEG's frame header with the second decoders
-    (png.py, jpeg.py), a GIF's logical screen, and an SVG's `width` and `height` (the tests' drawings give them as
-    plain numbers). Returns None where there is no file, or no size can be read."""
+    """Returns a picture's size in pixels, or None if there is no file or no
+    readable size. It reads a PNG's or a JPEG's header with the second decoders
+    (png.py, jpeg.py), a GIF's logical screen, and an SVG's `width` and
+    `height`, which the tests write as plain numbers."""
     if data is None:
         return None
     if kind == "image/png":
         reading = read_png(data, rows_wanted=False)
         return reading.header[:2] if reading.header and all(reading.header[:2]) else None
     if kind == "image/jpeg":
-        # A header that can be read provides a size, whether or not the picture is one that Biblionaut draws.
+        # A readable header gives a size, whether or not Biblionaut can draw the
+        # picture.
         reading = read_jpeg(data, rows_wanted=False)
         return reading.header[:2] if reading.header and all(reading.header[:2]) else None
     if kind == "image/gif":
@@ -169,15 +181,18 @@ def star(from_book: bool) -> str:
 
 
 class Chapter:
-    """An imported document: the lines that `bn-bundle chapter` prints for it, and what `bn-bundle import` counts."""
+    """An imported document: the lines that `bn-bundle chapter` prints for it,
+    and the counts of `bn-bundle import`."""
 
     def __init__(self, sheets: list[bytes], document: bytes, known: list, language: bytes, path: bytes = b"",
                  pictures: dict[bytes, int] | None = None, sizes: dict[int, tuple[int, int]] | None = None,
                  chapters: dict[bytes, tuple[int, bool]] | None = None, closed_at: int | None = None) -> None:
-        # `closed_at` is where the end tags begin that a test added to a document that goes wrong there.
+        # `closed_at` is where the test's added end tags begin, in a document
+        # that stops being well-formed there.
         self.entities_left_out = 0
-        # The document's path and folder, the book's pictures by their paths, and the book's chapters by their
-        # paths, each chapter with whether the spine sets it aside.
+        # The document's path and folder, and the book's pictures and chapters
+        # by their paths. Each chapter has its number and whether the spine
+        # lists it as `linear`.
         self.path = path
         self.base = folder_of(path)
         self.pictures = pictures or {}
@@ -186,47 +201,59 @@ class Chapter:
         self.numbers: set[int] = set()  # The numbers of the book's pictures that the chapter shows.
         self.chapters = chapters or {}
         self.links = self.links_to_notes = self.links_outside = self.places_left_out = 0
-        # The link that is open as one block ends and the next begins: a link whose element has opened and that has
-        # not yet been written, as {"element": which, "to": what link_of() returned, "begun": False}; or None.
+        # The link that is open between two blocks, as {"element": which, "to":
+        # the result of link_of(), "begun": whether the importer wrote its
+        # start}, or None.
         self.link: dict | None = None
 
         def entity(name: str) -> str:
-            # Returns the character for one of HTML's names, and nothing for any other name.
+            # Returns the character for one of HTML's names, and an empty string
+            # for any other name.
             code = 0x27 if name == "apos" else html.entities.name2codepoint.get(name)
             if code is None:
                 self.entities_left_out += 1
                 return ""
             return chr(code)
 
-        # The importer writes the quotation marks that elements generate, in the marks of the text's language, or of
-        # the book's: a tag too long to be a tag names no language.
+        # The importer writes the quotation marks that elements generate, in the
+        # style of the text's language or else the book's. A tag that is too
+        # long names no language.
         own = language.decode("utf-8") if len(language) <= MOST_LANGUAGE else ""
         self.blocks = Blocks(sheets, document, known, entity, css_cascade.bytes_as_text(own),
                                          closed_at)
         self.styles = self.blocks.styles
         self.own = css.lower(css_cascade.bytes_as_text(language.decode("utf-8")))
         self.held_left_out = self.ids_left_out = self.dropped = self.characters = 0
-        # How many times a run of text had a style for which the book stated what the text is not.
+        # How many times run_of() received a style in which the book turned a
+        # property off.
         self.said_not = 0
         self.ornaments_unspaced = 0
 
-        # Everything in the document, in its order, including what is not shown, for its ids and its tags.
+        # Every part of the document, in order, including hidden ones, which may
+        # have ids.
         self.events: list[tuple] = []
         for element in self.styles.root:
             self.go(element, False)
 
-        # Each block as a list of what lies in it; then what the importer writes of each block.
+        # Each block as a list of its contents, and then the importer's output
+        # for it.
         self.made: list[dict] = []
         self.gather()
-        # How many blocks head() has handled so far; for the last of them, if it was in a cell, its outermost cell's
-        # table and row; and the blocks that began that row and that table.
+        # The number of blocks that head() has handled. If the last one was in a
+        # cell, `in_cell` is the table and row of its outermost cell.
+        # `row_first` and `table_first` are the blocks that began that row and
+        # that table, and `first_row` is how many columns the table's first row
+        # has.
         self.headed = 0
         self.in_cell: tuple | None = None
         self.row_first = self.table_first = self.first_row = 0
-        # A floated block that holds nothing but a picture standing for a letter waits for the block after it. If
-        # text begins that block, and it is a plain paragraph, the picture is its first character and its drop cap,
-        # and the picture's block is not written. Otherwise the picture's block is written as it is. Either way,
-        # the ids between the two blocks are at the start of whichever block is written next.
+        # A floated block that contains only a picture of a letter waits for the
+        # next block. If that block is a plain paragraph that begins with text,
+        # the picture becomes its first character and its drop cap, and the
+        # importer does not write the picture's block. Otherwise the importer
+        # writes the picture's block unchanged. The ids between the two blocks
+        # are at the start of the combined block in the first case, and of the
+        # picture's block in the second.
         blocks, self.made = self.made, []
         written = []
         self.pictures_carried = self.pictures_not_carried = 0
@@ -234,8 +261,8 @@ class Chapter:
         at = 0
 
         def put(block: dict) -> None:
-            # A block of the document is one block of the chapter, or several where a picture is alone on a line
-            # of it.
+            # A block of the document becomes one block of the chapter, or
+            # several if a picture is alone on one of its lines.
             parts, late_ids, late_links = self.pieces(block)
             self.pictures_on_lines += len(parts) - 1
             for piece in parts:
@@ -277,7 +304,7 @@ class Chapter:
                 head, items, ids = self.write(block)
                 written.append((head, items, ids + [(0, name) for name in late]))
 
-        # The languages, in the order a style item first names each.
+        # The languages, in the order in which style items first name them.
         named: list[int] = []
         for _, items, _ in written:
             for item in items:
@@ -285,15 +312,16 @@ class Chapter:
                     named.append(item[1][4])
         self.lines = [f"chapter whole 0 {len(document)}"]
         self.lines += ["language " + printable(self.styles.languages[number - 1].encode("latin-1")) for number in named]
-        # The size of each of the book's pictures that the chapter shows and whose size can be read, in the order
-        # of the pictures' numbers.
+        # The size of each of the book's pictures that the chapter shows, if it
+        # can be read, in the order of the pictures' numbers.
         self.lines += [f"size {number} {self.sizes[number][0]} {self.sizes[number][1]}" for number in sorted(self.numbers)
                        if number in self.sizes and max(self.sizes[number]) <= 65535]
         for block, (head, items, ids) in zip(self.made, written):
             self.lines += self.tell(block, head, items, ids, named)
         self.lines += ["id " + printable(name) for name in self.after]
-        # The importer writes links opened after the last block nowhere, but still counts a place's name that is too
-        # long to keep as left out.
+        # The importer does not write a link that opens after the last block. It
+        # still counts the name of the link's place as left out if the name is
+        # too long.
         for event in self.trailing:
             self.follow_link(event)
 
@@ -311,9 +339,9 @@ class Chapter:
                                      self.blocks.drawings_left_out)}
 
     def go(self, element, hidden: bool, drawing: bool = False) -> None:
-        """Appends one element and everything inside it as events. The places are those that the second working-out
-        of the blocks assigned, counted the same way. `drawing` is whether the element is inside a drawing, where
-        the text, the line ends and the rules have no place."""
+        """Appends the events of one element and everything inside it. It counts
+        places as blocks.py does. `drawing` is whether the element is inside a
+        drawing, in which text, line ends, and rules have no place."""
         events, blocks = self.events, self.blocks
         hidden = hidden or element.came["display"] == "none"
         events.append(("tag", element.at))
@@ -327,7 +355,7 @@ class Chapter:
         name = attributes["id"] if "id" in attributes else attributes.get("name", "") if name_of(element) == "a" else ""
         if name:
             events.append(("id", name.encode("utf-8")))
-        # Every `a`, shown or not, and what it leads to if it is a link.
+        # Every `a`, hidden or not, with its target if it is a link.
         link = name_of(element) == "a"
         if link:
             events.append(("a", id(element), self.link_of(attributes)))
@@ -340,7 +368,8 @@ class Chapter:
             return
 
         at += 1
-        # What the book hides has no place, but for a `br`, which ends the line of a block that is open.
+        # Hidden content has no place, except an `hr`, and a `br`, which ends the
+        # line of an open block.
         shows_text = element.came["shows_text"]
         if name_of(element) in ("br", "hr") and not drawing:
             if at in blocks.begins:
@@ -359,8 +388,8 @@ class Chapter:
         inside_drawing = drawing or is_drawing(element)
         for part in element.content:
             if isinstance(part, str):
-                # The importer writes what an element generates after its content once it has reached the element's
-                # end tag.
+                # The importer writes the text that an element generates after
+                # its content when it reaches the element's end tag.
                 if isinstance(part, Generated) and part.after:
                     events.append(("tag", element.end_at))
                 if inside_drawing or not shows_text:
@@ -374,9 +403,10 @@ class Chapter:
                 if part.came["display"] != "none":
                     at = blocks.closes_at[id(part)] + 1
         if at < len(blocks.places) and blocks.places[at][0] == "empty" and blocks.places[at][1] is element:
-            # An item with nothing in it: a block of one line end, which begins at the last tag before the item's
-            # end tag. That is the item's own tag where the item is one empty-element tag (`<li/>`), whose end the
-            # parser reports where the tag ends.
+            # An empty item is a block of one line end. It begins at the last
+            # tag before the item's end tag. For an empty-element tag (`<li/>`),
+            # that is the tag itself, because the parser reports its end where
+            # the tag ends.
             events.append(("begin", blocks.begins[at]))
             events.append(("br",))
             at += 1
@@ -392,8 +422,9 @@ class Chapter:
             events.append(("bound",))
 
     def picture_of(self, element) -> tuple[int, tuple, tuple]:
-        """Returns a picture's number among the book's pictures, found by the file its `src` or `href` names, and its
-        width and height as the book's styles give them, or else as its attributes do."""
+        """Returns a picture's number in the book, which it finds by the file
+        that `src` or `href` names, and its width and height from the book's
+        styles or else from its attributes."""
         attributes = element.attributes
         if name_of(element) == "img":
             source = attributes.get("src", "")
@@ -411,8 +442,9 @@ class Chapter:
         return number, width, height
 
     def link_of(self, attributes: dict) -> tuple | None:
-        """Returns the chapter, fragment, kind before checking raised text and whether the fragment was too long.
-        Returns None for an anchor without a link."""
+        """Returns a link's chapter, its fragment, its kind before the check for
+        raised text, and whether the fragment was too long. Returns None for an
+        `a` that is not a link."""
         href = attributes.get("href")
         if href is None:
             href = next((value for name, value in attributes.items() if name.rpartition(":")[2] == "href"), None)
@@ -429,12 +461,13 @@ class Chapter:
                        for name, value in attributes.items()) or "doc-backlink" in words(attributes.get("role", ""))
         path = self.path if href[0] in "#?" else resolved(self.base, href)
         if path is not None and path.startswith(b"/"):
-            path = None  # A name in the ZIP file that no reference resolves to.
+            path = None  # No reference can resolve to such a name in the ZIP file.
         chapter = self.chapters.get(path) if path else None
         if chapter is None:
             return (0, b"", "outside", False)
         number, linear = chapter
-        # The place: what follows the first '#', with each %XX of two hex digits decoded to the byte it stands for.
+        # The place is the text after the first '#', with each %XX of two
+        # hexadecimal digits decoded to its byte.
         raw = href.partition("#")[2].encode("utf-8")
         place = bytearray()
         at = 0
@@ -451,8 +484,9 @@ class Chapter:
         return (number, b"" if too_long else bytes(place), kind, too_long)
 
     def follow_link(self, event: tuple) -> bool:
-        """Updates the open link for an `a` that opens or closes: an `a` that is a link opens a link if none is open,
-        and the close of the open link's own element ends it. Returns True if it ended a link that was written."""
+        """Updates the open link for the start or the end of an `a`. A link
+        opens only if none is open, and only its own element's end closes it.
+        Returns True if this closed a link that was written."""
         if event[0] == "a":
             if self.link is None and event[2] is not None:
                 self.link = {"element": event[1], "to": event[2], "begun": False}
@@ -465,7 +499,8 @@ class Chapter:
         return False
 
     def link_item(self, raised: bool) -> tuple:
-        """Begins the open link before text that is raised or not, and returns the item that begins it."""
+        """Marks the open link as begun, and returns the item that begins it.
+        `raised` is whether its text is raised."""
         chapter, place, kind, _ = self.link["to"]
         if raised and kind == "inside":
             kind = "inferred-note"
@@ -476,15 +511,17 @@ class Chapter:
         return ("link", kind, chapter, place)
 
     def gather(self) -> None:
-        """Puts what lies in each block into the block's list: its characters, each with whether white space is kept
-        as written where it stands and the element whose text it is; its line ends, those of `br` and those that
-        `pre-line` keeps; its pictures and ids; and the end of the floated text that the block began with."""
+        """Collects the contents of each block in the block's list: each
+        character, with its element and whether its white space is as written;
+        line ends, from `br` and from white space that `pre-line` keeps;
+        pictures; ids; links; and the end of the floated text that began the
+        block."""
         block = None
         tag = 0
         before: list[str] = []   # White space as written since the last block or boundary.
-        word = "outside"         # Where the text is with respect to words, for `capitalize`.
-        waiting: list[bytes] = []  # Ids met between blocks: they are at the start of the next.
-        links: list[tuple] = []  # `a`s opened and closed between blocks: the first things of the next.
+        word = "outside"         # Where the text is (word_after()), for `capitalize`.
+        waiting: list[bytes] = []  # Ids between blocks, which belong to the start of the next.
+        links: list[tuple] = []  # Starts and ends of `a` between blocks, which come first in the next.
         for number, event in enumerate(self.events):
             what = event[0]
             if what == "tag":
@@ -496,7 +533,7 @@ class Chapter:
                 block = None
                 before = []
             elif what == "begin":
-                # What began the block is the event after this one.
+                # The next event is the one that began the block.
                 by_text = number + 1 < len(self.events) and self.events[number + 1][0] == "text"
                 block = {"fact": self.blocks.facts[event[1]], "source": tag, "before": before, "ids": waiting,
                          "things": links, "tags": [tag] * len(links), "by_text": by_text}
@@ -515,7 +552,7 @@ class Chapter:
                     block["things"].append(event)
                     block["tags"].append(tag)
             elif block is not None and block["fact"]["kind"] == "rule":
-                continue  # A rule has nothing in it.
+                continue  # A rule has no contents.
             elif what == "text":
                 _, text, element = event
                 text, word = in_case(text, element.came["text"].transform, word)
@@ -536,11 +573,17 @@ class Chapter:
         self.trailing = links
 
     def pieces(self, block: dict) -> tuple[list[dict], list[bytes], list[tuple]]:
-        """Returns the blocks that the importer writes for a block of the document, with the ids and the links of a
-        last part that it does not write. A picture that is alone on a line of a paragraph or a heading, in no cell,
-        is a block of its own: one with the block's start or a line end before it, and a line end or the block's end
-        after it. The line end after it is not written. What comes before it is one block, which ends with its line
-        end, and what comes after it is another, which is written if it has anything in it."""
+        """Returns the blocks that the importer writes for a block of the
+        document, with the ids and the links of a last part that it does not
+        write.
+
+        A picture becomes a separate block if it is alone on a line of a
+        paragraph or a heading that is not in a cell. Before it must be the
+        block's start or a line end, and after it a line end, which the importer
+        drops, or the block's end. The text before the picture becomes one
+        block, which ends with its line end. The text after it becomes another,
+        if there is any.
+        """
         fact = block["fact"]
         things, tags = block["things"], block["tags"]
         if fact["kind"] not in ("paragraph", "heading") or fact["cell"] is not None:
@@ -549,7 +592,7 @@ class Chapter:
         link = None if self.link is None else dict(self.link)
         start = 0
         source = block["source"]
-        wrote = after_end = False  # Something is written of this part; and the last of it is a line end.
+        wrote = after_end = False  # Whether this part has written contents, and whether they end with a line end.
         blanks: list[str] = []     # White space as written before this part's first text.
 
         def part(some: list[tuple], some_tags: list[int], began: int) -> dict:
@@ -571,7 +614,7 @@ class Chapter:
                 if link is not None and link["element"] == thing[1]:
                     link = None
             elif what in ("id", "float ends") or (what == "line end" and not wrote):
-                pass  # A line end that `pre-line` keeps is dropped before a block's first text.
+                pass  # The importer drops a line end that `pre-line` keeps before a block's first text.
             elif what in ("br", "line end"):
                 wrote = after_end = True
             elif what == "character" and thing[1] in BLANK and not thing[2]:
@@ -583,8 +626,9 @@ class Chapter:
                 if link is not None:
                     link["begun"] = True
             else:
-                # A picture. The importer holds it if it is the first thing of a part that waits to learn whether it
-                # holds nothing else, or if it begins a later line and no link is open.
+                # A picture. The importer holds it if it is the first thing in a
+                # part that may contain only this picture, or if it begins a
+                # later line and no link is open.
                 whole = not made
                 waits = "carried" not in block and (fact["holder"] is None and fact["letter"] is None) if whole \
                     else True
@@ -604,7 +648,7 @@ class Chapter:
                         if next_thing[0] == "a":
                             if ahead is None and next_thing[2] is not None:
                                 if held_link:
-                                    alone = False  # A second link settles the block that holds the first.
+                                    alone = False  # A second link ends the wait.
                                     break
                                 ahead = {"element": next_thing[1], "begun": False}
                         elif next_thing[0] == "/a":
@@ -619,8 +663,9 @@ class Chapter:
                         end += 1
                 if alone:
                     if begins_line:
-                        # The block before it, which has the ids that stand between the picture and the line's end:
-                        # the importer has not ended that block when it meets them.
+                        # The block before the picture also gets the ids between
+                        # the picture and the line's end, because the importer
+                        # has not ended that block when it reaches them.
                         late = [index for index in range(at + 1, end) if things[index][0] == "id"]
                         made.append(part(things[start:at] + [things[index] for index in late],
                                          tags[start:at] + [tags[index] for index in late], source))
@@ -629,7 +674,7 @@ class Chapter:
                                          tags[at]))
                     else:
                         made.append(part(things[start:end], tags[start:end], source))
-                    # A link ends with the block it began in.
+                    # A link ends with the block in which it began.
                     link = None if ahead is None or ahead["begun"] else ahead
                     if end < len(things):
                         source = tags[end]
@@ -647,23 +692,26 @@ class Chapter:
         if not made or solid:
             made.append(part(last, tags[start:], source))
             return made, [], []
-        # Nothing follows the last picture: the ids there are at the start of the next block that is written, and
-        # a link that opens there is still open in that block.
+        # The part after the last picture has no text. Its ids belong to the
+        # start of the next block that the importer writes, and a link that
+        # opens there stays open in that block.
         return made, [thing[1] for thing in last if thing[0] == "id"], \
             [thing for thing in last if thing[0] in ("a", "/a")]
 
 
     def may_be_dropped(self, block: dict) -> bool:
-        """Whether a block holds nothing but a picture that may be the drop cap of the paragraph after it: a paragraph
-        inside a floated block element, in no cell, with no drop cap of its own, whose only content is one picture
-        that no link is open around, and whose `alt` is one letter with at most two quotation marks before it."""
+        """Returns whether a block contains only a picture that may be the drop
+        cap of the next paragraph. The block must be a paragraph in a floated
+        block element, outside any cell, with no drop cap. The picture must be
+        outside any link, and its `alt` must be one letter after at most two
+        quotation marks."""
         fact = block["fact"]
         if fact["kind"] != "paragraph" or not fact["floated"] or fact["cell"] is not None or \
                 fact["holder"] is not None or fact["letter"] is not None:
             return False
         open_links: list[int] = []
         pictures = []
-        as_written = list(block["before"])  # White space as written before the picture, which the importer holds.
+        as_written = list(block["before"])  # White space as written before the picture.
         for thing in block["things"]:
             if thing[0] == "a" and thing[2] is not None:
                 open_links.append(thing[1])
@@ -690,19 +738,22 @@ class Chapter:
 
     @staticmethod
     def takes_picture(block: dict) -> bool:
-        """Whether a block takes the floated picture before it as its drop cap: a paragraph that text begins, that
-        is not floated, is in no cell, and has no drop cap of its own."""
+        """Returns whether a block takes the previous floated picture as its
+        drop cap. It must be a paragraph that begins with text, is not floated,
+        is not in a cell, and has no drop cap."""
         fact = block["fact"]
         return block["by_text"] and fact["kind"] == "paragraph" and not fact["floated"] and \
             fact["cell"] is None and fact["holder"] is None and fact["letter"] is None
 
     def run_of(self, text, size: int) -> tuple:
-        """Returns the style of text as a style item records it: its size relative to its block's size, and its
-        language as none if it is the book's own."""
+        """Returns the style of text as a style item records it. Its size is
+        relative to the block's size, and its language is 0 if it is the book's
+        own."""
         language = text.language
         if language and css.lower(self.styles.languages[language - 1]) == self.own:
             language = 0
-        # A bit counts as the book's only where it is set: nothing records what the book stated the text is not.
+        # A style item records that a property is the book's only if the
+        # property is on.
         self.said_not += 1 if set(text.from_book) - set(text.bits) else 0
         return (sum(1 << BITS.index(bit) for bit in text.bits),
                 sum(1 << BITS.index(bit) for bit in text.from_book if bit in text.bits),
@@ -711,48 +762,55 @@ class Chapter:
 
     @staticmethod
     def held(blanks: list[str]) -> tuple[list[str], int]:
-        """Returns what the importer keeps of the white space as written before a block's first text: what follows the
-        last line end, up to MOST_HELD characters of it; and how much more there was."""
+        """Returns the white space as written that the importer keeps before a
+        block's first text, which is at most MOST_HELD characters after the last
+        line end, and how many characters it drops."""
         if "\n" in blanks:
             blanks = blanks[len(blanks) - blanks[::-1].index("\n"):]
         return blanks[:MOST_HELD], max(0, len(blanks) - MOST_HELD)
 
     def write(self, block: dict) -> tuple[str, list[tuple], list[tuple]]:
-        """Returns what the importer writes of a block: the line it begins with, its items, and its ids, each with how
-        many characters into the block it is."""
+        """Returns the importer's output for a block: its first line, its items,
+        and its ids, each with its offset in the block. The offset counts the
+        bytes of text, and one for each picture."""
         fact = block["fact"]
         size = fact["size"][0]
         things = block["things"]
 
-        # Its lines: what lies between the line ends.
+        # The contents that can begin the block's text.
         solid = [at for at, thing in enumerate(things)
                  if thing[0] in ("picture", "br") or (thing[0] == "character" and thing[1] not in BLANK)]
         first = solid[0] if solid else len(things)
         kept, over = self.held(block["before"] + [thing[1] for thing in things[:first]
                                                   if thing[0] == "character" and thing[2]])
 
-        # What the importer writes, in order: ("text", its style, its bytes, whether a link may begin with it),
-        # ("picture", the text that stands for it), ("id", its name), ("float ends",), and each `a` opened and
-        # closed. Collapsed white space becomes a space where something is written before it in its line and
-        # something after it, and the importer writes the space when it writes what comes after. Neither such a
-        # space, nor held white space, nor a line end begins a link.
+        # The importer's output, in order: ("text", its style, its bytes,
+        # whether a link may begin with it), ("picture", its `alt`, its number
+        # and size), ("id", its name), ("float ends",), and the start and end of
+        # each `a`.
+        #
+        # Collapsed white space becomes a space if its line has output before it
+        # and after it. The importer writes that space together with the output
+        # after it. A link never begins with such a space, with held white
+        # space, or with a line end.
         out: list[tuple] = []
         space = None
-        begun = False  # Something has been written in this line.
+        begun = False  # Whether this line has output.
         for at, thing in enumerate(things):
             what = thing[0]
             if what in ("id", "float ends", "a", "/a"):
                 out.append(thing)
                 continue
             if what == "line end" and at < first:
-                continue  # A line end that `pre-line` keeps is dropped before the block's first text.
+                continue  # The importer drops a line end that `pre-line` keeps before the block's first text.
             if what in ("br", "line end"):
                 out.append(("text", None, b"\n", False))
                 space, begun, kept, over = None, False, [], 0
                 continue
             if at < first:
-                # White space before the block's first text: held() has worked out what is kept of it. A `wbr` there
-                # is nothing, as nothing has been written of the block.
+                # White space before the block's first text, of which held()
+                # returned the part to keep. The importer also ignores a `wbr`
+                # there.
                 continue
             if what == "character" and thing[1] in BLANK and not thing[2]:
                 if begun and space is None:
@@ -762,28 +820,30 @@ class Chapter:
             if space is not None:
                 out.append(("text", space, b" ", False))
                 space = None
-            # The importer writes the held white space with the first thing it writes, and then counts what there
-            # was no room to hold as left out.
+            # The importer writes the held white space with the next output, and
+            # then counts the characters that it could not hold as left out.
             out += [("text", run, blank.encode(), False) for blank in kept]
             self.held_left_out += over
             kept, over = [], 0
-            # A `wbr` is a zero width space, where the setter may end a line.
+            # A `wbr` becomes a zero width space, where a line may end.
             out.append(("picture", thing[1], thing[3]) if what == "picture" else
                        ("text", run, "\u200b".encode("utf-8"), True) if what == "wbr" else
                        ("text", run, thing[1].encode("utf-8"), True))
             begun = True
-        # Each thing before a first letter has the style that its rule assigns. This first style decides whether a
-        # link is a note's reference, whatever the second style is.
+        # The style of each text before the first-letter rule applies. This
+        # style decides whether a link refers to a note, whatever the final
+        # style is.
         first_runs = [thing[1] if thing[0] == "text" else None for thing in out]
 
-        # A drop cap: the first things written decide whether the block's first characters are one.
+        # The first outputs decide whether the block begins with a drop cap.
         settled, dropped = 0, 0
         alone = False
         written = [at for at, thing in enumerate(out) if thing[0] != "id"]
         marks: list[int] = []
-        # A link may begin with what a block holds back while the importer waits to learn what the block's first
-        # things are. Once such a link has ended, the importer holds nothing more, and another link that opens
-        # then settles the block before it begins.
+        # A link may begin inside the outputs that the importer holds while it
+        # waits for the decision. After that link ends, the importer holds no
+        # more text. Another link that opens also ends the wait, before that
+        # link begins.
         link = None if self.link is None else dict(self.link)
         held_link = held_link_ended = False
         rest = block.get("rest", False)
@@ -829,7 +889,8 @@ class Chapter:
                 if link is not None and not link["begun"]:
                     link["begun"] = held_link = True
                 if letter and not floated:
-                    # The first letter, with the marks before it, in the style that its rule assigns.
+                    # The first letter and the marks before it get the style of
+                    # the first-letter rule.
                     own, rule_floats = fact["letter"]
                     run = self.run_of(own, size)
                     for mark in marks:
@@ -838,8 +899,9 @@ class Chapter:
                     settled = at + 1
                     break
         elif fact["kind"] in ("paragraph", "heading") and "carried" not in block:
-            # A paragraph or a heading that begins with a picture waits for what comes after the picture, and is a
-            # picture that stands alone if nothing does; until then, an id goes at the block's start.
+            # A paragraph or a heading that begins with a picture waits for the
+            # next output. Without one, it becomes a picture block. Until then,
+            # ids belong to the block's start.
             things_written = [at for at in written if out[at][0] not in ("float ends", "a", "/a")]
             if things_written and out[things_written[0]][0] == "picture":
                 settled = things_written[1] if len(things_written) > 1 else len(out)
@@ -857,20 +919,23 @@ class Chapter:
                             settled, alone = at, False
                             break
                         link = {"element": thing[1], "begun": False}
-        # The floated picture that stood before the block is its first character, and its drop cap.
+        # The previous floated picture is the block's first character and its
+        # drop cap.
         carried = block.get("carried")
         if carried is not None:
             dropped = 1
         self.dropped += 1 if dropped else 0
 
-        # The items, and where each id stands: at the block's start until the block's first characters are
-        # settled. A link begins before the first text or picture in it that may begin a link, before that text's
-        # style item, and ends where its element ends, or with the block if the block ends first.
+        # The items, and the offset of each id, which is the block's start until
+        # the importer knows the block's first characters. A link begins before
+        # the first picture or text in it that can begin a link, and before that
+        # text's style item. It ends with its element, or with the block if that
+        # ends first.
         items: list[tuple] = []
         ids: list[tuple] = [(0, name) for name in block["ids"]]
         into = 0
         run = PLAIN
-        words = False  # Whether the block has a character that is neither a blank nor an ornament yet.
+        words = False  # Whether the block already has a character outside ORNAMENTS.
         if carried is not None:
             items.append(("picture", carried[1], carried[3], 1))
             into = 1
@@ -918,11 +983,15 @@ class Chapter:
         return self.head(block, dropped, alone), items, ids
 
     def head(self, block: dict, dropped: int, alone: bool = False) -> str:
-        """The line a block begins with: its kind, a heading's level, where it began, and its style's fields. A block
-        that is not the first of its element (`rest`) has none of what only the first has: the space before it, the
-        page break before it, its marker and its indent. It is kept with the one before it only where the element is
-        kept together. A paragraph that takes the picture before it as its drop cap stands where the picture stood, so
-        it is kept with the block before the picture where the picture was."""
+        """Returns a block's first line: its kind, a heading's level, its source
+        offset, and the fields of its style.
+
+        A block that is not the first of its element (`rest`) has no space
+        above, page break, marker, or indent. It is kept with the previous block
+        only if the book keeps the element together. A paragraph that takes the
+        previous picture as its drop cap is at the picture's position, so it is
+        kept with the block before the picture if the picture was.
+        """
         fact = block["fact"]
         container = fact["container"]
         rest = block.get("rest", False)
@@ -958,10 +1027,12 @@ class Chapter:
                 fields.append(f"indent={numbers(lines.indent)}{star(lines.indent_from_book)}")
             breaking |= (2 if came["keep"] else 0) | (8 if lines.spaces_as_written else 0)
             keep_from_book = came["keep_from_book"]
-            # The bits count as the book's unless one of them comes from the element itself.
+            # The bits count as the book's unless the element itself sets one of
+            # them.
             own = own or (came["keep"] and not keep_from_book) or lines.spaces_as_written
             if fact["kind"] == "rule":
-                # A rule that the book shows as a line; a line for which the book set no border is the `hr`'s own.
+                # A rule that is a visible line. Without a border from the book,
+                # the line is the `hr` element's own.
                 (top, top_book), (bottom, bottom_book) = came["borders"]["top"], came["borders"]["bottom"]
                 breaking |= 1024 if top or bottom else 0
                 own = own or ((top or bottom) and not (top_book or bottom_book))
@@ -991,9 +1062,10 @@ class Chapter:
             fields.append(f"table={table},{row},{column},{rows},{columns},{1 if header else 0},{depth}")
         if fact["centred"]:
             fields.append(f"width={numbers(container.came['sizes']['width'])}*")
-        # How far back its row and its table begin. A block in a cell begins a table where the block before it is in
-        # no cell or in another outermost table. It begins a row there too, or where its outermost cell is in another
-        # row.
+        # The distance in blocks back to the start of its row and of its table.
+        # A block in a cell begins a table if the previous block is in no cell
+        # or in another outermost table. It begins a row in those cases, and if
+        # its outermost cell is in another row.
         number = self.headed
         self.headed += 1
         if fact["cell"] is not None:
@@ -1002,7 +1074,8 @@ class Chapter:
                 self.table_first, self.first_row = number, 0
             if not same_table or self.in_cell[1] != fact["outer"][1]:
                 self.row_first = number
-            # After the table's first row: how far that row's cells of the outermost table reach.
+            # Blocks after the table's first row also record how many columns
+            # that row has in the outermost table.
             if self.row_first == self.table_first and fact["cell"][6] == 1:
                 self.first_row = max(self.first_row, fact["cell"][2] + fact["cell"][4])
             columns = 0 if self.row_first == self.table_first else min(self.first_row, 255)
@@ -1013,7 +1086,8 @@ class Chapter:
         return " ".join([f"block {kind} {level} {block['source']}"] + fields)
 
     def tell(self, block: dict, head: str, items: list[tuple], ids: list[tuple], named: list[int]) -> list[str]:
-        """Returns a block as `bn-bundle chapter` prints it, with each id before whatever stands at the same place."""
+        """Returns a block as `bn-bundle chapter` prints it. Each id comes
+        before the output at the same offset."""
         out: list[str] = []
         next_id = 0
 

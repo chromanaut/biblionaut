@@ -1,12 +1,11 @@
 #!/usr/bin/env python3
-"""End-to-end check of bn-zip, and through it of the ZIP reader, run by CTest.
+"""Tests bn-zip, and through it the ZIP reader. CTest runs it.
 
-The unit tests make their ZIP files with their own writer, which could
-share a misunderstanding of the format with the ZIP reader. This test makes
-its ZIP files with code that has nothing to do with either: Python's
-zipfile module, and the `zip` command where the computer has one. It
-compares what bn-zip reports for each file with what zipfile reports, entry
-by entry and byte by byte.
+The test writes ZIP files with Python's zipfile module, and with the `zip`
+command if the computer has it. It compares what bn-zip reports with what
+zipfile reports, entry by entry and byte by byte. The unit tests write their ZIP
+files with the project's own writer, which could share a misunderstanding of the
+format with the ZIP reader. zipfile and `zip` share no code with the ZIP reader.
 
 usage: zip_tool.py BN_ZIP WORK_DIR
 """
@@ -22,7 +21,7 @@ import zipfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-sys.dont_write_bytecode = True  # Or Python leaves compiled copies of the tests' scripts beside them.
+sys.dont_write_bytecode = True  # Keeps Python from writing compiled copies of the tests' modules.
 
 from support import Failure, expect, run  # noqa: E402
 
@@ -30,7 +29,7 @@ WORDS = ["the ", "reader ", "turned ", "a ", "page, ", "and ", "then ", "another
 
 
 def text(size: int, seed: int) -> bytes:
-    """Bytes that compress well."""
+    """Returns bytes that compress well."""
     rng = random.Random(seed)
     out = bytearray()
     while len(out) < size:
@@ -39,15 +38,15 @@ def text(size: int, seed: int) -> bytes:
 
 
 def noise(size: int, seed: int) -> bytes:
-    """Bytes that do not compress at all."""
+    """Returns bytes that do not compress."""
     return random.Random(seed).getrandbits(8 * size).to_bytes(size, "little") if size else b""
 
 
 class WriteOnly:
     """A file that can only be written from start to end, like a pipe.
 
-    Given one of these, zipfile cannot go back to fill in an entry's sizes,
-    so it puts them after the entry's data instead.
+    In such a file, zipfile cannot go back to fill in an entry's sizes, so it
+    writes them after the entry's data.
     """
 
     def __init__(self, file):
@@ -65,7 +64,7 @@ def method_name(method: int) -> str:
 
 
 def name_bytes(info: zipfile.ZipInfo) -> bytes:
-    """An entry's name as the bytes in the file."""
+    """Returns an entry's name as the bytes in the file."""
     return info.filename.encode("utf-8" if info.flag_bits & 0x800 else "cp437")
 
 
@@ -74,7 +73,9 @@ def unescaped(name: bytes) -> bytes:
 
 
 def listed(tool: str, path: Path) -> list[tuple]:
-    """What `bn-zip list` reports: (checksum, size, size in the file, method, flags, name) for each entry."""
+    """Returns what `bn-zip list` reports for each entry: (checksum, size, size
+    in the file, method, flags, name).
+    """
     result = run(tool, "list", str(path))
     expect(result.returncode == 0, f"{path.name}: list exited with {result.returncode} and printed {result.stderr!r}")
     entries = []
@@ -85,7 +86,9 @@ def listed(tool: str, path: Path) -> list[tuple]:
 
 
 def compare(tool: str, path: Path, cat_limit: int = 40) -> int:
-    """Checks everything that bn-zip reports about the ZIP file at `path`. Returns how many entries it has."""
+    """Checks everything that bn-zip reports about the ZIP file at `path`.
+    Returns how many entries it has.
+    """
     with zipfile.ZipFile(path) as archive:
         infos = archive.infolist()
         expected = [
@@ -104,7 +107,7 @@ def compare(tool: str, path: Path, cat_limit: int = 40) -> int:
         expect(f"{len(infos)} entries, 0 failed".encode() in result.stdout,
                f"{path.name}: check printed {result.stdout!r}")
 
-        # Entries read out whole: the first few, the last, and the biggest.
+        # Read some entries whole: the first few, the last, and the biggest.
         chosen = list(infos[:cat_limit]) + infos[-1:] + sorted(infos, key=lambda info: info.file_size)[-2:]
         for info in chosen:
             result = run(tool, "cat", str(path), name_bytes(info).decode("utf-8", "surrogateescape"))
@@ -114,7 +117,9 @@ def compare(tool: str, path: Path, cat_limit: int = 40) -> int:
 
 
 def make_book(path: Path) -> None:
-    """A ZIP file laid out as an EPUB is, with an entry of every ordinary kind."""
+    """Writes a ZIP file laid out like an EPUB, with an entry of every ordinary
+    kind.
+    """
     with zipfile.ZipFile(path, "w") as archive:
         archive.writestr(zipfile.ZipInfo("mimetype"), "application/epub+zip")
         archive.writestr("META-INF/container.xml", text(400, 1), zipfile.ZIP_DEFLATED)
@@ -133,7 +138,9 @@ def make_book(path: Path) -> None:
 
 
 def make_streamed(path: Path) -> None:
-    """Written to a stream that cannot seek back: the sizes follow each entry's data."""
+    """Writes a ZIP file to a stream that cannot seek back, so the sizes follow
+    each entry's data.
+    """
     with open(path, "wb") as file, zipfile.ZipFile(WriteOnly(file), "w", zipfile.ZIP_DEFLATED) as archive:
         archive.writestr("first.txt", text(20_000, 7))
         archive.writestr("second.bin", noise(5_000, 8), zipfile.ZIP_STORED)
@@ -144,7 +151,9 @@ def make_streamed(path: Path) -> None:
 
 
 def make_wide_headers(path: Path) -> None:
-    """Entries whose own headers are in the ZIP64 form though nothing in the file needs it."""
+    """Writes a ZIP file with an entry whose local header is in the ZIP64 form,
+    though nothing in the file needs it.
+    """
     with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as archive:
         with archive.open(zipfile.ZipInfo("wide.txt"), "w", force_zip64=True) as entry:
             entry.write(text(10_000, 9))
@@ -164,7 +173,9 @@ def make_long_comment(path: Path) -> None:
 
 
 def make_with_zip_command(work: Path, path: Path) -> bool:
-    """Made by the `zip` command, which adds its own extra fields to each entry."""
+    """Writes a ZIP file with the `zip` command, which adds its own extra
+    fields. Returns whether the computer has that command.
+    """
     if shutil.which("zip") is None:
         return False
     source = work / "for-zip"
@@ -173,14 +184,16 @@ def make_with_zip_command(work: Path, path: Path) -> bool:
     (source / "OEBPS" / "chapter.xhtml").write_bytes(text(50_000, 13))
     (source / "OEBPS" / "images" / "cover.jpg").write_bytes(noise(20_000, 14))
     (source / "OEBPS" / "empty.css").write_bytes(b"")
-    # The way an EPUB is made by hand: the mimetype first and not compressed, then the rest.
+    # An EPUB needs the mimetype first and not compressed, and then the rest.
     subprocess.run(["zip", "-q", "-X", "-0", str(path), "mimetype"], cwd=source, check=True)
     subprocess.run(["zip", "-q", "-r", "-9", str(path), "OEBPS"], cwd=source, check=True)
     return True
 
 
 def check_unsupported(tool: str, work: Path) -> None:
-    """bn-zip refuses each entry that is compressed by a method that an EPUB may not use."""
+    """Checks that bn-zip rejects entries compressed by a method that an EPUB
+    may not use.
+    """
     methods = []
     for name, method in (("bz2", zipfile.ZIP_BZIP2), ("lzma", zipfile.ZIP_LZMA)):
         try:
@@ -210,7 +223,9 @@ def check_unsupported(tool: str, work: Path) -> None:
 
 
 def check_refusals(tool: str, work: Path, book: Path) -> None:
-    """Files that are not ZIP files, and a ZIP file that has been damaged."""
+    """Checks how bn-zip handles a file that is not a ZIP file, missing files
+    and entries, and damaged ZIP files.
+    """
     plain = work / "plain.txt"
     plain.write_bytes(text(10_000, 18))
     result = run(tool, "list", str(plain))
@@ -227,14 +242,16 @@ def check_refusals(tool: str, work: Path, book: Path) -> None:
     result = run(tool, "cat", str(book), "no/such/entry")
     expect(result.returncode == 1 and b"not found" in result.stderr,
            f"cat of a missing entry does not report not found: {result.stderr!r}")
-    # A name matches in any case of ASCII letters, as a book made where file
-    # names ignore case can write it, and in no other way.
+    # bn-zip must ignore the case of ASCII letters in a name, and no other
+    # difference, because a book made where file names ignore case can write a
+    # name in another case.
     result = run(tool, "cat", str(book), "MIMETYPE")
     expect(result.returncode == 0 and result.stdout == b"application/epub+zip",
            f"cat of MIMETYPE does not give the entry mimetype: {result.returncode} {result.stderr!r}")
     expect(run(tool, "cat", str(book), "mimetypes").returncode == 1, "cat of mimetypes gives an entry")
 
-    # One byte changed in the middle of an entry's data: that entry fails, and only that one.
+    # Change one byte in the middle of an entry's data: only that entry must
+    # fail.
     with zipfile.ZipFile(book) as archive:
         info = archive.getinfo("OEBPS/long.xhtml")
         count = len(archive.infolist())

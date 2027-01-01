@@ -1,36 +1,21 @@
 #!/usr/bin/env python3
-"""End-to-end check of the outlines `bn-font` puts in a fonts image, and of a letter filled from one, run by CTest.
+"""Tests the outlines that `bn-font build` stores in a fonts image, and the
+letters that `bn-font letter` fills from them. CTest runs it.
 
-The unit tests state what the code that reads an outline and the code that
-fills a letter produce for outlines written for them. Here the test follows
-the whole path, from real fonts, and compares each step with a second
-implementation that shares none of the code:
+This script compares each step with a second implementation that shares no code
+with bn-font:
 
-  - `bn-font build` with `outlines capitals` must make an image with a face
-    of outlines for each style of a serif and a sans, and none for a
-    monospace face; without that line, it must make an image with none.
-  - This test parses the image from the description of its layout: the
-    records of its faces of outlines, which follow its faces' records, and
-    each one's ranges, glyphs and outlines, which must lie inside the image;
-    and it reads every outline from the description of the outline format.
-  - This test also parses the font files, as far as their outlines (`glyf`,
-    with `loca`, `head`, `hhea`, `hmtx` and `OS/2`): a glyph's points in the
-    image are the font's own, point for point and each of the same kind, with
-    this test computing the points of a glyph composed of other glyphs; the
-    glyph's advance is the font's; and the face's metrics are the font's.
-  - Which characters have outlines: the capitals of the Latin, Greek and
-    Cyrillic alphabets according to Python's own Unicode tables, the marks
-    that may stand before a drop cap, and the digits, of those that the font
-    has glyphs for.
-  - `bn-font info --outlines`, which reads the image with the code that the
-    firmware reads it with, must report for each character what this test
-    reads from the bytes.
-  - `bn-font letter`, which fills a letter with the code that the firmware
-    fills one with, compared with FreeType's own drawing of the same
-    character from the font file at the same size: no pixel differs from
-    FreeType's by more than one level of ink, and few differ by that much;
-    its picture is as high as the font's capitals at that size; and filling
-    it a row at a time gives the same result.
+- It parses the outlines in the image and in the TrueType files. Every point,
+  advance, and metric in the image must be the font's.
+- It lists the characters that must have an outline, if the font has them, from
+  Python's Unicode tables. They are the Latin, Greek, and Cyrillic capitals, the
+  digits, and the marks that may precede a drop cap. A monospace face has no
+  outlines.
+- It compares each filled letter with FreeType's drawing from the font file. No
+  pixel may differ by more than one level of ink, and few may differ at all.
+
+`bn-font info` and `bn-font letter` use the code with which the firmware reads
+and fills an outline.
 
 usage: font_outlines.py BN_FONT COURIER_PRIME_DIR NOTO_DIR WORK_DIR
 """
@@ -45,7 +30,7 @@ import unicodedata
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-sys.dont_write_bytecode = True  # Or Python leaves compiled copies of the tests' scripts beside them.
+sys.dont_write_bytecode = True  # Keeps Python from writing compiled copies of the tests' modules.
 
 from font_tool import FontFile, check_layout_checksum  # noqa: E402  (found through the path set just above)
 from support import Failure, expect, run  # noqa: E402
@@ -54,7 +39,9 @@ MARKS = (0x22, 0x27, 0xA1, 0xAB, 0xBB, 0xBF, 0x2018, 0x2019, 0x201A, 0x201C, 0x2
 
 
 def capitals() -> set[int]:
-    """What `outlines capitals` names, from Python's own tables."""
+    """Returns the characters that `outlines capitals` names, from Python's
+    Unicode tables.
+    """
     letters = {code for first, last in ((0x41, 0x24F), (0x370, 0x52F)) for code in range(first, last + 1)
                if unicodedata.category(chr(code)) in ("Lu", "Lt")}
     return letters | set(MARKS) | set(range(0x30, 0x3A))
@@ -63,7 +50,7 @@ def capitals() -> set[int]:
 # ---- A font file's outlines ----
 
 class Outlines:
-    """The outlines of a TrueType file, read by a plain parser."""
+    """The outlines of a TrueType file, read by a second parser."""
 
     def __init__(self, font: FontFile):
         tables = font.tables
@@ -80,8 +67,13 @@ class Outlines:
         self.not_read = 0  # Composite glyphs built in a way that this class does not handle.
 
     def contours(self, glyph: int, depth: int = 0) -> list[list[tuple[int, int, int]]] | None:
-        """A glyph's contours, each point as (x, y, kind): 0 on the outline, 1 a curve's control point. None for a
-        composite glyph built in a way that this class does not handle."""
+        """Returns a glyph's contours. Each point is (x, y, kind), where kind is
+        0 for a point on the outline and 1 for a control point.
+
+        Returns None for a composite glyph with a part that is scaled or
+        rotated, or that is not placed by an offset, and for one that nests too
+        deeply.
+        """
         data = self.glyf[self.offsets[glyph]:self.offsets[glyph + 1]]
         if not data:
             return []
@@ -119,7 +111,7 @@ class Outlines:
                             for i in range(first, end + 1)])
                 first = end + 1
             return out
-        # A composite of other glyphs, each offset by some amount.
+        # A composite glyph consists of other glyphs, each moved by an offset.
         if depth > 4:
             return None
         out = []
@@ -133,7 +125,6 @@ class Outlines:
             else:
                 dx, dy = struct.unpack_from(">bb", data, at)
                 at += 2
-            # Only parts placed by an offset, and not scaled or rotated.
             if not flags & 2 or flags & (0x08 | 0x40 | 0x80):
                 return None
             inner = self.contours(part, depth + 1)
@@ -163,7 +154,7 @@ def unfolded(value: int) -> int:
 
 
 def read_outline(data: bytes) -> list[list[tuple[int, int, int]]]:
-    """An outline's contours, read from the description of the outline format."""
+    """Returns an outline's contours, read from the bytes of the image."""
     if not data:
         return []
     contours, at = read_number(data, 0)
@@ -248,8 +239,8 @@ def main() -> int:
         image = image_path.read_bytes()
         faces = read_outline_faces(image)
 
-        # A face of outlines for each face but the monospace one, in the
-        # order of role and style.
+        # Every face except the monospace one has an outline face, in the order
+        # of role and style.
         expect([(face["role"], face["style"]) for face in faces] == [(0, 0), (0, 1), (1, 0)],
                f"the outline faces are {[(face['role'], face['style']) for face in faces]}")
         wanted = capitals()
@@ -293,8 +284,8 @@ def main() -> int:
             expect(outlines.not_read * 10 <= len(has), f"{what}: {outlines.not_read} glyphs of {len(has)} are "
                    "composites that this test cannot read")
 
-            # What bn-font reports about some of them, reading the image as
-            # the firmware does.
+            # `bn-font info` reads the image with the firmware's code, and must
+            # report the same outlines.
             some = sorted(face["by_code"])[::37] + [0x61]
             result = run(tool, "info", str(image_path), "--outlines", *[f"U+{code:04X}" for code in some])
             expect(result.returncode == 0, f"info --outlines exited with {result.returncode}")
@@ -316,8 +307,8 @@ def main() -> int:
         expect(checked > 600 and put_together > 100, f"{checked} outlines compared with the fonts' own, {put_together} "
                "of them composites")
 
-        # A letter, filled as the firmware fills one, compared with
-        # FreeType's drawing of it.
+        # `bn-font letter` fills a letter with the firmware's code, and compares
+        # it with FreeType's drawing.
         letters = 0
         for (role, style), code, size in (((0, 0), 0x54, "87.5"), ((0, 0), 0x51, "141"), ((0, 1), 0x42, "60"),
                                           ((1, 0), 0x57, "112.25"), ((1, 0), 0xC9, "150"), ((1, 0), 0x201C, "95"),
@@ -335,7 +326,7 @@ def main() -> int:
             advance, width, height, left, top, ink, cap, same, by_one, by_more = (int(group) for group in found.groups())
             expect(by_more == 0 and by_one * 20 <= same and same > 500, f"U+{code:04X} at {size}: {same} pixels match "
                    f"FreeType's, {by_one} differ by one level, {by_more} by more")
-            # The picture that it writes is the one that it reports.
+            # The PGM file must hold the bitmap that the tool reports.
             wide, high, pixels = read_pgm(out)
             expect((wide, high) == (width, height) and sum((255 - pixel) // 85 for pixel in pixels) == ink and
                    set(pixels) <= {0, 85, 170, 255},
@@ -347,11 +338,12 @@ def main() -> int:
             expect(cap == int(face["cap_height"] * float(size) * 64 / face["units"]),
                    f"letter reports capitals {cap} 64ths high, not the face's")
             if code in (0x54, 0x42, 0x57):
-                # A capital with a flat top and foot is as high as the
-                # face's capitals, to the pixel above.
+                # A capital with a flat top and bottom is as high as the face's
+                # cap height, rounded up to a pixel.
                 expect(0 <= height * 64 - cap < 2 * 64 and top == height, f"U+{code:04X} at {size} is {height} high, "
                        f"its top {top} above the baseline, and capitals are {cap} 64ths")
-            # And the same a row at a time.
+            # The letter must be the same if the tool fills it one row at a
+            # time.
             again = work / "again.pgm"
             result = run(tool, "letter", str(image_path), names[role], styles[style], f"U+{code:04X}", size,
                          str(again), "--rows", "1")
@@ -359,7 +351,6 @@ def main() -> int:
                    f"U+{code:04X} at {size} differs when letter fills it a row at a time")
             letters += 1
 
-        # bn-font rejects what it cannot do, and reports why.
         result = run(tool, "letter", str(image_path), "mono", "regular", "U+0041", "100", str(work / "none.pgm"))
         expect(result.returncode == 1 and b"no outline" in result.stderr,
                f"letter of a monospace face does not report no outline: {result.stderr!r}")
@@ -376,7 +367,8 @@ def main() -> int:
             expect(result.returncode == 1 and b"usage: " in result.stderr,
                    f"letter {wrong} exited with {result.returncode} and no usage")
 
-        # Without `outlines`, an image has no outlines, and bn-font mentions none.
+        # Without `outlines`, the image must have no outlines, and bn-font must
+        # mention none.
         plain = work / "plain.preset"
         plain.write_text("sizes 20\ncharacters U+0041-U+005A\n" + faces_text)
         result = run(tool, "build", str(plain), "--out", str(work / "plain.bnfn"))

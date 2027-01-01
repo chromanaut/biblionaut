@@ -1,17 +1,17 @@
 #!/usr/bin/env python3
-"""End-to-end check of `bn-bundle import`, and through it of the chapter importer, run by CTest.
+"""End-to-end test of `bn-bundle import`, and so of the chapter importer
+(epub/chapter_import.h).
 
-The tool imports the chapters of a book into its bundle with the code the firmware imports with
-(epub/chapter_import.h), and `bn-bundle chapter` prints what a chapter's segment then holds. This test compares
-that, line for line, with a second working-out of the chapter in Python (`Chapter` in reference/chapter.py), which
-shares none of the firmware's code.
+The tool imports the chapters of a book with the firmware's code, and `bn-bundle
+chapter` prints each chapter's segment. The test compares that output, line for
+line, with a second implementation in Python (`Chapter` in
+reference/chapter.py), which shares no code with the firmware. The second
+implementation gets only the list of known font names from `bn-css`.
 
-The test makes the book: a document written to exercise every rule of importing, the document written for the
-test of blocks, documents and sheets made at random, a document that goes wrong partway, one that is not XML at
-all, one with nothing in it, a file the book lacks, and a picture that stands in the spine. Its package also lists
-other pictures, of each kind and some twice, one that the book lacks, and a file that is not a picture, so that the
-importer finds a document's pictures among them by their paths, or finds none. Its spine sets two documents aside,
-so that a link to either is a note's reference.
+The book has a document that exercises every rule of importing, the document of
+blocks_tool.py, and random documents with random style sheets. It also has
+documents that become invalid partway, a file that is not XML, a picture in the
+spine, and a chapter whose file is missing.
 
 usage: import_tool.py BN_BUNDLE BN_CSS WORK_DIR
 """
@@ -39,7 +39,7 @@ from reference.css import known_families  # noqa: E402
 from reference.sheets import OWN_STYLE, Book  # noqa: E402
 from support import Failure, expect, run  # noqa: E402
 
-# ---- What the test makes.
+# ---- The documents and the style sheet.
 
 SHEET = b"""p { margin: 0; text-indent: 1em } .first::first-letter { float: left; font-size: 3em; font-weight: bold }
 .raised::first-letter { font-size: 2em; font-style: italic } .drop { float: left; font-size: 3em }
@@ -62,7 +62,7 @@ code { font-family: monospace } h2 { font-size: 2em } .u { text-decoration: unde
 
 LONG_ID = "i" * 255
 TOO_LONG_ID = "j" * 256
-LONG_ALT = "ab" + ("é" * 127)   # 256 bytes: cut to 254, where a character ends.
+LONG_ALT = "ab" + ("é" * 127)   # 256 bytes, which the importer cuts to 254 at a character boundary.
 
 DOCUMENT = (
     """<?xml version="1.0" encoding="UTF-8"?>
@@ -351,8 +351,8 @@ CONTAINER = (b'<container><rootfiles><rootfile full-path="content.opf" media-typ
 
 
 def random_document(rng: random.Random) -> bytes:
-    """Makes a document for the sheets that styles_tool.random_sheet() makes, with text that exercises the
-    importer's rules."""
+    """Returns a document for the sheets of styles_tool.random_sheet(), with
+    text that exercises the importer's rules."""
     names = ["div", "p", "span", "h1", "h3", "ul", "ol", "li", "blockquote", "i", "b", "sup", "small", "u", "code",
              "pre", "pre", "td", "center", "dd", "hr", "br", "br", "wbr", "img", "img", "a", "DIV", "section", "BR",
              "IMG",
@@ -367,7 +367,8 @@ def random_document(rng: random.Random) -> bytes:
     def element(depth: int) -> str:
         nonlocal count
         if rng.random() < 0.06:
-            # A picture with a line end before it or after it, or both: alone on its line, or not.
+            # A picture with a line end before or after it, which may be alone
+            # on its line.
             count += 1
             return (rng.choice(["<br/>", "<br/>", "", "x<br/>", "<br/> "]) +
                     rng.choice(["<img src='a.png' alt='A'/>", "<img alt='on a line'/>", f"<img id='line{count}'/>",
@@ -414,8 +415,9 @@ def random_document(rng: random.Random) -> bytes:
                                              "white-space: pre-line", "white-space: pre-wrap",
                                              "white-space: normal", "letter-spacing: 0.1em",
                                              "letter-spacing: -1px"]) + "'"
-        # HTML's empty elements have nothing in them: the importer's parser puts anything written inside one after
-        # it (docs/xml.md, Repairs), and so does the document.
+        # An empty element of HTML must have no content here, because the
+        # importer's parser moves the content after the element (docs/xml.md,
+        # Repairs).
         empty = name.lower() in ("hr", "br", "wbr", "img")
         text += ("/>" if empty else ">") + rng.choice(words)
         for _ in range(rng.choice([0, 0, 1, 2, 3]) if depth < 7 else 0):
@@ -429,15 +431,20 @@ def random_document(rng: random.Random) -> bytes:
             "</body></html>").encode()
 
 
-# What closes a document that cut_short() cuts short: the body and the html, the two elements open there.
+# Closes the body and the html, the only elements that are open where
+# cut_short() cuts a document.
 CLOSING = b"</body></html>"
 
 
 def cut_short(document: bytes, rng: random.Random) -> tuple[bytes, bytes, int]:
-    """Returns a document that goes wrong where one of the body's direct children begins, in the document's second
-    half; the same document with the two elements that are open there closed instead; and where a parser finds that
-    the first document goes wrong. With nothing but the body open there, whatever ends at that point ends the same
-    way in both."""
+    """Cuts a document where a child of the body begins, in the second half of
+    the document. Returns the document with an error at the cut, the document
+    with its open elements closed at the cut, and the position at which a parser
+    finds the error.
+
+    Only the html and the body are open at the cut, so the blocks before it end
+    in the same way in both documents.
+    """
     open_elements: list[str] = []
     places: list[int] = []
     parser = xml.parsers.expat.ParserCreate()
@@ -453,7 +460,8 @@ def cut_short(document: bytes, rng: random.Random) -> tuple[bytes, bytes, int]:
     expect(len(places) > 0, "a document with nothing in its body cannot be cut short")
     at = places[rng.randrange(len(places) // 2, len(places))]
 
-    # An attribute given twice, a mistake that the importer's parser does not repair.
+    # The importer's parser does not repair an element with the same attribute
+    # twice.
     wrong = document[:at] + b"<p a='1' a='2'/>"
     parser = xml.parsers.expat.ParserCreate()
     try:
@@ -496,7 +504,8 @@ def main() -> int:
         known = known_families(css)
         rng = random.Random(20261127)
 
-        # The book: its documents, each with what the second working-out is to be given for it.
+        # The files of the book. `whole` has the documents that are valid to
+        # their end.
         files = {b"META-INF/container.xml": CONTAINER, b"text/import.css": SHEET,
                  b"text/blocks.css": blocks_tool.SHEET, b"pictures/in-spine.png": b"not looked at"}
         blocks_document = blocks_tool.DOCUMENT.replace(
@@ -516,7 +525,8 @@ def main() -> int:
                 whole[name] = whole[name].replace(b"random.css", name[5:-6] + b".css")
         files.update(whole)
 
-        # Documents that go wrong partway: the one written for the test, and some of those made at random.
+        # Documents that become invalid partway, made from the written document
+        # and from some of the random ones.
         wrong: dict[bytes, tuple[bytes, int]] = {}
         for number, name in enumerate([b"text/written.xhtml"] + [f"text/random-{at}.xhtml".encode() for at in
                                                                  range(0, randoms, 5)]):
@@ -531,15 +541,18 @@ def main() -> int:
         spine.insert(rng.randrange(len(spine)), b"text/no-such-chapter.xhtml")
         spine.insert(rng.randrange(len(spine)), b"pictures/in-spine.png")
         items = [(name, "image/png" if name.endswith(b".png") else "application/xhtml+xml") for name in spine]
-        # Pictures besides those in the spine: one of each kind, some listed twice and one listed under another kind,
-        # one that the book lacks, and a file whose kind is not a picture's.
+        # Pictures other than the one in the spine: one of each kind, and one
+        # that the book does not have. The manifest lists two of them twice, one
+        # of these as another kind, and lists a file of a kind that is not a
+        # picture to the importer.
         items[3:3] = [(b"text/a.png", "image/png"), (b"pictures/b.jpg", "image/jpeg")]
         items += [(b"text/pics x/c.svg", "image/svg+xml"), (b"d.gif", "image/gif"), (b"text/e.webp", "image/webp"),
                   (b"text/a.png", "image/png"), (b"text/absent.png", "image/png"), (b"d.gif", "image/jpeg")]
         for name, kind in items:
             if kind.startswith("image/") and name not in (b"text/absent.png", b"pictures/in-spine.png"):
                 files[name] = b"not looked at"
-        # Real pictures, of each kind whose size the importer reads; the one in the spine is not a picture at all.
+        # The files of those pictures have sizes that the importer can read. The
+        # one in the spine is not a valid picture.
         drawing_rng = random.Random(4)
         files[b"text/a.png"] = png_tool.made_up(drawing_rng)
         files[b"pictures/b.jpg"] = jpeg_tool.made_up(drawing_rng)
@@ -548,15 +561,16 @@ def main() -> int:
         manifest = "".join(f'<item id="i{number}" href="{quote(name.decode())}" media-type="{kind}"/>'
                            for number, (name, kind) in enumerate(items))
         ids = {name: number for number, (name, _) in reversed(list(enumerate(items)))}
-        # Each picture's number: its place among the manifest's pictures, the first place for a file listed twice.
+        # A picture's number is its index among the manifest's pictures. A file
+        # listed twice has the first index.
         pictures: dict[bytes, int] = {}
         place = 0
         for name, kind in items:
             if kind in PICTURE_TYPES:
                 pictures.setdefault(name, place)
                 place += 1
-        # Each picture's size, by its number: the size of the file that the first item with that number names, read
-        # as that item's kind.
+        # The size of each picture, by its number. The importer reads the file
+        # as the kind of the first item that lists it.
         sizes: dict[int, tuple[int, int]] = {}
         place = 0
         for name, kind in items:
@@ -566,8 +580,9 @@ def main() -> int:
                     if size is not None:
                         sizes[place] = size
                 place += 1
-        # Two documents that the spine sets aside, so that a link to either is a note's reference; and each
-        # chapter's number, which a link records, with whether the chapter is one of them.
+        # The spine marks two documents as non-linear, so the importer treats a
+        # link to either as a note reference. `chapters` has each chapter's
+        # number, which a link records, and whether the chapter is linear.
         aside = {b"text/empty.xhtml", b"text/own-style.xhtml"}
         chapters: dict[bytes, tuple[int, bool]] = {}
         for number, name in enumerate(spine):
@@ -590,7 +605,7 @@ def main() -> int:
         finder = Book(files, files.__getitem__)
         lines = dropped = left_out = 0
         states: dict[str, int] = {}
-        on_lines = 0  # Pictures alone on their lines, in the documents made at random.
+        on_lines = 0  # Pictures alone on their lines, in the random documents.
         for number, name in enumerate(spine):
             which, state, figures = figures_of(said[number])
             expect(which == number, f"chapter {number}: bn-bundle import printed the line for chapter {which}")
@@ -610,14 +625,15 @@ def main() -> int:
             document, where = wrong.get(name, (files[name], None))
             listed, _, own = finder.sheets_of(name)
             sheets = [finder.contents(sheet) for sheet in listed if sheet != OWN_STYLE] + own
-            # The importer never reaches the end tags that close a document cut short, so the elements they close
-            # generate nothing after their content.
+            # The EPUB's file ends at the cut, without the end tags in CLOSING,
+            # so the elements that they close generate nothing after their
+            # content.
             closed_at = None if where is None else len(document) - len(CLOSING)
             chapter = Chapter(sheets, document, known, b"en-GB", name, pictures, sizes, chapters, closed_at)
             on_lines += chapter.pictures_on_lines if name.startswith(b"text/random-") else 0
             expected = chapter.lines
             if where is not None and not chapter.made:
-                # The importer read none of it before it failed.
+                # The importer failed before it wrote a block.
                 expect((state, figures["reason"]) == ("refused", "not-XML"), f"{what}: {said[number]!r}")
                 continue
             if where is not None:
@@ -647,7 +663,9 @@ def main() -> int:
                        f"the document written for the test covers too few cases: {chapter.figures}, "
                        f"{chapter.said_not} runs of text for which a sheet stated what the text is not, "
                        f"{chapter.ornaments_unspaced} blanks and ornaments without the spacing of their text")
-                # It shows every picture that the package numbers, and pictures that stand and are sized in each way.
+                # The written document shows every picture that the package
+                # numbers, both in a line and alone, and declares sizes in many
+                # ways.
                 shown = [line.split(" ") for line in got if line.startswith("picture ")]
                 declared = {" ".join(words[3:9]) for words in shown}
                 expect({int(words[1]) for words in shown} - {NO_PICTURE} == set(pictures.values()) and
@@ -662,8 +680,8 @@ def main() -> int:
                        f"{chapter.pictures_not_carried} that could be and are not, it shows the "
                        f"numbers {sorted({int(words[1]) for words in shown})} of {sorted(pictures.values())}, "
                        f"{len(declared)} sizes declared")
-                # It also has links of every kind, some to places and some not, and one to a place whose name is too
-                # long.
+                # It has links of every kind, and one link whose fragment is too
+                # long to keep.
                 linked = [line for line in got if line.startswith("link ")]
                 expect(chapter.figures["links"] >= 40 and chapter.figures["links_to_notes"] >= 7 and
                        chapter.figures["links_outside"] >= 6 and chapter.places_left_out == 1 and
@@ -671,7 +689,8 @@ def main() -> int:
                        any(len(line.split(" ")) == 3 for line in linked),
                        f"the document written for the test has too few links: {chapter.figures}, "
                        f"{chapter.places_left_out} places whose names are too long")
-                # It has the marks of quotations nested in each other, in English, German and Japanese.
+                # It has nested quotations in English and German, and one in
+                # Japanese.
                 quoted = ("text He said “go ‘now’”, ", "text „ja ‚nein‘“",
                           "text 「A」")
                 expect(all(any(line.startswith(text.encode("utf-8").decode("latin-1")) for line in got)
@@ -684,14 +703,14 @@ def main() -> int:
         expect(dropped > 20 and left_out > 20, f"too few cases of text dropped or left out: {dropped} dropped, "
                f"{left_out} left out")
 
-        # A chapter imported by itself is the same as when it was imported among the others, and so is a second import.
-        # The documents made at random have pictures alone on their lines too, among elements of every kind.
         expect(on_lines >= 40, f"the documents made at random have {on_lines} pictures alone on their lines")
+        # A chapter imported alone, once or twice, must be the same as the
+        # chapter imported among the others.
         alone = work / "alone.bundle"
         bundle_lines(tool, "make", book, alone, "--written", 1_795_000_000)
         number = spine.index(b"text/written.xhtml")
-        # How many steps the import took depends on what the importer read of the book's sheets before it, which is
-        # nothing here.
+        # Leaves out the number of steps, which depends on how many of the
+        # book's sheets the importer has already read.
         def but_steps(line: str) -> str:
             return " ".join(word for word in line.split(" ") if not word.startswith("steps="))
 
@@ -702,9 +721,10 @@ def main() -> int:
             expect(bundle_lines(tool, "chapter", alone, number) == bundle_lines(tool, "chapter", bundle, number),
                    "a chapter imported alone differs from the same chapter imported among the others")
 
-        # With a table of rules too small for the book's sheets, the importer keeps the rules that each chapter can
-        # use, and the chapters are the same: the whole bundle, byte for byte, where no chapter needs more than the
-        # table holds. A chapter that does counts the rules it lost.
+        # If the table of rules is too small for the book's sheets, the importer
+        # keeps only the rules that a chapter can use. The chapters must be the
+        # same, except those that need more rules than the table holds, which
+        # count the rules they lost.
         rules_used = int(re.search(r" rules_used=(\d+) ", said[-1]).group(1))
         few = work / "few-rules.bundle"
         for size, at_least in ((rules_used - 1, 1), (rules_used * 2 // 3, 20)):

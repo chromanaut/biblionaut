@@ -1,4 +1,5 @@
-"""Check the desktop workload reports without running timed scenarios in CI."""
+"""Tests how tools/reader-workloads.py checks and summarizes a run, on logs and
+timelines written here. Runs no timed workload."""
 
 import json
 import runpy

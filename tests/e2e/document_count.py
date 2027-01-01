@@ -1,18 +1,11 @@
 #!/usr/bin/env python3
-"""End-to-end check of what tools/check-books.py counts in the documents of a spine, run by CTest.
+"""End-to-end test of what tools/check-books.py counts in the documents of a
+spine.
 
-The script counts the paragraphs and the ids of every document of each
-book's spine, and compares those counts with nothing that a tool reports.
-So this test checks the counting itself: it runs the script over two
-books generated here, whose paragraphs and ids were counted by hand when
-they were written, and compares what the script prints with those counts.
-
-Between them, the books have a paragraph inside the block of another
-paragraph, a line end, text in the head, in a style element and in an SVG
-picture, runs of white space, characters of more than one byte and
-characters written as references, an id used twice, an anchor with a name
-and no id, a document that the spine names twice, a spine item that is a
-picture, and one that is not a file of the book.
+The script counts the paragraphs and the ids of every document in a book's
+spine. No tool reports these counts, so the script cannot compare them with
+anything. This test runs the script on two generated books whose paragraphs and
+ids were counted by hand, and compares its output with those counts.
 
 usage: document_count.py CHECK_BOOKS BN_ZIP BN_XML BN_EPUB BN_CSS BN_PNG BN_GIF BN_JPEG BN_BUNDLE BN_PAGES WORK_DIR
 """
@@ -35,9 +28,9 @@ def xhtml(body: str, head: str = "<title>None of this is text</title>") -> bytes
             f"<body>{body}</body></html>\n").encode()
 
 
-# Eight paragraphs, the largest of 38 bytes ("Plain text, on two lines," and,
-# after a line end, "and a third."), and six ids whose names total 24
-# bytes, the longest of them 6.
+# Eight paragraphs, and six ids. The largest paragraph has 38 bytes: "Plain
+# text, on two lines,", a line end, and "and a third." The names of the ids have
+# 24 bytes in total, and the longest has 6.
 FIRST = xhtml(
     '<h1 id="top">A   heading</h1>\n'                                    # "A heading"
     "<p>Plain   text,\n   on two\tlines,<br/>and a third.</p>\n"
@@ -74,7 +67,8 @@ PACKAGE = """<?xml version="1.0" encoding="UTF-8"?>
 
 
 def write_book(path: Path, title: str, items: list[tuple[str, str, str]], spine: list[str], files: dict[str, bytes]) -> None:
-    """A book whose manifest has `items`, each an id, a name and a media type, and whose spine names `spine`."""
+    """Writes a book. Each of `items` is the id, name, and media type of a file
+    in the manifest, and `spine` lists ids."""
     manifest = "\n".join(f'<item id="{given}" href="{name}" media-type="{kind}"/>' for given, name, kind in items)
     order = "\n".join(f'<itemref idref="{given}"/>' for given in spine)
     epub_tool.write_book(path, "OPS/package.opf", PACKAGE % (title, path.stem, manifest, order),
@@ -126,8 +120,9 @@ def main() -> int:
     work.mkdir(parents=True)
     try:
         page = "application/xhtml+xml"
-        # The spine names the first document twice, a picture, and a file
-        # the book does not have; the document it leaves out is not counted.
+        # The spine names the first document twice, a picture, and a file that
+        # the book does not have. It leaves out one document, which the script
+        # must not count.
         write_book(work / "two-documents.epub", "Two Documents",
                    [("first", "first.xhtml", page), ("second", "second.xhtml", page), ("plate", "plate.bin", "image/jpeg"),
                     ("gone", "gone.xhtml", page), ("aside", "aside.xhtml", page)],
@@ -143,10 +138,9 @@ def main() -> int:
         said = ran.stdout.decode("utf-8", "replace")
         expect(ran.returncode == 0,
                f"check-books.py exited with {ran.returncode} and printed:\n{said}{ran.stderr.decode()}")
-        # The first line counts what the tools read, which this test does
-        # not check; nor does it check the five lines about the books'
-        # chapters, their pictures and their cells, which
-        # book_chapters.py and import_tool.py check.
+        # Leaves out the first line, which counts what the tools read, and the
+        # lines about chapters, pictures, and cells, which book_chapters.py and
+        # import_tool.py test.
         said = "".join(line for line in said.splitlines(keepends=True)
                        if not line.startswith(("The documents of their spines, imported", "Their pictures: ",
                                                "The sizes of the pictures", "Their tables' cells: ",

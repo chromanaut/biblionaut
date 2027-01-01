@@ -1,13 +1,12 @@
-# clang-tidy checks the tests with the same rules as the rest of the code
-# (the settings in the repository's .clang-tidy apply here too), with one
-# exception: this file turns off the Clang Static Analyzer.
+# The tests follow the same clang-tidy rules as the rest of the code, from the
+# repository's .clang-tidy, with one exception: this file turns off the Clang
+# Static Analyzer.
 #
-# The analyzer explores the paths a function can take, and a test written
-# with GoogleTest's macros has a great many: every EXPECT_ is a branch with a
-# message stream behind it. Analyzing the tests took 85% of the whole
-# clang-tidy run (20 to 40 seconds for a single test file, against about one
-# second without it). The tests already expose what it looks for there,
-# because they run under the address and undefined-behavior sanitizers. It
-# stays on for the code under test, which has paths that no test takes.
+# The analyzer explores the paths that a function can take. Each EXPECT_ of
+# GoogleTest is a branch with a message stream behind it, so a test has very
+# many paths, and the analyzer would spend most of the whole clang-tidy run on
+# the tests. The address and undefined-behavior sanitizers already find the same
+# faults when the tests run. The analyzer stays on for the code under test,
+# which has paths that no test takes.
 InheritParentConfig: true
 Checks: '-clang-analyzer-*'

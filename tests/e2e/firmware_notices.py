@@ -1,51 +1,21 @@
 #!/usr/bin/env python3
-"""End-to-end check of tools/firmware-notices.py, run by CTest.
+"""Tests tools/firmware-notices.py. CTest runs it.
 
-tools/firmware-notices.py writes the notices that go with a firmware, from
-what the firmware's build linked. This test writes a small build in the
-forms that the linker, CMake and Ninja write theirs, with an ESP-IDF and a
-toolchain of a few files, and checks what the tool promises:
+tools/firmware-notices.py writes the notices that a firmware needs, from what
+the firmware's build linked. This script writes a small build in the formats of
+the linker, CMake, and Ninja, with an ESP-IDF and a toolchain of a few files,
+and runs the tool on it. The tool must fail if it cannot account for a linked
+file, because the firmware would then lack a notice.
 
-  - the notices hold each project that the firmware or its bootloader
-    links, with its holders, their years, and its license text;
-  - a project counts if only a header of its own was compiled in, or if
-    only the bootloader holds it;
-  - a project that was compiled and not linked, or of which the firmware
-    holds only debugging information, is left out;
-  - values from other projects in Biblionaut's own files bring those
-    projects in;
-  - a source or a header by someone whom no project accounts for, and a
-    library that belongs to no project, each fail, and the tool names them,
-    in ESP-IDF's folder and in Biblionaut's;
-  - so does each file of a component that ESP-IDF's component manager
-    downloaded, whoever the file is by;
-  - a map from which the tool reads no linked object fails, for the firmware
-    and for its bootloader;
-  - a license text that has moved, an object whose headers are not in
-    Ninja's log, a log in another version, a build whose toolchain has gone
-    and a folder with no build fail; a record that Ninja has not finished
-    writing does not.
+The script also checks the repository's own files:
 
-It checks the license texts that a device shows, which the tool writes from
-a build's files and compares with them at each build:
-
-  - `--shown` writes a text for each name in the table, each paragraph on
-    one line, and writes no notices;
-  - a build whose files give other texts than the kept ones fails, names the
-    kept text and the command that writes it, and writes no notices;
-  - the paragraphs come from the signs that a person reads: empty lines and
-    rules, the items of a list, a line that is not full;
-  - the kept texts that come from files in this repository are what the tool
-    makes of them now, the folder holds a text for each name and no other,
-    and each row of the About list (settings/src/about.cpp) names the texts
-    of its project in the table.
-
-It checks that tools/font/notices.cmake, which writes the notices of a
-fonts image, keeps each license whole.
-
-It also compares the tool's table with THIRD_PARTY.md: each entry whose
-code or tables ship has a part in the table, and each part has an entry.
-Each path that the table gives in this repository exists.
+- tools/font/notices.cmake, which writes the notices of a fonts image, keeps
+  each license whole.
+- third_party/licenses/about has exactly the license texts that a device shows.
+  Each text that comes from this repository is what the tool writes, and each
+  row of the About list names the texts of its project.
+- Each project in the tool's table has an entry in THIRD_PARTY.md, and each entry
+  whose code or tables ship has a part in the table.
 
   firmware_notices.py REPOSITORY CMAKE WORK_FOLDER
 """
@@ -93,8 +63,8 @@ FATFS = """\
 /-------------------*/
 """
 
-# A copyright file in Debian's format, as picolibc's is: the terms of a file
-# by name, and the text of each license under its name.
+# picolibc's copyright file is in Debian's format. It names the license of each
+# file, and then has the text of each license.
 PICOLIBC = """\
 Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
 Upstream-Name: picolibc
@@ -162,7 +132,7 @@ def write(folder: Path, files: dict[str, str]) -> None:
 
 
 class Program:
-    """The build of one program, as the linker, CMake and Ninja record it."""
+    """The build of one program, as the linker, CMake, and Ninja record it."""
 
     def __init__(self, folder: Path) -> None:
         self.folder = folder
@@ -171,9 +141,11 @@ class Program:
         self.included: list[tuple[str, list[str]]] = []
 
     def compile(self, library: str, source: Path, headers: list[Path], address: int | None = 0x42000000, full: bool = False) -> None:
-        """Compiles a source into a library, and links it at an address, or not at all."""
+        """Compiles a source into a library, and links it at `address`, or does
+        not link it if `address` is None.
+        """
         built = f"esp-idf/{library}/CMakeFiles/__idf_{library}.dir/{source.name}.obj"
-        # CMake writes some outputs in full, and Ninja none of them.
+        # CMake writes some output paths in full, and Ninja writes none in full.
         output = str(self.folder / built) if full else built
         self.commands.append({"directory": str(self.folder), "command": f"gcc -c {source} -o {output}", "file": str(source), "output": output})
         self.included.append((built, [str(source), *map(str, headers)]))
@@ -204,7 +176,9 @@ class Program:
 
 
 class Firmware:
-    """A firmware's build that links ESP-IDF, FreeRTOS and the C library, and whose bootloader links the UBSan runtime."""
+    """The build of a firmware that links ESP-IDF, FreeRTOS, and the C library,
+    with a bootloader that links the UBSan runtime.
+    """
 
     def __init__(self, work: Path) -> None:
         shutil.rmtree(work, ignore_errors=True)
@@ -213,8 +187,8 @@ class Firmware:
         write(self.toolchain, TOOLCHAIN)
         write(self.project, PROJECT)
         self.build = self.project / "app/firmware/build"
-        # Expat's license comes with its download, and the texts that a device
-        # shows are kept in a folder of the test's own.
+        # Expat's license comes with its download. A folder of this test
+        # replaces third_party/licenses/about.
         write(self.build, {"_deps/expat-src/COPYING": "Copyright (c) 1998 Its Authors\n\nPermission is hereby granted: Expat's terms.\n"})
         self.shown = work / "shown"
         self.app = Program(self.build)
@@ -240,7 +214,9 @@ class Firmware:
         return subprocess.run(command, capture_output=True, text=True, encoding="utf-8", check=False)
 
     def notices(self, repository: Path) -> str:
-        """The notices of a build that must have them, with the texts that a device shows as its files give them."""
+        """Writes the build and the texts that a device shows, and returns the
+        build's notices. Fails if the tool fails.
+        """
         self.write()
         shown = self.run(repository, "--shown")
         expect(shown.returncode == 0, f"--shown for a build that it can read: exit status {shown.returncode}\n{shown.stderr}")
@@ -249,7 +225,9 @@ class Firmware:
         return (self.build / "biblionaut-notices.txt").read_text(encoding="utf-8")
 
     def refused(self, repository: Path, what: str, *says: str) -> None:
-        """Checks that a build fails, that the tool says why, and that it writes no notices."""
+        """Checks that the tool fails for a build, reports why, and writes no
+        notices.
+        """
         result = self.run(repository)
         expect(result.returncode == 1, f"{what}: exit status {result.returncode}\n{result.stdout}{result.stderr}")
         for words in says:
@@ -258,7 +236,7 @@ class Firmware:
 
 
 def listed(notices: str) -> list[str]:
-    """The projects in the list at the start of the notices."""
+    """Returns the projects in the list at the start of the notices."""
     head = notices.split("\n\n\n", 1)[0]
     return [line.split(". ", 1)[1].split(": ")[0] for line in head.splitlines() if ". " in line and line.startswith("  ")]
 
@@ -271,12 +249,12 @@ def check_notices(repository: Path, work: Path) -> None:
         "Biblionaut's own terms.",
         "The Apache License's text.",
         "the kernel's terms.",
-        # The paragraphs of a comment with blank lines in it.
+        # The comment has blank lines, which separate its paragraphs.
         "Copyright (c) 2016, Linaro Limited\n\n\nRedistribution and use: the first paragraph.\n\nThe second paragraph.",
         "picolibc's terms.",
         "newlib's terms.",
-        # From the source's first year to the header's last, which only the
-        # kernel's contributor is later than.
+        # The years run from the first year in log.c to the last year in the
+        # kernel's tasks.c, which names Espressif as a contributor.
         "Copyright (c) 2015-2025 Espressif Systems (Shanghai) CO LTD",
         "Copyright (c) 2021 Amazon.com, Inc. or its affiliates",
     ):
@@ -286,7 +264,10 @@ def check_notices(repository: Path, work: Path) -> None:
 
 
 def check_own_files(repository: Path, work: Path) -> None:
-    """Biblionaut's own files may name Biblionaut's holder, or one whose project the table gives the file to."""
+    """Checks that the tool accepts Biblionaut's own files if they name
+    Biblionaut's holder, or the holder of the project to which the table assigns
+    the file.
+    """
     firmware = Firmware(work)
     write(
         firmware.project,
@@ -304,7 +285,8 @@ def check_own_files(repository: Path, work: Path) -> None:
 
 def check_additions(repository: Path, work: Path) -> None:
     firmware = Firmware(work)
-    # A header, a library, a changed copy of FatFs, and tables of our own.
+    # A header, a library, a changed copy of FatFs, and a file with tables from
+    # other projects.
     firmware.app.compile("extra", firmware.idf / "components/log/log.c", [firmware.idf / "components/heap/tlsf/tlsf.h"])
     firmware.app.link(f"{firmware.toolchain}/lib/chip/libstdc++.a(new_op.o)")
     write(firmware.build, {"fatfs/ff.c": IDF["components/fatfs/src/ff.c"]})
@@ -316,7 +298,7 @@ def check_additions(repository: Path, work: Path) -> None:
     for words in (
         "IN NO EVENT SHALL MATT CONTE",
         "Hewlett-Packard Company: its terms.",
-        # Without the frame that FatFs draws around its comment.
+        # The notice leaves out the frame that FatFs draws around its comment.
         "FatFs - its name\n\n\nCopyright (C) 2025, ChaN, all right reserved.\n\nFatFs module is an open source software: its terms.\n",
         "Copyright (c) 2025 Dave Allie",
     ):
@@ -341,7 +323,8 @@ def check_refusals(repository: Path, work: Path) -> None:
         "THIRD_PARTY.md",
     )
 
-    # The same in Biblionaut's own folders. The second file of the component names nobody.
+    # The same faults in Biblionaut's own folders. The second file of the
+    # component names no holder.
     firmware = Firmware(work)
     component = firmware.project / "app/firmware/managed_components/vendor__codec"
     vendor = "/*\n * Copyright (c) 2021 Some Vendor Inc.\n * SPDX-License-Identifier: BSD-3-Clause\n */\n"
@@ -362,7 +345,7 @@ def check_refusals(repository: Path, work: Path) -> None:
         "biblionaut:app/firmware/managed_components/vendor__codec/include/codec.h belongs to no project",
     )
 
-    # A linker that writes its map in another form, for one program and then for the other.
+    # The linker writes the map of one program in an unknown format.
     for program in ("biblionaut", "bootloader/bootloader"):
         firmware = Firmware(work)
         firmware.write()
@@ -408,7 +391,8 @@ def check_refusals(repository: Path, work: Path) -> None:
 
 
 def check_fonts(repository: Path, cmake: str, work: Path) -> None:
-    # Semicolons and brackets separate and group a list's items in CMake.
+    # In CMake, semicolons separate the items of a list, and brackets group
+    # them.
     first = "Copyright 2020 One; with [a] name;\n\n1) The terms; [and more\n"
     second = "Copyright © 2021 Two\n\n\\ ${NAME} @NAME@ \"quoted\"\n"
     folder = work / "fonts"
@@ -426,7 +410,7 @@ def check_fonts(repository: Path, cmake: str, work: Path) -> None:
 
 
 def load_tool(repository: Path):
-    """The tool as a module, for its table and its functions."""
+    """Loads the tool as a module, to use its table and its functions."""
     sys.dont_write_bytecode = True
     spec = importlib.util.spec_from_file_location("firmware_notices_tool", repository / "tools/firmware-notices.py")
     tool = importlib.util.module_from_spec(spec)
@@ -436,7 +420,9 @@ def load_tool(repository: Path):
 
 
 def check_shown(repository: Path, work: Path, tool) -> None:
-    """The texts that a device shows: the tool writes them from a build's files, and each build compares them."""
+    """Checks that the tool writes the texts that a device shows from a build's
+    files, and that each later run compares them.
+    """
     firmware = Firmware(work)
     firmware.write()
     advice = f"Run tools/firmware-notices.py --shown {tool.from_root(firmware.build)}"
@@ -461,7 +447,8 @@ def check_shown(repository: Path, work: Path, tool) -> None:
     expect(not (firmware.build / "biblionaut-notices.txt").exists(), "--shown wrote the notices")
     shown = {name: (firmware.shown / f"{name}.txt").read_bytes().decode("utf-8") for name in names}
     for name, expected in {
-        # A whole file, a comment without its marks, and paragraphs of a file in Debian's format.
+        # A whole file, a comment without its marks, and paragraphs of a file in
+        # Debian's format.
         "freetype": "The FreeType Project LICENSE.\n",
         "harfbuzz": "HarfBuzz license.\n",
         "sheenbidi": "SheenBidi license.\n",
@@ -477,14 +464,14 @@ def check_shown(repository: Path, work: Path, tool) -> None:
     }.items():
         expect(shown[name] == expected, f"--shown wrote {name} as {shown[name]!r}, not {expected!r}")
 
-    # Nothing to write the second time, and the build has its notices.
+    # The second run has no text to write, and the build passes.
     result = firmware.run(repository, "--shown")
     expect(f"{len(names)} texts, 0 written\n" in result.stdout, f"a second --shown says {result.stdout!r}")
     result = firmware.run(repository)
     expect(result.returncode == 0, f"a build whose files give the kept texts: exit status {result.returncode}\n{result.stderr}")
 
-    # A license that changes where it comes from stops the build until
-    # someone has written the text again, and so read the change.
+    # If a license changes at its source, the build fails until someone runs
+    # --shown, so that they review the change.
     (firmware.build / "biblionaut-notices.txt").unlink()
     write(firmware.idf, {"LICENSE": IDF["LICENSE"].replace("second", "other")})
     firmware.refused(repository, "a license text that has changed", "apache-2.0.txt is not what idf:LICENSE gives", advice, "commit the result")
@@ -502,21 +489,23 @@ def check_shown(repository: Path, work: Path, tool) -> None:
 
 
 def check_form(tool) -> None:
-    """How the tool makes paragraphs of the lines of a license file."""
+    """Checks how the tool divides the lines of a license file into paragraphs.
+    """
     for text, expected in (
-        # Lines broken by hand go on, and empty lines end a part, however many.
+        # A full line continues on the next line. Any number of empty lines ends
+        # a part.
         (
             "Permission is hereby granted, free of charge, to any person obtaining a copy\nof this software, to deal in the "
             "Software without restriction, including the\nrights to use it.\n\n\n\nTHE SOFTWARE IS PROVIDED \"AS IS\".\n\n\n",
             "Permission is hereby granted, free of charge, to any person obtaining a copy of this software, to deal in the "
             "Software without restriction, including the rights to use it.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\".\n",
         ),
-        # A copyright line and an address each keep a line.
+        # A copyright line and an address each stay on a line of their own.
         (
             "Copyright (c) 2020 Someone\nCopyright 2021 Someone Else\nhttps://example.org/license\n",
             "Copyright (c) 2020 Someone\nCopyright 2021 Someone Else\nhttps://example.org/license\n",
         ),
-        # Each item of a list is a paragraph, with the lines under it.
+        # Each item of a list is a paragraph, with the indented lines below it.
         (
             "Redistribution is permitted provided that the following conditions are met:\n\n"
             "1. Redistributions of source code must retain the above copyright notice and\n   this list of conditions.\n"
@@ -527,16 +516,16 @@ def check_form(tool) -> None:
             "2. Neither the name of the holder nor the names of its contributors may be used.\n"
             "* A third kind of item, whose text is long enough to need a second line to hold all of it.\n",
         ),
-        # A rule ends a part as an empty line does. Line ends of either kind, and tabs.
+        # A rule ends a part as an empty line does. The text also has both kinds
+        # of line ending, and a tab.
         (
             "First part of the text, with a line that is long enough to be full here\r\nand a second line.\r\n"
             "-----------\r\nSecond part.\r\n\tIndented with a tab, which goes on.\r\n",
             "First part of the text, with a line that is long enough to be full here and a second line.\n\n"
             "Second part. Indented with a tab, which goes on.\n",
         ),
-        # A field of a form, and what goes on under it.
+        # A field of a form, with an indented line that continues it.
         ("Name: a field of a form\nSource: another field\n    that goes on, further in\n", "Name: a field of a form\nSource: another field that goes on, further in\n"),
-        # A line that is not full ends its paragraph.
         (
             "A short line.\nAnother line, which begins a new paragraph because the first was not full at all.\n",
             "A short line.\nAnother line, which begins a new paragraph because the first was not full at all.\n",
@@ -548,12 +537,12 @@ def check_form(tool) -> None:
 
 
 def check_kept(repository: Path, tool) -> None:
-    """The kept texts, and the rows of the About list that name them."""
+    """Checks the kept texts, and the rows of the About list that name them."""
     licenses = repository / "third_party/licenses"
     names = tool.shown_texts()
     kept = sorted(path.name for path in (licenses / "about").iterdir())
     expect(kept == sorted(f"{name}.txt" for name in names), f"third_party/licenses/about holds {kept}, and the table names {sorted(names)}")
-    # Those that come from this repository need no firmware build to compare.
+    # The texts from this repository need no firmware build for the comparison.
     for name, text in names.items():
         root, _, path = text.path.partition(":")
         content = (licenses / "about" / f"{name}.txt").read_bytes()
@@ -589,7 +578,7 @@ def check_table(repository: Path, tool) -> None:
         elif line.startswith("- **Shipped in firmware**: "):
             entries[heading] = line.split(": ", 1)[1]
     for part in tool.PARTS:
-        if part.entry != "papyrix-reader":  # The SDK's entry for the X3 covers it.
+        if part.entry != "papyrix-reader":  # The entry of the X3's SDK covers it.
             expect(any(part.entry in heading for heading in entries), f"THIRD_PARTY.md has no entry for {part.entry}")
     ships = [heading for heading, shipped in entries.items() if shipped.startswith("Yes") and ("linked" in shipped or "table" in shipped)]
     expect(len(ships) > 10, f"THIRD_PARTY.md has only {len(ships)} entries whose code or tables ship")

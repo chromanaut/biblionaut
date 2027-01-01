@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""End-to-end check of cmake/write_version.cmake, run by CTest.
+"""Tests cmake/write_version.cmake, which writes the version header. CTest runs
+it.
 
-The script writes the version header. This test runs it on a temporary Git
-repository after a commit, a second build of that commit, an edit, a second
-commit and an untracked file. It checks the header each time, and checks that
-the script rewrites the file only when the version changes, because every
-rewrite makes the build recompile whatever includes it.
+The test runs the script on a temporary Git repository after commits, an edit,
+and an untracked file, and checks the header each time. It also checks that the
+script rewrites the header only if the version changes, because each rewrite
+makes the build recompile every file that includes the header.
 
 usage: write_version.py CMAKE GIT SCRIPT WORK_DIR
 """
@@ -20,7 +20,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-sys.dont_write_bytecode = True  # Or Python leaves compiled copies of the tests' scripts beside them.
+sys.dont_write_bytecode = True  # Keeps Python from writing compiled copies of the tests' modules.
 
 from support import Failure, expect  # noqa: E402  (found through the path set just above)
 
@@ -67,7 +67,7 @@ def main() -> int:
         first = commit()
         check(written(), first, False, "after a commit")
 
-        # A fake time, to detect a rewrite.
+        # Set an old time on the header, to detect a rewrite.
         os.utime(header, (1, 1))
         check(written(), first, False, "at a second build of the same commit")
         expect(header.stat().st_mtime == 1, "the script rewrote an unchanged header")
@@ -86,7 +86,8 @@ def main() -> int:
         check(written(), second, False, "with an untracked file")
 
         check(written(with_git=""), "unknown", False, "without Git")
-        # The work folder is inside this project's repository, so stop Git from finding that one.
+        # The work folder is inside this project's repository, so keep Git from
+        # finding that repository.
         QUIET["GIT_CEILING_DIRECTORIES"] = str(work)
         outside = work / "outside"
         outside.mkdir()

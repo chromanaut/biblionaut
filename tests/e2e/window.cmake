@@ -1,23 +1,20 @@
-# End-to-end check of the desktop application with its window, run by
-# CTest in a build configured with BN_DESKTOP_WINDOW:
+# Tests the desktop application with its window. CTest runs it in a build
+# configured with BN_DESKTOP_WINDOW.
 #
-#   1. run the application without a window, the simulated panel saving its
-#      pictures, with four scripted presses: Down, Down, Confirm, Back;
-#   2. run it again with the window open, on SDL's stand-in for a screen
-#      (its "dummy" video driver, which needs none), with the same presses;
-#   3. check that the second run opened its window and put the same
-#      pictures on the panel as the first.
+# The application runs twice with the same scripted presses: first without a
+# window, and then with its window on SDL's "dummy" video driver, which needs no
+# screen. The simulated panel must save the same pictures in both runs. This
+# shows that the window, and the buttons that it passes to the application,
+# change nothing else.
 #
-# This test cannot press the keys of a real keyboard; the tests in
-# tests/unit/hw/window_input_test.cpp check what happens to them. This test
-# shows that the window, with the buttons it passes to the application,
-# changes nothing else.
+# The test cannot press the keys of a real keyboard.
+# tests/unit/hw/window_input_test.cpp tests what the window does with them.
 #
-# Everything here depends on the clock, not on how often the application
-# gets a turn. The panel works twenty times faster than a real one, so the
-# longest refresh, the full refresh that Back requests, takes under 0.2 s,
-# and the presses are half a second apart. The voltages go off two seconds
-# after the last refresh, after the runs are over.
+# The test depends on the clock, not on the number of turns. The panel works
+# twenty times faster than a real panel, so the longest refresh, the full
+# refresh that Back requests, takes under 0.2 s, and the presses are half a
+# second apart. The voltages go off two seconds after the last refresh, which is
+# after the runs are over.
 #
 # Needs -DAPP=<biblionaut-desktop> -DWORK_DIR=<scratch directory>.
 set(presses "BN_INPUT=400:down,900:down,1400:confirm,1900:back")
@@ -53,8 +50,8 @@ if(found EQUAL -1)
                       "It printed:\n${windowed_output}${windowed_errors}")
 endif()
 
-# A Power key wired to the power controller can wake the device, but
-# cannot put it to sleep through the application.
+# A Power key that is wired to the power controller can wake the device, but the
+# application cannot use it to go to sleep.
 execute_process(
   COMMAND "${CMAKE_COMMAND}" -E env "BN_DEVICE=t5" "BN_DISPLAY_SPEED=20" "BN_INPUT=200:power:800"
           "SDL_VIDEO_DRIVER=dummy" "${APP}" --window --run-ms 1200
@@ -66,7 +63,7 @@ if(NOT wake_result EQUAL 0 OR NOT wake_output MATCHES "Choose Sleep in the book 
   message(FATAL_ERROR "the simulated T5 mishandled its wake-only key. It printed:\n${wake_output}${wake_errors}")
 endif()
 
-# Five pictures each: the first, and one for each press.
+# Five pictures for each run: the first page, and one for each press.
 foreach(run headless windowed)
   foreach(number ${pictures})
     if(NOT EXISTS "${WORK_DIR}/window_${run}-${number}.png")

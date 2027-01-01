@@ -12,8 +12,8 @@
 
 namespace bn::test {
 
-// Collects what the caller writes. A test can make it reject writes, like a
-// serial buffer with no room.
+// Collects the bytes that the caller writes. A test can make it reject writes,
+// as a full serial buffer does.
 class FakeSink final : public core::ByteSink {
  public:
   [[nodiscard]] bool Write(std::span<const std::uint8_t> bytes) noexcept override {
@@ -32,15 +32,16 @@ class FakeSink final : public core::ByteSink {
   int refused = 0;
 };
 
-// One thing found on the line: a frame, or a run of bytes that is not one.
+// One item of a captured stream: a frame, or a run of bytes that is not a
+// frame.
 struct StreamItem {
   bool isFrame = false;
   core::FrameType type = core::FrameType::kText;
   std::vector<std::uint8_t> payload;  // The frame's payload, or the raw bytes.
 
-  // The payload as text: all of it for raw bytes, and what follows the leading
-  // fields for a frame (the version byte of a hello and the reason the device
-  // started, the time of a text or metrics frame).
+  // Returns the payload as text. For a frame, it leaves out the leading fields:
+  // the version byte and the start reason of a hello, and the time of a text or
+  // metrics frame.
   std::string Text() const {
     std::size_t skip = 0;
     if (isFrame) {
@@ -52,7 +53,7 @@ struct StreamItem {
     return {payload.begin() + static_cast<std::ptrdiff_t>(skip), payload.end()};
   }
 
-  // The time a text or metrics frame was sent.
+  // Returns the time at which the device sent a text or metrics frame.
   std::uint32_t TimeUs() const {
     if (payload.size() < 4) {
       return 0;
@@ -61,8 +62,8 @@ struct StreamItem {
   }
 };
 
-// Splits a captured byte stream the way a host-side reader does: cut at zero
-// bytes, and treat each piece as a frame if it decodes, as raw bytes if not.
+// Splits a captured byte stream at zero bytes, as a reader on the computer
+// does. Each piece is a frame if it decodes, and raw bytes if not.
 inline std::vector<StreamItem> ParseStream(std::span<const std::uint8_t> bytes) {
   std::vector<StreamItem> items;
   std::size_t start = 0;
@@ -89,7 +90,7 @@ inline std::vector<StreamItem> ParseStream(std::span<const std::uint8_t> bytes) 
   return items;
 }
 
-// The lines of text in a captured byte stream, in order.
+// Returns the lines of text in a captured byte stream, in order.
 inline std::vector<std::string> TextLines(std::span<const std::uint8_t> bytes) {
   std::vector<std::string> lines;
   for (const StreamItem& item : ParseStream(bytes)) {

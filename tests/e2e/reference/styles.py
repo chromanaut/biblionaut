@@ -1,10 +1,13 @@
-"""A second computation of the style of each element of a document (epub/style_stack.h).
+"""Computes the style of each element of a document a second way
+(epub/style_stack.h).
 
-It takes the declarations for each element from the second cascade (css_cascade.py), which shares nothing with the
-firmware's; keeps the whole document as a tree; and computes each element's style from its parent's by walking down
-the tree, with its own list of HTML's user-agent defaults. The firmware's code keeps no tree. Both were written from
-the same description of the rules, at the top of epub/style_stack.h, so what each can catch in the other is a mistake
-in implementing that description.
+This module takes each element's declarations from the second cascade
+(css_cascade.py), which shares no code with the firmware's. It keeps the whole
+document as a tree, which the firmware does not, and computes each element's
+style from its parent's. It has its own list of HTML's default styles. Both
+implementations follow the rules in docs/element-styles.md, so a comparison
+finds mistakes in following those rules, and not mistakes in the rules
+themselves.
 """
 
 from __future__ import annotations
@@ -19,7 +22,7 @@ LEVELS = 32          # How many open elements the tool keeps.
 MAX_LANGUAGES = 15
 MAX_LANGUAGE_BYTES = 23
 
-# ---- HTML's user-agent defaults for its elements, as HTML's own rendering rules state them.
+# ---- HTML's default styles for its elements, from HTML's rendering rules.
 
 BLOCKS = set("""address article aside blockquote body caption center dd details dir div dl dt fieldset figcaption
 figure footer form h1 h2 h3 h4 h5 h6 header hgroup hr html legend listing main menu nav ol optgroup option p
@@ -28,11 +31,13 @@ NOTHING = set("""area base basefont col colgroup datalist head link math meta no
 source style template title track""".split())
 NOT_SHOWN = {"math", "rt"}
 QUOTES = {"open-quote", "close-quote", "no-open-quote", "no-close-quote"}
-# What becomes of white space, for each value of `white-space` that keeps some of it.
+# The treatment of white space for each value of `white-space` that keeps some
+# of it.
 WHITE_SPACES = {"pre": "as written", "pre-wrap": "as written", "break-spaces": "as written",
                 "pre-line": "line ends"}
-# The marks that open and close a quotation, and a quotation inside another, in each language whose marks differ from
-# English's, as Unicode's CLDR 49 gives them (THIRD_PARTY.md), by the language's first subtag.
+# The marks that open and close a quotation, and then a quotation inside
+# another, by the first subtag of the language. The table has the languages
+# whose marks differ from English's, from Unicode's CLDR 49 (THIRD_PARTY.md).
 ENGLISH_MARKS = "\u201C\u201D\u2018\u2019"
 QUOTE_MARKS = {"ady": "«»‘’", "agq": "„”‚’", "am": "«»‹›", "ar": "”“’‘", "ast": "«»“”", "bas": "«»„“", "be": "«»„“",
                "bg": "„“„“", "blo": "«»“”", "bm": "«»“”", "br": "«»“”", "bs": "„”‘’", "bua": "«»„“", "ca": "«»“”",
@@ -49,9 +54,11 @@ QUOTE_MARKS = {"ady": "«»‘’", "agq": "„”‚’", "am": "«»‹›", "
                "sn": "””’’", "sr": "„”’’", "st": "“’“”", "sv": "””’’", "syr": "”“’‘", "szl": "„”»«", "ti": "«»“”",
                "tk": "“”“”", "tn": "“”“”", "tyv": "«»„“", "ug": "»«›‹", "uk": "«»„“", "ur": "”“’‘", "uz": "“”’‘",
                "wae": "«»‹›", "yav": "«»«»", "yi": "””’’", "yue": "「」『』", "zgh": "«»„”"}
-# Where a script or a region gives a language marks of its own, in CLDR 49: Chinese in its traditional script, named in
-# the tag or likely in its region (likelySubtags); Portuguese in Portugal and in the regions whose parent is Portugal's
-# (parentLocales); and French in Canada and in Switzerland.
+# Scripts and regions with other marks than their language, from CLDR 49.
+# Chinese in its traditional script has its own marks, if the tag names that
+# script or a region that likely uses it (likelySubtags). Portuguese has its own
+# in Portugal and in the regions whose parent locale is Portugal's
+# (parentLocales), and French in Canada and in Switzerland.
 TRADITIONAL_CHINESE = "「」『』"
 TRADITIONAL_CHINESE_REGIONS = {"au", "bn", "gb", "gf", "hk", "id", "mo", "pa", "pf", "ph", "sr", "th", "tw", "us", "vn"}
 PORTUGAL = "«»“”"
@@ -85,13 +92,15 @@ SIDES = ("top", "right", "bottom", "left")
 LENGTH = re.compile(r"^(-?)(\d+)(?:\.(\d+))?(px|em|rem|%)?$")
 
 
-# The most marks after a letter that are composed with it (epub::MarkComposer::kMostMarks).
+# The most marks after a letter that the importer composes with it
+# (epub::MarkComposer::kMostMarks).
 MOST_MARKS = 30
 
 
 def marks_of(tag: str) -> str:
-    """The quotation marks for a language tag: open, close, inner open and inner close. The script is a subtag of four
-    letters before the region, the region one of two letters, and a subtag of one character begins an extension."""
+    """Returns the quotation marks for a language tag: open, close, inner open,
+    and inner close. The script is a subtag of four letters before the region,
+    which has two letters. A subtag of one character begins an extension."""
     subtags = re.split("[-_]", css.lower(tag))
     first = subtags[0]
     if not re.fullmatch("[a-z]{2,3}", first):
@@ -115,9 +124,10 @@ def marks_of(tag: str) -> str:
 
 
 def composed_pair(first: str, second: str) -> str | None:
-    """The character that two characters compose to, by Python's own Unicode data: the character whose canonical
-    decomposition they are and which NFC makes of them, or None. The function does not look for Hangul syllables,
-    for which Python's data gives no decomposition: the tests' documents have none."""
+    """Returns the character that NFC makes from two characters, if they are its
+    canonical decomposition in Python's Unicode data, or None. It does not find
+    Hangul syllables, which have no decomposition in that data. The tests'
+    documents have none."""
     made = unicodedata.normalize("NFC", first + second)
     if len(made) == 1 and unicodedata.decomposition(made).split() == [f"{ord(first):04X}", f"{ord(second):04X}"]:
         return made
@@ -125,12 +135,16 @@ def composed_pair(first: str, second: str) -> str | None:
 
 
 def composed(text: str) -> str:
-    """A run of text as importing composes it (epub/mark_composer.h), computed a second way. First, the marks after
-    each letter are sorted by their combining classes, at most MOST_MARKS in a run, after which a character that
-    composes with nothing cuts the run. Then each mark, and each starter that comes straight after the letter, is
-    composed with the letter where Unicode composes the two and nothing between them blocks it, as UAX #15's sample
-    code does. Unlike NFC, the function decomposes nothing first."""
-    ordered: list[str | None] = []  # None is where a run of marks was cut.
+    """Composes a run of text as the importer does (epub/mark_composer.h).
+
+    First, it sorts the marks after each letter by their combining classes. A
+    run of marks has at most MOST_MARKS, and a longer one is cut. Then it
+    composes the letter with each mark, and with a starter directly after the
+    letter, if Unicode composes the two and nothing between them blocks it, as
+    in the sample code of UAX #15. Unlike NFC, it does not decompose the text
+    first.
+    """
+    ordered: list[str | None] = []  # None marks a cut in a run of marks.
     marks: list[str] = []
     for c in text:
         if unicodedata.combining(c) == 0:
@@ -143,8 +157,8 @@ def composed(text: str) -> str:
         marks.append(c)
     ordered += sorted(marks, key=unicodedata.combining)
     out: list[str | None] = []
-    starter = -1  # Where in `out` the letter is, if there is one.
-    last = 0  # The class of the last character kept after it.
+    starter = -1  # The letter's index in `out`, or -1.
+    last = 0  # The combining class of the last character after it.
     for c in ordered:
         kind = 0 if c is None else unicodedata.combining(c)
         if starter >= 0 and out[starter] is not None and c is not None and (last < kind or last == 0):
@@ -160,7 +174,8 @@ def composed(text: str) -> str:
 
 
 def over(a: int, b: int) -> int:
-    """a over b rounded to the nearest integer, with halves rounded away from zero."""
+    """Returns a / b, rounded to the nearest integer, with halves away from
+    zero."""
     return (a + b // 2) // b if a >= 0 else -((-a + b // 2) // b)
 
 
@@ -173,7 +188,8 @@ def as_part(part: int) -> int:
 
 
 def amount(text: str):
-    """A length as the tool prints one: (thousandths, unit), the unit `number` for none; None for a word."""
+    """Reads a length as the tool prints one. Returns (thousandths, unit), with
+    the unit "number" for a plain number, or None for a word."""
     match = LENGTH.match(text)
     if not match:
         return None
@@ -182,7 +198,8 @@ def amount(text: str):
 
 
 def as_length(text: str, size: int, root: int) -> tuple[int, int, int]:
-    """(64ths of the reader's text size, 8ths of a pixel, 64ths of a percent of the page's width)."""
+    """Returns (64ths of the reader's text size, 8ths of a pixel, 64ths of a
+    percent of the page's width)."""
     number, unit = amount(text)
     if unit == "em":
         return as_part(over(number * size * 64, 1_000_000)), 0, 0
@@ -211,7 +228,7 @@ def book(from_book: bool) -> str:
 
 
 class Text:
-    """How text is styled."""
+    """The style of text."""
 
     def __init__(self, other: "Text | None" = None) -> None:
         self.bits = set(other.bits) if other else set()
@@ -248,7 +265,8 @@ class Text:
 
 
 def set_text(said: dict[str, str], outside: Text, in_line: bool, root: int, text: Text) -> None:
-    """Applies what a sheet declared about how text is styled to `text`; `outside` is what `inherit` takes."""
+    """Applies a sheet's declarations about text, `said`, to `text`. `outside`
+    supplies the values for `inherit`."""
     transform = said.get("text-transform")
     if transform is not None:
         # `initial` and `none` leave the letters as the book writes them.
@@ -272,7 +290,8 @@ def set_text(said: dict[str, str], outside: Text, in_line: bool, root: int, text
         text.size_from_book = True
     spacing = said.get("letter-spacing")
     if spacing is not None:
-        # An em is of the element's own size, which is now known; a word is `inherit`, or one that adds nothing.
+        # An em is the element's own size, which the code above computed. A word
+        # is `inherit` or adds no spacing.
         found = amount(spacing)
         if found:
             number, unit = found
@@ -303,12 +322,13 @@ def set_text(said: dict[str, str], outside: Text, in_line: bool, root: int, text
         shift = (amount(where) or (0, ""))[0]
         raised = shift > 0 or where in ("super", "top", "text-top")
         lowered = shift < 0 or where in ("sub", "bottom", "text-bottom")
-        if raised == lowered:  # Neither: on the baseline of the text around it, wherever that stands.
+        if raised == lowered:  # Neither: it keeps the position of the text around it.
             raised, lowered = "raised" in outside.bits, "lowered" in outside.bits
         text.set_bit("raised", raised, True)
         text.set_bit("lowered", lowered, True)
-    # `position: relative` moves the text a step: `top` down, or where it is `auto`, `bottom` up. A percentage, and
-    # `inherit` and `initial`, count as `auto`.
+    # `position: relative` moves the text one step: down for `top`, or up for
+    # `bottom` if `top` is `auto`. A percentage, `inherit`, and `initial` count
+    # as `auto`.
     up = 0
     if said.get("position") == "relative":
         for side, sign in (("top", -1), ("bottom", 1)):
@@ -329,14 +349,14 @@ def set_text(said: dict[str, str], outside: Text, in_line: bool, root: int, text
 
 
 class Inside:
-    """What an element passes on to the elements inside it."""
+    """The properties that an element passes on to the elements inside it."""
 
     def __init__(self) -> None:
         self.hidden = False
         self.text = Text()
         self.align = "unset"
         self.align_from_book = False
-        self.indent = None  # A length, once a declaration has given one.
+        self.indent = None  # A length, or None if no declaration sets one.
         self.indent_from_book = False
         self.line_height = None  # ("x", thousandths) or ("length", a length); None for the reader's.
         self.line_height_from_book = False
@@ -348,20 +368,22 @@ class Inside:
         self.lists = 0
         self.in_list = False
         self.no_quotes = False
-        self.invisible = False    # By `visibility`, which an element inside can set back.
-        self.transparent = False  # By an `opacity` of 0, on the element or on any around it.
+        self.invisible = False    # From `visibility`, which an inner element can reset.
+        self.transparent = False  # From an `opacity` of 0 on the element or any around it.
 
     def shows_pictures(self) -> bool:
-        """Whether a picture directly inside the element is shown."""
+        """Returns whether a picture directly inside the element shows."""
         return not self.invisible and not self.transparent
 
     def shows_text(self) -> bool:
-        """Whether text directly inside the element is shown, which text of size zero is not."""
+        """Returns whether text directly inside the element shows. Text of size
+        zero does not."""
         return self.shows_pictures() and self.text.size > 0
 
 
 class Generated(str):
-    """Text that an element generates before its content, or after it (`after`)."""
+    """Text that an element generates before its content, or, with `after`,
+    after it."""
 
     after = False
 
@@ -371,30 +393,39 @@ class Element:
         self.name = name
         self.attributes = attributes
         self.children: list[Element] = []
-        # The elements and the pieces of text inside it, in their order; a reference to an entity is "&".
+        # The elements and the pieces of text inside it, in order. A reference
+        # to an entity is "&".
         self.content: list[Element | str] = []
         self.said: dict[str, str] = {}
         self.first_letter: dict[str, str] = {}
         # The `content` of the rules for its `::before` and its `::after`, by "before" and "after".
         self.generated: dict[str, str] = {}
-        # Its computed style, by name, for the tests that build on it; "display" alone for display none.
+        # Its computed style, by name, for the modules that build on it. An
+        # element with display none has only "display".
         self.came: dict = {}
-        # Where its opening tag and its closing tag began in the document, in bytes.
+        # The byte offsets in the document of its start tag and its end tag.
         self.at = self.end_at = 0
 
 
 class Styles:
-    """The computed style of every element of a document, as the lines that the tool prints."""
+    """The computed style of every element of a document, as the lines that
+    `bn-css cascade --styles` prints."""
 
     def __init__(self, sheets: list[bytes], document: bytes, known: list, entity=None,
                  language: str | None = None, closed_at: int | None = None) -> None:
-        # `entity` returns, from its name, the text for a reference to an entity that the document does not declare;
-        # without it, every such reference is "&". Given the book's language, it puts the quotation marks that the
-        # elements generate into their content, as the importer writes them (and as the tool does not). An element
-        # whose end tag is at `closed_at` or after it generates nothing after its content: those are the end tags
-        # that a test added to close a document that goes wrong there, which the importer never reaches.
+        # `entity` returns the text for a reference to an entity that the
+        # document does not declare, from its name. Without it, every such
+        # reference is "&".
+        #
+        # If the caller gives the book's language, the constructor puts the
+        # quotation marks that elements generate into their content. The
+        # importer does the same, and the tool does not.
+        #
+        # An element whose end tag is at or after `closed_at` generates nothing
+        # after its content. A test adds those end tags to close a document that
+        # stops being well-formed there, and the importer never reaches them.
         self.closed_at = closed_at
-        # The declarations for each element, from the Python cascade, in the elements' order.
+        # The declarations for each element, in order, from the Python cascade.
         cascade, _ = css_cascade.cascade_lines(sheets, document, known)
         said: list[tuple[dict, dict, dict]] = []
         for line in cascade:
@@ -407,7 +438,7 @@ class Styles:
             elif text[:2] in ("B ", "A "):
                 said[-1][2]["before" if text[0] == "B" else "after"] = text[2:].partition(": ")[2]
 
-        # The document, whole, as a tree.
+        # The whole document, as a tree.
         root: list[Element] = []
         open_elements: list[Element] = []
         count = 0
@@ -427,7 +458,7 @@ class Styles:
             open_elements.pop().end_at = parser.CurrentByteIndex
 
         def text(piece: str) -> None:
-            # Text that comes in several pieces between two tags is one run of text.
+            # Expat may report the text between two tags in several pieces.
             if open_elements and piece:
                 content = open_elements[-1].content
                 if content and isinstance(content[-1], str):
@@ -447,7 +478,7 @@ class Styles:
         parser.Parse(document, True)
         self.root = root
 
-        # Each run of text between two tags composed, as importing composes it.
+        # Composes each run of text between two tags, as the importer does.
         def compose(element: Element) -> None:
             element.content = [composed(part) if isinstance(part, str) else part for part in element.content]
             for child in element.children:
@@ -469,8 +500,9 @@ class Styles:
                 self.generate(element, language)
 
     def generate(self, element: Element, language: str) -> None:
-        """Puts the marks that an element and everything inside it generate into their content, in the document's
-        order, counting how deeply quotations are nested as it goes. A picture and a line end generate nothing."""
+        """Inserts the marks that an element and its contents generate, in the
+        document's order, and counts how deeply quotations are nested. A picture
+        and a line end generate nothing."""
         came = element.came
         if came["display"] == "none":
             return
@@ -489,8 +521,9 @@ class Styles:
                 element.content[-1].after = True
 
     def mark(self, came: dict, quote: str, language: str) -> str:
-        """What a quote writes, as CSS counts quotes: an open quote shows the mark for the depth before it, and a close
-        quote the mark for the depth after it, and none if no quotation is open."""
+        """Returns the text that a quote generates, by CSS's rules. An open
+        quote shows the mark for the depth before it. A close quote shows the
+        mark for the depth after it, or no mark if no quotation is open."""
         opens = quote in ("open-quote", "no-open-quote")
         if quote == "none" or (not opens and self.quotes == 0):
             return ""
@@ -514,8 +547,10 @@ class Styles:
         return len(self.languages)
 
     def go(self, element: Element, kept: list[Inside], depth: int, hidden: bool) -> None:
-        """One element and everything inside it. `kept` holds what the elements that it is inside pass on, for the
-        first LEVELS of them; `hidden` is whether any of them, at any depth, has display none."""
+        """Writes the lines of one element and its contents. `kept` holds the
+        values that the elements around it pass on, for the first LEVELS of
+        them. `hidden` is whether any of them, at any depth, has display
+        none."""
         self.lines.append("< " + css_cascade.bytes_as_text(element.name))
         inside = self.comes_to(element, kept[-1] if kept else Inside(), depth, hidden)
         below = kept + [inside] if depth < LEVELS else kept
@@ -529,7 +564,6 @@ class Styles:
         if depth >= LEVELS:
             self.left_out["styles_too_deep"] += 1
 
-        # Its display: block, inline, list item or none.
         display = "none" if name in NOTHING else "list-item" if name == "li" else "block" if name in BLOCKS else "inline"
         asked = said.get("display")
         if asked in ("block", "inline", "list-item", "none"):
@@ -538,7 +572,8 @@ class Styles:
             display = "inline"
         elif asked == "inherit":
             self.left_out["inherits_of_own"] += 1
-        # Books put fallback text far off the page to avoid repeating an illustration.
+        # Books put fallback text far to the left of the page to hide it beside
+        # an illustration that shows the same.
         offset, unit = amount(said.get("left", "auto")) or (0, "")
         far_left = (unit in ("em", "rem") and offset <= -100_000) or (unit == "px" and offset <= -2_048_000)
         if hidden or "hidden" in attributes or (said.get("position") == "absolute" and far_left):
@@ -555,7 +590,6 @@ class Styles:
             out.append("C display: " + display)
         in_line = display == "inline"
 
-        # How its text is styled.
         text = Text(outside.text)
         if not in_line:
             text.set_bit("raised", False, False)
@@ -589,7 +623,6 @@ class Styles:
         out.extend(text.lines("C", self.languages))
         now.text = text
 
-        # How a block's lines are laid out.
         now.align, now.align_from_book = outside.align, outside.align_from_book
         if name in CENTRED or (name == "th" and outside.align in ("unset", "start")):
             now.align, now.align_from_book = "center", False
@@ -640,7 +673,6 @@ class Styles:
         elif now.line_height_from_book:
             out.append("C line-height: normal book")
 
-        # The marker before the items of a list.
         now.lists = outside.lists
         now.marker, now.marker_from_book = outside.marker, outside.marker_from_book
         is_list = name in BULLETED or name in NUMBERED
@@ -668,7 +700,8 @@ class Styles:
             now.right_to_left = direction == "rtl"
         if now.right_to_left:
             out.append("C right-to-left")
-        # `nowrap` collapses white space as `normal` does, and its lines still wrap.
+        # `nowrap` collapses white space as `normal` does. Biblionaut wraps its
+        # lines all the same.
         now.white_space = "as written" if name in VERBATIM else outside.white_space
         asked = said.get("white-space")
         if asked == "inherit":
@@ -682,7 +715,8 @@ class Styles:
         elif now.white_space == "line ends":
             out.append("C line-ends-as-written")
 
-        # What hides its text and its pictures, besides a font size of zero.
+        # A `visibility` or an `opacity` can also hide its text and its
+        # pictures.
         asked = said.get("visibility")
         now.invisible = outside.invisible if asked in (None, "inherit") else asked in ("hidden", "collapse")
         now.transparent = outside.transparent or said.get("opacity") == "0"
@@ -692,7 +726,7 @@ class Styles:
         if now.transparent:
             out.append("C transparent")
 
-        # What is not inherited: the space around it.
+        # The space around the element, which its contents do not inherit.
         now.in_list = outside.in_list or name in LISTS
         em = 0 if name in LISTS and outside.in_list else MARGIN_EM.get(name, 0)
         own = (as_part(over(em * text.size * 64, 1_000_000)), 0, 0)
@@ -723,7 +757,6 @@ class Styles:
                     shown = "auto" if kind == "margin" and is_auto[index] else length_text(space[kind][index])
                     out.append(f"C {kind}-{which}: {shown}{book(from_book[kind][index])}")
 
-        # Its width and height, the side it is floated to, and where a page may end.
         sizes = {}
         for which in ("width", "height"):
             asked = said.get(which)
@@ -732,8 +765,9 @@ class Styles:
             elif asked is not None and amount(asked):
                 sizes[which] = as_length(asked, text.size, root)
                 out.append(f"C {which}: {length_text(sizes[which])}")
-        # The lines along its top and its bottom. HTML assigns an `hr` a one-pixel inset line on every side, and any
-        # other element no line, of medium width; `initial` is the property's initial value.
+        # The lines along its top and its bottom. HTML gives an `hr` an inset
+        # line of one pixel on every side. Any other element has no line, with a
+        # medium width, which is also the value of `initial`.
         borders = {}
         for which in ("top", "bottom"):
             line, width = ("inset", "1px") if name == "hr" else ("none", "3px")
@@ -779,8 +813,10 @@ class Styles:
         elif said.get("break-inside") == "inherit":
             self.left_out["inherits_of_own"] += 1
 
-        # What it generates before and after its content: a `q` its quotes, until the book's rules say otherwise.
-        # An element too deep to keep generates nothing. `quotes` is inherited, and only `none` hides the marks.
+        # The marks that it generates before and after its content. A `q`
+        # generates quotation marks unless the book's rules set other values. An
+        # element that is too deep to keep generates nothing. `quotes` is
+        # inherited, and only `none` hides the marks.
         generates = {"before": "none", "after": "none"}
         if depth < LEVELS:
             for which, given in (("before", "open-quote"), ("after", "close-quote")):
@@ -800,7 +836,6 @@ class Styles:
         if now.no_quotes:
             out.append("C quotes: none")
 
-        # Its first letter.
         letter, floated = None, False
         if element.first_letter:
             letter = Text(text)
@@ -815,16 +850,18 @@ class Styles:
                         "keep_from_book": keep_from_book, "keep_together": said.get("break-inside") == "avoid",
                         "letter": letter, "letter_floated": floated, "borders": borders,
                         "before": generates["before"], "after": generates["after"], "no_quotes": now.no_quotes,
-                        # What is shown of the text and the pictures in an element too deep to keep, as in the
-                        # deepest one that is kept.
+                        # An element that is too deep to keep shows text and
+                        # pictures as the deepest kept element does.
                         "shows_text": (now if depth < LEVELS else outside).shows_text(),
                         "shows_pictures": (now if depth < LEVELS else outside).shows_pictures()}
         return now
 
 
 def styles_lines(sheets: list[bytes], document: bytes, known: list) -> tuple[list[bytes], int, dict, int]:
-    """What `bn-css cascade --styles` prints for a document with these sheets; how many elements it has; what was
-    left out, by the names in the tool's summary line; and how many languages."""
+    """Returns the lines that `bn-css cascade --styles` prints for a document
+    with these sheets, the number of its elements, the counts of what was left
+    out, by the names in the tool's summary line, and the number of
+    languages."""
     styles = Styles(sheets, document, known)
     lines = [line.translate(css.ESCAPES).encode("latin-1") for line in styles.lines]
     return lines, styles.elements, styles.left_out, len(styles.languages)

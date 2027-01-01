@@ -18,31 +18,26 @@
 
 namespace bn::test {
 
-// Storage that keeps its files in memory, records the calls made to it, can be
-// made to fail, and can lose its power.
+// Storage that keeps its files in memory and records the calls made to it. A
+// test can make it fail or lose its power.
 //
-// Losing power is what the storage layer's promises are about, so this class
-// models it the hard way: what a caller wrote to a file since the file was last
-// synced is gone, as on a card that had not yet stored it. A file that was
-// never synced is left empty. Changes to names (creating, removing, renaming)
-// take effect at once and survive.
+// By default, a loss of power discards everything that a caller wrote to a file
+// since its last sync, as on a card that had not stored it yet. A file that was
+// never synced becomes empty. Creating, removing, and renaming take effect at
+// once and survive.
 //
-// A card may behave differently, because it may store the data it receives in
-// any order until the caller syncs, and a test can request that behavior
-// (`unsynced`). All of what was written and not synced may survive. Or only
-// what was written over bytes that the file already had may survive, with the
-// file no longer than it was. Or, of that, only what the last write put there
-// may survive.
-// And the write during which the power fails may be cut short (`tornBytes`,
-// `tornSpoilsSectors`): some of its first bytes are written, and the rest of
-// every 512-byte sector that it was writing to is left as garbage. A card
-// writes whole sectors, so nothing in a half-written sector can be relied on.
+// A card may store unsynced data in any order, so a test can choose another
+// result (`unsynced`): all unsynced writes survive, or only those over existing
+// bytes, or only the last of those. It can also cut short the write during
+// which the power fails (`tornBytes`, `tornSpoilsSectors`). The storage then
+// writes some of its first bytes, and fills the rest of each 512-byte sector
+// that the write touches with garbage, because a card writes whole sectors.
 //
-// Once a write or a sync of an open file has failed, every later call through
-// the same handle fails too, until the file is closed and opened again. If it
-// failed for any reason but a full card, so does every other open file that was
-// created or written since its last sync, and every listing. That is the most
-// that core::Storage allows, and what a device does.
+// After a write or a sync of an open file fails, every later read, write, and
+// sync through its handle fails until the caller closes the file and opens it
+// again. Unless the card was full, every open listing also fails, and every
+// other open file that was created or written since its last sync. A device
+// does the same, and core::Storage allows no more failures than these.
 class FakeStorage final : public core::Storage {
  public:
   using Bytes = std::vector<std::uint8_t>;
@@ -50,11 +45,10 @@ class FakeStorage final : public core::Storage {
   struct Entry {
     bool isDirectory = false;
     Bytes data;     // What a read sees.
-    Bytes durable;  // What would be left after a loss of power.
-    // When it was last written: a count of the writes to every file, so
-    // each write is later than the one before.
+    Bytes durable;  // What a loss of power leaves.
+    // When a caller last wrote the file, as a count of the writes to all files.
     std::uint32_t modified = 0;
-    // The last write made to it since it was synced, if there has been one.
+    // The last write since the last sync, if any.
     Bytes lastWrite;
     std::uint32_t lastWriteAt = 0;
     bool hasLastWrite = false;
@@ -69,7 +63,7 @@ class FakeStorage final : public core::Storage {
   struct ReadCall {
     std::uint32_t offset;
     std::size_t size;
-    std::string path;  // Of the file read or written.
+    std::string path;  // The file read or written.
   };
 
   FakeStorage() { entries["/"] = Directory(); }
@@ -77,10 +71,9 @@ class FakeStorage final : public core::Storage {
   bool blocked = false;
   bool Blocked() const noexcept override { return blocked; }
 
-  // ---- For tests to set things up and look at them ----
+  // ---- Functions for the tests ----
 
-  // Stores a file at `path`, already synced, and creates the directories above
-  // it.
+  // Stores a synced file at `path`, and creates its parent directories.
   void Put(const std::string& path, const Bytes& contents) {
     for (std::size_t slash = path.find('/', 1); slash != std::string::npos; slash = path.find('/', slash + 1)) {
       entries[path.substr(0, slash)] = Directory();
@@ -100,21 +93,21 @@ class FakeStorage final : public core::Storage {
     return static_cast<int>(std::count_if(listed_.begin(), listed_.end(), [](const Listing& l) { return l.inUse; }));
   }
 
-  // What a loss of power leaves of what was written to a file since it was
-  // last synced.
+  // What a loss of power leaves of a file's unsynced writes.
   enum class Unsynced : std::uint8_t {
-    kLost,      // None of it: the file is as it was when last synced.
-    kKept,      // All of it, with the file at the length it had reached.
-    kInPlace,   // What was written over bytes the file had when last synced; the file keeps its length from then.
-    kLastOnly,  // Of that, only what the last write put there.
+    kLost,      // Nothing: the file returns to its last synced state.
+    kKept,      // Every write, and the file's current length.
+    kInPlace,   // Only writes over bytes of the last synced state, and the length of that state.
+    kLastOnly,  // As kInPlace, but only the last write.
   };
 
-  // What a sector holds if the power fails while it is being written.
+  // The value of each byte of a sector if the power fails during its write.
   static constexpr std::uint8_t kRubbish = 0xDB;
   static constexpr std::size_t kSectorBytes = 512;
 
-  // The power fails: the storage forgets every open file, loses or keeps
-  // unsynced writes as `unsynced` specifies, and nothing works until PowerOn().
+  // Cuts the power. The storage forgets every open file, discards or keeps
+  // unsynced writes as `unsynced` specifies, and fails every call until
+  // PowerOn().
   void PowerOff() {
     powered = false;
     for (OpenFile& file : open_) {
@@ -144,16 +137,16 @@ class FakeStorage final : public core::Storage {
     changesUntilPowerOff = -1;
   }
 
-  // Someone takes the card out: the card loses its power, as in PowerOff(),
-  // and then there is no card (kAbsent).
+  // Removes the card: cuts its power, as PowerOff() does, and then reports that
+  // there is no card (kAbsent).
   void TakeOut() {
     PowerOff();
     PowerOn();
     present = false;
     started = false;
   }
-  // Someone puts the card back. As with a real card, nothing works until
-  // Start() has found it again.
+  // Inserts the card again. As with a real card, every call fails until Start()
+  // finds it.
   void PutBack() { present = true; }
 
   // ---- The interface ----
@@ -185,15 +178,15 @@ class FakeStorage final : public core::Storage {
     }
     const bool writing = mode != core::OpenMode::kRead;
     if (!sharesWriters && ((writing && IsOpen(name)) || IsOpenForWriting(name))) {
-      return std::unexpected(core::StorageStatus::kFailed);  // One writer or any number of readers, as on a card.
+      return std::unexpected(core::StorageStatus::kFailed);  // One writer or any number of readers.
     }
     const auto place = std::ranges::find_if(open_, [](const OpenFile& f) { return !f.inUse; });
     if (place == open_.end() || OpenCount() + ListedCount() >= static_cast<int>(kMaxOpen) + moreOpen) {
       return std::unexpected(core::StorageStatus::kTooManyOpen);
     }
     if (create) {
-      // Emptying a file is itself durable only once synced: until then, a loss
-      // of power leaves the old contents.
+      // Until the caller syncs the emptied file, a loss of power restores the
+      // old contents.
       entries[name].data.clear();
       entries[name].modified = ++writeStamp_;
     }
@@ -263,7 +256,7 @@ class FakeStorage final : public core::Storage {
       return core::StorageStatus::kFailed;
     }
     if (found != nullptr && found->writable && powered && changesUntilPowerOff == 0) {
-      Tear(entries.at(found->path).data, offset, src);  // The power fails in this write: Tear() writes its first bytes.
+      Tear(entries.at(found->path).data, offset, src);  // The power fails during this write.
     }
     if (found == nullptr || !found->writable || !Change()) {
       return core::StorageStatus::kFailed;
@@ -290,7 +283,7 @@ class FakeStorage final : public core::Storage {
     }
     Bytes& data = entries.at(found->path).data;
     if (offset > data.size()) {
-      return core::StorageStatus::kFailed;  // No gaps.
+      return core::StorageStatus::kFailed;  // A file has no gaps.
     }
     Grow(data, offset + src.size());
     std::memcpy(data.data() + offset, src.data(), src.size());
@@ -372,7 +365,7 @@ class FakeStorage final : public core::Storage {
       return core::StorageStatus::kExists;
     }
     if (failRenames || IsOpen(oldName) || found->second.isDirectory) {
-      return core::StorageStatus::kFailed;  // (Renaming directories is not modeled.)
+      return core::StorageStatus::kFailed;  // This fake cannot rename directories.
     }
     entries[newName] = std::move(found->second);
     entries.erase(oldName);
@@ -415,7 +408,7 @@ class FakeStorage final : public core::Storage {
     if (failListing) {
       return std::unexpected(core::StorageStatus::kFailed);
     }
-    // What it holds now, in name order.
+    // The directory's current names, in order.
     *place = Listing{.inUse = true, .lost = false, .path = name, .names = {}, .next = 0};
     const std::string prefix = name == "/" ? name : name + "/";
     for (const auto& [itemPath, entry] : entries) {
@@ -450,7 +443,7 @@ class FakeStorage final : public core::Storage {
       const std::string& itemName = listing.names[listing.next++];
       const auto found = entries.find((listing.path == "/" ? "" : listing.path) + "/" + itemName);
       if (found == entries.end() || itemName.size() > name.size()) {
-        continue;  // Removed since the listing began, or too long for the caller.
+        continue;  // The entry is gone, or its name is too long for the caller.
       }
       std::memcpy(name.data(), itemName.data(), itemName.size());
       length = itemName.size();
@@ -470,47 +463,45 @@ class FakeStorage final : public core::Storage {
     }
   }
 
-  // ---- What tests set and read ----
+  // ---- State for the tests ----
 
   bool present = true;  // There is a card.
   bool started = false;
   bool powered = true;
-  // After this many more changes (a write, a sync, a file created, removed or
-  // renamed, a directory made), the power fails before the next change takes
-  // effect. -1: never.
+  // The number of changes that succeed before the power fails at the next one.
+  // A change is a write, a sync, a new directory, or a file created, removed,
+  // or renamed. -1: the power does not fail.
   int changesUntilPowerOff = -1;
   int changes = 0;  // Changes made so far.
-  // What that loss of power leaves of unsynced writes. If it happens during a
-  // write, how many of that write's first bytes reach the file before it, and
-  // whether the rest of every sector that the write would have touched is left
-  // holding kRubbish.
+  // What a loss of power leaves of unsynced writes. If it happens during a
+  // write, `tornBytes` is the number of that write's first bytes that reach the
+  // file, and `tornSpoilsSectors` is whether the rest of each sector that it
+  // touches then holds kRubbish.
   Unsynced unsynced = Unsynced::kLost;
   std::size_t tornBytes = 0;
   bool tornSpoilsSectors = false;
 
   bool failReads = false;
-  // This many more reads succeed, and then the next `failReadCount` reads
-  // fail. -1: none fails. Once they have failed, both are as they began.
-  // `readsFailed` counts the reads that failed this way.
+  // The number of reads that succeed before the next `failReadCount` reads
+  // fail. -1: none fails. After those failures, both return to their initial
+  // values. `readsFailed` counts the failures.
   int failReadAfter = -1;
   int failReadCount = 1;
   int readsFailed = 0;
-  // A read that covers this offset of any file returns the byte there with
-  // every bit inverted, and reports success, while the file keeps the byte:
-  // a card can return wrong bytes without reporting an error. Empty: no read
-  // does. `readsSpoiled` counts the reads that did.
+  // An offset in every file at which a read inverts every bit of the byte that
+  // it returns, and still reports success. The file keeps its byte. This
+  // represents a card that returns wrong bytes without an error. Empty: reads
+  // are correct. `readsSpoiled` counts the reads affected.
   std::optional<std::uint32_t> spoiledByte;
   int readsSpoiled = 0;
-  // This many more writes succeed, and then the next write fails, and writes
-  // nothing. -1: none fails. `writesFailed` counts the writes that failed
-  // this way.
+  // The number of writes that succeed before the next write fails and writes
+  // nothing. -1: none fails. `writesFailed` counts the failures.
   int failWriteAfter = -1;
   int writesFailed = 0;
-  core::StorageStatus failWrites = core::StorageStatus::kOk;   // What writes report, if not kOk.
-  core::StorageStatus failCreates = core::StorageStatus::kOk;  // What creating a file reports, if not kOk.
-  // A directory that the card fails to create, as a card that reports an
-  // error does, whether or not its parent exists, and the status it reports.
-  // Empty: none.
+  core::StorageStatus failWrites = core::StorageStatus::kOk;   // The status of every write, if not kOk.
+  core::StorageStatus failCreates = core::StorageStatus::kOk;  // The status of creating any file, if not kOk.
+  // A directory that the card fails to create, whether or not its parent
+  // exists, and the status that it reports. Empty: none.
   std::string refusedDirectory;
   core::StorageStatus refusedDirectoryStatus = core::StorageStatus::kFailed;
   std::string failStatOf;  // Stat() fails for this path.
@@ -519,52 +510,52 @@ class FakeStorage final : public core::Storage {
   bool failRemoves = false;
   bool failRenames = false;
   bool failListing = false;  // No directory can be listed.
-  // Two things that no storage should do, for whatever code is there to notice
-  // them: a file that is open for writing can be opened again, and this many
-  // more files can be open than the interface allows (2 at the most).
+  // Two faults for the storage check to detect: a file that is open for writing
+  // can be opened again, and the card allows this many more open files than the
+  // interface does, at most 2.
   bool sharesWriters = false;
   int moreOpen = 0;
-  int failListingAfter = -1;  // A listing returns this many more entries, then fails. -1: never.
-  // A listing returns its names in reverse order: a card returns them in the
-  // order in which they were written to it, which can be any order.
+  int failListingAfter = -1;  // The entries that a listing returns before it fails. -1: none fails.
+  // Whether a listing returns its names in reverse order. A real card returns
+  // them in the order of its directory entries, which can be any order.
   bool listBackwards = false;
 
   int opens = 0;
   int closes = 0;
   int directoryOpens = 0;
   int directoryCloses = 0;
-  int refused = 0;  // Reads, writes and syncs refused because an earlier one of the same open file had failed.
+  int refused = 0;  // Reads, writes, and syncs refused because of an earlier failure of the same open file.
   int writes = 0;
   int syncs = 0;
-  // A test can advance its clock for particular reads.
+  // Called for each read, for example to advance the test's clock.
   std::function<void(const ReadCall&)> onRead;
   std::vector<ReadCall> reads;
-  std::vector<ReadCall> written;  // Every write requested: where, and how much.
-  std::vector<std::string> log;   // Syncs, removes and renames that were done, in order.
+  std::vector<ReadCall> written;  // Every write requested.
+  std::vector<std::string> log;   // The successful syncs, removes, and renames, in order.
   std::map<std::string, Entry> entries;
 
  private:
   struct OpenFile {
     bool inUse = false;
     bool writable = false;
-    bool unsynced = false;  // It was created or written since its last sync.
+    bool unsynced = false;  // A caller created or wrote it since its last sync.
     bool failed = false;    // A write or a sync of it has failed.
-    bool lost = false;      // It was unsynced when the card rejected a write, to it or to another file.
+    bool lost = false;      // It was unsynced when a write or a sync of any file failed.
     std::string path;
   };
 
-  // A directory being listed: the names it held when the listing began, and how
-  // far through them the listing has progressed.
+  // A directory being listed: the names that it held when the listing began,
+  // and the index of the next one.
   struct Listing {
     bool inUse = false;
-    bool lost = false;  // It was open when the card rejected a write.
+    bool lost = false;  // It was open when a write or a sync failed.
     std::string path;
     std::vector<std::string> names;
     std::size_t next = 0;
   };
 
-  // Whether a call can proceed at all. `changing` is true if the call changes
-  // what is stored, which is when the power may fail.
+  // Returns kOk if a call can proceed. `changing` is true if the call changes
+  // what the card stores, which is when the power may fail.
   core::StorageStatus Check(std::string_view path, bool changing) {
     if (!started || !powered) {
       return powered ? core::StorageStatus::kAbsent : core::StorageStatus::kFailed;
@@ -578,11 +569,10 @@ class FakeStorage final : public core::Storage {
     return core::StorageStatus::kOk;
   }
 
-  // Makes a file's bytes at least `size` long. It grows them into a new
-  // allocation, never into the spare capacity of the old one. libFuzzer brings
-  // its own copy of this vector's code, built without AddressSanitizer, and
-  // AddressSanitizer treats bytes that this copy adds within the spare capacity
-  // as bytes past the end.
+  // Makes a file's bytes at least `size` long, in a new allocation and never in
+  // the spare capacity of the old one. libFuzzer has its own copy of this
+  // vector's code, built without AddressSanitizer. AddressSanitizer would
+  // report the bytes that this copy adds within spare capacity as past the end.
   static void Grow(Bytes& data, std::size_t size) {
     if (data.size() < size) {
       Bytes grown(size);
@@ -591,7 +581,7 @@ class FakeStorage final : public core::Storage {
     }
   }
 
-  // What a write that a power failure cuts short does to a file first.
+  // Applies the part of a write that reaches the file before the power fails.
   void Tear(Bytes& data, std::uint32_t offset, std::span<const std::uint8_t> src) const {
     if (offset > data.size() || (tornBytes == 0 && !tornSpoilsSectors)) {
       return;
@@ -609,7 +599,7 @@ class FakeStorage final : public core::Storage {
               data.begin() + static_cast<std::ptrdiff_t>(offset));
   }
 
-  // Counts a change; returns false if the power failed instead.
+  // Counts a change. Returns false if the power fails or is off.
   bool Change() {
     if (!powered) {
       return false;
@@ -625,17 +615,18 @@ class FakeStorage final : public core::Storage {
     return true;
   }
 
-  // Whether an earlier failure has finished this open file. Counts the refusal,
-  // but not the first one after the failure of another file, which the caller
-  // cannot know about until then.
+  // Returns whether an earlier failure makes this open file refuse the call.
+  // Counts the refusals, except the first one after another file's failure,
+  // which the caller could not know about.
   bool Refuses(OpenFile& file) {
     refused += file.failed ? 1 : 0;
     file.failed = file.failed || file.lost;
     return file.failed;
   }
 
-  // The card rejected a write: a device mounts it again, and every file that the
-  // card may not hold all of fails from then on, as does every listing.
+  // Marks the files and the listings that fail after the card rejects a write
+  // or a sync. A device then mounts the card again, which ends every listing
+  // and every open file with unsynced writes.
   void LoseUnsyncedFiles() {
     for (OpenFile& file : open_) {
       file.lost = file.lost || (file.inUse && file.unsynced);
@@ -668,7 +659,7 @@ class FakeStorage final : public core::Storage {
     return std::ranges::any_of(entries, [&](const auto& item) { return item.first.starts_with(prefix); });
   }
 
-  // As many as a device allows, plus the two more that `moreOpen` can allow.
+  // The files that a device allows, and the two more that `moreOpen` can allow.
   std::vector<OpenFile> open_ = std::vector<OpenFile>(kMaxOpen + 2);
   std::vector<Listing> listed_ = std::vector<Listing>(kMaxListed);
   std::uint32_t writeStamp_ = 0;  // The last write's Entry::modified.

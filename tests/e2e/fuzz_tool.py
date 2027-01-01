@@ -1,36 +1,20 @@
 #!/usr/bin/env python3
-"""End-to-end check of tools/fuzz.py around the fuzzing itself, run by CTest.
+"""Tests tools/fuzz.py, and how the fuzz workflow (.github/workflows/fuzz.yml)
+uses it. CTest runs it.
 
-tools/fuzz.py builds the fuzz targets and runs them, and tells the fuzz
-workflow (.github/workflows/fuzz.yml) which targets each of its jobs
-fuzzes. This test builds and fuzzes nothing: it gives the script stand-ins
-for cmake, clang and the targets, and checks what the script promises:
+The test does not build or fuzz anything. It gives the script small programs in
+place of cmake, clang, and the fuzz targets, and runs the scripts of two of the
+workflow's steps, which plan the jobs and fuzz the targets. It checks these
+rules, on which the workflow depends:
 
-  - --groups divides the whole list of targets, in its order, into groups
-    of four, numbered from 1, and names every target once;
-  - for named targets it prints only the groups that hold one of them,
-    each with the number it has in the whole list and with only the named
-    targets, so the workflow keeps a group's inputs under the same number
-    whichever targets a run names;
-  - it refuses a target that the list does not have;
-  - the workflow's own plan step prints those jobs, and the seconds that
-    the event calls for, and its fuzz job keeps a group's inputs under the
-    group's number;
-  - inside a turn of tools/queued that has a number of processors, the
-    script builds with that many, and with no turn it leaves the number to
-    the build;
-  - the summary counts the inputs that a run replayed and the inputs that
-    it tried after them, and a run that only replayed fails, with an exit
-    code of its own unless another run found something;
-  - --merge reduces the inputs kept for a target to those that either build
-    needs, and leaves them all where the engine cannot merge them: because
-    it fails, because an input makes the target fail, or because the merge
-    takes longer than it may. It then stops everything that the merge
-    started;
-  - the workflow passes a pull request's run that only replayed, with a
-    warning, and fails every other run that the script fails;
-  - the workflow merges the inputs before it saves them, never for a pull
-    request, and saves them under a key that no earlier attempt has taken.
+- A group of targets keeps its number even if a run names only some targets,
+  because the workflow stores each group's inputs under that number.
+- If a run only replayed inputs, and no run failed, the script exits with a
+  separate code. The workflow accepts that code only for a pull request.
+- If the engine cannot merge a target's inputs, --merge keeps all of them, and
+  stops every process that the merge started.
+- The workflow merges the inputs before it saves them, never for a pull request,
+  and saves them under a new key.
 
   fuzz_tool.py TOOLS_FOLDER WORK_DIR
 """
@@ -129,14 +113,15 @@ def the_workflow(tool: Path) -> None:
     code, said = planned("workflow_dispatch", "soon", "")
     check(code != 0, f"the plan fails for seconds that are not a number ({code})")
 
-    # The key it brings them back under, the beginning of a key that it accepts instead, and the key it keeps them under.
+    # Three keys: the key under which the job restores the inputs, the prefix of
+    # a key that it also accepts, and the key under which it saves them.
     keys = [line.split(": ", 1)[1].strip() for line in workflow.splitlines() if ": fuzz-kept-" in line]
     check(len(keys) == 3 and all(key.startswith("fuzz-kept-${{ matrix.number }}-") for key in keys),
           f"the fuzz job brings back and keeps a group's inputs under the group's number ({keys})")
     check(keys[-1:] == ["fuzz-kept-${{ matrix.number }}-${{ github.run_id }}-${{ github.run_attempt }}"],
           f"each attempt of a run keeps the inputs under a key of its own ({keys[-1:]})")
 
-    # The steps of the fuzz job, in order, each from its name to the next one's.
+    # The steps of the workflow. Each begins at its name.
     steps = re.split(r"^      - name: ", workflow, flags=re.MULTILINE)[1:]
     merges = [number for number, step in enumerate(steps) if "tools/fuzz.py --merge" in step]
     saves = [number for number, step in enumerate(steps) if "actions/cache/save@" in step and "path: .fuzz/corpus" in step]
@@ -148,7 +133,9 @@ def the_workflow(tool: Path) -> None:
 
 
 def the_fuzz_step(tool: Path, work: Path) -> None:
-    """Runs the script of the workflow's step that fuzzes, in a folder with a stand-in for tools/fuzz.py."""
+    """Runs the script of the workflow's Fuzz step in a folder with a small
+    program in place of tools/fuzz.py.
+    """
     workflow = (tool.parent.parent / ".github" / "workflows" / "fuzz.yml").read_text(encoding="utf-8")
     step = re.search(r"^      - name: Fuzz\n        run: \|\n((?:          .*\n)+)", workflow, flags=re.MULTILINE)
     check(step is not None, "the fuzz job has a step named Fuzz, which is a script")
@@ -162,7 +149,7 @@ def the_fuzz_step(tool: Path, work: Path) -> None:
 
     def fuzzed(event: str, code: int) -> tuple[int, bool]:
         environment = {**os.environ, "GITHUB_EVENT_NAME": event, "EXIT": str(code), "SECONDS_EACH": "300", "TARGETS": "svg png"}
-        # GitHub runs a step's script with these options.
+        # GitHub runs a step's script with bash -e.
         done = subprocess.run(["bash", "-e", "-c", textwrap.dedent(step[1])], capture_output=True, text=True, check=False, cwd=work, env=environment)
         said = (work / "fuzz.txt").read_text()
         check(said.endswith("--time 300 svg png\n"), f"the step fuzzes the job's targets for its seconds, and keeps what the script prints ({said!r}, {done.stderr!r})")
@@ -191,7 +178,8 @@ def the_build(tool: Path, work: Path) -> None:
 
     def built(cores: str | None) -> list[str]:
         ran.write_text("")
-        # The script holds a turn already, so it asks the queue for none.
+        # BN_QUEUE_HELD tells the script that it already has a turn, so it does
+        # not wait in the queue.
         environment = {**os.environ, "PATH": f"{stand_ins}{os.pathsep}{os.environ['PATH']}", "CLANG": str(clang), "BN_QUEUE_HELD": "heavy"}
         environment.pop("BN_QUEUE_TURN_CORES", None)
         environment.pop("BN_QUEUE_OFF", None)
@@ -207,8 +195,9 @@ def the_build(tool: Path, work: Path) -> None:
           f"with no turn, the script leaves the number of processors to the build ({built(None)})")
 
 
-# A stand-in for a fuzz target with the engine in it. It reaches one piece of code for each first letter of an input, and
-# only the build without AddressSanitizer tells an "s" from a "t". BEHAVIOR, which the test sets, says what goes wrong.
+# A program in place of a fuzz target with the engine. Each first letter of an
+# input reaches different code, and only the build without AddressSanitizer
+# distinguishes "s" from "t". The test sets BEHAVIOR to select what goes wrong.
 ENGINE = r"""#!{python}
 import hashlib, os, pathlib, subprocess, sys, time
 options = dict(argument[1:].split("=", 1) for argument in sys.argv[1:] if argument.startswith("-"))
@@ -253,8 +242,10 @@ if behavior == "finds" and plain:
 
 
 def the_runs(tool: Path, work: Path) -> None:
-    """Runs a copy of the script, in a repository that holds nothing but what the script reads, and stand-ins for its
-    two builds of two targets."""
+    """Runs a copy of the script in a repository that has only the files that
+    the script reads, with small programs in place of both builds of two
+    targets.
+    """
     if work.exists():
         shutil.rmtree(work)
     repository = work / "repository"
@@ -285,13 +276,16 @@ def the_runs(tool: Path, work: Path) -> None:
         return kept()
 
     def fuzz(behavior: str, *arguments: str) -> subprocess.CompletedProcess[str]:
-        # The script holds a turn already, and has built the targets already.
+        # With BN_QUEUE_HELD, the script does not wait in the queue. With
+        # --built, it does not build the targets.
         environment = {**os.environ, "BN_QUEUE_HELD": "background", "BEHAVIOR": behavior, "CHILD": str(child)}
         environment.pop("BN_QUEUE_TURN_CORES", None)
         return run(repository / "tools" / "fuzz.py", "--built", *arguments, env=environment)
 
     def row(printed: str, *begins: str) -> list[str]:
-        """The fields of the line of the summary that begins with these."""
+        """Returns the fields of the summary's line that begins with these
+        words.
+        """
         return next((line.split() for line in printed.splitlines() if line.split()[: len(begins)] == list(begins)), [])
 
     keep(b"x", b"xx", b"y")
@@ -329,7 +323,9 @@ def the_runs(tool: Path, work: Path) -> None:
         check(row(done.stdout, "first")[1:5] == ["4", "4", "NOT", "MERGED,"] and says in done.stdout, f"--merge says that {says} ({done.stdout})")
 
     def runs(process: str) -> bool:
-        """Whether a process is running. One that has ended can stay listed, as a zombie, until its parent asks."""
+        """Returns whether a process is running. A process that has ended can
+        remain in the list as a zombie until its parent collects it.
+        """
         state = subprocess.run(["ps", "-o", "stat=", "-p", process], capture_output=True, text=True, check=False).stdout.strip()
         return state != "" and not state.startswith("Z")
 

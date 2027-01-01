@@ -1,9 +1,11 @@
-"""A second reader of a glyph store's flash (draw/glyph_store.h), written from the layout.
+"""Reads a glyph store's flash (draw/glyph_store.h) a second way, from its
+layout.
 
-It shares none of the code that the firmware finds a glyph with. It finds a
-key's value by the layout alone: the key's group by its CRC-32, the slot at
-which the search begins and the tag by one more byte of the same CRC, and
-then the slots in turn until an erased one.
+It shares no code with the firmware's search for a glyph. A key's CRC-32 selects
+the group to search first, and the group after it is the second. One more byte
+of the same CRC gives the first slot and the tag. From that slot, the search
+examines each slot in turn until it finds the key, meets an erased slot, or has
+examined MOST_PROBES slots.
 """
 
 from __future__ import annotations
@@ -20,7 +22,8 @@ ERASED_SLOT = b"\xff" * SLOT
 
 
 def whole(piece: bytes) -> bool:
-    """Whether the second half of `piece` is the complement of the first."""
+    """Returns whether the second half of `piece` is the complement of the
+    first."""
     half = len(piece) // 2
     return all(piece[half + i] == 255 - piece[i] for i in range(half))
 
@@ -44,7 +47,8 @@ class Store:
         return head[:8] == self.header and whole(head)
 
     def record(self, group: bytes, slot: int) -> tuple[bytes, bytes] | None:
-        """The key and the value of the record that `slot` of `group` leads to, if both are whole."""
+        """Returns the key and the value of the record that `slot` of `group`
+        leads to, or None if the slot or the record is damaged."""
         entry = group[HEADER + slot * SLOT:HEADER + (slot + 1) * SLOT]
         if not whole(entry):
             return None
@@ -60,7 +64,8 @@ class Store:
         return group[at:at + 12], group[at + 14:tail]
 
     def find(self, font: int, glyph: int, size: int, rules: int) -> tuple[bytes, int, int] | None:
-        """The value of a key, the group it is in and the slots examined; None if the store has none."""
+        """Returns the value of a key, its group, and the number of slots
+        examined, or None if the store does not hold the key."""
         key = struct.pack("<IIHH", font, glyph, size, rules)
         checksum = zlib.crc32(key)
         mixed = zlib.crc32(b"\x5a", checksum)
@@ -84,7 +89,8 @@ class Store:
         return None
 
     def values(self) -> list[tuple[int, bytes, bytes]]:
-        """Every whole record that a slot of an open group leads to: its group, its key and its value."""
+        """Returns every whole record that a slot of an open group leads to, as
+        its group, its key, and its value."""
         held = []
         for number in range(self.groups):
             if self.is_open(number):
@@ -96,7 +102,8 @@ class Store:
         return held
 
     def records_end(self, number: int) -> int:
-        """Where the records of an open group end: after its last byte that is not erased, at a multiple of four."""
+        """Returns where the records of an open group end: after its last byte
+        that is not erased, rounded up to a multiple of four."""
         group = self.group(number)
         written = len(group.rstrip(b"\xff"))
         return (max(written, self.table_end) + 3) // 4 * 4

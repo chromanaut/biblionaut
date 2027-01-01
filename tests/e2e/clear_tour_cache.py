@@ -1,4 +1,6 @@
-"""Check USB requests without a device or pyserial."""
+"""Tests tools/clear-tour-cache.py with a simulated serial port, without a
+device or pyserial.
+"""
 
 import runpy
 import unittest

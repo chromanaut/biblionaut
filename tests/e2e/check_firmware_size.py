@@ -1,29 +1,10 @@
 #!/usr/bin/env python3
-"""End-to-end check of tools/check-firmware-size.py, run by CTest.
+"""Tests tools/check-firmware-size.py. CTest runs it.
 
-tools/check-firmware-size.py fails a firmware build that needs more flash
-or RAM than its limits allow. This test passes it builds, size reports and
-limits that the test writes in the forms that CMake, ESP-IDF and the
-repository write them, and checks what the tool promises:
-
-  - a build within its limits passes, and prints its figures and limits,
-    reading the RAM from an ESP32-S3's report as from an ESP32-C3's;
-  - a build over a limit, of either figure, fails, and the tool names the
-    figure, its size and its limit, and gives the line that would raise
-    the limit;
-  - a build's switches decide which limits are its own: the settings in
-    its CMakeCache.txt whose value differs from what its CMakeLists.txt
-    declares, a BOOL however CMake writes it, and never the path of a file
-    or a folder, or a setting that nothing declares;
-  - a build with switches and no limits of its own passes and reports that
-    it has none; the firmware with no switches fails if either figure has
-    no limit;
-  - with --require-limits, any build that has no limit for a figure fails,
-    whether nobody gave it one, its limit names its switch wrongly, or a
-    setting's default has changed, and a build within its limits passes;
-  - a report that the tool cannot read, a limits file that it cannot read
-    (one with two limits on adjacent lines among them) and a build
-    directory with no build fail, and the tool reports why.
+tools/check-firmware-size.py fails a firmware build that needs more flash or RAM
+than its limits allow. This script writes builds, size reports, and limits in
+the formats of CMake, ESP-IDF, and app/firmware/size-limits, and passes them to
+the tool. Each call of expect() is one case.
 
   check_firmware_size.py TOOLS_FOLDER WORK_FOLDER
 """
@@ -36,9 +17,9 @@ import subprocess
 import sys
 from pathlib import Path
 
-# The declarations of a firmware's CMakeLists.txt, written as
-# app/firmware's are: a switch's default is the declared value, or OFF
-# where none is declared.
+# The declarations of a firmware's CMakeLists.txt, in the format of
+# app/firmware/CMakeLists.txt. They leave out BN_TRACE_LEVEL, so that the tool
+# has to assume its default.
 DECLARATIONS = """\
 option(BN_BOOK_CHECK "Read every book on the SD card at start and at each press of Power" OFF)
 option(BN_BOOK_VIEWER "Show the books in the bundles on the SD card set in the fonts partition's faces" OFF)
@@ -49,7 +30,7 @@ set(BN_POWER_CHECK_STOP_MV "3400" CACHE STRING
     "With BN_POWER_CHECK: the battery voltage, in millivolts, under which the device is switched off.")
 """
 
-# A CMakeCache.txt as an ESP-IDF build writes it, with no switches.
+# The CMakeCache.txt that an ESP-IDF build writes if it has no switches.
 CACHE = """\
 # This is the CMakeCache file.
 //With BN_POWER_CHECK: the battery voltage, in millivolts, under which the device is switched off.
@@ -80,7 +61,9 @@ dram 75776 -DBN_BOOK_VIEWER=ON  # as the other
 
 
 def report(image: int, dram: int) -> str:
-    """A report as idf.py size --format json2 writes one for an ESP32-C3."""
+    """Returns a report in the format of idf.py size --format json2 for an
+    ESP32-C3.
+    """
     return json.dumps(
         {
             "version": "1.2",
@@ -279,7 +262,7 @@ def main() -> int:
         cache=viewer,
         limits=LIMITS.replace("dram 75776 -DBN_BOOK_VIEWER=ON  # as the other\n", ""),
     )
-    # With --require-limits, as CI runs the script.
+    # CI runs the script with --require-limits.
     require = ("--require-limits",)
     expect(
         "the book viewer within its limits, which it must have",

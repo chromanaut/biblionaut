@@ -1,4 +1,4 @@
-"""Exercise the hardware include check on a small source tree."""
+"""Tests tools/check-hardware.py on a small source tree that it writes."""
 
 import shutil
 import subprocess
@@ -36,8 +36,11 @@ def write(root: Path, name: str, text: str) -> None:
 
 
 def check_missing_parts(tool: Path, root: Path) -> None:
-    """A part with no sources: the tool checked less than it claims to, so it fails and names the part."""
-    # What is left of the part: nothing, or files that are not sources of the project.
+    """Checks that the tool fails, and names the part, if a part has no source
+    files.
+    """
+    # Each case is a part without source files, and the other file that it has,
+    # if any. The last file is a header, but not one of the project's.
     cases: list[tuple[str, str | None]] = [(part, None) for part in PARTS]
     cases += [("reader", "reader/README.md"), ("app", "app/firmware/managed_components/other/source.h")]
     for part, left in cases:
@@ -50,7 +53,7 @@ def check_missing_parts(tool: Path, root: Path) -> None:
         result = run(tool, root)
         if result.returncode != 2 or f"no source files in {root / part}\n" not in result.stderr:
             raise AssertionError(f"{part} with {left}: {result.returncode} {result.stdout}\n{result.stderr}")
-    # The same tree with the part in it.
+    # The same tree passes once the part has a source file.
     write(root, f"{part}/one/source.h", "")
     result = run(tool, root)
     if result.returncode != 0 or result.stdout != f"{len(PARTS)} files checked, every hardware include is allowed.\n":

@@ -1,24 +1,12 @@
 #!/usr/bin/env python3
-"""End-to-end check of tools/measure-size.py, run by CTest.
+"""Tests tools/measure-size.py. CTest runs it.
 
-tools/measure-size.py measures a type, or a source file's code, with the
-compiler of a configured firmware build. This test runs it in a project
-that the test writes, with a build whose compiler, nm and readelf are
-programs that the test writes too: the compiler records how it was run, and
-the others print what the toolchain's own would, for sizes that the test
-chooses. CI runs the tool with the real compilers after each firmware it
-builds. The test checks what the tool promises:
-
-  - it finds the header that defines a type, by the type's name and
-    namespace: not one that only declares it, nor one that defines another
-    type of that name elsewhere;
-  - it compiles with the options that the build compiles the type's own part
-    with, those in a file of options among them, and with its own output in
-    place of the build's;
-  - it adds up a source file's sections as flash and RAM, and counts the
-    ones that go in both in both, and no debugging information;
-  - what it cannot measure fails, and it reports why, and still measures
-    the rest.
+The script measures a type, or the code of a source file, with the compiler of a
+configured firmware build. This test needs no toolchain. It runs the script on a
+small project that it writes, with a compiler, nm, and readelf that it also
+writes. The compiler logs its arguments. The other two print sizes that the test
+chose, in the form that the real programs use. CI runs the script with the real
+compilers after each firmware build.
 
   measure_size.py TOOLS_FOLDER WORK_FOLDER
 """
@@ -44,8 +32,9 @@ if "Rejected" in text:
 pathlib.Path(arguments[arguments.index("-o") + 1]).write_text(text, encoding="utf-8")
 """
 
-# The object that the compiler above writes is the source's text, so this
-# finds what the source measures. A Pager is 632 bytes, and any other type 12.
+# The compiler above copies the source's text into the object, so this nm finds
+# there which type the script measures. A Pager is 632 bytes, and any other type
+# 12.
 NM = """\
 #!{python}
 import pathlib, sys
@@ -55,9 +44,9 @@ print("bn_measured_alignment B 00000278 00000004")
 print("bn_measured_size B 00000000 " + ("00000278" if "Pager)]" in text else "0000000c"))
 """
 
-# Sections as readelf lists them, of each kind that the firmware's objects
-# have. For two of the sources it prints what the script cannot read: a list
-# with one line in another form, and no list.
+# Prints a list of sections as readelf does, with each kind of section that the
+# firmware's objects have. For two of the sources, it prints what the script
+# cannot read: a list with one line in another form, and no list.
 READELF = """\
 #!{python}
 import pathlib, sys
@@ -107,7 +96,7 @@ class Rejected {
 };
 }  // namespace bn::layout
 """,
-    # Declares the type, and uses it.
+    # Declares and uses Pager, but does not define it.
     "layout/include/layout/chooser.h": """\
 #pragma once
 namespace bn::layout {
@@ -122,7 +111,7 @@ struct Twice {
     "layout/include/layout/other.h": "namespace bn::layout {\nstruct Twice {\n};\n}  // namespace bn::layout\n",
     # Another type of the same name, in another namespace.
     "reader/include/reader/pager.h": "namespace bn::reader {\nclass Pager {\n};\nclass Screen {\n};\n}  // namespace bn::reader\n",
-    # Neither of these is the firmware's code.
+    # Neither of these files is the firmware's code.
     "tests/support/pager.h": "namespace bn::layout {\nclass Pager {\n};\n}  // namespace bn::layout\n",
     "app/firmware/build-t5/CMakeCache.txt": "",
     "app/firmware/build-t5/copied/pager.h": "namespace bn::layout {\nclass Pager {\n};\n}  // namespace bn::layout\n",
@@ -149,7 +138,7 @@ def main() -> int:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text, encoding="utf-8")
     (project / "tools").mkdir()
-    # The tool measures the project that it is in.
+    # The script measures the project that contains it.
     tool = project / "tools" / "measure-size.py"
     shutil.copy(Path(sys.argv[1]) / "measure-size.py", tool)
 
@@ -188,7 +177,10 @@ def main() -> int:
     count = 0
 
     def expect(what: str, arguments: list[str], prints: list[str], errors: list[str] | None = None, compiled: list[str] | None = None) -> None:
-        """Runs the tool. `prints` is all it prints; `errors` are words among its errors, with none when it passes."""
+        """Runs the script. `prints` is its whole output. `errors` are words
+        that its errors must contain; without them, the script must pass.
+        `compiled` are words that the compiler's log must contain.
+        """
         nonlocal count
         count += 1
         log.write_text("", encoding="utf-8")

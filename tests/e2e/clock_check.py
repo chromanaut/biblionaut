@@ -1,4 +1,4 @@
-"""Checks tools/clock-check.py against a simulated device, without pyserial."""
+"""Tests tools/clock-check.py with a simulated device, without pyserial."""
 
 import contextlib
 import io
@@ -12,10 +12,10 @@ ClockError = tool["ClockError"]
 
 
 class Computer:
-    """Simulates this computer's time and replaces the script's time module.
+    """Simulates this computer's time, and replaces the tool's time module.
 
-    The time advances only when the script sleeps or uses the port, so the
-    results do not depend on the speed of the machine that runs the test.
+    The time advances only when the tool sleeps or uses the port, so the results
+    do not depend on the speed of the machine that runs the test.
     """
 
     BEGAN = datetime(2026, 12, 30, 21, 15, 8, 640000)
@@ -36,7 +36,7 @@ computer = Computer()
 
 
 class ComputerDatetime(datetime):
-    """The datetime class with the simulated time as the current one."""
+    """A datetime class that returns the simulated time as the current time."""
 
     @classmethod
     def now(cls):
@@ -47,13 +47,13 @@ tool["Device"].ahead.__globals__.update(time=computer, datetime=ComputerDatetime
 
 
 class Port:
-    """A serial port with the clock check's firmware behind it."""
+    """A serial port that answers as the clock check's firmware does."""
 
-    # How long one call to read or write takes.
+    # The duration of one call to read_until or write.
     CALL_SECONDS = 0.001
 
     def __init__(self, ahead: float | None = 0.0, *, ready="ready", stopped=False, accepts="ok"):
-        self.ahead = ahead  # The clock's lead over this computer; None while it is not set.
+        self.ahead = ahead  # The clock's lead over this computer, in seconds, or None if the clock is not set.
         self.ready = ready
         self.stopped = stopped
         self.accepts = accepts
@@ -79,7 +79,8 @@ class Port:
 
     def read_until(self, end, size):
         computer.sleep(self.CALL_SECONDS)
-        # At most a few bytes at a time, so that answers arrive in pieces.
+        # Returns only a few bytes in each call, so that an answer arrives in
+        # pieces.
         count = min(7, size, len(self.out))
         found = self.out.find(end, 0, count)
         count = found + 1 if found >= 0 else count

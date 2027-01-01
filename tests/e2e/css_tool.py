@@ -1,17 +1,13 @@
 #!/usr/bin/env python3
-"""End-to-end check of bn-css, and through it of the CSS reader, run by CTest.
+"""Tests bn-css, and with it the CSS reader and the classification of font
+families. CTest runs it.
 
-The unit tests check what the CSS reader makes of sheets written for them.
-Here the test compares, line by line, what the CSS reader makes of a sheet
-with what a second reading of the same sheet makes of it (`read_css` in
-reference/css.py), which shares none of its code.
-
-The test compares them on sheets written here, on those sheets with bytes
-changed, removed and inserted at random, and on the sheets of an EPUB, read
-out of the ZIP file. tools/check-books.py compares them on real books.
-
-It also compares the kind of face that a font-family value resolves to with
-a second computation of it (`class_of_families`, in the same module).
+This script compares the tool's output, line by line, with that of a second CSS
+reader in Python (`read_css` in reference/css.py), which shares no code with the
+tool. It uses sheets written here, damaged copies of them, and the sheets of a
+book. It compares the kind of face that a font-family value resolves to with
+`class_of_families` in the same module. tools/check-books.py compares the sheets
+of real books.
 
 usage: css_tool.py BN_CSS WORK_DIR
 """
@@ -27,14 +23,14 @@ import zipfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-sys.dont_write_bytecode = True  # Or Python leaves compiled copies of the tests' scripts beside them.
+sys.dont_write_bytecode = True  # Keeps Python from writing compiled copies of the tests' modules.
 
 from reference.css import (  # noqa: E402
     ESCAPES, FAMILY_KEYWORDS, MOST_FAMILY_NAME, checksum, class_of_families, class_of_family, families, family_list,
     known_families, read_css, read_style)
 from support import Failure, expect  # noqa: E402
 
-# ---- The sheets the test makes.
+# ---- The style sheets.
 
 
 def sheets() -> dict[str, bytes]:
@@ -76,8 +72,8 @@ i::before { quotes: "<" ">"; content: close-quote } li::after::before, q::before
                             b".\\31 0, .a\\:b, DIV.Up#Id, .\\0, .x\\0z, #a#b, p..q { line-height: 1.2.3; line-height: 120% }\n"
                             b"p::first-letter::first-letter, p::first-letter.x, p:first-letter, :first-letter { float: left }\n"
                             b"-->\n.end { font: bold 2em; font: caption; font: italic 700 x-large/normal a , \"B  c\" ")
-    # Attribute tests, and the next-sibling combinator: every form of each,
-    # then input that is neither.
+    # Attribute tests, the next-sibling combinator, and `:first-child` in every
+    # form, mixed with input that resembles them but is invalid.
     made["selectors.css"] = rb"""@namespace epub "http://www.idpf.org/2007/ops";
 h2 + p, h1+p.first, div > h2 + p i, a + b + c { text-indent: 0 }
 section[epub|type~="chapter"] > p, [hidden], a[href], td[colspan="2"] p, li[class] + li { margin: 0 }
@@ -137,8 +133,9 @@ p:last-child, p:first-of-type, p:first-childs, p:first-line:first-child, p::befo
                                  (" !important" if rng.random() < 0.1 else "") for _ in range(rng.randrange(1, 5)))
         lines.append(f"{selector} {{ {declarations} }}")
     made["every-value.css"] = "\n".join(lines).encode()
-    # Font families of every kind: classed by a keyword, by a known name however it is written, by a short name
-    # that matches only as a whole word, or by nothing. And names that contain a known name that must not match.
+    # Font families that the classifier recognizes by a keyword, by a known name
+    # in various spellings, or by a short name that must be a whole word. Others
+    # contain a known name that must not match, or have no known name.
     made["faces.css"] = rb"""body { font-family: "AGaramondPro-Italic-0855", Georgia, serif }
 h1 { font-family: 'Trade Gothic LT Std', Arial-R, sans-serif; font: italic bold 1.5em/1.2 "Helvetica Neue", Arial }
 pre, code { font-family: "Letter Gothic", Ubuntu Mono, "Courier New", monospace }
@@ -160,7 +157,8 @@ kbd { font-family: monospace } samp { font-family: Foo, ui-monospace }
 
 
 def damaged(rng: random.Random, sheet: bytes) -> bytes:
-    """`sheet` with a few bytes changed, removed or inserted."""
+    """Returns a copy of `sheet` with a few bytes changed, removed, or inserted.
+    """
     marks = b"{}()[];:,\"'\\/*@!.#> \n-=~|^$+"
     data = bytearray(sheet)
     for _ in range(rng.randrange(1, 9)):
@@ -180,7 +178,9 @@ def damaged(rng: random.Random, sheet: bytes) -> bytes:
 
 
 def compare(tool: str, path: Path, data: bytes, what: str) -> int:
-    """Runs bn-css over `data` written to `path`; returns how many lines agreed."""
+    """Writes `data` to `path`, runs bn-css on it, and returns the number of
+    lines. Fails if a line differs from the second reader's.
+    """
     path.write_bytes(data)
     result = subprocess.run([tool, "rules", str(path)], capture_output=True, check=False)
     expect(result.returncode == 0, f"{what}: bn-css exited with {result.returncode}: {result.stderr!r}")
@@ -199,7 +199,9 @@ def compare(tool: str, path: Path, data: bytes, what: str) -> int:
 
 
 def family_lines(text: str, known: list[tuple[str, str, bool]]) -> list[bytes]:
-    """What `bn-css family` prints for a font-family value."""
+    """Returns the lines that `bn-css family` must print for a font-family
+    value.
+    """
     out = []
     for name in family_list(text, MOST_FAMILY_NAME):
         kind, how = class_of_family(name, known)
@@ -217,10 +219,13 @@ def is_utf8(value: bytes) -> bool:
 
 
 def random_families(rng: random.Random, known: list[tuple[str, str, bool]]) -> bytes:
-    """A font-family value: known names written in every way, unknown names, and other things, in any order."""
+    """Returns a font-family value with known names in various spellings,
+    unknown names, and invalid text, in random order.
+    """
 
     def dressed(name: str) -> str:
-        # A known name as a book might write it: in capitals, split in two, with a maker's letters and a weight.
+        # Returns a known name as a book might write it: in capitals, split in
+        # two, or with a foundry's letters and a weight.
         if rng.randrange(3) == 0:
             name = name.upper() if rng.randrange(2) else name.capitalize()
         if rng.randrange(4) == 0:
@@ -241,7 +246,9 @@ def random_families(rng: random.Random, known: list[tuple[str, str, bool]]) -> b
         elif choice == 9:
             name = " ".join(dressed(rng.choice(known)[0]) for _ in range(rng.randrange(2, 5)))
         elif choice == 10:
-            # Long: past the letters that the classifier looks at, the words it distinguishes, or the bytes it keeps.
+            # A long name, which exceeds the letters that the classifier
+            # examines, the words that it distinguishes, or the bytes that it
+            # keeps.
             name = rng.choice(["q" * rng.randrange(50, 70), "w " * rng.randrange(10, 80), "1 2 " * rng.randrange(20, 40),
                                "zz" * rng.randrange(20, 80) + " "]) + dressed(rng.choice(known)[0])
         else:
@@ -268,8 +275,7 @@ def main() -> int:
             lines += compare(tool, work / name, data, name)
         expect(lines > 2000, f"bn-css prints only {lines} lines for the sheets, too few to test much")
 
-        # The same sheets, damaged: whatever is done to a sheet, the two
-        # readings agree on what is left.
+        # The two readers must agree on a damaged sheet too.
         rng = random.Random(1115)
         rounds = 0
         for name in ("plain.css", "media.css", "mistakes.css", "selectors.css"):
@@ -277,8 +283,9 @@ def main() -> int:
                 compare(tool, work / "damaged.css", damaged(rng, made[name]), f"{name}, damaged (round {rounds})")
                 rounds += 1
 
-        # `style` attributes: a few written for the test, with what the second reading should make of the first two,
-        # then many put together at random, with comments and what looks like one in every place.
+        # `style` attributes. The test states what the second reader must return
+        # for the first two. The random ones have comments, and parts of
+        # comments, in every position.
         styles = [b"margin-left: 2em; font-weight: 700 !important; color: red; font-family: \"a;b\"; width: calc(1px; x",
                   b"/* a; b */ margin-left: 1em; /* c */ text-ind/**/ent: /* d: */ 0 /* ; */; float: left /* e; width: 0"]
         expect([read_style(style) for style in styles] ==
@@ -303,8 +310,9 @@ def main() -> int:
             too_long += result.stdout.count(b"X too long: ")
         expect(too_long > 0, "no style attribute has a declaration that is too long with a comment inside it")
 
-        # The kind of face that a font-family value resolves to: the tool's classification beside this test's
-        # own, on values whose kind the unit tests check, and on values generated at random from the known names.
+        # The kind of face that a font-family value resolves to. The test first
+        # checks the second implementation on values whose kind is known, and
+        # then compares the tool with it on random values.
         known = known_families(tool)
         for value, kind in (("Georgia, serif", "serif"), ("\"Helvetica Neue\", Arial", "sans"),
                             ("\"Courier New\", serif", "mono"), ("cursive", "script"), ("\"No Such Face\"", "other"),
@@ -320,7 +328,7 @@ def main() -> int:
             if b"\0" in value or value.startswith(b"--"):
                 continue
             if os.name == "nt" and not is_utf8(value):
-                continue  # Windows passes a program its arguments as text, and bytes that are not UTF-8 are not text.
+                continue  # Windows passes a program its arguments as text, which cannot hold these bytes.
             result = subprocess.run([tool.encode(), b"family", value], capture_output=True, check=False)
             expected = family_lines(value.decode("latin-1"), known)
             got = result.stdout.split(b"\n")[:-1]
@@ -331,7 +339,8 @@ def main() -> int:
         expect(len(kinds_seen) == 5 and min(kinds_seen.values()) >= 20,
                f"the random values resolve to {kinds_seen}: a kind of face is missing, or has too few values")
 
-        # In an EPUB: each sheet read out of the ZIP file, inflated and parsed in one pass.
+        # The tool reads each sheet of a book from the ZIP file, and inflates
+        # and parses it in one pass.
         book = work / "book.epub"
         with zipfile.ZipFile(book, "w") as archive:
             archive.writestr(zipfile.ZipInfo("mimetype"), "application/epub+zip")
@@ -390,7 +399,8 @@ def main() -> int:
         expect(dropped == expected_dropped,
                "book.epub: what bn-css drops, by kind and text, differs from what the second reading drops: "
                f"{sorted(set(dropped.items()) ^ set(expected_dropped.items()))[:6]}")
-        # Its font-family values: how many, how each was classed, and what kind of face each resolved to.
+        # The tool also counts the book's font-family values, by how it
+        # classified them and by kind of face.
         faces_expected = {key: 0 for key in ("css_families", "css_families_keyword", "css_families_name",
                                               "css_families_unclassed", "css_families_serif", "css_families_sans",
                                               "css_families_mono", "css_families_script", "css_families_other")}
@@ -409,8 +419,10 @@ def main() -> int:
         expect(faces_expected["css_families"] >= 12 and faces_expected["css_families_unclassed"] >= 2 and
                all(faces_expected["css_families_" + kind] for kind in ("serif", "sans", "mono", "script", "other")),
                f"book.epub: its sheets have too few kinds of font-family to test much: {faces_expected}")
-        # The table of all their rules keeps each rule that has a selector and sets something that the cascade reads:
-        # `content` for a selector of a `::before` or an `::after`, and anything else for any other selector.
+        # The rule table keeps each rule that has a selector and a declaration
+        # that the cascade reads for it. For a selector of `::before` or
+        # `::after`, the cascade reads only `content`. For any other selector,
+        # it reads every other property.
         kept_rules = kept_selectors = 0
         for name, data in list(made.items()) + [("../Capitals.CSS", b"P { MARGIN: 0 }")]:
             rules: list[dict] = []
@@ -427,7 +439,6 @@ def main() -> int:
                f"book.epub: bn-css reports the table {table}; the second reading keeps {kept_rules} rules and "
                f"{kept_selectors} selectors")
 
-        # bn-css reports a failure for what it cannot read.
         expect(subprocess.run([tool, "rules", str(work / "no-such-file.css")], capture_output=True,
                               check=False).returncode == 1, "a missing file should be rejected")
         expect(subprocess.run([tool], capture_output=True, check=False).returncode == 2,

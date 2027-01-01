@@ -1,32 +1,15 @@
 #!/usr/bin/env python3
-"""End-to-end check of `bn-bundle`, run by CTest.
+"""End-to-end test of `bn-bundle make` and `bn-bundle info`.
 
-The tool builds a book's bundle with the code that the firmware builds it
-with (epub/book_bundle.h, epub/bundle.h). This test reads the bundle's
-bytes a second way, at the offsets that the format defines and with none
-of that code, and compares what they hold with Python's reading of the
-book with zipfile and ElementTree (both in reference/bundle.py):
+The tool makes a book's bundle with the firmware's code (epub/book_bundle.h,
+epub/bundle.h). The test parses the bundle's bytes at the offsets that the
+format defines, and compares every field with what Python's zipfile and
+ElementTree find in the EPUB. Both readings are in reference/bundle.py and
+reference/package.py, and use none of the firmware's code. The output of
+`bn-bundle info` must then match, line for line, what the test parsed.
 
-  - the header page: the EPUB's size, when it was written, the checksum of
-    its ZIP directory, the checksum of its package (as
-    reference/package.py computes it), how many documents, pictures and entries the book has,
-    and what was amiss;
-  - the strings: the title, the author, the language and the identifier;
-  - the spine: for each document, where its file is in the EPUB according
-    to zipfile, what kind it is, and whether the spine marks it linear;
-  - the pictures: the same for each of the manifest's pictures, in the
-    manifest's order, with the cover marked;
-  - the contents: every entry of the table of contents that the book is
-    read by;
-  - that the file is laid out as a new bundle is: the tables one after
-    another, each with the checksum that the header gives for it, two
-    slots that pass their own checksums, every chapter not imported, and
-    nothing after them.
-
-Then `bn-bundle info` must print, line for line, what this reading found.
-
-tools/check-books.py makes the same comparison on real books, with its own
-reading of their tables of contents.
+tools/check-books.py calls compare() for real books, with its own reading of
+their tables of contents.
 
 usage: bundle_tool.py BN_BUNDLE WORK_DIR
 """
@@ -47,18 +30,19 @@ from reference.bundle import (  # noqa: E402
 from reference.package import toc_lines  # noqa: E402
 from support import Failure, environment_with, expect, run  # noqa: E402
 
-# The time that the test passes to the tool as the time the EPUB was
-# written, so that the tool makes the same bundle whenever it runs.
+# The time that the test passes as the EPUB's modification time, so that the
+# tool makes the same bundle in every run.
 WRITTEN = 1_795_000_000
 
 
 def compare(tool: str, book: Path, made: Path, contents: list[tuple] | None, contents_whole: bool) -> list[str]:
-    """Makes the bundle of `book` at `made` with the tool, and returns where it differs from the book.
+    """Makes the bundle of `book` at `made` with the tool, and returns how it
+    differs from the book.
 
-    `contents` holds the entries of the table of contents that the book is
-    read by, each as its depth, the document it points into or None, its
-    fragment and its label (the last two as bytes). `contents_whole` is
-    whether those entries are the whole of the book's table.
+    `contents` holds the entries of the book's table of contents, or is None to
+    skip that comparison. Each entry is its depth, the number of the document it
+    points into or None, its fragment, and its label (the last two as bytes).
+    `contents_whole` is whether those entries are the whole table.
     """
     ran = run(tool, "make", book, made, "--written", WRITTEN)
     if ran.returncode != 0:
@@ -68,7 +52,7 @@ def compare(tool: str, book: Path, made: Path, contents: list[tuple] | None, con
         expected = book_says(book)
     except Failure as failure:
         return [f"bn-bundle make: {failure}"]
-    except Exception as error:  # Whatever a book can do to a parser.
+    except Exception as error:  # A malformed book can raise any exception in Python's parsers.
         return [f"bn-bundle: Python could not read the book or its bundle: {error!r}"]
     problems = []
     for what in ("epub_bytes", "epub_directory", "package", "strings"):
@@ -113,7 +97,8 @@ def compare(tool: str, book: Path, made: Path, contents: list[tuple] | None, con
 # ---- The test ----
 
 def contents_of(book: Path) -> tuple[list[tuple], bool]:
-    """A made book's table of contents as compare() takes it, from the second reading of it."""
+    """Returns the table of contents of a book, as reference/package.py reads
+    it, in the form that compare() takes."""
     table = toc_lines(book, None)
     if isinstance(table, str):
         return [], table == "no table of contents"
@@ -126,9 +111,11 @@ def contents_of(book: Path) -> tuple[list[tuple], bool]:
 
 
 def picture_book(work: Path) -> Path:
-    """A book with pictures of every kind, stored in the ZIP file in an order that differs from the manifest's: one
-    listed twice in the manifest, one that the EPUB does not have, one whose name is percent-encoded, a cover named
-    the EPUB 2 way, and two identifiers, of which the package names the second."""
+    """Writes a book with pictures of every kind, in a different order in the
+    ZIP file than in the manifest. The manifest lists one picture twice, one
+    that the EPUB does not have, and one with a percent-encoded name. The book
+    marks its cover as EPUB 2 does, and has two identifiers, of which the
+    package names the second."""
     manifest = ['<item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/>',
                 '<item id="one" href="text/one.xhtml" media-type="application/xhtml+xml"/>',
                 '<item id="p1" href="img/a.jpg" media-type="image/jpeg"/>',
@@ -182,7 +169,7 @@ def main() -> int:
             bundle = read_bundle(made.read_bytes())
             records += len(bundle["spine"]) + len(bundle["pictures"]) + len(bundle["contents"])
 
-        # The bundle of the book of pictures holds what the book was written to hold.
+        # Checks known values, in case both readings have the same fault.
         bundle = read_bundle((work / "pictures.bundle").read_bytes())
         expect(bundle["strings"] == [b"Pictures", b"", b"en", b"urn:uuid:0aa1"], "the picture book's strings: "
                f"{bundle['strings']!r}")
@@ -203,7 +190,8 @@ def main() -> int:
         expect((work / "again.bundle").read_bytes() == (work / "pictures.bundle").read_bytes(),
                "bn-bundle make makes a different bundle from the same book the second time")
 
-        # A book whose table of contents is not a table: the header records that.
+        # The table of contents of this book is not a table, which the header
+        # must record.
         bundle = read_bundle((work / "old-style.bundle").read_bytes())
         expect(bundle["amiss"] == CONTENTS_NOT_WHOLE and not bundle["contents"], f"old-style.epub: amiss {bundle['amiss']}")
 
@@ -214,7 +202,6 @@ def main() -> int:
         expect(read_bundle((work / "timed.bundle").read_bytes())["epub_written"] == 1_700_000_123, "the bundle does "
                "not record the file's modification time")
 
-        # A file that is not a book, and files that are not bundles.
         (work / "not-a-book.epub").write_bytes(b"not a ZIP file at all")
         ran = run(tool, "make", work / "not-a-book.epub", work / "none.bundle")
         expect(ran.returncode == 1 and b"error: " in ran.stderr, f"a file that is not a book: {ran.returncode} "
@@ -223,7 +210,7 @@ def main() -> int:
         expect(ran.returncode == 1 and b"not a bundle" in ran.stderr, f"bn-bundle info of an EPUB: {ran.returncode} "
                f"{ran.stderr!r}")
         spoiled = bytearray((work / "pictures.bundle").read_bytes())
-        spoiled[4096 + 40] ^= 0x01  # In the spine's table.
+        spoiled[4096 + 40] ^= 0x01  # A byte of the spine's table.
         (work / "spoiled.bundle").write_bytes(spoiled)
         ran = run(tool, "info", work / "spoiled.bundle")
         expect(ran.returncode == 1 and ran.stdout.endswith(b"tables: ok damaged ok ok ok\n"),
@@ -231,10 +218,9 @@ def main() -> int:
         ran = run(tool, "make", books[0])
         expect(ran.returncode == 2 and b"usage: " in ran.stderr, f"too few arguments: {ran.returncode}")
 
-        # The tool rejects a book whose package needs more memory than an X4's
-        # importer provides where BN_DEVICE names an X4, and makes its bundle
-        # where BN_DEVICE names a T5, either A4 or a Metalio E-Ink 4, or is
-        # unset.
+        # The package of this book needs more memory than an X4's importer has.
+        # The tool must refuse it if BN_DEVICE names an X4, and accept it if
+        # BN_DEVICE names one of the other devices here or is not set.
         package, files = epub_tool.novel(2111, "3.0")
         epub_tool.write_book(work / "more-than-an-x4.epub", "OEBPS/content.opf", package, files, None)
         for device, made in (("x4", False), ("t5", True), ("a4", True), ("a4lite", True), ("metalio4", True),

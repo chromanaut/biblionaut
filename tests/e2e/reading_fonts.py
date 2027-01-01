@@ -1,4 +1,6 @@
-"""Exercise the reader packer and the firmware's pre-flash check with the stock fonts."""
+"""Tests the packer of custom reading fonts with the stock fonts, and the check
+of a fonts image that the firmware build makes before it flashes the image.
+"""
 
 from pathlib import Path
 import shutil
@@ -30,8 +32,9 @@ with tempfile.TemporaryDirectory(prefix="reading fonts ") as tmp:
     preset = folder / "custom.preset"
     command = [PACKER, "--reading", preset, PRESETS, ASSETS, folder]
     lines = ["family serif Test Serif"]
-    # Borrow the four sans files as a serif. Their pins and the body's
-    # family name must change together, leaving every other slot alone.
+    # Use the four sans files as the serif family. Their checksums and the
+    # family's name must change together, and every other slot must stay the
+    # same.
     for style, suffix in zip(["regular", "bold", "italic", "bold-italic"], ["Regular", "Bold", "Italic", "BoldItalic"]):
         name = f"test file {suffix}.ttf"
         shutil.copyfile(Path(ASSETS) / f"noto/NotoSans-{suffix}.ttf", folder / name)

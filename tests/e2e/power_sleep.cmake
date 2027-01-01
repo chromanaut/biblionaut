@@ -1,29 +1,26 @@
-# End-to-end check of the Power button on the desktop, run by CTest:
+# Tests the Power button in the desktop application. CTest runs it.
 #
-#   1. run the desktop application with its serial line captured and the
-#      simulated panel saving its pictures, with scripted presses: Down;
-#      Power held for 0.7 s, which puts the device to sleep once it has been
-#      held for 0.6 s; Power held again, which wakes it the same way; and Down
-#      once more;
-#   2. check that the capture has two runs, the second begun by waking from
-#      deep sleep, with the panel put to sleep between them;
-#   3. check that the application gave the panel its pictures in this order:
-#      the first, the step, the first again when the device woke, and the
-#      step again.
+# The application runs with the simulated panel, which saves a picture after
+# each refresh. The test presses Down, holds Power to put the device to sleep,
+# holds Power again to wake it, and presses Down once more. The device acts on
+# Power after the button has been held for 0.6 s.
 #
-# A device that sleeps restarts when it wakes, and the desktop does the
-# same: the second run is a new application, and its stream begins with its
-# own hello.
+# A device restarts when it wakes from deep sleep, and so does the desktop
+# application. The second run is a new application, and its stream begins with
+# its own hello. The capture must have two runs, with the panel put to sleep
+# between them. The pictures must be the first page, the step, the first page
+# again after the device wakes, and the step again.
 #
-# Everything here depends on the clock, not on how often the application
-# gets a turn. The panel works twenty times faster than a real one, so its
-# longest refresh takes under 0.2 s, and the presses are at least 0.6 s
-# apart, counted from the end of each hold. The panel's voltages stay on
-# after a refresh. They go off for sleep within a fraction of a second, and
-# otherwise only two seconds after a refresh, which is after the runs are
-# over.
+# The test depends on the clock, not on the number of turns. The panel works
+# twenty times faster than a real panel, so its longest refresh takes under
+# 0.2 s. At least half a second passes between the end of a hold and the next
+# press.
+# The application switches the panel's voltages off within a fraction of a
+# second when it goes to sleep. Otherwise it waits two seconds after a refresh,
+# which is longer than either run lasts.
 #
-# Needs -DAPP=<biblionaut-desktop> -DTOOL=<bn-trace> -DWORK_DIR=<scratch directory>.
+# Needs -DAPP=<biblionaut-desktop> -DTOOL=<bn-trace> -DWORK_DIR=<scratch
+# directory>.
 set(capture "${WORK_DIR}/power_sleep.bin")
 set(panel "${WORK_DIR}/power_sleep_panel")
 file(REMOVE "${capture}")
@@ -56,8 +53,8 @@ if(tool_errors MATCHES "warning")
   message(FATAL_ERROR "bn-trace warned about the capture:\n${tool_errors}")
 endif()
 
-# In this order: the first run, its step, the panel switched off and the
-# device put to sleep, then the second run, woken, and its step.
+# The expected order: the first run and its step, the panel switched off, the
+# device put to sleep, and then the second run, started by waking, and its step.
 set(at 0)
 foreach(expected
     "=== boot 1: "

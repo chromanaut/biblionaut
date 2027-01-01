@@ -1,27 +1,28 @@
-# End-to-end check of tools/bn-symbolize, run by CTest. A real run needs the
-# device toolchain and a firmware build, so the test provides stand-ins for
-# both: an "ELF file" that is just some bytes, and an addr2line that knows a
-# few addresses:
+# Tests tools/bn-symbolize. CTest runs it.
 #
-#   0x4200a1b2  where a crash happened: looked up exactly. The address before
-#               it returns something that must never be shown.
-#   0x4200c3d4  a return address in the middle of a function: the call is on
-#               the line before.
-#   0x42001122  a return address after a call that never returns, at the very
-#               end of a function: looked up exactly, it is the start of the
-#               next function.
-#   0x4200d000  in a source file given by its full path inside this
-#               repository, which is shown relative to the repository.
-#   0x4200d002  in a source file elsewhere whose path happens to contain the
-#               repository's path in the middle: shown unchanged.
+# A real run needs the device's toolchain and a firmware build. The test
+# replaces the ELF file with a few bytes, and addr2line with a script that knows
+# these addresses:
 #
-# Needs -DPYTHON=<python3> -DSCRIPT=<tools/bn-symbolize> -DWORK_DIR=<scratch directory>.
+#   0x4200a1b2  Where a crash happened. bn-symbolize must look it up exactly:
+#               the previous address returns a name that must never appear.
+#   0x4200c3d4  A return address in the middle of a function. The call is on
+#               the previous line.
+#   0x42001122  A return address after a call that never returns, at the end
+#               of a function. An exact lookup finds the next function.
+#   0x4200d000  In a source file given by its full path inside this
+#               repository. bn-symbolize shows it relative to the repository.
+#   0x4200d002  In a source file elsewhere whose path contains the
+#               repository's path. bn-symbolize shows it unchanged.
+#
+# Needs -DPYTHON=<python3> -DSCRIPT=<tools/bn-symbolize> -DWORK_DIR=<scratch
+# directory>.
 set(work "${WORK_DIR}/symbolize")
 file(REMOVE_RECURSE "${work}")
 file(MAKE_DIRECTORY "${work}")
 
-# The script names files relative to the repository when they are inside it.
-# `shown` is this directory as the script will print it.
+# bn-symbolize names files relative to the repository if they are inside it.
+# `shown` is this directory as bn-symbolize prints it.
 file(REAL_PATH "${work}" work)
 get_filename_component(repository "${SCRIPT}" DIRECTORY)
 file(REAL_PATH "${repository}/.." repository)
@@ -79,9 +80,9 @@ endforeach()
 string(SUBSTRING "${hash_first}" 0 9 id_first)
 string(SUBSTRING "${hash_second}" 0 9 id_second)
 
-# A capture like a real one. The running firmware is the second build. It
-# starts with a saved crash report from the first build, then crashes itself,
-# and later passes on a report from a build that was never archived.
+# A capture like a real capture. The running firmware is the second build. It
+# sends a saved crash report from the first build, then crashes, and later sends
+# a report from a build that was never archived.
 set(report_end "=== end of crash report; tools/bn-symbolize turns its addresses into source lines ===")
 file(WRITE "${work}/input.txt"
 "              | I (64) app_init: ELF file SHA256:  ${id_second}...
@@ -112,11 +113,11 @@ if(NOT result EQUAL 0)
   message(FATAL_ERROR "bn-symbolize failed: ${result}\n${output}${errors}")
 endif()
 
-# The script looks up each address in the build it belongs to: the report's
-# build inside a report, and the running firmware's everywhere else. The
-# notice of a saved report names no build, so the script leaves its address
-# alone. It looks up program counters exactly, and everything else as a
-# return address.
+# bn-symbolize looks up each address in the build that it belongs to: inside a
+# report, the report's build, and elsewhere the running firmware. The notice of
+# a saved report names no build, so bn-symbolize leaves its address unchanged.
+# It looks up program counters exactly, and every other address as a return
+# address.
 set(expected
 "              | I (64) app_init: ELF file SHA256:  ${id_second}...
       [bn-symbolize] using ${shown}/archive/0.1.0+second-${hash_second}.elf
@@ -155,9 +156,9 @@ if(NOT output STREQUAL expected)
   message(FATAL_ERROR "bn-symbolize did not print what was expected. Compare:\n  ${work}/output.txt\n  ${work}/expected.txt")
 endif()
 
-# Before the running firmware names itself, the script assumes the last local
-# build. If the firmware then turns out to be another build, the script flags
-# what it looked up on that assumption.
+# Until the running firmware identifies itself, bn-symbolize assumes the last
+# local build. If the firmware is another build, bn-symbolize warns about the
+# lookups that it made on that assumption.
 file(WRITE "${work}/assumed.txt"
 "              | MEPC    : 0x4200a1b2  RA      : 0x00000000
               | ELF file SHA256: ${id_second}
@@ -188,8 +189,8 @@ if(NOT output STREQUAL expected)
   message(FATAL_ERROR "bn-symbolize did not flag a wrong assumption as expected. Compare:\n  ${work}/output.txt\n  ${work}/expected.txt")
 endif()
 
-# --elf overrides the build that the text identifies, with a warning when
-# they disagree.
+# --elf overrides the build that the text identifies. bn-symbolize warns if they
+# differ.
 execute_process(
   COMMAND "${PYTHON}" "${SCRIPT}" --archive-dir "${archive}" --addr2line "${addr2line}" --elf "${work}/second.elf"
   INPUT_FILE "${work}/input.txt"
@@ -212,9 +213,9 @@ if(NOT found EQUAL -1)
   message(FATAL_ERROR "bn-symbolize --elf still used the archive:\n${output}")
 endif()
 
-# The script looks up addresses given as arguments exactly. Two of them are
-# in source files named by full paths, which the stand-in addr2line builds
-# from this repository's path.
+# bn-symbolize looks up addresses given as arguments exactly. For the last two,
+# the test's addr2line prints a full path that it builds from this repository's
+# path.
 execute_process(
   COMMAND "${CMAKE_COMMAND}" -E env "BN_TEST_REPOSITORY=${repository}"
           "${PYTHON}" "${SCRIPT}" --addr2line "${addr2line}" --elf "${work}/first.elf" 0x4200a1b2 4200c3d4 0x42001122

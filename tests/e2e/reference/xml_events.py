@@ -1,8 +1,9 @@
-"""What Python's expat makes of a document, in the lines that bn-xml prints.
+"""Parses a document with Python's expat, and writes what it finds in the lines
+that bn-xml prints.
 
-Python's expat is a separate build of the library, of a different version,
-configured differently, and driven by different code from the XML parser's
-(epub/xml.h).
+Python's expat is a separate build of the library. Its version, its
+configuration, and the code that calls it all differ from those of the
+firmware's XML parser (epub/xml.h).
 """
 
 from __future__ import annotations
@@ -14,7 +15,8 @@ ESCAPES = str.maketrans({"\\": "\\\\", "\n": "\\n", "\t": "\\t", "\r": "\\r"})
 
 
 def expat_events(data: bytes) -> tuple[bool, list[str]]:
-    """What Python's expat makes of a document, in the lines bn-xml prints. False if it is not XML."""
+    """Returns whether Python's expat finds a document well formed, and the
+    lines that bn-xml should print for it."""
     lines: list[str] = []
     text: list[str] = []
 

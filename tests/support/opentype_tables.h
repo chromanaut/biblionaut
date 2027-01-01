@@ -7,10 +7,9 @@
 #include <string>
 #include <vector>
 
-// Writes the tables in which a font stores its kerning and its ligatures (GPOS
-// and GSUB of the OpenType specification), one number at a time from the
-// description of their layout, for the tests of how the font builder reads
-// them. Nothing here shares the builder's code.
+// Writes the tables that hold a font's kerning and ligatures (GPOS and GSUB in
+// the OpenType specification), one number at a time, for the tests of how the
+// font builder reads them. This code shares nothing with the builder.
 
 namespace bn::test {
 
@@ -30,8 +29,8 @@ inline void Set16(TableBytes& out, std::size_t at, std::uint32_t value) {
 }
 inline void Append(TableBytes& out, const TableBytes& more) { out.insert(out.end(), more.begin(), more.end()); }
 
-// A coverage table of `glyphs`, which are in order: as a list, or as ranges of
-// consecutive glyphs.
+// Returns a coverage table of `glyphs`, which must be in order, as a list or as
+// ranges of consecutive glyphs.
 inline TableBytes Coverage(const std::vector<std::uint16_t>& glyphs, bool asRanges = false) {
   TableBytes out;
   if (!asRanges) {
@@ -65,9 +64,9 @@ inline TableBytes Coverage(const std::vector<std::uint16_t>& glyphs, bool asRang
   return out;
 }
 
-// A table of classes: a range for each glyph, or a list of classes from the
-// first glyph named to the last, with 0 for the glyphs between them that are
-// not named.
+// Returns a class table: a range for each glyph, or a list of classes from the
+// first glyph in `classOf` to the last. The list gives class 0 to each glyph
+// between them that `classOf` lacks.
 inline TableBytes Classes(const std::map<std::uint16_t, std::uint16_t>& classOf, bool asList = false) {
   TableBytes out;
   if (asList && !classOf.empty()) {
@@ -92,9 +91,9 @@ inline TableBytes Classes(const std::map<std::uint16_t, std::uint16_t>& classOf,
   return out;
 }
 
-// A lookup: its type, its flag, and its subtables. A lookup written as an
-// extension has the table's type for extensions, and holds the offset of each
-// subtable of `type`.
+// A lookup: its type, its flag, and its subtables. If LayoutTable() writes it
+// as an extension, its type becomes the table's extension type, and it holds
+// the offset of each subtable of `type`.
 struct Lookup {
   std::uint16_t type = 2;
   std::uint16_t flag = 0;
@@ -102,10 +101,10 @@ struct Lookup {
   bool extension = false;
 };
 
-// A script and the features of its default language, each a tag and the lookups
-// that it names. A script with no features has no default language. A script
-// may also have one other language, with its own features. `otherLanguage` is
-// empty for a script that does not.
+// A script and the features of its default language. Each feature has a tag and
+// the lookups that it names. A script without features has no default language.
+// A script may also have one other language with its own features. Otherwise
+// `otherLanguage` is empty.
 struct Feature {
   std::string tag;
   std::vector<std::uint16_t> lookups;
@@ -122,13 +121,13 @@ inline void PutTag(TableBytes& out, const std::string& tag) {
   }
 }
 
-// A GPOS or a GSUB table of `scripts` and `lookups`. The two tables have the
-// same layout, and `extensionType` is the type of a lookup written as an
+// Returns a GPOS or a GSUB table of `scripts` and `lookups`. The two tables
+// have the same layout. `extensionType` is the type of a lookup written as an
 // extension: 9 in GPOS and 7 in GSUB.
 inline TableBytes LayoutTable(const std::vector<Script>& scripts, const std::vector<Lookup>& lookups,
                               std::uint16_t extensionType) {
-  // Every feature of every script, in order: a script's features are numbered
-  // from where the previous scripts' features end.
+  // The features of every script, in order. A script's feature numbers follow
+  // those of the previous script.
   std::vector<Feature> features;
   for (const Script& script : scripts) {
     features.insert(features.end(), script.features.begin(), script.features.end());
@@ -137,10 +136,9 @@ inline TableBytes LayoutTable(const std::vector<Script>& scripts, const std::vec
   TableBytes out;
   Put32(out, 0x00010000U);
   Put16(out, 10);  // The scripts follow the header.
-  Put16(out, 0);   // The features and the lookups: set below.
+  Put16(out, 0);   // The offsets of the features and the lookups, set below.
   Put16(out, 0);
 
-  // The scripts.
   const std::size_t scriptList = out.size();
   Put16(out, static_cast<std::uint32_t>(scripts.size()));
   const std::size_t scriptRecords = out.size();
@@ -151,9 +149,8 @@ inline TableBytes LayoutTable(const std::vector<Script>& scripts, const std::vec
     PutTag(record, scripts[s].tag);
     Put16(record, static_cast<std::uint32_t>(out.size() - scriptList));
     std::ranges::copy(record, out.begin() + static_cast<std::ptrdiff_t>(scriptRecords + (6 * s)));
-    // The offset of the script's default language, or 0 if it has none. Then
-    // the record of its other language, if it has one, and then the languages
-    // themselves.
+    // The offset of the script's default language, or 0 if it has none, then
+    // the record of its other language, if it has one, and then the languages.
     const std::size_t script = out.size();
     const bool other = !scripts[s].otherLanguage.empty();
     Put16(out, 0);
@@ -181,7 +178,6 @@ inline TableBytes LayoutTable(const std::vector<Script>& scripts, const std::vec
     }
   }
 
-  // The features.
   const std::size_t featureList = out.size();
   Set16(out, 6, static_cast<std::uint32_t>(featureList));
   Put16(out, static_cast<std::uint32_t>(features.size()));
@@ -199,7 +195,6 @@ inline TableBytes LayoutTable(const std::vector<Script>& scripts, const std::vec
     }
   }
 
-  // The lookups.
   const std::size_t lookupList = out.size();
   Set16(out, 8, static_cast<std::uint32_t>(lookupList));
   Put16(out, static_cast<std::uint32_t>(lookups.size()));

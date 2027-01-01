@@ -7,8 +7,8 @@
 
 namespace bn::test {
 
-// A report with every field in use, each value different from its
-// neighbors, so that a mix-up in encoding shows.
+// Returns a report that uses every field. Each value differs from its
+// neighbors, so a test detects an encoder that mixes up two fields.
 inline core::CrashReport SampleCrashReport() {
   core::CrashReport report{};
   report.timeUs = 0x0000'0002'8000'1234ULL;  // Needs more than 32 bits.
@@ -40,7 +40,7 @@ inline core::CrashReport SampleCrashReport() {
   return report;
 }
 
-// Holds whatever report the test passes it.
+// Stores one crash report in memory.
 class FakeCrashStore final : public core::CrashStore {
  public:
   const core::CrashReport* Saved() noexcept override { return hasReport ? &report : nullptr; }

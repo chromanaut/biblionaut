@@ -1,83 +1,25 @@
 #!/usr/bin/env python3
-"""End-to-end check of the book viewer in the desktop application, run by CTest.
+"""End-to-end test of the book viewer in the desktop application.
 
-`bn-font` builds a fonts image from a real font, Courier Prime, which the
-build downloads: its regular as the serif and its bold as the serif's
-bold, at two sizes. `bn-bundle` makes the bundle of a book and writes into
-it two chapters that this test describes: a centered heading in bold, and
-paragraphs with margins and an indent, one of them justified, enough for
-several pages. It writes an empty document between them, and writes every
-other document as empty too, so that no chapter is left for the viewer to
-import. The test runs the desktop application with BN_BOOK naming the image
-and BN_BOOK_JUSTIFY set to book, so that the viewer justifies lines as the
-book asks, over a folder that stands for the card, with the book's EPUB in
-its books folder and the bundle where `bn-bundle card-path` says the viewer
-keeps it. It presses
-the buttons: Down through the first chapter into the second, and once
-more, where there is nothing to show; Up; Right; Left; Down. The simulated
-X4 saves a picture of its panel at each refresh. A second run goes
-through the menu.
+The test makes a card with a book whose bundle holds chapters that the test
+describes, and a fonts image of Courier Prime. It runs the application with a
+script of presses, and then compares what the viewer logged, and the PNGs that
+the simulated panel saved at each refresh, with:
 
-What the test checks:
+  - the pages that `bn-pages` prints for the same bundle, image, and page
+    size. bn-pages uses the same pager and face setting, so this tests only how
+    the viewer drives them. lines_tool.py, pages_tool.py, and pages_in_faces.py
+    compare the layout itself with a second implementation;
+  - the ink of each page: the sum over the panel's pixels must equal the sum
+    over the page's characters, with the ink of each glyph from `bn-font info`.
 
-  - the pages that the viewer logs showing as it goes down are the pages
-    that `bn-pages` prints for the same bundle in the same image: each
-    begins where the page before it ends in `bn-pages`, and has as many
-    lines. `bn-pages` runs the pager over the same face setting, so this
-    checks that the viewer drives the pager and the face setting as the
-    tool does, on a page of the same size; another test checks a block's
-    record against a second, independent computation;
-  - the panel shows the page's text: the ink of each picture, summed, is
-    the ink of every character that `bn-pages` prints for the page's
-    lines, in the regular or the bold face as the line's block has it,
-    plus a hyphen for each line that ends with one, with each glyph's ink
-    from `bn-font info`; and the viewer logs placing as many glyphs;
-  - a page's two pictures agree, and the ink stays within the page's
-    margins, the 8 pixels that the application leaves around the text;
-  - the heading is centered on the page, and every line of the justified
-    paragraph but the last reaches the right margin;
-  - Down at the book's end shows nothing new, and the viewer logs that; Up
-    from the second chapter's first page shows the first chapter's last
-    page, as `bn-pages back ... end` prints it; Right and Left go to the
-    starts of chapters, skipping the empty document;
-  - in the menu, opened where the book was left: choosing the other size
-    lays out the page around the place where the page shown began, as
-    `bn-pages page` prints it, and choosing the book opens it again where
-    it was left, which is that page; the viewer logs each list as it shows
-    it, and the menu as it closes it;
-  - on a T5, with a copy of the card: a touch on the right of the page is
-    the next page, one on its left third the page before, and one in the
-    middle turns forward. A swipe down opens the menu, Back closes it,
-    and choosing Sleep on battery saves the page for the next start;
-  - the viewer saves where the book was left and its settings: the next
-    run, with no button pressed, opens the book there, in the size chosen
-    in the menu, and logs the settings it read; and after Down twice
-    and Power immediately after, the run woken from sleep opens the book
-    at the page last shown before the sleep;
-  - on the battery, with no press for as long as BN_BOOK_SLEEP_MS sets, the
-    application puts the device to sleep by itself, and the run that Power
-    starts opens the book at the page last shown; on USB power, the same
-    run stays awake;
-  - with BN_BOOK_TOUR the viewer goes through pages by itself and logs
-    when it is done; and the application reports an image that it cannot
-    read, and a BN_BOOK_MARGIN or a BN_BOOK_SLEEP_MS that is not a number;
-  - for a book that `bn-bundle` makes and imports from an EPUB written
-    here, which holds a picture that stands by itself in the middle of its
-    page (a PNG of the panel's four grays, also written here), the viewer
-    shows the picture from the book's EPUB: at its own size, at
-    the page's top margin and centered across, with the margin that
-    BN_BOOK_MARGIN sets, each pixel at the level it had and nothing else on
-    the page, and the viewer logs that it made the picture; the next run
-    shows it the same way from the cache, and logs that;
-  - and with that EPUB alone on a card, the viewer makes its bundle and
-    imports its chapter, freeing its memory for each as on an X4, which
-    has no PSRAM, logs that, and uses the desktop worker to dither the
-    picture, showing it identically, pixel for pixel. The next run opens
-    the bundle that the viewer made, rebuilds nothing, and shows the
-    picture from the cache.
+Further runs cover the menu, the contents, touches on a T5, the clock of an X3,
+sleep, the place and the settings that the viewer saves, the tour, and invalid
+settings. The last runs show a picture whose every pixel is known, with a bundle
+that bn-bundle made and with one that the viewer makes itself.
 
-The test times the presses by the clock, not by the application's turns,
-and repeats a run that has not shown everything in time with more time.
+The test schedules presses by the clock, not by the application's turns. It
+repeats a run with more time if the run has not shown everything.
 
 usage: book_viewer.py APP BN_BUNDLE BN_PAGES BN_FONT BN_TRACE FONT_DIR TABLE WORK_DIR
 """
@@ -102,9 +44,9 @@ from reference.segment import to_text  # noqa: E402
 from support import Failure, expect, log_lines, run, run_application  # noqa: E402
 
 SIZES = (22, 30)
-MARGIN = 8  # What the application leaves around the text when BN_BOOK_MARGIN is not set.
-# The X4's panel, in its own orientation, and the page in its reading
-# orientation: the panel rotated a quarter turn clockwise.
+MARGIN = 8  # The margin around the text if BN_BOOK_MARGIN is not set.
+# The X4's panel in its own orientation, and the page in the reading
+# orientation, which is the panel rotated a quarter turn clockwise.
 PANEL_WIDTH, PANEL_HEIGHT = 800, 480
 PAGE_WIDTH, PAGE_HEIGHT = PANEL_HEIGHT, PANEL_WIDTH
 TEXT_WIDTH, TEXT_HEIGHT = PAGE_WIDTH - 2 * MARGIN, PAGE_HEIGHT - 2 * MARGIN
@@ -123,7 +65,7 @@ WORDS = ("a able about after again all and any are as at be been before but by c
 
 
 def words(usable: list[str], seed: int, count: int) -> bytes:
-    """Words of the list, taken in an order that depends on nothing but the seed."""
+    """Returns `count` words of the list, in a pseudorandom order that depends only on the seed."""
     out = []
     for at in range(count):
         seed = (seed * 1103515245 + 12345) % (1 << 31)
@@ -132,8 +74,9 @@ def words(usable: list[str], seed: int, count: int) -> bytes:
 
 
 def first_chapter(usable: list[str]) -> dict:
-    """A centered heading in bold; a paragraph in the default style; one with a margin and an indent; one
-    justified; and more paragraphs, enough for several pages."""
+    """Returns a chapter of several pages: a centered heading in bold, a
+    paragraph in the default style, one with a margin and an indent, a justified
+    one, and more paragraphs."""
     things: list[tuple] = []
     things += [("block", 2, 2, 10, {"align": ((CENTRE,), True)}), ("style", BOLD, 0, 0, False, 0, 1000, 0),
                ("text", b"The first chapter"), ("end",)]
@@ -144,7 +87,7 @@ def first_chapter(usable: list[str]) -> dict:
     for number in range(8):
         paragraph = pages_tool.plain(1, 50 + 10 * number, words(usable, 10 + number, 70))
         if number == 5:
-            # The id that the second entry of the book's contents points to.
+            # The second entry of the book's contents points to this id.
             paragraph.insert(1, ("id", b"s0"))
         things += paragraph
     return {"state": "whole", "reason": 0, "source_bytes": 500, "languages": [], "sizes": {}, "things": things}
@@ -156,8 +99,8 @@ def last_chapter() -> dict:
 
 
 def pages_said(lines: list[str]) -> list[dict]:
-    """Each page that the viewer logs showing, and whether it showed the page with its grays: the viewer logs the
-    panel's times on the line after the page's own."""
+    """Returns each page that the viewer logged, and whether it showed the page
+    with grays. The viewer logs the refreshes on the line after the page's."""
     said = []
     for at, line in enumerate(lines):
         if match := PAGE.match(line):
@@ -169,14 +112,15 @@ def pages_said(lines: list[str]) -> list[dict]:
 
 
 def touches_said(lines: list[str]) -> list[str]:
-    """The touches and swipes that the viewer logged."""
+    """Returns the touches and swipes that the viewer logged."""
     return [line for line in lines if line.startswith(("book: a touch at ", "book: a swipe down from "))]
 
 
 def read_png(path: Path) -> tuple[int, list[list[int]]]:
-    """A panel picture's bits per pixel, and its rows, with each pixel's level from 0 for black. The simulated panel
-    writes one bit per pixel while it shows only black and white and two once it shows grays, uncompressed, with a
-    filter byte of none before each row."""
+    """Returns the bits per pixel of a PNG of the panel, and its rows of levels,
+    where 0 is black. The simulated panel writes one bit per pixel while it
+    shows only black and white, and two once it shows grays. It applies no
+    filter to the rows."""
     data = path.read_bytes()
     expect(data[:8] == b"\x89PNG\r\n\x1a\n", f"{path} is not a PNG file")
     at, idat, width, height, depth = 8, b"", 0, 0, 0
@@ -202,13 +146,14 @@ def read_png(path: Path) -> tuple[int, list[list[int]]]:
 
 
 def page_of(rows: list[list[int]], lightest: int) -> list[list[int]]:
-    """The ink of each pixel of the page, from 0 for paper: the panel's rows rotated back a quarter turn, so that
-    the page's top is the panel's left."""
+    """Returns the ink of each pixel of the page, where 0 is white. Rotates the
+    panel's rows back by a quarter turn: the top of the page is at the left of
+    the panel."""
     return [[lightest - rows[PANEL_HEIGHT - 1 - x][y] for x in range(PAGE_WIDTH)] for y in range(PAGE_HEIGHT)]
 
 
 def ink_of(page: dict, faces: dict, bold_blocks: set, size: int) -> tuple[int, int]:
-    """The ink of a page as bn-pages prints it, and how many glyphs the page has."""
+    """Returns the ink and the number of glyphs of a page that bn-pages printed."""
     ink = glyphs = 0
     for line in page["text"]:
         face = faces[("serif", "bold" if line["block"] in bold_blocks else "regular", size)]
@@ -222,7 +167,8 @@ def ink_of(page: dict, faces: dict, bold_blocks: set, size: int) -> tuple[int, i
 
 
 def glyph_faces(bn_font: str, image: Path, characters: str) -> dict:
-    """For each face of the image, by kind, style and size, what `bn-font info` prints for each character."""
+    """Returns what `bn-font info` prints for each character in each face, by
+    the face's kind, style, and size."""
     asked = [f"U+{ord(character):04X}" for character in sorted(set(characters))]
     done = run(bn_font, "info", image, "--glyphs", *asked)
     expect(done.returncode == 0, f"bn-font info exited with {done.returncode}: {done.stderr!r}")
@@ -240,19 +186,21 @@ def glyph_faces(bn_font: str, image: Path, characters: str) -> dict:
 
 # ---- A picture ----
 
-# Large enough for a dithering job and a final partial batch.
+# Large enough for a full batch of dithered rows and a partial one
+# (docs/pictures.md).
 PICTURE_WIDTH, PICTURE_HEIGHT = 100, 100
-PICTURE_GRAYS = (0, 85, 170, 255)  # The panel's four levels, as grays.
+PICTURE_GRAYS = (0, 85, 170, 255)  # The gray values of the panel's four levels.
 
 
 def picture_level(x: int, y: int) -> int:
-    """The level of the test picture's pixel: one of the four levels, so that the picture, made at its own size in
-    four levels, comes out unchanged."""
+    """Returns the level of a pixel of the test picture. Every pixel has one of
+    the panel's levels, so the viewer shows the picture unchanged at its own
+    size."""
     return (x + 2 * y) % 4
 
 
 def levels_png() -> bytes:
-    """An 8-bit gray PNG of those levels, written here."""
+    """Returns the test picture as an 8-bit gray PNG."""
     def chunk(name: bytes, body: bytes) -> bytes:
         return struct.pack(">I", len(body)) + name + body + struct.pack(">I", zlib.crc32(name + body))
 
@@ -263,7 +211,7 @@ def levels_png() -> bytes:
 
 
 def picture_book(path: Path) -> None:
-    """A book of one document: the picture by itself, in a centered block."""
+    """Writes a book of one document, with the picture alone in a centered block."""
     container = ('<?xml version="1.0"?><container version="1.0" '
                  'xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles>'
                  '<rootfile full-path="OEBPS/book.opf" media-type="application/oebps-package+xml"/>'
@@ -275,7 +223,8 @@ def picture_book(path: Path) -> None:
                '<item id="d" href="one.xhtml" media-type="application/xhtml+xml"/>'
                '<item id="p" href="levels.png" media-type="image/png"/></manifest>'
                '<spine><itemref idref="d"/></spine></package>')
-    # Reach the 8 KiB threshold for parsing on the worker without adding any ink.
+    # The document must have at least 8 KiB for the viewer to parse it on the
+    # worker. Comments add no ink.
     comments = "<!--x-->" * 1024
     document = ('<?xml version="1.0" encoding="UTF-8"?><html xmlns="http://www.w3.org/1999/xhtml"><head>'
                 f'{comments}<title>t</title></head><body><div style="text-align: center"><img src="levels.png" alt=""/></div>'
@@ -289,8 +238,9 @@ def picture_book(path: Path) -> None:
 
 
 def card_bundle(bn_bundle: str, card: Path, epub: str, make_folders: bool = True) -> Path:
-    """Where the viewer keeps the bundle of the EPUB at `epub` on the card, as `bn-bundle card-path` says; with
-    `make_folders`, the folders above it are made."""
+    """Returns where the viewer keeps the bundle of the EPUB at `epub` on the
+    card (`bn-bundle card-path`). Creates the folders above it if `make_folders`
+    is true."""
     said = run(bn_bundle, "card-path", epub)
     expect(said.returncode == 0, f"bn-bundle card-path {epub} exited with {said.returncode}")
     path = card / said.stdout.decode().splitlines()[0].lstrip("/")
@@ -302,26 +252,25 @@ def card_bundle(bn_bundle: str, card: Path, epub: str, make_folders: bool = True
 def run_viewer(app: str, milliseconds: int, card: Path, image: Path, **settings: object) -> subprocess.CompletedProcess:
     """Runs the viewer with the books on `card` and the fonts in `image`.
 
-    Leaves out the lines above and below each page unless `settings` ask for
-    them, so that a page's glyphs and ink are its text's alone, as bn-pages
-    prints it.
+    Turns off the lines above and below each page unless `settings` set
+    BN_BOOK_CHROME, so that a page has only the glyphs and the ink of its text,
+    as bn-pages prints it.
     """
     return run_application(app, milliseconds, **{"BN_STORAGE": card, "BN_BOOK": image, "BN_BOOK_CHROME": "off",
                                                  "BN_DISPLAY_SPEED": 10, **settings})
 
 
 def check_picture(app: str, bn_bundle: str, bn_trace: str, image: Path, work: Path, epub_alone: bool) -> None:
-    """Checks that the viewer shows a picture that stands by itself from the EPUB beside its bundle: at its own
-    size, in the middle of the page, each pixel at the level it had, and nothing else on the page; and that it
-    shows the picture from the cache the next time. With the EPUB alone on the card, checks the same with the
-    bundle that the viewer makes from the EPUB."""
+    """Checks a page that has only a picture: the picture has its own size and
+    its original levels, is centered across the page at the top margin, and
+    comes from the cache in a second run. If `epub_alone` is true, the card has
+    no bundle, and the viewer makes it from the EPUB."""
     name = "epub-card" if epub_alone else "picture-card"
     card = work / name
     shutil.rmtree(card, ignore_errors=True)
     (card / "books").mkdir(parents=True)
     book = work / "picture.epub"
     picture_book(book)
-    # On a card with the EPUB alone, the viewer makes the folders.
     bundle = card_bundle(bn_bundle, card, "/books/picture.epub", make_folders=not epub_alone)
     if not epub_alone:
         made = run(bn_bundle, "make", book, bundle)
@@ -357,7 +306,7 @@ def check_picture(app: str, bn_bundle: str, bn_trace: str, image: Path, work: Pa
         made_said.append([line for line in lines if line.startswith("book: picture.epub: its bundle made in ")
                           or line.startswith("book: chapter 1 imported in ")])
         given_up.append([line for line in lines if line.startswith("book: the viewer frees ")])
-        # After the gray pass: the ink of each pixel of the page.
+        # The last PNG shows the page after the gray pass.
         depth, rows = read_png(pictures[-1])
         expect(depth == 2, f"the viewer shows the page with a picture at {depth} bits per pixel")
         page = page_of(rows, 3)
@@ -376,12 +325,13 @@ def check_picture(app: str, bn_bundle: str, bn_trace: str, image: Path, work: Pa
         r"caching \d+ ms", said[0][0]) is not None, f"the viewer logged {said[0]} when it made the picture")
     expect(said[1] == [f"book: picture 1 of 1, {PICTURE_WIDTH}x{PICTURE_HEIGHT}: from the cache"],
            f"the viewer logged {said[1]} when it showed the picture again")
-    # The viewer makes the bundle and imports its chapter the first time, and not again.
+    # Only the first run makes the bundle and imports the chapter.
     expect(len(made_said[0]) == (2 if epub_alone else 0) and not made_said[1],
            f"the runs logged {made_said} about making the bundle and importing the chapter")
-    # The desktop simulates an X4 here, which has no PSRAM, so the viewer frees
-    # its pages' memory to make the bundle, and again to import the chapter.
-    # The importer fits beside the panel's memory, so it frees nothing more.
+    # The application simulates an X4, which has no PSRAM, so the viewer frees
+    # the memory of its pages to make the bundle, and again to import the
+    # chapter. The importer fits beside the panel's memory, so the viewer frees
+    # nothing more.
     pages_given_up = ["book: the viewer frees its pages' memory to make the book's bundle",
                       "book: the viewer frees its pages' memory to import the chapter"]
     expect(given_up[0] == (pages_given_up if epub_alone else []) and not given_up[1],
@@ -398,7 +348,6 @@ def main() -> int:
     shutil.rmtree(work, ignore_errors=True)
     (work / "card" / "books").mkdir(parents=True)
     try:
-        # The image.
         preset = work / "courier.preset"
         preset.write_text(f"sizes {' '.join(str(size) for size in SIZES)}\n"
                           f"serif regular {fonts / 'CourierPrime-Regular.ttf'}\n"
@@ -407,9 +356,9 @@ def main() -> int:
         image = work / "courier.bnfn"
         done = run(bn_font, "build", preset, "--out", image)
         expect(done.returncode == 0, f"bn-font build exited with {done.returncode}: {done.stderr!r}")
-        # The test adds up a page's ink one glyph at a time, so the text uses
-        # only letters whose pictures stay within the distance the pen moves
-        # for them, in every face: then no two glyphs overlap.
+        # The test adds up the ink of a page glyph by glyph, which is right only
+        # if no two glyphs overlap. So the text uses only letters whose bitmaps
+        # stay within their advance in every face.
         faces = glyph_faces(bn_font, image, "".join(chr(code) for code in range(0x20, 0x7F)))
         expect(len(faces) == 2 * len(SIZES), f"the image has {len(faces)} faces")
 
@@ -428,9 +377,9 @@ def main() -> int:
             expect(keeps(character), f"the glyph of {character!r} is wider than its advance in some face: "
                    f"the test's text must not use such letters")
 
-        # The book: at least three documents, of which the middle one, and
-        # every one after the third, are empty. The viewer would import a
-        # document left as `make` leaves it, not imported.
+        # The book has at least three documents. All except the first and the
+        # third get an empty chapter, because the viewer would import a document
+        # that has none.
         book = epub_tool.books(work)[0]
         shutil.copyfile(book, work / "card" / "books" / "book.epub")
         bundle = card_bundle(bn_bundle, work / "card", "/books/book.epub")
@@ -453,8 +402,8 @@ def main() -> int:
                        f"write-chapter {number}, with an empty chapter, exited with {wrote.returncode}: "
                        f"{wrote.stdout!r}")
 
-        # The pages as bn-pages prints them: forward from the first
-        # chapter's start to its end, at each size.
+        # The pages of the first chapter, from its start to its end, as bn-pages
+        # prints them.
         def geometry(size: int) -> list:
             return ["--fonts", image, "--size", size, "--width", TEXT_WIDTH * 4, "--height", TEXT_HEIGHT, "--table",
                     table]
@@ -474,8 +423,8 @@ def main() -> int:
         above = tool_page("back", bundle, 0, "end")
         small = tool_page("page", bundle, 0, "block", *down[1]["from"].split("+"), size=SIZES[0])
 
-        # Choose from the library on a fresh card. The page comparisons
-        # below start a new run with the chosen book already saved.
+        # The first run chooses the book in the library on a new card. The later
+        # runs open the book that this run saved.
         done = run_viewer(app, 5000, work / "card", image, BN_INPUT="500:confirm",
                           BN_SERIAL_OUT=work / "library.bin")
         expect(done.returncode == 0, f"the library run failed: {done.stderr!r}")
@@ -484,22 +433,23 @@ def main() -> int:
         expect(any(line.startswith("book: its settings are saved") for line in library),
                f"the chosen book was not saved: {library}")
 
-        # Down to the last page and once more, which shows the end of the
-        # book; Up, which returns to the last page; Up; Right; Left; Down. The
-        # page shown after each press, with chapters counted from 0:
+        # Presses Down to the last page, and once more, which shows the end of
+        # the book. `wanted` has the first page, and then the page that each
+        # press shows, with chapters counted from 0, or None for the end of the
+        # book.
         buttons = ["down"] * (len(down) + 1) + ["up", "up", "right", "left", "down"]
         wanted = [(0, page) for page in down] + [(2, last), None, (2, last), (0, above), (2, last), (0, down[0]),
                                                  (0, down[1])]
         shown = sum(1 for page in wanted if page is not None)
         lines: list[str] = []
         pictures: list[Path] = []
-        # The panel is ten times as fast as an X4's, so that the presses
-        # need not be seconds apart.
+        # The simulated panel is ten times as fast as an X4's, so the presses
+        # can be closer together.
         places = work / "card" / ".biblionaut" / "places"
         for apart in (1500, 5000, 20000):
             for old in work.glob("panel-*.png"):
                 old.unlink()
-            # Each run opens the book at its start.
+            # Without a saved place, the viewer opens the book at its start.
             shutil.rmtree(places, ignore_errors=True)
             presses = ",".join(f"{apart * (step + 1)}:{button}" for step, button in enumerate(buttons))
             done = run_viewer(app, apart * (len(buttons) + 1), work / "card", image, BN_BOOK_JUSTIFY="book",
@@ -507,8 +457,8 @@ def main() -> int:
             expect(done.returncode == 0, f"the desktop application exited with {done.returncode}: {done.stderr!r}")
             lines = log_lines(bn_trace, work / "serial.bin", "book: ")
             said = pages_said(lines)
-            # Each page takes two refreshes, and so does the end of the book. A
-            # press that arrives before their grays leaves them without those.
+            # Each page takes two refreshes, and so does the end of the book. If
+            # a press arrives before the gray pass, the viewer skips the pass.
             pictures = sorted(work.glob("panel-*.png"))
             if len(pictures) >= 2 * len(wanted) and all(page["grays"] for page in said):
                 break
@@ -518,16 +468,14 @@ def main() -> int:
         ink = sum(level != 0 for row in page_of(read_png(pictures[end])[1], 1) for level in row)
         expect(ink > 0, "the panel shows nothing at the end of the book")
         del pictures[end:end + 2]
-        # Checked here as well as above: if the test failed to read the
-        # grays from the log, it would accept no run but the slowest.
+        # The loop above ends after its slowest run even if a page has no grays.
         expect(all(page["grays"] for page in said), f"the viewer logged a page shown without its grays: {lines}")
         # Every document of the book is imported, and no style sheet names a
-        # family for its text: the viewer treats its body as serif.
+        # family for the text, so the viewer uses the serif.
         expect(any(line.startswith("book: book.epub: ") and f"{documents} chapters, its body serif; laid out in the "
                    f"serif at {SIZES[1]} px" in line for line in lines),
                f"the viewer did not log the book's chapters and face: {lines[:2]}")
 
-        # Each page that the viewer logged, compared with the tool's.
         expected = [page for page in wanted if page is not None]
         sizes = [SIZES[1]] * shown
         bold_blocks = {0}
@@ -555,8 +503,9 @@ def main() -> int:
             expect(total == ink, f"{what}: {total} of ink on the panel, and {ink} in its text")
             inked += total
 
-        # The first page: the heading is centered, and the justified
-        # paragraph reaches the right margin.
+        # On the first page, the heading is centered, and the justified
+        # paragraph reaches the right margin. With BN_BOOK_JUSTIFY=book, the
+        # viewer justifies only what the book justifies.
         first = page_of(read_png(pictures[1])[1], 3)
         tops = []
         top = 0
@@ -583,9 +532,8 @@ def main() -> int:
             left, right = reach(index)
             expect(left < MARGIN + 8 and right >= PAGE_WIDTH - MARGIN - 8,
                    f"justified line {index} spans only {left} to {right}")
-        # The paragraph with a margin of an em and an indent of an em begins
-        # that far in: the reader's limits, at their defaults, leave both
-        # unchanged.
+        # This paragraph has a margin and an indent of an em each. The default
+        # limits of the book viewer change neither.
         indented = [index for index, line in enumerate(down[0]["text"]) if line["block"] == 2]
         expect(len(indented) >= 2, "the paragraph with a margin is not on the first page")
         expect(reach(indented[0])[0] >= MARGIN + SIZES[1] * 2 and
@@ -599,10 +547,9 @@ def main() -> int:
         expect(not any("could not" in line or "nothing to show" in line for line in lines),
                f"the viewer logged a failure: {lines}")
 
-        # With the lines above and below the page: the first page is laid out
-        # in the height that they leave, and the line above it holds the
-        # book's title. Each line takes the height of a line of the smaller
-        # size and a third of it.
+        # With the lines above and below the page, the text has less height.
+        # Each of these lines takes the height of a line in the smaller size,
+        # and a third more.
         info = run(bn_font, "info", image)
         line_height = int(re.search(rf"serif +regular +{SIZES[0]} px: .*?line (\d+)", info.stdout.decode()).group(1))
         room = line_height + line_height // 3
@@ -613,8 +560,8 @@ def main() -> int:
                f"bn-pages put no fewer lines on a shorter page: {shorter}")
         for old in work.glob("chrome-*.png"):
             old.unlink()
-        # The run opens the book at its start, and the places that the runs
-        # above saved are put back afterward, for the runs below.
+        # This run must open the book at its start. The later runs need the
+        # places that the runs above saved, so the test puts them back.
         kept_places = work / "places-kept"
         shutil.rmtree(kept_places, ignore_errors=True)
         shutil.copytree(places, kept_places)
@@ -636,18 +583,18 @@ def main() -> int:
         expect(not any(with_chrome[y][x] != 0 for y in range(MARGIN) for x in range(PAGE_WIDTH)),
                "the line above the page reaches into the margin")
 
-        # The last two character widths on the right belong to the corner
-        # labels. Neither of the centered titles can extend into them.
+        # The last em before the right margin belongs to the corner labels. The
+        # centered titles cannot extend into it.
         for top, label in ((MARGIN, "battery"), (PAGE_HEIGHT - MARGIN - line_height, "book percentage")):
             expect(any(with_chrome[y][x] for y in range(top, top + line_height)
                        for x in range(PAGE_WIDTH - MARGIN - SIZES[0], PAGE_WIDTH - MARGIN)),
                    f"no {label} at the right margin")
 
-        # The menu, opened where the book was left: choose the other size
-        # (Text, the item after Contents; Size, its second row; the size below;
-        # then back up and out), which lays out the page around the place where
-        # the page shown began. Check Reading statistics, then choose the book again (Books, the book),
-        # which opens it where it was left, at that page.
+        # The menu, opened on the page where the run with the presses above left
+        # the book. The presses choose the smaller size (Text, then Size), which
+        # lays out the page again around the place where it began. They then open
+        # Reading statistics, and choose the book again (Books), which opens it
+        # at that page.
         menu_buttons = ["confirm", "down", "confirm", "down", "left", "back", "back",
                         "confirm", "up", "up", "up", "confirm", "back", "down", "down", "confirm", "confirm"]
         left_at = small["from"].split("+")
@@ -683,11 +630,10 @@ def main() -> int:
         expect(any(line == f"book: where it was left: chapter 1 at {small['from']}" for line in menu_lines),
                f"the viewer did not open the book chosen in the menu where it was left: {menu_lines}")
 
-        # The book's contents, in a copy of the card: the second entry, which
-        # points to an id in the first chapter, and then the fourth, which
-        # points to the third document. The list opens at the first entry,
-        # which points to the first chapter's start. The viewer shows the
-        # pages that bn-pages finds for the same entries.
+        # The contents of the book, on a copy of the card. The presses choose
+        # the second entry, which points to an id in the first chapter, and then
+        # the fourth, which points to the third document. The viewer must show
+        # the pages that bn-pages finds for these entries.
         entries_wanted = [tool_page("contents", bundle, 1, size=SIZES[0]), tool_page("contents", bundle, 3, size=SIZES[0])]
         expect(entries_wanted[0]["from"] != "0+0", "the id is on the first chapter's first page")
         choosing = ["confirm", "confirm", "down", "confirm", "confirm", "confirm", "down", "down", "down", "confirm"]
@@ -709,8 +655,9 @@ def main() -> int:
         expect(any(line.startswith("book: menu: Contents, ") and line.endswith(" items, the mark on 1")
                    for line in contents_lines), f"the viewer did not show the contents: {contents_lines}")
 
-        # On the X3, change January to February, set the clock, then read it
-        # back through the menu. The simulated clock runs between presses.
+        # On an X3, the presses change the month from January to February, set
+        # the clock, and open the month again. The simulated clock runs between
+        # the presses.
         shutil.copytree(work / "card", work / "clock-card")
         clock_buttons = ["confirm", "up", "confirm", "down", "confirm", "down", "confirm", "up", "up", "confirm",
                          "confirm", "down", "confirm"]
@@ -728,10 +675,10 @@ def main() -> int:
             raise Failure(f"the X3 did not keep the month set through its menu: {clock_lines}")
         expect(clock_lines.count("book: clock set") == 1, f"the X3 set the clock more than once: {clock_lines}")
 
-        # On a T5, both the right and the middle turn forward. A swipe down
-        # opens the menu and Back in the title bar closes it. The run has
-        # a copy of the card, so that the page it turns is not where the
-        # runs after it find the book left.
+        # On a T5, a touch on the right or in the middle turns to the next page,
+        # and a touch on the left to the previous page. A swipe down opens the
+        # menu, and Back in the title bar closes it. This run uses a copy of the
+        # card, so that it does not change the saved place for the later runs.
         shutil.copytree(work / "card", work / "touch-card")
         touches = [
             "touch/900/500", "touch/100/500", "touch/500/500", "touch/100/500", "drag/500/30/500/400", "touch/990/20"
@@ -744,7 +691,7 @@ def main() -> int:
             expect(done.returncode == 0, f"the run with touches exited with {done.returncode}: {done.stderr!r}")
             touch_lines = log_lines(bn_trace, work / "touch.bin", "book: ")
             touched = touches_said(touch_lines)
-            # A touch before the first page does not count (below).
+            # The viewer ignores a touch before the first page (below).
             if len(touched) == len(touches) and touch_lines.count("book: the menu is closed") == 1:
                 break
         expect(touched == ["book: a touch at 900/500 on the page: next", "book: a touch at 100/500 on the page: previous",
@@ -753,15 +700,16 @@ def main() -> int:
                f"the touches on a T5 landed as {touched}")
         expect(any(line.startswith("book: menu: Menu, ") for line in touch_lines),
                f"a swipe down did not open the menu: {touch_lines}")
-        # The T5 adds Light, its toggle, Date and time and Sleep to the six standard items.
+        # The T5 adds Light, its toggle, Date and time, and Sleep to the six
+        # standard items.
         expect(any(line.startswith("book: menu: Menu, 10 items, ") for line in touch_lines),
                f"the T5 menu did not list Light, its toggle, Date and time and Sleep: {touch_lines}")
         expect(touch_lines.count("book: the menu is closed") == 1,
                f"a touch on Back did not close the menu: {touch_lines}")
 
-        # Give the T5 a date on battery. The desktop's Up wraps to the last
-        # item, Date and time, and a second one reaches Sleep. Wake after the
-        # sleep screen and compare the pages.
+        # A T5 on its battery, with the clock set. In the menu, Up wraps from
+        # the first item to the last, Date and time, and a second Up reaches
+        # Sleep. After the sleep, the viewer must show the same page.
         for apart in (1500, 5000, 20000):
             presses = (f"{apart}:touch/900/500,{2 * apart}:drag/500/30/500/400,"
                        f"{3 * apart}:up,{3 * apart + 200}:up,{3 * apart + 400}:confirm,{4 * apart}:power:800")
@@ -781,10 +729,10 @@ def main() -> int:
                after[0]["chapter"] == before[-1]["chapter"],
                f"the T5 woke at {after[:1]} after sleeping at {before[-1:]}")
 
-        # The hand that wakes the device rests on the glass: three touches while
-        # the panel still refreshes, at a real T5's speed, and a finger that
-        # stays down until the page is up. None of them turns the page the book
-        # was left at. The touch after them does, and so would a button.
+        # A hand often touches the glass while it wakes the device. The viewer
+        # must ignore three touches during the first refresh, here at the speed
+        # of a real T5, and a finger that stays down until the page is shown.
+        # The next touch turns the page.
         for apart in (4000, 12000, 40000):
             shutil.rmtree(work / "waking-card", ignore_errors=True)
             shutil.copytree(work / "touch-card", work / "waking-card")
@@ -803,8 +751,8 @@ def main() -> int:
         expect(len(waking) == 2 and (waking[0]["chapter"], waking[0]["from"]) == (after[-1]["chapter"], after[-1]["from"]),
                f"the run touched as it wakes showed {waking}, with the book left at {after[-1]}: {left!r}")
 
-        # The next run, with nothing pressed, opens the book where it was
-        # left, in the size chosen in the menu, which the settings keep.
+        # A run without a press opens the book where the run with the menu left
+        # it, in the saved size.
         again: list[dict] = []
         again_lines: list[str] = []
         for seconds in (2, 8, 30):
@@ -824,9 +772,9 @@ def main() -> int:
                f"the next run showed {again}, not the page where the book was left at {SIZES[0]} px, "
                f"{reopened_small['from']}")
 
-        # Down twice, Power held right after, and Power held again: the run
-        # woken from sleep opens the book at the page last shown before it
-        # slept.
+        # Presses Down twice and holds Power immediately after, and later holds
+        # Power again to wake the device. The viewer must then open the book at
+        # the last page that it showed before the sleep.
         slept: list[str] = []
         for apart in (1500, 5000, 20000):
             shutil.rmtree(places, ignore_errors=True)
@@ -846,17 +794,16 @@ def main() -> int:
         expect(len(before) >= 2 and after and after[0]["from"] == before[-1]["from"] and
                after[0]["chapter"] == before[-1]["chapter"],
                f"the viewer woke at {after[:1]}, not at the last page it showed before the sleep, {before[-1:]}")
-        # An X4 shows the first page of each of the two runs with a half refresh.
+        # An X4 shows the first page after each start with a half refresh.
         panel = [line for line in slept if line.startswith("book: the panel: ")]
         first = [next((line for line in lines if line.startswith("book: the panel: ")), "")
                  for lines in (slept[:woken[0]], slept[woken[0]:])]
         expect(all(", half refresh " in line for line in first) and not any(", full refresh " in line for line in panel),
                f"the first pages before and after the sleep did not have a half refresh: {panel}")
 
-        # Down twice and then nothing, on the battery: the application puts
-        # the device to sleep by itself, and the run that Power then starts
-        # opens the book at the page last shown before the sleep. On USB
-        # power, the same run stays awake.
+        # Presses Down twice, and then nothing. On the battery, the application
+        # puts the device to sleep after BN_BOOK_SLEEP_MS, and Power wakes it at
+        # the last page shown. On USB power, the device stays awake.
         def left_alone(apart: int, battery: bool) -> list[str]:
             shutil.rmtree(places, ignore_errors=True)
             presses = f"{apart}:down,{2 * apart}:down,{6 * apart}:power:800"
@@ -888,7 +835,7 @@ def main() -> int:
         expect(not any(line.startswith(("power: no press or touch for ", "book: asleep")) for line in powered),
                f"the application put the device to sleep by itself on USB power: {powered}")
 
-        # The tour: six pages forward and two back, and the viewer logs when it is done.
+        # The tour shows six pages forward and two back.
         toured = []
         for seconds in (8, 30, 120):
             done = run_viewer(app, seconds * 1000, work / "card", image, BN_BOOK_JUSTIFY="book", BN_BOOK_TOUR=1,
@@ -900,15 +847,12 @@ def main() -> int:
         expect(toured and toured[-1] == "book: the tour is done.", f"the tour did not finish: {toured[-3:]}")
         expect(len(pages_said(toured)) == 8, f"the tour showed {len(pages_said(toured))} pages")
 
-        # An image that does not exist.
         done = run_viewer(app, 100, work / "card", work / "no-such-image.bnfn")
         expect(done.returncode == 2 and b"BN_BOOK: cannot read" in done.stderr,
                f"a missing fonts image: {done.returncode} {done.stderr!r}")
-        # A margin that is not a number.
         done = run_viewer(app, 100, work / "card", image, BN_BOOK_MARGIN="wide")
         expect(done.returncode == 2 and b"BN_BOOK_MARGIN: wide is not a number of pixels" in done.stderr,
                f"a margin that is not a number: {done.returncode} {done.stderr!r}")
-        # A time before sleep that is not a number.
         done = run_viewer(app, 100, work / "card", image, BN_BOOK_SLEEP_MS="soon")
         expect(done.returncode == 2 and b"BN_BOOK_SLEEP_MS: soon is not a number of milliseconds" in done.stderr,
                f"a time before sleep that is not a number: {done.returncode} {done.stderr!r}")

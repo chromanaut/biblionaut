@@ -1,50 +1,41 @@
 #!/usr/bin/env python3
 """Writes the copyright notices and license texts that go with a firmware.
 
-A firmware holds other people's code: ESP-IDF, the parts that ESP-IDF
-bundles, the C and C++ libraries, and the data and panel tables that
-THIRD_PARTY.md lists. Most of their licenses require that whoever
-distributes the firmware passes on their notices. The firmware build runs
-this script last, and it writes all of them into one text file beside the
-firmware.
+A firmware contains other people's code, such as ESP-IDF and the C and C++
+libraries. Most of their licenses require anyone who distributes the firmware
+to include their notices. The firmware build runs this script last, and the
+script writes the notices into one text file beside the firmware.
 
-The script reads what the build linked, not what the project believes it
-linked:
+The script finds the linked code in the build itself:
 
   1. The linker's map names each object file that the firmware or its
-     bootloader holds something of.
+     bootloader contains a part of.
   2. The build's compile_commands.json names the source of each object, and
      its .ninja_deps names each header that the source includes.
   3. Each source and header names its copyright holders.
 
-PARTS, below, lists each project, the files that belong to it, the holders
-it accounts for, and where its license text is. The script fails if a file
-of ESP-IDF's or of this repository names a holder that no part of PARTS
-accounts for, or if the firmware links a library, or a file of a downloaded
-component, that no part covers. So a new version of ESP-IDF, a new driver or
-a file copied into the repository cannot add someone's code without its
-notice. The script also fails if it reads no linked object from a map:
-every program links some, so the map is then in a form that it cannot read.
+PARTS, below, lists the projects, with the files, the copyright holders, and
+the license texts of each. The script fails if linked code belongs to no
+project there, so nobody can add someone's code without its notice.
 
-The About list in the book viewer's menu shows a license text too
-(settings/about.h). A device has a narrow page, and the desktop build has no
-ESP-IDF to read a text from, so third_party/licenses/about keeps each text
-in the form that a device shows: one paragraph to a line. The script makes
-that form from the text that PARTS names (--shown), and every run fails
-while a kept text is not what the build's files give. So a license that
-changes in a new version of ESP-IDF fails the build until someone has read
-the change.
+The About list in the book viewer's menu shows license texts too
+(settings/about.h). third_party/licenses/about has them in the form that a
+device shows, with one paragraph on each line. --shown writes those files
+from the texts that PARTS names. Every other run fails if one of them differs
+from the build's text, so someone must read a license that changed.
+
+docs/building.md (The notices) explains what to do when the script fails.
 
 Usage: tools/firmware-notices.py [--out FILE] [--shown] [--shown-in FOLDER] [BUILD]
   BUILD is the firmware's build directory (default: app/firmware/build).
   --out names the file to write (default: BUILD/biblionaut-notices.txt).
-  --shown writes the texts that a device shows, from this build's files,
-  and no notices.
+  --shown writes only the texts that a device shows, from this build's
+  files, and no notices.
   --shown-in names their folder (default: third_party/licenses/about).
 
-Prints the parts it found. Exits 1 if a linked file has no notice, if a
-text that a device shows is not what the build's files give, or if the
-script cannot read the build or a license text.
+Prints the number of projects that it found. Exits 1 if a linked file has no notice,
+if a text that a device shows differs from the build's, or if the script
+cannot read the build or a license text.
 """
 
 from __future__ import annotations
@@ -62,10 +53,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 LICENSES = ROOT / "third_party" / "licenses"
-# The texts that a device shows, each as `NAME.txt`.
+# The folder of the texts that a device shows, each in `NAME.txt`.
 SHOWN = LICENSES / "about"
 
-# A file's notices are in the comments at its start.
+# How much of a file's start the script searches for copyright notices.
 HEAD_BYTES = 8192
 
 
@@ -74,16 +65,15 @@ class Whole:
     """A license text that is a whole file."""
 
     path: str
-    # Its name among the texts that a device shows (third_party/licenses/about),
-    # which settings/src/about.cpp lists for its project. A text in `licenses:`
-    # has its file's name there, and any other text without a name is not
-    # shown.
+    # The text's name in third_party/licenses/about, which settings/src/about.cpp
+    # lists for its project. If this is empty, a text in `licenses:` has the name
+    # of its file, and a device does not show any other text.
     shown_as: str = ""
 
 
 @dataclass(frozen=True)
 class Comment:
-    """A license text that is a comment in a source file: the first one that contains `holding`."""
+    """A license text that is a comment in a source file: the first comment that contains `holding`."""
 
     path: str
     holding: str
@@ -92,8 +82,8 @@ class Comment:
 
 @dataclass(frozen=True)
 class Excerpt:
-    """The paragraphs of a license file that begin with each of `starts`, in that order: what a device shows of a
-    text that is too long for it."""
+    """The paragraphs that a device shows of a license file that is too long to show whole. `starts` has the
+    beginning of each paragraph, in order."""
 
     path: str
     starts: tuple[str, ...]
@@ -102,34 +92,34 @@ class Excerpt:
 
 @dataclass(frozen=True)
 class Part:
-    """A project that a firmware holds something of."""
+    """A project whose code or data a firmware can contain."""
 
-    # Part of the heading of its entry in THIRD_PARTY.md; a test compares the two.
+    # A part of the heading of the project's entry in THIRD_PARTY.md. A test
+    # compares the two.
     entry: str
     license: str
-    # The files that belong to it, as patterns in which `*` also matches `/`.
-    # A path begins with the folder it is in: `idf:`, `toolchain:`, `build:`
+    # Patterns for the files that belong to the project. `*` also matches `/`. A
+    # path begins with the name of a root folder: `idf:`, `toolchain:`, `build:`,
     # or `biblionaut:`.
     files: tuple[str, ...]
-    # Where its license text is. `licenses:` is third_party/licenses.
+    # The project's license texts. `licenses:` is third_party/licenses.
     texts: tuple[Whole | Comment, ...]
-    # The copyright holders that it accounts for, as regular expressions. The
-    # script reads them for ESP-IDF and what it bundles, and for Biblionaut:
-    # each other project comes whole, with license texts that cover all of
-    # its files.
+    # Regular expressions for the project's copyright holders. Only ESP-IDF, the
+    # projects that it bundles, and Biblionaut need them. The license texts of
+    # any other project cover all of its files.
     holders: tuple[str, ...] = ()
     note: str = ""
-    # What a device shows of texts that are too long for it.
+    # What a device shows of the texts that are too long to show whole.
     excerpts: tuple[Excerpt, ...] = ()
 
 
 APACHE = Whole("idf:LICENSE", shown_as="apache-2.0")
 
-# A file belongs to the first part that covers it and that accounts for its
-# holders. So ESP-IDF, which covers everything in its folder, comes after the
-# parts that it bundles, and picolibc after GCC, whose headers are in a
-# folder of picolibc's. A file of our own belongs to every part that covers
-# it.
+# The order matters: a file belongs to the first project whose patterns and
+# holders match it. So ESP-IDF, whose pattern matches everything in its folder,
+# comes after the projects that it bundles. picolibc comes after GCC, whose
+# headers are in one of picolibc's folders. A file of this repository belongs to
+# every project whose patterns match it.
 PARTS = (
     Part(
         entry="FreeRTOS",
@@ -220,8 +210,9 @@ PARTS = (
         ),
         holders=("Red Hat", "SiFive"),
         note="picolibc is made from newlib and from AVR Libc. The first text lists the terms of each file, and the second is newlib's own.",
-        # The first text is 237 KB. A device shows who picolibc and newlib are by,
-        # and the terms of both, which have the same words.
+        # The first text is hundreds of KB. A device shows only the copyright
+        # holders of picolibc and newlib, and the terms of each. Both have the
+        # same wording.
         excerpts=(
             Excerpt(
                 "toolchain:share/licenses/picolibc/COPYING.picolibc",
@@ -235,8 +226,9 @@ PARTS = (
         license="Apache License 2.0",
         files=("idf:*",),
         texts=(APACHE,),
-        # Espressif took one Xtensa header from Zephyr, which is Intel's under
-        # the same license. Another header credits the text of a standard.
+        # Intel holds the copyright of one Xtensa header, which comes from
+        # Zephyr and has the same license. Another header credits the text of a
+        # standard.
         holders=("Espressif", "Intel Corporation", "The Open Group"),
     ),
     Part(
@@ -316,23 +308,23 @@ PARTS = (
     ),
 )
 
-# Biblionaut itself comes first in the notices, whatever is linked.
+# Biblionaut itself, which always comes first in the notices.
 OWN = Part(entry="Biblionaut", license="MIT License", files=(), texts=(Whole("biblionaut:LICENSE"),), holders=("chromanaut",))
 
-# Where ESP-IDF's component manager puts the components that it downloads.
+# The folder of the components that ESP-IDF's component manager downloads.
 DOWNLOADED = "biblionaut:app/firmware/managed_components/"
 
-# `0xADDRESS 0xSIZE FILE`, where FILE is an object or a library's member.
-# The linker gives address 0 to what the firmware does not hold, such as
-# debugging information.
+# A section in the linker's map: `0xADDRESS 0xSIZE FILE`, where FILE is an object
+# or a library's member. The address is 0 if the firmware does not contain the
+# section, such as debugging information.
 LINKED = re.compile(r"^\s.*?0x([0-9a-f]+)\s+0x([0-9a-f]+)\s+([^\s*]+?)(?:\(([^()\s*]+)\))?$", re.MULTILINE)
 SPDX_HOLDER = re.compile(r"SPDX-File(?:CopyrightText|Contributor):\s*(.+)")
 HOLDER = re.compile(r"copyright\s*(?:\(c\)|©|(?=\d{4})|(?=the\s))\s*(.*)", re.IGNORECASE)
 YEARS = re.compile(r"^(?:\(c\)\s*)?((?:\d{4}\s*(?:[-–,]\s*)?)*)(?:by\s+)?(.*)$", re.IGNORECASE)
-# A comment of `//` lines goes on over blank lines, which some licenses have
-# between their paragraphs.
+# A comment. A comment of `//` lines continues over blank lines, because some
+# licenses have blank lines between their paragraphs.
 COMMENT = re.compile(r"/\*.*?\*/|(?:^[ \t]*//[^\n]*\n(?:[ \t]*\n)*)+", re.DOTALL | re.MULTILINE)
-# What begins a line that is not the rest of the line before it: an item of a
+# The start of a line that does not continue the line before it: an item of a
 # list, a copyright line, a field ("Name: value"), or an address.
 BEGINS = re.compile(r"(?:\d+\.|\([a-z0-9]{1,3}\)|[-*•])(?:\s|$)|copyright\s*(?:\(c\)|©|\d{4})|https?://|[a-z][\w-]*:(?:\s|$)", re.IGNORECASE)
 # A line that only separates two parts of a text. A copyright file in Debian's
@@ -341,7 +333,7 @@ RULE = re.compile(r"[-=_*#~]{3,}|\.")
 
 
 class Failed(Exception):
-    """What stops the script, described in a sentence."""
+    """Describes, in a sentence, why the script cannot continue."""
 
 
 class Build:
@@ -355,8 +347,8 @@ class Build:
             idf, compiler, project = (Path(described[name]) for name in ("idf_path", "c_compiler", "project_path"))
         except (OSError, ValueError, KeyError) as error:
             raise Failed(f"there is no firmware build in {folder}: {about.name} cannot be read. Build one first (tools/idf build).") from error
-        # The build is in the repository's folder, and so may ESP-IDF be: the
-        # first folder that holds a file names it.
+        # The order matters: the build is inside the repository's folder, and
+        # ESP-IDF may be too. name() uses the first root that contains a file.
         self.roots = {
             "build": self.folder,
             "idf": idf.resolve(),
@@ -370,14 +362,14 @@ class Build:
         self.app = described.get("app_elf", "biblionaut.elf").removesuffix(".elf")
 
     def name(self, path: Path) -> str:
-        """A file's path as PARTS writes it, or its full path if it is in none of the folders."""
+        """Returns a file's path in the form of PARTS, or its full path if it is in none of the root folders."""
         for root, folder in self.roots.items():
             if path.is_relative_to(folder):
                 return f"{root}:{path.relative_to(folder).as_posix()}"
         return str(path)
 
     def find(self, name: str) -> Path:
-        """The file that PARTS names."""
+        """Returns the path of a file from its name in PARTS."""
         root, _, path = name.partition(":")
         found = sorted(self.roots[root].glob(path)) if "*" in path else [self.roots[root] / path]
         if not found or not found[0].is_file():
@@ -393,13 +385,13 @@ def read(path: Path) -> str:
 
 
 def full(build: Path, name: str) -> str:
-    """A path as each file of the build may name it, in full or from the build's folder, in one form: in full, with `/`
-    between its folders on every system."""
+    """Returns the full path of `name`, which may be relative to the build's folder, with `/` on every system. The
+    files of a build write the same path in different forms."""
     return Path(os.path.normpath(build / name)).as_posix()
 
 
 def linked_objects(link_map: Path) -> set[tuple[str, str]]:
-    """The objects that a program holds something of, as (library, member) or (object, "")."""
+    """Reads the objects that a program contains a part of, as (library, member) or (object, "")."""
     _, found, placed = read(link_map).partition("Linker script and memory map")
     if not found:
         raise Failed(f"{link_map} is not a linker map.")
@@ -411,7 +403,7 @@ def linked_objects(link_map: Path) -> set[tuple[str, str]]:
 
 
 def compiled_sources(build: Path) -> dict[str, Path]:
-    """The source of each object that the build compiles."""
+    """Returns the source of each object that the build compiles."""
     commands = build / "compile_commands.json"
     try:
         entries = json.loads(read(commands))
@@ -424,7 +416,7 @@ def compiled_sources(build: Path) -> dict[str, Path]:
 
 
 def included_files(build: Path) -> dict[str, list[str]]:
-    """The files that each object was compiled from, from Ninja's log of them (.ninja_deps, version 4).
+    """Reads the source and the headers of each object from Ninja's log (.ninja_deps, version 4).
 
     The script reads the log itself: `ninja -t deps` may rewrite the log,
     and the build that runs this script is still writing it.
@@ -446,18 +438,19 @@ def included_files(build: Path) -> dict[str, list[str]]:
         if at + size > len(data):
             break  # Ninja has not finished writing this record.
         if is_files:
-            # The object, when it was built (two numbers), and its files.
+            # The object, the time of its build (two numbers), and its files.
             numbers = struct.unpack_from(f"<{size // 4}I", data, at)
             files[full(build, paths[numbers[0]])] = [paths[number] for number in numbers[3:]]
         else:
-            # A path, padded to a multiple of four bytes, and a check.
+            # A path, padded to a multiple of four bytes, and a checksum.
             paths.append(data[at : at + size - 4].rstrip(b"\0").decode("utf-8", errors="replace"))
         at += size
     return files
 
 
 def linked_files(build: Path, program: str) -> set[Path]:
-    """The sources and headers of what a program links, and each library that the build did not compile."""
+    """Returns the sources and the headers of the objects that a program links, and each library that the build did
+    not compile."""
     sources = compiled_sources(build)
     includes = included_files(build)
     by_name: dict[str, list[str]] = {}
@@ -468,8 +461,8 @@ def linked_files(build: Path, program: str) -> set[Path]:
         library = full(build, file)
         folder, _, name = library.rpartition("/")
         outputs = by_name.get(member or name, []) if library.startswith(f"{build.as_posix()}/") else []
-        # Two libraries may each have an object of this name. CMake compiles
-        # a library's objects in the folder that holds the library.
+        # Two libraries may each have an object with this name. CMake compiles
+        # the objects of a library in the library's folder.
         outputs = [output for output in outputs if output.startswith(f"{folder}/")] or outputs
         if not outputs:
             files.add(Path(library).resolve())
@@ -482,7 +475,7 @@ def linked_files(build: Path, program: str) -> set[Path]:
 
 
 def holders(path: Path) -> set[str]:
-    """The copyright holders that a file names at its start, each with its years."""
+    """Finds the copyright holders that a file names at its start, each with its years."""
     try:
         with path.open("rb") as file:
             head = file.read(HEAD_BYTES).decode("utf-8", errors="replace")
@@ -497,7 +490,8 @@ def covers(part: Part, name: str) -> bool:
 
 
 def sort_files(build: Build, files: set[Path]) -> tuple[dict[str, set[str]], list[str]]:
-    """The holders of each linked part, by the part's entry, and what no part accounts for."""
+    """Assigns the linked files to the projects of PARTS. Returns the holders in each project's files, by the
+    project's entry, and a message for each file or holder that matches no project."""
     parts: dict[str, set[str]] = {}
     unknown: list[str] = []
     for path in sorted(files):
@@ -505,8 +499,8 @@ def sort_files(build: Build, files: set[Path]) -> tuple[dict[str, set[str]], lis
         root = name.partition(":")[0]
         covering = [part for part in PARTS if covers(part, name)]
         if root == "biblionaut":
-            # Our own file, which may hold the values of several projects, or
-            # someone else's file in our folders, which needs a part.
+            # A file of this project may contain values from several others.
+            # Someone else's file in this repository must match a project.
             for part in covering:
                 parts.setdefault(part.entry, set())
             if covering:
@@ -517,7 +511,7 @@ def sort_files(build: Build, files: set[Path]) -> tuple[dict[str, set[str]], lis
             others = [holder for holder in sorted(holders(path)) if not any(re.search(known, holder) for known in OWN.holders)]
             unknown.extend(f"{name} is copyright {holder}" for holder in others)
         elif root == "build" and not covering and not name.startswith("build:_deps/"):
-            continue  # The build made it from files that are listed themselves.
+            continue  # The build generated this file from others, which the script checks too.
         elif root == "idf" and path.suffix != ".a":
             named = holders(path)
             for holder in named:
@@ -536,7 +530,7 @@ def sort_files(build: Build, files: set[Path]) -> tuple[dict[str, set[str]], lis
 
 
 def merge_years(lines: set[str]) -> list[str]:
-    """One line for each holder, from its first year to its last."""
+    """Returns one line for each holder, with its first and its last year."""
     years: dict[str, set[int]] = {}
     for line in lines:
         match = YEARS.match(line)
@@ -549,7 +543,7 @@ def merge_years(lines: set[str]) -> list[str]:
 
 
 def text_of(build: Build, text: Whole | Comment) -> str:
-    """A license text, without the marks of the comment that it is in."""
+    """Returns a license text, without the marks of the comment around it."""
     path = build.find(text.path)
     content = read(path)
     if isinstance(text, Whole):
@@ -557,11 +551,11 @@ def text_of(build: Build, text: Whole | Comment) -> str:
     for comment in COMMENT.findall(content):
         if text.holding in comment:
             if comment.startswith("/*"):
-                # FatFs begins its lines with `/`, where others have `*` or nothing.
+                # FatFs begins its lines with `/`. Others have `*` or nothing.
                 first, *rest = [re.sub(r"^\s*[*/](?=\s|$) ?", "", line) for line in comment[2:-2].splitlines()]
             else:
                 first, *rest = [re.sub(r"^\s*// ?", "", line) for line in comment.splitlines()]
-            # Lines that only frame the comment.
+            # Empty the lines that only frame the comment.
             lines = ["" if re.fullmatch(r"[-*/\s]*", line) else line.rstrip(" /") for line in rest]
             first = "" if re.fullmatch(r"[-*/\s]*", first) else first.strip()
             return f"{first}\n{textwrap.dedent(chr(10).join(lines))}".strip("\n")
@@ -569,7 +563,7 @@ def text_of(build: Build, text: Whole | Comment) -> str:
 
 
 def excerpt_of(build: Build, excerpt: Excerpt) -> str:
-    """The paragraphs of a license file that an excerpt names, as a text with an empty line between two of them."""
+    """Returns the paragraphs that an excerpt names, with an empty line between them."""
     content = read(build.find(excerpt.path)).replace("\r\n", "\n")
     blocks = [block.strip("\n") + "\n" for block in re.split(r"\n[ \t]*\n", content)]
     chosen = []
@@ -577,31 +571,37 @@ def excerpt_of(build: Build, excerpt: Excerpt) -> str:
         block = next((one for one in blocks if one.startswith(start)), None)
         if block is None:
             raise Failed(f"{excerpt.path} has no paragraph that begins with “{start.strip()}”: its license text has moved or changed.")
-        # Debian's format gives the name of a license on a line of its own and
-        # indents each line of its text by a space.
+        # Debian's format has the name of a license on a separate line, and
+        # begins each line of its text with a space.
         first, *rest = block.rstrip("\n").split("\n")
         chosen.append("\n".join([first, *([""] if first.startswith("License:") and rest else []), *(line.removeprefix(" ") for line in rest)]))
     return "\n\n".join(chosen)
 
 
 def shown_form(text: str) -> str:
-    """A license text as a device shows it: each paragraph on one line, and one empty line between two parts.
+    """Converts a license text to the form that a device shows: each paragraph on one line, and an empty line
+    between two parts.
 
-    A license file breaks its lines at about 75 characters, and a device's
-    page has room for about half as many, so the device breaks the lines
-    itself. Whether a line goes on with the one before it is a guess, from
-    the same signs that a person reads: an empty line, how a line begins,
-    how far in it begins, and whether the line before it was full. People
-    break lines by hand, so a line counts as full if it is seven tenths as
-    long as the longest of its part, or if the next word would not have
-    fitted on it. A line that begins with a small letter goes on too.
+    The lines of a license file are longer than a device's line, so the
+    device must break the paragraphs itself. The function guesses whether a
+    line continues the paragraph of the previous line. The first rule that
+    applies decides:
+
+      - The first line after an empty line, and a line that BEGINS matches,
+        begin a paragraph.
+      - A line with a larger indent than the paragraph's first line continues
+        the paragraph.
+      - Any other line continues it if the line begins with a lowercase
+        letter, or if the previous line is full: at least seven tenths as
+        long as the longest line of its part, or too long to add the next
+        word.
     """
     paragraphs: list[str] = []
     block: list[str] = []
 
     def end_block() -> None:
-        # How long a full line of the block is. A line of one word, such as an
-        # address, may be longer than any line of prose.
+        # The length of a full line. Ignore a line of one word, such as an
+        # address, which may be longer than any line of prose.
         full = max((len(line) for line in block if len(line.split()) > 1), default=0)
         first_indent = 0
         for at, line in enumerate(block):
@@ -611,7 +611,7 @@ def shown_form(text: str) -> str:
             if at == 0 or BEGINS.match(line.lstrip()):
                 goes_on = False
             elif indent > first_indent:
-                goes_on = True  # The rest of an item of a list, or of a field.
+                goes_on = True  # It continues an item of a list, or a field.
             else:
                 goes_on = words[0][0].islower() or 10 * len(before) >= 7 * full or len(before) + 1 + len(words[0]) > full
             if goes_on:
@@ -636,13 +636,13 @@ def shown_form(text: str) -> str:
 
 
 def from_root(path: Path) -> str:
-    """A path as a message gives it: from the repository's folder, if it is in it."""
+    """Returns a path for a message, relative to the repository if it is inside."""
     path = path.resolve()
     return path.relative_to(ROOT).as_posix() if path.is_relative_to(ROOT) else str(path)
 
 
 def shown_name(text: Whole | Comment | Excerpt) -> str:
-    """The name of a text among those that a device shows, or nothing if no device shows it."""
+    """Returns a text's name among those that a device shows, or an empty string if no device shows it."""
     if text.shown_as:
         return text.shown_as
     root, _, path = text.path.partition(":")
@@ -650,7 +650,7 @@ def shown_name(text: Whole | Comment | Excerpt) -> str:
 
 
 def shown_texts() -> dict[str, Whole | Comment | Excerpt]:
-    """Each text that a device shows, by its name."""
+    """Returns the texts that a device shows, by name."""
     texts: dict[str, Whole | Comment | Excerpt] = {}
     for part in PARTS:
         for text in (*part.texts, *part.excerpts):
@@ -665,8 +665,8 @@ def shown_from(build: Build, text: Whole | Comment | Excerpt) -> str:
 
 
 def available_texts(build: Build):
-    # Optional libraries are only downloaded for builds that use them.
-    # The notices still require the original text of every linked library.
+    # Skip an optional library that this build did not download. write_notices()
+    # still needs the text of every linked library.
     for name, text in shown_texts().items():
         if name in ("freetype", "harfbuzz", "sheenbidi") and not (build.folder / "_deps" / f"{name}-src").is_dir():
             continue
@@ -674,7 +674,7 @@ def available_texts(build: Build):
 
 
 def write_shown(build: Build, folder: Path) -> list[str]:
-    """Writes each text that a device shows, from the build's files. Returns the names of those that changed."""
+    """Writes each text that a device shows, from the build's files. Returns the names of the texts that changed."""
     folder.mkdir(parents=True, exist_ok=True)
     changed = []
     for name, text in available_texts(build):
@@ -687,7 +687,7 @@ def write_shown(build: Build, folder: Path) -> list[str]:
 
 
 def check_shown(build: Build, folder: Path) -> None:
-    """Fails if a text that a device shows is not what the build's files give."""
+    """Raises Failed if a text that a device shows differs from the build's."""
     for name, text in available_texts(build):
         kept = folder / f"{name}.txt"
         if not kept.is_file() or kept.read_text(encoding="utf-8") != shown_from(build, text):
@@ -699,12 +699,12 @@ def check_shown(build: Build, folder: Path) -> None:
 
 
 def write_notices(build: Build, linked: dict[str, set[str]]) -> str:
-    """The notices of the parts that are linked, in the order of PARTS."""
+    """Returns the notices of Biblionaut, of ESP-IDF, and of the other linked projects in the order of PARTS."""
     listed = [OWN]
     for part in PARTS:
         if part.entry in linked and part.entry not in (one.entry for one in listed):
             listed.append(part)
-    # ESP-IDF comes before the parts that it bundles.
+    # Put ESP-IDF before the projects that it bundles.
     listed.sort(key=lambda part: (part.entry != OWN.entry, part.entry != "ESP-IDF"))
     title = "Notices for the software in this firmware"
     lines = [title, "=" * len(title), ""]

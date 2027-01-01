@@ -1,5 +1,7 @@
-# Build with the tools directory as context. Only the version files below
-# enter the image. The firmware sources come from the checkout at run time.
+# The image in which firmware-image.yml builds the firmware (docs/checks.md,
+# Firmware image trial). Build it with the tools directory as context. Only
+# setup-idf.sh and llvm-version enter the image from there. The firmware
+# sources come from a checkout that is mounted at run time.
 FROM ubuntu:24.04
 
 RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
@@ -8,15 +10,18 @@ RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-ins
       ccache llvm-18 zstd unzip file \
     && rm -rf /var/lib/apt/lists/*
 
-# Keep the SDK at its installation path. The Python environment contains
-# absolute paths, and the checkout links .esp here at run time.
+# Do not move ESP-IDF after this step: its Python environment contains absolute
+# paths. At run time, check-firmware-image.sh links the checkout's .esp to this
+# installation.
 WORKDIR /opt/biblionaut
 COPY setup-idf.sh tools/
 RUN tools/setup-idf.sh \
     && rm -rf .esp/tools/dist /root/.cache/pip
 
-# The Eegoread assembler comes from Ubuntu. clang-tidy follows the same
-# version pin as the native jobs and can change without rebuilding the SDK.
+# The Eegoread A4 build needs an assembler for SPARC, which comes from Ubuntu's
+# llvm-18. clang-tidy has the version that llvm-version names, as in the other
+# CI jobs. Its layer comes after ESP-IDF's, so that Docker does not install
+# ESP-IDF again for a new version.
 ENV PATH="/usr/lib/llvm-18/bin:${PATH}"
 COPY llvm-version tools/
 RUN version="$(cat tools/llvm-version)" \

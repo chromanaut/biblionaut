@@ -1,39 +1,37 @@
 #!/usr/bin/env python3
-"""Fails if a firmware build takes more flash or RAM than its limits.
+"""Fails if a firmware build needs more flash or RAM than its limits.
 
-A firmware's flash and RAM grow a little with many changes, and nothing
-else reports the growth until something no longer fits. So CI runs this
-script after each firmware it builds, and fails a build that needs more
-than the limits in app/firmware/size-limits. A pull request that needs
-more raises a limit there, so that reviewers see the growth.
+Many changes each add a little flash or RAM, and no other check reports the
+growth before something does not fit. So CI runs this script after each
+firmware that it builds. If a change needs more than the limits in
+app/firmware/size-limits, raise a limit there, so that reviewers see the
+growth.
 
-It reads two of ESP-IDF's own figures for the build, from the report that
-`idf.py size --format json2` writes:
+The script reads two figures from the report of
+`idf.py size --format json2`:
 
   image  the app image ("Total image size"), which goes in the app
          partition (app/firmware/partitions.csv);
   dram   the RAM that the image uses before anything runs (DRAM, used):
-         code kept in RAM, and static data. On the ESP32-C3, code and data
-         share that memory, and the heap is what remains of it. The
-         ESP32-S3's report calls the memory they share DIRAM, and the
-         script reads that figure there.
+         code in RAM, and static data. On the ESP32-C3, code and data share
+         that memory, and the rest of it is the heap. The ESP32-S3's report
+         names the shared memory DIRAM, and the script reads that figure
+         there.
 
-Each build has its own limits. The script identifies the build from the
-build's CMakeCache.txt: the firmware's switches (BN_ settings) whose value
-is not the default that the firmware's CMakeLists.txt gives them, written
-as tools/idf takes them (-DBN_BOOK_VIEWER=ON). The firmware with no
-switches must have a limit for each figure. For a build with switches that
-has no limits of its own, the script prints its figures, and the build
-passes. With --require-limits, every build must have a limit for each
-figure, and one that lacks a limit fails. CI passes that option: a switch
-that was renamed, a default that was changed and a limit whose line names
-its build wrongly would otherwise each turn the check off without failing
-anything.
+Each build has its own limits. The script identifies a build by its
+switches: the BN_ settings in its CMakeCache.txt whose values are not the
+defaults in the firmware's CMakeLists.txt, in the form that tools/idf
+accepts (-DBN_BOOK_VIEWER=ON). The firmware without switches must have a
+limit for each figure. A build with switches may have none: the script then
+prints its figures, and the build passes. With --require-limits, which CI
+passes, every build must have a limit for each figure. Otherwise, a renamed
+switch, a changed default, or a mistake in a limit's line would turn the
+check off without an error.
 
-The limits file has one limit per line, `FIGURE BYTES [SWITCH ...]`, with
-`#` comments, and a line that is not a limit between any two limits: git
-treats changes to two adjacent lines as one change, so two pull requests
-that raise different limits would conflict.
+The limits file has one limit on each line, `FIGURE BYTES [SWITCH ...]`, and
+`#` comments. Keep a line that is not a limit between any two limits: git
+treats changes to adjacent lines as one change, so two pull requests that
+raise different limits would conflict.
 
 Usage: tools/check-firmware-size.py [--require-limits] [--limits FILE] [--report FILE] [BUILD]
   BUILD is the firmware's build directory (default: app/firmware/build).
@@ -43,7 +41,7 @@ Usage: tools/check-firmware-size.py [--require-limits] [--limits FILE] [--report
 
 Prints the build's figures and its limits. Exits 1 if a figure is over
 its limit, if a figure that must have a limit has none, or if the script
-cannot read the build, its report or the limits.
+cannot read the build, its report, or the limits.
 """
 
 from __future__ import annotations
@@ -58,11 +56,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 
-# A raised limit is the size rounded up to a whole step, plus one step, so
-# that a build has between one and two steps to grow into before its limit
-# needs raising again. Flash is plentiful (the app partition is nearly
-# 2 MB), so its step is large. Static RAM comes out of the heap, and varies
-# little from one change to the next, so its step is small.
+# To raise a limit, the script rounds the size up to a whole step and adds
+# one step. A build can then grow by one to two steps before someone must
+# raise its limit again. Flash is plentiful, so its step is large. Static RAM
+# reduces the heap, and most changes hardly affect it, so its step is small.
 STEPS = {"image": 32768, "dram": 2048}
 
 CACHE_ENTRY = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*):([A-Z]+)=(.*)$")
@@ -72,11 +69,11 @@ SWITCH = re.compile(r"^-D(BN_\w+)=(.*)$")
 
 
 class Unreadable(Exception):
-    """What the script could not read, described in a sentence."""
+    """Describes, in a sentence, what the script could not read."""
 
 
 def true_to_cmake(value: str) -> bool:
-    """Whether CMake treats the value of a BOOL setting as true."""
+    """Returns whether CMake treats the value of a BOOL setting as true."""
     upper = value.strip().upper()
     if upper in ("1", "ON", "YES", "TRUE", "Y"):
         return True
@@ -87,7 +84,7 @@ def true_to_cmake(value: str) -> bool:
 
 
 def read_cache(build: Path) -> tuple[dict[str, tuple[str, str]], Path]:
-    """The build's BN_ settings, as name: (type, value), and its source directory."""
+    """Reads the build's BN_ settings, as name: (type, value), and its source directory."""
     cache = build / "CMakeCache.txt"
     if not cache.is_file():
         raise Unreadable(f"there is no firmware build in {build}: it has no CMakeCache.txt. Build one first (tools/idf build).")
@@ -108,7 +105,7 @@ def read_cache(build: Path) -> tuple[dict[str, tuple[str, str]], Path]:
 
 
 def read_defaults(source: Path) -> dict[str, tuple[str, str]]:
-    """The settings the firmware's CMakeLists.txt declares, as name: (type, default)."""
+    """Reads the settings that the firmware's CMakeLists.txt declares, as name: (type, default)."""
     lists = source / "CMakeLists.txt"
     try:
         text = lists.read_text(encoding="utf-8")
@@ -123,14 +120,15 @@ def read_defaults(source: Path) -> dict[str, tuple[str, str]]:
 
 
 def switch(name: str, kind: str, value: str, defaults: dict[str, tuple[str, str]]) -> str | None:
-    """The setting as a switch, written as tools/idf takes it, or None if the setting is not a switch.
+    """Returns the setting as a switch, in the form that tools/idf accepts, or None if it is not a switch.
 
-    A setting is a switch when its value is not its default: the default
-    that the firmware's CMakeLists.txt declares or, where it declares none,
-    OFF for a BOOL and an empty value otherwise. A BOOL is ON or OFF,
-    however CMake writes it. A file's or a folder's path (PATH, FILEPATH)
-    is never a switch, nor is a setting that is given on the command line
-    and declared nowhere (UNINITIALIZED), since the build does not use it.
+    A setting is a switch if its value is not its default: the one that the
+    firmware's CMakeLists.txt declares, or else OFF for a BOOL and an empty
+    value for another type. The function writes a BOOL as ON or OFF, even if
+    the setting has another form, such as 1. Two kinds of settings are never
+    switches: the path of a file or a folder (PATH, FILEPATH), and a setting
+    from the command line that no file declares (UNINITIALIZED), because the
+    build does not use it.
     """
     kind, default = defaults.get(name, (kind, "OFF" if kind == "BOOL" else ""))
     if kind == "BOOL" and true_to_cmake(value) != true_to_cmake(default):
@@ -141,7 +139,7 @@ def switch(name: str, kind: str, value: str, defaults: dict[str, tuple[str, str]
 
 
 def build_switches(settings: dict[str, tuple[str, str]], defaults: dict[str, tuple[str, str]]) -> tuple[str, ...]:
-    """The build's switches, in order of their names."""
+    """Returns the build's switches, in order of their names."""
     found = (switch(name, kind, value, defaults) for name, (kind, value) in sorted(settings.items()))
     return tuple(made for made in found if made)
 
@@ -149,7 +147,7 @@ def build_switches(settings: dict[str, tuple[str, str]], defaults: dict[str, tup
 def read_limits(
     path: Path, settings: dict[str, tuple[str, str]], defaults: dict[str, tuple[str, str]]
 ) -> dict[tuple[str, ...], dict[str, tuple[int, int]]]:
-    """The limits, as switches: figure: (bytes, line)."""
+    """Reads the limits. Returns, by a build's switches and then by figure, the limit in bytes and its line."""
     try:
         lines = path.read_text(encoding="utf-8").splitlines()
     except OSError as error:
@@ -186,7 +184,7 @@ def read_limits(
 
 
 def read_report(text: str, name: str) -> dict[str, int]:
-    """The figures in a report of `idf.py size --format json2`."""
+    """Reads the figures in a report of `idf.py size --format json2`."""
     what = f"{name} is not a report of idf.py size --format json2 that the script can read"
     try:
         report = json.loads(text)
@@ -197,7 +195,7 @@ def read_report(text: str, name: str) -> dict[str, int]:
     dram = None
     layout = report.get("layout")
     if isinstance(layout, list):
-        # The C3's DRAM, or, if the report has none, the S3's DIRAM.
+        # The ESP32-C3's DRAM, or the ESP32-S3's DIRAM if the report has no DRAM.
         for called in ("DRAM", "DIRAM"):
             for memory in layout:
                 if dram is None and isinstance(memory, dict) and memory.get("name") == called:
@@ -211,7 +209,7 @@ def read_report(text: str, name: str) -> dict[str, int]:
 
 
 def make_report(build: Path) -> str:
-    """The report of `idf.py size --format json2` for a build."""
+    """Runs `idf.py size --format json2` on a build, and returns the report."""
     with tempfile.TemporaryDirectory() as folder:
         out = Path(folder) / "size.json"
         command = [str(ROOT / "tools" / "idf"), "-B", str(build), "size", "--format", "json2", "--output-file", str(out)]
@@ -223,18 +221,18 @@ def make_report(build: Path) -> str:
 
 
 def raised(figure: str, size: int) -> int:
-    """The limit a figure of this size would be raised to."""
+    """Returns the limit to set for a figure of this size."""
     step = STEPS[figure]
     return (size + 2 * step - 1) // step * step
 
 
 def row(figure: str, size: int) -> str:
-    """A figure and its size, as a line of the script's output."""
+    """Formats a figure and its size as a line of the script's output."""
     return f"  {figure:<5} {size:>7} bytes"
 
 
 def shown(path: Path) -> str:
-    """A path relative to the repository, if the path is inside the repository."""
+    """Returns a path relative to the repository, or the path itself if it is outside."""
     try:
         return path.resolve().relative_to(ROOT).as_posix()
     except ValueError:
@@ -281,9 +279,9 @@ def main(argv: list[str]) -> int:
     lines = []
     for figure, size in figures.items():
         if figure not in own:
-            # Every build must have its limits where the caller says so. The
-            # firmware with no switches always must: the other builds grow
-            # from it, so losing one of its limits loses a check.
+            # With --require-limits, every build must have its limits. The
+            # firmware without switches always must, because every other build
+            # contains it.
             if must:
                 missing.append(figure)
             lines.append(f"{row(figure, size)}, with no limit")
@@ -309,8 +307,8 @@ def main(argv: list[str]) -> int:
     if over:
         advice = "If the change needs more, raise the limit there, in the same pull request, so that reviewers see the growth."
     elif switches:
-        # The build may have limits under other switches: those it had before
-        # a switch was renamed or a default changed.
+        # The file may have limits for this build under other switches, from
+        # before someone renamed a switch or changed a default.
         advice = "Give it one there, or, if a limit there is meant for this build, correct the switches that its line names."
     else:
         advice = "Give it one there."

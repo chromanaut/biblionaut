@@ -1,34 +1,34 @@
 #!/usr/bin/env python3
-"""Measures the size of a class, or of a source file's code, as the device has it.
+"""Measures the size that a class, or the code of a source file, has on a device.
 
-The desktop is 64-bit and the devices are 32-bit, and their compilers
-differ, so a size measured on the desktop is not the device's. This script
-measures with the firmware's own compiler and options:
+The desktop is 64-bit, the devices are 32-bit, and their compilers differ,
+so a size from the desktop is wrong for a device. This script measures with
+the firmware's compiler and options:
 
     tools/measure-size.py layout::ChapterPager
     tools/measure-size.py layout/src/chapter_pager.cpp
 
-Given a type, it prints the bytes that an object of the type occupies, and
-its alignment. The name starts at the namespace inside bn (bn::layout::
-works too), and may be a type inside a class, private or not
+For a type, the script prints the size of an object in bytes, and its
+alignment. Begin the name at the namespace inside bn (bn::layout:: works
+too). The type may be inside a class, and private
 (layout::LineBreaker::Node). The script finds the header that defines the
-type. --in FILE names the file instead, which a type defined in a .cpp file
-needs, and so does a type whose name is not the project's own.
+type. Name the file with --in FILE for a type that a .cpp file defines, or
+that is not the project's own.
 
-Given a source file, it compiles the file and prints the flash that its
-code and constants occupy, and the RAM that its static data occupies. The
-figures are those of the file by itself, before the firmware is linked: the
-linker leaves out what nothing uses and shortens some instructions, and it
-keeps one copy of an inline function that several files contain.
+For a source file, the script compiles the file, and prints the flash that
+its code and constants occupy, and the RAM that its static data occupies.
+The file's part of the finished firmware can be smaller: the linker removes
+what nothing uses, shortens some instructions, and keeps one copy of an
+inline function that several files contain.
 
-It needs a configured firmware build, for the command that compiles each
-file, but not a finished one: it compiles what it measures itself, from the
-sources as they are now, and writes nothing in the build.
+The script needs a configured firmware build, for the command that compiles
+each file. The build need not be finished: the script compiles the current
+sources itself, and writes nothing in the build.
 
     tools/idf reconfigure
     tools/idf --board t5 reconfigure && tools/measure-size.py --build app/firmware/build-t5 ...
 
-Exits 1 if it could not measure something, and says why.
+Exits 1 if it cannot measure something, and prints the reason.
 """
 
 from __future__ import annotations
@@ -47,16 +47,16 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_BUILD = ROOT / "app" / "firmware" / "build"
 
-# The folders at the top of the repository that hold no code of the firmware's.
+# The top folders of the repository that have none of the firmware's own code.
 NOT_FIRMWARE = {"build", "corpus", "docs", "tests", "third_party", "tools"}
 
-# Options of a compile command that name or make an output, with and without
-# a value of their own. The script gives the compiler its own output.
+# Options of a compile command that name or make an output, with and without a
+# value after them. The script replaces them with its own output.
 OUTPUT_OPTIONS_WITH_VALUE = {"-o", "-MF", "-MT", "-MQ"}
 OUTPUT_OPTIONS = {"-c", "-MD", "-MMD", "-MP"}
 
-# The lines of readelf's list of sections: the number that each begins with,
-# and the whole of one, for its name, type, size and flags.
+# A line of readelf's list of sections: the number at its start, and the whole
+# line, with the section's name, type, size, and flags.
 SECTION_NUMBER = re.compile(r"^\s*\[\s*(\d+)\]")
 SECTION = re.compile(
     r"^\s*\[\s*\d+\]\s+(\S+)\s+([A-Z_0-9]+)\s+[0-9a-f]+\s+[0-9a-f]+\s+([0-9a-f]+)\s+[0-9a-f]+\s+([A-Za-z]*)\s+\d+\s+\d+\s+\d+\s*$"
@@ -64,7 +64,7 @@ SECTION = re.compile(
 
 
 class NotMeasured(Exception):
-    """Why something could not be measured."""
+    """Describes why the script cannot measure something."""
 
 
 def shown(path: Path) -> str:
@@ -72,7 +72,7 @@ def shown(path: Path) -> str:
 
 
 class Build:
-    """A configured firmware build: its compiler, and how it compiles each of the project's C++ files."""
+    """A configured firmware build: its compiler, and the command for each of the project's C++ files."""
 
     def __init__(self, folder: Path) -> None:
         self.folder = folder.resolve()
@@ -88,7 +88,7 @@ class Build:
             raise NotMeasured(f"{shown(database)} lists none of the project's sources. Is it a firmware's build directory?")
 
     def command(self, entry: dict) -> list[str]:
-        """The command that compiles a file, without the file and without its output."""
+        """Returns the command that compiles a file, without the file and its output."""
         directory = Path(entry["directory"])
         arguments = entry["arguments"] if "arguments" in entry else shlex.split(entry["command"])
         expanded: list[str] = []
@@ -111,14 +111,14 @@ class Build:
         return kept
 
     def compile(self, entry: dict, source: Path, output: Path, extra: list[str]) -> None:
-        # ESP-IDF asks for colored messages, whose codes a log would show.
+        # ESP-IDF turns on colored messages, and a log would show their codes.
         command = [*self.command(entry), "-fdiagnostics-color=never", *extra, "-c", str(source), "-o", str(output)]
         result = subprocess.run(command, cwd=entry["directory"], capture_output=True, text=True, check=False)
         if result.returncode != 0:
             raise NotMeasured(f"the firmware's compiler rejected it:\n{result.stderr.rstrip()}")
 
     def entry_near(self, file: Path) -> dict:
-        """How the build compiles a file, or, for a file it does not compile itself, the source nearest to it."""
+        """Returns the build's entry for a file, or, if it has none, for the source file nearest to it."""
         if file in self.entries:
             return self.entries[file]
         parts = file.relative_to(ROOT).parts
@@ -134,7 +134,7 @@ class Build:
 
 
 def is_ours(path: Path) -> bool:
-    """Whether a file is the firmware's own code, and not ESP-IDF's or something the build downloaded."""
+    """Returns whether a file is the firmware's own code, and not ESP-IDF's or one that the build downloaded."""
     if not path.is_relative_to(ROOT):
         return False
     top = path.relative_to(ROOT).parts[0]
@@ -142,7 +142,7 @@ def is_ours(path: Path) -> bool:
 
 
 def tool(compiler: str, name: str) -> str:
-    """The toolchain's program that goes with a compiler: riscv32-esp-elf-g++ has riscv32-esp-elf-nm beside it."""
+    """Returns the program `name` of a compiler's toolchain, such as riscv32-esp-elf-nm beside riscv32-esp-elf-g++."""
     path = Path(compiler)
     prefix = re.sub(r"(g\+\+|gcc|c\+\+)(\.exe)?$", "", path.name)
     return str(path.with_name(prefix + name + path.suffix if path.suffix == ".exe" else prefix + name))
@@ -150,7 +150,7 @@ def tool(compiler: str, name: str) -> str:
 
 def run_tool(command: list[str]) -> str:
     try:
-        # The C locale: the script reads what the program prints.
+        # The script reads the output, so the program must print in English.
         result = subprocess.run(command, capture_output=True, text=True, check=False, env={**os.environ, "LC_ALL": "C"})
     except OSError as error:
         raise NotMeasured(f"{command[0]} cannot be run ({error.strerror})") from error
@@ -163,7 +163,8 @@ def headers() -> list[Path]:
     found: list[Path] = []
     for folder, folders, files in os.walk(ROOT):
         here = Path(folder)
-        # A firmware's build directory may be anywhere, and holds no header of ours.
+        # Skip a firmware's build directory, which may be anywhere, and has none
+        # of the project's headers.
         if "CMakeCache.txt" in files:
             folders.clear()
             continue
@@ -173,10 +174,10 @@ def headers() -> list[Path]:
 
 
 def header_defining(name: str) -> Path:
-    """The header that defines a type, found by the type's name and the namespace it is given in."""
+    """Finds the header that defines a type, from the type's name and its namespace."""
     parts = [part.strip() for part in re.sub(r"<.*>", "", name).split("::") if part.strip() not in ("", "bn")]
-    # Namespaces are in snake_case and types in PascalCase. A type inside a
-    # class is found by the outermost class.
+    # Namespaces are in snake_case, and types in PascalCase. For a type inside a
+    # class, look for the outermost class.
     namespaces: list[str] = []
     while parts and not parts[0][0].isupper():
         namespaces.append(parts.pop(0))
@@ -214,8 +215,8 @@ def header_defining(name: str) -> Path:
 def measure_type(build: Build, name: str, file: Path | None, work: Path) -> str:
     defined_in = file or header_defining(name)
     entry = build.entry_near(defined_in)
-    # The compiler gives two arrays as many bytes as the type's size and its
-    # alignment, and the object file records how large each array is.
+    # Compile two arrays with as many bytes as the type's size and its
+    # alignment, and read the sizes of the arrays from the object file.
     probe = work / "probe.cpp"
     probe.write_text(
         f'#include "{defined_in.as_posix()}"\n'
@@ -228,7 +229,7 @@ def measure_type(build: Build, name: str, file: Path | None, work: Path) -> str:
         encoding="utf-8",
     )
     output = work / "probe.o"
-    # Without access control, so that a private type can be measured too.
+    # Turn off access control, to measure private types too.
     build.compile(entry, probe, output, ["-fno-access-control", "-w"])
     sizes: dict[str, int] = {}
     for line in run_tool([tool(build.command(entry)[0], "nm"), "-P", str(output)]).splitlines():
@@ -242,10 +243,10 @@ def measure_type(build: Build, name: str, file: Path | None, work: Path) -> str:
 
 
 def sections_in(listed: str) -> list[tuple[str, str, int, str]]:
-    """The name, type, size and flags of each section in readelf's list.
+    """Returns the name, type, size, and flags of each section in readelf's list.
 
-    A list that the script cannot read fails, or the sections it left out
-    would make the file look smaller than it is."""
+    Raises NotMeasured for a line that it cannot read, because without that
+    section the file would look too small."""
     found: list[tuple[str, str, int, str]] = []
     for line in listed.splitlines():
         number = SECTION_NUMBER.match(line)
@@ -272,8 +273,8 @@ def measure_source(build: Build, source: Path, work: Path) -> str:
     code = constants = code_in_ram = data = zeroed = rtc = shared = 0
     listed = run_tool([tool(build.command(entry)[0], "readelf"), "-S", "-W", str(output)])
     for name, kind, size, flags in sections_in(listed):
-        # A section without A is not in the firmware's memory: debugging
-        # information, and notes for the linker.
+        # A section without A is not in the firmware's memory, such as debugging
+        # information and notes for the linker.
         if "A" not in flags:
             continue
         if name.startswith(".rtc"):
@@ -285,8 +286,8 @@ def measure_source(build: Build, source: Path, work: Path) -> str:
         if name.startswith(".iram"):
             code_in_ram += size
         elif name.startswith((".init_array", ".ctors")):
-            # The addresses of what runs before main. The compiler marks them
-            # writable, and the firmware reads them from flash.
+            # The addresses of the functions that run before main. The compiler
+            # marks them writable, but the firmware reads them from flash.
             constants += size
         elif "W" in flags or name.startswith(".dram"):
             data += size
@@ -294,8 +295,8 @@ def measure_source(build: Build, source: Path, work: Path) -> str:
             code += size
         else:
             constants += size
-        # A section in a group is one that other files may hold too, and the
-        # linker keeps one of them.
+        # Other files may also have a section that is in a group, and the linker
+        # keeps one copy.
         if "G" in flags:
             shared += size
     in_flash = [f"{code:,} of code", f"{constants:,} of constants"]

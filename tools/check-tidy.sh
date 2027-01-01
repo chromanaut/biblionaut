@@ -1,19 +1,19 @@
 #!/usr/bin/env bash
-# Runs clang-tidy over the host build: the build runs clang-tidy on every
-# source file of the project as it compiles it, and any finding is an error
-# (.clang-tidy lists the checks). It then reports the includes that a header
-# does not use (tools/check-header-includes.py), which the build's run does
-# not examine. CI runs this.
+# Runs clang-tidy over the host build. The build runs clang-tidy on every
+# source file of the project as it compiles the file, and any finding is an
+# error (.clang-tidy lists the checks). The script then reports the unused
+# includes of headers (tools/check-header-includes.py), which the build does not
+# examine.
 #
 #   tools/check-tidy.sh                 # configure and build the `tidy` preset
 #   tools/check-tidy.sh -DNAME=VALUE    # arguments go to the configure step
 #
 # It needs the clang-tidy of the LLVM version that tools/llvm-version names.
-# The preset finds it where Homebrew installs it; elsewhere, give its path:
-# -DBN_CLANG_TIDY_EXE=/path/to/clang-tidy.
+# The preset looks where Homebrew installs it. If yours is elsewhere, give its
+# path: -DBN_CLANG_TIDY_EXE=/path/to/clang-tidy.
 #
-# It uses every processor for minutes, so it waits for its turn among the
-# heavy checks on the machine (tools/queued explains how).
+# The script uses every processor for minutes, so it waits for a turn among the
+# machine's heavy checks (docs/checks.md, The queue for heavy checks).
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"

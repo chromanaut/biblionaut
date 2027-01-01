@@ -1,129 +1,32 @@
 #!/usr/bin/env python3
 """Compares what the book tools report about real books with Python's reading of each book.
 
-bn-zip, bn-xml, bn-epub, bn-css, bn-png, bn-gif, bn-jpeg, bn-bundle and
-bn-pages run the firmware's own code on one file. This script runs them
-over every EPUB under the folders it is given, and compares, book by book:
+bn-zip, bn-xml, bn-epub, bn-css, bn-png, bn-gif, bn-jpeg, bn-bundle, and
+bn-pages run the firmware's own code on a book. This script runs them over
+every EPUB under the folders it is given, and compares each result with a
+second implementation: Python's zipfile, a module in tests/e2e/reference, or
+a function in this script. bn-pages walk reaches each page in three ways and
+compares them itself. The script compares only the walk's numbers of blocks
+and characters, with the numbers that the import reported.
 
-  - bn-zip with Python's zipfile: every entry of the directory, every
-    entry's contents by its checksum, and a few entries byte for byte;
-  - bn-xml with Python's expat: every XML document, event for event;
-  - bn-epub info with ElementTree's reading of the package;
-  - bn-epub toc with a reading of each table of contents the book has;
-  - bn-css with a second reading of every style sheet, line for line;
-  - bn-css sheets with a second implementation that finds the style sheets
-    each document asks for: the sheets its head links, each after the
-    sheets it imports, and its own `<style>` rules, in their order, and
-    the items that the search skipped, by kind;
-  - bn-css sheets --spine with the same implementation for the documents
-    of the book's spine, in reading order, as someone reading the book
-    reaches them: by the checksum of the sheets that every document
-    receives, which this script computes from the second implementation;
-    and the tool must reach the same checksum whether it opens each
-    document from the place that the package records or finds the
-    document by its name;
-  - bn-css document with a second computation of what the rules assign
-    each element, on the first few documents of the book, each with the
-    sheets that the second implementation finds for it; bn-css document
-    --styles with a second computation of each element's resulting style,
-    with the values it inherits from the element that contains it and the
-    defaults of its element type, on the same documents; and bn-css
-    document --blocks with a second computation of the blocks that each of
-    those documents produces, with each block's record and how its text is
-    laid out;
-  - bn-png book with a second reading of every PNG picture: its header, the
-    status that the reading ended with, and the checksum of every row of
-    gray;
-  - bn-gif book with a second reading of every GIF picture: its header, the
-    status that the reading ended with, the extensions it skipped, and the
-    checksum of every row of gray;
-  - bn-jpeg book with a second reading of every JPEG picture, both read at
-    an eighth of their size: its header, the status that the reading ended
-    with, what it skipped, and the checksum of every row of gray, which at
-    an eighth both readings compute in whole numbers, so that it matches
-    byte for byte; and for a progressive picture, which both read by every
-    scan that holds Y, how many scans they decoded and left out;
-  - bn-bundle make with a second reading of the bundle that it builds from
-    the book, at the offsets that the format defines: what its header page
-    records about the EPUB, its strings, a record for every document of the
-    spine and every picture, and every entry of its table of contents, each
-    compared with the book as zipfile and ElementTree read it; and
-    bn-bundle info with what that reading produces;
-  - bn-bundle import with a second reading of the state in which each
-    document of the spine ends as a chapter: whole where Python's expat
-    reads the document to its end; where it does not, whole if the
-    importer's parser repaired the mistakes, or cut short or refused as not
-    XML; refused where the book has no such file, and no document where the
-    item's media type is not XHTML. It also compares each
-    chapter's pictures, which a second reader of the segment format reads
-    from the chapter's segment: they must appear in their order among
-    those that Python's expat finds in the document (each img by its src
-    and each image by its href), each with the number that the manifest
-    assigns to the file its address points to, and with the size that a
-    second reading of its file finds (for a drawing, only where its lengths
-    are whole numbers of pixels);
-  - bn-pages walk against itself, on the first few chapters of each book
-    that are not long (every chapter with --walk-all): each page going down
-    from the chapter's first line, the page above each, and the page opened
-    at a place in each line must agree, and the chapter must have the
-    blocks and the characters that the import reported.
+The script also counts what it cannot compare: content that Python finds and
+a chapter lacks, perhaps because a style sheet hides it, and parts of a book
+that it skipped. A file named NOT-COMPARED in the folder states these counts
+for each book, and the script reports a book whose counts differ. If the
+folder has a file named SHA256SUMS, the script also checks that the file
+lists every book, and that every file that it lists is there and unchanged.
 
-It also counts, without comparing them with anything, the paragraphs and
-the ids of every document of each book's spine. A paragraph is what
-tools/layout-text.py treats as one: the text between the starts and ends
-of block elements. Its size is that text in UTF-8, with each run of white
-space as one space and each br as a line end; text inside head, script,
-style, svg or math is not part of it. An id is the value of any element's
-id, or of an a's name where the a has no id, counted once in a document.
-One line reports, book by book, a document's largest paragraph, the most
-paragraphs in a document and the most ids in a document.
+docs/real-books.md describes the comparisons, their limits, both files, and
+the reports.
 
-The second readings of the ZIP file, the documents, the package, the style
-sheets, the pictures and the bundle, the second implementation that finds
-a document's sheets, and the second computation of the cascade are the
-ones that the end-to-end tests use on the books they generate
-(tests/e2e/reference).
-The reading of a table of contents is in this script, since real tables do
-things that the tests' own tables do not.
-
-With --css-report, it also reports what the CSS reader skips in the
-books' style sheets: each kind of item that it skipped, and the
-properties, pseudo-classes and at-rules that it skipped most often, each
-with how many times and in how many books. It reports the memory that a
-book's rules need: the size of a table of all of them, book by book. It
-reports what the documents ask for: how many sheets, how many documents
-have rules of their own, and each kind of item that the search for the
-sheets skipped, with how many times and in how many books. And it reports
-how many reads of the file the tool needs to find the sheets of a spine's
-documents, with each document opened from its place and with each found
-by its name.
-
-With --document-report, it reports more about the documents of the spines:
-how large they are, how many paragraphs and ids each has, how long the
-names of its ids are, how many have a paragraph over each of a few sizes,
-and which documents of which books have the most of each.
-
-Some of what a tool may get wrong, only the cascade knows to be wrong: a
-chapter has no cell and no picture for what a style sheet hides, and hidden
-content can shift the cells after it. So the script counts what a chapter
-lacks and what it did not compare, and these counts fail nothing by
-themselves. In a folder that holds a file named NOT-COMPARED, they do: the
-file states each count for each book beside or below it, and a book whose
-counts differ from the stated ones is reported as different. A count with
-no line there is 0.
-
-The script also has bn-bundle make each bundle again with the memory that
-an X4 provides, as little as any device does, and lists the books that
-bn-bundle refuses to make with it. That is a limit of the device, not a
-difference, and fails nothing.
-
-The script also checks a folder that holds a file named SHA256SUMS against
-that file: every file it lists must be present and unchanged, and every
-EPUB beside or below it must be listed.
-
-With --walk-all, the script walks every chapter of every book, not just the
-first few short ones: that takes seconds per book with the optimized tools,
-and minutes with the others.
+  --css-report       also prints what the CSS reader skips in the style
+                     sheets, how much memory the rules of a book need, and
+                     how many sheets the documents receive
+  --document-report  also prints the sizes of the spines' documents, and of
+                     their paragraphs and ids
+  --walk-all         walks the pages of every chapter, not only of the first
+                     few short ones: seconds for each book with the
+                     optimized tools, and minutes with the others
 
 usage: tools/check-books.py [--tools BUILD] [--zip BN_ZIP] [--xml BN_XML] [--epub BN_EPUB] [--css BN_CSS]
                             [--png BN_PNG] [--gif BN_GIF] [--jpeg BN_JPEG] [--bundle BN_BUNDLE]
@@ -135,8 +38,8 @@ BUILD is the build folder that holds the tools (default: build/host-release
 if it has them, or else build/host). The other options name each of the
 nine tools separately.
 
-Exits with 0 if everything agreed, 1 if anything did not, and 2 if it
-could not start.
+Exits with 0 if everything agrees, 1 if anything differs, and 2 if it
+cannot start.
 """
 
 from __future__ import annotations
@@ -161,7 +64,7 @@ from urllib.parse import unquote_to_bytes
 
 REPOSITORY = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPOSITORY / "tests" / "e2e"))
-sys.dont_write_bytecode = True  # Or Python leaves compiled copies of the tests' scripts beside them.
+sys.dont_write_bytecode = True  # Otherwise Python writes compiled copies of the tests' scripts beside them.
 
 import bundle_tool  # noqa: E402  (found through the path set just above)
 import reference.blocks  # noqa: E402
@@ -184,27 +87,24 @@ XML_SUFFIXES = (".xhtml", ".html", ".htm", ".xml", ".opf", ".ncx")
 SPACE = re.compile(r"[ \t\r\n]+")
 MAX_LABEL = 256
 MAX_FRAGMENT = 128
-# The second computation of the cascade tries everything, and is slow, so
-# it receives at most this many documents of each book, with at most this
-# many elements between them, from among the book's first files.
+# The second computation of the cascade tries every rule on every element, so
+# it is slow. The script gives it at most this many documents of a book, with
+# at most this many elements in total. It chooses them from this many of the
+# book's first documents.
 MAX_CASCADE_DOCUMENTS = 6
 MAX_CASCADE_ELEMENTS = 1500
 MAX_CASCADE_LOOKED_AT = 40
-# The report names this many documents for each figure it ranks, and counts
-# the documents with a paragraph over each of these sizes.
+# The report names this many documents for each figure that it ranks.
 MOST_NAMED = 5
-# How many of a book's chapters the script walks, and the most characters a
-# walked chapter may have: a walk lays out a chapter several times over, and
-# the tools built with sanitizers take a second for a few thousand
-# characters.
+# The most chapters of a book that the script walks without --walk-all, and the
+# most characters that each may have. A walk lays out a chapter several times,
+# and tools with sanitizers need a second for a few thousand characters.
 MAX_WALKED_CHAPTERS = 3
-NO_PICTURE = 65535  # The number of a picture the book does not have.
+NO_PICTURE = 65535  # The number of a picture that the book does not have.
 MAX_WALKED_CHARACTERS = 12000
 PARAGRAPH_SIZES = (4096, 8192, 16384, 32768, 65536)
-# What the script counts about a book where it compares nothing: what Python
-# finds in the documents and the chapters do not have, and what was not
-# compared. Each has the name that a file named NOT-COMPARED states it under,
-# and the figure that the checks count it in.
+# The counts that a file named NOT-COMPARED can state. Each name in that file
+# maps to the key of the same count in a book's figures.
 NOT_COMPARED = {
     "cells-not-written": "chapter cells not written",
     "chapters-with-cells-not-compared": "chapter tables not compared",
@@ -222,7 +122,7 @@ NOT_COMPARED = {
 
 
 def script_beside(name: str):
-    """One of the scripts beside this one, as a module. Their names have a hyphen, which `import` does not accept."""
+    """Loads another script of this folder as a module. `import` does not accept the hyphen in its name."""
     spec = importlib.util.spec_from_file_location(name.replace("-", "_"), Path(__file__).resolve().parent / f"{name}.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
@@ -237,7 +137,7 @@ def local(tag: object) -> str:
 
 
 def parsed(data: bytes) -> ET.Element:
-    """A document as ElementTree reads it, with the one HTML entity that books use outside their chapters."""
+    """Parses a document with ElementTree, and defines `&nbsp;` for it, which some books use outside chapters."""
     parser = ET.XMLParser()
     parser.entity["nbsp"] = " "
     parser.feed(data)
@@ -245,7 +145,8 @@ def parsed(data: bytes) -> ET.Element:
 
 
 def resolved(base: bytes, reference: str) -> bytes | None:
-    """The book's file that a reference points to, from the folder `base`; None if it points to none."""
+    """Resolves a reference from the folder `base`. Returns the path of its file in the book, or None if it points
+    to no file in the book."""
     reference = re.split(r"[#?]", reference, maxsplit=1)[0]
     if not reference or reference.startswith("//") or re.match(r"[A-Za-z][A-Za-z0-9+.\-]*:", reference):
         return None
@@ -263,11 +164,11 @@ def resolved(base: bytes, reference: str) -> bytes | None:
 
 
 def label_of(element: ET.Element) -> bytes:
-    """An entry's label: its text with each run of spaces as one space, cut to at most 256 bytes."""
+    """Returns an entry's label: its text, with each run of white space as one space, cut to at most MAX_LABEL bytes."""
     label = SPACE.sub(" ", "".join(element.itertext())).strip(" ").encode("utf-8")
     if len(label) > MAX_LABEL:
         label = label[:MAX_LABEL]
-        while label:  # Drop a character that the cut split.
+        while label:  # Remove a character that the cut split.
             try:
                 label.decode("utf-8")
                 break
@@ -277,20 +178,22 @@ def label_of(element: ET.Element) -> bytes:
 
 
 def printable(text: bytes) -> bytes:
-    """As bn-epub prints a label: control characters and the backslash by their numbers."""
+    """Writes a label as bn-epub prints it, with control characters and the backslash as numbers."""
     return b"".join(b"\\x%02X" % byte if byte < 0x20 or byte == 0x5C else bytes([byte]) for byte in text)
 
 
 def tables_of_contents(path: Path) -> dict[str, list[tuple[bytes, bytes]] | None]:
-    """Each table of contents the book has, "nav" and "ncx", as its entries; None for a file with no table in it.
+    """Reads each table of contents that the book has, "nav" and "ncx". Returns the entries of each, or None for a
+    file that has no table in it.
 
-    An entry is a pair: the line that bn-epub prints for it, and the line
-    that goes into the checksum, which holds the label and the place as
-    they are rather than as bn-epub prints them.
+    An entry is a pair of lines: the one that bn-epub prints, and the one
+    that the checksum covers, which has the original bytes of the label and
+    of the place.
     """
     with zipfile.ZipFile(path) as archive:
-        # The first entry of each name in any case of ASCII letters, as the package reader finds a book's files,
-        # with the names read as UTF-8 whatever the ZIP file states about them.
+        # The first entry of each name, in any case of its ASCII letters, as
+        # the package reader finds files. The names are UTF-8, even where the
+        # ZIP file does not mark them so.
         names = first_entries(archive)
         container = ET.fromstring(archive.read(names[folded("META-INF/container.xml")]))
         package_path = next(e.get("full-path") for e in container.iter() if local(e.tag) == "rootfile")
@@ -352,7 +255,8 @@ def tables_of_contents(path: Path) -> dict[str, list[tuple[bytes, bytes]] | None
                             yield from points(child)
 
                 def before_the_first_point(element: ET.Element):
-                    """What a navPoint holds ahead of the first navPoint inside it. Returns False once it reaches one."""
+                    """Yields the elements of a navPoint that come before the first navPoint inside it. Returns False
+                    if it reaches one."""
                     for child in element:
                         if local(child.tag) == "navPoint":
                             return False
@@ -395,7 +299,8 @@ def tables_of_contents(path: Path) -> dict[str, list[tuple[bytes, bytes]] | None
                             entry(depth - 1, child, child.get("href"))
                             has_entry[depth] = True
                         elif name == "span" and not has_entry.get(depth):
-                            # A heading with no link of its own, which uses the first link inside it if there is one.
+                            # A heading that is not a link. It uses the first
+                            # link inside it, if any.
                             inner = next((e.get("href") for e in child.iter()
                                           if e is not child and local(e.tag) == "a" and e.get("href") is not None), None)
                             entry(depth - 1, child, inner)
@@ -457,7 +362,7 @@ def check_xml(tool: str, path: Path, figures: dict[str, int]) -> list[str]:
 def check_package(tool: str, path: Path, figures: dict[str, int]) -> list[str]:
     try:
         expected = package_lines(path)
-    except Exception as error:  # Whatever a book can do to a parser.
+    except Exception as error:  # A bad book can raise any exception in a parser.
         return [f"bn-epub info: Python could not read the package: {error!r}"]
     result = run(tool, "info", str(path))
     if result.returncode != 0:
@@ -478,7 +383,7 @@ def check_package(tool: str, path: Path, figures: dict[str, int]) -> list[str]:
 def check_tables(tool: str, path: Path, figures: dict[str, int]) -> list[str]:
     try:
         tables = tables_of_contents(path)
-    except Exception as error:  # Whatever a book can do to a parser.
+    except Exception as error:  # A bad book can raise any exception in a parser.
         return [f"bn-epub toc: Python could not read the tables of contents: {error!r}"]
     problems = []
     read_by = "nav" if "nav" in tables else "ncx" if "ncx" in tables else None
@@ -519,7 +424,7 @@ KNOWN_FAMILIES: dict[str, list] = {}
 
 
 def known_families(tool: str) -> list:
-    """The names of faces that `bn-css` knows, which the script asks it for once."""
+    """Returns the names of the faces that `bn-css` knows. Runs the tool once, and keeps the result."""
     if tool not in KNOWN_FAMILIES:
         KNOWN_FAMILIES[tool] = reference.css.known_families(tool)
     return KNOWN_FAMILIES[tool]
@@ -528,7 +433,8 @@ def known_families(tool: str) -> list:
 def check_css(tool: str, path: Path, figures: dict) -> list[str]:
     result = run(tool, "book", str(path), "--dropped")
     lines = result.stdout.decode("utf-8", "replace").splitlines()
-    # After the summary come the skipped items and the families that nothing classed, one to a line.
+    # After the summary, the tool prints a line for each distinct skipped item,
+    # and one for each distinct list of families that has no class.
     unclassed = {}
     while lines and lines[-1].startswith(("dropped ", "unclassed ")):
         last = lines.pop()
@@ -563,8 +469,8 @@ def check_css(tool: str, path: Path, figures: dict) -> list[str]:
             all_rules += rules
             all_declarations += declarations
             all_dropped += dropped
-            # What the reading skipped, for the report: by kind, and for the
-            # kinds whose text is a name, by name. A book counts once for each.
+            # Count the skipped items for the report, by kind, and also by
+            # name for the kinds whose text is a name.
             seen = set()
             for line in expected:
                 if not line.startswith(b"X "):
@@ -578,7 +484,7 @@ def check_css(tool: str, path: Path, figures: dict) -> list[str]:
                     seen.add(key)
             for key in seen:
                 figures["books " + key] = 1
-    # The family class of each font-family value, by the second computation.
+    # Compare the class of each font-family value with the second computation.
     mine = {key: 0 for key in families}
     mine_unclassed: dict[str, int] = {}
     known = known_families(tool)
@@ -608,8 +514,7 @@ def check_css(tool: str, path: Path, figures: dict) -> list[str]:
     figures["css_rules"] = all_rules
     figures["css_declarations"] = all_declarations
     figures["css_dropped"] = all_dropped
-    # The size of a table of all the book's rules, kept book by book for the
-    # report.
+    # The size of a table of all the book's rules, for the report.
     if wanted:
         figures["table bytes"] = [table["css_table_bytes"]]
         figures["table rules"] = [table["css_table_rules"]]
@@ -619,7 +524,7 @@ def check_css(tool: str, path: Path, figures: dict) -> list[str]:
 
 
 def elements_of(document: bytes) -> int | None:
-    """How many elements a document has; None if it is not XML."""
+    """Counts the elements of a document. Returns None if it is not XML."""
     elements = 0
 
     def start(name: str, attributes: dict[str, str]) -> None:
@@ -636,7 +541,7 @@ def elements_of(document: bytes) -> int | None:
 
 
 def check_sheets(tool: str, path: Path, figures: dict) -> list[str]:
-    """The sheets each document asks for: what `bn-css sheets` finds, compared with the second implementation."""
+    """Compares the sheets that `bn-css sheets` finds for each document with the second implementation's."""
     said = sheets_tool.said_by(tool, path)
     if isinstance(said, str):
         return [f"bn-css sheets: {said}"]
@@ -645,8 +550,9 @@ def check_sheets(tool: str, path: Path, figures: dict) -> list[str]:
     with zipfile.ZipFile(path) as archive:
         by_name = {zip_tool.name_bytes(info): info for info in archive.infolist()}
         if len({folded(name) for name in by_name}) != len(archive.infolist()):
-            # Two entries with one name, in some case of its ASCII letters: this check cannot determine which one
-            # the tool should find.
+            # Two entries have the same name, apart from the case of its ASCII
+            # letters. This check cannot determine which one the tool should
+            # find.
             return []
         documents = [name for name in by_name if name.lower().endswith((b".xhtml", b".html", b".htm"))]
         if list(lists) != documents:
@@ -659,9 +565,8 @@ def check_sheets(tool: str, path: Path, figures: dict) -> list[str]:
         for kind, count in left.items():
             figures[f"left out\t{kind}"] = count
             figures[f"books left out\t{kind}"] = 1
-        # Where the tool ran out of room, or a file is damaged, its result
-        # differs from the second implementation's, which does not handle
-        # those cases.
+        # The second implementation does not handle a tool that runs out of
+        # space, or a damaged file, so the results would differ.
         if any(left[kind] for kind in reference.sheets.NOT_WORKED_OUT):
             figures["sheets_not_compared"] = 1
             return []
@@ -686,12 +591,16 @@ def check_sheets(tool: str, path: Path, figures: dict) -> list[str]:
 
 
 def check_spine_sheets(tool: str, path: Path, archive: zipfile.ZipFile, by_name: dict, figures: dict) -> list[str]:
-    """The sheets of the documents of the spine, in reading order: `bn-css sheets --spine`, which opens each
-    document from where the package says it is, as a reader goes through a book, compared with the second
-    implementation by the checksum of the sheets every document receives. And what finding them costs in reads of
-    the file: that way, and with each document found in the ZIP file by its name."""
+    """Compares the sheets of the spine's documents, in reading order, with the second implementation's.
+
+    `bn-css sheets --spine` opens each document from the place that the
+    package records, and prints the checksum of the sheets that all of them
+    receive. With --by-name it finds each document by its name instead, and
+    must print the same checksum. Also records how many reads of the file
+    each way needs.
+    """
     if "spine" not in figures:
-        return []  # A package that could not be read: check_package has reported it.
+        return []  # Python could not read the package, or the tool's reading differs: check_package reports it.
     lines = package_lines(path)
     spine = [line.split(" ", 2)[2] for line in lines[9:9 + int(lines[8].split()[1])]]
     entries: dict[str, zipfile.ZipInfo] = {}
@@ -714,9 +623,9 @@ def check_spine_sheets(tool: str, path: Path, archive: zipfile.ZipFile, by_name:
         if by_their_names[2]["sheets_checksum"] != took["sheets_checksum"]:
             problems.append("bn-css sheets --spine: the documents found by their names receive other sheets than "
                             "the same documents opened from their places")
-    # Skip what the second implementation does not handle, as for the
-    # documents by their names. Skip a spine with a document that the tool
-    # could not open too: the tool reports nothing about that document.
+    # Skip the cases that the second implementation does not handle, as
+    # check_sheets() does. Also skip a spine with a document that the tool could
+    # not open, because the tool reports nothing about that document.
     if any(left[kind] for kind in reference.sheets.NOT_WORKED_OUT) or took["sheets_unopened"]:
         figures["spine_not_compared"] = 1
         return problems
@@ -741,15 +650,16 @@ def check_spine_sheets(tool: str, path: Path, archive: zipfile.ZipFile, by_name:
 
 
 def check_cascade(tool: str, path: Path, figures: dict) -> list[str]:
-    """What the rules assign the elements of a few documents: `bn-css document`, which finds each document's
-    sheets itself, compared with the second computation of the cascade, given the sheets that the second
-    implementation finds."""
+    """Compares `bn-css document` with the second computations of the cascade, of the styles, and of the blocks, on
+    a few documents. The tool finds each document's sheets itself, and the second computations use the sheets that
+    the second implementation finds."""
     problems = []
     with zipfile.ZipFile(path) as archive:
         by_name = {zip_tool.name_bytes(info): info for info in archive.infolist()}
         if len({folded(name) for name in by_name}) != len(archive.infolist()):
-            # Two entries with one name, in some case of its ASCII letters: this check cannot determine which one
-            # the tool should find.
+            # Two entries have the same name, apart from the case of its ASCII
+            # letters. This check cannot determine which one the tool should
+            # find.
             return []
         documents = [(name, info) for name, info in by_name.items() if name.lower().endswith((b".xhtml", b".html", b".htm"))]
         book = reference.sheets.Book(by_name, lambda name: archive.read(by_name[name]))
@@ -763,9 +673,8 @@ def check_cascade(tool: str, path: Path, figures: dict) -> list[str]:
             if elements is None or elements > left:
                 continue
 
-            # The sheets the document receives, by the second implementation:
-            # those it links, each after the sheets it imports, and then its
-            # own.
+            # The sheets that the document receives: the ones it links, each
+            # after the sheets that it imports, and then the document's own.
             listed, _, own = book.sheets_of(name)
             sheets = [book.contents(sheet) for sheet in listed if sheet != reference.sheets.OWN_STYLE] + own
 
@@ -782,8 +691,8 @@ def check_cascade(tool: str, path: Path, figures: dict) -> list[str]:
             mine = (said[1], took["elements"], took["lines"])
             theirs = (f"{reference.css.checksum(expected):08x}", counted, len(expected))
             if mine != theirs:
-                # Find where they differ from the lines themselves: the
-                # elements' lines come after the lines for the sheets.
+                # Find the first line that differs, among the lines for the
+                # elements.
                 got = [line for line in run(tool, "document", str(path), name).stdout.split(b"\n")[:-1]
                        if line[:2] not in (b"S ", b"X ")]
                 at = next((i for i, (a, b) in enumerate(zip(got, expected)) if a != b), min(len(got), len(expected)))
@@ -800,7 +709,7 @@ def check_cascade(tool: str, path: Path, figures: dict) -> list[str]:
             figures["level bytes"] = [max(figures.get("level bytes", [0])[0], took["level_bytes"])]
             figures["most work"] = [max(figures.get("most work", [0])[0], took["most_work"])]
 
-            # The style each element then has, by the style stack and by the second computation of it.
+            # Compare the resulting style of each element.
             result = run(tool, "document", "--styles", "--sum", str(path), name)
             said = result.stdout.decode("utf-8", "replace").split()
             if result.returncode != 0 or len(said) < 4 or said[0] != "styles":
@@ -829,8 +738,8 @@ def check_cascade(tool: str, path: Path, figures: dict) -> list[str]:
                     figures[f"styles left out\t{kind}"] = figures.get(f"styles left out\t{kind}", 0) + count
                     figures[f"books styles left out\t{kind}"] = 1
 
-            # The blocks the document produces, by the tool and by the second computation, which the script
-            # compares only where the document goes no deeper than the tool keeps.
+            # Compare the blocks that the document produces, unless the
+            # document is nested more deeply than the tool can store.
             if left_out["styles_too_deep"]:
                 figures["blocks_not_compared"] = figures.get("blocks_not_compared", 0) + 1
                 continue
@@ -948,7 +857,7 @@ def check_gif(tool: str, path: Path, figures: dict) -> list[str]:
 
 
 def is_jpeg(name: str) -> bool:
-    """Whether bn-jpeg book treats an entry as a picture: by the ending of its name, in either case."""
+    """Returns whether `bn-jpeg book` reads an entry. The tool chooses by the ending of the name, in any case."""
     lowered = name.lower()
     return any(len(name) > len(ending) and lowered.endswith(ending) for ending in (".jpg", ".jpeg"))
 
@@ -963,7 +872,8 @@ def check_jpeg(tool: str, path: Path, figures: dict) -> list[str]:
         if line.startswith("unreadable "):
             said[line[len("unreadable "):]] = "unreadable"
         else:
-            # A progressive picture's line has how many scans the tool decoded and left out before the name.
+            # The line of a progressive picture also has the numbers of scans
+            # that the tool decoded and left out.
             fields = line.split(" ", 14)
             count = 14 if len(fields) == 15 and fields[4].startswith("progressive") and fields[11] == "scans" else 11
             fields = line.split(" ", count)
@@ -999,15 +909,14 @@ def check_jpeg(tool: str, path: Path, figures: dict) -> list[str]:
 class DocumentFigures(HTMLParser):
     """Counts the paragraphs and the ids of one document.
 
-    A paragraph is what tools/layout-text.py takes as one: the text between
-    the starts and ends of that script's block elements. This class also
-    leaves out the text inside the elements that the script leaves out.
+    It divides the text into paragraphs by the rules of
+    tools/layout-text.py, and leaves out the same elements.
     """
 
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
         self.pieces: list[str] = []
-        self.left_out = 0  # The depth inside elements whose text is left out.
+        self.left_out = 0  # The depth inside elements whose text this class leaves out.
         self.paragraphs = 0
         self.largest = 0
         self.ids: set[str] = set()
@@ -1049,16 +958,15 @@ class DocumentFigures(HTMLParser):
 
 
 def count_documents(path: Path, figures: dict) -> None:
-    """What the documents of the book's spine hold: their paragraphs and their ids. This function compares
-    nothing with a tool, since no tool reads a document's text yet; it counts them so that the figures are
-    available."""
+    """Counts the paragraphs and the ids of the documents of the book's spine, for the reports. Compares the counts
+    with nothing."""
     try:
         lines = package_lines(path)
-    except Exception:  # Whatever a book can do to a parser: check_package has reported it.
+    except Exception:  # A bad book can raise any exception in a parser. check_package() reports it.
         return
-    # The package's reading has a line for each item of the spine after the
-    # line that counts them: whether the item is linear, the kind that its
-    # media type makes it, and its name, or ? for a file the book lacks.
+    # package_lines() has the number of the spine's items in one line, and then
+    # a line for each item: whether it is linear, its kind by its media type,
+    # and its name, or ? for a file that the book does not have.
     spine = [line.split(" ", 2) for line in lines[9:9 + int(lines[8].split()[1])]]
     most: dict[str, tuple[int, str]] = {}
     read = set()
@@ -1081,7 +989,7 @@ def count_documents(path: Path, figures: dict) -> None:
             try:
                 counted.feed(data.decode("utf-16" if data[:2] in (b"\xff\xfe", b"\xfe\xff") else "utf-8", "replace"))
                 counted.close()
-            except Exception:  # Python's HTML parser gives up on a few things a document can hold.
+            except Exception:  # Python's HTML parser fails on some documents.
                 figures["documents given up"] = figures.get("documents given up", 0) + 1
                 continue
             names = [len(given.encode("utf-8", "replace")) for given in counted.ids]
@@ -1090,19 +998,20 @@ def count_documents(path: Path, figures: dict) -> None:
                 figures.setdefault(f"document {key}", []).append(value)
                 if key not in most or value > most[key][0]:
                     most[key] = (value, name)
-    # For each book, the largest value of each figure among its documents, and which document has it.
+    # Record the largest value of each figure, and the document that has it.
     for key, (value, name) in most.items():
         figures[f"most {key}"] = [(value, path.name, name)]
 
 
-# The mistakes that the importer's parser does not repair (docs/xml.md, Repairs), by expat's numbers for them.
+# Expat's numbers for some mistakes that the importer's parser never repairs
+# (docs/xml.md, Repairs).
 NOT_REPAIRED = {xml.parsers.expat.errors.codes[message] for message in (
     xml.parsers.expat.errors.XML_ERROR_DUPLICATE_ATTRIBUTE, xml.parsers.expat.errors.XML_ERROR_UNKNOWN_ENCODING,
     xml.parsers.expat.errors.XML_ERROR_INCORRECT_ENCODING)}
 
 
 def first_mistake(document: bytes) -> int:
-    """The number by which Python's expat names the first mistake in a document that is not XML."""
+    """Returns expat's number for the first mistake in a document, or 0 if the document is XML."""
     parser = xml.parsers.expat.ParserCreate()
     try:
         parser.Parse(document, True)
@@ -1112,11 +1021,10 @@ def first_mistake(document: bytes) -> int:
 
 
 def expected_chapters(path: Path) -> list[tuple[str, tuple[str, ...], str]]:
-    """How each item of the book's spine should end as a chapter, by Python's reading of the book: the state, the
-    reasons the importer may give, and the document's name."""
+    """Returns how the import of each item of the spine must end, by Python's reading of the book. Each item has the
+    states that are right, the reasons that the importer may report, and the document's name."""
     lines = package_lines(path)
-    # The package's reading has a line for each item of the spine after the
-    # line that counts them, as count_documents() describes.
+    # count_documents() describes these lines.
     spine = [line.split(" ", 2) for line in lines[9:9 + int(lines[8].split()[1])]]
     expected = []
     read: dict[str, tuple[str, tuple[str, ...]]] = {}
@@ -1134,25 +1042,25 @@ def expected_chapters(path: Path) -> list[tuple[str, tuple[str, ...], str]]:
                     try:
                         document = archive.read(entries[name])
                         whole = reference.xml_events.expat_events(document)[0]
-                        # The importer's parser repairs the mistakes that books commonly make
-                        # (docs/xml.md, Repairs), which Python's reading does not, unless the first is one
-                        # that it does not repair.
+                        # Expat stops at the first mistake. The importer's
+                        # parser may repair it (docs/xml.md, Repairs), unless
+                        # it is in NOT_REPAIRED.
                         if whole:
                             read[name] = ("whole", ("none",))
                         elif first_mistake(document) in NOT_REPAIRED:
                             read[name] = ("cut-short or refused", ("not-XML",))
                         else:
                             read[name] = ("repaired or cut-short or refused", ("none", "not-XML"))
-                    except Exception:  # The entry cannot be read out of the ZIP file.
+                    except Exception:  # Python cannot read the entry from the ZIP file.
                         read[name] = ("cut-short or refused", ("unreadable", "no-file"))
                 expected.append((*read[name], name))
     return expected
 
 
 def pictures_in(document: bytes, base: bytes, numbers: dict[bytes, int]) -> list[int]:
-    """The pictures of a document, in document order, by Python's expat: each `img` by its `src` and each `image`
-    by its `href` with or without a prefix, as the number among the book's pictures of the file that its address
-    points to, in any case of ASCII letters (`numbers` is keyed by folded())."""
+    """Finds the pictures of a document with expat: the `src` of each `img`, and the `href` of each `image`, with or
+    without a prefix. Returns, in the order of the document, the number of each file among the book's pictures, or
+    NO_PICTURE. `numbers` has the numbers by folded() name."""
     found: list[int] = []
 
     def start(name: str, attributes: list[str]) -> None:
@@ -1179,12 +1087,18 @@ def pictures_in(document: bytes, base: bytes, numbers: dict[bytes, int]) -> list
 
 
 def cells_in(document: bytes) -> list[tuple] | None:
-    """The cells of a document's tables, in document order, by Python's expat and HTML's table layout, each as
-    (table, row, column, rowspan, colspan, header, depth). Tables are numbered as they open, and a row group ends
-    the rowspans before it. A cell's column is the first of its row that no rowspan from above holds. The function
-    follows up to four tables inside one another and rowspans over up to 64 columns, and treats a cell inside a
-    cell of its table as part of that cell. Every `td` and `th` is a cell here, whatever a sheet makes of it.
-    Returns None if the document is not XML to its end."""
+    """Finds the cells of a document's tables with expat, and places them by HTML's rules. Returns each cell as
+    (table, row, column, rowspan, colspan, header, depth), in the order of the document. Returns None if the document
+    is not XML.
+
+    The function numbers the tables in the order in which they start. A cell's
+    column is the first in its row that no rowspan from above covers, and a
+    row group ends the rowspans before it. The function applies the importer's
+    limits on nested tables and on columns with a rowspan (MOST_OPEN_TABLES
+    and MOST_TABLE_COLUMNS of reference.blocks). A cell inside another cell of
+    the same table is part of that cell. Every `td` and `th` is a cell, even
+    if a style sheet displays it as something else.
+    """
     found: list[tuple] = []
     tables: list[dict] = []
     open_names: list[str] = []
@@ -1265,17 +1179,26 @@ def cells_in(document: bytes) -> list[tuple] | None:
 
 
 def starts_problems(blocks: list[dict]) -> list[str]:
-    """The problems with where a chapter's blocks in cells say their rows and tables begin, judged by the cells
-    alone. Each block in a cell states where they begin, and no other block does. Along consecutive blocks in cells,
-    each count either goes up by one or restarts at 0; a table that restarts also restarts the row, and a run's
-    first block starts both. Two blocks of the outermost table in a run, with no table started between them, belong
-    to one table, and to one row unless a row starts between them. A block of a table's first row states no column
-    count, and a later block states how far the cells of the outermost table's first row reach, with spans
-    counted."""
+    """Checks the record that each block in a cell has of its row and its table. Returns the problems.
+
+    The record states how many blocks back the row begins, how many blocks
+    back the table begins, and a number of columns. A block outside a cell
+    must have no such record. The function checks these rules, some of them
+    against the cells that the blocks are in:
+
+      - In the first of consecutive blocks in cells, both counts are 0. In
+        each later block, a count is one more than in the previous block, or
+        0 if a row or a table begins there. A new table also begins a row.
+      - Two blocks of an outermost table are in the same table if no table
+        begins between them, and in the same row if no row does.
+      - The number of columns is 0 in the first row of a table. In a later
+        row, it is the number of columns that the first row of the outermost
+        table covers, spans included.
+    """
     problems: list[str] = []
-    first_row = 0  # How far the cells of the table's first row reach so far.
-    before = None  # The block before, if it is in a cell: its number and its two counts.
-    outer = None  # The last block of the outermost table in the run: its table, its row and its two counts.
+    first_row = 0  # The columns that the first row of the outermost table covers so far.
+    before = None  # The two counts of the previous block, if it is in a cell.
+    outer = None  # The last block of the outermost table: its table, its row, its count for the row, and its number.
     for number, block in enumerate(blocks):
         cell = block["style"].get("table", ((0, 0, 0, 0, 0, 0, 0), False))[0]
         starts = block["style"].get("starts", (None, False))[0]
@@ -1319,11 +1242,16 @@ def starts_problems(blocks: list[dict]) -> list[str]:
 
 
 def check_cells(path: Path, made: Path, chapters: list, expected: list, figures: dict) -> list[str]:
-    """The cells of each chapter imported whole, as the segment holds them. In the order of their blocks, each cell,
-    at its first block, must appear in order among the cells that a plain reading of the document finds. The cells
-    the chapter lacks are cells with no block, hidden content, and cells that a sheet turns into something else,
-    which only the cascade knows about. A chapter where something hidden, or something made into no cell, shifts
-    the tables' numbers or the columns of a row counts as not compared."""
+    """Compares the cells in the segment of each chapter that is whole with the cells that cells_in() finds, which
+    must include them in the same order.
+
+    Counts the cells that the chapter lacks. The importer writes no block for
+    an empty cell, or for a cell that a style sheet hides or displays as
+    something else. This function does not apply the sheets, so it cannot
+    distinguish those cells from cells that the importer lost. Such a cell
+    can also change the numbers of the tables and the columns after it. So
+    the function counts a chapter whose cells do not match as not compared.
+    """
     data = made.read_bytes()
     problems = []
     with zipfile.ZipFile(path) as archive:
@@ -1331,13 +1259,14 @@ def check_cells(path: Path, made: Path, chapters: list, expected: list, figures:
         for info in archive.infolist():
             entries.setdefault(entry_name(info), info)
         for number, ((state, _, _, _, _), (want, _, name)) in enumerate(zip(chapters, expected)):
-            # Python's reading of a document that the parser repaired ends at its first mistake.
+            # Skip a document that the parser repaired: expat stops at the first
+            # mistake.
             if state != "whole" or want != "whole":
                 continue
             chapter = reference.segment.read_segment(data, reference.segment.record_of(data, number))
             problems += [f"bn-bundle import: chapter {number} ({name}): {problem}"
                          for problem in starts_problems(chapter["blocks"])]
-            written: list[tuple] = []  # Each cell at its first block: a cell around a table appears again after it.
+            written: list[tuple] = []  # Each cell once, because a cell around a table has blocks before and after it.
             seen: set[tuple] = set()
             for block in chapter["blocks"]:
                 if "table" in block["style"]:
@@ -1365,18 +1294,25 @@ def check_cells(path: Path, made: Path, chapters: list, expected: list, figures:
 
 
 def svg_size(data: bytes) -> tuple[int, int] | None | str:
-    """A drawing's size in pixels as the drawing viewer computes it, here from the drawing's first element: its
-    `width` and `height`, except a percentage; where one is missing, that one from the other and the view box's
-    shape; where both are missing, the view box's size, or 300 by 150 if there is none. The arithmetic is the
-    firmware's, in 4096ths of a pixel. Returns None for an empty size or no first element, and "not compared"
-    where a length has a unit other than `px` or is not a whole number, which only the firmware's parser of SVG
-    lengths knows how to round."""
+    """Calculates the size of a drawing in pixels from its first element, in 4096ths of a pixel as the firmware
+    does.
+
+    The size is its `width` and `height`. A percentage counts as missing.
+    If one is missing, the other and the shape of the view box determine it.
+    If both are missing, the size is the view box's. Without a view box, a
+    missing width is 300 and a missing height is 150.
+
+    Returns None for an empty size or a file without an element. Returns "not
+    compared" for a length or a view box that is not in whole numbers of
+    pixels, because this function does not reproduce how the firmware rounds
+    them.
+    """
     first: dict[str, str] = {}
 
     def start(name: str, attributes: dict[str, str]) -> None:
         if not first:
             first.update(attributes)
-            first.setdefault("", "")  # So that an element with no attributes still counts as found.
+            first.setdefault("", "")  # An element without attributes must count as found.
             raise StopIteration
 
     parser = xml.parsers.expat.ParserCreate()
@@ -1427,13 +1363,14 @@ def svg_size(data: bytes) -> tuple[int, int] | None | str:
 
 
 def picture_size(data: bytes, kind: str) -> tuple[int, int] | None | str:
-    """A picture's size in pixels read a second way: a PNG's and a JPEG's from their headers, by the second
-    readings of those formats; a GIF's from its logical screen; a drawing's as svg_size() computes it."""
+    """Reads the size of a picture in pixels from the header of a PNG or a JPEG, from the logical screen of a GIF, or
+    from a drawing with svg_size(). Returns None if the file has no size."""
     if kind == "png":
         reading = reference.png.read_png(data, rows_wanted=False)
         return reading.header[:2] if reading.header and all(reading.header[:2]) else None
     if kind == "jpeg":
-        # A header that the second reading can read provides a size, whether or not the firmware draws the picture.
+        # A readable header gives a size, even if the firmware cannot draw the
+        # picture.
         reading = reference.jpeg.read_jpeg(data, rows_wanted=False)
         return reading.header[:2] if reading.header and all(reading.header[:2]) else None
     if kind == "gif":
@@ -1447,11 +1384,13 @@ def picture_size(data: bytes, kind: str) -> tuple[int, int] | None | str:
 
 
 def check_pictures(path: Path, made: Path, chapters: list, expected: list, figures: dict) -> list[str]:
-    """The pictures of each chapter imported whole, as the segment holds them (read by the second reading of a
-    segment). In their order, they must appear among the pictures that Python finds in the document, each with the
-    number that the manifest assigns to the file its address points to. The pictures the chapter lacks are hidden
-    or inside a rule, which only the cascade knows about. And each picture that the chapter's directory lists must
-    have the size that a second reading of its file finds, or no size where that reading finds none."""
+    """Compares the pictures in the segment of each chapter that is whole with the pictures that pictures_in()
+    finds, which must include them in the same order.
+
+    Counts the pictures that the chapter lacks, such as one that a style
+    sheet hides. Also compares the size of each picture in the chapter's
+    directory with picture_size().
+    """
     said = reference.bundle.book_says(path)
     numbers, picture_files = said["picture_numbers"], said["picture_files"]
     read: dict[int, tuple[int, int] | None | str] = {}
@@ -1462,7 +1401,8 @@ def check_pictures(path: Path, made: Path, chapters: list, expected: list, figur
         for info in archive.infolist():
             entries.setdefault(entry_name(info), info)
         for number, ((state, _, _, _, _), (want, _, name)) in enumerate(zip(chapters, expected)):
-            # Python's reading of a document that the parser repaired ends at its first mistake.
+            # Skip a document that the parser repaired: expat stops at the first
+            # mistake.
             if state != "whole" or want != "whole":
                 continue
             chapter = reference.segment.read_segment(data, reference.segment.record_of(data, number))
@@ -1488,7 +1428,7 @@ def check_pictures(path: Path, made: Path, chapters: list, expected: list, figur
                         file, kind = picture_files[shown]
                         try:
                             read[shown] = picture_size(archive.read(entries[file]), kind)
-                        except Exception:  # The entry cannot be read out of the ZIP file.
+                        except Exception:  # Python cannot read the entry from the ZIP file.
                             read[shown] = "not compared"
                     else:
                         read[shown] = None
@@ -1509,12 +1449,12 @@ def check_pictures(path: Path, made: Path, chapters: list, expected: list, figur
 
 
 def check_chapters(bundle: str, pages: str, walk_all: bool, path: Path, made: Path, figures: dict) -> list[str]:
-    """The book's chapters: how `bn-bundle import` reports that each document of the spine ended, compared with
-    how Python's reading of the book expects it to end; and `bn-pages walk` over the chapters, or over the first
-    short ones."""
+    """Imports every chapter into the bundle `made`, and compares how each import ends with expected_chapters().
+    Then compares their pictures and cells, and runs `bn-pages walk` over every chapter or over the first short
+    ones."""
     try:
         expected = expected_chapters(path)
-    except Exception:  # Whatever a book can do to a parser: check_package has reported it.
+    except Exception:  # A bad book can raise any exception in a parser. check_package() reports it.
         figures["chapters not compared"] = 1
         return []
     result = run(bundle, "import", str(path), str(made), "all")
@@ -1532,9 +1472,8 @@ def check_chapters(bundle: str, pages: str, walk_all: bool, path: Path, made: Pa
         return [f"bn-bundle import: {len(chapters)} chapters, and the book's spine has {len(expected)} items"]
     problems = []
     for number, ((state, reason, _, _, said_path), (want, reasons, name)) in enumerate(zip(chapters, expected)):
-        # A document that Python reads whole may still need more memory
-        # than the tool provides the parser: the tool reports that, and the
-        # script counts it.
+        # Python cannot predict that the parser runs out of memory, so the
+        # script only counts such a chapter.
         if want == "whole" and state in ("cut-short", "refused") and reason == "no-memory":
             figures["chapters short of memory"] = figures.get("chapters short of memory", 0) + 1
         elif want.startswith("repaired or ") and state == "whole" and reason == "none":
@@ -1557,8 +1496,8 @@ def check_chapters(bundle: str, pages: str, walk_all: bool, path: Path, made: Pa
     if problems:
         return problems[:4]
 
-    # The walk: over the whole book at once, or over each of the first
-    # chapters that are neither empty nor long.
+    # Walk the whole book in one run, or each of the first short chapters with
+    # text in a separate run.
     if walk_all:
         walks = [((), len(imported), sum(blocks for _, blocks, _ in imported),
                   sum(characters for _, _, characters in imported))] if imported else []
@@ -1587,10 +1526,11 @@ def check_chapters(bundle: str, pages: str, walk_all: bool, path: Path, made: Pa
 
 
 def check_bundle(tool: str, pages: str, walk_all: bool, path: Path, figures: dict) -> list[str]:
-    """The book's bundle: what `bn-bundle make` writes, read a second way and compared with the book as Python
-    reads it; and then its chapters."""
-    # The table of contents that the firmware uses, as tables_of_contents()
-    # reads it: none, a file that holds no table, or its entries.
+    """Makes the book's bundle, compares a second reading of it with Python's reading of the book, and then checks
+    its chapters."""
+    # The entries of the table of contents that the firmware uses: none if the
+    # book has no table, and None if Python cannot read it. `whole` is False if
+    # the table's file has no table in it.
     entries: list[tuple] | None = []
     whole = True
     try:
@@ -1603,7 +1543,7 @@ def check_bundle(tool: str, pages: str, walk_all: bool, path: Path, figures: dic
                 depth, document, fragment, label = summed.split(b"\t", 3)
                 entries.append((int(depth), None if document == b"-" else int(document),
                                 b"" if fragment == b"-" else fragment, label))
-    except Exception:  # Whatever a book can do to a parser: check_tables has reported it.
+    except Exception:  # A bad book can raise any exception in a parser. check_tables() reports it.
         entries = None
     with tempfile.TemporaryDirectory(prefix="bn-check-books-") as work:
         made = Path(work) / "book.bundle"
@@ -1625,9 +1565,9 @@ def check_bundle(tool: str, pages: str, walk_all: bool, path: Path, figures: dic
 
 
 def check_on_x4(tool: str, path: Path, made: Path, figures: dict) -> list[str]:
-    """Whether an X4 can open the book: `bn-bundle make` with the memory that an X4 provides, for a book whose bundle
-    the tool makes when it has as much memory as any book needs. Counts a book that is refused for lack of memory,
-    which is a limit of the device. Any other failure is a difference."""
+    """Makes the bundle again with the memory of an X4, for a book whose bundle the tool could make with more memory.
+    Counts a book that the tool refuses for lack of memory, which is a limit of the device. Reports any other
+    failure as a difference."""
     result = run(tool, "make", path, made, env=environment_with({"BN_DEVICE": "x4"}))
     if result.returncode == 0:
         figures["made on an x4"] = 1
@@ -1643,7 +1583,7 @@ def check_book(arguments: tuple[str, str, str, str, str, str, str, str, str, boo
     (zip_tool_path, xml_tool_path, epub_tool_path, css_tool_path, png_tool_path, gif_tool_path, jpeg_tool_path,
      bundle_tool_path, pages_tool_path, walk_all, name) = arguments
     path = Path(name)
-    # The script sums a number over the books, and keeps a list with one item per book.
+    # The script adds up a number over the books, and joins the lists.
     figures: dict = {}
     problems: list[str] = []
     try:
@@ -1659,20 +1599,20 @@ def check_book(arguments: tuple[str, str, str, str, str, str, str, str, str, boo
         problems += check_jpeg(jpeg_tool_path, path, figures)
         problems += check_bundle(bundle_tool_path, pages_tool_path, walk_all, path, figures)
         count_documents(path, figures)
-    except Exception as error:  # A book that the comparison itself trips over is a finding, not a crash.
+    except Exception as error:  # Report a book on which the comparison fails, and continue with the others.
         problems.append(f"the comparison failed: {error!r}")
     return name, problems, figures
 
 
 def spread(values: list[int]) -> str:
-    """The median of some figures, the value that nine in ten of them are within, and the largest."""
+    """Describes some figures by their median, the value that nine in ten do not exceed, and the largest."""
     values = sorted(values)
     return (f"{values[len(values) // 2]} at the median, {values[min(len(values) - 1, (len(values) * 9) // 10)]} for nine "
             f"in ten, {values[-1]} at the most")
 
 
 def print_css_report(totals: dict, books: int) -> None:
-    """What the style sheets lost to what the CSS reader does not read, from every book's figures."""
+    """Prints what the CSS reader skipped in the style sheets of all the books, and the sizes of their rules."""
     print(f"\nStyle sheets: {totals.get('css_rules', 0)} rules read, with {totals.get('css_declarations', 0)} "
           f"declarations; {totals.get('css_dropped', 0)} items skipped, in {books} books:")
     kinds = sorted(((count, key.split("\t")[1]) for key, count in totals.items()
@@ -1789,7 +1729,7 @@ def print_css_report(totals: dict, books: int) -> None:
 
 
 def print_document_report(totals: dict) -> None:
-    """What the documents of the spines hold, from every book's figures."""
+    """Prints how the figures vary over the documents of the spines, and which documents have the most."""
     sizes = totals.get("document bytes", [])
     print(f"\nThe documents of the spines: {len(sizes)} of them, in {len(totals.get('most bytes', []))} books:")
     if not sizes:
@@ -1802,7 +1742,8 @@ def print_document_report(totals: dict) -> None:
     print(f"  documents with a paragraph over {', '.join(str(size // 1024) for size in PARAGRAPH_SIZES[:-1])} and "
           f"{PARAGRAPH_SIZES[-1] // 1024} KB: " +
           ", ".join(str(sum(1 for largest in totals["document largest"] if largest > size)) for size in PARAGRAPH_SIZES))
-    # The report names a book once for each figure: by its own document that has the most.
+    # For each figure, the report names one document of a book: the one that has
+    # the most.
     for key, what in (("largest", "the largest paragraphs, in bytes"), ("paragraphs", "the most paragraphs in one document"),
                       ("ids", "the most ids in one document"), ("bytes", "the largest documents, in bytes")):
         print(f"  the books with {what}:")
@@ -1811,7 +1752,7 @@ def print_document_report(totals: dict) -> None:
 
 
 def check_sums(sums: Path) -> tuple[int, list[str]]:
-    """Checks the folder of a SHA256SUMS file against it. Returns how many files it lists, and what is wrong."""
+    """Checks the files in the folder of a SHA256SUMS file. Returns how many files it lists, and the problems."""
     problems = []
     listed = set()
     for line in sums.read_text(encoding="utf-8").splitlines():
@@ -1831,9 +1772,9 @@ def check_sums(sums: Path) -> tuple[int, list[str]]:
 
 
 def read_not_compared(file: Path) -> tuple[dict[Path, dict[str, int]], list[str]]:
-    """The counts that a file named NOT-COMPARED states for each book beside or below it, and what is wrong with the
-    file. A line is a count, its name (NOT_COMPARED) and the book, with spaces between them, and a line that begins
-    with # is a comment."""
+    """Reads a file named NOT-COMPARED. Returns the counts that it states for each book in its folder or below, and
+    the problems in the file. A line has a count, its name (a key of NOT_COMPARED), and the book, separated by
+    spaces. A line that begins with # is a comment."""
     stated: dict[Path, dict[str, int]] = {book.resolve(): {} for book in books_under(file.parent)}
     problems = []
     for number, line in enumerate(file.read_text(encoding="utf-8").splitlines(), start=1):
@@ -1854,7 +1795,7 @@ def read_not_compared(file: Path) -> tuple[dict[Path, dict[str, int]], list[str]
 
 
 def compare_with_stated(stated: dict[str, int], figures: dict) -> list[str]:
-    """Where a book's counts of what was not compared differ from the ones that NOT-COMPARED states."""
+    """Returns a problem for each count of a book that differs from the one that NOT-COMPARED states."""
     return [f"{figures.get(key, 0)} {name}, and NOT-COMPARED states {stated.get(name, 0)}"
             for name, key in NOT_COMPARED.items() if figures.get(key, 0) != stated.get(name, 0)]
 
@@ -1897,9 +1838,8 @@ def main() -> int:
     parser.add_argument("--jobs", type=int, default=os.cpu_count() or 2)
     parser.add_argument("places", nargs="+")
     options = parser.parse_args()
-    # The output is UTF-8, in lines that end in a line feed alone, on every system: on Windows, Python would
-    # otherwise end each line with a carriage return as well, and write what it could of the text in the "ANSI"
-    # code page.
+    # On Windows, Python would otherwise write in the "ANSI" code page, and end
+    # each line with a carriage return as well.
     sys.stdout.reconfigure(encoding="utf-8", newline="\n")
     sys.stderr.reconfigure(encoding="utf-8", newline="\n")
     tools = [find_tool(options.zip, options.tools, "zip", "bn-zip"), find_tool(options.xml, options.tools, "xml", "bn-xml"),
@@ -1953,7 +1893,7 @@ def main() -> int:
             for key, value in figures.items():
                 totals[key] = totals.get(key, [] if isinstance(value, list) else 0) + value
             counts = stated.get(Path(name).resolve())
-            # The counts of a book that has a difference may be incomplete.
+            # The counts of a book with a difference may be incomplete.
             if counts is not None and not problems:
                 problems = compare_with_stated(counts, figures)
                 as_stated += not problems

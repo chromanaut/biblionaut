@@ -1,34 +1,29 @@
 #!/usr/bin/env python3
-"""Draws a handful of pages of the books of corpus/, a page of a text written for it, and the reader's screens, as a
-device draws them, and compares them with the baseline.
+"""Draws a few pages and the reader's own screens as a device draws them, and compares them with the baseline.
 
-bn-pages --image draws each page with the book viewer's own code, and
-bn-pages screen each of the reader's screens, such as the lists of its
-menu, in fonts images that the script builds from the fonts that the build
-downloads for its tests. The script compares what bn-pages reports with what
-tests/drawn-pages/ stores for the page or the screen: a page's lines, the
-line that describes the image, with a checksum of its pixels, and every
-glyph that bn-pages places, with its position, its face and its
-character. For a screen it stores a line for each piece of text and each
-rectangle instead of the glyphs, and one for each area where a tap does
-something. A line that differs means that bn-pages draws the page
-differently. The run then reports which page differs and how, saves that
-page's image and what bn-pages printed about it in a separate folder, and
-exits with 1.
+bn-pages draws them with the firmware's own code, in fonts images that the
+script builds from the fonts that the build downloads for its tests. The
+script compares the output of bn-pages with the files in tests/drawn-pages/:
+the position of each glyph, or of each part of a screen, and a checksum of
+the pixels. It saves each page that differs, with its image, in a separate
+folder.
 
-With --rewrite, it writes the baseline instead, from what bn-pages reports.
+--rewrite writes the baseline instead.
+
+docs/drawn-pages.md lists the pages and the screens, and describes the
+baseline.
 
 usage: tools/check-drawn-pages.py [--rewrite] [--tools BUILD] [--pages BN_PAGES] [--bundle BN_BUNDLE]
                                   [--font BN_FONT] [--noto FOLDER] [--courier FOLDER] [--table TABLE]
                                   [--work DIR]
 
-BUILD is the build folder that holds the tools, the fonts and the
+BUILD is the build folder that holds the tools, the fonts, and the
 hyphenation table (default: build/host-release if it has bn-pages, or else
 build/host). The other options name each of these separately: the three
 tools; the folders where the build downloads Noto and Courier Prime for
 its tests; and the American English hyphenation table, which bn-hyphen
 generates. DIR is the folder in which the script creates the bundles, the
-fonts image and the pages; the script empties it first (default: a
+fonts images, and the pages; the script empties it first (default: a
 temporary folder, which the script keeps if a page differs).
 
 Exits with 0 if every page matches the baseline, 1 if any page differs or
@@ -53,12 +48,11 @@ REPOSITORY = Path(__file__).resolve().parent.parent
 CORPUS = REPOSITORY / "corpus"
 BASELINE = REPOSITORY / "tests" / "drawn-pages"
 REWRITE = "tools/check-drawn-pages.py --rewrite"
-# The folder in the work folder where the script keeps the pages that
-# differ.
+# The folder inside the work folder for the pages that differ.
 DIFFERING = "differing"
-# How long a tool may take, in seconds, before the script abandons the run.
+# How long a tool may run, in seconds, before the script stops the run.
 LIMIT = 300
-# The most differing lines that the script shows for a page.
+# The most lines that the script prints for a page that differs.
 MOST_SHOWN = 30
 # How many screens the script draws at once.
 AT_ONCE = 4
@@ -69,43 +63,45 @@ class Page:
     name: str  # Its file in the baseline, without .txt.
     book: str  # Its book's path under corpus/, or the name of a chapter in the baseline's folder.
     chapter: int
-    place: tuple[str, ...]  # How bn-pages reaches the page: the command and the place in the chapter.
+    place: tuple[str, ...]  # The command of bn-pages, and the place in the chapter.
     device: str
     margin: int
     justify: str
     size: int
 
 
-# The pages, each chosen for something the others have less of.
+# The pages. Each shows something that the others do not.
 PAGES = (
-    # A picture, a heading, italic, and words broken at the end of a line.
+    # A picture used as a drop cap, a heading, italic, and hyphenated words.
     Page("rackham-picture", "gutenberg/pg28885-images-3.epub", 2, ("page", "start"), "x4", 8, "ragged", 30),
-    # A drop cap beside two lines, filled from its outline; German, in
+    # A drop cap beside two lines, filled from its outline, and German text in
     # justified lines.
     Page("kafka-dropped-capital", "gutenberg/pg22367-images-3.epub", 1, ("page", "block", "16"), "x4", 8,
          "justified", 30),
-    # Centered lines, in italic.
+    # Centered lines in italic.
     Page("hamlet-persons", "standard-ebooks/william-shakespeare_hamlet.epub", 2, ("page", "start"), "x4", 8,
          "ragged", 30),
-    # A table's rows, with their cells laid out side by side.
+    # The rows of a table, with their cells side by side.
     Page("hamlet-table", "standard-ebooks/william-shakespeare_hamlet.epub", 4, ("page", "block", "40"), "x4", 8,
          "ragged", 30),
-    # Cyrillic in a heading, and a line under a link, on the X3's panel with
-    # a wider margin, in justified lines.
+    # Cyrillic in a heading, and a line under a link, on the X3 with a wider
+    # margin.
     Page("pushkin-x3", "gutenberg/pg5316-images-3.epub", 1, ("page", "start"), "x3", 24, "justified", 30),
-    # A drawing: an SVG file, larger than the drawing maker renders in memory.
+    # A drawing that is too large for the drawing maker to render in memory
+    # whole.
     Page("austen-title-page", "standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub", 0, ("page", "start"),
          "x4", 8, "ragged", 30),
-    # A chapter's last page, filled up from its end, at the smallest size.
+    # The last page of a chapter, laid out backward from the end, at the
+    # smallest size.
     Page("alice-last-page", "gutenberg/pg11-images-3.epub", 2, ("back", "end"), "x4", 8, "ragged", 22),
-    # Combining marks that Unicode composes with no letter: above, below and
-    # through letters, two on one, over two, and in italic. The books have
-    # hardly any, so this page's text was written for it.
+    # Combining marks above, below, and through letters, two on one letter, one
+    # over two letters, and in italic. The books contain few such marks, so this
+    # page has its own text.
     Page("marks", "marks.xhtml", 0, ("page", "start"), "x4", 8, "justified", 30),
 )
 
-# The files of the book that the script makes of a chapter in the baseline's
-# folder, besides the chapter.
+# The other files of the book that the script makes from a chapter in the
+# baseline's folder.
 CONTAINER = """<?xml version="1.0"?>
 <container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles>
 <rootfile full-path="book.opf" media-type="application/oebps-package+xml"/>
@@ -122,20 +118,21 @@ PACKAGE = """<?xml version="1.0" encoding="utf-8"?>
 
 @dataclass(frozen=True)
 class Screen:
-    name: str  # As bn-pages names it. Its file in the baseline is named screen-, this and the device.
+    name: str  # The name that bn-pages has for it. Its file in the baseline is screen-NAME-DEVICE.txt.
     device: str
     margin: int
     size: int
-    justify: str | None = None  # For a screen that shows the alignment that the reader chose.
+    justify: str | None = None  # The alignment, for a screen that shows it.
 
 
-# A device for each way that the reader's screens differ, with a margin. The
-# X4 and the X3 have a row of buttons below the page, so their screens have a
-# strip that says what each button does. The others have a touch panel, so
-# theirs have Back, a foot to tap, and buttons beside a slider. The Metalio
-# E-Ink 4's page is as narrow as the X4's, the A4's has rounded corners, and
-# the X3 has a margin wider than the space that the drawer leaves beside a row
-# with the others'. The A4 Lite is left out: its page is the A4's.
+# The devices on which the script draws most screens, each with a margin. They
+# cover the ways in which screens differ. The X4 and the X3 have a row of
+# buttons below the page, so a strip on the screen names what each does. The
+# others have a touch panel, so their screens have Back, a foot to tap, and
+# buttons beside a slider. The Metalio E-Ink 4's page is as narrow as the
+# X4's, and the A4's has rounded corners. The X3's margin is wider than the
+# space that the drawer leaves beside a row at the margin of the others. The
+# A4 Lite has the A4's page, so it is not here.
 DEVICES = (("x4", 8), ("x3", 24), ("t5", 8), ("a4", 8), ("metalio4", 8))
 
 
@@ -143,24 +140,25 @@ def on_each(name: str, size: int, justify: str | None = None) -> tuple[Screen, .
     return tuple(Screen(name, device, margin, size, justify) for device, margin in DEVICES)
 
 
-# The reader's screens. The first ones have every part that the drawer draws
-# but prose, in every state, on each of those devices. The others are the book
-# viewer's menu and the library, for what they have on them: a license text,
-# which is prose, on each device, and most of the others on one.
+# The reader's screens. The ones before "menu" have made-up content that shows
+# many parts of the menu drawer in several states, on each device. The others
+# are the real menu of the book viewer, and the library with its tabs.
+# docs/drawn-pages.md lists what each screen shows, and the parts that the
+# made-up screens do not show.
 SCREENS = (
-    # The first page of two, a page with every kind of row in a longer list, a
-    # list that just fills its one page, and the last page of one with a row
-    # more.
+    # The first page of two, a page with rows of several kinds in a longer list,
+    # a list that exactly fills its one page, and the last page of a list with
+    # one more row.
     *on_each("list-first", 30),
     *on_each("list-middle", 30),
     *on_each("list-full", 30),
     *on_each("list-last", 30),
     *on_each("list-group", 30),
-    # A list in groups under tabs, with a title bar and a foot; and one under
-    # tabs alone, with the last tab shown.
+    # Two lists in groups under tabs. The first has a title bar and a foot. The
+    # second has neither, and shows the last tab.
     *on_each("tabs-list", 30),
     *on_each("tabs-only", 30),
-    # Sliders, an option and a sample of text.
+    # Sliders, an option, and a sample of text.
     *on_each("controls", 30, "justified"),
     *on_each("note", 38),
     *on_each("page-chrome", 30),
@@ -177,17 +175,17 @@ SCREENS = (
     Screen("menu-lifetime", "x4", 8, 30, "ragged"),
     Screen("menu-streaks", "x3", 8, 30, "ragged"),
     Screen("menu-reset", "x4", 8, 30, "ragged"),
-    # A license text, which the menu draws as prose: its first page, in the
-    # room that each device has for its lines, and its last, which the text
-    # does not fill.
+    # A license text, which the menu draws as prose: its first page, whose lines
+    # depend on the size of the device's page, and its last, which the text does
+    # not fill.
     *on_each("menu-license", 30),
     Screen("menu-license-last", "x4", 8, 30),
     # The page at the end of a book.
     *on_each("menu-end", 30),
-    # The library, with the row of the open book, and with the mark on its tabs.
+    # The library, with the mark on the open book and with the mark on the tabs.
     *on_each("menu-books", 34),
     Screen("menu-books-tabs", "x4", 8, 34),
-    # And a card without books, and the settings beside the library.
+    # The library on a card without books, and the library's other tabs.
     *on_each("menu-no-books", 34),
     *on_each("menu-settings", 34),
     Screen("menu-library-stats", "x4", 8, 30),
@@ -195,9 +193,8 @@ SCREENS = (
     Screen("menu-light", "t5", 8, 30),
 )
 
-# The fonts image that bn-pages draws the pages in: the sizes of the
-# reader's ladder, and the faces of the fonts that the build downloads for
-# its tests, with Noto Sans as the serif's regular.
+# The preset of the fonts image for the pages: the reading sizes, and the
+# fonts that the build downloads for its tests. Noto Sans is the regular serif.
 PRESET = """sizes 22 26 30 34 38
 outlines capitals
 serif regular {noto}/NotoSans-Regular.ttf
@@ -206,10 +203,10 @@ mono regular {courier}/CourierPrime-Regular.ttf
 mono bold {courier}/CourierPrime-Bold.ttf
 """
 
-# And the one that it draws the screens in: a sans, regular, bold and italic, for a
-# screen's own text, and a serif for what a screen shows as a book's page has
-# it. The tests' fonts have no bold or italic sans and no regular serif, so
-# Courier Prime's bold and Noto Serif's italic stand in for them.
+# The preset of the fonts image for the screens: a sans for a screen's own
+# text, and a serif for text that looks as it does on a page of a book. The
+# tests' fonts include no bold or italic sans, so the preset uses Courier Prime
+# Bold and Noto Serif Italic. Noto Serif Italic is also the regular serif.
 SCREENS_PRESET = """sizes 22 26 30 34 38
 serif regular {noto}/NotoSerif-Italic.ttf
 sans regular {noto}/NotoSans-Regular.ttf
@@ -233,7 +230,7 @@ def built(given: str | None, builds: list[Path], part: str, program: bool = True
 
 
 def run(work: Path, *arguments: object) -> list[str]:
-    """Runs a tool in the work folder, and returns the lines it printed."""
+    """Runs a tool in the work folder, and returns the lines it printed. Raises Failure if the tool fails."""
     done = subprocess.run([str(argument) for argument in arguments], cwd=work, capture_output=True, timeout=LIMIT,
                           check=False)
     if done.returncode != 0:
@@ -243,7 +240,7 @@ def run(work: Path, *arguments: object) -> list[str]:
 
 
 def fetch_book(book: str, epub: Path) -> None:
-    """Copies a book of corpus/ to `epub`, or makes a book there of a chapter in the baseline's folder."""
+    """Copies a book of corpus/ to `epub`, or makes a book there from a chapter in the baseline's folder."""
     if not book.endswith(".xhtml"):
         shutil.copyfile(CORPUS / book, epub)
         return
@@ -259,7 +256,7 @@ def stem(page: Page) -> str:
 
 
 def heading(page: Page) -> str:
-    """The first line of a page's file: its book, and the arguments that bn-pages draws it with."""
+    """Returns the first line of a page's file: its book, and the arguments of bn-pages."""
     return (f"{page.book}: {page.place[0]} {page.chapter} {' '.join(page.place[1:])} --device {page.device} "
             f"--margin {page.margin} --justify {page.justify} --size {page.size}")
 
@@ -274,15 +271,15 @@ def draw_screen(tools: dict[str, Path], work: Path, screen: Screen) -> tuple[str
 
 
 def draw(tools: dict[str, Path], work: Path) -> dict[str, list[str]]:
-    """Each page's and each screen's lines, as bn-pages draws it now."""
+    """Draws every page and screen in the folder `work`. Returns the lines of each file, by its name."""
     shutil.rmtree(work, ignore_errors=True)
     work.mkdir(parents=True)
     for name, preset in (("pages", PRESET), ("screens", SCREENS_PRESET)):
         (work / f"{name}.preset").write_text(preset.format(noto=tools["noto"].as_posix(),
                                                            courier=tools["courier"].as_posix()), encoding="utf-8")
         run(work, tools["font"], "build", f"{name}.preset", "--out", f"{name}.bnfn")
-    # Each book's bundle, with the chapters that hold its pages imported,
-    # and its EPUB beside it, where bn-pages finds its pictures.
+    # Make each book's bundle, and import the chapters of its pages. bn-pages
+    # reads the pictures from the EPUB beside the bundle.
     chapters: dict[str, set[int]] = {}
     for page in PAGES:
         chapters.setdefault(page.book, set()).add(page.chapter)
@@ -309,8 +306,8 @@ def baseline_files() -> list[str]:
 
 
 def differences(expected: list[str], got: list[str]) -> list[str]:
-    """The lines that differ, as in a unified diff, but with each removed line followed by the line that replaces
-    it, so that the output shows a glyph that moved at both its old and its new position."""
+    """Returns the lines that differ, in the form of a unified diff. The line that replaces a removed line follows
+    it directly, so the old and the new position of a glyph are next to each other."""
     lines: list[str] = []
     matcher = difflib.SequenceMatcher(a=expected, b=got, autojunk=False)
     for tag, first, last, new_first, new_last in matcher.get_opcodes():
@@ -325,9 +322,9 @@ def differences(expected: list[str], got: list[str]) -> list[str]:
 
 
 def compare(drawn: dict[str, list[str]], work: Path) -> int:
-    """Compares each page with its baseline, reports how each differing page differs, and keeps those pages.
+    """Compares each page and screen with its baseline, prints the differences, and saves each that differs.
 
-    Returns 0 if no page differs.
+    Returns 0 if none differs and the baseline has no other file, and 1 otherwise.
     """
     differing = 0
     baseline = BASELINE.relative_to(REPOSITORY).as_posix()

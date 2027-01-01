@@ -32,15 +32,15 @@ using draw::Scaler;
 using draw::ScaleStatus;
 using epub::ZipStatus;
 
-// The most memory for rows that a tool provides.
+// The most memory for rows that a tool allocates (RowMemory()).
 constexpr std::uint64_t kMostRoom = 268435456;
-// How much a tool passes to a reader at a time unless told otherwise, as the
-// card's driver does.
+// The most bytes that a tool passes to a reader at a time, unless `--pieces`
+// sets another number. The firmware reads a file through a buffer of this size.
 constexpr std::size_t kPieceBytes = 4096;
 
-// A picture in a file on the computer, opened to be read as files on the card
-// are. Returns at most `piece` bytes per call, and counts the bytes it has
-// returned since it was opened.
+// A picture in a file on the computer, read through a BlockFile, as the
+// firmware reads a file on the card. Read() returns at most `piece` bytes per
+// call, and Taken() counts the bytes returned since Open().
 class FilePicture final : public PictureSource, public core::ByteSource {
  public:
   FilePicture(const std::string& path, std::size_t piece)
@@ -49,7 +49,7 @@ class FilePicture final : public PictureSource, public core::ByteSource {
   core::ByteSource* Open() noexcept override {
     file_.Close();
     taken_ = 0;
-    // OneFile opens the same file whatever path it is given.
+    // OneFile ignores the path.
     if (storage_.Start() != StorageStatus::kOk ||
         file_.Open(storage_, "/picture", core::OpenMode::kRead) != StorageStatus::kOk) {
       return nullptr;
@@ -78,7 +78,7 @@ class FilePicture final : public PictureSource, public core::ByteSource {
 // A picture in an entry of a ZIP file.
 class EntryPicture final : public PictureSource {
  public:
-  // `readable` is whether the ZIP directory describes an entry that can be read.
+  // `readable` is whether ZipArchive::Next() returned kOk for the entry.
   EntryPicture(epub::ZipEntryReader& reader, core::BlockFile& file, const epub::ZipEntry& entry, bool readable)
       : reader_(reader), file_(file), entry_(entry), opened_(readable) {}
 
@@ -87,8 +87,8 @@ class EntryPicture final : public PictureSource {
     return opened_ ? &reader_ : nullptr;
   }
 
-  // Whether the entry could be opened, and read as far as the picture's
-  // reader went.
+  // Returns whether the entry opened, and whether every read from it since then
+  // succeeded.
   bool Readable() const noexcept { return opened_ && reader_.Status() == ZipStatus::kOk; }
 
  private:
@@ -98,7 +98,8 @@ class EntryPicture final : public PictureSource {
   bool opened_;
 };
 
-// The line that a tool prints for a picture that it read, without its end.
+// Returns the line that a tool prints for a picture (PictureReport), without a
+// newline.
 std::string Line(const PictureReport& report, std::uint32_t crc) {
   std::array<char, 9> hex{};
   std::snprintf(hex.data(), hex.size(), "%08x", static_cast<unsigned>(crc));
@@ -122,7 +123,8 @@ bool WritePgm(const std::string& path, std::size_t width, std::size_t height, co
     return false;
   }
   std::fprintf(out, "P5\n%zu %zu\n255\n", width, height);
-  // With no rows there is nothing to write, and no memory to point at.
+  // pixels.data() may be null if there are no rows, and fwrite() does not
+  // accept a null pointer.
   const bool written = pixels.empty() || std::fwrite(pixels.data(), 1, pixels.size(), out) == pixels.size();
   return std::fclose(out) == 0 && written;
 }
@@ -188,8 +190,8 @@ int Book(PictureFormat& format, const std::string& path, const PictureOptions& o
     EntryPicture picture(zip.reader, zip.entries, entry, next == ZipStatus::kOk);
     PictureRows rows(false);
     const PictureReport report = format.Read(picture, options, rows);
-    // If a picture stopped where its entry could not be read further, the
-    // fault is the ZIP file's, and the tool reports the entry as unreadable.
+    // An unreadable ZIP entry is a fault of the ZIP file, not of the picture,
+    // so the tool prints "unreadable" instead of the picture's line.
     const bool readable = picture.Readable();
     if (!report.ok || !readable) {
       ++failed;
@@ -210,7 +212,7 @@ int Book(PictureFormat& format, const std::string& path, const PictureOptions& o
   return failed == 0 ? 0 : 1;
 }
 
-// Reads the length of a side to scale a picture to.
+// Parses the value of `--width` or `--height`. Returns false for 0.
 bool ParseSide(const char* text, std::uint32_t& side) noexcept {
   std::size_t value = 0;
   if (!ParseNumber(text, value) || value == 0 || value > UINT32_MAX) {
@@ -273,7 +275,7 @@ int RunPictureTool(int argc, char** argv, PictureFormat& format) {
   std::size_t pieces = kPieceBytes;
   PictureOptions options;
   std::string out;
-  // Each option is followed by its value.
+  // Every option has a value.
   for (int i = 3; i < argc; i += 2) {
     const std::string_view option = argv[i];
     const char* value = i + 1 < argc ? argv[i + 1] : nullptr;

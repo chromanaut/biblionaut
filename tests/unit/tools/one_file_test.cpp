@@ -26,7 +26,7 @@ struct FolderFixture {
   FolderFixture(const FolderFixture&) = delete;
   FolderFixture& operator=(const FolderFixture&) = delete;
 
-  // Adds to the end of a file in the folder, bypassing the storage.
+  // Appends to a file in the folder without using OneFile.
   void Append(const std::string& name, const std::string& contents) const {
     std::ofstream(folder / name, std::ios::binary | std::ios::app) << contents;
   }
@@ -47,7 +47,7 @@ TEST(OneFile, ChangesNothingWhenStartedAgain) {
   ASSERT_EQ(storage.Start(), StorageStatus::kOk);
   EXPECT_EQ(SizeOf(storage), 3U);
 
-  // Had the second start opened the file again, it would have found it longer.
+  // If the second Start() opened the file again, Size() would return 6.
   fixture.Append("book", "def");
   EXPECT_EQ(storage.Start(), StorageStatus::kOk);
   EXPECT_EQ(SizeOf(storage), 3U);
@@ -62,14 +62,12 @@ TEST(OneFile, OpensNothingUntilAStartSucceeds) {
   EXPECT_EQ(storage.Start(), StorageStatus::kNotFound);
   EXPECT_EQ(storage.Open("/book", bn::core::OpenMode::kRead), std::unexpected(StorageStatus::kFailed));
 
-  // A folder in its place is refused each time it is started, and leaves
-  // nothing open.
+  // If Start() kept the folder open, the second call would return kOk.
   ASSERT_TRUE(std::filesystem::create_directory(path));
   EXPECT_EQ(storage.Start(), StorageStatus::kNotFound);
   EXPECT_EQ(storage.Start(), StorageStatus::kNotFound);
   EXPECT_EQ(storage.Open("/book", bn::core::OpenMode::kRead), std::unexpected(StorageStatus::kFailed));
 
-  // Once there is a file, a start finds it.
   ASSERT_TRUE(std::filesystem::remove(path));
   fixture.Append("book", "abc");
   EXPECT_EQ(storage.Start(), StorageStatus::kOk);

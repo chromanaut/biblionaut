@@ -5,14 +5,14 @@
 #include <string>
 #include <string_view>
 
-// How the desktop tools print text that they did not write: a name in a ZIP
-// file, a book's title, a paragraph. Such text can hold a newline, which would
-// confuse a program that reads the output line by line.
+// Functions that escape the text of a book, such as a title or a name in its
+// ZIP file, before a desktop tool prints it. Such text can contain a newline,
+// which would confuse a program that reads the output line by line.
 
 namespace bn::tools {
 
-// Returns `text` with each byte below a space, and each backslash, written as
-// its number: \x0A.
+// Returns `text` with each byte below 0x20, and each backslash, written in
+// hexadecimal, such as \x0A.
 inline std::string Printable(std::string_view text) {
   std::string out;
   for (const char ch : text) {
@@ -28,8 +28,8 @@ inline std::string Printable(std::string_view text) {
   return out;
 }
 
-// Returns `text` with each newline, tab, carriage return and backslash written
-// as C writes it: \n, \t, \r and \\. It leaves every other byte as it is.
+// Returns `text` with each newline, tab, carriage return, and backslash written
+// as a C escape: \n, \t, \r, or \\. Every other byte stays the same.
 inline std::string Escaped(std::string_view text) {
   std::string out;
   for (const char ch : text) {

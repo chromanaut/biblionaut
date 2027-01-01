@@ -1,23 +1,22 @@
 #!/usr/bin/env python3
-"""Fails if a firmware build's ESP-IDF settings are not what its defaults say.
+"""Fails if a firmware build's ESP-IDF settings disagree with its defaults files.
 
-ESP-IDF generates a build's settings, its sdkconfig, from the defaults files
-the first time it builds in a directory, and keeps them after that. It
-ignores a change to the defaults, or another version of ESP-IDF, until
-someone deletes the file, and nothing else reports the difference. A
-firmware built with a sdkconfig kept from before the fonts partition had no
-fonts partition, and 13 KB less heap.
+ESP-IDF writes a build's settings to its sdkconfig, from the defaults files,
+the first time it builds in a directory, and keeps that file. It does not
+apply a later change to the defaults, or to the version of ESP-IDF, until
+someone deletes the file, and it does not report the difference. The
+firmware could then lack a partition, or have less heap.
 
-So the firmware's build runs this script once ESP-IDF has generated its
-settings, and stops if the script fails. Every setting that a defaults file
-names must have that file's value in sdkconfig. Where several files name a
-setting, the last one wins, as in ESP-IDF, which writes a setting given as
-`n` as `# CONFIG_X is not set` in sdkconfig. And sdkconfig must come from
-the version of ESP-IDF that is building.
+The firmware's build therefore runs this script after ESP-IDF generates the
+settings, and stops if the script fails. Every setting in a defaults file
+must have that file's value in sdkconfig. If several files have a setting,
+the last one applies, as in ESP-IDF. ESP-IDF writes the value `n` as
+`# CONFIG_X is not set`. The sdkconfig must also come from the version of
+ESP-IDF that is building.
 
 Usage: tools/check-sdkconfig.py SDKCONFIG IDF_VERSION DEFAULTS...
 
-Prints nothing if they agree. If not, prints what disagrees and exits 1.
+Prints nothing if they agree. Otherwise, prints the differences and exits 1.
 """
 
 from __future__ import annotations
@@ -31,7 +30,7 @@ NOT_SET = re.compile(r"^# (CONFIG_[A-Za-z0-9_]+) is not set$")
 
 
 def settings(path: Path) -> dict[str, str]:
-    """The settings that a file gives, with `n` for a setting that is not set."""
+    """Reads the settings in a file, with `n` for a setting that is not set."""
     found: dict[str, str] = {}
     for line in path.read_text(encoding="utf-8").splitlines():
         line = line.strip()
@@ -50,7 +49,7 @@ def main(argv: list[str]) -> int:
     version = argv[2]
     has = settings(sdkconfig)
 
-    # What the defaults request, and which file requested it last.
+    # The value of each setting in the defaults, and the last file that has it.
     wanted: dict[str, tuple[str, str]] = {}
     for name in argv[3:]:
         defaults = Path(name)

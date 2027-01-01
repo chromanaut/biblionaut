@@ -1,36 +1,33 @@
 #!/usr/bin/env python3
 """Writes the paragraphs of EPUB books to a file, for the layout check.
 
-The layout check (checks/layout_check.h) lays out the text at
-/layout/paragraphs.txt on a device's card in lines, and `bn-lines` lays out
-the same file on a computer, so that the two can be compared. This script
-builds that file from books: every document of each book's spine, in
-order, split into paragraphs as a reader would see them.
+The layout check (checks/layout_check.h) reads /layout/paragraphs.txt from a
+device's card, and lays out its text in lines. `bn-lines` lays out the same
+file on a computer, so that you can compare the two. This script makes that
+file from the documents of each book's spine, in order.
 
-It is not the importer, and nothing here matches what the firmware does
-with a book. It is a plain reading, enough to give the layout code a
-book's text in a book's proportions:
+It divides the text into paragraphs by simple rules, which are not the
+importer's. They give the layout code real text, in paragraphs of realistic
+lengths:
 
   - a paragraph is the text between the starts and ends of block elements
-    (p, div, h1 to h6, li, blockquote, td and the like);
-  - a run of white space is one space, as in a browser;
+    (p, div, h1 to h6, li, blockquote, td, and similar elements);
+  - a run of white space is one space;
   - a br is a line end inside the paragraph;
-  - text inside i, em, b, strong or cite is in the second style, between
-    two asterisks, and the script writes an asterisk in the text itself as
-    U+2217;
-  - the script leaves out head, script and style, and pictures too.
+  - text inside i, em, b, strong, or cite is in the second style;
+  - the script leaves out head, script, style, svg, and math, and pictures.
 
-The file has the form that `bn-lines` reads: UTF-8, an empty line between
-two paragraphs, a line end inside a paragraph where the paragraph breaks a
-line, and asterisks around the second style. The script writes two
-consecutive line ends inside a paragraph with a space between them, so that
-`bn-lines` does not take them for the paragraph's end.
+The file has the form that `bn-lines` reads: UTF-8, with an empty line
+between two paragraphs, and asterisks around text in the second style. The
+script writes an asterisk of the text itself as U+2217. It writes a space
+between two consecutive line ends, because an empty line would end the
+paragraph.
 
 usage: layout-text.py [--out FILE] BOOK_OR_FOLDER...
 
-The script searches a folder for files ending in .epub, at any depth, in
-order of their paths. Without --out, the text goes to standard output. The
-script reports what it found on standard error.
+In a folder, the script reads every file that ends in .epub, at any depth,
+in the order of their paths. Without --out, it writes the text to standard
+output. It prints what it found to standard error.
 """
 
 from __future__ import annotations
@@ -70,8 +67,8 @@ class Paragraphs(HTMLParser):
         text = "".join(self.pieces)
         self.pieces = []
         self.written_styled = False
-        # Drop line ends at either end, put a space between two consecutive
-        # line ends, and drop a paragraph of only spaces and asterisks.
+        # Remove line ends at either end, put a space between two consecutive
+        # line ends, and leave out a paragraph of only spaces and asterisks.
         text = text.strip("\n")
         while "\n\n" in text:
             text = text.replace("\n\n", "\n \n")
@@ -127,8 +124,9 @@ def local(tag: str) -> str:
 
 
 def documents_of(book: zipfile.ZipFile) -> list[str]:
-    """The names of the book's documents, in the order of its spine, or every
-    XHTML file in the ZIP's order if the package cannot be found or read."""
+    """Returns the names of the book's documents, in the order of its spine.
+    If the script cannot read the package, or finds no document of the spine,
+    returns every XHTML file, in the order of the ZIP file."""
     names = book.namelist()
     try:
         container = ElementTree.fromstring(book.read("META-INF/container.xml"))
@@ -151,7 +149,7 @@ def documents_of(book: zipfile.ZipFile) -> list[str]:
 
 
 def paragraphs_of(path: Path) -> tuple[list[str], int]:
-    """A book's paragraphs, and how many documents they came from."""
+    """Returns a book's paragraphs, and the number of documents that it read."""
     paragraphs: list[str] = []
     with zipfile.ZipFile(path) as book:
         documents = documents_of(book)
@@ -181,9 +179,8 @@ def main() -> int:
     parser.add_argument("--out", help="where to write the text (default: standard output)")
     arguments = parser.parse_args()
 
-    # Lines end in a line feed alone, as the file's lines do, and the output is UTF-8, as the
-    # file is. On Windows, Python would otherwise end each line of its standard output and
-    # standard error with a carriage return as well.
+    # On Windows, Python would otherwise end each line with a carriage return as
+    # well, and would not write UTF-8.
     sys.stdout.reconfigure(encoding="utf-8", newline="\n")
     sys.stderr.reconfigure(newline="\n")
     out = open(arguments.out, "w", encoding="utf-8", newline="\n") if arguments.out else sys.stdout

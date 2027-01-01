@@ -2,35 +2,32 @@
 """Cancels the unfinished runs of each open pull request that conflicts with
 main.
 
-A pull request's run tests the merge of the pull request into main as main
-was when the run started. When a push to main makes the pull request
-conflict, GitHub tells that run nothing, and the run goes on to the end, on
-the project's Mac among other runners. The pull request cannot merge until
-someone pushes to it again, and that push starts a new run, so the old run
-only holds runners. A workflow runs this script on every push to main
-(.github/workflows/conflicts.yml).
+A pull request's run tests the merge of the pull request with main. If a
+later push to main makes the pull request conflict, the run continues, and
+wastes time on the project's Mac and other runners: the pull request cannot
+merge until someone pushes to it, and that push starts a new run. A workflow
+runs this script on every push to main (.github/workflows/conflicts.yml).
 
-GitHub works out whether a pull request conflicts only when something asks,
-and answers "unknown" until it has. The script asks about every open pull
-request into main, then asks again every few seconds about each one that
-GitHub has not answered, for about two minutes, and leaves alone a pull
-request that is still unanswered then. It counts a pull request as merging
-cleanly only when GitHub made its test merge with main's newest commit: just
-after a push, GitHub can still give the answer it worked out for the older
-main. It takes an answer that a pull request conflicts as it is.
+GitHub determines whether a pull request conflicts only after a request for
+it, and returns no answer until then. So the script requests each open pull
+request into main, and repeats the request every few seconds, for about two
+minutes, until GitHub answers. It cancels nothing for a pull request without
+an answer. Just after a push, GitHub can still return the answer for the
+older main. So the script accepts that a pull request merges only if GitHub's
+test merge is with main's newest commit. It always accepts that one
+conflicts.
 
-For each pull request that conflicts, the script cancels every run that the
-pull request's newest commit started, of any workflow, that has not
-finished. GitHub refuses to cancel a run that has just finished, and the
-script reports that and goes on.
+For each pull request that conflicts, the script cancels the unfinished runs
+that the pull_request event started for its newest commit, of every
+workflow. GitHub refuses to cancel a run that has just finished. The script
+reports that, and continues.
 
 Usage: tools/stop-conflicting-runs.py [--dry-run] [--repository OWNER/NAME]
   --dry-run reports what the script would cancel, and cancels nothing.
-  --repository names the repository; by default the script takes
-  GITHUB_REPOSITORY, which GitHub's runners set, or the repository that the
-  checkout's origin names.
+  --repository names the repository. The default is GITHUB_REPOSITORY, which
+  GitHub's runners set, or else the repository of the checkout's origin.
   The script needs a token in GITHUB_TOKEN or GH_TOKEN (`gh auth token`
-  prints one); to cancel runs, the token needs permission to write actions.
+  prints one). To cancel runs, the token needs permission to write actions.
 
 It prints a line for each pull request, and exits with 1 if a request to
 GitHub fails.
@@ -51,8 +48,8 @@ from typing import Iterator, NamedTuple, Protocol
 
 ROOT = Path(__file__).resolve().parent.parent
 BASE = "main"
-ROUNDS = 20  # How many times the script asks about a pull request that GitHub has not answered,
-WAIT = 6.0  # with this many seconds between rounds: about two minutes in all.
+ROUNDS = 20  # The most requests for a pull request without an answer.
+WAIT = 6.0  # The seconds between two rounds of requests.
 
 
 class GitHubError(RuntimeError):
@@ -63,7 +60,7 @@ class Pull(NamedTuple):
     number: int
     state: str  # "open" or "closed".
     head: str  # The SHA of the pull request's newest commit.
-    mergeable: bool | None  # None while GitHub has not worked it out.
+    mergeable: bool | None  # None while GitHub has no answer.
     merge: str | None  # The SHA of GitHub's test merge of the pull request into main.
 
 
@@ -83,7 +80,7 @@ class Repository(Protocol):
 
 
 class GitHub:
-    """One repository, through GitHub's REST API."""
+    """Accesses one repository through GitHub's REST API."""
 
     def __init__(self, repository: str, token: str) -> None:
         self.base = f"https://api.github.com/repos/{repository}"
@@ -133,13 +130,13 @@ class GitHub:
         return [Run(run["id"], run["name"], run["status"] == "completed") for run in listed]
 
     def cancel(self, run: int) -> bool:
-        """Whether GitHub accepted the cancel; it refuses one for a run that has finished."""
+        """Cancels a run. Returns False if GitHub refuses, because the run has finished."""
         return self.request("POST", f"/actions/runs/{run}/cancel", refused=(409,))[0] != 409
 
 
 def answer(repository: Repository, number: int, newest: str) -> tuple[str | None, Pull]:
-    """"conflicts", "merges" or "closed"; None while GitHub has not worked it
-    out against main's newest commit."""
+    """Requests a pull request. Returns "conflicts", "merges", "closed", or
+    None while GitHub has no answer for main's newest commit."""
     pull = repository.pull(number)
     if pull.state != "open":
         return "closed", pull
@@ -153,7 +150,7 @@ def answer(repository: Repository, number: int, newest: str) -> tuple[str | None
 def stop(repository: Repository, *, dry_run: bool, rounds: int = ROUNDS, wait: float = WAIT,
          sleep=time.sleep) -> Iterator[str]:
     """Cancels the unfinished runs of each open pull request that conflicts,
-    and yields a line for each pull request as it deals with it."""
+    and yields a line about each pull request."""
     newest = repository.newest()
     waiting = sorted(repository.open_pulls())
     if not waiting:
@@ -196,7 +193,7 @@ def stop(repository: Repository, *, dry_run: bool, rounds: int = ROUNDS, wait: f
 
 
 def origin_repository() -> str | None:
-    """OWNER/NAME of the GitHub repository that the checkout's origin names."""
+    """Returns the GitHub repository of the checkout's origin, as OWNER/NAME."""
     try:
         url = subprocess.run(["git", "-C", str(ROOT), "remote", "get-url", "origin"], capture_output=True,
                              text=True, check=True).stdout.strip()

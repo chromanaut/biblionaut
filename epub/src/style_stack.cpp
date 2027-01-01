@@ -612,6 +612,19 @@ void SetText(const CssStyle& style, const TextStyle& outside, bool inLine, std::
   }
 }
 
+// What an element whose text is hidden generates in place of a quote: the
+// same change in how deeply quotations are nested, with no mark.
+StyleQuote WithoutMark(StyleQuote quote) noexcept {
+  switch (quote) {
+    case StyleQuote::kOpen:
+      return StyleQuote::kNoOpen;
+    case StyleQuote::kClose:
+      return StyleQuote::kNoClose;
+    default:
+      return quote;
+  }
+}
+
 // What a `::before` or an `::after` generates, from the `content` that the
 // cascade returned for it as `property`, or `given` where nothing declared
 // it. `inherit` counts as nothing declared.
@@ -660,13 +673,19 @@ static_assert(std::to_underlying(StyleQuote::kNoClose) <= 7);
 constexpr std::uint16_t kLineEndsAsWritten = 1U << 15U;  // StyleWhiteSpace::kLineEnds.
 
 // A level's `bits` holds the text style's bits (kTextBits) and, above them,
-// the text's transform, in two bits.
+// the text's transform, in two bits, and what hides the element's text and
+// pictures.
 constexpr unsigned kTransformShift = 8;
 constexpr std::uint16_t kTransformMask = 3U << kTransformShift;
 static_assert(kTextBits < (1U << kTransformShift) && std::to_underlying(StyleTransform::kCapitalize) <= 3);
+constexpr std::uint16_t kInvisible = 1U << 10U;    // ElementStyle::invisible.
+constexpr std::uint16_t kTransparent = 1U << 11U;  // ElementStyle::transparent.
+constexpr std::uint16_t kHiding = unsigned{kInvisible} | unsigned{kTransparent};
 
-std::uint16_t LevelBits(const TextStyle& text) noexcept {
-  return static_cast<std::uint16_t>(text.bits | (unsigned{std::to_underlying(text.transform)} << kTransformShift));
+std::uint16_t LevelBits(const ElementStyle& said) noexcept {
+  return static_cast<std::uint16_t>(said.text.bits |
+                                    (unsigned{std::to_underlying(said.text.transform)} << kTransformShift) |
+                                    (said.invisible ? kInvisible : 0U) | (said.transparent ? kTransparent : 0U));
 }
 
 StyleTransform TransformOf(std::uint16_t levelBits) noexcept {
@@ -924,12 +943,21 @@ void StyleStack::Inherit(const Level& level, ElementStyle& said) noexcept {
   said.markerFromBook = (level.flags & kMarkerFromBook) != 0;
   said.rightToLeft = (level.flags & kRightToLeft) != 0;
   said.whiteSpace = WhiteSpaceOf(level.flags);
+  said.invisible = (level.bits & kInvisible) != 0;
+  said.transparent = (level.bits & kTransparent) != 0;
   said.noQuotes = (level.flags & kNoQuotes) != 0;
 }
 
 void StyleStack::Passes(std::size_t index, ElementStyle& said) const noexcept { Inherit(At(index), said); }
 
 std::uint8_t StyleStack::Lists(std::size_t index) const noexcept { return At(index).lists; }
+
+bool StyleStack::ShowsText(std::size_t index) const noexcept {
+  const Level level = At(index);
+  return level.size != 0 && (level.bits & kHiding) == 0;
+}
+
+bool StyleStack::ShowsPictures(std::size_t index) const noexcept { return (At(index).bits & kHiding) == 0; }
 
 StyleQuote StyleStack::After(std::size_t index) const noexcept {
   // An element deeper than the stack stores generates nothing, and neither
@@ -1195,6 +1223,19 @@ void StyleStack::SetWhiteSpace(const Opening& opening, ElementStyle& said) noexc
   }
 }
 
+void StyleStack::SetHiding(const Opening& opening, ElementStyle& said) noexcept {
+  const CssStyle& style = opening.style;
+  if (style.Has(CssProperty::kVisibility)) {
+    const CssKeyword keyword = style[CssProperty::kVisibility].keyword;
+    if (keyword != CssKeyword::kInherit) {
+      said.invisible = keyword == CssKeyword::kHidden || keyword == CssKeyword::kCollapse;
+    }
+  }
+  if (!CountInherit(style, CssProperty::kOpacity) && IsLength(style, CssProperty::kOpacity)) {
+    said.transparent = said.transparent || style[CssProperty::kOpacity].number == 0;
+  }
+}
+
 void StyleStack::SetQuotes(const Opening& opening, ElementStyle& said) noexcept {
   const CssStyle& style = opening.style;
   if (opening.kept) {
@@ -1203,6 +1244,10 @@ void StyleStack::SetQuotes(const Opening& opening, ElementStyle& said) noexcept 
     said.before = GeneratedOf(style, CssProperty::kBeforeContent, quoted ? StyleQuote::kOpen : StyleQuote::kNone);
     CountInherit(style, CssProperty::kAfterContent);
     said.after = GeneratedOf(style, CssProperty::kAfterContent, quoted ? StyleQuote::kClose : StyleQuote::kNone);
+    if (!said.ShowsText()) {
+      said.before = WithoutMark(said.before);
+      said.after = WithoutMark(said.after);
+    }
   }
   if (style.Has(CssProperty::kQuotes)) {
     const CssKeyword keyword = style[CssProperty::kQuotes].keyword;
@@ -1281,6 +1326,10 @@ void StyleStack::SetBorders(const Opening& opening, ElementStyle& said) noexcept
     said.borders = static_cast<std::uint8_t>(said.borders | (shows && wide ? bit : 0U));
     said.bordersFromBook = static_cast<std::uint8_t>(said.bordersFromBook | (book ? bit : 0U));
   }
+  if (!said.ShowsPictures()) {
+    said.bordersFromBook = static_cast<std::uint8_t>(said.bordersFromBook | said.borders);
+    said.borders = 0;
+  }
 }
 
 void StyleStack::SetBox(const Opening& opening, ElementStyle& said) noexcept {
@@ -1334,7 +1383,7 @@ StyleStack::Level StyleStack::LevelOf(const Opening& opening, const ElementStyle
   const bool inList = (opening.kind.flags & kAnyList) != 0 || (opening.outside.flags & kInList) != 0;
   Level level;
   level.size = text.size;
-  level.bits = LevelBits(text);
+  level.bits = LevelBits(said);
   level.fromBook = text.fromBook;
   level.letterSpacing = text.letterSpacing;
   level.lineMultiple = said.lineHeight.multiple;
@@ -1404,6 +1453,7 @@ void StyleStack::Open(std::string_view name, const XmlAttributes& attributes, co
   SetMarker(opening, said);
   SetDirection(opening, said);
   SetWhiteSpace(opening, said);
+  SetHiding(opening, said);
   SetQuotes(opening, said);
 
   // What the elements inside it do not inherit.

@@ -18,7 +18,7 @@ The importer writes the element's text in that case, so the chapter's segment ho
 - **A word goes on across elements**, so `<i>wor</i>ld` is one word.
   The importer passes the caser all of a block's shown text, cased or not, and the quotation marks it generates ([Importing a chapter](chapter-import.md), Quotation marks).
   A word ends where a block element begins or ends, and where a line ends (`br`).
-  Text that is shown nowhere (inside `display: none`, or in a drawing) is not cased and is part of no word.
+  Text that is shown nowhere (inside `display: none`, in a drawing, or hidden in another way) is not cased and is part of no word.
 - **The importer composes the cased text** ([Composing combining marks](mark-composer.md)).
   So a letter whose uppercase is a letter followed by a mark becomes the precomposed letter where Unicode has one, as it would have if the book had written it that way.
 - **Bytes that are not UTF-8** pass through unchanged and change nothing about words.

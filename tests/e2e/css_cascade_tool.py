@@ -47,6 +47,7 @@ a > b c, a > b > c d { width: 50%; height: auto }
 q::before, q::after { content: ""; font-style: italic } blockquote, q.inner { quotes: none } .I:after { content: close-quote }
 p.first::before, i::after { content: open-quote; text-indent: 0 } q { content: none; quotes: auto }
 li:first-child > p:first-child, tr:first-child td, td:first-child { letter-spacing: 1px } blockquote p:first-child { top: 0 }
+.first { visibility: hidden } p.drop { visibility: visible } h2 { opacity: 0 } [title] { opacity: .5 }
 :first-child + p { bottom: 1px } body:first-child, html:first-child { position: relative }
 """
 
@@ -113,7 +114,9 @@ def random_sheet(rng: random.Random) -> bytes:
                                              "font: italic 1em/1.2 Foo, 'Courier New'", "font-family: Monotype Corsiva",
                                              "height: 50%", "font: italic 1em/1.5 x", "color: red",
                                              "content: open-quote", "content: no-close-quote", "content: ''",
-                                             "content: none", "content: inherit", "quotes: none", "quotes: auto"]) +
+                                             "content: none", "content: inherit", "quotes: none", "quotes: auto",
+                                             "visibility: hidden", "visibility: visible", "opacity: 0",
+                                             "opacity: 0.5"]) +
                                  (" !important" if rng.random() < 0.15 else "") for _ in range(rng.randrange(1, 5)))
         lines.append(", ".join(selectors) + " { " + declarations + " }")
     return "\n".join(lines).encode()

@@ -452,19 +452,21 @@ void DocumentBlocks::BeginBlock(bool rule) noexcept {
         }
         ElementStyle item;
         stack_.Passes(i, item);
+        // A browser draws an item's marker as part of the item's own text.
+        const StyleMarker marker = item.ShowsText() ? item.marker : StyleMarker::kNone;
         if (!record_.hasMarker) {
           record_.hasMarker = true;
-          record_.marker = item.marker;
-          record_.markerFromBook = item.markerFromBook;
+          record_.marker = marker;
+          record_.markerFromBook = item.markerFromBook || !item.ShowsText();
           record_.number = level.number;
-        } else if (item.marker != StyleMarker::kNone && record_.outerMarkers == kMostOuterMarkers) {
+        } else if (marker != StyleMarker::kNone && record_.outerMarkers == kMostOuterMarkers) {
           markersLeftOut_ += markersLeftOut_ != std::numeric_limits<std::uint32_t>::max() ? 1U : 0U;
-        } else if (item.marker != StyleMarker::kNone) {
+        } else if (marker != StyleMarker::kNone) {
           // The item's marker stands outside the item's start side, which is
           // as far out from the block's as the block elements between reach.
           BlockOuterMarker& outer = record_.outer[record_.outerMarkers];
           ++record_.outerMarkers;
-          outer.marker = item.marker;
+          outer.marker = marker;
           outer.number = level.number;
           outer.offset = lines.rightToLeft ? Minus(inner.right, level.right) : Minus(inner.left, level.left);
         }
@@ -506,8 +508,11 @@ void DocumentBlocks::BeginBlock(bool rule) noexcept {
   record_.alignFromBook = lines.alignFromBook;
   record_.rightToLeft = lines.rightToLeft;
   record_.spacesAsWritten = lines.whiteSpace == StyleWhiteSpace::kAsWritten;
-  record_.size = lines.text.size;
-  record_.sizeFromBook = lines.text.sizeFromBook;
+  // A size of zero hides the container's own text, and no size can be relative
+  // to it: the block has the size of what begins it.
+  const TextStyle text = lines.text.size != 0 ? lines.text : TextNow();
+  record_.size = text.size;
+  record_.sizeFromBook = text.sizeFromBook;
   record_.lineHeight = lines.lineHeight;
   record_.lineHeightFromBook = lines.lineHeightFromBook;
   record_.hasIndent = lines.hasIndent;
@@ -676,11 +681,13 @@ BlockChange DocumentBlocks::Open(std::string_view name, const XmlAttributes& att
       Store(index, level);
     }
     if (inDrawing) {
-      drawingDropped_ = true;
+      drawingDropped_ = drawingDropped_ || !HidesText();
       return change;
     }
-    change.begins = BeginIfNone();
-    change.lineEnds = true;
+    // A hidden `br` still ends the line that it is in. It begins no block, as
+    // hidden text begins none.
+    change.begins = !HidesText() && BeginIfNone();
+    change.lineEnds = open_;
     return change;
   }
 
@@ -691,14 +698,14 @@ BlockChange DocumentBlocks::Open(std::string_view name, const XmlAttributes& att
     if (kept) {
       Store(index, level);
     }
-    change.mayEnd = open_ && !inDrawing;
+    change.mayEnd = open_ && !inDrawing && !HidesText();
     return change;
   }
 
   // An `hr` is a block element, and a rule unless it is in a drawing.
   const bool hr = SameButForCase(name, "hr");
   const bool rule = hr && !inDrawing;
-  drawingDropped_ = drawingDropped_ || (hr && inDrawing);
+  drawingDropped_ = drawingDropped_ || (hr && inDrawing && !HidesPicture());
   const bool block = said.display != StyleDisplay::kInline || hr;
   OpenTablePart(name, attributes, index, block);
   if (block) {
@@ -807,7 +814,7 @@ BlockChange DocumentBlocks::Close() noexcept {
     return change;
   }
   if (index == drawingFrom_) {
-    if (drawingDropped_ || !drawingPictured_) {
+    if (drawingDropped_ || (!drawingPictured_ && stack_.ShowsPictures(index))) {
       drawingsLeftOut_ += drawingsLeftOut_ != std::numeric_limits<std::uint32_t>::max() ? 1U : 0U;
     }
     drawingFrom_ = kNone;
@@ -825,10 +832,10 @@ BlockChange DocumentBlocks::Close() noexcept {
       }
       if ((level.flags & kAwaitsItem) != 0 && !rule && drawingFrom_ == kNone) {
         // An item with nothing in it: a block of one empty line, which shows
-        // the item's marker unless that is none.
+        // the item's marker unless that is none or the item is hidden.
         ElementStyle item;
         stack_.Passes(index, item);
-        if (item.marker != StyleMarker::kNone) {
+        if (item.marker != StyleMarker::kNone && item.ShowsText()) {
           BeginBlock(false);
           open_ = false;
           floatOpen_ = false;
@@ -891,7 +898,7 @@ BlockChange DocumentBlocks::Close() noexcept {
 BlockChange DocumentBlocks::Text(std::string_view text) noexcept {
   BlockChange change;
   work_ = 0;
-  if (hiddenFrom_ != kNone) {
+  if (hiddenFrom_ != kNone || HidesText()) {
     return change;
   }
   bool blank = true;
@@ -927,7 +934,7 @@ bool IsDrawing(std::string_view name) noexcept {
 BlockChange DocumentBlocks::Picture() noexcept {
   BlockChange change;
   work_ = 0;
-  if (hiddenFrom_ == kNone) {
+  if (hiddenFrom_ == kNone && !HidesPicture()) {
     change.begins = BeginIfNone();
     change.shown = true;
     drawingPictured_ = drawingPictured_ || drawingFrom_ != kNone;

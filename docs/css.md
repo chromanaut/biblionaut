@@ -26,7 +26,7 @@ It does not decide which rules apply to which element; the cascade does that ([T
   Each attribute test counts toward specificity as a class does.
   A selector may contain up to 8 attribute tests.
   The selectors of real books contain fewer.
-- **Properties**: `CssReader` handles `font-style`, `font-weight`, `font-variant`, `font-variant-numeric`, `font-family`, `font-size`, `line-height`, `text-align`, `text-indent`, `text-decoration`, `vertical-align`, the four sides of `margin` and of `padding`, `display`, `float`, `width`, `height`, `content`, `quotes`, `white-space`, `text-transform`, `letter-spacing`, `position`, `top`, `bottom`, and `left`.
+- **Properties**: `CssReader` handles `font-style`, `font-weight`, `font-variant`, `font-variant-numeric`, `font-family`, `font-size`, `line-height`, `text-align`, `text-indent`, `text-decoration`, `vertical-align`, the four sides of `margin` and of `padding`, `display`, `float`, `width`, `height`, `content`, `quotes`, `white-space`, `text-transform`, `letter-spacing`, `visibility`, `opacity`, `position`, `top`, `bottom`, and `left`.
   That last property lets the style stack recognize [text positioned far off the page](element-styles.md).
   It also handles page breaks (`break-before`, `break-after`, and `break-inside`), and treats each `page-break-*` property as the matching `break-*` property.
   It handles the list item marker (`list-style-type`): none, a disc, a circle, a square, decimal numbers with or without a leading zero on the first nine, or letters or Roman numerals in lowercase or uppercase.
@@ -44,6 +44,9 @@ It does not decide which rules apply to which element; the cascade does that ([T
   It handles `text-transform` as `none`, `capitalize`, `uppercase`, or `lowercase`.
   It drops `full-width`, `full-size-kana`, and `math-auto`, which change the width or the form of characters rather than their case, and any value of more than one keyword.
   It handles `letter-spacing` as a length, which may be negative, or `normal`, and drops a percentage, which CSS Text 4 added.
+  It handles `visibility` as `visible`, `hidden`, or `collapse`.
+  It reports an `opacity` as 0 where the number or the percentage is 0 or less, and as 1 for any other, because only an opacity of zero hides text ([Computed element styles](element-styles.md)).
+  It reads that number in scientific notation too, and looks only for a digit that is not zero, so no number is too small or too large for it.
   It does not handle `word-spacing`.
   It drops any other property, and any value that it does not understand.
   It reports `!important` to the handler with the declaration.

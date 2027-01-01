@@ -30,6 +30,13 @@
 //     directly inside a `div`, an `li` or a `td` is a block. Text beside blocks
 //     in one element makes one block before them and another after them. An
 //     empty element makes no block.
+//   - Text that the book hides (ElementStyle::ShowsText()) begins no block and
+//     is part of none, white space included, and neither is a hidden picture
+//     (ElementStyle::ShowsPictures()). The element around it still ends blocks,
+//     has its margins, its padding, its height and its page breaks, takes its
+//     number in its list and has its place in its table, as an element with
+//     nothing in it does. A hidden item's marker is none, and a hidden `hr` is a
+//     rule with no line. Elements inside a hidden element can be shown.
 //   - A block's kind comes from the nearest enclosing element that names one. A
 //     block inside `h1` to `h6` is a heading, with its level. The first block
 //     that begins inside an item of a list, however deeply nested, is a list
@@ -63,12 +70,15 @@
 //     that counts down from a count it does not have numbers its items as a
 //     list that is not reversed does, and ListsLeftOut() counts it.
 //   - `br` ends a line of the open block. When no block is open, a `br` begins
-//     one, which produces the empty line that books mean by it.
+//     one, which produces the empty line that books mean by it, unless the `br`
+//     is hidden.
 //   - `wbr` is a place where a line of the open block may end. It begins no
-//     block.
+//     block, and a hidden one is nothing.
 //   - A block's lines (their alignment, their size, the spacing between them,
 //     the first line's indent, their direction and their white space) follow
-//     the nearest enclosing block element.
+//     the nearest enclosing block element. Where that element's text size is
+//     zero, which hides its own text, the block has the size of the text or the
+//     picture that begins it, because the sizes of its text are relative to it.
 //   - Each side of a block has the sum of the margins and the paddings of every
 //     block element that contains it.
 //   - The space above a block is the largest of the margins that meet there,
@@ -132,7 +142,8 @@
 //     text, its line ends and its rules are not, as they are part of the
 //     drawing. The elements inside it still end and begin blocks as their
 //     display says. DrawingsLeftOut() counts each drawing that has text, a
-//     line end or a rule inside it, or no picture.
+//     line end or a rule inside it, or no picture, except for what the book
+//     hides.
 //   - A block that begins inside a note is a note's text, and its record says
 //     so. A note is an element that the book marks as one: its prefixed `type`
 //     (`epub:type`) has the word `footnote`, `endnote` or `rearnote`, or its
@@ -289,8 +300,8 @@ struct BlockChange {
   // met since the last block can be part of the next.
   bool boundary = false;
   // For text and a picture: whether it is part of the open block. False for
-  // anything inside a hidden element (`display: none`), and for white space
-  // where no block is open.
+  // anything inside an element of `display: none`, for text and pictures that
+  // the book hides in another way, and for white space where no block is open.
   bool shown = false;
 };
 
@@ -365,11 +376,12 @@ class DocumentBlocks final {
   bool HasBlock() const noexcept { return open_; }
   const BlockRecord& Record() const noexcept { return record_; }
   // The style of text at the document's current position; what becomes of
-  // its white space; and whether text there is shown nowhere, inside a
-  // hidden element or a drawing.
+  // its white space; and whether text there is shown nowhere: inside a
+  // drawing or an element of `display: none`, or where the book hides it in
+  // another way.
   TextStyle TextNow() const noexcept;
   StyleWhiteSpace WhiteSpaceNow() const noexcept;
-  bool InNothing() const noexcept { return hiddenFrom_ != kNone || drawingFrom_ != kNone; }
+  bool InNothing() const noexcept { return hiddenFrom_ != kNone || drawingFrom_ != kNone || HidesText(); }
 
   // The StyleStack that it walks through the document with: for the languages'
   // tags, and for what it could not accept as written.
@@ -433,6 +445,12 @@ class DocumentBlocks final {
   void OpenTablePart(std::string_view name, const XmlAttributes& attributes, std::size_t index, bool block) noexcept;
   void CloseTablePart(std::size_t index) noexcept;
   void BeginRow(OpenTable& table) noexcept;
+
+  // Whether the book hides text at the document's current position, or a
+  // picture that is the innermost open element, in a way other than
+  // `display: none`.
+  bool HidesText() const noexcept { return stack_.Depth() != 0 && !stack_.ShowsText(stack_.Depth() - 1); }
+  bool HidesPicture() const noexcept { return stack_.Depth() != 0 && !stack_.ShowsPictures(stack_.Depth() - 1); }
 
   static std::span<std::uint8_t> ForStyles(std::span<std::uint8_t> memory) noexcept;
   Level Load(std::size_t index) const noexcept;

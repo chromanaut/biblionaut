@@ -2123,7 +2123,8 @@ TEST(ChapterImport, RecordsWhatTheBookStatesEvenWhereItChangesNothing) {
   ASSERT_EQ(f.Import(Page("<p>Lines as the reader has them</p><p class='n'>Lines the book calls normal</p>"
                           "<h2>Kept with what follows</h2><h2 class='loose'>Let go by the book</h2><p>Text</p>"
                           "<p class='same'>The reader's own size, said by the book</p>"
-                          "<p class='keep'>Kept with the next by the book</p><p class='nothing'>No size at all</p>"),
+                          "<p class='keep'>Kept with the next by the book</p>"
+                          "<p class='nothing'>No size at all: <img alt='a'/> <img alt='b'/></p>"),
                      ".n { line-height: normal } .loose { page-break-after: auto } .same { font-size: 100% }"
                      ".keep { page-break-after: avoid } .nothing { font-size: 0 }"),
             ImportStatus::kOk);
@@ -2138,10 +2139,11 @@ TEST(ChapterImport, RecordsWhatTheBookStatesEvenWhereItChangesNothing) {
   // heading, which keeps with the next by itself, does not.
   EXPECT_EQ(f.blocks[6].style.breaking, bn::epub::kBreakKeepWithNext);
   EXPECT_TRUE(Has(f.blocks[6].style.fromBook, bn::epub::kBlockBreaking));
-  // The block's size is zero, so no size of its text can be expressed as a
-  // fraction of it, and the importer writes the text as plain text.
+  // A block of size zero has only pictures, since that size hides its text. No
+  // size can be expressed as a fraction of it, so the importer writes what is
+  // in the block without a style.
   EXPECT_EQ(f.blocks[7].style.size, 0);
-  EXPECT_EQ(f.blocks[7].items, "No size at all");
+  EXPECT_EQ(f.blocks[7].items, "[a][b]");
   // The book's "normal" is the reader's own distance, marked as the book's.
   EXPECT_FALSE(Has(f.blocks[0].style.has, bn::epub::kBlockLineHeight));
   EXPECT_TRUE(Has(f.blocks[1].style.has, bn::epub::kBlockLineHeight));
@@ -2667,6 +2669,113 @@ TEST(ChapterImport, WritesNothingThatIsNotShown) {
   // written inside content that is not shown.
   EXPECT_EQ(f.Texts(), Strings({"Before after.", "{0/0/3/0/1000}shown"}));
   EXPECT_EQ(f.chapter.characters, 18U);
+}
+
+// The ways in which a style hides an element's text and leaves the element in
+// the document.
+constexpr std::array<std::string_view, 4> kHidingStyles = {"visibility: hidden", "visibility: collapse", "opacity: 0",
+                                                           "font-size: 0"};
+
+TEST(ChapterImport, WritesNoTextThatTheBooksStylesHide) {
+  for (const std::string_view hiding : kHidingStyles) {
+    ImportFixture f;
+    // A page's number inside a sentence, as a book marks the pages of its
+    // printed edition; a paragraph; and text inside elements of its own.
+    ASSERT_EQ(f.Import(Page("<p>It was <span class='gone' id='page12'>12</span>late, and the la<span "
+                            "class='gone'>13</span>mp was lit.</p><p class='gone'>The end</p>"
+                            "<div class='gone'>A <b>b</b><p>c <i>d</i></p>e</div><p>After.</p>"),
+                       ".gone { " + std::string(hiding) + " }"),
+              ImportStatus::kOk)
+        << hiding;
+    EXPECT_EQ(f.Texts(), Strings({"It was late, and the lamp was lit.", "After."})) << hiding;
+    EXPECT_EQ(f.chapter.characters, 40U) << hiding;
+    EXPECT_EQ(f.chapter.leftOut, 0U) << hiding;
+  }
+}
+
+TEST(ChapterImport, CasesAndSpacesTextAsIfNoHiddenTextWereBesideIt) {
+  for (const std::string_view hiding : kHidingStyles) {
+    ImportFixture f;
+    // A letter after a hidden one begins its word, and white space that is
+    // preserved but hidden is not at the start of the text after it.
+    ASSERT_EQ(
+        f.Import(Page("<p class='c'><i class='gone'>x</i>one t<i class='gone'>x</i>wo</p>"
+                      "<p><span class='gone pre'>  </span>Three</p>"),
+                 ".c { text-transform: capitalize } .pre { white-space: pre } .gone { " + std::string(hiding) + " }"),
+        ImportStatus::kOk)
+        << hiding;
+    EXPECT_EQ(f.Texts(), Strings({"One Two", "Three"})) << hiding;
+  }
+}
+
+TEST(ChapterImport, KeepsEveryIdOfHiddenTextWhereItStands) {
+  // The table of contents, the list of pages and the book's links lead to
+  // these ids, whether the text at them is shown or not.
+  for (const std::string_view hiding : kHidingStyles) {
+    ImportFixture f;
+    ASSERT_EQ(f.Import(Page("<p id='first'>One <span class='gone' id='page1'>1</span>two</p>"
+                            "<h2 class='gone' id='chapter'>Two <i id='inside'>2</i></h2><p>Three</p>"
+                            "<p><a class='gone' id='page2'>2</a>Four</p><p class='gone' id='last'>End</p>"),
+                       ".gone { " + std::string(hiding) + " }"),
+              ImportStatus::kOk)
+        << hiding;
+    EXPECT_EQ(f.Texts(), Strings({"One two", "Three", "Four"})) << hiding;
+    EXPECT_EQ(f.anchors, Strings({"first 0 0", "page1 0 3", "chapter 1 0", "inside 1 0", "page2 2 0", "last 3 0"}))
+        << hiding;
+  }
+}
+
+TEST(ChapterImport, ShowsTextThatIsVisibleInsideAHiddenElement) {
+  ImportFixture f;
+  ASSERT_EQ(f.Import(Page("<div class='hidden'>a <b class='shown'>b</b> c<p>d</p><p class='shown'>e <i>f</i></p></div>"
+                          "<div class='clear'>g <b class='shown'>h</b></div>"),
+                     ".hidden { visibility: hidden } .shown { visibility: visible } .clear { opacity: 0 }"),
+            ImportStatus::kOk);
+  // Nothing inside an element of opacity 0 is shown, whatever it declares.
+  EXPECT_EQ(f.Texts(), Strings({"{1/0/0/0/1000}b", "e {2/0/0/0/1000}f"}));
+}
+
+TEST(ChapterImport, ShowsTextThatHasASizeOfItsOwnInsideTextOfSizeZero) {
+  ImportFixture f;
+  // A block takes its size from its first text where its container's is zero;
+  // the sizes of the text after it are relative to that.
+  ASSERT_EQ(
+      f.Import(Page("<div class='gone'>a <span class='px'>b</span> <span class='small'>c</span> d "
+                    "<em class='em'>e</em></div><p>f</p>"),
+               ".gone { font-size: 0 } .px { font-size: 20px } .small { font-size: 10px } .em { font-size: 2em }"),
+      ImportStatus::kOk);
+  EXPECT_EQ(f.Texts(), Strings({"b{0/0/0/0/500}c", "f"}));
+  EXPECT_EQ(f.blocks.at(0).style.size, 1250U);
+}
+
+TEST(ChapterImport, WritesNoPictureLinkOrQuotationMarkOfAHiddenElement) {
+  for (const std::string_view hiding : {"visibility: hidden", "opacity: 0"}) {
+    ImportFixture f;
+    const FakeChapters chapters = BookOfChapters();
+    f.chapters = &chapters;
+    ASSERT_EQ(f.Import(Page("<p>a <img class='gone' alt='b'/>c <a class='gone' href='#x'>d <img alt='e'/></a>f</p>"
+                            "<div class='gone'><img alt='g'/></div><p><q class='gone'>h</q><q>i <q class='gone'>j <q "
+                            "class='shown'>k</q></q></q></p>"),
+                       ".gone { " + std::string(hiding) + " } .shown { visibility: visible }"),
+              ImportStatus::kOk)
+        << hiding;
+    // A hidden quotation writes no marks, and counts toward how deeply the
+    // quotations inside it are nested.
+    std::string quotation(kLdquo);
+    quotation.append("i ");
+    if (hiding != "opacity: 0") {
+      quotation.append(kLsquo).append("k").append(kRsquo);
+    }
+    quotation.append(kRdquo);
+    EXPECT_EQ(f.Texts(), Strings({"a c f", quotation})) << hiding;
+    EXPECT_EQ(f.importer.LinksWritten(), 0U) << hiding;
+    EXPECT_EQ(f.importer.PicturesWritten(), 0U) << hiding;
+  }
+  // A browser draws a picture inside text of size zero, and so does the
+  // reader: a book removes the gaps between its pictures this way.
+  ImportFixture f;
+  ASSERT_EQ(f.Import(Page("<div style='font-size: 0'><img alt='a'/> <img alt='b'/></div>")), ImportStatus::kOk);
+  EXPECT_EQ(f.Texts(), Strings({"[a][b]"}));
 }
 
 TEST(ChapterImport, WritesNothingOfADrawingButItsPictures) {

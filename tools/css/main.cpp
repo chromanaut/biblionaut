@@ -590,6 +590,12 @@ class Styler final : public bn::epub::XmlHandler {
     } else if (said.whiteSpace == bn::epub::StyleWhiteSpace::kLineEnds) {
       lines_.Add("C line-ends-as-written");
     }
+    if (said.invisible) {
+      lines_.Add("C invisible");
+    }
+    if (said.transparent) {
+      lines_.Add("C transparent");
+    }
     constexpr std::array<const char*, 4> kSides = {"top", "right", "bottom", "left"};
     for (const bool margin : {true, false}) {
       for (std::size_t side = 0; side < kSides.size(); ++side) {

@@ -348,6 +348,16 @@ class Inside:
         self.lists = 0
         self.in_list = False
         self.no_quotes = False
+        self.invisible = False    # By `visibility`, which an element inside can set back.
+        self.transparent = False  # By an `opacity` of 0, on the element or on any around it.
+
+    def shows_pictures(self) -> bool:
+        """Whether a picture directly inside the element is shown."""
+        return not self.invisible and not self.transparent
+
+    def shows_text(self) -> bool:
+        """Whether text directly inside the element is shown, which text of size zero is not."""
+        return self.shows_pictures() and self.text.size > 0
 
 
 class Generated(str):
@@ -672,6 +682,16 @@ class Styles:
         elif now.white_space == "line ends":
             out.append("C line-ends-as-written")
 
+        # What hides its text and its pictures, besides a font size of zero.
+        asked = said.get("visibility")
+        now.invisible = outside.invisible if asked in (None, "inherit") else asked in ("hidden", "collapse")
+        now.transparent = outside.transparent or said.get("opacity") == "0"
+        self.left_out["inherits_of_own"] += 1 if said.get("opacity") == "inherit" else 0
+        if now.invisible:
+            out.append("C invisible")
+        if now.transparent:
+            out.append("C transparent")
+
         # What is not inherited: the space around it.
         now.in_list = outside.in_list or name in LISTS
         em = 0 if name in LISTS and outside.in_list else MARGIN_EM.get(name, 0)
@@ -729,6 +749,8 @@ class Styles:
             elif asked is not None:
                 width, width_book = ("3px" if asked == "initial" else asked), True
             shows = line not in ("none", "hidden") and (amount(width) or (0, ""))[0] > 0
+            if shows and not now.shows_pictures():
+                shows, line_book = False, True
             borders[which] = (shows, line_book or width_book)
             if shows or line_book or width_book:
                 out.append(f"C border-{which}" + ("" if shows else ": none") + book(line_book or width_book))
@@ -768,6 +790,8 @@ class Styles:
                     self.left_out["inherits_of_own"] += 1
                 elif asked is not None:
                     generates[which] = asked if asked in QUOTES else "none"
+                if not now.shows_text() and generates[which] in ("open-quote", "close-quote"):
+                    generates[which] = "no-" + generates[which]
                 if generates[which] != "none":
                     out.append(f"C {which}: {generates[which]}")
         now.no_quotes = outside.no_quotes
@@ -790,7 +814,11 @@ class Styles:
                         "keep_before": before == "avoid", "keep": keep,
                         "keep_from_book": keep_from_book, "keep_together": said.get("break-inside") == "avoid",
                         "letter": letter, "letter_floated": floated, "borders": borders,
-                        "before": generates["before"], "after": generates["after"], "no_quotes": now.no_quotes}
+                        "before": generates["before"], "after": generates["after"], "no_quotes": now.no_quotes,
+                        # What is shown of the text and the pictures in an element too deep to keep, as in the
+                        # deepest one that is kept.
+                        "shows_text": (now if depth < LEVELS else outside).shows_text(),
+                        "shows_pictures": (now if depth < LEVELS else outside).shows_pictures()}
         return now
 
 

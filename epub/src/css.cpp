@@ -177,6 +177,9 @@ constexpr std::array<Word, 4> kTransforms = {{{"none", CssKeyword::kNone},
                                               {"capitalize", CssKeyword::kCapitalize},
                                               {"uppercase", CssKeyword::kUppercase},
                                               {"lowercase", CssKeyword::kLowercase}}};
+// Whether an element's text and pictures are shown.
+constexpr std::array<Word, 3> kVisibilities = {
+    {{"visible", CssKeyword::kVisible}, {"hidden", CssKeyword::kHidden}, {"collapse", CssKeyword::kCollapse}}};
 // What a `::before` or `::after` generates: CssReader keeps only the
 // quotation marks, and reports an empty string as none.
 constexpr std::array<Word, 6> kContents = {{{"none", CssKeyword::kNone},
@@ -336,6 +339,43 @@ bool ParseLength(std::string_view text, Lengths may, CssValue& value) noexcept {
   return true;
 }
 
+// Reads a value of `opacity`, a number or a percentage, and sets `value` to 0
+// if it is 0 or less, and to 1 if it is more. It reads a number in scientific
+// notation too, because a tool that makes a sheet smaller can write one. It
+// looks for a digit that is not zero and computes nothing, so that no number is
+// too small or too large for it.
+bool ParseOpacity(std::string_view text, CssValue& value) noexcept {
+  std::size_t at = text.starts_with('-') || text.starts_with('+') ? 1 : 0;
+  // Moves `at` past a run of digits, and returns whether there were any.
+  bool zero = true;
+  const auto digits = [text, &at, &zero](bool exponent) {
+    const std::size_t from = at;
+    for (; at < text.size() && core::IsAsciiDigit(text[at]); ++at) {
+      zero = zero && (exponent || text[at] == '0');
+    }
+    return at != from;
+  };
+  bool number = digits(false);
+  if (at < text.size() && text[at] == '.') {
+    ++at;
+    number = digits(false);  // "1." is not a number.
+  }
+  if (number && at < text.size() && (text[at] == 'e' || text[at] == 'E')) {
+    ++at;
+    at += at < text.size() && (text[at] == '-' || text[at] == '+') ? 1 : 0;
+    number = digits(true);
+  }
+  at += at < text.size() && text[at] == '%' ? 1 : 0;
+  if (!number || at != text.size()) {
+    return false;
+  }
+  value = CssValue();
+  value.kind = CssValue::Kind::kLength;
+  value.unit = CssUnit::kNumber;
+  value.number = zero || text.front() == '-' ? 0 : 1000;
+  return true;
+}
+
 // Returns the next piece of a value, where spaces separate the pieces:
 // the spaces inside parentheses and quotes stay in their piece. Moves
 // `rest` past the piece.
@@ -399,6 +439,15 @@ class Declaring {
       return false;
     }
     sink_.Declare(property, value, important_);
+    return true;
+  }
+
+  bool Opacity(std::string_view text) const noexcept {
+    CssValue value;
+    if (!Everywhere(text, value) && !ParseOpacity(text, value)) {
+      return false;
+    }
+    sink_.Declare(CssProperty::kOpacity, value, important_);
     return true;
   }
 
@@ -911,6 +960,10 @@ void Declare(const Sink& sink, std::string_view text) noexcept {
   } else if (is("letter-spacing")) {
     understood =
         declaring.Length(CssProperty::kLetterSpacing, {.negative = true, .percent = false}, kNormalOnly, value);
+  } else if (is("visibility")) {
+    understood = declaring.Words(CssProperty::kVisibility, kVisibilities, value);
+  } else if (is("opacity")) {
+    understood = declaring.Opacity(value);
   } else if (is("content")) {
     understood = declaring.Content(value);
   } else {
@@ -1610,6 +1663,10 @@ const char* CssPropertyName(CssProperty property) noexcept {
       return "text-transform";
     case CssProperty::kLetterSpacing:
       return "letter-spacing";
+    case CssProperty::kVisibility:
+      return "visibility";
+    case CssProperty::kOpacity:
+      return "opacity";
     case CssProperty::kContent:
       return "content";
     case CssProperty::kBeforeContent:
@@ -1780,6 +1837,10 @@ const char* CssKeywordName(CssKeyword keyword) noexcept {
       return "uppercase";
     case CssKeyword::kLowercase:
       return "lowercase";
+    case CssKeyword::kVisible:
+      return "visible";
+    case CssKeyword::kCollapse:
+      return "collapse";
   }
   return "unknown";
 }

@@ -56,6 +56,7 @@ code { font-family: monospace } h2 { font-size: 2em } .u { text-decoration: unde
 .tn { text-transform: none }
 .ls { letter-spacing: 0.12em } .lsb { letter-spacing: 2px; font-size: 1.5em } .lsn { letter-spacing: normal }
 .lst { letter-spacing: -0.05em }
+.unseen { visibility: hidden } .seen { visibility: visible } .clear { opacity: 0 } .small0 { font-size: 0 } .px { font-size: 16px }
 .d { float: left } .line { display: block } .together { page-break-inside: avoid } .join { page-break-before: avoid }
 """
 
@@ -189,6 +190,18 @@ href="pics%20x/c.svg"/></svg> <svg:image svg:href="c.png"/>
 <div class="opens"><p>Open before one paragraph</p><p class="closes">and closed after another.</p></div>
 <p class="closes">Nothing to close.</p><p class="deeper"><q>Inner marks</q></p><p class="first"><q>Dropped.</q></p>
 <p><q class="gone">hidden</q><a href="#n1"><q>in a link</q></a> <br class="opens"/><img class="opens" alt="i"/></p>
+<h2>Hidden text</h2>
+<p id="unseen-1" class="unseen">Hidden <a id="unseen-2"/><a href="#one">link</a></p><p>Before<span class="unseen" id="unseen-3">
+hidden<br/></span> after<span class="clear"> clear <img src="a.png" alt="clear"/></span>, <span class="small0">12<img src="a.png"
+alt="no size"/></span> and<wbr class="unseen"/> <q class="unseen">quoted <q class="seen">inside</q></q> <q>again</q>.</p>
+<p class="tc">two wor<i class="unseen">d hidden</i>ds</p><p class="first"><i class="clear">A</i>Dropped.</p>
+<div class="small0">none <p>of this</p> <p class="px">but <i>this</i></p> <b class="px">and <u class="big">this</u></b> <img src="a.png"
+alt="alone"/></div><pre class="unseen">  held </pre><pre><i class="unseen">  not held</i>  held</pre>
+<p><span class="drop unseen">N</span><span class="drop">O</span>ne.</p><div class="drop unseen"><img src="a.png" alt="P"/></div>
+<p>No picture stood here.</p><h3><img src="a.png" alt="alone"/><i class="unseen"> beside</i></h3><p>x<br/><img src="a.png"
+alt="on its line"/><i class="clear">x</i><br/>y</p><ol><li class="unseen" id="unseen-4">One</li><li>Two</li><li id="unseen-5"><i
+class="unseen">Three</i></li><li class="unseen"><b class="seen">Four</b></li></ol><div class="unseen"><hr/><p class="spaced"/></div>
+<table><tr><td class="unseen">Hidden</td><td>Second</td></tr></table><p id="unseen-6" class="clear">Hidden again.</p>
 <h2>How text is set</h2>
 <p>Plain, <b>bold, <i>bold italic,</i></b> <span class="sc">small capitals</span>, x<sup>2</sup>, H<sub>2</sub>O,
 <span class="big">bigger</span>, <code>code</code>, <span class="u">under<b>lined</b></span>.</p>

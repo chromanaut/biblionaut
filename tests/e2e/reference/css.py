@@ -21,6 +21,7 @@ from __future__ import annotations
 import re
 import subprocess
 import zlib
+from fractions import Fraction
 
 from support import expect
 
@@ -88,6 +89,15 @@ COLOUR = re.compile(r"#(?:[0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})|(?:rg
 UNITS = {"px": ("px", 1, 1), "em": ("em", 1, 1), "rem": ("rem", 1, 1), "%": ("%", 1, 1), "pt": ("px", 4, 3),
          "pc": ("px", 16, 1), "in": ("px", 96, 1), "cm": ("px", 9600, 254), "mm": ("px", 960, 254),
          "q": ("px", 240, 254), "ex": ("em", 1, 2), "ch": ("em", 1, 2)}
+
+
+def opacity(text: str) -> str | None:
+    """An opacity as the tool writes it: 0 for a number or a percentage that is not above zero, and 1 for any other; or
+    None if `text` is neither. An exponent does not change whether a number is zero, however large it is."""
+    match = re.fullmatch(r"([+-]?)([0-9]+|[0-9]*\.[0-9]+)([eE][+-]?[0-9]+)?%?", text)
+    if not match:
+        return None
+    return "0" if match.group(1) == "-" or Fraction(match.group(2)) == 0 else "1"
 
 
 def length(text: str, *, negative: bool = False, number: bool = False, percent: bool = True) -> str | None:
@@ -216,6 +226,7 @@ WHITE_SPACES = {word: word for word in ("normal", "nowrap", "pre", "pre-wrap", "
 POSITIONS = {word: word for word in ("static", "relative", "absolute", "fixed", "sticky")}
 # How letters are cased (`text-transform`): the values that change the width of characters are not read.
 TRANSFORMS = {word: word for word in ("none", "capitalize", "uppercase", "lowercase")}
+VISIBILITIES = {word: word for word in ("visible", "hidden", "collapse")}
 FAMILY_KEYWORDS = {"serif": "serif", "ui-serif": "serif", "math": "serif", "sans-serif": "sans", "system-ui": "sans",
                    "ui-sans-serif": "sans", "monospace": "mono", "ui-monospace": "mono", "cursive": "script",
                    "fantasy": "other"}
@@ -588,6 +599,10 @@ def declare(text: str, out: list[str], known: list | None = None, faces: list[st
         understood = words("text-transform", TRANSFORMS)
     elif prop == "letter-spacing":
         understood = words("letter-spacing", {"normal": "normal"}, lambda v: length(v, negative=True, percent=False))
+    elif prop == "visibility":
+        understood = words("visibility", VISIBILITIES)
+    elif prop == "opacity":
+        understood = words("opacity", {}, opacity)
     elif prop == "content":
         # An empty string generates no more than `none` does; any other string is not read.
         if value in ('""', "''"):

@@ -95,6 +95,7 @@ For each target, the list below names the code that reads its input, and then wh
   `white-space` is one of its keywords, and those keywords, apart from `normal`, mean nothing else.
   `text-transform` is `none` or one of its keywords, and those keywords mean nothing else.
   `letter-spacing` is `normal` or a length that is not a percentage.
+  `visibility` is one of its keywords, of which `hidden` is also a border's line style and the others mean nothing else, and an `opacity` is 0 or 1.
   No declaration sets a property that only a cascade sets.
   A list of font families receives the family class of the first name in it that has one; the target finds that name by classifying each name separately.
   `CssReader`'s counts match what it reported.
@@ -124,6 +125,7 @@ For each target, the list below names the code that reads its input, and then wh
   - assigns a line height an amount of its own kind (a multiple or a length) and none of the other kind;
   - reports a first letter exactly where a rule sets something for one;
   - reports no quote for an element that is not shown or that it does not keep;
+  - hides an element by its `visibility` and its `opacity` exactly where the target's own computation does, and reports no mark for an element whose text is hidden and no line along one whose pictures are;
   - reports that an open element passes on to the elements inside it the same style that the stack reported for the element when it opened, and generates after its content the quote that the stack reported then;
   - reports the same for the document on the second walk.
 
@@ -132,14 +134,15 @@ For each target, the list below names the code that reads its input, and then wh
 
   - reports for each element what the style stack reports;
   - ends a block only where one is open and an element opens or closes, and begins one only where none is open;
-  - begins no block for white space, and always makes other text and a picture part of a block, unless they are inside an element whose display is `none`;
+  - begins no block for white space, and always makes other text and a picture part of a block, unless they are inside an element whose display is `none` or the target finds that the book hides them in another way, where they are part of none;
+  - begins no block at a hidden `br`, but ends a line of an open block there;
   - assigns each block a record of a kind that exists, assigns every heading a level from 1 to 6 and no other block a level, and assigns no marker or first letter to a horizontal rule;
   - assigns outer items' markers only to a block with a marker of its own, at most three of them, and none that is none;
   - begins and ends an empty item's block as the item closes, where no block is open, as a list item's or a heading's block with a marker that is not none;
   - ends floated text only in a block that began with it;
   - assigns a block in a table cell spans of 1 to 255 and a table depth of 1 to 4, and assigns a block outside any cell no cell information;
   - shows no text inside a drawing (an `svg`), and lets no line end or rule inside one begin a block or end a line, while it shows a picture there as anywhere else;
-  - counts as left out exactly the drawings that the target finds had text that is more than white space, a line end, or a rule in them, or no picture, where the target tells a drawing by its name itself, not through `IsDrawing()`;
+  - counts as left out exactly the drawings that the target finds had text that is more than white space, a line end, or a rule in them, or no picture, apart from what the book hides, where the target tells a drawing by its name itself, not through `IsDrawing()`;
   - marks a block as a note's text exactly where it begins inside a kept element that the target itself finds marked as a note;
   - does no more work in a call than `MostWorkFor()` allows.
 

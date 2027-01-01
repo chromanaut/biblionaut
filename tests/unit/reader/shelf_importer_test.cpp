@@ -236,6 +236,39 @@ TEST(ContentsPlaces, HasNoRowWhereTheCardCannotExtendTheFile) {
   EXPECT_EQ(fixture.storage.entries.at(fixture.shelf.BundlePath() + ".toc").data.size(), 512U);
 }
 
+TEST(ForegroundImport, OpensAMissingContentsCacheOnceAndYieldsBeforeWriting) {
+  using Step = ForegroundImport::Work;
+  Fixture fixture;
+  fixture.PutChapterWithHeading(5);
+  fixture.MakeBundle();
+  ASSERT_TRUE(fixture.Open());
+  const std::string path = fixture.shelf.BundlePath() + ".toc";
+  ForegroundImport run(fixture.shelf, fixture.importer);
+  run.BeginChapter(0, fixture.clock.NowUs());
+  ASSERT_TRUE(fixture.importer.Allocate());
+  ASSERT_EQ(fixture.Run(), Result::kLending);
+
+  // A press arrives while the card opens the cache.
+  bn::test::FakeInput input;
+  std::vector<bn::core::OpenMode> attempts;
+  fixture.storage.onOpen = [&](std::string_view name, bn::core::OpenMode mode) {
+    if (name == path) {
+      attempts.push_back(mode);
+      fixture.clock.now += 20'000;
+      input.Press(bn::core::Button::kDown, fixture.clock.NowUs());
+    }
+  };
+  ASSERT_EQ(bn::core::RunSlice({fixture.clock, UINT64_MAX, &input}, Step::kMore, [&] { return run.Step(); }),
+            Step::kMore);
+  ASSERT_EQ(attempts, std::vector{bn::core::OpenMode::kUpdateOrCreate});
+  ASSERT_TRUE(fixture.storage.entries.contains(path));
+  EXPECT_TRUE(fixture.storage.Contents(path).empty());
+  EXPECT_EQ(run.Cancel(), Step::kEnd);
+  EXPECT_EQ(run.End([] { return true; }), Step::kReady);
+  EXPECT_EQ(fixture.storage.OpenCount(), 1);
+  EXPECT_EQ(fixture.StateOf(0), ChapterState::kWhole);
+}
+
 TEST(ForegroundImport, YieldsAfterWritingAndClosingTheContentsCacheBeforeReturningTheBundle) {
   using Step = ForegroundImport::Work;
   for (const bool cancel : {false, true}) {

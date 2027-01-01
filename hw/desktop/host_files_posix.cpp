@@ -30,6 +30,8 @@ int Open(const std::string& path, OpenFor how) noexcept {
   int flags = O_RDONLY;
   if (how == OpenFor::kMaking) {
     flags = O_RDWR | O_CREAT | O_TRUNC;
+  } else if (how == OpenFor::kChangingOrMaking) {
+    flags = O_RDWR | O_CREAT;
   } else if (how == OpenFor::kChanging) {
     flags = O_RDWR;
   }

@@ -572,6 +572,20 @@ TEST(ChapterTitles, WritesNothingForTheImporterWhereNoPlaceCanBeSaved) {
   EXPECT_FALSE(book.storage.entries.contains(book.shelf.BundlePath() + ".toc"));
 }
 
+TEST(ChapterTitles, KeepsTheTitlesWhenCacheCreationFailsAndCanSaveThemLater) {
+  Book book({WithIds(3)}, EntriesFor(3));
+  ChapterTitles titles;
+  book.storage.failCreates = StorageStatus::kNoSpace;
+  book.Find(titles, 0, {}, -1, Places::kSave);
+  EXPECT_EQ(book.storage.OpenCount(), 1);
+  EXPECT_EQ(titles.EntryAt({.block = 2}), 2U);
+  EXPECT_FALSE(book.storage.entries.contains(book.shelf.BundlePath() + ".toc"));
+
+  book.storage.failCreates = StorageStatus::kOk;
+  book.Find(titles, 0, {}, -1, Places::kSave);
+  EXPECT_EQ(book.Saved(0, 2), ChapterPlace{.block = 2});
+}
+
 TEST(ChapterTitles, KeepsTheTitlesWhenTheLastCacheWriteFailsAndCanSaveThemLater) {
   Book book({WithIds(3)}, EntriesFor(3));
   ChapterTitles titles;

@@ -176,6 +176,8 @@ int Open(const std::string& path, OpenFor how) noexcept {
   int flags = _O_BINARY | _O_NOINHERIT;
   if (how == OpenFor::kMaking) {
     flags |= _O_RDWR | _O_CREAT | _O_TRUNC;
+  } else if (how == OpenFor::kChangingOrMaking) {
+    flags |= _O_RDWR | _O_CREAT;
   } else if (how == OpenFor::kChanging) {
     flags |= _O_RDWR;
   } else {

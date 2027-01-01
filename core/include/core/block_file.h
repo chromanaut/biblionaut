@@ -88,8 +88,7 @@ class BlockFile final : public ByteSource {
   }
 
   // Writes all of `src` at the position and advances it. It overwrites existing
-  // bytes, and extends the file if necessary. The file must have been opened
-  // with kCreate or kUpdate.
+  // bytes, and extends the file if necessary. Open the file for writing first.
   [[nodiscard]] bool Write(std::span<const std::uint8_t> src) noexcept;
 
   // Returns true once all written data is safely on the card.

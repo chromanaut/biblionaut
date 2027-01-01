@@ -158,15 +158,19 @@ class FakeStorage final : public core::Storage {
 
   [[nodiscard]] std::expected<core::FileHandle, core::StorageStatus> Open(std::string_view path,
                                                                           core::OpenMode mode) noexcept override {
-    const bool create = mode == core::OpenMode::kCreate;
+    if (onOpen) {
+      onOpen(path, mode);
+    }
+    const std::string name(path);
+    const auto found = entries.find(name);
+    const bool create =
+        mode == core::OpenMode::kCreate || (mode == core::OpenMode::kUpdateOrCreate && found == entries.end());
     if (const core::StorageStatus status = Check(path, create); status != core::StorageStatus::kOk) {
       return std::unexpected(status);
     }
     if (create && failCreates != core::StorageStatus::kOk) {
       return std::unexpected(failCreates);
     }
-    const std::string name(path);
-    const auto found = entries.find(name);
     if (found != entries.end() && found->second.isDirectory) {
       return std::unexpected(core::StorageStatus::kNotFound);
     }
@@ -527,6 +531,8 @@ class FakeStorage final : public core::Storage {
   int refused = 0;  // Reads, writes, and syncs refused because of an earlier failure of the same open file.
   int writes = 0;
   int syncs = 0;
+  // Includes attempts to open a missing file.
+  std::function<void(std::string_view, core::OpenMode)> onOpen;
   // Called for each read, for example to advance the test's clock.
   std::function<void(const ReadCall&)> onRead;
   std::vector<ReadCall> reads;

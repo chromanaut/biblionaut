@@ -506,6 +506,20 @@ Bytes PutFragmented() {
   return book;
 }
 
+void ResumesOnlyTheExistingFileAfterUpdateOrCreate() {
+  Begin();
+  const FileHandle saved = Opened("/d/synced", OpenMode::kUpdateOrCreate);
+  const FileHandle created = Opened("/d/new", OpenMode::kUpdateOrCreate);
+  CHECK(Reads(saved, 0, 100, kSynced));
+  CHECK(Files().Size(created) == 0U);
+  FailWrites(Fault::kRefuse, 0, 1);
+  CHECK(Put("/d/other", Pattern(4096, 7)) == StorageStatus::kFailed);
+  CHECK(Reads(saved, 0, 100, kSynced));
+  CHECK(Files().Sync(created) == StorageStatus::kFailed);
+  Files().Close(created);
+  Files().Close(saved);
+}
+
 void GoesOnWithEveryFileThatHasNothingUnsynced(Fault fault, unsigned times) {
   Begin();
   const Bytes book = PutFragmented();
@@ -651,6 +665,7 @@ void ReportsAFullCardOnlyWhereItIsFull() {
     Files().Close(file);
   }
   CHECK(status == StorageStatus::kNoSpace);
+  CHECK(OpenFile(name, OpenMode::kUpdateOrCreate, file) == StorageStatus::kNoSpace);
   CHECK(Files().Rename("/e/kept", "/d/moved") == StorageStatus::kNoSpace);
   CHECK(Files().MakeDirectory("/f") == StorageStatus::kNoSpace);
   CHECK(Get("/e/kept") == kSynced);
@@ -660,6 +675,7 @@ void ReportsAFullCardOnlyWhereItIsFull() {
   CHECK(f_chmod("0:/e/kept", AM_RDO, AM_RDO) == FR_OK);
   CHECK(OpenFile("/e/kept", OpenMode::kCreate, file) == StorageStatus::kFailed);
   CHECK(OpenFile("/e/kept", OpenMode::kUpdate, file) == StorageStatus::kFailed);
+  CHECK(OpenFile("/e/kept", OpenMode::kUpdateOrCreate, file) == StorageStatus::kFailed);
   // Removing a file makes space for the rename.
   CHECK(Files().Remove("/d/all") == StorageStatus::kOk);
   CHECK(Files().Rename("/e/kept", "/d/moved") == StorageStatus::kOk);
@@ -797,6 +813,8 @@ void RunAll() {
       always([] { OpensAFileAgainThatCloseCouldNotWrite(std::nullopt); }));
   Run("a card that finishes a write too late", always(UsesTheCardAgainOnceItHasFinishedALateWrite));
   Run("a slow card", always(WaitsForTheSlowestWriteThatACardMayTake));
+  Run("a remount after opening two files for update or creation",
+      always(ResumesOnlyTheExistingFileAfterUpdateOrCreate));
   Run("another file's data", always(ReportsTheUnsyncedDataOfAnotherFileAsLost));
   Run("a card taken out", always(LooksForAnotherCardOnceTheCardIsGone));
   for (const Fault fault : {Fault::kRefuse, Fault::kStatus}) {

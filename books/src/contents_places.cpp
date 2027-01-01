@@ -19,10 +19,8 @@ using layout::ChapterPlace;
 
 ContentsPlaces::ContentsPlaces(core::Storage& storage, const BookShelf& shelf, bool update) noexcept : update_(update) {
   const std::string path = shelf.BundlePath() + ".toc";
-  const auto status = file_.Open(storage, path, update ? core::OpenMode::kUpdate : core::OpenMode::kRead);
-  if (update && status == core::StorageStatus::kNotFound) {
-    static_cast<void>(file_.Open(storage, path, core::OpenMode::kCreate));
-  }
+  const auto mode = update ? core::OpenMode::kUpdateOrCreate : core::OpenMode::kRead;
+  static_cast<void>(file_.Open(storage, path, mode));
 }
 
 std::uint32_t ContentsPlaces::Key(const epub::Bundle& bundle, std::size_t document,

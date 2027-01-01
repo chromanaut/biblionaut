@@ -390,13 +390,8 @@ jobs:
       - name: Test
         run: ctest --preset threads
 
-  # Builds each board's firmware with no build switch, and with the book
-  # viewer, the firmware for reading books. The T5, the PaperS3, and the
-  # Metalio E-Ink 4 Plus leave their panels off unless the build also has the
-  # panel's switch. Only a build with a switch compiles the code that the
-  # switch adds, so add an entry here for each switch that CI must build.
-  # Each board except the X4 and X3 has its own build directory (tools/idf
-  # --board NAME).
+  # Each board installs the tools once. The T5, PaperS3 and Metalio E-Ink
+  # 4 Plus need their panel switch in both viewer configurations.
   firmware:
     name: Firmware build (${{ matrix.name }})
     needs: changes
@@ -404,74 +399,32 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # clang-tidy examines the portable parts in one build for each chip
-        # (ESP32-C3, ESP32-S3, and ESP32-S31), and in the two builds with jobs.
-        # In the other builds (--device-only), it examines only the device code
-        # and, in a viewer, the font code.
+        # Check the portable code once per chip, with and without workers.
+        # The other builds still check the device code and the viewer's fonts.
         include:
           - name: X4 and X3
-            options: ""
-            board: ""
+            board: xteink
             tidy: ""
-          - name: X4 and X3, book viewer
-            options: -DBN_BOOK_VIEWER=ON
-            board: ""
-            tidy: --device-only
           - name: T5
-            options: ""
             board: t5
-            tidy: ""
-          - name: T5, book viewer
-            options: -DBN_T5_PANEL=ON -DBN_BOOK_VIEWER=ON
-            board: t5
-            tidy: --device-only
-          - name: T5, book viewer with jobs
-            options: -DBN_T5_PANEL=ON -DBN_BOOK_VIEWER=ON -DBN_PICTURE_JOBS=ON -DBN_IMPORT_JOBS=ON
-            variant: jobs
-            board: t5
+            panel: -DBN_T5_PANEL=ON
             tidy: ""
           - name: PaperS3
-            options: ""
             board: papers3
-            tidy: --device-only
-          - name: PaperS3, book viewer
-            options: -DBN_PAPERS3_PANEL=ON -DBN_BOOK_VIEWER=ON
-            board: papers3
+            panel: -DBN_PAPERS3_PANEL=ON
             tidy: --device-only
           - name: Metalio E-Ink 4 Plus
-            options: ""
             board: metalio4plus
-            tidy: ""
-          - name: Metalio E-Ink 4 Plus, book viewer
-            options: -DBN_METALIO4PLUS_PANEL=ON -DBN_BOOK_VIEWER=ON
-            board: metalio4plus
-            tidy: --device-only
-          - name: Metalio E-Ink 4 Plus, book viewer with jobs
-            options: -DBN_METALIO4PLUS_PANEL=ON -DBN_BOOK_VIEWER=ON -DBN_PICTURE_JOBS=ON -DBN_IMPORT_JOBS=ON
-            variant: jobs
-            board: metalio4plus
+            panel: -DBN_METALIO4PLUS_PANEL=ON
             tidy: ""
           - name: Eegoread A4
-            options: ""
-            board: eegoreada4
-            tidy: --device-only
-          - name: Eegoread A4, book viewer
-            options: -DBN_BOOK_VIEWER=ON
             board: eegoreada4
             tidy: --device-only
           - name: Metalio E-Ink 4
-            options: ""
-            board: metalio4
-            tidy: --device-only
-          - name: Metalio E-Ink 4, book viewer
-            options: -DBN_BOOK_VIEWER=ON
             board: metalio4
             tidy: --device-only
     runs-on: ubuntu-24.04
     timeout-minutes: 60
-    env:
-      BOARD_OPTIONS: ${{ matrix.board && format('--board {0}', matrix.board) || '' }}
-      BUILD: ${{ matrix.board && format('app/firmware/build-{0}', matrix.board) || 'app/firmware/build' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -508,22 +461,8 @@ jobs:
           fi
           echo /usr/lib/llvm-18/bin >> "$GITHUB_PATH"
 
-      - name: Build
-        uses: ./.github/actions/build
-        with:
-          options: ${{ env.BOARD_OPTIONS }} ${{ matrix.options }}
-          firmware: ${{ matrix.board || 'x4' }}-${{ matrix.variant || matrix.options && 'viewer' || 'default' }}
-
-      - name: Check FatFS and the card's driver on the host
-        run: tools/check-fatfs.py "$BUILD"
-
-      - name: Check portable code for throws and reader firmware for linked font libraries
-        run: tools/check-firmware-symbols.sh "$BUILD"
-
-      # The lint job examines only the code that a host build compiles. This job
-      # runs the same version of clang-tidy on the device code, and on the
-      # portable parts as this build compiles them for the device.
       - name: Install clang-tidy
+        id: setup
         run: |
           version="$(cat tools/llvm-version)"
           sudo wget -qO /etc/apt/trusted.gpg.d/apt.llvm.org.asc https://apt.llvm.org/llvm-snapshot.gpg.key
@@ -532,32 +471,32 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y "clang-tidy-$version"
 
-      - name: clang-tidy on the firmware's sources
-        run: tools/check-firmware-tidy.py "$BUILD" ${{ matrix.tidy }}
+      - name: Build and check default firmware
+        uses: ./.github/actions/firmware
+        with:
+          board: ${{ matrix.board }}
+          variant: default
+          tidy: ${{ matrix.tidy }}
 
-      - name: Report image size
-        env:
-          NAME: ${{ matrix.name }}
-        run: |
-          read -ra board <<< "$BOARD_OPTIONS"
-          {
-            echo "### Firmware size ($NAME)"
-            echo '```'
-            tools/idf "${board[@]}" size | sed -n '/Memory Type Usage Summary/,$p'
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
+      # Once setup succeeds, try every configuration even if an earlier one
+      # failed. A failure in any of them fails the board's job.
+      - name: Build and check book viewer
+        if: "!cancelled() && steps.setup.outcome == 'success'"
+        uses: ./.github/actions/firmware
+        with:
+          board: ${{ matrix.board }}
+          variant: viewer
+          options: ${{ matrix.panel }} -DBN_BOOK_VIEWER=ON
+          tidy: --device-only
 
-      # Compares the image and its RAM with this build's limits in
-      # app/firmware/size-limits (docs/checks.md, The firmware's size). The
-      # check finds the limits by the build's switches. --require-limits fails
-      # the job if it finds none, for example after a switch's name changes.
-      - name: Size within its limits
-        run: tools/check-firmware-size.py --require-limits "$BUILD"
-
-      # Runs tools/measure-size.py with the firmware's compiler for this board.
-      # The tool's own test uses a fake compiler.
-      - name: Sizes measured with this compiler
-        run: tools/measure-size.py --build "$BUILD" layout::ChapterPager layout/src/chapter_pager.cpp
+      - name: Build and check book viewer with jobs
+        if: "!cancelled() && steps.setup.outcome == 'success' && matrix.board != 'xteink'"
+        uses: ./.github/actions/firmware
+        with:
+          board: ${{ matrix.board }}
+          variant: jobs
+          options: ${{ matrix.panel }} -DBN_BOOK_VIEWER=ON -DBN_PICTURE_JOBS=ON -DBN_IMPORT_JOBS=ON
+          tidy: ${{ matrix.tidy }}
 
       - name: Cache downloads
         if: >-

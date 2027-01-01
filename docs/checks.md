@@ -55,10 +55,10 @@ When you change a workflow:
 A new run of a pull request cancels its previous run, and so does closing or merging the pull request.
 A push to `main` waits for `main`'s run in progress, so that every run that starts there produces a result.
 
-The firmware job builds each board's firmware once without a build switch and once with the book viewer.
-For two boards, it also builds the book viewer with its jobs on the second core (`BN_PICTURE_JOBS` and `BN_IMPORT_JOBS`).
-Each build gets the four firmware checks above.
-To have CI build another switch or board, add an entry to the job's matrix and [size limits](#the-firmwares-size) for the build.
+Each board's firmware job checks the default build and the book viewer.
+Dual-core boards also build the viewer with `BN_PICTURE_JOBS` and `BN_IMPORT_JOBS`.
+Each build has its own directory and `sdkconfig`, and runs all four firmware checks.
+When adding a board to the matrix, set [size limits](#the-firmwares-size) for each build.
 
 The macOS `host-release` job and the Linux `host` job also run the [shaping check](fonts.md#multilingual-shaping-check).
 The Linux job runs it with the limits of a device without PSRAM (`BN_COMPACT_BOOK_FONTS`).
@@ -171,9 +171,11 @@ Two runs cover the code, because no single build compiles all of it.
 It also runs `tools/check-header-includes.py`, which reports the includes that a header does not use, and the headers that do not compile alone.
 To run only that script, give it an existing build: `tools/check-header-includes.py build/host`.
 
-**`tools/check-firmware-tidy.py`** examines what one firmware build compiles: the device code and, without `--device-only`, the portable parts for the device's processor.
-It names the files that it did not examine.
-If you change device code that only a build switch compiles, build that firmware and run the script on it, because CI does not build every switch.
+**`tools/check-firmware-tidy.py`** checks device and font code in each build.
+CI checks portable code once per chip, and again with both jobs on the T5 and Metalio E-Ink 4 Plus.
+Other builds use `--device-only`, which rejects unexpected definitions in portable code.
+The script lists unchecked files.
+If a switch enables code you changed and CI omits that switch, build with it and run the script.
 
 [CLAUDE.md](../CLAUDE.md#conventions) explains how to fix the common findings.
 The firmware run does not report unused includes in device code, because another board or switch can need an include that this build does not.

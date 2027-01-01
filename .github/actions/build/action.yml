@@ -40,6 +40,11 @@ runs:
             t5-*|papers3-*|eegoreada4-*|metalio4-*) group=esp32s3 ;;
             *) echo "::error::Unknown build $VARIANT"; exit 1 ;;
           esac
+          # Firmware configurations in one job restore to the same path.
+          # Move the last cache aside so the next restore starts empty.
+          if [[ $group == esp* && -d $RUNNER_TEMP/ccache-$group ]]; then
+            mv "$RUNNER_TEMP/ccache-$group" "$RUNNER_TEMP/ccache-before-$VARIANT"
+          fi
           family="ccache-v2-$RUNNER_OS-$RUNNER_ARCH-$group-"
           prefix="$family$VARIANT-"
           {

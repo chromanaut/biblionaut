@@ -174,6 +174,28 @@ def main() -> int:
         expect(ran.returncode == 0 and set(examined) == usual and "device-only" not in ran.stdout, f"without --device-only "
                f"the script does not examine a build with a definition of its own: {ran.stdout}{ran.stderr}")
 
+        # The T5 covers the portable code of the other ESP32-S3 viewers
+        # with both jobs. It does not cover a viewer with just one job.
+        cache = project.build / "CMakeCache.txt"
+        viewer = "IDF_TARGET:STRING=esp32s3\nBN_BOOK_VIEWER:BOOL=ON\nBN_PICTURE_JOBS:BOOL=ON\n"
+        jobs = ("-DBN_PICTURE_JOBS=1", "-DBN_IMPORT_JOBS=1")
+        cache.write_text(viewer, encoding="utf-8")
+        ran, examined = project.examine(options=("--device-only",), portable=jobs[:1])
+        expect(ran.returncode == 1 and not examined and "BN_PICTURE_JOBS" in ran.stderr, "a viewer with one job passed")
+        both = viewer + "BN_IMPORT_JOBS:BOOL=ON\n"
+        cache.write_text(both.replace("esp32s3", "esp32c3"), encoding="utf-8")
+        ran, examined = project.examine(options=("--device-only",), portable=jobs)
+        expect(ran.returncode == 1 and not examined and "BN_IMPORT_JOBS" in ran.stderr, "T5 coverage applied to another chip")
+        cache.write_text(both, encoding="utf-8")
+        for flags in (jobs, jobs[:1], jobs[1:]):
+            ran, examined = project.examine(options=("--device-only",), portable=flags)
+            expect(ran.returncode == 0 and set(examined) == usual - {project.compiled[0]}, f"{flags}: {ran.stdout}{ran.stderr}")
+        ran, examined = project.examine(options=("--device-only",), portable=(*jobs, "-DBN_BOARD_PAPERS3"))
+        expect(ran.returncode == 1 and not examined and "BN_BOARD_PAPERS3" in ran.stderr, "jobs hid a board definition")
+        ran, examined = project.examine(options=("--device-only",), portable=("-DBN_IMPORT_JOBS=0",))
+        expect(ran.returncode == 1 and not examined and "BN_IMPORT_JOBS" in ran.stderr, "a different value passed")
+        cache.unlink()
+
         # A file that the tool does not list must appear as not examined, even
         # if clang-tidy has a finding in another file.
         (project.main / "another_check.cpp").write_text("int two = 2;\n", encoding="utf-8")

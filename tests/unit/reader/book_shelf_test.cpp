@@ -18,14 +18,17 @@
 #include "books/card_paths.h"
 #include "books/listed_book.h"
 #include "books/reading_order.h"
+#include "books/work_policy.h"
 #include "bundle_builder.h"
 #include "clock_fakes.h"
+#include "core/input.h"
 #include "core/storage.h"
 #include "core/trace_stream.h"
 #include "epub/bundle.h"
 #include "epub/chapter_import.h"
 #include "epub/memory_budget.h"
 #include "epub/place_file.h"
+#include "input_fakes.h"
 #include "picture_books.h"
 #include "storage_fakes.h"
 #include "stream_fakes.h"
@@ -483,22 +486,45 @@ TEST(BookShelf, LimitsEachTurnEvenForSkippedEntriesAndYieldsAfterASlowRead) {
     fixture.storage.Put("/books/" + std::to_string(i) + ".txt", {1});
   }
   fixture.shelf->BeginList({.after = 1});
+  const auto turn = [&fixture] {
+    return fixture.shelf->ListTurn({fixture.clock, bn::reader::WorkPolicy::Foreground(fixture.clock.NowUs())});
+  };
   // The 17th read fails, so the first turn must end before it.
   fixture.storage.failListingAfter = 16;
-  ASSERT_FALSE(fixture.shelf->ListTurn());
+  ASSERT_FALSE(turn());
   EXPECT_EQ(fixture.storage.failListingAfter, 0);
-  EXPECT_EQ(fixture.shelf->ListTurn(), bn::core::StorageStatus::kFailed);
+  EXPECT_EQ(turn(), bn::core::StorageStatus::kFailed);
   EXPECT_EQ(fixture.storage.directoryCloses, 1);
 
   fixture.clock.step = 20'000;
   fixture.storage.failListingAfter = 2;
   fixture.shelf->BeginList({.after = 1});
-  ASSERT_FALSE(fixture.shelf->ListTurn());
+  ASSERT_FALSE(turn());
   EXPECT_EQ(fixture.storage.failListingAfter, 1);
   fixture.storage.failListingAfter = -1;
   fixture.clock.step = 10;
-  EXPECT_EQ(fixture.shelf->ListTurn(), bn::core::StorageStatus::kOk);
+  EXPECT_EQ(turn(), bn::core::StorageStatus::kOk);
   EXPECT_EQ(fixture.storage.directoryCloses, 2);
+}
+
+TEST(BookShelf, ReturnsToInputBetweenSkippedEntriesAndResumesTheSameListing) {
+  Fixture fixture;
+  fixture.storage.Put("/books/a.txt", {1});
+  fixture.storage.Put("/books/b.epub", {1});
+  fixture.shelf->BeginList({.after = 1});
+  bn::test::FakeInput input;
+  input.Press(bn::core::Button::kDown, 0);
+  fixture.storage.failListingAfter = 2;
+  ASSERT_FALSE(fixture.shelf->ListTurn({fixture.clock, UINT64_MAX, &input}));
+  EXPECT_EQ(fixture.storage.failListingAfter, 1);
+  EXPECT_EQ(fixture.storage.directoryCloses, 0);
+  bn::core::InputEvent event{};
+  ASSERT_TRUE(input.Next(event));
+  fixture.storage.failListingAfter = -1;
+  EXPECT_EQ(fixture.shelf->ListTurn({fixture.clock, UINT64_MAX, &input}), bn::core::StorageStatus::kOk);
+  ASSERT_EQ(fixture.shelf->Listed().size(), 1U);
+  EXPECT_EQ(fixture.shelf->Listed().front().name, "b.epub");
+  EXPECT_EQ(fixture.storage.directoryCloses, 1);
 }
 
 TEST(BookShelf, KeepsNamesOnlyAfterTheLastEntryAndClosesAnInterruptedListing) {

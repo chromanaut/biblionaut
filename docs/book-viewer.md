@@ -229,8 +229,9 @@ The application's loop calls `BookViewer::Tick()` once per turn.
 It never waits for a refresh.
 It waits for a second task in two cases: the [font worker](fonts.md#built-in-font-partition) has to draw glyphs, or the viewer cancels a [job](architecture.md#the-job-executor), whose current step has to end first.
 Work that the reader is waiting for has a slice of `WorkPolicy::kForegroundUs`, about 20 ms.
-Work ahead has a shorter slice, `WorkPolicy::kBackgroundUs`, about 5 ms, because a press has to wait for its end.
-[`core::RunSlice()`](architecture.md#time-budgets) also ends a foreground slice early when input arrives.
+Work ahead has a shorter slice, `WorkPolicy::kBackgroundUs`, about 5 ms.
+[`core::RunSlice()`](architecture.md#time-budgets) ends both kinds of slice early when input arrives.
+For example, a press in the opposite direction can cancel an import on the next turn.
 
 The viewer is always in one `Phase`.
 A page that the reader requests moves through these phases:

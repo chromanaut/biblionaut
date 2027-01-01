@@ -14,6 +14,7 @@
 #include "core/block_file.h"
 #include "core/clock.h"
 #include "core/trace_stream.h"
+#include "core/work_slice.h"
 #include "draw/font.h"
 #include "epub/bundle.h"
 #include "epub/place_file.h"
@@ -234,22 +235,22 @@ class PageFinder final {
   // page.
   bool CanSetAhead(std::size_t chapter) const noexcept;
   bool SettingAhead() const noexcept { return ahead_ == Ahead::kSetting; }
-  // Lays out the next page until the clock reads `until`. If the chapter ends
+  // Lays out the next page until input arrives or time runs out. If the chapter ends
   // at `from`, this only records it. CanFindNext() then returns true, unless the
   // chapter was cut short or only its start is imported.
-  void AheadStep(std::size_t chapter, layout::ChapterPlace from, std::uint64_t until) noexcept;
+  void AheadStep(std::size_t chapter, layout::ChapterPlace from, const core::Deadline& deadline) noexcept;
   // Returns whether the page shown is the last of `chapter` and
   // NextChapterStep() has work.
   bool CanFindNext(std::size_t chapter) const noexcept {
     return aheadChapter_ == chapter && (ahead_ == Ahead::kFinding || (ahead_ == Ahead::kInNext && HasOpen(chapter)));
   }
-  // Looks for the first page of the next chapter until the clock reads `until`.
+  // Looks for the first page of the next chapter until input arrives or time runs out.
   // Once the finder has the page, its lines are in Lines(), as after
   // CopyAhead(). The search closes the chapter shown when it opens the next
   // chapter. If that chapter is not imported, the finder waits for Book(). If
   // the next page is a note, or there is none, the finder leaves the search to
   // the press.
-  void NextChapterStep(std::uint64_t until) noexcept;
+  void NextChapterStep(const core::Deadline& deadline) noexcept;
   // Returns whether the page of `goal` is laid out ahead, or the finder is
   // laying it out or looking for it in the next chapter. TakeAhead() then uses
   // that work.
@@ -287,8 +288,8 @@ class PageFinder final {
   // pager must be free: the finder has copied the next page (CopyAhead()), or
   // will not lay it out in this chapter.
   bool CanSetBefore(const Goal& goal) const noexcept;
-  // Lays out the previous page until the clock reads `until`.
-  void BeforeStep(const Goal& goal, std::uint64_t until) noexcept;
+  // Lays out the previous page until input arrives or time runs out.
+  void BeforeStep(const Goal& goal, const core::Deadline& deadline) noexcept;
 
   // Returns whether CountStep() can lay out a page for the viewer to count
   // (books/page_count.h): all of `chapter` is open, and the pager is free.
@@ -301,12 +302,11 @@ class PageFinder final {
     kPage,    // The page is laid out: CountedPage() returns it.
     kFailed,  // The pager could not lay out the page.
   };
-  // Lays out the page of the open chapter that begins at `from`, until the
-  // clock reads `until`. Releases no faces, because the viewer may still draw
-  // the next page from them, and so returns kFailed if a face does not fit in
-  // the image. If the finder begins other work before kPage, the next call
-  // begins the page again.
-  Counted CountStep(layout::ChapterPlace from, std::uint64_t until) noexcept;
+  // Lays out the page at `from` until input arrives or time runs out.
+  // Keeps all faces for drawing the next page and returns kFailed if
+  // another face cannot fit. If the finder starts other work before
+  // kPage, the next call restarts layout.
+  Counted CountStep(layout::ChapterPlace from, const core::Deadline& deadline) noexcept;
   // Counting another document of the same section (books/section_pages.h),
   // which `reader` has open. Call OtherStep() only while CanCount() is true for
   // the open chapter.
@@ -322,7 +322,7 @@ class PageFinder final {
   // before you give the finder other work, unless the page is finished.
   Counted OtherStep(epub::SegmentReader& reader, const layout::ChapterHyphenators& tables,
                     std::optional<layout::ChapterPager>& pager, layout::ChapterPlace from, bool begin,
-                    std::uint64_t until) noexcept;
+                    const core::Deadline& deadline) noexcept;
 
   // The page that CountStep() laid out, after kPage and until the finder begins
   // other work.
@@ -395,7 +395,8 @@ class PageFinder final {
   // Abandons the pager's work, and forgets the pages laid out ahead. The pager
   // rejects new work while it has an unfinished page.
   void GiveUpWork() noexcept;
-  Counted LayOutCount(layout::ChapterPager& pager, layout::ChapterPlace from, bool begin, std::uint64_t until) noexcept;
+  Counted LayOutCount(layout::ChapterPager& pager, layout::ChapterPlace from, bool begin,
+                      const core::Deadline& deadline) noexcept;
   // Releases all faces if more than kKeptFaces are held.
   void KeepFewFaces() noexcept;
   // Calls KeepFewFaces() for a page to lay out ahead. If the viewer has drawn

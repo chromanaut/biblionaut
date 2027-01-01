@@ -9,6 +9,7 @@
 #include "books/shelf_importer.h"
 #include "core/clock.h"
 #include "core/trace_stream.h"
+#include "core/work_slice.h"
 
 namespace bn::reader {
 
@@ -88,11 +89,10 @@ class ImportAhead final {
     // to, call CancelSearch().
     kReseat,
   };
-  // Does the next part of the work, until the clock reads `until`, in
-  // microseconds. `chapter` is the chapter shown. `showedKeptPage` is whether
-  // the viewer has shown the kept page during this run. If it has, the run ends
-  // after the current chapter.
-  Work Step(std::size_t chapter, bool showedKeptPage, std::uint64_t until) noexcept;
+  // Advances the import for one slice. `chapter` identifies the chapter on
+  // screen. If the viewer showed the kept page, the run ends after the
+  // current import.
+  Work Step(std::size_t chapter, bool showedKeptPage, const core::Deadline& deadline) noexcept;
 
   // The page that a press requests.
   enum class Destination : std::uint8_t {
@@ -158,8 +158,8 @@ class ImportAhead final {
     kReopening,        // The run has ended, and the shelf is opening the bundle again.
     kReseating,        // The run has ended, and the page finder is opening the chapter shown again.
   };
-  Work Search(std::size_t chapter, bool showedKeptPage, std::uint64_t until) noexcept;
-  Work Import(std::uint64_t until) noexcept;
+  Work Search(std::size_t chapter, bool showedKeptPage, const core::Deadline& deadline) noexcept;
+  Work Import(const core::Deadline& deadline) noexcept;
 
   BookShelf& shelf_;
   ShelfImporter& importer_;

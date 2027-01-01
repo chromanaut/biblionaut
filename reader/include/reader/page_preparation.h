@@ -99,13 +99,13 @@ class PagePreparation final {
   // Returns whether DrawStep() has work that does not have to wait for the
   // panel.
   bool DrawReady(const ui::GlyphPanel& panel, const core::Display& display) const noexcept;
-  // Prepares the page that the finder has laid out, until the clock reads
-  // `until`. `draw(begin)` does one step of drawing the text and returns a
+  // Prepares the page until input arrives or time runs out.
+  // `draw(begin)` does one step of drawing the text and returns a
   // Drawing. `begin` is true for the first step of a page. After kNotRead,
   // DrawStep() discards the drawing and the finder closes the chapter. Returns
   // false if the panel fails.
   template <typename Draw>
-  [[nodiscard]] bool DrawStep(std::uint64_t until, PagePictures& pictures, ui::GlyphPanel& panel,
+  [[nodiscard]] bool DrawStep(const core::Deadline& deadline, PagePictures& pictures, ui::GlyphPanel& panel,
                               const core::Display& display, Draw draw) noexcept {
     const std::uint64_t began = clock_.NowUs();
     const bool begin = drawnAhead_ == DrawnAhead::kNone;
@@ -121,9 +121,9 @@ class PagePreparation final {
       drawnAhead_ = DrawnAhead::kDrawing;
     }
     if (drawnAhead_ != DrawnAhead::kDrawing) {
-      return FinishDrawing(began, until, pictures, panel, display);
+      return FinishDrawing(began, deadline, pictures, panel, display);
     }
-    const auto drawing = core::RunSlice({clock_, until}, Drawing::kMore,
+    const auto drawing = core::RunSlice(deadline, Drawing::kMore,
                                         [&draw, first = begin]() mutable { return draw(std::exchange(first, false)); });
     ahead_.drawnUs += clock_.NowUs() - began;
     if (drawing == Drawing::kNotRead) {
@@ -165,13 +165,13 @@ class PagePreparation final {
     aligned_ = countedFirst_ = false;
     alignBy_ = 0;
   }
-  // Looks for the counted page for `goal`, until the clock reads `until`. Call
+  // Finds the counted page for `goal` one slice at a time. Call
   // it after the finder has opened the chapter and before it lays out the page,
   // until it returns something other than kMore. It loads the chapter's count,
   // and after a change of size, typeface, or margin it counts for up to
   // kCountFirstUs.
   [[nodiscard]] Aligning AlignStep(const BookShelf& shelf, const PageFinder::Goal& goal, bool left,
-                                   std::uint64_t until) noexcept;
+                                   const core::Deadline& deadline) noexcept;
   // Returns the line that the viewer should look for when it lays out `page` in
   // another layout. It is the line for which AlignStep() last found a counted
   // page, if `page` holds that line, and otherwise the first line of `page`.
@@ -238,13 +238,13 @@ class PagePreparation final {
   // Returns whether CountStep() has work to do for the page shown, which ends
   // at `next`, and has used less than `budget` microseconds since PageShown().
   bool CanCount(std::size_t chapter, layout::ChapterPlace next, std::uint64_t budget) const noexcept;
-  // Counts pages of the chapter, or finds missing numbers near `page`, until
-  // the clock reads `until`. Discards a drawing of the next page if its number
-  // is wrong, or if it lacks a number that the count has found.
-  void CountStep(std::size_t chapter, const layout::ChapterPage& page, std::uint64_t until) noexcept;
+  // Counts chapter pages or fills gaps near `page` until input arrives or
+  // time runs out. Discards the next page's drawing if the count changes
+  // or supplies its page number.
+  void CountStep(std::size_t chapter, const layout::ChapterPage& page, const core::Deadline& deadline) noexcept;
 
  private:
-  bool FinishDrawing(std::uint64_t began, std::uint64_t until, PagePictures& pictures, ui::GlyphPanel& panel,
+  bool FinishDrawing(std::uint64_t began, const core::Deadline& deadline, PagePictures& pictures, ui::GlyphPanel& panel,
                      const core::Display& display) noexcept;
   void Recount(std::size_t chapter) noexcept;
   // Returns whether the finder has laid out the page that begins at `next`, in

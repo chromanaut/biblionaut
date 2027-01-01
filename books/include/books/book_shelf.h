@@ -19,6 +19,7 @@
 #include "core/clock.h"
 #include "core/storage.h"
 #include "core/trace_stream.h"
+#include "core/work_slice.h"
 #include "epub/bundle.h"
 #include "epub/place_file.h"
 #include "epub/segment.h"
@@ -104,9 +105,9 @@ class BookShelf final {
   // error, the shelf keeps no books. CancelList() stops a listing.
   void BeginList(const Window& window, const ReadingOrder* order = nullptr) noexcept;
   [[nodiscard]] std::optional<core::StorageStatus> ListStep() noexcept;
-  // Reads entries for one turn of the loop: at most 16, including those that it
-  // skips, until the time budget ends. Returns what ListStep() returns.
-  [[nodiscard]] std::optional<core::StorageStatus> ListTurn() noexcept;
+  // Reads up to 16 entries, including skipped names. Yields on input or
+  // timeout. Returns no status while entries remain.
+  [[nodiscard]] std::optional<core::StorageStatus> ListTurn(const core::Deadline& deadline) noexcept;
   void CancelList() noexcept;
   // The result of the last listing: the books in the window, the position of
   // the first of them among all the books, from 0, and the number of all the

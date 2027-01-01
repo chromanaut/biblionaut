@@ -11,11 +11,13 @@
 
 #include "bundle_builder.h"
 #include "core/block_file.h"
+#include "core/input.h"
 #include "core/storage.h"
 #include "core/trace_stream.h"
 #include "epub/book_bundle.h"
 #include "epub/bundle.h"
 #include "epub/contents_index.h"
+#include "input_fakes.h"
 #include "storage_fakes.h"
 #include "stream_fakes.h"
 #include "trace_fakes.h"
@@ -40,7 +42,7 @@ struct Fixture {
   // Reads all the entries.
   void Read(std::size_t chapter = 0) {
     contents.Begin(bundle, chapter);
-    contents.ReadUntil(UINT64_MAX);
+    contents.ReadUntil({clock, UINT64_MAX});
     EXPECT_FALSE(contents.Reading());
   }
   // Returns the result of Find() as "entry: chapter#id".
@@ -67,7 +69,7 @@ struct Fixture {
   bn::test::FakeSink sink;
   bn::core::TraceStream stream{trace.tracer, sink};
   bn::test::FakeClock clock;
-  MenuContents contents{clock, stream};
+  MenuContents contents{stream};
 };
 
 using Lines = std::vector<std::string>;
@@ -203,26 +205,40 @@ TEST(MenuContents, HasTheNumberOfEntriesInTheBundleWhileItReads) {
   while (fixture.contents.Reading() && calls < 1000) {
     EXPECT_EQ(fixture.contents.Count(), 1000U);
     EXPECT_EQ(fixture.contents.Label(0), "");
-    fixture.contents.ReadUntil(0);
+    fixture.contents.ReadUntil({fixture.clock, 0});
     ++calls;
   }
   EXPECT_EQ(calls, (1000 / bn::epub::ContentsIndex::kEntriesPerStep) + 1);
   EXPECT_EQ(fixture.contents.Count(), 1000U);
   EXPECT_EQ(fixture.contents.Label(0), "entry");
   // Nothing is left to read or to log.
-  fixture.contents.ReadUntil(UINT64_MAX);
+  fixture.contents.ReadUntil({fixture.clock, UINT64_MAX});
   EXPECT_EQ(fixture.Lines(), Lines{});
   fixture.contents.Forget();
   EXPECT_EQ(fixture.contents.Count(), 0U);
   EXPECT_EQ(fixture.contents.Label(0), "");
 }
 
+TEST(MenuContents, YieldsBetweenIndexStepsWithoutTakingThePress) {
+  Fixture fixture(Many());
+  bn::test::FakeInput input;
+  input.Press(bn::core::Button::kBack, 0);
+  fixture.contents.Begin(fixture.bundle, 0);
+  fixture.contents.ReadUntil({fixture.clock, UINT64_MAX, &input});
+  EXPECT_TRUE(fixture.contents.Reading());
+  bn::core::InputEvent event{};
+  ASSERT_TRUE(input.Next(event));
+  fixture.contents.ReadUntil({fixture.clock, UINT64_MAX, &input});
+  EXPECT_FALSE(fixture.contents.Reading());
+  EXPECT_EQ(fixture.contents.Label(0), "entry");
+}
+
 TEST(MenuContents, HasTheEntriesBeforeAFailedReadAndLogsWhy) {
   Fixture fixture(Many());
   fixture.contents.Begin(fixture.bundle, 0);
-  fixture.contents.ReadUntil(0);
+  fixture.contents.ReadUntil({fixture.clock, 0});
   fixture.storage.failReads = true;
-  fixture.contents.ReadUntil(UINT64_MAX);
+  fixture.contents.ReadUntil({fixture.clock, UINT64_MAX});
   EXPECT_FALSE(fixture.contents.Reading());
   const std::size_t count = fixture.contents.Count();
   EXPECT_GE(count, bn::epub::ContentsIndex::kEntriesPerStep);

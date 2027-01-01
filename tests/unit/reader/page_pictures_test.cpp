@@ -19,6 +19,7 @@
 #include "books/epub_cover.h"
 #include "books/workspace.h"
 #include "core/block_file.h"
+#include "core/input.h"
 #include "draw/dither.h"
 #include "draw/fill.h"
 #include "draw/fixed.h"
@@ -29,6 +30,7 @@
 #include "epub/package.h"
 #include "font_image.h"
 #include "gif_builder.h"
+#include "input_fakes.h"
 #include "job_fakes.h"
 #include "jpeg_builder.h"
 #include "picture_books.h"
@@ -176,6 +178,23 @@ TEST(PagePictures, UsesTheAppExecutorAndReturnsItWhenTheReaderCloses) {
   EXPECT_FALSE(executor.Advance());
 }
 
+TEST(PagePictures, PausesForInputAndResumesTheSamePicture) {
+  Fixture fixture;
+  auto& pictures = fixture.pictures;
+  const std::vector<PictureFile> files = {{.name = "OEBPS/a.png", .bytes = LevelsPng(97, 101)}};
+  ASSERT_TRUE(bn::test::PutPictureBook(fixture.storage, "/pages/book.epub", "/pages/book.bundle", files, {}));
+  fixture.Open("/pages/book.bundle");
+  ASSERT_EQ(pictures.Add(0, 97, 101), 0U);
+  pictures.BeginMaking();
+  bn::test::FakeInput input;
+  input.Press(bn::core::Button::kUp, 0);
+  ASSERT_TRUE(pictures.MakeUntil({fixture.clock, UINT64_MAX, &input}));
+  bn::core::InputEvent event{};
+  ASSERT_TRUE(input.Next(event));
+  EXPECT_FALSE(pictures.MakeUntil({fixture.clock, UINT64_MAX, &input}));
+  EXPECT_EQ(pictures.StateOf(0), State::kKept);
+}
+
 TEST(PagePictures, StopsTheSliceWhenBothBuffersAreInUseAndResumesAfterTheWake) {
   bn::test::ControlledJobs executor;
   executor.held = true;
@@ -188,17 +207,17 @@ TEST(PagePictures, StopsTheSliceWhenBothBuffersAreInUseAndResumesAfterTheWake) {
   fixture.Open("/pages/book.bundle");
   ASSERT_EQ(pictures.Add(0, 97, 101), 0U);
   pictures.BeginMaking();
-  ASSERT_TRUE(pictures.MakeUntil(10000));
+  ASSERT_TRUE(pictures.MakeUntil({fixture.clock, 10000}));
   EXPECT_EQ(executor.submitted, 1U);
   EXPECT_GT(executor.polls, 1U);  // The loop filled the second buffer.
   EXPECT_TRUE(pictures.JobWillWake());
   executor.polls = 0;
-  ASSERT_TRUE(pictures.MakeUntil(10000));
+  ASSERT_TRUE(pictures.MakeUntil({fixture.clock, 10000}));
   EXPECT_EQ(executor.polls, 1U);
   executor.wakes = false;
   EXPECT_FALSE(pictures.JobWillWake());
   executor.held = false;
-  for (unsigned i = 0; i < 256 && pictures.MakeUntil(10000); ++i) {
+  for (unsigned i = 0; i < 256 && pictures.MakeUntil({fixture.clock, 10000}); ++i) {
     EXPECT_FALSE(pictures.JobWillWake());
   }
   EXPECT_EQ(pictures.StateOf(0), State::kKept);

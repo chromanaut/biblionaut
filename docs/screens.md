@@ -40,6 +40,7 @@ The drawing viewer does not use the fonts image, so it has no desk.
 
 `reader::ScreenSwitcher` (`app/screen_switcher.h`) owns the desk, the [book shelf](book-shelf.md), the [settings session](settings.md#responsibilities), and the screens.
 It passes each call from the application to the current screen.
+When the switcher searches for the first or next book, it gives the shelf a foreground deadline and the input queue so the shelf can yield between reads.
 When the screen changes, the switcher passes the waiting presses to the new screen.
 
 **At startup** the switcher shows one of these:

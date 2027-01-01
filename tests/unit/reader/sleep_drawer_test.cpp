@@ -138,7 +138,7 @@ struct Fixture {
   // counts the steps.
   Drawn Run(std::uint16_t margin = kMargin) {
     for (steps = 1; steps < 100'000; ++steps) {
-      const Drawn drawn = drawer.Step(Page(margin), 0);
+      const Drawn drawn = drawer.Step(Page(margin), {clock, 0});
       if (drawn != Drawn::kWorking) {
         return drawn;
       }
@@ -304,10 +304,11 @@ TEST(SleepDrawer, ReadsABoundedNumberOfPicturesRecordsInAStep) {
   ASSERT_NO_FATAL_FAILURE(fixture.Open(CoverAfter(kOthers, BlackPng(40, 40))));
   ASSERT_TRUE(fixture.drawer.BeginCover(fixture.bundle));
   for (int step = 0; step < 2; ++step) {
-    EXPECT_EQ(fixture.drawer.Step(fixture.Page(), 0), Drawn::kWorking);
+    EXPECT_EQ(fixture.drawer.Step(fixture.Page(), {fixture.clock, 0}), Drawn::kWorking);
     EXPECT_EQ(fixture.pictures.Count(), 0U) << step;
   }
-  EXPECT_EQ(fixture.drawer.Step(fixture.Page(), 0), Drawn::kWorking);
+  // The third step reaches the cover.
+  EXPECT_EQ(fixture.drawer.Step(fixture.Page(), {fixture.clock, 0}), Drawn::kWorking);
   ASSERT_EQ(fixture.pictures.Count(), 1U);
   EXPECT_EQ(fixture.pictures.Number(0), kOthers);
   EXPECT_EQ(fixture.Run(), Drawn::kMade);
@@ -324,8 +325,8 @@ TEST(SleepDrawer, MakesTheCoverOverManyStepsAndInOneWithTimeToSpare) {
   Fixture quick;
   ASSERT_NO_FATAL_FAILURE(quick.Open(CoverAfter(0, BlackPng(200, 200))));
   ASSERT_TRUE(quick.drawer.BeginCover(quick.bundle));
-  EXPECT_EQ(quick.drawer.Step(quick.Page(), 1'000'000'000), Drawn::kWorking);
-  EXPECT_EQ(quick.drawer.Step(quick.Page(), 1'000'000'000), Drawn::kMade);
+  EXPECT_EQ(quick.drawer.Step(quick.Page(), {quick.clock, 1'000'000'000}), Drawn::kWorking);
+  EXPECT_EQ(quick.drawer.Step(quick.Page(), {quick.clock, 1'000'000'000}), Drawn::kMade);
 }
 
 TEST(SleepDrawer, BeginsNoCoverWithoutABookThatHasPictures) {

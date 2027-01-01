@@ -4,6 +4,7 @@
 
 #include "books/page_finder.h"
 #include "core/trace_stream.h"
+#include "core/work_slice.h"
 #include "reader/sleep_drawer.h"
 #include "settings/reader_settings.h"
 #include "ui/desk.h"
@@ -52,7 +53,7 @@ class ViewerSleep final {
     kAsleep,
     kPanelFailed,
   };
-  [[nodiscard]] Turn Step(const SleepDrawer::Page& page, std::uint64_t until) noexcept;
+  [[nodiscard]] Turn Step(const SleepDrawer::Page& page, const core::Deadline& deadline) noexcept;
   // Places the cover and shows it. Log the cover's picture before this call,
   // because the call can clear it.
   void PlaceCover(const SleepDrawer::Page& page) noexcept;

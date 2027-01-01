@@ -521,7 +521,7 @@ bool PageFinder::CanSetAhead(std::size_t chapter) const noexcept {
   return (ahead_ == Ahead::kNone || ahead_ == Ahead::kSetting) && chapterOpen_ && openChapter_ == chapter;
 }
 
-void PageFinder::AheadStep(std::size_t chapter, ChapterPlace from, std::uint64_t until) noexcept {
+void PageFinder::AheadStep(std::size_t chapter, ChapterPlace from, const core::Deadline& deadline) noexcept {
   const std::uint64_t began = clock_.NowUs();
   if (ahead_ == Ahead::kNone) {
     aheadChapter_ = chapter;
@@ -549,7 +549,7 @@ void PageFinder::AheadStep(std::size_t chapter, ChapterPlace from, std::uint64_t
     }
     ahead_ = Ahead::kSetting;
   }
-  const bool more = core::RunSlice({clock_, until}, true, [this] { return pager_->Step(); });
+  const bool more = core::RunSlice(deadline, true, [this] { return pager_->Step(); });
   aheadUs_ += clock_.NowUs() - began;
   if (!more) {
     // If the layout failed, kDone makes the finder lay out the page again when
@@ -561,7 +561,7 @@ void PageFinder::AheadStep(std::size_t chapter, ChapterPlace from, std::uint64_t
   }
 }
 
-void PageFinder::NextChapterStep(std::uint64_t until) noexcept {
+void PageFinder::NextChapterStep(const core::Deadline& deadline) noexcept {
   const std::uint64_t began = clock_.NowUs();
   if (ahead_ == Ahead::kInNext) {
     // The same goal as Advance() gives a search that passes the end of the
@@ -570,7 +570,7 @@ void PageFinder::NextChapterStep(std::uint64_t until) noexcept {
     findingPages_ = false;
   }
   Found found = findingPages_ ? Found::kPaging : Found::kSeeking;
-  (void)core::RunSlice({clock_, until}, true, [this, &found] {
+  (void)core::RunSlice(deadline, true, [this, &found] {
     if (found == Found::kSeeking) {
       found = SeekStep();
     } else if (!PageStep()) {
@@ -692,7 +692,7 @@ bool PageFinder::CanSetBefore(const Goal& goal) const noexcept {
   return before_ == Before::kNone && PagerFree();
 }
 
-void PageFinder::BeforeStep(const Goal& goal, std::uint64_t until) noexcept {
+void PageFinder::BeforeStep(const Goal& goal, const core::Deadline& deadline) noexcept {
   const std::uint64_t began = clock_.NowUs();
   if (before_ == Before::kNone) {
     // AheadStep() explains this.
@@ -712,7 +712,7 @@ void PageFinder::BeforeStep(const Goal& goal, std::uint64_t until) noexcept {
     beforeGoal_ = goal;
     beforeUs_ = 0;
   }
-  const bool more = core::RunSlice({clock_, until}, true, [this] { return pager_->Step(); });
+  const bool more = core::RunSlice(deadline, true, [this] { return pager_->Step(); });
   beforeUs_ += clock_.NowUs() - began;
   if (!more) {
     before_ = pager_->Status() == PagerStatus::kOk ? Before::kSet : Before::kDone;
@@ -725,25 +725,25 @@ bool PageFinder::CanCount(std::size_t chapter) const noexcept {
   return HasOpen(chapter) && !OpenIsStart() && before_ != Before::kSetting && PagerFree();
 }
 
-PageFinder::Counted PageFinder::CountStep(ChapterPlace from, std::uint64_t until) noexcept {
+PageFinder::Counted PageFinder::CountStep(ChapterPlace from, const core::Deadline& deadline) noexcept {
   const bool begin = !counting_ || countFrom_ != from;
   if (begin) {
     before_ = Before::kNone;
     pager_->GiveUp();
     countFrom_ = from;
   }
-  const auto result = LayOutCount(*pager_, from, begin, until);
+  const auto result = LayOutCount(*pager_, from, begin, deadline);
   counting_ = result == Counted::kMore;
   return result;
 }
 
 PageFinder::Counted PageFinder::LayOutCount(layout::ChapterPager& pager, ChapterPlace from, bool begin,
-                                            std::uint64_t until) noexcept {
+                                            const core::Deadline& deadline) noexcept {
   const auto held = setting_.RunsNotHeld();
   if (begin && pager.BeginDown(from, choices_.pageHeight) != PagerStatus::kOk) {
     return Counted::kFailed;
   }
-  const bool more = core::RunSlice({clock_, until}, true, [&pager] { return pager.Step(); });
+  const bool more = core::RunSlice(deadline, true, [&pager] { return pager.Step(); });
   if (setting_.RunsNotHeld() != held) {
     return Counted::kFailed;
   }
@@ -755,7 +755,7 @@ PageFinder::Counted PageFinder::LayOutCount(layout::ChapterPager& pager, Chapter
 
 PageFinder::Counted PageFinder::OtherStep(epub::SegmentReader& reader, const layout::ChapterHyphenators& tables,
                                           std::optional<layout::ChapterPager>& pager, ChapterPlace from, bool begin,
-                                          std::uint64_t until) noexcept {
+                                          const core::Deadline& deadline) noexcept {
   if (!pager) {
     before_ = Before::kNone;
     counting_ = false;
@@ -766,7 +766,7 @@ PageFinder::Counted PageFinder::OtherStep(epub::SegmentReader& reader, const lay
   }
   const auto original = setting_.Hyphenators();
   setting_.HyphenateIn(tables);
-  const auto result = LayOutCount(*pager, from, begin, until);
+  const auto result = LayOutCount(*pager, from, begin, deadline);
   setting_.HyphenateIn(original);
   return result;
 }

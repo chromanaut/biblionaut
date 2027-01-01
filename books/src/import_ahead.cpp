@@ -1,8 +1,6 @@
 #include "books/import_ahead.h"
 
 #include <cstddef>
-#include <cstdint>
-#include <expected>
 #include <string_view>
 
 #include "books/import_ahead_chooser.h"
@@ -23,17 +21,17 @@ bool ImportAhead::HoldsBundle() const noexcept {
   return state_ == State::kReopening || (InChapter() && importer_.Committing());
 }
 
-ImportAhead::Work ImportAhead::Step(std::size_t chapter, bool showedKeptPage, std::uint64_t until) noexcept {
+ImportAhead::Work ImportAhead::Step(std::size_t chapter, bool showedKeptPage, const core::Deadline& deadline) noexcept {
   switch (state_) {
     case State::kNone:
     case State::kChecking:
     case State::kBetweenChapters:
-      return Search(chapter, showedKeptPage, until);
+      return Search(chapter, showedKeptPage, deadline);
     case State::kPaused:
     case State::kImporting:
-      return Import(until);
+      return Import(deadline);
     case State::kReopening:
-      if (core::RunSlice({clock_, until}, true, [this] { return shelf_.OpenStep(); })) {
+      if (core::RunSlice(deadline, true, [this] { return shelf_.OpenStep(); })) {
         return Work::kMore;
       }
       state_ = State::kNone;
@@ -44,48 +42,48 @@ ImportAhead::Work ImportAhead::Step(std::size_t chapter, bool showedKeptPage, st
   return Work::kMore;
 }
 
-ImportAhead::Work ImportAhead::Search(std::size_t chapter, bool showedKeptPage, std::uint64_t until) noexcept {
+ImportAhead::Work ImportAhead::Search(std::size_t chapter, bool showedKeptPage,
+                                      const core::Deadline& deadline) noexcept {
   if (state_ == State::kNone || !From(chapter)) {
     if (state_ == State::kNone) {
       state_ = State::kChecking;
     }
     chooser_.Begin(chapter, shelf_.Bundle().Book().documents);
   }
-  while (const auto next = chooser_.Next()) {
-    const std::expected<epub::BundleChapter, epub::BundleStatus> record = shelf_.Bundle().ReadChapter(*next);
-    if (!record) {
-      break;
+  using Finding = ImportAheadChooser::Finding;
+  std::size_t chosen = 0;
+  const auto finding = core::RunSlice(deadline, Finding::kGoOn, [this, &chosen] {
+    const auto next = chooser_.Next();
+    if (!next) {
+      return Finding::kNothing;
     }
-    const auto finding = chooser_.Add(PageFinder::HoldsOf(*record));
-    if (finding == ImportAheadChooser::Finding::kImport) {
-      // End the run if the viewer has pages to prepare first: after it has
-      // shown the kept page, the only one that it had ready, and after the run
-      // has imported the rest of the chapter shown, of which the page finder
-      // still has only the start open.
-      if (showedKeptPage || ForRestOf(chapter)) {
-        return Work::kEnd;
-      }
-      restOfShown_ = *next == chapter;
-      core::LogLine line;
-      line.Text("book: chapter ").Number(*next + 1).Text(" has not been imported: the viewer imports it ahead");
-      stream_.SendText(line.View());
-      if (!Active()) {
-        state_ = State::kImporting;
-        importer_.BeginChapter(*next, clock_.NowUs());
-        return Work::kAllocate;
-      }
-      if (!importer_.ImportNext(*next, clock_.NowUs())) {
-        return Work::kEnd;
-      }
+    chosen = *next;
+    const auto record = shelf_.Bundle().ReadChapter(chosen);
+    return record ? chooser_.Add(PageFinder::HoldsOf(*record)) : Finding::kNothing;
+  });
+  if (finding == Finding::kGoOn) {
+    return Work::kMore;
+  }
+  if (finding == Finding::kImport) {
+    // Return memory to the viewer when it shows its last prepared page
+    // or needs to reopen the chapter to lay out the newly imported text.
+    if (showedKeptPage || ForRestOf(chapter)) {
+      return Work::kEnd;
+    }
+    restOfShown_ = chosen == chapter;
+    core::LogLine line;
+    line.Text("book: chapter ").Number(chosen + 1).Text(" has not been imported: the viewer imports it ahead");
+    stream_.SendText(line.View());
+    if (!Active()) {
       state_ = State::kImporting;
-      return Work::kMore;
+      importer_.BeginChapter(chosen, clock_.NowUs());
+      return Work::kAllocate;
     }
-    if (finding == ImportAheadChooser::Finding::kNothing) {
-      break;
+    if (!importer_.ImportNext(chosen, clock_.NowUs())) {
+      return Work::kEnd;
     }
-    if (clock_.NowUs() >= until) {
-      return Work::kMore;
-    }
+    state_ = State::kImporting;
+    return Work::kMore;
   }
   chooser_.Finish();
   if (Active()) {
@@ -95,11 +93,10 @@ ImportAhead::Work ImportAhead::Search(std::size_t chapter, bool showedKeptPage, 
   return Work::kMore;
 }
 
-ImportAhead::Work ImportAhead::Import(std::uint64_t until) noexcept {
+ImportAhead::Work ImportAhead::Import(const core::Deadline& deadline) noexcept {
   state_ = State::kImporting;
   using Result = ShelfImporter::Result;
   Result result = Result::kWorking;
-  const core::Deadline deadline{clock_, until};
   (void)core::RunSlice(deadline, true, [this, &result, &deadline] {
     result = importer_.Step(&deadline);
     if (result == Result::kLending) {

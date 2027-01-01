@@ -13,6 +13,7 @@
 
 #include "core/byte_store.h"
 #include "core/clock.h"
+#include "core/work_slice.h"
 #ifdef BN_PICTURE_JOBS
 #include "core/job.h"
 #include "draw/dither_jobs.h"
@@ -206,10 +207,9 @@ class PagePictures final : public draw::PictureRows {
   // bitmaps: BeginMaking(), and then Step() until it returns false.
   void BeginMaking() noexcept;
   [[nodiscard]] bool Step() noexcept;
-  // Runs one step, and then others until the clock reads `until`, in
-  // microseconds, or until PagePictures has to wait for a worker. Returns true
-  // if there is more to do.
-  [[nodiscard]] bool MakeUntil(std::uint64_t until) noexcept;
+  // Runs at least one step. Yields when input arrives, time runs out, or
+  // the next step needs a worker result. Returns true if work remains.
+  [[nodiscard]] bool MakeUntil(const core::Deadline& deadline) noexcept;
   // Whether PagePictures can do nothing until a worker finishes its job, so
   // that the caller can end its turn. The application may pause until then only
   // if JobWillWake() is true, because not every core::JobExecutor wakes the

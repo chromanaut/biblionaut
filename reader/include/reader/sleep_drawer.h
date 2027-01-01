@@ -8,6 +8,7 @@
 #include "books/page_pictures.h"
 #include "core/power.h"
 #include "core/trace_stream.h"
+#include "core/work_slice.h"
 #include "epub/bundle.h"
 #include "ui/glyph_panel.h"
 #include "ui/menu_drawer.h"
@@ -53,9 +54,9 @@ class SleepDrawer final {
   // Begins to look for the cover. If no book with pictures is open, logs this,
   // draws nothing, and returns false.
   [[nodiscard]] bool BeginCover(const epub::Bundle& bundle) noexcept;
-  // Reads at most kCoverRecordsPerStep records, or makes the cover until the
-  // clock reads `until`. It does at least one step of making the cover.
-  Drawn Step(const Page& page, std::uint64_t until) noexcept;
+  // Reads up to kCoverRecordsPerStep records or renders the cover.
+  // Rendering runs at least one step before yielding on input or timeout.
+  Drawn Step(const Page& page, const core::Deadline& deadline) noexcept;
   // Places the cover above the line. If PagePictures could not make the cover,
   // draws the plain page instead, and returns false.
   [[nodiscard]] bool PlaceCover(const Page& page) noexcept;

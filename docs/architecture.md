@@ -201,8 +201,11 @@ Two pieces limit how long that work runs in a turn:
 - **`core::RunSlice()`** (`core/work_slice.h`) calls a step again and again until the step returns something other than its "more" result, or the deadline has passed.
   It also stops after a maximum number of steps, in case the clock does not advance.
 
-Give `RunSlice()` the application's input queue if the work should also end when the reader presses something.
-It only checks whether the queue has input.
+The screen builds a `core::Deadline` from its clock, the cutoff time, and the application's input queue.
+Pass it by const reference to nested operations and release the reference before returning.
+`Deadline::Reached()` checks only the clock.
+`RunSlice()` also checks for input after the first step and then at most once per millisecond.
+It leaves the queue intact.
 The application handles the press in the next turn, after the step has left its state complete.
 
 `RunSlice()` always runs the first step, and checks the deadline only between steps.

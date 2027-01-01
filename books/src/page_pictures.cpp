@@ -344,8 +344,8 @@ void PagePictures::BeginMaking() noexcept {
   makingOn_ = Any();
 }
 
-bool PagePictures::MakeUntil(std::uint64_t until) noexcept {
-  (void)core::RunSlice({clock_, until}, true, [this] { return Step() && !WaitingForJob(); });
+bool PagePictures::MakeUntil(const core::Deadline& deadline) noexcept {
+  (void)core::RunSlice(deadline, true, [this] { return Step() && !WaitingForJob(); });
   return makingOn_;
 }
 

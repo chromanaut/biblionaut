@@ -27,7 +27,8 @@ It compares all other characters by their UTF-8 bytes, so a name that begins wit
 The library passes a `ReadingOrder`, which puts the open book first, and then the most recently read books ([The order of the books](library-index.md#the-order-of-the-books)).
 
 `BeginList()` starts a listing, and each `ListStep()` reads one entry of the folder.
-`ListTurn()` reads up to 16 entries, or fewer if the time budget of a turn of the loop ends first.
+`ListTurn()` reads up to 16 entries per turn, including names it skips.
+It [yields between reads](architecture.md#time-budgets) when input arrives or time runs out.
 After the last entry, `Listed()` returns the books of the window, with the size and the modification time of each EPUB.
 The [library's index](library-index.md#an-epub-replaced-by-another) uses both to detect that another EPUB has replaced a book.
 If the card fails a read, the listing ends with the storage error and keeps no books.

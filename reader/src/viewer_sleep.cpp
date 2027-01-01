@@ -1,7 +1,5 @@
 #include "reader/viewer_sleep.h"
 
-#include <cstdint>
-
 #include "core/log_line.h"
 #include "settings/reader_settings.h"
 #include "ui/glyph_panel.h"
@@ -82,10 +80,10 @@ void ViewerSleep::Show(SleepScreen screen) noexcept {
   stage_ = Stage::kShowing;
 }
 
-ViewerSleep::Turn ViewerSleep::Step(const SleepDrawer::Page& page, std::uint64_t until) noexcept {
+ViewerSleep::Turn ViewerSleep::Step(const SleepDrawer::Page& page, const core::Deadline& deadline) noexcept {
   switch (stage_) {
     case Stage::kDrawingCover:
-      switch (drawer_.Step(page, until)) {
+      switch (drawer_.Step(page, deadline)) {
         case SleepDrawer::Drawn::kWorking:
           return Turn::kWorking;
         case SleepDrawer::Drawn::kMade:
@@ -98,7 +96,7 @@ ViewerSleep::Turn ViewerSleep::Step(const SleepDrawer::Page& page, std::uint64_t
     case Stage::kShowing:
       // Do not hurry the panel: it would skip the grays, and the screen stays
       // on the panel until the device wakes.
-      switch (desk_.panel.Tick(until, false)) {
+      switch (desk_.panel.Tick(deadline.until, false)) {
         case ui::GlyphPanel::Turn::kShown:
           stage_ = Stage::kSleeping;
           return PowerDown();

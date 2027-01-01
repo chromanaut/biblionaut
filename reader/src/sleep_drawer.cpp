@@ -20,9 +20,9 @@ bool SleepDrawer::BeginCover(const epub::Bundle& bundle) noexcept {
   return true;
 }
 
-SleepDrawer::Drawn SleepDrawer::Step(const Page& page, std::uint64_t until) noexcept {
+SleepDrawer::Drawn SleepDrawer::Step(const Page& page, const core::Deadline& deadline) noexcept {
   if (making_) {
-    return page.pictures.MakeUntil(until) ? Drawn::kWorking : Drawn::kMade;
+    return page.pictures.MakeUntil(deadline) ? Drawn::kWorking : Drawn::kMade;
   }
   if (search_.Step(page.bundle)) {
     return Drawn::kWorking;

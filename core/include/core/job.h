@@ -12,14 +12,11 @@ class Job {
   // `part` is the part of the project that submits the job. Profiling builds
   // record it in the job's trace spans.
   constexpr Job() noexcept = default;
-  explicit constexpr Job([[maybe_unused]] TracePart part) noexcept {
 #if BN_TRACE_LEVEL >= 3
-    part_ = part;
-#endif
-  }
-
-#if BN_TRACE_LEVEL >= 3
+  explicit constexpr Job(TracePart part) noexcept : part_(part) {}
   unsigned Source() const noexcept { return static_cast<unsigned>(part_); }
+#else
+  explicit constexpr Job(TracePart) noexcept {}
 #endif
   virtual bool Step() noexcept = 0;
 

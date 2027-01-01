@@ -2,7 +2,6 @@
 
 #include <array>
 #include <cstddef>
-#include <cstdint>
 #include <expected>
 #include <optional>
 #include <string>
@@ -29,12 +28,12 @@ void MenuContents::Forget() noexcept {
   index_.Forget();
 }
 
-void MenuContents::ReadUntil(std::uint64_t until) noexcept {
+void MenuContents::ReadUntil(const core::Deadline& deadline) noexcept {
   if (!Reading()) {
     return;
   }
   BN_TRACE_PROFILE_SCOPE(kSpanViewerContents);
-  (void)core::RunSlice({clock_, until}, true, [this] { return index_.Step(); });
+  (void)core::RunSlice(deadline, true, [this] { return index_.Step(); });
   if (!Reading() && index_.Status() != epub::BundleStatus::kOk) {
     core::LogLine line;
     line.Text("book: the menu has ")

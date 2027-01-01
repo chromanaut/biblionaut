@@ -12,6 +12,8 @@ few checks need more care:
 
 - To hold the queue while it records a turn, the test replaces the log with a
   pipe, which it reads when it chooses.
+- To end a long job just after a short command has seen it, the test starts the
+  short command through a program that pauses tools/queued there (PAUSED).
 - The test gives a command at the lowest priority ten minutes, because a busy
   Mac may give it no processor time for minutes. Only two commands run at that
   priority, and they report it. The other background jobs keep the test's
@@ -49,6 +51,27 @@ while not pathlib.Path(go).exists():
     time.sleep(0.02)
 with open(log, "a") as out:
     out.write(f"end {name}\\n")
+"""
+
+# Runs tools/queued, and pauses it the first time that it sees a running command.
+# Creates the file `seen` then, and continues once the file `go_on` exists.
+PAUSED = """\
+import importlib.machinery, importlib.util, pathlib, sys, time
+sys.dont_write_bytecode = True  # Keeps Python from writing bytecode beside the script.
+queued, seen, go_on = sys.argv[1:4]
+loader = importlib.machinery.SourceFileLoader("queued_paused", queued)
+script = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
+loader.exec_module(script)
+running = script.running
+def pause(folder, name):
+    found = running(folder, name)
+    if found and not pathlib.Path(seen).exists():
+        pathlib.Path(seen).write_text("")
+        while not pathlib.Path(go_on).exists():
+            time.sleep(0.02)
+    return found
+script.running = pause
+sys.exit(script.main(sys.argv[4:]))
 """
 
 failures = 0
@@ -719,6 +742,56 @@ def what_has_been_short_goes_ahead_while_something_long_runs(queued: Path, work:
         bench.finish()
 
 
+def what_is_short_waits_if_the_long_one_ends_first(queued: Path, work: Path) -> None:
+    bench = Bench(queued, work, "ends-first")
+    # A limit of ten minutes makes S short.
+    bench.environment["BN_QUEUE_BRIEF"] = "600"
+    paused = bench.folder / "paused.py"
+    paused.write_text(PAUSED)
+    seen, go_on = bench.folder / "seen", bench.folder / "go-on"
+    try:
+        # W has the whole machine. N needs one processor, and waits for W.
+        bench.start("W")
+        wait_for(lambda: bench.begun("W"), "the long job to begin")
+        said_of_n = bench.start_heard("N", "--cores", "1")
+        waiter = bench.started[-1]
+        wait_for(lambda: "Running now: " in said_of_n.read_text(), "the next job to wait for it")
+
+        # S is short and wants all the processors. It sees W, so it may go ahead
+        # of N. W ends before S takes the processors. The test stops N
+        # meanwhile, so that N cannot take a processor first.
+        said_of_s = bench.folder / "said-of-S"
+        with open(said_of_s, "w") as out:
+            bench.started.append(
+                subprocess.Popen(
+                    [sys.executable, str(paused), str(queued), str(seen), str(go_on), "--limit", "600", *bench.job_command("S")],
+                    env=bench.environment,
+                    stderr=out,
+                )
+            )
+        wait_for(seen.exists, "the short job to see the long one")
+        waiter.send_signal(signal.SIGSTOP)
+        bench.let_end("W")
+        wait_for(lambda: not any(row.startswith("heavy: running: ") for row in bench.listed()), "the long job's turn to end")
+        go_on.write_text("")
+        wait_for(lambda: bench.begun("S") or "Commands ahead of this one: 1." in said_of_s.read_text(), "the short job to begin or to wait")
+        check(not bench.begun("S"), "the short job does not take the processors that the next job can now use")
+
+        # Both run once N continues: N with its one processor, and S, which may
+        # go beside a job that is not short, with the other three.
+        waiter.send_signal(signal.SIGCONT)
+        wait_for(lambda: bench.begun("N") and bench.begun("S"), "the next job to begin, and the short one beside it")
+        rows = [row for row in bench.listed() if " S " in row]
+        check(len(rows) == 1 and rows[0].endswith(", brief, 3 cores."), f"--list shows the short job with the three processors left ({rows})")
+        bench.let_end("N")
+        bench.let_end("S")
+        for process in bench.started:
+            check(process.wait(timeout=60) == 0, "each job exits with 0")
+    finally:
+        go_on.write_text("")
+        bench.finish()
+
+
 def a_turn_is_over_while_it_is_written_down(queued: Path, work: Path) -> None:
     bench = Bench(queued, work, "over")
     bench.environment["BN_QUEUE_BRIEF"] = "600"
@@ -1224,6 +1297,7 @@ def main() -> int:
         a_long_log_is_shortened_to_its_newest_lines,
         works_out_the_processors_at_work,
         what_has_been_short_goes_ahead_while_something_long_runs,
+        what_is_short_waits_if_the_long_one_ends_first,
         a_turn_is_over_while_it_is_written_down,
         a_witness_late_to_begin_still_writes_the_turn_down,
         a_command_is_held_to_the_limit_it_gives,

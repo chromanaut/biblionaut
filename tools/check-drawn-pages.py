@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Draws a handful of pages of the books of corpus/, and the reader's screens, as a device draws them, and compares
-them with the baseline.
+"""Draws a handful of pages of the books of corpus/, a page of a text written for it, and the reader's screens, as a
+device draws them, and compares them with the baseline.
 
 bn-pages --image draws each page with the book viewer's own code, and
 bn-pages screen each of the reader's screens, such as the lists of its
@@ -44,6 +44,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
@@ -66,7 +67,7 @@ AT_ONCE = 4
 @dataclass(frozen=True)
 class Page:
     name: str  # Its file in the baseline, without .txt.
-    book: str  # Its book's path under corpus/.
+    book: str  # Its book's path under corpus/, or the name of a chapter in the baseline's folder.
     chapter: int
     place: tuple[str, ...]  # How bn-pages reaches the page: the command and the place in the chapter.
     device: str
@@ -97,7 +98,26 @@ PAGES = (
          "x4", 8, "ragged", 30),
     # A chapter's last page, filled up from its end, at the smallest size.
     Page("alice-last-page", "gutenberg/pg11-images-3.epub", 2, ("back", "end"), "x4", 8, "ragged", 22),
+    # Combining marks that Unicode composes with no letter: above, below and
+    # through letters, two on one, over two, and in italic. The books have
+    # hardly any, so this page's text was written for it.
+    Page("marks", "marks.xhtml", 0, ("page", "start"), "x4", 8, "justified", 30),
 )
+
+# The files of the book that the script makes of a chapter in the baseline's
+# folder, besides the chapter.
+CONTAINER = """<?xml version="1.0"?>
+<container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles>
+<rootfile full-path="book.opf" media-type="application/oebps-package+xml"/>
+</rootfiles></container>
+"""
+PACKAGE = """<?xml version="1.0" encoding="utf-8"?>
+<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id">
+<metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="id">{name}</dc:identifier>
+<dc:title>{name}</dc:title><dc:language>en</dc:language></metadata>
+<manifest><item id="chapter" href="{name}" media-type="application/xhtml+xml"/></manifest>
+<spine><itemref idref="chapter"/></spine></package>
+"""
 
 
 @dataclass(frozen=True)
@@ -219,6 +239,18 @@ def run(work: Path, *arguments: object) -> list[str]:
     return done.stdout.decode("utf-8", "replace").splitlines()
 
 
+def fetch_book(book: str, epub: Path) -> None:
+    """Copies a book of corpus/ to `epub`, or makes a book there of a chapter in the baseline's folder."""
+    if not book.endswith(".xhtml"):
+        shutil.copyfile(CORPUS / book, epub)
+        return
+    with zipfile.ZipFile(epub, "w") as made:
+        made.writestr("mimetype", "application/epub+zip")
+        made.writestr("META-INF/container.xml", CONTAINER)
+        made.writestr("book.opf", PACKAGE.format(name=book))
+        made.writestr(book, (BASELINE / book).read_bytes())
+
+
 def stem(page: Page) -> str:
     return Path(page.book).stem
 
@@ -253,7 +285,7 @@ def draw(tools: dict[str, Path], work: Path) -> dict[str, list[str]]:
         chapters.setdefault(page.book, set()).add(page.chapter)
     for book, numbers in chapters.items():
         name = Path(book).stem
-        shutil.copyfile(CORPUS / book, work / f"{name}.epub")
+        fetch_book(book, work / f"{name}.epub")
         run(work, tools["bundle"], "make", f"{name}.epub", f"{name}.bundle")
         for number in sorted(numbers):
             run(work, tools["bundle"], "import", f"{name}.epub", f"{name}.bundle", number)

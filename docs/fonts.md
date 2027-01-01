@@ -475,6 +475,9 @@ It leaves out three things that a font may have, and `build`'s line for a face c
   No font of the presets has any.
 - Kerning across a mark that stands between two letters, since a table looked up by adjacent glyphs cannot express it.
 
+`bn-font` does not read where the font puts a combining mark on each letter (the anchors of GPOS's `mark` and `mkmk` features), and the image does not hold it.
+The line placer puts such a mark on its letter by their pictures ([The line placer](line-placer.md)).
+
 A monospaced font has no kerning, and its faces have none.
 A face with more than 255 classes of either kind would be built without kerning, and `build` would report it; the most any font of the presets needs is 212.
 

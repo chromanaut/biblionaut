@@ -41,6 +41,14 @@ def make() -> None:
     seed("letters-on-one-another", b"\x06quick \x03fox \x02\x06jumps", hyphen=True, spread=4)
     seed("a-long-stretch-apart", b"\x04" + b"b" * 251 + b"quiz" + b"k" * 300, hyphen=True)
     seed("marks-and-blanks-apart", "\x04e\u0301 a\u00a0\0\u00a0b\u00a0 \x02\x05e\0\u0301\u00a0\u00a0".encode(), hyphen=True)
+    # Marks on letters: above, below, through and over two; two on a letter that is low; after a ligature, a blank and
+    # a kerned pair; in the italic; with nothing before them; and in a style, a piece or a stretch of their own.
+    seed("marks-on-letters", "e\u0304x p\u0323 k\u0338u t\u0361s\u0301".encode(), spread=5)
+    seed("two-marks-on-a-letter", "p\u0323\u0323\u0304\u0301 \x02p\u0304\u0304\u0323q".encode())
+    seed("marks-after-a-ligature-and-a-blank", "fi\u0304 ffi\u0323 a\u00a0\u0304 qu\u0304 \x02kz\u0304".encode())
+    seed("marks-with-no-letter", "\u0304a \u0323b\u0304 \u0304\u200b\u0304 c\x02\u0304\x01d\0\u0304 \x07\u0304\x01\u0304".encode())
+    seed("marks-apart", "\x04o\u0304-\u0304 \x02\x06z\u0304k\u0361z".encode(), hyphen=True)
+    seed("a-long-stretch-of-marks", b"b" * 247 + "\u0304p\u0323\u0304a".encode() + "\u0304".encode() * 60)
     seed("from-the-fallback", "αγ α\0γ f\x02α\x01γ".encode())
     seed("without-the-fallback", "αγ a".encode(), fallback=False)
     seed("not-drawn", "q\u00adu f\u200bi k\u2060z of\u00ad".encode(), hyphen=True)

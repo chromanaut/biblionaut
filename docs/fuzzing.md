@@ -443,11 +443,13 @@ For each target, the list below names the code that reads its input, and then wh
   - the line includes all of the extra width that justification adds, if the line has a word space;
   - where the line shows a hyphen, it includes the width that the measure finds for the hyphen.
 
-  The pen never moves back, and no glyph lies past the line's end.
-  The placer reports each glyph at its style's vertical position.
+  The pen never moves back, and no glyph with an advance lies past the line's end.
+  The placer reports each glyph with an advance at the pen and at its style's vertical position.
+  The faces have combining marks with no advance: above, below, and through a letter, and over two.
+  The placer reports such a mark at the pen too, or with its middle within the columns of the letter right before it in its style, give or take the slant of an italic, and, unless the mark goes through the letter, clear of the letter's rows and of those of the marks already on it.
   The placer reports the same glyphs at the same positions however the text is cut into pieces.
   The placer reports every pen move, from the line's start to its end, each starting where the previous one ended.
-  A glyph's move comes after the glyph, from the position where the placer reported the pen.
+  A glyph's move comes after the glyph, from the position where the placer reported the pen if the glyph has an advance.
   A picture's move comes after the picture, from the position where the placer reported it, and is as far as the picture is wide.
   The moves over spaces add up to the spaces and the extra width.
   Each move has its style's rise, none for a picture, and the moves and the pictures are the same however the text is cut.

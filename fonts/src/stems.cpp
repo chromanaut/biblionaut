@@ -12,19 +12,16 @@ namespace bn::fonts {
 
 namespace {
 
-// The two points of a vertical edge are at most this far apart
-// horizontally: a 32nd of a pixel.
+// The largest horizontal distance between the two points of a vertical edge, in
+// 64ths of a pixel.
 constexpr std::int32_t kAcross = 2;
 
-// How many lines a curve is cut into, to find where a horizontal line
-// meets it.
+// The number of lines that replace a curve.
 constexpr std::int32_t kSteps = 8;
 
-// The heights along an edge, in eighths of its height, at which the code
-// draws a horizontal line to find the stem's other side: its middle, and a
-// quarter of the way in from either end. So an arm or a bar joined to the
-// stem at one of them (an E's, an H's) is avoided at another. The stem is
-// the narrowest found.
+// The heights along an edge, in eighths, at which a horizontal line looks for
+// the stem's other side. At some heights, the line can meet an arm or a bar, as
+// in an E or an H, so the code uses the narrowest width.
 constexpr std::array<std::int32_t, 3> kHeightsInEighths = {4, 2, 6};
 
 struct Point32 {
@@ -32,8 +29,8 @@ struct Point32 {
   std::int32_t y = 0;
 };
 
-// `num` divided by `den`, rounded to the nearest whole number with halves
-// rounded away from zero, whatever the signs.
+// Returns `num` / `den` rounded to the nearest whole number, with halves
+// rounded away from zero.
 constexpr std::int32_t Nearest(std::int32_t num, std::int32_t den) {
   if (den < 0) {
     num = -num;
@@ -42,7 +39,7 @@ constexpr std::int32_t Nearest(std::int32_t num, std::int32_t den) {
   return num >= 0 ? (num + (den / 2)) / den : -((-num + (den / 2)) / den);
 }
 
-// The same for a number that 32 bits may not hold.
+// Does the same for a product that may need more than 32 bits.
 constexpr std::int64_t NearestWide(std::int64_t num, std::int64_t den) {
   if (den < 0) {
     num = -num;
@@ -57,7 +54,7 @@ Point32 Between(const OutlinePoint& a, const OutlinePoint& b) {
   return {.x = Nearest(a.x + b.x, 2), .y = Nearest(a.y + b.y, 2)};
 }
 
-// The point where a quadratic curve is cut after `k` of its kSteps lines.
+// Returns the end of line `k` of the kSteps that replace a quadratic curve.
 Point32 QuadraticAt(Point32 from, Point32 control, Point32 to, std::int32_t k) {
   constexpr std::int32_t kWhole = kSteps * kSteps;
   const std::int32_t a = (kSteps - k) * (kSteps - k);
@@ -67,7 +64,7 @@ Point32 QuadraticAt(Point32 from, Point32 control, Point32 to, std::int32_t k) {
           .y = Nearest((a * from.y) + (b * control.y) + (c * to.y), kWhole)};
 }
 
-// The same for a cubic curve.
+// Does the same for a cubic curve.
 Point32 CubicAt(Point32 from, Point32 first, Point32 second, Point32 to, std::int32_t k) {
   constexpr std::int32_t kWhole = kSteps * kSteps * kSteps;
   const std::int32_t rest = kSteps - k;
@@ -79,11 +76,10 @@ Point32 CubicAt(Point32 from, Point32 first, Point32 second, Point32 to, std::in
           .y = Nearest((a * from.y) + (b * first.y) + (c * second.y) + (d * to.y), kWhole)};
 }
 
-// Gives `visit` the pieces of a contour in order: its lines and its curves,
-// and last the line that joins its end to its start. Two consecutive
-// quadratic control points imply a point on the outline halfway between
-// them, as in TrueType. A curve that the contour's end cuts short ends at
-// the contour's start.
+// Calls `visit` for each line and curve of a contour, in order, and last for
+// the line that closes it. As in TrueType, two consecutive quadratic control
+// points imply a point on the outline halfway between them. A curve without an
+// end point ends at the contour's start.
 template <typename Visitor>
 void Walk(std::span<const OutlinePoint> contour, Visitor& visit) {
   const std::size_t count = contour.size();
@@ -97,8 +93,8 @@ void Walk(std::span<const OutlinePoint> contour, Visitor& visit) {
       break;
     }
   }
-  // Start at the first point on the outline, or, for a contour of only
-  // quadratic control points, at the point between its last and its first.
+  // If a contour has only control points, start halfway between the last and
+  // the first.
   const bool onAny = onFirst < count;
   const Point32 begin = onAny ? Of(contour[onFirst]) : Between(contour[count - 1], contour[0]);
   const std::size_t after = onAny ? onFirst + 1 : 0;
@@ -139,8 +135,7 @@ void Walk(std::span<const OutlinePoint> contour, Visitor& visit) {
   visit.Line(pen, begin);
 }
 
-// Adds up twice the area inside a contour, with its sign, with each curve
-// cut into kSteps lines.
+// Adds up twice the signed area inside a contour.
 struct Area {
   std::int64_t twice = 0;
 
@@ -163,9 +158,9 @@ struct Area {
   }
 };
 
-// Collects where the horizontal line at height `y` meets a contour, in
-// 64ths, with each curve cut into kSteps lines. `y` is in 128ths of a pixel
-// and odd, so that the line never passes through a point.
+// Collects the x coordinates at which the horizontal line at height `y` crosses
+// a contour. `y` is an odd number of 128ths of a pixel, so the line never
+// passes through a point.
 struct Crossings {
   std::int32_t y = 0;
   GlyphBuffer<std::int32_t>* found = nullptr;
@@ -178,19 +173,18 @@ struct Crossings {
     if ((ay < y) == (by < y)) {
       return;
     }
-    // The product may need more than 32 bits, but for a glyph at any size
-    // that a preset may name it does not, and a 32-bit processor divides
-    // 32-bit numbers far faster than 64-bit ones.
+    // A 32-bit processor divides 32-bit numbers far faster than 64-bit ones,
+    // and the product needs more than 32 bits only at very large sizes.
     constexpr std::int64_t kNarrow = 1073741824;
     const std::int64_t num = std::int64_t{y - ay} * (b.x - a.x);
     const std::int32_t along = num > -kNarrow && num < kNarrow ? Nearest(static_cast<std::int32_t>(num), by - ay)
                                                                : static_cast<std::int32_t>(NearestWide(num, by - ay));
     found->Append(a.x + along);
   }
-  // A point that a curve is cut at is a weighted mean of its control points,
-  // rounded, so it lies no higher than the highest of them and no lower than
-  // the lowest. A curve whose control points are all on one side of the line
-  // has no line that crosses it.
+  // The lines that replace a curve stay between the highest and the lowest of
+  // the curve's points. If all of the curve's points are on one side of the
+  // horizontal line, no crossing exists, and the code need not compute the
+  // lines.
   void Quadratic(Point32 from, Point32 control, Point32 to) const {
     const bool below = Below(from);
     if (Below(control) == below && Below(to) == below) {
@@ -217,10 +211,8 @@ struct Crossings {
   }
 };
 
-// The straight vertical edges of a contour that are at least `longest` long:
-// runs of lines between points on the outline, each no more than kAcross
-// wide, all going the same direction. Each edge records the direction of the
-// outline along it.
+// Collects the vertical edges of a contour that are at least `longest` high. An
+// edge is a run of lines in one direction, each at most kAcross wide.
 void EdgesOf(std::span<const OutlinePoint> contour, std::int32_t longest, GlyphBuffer<StemWork::Edge>& edges) {
   const std::size_t count = contour.size();
   if (count < 2) {
@@ -237,9 +229,8 @@ void EdgesOf(std::span<const OutlinePoint> contour, std::int32_t longest, GlyphB
     const OutlinePoint& b = at(i + 1);
     return a.kind == PointKind::kOn && b.kind == PointKind::kOn && std::abs(b.x - a.x) <= kAcross && a.y != b.y;
   };
-  // Start after a line that is not part of an edge, so that no edge wraps
-  // around the contour's start. A contour of only vertical lines has no
-  // usable edge.
+  // Start after a line that is not vertical, so that no edge wraps around the
+  // start of the contour.
   std::size_t start = 0;
   bool found = false;
   for (std::size_t i = 0; i < count && !found; ++i) {
@@ -282,10 +273,10 @@ void EdgesOf(std::span<const OutlinePoint> contour, std::int32_t longest, GlyphB
   close();
 }
 
-// How far `x` is past the pixel boundary to its left, in 64ths.
+// Returns the distance from the pixel boundary at or left of `x`, in 64ths.
 std::int32_t PastAnEdge(std::int32_t x) { return ((x % 64) + 64) % 64; }
 
-// The pixel that `x` is in: `x` divided by 64 and rounded down, for any `x`.
+// Returns the pixel that contains `x`.
 std::int32_t PixelFloor(std::int32_t x) { return (x / 64) - (x % 64 < 0 ? 1 : 0); }
 
 struct Span {
@@ -293,10 +284,9 @@ struct Span {
   std::int32_t right = 0;
 };
 
-// The pixel columns that a picture of the points spans, with each point
-// moved by its move plus `shift`, or not moved if there are no moves: the
-// first column and the column after the last, as FreeType's picture of them
-// spans them.
+// Returns the first pixel column of the outline, and the column after its last.
+// If `moves` is not empty, first adds `shift` and the point's entry in `moves`
+// to each point.
 Span SpanOf(std::span<const OutlinePoint> points, std::span<const std::int32_t> moves, std::int32_t shift) {
   std::int32_t least = std::numeric_limits<std::int32_t>::max();
   std::int32_t most = std::numeric_limits<std::int32_t>::min();
@@ -308,7 +298,6 @@ Span SpanOf(std::span<const OutlinePoint> points, std::span<const std::int32_t> 
   return {.left = PixelFloor(least), .right = -PixelFloor(-most)};
 }
 
-// Calls `each` with every contour of the points, in order.
 template <typename Each>
 void ForEachContour(std::span<const OutlinePoint> points, std::span<const std::uint16_t> contourEnds,
                     const Each& each) {
@@ -334,7 +323,6 @@ StemsLinedUp LineUpStems(std::span<OutlinePoint> points, std::span<const std::ui
     }
     first = std::size_t{end} + 1;
   }
-  // Within this bound, no step below overflows a 32-bit number.
   for (const OutlinePoint& point : points) {
     if (point.x < -kMostStemCoordinate || point.x > kMostStemCoordinate || point.y < -kMostStemCoordinate ||
         point.y > kMostStemCoordinate) {
@@ -353,13 +341,12 @@ StemsLinedUp LineUpStems(std::span<OutlinePoint> points, std::span<const std::ui
     return {.overflowed = true};
   }
   const auto edges = work.edges.Items();
-  // A glyph with no straight vertical edge has no stem, and stays as it is:
-  // most round and slanted letters end here.
+  // Most round and slanted letters return here, before the slower steps.
   if (edges.empty()) {
     return lined;
   }
 
-  // The outline's direction around its ink, from the sign of its area.
+  // The sign of the area gives the direction of the outline around its ink.
   Area area;
   ForEachContour(outline, contourEnds, [&](std::span<const OutlinePoint> contour) { Walk(contour, area); });
   if (area.twice == 0) {
@@ -381,7 +368,8 @@ StemsLinedUp LineUpStems(std::span<OutlinePoint> points, std::span<const std::ui
       }
       const auto crossings = work.crossings.Items();
       std::ranges::sort(crossings);
-      // The edge's own crossing, and the next one on the side of its ink.
+      // Find the crossing at the edge itself, and the next crossing toward its
+      // ink.
       const auto own = std::ranges::min_element(
           crossings, [&](std::int32_t a, std::int32_t b) { return std::abs(a - edge.x) < std::abs(b - edge.x); });
       if (own == crossings.end() || std::abs(*own - edge.x) > kAcross + 1) {
@@ -420,14 +408,15 @@ StemsLinedUp LineUpStems(std::span<OutlinePoint> points, std::span<const std::ui
     }
   }
   const auto merged = work.merged.Items();
-  // Move the first stem to a pixel boundary, and each later stem to the
-  // whole number of pixels from the first that is nearest its distance from
-  // it, rounding halves to the left. The space between two stems of a letter
-  // is then within half a pixel of the font's, where moving each stem to its
-  // own nearest boundary would keep it within a pixel. Of the two
-  // boundaries on either side of the first stem, pick the one whose largest
-  // stem move is no larger than the other's, then the one whose moves are
-  // smaller in total, then the left one.
+  // Round each stem's distance from the first stem to whole pixels, with halves
+  // to the left. The space between two stems then stays within half a pixel of
+  // the font's. If each stem moved to its own nearest boundary instead, the
+  // space could change by a whole pixel.
+  //
+  // The first stem moves to the boundary on its left or on its right. Choose
+  // the boundary for which the largest move of any stem is smaller. If these
+  // are equal, choose the boundary with the smaller total of moves, and then
+  // the left one.
   const std::int32_t firstLeft = merged.front().left;
   const auto moveOf = [firstLeft](const StemWork::Stem& stem, std::int32_t base) {
     const std::int32_t from = stem.left - firstLeft;
@@ -438,7 +427,7 @@ StemsLinedUp LineUpStems(std::span<OutlinePoint> points, std::span<const std::ui
   std::int32_t bestAll = std::numeric_limits<std::int32_t>::max();
   for (const std::int32_t base : {-past, 64 - past}) {
     if (base == 64) {
-      continue;  // The first stem is already on a boundary, so it stays.
+      continue;  // The first stem is already on a boundary.
     }
     std::int32_t most = 0;
     std::int32_t all = 0;
@@ -482,9 +471,10 @@ StemsLinedUp LineUpStems(std::span<OutlinePoint> points, std::span<const std::ui
     moves[at++] = move;
   }
 
-  // The picture may reach no further past the advance width, or before the
-  // pen, than it did. Otherwise the glyph shifts a whole pixel back, with
-  // every stem still on a pixel boundary, or stays as it was.
+  // The moves must not push the glyph over the next letter, past the advance
+  // width, or over the previous letter, left of the pen. A glyph that already
+  // extends there must not extend further. If the moves do this, try to shift
+  // the whole glyph by a pixel, which keeps its stems on pixel boundaries.
   const Span before = SpanOf(points, {}, 0);
   const std::int32_t leftmost = std::min<std::int32_t>(before.left, 0);
   const std::int32_t rightmost = std::max(before.right, PixelFloor(advance));
@@ -502,7 +492,6 @@ StemsLinedUp LineUpStems(std::span<OutlinePoint> points, std::span<const std::ui
       return lined;
     }
   }
-  // How far the glyph's sides moved, which the pen step includes.
   const std::int32_t left = merged.front().move + shift;
   const std::int32_t right = merged.back().move + shift;
   if (left < kLeastSideMove || left > kMostSideMove || right < kLeastSideMove || right > kMostSideMove) {

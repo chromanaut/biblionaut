@@ -19,15 +19,15 @@
 
 namespace bn::fonts {
 namespace {
-// Pinned independently of the partition, in directory order.
+// The checksums of the font files that this firmware was built for, in the
+// order of BuiltinFace::kFiles.
 constexpr std::array<std::uint32_t, draw::BuiltinFace::kFiles.size()> kChecksums{BN_BUILTIN_CHECKSUMS};
 
 bool MatchesFile(const auto& entry, draw::FaceId id) noexcept {
   if (entry.role != id.family.kind || entry.style != id.style) {
     return false;
   }
-  // Symbol files share role and style. Their glyph numbers are local
-  // to the file, even when two happen to have the same dimensions.
+  // The symbol files have the same role and style, so compare their checksums.
   if (entry.role != draw::FaceRole::kFallback) {
     return true;
   }
@@ -35,9 +35,9 @@ bool MatchesFile(const auto& entry, draw::FaceId id) noexcept {
          entry.font == kChecksums[draw::BuiltinFace::kFaces.size() + id.family.number];
 }
 
-// The pinned fonts can draw these runs one character at a time. Leave
-// combining sequences, direction controls and non-presentation selectors to
-// fallback until the layout engine can position and reorder them.
+// Returns whether a built-in file can draw the text one character at a time.
+// Combining marks, direction controls, and most variation selectors need
+// shaping instead.
 bool SimpleText(std::string_view text) noexcept {
   for (std::size_t at = 0; at < text.size();) {
     const auto byte = static_cast<std::uint8_t>(text[at]);
@@ -53,7 +53,8 @@ bool SimpleText(std::string_view text) noexcept {
                       (c >= 0xFE00 && c <= 0xFE0D) || (c >= 0xFE20 && c <= 0xFE2F);
     const bool control =
         c < 0xA0 || (c >= 0x200B && c <= 0x200F) || (c >= 0x2028 && c <= 0x202E) || (c >= 0x2061 && c <= 0x206F);
-    // The plan reserves private codes for typographic substitutions.
+    // Plans use private code points for small capitals and old-style figures,
+    // so a book's own private characters must not reach them.
     if (!ch.good || mark || control || (c >= 0xE000 && c <= 0xF8FF)) {
       return false;
     }
@@ -200,8 +201,8 @@ draw::Face RuntimeFace::ForRun(std::string_view text, std::uint16_t pixels, draw
 }
 
 std::optional<std::uint32_t> RuntimeFace::Handle(const draw::Glyph& glyph) const noexcept {
-  // The runtime tables and their shared blank picture stay in memory
-  // while the viewer runs. Only this image owns that picture.
+  // Another face can have the same number and the same offset, but not a bitmap
+  // at the same address.
   draw::Glyph local;
   if (glyph.picture.empty() || glyph.index >= Count() || !image_.FaceAt(0).GlyphAt(glyph.index, local) ||
       local.picture.data() != glyph.picture.data()) {
@@ -289,8 +290,8 @@ Preparation RuntimeFace::Update::Apply(FT_Face font, Work& work, MetricCache* ca
   if (pixels == 0 || next.Indices().empty()) {
     return Preparation::kFailed;
   }
-  // Even a replacement can borrow measurements by full plan index.
-  // Local indices need not match, but the file, style and size must.
+  // A replacement can also reuse the target's measurements, if the file and the
+  // size are the same.
   const bool reuse = target.selection_ == &selection && &selection.Plan() == &next.Plan() &&
                      selection.Id() == next.Id() && target.Size() == pixels && tables.data() == target.tables_.data();
   const auto previous = reuse ? selection.Indices() : std::span<const std::uint32_t>{};
@@ -298,7 +299,8 @@ Preparation RuntimeFace::Update::Apply(FT_Face font, Work& work, MetricCache* ca
                  !std::ranges::equal(next.Indices().first(previous.size()), previous))) {
     return Preparation::kFailed;
   }
-  // MeasureParagraph assumes an unchanged size means the same open file.
+  // MeasureParagraph() does not set the size if the previous face has the same
+  // one, but this may be a newly opened FT_Face.
   if (font && reuse && FT_Set_Pixel_Sizes(font, 0, pixels) != 0) {
     return Preparation::kFailed;
   }
@@ -327,8 +329,8 @@ void RunFaces::Configure(std::size_t heapPsramBytes) noexcept {
   if (extra_ || clock_ != 0) {
     return;
   }
-  // Keep all of a profile or none of it. Try smaller blocks if
-  // fragmentation prevents a large contiguous allocation.
+  // Allocate all of a budget or none of it. If the heap has no block that is
+  // large enough, try the budget for half as much memory.
   heapPsramBytes = std::min(heapPsramBytes, FontBudget::kLargestProfile);
   for (auto budget = FontBudget::ForPsram(heapPsramBytes); budget.metricSlots > kSlots;
        budget = FontBudget::ForPsram(heapPsramBytes /= 2)) {
@@ -383,9 +385,9 @@ RunFaces::FileResult RunFaces::OpenBuiltin(draw::BuiltinFace& file, core::ByteMa
 }
 
 std::uint32_t RunFaces::LayoutChecksum(std::uint32_t image) const noexcept {
-  // The file checksums are pinned by OpenBuiltin in directory order.
-  // Bump when changing plan generation, substitutions, sizing or fallback
-  // without changing the partition version or the measurement rules.
+  // Raise kLayoutRules when you change how the build makes the plans, or which
+  // face, size, or substitution a run gets. You need not raise it if
+  // BuiltinFace::kMagic or kGlyphRules also changes.
   constexpr std::uint32_t kLayoutRules = 3;
   const auto budget = Budget();
   std::array<std::uint8_t, 16 + 4 * kChecksums.size()> bytes{};
@@ -424,8 +426,8 @@ const draw::BuiltinFace* RunFaces::FileFor(draw::FaceId id) noexcept {
   }
   auto victim = std::ranges::min_element(mappings, {}, &Mapping::used);
   for (;;) {
-    // Retire all subsets of this plan before OpenFile reuses its address.
-    // Placed handles carry the file checksum and glyph number.
+    // Empty the faces that use this plan before OpenFile() unmaps it. Handles
+    // on the page do not use the plan.
     if (victim->file.Plan().HasTables()) {
       for (std::size_t i = 0; i < faces_.size(); ++i) {
         if (Info(i).selection.Id() == victim->id && faces_[i].Count() != 0) {
@@ -444,8 +446,8 @@ const draw::BuiltinFace* RunFaces::FileFor(draw::FaceId id) noexcept {
     if (opened.error() != draw::FontStatus::kNoRoom) {
       return nullptr;
     }
-    // The next plan may need more pages than the last one.
-    // Release another mapping on each retry, never the same one.
+    // The new plan can need more address space than the last one had. Release
+    // another mapping, and try again until none is left.
     victim = std::ranges::min_element(
         mappings, {}, [](const Mapping& entry) { return entry.file.Plan().HasTables() ? entry.used : UINT32_MAX; });
     if (!victim->file.Plan().HasTables()) {
@@ -533,7 +535,7 @@ void PageGlyphs::Retain() noexcept {
   if (retention_ == Retention::kAcrossPages) {
     for (const auto slot : handles_.first(count_ - ExtraHandles())) {
       auto& entry = cache_.At(slot);
-      // If RAM fills, the panel can still read this mapped picture.
+      // If the copy fails, the panel reads the bitmap from flash.
       if (entry.needed && !entry.ram && !entry.borrowed && !entry.Picture().empty() &&
           cache_.Copy(entry, entry.Picture())) {
         ++ramCount_;
@@ -628,8 +630,8 @@ bool PageGlyphs::NeedsDraw(draw::FaceId id) const noexcept {
   return false;
 }
 
-// Use the same fallback for SD hits and freshly drawn ink. Borrowed
-// pictures stay pinned for this page but never enter the retirement list.
+// Copies a bitmap into the cache, or into the spare bytes of the page if the
+// cache is full.
 bool PageGlyphs::Copy(GlyphCache::Entry& entry, std::span<const std::uint8_t> ink) noexcept {
   if (cache_.Copy(entry, ink)) {
     return true;
@@ -695,10 +697,10 @@ bool PageGlyphs::Draw(FT_Face font, draw::FaceId id, const draw::FacePlan& plan,
     if ((status == draw::GlyphStoreStatus::kOk || status == draw::GlyphStoreStatus::kAside) && entry.Find(store)) {
       continue;
     }
-    // The store can be closed, full or contain a mismatched record.
-    // Never erase a group that can still back a placed glyph.
+    // The store can be closed or full. Do not erase a group here, because the
+    // page can already use bitmaps in it.
     if (!Copy(entry, picture.bytes)) {
-      // A smaller glyph later on the page may still fit.
+      // Continue, because a smaller bitmap may still fit.
       complete = false;
       continue;
     }
@@ -742,8 +744,6 @@ bool RunFaces::Resolve(PageGlyphs& page, draw::GlyphStore& store) noexcept {
 bool MetricBatch::Collect(const draw::FacePlan& plan, std::uint16_t pixels, std::string_view text,
                           const MetricCache& cache, draw::LetterForms forms) noexcept {
   count_ = 0;
-  // A preview can use the pack and flash before reading a snapshot.
-  // Collect again if the snapshot supplies any more measurements.
   if (!cache.Available() || (!cache.Ready() && !cache.CanProbe()) || !plan.HasTables() || pixels == 0 ||
       pixels > UINT8_MAX || text.empty()) {
     return false;
@@ -763,9 +763,8 @@ bool MetricBatch::Collect(const draw::FacePlan& plan, std::uint16_t pixels, std:
     glyphs_[count_++] = static_cast<std::uint16_t>(glyph);
     return true;
   };
-  // A preview may cross words that will use the installed face.
-  // Gather the remaining words in one batch. Roll back a partial word
-  // if its plan lacks a character or a requested form.
+  // Collect word by word, and drop the glyphs of a word that this file cannot
+  // draw, because another font draws that word.
   while (!text.empty()) {
     const auto word = core::First(text, text.find(' '));
     if (!word.empty() && SimpleText(word)) {
@@ -814,8 +813,8 @@ draw::Face RunFaces::ForRun(draw::FaceId id, std::uint16_t pixels, std::string_v
     ready = WithSymbols(id, pixels, text, forms, *fallback);
   }
   if (!ready) {
-    // Unsupported characters and selection limits are repeatable. A
-    // failed worker or a mapping/table shortage depends on this turn.
+    // The other reasons depend only on the request, so the next attempt has the
+    // same result. These three may succeed later.
     if (ready.error() == Fallback::kWorker || ready.error() == Fallback::kFile || ready.error() == Fallback::kTables) {
       ++unavailable_;
     }
@@ -827,9 +826,9 @@ draw::Face RunFaces::ForRun(draw::FaceId id, std::uint16_t pixels, std::string_v
 
 RunFaces::Prepared RunFaces::WithSymbols(draw::FaceId id, std::uint16_t pixels, std::string_view text,
                                          draw::LetterForms forms, draw::Face& fallback) noexcept {
-  // Try mono first for common arrows and operators. Offer only the
-  // missing characters to each candidate. Spaces interrupt ligatures
-  // across the other face without changing the original text or offsets.
+  // Split the text into two copies of the same length: `body` has the
+  // characters that the file has, and `symbols` has the rest. Spaces replace
+  // the characters of the other copy, so that no ligature forms across them.
   constexpr draw::FaceId kMono{{draw::FaceRole::kMono}};
   constexpr auto kLimit = layout::ParagraphSetter::kMaxWordBytes;
   if (id.family.kind == draw::FaceRole::kFallback || text.size() > kLimit) {
@@ -851,8 +850,8 @@ RunFaces::Prepared RunFaces::WithSymbols(draw::FaceId id, std::uint16_t pixels, 
     if (use && code != ch.codePoint) {
       return std::unexpected(Fallback::kSelection);
     }
-    // Preserve mono's coverage of individual letters, but never
-    // borrow a shaping script from a mathematical font.
+    // The symbol files also have letters of other scripts. Use those files only
+    // for symbols, and the mono file for any character that it has.
     if (use) {
       single = !missing || single == code ? code : 0;
       symbolRange &= (code >= 0x2000 && code <= 0x2BFF) || (code >= 0x1D400 && code <= 0x1D7FF) ||
@@ -867,11 +866,12 @@ RunFaces::Prepared RunFaces::WithSymbols(draw::FaceId id, std::uint16_t pixels, 
     return std::unexpected(Fallback::kSelection);
   }
   const std::string_view extra(symbols.data(), text.size());
-  // Only a single borrowed face can serve one stretch. Never mix
-  // partial coverage, or retain a pointer across a mapping change.
-  // For a single missing code point the first compatible file is
-  // independent of size and body family. Avoid evicting the primary
-  // plan just to rediscover the same preceding misses.
+  // The mono file comes first, because it has the common arrows and operators.
+  // One file must have every missing character.
+  //
+  // If only one character is missing, symbols_ may record which file has it.
+  // Start at that file, because trying the files before it could unmap the plan
+  // of the text's own file.
   constexpr auto& kSources = draw::BuiltinFace::kSymbols;
   constexpr auto kChoices = static_cast<std::uint32_t>(1 + kSources.size());
   std::uint32_t first = 0;
@@ -905,16 +905,17 @@ RunFaces::Prepared RunFaces::WithSymbols(draw::FaceId id, std::uint16_t pixels, 
   if (!result) {
     return result;
   }
-  // Even an all-symbol run uses the requested face for its line metrics
-  // and hyphen. Every selection already includes the x-height glyph.
+  // The text's own file supplies the line metrics and the hyphen, even if every
+  // character is a symbol. Every selection has an x, so the text "x" adds no
+  // glyph.
   const std::string_view own(body.data(), text.size());
   const auto primary =
       Prepare(id, pixels, own.find_first_not_of(' ') == std::string_view::npos ? "x" : own, forms, false);
   if (!primary) {
     return primary;
   }
-  // Preparing the primary can evict a mapping or a measurement table.
-  // Reacquire the borrowed fallback without opening or replacing anything.
+  // Prepare() may have replaced the face of the other file, so look for that
+  // face again.
   for (std::size_t i = 0; i < faces_.size(); ++i) {
     if (Info(i).selection.Id() == borrowed) {
       if (const auto face = faces_[i].ForRun(extra, pixels, {}); face.Valid()) {
@@ -939,7 +940,6 @@ RunFaces::Prepared RunFaces::Prepare(draw::FaceId id, std::uint16_t pixels, std:
     return std::unexpected(Fallback::kEmpty);
   }
   if (!SimpleText(text)) {
-    // Only a preview may skip words that need shaping.
     if (preview && text.contains(' ')) {
       if (const auto* file = FileFor(id)) {
         worker_.Prefetch(*file, role, pixels, text, forms);
@@ -961,8 +961,8 @@ RunFaces::Prepared RunFaces::Prepare(draw::FaceId id, std::uint16_t pixels, std:
         return ready;
       }
       ++matches;
-      // Several slots can hold different subsets at the same size.
-      // Look for a complete hit before growing the smallest subset.
+      // Several faces can have different glyphs of the same file and size. If
+      // none has every glyph, add the glyphs to the smallest.
       if (match == faces_.size() || faces_[i].Count() < faces_[match].Count()) {
         match = i;
       }
@@ -992,18 +992,17 @@ RunFaces::Prepared RunFaces::Prepare(draw::FaceId id, std::uint16_t pixels, std:
     }
   }
 
-  // Allow a second complete preview to avoid measuring a new alphabet
-  // word by word. With multiple tables, the words may already fit
-  // separately. If adding another table would evict one, batch the
-  // missing measurements and leave the decision to the actual run.
+  // A whole block can need more glyphs than one face holds, although each of
+  // its words fits. If two faces of this file and size exist, and a third would
+  // replace another face, measure the glyphs into the cache instead.
   if (preview && matches > 1 && Info(spare).used != 0) {
     worker_.Prefetch(*file, role, pixels, text, forms);
     return {};
   }
 
-  // Entry and table byte limits are independent. On either limit use
-  // a free or least recently used slot, even for the same family and
-  // size. Earlier placements already have independent picture handles.
+  // Either no face has this file and size, or the smallest such face cannot
+  // hold the new glyphs or their tables. Replace the least recently used face.
+  // Glyphs that the page already placed have their own handles.
   const RuntimeSelection empty;
   next = {};
   if (!next.Select(file->Plan(), text, id, &empty, limit, forms)) {

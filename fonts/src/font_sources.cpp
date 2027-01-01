@@ -14,7 +14,8 @@ bool TrueType(std::span<const std::uint8_t> bytes) {
   return bytes.size() >= 12 && bytes[0] == 0 && bytes[1] == 1 && bytes[2] == 0 && bytes[3] == 0;
 }
 
-// Fill even when the inflater stops partway through a sector.
+// Fills `bytes` from offset `at` of the file, or from the ZIP entry, whose
+// reader can return less than one call requests.
 bool Read(core::BlockFile& file, epub::ZipEntryReader* reader, std::uint32_t at, std::span<std::uint8_t> bytes) {
   if (!reader) {
     return file.ReadAt(at, bytes);
@@ -84,9 +85,10 @@ FontSources::Transfer::Transfer(FontSources& owner, core::BlockFile& file, epub:
     source_ = {.ram = owner.ram_.subspan(owner.used_, size), .size = size};
     return;
   }
-  // Pack book faces from the front and card fallbacks from the back so
-  // a different book need not rewrite the same regular script fonts.
-  // Align files to MMU pages, but only ever program changed sectors.
+  // The book's fonts fill the space from the front, and the card's from the
+  // back. The card's fonts then stay in the same place when the viewer opens
+  // another book, and need no new write. Each file begins at a page boundary,
+  // so that the device can map it.
   constexpr auto kPage = Pack::kPageBytes;
   space_ = (size + kPage - 1) / kPage * kPage;
   if (!owner.flash_ || space_ > owner.back_ - owner.front_ || scratch.size() < kSector) {
@@ -113,8 +115,9 @@ bool FontSources::Transfer::Step() noexcept {
     return false;
   }
 
-  // The EPUB or card is authoritative even after a power cut. Compare
-  // exact bytes on every open and validate before the first write.
+  // Compare every byte each time, because a power loss can leave a partial file
+  // in flash. The first pass only checks the source and compares it, so an
+  // invalid source does not change the flash.
   if (view_) {
     const auto old = view_->Bytes().subspan(at_, size);
     if (!std::ranges::equal(old, bytes)) {

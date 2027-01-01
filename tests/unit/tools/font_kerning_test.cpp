@@ -18,9 +18,9 @@
 #include "font/kerning.h"
 #include "opentype_tables.h"
 
-// These tests write tables for ReadKerning a number at a time, following the
-// description of their layout (the OpenType tables GPOS and GDEF), so that each
-// test exercises one thing that the code must know about them.
+// These tests build the GPOS and GDEF tables from their description in the
+// OpenType specification, without the code of ReadKerning(). Each test covers
+// one rule of the format.
 
 namespace {
 
@@ -42,8 +42,8 @@ using bn::test::Script;
 using bn::test::Set16;
 using Bytes = bn::test::TableBytes;
 
-// The values that a value record may hold. PutValue writes only those that the
-// record's format includes.
+// The fields of a value record. PutValue() writes only those that the record's
+// format includes.
 struct Value {
   int xPlacement = 0;
   int yPlacement = 0;
@@ -70,19 +70,19 @@ void PutValue(Bytes& out, std::uint16_t format, const Value& value) {
   }
 }
 
-// One pair of a list of pairs: the second glyph, and the two glyphs' values.
+// A pair in a list of pairs: the second glyph, and the value of each glyph.
 struct Second {
   std::uint16_t glyph = 0;
   Value first;
   Value second;
 };
-// One pair of a list of pairs that adjusts only the first glyph's advance.
+// Returns a pair that changes only the first glyph's advance.
 Second After(std::uint16_t glyph, int advance) {
   return {.glyph = glyph, .first = {.xAdvance = advance}, .second = {}};
 }
 
-// A subtable of pair adjustments that is a list of pairs: for each first glyph,
-// the second glyphs it pairs with.
+// Returns a pair-adjustment subtable of format 1, which lists the second glyphs
+// for each first glyph.
 Bytes ListOfPairs(const std::map<std::uint16_t, std::vector<Second>>& pairs, std::uint16_t format1 = kXAdvance,
                   std::uint16_t format2 = 0, bool coverageAsRanges = false) {
   std::vector<std::uint16_t> firsts;
@@ -92,7 +92,7 @@ Bytes ListOfPairs(const std::map<std::uint16_t, std::vector<Second>>& pairs, std
   }
   Bytes out;
   Put16(out, 1);
-  Put16(out, 0);  // The coverage's offset, set below.
+  Put16(out, 0);  // The offset of the coverage table, set below.
   Put16(out, format1);
   Put16(out, format2);
   Put16(out, static_cast<std::uint32_t>(pairs.size()));
@@ -114,18 +114,18 @@ Bytes ListOfPairs(const std::map<std::uint16_t, std::vector<Second>>& pairs, std
   return out;
 }
 
-// A subtable of pair adjustments that is a table of classes: the glyphs it
-// covers, the classes of first glyphs and of second glyphs, and the first
-// glyph's advance for each pair of a first class and a second class.
+// Returns a pair-adjustment subtable of format 2, which groups glyphs in
+// classes. It changes the first glyph's advance by the value in `advances` for
+// the two classes.
 Bytes TableOfClasses(const std::vector<std::uint16_t>& covered, const std::map<std::uint16_t, std::uint16_t>& class1,
                      const std::map<std::uint16_t, std::uint16_t>& class2,
                      const std::vector<std::vector<int>>& advances, bool classesAsLists = false) {
   Bytes out;
   Put16(out, 2);
-  Put16(out, 0);  // The offsets of the coverage
+  Put16(out, 0);  // The offset of the coverage table, set below.
   Put16(out, kXAdvance);
   Put16(out, 0);
-  Put16(out, 0);  // and of the two tables of classes, set below.
+  Put16(out, 0);  // The offsets of the two class tables, set below.
   Put16(out, 0);
   Put16(out, static_cast<std::uint32_t>(advances.size()));
   Put16(out, static_cast<std::uint32_t>(advances.empty() ? 0 : advances[0].size()));
@@ -143,12 +143,13 @@ Bytes TableOfClasses(const std::vector<std::uint16_t>& covered, const std::map<s
   return out;
 }
 
-// A GPOS table of `scripts` and `lookups`: its extensions are of type 9.
+// Returns a GPOS table, where an extension has lookup type 9.
 Bytes Gpos(const std::vector<Script>& scripts, const std::vector<Lookup>& lookups) {
   return bn::test::LayoutTable(scripts, lookups, 9);
 }
 
-// A GPOS table whose one script kerns by all of `lookups`.
+// Returns a GPOS table with one script, whose `kern` feature uses all of
+// `lookups`.
 Bytes KernedBy(const std::vector<Lookup>& lookups) {
   std::vector<std::uint16_t> all;
   all.reserve(lookups.size());
@@ -158,8 +159,8 @@ Bytes KernedBy(const std::vector<Lookup>& lookups) {
   return Gpos({{.tag = "DFLT", .features = {{.tag = "kern", .lookups = all}}, .otherLanguage = {}}}, lookups);
 }
 
-// A GDEF table that puts glyphs in classes: 1 a base glyph, 2 a ligature,
-// 3 a mark.
+// Returns a GDEF table with the class of each glyph: 1 for a base glyph, 2 for
+// a ligature, and 3 for a mark.
 Bytes Gdef(const std::map<std::uint16_t, std::uint16_t>& classOf) {
   Bytes out;
   Put32(out, 0x00010000U);
@@ -181,14 +182,14 @@ TEST(FontKerning, ReadsAListOfPairs) {
                                     {98, {After(20, -70)}},
                                 })}}});
   const FontKerning kerning = ReadKerning(gpos, {}, kGlyphs);
-  // Sorted by the first glyph and then the second, with no pair that has a
-  // glyph that was not requested, in either position.
+  // The pairs are sorted by both glyphs. A pair with a glyph that was not
+  // requested is left out.
   EXPECT_EQ(kerning.pairs, (Pairs{{10, 20, -50}, {10, 21, 30}, {11, 20, -10}}));
   EXPECT_EQ(kerning.lookupsLeftOut, 0U);
   EXPECT_EQ(kerning.otherAdjustments, 0U);
   EXPECT_FALSE(kerning.damaged);
 
-  // The same with the glyphs it covers written as ranges.
+  // The same format with a coverage table of ranges.
   const Bytes ranges =
       KernedBy({{.subtables = {ListOfPairs({{10, {After(20, -50)}}, {11, {After(20, -10)}}, {13, {After(21, 4)}}},
                                            kXAdvance, 0, true)}}});
@@ -196,13 +197,14 @@ TEST(FontKerning, ReadsAListOfPairs) {
 }
 
 TEST(FontKerning, ReadsATableOfClasses) {
-  // 10 and 11 kern alike, 12 differently, and 13 is covered but in no class. As
-  // second glyphs, 20 is in one class, 21 in another, and 22 in none.
+  // As first glyphs, 10 and 11 are in class 1, 12 is in class 2, and 13 is in
+  // class 0, which has every glyph without a class. As second glyphs, 20 is in
+  // class 1, 21 in class 2, and the others in class 0.
   for (const bool asLists : {false, true}) {
     const Bytes gpos =
         KernedBy({{.subtables = {TableOfClasses({10, 11, 12, 13}, {{10, 1}, {11, 1}, {12, 2}}, {{20, 1}, {21, 2}},
                                                 {
-                                                    {0, 7, 0},     // No class, as 13 is.
+                                                    {0, 7, 0},     // Class 0.
                                                     {0, -40, 15},  // Class 1.
                                                     {-3, 0, -25},  // Class 2.
                                                 },
@@ -213,7 +215,8 @@ TEST(FontKerning, ReadsATableOfClasses) {
                                  {10, 21, 15},
                                  {11, 20, -40},
                                  {11, 21, 15},
-                                 // 12 kerns with every second glyph that is in no class: itself and the rest.
+                                 // Glyph 12 kerns with every second glyph of
+                                 // class 0, including itself.
                                  {12, 10, -3},
                                  {12, 11, -3},
                                  {12, 12, -3},
@@ -232,15 +235,15 @@ TEST(FontKerning, TriesALookupsSubtablesInOrder) {
   const Bytes list = ListOfPairs({{10, {After(20, -50), After(21, 0)}}});
   const Bytes table =
       TableOfClasses({10, 11}, {{10, 1}, {11, 1}}, {{20, 1}, {21, 1}, {22, 2}}, {{0, 0, 0}, {0, -9, -8}});
-  // The list first: a pair that it lists is kerned as the list specifies, even
-  // by nothing, and a pair that it does not list passes on to the table.
+  // With the list first, a pair in the list has the list's value, even if that
+  // is zero. The table has the value of any other pair.
   EXPECT_EQ(ReadKerning(KernedBy({{.subtables = {list, table}}}), {}, kGlyphs).pairs,
             (Pairs{{10, 20, -50}, {10, 22, -8}, {11, 20, -9}, {11, 21, -9}, {11, 22, -8}}));
-  // The table first: it answers for every pair whose first glyph it covers, and
-  // the code never reaches the list for those pairs.
+  // With the table first, its value applies to every pair whose first glyph it
+  // covers, and the list is never used for that glyph.
   EXPECT_EQ(ReadKerning(KernedBy({{.subtables = {table, list}}}), {}, kGlyphs).pairs,
             (Pairs{{10, 20, -9}, {10, 21, -9}, {10, 22, -8}, {11, 20, -9}, {11, 21, -9}, {11, 22, -8}}));
-  // A table that does not cover the first glyph has no value for its pairs.
+  // A table that does not cover the first glyph has no value for the pair.
   const Bytes other = TableOfClasses({11}, {{11, 1}}, {{20, 1}}, {{0, 0}, {0, -9}});
   EXPECT_EQ(ReadKerning(KernedBy({{.subtables = {other, list}}}), {}, kGlyphs).pairs,
             (Pairs{{10, 20, -50}, {11, 20, -9}}));
@@ -251,8 +254,7 @@ TEST(FontKerning, AddsUpTheValuesSeveralLookupsGiveForAPair) {
       {.subtables = {ListOfPairs({{10, {After(20, -50), After(21, 12)}}})}},
       {.subtables = {ListOfPairs({{10, {After(20, -20), After(21, -12)}}, {11, {After(20, 5)}}})}},
   });
-  // A pair that two lookups move by equal amounts in opposite directions is not
-  // kerned.
+  // Values that add up to zero leave the pair without kerning.
   EXPECT_EQ(ReadKerning(gpos, {}, kGlyphs).pairs, (Pairs{{10, 20, -70}, {11, 20, 5}}));
 }
 
@@ -274,12 +276,12 @@ TEST(FontKerning, ReadsTheKerningOfEveryScriptsDefaultLanguageAndNoOtherFeature)
       },
       lookups);
   const FontKerning kerning = ReadKerning(gpos, {}, kGlyphs);
-  // Lookup 0 once, though two scripts name it; lookup 1; and neither of the
-  // lookups that only other features name.
+  // Lookup 0 applies once, although two scripts use it. Only other features use
+  // lookups 2 and 3.
   EXPECT_EQ(kerning.pairs, (Pairs{{10, 20, -1}, {11, 20, -2}}));
   EXPECT_FALSE(kerning.damaged);
 
-  // A feature that names a lookup that does not exist gets nothing from it.
+  // A feature can name a lookup that does not exist.
   const Bytes beyond =
       Gpos({{.tag = "DFLT", .features = {{.tag = "kern", .lookups = {0, 9}}}, .otherLanguage = {}}}, lookups);
   EXPECT_EQ(ReadKerning(beyond, {}, kGlyphs).pairs, (Pairs{{10, 20, -1}}));
@@ -291,8 +293,8 @@ TEST(FontKerning, ReadsOnlyTheDefaultLanguageOfAScript) {
       {.subtables = {ListOfPairs({{11, {After(20, -2)}}})}},
       {.subtables = {ListOfPairs({{12, {After(20, -3)}}})}},
   };
-  // One script has a default language and another language besides. The other
-  // script has only the other language, so the code reads nothing from it.
+  // The first script has a default language and another language. The second
+  // has only another language, so its kerning is not used.
   const Bytes gpos = Gpos(
       {
           {.tag = "latn",
@@ -307,14 +309,12 @@ TEST(FontKerning, ReadsOnlyTheDefaultLanguageOfAScript) {
 }
 
 TEST(FontKerning, TriesTheNextSubtableForAClassThatHasNoRowOrColumn) {
-  // The table has values for two classes of first glyphs and two of second
-  // glyphs (0 and 1 of each), and its tables of classes name more: 11 is in a
-  // class of first glyphs that has no row, and 21 is in a class of second
-  // glyphs that has no column.
+  // The table has rows and columns for classes 0 and 1. Glyph 11 is in class 2,
+  // which has no row, and glyph 21 is in class 2, which has no column.
   const Bytes gpos =
       KernedBy({{.subtables = {TableOfClasses({10, 11, 12}, {{10, 1}, {11, 2}, {12, 7}}, {{20, 1}, {21, 2}, {22, 9}},
                                               {{0, 0}, {0, -40}}),
-                               // A later subtable may answer for them.
+                               // The next subtable has values for these glyphs.
                                ListOfPairs({{11, {After(20, 6)}}, {10, {After(21, 7), After(20, 8)}}})}}});
   const FontKerning kerning = ReadKerning(gpos, {}, kGlyphs);
   EXPECT_EQ(kerning.pairs, (Pairs{{10, 20, -40}, {10, 21, 7}, {11, 20, 6}}));
@@ -322,7 +322,7 @@ TEST(FontKerning, TriesTheNextSubtableForAClassThatHasNoRowOrColumn) {
 }
 
 TEST(FontKerning, ReadsNoPairsForAGlyphThatAListOfPairsCoversButHasNoPairsFor) {
-  // A list that covers 10 and 11 but states that only one glyph has pairs.
+  // The list covers 10 and 11, but states that it has pairs for only one glyph.
   Bytes list = ListOfPairs({{10, {After(20, -50)}}, {11, {After(20, -10)}}});
   ASSERT_EQ(list[8], 0);
   ASSERT_EQ(list[9], 2);
@@ -341,8 +341,7 @@ TEST(FontKerning, ReadsALookupWrittenAsAnExtension) {
 }
 
 TEST(FontKerning, LeavesOutAndCountsALookupThatIsNotAPairAdjustment) {
-  // The code does not read the subtables of a lookup of another type, whatever
-  // they contain.
+  // The subtables would be valid in a lookup for pair adjustment.
   const Bytes gpos = KernedBy({
       {.type = 8, .subtables = {ListOfPairs({{10, {After(20, -99)}}})}},
       {.subtables = {ListOfPairs({{10, {After(21, -50)}}})}},
@@ -354,7 +353,7 @@ TEST(FontKerning, LeavesOutAndCountsALookupThatIsNotAPairAdjustment) {
 }
 
 TEST(FontKerning, KernsNoPairWithAGlyphThatItsLookupSkips) {
-  // 30 is a mark, 12 a ligature and 13 a base glyph.
+  // 30 is a mark, 12 is a ligature, and 13 is a base glyph.
   const Bytes gdef = Gdef({{10, 1}, {12, 2}, {13, 1}, {30, 3}});
   const std::map<std::uint16_t, std::vector<Second>> pairs = {
       {10, {After(20, -1), After(30, -2)}},
@@ -365,19 +364,20 @@ TEST(FontKerning, KernsNoPairWithAGlyphThatItsLookupSkips) {
     return ReadKerning(KernedBy({{.flag = flag, .subtables = {ListOfPairs(pairs)}}}), gdef, kGlyphs).pairs;
   };
   EXPECT_EQ(with(0), (Pairs{{10, 20, -1}, {10, 30, -2}, {12, 20, -3}, {30, 20, -4}}));
-  // Marks skipped: no pair has a mark as its first glyph or as its second.
+  // Ignore marks.
   EXPECT_EQ(with(0x0008), (Pairs{{10, 20, -1}, {12, 20, -3}}));
-  // Skipping some marks, by a set of them or by their kind, skips all of them.
+  // Ignore some marks, by a filtering set and then by class. ReadKerning()
+  // ignores all marks in both cases.
   EXPECT_EQ(with(0x0010), (Pairs{{10, 20, -1}, {12, 20, -3}}));
   EXPECT_EQ(with(0x0200), (Pairs{{10, 20, -1}, {12, 20, -3}}));
-  // Skipping ligatures, and skipping base glyphs.
+  // Ignore ligatures, and then base glyphs.
   EXPECT_EQ(with(0x0004), (Pairs{{10, 20, -1}, {10, 30, -2}, {30, 20, -4}}));
   EXPECT_EQ(with(0x0002), (Pairs{{12, 20, -3}, {30, 20, -4}}));
-  // With no GDEF, the code cannot determine which glyphs are marks.
+  // Without GDEF, no glyph is known to be a mark.
   EXPECT_EQ(ReadKerning(KernedBy({{.flag = 0x0008, .subtables = {ListOfPairs(pairs)}}}), {}, kGlyphs).pairs,
             (Pairs{{10, 20, -1}, {10, 30, -2}, {12, 20, -3}, {30, 20, -4}}));
 
-  // The same for a table of classes.
+  // The same rule for a table of classes.
   const Bytes table = TableOfClasses({10, 30}, {{10, 1}, {30, 1}}, {{20, 1}, {30, 1}}, {{0, 0}, {0, -6}});
   EXPECT_EQ(ReadKerning(KernedBy({{.flag = 0, .subtables = {table}}}), gdef, kGlyphs).pairs,
             (Pairs{{10, 20, -6}, {10, 30, -6}, {30, 20, -6}, {30, 30, -6}}));
@@ -386,7 +386,7 @@ TEST(FontKerning, KernsNoPairWithAGlyphThatItsLookupSkips) {
 }
 
 TEST(FontKerning, ReadsTheFirstGlyphsAdvanceAndCountsWhatElseAPairAdjusts) {
-  // A record with everything in it: the advance is the third number.
+  // These records have all four fields, and the advance is the third.
   const std::uint16_t all = kXPlacement | kYPlacement | kXAdvance | kYAdvance;
   const Bytes gpos =
       KernedBy({{.subtables = {ListOfPairs(
@@ -402,22 +402,22 @@ TEST(FontKerning, ReadsTheFirstGlyphsAdvanceAndCountsWhatElseAPairAdjusts) {
                               {.glyph = 22, .first = {.xAdvance = -33}, .second = {.xPlacement = -4}},
                           }},
                          {11, {{.glyph = 20, .first = {.xAdvance = -34}, .second = {.xAdvance = 2}}}},
-                         // Moved, with its advance unchanged: no kerning here.
+                         // A placement without an advance is not kerning.
                          {12, {{.glyph = 20, .first = {.xPlacement = 5}, .second = {}}}},
                      },
                      all, all)}}});
   const FontKerning kerning = ReadKerning(gpos, {}, kGlyphs);
   EXPECT_EQ(kerning.pairs, (Pairs{{10, 20, -31}, {10, 21, -32}, {10, 22, -33}, {11, 20, -34}}));
-  // Vertical adjustments are not counted. Horizontal placements of either glyph
-  // are, and so is the second glyph's advance.
+  // Only horizontal adjustments count: the placement of either glyph, and the
+  // advance of the second.
   EXPECT_EQ(kerning.otherAdjustments, 4U);
 
-  // A record that holds a vertical placement followed by the advance.
+  // The record has a vertical placement before the advance.
   const Bytes two = KernedBy(
       {{.subtables = {ListOfPairs({{10, {{.glyph = 20, .first = {.yPlacement = 60, .xAdvance = -35}, .second = {}}}}},
                                   kYPlacement | kXAdvance, 0)}}});
   EXPECT_EQ(ReadKerning(two, {}, kGlyphs).pairs, (Pairs{{10, 20, -35}}));
-  // And one with no advance in it at all.
+  // The record has no advance.
   const Bytes none =
       KernedBy({{.subtables = {ListOfPairs({{10, {{.glyph = 20, .first = {.xPlacement = 60}, .second = {}}}}},
                                            kXPlacement, 0)}}});
@@ -429,7 +429,7 @@ TEST(FontKerning, ReadsNoPairsWithoutATableOrWithoutGlyphs) {
   EXPECT_FALSE(ReadKerning({}, {}, kGlyphs).damaged);
   const Bytes gpos = KernedBy({{.subtables = {ListOfPairs({{10, {After(20, -50)}}})}}});
   EXPECT_TRUE(ReadKerning(gpos, {}, {}).pairs.empty());
-  // A table with no scripts, and one with no lookups for its feature.
+  // A table without scripts, and a feature without lookups.
   EXPECT_TRUE(ReadKerning(Gpos({}, {}), {}, kGlyphs).pairs.empty());
   EXPECT_TRUE(
       ReadKerning(Gpos({{.tag = "DFLT", .features = {{.tag = "kern", .lookups = {}}}, .otherLanguage = {}}}, {}), {},
@@ -437,7 +437,7 @@ TEST(FontKerning, ReadsNoPairsWithoutATableOrWithoutGlyphs) {
           .pairs.empty());
 }
 
-// A table with a little of everything in it.
+// Returns a table that uses several parts of the format.
 Bytes MixedGpos() {
   return Gpos(
       {
@@ -463,19 +463,17 @@ TEST(FontKerning, ReadsNothingFromOutsideATableThatIsCutShort) {
   ASSERT_GT(whole.pairs.size(), 8U);
   std::size_t damaged = 0;
   for (std::size_t length = 0; length < good.size(); ++length) {
-    // Copied into memory of exactly its own size, so that AddressSanitizer
-    // reports any read past the cut.
+    // Copy the bytes, so that AddressSanitizer catches a read past their end.
     const Bytes cut(good.begin(), good.begin() + static_cast<std::ptrdiff_t>(length));
     const FontKerning kerning = ReadKerning(cut, gdef, kGlyphs);
     damaged += kerning.damaged ? 1U : 0U;
-    // Whatever pairs the code read from the rest contain only requested glyphs.
+    // Every pair must still have only requested glyphs.
     for (const KernedPair& pair : kerning.pairs) {
       ASSERT_TRUE(std::ranges::find(kGlyphs, pair.first) != kGlyphs.end()) << length;
       ASSERT_TRUE(std::ranges::find(kGlyphs, pair.second) != kGlyphs.end()) << length;
     }
   }
-  // The code reports every cut table as damaged except the shortest, which do
-  // not contain even one script.
+  // Every truncated table is damaged, except those too short to have a script.
   EXPECT_GT(damaged, good.size() - 12);
   for (std::size_t length = 0; length < gdef.size(); ++length) {
     const Bytes cut(gdef.begin(), gdef.begin() + static_cast<std::ptrdiff_t>(length));
@@ -508,10 +506,9 @@ std::vector<std::vector<std::int32_t>> AsNumbers(const std::vector<FacePair>& pa
 }
 
 TEST(FacePairs, RoundsAPairToTheNearestQuarterOfAPixelWithHalvesAwayFromZero) {
-  // The face's glyphs 1 to 4 are drawn from the font's glyphs 10 to 13. At 25
-  // pixels to an em of 1,000 units, a quarter of a pixel is 10 units: 14 units
-  // round to one quarter, 15 to two, and 4 to none, and negative values round
-  // the same way.
+  // Glyphs 1 to 4 of the face are glyphs 10 to 13 of the font. At 25 pixels per
+  // em and 1,000 units per em, a quarter of a pixel is 10 units. So 14 units
+  // round to one quarter, 15 to two, and 4 to none.
   const std::vector<std::uint32_t> drawnFrom = {0, 10, 11, 12, 13};
   FontKerning kerning;
   kerning.pairs = {{10, 11, 14}, {10, 12, 15}, {10, 13, 4},  {11, 10, -14}, {11, 12, -15},
@@ -519,20 +516,19 @@ TEST(FacePairs, RoundsAPairToTheNearestQuarterOfAPixelWithHalvesAwayFromZero) {
   using Numbers = std::vector<std::vector<std::int32_t>>;
   EXPECT_EQ(AsNumbers(bn::font_tool::FacePairsOf(kerning, drawnFrom, 25, 1000)),
             (Numbers{{1, 2, 1}, {1, 3, 2}, {2, 1, -1}, {2, 3, -2}, {3, 1, 1}, {3, 2, -1}, {4, 4, -16}}));
-  // At twice the size, twice as far; and with an em of 2,000 units.
+  // Twice the size doubles the distance, and twice the units per em halves it.
   EXPECT_EQ(AsNumbers(bn::font_tool::FacePairsOf(kerning, drawnFrom, 50, 1000))[0],
             (std::vector<std::int32_t>{1, 2, 3}));
   EXPECT_EQ(AsNumbers(bn::font_tool::FacePairsOf(kerning, drawnFrom, 25, 2000)),
             (Numbers{{1, 2, 1}, {1, 3, 1}, {2, 1, -1}, {2, 3, -1}, {4, 4, -8}}));
-  // A font that does not state how many units it has to the em kerns nothing.
+  // The font does not state its units per em.
   EXPECT_TRUE(bn::font_tool::FacePairsOf(kerning, drawnFrom, 25, 0).empty());
 }
 
 TEST(FacePairs, KernsEveryGlyphOfAFaceThatIsDrawnFromAGlyphOfTheFont) {
-  // The font draws two characters with its glyph 10 and three with its glyph
-  // 11: the face's glyphs 1 and 4, and its glyphs 2, 3 and 6. The face's glyph
-  // 5 is drawn from a glyph that the font kerns with nothing. Its glyph 0,
-  // which it draws for a character it lacks, is the font's glyph 0.
+  // Several glyphs of the face can come from one glyph of the font: 1 and 4
+  // from glyph 10, and 2, 3, and 6 from glyph 11. Glyph 5 comes from a glyph
+  // without kerning. Glyph 0 is the missing glyph, which never kerns.
   const std::vector<std::uint32_t> drawnFrom = {0, 10, 11, 11, 10, 12, 11};
   FontKerning kerning;
   kerning.pairs = {{0, 10, -99}, {10, 0, -99}, {10, 11, -40}, {11, 11, 20}, {13, 10, -40}, {10, 13, -40}};
@@ -552,7 +548,7 @@ TEST(FacePairs, KernsEveryGlyphOfAFaceThatIsDrawnFromAGlyphOfTheFont) {
                                                                                           {6, 2, 2},
                                                                                           {6, 3, 2},
                                                                                           {6, 6, 2}}));
-  // These pairs make two classes of first glyphs and one of second glyphs.
+  // The glyphs form two classes of first glyphs and one of second glyphs.
   const KerningClasses classes =
       MakeKerningClasses(drawnFrom.size(), bn::font_tool::FacePairsOf(kerning, drawnFrom, 25, 1000));
   EXPECT_EQ(classes.firstOf, (std::vector<std::uint8_t>{0, 1, 2, 2, 1, 0, 2}));
@@ -562,7 +558,7 @@ TEST(FacePairs, KernsEveryGlyphOfAFaceThatIsDrawnFromAGlyphOfTheFont) {
 
 // ---- Classes ----
 
-// The amount by which `classes` kerns glyph `first` followed by glyph `second`.
+// Returns the kerning in `classes` between two glyphs.
 int Kerned(const KerningClasses& classes, std::size_t first, std::size_t second) {
   const std::size_t row = classes.firstOf[first];
   const std::size_t column = classes.secondOf[second];
@@ -573,27 +569,27 @@ int Kerned(const KerningClasses& classes, std::size_t first, std::size_t second)
 }
 
 TEST(KerningClasses, PutsGlyphsThatKernAlikeInOneClass) {
-  // 1 and 2 kern alike with the glyphs that follow them, and 3 differently; 5
-  // and 6 are kerned differently after them.
+  // As first glyphs, 1 and 2 have the same kerning, and 3 has another. As
+  // second glyphs, 5 and 6 differ.
   const std::vector<FacePair> pairs = {{1, 5, -4}, {2, 5, -4}, {1, 6, 2}, {2, 6, 2}, {3, 5, -8}};
   const KerningClasses classes = MakeKerningClasses(8, pairs);
   ASSERT_TRUE(classes.fits);
   EXPECT_EQ(classes.pairs, 5U);
   EXPECT_EQ(classes.firsts, 2U);
   EXPECT_EQ(classes.seconds, 2U);
-  // Classes are numbered from 1 in glyph order, and 0 marks a glyph that does
-  // not kern.
+  // Classes begin at 1, in the order of the glyphs. Class 0 is for glyphs
+  // without kerning.
   EXPECT_EQ(classes.firstOf, (std::vector<std::uint8_t>{0, 1, 1, 2, 0, 0, 0, 0}));
   EXPECT_EQ(classes.secondOf, (std::vector<std::uint8_t>{0, 0, 0, 0, 0, 1, 2, 0}));
-  // A row for each class of first glyphs, with a value in it for each class of
-  // second glyphs.
+  // The table has a row for each first class, and a column for each second
+  // class.
   EXPECT_EQ(classes.table, (std::vector<std::int8_t>{-4, 2, -8, 0}));
   EXPECT_EQ(classes.clipped, 0U);
 }
 
 TEST(KerningClasses, KernsEveryPairAsSpecifiedAndNoOther) {
-  // Pairs generated by a rule that makes glyphs kern alike in groups, and a few
-  // pairs that break the groups.
+  // The remainders of the glyphs' numbers decide the kerning, except in three
+  // pairs that are changed below.
   const std::size_t glyphs = 60;
   std::map<std::pair<std::size_t, std::size_t>, int> given;
   for (std::size_t first = 1; first < 40; ++first) {
@@ -626,9 +622,8 @@ TEST(KerningClasses, KernsEveryPairAsSpecifiedAndNoOther) {
       ASSERT_EQ(Kerned(classes, first, second), found == given.end() ? 0 : found->second) << first << " " << second;
     }
   }
-  // Far fewer classes than glyphs: four ways of kerning as a first glyph and
-  // three as a second, plus the three glyphs of each kind that the exceptions
-  // to the rule set apart from their groups.
+  // The rule makes four classes of first glyphs and three of second glyphs. The
+  // three exceptions add three classes to each.
   EXPECT_EQ(classes.firsts, 7U);
   EXPECT_EQ(classes.seconds, 6U);
 }
@@ -642,7 +637,7 @@ TEST(KerningClasses, KernsADuplicatePairAsItsLastEntryAndIgnoresAPairKernedByZer
   EXPECT_EQ(classes.seconds, 1U);
   EXPECT_EQ(Kerned(classes, 1, 2), -9);
   EXPECT_EQ(Kerned(classes, 1, 3), 0);
-  // A glyph that the face does not have is in no pair.
+  // Pairs with a glyph that the face does not have are left out.
   const std::vector<FacePair> beyond = {{1, 4, -4}, {4, 1, -4}, {9, 9, 3}, {1, 2, 5}};
   const KerningClasses kept = MakeKerningClasses(4, beyond);
   EXPECT_EQ(kept.pairs, 1U);
@@ -673,14 +668,14 @@ TEST(KerningClasses, ClampsAndCountsAPairKernedByMoreThanASignedByteHolds) {
 }
 
 TEST(KerningClasses, DoesNotFitWithMoreClassesThanAByteCounts) {
-  // Each glyph kerns with the next by its own amount, so there are as many
-  // classes of first glyphs as glyphs that kern.
+  // Every glyph kerns only with the next glyph, so each needs its own class.
   const auto chain = [](std::uint32_t links) {
     std::vector<FacePair> pairs;
     pairs.reserve(links);
     for (std::uint32_t first = 0; first < links; ++first) {
       pairs.push_back({first, first + 1, static_cast<std::int32_t>(first % 100) + 1});
-      // And each second glyph is distinguished by the glyph that kerns with it.
+      // Each second glyph follows a different first glyph, so it needs its own
+      // class too.
     }
     return pairs;
   };
@@ -701,9 +696,9 @@ TEST(KerningClasses, DoesNotFitWithMoreClassesThanAByteCounts) {
 }
 
 FontKerning SharedClasses() {
-  // Glyphs 10 and 12 have the same row. Glyphs 20 and 30 have the same
-  // column. Glyph 11 differs only at some sizes. Include aliases, a
-  // glyph that never kerns and an adjustment wider than a signed short.
+  // Glyphs 10 and 12 have the same row, and glyphs 20 and 30 have the same
+  // column. Glyph 11 rounds to a different value only at some sizes. The pairs
+  // also include an adjustment that does not fit in 16 bits.
   FontKerning font;
   font.pairs = {{10, 20, -15},   {10, 30, -15},    {10, 50, 70000}, {11, 20, -14},   {11, 30, -14},
                 {11, 50, 70000}, {12, 20, -15},    {12, 30, -15},   {12, 50, 70000}, {30, 11, 5},
@@ -833,8 +828,8 @@ TEST(KerningTable, UsesTheFullFacesLimitEvenWhenOnlyOnePairIsNeeded) {
     glyphs.push_back(i);
     font.pairs.push_back({i, i, i == 256 ? 2 : 20});
   }
-  // The last adjustment rounds to zero at 31 px. At 96 px the 256th
-  // class makes the entire face lose its kerning.
+  // At 31 pixels, the last adjustment rounds to zero. At 96 pixels, it adds a
+  // 256th class, so the whole face has no kerning.
   const auto image = KerningIndex(font).Image(1, glyphs, 1000);
   KerningTable table;
   ASSERT_TRUE(table.Open(image, 1, glyphs));
@@ -867,7 +862,7 @@ TEST(KerningTable, ChecksTheFontCoverageChecksumAndRowBoundsBeforeBorrowingTheIm
   auto changed = image;
   changed[20] ^= 1U;
   EXPECT_FALSE(table.Open(changed, 17, glyphs));
-  // Keep the checksum correct while damaging a glyph, class, row or column.
+  // Damage a glyph, a class, a row, or a column, and correct the checksum.
   for (const std::size_t offset : {36U, 38U, 44U, 46U, 52U, 56U, 60U, 64U}) {
     changed = image;
     bn::core::StoreLe16(changed, offset, 0xFFFF);
@@ -887,9 +882,9 @@ TEST(KerningIndex, CountsTheClassesOfEachKindInTheFontsUnits) {
   EXPECT_TRUE(KerningIndex{}.FitsAtEverySize());
   for (const std::uint16_t classes : {std::uint16_t{255}, std::uint16_t{256}}) {
     SCOPED_TRACE(classes);
-    FontKerning firsts;   // Many glyphs, each kerned by its own amount before glyph 1.
-    FontKerning seconds;  // Glyph 1 before as many.
-    FontKerning alike;    // As many glyphs that all kern alike with glyphs 1 and 2.
+    FontKerning firsts;   // Each of many glyphs has its own kerning before glyph 1.
+    FontKerning seconds;  // Glyph 1 has its own kerning before each of them.
+    FontKerning alike;    // All of them have the same kerning before glyphs 1 and 2.
     for (std::uint16_t i = 0; i < classes; ++i) {
       const auto glyph = static_cast<std::uint16_t>(i + 10);
       firsts.pairs.push_back({.first = glyph, .second = 1, .units = i + 1});

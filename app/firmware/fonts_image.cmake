@@ -1,10 +1,12 @@
-# Copies the fonts image IMAGE to OUT for flashing, if IMAGE is a fonts
-# image and the fonts partition, of PARTITION_BYTES bytes, has room for it:
+# Copies the fonts image IMAGE to OUT for flashing. Stops the build if IMAGE is
+# not a fonts image or does not fit in the partition of PARTITION_BYTES bytes:
 #
 #   cmake -DIMAGE=... -DOUT=... -DPARTITION_BYTES=... -P fonts_image.cmake
 #
-# PARTITION_BYTES is in the form that ESP-IDF's partition tool prints a size
-# in: hex, with a 0x prefix.
+# PARTITION_BYTES is hexadecimal with a 0x prefix, as ESP-IDF's partition tool
+# prints it. With REQUIRE_BUILTINS, check_fonts.py also checks the font files
+# against CHECKSUMS. If CHECKSUMS is not set, it uses the checksums of the Noto
+# files.
 file(SIZE "${IMAGE}" bn_image_bytes)
 math(EXPR bn_partition_bytes "${PARTITION_BYTES}")
 if(bn_image_bytes GREATER bn_partition_bytes)

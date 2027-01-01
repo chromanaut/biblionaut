@@ -16,11 +16,12 @@ namespace bn::font_tool {
 
 namespace {
 
-// The most classes of either kind that a face holds: a byte numbers them, and
-// 0 is the class of the glyphs that do not kern.
+// The most classes of each kind in a face. A byte holds a class's number, and
+// class 0 is for glyphs without kerning.
 constexpr std::size_t kMostClasses = 255;
 
-// Round halves away from zero, in quarters of a pixel.
+// Converts the font's units to quarters of a pixel, and rounds halves away from
+// zero.
 std::int32_t Quarters(std::int32_t units, std::uint16_t size, std::uint32_t unitsToTheEm) {
   if (unitsToTheEm == 0) {
     return 0;
@@ -32,14 +33,13 @@ std::int32_t Quarters(std::int32_t units, std::uint16_t size, std::uint32_t unit
   return units < 0 ? -quarters : quarters;
 }
 
-// How many bytes a value record of `format` occupies: two for each of the
-// eight possible fields that it has.
+// Returns the size of a value record, in bytes: two for each field that
+// `format` includes.
 std::size_t ValueBytes(std::uint16_t format) {
   return std::size_t{2} * static_cast<std::size_t>(std::popcount(format & 0xFFU));
 }
 
-// From the value record at `at`: how far it moves a glyph horizontally, and
-// how much it adds to the glyph's advance width.
+// The fields of a value record that move glyphs horizontally.
 struct Value {
   std::int32_t xPlacement = 0;
   std::int32_t xAdvance = 0;
@@ -66,7 +66,7 @@ struct PairSubtable {
   std::uint16_t valueFormat1 = 0;
   std::uint16_t valueFormat2 = 0;
   std::vector<std::int32_t> coverage;
-  // A table of classes has these, and a list of pairs does not.
+  // Only a table of classes (format 2) has these.
   std::vector<std::uint16_t> class1;
   std::vector<std::uint16_t> class2;
   std::uint16_t class1Count = 0;
@@ -78,27 +78,27 @@ struct PairLookup {
   std::vector<PairSubtable> subtables;
 };
 
-// The classes GDEF puts glyphs in.
+// GDEF's glyph classes.
 constexpr std::uint16_t kBaseGlyph = 1;
 constexpr std::uint16_t kLigature = 2;
 constexpr std::uint16_t kMark = 3;
 
-// Whether a lookup with `flag` skips a glyph that GDEF puts in `glyphClass`.
-// The code treats a lookup that skips some marks and not others as skipping
-// them all: the choice of marks matters for marks placed on letters, not for
-// kerning.
+// Returns whether a lookup with `flag` skips glyphs of GDEF's class
+// `glyphClass`. A lookup that skips only some marks counts as one that skips
+// all of them, because the choice of marks matters for placing marks on
+// letters, and not for kerning.
 bool PassedOver(std::uint16_t flag, std::uint16_t glyphClass) {
   constexpr unsigned kIgnoreBaseGlyphs = 0x0002;
   constexpr unsigned kIgnoreLigatures = 0x0004;
   constexpr unsigned kIgnoreMarks = 0x0008;
-  constexpr unsigned kSomeMarks = 0xFF10;  // A set of marks, or a kind of them.
+  constexpr unsigned kSomeMarks = 0xFF10;  // The mark filtering set flag, and the mark attachment class.
   return (glyphClass == kBaseGlyph && (flag & kIgnoreBaseGlyphs) != 0) ||
          (glyphClass == kLigature && (flag & kIgnoreLigatures) != 0) ||
          (glyphClass == kMark && (flag & (kIgnoreMarks | kSomeMarks)) != 0);
 }
 
-// Reads lookup `index` into `lookup`. Returns false if the lookup holds
-// anything other than pair adjustments.
+// Reads lookup `index`. Returns false if any of its subtables is not a pair
+// adjustment.
 bool ReadPairLookup(const Table& gpos, std::uint16_t index, PairLookup& lookup) {
   constexpr std::uint16_t kPairAdjustment = 2;
   constexpr std::uint16_t kExtension = 9;
@@ -114,7 +114,7 @@ bool ReadPairLookup(const Table& gpos, std::uint16_t index, PairLookup& lookup) 
     std::size_t sub = at + gpos.U16(at + 6 + (2 * i));
     std::uint16_t kind = type;
     if (type == kExtension) {
-      // An extension stores a subtable's location as a longer offset.
+      // An extension holds the subtable's real type and a 32-bit offset to it.
       kind = gpos.U16(sub + 2);
       sub += gpos.U32(sub + 4);
     }
@@ -133,18 +133,18 @@ bool ReadPairLookup(const Table& gpos, std::uint16_t index, PairLookup& lookup) 
       pairs.class1Count = gpos.U16(sub + 12);
       pairs.class2Count = gpos.U16(sub + 14);
     } else if (pairs.format != 1) {
-      continue;  // A subtable of an unknown format kerns nothing.
+      continue;  // Ignore a subtable of an unknown format.
     }
     lookup.subtables.push_back(std::move(pairs));
   }
   return true;
 }
 
-// Collects one row of kerning: for the first glyph of a pair, how far each
-// of the requested glyphs moves when it follows that glyph.
+// The kerning of one first glyph with each of the requested glyphs as the
+// second.
 struct Row {
   std::vector<std::int32_t> units;
-  std::vector<std::uint8_t> taken;  // By the current lookup.
+  std::vector<std::uint8_t> taken;  // Whether the current lookup has adjusted the pair.
   std::size_t otherAdjustments = 0;
 
   void Add(std::size_t second, Value first, Value other) {
@@ -156,8 +156,8 @@ struct Row {
   }
 };
 
-// Emit pairs in font glyph order. The image builder collects them all.
-// The measurement trial folds identical rows as they arrive.
+// Calls `emit` with each kerned pair of `glyphs`, sorted by the first glyph,
+// and then by the second.
 void ReadPairs(std::span<const std::uint8_t> gposBytes, std::span<const std::uint8_t> gdefBytes,
                std::span<const std::uint16_t> glyphs, FontKerning& kerning, auto emit) {
   const Table gpos(gposBytes, kerning.damaged);
@@ -175,7 +175,6 @@ void ReadPairs(std::span<const std::uint8_t> gposBytes, std::span<const std::uin
       ++kerning.lookupsLeftOut;
     }
   }
-  // The classes GDEF puts glyphs in, which decide what a lookup skips.
   std::vector<std::uint16_t> glyphClass(kGlyphNumbers, 0);
   if (!gdef.Empty() && gdef.U16(4) != 0) {
     glyphClass = Classes(gdef, gdef.U16(4));
@@ -202,7 +201,7 @@ void ReadPairs(std::span<const std::uint8_t> gposBytes, std::span<const std::uin
         const std::size_t bytes1 = ValueBytes(sub.valueFormat1);
         const std::size_t bytes2 = ValueBytes(sub.valueFormat2);
         if (sub.format == 1) {
-          // The pairs that begin with this glyph, each with its second.
+          // The pairs that begin with this glyph.
           if (place >= gpos.U16(sub.at + 8)) {
             continue;
           }
@@ -219,7 +218,7 @@ void ReadPairs(std::span<const std::uint8_t> gposBytes, std::span<const std::uin
                     ReadValue(gpos, record + 2 + bytes1, sub.valueFormat2));
           }
         } else {
-          // A value for this glyph's class with every class of second glyph.
+          // One row of values, with a value for each class of second glyphs.
           const std::uint16_t class1 = sub.class1[first];
           if (class1 >= sub.class1Count) {
             continue;
@@ -260,7 +259,7 @@ std::vector<FacePair> FacePairsOf(const FontKerning& kerning, std::span<const st
   if (unitsToTheEm == 0) {
     return pairs;
   }
-  // For each of the font's glyphs, the glyphs of the face rasterized from it.
+  // For each glyph of the font, the face's glyphs that use it.
   std::map<std::uint32_t, std::vector<std::uint32_t>> drawnAs;
   for (std::size_t glyph = 1; glyph < drawnFrom.size(); ++glyph) {
     drawnAs[drawnFrom[glyph]].push_back(static_cast<std::uint32_t>(glyph));
@@ -283,8 +282,7 @@ std::vector<FacePair> FacePairsOf(const FontKerning& kerning, std::span<const st
 
 KerningClasses MakeKerningClasses(std::size_t glyphs, std::span<const FacePair> pairs) {
   KerningClasses classes;
-  // Each pair once, as its last entry kerns it; then the pairs that are
-  // kerned at all, clamped to what a signed byte holds.
+  // Keep only the last entry for each pair before counting what is clamped.
   std::map<std::pair<std::uint32_t, std::uint32_t>, std::int32_t> named;
   for (const FacePair& pair : pairs) {
     if (pair.first < glyphs && pair.second < glyphs) {
@@ -302,8 +300,8 @@ KerningClasses MakeKerningClasses(std::size_t glyphs, std::span<const FacePair> 
   }
   classes.pairs = kerned.size();
 
-  // How each glyph kerns the glyphs after it, and how the glyphs before it
-  // kern it. `kerned` is sorted, so each list is sorted too.
+  // For each glyph, the glyphs that it kerns with after it, and before it.
+  // `kerned` is sorted, so these lists are too, and can be compared.
   using Others = std::vector<std::pair<std::uint32_t, std::int8_t>>;
   std::vector<Others> after(glyphs);
   std::vector<Others> before(glyphs);
@@ -311,8 +309,7 @@ KerningClasses MakeKerningClasses(std::size_t glyphs, std::span<const FacePair> 
     after[pair.first].emplace_back(pair.second, quarters);
     before[pair.second].emplace_back(pair.first, quarters);
   }
-  // Glyphs with the same list share a class. The classes are numbered from 1
-  // in the order of their first glyphs.
+  // Numbers the distinct lists from 1, in the order of their lowest glyphs.
   const auto number = [glyphs](const std::vector<Others>& lists, std::vector<std::size_t>& of) {
     std::map<Others, std::size_t> seen;
     of.assign(glyphs, 0);
@@ -331,7 +328,6 @@ KerningClasses MakeKerningClasses(std::size_t glyphs, std::span<const FacePair> 
     classes.fits = false;
     return classes;
   }
-  // Each fits in a byte, since there are no more than 255 classes.
   const auto toByte = [](std::size_t value) { return static_cast<std::uint8_t>(value); };
   classes.firstOf.resize(firstOf.size());
   std::ranges::transform(firstOf, classes.firstOf.begin(), toByte);
@@ -358,7 +354,8 @@ struct KerningIndex::Builder {
     }
     const auto [group, added] = rows.try_emplace(std::move(row), static_cast<std::uint16_t>(rows.size()));
     index.firsts_.push_back({first, group->second});
-    // One copy of each distinct row suffices to distinguish the columns.
+    // Glyphs with equal rows add the same value to a column, so the first of
+    // them is enough to tell the columns apart.
     if (added) {
       for (const auto& [second, amount] : group->first) {
         columns[second].emplace_back(group->second, amount);
@@ -380,7 +377,8 @@ struct KerningIndex::Builder {
     if (rows.empty()) {
       return {};
     }
-    // Emit each distinct column once, in order of its first glyph.
+    // Number the distinct columns in the order of their lowest glyphs, and
+    // store one of each.
     std::vector<Adjustments> compact(rows.size());
     rows.clear();
     std::map<Adjustments, std::uint16_t> groups;
@@ -438,8 +436,8 @@ std::vector<std::uint8_t> KerningIndex::Image(std::uint32_t font, std::span<cons
   core::StoreLe16(bytes, 16, static_cast<std::uint16_t>(rows));
   core::StoreLe16(bytes, 18, static_cast<std::uint16_t>(columnCount_));
   core::StoreLe32(bytes, 20, unitsToTheEm);
-  // Pay for the full face's class limit here. The reader must never
-  // expand the full set just to decide whether a paragraph can kern.
+  // Count the classes of the complete face here, once for each size, because
+  // the firmware has too little memory for that.
   for (std::uint16_t size = 1; size <= Mapped::kLargestSize; ++size) {
     if (FitsAtEverySize() || ClassesFor(glyphs, size, unitsToTheEm).fits) {
       const auto bit = size - 1U;
@@ -462,7 +460,8 @@ std::vector<std::uint8_t> KerningIndex::Image(std::uint32_t font, std::span<cons
       append16(member.group);
     }
   }
-  // Also store the end of the last row, even for an empty table.
+  // The starts of the rows, and the end of the last one. An image without rows
+  // has a single 0 here.
   append32(0);
   for (std::size_t i = 1; i < starts_.size(); ++i) {
     append32(starts_[i]);
@@ -486,9 +485,9 @@ bool KerningIndex::FitsAtEverySize() const {
 
 KerningClasses KerningIndex::ClassesFor(std::span<const std::uint32_t> drawnFrom, std::uint16_t size,
                                         std::uint32_t unitsToTheEm) const {
-  // Use the first local glyph of each selected class as its representative.
-  // Ordering by local glyph preserves the image builder's class numbers,
-  // including where scaling or omitting a neighbor merges two classes.
+  // One glyph represents each selected class. Choosing the face's lowest glyph
+  // makes MakeKerningClasses() number the classes as it does for the face's
+  // full list of pairs, even if two classes merge.
   struct Group {
     std::uint32_t first = 0;
     std::size_t count = 0;

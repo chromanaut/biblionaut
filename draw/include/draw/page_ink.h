@@ -8,17 +8,21 @@
 
 namespace bn::draw {
 
-// A page can lend the unused end of its placement list to glyph data.
-// The list grows from the start and pictures from the end. A second
-// resolution of the same page must keep earlier pictures in place.
+// Lends glyph bitmaps the unused end of a page's list of placements
+// (ui/glyph_panel.h). Placements fill the list from its start, and this class
+// allocates memory from its end.
+//
+// The owner calls Offer() after it adds placements. The bitmaps do not move,
+// even if the owner then offers fewer bytes.
 class PageInk {
  public:
-  // The owner offers the tail after the last placement, including
-  // any pictures already kept there. All tails end at the same byte.
+  // Offers the bytes after the last placement, which include the bytes already
+  // taken. Every offer must end at the same byte.
   void Offer(std::span<std::uint8_t> tail) noexcept {
     free_ = tail.first(tail.size() >= used_ ? tail.size() - used_ : 0);
   }
 
+  // Returns the last `bytes` free bytes, or an empty span if too few are free.
   [[nodiscard]] std::span<std::uint8_t> Take(std::size_t bytes) noexcept {
     if (bytes > free_.size()) {
       return {};
@@ -29,8 +33,8 @@ class PageInk {
     return ink;
   }
 
-  // Place a page-local object at the high end, leaving earlier loans
-  // in place even if a picture ended on an odd address.
+  // Constructs an aligned object in the last free bytes, or returns null if it
+  // does not fit. The page never runs its destructor.
   template <typename T>
   [[nodiscard]] T* Create() noexcept {
     static_assert(std::is_trivially_destructible_v<T> && std::is_nothrow_default_constructible_v<T>);

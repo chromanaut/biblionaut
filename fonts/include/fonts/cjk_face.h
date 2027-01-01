@@ -13,9 +13,16 @@
 
 namespace bn::fonts {
 
-// The directory in /fonts/cjk.bin locates one ordinary TrueType file
-// per 512 scalars. Only that file's metadata and the requested outlines
-// enter the worker. See cjk.py for the independent host-side builder.
+// Reads Chinese, Japanese, and Korean glyphs from the optional file kPath on
+// the card, which tools/font/cjk.py makes (docs/fonts.md, Chinese, Japanese,
+// and Korean text).
+//
+// The file begins with "CJK1" and a 32-bit offset for the start of each block
+// of kBlock code points below kLimit, and for the end of the last. A block is a
+// TrueType file of at most 1 MiB with the glyphs of those code points, or is
+// empty. FreeType reads a block from the card through a stream, so only its
+// tables and the outlines that it draws are in memory. Use this class only on
+// the font worker.
 class CjkFace {
  public:
   static constexpr std::string_view kPath = "/fonts/cjk.bin";
@@ -23,8 +30,9 @@ class CjkFace {
   static constexpr std::uint32_t kBlock = 512;
   static constexpr std::uint32_t kHeader = 4 + 4 * (kLimit / kBlock + 1);
 
-  // Only advertise square cells to layout after checking the directory.
-  // Walk it once per book, without keeping the card file or offsets open.
+  // Returns whether the card has the file and its offsets are valid. Layout
+  // gives these characters fixed widths only if this returns true. This reads
+  // every offset, so call it once for each book.
   static bool Available(core::Storage& card) noexcept {
     std::array<std::uint8_t, 512> buffer{};
     core::BlockFile file(buffer);
@@ -52,7 +60,10 @@ class CjkFace {
   CjkFace(const CjkFace&) = delete;
   CjkFace& operator=(const CjkFace&) = delete;
 
-  // A negative result must never leave the previous range selected.
+  // Opens the block of `code` in `face` at `pixels`, unless it is already open,
+  // and closes the previous block. The caller must close the last block before
+  // it destroys this object. Returns false if the file has no block for `code`.
+  // Do not use `face` after a failure, except to close it.
   bool Select(core::Storage& card, FT_Library library, std::uint32_t code, unsigned pixels, FT_Face& face) {
     if (code >= kLimit) {
       return false;

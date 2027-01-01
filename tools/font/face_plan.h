@@ -16,13 +16,16 @@
 #include "font/ligatures.h"
 #include "font/preset.h"
 
-// The parts of the font builder shared by offline images and the host
-// experiment that measures a new size without rasterizing its characters.
+// Code that the font builder (font/build.h) shares with SizeMetrics
+// (font/size_metrics.h), which measures a face at a new size without drawing
+// its glyphs.
 namespace bn::font_tool {
 
-// The same glyph order and ligature limit as an offline face. Index zero
-// is the missing glyph. Encoded characters begin at one and unencoded
-// ligatures follow them. These tables are independent of size.
+// A face's tables that do not depend on the size: its characters, the font's
+// glyph numbers, its ligatures, and its kerning. Glyph 0 is the missing glyph.
+// After it come the glyphs of the characters, and then the ligature glyphs that
+// no requested character maps to. If `face` is bound, it supplies all of this,
+// and the vectors are empty.
 struct MeasurementPlan {
   std::vector<std::uint32_t> characters;
   std::vector<std::uint32_t> fontGlyphs;
@@ -32,11 +35,11 @@ struct MeasurementPlan {
   std::span<std::uint8_t> work;
   draw::FacePlan face;
 
-  // Use the same full-face indices whether the host owns the tables or
-  // borrows them. The latter path leaves the vectors empty.
+  // The kerning table that the plan borrows, either from `face` or from a
+  // separate image. Not open if the plan owns its kerning.
   const draw::KerningTable& MappedKerning() const { return face.IsBound() ? face.Kerning() : mapped; }
   std::size_t Glyphs() const { return face.IsBound() ? face.Glyphs() : fontGlyphs.size(); }
-  // Zero for characters outside the configured coverage.
+  // Returns 0 for a character that the face does not have.
   std::uint32_t Index(std::uint32_t code) const {
     if (face.IsBound()) {
       return face.Index(code);
@@ -69,11 +72,18 @@ struct MeasuredFace {
   bool kerningFits = true;
 };
 
-// The selected indices are in the order of the new face. Its prefix is
-// the previous face at this size, whose metrics can be copied verbatim.
-// Keep kerningFits across extensions of that size: a font whose kerning may
-// not fit at every size needs a count of the full set's classes, and this
-// avoids counting them more than once.
+// Measures the glyphs of a face at `size`, and writes the face's tables as an
+// image with one face, for use in layout only. All of its glyphs share one
+// blank bitmap. Returns false if FreeType cannot measure a glyph, or if the
+// kerning does not fit `plan.work`.
+//
+// `selected` lists the glyphs of the new face by their indices in `plan`, and
+// must begin with the missing glyph. If `previous` is valid, it must be the
+// face that this function made at the same size for the first glyphs of
+// `selected`, and `face` must still have that size. The function then copies
+// their measurements. Also pass the earlier call's `kerningFits` in `result`,
+// because the function counts the classes of the complete face only if
+// `previous` is not valid.
 bool MeasureFace(FT_Face face, const FaceFile& file, const MeasurementPlan& plan,
                  std::span<const std::uint32_t> selected, const draw::Face& previous, std::uint16_t size,
                  MeasuredFace& result);

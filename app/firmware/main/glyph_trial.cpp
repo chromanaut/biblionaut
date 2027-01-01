@@ -63,8 +63,7 @@ bool resume = false;
 bool coldCard = false;
 
 constexpr std::string_view kCardPath = reader::kGlyphCachePath;
-// Use the interactive cache policy on a scripted page, including
-// measurements and retained RAM pictures, under the tour's card root.
+// Returns whether the command uses the same caches as the normal book viewer.
 bool LiveCaches() noexcept { return selected.starts_with("BN-RUNS-SD"); }
 bool BySize() noexcept { return LiveCaches() || selected.starts_with("BN-GLYPHS-RAM-SD-METRIC-SIZE"); }
 
@@ -169,8 +168,8 @@ bool ResetTrialCaches() noexcept {
       const auto status = hw::SystemStorage().Remove(path);
       return status == core::StorageStatus::kOk || status == core::StorageStatus::kNotFound;
     };
-    // The menu control isolates measurement time. Keep the pictures
-    // warm and reset just the three sizes used by this script.
+    // The menu command tests the cost of measurements, so keep the bitmaps and
+    // delete only the measurements for the three sizes of its script.
     if (!UsesSizeMenu() && !remove(kCardPath)) {
       return false;
     }

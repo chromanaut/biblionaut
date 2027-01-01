@@ -21,10 +21,13 @@
 namespace bn::fonts {
 namespace {
 
-// CssFamilyKey uses 31 bits. A body selection may only override the
-// reader's choice for scripts outside the partition's coverage.
+// The bit in a family key that restricts the family to words that need shaping.
+// epub::CssFamilyKey() uses only the other 31 bits. Body text has this bit, so
+// that it stays in the face that the reader chose.
 constexpr std::uint32_t kScriptOnly = 0x80000000U;
 constexpr std::uint16_t kCjk = 0xff;
+// The values of Saved::file for the partition's regular sans, and for the
+// card's CJK file.
 constexpr std::uint8_t kCommonFace = 0xfd;
 constexpr std::uint8_t kCardFace = 0xfe;
 
@@ -34,12 +37,14 @@ bool EastAsian(std::uint32_t c) {
          (c >= 0x20000 && c < 0x32400);
 }
 
-// Horizontal CJK uses square cells. Preserve half-width kana and ASCII
-// inside a word. This needs no card reads during pagination.
+// Returns the width of a character in CJK text: the size itself, or half of it
+// for ASCII and half-width kana. Layout therefore needs no read from the card.
 unsigned Cell(std::uint32_t c, unsigned pixels) {
   return c < 128 || (c >= 0xff61 && c <= 0xff9f) ? (pixels + 1) / 2 : pixels;
 }
 
+// Returns the width of a word with an East Asian character, or zero for any
+// other word.
 unsigned Cells(std::string_view text, unsigned pixels) {
   unsigned width = 0;
   bool found = false;
@@ -55,7 +60,9 @@ unsigned Cells(std::string_view text, unsigned pixels) {
   return found ? width : 0;
 }
 
-// Keep punctuation and Latin labels in the normal interface face.
+// Returns the slot of the built-in script font for a character, counted from
+// one, or kCjk for an East Asian character. Returns zero for any other
+// character, such as a Latin letter.
 std::uint16_t Script(std::uint32_t c) {
   if (EastAsian(c)) {
     return kCjk;
@@ -127,7 +134,7 @@ bool CapitalFromFile(ShapeMemory memory, std::span<const std::uint8_t> data, lay
   return ok;
 }
 
-// Flatten rows without byte padding, as draw::Glyph::Ink expects.
+// Packs FreeType's grays into a two-bit bitmap in `storage`.
 bool Pack(FT_GlyphSlot slot, draw::Glyph& glyph, draw::PageInk& storage) {
   const auto& bitmap = slot->bitmap;
   if (bitmap.width == 0 || bitmap.rows == 0) {
@@ -191,8 +198,8 @@ std::span<const BookFonts::Fragment> BookFonts::InterfaceLine(std::string_view t
     }
     const auto script = Script(ch.codePoint);
     found |= script != 0;
-    // A trailing ellipsis can be a separate RTL run even when it
-    // immediately follows LTR digits. Reorder it independently.
+    // The title's own text and the ellipsis after it can have different
+    // directions, so keep the ellipsis in a separate fragment.
     const auto boundary = static_cast<std::uint8_t>(ch.codePoint == 0x2026);
     if (!Append({text.substr(at, ch.bytes), script, boundary})) {
       return {};
@@ -214,8 +221,9 @@ void BookFonts::OpenBook(std::string_view path) noexcept {
     cjk_.reset();
     HasCjk();
   }
-  // Pictures from the old book may still be held by the panel. Their
-  // handles remain valid until ClearPage. Invalidate only the lookup key.
+  // The panel can still show bitmaps of the old book, so keep them until
+  // ClearPage(). Invalidate only their file numbers, so that no word of the new
+  // book uses them.
   for (std::size_t i = 0; i < savedCount_; ++i) {
     At(i).file = UINT8_MAX;
   }
@@ -274,7 +282,8 @@ bool BookFonts::StepOpen() noexcept {
     }
     return true;
   }
-  // Never follow a book's URL outside its ZIP.
+  // A book cannot name these files. Its own URLs refer only to files in its
+  // ZIP.
   static constexpr std::array<std::string_view, 3> kPaths{"/fonts/NotoNaskhArabic-Regular.ttf",
                                                           "/fonts/NotoSansDevanagari-Regular.ttf",
                                                           "/fonts/NotoSansHebrew-Regular.ttf"};
@@ -315,7 +324,8 @@ layout::ShapedWord BookFonts::Shape(std::string_view text, std::uint32_t family,
       return {static_cast<std::uint16_t>(width), {}, true};
     }
   }
-  // Interface widths are independent of the selected book face.
+  // No text style has this bit, so the interface's labels have separate entries
+  // in widths_.
   if (interface_) {
     id.style = 0x80U;
   }
@@ -382,8 +392,10 @@ void BookFonts::Prepare(ShapeMemory memory, std::span<PositionedGlyph> glyphs) n
     return;
   }
   const bool complex = NeedsShaping(input_);
-  // Prefer the named style, then its regular face. Only seek unrelated
-  // faces for scripts outside the built-in text repertoire.
+  // Priorities 0 and 1 are the named family in the word's style and in regular.
+  // Priorities 2 and 3 are the other loaded fonts, for words that need shaping.
+  // Priority 4 is the CJK file, and then the built-in font for the word's
+  // script.
   const auto script = Script(core::CharacterAt(input_, 0).codePoint);
   for (unsigned priority = interface_ ? 4U : 0U; priority <= 4; ++priority) {
     const bool builtin = priority == 4;
@@ -400,7 +412,8 @@ void BookFonts::Prepare(ShapeMemory memory, std::span<PositionedGlyph> glyphs) n
     if (builtin && (script == 0 || script == kCjk)) {
       break;
     }
-    // Later declarations win among matching local sources.
+    // In CSS, the last of several rules for a family and a style applies, so
+    // search a named family from the last font.
     for (std::size_t at = 0; at < (builtin ? 1U : count_); ++at) {
       const auto i = builtin ? kFiles + script - 1 : (priority < 2 ? count_ - 1 - at : at);
       const auto& face = faces_[i];
@@ -462,7 +475,8 @@ void BookFonts::Prepare(ShapeMemory memory, std::span<PositionedGlyph> glyphs) n
     const auto before = savedCount_;
     const auto mark = *storage_;
     Mixed(memory, glyphs);
-    // On a later miss keep the measured width, never half a word.
+    // If Mixed() could not draw a part, free the bitmaps of the other parts.
+    // The word keeps its width.
     if (result_.ink.empty()) {
       savedCount_ = before;
       *storage_ = mark;
@@ -470,9 +484,10 @@ void BookFonts::Prepare(ShapeMemory memory, std::span<PositionedGlyph> glyphs) n
   }
 }
 
-// A script font need not include ASCII digits or punctuation. Only
-// split after every whole-word face has declined. Keep combining marks
-// and join controls with their base and shape with the original context.
+// A script font can lack ASCII digits and punctuation, so a word can need two
+// fonts. Mixed() shapes each part with the whole word as its context. A
+// combining mark or a join control belongs to the part of the character before
+// it.
 void BookFonts::Mixed(ShapeMemory memory, std::span<PositionedGlyph> glyphs) noexcept {
   struct Part {
     std::uint16_t begin, end, script;
@@ -518,7 +533,8 @@ void BookFonts::Mixed(ShapeMemory memory, std::span<PositionedGlyph> glyphs) noe
   std::int32_t advance = 0;
   bool paint = draw_;
   if (paint) {
-    // The number of glyphs in later parts is not yet known.
+    // The number of glyphs is known only after the last part, so reserve space
+    // for the most that a word can have.
     worker_.OfferGlyphSpace(kWord);
   }
   for (const auto& part : runs) {
@@ -642,7 +658,6 @@ bool BookFonts::Draw(ShapeMemory memory, std::size_t file, std::span<const std::
       const auto round = [](std::int64_t fixed) {
         return static_cast<std::int32_t>((fixed + (fixed < 0 ? -31 : 32)) / 64);
       };
-      // ShapeLine checked the cumulative sum before narrowing it.
       advance += g.advance;
       ink_[offset + i] = {At(slot).Glyph(slot), round(std::int64_t{origin} + g.x), round(g.y),
                           static_cast<std::uint16_t>(g.cluster), round(std::int64_t{origin} + advance)};
@@ -699,7 +714,7 @@ bool BookFonts::Append(Fragment fragment) noexcept {
   if (fragment.text.size() > text_.size() - bytes_) {
     return false;
   }
-  // Preflight to avoid partially consuming an input piece on overflow.
+  // Check first that every piece fits, so that a failure changes nothing.
   const bool continues = fragmentsUsed_ != 0 && fragments_[fragmentsUsed_ - 1].style == fragment.style &&
                          fragments_[fragmentsUsed_ - 1].marks == fragment.marks;
   std::size_t room = fragments_.size() - fragmentsUsed_;
@@ -747,12 +762,11 @@ std::span<const BookFonts::Fragment> BookFonts::FinishLine(bool reorder) noexcep
 void BookFonts::Perform(ShapeMemory memory) noexcept {
   switch (task_) {
     case Task::kWord: {
-      // One word can occupy 5 KiB on a PSRAM board. Keep the worker
-      // stack for library calls and share this scratch across all faces.
       if (capital_) {
         Prepare(memory, {});
         break;
       }
+      // This array is too large for the worker's stack.
       using Word = std::array<PositionedGlyph, kWord>;
       auto* word = static_cast<Word*>(memory.resize(memory.context, nullptr, sizeof(Word)));
       if (word) {

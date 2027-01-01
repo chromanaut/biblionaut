@@ -143,9 +143,9 @@ TEST_F(BuiltinPack, ReusesOnlyTheValidatedDirectoryOfTheSameReadOnlyPack) {
                                             bn::fonts::RunFaces::Access::kPlan);
   };
   ASSERT_TRUE(open(pack, 0));
-  EXPECT_EQ(pack.maps, 4U);  // Raster header, directory, metrics, plan.
+  EXPECT_EQ(pack.maps, 4U);  // The header of the raster image, the directory, the measurements, and the plan.
   ASSERT_TRUE(open(pack, 8));
-  EXPECT_EQ(pack.maps, 6U);  // Only metrics and plan.
+  EXPECT_EQ(pack.maps, 6U);  // Only the measurements and the plan.
   EXPECT_FALSE(open(bad, 0));
   EXPECT_FALSE(open(bad, 8));
   EXPECT_EQ(bad.maps, 4U);
@@ -155,7 +155,7 @@ TEST_F(BuiltinPack, ReusesOnlyTheValidatedDirectoryOfTheSameReadOnlyPack) {
   face.Close();
   EXPECT_EQ(pack.MappedBytes(), 0U);
   ASSERT_TRUE(face.Open(pack, FaceRole::kSerif));
-  EXPECT_EQ(pack.maps, 11U);  // Without FileChecks, always read the directory.
+  EXPECT_EQ(pack.maps, 11U);  // Without FileChecks, Open() always reads the directory.
 }
 
 TEST_F(BuiltinPack, LateFileAccessCannotReplaceChecksForAnotherPack) {
@@ -260,10 +260,11 @@ TEST_F(BuiltinPack, RejectsBadDirectoryEvenWhenOpeningADifferentFace) {
   core::StoreLe16(dir, last, first);
   core::StoreLe16(dir, last + 2, 0);
   reject();
-  core::StoreLe16(dir, last + 2, BuiltinFace::kMaxPages + 1);  // More than one mapping permits.
+  core::StoreLe16(dir, last + 2, BuiltinFace::kMaxPages + 1);  // One more page than Open() can map.
   reject();
 
-  // Individually valid spans must still stop before the writable MiB.
+  // Each face's range is valid alone, but together they run into the glyph
+  // store.
   std::uint16_t page = BuiltinFace::kFirstPage;
   for (std::size_t i = 0; i < BuiltinFace::kFiles.size(); ++i) {
     core::StoreLe16(dir, 4 + i * 4, page);
@@ -302,7 +303,7 @@ TEST_F(BuiltinPack, MatchesCommonMeasurementsAtEverySizeWithoutUsingSnapshotRows
     bn::fonts::GlyphWork work;
     for (auto size = BuiltinFace::kFirstSize; size <= BuiltinFace::kLastSize; ++size) {
       ASSERT_EQ(FT_Set_Pixel_Sizes(source, 0, size), 0);
-      // Include ligatures without relying on their Unicode aliases.
+      // Find the ligatures' glyphs, whether or not they have a character.
       bn::fonts::RuntimeSelection base;
       ASSERT_TRUE(base.Select(plan, "AV office waffle 123", id));
       for (const auto index : base.Indices()) {

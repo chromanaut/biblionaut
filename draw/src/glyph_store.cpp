@@ -16,15 +16,15 @@ constexpr std::size_t kSlotBytes = 8;
 constexpr std::size_t kKeyBytes = 12;
 // A record's key and the length of its value.
 constexpr std::size_t kRecordHeadBytes = kKeyBytes + 2;
-// The CRC-32 of the key, length and value, then a zero byte.
+// The CRC-32 of the key, the length, and the value, and then a zero byte.
 constexpr std::size_t kRecordTailBytes = 5;
 constexpr std::size_t kRecordOverhead = kRecordHeadBytes + kRecordTailBytes;
 constexpr std::size_t kUnit = 4;  // Records begin at multiples of this.
 constexpr std::uint8_t kFormat = 2;
 constexpr std::uint8_t kErased = 0xFF;
 constexpr std::uint8_t kEndMark = 0;
-// In the store's record of where a group's records end: the group takes
-// nothing more. No record begins this near the end of the largest group.
+// The value of ends_ for a group without room. No record of even the largest
+// group begins at this offset.
 constexpr std::uint16_t kNoRoom = 0xFFFF;
 
 std::array<std::uint8_t, kKeyBytes> KeyBytes(const GlyphKey& key) noexcept {
@@ -36,8 +36,8 @@ std::array<std::uint8_t, kKeyBytes> KeyBytes(const GlyphKey& key) noexcept {
   return bytes;
 }
 
-// A second checksum of a key, from its first: the slot at which a search
-// for the key begins, and the key's tag.
+// Derives the key's second checksum from its first. It holds the slot at which
+// a search begins, and the key's tag.
 std::uint32_t Mixed(std::uint32_t checksum) noexcept {
   constexpr std::array<std::uint8_t, 1> kMore = {0x5A};
   return core::Crc32(kMore, checksum);
@@ -47,8 +47,8 @@ bool IsErased(std::span<const std::uint8_t> bytes) noexcept {
   return std::ranges::all_of(bytes, [](std::uint8_t byte) { return byte == kErased; });
 }
 
-// Whether the second half of `bytes` is the complement of the first, as it
-// is once a write of both has finished.
+// Returns whether the second half of `bytes` is the complement of the first,
+// which an interrupted write cannot produce.
 bool IsWhole(std::span<const std::uint8_t> bytes) noexcept {
   const std::size_t half = bytes.size() / 2;
   for (std::size_t i = 0; i < half; ++i) {
@@ -59,7 +59,7 @@ bool IsWhole(std::span<const std::uint8_t> bytes) noexcept {
   return true;
 }
 
-// The bytes of `bytes` before its erased end.
+// Returns the length of `bytes` without its erased end.
 std::size_t WrittenBytes(std::span<const std::uint8_t> bytes) noexcept {
   std::size_t end = bytes.size();
   while (end > 0 && bytes[end - 1] == kErased) {
@@ -154,8 +154,9 @@ std::span<const std::uint8_t> GlyphStore::ValueAt(std::span<const std::uint8_t> 
     return {};
   }
   const std::size_t length = core::LoadLe16(record, kKeyBytes);
-  // An interrupted erase can leave a whole header and slot beside a
-  // damaged record, even the first glyph's advance in the default shape.
+  // An interrupted erase of a group's first sector can leave the header and a
+  // slot whole but damage the record. In the default shape, that sector also
+  // holds the start of the first record, up to the glyph's advance.
   if (length == 0 || length > kMostValueBytes || length > record.size() - kRecordOverhead) {
     return {};
   }
@@ -181,8 +182,8 @@ GlyphStore::Probe GlyphStore::Search(std::size_t group, const GlyphKey& key, std
     ++steps_;
     const std::span<const std::uint8_t> entry = bytes.subspan(kHeaderBytes + slot * kSlotBytes, kSlotBytes);
     if (IsErased(entry)) {
-      // A key is stored at the first erased slot that its search meets, so
-      // the key is not in a later slot.
+      // Put() uses the first erased slot that the search meets, so no later
+      // slot holds the key.
       probe.freeSlot = slot;
       probe.hasFree = true;
       return probe;
@@ -225,10 +226,10 @@ std::size_t GlyphStore::AppendPoint(std::size_t group, bool open) noexcept {
   if (ends_[group] != 0) {
     return ends_[group] == kNoRoom ? (open ? bytes.size() : 0) : std::size_t{ends_[group]} * kUnit;
   }
-  // An open group's records end after its last byte that is not erased,
-  // whatever wrote it: a record ends in a mark, and a write that was cut
-  // short leaves erased everything that it did not reach. A group without a
-  // header can take one only if it is wholly erased.
+  // In an open group, the next record follows the last written byte, even if
+  // that byte belongs to an interrupted write. A complete record ends in
+  // kEndMark, which differs from an erased byte. The store writes a header only
+  // into a group that is completely erased.
   const std::size_t written = open ? std::max(WrittenBytes(bytes), tableEnd_) : WrittenBytes(bytes);
   if (!open && written != 0) {
     ends_[group] = kNoRoom;
@@ -256,8 +257,7 @@ GlyphStoreStatus GlyphStore::Store(std::size_t group, const Probe& probe, std::u
   if (at == 0 || recordBytes > groupBytes_ - std::min(at, groupBytes_)) {
     return GlyphStoreStatus::kFull;
   }
-  // Whatever happens from here on, the group's records end where the store
-  // next finds that they end.
+  // If a write below fails, the next Put() must scan the group again.
   ends_[group] = 0;
   std::size_t slot = probe.freeSlot;
   if (!probe.open) {
@@ -271,7 +271,7 @@ GlyphStoreStatus GlyphStore::Store(std::size_t group, const Probe& probe, std::u
     }
     slot = (mixed >> 16U) % slots_;
   }
-  // The record, through a buffer, so that a short one takes one write.
+  // The buffer combines the parts of a short record into one write.
   std::array<std::uint8_t, kWriteBytes> buffer{};
   std::size_t held = 0;
   std::size_t written = 0;
@@ -303,7 +303,7 @@ GlyphStoreStatus GlyphStore::Store(std::size_t group, const Probe& probe, std::u
   if (!add(recordHead) || !add(head) || !add(body) || !add(tail) || (held != 0 && !flush())) {
     return GlyphStoreStatus::kFailed;
   }
-  // The slot, which makes the record a value of the store.
+  // Write the slot last, because it makes the record findable.
   std::array<std::uint8_t, kSlotBytes> entry{};
   core::StoreLe16(entry, 0, static_cast<std::uint16_t>(mixed & 0xFFFFU));
   core::StoreLe16(entry, 2, static_cast<std::uint16_t>(at / kUnit));
@@ -339,8 +339,8 @@ GlyphStoreStatus GlyphStore::Put(const GlyphKey& key, std::span<const std::uint8
     lastGroup_ = first.value.empty() ? next : own;
     return GlyphStoreStatus::kPresent;
   }
-  // A group takes the value if it has this layout's header and an erased
-  // slot for the key, or if it is wholly erased, which AppendPoint() finds.
+  // A group can store the value if it has the store's header and a free slot,
+  // or if the whole group is erased, which AppendPoint() checks.
   if (first.hasFree || !first.open) {
     const GlyphStoreStatus status = Store(own, first, mixed, key, head, body);
     if (status != GlyphStoreStatus::kFull) {

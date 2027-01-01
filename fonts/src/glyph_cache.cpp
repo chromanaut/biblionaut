@@ -30,7 +30,7 @@ bool GlyphCache::Bind(std::span<std::uint8_t> storage, Index capacity) noexcept 
   core::Arena arena(storage.data(), storage.size());
   entries_ = arena.AllocateArray<Entry>(capacity);
   buckets_ = arena.AllocateArray<Index>(std::bit_floor(capacity));
-  // Each full group needs one bitmap byte followed by eight blocks.
+  // A group is a byte of map_ and the eight blocks that it covers.
   constexpr auto kGroup = 8 * kBlock;
   const auto groups = arena.Remaining() / (kGroup + 1);
   map_ = arena.AllocateArray<std::uint8_t>(groups);
@@ -162,9 +162,8 @@ GlyphCache::Index GlyphCache::PinExtra(const Entry& key, Index handle, std::size
   }
   auto& entry = extra_->At(offset);
   entry = key;
-  // Larger profiles can still have retired entries when the page
-  // runs out of handles. Transfer the blocks instead of duplicating
-  // the key and reading its picture again.
+  // The page can run out of handles while the cache still has an unpinned entry
+  // for this key. Move its bitmap instead of reading it again.
   if (oldest_ != kNone) {
     if (const auto old = Lookup(key); old != kNone) {
       Unlink(old);
@@ -181,7 +180,7 @@ GlyphCache::Index GlyphCache::PinExtra(const Entry& key, Index handle, std::size
 
 GlyphCache::Entry GlyphCache::Extract(Index index) noexcept {
   const auto saved = At(index);
-  // The new owner keeps the same blocks and their allocation bits.
+  // With `ram` clear, Remove() does not free the blocks.
   At(index).ram = false;
   Remove(index);
   return saved;
@@ -199,8 +198,8 @@ void GlyphCache::RetireCrowded(std::span<const Index> handles, std::size_t extra
       Release(index, true);
       return;
     }
-    // Pinned entries have no eviction links. Keep them pinned until
-    // the others release their space, then visit in placement order.
+    // A pinned entry does not use its list links, so `newer` can link the
+    // preferred entries until the other entries have freed their space.
     entry.newer = preferred;
     preferred = index;
     if (index >= entries_.size()) {
@@ -210,8 +209,8 @@ void GlyphCache::RetireCrowded(std::span<const Index> handles, std::size_t extra
       blocks += (entry.Length() + kBlock - 1) / kBlock;
     }
   };
-  // Retire other entries in reverse order to favor the opening
-  // glyphs on a turn back.
+  // Retire in reverse order, so that the page's first glyphs are the newest. If
+  // the reader turns back to this page, the viewer needs them first.
   while (extra != 0) {
     retire(ExtraIndex(--extra));
   }
@@ -235,8 +234,7 @@ void GlyphCache::RetireCrowded(std::span<const Index> handles, std::size_t extra
 
 void GlyphCache::Promote(Index index) noexcept {
   if (index >= entries_.size()) {
-    // Give the new slot ownership of any resident blocks. Remove the
-    // page-local key first so Pin cannot find the old slot.
+    // Remove this entry before Pin(), which would otherwise find it.
     if (free_ == kNone && oldest_ == kNone) {
       Remove(index);
       return;
@@ -311,8 +309,8 @@ bool GlyphCache::Copy(Entry& entry, std::span<const std::uint8_t> ink) noexcept 
       return false;
     }
     Evict();
-    // No gap was large enough before this eviction. Any new fit can
-    // include the first freed block, so search only its neighborhood.
+    // No run of free blocks was long enough before this eviction. If a run is
+    // long enough after it, that run includes the first freed block.
     const auto start = hint_ >= blocks ? hint_ - blocks + 1 : 0;
     from = FindRun(blocks, start, std::min(end, hint_ + blocks));
   }

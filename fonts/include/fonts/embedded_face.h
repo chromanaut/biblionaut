@@ -13,6 +13,11 @@
 
 namespace bn::fonts {
 
+// Finds the fonts that a book's style sheets name in @font-face rules
+// (docs/fonts.md, Embedded fonts in the book viewer).
+
+// A font that a rule names: its family as epub::CssFamilyKey(), its style, and
+// its file's name in the ZIP.
 struct FaceCandidate {
   std::uint32_t family = 0;
   bool bold = false;
@@ -21,15 +26,23 @@ struct FaceCandidate {
   std::size_t length = 0;
 };
 
+// Reads the font `name` from the book into `file`, and returns its bytes.
+// Returns an empty span if it is missing, damaged, encrypted, or too large.
+// `window` is the inflater's window (core/inflate.h).
 std::span<const std::uint8_t> ReadFaceFile(core::BlockFile& book, epub::ZipArchive& zip, std::string_view name,
                                            std::span<std::uint8_t> window, std::span<std::uint8_t> file) noexcept;
 
+// The font that EmbeddedPath() looks for.
 struct FaceRequest {
   std::string_view family;
   bool bold = false;
   bool italic = false;
 };
 
+// Receives the @font-face rules of one style sheet. It either finds the last
+// font that matches a request (`found`), or lists every font (`count`). It
+// ignores a rule with a descriptor that the book viewer does not support, and a
+// rule whose `src` is not one file in the book.
 class FaceMatch final : public epub::CssHandler {
  public:
   FaceMatch(std::string_view sheet, FaceRequest request, std::span<char> output)
@@ -62,9 +75,14 @@ class FaceMatch final : public epub::CssHandler {
   bool bold_ = false;
   bool italic_ = false;
 };
-// Each step reads one directory record or one CSS parser chunk.
+// Lists the fonts that all of a book's style sheets name.
 class FaceScan {
  public:
+  // Reads one record of the ZIP directory or one chunk of a style sheet, and
+  // returns true while work remains. Pass the same arguments each time. The
+  // scan stops when `candidates` is full, or at its limit for records or for
+  // style sheets. It skips a style sheet that exceeds what is left of the limit
+  // for their total size.
   bool Step(core::BlockFile& book, epub::ZipArchive& zip, epub::ZipEntryReader& source,
             std::span<FaceCandidate> candidates) noexcept;
   std::size_t Count() const noexcept { return count_; }
@@ -80,13 +98,14 @@ class FaceScan {
   std::optional<FaceMatch> match_;
 };
 
-// Find the last matching static @font-face in one stylesheet. Writes a
-// ZIP member name relative to the book root. Never a storage path.
+// Finds the last font in a style sheet that matches `request`. Writes its name
+// in the ZIP into `path`, and returns the name, or an empty name if no font
+// matches. The host tool and the shaping check use this function and the next
+// one.
 std::string_view EmbeddedPath(core::ByteSource& sheet, std::string_view sheetPath, FaceRequest request,
                               std::span<char> path) noexcept;
 
-// Read one unencrypted embedded face, checking size and ZIP integrity.
-// The inflater window can be reused for shaping after this returns.
+// Finds a font as EmbeddedPath() does, and reads it as ReadFaceFile() does.
 std::span<const std::uint8_t> ReadEmbeddedFace(core::BlockFile& book, epub::ZipArchive& zip, std::string_view sheetPath,
                                                FaceRequest request, std::span<std::uint8_t> window,
                                                std::span<std::uint8_t> file) noexcept;

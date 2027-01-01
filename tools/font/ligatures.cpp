@@ -21,7 +21,7 @@ FontLigatures ReadLigatures(std::span<const std::uint8_t> gsubBytes, std::span<c
   for (const std::uint16_t glyph : glyphs) {
     asked[glyph] = true;
   }
-  // The glyphs that the lookups read so far produce.
+  // Whether an earlier lookup produces the glyph.
   std::vector<bool> madeBefore(kGlyphNumbers, false);
   const std::size_t list = gsub.U16(8);
   for (const std::uint16_t index : FeatureLookups(gsub, kLiga)) {
@@ -36,7 +36,8 @@ FontLigatures ReadLigatures(std::span<const std::uint8_t> gsubBytes, std::span<c
       std::size_t sub = lookup + gsub.U16(lookup + 6 + (2 * s));
       std::uint16_t kind = type;
       if (type == kExtension) {
-        // An extension stores a subtable's location as a longer offset.
+        // An extension holds the subtable's real type and a 32-bit offset to
+        // it.
         kind = gsub.U16(sub + 2);
         sub += gsub.U32(sub + 4);
       }
@@ -44,8 +45,9 @@ FontLigatures ReadLigatures(std::span<const std::uint8_t> gsubBytes, std::span<c
         ++found.subtablesLeftOut;
         continue;
       }
-      // For each glyph that it covers, in coverage order, a set of the
-      // ligatures that begin with that glyph.
+      // The subtable has a set of ligatures for each glyph that it covers, in
+      // the order of the coverage indices. Find the requested glyph for each
+      // set.
       const std::vector<std::int32_t> places = Coverage(gsub, sub + gsub.U16(sub + 2));
       const std::uint16_t sets = gsub.U16(sub + 4);
       std::vector<std::uint16_t> firsts(sets, 0);
@@ -67,8 +69,8 @@ FontLigatures ReadLigatures(std::span<const std::uint8_t> gsubBytes, std::span<c
           const std::size_t ligature = set + gsub.U16(set + 2 + (2 * i));
           FontLigature one;
           one.glyph = gsub.U16(ligature);
-          // The ligature records how many glyphs it is made of, counting the
-          // first, and lists those after the first.
+          // This count includes the first glyph, which the list after it leaves
+          // out.
           const std::uint16_t made = gsub.U16(ligature + 2);
           one.letters.push_back(firsts[place]);
           bool all = made >= 2;
@@ -82,12 +84,10 @@ FontLigatures ReadLigatures(std::span<const std::uint8_t> gsubBytes, std::span<c
           if (!all || already || gsub.Damaged()) {
             continue;
           }
-          // The font applies the earlier lookups to a line first. A
-          // ligature that contains a glyph one of them produces is formed
-          // in two steps, which a list cannot express. A ligature that
-          // contains one of their ligatures is never formed, because the
-          // font has joined those glyphs by the time it reaches that
-          // ligature.
+          // Leave out a ligature that the image's one list cannot form as the
+          // font does (font/ligatures.h). Such a ligature contains an earlier
+          // lookup's ligature glyph, or the whole sequence of letters of an
+          // earlier lookup's ligature.
           bool atOdds = false;
           for (const std::uint16_t letter : one.letters) {
             atOdds = atOdds || madeBefore[letter];
@@ -113,8 +113,7 @@ FontLigatures ReadLigatures(std::span<const std::uint8_t> gsubBytes, std::span<c
 
 namespace {
 
-// The most glyphs that a ligature in an image can be made of, and the most
-// ligatures that a face holds.
+// The most letters of a ligature in an image, and the most ligatures of a face.
 constexpr std::size_t kMostLetters = 3;
 constexpr std::size_t kMostLigatures = 255;
 
@@ -134,8 +133,8 @@ std::vector<std::uint16_t> LigatureGlyphs(const FontLigatures& font) {
 FaceLigatures FaceLigaturesOf(const FontLigatures& font, std::span<const std::uint32_t> drawnFrom) {
   FaceLigatures face;
   face.leftOut = font.subtablesLeftOut + font.ligaturesLeftOut;
-  // For each of the font's glyphs, the glyphs of the face rasterized from
-  // it, among those whose numbers fit in a ligature's record.
+  // For each glyph of the font, the face's glyphs that use it. A ligature's
+  // record has 16 bits for each glyph number.
   std::map<std::uint32_t, std::vector<std::uint16_t>> drawnAs;
   for (std::size_t glyph = 1; glyph < drawnFrom.size() && glyph <= 0xFFFFU; ++glyph) {
     drawnAs[drawnFrom[glyph]].push_back(static_cast<std::uint16_t>(glyph));
@@ -152,7 +151,8 @@ FaceLigatures FaceLigaturesOf(const FontLigatures& font, std::span<const std::ui
       ++face.leftOut;
       continue;
     }
-    // One for every two or three face glyphs rasterized from the font's.
+    // The face can have several glyphs for one glyph of the font, so add a
+    // ligature for each combination of them.
     const std::vector<std::uint16_t> noThird = {0};
     const std::vector<std::uint16_t>& thirds = letters == 3 ? as(ligature.letters[2]) : noThird;
     bool made = false;

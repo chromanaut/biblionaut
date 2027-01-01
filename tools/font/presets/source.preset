@@ -1,7 +1,6 @@
-# Source Serif 4 and Source Sans 3: the faces for reading text.
-# The build combines this file with ladder.preset and one of the
-# mono-*.preset files, and finds the font files in the folder that it
-# downloads them to (third_party/fonts).
+# Source Serif 4 and Source Sans 3, the reading faces. The build combines this
+# file with others (tools/font/CMakeLists.txt), and the paths are relative to
+# its folder of downloaded fonts (third_party/fonts).
 family serif Source Serif 4
 serif regular     source/SourceSerif4-Regular.ttf
 serif italic      source/SourceSerif4-It.ttf
@@ -13,5 +12,5 @@ sans  italic      source/SourceSans3-It.ttf
 sans  bold        source/SourceSans3-Bold.ttf
 sans  bold-italic source/SourceSans3-BoldIt.ttf
 
-# For the characters these lack.
+# For characters that these faces lack.
 fallback regular    noto/NotoSans-Regular.ttf

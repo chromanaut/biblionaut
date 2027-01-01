@@ -9,7 +9,8 @@
 
 namespace bn::fonts {
 namespace {
-// A borrowed buffer may still hold a different snapshot size.
+// Returns the magic number for a snapshot of this size. A buffer can still hold
+// a snapshot of the other size.
 constexpr std::uint32_t Magic(std::size_t bytes) noexcept {
   return bytes == MetricCache::kWideBytes ? 0x354D4E42U : 0x344D4E42U;  // BNM5 or BNM4
 }
@@ -23,7 +24,7 @@ constexpr std::size_t kCount = 6;
 constexpr std::size_t kNext = 7;
 constexpr std::size_t kDirty = 8;
 constexpr std::size_t kFiles = 9;
-constexpr std::size_t kBodySize = 10;  // Two reserved bytes in the checksummed header.
+constexpr std::size_t kBodySize = 10;
 static_assert(kRows + kRecord * MetricCache::kCapacity == MetricCache::kBytes);
 static_assert((MetricCache::kWideBytes - kRows) / kRecord == MetricCache::kWideCapacity);
 static_assert(MetricCache::kWideCapacity <= UINT8_MAX);
@@ -68,8 +69,7 @@ bool MetricCache::Load(core::Storage& card, std::string_view path) noexcept {
       file.Size() <= bytes_.size() && file.ReadAt(0, bytes_.first(file.Size())) && Ready() && !Pending() &&
       (file.Size() == kRows + kRecord * bytes_[kCount] || file.Size() == bytes_.size()) &&
       core::LoadLe32(bytes_, 12) == Checksum(bytes_.first(file.Size()))) {
-    // Full-size snapshots are also valid. Never look past the last
-    // complete record in a short file, even with a correct checksum.
+    // Every record must refer to a font in the header.
     for (std::size_t i = 0; i < bytes_[kCount]; ++i) {
       if ((bytes_[kRows + i * kRecord + 3] & kFileMask) >= bytes_[kFiles]) {
         Clear();
@@ -86,19 +86,18 @@ bool MetricCache::Save(core::Storage& card, std::string_view path) noexcept {
   if (!Pending()) {
     return false;
   }
-  // Never retry a failed write on every idle step. A later measurement
-  // will schedule another save. A torn file is disposable.
+  // Clear this before the write, so that a failure is not repeated at every
+  // idle step. The next new measurement causes another save.
   bytes_[kDirty] = 0;
-  // An unfilled cache is a dense prefix. Once the cursor wraps,
-  // every row is occupied, regardless of the replacement policy.
+  // The used rows are always the first ones, under every policy.
   const auto used = bytes_.first(kRows + kRecord * bytes_[kCount]);
   core::StoreLe32(used, 12, Checksum(used));
   core::BlockFile file({});
   return file.Open(card, path, core::OpenMode::kCreate) == core::StorageStatus::kOk && file.Write(used) && file.Sync();
 }
 
-// Share the full file checksum across sizes. Only the bounded header
-// count indexes the dictionary, never a slot taken from a card record.
+// Returns the index of a font's checksum in the header, or the number of fonts
+// if the header lacks it. A row stores this index instead of the checksum.
 std::uint8_t MetricCache::FontSlot(std::uint32_t font) const noexcept {
   std::uint8_t slot = 0;
   while (slot < bytes_[kFiles] && core::LoadLe32(bytes_, kHeader + sizeof(std::uint32_t) * slot) != font) {
@@ -118,8 +117,8 @@ bool MetricCache::Find(std::uint32_t font, std::uint32_t glyph, std::uint16_t si
   if (FindRow(font, glyph, size, value)) {
     return true;
   }
-  // A checked picture carries exactly the metrics used to place it.
-  // Leave the snapshot's slots for measurements that need FreeType.
+  // Do not copy these into the snapshot, whose rows are for measurements that
+  // would otherwise need FreeType.
   draw::StoredGlyph stored;
   if (!pictures_ || !draw::StoredGlyph::Read(pictures_->Find({font, glyph, size, kGlyphRules}), stored) ||
       stored.picture.empty()) {
@@ -144,7 +143,7 @@ bool MetricCache::FindRow(std::uint32_t font, std::uint32_t glyph, std::uint16_t
     if (core::LoadLe16(row, 0) == glyph && row[2] == size && (row[3] & kFileMask) == file) {
       value = ReadMetrics(row.subspan(4));
       if (policy_ == Policy::kSecondChance) {
-        // Carry recent use into the next save. A hit alone never writes.
+        // This does not set kDirty, so a hit alone never causes a save.
         row[3] |= kUsed;
       }
       return true;
@@ -162,7 +161,7 @@ std::size_t MetricCache::Victim() noexcept {
       ++bytes_[kCount];
       return slot;
     }
-    // At most one full sweep, even when every entry was reused.
+    // This clears each mark that it passes, so it ends within one sweep.
     auto& file = bytes_[kRows + slot * kRecord + 3];
     if (policy_ != Policy::kSecondChance || (file & kUsed) == 0) {
       return slot;
@@ -177,7 +176,8 @@ void MetricCache::Remember(std::uint32_t font, std::uint32_t glyph, std::uint16_
   }
   auto file = FontSlot(font);
   if (file == bytes_[kFiles]) {
-    // Three built-ins today. Never reassign a slot under a live row.
+    // The rows refer to the fonts in the header, so the header cannot replace a
+    // font. Start an empty snapshot.
     if (file == kFonts) {
       Clear();
       file = 0;

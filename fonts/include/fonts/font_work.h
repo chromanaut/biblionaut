@@ -10,10 +10,13 @@
 
 namespace bn::fonts {
 
+// The most glyphs in one selection, and the most bytes in the tables of a face
+// that a trial prepares in advance.
 inline constexpr auto kSelectionLimit = draw::KerningTable::kMostGlyphs;
 inline constexpr std::size_t kSeedTableBytes = 2048;
 
-// Fixed storage for one glyph outline on both host and device.
+// Fixed storage for the outline of one glyph. DrawGlyph() cannot align the
+// stems of a glyph that needs more, and returns kTooLarge.
 struct OutlineBuffers {
   void Bind(GlyphWork& work) {
     work.points.Bind(points);
@@ -31,12 +34,13 @@ struct OutlineBuffers {
   std::array<std::int32_t, 128> moves{};
 };
 
+// The working memory of the font worker, apart from FreeType's heap.
 struct FontWork {
   alignas(4) std::array<std::uint8_t, 8192> scratch{};
   OutlineBuffers buffers;
 
-  // Layout and drawing run separately. Reuse the kerning workspace
-  // for the packed glyph picture.
+  // Binds the buffers for drawing. The bitmap uses `scratch`, which measurement
+  // also uses. The worker never does both at once.
   void BindForDrawing(GlyphWork& glyph, Picture& picture) noexcept {
     buffers.Bind(glyph);
     picture.bytes.Bind(scratch);

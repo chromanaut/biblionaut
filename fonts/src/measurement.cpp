@@ -9,7 +9,6 @@ namespace bn::fonts {
 
 Preparation MeasureParagraph(FT_Face face, draw::FaceId id, const draw::FacePlan& plan, std::uint16_t size,
                              core::Arena& scratch, GlyphWork& work, ParagraphFace& result, ParagraphTimes* times) {
-  // The checksum identifies the actual file, including its style.
   auto* cache = result.cache;
   if (face == nullptr && (!cache || result.lines.height == 0)) {
     return Preparation::kNeedFont;
@@ -35,7 +34,8 @@ Preparation MeasureParagraph(FT_Face face, draw::FaceId id, const draw::FacePlan
   std::size_t runs = 0;
   Ranges(
       count, [&](std::size_t g) { return plan.Character(selected[g]); }, [&](Range range) { ranges[runs++] = range; });
-  // Preserve the plan's order. Zero as a third letter maps to zero.
+  // Returns the number in the selection for a plan index, or `count` if the
+  // selection lacks it. Zero, which means no third letter, stays zero.
   const auto local = [&](std::uint16_t index) {
     return static_cast<std::uint16_t>(std::ranges::find(selected, index) - selected.begin());
   };
@@ -87,7 +87,6 @@ Preparation MeasureParagraph(FT_Face face, draw::FaceId id, const draw::FacePlan
       glyph = {previous.advance, previous.width,     previous.height,    previous.left,
                previous.top,     previous.leftMoved, previous.rightMoved};
     } else if (!cache || !cache->Find(plan.Checksum(), numbers[i], size, glyph)) {
-      // A probe without FreeType must leave the previous tables intact.
       if (!face) {
         return Preparation::kNeedFont;
       }
@@ -124,7 +123,8 @@ Preparation MeasureParagraph(FT_Face face, draw::FaceId id, const draw::FacePlan
     if (times) {
       times->tables += ParagraphTimes::Read(times) - writing;
     }
-    // The old image is intact. A cache miss must still draw at its size.
+    // The caller keeps the old image, whose glyphs FreeType must draw at its
+    // size.
     if (face && oldSize != 0 && oldSize != size && FT_Set_Pixel_Sizes(face, 0, oldSize) != 0) {
       return Preparation::kFailed;
     }

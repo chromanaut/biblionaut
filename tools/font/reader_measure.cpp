@@ -15,7 +15,7 @@
 namespace bn::font_tool {
 
 ReaderMeasure::ReaderMeasure(const draw::FacePlan& plan, std::size_t heapPsramBytes) noexcept : plan_(plan) {
-  // The default slot stays usable if the larger allocation fails.
+  // If this allocation fails, the object still has its first selection.
   if (heapPsramBytes >= std::size_t{2} * 1024 * 1024) {
     extra_.reset(new (std::nothrow) Selection[kMore]);
   }
@@ -33,8 +33,8 @@ std::size_t ReaderMeasure::Seed(std::span<const std::uint8_t> seed) noexcept {
   if (core::LoadLe32(seed, tables.size()) != SeedChecksum(plan_, tables)) {
     return 0;
   }
-  // Recreate the same local glyph numbers as the builder without storing
-  // another index in the firmware or borrowing the decoder's workspace.
+  // Select the glyphs again, in the same order as the builder did, because the
+  // seed does not store their plan indices.
   alignas(std::uint32_t) std::array<std::uint8_t, fonts::kSelectionLimit * sizeof(std::uint32_t)> bytes{};
   core::Arena arena(bytes.data(), bytes.size());
   const auto indices = fonts::SelectParagraph(plan_, arena, {}, fonts::kSelectionLimit, kSeedText);
@@ -78,14 +78,14 @@ ReaderMeasure::Eligibility ReaderMeasure::Check(const layout::FaceMeasure& insta
   if (installed.LetterSpacingOf(style) != 0) {
     return Eligibility::kSpacing;
   }
-  // Stay within the pinned font's Latin hinter tables. FreeType can
-  // stop the device if another script exhausts its region.
+  // Allow only characters for which FreeType's hinter needs its Latin tables.
+  // On a device, tables for another script could exhaust FreeType's memory,
+  // which stops the firmware.
   for (std::size_t at = 0; at < text.size();) {
     const auto ch = core::CharacterAt(text, at);
     const auto c = ch.codePoint;
     const bool punctuation =
         c == 0x2013 || c == 0x2014 || c == 0x2018 || c == 0x2019 || c == 0x201C || c == 0x201D || c == 0x2026;
-    // Old-style figures change only how the digits are measured.
     const bool oldstyle = c >= '0' && c <= '9' && installed.OldstyleFiguresOf(style);
     if (oldstyle) {
       return Eligibility::kOldstyleFigures;
@@ -117,7 +117,8 @@ bool ReaderMeasure::Reuse(std::string_view text, layout::FaceMeasure& installed)
   for (std::size_t i = 0; i < Slots(); ++i) {
     const auto slot = (active_ + i) % Slots();
     const auto indices = At(slot).Indices();
-    // Include the hyphen and all substitutions for possible line cuts.
+    // CollectParagraph() includes the glyphs that a line break can add, such as
+    // the hyphen.
     if (!indices.empty() && fonts::CollectParagraph(plan_, text, [&](std::uint32_t index) {
           return std::ranges::contains(indices, index);
         })) {
@@ -133,8 +134,8 @@ bool ReaderMeasure::Prepare(FT_Face font, std::string_view text, Work& work, lay
   measured = 0;
   const auto& previous = At(active_);
   const auto old = previous.Indices();
-  // MeasureParagraph normally extends a live face. The reader reopens
-  // FreeType on each miss, even when the old tables have the same size.
+  // `font` was just opened, and has no size yet. MeasureParagraph() sets the
+  // size only if the selection has no earlier glyphs.
   if (!old.empty()) {
     const auto start = fonts::ParagraphTimes::Read(times);
     if (FT_Set_Pixel_Sizes(font, 0, kSize) != 0) {
@@ -173,8 +174,9 @@ bool ReaderMeasure::Prepare(FT_Face font, std::string_view text, Work& work, lay
     Use(slot, installed);
     return Preparation::kReady;
   };
-  // A full selection must never exclude a paragraph that fits by itself.
-  // On a limit the previous tables are intact, even with just one slot.
+  // If the paragraph does not fit with the glyphs of the active selection,
+  // measure it alone, in the next slot. A failure of the first attempt leaves
+  // that selection unchanged.
   auto result = prepare(active_, old);
   if (result == Preparation::kLimit && !old.empty()) {
     result = prepare((active_ + 1) % Slots(), {});
@@ -185,8 +187,8 @@ bool ReaderMeasure::Prepare(FT_Face font, std::string_view text, Work& work, lay
 void ReaderMeasure::Measure(std::string_view text, std::uint16_t style, std::span<const std::uint8_t> ends,
                             std::span<std::uint16_t> widths, std::span<std::uint16_t> hyphens,
                             std::span<std::uint16_t> lineEnds) noexcept {
-  // The setter asks for at most 64 pieces. Fall back even if that limit
-  // changes. A disagreement must never change a saved page boundary.
+  // The paragraph setter measures at most 64 pieces at a time. Use the
+  // installed face if that ever changes.
   std::array<std::uint16_t, 64> pieces{};
   std::array<std::uint16_t, 64> breaks{};
   std::array<std::uint16_t, 64> last{};

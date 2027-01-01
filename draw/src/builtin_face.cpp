@@ -11,8 +11,8 @@ namespace bn::draw {
 std::uint32_t BuiltinFace::FileChecks::Checksum(const core::ByteMap& partition, std::size_t index,
                                                 std::span<const std::uint8_t> file) noexcept {
   if (partition_ != &partition) {
-    // A worker may still borrow an older face after the cache moved
-    // to another pack. Leave the newer directory and checks intact.
+    // A face that is still open may belong to another partition than these
+    // checks. Compute its checksum, and do not cache it.
     return core::Crc32(file);
   }
   auto& known = entries_[index];
@@ -64,7 +64,8 @@ FontStatus BuiltinFace::Locate(core::ByteMap& partition, std::size_t index, File
     location = checks->directory_[index];
     return FontStatus::kOk;
   }
-  // Never interpret the tail of an ordinary large raster image as a slot.
+  // Another raster image can be long enough to cover the directory, so check
+  // that this one ends before it.
   const auto header = partition.Map(0, 16);
   if (header.empty()) {
     return FontStatus::kNoRoom;
@@ -75,8 +76,8 @@ FontStatus BuiltinFace::Locate(core::ByteMap& partition, std::size_t index, File
   if (!valid) {
     return FontStatus::kBadImage;
   }
-  // Check every span before trusting even the first one. Consecutive
-  // records cannot alias the rasters, one another or the writable store.
+  // Require consecutive spans, so that no file overlaps the raster image,
+  // another file, or the glyph store.
   const auto directory = partition.Map(kImageLimit, kDirectoryBytes);
   if (directory.empty()) {
     return FontStatus::kNoRoom;
@@ -151,7 +152,7 @@ FontStatus BuiltinFace::OpenImpl(core::ByteMap& partition, FaceId id, FileChecks
     image = slot_.last(planBytes);
     expected = checks ? checks->Checksum(partition, index, file) : core::Crc32(file);
   }
-  // Always rebind and validate the plan at the new virtual address.
+  // The plan holds addresses in the mapping, so bind it again each time.
   if (!plan_.BindChecked(file, image, *expected) ||
       core::LoadLe32(slot_, 16) != core::Crc32(slot_.subspan(20, kMetricsBytes), plan_.Checksum())) {
     Close();
@@ -177,8 +178,7 @@ std::span<const std::uint8_t> BuiltinFace::BaseMetrics(std::uint16_t pixels, std
   if (slot_.empty() || pixels < kFirstSize || pixels > kLastSize) {
     return {};
   }
-  // All sizes share the same sorted glyph numbers. The pack pads
-  // unused entries with UINT32_MAX, outside the TrueType glyph range.
+  // UINT32_MAX pads the index, so it would match an unused entry.
   if (glyph == UINT32_MAX) {
     return {};
   }

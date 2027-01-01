@@ -18,7 +18,7 @@ constexpr std::size_t kHeaderBytes = 16;
 constexpr std::size_t kFaceBytes = 48;
 constexpr std::size_t kRangeBytes = 12;
 constexpr std::size_t kGlyphBytes = 12;
-constexpr std::size_t kMovedGlyphBytes = 14;  // In a face that stores its glyphs' moves.
+constexpr std::size_t kMovedGlyphBytes = 14;  // In a face that records its glyphs' moves.
 constexpr std::size_t kLigatureBytes = 8;
 constexpr std::size_t kOutlineFaceBytes = 36;
 constexpr std::size_t kOutlineGlyphBytes = 8;
@@ -27,19 +27,17 @@ constexpr std::uint8_t kVersion = 2;
 constexpr std::uint8_t kLastRole = std::to_underlying(FaceRole::kUi);
 constexpr std::uint8_t kLastStyle = kBold | kItalic;
 
-// Whether `count` things of `each` bytes from `at` lie inside `size` bytes.
+// Returns whether `count` items of `each` bytes from `at` end within `size`.
 bool Inside(std::uint64_t at, std::uint64_t count, std::uint64_t each, std::uint64_t size) noexcept {
   return at <= size && count * each <= size - at;
 }
 
-// The length of each glyph's record in the face of `record`, which depends on
-// whether the face stores its glyphs' moves (`record[43]`, which opening the
-// image checked is 0 or 1).
+// Returns the length of a glyph's record in the face of `record`.
 std::size_t GlyphBytesOf(std::span<const std::uint8_t> record) noexcept {
   return record[43] != 0 ? kMovedGlyphBytes : kGlyphBytes;
 }
 
-// The length of the header, the tables of faces and the records of their lines.
+// Returns the length of the header and of the records that follow it.
 constexpr std::size_t HeadBytes(std::size_t faces, std::size_t outlines, std::size_t lines = 0) noexcept {
   return kHeaderBytes + (faces * kFaceBytes) + (outlines * kOutlineFaceBytes) + (lines * kLinesBytes);
 }
@@ -72,10 +70,9 @@ std::size_t ReadHeader(std::span<const std::uint8_t> header, std::size_t& faces,
   return keep <= bytes ? keep : 0;
 }
 
-// Finds the number of the glyph that the `count` ranges at the start of
-// `ranges` map `codePoint` to: false if they do not map it. The ranges are in
-// order, so the search halves the ranges left at each step, for as long as any
-// are left. So 2^32 ranges take at most 33 steps.
+// Looks up `codePoint` in the first `count` of `ranges`, and writes its glyph
+// number into `number`. Returns false if no range contains it. A binary search
+// of 2^32 ranges needs at most 33 steps.
 bool GlyphNumber(std::span<const std::uint8_t> ranges, std::uint32_t count, std::uint32_t codePoint,
                  std::uint32_t& steps, std::uint64_t& number) noexcept {
   std::uint32_t low = 0;
@@ -102,7 +99,9 @@ std::string_view NameOf(std::span<const std::uint8_t> record) noexcept {
   return record[1] <= kMostFamilyBytes ? core::TextOf(record.subspan(2, record[1])) : std::string_view{};
 }
 
-// Check names and all references before exposing any of them to layout.
+// Returns whether the family table is valid. Each name must be valid and
+// unique, and each number must refer to a name of its role. Each family must
+// have a regular face, or come from font files.
 bool FamiliesGood(std::span<const std::uint8_t> head, std::size_t faces, std::size_t outlines) noexcept {
   if ((head[5] & kFontFamilies) == 0) {
     return true;
@@ -125,8 +124,8 @@ bool FamiliesGood(std::span<const std::uint8_t> head, std::size_t faces, std::si
     }
     regular[kind][counts[kind]++] = (record[0] & kFileFamily) != 0;
   }
-  // A regular bitmap face carries a pixel size here, a regular outline
-  // face its units per em.
+  // The field at offset 2 is a face's size, or the units per em of a face of
+  // outlines.
   for (std::size_t i = 0; i < faces + outlines; ++i) {
     const auto at = i < faces ? kHeaderBytes + i * kFaceBytes : HeadBytes(faces, i - faces);
     const auto kind = head[at];
@@ -151,10 +150,9 @@ bool FamiliesGood(std::span<const std::uint8_t> head, std::size_t faces, std::si
   return true;
 }
 
-// Whether each of the `faces` records in `head`, and each of the `outlines`
-// records after them, is a valid face record whose tables lie inside an image
-// of `bytes` bytes: so that a later lookup in those tables needs to check only
-// the entry that it reads.
+// Returns whether every record in `head` is valid, and every table that a
+// record refers to is inside an image of `bytes` bytes. A later lookup then
+// needs to check only the entry that it reads.
 bool RecordsGood(std::span<const std::uint8_t> head, std::size_t faces, std::size_t outlines,
                  std::uint32_t bytes) noexcept {
   for (std::size_t i = 0; i < outlines; ++i) {
@@ -249,8 +247,8 @@ bool Face::GlyphAt(std::uint32_t index, Glyph& glyph) const noexcept {
   if (!Inside(picture, bytes, 1, pictures)) {
     return false;
   }
-  // The picture lies among the face's pictures, which are inside the image. So
-  // its offset is no more than the image's length, which fits in 32 bits.
+  // The face's bitmaps are inside the image, whose length fits in 32 bits, so
+  // this sum does not overflow.
   const std::uint32_t at = LoadLe32(record_, 28) + picture;
   glyph = Glyph{.index = index,
                 .advance = LoadLe16(record, 0),
@@ -269,15 +267,14 @@ bool Face::GlyphAt(std::uint32_t index, Glyph& glyph) const noexcept {
 }
 
 std::int8_t Face::Kern(const Glyph& first, const Glyph& second) const noexcept {
-  // A class that has no row or no column in the table, which only a glyph's own
-  // record could hold, means no kerning.
+  // A glyph's record can hold a class that the table lacks, which means no
+  // kerning.
   const std::uint8_t firsts = KernFirsts();
   const std::uint8_t seconds = KernSeconds();
   if (!held_ || first.kernFirst == 0 || first.kernFirst > firsts || second.kernSecond == 0 ||
       second.kernSecond > seconds || !Owns(first) || !Owns(second)) {
     return 0;
   }
-  // Opening the image checked that the whole table is inside it.
   const std::size_t at =
       LoadLe32(record_, 36) + (std::size_t{first.kernFirst - 1U} * seconds) + (second.kernSecond - 1U);
   return static_cast<std::int8_t>(From(at)[0]);
@@ -313,8 +310,6 @@ std::size_t Face::Ligature(std::span<const Glyph> glyphs, Glyph& ligature) const
     if (third != 0 && (glyphs.size() < 3 || !Owns(glyphs[2]) || glyphs[2].index != third)) {
       continue;
     }
-    // If the entry names a glyph that the face does not have, or whose picture
-    // cannot be read, there is no ligature.
     Glyph found;
     if (!GlyphAt(LoadLe16(entry, 6), found)) {
       return 0;
@@ -360,7 +355,6 @@ bool OutlineFace::GlyphAt(std::uint32_t index, OutlineGlyph& glyph) const noexce
   if (!Inside(outline, bytes, 1, LoadLe32(record_, 32))) {
     return false;
   }
-  // The outline lies among the face's outlines, which are inside the image.
   glyph = OutlineGlyph{
       .index = index, .advance = LoadLe16(record, 0), .outline = From(LoadLe32(record_, 28) + outline).first(bytes)};
   return true;
@@ -395,7 +389,7 @@ FontStatus FontImage::Open(core::ByteMap& map) noexcept {
   if (size < kHeaderBytes) {
     return status_;
   }
-  // Map the header by itself first: it holds the length of the tables of faces.
+  // Map the header first, because it gives the length of the records.
   const std::span<const std::uint8_t> header = map.Map(0, kHeaderBytes);
   if (header.empty()) {
     status_ = FontStatus::kNoRoom;
@@ -415,7 +409,7 @@ FontStatus FontImage::Open(core::ByteMap& map) noexcept {
     status_ = FontStatus::kNoRoom;
     return status_;
   }
-  // Read the mapped header again before using any length-dependent offsets.
+  // Read the header again from the new mapping before using its lengths.
   if (ReadHeader(head, faces, outlines, lines, bytes) != keep || bytes > size ||
       !RecordsGood(head, faces, outlines, bytes)) {
     map.Unmap(head);
@@ -453,8 +447,6 @@ void FontImage::Close() noexcept {
 }
 
 bool FontImage::Owns(const Face& face) const noexcept {
-  // A face of this image points at the record that the image has at the face's
-  // number.
   return face.Valid() && face.index_ < faces_ &&
          face.record_.data() == head_.subspan(kHeaderBytes + (face.index_ * kFaceBytes)).data();
 }
@@ -466,9 +458,8 @@ bool FontImage::Hold(Face& face) noexcept {
   if (map_ == nullptr) {
     return true;
   }
-  // The face's stretch of the image runs from the start of its first table to
-  // the end of its last, including its kerning and its ligatures if it has any.
-  // Opening the image checked that each table is inside it.
+  // The stretch extends from the start of the face's first table to the end of
+  // its last. Open() checked that every table is inside the image.
   const std::span<const std::uint8_t> record = face.record_;
   const std::uint64_t rangesAt = LoadLe32(record, 16);
   const std::uint64_t glyphsAt = LoadLe32(record, 24);
@@ -501,7 +492,6 @@ bool FontImage::Hold(OutlineFace& face) noexcept {
   if (map_ == nullptr) {
     return true;
   }
-  // Opening the image checked that each of the face's tables is inside it.
   const std::span<const std::uint8_t> record = face.record_;
   const std::uint64_t rangesAt = LoadLe32(record, 16);
   const std::uint64_t glyphsAt = LoadLe32(record, 24);
@@ -602,7 +592,7 @@ Face FontImage::FaceForPicture(std::size_t at, std::size_t length) const noexcep
     const auto base = LoadLe32(record, 28);
     if (at >= base && Inside(at - base, length, 1, LoadLe32(record, 32))) {
       if (found != faces_) {
-        return {};  // Shared pictures cannot identify a unique face.
+        return {};  // Two faces share the bytes.
       }
       found = i;
     }
@@ -614,7 +604,6 @@ FaceLines FontImage::Lines(const Face& face) const noexcept {
   if (!lines_ || !Owns(face)) {
     return {};
   }
-  // Opening the image checked that every face's record of lines is inside it.
   const std::span<const std::uint8_t> record =
       head_.subspan(HeadBytes(faces_, outlineFaces_) + (face.index_ * kLinesBytes), kLinesBytes);
   return {.underline = static_cast<std::int16_t>(LoadLe16(record, 0)),
@@ -753,7 +742,8 @@ OutlineFace FontCatalog::FindOutlines(FaceId id) const noexcept {
 
 namespace {
 
-// Bold italic, then bold, then italic. Any style can fall back to regular.
+// Returns the styles to try for `style`, in order: itself, bold and italic
+// alone for bold italic, and regular.
 constexpr std::array<std::uint8_t, 4> Styles(std::uint8_t style) noexcept {
   return {style, static_cast<std::uint8_t>(style & kBold), static_cast<std::uint8_t>(style & kItalic), 0};
 }

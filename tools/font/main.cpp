@@ -1,6 +1,6 @@
-// bn-font: builds the fonts image that the firmware draws text from, out of
-// the font files that a preset names, and reports what an image holds, using
-// the code that the firmware reads it with.
+// bn-font builds a fonts image from the font files that a preset names, and
+// prints what an image holds. It reads an image with the firmware's own code.
+// docs/fonts.md describes it.
 
 #include <algorithm>
 #include <array>
@@ -36,9 +36,8 @@ using bn::font_tool::RoleName;
 using bn::font_tool::StyleName;
 using bn::tools::ReadFile;
 
-// A face's lines, as `build` and `info` print them: "underline at -3, 2
-// thick, strike-out at 10, 2 thick", with "no underline" or "no strike-out"
-// for a line whose thickness is zero.
+// Describes a face's underline and strike-out, for example: "underline at -3, 2
+// thick, no strike-out".
 std::string LinesText(std::int16_t underline, std::uint16_t underlineThickness, std::int16_t strikeout,
                       std::uint16_t strikeoutThickness) {
   const auto line = [](const char* name, std::int16_t top, std::uint16_t thickness) {
@@ -160,7 +159,7 @@ void PrintUsage(const char* program) {
 
 std::string FolderOf(const std::string& path) {
 #ifdef _WIN32
-  const std::size_t slash = path.find_last_of("/\\");  // Windows accepts either.
+  const std::size_t slash = path.find_last_of("/\\");  // Windows accepts both separators.
 #else
   const std::size_t slash = path.rfind('/');
 #endif
@@ -239,7 +238,7 @@ int RunBuild(const std::vector<std::string>& arguments) {
     } else {
       std::printf("no kerning");
     }
-    // The font's kerning that an image cannot hold.
+    // Kerning of the font that the builder left out.
     if (face.kernLookupsLeftOut > 0) {
       std::printf(", %zu %s at more than two glyphs left out", face.kernLookupsLeftOut,
                   face.kernLookupsLeftOut == 1 ? "lookup that looks" : "lookups that look");
@@ -282,7 +281,6 @@ int RunBuild(const std::vector<std::string>& arguments) {
   return 0;
 }
 
-// Prints what `face` has for each of `characters`.
 void PrintGlyphs(const bn::draw::Face& face, const std::vector<bn::font_tool::CodePoints>& characters) {
   for (const auto& [first, last] : characters) {
     for (std::uint32_t codePoint = first; codePoint <= last; ++codePoint) {
@@ -309,7 +307,7 @@ void PrintGlyphs(const bn::draw::Face& face, const std::vector<bn::font_tool::Co
   }
 }
 
-// Prints every pair of `characters` that `face` kerns, and by how much.
+// Prints the pairs of `characters` that `face` kerns, and the kerning.
 void PrintKerning(const bn::draw::Face& face, const std::vector<bn::font_tool::CodePoints>& characters) {
   std::vector<std::pair<std::uint32_t, bn::draw::Glyph>> glyphs;
   for (const auto& [first, last] : characters) {
@@ -331,8 +329,8 @@ void PrintKerning(const bn::draw::Face& face, const std::vector<bn::font_tool::C
   }
 }
 
-// Prints every sequence of two or three of `characters` that `face` draws
-// as one glyph: the characters, the glyph's number and its advance width.
+// Prints the sequences of two or three of `characters` that `face` draws as a
+// ligature, each with the ligature's glyph number and advance width.
 void PrintLigatures(const bn::draw::Face& face, const std::vector<bn::font_tool::CodePoints>& characters) {
   std::vector<std::pair<std::uint32_t, bn::draw::Glyph>> glyphs;
   for (const auto& [first, last] : characters) {
@@ -345,7 +343,6 @@ void PrintLigatures(const bn::draw::Face& face, const std::vector<bn::font_tool:
   }
   for (const auto& [first, firstGlyph] : glyphs) {
     for (const auto& [second, secondGlyph] : glyphs) {
-      // The two by themselves, and then with each third.
       bn::draw::Glyph ligature;
       const std::array<bn::draw::Glyph, 2> two = {firstGlyph, secondGlyph};
       if (face.Ligature(two, ligature) == 2) {
@@ -365,7 +362,6 @@ void PrintLigatures(const bn::draw::Face& face, const std::vector<bn::font_tool:
   }
 }
 
-// Prints what a face of outlines has for each of `characters`.
 void PrintOutlines(const bn::draw::OutlineFace& face, const std::vector<bn::font_tool::CodePoints>& characters) {
   for (const auto& [first, last] : characters) {
     for (std::uint32_t codePoint = first; codePoint <= last; ++codePoint) {
@@ -390,7 +386,7 @@ void PrintOutlines(const bn::draw::OutlineFace& face, const std::vector<bn::font
   }
 }
 
-// Reads a role and a style as a preset names them. Returns false if either
+// Reads a role and a style by their names in a preset. Returns false if either
 // name is unknown.
 bool ReadRoleAndStyle(const std::string& role, const std::string& style, bn::draw::FaceRole& which,
                       std::uint8_t& bits) {
@@ -453,7 +449,7 @@ int RunLetter(const std::vector<std::string>& arguments) {
                  static_cast<unsigned>(codePoints.first), words[1].c_str(), words[2].c_str());
     return 1;
   }
-  // The size as the firmware has one, in 4096ths of a pixel.
+  // The firmware has sizes in 4096ths of a pixel.
   const auto fixed = static_cast<bn::draw::Fixed>(std::lround(size * bn::draw::kFixedOne));
   rows = std::min(rows, bn::draw::LetterPainter::kMostStripRows);
   std::vector<std::int16_t> cells(bn::draw::LetterPainter::CellsFor(255, rows));
@@ -499,8 +495,8 @@ int RunLetter(const std::vector<std::string>& arguments) {
   if (against.empty()) {
     return 0;
   }
-  // Compare with the same letter as FreeType rasterizes it from the font,
-  // pixel by pixel over the area that the two pictures cover together.
+  // Compare the letter with FreeType's drawing of it, pixel by pixel, over the
+  // area that the two bitmaps cover together.
   const bn::font_tool::DrawnLetter other = bn::font_tool::DrawWithFreeType(against, codePoints.first, size);
   if (!other.ok) {
     std::fprintf(stderr, "bn-font: %s\n", other.error.c_str());
@@ -541,8 +537,7 @@ int RunInfo(const std::vector<std::string>& arguments) {
   if (arguments.empty() || arguments[0].starts_with("--")) {
     return -1;
   }
-  // The characters named after --glyphs, those after --kerning, and those
-  // after --ligatures.
+  // The characters after each option.
   std::vector<bn::font_tool::CodePoints> characters;
   std::vector<bn::font_tool::CodePoints> kerned;
   std::vector<bn::font_tool::CodePoints> joined;
@@ -570,7 +565,7 @@ int RunInfo(const std::vector<std::string>& arguments) {
     lastWasAnOption = false;
   }
   if (lastWasAnOption) {
-    return -1;  // An option with no characters after it.
+    return -1;  // The last option has no characters.
   }
   std::string bytes;
   if (!ReadFile("bn-font", arguments[0], bytes)) {
@@ -616,7 +611,7 @@ int RunInfo(const std::vector<std::string>& arguments) {
   return 0;
 }
 
-// Prints a count of bytes, and its share of `whole`.
+// Prints a number of bytes, and its percentage of `whole`.
 void PrintShare(const char* name, std::size_t bytes, std::size_t whole) {
   std::printf("  %-22s %9zu bytes  %3zu%%\n", name, bytes, whole == 0 ? 0 : ((bytes * 100) + (whole / 2)) / whole);
 }
@@ -661,7 +656,7 @@ int RunSizes(const std::vector<std::string>& arguments) {
   return 0;
 }
 
-// The clock and the output of `render-check` (font/render_check.h).
+// The functions that font/render_check.h needs from its caller.
 std::uint64_t NowUs() noexcept {
   return static_cast<std::uint64_t>(
       std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now().time_since_epoch())
@@ -670,9 +665,8 @@ std::uint64_t NowUs() noexcept {
 
 void SayRenderCheck(const char* line) noexcept { std::printf("render check: %s\n", line); }
 
-// Keeps a face of `font` open at `size`, draws `batches` batches of 12 of its
-// set, and reports what was drawn and the memory it took, in the lines that
-// the device's render check logs for its resident face.
+// Keeps a face of `font` open (font/resident_face.h), draws `batches` batches
+// of 12 glyphs, and prints the results in the format of the device's log.
 bool SayResident(const bn::font_tool::RenderCheckFont& font, std::uint16_t size, bool latin, std::size_t batches,
                  std::size_t regionBytes) {
   std::vector<std::uint8_t> region(regionBytes);
@@ -700,22 +694,19 @@ bool SayResident(const bn::font_tool::RenderCheckFont& font, std::uint16_t size,
   return failed == 0;
 }
 
-// `render-check`: draws the printable ASCII characters of each font file as
-// `build` draws a glyph, and reports the time, FreeType's memory and the
-// pictures' checksums in the lines that the device's render check logs
-// (app/firmware/main/render_check.h), with the same name for a font: its
-// file's name, cut to 23 characters.
+// Runs the render check (font/render_check.h), and prints the results in the
+// format of the device's log (app/firmware/main/render_check.h). As on the
+// device, a font's name is the first 23 characters of its file name.
 int RunRenderCheck(const std::vector<std::string>& arguments) {
   std::vector<std::string> fonts;
   std::vector<std::uint16_t> sizes;
   int passes = 3;
-  // With --sets or --all, the glyph trials (font/glyph_trials.h) in place of
-  // the check.
+  // --sets, --all, and --list run the glyph trials (font/glyph_trials.h) in
+  // place of the check.
   bn::font_tool::GlyphTrials trials;
-  // With --resident, a face kept open (font/resident_face.h) in place of
-  // both: how many batches it draws, whether its set has Latin characters
-  // beyond ASCII, and the size of the region that FreeType's memory comes
-  // from, or 0 for the C library's.
+  // --resident tests a face that stays open (font/resident_face.h) in place of
+  // the check and the trials. If the region's size is 0, FreeType's memory
+  // comes from the C library.
   long residentBatches = 0;
   bool residentLatin = false;
   long residentRegion = 0;

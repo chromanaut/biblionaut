@@ -18,10 +18,9 @@ std::int32_t PixelsOf(std::int32_t units, std::uint16_t size, std::uint32_t unit
       std::floor((static_cast<double>(units) * size / static_cast<double>(unitsToTheEm)) + 0.5));
 }
 
-// Converts a font's line, whose top is `top` and whose thickness is
-// `thickness` in the font's units, to a face's line at `size`. The face's
-// line is 0 thick, with its top at 0, if the font specifies no thickness, and
-// is otherwise at least a pixel thick.
+// Converts the top and the thickness of a line from the font's units to pixels
+// at `size`. A line is at least a pixel thick, unless the font gives it no
+// thickness.
 void LineOf(std::int32_t top, std::int32_t thickness, std::uint16_t size, std::uint32_t unitsToTheEm,
             std::int16_t& faceTop, std::uint16_t& faceThickness) {
   if (thickness <= 0 || unitsToTheEm == 0) {
@@ -34,9 +33,8 @@ void LineOf(std::int32_t top, std::int32_t thickness, std::uint16_t size, std::u
       static_cast<std::uint16_t>(std::clamp<std::int32_t>(PixelsOf(thickness, size, unitsToTheEm), 1, 65535));
 }
 
-// Stores the underline and the strike-out of `face` at `size` in `built`: the
-// top of each, measured from the baseline as the tables state it (OpenType's
-// `post` and `OS/2`, which FreeType returns unchanged), and its thickness.
+// Stores the underline and the strike-out of `face` in `built`, from the tables
+// `post` and `OS/2` of the font.
 void LinesOf(FT_Face face, std::uint16_t size, FaceHeader& built) {
   const auto* post = static_cast<const TT_Postscript*>(FT_Get_Sfnt_Table(face, FT_SFNT_POST));
   if (post != nullptr) {
@@ -65,9 +63,6 @@ FaceHeader FaceMetrics(FT_Face face, draw::FaceId id, std::uint16_t size) {
   return built;
 }
 
-// The writer puts each face's pictures after its tables, in face order.
-// Skip the checksum itself and those pixels. Keep the outlines at the end,
-// since the pager measures them when it fits text beside a drop cap.
 std::uint32_t LayoutChecksum(std::span<const std::uint8_t> image, std::size_t faces, std::size_t checksumAt) {
   std::uint32_t sum = core::Crc32(image.first(checksumAt));
   std::size_t from = checksumAt + 4;

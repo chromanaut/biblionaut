@@ -51,7 +51,7 @@ bool Measure(FT_Face face, layout::CapitalJob& job, unsigned cap) {
         face->glyph->advance.x < 0 || face->glyph->advance.x > 65535L * 16) {
       return false;
     }
-    // Round the ink outwards, including negative bearings.
+    // C++ division rounds toward zero, and the box must contain all of the ink.
     const auto floor = [](FT_Pos value) { return (value < 0 ? value - 63 : value) / 64; };
     const auto ceil = [](FT_Pos value) { return (value > 0 ? value + 63 : value) / 64; };
     const auto left = floor(box.xMin);
@@ -97,8 +97,9 @@ struct Raster {
     parameters.flags = FT_RASTER_FLAG_AA | FT_RASTER_FLAG_DIRECT | FT_RASTER_FLAG_CLIP;
     parameters.gray_spans = Spans;
     parameters.user = this;
-    // Bound FreeType's raster pool even for a very large initial. Write
-    // spans straight into the page's two-bit picture, without a gray copy.
+    // Draw in small tiles, because the memory that FreeType's rasterizer needs
+    // grows with the width and the height of the clip box. Spans() writes the
+    // two-bit bitmap directly, without a gray copy.
     constexpr long kTile = 48;
     const long right = ink.left + ink.width;
     for (long y = ink.top - ink.height; y < ink.top; y += kTile) {

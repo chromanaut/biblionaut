@@ -16,7 +16,11 @@
 
 namespace bn::fonts {
 
-// The same layout records serve installed images and faces built in RAM.
+// Writes the tables of a face in the format of the raster image (draw/font.h).
+// `bn-font` uses this for the image that it builds, and MeasureParagraph() for
+// the image of one face that it builds in RAM.
+
+// The values of a face's record.
 struct FaceHeader {
   draw::FaceRole role = draw::FaceRole::kSerif;
   std::uint8_t style = 0;
@@ -25,40 +29,47 @@ struct FaceHeader {
   std::int16_t descent = 0;
   std::uint16_t lineHeight = 0;
   std::uint16_t xHeight = 0;
-  // Its lines, as the image has them (draw::FaceLines).
+  // The same values as in draw::FaceLines.
   std::int16_t underline = 0;
   std::uint16_t underlineThickness = 0;
   std::int16_t strikeout = 0;
   std::uint16_t strikeoutThickness = 0;
   bool kerned = false;
 };
+// Returns the metrics of `face`, whose size the caller has set to `size`. The
+// caller fills in `xHeight` and `kerned`.
 FaceHeader FaceMetrics(FT_Face face, draw::FaceId id, std::uint16_t size);
 
 inline constexpr std::size_t kHeaderBytes = 16;
 inline constexpr std::size_t kFaceBytes = 48;
 inline constexpr std::size_t kRangeBytes = 12;
 inline constexpr std::size_t kGlyphBytes = 12;
-inline constexpr std::size_t kMovedGlyphBytes = 14;  // In a face whose records store its glyphs' moves.
+inline constexpr std::size_t kMovedGlyphBytes = 14;  // In a face that records its glyphs' moves.
 inline constexpr std::size_t kLigatureBytes = 8;
 inline constexpr std::size_t kLinesBytes = 8;
 inline constexpr std::uint8_t kVersion = 2;
 
-// Writes the low 16 bits of `value`, or all 32, at `at` in `out`.
+// Write the low 16 bits of `value`, or all 32, at `at` in `out`.
 inline void Put16(std::span<std::uint8_t> out, std::size_t at, std::uint32_t value) {
   core::StoreLe16(out, at, static_cast<std::uint16_t>(value));
 }
 inline void Put32(std::span<std::uint8_t> out, std::size_t at, std::uint32_t value) { core::StoreLe32(out, at, value); }
 
+// Returns the layout checksum of an image whose checksum is at `checksumAt`.
+// The bitmaps of each face must follow its tables, in the order of the faces.
 std::uint32_t LayoutChecksum(std::span<const std::uint8_t> image, std::size_t faces, std::size_t checksumAt);
+// Writes the image's header, except for its length.
 void PutHeader(std::span<std::uint8_t> image, std::size_t faces, std::size_t outlines);
 
+// Consecutive characters with consecutive glyphs.
 struct Range {
   std::uint32_t first;
   std::uint32_t count;
   std::uint32_t glyph;
 };
 
-// Only consecutive characters with consecutive glyphs can share a range.
+// Calls `append` with each range of `count` glyphs. `character` returns the
+// code point of a glyph, or FacePlan::kUnencoded.
 void Ranges(std::size_t count, const auto& character, const auto& append) {
   Range run{};
   for (std::size_t i = 1; i < count; ++i) {
@@ -80,8 +91,7 @@ void Ranges(std::size_t count, const auto& character, const auto& append) {
   }
 }
 
-// Both the offline writer and the runtime reader use this layout. Compute
-// all offsets before writing so a short buffer leaves the old face intact.
+// The tables of a face that Put() copies into an image.
 struct FaceTables {
   std::span<Range> ranges;
   std::span<const draw::FacePlan::Ligature> ligatures;
@@ -92,6 +102,8 @@ struct FaceTables {
   std::size_t seconds;
 };
 
+// The offsets of a face's tables in an image. The constructor computes them
+// before Put() writes anything, so a caller can check whether the image fits.
 struct FaceLayout {
   bool moves;
   std::size_t rangesAt;
@@ -108,11 +120,14 @@ struct FaceLayout {
         kerningAt(glyphsAt + glyphs.size() * (moves ? kMovedGlyphBytes : kGlyphBytes)),
         ligaturesAt(kerningAt + tables.pairs.size()),
         picturesAt(ligaturesAt + tables.ligatures.size() * kLigatureBytes) {
-    // A later paragraph may add an earlier character. Sort the ranges
-    // without changing the glyph numbers.
+    // A face in RAM adds glyphs in the order in which paragraphs need them, so
+    // the ranges may be out of order.
     std::ranges::sort(tables.ranges, {}, &Range::first);
   }
 
+  // Writes the tables, the face's record at `record`, and its lines at `lines`.
+  // The caller writes the bitmaps, or passes the size of one blank bitmap in
+  // `blankBytes`. Glyphs without separate bitmaps then share the blank bitmap.
   void Put(std::span<std::uint8_t> image, std::size_t record, std::size_t lines, const FaceHeader& built,
            const FaceTables& tables, const auto& glyphs, std::size_t blankBytes) const {
     Put16(image, lines, static_cast<std::uint16_t>(built.underline));

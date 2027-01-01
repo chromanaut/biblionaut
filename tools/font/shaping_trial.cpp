@@ -35,8 +35,9 @@ void* Resize(FT_Memory m, void* p, long n) {
   return n < 0 ? nullptr : memory.resize(memory.context, p, static_cast<std::size_t>(n));
 }
 
-// Draw the complete line, including overstrikes, into an off-screen strip.
-// Check the resulting pixels, not just the sequence of glyph IDs.
+// Draws the whole line into a strip and computes a checksum of its pixels. The
+// pixels also show errors in the overlap of marks and letters, which the glyph
+// numbers do not show.
 bool Draw(FT_Face face, std::span<const fonts::PositionedGlyph> glyphs, std::uint32_t& checksum,
           std::span<std::uint8_t> strip) {
   const auto round = [](std::int32_t value) {
@@ -98,7 +99,8 @@ bool RasterLine(fonts::ShapeMemory memory, FontBytes file, std::span<const fonts
       if (ok && !packed.empty()) {
         ok = packed.size() == kBytes / 4;
         if (ok) {
-          // The display expects four levels, white at 3, high bits first.
+          // The display uses four levels, with white at 3 and the leftmost
+          // pixel in the high bits.
           for (std::size_t i = 0; i < packed.size(); ++i) {
             unsigned group = 0;
             for (unsigned j = 0; j < 4; ++j) {

@@ -10,7 +10,8 @@
 
 namespace bn::firmware {
 
-// The zero-size control and the per-size trial never overwrite one another.
+// The path of the measurement cache on the card for a body size, or for the
+// shared cache of some scripted trials if the size is 0.
 struct MetricPath {
   explicit MetricPath(std::uint16_t body) noexcept {
     if (body == 0) {
@@ -24,18 +25,19 @@ struct MetricPath {
   std::array<char, reader::kCardRoot.size() + sizeof("/metrics.bin")> path{};
 };
 
-// The ordinary reader uses all three tiers. Only the isolated USB
-// comparisons can disable a tier or vary its admission and read policy.
+// Selects the glyph and measurement caches, and how they work. The normal book
+// viewer uses the defaults. Only the commands of the scripted reader change
+// them (docs/render-check.md).
 struct FontPolicy {
-  bool flash = true;
-  bool card = true;
-  bool retain = true;
-  bool metrics = true;
-  bool bySize = true;
-  bool base = true;
-  bool keepBody = true;
-  bool batch = true;
-  bool wide = true;
+  bool flash = true;     // Store bitmaps in the flash glyph store.
+  bool card = true;      // Store bitmaps on the card.
+  bool retain = true;    // Keep bitmaps in RAM across pages.
+  bool metrics = true;   // Cache measurements in RAM and on the card.
+  bool bySize = true;    // Use a separate measurement cache for each body size.
+  bool base = true;      // Read measurements from the font partition and the flash store.
+  bool keepBody = true;  // When a crowded page closes, keep its body text's glyphs longest.
+  bool batch = true;     // Measure a preview's missing glyphs in one job.
+  bool wide = true;      // Use the larger measurement cache.
   fonts::CardGlyphs::Reads reads = fonts::CardGlyphs::Reads::kJoined;
   fonts::CardGlyphs::Growth growth = fonts::CardGlyphs::Growth::kWhenFull;
   fonts::MetricCache::Policy replacement = fonts::MetricCache::Policy::kFifo;

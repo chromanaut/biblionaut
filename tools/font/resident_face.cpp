@@ -19,25 +19,25 @@ namespace bn::font_tool {
 
 namespace {
 
-// The characters beyond ASCII that a set may have: the Latin-1 Supplement
-// and Latin Extended-A and B.
+// The Latin-1 Supplement, and Latin Extended-A and B.
 constexpr FT_ULong kLatinFirst = 0xA1;
 constexpr FT_ULong kLatinLast = 0x24F;
 
-// FreeType's memory, counted, from the C library or from a region. A
-// device's build of FreeType has no memory functions of its own
-// (third_party/freetype/device.cmake). Each block begins with its size.
+// Allocates and counts FreeType's memory. Each block begins with its size.
+// FreeType has no memory functions of its own on a device
+// (third_party/freetype/device.cmake).
 struct Counted {
   std::size_t held = 0;
   std::size_t most = 0;
   std::size_t refused = 0;
-  // With a region: its heap, where it starts, and how far from the start a
-  // block has ended.
+  // Set only if the caller provides a region. `reached` is the end of the
+  // highest block so far, from `regionStart`.
   std::optional<core::RegionHeap> region;
   const std::uint8_t* regionStart = nullptr;
   std::size_t reached = 0;
 };
-// Eight bytes align a block on a 32-bit device.
+// The header keeps the block after it aligned. On a 32-bit device, 8 bytes are
+// enough.
 constexpr std::size_t kHeader = sizeof(void*) == 4 ? 8 : 16;
 
 // NOLINTBEGIN(cppcoreguidelines-no-malloc, cppcoreguidelines-pro-bounds-pointer-arithmetic)
@@ -161,8 +161,8 @@ bool ResidentFace::Open(const RenderCheckFont& font, std::uint16_t size, bool la
       state.set.push_back(index);
     }
   }
-  // Once around the set: the hinter examines each script the first time it
-  // meets a glyph of it, and the batch grows to what the set needs.
+  // Draw the set once. The hinter creates the tables of a script at its first
+  // glyph, and the batch grows to the size that the set needs.
   constexpr std::size_t kBatch = 12;
   for (std::size_t drawn = 0; drawn < state.set.size(); drawn += kBatch) {
     const std::size_t count = state.set.size() - drawn < kBatch ? state.set.size() - drawn : kBatch;

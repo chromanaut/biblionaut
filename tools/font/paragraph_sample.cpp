@@ -1,6 +1,10 @@
-// Build the read-only input of the X4 paragraph check. The small face
-// fits the same workspace whether measured in full or one paragraph at
-// a time. The default face exercises the much larger on-flash tables.
+// Writes the input of the paragraph check (docs/render-check.md): a font, two
+// plans, a prebuilt face, and the expected checksums. The small plan fits in
+// the workspace even when the check prepares all of it. The default plan does
+// not.
+//
+// With --reader, writes the plan and the measurement tables that the tests of
+// the reader's fonts use.
 #include <ft2build.h>  // IWYU pragma: keep (defines FT_FREETYPE_H)
 #include FT_FREETYPE_H
 

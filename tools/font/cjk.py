@@ -21,13 +21,15 @@ def build(source, output):
     if hashlib.sha256(data).hexdigest() != SHA256:
         raise ValueError("Expected the pinned Noto Sans CJK JP variable TrueType font")
     font = TTFont(io.BytesIO(data), recalcTimestamp=False)
-    # Horizontal default glyphs only. Drop layout before instancing to avoid
-    # retaining alternates and large lookup tables in every small font.
+    # Horizontal text needs only the default glyphs. Delete these tables before
+    # instancing, so that the many small fonts do not keep alternate glyphs and
+    # large lookup tables.
     for tag in ("BASE", "GDEF", "GPOS", "GSUB", "vhea", "vmtx"):
         if tag in font:
             del font[tag]
-    # Resolve overlaps here. FreeType otherwise oversamples each axis
-    # fourfold, exhausting the small worker on ordinary 30 px characters.
+    # Remove overlaps here. FreeType would draw an overlapping outline at four
+    # times the resolution in each direction, which needs more memory than the
+    # font worker has.
     instantiateVariableFont(font, {"wght": 400}, inplace=True, overlap=OverlapMode.REMOVE)
     characters = set(font.getBestCmap())
     if max(characters) >= LIMIT:
@@ -38,8 +40,9 @@ def build(source, output):
     options.hinting = False
     options.recalc_timestamp = False
     options.name_IDs = [0, 1, 2, 4, 5, 6, 13, 14]
-    # Store offsets, including a sentinel. An empty range repeats the
-    # previous offset. The worker can read two offsets in one SD read.
+    # The offset of each block, and of the end of the last one. An empty block
+    # has the same offset as the next block. One read of the card can fetch both
+    # offsets of a block.
     offsets = []
     with output.open("wb") as out:
         out.write(b"CJK1")

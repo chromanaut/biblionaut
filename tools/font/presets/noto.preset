@@ -1,7 +1,6 @@
-# Noto Serif and Noto Sans: the faces for reading text.
-# The build combines this file with ladder.preset and one of the
-# mono-*.preset files, and finds the font files in the folder that it
-# downloads them to (third_party/fonts).
+# Noto Serif and Noto Sans, the reading faces. The build combines this file with
+# others (tools/font/CMakeLists.txt), and the paths are relative to its folder
+# of downloaded fonts (third_party/fonts).
 family serif Noto Serif
 serif regular     noto/NotoSerif-Regular.ttf
 serif italic      noto/NotoSerif-Italic.ttf

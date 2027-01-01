@@ -164,8 +164,9 @@ TEST(SizeMetrics, LaysOutAndDrawsANewSizeWithColdWarmAndEvictedGlyphs) {
   RecordProperty("table_bytes", static_cast<int>(font.TableBytes()));
   RecordProperty("image_bytes", static_cast<int>(built.image.size()));
 
-  // Exercise a real GPOS pair and a GSUB substitution with no character
-  // in the requested range. Comparing all pairs includes ligature neighbors.
+  // The font must kern these letters, and have a ligature whose glyph has no
+  // character in the requested range. The pairs below include the ligatures'
+  // glyphs.
   draw::Glyph r;
   draw::Glyph comma;
   ASSERT_TRUE(actual.Find('r', r) && actual.Find(',', comma));
@@ -326,8 +327,8 @@ TEST(SizeMetrics, MeasuresAParagraphOnceAndKeepsItsIndicesAsCoverageGrows) {
   draw::Glyph added;
   EXPECT_FALSE(font.Face().Find('!', added));
 
-  // These characters sort before the existing letters, including the
-  // inputs to ligatures whose output has no ASCII code.
+  // These characters come before the letters in the font's plan, including the
+  // letters of ligatures whose glyph has no ASCII character.
   ASSERT_EQ(font.PrepareParagraph(kSize, "!123", count + 4), Preparation::kReady);
   EXPECT_EQ(font.LastMeasured(), 4U);
   ASSERT_TRUE(font.Face().Find('!', added));
@@ -418,7 +419,7 @@ TEST(SizeMetrics, UsesAMappedTableForTheSameParagraphWithoutKeepingTheIndex) {
         RecordProperty("paragraph_work_bytes", static_cast<int>(used));
       }
       EXPECT_TRUE(std::ranges::all_of(std::span(work).subspan(used), [](auto b) { return b == 0xAA; }));
-      // The finished face no longer borrows the temporary class table.
+      // The face must not refer to `work`.
       work.fill(0xAA);
       for (std::uint32_t i = 0; i < actual.Glyphs(); ++i) {
         draw::Glyph a;
@@ -472,17 +473,18 @@ TEST(SizeMetrics, KeepsTheFaceWhenAMappedSelectionNeedsMoreThanTheMostGlyphs) {
   SizeMetrics host;
   ASSERT_TRUE(host.Open(bytes, draw::FaceRole::kSans, kAscii));
   const auto image = host.KerningImage();
-  // The workspace has room to spare, so only the limit can refuse a glyph.
+  // `work` has room for more glyphs, so only kMostGlyphs limits the face.
   constexpr auto kMost = draw::KerningTable::kMostGlyphs;
   std::vector<std::uint8_t> work(2 * draw::KerningTable::WorkBytes(kMost));
   SizeMetrics mapped;
   ASSERT_TRUE(mapped.Open(bytes, draw::FaceRole::kSans, kAscii, SizeMetrics::MappedKerning{image, work}));
-  // These 61 characters, the missing glyph, the space and the hyphen.
+  // These 61 characters, the missing glyph, the space, and the hyphen reach the
+  // limit.
   constexpr std::string_view kFull = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz012345678";
   constexpr std::string_view kOver = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
   ASSERT_EQ(mapped.PrepareParagraph(kSize, kFull, 1000), Preparation::kReady);
   ASSERT_EQ(mapped.Face().Glyphs(), kMost);
-  // Adding a glyph at this size, or needing too many at another size.
+  // One more glyph at this size, and too many glyphs at another size.
   EXPECT_EQ(mapped.PrepareParagraph(kSize, "9", 1000), Preparation::kLimit);
   EXPECT_EQ(mapped.PrepareParagraph(30, kOver, 1000), Preparation::kLimit);
   EXPECT_EQ(mapped.LastMeasured(), 0U);
@@ -499,7 +501,7 @@ TEST(SizeMetrics, AddsLigaturesForNewSequencesAndPrefersTheTypographicHyphen) {
   SizeMetrics font;
   ASSERT_TRUE(font.Open(bytes, draw::FaceRole::kSans, kCoverage));
   ASSERT_EQ(font.PrepareParagraph(kSize, "f i", 6), Preparation::kReady);
-  EXPECT_EQ(font.LastMeasured(), 6U);  // Missing glyph, space, x, hyphen, f and i.
+  EXPECT_EQ(font.LastMeasured(), 6U);  // The missing glyph, space, x, hyphen, f, and i.
   draw::Glyph glyph;
   EXPECT_FALSE(font.Face().Find('-', glyph));
   ASSERT_TRUE(font.Face().Find(0x2010, glyph));
@@ -598,7 +600,7 @@ TEST(SizeMetrics, ChecksReaderWidthsAndFallsBackBeforeBreakingLines) {
   installed.SetLetterSpacing(2, 1);
   EXPECT_FALSE(Trial::Eligible(installed, 2, kText));
   installed.SetLetterSpacing(2, 0);
-  // Old-style figures change nothing but the widths of figures.
+  // Old-style figures change only the widths of figures.
   installed.SetOldstyleFigures(2, true);
   EXPECT_TRUE(Trial::Eligible(installed, 2, "Five officers"));
   EXPECT_FALSE(Trial::Eligible(installed, 2, "5 officers"));
@@ -632,7 +634,7 @@ TEST(SizeMetrics, ChecksReaderWidthsAndFallsBackBeforeBreakingLines) {
   EXPECT_EQ(last, finalWidths);
   EXPECT_EQ(trial.checks, 2U);
   EXPECT_EQ(trial.differences, 0U);
-  // Break with the runtime tables after returning the worker's memory.
+  // The line breaks must not need `work` or the FreeType face.
   work = {};
   Paragraph control;
   control.Layout(installed, installed, 2);
@@ -641,7 +643,7 @@ TEST(SizeMetrics, ChecksReaderWidthsAndFallsBackBeforeBreakingLines) {
   CompareLayout(control, actual);
   EXPECT_GT(trial.checks, 2U);
   EXPECT_EQ(trial.differences, 0U);
-  // A new face has no pixel size yet. Only the new digit needs measuring.
+  // No pixel size is set in the reopened face. Only the 9 has no measurement.
   const OpenFont reopened("NotoSerif-Regular.ttf");
   ASSERT_NE(reopened.Face(), nullptr);
   EXPECT_FALSE(trial.Reuse("office 9", installed));
@@ -666,7 +668,7 @@ TEST(SizeMetrics, ChecksReaderWidthsAndFallsBackBeforeBreakingLines) {
   std::array<std::uint16_t, 1> digit{}, hyphen{}, lineEnd{};
   trial.Measure("9", 2, end, digit, hyphen, lineEnd);
   EXPECT_EQ(trial.differences, 0U);
-  // A different installed spacing must win if the two paths disagree.
+  // If the widths differ, the trial returns the installed face's width.
   installed.SetLetterSpacing(2, 3);
   installed.Measure("office", 2, ends, expected, breaks, finalWidths);
   trial.Measure("office", 2, ends, widths, hyphens, last);
@@ -674,7 +676,8 @@ TEST(SizeMetrics, ChecksReaderWidthsAndFallsBackBeforeBreakingLines) {
   EXPECT_EQ(widths, expected);
   EXPECT_EQ(hyphens, breaks);
   EXPECT_EQ(last, finalWidths);
-  // The union has too many glyphs. The times cover both attempts.
+  // These glyphs do not fit together with the earlier ones, so Prepare()
+  // selects them again alone. The times include both attempts.
   bn::fonts::ParagraphTimes retried{.now = tick};
   ASSERT_TRUE(trial.Prepare(reopened.Face(), "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!?;:", work, installed, &retried));
   EXPECT_EQ(retried.loads, trial.measured);
@@ -700,14 +703,13 @@ TEST(SizeMetrics, KeepsReaderSelectionsWithinTheAvailableMemoryBudget) {
     SCOPED_TRACE(memory);
     Trial trial(plan, memory);
     EXPECT_EQ(trial.Slots(), memory < kPsram ? 1U : 8U);
-    // Knowing the individual characters does not cover their ligature.
+    // Without the ligature's glyph, its letters are not enough.
     ASSERT_TRUE(trial.Prepare(font.Face(), "f i", work, installed));
     EXPECT_FALSE(trial.Reuse("ffi", installed));
     ASSERT_TRUE(trial.Prepare(font.Face(), "ffi", work, installed));
     EXPECT_GT(trial.measured, 0U);
     EXPECT_TRUE(trial.Reuse("ffi", installed));
-    // Each selection fits on its own. Neither their union nor a single
-    // paragraph containing both can fit the 64-glyph layout limit.
+    // Each text fits alone, but both together exceed the limit of 64 glyphs.
     constexpr std::string_view kFirst = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
     constexpr std::string_view kSecond = "abcdefghijklmnopqrstuvwxyz!?.,;:";
     ASSERT_TRUE(trial.Prepare(font.Face(), kFirst, work, installed));
@@ -740,14 +742,15 @@ TEST(SizeMetrics, KeepsReaderWidthsWhenItReplacesOrSwitchesSelections) {
   layout::FaceMeasure installed;
   installed.SetFace(0, image.FaceAt(0));
   Trial::Work work;
-  // The two selections do not fit together. They share the letters of the
-  // last word, which have other places among the second one's glyphs.
+  // The glyphs of both texts do not fit in one selection. Both have the letters
+  // of the last word, at different indices.
   constexpr std::string_view kFirst = "ABCDEFGHIJKLMNOPQRSTUVWXYZ 0123456789 dog";
   constexpr std::string_view kSecond = "a lazy cat naps; quick brown foxes jump over the dog";
   for (const std::size_t memory : {std::size_t{0}, std::size_t{2} * 1024 * 1024}) {
     SCOPED_TRACE(memory);
     Trial trial(plan, memory);
-    // The trial itself compares each width with the installed one.
+    // The trial compares each width with the installed face's, and counts the
+    // differences.
     const auto compare = [&](std::string_view text) {
       std::array<std::uint8_t, 64> ends{};
       std::array<std::uint16_t, 64> widths{};
@@ -805,7 +808,7 @@ TEST(SizeMetrics, RejectsShortGlyphBuffersAndCanReuseThem) {
     EXPECT_EQ(draw(), bn::fonts::DrawStatus::kTooLarge);
     EXPECT_TRUE(buffer.Overflowed());
     EXPECT_EQ(drawInBatch(), bn::fonts::DrawStatus::kTooLarge);
-    // Measuring needs no room for pixels.
+    // Measuring a glyph needs no buffer for pixels.
     const bool pixels = static_cast<const void*>(&buffer) == &picture.bytes;
     EXPECT_EQ(measure(), pixels ? bn::fonts::DrawStatus::kDrawn : bn::fonts::DrawStatus::kTooLarge);
     buffers.Bind(trial);
@@ -1054,7 +1057,7 @@ TEST(SizeMetrics, MatchesAFreshFaceWhenReplacingAcrossSizesInUprightAndItalic) {
     std::uint16_t size;
     std::string_view text;
   };
-  // The same text at a second size, then other text at that size.
+  // Change the size with the same text, then the text, and then both.
   constexpr std::array<Step, 4> kSteps = {{{20, "AV office"}, {kSize, "AV office"}, {kSize, "fleet, Ax!"}, {20, "AV"}}};
   for (const std::string name : {"NotoSans-Regular.ttf", "NotoSerif-Italic.ttf"}) {
     SCOPED_TRACE(name);
@@ -1106,7 +1109,7 @@ TEST(SizeMetrics, RejectsAPlanForAnotherFontOrInconsistentTables) {
   ASSERT_TRUE(plan.Bind(bytes, image));
   EXPECT_FALSE(plan.Bind(std::span(bytes).first(bytes.size() - 1), image));
   EXPECT_FALSE(plan.IsBound());
-  // A failed open closes the face that was open before it.
+  // OpenMapped() closes the earlier face even if it fails.
   ASSERT_EQ(host.PrepareParagraph(kSize, "AV", 64), Preparation::kReady);
   ASSERT_TRUE(host.Face().Valid());
   EXPECT_FALSE(host.OpenMapped(plan, draw::FaceRole::kSans, {}));
@@ -1178,7 +1181,7 @@ TEST(SizeMetrics, KernsBothSidesOfAnUnencodedLigatureAsTheFaceGrows) {
   });
   ASSERT_NE(joined, plan.ligatures.ligatures.end());
   ASSERT_GT(joined->glyph, plan.characters.size());
-  // Supply known adjustments even if the font has none for these neighbors.
+  // The font may have no kerning for these glyphs, so add it.
   const auto ligature = static_cast<std::uint16_t>(plan.fontGlyphs[joined->glyph]);
   const auto left = static_cast<std::uint16_t>(plan.fontGlyphs[letter('r')]);
   const auto right = static_cast<std::uint16_t>(plan.fontGlyphs[letter(',')]);
@@ -1213,8 +1216,8 @@ TEST(SizeMetrics, KernsBothSidesOfAnUnencodedLigatureAsTheFaceGrows) {
   }
 }
 
-// An image leaves a face unkerned if it needs more than 255 classes, so a few
-// glyphs of that face, which would need fewer, must be unkerned too.
+// An image stores no kerning for a face that needs more than 255 classes. A
+// selection of its glyphs needs fewer, but must have no kerning either.
 TEST(SizeMetrics, KernsAFewGlyphsOnlyWhereTheWholeFaceFitsTheClassLimit) {
   const OpenFont fontFile;
   const auto face = fontFile.Face();
@@ -1222,9 +1225,10 @@ TEST(SizeMetrics, KernsAFewGlyphsOnlyWhereTheWholeFaceFitsTheClassLimit) {
   auto plan = font_tool::PlanMeasurements(face, font_tool::DefaultCharacters());
   EXPECT_TRUE(plan.kerning.FitsAtEverySize());
   const std::set<std::uint32_t> glyphs(plan.fontGlyphs.begin() + 1, plan.fontGlyphs.end());
-  // Glyphs that each kern with themselves alone are in a class each. Glyphs
-  // that kern with one other, by amounts that differ only in the font's
-  // units, share classes at this size.
+  // In the first two cases, each glyph kerns only with itself, so each needs
+  // its own class. In the third, every glyph kerns with the same glyph, by
+  // amounts that differ only in the font's units, so the glyphs share classes
+  // at this size.
   struct Case {
     std::size_t classes;
     bool share;
@@ -1286,8 +1290,8 @@ TEST(SizeMetrics, CacheKeysFollowTheFontGlyphAndSizeAcrossCharacterSets) {
   EXPECT_FALSE(font.Choose(kSize));
 }
 
-// The trial draws every glyph into one picture, so a space must not keep the
-// moves of the letter drawn before it.
+// SizeMetrics draws every glyph into the same bitmap, so a space must not have
+// the moves of the letter before it.
 TEST(SizeMetrics, DrawsASpaceAfterALetterWhoseStemsMovedAndFindsBothAgainAtEachSize) {
   const auto bytes = ReadFont("NotoSans-Regular.ttf");
   std::vector<std::uint8_t> memory(8 * core::NorFlash::kSectorBytes, 0xff);

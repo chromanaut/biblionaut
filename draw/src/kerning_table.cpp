@@ -10,8 +10,8 @@ namespace bn::draw {
 namespace {
 
 using Bytes = std::span<const std::uint8_t>;
-constexpr std::size_t kMember = 4;  // Glyph, class.
-constexpr std::size_t kPair = 6;    // Column, signed adjustment.
+constexpr std::size_t kMember = 4;  // A glyph and its class.
+constexpr std::size_t kPair = 6;    // A column and a signed adjustment.
 
 bool MembersGood(Bytes members, std::size_t groups) noexcept {
   for (std::size_t at = 0; at < members.size(); at += kMember) {
@@ -23,7 +23,8 @@ bool MembersGood(Bytes members, std::size_t groups) noexcept {
   return true;
 }
 
-// Find a glyph in a membership list or a column in a row.
+// Returns the offset of the entry for a glyph in a list of members, or for a
+// column in a row, or the list's length if it has none.
 std::size_t Find(Bytes list, std::size_t stride, std::uint32_t key) noexcept {
   std::size_t low = 0;
   std::size_t high = list.size() / stride;

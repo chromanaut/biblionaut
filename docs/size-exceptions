@@ -84,17 +84,6 @@ draw/include/draw/svg_tags.h
 # Fonts:
 docs/fonts.md
 docs/render-check.md
-app/firmware/main/render_check.h
-draw/include/draw/font.h
-draw/include/draw/glyph_store.h
-fonts/include/fonts/stems.h
-tools/font/build.h
-tools/font/kerning.h
-tools/font/ligatures.h
-tools/font/preset.h
-tools/font/render_check.h
-tools/font/sizes.h
-tools/font/small_capitals.h
 
 # Screens and menus:
 docs/menus.md

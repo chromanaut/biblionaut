@@ -12,8 +12,8 @@ namespace {
 using core::SameButForCase;
 using core::TrimAsciiSpace;
 
-// Accept a single local URL. Do not silently drop constraints we cannot
-// evaluate (unicode-range, variable weight, or an alternate source list).
+// Returns the path from a `src` descriptor that names one file in the book, or
+// an empty string for any other value, such as a list of sources.
 std::string_view Source(std::string_view value) {
   if (!SameButForCase(core::First(value, 4), "url(")) {
     return {};

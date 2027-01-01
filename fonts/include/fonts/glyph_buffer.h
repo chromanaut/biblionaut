@@ -7,16 +7,18 @@
 
 namespace bn::fonts {
 
-// A reusable glyph buffer. By default the host builder grows its vector.
-// With caller storage, no operation can allocate or spill to that vector.
-// The caller can discard an incomplete glyph and try another one.
+// An array that the glyph code reuses for each glyph. It grows a vector, as the
+// host tools need, until the caller binds storage of a fixed size. It then
+// allocates nothing: if the storage is too small, Resize() fails, Append()
+// drops the value, and Overflowed() returns true until the next Clear() or
+// Resize().
 template <class T>
 class GlyphBuffer {
  public:
   GlyphBuffer() = default;
   GlyphBuffer(GlyphBuffer&&) noexcept = default;
   GlyphBuffer& operator=(GlyphBuffer&&) noexcept = default;
-  // A copy would share caller storage with the original.
+  // A copy would share the bound storage.
   GlyphBuffer(const GlyphBuffer&) = delete;
   GlyphBuffer& operator=(const GlyphBuffer&) = delete;
   ~GlyphBuffer() = default;
@@ -56,7 +58,7 @@ class GlyphBuffer {
   std::size_t Capacity() const { return storage_ ? storage_->size() : owned_.capacity(); }
   std::span<T> Items() { return storage_ ? storage_->first(count_) : std::span(owned_); }
   std::span<const T> Items() const { return storage_ ? storage_->first(count_) : std::span<const T>(owned_); }
-  // Read-only contiguous range, including conversion to a span.
+  // These make the buffer a contiguous range, which converts to a span.
   // NOLINTBEGIN(readability-identifier-naming)
   std::size_t size() const { return Items().size(); }
   auto begin() const { return Items().begin(); }

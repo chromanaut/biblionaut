@@ -27,8 +27,9 @@ bool FacePlan::BindChecked(std::span<const std::uint8_t> font, std::span<const s
   const std::size_t characters = core::LoadLe32(image, 8);
   const std::size_t glyphs = core::LoadLe32(image, 12);
   const std::size_t ligatures = core::LoadLe32(image, 16);
-  // At most one entry per code point, glyph zero, and the font's
-  // remaining 16-bit glyphs. Check before multiplying on a 32-bit device.
+  // A plan has at most the missing glyph, every code point, and every 16-bit
+  // glyph number. Without this limit, the products below could overflow 32
+  // bits.
   if (characters > 0x110000 || glyphs <= characters || glyphs > characters + 65536 || ligatures > 255) {
     return false;
   }

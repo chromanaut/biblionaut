@@ -5,46 +5,36 @@
 #include <span>
 #include <vector>
 
-// A font's kerning, read from the font's own tables and converted to the
-// form that a fonts image stores it in (draw/font.h).
+// Reads a font's kerning from its GPOS table, and converts it to the classes
+// and the table that a fonts image stores (draw/font.h). FreeType reads only
+// part of GPOS.
 //
-// The fonts that the presets name store their kerning in the GPOS table, as
-// the pair adjustments of the `kern` feature: for two consecutive glyphs,
-// how much more or less than its advance width the first moves the pen.
-// FreeType, which rasterizes the glyphs, reads only part of that table, so
-// this code reads it. It reads:
+// The code reads the lookups of the `kern` feature for the default language of
+// every script in the font, merged, in the font's order.
+// - It uses a lookup if all of its subtables are pair adjustments (type 2, or
+//   type 9 that holds one), and counts the other lookups.
+// - Within a lookup, it tries the subtables in order. If a list of pairs
+//   (format 1) lacks a pair, the code tries the next subtable. A table of
+//   classes (format 2) decides every pair whose first glyph it covers.
+// - If several lookups adjust the same pair, it adds their values.
+// - If a lookup skips marks, base glyphs, or ligatures (GDEF's classes), the
+//   code leaves out every pair of that lookup that contains such a glyph. An
+//   image's table holds only adjacent glyphs, so a face cannot kern two letters
+//   across a mark between them.
 //
-//   - The lookups of `kern` for the default language of every script that
-//     the font names, merged, in the font's order. The presets' fonts assign
-//     every script the same lookups, or assign a script separate lookups for
-//     its own letters. So a pair is kerned as its script kerns it, and two
-//     letters of different scripts as the font's tables kern them.
-//   - Of those lookups, the ones that are pair adjustments (type 2, or type
-//     9 holding one). The code tries a lookup's subtables in order. A list
-//     of pairs (format 1) has no value for a pair that it does not list,
-//     and the code tries the next subtable. A table of classes (format 2)
-//     has a value for every pair whose first glyph it covers, and ends the
-//     lookup for those pairs. The code adds up the values that several
-//     lookups assign to one pair.
-//   - A lookup that skips marks, base glyphs or ligatures (which GDEF's
-//     glyph classes distinguish) kerns no pair that contains one of them. In
-//     running text such a lookup would kern two letters across a mark
-//     between them, and a table of pairs, which is looked up by adjacent
-//     glyphs, cannot express that.
+// Merging the scripts does not change how a pair is kerned within its script.
+// The presets' fonts give every script the same lookups, or give a script
+// separate lookups for its own letters.
 //
-// The code leaves out, and counts, lookups of `kern` that are not pair
-// adjustments, which look at more than two glyphs, and any adjustment of a
-// pair other than to the first glyph's advance width.
-//
-// The tables come from a font, and the code does not trust them to be
-// whole: it reads a number from outside a table as 0, and reports that.
+// The code does not trust the font's tables. It reads any number outside a
+// table as 0, and sets `damaged`.
 
 namespace bn::font_tool {
 
-// When the second glyph follows the first, it is placed `units` of the
-// font's units further along; a negative value places them closer together.
+// Kerning between two consecutive glyphs: how far to move the second, in the
+// font's units. A negative value moves it closer to the first.
 struct KernedPair {
-  std::uint16_t first = 0;  // The font's own numbers for its glyphs.
+  std::uint16_t first = 0;  // The font's glyph number.
   std::uint16_t second = 0;
   std::int32_t units = 0;
 
@@ -52,89 +42,94 @@ struct KernedPair {
 };
 
 struct FontKerning {
-  // Every kerned pair of the requested glyphs, sorted by the first glyph and
-  // then the second.
+  // Every kerned pair of the requested glyphs, sorted by the first glyph, and
+  // then by the second.
   std::vector<KernedPair> pairs;
-  // Lookups of `kern` left out because they are not pair adjustments.
+  // Lookups of `kern` that are not pair adjustments.
   std::size_t lookupsLeftOut = 0;
-  // Pairs that adjust something besides the first glyph's advance width;
-  // the code left out those adjustments.
+  // Pairs that also adjust the horizontal position of a glyph, or the advance
+  // width of the second. The code ignores those adjustments.
   std::size_t otherAdjustments = 0;
-  // Whether the code tried to read from outside a table.
+  // Whether the code tried to read outside a table.
   bool damaged = false;
 };
 
-// Reads the kerning of `glyphs`, which are sorted and contain no duplicates,
-// from a font's GPOS and GDEF tables. Either may be empty: a font with no
-// GPOS has no kerning here, and one with no GDEF has no marks to skip.
+// Reads the kerning of `glyphs`, which must be sorted and unique, from a font's
+// GPOS and GDEF tables. Either table can be empty.
 FontKerning ReadKerning(std::span<const std::uint8_t> gpos, std::span<const std::uint8_t> gdef,
                         std::span<const std::uint16_t> glyphs);
 
-// One pair of a face's glyphs, by their numbers in the face, and how much
-// further along the second is placed, in quarters of a pixel.
+// Kerning between two glyphs of a face, by their numbers in the face, in
+// quarters of a pixel.
 struct FacePair {
   std::uint32_t first = 0;
   std::uint32_t second = 0;
   std::int32_t quarters = 0;
 };
 
-// Converts a font's kerning to one face's. `drawnFrom` holds, for each glyph
-// of the face, the font's number for the glyph it is rasterized from. The
-// face is at `size` pixels per em, and the font has `unitsToTheEm` units per
-// em. Each of the font's pairs is rounded to the nearest quarter of a pixel,
-// with halves rounded away from zero, and a pair that rounds to zero is left
-// out. A remaining pair kerns every two glyphs of the face that are
-// rasterized from the font's two, since a font may draw several characters
-// with one glyph. Glyph 0 of a face, which is drawn for a character the face
-// lacks, is in no pair. With no units per em, there are no pairs at all.
+// Converts a font's kerning to a face's at `size` pixels per em. `drawnFrom`
+// holds the font's number for each glyph of the face.
+//
+// Each value is rounded to the nearest quarter of a pixel, halves away from
+// zero, and a pair that rounds to zero is left out. If the face draws several
+// characters with one glyph of the font, each of them gets that glyph's pairs.
+// Glyph 0 of the face, the missing glyph, has no kerning. Returns nothing if
+// `unitsToTheEm` is 0.
 std::vector<FacePair> FacePairsOf(const FontKerning& kerning, std::span<const std::uint32_t> drawnFrom,
                                   std::uint16_t size, std::uint32_t unitsToTheEm);
 
-// A face's kerning as an image stores it: a class for each glyph as the
-// first glyph of a pair and one as the second, 0 for a glyph that does not
-// kern, and a table of `firsts` rows of `seconds` signed bytes.
+// A face's kerning in an image's format. Each glyph has a class as the first
+// glyph of a pair, and a class as the second. Class 0 means no kerning. The
+// table has a row for each of the other first classes, and in it a signed byte
+// for each of the other second classes.
 struct KerningClasses {
-  // False if a byte cannot count the classes of either kind (more than 255).
-  // The face then cannot be kerned, and has no classes and no table here.
+  // Whether there are at most 255 classes of each kind, so that a byte can hold
+  // their numbers. If not, the face cannot be kerned, and the three vectors are
+  // empty.
   bool fits = true;
-  std::size_t firsts = 0;  // How many classes, not counting the class of glyphs that do not kern.
+  std::size_t firsts = 0;  // The number of classes, without class 0.
   std::size_t seconds = 0;
-  std::vector<std::uint8_t> firstOf;  // For each glyph of the face.
+  std::vector<std::uint8_t> firstOf;  // The class of each glyph of the face.
   std::vector<std::uint8_t> secondOf;
   std::vector<std::int8_t> table;
-  std::size_t pairs = 0;    // How many pairs are kerned.
-  std::size_t clipped = 0;  // Pairs kerned by more than a signed byte holds, and clamped to that.
+  std::size_t pairs = 0;    // The number of kerned pairs.
+  std::size_t clipped = 0;  // Pairs whose kerning does not fit in a signed byte. Their values are clamped.
 };
 
-// Sorts the glyphs of a face of `glyphs` glyphs into classes. Two glyphs
-// share a class as first glyphs if they kern alike with every glyph after
-// them, and share one as second glyphs if they kern alike after every glyph
-// before them, so no pair is kerned differently from what `pairs` specifies.
-// Classes are numbered from 1 in the order of each class's first glyph. A
-// pair listed twice is kerned as its last entry specifies, and a pair kerned
-// by zero is not a pair.
+// Groups the glyphs of a face into classes. Two glyphs share a first class if
+// they kern alike before every glyph, and a second class if they kern alike
+// after every glyph. The classes therefore keep the exact kerning of every
+// pair. Each kind is numbered from 1, in the order of the classes' lowest
+// glyphs. If `pairs` lists a pair twice, the last entry counts.
 KerningClasses MakeKerningClasses(std::size_t glyphs, std::span<const FacePair> pairs);
 
-// A sparse table of kerning classes in the font's units. Equal rows and
-// equal columns share one adjustment. The trial builds this one row at a
-// time, without first collecting all the font's pairs.
+// A font's kerning in the font's units, in less memory than a list of pairs.
+// Glyphs that kern alike before every glyph share a row, and glyphs that kern
+// alike after every glyph share a column. Each row stores only its nonzero
+// adjustments.
 class KerningIndex {
  public:
   KerningIndex() = default;
   explicit KerningIndex(const FontKerning& kerning);
-  // The same tables and sorted, unique glyph numbers as ReadKerning.
+  // Builds the index one row at a time, without a list of all pairs. The
+  // parameters are those of ReadKerning().
   static KerningIndex Read(std::span<const std::uint8_t> gpos, std::span<const std::uint8_t> gdef,
                            std::span<const std::uint16_t> glyphs);
 
-  // Rounding to a size and leaving glyphs out can merge classes but never
-  // split one. Where this returns false, count again at the chosen size.
+  // Returns whether an image can hold the classes of this font at every size.
+  // Rounding to a size, or leaving glyphs out, can merge classes but never
+  // splits one. If this returns false, call ClassesFor() and check `fits` for
+  // each size.
   bool FitsAtEverySize() const;
-  // Equivalent to MakeKerningClasses after FacePairsOf for these glyphs.
-  // A subset's caller checks the complete face's class limit separately.
+  // Returns what MakeKerningClasses() returns for FacePairsOf() with the same
+  // glyphs. If `drawnFrom` is only part of the face, check separately that the
+  // classes of the complete face fit an image.
   KerningClasses ClassesFor(std::span<const std::uint32_t> drawnFrom, std::uint16_t size,
                             std::uint32_t unitsToTheEm) const;
-  // Serialize this index for the exact font and complete glyph selection
-  // it was built from. The result can be read directly from flash.
+  // Encodes the index for draw::KerningTable, which reads it in place from
+  // flash. `font` is the font file's CRC-32, and `glyphs` must be the glyphs
+  // from which the index was built, in the face's order. Returns nothing if the
+  // index is too large or `unitsToTheEm` is 0.
   std::vector<std::uint8_t> Image(std::uint32_t font, std::span<const std::uint32_t> glyphs,
                                   std::uint32_t unitsToTheEm) const;
   std::size_t Bytes() const;
@@ -147,8 +142,9 @@ class KerningIndex {
   };
   std::vector<Member> firsts_;
   std::vector<Member> seconds_;
-  // Row i occupies [starts[i], starts[i+1]). Keep column numbers apart
-  // from the signed 32-bit amounts so each entry takes six bytes.
+  // Row i is [starts_[i], starts_[i + 1]) in `columns_` and `units_`. Two
+  // vectors need six bytes for each entry, and a vector of pairs would need
+  // eight.
   std::vector<std::uint32_t> starts_;
   std::vector<std::uint16_t> columns_;
   std::vector<std::int32_t> units_;

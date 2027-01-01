@@ -18,7 +18,7 @@ namespace bn::font_tool {
 
 namespace {
 
-// What FreeType has requested through its memory functions.
+// FreeType's requests through its memory functions.
 struct Counts {
   std::size_t held = 0;
   std::size_t peak = 0;
@@ -26,10 +26,9 @@ struct Counts {
   std::size_t allocations = 0;
 };
 
-// Each block starts with its size, in a header of two words, which keeps the
-// block after it aligned as the C library aligned the whole: 16 bytes on a
-// 64-bit computer, 8 on a 32-bit device. The header is the check's own cost,
-// not FreeType's, and the heap's free figures on a device include it.
+// Each block starts with a header that holds its size. Two words keep the block
+// as aligned as the C library's own. Counts excludes the headers, but the heap
+// figures that a device logs include them.
 constexpr std::size_t kHeader = 2 * sizeof(std::size_t);
 
 std::size_t SizeOf(void* block) noexcept {
@@ -41,7 +40,7 @@ std::size_t SizeOf(void* block) noexcept {
 void* Allocate(FT_Memory memory, long size) noexcept {
   auto* counts = static_cast<Counts*>(memory->user);
   const std::size_t bytes = size > 0 ? static_cast<std::size_t>(size) : 0;
-  // NOLINTNEXTLINE(cppcoreguidelines-no-malloc): FreeType's memory, counted here.
+  // NOLINTNEXTLINE(cppcoreguidelines-no-malloc): the check counts FreeType's memory here.
   auto* whole = static_cast<unsigned char*>(std::malloc(bytes + kHeader));
   if (whole == nullptr) {
     return nullptr;
@@ -68,8 +67,8 @@ void Free(FT_Memory memory, void* block) noexcept {
   std::free(static_cast<unsigned char*>(block) - kHeader);
 }
 
-// A new block and a copy, so the count's peak includes both blocks, as a
-// heap that cannot grow a block in place would have them.
+// Always copies into a new block, so that the peak includes both blocks, as on
+// a heap that cannot grow a block in place.
 void* Reallocate(FT_Memory memory, long /*currentSize*/, long newSize, void* block) noexcept {
   void* fresh = Allocate(memory, newSize);
   if (fresh == nullptr) {
@@ -96,7 +95,7 @@ void Say(const RenderCheckHost& host, const char* format, Args... args) noexcept
 unsigned U(std::uint64_t value) noexcept { return static_cast<unsigned>(value); }
 
 constexpr std::size_t kCharacters = kRenderCheckLast - kRenderCheckFirst + 1;
-// How many glyphs' checksums a line reports.
+// The number of checksums in a line.
 constexpr std::size_t kChecksumsALine = 8;
 
 struct PassResult {
@@ -109,7 +108,6 @@ struct PassResult {
   fonts::DrawTimes times;
 };
 
-// Draws every character once.
 PassResult Pass(const RenderCheckHost& host, FT_Face face, bool lineUpStems, fonts::GlyphWork& work) noexcept {
   PassResult result;
   result.times.now = host.nowUs;
@@ -130,8 +128,7 @@ PassResult Pass(const RenderCheckHost& host, FT_Face face, bool lineUpStems, fon
   return result;
 }
 
-// Draws every character once, `batchSize` at a time, a step at a time
-// (fonts/glyph.h, GlyphBatch).
+// Draws every character once in batches of `batchSize` (GlyphBatch).
 PassResult BatchPass(const RenderCheckHost& host, FT_Face face, bool lineUpStems, std::uint32_t batchSize,
                      fonts::GlyphBatch& batch, fonts::GlyphWork& work) noexcept {
   PassResult result;
@@ -176,7 +173,7 @@ std::uint32_t ChecksumOfAll(const std::array<std::uint32_t, kCharacters>& checks
   return all;
 }
 
-// Reports a pass's time for each glyph, and how it divides among the steps.
+// Logs the average time per glyph and per step.
 void SayTimes(const RenderCheckHost& host, const char* name, unsigned size, const char* which, std::size_t passes,
               const PassResult& sum) noexcept {
   const std::uint64_t glyphs = sum.glyphs == 0 ? 1 : sum.glyphs;
@@ -193,8 +190,8 @@ bool CheckSize(const RenderCheckHost& host, const char* name, FT_Face face, cons
   }
   const bool lineUpStems = !fonts::IsItalic(face);
 
-  // The first glyph that FreeType hints makes its hinter examine the face,
-  // and the first at a size makes it scale what it found.
+  // FreeType's hinter examines the face at its first glyph, and scales the
+  // results at the first glyph of each size.
   const std::uint64_t before = host.nowUs();
   const FT_Error first = FT_Load_Glyph(face, FT_Get_Char_Index(face, 'n'), FT_LOAD_TARGET_LIGHT);
   const std::uint64_t firstUs = host.nowUs() - before;
@@ -227,8 +224,7 @@ bool CheckSize(const RenderCheckHost& host, const char* name, FT_Face face, cons
     SayTimes(host, name, size, "later passes", static_cast<std::size_t>(passes - 1), later);
   }
 
-  // The same passes with the glyphs drawn in batches, a step at a time, which
-  // must draw the same pictures too.
+  // Batches must produce the same bitmaps as single glyphs.
   for (const std::uint32_t batchSize : {std::uint32_t{4}, std::uint32_t{12}, std::uint32_t{32}}) {
     fonts::GlyphBatch batch;
     PassResult batched;
@@ -256,8 +252,8 @@ bool CheckSize(const RenderCheckHost& host, const char* name, FT_Face face, cons
     same = same && batchSame;
   }
 
-  // How much of the hinting step is the hinter: the same glyphs loaded and
-  // scaled without it.
+  // Load the same glyphs without hinting, to show how much of the hinting step
+  // the hinter itself costs.
   {
     std::size_t loaded = 0;
     const std::uint64_t start = host.nowUs();

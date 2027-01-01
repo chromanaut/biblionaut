@@ -69,9 +69,9 @@ bool Intact(View bytes) noexcept {
   return core::LoadLe32(bytes, bytes.size() - 4) == core::Crc32(bytes.first(bytes.size() - 4));
 }
 
-// The header maps seven low tag bits to a directory sector. A zero
-// selects one of the original eight. Other values are one-based indexes
-// into the ordered list of sectors added as buckets fill.
+// The header has a byte for each of kBuckets values of a tag's low bits. Zero
+// means one of the first kDirectory sectors, and any other value is a number,
+// from one, in the list of added directory sectors.
 constexpr std::size_t kBuckets = 128;
 constexpr std::size_t kAdded = 10;
 constexpr std::size_t kMap = 16;
@@ -87,7 +87,8 @@ bool LayoutValid(View header, std::uint16_t end) noexcept {
   if (count > kMaxAdded || std::ranges::any_of(header.subspan(kMap, kBuckets), [count](auto n) { return n > count; })) {
     return false;
   }
-  // Keep room for even the largest pair at the start after a wrap.
+  // The largest pair must fit before the first added sector. Otherwise, the
+  // ring could not return to its start.
   std::size_t minimum = kFirstSector + kLargestPair;
   for (std::size_t i = 0; i < count; ++i) {
     const auto sector = AddedSector(header, i);
@@ -99,8 +100,9 @@ bool LayoutValid(View header, std::uint16_t end) noexcept {
   return true;
 }
 
-// Directory sectors never move. Skip them when the ring wraps without
-// reading the intervening picture groups or splitting a transfer.
+// Returns the sector for the next pair, which must be contiguous. Skips added
+// directory sectors, which never move, and returns to the start of the ring at
+// the limit.
 std::uint16_t NextPair(View header, std::size_t length, std::size_t limit) noexcept {
   auto next = core::LoadLe16(header, 8);
   for (std::size_t i = 0; i < header[kAdded]; ++i) {
@@ -112,8 +114,9 @@ std::uint16_t NextPair(View header, std::size_t length, std::size_t limit) noexc
   return next + length <= limit ? next : static_cast<std::uint16_t>(kFirstSector);
 }
 
-// The header records the number of sectors, the next free sector
-// and a generation. File offsets on the card are in 512-byte sectors.
+// Returns whether the header is valid. It holds the magic number, kGlyphRules,
+// the number of sectors, the next sector to write, the number of added
+// directory sectors, and a generation that each save increases.
 bool Valid(View header, std::size_t size, std::size_t limit) noexcept {
   const auto end = core::LoadLe16(header, 6);
   const auto next = core::LoadLe16(header, 8);
@@ -129,13 +132,12 @@ std::uint16_t Directory(View header, std::uint32_t tag) noexcept {
   return index == 0 ? static_cast<std::uint16_t>(1 + tag % CardGlyphs::kDirectory) : AddedSector(header, index - 1U);
 }
 
-// The original bucket already encodes the low three bits of the tag.
-// Keep the adjacent group's sector count minus one there instead.
+// An entry need not store the tag's low three bits, because they already select
+// the directory sector. In their place, it stores the length of the group after
+// the index sector, in sectors minus one.
 constexpr std::uint32_t kLengthMask = CardGlyphs::kDirectory - 1;
 static_assert(CardGlyphs::kDirectory == 8 && CardGlyphs::kGroup == 8 * kSector);
 
-// A directory tag is a hint. The range sector and the picture group
-// independently verify their full identities before supplying ink.
 bool DirectoryValid(View dir, std::uint16_t number) noexcept {
   return core::LoadLe32(dir, 0) == kMagic && core::LoadLe16(dir, 4) == number && dir[6] < kSlots && Intact(dir);
 }
@@ -162,11 +164,12 @@ std::size_t Insert(Bytes dir) noexcept {
   return slot;
 }
 
-// Split at most once per save. Leave the incoming tag in the original
-// sector. Its sibling borrows the range buffer after that write finishes.
+// Moves half of the buckets of a directory sector to `sibling`, which becomes
+// sector `sector`. `tag` stays in `dir`. Returns false if the sector has only
+// one bucket, or if the header has no room for another added sector.
 bool Split(Bytes header, Bytes dir, Bytes sibling, std::uint32_t tag, std::uint16_t sector) noexcept {
   const auto number = Directory(header, tag);
-  // Find the first bit that does not yet distinguish two buckets.
+  // Find the lowest bit whose two values still share this sector.
   std::uint32_t bit = CardGlyphs::kDirectory;
   while (bit < kBuckets && Directory(header, tag ^ bit) != number) {
     bit *= 2;
@@ -204,8 +207,7 @@ bool Split(Bytes header, Bytes dir, Bytes sibling, std::uint32_t tag, std::uint1
   return true;
 }
 
-// Reject a group whose record boundaries disagree with the stored
-// length before copying any pictures out of it.
+// Returns whether the records of a group end exactly at its stored length.
 bool Complete(View records) noexcept {
   while (records.size() >= kRecord) {
     const auto bytes = core::LoadLe16(records, 4);
@@ -300,8 +302,9 @@ CardGlyphs::Counts CardGlyphs::Load(PageGlyphs& page, Reads reads) noexcept {
   for (std::size_t i = 0; i < page.Count(); ++i) {
     page.At(i).checked = false;
   }
-  // Visit each requested range once. A missing glyph has no pointer,
-  // so even a full file needs no scan of its picture groups.
+  // Visit each range that the page needs once. Its index has a pointer for
+  // every glyph, so the loop reads only groups that have a glyph that the page
+  // needs.
   std::uint16_t current = 0;
   for (std::size_t i = 0; i < page.Count() && page.Totals().misses != 0; ++i) {
     const auto& entry = page.At(i);
@@ -323,8 +326,8 @@ CardGlyphs::Counts CardGlyphs::Load(PageGlyphs& page, Reads reads) noexcept {
     const auto wanted = [&](const auto& item) {
       return item.needed && item.Picture().empty() && Range::For(item) == range;
     };
-    // Never speculate for a lone request in a range. A stale directory
-    // hint cannot extend the transfer past the file or authorize a hit.
+    // Read the group in the same transfer only if the page needs at least two
+    // glyphs from the range. A single glyph may be in another group.
     if (reads == Reads::kJoined && sector >= kFirstSector) {
       const auto hint = (core::LoadLe32(dir, slot) & kLengthMask) + 1;
       if (sector + 1U + hint <= end) {
@@ -342,7 +345,8 @@ CardGlyphs::Counts CardGlyphs::Load(PageGlyphs& page, Reads reads) noexcept {
       break;
     }
     const auto consume = [&](std::uint16_t position, std::size_t sectors, bool adjacent) {
-      // Even a damaged or retired group costs only one read per page.
+      // Clear every pointer to this group, so that a damaged group costs only
+      // one read.
       for (std::size_t p = kStart; p < kStart + 3 * kRange; p += 3) {
         if (core::LoadLe16(leaf, p) == position) {
           core::StoreLe16(leaf, p, 0);
@@ -377,8 +381,8 @@ CardGlyphs::Counts CardGlyphs::Load(PageGlyphs& page, Reads reads) noexcept {
         cursor += bytes;
       }
     };
-    // Consume the adjacent group first, before an older group can
-    // overwrite it. Only a matching pointer in the verified leaf counts.
+    // Use the group that came with the index first, because reading another
+    // group overwrites it.
     if (present && extra != 0) {
       for (std::size_t j = i; j < page.Count(); ++j) {
         const auto& item = page.At(j);
@@ -512,8 +516,8 @@ CardGlyphs::Counts CardGlyphs::Save(PageGlyphs& page, Growth growth) noexcept {
     range.Store(leaf, Kind::kIndex);
   }
   const auto next = NextPair(header, 1 + sectors, limit_ / kSector);
-  // Invalidate overlapping records for this range on wrap. Other
-  // ranges can keep stale pointers, so reads verify every target.
+  // Clear this range's pointers to groups that the new pair overwrites. Other
+  // ranges can keep such pointers, so Load() checks every group.
   auto after = static_cast<std::uint16_t>(next + 1 + sectors);
   for (std::size_t p = kStart; p < kStart + 3 * kRange; p += 3) {
     const auto position = core::LoadLe16(leaf, p);
@@ -532,8 +536,8 @@ CardGlyphs::Counts CardGlyphs::Save(PageGlyphs& page, Growth growth) noexcept {
     return counts;
   }
   if (slot == 0) {
-    // Only append directory sectors. Once the file is full, keep
-    // replacing entries within each bucket as the ring turns.
+    // Add a directory sector only at the end of the file. After the file
+    // reaches its limit, Insert() replaces entries in the sectors that exist.
     const auto probe = growth == Growth::kOnCollision ? kHeader : kHeader + kSlotBytes * dir[6];
     if (growth != Growth::kFixed && core::LoadLe16(dir, probe + 4) != 0 && next == end &&
         after >= kFirstSector + kLargestPair && after < limit_ / kSector && Split(header, dir, leaf, tag, after)) {

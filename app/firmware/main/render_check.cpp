@@ -33,39 +33,36 @@ namespace bn::firmware {
 namespace {
 
 constexpr const char* kLabel = "fonts";
-// The processor maps flash in pages of this size, and the flash chip erases
-// it in sectors and in blocks of these sizes.
+// The size of a flash page that the processor maps, and the two sizes that the
+// flash chip erases.
 constexpr std::size_t kPage = 65536;
 constexpr std::size_t kSector = 4096;
 constexpr std::size_t kBlock = 65536;
-// The check writes to this much at the end of the partition.
+// The bytes at the end of the partition that the `writes` run overwrites.
 constexpr std::size_t kScratch = 1048576;
-// The check draws on a task of its own, because FreeType's rasterizer and
-// hinter keep their working memory on the stack, far more than the main
-// task has.
+// The stack of the check's task. FreeType's rasterizer and hinter keep their
+// working memory on the stack, and need far more than the main task has.
 constexpr std::size_t kStack = 40960;
-// The sizes that the check draws at, in pixels, and what it does, both chosen
-// when the build is configured (BN_RENDER_CHECK_SIZES and
-// BN_RENDER_CHECK_RUNS in the project file).
+// The sizes in pixels and the runs, from BN_RENDER_CHECK_SIZES and
+// BN_RENDER_CHECK_RUNS (docs/render-check.md).
 constexpr auto kSizes = std::to_array<std::uint16_t>({BN_RENDER_CHECK_SIZES});
-constexpr bool kRunCheck = BN_RENDER_CHECK_RUN_CHECK != 0;      // font/render_check.h, for each font.
-constexpr bool kRunSets = BN_RENDER_CHECK_RUN_SETS != 0;        // font/glyph_trials.h: sets of Latin glyphs.
-constexpr bool kRunAll = BN_RENDER_CHECK_RUN_ALL != 0;          // Every glyph of each font.
-constexpr bool kRunList = BN_RENDER_CHECK_RUN_LIST != 0;        // With that, what each glyph is drawn as.
-constexpr bool kRunSpread = BN_RENDER_CHECK_RUN_SPREAD != 0;    // Glyphs from across each font, last.
-constexpr bool kRunProfile = BN_RENDER_CHECK_RUN_PROFILE != 0;  // A profile of drawing the ASCII characters.
-constexpr bool kRunRegion = BN_RENDER_CHECK_RUN_REGION != 0;    // font/resident_face.h, in one block.
-constexpr bool kRunWrites = BN_RENDER_CHECK_RUN_WRITES != 0;    // Erasing and writing flash.
-// The bytes of the block that the region run gives FreeType
-// (BN_RENDER_CHECK_REGION).
+constexpr bool kRunCheck = BN_RENDER_CHECK_RUN_CHECK != 0;      // The render check (font/render_check.h).
+constexpr bool kRunSets = BN_RENDER_CHECK_RUN_SETS != 0;        // The glyph trials (font/glyph_trials.h).
+constexpr bool kRunAll = BN_RENDER_CHECK_RUN_ALL != 0;          // Every glyph.
+constexpr bool kRunList = BN_RENDER_CHECK_RUN_LIST != 0;        // With kRunAll, each glyph's metrics.
+constexpr bool kRunSpread = BN_RENDER_CHECK_RUN_SPREAD != 0;    // Glyphs from across the font.
+constexpr bool kRunProfile = BN_RENDER_CHECK_RUN_PROFILE != 0;  // Samples of the processor.
+constexpr bool kRunRegion = BN_RENDER_CHECK_RUN_REGION != 0;    // One block for FreeType (font/resident_face.h).
+constexpr bool kRunWrites = BN_RENDER_CHECK_RUN_WRITES != 0;    // Flash erases and writes.
+// The size of FreeType's block in the `region` run.
 constexpr std::size_t kRegionBytes = BN_RENDER_CHECK_REGION;
 constexpr int kPasses = 3;
 constexpr std::size_t kMostFonts = 8;
 
 std::uint64_t NowUs() noexcept { return static_cast<std::uint64_t>(esp_timer_get_time()); }
 
-// Lets the idle task run, which the watchdog watches, and gives the console
-// time to send what it holds.
+// Lets the idle task run, which the watchdog monitors, and lets the console
+// send its buffer.
 void Rest() noexcept { vTaskDelay(1); }
 
 void Say(const char* text) noexcept {
@@ -96,17 +93,16 @@ void SayHeap(const char* when) noexcept {
 
 // --- The profile -------------------------------------------------------------
 
-// A profile: a timer interrupts the processor every kSamplePeriodUs and
-// records the address of the instruction it interrupted. The check reports
-// each address and how many times it was found, and a script on a desktop
-// adds the counts up by function from the firmware's symbols.
+// A timer interrupts the processor every kSamplePeriodUs and records the
+// address of the interrupted instruction. The check logs each address with its
+// count. To find the total for each function, look up the addresses in the
+// firmware's symbols.
 //
-// The processor waits for its cache to fetch code or data from flash inside
-// the instruction that needs it, so the time of a fetch counts toward that
-// instruction.
+// The time to fetch code or data from flash counts toward the instruction that
+// needs it, because the processor waits inside that instruction.
 constexpr std::size_t kMostSamples = 16384;
-// Not a divisor of anything periodic in the firmware, so that the samples do
-// not fall in step with it.
+// A prime number, so that the samples do not fall into step with the firmware's
+// periodic work.
 constexpr std::uint64_t kSamplePeriodUs = 97;
 
 struct Profile {
@@ -117,8 +113,7 @@ struct Profile {
 };
 Profile profile;
 
-// Runs in the timer's interrupt. `mepc` holds the address that the interrupt
-// came in at.
+// Runs in the timer's interrupt. `mepc` holds the interrupted address.
 bool IRAM_ATTR OnSample(gptimer_handle_t /*timer*/, const gptimer_alarm_event_data_t* /*event*/, void* /*user*/) {
   const std::uint32_t at = profile.count.load(std::memory_order_relaxed);
   if (at < kMostSamples) {
@@ -146,14 +141,14 @@ bool StartProfiler() noexcept {
          gptimer_set_alarm_action(profile.timer, &alarm) == ESP_OK && gptimer_enable(profile.timer) == ESP_OK;
 }
 
-// Starts a profile, or stops it and reports it: each address sampled and how
-// often, ten to a line, in the order of the addresses.
+// Starts a profile, or stops it and logs each sampled address in order with its
+// count, ten per line.
 void ProfileHook(const char* name, bool start) noexcept {
   if (profile.timer == nullptr) {
     return;
   }
   if (start) {
-    // The samples have memory only while a profile runs.
+    // Hold this memory only during a profile, because the trials need the heap.
     profile.samples =
         static_cast<std::uint32_t*>(heap_caps_malloc(kMostSamples * sizeof(std::uint32_t), MALLOC_CAP_DEFAULT));
     if (profile.samples == nullptr) {
@@ -199,8 +194,8 @@ void ProfileHook(const char* name, bool start) noexcept {
   profile.samples = nullptr;
 }
 
-// How often the cache has gone to flash, for code and for data, since the
-// chip started (its counters wrap).
+// Returns the cache misses for code and data since the chip started. The
+// counters wrap.
 font_tool::RenderCheckHost::CacheCounts CacheHook() noexcept {
   return {.codeMisses = REG_READ(EXTMEM_IBUS_ACS_MISS_CNT_REG),
           .dataMisses = REG_READ(EXTMEM_DBUS_ACS_FLASH_MISS_CNT_REG)};
@@ -219,8 +214,8 @@ struct FontEntry {
   std::array<char, 24> name{};
 };
 
-// Reads the list of fonts at the start of the partition, as
-// render_check_fonts.py writes it. Returns how many there are.
+// Reads the list of fonts that render_check_fonts.py wrote at the start of the
+// partition. Returns their number, or 0 if there is no list.
 std::size_t ReadFonts(const esp_partition_t& partition, std::array<FontEntry, kMostFonts>& fonts) noexcept {
   std::array<std::uint8_t, 16 + (32 * kMostFonts)> header{};
   if (esp_partition_read(&partition, 0, header.data(), header.size()) != ESP_OK ||
@@ -238,11 +233,10 @@ std::size_t ReadFonts(const esp_partition_t& partition, std::array<FontEntry, kM
   return count;
 }
 
-// Keeps a face of `font` open with FreeType's memory in one block of
-// kRegionBytes, at each size, with the ASCII characters and then with the
-// Latin characters beyond them too, and reports what the face needed of the
-// block and how long it took. The lines that name a checksum are the ones
-// that `bn-font render-check --resident` prints.
+// Keeps a face of `font` open at each size, with all of FreeType's memory in
+// one block of kRegionBytes, and logs its memory and its times. It draws the
+// ASCII characters, and then also the Latin characters beyond them. Compare the
+// checksum lines with `bn-font render-check --resident`.
 bool CheckRegion(const font_tool::RenderCheckFont& font) noexcept {
   auto* block = static_cast<std::uint8_t*>(heap_caps_malloc(kRegionBytes, MALLOC_CAP_DEFAULT));
   if (block == nullptr) {
@@ -347,9 +341,9 @@ void CheckFonts(const esp_partition_t& partition) noexcept {
          font.name.data(), U(heap_caps_get_minimum_free_size(MALLOC_CAP_DEFAULT)),
          U(kStack - uxTaskGetStackHighWaterMark(nullptr)));
   }
-  // Last, glyphs from across each font. The hinter keeps tables for each
-  // script and feature that it meets in a font, and these glyphs can fill
-  // the heap with them, which stops the firmware.
+  // Run `spread` last, because it can stop the firmware. The hinter keeps
+  // tables for each script and feature that it meets, and glyphs from across a
+  // font can fill the heap with them.
   for (std::size_t i = 0; i < count && kRunSpread; ++i) {
     const FontEntry& font = fonts[i];
     const void* mapped = nullptr;
@@ -369,10 +363,10 @@ void CheckFonts(const esp_partition_t& partition) noexcept {
 
 // --- Writing to flash ------------------------------------------------------
 
-// Measures how long ESP-IDF's timer task is kept from running: a timer that
-// fires every millisecond records the longest time between two of its calls.
-// While the flash chip erases or writes, nothing runs from flash, so the
-// call that follows comes late by that long.
+// Measures the longest delay of ESP-IDF's timer task, which reads the buttons.
+// The task calls OnTick() every millisecond, which records the longest time
+// between two calls. The task cannot run from flash while the chip erases or
+// writes, so an erase or a write delays the next call.
 class Gaps {
  public:
   bool Start() noexcept {
@@ -390,22 +384,22 @@ class Gaps {
       timer_ = nullptr;
     }
   }
-  // Forgets the longest gap so far.
+  // Starts a new measurement.
   void Begin() noexcept {
     last_.store(static_cast<std::uint32_t>(NowUs()), std::memory_order_relaxed);
     longest_.store(0, std::memory_order_relaxed);
   }
-  // The longest gap since Begin(), in microseconds, less the millisecond
-  // between two calls that nothing delays.
+  // Returns the longest delay since Begin(), in microseconds. Subtracts the
+  // normal millisecond between two calls.
   std::uint32_t Longest() const noexcept {
     const std::uint32_t longest = longest_.load(std::memory_order_relaxed);
     return longest > 1000 ? longest - 1000 : 0;
   }
 
  private:
-  // Runs in ESP-IDF's timer task. Only this task writes last_; the check's
-  // task writes both in Begin(), where a tick it races with only moves the
-  // start of the measurement by a millisecond.
+  // Runs in ESP-IDF's timer task. Begin() writes both values from the check's
+  // task. If the two race, the start of the measurement moves by at most a
+  // millisecond.
   static void OnTick(void* self) noexcept {
     auto* gaps = static_cast<Gaps*>(self);
     const auto now = static_cast<std::uint32_t>(NowUs());
@@ -421,7 +415,7 @@ class Gaps {
   std::atomic<std::uint32_t> longest_{0};
 };
 
-// The byte the check writes at `offset` of the scratch region.
+// Returns the byte that the check writes at `offset` of the scratch region.
 std::uint8_t ByteAt(std::size_t offset) noexcept {
   return static_cast<std::uint8_t>((offset * 131U) + (offset >> 8U) + 7U);
 }
@@ -440,7 +434,8 @@ struct Calls {
   }
 };
 
-// Erases `bytes` of the partition from `from`, `step` bytes in each call.
+// Erases `bytes` bytes of the partition, starting at `from`, in calls of `step`
+// bytes.
 Calls Erase(const esp_partition_t& partition, std::size_t from, std::size_t bytes, std::size_t step) noexcept {
   Calls calls;
   for (std::size_t at = 0; at < bytes; at += step) {
@@ -452,8 +447,8 @@ Calls Erase(const esp_partition_t& partition, std::size_t from, std::size_t byte
   return calls;
 }
 
-// Writes the check's bytes to `bytes` of the partition from `from`, `step`
-// bytes in each call, at most a sector.
+// Writes the pattern of ByteAt() to `bytes` bytes of the partition, starting at
+// `from`, in calls of `step` bytes. `step` is at most a sector.
 Calls Write(const esp_partition_t& partition, std::size_t region, std::size_t from, std::size_t bytes,
             std::size_t step) noexcept {
   static std::array<std::uint8_t, kSector> buffer;
@@ -480,8 +475,9 @@ void SayCalls(const char* what, const Calls& calls, std::size_t bytes, std::uint
        calls.ok ? "" : " FAILED.");
 }
 
-// Reads `bytes` of the partition from `from` through a mapping. Returns how
-// many differ from the check's bytes, or from an erased chip's if `blank`.
+// Maps `bytes` bytes of the partition, starting at `from`, and reads them.
+// Returns how many bytes differ from ByteAt(), or, if `blank`, how many are not
+// erased.
 std::size_t Wrong(const esp_partition_t& partition, std::size_t region, std::size_t from, std::size_t bytes,
                   bool blank) noexcept {
   const void* mapped = nullptr;
@@ -530,7 +526,7 @@ void CheckWrites(const esp_partition_t& partition) noexcept {
   calls = Erase(partition, region, kScratch, kBlock);
   SayCalls("erasing 1024 KB that is already erased, 64 KB a call", calls, kScratch, gaps.Longest());
 
-  // Sectors one at a time: 16 that hold data, then the same 16 erased.
+  // Erase 16 sectors that hold data, and then the same sectors again.
   Write(partition, region, region, 16 * kSector, kSector);
   gaps.Begin();
   calls = Erase(partition, region, 16 * kSector, kSector);
@@ -539,7 +535,7 @@ void CheckWrites(const esp_partition_t& partition) noexcept {
   calls = Erase(partition, region, 16 * kSector, kSector);
   SayCalls("erasing 16 sectors that are already erased, 4 KB a call", calls, 16 * kSector, gaps.Longest());
 
-  // Small writes, as a store of glyphs would make them.
+  // The glyph store makes small writes like these (draw/glyph_store.h).
   gaps.Begin();
   calls = Write(partition, region, region, 256 * 128, 128);
   SayCalls("writing 256 records of 128 bytes", calls, 256 * 128, gaps.Longest());

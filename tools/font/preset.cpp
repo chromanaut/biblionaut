@@ -12,8 +12,7 @@ namespace bn::font_tool {
 
 namespace {
 
-// True for a path that is not relative to a folder: one that begins at a
-// root, such as "/", or on Windows "C:\" and the like.
+// Returns whether the path begins at a root: "/", or on Windows also "C:\".
 bool IsAbsolute(std::string_view path) { return std::filesystem::path(path).has_root_directory(); }
 
 constexpr std::array<std::string_view, 5> kRoleNames = {"serif", "sans", "mono", "fallback", "ui"};
@@ -28,8 +27,8 @@ std::string_view Trimmed(std::string_view text) {
   return text.substr(first, last - first + 1);
 }
 
-// Returns the first word of `text`, and sets `text` to what follows the
-// word and the spaces after it.
+// Returns the first word of `text`, and removes it and the spaces after it from
+// `text`.
 std::string_view FirstWord(std::string_view& text) {
   const std::size_t end = std::min(text.find_first_of(" \t"), text.size());
   const std::string_view word = text.substr(0, end);
@@ -87,15 +86,14 @@ const std::vector<CodePoints>& DefaultCharacters() {
       {0x2190, 0x21FF},  // Arrows
       {0x2200, 0x22FF},  // Mathematical operators
       {0xFB00, 0xFB06},  // Latin ligatures
-      {0xFFFD, 0xFFFD},  // The replacement character, drawn for a byte that is not UTF-8
+      {0xFFFD, 0xFFFD},  // The replacement character
   };
   return kDefault;
 }
 
 const std::vector<CodePoints>& DefaultOutlines() {
-  // The capitals: each run goes from its first code point to its last, and
-  // includes every one or every other one, since parts of the alphabets
-  // alternate capitals and lowercase letters.
+  // Every capital from `first` to `last`, or every second character, because
+  // parts of the alphabets alternate between capitals and lowercase letters.
   struct Run {
     std::uint32_t first;
     std::uint32_t last;
@@ -135,8 +133,8 @@ const std::vector<CodePoints>& DefaultOutlines() {
 
 namespace {
 
-// Adds the settings in one preset's text to `preset`. Returns false, and
-// sets the preset's error, at the first line that is wrong.
+// Adds the settings of one preset file to `preset`. At the first line that is
+// wrong, sets `preset.error` and returns false.
 bool AddPreset(Preset& preset, std::string_view text, std::string_view folder) {
   std::array<std::optional<std::uint8_t>, kRoleNames.size()> active{};
   std::size_t lineNumber = 0;
@@ -288,8 +286,7 @@ bool AddPreset(Preset& preset, std::string_view text, std::string_view folder) {
       return false;
     }
     face.family = family.value_or(0);
-    // The fallback may be named more than once for a style: each file after
-    // the first supplies the glyphs that those before it lack.
+    // Only the fallback can have several files for one style.
     for (const FaceFile& named : preset.faces) {
       if (named.role == face.role && named.family == face.family && named.style == face.style &&
           face.role != draw::FaceRole::kFallback) {
@@ -303,7 +300,7 @@ bool AddPreset(Preset& preset, std::string_view text, std::string_view folder) {
   return true;
 }
 
-// The checks that apply to a preset once all of it has been read.
+// Checks the complete preset, and sorts its sizes.
 void FinishPreset(Preset& preset) {
   if (preset.sizes.empty()) {
     preset.error = "no sizes are given";

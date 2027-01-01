@@ -6,8 +6,12 @@
 
 namespace bn::fonts {
 
-// Slot order and sector counts are part of the partition format. Keep
-// the slot boundaries independent of any file length read from flash.
+// The built-in script fonts, in the order of their slots in the fonts partition
+// (draw/builtin_face.h). Each has the main Unicode block of its script, the
+// size of its slot in flash sectors, and the name of its font.
+//
+// The order and the sizes are part of the partition's format. The code finds a
+// slot by these sizes, and never by the length of a file in flash.
 struct ScriptFace {
   std::uint16_t first;
   std::uint16_t last;

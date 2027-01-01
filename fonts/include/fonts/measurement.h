@@ -15,16 +15,22 @@
 
 namespace bn::fonts {
 
-// kNeedFont is specific to a probe without FreeType. A limit on
-// table bytes cannot be cured by reopening the same font.
-enum class Preparation : std::uint8_t { kReady, kLimit, kFailed, kNeedFont };
-// Replace only at a paragraph boundary after consuming all local
-// glyph indices. A successful replacement may renumber every glyph.
-enum class Coverage : std::uint8_t { kExtend, kReplace };
+// The result of measuring a paragraph's glyphs.
+enum class Preparation : std::uint8_t {
+  kReady,
+  kLimit,     // The selection or its tables are too large for the memory.
+  kFailed,    // FreeType or the face plan failed.
+  kNeedFont,  // The cache lacks a measurement, and the caller passed no font.
+};
+// How to change the glyphs of a face that is already measured.
+enum class Coverage : std::uint8_t {
+  kExtend,   // Keep every glyph and its number, and add the new ones.
+  kReplace,  // Keep only what the new text needs. Every number may change, so
+             // use this only after the last use of the old numbers.
+};
 
-// One worker opening one face. A retry with a smaller selection adds
-// to the same counters. Count the first load even for glyph zero or a
-// clock that reads zero elapsed ticks. The slowest load may come later.
+// The times of one job that opens one face, in the units of `now`. A retry adds
+// to the same counters.
 struct ParagraphTimes {
   std::uint64_t (*now)() noexcept = nullptr;
   std::uint64_t selection = 0;
@@ -34,7 +40,7 @@ struct ParagraphTimes {
   std::uint64_t stems = 0;
   std::uint64_t tables = 0;
   std::uint64_t slowestHint = 0;
-  std::size_t slowestAt = 0;  // One-based load number.
+  std::size_t slowestAt = 0;  // The number of the slowest load, from one.
   std::size_t loads = 0;
 
   void Add(const DrawTimes& glyph) noexcept {
@@ -51,18 +57,24 @@ struct ParagraphTimes {
   static std::uint64_t Read(const ParagraphTimes* times) noexcept { return times && times->now ? times->now() : 0; }
 };
 
-// Build a single layout image directly in the caller's buffer. On a
-// limit the old image is untouched. At the same size, reuse measurements
-// by full plan index even when the new local order differs.
+// The input and the result of MeasureParagraph().
 struct ParagraphFace {
-  std::span<const std::uint32_t> selected;
-  draw::Face previous;
-  std::span<const std::uint32_t> previousIndices;
-  std::span<std::uint8_t> tables;
-  std::size_t measured = 0;
-  MetricCache* cache = nullptr;
-  draw::LineMetrics lines{};
+  std::span<const std::uint32_t> selected;         // The plan indices of the glyphs to measure.
+  draw::Face previous;                             // The face in `tables`, which may be invalid.
+  std::span<const std::uint32_t> previousIndices;  // The plan indices of its glyphs.
+  std::span<std::uint8_t> tables;                  // The buffer, and then the new image in it.
+  std::size_t measured = 0;                        // The glyphs that FreeType measured.
+  MetricCache* cache = nullptr;                    // Optional.
+  draw::LineMetrics lines{};                       // The line metrics, needed only without a font.
 };
+// Measures the selected glyphs of `plan` at `size`, and builds a raster image
+// of the one face in `result.tables` (draw/font.h). Its glyphs have real
+// measurements, and share one blank bitmap. The function copies measurements
+// that the previous face has at the same size, then tries `cache`, and then
+// uses FreeType.
+//
+// `face` may be null if `result` has a cache and line metrics. kLimit and
+// kNeedFont leave the previous image unchanged.
 Preparation MeasureParagraph(FT_Face face, draw::FaceId id, const draw::FacePlan& plan, std::uint16_t size,
                              core::Arena& scratch, GlyphWork& work, ParagraphFace& result,
                              ParagraphTimes* times = nullptr);

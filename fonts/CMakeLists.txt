@@ -1,6 +1,8 @@
-# Runtime font processing shared by the reader and host tools. The caller
-# supplies FreeType for its platform. Only builds with shaping need the
-# script libraries and the embedded font loader.
+# fonts: measures and draws glyphs from font files, shapes text, and caches
+# glyphs. The firmware and the host tools both use it. The caller names its
+# platform's FreeType target in BN_FONT_FREETYPE. The sources that shape text
+# are in the library only if the caller has added HarfBuzz and SheenBidi
+# (third_party/shaping.cmake).
 add_library(bn_fonts STATIC
   src/card_glyphs.cpp
   src/face_tables.cpp
@@ -14,8 +16,9 @@ add_library(bn_fonts STATIC
 target_include_directories(bn_fonts PUBLIC include)
 target_link_libraries(bn_fonts PUBLIC bn_layout bn_draw bn_epub ${BN_FONT_FREETYPE} PRIVATE bn_options)
 
-# Only numbers from the packer may enter the compile command. Keep the
-# defaults available to the host tests and to builds without a font image.
+# The checksums of the built-in font files, which bn-builtin-pack writes for a
+# custom preset. They become part of a compile command, so check that each is
+# a number.
 if(NOT BN_FONT_CHECKSUMS)
   set(BN_FONT_CHECKSUMS "${BN_ROOT}/tools/font/presets/builtin.crc")
 endif()

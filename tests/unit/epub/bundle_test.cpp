@@ -1221,7 +1221,11 @@ TEST(Bundle, DoesAtMostOnePageOfWorkPerStep) {
   ASSERT_EQ(maker.BeginTable(BundleTable::kStrings), BundleStatus::kOk);
   // After ten bytes of strings, the spine's table begins partway through a page
   // of the file.
+  EXPECT_FALSE(maker.FillsPage(4095));
+  EXPECT_TRUE(maker.FillsPage(4096));
   ASSERT_EQ(maker.Write(Pattern(10, 1)), BundleStatus::kOk);
+  EXPECT_FALSE(maker.FillsPage(4085));
+  EXPECT_TRUE(maker.FillsPage(4086));
   ASSERT_EQ(maker.BeginTable(BundleTable::kSpine), BundleStatus::kOk);
   for (std::uint32_t n = 0; n < 2014; ++n) {
     ASSERT_EQ(maker.WriteFile(FileNumber(n, 1)), BundleStatus::kOk);

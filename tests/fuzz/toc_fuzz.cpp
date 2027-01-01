@@ -22,6 +22,7 @@
 //
 //   - each pass ends with a status that it may end with, and never
 //     kUnreadable, because the ZIP file is valid;
+//   - opening the table takes at most two reads;
 //   - a step reads at most five blocks (kMostStorageForAStep), and looks up no
 //     more links than Package::kComparesPerStep allows;
 //   - a label is whole characters, at most kMaxLabel bytes long, with no line
@@ -158,8 +159,10 @@ struct Reading {
 
 // Reads the table of contents, and checks each step against its bounds.
 TocStatus ReadToc(Reading& reading, Listener& listener, TocKind kind, std::size_t bookBytes) {
+  const auto before = reading.book.Mark();
   bool more = reading.toc.Begin(reading.package, reading.book.entries, reading.book.reader, reading.xml, listener,
                                 kind) == TocStatus::kOk;
+  BN_FUZZ_CHECK(reading.book.ReadsSince(before) <= 2, "opening the table of contents took more than two reads");
   std::size_t steps = 0;
   while (more) {
     const std::size_t mark = reading.book.Mark();

@@ -42,7 +42,8 @@ It truncates a label of more than `kMaxLabel` bytes at the end of a character, a
 
 ## Reading in steps
 
-The caller calls `Begin()`, and then `Step()` until it returns false.
+Call `Begin()` and then `Step()` until it returns false.
+`Begin()` reads the path for resolving links and opens the file in one pass over the [local ZIP header](zip.md).
 `Read()` does both.
 A step parses at most 1 KB of the file.
 

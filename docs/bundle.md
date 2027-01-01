@@ -140,6 +140,15 @@ It writes the tables through `BundleMaker` and imports no chapter, so a reader w
 | Contents | The entries of the table of contents: depth (1 byte), length of the fragment (1), document (2), length of the label (2), the fragment (the id that the entry points to), and the label ([The index of the contents](contents-index.md)) |
 | Paths | A hash of the path of each document and each picture, by which the importer finds what a link or an `img` element names ([Resolving a path](chapter-import.md#resolving-a-path)), and a bit for each document, set if it is not linear |
 
+**Work per step.**
+Call `Begin()` and then `Step()` until the build ends.
+Each step looks up at most `kEntriesPerStep` spine or picture records.
+Only the first lookup can read storage.
+For later records, the [ZIP buffer](zip.md) must hold the fixed header for spine entries and both the header and name for pictures.
+If the records would fill the output page, `BookBundler` yields before writing it.
+Otherwise it can pass the records to `BundleMaker` in the same step.
+After computing the directory checksum, it yields before opening the table of contents.
+
 **The order of the work.**
 The spine and the manifest each have their own order, and the EPUB's ZIP directory lists the files in a third order.
 Finding one file by its name can require a read of the whole directory, so `BookBundler` does not look the files up one at a time.

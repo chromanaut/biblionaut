@@ -244,6 +244,9 @@ class BundleMaker {
   // Start tables in BundleTable order. The first call writes a page of
   // zeros to reserve space for the header.
   [[nodiscard]] BundleStatus BeginTable(BundleTable table) noexcept;
+  // Returns true if Write() would fill the page and send it to storage.
+  bool FillsPage(std::size_t bytes) const noexcept { return bytes >= page_.size() - filled_; }
+
   // These add bytes, or a file's record, to the current table, and write each
   // page when it is full.
   [[nodiscard]] BundleStatus Write(std::span<const std::uint8_t> bytes) noexcept;

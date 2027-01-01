@@ -140,6 +140,9 @@ bool BookBundler::Step() noexcept {
     case Stage::kDirectory:
       SumDirectory();
       break;
+    case Stage::kBeginContents:
+      BeginContents();
+      break;
     case Stage::kContents:
       ReadContents();
       break;
@@ -207,7 +210,6 @@ void BookBundler::ReadSpineEntries() noexcept {
   // over the directory.
   constexpr std::uint32_t kNone = 0xFFFFFFFFU;  // No record begins there: its 46 bytes would not fit in the file.
   const std::span<const SpineItem> page = package_->Spine().subspan(passFirst_, passCount_);
-  std::uint32_t first = 0;
   for (std::uint32_t read = 0; read < kEntriesPerStep; ++read) {
     std::uint32_t next = kNone;
     for (const SpineItem& document : page) {
@@ -216,12 +218,14 @@ void BookBundler::ReadSpineEntries() noexcept {
       }
     }
     if (next == kNone) {
-      WriteSpinePage();
+      // If the records would fill a page, let the next step write it
+      // without reading any entries. The last record is already in hand.
+      if (read == 0 || !maker_.FillsPage(passCount_ * kBundleFileBytes)) {
+        WriteSpinePage();
+      }
       return;
     }
-    if (read == 0) {
-      first = next;
-    } else if (next - first >= kDirectoryBytesPerStep) {
+    if (read != 0 && !archive_->EntryIsBuffered(next)) {
       return;
     }
     const std::expected<ZipEntry, ZipStatus> entry = archive_->ReadEntry(next);
@@ -273,17 +277,17 @@ void BookBundler::BeginPass() noexcept {
 
 void BookBundler::GoThroughDirectory() noexcept {
   std::array<char, kMaxBookPath> name{};
-  std::uint32_t gone = 0;
+  const auto first = cursor_;
   std::uint32_t compares = 0;
-  for (std::uint32_t looked = 0;
-       looked < kEntriesPerStep && gone < kDirectoryBytesPerStep && compares < kComparesPerStep; ++looked) {
-    const bool first = cursor_.index == 0;
-    const std::uint32_t before = cursor_.offset;
+  while (compares < kComparesPerStep && archive_->CanReadInStep(first, cursor_, name.size())) {
     ZipEntry entry;
     const ZipStatus status = archive_->Next(cursor_, entry, name);
     if (status == ZipStatus::kEnd) {
-      // Write the records of this pass. The record of a picture whose file the
-      // pass did not find is empty.
+      // Defer a full page write to the next step. Next() will return
+      // kEnd again without reading storage.
+      if (cursor_.index != first.index && maker_.FillsPage(passCount_ * kBundleFileBytes)) {
+        return;
+      }
       if (Wrote(maker_.Write(records_.first(passCount_ * kBundleFileBytes)))) {
         BeginPass();
       }
@@ -293,9 +297,6 @@ void BookBundler::GoThroughDirectory() noexcept {
       End(BookBundleStatus::kUnreadable);
       return;
     }
-    // Only the archive knows where the first entry begins, so count the
-    // smallest record that an entry with a name of this length can have.
-    gone += first ? 46U + entry.nameLength : cursor_.offset - before;
     if (status == ZipStatus::kUnsupported || entry.nameLength > name.size()) {
       continue;  // An entry that cannot be read, or whose name is longer than any manifest path the package keeps.
     }
@@ -327,7 +328,7 @@ void BookBundler::SumDirectory() noexcept {
   }
   book_.epubDirectoryChecksum = sum_.Checksum();
   if (Wrote(maker_.BeginTable(BundleTable::kContents))) {
-    BeginContents();
+    stage_ = Stage::kBeginContents;
   }
 }
 

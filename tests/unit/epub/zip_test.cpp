@@ -473,6 +473,7 @@ TEST(ZipArchive, ContinuesAWalkOnlyWhileTheNextHeaderAndRequestedNameBytesAreBuf
     std::array<char, 512> name{};
     ASSERT_TRUE(f.archive.CanReadInStep(first, cursor, name.size()));
     ASSERT_EQ(f.archive.Next(cursor, entry, name), ZipStatus::kOk);
+    EXPECT_EQ(f.archive.EntryIsBuffered(f.archive.RecordOffset(cursor)), left >= field::kRecordName);
     EXPECT_EQ(f.archive.CanReadInStep(first, cursor, 0), left >= field::kRecordName);
     EXPECT_EQ(f.archive.CanReadInStep(first, cursor, 3), left >= field::kRecordName + 3);
     EXPECT_EQ(f.archive.CanReadInStep(first, cursor, name.size()), left >= field::kRecordName + 4);

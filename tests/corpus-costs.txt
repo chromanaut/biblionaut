@@ -559,7 +559,7 @@ gutenberg/pg4650-images-3.epub: import: chapter 34: whole, 13 blocks, 9742 chara
 gutenberg/pg4650-images-3.epub: import: chapter 35: whole, 51 blocks, 18217 characters, 22393 bytes, 0 left out, directory b5ddb593; 0 dropped, 56 steps.
 gutenberg/pg4650-images-3.epub: import: chapters: 36 whole, 0 cut short, 0 refused, 0 no document; 478 blocks, 228450 characters, 0 left out; segments of 271754 bytes.
 gutenberg/pg4650-images-3.epub: import: 0 blocks begin with a drop cap; the importer took 1564 steps; 1 picture, 0 of them none of the book's, 1 standing by themselves; 1 size read.
-gutenberg/pg4650-images-3.epub: import: imported: 69 reads of 276 KB, 159 writes of 418 KB, 72 syncs.
+gutenberg/pg4650-images-3.epub: import: imported: 61 reads of 244 KB, 159 writes of 418 KB, 72 syncs.
 gutenberg/pg4650-images-3.epub: import: memory: the table of rules 2194 (0 rules left out), the names of its sheets 38.
 gutenberg/pg4650-images-3.epub: import: read back: 301568 bytes; records e9bbf0bf, bundle 42eb0e45.
 gutenberg/pg4650-images-3.epub: import: read back: 155 reads of 617 KB.
@@ -665,7 +665,7 @@ idpf-epub3-samples/israelsailing.epub: import: chapter 10: whole, 17 blocks, 926
 idpf-epub3-samples/israelsailing.epub: import: chapter 11: whole, 15 blocks, 12506 characters, 13865 bytes, 0 left out, directory d8b285fe; 0 dropped, 63 steps.
 idpf-epub3-samples/israelsailing.epub: import: chapters: 12 whole, 0 cut short, 0 refused, 0 no document; 134 blocks, 97906 characters, 0 left out; segments of 110052 bytes.
 idpf-epub3-samples/israelsailing.epub: import: 0 blocks begin with a drop cap; the importer took 603 steps; 7 pictures, 0 of them none of the book's, 7 standing by themselves; 7 sizes read.
-idpf-epub3-samples/israelsailing.epub: import: imported: 43 reads of 172 KB, 58 writes of 159 KB, 24 syncs.
+idpf-epub3-samples/israelsailing.epub: import: imported: 41 reads of 164 KB, 58 writes of 159 KB, 24 syncs.
 idpf-epub3-samples/israelsailing.epub: import: memory: the table of rules 1677 (0 rules left out), the names of its sheets 17.
 idpf-epub3-samples/israelsailing.epub: import: read back: 130048 bytes; records fa415e11, bundle 54de39f9.
 idpf-epub3-samples/israelsailing.epub: import: read back: 60 reads of 238 KB.
@@ -787,7 +787,7 @@ idpf-epub3-samples/linear-algebra.epub: import: chapter 92: whole, 5 blocks, 111
 idpf-epub3-samples/linear-algebra.epub: import: chapter 93: whole, 4 blocks, 5971 characters, 6410 bytes, 0 left out, directory f4b886de; 0 dropped, 87 steps.
 idpf-epub3-samples/linear-algebra.epub: import: chapters: 94 whole, 0 cut short, 0 refused, 0 no document; 4342 blocks, 787526 characters, 0 left out; segments of 1095159 bytes.
 idpf-epub3-samples/linear-algebra.epub: import: 0 blocks begin with a drop cap; the importer took 51067 steps; 0 pictures, 0 of them none of the book's, 0 standing by themselves; 0 sizes read.
-idpf-epub3-samples/linear-algebra.epub: import: imported: 527 reads of 2106 KB, 649 writes of 2041 KB, 188 syncs.
+idpf-epub3-samples/linear-algebra.epub: import: imported: 519 reads of 2074 KB, 649 writes of 2041 KB, 188 syncs.
 idpf-epub3-samples/linear-algebra.epub: import: memory: the table of rules 3981 (0 rules left out), the names of its sheets 39.
 idpf-epub3-samples/linear-algebra.epub: import: read back: 1156608 bytes; records 0f7388ee, bundle 68641e8c.
 idpf-epub3-samples/linear-algebra.epub: import: read back: 490 reads of 1955 KB.
@@ -959,7 +959,7 @@ idpf-epub3-samples/moby-dick.epub: import: chapter 142: whole, 9 blocks, 527 cha
 idpf-epub3-samples/moby-dick.epub: import: chapter 143: whole, 142 blocks, 4166 characters, 21597 bytes, 0 left out, directory 0a0bf07d; 0 dropped, 80 steps.
 idpf-epub3-samples/moby-dick.epub: import: chapters: 144 whole, 0 cut short, 0 refused, 0 no document; 2979 blocks, 1226941 characters, 0 left out; segments of 1525795 bytes.
 idpf-epub3-samples/moby-dick.epub: import: 0 blocks begin with a drop cap; the importer took 5449 steps; 2 pictures, 0 of them none of the book's, 2 standing by themselves; 2 sizes read.
-idpf-epub3-samples/moby-dick.epub: import: imported: 565 reads of 2258 KB, 973 writes of 3077 KB, 288 syncs.
+idpf-epub3-samples/moby-dick.epub: import: imported: 561 reads of 2242 KB, 973 writes of 3077 KB, 288 syncs.
 idpf-epub3-samples/moby-dick.epub: import: memory: the table of rules 2155 (0 rules left out), the names of its sheets 22.
 idpf-epub3-samples/moby-dick.epub: import: read back: 1614848 bytes; records 2d993552, bundle 9745942e.
 idpf-epub3-samples/moby-dick.epub: import: read back: 710 reads of 2834 KB.
@@ -1203,7 +1203,7 @@ standard-ebooks/edwin-a-abbott_flatland.epub: import: chapter 31: whole, 6 block
 standard-ebooks/edwin-a-abbott_flatland.epub: import: chapter 32: whole, 7 blocks, 2075 characters, 2866 bytes, 0 left out, directory 2c2702fd; 0 dropped, 36 steps.
 standard-ebooks/edwin-a-abbott_flatland.epub: import: chapters: 33 whole, 0 cut short, 0 refused, 0 no document; 513 blocks, 200371 characters, 0 left out; segments of 257349 bytes.
 standard-ebooks/edwin-a-abbott_flatland.epub: import: 0 blocks begin with a drop cap; the importer took 1445 steps; 13 pictures, 0 of them none of the book's, 13 standing by themselves; 13 sizes read.
-standard-ebooks/edwin-a-abbott_flatland.epub: import: imported: 96 reads of 382 KB, 147 writes of 391 KB, 66 syncs.
+standard-ebooks/edwin-a-abbott_flatland.epub: import: imported: 88 reads of 350 KB, 147 writes of 391 KB, 66 syncs.
 standard-ebooks/edwin-a-abbott_flatland.epub: import: memory: the table of rules 3382 (0 rules left out), the names of its sheets 50.
 standard-ebooks/edwin-a-abbott_flatland.epub: import: read back: 281600 bytes; records c81ac9c9, bundle e20d8542.
 standard-ebooks/edwin-a-abbott_flatland.epub: import: read back: 143 reads of 570 KB.
@@ -1228,7 +1228,7 @@ standard-ebooks/edwin-a-abbott_flatland.epub: pages: entered: 343811 steps, 4881
 
 standard-ebooks/herman-melville_moby-dick.epub: import: bundle: 145 documents, 7 pictures, 145 entries of the contents; package 553cf621, directory e6b5e457.
 standard-ebooks/herman-melville_moby-dick.epub: import: opened: 7 reads of 24 KB.
-standard-ebooks/herman-melville_moby-dick.epub: import: made: 16 reads of 58 KB, 13 writes of 52 KB, 1 sync; 7 of its pictures in the book, found in 1 pass.
+standard-ebooks/herman-melville_moby-dick.epub: import: made: 14 reads of 50 KB, 13 writes of 52 KB, 1 sync; 7 of its pictures in the book, found in 1 pass.
 standard-ebooks/herman-melville_moby-dick.epub: import: chapter 0: whole, 1 block, 1 character, 191 bytes, 0 left out, directory 70cf9609; 0 dropped, 52 steps.
 standard-ebooks/herman-melville_moby-dick.epub: import: chapter 1: whole, 5 blocks, 1181 characters, 1872 bytes, 0 left out, directory fb43ffda; 0 dropped, 40 steps.
 standard-ebooks/herman-melville_moby-dick.epub: import: chapter 2: whole, 1 block, 87 characters, 357 bytes, 0 left out, directory 8b00db18; 0 dropped, 55 steps.
@@ -1376,7 +1376,7 @@ standard-ebooks/herman-melville_moby-dick.epub: import: chapter 143: whole, 6 bl
 standard-ebooks/herman-melville_moby-dick.epub: import: chapter 144: whole, 7 blocks, 2075 characters, 2860 bytes, 0 left out, directory 099b4fdf; 0 dropped, 35 steps.
 standard-ebooks/herman-melville_moby-dick.epub: import: chapters: 145 whole, 0 cut short, 0 refused, 0 no document; 3104 blocks, 1229523 characters, 0 left out; segments of 1526501 bytes.
 standard-ebooks/herman-melville_moby-dick.epub: import: 0 blocks begin with a drop cap; the importer took 6346 steps; 4 pictures, 0 of them none of the book's, 3 standing by themselves; 4 sizes read.
-standard-ebooks/herman-melville_moby-dick.epub: import: imported: 617 reads of 2466 KB, 979 writes of 3084 KB, 290 syncs.
+standard-ebooks/herman-melville_moby-dick.epub: import: imported: 605 reads of 2418 KB, 979 writes of 3084 KB, 290 syncs.
 standard-ebooks/herman-melville_moby-dick.epub: import: memory: the table of rules 4939 (0 rules left out), the names of its sheets 50.
 standard-ebooks/herman-melville_moby-dick.epub: import: read back: 1613824 bytes; records 11e4a138, bundle 2ad0e758.
 standard-ebooks/herman-melville_moby-dick.epub: import: read back: 707 reads of 2828 KB.
@@ -1469,7 +1469,7 @@ standard-ebooks/jane-austen_pride-and-prejudice.epub: import: chapter 63: whole,
 standard-ebooks/jane-austen_pride-and-prejudice.epub: import: chapter 64: whole, 7 blocks, 2075 characters, 2866 bytes, 0 left out, directory 2c2702fd; 0 dropped, 36 steps.
 standard-ebooks/jane-austen_pride-and-prejudice.epub: import: chapters: 65 whole, 0 cut short, 0 refused, 0 no document; 2131 blocks, 696070 characters, 0 left out; segments of 892397 bytes.
 standard-ebooks/jane-austen_pride-and-prejudice.epub: import: 0 blocks begin with a drop cap; the importer took 3072 steps; 3 pictures, 0 of them none of the book's, 3 standing by themselves; 3 sizes read.
-standard-ebooks/jane-austen_pride-and-prejudice.epub: import: imported: 237 reads of 944 KB, 443 writes of 1408 KB, 130 syncs.
+standard-ebooks/jane-austen_pride-and-prejudice.epub: import: imported: 233 reads of 928 KB, 443 writes of 1408 KB, 130 syncs.
 standard-ebooks/jane-austen_pride-and-prejudice.epub: import: memory: the table of rules 3355 (0 rules left out), the names of its sheets 50.
 standard-ebooks/jane-austen_pride-and-prejudice.epub: import: read back: 933888 bytes; records 99599d93, bundle b1d97d14.
 standard-ebooks/jane-austen_pride-and-prejudice.epub: import: read back: 369 reads of 1476 KB.
@@ -1562,7 +1562,7 @@ standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: import: chapter 6
 standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: import: chapter 64: whole, 7 blocks, 2075 characters, 2832 bytes, 0 left out, directory 8dbafab6; 0 dropped, 36 steps.
 standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: import: chapters: 65 whole, 0 cut short, 0 refused, 0 no document; 2131 blocks, 695926 characters, 0 left out; segments of 890619 bytes.
 standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: import: 0 blocks begin with a drop cap; the importer took 3065 steps; 3 pictures, 0 of them none of the book's, 3 standing by themselves; 3 sizes read.
-standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: import: imported: 258 reads of 1032 KB, 444 writes of 1405 KB, 130 syncs.
+standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: import: imported: 254 reads of 1016 KB, 444 writes of 1405 KB, 130 syncs.
 standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: import: memory: the table of rules 2457 (0 rules left out), the names of its sheets 50.
 standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: import: read back: 930816 bytes; records 09f8e429, bundle cd700d46.
 standard-ebooks/jane-austen_pride-and-prejudice_advanced.epub: import: read back: 365 reads of 1454 KB.

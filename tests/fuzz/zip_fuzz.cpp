@@ -15,7 +15,7 @@
 //   - each call stays within its bound on reads of storage: 19 to open the ZIP
 //     file, 2 per opening step, 2 for the first directory entry,
 //     none for later entries in that step, 2 to open an entry,
-//     2 per step when searching for or opening a file by name, and
+//     2 per search or open step by name or position, and
 //     MostStorageFor() (fuzz_book.h) to read from an entry;
 //   - the directory has at most as many entries as the file states, and exactly
 //     that many if the walk reaches its end;
@@ -295,7 +295,9 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     bn::epub::ZipBookFiles files(archive, book.entries, book.reader);
     std::array<char, 40> path{};
     std::size_t pathLength = SIZE_MAX;
+    mark = book.Mark();
     const bn::core::ByteSource* const file = files.OpenAt(one.entry, path, pathLength);
+    BN_FUZZ_CHECK(book.ReadsSince(mark) <= 2, "opening a file from its place took more than two reads");
     BN_FUZZ_CHECK(pathLength <= path.size(), "a file's path is said to be longer than the room given for it");
     if (named == ZipStatus::kOk) {
       BN_FUZZ_CHECK(pathLength == std::min(length, path.size()) &&

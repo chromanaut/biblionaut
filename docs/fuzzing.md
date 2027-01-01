@@ -28,8 +28,9 @@ A target must check everything else itself, with `BN_FUZZ_CHECK` (`tests/fuzz/fu
   A target counts what a call reads, writes, or compares, and compares the count with the bound that the header states, such as `Inflater::MostInputFor()`.
   For example, the ZIP target allows up to 19 reads to open an archive and up to two per opening step.
   It compares incremental and complete searches and allows one extra step to read the local header when opening a file by name.
-  Each step makes at most two storage reads.
+  Each search step and each open by name or position makes at most two storage reads.
   A directory walk examines at most `kRecordsPerFindStep` entries per step, and only the first can require storage reads.
+  The `toc` target allows two reads to open the table of contents and five per step.
 - **The same result from the same bytes.**
   Many targets read an input more than once, in pieces of different sizes or with different amounts of memory, and compare the results.
 - **The correct result, if a second implementation can compute it.**

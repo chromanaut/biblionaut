@@ -36,8 +36,11 @@ These alternatives divide that cost into steps, or avoid it:
   For later records, `CanReadInStep()` checks the name length in the buffered header and stops before another read.
   This lets the caller process several short names near the end of a block.
 - **`ReadEntry()`** reads the entry whose record is at a known position, with at most two reads of storage.
+  `EntryIsBuffered()` checks whether the file buffer holds the fixed header that `ReadEntry()` needs.
   The [package](package.md) reader keeps only this position (`RecordOffset()`, 4 bytes) for each of a book's files.
 - **A `ZipEntry`** holds all that `ZipEntryReader` needs, without pointers, so a caller can keep it in memory or in a file.
+  `OpenWithName()` copies the name and locates the data in one pass over the local header.
+  With a 4 KB buffer and up to 512 bytes of space for the name, it needs at most two storage reads.
 
 All of the classes read through a `BlockFile`, which holds one block of the file.
 Code that alternates between the directory and the entries opens the file twice, with a `BlockFile` for each.

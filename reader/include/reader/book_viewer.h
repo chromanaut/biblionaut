@@ -35,7 +35,6 @@
 #include "books/shelf_importer.h"
 #include "books/work_policy.h"
 #include "core/memory_probe.h"
-#include "core/power.h"
 #include "core/storage.h"
 #include "core/trace_stream.h"
 #include "draw/font.h"
@@ -240,11 +239,6 @@ class BookViewer final : public ui::Screen, private BookMenu::Owner, private Dev
   // Returns the sizes that the reading families offer, for the About list
   // (AboutDevice).
   layout::BodyRange BodySizes() const noexcept { return setting_.BodySizes(); }
-  void SetPowerControls(core::PowerControls controls) noexcept {
-    menu_.OfferSleep(controls.key == core::PowerKey::kWakeOnly);
-    desk_.wake = controls.wake;
-  }
-  bool TakeSleepRequest() noexcept override { return menu_.TakeSleepRequest(); }
   bool ButtonRow() const noexcept { return menu_.ButtonRow(); }
   // Sets the time without a press or touch after which the application puts the
   // device to sleep, in microseconds, or 0 for never. Call before Start().

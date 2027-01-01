@@ -20,7 +20,7 @@ A menu changes a setting through `DeviceSettings` or the viewer, and never acces
 
 ## The device's settings in a menu
 
-`reader::DeviceMenu` provides the rows and the lists for the sleep screen, the front light, the vibration, and the clock, and applies the reader's choices.
+`reader::DeviceMenu` provides the rows and the lists for the sleep screen, the front light, the vibration, Sleep, and the clock, and applies the reader's choices.
 The [book menu](book-menu.md#its-lists) and the [settings beside the library](screens.md#the-settings-beside-the-library) both use it, so they name and change these settings in the same way.
 Only the settings beside the library have the clock.
 
@@ -30,12 +30,16 @@ A screen has a [menu with pages of controls](controls.md#a-menu-with-pages-of-co
   The screen forwards each `ui::MenuSource` call about a list to `DeviceMenu` if `DeviceMenu::Has()` is true for that list.
   The list `kSettings` has a row for each setting that the device has.
   The screen can show `kSettings` as a list, or add its rows to another list.
-  Date and time is the last row, so that a screen can put it elsewhere or leave it out (`DeviceMenu::HasClock()`).
+  Sleep and then Date and time are the last rows, so that a screen can put them elsewhere or leave them out (`DeviceMenu::EndRows()`).
 - **[Date and time](wall-clock.md#setting-the-clock).**
   The screen calls `Open()` when it opens the menu, and `Entered()` when the reader enters a list.
   `ClockMenu` then copies the clock's time, and the reader changes the copy.
   Only **Set clock** writes the time to the clock chip.
   `DeviceSettings` passes the new time to the book viewer, which uses it for [daily reading](reading-stats.md#daily-reading).
+- **Sleep.**
+  Only the T5 and the PaperS3 have this row, because their firmware cannot read the power key (`DeviceSettings::OfferSleep()`).
+  The screen switcher passes the reader's request to the application (`TakeSleepRequest()`).
+  The application puts the device to sleep only if it can confirm that there is no USB power, so the row shows "On battery only".
 - **The light's page.**
   The Light row opens a [page of controls](controls.md#a-page-of-controls-on-a-screen), and its switch calls `Toggle()`.
   The screen receives each change there in `ControlMenuSource::PageDid()`, and passes it to `SetLight()`.

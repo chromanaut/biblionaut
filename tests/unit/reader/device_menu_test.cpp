@@ -130,6 +130,24 @@ TEST(DeviceMenu, HasARowForEachSettingThatTheDeviceHas) {
   EXPECT_EQ(screen.settings.Count(DeviceMenu::kSettings), 2U);
 }
 
+TEST(DeviceMenu, HasSleepOnlyIfItIsOfferedAndRequestsItOnce) {
+  SettingsScreen screen;
+  screen.device.UseHaptics(&screen.haptics);
+  EXPECT_FALSE(screen.settings.HasSleep());
+  EXPECT_EQ(screen.settings.EndRows(), 0U);
+  screen.device.OfferSleep(true);
+  EXPECT_TRUE(screen.settings.HasSleep());
+  EXPECT_EQ(screen.settings.EndRows(), 1U);
+  EXPECT_EQ(screen.Rows(),
+            (std::vector<std::string>{"Sleep screen / The book's cover", "Vibration / On", "Sleep / On battery only"}));
+  EXPECT_FALSE(screen.device.TakeSleepRequest());
+  EXPECT_EQ(screen.settings.Choose(DeviceMenu::kSettings, 2), MenuAfter::kClose);
+  EXPECT_TRUE(screen.device.SleepRequested());
+  EXPECT_TRUE(screen.device.TakeSleepRequest());
+  EXPECT_FALSE(screen.device.TakeSleepRequest());
+  EXPECT_FALSE(screen.device.Chosen()) << "there is nothing to save";
+}
+
 TEST(DeviceMenu, NumbersItsListsApartFromThoseOfAScreen) {
   SettingsScreen screen;
   screen.device.UseHaptics(&screen.haptics);

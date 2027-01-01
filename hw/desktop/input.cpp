@@ -46,7 +46,8 @@ bool DesktopInput::PollWake() noexcept {
 }
 
 const char* DesktopInput::SleepHelp() const noexcept {
-  return controls_.key == core::PowerKey::kReadable ? "Hold Power to sleep." : "Choose Sleep in the book menu.";
+  return controls_.key == core::PowerKey::kReadable ? "Hold Power to sleep."
+                                                    : "Choose Sleep in the book menu or in Settings.";
 }
 
 const char* DesktopInput::WakeHelp() const noexcept {

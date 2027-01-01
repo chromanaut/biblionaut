@@ -343,21 +343,21 @@ TEST(BookMenu, OpensTheLightsPageAtAPressOrATapBesideTheSwitch) {
 TEST(BookMenu, RequestsSleepOnceWithoutChangingTheSleepScreenOrOpeningTheLibrary) {
   Fixture fixture;
   fixture.device.UseLight(&fixture.light);
-  fixture.menu.OfferSleep(true);
+  fixture.device.OfferSleep(true);
   fixture.menu.Open();
   EXPECT_EQ(fixture.Labels(),
             (std::vector<std::string>{"Text", "Sleep screen", "Light", "Reading statistics", "Sleep"}));
   EXPECT_EQ(fixture.Rows().back(), "Sleep / On battery only");
-  EXPECT_FALSE(fixture.menu.TakeSleepRequest());
+  EXPECT_FALSE(fixture.device.TakeSleepRequest());
   EXPECT_EQ(fixture.Select(4), Took::kClosed);
-  EXPECT_TRUE(fixture.menu.TakeSleepRequest());
-  EXPECT_FALSE(fixture.menu.TakeSleepRequest());
+  EXPECT_TRUE(fixture.device.TakeSleepRequest());
+  EXPECT_FALSE(fixture.device.TakeSleepRequest());
   // Sleep comes after Library where the menu has both.
   fixture.menu.UseButtonRow(true);
   fixture.menu.Open();
   EXPECT_EQ(fixture.menu.ShownLabel(4), "Library");
   EXPECT_EQ(fixture.Select(5), Took::kClosed);
-  EXPECT_TRUE(fixture.menu.TakeSleepRequest());
+  EXPECT_TRUE(fixture.device.TakeSleepRequest());
   EXPECT_TRUE(fixture.owner.calls.empty());
 }
 
@@ -888,7 +888,7 @@ TEST(BookMenu, LeavesAboutAndDateAndTimeToTheLibrarysSettings) {
   fixture.device.UseWallClock(&clock);
   fixture.device.UseLight(&fixture.light);
   fixture.device.UseHaptics(&fixture.haptics);
-  fixture.menu.OfferSleep(true);
+  fixture.device.OfferSleep(true);
   for (const bool buttons : {false, true}) {
     fixture.menu.UseButtonRow(buttons);
     fixture.menu.Open();

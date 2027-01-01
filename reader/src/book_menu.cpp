@@ -287,7 +287,7 @@ std::size_t BookMenu::MenuCount(std::uint16_t list) const {
     case kTop:
       // Text and Reading statistics, plus the optional items.
       return std::size_t{2} + (footnotes_.empty() ? 0 : 1) + (hasContents_ ? 1 : 0) + (hasDaily_ ? 1 : 0) +
-             TopSettings() + (ButtonRow() ? 1 : 0) + (offerSleep_ ? 1 : 0);
+             TopSettings() + (ButtonRow() ? 1 : 0) + (deviceMenu_.HasSleep() ? 1 : 0);
     case kFootnotes:
       return footnotes_.size();
     case kContents:
@@ -323,8 +323,6 @@ ui::MenuText BookMenu::MenuTextAt(std::uint16_t list, std::size_t index) const {
         }
         case TopItem::kSetting:
           return deviceMenu_.TextAt(DeviceMenu::kSettings, row.setting);
-        case TopItem::kSleepNow:
-          return {.label = "Sleep", .value = "On battery only"};
         case TopItem::kDaily:
           return {.label = StatsTitle(kDaily), .opens = true};
         case TopItem::kStatistics:
@@ -392,7 +390,6 @@ ui::MenuItem BookMenu::MenuItemAt(std::uint16_t list, std::size_t index) const {
           [[fallthrough]];
         case TopItem::kText:
         case TopItem::kLibrary:
-        case TopItem::kSleepNow:
           return {.kind = ui::MenuItem::Kind::kAction};
         case TopItem::kDaily:
           return {.kind = ui::MenuItem::Kind::kList, .list = kDaily};
@@ -438,9 +435,6 @@ ui::MenuAfter BookMenu::MenuChoose(std::uint16_t list, std::size_t index) {
           return ui::MenuAfter::kStay;
         case TopItem::kSetting:
           return deviceMenu_.Choose(DeviceMenu::kSettings, row.setting);
-        case TopItem::kSleepNow:
-          sleepRequested_ = true;
-          return ui::MenuAfter::kClose;
         case TopItem::kFootnotes:
           chosenFootnote_ = 0;
           return ui::MenuAfter::kClose;
@@ -508,7 +502,11 @@ BookMenu::TopRow BookMenu::TopRowAt(std::size_t index) const noexcept {
     }
     --index;
   }
-  return {.item = index == 1 && ButtonRow() ? TopItem::kLibrary : TopItem::kSleepNow};
+  if (index == 1 && ButtonRow()) {
+    return {.item = TopItem::kLibrary};
+  }
+  // Sleep is the first of the rows that TopSettings() leaves out.
+  return {.item = TopItem::kSetting, .setting = settings};
 }
 
 // ---- The pages of controls (ControlMenuSource) ----

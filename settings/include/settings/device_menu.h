@@ -24,6 +24,7 @@ namespace bn::reader {
 //                     and a page with a slider for its brightness. If the light
 //                     has two colors, the page also has a slider for its warmth
 //   Vibration         if the device has a vibration motor: a list of on and off
+//   Sleep             if the firmware cannot read the power key: requests sleep
 //   Date and time     if the device has a clock: a list to set the local time
 //
 // The screen has the menu. Its ui::MenuSource forwards each call about a list
@@ -62,9 +63,12 @@ class DeviceMenu final {
   std::size_t Count(std::uint16_t list) const noexcept;
   ui::MenuItem ItemAt(std::uint16_t list, std::size_t index) const noexcept;
   ui::MenuText TextAt(std::uint16_t list, std::size_t index) const;
-  // Returns whether kSettings has Date and time, which is then its last row. A
-  // screen that adds the rows to its own list can put that row elsewhere.
-  bool HasClock() const noexcept { return Offers(Setting::kClock); }
+  // Returns whether kSettings has Sleep.
+  bool HasSleep() const noexcept { return Offers(Setting::kSleep); }
+  // Returns the number of rows for Sleep and Date and time, which come last in
+  // kSettings, in that order. A screen that adds the rows to its own list can
+  // put these rows elsewhere, or leave them out.
+  std::size_t EndRows() const noexcept { return (HasSleep() ? std::size_t{1} : 0) + (Offers(Setting::kClock) ? 1 : 0); }
   // Returns the hint over the select button while the mark is on item `mark`.
   std::string_view Verb(std::uint16_t list, std::size_t mark) const noexcept;
   // Applies a choice. Light opens its page. Only Set clock writes the time.
@@ -93,9 +97,10 @@ class DeviceMenu final {
   bool SyncLight() noexcept;
 
  private:
-  enum class Setting : std::uint8_t { kSleepScreen, kLight, kVibration, kClock };
+  enum class Setting : std::uint8_t { kSleepScreen, kLight, kVibration, kSleep, kClock };
   // The settings in the order of their rows. A device may lack some of them.
-  static constexpr std::array kInOrder = {Setting::kSleepScreen, Setting::kLight, Setting::kVibration, Setting::kClock};
+  static constexpr std::array kInOrder = {Setting::kSleepScreen, Setting::kLight, Setting::kVibration, Setting::kSleep,
+                                          Setting::kClock};
   enum LightRow : std::uint8_t { kBrightnessRow, kWarmthRow, kLightRows };
   // Counts only the settings that the device has.
   Setting SettingAt(std::size_t index) const noexcept;

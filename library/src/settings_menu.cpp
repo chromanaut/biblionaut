@@ -174,8 +174,11 @@ ui::MenuAfter SettingsMenu::MenuChoose(std::uint16_t list, std::size_t index) {
   if (LibraryStats::Has(list)) {
     return stats_.Choose(list, index);
   }
+  const ui::MenuAfter after = device_.Choose(list, DeviceIndex(list, index));
   choiceMade_ = true;
-  return device_.Choose(list, DeviceIndex(list, index));
+  // After a choice of Sleep, DeviceMenu returns kClose, which closes the book's
+  // menu. This menu stays open, because the application can refuse to sleep.
+  return after == ui::MenuAfter::kClose ? ui::MenuAfter::kStay : after;
 }
 
 ui::MenuAfter SettingsMenu::MenuToggle(std::uint16_t list, std::size_t index) {

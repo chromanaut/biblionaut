@@ -231,6 +231,68 @@ TEST(SettingsScreen, SetsTheClockByTouchAlone) {
   EXPECT_EQ(at.screen.Menu().Title(), "Settings");
 }
 
+TEST(SettingsScreen, HasSleepBetweenAboutAndDateAndTimeIfItIsOffered) {
+  Settings at;
+  KeptClock clock;
+  at.session.Device().UseWallClock(&clock);
+  at.session.Device().OfferSleep(true);
+  at.Enter();
+  EXPECT_EQ(at.Rows(), (std::vector<std::string>{"Sleep screen / The book's cover", "Light / 40", "Vibration / On",
+                                                 "About", "Sleep / On battery only", "Date and time"}));
+  // The rows above and below Sleep still open their lists.
+  at.Go(Button::kUp);
+  at.Go(Button::kConfirm);
+  EXPECT_EQ(at.screen.Menu().Title(), "Date and time");
+  at.Go(Button::kBack);
+  at.Go(Button::kUp);
+  at.Go(Button::kUp);
+  at.Go(Button::kConfirm);
+  EXPECT_EQ(at.screen.Menu().Title(), "About");
+  EXPECT_FALSE(at.session.Device().SleepRequested());
+}
+
+// The settings of a device whose power key only wakes it, after a tap on Sleep.
+// The application has taken the request.
+struct SleepTapped : Settings {
+  SleepTapped() : refreshes(EnterWithSleep()) {
+    const std::uint16_t sleep = RowAt(4);
+    Finger(InputEventKind::kTouch, 500, sleep);
+    Finger(InputEventKind::kTouchLift, 500, sleep);
+    screen.Tick();
+    EXPECT_TRUE(session.Device().TakeSleepRequest());
+  }
+
+  std::size_t refreshes;  // Before the tap.
+
+ private:
+  // Shows the settings, and returns the number of refreshes until then.
+  std::size_t EnterWithSleep() {
+    session.Device().OfferSleep(true);
+    Enter(false);
+    return device.display.Count(Op::kRefresh);
+  }
+};
+
+TEST(SettingsScreen, RefreshesThePanelOnlyForTheSleepScreenAfterATapOnSleep) {
+  SleepTapped at;
+  at.screen.Sleep();
+  at.Settle();
+  EXPECT_TRUE(at.screen.Resting());
+  EXPECT_EQ(at.device.display.Count(Op::kRefresh), at.refreshes + 1);
+  EXPECT_EQ(at.device.display.Count(Op::kSleep), 1U);
+}
+
+TEST(SettingsScreen, StaysOpenIfTheApplicationRefusesToSleep) {
+  SleepTapped at;
+  at.Settle();
+  EXPECT_TRUE(at.screen.Idle());
+  EXPECT_FALSE(at.screen.Done());
+  EXPECT_EQ(at.screen.Menu().Title(), "Settings");
+  EXPECT_FALSE(at.session.Device().SleepRequested());
+  EXPECT_EQ(at.device.display.Count(Op::kSleep), 0U);
+  EXPECT_FALSE(at.device.storage.Has(std::string(bn::reader::kSettingsPath))) << "the reader has chosen nothing";
+}
+
 TEST(SettingsScreen, OpensAboutFromTheLastRowWithoutAClockAndWritesNothing) {
   Settings at;
   at.Enter();

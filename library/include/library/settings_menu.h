@@ -73,9 +73,9 @@ class SettingsMenu final : private ui::ControlMenuSource {
   static constexpr std::uint16_t kAbout = 0;
   static constexpr std::uint16_t kLicenses = 0x40;
   static_assert(!LibraryStats::Has(kAbout) && LibraryStats::kResetAll < kLicenses && kLicenses < DeviceMenu::kSettings);
-  // Returns the row of About: after the device's settings, but before Date and
-  // time, which is the last row on a device with a clock.
-  std::size_t AboutRow() const noexcept { return device_.Count(DeviceMenu::kSettings) - (device_.HasClock() ? 1 : 0); }
+  // Returns the row of About, which comes before Sleep and Date and time, and
+  // after the other settings of the device.
+  std::size_t AboutRow() const noexcept { return device_.Count(DeviceMenu::kSettings) - device_.EndRows(); }
   bool IsAbout(std::uint16_t list, std::size_t index) const noexcept {
     return list == DeviceMenu::kSettings && index == AboutRow();
   }

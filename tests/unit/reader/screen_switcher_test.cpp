@@ -14,6 +14,7 @@
 #include "core/byte_map.h"
 #include "core/input.h"
 #include "core/light.h"
+#include "core/power.h"
 #include "display_fakes.h"
 #include "epub/memory_budget.h"
 #include "library/library_screen.h"
@@ -1121,6 +1122,38 @@ TEST(ScreenSwitcher, WakesInTheLibraryAfterSleepInTheSettingsOrTheStatistics) {
     fixture.Go(Button::kBack);
     EXPECT_EQ(fixture.viewer->BookName(), "b.epub");
   }
+}
+
+TEST(ScreenSwitcher, RequestsSleepFromTheSettingsAndTheBooksMenuIfThePowerKeyOnlyWakes) {
+  Fixture fixture;
+  ASSERT_NO_FATAL_FAILURE(LeaveABookForTheLibrary(fixture));
+  fixture.switcher->SetPowerControls({.key = bn::core::PowerKey::kWakeOnly});
+  Screen& screen = *fixture.switcher;
+  // Tap the Settings tab. In a library of several pages, Right turns the page
+  // instead.
+  fixture.TouchAt(fixture.viewer->PageWidth() / 2, 5);
+  fixture.Settle();
+  ASSERT_NE(fixture.switcher->Settings(), nullptr);
+  const bn::ui::ControlMenu& settings = fixture.switcher->Settings()->Menu();
+  for (std::size_t row = 1; row < settings.Count() && settings.TextAt(settings.Mark()).label != "Sleep"; ++row) {
+    fixture.Go(Button::kDown);
+  }
+  ASSERT_EQ(settings.TextAt(settings.Mark()).label, "Sleep");
+  EXPECT_FALSE(screen.TakeSleepRequest());
+  fixture.Go(Button::kConfirm);
+  EXPECT_TRUE(screen.TakeSleepRequest());
+  EXPECT_FALSE(screen.TakeSleepRequest());
+  EXPECT_NE(fixture.switcher->Settings(), nullptr);
+
+  fixture.Go(Button::kBack);
+  fixture.Go(Button::kBack);
+  ASSERT_TRUE(fixture.viewer->HasPage());
+  fixture.Go(Button::kConfirm);
+  fixture.Go(Button::kUp);
+  ASSERT_EQ(fixture.viewer->ShownMenuLabel(fixture.viewer->ShownMenuMark()), "Sleep");
+  fixture.Go(Button::kConfirm);
+  EXPECT_TRUE(screen.TakeSleepRequest());
+  EXPECT_FALSE(screen.TakeSleepRequest());
 }
 
 TEST(ScreenSwitcher, WakesInTheLibraryWithoutALastBookThatTheCardNoLongerHolds) {

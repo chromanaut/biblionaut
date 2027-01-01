@@ -9,7 +9,7 @@ Four classes share the work:
 - **The book viewer** decides when to show the menu, and passes it presses and touches.
   It implements `BookMenu::Owner`, through which the menu reads the current choices and applies new ones.
 - **`BookMenu`** decides which items each list has and what each item shows, and translates an item or a slider position into a choice.
-- **`DeviceMenu`** supplies the items for the device's settings: the sleep screen, the front light, and the vibration.
+- **`DeviceMenu`** supplies the items for the device's settings: the sleep screen, the front light, the vibration, and Sleep.
   The settings beside the library use it too ([The device's settings in a menu](settings.md#the-devices-settings-in-a-menu)).
 - **`ui::ControlMenu`** keeps the *mark*, which is the highlight on the row that a button acts on.
   It also turns the pages of a list, and passes each press to the list or the page of controls that is open ([A menu with pages of controls](controls.md#a-menu-with-pages-of-controls)).
@@ -34,7 +34,7 @@ The top list has these items, in this order:
 If an item has a current choice, the menu shows the choice at the right of the item, such as "Serif, medium, left" beside Text.
 So every row of the top list has one line.
 
-Sleep works only on battery power.
+[Sleep](settings.md#the-devices-settings-in-a-menu) works only on battery power.
 If the application cannot confirm that the device runs on its battery, the viewer returns to the book.
 
 On every other device, **Library** is at the right of the top list's title bar instead of in a row.

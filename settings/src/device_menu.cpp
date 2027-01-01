@@ -54,6 +54,8 @@ bool DeviceMenu::Offers(Setting setting) const noexcept {
       return settings_.HasLight();
     case Setting::kVibration:
       return settings_.HasVibration();
+    case Setting::kSleep:
+      return settings_.OffersSleep();
     case Setting::kClock:
       return settings_.Clock() != nullptr;
   }
@@ -123,6 +125,7 @@ ui::MenuItem DeviceMenu::ItemAt(std::uint16_t list, std::size_t index) const noe
         case Setting::kSleepScreen:
           return {.kind = ui::MenuItem::Kind::kList, .list = kSleepScreens};
         case Setting::kLight:
+        case Setting::kSleep:
           return {.kind = ui::MenuItem::Kind::kAction};
         case Setting::kVibration:
           return {.kind = ui::MenuItem::Kind::kList, .list = kVibration};
@@ -161,6 +164,8 @@ ui::MenuText DeviceMenu::TextAt(std::uint16_t list, std::size_t index) const {
                   .switchOn = lightLevel_ != 0};
         case Setting::kVibration:
           return {.label = "Vibration", .value = VibrationLabel(settings_.Vibration()), .opens = true};
+        case Setting::kSleep:
+          return {.label = "Sleep", .value = "On battery only"};
         case Setting::kClock:
           return {.label = ClockMenu::Title(ClockMenu::kSetup), .value = clockSet_ ? "Clock set" : "", .opens = true};
       }
@@ -202,6 +207,9 @@ ui::MenuAfter DeviceMenu::Choose(std::uint16_t list, std::size_t index) noexcept
         case Setting::kLight:
           OpenLight();
           return ui::MenuAfter::kStay;
+        case Setting::kSleep:
+          settings_.RequestSleep();
+          return ui::MenuAfter::kClose;
         case Setting::kSleepScreen:
         case Setting::kVibration:
         case Setting::kClock:

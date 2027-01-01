@@ -29,7 +29,7 @@ TEST(DesktopInput, HoldsToWakeAndUsesTheMenuWhenPowerIsWakeOnly) {
   ASSERT_TRUE(input.Next(event));
   EXPECT_EQ(event.button, Button::kDown);
   EXPECT_FALSE(input.Next(event));
-  EXPECT_STREQ(input.SleepHelp(), "Choose Sleep in the book menu.");
+  EXPECT_STREQ(input.SleepHelp(), "Choose Sleep in the book menu or in Settings.");
   EXPECT_STREQ(input.WakeHelp(), "Hold Power to wake the device.");
 
   SystemSimPower().Sleep();
@@ -47,7 +47,7 @@ TEST(DesktopInput, APressWakesWithoutWaitingForAHold) {
   test::FakeInput source;
   DesktopInput input(source, kPaperS3Config.traits.power);
   ASSERT_TRUE(input.Start());
-  EXPECT_STREQ(input.SleepHelp(), "Choose Sleep in the book menu.");
+  EXPECT_STREQ(input.SleepHelp(), "Choose Sleep in the book menu or in Settings.");
   EXPECT_STREQ(input.WakeHelp(), "Press Power to wake the device.");
   source.Press(Button::kDown, 0);
   source.Release(Button::kPower, 1);

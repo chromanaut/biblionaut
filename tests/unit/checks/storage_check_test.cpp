@@ -24,7 +24,7 @@ using Step = bn::checks::StorageCheck::Step;
 struct CheckFixture {
   CheckFixture() { EXPECT_EQ(storage.Start(), StorageStatus::kOk); }
 
-  // Runs turns until the check is no longer running. Returns how many it ran.
+  // Runs turns until the check ends, and returns how many it ran.
   int RunToTheEnd() {
     int turns = 0;
     while (check.CurrentState() == State::kRunning && turns < 1'000) {
@@ -34,24 +34,24 @@ struct CheckFixture {
     return turns;
   }
 
-  // Turns until it is at `step`, about to do its first piece of it.
+  // Creates the directory and the file, one in each turn. The next turn writes
+  // the first block.
   void RunUntilWriting() {
     for (int turn = 0; turn < 2; ++turn) {
       check.Tick();
     }
   }
 
-  // Turns until the check has written the file, read it back from end to end
-  // and from all over, and is about to open it to change it: it makes the
-  // directory and the file, writes 64 blocks, syncs, opens the file again,
-  // reads 64 blocks, and reads 16 pieces.
+  // Runs the turns that create the directory and the file, write 64 blocks,
+  // sync, reopen the file, read 64 blocks, and read 16 scattered pieces. The
+  // next turn opens the file to change it.
   void RunUntilChanging() {
     for (int turn = 0; turn < 2 + 64 + 1 + 1 + 64 + 16; ++turn) {
       check.Tick();
     }
   }
 
-  // What the trace holds under `id`, in order.
+  // Returns the values that the trace has for `id`, in order.
   std::vector<std::uint32_t> Recorded(bn::core::SpanId id) { return bn::test::ArgsOf(trace, id); }
 
   bn::test::TraceFixture<64> trace;
@@ -78,12 +78,12 @@ TEST(StorageCheck, PassesWithStorageThatWorksAndLeavesNothingBehind) {
   EXPECT_EQ(fixture.check.CurrentState(), State::kPassed);
   EXPECT_EQ(fixture.check.FailedStep(), Step::kNone);
 
-  // Only the top directory is left, and nothing is open.
+  // Only the top directory is left, and no file is open.
   EXPECT_EQ(fixture.storage.entries.size(), 1u);
   EXPECT_EQ(fixture.storage.OpenCount(), 0);
 
-  // What it did on the way: 64 blocks written, one write of storage each;
-  // the file read back in 64 reads, then 16 more all over it.
+  // The check writes each of the 64 blocks with one write. It reads the file in
+  // 64 reads, and then reads 16 scattered pieces.
   EXPECT_EQ(fixture.storage.writes, 64 + 2 + 2) << "one block overwritten, one appended, and the two small files";
   std::size_t wholeBlocks = 0;
   for (const FakeStorage::ReadCall& call : fixture.storage.reads) {
@@ -98,7 +98,7 @@ TEST(StorageCheck, PassesWithStorageThatWorksAndLeavesNothingBehind) {
 TEST(StorageCheck, DoesOnePieceEachTurn) {
   CheckFixture fixture;
   fixture.check.Begin();
-  fixture.RunUntilWriting();  // Creates the directory and the file.
+  fixture.RunUntilWriting();
   ASSERT_TRUE(fixture.storage.Has("/biblionaut-check/data.bin"));
   EXPECT_EQ(fixture.storage.writes, 0);
   for (int block = 1; block <= 64; ++block) {
@@ -106,9 +106,9 @@ TEST(StorageCheck, DoesOnePieceEachTurn) {
     EXPECT_EQ(fixture.storage.writes, block);
   }
   EXPECT_EQ(fixture.storage.Contents("/biblionaut-check/data.bin").size(), 64u * 4096u);
-  fixture.check.Tick();  // The sync.
+  fixture.check.Tick();  // Syncs.
   EXPECT_EQ(fixture.storage.syncs, 1);
-  fixture.check.Tick();  // Opened again.
+  fixture.check.Tick();  // Reopens the file.
   const std::size_t readsBefore = fixture.storage.reads.size();
   fixture.check.Tick();
   EXPECT_EQ(fixture.storage.reads.size(), readsBefore + 1) << "a block a turn";
@@ -123,10 +123,10 @@ TEST(StorageCheck, OverwritesPartOfTheFileInPlaceAndAppendsToIt) {
   const FakeStorage::Bytes written = fixture.storage.Contents("/biblionaut-check/data.bin");
   ASSERT_EQ(written.size(), 64u * 4096u);
 
-  fixture.check.Tick();  // Opens the file to change it, and writes over one block.
+  fixture.check.Tick();  // Opens the file to change it, and overwrites one block.
   EXPECT_EQ(fixture.storage.OpenCount(), 1);
   EXPECT_EQ(fixture.storage.writes, 65);
-  fixture.check.Tick();  // Adds one block, and syncs.
+  fixture.check.Tick();  // Appends one block, and syncs.
   EXPECT_EQ(fixture.storage.writes, 66);
   EXPECT_EQ(fixture.storage.syncs, 2);
   EXPECT_EQ(fixture.storage.OpenCount(), 0);
@@ -139,7 +139,7 @@ TEST(StorageCheck, OverwritesPartOfTheFileInPlaceAndAppendsToIt) {
     ASSERT_EQ(changed[i], over ? static_cast<std::uint8_t>(~written[i]) : written[i]) << "at " << i;
   }
 
-  // Read back: four blocks, a turn each.
+  // The check reads four blocks, one in each turn.
   const std::size_t readsBefore = fixture.storage.reads.size();
   for (int block = 0; block < 4; ++block) {
     fixture.check.Tick();
@@ -154,7 +154,7 @@ TEST(StorageCheck, HasAsManyFilesOpenAtOnceAsStorageAllows) {
   fixture.check.Begin();
   fixture.RunUntilChanging();
   for (int turn = 0; turn < 2 + 4; ++turn) {
-    fixture.check.Tick();  // Changed, added to, read back.
+    fixture.check.Tick();  // Changes the file, and reads the blocks.
   }
   ASSERT_EQ(fixture.storage.OpenCount(), 0);
   const int most = static_cast<int>(bn::core::Storage::kMaxOpen);
@@ -163,15 +163,15 @@ TEST(StorageCheck, HasAsManyFilesOpenAtOnceAsStorageAllows) {
     EXPECT_EQ(fixture.storage.OpenCount(), open) << "one more a turn";
   }
   const int opensBefore = fixture.storage.opens;
-  fixture.check.Tick();  // Opens the last file it may, requests one more, and closes them all.
+  fixture.check.Tick();  // Opens the last file that storage allows, tries one more, and closes them all.
   EXPECT_EQ(fixture.storage.opens, opensBefore + 1) << "the one too many was not opened";
   EXPECT_EQ(fixture.storage.OpenCount(), 0);
   EXPECT_EQ(fixture.check.CurrentState(), State::kRunning);
 }
 
 TEST(StorageCheck, RemovesWhatItCreatedOneFileATurnAlsoAfterAFailure) {
-  // Runs the check to its end, and returns how many files it removed after it
-  // began to remove everything it created.
+  // Runs the check to its end, and returns how many files it removed in the
+  // turns at the end of the run.
   const auto run = [](CheckFixture& fixture) {
     const auto removals = [&fixture] {
       return std::count_if(fixture.storage.log.begin(), fixture.storage.log.end(),
@@ -188,8 +188,7 @@ TEST(StorageCheck, RemovesWhatItCreatedOneFileATurnAlsoAfterAFailure) {
     }
     return inARow;
   };
-  // The file of blocks, the small file, the seven others that it held open,
-  // and the directory.
+  // The data file, the replaced file, seven other files, and the directory.
   constexpr std::ptrdiff_t kCreated = 10;
 
   CheckFixture passes;
@@ -197,7 +196,8 @@ TEST(StorageCheck, RemovesWhatItCreatedOneFileATurnAlsoAfterAFailure) {
   EXPECT_EQ(passes.check.CurrentState(), State::kPassed);
   EXPECT_EQ(passes.storage.entries.size(), 1U);
 
-  // Storage opens one file too many: the check fails with all of them made.
+  // This storage opens one file too many, so the check fails after it has
+  // created every file.
   CheckFixture fails;
   fails.storage.moreOpen = 1;
   EXPECT_EQ(run(fails), kCreated);
@@ -210,7 +210,8 @@ TEST(StorageCheck, FailsAndEndsWhenItCannotRemoveWhatItCreated) {
   CheckFixture fixture;
   fixture.check.Begin();
   fixture.RunUntilChanging();
-  // Changed, added to, read back, held open together, replaced twice, read.
+  // The check changes the file, reads four blocks, opens many files, replaces
+  // the small file twice, and reads it.
   for (int turn = 0; turn < 2 + 4 + 8 + 2 + 1; ++turn) {
     fixture.check.Tick();
   }
@@ -224,8 +225,8 @@ TEST(StorageCheck, FailsAndEndsWhenItCannotRemoveWhatItCreated) {
 }
 
 TEST(StorageCheck, KeepsTheLoopsPauseBetweenItsTurns) {
-  // So that a run lasts long enough for someone to use the panel and the
-  // buttons while the check uses the card.
+  // The pauses leave time for someone to use the panel and the buttons during
+  // the run.
   CheckFixture fixture;
   fixture.check.Begin();
   while (fixture.check.CurrentState() == State::kRunning) {
@@ -241,7 +242,7 @@ TEST(StorageCheck, CanBeRunAgainButNotWhileItIsRunning) {
   fixture.check.Tick();
   fixture.check.Tick();
   ASSERT_EQ(fixture.storage.writes, 2);
-  fixture.check.Begin();  // Does nothing: the check carries on.
+  fixture.check.Begin();  // The check is running, so this has no effect.
   fixture.check.Tick();
   EXPECT_EQ(fixture.storage.writes, 3);
   const int first = 5 + fixture.RunToTheEnd();
@@ -267,7 +268,7 @@ TEST(StorageCheck, PassesWhenAnEarlierRunLeftFilesBehind) {
 }
 
 TEST(StorageCheck, FailsWhenStorageFailsAndReportsTheStepAndStatus) {
-  // No card.
+  // There is no card.
   {
     CheckFixture fixture;
     fixture.storage.present = false;
@@ -279,7 +280,7 @@ TEST(StorageCheck, FailsWhenStorageFailsAndReportsTheStepAndStatus) {
     EXPECT_EQ(fixture.check.FailedStatus(), StorageStatus::kAbsent);
     EXPECT_EQ(fixture.Recorded(bn::reader::kInstantStorageCheckFailed), (std::vector<std::uint32_t>{101}));
   }
-  // A full card.
+  // The card is full.
   {
     CheckFixture fixture;
     fixture.storage.failWrites = StorageStatus::kNoSpace;
@@ -301,7 +302,7 @@ TEST(StorageCheck, FailsWhenStorageFailsAndReportsTheStepAndStatus) {
     EXPECT_TRUE(failed);
     EXPECT_TRUE(finished);
   }
-  // A sync, a read, a rename that fail.
+  // A sync, a read, or a rename fails.
   {
     CheckFixture fixture;
     fixture.storage.failSyncs = true;
@@ -315,7 +316,7 @@ TEST(StorageCheck, FailsWhenStorageFailsAndReportsTheStepAndStatus) {
     fixture.check.Begin();
     fixture.RunUntilWriting();
     for (int turn = 0; turn < 66; ++turn) {
-      fixture.check.Tick();  // Written, synced, opened again.
+      fixture.check.Tick();  // Writes the blocks, syncs, and reopens the file.
     }
     fixture.storage.failReads = true;
     fixture.RunToTheEnd();
@@ -334,7 +335,7 @@ TEST(StorageCheck, FailsWhenStorageFailsAndReportsTheStepAndStatus) {
 }
 
 TEST(StorageCheck, FailsOnStorageThatBreaksTheRulesForOpenFiles) {
-  // A file that is open to be written can be opened again.
+  // This storage lets the check open a file that is already open for writing.
   {
     CheckFixture fixture;
     fixture.storage.sharesWriters = true;
@@ -347,7 +348,7 @@ TEST(StorageCheck, FailsOnStorageThatBreaksTheRulesForOpenFiles) {
     EXPECT_EQ(fixture.storage.entries.size(), 1u) << "it still cleans up";
     EXPECT_EQ(fixture.Recorded(bn::reader::kInstantStorageCheckFailed), (std::vector<std::uint32_t>{1200}));
   }
-  // One more file can be open than the interface states.
+  // This storage allows one open file more than the interface states.
   {
     CheckFixture fixture;
     fixture.storage.moreOpen = 1;
@@ -359,7 +360,7 @@ TEST(StorageCheck, FailsOnStorageThatBreaksTheRulesForOpenFiles) {
     EXPECT_EQ(fixture.storage.OpenCount(), 0);
     EXPECT_EQ(fixture.storage.entries.size(), 1u);
   }
-  // Fewer can: something else holds one open.
+  // The check can open one file fewer, because another file is open.
   {
     CheckFixture fixture;
     fixture.storage.Put("/other", FakeStorage::Bytes(1, 0x77));
@@ -377,7 +378,7 @@ TEST(StorageCheck, FailsOnStorageThatBreaksTheRulesForOpenFiles) {
 }
 
 TEST(StorageCheck, FailsIfTheFileIsGoneBeforeItIsChangedOrWrongAfterward) {
-  // The file is gone when the check is about to change it.
+  // The file disappears just before the check changes it.
   {
     CheckFixture fixture;
     fixture.check.Begin();
@@ -388,14 +389,15 @@ TEST(StorageCheck, FailsIfTheFileIsGoneBeforeItIsChangedOrWrongAfterward) {
     EXPECT_EQ(fixture.check.FailedStep(), Step::kUpdate);
     EXPECT_EQ(fixture.check.FailedStatus(), StorageStatus::kNotFound);
   }
-  // The block written over is as it was; a block beside it is not; the
-  // block added is wrong; the file is not the length it should be.
+  // The faults are, in order: the overwritten block has its old contents, a
+  // block beside it is different, the appended block is wrong, and the file has
+  // the wrong length.
   for (const int fault : {0, 1, 2, 3}) {
     CheckFixture fixture;
     fixture.check.Begin();
     fixture.RunUntilChanging();
     fixture.check.Tick();
-    fixture.check.Tick();  // Changed and added to.
+    fixture.check.Tick();  // Overwrites one block and appends one.
     FakeStorage::Bytes& data = fixture.storage.entries.at("/biblionaut-check/data.bin").data;
     ASSERT_EQ(data.size(), 65u * 4096u);
     const std::size_t from = StorageCheck::kChangedBlock * StorageCheck::kBlockBytes;
@@ -419,7 +421,8 @@ TEST(StorageCheck, FailsIfTheFileIsGoneBeforeItIsChangedOrWrongAfterward) {
 }
 
 TEST(StorageCheck, FailsIfWhatItReadsBackIsNotWhatItWrote) {
-  // One byte wrong, late in the file: the read from end to end finds it.
+  // One byte late in the file is wrong, and the read from start to end finds
+  // it.
   {
     CheckFixture fixture;
     fixture.check.Begin();
@@ -434,8 +437,8 @@ TEST(StorageCheck, FailsIfWhatItReadsBackIsNotWhatItWrote) {
     EXPECT_EQ(fixture.check.FailedStatus(), StorageStatus::kOk) << "storage answered; the bytes were wrong";
     EXPECT_EQ(fixture.Recorded(bn::reader::kInstantStorageCheckFailed), (std::vector<std::uint32_t>{600}));
   }
-  // Wrong only after the check has read the whole file: the scattered reads go
-  // back over it.
+  // The file changes after the check has read all of it, and the scattered
+  // reads find that.
   {
     CheckFixture fixture;
     fixture.check.Begin();
@@ -449,13 +452,13 @@ TEST(StorageCheck, FailsIfWhatItReadsBackIsNotWhatItWrote) {
     EXPECT_EQ(fixture.check.CurrentState(), State::kFailed);
     EXPECT_EQ(fixture.check.FailedStep(), Step::kReadScattered);
   }
-  // A file shorter than the check wrote.
+  // The file is shorter than the check wrote it.
   {
     CheckFixture fixture;
     fixture.check.Begin();
     fixture.RunUntilWriting();
     for (int turn = 0; turn < 65; ++turn) {
-      fixture.check.Tick();  // Written and synced, not yet opened again.
+      fixture.check.Tick();  // Writes the blocks and syncs. The next turn reopens the file.
     }
     fixture.storage.entries.at("/biblionaut-check/data.bin").data.resize(1000);
     fixture.RunToTheEnd();

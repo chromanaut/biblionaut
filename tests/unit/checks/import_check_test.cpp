@@ -48,8 +48,8 @@
 
 namespace {
 
-// The path of the bundle that the check makes of the EPUB at `epub`, in
-// `folder`: the name the book viewer gives it.
+// Returns the path of the check's bundle for the EPUB at `epub`, in `folder`.
+// The name is the one that the book viewer uses.
 std::string Imported(const std::string& epub, const std::string& folder = "/imported") {
   return folder + "/" + bn::reader::BundleName(epub);
 }
@@ -69,16 +69,15 @@ using bn::test::FakeStorage;
 using Bytes = std::vector<std::uint8_t>;
 using State = ImportCheck::State;
 
-// Storage that passes everything on to another, and that a test can set to
-// report each write as done while it writes nothing: a card that loses what it
-// was last given.
+// Forwards every call to another storage. If `forgets` is set, it reports that
+// writes succeeded but writes nothing, like a card that loses its last writes.
 class ForgetfulStorage final : public bn::core::Storage {
  public:
   explicit ForgetfulStorage(FakeStorage& storage) noexcept : storage_(storage) {}
 
   bool forgets = false;
-  // It also spoils whatever the code writes between these offsets of any
-  // file, whenever that happens: it writes something else there instead.
+  // A write to any file that overlaps the range between these offsets stores
+  // wrong bytes.
   std::uint32_t spoilsFrom = 0;
   std::uint32_t spoilsTo = 0;
 
@@ -136,7 +135,8 @@ class ForgetfulStorage final : public bn::core::Storage {
 
 bool StartsWith(const std::string& text, const std::string& start) { return text.rfind(start, 0) == 0; }
 
-// The number that follows `before` in `line`; 0 if `before` is not in it.
+// Returns the number that follows `before` in `line`, or 0 if `line` does not
+// contain `before`.
 unsigned long NumberAfter(const std::string& line, const std::string& before) {
   const std::size_t at = line.find(before);
   return at == std::string::npos ? 0 : std::strtoul(line.c_str() + at + before.size(), nullptr, 10);
@@ -152,28 +152,29 @@ std::string Hex8(std::uint32_t value) {
 
 struct ByHand {
   std::vector<BundleChapter> records;
-  std::size_t parserBytes = 0;  // The most memory the parser used while importing.
+  std::size_t parserBytes = 0;  // The most memory that the parser used while importing.
   std::size_t rulesBytes = 0;
-  std::uint32_t rulesLeftOut = 0;    // Rules that a chapter can use and the table had no room for.
+  std::uint32_t rulesLeftOut = 0;    // Rules that a chapter can use but that did not fit in the table.
   std::uint32_t rulesChosen = 0;     // Chapters for which the table held only the rules that they can use.
-  std::uint64_t leftOut = 0;         // The total that the chapters' records report as left out.
-  bn::epub::Bundle::Place contents;  // Where the table of contents is in the bundle.
-  std::size_t steps = 0;             // Of the importer, over every chapter.
+  std::uint64_t leftOut = 0;         // The sum of what the chapters' records report as left out.
+  bn::epub::Bundle::Place contents;  // The place of the table of contents in the bundle.
+  std::size_t steps = 0;             // The importer's steps for all chapters.
   std::size_t dropped = 0;           // Blocks that begin with a drop cap.
   // Pictures written: all of them, those that the book lacks, and those that
-  // stand by themselves.
+  // are not in a line of text.
   std::size_t pictures = 0;
   std::size_t picturesUnknown = 0;
   std::size_t picturesAlone = 0;
-  // Each of the book's pictures, by its number: the kind BundlePictures
-  // opened it as, or -1 where it opened none; and one past the last.
+  // For each of the book's pictures, by number, the kind that BundlePictures
+  // opened, or -1 if it opened none. The last entry is for a number past the
+  // last picture.
   std::vector<int> opened;
   std::uint32_t recordsChecksum = 0;
-  std::uint32_t restChecksum = 0;  // Of the bundle after its header page.
+  std::uint32_t restChecksum = 0;  // The checksum of the bundle after its first page.
 };
 
 // Makes the bundle of the book at `book` at `bundlePath`, and imports every
-// chapter of it, driving the maker and the importer directly.
+// chapter of it, without the check.
 ByHand ImportByHand(FakeStorage& storage, const std::string& book, const std::string& bundlePath) {
   using bn::epub::ImportStatus;
   ByHand result;
@@ -223,7 +224,8 @@ ByHand ImportByHand(FakeStorage& storage, const std::string& book, const std::st
       result.opened.push_back(source == nullptr ? -1 : int{std::to_underlying(kind)});
     }
   }
-  // A separate parser for importing, as the tool that imports has.
+  // Like `bn-bundle import`, this function uses a separate parser for the
+  // import.
   std::vector<std::uint8_t> xmlMemory(kBudgetWithoutPsram.xmlBytes);
   bn::epub::XmlParser xml(xmlMemory);
   std::vector<std::uint8_t> rulesMemory(kBudgetWithoutPsram.rulesBytes);
@@ -283,12 +285,12 @@ ByHand ImportByHand(FakeStorage& storage, const std::string& book, const std::st
   return result;
 }
 
-// ---- The check, run by a test ----
+// ---- The check ----
 
-// The trace has room for every record that a test's books make, the importer's
-// steps among them.
+// The trace has room for every record of a run, including those of the
+// importer's steps.
 struct CheckFixture : bn::test::CheckFixture<ImportCheck, 1024> {
-  // Makes the check again, so that it puts its bundles in `folder`.
+  // Makes the check again with `folder` as its folder.
   void MakeCheck(std::string_view folder) { check = std::make_unique<ImportCheck>(storage, clock, stream, folder); }
 
   int LinesWith(const std::string& part) const {
@@ -300,7 +302,7 @@ struct CheckFixture : bn::test::CheckFixture<ImportCheck, 1024> {
   }
 };
 
-// A folder for the bundles a test makes by hand.
+// Makes a folder for the bundles that a test makes without the check.
 void MakeByHandFolder(FakeStorage& storage) { storage.Put("/by-hand/.keep", {}); }
 
 // ---- Tests ----
@@ -356,12 +358,12 @@ TEST(ImportCheck, MakesABundleOfABookImportsEveryChapterAndLogsTheFigures) {
   EXPECT_EQ(fixture.storage.OpenCount(), 0);
   EXPECT_EQ(fixture.storage.ListedCount(), 0);
 
-  // The bundle matches, byte for byte and header page included, the one that
-  // the maker and the importer make when a test drives them.
+  // The bundle has the same bytes as the bundle made without the check,
+  // including the first page.
   ASSERT_TRUE(fixture.storage.Has(Imported("/books/a.epub")));
   EXPECT_EQ(fixture.storage.Contents(Imported("/books/a.epub")), fixture.storage.Contents("/by-hand/a.bundle"));
 
-  // One of each way a document ends.
+  // The book has one document for each way in which a document can end.
   const ImportCheck::Figures& book = fixture.check->LastBook();
   EXPECT_EQ(book.documents, 5U);
   EXPECT_EQ(book.pictures, 2U);
@@ -385,14 +387,13 @@ TEST(ImportCheck, MakesABundleOfABookImportsEveryChapterAndLogsTheFigures) {
   EXPECT_GT(book.blocks, 8U);
   EXPECT_EQ(book.dropped, byHand.dropped);
   EXPECT_EQ(book.dropped, 1U);
-  // The importer left an id too long to keep out of the notes, and counted it.
+  // The importer omitted an id that is too long, and counted it.
   EXPECT_EQ(book.leftOut, byHand.leftOut);
   EXPECT_GT(book.leftOut, 0U);
   EXPECT_EQ(book.steps, byHand.steps);
   EXPECT_EQ(book.bundleBytes, fixture.storage.Contents(Imported("/books/a.epub")).size());
   EXPECT_EQ(book.recordsChecksum, byHand.recordsChecksum);
   EXPECT_EQ(book.bundleChecksum, byHand.restChecksum);
-  // How much the import used of the memory it is given.
   EXPECT_EQ(book.parserBytes, byHand.parserBytes);
   EXPECT_EQ(book.rulesBytes, byHand.rulesBytes);
   EXPECT_GT(book.rulesBytes, 0U);
@@ -401,8 +402,7 @@ TEST(ImportCheck, MakesABundleOfABookImportsEveryChapterAndLogsTheFigures) {
   EXPECT_GT(book.packageBytes, 0U);
   EXPECT_LE(book.packageBytes, kBudgetWithoutPsram.packageBytes);
 
-  // What the check logs, in the words that `bn-bundle figures` uses for a
-  // bundle.
+  // The lines use the words of `bn-bundle figures`.
   const std::vector<std::string> lines = fixture.Lines();
   ASSERT_GT(lines.size(), 20U);
   EXPECT_EQ(lines[0],
@@ -437,8 +437,8 @@ TEST(ImportCheck, MakesABundleOfABookImportsEveryChapterAndLogsTheFigures) {
             "book 1: chapters: 2 whole, 1 cut short, 1 refused, 1 no document; " + std::to_string(blocks) +
                 " blocks, " + std::to_string(characters) + " characters, " + std::to_string(byHand.leftOut) +
                 " left out; segments of " + std::to_string(segmentBytes) + " bytes.");
-  // The book shows a picture in a line, one that stands by itself, and one that
-  // the book lacks.
+  // The book shows a picture in a line of text, a picture that stands alone,
+  // and a picture that it lacks.
   EXPECT_EQ(byHand.pictures, 3U);
   EXPECT_EQ(byHand.picturesUnknown, 1U);
   EXPECT_EQ(byHand.picturesAlone, 1U);
@@ -459,12 +459,11 @@ TEST(ImportCheck, MakesABundleOfABookImportsEveryChapterAndLogsTheFigures) {
   EXPECT_EQ(lines[lines.size() - 2], "import check: passed.");
   EXPECT_TRUE(StartsWith(lines.back(), "import check: the longest step: ")) << lines.back();
 
-  // A span for the book and one for the run, each recording that it passed.
   EXPECT_EQ(fixture.Recorded(bn::reader::kSpanImportCheckBook), std::vector<std::uint32_t>({1}));
 }
 
 TEST(BundlePictures, OpensEachPictureByTheNumberTheBundleRecords) {
-  // The book's pictures: a drawing, a PNG, and one that the manifest lists and
+  // The book has a drawing, a PNG, and a picture that the manifest lists but
   // the ZIP file lacks.
   CheckFixture fixture;
   std::vector<bn::test::BookFile> files = BookOfEveryKind();
@@ -490,7 +489,7 @@ TEST(ImportCheck, WritesABundleThatBundleAndSegmentReaderCanRead) {
   fixture.RunToTheEnd();
   ASSERT_EQ(fixture.check->CurrentState(), State::kPassed) << fixture.AllLines();
 
-  // The chapter of notes, read back with a SegmentReader.
+  // Read the chapter of notes back with a SegmentReader.
   alignas(4) std::array<std::uint8_t, 4096> fileBuffer{};
   alignas(4) std::array<std::uint8_t, 4096> page{};
   alignas(4) std::array<std::uint8_t, 4096> readerPage{};
@@ -513,9 +512,8 @@ TEST(ImportCheck, WritesABundleThatBundleAndSegmentReaderCanRead) {
 }
 
 TEST(ImportCheck, LogsTheCharactersABooksChaptersUseAndWhichOfThemNoFaceOfTheFontsHas) {
-  // The characters of the bundle's imported chapters, which this reads from
-  // their pages of characters; and, of those that a page draws, the ones that
-  // are a small letter or a space, which the image below has.
+  // Returns the characters of the imported chapters, from their pages of
+  // characters, and the number of rows.
   const auto charactersOf = [](FakeStorage& storage) {
     alignas(4) std::array<std::uint8_t, 4096> fileBuffer{};
     alignas(4) std::array<std::uint8_t, 4096> page{};
@@ -546,7 +544,7 @@ TEST(ImportCheck, LogsTheCharactersABooksChaptersUseAndWhichOfThemNoFaceOfTheFon
     return std::make_pair(all, set.Rows());
   };
 
-  // With no fonts image: how many, and in how many rows.
+  // Without a fonts image, the line has only the characters and the rows.
   CheckFixture plain;
   plain.storage.Put("/books/a.epub", Epub(BookOfEveryKind()));
   plain.check->Begin();
@@ -558,7 +556,7 @@ TEST(ImportCheck, LogsTheCharactersABooksChaptersUseAndWhichOfThemNoFaceOfTheFon
   EXPECT_EQ(plain.LineWith(": characters: "),
             "book 1: characters: " + std::to_string(characters.size()) + inRows + ".");
 
-  // With an image whose one face has a space and the small letters.
+  // The only face of this image has a space and the small letters.
   bn::test::ImageFace face = bn::test::EmptyFace(0, 0);
   face.glyphs[' '] = bn::test::Blank(20);
   for (std::uint32_t letter = 'a'; letter <= 'z'; ++letter) {
@@ -610,8 +608,8 @@ TEST(ImportCheck, NamesABundleAfterItsBooksPathAndSkipsWhatIsNotABook) {
   EXPECT_EQ(fixture.check->Totals().documents, 10U);
   EXPECT_TRUE(StartsWith(fixture.LineWith("import check: 2 books, "), "import check: 2 books, 10 documents: "))
       << fixture.AllLines();
-  // The two are the same book: their totals are twice one book's figures, and
-  // the most that either used of anything is what one book used.
+  // Both files hold the same book, so the sums are twice one book's figures,
+  // and the most memory is that of one book.
   const ImportCheck::Figures& totals = fixture.check->Totals();
   const ImportCheck::Figures& one = fixture.check->LastBook();
   EXPECT_EQ(totals.pictures, 2 * one.pictures);
@@ -715,15 +713,16 @@ TEST(ImportCheck, MakesItsBundlesInTheFolderItIsGiven) {
       "import check: builds a bundle in /.biblionaut/bundles of every EPUB under /books and imports every chapter; "))
       << fixture.Lines()[0];
 
-  // The check uses a folder that already exists as it is, and leaves alone
-  // whatever else the folder holds.
+  // The check uses a folder that exists, and does not change the other files in
+  // it.
   fixture.storage.Put(std::string(bn::reader::kBundleFolder) + "/other.bundle", {'o'});
   fixture.check->Begin();
   fixture.RunToTheEnd();
   ASSERT_EQ(fixture.check->CurrentState(), State::kPassed) << fixture.AllLines();
   EXPECT_EQ(fixture.storage.Contents(std::string(bn::reader::kBundleFolder) + "/other.bundle"), Bytes({'o'}));
 
-  // Given no folder, or one with too long a name, the check uses its own.
+  // If the folder's name is empty or too long, the check uses its default
+  // folder.
   fixture.MakeCheck({});
   EXPECT_EQ(fixture.check->Folder(), ImportCheck::kFolder);
   fixture.MakeCheck(std::string(ImportCheck::kMostFolder + 1, 'f'));
@@ -736,7 +735,7 @@ TEST(ImportCheck, MakesItsBundlesInTheFolderItIsGiven) {
 TEST(ImportCheck, FailsWhenItCannotMakeItsFolder) {
   CheckFixture fixture;
   fixture.storage.Put("/books/a.epub", Epub(BookOfEveryKind()));
-  // A file is where the folder should be.
+  // A file has the folder's name.
   fixture.storage.Put("/imported", {'x'});
   fixture.check->Begin();
   fixture.RunToTheEnd();
@@ -745,7 +744,7 @@ TEST(ImportCheck, FailsWhenItCannotMakeItsFolder) {
             "import check: FAILED. There is a file where the folder for the bundles should be: exists.");
   EXPECT_EQ(fixture.check->Books(), 0U);
 
-  // The check cannot make a folder inside a file.
+  // The check cannot create a folder inside a file.
   CheckFixture other;
   other.storage.Put("/books/a.epub", Epub(BookOfEveryKind()));
   other.storage.Put("/no", {'x'});
@@ -760,10 +759,10 @@ TEST(ImportCheck, FailsWhenItCannotMakeItsFolder) {
 TEST(ImportCheck, ReportsWhichBookItCannotImportMakesNoBundleForItAndGoesOn) {
   CheckFixture fixture;
   fixture.storage.Put("/books/a.epub", Bytes(3000, 'x'));
-  // A ZIP file with no package in it.
+  // This ZIP file has no package.
   fixture.storage.Put("/books/b.epub", Epub({{"mimetype", "application/epub+zip"}}));
   fixture.storage.Put("/books/c.epub", Epub(BookOfEveryKind()));
-  // The check must not remove what was there before for a book that fails.
+  // A bundle from an earlier run must stay if the check cannot open its book.
   fixture.storage.Put(Imported("/books/a.epub"), {'o', 'l', 'd'});
   fixture.check->Begin();
   fixture.RunToTheEnd();
@@ -775,7 +774,7 @@ TEST(ImportCheck, ReportsWhichBookItCannotImportMakesNoBundleForItAndGoesOn) {
   EXPECT_EQ(fixture.storage.Contents(Imported("/books/a.epub")), Bytes({'o', 'l', 'd'}));
   EXPECT_FALSE(fixture.storage.Has(Imported("/books/b.epub")));
   ASSERT_TRUE(fixture.storage.Has(Imported("/books/c.epub")));
-  // Only the book that the check imported counts in the totals.
+  // Only the imported book counts in the totals.
   EXPECT_EQ(fixture.check->Totals().documents, 5U);
   EXPECT_EQ(fixture.LineWith("import check: FAILED: "),
             "import check: FAILED: 2 of 3 books failed: the check could not import each, or could not read its bundle "
@@ -788,9 +787,8 @@ TEST(ImportCheck, ReportsWhichBookItCannotImportMakesNoBundleForItAndGoesOn) {
 }
 
 TEST(ImportCheck, ImportsWithPsramABookThatIsTooBigWithoutIt) {
-  // A book whose manifest lists so many files that its package needs more
-  // memory than the importer of a device without PSRAM has for the package
-  // reader.
+  // The book's manifest lists so many files that its package needs more memory
+  // than the package reader has on a device without PSRAM.
   std::vector<bn::test::BookFile> files = BookOfEveryKind();
   std::string items;
   for (int file = 0; file < 3300; ++file) {
@@ -838,7 +836,8 @@ TEST(ImportCheck, NamesTheBundleOfABookWithALongNameWithinWhatACardAccepts) {
   EXPECT_TRUE(fixture.storage.Has(Imported(epub)));
 }
 TEST(ImportCheck, ImportsEachBookWithItsOwnSheets) {
-  // Two books whose sheets have the same name and different contents.
+  // The style sheets of the two books have the same name and different
+  // contents.
   CheckFixture fixture;
   fixture.storage.Put("/books/a.epub",
                       Epub(BookOfEveryKind(4, "Another",
@@ -855,15 +854,14 @@ TEST(ImportCheck, ImportsEachBookWithItsOwnSheets) {
   ASSERT_EQ(fixture.check->CurrentState(), State::kPassed) << fixture.AllLines();
   EXPECT_EQ(fixture.storage.Contents(Imported("/books/a.epub")), fixture.storage.Contents("/by-hand/a.bundle"));
   EXPECT_EQ(fixture.storage.Contents(Imported("/books/b.epub")), fixture.storage.Contents("/by-hand/b.bundle"));
-  // The most that either book used of the table of rules is the larger book's
-  // figure.
+  // The total is the figure of the book that used more.
   EXPECT_EQ(fixture.check->Totals().rulesBytes, std::max(first.rulesBytes, second.rulesBytes));
   EXPECT_EQ(fixture.check->Totals().dropped, first.dropped + second.dropped);
   EXPECT_EQ(fixture.check->Totals().leftOut, first.leftOut + second.leftOut);
 }
 
-// A book with one document, which holds `contents` and is compressed by the
-// ZIP format's `method`, as the ZIP file's directory has it.
+// Returns a book with one document, `contents`. `method` is the document's
+// compression method in the ZIP directory.
 Bytes BookOfOne(const std::string& contents, std::uint8_t method) {
   bn::test::ZipBuilder builder;
   const auto add = [&builder](const std::string& name, const std::string& text) {
@@ -882,9 +880,9 @@ Bytes BookOfOne(const std::string& contents, std::uint8_t method) {
 }
 
 TEST(ImportCheck, CountsTheParsersMemoryOnlyForADocumentThatItCouldOpen) {
-  // The ZIP reader does not know the method (bzip2) of the only document. The
-  // importer's one parser has read the package by then, and what it used for
-  // the package is not what a chapter used.
+  // The ZIP reader does not know the compression method of the only document
+  // (bzip2). The parser has already read the package, and the check must not
+  // count the memory for the package as a chapter's.
   const Bytes book = BookOfOne(bn::test::BookDocument("<p>Not read.</p>"), 12);
   CheckFixture fixture;
   fixture.storage.Put("/books/a.epub", book);
@@ -902,7 +900,7 @@ TEST(ImportCheck, CountsTheParsersMemoryOnlyForADocumentThatItCouldOpen) {
 }
 
 TEST(ImportCheck, CountsTheParsersMemoryForADocumentThatIsRefusedAfterItWasOpened) {
-  // The parser reads this document, and finds no XML there.
+  // The parser reads this document, which is not XML.
   CheckFixture fixture;
   fixture.storage.Put("/books/a.epub", BookOfOne("Not a document at all.", 8));
   MakeByHandFolder(fixture.storage);
@@ -917,8 +915,8 @@ TEST(ImportCheck, CountsTheParsersMemoryForADocumentThatIsRefusedAfterItWasOpene
 }
 
 TEST(ImportCheck, ReportsHowManyRulesDidNotFitInTheTableOfRules) {
-  // 4,000 rules for classes that the book does not use, and 2,000 for one of its
-  // elements, which every chapter can use.
+  // 4,000 rules are for classes that the book does not use. 2,000 are for one
+  // of its elements, so every chapter can use them.
   std::ostringstream made;
   for (int rule = 0; rule < 2000; ++rule) {
     made << ".c" << rule << " { width: 1px } .d" << rule << " { width: 2px }\np { margin-left: " << rule % 40
@@ -956,9 +954,9 @@ TEST(ImportCheck, ReportsHowManyRulesDidNotFitInTheTableOfRules) {
 }
 
 TEST(ImportCheck, ReportsWhatIsAmissWithABookWhoseBundleItStillMakes) {
-  // A table of contents that goes wrong partway through: the bundle keeps the
-  // entries before that point, and records that its contents are not the whole
-  // of the book's.
+  // The table of contents has an error partway through. The bundle keeps the
+  // entries before the error, and records that its table of contents is
+  // incomplete.
   std::vector<bn::test::BookFile> files = BookOfEveryKind();
   for (bn::test::BookFile& file : files) {
     if (file.name == "OPS/toc.ncx") {
@@ -984,7 +982,6 @@ TEST(ImportCheck, ReportsWhatIsAmissWithABookWhoseBundleItStillMakes) {
   ASSERT_GT(line.size(), ending.size());
   EXPECT_EQ(line.substr(line.size() - ending.size()), ending) << line;
 
-  // And for a book with nothing amiss, the check logs nothing about that.
   CheckFixture sound;
   sound.storage.Put("/books/a.epub", Epub(BookOfEveryKind()));
   sound.check->Begin();
@@ -997,7 +994,7 @@ TEST(ImportCheck, FailsARunWhoseListingStopsEvenIfItHasImportedBooks) {
   CheckFixture fixture;
   fixture.storage.Put("/books/a.epub", Epub(BookOfEveryKind()));
   fixture.storage.Put("/books/b.epub", Epub(BookOfEveryKind()));
-  // The listing returns one book, and then the card stops listing.
+  // The listing fails after it has returned one book.
   fixture.storage.failListingAfter = 1;
   fixture.check->Begin();
   fixture.RunToTheEnd();
@@ -1015,7 +1012,6 @@ TEST(ImportCheck, LooksInBooksAgainOnARunAfterOneThatLookedInTheTopDirectory) {
   fixture.RunToTheEnd();
   ASSERT_EQ(fixture.check->CurrentState(), State::kPassed) << fixture.AllLines();
   ASSERT_TRUE(fixture.storage.Has(Imported("/x.epub")));
-  // The card now has a books folder, and the next run uses it.
   fixture.storage.Put("/books/a.epub", Epub(BookOfEveryKind()));
   fixture.check->Begin();
   fixture.RunToTheEnd();
@@ -1026,18 +1022,16 @@ TEST(ImportCheck, LooksInBooksAgainOnARunAfterOneThatLookedInTheTopDirectory) {
 }
 
 TEST(ImportCheck, CountsAChaptersCommitInTheChaptersCost) {
-  // With this clock, every request to the card takes a millisecond: a write
-  // takes one, and so does a sync.
+  // With this clock, each write and each sync takes a millisecond.
   CheckFixture fixture;
   fixture.clock.step = 1000;
   fixture.storage.Put("/books/a.epub", Epub(BookOfEveryKind()));
   fixture.check->Begin();
   fixture.RunToTheEnd();
   ASSERT_EQ(fixture.check->CurrentState(), State::kPassed) << fixture.AllLines();
-  // During importing, the only writes come from importing a chapter or
-  // committing it. So the card's time that the chapters' lines report, added
-  // up, is no less than the time of every write and sync of importing, and no
-  // more than all the card's time in importing.
+  // Only a chapter's import or commit writes to the card during this part. The
+  // sum of the card's times on the chapters' lines is therefore at least the
+  // time of the part's writes and syncs. It is at most all of the card's time.
   unsigned long cardOfChapters = 0;
   unsigned long tookOfChapters = 0;
   int chapters = 0;
@@ -1060,12 +1054,11 @@ TEST(ImportCheck, CountsAChaptersCommitInTheChaptersCost) {
 }
 
 TEST(ImportCheck, FailsABookWhoseTableDoesNotReadBackAsItWasWritten) {
-  // A book with a long table of contents, which here fills several pages. The
-  // card spoils the last page that holds nothing else: the page after it can
-  // hold the start of the table of paths, which the importer checks before it
-  // imports a chapter. So the bundle opens, the check imports every chapter,
-  // and the table of contents does not match what the bundle's first page
-  // records.
+  // The book's table of contents fills several pages. The card spoils the last
+  // page that contains only that table. The next page can contain the start of
+  // the table of paths, which the importer checks before it imports a chapter.
+  // So the bundle opens and the check imports every chapter, but the table of
+  // contents does not match its checksum in the first page.
   std::vector<bn::test::BookFile> files = BookOfEveryKind();
   std::string ncx = "<?xml version=\"1.0\"?>\n<ncx xmlns=\"http://www.daisy.org/z3986/2005/ncx/\"><navMap>\n";
   for (int entry = 0; entry < 400; ++entry) {
@@ -1098,7 +1091,7 @@ TEST(ImportCheck, FailsABookWhoseTableDoesNotReadBackAsItWasWritten) {
   EXPECT_EQ(fixture.LinesWith("book 1: chapter "), 5) << "the check imported every chapter first";
   EXPECT_FALSE(fixture.storage.Has(Imported("/books/a.epub")));
 
-  // With a card that writes what it is given, the same book passes.
+  // The same book passes if the card writes the right bytes.
   forgetful.spoilsTo = 0;
   fixture.check->Begin();
   fixture.RunToTheEnd();
@@ -1117,7 +1110,7 @@ TEST(ImportCheck, FailsABookWhoseBundleCannotBeWrittenAndRemovesWhatItMade) {
   EXPECT_FALSE(fixture.storage.Has(Imported("/books/a.epub")));
   EXPECT_EQ(fixture.storage.OpenCount(), 0);
 
-  // The card accepts writes again: Power runs the check afresh, and it passes.
+  // The next run passes if the card accepts writes again.
   fixture.storage.failWrites = StorageStatus::kOk;
   fixture.check->Begin();
   fixture.RunToTheEnd();
@@ -1126,7 +1119,7 @@ TEST(ImportCheck, FailsABookWhoseBundleCannotBeWrittenAndRemovesWhatItMade) {
 }
 
 TEST(ImportCheck, FailsABookWhoseChapterCannotBeWritten) {
-  // Writes fail once the check has logged the first chapter.
+  // Writes fail after the check has logged chapter 3.
   CheckFixture fixture;
   fixture.storage.Put("/books/a.epub", Epub(BookOfEveryKind(60)));
   fixture.check->Begin();
@@ -1145,8 +1138,8 @@ TEST(ImportCheck, FailsABookWhoseChapterCannotBeWritten) {
 }
 
 TEST(ImportCheck, FailsABookWhoseBundleDoesNotReadBackAsItWasCommitted) {
-  // The card reports that it has written the last chapter, but has not: the
-  // bundle opens, and the chapter is not imported.
+  // The card reports that it wrote the last chapter but did not write it, so
+  // the bundle opens without that chapter.
   CheckFixture fixture;
   ForgetfulStorage forgetful(fixture.storage);
   fixture.storage.Put("/books/a.epub", Epub(BookOfEveryKind()));
@@ -1168,10 +1161,10 @@ TEST(ImportCheck, FailsABookWhoseBundleDoesNotReadBackAsItWasCommitted) {
 }
 
 TEST(ImportCheck, EndsWithItsFilesClosedWhereverTheCardStopsRespondingAndPassesOnceItAnswers) {
-  // Count how many turns a whole run takes; then make the card fail after each
-  // of several numbers of turns. A run whose card fails after the check has
-  // finished with it passes, so the test requires only that many runs fail.
-  // With this clock a turn holds a few steps and no more.
+  // The test counts the turns of a whole run, and then makes the card fail
+  // after different numbers of turns. A run can pass if the card fails after
+  // the check's last access, so the test requires only that many runs fail.
+  // With this clock, a turn has only a few steps.
   constexpr std::uint64_t kClockStep = 2000;
   int whole = 0;
   {
@@ -1206,7 +1199,7 @@ TEST(ImportCheck, EndsWithItsFilesClosedWhereverTheCardStopsRespondingAndPassesO
     EXPECT_NE(fixture.check->CurrentState(), State::kRunning) << "after " << after;
     EXPECT_EQ(fixture.storage.OpenCount(), 0) << "after " << after;
     EXPECT_EQ(fixture.storage.ListedCount(), 0) << "after " << after;
-    // And once the card answers again, a run from the start passes.
+    // The next run passes if the card works again.
     fixture.storage.failReads = false;
     fixture.storage.failWrites = StorageStatus::kOk;
     fixture.storage.failSyncs = false;
@@ -1221,7 +1214,7 @@ TEST(ImportCheck, EndsWithItsFilesClosedWhereverTheCardStopsRespondingAndPassesO
 
 TEST(ImportCheck, ClosesItsFilesAndDirectoriesWhenDestroyedPartway) {
   CheckFixture fixture;
-  fixture.clock.step = 5'000;  // A step or two per turn.
+  fixture.clock.step = 5'000;  // A step or two in each turn.
   fixture.storage.Put("/books/a.epub", Epub(BookOfEveryKind(30)));
   fixture.check->Begin();
   while (fixture.storage.OpenCount() == 0 && fixture.check->CurrentState() == State::kRunning) {
@@ -1245,10 +1238,10 @@ TEST(ImportCheck, StopsATurnOnceItHasWorkedASliceAndLogsNoMoreThanTheSerialLineH
   EXPECT_GT(turns.count, 40);
   EXPECT_GT(turns.withoutAPause, 5) << "a turn that used up its slice needs no pause after it";
   EXPECT_FALSE(fixture.check->WorkWaiting());
-  // A turn runs past its slice by no more than the step it was in, plus the
-  // clock's reads on either side of that step.
+  // A turn exceeds its time by at most its last step and the reads of the clock
+  // around that step.
   EXPECT_LE(turns.longestUs, ImportCheck::kSliceUs + fixture.check->LongestStepUs() + (3 * fixture.clock.step));
-  // The device's serial line has 2,048 bytes for what waits to go out.
+  // The device's serial line can hold 2,048 bytes that it has not sent yet.
   EXPECT_LT(turns.mostBytesBeforeAPause, 1600U);
   EXPECT_GT(fixture.Lines().size(), 40U);
   EXPECT_GT(fixture.check->LongestStepUs(), 0U);
@@ -1263,9 +1256,8 @@ TEST(ImportCheck, CountsEachPartsCostAndRequestsToTheCard) {
   fixture.RunToTheEnd();
   ASSERT_EQ(fixture.check->CurrentState(), State::kPassed) << fixture.AllLines();
   const ImportCheck::Figures& book = fixture.check->LastBook();
-  // Opening reads and does not write; making and importing write; reading back
-  // only reads, and reads the whole bundle except its first page, along with
-  // the tables and the records before that.
+  // The check reads back the whole bundle except the first page, after the
+  // tables and the records.
   EXPECT_GT(book.open.reads, 0U);
   EXPECT_EQ(book.open.writes, 0U);
   EXPECT_GT(book.make.writes, 0U);
@@ -1277,8 +1269,8 @@ TEST(ImportCheck, CountsEachPartsCostAndRequestsToTheCard) {
   EXPECT_EQ(book.readBack.writes, 0U);
   EXPECT_EQ(book.readBack.syncs, 0U);
   EXPECT_GE(book.readBack.readBytes, book.bundleBytes - bn::epub::kBundlePageBytes);
-  // Every write and sync of the run is in the making or the importing,
-  // and every read in one part or another.
+  // Only making and importing write or sync, and every read counts toward one
+  // of the parts.
   EXPECT_EQ(book.make.writes + book.import.writes, static_cast<std::uint32_t>(fixture.storage.writes));
   EXPECT_EQ(book.make.syncs + book.import.syncs, static_cast<std::uint32_t>(fixture.storage.syncs));
   EXPECT_EQ(book.open.reads + book.make.reads + book.import.reads + book.readBack.reads,
@@ -1292,8 +1284,6 @@ TEST(ImportCheck, CountsEachPartsCostAndRequestsToTheCard) {
   EXPECT_LT(book.make.writeBytes + book.import.writeBytes, 3U * written);
   EXPECT_GT(book.open.readBytes, 0U);
   EXPECT_GT(book.import.readBytes, 0U);
-  // The card took some of each part's time, for each kind of request it handled
-  // in that part.
   EXPECT_GT(book.open.readUs, 0U);
   EXPECT_GT(book.make.writeUs, 0U);
   EXPECT_GT(book.make.syncUs, 0U);
@@ -1302,20 +1292,18 @@ TEST(ImportCheck, CountsEachPartsCostAndRequestsToTheCard) {
   EXPECT_GT(book.import.syncUs, 0U);
   EXPECT_GT(book.readBack.readUs, 0U);
   EXPECT_EQ(book.open.writeUs + book.open.syncUs + book.readBack.writeUs + book.readBack.syncUs, 0U);
-  // The clock advances by its step each time code reads it, and the code that
-  // passes a write on reads it twice: so a write takes one step, and so does a
-  // sync.
+  // The clock advances one step at each read, and the storage meter reads it
+  // before and after each write and each sync.
   EXPECT_EQ(book.import.writeUs, book.import.writes * fixture.clock.step);
   EXPECT_EQ(book.import.syncUs, book.import.syncs * fixture.clock.step);
   EXPECT_EQ(book.make.writeUs, book.make.writes * fixture.clock.step);
-  // The card's time is within each part's, and the parts within the run's.
+  // The card's time is at most the time of its part, and the parts together
+  // take at most the time of the run.
   for (const ImportCheck::Cost* cost : {&book.open, &book.make, &book.import, &book.readBack}) {
     EXPECT_GT(cost->us, 0U);
     EXPECT_LE(cost->readUs + cost->writeUs + cost->syncUs, cost->us);
   }
   EXPECT_LE(book.open.us + book.make.us + book.import.us + book.readBack.us, fixture.clock.now - began);
-  // The longest chapter is the long one, and the longest step of the
-  // importer is no longer than a chapter.
   EXPECT_EQ(book.longestChapter, 4U);
   EXPECT_GT(book.longestChapterUs, 0U);
   EXPECT_GT(book.longestStepUs, 0U);
@@ -1323,7 +1311,6 @@ TEST(ImportCheck, CountsEachPartsCostAndRequestsToTheCard) {
   EXPECT_LE(book.longestChapterUs, book.import.us);
   EXPECT_TRUE(StartsWith(fixture.LineWith("the slowest chapter, "), "book 1: the slowest chapter, 4, took "))
       << fixture.AllLines();
-  // The totals for all the books are this one book's figures.
   const ImportCheck::Figures& totals = fixture.check->Totals();
   EXPECT_EQ(totals.import.writes, book.import.writes);
   EXPECT_EQ(totals.import.us, book.import.us);
@@ -1348,7 +1335,7 @@ TEST(ImportCheck, MakesTheSameBundleAgainAndIgnoresBeginWhileItRuns) {
   }
   ASSERT_EQ(fixture.check->CurrentState(), State::kRunning);
   const std::size_t linesSoFar = fixture.Lines().size();
-  fixture.check->Begin();  // Does nothing: the check is running.
+  fixture.check->Begin();  // The check is running, so this has no effect.
   EXPECT_EQ(fixture.Lines().size(), linesSoFar);
   fixture.RunToTheEnd();
   ASSERT_EQ(fixture.check->CurrentState(), State::kPassed) << fixture.AllLines();
@@ -1356,7 +1343,7 @@ TEST(ImportCheck, MakesTheSameBundleAgainAndIgnoresBeginWhileItRuns) {
   const Bytes first = fixture.storage.Contents(Imported("/books/a.epub"));
   const ImportCheck::Figures once = fixture.check->LastBook();
 
-  // Power: the check runs in full again, and makes the bundle from nothing.
+  // The second run makes the bundle again from the start.
   fixture.check->Begin();
   EXPECT_EQ(fixture.check->CurrentState(), State::kRunning);
   EXPECT_EQ(fixture.check->Books(), 0U);

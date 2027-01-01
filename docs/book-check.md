@@ -1,41 +1,64 @@
 # Reading the books on a card
 
-A firmware built with `-DBN_BOOK_CHECK=ON` reads every book on the SD card from end to end, once at start and again at each press of the Power button after a run has ended.
-(On the desktop, set `BN_BOOK_CHECK`, and set `BN_STORAGE` to the folder that stands for the card.)
+The book check reads every book on the SD card from end to end.
 It shows whether a device reads books correctly, and how fast.
-It writes nothing to the card.
+The [desktop tools](#the-desktop-tools-that-match-it) run the same code on the same books, but only a device shows:
 
-It reads every book that [the walk over the books](book-walk.md) finds, in `/books` or, where that has none, in the top directory (`checks/book_check.h`).
-The check does two things with each book.
-First it opens the book as a reading application would:
+- how long the card takes to open a file, to read it, and to move between distant places in it;
+- how fast the device's processor inflates, checksums, and parses;
+- whether each call into this code is short enough for a loop that also serves a panel and buttons.
 
-1. It finds the ZIP directory and reads the book's package, which states the book's title and the locations of its documents (see [The package](package.md)).
-2. With the book still open, it reads the table of contents ([The table of contents](toc.md)).
-3. It finds the style sheets that each document of the spine names, in reading order ([A document's style sheets](document-sheets.md)).
-   It opens each document at the location that the package records for it and reads the document's head.
-4. Before it closes the book, it reads a byte at each of sixteen places far apart in the file, jumping back and forth: the start, the end, the middle, and so on by halves.
-   This measures the cost of seeking to a place in a file, which on a card depends on the file's size (see [Storage](storage.md)).
+The check writes nothing to the card.
 
-Then it closes the book, opens it again, reads every entry to its end, which checks the entry's size and checksum, and looks up each entry by name.
-As it reads each entry with an XML file's name (one ending in `.xhtml`, `.html`, `.htm`, `.xml`, `.opf`, or `.ncx`), it also passes the entry to the XML parser.
+## Running the check
 
-The check works for about 20 ms per turn, so the panel and the buttons keep responding while it runs.
-As a result, a run takes longer in wall-clock time than the times it reports.
-It does all of its work in steps, and each step is one call into the code under test.
-A step reads from an entry, parses a piece of a document, reads a piece of a package or a table of contents, adds a document to the package's checksum, opens a document, or does one piece of the work of finding a document's sheets.
-A turn overruns its 20 ms by however long its last step takes.
-So the last line of a run reports which step took longest, and how long it took.
-On a device, that line shows whether those calls are as short as an application needs them to be when it also has a panel and buttons to serve.
+```
+tools/idf --device x4 -DBN_BOOK_CHECK=ON build flash
+./build/host/tools/trace/bn-trace | tee books.log
+tools/idf --device x4 -DBN_BOOK_CHECK=OFF build flash     # back to the normal firmware
+```
 
-The check logs what it finds as lines of text:
+The check runs at start, and again at each press of the Power button after a run has ended.
+It reads the books in `/books`, or in the top directory if `/books` has none ([Finding books on a card](book-walk.md)).
+On the desktop, set `BN_BOOK_CHECK`, and set `BN_STORAGE` to a folder that stands in for the card.
 
-- one line when it begins a book;
-- three lines for the book's package;
-- one line for its table of contents;
-- two lines for the sheets its documents name, plus one line for each kind of thing that finding those sheets left out;
-- one line for the places;
-- four lines when the book ends, plus one if the parser shortened anything in it;
-- eleven lines at the end of the run for all the books together, plus the same line about what the parser shortened and a line for each kind of thing left out, again.
+The build rejects the book check together with the storage, layout, pages, or import check ([Firmwares that check one thing](building.md#firmwares-that-check-one-thing)).
+Two of these checks would compete for the card and distort each other's times.
+
+### A brief run
+
+Add `-DBN_BOOK_CHECK_BRIEF=ON` to make the check read only each book's package, its table of contents, and a byte at each of several places in its file.
+A brief run takes seconds instead of minutes, because it reads no book to its end.
+It also does not find style sheets, because the check would have to read the head of every document.
+On the desktop, set `BN_BOOK_CHECK_BRIEF` as well as `BN_BOOK_CHECK`.
+
+## What the check does
+
+The check first times a checksum of 256 KB in memory, so that you can work out how much of the other times is checksumming.
+Then it reads each book in two parts.
+
+In the first part, the check opens the book as a reading application does:
+
+1. It finds the ZIP directory, and reads the book's [package](package.md).
+   It then computes a checksum of what the package reader found.
+2. It reads the [table of contents](toc.md).
+3. It reads the head of each document of the spine, the book's list of documents in reading order, and finds the [style sheets](document-sheets.md) that the document uses.
+4. It reads a byte at each of sixteen places in the file, in an order that puts each place far from the previous place.
+   This measures how long the card takes to reach a place.
+   In a large file, that time depends on the file's size only if storage has no map of the file's fragments ([Storage](storage.md)).
+
+In the second part, the check opens the book again and reads every entry to its end, which checks the entry's size and checksum.
+It looks up each entry by name.
+If the entry's name ends in `.xhtml`, `.html`, `.htm`, `.xml`, `.opf`, or `.ncx`, the check also parses the entry as XML while it reads it.
+
+The check works in steps, and each step is one call into the code under test.
+It runs steps for about 20 ms in each turn of the loop, and then returns, so the panel and the buttons keep working.
+A turn can exceed that time by the length of its last step.
+The times in the log count only the check's own work, so a run takes longer than the sum of these times.
+
+## Reading the output
+
+This run is from a desktop, and the names of the books are made up:
 
 ```
 book check: checksumming 262144 bytes in memory took 798 us (320802 KB/s).
@@ -65,121 +88,84 @@ book check: places: 544 reads in 19 ms; the slowest place 681 us.
 book check: the longest step: 1132 us, opening the directory.
 ```
 
-(Those figures come from a desktop, and the book names are made up.)
-The check opens a book's file four times: twice to read its package and twice to read the book through.
-The line about opening reports how long those opens took, and the book's position in the listing of its folder, since opening a file means reading past the names listed before it.
-The line about the places reports how many reads of storage the sixteen places needed, how long it took to reach all sixteen, and the longest it took to reach one place.
-A file so small that one place falls in the same block as the place before it needs fewer reads than places.
-The book's other figures include none of the places' figures.
-
-The check reports four other times:
-
-- `card` is the time spent inside storage.
-- `inflating` is the time spent reading out the compressed entries, minus storage's share: the time the processor spends inflating and checksumming.
-  The line reports it beside the number of bytes that the inflater consumed and the number it produced.
-- `parsing` is the time the XML parser spent on its input, minus the time spent reading and inflating that input.
-  It includes the check's own counting and checksumming of what the parser found, and the run's `XML:` line reports how many bytes that was.
-- `total` is all the time spent reading the book through.
-
-None of the four times includes the package, the table of contents, the styles, or the places.
-
 A KB is 1024 bytes.
-The check first times the checksum by itself, over 256 KB held in memory, so that the checksum's share of `inflating` and of `parsing` can be worked out.
-When a book or an entry cannot be read, the check reports it with `FAILED` and the reason, and continues with the next one.
-The run's last lines add up the figures of every book, including those of a book that the check could not read through.
-The check counts a file that turns out not to be XML (`Not XML: 2.`), and a file that needed more than the 32 KB of memory that the check provides for the parser (`Out of memory: 1.`).
-Neither makes the book fail: the check reads out and checks the file anyway.
-The bytes on the `XML:` line are those that the parser was given, which end where it stopped.
-If the parser shortened a tag or a comment to fit its memory, one more line reports how many (`XML: 1 token shortened to the 2976 bytes that the parser's memory has room for.`), for the book and for the run.
-An entry that the check cannot open is a failed entry, and is not counted among the documents.
+The lines that begin with `book check:` at the end add up the figures of all the books, including a book that failed.
 
-The package's three lines are separate from the rest:
+The `package`, `contents`, `styles`, and `places` lines report the first part, each with its own time and reads.
+The line that begins with `card` reports only the second part:
 
-1. The first line reports the book's title, author, and language as the book states them, each shortened with `...` if it is long.
-2. The second line reports how many files the manifest lists and how many documents the spine lists, whether the book has a cover and each kind of table of contents, how many bytes the package reader used of the 24 KB that the check provides for it, and a checksum of everything the package reader found in the package (`epub/package_digest.h`).
-   For the checksum, the check reads the entry of each document of the spine from the ZIP directory again, one at a step, and the cost on the third line leaves those reads out.
-   If there are any, it then reports how many documents are missing from the book or from the manifest, and whether the package file was cut short.
-3. The third line reports the cost of opening the book and reading the package: the time, the card's share of it, and the reads, including those that found the ZIP directory.
+- `card` is the time inside storage.
+- `inflating` is the time spent reading compressed entries, without storage's share.
+  The processor spends this time on inflating and checksumming.
+- `total` is all the time that the second part took.
 
-The book's other figures include none of those figures.
-When a book's package cannot be read, the check logs one line with the reason (`package: NOT READ: no container.`), and that does not make the book fail either.
+On the `XML` line, `parsing` is the time in the parser, without the time spent reading and inflating its input.
+It includes the check's own work of counting and checksumming the parser's events.
 
-The line for the table of contents reports the kind that the check read (the nav if the book has one and it has entries, otherwise the NCX), how many entries it has, how many levels deep they go, a checksum of the entries (`epub/toc_digest.h`), and the cost of reading it.
-The check counts that cost separately, as it does the package's.
-It reads the table of contents a piece at a time, in the same way as it reads the entries.
-After those figures the line reports how many entries point to no document, if any do, and whether the file was cut short.
-For a book with no table of contents the line is `contents: none.`, and for a book whose table of contents file could not be read the line states the reason (`contents: NOT READ: not a table of contents.`).
-Neither makes the book fail.
+Some figures need an explanation:
 
-The two lines for the styles report the result of finding the sheets of the spine's documents.
-The first line reports:
+- **`sheets given`** counts a sheet once for each document that uses it, and **`read`** counts it once for the book.
+- **`opened`** is how often the check opened the book's file: twice for each part, because it reads the ZIP directory through one open file and the entries through another.
+  To open a file, the card's driver reads past the names listed before the file in its folder, so the line also reports the file's position in that listing.
+- **`places`** can have fewer reads than places, because two places of a small file can be in the same block.
+- **`the longest step`** shows whether the calls are short enough for an application.
 
-- how many documents of the spine the check visited;
-- how many sheets those documents were given in total, counting a sheet once for each document that has it;
-- how many sheets `DocumentSheets` read, counting each once per book;
-- how many documents have their own `<style>` rules;
-- a checksum of the sheets every document was given (`epub/sheets_digest.h`).
+### Problems in a book
 
-After that, if there are any, it reports how many documents could not be opened, how many documents the spine names that the book does not contain, and how many rules did not fit in the table.
-The second line reports how many bytes the table of the book's rules uses of the 32 KB that the check provides for it, and how many rules the table holds, after the last document's own rules have been removed from it.
-It also reports how much space the names of the book's sheets occupy, and the cost of finding the sheets.
-The check counts that cost separately, as it does the package's.
-Then the check logs one line for each kind of thing that was left out, with a count (`styles: left out 12: import of a file not in the book.`).
-When a book's package could not be read, the book has no spine to walk, and the check logs nothing about its styles.
-Finding the sheets needs a second block of memory, of about 42 KB, which the check allocates when it is constructed, unless it is constructed for brief runs.
-If that allocation fails, the run logs it (`styles: NOT READ: no memory for them.`) and finds no sheets.
+A book fails only if the check cannot open its ZIP file, cannot read the whole ZIP directory, cannot read an entry or find it by name, or finds that an entry's size or checksum is wrong.
+The check logs `FAILED` with the reason and continues with the next book or entry.
+The run fails if a book failed, if the card has no book, or if the check could not list the card.
+
+The check logs the problems in this table, but does not fail the book for them.
+If the parser stops in an entry, the check still reads the entry to its end.
+
+| Log | Meaning |
+|---|---|
+| `package: NOT READ: no container.` | The check could not read the package, so it skips the table of contents and the styles. |
+| `contents: none.`, `contents: NOT READ: ...` | The book has no table of contents, or the check could not read it. |
+| `Not in the book: 2.`, `Not in the manifest: 1.` | The spine names documents that are missing. |
+| `Entries with no document: 3.` | Entries of the table of contents point to no document. |
+| `Cut short.` | The package file or the table of contents has an XML error. The check uses the part before the error. |
+| `Not opened: 1.` | The check could not open a document to find its style sheets. |
+| `Rules that did not fit in the table: 5.` | The table of style rules was full. |
+| `styles: left out 12: import of a file not in the book.` | The check could not use a style sheet, or part of one. There is a line for each reason. |
+| `styles: NOT READ: no memory for them.` | The check could not allocate the memory for finding style sheets. |
+| `Not XML: 2.` | The parser stopped because the file is not XML, or has an encoding that the parser does not know. |
+| `Out of memory: 1.` | The file needed more memory than the check gives the parser. |
+| `XML: 1 token shortened to the 2976 bytes ...` | The parser shortened a tag or a comment to fit its memory ([XML](xml.md)). |
 
 ## The desktop tools that match it
 
-`bn-zip check` reads a file in the same way, read for read.
-So the same book should produce the same entries, the same bytes, and the same reads (`sd_reads` and `sd_read_bytes`, in the last line that `bn-zip check` prints) on the desktop as on the device.
-`bn-xml book` parses the same documents when it is given the check's memory for the parser (`--memory 32768`).
-Its last line reports the documents, the bytes that the parser was given, and the count and the checksum of everything it found, which should match the book's figures on the device.
-With that memory the parser shortens a tag or a comment longer than 2,976 bytes ([XML](xml.md)), and the last line then also reports how many (`tokens shortened: 1`).
-The last line reports apart from the documents how many XML files the tool could not open (`not opened: 1`), which are among the device's failed entries.
-`bn-epub info` opens the book and reads its package in the same way, and prints the checksum, the memory, and the reads that the package's lines should report.
-`bn-epub toc` then reads the table of contents, and prints its kind, its entries, and their checksum; the reads it reports are the package's and the table's together.
-`bn-css sheets --spine` opens the book, reads its package, computes the package's checksum, reads its table of contents, and then finds the sheets of the spine's documents in the same way.
-The lines for the styles should report the `sheets_checksum`, the counts, the `css_table_bytes`, and the `sheets_reads` that it prints.
+Run these tools on the same book, and compare their output with the device's log.
+The checksums, the counts, and the reads must match; the times do not.
 
-## Metrics, trace, and commands
+| Lines of the check | Tool | Compare |
+|---|---|---|
+| `package` | `bn-epub info FILE` | the checksum and the reads |
+| `contents` | `bn-epub toc FILE` | the kind, the entries, and the checksum. Its reads include the package's |
+| `styles` | `bn-css sheets --spine FILE` | `sheets_checksum`, the counts, `css_table_bytes`, and `sheets_reads` |
+| `ok` and `card` | `bn-zip check FILE` | the entries, the bytes, `sd_reads`, and `sd_read_bytes` |
+| `XML` | `bn-xml book --memory 32768 FILE` | the documents, the bytes, the events, and the checksum |
 
-The run's result also appears in the metrics:
+`--memory 32768` gives the parser the same memory as the check does.
+`bn-xml` reports a file that it cannot open as `not opened: 1`, and the check counts that file as a failed entry.
 
-- `book_check=1` if every book was sound;
-- `book_check_books`;
-- `inflate_kb_per_s`, `checksum_kb_per_s`, and `xml_kb_per_s`;
-- `xml_memory`, which the XML parser sets to the most memory it has used;
-- `css_table_bytes`, the most memory that the table of one book's rules occupied.
+## Metrics and trace
 
-The trace shows the run, and the work that other parts do for it:
+The run sets these metrics:
 
-- `reader/book_check` for the run, and `reader/book_check_book` for each book, which the check records;
-- every read of the card (`hw/sd_read`), which the storage driver records;
-- the reading of each package (`epub/package_read`) and its four parts (`epub/package_container`, `package_file`, `package_resolve`, and `package_find_files`), which `Package` records;
-- the finding of each document's sheets (`epub/document_sheets`), with how many sheets the document was given, which `DocumentSheets` records.
+- `book_check` is 1 if the run passed, and 0 if it failed.
+- `book_check_books` is the number of books.
+- `inflate_kb_per_s`, `checksum_kb_per_s`, and `xml_kb_per_s` are the speeds of the processor, without the card's time.
+- `css_table_bytes` is the most memory that one book's table of style rules used.
 
-```
-tools/idf --device x4 -DBN_BOOK_CHECK=ON build flash
-./build/host/tools/trace/bn-trace | tee books.log
-tools/idf --device x4 -DBN_BOOK_CHECK=OFF build flash     # back to the normal firmware
-```
+The XML parser sets `xml_memory`, the most memory that it used.
 
-The build rejects the book check together with the storage, layout, pages, or import check, because each would interfere with the other on the card or in its timings ([Firmwares that check one thing](building.md#firmwares-that-check-one-thing)).
-A firmware built without a check contains none of that check's code.
+The trace has a span for the run (`reader/book_check`) and for each book (`reader/book_check_book`).
+It also has the spans of the code under test, such as each read of the card (`hw/sd_read`), each package (`epub/package_read`), and the style sheets of each document (`epub/document_sheets`).
 
-## A brief run
-
-With `-DBN_BOOK_CHECK_BRIEF=ON` as well (on the desktop, with `BN_BOOK_CHECK_BRIEF` set as well), the check makes a brief run.
-It opens each book, reads its package and its table of contents, and reads its sixteen places.
-It reads no book through and finds no document's sheets, since finding them means reading every document's head.
-A brief run takes seconds where a full run takes minutes.
-It still reports whether each book opens, what each book contains, and the cost of opening the book and moving around in it.
-In a brief run the check opens a book's file twice.
-For each book, the check logs the line `book 1: ok. Not read through.` in place of its lines about entries, times, and XML, followed by its line about opening.
-The run logs `book check: passed. 34 books opened, none read through.` in place of its lines about entries, times, and XML.
-Its lines about packages, contents, opening, places, and the longest step follow, as in a full run.
+## Tests
 
 ```
-tools/idf --device x4 -DBN_BOOK_CHECK=ON -DBN_BOOK_CHECK_BRIEF=ON build flash
+./build/host/tests/checks_tests --gtest_filter='BookCheck.*'
 ```

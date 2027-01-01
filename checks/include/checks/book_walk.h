@@ -14,33 +14,30 @@ class LogLine;
 
 namespace bn::checks {
 
-// Finds the books on a card for a check that works through all of them (the
-// book check and the import check), one call to storage a step.
+// Finds the books on a card for a check that processes all of them (the book
+// check and the import check). docs/book-walk.md describes where it looks and
+// what it skips.
 //
-// A book is a file that reader::IsBookName() accepts. The walk looks in
-// /books and in each folder in it, one level down and no further, in the
-// order in which storage lists them. If there is no /books, or no book in it,
-// the walk looks in the top directory and its folders instead. It skips a
-// folder whose name begins with a dot, since computers and other firmware
-// keep such folders for themselves, and a folder whose name leaves no room in
-// a path for a book's name.
+// Call Begin(), and then Step() until it returns kNoMore or kFailed. Each step
+// makes at most one call to storage that opens a directory or reads one entry.
 //
-// The walk logs where it looks instead of /books, and how many folders it
-// skipped because they are inside a folder. The check logs everything else.
+// The walk logs when it looks in the top directory instead of /books, and how
+// many folders it skipped because they are inside another folder. The check
+// logs everything else.
 class BookWalk {
  public:
-  // What a step did.
+  // The result of a step.
   enum class Found : std::uint8_t {
-    kNothing,  // No book yet: the next step continues.
+    kNothing,  // No book yet. Call Step() again.
     kBook,     // Path() and the functions after it describe a book.
-    kNoMore,   // Every book has been found. The walk is over.
+    kNoMore,   // The walk has returned every book, and is over.
     kFailed,   // Storage failed (AddFailure()). The walk is over.
   };
-  // What the next step does.
+  // The work of the next step.
   enum class Work : std::uint8_t { kOpenDirectory, kOpenFolder, kList };
 
-  // `check` is the name that begins each line the walk logs, such as "book
-  // check". The caller owns everything passed in, which outlives the walk.
+  // `check` is the name that begins each line that the walk logs, such as "book
+  // check". Everything passed in must outlast the walk.
   BookWalk(core::Storage& storage, core::TraceStream& stream, std::string_view check) noexcept
       : storage_(storage), stream_(stream), check_(check) {}
 
@@ -48,26 +45,26 @@ class BookWalk {
   BookWalk& operator=(const BookWalk&) = delete;
   ~BookWalk() { Close(); }
 
-  // Starts from the beginning.
+  // Starts from the beginning, and closes any directories that are still open.
   void Begin() noexcept;
-  // Makes at most one call to storage that opens a directory or reads one
-  // entry of it. Call it after Begin(), until the walk is over.
+  // Does the next step. Call it only after Begin(), and only until the walk is
+  // over.
   Found Step() noexcept;
   Work Next() const noexcept { return work_; }
-  // Closes the directories that the walk is listing: at most two at once.
+  // Closes the directories that the walk is listing, at most two.
   void Close() noexcept;
 
-  // The book that the last step found: its path, its length in bytes, and when
-  // it was last modified, as storage reports them. These and Position() hold
-  // only until the next step, which reads another name into the path.
+  // The path, the length in bytes, and the modification time of the book that
+  // the last step found, as storage reports them. These and Position() are
+  // valid only until the next step.
   std::string_view Path() const noexcept { return {path_.data(), pathLength_}; }
   std::uint32_t Size() const noexcept { return size_; }
   std::uint32_t Modified() const noexcept { return modified_; }
-  // Its position in the listing of its folder, counted from 1, with every file
-  // and folder counted.
+  // The book's position in the listing of its folder, counted from 1. Every
+  // file and folder counts.
   std::uint32_t Position() const noexcept { return listed_[depth_]; }
 
-  // Once a step has returned kFailed, adds what failed to `line`: "The check
+  // Adds the reason to `line` after a step has returned kFailed: "The check
   // cannot list /books: absent", or "The listing stopped: failed".
   void AddFailure(core::LogLine& line) const noexcept;
 
@@ -83,16 +80,16 @@ class BookWalk {
 
   Work work_ = Work::kOpenDirectory;
   core::StorageStatus failure_ = core::StorageStatus::kOk;
-  // The directories that the walk is listing: the one it looks for books in,
-  // and one folder in it at a time; and how many entries each has returned.
+  // The directories that the walk is listing: the one that it searches, and one
+  // folder in it. `listed_` is how many entries each has returned.
   std::array<core::DirectoryHandle, 2> listings_{core::kNoDirectory, core::kNoDirectory};
   std::array<std::uint32_t, 2> listed_{};
-  std::size_t depth_ = 0;  // Which of the two the walk is listing.
+  std::size_t depth_ = 0;  // The index of the directory that the walk is listing now.
   bool inTopDirectory_ = false;
-  bool foundHere_ = false;               // A book, in this directory or a folder in it.
-  std::uint32_t foldersPassedOver_ = 0;  // Folders inside a folder.
-  // The path of a book is its directory's path, a '/', and its name. These are
-  // the lengths of the part before the name in each of the two directories.
+  bool foundHere_ = false;               // Whether the walk has found a book in this directory or in a folder in it.
+  std::uint32_t foldersPassedOver_ = 0;  // Folders inside another folder.
+  // The length of the part of the path before the name, in each of the two
+  // directories. It includes the '/'.
   std::array<std::size_t, 2> prefixLengths_{};
   std::array<char, core::Storage::kMaxPath> path_{};
   std::size_t pathLength_ = 0;

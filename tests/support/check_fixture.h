@@ -17,33 +17,34 @@
 #include "stream_fakes.h"
 #include "trace_fakes.h"
 
-// What the tests of the device checks that log to the stream share.
+// Helpers for the tests of the device checks that log to the stream.
 
 namespace bn::test {
 
-// A check with a card that is present and started, as it is in the application
-// by the time a check begins, and with a clock that moves each time the check
-// reads it. The trace keeps `TraceRecords` records.
+// A device check, and the fakes that it uses: storage that has started, and a
+// clock that advances each time the check reads it. The trace keeps
+// `TraceRecords` records.
 template <typename Check, std::size_t TraceRecords = 64>
 struct CheckFixture {
-  // More turns than any test's check takes, so that a check that never ends
-  // fails its test instead of hanging it.
+  // More turns than any test needs, so that a check that never ends fails its
+  // test instead of blocking it.
   static constexpr int kMostTurns = 2'000'000;
 
-  // What RunMeasured() found.
+  // The result of RunMeasured().
   struct Turns {
     int count = 0;
-    int withoutAPause = 0;  // Turns after which the check had more to do at once.
+    int withoutAPause = 0;  // Turns after which WorkWaiting() returned true.
     std::uint64_t longestUs = 0;
-    // The most bytes the check logged in turns that followed one another
-    // without a pause.
+    // The most bytes that the check logged in consecutive turns without a
+    // pause.
     std::size_t mostBytesBeforeAPause = 0;
   };
 
   CheckFixture() { EXPECT_EQ(storage.Start(), core::StorageStatus::kOk); }
 
-  // Runs turns until the check is no longer running. Returns how many it ran.
-  // NOLINTNEXTLINE(readability-make-member-function-const): it changes the check, which is only pointed to.
+  // Runs turns until the run ends. Returns how many it ran.
+  // NOLINTNEXTLINE(readability-make-member-function-const): it changes the
+  // check, which is only pointed to.
   int RunToTheEnd() {
     int turns = 0;
     while (check->CurrentState() == Check::State::kRunning && turns < kMostTurns) {
@@ -53,8 +54,8 @@ struct CheckFixture {
     return turns;
   }
 
-  // The same, and measures each turn. The serial line gets time to send what
-  // the check logs only while the loop pauses.
+  // Runs turns until the run ends, and measures each one. The serial line can
+  // send what the check logs only while the loop pauses.
   Turns RunMeasured() {
     Turns turns;
     std::size_t bytesSinceAPause = 0;
@@ -75,9 +76,9 @@ struct CheckFixture {
     return turns;
   }
 
-  // Every line of text sent so far.
+  // Returns every line of text that the check has sent.
   std::vector<std::string> Lines() const { return TextLines(sink.received); }
-  // The first line that has `part` in it, or "".
+  // Returns the first line that contains `part`, or "".
   std::string LineWith(const std::string& part) const {
     for (const std::string& line : Lines()) {
       if (line.find(part) != std::string::npos) {
@@ -94,7 +95,7 @@ struct CheckFixture {
     return all;
   }
 
-  // What the trace holds under `id`, in order.
+  // Returns the arguments of the trace's records with `id`, in order.
   std::vector<std::uint32_t> Recorded(core::SpanId id) {
     EXPECT_EQ(trace.tracer.DroppedCount(), 0U) << "the trace is too small for what the check recorded";
     return ArgsOf(trace, id);
@@ -105,7 +106,7 @@ struct CheckFixture {
   core::TraceStream stream{trace.tracer, sink};
   FakeStorage storage;
   SteppingClock clock{50};
-  // On the heap, where the application keeps it.
+  // The application also keeps a check on the heap.
   std::unique_ptr<Check> check = std::make_unique<Check>(storage, clock, stream);
 };
 

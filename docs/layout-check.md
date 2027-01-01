@@ -1,44 +1,69 @@
 # Timing layout on a device
 
-The breaker, the hyphenator, and the setter each state a bound on the work that one call does, in nodes, edges, or bytes.
-A firmware built with `-DBN_LAYOUT_CHECK=ON` measures what that work costs in time on the device.
-It also lays out the text of real books on the device, to show that the device produces the same lines as the desktop.
-It runs once at start and again at each press of the Power button.
-(On the desktop, set `BN_LAYOUT_CHECK`, and set `BN_STORAGE` to the folder that stands for the card.)
-It writes nothing to the card, and cannot be combined with the other device checks except the power check.
+The [line breaker](line-breaker.md), the [hyphenator](hyphenation.md), and the [paragraph setter](paragraph-setter.md) each state a bound on the work of one call, in nodes, edges, or bytes.
+The layout check measures how long that work takes on a device.
+It also lays out the text of real books, to show that the device produces the same lines as the desktop.
 
-The text is a file of paragraphs at `/layout/paragraphs.txt`, which `tools/layout-text.py` makes from books on a computer.
-The script reads each book's documents in spine order and treats the text of each block element (`p`, `div`, a heading, a list item, a table cell) as a paragraph.
-It writes the paragraphs in the form `bn-lines` reads: a `br` becomes a line end inside a paragraph, and `i`, `em`, `b`, `strong`, and `cite` become the second style.
-Its reading of a book's text is a plain one, not the importer's.
-Unless the card holds a table, the check hyphenates the text with the table that the application passes to it: the built-in table for the application's default language, the language that the application assumes for plain text.
-If the card holds a table at `/layout/hyphenation.bnhy`, in the form that `bn-hyphen pack --language` writes ([Hyphenation](hyphenation.md)), the check uses that table instead, whatever language the table names.
-Put a table there to time another language's table, or another version of a built-in one.
+## Running the check
+
+Make the text on a computer, and copy it to `/layout/paragraphs.txt` on the card:
 
 ```
 tools/layout-text.py ~/Books/card/books --out paragraphs.txt
-# copy it to /layout on the card
+```
+
+`tools/layout-text.py` writes the text of each block element of the books' documents as a paragraph, in the format that `bn-lines` reads.
+It does not use the importer.
+
+Then build and flash the firmware:
+
+```
 tools/idf --device x4 -DBN_LAYOUT_CHECK=ON build flash
 ./build/host/tools/trace/bn-trace | tee layout.log
 tools/idf --device x4 -DBN_LAYOUT_CHECK=OFF build flash     # back to the normal firmware
 ```
 
-The check does the following, in order (`checks/layout_check.h`):
+The check runs at start, and again at each press of the Power button after a run has ended.
+It writes nothing to the card.
+On the desktop, set `BN_LAYOUT_CHECK`, and set `BN_STORAGE` to a folder that stands in for the card.
+The build rejects the layout check together with the storage, book, pages, or import check.
 
-1. It times the made-up face alone over 64 KB of text held in memory, as the book check times its checksum.
-   The check measures the text in that face.
-2. It breaks the paragraph that pushes one of the breaker's calls closest to its bound, with 64, 256, and 1,024 nodes, and times every call.
-   The longest call expresses the bound in time.
-3. It reads the table on the card, if there is one; otherwise it uses the built-in table.
-4. It lays out text built to be hard for the setter (5,000 letters with no space, soft hyphens end to end, line feeds by the hundred, and hyphens and spaces by the thousand) at two widths, and times every call.
-   If it opened a table, it also has the hyphenator find the hyphenation points in eight long words.
-5. If it opened a table, it lays out the text on the card three times: hyphenated, then unhyphenated, then hyphenated again with every call timed.
-   If it opened none, it lays out the text twice, unhyphenated, the second time with every call timed.
-   Timing every call finds the longest call, at the cost of reading the clock around each one.
-   The lines are 1,760 quarter pixels wide (440 pixels), with 256 nodes, 768 records, and a hyphen penalty of 12,100, which are the defaults of `bn-lines`.
+The check hyphenates the text with the built-in table of the application's default language.
+To time another table, put it at `/layout/hyphenation.bnhy` on the card, in the format that `bn-hyphen pack --language` writes ([Hyphenation](hyphenation.md)).
+The check uses that table regardless of the language that the table names.
+If the check cannot use the table on the card, it logs why, and uses the built-in table.
 
-The check logs what it finds as lines of text.
-This run was on a desktop, over the text of the 28 books in `corpus/` (`tools/layout-text.py corpus`), with no table on the card, so the check used the built-in table:
+## What the check does
+
+1. **The face.**
+   It measures 64 KB of text in memory with the made-up face (`layout/made_up_face.h`), which it uses for all the text.
+2. **The breaker.**
+   It breaks a paragraph that brings one call of the breaker close to its bound, with 64, 256, and 1,024 nodes.
+3. **The table.**
+   It reads the hyphenation table on the card, or opens the built-in table.
+4. **Difficult text.**
+   It lays out text that is hard for the setter at two widths: 5,000 letters without a space, and long runs of soft hyphens, line feeds, hyphens, and spaces.
+   If the check has a table, it also hyphenates eight long words.
+5. **The text on the card.**
+   It lays out the text in three passes: hyphenated, not hyphenated, and hyphenated again with every call timed.
+   If the check has no table at all, it makes two passes that are not hyphenated, and times every call in the second pass.
+
+Parts 2 and 4 time every call of the breaker and the setter.
+The longest call in part 2 shows what the breaker's bound costs in time.
+In part 5, only the last pass times every call, because reading the clock around each call slows the pass.
+
+The width of a line, the breaker's number of nodes, the setter's number of records, and the penalty for a hyphen are the defaults of `bn-lines`.
+
+The check works in steps, for about 20 ms in each turn of the loop, so the panel and the buttons keep working.
+The breaker's longest call with 1,024 nodes cannot be divided, so the step that makes it can be the longest step.
+
+The run passes if the check completed every pass, and the first and last passes produced the same lines.
+The run fails if the card has no text file, or a file without text, which an interrupted copy can leave.
+Even then, the check first completes parts 1 to 4.
+
+## Reading the output
+
+This run is from a desktop, on the text of the books in `corpus/` (`tools/layout-text.py corpus`), without a table on the card:
 
 ```
 layout check: the made-up face alone measured 65536 bytes in 484 us (132231 KB/s).
@@ -60,25 +85,49 @@ layout check: passed.
 layout check: the longest step: 1227 us, laying out the text.
 ```
 
-The lines for each pass over the text report:
+- **`the most work ... of ...`** is the most work that one call did, and the bound that the code states for it.
+- **`layout`** is the time in the setter, the breaker, the hyphenator, and the face, without the time that the card needed.
+  `85 us for 30 lines` is that time for a page of 30 lines.
+- **`the face's share`** is calculated from the bytes that the face measured and its speed in the first line.
+- **`words asked about`** are the words that the setter passed to the hyphenator.
+- **`last-resort breaks`** are places inside a long stretch of text without a break, where the setter lets a line end.
+- **`lines settled early in ...`** counts the lines that the breaker fixed before it had received the whole paragraph, and then the paragraphs that have such lines.
+- **`cut short`** counts lines that the setter ended because it had no free records.
 
-- the result, with the checksum of its lines;
-- how long the layout took, and from that the time for a page of 30 lines, beside the card's time reading the text and the face's share, which the check works out from the bytes measured and the rate it found in step 1;
-- the paragraph that took longest from its start to its end;
-- the counts that `bn-lines --figures` prints;
-- how many calls the pass made.
+## Comparing a device with the desktop
 
-For the same file and table, `bn-lines --figures` with its other defaults prints the same paragraphs, bytes, lines, hyphens, words asked about, bytes measured, calls, and checksum, and the same most work in a call of the setter and of the breaker, so a device's lines can be shown to match the desktop's.
-How many calls the setter needs depends on how the text is divided between them, so `bn-lines` divides it as the check does: the check gives the setter each line end by itself, and at most 1,024 bytes in one step, within a block of 4,096 bytes of the file.
-The run passes if the check could lay out the text in every way and the first and last passes produced the same lines.
-Those two passes differ only in that the last one times every call.
-If the table on the card cannot be used, the check logs that and uses the built-in table.
-If the text is missing, or the file holds none, the run fails, after the check has done everything that does not need the text.
-A copy to the card that was cut short can leave an empty file.
+Run `bn-lines --figures` on the same file with the same table:
 
-The check also reports what it finds in the metrics (`layout_check=1` if it passed, `layout_kb_per_s` for the first pass, and `layout_longest_call_us`) and in the trace (`reader/layout_check`, and `reader/layout_check_pass` for each pass).
+```
+./build/host-release/tools/lines/bn-lines paragraphs.txt --figures \
+    --table build/host-release/parts/third_party/hyph-en-us/american_english.bnhy
+```
 
-The check does not measure what measuring text in a real face costs, since it uses the made-up face ([The book viewer](book-viewer.md#how-it-works-a-turn-at-a-time) times pages in real faces).
-Nor does it measure what reading a paragraph out of a book costs, since it reads plain text ([Timing pages on a device](pages-check.md) times reading chapters out of a bundle).
-`e2e.LayoutCheck` runs the check in the desktop application and compares its figures with those of `bn-lines`, on text made from books the test writes, once with a table on the card and once with the built-in table.
-It also tests `tools/layout-text.py` against a book whose paragraphs the test writes out by hand.
+For a pass that is not hyphenated, omit `--table`.
+The numbers of paragraphs, bytes, lines, hyphens, words, breaks, calls, and bytes measured must match the device's.
+The most work of the setter and the breaker, and the checksum of the lines, must also match.
+
+The number of calls depends on how the caller divides the text, so `bn-lines` divides it as the check does.
+
+## Metrics and trace
+
+- `layout_check` is 1 if the run passed, and 0 if it failed.
+- `layout_kb_per_s` is the speed of the first pass.
+- `layout_longest_call_us` is the longest call of the last pass.
+
+The trace has a span for the run (`reader/layout_check`) and for each pass (`reader/layout_check_pass`).
+
+## Limits
+
+The check uses a made-up face, so it does not show what measuring text in a real face costs.
+It reads plain text, so it does not show what reading a chapter from a bundle costs.
+The [pages check](pages-check.md) measures chapters from bundles, and the [book viewer](book-viewer.md) times pages in real faces.
+
+## Tests
+
+```
+./build/host/tests/checks_tests --gtest_filter='LayoutCheck.*'
+ctest --preset host -R e2e.LayoutCheck
+```
+
+`e2e.LayoutCheck` compares the check in the desktop application with `bn-lines`, and tests `tools/layout-text.py`.

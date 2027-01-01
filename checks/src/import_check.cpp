@@ -30,18 +30,17 @@ using epub::BundleStatus;
 using epub::ChapterState;
 using Importing = reader::BookImporter::State;
 
-// 1 if the last import check passed, 0 if it failed.
+// 1 if the last run passed, 0 if it failed.
 core::Gauge importCheck{"import_check"};
-// The time an imported chapter took in the last check, over every book,
-// in microseconds, and the longest step of the importer.
+// The average time of an imported chapter in the last run, and the longest step
+// of the importer, in microseconds.
 core::Gauge importChapterUs{"import_chapter_us"};
 core::Gauge importLongestStepUs{"import_longest_step_us"};
 
-// A row's bits before the check reads any.
+// An initial value for the bits of a row.
 constexpr std::array<std::uint8_t, epub::kCharacterRowBits> kNoBits{};
 
-// The lines the check logs for a book once it has built the book's
-// bundle, and once it has read the bundle back.
+// How many lines the check logs about a book after it has built the bundle.
 constexpr std::size_t kLinesOfMaking = 4;
 
 constexpr std::size_t kWhole = std::to_underlying(ChapterState::kWhole);
@@ -55,8 +54,8 @@ constexpr std::array<epub::BundleTable, epub::kBundleTables> kTables = {
 
 std::uint64_t Each(std::uint64_t total, std::uint64_t count) noexcept { return count == 0 ? 0 : total / count; }
 
-// Adds to `cost` a piece of work that took `us`, with the card's counts
-// before it and after.
+// Adds a piece of work that took `us` to `cost`. `before` and `after` are the
+// storage meter's counts.
 void AddWork(ImportCheck::Cost& cost, std::uint64_t us, const reader::StorageMeter::Counts& before,
              const reader::StorageMeter::Counts& after) noexcept {
   cost.us += us;
@@ -82,8 +81,8 @@ void AddCost(ImportCheck::Cost& total, const ImportCheck::Cost& one) noexcept {
   total.syncUs += one.syncUs;
 }
 
-// What the card did in a part of the work: "reading 12 ms in 3 reads of 9
-// KB, writing 40 ms in 5 writes of 20 KB, 8 ms in 2 syncs".
+// Adds the card's work to `line`: "reading 12 ms in 3 reads of 9 KB, writing 40
+// ms in 5 writes of 20 KB, 8 ms in 2 syncs".
 void AddCard(core::LogLine& line, const ImportCheck::Cost& cost) noexcept {
   line.Text("reading ")
       .Number(cost.readUs / 1000)
@@ -101,8 +100,8 @@ void AddCard(core::LogLine& line, const ImportCheck::Cost& cost) noexcept {
       .Count(cost.syncs, " sync", " syncs");
 }
 
-// A chapter's state, as `bn-bundle figures` prints it: "whole",
-// "cut short (not XML)", "refused (no file)", "no document".
+// Adds a chapter's state in the words of `bn-bundle figures`: "whole", "cut
+// short (not XML)", "refused (no file)", or "no document".
 void AddState(core::LogLine& line, const BundleChapter& record) noexcept {
   line.Text(epub::ChapterStateName(record.state));
   if (record.state == ChapterState::kCutShort || record.state == ChapterState::kRefused) {
@@ -110,8 +109,8 @@ void AddState(core::LogLine& line, const BundleChapter& record) noexcept {
   }
 }
 
-// How many chapters are in each state, as `bn-bundle figures` prints it:
-// "15 whole, 0 cut short, 0 refused, 0 no document".
+// Adds the number of chapters in each state, in the words of `bn-bundle
+// figures`: "15 whole, 0 cut short, 0 refused, 0 no document".
 void AddStates(core::LogLine& line, std::span<const std::uint32_t, epub::kChapterStates> states) noexcept {
   const char* between = "";
   for (const std::size_t state : {kWhole, kCutShort, kRefused, kNotDocument}) {
@@ -242,8 +241,8 @@ void ImportCheck::Tick() noexcept {
       longestStepUs_ = took;
       longestStep_ = step;
     }
-    // A step is counted in the part of the book's work it belongs to, and
-    // one of a chapter in the chapter's as well.
+    // A step counts toward a part of the book's cost, and a chapter's step also
+    // counts toward the chapter's.
     if (Cost* const cost = CostOf(step); cost != nullptr) {
       AddWork(*cost, took, before, meter_.Now());
     }
@@ -327,7 +326,7 @@ void ImportCheck::MoveTo(Step step) noexcept {
   count_ = 0;
 }
 
-// ---- The folder the bundles go in, and the books ----
+// ---- The folder for the bundles, and the books ----
 
 void ImportCheck::MakeFolder() noexcept {
   core::LogLine line;
@@ -402,7 +401,7 @@ void ImportCheck::NextBook() noexcept {
   MoveTo(Step::kOpenBook);
 }
 
-// ---- A book: its package, and building its bundle ----
+// ---- A book's package and its bundle ----
 
 void ImportCheck::OpenBook() noexcept {
   if (!importer_.OpenBook(Path())) {
@@ -425,7 +424,7 @@ void ImportCheck::ReadPackage() noexcept {
 }
 
 bool ImportCheck::NameBundle() noexcept {
-  // The name the book viewer gives the bundle of the book's EPUB.
+  // The book viewer uses the same name.
   const std::string name = reader::BundleName(Path());
   if (folderLength_ + 1 + name.size() > bundlePath_.size()) {
     return false;
@@ -448,8 +447,8 @@ void ImportCheck::BeginBundle() noexcept {
     return;
   }
   const bool began = importer_.BeginBundle(BundlePath(), walk_.Modified(), kMadeBy);
-  // The importer has created the bundle's file, unless creating it is
-  // what failed.
+  // After any failure except kBundleNotCreated, the card has the bundle's file,
+  // and FailBook() must remove it.
   bundleMade_ = began || importer_.Failed() != reader::BookImporter::Failure::kBundleNotCreated;
   if (!began) {
     FailImporting();
@@ -522,13 +521,13 @@ void ImportCheck::SayMade() noexcept {
       break;
   }
   (void)stream_.SendText(line.View());
-  yield_ = true;  // The serial line holds a few lines and no more.
+  yield_ = true;  // Give the serial line time to send the line.
   if (++count_ == kLinesOfMaking) {
     MoveTo(Step::kOpenBundle);
   }
 }
 
-// ---- Importing its chapters ----
+// ---- Importing the chapters ----
 
 void ImportCheck::OpenBundle() noexcept {
   if (count_ == 0) {
@@ -552,7 +551,8 @@ void ImportCheck::OpenBundle() noexcept {
 
 void ImportCheck::NextChapter() noexcept {
   if (chapter_ >= book_.documents) {
-    // A book of which the importer imported nothing has an empty table.
+    // TakeChapter() does this for each imported chapter. In a book without one,
+    // this call records the size of an empty table.
     TakeMostOfTheRules();
     importer_.CloseBundle();
     MoveTo(Step::kReopen);
@@ -568,8 +568,8 @@ void ImportCheck::NextChapter() noexcept {
     FailImporting();
     return;
   }
-  // A spine item that is not a document, or that has no file, goes
-  // straight to its commit.
+  // The importer commits a spine item that is not a document, or that has no
+  // file, without importing it.
   MoveTo(importer_.CurrentState() == Importing::kImporting ? Step::kImport : Step::kCommit);
 }
 
@@ -600,8 +600,8 @@ void ImportCheck::TakeChapter() noexcept {
   }
   TakeMostOfTheRules();
   if (record.state == ChapterState::kRefused && record.reason == std::to_underlying(epub::ImportReason::kNoFile)) {
-    // The importer could not open the document, so the parser still holds the
-    // figure of the last document that it read, which may be the package.
+    // The importer could not open the document. The parser still has the figure
+    // of the last document that it read, which may be the package.
     return;
   }
   book_.parserBytes =
@@ -672,7 +672,7 @@ void ImportCheck::SayChapter() noexcept {
   MoveTo(Step::kNextChapter);
 }
 
-// ---- Reading its bundle back ----
+// ---- Reading the bundle back ----
 
 void ImportCheck::Reopen() noexcept {
   if (count_ == 0) {
@@ -806,7 +806,8 @@ void ImportCheck::ReadCharacters() noexcept {
       }
       epub::SegmentStatus status = segment_.Status();
       if (status == epub::SegmentStatus::kOk) {
-        // It returns its status, and does not always store it for Status().
+        // Use the returned status: this call does not always store it for
+        // Status().
         status = segment_.BeginReadCharacters();
       }
       if (status != epub::SegmentStatus::kOk) {
@@ -950,7 +951,7 @@ void ImportCheck::SayBook() noexcept {
   EndBook();
 }
 
-// ---- Ends ----
+// ---- The end of a book and of the run ----
 
 void ImportCheck::EndBook() noexcept {
   totals_.documents += book_.documents;
@@ -999,8 +1000,6 @@ void ImportCheck::FailBook(std::string_view why, std::string_view status) noexce
   (void)stream_.SendText(line.View());
   ++failedBooks_;
   CloseBook();
-  // Whatever the check has written of its bundle is not a bundle that
-  // can be read, so the check removes it.
   if (bundleMade_) {
     (void)meter_.Remove(BundlePath());
     bundleMade_ = false;
@@ -1025,7 +1024,7 @@ void ImportCheck::Fail(std::string_view why, std::string_view status) noexcept {
 void ImportCheck::Finish() noexcept {
   walk_.Close();
   CloseBook();
-  // With no book at all, the check failed the run before it got here.
+  // If the card has no book, Fail() has already counted a failure.
   const bool passed = failedBooks_ == 0;
   const std::uint64_t imported = std::uint64_t{totals_.states[kWhole]} + totals_.states[kCutShort];
   core::LogLine line;
@@ -1100,7 +1099,6 @@ const ImportCheck* CheckImport(reader::App& app, std::string_view folder) noexce
   const reader::Services& device = app.Device();
   auto* check = new (std::nothrow) ImportCheck(device.storage, device.clock, app.Stream(), folder,
                                                epub::BudgetForPsram(device.heapPsramBytes), &device.fonts);
-  // The check does not run without the memory it allocates beside itself.
   if (check != nullptr && !check->HasMemory()) {
     delete check;
     return nullptr;

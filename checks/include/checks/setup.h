@@ -16,59 +16,46 @@ class LayoutCheck;
 class PagesCheck;
 class StorageCheck;
 
-// Sets up each device check in an application: allocates the check, with
-// what it needs of the application's services (App::Device()) and its stream
-// (App::Stream()), and gives it to the application (App::Add()), which owns
-// it from then on. An entry point calls the function of each check that its
-// build switch or its environment requests. Each check's source file defines
-// its function, so a firmware built without a check's switch contains none
-// of the check's code, nor its metrics.
+// Each function below allocates one device check and gives it to the
+// application, which then owns it. docs/building.md (Firmwares that check one
+// thing) lists the build switches that request the checks.
 //
-// Each check is one block of the heap, allocated only when requested. The
-// check's own header states how large it is, and whether it allocates more
-// beside itself.
+// A function returns the check, or null if it cannot allocate the check or the
+// application accepts no more checks. In that case, the check does not run.
 //
-// Each function returns the check, or null if there is no memory for it or
-// the application takes no more checks; the check then does not run. Call
-// each at most once, before App::Start(). The application runs a check once
-// at start, and again whenever the Power button is pressed.
+// Call each function at most once, before App::Start(). The application runs
+// the check at start, and again at each press of the Power button.
+//
+// The source file of each check defines its function, so a firmware contains
+// only the checks that its entry point requests.
 
 // Tests storage (checks/storage_check.h).
 const StorageCheck* CheckStorage(reader::App& app) noexcept;
 
-// Reads every book on the card from end to end (checks/book_check.h). Do
-// not combine it with CheckStorage(): the two checks would interfere with
-// each other on the card. With `brief`, the check opens each book and reads
-// none of them through.
+// Reads every book on the card (checks/book_check.h). With `brief`, the check
+// opens each book but does not read all of it. Do not combine it with the
+// storage check, because both use the card.
 const BookCheck* CheckBooks(reader::App& app, bool brief = false) noexcept;
 
-// Times the layout code (checks/layout_check.h) and lays out the text on the
-// card. Without a hyphenation table on the card, the check uses the built-in
-// table of the application's default language, since its text names no
-// language of its own. Do not combine it with CheckStorage() or
-// CheckBooks(), which would use the card while this check is being timed.
+// Times the layout code, and lays out the text on the card
+// (checks/layout_check.h). Combine it only with the power check, because
+// another check would use the card during the measurement.
 const LayoutCheck* CheckLayout(reader::App& app) noexcept;
 
-// Lays out the chapters of the bundles on the card in pages, in each way
-// that someone reading can reach a page, and times the work
-// (checks/pages_check.h). The built-in tables hyphenate words. Do not
-// combine it with the other checks, which would use the card while this
-// check is being timed.
+// Lays out the bundles on the card in pages, and times the work
+// (checks/pages_check.h). Combine it only with the power check.
 const PagesCheck* CheckPages(reader::App& app) noexcept;
 
-// Makes a bundle of every book on the card, imports every chapter of it,
-// and times the work (checks/import_check.h). The check makes the bundles
-// in `folder`, or in its default folder if `folder` is empty. It also
-// returns null if the check cannot allocate the memory it needs beside
-// itself. Do not combine it with the other checks, which would use the card
-// while this check is being timed.
+// Makes a bundle of every book on the card, and times the work
+// (checks/import_check.h). The bundles go in `folder`, or in the check's
+// default folder if `folder` is empty. Also returns null if the check cannot
+// allocate its other memory. Combine it only with the power check.
 const ImportCheck* CheckImport(reader::App& app, std::string_view folder = {}) noexcept;
 
-// Records what the device does with its battery (checks/power_check.h), from
-// the start onward. It combines with any of the other checks, though a
-// check that keeps the device working leaves little to record. It does not
-// combine with the viewers, since the refreshes it records are the test
-// pattern's.
+// Records the battery from the start onward (checks/power_check.h). It can run
+// beside any other check, but a check that keeps the device busy leaves little
+// to record. Do not combine it with a viewer, because it records the refreshes
+// of the test pattern.
 const PowerCheck* CheckPower(reader::App& app, const PowerCheck::Settings& settings) noexcept;
 
 }  // namespace bn::checks

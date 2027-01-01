@@ -24,8 +24,7 @@
 #include "test_bundles.h"
 #include "zip_builder.h"
 
-// The application running each check that a setup function gives it: once
-// at start, and again whenever the Power button is pressed.
+// These tests give each check to the application through its setup function.
 
 namespace {
 
@@ -46,7 +45,6 @@ TEST(AppWithChecks, CanCheckStorageAtStartAndAtEachPressOfPower) {
   EXPECT_GT(changesInOneRun, 64);
   EXPECT_FALSE(fixture.storage.Has("/biblionaut-check")) << "the check removes what it wrote";
 
-  // Power runs it again.
   fixture.input.Press(bn::core::Button::kPower, fixture.clock.now);
   fixture.RunFor(100'000);
   EXPECT_EQ(storageCheck->CurrentState(), bn::checks::StorageCheck::State::kRunning);
@@ -63,13 +61,13 @@ TEST(AppWithChecks, LooksForACardAgainWhenPowerIsPressed) {
   fixture.RunFor(200'000);
   EXPECT_EQ(storageCheck->CurrentState(), bn::checks::StorageCheck::State::kIdle) << "no card to check";
 
-  // Still no card: the check reports that.
+  // There is still no card, and the check reports that.
   fixture.input.Press(bn::core::Button::kPower, fixture.clock.now);
   fixture.RunFor(200'000);
   EXPECT_EQ(storageCheck->CurrentState(), bn::checks::StorageCheck::State::kFailed);
   EXPECT_EQ(storageCheck->FailedStatus(), bn::core::StorageStatus::kAbsent);
 
-  // A card goes in.
+  // Someone inserts a card.
   fixture.storage.present = true;
   fixture.input.Press(bn::core::Button::kPower, fixture.clock.now);
   fixture.RunFor(15'000'000);
@@ -84,7 +82,7 @@ TEST(AppWithChecks, FindsACardAgainThatWasTakenOutAndPutBack) {
   fixture.RunFor(15'000'000);
   ASSERT_EQ(storageCheck->CurrentState(), bn::checks::StorageCheck::State::kPassed);
 
-  // The card comes out: the check reports that there is none.
+  // Someone removes the card, and the check reports that there is none.
   fixture.storage.TakeOut();
   fixture.input.Press(bn::core::Button::kPower, fixture.clock.now);
   fixture.RunFor(200'000);
@@ -93,7 +91,7 @@ TEST(AppWithChecks, FindsACardAgainThatWasTakenOutAndPutBack) {
   fixture.RunFor(5'100'000);
   EXPECT_NE(fixture.Metrics().find("storage_ok=0["), std::string::npos) << fixture.Metrics();
 
-  // It goes back in.
+  // Someone inserts the card again.
   fixture.storage.PutBack();
   fixture.input.Press(bn::core::Button::kPower, fixture.clock.now);
   fixture.RunFor(15'000'000);
@@ -118,7 +116,7 @@ TEST(AppWithChecks, CanReadTheBooksOnTheCardAtStartAndAtEachPressOfPower) {
   EXPECT_NE(fixture.Metrics().find("book_check=1["), std::string::npos) << fixture.Metrics();
   EXPECT_EQ(fixture.storage.changes, 0) << "the check writes nothing";
 
-  // The check sends what it found as text.
+  // Counts how often the check logged that it passed.
   const auto passedLines = [&fixture, bookCheck] {
     int count = 0;
     for (const StreamItem& item : fixture.ItemsOfType(FrameType::kText)) {
@@ -131,7 +129,6 @@ TEST(AppWithChecks, CanReadTheBooksOnTheCardAtStartAndAtEachPressOfPower) {
   };
   EXPECT_EQ(passedLines(), 1);
 
-  // Power runs it again.
   const int opensInOneRun = fixture.storage.opens;
   EXPECT_EQ(opensInOneRun, 4) << "the check opens the book twice, for its directory and for its entries, to find its "
                                  "package, and twice again to read it";
@@ -154,12 +151,12 @@ TEST(AppWithChecks, LooksForACardAgainBeforeReadingTheBooksWhenPowerIsPressed) {
   fixture.RunFor(200'000);
   EXPECT_EQ(bookCheck->CurrentState(), BookState::kIdle) << "no card to read from";
 
-  // Still no card: the check reports that.
+  // There is still no card, and the check reports that.
   fixture.input.Press(bn::core::Button::kPower, fixture.clock.now);
   fixture.RunFor(200'000);
   EXPECT_EQ(bookCheck->CurrentState(), BookState::kFailed);
 
-  // A card goes in.
+  // Someone inserts a card.
   fixture.storage.present = true;
   fixture.input.Press(bn::core::Button::kPower, fixture.clock.now);
   fixture.RunFor(200'000);
@@ -181,8 +178,8 @@ TEST(AppWithChecks, CanTimeTheLayoutCodeAtStartAndAtEachPressOfPower) {
   EXPECT_EQ(layoutCheck->CurrentState(), LayoutState::kPassed);
   EXPECT_TRUE(fixture.app.Idle());
   EXPECT_EQ(layoutCheck->PassFigures(0).paragraphs, 2U);
-  // With no table on the card, the application passes the check American
-  // English's table.
+  // The card has no table, so the check uses the built-in table for American
+  // English.
   EXPECT_TRUE(layoutCheck->HyphenatingBuiltIn());
   EXPECT_EQ(layoutCheck->Passes(), 3U);
   EXPECT_NE(fixture.Metrics().find("layout_check=1["), std::string::npos) << fixture.Metrics();
@@ -197,7 +194,6 @@ TEST(AppWithChecks, CanTimeTheLayoutCodeAtStartAndAtEachPressOfPower) {
   };
   EXPECT_EQ(passedLines(), 1);
 
-  // Power runs it again.
   fixture.input.Press(bn::core::Button::kPower, fixture.clock.now);
   fixture.RunFor(200'000);
   EXPECT_EQ(layoutCheck->CurrentState(), LayoutState::kPassed);
@@ -207,7 +203,8 @@ TEST(AppWithChecks, CanTimeTheLayoutCodeAtStartAndAtEachPressOfPower) {
 TEST(AppWithChecks, CanLayOutTheBundlesOnTheCardInPagesAtStartAndAtEachPressOfPower) {
   using PagesState = bn::checks::PagesCheck::State;
   AppFixture fixture;
-  // The test writes the card before the application looks for it.
+  // The test starts storage itself, to write the bundle before the application
+  // starts.
   ASSERT_EQ(fixture.storage.Start(), bn::core::StorageStatus::kOk);
   bn::test::PutBundle(fixture.storage, std::string(bn::checks::PagesCheck::kFolder) + "/a.bundle",
                       {bn::test::MadeUpChapter(1, 12)});
@@ -222,7 +219,7 @@ TEST(AppWithChecks, CanLayOutTheBundlesOnTheCardInPagesAtStartAndAtEachPressOfPo
   EXPECT_TRUE(fixture.app.Idle());
   EXPECT_EQ(pagesCheck->Bundles(), 1U);
   EXPECT_EQ(pagesCheck->Totals().blocks, 12U);
-  // The application passes the check American English's table.
+  // The check has the built-in table for American English.
   EXPECT_TRUE(pagesCheck->Hyphenating());
   EXPECT_NE(fixture.Metrics().find("pages_check=1["), std::string::npos) << fixture.Metrics();
   EXPECT_EQ(fixture.storage.changes, changesBefore) << "the check writes nothing";
@@ -236,7 +233,6 @@ TEST(AppWithChecks, CanLayOutTheBundlesOnTheCardInPagesAtStartAndAtEachPressOfPo
   };
   EXPECT_EQ(passedLines(), 1);
 
-  // Power runs it again.
   fixture.input.Press(bn::core::Button::kPower, fixture.clock.now);
   fixture.RunFor(5'100'000);
   EXPECT_EQ(pagesCheck->CurrentState(), PagesState::kPassed);
@@ -257,7 +253,7 @@ TEST(AppWithChecks, CanImportTheBooksOnTheCardAtStartAndAtEachPressOfPower) {
   EXPECT_EQ(importCheck->Books(), 1U);
   EXPECT_EQ(importCheck->Totals().documents, 5U);
   EXPECT_NE(fixture.Metrics().find("import_check=1["), std::string::npos) << fixture.Metrics();
-  // It writes the book's bundle to the card.
+  // The check wrote the book's bundle to the card.
   ASSERT_TRUE(fixture.storage.Has(std::string(bn::checks::ImportCheck::kFolder) + "/" +
                                   bn::reader::BundleName("/books/a.epub")));
   const std::vector<std::uint8_t> first = fixture.storage.Contents(std::string(bn::checks::ImportCheck::kFolder) + "/" +
@@ -272,7 +268,7 @@ TEST(AppWithChecks, CanImportTheBooksOnTheCardAtStartAndAtEachPressOfPower) {
   };
   EXPECT_EQ(passedLines(), 1);
 
-  // Power runs it again, and the check makes the same bundle.
+  // The second run makes the same bundle.
   fixture.input.Press(bn::core::Button::kPower, fixture.clock.now);
   fixture.RunFor(5'100'000);
   EXPECT_EQ(importCheck->CurrentState(), ImportState::kPassed);
@@ -328,7 +324,7 @@ TEST(AppWithChecks, CanRecordTheBatteryAndPassesEveryButtonEventToThePowerCheck)
   fixture.app.Start();
   EXPECT_EQ(fixture.power.modesAsked, std::vector<bn::core::PowerMode>{bn::core::PowerMode::kLightSleep});
   EXPECT_EQ(powerCheck->FileNumber(), 1U);
-  // The check keeps the device awake at first, and then releases it.
+  // The check keeps the device awake only for a time after the start.
   EXPECT_FALSE(fixture.app.Idle());
   fixture.RunFor(1'100'000);
   EXPECT_TRUE(fixture.app.Idle());
@@ -339,9 +335,8 @@ TEST(AppWithChecks, CanRecordTheBatteryAndPassesEveryButtonEventToThePowerCheck)
   const std::string text(file.begin(), file.end());
   EXPECT_NE(text.find(" press left, received by the loop "), std::string::npos) << text;
 
-  // A press of Power does not start the record again, and does not put the
-  // device to sleep even though it could sleep: the button belongs to the
-  // checks.
+  // The Power button belongs to the checks. A press does not put the device to
+  // sleep, and does not start a new record.
   fixture.input.Press(bn::core::Button::kPower, fixture.clock.now);
   fixture.app.Tick();
   EXPECT_EQ(powerCheck->FileNumber(), 1U);
@@ -350,7 +345,7 @@ TEST(AppWithChecks, CanRecordTheBatteryAndPassesEveryButtonEventToThePowerCheck)
   EXPECT_EQ(fixture.power.sleeps, 0);
   EXPECT_FALSE(fixture.app.Asleep());
 
-  // With no card the check still runs, and reports what it finds on the stream.
+  // Without a card, the check still runs, and reports on the stream.
   AppFixture noCard;
   noCard.storage.present = false;
   const bn::checks::PowerCheck* const noCardPowerCheck = bn::checks::CheckPower(noCard.app, {});
@@ -360,7 +355,7 @@ TEST(AppWithChecks, CanRecordTheBatteryAndPassesEveryButtonEventToThePowerCheck)
   EXPECT_EQ(noCardPowerCheck->FileNumber(), 0U);
   EXPECT_EQ(noCard.power.starts, 1);
 
-  // Unless asked to, the application keeps no record.
+  // Without the check, the application keeps no record.
   AppFixture plain;
   plain.app.Start();
   plain.RunFor(1'000'000);
@@ -369,8 +364,8 @@ TEST(AppWithChecks, CanRecordTheBatteryAndPassesEveryButtonEventToThePowerCheck)
 }
 
 TEST(AppWithChecks, BeginsEveryCheckItIsGiven) {
-  // With five of them requested at once, which no build does, the application
-  // begins each one: none has taken the place of another among its checks.
+  // No build requests five checks at once, but the application must begin each
+  // of them.
   AppFixture fixture;
   const bn::checks::StorageCheck* const storageCheck = bn::checks::CheckStorage(fixture.app);
   const bn::checks::BookCheck* const bookCheck = bn::checks::CheckBooks(fixture.app);

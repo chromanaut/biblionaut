@@ -16,11 +16,11 @@ namespace bn::checks {
 
 namespace {
 
-// At this much under the stop voltage, the check switches the device off
-// even while the device reports USB power: the report may be wrong.
+// The device may report USB power when there is none. If the battery reads this
+// much under the stop voltage, the check therefore ignores the report and
+// switches the device off.
 constexpr std::uint32_t kStopWhateverUnderMv = 200;
-// How many lines of the previous file the check sends on the stream in
-// one Tick().
+// How many lines of the previous file one Tick() sends on the stream.
 constexpr int kTailLinesPerTick = 2;
 
 std::string_view ButtonName(core::Button button) noexcept {
@@ -67,8 +67,8 @@ std::string_view KindName(core::InputEventKind kind) noexcept {
   return "?";
 }
 
-// Adds a length of time to `line`: in seconds if it is a whole number of
-// them, as on a device, and otherwise in milliseconds.
+// Adds a duration to `line`: in whole seconds if possible, and otherwise in
+// milliseconds.
 void AddDuration(core::LogLine& line, std::uint64_t us) noexcept {
   if (us % 1'000'000 == 0) {
     line.Number(us / 1'000'000).Text(" s");
@@ -77,8 +77,7 @@ void AddDuration(core::LogLine& line, std::uint64_t us) noexcept {
   }
 }
 
-// Adds the level that the application works out, or a dash while there is
-// none.
+// Adds the level that the application calculates, or a dash if there is none.
 void AddLevel(core::LogLine& line, const reader::BatteryLevel& level) noexcept {
   if (const std::optional<std::uint8_t> percent = level.Percent()) {
     line.Text(" level=").Number(*percent);
@@ -87,7 +86,7 @@ void AddLevel(core::LogLine& line, const reader::BatteryLevel& level) noexcept {
   }
 }
 
-// "/biblionaut-power/0007.log".
+// The path of a record, for example "/biblionaut-power/0007.log".
 class FilePath {
  public:
   explicit FilePath(std::uint32_t number) noexcept {
@@ -163,7 +162,7 @@ void PowerCheck::Begin() noexcept {
   }
   OpenFile();
   if (again && file_ == core::kNoFile) {
-    return;  // Still no card: the check has already logged that.
+    return;  // There is still no card, and the check has already logged that.
   }
 
   core::LogLine line;
@@ -232,10 +231,9 @@ void PowerCheck::OpenFile() noexcept {
     return;
   }
 
-  // Finds an unused number in a few lookups however many files there are.
-  // It tries the numbers 1, 2, 4 and so on until one is free, and then
-  // finds the first free number between that one and the last taken one by
-  // halving the range.
+  // Finds an unused number with few lookups, even with many files. The first
+  // loop tries 1, 2, 4, and so on, until a number is free. The second loop then
+  // halves the range between the last used number and the free one.
   core::StorageStatus failed = core::StorageStatus::kOk;
   const auto taken = [this, &failed](std::uint32_t number) {
     const std::expected<core::FileInfo, core::StorageStatus> found = storage_.Stat(FilePath(number).View());
@@ -297,8 +295,7 @@ void PowerCheck::KeepTailOf(std::uint32_t number) noexcept {
     if (const std::expected<std::size_t, core::StorageStatus> read = storage_.ReadAt(before, from, tail_)) {
       tailLength_ = std::min(*read, tail_.size());
       if (from != 0) {
-        // What the check kept begins partway through a line: it leaves
-        // that line out.
+        // The tail begins within a line, so skip to the next line.
         const std::span<const std::uint8_t> kept = std::span(tail_).first(tailLength_);
         const auto newline = std::ranges::find(kept, std::uint8_t{'\n'});
         tailSent_ = newline == kept.end() ? tailLength_ : static_cast<std::size_t>(newline - kept.begin()) + 1;
@@ -331,8 +328,8 @@ void PowerCheck::OnInput(const core::InputEvent& event) noexcept {
     return;
   }
   ++events_;
-  // The check keeps the event for Tick() to write, so that writing to the
-  // card does not come between a press and the application's response.
+  // Tick() writes the event, so that writing to the card does not delay the
+  // application's response to the press.
   if (pendingCount_ < pending_.size()) {
     pending_[pendingCount_++] = Pending{.event = event, .seenUs = clock_.NowUs()};
   }
@@ -340,8 +337,8 @@ void PowerCheck::OnInput(const core::InputEvent& event) noexcept {
 
 void PowerCheck::Tick() noexcept {
   if (state_ == State::kClosing) {
-    // The viewer is asleep once the panel has shown the screen, or has
-    // failed; either way the panel has nothing more to do.
+    // The viewer leaves kReady when the panel has shown the screen or has
+    // failed.
     if (viewer_.CurrentState() != reader::PatternViewer::State::kReady ||
         clock_.NowUs() - closingSinceUs_ >= kClosingAtMostUs) {
       SwitchOff();
@@ -400,13 +397,13 @@ void PowerCheck::Tick() noexcept {
 
   TurnPages(now);
   SendSomeOfTheTail();
-  // Scheduled the same way as the lines, so that a line written every
-  // second has a reading in it, taken before the line.
+  // The readings follow the same schedule as the lines. Each line, even at one
+  // line a second, therefore has a reading from just before it.
   if (now >= nextCurrentUs_) {
     ReadCurrent();
     nextCurrentUs_ += kCurrentEveryUs;
     if (nextCurrentUs_ <= now) {
-      nextCurrentUs_ = now + kCurrentEveryUs;  // Readings were missed: the check does not make them up.
+      nextCurrentUs_ = now + kCurrentEveryUs;  // The check does not catch up on missed readings.
     }
   }
   if (now >= nextLineUs_) {
@@ -414,8 +411,8 @@ void PowerCheck::Tick() noexcept {
   }
 
   holdingAwake_ = external_ || now - beganUs_ < settings_.awakeAtStartUs || tailSent_ < tailLength_;
-  // The check counts the gap between turns from the end of this one, so
-  // that the gap measures the wait and not the writing above.
+  // Measure the gap from the end of this turn, so that it covers the wait and
+  // not the writes above.
   lastTickUs_ = clock_.NowUs();
 }
 
@@ -442,7 +439,7 @@ void PowerCheck::TurnPages(std::uint64_t now) noexcept {
     viewer_.Turn();
     nextTurnUs_ += settings_.turnEveryUs;
     if (nextTurnUs_ <= now) {
-      nextTurnUs_ = now + settings_.turnEveryUs;  // Turns were missed: the check does not make them up.
+      nextTurnUs_ = now + settings_.turnEveryUs;  // The check does not catch up on missed page turns.
     }
   }
 }
@@ -451,9 +448,8 @@ void PowerCheck::ChooseLoad(std::uint64_t now) noexcept {
   if (settings_.keepBusy == nullptr || settings_.busyLines == 0) {
     return;
   }
-  // Where a gauge measures the current, that shows whether the battery powers
-  // the device, even on a device that cannot tell whether USB power is
-  // present.
+  // The current from a gauge shows whether the battery powers the device, even
+  // if the device cannot detect USB power.
   bool busy = false;
   if (external_ || (hasGauge_ && lastCurrent_.milliamps >= 0)) {
     linesOnBattery_ = 0;
@@ -510,7 +506,7 @@ void PowerCheck::WriteIntervalLine(std::uint64_t now) noexcept {
   lastLineUs_ = now;
   nextLineUs_ += settings_.lineUs;
   if (nextLineUs_ <= now) {
-    nextLineUs_ = now + settings_.lineUs;  // Lines were missed: the check does not make them up.
+    nextLineUs_ = now + settings_.lineUs;  // The check does not catch up on missed lines.
   }
   sleepBefore_ = sleeping;
   inputBefore_ = input;
@@ -519,19 +515,18 @@ void PowerCheck::WriteIntervalLine(std::uint64_t now) noexcept {
   events_ = 0;
   refreshes_ = 0;
 
-  // A run that nobody ends must not drain the battery.
+  // Switch off before the run drains the battery.
   const std::uint32_t stop = settings_.stopMillivolts;
   const bool low = battery.ok && stop != 0 &&
                    (external_ ? battery.millivolts + kStopWhateverUnderMv < stop : battery.millivolts < stop);
   nearlyEmpty_ = nearlyEmpty_ || low;
-  // The load of a busy processor lowers the voltage, so such a line does not
-  // count.
+  // A busy processor lowers the voltage, so its lines do not count.
   lowLines_ = low && !busy_ ? lowLines_ + 1 : 0;
   if (lowLines_ < kStopAfterLines) {
     ChooseLoad(now);
     return;
   }
-  // A panel that works shows the screen all black first.
+  // A working panel can show the black screen first.
   const bool closing = viewer_.CurrentState() == reader::PatternViewer::State::kReady;
   line.Clear();
   line.Text("t=").Number(Seconds(now)).Text(" the battery has read too low on ").Number(kStopAfterLines);
@@ -553,9 +548,10 @@ void PowerCheck::WriteIntervalLine(std::uint64_t now) noexcept {
 
 void PowerCheck::SwitchOff() noexcept {
   power_.SwitchOff();
-  // Still running. Sleep instead, as the application does at a low voltage.
-  // If we reached the time limit with the panel still busy, give it more
-  // time to finish before sleeping, and try switching off again in a minute.
+  // The device is still on, so the check falls back to sleep, as the
+  // application does at a low voltage. If the panel is still busy at the time
+  // limit, the check gives it more time, and tries to switch off again within
+  // another kClosingAtMostUs.
   const bool canSleep = power_.CanSleepAfterFailedShutdown();
   if (canSleep && viewer_.CurrentState() == reader::PatternViewer::State::kReady) {
     closingSinceUs_ = clock_.NowUs();
@@ -584,14 +580,14 @@ void PowerCheck::ReadCurrent() noexcept {
 
 void PowerCheck::WriteGaugeLine(std::uint64_t now, const core::BatteryReading& battery) noexcept {
   if (currentAsks_ == 0) {
-    return;  // No request to the gauge since the last line.
+    return;  // The check has not read the gauge since the last line.
   }
   core::LogLine line;
   line.Text("t=").Number(Seconds(now)).Text(" gauge");
   if (currentReadings_ == 0) {
     line.Text(" unread");
   } else {
-    // The mean to the nearest milliamp, rounding a half away from zero.
+    // Round the mean to the nearest milliamp, and a half away from zero.
     const auto count = static_cast<std::int64_t>(currentReadings_);
     const std::int64_t mean = (currentSum_ >= 0 ? currentSum_ + (count / 2) : currentSum_ - (count / 2)) / count;
     line.Text(" ma=").Signed(mean).Text(" lo=").Signed(leastMilliamps_).Text(" hi=").Signed(mostMilliamps_);
@@ -653,8 +649,8 @@ void PowerCheck::Put(std::string_view line) noexcept {
 }
 
 void PowerCheck::Say(std::string_view line) noexcept {
-  // Lines of the record begin "t=". On the stream, the check marks them as
-  // its own, as its other lines already are.
+  // The stream also has lines from other parts of the firmware. The check's
+  // other lines already name it, so mark only the lines of the record.
   if (line.starts_with("t=") || line.starts_with("| ")) {
     core::LogLine marked;
     marked.Text("power: ").Text(line);

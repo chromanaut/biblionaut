@@ -27,31 +27,29 @@ namespace {
 using core::StorageStatus;
 using epub::ZipStatus;
 
-// 1 if the last check of the books passed, 0 if it failed.
+// 1 if the last run passed, 0 if it failed.
 core::Gauge bookCheck{"book_check"};
-// How many books the last check read.
+// The number of books that the last run found.
 core::Gauge bookCheckBooks{"book_check_books"};
-// The processor's speed as the last check measured it, in KB (of 1024
-// bytes) per second, excluding storage's time: for inflating and
-// checksumming together, counted in output bytes, and for the checksum
+// The processor's speed in the last run, in KB (1024 bytes) per second, without
+// storage's time. The first is for inflating and checksumming together, counted
+// in the bytes that the inflater produced, and the second is for the checksum
 // alone.
 core::Gauge inflateKbPerSecond{"inflate_kb_per_s"};
 core::Gauge checksumKbPerSecond{"checksum_kb_per_s"};
-// The same for parsing XML, counted in the bytes the check gave the
-// parser. It includes the time the check spends counting and checksumming
-// what the parser found.
+// The speed of parsing XML, counted in the bytes that the check gave the
+// parser. The time includes the check's own counting and checksumming of the
+// events.
 core::Gauge xmlKbPerSecond{"xml_kb_per_s"};
-// The most memory that the table of one book's rules used in the last
-// check, in bytes.
+// The most memory that one book's table of rules used in the last run, in
+// bytes.
 core::Gauge cssTableBytes{"css_table_bytes"};
 
-// The check times the checksum over the chunk, this many times in each
-// step.
+// The number of times that each step checksums the chunk.
 constexpr std::size_t kChecksumRoundsPerStep = 16;
 constexpr std::size_t kChecksumRounds = BookCheck::kChecksumBytes / BookCheck::kChunkBytes;
 
-// Adds "card ... ; inflating ... ; total ... ms.", the times for one book or
-// for all of them, to `line`.
+// Adds "card ... ; inflating ... ; total ... ms." to `line`.
 void AddTimes(core::LogLine& line, const BookCheck::Figures& figures) noexcept {
   line.Text("card ")
       .Number(figures.storageUs / 1000)
@@ -75,12 +73,9 @@ void AddTimes(core::LogLine& line, const BookCheck::Figures& figures) noexcept {
       .Text(" ms.");
 }
 
-// Adds "XML: ... documents, ...", the figures for parsing the XML of one
-// book or of all of them, to `line`. A book's line carries the checksum of
-// what the parser found and the most memory one of its documents used.
-// The line for all books has no single checksum. Instead it reports how
-// much of what the parser found the check itself checksummed, and the
-// memory gets a separate line.
+// Adds "XML: ... documents, ..." to `line`. For one book, pass the checksum of
+// what the parser found. For all books, pass null: the line then reports how
+// many bytes the check checksummed, and AddXmlMemory() reports the memory.
 void AddXml(core::LogLine& line, const BookCheck::Figures& figures, const std::uint32_t* checksum) noexcept {
   line.Text("XML: ")
       .Count(figures.xmlDocuments, " document, ", " documents, ")
@@ -109,7 +104,7 @@ void AddXml(core::LogLine& line, const BookCheck::Figures& figures, const std::u
   }
 }
 
-// Adds "XML: ... tokens shortened to ...", the tokens that `bn-xml` counts.
+// Adds "XML: ... tokens shortened to ...", the count that `bn-xml` also prints.
 void AddShortened(core::LogLine& line, const BookCheck::Figures& figures) noexcept {
   line.Text("XML: ")
       .Count(figures.xmlShortened, " token", " tokens")
@@ -118,7 +113,7 @@ void AddShortened(core::LogLine& line, const BookCheck::Figures& figures) noexce
       .Text(" bytes that the parser's memory has room for.");
 }
 
-// How the documents' use of the parser's memory was spread.
+// Adds how much of its memory the parser used for the documents.
 void AddXmlMemory(core::LogLine& line, const BookCheck::Figures& figures) noexcept {
   line.Text("XML memory: the most a document used ")
       .Number(figures.xmlMostMemory)
@@ -131,8 +126,7 @@ void AddXmlMemory(core::LogLine& line, const BookCheck::Figures& figures) noexce
       .Text(".");
 }
 
-// Adds "... ms: card ... ms for ... reads of ... bytes", the cost of a
-// piece of reading, to `line`.
+// Adds "... ms: card ... ms for ... reads of ... bytes" to `line`.
 void AddCost(core::LogLine& line, std::uint64_t allUs, std::uint64_t storageUs, std::uint32_t reads,
              std::uint64_t readBytes) noexcept {
   line.Number(allUs / 1000)
@@ -144,25 +138,19 @@ void AddCost(core::LogLine& line, std::uint64_t allUs, std::uint64_t storageUs, 
       .Text(" bytes");
 }
 
-// The cost of reading one package, or all of them.
 void AddPackageCost(core::LogLine& line, const BookCheck::Figures& figures) noexcept {
   AddCost(line, figures.packageUs, figures.packageStorageUs, figures.packageReads, figures.packageReadBytes);
 }
 
-// The same for one table of contents, or all of them.
 void AddTocCost(core::LogLine& line, const BookCheck::Figures& figures) noexcept {
   AddCost(line, figures.tocUs, figures.tocStorageUs, figures.tocReads, figures.tocReadBytes);
 }
 
-// The same for finding the sheets of one book's documents, or of all of
-// them.
 void AddStylesCost(core::LogLine& line, const BookCheck::Figures& figures) noexcept {
   AddCost(line, figures.stylesUs, figures.stylesStorageUs, figures.stylesReads, figures.stylesReadBytes);
 }
 
-// "... documents, ... sheets given, ... read, ... with rules of their
-// own": the sheets that the documents of one book, or of all books,
-// received.
+// Adds "... sheets given, ... read, ... with rules of their own" to `line`.
 void AddStylesCounts(core::LogLine& line, const BookCheck::Figures& figures) noexcept {
   line.Count(figures.stylesGiven, " sheet given, ", " sheets given, ")
       .Number(figures.stylesRead)
@@ -171,7 +159,8 @@ void AddStylesCounts(core::LogLine& line, const BookCheck::Figures& figures) noe
       .Text(figures.stylesOwn == 1 ? " with rules of its own" : " with rules of their own");
 }
 
-// What was wrong with the documents themselves, if anything was.
+// Adds the problems with the documents and with the table of rules, if there
+// are any.
 void AddStylesAmiss(core::LogLine& line, const BookCheck::Figures& figures) noexcept {
   if (figures.stylesUnopened != 0) {
     line.Text(" Not opened: ").Number(figures.stylesUnopened).Text(".");
@@ -184,10 +173,9 @@ void AddStylesAmiss(core::LogLine& line, const BookCheck::Figures& figures) noex
   }
 }
 
-// Sends a line for each kind of thing that finding the sheets left out,
-// with the count, and no line if it left nothing out. `begin` writes the
-// start of each line: the book the line is about, or that it is about all
-// of them.
+// Sends a line with the count for each kind of thing that the check left out
+// while it found the sheets. `begin` writes the start of each line, which names
+// the book or the whole run.
 template <typename Begin>
 void SendStylesLeftOut(core::TraceStream& stream, const BookCheck::Figures& figures, Begin begin) noexcept {
   for (std::size_t kind = 0; kind < figures.stylesLeftOut.size(); ++kind) {
@@ -205,9 +193,9 @@ void SendStylesLeftOut(core::TraceStream& stream, const BookCheck::Figures& figu
   }
 }
 
-// Adds one of the names that a book records for itself, as the check shows it:
-// in quotation marks, and cut to `Room` bytes at a character, followed by
-// "...", if it is longer. If the book has no such name, adds that it has none.
+// Adds a name from the book's package to `line`, in quotation marks. If the
+// name is longer than `Room` bytes, cuts it after a whole character and adds
+// "...". Adds "no title" or similar if the book has no such name.
 template <std::size_t Room>
 void AddName(core::LogLine& line, std::string_view what, std::string_view name) noexcept {
   if (name.empty()) {
@@ -293,10 +281,10 @@ void Add(BookCheck::Figures& total, const BookCheck::Figures& book) noexcept {
 
 // ---- The check ----
 
-// Its size is what a build that runs the check allocates from the heap.
+// The application allocates the check in one block of the heap.
 static_assert(sizeof(BookCheck) < 112640, "the book check has grown past 110 KB");
 
-// ---- What feeds the parser ----
+// ---- The XML parser's input ----
 
 void BookCheck::Feeder::Start() noexcept {
   pending_ = {};
@@ -329,12 +317,8 @@ std::ptrdiff_t BookCheck::Feeder::Read(std::span<std::uint8_t> dst) noexcept {
   return static_cast<std::ptrdiff_t>(count);
 }
 
-// What finding the sheets of a book's documents needs besides the open
-// book, its entry reader and the XML parser, which the check has anyway:
-// the table of the book's rules with its memory, the memory for the names
-// of its sheets and for a document's `<style>` text, the CSS reader, the
-// book's files by their paths, and the digest of the sheets each document
-// received.
+// Everything that finding the style sheets needs, except what the check has
+// anyway: the open book, its entry reader, and the XML parser.
 struct BookCheck::Styles {
   Styles(epub::ZipArchive& archive, core::BlockFile& entries, epub::ZipEntryReader& entryReader,
          epub::XmlParser& xml) noexcept
@@ -348,8 +332,8 @@ struct BookCheck::Styles {
   epub::ZipBookFiles files;
   epub::DocumentSheets sheets;
   epub::SheetsDigest digest;
-  // The current document: its position in the spine, its path in the
-  // book, and whether the check is finding its sheets.
+  // The current document: its position in the spine, its path in the book, and
+  // whether the check is finding its sheets.
   std::size_t next = 0;
   std::array<char, epub::kMaxBookPath> path{};
   std::size_t pathLength = 0;
@@ -375,7 +359,8 @@ BookCheck::BookCheck(core::Storage& storage, core::Clock& clock, core::TraceStre
 
 BookCheck::~BookCheck() {
   CloseBook();
-  // NOLINTNEXTLINE(cppcoreguidelines-owning-memory): see where it is made.
+  // NOLINTNEXTLINE(cppcoreguidelines-owning-memory): the constructor explains
+  // it.
   delete styles_;
 }
 
@@ -449,7 +434,7 @@ void BookCheck::Tick() noexcept {
       longestStepUs_ = after - now;
       longestStep_ = step;
     }
-    // The check counts the steps that read a book toward that book.
+    // These steps read the entries. The others count their own costs.
     if (step == Step::kOpenBook || step == Step::kNextEntry || step == Step::kParseEntry || step == Step::kReadEntry ||
         step == Step::kFindEntry) {
       const Meter::Counts& counts = meter_.Now();
@@ -463,9 +448,9 @@ void BookCheck::Tick() noexcept {
         book_.inflateUs += took > inStorage ? took - inStorage : 0;
       }
       if (step == Step::kParseEntry) {
-        // The step's time is the time reading the entry, which the Feeder
-        // measured and which splits into storage and inflating as it does
-        // for any other entry, plus the time parsing, which is the rest.
+        // The Feeder measured the time reading the entry, which splits into
+        // storage and inflating as for any other entry. The rest of the step's
+        // time is parsing.
         const std::uint64_t inSource = feeder_.SourceUs() - inSourceBefore;
         book_.xmlUs += took > inSource ? took - inSource : 0;
         if (entry_.method == epub::kZipDeflated) {
@@ -531,8 +516,8 @@ void BookCheck::DoStep() noexcept {
 
 void BookCheck::TimeChecksum() noexcept {
   if (count_ == 0) {
-    // Bytes with no particular pattern: the checksum takes as long over
-    // any bytes.
+    // The checksum takes equally long for any bytes, so their pattern does not
+    // matter.
     for (std::size_t i = 0; i < chunk_.size(); ++i) {
       chunk_[i] = static_cast<std::uint8_t>((static_cast<std::uint32_t>(i) * 2654435761U) >> 24U);
     }
@@ -738,13 +723,10 @@ void BookCheck::EndRun() noexcept {
 }
 
 void BookCheck::ReadPackage() noexcept {
-  // Does what a reader opening the book would do, a piece at a time as a
-  // reader would: the first piece opens the file, finds its directory and
-  // prepares to read its package, and each later piece is a step of that
-  // reading. If that goes well, the book stays open so that the check can
-  // read its table of contents next. Otherwise the check closes the book
-  // again, so that reading its entries starts as it would have without
-  // this.
+  // The first step opens the file, finds the ZIP directory, and prepares to
+  // read the package. Each later step is one step of the package reader. The
+  // book then stays open for the steps that follow, even if the check cannot
+  // read the package.
   const Meter::Counts before = meter_.Now();
   const std::uint64_t began = clock_.NowUs();
   bool more = false;
@@ -754,8 +736,8 @@ void BookCheck::ReadPackage() noexcept {
       status = entriesFile_.Open(meter_, Path(), core::OpenMode::kRead);
     }
     if (status != StorageStatus::kOk || archive_.Open(directoryFile_) != ZipStatus::kOk) {
-      // The file cannot be opened as a book at all. The next step finds
-      // that and logs it.
+      // The file is not a readable ZIP file. OpenBook() fails on it too, and
+      // logs the reason.
       CloseBook();
       MoveTo(Step::kOpenBook);
       return;
@@ -794,10 +776,11 @@ void BookCheck::PackageNotRead(std::string_view why) noexcept {
 }
 
 void BookCheck::SumPackage() noexcept {
-  // The package keeps where the directory describes each document, not its
-  // entry. Where the directory is in another order than the spine, each entry
-  // can cost a read of storage, so a step reads one. The package's cost leaves
-  // these reads out: an application that opens a book computes no checksum.
+  // The package records where each document's entry is in the ZIP directory,
+  // not the entry itself. If the directory is in another order than the spine,
+  // each entry can need a read of storage, so a step reads only one. The check
+  // leaves these reads out of the package's cost, because an application that
+  // opens a book computes no checksum.
   const std::span<const epub::SpineItem> spine = package_.Spine();
   if (count_ < spine.size()) {
     const epub::SpineItem& document = spine[count_];
@@ -818,11 +801,11 @@ void BookCheck::SumPackage() noexcept {
   MoveTo(Step::kReadToc);
   book_.packagesRead = 1;
   book_.packageMostMemory = static_cast<std::uint32_t>(package_.MemoryUsed());
-  // The function reuses one line for everything it logs, one after
-  // another, to keep its stack frame small.
+  // The function reuses one line for everything that it logs, to keep its stack
+  // frame small.
   core::LogLine line;
 
-  // What the book calls itself.
+  // The names that the book states.
   line.Text("book ").Number(books_).Text(": package: ");
   AddName<80>(line, "title", package_.Title());
   line.Text(", ");
@@ -832,7 +815,7 @@ void BookCheck::SumPackage() noexcept {
   line.Text(".");
   (void)stream_.SendText(line.View());
 
-  // What its package lists.
+  // The files that the package lists.
   std::uint32_t notInTheBook = 0;
   for (const epub::SpineItem& item : package_.Spine()) {
     notInTheBook += item.present ? 0 : 1;
@@ -866,7 +849,7 @@ void BookCheck::SumPackage() noexcept {
   }
   (void)stream_.SendText(line.View());
 
-  // What finding that out cost.
+  // The cost of reading the package.
   line.Clear();
   line.Text("book ").Number(books_).Text(": package: ");
   AddPackageCost(line, book_);
@@ -875,9 +858,8 @@ void BookCheck::SumPackage() noexcept {
 }
 
 void BookCheck::ReadToc() noexcept {
-  // Reads the table of contents a piece at a time, with the book still
-  // open as reading its package left it: the first piece finds the file
-  // and opens it, and each later piece reads 1 KB of it.
+  // The book is still open. The first step finds the file and opens it, and
+  // each later step parses a piece of it.
   const Meter::Counts before = meter_.Now();
   const std::uint64_t began = clock_.NowUs();
   bool more = false;
@@ -897,9 +879,7 @@ void BookCheck::ReadToc() noexcept {
     return;
   }
 
-  // The reading has ended, successfully or not. The book stays open for
-  // the next step: the sheets its documents request, if this check finds
-  // them.
+  // The book stays open for the next step.
   MoveTo(styles_ != nullptr ? Step::kReadStyles : Step::kReadPlaces);
   book_.tocLongestUs = book_.tocUs;
   const epub::TocStatus status = toc_.Status();
@@ -942,10 +922,9 @@ void BookCheck::ReadToc() noexcept {
 }
 
 void BookCheck::ReadStyles() noexcept {
-  // Finds the sheets that each document of the spine requests, a piece at
-  // a time, with the book still open. A piece either opens the next
-  // document at the position the package records for it, reading the
-  // document's name there, or does one step of finding its sheets.
+  // The book is still open. A step either opens the next document at the
+  // position that the package records for it, or does one step of finding its
+  // sheets.
   Styles& styles = *styles_;
   const Meter::Counts before = meter_.Now();
   const std::uint64_t began = clock_.NowUs();
@@ -965,8 +944,6 @@ void BookCheck::ReadStyles() noexcept {
     }
   } else {
     const std::span<const epub::SpineItem> spine = package_.Spine();
-    // The check counts and skips each document that the package names
-    // and the book does not contain.
     while (styles.next < spine.size() && !spine[styles.next].present) {
       ++book_.stylesAbsent;
       ++styles.next;
@@ -974,10 +951,10 @@ void BookCheck::ReadStyles() noexcept {
     if (styles.next == spine.size()) {
       more = false;
     } else {
-      // The check reads the document's entry from the directory, opens the
-      // document there, and reads its name where reading it begins. It counts
-      // a document that it cannot open, or whose name is too long to be a path
-      // in a book, under as much of its name as there is.
+      // OpenAt() also reads the document's name, and does not open a document
+      // whose name is too long for a path in a book. The digest identifies a
+      // document that the check cannot open by as much of the name as OpenAt()
+      // read.
       styles.pathLength = 0;
       const std::expected<epub::ZipEntry, ZipStatus> entry = archive_.ReadEntry(spine[styles.next++].record);
       core::ByteSource* const document = entry ? styles.files.OpenAt(*entry, styles.path, styles.pathLength) : nullptr;
@@ -999,9 +976,8 @@ void BookCheck::ReadStyles() noexcept {
     return;
   }
 
-  // The check has read every document. This removes the last
-  // document's own rules from the table, which then holds what the book's
-  // sheets occupy.
+  // Removes the last document's own rules from the table, so that the table
+  // holds only the rules from the book's sheets.
   styles.sheets.Begin({});
   book_.stylesBooks = 1;
   book_.stylesLongestUs = book_.stylesUs;
@@ -1048,13 +1024,12 @@ void BookCheck::SayStyles() noexcept {
 }
 
 void BookCheck::ReadPlaces() noexcept {
-  // Reads a byte at each of sixteen places in the file, one per step: the
-  // start, the end, the middle, and so on by halves. Each place is far
-  // from the one before, and as often behind it as ahead. On a card, each
-  // read is a seek to the place and a read of the 4 KB block that holds
-  // it. In a file of fewer than sixteen blocks, a place can fall in the
-  // same block as the place before it, and then the read makes no request
-  // of storage.
+  // The check reads the start, the end, and the middle of the file, and then
+  // places between those. This order puts each place far from the previous
+  // place, and makes the check move back about as often as ahead. On a card,
+  // each read moves to the place and reads the 4 KB block that holds it. In a
+  // small file, a place can be in the same block as the previous place, and
+  // then needs no read.
   constexpr std::array<std::uint8_t, kPlaces> kSixteenths = {0, 16, 8, 4, 12, 2, 14, 6, 10, 1, 15, 7, 9, 3, 13, 5};
   const std::uint32_t size = directoryFile_.Size();
   if (count_ < kPlaces && size != 0) {
@@ -1083,9 +1058,8 @@ void BookCheck::ReadPlaces() noexcept {
       .Number(book_.placeLongestUs)
       .Text(" us.");
   (void)stream_.SendText(line.View());
-  // The check closes the book, so that reading its entries starts as it
-  // would have without any of this. In a brief check, it closes the book
-  // for good.
+  // The check closes the book, so that opening it again to read the entries
+  // costs the same as if the check had not read the package.
   CloseBook();
   MoveTo(brief_ ? Step::kEndBook : Step::kOpenBook);
 }
@@ -1115,8 +1089,8 @@ void BookCheck::NextEntry() noexcept {
     return;
   }
   if (status != ZipStatus::kOk && status != ZipStatus::kUnsupported) {
-    // The check cannot follow the directory any further: the entry that
-    // fails is the one after the last entry the directory returned.
+    // The check cannot read the directory any further. The failed entry follows
+    // the last entry that the directory returned.
     EntryFailed(book_.entries + 1, status);
     MoveTo(Step::kEndBook);
     return;
@@ -1129,9 +1103,8 @@ void BookCheck::NextEntry() noexcept {
     EntryFailed(book_.entries, status);
     return;
   }
-  // The check parses an entry with an XML file's name as it reads the
-  // entry. (It does not treat a name too long to have been stored whole as
-  // an XML file's name.)
+  // entryName_ holds only part of a name that is longer than it, so the check
+  // cannot tell whether such a name ends like an XML file's.
   if (entry_.nameLength <= entryName_.size() &&
       epub::HasXmlFileEnding(std::string_view(entryName_.data(), entry_.nameLength))) {
     feeder_.Start();
@@ -1139,8 +1112,8 @@ void BookCheck::NextEntry() noexcept {
       MoveTo(Step::kParseEntry);
       return;
     }
-    // The parser lacked the memory even to begin. The check reads the
-    // entry anyway.
+    // The parser did not have enough memory to begin. The check still reads the
+    // entry.
     ++book_.xmlDocuments;
     ++book_.xmlRefused;
   }
@@ -1151,14 +1124,13 @@ void BookCheck::ParseEntry() noexcept {
   if (xml_.Step()) {
     return;
   }
-  // The document has ended, successfully or not.
   digest_.EndDocument();
   ++book_.xmlDocuments;
   book_.xmlBytes += feeder_.Given();
   book_.xmlShortened += xml_.TokensShortened();
   switch (xml_.Status()) {
     case epub::XmlStatus::kOk:
-    case epub::XmlStatus::kSourceFailed:  // The entry's own failure, which the check counts as such below.
+    case epub::XmlStatus::kSourceFailed:  // EndEntryRead() counts it as the entry's own failure.
       break;
     case epub::XmlStatus::kNoMemory:
       ++book_.xmlRefused;
@@ -1175,8 +1147,8 @@ void BookCheck::ParseEntry() noexcept {
   if (feeder_.Ended()) {
     EndEntryRead();
   } else {
-    // The parser stopped partway. The check reads out the rest anyway, so
-    // that it still checks the entry to its end.
+    // The parser stopped early. The check still reads the rest, to check the
+    // whole entry.
     MoveTo(Step::kReadEntry);
   }
 }
@@ -1213,8 +1185,8 @@ void BookCheck::EndEntryRead() noexcept {
 }
 
 void BookCheck::FindEntry() noexcept {
-  // The other way to reach an entry: by its name. The check does not look
-  // up a name too long to have been stored whole.
+  // Find() is the other way to reach an entry. The check skips a name that is
+  // longer than entryName_, because entryName_ holds only part of such a name.
   if (entry_.nameLength <= entryName_.size()) {
     const std::expected<epub::ZipEntry, ZipStatus> found =
         archive_.Find(std::string_view(entryName_.data(), entry_.nameLength));
@@ -1255,9 +1227,9 @@ void BookCheck::EndBook() noexcept {
     AddTimes(times, book_);
     (void)stream_.SendText(times.View());
   }
-  // What opening its file cost, each time, and where its name comes in
-  // the listing of its folder: the further down it comes, the more names
-  // an opening must go past.
+  // To open a file, the card's driver reads past the names listed before the
+  // file in its folder, so the line also reports the file's position in that
+  // listing.
   CountOpens();
   core::LogLine opening;
   opening.Text("book ")
@@ -1310,8 +1282,7 @@ void BookCheck::BookFailed(std::string_view why) noexcept {
   (void)stream_.SendText(line.View());
   ++failedBooks_;
   BN_TRACE_TOP_SPAN_SINCE(reader::kSpanBookCheckBook, bookBeganTrace_, 0);
-  // The check may have read the book's package, and what comes after it,
-  // before the card failed.
+  // The check may have read the package before the card failed.
   CountOpens();
   Add(totals_, book_);
   MoveTo(Step::kNextBook);

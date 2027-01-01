@@ -28,15 +28,15 @@ using State = LayoutCheck::State;
 
 Bytes BytesOf(const std::string& text) { return {text.begin(), text.end()}; }
 
-// ---- A second reading of the file, the plain way bn-lines reads one ----
+// ---- Reading the file independently of the check, as bn-lines does ----
 
 struct Run {
   std::string text;
   std::uint16_t style = 0;
 };
 
-// The paragraphs of a file: the text between its empty lines, with any carriage
-// return at the end of a line removed.
+// Returns the paragraphs of a file: the text between its empty lines, without
+// the carriage return at the end of a line.
 std::vector<std::string> ParagraphsOf(const std::string& contents) {
   std::vector<std::string> paragraphs;
   std::string paragraph;
@@ -96,8 +96,8 @@ class Sink final : public bn::layout::TextLineSink {
   std::uint64_t hyphens = 0;
 };
 
-// Lays out the file as the check does, passing the setter the whole of each run
-// at once.
+// Lays out the file with the check's settings, but passes each run to the
+// setter in one piece.
 Expected SetPlainly(const std::string& contents, Hyphenator* hyphenator) {
   std::vector<LineBreaker::Node> nodes(LayoutCheck::kNodes);
   std::vector<ParagraphSetter::Record> records(LayoutCheck::kRecords);
@@ -140,10 +140,10 @@ void ExpectSetAs(const LayoutCheck::Pass& pass, const Expected& expected, const 
   EXPECT_EQ(pass.bytesMeasured, expected.bytesMeasured) << what;
 }
 
-// ---- Text for it to lay out ----
+// ---- Text for the tests ----
 
-// Paragraphs of made-up words, some long, with a word in the second style now
-// and then, and a line end now and then.
+// Returns paragraphs of made-up words. Some paragraphs are long, and some have
+// words in the second style and line ends.
 std::string MadeUpText(unsigned seed, int paragraphs) {
   static const std::array<std::string, 12> kWords = {"the",     "harbour", "lamp",         "abababababab",
                                                      "evening", "was",     "ababbaababab", "lit",
@@ -166,13 +166,13 @@ std::string MadeUpText(unsigned seed, int paragraphs) {
   return text;
 }
 
-// A table in which a word may be broken between an a and a b.
+// A table that allows a break between an a and a b.
 Bytes BetweenAAndB() { return bn::test::PlainHyphenTable({"a1b"}, 1, 1); }
 
 struct CheckFixture : bn::test::CheckFixture<LayoutCheck> {
   void PutText(const std::string& text) { storage.Put(std::string(LayoutCheck::kTextPath), BytesOf(text)); }
   void PutTable(const Bytes& table) { storage.Put(std::string(LayoutCheck::kTablePath), table); }
-  // Makes the check again, with `table` as its built-in table.
+  // Makes the check again with `table` as its built-in table.
   void GiveBuiltIn(const Bytes& table) {
     builtIn = table;
     check = std::make_unique<LayoutCheck>(storage, clock, stream, builtIn);
@@ -230,7 +230,6 @@ TEST(LayoutCheck, LaysOutTheTextOnTheCardThreeTimesAndLogsTheResults) {
   ExpectSetAs(second, plain, "not hyphenated");
   ExpectSetAs(third, hyphenated, "every call timed");
 
-  // Each part took time, and the check counted each part's time separately.
   for (const LayoutCheck::Pass* pass : {&first, &second, &third}) {
     EXPECT_GT(pass->setUs, 0U);
     EXPECT_GT(pass->cardUs, 0U);
@@ -247,7 +246,6 @@ TEST(LayoutCheck, LaysOutTheTextOnTheCardThreeTimesAndLogsTheResults) {
   EXPECT_EQ(first.longestCallUs, 0U) << "only the last pass times every call";
   EXPECT_GT(third.longestCallUs, 0U);
 
-  // And the check logged that.
   const std::string checksum = [&] {
     std::array<char, 9> hex{};
     std::snprintf(hex.data(), hex.size(), "%08x", static_cast<unsigned>(hyphenated.checksum));
@@ -264,11 +262,11 @@ TEST(LayoutCheck, LaysOutTheTextOnTheCardThreeTimesAndLogsTheResults) {
 }
 
 TEST(LayoutCheck, ReadsTheFileAsBnLinesDoes) {
-  // The check lays out each of these as bn-lines does: line ends of two bytes
-  // or one, a carriage return that is not at a line's end, a line that holds
-  // nothing but one, asterisks that change the style across a line end or that
-  // are all a line has, empty lines in a row, and no line end at the very end.
-  // The last one is a text of one letter.
+  // The files have line ends of one and two bytes, and carriage returns that
+  // are not at the end of a line. They have asterisks that change the style
+  // across a line end, and a line with only an asterisk. They also have several
+  // empty lines in a row, and a last line without a line end. The last file has
+  // one letter.
   const std::vector<std::string> files = {
       "one paragraph\r\nand a line ended in it\r\n\r\nand another\r\n",
       "a carriage\rreturn inside a line\n\r\nafter a line of one\r",
@@ -291,9 +289,9 @@ TEST(LayoutCheck, ReadsTheFileAsBnLinesDoes) {
 }
 
 TEST(LayoutCheck, LaysOutParagraphsThatContinuePastAStepAndABlock) {
-  // Paragraphs longer than the 4 KB that the check reads at a time, with
-  // carriage returns and asterisks that fall at every place where a block or a
-  // step can end.
+  // The paragraphs are longer than the block that the check reads at once.
+  // Carriage returns and asterisks fall at every place where a block or a step
+  // can end.
   std::string text;
   for (int paragraph = 0; paragraph < 12; ++paragraph) {
     for (int line = 0; line < 60 + (paragraph * 13); ++line) {
@@ -360,8 +358,8 @@ TEST(LayoutCheck, SkipsHyphenationWhenTheCardsTableIsBadOrTooLarge) {
             "hyphenate the text.");
 }
 
-// A table in which a word may be broken between a b and an a, with which the
-// same text breaks into different lines.
+// A table that allows a break between a b and an a. It breaks the same text
+// into different lines than BetweenAAndB() does.
 Bytes BetweenBAndA() { return bn::test::PlainHyphenTable({"b1a"}, 1, 1); }
 
 TEST(LayoutCheck, UsesTheBuiltInTableWhenTheCardHasNone) {
@@ -459,7 +457,7 @@ TEST(LayoutCheck, FailsWithNoTextToSet) {
   EXPECT_EQ(fixture.check->Passes(), 0U);
   EXPECT_EQ(fixture.LineWith("FAILED"),
             "layout check: FAILED. No text at /layout/paragraphs.txt (not found): make it with tools/layout-text.py.");
-  // The check still did the parts that do not need the text.
+  // The check still completed the parts that do not need the text.
   EXPECT_NE(fixture.LineWith("layout check: breaker, 1024 nodes: "), "");
   EXPECT_NE(fixture.LineWith("layout check: setter, awkward text: "), "");
   EXPECT_NE(fixture.LineWith("layout check: the longest step: "), "");
@@ -467,8 +465,8 @@ TEST(LayoutCheck, FailsWithNoTextToSet) {
 }
 
 TEST(LayoutCheck, FailsWhenTheFileHoldsNoText) {
-  // An empty file, as a copy that was cut short leaves; line ends alone; and
-  // an asterisk, which is not part of a text.
+  // An empty file, a file with only line ends, and a file with only an
+  // asterisk, which is not text.
   for (const std::string& file : {std::string(), std::string("\n\r\n\n\n"), std::string("*")}) {
     CheckFixture fixture;
     fixture.PutText(file);
@@ -490,7 +488,7 @@ TEST(LayoutCheck, FailsWhenTheTextCannotBeRead) {
   CheckFixture fixture;
   fixture.PutText(MadeUpText(3, 30));
   fixture.check->Begin();
-  // Run until the check first reads the text, and then make the card fail.
+  // The card fails when the check first reads the text.
   while (fixture.check->CurrentState() == State::kRunning && fixture.LineWith("layout check: text: ").empty()) {
     fixture.check->Tick();
   }
@@ -513,7 +511,7 @@ TEST(LayoutCheck, BringsTheBreakersCallsCloseToTheirBound) {
     const LayoutCheck::Dearest& run = fixture.check->Breaker(which);
     EXPECT_EQ(run.bound, LineBreaker::MostWorkFor(nodes[which]));
     EXPECT_LE(run.mostWork, run.bound);
-    // Every call is timed: the paragraph's items, and its end.
+    // The check times each item of the paragraph, and its end.
     EXPECT_EQ(run.calls, 2 + (6 * nodes[which]) + 1 + 1);
     EXPECT_GT(run.longestUs, 0U);
     if (nodes[which] >= LineBreaker::kUsualNodes) {
@@ -560,7 +558,7 @@ TEST(LayoutCheck, StopsATurnOnceItHasWorkedASlice) {
   int turns = 0;
   std::uint64_t longestTurnUs = 0;
   while (fixture.check->CurrentState() == State::kRunning && turns < 200'000) {
-    // The loop need not pause: the check can begin the next slice at once.
+    // The check can continue at once, so the loop does not need to pause.
     EXPECT_TRUE(fixture.check->WorkWaiting()) << turns;
     const std::uint64_t before = fixture.clock.now;
     fixture.check->Tick();
@@ -570,8 +568,8 @@ TEST(LayoutCheck, StopsATurnOnceItHasWorkedASlice) {
   ASSERT_EQ(fixture.check->CurrentState(), State::kPassed) << fixture.AllLines();
   EXPECT_FALSE(fixture.check->WorkWaiting());
   EXPECT_GT(turns, 10);
-  // A turn runs past its slice by no more than the step it was in, plus the
-  // clock's reads on either side of that step.
+  // A turn exceeds its time by at most its last step and the reads of the clock
+  // around that step.
   EXPECT_LE(longestTurnUs, LayoutCheck::kSliceUs + fixture.check->LongestStepUs() + (3 * fixture.clock.step));
 }
 
@@ -583,7 +581,7 @@ TEST(LayoutCheck, ProducesTheSameResultsAgainAndIgnoresBeginWhileRunning) {
   for (int turn = 0; turn < 50; ++turn) {
     fixture.check->Tick();
   }
-  fixture.check->Begin();  // Does nothing while it runs.
+  fixture.check->Begin();  // The check is running, so this has no effect.
   fixture.RunToTheEnd();
   ASSERT_EQ(fixture.check->CurrentState(), State::kPassed) << fixture.AllLines();
   const std::uint32_t first = fixture.check->PassFigures(0).checksum;

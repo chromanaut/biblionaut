@@ -28,20 +28,20 @@ using layout::ChapterPage;
 using layout::ChapterPlace;
 using layout::PagerStatus;
 
-// 1 if the last pages check passed, 0 if it failed.
+// 1 if the last run passed, 0 if it failed.
 core::Gauge pagesCheck{"pages_check"};
-// The time a page took in the last check, over every bundle, in
-// microseconds: for the next page, the page above, and a page entered at a
-// place.
+// The average time of a page in the last run, over all the bundles, in
+// microseconds: down, up, and entered.
 core::Gauge pagesDownUs{"pages_down_us"};
 core::Gauge pagesUpUs{"pages_up_us"};
 core::Gauge pagesEnteredUs{"pages_entered_us"};
-// The page that took longest, whichever way the check reached it.
+// The slowest page of those three ways, in microseconds.
 core::Gauge pagesLongestUs{"pages_longest_us"};
 
-// The lines the check logs for a bundle: three about the bundle, seven
-// about each of the first three ways, two about the way that it times step
-// by step, and one more where the two ways down disagree.
+// The number of lines that the check logs about a bundle: lines about the
+// bundle itself, lines about each of the first three ways, and lines about the
+// way with every step timed. One more line follows if the two passes down
+// differ.
 constexpr std::size_t kLinesOfBundle = 3;
 constexpr std::size_t kLinesOfWay = 7;
 constexpr std::size_t kLinesOfTimedWay = 2;
@@ -319,8 +319,7 @@ void PagesCheck::OpenFolder() noexcept {
     Fail(why.View(), core::StorageStatusName(opened.error()));
     return;
   }
-  // The path of anything the check finds there starts with the folder's
-  // path.
+  // The path of each bundle begins with the folder's path and a slash.
   std::size_t length = 0;
   for (const char ch : kFolder) {
     path_[length++] = ch;
@@ -331,9 +330,8 @@ void PagesCheck::OpenFolder() noexcept {
 }
 
 void PagesCheck::NextBundle() noexcept {
-  // Storage writes the next name where the path needs it, and skips any
-  // entry whose name does not fit there, which is any name that would make
-  // the path too long.
+  // Storage writes the next name after the folder's path, and skips a name that
+  // is too long for the rest of path_.
   const std::span<char> name = std::span(path_).subspan(prefixLength_);
   std::size_t length = 0;
   core::FileInfo info;
@@ -356,9 +354,8 @@ void PagesCheck::NextBundle() noexcept {
     Finish();
     return;
   }
-  // The check skips a folder, and a file whose name begins with a dot,
-  // like the `._` files that a Mac writes beside each file it copies to a
-  // card.
+  // A Mac writes a `._` file beside each file that it copies to a card, so the
+  // check skips every name that begins with a dot.
   if (info.isDirectory || name[0] == '.') {
     return;
   }
@@ -411,7 +408,8 @@ void PagesCheck::OpenBundle() noexcept {
     return;
   }
   bundle_.documents = book_.Book().documents;
-  // The check treats a language that it cannot read as no language named.
+  // If the check cannot read the language, it continues as if the book named
+  // none.
   bookLanguage_ = book_.ReadString(epub::BundleString::kLanguage, bookLanguageRoom_).value_or(std::string_view{});
   chapter_ = 0;
   MoveTo(Step::kNextChapter);
@@ -420,8 +418,8 @@ void PagesCheck::OpenBundle() noexcept {
 void PagesCheck::NextChapter() noexcept {
   SettleOpening();
   if (chapter_ >= bundle_.documents) {
-    // The two ways down differ only in that the second is timed step by
-    // step, so they should produce the same pages.
+    // The second pass down differs only in the timing of every step, so it must
+    // produce the same pages.
     const WayFigures& down = bundle_.ways[kDown];
     const WayFigures& again = bundle_.ways[kDownTimed];
     for (std::size_t way = 0; way < kWays; ++way) {
@@ -443,7 +441,7 @@ void PagesCheck::NextChapter() noexcept {
   }
   record_ = *record;
   if (record_.state != ChapterState::kWhole && record_.state != ChapterState::kCutShort) {
-    ++chapter_;  // Not imported: there is nothing in it to lay out.
+    ++chapter_;  // The chapter is not imported, so it has no pages.
     return;
   }
   if (const SegmentStatus status = reader_.BeginOpen(file_, record_); status != SegmentStatus::kOk) {
@@ -470,7 +468,7 @@ void PagesCheck::OpenChapter() noexcept {
   setting_.HyphenateIn(
       layout::ChapterHyphenators({hyphenators_.get(), hyphenatorCount_}, defaultLanguage_, bookLanguage_, reader_));
   if (reader_.Blocks() == 0) {
-    // Nothing to lay out.
+    // The chapter has no text, so it has no pages.
     reader_.Close();
     ++chapter_;
     MoveTo(Step::kNextChapter);
@@ -482,8 +480,7 @@ void PagesCheck::OpenChapter() noexcept {
 // ---- Pages ----
 
 void PagesCheck::BeginWay(std::size_t way) noexcept {
-  // Whatever the pager knew about the chapter's blocks came from another
-  // way through it, or was about another chapter.
+  // The pager can still remember blocks from another way or another chapter.
   pager_.Forget();
   if (way >= kWays) {
     reader_.Close();
@@ -498,8 +495,8 @@ void PagesCheck::BeginWay(std::size_t way) noexcept {
 }
 
 void PagesCheck::BeginPage() noexcept {
-  // Marks the counts before the page begins, since beginning a page may
-  // go to its first block.
+  // Save the counts before the page begins, because beginning a page can
+  // already read its first block.
   pageBegan_ = Now();
   PagerStatus status = PagerStatus::kOk;
   if (way_ == kUp) {
@@ -513,7 +510,7 @@ void PagesCheck::BeginPage() noexcept {
   pageUs_ = 0;
   pageBegun_ = true;
   if (status != PagerStatus::kOk) {
-    MoveTo(Step::kTakePage);  // TakePage() logs how it failed.
+    MoveTo(Step::kTakePage);  // TakePage() logs the failure.
   }
 }
 
@@ -548,7 +545,7 @@ void PagesCheck::Page() noexcept {
       return;
     }
     if (work.readerCalls != 0) {
-      return;  // The card may have taken a long time, so the turn checks the clock.
+      return;  // The card may have needed a long time, so let Tick() check the clock.
     }
   }
 }
@@ -587,7 +584,8 @@ void PagesCheck::TakePage() noexcept {
 
   const ChapterPage& page = pager_.Page();
   if (!page.found) {
-    // Above a chapter's first line, or at its end: the way has ended.
+    // The pager found no page above the chapter's first line, or none at its
+    // end, so this way is complete.
     BeginWay(way_ + 1);
     return;
   }
@@ -614,8 +612,7 @@ void PagesCheck::TakePage() noexcept {
     figures.longestReads = reads;
   }
 
-  // The place where the check requests the next page of this way, if
-  // there is one.
+  // The place of the next page in this way.
   const ChapterPlace next = way_ == kUp ? page.first : page.next;
   const bool over = way_ == kUp ? next == ChapterPlace{} : next == pager_.End();
   if (over) {
@@ -639,7 +636,7 @@ void PagesCheck::TakePage() noexcept {
   MoveTo(Step::kPage);
 }
 
-// ---- What the check logs ----
+// ---- The log ----
 
 bool PagesCheck::BundleLine(std::size_t index, core::LogLine& line) const noexcept {
   line.Clear();
@@ -793,7 +790,7 @@ void PagesCheck::SayBundle() noexcept {
   if (BundleLine(count_, line)) {
     (void)stream_.SendText(line.View());
     ++count_;
-    yield_ = true;  // The serial line holds a few lines and no more.
+    yield_ = true;  // The serial port can hold only a few lines.
     return;
   }
   EndBundle();
@@ -823,7 +820,7 @@ void PagesCheck::FailBundle(std::string_view why, std::string_view status) noexc
   core::LogLine line;
   line.Text("pages check: bundle ").Number(bundles_).Text(": FAILED. ");
   if (step_ == Step::kOpenBundle) {
-    // The check has logged nothing about it yet, not even its name.
+    // The check has not logged the bundle's name yet.
     line.Text(std::string_view(path_.data(), pathLength_)).Text(": ");
   }
   line.Text(why).Text(": ").Text(status).Text(".");
@@ -856,7 +853,7 @@ void PagesCheck::Finish() noexcept {
     meter_.CloseDirectory(listing_);
     listing_ = core::kNoDirectory;
   }
-  // Bundles with no imported chapter give the check nothing to lay out.
+  // Without an imported chapter, the check has laid out nothing.
   const bool nothingLaidOut = totals_.chapters == 0;
   const bool passed = bundlesFailed_ == 0 && !stopped_ && !nothingLaidOut;
   core::LogLine line;
@@ -895,7 +892,7 @@ void PagesCheck::Finish() noexcept {
   if (passed) {
     (void)stream_.SendText("pages check: passed.");
   } else if (bundlesFailed_ != 0) {
-    // (Fail() has logged a failure that is not a bundle's.)
+    // If the run also stopped early, Fail() has already logged the reason.
     line.Clear();
     line.Text("pages check: FAILED: the check could not lay out ")
         .Number(bundlesFailed_)

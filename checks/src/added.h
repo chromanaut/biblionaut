@@ -2,14 +2,13 @@
 
 #include "app/app.h"
 
-// What each check's setup function (checks/setup.h) does last. Each check's
-// source file defines its own setup function, so that a firmware links only
-// the checks that its entry point sets up.
+// Each setup function (checks/setup.h) ends with a call to Added().
 
 namespace bn::checks {
 
-// Gives the application a check, and returns the check if the application
-// took it. The application destroys a check that it does not take.
+// Gives a check to the application. Returns the check, or null if the
+// application did not accept it, in which case the application has destroyed
+// it.
 template <typename Check>
 const Check* Added(reader::App& app, Check* check) noexcept {
   return app.Add(check) ? check : nullptr;

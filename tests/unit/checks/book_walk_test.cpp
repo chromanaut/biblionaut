@@ -36,8 +36,8 @@ struct WalkFixture {
   // Stores a file of `size` bytes.
   void Put(const std::string& path, std::size_t size = 1) { storage.Put(path, std::vector<std::uint8_t>(size)); }
 
-  // Steps the walk until it is over, and keeps the books it found. Returns the
-  // result of its last step.
+  // Steps the walk until it is over, and records the books that it finds.
+  // Returns the result of the last step.
   Found Run() {
     walk->Begin();
     books.clear();
@@ -86,8 +86,8 @@ TEST(BookWalk, FindsTheBooksInBooksAndItsFoldersWithWhatStorageReportsOfThem) {
   fixture.Put("/books/z.epub", 40);
   fixture.Put("/top.epub");
   EXPECT_EQ(fixture.Run(), Found::kNoMore);
-  // The fake numbers the files in the order in which the test wrote them, and
-  // lists them by name.
+  // The fake storage lists the files by name, and numbers their times in the
+  // order in which the test wrote them.
   const std::vector<Walked> expected = {
       {"/books/b.epub", 20, 2, 2}, {"/books/more/c.EPUB", 30, 3, 1}, {"/books/z.epub", 40, 4, 4}};
   EXPECT_EQ(fixture.books, expected);
@@ -100,8 +100,8 @@ TEST(BookWalk, SkipsHiddenNamesAndFoldersWhoseNamesLeaveNoRoomForABook) {
   fixture.Put("/books/._a.epub");
   fixture.Put("/books/.cache/hidden.epub");
   fixture.Put("/books/a.epub");
-  // "/books/", a folder's name, "/" and "a.epub" are as long as a path may be
-  // with a name of 241 bytes.
+  // With a name of 241 bytes, "/books/", the folder's name, "/", and "a.epub"
+  // make a path of the greatest length.
   const std::string longest(bn::core::Storage::kMaxPath - 14, 'f');
   fixture.Put("/books/" + longest + "/a.epub");
   fixture.Put("/books/" + longest + "f/a.epub");
@@ -126,7 +126,7 @@ TEST(BookWalk, LooksInTheTopDirectoryWhereBooksIsMissingOrHasNoBook) {
   EXPECT_EQ(empty.Paths(), Strings{"/a.epub"});
   EXPECT_EQ(empty.Lines(), Strings{"some check: no book in /books. Looking in the top directory."});
 
-  // A book in a folder of /books is a book in /books.
+  // A book in a folder of /books also counts as a book in /books.
   WalkFixture inFolder;
   inFolder.Put("/books/series/a.epub");
   inFolder.Put("/b.epub");
@@ -153,8 +153,8 @@ TEST(BookWalk, OpensOneDirectoryOrReadsOneEntryInEachStep) {
   WalkFixture fixture;
   fixture.Put("/books/series/a.epub");
   fixture.walk->Begin();
-  // /books, the folder in it, the folder itself, its book, its end, and the
-  // end of /books.
+  // The steps open /books, read its folder, open the folder, read its book,
+  // reach its end, and reach the end of /books.
   const std::array<Work, 6> work = {Work::kOpenDirectory, Work::kList, Work::kOpenFolder,
                                     Work::kList,          Work::kList, Work::kList};
   const std::array<Found, 6> found = {Found::kNothing, Found::kNothing, Found::kNothing,
@@ -182,8 +182,8 @@ TEST(BookWalk, EndsWhereStorageFailsAndNamesWhatFailed) {
   EXPECT_EQ(stops.Paths(), Strings{"/books/a.epub"});
   EXPECT_EQ(stops.Failure(), "The listing stopped: failed");
 
-  // Something else holds open every file but one, so there is no room to list
-  // the folder.
+  // The test opens one file fewer than storage allows. The walk can then open
+  // /books, but not the folder in it.
   WalkFixture folder;
   folder.Put("/books/series/a.epub");
   folder.Put("/other");
@@ -207,7 +207,6 @@ TEST(BookWalk, BeginsAgainInBooksWithNothingKeptOfTheRunBefore) {
   fixture.Put("/books/series/b.epub");
   EXPECT_EQ(fixture.Run(), Found::kNoMore);
   EXPECT_EQ(fixture.Paths(), Strings{"/books/series/b.epub"});
-  // /books has lost its book since the run before found one there.
   ASSERT_EQ(fixture.storage.Remove("/books/series/b.epub"), StorageStatus::kOk);
   EXPECT_EQ(fixture.Run(), Found::kNoMore);
   EXPECT_EQ(fixture.Paths(), Strings{"/a.epub"});

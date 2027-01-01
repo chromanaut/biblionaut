@@ -95,12 +95,6 @@ hw/parts/tps65185.h
 hw/parts/uc82xx.h
 
 # Device checks:
-checks/include/checks/book_check.h
-checks/include/checks/import_check.h
-checks/include/checks/layout_check.h
-checks/include/checks/pages_check.h
-checks/include/checks/power_check.h
-checks/include/checks/storage_check.h
 
 # Fuzzing:
 docs/fuzzing.md

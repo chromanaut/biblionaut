@@ -22,25 +22,23 @@ using layout::LineBreaker;
 using layout::ParagraphSetter;
 using layout::ParagraphStatus;
 
-// 1 if the last layout check passed, 0 if it failed.
+// 1 if the last run passed, 0 if it failed.
 core::Gauge layoutCheck{"layout_check"};
-// How fast the last check laid out the text on the card in its first
-// pass, in KB (of 1024 bytes) of text per second.
+// The speed of the last run's first pass over the text on the card, in KB (1024
+// bytes) of text per second.
 core::Gauge layoutKbPerSecond{"layout_kb_per_s"};
-// The longest call into the setter when every call was timed, in
+// The longest call into the setter in the pass that timed every call, in
 // microseconds.
 core::Gauge layoutLongestCallUs{"layout_longest_call_us"};
 
-// The node counts the check times the breaker with.
+// The numbers of nodes with which the check times the breaker.
 constexpr std::array<std::size_t, 3> kBreakerNodes = {64, 256, LayoutCheck::kMostNodes};
-// How many items of the breaker's most expensive paragraph the check
-// passes the breaker in one step.
+// The number of items that the breaker receives in one step.
 constexpr std::size_t kItemsPerStep = 256;
 
-// The texts built to be awkward for the setter, each laid out at two
-// widths: one run of bytes with no space in it; soft hyphens end to end;
-// line feeds by the hundred; hyphens by the thousand; and spaces by the
-// thousand.
+// Texts that are difficult for the setter: a long run without a space, and long
+// runs of soft hyphens, line feeds, hyphens, and spaces. The check lays out
+// each at two widths.
 constexpr std::size_t kAwkwardTexts = 5;
 constexpr std::array<std::uint16_t, 2> kAwkwardWidths = {40, LayoutCheck::kWidth};
 
@@ -66,8 +64,7 @@ char AwkwardByte(std::size_t which, std::uint32_t at) noexcept {
   }
 }
 
-// Long words for the hyphenator, which finds the hyphenation points of
-// each one this many times in a step.
+// Long words for the hyphenator. A step hyphenates one word this many times.
 constexpr std::size_t kWordRepeats = 64;
 constexpr std::array<std::string_view, 8> kLongWords = {
     "pneumonoultramicroscopicsilicovolcanoconiosis",
@@ -80,8 +77,7 @@ constexpr std::array<std::string_view, 8> kLongWords = {
     "\xC3\xA9lectroenc\xC3\xA9phalographiquement",
 };
 
-// Made-up text that the check times the face over: words with letters of
-// every width, each followed by a space.
+// The text for timing the face has letters of every width.
 constexpr std::string_view kFaceText =
     "The lamp was lit before anyone had asked for it, and the harbour went on with its evening. ";
 
@@ -244,8 +240,7 @@ void LayoutCheck::TimeFace() noexcept {
       chunk_[i] = static_cast<std::uint8_t>(kFaceText[i % kFaceText.size()]);
     }
   }
-  // Measures a word at a time, with the space after it, as the setter
-  // does.
+  // The setter also measures one word at a time, with the space after it.
   layout::MadeUpFace face;
   const std::string_view text(
       reinterpret_cast<const char*>(chunk_.data()),  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
@@ -283,9 +278,11 @@ void LayoutCheck::TimeFace() noexcept {
 void LayoutCheck::Break() noexcept {
   const std::size_t which = count_;
   const std::size_t nodes = kBreakerNodes[which];
-  // A box as wide as a line can be, then a space, then more places where a
-  // line could end than there are nodes, all within the width of one line:
-  // three for each node, each place a box and a break. Then a final box.
+  // The paragraph begins with a box as wide as the widest line, and a space.
+  // For each node, the paragraph then has three places where a line can end,
+  // each a box and a break. All of them fit in the width of one line, so the
+  // breaker has more places to consider than it has nodes. A box ends the
+  // paragraph.
   const std::size_t places = 3 * nodes;
   const std::size_t items = 2 + (2 * places) + 1;
   Dearest& run = breakerRuns_[which];
@@ -626,16 +623,17 @@ void LayoutCheck::SetText() noexcept {
       MoveTo(Step::kReadText);
       return;
     }
-    crWaiting_ = false;  // The check drops a carriage return at the very end, as at the end of any line.
+    crWaiting_ =
+        false;  // The end of the file counts as the end of a line, so the check drops a carriage return before it.
     if (paragraphOpen_) {
       EndParagraph();
     }
     MoveTo(Step::kEndPass);
     return;
   }
-  // The check feeds the text to the setter in runs of the chunk's bytes,
-  // split wherever a byte of the file is not a byte of the text: an
-  // asterisk, a line end, and a carriage return that may precede a line end.
+  // The check passes the text to the setter in runs of bytes from the chunk. A
+  // run ends at each byte that is not text: an asterisk, a line feed, and a
+  // carriage return, which may precede a line feed.
   const auto* bytes =
       reinterpret_cast<const char*>(chunk_.data());  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
   std::size_t runStart = chunkAt_;
@@ -644,9 +642,8 @@ void LayoutCheck::SetText() noexcept {
       Feed(std::string_view(bytes + runStart, end - runStart));
     }
   };
-  // What the check does before it feeds a byte of the text: begins a
-  // paragraph if none is open, and feeds the line end of the file's
-  // previous line.
+  // Call this before each byte of text that begins a paragraph or follows a
+  // line end.
   const auto textByte = [&]() {
     BeginParagraphIfNone();
     if (feedWaiting_) {
@@ -684,7 +681,7 @@ void LayoutCheck::SetText() noexcept {
       }
     } else {
       if (!paragraphOpen_ || feedWaiting_) {
-        feedRun(i);  // Feeds nothing, since a line end or nothing came before.
+        feedRun(i);  // The run is empty: this byte begins the text or follows a line end.
         runStart = i;
         textByte();
       }
@@ -717,10 +714,9 @@ std::size_t LayoutCheck::TimedAdd(std::string_view text) noexcept {
     ++Current().calls;
     taken = setter_.AddText(text, style_);
   }
-  // The hyphenator keeps the work of the last word that it was queried about
-  // until the next query, so the check reads that work only when the setter
-  // queried it. (The check times the awkward text into its own Dearest, and
-  // that work does not belong to a pass.)
+  // The hyphenator keeps the work of its last word, so the check reads the work
+  // only if this call passed the hyphenator a word. Difficult text has its own
+  // figures and does not count toward a pass.
   if (timing_ == nullptr && setter_.WordsAsked() != askedBefore) {
     Current().mostHyphenatorWork = std::max(Current().mostHyphenatorWork, hyphenator_.LastWork());
   }
@@ -786,7 +782,7 @@ void LayoutCheck::EndPass() noexcept {
     layoutLongestCallUs.Set(core::Clamped(pass.longestCallUs));
   }
   if (pass.bytes == 0) {
-    // A copy to the card that was cut short leaves such a file.
+    // An interrupted copy to the card can leave such a file.
     core::LogLine line;
     line.Text("The file ").Text(kTextPath).Text(" holds no text: make it again with tools/layout-text.py.");
     Fail(line.View());
@@ -902,8 +898,8 @@ void LayoutCheck::Finish() noexcept {
   breaker_.reset();
   bool passed = !failed_;
   if (passed && passCount_ >= 2) {
-    // The first pass and the last laid out the text the same way except for
-    // timing every call, so they should have produced the same lines.
+    // The first and last passes differ only in the timing of every call, so
+    // they must produce the same lines.
     const Pass& first = passes_[0];
     const Pass& last = passes_[passCount_ - 1];
     if (first.checksum != last.checksum || first.lines != last.lines) {

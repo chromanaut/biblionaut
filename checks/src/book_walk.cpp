@@ -15,8 +15,7 @@ namespace {
 using core::StorageStatus;
 
 constexpr std::string_view kTopDirectory = "/";
-// The length of the shortest name a book could have: a character and the
-// ending.
+// The length of the shortest name of a book: one character and the ending.
 constexpr std::size_t kShortestBookName = 1 + reader::kBookEnding.size();
 
 }  // namespace
@@ -66,8 +65,7 @@ BookWalk::Found BookWalk::OpenDirectory() noexcept {
     failure_ = opened.error();
     return Found::kFailed;
   }
-  // The path of anything the walk finds there starts with the directory's
-  // path.
+  // Every path that the walk finds there starts with the directory's path.
   const std::string_view before = inTopDirectory_ ? std::string_view{} : reader::kBooksFolder;
   std::ranges::copy(before, path_.begin());
   path_[before.size()] = '/';
@@ -80,7 +78,7 @@ BookWalk::Found BookWalk::OpenDirectory() noexcept {
 }
 
 BookWalk::Found BookWalk::OpenFolder() noexcept {
-  // The folder's path is already in place, followed by its '/'.
+  // List() has already written the folder's path, followed by a '/'.
   const std::string_view folder(path_.data(), prefixLengths_[1] - 1);
   const std::expected<core::DirectoryHandle, StorageStatus> opened = storage_.OpenDirectory(folder);
   listings_[1] = opened.value_or(core::kNoDirectory);
@@ -95,9 +93,8 @@ BookWalk::Found BookWalk::OpenFolder() noexcept {
 }
 
 BookWalk::Found BookWalk::List() noexcept {
-  // Storage writes the next name where the path needs it, and skips any
-  // entry whose name does not fit there, which is any name that would make
-  // the path too long.
+  // Storage writes the next name directly into the path. It skips an entry
+  // whose name does not fit, because such a path would be too long.
   const std::size_t prefixLength = prefixLengths_[depth_];
   const std::span<char> name = std::span<char>(path_).subspan(prefixLength);
   std::size_t length = 0;
@@ -139,7 +136,7 @@ BookWalk::Found BookWalk::EndDirectory() noexcept {
   storage_.CloseDirectory(listings_[depth_]);
   listings_[depth_] = core::kNoDirectory;
   if (depth_ == 1) {
-    depth_ = 0;  // Back to the directory the folder is in.
+    depth_ = 0;  // Return to the directory that contains the folder.
     return Found::kNothing;
   }
   core::LogLine line;

@@ -17,113 +17,51 @@
 
 namespace bn::checks {
 
-// Records what the device does with its battery, to find out on a device
-// what one way of spending idle time costs compared with another. The
-// device runs in one PowerMode from its battery, and afterward its record
-// is compared with the record of another mode.
+// Records the battery, the sleep, the loop, the buttons, and the refreshes of a
+// device in one PowerMode, so that a run on the battery can be compared with a
+// run in another mode. docs/power.md (Keeping a record of the battery)
+// describes the runs, the fields of each line, and the rules below.
 //
-// The record is a text file on the card, /biblionaut-power/0001.log and so
-// on: a new file at each start, with the first number not yet used. The
-// diagnostic stream is no use for this, because a device on USB is
-// charging and, in some modes, does not sleep. The file holds:
+// At each start, the check creates a new text file in kFolder for the record.
+// It writes and syncs each line immediately, so a run that loses its power
+// loses at most one interval. The check also sends each line on the diagnostic
+// stream. At each start, it also sends the last lines of the previous file. It
+// never deletes a file.
 //
-//   - a first line: the firmware, the mode, and why the device started;
-//   - on a device, a second line with what the hardware reports of the
-//     start beyond its cause (hw::StartDetail());
-//   - a line at every interval (a minute, unless the settings say
-//     otherwise) with the seconds since the start, whether USB power is
-//     present, the battery's voltage, how long the device was asleep and
-//     awake since the last line and how often it went to sleep, how many
-//     turns the loop made and the longest gap between two, how often the
-//     buttons were read and the longest gap between two readings, how
-//     many changes one reading showed that the readings after it did not
-//     confirm, and how many button events and refreshes there were;
-//   - on a device whose battery has a gauge that measures its current
-//     (core::Power::Current()), a line after each of those with that
-//     current, which the check reads once a second: the mean of its readings
-//     since the last line, the least and the most of them, how many there
-//     were; and, from the last reading, the charge the gauge counts as
-//     remaining, the charge it counts a full battery as holding, the
-//     percentage it reports, and the charge it has counted out of the
-//     battery; and, on a device whose port has a battery model
-//     (core::Power::Model()), the level that the application works out
-//     (settings/battery_level.h);
-//   - on another device whose port has a battery model, a line after each
-//     interval's with that level, and with the percentage that the
-//     battery's gauge works out, if it has such a gauge
-//     (core::Power::GaugePercent());
-//   - a line for each button event when it happens, with how long after
-//     the reading that first showed the event the application received it;
-//   - a line for each refresh, with how long it took;
-//   - a line when USB power is connected or disconnected, and when the
-//     charger reports the charge done;
-//   - with page turns or a busy processor (below), a line at the start of
-//     each phase.
+// Working() returns true while USB power is present and for the first minute
+// after each start, because a computer cannot reach a sleeping device over USB.
 //
-// With page turns in its settings, the check alternates two phases of the
-// same length for as long as it runs: one in which it turns no page, and
-// one in which it turns the test pattern's page at a set interval
-// (PatternViewer::Turn()). It begins with a phase without page turns. The
-// difference between the current the gauge measures in the two kinds of
-// phase is what the refreshes cost, and one firmware measures both.
+// The run ends when the battery reads under the stop voltage for
+// kStopAfterLines lines in a row. The check then closes the file, shows a black
+// screen if the panel works, and switches the device off, so that the run does
+// not drain the battery.
 //
-// Given a way to keep the processor busy (Settings::keepBusy), the check
-// drains the battery faster, for a run that measures the battery
-// (docs/battery-calibration.md). A battery reads a lower voltage under a
-// heavier load, so the check keeps the processor busy for some lines and
-// then leaves it idle for a few, whose voltages are those of a device in
-// normal use. It does so only while the battery powers the device, and
-// begins with the idle lines, so that the first voltages of a full battery
-// are among them. It changes from one to the other just after it writes a
-// line, so that each line covers only one of the two. The first line under
-// the stop voltage ends the busy phases for the rest of the run, so that the
-// last voltages are normal ones too.
-//
-// The check writes and syncs each line as it makes it, so a run that ends
-// without warning loses at most one interval. The same lines go out on
-// the stream, where anything is listening. At the start, so do the last
-// lines of the previous file, so that what a run on battery recorded can
-// be read as soon as the device is back on USB.
-//
-// For as long as USB power is present, and for the first minute after a
-// start whatever the power, the check holds the device awake (Working()
-// returns true): a device that sleeps cannot be reached over USB, and
-// holding it awake keeps a computer able to reach it and to put other
-// firmware on it.
-//
-// When the battery has read under the stop voltage for three lines in a
-// row, the check records that in the file, closes the file and switches
-// the device off, so that a run that nobody ends does not drain the cell.
-// A line written while the check keeps the processor busy does not count.
-// Where the panel works, the check first has the viewer show a screen all
-// black (PatternViewer::Close()), which stays on the panel without power,
-// so that anyone can see that the run has ended.
-//
-// It writes to the card only in /biblionaut-power, and removes nothing.
-// Used by one task. It is about 1.7 KB.
+// Used by one task.
 class PowerCheck final : public reader::DeviceCheck {
  public:
   struct Settings {
     core::PowerMode mode = core::PowerMode::kAwake;
-    // The check switches the device off after the battery reads under
-    // this for kStopAfterLines lines in a row. 0: never.
+    // The check switches the device off after kStopAfterLines lines in a row
+    // with the battery under this voltage. With USB power present, the voltage
+    // must be much lower. 0: never.
     std::uint32_t stopMillivolts = 3400;
-    // How often the check writes a line.
+    // The time between two lines.
     std::uint64_t lineUs = 60'000'000;
-    // How long after the start the check holds the device awake, whatever
-    // its mode.
+    // How long the check keeps the device awake after the start, in every mode.
     std::uint64_t awakeAtStartUs = 60'000'000;
-    // How often the check turns a page in a phase of page turns. 0: it
-    // turns none, and has no phases.
+    // The time between two page turns in a phase of page turns. 0: the check
+    // turns no pages and has no phases.
     std::uint64_t turnEveryUs = 0;
-    // How long each phase lasts.
+    // The length of each phase. The first phase has no page turns.
     std::uint64_t phaseUs = 900'000'000;
-    // Keeps the processor busy, or leaves it idle again, and returns false
-    // if it cannot (hw::KeepProcessorBusy()). Null: the check never keeps it
-    // busy.
+    // Keeps the processor busy or leaves it idle, and returns false if it
+    // cannot (hw::KeepProcessorBusy()). The check calls it only after it writes
+    // a line, so that each line covers one load. Null: the processor stays
+    // idle.
     bool (*keepBusy)(bool busy) noexcept = nullptr;
-    // How many lines the check leaves the processor idle for, and then keeps
-    // it busy for, in turn. No busy lines: it never keeps it busy.
+    // On the battery, the check alternates: it leaves the processor idle for
+    // idleLines lines, and then keeps it busy for busyLines lines. If busyLines
+    // is 0, the processor stays idle.
     std::uint32_t idleLines = 5;
     std::uint32_t busyLines = 25;
   };
@@ -131,28 +69,27 @@ class PowerCheck final : public reader::DeviceCheck {
   enum class State : std::uint8_t {
     kIdle,  // Never begun.
     kRunning,
-    kClosing,      // The battery read too low, and the viewer is showing the screen all black.
-    kSwitchedOff,  // The check switched the device off, on a device where switching off returns.
+    kClosing,      // The battery read too low, and the viewer is showing the black screen.
+    kSwitchedOff,  // The check tried to switch the device off, and the device stays on.
   };
 
   static constexpr int kStopAfterLines = 3;
-  // The check numbers files from 1 to this. When all of them exist, it
-  // writes no more.
+  // The highest number of a file. If every number is in use, the check sends
+  // its lines only on the stream.
   static constexpr std::uint32_t kMaxFiles = 9999;
-  // How much of the end of the previous file the check sends on the
-  // stream.
+  // How much of the end of the previous file the check sends on the stream.
   static constexpr std::size_t kTailBytes = 1024;
   static constexpr std::string_view kFolder = "/biblionaut-power";
-  // How often the check reads the battery's gauge: as often as the gauge
-  // measures.
+  // The time between two readings of the battery's gauge. The gauge measures
+  // the current this often.
   static constexpr std::uint64_t kCurrentEveryUs = 1'000'000;
-  // How long the check waits for the screen all black before it switches
-  // the device off anyway.
+  // How long the check waits for the black screen before it switches the device
+  // off.
   static constexpr std::uint64_t kClosingAtMostUs = 60'000'000;
 
-  // `startDetail` is what the hardware reports of the start beyond its
-  // cause (hw::StartDetail()), which the check writes in the line after
-  // the first. It must outlive the check.
+  // `startDetail` is the hardware's own report of the start
+  // (hw::StartDetail()). The check writes it in the second line. Everything
+  // passed in must outlast the check.
   PowerCheck(core::Storage& storage, core::Clock& clock, core::Power& power, core::Input& input,
              reader::PatternViewer& viewer, core::TraceStream& stream, core::StartCause startCause,
              const Settings& settings, std::string_view startDetail = {}) noexcept;
@@ -161,53 +98,54 @@ class PowerCheck final : public reader::DeviceCheck {
   PowerCheck& operator=(const PowerCheck&) = delete;
   ~PowerCheck() override;
 
-  // Begins the record, unless it has begun. If it has begun but has no
-  // file, because there was no card, looks for the card again.
+  // Begins the record. If the record has begun but has no file, for example
+  // because the device had no card, tries again to create one.
   void Begin() noexcept override;
 
   void Tick() noexcept override;
 
-  // True while the check holds the device awake (see above), and while it
-  // waits for the screen all black.
+  // Returns whether the check keeps the device awake, or waits for the black
+  // screen.
   bool Working() const noexcept override {
     return (state_ == State::kRunning && holdingAwake_) || state_ == State::kClosing;
   }
 
-  // The check begins without a card: it still reports what it finds on the
-  // stream.
+  // Returns true, because the check also reports on the stream.
   bool BeginsWithoutStorage() const noexcept override { return true; }
 
   void OnInput(const core::InputEvent& event) noexcept override;
 
   State CurrentState() const noexcept { return state_; }
-  // The number of the file being written, 0 if there is none.
+  // The number of the current file, or 0 if there is none.
   std::uint32_t FileNumber() const noexcept { return file_ == core::kNoFile ? 0 : number_; }
-  // How many interval lines the check has made so far.
+  // How many interval lines the check has made.
   std::uint32_t Lines() const noexcept { return lines_; }
 
  private:
-  // Finds the first unused number, keeps the end of the file before it,
-  // and creates the file.
+  // Finds the first unused number, reads the end of the file before it, and
+  // creates the file.
   void OpenFile() noexcept;
   void KeepTailOf(std::uint32_t number) noexcept;
   void SendSomeOfTheTail() noexcept;
   void WriteIntervalLine(std::uint64_t now) noexcept;
-  // Falls back to sleep if the device stays on and the panel is at rest.
+  // Switches the device off. If the device stays on, puts it to sleep once the
+  // panel is at rest, if it can sleep.
   void SwitchOff() noexcept;
-  // Starts a phase when one is due, and turns a page when one is due.
+  // Starts each phase, and turns each page, when it is due.
   void TurnPages(std::uint64_t now) noexcept;
-  // After each interval line: chooses whether the processor is busy until
-  // the next one.
+  // Chooses after each interval line whether the processor is busy until the
+  // next line.
   void ChooseLoad(std::uint64_t now) noexcept;
-  // Reads the gauge, if there is one, and adds its reading to the counts.
+  // Reads the gauge, and adds its reading to the counts if there is one.
   void ReadCurrent() noexcept;
-  // After the interval line: one of these on a device whose gauge measures
-  // the current, and the other on any other device.
+  // Each writes a second line after an interval line. WriteIntervalLine() calls
+  // the first if the gauge has returned a current (hasGauge_), and the second
+  // if not.
   void WriteGaugeLine(std::uint64_t now, const core::BatteryReading& battery) noexcept;
   void WriteLevelLine(std::uint64_t now, const core::BatteryReading& battery) noexcept;
   // Writes a line to the file, if there is one, and sends it on the stream.
   void Put(std::string_view line) noexcept;
-  // Sends a line on the stream only.
+  // Sends a line only on the stream.
   void Say(std::string_view line) noexcept;
   std::uint64_t Seconds(std::uint64_t now) const noexcept { return (now - beganUs_) / 1'000'000; }
 
@@ -227,21 +165,21 @@ class PowerCheck final : public reader::DeviceCheck {
   bool chargeDone_ = false;
   core::FileHandle file_ = core::kNoFile;
   std::uint32_t number_ = 0;
-  std::uint32_t offset_ = 0;  // Where the next line goes in the file.
+  std::uint32_t offset_ = 0;  // The position of the next line in the file.
   std::uint64_t beganUs_ = 0;
   std::uint64_t lastLineUs_ = 0;
   std::uint64_t nextLineUs_ = 0;
   std::uint64_t lastTickUs_ = 0;
   std::uint32_t lines_ = 0;
-  int lowLines_ = 0;      // Consecutive lines with the battery under the stop voltage.
-  bool turning_ = false;  // In a phase of page turns.
+  int lowLines_ = 0;      // Lines in a row with the battery under the stop voltage.
+  bool turning_ = false;  // Whether the current phase has page turns.
   std::uint64_t nextTurnUs_ = 0;
-  bool busy_ = false;                 // The check keeps the processor busy.
-  bool nearlyEmpty_ = false;          // The battery has read low, which ends the busy phases.
-  std::uint32_t linesOnBattery_ = 0;  // Consecutive lines with the battery powering the device.
+  bool busy_ = false;                 // Whether the check keeps the processor busy.
+  bool nearlyEmpty_ = false;          // Whether the battery has read low, which ends the busy phases.
+  std::uint32_t linesOnBattery_ = 0;  // Lines in a row with the battery powering the device.
   std::uint64_t closingSinceUs_ = 0;
 
-  // Since the last line.
+  // The counts since the last line.
   std::uint32_t turns_ = 0;
   std::uint64_t longestTurnGapUs_ = 0;
   std::uint32_t events_ = 0;
@@ -249,20 +187,20 @@ class PowerCheck final : public reader::DeviceCheck {
   // The gauge's readings since the last line.
   std::int64_t currentSum_ = 0;
   std::uint32_t currentAsks_ = 0;
-  std::uint32_t currentReadings_ = 0;  // Of those requests, the ones the gauge answered.
+  std::uint32_t currentReadings_ = 0;  // The requests that the gauge answered.
   std::int16_t leastMilliamps_ = 0;
   std::int16_t mostMilliamps_ = 0;
-  core::BatteryCurrent lastCurrent_;  // The last of them.
-  // The level, as the application works it out.
+  core::BatteryCurrent lastCurrent_;  // The gauge's last answer.
+  // The level that the application calculates.
   reader::BatteryLevel level_;
-  bool hasGauge_ = false;  // The gauge has returned a current since the start.
+  bool hasGauge_ = false;  // Whether the gauge has returned a current since the start.
   std::uint64_t nextCurrentUs_ = 0;
-  // Their values at the last line, or when the check last looked.
+  // The values at the last line or the last turn, to calculate the differences.
   core::SleepStats sleepBefore_;
   core::InputStats inputBefore_;
   std::uint32_t refreshesSeen_ = 0;
 
-  // Button events received since the last Tick(), and when each arrived.
+  // Input events since the last Tick(), and the time of each one's arrival.
   struct Pending {
     core::InputEvent event{};
     std::uint64_t seenUs = 0;
@@ -270,7 +208,7 @@ class PowerCheck final : public reader::DeviceCheck {
   std::array<Pending, 16> pending_{};
   std::size_t pendingCount_ = 0;
 
-  // The end of the previous file, waiting to go out on the stream.
+  // The end of the previous file, for the stream.
   std::array<std::uint8_t, kTailBytes> tail_{};
   std::size_t tailLength_ = 0;
   std::size_t tailSent_ = 0;

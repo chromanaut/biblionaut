@@ -32,151 +32,119 @@ class LogLine;
 
 namespace bn::checks {
 
-// Times the pages of books on a device. The chapter pager
-// (layout/chapter_pager.h) lays out every chapter of every bundle in the
-// card's kFolder in pages, in each of the ways a reader can reach a page.
-// The check writes nothing to the card.
+// Times the pages of books on a device, for each way in which the reader can
+// reach a page, and shows whether the device lays out the same pages as
+// `bn-pages figures` on the desktop. docs/pages-check.md describes the check,
+// its output, and where its bundles come from. The check writes nothing to the
+// card.
 //
-// For each bundle (epub/bundle.h), in the order the card lists them, it
-// opens the bundle and then each chapter that has been imported, and goes
-// through the chapter four times:
+// The check opens each bundle in kFolder, and lays out each imported chapter
+// once for each Way. It logs its figures as lines of text on the diagnostic
+// stream.
 //
-//   down      from the chapter's first line, each page starting where the
-//             one before it ended: what turning to the next page does;
-//   up        from the chapter's end, each page the one above the page
-//             before: what turning back does;
-//   entered   the pages that `down` reached, laid out again, each as the
-//             pager shows a chapter entered at the page's first line, after
-//             the check has the pager forget what it knew about the blocks:
-//             what opening a book at a saved place does, except for opening
-//             the bundle and the chapter, which the check times separately;
-//   down again, as down, but the check reads the clock around every step
-//             of the pager, which costs some time and finds the longest
-//             step.
+// Each Tick() runs steps for about kSliceUs, and can overrun by the length of
+// its last step. A Tick() ends after it logs a line about a bundle, so that the
+// serial port has time to send the line.
 //
-// The check lays out the pages as `bn-pages` does: by the made-up rules
-// (layout/made_up_setting.h) in the made-up face, on a page kWidth wide and
-// kHeight high, with kNodes nodes and kRecords records for the setter, and
-// with a record and an entry for every line a page could hold, so that no
-// page is cut short for lack of them. It hyphenates a run's words with the
-// table for the run's language among those the check was given (the
-// application passes it the built-in ones), and does not hyphenate them at
-// all where it has no table for that language
-// (layout/chapter_hyphenators.h). It reads the book's own language when it
-// opens the bundle, and uses the application's default language where the book
-// names none. So for the same bundle and table, `bn-pages figures` prints
-// the pages, the lines and the checksum (layout/page_digest.h) that this
-// check logs for each of the first three ways, and a device can be shown
-// to reach the same pages as the desktop.
-//
-// Beside those, the check logs for each way: how long the pages took, and
-// the card's share of that; what the pager did for them (blocks set, heads
-// read, blocks found by the index or by a place kept, blocks read through,
-// steps and calls); how many characters the pager passed to the setter for
-// the characters the pages hold, which is what keeping the place where
-// each of a block's lines begins would save; the page that took longest;
-// and how many pages took how long.
-//
-// The check works for about kSliceUs each Tick() and then returns to the
-// application, as the other checks do. A step is one piece of opening a
-// bundle or a chapter; or steps of the pager, up to the first one that
-// calls the segment reader and at most kPagerSteps; or one line of what
-// the check found, after which the turn ends, so that the check does not
-// send the serial line more than it can hold.
-//
-// Used by one task. It is about 65 KB, most of it the records of a page's lines
-// and the memory the setter works in: too big for a stack.
+// Used by one task. The object is too big for a stack, so allocate it on the
+// heap. Most of it is the records of a page's lines and the setter's memory.
 class PagesCheck final : public reader::DeviceCheck {
  public:
   enum class State : std::uint8_t {
     kIdle,  // Never run.
     kRunning,
-    kPassed,  // Every chapter was laid out every way, with the same pages both times down.
+    kPassed,  // The check laid out every imported chapter in every way, and both passes down produced the same pages.
     kFailed,
   };
 
-  // The ways the check walks a chapter, in order.
+  // The passes over each chapter, in order. kDown goes from the first line to
+  // the end, and kUp from the end to the first line. kEntered lays out each
+  // page as when the reader opens the book at that place. kDownTimed is kDown
+  // again, and times every step of the pager.
   enum class Way : std::uint8_t { kDown, kUp, kEntered, kDownTimed };
   static constexpr std::size_t kWays = 4;
 
-  // Where the bundles are on the card: the book viewer's bundles
-  // (books/card_paths.h).
+  // The book viewer's folder of bundles (books/card_paths.h).
   static constexpr std::string_view kFolder = reader::kBundleFolder;
-  // How the check lays out a page: as `bn-pages` does by default.
+  // How the check lays out a page. These are the defaults of `bn-pages`.
   static constexpr std::uint16_t kWidth = 1760;
   static constexpr std::uint16_t kHeight = 760;
   static constexpr std::size_t kNodes = layout::LineBreaker::kUsualNodes;
   static constexpr std::size_t kRecords = layout::ParagraphSetter::kUsualRecords;
-  // A line is at least a pixel high, so a page holds no more lines than
+  // A line is at least one pixel high, so a page cannot have more lines than
   // this.
   static constexpr std::size_t kLines = std::size_t{kHeight} + 1;
   // The most steps of the pager in one step of the check.
   static constexpr std::size_t kPagerSteps = 64;
   // How long one Tick() works before it returns.
   static constexpr std::uint64_t kSliceUs = 20'000;
-  // The check counts pages by how long they took: within each of these, in
-  // microseconds, and longer than the last.
+  // The times by which the check groups pages, in microseconds.
   static constexpr std::array<std::uint32_t, 7> kWithinUs = {10'000,  25'000,  50'000,   100'000,
                                                              250'000, 500'000, 1'000'000};
 
-  // The figures for walking chapters one way.
+  // The figures of one way through a chapter, or through several chapters.
   struct WayFigures {
     std::uint64_t pages = 0;
     std::uint64_t lines = 0;
-    std::uint32_t checksum = 0;   // Of the pages (layout/page_digest.h).
-    std::uint64_t cutShort = 0;   // Pages that hold fewer lines than they might.
+    std::uint32_t checksum = 0;   // The checksum of the pages (layout/page_digest.h).
+    std::uint64_t cutShort = 0;   // The pages that ended early because the pager had no room for more lines.
     std::uint32_t mostLines = 0;  // The most lines on one page.
-    // What the pager did: its steps, the calls of the segment reader and
-    // of the setter in them, and the lines those calls produced;
+    // The steps of the pager, the calls of the segment reader and of the setter
+    // in those steps, and the lines that the calls produced.
     std::uint64_t steps = 0;
     std::uint64_t readerCalls = 0;
     std::uint64_t setterCalls = 0;
     std::uint64_t linesSet = 0;
-    // blocks passed to the setter, heads read for what a block passes on
-    // to the next, blocks reached by the index and by a place the pager had
-    // kept, and blocks read through on the way to another;
+    // The blocks passed to the setter.
     std::uint64_t blocksSet = 0;
+    // The blocks of which the pager read only the head, for the values that a
+    // block passes to the next block.
     std::uint64_t headsRead = 0;
+    // The blocks reached through the index in the chapter's segment, and
+    // through a location that the pager remembered.
     std::uint64_t blocksFound = 0;
     std::uint64_t blocksKnown = 0;
+    // The blocks read on the way to another block.
     std::uint64_t blocksPassed = 0;
-    // the characters the pager passed to the setter, those the pages'
-    // lines hold, and the bytes the face measured;
+    // The characters passed to the setter, the characters on the pages, and the
+    // bytes that the face measured.
     std::uint64_t charactersSet = 0;
     std::uint64_t charactersShown = 0;
     std::uint64_t bytesMeasured = 0;
-    // and the reads of storage.
+    // The reads of storage.
     std::uint64_t reads = 0;
     std::uint64_t readBytes = 0;
-    // How long it all took, and how much of that was inside storage.
+    // The time of all the pages, and the part of it that storage took.
     std::uint64_t us = 0;
     std::uint64_t cardUs = 0;
-    // How many pages took no longer than each of kWithinUs and longer than
-    // the one before it; and, last, longer than any.
+    // The number of pages for each time in kWithinUs. Each page counts only for
+    // the shortest time that it fits in. The last element counts the pages that
+    // took longer than every time.
     std::array<std::uint32_t, kWithinUs.size() + 1> within{};
-    // The page that took longest: its chapter, the place it was requested
-    // at, and what it cost.
+    // The slowest page: its chapter, the place where the check requested it,
+    // and what it cost.
     std::uint64_t longestUs = 0;
     std::uint32_t longestChapter = 0;
     layout::ChapterPlace longestAt;
     std::uint32_t longestBlocksSet = 0;
     std::uint64_t longestCharactersSet = 0;
     std::uint32_t longestReads = 0;
-    // With every step timed: the longest step, whether it called the
-    // segment reader (or else the setter), and how many lines it produced.
+    // Set only for kDownTimed: the time of the longest step, whether that step
+    // called the segment reader and not the setter, and how many lines it
+    // produced.
     std::uint64_t longestStepUs = 0;
     bool longestStepRead = false;
     std::uint32_t longestStepLines = 0;
   };
 
-  // The figures for a bundle, or for all of them together.
+  // The figures of one bundle, or of all the bundles together.
   struct BundleFigures {
-    std::uint32_t documents = 0;  // Of the spine.
-    std::uint32_t chapters = 0;   // Those that have been imported, which are the ones the check lays out.
+    std::uint32_t documents = 0;  // The documents in the spine.
+    std::uint32_t chapters = 0;   // The imported chapters. The check lays out only these.
     std::uint64_t blocks = 0;
     std::uint64_t characters = 0;
-    // Opening the bundle, and opening its chapters, which reads each
-    // chapter's record and its segment's directory.
+    // The cost of opening the bundle, and of opening its chapters. Opening a
+    // chapter reads its record and the directory of its segment.
     std::uint64_t openUs = 0;
     std::uint32_t openReads = 0;
     std::uint64_t chaptersUs = 0;
@@ -185,10 +153,10 @@ class PagesCheck final : public reader::DeviceCheck {
     std::array<WayFigures, kWays> ways{};
   };
 
-  // `tables` are the hyphenation tables that the check hyphenates words
-  // with, or none for no hyphenation. `defaultLanguage` is the tag of the
-  // application's default language, which the check assumes for a book that
-  // names none. Both must stay in place for as long as the check exists.
+  // `tables` are the hyphenation tables. The check hyphenates a run of text
+  // only if there is a table for the run's language. `defaultLanguage` is the
+  // language tag for a book that names no language. Everything passed in must
+  // outlast the check.
   PagesCheck(core::Storage& storage, core::Clock& clock, core::TraceStream& stream,
              std::span<const hyphenation::Patterns> tables = {}, std::string_view defaultLanguage = {}) noexcept;
 
@@ -196,36 +164,36 @@ class PagesCheck final : public reader::DeviceCheck {
   PagesCheck& operator=(const PagesCheck&) = delete;
   ~PagesCheck() override = default;
 
-  // Starts a run from the beginning, unless one is under way.
+  // Starts a run, unless one is active.
   void Begin() noexcept override;
 
-  // Does the next pieces of a run, if one is under way.
+  // Does the next steps of the run, if one is active.
   void Tick() noexcept override;
 
   bool Working() const noexcept override { return state_ == State::kRunning; }
-  // False after a turn that ended early for the serial line, so that the
-  // loop's pause gives the line time to send what the check logged.
+  // Returns false after a turn that logged a line about a bundle, so that the
+  // loop pauses while the serial port sends the line.
   bool WorkWaiting() const noexcept override { return Working() && !yield_; }
 
   State CurrentState() const noexcept { return state_; }
 
-  // For the last run, or for the run under way so far: how many bundles
-  // the check found, and how many of them it could not walk (a run can also
-  // fail without one, where the folder cannot be listed or holds none);
+  // The number of bundles that the current or last run found, and how many of
+  // them failed. A run can also fail without a failed bundle, for example if
+  // the check cannot list the folder.
   std::uint32_t Bundles() const noexcept { return bundles_; }
   std::uint32_t BundlesFailed() const noexcept { return bundlesFailed_; }
-  // the figures for the bundle it walked last, or the current one; and for
-  // all the bundles it walked to their end, together (but
-  // not their checksums).
+  // The figures of the current or last bundle, and of all the bundles that the
+  // check completed. The totals have no checksums.
   const BundleFigures& LastBundle() const noexcept { return bundle_; }
   const BundleFigures& Totals() const noexcept { return totals_; }
-  // Whether the check hyphenates words.
+  // Returns whether the check opened a hyphenation table.
   bool Hyphenating() const noexcept { return tableOpen_; }
-  // How long the longest step took, and what it was doing.
+  // The duration of the longest step, and what that step did.
   std::uint64_t LongestStepUs() const noexcept { return longestStepUs_; }
   const char* LongestStepName() const noexcept;
 
-  // The name the check logs for a way: "down", "up", "entered", "down again".
+  // Returns the name of a way in the log: "down", "up", "entered", or "down
+  // again".
   static const char* WayName(Way way) noexcept;
 
  private:
@@ -244,8 +212,8 @@ class PagesCheck final : public reader::DeviceCheck {
 
   enum class Opened : std::uint8_t { kNothing, kBundle, kChapter };
 
-  // The counts when the check began a page, to subtract from the counts
-  // when the page ends.
+  // The counts when the check began a page. The check subtracts them from the
+  // counts at the page's end.
   struct Mark {
     reader::StorageMeter::Counts card;
     std::uint32_t blocksSet = 0;
@@ -268,22 +236,22 @@ class PagesCheck final : public reader::DeviceCheck {
   void TakePage() noexcept;
   void SayBundle() noexcept;
 
-  // When what the check was opening is open: counts its time and its
-  // reads.
+  // Adds the time and the reads of opening a bundle or a chapter to the
+  // figures, if the check has just opened one.
   void SettleOpening() noexcept;
-  // Begins the way `way` through the current chapter, or ends the chapter
-  // if `way` is past the last way.
+  // Begins the way `way` through the current chapter, or ends the chapter if
+  // `way` is past the last way.
   void BeginWay(std::size_t way) noexcept;
-  // Begins the page at place_, in the current way.
+  // Begins the page at place_ in the current way.
   void BeginPage() noexcept;
   Mark Now() const noexcept;
-  // Puts line `index` of the current bundle's figures into `line`. Returns
+  // Writes line `index` of the current bundle's figures to `line`. Returns
   // false if there is no such line.
   bool BundleLine(std::size_t index, core::LogLine& line) const noexcept;
-  // When the check cannot walk the current bundle: logs that, and
-  // moves on to the next.
+  // Logs why the check cannot complete the current bundle, and moves to the
+  // next bundle.
   void FailBundle(std::string_view why, std::string_view status) noexcept;
-  // When the run cannot continue at all.
+  // Logs why the run cannot continue, and ends it.
   void Fail(std::string_view why, std::string_view status) noexcept;
   void EndBundle() noexcept;
   void MoveTo(Step step) noexcept;
@@ -298,35 +266,35 @@ class PagesCheck final : public reader::DeviceCheck {
 
   State state_ = State::kIdle;
   Step step_ = Step::kNone;
-  std::size_t count_ = 0;  // Pieces done within the step.
-  bool yield_ = false;     // The turn ends after the current step.
+  std::size_t count_ = 0;  // The pieces of the current step that are done.
+  bool yield_ = false;     // Whether the turn ends after the current step.
   std::uint64_t longestStepUs_ = 0;
   Step longestStep_ = Step::kNone;
   std::uint32_t beganTrace_ = 0;
   std::uint32_t bundleBeganTrace_ = 0;
 
-  // The folder, and the path of the current bundle, which begins with the
-  // folder's path.
+  // The folder's listing, and the path of the current bundle. The first
+  // prefixLength_ characters are the folder's path and a slash.
   core::DirectoryHandle listing_ = core::kNoDirectory;
   std::array<char, core::Storage::kMaxPath + 1> path_{};
   std::size_t prefixLength_ = 0;
   std::size_t pathLength_ = 0;
   std::uint32_t bundles_ = 0;
   std::uint32_t bundlesFailed_ = 0;
-  bool stopped_ = false;  // The run could not continue (Fail()).
+  bool stopped_ = false;  // Set by Fail().
 
   // The current bundle, and its current chapter.
   BundleFigures bundle_;
   BundleFigures totals_;
   std::array<layout::PageDigest, kWays> digests_{};
-  std::uint32_t chapter_ = 0;  // The current document of the spine.
+  std::uint32_t chapter_ = 0;  // The current document in the spine.
   epub::BundleChapter record_;
-  // The book's own language, as its bundle records it.
+  // The language that the book names.
   std::array<std::uint8_t, epub::kSegmentMostLanguage> bookLanguageRoom_{};
   std::string_view bookLanguage_;
-  bool bundleAgrees_ = true;  // Its two ways down produced the same pages.
-  // What the check is opening, the card's counts when the opening began,
-  // and how long it has taken.
+  bool bundleAgrees_ = true;  // Whether both passes down produced the same pages.
+  // What the check is opening, the card's counts when the opening began, and
+  // the time that it has taken so far.
   Opened opened_ = Opened::kNothing;
   reader::StorageMeter::Counts opening_;
   std::uint64_t openingUs_ = 0;
@@ -338,9 +306,9 @@ class PagesCheck final : public reader::DeviceCheck {
   Mark pageBegan_;
   std::uint64_t pageUs_ = 0;
 
-  // What lays out the pages.
+  // For laying out the pages.
   bool tableOpen_ = false;
-  // A hyphenator for each table.
+  // One hyphenator for each table.
   std::unique_ptr<layout::Hyphenator[]> hyphenators_;
   std::size_t hyphenatorCount_ = 0;
   layout::MadeUpFace face_;
@@ -351,8 +319,8 @@ class PagesCheck final : public reader::DeviceCheck {
   std::array<layout::PageFromBottom::Entry, kLines> entries_{};
   std::array<layout::ChapterLine, kLines> lines_{};
 
-  // Aligned, and a multiple of four bytes long, so that a device's card
-  // driver uses them as they are.
+  // Aligned to four bytes, and a multiple of four bytes long, so that a
+  // device's card driver can read into them directly.
   alignas(4) std::array<std::uint8_t, epub::kBundlePageBytes> fileBuffer_{};
   alignas(4) std::array<std::uint8_t, epub::kBundlePageBytes> bundlePage_{};
   alignas(4) std::array<std::uint8_t, epub::kBundlePageBytes> readerPage_{};

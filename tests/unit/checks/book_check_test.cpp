@@ -42,7 +42,7 @@ using State = bn::checks::BookCheck::State;
 
 Bytes BytesOf(const std::string& text) { return {text.begin(), text.end()}; }
 
-// Text that compresses well, `size` bytes of it.
+// Returns `size` bytes of text that compresses well.
 Bytes Prose(std::size_t size, unsigned seed = 1) {
   static const std::array<std::string, 6> kWords = {"the ", "reader ", "turned ", "a ", "page ", "quietly.\n"};
   Bytes out;
@@ -56,7 +56,7 @@ Bytes Prose(std::size_t size, unsigned seed = 1) {
   return out;
 }
 
-// A chapter of XHTML exactly `size` bytes long.
+// Returns a chapter of XHTML that is exactly `size` bytes long.
 Bytes Xhtml(std::size_t size, unsigned seed = 1) {
   const std::string open = "<html><body><p class=\"text\">";
   const std::string close = "</p></body></html>";
@@ -67,8 +67,8 @@ Bytes Xhtml(std::size_t size, unsigned seed = 1) {
   return out;
 }
 
-// What the parser finds in `documents`, parsed one after another as the check
-// parses the XML of a book: (how many events, their checksum).
+// Returns the number and the checksum of the events that the parser finds in
+// `documents`, parsed one after another.
 std::pair<std::uint32_t, std::uint32_t> EventsOf(const std::vector<Bytes>& documents) {
   std::vector<std::uint8_t> memory(65'536);
   bn::epub::XmlParser parser(memory);
@@ -87,7 +87,7 @@ std::string Hex8(std::uint32_t value) {
   return text.data();
 }
 
-// A small book: 5 entries, of which 3 are compressed and are XML.
+// A small book with five entries. The three compressed entries are XML.
 struct Book {
   explicit Book(unsigned seed = 1) : xml{Xhtml(300, seed), Xhtml(30'000, seed + 1), Xhtml(9'000, seed + 2)} {
     ZipBuilder builder;
@@ -100,25 +100,26 @@ struct Book {
     chapterData = builder.At(2).data;
     inflatedIn = builder.At(1).dataSize + builder.At(2).dataSize + builder.At(3).dataSize;
   }
-  // The bytes its entries occupy in the file: the compressed ones, and the two
-  // stored uncompressed.
+  // The size of the entries in the file: the three compressed entries, and the
+  // two that the file stores uncompressed.
   std::uint64_t BytesIn() const { return inflatedIn + 20 + 5'000; }
   static constexpr std::uint32_t kEntries = 5;
   static constexpr std::uint64_t kBytesOut = 20 + 300 + 30'000 + 9'000 + 5'000;
   static constexpr std::uint64_t kInflatedOut = 300 + 30'000 + 9'000;
   static constexpr std::uint32_t kXmlDocuments = 3;
   static constexpr std::uint64_t kXmlBytes = 300 + 30'000 + 9'000;
-  std::vector<Bytes> xml;  // Its XML documents, in the order they are in the file.
+  std::vector<Bytes> xml;  // The XML documents, in the order of the file.
   Bytes file;
-  std::size_t chapterData = 0;  // Where the first chapter's compressed bytes are.
+  std::size_t chapterData = 0;  // The offset of the first chapter's compressed bytes.
   std::uint64_t inflatedIn = 0;
 };
 
 using CheckFixture = bn::test::CheckFixture<BookCheck>;
 
-// How many reads of storage it costs to read the ZIP file at `path` straight
-// through, as `bn-zip check` does: it reads each entry 4 KB at a time and then
-// looks the entry up by name, through two files with 4 KB buffers.
+// Returns how many reads of storage the ZIP file at `path` needs if the code
+// reads it straight through, as `bn-zip check` does. That code reads each entry
+// 4 KB at a time and then looks up its name, through two files with 4 KB
+// buffers.
 std::size_t ReadsOfAStraightCheck(FakeStorage& storage, const std::string& path) {
   const std::size_t before = storage.reads.size();
   std::array<std::uint8_t, 4096> directoryBuffer{};
@@ -165,12 +166,12 @@ TEST(BookCheck, ReadsEveryBookAndLogsWhatItFound) {
   const Book second(50);
   fixture.storage.Put("/books/Alpha.epub", first.file);
   fixture.storage.Put("/books/Beta, Volume 2.EPUB", second.file);
-  // Things in /books that are not books.
+  // Files in /books that are not books.
   fixture.storage.Put("/books/notes.txt", BytesOf("not a book"));
   fixture.storage.Put("/books/._Alpha.epub", BytesOf("what a computer left beside the real one"));
   fixture.storage.Put("/books/.epub", BytesOf("a name that is all ending"));
   fixture.storage.Put("/books/folder.epub/inside.txt", BytesOf("a directory, whatever it is called"));
-  // And a book that is not in /books.
+  // A book outside /books.
   fixture.storage.Put("/elsewhere.epub", first.file);
 
   fixture.check->Begin();
@@ -189,13 +190,11 @@ TEST(BookCheck, ReadsEveryBookAndLogsWhatItFound) {
   EXPECT_EQ(totals.inflatedOut, 2 * Book::kInflatedOut);
   EXPECT_EQ(totals.inflatedIn, first.inflatedIn + second.inflatedIn);
 
-  // It changed nothing and left nothing open.
+  // The check changed nothing and left nothing open.
   EXPECT_EQ(fixture.storage.changes, 0);
   EXPECT_EQ(fixture.storage.OpenCount(), 0);
   EXPECT_EQ(fixture.storage.ListedCount(), 0);
 
-  // A line as the check begins each book, two as it ends the book, and two for
-  // all the books together.
   const std::string all = fixture.AllLines();
   EXPECT_NE(all.find("book check: checksumming 262144 bytes in memory took "), std::string::npos) << all;
   EXPECT_NE(all.find("book 1: " + std::to_string(first.file.size()) + " bytes, /books/Alpha.epub\n"), std::string::npos)
@@ -215,7 +214,6 @@ TEST(BookCheck, ReadsEveryBookAndLogsWhatItFound) {
   EXPECT_EQ(all.find("FAILED"), std::string::npos) << all;
   EXPECT_EQ(all.find("elsewhere"), std::string::npos) << all;
 
-  // And the trace has each book and the whole run.
   EXPECT_EQ(fixture.Recorded(bn::reader::kSpanBookCheckBook), (std::vector<std::uint32_t>{1, 1}));
   std::array<char, 2048> metrics{};
   bn::core::DefaultMetrics().FormatLine(metrics);
@@ -234,13 +232,14 @@ TEST(BookCheck, RecordsTheWholeRunInTheTrace) {
 
 TEST(BookCheck, MakesTheSameReadsAsACheckOnTheDesktopAndCountsEveryRead) {
   CheckFixture fixture;
-  // Big enough that its directory and its entries are blocks apart.
+  // The book is big enough that its directory and its entries are in different
+  // blocks.
   ZipBuilder builder;
   builder.Add("mimetype", BytesOf("application/epub+zip"));
   for (int chapter = 0; chapter < 40; ++chapter) {
-    // Every other chapter is XML, which the parser parses to its end; the rest
-    // are not XML, and the parser stops at their first byte. Either way the
-    // check reads the entry just as it would without a parser.
+    // Every other chapter is XML, which the parser parses to its end. The
+    // parser stops at the first byte of the others. In both cases the check
+    // reads the entry exactly as it would without a parser.
     const std::size_t size = 3'000 + (static_cast<std::size_t>(chapter) * 700);
     const auto seed = static_cast<unsigned>(chapter);
     builder.Add("OEBPS/text/chapter-" + std::to_string(chapter) + ".xhtml",
@@ -264,19 +263,18 @@ TEST(BookCheck, MakesTheSameReadsAsACheckOnTheDesktopAndCountsEveryRead) {
   }
   EXPECT_EQ(totals.readBytes + totals.packageReadBytes + totals.placeReadBytes, bytes);
 
-  // Looking for the package first does not change the reads that follow.
+  // The reads match although the check reads the package first.
   EXPECT_EQ(ReadsOfAStraightCheck(fixture.storage, "/books/long.epub"), totals.reads);
 }
 
-// As a RealBook's `ncx`: an NCX that the constructor makes to match the book's
+// The default for RealBook's `ncx`: the constructor makes an NCX for the book's
 // chapters.
 const std::string kMadeNcx = "(made)";
 
-// A real book: its package names its chapters, its cover and its table of
-// contents. The table of contents is an NCX with an entry for the chapters as a
-// whole and one under it for each chapter. `ncx`, unless it is kMadeNcx, is
-// what the NCX holds instead. If `nav` is not empty, it is an EPUB 3 table of
-// contents as well.
+// A book whose package names its chapters, its cover, and its table of
+// contents. The NCX has an entry for all the chapters, and one below it for
+// each chapter. `ncx` replaces the content of the NCX, unless it is kMadeNcx.
+// If `nav` is not empty, the book also has an EPUB 3 nav with that content.
 struct RealBook {
   explicit RealBook(const std::string& metadata =
                         "<dc:title>The Book</dc:title><dc:creator>A. Writer</dc:creator>"
@@ -319,8 +317,8 @@ struct RealBook {
     if (!nav.empty()) {
       builder.Add("OEBPS/nav.xhtml", BytesOf(nav), {.deflate = true});
     }
-    // The package names chapters past the tenth, but the file does not hold
-    // them: naming them is enough to give the book that many chapters.
+    // The package names the chapters past the tenth, but the file does not
+    // contain them. Their names are enough to give the book that many chapters.
     for (int chapter = 0; chapter < std::min(chapters, 10); ++chapter) {
       builder.Add("OEBPS/chapter" + std::to_string(chapter) + ".xhtml",
                   Xhtml(4'000, static_cast<unsigned>(chapter) + 1), {.deflate = true});
@@ -331,17 +329,17 @@ struct RealBook {
   Bytes file;
 };
 
-// What a reader that opens the book at `path` finds, and what that costs it:
-// two files with 4 KB buffers, the search for the directory, and the reading of
-// the package.
+// The result and the cost of opening a book as an application does. The
+// application opens the file twice with 4 KB buffers, finds the directory, and
+// reads the package.
 struct Opened {
   bn::epub::PackageStatus status = bn::epub::PackageStatus::kUnreadable;
   std::uint32_t checksum = 0;
   std::size_t memory = 0;
   std::size_t reads = 0;
   std::uint64_t readBytes = 0;
-  // And the same for its table of contents, which it reads next with the book
-  // still open.
+  // The result and the cost of the table of contents, which the application
+  // reads next from the open book.
   bn::epub::TocStatus tocStatus = bn::epub::TocStatus::kNotStarted;
   bn::epub::TocKind tocKind = bn::epub::TocKind::kBest;
   std::uint32_t tocEntries = 0;
@@ -408,8 +406,6 @@ TEST(BookCheck, ReadsThePackageOfEveryBookAndLogsWhatItFound) {
   EXPECT_EQ(first.memory, (5u * 16) + (3u * 8));
   EXPECT_NE(first.checksum, second.checksum);
 
-  // Three lines for each book: what the book calls itself, what its package
-  // lists, and what finding that out cost.
   const std::string all = fixture.AllLines();
   EXPECT_NE(all.find("book 1: package: title \"The Book\", author \"A. Writer\", language \"en\".\n"),
             std::string::npos)
@@ -429,12 +425,10 @@ TEST(BookCheck, ReadsThePackageOfEveryBookAndLogsWhatItFound) {
                      std::to_string(second.memory) + "; checksum " + Hex8(second.checksum) + ".\n"),
             std::string::npos)
       << all;
-  // The check reads the package before it reads the book's entries.
   EXPECT_LT(all.find("book 1: package: title"), all.find("book 1: ok. ")) << all;
   EXPECT_LT(all.find("book 1: ok. "), all.find("book 2: package: title")) << all;
   EXPECT_EQ(fixture.check->PackageChecksum(), second.checksum) << "of the book last read";
 
-  // And a line for all the books together.
   const BookCheck::Figures& totals = fixture.check->Totals();
   EXPECT_EQ(totals.packagesRead, 2u);
   EXPECT_EQ(totals.packagesNotRead, 0u);
@@ -450,7 +444,7 @@ TEST(BookCheck, ReadsThePackageOfEveryBookAndLogsWhatItFound) {
   EXPECT_TRUE(last.ends_with(" ms; the most memory for one book " + std::to_string(second.memory) + ".")) << last;
   EXPECT_EQ(all.find("NOT READ"), std::string::npos) << all;
 
-  // Reading the package did not change the figures for the book itself.
+  // Reading the package does not change the figures for the book's entries.
   EXPECT_EQ(totals.entries, (4u + 3 + 1) + (4u + 7 + 1));
   EXPECT_EQ(totals.failedEntries, 0u);
 }
@@ -463,17 +457,16 @@ TEST(BookCheck, CountsTheTimeOfReadingAPackageSeparately) {
   fixture.RunToTheEnd();
   ASSERT_EQ(fixture.check->CurrentState(), State::kPassed);
   const BookCheck::Figures& totals = fixture.check->Totals();
-  // The clock advances 50 us each time code reads it, and storage's meter reads
-  // it twice around each call that it passes on.
+  // Each read of the clock advances it 50 us. The storage meter reads the clock
+  // before and after each call that it forwards.
   EXPECT_GT(totals.packageUs, totals.packageStorageUs);
   EXPECT_EQ(totals.packageUs % 50, 0u);
   EXPECT_GE(totals.packageStorageUs, std::uint64_t{50} * totals.packageReads);
   EXPECT_GT(totals.packageLongestUs, totals.packageUs / 2 - 1) << "of two books, the longer took at least half";
   EXPECT_LT(totals.packageLongestUs, totals.packageUs);
 
-  // A clock that advances five milliseconds each time code reads it: the check
-  // reads the package a step at a time, over as many turns as that takes, and
-  // the package's time is the sum of all its steps.
+  // With a clock that advances five milliseconds at each read, the check needs
+  // many turns for the package. The package's time is the sum of its steps.
   CheckFixture slow;
   slow.storage.Put("/books/a.epub", RealBook().file);
   slow.clock.step = 5'000;
@@ -483,9 +476,8 @@ TEST(BookCheck, CountsTheTimeOfReadingAPackageSeparately) {
   const BookCheck::Figures& slowTotals = slow.check->Totals();
   EXPECT_GT(slowTotals.packageUs, BookCheck::kSliceUs);
   EXPECT_EQ(slowTotals.packagesRead, 1u);
-  // The lines report the times as the check counted them: the whole time first,
-  // then storage's share. With one book, the line for all the books has the
-  // same times.
+  // The line reports the whole time first and then storage's share. With one
+  // book, the line for the run has the same times.
   ASSERT_GT(slowTotals.packageUs / 1000, slowTotals.packageStorageUs / 1000);
   const std::string cost = std::to_string(slowTotals.packageUs / 1000) + " ms: card " +
                            std::to_string(slowTotals.packageStorageUs / 1000) + " ms for " +
@@ -500,12 +492,10 @@ TEST(BookCheck, CountsTheTimeOfReadingAPackageSeparately) {
 }
 
 TEST(BookCheck, ReadsAPackageAStepAtATimeAndLogsWhichStepTookLongest) {
-  // A book whose package lists four hundred chapters: the package file is tens
-  // of kilobytes, and nearly all of the chapters are missing from the ZIP file,
-  // so the search for them reads its directory to the end. With a clock
-  // that advances a millisecond each time code reads it, reading the package
-  // takes several times as long as a turn may take. No turn overruns its time
-  // by more than a step, which is short.
+  // The package file is tens of kilobytes long, and nearly all of the chapters
+  // are missing from the ZIP file, so the search for them reads the whole
+  // directory. With a clock that advances a millisecond at each read, the
+  // package takes several turns. A turn may exceed its time by only one step.
   CheckFixture fixture;
   fixture.storage.Put("/books/long.epub", RealBook("<dc:title>Long</dc:title>", 400).file);
   fixture.clock.step = 1'000;
@@ -523,8 +513,7 @@ TEST(BookCheck, ReadsAPackageAStepAtATimeAndLogsWhichStepTookLongest) {
   EXPECT_GT(totals.packageUs, 3 * BookCheck::kSliceUs);
   EXPECT_NE(fixture.AllLines().find("package: 402 files, 400 documents, "), std::string::npos) << fixture.AllLines();
 
-  // The last line the check logs reports the longest time any one step took,
-  // and what that step was doing. No step read the clock forty times.
+  // No step reads the clock forty times.
   EXPECT_GT(fixture.check->LongestStepUs(), 0u);
   EXPECT_LT(fixture.check->LongestStepUs(), 40'000u);
   const std::vector<std::string> lines = fixture.Lines();
@@ -536,7 +525,7 @@ TEST(BookCheck, ReadsAPackageAStepAtATimeAndLogsWhichStepTookLongest) {
 TEST(BookCheck, ClosesTheBookOnceItHasReadItsPackageAndTableOfContents) {
   CheckFixture fixture;
   fixture.storage.Put("/books/a.epub", RealBook().file);
-  // A clock that uses up a turn each time code reads it: one step per turn.
+  // Each read of the clock uses up a turn, so every turn is one step.
   fixture.clock.step = BookCheck::kSliceUs;
   fixture.check->Begin();
   int turns = 0;
@@ -545,8 +534,8 @@ TEST(BookCheck, ClosesTheBookOnceItHasReadItsPackageAndTableOfContents) {
     ++turns;
   }
   ASSERT_FALSE(fixture.LineWith("book 1: package: ").empty());
-  // The check has read the package, and the book stays open so that the check
-  // can read its table of contents.
+  // The check has read the package and keeps the book open for the table of
+  // contents.
   EXPECT_EQ(fixture.storage.OpenCount(), 2);
   EXPECT_TRUE(fixture.LineWith("book 1: contents: ").empty());
   while (fixture.LineWith("book 1: contents: ").empty() && turns < 1'000) {
@@ -554,8 +543,8 @@ TEST(BookCheck, ClosesTheBookOnceItHasReadItsPackageAndTableOfContents) {
     ++turns;
   }
   ASSERT_FALSE(fixture.LineWith("book 1: contents: ").empty());
-  // The check has read that too, and the book stays open so that the check can
-  // go to the places in it.
+  // The check has read the table of contents and keeps the book open for the
+  // places.
   EXPECT_EQ(fixture.storage.OpenCount(), 2);
   while (fixture.LineWith("book 1: places: ").empty() && turns < 1'000) {
     fixture.check->Tick();
@@ -563,8 +552,8 @@ TEST(BookCheck, ClosesTheBookOnceItHasReadItsPackageAndTableOfContents) {
   }
   ASSERT_FALSE(fixture.LineWith("book 1: places: ").empty());
   ASSERT_EQ(fixture.check->CurrentState(), State::kRunning);
-  // The check has gone to the places and has not begun to read the entries: the
-  // book is not open, and the check is listing only /books.
+  // The check has read the places and has not begun to read the entries. It has
+  // closed the book, and has only its listing of /books open.
   EXPECT_EQ(fixture.storage.OpenCount(), 0);
   EXPECT_EQ(fixture.storage.ListedCount(), 1);
   EXPECT_EQ(fixture.storage.opens, 2);
@@ -573,8 +562,8 @@ TEST(BookCheck, ClosesTheBookOnceItHasReadItsPackageAndTableOfContents) {
   EXPECT_EQ(fixture.check->CurrentState(), State::kPassed);
   EXPECT_EQ(fixture.storage.opens, 4);
 
-  // And the same for a book whose package the check cannot read, once the check
-  // has reported that and has gone to the places in the book all the same.
+  // The check also closes a book whose package it cannot read, after it has
+  // read the places.
   CheckFixture unread;
   unread.storage.Put("/books/a.epub", Book().file);
   unread.clock.step = BookCheck::kSliceUs;
@@ -591,8 +580,7 @@ TEST(BookCheck, ClosesTheBookOnceItHasReadItsPackageAndTableOfContents) {
   EXPECT_EQ(unread.storage.OpenCount(), 0);
   EXPECT_EQ(unread.storage.opens, 2);
 
-  // And for a file that turns out not to be a ZIP file, once the check has
-  // found that.
+  // The check also closes a file that is not a ZIP file.
   CheckFixture other;
   other.storage.Put("/books/a.epub", Prose(5'000));
   other.clock.step = BookCheck::kSliceUs;
@@ -609,9 +597,9 @@ TEST(BookCheck, ClosesTheBookOnceItHasReadItsPackageAndTableOfContents) {
 
 TEST(BookCheck, ReportsAPackageItCannotReadAndStillReadsTheBook) {
   CheckFixture fixture;
-  // Its container.xml is a page of text, which names no package.
+  // The container.xml of this book is a page of text, which names no package.
   fixture.storage.Put("/books/a.epub", Book().file);
-  // And one whose package lists more files than there is memory to record.
+  // This book's package lists more files than the check has memory for.
   fixture.storage.Put("/books/b.epub", RealBook("<dc:title>Vast</dc:title>", 1'600).file);
   fixture.check->Begin();
   fixture.RunToTheEnd();
@@ -633,8 +621,8 @@ TEST(BookCheck, ReportsAPackageItCannotReadAndStillReadsTheBook) {
   EXPECT_TRUE(last.starts_with("book check: packages: 0 read; ")) << last;
   EXPECT_TRUE(last.ends_with(" ms; the most memory for one book 0. Not read: 2.")) << last;
 
-  // After a book whose package the check read, one whose package it did not
-  // read: no part of the first package remains to be mistaken for the second's.
+  // If the check cannot read the second book's package, the first book's
+  // package must not appear in its place.
   CheckFixture after;
   after.storage.Put("/books/a.epub", RealBook().file);
   after.storage.Put("/books/b.epub", Book().file);
@@ -649,7 +637,7 @@ TEST(BookCheck, ReportsAPackageItCannotReadAndStillReadsTheBook) {
   EXPECT_TRUE(after.LineWith("book check: packages: ").ends_with(" Not read: 1.")) << after.AllLines();
 }
 
-// A nav for a RealBook, with these items in its list.
+// Returns a nav for a RealBook with these items in its list.
 std::string NavOf(const std::string& items) {
   return "<html xmlns:epub=\"http://www.idpf.org/2007/ops\"><body><nav epub:type=\"toc\"><ol>" + items +
          "</ol></nav></body></html>";
@@ -657,8 +645,7 @@ std::string NavOf(const std::string& items) {
 
 TEST(BookCheck, ReadsTheTableOfContentsOfEveryBookAndLogsWhatItFound) {
   CheckFixture fixture;
-  // One book with an NCX, and one with a nav as well, which is the one the
-  // check reads.
+  // The second book also has a nav, which the check reads instead of the NCX.
   fixture.storage.Put("/books/a.epub", RealBook().file);
   fixture.storage.Put(
       "/books/b.epub",
@@ -680,8 +667,8 @@ TEST(BookCheck, ReadsTheTableOfContentsOfEveryBookAndLogsWhatItFound) {
   ASSERT_EQ(first.tocEntries, 4u);
   ASSERT_EQ(second.tocEntries, 4u);
 
-  // A line for each book, after its package's lines and before the lines about
-  // reading its entries.
+  // The line follows the package's lines and precedes the lines about the
+  // entries.
   const std::string all = fixture.AllLines();
   const std::string one = fixture.LineWith("book 1: contents: ");
   EXPECT_TRUE(one.starts_with("book 1: contents: ncx, 4 entries, 2 levels; checksum " + Hex8(first.tocChecksum) + "; "))
@@ -698,7 +685,6 @@ TEST(BookCheck, ReadsTheTableOfContentsOfEveryBookAndLogsWhatItFound) {
   EXPECT_LT(all.find("book 1: contents: "), all.find("book 1: ok. ")) << all;
   EXPECT_EQ(fixture.check->TocChecksum(), second.tocChecksum) << "of the book last read";
 
-  // And a line for all the books together.
   const BookCheck::Figures& totals = fixture.check->Totals();
   EXPECT_EQ(totals.tocsRead, 2u);
   EXPECT_EQ(totals.tocsNav, 1u);
@@ -715,8 +701,8 @@ TEST(BookCheck, ReadsTheTableOfContentsOfEveryBookAndLogsWhatItFound) {
       << last;
   EXPECT_TRUE(last.ends_with(" ms.")) << last;
 
-  // The package's figures are the same as without the table of contents, and so
-  // are the figures for the book itself.
+  // The table of contents does not change the figures for the package or for
+  // the book's entries.
   EXPECT_EQ(totals.packageReads, first.reads + second.reads);
   EXPECT_EQ(totals.reads + totals.packageReads + totals.tocReads + totals.stylesReads + totals.placeReads,
             fixture.storage.reads.size() - first.reads - first.tocReads - second.reads - second.tocReads)
@@ -724,9 +710,9 @@ TEST(BookCheck, ReadsTheTableOfContentsOfEveryBookAndLogsWhatItFound) {
   EXPECT_EQ(totals.failedEntries, 0u);
 }
 
-// A book with a table of contents long enough to need many pieces: `entries`
-// entries, in a file stored uncompressed, so that reading it also needs reads
-// of storage.
+// Returns a book whose table of contents has `entries` entries and needs many
+// steps. The ZIP file stores the table of contents uncompressed, so reading it
+// also needs reads of storage.
 Bytes BookWithALongTableOfContents(int entries) {
   std::string points;
   for (int i = 0; i < entries; ++i) {
@@ -753,11 +739,11 @@ Bytes BookWithALongTableOfContents(int entries) {
 }
 
 TEST(BookCheck, ReadsATableOfContentsAPieceAtATimeAndCountsItsTimeSeparately) {
-  // 800 entries: over 80 KB of table.
+  // 800 entries make a table of contents of more than 80 KB.
   CheckFixture fixture;
   fixture.storage.Put("/books/long.epub", BookWithALongTableOfContents(800));
-  // Each read of the clock advances it two milliseconds, so a turn reads a few
-  // pieces.
+  // Each read of the clock advances it two milliseconds, so a turn has only a
+  // few steps.
   fixture.clock.step = 2'000;
   fixture.check->Begin();
   int turnsWhileReadingIt = 0;
@@ -781,8 +767,8 @@ TEST(BookCheck, ReadsATableOfContentsAPieceAtATimeAndCountsItsTimeSeparately) {
   EXPECT_EQ(totals.tocReads, opened.tocReads);
   EXPECT_GT(totals.tocReads, 15u);
   EXPECT_EQ(totals.tocReadBytes, opened.tocReadBytes);
-  // Its time is what its pieces took, with storage's share of that counted
-  // separately, and the book's own time does not include it.
+  // The check counts storage's share of the time separately, and does not add
+  // the time to the book's own.
   EXPECT_GT(totals.tocUs, totals.tocStorageUs);
   EXPECT_EQ(totals.tocUs % 2'000, 0u);
   EXPECT_GE(totals.tocStorageUs, std::uint64_t{2'000} * totals.tocReads);
@@ -816,8 +802,8 @@ TEST(BookCheck, AddsUpTheTablesOfContentsOfAllTheBooks) {
   EXPECT_EQ(totals.tocEntries, 900u);
   EXPECT_EQ(totals.tocReads, first.tocReads + second.tocReads);
   EXPECT_EQ(totals.tocReadBytes, first.tocReadBytes + second.tocReadBytes);
-  // The longest is the longer of the two: more than half of all the time,
-  // and not all of it.
+  // The longest time belongs to the longer table of contents: more than half of
+  // the sum, but not all of it.
   EXPECT_GT(totals.tocLongestUs, totals.tocUs / 2);
   EXPECT_LT(totals.tocLongestUs, totals.tocUs);
   ASSERT_NE(totals.tocLongestUs / 1000, totals.tocUs / 1000);
@@ -832,10 +818,10 @@ TEST(BookCheck, AddsUpTheTablesOfContentsOfAllTheBooks) {
 
 TEST(BookCheck, ReportsABookWithNoTableOfContentsOrOneItCannotRead) {
   CheckFixture fixture;
-  // One book whose NCX is not a table of contents; one with none at all, whose
-  // package names a file that is not in the book; one whose table of contents
-  // is cut short after two entries; and one whose package the check cannot
-  // read, so that it does not look for that book's table of contents.
+  // The first book's NCX is not a table of contents. The second book has none,
+  // and its package names a file that is not in the book. The third book's
+  // table of contents is cut short after two entries. The check cannot read the
+  // fourth book's package, so it does not look for a table of contents.
   fixture.storage.Put("/books/a.epub", RealBook("<dc:title>A</dc:title>", 2, "", "", "<ncx><head/></ncx>").file);
   ZipBuilder none;
   none.Add("META-INF/container.xml",
@@ -880,8 +866,7 @@ TEST(BookCheck, ReportsABookWithNoTableOfContentsOrOneItCannotRead) {
   EXPECT_TRUE(last.starts_with("book check: contents: 1 read (0 nav), 2 entries; ")) << last;
   EXPECT_TRUE(last.ends_with(" ms. No table of contents: 1. Not read: 1.")) << last;
 
-  // With only a book that has no table of contents, the check still logs a line
-  // that reports that.
+  // The run also reports that its only book has no table of contents.
   CheckFixture only;
   ZipBuilder bare;
   bare.Add("META-INF/container.xml",
@@ -896,8 +881,8 @@ TEST(BookCheck, ReportsABookWithNoTableOfContentsOrOneItCannotRead) {
       << only.AllLines();
   EXPECT_TRUE(only.LineWith("book check: contents: ").ends_with(" ms. No table of contents: 1.")) << only.AllLines();
 
-  // With no book whose package the check could read, it logs no line about
-  // tables of contents at all.
+  // If the check can read no package, the run logs no line about tables of
+  // contents.
   CheckFixture without;
   without.storage.Put("/books/d.epub", Book().file);
   without.check->Begin();
@@ -905,7 +890,7 @@ TEST(BookCheck, ReportsABookWithNoTableOfContentsOrOneItCannotRead) {
   EXPECT_EQ(without.AllLines().find("contents"), std::string::npos) << without.AllLines();
 }
 
-// A page with this in its head.
+// Returns a page with `head` in its head.
 Bytes Page(const std::string& head) {
   return BytesOf("<html xmlns=\"http://www.w3.org/1999/xhtml\"><head><title>A page</title>" + head +
                  "</head><body><p>Text.</p></body></html>");
@@ -915,13 +900,13 @@ std::string LinkTo(const std::string& href, const std::string& more = "") {
   return "<link rel=\"stylesheet\" type=\"text/css\" href=\"" + href + "\" " + more + "/>";
 }
 
-// A book whose documents request sheets. Its spine is not in the order of its
-// files: `three`, `one`, a document that the book lacks, then `two`. All three
+// A book whose documents use style sheets. Its spine is not in the order of its
+// files: `three`, `one`, a document that the book lacks, and `two`. All three
 // documents link `css/book.css`, which imports `css/fonts.css`. `one` also has
-// rules of its own and a link for another kind of device, and `three` has a
-// link to a sheet that the book lacks. The constructor puts `more` in the head
-// of `two`. Pictures lie between the book's sheets and its documents, so that
-// going from one to another needs a read of storage.
+// its own rules and a link for another medium, and `three` links a sheet that
+// the book lacks. The constructor puts `more` in the head of `two`. Pictures
+// separate the sheets from the documents in the file, so moving from one to
+// another needs a read of storage.
 struct StyledBook {
   explicit StyledBook(const std::string& more = "") {
     ZipBuilder builder;
@@ -956,8 +941,8 @@ struct StyledBook {
     builder.Add("OEBPS/text/three.xhtml", Page(LinkTo("../css/book.css") + LinkTo("gone.css")), {.deflate = true});
     file = builder.Finish();
   }
-  // What its documents are given, as the lines that the checksum covers
-  // (epub/sheets_digest.h), written out by hand.
+  // The checksum of the sheets that the documents use, from lines written by
+  // hand in the format of epub/sheets_digest.h.
   static std::uint32_t Checksum() {
     const std::string lines =
         "D OEBPS/text/three.xhtml\nS OEBPS/css/fonts.css\nS OEBPS/css/book.css\nX link to a file not in the book 1\n"
@@ -969,10 +954,10 @@ struct StyledBook {
   Bytes file;
 };
 
-// What finding the sheets of every document in the spine of the book at `path`
-// produces and costs, done straight through as `bn-css sheets --spine` does it:
-// it opens the book twice, reads its package, and opens each document from the
-// position that the package records for it.
+// The result and the cost of finding the sheets of every document of the spine
+// straight through, as `bn-css sheets --spine` does. The tool opens the book
+// twice, reads the package, and opens each document at the position that the
+// package records.
 struct Found {
   std::uint32_t checksum = 0;
   std::uint32_t documents = 0;
@@ -1000,9 +985,9 @@ Found FindSheetsAsAReaderWould(FakeStorage& storage, const std::string& path) {
   std::vector<std::uint8_t> memory(262'144);
   bn::epub::Package package(memory);
   EXPECT_EQ(package.Read(archive, entries, reader, xml), bn::epub::PackageStatus::kOk);
-  // This computes the package's checksum and reads the table of contents next,
-  // as the check does, because where the files' buffers stop decides what the
-  // next read is.
+  // The check also computes the package's checksum and reads the table of
+  // contents before it finds sheets. Those reads determine what the files'
+  // buffers hold, and therefore which block the next step reads.
   EXPECT_TRUE(bn::epub::PackageChecksum(package, archive).has_value());
   bn::epub::TocReader toc;
   bn::epub::TocDigest tocDigest;
@@ -1060,16 +1045,17 @@ TEST(BookCheck, FindsTheSheetsOfEveryDocumentInTheSpineAndLogsWhatItFound) {
   ASSERT_EQ(fixture.check->CurrentState(), State::kPassed) << fixture.AllLines();
   ASSERT_TRUE(fixture.check->FindsStyles());
 
-  // In reading order, each document is given the sheet it links after the sheet
-  // that one imports, and `one` is given its own rules last.
+  // The digest lists the documents in reading order. Each document has the
+  // imported sheet, then the sheet that imports it, and `one` has its own rules
+  // last.
   EXPECT_EQ(fixture.check->StylesChecksum(), StyledBook::Checksum());
   const std::string first = fixture.LineWith("book 1: styles: 3 documents");
   EXPECT_EQ(first, "book 1: styles: 3 documents, 7 sheets given, 2 read, 1 with rules of its own; checksum " +
                        Hex8(StyledBook::Checksum()) + ". Not in the book: 1.")
       << fixture.AllLines();
 
-  // The size of the table of the book's rules once the last document's own
-  // rules were removed from it, and what finding the sheets cost by itself.
+  // The size of the table without the last document's own rules, and the cost
+  // of finding the sheets alone.
   const BookCheck::Figures totals = fixture.check->Totals();
   const std::string second = fixture.LineWith("book 1: styles: table ");
   EXPECT_EQ(second, "book 1: styles: table " + std::to_string(totals.stylesTableBytes) + " bytes, 3 rules, names " +
@@ -1079,14 +1065,13 @@ TEST(BookCheck, FindsTheSheetsOfEveryDocumentInTheSpineAndLogsWhatItFound) {
                         " bytes.")
       << fixture.AllLines();
 
-  // What was left out, a line for each kind.
   EXPECT_FALSE(fixture.LineWith("book 1: styles: left out 1: link for another medium.").empty()) << fixture.AllLines();
   EXPECT_FALSE(fixture.LineWith("book 1: styles: left out 1: link to a file not in the book.").empty());
   EXPECT_EQ(totals.stylesLeftOut[std::to_underlying(bn::epub::SheetLeftOut::kLinkMedia)], 1U);
   EXPECT_EQ(totals.stylesLeftOut[std::to_underlying(bn::epub::SheetLeftOut::kLinkNotInBook)], 1U);
 
-  // The same as finding them straight through, as the tool on the desktop
-  // does: the same lists, the same memory, read for read.
+  // The figures match a straight search, as the desktop tool makes it: the same
+  // lists, the same memory, and the same reads.
   const Found found = FindSheetsAsAReaderWould(fixture.storage, "/books/styled.epub");
   EXPECT_EQ(fixture.check->StylesChecksum(), found.checksum);
   EXPECT_EQ(totals.stylesDocuments, found.documents);
@@ -1103,7 +1088,6 @@ TEST(BookCheck, FindsTheSheetsOfEveryDocumentInTheSpineAndLogsWhatItFound) {
   EXPECT_EQ(totals.stylesRules, 3U);
   EXPECT_EQ(totals.stylesRulesLeftOut, 0U);
 
-  // And for all the books together.
   EXPECT_EQ(fixture.LineWith("book check: styles: 3 documents"),
             "book check: styles: 3 documents of 1 book, 7 sheets given, 2 read, 1 with rules of its own. "
             "Not in the book: 1.")
@@ -1120,16 +1104,15 @@ TEST(BookCheck, FindsTheSheetsOfEveryDocumentInTheSpineAndLogsWhatItFound) {
 TEST(BookCheck, CountsWhatFindingSheetsCostsSeparatelyAndAccountsForEveryRead) {
   CheckFixture fixture;
   fixture.storage.Put("/books/a-styled.epub", StyledBook().file);
-  // A second book, whose documents request nothing; the check reads it after
-  // the first.
+  // The documents of the second book use no sheets.
   fixture.storage.Put("/books/plain.epub", RealBook().file);
   fixture.check->Begin();
   fixture.RunToTheEnd();
   ASSERT_EQ(fixture.check->CurrentState(), State::kPassed) << fixture.AllLines();
   const BookCheck::Figures totals = fixture.check->Totals();
   const std::size_t readsOfTheCheck = fixture.storage.reads.size();
-  // The most that a table and the names took are the first book's figures,
-  // although the second book, which has no sheets, came after it.
+  // The most memory for the table and the names is the first book's, although
+  // the second book came later.
   const Found styled = FindSheetsAsAReaderWould(fixture.storage, "/books/a-styled.epub");
   EXPECT_EQ(totals.stylesTableBytes, styled.tableBytes);
   EXPECT_EQ(totals.stylesNamesBytes, styled.namesBytes);
@@ -1142,18 +1125,15 @@ TEST(BookCheck, CountsWhatFindingSheetsCostsSeparatelyAndAccountsForEveryRead) {
   EXPECT_EQ(totals.stylesGiven, 7U);
   EXPECT_GT(totals.stylesUs, totals.stylesStorageUs);
   EXPECT_GE(totals.stylesUs, totals.stylesLongestUs);
-  // The plain book's line reports that, and has a checksum all the same, of
-  // lines that name only its documents.
+  // The plain book still has a checksum, of lines that name only its documents.
   const std::string plain = fixture.LineWith("book 2: styles: 3 documents, 0 sheets given, 0 read, 0 with rules");
   EXPECT_FALSE(plain.empty()) << fixture.AllLines();
-  // (An empty table uses two bytes.)
+  // An empty table uses two bytes.
   EXPECT_FALSE(fixture.LineWith("book 2: styles: table 2 bytes, 0 rules, names 0 bytes; ").empty())
       << fixture.AllLines();
-  // The reading of the book that follows is the same as without sheets: its
-  // line counts the book's entries and none of the work on its sheets.
+  // The sheets do not change the line that counts the book's entries.
   EXPECT_FALSE(fixture.LineWith("book 1: ok. 11 entries").empty()) << fixture.AllLines();
 
-  // The most a table took is in the metrics.
   std::array<char, 1024> metrics{};
   bn::core::DefaultMetrics().FormatLine(metrics);
   EXPECT_NE(std::string(metrics.data()).find("css_table_bytes=" + std::to_string(totals.stylesTableBytes)),
@@ -1162,8 +1142,7 @@ TEST(BookCheck, CountsWhatFindingSheetsCostsSeparatelyAndAccountsForEveryRead) {
 }
 
 TEST(BookCheck, ReportsHowManyRulesDidNotFitInTheTable) {
-  // A sheet with more rules than the check's table holds: the check counts the
-  // rules that do not fit, for the book and for the run, and the table is full.
+  // The sheet has more rules than the check's table can hold.
   std::string sheet;
   for (int rule = 0; rule < 1500; ++rule) {
     sheet += "p.c" + std::to_string(rule) + " { text-indent: " + std::to_string(rule) + "px }\n";
@@ -1192,14 +1171,12 @@ TEST(BookCheck, ReportsHowManyRulesDidNotFitInTheTable) {
   EXPECT_TRUE(fixture.LineWith("book 1: styles: 1 document, 1 sheet given, 1 read, ").ends_with(room))
       << fixture.AllLines();
   EXPECT_TRUE(fixture.LineWith("book check: styles: 1 document of 1 book, ").ends_with(room)) << fixture.AllLines();
-  // The table is as full as finding the same sheets straight through leaves it.
   EXPECT_EQ(totals.stylesTableBytes, FindSheetsAsAReaderWould(fixture.storage, "/books/a.epub").tableBytes);
 }
 
 TEST(BookCheck, FindsSheetsAStepAtATime) {
   CheckFixture fixture;
-  // A sheet of many pieces, and a clock that makes each step take long
-  // enough for a turn to be one step.
+  // The sheet needs many steps, and the clock makes each turn one step.
   std::string sheet;
   for (int rule = 0; rule < 400; ++rule) {
     sheet += "p.c" + std::to_string(rule) + " { text-indent: " + std::to_string(rule) + "px }\n";
@@ -1219,8 +1196,7 @@ TEST(BookCheck, FindsSheetsAStepAtATime) {
   fixture.check->Begin();
   const int turns = fixture.RunToTheEnd();
   ASSERT_EQ(fixture.check->CurrentState(), State::kPassed) << fixture.AllLines();
-  // The sheet alone is more than a dozen pieces of 1 KB. Each piece is a step
-  // and, with this clock, a turn.
+  // The sheet alone needs a step for each KB.
   EXPECT_GT(turns, static_cast<int>(sheet.size() / 1024));
   EXPECT_FALSE(fixture.LineWith("book 1: styles: 1 document, 1 sheet given, 1 read, 0 with rules").empty())
       << fixture.AllLines();
@@ -1257,11 +1233,11 @@ TEST(BookCheck, DoesNotLookForSheetsInABookWithNoPackage) {
 
 TEST(BookCheck, ReportsADocumentOfTheSpineThatItCannotOpenOrThatIsNotXml) {
   CheckFixture fixture;
-  // `two` has a head that is not XML, with a mistake that the parser does not
-  // repair, and the check reads it only up to that point.
+  // The head of `two` has an XML error that the parser does not repair, so the
+  // check reads the head only up to the error.
   fixture.storage.Put("/books/styled.epub", StyledBook("<meta charset=\"utf-8\" charset=\"\"/>").file);
-  // And a book whose second chapter is marked as encrypted, which nothing
-  // here can open.
+  // The second chapter of this book is marked as encrypted, so the check cannot
+  // open it.
   ZipBuilder builder;
   builder.Add("mimetype", BytesOf("application/epub+zip"));
   builder.Add("META-INF/container.xml",
@@ -1278,22 +1254,22 @@ TEST(BookCheck, ReportsADocumentOfTheSpineThatItCannotOpenOrThatIsNotXml) {
   fixture.check->Begin();
   fixture.RunToTheEnd();
 
-  // The book that cannot all be read fails, as it did; its sheets are
-  // still found for the document that can be opened.
+  // The book fails because of the encrypted entry, but the check still finds
+  // the sheets of the other document.
   EXPECT_EQ(fixture.check->CurrentState(), State::kFailed) << fixture.AllLines();
   EXPECT_FALSE(
       fixture.LineWith("book 1: styles: 2 documents, 1 sheet given, 1 read, 0 with rules of their own; checksum ")
           .empty())
       << fixture.AllLines();
   EXPECT_TRUE(fixture.LineWith("book 1: styles: 2 documents").ends_with(". Not opened: 1.")) << fixture.AllLines();
-  // (It comes after a document whose sheets the check found, and it must not be
-  // given those sheets.)
+  // The check must not give the encrypted document the sheets of the document
+  // before it.
   const std::string lines = "D b.xhtml\nS a.css\nD a.xhtml\nN\n";
   EXPECT_NE(fixture.LineWith("book 1: styles: 2 documents").find(Hex8(bn::core::Crc32(BytesOf(lines)))),
             std::string::npos)
       << fixture.AllLines();
-  // And the check counts the head that it could not read through for that
-  // head's book.
+  // The check counts the partly read head for the second book, which contains
+  // it.
   EXPECT_FALSE(fixture.LineWith("book 2: styles: left out 1: head read only in part.").empty()) << fixture.AllLines();
   EXPECT_FALSE(fixture
                    .LineWith("book check: styles: 5 documents of 2 books, 8 sheets given, 3 read, 1 with rules "
@@ -1303,9 +1279,9 @@ TEST(BookCheck, ReportsADocumentOfTheSpineThatItCannotOpenOrThatIsNotXml) {
 }
 
 TEST(BookCheck, CountsButDoesNotOpenADocumentWhoseNameIsTooLongToBeAPath) {
-  // The code reads the name from an entry's own header, and a file can state a
-  // different length in that header than in its directory: here 600 bytes,
-  // which is more than a path in a book may be.
+  // The code reads the name from the entry's own header, whose length field can
+  // differ from the directory's. Here the header states 600 bytes, more than a
+  // path in a book may have.
   CheckFixture fixture;
   ZipBuilder builder;
   builder.Add("mimetype", BytesOf("application/epub+zip"));
@@ -1329,8 +1305,8 @@ TEST(BookCheck, CountsButDoesNotOpenADocumentWhoseNameIsTooLongToBeAPath) {
   fixture.check->Begin();
   fixture.RunToTheEnd();
 
-  // The checksum's line for it holds as much of the name as a path has room
-  // for: the 512 bytes that follow the header.
+  // The checksum's line for the document holds the part of the name that fits
+  // in a path: the 512 bytes after the header.
   const std::string first(file.begin() + static_cast<std::ptrdiff_t>(header + 30),
                           file.begin() + static_cast<std::ptrdiff_t>(header + 30 + 512));
   const std::string lines = "D b.xhtml\nS a.css\nD " + first + "\nN\n";
@@ -1340,10 +1316,10 @@ TEST(BookCheck, CountsButDoesNotOpenADocumentWhoseNameIsTooLongToBeAPath) {
 }
 
 TEST(BookCheck, MeasuresABooksTableWithoutTheLastDocumentsOwnRules) {
-  // The last document of the spine has rules of its own. They are in the table
-  // while the check finds that document's sheets, and out of it when the check
-  // measures the book's table: three rules and not four, as for the book
-  // without them.
+  // The last document of the spine has its own rules. The table holds them
+  // while the check finds that document's sheets, but not when the check
+  // measures the table. The table then has three rules, as it does for the same
+  // book without the document's own rules.
   CheckFixture fixture;
   fixture.storage.Put("/books/styled.epub", StyledBook("<style>h2 { margin: 0 } h3 { margin: 0 }</style>").file);
   CheckFixture without;
@@ -1364,9 +1340,9 @@ TEST(BookCheck, MeasuresABooksTableWithoutTheLastDocumentsOwnRules) {
 
 TEST(BookCheck, ReportsWhatIsWrongWithAPackageItReads) {
   CheckFixture fixture;
-  // A title longer than the check shows, with a three-byte character where the
-  // cut would fall; a document that is not in the book; two that the manifest
-  // lacks; and something after the package's end.
+  // The title is longer than the check shows, with a three-byte character at
+  // the cut. The book also lacks one document, the manifest lacks two, and text
+  // follows the end of the package.
   const std::string longTitle = std::string(79, 't') + "\xE2\x80\x94 and the rest of it";
   fixture.storage.Put("/books/a.epub", RealBook("<dc:title>" + longTitle + "</dc:title><dc:creator>" +
                                                     std::string(60, 'w') + "</dc:creator>",
@@ -1382,8 +1358,7 @@ TEST(BookCheck, ReportsWhatIsWrongWithAPackageItReads) {
       << all;
   const std::string found = fixture.LineWith("book 1: package: 13 files, 11 documents, ");
   EXPECT_TRUE(found.ends_with(". Not in the book: 1. Not in the manifest: 2. Cut short.")) << all;
-  // The checksum covers the whole title, not the part of it that the check
-  // shows.
+  // The checksum covers the whole title.
   EXPECT_EQ(fixture.check->PackageChecksum(), OpenAsAReaderWould(fixture.storage, "/books/a.epub").checksum);
   EXPECT_NE(found.find("checksum " + Hex8(fixture.check->PackageChecksum()) + "."), std::string::npos) << found;
 }
@@ -1403,8 +1378,8 @@ TEST(BookCheck, ParsesTheXmlOfEveryBookAndLogsWhatItFound) {
   EXPECT_EQ(totals.xmlBytes, 2 * Book::kXmlBytes);
   EXPECT_EQ(totals.xmlNotXml, 0u);
   EXPECT_EQ(totals.xmlRefused, 0u);
-  // What the parser found matches what it finds when it parses the same
-  // documents by themselves, in the same order.
+  // The events match those of the same documents parsed alone, in the same
+  // order.
   const auto [firstEvents, firstChecksum] = EventsOf(first.xml);
   const auto [secondEvents, secondChecksum] = EventsOf(second.xml);
   EXPECT_EQ(totals.xmlEvents, firstEvents + secondEvents);
@@ -1466,8 +1441,8 @@ TEST(BookCheck, TreatsAFileAsXmlByTheEndOfItsName) {
 
 TEST(BookCheck, CountsWhatIsNotXmlAndStillReadsItToTheEnd) {
   CheckFixture fixture;
-  // Two documents the parser stops in, one near its start and one near
-  // its end, and a good one between them.
+  // The parser stops in the first document near its start and in another near
+  // its end, with a valid document between them.
   Bytes mismatched = BytesOf("<html><body><p>one</b>");
   const Bytes rest = Prose(20'000);
   mismatched.insert(mismatched.end(), rest.begin(), rest.end());
@@ -1484,7 +1459,7 @@ TEST(BookCheck, CountsWhatIsNotXmlAndStillReadsItToTheEnd) {
 
   fixture.check->Begin();
   fixture.RunToTheEnd();
-  // Holding something that is not XML does not make a book worse as a file.
+  // A file that is not XML does not fail the book.
   EXPECT_EQ(fixture.check->CurrentState(), State::kPassed) << fixture.AllLines();
   const BookCheck::Figures& totals = fixture.check->Totals();
   EXPECT_EQ(totals.entries, 4u);
@@ -1494,11 +1469,11 @@ TEST(BookCheck, CountsWhatIsNotXmlAndStillReadsItToTheEnd) {
   EXPECT_EQ(totals.xmlDocuments, 4u);
   EXPECT_EQ(totals.xmlNotXml, 3u);
   EXPECT_EQ(totals.xmlRefused, 0u);
-  // The check gave the parser no more of the first document than it needed to
-  // find the mistake, and all of the other documents.
+  // The parser received the first document only up to the block with the
+  // mistake, and all of the others.
   EXPECT_LE(totals.xmlBytes, 4'096u + good.size() + unfinished.size() + otherEncoding.size());
   EXPECT_GE(totals.xmlBytes, good.size() + unfinished.size() + otherEncoding.size());
-  // What it found before each mistake counts, as it does for bn-xml.
+  // The check counts the events before a mistake, as bn-xml does.
   const auto [events, checksum] = EventsOf({mismatched, good, unfinished, otherEncoding});
   EXPECT_EQ(totals.xmlEvents, events);
   EXPECT_EQ(fixture.check->XmlChecksum(), checksum);
@@ -1509,8 +1484,8 @@ TEST(BookCheck, CountsWhatIsNotXmlAndStillReadsItToTheEnd) {
 
 TEST(BookCheck, CountsADocumentThatNeedsMoreMemoryThanTheParserHas) {
   CheckFixture fixture;
-  // One name longer than all the parser's memory, which the parser does not
-  // shorten as it does a long value, and a good deal after it.
+  // A name that is longer than all of the parser's memory, with more text after
+  // it. The parser shortens a long value, but not a long name.
   std::string huge = "<html><" + std::string(2 * BookCheck::kXmlMemoryBytes, 'n') + "/>";
   huge += std::string(10'000, 'x') + "</html>";
   ZipBuilder builder;
@@ -1527,21 +1502,21 @@ TEST(BookCheck, CountsADocumentThatNeedsMoreMemoryThanTheParserHas) {
   EXPECT_EQ(totals.xmlDocuments, 2u);
   EXPECT_EQ(totals.xmlRefused, 1u);
   EXPECT_EQ(totals.xmlNotXml, 0u);
-  // The long one used all the memory it could get; the good one uses a few
-  // thousand bytes, and how many depends on the computer.
+  // The long document used all the memory that it could get. The valid document
+  // uses a few thousand bytes, and the exact number depends on the computer.
   EXPECT_GT(totals.xmlMostMemory, 16u * 1024);
   EXPECT_EQ(totals.xmlOver16K, 1u);
   EXPECT_GE(totals.xmlOver12K, 1u);
   EXPECT_GE(totals.xmlOver8K, totals.xmlOver12K);
   EXPECT_TRUE(fixture.LineWith("book 1: XML: 2 documents, ").ends_with(". Out of memory: 1.")) << fixture.AllLines();
-  // The parser parsed the good one after it as if nothing had happened.
+  // The parser parsed the next document normally.
   const std::uint32_t events = EventsOf({Xhtml(4'000)}).first;
   EXPECT_EQ(totals.xmlEvents, events + 1) << "and the one event the long tag came after";
 }
 
 TEST(BookCheck, LogsHowManyTokensTheParserShortened) {
-  // Two attributes that are longer than the parser has room for, in two
-  // documents of one book, and none in the other book.
+  // Two documents of one book each have an attribute that is too long for the
+  // parser's memory. The other book has none.
   const std::string tooLong = "<html><p title=\"" + std::string(60'000, 'x') + "\">A word.</p></html>";
   CheckFixture fixture;
   ZipBuilder builder;
@@ -1577,8 +1552,8 @@ TEST(BookCheck, CountsItsTimeInThreeParts) {
   fixture.RunToTheEnd();
   ASSERT_EQ(fixture.check->CurrentState(), State::kPassed);
   const BookCheck::Figures& totals = fixture.check->Totals();
-  // The clock advances 50 us each time code reads it, and storage's meter reads
-  // it twice around each call that it passes on.
+  // Each read of the clock advances it 50 us. The storage meter reads the clock
+  // before and after each call that it forwards.
   EXPECT_GT(totals.storageUs, 0u);
   EXPECT_EQ(totals.storageUs % 50, 0u);
   EXPECT_GE(totals.storageUs, std::uint64_t{50} * totals.reads);
@@ -1588,7 +1563,7 @@ TEST(BookCheck, CountsItsTimeInThreeParts) {
   EXPECT_GT(totals.workUs, totals.storageUs + totals.inflateUs + totals.xmlUs) << "the check also reads the directory";
   EXPECT_GT(fixture.check->ChecksumUs(), 0u);
 
-  // A book with nothing compressed in it has no inflating to time.
+  // This book has no compressed entries, so the check has no inflating to time.
   CheckFixture plain;
   ZipBuilder builder;
   builder.Add("mimetype", BytesOf("application/epub+zip"));
@@ -1601,7 +1576,7 @@ TEST(BookCheck, CountsItsTimeInThreeParts) {
   EXPECT_EQ(plain.check->Totals().inflatedOut, 0u);
   EXPECT_EQ(plain.check->Totals().inflatedIn, 0u);
   EXPECT_EQ(plain.check->Totals().bytesOut, 20'020u);
-  // Nor any XML to parse, and so no line about it.
+  // The book also has no XML, so the check logs no line about it.
   EXPECT_EQ(plain.check->Totals().xmlDocuments, 0u);
   EXPECT_EQ(plain.check->Totals().xmlUs, 0u);
   EXPECT_EQ(plain.AllLines().find("XML"), std::string::npos) << plain.AllLines();
@@ -1616,11 +1591,10 @@ TEST(BookCheck, ReportsHowLongOpeningABooksFileTookAndTheBooksPositionInItsFolde
   fixture.check->Begin();
   fixture.RunToTheEnd();
   ASSERT_EQ(fixture.check->CurrentState(), State::kPassed) << fixture.AllLines();
-  // The check opens a book's file four times: twice to read its package, for
-  // the directory and for the entries, and twice again to read the book
-  // through. The clock advances 50 us each time code reads it, and the meter
-  // reads it once before an open and once after. A book's position in its
-  // folder counts everything listed before it, books or not.
+  // The check opens a book's file four times: twice to read the package and
+  // twice to read the entries. Each read of the clock advances it 50 us, and
+  // the meter reads the clock before and after an open. The position counts
+  // every file and folder listed before the book.
   EXPECT_EQ(fixture.LineWith("book 1: opened"),
             "book 1: opened 4 times in 200 us, the longest 50 us; position 2 in the listing of its folder.");
   EXPECT_EQ(fixture.LineWith("book 2: opened"),
@@ -1633,14 +1607,14 @@ TEST(BookCheck, ReportsHowLongOpeningABooksFileTookAndTheBooksPositionInItsFolde
   EXPECT_EQ(totals.openLongestUs, 50U);
   EXPECT_EQ(fixture.LineWith("book check: files opened"),
             "book check: files opened 12 times in 0 ms; the longest 50 us.");
-  // Opening is storage's time, and the check counts it there too.
+  // Storage's time also includes the opens.
   EXPECT_GE(totals.storageUs + totals.packageStorageUs, totals.openUs);
 }
 
 TEST(BookCheck, ReadsSixteenPlacesFarApartInABookOneAStepAndLogsWhatThatTook) {
   CheckFixture fixture;
-  // A book of more than sixteen blocks, so that every place is in a separate
-  // block; and one of less than a block.
+  // One book has more than sixteen blocks, so each place is in its own block.
+  // The other is smaller than a block.
   ZipBuilder builder;
   builder.Add("mimetype", BytesOf("application/epub+zip"));
   for (int chapter = 0; chapter < 20; ++chapter) {
@@ -1655,7 +1629,7 @@ TEST(BookCheck, ReadsSixteenPlacesFarApartInABookOneAStepAndLogsWhatThatTook) {
   ASSERT_LT(small.size(), 4096U);
   fixture.storage.Put("/books/a.epub", large);
   fixture.storage.Put("/books/b.epub", small);
-  // A clock that uses up a turn each time code reads it: one step per turn.
+  // Each read of the clock uses up a turn, so every turn is one step.
   fixture.clock.step = BookCheck::kSliceUs;
   fixture.check->Begin();
   int turns = 0;
@@ -1664,8 +1638,8 @@ TEST(BookCheck, ReadsSixteenPlacesFarApartInABookOneAStepAndLogsWhatThatTook) {
     ++turns;
   }
   ASSERT_FALSE(fixture.LineWith("book 1: package: NOT READ").empty());
-  // From here until the check reports what the places took, each turn reads at
-  // most one block of storage: the block that holds each place, in this order.
+  // Until the check reports the places, each turn reads at most one block: the
+  // block that contains the place, in this order.
   const std::size_t readsBefore = fixture.storage.reads.size();
   while (fixture.LineWith("book 1: places: ").empty() && turns < 1'000) {
     const std::size_t readsSoFar = fixture.storage.reads.size();
@@ -1686,9 +1660,9 @@ TEST(BookCheck, ReadsSixteenPlacesFarApartInABookOneAStepAndLogsWhatThatTook) {
   }
   EXPECT_EQ(fixture.storage.reads.at(readsBefore).offset, 0U) << "the first place is the file's start";
   EXPECT_EQ(fixture.storage.reads.at(readsBefore + 1).offset, last - (last % 4096)) << "and the second its end";
-  // The clock advances a turn's worth each time code reads it: the check reads
-  // it before and after going to each place, and the meter reads it twice more
-  // around the read of storage.
+  // The clock advances by a whole turn at each read. The check reads the clock
+  // before and after each place, and the meter reads it before and after the
+  // read of storage.
   const std::string line = fixture.LineWith("book 1: places: ");
   const std::uint64_t one = std::uint64_t{3} * BookCheck::kSliceUs;
   EXPECT_EQ(line, "book 1: places: 16 far apart, 16 reads in " + std::to_string(16 * one) + " us, the slowest place " +
@@ -1697,8 +1671,8 @@ TEST(BookCheck, ReadsSixteenPlacesFarApartInABookOneAStepAndLogsWhatThatTook) {
   fixture.clock.step = 50;
   fixture.RunToTheEnd();
   ASSERT_EQ(fixture.check->CurrentState(), State::kPassed) << fixture.AllLines();
-  // In the small book every place is in the same single block, which reading
-  // the package beforehand may or may not have left in the file's buffer.
+  // Every place in the small book is in one block. That block may already be in
+  // the file's buffer.
   const std::string second = fixture.LineWith("book 2: places: ");
   EXPECT_TRUE(second.starts_with("book 2: places: 16 far apart, 0 reads in ") ||
               second.starts_with("book 2: places: 16 far apart, 1 read in "))
@@ -1721,14 +1695,12 @@ TEST(BookCheck, OpensEveryBookAndReadsNoneThroughInABriefRun) {
   fixture.storage.Put("/books/c.epub", Prose(5'000));
   fixture.check->Begin();
   fixture.RunToTheEnd();
-  // The check still finds out the file that is not a book, and that file fails
-  // the check.
+  // A brief check also fails for a file that is not a book.
   ASSERT_EQ(fixture.check->CurrentState(), State::kFailed) << fixture.AllLines();
   EXPECT_FALSE(fixture.LineWith("book 2: FAILED. The check cannot read it").empty()) << fixture.AllLines();
 
-  // A book whose package the check reads, and one whose package it does not:
-  // the check opens each once, which means it opens the file twice, goes to the
-  // places in it, and closes it.
+  // The check can read the package of book 1 but not of book 3. It opens each
+  // book's file twice, reads the places, and closes it.
   const Opened opened = OpenAsAReaderWould(fixture.storage, "/books/a.epub");
   EXPECT_FALSE(fixture.LineWith("book 1: package: title ").empty()) << fixture.AllLines();
   EXPECT_FALSE(fixture.LineWith("book 1: contents: ").empty());
@@ -1740,9 +1712,9 @@ TEST(BookCheck, OpensEveryBookAndReadsNoneThroughInABriefRun) {
   EXPECT_FALSE(fixture.LineWith("book 3: places: 16 far apart, ").empty());
   EXPECT_EQ(fixture.LineWith("book 3: ok."), "book 3: ok. Not read through.");
 
-  // The check logs nothing about entries, bytes or XML, for one book or for
-  // all, and it read no entry: every read of storage was for the package, the
-  // table of contents or a place.
+  // The check logs nothing about entries, bytes, or XML, and reads no entry.
+  // Every read of storage is for the package, the table of contents, or a
+  // place.
   for (const std::string& line : fixture.Lines()) {
     EXPECT_EQ(line.find(" bytes read from "), std::string::npos) << line;
     EXPECT_EQ(line.find("Finding the directory"), std::string::npos) << line;
@@ -1760,7 +1732,6 @@ TEST(BookCheck, OpensEveryBookAndReadsNoneThroughInABriefRun) {
   EXPECT_FALSE(fixture.LineWith("book check: places: ").empty());
   EXPECT_FALSE(fixture.LineWith("book check: files opened 8 times in ").empty()) << fixture.AllLines();
 
-  // And when every file is a book, it passes and reports what it did.
   CheckFixture sound;
   sound.check = std::make_unique<BookCheck>(sound.storage, sound.clock, sound.stream, true);
   sound.storage.Put("/books/a.epub", RealBook().file);
@@ -1777,19 +1748,19 @@ TEST(BookCheck, WorksForAShortWhileEachTurn) {
   CheckFixture fixture;
   fixture.storage.Put("/books/a.epub", Book().file);
   fixture.storage.Put("/books/b.epub", Book(9).file);
-  // Each read of the clock advances it a millisecond, so a turn ends after a
-  // few steps.
+  // Each read of the clock advances it a millisecond, so a turn has only a few
+  // steps.
   fixture.clock.step = 1'000;
   fixture.check->Begin();
   int turns = 0;
   while (fixture.check->CurrentState() == State::kRunning && turns < 10'000) {
-    // The loop need not pause: the check can begin the next slice at once.
+    // The check can continue at once, so the loop does not need to pause.
     EXPECT_TRUE(fixture.check->WorkWaiting()) << turns;
     const std::uint64_t before = fixture.clock.now;
     fixture.check->Tick();
     const std::uint64_t took = fixture.clock.now - before;
-    // A turn continues until it has used up the slice, and for no more than one
-    // step past that. No step here reads the clock more than forty times.
+    // A turn exceeds its time by at most one step. No step here reads the clock
+    // more than forty times.
     EXPECT_LT(took, BookCheck::kSliceUs + 40'000) << turns;
     if (fixture.check->CurrentState() == State::kRunning) {
       EXPECT_GE(took, BookCheck::kSliceUs) << turns;
@@ -1801,8 +1772,7 @@ TEST(BookCheck, WorksForAShortWhileEachTurn) {
   EXPECT_GT(turns, 3);
   EXPECT_EQ(fixture.check->Totals().entries, 2 * Book::kEntries);
 
-  // With a clock that stands still, nothing ends a turn, and one turn is
-  // enough.
+  // With a clock that does not advance, one turn finishes the whole run.
   CheckFixture still;
   still.storage.Put("/books/a.epub", Book().file);
   still.clock.step = 0;
@@ -1814,7 +1784,7 @@ TEST(BookCheck, WorksForAShortWhileEachTurn) {
 }
 
 TEST(BookCheck, LooksInTheTopDirectoryWhenBooksHasNoBook) {
-  // No /books at all.
+  // /books does not exist.
   CheckFixture none;
   none.storage.Put("/top.epub", Book().file);
   none.storage.Put("/readme.txt", BytesOf("x"));
@@ -1825,7 +1795,7 @@ TEST(BookCheck, LooksInTheTopDirectoryWhenBooksHasNoBook) {
   EXPECT_NE(none.AllLines().find("book check: there is no /books. Looking in the top directory.\n"), std::string::npos);
   EXPECT_NE(none.AllLines().find(" bytes, /top.epub\n"), std::string::npos) << none.AllLines();
 
-  // A /books with no book in it.
+  // /books contains no book.
   CheckFixture empty;
   empty.storage.Put("/books/readme.txt", BytesOf("x"));
   empty.storage.Put("/top.epub", Book().file);
@@ -1835,7 +1805,7 @@ TEST(BookCheck, LooksInTheTopDirectoryWhenBooksHasNoBook) {
   EXPECT_NE(empty.AllLines().find("book check: no book in /books. Looking in the top directory.\n"), std::string::npos);
   EXPECT_EQ(empty.check->Books(), 1u);
 
-  // Books in /books: the check leaves the top directory alone.
+  // /books contains a book, so the check does not look in the top directory.
   CheckFixture both;
   both.storage.Put("/books/a.epub", Book().file);
   both.storage.Put("/top.epub", BytesOf("not even a ZIP file"));
@@ -1853,13 +1823,13 @@ TEST(BookCheck, LooksInFoldersOneLevelDownAndNoFurther) {
   fixture.storage.Put("/books/Series One/2 Second.epub", Book(3).file);
   fixture.storage.Put("/books/Series One/cover.jpg", BytesOf("not a book"));
   fixture.storage.Put("/books/Series Two/Only.epub", Book(4).file);
-  // The check does not look in a folder inside a folder, a folder whose name
-  // begins with a dot, or a folder whose name leaves no room for a book's name.
+  // The check skips a folder inside a folder, a folder whose name begins with a
+  // dot, and a folder whose name leaves no space for a book's name.
   fixture.storage.Put("/books/Series One/extras/Deeper.epub", Book(5).file);
   fixture.storage.Put("/books/.cache/Hidden.epub", Book(6).file);
   fixture.storage.Put("/books/" + std::string(243, 'f') + "/a.epub", Book(7).file);
-  // Nor does it treat as a book a file whose name begins with a dot, such as
-  // the `._` files that a Mac writes beside each file it copies.
+  // The check skips a file whose name begins with a dot, such as the `._` files
+  // that a Mac writes.
   fixture.storage.Put("/books/._Solo.epub", BytesOf("Mac's notes on Solo.epub"));
   fixture.storage.Put("/books/Series One/._1 First.epub", BytesOf("Mac's notes"));
 
@@ -1882,7 +1852,7 @@ TEST(BookCheck, LooksInFoldersOneLevelDownAndNoFurther) {
   EXPECT_EQ(fixture.storage.OpenCount(), 0);
   EXPECT_EQ(fixture.storage.ListedCount(), 0);
 
-  // The same from the top directory, when there is no /books.
+  // The same applies to the top directory if /books does not exist.
   CheckFixture top;
   top.storage.Put("/Top.epub", Book(1).file);
   top.storage.Put("/Series/1.epub", Book(2).file);
@@ -1899,8 +1869,8 @@ TEST(BookCheck, ReportsAFolderThatCannotBeListed) {
   CheckFixture fixture;
   fixture.storage.Put("/books/Series/1.epub", Book().file);
   fixture.storage.Put("/other", BytesOf("x"));
-  // Something else holds open all the files that can be open but one: while the
-  // check lists /books, it has no room left to list the folder inside it.
+  // The test holds open all but one of the files that storage allows. While the
+  // check lists /books, it therefore cannot also list the folder in /books.
   std::array<bn::core::FileHandle, bn::core::Storage::kMaxOpen - 1> held{};
   for (bn::core::FileHandle& file : held) {
     file = fixture.storage.Open("/other", bn::core::OpenMode::kRead).value_or(bn::core::kNoFile);
@@ -1931,7 +1901,7 @@ TEST(BookCheck, FailsWhenThereIsNoBookAnywhere) {
 
 TEST(BookCheck, SkipsABookWhosePathWouldBeTooLong) {
   CheckFixture fixture;
-  // "/books/" and 249 bytes are 256, one more than a path may be.
+  // "/books/" and 249 bytes make 256, one more than a path may have.
   const std::string tooLong = std::string(244, 'n') + ".epub";
   const std::string longest = std::string(243, 'n') + ".epub";
   fixture.storage.Put("/books/" + tooLong, Book().file);
@@ -1940,7 +1910,8 @@ TEST(BookCheck, SkipsABookWhosePathWouldBeTooLong) {
   fixture.RunToTheEnd();
   EXPECT_EQ(fixture.check->CurrentState(), State::kPassed) << fixture.AllLines();
   EXPECT_EQ(fixture.check->Books(), 1u);
-  // The check cuts the line that names it at the longest a line may be.
+  // The check cuts the line that names the book at the greatest length that a
+  // line may have.
   EXPECT_EQ(fixture.LineWith("book 1: " + std::to_string(Book().file.size()) + " bytes, /books/nnn").size(),
             bn::core::kMaxTextLength);
 }
@@ -1966,7 +1937,7 @@ TEST(BookCheck, ReportsWhichBookItCannotReadAndGoesOnToTheNext) {
   EXPECT_NE(all.find("book 3: FAILED. The check cannot read it: "), std::string::npos) << all;
   EXPECT_NE(all.find("book 4: ok. 5 entries"), std::string::npos) << all;
   EXPECT_NE(all.find("book check: FAILED. 3 of 4 books, 5 entries, "), std::string::npos) << all;
-  // The check looked for a package only in the one book that it could open.
+  // The check looked for a package only in the one file that it could open.
   EXPECT_EQ(all.find("book 1: package"), std::string::npos) << all;
   EXPECT_EQ(all.find("book 3: package"), std::string::npos) << all;
   EXPECT_NE(all.find("book 4: package: NOT READ: no container. "), std::string::npos) << all;
@@ -1981,8 +1952,8 @@ TEST(BookCheck, ReportsWhichBookItCannotReadAndGoesOnToTheNext) {
 }
 
 TEST(BookCheck, CountsInTheTotalsWhatItDidWithABookThatItCouldNotReadThrough) {
-  // The file is no zip file. The check opens it twice to read its package,
-  // and twice to read it through, and reads none of it through.
+  // The file is not a ZIP file. The check opens it twice for the package and
+  // twice for the entries, and reads no entry.
   CheckFixture fixture;
   fixture.storage.Put("/books/a-not-a-zip.epub", Prose(5'000));
   fixture.check->Begin();
@@ -1995,11 +1966,11 @@ TEST(BookCheck, CountsInTheTotalsWhatItDidWithABookThatItCouldNotReadThrough) {
   EXPECT_EQ(fixture.check->Totals().reads, 0U);
   EXPECT_NE(fixture.LineWith("book check: files opened 4 times in "), "") << fixture.AllLines();
 
-  // The card fails once the check has read the book's package, and before it
-  // opens the book again to read it through.
+  // The card fails after the check has read the package, and before it opens
+  // the book again.
   CheckFixture stops;
   stops.storage.Put("/books/a.epub", RealBook().file);
-  stops.clock.step = BookCheck::kSliceUs;  // One step a turn.
+  stops.clock.step = BookCheck::kSliceUs;  // One step in each turn.
   stops.check->Begin();
   for (int turn = 0; turn < 10'000 && stops.LineWith("book 1: places: ").empty(); ++turn) {
     stops.check->Tick();
@@ -2029,7 +2000,7 @@ TEST(BookCheck, ReportsWhichEntryFailsAndReadsTheRest) {
   EXPECT_EQ(fixture.check->Totals().failedEntries, 1u);
   const std::string line = fixture.LineWith("book 1: FAILED. ");
   EXPECT_NE(line.find("1 of 5 entries, "), std::string::npos) << line;
-  // Which of the two it is depends on what the changed bit did to the stream.
+  // The changed bit decides which of the two errors the entry has.
   EXPECT_TRUE(line.ends_with(" First to fail: entry 3, bad checksum") ||
               line.ends_with(" First to fail: entry 3, damaged"))
       << line;
@@ -2045,7 +2016,7 @@ TEST(BookCheck, ReportsAZipDirectoryThatStopsPartWay) {
   builder.Add("second.txt", Prose(100));
   builder.Add("third.txt", Prose(100));
   Bytes file = builder.Finish();
-  // The third record no longer begins as a record does.
+  // The third record of the directory does not begin with a record's signature.
   file.at(builder.At(2).record) ^= 0xFFU;
   fixture.storage.Put("/books/broken-directory.epub", file);
 
@@ -2060,7 +2031,7 @@ TEST(BookCheck, ReportsAZipDirectoryThatStopsPartWay) {
 }
 
 TEST(BookCheck, ReportsStorageThatFails) {
-  // No directory can be listed.
+  // Storage cannot list any directory.
   CheckFixture unlistable;
   unlistable.storage.Put("/books/a.epub", Book().file);
   unlistable.storage.failListing = true;
@@ -2070,7 +2041,7 @@ TEST(BookCheck, ReportsStorageThatFails) {
   EXPECT_NE(unlistable.AllLines().find("book check: FAILED. The check cannot list /books: failed"), std::string::npos)
       << unlistable.AllLines();
 
-  // A listing that stops after one thing.
+  // The listing fails after one entry.
   CheckFixture stops;
   stops.storage.Put("/books/a.epub", Book().file);
   stops.storage.Put("/books/b.epub", Book().file);
@@ -2084,7 +2055,7 @@ TEST(BookCheck, ReportsStorageThatFails) {
   EXPECT_EQ(stops.storage.ListedCount(), 0);
   EXPECT_EQ(stops.storage.OpenCount(), 0);
 
-  // Reads that fail: the book cannot be read, and the check reports that.
+  // Every read fails.
   CheckFixture unreadable;
   unreadable.storage.Put("/books/a.epub", Book().file);
   unreadable.storage.failReads = true;
@@ -2094,7 +2065,7 @@ TEST(BookCheck, ReportsStorageThatFails) {
   EXPECT_NE(unreadable.AllLines().find("book 1: FAILED. The check cannot read it: storage failed"), std::string::npos)
       << unreadable.AllLines();
 
-  // No card at all.
+  // There is no card.
   CheckFixture absent;
   absent.storage.present = false;
   EXPECT_EQ(absent.storage.Start(), StorageStatus::kAbsent);
@@ -2113,8 +2084,8 @@ TEST(BookCheck, CanBeRunAgainAndResetsItsCounts) {
   ASSERT_EQ(fixture.check->CurrentState(), State::kPassed);
   const BookCheck::Figures first = fixture.check->Totals();
 
-  // Beginning it again while it runs does not start it over. (The test makes
-  // the clock advance fast enough that a turn is only a few steps.)
+  // Begin() does not restart an active run. Each read of the clock advances it
+  // far enough that a turn has only a few steps.
   fixture.clock.step = 2'000;
   fixture.check->Begin();
   for (int turn = 0; turn < 3; ++turn) {
@@ -2135,7 +2106,7 @@ TEST(BookCheck, CanBeRunAgainAndResetsItsCounts) {
   EXPECT_EQ(fixture.check->Totals().packagesNotRead, 1u);
   EXPECT_EQ(fixture.check->Totals().packageReads, first.packageReads);
 
-  // The same with a book that has a table of contents.
+  // The same for a book that has a table of contents.
   CheckFixture real;
   real.storage.Put("/books/a.epub", RealBook().file);
   real.check->Begin();
@@ -2153,7 +2124,7 @@ TEST(BookCheck, CanBeRunAgainAndResetsItsCounts) {
 TEST(BookCheck, ClosesItsFilesAndDirectoriesWhenDestroyedPartWay) {
   CheckFixture fixture;
   fixture.storage.Put("/books/a.epub", Book().file);
-  fixture.clock.step = 5'000;  // A step or two per turn.
+  fixture.clock.step = 5'000;  // A step or two in each turn.
   fixture.check->Begin();
   for (int turn = 0; turn < 4; ++turn) {
     fixture.check->Tick();

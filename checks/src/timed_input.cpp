@@ -15,7 +15,8 @@ bool TimedInput::Arm(std::uint64_t now, std::span<const Step> steps) noexcept {
   start_ = now;
   taken_ = 0;
   ready_.store(0);
-  // Publish the complete script. Only the timer touches it until disarmed.
+  // This store gives the whole script to the timer task. Until that task clears
+  // armed_, the application must not change the script.
   armed_.store(true);
   return true;
 }
@@ -30,7 +31,8 @@ bool TimedInput::Sample(std::uint64_t now) noexcept {
     const Step& step = steps_[at];
     const auto late = static_cast<std::uint32_t>(now - start_ - step.afterUs);
     lateUs_.store(std::max(lateUs_.load(), late));
-    // Never backdate a press if the timer itself ran late.
+    // The event has the time of this call and not the time when it was due, so
+    // a late timer does not count as a slow application.
     events_[at] = {.timeUs = now, .button = step.button, .kind = step.kind};
     ++at;
   }

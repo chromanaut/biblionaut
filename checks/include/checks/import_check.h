@@ -29,107 +29,49 @@ class LogLine;
 
 namespace bn::checks {
 
-// Imports the books on a device's card, to find out on the device what
-// importing costs there and whether it produces what the desktop's
-// importing does. The check builds a bundle (epub/bundle.h) for every EPUB
-// under /books, in a folder of the card, and imports every chapter of it
-// (epub/chapter_import.h). It is the only check that writes books' worth
-// of data to the card.
+// Imports every book on the card, to show what an import costs on a device, and
+// whether the device produces the same bundles as the desktop.
+// docs/import-check.md describes the check, its output, and how to compare it
+// with `bn-bundle`.
 //
-// The check finds the books as the book check finds them
-// (checks/book_walk.h). For each book, the check:
+// The check writes one bundle for each EPUB to a folder on the card, and
+// replaces a bundle that is already there. If the folder is the book viewer's,
+// the viewer can open the bundles. If a book fails, the check removes what it
+// wrote of the book's bundle.
 //
-//   1. opens the file as a reader would open it, and reads its package
-//      (epub/package.h);
-//   2. builds its bundle (epub/book_bundle.h): the book's strings, its
-//      spine, its pictures and its table of contents, in a file named for
-//      the book, in the folder the check was given. It rebuilds from
-//      scratch a bundle of that name that is already there;
-//   3. opens the bundle for adding, and imports and commits each document
-//      of the spine, in order;
-//   4. closes the bundle, opens it again as code that only reads it would,
-//      and reads it back: its tables against their checksums, every
-//      chapter's record, and then every byte of it after its header page;
-//   5. gathers the characters its chapters use from their pages of
-//      characters (epub/segment.h), and where the device has a fonts image,
-//      compares them with the image (layout/font_coverage.h).
+// Each Tick() runs steps for about kSliceUs, or until the check has logged a
+// line about a book or waits for the import worker. A step is one call into the
+// code under test, or a small piece of the check's own work. A Tick() can
+// overrun by the length of its last step.
 //
-// A bundle's name is the one the book viewer gives the bundle of the book's
-// EPUB (books/card_paths.h, BundleName()), so that with the reader's bundle
-// folder as its folder, the check makes the bundles the viewer opens:
-// /books/a.epub's bundle is a~xxxxxxxx.bundle.
-//
-// For each book, the check logs what `bn-bundle figures` prints for a
-// bundle that `bn-bundle make` and `bn-bundle import` build on a computer,
-// so that the two can be compared. That is: how many documents, pictures
-// and entries of the contents the book has; for each chapter, its state,
-// its blocks and characters, the bytes of its segment, how many things
-// were left out, and the checksum of its directory; two checksums, one of
-// the chapters' records as they are in the file and one of all the
-// bundle's bytes after its header page; and the characters its chapters
-// use, and how many of those that a page draws no face of the device's
-// fonts image has, as `bn-bundle figures --fonts` reports them for the
-// same image. (The header page records when the EPUB was last written,
-// which a card and a computer do not report alike, and what built the
-// bundle.) The check passes the parser, the package reader and the table of
-// a book's rules the memory that the device's budget allots them
-// (epub/memory_budget.h), as `bn-bundle` does when BN_DEVICE names the
-// device, so that a document refused for lack of memory is refused in
-// both.
-//
-// The check also logs what only a device can measure: how long each part
-// took, and how much of that the card spent reading, writing and syncing;
-// the chapter that took longest; the longest step of the importer; and how
-// much of the parser's memory, of the table of rules and of the package
-// reader's memory the book used.
-//
-// A document that is cut short or refused is a property of the book, as it
-// is in `bn-bundle import`, and not a failure of the check. A book fails if
-// the check cannot open it, build its bundle, commit a chapter, or read
-// the bundle back as it was written. A book that fails leaves no bundle
-// behind.
-//
-// The check works for about kSliceUs each Tick() and then returns to the
-// application, as the other checks do. A step is one call into the code
-// under test (a step of the package reader, of the bundler, of the
-// importer or of a commit; a read of the bundle; reading a chapter's
-// characters, or looking for a row of them in a face), or one line of what
-// the check found, after which the turn ends, so that the check does not
-// send the serial line more than it can hold.
-//
-// It imports with reader::BookImporter (books/book_importer.h), whose
-// steps are the check's steps, and reads each bundle back through the
-// importer. It gathers a book's characters in the importer's memory for a
-// chapter's characters, which is idle at that point.
-//
-// Used by one task. It is about 44 KB on a device, the importer and 4 KB
-// more: too big for a stack. The importer allocates the memory that its
-// budget allots beside itself (docs/import-check.md).
+// Used by one task. The object is too big for a stack, so allocate it on the
+// heap. Its importer allocates more memory in the constructor. Call Begin()
+// only if HasMemory() returns true.
 class ImportCheck final : public reader::DeviceCheck {
  public:
   enum class State : std::uint8_t {
     kIdle,  // Never run.
     kRunning,
-    kPassed,  // Every book found was imported and its bundle read back as written, and there was at least one.
+    kPassed,  // The card has a book, and the check imported every book and read its bundle back as written.
     kFailed,
   };
 
-  // Where the check builds the bundles, unless it is given another folder,
-  // and the longest name that a given folder may have.
+  // The default folder for the bundles, and the longest name that another
+  // folder may have.
   static constexpr std::string_view kFolder = "/imported";
   static constexpr std::size_t kMostFolder = 64;
   // How long one Tick() works before it returns.
   static constexpr std::uint64_t kSliceUs = 20'000;
-  // How many chapters' records the check reads back in one step, and how
-  // much of the bundle.
+  // How many chapters' records, and how many bytes of the bundle, the check
+  // reads back in one step.
   static constexpr std::size_t kRecordsPerStep = 16;
   static constexpr std::size_t kReadBackBytes = epub::kBundlePageBytes;
-  // The maker that a bundle built here records.
+  // The name that a bundle from this check records as its maker.
   static constexpr std::string_view kMadeBy = "import check";
 
-  // What a part of the work cost: the total time it took, and the card's
-  // share of that, reading (and opening, and anything else that is not
-  // writing), writing and syncing.
+  // The cost of a part of the work. `us` is the whole time, and the other times
+  // are the card's share of it. Reading includes opening files and everything
+  // else that is not writing or syncing.
   struct Cost {
     std::uint64_t us = 0;
     std::uint32_t reads = 0;
@@ -142,38 +84,37 @@ class ImportCheck final : public reader::DeviceCheck {
     std::uint64_t syncUs = 0;
   };
 
-  // The figures for a book, or for all of them together (the checksums
-  // are of the last book only).
+  // The figures of one book, or the totals of all books that did not fail. The
+  // totals have no checksums.
   struct Figures {
-    // As the bundle's header page records them.
+    // From the first page of the bundle.
     std::uint32_t documents = 0;
     std::uint32_t pictures = 0;
     std::uint32_t contents = 0;
     std::uint16_t amiss = 0;
     std::uint32_t packageChecksum = 0;
     std::uint32_t directoryChecksum = 0;
-    // The chapters, counted by state (epub::ChapterState is the index into
-    // this), and what the imported ones hold.
+    // The chapters in each state, by epub::ChapterState, and the contents of
+    // the imported chapters.
     std::array<std::uint32_t, epub::kChapterStates> states{};
     std::uint64_t blocks = 0;
     std::uint64_t characters = 0;
     std::uint64_t leftOut = 0;
     std::uint64_t dropped = 0;  // Blocks that begin with a drop cap.
     std::uint64_t segmentBytes = 0;
-    std::uint64_t steps = 0;  // Of the importer.
-    // Pictures the chapters wrote: all of them, those that are not among
-    // the book's pictures, and those that stand by themselves.
+    std::uint64_t steps = 0;  // The importer's steps.
+    // The pictures that the chapters show: all of them, those that the book
+    // does not have, and those that are not in a line of text.
     std::uint64_t picturesWritten = 0;
     std::uint64_t picturesUnknown = 0;
     std::uint64_t picturesAlone = 0;
-    std::uint64_t picturesSized = 0;  // Of those in the chapters' directories, those with a size.
-    // The bundle, once it is complete: its length, the checksum of its
-    // chapters' records, and the checksum of all of it after its header
-    // page.
+    std::uint64_t picturesSized = 0;  // Pictures in the chapters' directories whose size the importer read.
+    // The length of the finished bundle, the checksum of its chapters' records,
+    // and the checksum of everything after its first page.
     std::uint64_t bundleBytes = 0;
     std::uint32_t recordsChecksum = 0;
     std::uint32_t bundleChecksum = 0;
-    // What each part cost.
+    // The cost of each part.
     Cost open;
     Cost make;
     Cost import;
@@ -182,27 +123,27 @@ class ImportCheck final : public reader::DeviceCheck {
     std::uint64_t longestChapterUs = 0;
     std::uint32_t longestChapter = 0;
     std::uint64_t longestStepUs = 0;
-    // The most memory the parser used for a document, and the memory that
-    // the table of rules, the names of the sheets and the package reader
-    // used.
+    // The most memory, in bytes, that the parser used for one document, and
+    // that the table of style rules used.
     std::uint32_t parserBytes = 0;
     std::uint32_t rulesBytes = 0;
-    // Rules that a chapter can use and the table had no room for, and the
-    // chapters for which the importer kept only the rules that they can use,
-    // because the table had no room for all of the book's.
+    // Rules that a chapter can use but that did not fit in the table.
     std::uint32_t rulesLeftOut = 0;
+    // Chapters for which the importer kept only the rules that they can use,
+    // because the table had no room for all of the book's rules.
     std::uint32_t rulesChosen = 0;
+    // The most memory, in bytes, that the names of the style sheets used, and
+    // that the package reader used.
     std::uint32_t namesBytes = 0;
     std::uint32_t packageBytes = 0;
   };
 
-  // `folder` is where the check builds the bundles; the check uses kFolder
-  // if `folder` is empty or longer than kMostFolder. `budget` is the memory
-  // the check passes to the XML parser, the package reader and the table of a
-  // book's rules: the device's budget. `fonts` is the device's fonts image,
-  // which may be null or empty; the check then logs a book's characters
-  // without what a face lacks. The caller owns the image, which outlives
-  // the check.
+  // `folder` is the folder for the bundles. The check uses kFolder if `folder`
+  // is empty or longer than kMostFolder. `budget` is the device's memory budget
+  // for the XML parser, the package reader, and the table of rules. `fonts` is
+  // the device's fonts image. If it is null or empty, the check does not
+  // compare a book's characters with a font. `storage`, `clock`, `stream`, and
+  // the fonts image must outlast the check.
   ImportCheck(core::Storage& storage, core::Clock& clock, core::TraceStream& stream, std::string_view folder = kFolder,
               const epub::MemoryBudget& budget = epub::kBudgetWithoutPsram, core::ByteMap* fonts = nullptr) noexcept;
 
@@ -210,38 +151,36 @@ class ImportCheck final : public reader::DeviceCheck {
   ImportCheck& operator=(const ImportCheck&) = delete;
   ~ImportCheck() override = default;
 
-  // Whether the check has the memory that its importer allocates from the
-  // heap besides itself, in blocks of at most 32 KB without PSRAM. Without
-  // that memory, the check must not run.
+  // Returns whether the importer could allocate its memory.
   bool HasMemory() const noexcept { return importer_.HasMemory(); }
 #ifdef BN_IMPORT_JOBS
   void UseJobs(core::JobExecutor& jobs) noexcept { importer_.UseJobs(jobs); }
 #endif
 
-  // Starts a run from the beginning, unless one is under way.
+  // Starts a run, unless one is active.
   void Begin() noexcept override;
 
-  // Does the next pieces of a run, if one is under way.
+  // Does the next steps of the run, if one is active.
   void Tick() noexcept override;
 
   bool Working() const noexcept override { return state_ == State::kRunning; }
-  // False after a turn that ended early for the serial line, so that the
-  // loop's pause gives the line time to send what the check logged.
+  // Returns false after a turn that ended because the check logged a line. The
+  // loop then pauses, which gives the serial line time to send it.
   bool WorkWaiting() const noexcept override { return Working() && !yield_ && !importer_.JobWillWake(); }
 
   State CurrentState() const noexcept { return state_; }
 
-  // For the last run, or for the run under way so far: how many books the
-  // check found, and how many of them failed;
+  // The number of books and the number of failures, for the current run or the
+  // last one. A run that fails for another reason, such as a card with no book,
+  // also adds a failure.
   std::uint32_t Books() const noexcept { return books_; }
   std::uint32_t FailedBooks() const noexcept { return failedBooks_; }
-  // the figures for the book it finished last, or the current one; and for
-  // all the books that did not fail, together.
+  // The figures of the current book, or of the last one.
   const Figures& LastBook() const noexcept { return book_; }
   const Figures& Totals() const noexcept { return totals_; }
-  // Where the check builds the bundles.
+  // The folder for the bundles.
   std::string_view Folder() const noexcept { return {folder_.data(), folderLength_}; }
-  // How long the longest step took, and what it was doing.
+  // The duration of the longest step, and what that step did.
   std::uint64_t LongestStepUs() const noexcept { return longestStepUs_; }
   const char* LongestStepName() const noexcept;
 
@@ -291,27 +230,27 @@ class ImportCheck final : public reader::DeviceCheck {
   void LookInFonts() noexcept;
   void SayBook() noexcept;
 
-  // The part of the book's cost that a step counts toward, or null.
+  // Returns the part of the book's cost to which `step` counts, or null.
   Cost* CostOf(Step step) noexcept;
-  // Puts the path of the current book's bundle into bundlePath_. Returns
-  // false if it would be longer than a path may be.
+  // Writes the path of the current book's bundle to bundlePath_. Returns false
+  // if the path would be too long.
   bool NameBundle() noexcept;
-  // When the importer has failed: the current book cannot be imported.
+  // Ends the current book because the importer failed.
   void FailImporting() noexcept;
-  // Records the figures for the chapter that was just imported.
+  // Records the figures of the chapter that the importer has just imported.
   void TakeChapter() noexcept;
-  // Records how much of the table of rules and of the sheets' names is in use,
+  // Records how much memory the table of rules and the names of the sheets use,
   // if it is the most so far.
   void TakeMostOfTheRules() noexcept;
-  // Puts line `index` of the current book's figures into `line`. Returns
-  // false if there is no such line.
+  // Writes line `index` of the current book's figures to `line`. Returns false
+  // if there is no such line.
   bool BookLine(std::size_t index, core::LogLine& line) const noexcept;
-  // Moves to the step that looks for the next book.
+  // Moves to the step that the walk does next.
   void LookForBook() noexcept;
-  // When the current book cannot be imported: logs that, removes whatever
-  // the check has written of its bundle, and moves on to the next.
+  // Ends the current book with a failure: logs the reason, removes what
+  // the check wrote of the book's bundle, and moves to the next book.
   void FailBook(std::string_view why, std::string_view status) noexcept;
-  // When the run cannot continue at all.
+  // Ends the run with a failure.
   void Fail(std::string_view why, std::string_view status) noexcept;
   void EndBook() noexcept;
   void CloseBook() noexcept;
@@ -328,14 +267,14 @@ class ImportCheck final : public reader::DeviceCheck {
 
   State state_ = State::kIdle;
   Step step_ = Step::kNone;
-  std::size_t count_ = 0;  // Pieces done within the step.
-  bool yield_ = false;     // The turn ends after the current step.
+  std::size_t count_ = 0;  // The pieces of the current step that are done.
+  bool yield_ = false;     // Whether the turn ends after the current step.
   std::uint64_t longestStepUs_ = 0;
   Step longestStep_ = Step::kNone;
   std::uint32_t beganTrace_ = 0;
   std::uint32_t bookBeganTrace_ = 0;
 
-  // Finds the books, through the meter.
+  // Finds the books. It reads storage through the meter.
   BookWalk walk_{meter_, stream_, "import check"};
   std::array<char, core::Storage::kMaxPath> bundlePath_{};
   std::size_t bundlePathLength_ = 0;
@@ -344,15 +283,13 @@ class ImportCheck final : public reader::DeviceCheck {
   std::uint32_t failedBooks_ = 0;
   Figures totals_;
   Figures book_;
-  // For the current book: whether its bundle's file has been created, how
-  // many of its pictures are in the book, and how many passes through its
-  // directory the bundler made to find them.
+  // Whether the check has created the file of the current book's bundle.
   bool bundleMade_ = false;
+  // How many of the current book's pictures the EPUB contains, and how many
+  // passes through the ZIP directory the bundler made to find them.
   std::uint32_t picturesPresent_ = 0;
   std::uint32_t passes_ = 0;
-  // The current chapter: its number, what it has cost, and, from what the
-  // importer produced for it, its blocks that begin with a drop cap and its
-  // pictures.
+  // The current chapter: its number, its cost, its drop caps, and its pictures.
   std::uint32_t chapter_ = 0;
   Cost chapterCost_;
   std::uint32_t chapterDropped_ = 0;
@@ -360,28 +297,25 @@ class ImportCheck final : public reader::DeviceCheck {
   std::uint32_t chapterPicturesUnknown_ = 0;
   std::uint32_t chapterPicturesAlone_ = 0;
   std::uint32_t chapterPicturesSized_ = 0;
-  // The checksum of the records as the check committed them, to compare
-  // with the checksum of the records it reads back.
+  // The checksum of the records that the check committed, to compare with the
+  // records that it reads back.
   std::uint32_t committedChecksum_ = 0;
-  // Reading back: which table, which record, and where in the file.
+  // The position in reading the bundle back: the table, and the offset in the
+  // file.
   std::size_t table_ = 0;
   std::uint32_t readBackAt_ = 0;
-  // The characters the book's chapters use: which chapter's characters the
-  // check is reading, and how far it has got; the totals, and what the
-  // check found of them in the fonts image.
+  // The position in reading the chapters' characters, and the result.
   enum class Characters : std::uint8_t { kRecord, kOpen, kRead };
   std::size_t charactersChapter_ = 0;
   Characters charactersStage_ = Characters::kRecord;
   layout::CharactersFound found_;
 
-  // What imports the books, through the meter, and opens each bundle again
-  // so that the check can read it back.
+  // The importer uses storage through the meter. The check also reads each
+  // bundle back through it.
   reader::BookImporter importer_;
-  // The device's fonts image, if it has one that opens; the book's
-  // characters, in the importer's memory for a chapter's characters; the
-  // SegmentReader that reads them from a chapter's segment (in the
-  // importer's spare page); and the FontCoverage that looks for them in the
-  // image.
+  // For the characters of a book. `characters_` uses the importer's memory for
+  // the characters of a chapter, and `segment_` uses the importer's spare page.
+  // Both are free while a bundle is open for reading.
   core::ByteMap* fontMap_ = nullptr;
   draw::FontImage fonts_;
   bool hasFonts_ = false;

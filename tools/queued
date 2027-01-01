@@ -417,6 +417,29 @@ def take_what_is_free(folder: Path, name: str, lock: int, most: int) -> list[int
     return mine
 
 
+def runs_long(going: list[tuple[str, Path]]) -> bool:
+    """Returns whether any of the commands from running() is not short."""
+    return any(not is_brief(line) for line, _ in going)
+
+
+def take_beside_a_long_command(folder: Path, name: str, lock: int, most: int) -> list[int] | None:
+    """Takes a turn for a short command ahead of the commands that wait for a
+    long one. Otherwise the same as take_what_is_free(), but also returns None
+    if the long command has ended.
+
+    The long command can end after the caller saw it, and before this function
+    takes the processors. The short command would then hold processors that the
+    first waiting command can use. So check again after taking them, and give
+    them back if no long command is running."""
+    mine = take_what_is_free(folder, name, lock, most)
+    if mine is None or runs_long(running(folder, name)):
+        return mine
+    for descriptor in mine:
+        os.close(descriptor)
+    fcntl.flock(lock, fcntl.LOCK_UN)
+    return None
+
+
 def processor_ticks() -> list[int] | None:
     """Returns how long the machine's processors have been busy and idle since
     the machine started, in ticks, summed over all processors. The idle ticks
@@ -504,11 +527,11 @@ def take_turn(folder: Path, name: str, command: list[str], cores: int | None, sa
             if mine is not None:
                 break
             going_now = running(folder, name)
-            if brief and any(not is_brief(line) for line, _ in going_now):
+            if brief and runs_long(going_now):
                 # The commands ahead are waiting for a long command. This short
                 # command will probably end before they can start, so it starts
                 # now, with the processors that are free.
-                mine = take_what_is_free(folder, name, lock, cores or machine_cores(name))
+                mine = take_beside_a_long_command(folder, name, lock, cores or machine_cores(name))
                 if mine is not None:
                     cores = len(mine)
                     break

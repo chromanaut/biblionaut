@@ -166,7 +166,7 @@ TEST(BookViewer, TellsTheLibraryWhichPartOfTheBookThePageShownIsIn) {
     fixture.Start();
     fixture.Settle();
     const auto part = [&fixture] {
-      EXPECT_TRUE(fixture.Choose({"Books"}, true)) << fixture.AllLines();
+      EXPECT_TRUE(fixture.Choose({"Library"}, true)) << fixture.AllLines();
       if (fixture.switcher->Library() == nullptr) {
         return std::string("no library");
       }
@@ -219,7 +219,7 @@ TEST(BookViewer, HasNoContentsInTheMenuOfABookWithoutThem) {
   fixture.Settle();
   EXPECT_FALSE(fixture.Choose({"Contents"}, true));
   EXPECT_TRUE(fixture.viewer->MenuOpen());
-  EXPECT_EQ(fixture.viewer->ShownMenuCount(), 5U);
+  EXPECT_EQ(fixture.viewer->ShownMenuCount(), 3U);
 }
 
 TEST(BookViewer, GoesToAnEntryOfTheContentsAtATap) {

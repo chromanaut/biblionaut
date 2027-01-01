@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "app/device_check.h"
+#include "app/screen_switcher.h"
 #include "app/viewers.h"
 #include "app_fixture.h"
 #include "books/trace_ids.h"
@@ -28,6 +29,7 @@
 #include "hw/plane_panel.h"
 #include "hw/trace_ids.h"
 #include "input_fakes.h"
+#include "library/settings_screen.h"
 #include "light_fakes.h"
 #include "memory_fakes.h"
 #include "power_fakes.h"
@@ -38,6 +40,7 @@
 #include "trace_fakes.h"
 #include "trials/controls_viewer.h"
 #include "trials/drawing_viewer.h"
+#include "ui/control_menu.h"
 #include "ui/screen.h"
 #include "ui/trace_ids.h"
 
@@ -442,6 +445,7 @@ TEST(App, DrawsWithTheFontsImageInPlaceOfTheTestPattern) {
     face.glyphs[letter] = bn::test::Block(40, 8, 10, 2);
   }
   face.glyphs[' '] = bn::test::Blank(20);
+  face.glyphs[0x2039] = bn::test::Block(40, 8, 10, 2);  // The arrow of Back.
   const std::vector<std::uint8_t> image = bn::test::FontImageBytes({face});
   AppFixture fixture;
   fixture.fonts = bn::core::MemoryByteMap(image);
@@ -772,19 +776,34 @@ TEST(App, PassesTheDeviceProbeToTheBookViewerForProfiling) {
   }
 }
 
-TEST(App, NamesTheDeviceInTheBookViewersAboutListAndKeepsItsSerialNumberOutOfTheStream) {
+TEST(App, NamesTheDeviceInTheSettingsAboutListAndKeepsItsSerialNumberOutOfTheStream) {
   const auto image = bn::test::FontImageBytes({bn::test::EmptyFace(0, 0, 20)});
   AppFixture fixture;
   fixture.fonts = bn::core::MemoryByteMap(image);
   fixture.display.present = true;
   fixture.display.Resize({.width = 240, .height = 400});
-  const bn::reader::BookViewer* const viewer = bn::reader::ViewBook(fixture.app);
-  ASSERT_NE(viewer, nullptr);
+  const bn::reader::ScreenSwitcher* const switcher = bn::reader::ViewBookSwitcher(fixture.app, false, {}, {}, true, {});
+  ASSERT_NE(switcher, nullptr);
   fixture.app.Start();
-  const bn::ui::MenuSource& lists = viewer->TheMenu().Source();
-  EXPECT_EQ(lists.MenuTextAt(bn::reader::BookMenu::kAbout, 2).second, AppFixture::kDeviceName);
-  EXPECT_EQ(lists.MenuTextAt(bn::reader::BookMenu::kAbout, 3).second, AppFixture::kSerialNumber);
-  EXPECT_EQ(lists.MenuTextAt(bn::reader::BookMenu::kAbout, 4).second, "20 pixels");
+  // The card has no books, so the application starts in the library. Settings is
+  // the tab at its right, and About the row under Sleep screen.
+  const auto settle = [&fixture] {
+    for (int turn = 0; turn < 200; ++turn) {
+      fixture.display.busy = false;
+      fixture.RunFor(1000, 1000);
+    }
+  };
+  settle();
+  for (const auto button : {bn::core::Button::kRight, bn::core::Button::kDown, bn::core::Button::kConfirm}) {
+    fixture.input.events.push_back({.button = button, .kind = bn::core::InputEventKind::kPress});
+    settle();
+  }
+  ASSERT_NE(switcher->Settings(), nullptr);
+  const bn::ui::ControlMenu& about = switcher->Settings()->Menu();
+  ASSERT_EQ(about.Title(), "About");
+  EXPECT_EQ(about.TextAt(2).second, AppFixture::kDeviceName);
+  EXPECT_EQ(about.TextAt(3).second, AppFixture::kSerialNumber);
+  EXPECT_EQ(about.TextAt(4).second, "20 pixels");
   const std::string sent(fixture.sink.received.begin(), fixture.sink.received.end());
   EXPECT_FALSE(sent.empty());
   EXPECT_FALSE(sent.contains(AppFixture::kSerialNumber));

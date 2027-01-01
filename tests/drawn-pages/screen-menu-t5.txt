@@ -1,0 +1,28 @@
+screen menu --device t5 --margin 8 --size 30 --justify ragged
+image screen-menu-t5.png: 540x960, t5, margin 8, 4 levels: glyphs 133, checksum cfbd91a1
+text 24 41 97 sans regular 26 |‹ Back
+text 234 41 306 sans bold 30 |Menu
+text 433 41 517 sans regular 26 |Library
+area 23 45 97 47 ink 3
+area 431 45 517 47 ink 3
+area 0 64 540 67 ink 3
+text 24 118 133 sans regular 26 |Contents
+text 510 118 517 sans regular 26 |›
+area 0 149 540 151 ink 1
+text 23 202 73 sans regular 26 |Text
+text 275 202 501 sans regular 26 |Serif, medium, left
+text 510 202 517 sans regular 26 |›
+area 0 233 540 235 ink 1
+text 24 286 177 sans regular 26 |Sleep screen
+text 295 286 501 sans regular 26 |The book's cover
+text 510 286 517 sans regular 26 |›
+area 0 317 540 319 ink 1
+text 25 370 84 sans regular 26 |Light
+text 473 370 501 sans regular 26 |40
+text 510 370 517 sans regular 26 |›
+area 0 401 540 403 ink 1
+text 23 454 183 sans regular 26 |Turn light oﬀ
+area 0 485 540 487 ink 1
+text 25 538 237 sans regular 26 |Reading statistics
+text 510 538 517 sans regular 26 |›
+area 0 569 540 571 ink 1

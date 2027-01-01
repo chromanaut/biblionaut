@@ -226,7 +226,7 @@ TEST(BookViewer, DrawsABlockPictureInItsLineAtItsSizeAndAlignedAsTheBlockSpecifi
   EXPECT_TRUE(fixture.Said("book: 3 pictures on the page, ready in ")) << fixture.AllLines();
   // The card has only this book. The viewer opens it again from the library.
   EXPECT_EQ(fixture.CardBooks().size(), 1U);
-  ASSERT_TRUE(fixture.Choose({"Books", "book"}));
+  ASSERT_TRUE(fixture.Choose({"Library", "book"}));
   EXPECT_EQ(fixture.LinesThatBegin("book: book.epub: ").size(), 2U) << fixture.AllLines();
 }
 

@@ -16,7 +16,7 @@ namespace bn::reader {
 
 namespace {
 
-enum EndRow : std::uint8_t { kBooksRow, kReturnRow };
+enum EndRow : std::uint8_t { kLibraryRow, kReturnRow };
 
 }  // namespace
 
@@ -48,15 +48,15 @@ std::string BookMenu::EndTitle() const {
 }
 
 ui::MenuText BookMenu::EndTextAt(std::size_t index) const {
-  if (index == kBooksRow) {
-    return {.label = "Books", .opens = true};
+  if (index == kLibraryRow) {
+    return {.label = "Library", .opens = true};
   }
   return {.label = endFromLastPage_ ? "Back to the last page" : "Back to where you were"};
 }
 
 ui::MenuAfter BookMenu::EndChoose(std::size_t index) {
-  if (index == kBooksRow) {
-    owner_.MenuBooks();
+  if (index == kLibraryRow) {
+    owner_.MenuLibrary();
   }
   return ui::MenuAfter::kClose;
 }

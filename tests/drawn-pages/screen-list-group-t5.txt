@@ -1,8 +1,9 @@
 screen list-group --device t5 --margin 8 --size 30
-image screen-list-group-t5.png: 540x960, t5, margin 8, 4 levels: glyphs 184, checksum d563348e
-text 24 41 418 sans bold 30 |Go on with the book t…
-text 461 41 517 sans regular 26 |Back
-area 458 45 517 47 ink 3
+image screen-list-group-t5.png: 540x960, t5, margin 8, 4 levels: glyphs 185, checksum 96f5ad09
+text 24 41 97 sans regular 26 |‹ Back
+text 133 41 365 sans bold 30 |Go on with t…
+text 408 41 517 sans regular 26 |12 books
+area 23 45 97 47 ink 3
 area 0 64 540 67 ink 3
 area 0 67 540 130 inverted
 text 22 102 374 sans bold 26 |A heading that is too…
@@ -40,7 +41,7 @@ area 0 877 540 879 ink 3
 text 24 930 142 sans regular 26 |‹ Previous
 text 237 930 304 sans regular 26 |2 of 7
 text 447 930 517 sans regular 26 |Next ›
-tap 270 0 540 67 back
+tap 0 0 270 67 back
 tap 0 132 540 216 item 7
 tap 0 216 540 300 item 8
 tap 0 300 540 384 item 9

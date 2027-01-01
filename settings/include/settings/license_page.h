@@ -16,7 +16,7 @@
 namespace bn::reader {
 
 // The license texts of the projects in the About list (settings/about.h), as
-// lists of a screen's menu (docs/book-menu.md, License texts).
+// lists of a screen's menu (docs/about.md, License texts).
 //
 // A screen with the About list gives this object a range of its list numbers,
 // and forwards to it each ui::MenuSource call about those lists and about the

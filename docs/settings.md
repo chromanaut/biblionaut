@@ -22,6 +22,7 @@ A menu changes a setting through `DeviceSettings` or the viewer, and never acces
 
 `reader::DeviceMenu` provides the rows and the lists for the sleep screen, the front light, the vibration, and the clock, and applies the reader's choices.
 The [book menu](book-menu.md#its-lists) and the [settings beside the library](screens.md#the-settings-beside-the-library) both use it, so they name and change these settings in the same way.
+Only the settings beside the library have the clock.
 
 A screen has a [menu with pages of controls](controls.md#a-menu-with-pages-of-controls), and connects it to `DeviceMenu`:
 
@@ -29,8 +30,8 @@ A screen has a [menu with pages of controls](controls.md#a-menu-with-pages-of-co
   The screen forwards each `ui::MenuSource` call about a list to `DeviceMenu` if `DeviceMenu::Has()` is true for that list.
   The list `kSettings` has a row for each setting that the device has.
   The screen can show `kSettings` as a list, or add its rows to another list.
-  Both menus show Date and time last, after About.
-- **[Date and time](book-menu.md#date-and-time).**
+  Date and time is the last row, so that a screen can put it elsewhere or leave it out (`DeviceMenu::HasClock()`).
+- **[Date and time](wall-clock.md#setting-the-clock).**
   The screen calls `Open()` when it opens the menu, and `Entered()` when the reader enters a list.
   `ClockMenu` then copies the clock's time, and the reader changes the copy.
   Only **Set clock** writes the time to the clock chip.

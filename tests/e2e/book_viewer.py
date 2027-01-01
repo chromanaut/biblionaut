@@ -593,10 +593,10 @@ def main() -> int:
         # The menu, opened on the page where the run with the presses above left
         # the book. The presses choose the smaller size (Text, then Size), which
         # lays out the page again around the place where it began. They then open
-        # Reading statistics, and choose the book again (Books), which opens it
-        # at that page.
+        # Reading statistics, and choose the book again in the library, which
+        # opens it at that page.
         menu_buttons = ["confirm", "down", "confirm", "down", "left", "back", "back",
-                        "confirm", "up", "up", "up", "confirm", "back", "down", "down", "confirm", "confirm"]
+                        "confirm", "up", "up", "confirm", "back", "down", "confirm", "confirm"]
         left_at = small["from"].split("+")
         reopened_small = tool_page("forward", bundle, 0, *left_at, size=SIZES[0])
         menu_wanted = [(down[1], SIZES[1]), (small, SIZES[0]), (reopened_small, SIZES[0])]
@@ -617,7 +617,7 @@ def main() -> int:
             expect(page["glyphs"] == ink_of(tool, faces, {0}, size)[1],
                    f"{page['line']} does not have the glyphs of its text at {size} px")
         shown_menus = [line for line in menu_lines if line.startswith("book: menu: ")]
-        expect(shown_menus[:2] == ["book: menu: Menu, 6 items, the mark on 1", "book: menu: Menu, 6 items, the mark on 2"]
+        expect(shown_menus[:2] == ["book: menu: Menu, 5 items, the mark on 1", "book: menu: Menu, 5 items, the mark on 2"]
                and [line.rsplit(", ", 1)[1] for line in shown_menus[2:5]] == ["the mark on 1", "the mark on 2",
                                                                               "the mark on 2"]
                and all(line.startswith("book: menu: Text: Serif, ") for line in shown_menus[2:5])
@@ -655,33 +655,36 @@ def main() -> int:
         expect(any(line.startswith("book: menu: Contents, ") and line.endswith(" items, the mark on 1")
                    for line in contents_lines), f"the viewer did not show the contents: {contents_lines}")
 
-        # On an X3, the presses change the month from January to February, set
-        # the clock, and open the month again. The simulated clock runs between
-        # the presses.
+        # On an X3, the presses go back from the page to the library and right to
+        # its settings. Up wraps to the last item, Date and time. They change the
+        # month from January to February, set the clock, and open the month
+        # again. The simulated clock runs between the presses.
         shutil.copytree(work / "card", work / "clock-card")
-        clock_buttons = ["confirm", "up", "confirm", "down", "confirm", "down", "confirm", "up", "up", "confirm",
+        clock_buttons = ["back", "right", "up", "confirm", "down", "confirm", "down", "confirm", "up", "up", "confirm",
                          "confirm", "down", "confirm"]
         for apart in (1500, 5000, 20000):
             presses = ",".join(f"{apart * (step + 1)}:{button}" for step, button in enumerate(clock_buttons))
             done = run_viewer(app, apart * (len(clock_buttons) + 1), work / "clock-card", image, BN_DEVICE="x3",
                               BN_CLOCK="2028-01-01 09:00:00", BN_SERIAL_OUT=work / "clock.bin", BN_INPUT=presses)
             expect(done.returncode == 0, f"the clock run exited with {done.returncode}: {done.stderr!r}")
-            clock_lines = log_lines(bn_trace, work / "clock.bin", "book: ")
+            clock_lines = log_lines(bn_trace, work / "clock.bin")
             if "book: clock set" in clock_lines:
                 after_set = clock_lines[clock_lines.index("book: clock set") + 1:]
-                if "book: menu: Month, 12 items, the mark on 2" in after_set:
+                if "settings: Month, the mark on 2" in after_set:
                     break
         else:
-            raise Failure(f"the X3 did not keep the month set through its menu: {clock_lines}")
+            raise Failure(f"the X3 did not keep the month set in its settings: {clock_lines}")
         expect(clock_lines.count("book: clock set") == 1, f"the X3 set the clock more than once: {clock_lines}")
 
         # On a T5, a touch on the right or in the middle turns to the next page,
         # and a touch on the left to the previous page. A swipe down opens the
-        # menu, and Back in the title bar closes it. This run uses a copy of the
-        # card, so that it does not change the saved place for the later runs.
+        # menu, Back in the title bar closes it, and Library in the title bar
+        # leaves the book. This run uses a copy of the card, so that it does not
+        # change the saved place for the later runs.
         shutil.copytree(work / "card", work / "touch-card")
         touches = [
-            "touch/900/500", "touch/100/500", "touch/500/500", "touch/100/500", "drag/500/30/500/400", "touch/990/20"
+            "touch/900/500", "touch/100/500", "touch/500/500", "touch/100/500", "drag/500/30/500/400", "touch/10/20",
+            "drag/500/30/500/400", "touch/990/20"
         ]
         touch_lines: list[str] = []
         for apart in (1500, 5000, 20000):
@@ -689,30 +692,34 @@ def main() -> int:
             done = run_viewer(app, apart * (len(touches) + 1), work / "touch-card", image, BN_DEVICE="t5",
                               BN_SERIAL_OUT=work / "touch.bin", BN_INPUT=presses)
             expect(done.returncode == 0, f"the run with touches exited with {done.returncode}: {done.stderr!r}")
-            touch_lines = log_lines(bn_trace, work / "touch.bin", "book: ")
+            touch_lines = log_lines(bn_trace, work / "touch.bin")
             touched = touches_said(touch_lines)
             # The viewer ignores a touch before the first page (below).
-            if len(touched) == len(touches) and touch_lines.count("book: the menu is closed") == 1:
+            in_library = [line for line in touch_lines if re.match(r"library: \d+ books?, the mark on ", line)]
+            if len(touched) == len(touches) and in_library:
                 break
         expect(touched == ["book: a touch at 900/500 on the page: next", "book: a touch at 100/500 on the page: previous",
                            "book: a touch at 500/500 on the page: next", "book: a touch at 100/500 on the page: previous",
-                           "book: a swipe down from 500/30 on the page: menu", "book: a touch at 990/20 in the menu: back"],
+                           "book: a swipe down from 500/30 on the page: menu", "book: a touch at 10/20 in the menu: back",
+                           "book: a swipe down from 500/30 on the page: menu",
+                           "book: a touch at 990/20 in the menu: library"],
                f"the touches on a T5 landed as {touched}")
         expect(any(line.startswith("book: menu: Menu, ") for line in touch_lines),
                f"a swipe down did not open the menu: {touch_lines}")
-        # The T5 adds Light, its toggle, Date and time, and Sleep to the six
-        # standard items.
-        expect(any(line.startswith("book: menu: Menu, 10 items, ") for line in touch_lines),
-               f"the T5 menu did not list Light, its toggle, Date and time and Sleep: {touch_lines}")
-        expect(touch_lines.count("book: the menu is closed") == 1,
-               f"a touch on Back did not close the menu: {touch_lines}")
+        # The T5 adds Light, its toggle, and Sleep to the X4's items, and has
+        # Library in the title bar instead of in a row.
+        expect(any(line.startswith("book: menu: Menu, 7 items, ") for line in touch_lines),
+               f"the T5 menu did not list Light, its toggle, and Sleep: {touch_lines}")
+        expect(touch_lines.count("book: the menu is closed") == 2,
+               f"touches on Back and on Library did not close the menu: {touch_lines}")
+        expect(len(in_library) >= 1, f"a touch on Library did not open the library: {touch_lines}")
 
         # A T5 on its battery, with the clock set. In the menu, Up wraps from
-        # the first item to the last, Date and time, and a second Up reaches
-        # Sleep. After the sleep, the viewer must show the same page.
+        # the first item to the last, Sleep. After the sleep, the viewer must
+        # show the same page.
         for apart in (1500, 5000, 20000):
             presses = (f"{apart}:touch/900/500,{2 * apart}:drag/500/30/500/400,"
-                       f"{3 * apart}:up,{3 * apart + 200}:up,{3 * apart + 400}:confirm,{4 * apart}:power:800")
+                       f"{3 * apart}:up,{3 * apart + 400}:confirm,{4 * apart}:power:800")
             done = run_viewer(app, 6 * apart, work / "touch-card", image, BN_DEVICE="t5", BN_ON_BATTERY=1,
                               BN_CLOCK="2028-01-01 09:00:00", BN_SERIAL_OUT=work / "menu-sleep.bin", BN_INPUT=presses)
             expect(done.returncode == 0, f"the T5 sleep run exited with {done.returncode}: {done.stderr!r}")
@@ -720,7 +727,7 @@ def main() -> int:
             asleep = [i for i, line in enumerate(lines) if line.startswith("book: asleep, the screen shows ")]
             if asleep and len(pages_said(lines[:asleep[0]])) >= 2 and pages_said(lines[asleep[0]:]):
                 break
-        expect(any(line.startswith("book: menu: Menu, 11 items, ") for line in lines),
+        expect(any(line.startswith("book: menu: Menu, 8 items, ") for line in lines),
                f"the T5 menu did not add Daily reading with a set clock: {lines}")
         expect(len(asleep) == 1 and lines.count("power: the reader chose Sleep") == 1,
                f"the T5 did not sleep from its menu: {lines}")

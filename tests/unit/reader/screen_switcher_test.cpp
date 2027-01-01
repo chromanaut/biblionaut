@@ -236,8 +236,9 @@ TEST(ScreenSwitcher, GivesTheBookViewerThePanelAndWhateverTheApplicationSendsThe
   EXPECT_EQ(fixture.display.Count(Op::kSleep), 1u);
 }
 
-TEST(ScreenSwitcher, BackFromBooksRestoresTheShownPageAndSavesItsPendingPlace) {
+TEST(ScreenSwitcher, BackFromTheLibraryRestoresTheShownPageAndSavesItsPendingPlace) {
   Fixture fixture;
+  fixture.buttonRow = true;
   fixture.drawAhead = true;
   fixture.Book("book", {LongChapter()});
   fixture.Start();
@@ -260,6 +261,7 @@ TEST(ScreenSwitcher, BackFromBooksRestoresTheShownPageAndSavesItsPendingPlace) {
 
 TEST(ScreenSwitcher, TheLibraryShowsHowMuchOfTheOpenBookThePageShownReaches) {
   Fixture fixture;
+  fixture.buttonRow = true;
   fixture.pageChrome = true;
   fixture.drawAhead = true;  // Makes the viewer also calculate the next page's share.
   fixture.Book("book", {Short(1), Short(1), Short(1), Short(1)});
@@ -301,7 +303,7 @@ TEST(ScreenSwitcher, TheLibraryOpensNoBookAgainWhoseEpubIsStillTheOneThatWasRead
     }
     fixture.Go(Button::kDown);
     fixture.storage.reads.clear();
-    ASSERT_TRUE(fixture.Choose({"Books"}, true));
+    ASSERT_TRUE(fixture.Choose({"Library"}, true));
     ASSERT_NE(fixture.switcher->Library(), nullptr);
   }
   const auto row = [&fixture](std::size_t at) {
@@ -331,7 +333,7 @@ TEST(ScreenSwitcher, TheLibraryShowsTheOpenBooksCoverAndGivesTheViewerItsPicture
     fixture.Settle();
     for (int visit = 0; visit < 4; ++visit) {
       SCOPED_TRACE(visit);
-      ASSERT_TRUE(fixture.Choose({"Books"}, true));
+      ASSERT_TRUE(fixture.Choose({"Library"}, true));
       fixture.Wait(LibraryScreen::kCoverPauseUs);
       const auto* library = fixture.switcher->Library();
       ASSERT_NE(library, nullptr);
@@ -367,10 +369,10 @@ TEST(ScreenSwitcher, TheLibraryShowsTheCoversOfOtherBooksAndGivesTheViewerItsPic
     fixture.Settle();
     // The library records the first book when the reader leaves it for the
     // second.
-    ASSERT_TRUE(fixture.Choose({"Books", "b"}));
+    ASSERT_TRUE(fixture.Choose({"Library", "b"}));
     for (int visit = 0; visit < 3; ++visit) {
       SCOPED_TRACE(visit);
-      ASSERT_TRUE(fixture.Choose({"Books"}, true));
+      ASSERT_TRUE(fixture.Choose({"Library"}, true));
       fixture.Wait(LibraryScreen::kCoverPauseUs);
       const auto* library = fixture.switcher->Library();
       ASSERT_NE(library, nullptr);
@@ -402,7 +404,7 @@ TEST(ScreenSwitcher, TheLibraryReadsTitlesAndMakesTheCoverInTheSameMemory) {
   fixture.storage.Put("/books/c.epub", bn::test::EpubNamed("The Third", "Its Author"));
   fixture.Start();
   fixture.Settle();
-  ASSERT_TRUE(fixture.Choose({"Books"}, true));
+  ASSERT_TRUE(fixture.Choose({"Library"}, true));
   ASSERT_NE(fixture.switcher->Library(), nullptr);
   const auto check = [&fixture](const std::string& title) {
     fixture.Wait(LibraryScreen::kCoverPauseUs);
@@ -426,7 +428,7 @@ TEST(ScreenSwitcher, TheLibraryReadsTitlesAndMakesTheCoverInTheSameMemory) {
                 [](const auto& entry) { return entry.first.starts_with(bn::reader::kPicturesFolder); });
   fixture.storage.Put("/books/b.epub", bn::test::PackagedEpub("Another Second", "Its Author", files));
   fixture.StartAgain();
-  ASSERT_TRUE(fixture.Choose({"Books"}, true));
+  ASSERT_TRUE(fixture.Choose({"Library"}, true));
   ASSERT_NE(fixture.switcher->Library(), nullptr);
   check("Another Second");
 }
@@ -436,6 +438,7 @@ TEST(ScreenSwitcher, TheLibraryShowsTheOpenBooksProgressAfterTheCardRejectedAWri
   // The row's title and author come from the bundle, whose file is open at that
   // time.
   Fixture fixture;
+  fixture.buttonRow = true;
   fixture.pageChrome = true;
   fixture.Book("book", {Short(1), Short(1), Short(1), Short(1)});
   fixture.Start();
@@ -458,6 +461,7 @@ TEST(ScreenSwitcher, TheLibraryShowsTheOpenBooksProgressAfterTheCardRejectedAWri
 
 TEST(ScreenSwitcher, QueuedChoiceGoesToTheLibraryAndSleepWaitsForItsRefresh) {
   Fixture fixture;
+  fixture.buttonRow = true;
   fixture.Book("a", {LongChapter()});
   fixture.Book("b", {LongChapter()});
   fixture.Start();
@@ -469,7 +473,7 @@ TEST(ScreenSwitcher, QueuedChoiceGoesToTheLibraryAndSleepWaitsForItsRefresh) {
   fixture.Press(Button::kConfirm);
   fixture.Settle();
   EXPECT_EQ(fixture.BookPlace(), 1U);
-  ASSERT_TRUE(fixture.Choose({"Books"}, true));
+  ASSERT_TRUE(fixture.Choose({"Library"}, true));
   ASSERT_NE(fixture.switcher->Library(), nullptr);
   fixture.Press(Button::kUp);
   fixture.TickUntilRefreshing();
@@ -528,7 +532,7 @@ TEST(ScreenSwitcher, OpensTheSavedBookAndPutsItFirstInTheLibrary) {
   EXPECT_EQ(fixture.switcher->Library(), nullptr);
   EXPECT_EQ(fixture.viewer->BookName(), "book 199.epub");
   EXPECT_EQ(fixture.Where(), place);
-  ASSERT_TRUE(fixture.Choose({"Books"}, true));
+  ASSERT_TRUE(fixture.Choose({"Library"}, true));
   ASSERT_NE(fixture.switcher->Library(), nullptr);
   EXPECT_EQ(fixture.switcher->Library()->List().Mark(), 0U);
   EXPECT_EQ(fixture.switcher->Library()->Books().NameAt(0), "book 199.epub");
@@ -547,7 +551,7 @@ void LoseCardInLibrary(Fixture& fixture) {
   fixture.Settle();
   fixture.Go(Button::kConfirm);
   fixture.Wait(BookViewer::kSaveAfterUs + 1000);
-  ASSERT_TRUE(fixture.Choose({"Books"}, true));
+  ASSERT_TRUE(fixture.Choose({"Library"}, true));
   ASSERT_NE(fixture.switcher->Library(), nullptr);
   fixture.storage.TakeOut();
   for (int turn = 0; turn < 25 && fixture.switcher->Library()->List().Source().MenuCount(0) != 0; ++turn) {
@@ -562,7 +566,7 @@ TEST(ScreenSwitcher, RetryAfterAListingFailsReadsTheReplacementCardsSettings) {
   replacement.Book("b", {LongChapter()});
   replacement.Start();
   replacement.Settle();
-  ASSERT_TRUE(replacement.Choose({"Books", "b"}));
+  ASSERT_TRUE(replacement.Choose({"Library", "b"}));
   ASSERT_TRUE(replacement.ChooseText("Size", "Small"));
   replacement.Wait(BookViewer::kSaveAfterUs + 1000);
   replacement.Stop();
@@ -650,7 +654,7 @@ TEST(ScreenSwitcher, GoesFromABookToTheLibraryItsSettingsAndBackToThePage) {
   fixture.Wait(BookViewer::kSaveAfterUs + 1000);
   const auto place = fixture.Where();
   const auto page = fixture.display.shownLevels;
-  ASSERT_TRUE(fixture.Choose({"Books"}, true));
+  ASSERT_TRUE(fixture.Choose({"Library"}, true));
   ASSERT_NE(fixture.switcher->Library(), nullptr);
   EXPECT_EQ(fixture.switcher->Settings(), nullptr);
   const std::size_t rows = fixture.LinesThatBegin("library: the open book's row is saved").size();
@@ -688,13 +692,13 @@ TEST(ScreenSwitcher, GoesFromABookToTheLibraryItsSettingsAndBackToThePage) {
   EXPECT_TRUE(fixture.Said("a band over the page")) << fixture.AllLines();
 }
 
-TEST(ScreenSwitcher, NamesTheDeviceInTheSettingsAsInTheBooksMenu) {
+TEST(ScreenSwitcher, NamesTheDeviceInTheSettingsAboutList) {
   Fixture fixture;
   fixture.Book("book", {LongChapter()});
   fixture.Start();
-  fixture.viewer->NameDevice("Xteink X4", "00:00:5E:00:53:01");
+  fixture.switcher->NameDevice("Xteink X4", "00:00:5E:00:53:01");
   fixture.Settle();
-  ASSERT_TRUE(fixture.Choose({"Books"}, true));
+  ASSERT_TRUE(fixture.Choose({"Library"}, true));
   fixture.Go(Button::kRight);
   ASSERT_NE(fixture.switcher->Settings(), nullptr);
   // Down moves past Sleep screen, the only setting of this device.
@@ -708,12 +712,55 @@ TEST(ScreenSwitcher, NamesTheDeviceInTheSettingsAsInTheBooksMenu) {
   EXPECT_EQ(menu.TextAt(4).label, "Fonts");
 }
 
+TEST(ScreenSwitcher, OpensTheLibraryAtBackOnAPageAndShowsThePageAgainAtBackThere) {
+  Fixture fixture;
+  fixture.Book("book", {LongChapter()});
+  fixture.Start();
+  fixture.Settle();
+  fixture.Go(Button::kDown);
+  const auto where = fixture.Where();
+  const std::vector<std::uint8_t> page = fixture.display.shown;
+  for (int times = 0; times < 2; ++times) {
+    fixture.Go(Button::kBack);
+    ASSERT_NE(fixture.switcher->Library(), nullptr);
+    EXPECT_NE(fixture.display.shown, page);
+    fixture.Go(Button::kBack);
+    ASSERT_EQ(fixture.switcher->Library(), nullptr);
+    EXPECT_EQ(fixture.Where(), where);
+    EXPECT_EQ(fixture.display.shown, page);
+  }
+  // The page takes presses again.
+  fixture.Go(Button::kDown);
+  EXPECT_NE(fixture.Where(), where);
+}
+
+TEST(ScreenSwitcher, StaysInTheBookAtMoreBacksThanTheMenuOrTheLibraryNeeds) {
+  Fixture fixture;
+  fixture.Book("book", {LongChapter()});
+  fixture.Start();
+  fixture.Settle();
+  // From the menu's top list, and then from the library.
+  ASSERT_TRUE(fixture.Choose({}, true));
+  fixture.Press(Button::kBack);
+  fixture.Press(Button::kBack);
+  fixture.Settle();
+  EXPECT_FALSE(fixture.viewer->MenuOpen());
+  EXPECT_EQ(fixture.switcher->Library(), nullptr);
+  fixture.Go(Button::kBack);
+  ASSERT_NE(fixture.switcher->Library(), nullptr);
+  fixture.Press(Button::kBack);
+  fixture.Press(Button::kBack);
+  fixture.Settle();
+  EXPECT_EQ(fixture.switcher->Library(), nullptr);
+  EXPECT_TRUE(fixture.viewer->HasPage());
+}
+
 TEST(ScreenSwitcher, HandsPressesFromTheLibraryToTheSettingsAndBack) {
   Fixture fixture;
   fixture.Book("book", {LongChapter()});
   fixture.Start();
   fixture.Settle();
-  ASSERT_TRUE(fixture.Choose({"Books"}, true));
+  ASSERT_TRUE(fixture.Choose({"Library"}, true));
   // Right opens the settings, Confirm opens the list of sleep screens, and Down
   // marks the second.
   fixture.Press(Button::kRight);
@@ -738,7 +785,7 @@ TEST(ScreenSwitcher, GoesFromTabToTabAtTapsWithoutTheMark) {
   fixture.Book("book", {LongChapter()});
   fixture.Start();
   fixture.Settle();
-  ASSERT_TRUE(fixture.Choose({"Books"}, true));
+  ASSERT_TRUE(fixture.Choose({"Library"}, true));
   fixture.TouchAt(fixture.viewer->PageWidth() / 2, 1);
   fixture.Settle();
   ASSERT_NE(fixture.switcher->Settings(), nullptr);
@@ -782,7 +829,7 @@ TEST(ScreenSwitcher, SavesASwitchOfTheLightWhenItSleepsInTheSettings) {
   fixture.Start();
   fixture.Settle();
   fixture.Wait(BookViewer::kSaveAfterUs + 1000);
-  ASSERT_TRUE(fixture.Choose({"Books"}, true));
+  ASSERT_TRUE(fixture.Choose({"Library"}, true));
   fixture.Go(Button::kRight);
   ASSERT_NE(fixture.switcher->Settings(), nullptr);
   Screen& screen = *fixture.switcher;
@@ -824,7 +871,7 @@ void LeaveABookForTheLibrary(Fixture& fixture, const std::string& part = "The Se
   ASSERT_EQ(fixture.viewer->BookName(), "b.epub");
   fixture.Go(Button::kDown);
   fixture.Wait(BookViewer::kSaveAfterUs + 1000);
-  ASSERT_TRUE(fixture.Choose({"Books"}, true));
+  ASSERT_TRUE(fixture.Choose({"Library"}, true));
   ASSERT_NE(fixture.switcher->Library(), nullptr);
   fixture.Wait(LibraryScreen::kCoverPauseUs);
 }
@@ -940,13 +987,7 @@ TEST(ScreenSwitcher, WakesWithTheSameRowWhereItSleepsAsTheLibraryOpens) {
     fixture.Go(Button::kDown);
     fixture.Wait(BookViewer::kSaveAfterUs + 1000);
     ASSERT_TRUE(fixture.Choose({}, true));
-    for (std::size_t tries = 0; tries < fixture.viewer->ShownMenuCount(); ++tries) {
-      if (fixture.viewer->ShownMenuLabel(fixture.viewer->ShownMenuMark()) == "Books") {
-        break;
-      }
-      fixture.Go(Button::kDown);
-    }
-    fixture.Press(Button::kConfirm);
+    fixture.TouchLibrary();
     for (int turn = 0; turn < 1000 && fixture.switcher->Library() == nullptr; ++turn) {
       fixture.display.busy = false;
       fixture.switcher->Tick();
@@ -994,7 +1035,7 @@ TEST(ScreenSwitcher, OpensAnotherBookAfterItWakesInTheLibrary) {
   ASSERT_TRUE(fixture.viewer->HasPage());
   EXPECT_EQ(fixture.viewer->BookName(), "a.epub");
   // In the library, that book now comes first, and Back leads to it.
-  ASSERT_TRUE(fixture.Choose({"Books"}, true));
+  ASSERT_TRUE(fixture.Choose({"Library"}, true));
   ASSERT_NE(fixture.switcher->Library(), nullptr);
   EXPECT_EQ(fixture.switcher->Library()->Books().NameAt(0), "a.epub");
   EXPECT_EQ(fixture.switcher->Library()->Books().NameAt(1), "b.epub");
@@ -1094,7 +1135,7 @@ TEST(ScreenSwitcher, BlockedInTheSettingsShowsTheWarningAlsoWhenSleepIsPending) 
     fixture.Book("book", {LongChapter()});
     fixture.Start();
     fixture.Settle();
-    ASSERT_TRUE(fixture.Choose({"Books"}, true));
+    ASSERT_TRUE(fixture.Choose({"Library"}, true));
     fixture.Go(Button::kRight);
     ASSERT_NE(fixture.switcher->Settings(), nullptr);
     if (sleeping) {

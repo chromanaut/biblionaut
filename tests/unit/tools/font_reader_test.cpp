@@ -3821,7 +3821,7 @@ TEST(FontReader, OpensFromLibraryAndResumesWithRuntimeTextAndInstalledChrome) {
   EXPECT_EQ(trial.viewer->Next(), next);
   check();
 
-  ASSERT_TRUE(trial.Choose({"Books", "mixed"})) << trial.AllLines();
+  ASSERT_TRUE(trial.Choose({"Library", "mixed"})) << trial.AllLines();
   ASSERT_TRUE(trial.viewer->HasPage());
   check();
   // Find the accented letter by its glyph number and size. The installed glyphs

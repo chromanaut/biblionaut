@@ -11,9 +11,9 @@
 #include "settings/license_texts.h"
 #include "ui/menu.h"
 
-// The menu's About list (docs/book-menu.md): the version and the commit
-// (settings/version.h), the device, its serial number, and its fonts, and then
-// credits for other projects. One heading is for the projects whose code or
+// The About list of the library's settings (docs/about.md): the version and the
+// commit (settings/version.h), the device, its serial number, and its fonts, and
+// then credits for other projects. One heading is for the projects whose code or
 // tables Biblionaut includes, and another for the projects from which it uses
 // only a method or a value.
 //

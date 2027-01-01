@@ -472,7 +472,7 @@ TEST(ReaderWorkspace, ShowsPicturesAgainAfterEachVisitToTheLibrary) {
   ASSERT_EQ(fixture.viewer->ChaptersImported(), 3U);
   for (int visit = 0; visit < 4; ++visit) {
     SCOPED_TRACE(visit);
-    ASSERT_TRUE(fixture.Choose({"Books"}, true));
+    ASSERT_TRUE(fixture.Choose({"Library"}, true));
     ASSERT_NE(fixture.switcher->Library(), nullptr);
     fixture.Go(bn::core::Button::kBack);
     ASSERT_EQ(fixture.switcher->Library(), nullptr);

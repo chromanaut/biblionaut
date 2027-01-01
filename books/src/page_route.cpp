@@ -9,7 +9,7 @@ using Entry = PageFinder::Entry;
 }
 
 PageRoute::Decision PageRoute::Pending(Asked asked, Progress progress, bool fromShown) const noexcept {
-  if (asked == Asked::kMenu || asked == Asked::kNothing) {
+  if (asked == Asked::kMenu || asked == Asked::kLibrary || asked == Asked::kNothing) {
     return Decision::kWait;
   }
   if (fromShown && Reverses(asked)) {
@@ -76,6 +76,7 @@ const PageRoute::Leg* PageRoute::Append(Asked asked, Page page, std::size_t entr
       break;
     case Asked::kNothing:
     case Asked::kMenu:
+    case Asked::kLibrary:
     case Asked::kBook:
       return nullptr;
   }

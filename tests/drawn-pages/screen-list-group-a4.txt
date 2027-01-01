@@ -1,8 +1,9 @@
 screen list-group --device a4 --margin 8 --size 30
-image screen-list-group-a4.png: 552x768, a4, margin 8, 4 levels: glyphs 157, checksum 708dea97
-text 24 41 418 sans bold 30 |Go on with the book t…
-text 470 41 526 sans regular 26 |Back
-area 467 45 526 47 ink 3
+image screen-list-group-a4.png: 552x768, a4, margin 8, 4 levels: glyphs 158, checksum d7d42d26
+text 27 41 100 sans regular 26 |‹ Back
+text 136 41 368 sans bold 30 |Go on with t…
+text 417 41 526 sans regular 26 |12 books
+area 26 45 100 47 ink 3
 area 0 64 552 67 ink 3
 area 0 67 552 130 inverted
 text 22 102 406 sans bold 26 |A heading that is too l…
@@ -34,7 +35,7 @@ area 0 685 552 687 ink 3
 text 24 738 142 sans regular 26 |‹ Previous
 text 243 738 310 sans regular 26 |2 of 9
 text 459 738 529 sans regular 26 |Next ›
-tap 276 0 552 67 back
+tap 0 0 276 67 back
 tap 0 132 552 216 item 5
 tap 0 216 552 300 item 6
 tap 0 300 552 384 item 7

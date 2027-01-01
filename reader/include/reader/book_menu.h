@@ -16,10 +16,8 @@
 #include "core/trace_stream.h"
 #include "draw/font.h"
 #include "layout/reading_choices.h"
-#include "settings/about.h"
 #include "settings/device_menu.h"
 #include "settings/device_settings.h"
-#include "settings/license_page.h"
 #include "ui/actions.h"
 #include "ui/control_menu.h"
 #include "ui/control_session.h"
@@ -60,14 +58,10 @@ class BookMenu final : private ui::ControlMenuSource {
     kDaily,
     kHistory,
     kGoal,
-    kAbout,
     kFootnotes,
     kEnd,
   };
-  // The first list number of the license texts. The list of a credit is
-  // kLicenses plus the credit's index in Acknowledgements().
-  static constexpr std::uint16_t kLicenses = 0x40;
-  static_assert(kEnd < kLicenses && kLicenses < DeviceMenu::kSettings);
+  static_assert(!DeviceMenu::Has(kEnd));
 
   struct Statistics {
     ReadingStats::Snapshot totals;
@@ -117,7 +111,7 @@ class BookMenu final : private ui::ControlMenuSource {
     virtual bool MenuChooseFamily(draw::FamilyId family) noexcept = 0;
     virtual void MenuChooseJustification(layout::Justification justification) noexcept = 0;
     // Opens the library. The menu closes.
-    virtual void MenuBooks() noexcept = 0;
+    virtual void MenuLibrary() noexcept = 0;
     // The label of entry `index` of the table of contents, and the number of
     // entries that it is nested under.
     virtual std::string MenuEntryLabel(std::size_t index) noexcept = 0;
@@ -150,13 +144,6 @@ class BookMenu final : private ui::ControlMenuSource {
   void OfferSleep(bool offer) noexcept { offerSleep_ = offer; }
   // Returns whether the reader has chosen Sleep since the last call.
   bool TakeSleepRequest() noexcept { return std::exchange(sleepRequested_, false); }
-  // Sets the device's values for the About list.
-  void DescribeDevice(const AboutDevice& device) noexcept { aboutDevice_ = device; }
-  AboutDevice DeviceDescribed() const noexcept {
-    auto device = aboutDevice_;
-    device.bodySizes = owner_.MenuChosen().bodySizes;
-    return device;
-  }
 
   // Opens the top list, or only the list of references if `notesOnly` is true.
   // `footnotes` holds the references on the page shown. Its elements must stay
@@ -172,10 +159,7 @@ class BookMenu final : private ui::ControlMenuSource {
   // The index of the reference that the reader chose since the menu opened.
   std::optional<std::size_t> ChosenFootnote() const noexcept { return chosenFootnote_; }
   // Closes the menu and its page of controls.
-  void Close() noexcept {
-    menu_.Close();
-    license_.Follow(std::nullopt, false);
-  }
+  void Close() noexcept { menu_.Close(); }
   bool IsOpen() const noexcept { return menu_.IsOpen(); }
   // Returns the gestures that the open list or page of controls accepts. The
   // list at the end of a book accepts only the swipe back, so that a tap acts
@@ -282,21 +266,23 @@ class BookMenu final : private ui::ControlMenuSource {
   // The title at the end of a book contains the book's title, which can be
   // long.
   bool MenuWrapsTitle(std::uint16_t list) const override { return list == kEnd; }
+  // Library, for a finger. Only the first list has it, so that no tap meant for
+  // Back in a deeper list leaves the book.
+  std::string MenuDetail(std::uint16_t list) const override {
+    return list == kTop && !ButtonRow() ? "Library" : std::string();
+  }
+  bool MenuDetailActs(std::uint16_t list) const override { return list == kTop; }
+  ui::MenuAfter MenuChooseDetail(std::uint16_t list) override;
   std::size_t MenuCount(std::uint16_t list) const override;
   // Returns whether every row of the list has one line, without a heading, a
   // bar, or a figure. The menu divides such a list into pages without visiting
   // each row, which matters for a table of contents with thousands of entries.
   bool MenuSingleLine(std::uint16_t list) const override {
-    return list != kResetBook && list != kResetAll && list != kStatistics && list != kDaily && list != kHistory &&
-           list != kAbout;
+    return list != kResetBook && list != kResetAll && list != kStatistics && list != kDaily && list != kHistory;
   }
   ui::MenuItem MenuItemAt(std::uint16_t list, std::size_t index) const override;
   ui::MenuText MenuTextAt(std::uint16_t list, std::size_t index) const override;
   ui::MenuHeading MenuHeadingAt(std::uint16_t list, std::size_t index) const override;
-  // The credits fill several pages. Each page repeats the heading of its group.
-  bool MenuRepeatsHeadings(std::uint16_t list) const override { return list == kAbout; }
-  bool MenuInvertsHeadings(std::uint16_t list) const override { return list == kAbout; }
-  bool MenuProse(std::uint16_t list) const override { return license_.Has(list); }
   std::string_view MenuVerb(std::uint16_t list) const override;
   ui::MenuAfter MenuChoose(std::uint16_t list, std::size_t index) override;
   // ControlMenuSource.
@@ -312,15 +298,19 @@ class BookMenu final : private ui::ControlMenuSource {
     kSetting,
     kStatistics,
     kDaily,
-    kAbout,
-    kBooks,
+    kLibrary,
     kSleepNow
   };
   struct TopRow {
-    TopItem item = TopItem::kBooks;
+    TopItem item = TopItem::kLibrary;
     std::size_t setting = 0;  // For kSetting, the row in DeviceMenu::kSettings.
   };
   TopRow TopRowAt(std::size_t index) const noexcept;
+  // The number of the device's settings in the top list: all but the last, Date
+  // and time, which only the library's Settings tab has.
+  std::size_t TopSettings() const noexcept {
+    return deviceMenu_.Count(DeviceMenu::kSettings) - (deviceMenu_.HasClock() ? 1 : 0);
+  }
 
   static Took TookOf(ui::Menu::Result result) noexcept;
   static const char* TapName(ui::MenuTap::Kind kind) noexcept;
@@ -357,8 +347,6 @@ class BookMenu final : private ui::ControlMenuSource {
   ResetResult resetResult_ = ResetResult::kNone;
   bool offerSleep_ = false;
   bool sleepRequested_ = false;
-  AboutDevice aboutDevice_;
-  LicensePage license_{kLicenses};
 
   // Whether the reader has changed each control of the Text page since Apply().
   std::array<bool, kTextRows> textChosen_{};

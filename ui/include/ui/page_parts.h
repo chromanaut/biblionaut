@@ -34,7 +34,7 @@ struct PageTabs {
   bool marked = false;
 };
 
-// The text at the right of a title bar or a heading, such as Back or the order
+// A text beside the title of a title bar or a heading, such as Back or the order
 // of a list. If a tap on it does something, `part` and `which` name its touch
 // area, and PageParts underlines the text.
 struct PageDetail {
@@ -44,12 +44,16 @@ struct PageDetail {
 };
 
 // The title of a title bar or a heading. PageParts shortens it if it does not
-// fit before the detail.
+// fit beside the other texts.
 struct PageTitle {
   std::string_view text;
+  // At the right of the title.
   PageDetail detail = {};
+  // The text at the left of the title. PageParts then centers the title on the
+  // page if it fits there, and otherwise starts it after this text.
+  PageDetail before = {};
   // Whether a title that is too long wraps onto more lines. MenuDrawer then
-  // draws it with PlaceTitleLines(), without the detail.
+  // draws it with PlaceTitleLines(), without the texts beside it.
   bool wraps = false;
 };
 
@@ -254,8 +258,12 @@ class PageParts final {
   std::int32_t PlaceHints(const ButtonHints& hints) noexcept;
 
  private:
-  // Draws a title in `style`, with its detail.
+  // Draws a title in `style`, with the texts beside it.
   void PlaceTitle(const PageTitle& title, const ScreenText::Style& style, const TitlePlaces& places,
+                  PartSpots& spots) noexcept;
+  // If a tap on `detail` does something, adds `touched` as its touch area, and
+  // underlines its text, which is at `word`.
+  void PlaceTouch(const PageDetail& detail, ScreenText::Room word, ScreenText::Room touched, const TitlePlaces& places,
                   PartSpots& spots) noexcept;
   // Draws `text` in the middle of `column`, clear of the panel's rounded
   // corners.

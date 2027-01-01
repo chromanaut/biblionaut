@@ -1,8 +1,8 @@
 screen list-middle --device metalio4 --margin 8 --size 30
-image screen-list-middle-metalio4.png: 480x800, metalio4, margin 8, 4 levels: glyphs 284, checksum 087c7946
-text 20 35 371 sans bold 26 |Every kind of row tha…
-text 413 35 460 sans regular 22 |Back
-area 411 39 460 41 ink 3
+image screen-list-middle-metalio4.png: 480x800, metalio4, margin 8, 4 levels: glyphs 284, checksum 04522c2b
+text 20 35 82 sans regular 22 |‹ Back
+text 112 35 447 sans bold 26 |Every kind of row th…
+area 20 39 82 41 ink 3
 area 0 54 480 57 ink 3
 text 20 93 117 sans regular 22 |Two lines
 text 390 108 447 sans regular 22 |Value
@@ -38,7 +38,7 @@ area 0 728 480 730 ink 3
 text 20 774 121 sans regular 22 |‹ Previous
 text 212 774 269 sans regular 22 |2 of 5
 text 401 774 460 sans regular 22 |Next ›
-tap 240 0 480 57 back
+tap 0 0 240 57 back
 tap 0 57 480 143 item 9
 tap 0 143 480 229 item 10
 tap 0 229 480 315 item 11

@@ -1001,7 +1001,7 @@ TEST(BookViewer, KeepsOlderChaptersReadableWithoutAddingNewOnesWhenTheEpubReappe
 
   // When the reader chooses the book again, the viewer makes its bundle again
   // and can import chapters.
-  ASSERT_TRUE(fixture.Choose({"Books", "book"}));
+  ASSERT_TRUE(fixture.Choose({"Library", "book"}));
   EXPECT_EQ(fixture.viewer->BooksMade(), 1U);
   fixture.Go(Button::kDown);
   EXPECT_EQ(fixture.Where(), "chapter 2 at 0+0") << fixture.AllLines();
@@ -1163,7 +1163,7 @@ TEST(BookViewer, ShowsANoteForABookThatCannotBeImportedAndTriesAgainWhenTheMenuC
   EXPECT_FALSE(fixture.viewer->MenuOpen());
   EXPECT_EQ(fixture.LinesThatBegin("book: a-book.epub: no bundle yet").size(), 2U);
   EXPECT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kBookNotImported);
-  ASSERT_TRUE(fixture.Choose({"Books", "b-book"}));
+  ASSERT_TRUE(fixture.Choose({"Library", "b-book"}));
   EXPECT_TRUE(fixture.viewer->HasPage());
   EXPECT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kNone);
   EXPECT_EQ(fixture.viewer->BooksMade(), 0U);

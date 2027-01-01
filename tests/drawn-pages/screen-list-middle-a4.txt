@@ -1,8 +1,8 @@
 screen list-middle --device a4 --margin 8 --size 30
-image screen-list-middle-a4.png: 552x768, a4, margin 8, 4 levels: glyphs 282, checksum 3deebd2f
-text 23 41 418 sans bold 30 |Every kind of row tha…
-text 470 41 526 sans regular 26 |Back
-area 467 45 526 47 ink 3
+image screen-list-middle-a4.png: 552x768, a4, margin 8, 4 levels: glyphs 282, checksum 4ebacf15
+text 27 41 100 sans regular 26 |‹ Back
+text 135 41 512 sans bold 30 |Every kind of row th…
+area 26 45 100 47 ink 3
 area 0 64 552 67 ink 3
 text 23 109 137 sans regular 26 |Two lines
 text 446 126 513 sans regular 26 |Value
@@ -36,7 +36,7 @@ area 0 685 552 687 ink 3
 text 24 738 142 sans regular 26 |‹ Previous
 text 243 738 310 sans regular 26 |2 of 6
 text 459 738 529 sans regular 26 |Next ›
-tap 276 0 552 67 back
+tap 0 0 276 67 back
 tap 0 67 552 167 item 7
 tap 0 167 552 267 item 8
 tap 0 267 552 367 item 9

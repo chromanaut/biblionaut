@@ -60,8 +60,10 @@ class Responsiveness(unittest.TestCase):
             identify(header.replace(b"t5", b"x4"), "x4")
         self.assertEqual(suite["buttons"]("switch", "t5", [log(1, "response: books up=2")]),
                          [1, 4, 4, 1, 5, 1])
+        self.assertEqual(suite["buttons"]("switch", "t5", [log(1, "response: books up=0")]),
+                         [1, 0, 0, 5, 1])
         with self.assertRaises(ValueError):
-            suite["buttons"]("switch", "t5", [log(1, "response: books up=0")])
+            suite["buttons"]("switch", "t5", [log(1, "response: books up=4")])
 
     def test_job_trials_need_worker_headroom_even_without_an_eligible_batch(self):
         sample = suite["scheduling_sample"]

@@ -1,8 +1,8 @@
 screen menu-license --device a4 --margin 8 --size 30
-image screen-menu-license-a4.png: 552x768, a4, margin 8, 4 levels: glyphs 366, checksum 8466c35d
-text 23 41 148 sans bold 30 |ESP-IDF
-text 470 41 526 sans regular 26 |Back
-area 467 45 526 47 ink 3
+image screen-menu-license-a4.png: 552x768, a4, margin 8, 4 levels: glyphs 367, checksum 8d6b8c0b
+text 27 41 100 sans regular 26 |‹ Back
+text 213 41 338 sans bold 30 |ESP-IDF
+area 26 45 100 47 ink 3
 area 0 64 552 67 ink 3
 text 23 109 527 sans regular 26 |Apache License Version 2.0, January 2004
 text 25 144 425 sans regular 26 |http://www.apache.org/licenses/

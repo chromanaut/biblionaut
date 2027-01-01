@@ -1,8 +1,8 @@
 screen menu-license --device t5 --margin 8 --size 30
-image screen-menu-license-t5.png: 540x960, t5, margin 8, 4 levels: glyphs 473, checksum 7cb9ac7f
-text 23 41 148 sans bold 30 |ESP-IDF
-text 461 41 517 sans regular 26 |Back
-area 458 45 517 47 ink 3
+image screen-menu-license-t5.png: 540x960, t5, margin 8, 4 levels: glyphs 474, checksum 9b820e05
+text 24 41 97 sans regular 26 |‹ Back
+text 207 41 332 sans bold 30 |ESP-IDF
+area 23 45 97 47 ink 3
 area 0 64 540 67 ink 3
 text 23 109 462 sans regular 26 |Apache License Version 2.0, January
 text 24 144 82 sans regular 26 |2004

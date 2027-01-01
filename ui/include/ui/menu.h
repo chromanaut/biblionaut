@@ -103,13 +103,14 @@ struct MenuRoom {
 // MenuDrawer::Spots::At() returns it.
 struct MenuTap {
   enum class Kind : std::uint8_t {
-    kNothing,  // No part that reacts to a tap.
-    kItem,     // Item `index`.
-    kBack,     // Back, in the title bar.
-    kEarlier,  // Previous, in the foot. `index` is the first item of the previous page.
-    kLater,    // Next, in the foot. `index` is the first item of the next page.
-    kTab,      // Tab `index`.
-    kDetail,   // The detail of the heading over item `index`.
+    kNothing,      // No part that reacts to a tap.
+    kItem,         // Item `index`.
+    kBack,         // Back, in the title bar.
+    kEarlier,      // Previous, in the foot. `index` is the first item of the previous page.
+    kLater,        // Next, in the foot. `index` is the first item of the next page.
+    kTab,          // Tab `index`.
+    kDetail,       // The detail of the heading over item `index`.
+    kTitleDetail,  // The detail of the title bar.
   };
   Kind kind = Kind::kNothing;
   std::size_t index = 0;
@@ -125,9 +126,10 @@ class MenuSource {
   // Returns whether a long title takes several lines. The title bar then has no
   // Back, so one of the list's items must go back.
   virtual bool MenuWrapsTitle(std::uint16_t /*list*/) const { return false; }
-  // Returns the detail at the right of the title bar. On a touch screen, Back
-  // replaces it.
+  // Returns the detail at the right of the title bar. MenuDetailActs() returns
+  // whether a tap on it does something (MenuChooseDetail()).
   virtual std::string MenuDetail(std::uint16_t /*list*/) const { return {}; }
+  virtual bool MenuDetailActs(std::uint16_t /*list*/) const { return false; }
   virtual std::size_t MenuCount(std::uint16_t list) const = 0;
   // Returns the item to mark when the list opens: by default the current
   // option, or the first item.
@@ -160,6 +162,8 @@ class MenuSource {
   virtual std::string_view MenuVerb(std::uint16_t /*list*/) const { return "Choose"; }
   // Acts on an option or an action that the reader chose.
   virtual MenuAfter MenuChoose(std::uint16_t list, std::size_t index) = 0;
+  // Acts on a tap on the title bar's detail.
+  virtual MenuAfter MenuChooseDetail(std::uint16_t /*list*/) { return MenuAfter::kStay; }
 
  protected:
   ~MenuSource() = default;  // Never destroyed through the interface.
@@ -241,6 +245,8 @@ class Menu {
   void Hold() noexcept;
   // Acts on the marked item.
   Result ActOnMark() noexcept;
+  // Does what the source asks for after a choice.
+  Result Follow(MenuAfter after) noexcept;
 
   MenuSource& source_;
   std::array<Level, kMostDepth> levels_{};

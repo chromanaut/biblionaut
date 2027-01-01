@@ -477,7 +477,9 @@ struct Fixture {
     const bn::ui::PartSpots::Row& row = spots.parts.rows.at(index - spots.first);
     TouchAt(viewer->PageWidth() / 2, (row.top + row.bottom) / 2);
   }
-  void TouchBack() { TouchAt(viewer->PageWidth() - 1, 1); }
+  void TouchBack() { TouchAt(viewer->PageWidth() / 4, 1); }
+  // Taps Library in the title bar of the book's menu.
+  void TouchLibrary() { TouchAt(viewer->PageWidth() - 1, 1); }
   // Taps the pixel at `x` and `y`, rounded up to the next thousandth of the
   // page.
   void TouchAt(std::int32_t x, std::int32_t y) {
@@ -489,9 +491,10 @@ struct Fixture {
     Touch(across, down, InputEventKind::kTouchLift);
   }
   // Opens the menu. In each list, moves the mark down to the item whose text
-  // begins with the next string of `path`, and chooses the item. Then closes
-  // the menu if it is still open, unless `leaveOpen`. Returns false if an item
-  // was not found.
+  // begins with the next string of `path`, and chooses the item. On a device
+  // without a row of buttons, taps "Library" in the title bar instead. Then
+  // closes the menu if it is still open, unless `leaveOpen`. Returns false if an
+  // item was not found.
   bool Choose(const std::vector<std::string>& path, bool leaveOpen = false) {
     Go(Button::kConfirm);
     for (const std::string& wanted : path) {
@@ -512,6 +515,11 @@ struct Fixture {
       }
       if (!viewer->MenuOpen()) {
         return false;
+      }
+      if (wanted == "Library" && !viewer->ButtonRow() && viewer->ShownMenuTitle() == "Menu") {
+        TouchLibrary();
+        Settle();
+        continue;
       }
       bool found = false;
       for (std::size_t tries = 0; tries < viewer->ShownMenuCount(); ++tries) {

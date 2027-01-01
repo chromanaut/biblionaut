@@ -18,7 +18,9 @@ For another device, see [Other boards](building.md#other-boards).
    On the desktop, use the `books` folder inside the directory named by `BN_STORAGE`.
 2. Start the device or the desktop application, and choose a book from the [library](screens.md#the-library).
    The first time you open a book, the viewer prepares it on the card.
-3. Open the menu to choose a chapter (**Contents**), to change the typeface, size, alignment, or margins (**Text**), or to return to the library (**Books**).
+3. Open the menu to choose a chapter (**Contents**), or to change the typeface, size, alignment, or margins (**Text**).
+4. Press **Back** on a page to return to the library.
+   On a touch screen, you can also open the menu and tap **Library** at the top right.
 
 At the next start, the viewer reopens your last book if the EPUB is still there.
 It saves [your place in each book](place-file.md) separately from [your reading preferences](settings.md).
@@ -38,10 +40,11 @@ In the [desktop window](panel-and-buttons.md#a-window-on-the-desktop), use the a
 | Right | Shows the start of the next chapter, or [the end of the book](#the-end-of-the-book) | Shows the next page of a long list |
 | Left | Shows the start of the previous chapter | Shows the previous page of a long list |
 | Confirm | Opens the menu | Selects the marked item |
-| Back | Does nothing | Returns to the previous list, or closes the menu from the first list |
+| Back | Opens the [library](screens.md#the-library) | Returns to the previous list, or closes the menu from the first list |
 
 The navigation buttons act when you press them, and do not repeat while you hold them.
 The T5's two side buttons act as Right and Left.
+If you press Back several times to close the menu, the extra presses do not open the library: the viewer ignores Back until the panel shows the page again.
 
 ### Touch controls
 
@@ -56,7 +59,7 @@ Hold either button or the A4's Home mark for 0.6 s to [toggle the light](panel-a
 
 Tap a menu entry to select it.
 To return, tap **Back** or swipe right from the left edge of the screen.
-In a long list such as Contents or Books, swipe up for the next page or down for the previous one.
+In a long list such as Contents or the library, swipe up for the next page or down for the previous one.
 
 [Screen input](screen-input.md) explains how the viewer tells a tap from a swipe.
 
@@ -64,7 +67,7 @@ In a long list such as Contents or Books, swipe up for the next page or down for
 
 On the last page of a book, **Down** or a tap for the next page opens a page with a title such as "End of Hamlet".
 **Right** also opens it, from any page of the last chapter.
-Choose **Books** to open the library, or the row below it to return to the page that you were reading.
+Choose **Library** to see your books, or the row below it to return to the page that you were reading.
 **Up**, **Left**, **Back**, a tap on the left third of the screen outside the two rows, and a swipe right from the left edge also return to that page.
 On the first page of a book, **Up** does nothing.
 

@@ -1,8 +1,9 @@
 screen list-group --device metalio4 --margin 8 --size 30
-image screen-list-group-metalio4.png: 480x800, metalio4, margin 8, 4 levels: glyphs 173, checksum 22f11602
-text 20 35 371 sans bold 26 |Go on with the book t…
-text 413 35 460 sans regular 22 |Back
-area 411 39 460 41 ink 3
+image screen-list-group-metalio4.png: 480x800, metalio4, margin 8, 4 levels: glyphs 175, checksum 086322f5
+text 20 35 82 sans regular 22 |‹ Back
+text 112 35 335 sans bold 26 |Go on with th…
+text 368 35 460 sans regular 22 |12 books
+area 20 39 82 41 ink 3
 area 0 54 480 57 ink 3
 area 0 57 480 111 inverted
 text 19 87 358 sans bold 22 |A heading that is too lon…
@@ -40,7 +41,7 @@ area 0 728 480 730 ink 3
 text 20 774 121 sans regular 22 |‹ Previous
 text 212 774 269 sans regular 22 |2 of 7
 text 401 774 460 sans regular 22 |Next ›
-tap 240 0 480 57 back
+tap 0 0 240 57 back
 tap 0 113 480 185 item 7
 tap 0 185 480 257 item 8
 tap 0 257 480 329 item 9

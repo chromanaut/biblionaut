@@ -231,9 +231,9 @@ In **Last 30 days**, either returns to the main list.
 ## The settings beside the library
 
 **Settings** shows the [settings of the device](settings.md#the-devices-settings-in-a-menu), which are the same for every book.
-It also has a row for [About](book-menu.md#about), so that the reader can find the version, the serial number, and the [license texts](book-menu.md#license-texts) without opening a book.
-On a device with a clock, **Date and time** is the last row, because the reader rarely needs it.
-The book viewer's menu has the same rows in the same order.
+It also has a row for [About](about.md).
+On a device with a clock, [**Date and time**](wall-clock.md#setting-the-clock) is the last row, because the reader rarely needs it.
+The book viewer's menu also has the device's settings, except Date and time, so that the reader can change them without leaving the page.
 `reader::SettingsMenu` (`library/settings_menu.h`) holds the menu, which the desktop tool draws too ([Drawing a screen](pages.md#drawing-a-screen)).
 
 A setting applies immediately, and the screen stays open.
@@ -282,7 +282,8 @@ Before another screen draws, the outgoing screen must do these steps in order:
 
 The incoming screen chooses its faces and attaches its own pictures.
 
-If the reader chooses **Books** in the book viewer's menu, the viewer first waits for the menu's refresh.
+The reader leaves a book with Back on a page, or with **Library** in the [book's menu](book-menu.md#its-lists).
+The viewer first waits for the panel's refresh, and finds the title of the part that the page is in, if the menu has not found it already.
 It then ends an import ahead, saves the place of the page shown, and then releases the desk (`BookViewer::LeaveForLibrary()`).
 If the reader comes back, the viewer draws the page from that place again, even if it had prepared another page ahead.
 

@@ -1,5 +1,5 @@
 screen menu-end --device x3 --margin 24 --size 30
-image screen-menu-end-x3.png: 528x792, x3, margin 24, 4 levels: glyphs 129, checksum fa9843ce
+image screen-menu-end-x3.png: 528x792, x3, margin 24, 4 levels: glyphs 131, checksum 6c216973
 text 24 41 366 sans bold 30 |End of The Life and
 text 26 75 348 sans bold 30 |Strange Surprizing
 text 23 109 420 sans bold 30 |Adventures of Robinson
@@ -8,7 +8,7 @@ area 0 166 528 169 ink 3
 area 0 167 528 170 ink 3
 area 0 167 3 225 ink 3
 area 525 167 528 225 ink 3
-text 26 205 86 sans regular 22 |Books
+text 26 205 97 sans regular 22 |Library
 text 498 205 504 sans regular 22 |›
 area 0 222 528 225 ink 3
 area 0 223 528 225 ink 1

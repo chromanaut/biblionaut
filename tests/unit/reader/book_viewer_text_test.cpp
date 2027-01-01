@@ -259,7 +259,7 @@ TEST(BookViewer, JustifiesLinesAsChosenInTheMenuAndOpensTheBookChosenThere) {
   EXPECT_EQ(fixture.LeftsAt(TopOfLine(0)), ragged);
 
   // The viewer opens a book chosen in the menu, and keeps the alignment.
-  ASSERT_TRUE(fixture.Choose({"Books", "b-book"}));
+  ASSERT_TRUE(fixture.Choose({"Library", "b-book"}));
   EXPECT_EQ(fixture.BookPlace(), 1U);
   EXPECT_EQ(fixture.viewer->Justification(), bn::layout::Justification::kRagged);
 }

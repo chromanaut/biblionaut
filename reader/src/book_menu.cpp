@@ -17,7 +17,6 @@
 #include "core/trace_stream.h"
 #include "draw/font.h"
 #include "layout/reading_choices.h"
-#include "settings/about.h"
 #include "settings/device_menu.h"
 #include "settings/device_settings.h"
 #include "ui/actions.h"
@@ -128,7 +127,6 @@ void BookMenu::Open(std::span<const Footnote> footnotes, bool notesOnly) noexcep
   hasDaily_ = owner_.MenuDay(0).number != 0;
   deviceMenu_.Open();
   static_cast<void>(deviceMenu_.SyncLight());
-  license_.Follow(std::nullopt, false);
   menu_.Open(notesOnly ? kFootnotes : kTop);
 }
 
@@ -163,18 +161,11 @@ BookMenu::Took BookMenu::Take(const ui::ScreenPress& press) noexcept {
     ui::LogTouch(stream_, "book", press, "in the menu", TapName(tap.kind),
                  tap.kind == ui::MenuTap::Kind::kItem ? tap.index + 1 : 0);
   }
-  const bool hadDaily = hasDaily_;
   const auto result = menu_.Take(press);
-  if (hasDaily_ && !hadDaily) {
-    // Setting the clock added Daily reading above Date and time, the last row.
-    // Keep the mark on Date and time.
-    menu_.Lists().TheMenu().MarkAt(MenuCount(kTop) - 1);
-  }
   if (result == ui::Menu::Result::kEntered) {
     resetResult_ = ResetResult::kNone;
     deviceMenu_.Entered(TheMenu().List());
   }
-  license_.Follow(IsOpen() ? std::optional(TheMenu().List()) : std::nullopt, result == ui::Menu::Result::kEntered);
   return TookOf(result);
 }
 
@@ -202,9 +193,6 @@ void BookMenu::Draw(ui::MenuDrawer& drawer, ui::GlyphPanel& panel, std::uint16_t
     const auto text = owner_.MenuChosen().bodySizes.Valid() ? kRuntimeSample : kTextSample;
     sample = {.text = text, .page = page, .margin = menu_.Page().ValueAt(kMarginRow)};
   }
-  if (!menu_.PageOpen() && license_.Has(TheMenu().List())) {
-    license_.Prepare(drawer, panel, margin, menu_.Lists().ListFrame());
-  }
   menu_.Draw(drawer, panel, margin, sample);
 }
 
@@ -228,12 +216,6 @@ void BookMenu::LogShown() noexcept {
   if (LightOpen()) {
     line.Text("book: menu: ");
     deviceMenu_.AddLight(line);
-    stream_.SendText(line.View());
-    return;
-  }
-  if (license_.Has(TheMenu().List())) {
-    line.Text("book: menu: ");
-    license_.AddShown(line, TheMenu().ShownPage().first);
     stream_.SendText(line.View());
     return;
   }
@@ -262,6 +244,8 @@ const char* BookMenu::TapName(ui::MenuTap::Kind kind) noexcept {
       return "tab";
     case ui::MenuTap::Kind::kDetail:
       return "detail";
+    case ui::MenuTap::Kind::kTitleDetail:
+      return "library";
   }
   return "?";
 }
@@ -275,9 +259,6 @@ std::string BookMenu::MenuTitle(std::uint16_t list) const {
   if (IsStatsList(list)) {
     return StatsTitle(list);
   }
-  if (license_.Has(list)) {
-    return std::string(license_.Title());
-  }
   switch (list) {
     case kTop:
       return "Menu";
@@ -285,8 +266,6 @@ std::string BookMenu::MenuTitle(std::uint16_t list) const {
       return "Footnotes";
     case kContents:
       return "Contents";
-    case kAbout:
-      return "About";
     case kEnd:
       return EndTitle();
     default:
@@ -302,20 +281,15 @@ std::size_t BookMenu::MenuCount(std::uint16_t list) const {
   if (IsStatsList(list)) {
     return StatsCount(list);
   }
-  if (license_.Has(list)) {
-    return license_.Lines();
-  }
   switch (list) {
     case kTop:
-      // Text, Reading statistics, About, and Books, plus the optional items.
-      return std::size_t{4} + (footnotes_.empty() ? 0 : 1) + (hasContents_ ? 1 : 0) + (hasDaily_ ? 1 : 0) +
-             deviceMenu_.Count(DeviceMenu::kSettings) + (offerSleep_ ? 1 : 0);
+      // Text and Reading statistics, plus the optional items.
+      return std::size_t{2} + (footnotes_.empty() ? 0 : 1) + (hasContents_ ? 1 : 0) + (hasDaily_ ? 1 : 0) +
+             TopSettings() + (ButtonRow() ? 1 : 0) + (offerSleep_ ? 1 : 0);
     case kFootnotes:
       return footnotes_.size();
     case kContents:
       return owner_.MenuChosen().entries;
-    case kAbout:
-      return AboutCount(aboutDevice_);
     case kEnd:
       return kEndRows;
     default:
@@ -353,14 +327,12 @@ ui::MenuText BookMenu::MenuTextAt(std::uint16_t list, std::size_t index) const {
           return {.label = StatsTitle(kDaily), .opens = true};
         case TopItem::kStatistics:
           return {.label = StatsTitle(kStatistics), .opens = true};
-        case TopItem::kBooks:
-          return {.label = "Books", .opens = true};
+        case TopItem::kLibrary:
+          return {.label = "Library", .opens = true};
         case TopItem::kFootnotes:
           return {.label = footnotes_.size() == 1 ? footnotes_.front().Title() : "Footnotes", .opens = true};
         case TopItem::kContents:
           return {.label = "Contents", .opens = true};
-        case TopItem::kAbout:
-          return {.label = "About", .opens = true};
       }
       return {};
     }
@@ -368,15 +340,10 @@ ui::MenuText BookMenu::MenuTextAt(std::uint16_t list, std::size_t index) const {
       return {.label = footnotes_[index].Title(), .opens = true};
     case kContents:
       return {.label = owner_.MenuEntryLabel(index), .indent = owner_.MenuEntryDepth(index)};
-    case kAbout:
-      return license_.AboutTextAt(DeviceDescribed(), index);
     case kEnd:
       return EndTextAt(index);
     default:
       break;
-  }
-  if (license_.Has(list)) {
-    return {.label = license_.LineAt(index)};
   }
   return {};
 }
@@ -394,18 +361,12 @@ std::string_view BookMenu::MenuVerb(std::uint16_t list) const {
       return "Open";
     case kContents:
       return "Go";
-    case kAbout:
-      return LicensePage::AboutVerb(aboutDevice_, TheMenu().Mark());
     default:
-      // Select does nothing in a license text.
-      return license_.Has(list) ? std::string_view{} : "Choose";
+      return "Choose";
   }
 }
 
 ui::MenuHeading BookMenu::MenuHeadingAt(std::uint16_t list, std::size_t index) const {
-  if (list == kAbout) {
-    return AboutHeadingAt(aboutDevice_, index);
-  }
   return StatsHeadingAt(list, index);
 }
 
@@ -428,7 +389,7 @@ ui::MenuItem BookMenu::MenuItemAt(std::uint16_t list, std::size_t index) const {
           }
           [[fallthrough]];
         case TopItem::kText:
-        case TopItem::kBooks:
+        case TopItem::kLibrary:
         case TopItem::kSleepNow:
           return {.kind = ui::MenuItem::Kind::kAction};
         case TopItem::kDaily:
@@ -437,8 +398,6 @@ ui::MenuItem BookMenu::MenuItemAt(std::uint16_t list, std::size_t index) const {
           return {.kind = ui::MenuItem::Kind::kList, .list = kStatistics};
         case TopItem::kContents:
           return {.kind = ui::MenuItem::Kind::kList, .list = kContents};
-        case TopItem::kAbout:
-          return {.kind = ui::MenuItem::Kind::kList, .list = kAbout};
       }
       return {};
     }
@@ -447,22 +406,23 @@ ui::MenuItem BookMenu::MenuItemAt(std::uint16_t list, std::size_t index) const {
       return {.kind = ui::MenuItem::Kind::kAction};
     case kContents:
       return {.kind = ui::MenuItem::Kind::kOption, .current = index == owner_.MenuChosen().entry};
-    case kAbout:
-      return license_.AboutItemAt(aboutDevice_, index);
     default:
       break;
   }
-  // A line of a license text, or an unknown list.
   return {.kind = ui::MenuItem::Kind::kText};
+}
+
+ui::MenuAfter BookMenu::MenuChooseDetail(std::uint16_t list) {
+  if (list != kTop) {
+    return ui::MenuAfter::kStay;
+  }
+  owner_.MenuLibrary();
+  return ui::MenuAfter::kClose;
 }
 
 ui::MenuAfter BookMenu::MenuChoose(std::uint16_t list, std::size_t index) {
   if (DeviceMenu::Has(list)) {
-    const auto after = deviceMenu_.Choose(list, index);
-    if (list == ClockMenu::kSetup && after == ui::MenuAfter::kUp) {
-      hasDaily_ = owner_.MenuDay(0).number != 0;
-    }
-    return after;
+    return deviceMenu_.Choose(list, index);
   }
   if (IsStatsList(list)) {
     return StatsChoose(list, index);
@@ -482,13 +442,12 @@ ui::MenuAfter BookMenu::MenuChoose(std::uint16_t list, std::size_t index) {
         case TopItem::kFootnotes:
           chosenFootnote_ = 0;
           return ui::MenuAfter::kClose;
-        case TopItem::kBooks:
-          owner_.MenuBooks();
+        case TopItem::kLibrary:
+          owner_.MenuLibrary();
           return ui::MenuAfter::kClose;
         case TopItem::kDaily:
         case TopItem::kStatistics:
         case TopItem::kContents:
-        case TopItem::kAbout:
           break;  // Each opens its list.
       }
       return ui::MenuAfter::kStay;
@@ -523,10 +482,7 @@ BookMenu::TopRow BookMenu::TopRowAt(std::size_t index) const noexcept {
     return {.item = TopItem::kText};
   }
   --index;
-  // Date and time is the last of the settings (DeviceMenu::HasClock()), and the
-  // top list moves it to the end.
-  const bool hasClock = deviceMenu_.HasClock();
-  const std::size_t settings = deviceMenu_.Count(DeviceMenu::kSettings) - (hasClock ? 1 : 0);
+  const std::size_t settings = TopSettings();
   if (index < settings) {
     return {.item = TopItem::kSetting, .setting = index};
   }
@@ -540,16 +496,7 @@ BookMenu::TopRow BookMenu::TopRowAt(std::size_t index) const noexcept {
     }
     --index;
   }
-  if (index == 1) {
-    return {.item = TopItem::kAbout};
-  }
-  if (offerSleep_ && index == 3) {
-    return {.item = TopItem::kSleepNow};
-  }
-  if (hasClock && index > 2) {
-    return {.item = TopItem::kSetting, .setting = settings};
-  }
-  return {.item = TopItem::kBooks};
+  return {.item = index == 1 && ButtonRow() ? TopItem::kLibrary : TopItem::kSleepNow};
 }
 
 // ---- The pages of controls (ControlMenuSource) ----

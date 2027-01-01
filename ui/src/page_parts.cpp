@@ -213,23 +213,42 @@ std::int32_t PageParts::PlaceHeading(const PageTitle& title, bool inverted, std:
 void PageParts::PlaceTitle(const PageTitle& title, const ScreenText::Style& style, const TitlePlaces& places,
                            PartSpots& spots) noexcept {
   Room room = look_.across.InBand(panel_, places.textTop, style.lineHeight);
-  const PageDetail& detail = title.detail;
-  if (!detail.text.empty()) {
-    const Room across = look_.across.InBand(panel_, places.detailTop, look_.text);
-    const Room word = text_.Place(panel_, detail.text, look_.styles.plain, across, places.detailTop, Align::kRight);
+  const Room across = look_.across.InBand(panel_, places.detailTop, look_.text);
+  const bool hasBefore = !title.before.text.empty();
+  if (hasBefore) {
+    const Room word = text_.Place(panel_, title.before.text, look_.styles.plain, across, places.detailTop);
+    PlaceTouch(title.before, word, {.left = 0, .right = std::max(look_.width / 2, word.right)}, places, spots);
+    room.left = std::min<std::int32_t>(word.right + look_.besideDetail, room.right);
+  }
+  if (!title.detail.text.empty()) {
+    const Room word =
+        text_.Place(panel_, title.detail.text, look_.styles.plain, across, places.detailTop, Align::kRight);
     // The touch area is the right half of the part, or more if the detail is
-    // wider.
-    const Room touched{.left = std::min(look_.width / 2, word.left), .right = look_.width};
-    if (detail.part != PartSpots::Part::kNothing &&
-        spots.Add(AreaOf(detail.part, detail.which, touched, places.top, places.bottom))) {
-      panel_.PlaceInk({.left = word.left,
-                       .top = places.detailTop + look_.styles.plain.baseline + look_.belowDetail,
-                       .width = word.right - word.left,
-                       .height = look_.thin});
-    }
+    // wider. Beside Back, it is only the word, because the two lead to different
+    // places.
+    const std::int32_t left = hasBefore ? word.left - look_.besideDetail : std::min(look_.width / 2, word.left);
+    PlaceTouch(title.detail, word, {.left = left, .right = look_.width}, places, spots);
     room.right = std::max<std::int32_t>(word.left - look_.besideDetail, room.left);
   }
+  if (hasBefore) {
+    const Room middle = room.Middle(look_.width);
+    if (text_.Width(title.text, style) <= middle.right - middle.left) {
+      text_.Place(panel_, title.text, style, middle, places.textTop, Align::kCenter);
+      return;
+    }
+  }
   text_.PlaceShortened(panel_, title.text, style, room, places.textTop);
+}
+
+void PageParts::PlaceTouch(const PageDetail& detail, Room word, Room touched, const TitlePlaces& places,
+                           PartSpots& spots) noexcept {
+  if (detail.part != PartSpots::Part::kNothing &&
+      spots.Add(AreaOf(detail.part, detail.which, touched, places.top, places.bottom))) {
+    panel_.PlaceInk({.left = word.left,
+                     .top = places.detailTop + look_.styles.plain.baseline + look_.belowDetail,
+                     .width = word.right - word.left,
+                     .height = look_.thin});
+  }
 }
 
 std::int32_t PageParts::PlaceTitleLines(std::string_view title, std::int32_t top, std::int32_t bottom) noexcept {

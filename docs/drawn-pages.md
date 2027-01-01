@@ -70,7 +70,8 @@ At a margin of 8, the drawer leaves more space than that beside a row, so only t
 | `sleep-caption` | Each, 30 | Centered text at the foot of the page, in one line or two |
 | `sleep-band` | Each, 22 | The band over a page, without the battery level and the text that the band covers |
 | `battery-band` | Each, 38 | A band with a longer text |
-| `menu`, `menu-statistics`, `menu-reset`, `menu-lifetime` | X4, 30, ragged | Pages of the menu that need no clock |
+| `menu` | X4 and T5, 30, ragged | The menu's top list: with Library in a row on the X4, and in the title bar on the T5 |
+| `menu-statistics`, `menu-reset`, `menu-lifetime` | X4, 30, ragged | Pages of statistics that need no clock |
 | `menu-contents` | X4, 30 | Nested entries, and the current entry |
 | `menu-text` | X4, 30, justified | The Text page: its options, its sliders, and its sample |
 | `menu-clock` | X3, 30 | The date and time editor |

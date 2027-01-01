@@ -368,9 +368,9 @@ BookViewer::Asked BookViewer::AskedOf(ui::Action action) noexcept {
     case ui::Action::kSelect:
     case ui::Action::kMenu:
       return Asked::kMenu;
-    case ui::Action::kNone:
     case ui::Action::kBack:
-      // Only the menu and the footnotes use Back.
+      return Asked::kLibrary;
+    case ui::Action::kNone:
       break;
   }
   return Asked::kNothing;
@@ -398,6 +398,11 @@ void BookViewer::TakeWaiting() noexcept {
     }
     const ui::ScreenPress oldest = input_.PopForPage(stream_, "book");
     asked_ = AskedOf(oldest.action);
+    if (asked_ == Asked::kLibrary && displayed_.Covered() && phase_ != Phase::kIdle) {
+      // The panel still shows the menu that an earlier press closed, so this
+      // Back was for the menu and not for the page.
+      asked_ = Asked::kNothing;
+    }
     if (asked_ == Asked::kMenu && oldest.swipe == ui::Swipe::kDown) {
       input_.SwipedTo(ui::ScreenInput::Destination::kList);
     }
@@ -431,6 +436,16 @@ bool BookViewer::TakeAsked() noexcept {
   const bool writing = panel_.Writing() || phase_ == Phase::kPicturing;
   if (asked == Asked::kMenu) {
     OpenMenu();
+    return true;
+  }
+  if (asked == Asked::kLibrary) {
+    if (writing) {
+      panel_.GiveUp();
+    }
+    BeginContents();
+    libraryAsked_ = true;
+    // Back in the library shows this page again (Resume()).
+    asked_ = Asked::kReturn;
     return true;
   }
   if (asked == Asked::kBook) {
@@ -809,7 +824,8 @@ bool BookViewer::HasWork(bool includeWaiting) const noexcept {
   }
   switch (phase_) {
     case Phase::kIdle: {
-      if (asked_ != Asked::kNothing || !input_.Empty() || background_.HoldsBundle()) {
+      if (asked_ != Asked::kNothing || !input_.Empty() || background_.HoldsBundle() ||
+          (libraryAsked_ && contents_.Reading())) {
         return true;
       }
       Goal before;
@@ -940,6 +956,10 @@ void BookViewer::Tick() noexcept {
       }
       if (!busy && sleep_.Requested()) {
         BeginSleep();
+        return;
+      }
+      if (libraryAsked_ && contents_.Reading()) {
+        contents_.ReadUntil(foreground);
         return;
       }
       // A page that the panel is writing ahead does not delay a request. The
@@ -2465,14 +2485,18 @@ void BookViewer::TextChosen(TextChoices::Change change) noexcept {
   }
 }
 
-void BookViewer::MenuBooks() noexcept { libraryAsked_ = true; }
+void BookViewer::MenuLibrary() noexcept { libraryAsked_ = true; }
 
 bool BookViewer::LeaveForLibrary() noexcept {
   if (!libraryAsked_ || state_ != State::kReady || sleep_.Requested() || background_.HoldsBundle()) {
     return false;
   }
-  // The panel is at rest, because the menu acts on a choice only then.
-  // CloseMenu() has also requested the page shown, for Back from the library.
+  if (contents_.Reading()) {
+    return false;  // The library names the part of the book shown (ShownPart()).
+  }
+  // The panel is at rest, because the menu, or Back on a page, requests this
+  // change only then. Both have also requested the page shown, for Back from the
+  // library.
   if (background_.InChapter()) {
     stream_.SendText("book: the library abandons the import ahead");
   }
@@ -2482,6 +2506,7 @@ bool BookViewer::LeaveForLibrary() noexcept {
   }
   libraryAsked_ = false;
   SaveWhereLeft();
+  displayed_.Cover();
   ReleaseDesk();
   return true;
 }
@@ -2524,7 +2549,7 @@ void BookViewer::Resume(std::optional<std::string_view> chosen, const core::Inpu
     press_ = press;
     OpenBook(*chosen, fastBookSelection_ && displayed_.HasText());
   } else {
-    // asked_ still holds the request of CloseMenu() for the page shown.
+    // asked_ still holds the request for the page shown, made on leaving the book.
     pressAsked_ = press;
   }
 }

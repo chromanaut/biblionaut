@@ -159,7 +159,7 @@ class MenuOwner final : public reader::BookMenu::Owner {
   void MenuChooseJustification(layout::Justification justification) noexcept override {
     static_cast<void>(justification);
   }
-  void MenuBooks() noexcept override {}
+  void MenuLibrary() noexcept override {}
   std::string MenuEntryLabel(std::size_t index) noexcept override { return std::string(kEntries[index].label); }
   std::size_t MenuEntryDepth(std::size_t index) noexcept override { return kEntries[index].depth; }
   bool MenuChooseEntry(std::size_t index) noexcept override { return index < kEntries.size(); }
@@ -236,6 +236,8 @@ void FindMenuTaps(const Drawing& drawing, const On& on) {
         return "tab " + std::to_string(tap.index);
       case ui::MenuTap::Kind::kDetail:
         return "detail, item " + std::to_string(tap.index);
+      case ui::MenuTap::Kind::kTitleDetail:
+        return "title detail";
     }
     return {};
   });
@@ -318,16 +320,13 @@ reader::AboutDevice AboutDeviceOf(const Drawing& drawing) {
   return {.name = drawing.source.deviceName, .serialNumber = kSerialNumber, .fonts = &drawing.source.fonts};
 }
 
-// Opens the book viewer's menu with `open`, and draws it. If `drawn` has
-// actions, passes them to the menu and draws the menu again. A license text
-// needs this: the menu cannot turn its pages until it has drawn the text once.
+// Opens the book viewer's menu with `open`, and draws it.
 template <typename Open>
-void DrawOpened(const Drawing& drawing, bool daily, Open open, std::span<const Action> drawn = {}) {
+void DrawOpened(const Drawing& drawing, bool daily, Open open) {
   MenuOwner owner(drawing.source, drawing.desk.Glyphs());
   owner.daily = daily;
   SampleDevice device(drawing);
   reader::BookMenu menu(owner, device.settings, drawing.desk.Stream());
-  menu.DescribeDevice(AboutDeviceOf(drawing));
   menu.UseButtonRow(drawing.source.buttonRow);
   open(menu);
   if (!drawing.source.buttonRow) {
@@ -335,29 +334,49 @@ void DrawOpened(const Drawing& drawing, bool daily, Open open, std::span<const A
   }
   SampleSetter setter(drawing.source.hyphenator);
   menu.Draw(drawing.drawer, drawing.desk.Glyphs(), drawing.source.margin, setter.Page());
-  if (drawn.empty()) {
-    return;
-  }
-  for (const Action action : drawn) {
-    static_cast<void>(menu.Take({.action = action}));
-  }
-  drawing.desk.Glyphs().Clear();
-  menu.Draw(drawing.drawer, drawing.desk.Glyphs(), drawing.source.margin, setter.Page());
 }
 
-// Opens the book viewer's menu, passes it `actions` in order, and draws it. See
-// DrawOpened() for `drawn`.
-void DrawMenu(const Drawing& drawing, std::span<const Action> actions, bool daily = false,
-              std::span<const Action> drawn = {}) {
-  DrawOpened(
-      drawing, daily,
-      [actions](reader::BookMenu& menu) {
-        menu.Open();
-        for (const Action action : actions) {
-          static_cast<void>(menu.Take({.action = action}));
-        }
-      },
-      drawn);
+// Opens the book viewer's menu, passes it `actions` in order, and draws it.
+void DrawMenu(const Drawing& drawing, std::span<const Action> actions, bool daily = false) {
+  DrawOpened(drawing, daily, [actions](reader::BookMenu& menu) {
+    menu.Open();
+    for (const Action action : actions) {
+      static_cast<void>(menu.Take({.action = action}));
+    }
+  });
+}
+
+// Opens the list of the row `label` in the library's Settings tab, moves the mark
+// down `down` items, and draws the list. If `license`, opens the license text of
+// the marked item and draws its first page, or its last page if `last`.
+void DrawSettingsList(const Drawing& drawing, std::string_view label, std::size_t down = 0, bool license = false,
+                      bool last = false) {
+  SampleDevice device(drawing);
+  reader::SettingsMenu menu(device.settings, AboutDeviceOf(drawing), drawing.desk.Stream());
+  menu.Open(drawing.source.buttonRow);
+  const auto press = [&menu](Action action) { static_cast<void>(menu.Take({.action = action})); };
+  const auto draw = [&drawing, &menu] { menu.Draw(drawing.drawer, drawing.desk.Glyphs(), drawing.source.margin); };
+  for (std::size_t row = 0; row < menu.Shown().Count() && menu.Shown().TextAt(menu.Shown().Mark()).label != label;
+       ++row) {
+    press(Action::kNext);
+  }
+  press(Action::kSelect);
+  for (std::size_t item = 0; item < down; ++item) {
+    press(Action::kNext);
+  }
+  if (license) {
+    press(Action::kSelect);
+  }
+  if (last) {
+    // The menu cannot turn the pages of a text until it has drawn the text once.
+    draw();
+    drawing.desk.Glyphs().Clear();
+    press(Action::kPrevious);  // Going back from the first page wraps to the last.
+  }
+  if (!drawing.source.buttonRow) {
+    static_cast<void>(menu.Shown().Lists().NoteTouch());  // The presses above made the menu show the mark.
+  }
+  draw();
 }
 
 // The end of a book with a title that needs several lines.
@@ -375,59 +394,48 @@ void DrawContents(const Drawing& drawing) {
   DrawMenu(drawing, kActions);
 }
 
-// Date and time is the last item of the top list.
-void DrawClock(const Drawing& drawing) {
-  constexpr std::array<Action, 2> kActions = {Action::kPrevious, Action::kSelect};
-  DrawMenu(drawing, kActions);
-}
+void DrawClock(const Drawing& drawing) { DrawSettingsList(drawing, "Date and time"); }
 
-// Returns the actions that open the item `before` items above Books, followed
-// by `then`. They go back from the first item, which wraps to the last. Only
-// Date and time is below Books here.
-std::vector<Action> OpenBeforeBooks(const Drawing& drawing, std::size_t before,
-                                    std::initializer_list<Action> then = {}) {
-  std::vector<Action> actions(before + (drawing.source.wallClock ? 2U : 1U), Action::kPrevious);
+// Returns the actions that open the last list of reading statistics in the top
+// list, followed by `then`. They go back from the first item, which wraps to the
+// last. Only Library can be below that list here, on a device with a row of
+// buttons.
+std::vector<Action> OpenStatistics(const Drawing& drawing, std::initializer_list<Action> then = {}) {
+  std::vector<Action> actions(drawing.source.buttonRow ? 2U : 1U, Action::kPrevious);
   actions.push_back(Action::kSelect);
   actions.insert(actions.end(), then);
   return actions;
 }
 
-// Reading statistics is two items above Books when the menu has no Daily
+// Reading statistics is the last of these lists when the menu has no Daily
 // reading.
-void DrawStatistics(const Drawing& drawing) { DrawMenu(drawing, OpenBeforeBooks(drawing, 2)); }
+void DrawStatistics(const Drawing& drawing) { DrawMenu(drawing, OpenStatistics(drawing)); }
 
 // In the next three screens, going back from a list's first item marks its last
 // item, which is on the list's last page.
-void DrawLifetime(const Drawing& drawing) { DrawMenu(drawing, OpenBeforeBooks(drawing, 2, {Action::kPrevious})); }
+void DrawLifetime(const Drawing& drawing) { DrawMenu(drawing, OpenStatistics(drawing, {Action::kPrevious})); }
 
-void DrawStreaks(const Drawing& drawing) { DrawMenu(drawing, OpenBeforeBooks(drawing, 2, {Action::kPrevious}), true); }
+void DrawStreaks(const Drawing& drawing) { DrawMenu(drawing, OpenStatistics(drawing, {Action::kPrevious}), true); }
 
 void DrawReset(const Drawing& drawing) {
-  DrawMenu(drawing, OpenBeforeBooks(drawing, 2, {Action::kPrevious, Action::kSelect, Action::kNext, Action::kSelect}));
+  DrawMenu(drawing, OpenStatistics(drawing, {Action::kPrevious, Action::kSelect, Action::kNext, Action::kSelect}));
 }
 
-// About is the item above Books.
-void DrawAbout(const Drawing& drawing) { DrawMenu(drawing, OpenBeforeBooks(drawing, 1)); }
+void DrawAbout(const Drawing& drawing) { DrawSettingsList(drawing, "About"); }
 
 // Draws the first page of ESP-IDF's license text, or its last page if `last`.
 // ESP-IDF is the first project in the About list. The rows about the firmware
 // and the device come before the projects.
 void DrawLicense(const Drawing& drawing, bool last) {
-  std::vector<Action> actions = OpenBeforeBooks(drawing, 1);
-  const std::size_t credits = reader::Acknowledgements().size();
-  actions.insert(actions.end(), reader::AboutCount(AboutDeviceOf(drawing)) - credits, Action::kNext);
-  actions.push_back(Action::kSelect);
-  // Going back from the first page wraps to the last.
-  constexpr std::array<Action, 1> kBefore = {Action::kPrevious};
-  DrawMenu(drawing, actions, false, last ? std::span<const Action>(kBefore) : std::span<const Action>());
+  const std::size_t first = reader::AboutCount(AboutDeviceOf(drawing)) - reader::Acknowledgements().size();
+  DrawSettingsList(drawing, "About", first, true, last);
 }
 
-// Daily reading is between Reading statistics and About, so it is two items
-// above Books.
-void DrawDaily(const Drawing& drawing) { DrawMenu(drawing, OpenBeforeBooks(drawing, 2), true); }
+// Daily reading is below Reading statistics.
+void DrawDaily(const Drawing& drawing) { DrawMenu(drawing, OpenStatistics(drawing), true); }
 
 void DrawHistory(const Drawing& drawing) {
-  DrawMenu(drawing, OpenBeforeBooks(drawing, 2, {Action::kNext, Action::kSelect}), true);
+  DrawMenu(drawing, OpenStatistics(drawing, {Action::kNext, Action::kSelect}), true);
 }
 
 // Text is the second item of the top list. The third action marks Size.

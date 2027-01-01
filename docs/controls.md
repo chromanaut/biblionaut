@@ -47,7 +47,7 @@ On a touch screen:
   A tap on one of them cannot become a drag.
 - **An option's row.**
   A tap selects the next choice.
-- **Back**, in the title bar, leaves the page.
+- **Back**, at the left of the title bar, leaves the page.
   A swipe to the right from the left edge does the same.
   A tap at the left edge therefore counts only when the finger lifts ([Gestures in a menu](menus.md#gestures-in-a-menu)).
 

@@ -54,6 +54,8 @@ If the [mark](menus.md#a-menu) is on the tabs (`PageTabs::marked`), that tab als
 The title bar names the page, and a heading names the group of rows below it.
 A heading can be white on black, and is then slightly less tall, because it has the same space above its text as below it.
 If the title is too long, `ScreenText` shortens it to leave room for the detail.
+A title bar can also have a detail at its left (`PageTitle::before`), such as Back.
+The title is then in the middle of the page, or between the two details if it does not fit there.
 
 **A detail** is a few words, such as a count, the order of a list, or Back.
 If a tap on the detail does something, the page sets `PageDetail::part`, and `PageParts` underlines the detail.
@@ -90,14 +92,15 @@ Each area has the kind of the part and a number:
 | `PartSpots::Part` | Area | Number |
 |---|---|---|
 | `kTab` | the tab and the line below it | the tab |
-| `kBack` | the right half of the title bar | |
+| `kBack` | the left half of the title bar | |
+| `kTitleDetail` | the detail at the right of the title bar, with a small margin | |
 | `kDetail` | the right half of the heading | the row below the heading |
 | `kEarlier`, `kLater` | the left and the right half of the foot | |
 | `kRow` | the row, across the whole page | the row |
 
 If a detail is wider than half the page, its area is as wide as the detail.
 
-`PartSpots` has room for `kMostRows` rows and `kMostAreas` other areas, which is enough for all tabs, Back, Previous, Next, and one heading's detail.
+`PartSpots` has room for `kMostRows` rows and `kMostAreas` other areas, which is enough for all tabs, Back, the title bar's detail, Previous, Next, and one heading's detail.
 If the areas are full, `PageParts` draws a detail without the underline, because a tap on it does nothing.
 
 The input reports the position of a finger in thousandths of the page, from 0 to 1000.

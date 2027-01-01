@@ -795,12 +795,12 @@ The Chicago Manual of Style (University of Chicago Press), its rule for breaking
 
 ## Acknowledgements on the device
 
-The book viewer's menu has an About list that credits the licensed projects above ([About](docs/book-menu.md#about)).
+The book viewer's menu has an About list that credits the licensed projects above ([About](docs/about.md)).
 It has two parts:
 
 - **Included in Biblionaut** lists each project whose code or tables ship in a firmware, with its license.
   The project's entry here says "linked" or "table" after "Shipped in firmware".
-  The project's row opens its license text ([License texts](docs/book-menu.md#license-texts)).
+  The project's row opens its license text ([License texts](docs/about.md#license-texts)).
 - **With thanks to** lists each project from which this project learned only a method or a value.
   It names no license, because no code from these projects ships.
 

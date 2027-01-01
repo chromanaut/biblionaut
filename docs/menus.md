@@ -73,6 +73,7 @@ Lists nest at most `Menu::kMostDepth` deep, and an item that would open a deeper
 | An item | Marks the item and acts on it, as select does |
 | Back, in the title bar | Goes up a list, as back does |
 | Previous or Next, at the foot | Shows that page of the list, and marks its first item |
+| The detail of the title bar | The screen decides (`MenuChooseDetail()`) |
 | A tab, or the detail of a heading | Nothing in the menu. The screen acts on it |
 
 Each tap names the list that the drawer drew.
@@ -166,7 +167,7 @@ From the top of the page down, a list has these parts:
 - **A title bar**, with the title, and a detail at its right, such as the number of books (`MenuDetail()`).
   A list can have a title of several lines (`MenuWrapsTitle()`).
   This title ends at the middle of the page or above it, so that the rows have room.
-  Such a title bar has no Back, so one of the list's items must go back.
+  Such a title bar has neither a detail nor Back, so one of the list's items must go back.
 - **Rows**, one for each item.
   A row has a label, and can have a second and a third line, a value at its right, a picture, and a bar that shows a percentage.
   If the item opens a list or a page, the row ends with `›`.
@@ -187,9 +188,11 @@ On such a device, the drawer changes the page for a finger (`MenuDrawer::Frame::
 - A row that the reader can choose is at least `PageLook::touchRow` high.
   A row that only shows a figure, such as a reading statistic (`MenuItem::figure`), stays lower, so that more rows fit on a page.
   A tap has the same effect on every such row, so the reader does not need to hit one exactly.
-- The title bar has Back in place of the detail.
+- The title bar has Back at its left, and the title in the middle of the page.
+  If the title does not fit there, it starts after Back, and the drawer shortens it to end before the detail.
+- The detail can react to a tap (`MenuDetailActs()`), as Library does in the [book's menu](book-menu.md#its-lists).
 - The foot is higher, and has Previous and Next, each only if the list has such a page.
-- A line under Back, or under the detail of a heading, shows that the text reacts to a tap.
+- A line under Back, or under a detail, shows that the text reacts to a tap.
 
 On a panel with [rounded corners](glyph-panel.md#rounded-corners), the drawer keeps the text and the controls clear of the corners.
 The touch areas, and the lines between the parts, keep the page's full width.
@@ -218,7 +221,7 @@ The drawer then cuts it after a whole character and adds the ellipsis.
 
 ### Prose
 
-A list of prose (`MenuProse()`) shows a long text, such as the [text of a license](book-menu.md#license-texts).
+A list of prose (`MenuProse()`) shows a long text, such as the [text of a license](about.md#license-texts).
 Each item is one line of the text.
 A page has as many lines as fit, because `PartSpots::kMostRows` does not limit prose.
 The lines are close together, without separators, and a tap on a line does nothing.

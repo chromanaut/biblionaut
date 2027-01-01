@@ -382,7 +382,7 @@ TEST(BookViewer, ReadingStatsShowDailyTimeAcrossBooksSleepAndTheNewYear) {
   fixture.Wait(120'000'000);
   fixture.Go(Button::kDown);
   fixture.Wait(120'000'000);
-  ASSERT_TRUE(fixture.Choose({"Books", "b"}));
+  ASSERT_TRUE(fixture.Choose({"Library", "b"}));
   fixture.Wait(61'000'000);
   ASSERT_TRUE(fixture.Choose({"Daily reading"}, true));
   EXPECT_EQ(fixture.viewer->ShownMenuLabel(2), "Today (goal met)");
@@ -451,6 +451,40 @@ TEST(BookViewer, ReadingStatsShowThirtyDaysAcrossLeapDayAndReturnToTheWeek) {
   EXPECT_EQ(clock.reads, 1);
 }
 
+// Sets the clock in the library's settings, to the time that they show or to the
+// same time a day later.
+void SetClockFromLibrary(Fixture& fixture, bool dayLater = false) {
+  ASSERT_NE(fixture.switcher->Library(), nullptr);
+  fixture.Go(Button::kRight);
+  ASSERT_NE(fixture.switcher->Settings(), nullptr);
+  // Up from the first row wraps to Date and time, the last.
+  fixture.Go(Button::kUp);
+  fixture.Go(Button::kConfirm);
+  const bn::ui::ControlMenu& menu = fixture.switcher->Settings()->Menu();
+  ASSERT_EQ(menu.Title(), "Date and time");
+  if (dayLater) {
+    fixture.Go(Button::kDown);
+    fixture.Go(Button::kDown);
+    fixture.Go(Button::kConfirm);
+    ASSERT_EQ(menu.Title(), "Day");
+    fixture.Go(Button::kDown);
+    fixture.Go(Button::kConfirm);
+  }
+  while (menu.Mark() != 5) {
+    fixture.Go(Button::kDown);
+  }
+  fixture.Go(Button::kConfirm);
+}
+
+// As SetClockFromLibrary(), from a page of a book and back to it.
+void SetClockFromBook(Fixture& fixture, bool dayLater = false) {
+  ASSERT_TRUE(fixture.Choose({"Library"}, true));
+  ASSERT_NO_FATAL_FAILURE(SetClockFromLibrary(fixture, dayLater));
+  fixture.Go(Button::kBack);
+  fixture.Go(Button::kBack);
+  ASSERT_EQ(fixture.switcher->Library(), nullptr);
+}
+
 TEST(BookViewer, ReadingStatsApplyClockSetupAndCorrectionsWhileTheBookIsOpen) {
   LocalClock clock;
   Fixture fixture;
@@ -464,11 +498,9 @@ TEST(BookViewer, ReadingStatsApplyClockSetupAndCorrectionsWhileTheBookIsOpen) {
   clock.time = std::unexpected(WallClockStatus::kNotSet);
   fixture.StartAgain();
   fixture.Wait(65'000'000);
-  ASSERT_TRUE(fixture.Choose({"Date and time", "Set clock"}, true));
-  EXPECT_EQ(fixture.viewer->ShownMenuLabel(3), "Daily reading");
-  fixture.Go(Button::kBack);
+  ASSERT_NO_FATAL_FAILURE(SetClockFromBook(fixture));
   fixture.Wait(45'000'000);
-  ASSERT_TRUE(fixture.Choose({"Date and time", "Day", "02", "Set clock"}));
+  ASSERT_NO_FATAL_FAILURE(SetClockFromBook(fixture, true));
   ASSERT_TRUE(fixture.Choose({"Daily reading"}, true));
   EXPECT_TRUE(fixture.viewer->ShownMenuText(0).value.starts_with("30 min"));
   EXPECT_EQ(fixture.viewer->ShownMenuText(3).value, "45 sec");
@@ -681,7 +713,7 @@ TEST(ScreenSwitcher, LibraryStatsCanRetryClearingWithoutAClockAndResumeThePaused
   fixture.Go(Button::kDown);
   fixture.Wait(5'000'000);
   const auto where = fixture.Where();
-  ASSERT_TRUE(fixture.Choose({"Books"}, true));
+  ASSERT_TRUE(fixture.Choose({"Library"}, true));
   fixture.Go(Button::kLeft);
   ASSERT_NE(fixture.switcher->Settings(), nullptr);
   const auto& menu = fixture.switcher->Settings()->Menu();
@@ -714,7 +746,7 @@ TEST(ScreenSwitcher, StatsTabWithoutAClockShowsTotalsAndPreservesThePausedPage) 
   fixture.Book("book", {Short(30)});
   fixture.StartAgain();
   fixture.Wait(10'000'000);
-  ASSERT_TRUE(fixture.Choose({"Books"}, true));
+  ASSERT_TRUE(fixture.Choose({"Library"}, true));
   const auto paused = fixture.viewer->Statistics().session;
   fixture.TouchAt(fixture.viewer->PageWidth() * 5 / 6, 1);
   fixture.Settle();
@@ -770,20 +802,6 @@ TEST(ScreenSwitcher, LibraryStatsRetryUnreadHistoryAndCanSleepOnTheTab) {
   EXPECT_TRUE(fixture.switcher->Resting());
 }
 
-void SetClockFromLibrary(Fixture& fixture) {
-  ASSERT_NE(fixture.switcher->Library(), nullptr);
-  fixture.Go(Button::kRight);
-  ASSERT_NE(fixture.switcher->Settings(), nullptr);
-  // On the first row, Up moves the mark to the last row, Date and time.
-  fixture.Go(Button::kUp);
-  fixture.Go(Button::kConfirm);
-  ASSERT_EQ(fixture.switcher->Settings()->Menu().Title(), "Date and time");
-  for (int i = 0; i < 5; ++i) {
-    fixture.Go(Button::kDown);
-  }
-  fixture.Go(Button::kConfirm);
-}
-
 TEST(BookViewer, ReadingStatsUseTheTimeSavedBeforeTheFirstBookOpens) {
   LocalClock clock;
   Fixture fixture;
@@ -818,7 +836,7 @@ TEST(BookViewer, ReadingStatsUseOnlySuccessfulClockChangesFromLibrarySettings) {
   fixture.StartAgain();
   for (const bool fail : {true, false}) {
     clock.failSet = fail;
-    ASSERT_TRUE(fixture.Choose({"Books"}, true));
+    ASSERT_TRUE(fixture.Choose({"Library"}, true));
     ASSERT_NO_FATAL_FAILURE(SetClockFromLibrary(fixture));
     if (fail) {
       fixture.Go(Button::kBack);
@@ -844,7 +862,7 @@ TEST(BookViewer, ReadingStatsLeaveDailyReadingAloneWithoutAValidDate) {
     fixture.StartAgain();
     fixture.Wait(5'000'000);
     fixture.Go(Button::kConfirm);
-    EXPECT_EQ(fixture.viewer->ShownMenuCount(), 6U);
+    EXPECT_EQ(fixture.viewer->ShownMenuCount(), 3U);
     EXPECT_EQ(fixture.viewer->ShownMenuLabel(2), "Reading statistics");
     fixture.viewer->Sleep();
     fixture.Settle();
@@ -1163,15 +1181,15 @@ TEST(BookViewer, ReadingStatsKeepBookTotalsAndIgnoreNotesAndLibraryTime) {
   fixture.Go(Button::kDown);
   ASSERT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kCutShort);
   fixture.Wait(60'000'000);
-  ASSERT_TRUE(fixture.Choose({"Books", "b"}));
+  ASSERT_TRUE(fixture.Choose({"Library", "b"}));
   EXPECT_EQ(fixture.viewer->Statistics().book.timeUs, 0U);
   fixture.Wait(5'000'000);
-  ASSERT_TRUE(fixture.Choose({"Books"}, true));
+  ASSERT_TRUE(fixture.Choose({"Library"}, true));
   const auto before = fixture.viewer->Statistics().session.timeUs;
   fixture.Wait(60'000'000);
   EXPECT_EQ(fixture.viewer->Statistics().session.timeUs, before);
   fixture.Go(Button::kBack);
-  ASSERT_TRUE(fixture.Choose({"Books", "a"}));
+  ASSERT_TRUE(fixture.Choose({"Library", "a"}));
   const auto totals = fixture.viewer->Statistics();
   EXPECT_EQ(totals.session.pages, 2U);
   EXPECT_EQ(totals.session.paceTimeUs, 0U);
@@ -1296,7 +1314,7 @@ TEST(BookViewer, ReadingStatsCountFinishedBooksOnceWithoutAClockOrFooter) {
   EXPECT_EQ(fixture.viewer->Statistics().lifetime.finished, 0U);
   fixture.Wait(3'000'000);
   EXPECT_EQ(fixture.viewer->Statistics().lifetime.finished, 1U);
-  ASSERT_TRUE(fixture.Choose({"Books", "b"}));
+  ASSERT_TRUE(fixture.Choose({"Library", "b"}));
   fixture.Wait(5'000'000);
   const auto before = fixture.viewer->Statistics();
   EXPECT_EQ(before.lifetime.finished, 2U);
@@ -1392,7 +1410,7 @@ TEST(BookViewer, ReadingStatsClearAllHistoryAcrossBooksAndRestartButKeepGoalAndP
   fixture.StartAgain();
   ASSERT_TRUE(fixture.Choose({"Daily reading", "Daily goal", "30 min"}));
   fixture.Wait(4'000'000);
-  ASSERT_TRUE(fixture.Choose({"Books", "b"}));
+  ASSERT_TRUE(fixture.Choose({"Library", "b"}));
   fixture.Wait(5'000'000);
   fixture.Go(Button::kDown);
   fixture.Wait(5'000'000 + BookViewer::kSaveAfterUs);
@@ -1417,7 +1435,7 @@ TEST(BookViewer, ReadingStatsClearAllHistoryAcrossBooksAndRestartButKeepGoalAndP
   EXPECT_EQ(fixture.viewer->ShownMenuText(12).value, "0 days");
   fixture.Go(Button::kBack);
   fixture.Go(Button::kBack);
-  ASSERT_TRUE(fixture.Choose({"Books", "a"}));
+  ASSERT_TRUE(fixture.Choose({"Library", "a"}));
   EXPECT_EQ(fixture.viewer->Statistics().book.pages, 0U);
   fixture.Wait(4'000'000);
   EXPECT_EQ(fixture.viewer->Statistics().lifetime.finished, 1U);
@@ -1472,17 +1490,17 @@ TEST(BookViewer, ReadingStatsReturningFromLibraryDoesNotCountTheSavedPageTwice) 
   fixture.Book("b", {Short(30)});
   fixture.StartAgain();
   fixture.Wait(3'000'000);
-  ASSERT_TRUE(fixture.Choose({"Books"}, true));
+  ASSERT_TRUE(fixture.Choose({"Library"}, true));
   ASSERT_TRUE(fixture.storage.Has(StatsPath("a")));
   fixture.Wait(300'000'000);
   fixture.Go(Button::kBack);
   fixture.Wait(4'000'000);
   fixture.Go(Button::kDown);
-  ASSERT_TRUE(fixture.Choose({"Books", "b"}));
+  ASSERT_TRUE(fixture.Choose({"Library", "b"}));
   EXPECT_EQ(fixture.viewer->Statistics().book.pages, 0U);
   EXPECT_EQ(fixture.storage.Contents(StatsPath("a")).size(), 2 * bn::core::kSlotBytes);
   fixture.Wait(5'000'000);
-  ASSERT_TRUE(fixture.Choose({"Books", "a"}));
+  ASSERT_TRUE(fixture.Choose({"Library", "a"}));
   fixture.Wait(BookViewer::kSaveAfterUs);
   fixture.StartAgain();
   const auto restored = fixture.viewer->Statistics().book;
@@ -1492,7 +1510,7 @@ TEST(BookViewer, ReadingStatsReturningFromLibraryDoesNotCountTheSavedPageTwice) 
   EXPECT_GE(restored.timeUs, 7'000'000U);
   EXPECT_LT(restored.timeUs, 7'100'000U);
   EXPECT_EQ(restored.timeUs, restored.paceTimeUs);
-  ASSERT_TRUE(fixture.Choose({"Books", "b"}));
+  ASSERT_TRUE(fixture.Choose({"Library", "b"}));
   EXPECT_EQ(fixture.viewer->Statistics().book.pages, 1U);
 }
 

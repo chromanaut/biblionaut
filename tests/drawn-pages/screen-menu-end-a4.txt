@@ -1,11 +1,11 @@
 screen menu-end --device a4 --margin 8 --size 30
-image screen-menu-end-a4.png: 552x768, a4, margin 8, 4 levels: glyphs 105, checksum 1eaff955
+image screen-menu-end-a4.png: 552x768, a4, margin 8, 4 levels: glyphs 107, checksum 2bb8db61
 text 23 41 508 sans bold 30 |End of The Life and Strange
 text 25 75 454 sans bold 30 |Surprizing Adventures of
 text 23 109 467 sans bold 30 |Robinson Crusoe, of York,
 text 23 143 148 sans bold 30 |Mariner
 area 0 166 552 169 ink 3
-text 26 220 98 sans regular 26 |Books
+text 25 220 109 sans regular 26 |Library
 text 522 220 529 sans regular 26 |›
 area 0 251 552 253 ink 1
 text 26 304 277 sans regular 26 |Back to the last page

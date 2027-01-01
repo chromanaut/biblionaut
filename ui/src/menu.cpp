@@ -124,7 +124,11 @@ Menu::Result Menu::ActOnMark() noexcept {
     Enter(item.list);
     return Result::kEntered;
   }
-  switch (source_.MenuChoose(level.list, level.mark)) {
+  return Follow(source_.MenuChoose(level.list, level.mark));
+}
+
+Menu::Result Menu::Follow(MenuAfter after) noexcept {
+  switch (after) {
     case MenuAfter::kStay:
       Hold();
       return Result::kChosen;
@@ -165,6 +169,8 @@ Menu::Result Menu::Tap(MenuTap tap) noexcept {
     }
     case MenuTap::Kind::kBack:
       return Up() ? Result::kClosed : Result::kLeft;
+    case MenuTap::Kind::kTitleDetail:
+      return Follow(source_.MenuChooseDetail(level.list));
     case MenuTap::Kind::kEarlier:
     case MenuTap::Kind::kLater:
       if (tap.index >= count || tap.index == level.mark) {

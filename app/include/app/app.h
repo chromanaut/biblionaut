@@ -62,9 +62,9 @@ struct Services {
   // Whether the device has a row of four buttons below the page
   // (hw::HasButtonRow()). If it has, a menu labels them.
   bool buttonRow = false;
-  // The rows of the menu's About list: the maker and the model
-  // (hw::DeviceName()), and the serial number (hw::SerialNumber()). The list
-  // has no row for an empty text.
+  // The rows of the About list in the library's settings: the maker and the
+  // model (hw::DeviceName()), and the serial number (hw::SerialNumber()). The
+  // list has no row for an empty text. Both must outlive the application.
   const char* deviceName = "";
   const char* serialNumber = "";
   // The cause of this start. Start() sends it in the stream's hello.

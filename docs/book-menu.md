@@ -9,7 +9,7 @@ Four classes share the work:
 - **The book viewer** decides when to show the menu, and passes it presses and touches.
   It implements `BookMenu::Owner`, through which the menu reads the current choices and applies new ones.
 - **`BookMenu`** decides which items each list has and what each item shows, and translates an item or a slider position into a choice.
-- **`DeviceMenu`** supplies the items for the device's settings: the sleep screen, the front light, the vibration, and the clock.
+- **`DeviceMenu`** supplies the items for the device's settings: the sleep screen, the front light, and the vibration.
   The settings beside the library use it too ([The device's settings in a menu](settings.md#the-devices-settings-in-a-menu)).
 - **`ui::ControlMenu`** keeps the *mark*, which is the highlight on the row that a button acts on.
   It also turns the pages of a list, and passes each press to the list or the page of controls that is open ([A menu with pages of controls](controls.md#a-menu-with-pages-of-controls)).
@@ -29,10 +29,8 @@ The top list has these items, in this order:
 | Vibration | The device has a vibration motor | Turns [the vibration](#the-vibration) on or off |
 | Reading statistics | Always | Shows [reading times and estimates](#reading-statistics) |
 | Daily reading | The device knows the date | Shows [the last days and a goal](#daily-reading) |
-| About | Always | Shows [the version and the credits](#about) |
-| Books | Always | Closes the menu and opens the [library](screens.md#the-library) |
+| Library | The device has a row of buttons below the page (X4 and X3) | Closes the menu and opens [the library](screens.md#the-library) |
 | Sleep | The firmware cannot read the power key (T5 and PaperS3) | Closes the menu and puts the device to sleep |
-| Date and time | The device has a clock | Sets [the clock](#date-and-time) |
 
 If an item has a current choice, the menu shows the choice at the right of the item, such as "Serif, medium, left" beside Text.
 So every row of the top list has one line.
@@ -40,15 +38,19 @@ So every row of the top list has one line.
 Sleep works only on battery power.
 If the application cannot confirm that the device runs on its battery, the viewer returns to the book.
 
-Date and time comes last because the reader rarely needs it.
-About comes before Books, so Books is the last item on a device that has neither a clock nor Sleep, such as the X4.
-On such a device, one press of Up from the first item reaches Books.
+On every other device, **Library** is at the right of the top list's title bar instead of in a row.
+It stays in the same place whichever items the list has, and never moves to a second page.
+Back is at the left of the title bar, where a reader expects it, and Library is at the other end, because it leaves the book.
+Its touch area is only the word and a small margin, so that a tap that misses Back does not leave the book.
+The lists that open from the top list have no Library.
+
+The menu has neither [About](about.md) nor [Date and time](wall-clock.md#setting-the-clock), because a reader rarely needs them.
+They are in the [settings beside the library](screens.md#the-settings-beside-the-library).
 
 While the viewer shows a footnote, the menu opens only if the page has references to other notes.
 It then has only the list of these references, and Back returns to the note.
 
 The menu decides which optional items it has when it opens, so the items stay in place while it is open.
-The only exception is Daily reading, which appears once the reader has set the clock.
 
 ## The contents
 
@@ -157,29 +159,6 @@ Until the reader chooses, the vibration is on.
 The [Metalio E-Ink 4 Plus](metalio4plus.md#the-vibration-motor) and the [Metalio E-Ink 4](metalio4.md#the-vibration-motor) have a motor.
 The desktop's simulated E-Ink 4 keeps the choice but does not buzz ([Try the desktop simulator](metalio4.md#try-the-desktop-simulator)).
 
-## Date and time
-
-Date and time sets the device's [clock](wall-clock.md) to the local time.
-The X4 has no clock.
-
-The list has an item for the year, the month, the day, the hour (0 to 23), and the minute.
-Each item opens a list of numbers.
-A choice changes only a draft, which Back discards.
-If the draft's month is too short for its day, the day becomes the last of the month.
-**Set clock** writes the draft to the clock with the seconds at zero, so choose it at the start of a minute.
-
-The last item, **Set clock**, also shows a problem:
-
-| Text | Meaning |
-|---|---|
-| Not set | The clock has lost its time. The draft starts at the earliest minute that the firmware accepts |
-| Time too early | The draft is before that minute. The reader has to change it |
-| No answer | The clock did not respond |
-| Save failed | The clock responded, but did not keep the time. Try again |
-
-After it sets the clock, the menu returns to the top list, which shows "Clock set".
-[Daily reading](#daily-reading) uses the new date immediately.
-
 ## Reading statistics
 
 Reading statistics shows the reading time and the number of pages for the session, for the open book, and for all books since [lifetime tracking](reading-stats.md#lifetime-totals) began.
@@ -226,7 +205,7 @@ Its title is "End of" and the title of the book, on as many lines as it needs.
 For a book without a title, the list's title is "End of the book".
 The list has two items:
 
-- **Books** opens the library.
+- **Library** opens the library.
 - **Back to the last page** returns to the page shown before.
   After a press for the next chapter, it reads **Back to where you were**, because the press can come from any page of the last chapter.
 
@@ -253,64 +232,8 @@ On a page of controls, and in a list, a swipe right from the left edge does the 
 A swipe down from the top edge of the book's page opens the menu.
 If an earlier press has already opened the menu, `Take()` ignores the swipe, because the reader did not mean to turn a page of a list.
 
-The menu logs each touch on a list, and each swipe on a page of controls, and gives its position in thousandths of the page's width and height: `book: a touch at 990/20 in the menu: back`, `book: a swipe up from 500/600 in the menu: next items`.
+The menu logs each touch on a list, and each swipe on a page of controls, and gives its position in thousandths of the page's width and height: `book: a touch at 10/20 in the menu: back`, `book: a swipe up from 500/600 in the menu: next items`.
 `LogShown()` logs each drawing: `book: menu: Menu, 4 items, the mark on 1`, `book: menu: Text: Serif, Medium, Left, margin 8 px, the mark on 2`.
-
-## About
-
-About (`settings/about.h`) identifies the build and the device, and credits other projects.
-The [settings beside the library](screens.md#the-settings-beside-the-library) show the same list.
-It begins with these rows, and leaves out a row if the device does not report its value:
-
-- **Version**: the release, such as `0.1.0-dev`.
-- **Commit**: the short hash of the commit, such as `5e068ca`.
-  The row adds "with changes" if a tracked file had uncommitted changes, and shows "unknown" for a build outside a Git checkout.
-- **Device**: the maker and the model that the firmware detected, such as `Xteink X4` (`hw::DeviceName()`).
-- **Serial number**: the MAC address that the chip's maker wrote into the chip (`hw::SerialNumber()`).
-  The chip reports the same number over USB, where [`tools/device-port`](building.md#device-build) finds the device by it.
-  The firmware does not log this number, because people share captures of the log.
-- **Fonts**: the range of sizes, and an ID.
-  The ID is the layout checksum of the [fonts image](fonts.md).
-  The ID changes if a new fonts image can move text on a page, but not if only the glyphs' pixels differ.
-
-The credits follow under two headings:
-
-- **Included in Biblionaut**: projects whose code or tables ship in a firmware, each with its purpose, its license, and its copyright holder.
-  Each row opens the project's [license text](#license-texts).
-- **With thanks to**: projects from which Biblionaut uses only a method or a value, such as how to drive a panel.
-  These rows show no license, because a license would imply that the firmware contains the project's code.
-
-The credits are the same in every board's firmware.
-They do not replace the notices that the licenses require.
-They leave out the fonts, which the firmware cannot identify, and the copyright lines of single files.
-Each firmware build writes the full notices in a file beside the firmware ([The notices](building.md#the-notices)).
-
-`cmake/write_version.cmake` reads the commit at every build, and rewrites its header only if the version changed.
-Only `settings/src/version.cpp` includes that header, so a new commit recompiles one file.
-The [diagnostic stream](diagnostics.md), crash reports, and the power check report the version as one string, such as `0.1.0-dev+5e068ca.changed` (`settings/version.h`).
-
-## License texts
-
-The license text of an included project is a list of [prose](menus.md#prose): plain lines without a mark, which the reader pages through.
-Back returns to the project's row.
-
-A project can have several texts (`Acknowledgement::texts`), which its page shows in order.
-The terms of all of picolibc's files would fill hundreds of pages.
-So its page shows only the terms of picolibc and of newlib, which cover most of the files.
-The last paragraph refers the reader to the notices beside the firmware.
-
-The texts are in `third_party/licenses/about`, with one line for each paragraph.
-`tools/firmware-notices.py --shown` writes them from the license files of the projects, and every firmware build fails if a text there differs from its source ([The notices](building.md#the-notices)).
-The repository keeps the texts because the desktop application, which has no ESP-IDF, shows them too.
-The build compiles the texts into the firmware.
-It stores each different paragraph once (`settings/license_texts.h`), because several projects use the MIT License.
-
-`LicensePage` (`settings/license_page.h`) makes the texts available to any menu with an About list.
-The menu gives it a range of list numbers, one for each credit (`BookMenu::kLicenses`), and forwards the calls for those lists to `LicensePage`.
-When the menu first draws a text, `LicensePage` breaks the whole text into lines, because the foot of the page shows the number of pages.
-For the longest text, the Apache License, this takes at most about 0.4 seconds on an X4 (calculated).
-`LicensePage` keeps only the position of each line, about 2 KB for the longest text, until the menu leaves the text.
-If the device does not have enough free memory for all the lines, `LicensePage` cuts the text short, and `LogShown()` logs this.
 
 ## Adding an item
 
@@ -323,14 +246,10 @@ If the rows of a new list have a second line, a bar, a heading, or a figure, exc
 ## Tests
 
 ```
-./build/host/tests/reader_tests --gtest_filter='BookMenu*:About*:License*'
+./build/host/tests/reader_tests --gtest_filter='BookMenu*'
 ```
 
 - `tests/unit/reader/book_menu_test.cpp` tests the menu with simulated hardware and an owner that records each choice.
-- `tests/unit/reader/about_test.cpp` compares the credits with `THIRD_PARTY.md`.
-- `tests/unit/reader/license_page_test.cpp` and `tests/unit/reader/license_texts_test.cpp` test the license texts, and compare them with the files in `third_party/licenses/about`.
-  `e2e.FirmwareNotices` compares the names of each project's texts with the table in `tools/firmware-notices.py`.
-- `e2e.WriteVersion` runs the version script on a temporary repository.
-- `e2e.BookViewer` sets the clock on a simulated X3.
+- `e2e.BookViewer` uses the menu on a simulated X4 and T5.
 
 The book viewer's tests check what each choice changes on a page ([The book viewer](book-viewer.md#tests)).

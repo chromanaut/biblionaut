@@ -32,7 +32,7 @@ constexpr const char* kToLastPage = "Back to the last page";
 constexpr const char* kToPlace = "Back to where you were";
 
 // The rows of that list.
-constexpr std::size_t kBooksRow = 0;
+constexpr std::size_t kLibraryRow = 0;
 constexpr std::size_t kBackRow = 1;
 
 // Opens a book of twelve lines at its second page, which is its last.
@@ -74,16 +74,16 @@ TEST(BookViewer, SaysThatTheBookHasEndedAtAPressForwardOnItsLastPage) {
   ASSERT_TRUE(fixture.viewer->MenuOpen()) << fixture.AllLines();
   EXPECT_EQ(fixture.viewer->ShownMenuTitle(), kTitle);
   ASSERT_EQ(fixture.viewer->ShownMenuCount(), 2U);
-  EXPECT_EQ(fixture.viewer->ShownMenuLabel(kBooksRow), "Books");
+  EXPECT_EQ(fixture.viewer->ShownMenuLabel(kLibraryRow), "Library");
   EXPECT_EQ(fixture.viewer->ShownMenuLabel(kBackRow), kToLastPage);
-  EXPECT_EQ(fixture.viewer->ShownMenuMark(), kBooksRow);
+  EXPECT_EQ(fixture.viewer->ShownMenuMark(), kLibraryRow);
   EXPECT_EQ(fixture.display.Count(Op::kRefresh), refreshes + 1);
   EXPECT_TRUE(fixture.Said("book: nothing after chapter 1 to show"));
   // More presses forward move the mark, and do not leave the list.
   fixture.Go(Button::kDown);
   EXPECT_EQ(fixture.viewer->ShownMenuMark(), kBackRow);
   fixture.Go(Button::kRight);
-  EXPECT_EQ(fixture.viewer->ShownMenuMark(), kBooksRow);
+  EXPECT_EQ(fixture.viewer->ShownMenuMark(), kLibraryRow);
   EXPECT_TRUE(ShowsTheEnd(fixture));
   EXPECT_EQ(fixture.display.Count(Op::kRefresh), refreshes + 3);
 }
@@ -243,7 +243,7 @@ TEST(BookViewer, TakesTapsAtTheEndOfTheBookByRowAndOnTheLeftAsThePageBefore) {
   Tap(fixture, 900, kBelowRows);
   fixture.Settle();
   ASSERT_TRUE(ShowsTheEnd(fixture));
-  fixture.TouchItem(kBooksRow);
+  fixture.TouchItem(kLibraryRow);
   fixture.Settle();
   EXPECT_NE(fixture.switcher->Library(), nullptr);
 }
@@ -275,7 +275,7 @@ TEST(BookViewer, ChoosesNothingAtTheEndOfTheBookForATapMadeBeforeThePanelShowsIt
   Tap(fixture, 900, kBelowRows);
   fixture.Settle();
   ASSERT_TRUE(ShowsTheEnd(fixture)) << fixture.AllLines();
-  const auto row = fixture.viewer->ShownMenuSpots().parts.rows.at(kBooksRow);
+  const auto row = fixture.viewer->ShownMenuSpots().parts.rows.at(kLibraryRow);
   const auto onBooks = static_cast<std::uint16_t>((((row.top + row.bottom) / 2) * 1000) / fixture.viewer->PageHeight());
   fixture.Go(Button::kBack);
   ASSERT_FALSE(fixture.viewer->MenuOpen());

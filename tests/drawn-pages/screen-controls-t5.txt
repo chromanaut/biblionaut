@@ -1,8 +1,8 @@
 screen controls --device t5 --margin 8 --size 30 --justify justified
-image screen-controls-t5.png: 540x960, t5, margin 8, 4 levels: glyphs 417, checksum 06c7d3b4
-text 24 41 165 sans bold 30 |Controls
-text 461 41 517 sans regular 26 |Back
-area 458 45 517 47 ink 3
+image screen-controls-t5.png: 540x960, t5, margin 8, 4 levels: glyphs 418, checksum e871d7a5
+text 24 41 97 sans regular 26 |‹ Back
+text 200 41 341 sans bold 30 |Controls
+area 23 45 97 47 ink 3
 area 0 64 540 67 ink 3
 text 25 109 84 sans regular 26 |Light
 text 504 109 517 sans regular 26 |0
@@ -73,7 +73,7 @@ text 8 796 532 serif regular 30 |borhood, this truth is so well ﬁxed in
 text 10 837 532 serif regular 30 |the minds of the surrounding fam‐
 text 9 878 532 serif regular 30 |ilies, that he is considered as the
 text 9 919 533 serif regular 30 |rightful property of some one or
-tap 270 0 540 67 back
+tap 0 0 270 67 back
 tap 0 67 78 166 row 0 nothing
 tap 78 67 463 166 row 0 slides
 tap 463 67 540 166 row 0 more

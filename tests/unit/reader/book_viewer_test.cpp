@@ -288,7 +288,7 @@ TEST(BookViewer, FastBookSelectionAppliesOnlyToTheFirstPageAfterTheLibrary) {
   fixture.viewer->UseFastBookSelection(true);
   fixture.Settle();
   ASSERT_EQ(fixture.Refreshes().back(), RefreshMode::kFull);
-  ASSERT_TRUE(fixture.Choose({"Books", "b"}));
+  ASSERT_TRUE(fixture.Choose({"Library", "b"}));
   ASSERT_EQ(fixture.BookPlace(), 1U);
   EXPECT_EQ(fixture.Refreshes().back(), RefreshMode::kFast);
   fixture.Go(Button::kDown);
@@ -307,7 +307,7 @@ TEST(BookViewer, AnImportNoticeEndsFastBookSelection) {
   // Each reading of the clock advances it, so that the import of the first
   // chapter takes long enough for the notice.
   fixture.clock.step = 100'000;
-  ASSERT_TRUE(fixture.Choose({"Books", "b"}));
+  ASSERT_TRUE(fixture.Choose({"Library", "b"}));
   ASSERT_EQ(fixture.viewer->ImportTitle(), "Preparing chapter 1 of 2");
   EXPECT_EQ(fixture.Where(), "chapter 1 at 0+0");
   EXPECT_EQ(fixture.Refreshes().back(), RefreshMode::kHalf);
@@ -320,7 +320,7 @@ TEST(BookViewer, FastBookSelectionStillClearsTheLibraryForARefusalNote) {
   fixture.Start();
   fixture.viewer->UseFastBookSelection(true);
   fixture.Settle();
-  ASSERT_TRUE(fixture.Choose({"Books", "b"}));
+  ASSERT_TRUE(fixture.Choose({"Library", "b"}));
   ASSERT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kRefused);
   EXPECT_EQ(fixture.Refreshes().back(), RefreshMode::kHalf);
 }
@@ -350,7 +350,7 @@ TEST(BookViewer, ShowsANoteAboutTheBookAsAPageTurnedWhereItsChapterWasOnThePanel
     fixture.Book("book", {LongChapter(), LongChapter()});
     showSecondChapter(fixture);
     fixture.storage.failReads = true;
-    ASSERT_TRUE(fixture.Choose({"Books", "book"}));
+    ASSERT_TRUE(fixture.Choose({"Library", "book"}));
     ASSERT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kBookNotOpened) << fixture.AllLines();
     EXPECT_EQ(fixture.Refreshes().back(), RefreshMode::kFast);
   }
@@ -361,7 +361,7 @@ TEST(BookViewer, ShowsANoteAboutTheBookAsAPageTurnedWhereItsChapterWasOnThePanel
     showSecondChapter(fixture);
     // Someone replaces the EPUB with a ZIP file that has no package in it.
     fixture.storage.Put("/books/book.epub", bn::test::Epub({{.name = "a.txt", .contents = "xx"}}));
-    ASSERT_TRUE(fixture.Choose({"Books", "book"}));
+    ASSERT_TRUE(fixture.Choose({"Library", "book"}));
     ASSERT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kBookNotImported) << fixture.AllLines();
     EXPECT_EQ(fixture.Refreshes().back(), RefreshMode::kFast);
   }
@@ -404,7 +404,7 @@ TEST(BookViewer, ShowsAnotherChapterAsAPageTurnedWhereItsRefreshPolicySaysSo) {
     EXPECT_EQ(fixture.Refreshes().back(), RefreshMode::kHalf);
 
     // It also shows the first page of another book with a half refresh.
-    ASSERT_TRUE(fixture.Choose({"Books", "b"}));
+    ASSERT_TRUE(fixture.Choose({"Library", "b"}));
     ASSERT_EQ(fixture.BookPlace(), 1U);
     EXPECT_EQ(fixture.Refreshes().back(), RefreshMode::kHalf);
   }
@@ -433,7 +433,7 @@ TEST(BookViewer, ShowsTheFirstPageOfAnotherBookByAHalfRefresh) {
   fixture.Start();
   fixture.Settle();
   fixture.Go(Button::kDown);
-  ASSERT_TRUE(fixture.Choose({"Books", "b-second"}));
+  ASSERT_TRUE(fixture.Choose({"Library", "b-second"}));
   EXPECT_EQ(fixture.BookPlace(), 1U);
   fixture.Go(Button::kDown);
   // The viewer shows the first page with a full refresh, and the next page and
@@ -596,7 +596,7 @@ TEST(BookViewer, GoesFromBookToBookAndBackToTheFirstWhereItWasLeft) {
   fixture.Settle();
   ASSERT_EQ(fixture.CardBooks().size(), 2U);
   fixture.Go(Button::kDown);
-  ASSERT_TRUE(fixture.Choose({"Books", "b"}));
+  ASSERT_TRUE(fixture.Choose({"Library", "b"}));
   EXPECT_EQ(fixture.BookPlace(), 1U);
   EXPECT_EQ(fixture.Where(), "chapter 1 at 0+0");
   ASSERT_EQ(fixture.viewer->Glyphs().size(), 2U);
@@ -607,7 +607,7 @@ TEST(BookViewer, GoesFromBookToBookAndBackToTheFirstWhereItWasLeft) {
   // again. The viewer saved that place when it opened the library, before the
   // save was due.
   EXPECT_EQ(fixture.LeftAt("a"), "chapter 1 at 9+0");
-  ASSERT_TRUE(fixture.Choose({"Books", "a"}));
+  ASSERT_TRUE(fixture.Choose({"Library", "a"}));
   EXPECT_EQ(fixture.BookPlace(), 0U);
   EXPECT_EQ(fixture.Where(), "chapter 1 at 9+0");
   EXPECT_EQ(fixture.viewer->Glyphs().size(), 6U);
@@ -656,17 +656,17 @@ TEST(BookViewer, ReportsThatANonBookFileAndABookWithNothingInItCannotBeOpened) {
   fixture.Go(Button::kDown);
   fixture.Go(Button::kRight);
   EXPECT_EQ(fixture.viewer->Shown(), 1U);
-  ASSERT_TRUE(fixture.Choose({"Books", "b-nothing"}));
+  ASSERT_TRUE(fixture.Choose({"Library", "b-nothing"}));
   EXPECT_FALSE(fixture.viewer->HasPage());
   EXPECT_TRUE(fixture.Said("book: b-nothing.epub: nothing to show (no chapter of it has anything to show)"));
   EXPECT_EQ(fixture.viewer->WhyNotOpened(), BookViewer::NotOpened::kNothingToShow);
   EXPECT_EQ(fixture.viewer->NoteText(), "It has nothing in it the device can show.");
-  ASSERT_TRUE(fixture.Choose({"Books", "c-book"}));
+  ASSERT_TRUE(fixture.Choose({"Library", "c-book"}));
   EXPECT_TRUE(fixture.viewer->HasPage());
   EXPECT_EQ(fixture.viewer->Glyphs().size(), 2U);
   EXPECT_EQ(fixture.viewer->Shown(), 3U);
   // The viewer shows the same note in place of a page of another book.
-  ASSERT_TRUE(fixture.Choose({"Books", "b-nothing"}));
+  ASSERT_TRUE(fixture.Choose({"Library", "b-nothing"}));
   EXPECT_FALSE(fixture.viewer->HasPage()) << fixture.AllLines();
   EXPECT_EQ(fixture.viewer->WhyNotOpened(), BookViewer::NotOpened::kNothingToShow);
   EXPECT_EQ(fixture.viewer->Shown(), 4U);
@@ -835,7 +835,7 @@ TEST(BookViewer, RebuildsThePageAfterTheLibraryOnBothSidesOfTheMenuFaceLimit) {
     fixture.Settle();
     ASSERT_TRUE(fixture.Said(styles == 2 ? "book: 8 faces held" : "book: 9 faces held")) << fixture.AllLines();
     const auto glyphs = fixture.viewer->Glyphs().size();
-    ASSERT_TRUE(fixture.Choose({"Books"}, true));
+    ASSERT_TRUE(fixture.Choose({"Library"}, true));
     ASSERT_NE(fixture.switcher->Library(), nullptr);
     fixture.Go(Button::kBack);
     EXPECT_EQ(fixture.viewer->Glyphs().size(), glyphs);
@@ -966,7 +966,7 @@ TEST(BookViewer, GoesThroughSomePagesOfEachBookByItselfOnATour) {
                                       "chapter 2 at 0+0", "chapter 2 at 9+0", "chapter 2 at 0+0", "chapter 1 at 27+0",
                                       "chapter 1 at 0+0"}));
   // After the tour, the buttons and the menu work as usual.
-  ASSERT_TRUE(fixture.Choose({"Books", "a"}));
+  ASSERT_TRUE(fixture.Choose({"Library", "a"}));
   EXPECT_EQ(fixture.BookPlace(), 0U);
 }
 

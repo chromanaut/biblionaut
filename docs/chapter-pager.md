@@ -33,6 +33,7 @@ A place in a chapter is a block and a count of characters into it, counted as th
   Each record holds:
   - the block;
   - the characters of the block that are on the line, and how wide they are;
+  - how far in the line's text begins, where the block keeps its spaces as written and the line begins with some (`ChapterLine::indent`, [The paragraph setter](paragraph-setter.md));
   - where the line stands on the page, and its height;
   - the space that belongs above it;
   - how many spaces between words it has;
@@ -115,6 +116,7 @@ A place in a chapter is a block and a count of characters into it, counted as th
     The pager records the block's first line as beginning with the capital's characters, so that every character of the block is still on a line, and a place among the capital's characters is on the first line.
     That line's width covers only the rest of its text.
     The setter leaves out any spaces between the capital and the next word, as it does at the start of every paragraph, so code that draws the line skips them too.
+    In a block that keeps its spaces as written, those spaces are the first line's indentation beside the capital.
   - Each line beside the capital records how many such lines there are from it down (`ChapterLine::beside`).
     Each of them except the first is kept with the line above it, so a page holds all of them or none, going down and going up, and a chapter opened at one of them is shown from the first.
   - If a block has fewer lines than its capital stands beside, the pager makes the block's last line higher by one line for each line it lacks, with its text at the top, so that the next block begins below the capital.

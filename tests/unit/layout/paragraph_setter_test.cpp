@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <random>
 #include <span>
 #include <string>
@@ -64,6 +65,8 @@ struct Setting {
   bool goesOn = false;
   // What lines that end with hyphens cost (ParagraphSettings::hyphenCosts).
   bn::layout::HyphenCosts costs = {};  // NOLINT(readability-redundant-member-init)
+  // The spaces that begin a line are its indentation.
+  bool keepsIndent = false;
 };
 
 class Kept final : public TextLineSink {
@@ -143,7 +146,8 @@ Set SetRuns(const Runs& runs, TestMeasure& measure, const Setting& setup = {}) {
   setter.UseHyphenator(setup.hyphenator);
   const ParagraphSettings settings{.widths = {.first = setup.first, .rest = setup.width},
                                    .hyphenPenalty = setup.penalty,
-                                   .hyphenCosts = setup.costs};
+                                   .hyphenCosts = setup.costs,
+                                   .keepsIndent = setup.keepsIndent};
   set.begun = setter.Begin(settings, measure, kept);
   if (set.begun != ParagraphStatus::kOk) {
     return set;
@@ -1713,6 +1717,30 @@ std::string MadeUpText(std::uint32_t seed, std::size_t words, bool longWords, bo
 
 bool IsBetweenWords(char ch) { return ch == ' ' || ch == '\t' || ch == '\r' || ch == '\n'; }
 
+std::uint32_t NarrowestOf(const Setting& setup) {
+  std::uint32_t narrowest = setup.width;
+  for (const std::uint16_t width : setup.first) {
+    narrowest = std::min<std::uint32_t>(narrowest, width);
+  }
+  return narrowest;
+}
+
+// How wide the spaces between a line end, or the start of the text, and the
+// character at `at` are, with a tab stop every eight spaces. 0 where something
+// other than spaces, and marks that no line shows, comes between.
+std::uint32_t WrittenIndentAt(const std::string& text, std::size_t at, TestMeasure& measure) {
+  const std::string before = text.substr(0, at);
+  const std::string spaces = WithoutMarks(before.substr(before.rfind('\n') + 1));  // 0 after no line end.
+  std::uint32_t columns = 0;
+  for (const char ch : spaces) {
+    if (!IsBetweenWords(ch)) {
+      return 0;
+    }
+    columns = ch == '\t' ? columns + 8 - (columns % 8) : columns + 1;
+  }
+  return columns * measure.SpaceWidth(0);
+}
+
 // Checks what is true of the lines of any paragraph, whatever its text. Reports
 // each failure, and returns how many there were.
 int CheckLines(const Set& set, TestMeasure& measure, const Setting& setup, const std::string& what) {
@@ -1774,8 +1802,22 @@ int CheckLines(const Set& set, TestMeasure& measure, const Setting& setup, const
            i);
     }
     const std::uint32_t allowed = i < setup.first.size() ? setup.first[i] : setup.width;
-    if (line.overfull != (line.width > allowed)) {
+    if (line.overfull != (line.width + line.indent > allowed)) {
       fail("has an overfull flag that disagrees with its allowed width", i);
+    }
+    // Its indentation: all of the spaces written before it, where they take no
+    // more than half the narrowest line and leave room for the first word.
+    const std::uint32_t written =
+        setup.keepsIndent && !on.empty() ? WrittenIndentAt(text, line.begin, measure) : std::uint32_t{0};
+    const std::uint32_t narrowest = NarrowestOf(setup);
+    const std::uint32_t most = std::min(written, narrowest / 2);
+    const auto wordEnd = std::ranges::find_if(text.begin() + line.begin, text.end(), IsBetweenWords);
+    const std::uint32_t word = measure.WidthOf(WithoutMarks(std::string(text.begin() + line.begin, wordEnd)), 0);
+    if (line.indent > most) {
+      fail("has an indentation of " + std::to_string(line.indent) + ", more than " + std::to_string(most), i);
+    }
+    if (most + word <= narrowest && line.indent != most) {
+      fail("has an indentation of " + std::to_string(line.indent) + ", not " + std::to_string(most), i);
     }
     // One character can be wider than a line, and then nothing else that has
     // any width is on the line with it.
@@ -1811,15 +1853,19 @@ TEST(ParagraphSetter, PlacesAllOfAnyTextOnLinesWhoseWidthsAddUp) {
     setup.records = seed % 7 == 0 ? ParagraphSetter::kMinRecords : ParagraphSetter::kUsualRecords;
     setup.nodes = seed % 9 == 0 ? LineBreaker::kMinNodes : LineBreaker::kUsualNodes;
     setup.hyphenator = seed % 3 == 1 ? nullptr : language.Get();
-    TestMeasure measure;
-    const Set set = SetText(text, measure, setup);
+    // The same text with its indentation kept, and without.
+    for (const bool keeps : {false, true}) {
+      setup.keepsIndent = keeps;
+      TestMeasure measure;
+      const Set set = SetText(text, measure, setup);
 
-    const std::string what = "seed " + std::to_string(seed);
-    ASSERT_EQ(set.begun, ParagraphStatus::kOk) << what;
-    failures += CheckLines(set, measure, setup, what);
-    EXPECT_FALSE(measure.measuredAMark) << what;
-    EXPECT_FALSE(measure.cutInsideACharacter) << what;
-    EXPECT_FALSE(measure.badPieces) << what;
+      const std::string what = "seed " + std::to_string(seed) + (keeps ? ", indented" : "");
+      ASSERT_EQ(set.begun, ParagraphStatus::kOk) << what;
+      failures += CheckLines(set, measure, setup, what);
+      EXPECT_FALSE(measure.measuredAMark) << what;
+      EXPECT_FALSE(measure.cutInsideACharacter) << what;
+      EXPECT_FALSE(measure.badPieces) << what;
+    }
   }
 }
 
@@ -1830,14 +1876,38 @@ TEST(ParagraphSetter, PlacesAllOfAnyTextOnLinesWhoseWidthsAddUp) {
 // breaker has enough nodes to hold the whole paragraph.
 
 struct PlainItem {
-  enum class Kind : std::uint8_t { kBox, kSpace, kHyphen, kFree, kAddress, kLineEnd };
+  enum class Kind : std::uint8_t { kBox, kSpace, kHyphen, kFree, kAddress, kLineEnd, kIndent };
   Kind kind = Kind::kBox;
   std::uint16_t width = 0;
   std::uint32_t at = 0;   // Where in the text it begins,
   std::uint32_t end = 0;  // and, of a box, where it ends.
 };
 
-std::vector<PlainItem> PlainItemsOf(const std::string& text, TestMeasure& measure, Hyphenator* hyphenator) {
+// How much of a line the word whose items begin at `first` needs after an
+// indentation: all of it up to a place where a line may end freely, if that
+// fits on a line `narrowest` wide; or else what comes before its first place
+// to end a line; or else its first box.
+std::uint32_t NeededBy(const std::vector<PlainItem>& items, std::size_t first, std::uint32_t narrowest,
+                       std::uint16_t hyphen) {
+  using Kind = PlainItem::Kind;
+  std::uint32_t whole = 0;
+  std::optional<std::uint32_t> toFirst;
+  for (std::size_t i = first; i < items.size() && items[i].kind != Kind::kFree; ++i) {
+    if (items[i].kind == Kind::kBox) {
+      whole += items[i].width;
+    } else if (!toFirst) {
+      toFirst = whole + (items[i].kind == Kind::kHyphen ? hyphen : 0U);
+    }
+  }
+  if (whole <= narrowest) {
+    return whole;
+  }
+  return toFirst && *toFirst <= narrowest ? *toFirst : items[first].width;
+}
+
+std::vector<PlainItem> PlainItemsOf(const std::string& text, TestMeasure& measure, const Setting& setup) {
+  Hyphenator* const hyphenator = setup.hyphenator;
+  const std::uint32_t narrowest = NarrowestOf(setup);
   std::vector<PlainItem> items;
   std::size_t at = 0;
   bool lineStart = true;
@@ -1889,6 +1959,7 @@ std::vector<PlainItem> PlainItemsOf(const std::string& text, TestMeasure& measur
     }
     std::size_t from = 0;
     bool letterSeen = false;
+    const std::size_t wordItems = items.size();
     const auto box = [&](std::size_t to, PlainItem::Kind then) {
       if (to > from) {
         items.push_back({.kind = PlainItem::Kind::kBox,
@@ -1942,7 +2013,19 @@ std::vector<PlainItem> PlainItemsOf(const std::string& text, TestMeasure& measur
       }
     }
     box(word.size(), PlainItem::Kind::kBox);
-    lineStart = false;
+    const std::uint32_t written = setup.keepsIndent && lineStart ? WrittenIndentAt(text, at, measure) : 0U;
+    if (items.size() > wordItems && written != 0) {
+      const std::uint32_t needs = NeededBy(items, wordItems, narrowest, measure.HyphenWidth(0));
+      const std::uint32_t indent = std::min({written, narrowest / 2, narrowest - std::min(needs, narrowest)});
+      if (indent != 0) {
+        items.insert(items.begin() + static_cast<std::ptrdiff_t>(wordItems),
+                     {.kind = PlainItem::Kind::kIndent,
+                      .width = static_cast<std::uint16_t>(indent),
+                      .at = static_cast<std::uint32_t>(at),
+                      .end = 0});
+      }
+    }
+    lineStart = lineStart && items.size() == wordItems;  // A word of marks alone puts nothing on the line.
     at = end;
   }
   return items;
@@ -1957,7 +2040,7 @@ class KeptItems final : public LineSink {
 
 // The lines of a paragraph's text, laid out the second way.
 std::vector<TextLine> PlainLinesOf(const std::string& text, TestMeasure& measure, const Setting& setup) {
-  const std::vector<PlainItem> items = PlainItemsOf(text, measure, setup.hyphenator);
+  const std::vector<PlainItem> items = PlainItemsOf(text, measure, setup);
   std::vector<LineBreaker::Node> nodes(16384);
   LineBreaker breaker(nodes);
   KeptItems kept;
@@ -1965,6 +2048,7 @@ std::vector<TextLine> PlainLinesOf(const std::string& text, TestMeasure& measure
   for (const PlainItem& item : items) {
     switch (item.kind) {
       case PlainItem::Kind::kBox:
+      case PlainItem::Kind::kIndent:
         breaker.AddBox(item.width);
         break;
       case PlainItem::Kind::kSpace:
@@ -2006,7 +2090,11 @@ std::vector<TextLine> PlainLinesOf(const std::string& text, TestMeasure& measure
       out.begin = line.endItem < items.size() ? items[line.endItem].at : static_cast<std::uint32_t>(text.size());
       out.end = out.begin;
     }
-    out.width = line.width;
+    if (any && items[line.firstItem].kind == PlainItem::Kind::kIndent) {
+      out.indent = items[line.firstItem].width;
+      out.begin = items[line.firstItem + 1].at;
+    }
+    out.width = line.width - out.indent;
     out.number = line.number;
     out.hyphen = line.endItem < items.size() && items[line.endItem].kind == PlainItem::Kind::kHyphen;
     out.last = line.last;
@@ -2026,6 +2114,7 @@ void ExpectTheSecondWaysLines(const Set& set, const std::string& text, const Set
     EXPECT_EQ(set.lines[i].begin, expected[i].begin) << what << ", line " << i;
     EXPECT_EQ(set.lines[i].end, expected[i].end) << what << ", line " << i;
     EXPECT_EQ(set.lines[i].width, expected[i].width) << what << ", line " << i;
+    EXPECT_EQ(set.lines[i].indent, expected[i].indent) << what << ", line " << i;
     EXPECT_EQ(set.lines[i].hyphen, expected[i].hyphen) << what << ", line " << i;
     EXPECT_EQ(set.lines[i].last, expected[i].last) << what << ", line " << i;
   }
@@ -2034,6 +2123,7 @@ void ExpectTheSecondWaysLines(const Set& set, const std::string& text, const Set
 TEST(ParagraphSetter, SetsTheSameLinesAsASecondWayOfMakingTheItems) {
   BetweenAAndB language;
   int compared = 0;
+  std::ptrdiff_t indented = 0;  // Lines that begin with an indentation.
   for (std::uint32_t seed = 1; seed <= 600; ++seed) {
     std::mt19937 random(std::mt19937::result_type{seed} * 104729U);
     const std::string text = MadeUpText(seed + 5000, 5 + (random() % 50), false, seed % 2 == 0);
@@ -2047,20 +2137,25 @@ TEST(ParagraphSetter, SetsTheSameLinesAsASecondWayOfMakingTheItems) {
     setup.nodes = 4096;
     setup.records = 8192;
     setup.hyphenator = seed % 3 == 1 ? nullptr : language.Get();
-    TestMeasure measure;
-    const Set set = SetText(text, measure, setup);
-    const std::string what = "seed " + std::to_string(seed);
-    ASSERT_EQ(set.begun, ParagraphStatus::kOk) << what;
-    if (set.lastResortCuts != 0 || set.settledEarly != 0) {
-      continue;  // Not what the second way does.
+    for (const bool keeps : {false, true}) {
+      setup.keepsIndent = keeps;
+      TestMeasure measure;
+      const Set set = SetText(text, measure, setup);
+      const std::string what = "seed " + std::to_string(seed) + (keeps ? ", indented" : "");
+      ASSERT_EQ(set.begun, ParagraphStatus::kOk) << what;
+      if (set.lastResortCuts != 0 || set.settledEarly != 0) {
+        continue;  // Not what the second way does.
+      }
+      ++compared;
+      indented += std::ranges::count_if(set.lines, [](const TextLine& line) { return line.indent != 0; });
+      ExpectTheSecondWaysLines(set, text, setup, what);
     }
-    ++compared;
-    ExpectTheSecondWaysLines(set, text, setup, what);
     if (::testing::Test::HasFailure()) {
       break;
     }
   }
-  EXPECT_GT(compared, 500);
+  EXPECT_GT(compared, 1000);
+  EXPECT_GT(indented, 500);
 }
 
 TEST(ParagraphSetter, SetsAddressesInTheSameLinesAsASecondWayOfMakingTheItems) {
@@ -2110,6 +2205,206 @@ TEST(ParagraphSetter, SetsAddressesInTheSameLinesAsASecondWayOfMakingTheItems) {
   EXPECT_GT(insideAddresses, 500);
 }
 
+// ---- The spaces that begin a line ----
+
+using Indents = std::vector<std::uint32_t>;
+
+Indents IndentsOf(const Set& set) {
+  Indents indents;
+  for (const TextLine& line : set.lines) {
+    indents.push_back(line.indent);
+  }
+  return indents;
+}
+
+TEST(ParagraphSetter, ReportsTheSpacesThatBeginALineAsItsIndentation) {
+  TestMeasure measure = Tens();
+  const Set set = SetText("  aa\nbb cc\n    dd ee", measure, {.width = 200, .keepsIndent = true});
+
+  EXPECT_EQ(set.shown, (Shown{"aa", "bb cc", "dd ee"}));
+  EXPECT_EQ(IndentsOf(set), (Indents{20, 0, 40}));
+  ASSERT_EQ(set.lines.size(), 3U);
+  // The indentation is in neither the line's text nor its width, and is not
+  // one of its places between words.
+  EXPECT_EQ(set.lines[2].begin, 15U);
+  EXPECT_EQ(set.lines[2].end, 20U);
+  EXPECT_EQ(set.lines[2].width, 50U);
+  EXPECT_EQ(set.lines[2].spaces, 1U);
+}
+
+TEST(ParagraphSetter, LeavesTheSpacesThatBeginALineOutWhereItKeepsNoIndentation) {
+  TestMeasure measure = Tens();
+  const Set set = SetText("  aa\n    bb\n\tcc", measure, {.width = 200});
+  EXPECT_EQ(set.shown, (Shown{"aa", "bb", "cc"}));
+  EXPECT_EQ(IndentsOf(set), (Indents{0, 0, 0}));
+}
+
+TEST(ParagraphSetter, GivesALineThatTheTextWrapsOntoNoIndentation) {
+  TestMeasure measure = Tens();
+  const Set set = SetText("  aaa bbb ccc", measure, {.width = 90, .keepsIndent = true});
+  // The indentation takes its part of the line: with it, "aaa bbb" fills the
+  // line, and without it "aaa bbb ccc" would not fit either.
+  EXPECT_EQ(set.shown, (Shown{"aaa bbb", "ccc"}));
+  EXPECT_EQ(IndentsOf(set), (Indents{20, 0}));
+  const Set narrower = SetText("  aaa bbb ccc", measure, {.width = 80, .keepsIndent = true});
+  EXPECT_EQ(narrower.shown, (Shown{"aaa", "bbb ccc"}));
+  EXPECT_EQ(IndentsOf(narrower), (Indents{20, 0}));
+}
+
+TEST(ParagraphSetter, TakesATabInAnIndentationToTheNextEighthSpace) {
+  TestMeasure measure = Tens();
+  const Set set =
+      SetText("\ta\n  \tb\n       \tc\n        \td\n\t\te\n \t f", measure, {.width = 600, .keepsIndent = true});
+  EXPECT_EQ(set.shown, (Shown{"a", "b", "c", "d", "e", "f"}));
+  EXPECT_EQ(IndentsOf(set), (Indents{80, 80, 80, 160, 160, 90}));
+}
+
+TEST(ParagraphSetter, SetsATabBetweenWordsAsWideAsASpace) {
+  TestMeasure measure = Tens();
+  const Set set = SetText("  a\tb", measure, {.width = 600, .keepsIndent = true});
+  ASSERT_EQ(set.lines.size(), 1U);
+  EXPECT_EQ(set.lines[0].width, 30U);
+}
+
+TEST(ParagraphSetter, SetsALineOfOnlySpacesAsAnEmptyLine) {
+  for (const bool keeps : {false, true}) {
+    TestMeasure measure = Tens();
+    const Set set = SetText("a\n    \n  \t \nb\n   ", measure, {.width = 200, .keepsIndent = keeps});
+    // The spaces after the last line end add no line.
+    EXPECT_EQ(set.shown, (Shown{"a", "", "", "b"})) << keeps;
+    EXPECT_EQ(IndentsOf(set), (Indents{0, 0, 0, 0})) << keeps;
+    ASSERT_EQ(set.lines.size(), 4U);
+    EXPECT_EQ(set.lines[1].begin, 6U) << keeps;
+    EXPECT_EQ(set.lines[1].width, 0U) << keeps;
+  }
+}
+
+TEST(ParagraphSetter, AddsUpAnIndentationInSeveralStylesAndCalls) {
+  // A space in style 1 is 15 wide, and one in style 2 is 20.
+  TestMeasure measure = Tens();
+  measure.widerByStyle = 5;
+  const Runs runs = {{.text = "aa\n ", .style = 0}, {.text = "  ", .style = 1}, {.text = " b", .style = 2}};
+  for (const std::size_t atATime : std::vector<std::size_t>{0, 1}) {
+    const Set set = SetRuns(runs, measure, {.width = 400, .atATime = atATime, .keepsIndent = true});
+    EXPECT_EQ(set.shown, (Shown{"aa", "b"})) << atATime;
+    EXPECT_EQ(IndentsOf(set), (Indents{0, 60})) << atATime;
+  }
+}
+
+TEST(ParagraphSetter, IndentsALineByHalfTheNarrowestLineAtMost) {
+  TestMeasure measure = Tens();
+  const std::string text = std::string(60, ' ') + "aa\n" + std::string(9, ' ') + "bb";
+  EXPECT_EQ(IndentsOf(SetText(text, measure, {.width = 200, .keepsIndent = true})), (Indents{100, 90}));
+  // A paragraph whose first line is narrower keeps to that line throughout, so
+  // that lines indented alike begin at the same place.
+  EXPECT_EQ(IndentsOf(SetText(text, measure, {.width = 200, .first = {160}, .keepsIndent = true})), (Indents{80, 80}));
+}
+
+TEST(ParagraphSetter, IndentsALineByLessWhereItsFirstWordWouldNotFitAfterIt) {
+  // A word of 15 letters fits on a line 200 wide by itself, and after an
+  // indentation of no more than 50.
+  TestMeasure measure = Tens();
+  const Setting setup{.width = 200, .keepsIndent = true};
+  const Set set = SetText("        abcdefghijklmno", measure, setup);
+  EXPECT_EQ(set.shown, (Shown{"abcdefghijklmno"}));
+  EXPECT_EQ(IndentsOf(set), (Indents{50}));
+  EXPECT_EQ(set.lastResortCuts, 0U);
+
+  // A word as wide as a line has no indentation, and neither has one that is
+  // wider, which begins the line and goes on in the next.
+  EXPECT_EQ(IndentsOf(SetText("    abcdefghijklmnopqrst", measure, setup)), (Indents{0}));
+  const Set cut = SetText("    abcdefghijklmnopqrstuvwxyz", measure, setup);
+  EXPECT_EQ(cut.shown, (Shown{"abcdefghijklmnop", "qrstuvwxyz"}));
+  EXPECT_EQ(IndentsOf(cut), (Indents{40, 0}));
+}
+
+TEST(ParagraphSetter, LeavesRoomAfterAnIndentationForAWordAsFarAsItsFirstBreak) {
+  TestMeasure measure = Tens();
+  const Setting setup{.width = 100, .keepsIndent = true};
+  // Freely after a hyphen that the text has: "abcdef-" needs 70.
+  const Set dash = SetText("     abcdef-ghijk", measure, setup);
+  EXPECT_EQ(dash.shown, (Shown{"abcdef-", "ghijk"}));
+  EXPECT_EQ(IndentsOf(dash), (Indents{30, 0}));
+  // A soft hyphen does not divide a word that fits on the line by itself.
+  const Set whole = SetText(
+      "     abcd\xC2\xAD"
+      "efgh",
+      measure, setup);
+  EXPECT_EQ(whole.shown, (Shown{"abcdefgh"}));
+  EXPECT_EQ(IndentsOf(whole), (Indents{20}));
+  // It does divide one that does not: "abcdef-" needs 70 with its hyphen.
+  const Set soft = SetText(
+      "     abcdef\xC2\xAD"
+      "ghijkl",
+      measure, setup);
+  EXPECT_EQ(soft.shown, (Shown{"abcdef-", "ghijkl"}));
+  EXPECT_EQ(IndentsOf(soft), (Indents{30, 0}));
+}
+
+TEST(ParagraphSetter, LeavesRoomAfterAnIndentationForAWordInMoreStylesThanItHolds) {
+  // A word of ten letters, each in another style than the letter before it.
+  TestMeasure measure = Tens();
+  Runs runs = {{.text = "         ", .style = 0}};
+  for (std::uint16_t i = 0; i < 10; ++i) {
+    runs.push_back({.text = "a", .style = static_cast<std::uint16_t>(1 + (i % 2))});
+  }
+  const Set set = SetRuns(runs, measure, {.width = 160, .keepsIndent = true});
+  // The setter takes the first eight as one part, and leaves room for it.
+  EXPECT_EQ(IndentsOf(set), (Indents{80, 0}));
+  EXPECT_EQ(set.shown, (Shown{"aaaaaaaa", "aa"}));
+}
+
+TEST(ParagraphSetter, LeavesRoomAfterAnIndentationForTheFirstStyleOfAWordWiderThanTheLine) {
+  // No line may end inside the word, except as a last resort where its style
+  // changes: the first eight letters need 80.
+  TestMeasure measure = Tens();
+  const Runs runs = {{.text = "     ", .style = 0}, {.text = "abcdefgh", .style = 1}, {.text = "ijklmn", .style = 2}};
+  const Set set = SetRuns(runs, measure, {.width = 100, .keepsIndent = true});
+  EXPECT_FALSE(set.tooManyCalls);
+  EXPECT_EQ(set.shown, (Shown{"abcdefgh", "ijklmn"}));
+  EXPECT_EQ(IndentsOf(set), (Indents{20, 0}));
+}
+
+TEST(ParagraphSetter, SetsAWordWiderThanTheLineAfterNoIndentationOnANarrowLine) {
+  // Not even one character has room after an indentation here.
+  TestMeasure measure = Tens();
+  for (const std::uint16_t width : std::vector<std::uint16_t>{5, 10, 15}) {
+    const Set set = SetText("   ab", measure, {.width = width, .keepsIndent = true});
+    EXPECT_FALSE(set.tooManyCalls) << width;
+    EXPECT_EQ(set.shown, (Shown{"a", "b"})) << width;
+    EXPECT_EQ(IndentsOf(set), (Indents{width == 15 ? 5U : 0U, 0U})) << width;
+  }
+}
+
+TEST(ParagraphSetter, GivesALineAfterALineEndThatTheCallerRequestsNoIndentation) {
+  std::vector<LineBreaker::Node> nodes(LineBreaker::kUsualNodes);
+  std::vector<ParagraphSetter::Record> records(ParagraphSetter::kUsualRecords);
+  ParagraphSetter setter(nodes, records);
+  TestMeasure measure = Tens();
+  Kept kept;
+  ASSERT_EQ(
+      setter.Begin({.widths = {.first = {}, .rest = 200}, .hyphenPenalty = 0, .hyphenCosts = {}, .keepsIndent = true},
+                   measure, kept),
+      ParagraphStatus::kOk);
+  const auto add = [&setter](std::string_view text) {
+    while (!text.empty()) {
+      text.remove_prefix(setter.AddText(text, 0));
+    }
+  };
+  add("aa  ");
+  while (!setter.EndLine()) {
+  }
+  add("   bb\n   cc");
+  while (!setter.Finish()) {
+  }
+  ASSERT_EQ(kept.lines.size(), 3U);
+  EXPECT_EQ(kept.lines[0].indent, 0U);
+  EXPECT_EQ(kept.lines[1].indent, 0U);
+  EXPECT_EQ(kept.lines[1].begin, 7U);
+  // The text itself ends the line before the third.
+  EXPECT_EQ(kept.lines[2].indent, 30U);
+}
+
 // ---- One call's work ----
 
 TEST(ParagraphSetter, DoesNoMoreWorkInOneCallThanItsStatedBound) {
@@ -2123,6 +2418,7 @@ TEST(ParagraphSetter, DoesNoMoreWorkInOneCallThanItsStatedBound) {
     setup.records = seed % 2 == 0 ? ParagraphSetter::kMinRecords : ParagraphSetter::kUsualRecords;
     setup.nodes = seed % 5 == 0 ? LineBreaker::kMinNodes : LineBreaker::kUsualNodes;
     setup.hyphenator = language.Get();
+    setup.keepsIndent = seed % 4 < 2;
     TestMeasure measure;
     if (seed % 10 == 0) {
       measure.nothingHasWidth = true;

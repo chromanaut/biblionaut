@@ -79,7 +79,15 @@
 //     (tests/support/address_reading.h) decides which words are addresses
 //     and where they may break, with the words split where a line end is
 //     requested;
-//   - the lines are the same when the target offers all the text at once.
+//   - the lines are the same when the target offers all the text at once;
+//   - laid out again with its indentation kept, the paragraph's lines hold to
+//     all of the above but the last, with the indentation counted in how full
+//     a line is and not in its width. A line has an indentation only where
+//     nothing but spaces and marks comes before it since the text's start or a
+//     line feed, and no line end is requested. It is no wider than those spaces, with
+//     a tab stop every eight of them, or than half the paragraph's narrowest
+//     line, and it is exactly the narrower of the two where the first word
+//     fits after it.
 
 #include <algorithm>
 #include <array>
@@ -151,6 +159,7 @@ struct How {
   std::size_t nodes = 0;
   std::size_t records = 0;
   Hyphenator* hyphenator = nullptr;
+  bool keepsIndent = false;
 };
 
 class Kept final : public bn::layout::TextLineSink {
@@ -182,8 +191,10 @@ std::vector<TextLine> Set(const std::vector<Part>& parts, const How& how, std::s
   ParagraphSetter setter(nodes, records);
   Kept kept;
   setter.UseHyphenator(how.hyphenator);
-  const ParagraphSettings settings{
-      .widths = {.first = how.first, .rest = how.width}, .hyphenPenalty = how.penalty, .hyphenCosts = how.costs};
+  const ParagraphSettings settings{.widths = {.first = how.first, .rest = how.width},
+                                   .hyphenPenalty = how.penalty,
+                                   .hyphenCosts = how.costs,
+                                   .keepsIndent = how.keepsIndent};
   BN_FUZZ_CHECK(setter.Begin(settings, measure, kept) == ParagraphStatus::kOk, "a paragraph could not be begun");
 
   // A few calls for every byte and every line end, and no more.
@@ -313,7 +324,7 @@ void CheckLines(const std::vector<TextLine>& lines, const std::string& text, con
     before = line.end;
     const std::string_view on(text.data() + line.begin, line.end - line.begin);
     if (on.empty()) {
-      BN_FUZZ_CHECK(line.width == 0 && line.spaces == 0 && !line.hyphen && line.last && !line.cut,
+      BN_FUZZ_CHECK(line.width == 0 && line.indent == 0 && line.spaces == 0 && !line.hyphen && line.last && !line.cut,
                     "an empty line is said to have something on it, or not to be a last line");
       continue;
     }
@@ -366,15 +377,72 @@ void CheckLines(const std::vector<TextLine>& lines, const std::string& text, con
     }
     BN_FUZZ_CHECK(line.spaces == spaces, "a line has not the places between words it is said to have");
     const std::uint32_t allowed = i < how.first.size() ? how.first[i] : how.width;
-    BN_FUZZ_CHECK(line.overfull == (line.width > allowed), "a line is wrong about being too wide");
+    BN_FUZZ_CHECK(line.overfull == (line.width + line.indent > allowed), "a line is wrong about being too wide");
     // One character can be wider than a line, and then the line is too
     // wide, with nothing else on it but things that have no width. A line
     // whose text fits can also be too wide by what ending it with nothing
     // shown adds: the setter does not look for an earlier place to end it.
-    BN_FUZZ_CHECK(!line.overfull || (withWidth == 1 && spaces == 0) || (!line.hyphen && textWidth <= allowed),
-                  "a line is too wide with more on it than one character");
+    BN_FUZZ_CHECK(
+        !line.overfull || (withWidth == 1 && spaces == 0) || (!line.hyphen && textWidth + line.indent <= allowed),
+        "a line is too wide with more on it than one character");
   }
   BN_FUZZ_CHECK(IsOnNoLine(text, before, text.size()), "text after the last line should be on a line");
+}
+
+// How wide the spaces are between the character at `at` and the text's start or
+// the nearest line feed before it, with a tab stop every eight spaces, and no
+// wider than an item can be. 0 where something comes between that is neither a
+// space nor a mark that is on no line, or where a line end is requested there
+// (`asked`).
+std::uint32_t WrittenIndentAt(const std::string& text, const std::vector<std::uint16_t>& styles,
+                              const std::vector<std::size_t>& asked, std::size_t at, TestMeasure& measure) {
+  std::size_t from = at == 0 ? 0 : text.rfind('\n', at - 1) + 1;  // 0 after no line feed.
+  if (std::ranges::any_of(asked, [from, at](std::size_t end) { return end >= from && end <= at; })) {
+    return 0;
+  }
+  std::uint32_t width = 0;
+  while (from < at) {
+    const std::string_view rest(text.data() + from, at - from);
+    if (rest.starts_with(kSoftHyphen) || rest.starts_with(kZeroWidthSpace)) {
+      from += rest.starts_with(kSoftHyphen) ? kSoftHyphen.size() : kZeroWidthSpace.size();
+      continue;
+    }
+    if (!IsBetweenWords(text[from])) {
+      return 0;
+    }
+    const std::uint32_t space = measure.SpaceWidth(styles[from]);
+    const std::uint32_t stop = 8 * space;
+    width = text[from] == '\t' && stop != 0 ? ((width / stop) + 1) * stop : width + space;
+    width = std::min<std::uint32_t>(width, 0xFFFF);
+    ++from;
+  }
+  return width;
+}
+
+// Checks each line's indentation, of a paragraph that keeps it.
+void CheckIndents(const std::vector<TextLine>& lines, const std::string& text, const std::vector<std::uint16_t>& styles,
+                  const std::vector<std::size_t>& asked, const std::vector<WordOf>& words, const How& how,
+                  TestMeasure& measure) {
+  std::uint32_t narrowest = how.width;
+  for (const std::uint16_t width : how.first) {
+    narrowest = std::min<std::uint32_t>(narrowest, width);
+  }
+  for (const TextLine& line : lines) {
+    if (line.end == line.begin) {
+      continue;
+    }
+    const std::uint32_t written = WrittenIndentAt(text, styles, asked, line.begin, measure);
+    const std::uint32_t most = std::min(written, narrowest / 2);
+    BN_FUZZ_CHECK(line.indent <= most, "a line has a wider indentation than its text writes, or than it may have");
+    // The first word, with as much as the measure can add where a line ends
+    // inside it.
+    std::uint32_t word = measure.lineEndWiderByPlace * static_cast<std::uint32_t>(ParagraphSetter::kMaxWordBytes + 3);
+    for (std::size_t at = line.begin; at < words[line.begin].end; ++at) {
+      word += measure.CharacterWidth(text[at], styles[at]);
+    }
+    BN_FUZZ_CHECK(most + word > narrowest || line.indent == most,
+                  "a line has less of an indentation than its first word leaves room for");
+  }
 }
 
 // Whether the setter takes every word of `text` whole: no word is longer
@@ -613,5 +681,20 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
                     "a paragraph has other lines when its text is offered at once");
     }
   }
+
+  // And once more with its indentation kept.
+  how.keepsIndent = true;
+  TestMeasure indented = measureOf();
+  bool forcedIndented = false;
+  const std::vector<TextLine> kept = Set(parts, how, atATime, indented, text.size(), forcedIndented);
+  BN_FUZZ_CHECK(!indented.measuredAMark && !indented.badPieces && (!wholeCharacters || !indented.cutInsideACharacter),
+                "the measure was given what it may not be, with the indentation kept");
+  const bool keptWhole = !forcedIndented && WordsAreTakenWhole(text, styles);
+  CheckLines(kept, text, styles, words, keptWhole, how, indented);
+  CheckIndents(kept, text, styles, asked, words, how, indented);
+  if (keptWhole) {
+    CheckAfterDashes(kept, text, asked, breaks);
+  }
+  CheckAddresses(kept, text, words, breaks, keptWhole);
   return 0;
 }

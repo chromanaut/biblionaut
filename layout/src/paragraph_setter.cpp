@@ -303,6 +303,9 @@ ParagraphStatus ParagraphSetter::Begin(const ParagraphSettings& settings, TextMe
   afterBox_ = false;
   lineStart_ = true;
   boxOnLine_ = false;
+  keepsIndent_ = settings.keepsIndent;
+  indenting_ = keepsIndent_;
+  indent_ = 0;
   room_ = Room::kSettle;
   spaceWaiting_ = false;
   wordSize_ = 0;
@@ -341,6 +344,9 @@ bool ParagraphSetter::EndLine() noexcept {
   bool done = false;
   if (!Step() && Ready()) {
     GiveLineEnd(at_);
+    // The text writes no line end here, so spaces that come now begin no line
+    // of the text.
+    indenting_ = false;
     wordGoesOn_ = false;
     done = true;
   }
@@ -404,6 +410,11 @@ std::size_t ParagraphSetter::Gather(std::string_view text, std::uint16_t style) 
           spaceWidth_ = 0;
         }
         spaceWidth_ = std::min<std::uint32_t>(spaceWidth_ + measure_->SpaceWidth(style), kWidestItem);
+      } else if (indenting_) {
+        const std::uint32_t space = measure_->SpaceWidth(style);
+        const std::uint32_t stop = kTabStop * space;
+        indent_ = ch == '\t' && stop != 0 ? ((indent_ / stop) + 1) * stop : indent_ + space;
+        indent_ = std::min(indent_, kWidestItem);
       }
       ++taken;
       ++at_;
@@ -775,6 +786,10 @@ void ParagraphSetter::FeedWord() noexcept {
       GiveSpace();
       return;
     }
+    if (indent_ != 0) {
+      GiveIndent();
+      return;
+    }
     // The setter keeps a stretch with nowhere to end a line no wider than
     // the narrowest line.
     const std::uint32_t room = narrowest_ > run_ ? narrowest_ - run_ : 0;
@@ -784,7 +799,7 @@ void ParagraphSetter::FeedWord() noexcept {
       pieceBoxed_ = true;
       return;
     }
-    if (whole && piece.width <= narrowest_) {
+    if (whole && afterBox_ && piece.width <= narrowest_) {
       // It would fit on a line of its own, but does not fit after what has
       // come since the latest place a line could end. That place is not
       // straight before it, so what is straight before it ends a stretch
@@ -803,7 +818,7 @@ void ParagraphSetter::FeedWord() noexcept {
   }
 }
 
-void ParagraphSetter::FeedCharacterOf(Piece& piece, std::uint32_t room) noexcept {
+std::size_t ParagraphSetter::MeasureCharacterOf(const Piece& piece, std::uint16_t& width) noexcept {
   const std::string_view word(word_.data(), wordSize_);
   // The piece's first character: the bytes that continue it are part of it,
   // and so is a mark drawn over it.
@@ -822,17 +837,24 @@ void ParagraphSetter::FeedCharacterOf(Piece& piece, std::uint32_t room) noexcept
   std::array<std::uint16_t, 1> hyphens{};  // No hyphen is shown between characters.
   work_ += static_cast<std::uint32_t>(2 * (to - piece.begin));
   measure_->Measure(core::Part(word, piece.begin, to), StyleAt(piece.begin), ends, widths, hyphens);
+  width = widths[0];
+  return to;
+}
 
+void ParagraphSetter::FeedCharacterOf(Piece& piece, std::uint32_t room) noexcept {
+  std::uint16_t width = 0;
+  const std::size_t to = MeasureCharacterOf(piece, width);
   const std::uint32_t begins = wordAt_ + piece.begin;
-  if (run_ != 0 && widths[0] > room) {
+  if (run_ != 0 && afterBox_ && width > room) {
     // It does not fit after what has come since the latest place a line
     // could end. Whatever comes straight before it, a character or a piece
     // that ends its stretch, was measured with nothing after it.
     GiveBreak(After::kLastResort, 0, 0, begins);
     return;
   }
-  // With nothing before it, it goes on a line however wide it is.
-  GiveBox(widths[0], begins, wordAt_ + static_cast<std::uint32_t>(to));
+  // With nothing before it but an indentation, after which no line may end, it
+  // goes on a line however wide it is.
+  GiveBox(width, begins, wordAt_ + static_cast<std::uint32_t>(to));
   if (to == piece.end) {
     pieceBoxed_ = true;
     byCharacters_ = false;
@@ -840,6 +862,42 @@ void ParagraphSetter::FeedCharacterOf(Piece& piece, std::uint32_t room) noexcept
   }
   piece.begin = static_cast<std::uint8_t>(to);
   breakBeforeRest_ = true;
+}
+
+std::uint32_t ParagraphSetter::FirstWordNeeds() noexcept {
+  const std::span<const Piece> pieces = std::span<const Piece>(pieces_).first(pieceCount_);
+  std::uint32_t width = 0;
+  std::uint32_t toFirstBreak = 0;
+  for (const Piece& piece : pieces) {
+    ++work_;
+    width += piece.width;
+    const std::uint32_t ended = width + (piece.after == After::kHyphen ? piece.hyphen : piece.lineEnd);
+    if (piece.after != After::kNothing && toFirstBreak == 0) {
+      toFirstBreak = ended;
+    }
+    if (piece.after == After::kFree) {
+      width = ended;
+      break;
+    }
+  }
+  if (toFirstBreak == 0) {
+    toFirstBreak = width;  // A line may end only after the word.
+  }
+  std::uint32_t needs = 0;
+  for (const std::uint32_t part : {width, toFirstBreak, std::uint32_t{pieces.front().width}}) {
+    if (part <= narrowest_) {
+      needs = part;
+      break;
+    }
+  }
+  if (wordCut_ || wordGoesOn_ || needs == 0) {
+    // The word goes to the breaker a character at a time, and the first
+    // character by itself can be wider than it is among the others.
+    std::uint16_t character = 0;
+    static_cast<void>(MeasureCharacterOf(pieces.front(), character));
+    needs = std::max<std::uint32_t>(needs, character);
+  }
+  return needs;
 }
 
 // ---- Items for the breaker ----
@@ -914,6 +972,21 @@ void ParagraphSetter::GiveSpace() noexcept {
   afterBox_ = false;
 }
 
+void ParagraphSetter::GiveIndent() noexcept {
+  const std::uint32_t needs = FirstWordNeeds();
+  const std::uint32_t room = narrowest_ > needs ? narrowest_ - needs : 0;
+  const std::uint32_t width = std::min({indent_, narrowest_ / kIndentShare, room});
+  indent_ = 0;
+  if (width == 0) {
+    return;
+  }
+  // No line may end between the indentation and the word, so the setter does
+  // not count it as a box that a place to end a line may follow.
+  Remember(Kind::kIndent, width);
+  breaker_.AddBox(static_cast<std::uint16_t>(width));
+  run_ += width;
+}
+
 void ParagraphSetter::GiveBreak(After after, std::uint16_t hyphen, std::uint16_t lineEnd, std::uint32_t at) noexcept {
   // The breaker gets no place to end a line unless a box comes before it.
   if (!afterBox_) {
@@ -964,6 +1037,8 @@ void ParagraphSetter::GiveLineEnd(std::uint32_t at) noexcept {
   afterBox_ = false;
   lineStart_ = true;
   boxOnLine_ = false;
+  indenting_ = keepsIndent_;
+  indent_ = 0;
 }
 
 // ---- Lines from the breaker ----
@@ -971,10 +1046,12 @@ void ParagraphSetter::GiveLineEnd(std::uint32_t at) noexcept {
 void ParagraphSetter::OnLine(const Line& line) noexcept {
   TextLine text;
   const bool atEnd = line.endItem >= breaker_.Items();
-  text.begin = PlaceOf(line.firstItem);
+  const bool indented = line.firstItem < line.endItem && KindOf(line.firstItem) == Kind::kIndent;
+  text.indent = indented ? static_cast<std::uint16_t>(PlaceOf(line.firstItem)) : std::uint16_t{0};
+  text.begin = PlaceOf(line.firstItem + (indented ? 1U : 0U));
   // A line that ends with the paragraph ends with its last word.
   text.end = atEnd ? boxEnd_ : PlaceOf(line.endItem);
-  text.width = line.width;
+  text.width = line.width - text.indent;
   text.number = line.number;
   text.hyphen = !atEnd && KindOf(line.endItem) == Kind::kHyphen;
   text.last = line.last;

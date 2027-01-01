@@ -26,6 +26,13 @@ using layout::ChapterLine;
 // pager passes it to the paragraph setter.
 constexpr char kPictureByte = layout::ChapterPager::kPictureByte;
 
+// How many pixels in from where its line begins the line's text does, in a
+// block that keeps its spaces as written. It narrows the line on the side
+// where lines start.
+std::int32_t WrittenIndent(const ChapterLine& line) noexcept {
+  return line.indent / layout::FaceMeasure::kUnitsToAPixel;
+}
+
 }  // namespace
 
 PageDrawer::PageDrawer(core::Clock& clock, core::TraceStream& stream, layout::FaceSetting& setting,
@@ -611,6 +618,9 @@ void PageDrawer::OpenLine(const ChapterLine& line) noexcept {
     available = std::max<std::int32_t>((line.room / layout::FaceMeasure::kUnitsToAPixel) - indent, 0);
     pen = margin_ + (line.left / layout::FaceMeasure::kUnitsToAPixel) + (head_.style.direction != 0 ? 0 : indent);
   }
+  const std::int32_t written = WrittenIndent(line);
+  available = std::max<std::int32_t>(available - written, 0);
+  pen += head_.style.direction != 0 ? 0 : written;
   const auto width = static_cast<std::int32_t>(line.width / layout::FaceMeasure::kUnitsToAPixel);
   const std::int32_t over = std::max<std::int32_t>(available - width, 0);
   std::uint32_t spread = 0;
@@ -827,8 +837,11 @@ void PageDrawer::PlacePicture(const epub::SegmentItem& item) noexcept {
   } else {
     // Aligned across as the block's lines are. In a justified block, the drawer
     // places it where the lines start.
-    const auto over = static_cast<std::int32_t>(static_cast<std::uint32_t>(available) - width);
-    std::int32_t x = left;
+    // An indentation gives way to a wide picture, as it does to a long word.
+    const std::int32_t room = available - static_cast<std::int32_t>(width);
+    const std::int32_t written = std::min(WrittenIndent(line), room);
+    const std::int32_t over = room - written;
+    std::int32_t x = left + (head_.style.direction != 0 ? 0 : written);
     switch (place_.align) {
       case layout::LineAlign::kLeft:
         break;

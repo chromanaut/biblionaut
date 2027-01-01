@@ -263,6 +263,7 @@ The cache spares the reader that the second time ([The picture cache](picture-ca
 | Raster preset text sizes | 16, from 6 to 96 pixels | The menu does not offer the rest | `FaceSetting::kMostSteps`, `tools/font/preset.cpp` |
 | Faces in one paragraph | 8 | The text is in the paragraph's own face | `FaceMeasure::kMostStyles` |
 | Faces held at once | 16 | The same | `FontImage::kMostHeld` |
+| How far in the spaces that begin a line move its text, where the book keeps them | Half the paragraph's narrowest line, less where the first word needs the room | The text begins less far in | `ParagraphSetter::kIndentShare` |
 | A word that can be hyphenated | 63 letters | It breaks with no hyphen | `Hyphenator::kMaxLetters` |
 
 - The [reader partition](fonts.md#built-in-font-partition) stores each TrueType file once and reserves the final MiB for cached pictures.

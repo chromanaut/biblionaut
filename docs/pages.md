@@ -97,7 +97,7 @@ In an image's faces, a drop cap is laid out as [The face setting](face-setting.m
 
 In either case, the tool does not:
 
-- lay out text as written where a block specifies that its white space is preserved, which the setter does not do either;
+- keep a line in one piece where a block specifies that its white space is preserved: such a line wraps as any other does;
 - show a link as anything but text, or a list's marker as anything but text except on a page that `--image` draws;
 - break words unless it is given a hyphenation table; even then, it breaks only words of text in the language that the table declares, and never a heading's words.
 
@@ -154,6 +154,7 @@ Its lines follow, one to a line of output, each with:
   - `p`: a picture among the words that stands on a line of its own, as high as the picture;
   - `-`: none of these;
 - for a line of a table row laid out side by side, `cell` and then where its block's lines begin in its cell and how wide they may be (`left+width`, in quarters of a pixel);
+- for a line that begins with spaces in a block whose white space is preserved, `indent` and then how far in they move its text ([The paragraph setter](paragraph-setter.md));
 - after a bar, its text.
 
 This is the first page of a short chapter, on a page 250 pixels wide and 120 high (`--width 1000 --height 120`, as in all the examples that follow).

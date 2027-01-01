@@ -23,6 +23,11 @@ When it returns from a [nested note](footnotes.md), it draws the parent page aga
   It checks the entire paragraph even when the page starts halfway through it, so a missing character on an earlier line still determines the face.
   It passes each line's text to the line placer ([The line placer](line-placer.md)), with the pen at the block's margin, the baseline where the line's top and the block's line height put it, and, for a justified line, the extra space it has to spread.
   The drawer aligns a line left, right, or center as its block specifies.
+- **The drawer moves in a line that the book indents with spaces**, by as much as the pager reports (`ChapterLine::indent`), from the side where the block's lines start.
+  - The indentation is part of the line, as it is in a browser: a centered line is centered together with it, and a justified line spreads its words over the width that the indentation leaves.
+    A line at the right margin of a left-to-right block stays there.
+  - The marker before a list item stays in its place.
+  - A picture on a line of its own moves in too, but no further than leaves room for its width.
 - **The drawer draws a row of a table laid out side by side** as the pager placed it.
   It draws each line in its cell, at its own top, with the pen where its block's lines begin in that cell, and with as much room as its block's lines may be wide in the cell.
   The drawer makes the block's first line narrower by its indent and, in a left-to-right block, moves it further in by the indent.

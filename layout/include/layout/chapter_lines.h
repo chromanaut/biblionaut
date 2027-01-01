@@ -39,10 +39,15 @@ inline constexpr std::uint8_t kLinePicture = 1U << 7U;
 struct ChapterLine {
   std::uint32_t block = 0;
   // The characters of the block that are on it: from `begin` up to, and
-  // not including, `end`, as TextLine has them.
+  // not including, `end`, as TextLine has them. A block has at most
+  // epub::kSegmentMostBlockCharacters characters, so 16 bits hold `end`.
   std::uint32_t begin = 0;
-  std::uint32_t end = 0;
-  // How wide they are, in the measure's unit.
+  std::uint16_t end = 0;
+  // How far in the line's text begins from where the line does, in the
+  // measure's unit: its indentation, in a block that keeps its spaces as
+  // written (TextLine::indent). 0 on any other line.
+  std::uint16_t indent = 0;
+  // How wide its characters are, in the measure's unit.
   std::uint32_t width = 0;
   // On a page: where the line begins, down from the top of the page.
   std::uint32_t top = 0;

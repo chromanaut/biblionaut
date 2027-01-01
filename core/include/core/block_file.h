@@ -77,6 +77,16 @@ class BlockFile final : public ByteSource {
   // Moves to `offset`, and then reads like ReadExactly().
   [[nodiscard]] bool ReadAt(std::uint32_t offset, std::span<std::uint8_t> dst) noexcept;
 
+  // Returns the bytes at `offset` without seeking or reading storage.
+  // An empty span means a cache miss. Use the view before the next
+  // read, write, or close.
+  std::span<const std::uint8_t> BufferedAt(std::uint32_t offset) const noexcept {
+    if (offset < bufferStart_ || offset - bufferStart_ >= bufferLength_) {
+      return {};
+    }
+    return buffer_.first(bufferLength_).subspan(offset - bufferStart_);
+  }
+
   // Writes all of `src` at the position and advances it. It overwrites existing
   // bytes, and extends the file if necessary. The file must have been opened
   // with kCreate or kUpdate.

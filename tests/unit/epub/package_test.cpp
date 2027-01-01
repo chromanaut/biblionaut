@@ -2122,6 +2122,32 @@ TEST(Package, YieldsBetweenFindingEachXmlFileAndReadingItsLocalHeader) {
   }
 }
 
+TEST(Package, YieldsBeforeLoadingAnotherDirectoryBlockForTheSpineOrCover) {
+  // Each record starts in a fresh block. Each XML file fits in the
+  // first block, separate from the directory.
+  ZipBuilder builder;
+  for (const auto& [path, contents] : Epub2Book()) {
+    builder.Add(path, BytesOf(contents), {.recordExtra = Bytes(4096, 0)});
+  }
+  builder.Loose(Bytes(4096, 0));
+  PackageFixture f;
+  ASSERT_EQ(f.ReadZip(builder.Finish()), PackageStatus::kOk);
+  ASSERT_EQ(f.package->Spine().size(), 4U);
+  EXPECT_TRUE(f.package->Spine().back().present);
+  EXPECT_LE(f.mostReadByAStep, 4096U);
+
+  ASSERT_EQ(f.package->Begin(f.archive, f.directory, f.reader, f.xml, bn::epub::PackageExtent::kNamesAndCover),
+            PackageStatus::kOk);
+  bool more = true;
+  while (more) {
+    const auto before = f.storage.reads.size();
+    more = f.package->Step();
+    ASSERT_LE(f.storage.reads.size() - before, 1U);
+  }
+  ASSERT_EQ(f.package->Status(), PackageStatus::kOk);
+  EXPECT_EQ(f.PathOf(f.package->Cover()), "OEBPS/images/cover.jpg");
+}
+
 TEST(Package, ReadsInStepsAndReportsNothingAboutTheBookUntilTheEnd) {
   PackageFixture f;
   ASSERT_EQ(f.Read(Epub2Book()), PackageStatus::kOk);
@@ -2196,14 +2222,13 @@ TEST(Package, TakesShortStepsThroughAZipFileOfThousandsOfEntries) {
   EXPECT_FALSE(f.package->Spine()[1].present);
   EXPECT_LE(f.mostRecordsByAStep, Package::kEntriesPerStep);
   EXPECT_GE(f.steps, 5'000 / Package::kEntriesPerStep);
-  // The names are short, so sixteen entries fit in one or two blocks.
+  // Only the first record in a step can require storage reads.
   EXPECT_LE(f.mostReadByAStep, 2u * 4096u);
 }
 
 TEST(Package, TakesShortStepsThroughADirectoryWhoseRecordsLieFarApart) {
-  // Each record of the directory has 40 KB of other data after it, so each is
-  // in a separate block of the file. A step that examined sixteen records would
-  // read sixteen blocks.
+  // Each record has a 40 KB extra field, so the next record starts in
+  // another block. Even the first step must stop after one record.
   const Files files = Epub2Book();
   ZipBuilder builder;
   for (int i = 0; i < 20; ++i) {
@@ -2220,8 +2245,8 @@ TEST(Package, TakesShortStepsThroughADirectoryWhoseRecordsLieFarApart) {
   EXPECT_EQ(f.Spine(), reference.Spine());
   EXPECT_EQ(f.PathOf(f.package->Cover()), "OEBPS/images/cover.jpg");
   EXPECT_EQ(f.PathOf(f.package->Ncx()), "OEBPS/toc.ncx");
-  EXPECT_LE(f.mostRecordsByAStep, 2u);
-  EXPECT_LE(f.mostReadByAStep, 3u * 4096u);
+  EXPECT_EQ(f.mostRecordsByAStep, 1u);
+  EXPECT_LE(f.mostReadByAStep, 2u * 4096u);
 }
 
 TEST(Package, MatchesALongSpineToALongManifestInManySteps) {

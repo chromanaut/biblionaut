@@ -44,7 +44,9 @@ The caller can check for input and elapsed time before reading its local header,
 
 Each step does only one of these:
 
-- It examines at most `kEntriesPerStep` entries of the ZIP directory, and stops earlier once it has passed `kDirectoryBytesPerStep` bytes of the directory.
+- It examines up to `kEntriesPerStep` ZIP directory entries.
+  Only the first entry can require storage reads.
+  The [ZIP reader](zip.md) stops before the next header or name would require another block.
   In the last search, it also makes at most `kComparesPerStep` comparisons between these entries and the paths.
 - It reads the local header to open a ZIP entry.
 - It parses 1 KB of a file.

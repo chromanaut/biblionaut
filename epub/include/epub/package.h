@@ -109,12 +109,9 @@ static_assert(sizeof(SpineItem) == 8);
 // Used by one task.
 class Package final : private XmlHandler {
  public:
-  // A step examines at most kEntriesPerStep entries of the ZIP directory, and
-  // stops earlier once it has passed kDirectoryBytesPerStep bytes of it. A step
-  // makes at most kComparesPerStep comparisons (see Compares() for the
-  // exception).
-  static constexpr std::uint32_t kEntriesPerStep = 16;
-  static constexpr std::uint32_t kDirectoryBytesPerStep = 4096;
+  // Only the first entry in a step can require a storage read. See
+  // Compares() for the exception to the comparison limit.
+  static constexpr std::uint32_t kEntriesPerStep = ZipArchive::kRecordsPerFindStep;
   static constexpr std::uint32_t kComparesPerStep = 16384;
   // The memory for each file of the manifest.
   static constexpr std::size_t kBytesPerFile = 16;
@@ -361,9 +358,6 @@ class Package final : private XmlHandler {
     return index < lentItems_ ? lent_[index] : itemsEnd_[-static_cast<std::ptrdiff_t>(index - lentItems_) - 1];
   }
 
-  // Reads the next entry of the ZIP directory, and adds the size of its record
-  // to `gone`.
-  ZipStatus NextEntry(ZipEntry& entry, std::span<char> name, std::uint32_t& gone) noexcept;
   // Search one part of the directory and wrap at most once. Save a match
   // in pending_ so the next step can open the entry.
   Looked LookFor(std::string_view name) noexcept;

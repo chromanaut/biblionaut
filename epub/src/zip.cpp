@@ -23,6 +23,7 @@ constexpr std::uint32_t kDirectorySignature = 0x02014B50;
 constexpr std::uint32_t kLocalSignature = 0x04034B50;
 constexpr std::size_t kEndRecordBytes = 22;
 constexpr std::size_t kDirectoryRecordBytes = 46;
+constexpr std::size_t kNameLengthOffset = 28;
 constexpr std::size_t kLocalHeaderBytes = 30;
 
 // The longest comment that can follow the end record.
@@ -212,7 +213,7 @@ std::expected<ZipArchive::Record, ZipStatus> ZipArchive::ReadRecord(std::uint32_
   entry.crc32 = LoadLe32(bytes, 16);
   entry.compressedSize = LoadLe32(bytes, 20);
   entry.size = LoadLe32(bytes, 24);
-  entry.nameLength = LoadLe16(bytes, 28);
+  entry.nameLength = LoadLe16(bytes, kNameLengthOffset);
   entry.headerOffset = LoadLe32(bytes, 42);
   // The record has two more variable-length fields after the name, which this
   // code ignores.
@@ -316,6 +317,21 @@ ZipStatus ZipArchive::FindStep(std::string_view name, Search& search, ZipEntry& 
     }
   }
   return search.examined >= entryCount_ ? ZipStatus::kNotFound : ZipStatus::kMore;
+}
+
+bool ZipArchive::CanReadInStep(const Cursor& first, const Cursor& next, std::size_t nameBytes) const noexcept {
+  if (first.index == next.index || next.index >= entryCount_) {
+    return true;  // Always make progress, even if the first record spans two blocks.
+  }
+  if (next.index - first.index >= kRecordsPerFindStep) {
+    return false;
+  }
+  // The header gives the actual length. Reserving room for the longest
+  // name would leave several short records at the end of each block to
+  // take a step each.
+  const auto bytes = file_->BufferedAt(next.offset);
+  return bytes.size() >= kDirectoryRecordBytes &&
+         std::min<std::size_t>(nameBytes, LoadLe16(bytes, kNameLengthOffset)) <= bytes.size() - kDirectoryRecordBytes;
 }
 
 ZipStatus ZipArchive::Next(Cursor& cursor, ZipEntry& entry, std::span<char> name) noexcept {

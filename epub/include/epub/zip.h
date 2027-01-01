@@ -137,6 +137,12 @@ class ZipArchive {
   // and names up to 512 bytes a step makes at most two storage reads.
   [[nodiscard]] ZipStatus FindStep(std::string_view name, Search& search, ZipEntry& entry) noexcept;
 
+  // Save the initial cursor as `first`. While this returns true, call
+  // Next() with a name buffer of `nameBytes` bytes. Stop on kEnd or error.
+  // Each step reads up to kRecordsPerFindStep records. Only the first
+  // record can require storage reads.
+  bool CanReadInStep(const Cursor& first, const Cursor& next, std::size_t nameBytes) const noexcept;
+
   // Returns the entry at `cursor`, and advances the cursor, or returns kEnd.
   // Next() copies as much of the entry's name as fits into `name`, without a
   // terminator. entry.nameLength is the full length.

@@ -18,6 +18,8 @@ Five headers in `core` handle file access:
 - **`core/storage.h`** declares `Storage`, the interface that each hardware port implements.
   Code calls it directly to start storage, and to work with names and directories.
 - **`core/block_file.h`** declares `BlockFile`, an open file with a position and a buffer.
+  `BufferedAt()` returns the bytes in the buffer at a file offset without moving the position or reading storage.
+  Use this view before the next read, write, or close.
   Code reads and writes files through it, and a parser can use it as a `ByteSource`.
 - **`core/byte_store.h`** declares `ByteStore`, for code that reads the same bytes at several offsets.
   The JPEG decoder uses it to read the scans of a [progressive JPEG](pictures.md#jpeg) side by side.

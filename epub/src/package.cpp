@@ -776,29 +776,17 @@ PackageStatus Package::Read(ZipArchive& archive, core::BlockFile& entries, ZipEn
   return status_;
 }
 
-ZipStatus Package::NextEntry(ZipEntry& entry, std::span<char> name, std::uint32_t& gone) noexcept {
-  const bool first = cursor_.index == 0;
-  const std::uint32_t before = cursor_.offset;
-  const ZipStatus status = archive_->Next(cursor_, entry, name);
-  if (status == ZipStatus::kOk || status == ZipStatus::kUnsupported) {
-    // Package does not know where the first record begins, so it counts the
-    // smallest size of a record with a name of that length.
-    gone += first ? 46U + entry.nameLength : cursor_.offset - before;
-  }
-  return status;
-}
-
 Package::Looked Package::LookFor(std::string_view name) noexcept {
   std::array<char, kMaxBookPath> found{};
-  std::uint32_t gone = 0;
-  for (std::uint32_t entries = 0; entries < kEntriesPerStep && gone < kDirectoryBytesPerStep; ++entries) {
+  const auto first = cursor_;
+  while (archive_->CanReadInStep(first, cursor_, found.size())) {
     if (looked_ >= archive_->EntryCount()) {
       // The search has examined every entry. An archive that is not open has no
       // entries.
       return archive_->IsOpen() ? Looked::kMissing : Looked::kUnreadable;
     }
     ZipEntry candidate;
-    const ZipStatus status = NextEntry(candidate, found, gone);
+    const ZipStatus status = archive_->Next(cursor_, candidate, found);
     if (status == ZipStatus::kEnd) {
       // Continue at the start of the directory, in the next step, because that
       // part of the file needs another read from storage.
@@ -1034,14 +1022,13 @@ void Package::FindFiles() noexcept {
     }
   };
   std::array<char, kMaxBookPath> name{};
-  std::uint32_t gone = 0;
+  const auto first = cursor_;
   bool ended = false;
-  for (std::uint32_t entries = 0; wanted_ > 0 && entries < kEntriesPerStep && gone < kDirectoryBytesPerStep &&
-                                  (compares_ == 0 || compares_ + perEntry <= kComparesPerStep);
-       ++entries) {
+  while (wanted_ > 0 && archive_->CanReadInStep(first, cursor_, name.size()) &&
+         (compares_ == 0 || compares_ + perEntry <= kComparesPerStep)) {
     ZipEntry entry;
     const std::uint32_t record = archive_->RecordOffset(cursor_);
-    const ZipStatus status = NextEntry(entry, name, gone);
+    const ZipStatus status = archive_->Next(cursor_, entry, name);
     if (status == ZipStatus::kEnd) {
       ended = true;
       break;
@@ -1091,10 +1078,10 @@ void Package::FindFiles() noexcept {
 
 void Package::FindCover() noexcept {
   std::array<char, kMaxBookPath> name{};
-  std::uint32_t gone = 0;
-  for (std::uint32_t entries = 0; entries < kEntriesPerStep && gone < kDirectoryBytesPerStep; ++entries) {
+  const auto first = cursor_;
+  while (archive_->CanReadInStep(first, cursor_, name.size())) {
     ZipEntry entry;
-    const ZipStatus status = NextEntry(entry, name, gone);
+    const ZipStatus status = archive_->Next(cursor_, entry, name);
     if (status == ZipStatus::kUnsupported || (status == ZipStatus::kOk && entry.nameLength > name.size())) {
       continue;  // For the same reasons as in FindFiles().
     }

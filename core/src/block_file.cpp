@@ -83,10 +83,11 @@ std::ptrdiff_t BlockFile::Read(std::span<std::uint8_t> dst) noexcept {
   }
   std::size_t done = 0;
   while (done < dst.size() && position_ < size_) {
-    if (position_ >= bufferStart_ && position_ - bufferStart_ < bufferLength_) {
-      const std::size_t inBuffer = position_ - bufferStart_;
-      const std::size_t count = std::min<std::size_t>(dst.size() - done, bufferLength_ - inBuffer);
-      std::memcpy(dst.data() + done, buffer_.data() + inBuffer, count);
+    // Copy what the buffer already holds.
+    const auto buffered = BufferedAt(position_);
+    if (!buffered.empty()) {
+      const std::size_t count = std::min(dst.size() - done, buffered.size());
+      std::memcpy(dst.data() + done, buffered.data(), count);
       position_ += static_cast<std::uint32_t>(count);
       done += count;
       continue;

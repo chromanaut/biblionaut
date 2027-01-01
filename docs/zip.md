@@ -31,6 +31,10 @@ These alternatives divide that cost into steps, or avoid it:
   It yields before another record if the 46-byte header and a name of the requested length would cross the current 4 KB block.
   With a 4 KB buffer and a name of at most 512 bytes, a step makes at most two storage reads.
 - **`Next()`** walks all the entries in the directory's order.
+  `CanReadInStep()` enforces the same record limit.
+  The first record can require two reads with a 4 KB buffer and up to 512 bytes of name data.
+  For later records, `CanReadInStep()` checks the name length in the buffered header and stops before another read.
+  This lets the caller process several short names near the end of a block.
 - **`ReadEntry()`** reads the entry whose record is at a known position, with at most two reads of storage.
   The [package](package.md) reader keeps only this position (`RecordOffset()`, 4 bytes) for each of a book's files.
 - **A `ZipEntry`** holds all that `ZipEntryReader` needs, without pointers, so a caller can keep it in memory or in a file.

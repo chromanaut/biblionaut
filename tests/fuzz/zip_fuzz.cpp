@@ -13,7 +13,8 @@
 //
 //   - every call returns a status that it may return;
 //   - each call stays within its bound on reads of storage: 19 to open the ZIP
-//     file, 2 per opening step, 2 for a directory entry, 2 to open an entry,
+//     file, 2 per opening step, 2 for the first directory entry,
+//     none for later entries in that step, 2 to open an entry,
 //     2 per step when searching for or opening a file by name, and
 //     MostStorageFor() (fuzz_book.h) to read from an entry;
 //   - the directory has at most as many entries as the file states, and exactly
@@ -208,11 +209,18 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   std::vector<Kept> kept;
   std::uint32_t seen = 0;
   ZipStatus walked = ZipStatus::kOk;
+  auto first = cursor;
   for (;;) {
-    const std::uint32_t record = archive.RecordOffset(cursor);
     mark = book.Mark();
+    if (!archive.CanReadInStep(first, cursor, name.size())) {
+      first = cursor;
+      BN_FUZZ_CHECK(archive.CanReadInStep(first, cursor, name.size()), "a directory step cannot start");
+    }
+    const std::uint32_t record = archive.RecordOffset(cursor);
+    const bool starts = cursor.index == first.index;
     walked = archive.Next(cursor, entry, name);
-    BN_FUZZ_CHECK(book.ReadsSince(mark) <= 2, "one entry of the directory cost more than two reads of storage");
+    BN_FUZZ_CHECK(book.ReadsSince(mark) <= (starts ? 2U : 0U), "a directory step exceeded its read limit");
+    BN_FUZZ_CHECK(cursor.index - first.index <= ZipArchive::kRecordsPerFindStep, "too many entries in one step");
     if (walked != ZipStatus::kOk && walked != ZipStatus::kUnsupported) {
       break;
     }

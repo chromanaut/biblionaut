@@ -455,6 +455,35 @@ TEST(ZipArchive, YieldsBeforeTheNextHeaderOrNameWouldCrossABlock) {
   }
 }
 
+TEST(ZipArchive, ContinuesAWalkOnlyWhileTheNextHeaderAndRequestedNameBytesAreBuffered) {
+  // The second record starts in the next block, or the first block
+  // holds part of its header, part of its name, or the whole name.
+  for (const std::size_t left : {0U, 45U, 46U, 49U, 50U}) {
+    SCOPED_TRACE(left);
+    ZipBuilder builder;
+    builder.Add("a", {}).Add("book", {}, {.comment = std::string(4096, 'c')});
+    builder.Loose(Bytes(4096 - left - (field::kRecordName + 1) - builder.At(1).data));
+    ZipFixture f(builder.Finish());
+    ASSERT_EQ(builder.At(1).record, 4096 - left);
+    ASSERT_EQ(f.archive.Open(f.file), ZipStatus::kOk);
+    f.storage.reads.clear();
+    ZipArchive::Cursor cursor;
+    const auto first = cursor;
+    ZipEntry entry;
+    std::array<char, 512> name{};
+    ASSERT_TRUE(f.archive.CanReadInStep(first, cursor, name.size()));
+    ASSERT_EQ(f.archive.Next(cursor, entry, name), ZipStatus::kOk);
+    EXPECT_EQ(f.archive.CanReadInStep(first, cursor, 0), left >= field::kRecordName);
+    EXPECT_EQ(f.archive.CanReadInStep(first, cursor, 3), left >= field::kRecordName + 3);
+    EXPECT_EQ(f.archive.CanReadInStep(first, cursor, name.size()), left >= field::kRecordName + 4);
+    EXPECT_EQ(f.storage.reads.size(), 1U);
+    ASSERT_TRUE(f.archive.CanReadInStep(cursor, cursor, name.size()));
+    ASSERT_EQ(f.archive.Next(cursor, entry, name), ZipStatus::kOk);
+    EXPECT_EQ(std::string_view(name.data(), 4), "book");
+    EXPECT_EQ(f.storage.reads.size(), left == 50 ? 1U : 2U);
+  }
+}
+
 TEST(ZipArchive, FinishesASplitFirstRecordBeforeReadingAThirdBlock) {
   // Start both records just before a boundary, less than a block
   // apart so that a limit on distance alone would let both through.

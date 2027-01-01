@@ -22,15 +22,16 @@ namespace {
 
 constexpr std::size_t kHashBytes = Package::kPathHashBytes;
 
-// Which of `hashes` is the first that is the hash of `path`: how many there
-// are if none is.
+// Returns the position in `hashes` of the first hash that equals the hash of
+// `path`, or the number of hashes if none does.
 std::size_t FirstOf(std::span<const std::uint8_t> hashes, std::string_view path) noexcept {
   const std::uint64_t hash = PathHash(path);
   const auto low = static_cast<std::uint32_t>(hash);
   const auto high = static_cast<std::uint16_t>(hash >> 32U);
   std::size_t index = 0;
   for (; !hashes.empty(); hashes = hashes.subspan(kHashBytes), ++index) {
-    // The high half first: two bytes to load, which nearly always differ.
+    // Compares the high part first, because it needs only one load of two bytes
+    // and nearly always differs.
     if (core::LoadLe16(hashes.subspan<4, 2>()) == high && core::LoadLe32(hashes.first<4>()) == low) {
       break;
     }

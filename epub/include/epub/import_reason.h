@@ -3,26 +3,26 @@
 #include <cstddef>
 #include <cstdint>
 
-// Why the importer cut a chapter short or refused it (epub/chapter_import.h).
-// A chapter's record in the bundle stores the reason as a number
-// (BundleChapter::reason, epub/bundle.h). Code that reads a record and reports
-// its reason needs this header and nothing else of the importer, so this
-// header includes none of the project's other headers.
+// Why the importer cut a chapter short or refused it (epub/chapter_import.h). A
+// chapter's record in the bundle stores the reason as a number
+// (BundleChapter::reason, epub/bundle.h). This header includes no other header
+// of the project, so that code can report a record's reason without including
+// the importer.
 
 namespace bn::epub {
 
-// The reason that the chapter's record holds.
+// The reason in the chapter's record.
 enum class ImportReason : std::uint8_t {
   kNone = 0,
-  kNoFile,      // The book has no such file, or it could not be opened.
-  kUnreadable,  // The file could not be read to its end: it is damaged in the book.
-  kNotXml,      // The document is not XML from where the chapter ends.
+  kNoFile,      // The importer could not find or open the chapter's file.
+  kUnreadable,  // The importer could not read the file to its end.
+  kNotXml,      // The document has an error that the parser does not repair, or an unsupported encoding.
   kNoMemory,    // The parser had too little memory for the document.
 };
 
 inline constexpr std::size_t kImportReasons = 5;
 
-// "none", "no file", "unreadable", "not XML", "no memory".
+// Returns "none", "no file", "unreadable", "not XML", or "no memory".
 const char* ImportReasonName(ImportReason reason) noexcept;
 
 }  // namespace bn::epub

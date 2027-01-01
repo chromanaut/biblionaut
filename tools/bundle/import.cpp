@@ -26,9 +26,6 @@
 #include "support/open_zip.h"
 #include "support/text.h"
 
-// bn-bundle import: imports a book's chapters into segments of its bundle,
-// with the code that the firmware imports with.
-
 namespace bn::tools {
 
 namespace {
@@ -40,15 +37,14 @@ using epub::ChapterImporter;
 using epub::ChapterState;
 using epub::ImportStatus;
 
-// A reason as one word: "not-XML".
+// Returns a reason as one word, such as "not-XML".
 std::string ReasonWord(std::uint8_t reason) {
   std::string word = epub::ImportReasonName(static_cast<epub::ImportReason>(reason));
   std::ranges::replace(word, ' ', '-');
   return word;
 }
 
-// A chapter's state as one word, its name with hyphens for spaces:
-// "cut-short".
+// Returns a chapter's state as one word, such as "cut-short".
 std::string StateWord(ChapterState state) {
   std::string word = epub::ChapterStateName(state);
   std::ranges::replace(word, ' ', '-');
@@ -65,9 +61,8 @@ int ImportChapters(const std::string& bookPath, const std::string& bundlePath, c
   }
   epub::ZipBookFiles files(book.archive, book.entries, book.reader);
 
-  // The code that finds a document's sheets, and the table that they go
-  // into, in the memory that the device that BN_DEVICE names provides, or the
-  // X4.
+  // The parser and the table of rules get as much memory as on the device that
+  // BN_DEVICE names, or as on the X4 if it names none.
   const epub::MemoryBudget budget = DeviceBudget().value_or(epub::kBudgetWithoutPsram);
   std::vector<std::uint8_t> xmlMemory(budget.xmlBytes);
   epub::XmlParser xml(xmlMemory);
@@ -80,7 +75,7 @@ int ImportChapters(const std::string& bookPath, const std::string& bundlePath, c
   epub::DocumentSheets sheets(files, xml, css, rules, names, style);
   sheets.BeginBook();
 
-  // The bundle, which the import adds to.
+  // The bundle.
   OneNewFile changed(bundlePath);
   alignas(4) static std::array<std::uint8_t, 4096> bundleBuffer{};
   alignas(4) static std::array<std::uint8_t, 4096> page{};
@@ -96,7 +91,8 @@ int ImportChapters(const std::string& bookPath, const std::string& bundlePath, c
     return 1;
   }
 
-  // Which chapter a link leads to, and which picture a file is.
+  // The importer uses this table to find the chapter that a link leads to, and
+  // the picture that an address names.
   std::vector<std::uint8_t> pathTable(bundle.Table(epub::BundleTable::kPaths).bytes);
   epub::BookPaths paths;
   if (bundle.Check(epub::BundleTable::kPaths) != BundleStatus::kOk ||
@@ -120,8 +116,8 @@ int ImportChapters(const std::string& bookPath, const std::string& bundlePath, c
     last = first + 1;
   }
 
-  // The book's own language: the third of the bundle's strings. Each string
-  // is a length in two bytes followed by its bytes.
+  // The book's language is the third string of the strings table. Each string
+  // is its length, in two bytes, and then its text.
   std::vector<std::uint8_t> strings(bundle.Table(epub::BundleTable::kStrings).bytes);
   if (bundle.ReadTable(epub::BundleTable::kStrings, 0, strings) != BundleStatus::kOk) {
     std::fprintf(stderr, "error: %s: cannot read a table\n", bundlePath.c_str());
@@ -139,9 +135,6 @@ int ImportChapters(const std::string& bookPath, const std::string& bundlePath, c
     at += length;
   }
 
-  // Which of the book's pictures a file is, with each picture opened where
-  // the bundle records it, and the sizer, which reads a picture's size with
-  // draw's picture readers.
   epub::BundlePictures pictures(paths, bundle, files);
   static draw::PictureSizes sizer;
 
@@ -207,12 +200,12 @@ int ImportChapters(const std::string& bookPath, const std::string& bundlePath, c
         static_cast<unsigned>(imported ? importer.RulesLeftOut() : 0), steps, path.c_str());
   }
 
-  // An empty table of rules uses a few bytes too, which are all that a book
-  // uses if none of its spine is a document.
+  // Even an empty table of rules uses a few bytes. Count them here in case the
+  // importer read no document in the loop.
   mostRules = std::max(mostRules, rules.Bytes());
 
-  // The memory that the import was given to work in, and how much it used
-  // of the two regions whose use depends on the book.
+  // Print the memory that the import received, and how much it used of the two
+  // parts whose use depends on the book.
   const std::size_t buffers = book.directoryBuffer.size() + book.entryBuffer.size() + bundleBuffer.size();
   const std::size_t finder = names.size() + style.size();
   std::printf(

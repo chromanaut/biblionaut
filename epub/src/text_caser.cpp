@@ -22,8 +22,8 @@ TextCaser::Role TextCaser::RoleOf(std::uint32_t c) noexcept {
     return c == '\'' || c == '.' ? Role::kJoiner : Role::kSeparator;
   }
   if (c < 0xC0) {
-    // Latin-1's controls, punctuation and symbols, its no-break space among
-    // them, and three letters.
+    // Latin-1: controls, the no-break space, punctuation, symbols, and three
+    // letters.
     switch (c) {
       case 0xAA:  // ª
       case 0xB5:  // µ
@@ -44,11 +44,10 @@ TextCaser::Role TextCaser::RoleOf(std::uint32_t c) noexcept {
     return Role::kTransparent;  // A combining mark.
   }
   if (c >= 0x2000 && c <= 0x206F) {
-    // General Punctuation: its spaces, dashes, quotation marks and other
-    // punctuation, and the joiners and marks of direction between
-    // characters.
+    // General Punctuation: spaces, dashes, quotation marks, other punctuation,
+    // invisible joiners, and direction marks.
     if (c == 0x2018 || c == 0x2019 || c == 0x2024 || c == 0x2027) {
-      return Role::kJoiner;  // Quotation marks used as apostrophes, a one-dot leader and a hyphenation point.
+      return Role::kJoiner;  // Quotation marks used as apostrophes, a one-dot leader, and a hyphenation point.
     }
     if ((c >= 0x200C && c <= 0x200F) || (c >= 0x202A && c <= 0x202E) || c >= 0x2060) {
       return Role::kTransparent;
@@ -65,9 +64,10 @@ TextCaser::Role TextCaser::RoleOf(std::uint32_t c) noexcept {
   if ((c >= 0xFE00 && c <= 0xFE0F) || c == 0xFEFF || (c >= 0xE0100 && c <= 0xE01EF)) {
     return Role::kTransparent;  // Variation selectors, and the zero width no-break space.
   }
-  // Currency symbols; arrows, mathematical operators, technical symbols,
-  // boxes, shapes and dingbats; supplemental punctuation; CJK symbols and
-  // punctuation; vertical forms and small forms; and the Ogham space mark.
+  // In this order: currency symbols; arrows, mathematical operators, technical
+  // symbols, boxes, shapes, and dingbats; supplemental punctuation; CJK symbols
+  // and punctuation; vertical forms; CJK compatibility forms and small forms;
+  // and the Ogham space mark.
   if ((c >= 0x20A0 && c <= 0x20CF) || (c >= 0x2190 && c <= 0x2BFF) || (c >= 0x2E00 && c <= 0x2E7F) ||
       (c >= 0x3000 && c <= 0x303F) || (c >= 0xFE10 && c <= 0xFE1F) || (c >= 0xFE30 && c <= 0xFE6F) || c == 0x1680) {
     return Role::kSeparator;
@@ -115,8 +115,10 @@ TextCaser::Cased TextCaser::Case(std::string_view text, StyleTransform transform
         break;
       case StyleTransform::kCapitalize:
         if (role == Role::kWord && BeginsWord()) {
-          // Only a letter that changes in uppercase: one in lowercase, or in
-          // titlecase already.
+          // CSS capitalizes only a lowercase letter. MapCase() does not report
+          // a letter's case, so the test is whether uppercase changes the
+          // letter. The test also accepts a letter in titlecase, which then
+          // maps to itself.
           const unicode::CaseMapping upper = unicode::MapCase(c, unicode::Case::kUpper);
           if (upper.count != 1 || upper.characters[0] != c) {
             mapping = unicode::MapCase(c, unicode::Case::kTitle);
@@ -124,7 +126,6 @@ TextCaser::Cased TextCaser::Case(std::string_view text, StyleTransform transform
         }
         break;
     }
-    // Room for each mapped character at the most bytes a character takes.
     std::array<char, 3 * core::kMostCharacterBytes> bytes{};
     std::size_t length = 0;
     for (std::size_t i = 0; i < mapping.count; ++i) {
@@ -143,8 +144,9 @@ TextCaser::Cased TextCaser::Case(std::string_view text, StyleTransform transform
 }
 
 void TextCaser::Pass(std::string_view text) noexcept {
-  // The last character that is part of a word, a separator or a joiner
-  // decides, and before a joiner, the one before it.
+  // Reads backward to the last character that is not transparent, which
+  // determines the state. If that character is a joiner, the state also depends
+  // on the last such character before the joiner.
   bool joiner = false;
   std::size_t end = text.size();
   while (end > 0) {
@@ -154,7 +156,7 @@ void TextCaser::Pass(std::string_view text) noexcept {
     }
     const core::Character character = core::CharacterAt(text, start);
     if (!character.good || start + character.bytes != end) {
-      --end;  // The last byte is not part of a character, and changes nothing.
+      --end;  // The last byte is not part of a character, so it has no effect.
       continue;
     }
     end = start;

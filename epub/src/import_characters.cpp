@@ -37,11 +37,11 @@ bool IsOrnament(std::uint32_t character) noexcept {
       {0x00AD, 0x00AD},  // The soft hyphen
       {0x00B7, 0x00B7},  // The middle dot
       {0x2000, 0x2015},  // The spaces of fixed widths, the marks of direction, and the hyphens and dashes
-      {0x2020, 0x202F},  // Daggers, bullets, the dot leaders and the ellipsis, the line separators and the narrow space
+      {0x2020, 0x202F},  // Daggers, bullets, dot leaders, the ellipsis, line separators, and the narrow space
       {0x2042, 0x2043},  // The asterism and the hyphen bullet
       {0x204E, 0x2053},  // The low asterisk, two asterisks, and the swung dash
-      {0x2055, 0x206F},  // The flower, the marks of four and five dots, and what is never drawn
-      {0x2190, 0x2BFF},  // Arrows, operators, boxes, shapes, symbols and dingbats
+      {0x2055, 0x206F},  // The flower, the marks of four and five dots, and the invisible characters
+      {0x2190, 0x2BFF},  // Arrows, operators, boxes, shapes, symbols, and dingbats
       {0x3000, 0x3000},  // The ideographic space
       {0xFE00, 0xFE0F},  // The variation selectors
       {0xFEFF, 0xFEFF},  // The zero width no-break space

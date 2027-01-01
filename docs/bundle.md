@@ -3,7 +3,7 @@
 Biblionaut imports each book into one file on the SD card, called a *bundle*, and shows the book's text from that file.
 The pictures stay in the EPUB ([Page pictures](page-pictures.md)).
 To show a chapter directly from its EPUB, the firmware would have to decompress the chapter, parse its XML, and apply its style sheets.
-That takes an ESP32-C3 device, such as the Xteink X4, several seconds for a long chapter.
+An ESP32-C3 device, such as the Xteink X4, needs several seconds to do this for a long chapter.
 The [chapter importer](chapter-import.md) does that work once for each chapter and stores the result in the bundle.
 
 The importer adds one chapter at a time, often while someone is reading the book, and the device can lose power at any moment.
@@ -38,7 +38,7 @@ A page of the file is 4,096 bytes, numbers are little-endian, and checksums are 
   Biblionaut treats each of these documents as a chapter.
   A chapter's record holds its state (`ChapterState`), the position of its segment, and figures such as its number of characters.
   The slot also holds a sequence number, the offset where the segments end, and a checksum.
-  Of the slots that match their checksums, the one with the higher sequence number is *in force*, and the bundle ignores the other.
+  Of the slots that match their checksums, the slot with the higher sequence number is *in force*, and `Bundle` ignores the other slot.
   In a new bundle, both slots record that no chapter is imported.
 - **The segments** follow one another in the order in which the importer added them.
 
@@ -77,13 +77,14 @@ Three rules make this safe, and a change to the format must keep them:
 
 The importer can commit a chapter more than once.
 If a reader is waiting for a page of a long chapter, the importer can first commit only the start of the chapter, as far as that page needs (`ChapterState::kStarted`), and commit the whole chapter later ([The start of a chapter](chapter-import.md#the-start-of-a-chapter)).
-The later commit replaces the chapter's record and leaves the first segment in the file, so code that has the start open can go on reading it.
+The later commit replaces the chapter's record and leaves the first segment in the file, so code that has the start open can continue to read it.
 The bundle does not use the space of the first segment again.
 
 ### How much a commit writes
 
 A slot takes one page for a book of up to 46 documents, but about 180 KB for a book of 2,000.
-Only the first commit after the bundle is opened copies the whole slot, because the slot that it writes over can hold anything at that point, such as the remains of an interrupted commit.
+The first commit after `Bundle` opens the file copies the whole slot.
+At that point, the slot that the commit overwrites can hold anything, such as the remains of an interrupted commit.
 
 After that commit, the two slots differ only in what the commit changed.
 So each later commit writes only the pages of the older slot whose bytes have to change: the first and last pages, the pages that hold this chapter's record, and the pages that hold the record that the previous commit changed.
@@ -97,21 +98,24 @@ Keep a bundle open between chapters, as the book viewer and `bn-bundle import` d
 A card can return wrong bytes from a read without reporting an error, and a commit copies pages that it reads from the card:
 
 - **A commit that copies the whole slot detects wrong bytes.**
-  It computes the checksum of the pages that it reads, and compares the result with the checksum of the slot in force, which it has in memory.
+  It computes the checksum of the pages that it reads, and compares the result with the checksum of the slot in force, which `Bundle` keeps in memory.
   If the two differ, the commit fails (`kStoreFailed`) before it writes the new slot's checksum, so the slot in force does not change.
 - **A commit that writes only some of the pages does not detect them.**
   The slot that it writes then does not match its checksum, so the next opening uses the other slot, and the importer imports that one chapter again.
-  If the next commit copies the wrong bytes into the other slot before then, or a power loss interrupts it, neither slot matches its checksum, and the viewer makes the whole bundle again.
+  Before that opening, another commit can copy the wrong bytes into the other slot, or a power loss can interrupt that commit.
+  Then neither slot matches its checksum, and the viewer makes the whole bundle again.
 
 A commit could detect every wrong read only by reading the whole slot, which would make every commit of a long book as slow as the first.
 The format accepts the risk instead, because the viewer can make the bundle again from the EPUB.
 
 ## Opening and reading
 
-Opening a bundle checks the header page, and then the slot with the higher sequence number: their checksums, and values that cannot be valid, such as a segment that lies past the end of the segments.
-If that slot fails, opening checks the other one.
-Opening does not read the tables.
-The [book shelf](book-shelf.md), the class that finds the books on the card and opens their bundles, checks the tables when the reader chooses a book (`BeginCheck()`), and not when it opens the bundle again after an import.
+When `Bundle` opens a file, it checks the header page, and then the slot with the higher sequence number.
+It verifies the checksum of each, and rejects values that cannot be valid, such as a segment that extends past the end of the segments.
+If that slot fails, `Bundle` checks the other slot.
+It does not read the tables.
+The [book shelf](book-shelf.md), the class that finds the books on the card and opens their bundles, checks the tables when the reader chooses a book (`BeginCheck()`).
+It does not check them when it opens the bundle again after an import.
 
 The checksums show whether a bundle has to be made again, but no code relies on them for memory safety.
 `Bundle` checks every offset and length before it uses one, so opening or reading a file ends in a `BundleStatus` whatever the file holds.
@@ -119,7 +123,9 @@ The checksums show whether a bundle has to be made again, but no code relies on 
 Opening, checking a table, and committing all run in steps, so that the firmware's loop keeps running however long the book is.
 A call such as `BeginCommit()` starts the work, and the caller then calls `Step()` until it returns false.
 A step reads at most one page, writes at most one, and syncs at most once.
-In a [trace](diagnostics.md), each step of a commit is a span of its own (`epub/commit_fill`, `epub/commit_sync_segment`, `epub/commit_copy`, or `epub/commit_sync_slot`) inside the span `epub/bundle_commit`, so the trace shows which step the card delayed.
+In a [trace](diagnostics.md), the span `epub/bundle_commit` covers a whole commit.
+Inside it, each step has its own span: `epub/commit_fill`, `epub/commit_sync_segment`, `epub/commit_copy`, or `epub/commit_sync_slot`.
+The trace therefore shows which step the card delayed.
 
 ## Making a bundle from a book
 
@@ -130,14 +136,14 @@ It writes the tables through `BundleMaker` and imports no chapter, so a reader w
 |---|---|
 | Strings | The title, the first author, the language, and the identifier. Each is a two-byte length and then the text |
 | Spine | A 24-byte record for each document, in reading order: where its file is in the EPUB (`ZipEntry`), what kind of file it is, whether the spine marks it as part of the main text (*linear*), and whether the EPUB contains the file |
-| Pictures | A 24-byte record for each picture in the EPUB's list of its files (the *manifest*), in the manifest's order: the same facts, with a mark for the book's cover instead of the one for *linear*. The chapters refer to a picture by its index in this table |
+| Pictures | A 24-byte record for each picture in the EPUB's list of its files (the *manifest*), in the manifest's order: the same facts, with a mark for the book's cover instead of the mark for *linear*. The chapters refer to a picture by its index in this table |
 | Contents | The entries of the table of contents: depth (1 byte), length of the fragment (1), document (2), length of the label (2), the fragment (the id that the entry points to), and the label ([The index of the contents](contents-index.md)) |
 | Paths | A hash of the path of each document and each picture, by which the importer finds what a link or an `img` element names ([Where a path leads](chapter-import.md#where-a-path-leads)), and a bit for each document, set if it is not linear |
 
 **The order of the work.**
-The spine and the manifest each have their own order, and the EPUB's ZIP directory lists the files in a third.
-To find one file by its name can take a read of the whole directory, so `BookBundler` does not look the files up one at a time.
-Instead, it fills a page with the records of up to 170 files during one pass over the directory, writes the page, and goes on with the next 170 files.
+The spine and the manifest each have their own order, and the EPUB's ZIP directory lists the files in a third order.
+Finding one file by its name can require a read of the whole directory, so `BookBundler` does not look the files up one at a time.
+Instead, it fills a page with the records of up to 170 files during one pass over the directory, writes the page, and continues with the next 170 files.
 
 **The EPUB that a bundle belongs to.**
 The header page records the EPUB's size, the time it was last written, and a checksum of its ZIP directory (`ZipDirectorySum`).
@@ -149,7 +155,7 @@ The bundle then holds the entries that `BookBundler` could read, and its header 
 If the card fails while `BookBundler` reads the table of contents, `BookBundler` fails instead, because another attempt may read all of it.
 
 **An interrupted creation** leaves a file without a header page (`kNotBundle`), because `BundleMaker` writes that page last.
-`BundleMaker` syncs the file only once, after that page, so a power loss at the very end can leave the header page without everything that comes before it.
+`BundleMaker` syncs the file only once, after that page, so a power loss at the very end can leave the header page on the card, but not everything that `BundleMaker` wrote before that page.
 A checksum then fails (`kDamaged`), either when `Bundle` opens the file or when the book shelf checks the tables.
 In all these cases, the viewer makes the bundle again.
 
@@ -198,7 +204,8 @@ tables: ok ok ok ok ok
 
 A line of the spine or the pictures gives the kind of file, the offset of its header in the EPUB, its size, and its checksum.
 `+` marks a linear document, `-` marks any other document, and `?` marks a file that the EPUB does not contain.
-A line of a chapter gives its state, how many blocks it has (paragraphs, headings, and the like), its length in characters (each byte of UTF-8 text counts as one), how many things the importer left out, and where its segment and the segment's directory are ([Segments](segment.md)).
+A line of a chapter gives its state, its number of blocks (paragraphs, headings, and the like), and its length in characters (each byte of UTF-8 text counts as one).
+Then it gives how many things the importer left out, and where the chapter's segment and the segment's directory are ([Segments](segment.md)).
 
 ## Tests
 
@@ -208,8 +215,9 @@ ctest --preset host -R e2e.BundleTool
 ```
 
 `tests/unit/epub/bundle_test.cpp` tests the guarantee against power loss.
-One test creates a bundle, adds chapters, and cuts the power at each change to the card in turn, for cards that keep all, some, or none of the bytes written since the last sync.
-After each cut, it requires every chapter that was committed to be in the bundle.
+One test creates a bundle and adds chapters, and repeats this for each change that the work makes to the card, with the power cut at that change.
+It does this for cards that keep all, some, or none of the bytes written since the last sync.
+After each cut, the test requires every committed chapter to be in the bundle.
 
 `e2e.BundleTool` compares the bytes of a bundle with what Python reads from the same EPUB, and `tools/check-books.py` does the same for a folder of real books.
 The fuzz targets `bundle` and `book_bundle` read damaged files ([Fuzzing](fuzzing.md)).

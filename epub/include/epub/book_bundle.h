@@ -48,7 +48,7 @@ enum class BookBundleStatus : std::uint8_t {
   kMisused,      // Memory of the wrong size, or a file for the bundle that is not new and empty.
 };
 
-// The name of a status, for diagnostics: "ok", "no book", ...
+// Returns the name of a status, for diagnostics: "ok", "no book", ...
 const char* BookBundleStatusName(BookBundleStatus status) noexcept;
 
 // Makes a book's bundle: Begin(), and then Step() until it returns false.
@@ -73,10 +73,11 @@ class BookBundler final : private TocHandler {
   static constexpr std::size_t kPicturesPerPass = kBundlePageBytes / kBundleFileBytes;
   static constexpr std::size_t kDocumentsPerPage = kPicturesPerPass;
 
-  // Each is kBundlePageBytes that begin at a multiple of four: `page` for the
-  // BundleMaker, and `records` for the files' records and for reading the ZIP
-  // directory. The caller owns both, and must keep them alive and unchanged
-  // while this object is in use.
+  // Each must be kBundlePageBytes long, and aligned to four bytes. The
+  // BundleMaker uses `page`. BookBundler uses `records` for the files' records,
+  // the bytes of the ZIP directory, and parts of the paths table. The caller
+  // owns both, and must keep them alive and unchanged while this object is in
+  // use.
   BookBundler(std::span<std::uint8_t> page, std::span<std::uint8_t> records) noexcept;
 
   BookBundler(const BookBundler&) = delete;
@@ -84,10 +85,10 @@ class BookBundler final : private TocHandler {
   ~BookBundler() = default;
 
   // Begins the bundle of the book that `package` has read. `archive` is the
-  // book's ZIP file, open, and `entries` is the same file, open for reading
-  // entries; `reader` and `xml` read and parse them. `bundle` is a new, empty
-  // file, open for creation (OpenMode::kCreate). The caller owns them all, and
-  // must keep them alive until the work is over.
+  // book's open ZIP file. `entries` is the same file, open for reading entries,
+  // which `reader` reads and `xml` parses. `bundle` is a new, empty file, open
+  // for creation (OpenMode::kCreate). The caller owns them all, and must keep
+  // them alive until the work ends.
   //
   // `about` holds what the book cannot state: the versions of the importer's
   // rules, when the EPUB was last written, and which program makes the bundle.
@@ -98,23 +99,24 @@ class BookBundler final : private TocHandler {
                                        ZipEntryReader& reader, XmlParser& xml, core::BlockFile& bundle,
                                        const BundleBook& about) noexcept;
 
-  // Does the next piece of the work. Returns true if there is more to do. Once
-  // it returns false, Status() is how the work ended. If it failed, make the
-  // bundle again: the file is not a bundle, or, if only the last sync failed,
-  // the card may not have stored all of it.
+  // Does the next step. Returns true if there is more to do. Once it returns
+  // false, Status() returns the result. If the work failed, make the bundle
+  // again. The file is then not a bundle, unless only the last sync failed. In
+  // that case, the card may not have stored all of it.
   [[nodiscard]] bool Step() noexcept;
 
-  // Begin(), and then every step, in one call.
+  // Calls Begin(), and then Step() until it returns false.
   [[nodiscard]] BookBundleStatus Make(const Package& package, ZipArchive& archive, core::BlockFile& entries,
                                       ZipEntryReader& reader, XmlParser& xml, core::BlockFile& bundle,
                                       const BundleBook& about) noexcept;
 
   BookBundleStatus Status() const noexcept { return status_; }
 
-  // The book as the header page records it, once the bundle is complete.
+  // Returns the book as the header page records it, once the bundle is
+  // complete.
   const BundleBook& Book() const noexcept { return book_; }
-  // How many of the pictures are in the EPUB, and how many passes BookBundler
-  // made over the ZIP directory to find them.
+  // Return how many of the pictures are in the EPUB, and how many passes
+  // BookBundler made over the ZIP directory to find them.
   std::uint32_t PicturesPresent() const noexcept { return picturesPresent_; }
   std::uint32_t Passes() const noexcept { return passes_; }
 
@@ -134,20 +136,22 @@ class BookBundler final : private TocHandler {
 
   // Ends the work with `status`.
   bool End(BookBundleStatus status) noexcept;
-  // Converts the BundleMaker's status to this object's. True if it is kOk.
+  // Returns whether `status`, which the BundleMaker returned, is kOk. If it is
+  // not, ends the work with the matching BookBundleStatus.
   bool Wrote(BundleStatus status) noexcept;
   void WriteStrings() noexcept;
-  // Begins the next page of the spine's records, or moves on to the pictures.
+  // Begins the next page of the spine's records, or, after the last page,
+  // begins the pictures.
   void BeginSpinePage() noexcept;
   // Reads some of the page's entries, or writes the page once it has them all.
   void ReadSpineEntries() noexcept;
   void WriteSpinePage() noexcept;
-  // The record of file `index` of the page or the pass, in `records_`.
+  // Returns the record of file `index` of the page or the pass, in `records_`.
   std::span<std::uint8_t, kBundleFileBytes> RecordAt(std::size_t index) const noexcept {
     return records_.subspan(index * kBundleFileBytes).first<kBundleFileBytes>();
   }
-  // Begins a pass over the directory for the next pictures, or moves on to
-  // what follows them.
+  // Begins a pass over the directory for the next pictures. After the last
+  // picture, begins to compute the directory's checksum.
   void BeginPass() noexcept;
   void GoThroughDirectory() noexcept;
   void SumDirectory() noexcept;
@@ -183,7 +187,7 @@ class BookBundler final : private TocHandler {
   ZipDirectorySum sum_;
   TocReader toc_;
   bool tocBegun_ = false;
-  bool entriesWereSound_ = true;  // Storage had not failed on the EPUB when the contents began.
+  bool entriesWereSound_ = true;  // Whether `entries_` had no failure when the contents began.
   bool writeFailed_ = false;
   std::uint32_t contents_ = 0;
   std::size_t pathsWritten_ = 0;  // How many bytes of the paths table.

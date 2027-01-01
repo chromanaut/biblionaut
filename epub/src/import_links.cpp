@@ -47,8 +47,10 @@ bool LinkHref(const XmlAttributes& attributes, std::string_view& href) noexcept 
 LinkTarget ResolveLink(const XmlAttributes& attributes, std::string_view href, std::string_view document,
                        const BookChapters* chapters, std::span<char> scratch, std::span<char> place) noexcept {
   LinkTarget target;
-  // Which file: a reference that names no file leads to this document. The
-  // document's path is the name of its entry in the book's ZIP file.
+  // An `href` without a file name leads to this document. `document` is the
+  // name of the document's ZIP entry, which may begin with '/'. ChapterNumber()
+  // accepts only paths in the form that ResolveBookPath() returns, which never
+  // begin with '/', so such a link leads out of the book.
   std::string_view path = document;
   if (href.front() != '#' && href.front() != '?') {
     const std::size_t length = ResolveBookPath(BookDirectory(document), href, scratch);
@@ -60,7 +62,7 @@ LinkTarget ResolveLink(const XmlAttributes& attributes, std::string_view href, s
   const std::uint16_t chapter =
       chapters == nullptr || path.empty() ? kNoChapterNumber : chapters->ChapterNumber(path, linear);
   if (chapter == kNoChapterNumber) {
-    return target;  // Out of the book.
+    return target;  // The link leads out of the book.
   }
   target.chapter = chapter;
   target.kind = linear ? LinkKind::kInside : LinkKind::kInferredNote;

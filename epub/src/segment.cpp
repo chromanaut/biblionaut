@@ -43,7 +43,7 @@ StyleLength GetLength(std::span<const std::uint8_t> bytes, std::size_t& at) noex
   return length;
 }
 
-// How many bytes the fields of a style record occupy, with no outer markers.
+// Returns the size of the fields of a style record, without outer markers.
 std::size_t FieldBytes(std::uint16_t has) noexcept {
   std::size_t bytes = 0;
   bytes += (has & kBlockAlign) != 0 ? 1U : 0U;
@@ -201,14 +201,13 @@ bool LoadBlockStyle(std::span<const std::uint8_t> in, BlockStyle& style) noexcep
   }
   const std::uint16_t has = LoadLe16(in, 0);
   const std::uint16_t fromBook = LoadLe16(in, 2);
-  // Reject a record with no field, which the writer never writes; a field
-  // marked as the book's that the record does not hold; and a length that
-  // does not match the fields. Every bit of the mask names a field.
+  // The writer never writes a record without fields. Every bit of the mask
+  // names a field, so no bit needs a check.
   static_assert(kBlockFields == 0xFFFFU);
   if (has == 0 || (fromBook | has) != has) {
     return false;
   }
-  // The marker's field holds as many outer markers as its first byte counts.
+  // The first byte of the marker's field counts the outer markers after it.
   std::size_t outerBytes = 0;
   if ((has & kBlockMarker) != 0) {
     const std::size_t first = kMasks + FieldBytes(static_cast<std::uint16_t>(has & (kBlockMarker - 1U)));

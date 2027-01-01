@@ -9,9 +9,9 @@
 #include "epub/segment.h"
 #include "epub/xml.h"
 
-// Where the chapter importer (epub/chapter_import.h) finds the reference that
-// a link or a picture makes, and where a link leads; used only by this part's
-// own sources.
+// Reads the address in a link or a picture, and finds the target of a link, for
+// the chapter importer (epub/chapter_import.h). Only this part's own
+// sources use this header. docs/chapter-import.md (Links) explains the rules.
 
 namespace bn::epub {
 
@@ -19,35 +19,25 @@ namespace bn::epub {
 // Returns false if the element has none.
 bool FindHref(const XmlAttributes& attributes, std::string_view& value) noexcept;
 
-// Finds the `href` of an `a`, without the white space around it. Returns
-// false where the element has none, or one of nothing but white space, which
-// makes it no link.
+// Finds the `href` of an `a`, without the white space around it. Returns false
+// if the element has no `href`, or only white space in it: the `a` is then not
+// a link.
 bool LinkHref(const XmlAttributes& attributes, std::string_view& href) noexcept;
 
-// Where a link leads: out of the book, or to a chapter of it, and there to the
-// place whose name the link's `place` holds, of `placeFill` bytes, or to the
-// chapter's start where it holds none; whether it is a note reference; and
-// whether the place's name was too long to keep, so that the link leads to the
-// chapter's start instead.
+// Where a link leads.
 struct LinkTarget {
   LinkKind kind = LinkKind::kOutside;
-  bool placeTooLong = false;
+  bool placeTooLong = false;  // The place's name did not fit, so the link leads to the chapter's start.
   std::uint16_t chapter = 0;
-  std::size_t placeFill = 0;
+  std::size_t placeFill = 0;  // The length of the place's name, or 0 for the chapter's start.
 };
 
-// Where the link of an `a` with `attributes` and `href` (LinkHref()) leads,
-// from the document whose path in the book is `document`. `chapters` numbers
-// the book's chapters, and a link leads out of the book where it is null.
-// Resolves the path that `href` names in `scratch`, which holds a book's
-// longest path, and writes the name of the place it leads to in `place`.
-//
-// A reference that names no file leads to the document itself. A document
-// whose path no reference resolves to, such as one that begins with '/', is
-// no chapter that the importer can know, so a link to it leads out of the
-// book. An `a` that a book marks as a note reference (`epub:type="noteref"`
-// or `role="doc-noteref"`) is one, and so is a link to a chapter that is not
-// in the book's reading order. An explicit backlink takes precedence over both.
+// Finds where the link of an `a` leads, and writes the name of the place in the
+// chapter to `place`. `href` is the value that LinkHref() found. `document` is
+// the path in the book of the document that holds the link. `chapters` finds
+// the book's chapters. If it is null, every link leads out of the book.
+// ResolveLink() writes the resolved path to `scratch`, which needs room for
+// kMaxBookPath bytes.
 LinkTarget ResolveLink(const XmlAttributes& attributes, std::string_view href, std::string_view document,
                        const BookChapters* chapters, std::span<char> scratch, std::span<char> place) noexcept;
 

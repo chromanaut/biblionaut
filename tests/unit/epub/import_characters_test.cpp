@@ -45,7 +45,7 @@ TEST(ImportCharacters, TakesBlanksAndTheSignsOfARowBetweenScenesAsOrnaments) {
     EXPECT_TRUE(IsOrnament(ornament)) << ornament;
   }
   // A number sign and a full stop may begin a title, and quotation marks,
-  // brackets, letters and figures are text.
+  // brackets, letters, and digits are text.
   for (const std::uint32_t text :
        {0x23U, 0x2EU, 0x22U, 0x28U, 0x41U, 0x31U, 0x2016U, 0x2030U, 0x2054U, 0x2C00U, 0xFFFDU}) {
     EXPECT_FALSE(IsOrnament(text)) << text;
@@ -90,7 +90,7 @@ TEST(ImportCharacters, TakesTheLettersOfTheLatinGreekAndCyrillicAlphabetsWithout
        {0x41U, 0x7AU, 0xC0U, 0xDFU, 0xE9U, 0x24FU, 0x3A9U, 0x3C9U, 0x416U, 0x48AU, 0x52FU, 0x1E9EU, 0x1F00U}) {
     EXPECT_TRUE(IsLetter(letter)) << letter;
   }
-  // Figures, the multiplication and division signs, the Greek question mark
+  // Digits, the multiplication and division signs, the Greek question mark
   // and ano teleia, the Cyrillic thousands sign and combining marks, and other
   // alphabets.
   for (const std::uint32_t sign :

@@ -22,8 +22,7 @@ namespace bn::epub {
 ElementPicture ReadPicture(std::string_view name, const XmlAttributes& attributes, const ElementStyle& said,
                            const BookPictures* pictures, std::string_view document, std::span<char> scratch) noexcept {
   ElementPicture picture;
-  // Which of the book's pictures: the file that an `img`'s `src` or an
-  // `image`'s `href` names, relative to the document's folder.
+  // The address is relative to the document's folder.
   std::string_view source;
   if (SameButForCase(name, "img")) {
     static_cast<void>(attributes.Find("src", source));
@@ -34,7 +33,6 @@ ElementPicture ReadPicture(std::string_view name, const XmlAttributes& attribute
     const std::size_t length = ResolveBookPath(BookDirectory(document), source, scratch);
     picture.number = length == 0 ? kSegmentNoPicture : pictures->PictureNumber({scratch.data(), length});
   }
-  // Its size as the book's styles declare it, or else as its attributes do.
   std::string_view value;
   if (said.hasWidth) {
     picture.width = said.width;
@@ -46,8 +44,6 @@ ElementPicture ReadPicture(std::string_view name, const XmlAttributes& attribute
   } else if (attributes.Find("height", value)) {
     static_cast<void>(AttributeLength(value, picture.height));
   }
-  // Its alternative text, as much as the importer keeps, ending at a character
-  // boundary.
   std::string_view alt;
   static_cast<void>(attributes.Find("alt", alt));
   picture.alt = core::Part(alt, 0, core::WholeCharacterBytes(alt, kSegmentMostName));
@@ -61,9 +57,9 @@ bool AttributeLength(std::string_view value, StyleLength& length) noexcept {
   while (!value.empty() && core::IsXmlSpace(value.back())) {
     value.remove_suffix(1);
   }
-  constexpr std::uint32_t kMost = 1'000'000;  // Far more than a length holds, with room to multiply.
+  constexpr std::uint32_t kMost = 1'000'000;  // Above StyleLength's limit, and small enough to multiply.
   std::uint32_t whole = 0;
-  std::uint32_t thousandths = 0;  // Of the fraction.
+  std::uint32_t thousandths = 0;  // The fraction.
   std::size_t at = 0;
   for (; at < value.size() && core::IsAsciiDigit(value[at]); ++at) {
     whole = std::min(kMost, (whole * 10U) + static_cast<std::uint32_t>(value[at] - '0'));

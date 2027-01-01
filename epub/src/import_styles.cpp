@@ -22,8 +22,9 @@ BlockStyle BlockStyleOf(const BlockRecord& record, unsigned dropped) noexcept {
     fromBook |= there && book ? bit : 0U;
   };
   field(kBlockAlign, record.align != StyleAlign::kUnset || record.alignFromBook, record.alignFromBook);
-  // An alignment that is not declared, even one recorded as the book's, maps to
-  // start, the side that lines start from.
+  // AlignNumber() returns start for an undeclared alignment. The book can
+  // declare that too (`text-align: initial`), and then the alignment counts as
+  // the book's.
   style.align = AlignNumber(record.align);
   field(kBlockDirection, record.rightToLeft, false);
   style.direction = record.rightToLeft ? 1 : 0;
@@ -42,9 +43,10 @@ BlockStyle BlockStyleOf(const BlockRecord& record, unsigned dropped) noexcept {
   field(kBlockSpaceBefore, !record.spaceBefore.IsZero() || record.spaceBeforeFromBook, record.spaceBeforeFromBook);
   style.spaceBefore = record.spaceBefore;
 
-  // The breaking bits count as the book's as a whole, so the importer records
-  // them as the book's only if none of them is the element's own: a heading
-  // kept with what follows, or white space as written.
+  // BlockStyle::fromBook has one bit (kBlockBreaking) for all of the breaking
+  // bits. BlockStyleOf() sets it only if none of them comes from the element
+  // itself, as a heading's keep-with-next does. Preserved white space always
+  // counts as the element's own, even if a style sheet declares it.
   std::uint32_t breaking = 0;
   breaking |= record.breakBefore ? kBreakPageBefore : 0U;
   breaking |= record.keepWithPrevious ? kBreakKeepWithPrevious : 0U;
@@ -57,7 +59,7 @@ BlockStyle BlockStyleOf(const BlockRecord& record, unsigned dropped) noexcept {
   breaking |= record.centred ? kBreakCentred : 0U;
   breaking |= std::min(dropped, 3U) << kBreakDroppedShift;
   breaking |= record.kind == BlockKind::kRule && record.ruleLine ? kBreakRuleLine : 0U;
-  // A rule's line that the book did not declare is the `hr`'s own.
+  // The line of a rule comes from the `hr` itself unless the book declares it.
   const bool ownBit = (record.keepWithNext && !record.keepWithNextFromBook) ||
                       (record.keepWithPrevious && !record.keepWithPreviousFromBook) || record.spacesAsWritten ||
                       (record.kind == BlockKind::kRule && record.ruleLine && !record.ruleLineFromBook);
@@ -79,8 +81,7 @@ BlockStyle BlockStyleOf(const BlockRecord& record, unsigned dropped) noexcept {
   }
   field(kBlockWidth, record.centred, true);
   style.width = record.width;
-  // Where its cell is, which the document determines and none of the book's
-  // sheets do.
+  // The position of a cell comes from the document, never from a style sheet.
   field(kBlockTable, record.inCell, false);
   style.table = record.table;
   style.row = record.row;
@@ -89,7 +90,7 @@ BlockStyle BlockStyleOf(const BlockRecord& record, unsigned dropped) noexcept {
   style.columnSpan = record.columnSpan;
   style.tableBits = record.headerCell ? 1 : 0;
   style.tableDepth = record.tableDepth;
-  // How far back its row and its table begin (TableStarts::Fill()).
+  // TableStarts::Fill() sets the values.
   field(kBlockTableStart, record.inCell, false);
   style.has = static_cast<std::uint16_t>(has);
   style.fromBook = static_cast<std::uint16_t>(fromBook);
@@ -113,7 +114,7 @@ BlockStyle RestOf(BlockStyle first, bool carriesOn) noexcept {
   if (carriesOn) {
     breaking |= kBreakCarriesOn;
   } else if ((breaking & kBreakKeepTogether) != 0) {
-    breaking |= kBreakKeepWithPrevious;  // The block before is part of the same element.
+    breaking |= kBreakKeepWithPrevious;  // The previous block is part of the same element.
   }
   style.breaking = static_cast<std::uint16_t>(breaking);
   return style;
@@ -122,20 +123,20 @@ BlockStyle RestOf(BlockStyle first, bool carriesOn) noexcept {
 RunStyle RunStyleOf(const TextStyle& text, std::uint16_t blockSize, bool bookLanguage) noexcept {
   RunStyle run;
   run.bits = text.bits;
-  // A bit counts as the book's only where it is set. Otherwise, where a sheet
-  // states of every paragraph that its text is not bold, each block would begin
+  // A bit counts as the book's only if it is set. Otherwise, if a sheet
+  // declares `font-weight: normal` for every paragraph, each block would begin
   // with a style item that changes nothing.
   run.fromBook = static_cast<std::uint16_t>(text.fromBook & text.bits);
   run.familyClass = std::to_underlying(text.family);
   run.familyFromBook = text.familyFromBook;
   run.familyKey = text.familyKey;
   run.letterSpacing = text.letterSpacing;
-  // The StyleStack's number for the language, until the importer writes a style
-  // item; and 0 for the book's own language.
+  // 0 is the book's own language. Emit() replaces any other number with the
+  // segment writer's number for the language.
   if (text.language != 0) {
     run.language = bookLanguage ? std::uint8_t{0} : text.language;
   }
-  // As a fraction of the block's size, to the nearest thousandth.
+  // Rounds to the nearest thousandth of the block's size.
   if (blockSize != 0) {
     const std::uint32_t of = ((std::uint32_t{text.size} * 1000U) + (blockSize / 2U)) / blockSize;
     run.size = static_cast<std::uint16_t>(std::min<std::uint32_t>(of, 65535));
@@ -144,9 +145,9 @@ RunStyle RunStyleOf(const TextStyle& text, std::uint16_t blockSize, bool bookLan
 }
 
 void ChapterImporter::TableStarts::Enter(const BlockRecord& record, std::uint32_t number) noexcept {
-  // A block in a cell begins a table where the block before is in no cell or in
-  // another table. It begins a row there too, or where the block before is in
-  // another row.
+  // A block in a cell begins a new table if the previous block is in no cell or
+  // in another table. It begins a new row in the same cases, and also if the
+  // previous block is in another row.
   if (record.inCell) {
     const bool sameTable = inCell && cellTable == record.outerTable;
     if (!sameTable) {
@@ -160,7 +161,8 @@ void ChapterImporter::TableStarts::Enter(const BlockRecord& record, std::uint32_
     }
     cellTable = record.outerTable;
     cellRow = record.outerRow;
-    // The first row's cells in the outermost table: how far across they reach.
+    // Extends the number of columns that the first row reaches. Cells of a
+    // nested table do not count.
     if (!firstRowOver && record.tableDepth == 1) {
       const std::uint32_t reach = std::uint32_t{record.column} + std::max<std::uint32_t>(record.columnSpan, 1);
       firstRowColumns =

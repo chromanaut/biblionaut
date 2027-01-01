@@ -10,10 +10,10 @@
 #include "core/block_file.h"
 #include "epub/zip.h"
 
-// A bundle: the file on the card that a book is imported into, one for each
-// book. BundleMaker creates the file, and Bundle opens it, reads it, and adds
-// chapters to it. docs/bundle.md describes the format, how a chapter that was
-// added survives a power loss, and how much a commit writes.
+// A bundle is the file on the card that holds an imported book. Each book has
+// its own bundle. BundleMaker creates the file, and Bundle opens it, reads it,
+// and adds chapters to it. docs/bundle.md describes the format, how a chapter
+// that was added survives a power loss, and how much a commit writes.
 //
 // The file is a header page, five tables about the book, two slots that each
 // hold a record of every chapter, and the chapters' segments. A segment is a
@@ -32,24 +32,24 @@ enum class BundleStatus : std::uint8_t {
   kNotBundle,     // The file is too short to be a bundle, or does not begin as one does.
   kOtherVersion,  // It is a bundle of another version of the format.
   // A checksum does not match, or a value cannot be valid. If opening or the
-  // check of a table ends in this, the bundle must be made again. The read of a
-  // record can also end in it because the card returned wrong bytes once.
+  // check of a table ends in this, make the bundle again. A read of a record
+  // can also end in this if the card returned wrong bytes once.
   kDamaged,
   kStoreFailed,  // Storage failed, or returned wrong bytes to a commit.
   kTooBig,       // The book has more than the format has room for.
-  // The caller made an invalid request: for a record that does not exist, for a
-  // read while a piece of work is in progress, to commit a segment that does
-  // not begin at DataEnd(), or to write the tables out of order.
+  // The caller made an invalid request. For example, it requested a record that
+  // does not exist, read while work was in progress, committed a segment that
+  // does not begin at DataEnd(), or wrote the tables out of order.
   kMisused,
 };
 
-// The name of a status, for diagnostics: "ok", "not a bundle", ...
+// Returns the name of a status, for diagnostics: "ok", "not a bundle", ...
 const char* BundleStatusName(BundleStatus status) noexcept;
 
 inline constexpr std::size_t kBundlePageBytes = 4096;
 inline constexpr std::size_t kBundleSectorBytes = 512;
-// The version of the format, the only one that this code reads. Raise it when
-// you change the bytes that a bundle or a segment holds.
+// The only version of the format that this code reads. Raise it when you change
+// the bytes that a bundle or a segment holds.
 inline constexpr std::uint16_t kBundleFormat = 12;
 // The sizes of a file's record in the spine and pictures tables, of a
 // chapter's record in a slot, and of what a slot holds besides its records.
@@ -72,13 +72,13 @@ enum class BundleTable : std::uint8_t {
   kPaths,        // The path of each document and picture, as a hash (BundlePathsBytes()).
 };
 inline constexpr std::size_t kBundleTables = 5;
-// The name of a table, for diagnostics: "strings", "spine", ...
+// Returns the name of a table, for diagnostics: "strings", "spine", ...
 const char* BundleTableName(BundleTable table) noexcept;
 
 // The size of the hash of a path in the paths table.
 inline constexpr std::size_t kBundlePathBytes = 6;
-// The size of the paths table: a hash for each document of the spine, a hash
-// for each picture, and a bit for each document.
+// Returns the size of the paths table: a hash for each document of the spine, a
+// hash for each picture, and a bit for each document.
 constexpr std::size_t BundlePathsBytes(std::size_t documents, std::size_t pictures) noexcept {
   return ((documents + pictures) * kBundlePathBytes) + ((documents + 7) / 8);
 }
@@ -104,15 +104,15 @@ struct BundleBook {
   std::uint32_t epubBytes = 0;
   std::uint32_t epubModified = 0;
   std::uint32_t epubDirectoryChecksum = 0;
-  // The checksum of what the package reader read of the book
+  // The checksum of the data that the package reader read from the book
   // (epub/package_digest.h).
   std::uint32_t packageChecksum = 0;
   // How many records the spine, pictures, and contents tables hold.
   std::uint16_t documents = 0;
   std::uint16_t pictures = 0;
   std::uint16_t contents = 0;
-  // The faults that the code that made the bundle found in the book, as bits
-  // that epub/book_bundle.h defines.
+  // The faults that BookBundler found in the book, as bits that
+  // epub/book_bundle.h defines.
   std::uint16_t amiss = 0;
   // The program that built the bundle: a version, as text, padded with
   // zeros.
@@ -122,8 +122,7 @@ struct BundleBook {
 };
 
 // A file of the book, as the spine and pictures tables record it: where it is
-// in the EPUB, and two bytes that the code that fills the table defines
-// (epub/book_bundle.h).
+// in the EPUB, and two bytes whose values epub/book_bundle.h defines.
 struct BundleFile {
   ZipEntry entry;
   std::uint8_t kind = 0;
@@ -141,19 +140,19 @@ enum class ChapterState : std::uint8_t {
 };
 inline constexpr std::size_t kChapterStates = 6;
 
-// Whether the importer has finished with a document, so that nothing of it is
-// left to import.
+// Returns whether the importer has nothing left to import of a document in this
+// state.
 constexpr bool IsImported(ChapterState state) noexcept {
   return state != ChapterState::kNotImported && state != ChapterState::kStarted;
 }
 
-// Whether a chapter in this state has a segment to read: all of its text, or
-// its text up to where the importer stopped.
+// Returns whether a chapter in this state has a segment to read: all of its
+// text, or its text up to where the importer stopped.
 constexpr bool HoldsText(ChapterState state) noexcept {
   return state == ChapterState::kWhole || state == ChapterState::kCutShort || state == ChapterState::kStarted;
 }
 
-// The name of a state, for diagnostics: "not imported", "whole", ...
+// Returns the name of a state, for diagnostics: "not imported", "whole", ...
 const char* ChapterStateName(ChapterState state) noexcept;
 
 // A chapter's record.
@@ -162,9 +161,9 @@ struct BundleChapter {
   // Why a chapter was cut short or refused: an ImportReason as a number
   // (epub/import_reason.h).
   std::uint8_t reason = 0;
-  // How many things the importer left out of it, such as content past a limit,
-  // the text in a drawing, or a named character that HTML does not define. The
-  // count stops at 65,535.
+  // How many things the importer left out of the chapter, such as content past
+  // a limit, the text in a drawing, or a named character that HTML does not
+  // define. The count stops at 65,535.
   std::uint16_t leftOut = 0;
   // Where its segment is in the file, and where the segment's directory is in
   // the segment. All of these are zero for a chapter that has no segment.
@@ -180,8 +179,8 @@ struct BundleChapter {
   // The length of its running text by class of font family.
   std::array<std::uint32_t, kBundleClasses> classCharacters{};
   // The characters that it uses: a bit for each 256 consecutive code points up
-  // to U+FFFF, from the lowest bit of the first byte. The last bit also stands
-  // for every character above U+FFFF.
+  // to U+FFFF, from the lowest bit of the first byte. The last bit also
+  // represents every character above U+FFFF.
   std::array<std::uint8_t, 32> characterRows{};
 
   bool operator==(const BundleChapter& other) const noexcept = default;
@@ -195,19 +194,20 @@ void StoreBundleChapter(const BundleChapter& chapter, std::span<std::uint8_t, kB
 [[nodiscard]] bool LoadBundleChapter(std::span<const std::uint8_t, kBundleChapterBytes> in,
                                      BundleChapter& chapter) noexcept;
 
-// The length of each slot for a book of `documents` documents, in whole pages.
+// Returns the length of each slot for a book of `documents` documents, in
+// bytes. It is a whole number of pages.
 std::uint32_t BundleSlotBytes(std::size_t documents) noexcept;
 
 // The totals of the chapters' records.
 struct BundleTotals {
-  // Chapters of which something is left to import (IsImported()). This includes
-  // a chapter of which only the start is imported (kStarted).
+  // The chapters that the importer has not finished (IsImported() is false).
+  // They include each chapter of which only the start is imported (kStarted).
   std::uint32_t notImported = 0;
   // The length of all the other chapters, from which the viewer computes how
   // far the reader is in the book.
   std::uint64_t characters = 0;
-  // The running text of every chapter, including those only started. It decides
-  // the font of the book's body.
+  // The running text of every chapter, including those only started. The
+  // choice of the body text's face depends on it (layout/reading_choices.h).
   std::array<std::uint64_t, kBundleClasses> classCharacters{};
 
   bool operator==(const BundleTotals& other) const noexcept = default;
@@ -229,7 +229,7 @@ struct BundleTotals {
 // Used by one task.
 class BundleMaker {
  public:
-  // `page` is kBundlePageBytes that begin at a multiple of four. The caller
+  // `page` must be kBundlePageBytes long, and aligned to four bytes. The caller
   // owns it, and must keep it alive and unchanged while this object is in use.
   explicit BundleMaker(std::span<std::uint8_t> page) noexcept;
 
@@ -239,26 +239,28 @@ class BundleMaker {
 
   [[nodiscard]] BundleStatus Begin(core::BlockFile& file) noexcept;
 
-  // Begins `table`, which must be the table after the last one begun.
+  // Begins `table`. The caller must begin the tables in the order of
+  // BundleTable.
   [[nodiscard]] BundleStatus BeginTable(BundleTable table) noexcept;
   // These add bytes, or a file's record, to the current table, and write each
-  // page that this fills.
+  // page when it is full.
   [[nodiscard]] BundleStatus Write(std::span<const std::uint8_t> bytes) noexcept;
   [[nodiscard]] BundleStatus WriteFile(const BundleFile& file) noexcept;
 
   // Ends the tables. `book` describes the book, and the caller knows some of it
-  // only after it has written the tables. Returns kMisused, and does nothing
-  // more, unless the caller began every table, and the spine, pictures, and
-  // paths tables have the sizes for the documents and pictures that `book`
-  // counts.
+  // only after it has written the tables. Returns kMisused, and changes
+  // nothing, if the caller has not begun every table, or if the size of the
+  // spine, pictures, or paths table does not match the numbers of documents and
+  // pictures in `book`.
   [[nodiscard]] BundleStatus Finish(const BundleBook& book) noexcept;
   // Writes the next page of the slots, or the header page, or syncs. Returns
-  // true if there is more to do. Once it returns false, Status() is how it
-  // ended.
+  // true if there is more to do. Once it returns false, Status() returns the
+  // result.
   [[nodiscard]] bool Step() noexcept;
 
-  // From Begin() on, kOk until a write or a sync fails, or the tables become
-  // too large. A call that returns kMisused does not change it.
+  // After Begin() succeeds, returns kOk until a write or a sync fails, or the
+  // tables become too large. A later call that returns kMisused does not change
+  // this status.
   BundleStatus Status() const noexcept { return status_; }
 
  private:
@@ -299,8 +301,9 @@ class BundleMaker {
 
 // An open bundle, in a file that the caller has opened for reading
 // (OpenMode::kRead) or for adding chapters (OpenMode::kUpdate). The BlockFile
-// must stay alive for as long as this object uses it. Between two pieces of
-// work, the caller may open the same file in it again, in the other mode.
+// must stay alive for as long as this object uses it. While no work is
+// in progress, the caller may reopen the same file in that BlockFile, in the
+// other mode.
 //
 // While the bundle is open, only the code that writes a new segment at
 // DataEnd() may write to the file, between two calls to this object. A commit
@@ -313,7 +316,7 @@ class BundleMaker {
 // Used by one task.
 class Bundle {
  public:
-  // `page` is kBundlePageBytes that begin at a multiple of four. The caller
+  // `page` must be kBundlePageBytes long, and aligned to four bytes. The caller
   // owns it, and must keep it alive while this object is in use. The open
   // bundle keeps a page of a slot there between pieces of work, so other code
   // may use the page only while no bundle is open.
@@ -323,19 +326,19 @@ class Bundle {
   Bundle& operator=(const Bundle&) = delete;
   ~Bundle() = default;
 
-  // Closes any bundle that is open, and begins opening the one in `file`; then
-  // Step().
+  // Closes the open bundle, if any, and begins to open the bundle in `file`.
+  // Then call Step().
   [[nodiscard]] BundleStatus BeginOpen(core::BlockFile& file) noexcept;
-  // The same, to its end, in one call: for a tool or a test.
+  // Opens the bundle in one call, for a tool or a test.
   [[nodiscard]] BundleStatus Open(core::BlockFile& file) noexcept;
   // Stops using the file, which the caller closes.
   void Close() noexcept;
-  // Whether a bundle is open: opening succeeded, and no step of a commit has
-  // failed since.
+  // Returns whether a bundle is open. A bundle closes if a step of a commit
+  // fails.
   bool IsOpen() const noexcept { return open_; }
 
-  // Does the next piece of the work that was begun. Returns true if there is
-  // more to do. Once it returns false, Status() is how the work ended.
+  // Does the next step of the work in progress. Returns true if there is
+  // more to do. Once it returns false, Status() returns the result.
   [[nodiscard]] bool Step() noexcept;
   BundleStatus Status() const noexcept { return status_; }
 
@@ -343,8 +346,8 @@ class Bundle {
   // return a status return kMisused otherwise.
 
   const BundleBook& Book() const noexcept { return book_; }
-  // Whether the bundle records an EPUB of this size, last written at this time,
-  // whose ZIP directory has this checksum.
+  // Returns whether the bundle records an EPUB of this size, last written at
+  // this time, whose ZIP directory has this checksum.
   bool IsOf(std::uint32_t epubBytes, std::uint32_t epubModified, std::uint32_t epubDirectoryChecksum) const noexcept;
 
   // Where a table is in the file, how long it is, and its checksum.
@@ -355,8 +358,8 @@ class Bundle {
   };
   Place Table(BundleTable table) const noexcept;
 
-  // Where the segments begin, and where they end, which is where the caller
-  // writes the next segment. Both are multiples of kBundleSectorBytes.
+  // Return where the segments begin, and where they end. The caller writes the
+  // next segment where they end. Both are multiples of kBundleSectorBytes.
   std::uint32_t DataBegin() const noexcept { return dataBegin_; }
   std::uint32_t DataEnd() const noexcept { return dataEnd_; }
   // The sequence number of the slot in force. Each commit increases it by one.
@@ -376,12 +379,12 @@ class Bundle {
   [[nodiscard]] std::expected<std::string_view, BundleStatus> ReadString(BundleString which,
                                                                          std::span<std::uint8_t> room) noexcept;
 
-  // Begins checking a table against its checksum; then Step(). The check ends
-  // in kDamaged if the two differ.
+  // Begins checking a table against its checksum. Then call Step(). The check
+  // ends in kDamaged if the table does not match.
   [[nodiscard]] BundleStatus BeginCheck(BundleTable table) noexcept;
   [[nodiscard]] BundleStatus Check(BundleTable table) noexcept;
 
-  // Begins committing a chapter, in a file that is open for update; then
+  // Begins committing a chapter. The file must be open for update. Then call
   // Step().
   //
   // A record with a segment must place the segment at DataEnd(), where the
@@ -390,12 +393,12 @@ class Bundle {
   // (segmentBytes is 0).
   //
   // The caller may commit a chapter again. The new record replaces the old one,
-  // and the old segment stays in the file, so code that has it open can go on
-  // reading it.
+  // and the old segment stays in the file, so code that has it open can
+  // continue to read it.
   //
   // If BeginCommit() fails, it has written nothing, and the bundle stays open.
-  // If a step of the commit fails, the bundle is closed. Opening it again finds
-  // every chapter committed earlier, and perhaps this one.
+  // If a step of the commit fails, the bundle closes. Once the caller opens it
+  // again, it has every chapter committed earlier, and perhaps this one.
   [[nodiscard]] BundleStatus BeginCommit(std::size_t chapter, const BundleChapter& record) noexcept;
   [[nodiscard]] BundleStatus Commit(std::size_t chapter, const BundleChapter& record) noexcept;
 
@@ -433,22 +436,23 @@ class Bundle {
   void OpenHeader() noexcept;
   void OpenHead() noexcept;
   void OpenSlot() noexcept;
-  // Begins checking the newer of the slots that opening has not rejected. False
-  // if it has rejected both.
+  // Begins checking the newer of the slots that opening has not rejected.
+  // Returns false if it has rejected both.
   bool ChooseSlot() noexcept;
-  // Checks and totals the records in a part of a slot. False if one of them is
-  // not valid.
+  // Checks and totals the records in a part of a slot. Returns false if one of
+  // them is not valid.
   bool Count(std::span<const std::uint8_t> bytes) noexcept;
   bool CountRecord() noexcept;
   // The pieces of committing.
   void Fill() noexcept;
   void Copy() noexcept;
-  // Where a chapter's record is in a slot.
+  // Returns where a chapter's record is in a slot.
   static std::uint32_t RecordAt(std::size_t chapter) noexcept;
-  // The first page of the slot, from `from` on, that the commit writes, or an
-  // offset at or past the slot's end if there is none.
+  // Returns the first page of the slot, from `from` on, that the commit writes,
+  // or an offset at or past the slot's end if there is none.
   std::uint32_t NextPage(std::uint32_t from) const noexcept;
-  // The piece of checking a table.
+  // Reads the next part of the table, at most one page, and adds that part to
+  // `checksum_`. Compares the checksums after the last part.
   void CheckSome() noexcept;
 
   std::span<std::uint8_t> page_;

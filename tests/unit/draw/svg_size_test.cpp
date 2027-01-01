@@ -84,6 +84,18 @@ TEST(SvgSize, IgnoresWhatFollowsTheFirstTag) {
   EXPECT_EQ(Natural(Read("<SVG width='5' height='6'/>")), "not a drawing");
 }
 
+TEST(SvgSize, GivesADrawingBothSidesHoweverFlatOrNarrowItsViewBoxIs) {
+  Fixed width = 0;
+  Fixed height = 0;
+  // 1/9999 of a pixel rounds to zero in a Fixed.
+  Read("<svg width='1' viewBox='0 0 9999 1'/>").Size().Natural(width, height);
+  EXPECT_EQ(width, Pixels(1));
+  EXPECT_EQ(height, 1);
+  Read("<svg height='1' viewBox='0 0 1 9999'/>").Size().Natural(width, height);
+  EXPECT_EQ(width, 1);
+  EXPECT_EQ(height, Pixels(1));
+}
+
 TEST(SvgSize, KeepsTheLastValidValueAndReportsTheOthers) {
   const auto size = [](std::string_view attributes) { return Read("<svg " + std::string(attributes) + "/>"); };
   EXPECT_EQ(Natural(size("width='5' height='6' width='7'")), "7x6");

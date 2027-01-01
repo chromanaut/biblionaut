@@ -260,21 +260,21 @@ bool SetMetalio4Motor(bool on) noexcept {
   if (!kMetalio4Board.Found()) {
     return false;
   }
-  const Tca9555::Held held(expander);
+  const Tca9555::Lock lock(expander);
   if (switchingOff.load(std::memory_order_acquire)) {
     // The switch-off keeps the rail on: only the motor's own line changes.
     gpio_set_level(kPinMotor, 0);
     return !on;
   }
   if (on) {
-    if (!expander.SetPort(held, 0, kMainPower, kMainPower)) {
+    if (!expander.SetPort(lock, 0, kMainPower, kMainPower)) {
       return false;
     }
     gpio_set_level(kPinMotor, 1);
     return true;
   }
   gpio_set_level(kPinMotor, 0);
-  return expander.SetPort(held, 0, kMainPower, 0);
+  return expander.SetPort(lock, 0, kMainPower, 0);
 }
 
 void PulseMetalio4Off() noexcept {
@@ -283,7 +283,7 @@ void PulseMetalio4Off() noexcept {
   }
   switchingOff.store(true, std::memory_order_release);
   {
-    const Tca9555::Held held(expander);
+    const Tca9555::Lock lock(expander);
     gpio_set_level(kPinMotor, 0);
   }
   // The maker's firmware has both rails on while it sends the pulses.

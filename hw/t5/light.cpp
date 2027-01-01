@@ -2,8 +2,6 @@
 
 #include <driver/gpio.h>
 #include <driver/ledc.h>
-#include <freertos/FreeRTOS.h>
-#include <freertos/semphr.h>
 
 #include <algorithm>
 #include <array>
@@ -11,6 +9,7 @@
 #include <cstdint>
 
 #include "esp32/light_pwm.h"
+#include "esp32/mutex.h"
 #include "hw/light_level.h"
 
 namespace bn::hw {
@@ -27,31 +26,18 @@ std::uint32_t DutyOf(std::uint16_t thousandths) noexcept {
   return (kFullDuty * std::min(thousandths, core::kLightWhole)) / core::kLightWhole;
 }
 
-// Under the light lock. A toggle that already passed the startup check
-// must not turn the light back on while the charger disconnects the battery.
+// Guarded by `mutex`. Once this is set, a toggle that has already read
+// `started` cannot turn the light back on while the charger disconnects the
+// battery.
 bool stopped = false;
 
-// Each change holds this mutex while it writes the duty and records the level.
-class LightLock {
- public:
-  bool Make() noexcept {
-    handle_ = xSemaphoreCreateMutexStatic(&buffer_);
-    return handle_ != nullptr;
-  }
-  void Lock() noexcept { static_cast<void>(xSemaphoreTake(handle_, portMAX_DELAY)); }
-  void Unlock() noexcept { static_cast<void>(xSemaphoreGive(handle_)); }
-
- private:
-  StaticSemaphore_t buffer_{};
-  SemaphoreHandle_t handle_ = nullptr;
-};
-
 LightLevel level(core::kFirstLightLevel);
-LightLock lock;
-// Under the light lock, but for its start.
+// Each change holds this mutex while it writes the duty and records the level.
+Mutex mutex;
+// Guarded by `mutex` once StartT5Light() has started it.
 LightPwm pwm(kLightHz, kResolution, /*lowPowerPins=*/false, kOutputs);
 
-// Under the light lock.
+// Call this with `mutex` locked.
 bool Drive(std::uint16_t thousandths) noexcept {
   if (stopped) {
     return false;
@@ -67,15 +53,15 @@ class Light final : public core::Light {
   std::uint16_t Level() noexcept override { return level.Level(); }
   void Set(std::uint16_t thousandths) noexcept override {
     if (started.load(std::memory_order_acquire)) {
-      static_cast<void>(level.Set(thousandths, lock, Drive));
+      static_cast<void>(level.Set(thousandths, mutex, Drive));
     }
   }
   std::uint16_t Toggle() noexcept override {
-    return started.load(std::memory_order_acquire) ? level.Toggle(lock, Drive) : 0;
+    return started.load(std::memory_order_acquire) ? level.Toggle(mutex, Drive) : 0;
   }
   void SetToggleLevel(std::uint16_t thousandths) noexcept override {
     if (started.load(std::memory_order_acquire)) {
-      level.SetToggleLevel(thousandths, lock);
+      level.SetToggleLevel(thousandths, mutex);
     }
   }
   // The T5's light is warm only.
@@ -89,7 +75,7 @@ Light light;
 }  // namespace
 
 bool StartT5Light(std::uint16_t thousandths) noexcept {
-  if (!lock.Make() || !pwm.Start() || !level.Set(thousandths, lock, Drive)) {
+  if (!pwm.Start() || !level.Set(thousandths, mutex, Drive)) {
     // If the PWM cannot be set up, holds the pin low, with the light off.
     static_cast<void>(pwm.Off());
     gpio_set_level(kPinLight, 0);
@@ -104,7 +90,7 @@ core::Light* T5Light() noexcept { return started.load(std::memory_order_acquire)
 
 void StopT5Light() noexcept {
   if (started.exchange(false, std::memory_order_acq_rel)) {
-    (void)level.Set(0, lock, [](std::uint16_t) {
+    (void)level.Set(0, mutex, [](std::uint16_t) {
       stopped = true;
       return pwm.Off();
     });

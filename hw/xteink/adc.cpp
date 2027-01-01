@@ -1,27 +1,20 @@
 #include "xteink/adc.h"
 
 #include <esp_err.h>
-#include <freertos/FreeRTOS.h>
-#include <freertos/semphr.h>
+
+#include "esp32/mutex.h"
 
 namespace bn::hw {
 
 namespace {
 
-// Both are set before the first pin is ready to be read, and never change
-// afterward. The lock is held for one reading at a time.
+// XteinkAdcUse() sets this once, before any task reads a pin.
 adc_oneshot_unit_handle_t unit = nullptr;
-SemaphoreHandle_t lock = nullptr;
-StaticSemaphore_t lockBuffer;
+// Allows one reading at a time.
+Mutex mutex;
 
-// Creates the lock and the converter, unless they exist.
+// Creates the converter if it does not exist.
 bool CreateUnit() noexcept {
-  if (lock == nullptr) {
-    lock = xSemaphoreCreateMutexStatic(&lockBuffer);
-  }
-  if (lock == nullptr) {
-    return false;
-  }
   for (int attempt = 0; unit == nullptr && attempt < 2; ++attempt) {
     adc_oneshot_unit_init_cfg_t config = {};
     config.unit_id = ADC_UNIT_1;
@@ -53,10 +46,8 @@ bool XteinkAdcRead(adc_channel_t channel, int& reading) noexcept {
   if (unit == nullptr) {
     return false;
   }
-  (void)xSemaphoreTake(lock, portMAX_DELAY);
-  const bool read = adc_oneshot_read(unit, channel, &reading) == ESP_OK;
-  (void)xSemaphoreGive(lock);
-  return read;
+  const MutexLock lock(mutex);
+  return adc_oneshot_read(unit, channel, &reading) == ESP_OK;
 }
 
 }  // namespace bn::hw

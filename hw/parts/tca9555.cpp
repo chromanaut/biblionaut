@@ -4,7 +4,6 @@
 #include <esp_err.h>
 #include <esp_rom_sys.h>
 #include <freertos/FreeRTOS.h>
-#include <freertos/semphr.h>
 #include <freertos/task.h>
 
 #include <array>
@@ -32,12 +31,6 @@ constexpr std::uint8_t Register(std::uint8_t first, unsigned port) noexcept {
 
 }  // namespace
 
-Tca9555::Held::Held(Tca9555& expander) noexcept : expander_(expander) {
-  static_cast<void>(xSemaphoreTake(expander_.lock_, portMAX_DELAY));
-}
-
-Tca9555::Held::~Held() { static_cast<void>(xSemaphoreGive(expander_.lock_)); }
-
 bool Tca9555::Answers(i2c_master_bus_handle_t bus, std::uint8_t address) noexcept {
   std::array<std::uint8_t, 2> configuration{};
   return ReadI2cPart(bus, address, kConfiguration, configuration.data(), configuration.size());
@@ -46,12 +39,6 @@ bool Tca9555::Answers(i2c_master_bus_handle_t bus, std::uint8_t address) noexcep
 bool Tca9555::Start(i2c_master_bus_handle_t bus, std::uint8_t address) noexcept {
   if (device_ != nullptr) {
     return true;
-  }
-  if (lock_ == nullptr) {
-    lock_ = xSemaphoreCreateMutexStatic(&lockBuffer_);
-  }
-  if (lock_ == nullptr) {
-    return false;
   }
   address_ = address;
   return AddI2cPart(bus, address, device_);
@@ -88,14 +75,14 @@ bool Tca9555::Inputs(unsigned port, std::uint8_t& inputs) noexcept {
   return ReadRegisters(Register(kInputs, port), &inputs, 1);
 }
 
-bool Tca9555::ReadPort(const Held& /*held*/, unsigned port, PortLines& lines) noexcept {
+bool Tca9555::ReadPort(const Lock& /*lock*/, unsigned port, PortLines& lines) noexcept {
   return ReadRegisters(Register(kOutputs, port), &lines.outputs, 1) &&
          ReadRegisters(Register(kConfiguration, port), &lines.configuration, 1);
 }
 
-bool Tca9555::SetPort(const Held& held, unsigned port, unsigned mask, unsigned levels) noexcept {
+bool Tca9555::SetPort(const Lock& lock, unsigned port, unsigned mask, unsigned levels) noexcept {
   PortLines lines;
-  if (!ReadPort(held, port, lines)) {
+  if (!ReadPort(lock, port, lines)) {
     return false;
   }
   const unsigned wanted = (unsigned{lines.outputs} & ~mask) | (levels & mask);
@@ -105,11 +92,11 @@ bool Tca9555::SetPort(const Held& held, unsigned port, unsigned mask, unsigned l
                         static_cast<std::uint8_t>(unsigned{lines.configuration} & ~mask)));
 }
 
-bool Tca9555::RestorePort(const Held& held, unsigned port, PortLines lines) noexcept {
+bool Tca9555::RestorePort(const Lock& lock, unsigned port, PortLines lines) noexcept {
   for (int tried = 0; tried < kRestoreTries; ++tried) {
     PortLines now;
     if (WriteRegister(Register(kConfiguration, port), lines.configuration) &&
-        WriteRegister(Register(kOutputs, port), lines.outputs) && ReadPort(held, port, now) &&
+        WriteRegister(Register(kOutputs, port), lines.outputs) && ReadPort(lock, port, now) &&
         now.outputs == lines.outputs && now.configuration == lines.configuration) {
       return true;
     }
@@ -121,8 +108,8 @@ bool Tca9555::Set(unsigned port, unsigned mask, unsigned levels) noexcept {
   if (device_ == nullptr) {
     return false;
   }
-  const Held held(*this);
-  return SetPort(held, port, mask, levels);
+  const Lock lock(*this);
+  return SetPort(lock, port, mask, levels);
 }
 
 void Tca9555::Pulse(unsigned port, unsigned mask, int count, std::uint32_t halfMs) noexcept {

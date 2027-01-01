@@ -82,14 +82,14 @@ bool Await(i2c_master_bus_handle_t bus, bool answering, std::int64_t mostMs, std
 bool ResetTouch(Tca9555& expander) noexcept {
   Tca9555::PortLines before;
   {
-    const Tca9555::Held held(expander);
-    if (!expander.ReadPort(held, kResetPort, before) || !expander.SetPort(held, kResetPort, kSharedReset, 0)) {
+    const Tca9555::Lock lock(expander);
+    if (!expander.ReadPort(lock, kResetPort, before) || !expander.SetPort(lock, kResetPort, kSharedReset, 0)) {
       return false;
     }
   }
   vTaskDelay(kResetTicks);
-  const Tca9555::Held held(expander);
-  return expander.RestorePort(held, kResetPort, before);
+  const Tca9555::Lock lock(expander);
+  return expander.RestorePort(lock, kResetPort, before);
 }
 
 void HibernateTouch(i2c_master_bus_handle_t bus, Tca9555& expander, ParkedBoard& park) noexcept {

@@ -4,7 +4,6 @@
 #include <driver/i2c_master.h>
 #include <esp_err.h>
 #include <freertos/FreeRTOS.h>
-#include <freertos/semphr.h>
 #include <freertos/task.h>
 
 #include <algorithm>
@@ -16,6 +15,7 @@
 #include "eegoreada4/lm3630a.h"
 #include "esp32/bring_up.h"
 #include "esp32/loop.h"
+#include "esp32/mutex.h"
 
 namespace bn::hw {
 namespace {
@@ -59,41 +59,25 @@ class Port final : public Lm3630a::Port {
   i2c_master_dev_handle_t device_ = nullptr;
 };
 
-class LightGuard {
- public:
-  explicit LightGuard(SemaphoreHandle_t mutex) noexcept : mutex_(mutex) {
-    static_cast<void>(xSemaphoreTake(mutex_, portMAX_DELAY));
-  }
-  ~LightGuard() { static_cast<void>(xSemaphoreGive(mutex_)); }
-  LightGuard(const LightGuard&) = delete;
-  LightGuard& operator=(const LightGuard&) = delete;
-
- private:
-  SemaphoreHandle_t mutex_;
-};
-
 class Light final : public core::Light {
  public:
-  bool Start() noexcept {
-    mutex_ = xSemaphoreCreateMutexStatic(&storage_);
-    return mutex_ != nullptr && port_.Start() && driver_.Probe();
-  }
+  bool Start() noexcept { return port_.Start() && driver_.Probe(); }
 
   std::uint16_t Level() noexcept override { return level_.load(std::memory_order_relaxed); }
 
   void Set(std::uint16_t value) noexcept override {
-    const LightGuard guard(mutex_);
+    const MutexLock lock(mutex_);
     Apply(std::min(value, core::kLightWhole));
   }
 
   std::uint16_t Toggle() noexcept override {
-    const LightGuard guard(mutex_);
+    const MutexLock lock(mutex_);
     Apply(Level() == 0 ? lastOn_ : 0);
     return Level();
   }
 
   void SetToggleLevel(std::uint16_t value) noexcept override {
-    const LightGuard guard(mutex_);
+    const MutexLock lock(mutex_);
     if (value != 0) {
       lastOn_ = std::min(value, core::kLightWhole);
     }
@@ -103,7 +87,7 @@ class Light final : public core::Light {
   std::uint8_t Warmth() noexcept override { return warmth_.load(std::memory_order_relaxed); }
 
   void SetWarmth(std::uint8_t value) noexcept override {
-    const LightGuard guard(mutex_);
+    const MutexLock lock(mutex_);
     warmth_.store(std::min(value, core::kWarmthMost), std::memory_order_relaxed);
     if (Level() != 0) {
       Apply(Level());
@@ -111,7 +95,7 @@ class Light final : public core::Light {
   }
 
   void Park() noexcept {
-    const LightGuard guard(mutex_);
+    const MutexLock lock(mutex_);
     Apply(0);
     parked_ = true;
     gpio_hold_en(kEnable);
@@ -135,8 +119,7 @@ class Light final : public core::Light {
 
   Port port_;
   Lm3630a driver_{port_};
-  StaticSemaphore_t storage_{};
-  SemaphoreHandle_t mutex_ = nullptr;
+  Mutex mutex_;
   std::atomic<std::uint16_t> level_{0};
   std::atomic<std::uint8_t> warmth_{core::kWarmthMost / 2};
   std::uint16_t lastOn_ = core::kFirstLightLevel;

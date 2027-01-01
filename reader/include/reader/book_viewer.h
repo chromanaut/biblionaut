@@ -53,6 +53,7 @@
 #include "reader/panel_recovery.h"
 #include "reader/reading_progress.h"
 #include "reader/sleep_drawer.h"
+#include "reader/text_choices.h"
 #include "reader/viewer_diagnostics.h"
 #include "reader/viewer_sleep.h"
 #include "settings/battery_level.h"
@@ -384,15 +385,8 @@ class BookViewer final : public ui::Screen, private BookMenu::Owner, private Dev
   // What a bundle that the viewer makes records as its maker.
   static constexpr std::string_view kMadeBy = "book viewer";
 
-  // The widest margin around the text, on a panel whose page is `width` by
-  // `height`: a quarter of its narrower side, 120 pixels on an X4. The viewer
-  // limits a wider margin to this.
-  static constexpr std::uint16_t MostMargin(std::uint16_t width, std::uint16_t height) noexcept {
-    return static_cast<std::uint16_t>((width < height ? width : height) / 4);
-  }
-  // The size in which the viewer first lays out text, in pixels: the nearest
-  // size that the image has.
-  static constexpr std::uint16_t kFirstSize = 30;
+  // The size in which the viewer first lays out text.
+  static constexpr std::uint16_t kFirstSize = TextChoices::kFirstSize;
   // The most lines a page holds: the pager cuts a page short at this many.
   static constexpr std::size_t kMostLines = PageFinder::kMostLines;
   // When a page begins with more faces than this held, the finder releases them
@@ -445,7 +439,7 @@ class BookViewer final : public ui::Screen, private BookMenu::Owner, private Dev
   // settings session and default language must outlast the viewer. The viewer
   // uses `defaultLanguage` for a book that names none. `margin` is the space
   // around the page's text, in pixels, on every side, which Start() limits to
-  // MostMargin(). `budget` is the memory budget that the importer imports a
+  // TextChoices::MostMargin(). `budget` is the memory budget that the importer imports a
   // chapter with: the device's (epub/memory_budget.h).
   BookViewer(ui::Desk& desk, BookShelf& shelf, SettingsSession& settings, core::Clock& clock, core::Storage& storage,
              core::TraceStream& stream, std::string_view defaultLanguage, std::uint16_t margin,
@@ -464,11 +458,8 @@ class BookViewer final : public ui::Screen, private BookMenu::Owner, private Dev
   // ragged where they keep none. The settings go on keeping their own
   // alignment until the reader chooses one in the menu. Call before
   // Start().
-  void Justify(layout::Justification justification) noexcept {
-    choices_.justification = justification;
-    settings_.GiveJustification(justification);
-  }
-  layout::Justification Justification() const noexcept { return choices_.justification; }
+  void Justify(layout::Justification justification) noexcept { text_.Give(justification); }
+  layout::Justification Justification() const noexcept { return text_.Current().justification; }
   // What the screen shows while the device sleeps.
   SleepScreen SleepScreenChosen() const noexcept { return settings_.Device().SleepScreenChosen(); }
   bool TourDone() const noexcept { return tour_.Done(); }
@@ -621,7 +612,7 @@ class BookViewer final : public ui::Screen, private BookMenu::Owner, private Dev
   std::size_t PlacesSaved() const noexcept { return shelf_.PlacesSaved(); }
   // The size in which text is laid out, and whether in the serif or the sans.
   std::uint16_t Size() const noexcept { return setting_.Size(); }
-  draw::FaceRole Role() const noexcept { return choices_.kind; }
+  draw::FaceRole Role() const noexcept { return text_.Current().kind; }
   // Whether the page last shown had its gray pass.
   bool GrayShown() const noexcept { return panel_.GrayShown(); }
   // The page last drawn, or being drawn: its lines, until the viewer begins to
@@ -632,9 +623,9 @@ class BookViewer final : public ui::Screen, private BookMenu::Owner, private Dev
   std::uint16_t PageHeight() const noexcept { return panel_.PageHeight(); }
   // Apply the application's margin for this run until the reader changes it.
   void UseGivenMargin() noexcept { settings_.UseGivenMargin(); }
-  std::uint16_t Margin() const noexcept { return choices_.pageMargin; }
+  std::uint16_t Margin() const noexcept { return text_.Margin(); }
   // The reading margin never moves the menus or narrows their controls.
-  std::uint16_t MenuMargin() const noexcept { return defaultMargin_; }
+  std::uint16_t MenuMargin() const noexcept { return text_.DefaultMargin(); }
   // Install before the first page. The source outlives the viewer.
   // The returned measure supplies the installed faces for comparison.
   layout::FaceMeasure& UseParagraphSource(layout::ParagraphSource& source) noexcept {
@@ -751,7 +742,7 @@ class BookViewer final : public ui::Screen, private BookMenu::Owner, private Dev
             .first = page_.First(),
             .next = page_.Next(),
             .note = page_.Note() != Note::kNone,
-            .sameLayout = setting_.Choices().body == choices_.body,
+            .sameLayout = !text_.TryingBody(),
             .line = preparation_.LineToKeep(page_.Chapter(), page_.Layout())};
   }
 
@@ -777,15 +768,9 @@ class BookViewer final : public ui::Screen, private BookMenu::Owner, private Dev
   // or a chapter's import is up. It waits for a panel that is busy, unless the
   // panel is down, and for a commit. Returns true if it ran the save.
   bool SaveWhenDue(std::uint64_t now) noexcept;
-  // Select the typeface and then resolve the size against that face.
-  bool ChooseKept() noexcept;
   // On retry, return whether the viewer recovered settings it could not
   // read at startup and should open the book they name.
   bool RetrySettings() noexcept;
-  // Passes the reading choices to the face setting, with the page's text as
-  // high as the lines above and below it leave room for. Returns false if
-  // the image has no face to lay out text in.
-  bool Choose() noexcept;
   // What a press of `action` requests on a page: nothing for Back.
   static Asked AskedOf(ui::Action action) noexcept;
   // The id that a page requested by `asked` is at in its chapter: the chosen
@@ -1022,9 +1007,9 @@ class BookViewer final : public ui::Screen, private BookMenu::Owner, private Dev
   std::string MenuEntryLabel(std::size_t index) noexcept override { return contents_.Label(index); }
   std::size_t MenuEntryDepth(std::size_t index) noexcept override { return contents_.Depth(index); }
   bool MenuChooseEntry(std::size_t index) noexcept override;
-  // Passes a chosen size, kind of face or justification to the face setting,
-  // and logs it. Returns false if the image has no face to lay out text in.
-  bool ChooseSetting() noexcept;
+  // A choice in the menu had the result `change`: discards the pages laid out
+  // before it, where they no longer stand.
+  void TextChosen(TextChoices::Change change) noexcept;
 
   // What the viewer draws with. The references below to the faces, the panel
   // and the menu's drawer are to the desk's.
@@ -1034,7 +1019,6 @@ class BookViewer final : public ui::Screen, private BookMenu::Owner, private Dev
   core::Storage& storage_;
   core::TraceStream& stream_;
   std::string_view defaultLanguage_;
-  std::uint16_t defaultMargin_;
 
   BookTour tour_;
 
@@ -1072,11 +1056,14 @@ class BookViewer final : public ui::Screen, private BookMenu::Owner, private Dev
   // A hyphenator for each built-in table.
   std::unique_ptr<layout::Hyphenator[]> hyphenators_;
   std::size_t hyphenatorCount_ = 0;
-  layout::ReadingChoices choices_;
   // A reversal can abandon a page even after the viewer starts drawing it.
   layout::BodyClass displayedBody_ = layout::BodyClass::kUndetermined;
 
   BookShelf& shelf_;
+  // The lines above and below the text of a book's page, and the choices that
+  // lay out the text between them.
+  PageChrome chrome_{shelf_, storage_, desk_.drawer};
+  TextChoices text_;
   ReadingStats stats_;
   ReadingProgress progress_{shelf_, settings_, clock_};
   PanelRecovery recovery_;
@@ -1108,10 +1095,9 @@ class BookViewer final : public ui::Screen, private BookMenu::Owner, private Dev
   PageDrawer drawer_;
   ui::MenuDrawer& menuDrawer_;
   ViewerSleep sleep_{desk_, finder_, stream_};
-  // The lines above and below the text of a book's page, and whether those of
-  // the page drawn ahead show an estimate of the book's share.
-  PageChrome chrome_{shelf_, storage_, menuDrawer_};
   bool lastDrawn_ = false;
+  // Whether the line below the page drawn ahead shows an estimate of the book's
+  // share.
   bool estimatedAhead_ = false;
   PagePreparation preparation_{finder_, setting_, clock_, stream_, storage_};
 

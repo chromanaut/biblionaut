@@ -160,14 +160,14 @@ Where the settings keep no alignment, the initial alignment is left: the viewer 
 With "As in the book", the viewer justifies a paragraph that the book justifies; with "Justified", it also justifies a paragraph that the book aligns left.
 On the desktop, setting `BN_BOOK_JUSTIFY` to `ragged`, `book`, or `justified` chooses the initial alignment, whatever the settings keep, and the settings go on keeping their own until the reader chooses an alignment in the menu.
 The [settings session](settings.md#responsibilities) supplies the text choices and the sleep screen.
-The viewer applies the text choices to the available fonts and panel.
+[The text choices](text-choices.md) apply them to the available fonts and panel.
 The session restores the [light](book-menu.md#the-light) and [vibration](book-menu.md#the-vibration) through `DeviceSettings`.
 
 ### Page margins
 
 Open **Text → Margins** to adjust the space between the page and the frame on all four sides.
 The default is 8 pixels (`kBookMargin` in `app/viewers.h`).
-The slider runs from zero to a quarter of the panel's narrower side (`BookViewer::MostMargin()`), 120 pixels on an X4 and 135 on a T5.
+The slider runs from zero to a quarter of the panel's narrower side (`TextChoices::MostMargin()`), 120 pixels on an X4 and 135 on a T5.
 The book title and footer follow the margin, while menus and the library keep their original width.
 When the menu closes, the viewer lays out the book around the current reading position.
 The [pagination key](pagination-key.md) includes the margin, so the reader only reuses saved page counts for the matching layout.

@@ -3345,6 +3345,50 @@ TEST(FontSources, KeepsScriptWordsWithPunctuationAndDigitsInVisualOrder) {
   EXPECT_EQ(fonts.Unpainted(), 0U);
 }
 
+// HarfBuzz never reports U+FEFF (zero width no-break space) as a missing glyph,
+// so a book's font can shape a Latin word that contains it. In body text,
+// BookFonts must decline that word without trying a font.
+TEST(FontSources, LeavesLatinWordsWithAZeroWidthNoBreakSpaceToTheReadingFace) {
+  auto pack = ReadBytes(BN_RUNTIME_PACK);
+  SourceArea area(pack);
+  core::MemoryByteMap map(pack);
+  test::FakeStorage card;
+  ASSERT_EQ(card.Start(), core::StorageStatus::kOk);
+  card.Put("/book", ReadBytes(BN_TEST_HEBREW_BOOK));
+  std::vector<std::uint8_t> files(1024 * std::size_t{1024});
+  BookWorker worker;
+  bn::fonts::BookFonts fonts(worker, card, files, {});
+  ASSERT_TRUE(fonts.UseFlash(map, area));
+  constexpr std::array<std::string_view, 4> kWords = {"said", "said\uFEFF—", "1914\uFEFF–18", "\uFEFFsaid"};
+  const auto declines = [&](std::uint32_t family) {
+    const auto jobs = worker.jobs;
+    for (const auto word : kWords) {
+      EXPECT_FALSE(fonts.Shape(word, family, {}, 30, false).ready) << word;
+    }
+    EXPECT_EQ(worker.jobs, jobs);
+  };
+  // Before a book opens, BookFonts has only the built-in script fonts.
+  ASSERT_TRUE(fonts.Available());
+  declines(0);
+  fonts.OpenBook("/book");
+  while (fonts.StepOpen()) {
+  }
+  const auto key = epub::CssFamilyKey("'DejaVu Sans', serif");
+  const auto named = fonts.Select(key, false);
+  ASSERT_NE(named, 0U);
+  declines(0);
+  declines(fonts.Select(key, true));
+  for (const auto word : kWords) {
+    EXPECT_TRUE(fonts.Shape(word, named, {}, 30, false).ready) << word;
+  }
+  // BookFonts must still shape Hebrew words, and U+FEFF must not widen them.
+  const auto plain = fonts.Shape("פרק", 0, {}, 30, false);
+  const auto joined = fonts.Shape("פרק\uFEFF", 0, {}, 30, false);
+  EXPECT_TRUE(plain.ready);
+  EXPECT_TRUE(joined.ready);
+  EXPECT_EQ(joined.pixels, plain.pixels);
+}
+
 TEST(FontSources, ShapesLibraryAndChromeBeforeOpeningAnyBook) {
   FT_Library library = nullptr;
   ASSERT_EQ(FT_Init_FreeType(&library), 0);
@@ -3531,7 +3575,8 @@ void CheckEmbeddedFaces(bool compact, bool fromLibrary = false) {
   Fixture trial;
   trial.image = pack;
   trial.display.Resize({.width = 480, .height = 800});
-  auto book = test::BookOfChapters(1, 1, "123 פרק</p><p dir='rtl'>السَّلَامُ</p><p>क्षि");
+  // The reading face must draw the Latin word, although it contains U+FEFF.
+  auto book = test::BookOfChapters(1, 1, "123 said&#xFEFF;—no פרק</p><p dir='rtl'>السَّلَامُ</p><p>क्षि");
   if (fromLibrary) {
     trial.openFirst = false;
     trial.pageChrome = true;

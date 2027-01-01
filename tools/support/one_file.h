@@ -16,9 +16,40 @@
 
 namespace bn::tools {
 
+// The calls of core::Storage that OneFile and OneNewFile do not support, because
+// they have no folders and no other files. Each call fails.
+class OneFileCard : public core::Storage {
+ public:
+  [[nodiscard]] std::expected<core::FileInfo, core::StorageStatus> Stat(std::string_view /*path*/) noexcept override {
+    return std::unexpected(core::StorageStatus::kFailed);
+  }
+  [[nodiscard]] core::StorageStatus Remove(std::string_view /*path*/) noexcept override {
+    return core::StorageStatus::kFailed;
+  }
+  [[nodiscard]] core::StorageStatus Rename(std::string_view /*from*/, std::string_view /*to*/) noexcept override {
+    return core::StorageStatus::kFailed;
+  }
+  [[nodiscard]] core::StorageStatus MakeDirectory(std::string_view /*path*/) noexcept override {
+    return core::StorageStatus::kFailed;
+  }
+  [[nodiscard]] std::expected<core::DirectoryHandle, core::StorageStatus> OpenDirectory(
+      std::string_view /*path*/) noexcept override {
+    return std::unexpected(core::StorageStatus::kFailed);
+  }
+  [[nodiscard]] core::StorageStatus NextInDirectory(core::DirectoryHandle /*directory*/, std::span<char> /*name*/,
+                                                    std::size_t& /*length*/,
+                                                    core::FileInfo& /*info*/) noexcept override {
+    return core::StorageStatus::kFailed;
+  }
+  void CloseDirectory(core::DirectoryHandle /*directory*/) noexcept override {}
+
+ protected:
+  ~OneFileCard() = default;  // Never destroyed through this class.
+};
+
 // One file on the computer, in place of a card. Open() ignores the path that it
 // receives and always opens this file, for reading only.
-class OneFile final : public core::Storage {
+class OneFile final : public OneFileCard {
  public:
   explicit OneFile(std::string path) : path_(std::move(path)) {}
 
@@ -98,28 +129,6 @@ class OneFile final : public core::Storage {
   [[nodiscard]] core::StorageStatus Sync(core::FileHandle /*file*/) noexcept override {
     return core::StorageStatus::kFailed;
   }
-  [[nodiscard]] std::expected<core::FileInfo, core::StorageStatus> Stat(std::string_view /*path*/) noexcept override {
-    return std::unexpected(core::StorageStatus::kFailed);
-  }
-  [[nodiscard]] core::StorageStatus Remove(std::string_view /*path*/) noexcept override {
-    return core::StorageStatus::kFailed;
-  }
-  [[nodiscard]] core::StorageStatus Rename(std::string_view /*from*/, std::string_view /*to*/) noexcept override {
-    return core::StorageStatus::kFailed;
-  }
-  [[nodiscard]] core::StorageStatus MakeDirectory(std::string_view /*path*/) noexcept override {
-    return core::StorageStatus::kFailed;
-  }
-  [[nodiscard]] std::expected<core::DirectoryHandle, core::StorageStatus> OpenDirectory(
-      std::string_view /*path*/) noexcept override {
-    return std::unexpected(core::StorageStatus::kFailed);
-  }
-  [[nodiscard]] core::StorageStatus NextInDirectory(core::DirectoryHandle /*directory*/, std::span<char> /*name*/,
-                                                    std::size_t& /*length*/,
-                                                    core::FileInfo& /*info*/) noexcept override {
-    return core::StorageStatus::kFailed;
-  }
-  void CloseDirectory(core::DirectoryHandle /*directory*/) noexcept override {}
 
  private:
   std::string path_;
@@ -134,7 +143,7 @@ class OneFile final : public core::Storage {
 // path that it receives and always opens this file. kCreate makes the file new
 // and empty, and kUpdate keeps its contents. Open() fails for kRead, and while
 // the file is already open. The caller can write the file and read it back.
-class OneNewFile final : public core::Storage {
+class OneNewFile final : public OneFileCard {
  public:
   explicit OneNewFile(std::string path) : path_(std::move(path)) {}
   OneNewFile(const OneNewFile&) = delete;
@@ -197,30 +206,6 @@ class OneNewFile final : public core::Storage {
     return descriptor_ >= 0 && hw::host::Sync(descriptor_) == 0 ? core::StorageStatus::kOk
                                                                 : core::StorageStatus::kFailed;
   }
-
-  // OneNewFile has no folders and no other files.
-  [[nodiscard]] std::expected<core::FileInfo, core::StorageStatus> Stat(std::string_view /*path*/) noexcept override {
-    return std::unexpected(core::StorageStatus::kFailed);
-  }
-  [[nodiscard]] core::StorageStatus Remove(std::string_view /*path*/) noexcept override {
-    return core::StorageStatus::kFailed;
-  }
-  [[nodiscard]] core::StorageStatus Rename(std::string_view /*from*/, std::string_view /*to*/) noexcept override {
-    return core::StorageStatus::kFailed;
-  }
-  [[nodiscard]] core::StorageStatus MakeDirectory(std::string_view /*path*/) noexcept override {
-    return core::StorageStatus::kFailed;
-  }
-  [[nodiscard]] std::expected<core::DirectoryHandle, core::StorageStatus> OpenDirectory(
-      std::string_view /*path*/) noexcept override {
-    return std::unexpected(core::StorageStatus::kFailed);
-  }
-  [[nodiscard]] core::StorageStatus NextInDirectory(core::DirectoryHandle /*directory*/, std::span<char> /*name*/,
-                                                    std::size_t& /*length*/,
-                                                    core::FileInfo& /*info*/) noexcept override {
-    return core::StorageStatus::kFailed;
-  }
-  void CloseDirectory(core::DirectoryHandle /*directory*/) noexcept override {}
 
  private:
   std::string path_;

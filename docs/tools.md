@@ -60,3 +60,6 @@ These scripts are in `tools/`, and `tests/e2e/` has tests of most of them:
 | `tools/check-firmware-image.sh` | Builds and checks a board's firmware inside the trial Docker image | [Checks](checks.md#firmware-image-trial) |
 | `tools/check-format.sh`, `tools/check-banned.py`, `tools/check-hardware.py`, `tools/check-docs.py`, `tools/check-tidy.sh`, `tools/check-header-includes.py`, `tools/check-firmware-tidy.py`, `tools/check-firmware-symbols.sh` | The checks that CI runs | [Checks](checks.md) |
 | `tools/linux-check.sh` | Makes CI's Linux host builds in Docker | [Checks](checks.md#the-linux-check) |
+
+`tools/check-header-includes.py` and `tools/check-firmware-tidy.py` share `tools/clang_tidy.py`.
+This module finds the pinned version of clang-tidy, waits for a turn among the heavy checks, and runs clang-tidy on each file.

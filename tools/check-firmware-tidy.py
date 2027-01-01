@@ -42,16 +42,16 @@ Set CLANG_TIDY to use a specific clang-tidy.
 from __future__ import annotations
 
 import argparse
-import concurrent.futures
 import json
 import os
-import re
 import shlex
-import shutil
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
+
+sys.dont_write_bytecode = True  # Keeps Python from writing a compiled copy of the module.
+import clang_tidy  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_BUILD = ROOT / "app" / "firmware" / "build"
@@ -127,30 +127,6 @@ PRELUDE = """\
 #undef __noreturn
 #define __noreturn __attribute__((__noreturn__))
 """
-
-
-def find_clang_tidy() -> str:
-    major = (ROOT / "tools" / "llvm-version").read_text().strip()
-    candidates = [
-        os.environ.get("CLANG_TIDY", ""),
-        f"clang-tidy-{major}",
-        f"/opt/homebrew/opt/llvm@{major}/bin/clang-tidy",
-        "/opt/homebrew/opt/llvm/bin/clang-tidy",
-        f"/usr/local/opt/llvm@{major}/bin/clang-tidy",
-        "clang-tidy",
-    ]
-    found = []
-    for candidate in candidates:
-        path = shutil.which(candidate) if candidate else None
-        if path is None:
-            continue
-        version = subprocess.run([path, "--version"], capture_output=True, text=True, check=False).stdout
-        match = re.search(r"version (\d+)\.", version)
-        if match and match.group(1) == major:
-            return path
-        found.append(f"{candidate} ({match.group(1) if match else 'unknown version'})")
-    detail = f" Found: {', '.join(found)}." if found else ""
-    sys.exit(f"error: clang-tidy {major} is required (tools/llvm-version).{detail}")
 
 
 def arguments_of(entry: dict) -> list[str]:
@@ -278,17 +254,13 @@ def main() -> int:
     parser.add_argument("--device-only", action="store_true", help="leave out the portable parts, which the script examines in "
                         "another build for the same chip")
     options = parser.parse_args()
-    # Wait for a turn among the machine's heavy checks (docs/checks.md). The
-    # script starts again from the top when it gets one.
-    if "heavy" not in os.environ.get("BN_QUEUE_HELD", "").split(":"):
-        here = Path(__file__).resolve()
-        os.execv(sys.executable, [sys.executable, str(here.parent / "queued"), sys.executable, str(here), *sys.argv[1:]])
+    clang_tidy.wait_for_turn(__file__)
 
     build = options.build.resolve()
     database = build / "compile_commands.json"
     if not database.is_file():
         sys.exit(f"error: {database} does not exist. Run tools/idf build first.")
-    clang_tidy = find_clang_tidy()
+    executable = clang_tidy.find_clang_tidy()
 
     entries = {Path(entry["file"]).resolve(): entry for entry in json.loads(database.read_text())}
     cache: dict = {}
@@ -333,22 +305,11 @@ def main() -> int:
             entry["arguments"].extend(["-isystem", directory, "-include", PRELUDE_NAME])
         (Path(directory) / "compile_commands.json").write_text(json.dumps(translated))
 
-        def check(entry: dict) -> tuple[str, int, str]:
-            command = [clang_tidy, "-p", directory, "--quiet"]
-            if is_device_source(Path(entry["file"])):
-                command.append(f"--checks={DEVICE_CODE_EXEMPTIONS}")
-            result = subprocess.run([*command, entry["file"]], capture_output=True, text=True, check=False)
-            # clang-tidy prints findings to standard output. Standard error has
-            # only counts, unless clang-tidy could not read the file.
-            output = result.stdout if result.stdout.strip() else (result.stderr if result.returncode != 0 else "")
-            return entry["file"], result.returncode, output
-
-        failed = 0
-        with concurrent.futures.ThreadPoolExecutor(max_workers=max(options.jobs, 1)) as pool:
-            for source, status, output in pool.map(check, translated):
-                if status != 0 or output.strip():
-                    failed += 1
-                    print(output.replace(str(ROOT) + os.sep, "").rstrip())
+        commands = []
+        for entry in translated:
+            exemptions = [f"--checks={DEVICE_CODE_EXEMPTIONS}"] if is_device_source(Path(entry["file"])) else []
+            commands.append([executable, "-p", directory, "--quiet", *exemptions, entry["file"]])
+        failed = clang_tidy.examine(commands, options.jobs)
 
     if left_out:
         print(f"Not examined, because only a build with their switch compiles them: {', '.join(left_out)} "

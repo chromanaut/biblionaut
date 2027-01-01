@@ -67,7 +67,7 @@ class Project:
         self.log = work / "examined"
         for folder in (self.root / "tools", self.root / "core", self.root / "hw", self.root / ".esp", self.main, self.build):
             folder.mkdir(parents=True)
-        for name in ("check-firmware-tidy.py", "llvm-version"):
+        for name in ("check-firmware-tidy.py", "clang_tidy.py", "llvm-version"):
             shutil.copy(tools / name, self.root / "tools" / name)
         self.compiler = self.program(work / "riscv32-esp-elf-g++", COMPILER.format(python=sys.executable))
         major = (tools / "llvm-version").read_text().strip()

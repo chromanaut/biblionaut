@@ -773,6 +773,7 @@ For each target, the list below names the code that reads its input, and then wh
   The target supplies the checksum so changes to the index reach the reader.
   It checks the workspace bound and the dimensions of the resulting class table.
   It compares every pair with a linear search of the original rows and columns, including rounding, clipping, and the size mask.
+  It also checks that class numbers follow the order of the glyphs, and that no class is all zeros or duplicates another.
 
 - `glyph_store` sends `draw::GlyphStore` requests that the target generates from its input: values to store and keys to find, sectors to erase, losses of power during a write, and restarts.
   The flash is erased at the start, or every group begins with bytes of the input, with or without the header of the group's shape before them.

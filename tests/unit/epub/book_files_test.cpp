@@ -352,8 +352,7 @@ TEST(ZipBookFiles, DropsAMatchedSheetWhenAnotherFileOpensByNameOrByPlace) {
 
 TEST(ZipBookFiles, FindsAFileAmongThousandsInStepsOfBoundedWork) {
   BookFixture book(BookOfManyFiles().Finish());
-  // Opens `path` and returns the step count. Check that each search step
-  // reads at most three blocks and the open reads at most two.
+  // Opens `path`, checks the two-read limit per step, and returns the step count.
   const auto open = [&](std::string_view path, bn::core::ByteSource*& source) {
     book.files.BeginOpen(path);
     EXPECT_EQ(book.files.Status(), ZipStatus::kMore);
@@ -363,7 +362,7 @@ TEST(ZipBookFiles, FindsAFileAmongThousandsInStepsOfBoundedWork) {
       const std::size_t before = book.storage.reads.size();
       more = book.files.StepOpen(source);
       ++steps;
-      EXPECT_LE(book.storage.reads.size() - before, 3U) << path << " step " << steps;
+      EXPECT_LE(book.storage.reads.size() - before, 2U) << path << " step " << steps;
       EXPECT_EQ(book.files.Status() == ZipStatus::kMore, more);
       EXPECT_TRUE(!more || source == nullptr);
     }
@@ -422,7 +421,7 @@ TEST(ZipBookFiles, KeepsEachStepOfFindingADocumentsSheetsWithinTheBound) {
     const std::size_t reads = book.storage.reads.size();
     more = sheets.Step();
     ++steps;
-    ASSERT_LE(book.storage.reads.size() - reads, 3U) << "step " << steps;
+    ASSERT_LE(book.storage.reads.size() - reads, 2U) << "step " << steps;
   }
   ASSERT_FALSE(more);
   EXPECT_GE(steps, 2 * 3'000 / 16);

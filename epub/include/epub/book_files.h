@@ -58,8 +58,8 @@ class BookFiles {
 //
 // Each StepOpen() searches part of the directory with ZipArchive::FindStep()
 // or opens the matching entry with ZipEntryReader::Open(). With 4 KB blocks
-// and a path no longer than kMaxBookPath, a search step reads storage at
-// most three times and the opening step at most twice. See docs/document-sheets.md.
+// and a path no longer than kMaxBookPath, either step reads storage at
+// most twice. See docs/document-sheets.md.
 class ZipBookFiles final : public BookFiles {
  public:
   // `archive` must be open. `entries` must be open on the same ZIP file, and

@@ -26,8 +26,10 @@ A request out of that order, or for a name that the file does not have, can read
 These alternatives divide that cost into steps, or avoid it:
 
 - **`FindStep()`** does the same search in steps, for code that must return to the loop.
-  A step examines at most `kRecordsPerFindStep` records, and starts none after `kDirectoryBytesPerFindStep` bytes of the directory.
-  With a 4 KB file buffer and a name of at most 512 bytes, a step makes at most three reads of storage.
+  A step examines up to `kRecordsPerFindStep` records.
+  It always checks the first record, even if it spans two blocks.
+  It yields before another record if the 46-byte header and a name of the requested length would cross the current 4 KB block.
+  With a 4 KB buffer and a name of at most 512 bytes, a step makes at most two storage reads.
 - **`Next()`** walks all the entries in the directory's order.
 - **`ReadEntry()`** reads the entry whose record is at a known position, with at most two reads of storage.
   The [package](package.md) reader keeps only this position (`RecordOffset()`, 4 bytes) for each of a book's files.
@@ -90,4 +92,5 @@ The classes return `kUnsupported` for these:
 `cat` writes one entry to standard output.
 
 The unit tests (`tests/unit/epub/zip_test.cpp`) write their own ZIP files, so that they can corrupt any field.
+They place block boundaries before a record, inside its header or name, and just after its name to check where the search yields and resumes.
 `tests/e2e/zip_tool.py` compares `bn-zip` with Python's `zipfile`, which shares no code with it.

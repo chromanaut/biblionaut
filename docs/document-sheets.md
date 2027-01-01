@@ -82,7 +82,7 @@ A search by name costs more reads, because the spine is often not in the order o
 
 `ZipBookFiles::StepOpen()` searches part of the [ZIP directory](zip.md) and saves a match for the next step.
 The caller can check for input and elapsed time before reading the local header.
-With 4 KB blocks and paths up to `kMaxBookPath` bytes, a search step reads at most three blocks and the open reads at most two.
+With 4 KB blocks and paths up to `kMaxBookPath` bytes, each step reads at most two blocks.
 Starting another file by name or position discards the match.
 
 ## Steps and memory
@@ -90,7 +90,7 @@ Starting another file by name or position discards the match.
 `DocumentSheets` works in steps, so that the firmware's loop keeps running.
 A step does only one of these things:
 
-- one step of opening a file, which reads the card at most three times with `ZipBookFiles`;
+- one step of opening a file, which reads the card at most twice with `ZipBookFiles`;
 - parsing one piece of the document or of a sheet, at most `kMostBytesPerStep` bytes;
 - one move from a sheet to another along the imports, of which a document needs at most `kMostMoves`;
 - computing the list, for which it examines each import at most `kMaxDepth + 1` times.

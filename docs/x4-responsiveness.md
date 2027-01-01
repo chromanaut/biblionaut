@@ -17,8 +17,8 @@ The first two visible EPUBs in `/books` must be copies of these books, and the f
 | `01b.epub` | `corpus/gutenberg/pg28885-images-3.epub` |
 
 Use the default Noto fonts and margins, because the script expects fixed page positions.
-The test firmware does not use the reader's own places, statistics, and settings.
-It keeps its own in `test-places`, `test-stats`, and `test-settings` under `/.biblionaut`.
+The test firmware stores reading positions, statistics, settings, and the library index in `test-places`, `test-stats`, `test-settings`, and `test-library` under `/.biblionaut`.
+It shares bundles, page counts, and picture caches with the reader.
 
 Follow the [X4 installation instructions](building.md#install-the-reader-on-an-x4-or-x3) for the toolchain and the fonts.
 This command replaces the firmware on the X4:
@@ -59,7 +59,8 @@ It prints `BN-RESP ready`, and the script answers with a line such as `BN-RESP c
 Without a valid request, no trial runs.
 
 - A cold request deletes the first book's bundle, page counts, and pictures, and the second book's too for `switch`.
-- A warm request keeps them.
+  A cold switch also clears the test index so the library lists the open book first and sorts the rest by file name.
+- A warm request keeps the caches and the test index.
 - Both requests delete the test settings and the places, except for the wake check after a sleep trial.
 
 The application then opens the cover and turns to the first text page, in chapter 2.
@@ -77,7 +78,7 @@ The trial therefore leaves out the debouncing of a button and the sampling of th
 | `forward` | Turn forward during an import, and wait for the importer to finish. |
 | `reverse` | Turn forward once before the trial, then return to the first text page. |
 | `burst` | Press Down twice and Up twice at 40 ms intervals, and end on the first text page. |
-| `switch` | Open the menu, go to the library, and choose the second book. |
+| `switch` | Open the menu, go to the library, and choose the second book. The firmware checks that the selection is `01b.epub` before it confirms. |
 | `reflow` | Open Text in the menu, decrease the size, and return to the same text. |
 | `sleep` | Hold Power, and check the saved place at the next boot. |
 

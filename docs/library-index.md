@@ -3,6 +3,7 @@
 The [library](screens.md#the-library) shows the title and the author of each book, and how much of it has been read.
 To get these from the books' own files, the library would have to open several files for each page of its list.
 So `LibraryIndex` (`books/library_index.h`) keeps them in one file on the card, `/.biblionaut/library`, with one *record* for each book.
+The [responsiveness test](x4-responsiveness.md) uses a separate index so the reader's recent books cannot change the selection.
 
 The index writes a record in three cases:
 

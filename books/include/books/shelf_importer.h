@@ -173,9 +173,11 @@ class ShelfImporter final {
     kChapter,   // Import and commit the chapter.
     kHeadings,  // Cache headings in the idle ZIP window.
     kImported,  // The chapter is imported.
-    kFinding,   // For a bundle: looking for the EPUB,
-    kReading,   // reading its package,
-    kMaking,    // and making the bundle.
+    kFinding,   // Locate the EPUB.
+    kReading,   // Open the EPUB and read its package.
+    kFolder,    // Prepare the bundle folder.
+    kCreating,  // Create the empty file.
+    kMaking,    // Write the bundle.
     kMade,      // The bundle is made.
     kFailed,    // The work failed for why_.
   };
@@ -192,6 +194,8 @@ class ShelfImporter final {
   Result ChapterStep(const core::Deadline* deadline) noexcept;
   Result FindStep() noexcept;
   Result ReadStep() noexcept;
+  Result FolderStep() noexcept;
+  Result CreateStep() noexcept;
   Result MakeStep() noexcept;
   // Calls Fail() and returns kFailed.
   Result Failed(NotImported why) noexcept;

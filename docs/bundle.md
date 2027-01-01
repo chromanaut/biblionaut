@@ -154,6 +154,9 @@ When the reader chooses the book, the shelf compares the size and the checksum, 
 The bundle then holds the entries that `BookBundler` could read, and its header page records that some are missing (`amiss`).
 If the card fails while `BookBundler` reads the table of contents, `BookBundler` fails instead, because another attempt may read all of it.
 
+`BundleMaker::Begin()` leaves the file untouched so the caller can yield after creating it.
+The first `BeginTable()` writes a page of zeros to reserve the header.
+
 **An interrupted creation** leaves a file without a header page (`kNotBundle`), because `BundleMaker` writes that page last.
 `BundleMaker` syncs the file only once, after that page, so a power loss at the very end can leave the header page on the card, but not everything that `BundleMaker` wrote before that page.
 A checksum then fails (`kDamaged`), either when `Bundle` opens the file or when the book shelf checks the tables.

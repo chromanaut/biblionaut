@@ -300,13 +300,7 @@ BundleStatus BundleMaker::Begin(core::BlockFile& file) noexcept {
   tableBytes_.fill(0);
   tableChecksum_.fill(0);
   filled_ = 0;
-  // Write zeros in place of the header page. BundleMaker writes the header page
-  // last, so the file is not a bundle until BundleMaker has written the rest.
-  std::ranges::fill(page_, std::uint8_t{0});
   status_ = BundleStatus::kOk;
-  if (!WritePage(0)) {
-    return status_;
-  }
   pageOffset_ = kPage;
   stage_ = Stage::kTables;
   return status_;
@@ -315,6 +309,14 @@ BundleStatus BundleMaker::Begin(core::BlockFile& file) noexcept {
 BundleStatus BundleMaker::BeginTable(BundleTable table) noexcept {
   if (stage_ != Stage::kTables || std::size_t{std::to_underlying(table)} != tablesBegun_) {
     return BundleStatus::kMisused;
+  }
+  // Reserve the header on the first table step so the caller can yield
+  // after creating the file. Only the final header makes this a bundle.
+  if (tablesBegun_ == 0) {
+    std::ranges::fill(page_, std::uint8_t{0});
+    if (!WritePage(0)) {
+      return status_;
+    }
   }
   tableOffset_[tablesBegun_] = pageOffset_ + static_cast<std::uint32_t>(filled_);
   ++tablesBegun_;

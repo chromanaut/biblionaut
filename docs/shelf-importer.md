@@ -49,7 +49,9 @@ The page finder reads the bundle in this way during an import ahead.
 ## Making a bundle
 
 `ShelfImporter` opens the EPUB, reads its package, and makes the bundle at the path that the shelf expects ([Naming a bundle](book-shelf.md#naming-a-bundle)).
-It creates the folder of bundles if it is missing.
+It creates the bundle folder if necessary.
+The viewer can check for input and elapsed time after parsing the package, preparing the folder, and creating the empty file.
+If the viewer cancels before creation or creation fails, `End()` leaves any previous bundle in place.
 The new bundle has no chapters, and the viewer then opens the book in the usual way.
 
 ## Allocating the importer
